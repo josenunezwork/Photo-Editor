@@ -179,7 +179,7 @@ describe('CohortTask', () => {
     const history = { ...set, manifest: { ...set.manifest, routingPolicy: {} } };
     mocks.list.mockResolvedValue([history]);
     mocks.withLease.mockImplementation(async (_id, callback: (lease: object) => Promise<unknown>) => callback({})); mocks.quarantine.mockResolvedValue(history);
-    const draft = { goal: 'Make it blue', sources: [{ itemId: 'fresh-1', name: 'First.png', sourcePng: image }], values: [{}], checkedOriginals: {} };
+    const draft = { sourceMethodDigest: method.contentDigest, goal: 'Make it blue', sources: [{ itemId: 'fresh-1', name: 'First.png', sourcePng: image }], values: [{}], checkedOriginals: {} };
     mocks.subset.mockResolvedValue(draft);
     render(<CohortTask initialGoal="Make it blue" initialStatus={status as never} initialProjectId="project-1" projects={[{ id: 'project-1', name: 'Campaign' }]} pairingAddress="pair" actions={actions as never} onClose={vi.fn()} />);
     fireEvent.click(await screen.findByRole('button', { name: COPY.previousSet('Make it blue') }));
@@ -197,6 +197,29 @@ describe('CohortTask', () => {
     expect(mocks.remove).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: COPY.test }));
     expect(screen.getByRole('alert').textContent).toBe(COPY.workerMissing);
+  });
+
+  it('restores settings only for exact method content and resets shared names for another method', async () => {
+    const sourceMethod = { ...method, definition: { ...method.definition, parameters: [{ name: 'strength', type: 'number', default: 1, min: 0, max: 20 }] } };
+    const otherMethod = { ...sourceMethod, methodId: 'method-2', contentDigest: 'd'.repeat(64), definition: { ...sourceMethod.definition, name: 'Different treatment', parameters: [{ name: 'strength', type: 'number', default: 80, min: 50, max: 100 }] } };
+    mocks.methods.mockResolvedValue({ status: 'ready', methods: [sourceMethod, otherMethod] });
+    mocks.list.mockResolvedValue([set]);
+    mocks.withLease.mockImplementation(async (_id, callback: (lease: object) => Promise<unknown>) => callback({})); mocks.quarantine.mockResolvedValue(set);
+    mocks.subset.mockResolvedValue({ sourceMethodDigest: sourceMethod.contentDigest, goal: 'Make it blue', sources: [{ itemId: 'fresh-1', name: 'First.png', sourcePng: image }], values: [{ strength: 10 }], checkedOriginals: {} });
+    render(<CohortTask initialGoal="Make it blue" initialStatus={status as never} initialProjectId="project-1" projects={[{ id: 'project-1', name: 'Campaign' }]} pairingAddress="pair" actions={actions as never} onClose={vi.fn()} />);
+    fireEvent.click(await screen.findByRole('button', { name: COPY.previousSet('Make it blue') }));
+    fireEvent.click(await screen.findByLabelText(COPY.selectOriginal('First.png')));
+    fireEvent.click(screen.getByRole('button', { name: COPY.createSelected }));
+    await screen.findByText(COPY.subsetDraft);
+    fireEvent.change(screen.getByLabelText(COPY.method), { target: { value: `${sourceMethod.methodId}:${sourceMethod.contentDigest}` } });
+    expect((screen.getByLabelText('strength') as HTMLInputElement).value).toBe('10');
+    fireEvent.change(screen.getByLabelText(COPY.method), { target: { value: `${otherMethod.methodId}:${otherMethod.contentDigest}` } });
+    expect((screen.getByLabelText('strength') as HTMLInputElement).value).toBe('80');
+    expect(screen.getByText(COPY.subsetSettingsReset)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText(COPY.method), { target: { value: `${sourceMethod.methodId}:${sourceMethod.contentDigest}` } });
+    expect((screen.getByLabelText('strength') as HTMLInputElement).value).toBe('10');
+    expect(mocks.controller.start).not.toHaveBeenCalled();
+    expect(mocks.controller.continue).not.toHaveBeenCalled();
   });
 
   it('keeps another live owner’s set read-only without quarantining it', async () => {

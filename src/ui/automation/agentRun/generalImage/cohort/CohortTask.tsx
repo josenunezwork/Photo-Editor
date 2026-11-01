@@ -112,6 +112,14 @@ export function CohortTask({ initialGoal, initialStatus, initialProjectId, proje
     if (next.length > 12) { setSubsetDraft(null); setFiles([]); setValues([]); setError(COPY.intakeError('count', null)); return; }
     setSubsetDraft(null); setFiles(next); setValues([]); setError(null);
   }
+  function selectMethod(key: string) {
+    setMethodKey(key);
+    if (!subsetDraft) { setValues([]); return; }
+    const selectedMethod = methods.find(item => `${item.methodId}:${item.contentDigest}` === key);
+    const sameContent = selectedMethod?.contentDigest === subsetDraft.sourceMethodDigest;
+    setValues(sameContent ? subsetDraft.values : []);
+    setMessage(selectedMethod && !sameContent ? COPY.subsetSettingsReset : COPY.subsetDraft);
+  }
   async function start() {
     if (locked || !projectId || !method || !status || !worker.current) { setError(COPY.workerMissing); return; }
     if (!draftPhotos.length) { setError(COPY.chooseFiles); return; }
@@ -225,7 +233,7 @@ export function CohortTask({ initialGoal, initialStatus, initialProjectId, proje
       {error ? <p role="alert" className="rounded border border-danger bg-danger-surface p-2">{error}</p> : null}{message ? <p role="status">{message}</p> : null}
       {!snapshot ? <>
         <label className="grid gap-1">{COPY.project}<select className="min-h-11 rounded border border-control bg-input px-2" value={projectId} disabled={locked} onChange={event => { setSubsetDraft(null); setFiles([]); setValues([]); setProjectId(event.target.value); }}><option value="">{COPY.noProject}</option>{projects.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}</select></label>
-        <label className="grid gap-1">{COPY.method}<select className="min-h-11 rounded border border-control bg-input px-2" value={methodKey} disabled={locked} onChange={event => { setMethodKey(event.target.value); if (!subsetDraft) setValues([]); }}><option value="">{COPY.noMethod}</option>{methods.map(item => <option key={`${item.methodId}:${item.contentDigest}`} value={`${item.methodId}:${item.contentDigest}`}>{item.definition.name} · {item.version}</option>)}</select></label>
+        <label className="grid gap-1">{COPY.method}<select className="min-h-11 rounded border border-control bg-input px-2" value={methodKey} disabled={locked} onChange={event => selectMethod(event.target.value)}><option value="">{COPY.noMethod}</option>{methods.map(item => <option key={`${item.methodId}:${item.contentDigest}`} value={`${item.methodId}:${item.contentDigest}`}>{item.definition.name} · {item.version}</option>)}</select></label>
         {projectId && methods.length === 0 ? <p className="text-secondary">{COPY.noMethods}</p> : null}
         <label className="grid gap-1">{COPY.files}<input aria-label={COPY.files} type="file" accept="image/png,image/jpeg,image/webp" multiple disabled={locked} onChange={selectFiles} /><span className="text-secondary">{COPY.filesMeaning}</span><span>{COPY.photosSelected(draftPhotos.length)}</span></label>
         {draftPhotos.length ? <ul className="grid gap-1 text-secondary">{draftPhotos.map((file, index) => <li key={`${file.name}:${index}`} className="break-words">{file.name}</li>)}</ul> : null}
