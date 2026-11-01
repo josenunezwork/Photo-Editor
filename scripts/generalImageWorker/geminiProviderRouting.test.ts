@@ -1,0 +1,45 @@
+import { describe, expect, it, vi } from 'vitest';
+import { createGeminiRoutingPolicy, geminiPlannerPricingReady, parseGeminiProviderUsage, resolveGeminiRoutingPolicy, upperGeminiModelCostMicros } from './geminiProviderRouting';
+
+const signal = new AbortController().signal;
+const models = ['gemini-3.8-flash', 'gemini-4-argon'].map(id => ({ name: `models/${id}`, inputTokenLimit: 1_048_576, outputTokenLimit: 32_768, supportedGenerationMethods: ['generateContent', 'countTokens'] }));
+
+describe('Gemini planner routing', () => {
+  it('binds one recipient and revision across all four priced routes', () => {
+    const policy = createGeminiRoutingPolicy();
+    expect(policy.plannerProvider).toBe('gemini');
+    expect(policy.plannerAdapterRevision).toBe('gemini-generate-content-v1');
+    expect(policy.routine.model).toBe('gemini-3.8-flash');
+    expect(policy.critic.model).toBe(policy.routine.model);
+    expect(policy.repair.model).toBe('gemini-4-argon');
+    expect(policy['expert-critic'].model).toBe(policy.repair.model);
+    expect(policy.routine.maxCostMicrosPerCall).toBe(79_000);
+    expect(policy.repair.maxCostMicrosPerCall).toBe(210_000);
+    expect(Object.isFrozen(policy)).toBe(true);
+  });
+  it('expires readiness before the first documented price change', () => {
+    expect(geminiPlannerPricingReady(Date.parse('2026-11-30T23:59:59Z'))).toBe(true);
+    expect(geminiPlannerPricingReady(Date.parse('2026-12-01T00:00:00Z'))).toBe(false);
+    expect(geminiPlannerPricingReady(Number.NaN)).toBe(false);
+    expect(() => upperGeminiModelCostMicros('unknown', 1, 1)).toThrow();
+    expect(() => upperGeminiModelCostMicros('gemini-4-argon', 64_001, 1)).toThrow();
+  });
+  it('counts thinking and answer once and charges cached input at full standard input price', () => {
+    const usage = { serviceTier: 'standard', promptTokenCount: 100, candidatesTokenCount: 10, thoughtsTokenCount: 20, totalTokenCount: 130, cachedContentTokenCount: 50 };
+    expect(parseGeminiProviderUsage(usage, 'gemini-4-argon', 100, 30)).toEqual({ inputTokens: 100, outputTokens: 30, cachedInputTokens: 50, cacheWriteTokens: 0, estimatedCostMicros: 500 });
+    for (const patch of [{ thoughtsTokenCount: undefined }, { thoughtsTokenCount: 21 }, { totalTokenCount: 131 }, { serviceTier: 'priority' }, { toolUsePromptTokenCount: 1 }, { cachedContentTokenCount: 101 }]) {
+      expect(parseGeminiProviderUsage({ ...usage, ...patch }, 'gemini-4-argon', 100, 30)).toBeNull();
+    }
+  });
+  it('refuses an unpriced latest family, incomplete pagination, and missing token-count support', async () => {
+    vi.useFakeTimers(); vi.setSystemTime(new Date('2026-11-01T18:00:00Z'));
+    try {
+      for (const catalog of [{ models: [...models, { ...models[0], name: 'models/gemini-3.9-flash' }] }, { models, nextPageToken: 'more' }, { models: models.map(model => ({ ...model, supportedGenerationMethods: ['generateContent'] })) }]) {
+        const fetcher = vi.fn<typeof fetch>(async () => new Response(JSON.stringify(catalog)));
+        await expect(resolveGeminiRoutingPolicy(fetcher, 'test-key', signal)).rejects.toThrow();
+        expect(fetcher).toHaveBeenCalledTimes(1);
+        expect(fetcher.mock.calls[0]?.[1]?.redirect).toBe('error');
+      }
+    } finally { vi.useRealTimers(); }
+  });
+});

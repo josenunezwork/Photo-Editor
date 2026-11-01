@@ -1,0 +1,91 @@
+import { Buffer } from 'node:buffer';
+import { isRecord } from '@/lib/guards';
+import type { GeneralImageModelRoutingPolicy, GeneralImageModelUsage } from '@/lib/automation/generalImage/types';
+import { createPlannerRoutingPolicy } from './policyIdentity';
+
+export const GEMINI_PLANNER_ADAPTER_REVISION = 'gemini-generate-content-v1' as const;
+export const GEMINI_PLANNER_MAX_INPUT = 64_000;
+export const GEMINI_PLANNER_MAX_OUTPUT = 8192;
+export const GEMINI_PLANNER_PRICE_REVIEW_EXPIRES_AT = Date.parse('2026-12-01T00:00:00Z');
+const PRICE_REVIEW_START = Date.parse('2026-11-01T00:00:00Z');
+const ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta/models';
+/** Standard Developer API prices, verified at ai.google.dev/gemini-api/docs/pricing; output includes thinking. */
+const PRICES: Readonly<Record<string, Readonly<{ input: number; output: number }>>> = Object.freeze({
+  'gemini-3.8-flash': { input: 0.75, output: 3.75 },
+  'gemini-4-argon': { input: 2, output: 10 },
+});
+export interface GeminiPlannerRoutingConfiguration {
+  readonly model?: string;
+  readonly maxRepairCallsPerTask?: number;
+  readonly maxConcurrentModelCalls?: number;
+}
+export function geminiPlannerPricingReady(now = Date.now()): boolean { return Number.isFinite(now) && now >= PRICE_REVIEW_START && now < GEMINI_PLANNER_PRICE_REVIEW_EXPIRES_AT; }
+function option(value: number | undefined, fallback: number, max: number): number {
+  if (value === undefined) return fallback;
+  if (!Number.isSafeInteger(value) || value < 1 || value > max) throw new Error('Invalid Gemini model routing configuration.');
+  return value;
+}
+export function upperGeminiModelCostMicros(model: string, inputTokens: number, outputTokens: number): number {
+  const price = PRICES[model];
+  if (!price || !Number.isSafeInteger(inputTokens) || inputTokens < 0 || inputTokens > GEMINI_PLANNER_MAX_INPUT || !Number.isSafeInteger(outputTokens) || outputTokens < 0 || outputTokens > GEMINI_PLANNER_MAX_OUTPUT) throw new Error('Gemini model pricing or token limits are unavailable.');
+  return Math.ceil(inputTokens * price.input + outputTokens * price.output);
+}
+export function createGeminiRoutingPolicy(configuration: GeminiPlannerRoutingConfiguration = {}, available = true): GeneralImageModelRoutingPolicy {
+  const routine = configuration.model?.trim() || 'gemini-3.8-flash';
+  if (available && !PRICES[routine]) throw new Error('Configured Gemini model price is unavailable.');
+  const route = (model: string) => ({ model: available ? model : 'unavailable', maxCostMicrosPerCall: Math.ceil(upperGeminiModelCostMicros(model, GEMINI_PLANNER_MAX_INPUT, GEMINI_PLANNER_MAX_OUTPUT) / 1000) * 1000 });
+  return createPlannerRoutingPolicy({
+    plannerProvider: 'gemini', plannerAdapterRevision: GEMINI_PLANNER_ADAPTER_REVISION,
+    routine: route(available ? routine : 'gemini-3.8-flash'), repair: route('gemini-4-argon'), critic: route('gemini-3.8-flash'), 'expert-critic': route('gemini-4-argon'),
+    maxInputTokens: GEMINI_PLANNER_MAX_INPUT, maxOutputTokens: GEMINI_PLANNER_MAX_OUTPUT,
+    maxRepairCallsPerTask: option(configuration.maxRepairCallsPerTask, 8, 24), maxConcurrentModelCalls: option(configuration.maxConcurrentModelCalls, 4, 8),
+  });
+}
+/** Bounded reads also cover catalog/count responses; raw provider errors never escape. */
+export async function boundedGeminiJson(response: Response, maximum = 512 * 1024): Promise<unknown> {
+  const reader = response.body?.getReader();
+  if (!reader) throw new Error('Gemini response unavailable.');
+  const chunks: Uint8Array[] = []; let size = 0;
+  try {
+    for (;;) { const part = await reader.read(); if (part.done) break; size += part.value.byteLength; if (size > maximum) throw new Error('Gemini response exceeds its bound.'); chunks.push(part.value); }
+  } finally { await reader.cancel().catch(() => undefined); reader.releaseLock(); }
+  return JSON.parse(Buffer.concat(chunks).toString('utf8')) as unknown;
+}
+export async function resolveGeminiRoutingPolicy(fetcher: typeof fetch, key: string, signal: AbortSignal, configuration: GeminiPlannerRoutingConfiguration = {}): Promise<GeneralImageModelRoutingPolicy> {
+  if (!key || signal.aborted || !geminiPlannerPricingReady()) throw new Error('Gemini model catalog or pricing unavailable.');
+  const response = await fetcher(`${ENDPOINT}?pageSize=1000`, { method: 'GET', headers: { 'x-goog-api-key': key }, redirect: 'error', signal: AbortSignal.any([signal, AbortSignal.timeout(60_000)]) });
+  if (!response.ok) { await response.body?.cancel(); throw new Error('Gemini model catalog unavailable.'); }
+  const value = await boundedGeminiJson(response, 1024 * 1024);
+  if (!isRecord(value) || !Array.isArray(value.models) || value.models.length > 1000 || value.nextPageToken) throw new Error('Gemini model catalog is incomplete.');
+  const models = value.models;
+  if (models.some(model => !isRecord(model) || typeof model.name !== 'string' || model.name.length > 160)) throw new Error('Gemini model catalog invalid.');
+  const latest = (family: 'flash' | 'argon') => {
+    const candidates = models.flatMap(model => {
+      if (!isRecord(model) || typeof model.name !== 'string') return [];
+      const match = new RegExp(`^models/gemini-(\\d+)(?:\\.(\\d+))?-${family}$`).exec(model.name);
+      return match ? [{ id: model.name.slice(7), major: Number(match[1]), minor: Number(match[2] ?? 0) }] : [];
+    }).sort((a, b) => b.major - a.major || b.minor - a.minor);
+    const id = candidates[0]?.id;
+    if (!id || !PRICES[id]) throw new Error('Latest Gemini model price unavailable.');
+    return id;
+  };
+  const flash = latest('flash'), argon = latest('argon');
+  if (flash !== 'gemini-3.8-flash' || argon !== 'gemini-4-argon') throw new Error('Gemini model review required.');
+  const policy = createGeminiRoutingPolicy(configuration);
+  for (const id of new Set([policy.routine.model, policy.repair.model, policy.critic.model, policy['expert-critic'].model])) {
+    const model = models.find(item => isRecord(item) && item.name === `models/${id}`);
+    if (!isRecord(model) || !Array.isArray(model.supportedGenerationMethods) || !model.supportedGenerationMethods.includes('generateContent') || !model.supportedGenerationMethods.includes('countTokens') || !Number.isSafeInteger(model.inputTokenLimit) || (model.inputTokenLimit as number) < GEMINI_PLANNER_MAX_INPUT || !Number.isSafeInteger(model.outputTokenLimit) || (model.outputTokenLimit as number) < GEMINI_PLANNER_MAX_OUTPUT) throw new Error('Gemini model capabilities unavailable.');
+  }
+  if (signal.aborted || !geminiPlannerPricingReady()) throw new Error('Gemini model admission expired.');
+  return policy;
+}
+/** Missing or inconsistent usage retains the entire reservation, including billed thinking. */
+export function parseGeminiProviderUsage(value: unknown, model: string, inputLimit: number, outputLimit: number): GeneralImageModelUsage | null {
+  if (!PRICES[model] || !isRecord(value) || value.serviceTier !== 'standard') return null;
+  const input = value.promptTokenCount, answer = value.candidatesTokenCount, thoughts = value.thoughtsTokenCount, total = value.totalTokenCount;
+  const cached = value.cachedContentTokenCount ?? 0, tools = value.toolUsePromptTokenCount ?? 0;
+  if (![input, answer, thoughts, total, cached, tools].every(item => typeof item === 'number' && Number.isSafeInteger(item) && item >= 0)) return null;
+  const inputTokens = input as number, outputTokens = (answer as number) + (thoughts as number);
+  if (inputTokens > inputLimit || outputTokens > outputLimit || (cached as number) > inputTokens || tools !== 0 || total !== inputTokens + outputTokens) return null;
+  return { inputTokens, outputTokens, cachedInputTokens: cached as number, cacheWriteTokens: 0, estimatedCostMicros: upperGeminiModelCostMicros(model, inputTokens, outputTokens) };
+}

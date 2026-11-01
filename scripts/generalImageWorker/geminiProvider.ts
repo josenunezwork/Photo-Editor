@@ -1,0 +1,135 @@
+import { Buffer } from 'node:buffer';
+import { isRecord } from '@/lib/guards';
+import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
+import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelReceipt, type GeneralImageModelRoutingPolicy } from '@/lib/automation/generalImage/types';
+import type { GeneralImageProviderBackend } from './provider';
+import { ImageServiceFailure } from './imageServiceFailure';
+import { prepareGeneralImageModelContract, validateGeneralImageModelProposal } from './modelContract';
+import {
+  boundedGeminiJson, createGeminiRoutingPolicy, geminiPlannerPricingReady, parseGeminiProviderUsage, resolveGeminiRoutingPolicy, upperGeminiModelCostMicros,
+  type GeminiPlannerRoutingConfiguration,
+} from './geminiProviderRouting';
+
+const ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta/models/';
+const MAX_REQUEST_BYTES = 20 * 1024 * 1024;
+export interface GeminiGeneralImageProviderOptions extends GeminiPlannerRoutingConfiguration {
+  readonly environment: Readonly<{ GEMINI_API_KEY?: string }>;
+  readonly workerId: string;
+  readonly fetcher?: typeof fetch;
+}
+
+/** Provider guidance omits unsupported string constraints; shared host admission still enforces every constraint. */
+export function geminiResponseSchema(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(geminiResponseSchema);
+  if (!isRecord(value)) return value;
+  const result: Record<string, unknown> = {};
+  for (const [key, child] of Object.entries(value)) {
+    if (key === 'pattern' || key === 'minLength' || key === 'maxLength') continue;
+    if (key === 'properties' || key === '$defs') {
+      if (!isRecord(child)) throw new Error('Invalid shared model schema.');
+      result[key] = Object.fromEntries(Object.entries(child).map(([name, schema]) => [name, geminiResponseSchema(schema)]));
+    } else result[key] = geminiResponseSchema(child);
+  }
+  return result;
+}
+
+/** One fixed Gemini recipient serves every planner/critic route; image services remain separately composed. */
+export function createGeminiGeneralImageProviderBackend(options: GeminiGeneralImageProviderOptions): GeneralImageProviderBackend {
+  const key = options.environment.GEMINI_API_KEY?.trim() ?? '';
+  const fetcher = options.fetcher ?? fetch;
+  const unavailable = createGeminiRoutingPolicy(options, false);
+  let admitted: GeneralImageModelRoutingPolicy | null = null;
+  const routing = async (signal: AbortSignal) => {
+    if (signal.aborted) throw new DOMException('The operation was aborted.', 'AbortError');
+    if (!geminiPlannerPricingReady()) throw new GeneralImageModelTurnError('model-provider-unavailable');
+    if (admitted) return admitted;
+    // Independent catalog requests avoid allowing one task's cancellation to cancel another task.
+    const value = await resolveGeminiRoutingPolicy(fetcher, key, signal, options);
+    if (signal.aborted) throw new DOMException('The operation was aborted.', 'AbortError');
+    if (admitted && admitted.policyId !== value.policyId) throw new GeneralImageModelTurnError('routing-policy-changed');
+    admitted = value;
+    return value;
+  };
+  return {
+    async status(signal) {
+      let policy = unavailable, providerReady = false;
+      try { if (key) { policy = await routing(signal); providerReady = true; } }
+      catch (error) { if (signal.aborted) throw error; }
+      if (signal.aborted) throw new DOMException('The operation was aborted.', 'AbortError');
+      return { version: GENERAL_IMAGE_PROTOCOL, workerId: options.workerId, runtime: 'ready', provider: 'gemini', model: policy.routine.model, modelRouting: policy, providerReady, imageService: null };
+    },
+    async propose(request, signal, deadlineAt) {
+      const active = () => {
+        if (signal.aborted || (deadlineAt !== undefined && Date.now() >= deadlineAt)) throw new DOMException('The operation was aborted.', 'AbortError');
+        if (!geminiPlannerPricingReady()) throw new GeneralImageModelTurnError('model-provider-unavailable');
+      };
+      active();
+      if (!key) throw new GeneralImageModelTurnError('model-provider-unavailable');
+      let policy: GeneralImageModelRoutingPolicy;
+      try { policy = await routing(signal); }
+      catch (error) { if (signal.aborted) throw error; throw new GeneralImageModelTurnError('provider-refused'); }
+      active();
+      if (request.routingPolicyId !== policy.policyId || (request.role === 'critic' ? !['critic', 'expert-critic'].includes(request.routing.route) : request.role !== 'planner' || !['routine', 'repair'].includes(request.routing.route))) throw new GeneralImageModelTurnError('provider-refused');
+      const contract = prepareGeneralImageModelContract(request);
+      const parts: Record<string, unknown>[] = [{ text: contract.metadata }];
+      for (const preview of contract.previews) {
+        const match = /^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/]+={0,2})$/.exec(preview.dataUrl);
+        if (!match || preview.dataUrl.length > 8 * 1024 * 1024) throw new GeneralImageModelTurnError('invalid-proposal');
+        parts.push({ text: preview.metadata }, { inlineData: { mimeType: match[1], data: match[2] } });
+      }
+      const selected = policy[request.routing.route];
+      const body = {
+        contents: [{ role: 'user', parts }], systemInstruction: { parts: [{ text: contract.instructions }] },
+        generationConfig: { responseFormat: { text: { mimeType: 'APPLICATION_JSON', schema: geminiResponseSchema(contract.schema) } }, maxOutputTokens: policy.maxOutputTokens, thinkingConfig: { thinkingLevel: request.routing.route === 'routine' || request.routing.route === 'critic' ? 'LOW' : 'HIGH', includeThoughts: false } },
+        serviceTier: 'standard', store: false,
+      };
+      const serialized = JSON.stringify(body);
+      if (Buffer.byteLength(serialized) > MAX_REQUEST_BYTES) throw new GeneralImageModelTurnError('provider-refused');
+      const headers = { 'x-goog-api-key': key, 'Content-Type': 'application/json' };
+      // Full policy ceilings cover tokenizer drift and implicit-cache misses without relying on countTokens accuracy.
+      const reservedMicros = selected.maxCostMicrosPerCall;
+      if (!Number.isSafeInteger(request.maxModelCostMicros) || request.maxModelCostMicros < reservedMicros || upperGeminiModelCostMicros(selected.model, policy.maxInputTokens, policy.maxOutputTokens) > reservedMicros) throw new GeneralImageModelTurnError('provider-refused');
+      const dispatchSignal = (timeout: number) => AbortSignal.any([signal, AbortSignal.timeout(Math.max(1, Math.min(timeout, deadlineAt === undefined ? timeout : deadlineAt - Date.now())))]);
+      let count: unknown;
+      try {
+        const response = await fetcher(`${ENDPOINT}${selected.model}:countTokens`, { method: 'POST', headers, body: JSON.stringify({ generateContentRequest: { model: `models/${selected.model}`, ...body } }), redirect: 'error', signal: dispatchSignal(60_000) });
+        if (!response.ok) { await response.body?.cancel(); throw new Error('Gemini count unavailable.'); }
+        count = await boundedGeminiJson(response, 65_536);
+      } catch (error) { if (signal.aborted) throw error; throw new GeneralImageModelTurnError('provider-refused'); }
+      if (!isRecord(count) || !Number.isSafeInteger(count.totalTokens) || (count.totalTokens as number) < 0 || (count.totalTokens as number) > policy.maxInputTokens) throw new GeneralImageModelTurnError('provider-refused');
+      active();
+      const hold: GeneralImageModelReceipt = { taskId: request.taskId, intentEpoch: request.intentEpoch, policyId: policy.policyId, route: request.routing.route, model: selected.model, reservedMicros, usage: null };
+      let payload: unknown;
+      try {
+        const response = await fetcher(`${ENDPOINT}${selected.model}:generateContent`, { method: 'POST', headers, body: serialized, redirect: 'error', signal: dispatchSignal(90_000) });
+        if (!response.ok) { await response.body?.cancel(); throw new GeneralImageModelTurnError('provider-refused', hold); }
+        payload = await boundedGeminiJson(response);
+      } catch (error) {
+        if (signal.aborted) throw error;
+        if (error instanceof GeneralImageModelTurnError) throw error;
+        throw new GeneralImageModelTurnError(error instanceof SyntaxError ? 'invalid-json' : 'provider-refused', hold);
+      }
+      active();
+      if (!isRecord(payload) || payload.modelVersion !== selected.model) throw new GeneralImageModelTurnError('provider-refused', hold);
+      const usage = parseGeminiProviderUsage(payload.usageMetadata, selected.model, policy.maxInputTokens, policy.maxOutputTokens);
+      const receipt = { ...hold, usage };
+      if (isRecord(payload.promptFeedback) && payload.promptFeedback.blockReason !== undefined && payload.promptFeedback.blockReason !== 'BLOCK_REASON_UNSPECIFIED') throw new GeneralImageModelTurnError('provider-refused', receipt);
+      if (!Array.isArray(payload.candidates) || payload.candidates.length !== 1 || !isRecord(payload.candidates[0])) throw new GeneralImageModelTurnError('provider-refused', receipt);
+      const candidate = payload.candidates[0];
+      if (candidate.finishReason === 'MAX_TOKENS' || candidate.finishReason === 'CONTINUATION' || candidate.continuationToken !== undefined || payload.continuationToken !== undefined) throw new GeneralImageModelTurnError('output-incomplete', receipt);
+      if (candidate.finishReason !== 'STOP' || (Array.isArray(candidate.safetyRatings) && candidate.safetyRatings.some(rating => isRecord(rating) && rating.blocked === true)) || candidate.groundingMetadata !== undefined || candidate.urlContextMetadata !== undefined) throw new GeneralImageModelTurnError('provider-refused', receipt);
+      if (!isRecord(candidate.content) || candidate.content.role !== 'model' || !Array.isArray(candidate.content.parts) || candidate.content.parts.length === 0 || candidate.content.parts.length > 64) throw new GeneralImageModelTurnError('output-incomplete', receipt);
+      const texts: string[] = [];
+      for (const part of candidate.content.parts) {
+        if (!isRecord(part) || typeof part.text !== 'string' || Object.keys(part).some(name => !['text', 'thought', 'thoughtSignature'].includes(name)) || (part.thought !== undefined && typeof part.thought !== 'boolean')) throw new GeneralImageModelTurnError('provider-refused', receipt);
+        if (part.thought !== true) texts.push(part.text);
+      }
+      if (texts.length === 0) throw new GeneralImageModelTurnError('output-incomplete', receipt);
+      let parsed: unknown;
+      try { parsed = JSON.parse(texts.join('')) as unknown; } catch { throw new GeneralImageModelTurnError('invalid-json', receipt); }
+      try { return { proposal: validateGeneralImageModelProposal(parsed, request), receipt }; }
+      catch (error) { if (error instanceof GeneralImageModelTurnError) throw new GeneralImageModelTurnError(error.reason, receipt); throw error; }
+    },
+    async imageEdit() { throw new ImageServiceFailure('auth', 'notSent', 'The optional image service is unavailable.'); },
+  };
+}
