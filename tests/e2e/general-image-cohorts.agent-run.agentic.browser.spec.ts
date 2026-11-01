@@ -89,7 +89,9 @@ test('saved method runs a reviewed canary and fresh per-photo reviews; an except
         ? { kind: 'critique', verdict: exception ? 'reject' : 'accept', summary: exception ? 'This photo needs repair.' : 'The treatment is acceptable.', issues: [], metRequirementIds: exception ? [] : request.requirements.map(value => value.id), unmetRequirementIds: exception ? request.requirements.map(value => value.id) : [] }
         : request.planAllowed
           ? { kind: 'plan', requirements: ['Apply a visible color treatment.'], methodRequirements: [{ kind: 'method-tested', visualRequirementIndexes: [0] }], summary: 'Create and independently review the treatment.' }
-          : { kind: 'method-create', definition, invocation, parentDigest: null, requirementIds: request.requirements.map(value => value.id) };
+          : request.methods?.length
+            ? { kind: 'experiment', program: definition.artifact.kind === 'python' ? definition.artifact.program : '', explanation: 'Try a fresh individual treatment.', requirementIds: request.requirements.map(value => value.id) }
+            : { kind: 'method-create', definition, invocation, parentDigest: null, requirementIds: request.requirements.map(value => value.id) };
       response = { proposal, receipt: { taskId: request.taskId, intentEpoch: request.intentEpoch, policyId: policy.policyId, route: request.routing.route, model: policy[request.routing.route].model, reservedMicros: policy[request.routing.route].maxCostMicrosPerCall, usage: null } };
     }
     await route.fulfill({ json: response, headers: { 'Access-Control-Allow-Origin': '*' } });
