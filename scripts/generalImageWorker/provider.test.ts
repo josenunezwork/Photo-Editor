@@ -158,6 +158,42 @@ describe('general image provider backend', () => {
     expect(JSON.stringify(outbound(critic).text.format.schema)).not.toContain('masked-adjustment');
   });
 
+  it('guides defect coverage and constituent repair without widening mask authority', async () => {
+    const fetcher = vi.fn<typeof fetch>(async () => proposalResponse({ kind: 'finish', outcome: 'partial', summary: 'Coverage remains uncertain.', unmet: [] }));
+    await provider(fetcher).propose(request, signal);
+    const guidance = outbound(fetcher).instructions;
+    expect(guidance).toContain('Semantic-class membership does not establish edit support');
+    expect(guidance).toContain('sky mask can exclude a contrail');
+    expect(guidance).toContain('source and final effective-region overlay at matching coordinates for each actual defect or missing part');
+    expect(guidance).toContain('including marks touching the image edge');
+    expect(guidance).toContain('unwanted pixels plus nearby replacement context');
+    expect(guidance).toContain('protected hair, wall edges');
+    expect(guidance).toContain('protected-foreground region may be inverted using region derivation');
+    expect(guidance).toContain('segment those constituents with targeted prompts and union their handles');
+    expect(guidance).toContain('subtract separately segmented protected structure');
+    expect(guidance).toContain('change to constituent decomposition and union/subtraction');
+    expect(guidance).toContain('Never blanket fill holes or dilate across protected boundaries');
+    expect(guidance).toContain('intersected with the immutable original allowed area');
+    expect(guidance).toContain('do not imply an unperformed inspection');
+  });
+
+  it('asks the independent critic to check omissions beyond protected-pixel measurements', async () => {
+    const fetcher = vi.fn<typeof fetch>(async () => proposalResponse({ kind: 'critique', verdict: 'revise', summary: 'A target part remains unchanged.', issues: [] }));
+    await provider(fetcher).propose({ ...request, role: 'critic', routing: { route: 'critic', reason: 'critic' }, planAllowed: false }, signal);
+    const guidance = outbound(fetcher).instructions;
+    expect(guidance).toContain('Exact outside-mask preservation also does not establish mask completeness');
+    expect(guidance).toContain('every requested defect and every constituent part against the source');
+    expect(guidance).toContain('dark recesses, disconnected parts, residual marks, unchanged islands');
+    expect(guidance).toContain('defects touching the image edge');
+    expect(guidance).toContain('sky mask may exclude a contrail');
+    expect(guidance).toContain('chair mask may omit legs or dark openings');
+    expect(guidance).toContain('Check hair and wall boundaries');
+    expect(guidance).toContain('matched source and candidate detail crops');
+    expect(guidance).toContain('relevant unmet requirement');
+    expect(guidance).not.toContain('segment those constituents with targeted prompts');
+    expect(JSON.stringify(outbound(fetcher).text.format.schema)).not.toContain('regionIds');
+  });
+
   it('describes the limits of the critic brightness aggregate', async () => {
     const fetcher = vi.fn<typeof fetch>(async () => proposalResponse({ kind: 'critique', verdict: 'revise', summary: 'Review the result.', issues: [] }));
     await provider(fetcher).propose({ ...request, role: 'critic', routing: { route: 'critic', reason: 'critic' }, planAllowed: false }, signal);
