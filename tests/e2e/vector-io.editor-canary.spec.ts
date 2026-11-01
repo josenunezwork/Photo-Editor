@@ -285,11 +285,22 @@ test('PSD opens as a layered document tab and exports the truthful common subset
     .toBeVisible({ timeout: GPU_PHASE_TIMEOUT_MS });
   await expect.poll(async () => (await getStatus(page)).document?.name).toBe(sampleName);
 
+  const composite = solidPsdPixels(4, 3, [20, 30, 50, 255]);
+  composite.data.set([40, 120, 255, 255, 40, 120, 255, 255], (4 + 1) * 4);
   const psd: Psd = {
     children: [
       {
+        imageData: solidPsdPixels(4, 3, [220, 80, 40, 255]),
+        mask: {
+          defaultColor: 255,
+          imageData: solidPsdPixels(4, 3, [255, 255, 255, 255]),
+        },
+        name: 'PSD background',
+      },
+      {
         blendMode: 'pass through',
         children: [
+          { imageData: solidPsdPixels(4, 3, [20, 30, 50, 255]), name: 'Group base' },
           {
             imageData: solidPsdPixels(2, 1, [40, 120, 255, 255]),
             left: 1,
@@ -305,21 +316,12 @@ test('PSD opens as a layered document tab and exports the truthful common subset
             },
             top: 1,
           },
-          { imageData: solidPsdPixels(4, 3, [20, 30, 50, 255]), name: 'Group base' },
         ],
         name: 'PSD group',
       },
-      {
-        imageData: solidPsdPixels(4, 3, [220, 80, 40, 255]),
-        mask: {
-          defaultColor: 255,
-          imageData: solidPsdPixels(4, 3, [255, 255, 255, 255]),
-        },
-        name: 'PSD background',
-      },
     ],
     height: 3,
-    imageData: solidPsdPixels(4, 3, [220, 80, 40, 255]),
+    imageData: composite,
     width: 4,
   };
   const psdPath = testInfo.outputPath('layered-import.psd');
@@ -347,6 +349,7 @@ test('PSD opens as a layered document tab and exports the truthful common subset
   await expect.poll(async () => (await getStatus(page)).document?.name).toBe('layered-import');
   const importedStatus = await getStatus(page);
   expect(importedStatus.structure).toMatchObject({ layerCount: 4, maskCount: 1 });
+  expect(importedStatus.activeLayer).toMatchObject({ name: 'PSD title' });
   await expect(page.getByRole('tablist', { name: 'Open document tabs' }).getByRole('tab')).toHaveCount(2);
   await expect(page.getByRole('tab', { name: 'layered-import' })).toHaveAttribute('aria-selected', 'true');
 

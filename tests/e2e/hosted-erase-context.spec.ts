@@ -284,7 +284,7 @@ async function readSyncEraseState(page: Page) {
   }, USER_ID);
 }
 
-/** The schema-5 opener CP12's rollback foundation depends on. */
+/** The compatibility opener shares the current Library schema after local erasure. */
 async function openCompatibilityDatabase(page: Page): Promise<Readonly<{ version: number; stores: readonly string[] }>> {
   return page.evaluate(async () => {
     const library = await import('/src/lib/library/libraryDb.ts');
@@ -371,6 +371,10 @@ test('Erase Local Data removes every saved context row and leaves the compatibil
   }]);
   expect(syncBoundary.unexpectedRequests).toEqual([]);
 
-  expect(await openCompatibilityDatabase(page)).toMatchObject({ version: 5 });
-  expect((await openCompatibilityDatabase(page)).stores).toContain('creativeContinuity');
+  const compatibility = await openCompatibilityDatabase(page);
+  expect(compatibility.version).toBe(7);
+  expect([...compatibility.stores].sort()).toEqual([
+    'creativeContinuity', 'creativeExamples', 'imageCohorts', 'imageMethods',
+    'projects', 'providerKeys', 'recentAssets',
+  ]);
 });
