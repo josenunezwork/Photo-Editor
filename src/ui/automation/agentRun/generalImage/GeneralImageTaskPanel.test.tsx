@@ -57,6 +57,42 @@ function liveStatus(): HTMLElement {
 }
 
 describe('GeneralImageTaskPanel', () => {
+  it('discloses project method sharing before Start even while the methods panel is closed', () => {
+    render(<TooltipProvider><GeneralImageTaskPanel initialGoal="Edit" projectId="project-1" projects={[{ id: 'project-1', name: 'Campaign' }]} onClose={vi.fn()} pairWorker={vi.fn(async () => null)} readAsset={vi.fn(async () => null)} captureCurrentPhoto={vi.fn(async () => null)} /></TooltipProvider>);
+    expect(screen.getByText(METHODS_COPY.projectDisclosure)).toBeTruthy();
+    expect(screen.getByRole('button', { name: METHODS_COPY.open }).getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('automatically admits the latest saved version per method, bounded to eight', async () => {
+    const task = controller();
+    const version: GeneralImageMethodVersion = { methodId: 'method-00', version: 1, contentDigest: 'a'.repeat(64), parentDigest: null,
+      definition: { schema: 'general-image-method-v1', name: 'Backdrop', purpose: 'Treat backdrop', appliesWhen: 'A backdrop is present', excludes: 'Complex occlusion', guidance: 'Protect the subject.', parameters: [], referenceSlots: [], artifact: { kind: 'python', program: 'def edit(images, context): pass' } }, provenance: { model: 'test', route: 'repair' } };
+    const methods = Array.from({ length: 10 }, (_, index) => ({ ...version, methodId: `method-${String(index).padStart(2, '0')}` }));
+    const newest = { ...version, version: 2, contentDigest: 'b'.repeat(64) };
+    methods.unshift(newest);
+    methodStore.listProjectMethods.mockReset().mockResolvedValue({ status: 'ready', methods, fence: { incarnation: 'incarnation', epoch: 'epoch' } });
+    render(<TooltipProvider><GeneralImageTaskPanel initialGoal="Edit" projects={[{ id: 'project-1', name: 'Campaign' }]} onClose={vi.fn()} pairWorker={vi.fn(async () => ({ controller: task, status: worker }))}
+      readAsset={vi.fn(async () => source)} captureCurrentPhoto={vi.fn(async () => ({ binding: { documentId: 'doc', revision: 1, generation: 1 }, sourceKey: null, asset: source }))} /></TooltipProvider>);
+    fireEvent.click(screen.getByRole('button', { name: METHODS_COPY.open }));
+    fireEvent.change(await screen.findByLabelText(METHODS_COPY.chooseProject), { target: { value: 'project-1' } });
+    expect((screen.getByLabelText(METHODS_COPY.automatic) as HTMLInputElement).checked).toBe(true);
+    expect(screen.getAllByText(METHODS_COPY.projectDisclosure).length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.useCurrentPhoto }));
+    await waitFor(() => expect(screen.getByText(/Photo\.png/)).toBeTruthy());
+    fireEvent.change(screen.getByLabelText(SETUP_COPY.pairingAddress), { target: { value: 'pair' } });
+    fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.checkWorker }));
+    await waitFor(() => expect(screen.getByRole('button', { name: COPY.start }).hasAttribute('disabled')).toBe(false));
+    fireEvent.click(screen.getByRole('button', { name: COPY.start }));
+    await waitFor(() => expect(task.start).toHaveBeenCalledTimes(1));
+    const admitted = vi.mocked(task.start).mock.calls[0]![0].selectedMethods!;
+    expect(admitted).toHaveLength(8);
+    expect(admitted[0]).toEqual(newest);
+    expect(admitted.map(method => method.methodId)).toEqual(Array.from({ length: 8 }, (_, index) => `method-${String(index).padStart(2, '0')}`));
+    methods.push({ ...version, methodId: 'method-late' });
+    expect(admitted).toHaveLength(8);
+    expect(admitted.some(method => method.methodId === 'method-late')).toBe(false);
+  });
+
   it('uses the selected project method only when its project fence is still current', async () => {
     const task = controller();
     const fence = { incarnation: 'incarnation', epoch: 'epoch' };
@@ -67,6 +103,7 @@ describe('GeneralImageTaskPanel', () => {
       readAsset={vi.fn(async () => source)} captureCurrentPhoto={vi.fn(async () => ({ binding: { documentId: 'doc', revision: 1, generation: 1 }, sourceKey: null, asset: source }))} /></TooltipProvider>);
     fireEvent.click(screen.getByRole('button', { name: METHODS_COPY.open }));
     fireEvent.change(await screen.findByLabelText(METHODS_COPY.chooseProject), { target: { value: 'project-1' } });
+    fireEvent.click(screen.getByLabelText(METHODS_COPY.manual));
     fireEvent.click(screen.getByRole('button', { name: METHODS_COPY.load }));
     fireEvent.click(await screen.findByLabelText(METHODS_COPY.select(version.definition.name)));
     fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.useCurrentPhoto }));
@@ -92,6 +129,7 @@ describe('GeneralImageTaskPanel', () => {
       readAsset={vi.fn(async () => source)} captureCurrentPhoto={vi.fn(async () => ({ binding: { documentId: 'doc', revision: 1, generation: 1 }, sourceKey: null, asset: source }))} /></TooltipProvider>);
     fireEvent.click(screen.getByRole('button', { name: METHODS_COPY.open }));
     fireEvent.change(await screen.findByLabelText(METHODS_COPY.chooseProject), { target: { value: 'project-1' } });
+    fireEvent.click(screen.getByLabelText(METHODS_COPY.manual));
     fireEvent.click(screen.getByRole('button', { name: METHODS_COPY.load }));
     const selected = await screen.findByLabelText(METHODS_COPY.select(version.definition.name)) as HTMLInputElement;
     const unselected = screen.getByLabelText(METHODS_COPY.select(other.definition.name)) as HTMLInputElement;
@@ -123,6 +161,7 @@ describe('GeneralImageTaskPanel', () => {
       readAsset={vi.fn(async () => source)} captureCurrentPhoto={vi.fn(async () => ({ binding: { documentId: 'doc', revision: 1, generation: 1 }, sourceKey: null, asset: source }))} /></TooltipProvider>);
     fireEvent.click(screen.getByRole('button', { name: METHODS_COPY.open }));
     fireEvent.change(await screen.findByLabelText(METHODS_COPY.chooseProject), { target: { value: 'project-1' } });
+    fireEvent.click(screen.getByLabelText(METHODS_COPY.manual));
     fireEvent.click(screen.getByRole('button', { name: METHODS_COPY.load }));
     fireEvent.click(await screen.findByLabelText(METHODS_COPY.select(version.definition.name)));
     fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.useCurrentPhoto }));

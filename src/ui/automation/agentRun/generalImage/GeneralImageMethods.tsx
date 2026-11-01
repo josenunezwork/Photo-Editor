@@ -1,14 +1,18 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import type { GeneralImageMethodVersion, GeneralImageMethodView } from '@/lib/automation/generalImage/methodTypes';
 import type { GeneralImageTaskController } from '@/lib/automation/generalImage/types';
 import { ASK_CONTROL_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { GENERAL_IMAGE_METHODS_COPY as COPY } from './generalImageMethodsCopy';
+import { latestProjectMethods } from './generalImageMethodsSelection';
 
 interface Props {
   readonly projectId: string | null;
   readonly projects: readonly Readonly<{ id: string; name: string }>[];
   readonly onProjectChange: (projectId: string | null) => void;
   readonly starting: boolean;
+  readonly selectionMode: 'automatic' | 'manual';
+  readonly onSelectionModeChange: (mode: 'automatic' | 'manual') => void;
+  readonly admitted: readonly GeneralImageMethodVersion[];
   readonly assignmentProjectId: string | null;
   readonly assignmentFence: Readonly<{ incarnation: string; epoch: string }> | null;
   readonly started: boolean;
@@ -19,7 +23,8 @@ interface Props {
 }
 
 /** This view requests storage only on an explicit gesture and keeps model text inert. */
-export function GeneralImageMethods({ projectId, projects, onProjectChange, starting, assignmentProjectId, assignmentFence, started, controller, methods, selected, onSelectedChange }: Readonly<Props>) {
+export function GeneralImageMethods({ projectId, projects, onProjectChange, starting, selectionMode, onSelectionModeChange, admitted, assignmentProjectId, assignmentFence, started, controller, methods, selected, onSelectedChange }: Readonly<Props>) {
+  const id = useId();
   const [library, setLibrary] = useState<readonly GeneralImageMethodVersion[] | null>(null);
   const [libraryFence, setLibraryFence] = useState<Readonly<{ incarnation: string; epoch: string }> | null>(null);
   const [busy, setBusy] = useState(false);
@@ -117,19 +122,19 @@ export function GeneralImageMethods({ projectId, projects, onProjectChange, star
       <p className="font-medium text-primary">{COPY.project}</p>
       {!started ? <label className="grid gap-1 text-primary">{COPY.chooseProject}<select className="focus-ring min-h-11 rounded border border-control bg-input px-2 text-primary" disabled={starting || busy} value={projectId ?? ''} onChange={event => { const id = event.target.value; onProjectChange(projects.some(project => project.id === id) ? id : null); }}><option value="">{COPY.noProject}</option>{projects.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}</select></label> : null}
       {!projectId ? <p>{COPY.projectUnavailable}</p> : started && !canSave ? <p>{projectId !== assignmentProjectId ? COPY.staleProject : COPY.storageError}</p> : <>
-        {!started ? <p>{COPY.projectDisclosure}</p> : null}
+        {!started ? <><p>{COPY.projectDisclosure}</p><fieldset className="grid gap-1" disabled={busy || starting}><legend className="text-primary">{COPY.selectionMode}</legend><label className="flex min-h-11 items-center gap-2 text-primary"><input name={`${id}-mode`} type="radio" checked={selectionMode === 'automatic'} onChange={() => onSelectionModeChange('automatic')} />{COPY.automatic}</label><p>{COPY.automaticMeaning}</p><label className="flex min-h-11 items-center gap-2 text-primary"><input name={`${id}-mode`} type="radio" checked={selectionMode === 'manual'} onChange={() => onSelectionModeChange('manual')} />{COPY.manual}</label></fieldset></> : <details><summary className="focus-ring min-h-11 cursor-pointer rounded py-2 text-primary">{COPY.included}</summary>{admitted.length ? <ul>{admitted.map(method => <li key={keyOf(method)}>{COPY.includedVersion(method.definition.name, method.version)}</li>)}</ul> : <p>{COPY.noIncluded}</p>}</details>}
         {!started && library === null ? <button type="button" className={`${ASK_CONTROL_CLASS} min-h-11 w-fit`} disabled={busy || starting} onClick={() => void load()}>{busy ? COPY.loading : COPY.load}</button> : null}
         {!started && library?.length === 0 ? <p>{COPY.empty}</p> : null}
-        {!started ? library?.map(version => {
+        {!started ? (selectionMode === 'automatic' && library ? latestProjectMethods(library) : library)?.map(version => {
           const key = keyOf(version);
           const checked = selected.some(item => keyOf(item) === key);
           return <article className="grid gap-1 rounded border border-border p-2" key={key}>
-            <label className="flex min-h-11 items-center gap-2 text-primary"><input aria-label={COPY.select(version.definition.name)} type="checkbox" checked={checked} disabled={busy || starting || (!checked && selected.length >= 8)} onChange={event => onSelectedChange(event.target.checked ? [...selected, version] : selected.filter(item => keyOf(item) !== key), libraryFence)} />{COPY.select(version.definition.name)} · {COPY.version(version.version)}</label>
+            {selectionMode === 'manual' ? <label className="flex min-h-11 items-center gap-2 text-primary"><input aria-label={COPY.select(version.definition.name)} type="checkbox" checked={checked} disabled={busy || starting || (!checked && selected.length >= 8 && !selected.some(item => item.methodId === version.methodId))} onChange={event => onSelectedChange(event.target.checked ? [...selected.filter(item => item.methodId !== version.methodId), version] : selected.filter(item => keyOf(item) !== key), libraryFence)} />{COPY.select(version.definition.name)} · {COPY.version(version.version)}</label> : <p className="text-primary">{COPY.includedVersion(version.definition.name, version.version)}</p>}
             <MethodInspector version={version} />
             <button type="button" className={`${ASK_CONTROL_CLASS} min-h-11 w-fit`} disabled={busy || starting} onClick={() => void remove(version)}>{COPY.remove(version.definition.name)}</button>
           </article>;
         }) : null}
-        {!started && selected.length ? <p>{COPY.selected(selected.length)}</p> : null}
+        {!started && selectionMode === 'manual' && selected.length ? <p>{COPY.selected(selected.length)}</p> : null}
       </>}
     </section>
     {message ? <p role="status" className="text-primary">{message}</p> : null}

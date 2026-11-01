@@ -13,6 +13,7 @@ import { GeneralImageAssignmentLedger, generalImageReviewGlyphLabel } from './Ge
 import { generalImageModelMoney } from './generalImageSetupCopy';
 import { GENERAL_IMAGE_LEDGER_COPY as LEDGER_COPY } from './generalImageLedgerCopy';
 import { GENERAL_IMAGE_METHODS_COPY as METHODS_COPY } from './generalImageMethodsCopy';
+import { latestProjectMethods } from './generalImageMethodsSelection';
 import { GeneralImageCompareView } from './GeneralImageCompareView';
 import { GENERAL_IMAGE_COMPARE_COPY as COMPARE_COPY } from './generalImageCompareCopy';
 import { GeneralImagePreviewImage, generalImagePreviewStyle } from './GeneralImagePreviewImage';
@@ -87,6 +88,8 @@ export function GeneralImageTaskPanel({ initialGoal, projectId: initialProjectId
   const focus = useFocusHandoffs<'question'>();
   const [pairing, setPairing] = useState(false);
   const [methodsOpen, setMethodsOpen] = useState(false);
+  const [selectionMode, setSelectionMode] = useState<'automatic' | 'manual'>('automatic');
+  const [admittedMethods, setAdmittedMethods] = useState<readonly GeneralImageMethodVersion[]>([]);
   const [projectId, setProjectId] = useState<string | null>(initialProjectId);
   const [selectedMethods, setSelectedMethods] = useState<readonly GeneralImageMethodVersion[]>([]);
   const [selectedFence, setSelectedFence] = useState<Readonly<{ incarnation: string; epoch: string }> | null>(null);
@@ -129,7 +132,7 @@ export function GeneralImageTaskPanel({ initialGoal, projectId: initialProjectId
   const focusQuestionText = question?.text ?? null;
   const questionId = `${id}-question`;
   const costDisclosure = state.view && allowance !== null ? generalImageAssignmentCostDisclosure(state.view.imageCostMicros, allowance, state.worker?.imageService ?? null) : generalImageCostDisclosure(maxCostMicros, state.worker?.imageService ?? null);
-  const startDisabledReason = useMemo(() => loadingAsset || pairing || starting ? COPY.preparingTask : !goal.trim() ? COPY.goalRequired : !source || !sourceCapture ? COPY.noSource : !state.worker?.providerReady || state.worker.runtime !== 'ready' ? COPY.unavailable : maxModelCostMicros < (selectedMethods.length ? state.worker.modelRouting.routine : state.worker.modelRouting.repair).maxCostMicrosPerCall ? COPY.modelAllowanceRequired(generalImageModelMoney((selectedMethods.length ? state.worker.modelRouting.routine : state.worker.modelRouting.repair).maxCostMicrosPerCall)) : null, [goal, loadingAsset, maxModelCostMicros, pairing, selectedMethods, source, sourceCapture, starting, state.worker]);
+  const startDisabledReason = useMemo(() => loadingAsset || pairing || starting ? COPY.preparingTask : !goal.trim() ? COPY.goalRequired : !source || !sourceCapture ? COPY.noSource : !state.worker?.providerReady || state.worker.runtime !== 'ready' ? COPY.unavailable : maxModelCostMicros < (selectionMode === 'manual' && selectedMethods.length ? state.worker.modelRouting.routine : state.worker.modelRouting.repair).maxCostMicrosPerCall ? COPY.modelAllowanceRequired(generalImageModelMoney((selectionMode === 'manual' && selectedMethods.length ? state.worker.modelRouting.routine : state.worker.modelRouting.repair).maxCostMicrosPerCall)) : null, [goal, loadingAsset, maxModelCostMicros, pairing, selectedMethods, selectionMode, source, sourceCapture, starting, state.worker]);
 
   useEffect(() => { setSelectedMethods([]); setSelectedFence(null); }, [projectId]);
   useEffect(() => {
@@ -303,27 +306,30 @@ export function GeneralImageTaskPanel({ initialGoal, projectId: initialProjectId
     setStarting(true);
     try {
       let fence: Readonly<{ incarnation: string; epoch: string }> | null = null;
+      let methodsForTask: readonly GeneralImageMethodVersion[] = selectionMode === 'manual' ? selectedMethods : [];
       if (projectId) {
         try {
           const store = await import('@/lib/automation/generalImage/methodLibrary');
           const result = await store.listProjectMethods(projectId);
           if (result.status === 'ready') {
             fence = result.fence;
-            if (selectedMethods.length && (!selectedFence || selectedFence.incarnation !== fence.incarnation || selectedFence.epoch !== fence.epoch || selectedMethods.some(selected => !result.methods.some(method => method.methodId === selected.methodId && method.contentDigest === selected.contentDigest)))) {
+            if (selectionMode === 'automatic') methodsForTask = latestProjectMethods(result.methods);
+            if (selectionMode === 'manual' && selectedMethods.length && (!selectedFence || selectedFence.incarnation !== fence.incarnation || selectedFence.epoch !== fence.epoch || selectedMethods.some(selected => !result.methods.some(method => method.methodId === selected.methodId && method.contentDigest === selected.contentDigest)))) {
               setError(METHODS_COPY.selectionChanged); return;
             }
-          } else if (selectedMethods.length) { setError(METHODS_COPY.storageError); return; }
-        } catch { if (selectedMethods.length) { setError(METHODS_COPY.storageError); return; } }
+          } else if (selectionMode === 'automatic' || selectedMethods.length) { setError(METHODS_COPY.storageError); return; }
+        } catch { if (selectionMode === 'automatic' || selectedMethods.length) { setError(METHODS_COPY.storageError); return; } }
       }
       if (!mounted.current || currentProjectId.current !== projectId || currentController.current !== controller) return;
       const nextAllowance = allowImageServices ? maxCostMicros : 0;
       controller.setPace(pace);
       setAllowance(nextAllowance);
+      setAdmittedMethods(methodsForTask);
       setAssignmentProjectId(projectId);
       setAssignmentFence(fence);
       setError(null);
       await controller.start({ goal, assets: taskAssets, binding: sourceCapture.binding,
-        sourceKey: sourceCapture.sourceKey, sharePreviews, maxImageCostMicros: nextAllowance, maxModelCostMicros, ...(selectedMethods.length ? { selectedMethods } : {}) });
+        sourceKey: sourceCapture.sourceKey, sharePreviews, maxImageCostMicros: nextAllowance, maxModelCostMicros, ...(methodsForTask.length ? { selectedMethods: methodsForTask } : {}) });
     } catch {
       if (mounted.current) setError(COPY.unavailable);
     } finally {
@@ -401,6 +407,8 @@ export function GeneralImageTaskPanel({ initialGoal, projectId: initialProjectId
     setDirection('');
     setSelectedMethods([]);
     setSelectedFence(null);
+    setAdmittedMethods([]);
+    setSelectionMode('automatic');
     setAssignmentProjectId(null);
     setAssignmentFence(null);
     await pair(true);
@@ -469,9 +477,10 @@ export function GeneralImageTaskPanel({ initialGoal, projectId: initialProjectId
       <div className="min-h-0 flex-1 overflow-y-auto p-3" data-general-image-body="true">
         <div className="grid gap-3">
           {!view?.taskId ? <GeneralImageSetup {...setupProps} mode="edit" pace={pace} locked={starting} /> : null}
+          {!view?.taskId && projectId ? <p className="break-words text-[11px] leading-4 text-secondary">{METHODS_COPY.projectDisclosure}</p> : null}
           {!view?.taskId ? (<section className="grid gap-1 border-t border-border py-2">
             <button type="button" aria-expanded={methodsOpen} className={`${ASK_CONTROL_CLASS} min-h-11 w-fit`} onClick={() => setMethodsOpen(value => !value)}>{methodsOpen ? METHODS_COPY.close : METHODS_COPY.open}</button>
-            {methodsOpen ? <Suspense fallback={<p className="text-[12px] text-secondary">{METHODS_COPY.loading}</p>}><GeneralImageMethods projectId={projectId} projects={projects} onProjectChange={setProjectId} starting={starting} assignmentProjectId={assignmentProjectId} assignmentFence={assignmentFence} started={!!view?.taskId} controller={state.controller} methods={view?.methods ?? []} selected={selectedMethods} onSelectedChange={(methods, fence) => { setSelectedMethods(methods); setSelectedFence(fence); }} /></Suspense> : null}
+            {methodsOpen ? <Suspense fallback={<p className="text-[12px] text-secondary">{METHODS_COPY.loading}</p>}><GeneralImageMethods projectId={projectId} projects={projects} onProjectChange={setProjectId} starting={starting} selectionMode={selectionMode} onSelectionModeChange={setSelectionMode} admitted={admittedMethods} assignmentProjectId={assignmentProjectId} assignmentFence={assignmentFence} started={!!view?.taskId} controller={state.controller} methods={view?.methods ?? []} selected={selectedMethods} onSelectedChange={(methods, fence) => { setSelectedMethods(methods); setSelectedFence(fence); }} /></Suspense> : null}
           </section>) : null}
           {taskError ? <p className="rounded border border-danger bg-danger-surface p-2 text-[12px] leading-5 text-primary">{taskError}</p> : null}
           {view?.notice ? (
@@ -504,7 +513,7 @@ export function GeneralImageTaskPanel({ initialGoal, projectId: initialProjectId
               <Outcome view={view} selected={selected} review={review} />
           <section className="grid gap-1 border-t border-border py-2">
             <button type="button" aria-expanded={methodsOpen} className={`${ASK_CONTROL_CLASS} min-h-11 w-fit`} onClick={() => setMethodsOpen(value => !value)}>{methodsOpen ? METHODS_COPY.close : METHODS_COPY.open}</button>
-            {methodsOpen ? <Suspense fallback={<p className="text-[12px] text-secondary">{METHODS_COPY.loading}</p>}><GeneralImageMethods projectId={projectId} projects={projects} onProjectChange={setProjectId} starting={starting} assignmentProjectId={assignmentProjectId} assignmentFence={assignmentFence} started={!!view?.taskId} controller={state.controller} methods={view?.methods ?? []} selected={selectedMethods} onSelectedChange={(methods, fence) => { setSelectedMethods(methods); setSelectedFence(fence); }} /></Suspense> : null}
+            {methodsOpen ? <Suspense fallback={<p className="text-[12px] text-secondary">{METHODS_COPY.loading}</p>}><GeneralImageMethods projectId={projectId} projects={projects} onProjectChange={setProjectId} starting={starting} selectionMode={selectionMode} onSelectionModeChange={setSelectionMode} admitted={admittedMethods} assignmentProjectId={assignmentProjectId} assignmentFence={assignmentFence} started={!!view?.taskId} controller={state.controller} methods={view?.methods ?? []} selected={selectedMethods} onSelectedChange={(methods, fence) => { setSelectedMethods(methods); setSelectedFence(fence); }} /></Suspense> : null}
           </section>
 
               <GeneralImageProgress view={view} worker={state.worker} allowanceMicros={allowance}

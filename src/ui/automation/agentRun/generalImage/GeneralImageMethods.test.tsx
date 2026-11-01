@@ -24,7 +24,8 @@ afterEach(cleanup);
 function Setup() {
   const [projectId, setProjectId] = useState<string | null>(null);
   const [selected, setSelected] = useState<readonly GeneralImageMethodVersion[]>([]);
-  return <GeneralImageMethods projectId={projectId} projects={projects} onProjectChange={setProjectId} starting={false} assignmentProjectId={null} assignmentFence={null} started={false} controller={null} methods={[]} selected={selected} onSelectedChange={setSelected} />;
+  const [mode, setMode] = useState<'automatic' | 'manual'>('automatic');
+  return <GeneralImageMethods projectId={projectId} projects={projects} onProjectChange={setProjectId} starting={false} selectionMode={mode} onSelectionModeChange={setMode} admitted={[]} assignmentProjectId={null} assignmentFence={null} started={false} controller={null} methods={[]} selected={selected} onSelectedChange={setSelected} />;
 }
 
 describe('GeneralImageMethods', () => {
@@ -32,6 +33,7 @@ describe('GeneralImageMethods', () => {
     render(<Setup />);
     expect(store.listProjectMethods).not.toHaveBeenCalled();
     fireEvent.change(screen.getByLabelText(COPY.chooseProject), { target: { value: 'project-1' } });
+    fireEvent.click(screen.getByLabelText(COPY.manual));
     fireEvent.click(screen.getByRole('button', { name: COPY.load }));
     expect(await screen.findByLabelText(COPY.select(version.definition.name))).toBeTruthy();
     expect(store.listProjectMethods).toHaveBeenCalledWith('project-1');
@@ -46,7 +48,7 @@ describe('GeneralImageMethods', () => {
   });
 
   it('saves only a tested method using the fence captured for the assignment', async () => {
-    render(<GeneralImageMethods projectId="project-1" projects={projects} onProjectChange={vi.fn()} starting={false} assignmentProjectId="project-1" assignmentFence={fence} started controller={controller} methods={[summary]} selected={[]} onSelectedChange={vi.fn()} />);
+    render(<GeneralImageMethods projectId="project-1" projects={projects} onProjectChange={vi.fn()} starting={false} selectionMode="manual" onSelectionModeChange={vi.fn()} admitted={[]} assignmentProjectId="project-1" assignmentFence={fence} started controller={controller} methods={[summary]} selected={[]} onSelectedChange={vi.fn()} />);
     expect(screen.getByText('Checked current result.')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: COPY.save }));
     await waitFor(() => expect(store.saveProjectMethod).toHaveBeenCalledWith('project-1', fence, version, expect.any(Function), evidence));
@@ -54,9 +56,9 @@ describe('GeneralImageMethods', () => {
   });
 
   it('does not offer a save for a failed method or a changed project', () => {
-    const { rerender } = render(<GeneralImageMethods projectId="project-1" projects={projects} onProjectChange={vi.fn()} starting={false} assignmentProjectId="project-1" assignmentFence={fence} started controller={controller} methods={[{ ...summary, status: 'failed-here' }]} selected={[]} onSelectedChange={vi.fn()} />);
+    const { rerender } = render(<GeneralImageMethods projectId="project-1" projects={projects} onProjectChange={vi.fn()} starting={false} selectionMode="manual" onSelectionModeChange={vi.fn()} admitted={[]} assignmentProjectId="project-1" assignmentFence={fence} started controller={controller} methods={[{ ...summary, status: 'failed-here' }]} selected={[]} onSelectedChange={vi.fn()} />);
     expect(screen.queryByRole('button', { name: COPY.save })).toBeNull();
-    rerender(<GeneralImageMethods projectId="project-1" projects={projects} onProjectChange={vi.fn()} starting={false} assignmentProjectId="old-project" assignmentFence={fence} started controller={controller} methods={[summary]} selected={[]} onSelectedChange={vi.fn()} />);
+    rerender(<GeneralImageMethods projectId="project-1" projects={projects} onProjectChange={vi.fn()} starting={false} selectionMode="manual" onSelectionModeChange={vi.fn()} admitted={[]} assignmentProjectId="old-project" assignmentFence={fence} started controller={controller} methods={[summary]} selected={[]} onSelectedChange={vi.fn()} />);
     expect(screen.queryByRole('button', { name: COPY.save })).toBeNull();
     expect(screen.getByText(COPY.staleProject)).toBeTruthy();
   });
@@ -69,7 +71,7 @@ describe('GeneralImageMethods', () => {
       methodEvidence: () => evidence,
       exportMethod: () => new Promise<GeneralImageMethodVersion | null>(resolve => { resolveExport = resolve; }),
     } as unknown as GeneralImageTaskController;
-    render(<GeneralImageMethods projectId="project-1" projects={projects} onProjectChange={vi.fn()} starting={false} assignmentProjectId="project-1" assignmentFence={fence} started controller={pendingController} methods={[summary]} selected={[]} onSelectedChange={vi.fn()} />);
+    render(<GeneralImageMethods projectId="project-1" projects={projects} onProjectChange={vi.fn()} starting={false} selectionMode="manual" onSelectionModeChange={vi.fn()} admitted={[]} assignmentProjectId="project-1" assignmentFence={fence} started controller={pendingController} methods={[summary]} selected={[]} onSelectedChange={vi.fn()} />);
     fireEvent.click(screen.getByRole('button', { name: COPY.save }));
     phase = 'stopped';
     if (!resolveExport) throw new Error('Export was not requested.');
@@ -83,7 +85,7 @@ describe('GeneralImageMethods', () => {
     const ineligible = { getSnapshot: () => ({ taskId: 'task-1', intentRevision: 1, phase: 'ready', pendingDirection: null, methods: [summary] }),
       inspectMethod: () => version, exportMethod: async () => version, methodEvidence: () => null,
     } as unknown as GeneralImageTaskController;
-    render(<GeneralImageMethods projectId="project-1" projects={projects} onProjectChange={vi.fn()} starting={false} assignmentProjectId="project-1" assignmentFence={fence} started controller={ineligible} methods={[summary]} selected={[]} onSelectedChange={vi.fn()} />);
+    render(<GeneralImageMethods projectId="project-1" projects={projects} onProjectChange={vi.fn()} starting={false} selectionMode="manual" onSelectionModeChange={vi.fn()} admitted={[]} assignmentProjectId="project-1" assignmentFence={fence} started controller={ineligible} methods={[summary]} selected={[]} onSelectedChange={vi.fn()} />);
     fireEvent.click(screen.getByRole('button', { name: COPY.save }));
     expect(await screen.findByRole('status')).toHaveProperty('textContent', COPY.saveUnavailable);
     expect(store.saveProjectMethod).not.toHaveBeenCalled();
