@@ -115,6 +115,7 @@ export class CollectionSourceRegistry {
     source = Object.freeze({ ...source });
     expected = Object.freeze({ ...expected, sourceIdentity: Object.freeze({ ...expected.sourceIdentity }) });
     return this.#exclusive(options, async current => {
+      if (this.has(expected.memberId)) throw new Error('collection-source-already-attached');
       if (source.memberId !== expected.memberId || source.ordinal !== expected.ordinal || this.#sources.size >= 500 && !this.has(source.memberId)) throw new CollectionSourceRequiredError(expected.memberId);
       const { identity } = await this.#inspect(source, current);
       assertCollectionSourceCurrent(current);
@@ -141,14 +142,14 @@ export class CollectionSourceRegistry {
           continue;
         }
         assertCollectionSourceCurrent(current);
-        const matched = descriptors.find(member => !restored.has(member.memberId) && sameIdentity(identity, member.sourceIdentity));
+        const matched = descriptors.find(member => !this.has(member.memberId) && !restored.has(member.memberId) && sameIdentity(identity, member.sourceIdentity));
         if (matched) restored.set(matched.memberId, Object.freeze({ memberId: matched.memberId, ordinal: matched.ordinal, file }));
       }
       assertCollectionSourceCurrent(current);
       const combinedIds = new Set([...this.#sources.keys(), ...restored.keys()]);
       if (combinedIds.size > 500) throw new Error('collection-source-count');
       for (const [id, source] of restored) this.#sources.set(id, source);
-      return Object.freeze(descriptors.map(member => Object.freeze({ memberId: member.memberId, status: restored.has(member.memberId) ? 'restored' as const : 'source-required' as const })));
+      return Object.freeze(descriptors.map(member => Object.freeze({ memberId: member.memberId, status: this.has(member.memberId) ? 'restored' as const : 'source-required' as const })));
     });
   }
 

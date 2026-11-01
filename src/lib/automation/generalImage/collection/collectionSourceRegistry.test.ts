@@ -90,6 +90,40 @@ describe('collection source registry', () => {
     expect(registry.has('member-2')).toBe(false);
   });
 
+  it('accumulates duplicate reattachment across gestures and preserves good attached readers', async () => {
+    const registry = new CollectionSourceRegistry();
+    const first = source(0); const second = source(1); const third = source(2);
+    const entries = await registry.census([first, second, third], current);
+    const expected = entries.flatMap(entry => entry.status === 'failed' ? [] : [entry.descriptor]);
+    registry.clear();
+    expect(await registry.reattachCensus([first.file], expected, current)).toEqual([
+      { memberId: first.memberId, status: 'restored' }, { memberId: second.memberId, status: 'source-required' }, { memberId: third.memberId, status: 'source-required' },
+    ]);
+    expect(await registry.reattachCensus([second.file], expected, current)).toEqual([
+      { memberId: first.memberId, status: 'restored' }, { memberId: second.memberId, status: 'restored' }, { memberId: third.memberId, status: 'source-required' },
+    ]);
+    const unrelated = source(3, new Uint8Array([1, 2, 3, 255, 4, 5, 6, 255]));
+    expect(await registry.reattachCensus([unrelated.file], expected, current)).toEqual([
+      { memberId: first.memberId, status: 'restored' }, { memberId: second.memberId, status: 'restored' }, { memberId: third.memberId, status: 'source-required' },
+    ]);
+    expect(registry.has(third.memberId)).toBe(false);
+    await expect(registry.reattach(first, expected[0]!, current)).rejects.toThrow('collection-source-already-attached');
+    registry.remove(first.memberId);
+    await registry.reattach(first, expected[0]!, current);
+    expect(registry.has(first.memberId)).toBe(true);
+  });
+
+  it('uses only eligible missing bindings supplied by the caller when earlier duplicates were attempted', async () => {
+    const registry = new CollectionSourceRegistry(); const first = source(0); const second = source(1);
+    const entries = await registry.census([first, second], current);
+    const remaining = entries[1]!;
+    if (remaining.status === 'failed') throw new Error('fixture-intake');
+    registry.clear();
+    expect(await registry.reattachCensus([first.file], [remaining.descriptor], current)).toEqual([{ memberId: second.memberId, status: 'restored' }]);
+    expect(registry.has(first.memberId)).toBe(false);
+    expect(registry.has(second.memberId)).toBe(true);
+  });
+
   it('revokes census and stage after awaited reads without publishing partial capabilities', async () => {
     const registry = new CollectionSourceRegistry(); const input = source();
     let alive = true;
