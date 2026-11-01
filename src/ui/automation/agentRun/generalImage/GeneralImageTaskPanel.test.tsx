@@ -4,6 +4,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageCandidate, type GeneralImagePreview, type GeneralImageTaskController, type GeneralImageTaskView, type GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 import { GeneralImageWorkerUpdateRequiredError } from '@/lib/automation/generalImage/errors';
 import { decodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import type { OpenCollectionLearningSourceResult } from '@/lib/automation/generalImage/collection/collectionLearningTypes';
+import { GENERAL_IMAGE_COLLECTION_LEARNING_COPY as LEARNING_COPY, collectionLearningRequestGoal } from './generalImageCollectionLearningCopy';
 import { GeneralImageTaskPanel } from './GeneralImageTaskPanel';
 import { GENERAL_IMAGE_LEDGER_COPY as LEDGER_COPY } from './generalImageLedgerCopy';
 import { GENERAL_IMAGE_ACTION_COPY as ACTION_COPY } from './generalImageActionCopy';
@@ -128,6 +130,56 @@ describe('GeneralImageTaskPanel', () => {
     fireEvent.click(fill);
     expect((screen.getByLabelText(COPY.answer) as HTMLInputElement).value).toBe('');
     expect(task.answer).not.toHaveBeenCalled();
+  });
+
+  it('starts a neutral learning source only on explicit Start with editable criteria and separate ordinary allowances', async () => {
+    const task = controller();
+    methodStore.listProjectMethods.mockReset().mockResolvedValue({ status: 'ready', methods: [], fence: { incarnation: 'i', epoch: 'e' } });
+    const capture = { binding: { documentId: 'learning-doc', revision: 1, generation: 1 }, sourceKey: 'learning-source', asset: source };
+    const context = { projectId: 'project-1', goal: 'Recolor', visualRequirements: [{ id: 'keep', text: 'Keep the lettering' }] };
+    const validateCurrent = vi.fn(async () => true);
+    const seed = { status: 'ready', owner: {} as never, capture, context, isCurrent: () => true, validateCurrent } as Extract<OpenCollectionLearningSourceResult, { status: 'ready' }>;
+    const request = collectionLearningRequestGoal(context.goal, context.visualRequirements);
+    const onBack = vi.fn();
+    const rendered = render(<TooltipProvider><GeneralImageTaskPanel initialGoal={request} sourceSeed={seed} initialPairingAddress="pair" projectId="project-1" projects={[{ id: 'project-1', name: 'Campaign' }]} onClose={vi.fn()} onBackToCollection={onBack} pairWorker={vi.fn(async () => ({ controller: task, status: worker }))} readAsset={vi.fn(async () => null)} captureCurrentPhoto={vi.fn(async () => null)} /></TooltipProvider>);
+    expect(screen.getByText(LEARNING_COPY.ready)).toBeTruthy();
+    expect((screen.getByLabelText(SETUP_COPY.goal) as HTMLTextAreaElement).value).toBe(request);
+    expect(task.start).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText(SETUP_COPY.goal), { target: { value: `${request}\nUse a softer blue` } });
+    fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.checkWorker }));
+    await waitFor(() => expect(screen.getByRole('button', { name: COPY.start }).hasAttribute('disabled')).toBe(false));
+    expect(task.start).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: COPY.start }));
+    await waitFor(() => expect(task.start).toHaveBeenCalledTimes(1));
+    const input = vi.mocked(task.start).mock.calls[0]![0];
+    expect(input).toEqual(expect.objectContaining({ goal: `${request}\nUse a softer blue`, assets: [source], binding: capture.binding, sharePreviews: false, maxImageCostMicros: 0, maxModelCostMicros: 5_000_000 }));
+    expect(input).not.toHaveProperty('repairContext');
+    expect(input).not.toHaveProperty('collectionBinding');
+    expect(validateCurrent).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button', { name: LEARNING_COPY.back }));
+    expect(onBack).toHaveBeenCalledTimes(1);
+    rendered.unmount();
+    expect(task.dispose).toHaveBeenCalled();
+  });
+
+  it('refuses a stale learning seed and permits only a fresh user capture afterward', async () => {
+    const task = controller();
+    methodStore.listProjectMethods.mockReset().mockResolvedValue({ status: 'ready', methods: [], fence: { incarnation: 'i', epoch: 'e' } });
+    const capture = { binding: { documentId: 'learning-doc', revision: 1, generation: 1 }, sourceKey: 'learning-source', asset: source };
+    const seed = { status: 'ready', owner: {} as never, capture, context: { projectId: 'project-1', goal: 'Edit', visualRequirements: [] }, isCurrent: () => true, validateCurrent: vi.fn(async () => false) } as Extract<OpenCollectionLearningSourceResult, { status: 'ready' }>;
+    const freshCapture = { ...capture, binding: { documentId: 'fresh-doc', revision: 2, generation: 1 } };
+    render(<TooltipProvider><GeneralImageTaskPanel initialGoal="Edit" sourceSeed={seed} initialPairingAddress="pair" projectId="project-1" projects={[{ id: 'project-1', name: 'Campaign' }]} onClose={vi.fn()} pairWorker={vi.fn(async () => ({ controller: task, status: worker }))} readAsset={vi.fn(async () => null)} captureCurrentPhoto={vi.fn(async () => freshCapture)} /></TooltipProvider>);
+    fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.checkWorker }));
+    await waitFor(() => expect(screen.getByRole('button', { name: COPY.start }).hasAttribute('disabled')).toBe(false));
+    fireEvent.click(screen.getByRole('button', { name: COPY.start }));
+    await waitFor(() => expect(screen.getAllByText(LEARNING_COPY.stale).length).toBeGreaterThan(0));
+    expect(task.start).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: COPY.start }).hasAttribute('disabled')).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.useCurrentPhoto }));
+    await waitFor(() => expect(screen.getByRole('button', { name: COPY.start }).hasAttribute('disabled')).toBe(false));
+    fireEvent.click(screen.getByRole('button', { name: COPY.start }));
+    await waitFor(() => expect(task.start).toHaveBeenCalledWith(expect.objectContaining({ binding: freshCapture.binding })));
+    expect(seed.validateCurrent).toHaveBeenCalledTimes(1);
   });
 
   it('refuses a repair capture that becomes stale during project library preparation', async () => {
