@@ -33,7 +33,7 @@ async function resultFor(request: GeneralImageMethodRegionPreparationRequest, pr
   const invocation = { ...request.invocation, targetRegionId: regionId };
   const sourceSha256 = await digestGeneralImagePixels(request.source);
   const mask = new Uint8Array([0, 0, 0, 255, 0, 0, 0, 0]);
-  return { invocation, receipt: { schema: 'general-image-method-region-preparation-v3', proofRevision: 'sam-source-reference-v1', completedOperations: 1, logicalOperations: 1, supportOrigin: 'computed', originPreparationId: preparationId, preparationId, taskId: request.taskId, intentEpoch: request.intentEpoch, methodContentDigest: request.method.contentDigest, originalInvocationDigest: request.invocationDigest, resolvedInvocationDigest: await digestGeneralImageMethodInvocation(invocation), sourceDigest: sourceSha256, sourceSha256, protectionDigest: null, effectiveMaskSha256: await sha256Bytes(mask), targetRegionId: regionId, model, registryId: 'registry-1', supportKey: await digestGeneralImagePreparedReferenceSupportKey(request, 'registry-1', referenceWitness, capability), referenceWitness, referenceWitnessDigest: await digestGeneralImageMethodReferenceWitness(referenceWitness) }, region: { id: regionId, taskId: request.taskId, intentEpoch: request.intentEpoch, sourceAssetId: request.source.id, sourceSha256, maskSha256: await sha256Bytes(new Uint8Array([255, 0])), width: 2, height: 1, version: 1, bounds: { x: 0, y: 0, width: 1, height: 1 }, coverage: 0.5, parentIds: [], overlayPreviewId: null, provenance: 'model', modelId: model.modelId, checkpointSha256: model.checkpointSha256, score: 1, scoreKind: 'detector-confidence', alpha8Base64: btoa(String.fromCharCode(255, 0)) }, effectiveMask: { id: 'mask', name: 'Support', role: 'mask', ...encodeGeneralImagePixels(2, 1, mask)! } };
+  return { invocation, receipt: { schema: 'general-image-method-region-preparation-v3', proofRevision: 'sam-source-reference-v1', completedOperations: 1, logicalOperations: 1, supportOrigin: 'computed', originPreparationId: preparationId, preparationId, taskId: request.taskId, intentEpoch: request.intentEpoch, methodContentDigest: request.method.contentDigest, originalInvocationDigest: request.invocationDigest, resolvedInvocationDigest: await digestGeneralImageMethodInvocation(invocation), sourceDigest: sourceSha256, sourceSha256, protectionDigest: request.protectionMask ? await digestGeneralImagePixels(request.protectionMask) : null, effectiveMaskSha256: await sha256Bytes(mask), targetRegionId: regionId, model, registryId: 'registry-1', supportKey: await digestGeneralImagePreparedReferenceSupportKey(request, 'registry-1', referenceWitness, capability), referenceWitness, referenceWitnessDigest: await digestGeneralImageMethodReferenceWitness(referenceWitness) }, region: { id: regionId, taskId: request.taskId, intentEpoch: request.intentEpoch, sourceAssetId: request.source.id, sourceSha256, maskSha256: await sha256Bytes(new Uint8Array([255, 0])), width: 2, height: 1, version: 1, bounds: { x: 0, y: 0, width: 1, height: 1 }, coverage: 0.5, parentIds: [], overlayPreviewId: null, provenance: 'model', modelId: model.modelId, checkpointSha256: model.checkpointSha256, score: 1, scoreKind: 'detector-confidence', alpha8Base64: btoa(String.fromCharCode(255, 0)) }, effectiveMask: { id: 'mask', name: 'Support', role: 'mask', ...encodeGeneralImagePixels(2, 1, mask)! } };
 }
 const status: GeneralImageWorkerStatus = { version: 'general-image-v13', workerId: 'worker', runtime: 'ready', provider: 'openai', model: GENERAL_IMAGE_TEST_POLICY.routine.model, providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: null, methodPreparedReference: capability };
 
@@ -105,8 +105,9 @@ describe('ordinary prepared-reference methods', () => {
     expect(generalImagePreparedReferenceReviewIsComplete(f.method.definition, result.invocation, previews, f.source.id, 'candidate')).toBe(true);
     for (const omitted of previews) expect(generalImagePreparedReferenceReviewIsComplete(f.method.definition, result.invocation, previews.filter(preview => preview !== omitted), f.source.id, 'candidate')).toBe(false);
   });
-  it('prepares, executes and independently reviews the exact source/reference before issuing ordinary save evidence', async () => {
+  it('preserves the original protection mask through prepare and execution before issuing reference-aware save evidence', async () => {
     const f = await fixture();
+    const protection = { id: 'original-protection', name: 'Original allowed area', role: 'mask' as const, ...encodeGeneralImagePixels(2, 1, new Uint8Array([255, 255, 255, 255, 255, 255, 255, 0]))! };
     const proposals: GeneralImageProposal[] = [
       { kind: 'plan', requirements: ['Tint the object'], methodRequirements: [{ kind: 'method-tested', visualRequirementIndexes: [0] }], summary: 'Prepare, apply and test.' },
       { kind: 'method-create', definition: f.method.definition, invocation: f.invocation, parentDigest: null, requirementIds: ['req-1'] },
@@ -117,11 +118,14 @@ describe('ordinary prepared-reference methods', () => {
     const canvas: GeneralImageCanvasPort = { capture: vi.fn(), publish: vi.fn() };
     let id = 0;
     const controller = createGeneralImageTaskController(worker, canvas, { createTaskId: () => `id-${++id}`, createPreview: async (pixels, assetId, role) => ({ assetId, role, width: pixels.width, height: pixels.height, dataUrl: 'data:image/png;base64,AA==' }) });
-    await controller.start({ goal: 'Tint the object', assets: [f.source, f.reference], binding: { documentId: 'document', revision: 1, generation: 1 }, sourceKey: null, sharePreviews: true, maxImageCostMicros: 0, maxModelCostMicros: 1_000_000 });
+    await controller.start({ goal: 'Tint the object', assets: [f.source, f.reference, protection], binding: { documentId: 'document', revision: 1, generation: 1 }, sourceKey: null, sharePreviews: true, maxImageCostMicros: 0, maxModelCostMicros: 1_000_000 });
     expect(worker.prepareMethodRegion).toHaveBeenCalledOnce(); expect(worker.experiment).toHaveBeenCalledOnce();
     const execution = vi.mocked(worker.experiment).mock.calls[0]![0];
     expect(execution.method?.definition.schema).toBe('general-image-method-v4');
     expect(execution.assets.filter(asset => asset.role === 'reference')).toEqual([f.reference]);
+    expect(execution.assets.filter(asset => asset.role === 'mask')).toEqual([protection]);
+    expect(vi.mocked(worker.prepareMethodRegion!).mock.calls[0]?.[0].protectionMask).toEqual(protection);
+    expect(execution.method?.preparation?.protectionDigest).toBe(await digestGeneralImagePixels(protection));
     const critic = vi.mocked(worker.propose).mock.calls.find(([request]) => request.role === 'critic')![0];
     expect(critic.routing.route).toBe('expert-critic');
     expect(critic.previews).toEqual(expect.arrayContaining([expect.objectContaining({ role: 'source' }), expect.objectContaining({ role: 'candidate' }), expect.objectContaining({ role: 'region', assetId: execution.method!.invocation.targetRegionId }), expect.objectContaining({ role: 'reference', assetId: f.reference.id })]));
