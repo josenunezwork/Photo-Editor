@@ -1,3 +1,4 @@
+import type { CollectionLearningSourceRequest, OpenCollectionLearningSourceResult } from '@/lib/automation/generalImage/collection/collectionLearningTypes';
 import type { OpenGeneralImageRepairSourceResult, RepairSourceRequest } from '@/lib/automation/generalImage/repairTypes';
 import type { SelectionAdjustKind } from '@/lib/selection/selectionAdjust';
 import type { LayeredExportAction } from '@/lib/project/layeredExportWorkflow';
@@ -298,8 +299,10 @@ export interface CanvasActions extends AutomationCanvasActions {
   ) => Promise<T>;
   /** Runs a variant on an isolated document/history branch and restores it. */
   withRevertedDocumentState: <T>(callback: (lease: AutomationDocumentLease) => Promise<T>) => Promise<T>;
-  /** Route any dropped/picked file (image, .gimpshop, .ora, .psd/.psb) to the correct opener, placing images as layers in 'place' mode. */
+  /** A private draft-source handoff opens a new document without starting an ordinary image task. */
+  openGeneralImageCollectionLearningSource?: (request: CollectionLearningSourceRequest, signal: AbortSignal) => Promise<OpenCollectionLearningSourceResult>;
   openGeneralImageRepairSource?: (request: RepairSourceRequest, signal: AbortSignal) => Promise<OpenGeneralImageRepairSourceResult>;
+  /** Route any dropped/picked file (image, .gimpshop, .ora, .psd/.psb) to the correct opener, placing images as layers in 'place' mode. */
   openFileByMode: (file: File, mode: 'open' | 'place', options?: OpenImageFileOptions, handle?: FileSystemFileHandle) => Promise<OpenFileResult>;
   /** Open every supported file in the list into its own document tab, stopping at the residency cap. */
   openFileList: (files: File[], options?: OpenFileListOptions) => Promise<void>;

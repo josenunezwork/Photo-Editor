@@ -42,6 +42,12 @@ export class CollectionSourceRegistry {
   #stagedCount = 0;
 
   has(memberId: string): boolean { return this.#sources.has(memberId); }
+  /** A source handoff observes attachment identity without receiving its File or reader capability. */
+  captureCurrentness(memberId: string): () => boolean {
+    const reference = this.#sources.has(memberId) ? new WeakRef(this.#sources.get(memberId)!) : null;
+    const generation = this.#generation;
+    return () => { const source = reference?.deref(); return source !== undefined && generation === this.#generation && this.#sources.get(memberId) === source; };
+  }
   clear(): void { this.#generation += 1; this.#sources.clear(); }
   remove(memberId: string): void { this.#sources.delete(memberId); }
 

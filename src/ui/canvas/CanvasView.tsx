@@ -5576,6 +5576,24 @@ export function CanvasView() {
     } finally { repairOpenBusyRef.current = false; }
   }, [activeDocumentTabIdRef, generalImage, openImageInDocumentTab]);
 
+  const openGeneralImageCollectionLearningSource = useCallback(async (request: import('@/lib/automation/generalImage/collection/collectionLearningTypes').CollectionLearningSourceRequest, signal: AbortSignal) => {
+    if (repairOpenBusyRef.current) return { status: 'not-opened' as const, reason: 'busy' as const };
+    repairOpenBusyRef.current = true;
+    try {
+      const { openGeneralImageCollectionLearningSource: openLearning } = await import('./agent/generalImage/openGeneralImageCollectionLearningSource');
+      return await openLearning(request, signal, {
+        open: (file, beforeRepairPublication, repairPublicationStillAllowed, onRepairPublication) => openImageInDocumentTab(file, 'open', { recordRecent: false, beforeRepairPublication, repairPublicationStillAllowed, onRepairPublication }),
+        capture: generalImage.capture,
+        generationIsCurrent: generation => canvasGenerationRef.current === generation && compositorRef.current !== null,
+        ownerIsCurrent: owner => {
+          const state = useEditorStore.getState();
+          return activeDocumentTabIdRef.current === owner.tabId && state.document === owner.document?.deref()
+            && state.documentReplacementEpoch === owner.epoch;
+        },
+      });
+    } finally { repairOpenBusyRef.current = false; }
+  }, [activeDocumentTabIdRef, generalImage, openImageInDocumentTab]);
+
   const snapshotComposite = useCallback(
     async (
       { background, documentId, expectedDocument, expectedRevision, includeDataUrl = true, includeSourceRawDigest = false, maxBytes, maxEdge, minEdge, rect, scope = 'document' }: CompositeSnapshotRequest = {},
@@ -9044,6 +9062,7 @@ export function CanvasView() {
       withRevertedDocumentState,
       openFileByMode,
       openGeneralImageRepairSource,
+      openGeneralImageCollectionLearningSource,
       openFileList,
       openFolderPicker,
       openDocumentInTab,

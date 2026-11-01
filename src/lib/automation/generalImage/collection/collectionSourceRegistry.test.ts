@@ -15,6 +15,20 @@ async function admitted(registry: CollectionSourceRegistry, input: CollectionSel
 }
 
 describe('collection source registry', () => {
+  it('observes exact attachment identity and registry generation without exposing a source capability', async () => {
+    const registry = new CollectionSourceRegistry();
+    const missing = registry.captureCurrentness('member-0');
+    const input = source(); const descriptor = await admitted(registry, input);
+    const attached = registry.captureCurrentness('member-0');
+    expect(missing()).toBe(false); expect(attached()).toBe(true);
+    registry.remove('member-0'); expect(attached()).toBe(false);
+    await registry.reattach(input, descriptor, current);
+    expect(attached()).toBe(false);
+    const restored = registry.captureCurrentness('member-0'); expect(restored()).toBe(true);
+    registry.clear(); expect(restored()).toBe(false);
+    await admitted(registry, input); expect(restored()).toBe(false);
+  });
+
   it('retains all 500 census ordinals including duplicate identities without retaining PNGs', async () => {
     const registry = new CollectionSourceRegistry();
     let completed = 0;
