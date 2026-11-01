@@ -1,0 +1,85 @@
+# General Image Editing
+
+This guide describes the isolated General Image Task implementation in GIMPshop Web. It is pending combined qualification. Collection capacity is an implementation limit, not demonstrated quality or processing speed across 500 photos.
+
+## Describe an edit and review the result
+
+1. Open a photo and choose **General Image Task**. In **Desired Result**, describe the visible change and what should stay unchanged. For example: “Make the jacket blue while preserving its folds, the face, and the background.”
+2. In **Task Setup**, enter the **Pairing address** and choose **Check Paired Worker**. Checking the worker does not share images.
+3. Choose **Use Current Photo** to capture the current composite. Add only the references needed for this request with **Add Reference**.
+4. Review **Sharing and Allowance**, the displayed recipients, and the task pace. Choose **Start Task** when the source, request, sharing, and limits are ready. Setup choices become read-only after Start.
+5. Compare the candidate with its source. **Side by Side**, **Swipe**, **Toggle**, **Changes**, and **Protected Area** help inspect the result. Check edges, text, lighting, and the requested change yourself. Browser checks establish specific constraints; they do not establish visual quality.
+6. Choose **Keep Selected Candidate** when satisfied. If model review is absent or does not accept the candidate, an available **Keep After My Review** requires your own review. A candidate that fails browser checks cannot be kept. Use **View Photo** to inspect kept layers and Undo history.
+
+A candidate preview is not yet a kept document edit. Keeping publishes the selected result into the document; Undo provides reversal there. Saving or exporting a document remains a separate action.
+
+Use **Direction for this task** and **Send Direction** to request a correction. A direction sent during work waits for the next safe boundary. **Hold at Next Step** pauses at a safe boundary; the task time limit continues while held. **Resume** or **Resume With Direction** continues within the remaining limits. **Stop Task** stops the task. Inspect any retained result before starting again.
+
+**First accepted candidate** pauses after an accepted candidate, **All requirements** continues while requirements and limits allow, and **Each candidate** pauses before each candidate review. Model acceptance still warrants your inspection before Keep.
+
+## Protect areas and locate objects
+
+Before capturing the current photo, choose whether the current selection means **Edit inside it**, **Protect it**, or **Use whole image**. The selection is captured with the photo. Capture again after changing that choice when prompted.
+
+Alternatively, **Add Mask** supplies a source-sized mask: transparent pixels stay protected and nontransparent pixels may change. A valid mask needs both protected and editable pixels. Inspect the protected-area comparison as well as the edited area.
+
+Region-aware requests can use the paired worker’s available SAM localization to find an object. Describe the intended object clearly; inspect **Object regions** and any **Located Editing Area** before accepting the result. A plausible mask does not prove that the requested object was found. Where a saved method includes **Target Localization**, it finds its target again on each original photo; a region from one photo is not reused as another photo’s region. Check **Target description** and **Inspect Localization Details** when available.
+
+## Create, test, save, and reuse a method
+
+A method records an approach that can be tried on another photo. It is not a promise that every future photo will work.
+
+1. Start with one representative photo and describe the result. The agent can develop and test a method while producing candidates; there is no separate manual method-creation command to run.
+2. Open **Methods Used**. **Inspect Method** shows its purpose, **Use when**, **Do not use when**, settings, references, and available artifact details. Inspect its trial result and review basis.
+3. Choose a project under **Project Methods**. **Save Method to Project** becomes available after a qualifying expert review or your explicit human review. A method reviewed by you is identified accordingly; it is not expert qualified.
+4. For a later task, choose that project. Use **Let the agent choose project methods**, or **Choose specific methods** and **Show Project Methods**. Review which versions are included before Start.
+5. Review the new result on its own merits. **Latest trial passed review** describes that trial, not universal compatibility.
+
+At Start, descriptions of up to eight included project methods may go to the displayed model provider. If the agent chooses a method, its instructions and code are shared with that provider. Review observations can be retained as advisory hints for an exact saved version; they do not qualify another result.
+
+## Choose a set or a collection
+
+| Workflow | Use it for | First-result review | Output |
+| --- | --- | --- | --- |
+| **Edit a Set** | A small group using a saved method, up to 12 photos and 12 megapixels total | **Test First Photo**, or optional representative selection before the trial | Open an accepted result as a new raster document; no automatic file export |
+| **Edit a Collection** | Explicitly selected files using one saved method, up to 500 entries | **Test Trial Photo** uses the first eligible photo | Verified PNGs with separately tracked delivery |
+
+Both accept supported PNG, JPEG, and WebP photos within the intake limits. Each photo is limited to 2 megapixels and an encoded size of 32 MiB; unsupported variants may need conversion. A collection checks files sequentially and stages bounded groups instead of holding every decoded photo at once. It processes the selected files; it does not watch a folder for future additions.
+
+For a set, **Choose a representative photo automatically** adds a model selection call within the same allowance. The model examines previews and selects a trial photo; hints and groups are advisory. Every remaining photo still needs its own checks and review. Inspect **Trial Photo Review**, including the located area when present, before **Continue With This Method**.
+
+For a collection, choose **Project**, **Saved Method**, photos, **Common visual result**, optional **Visible requirements**, and **Method Settings**. Review the worker, sharing recipients, and allowances. **Collection Intake** keeps duplicates, unsupported entries, and unreadable files visible. Choose **Test Trial Photo**, inspect **Original**, **Located Editing Area** when available, and **Verified Result**, then choose **Continue With This Method**. Approval of the trial permits further work; it does not establish quality for the rest of the collection. Collection representative sampling is not part of this workflow.
+
+## Deliver collection results
+
+Read **Image Processing** and **PNG Delivery** separately. A **Verified results** outcome can still be **Awaiting delivery**. **Written and checked** confirms the delivered PNG bytes, while visual acceptance still depends on the result review.
+
+Choose **Choose Output Folder** to authorize a destination. Delivery creates a new collection folder and new PNG files; original files are never output targets. Folder delivery does not use editor Undo. Choosing a folder alone does not write saved results from history.
+
+If folder delivery is unavailable, **Continue With Retained Downloads** explicitly permits processing with results retained locally. Nothing downloads automatically. Use **Request Download Handoff** for an available result. **Download handoff requested** does not confirm that the file was saved and does not remove the retained result. This fallback has a fixed storage allowance; processing pauses when retained output fills it.
+
+When a destination or storage pause is resolved, use **Resume Processing** if available. Inspect statuses before continuing. Do not interpret a processing-complete message as proof that all files reached disk.
+
+## Stop, reopen, and recover
+
+**Stop** stops future collection work and revokes remaining delivery work. Files already delivered remain in their destination. To deliver verified results retained after Stop, explicitly allow a destination and choose **Deliver Retained PNGs**. This does not restart processing or require the original sources. Another Stop revokes remaining writes.
+
+Opening **Edit a Collection** or **Saved Collections** reads local history without starting work or contacting a provider. After reload, history remains read-only until you explicitly act. For processing recovery:
+
+1. Inspect each photo’s processing and delivery states, exceptions, and remaining allowance.
+2. Choose **Reattach Original Photos**. Sources must match the originals; changed or missing files remain visible exceptions.
+3. Choose **Resume Unattempted Photos** to continue eligible, proven unattempted photos under the original allowance. Resume does not retry dispatched or uncertain work.
+
+For **Delivery uncertain**, inspect the recorded details before retrying. **Review New Output Name** offers a new filename; **Write New PNG** writes the retained verified result after your review. The previous output stays unchanged. Do not rerun image processing simply because delivery is uncertain.
+
+A set’s **Needs Attention** filter helps isolate failures. **Repair Individually** opens an original for a new single-photo task; review the request, source, sharing, and allowance before Start. A collection exception does not automatically repair the method or retry an unknown attempt. Inspect the details and use a deliberate individual task when another attempt is appropriate.
+
+**Delete Collection** deletes local records and retained results after confirmation. Delivered files remain in their output folder. Preserve any needed retained results before deleting their local collection.
+
+## Understand allowances and pauses
+
+Model, image-service, and total allowances cover the whole set or collection. Collection Resume retains the original limits and accounting. **Original allowance**, **Reserved or used**, **Current conservative holds**, and **Remaining allowance** explain what remains available.
+
+Reservations and conservative holds are upper estimates, not invoices. Failed or uncertain requests can retain reservations; reopening or resuming does not create a fresh allowance. The provider determines actual charges. A budget hold calls for inspecting remaining limits and retained outcomes, rather than assuming another request can run.
+
+Storage and job quotas can also pause or prevent work. Deliver retained outputs when storage is full, and review older local jobs before starting another. A quota pause, verified image result, completed file write, and successful visual edit are separate facts.
