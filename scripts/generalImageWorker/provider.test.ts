@@ -141,6 +141,23 @@ describe('general image provider backend', () => {
     expect(metadata(planner)).not.toHaveProperty('browserCompositionEvidence');
   });
 
+  it('guides appearance preservation separately for planner and independent critic while allowing one-off edits', async () => {
+    const planner = vi.fn<typeof fetch>(async () => proposalResponse({ kind: 'experiment', program: 'def edit(images, context): return {}', explanation: 'Recolor locally.', targetRegionId: null, requirementIds: null }));
+    await expect(provider(planner).propose({ ...request, planAllowed: false, remainingMethodCreations: 0 }, signal)).resolves.toMatchObject({ proposal: { kind: 'experiment' } });
+    const guidance = outbound(planner).instructions;
+    expect(guidance).toContain('preserve object identity, topology, geometry, lettering, and parts unless the user explicitly requests their change');
+    expect(guidance).toContain('whole-object mask limits spatial support; it does not authorize redesign inside that support');
+    expect(guidance).toContain('Prefer an applicable existing masked hue-saturation or brightness-contrast adjustment, then bounded local Python where needed, and synthesis where necessary');
+    expect(guidance).toContain('explicitly preserve relevant internal landmarks and structure');
+    expect(guidance).toContain('Never silently rewrite saved method prompts or programs');
+    const critic = vi.fn<typeof fetch>(async () => proposalResponse({ kind: 'critique', verdict: 'revise', summary: 'Identity changed.', issues: [] }));
+    await provider(critic).propose({ ...request, role: 'critic', routing: { route: 'critic', reason: 'critic' }, planAllowed: false }, signal);
+    expect(outbound(critic).instructions).toContain('independently compare identity, topology, geometry, lettering, and parts inside the edited region against the source');
+    expect(outbound(critic).instructions).toContain('Exact protection outside a mask does not establish preservation inside it');
+    expect(outbound(critic).instructions).not.toContain('Prefer an applicable existing masked');
+    expect(JSON.stringify(outbound(critic).text.format.schema)).not.toContain('masked-adjustment');
+  });
+
   it('describes the limits of the critic brightness aggregate', async () => {
     const fetcher = vi.fn<typeof fetch>(async () => proposalResponse({ kind: 'critique', verdict: 'revise', summary: 'Review the result.', issues: [] }));
     await provider(fetcher).propose({ ...request, role: 'critic', routing: { route: 'critic', reason: 'critic' }, planAllowed: false }, signal);
