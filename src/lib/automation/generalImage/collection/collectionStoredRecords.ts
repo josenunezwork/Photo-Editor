@@ -5,6 +5,7 @@ import { parseGeneralImageMethodRegionPreparationSummary } from '@/lib/automatio
 import { collectionHeaderKey, collectionItemKey, collectionSpoolKey, imageCollectionIdFromKey, imageCollectionMetadataBytes,
   imageCollectionProjectIdFromKey, IMAGE_COLLECTION_METADATA_LIMIT_BYTES, type ImageCollectionRows } from '@/lib/library/imageCollectionSchema';
 import { COLLECTION_JSON_BUDGET } from './collectionGuards';
+import { parseStoredCollectionSelection, type GeneralImageCollectionStoredSelection } from './collectionSampleStorage';
 import { parseGeneralImageCollectionRepairNegative, parseGeneralImageCollectionRepairProposal, parseGeneralImageCollectionRepairTrace } from './collectionRepairProtocol';
 import { GENERAL_IMAGE_COLLECTION_REPAIR_LIMITS, type GeneralImageCollectionRepairTrace } from './collectionRepairTypes';
 import { parseGeneralImageCollectionBudgets, parseGeneralImageCollectionDeliveryIntent, parseGeneralImageCollectionItemReceipt,
@@ -19,6 +20,7 @@ export const META_ATTEMPT_BYTES = 64 * 1024;
 export const GENERAL_IMAGE_COLLECTION_REPAIR_ENCODING = 'general-image-collection-repair-compact-v1' as const;
 export interface StoredCollectionHeader extends Omit<GeneralImageCollectionSnapshot, 'counts' | 'committedBytes' | 'reservedBytes' | 'metadataBytes' | 'heldBudget' | 'remainingBudget'> {
   readonly ownerLeaseEpoch: string; readonly metadataReservedBytes: number; readonly balanceRevision: number;
+  readonly selection?: GeneralImageCollectionStoredSelection;
 }
 export interface CollectionAttemptTombstone {
   readonly attemptId: string; readonly taskId: string; readonly executionEpoch: number;
@@ -115,7 +117,7 @@ export function readStoredCollectionHeader(rows: ImageCollectionRows, projectId:
   const raw = findRow(rows.headers, collectionHeaderKey(projectId, collectionId));
   if (raw === undefined) return null;
   const envelope = readExactDataRecord(raw, { required: ['id', 'storageVersion', 'data'] });
-  const data = envelope ? readExactDataRecord(envelope.data, { required: ['fence', 'revision', 'manifest', 'manifestDigest', 'createdAt', 'stopped', 'parentReceipt', 'retainedBudget', 'ledgerRevision', 'ownerLeaseEpoch', 'metadataReservedBytes', 'balanceRevision'] }) : null;
+  const data = envelope ? readExactDataRecord(envelope.data, { required: ['fence', 'revision', 'manifest', 'manifestDigest', 'createdAt', 'stopped', 'parentReceipt', 'retainedBudget', 'ledgerRevision', 'ownerLeaseEpoch', 'metadataReservedBytes', 'balanceRevision'], optional: ['selection'] }) : null;
   if (!envelope || envelope.storageVersion !== 1 || !data) throw new Error('Corrupt collection header.');
   imageCollectionMetadataBytes(raw);
   const manifest = parseGeneralImageCollectionManifest(data.manifest); const fence = parseFence(data.fence);
@@ -125,15 +127,20 @@ export function readStoredCollectionHeader(rows: ImageCollectionRows, projectId:
     || !collectionHash(data.manifestDigest) || !integer(data.revision) || data.revision < 1 || !integer(data.createdAt) || typeof data.stopped !== 'boolean'
     || !retained || data.parentReceipt !== null && !parent || !integer(data.metadataReservedBytes) || data.metadataReservedBytes > IMAGE_COLLECTION_METADATA_LIMIT_BYTES
     || !integer(data.ledgerRevision) || !integer(data.balanceRevision) || data.balanceRevision > data.ledgerRevision || !collectionId(data.ownerLeaseEpoch)) throw new Error('Corrupt collection header.');
+  const sampled = manifest.canaryPolicy.kind === 'sample-trial'; const hasSelection = Object.hasOwn(data, 'selection');
+  const selection = hasSelection ? parseStoredCollectionSelection(data.selection, manifest, parent) : null;
+  if ((sampled ? !selection : hasSelection || parent?.selection !== undefined) || selection?.status === 'blocked' && !data.stopped) throw new Error('Corrupt collection selection history.');
   if (parent) {
     const eligible = manifest.members.filter(member => member.kind === 'image');
     if (parent.collectionId !== collectionId || parent.manifestDigest !== data.manifestDigest || parent.ledgerRevision > data.ledgerRevision
-      || parent.ledgerRevision > data.balanceRevision || parent.canaryMemberId !== eligible[0]?.memberId
+      || parent.ledgerRevision > data.balanceRevision || !sampled && parent.canaryMemberId !== eligible[0]?.memberId
+      || sampled && (parent.selection?.state === 'selected' ? !eligible.some(member => member.memberId === parent.canaryMemberId)
+        : parent.canaryMemberId !== null || parent.continued || parent.authorizedMemberIds.length !== 0)
       || parent.authorizedMemberIds.some(id => !eligible.some(member => member.memberId === id))) throw new Error('Corrupt collection parent binding.');
   } else if (data.ledgerRevision !== 0 || data.balanceRevision !== 0 || !sameData(retained, ZERO_COLLECTION_BUDGET)) throw new Error('Corrupt collection accounting origin.');
   return { fence, revision: data.revision, manifest, manifestDigest: data.manifestDigest, createdAt: data.createdAt, stopped: data.stopped,
     parentReceipt: parent, retainedBudget: retained, ledgerRevision: data.ledgerRevision, balanceRevision: data.balanceRevision,
-    ownerLeaseEpoch: data.ownerLeaseEpoch, metadataReservedBytes: data.metadataReservedBytes };
+    ownerLeaseEpoch: data.ownerLeaseEpoch, metadataReservedBytes: data.metadataReservedBytes, ...(selection ? { selection } : {}) };
 }
 function parseExecutionState(value: unknown): GeneralImageCollectionExecutionState | null {
   switch (value) { case 'unattempted': case 'admitted': case 'preparing': case 'executing': case 'reviewing': case 'ready': case 'needs-repair': case 'unresolved': case 'unsupported': return value; default: return null; }
@@ -199,6 +206,9 @@ function parseItem(raw: unknown, header: StoredCollectionHeader, index: number):
   } else {
     if (executionState === 'unsupported') throw new Error('Corrupt eligible collection member.');
     const parent = header.parentReceipt;
+    if (header.manifest.canaryPolicy.kind === 'sample-trial' && (header.selection?.status !== 'selected' || parent?.selection?.state !== 'selected' || parent.canaryMemberId === null)
+      && (item.active || hasAttempt || admission || terminal || parsedAttempts.length || repair || item.reservedBytes > 0
+        || item.sourcePngDigest !== null || item.previewPngDigest !== null || item.overlayPngDigest !== null)) throw new Error('Unselected collection cannot contain child attempts.');
     if (admission && (!parent || admission.collectionId !== header.fence.collectionId || admission.manifestDigest !== header.manifestDigest || admission.memberId !== member.memberId
       || admission.attemptId !== item.attemptId || admission.taskId !== item.taskId || admission.deadlineAt !== item.deadlineAt || admission.ledgerId !== parent.ledgerId
       || admission.ledgerRevision > header.ledgerRevision || admission.executionEpoch > parent.executionEpoch

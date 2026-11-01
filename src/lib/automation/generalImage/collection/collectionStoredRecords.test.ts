@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { GENERAL_IMAGE_TEST_POLICY } from '@/test/generalImageModelFixture';
 import { collectionHeaderKey, collectionItemKey, collectionSpoolKey, IMAGE_COLLECTION_METADATA_LIMIT_BYTES, imageCollectionMetadataBytes, type ImageCollectionRows } from '@/lib/library/imageCollectionSchema';
 import { isIssuedGeneralImageCollectionItemResultReceipt, isIssuedGeneralImageCollectionReceipt } from './collectionProtocol';
+import { GENERAL_IMAGE_COHORT_SELECTION_SHEET_LIMITS, GENERAL_IMAGE_COHORT_SELECTION_SHEET_SCHEMA } from '@/lib/automation/generalImage/cohortSelectionTypes';
+import { GENERAL_IMAGE_COLLECTION_SELECTION_RECIPE, GENERAL_IMAGE_COLLECTION_SELECTION_SCHEMA } from './collectionSelectionTypes';
 import { parseGeneralImageCollectionRepairTrace } from './collectionRepairProtocol';
 import { GENERAL_IMAGE_COLLECTION_REPAIR_SCHEMA, type GeneralImageCollectionRepairTrace } from './collectionRepairTypes';
 import type { GeneralImageCollectionManifest } from './collectionTypes';
@@ -52,9 +54,44 @@ function repairFixture() {
   return { header, item, rows, proof, repair, negative };
 }
 
+
+function sampleFixture(selected = false) {
+  const base = repairFixture(); const originals = base.header.manifest.members;
+  const first = originals[0]!; const second = originals[1]!;
+  if (first.kind !== 'image' || second.kind !== 'image') throw new Error('Expected image sample.');
+  const members = [{ ...structuredClone(first), source: { ...first.source, originalSha256: hash('9'), sourcePixelDigest: hash('8') } }, structuredClone(second)];
+  const geometry = GENERAL_IMAGE_COHORT_SELECTION_SHEET_LIMITS;
+  const sheet = { version: GENERAL_IMAGE_COHORT_SELECTION_SHEET_SCHEMA, width: geometry.columns * geometry.cellWidth, height: geometry.cellHeight, pngSha256: hash('0'),
+    cells: members.map((member, index) => ({ index, sourcePixelDigest: member.source.sourcePixelDigest, sourceWidth: member.source.width, sourceHeight: member.source.height,
+      x: index * geometry.cellWidth, y: 0, width: geometry.cellWidth, height: geometry.cellHeight })) };
+  const policy = { kind: 'sample-trial' as const, version: GENERAL_IMAGE_COLLECTION_SELECTION_SCHEMA, recipeVersion: GENERAL_IMAGE_COLLECTION_SELECTION_RECIPE,
+    memberIds: members.map(member => member.memberId), sheet, sheetDigest: hash('1'), routingPolicyId: GENERAL_IMAGE_TEST_POLICY.policyId, model: GENERAL_IMAGE_TEST_POLICY.routine.model, modelCeilingMicros: GENERAL_IMAGE_TEST_POLICY.routine.maxCostMicrosPerCall };
+  const retained = { modelMicros: policy.modelCeilingMicros, imageMicros: 0, totalMicros: policy.modelCeilingMicros };
+  const settlement = { schema: GENERAL_IMAGE_COLLECTION_SELECTION_SCHEMA, collectionId: 'collection', manifestDigest: hash('e'), ledgerId: 'ledger', admissionId: 'parent', executionEpoch: 1,
+    selectionId: 'selection', selectionPolicyDigest: hash('2'), sheetDigest: policy.sheetDigest, inputDigest: hash('3'), routingPolicyId: policy.routingPolicyId, model: policy.model,
+    reservedMicros: policy.modelCeilingMicros, retainedMicros: policy.modelCeilingMicros, chosenIndex: 1, chosenMemberId: 'member', selectionKind: 'model-choice' as const, fallbackReason: null, decisionDigest: hash('4'), reason: 'Representative sample lighting',
+    modelReceipt: { taskId: 'selection', intentEpoch: 0, policyId: policy.routingPolicyId, route: 'routine' as const, model: policy.model, reservedMicros: policy.modelCeilingMicros, usage: { inputTokens: 1, outputTokens: 1, cachedInputTokens: 0, cacheWriteTokens: 0, estimatedCostMicros: 1 } } };
+  const parentReceipt = selected ? { ...base.header.parentReceipt!, retained, canaryMemberId: 'member', continued: false, selection: { state: 'selected' as const, settlement } }
+    : { ...base.header.parentReceipt!, retained: ZERO_COLLECTION_BUDGET, canaryMemberId: null, continued: false, authorizedMemberIds: [], selection: { state: 'pending' as const } };
+  const header: StoredCollectionHeader = { ...base.header, manifest: { ...base.header.manifest, members, canaryPolicy: policy, budgets: { modelMicros: 10_000_000, imageMicros: 0, totalMicros: 10_000_000 } },
+    parentReceipt, retainedBudget: parentReceipt.retained, selection: selected ? { status: 'selected', selectionId: 'selection' } : { status: 'pending' } };
+  const item: StoredCollectionItem = selected ? { ...fixture(true).item, index: 1 } : { ...fixture().item, index: 1 };
+  const firstItem: StoredCollectionItem = { ...fixture().item, memberId: 'canary', name: 'first.png' };
+  const rows = (currentHeader: StoredCollectionHeader = header, currentItem: StoredCollectionItem = item, currentFirst: StoredCollectionItem = firstItem): ImageCollectionRows => ({ headers: [headerEnvelope(currentHeader)], items: [itemEnvelope(currentHeader, currentFirst), itemEnvelope(currentHeader, currentItem)], sources: [], spool: [] });
+  return { header, item, firstItem, rows, settlement, policy, base };
+}
+
 const readHeader = (rows: ImageCollectionRows) => readStoredCollectionHeader(rows, 'project', 'collection');
 
 describe('closed collection storage readers', () => {
+  it('preserves first-eligible header bytes without injecting sampled selection history', () => {
+    const { header, rows } = fixture(true); const stored = rows(); const before = JSON.stringify(stored);
+    const loaded = readHeader(stored)!;
+    expect(loaded).not.toHaveProperty('selection'); expect(headerEnvelope(header).data).not.toHaveProperty('selection');
+    expect(loaded.parentReceipt?.canaryMemberId).toBe('member');
+    expect(JSON.stringify(stored)).toBe(before);
+  });
+
   it('reads inert history without mutating manifest bytes or issuing worker receipts', () => {
     const { header, item, rows } = fixture(true); const before = JSON.stringify(rows());
     const loaded = readHeader(rows())!; const items = readStoredCollectionItems(rows(), loaded);
@@ -315,5 +352,80 @@ describe('single-copy collection repair storage', () => {
     if (!boundary || boundary.phase !== 'repair-executed') throw new Error('Missing boundary fixture.');
     const tooLarge: StoredCollectionItem = { ...f.item, repair: boundary, terminal: { ...f.item.terminal!, result: { ...f.item.terminal!.result!, repair: boundary.variant } } };
     expect(() => itemEnvelope(f.header, tooLarge)).toThrow();
+  });
+});
+
+
+describe('sampled trial collection history', () => {
+  it('reads an explicit pending parent without inventing an executable canary', () => {
+    const f = sampleFixture(); const before = JSON.stringify(f.rows()); const loaded = readHeader(f.rows())!;
+    expect(loaded.selection).toEqual({ status: 'pending' }); expect(loaded.parentReceipt!.canaryMemberId).toBeNull();
+    expect(readStoredCollectionItems(f.rows(), loaded).every(item => item.attemptId === null)).toBe(true);
+    expect(isIssuedGeneralImageCollectionReceipt(loaded.parentReceipt)).toBe(false); expect(JSON.stringify(f.rows())).toBe(before);
+  });
+
+  it('requires sampled selection metadata and rejects it on legacy first-eligible rows', () => {
+    const f = sampleFixture(); const { selection: _selection, ...missing } = f.header;
+    expect(() => readHeader(f.rows(missing))).toThrow();
+    const legacy = fixture(); expect(() => readHeader(legacy.rows({ ...legacy.header, selection: { status: 'pending' } }))).toThrow();
+    expect(() => readHeader(f.rows({ ...f.header, selection: { status: 'selected', selectionId: 'invented' } }))).toThrow();
+  });
+
+  it('retains a genuine selected second member instead of recomputing the first eligible member', () => {
+    const f = sampleFixture(true); const stored = f.rows(); const before = JSON.stringify(stored); const loaded = readHeader(stored)!;
+    expect(loaded.parentReceipt!.canaryMemberId).toBe('member'); expect(loaded.selection).toEqual({ status: 'selected', selectionId: 'selection' });
+    expect(readStoredCollectionItems(stored, loaded)[1]!.admission!.isCanary).toBe(true);
+    expect(JSON.stringify(stored).match(/"settlement"/g)).toHaveLength(1);
+    expect(JSON.stringify(stored)).toBe(before); expect(isIssuedGeneralImageCollectionReceipt(loaded.parentReceipt)).toBe(false);
+  });
+
+  it('rejects substituted choice, member, policy, sheet, receipt identity and admission canary flag', () => {
+    const f = sampleFixture(true); const parent = f.header.parentReceipt!;
+    for (const patch of [{ chosenMemberId: 'canary' }, { chosenIndex: 0 }, { manifestDigest: hash('0') }, { sheetDigest: hash('0') }, { model: 'different' }, { admissionId: 'different' }]) {
+      const changed = { ...f.header, parentReceipt: { ...parent, selection: { state: 'selected' as const, settlement: { ...f.settlement, ...patch } } } };
+      expect(() => readHeader(f.rows(changed))).toThrow();
+    }
+    expect(() => readHeader(f.rows({ ...f.header, selection: { status: 'selected', selectionId: 'different' } }))).toThrow();
+    expect(() => readStoredCollectionItems(f.rows(f.header, { ...f.item, admission: { ...f.item.admission!, isCanary: false } }), f.header)).toThrow();
+  });
+
+  it('refuses pending child attempts and staged pixel identities', () => {
+    const f = sampleFixture(); const attempted = { ...fixture(true).item, index: 1 };
+    expect(() => readStoredCollectionItems(f.rows(f.header, attempted), f.header)).toThrow();
+    expect(() => readStoredCollectionItems(f.rows(f.header, { ...f.item, reservedBytes: 1 }), f.header)).toThrow();
+    expect(() => readStoredCollectionItems(f.rows(f.header, { ...f.item, sourcePngDigest: hash('0') }), f.header)).toThrow();
+  });
+
+  it('reads blocked worker uncertainty as nonexecutable history with the full hold', () => {
+    const f = sampleFixture(); const retained = { modelMicros: f.policy.modelCeilingMicros, imageMicros: 0, totalMicros: f.policy.modelCeilingMicros };
+    const reservation = { selectionId: 'selection', selectionPolicyDigest: hash('2'), sheetDigest: f.policy.sheetDigest, inputDigest: hash('3'), reservedMicros: f.policy.modelCeilingMicros, retainedMicros: f.policy.modelCeilingMicros, dispatch: 'unknown' as const, modelReceipt: null, decisionDigest: null };
+    const header: StoredCollectionHeader = { ...f.header, stopped: true, retainedBudget: retained, selection: { status: 'blocked', reason: 'worker-blocked', reservation: null },
+      parentReceipt: { ...f.header.parentReceipt!, stopped: true, retained, selection: { state: 'blocked', reason: 'transport-uncertain', reservation } } };
+    const loaded = readHeader(f.rows(header))!;
+    expect(loaded.parentReceipt!.canaryMemberId).toBeNull(); expect(loaded.retainedBudget).toEqual(retained);
+    expect(readStoredCollectionItems(f.rows(header), loaded).every(item => item.attemptId === null)).toBe(true);
+    expect(() => readHeader(f.rows({ ...header, stopped: false }))).toThrow();
+  });
+
+  it('allows late stopped selected accounting only as blocked history without children', () => {
+    const f = sampleFixture(true);
+    const header: StoredCollectionHeader = { ...f.header, stopped: true, selection: { status: 'blocked', reason: 'interrupted', reservation: null }, parentReceipt: { ...f.header.parentReceipt!, stopped: true } };
+    const freshItem = { ...fixture().item, index: 1 };
+    const loaded = readHeader(f.rows(header, freshItem))!; expect(loaded.selection!.status).toBe('blocked');
+    expect(() => readStoredCollectionItems(f.rows(header, f.item), loaded)).toThrow();
+    expect(() => readHeader(f.rows({ ...header, stopped: false, parentReceipt: { ...header.parentReceipt!, stopped: false } }, freshItem))).toThrow();
+  });
+
+  it('excludes the actual selected member from repair while permitting a former first member', () => {
+    const f = sampleFixture(true); const chosenRepair = { ...f.base.item, admission: { ...f.base.item.admission!, isCanary: true } };
+    expect(() => readStoredCollectionItems(f.rows(f.header, chosenRepair), f.header)).toThrow();
+    const member = f.header.manifest.members[0]!; if (member.kind !== 'image') throw new Error('Expected image.');
+    const proof = { ...f.base.proof, sourcePixelDigest: member.source.sourcePixelDigest, proposalReceipt: { ...f.base.proof.proposalReceipt, taskId: 'first-task' } };
+    const repair = { phase: 'repair-executed' as const, variant: proof };
+    const admission = { ...f.base.item.admission!, memberId: 'canary', attemptId: 'first-attempt', taskId: 'first-task', sourceIdentity: member.source, isCanary: false };
+    const terminal = { ...f.base.item.terminal!, taskId: 'first-task', collectionBinding: { ...f.base.item.terminal!.collectionBinding, memberId: 'canary', attemptId: 'first-attempt' },
+      result: { ...f.base.item.terminal!.result!, memberId: 'canary', attemptId: 'first-attempt', sourceOriginalSha256: member.source.originalSha256, sourcePixelDigest: member.source.sourcePixelDigest, repair: proof } };
+    const first: StoredCollectionItem = { ...f.base.item, memberId: 'canary', index: 0, attemptId: 'first-attempt', taskId: 'first-task', admission, terminal, repair };
+    expect(readStoredCollectionItems(f.rows(f.header, f.item, first), f.header)[0]!.repair).toEqual(repair);
   });
 });
