@@ -38,6 +38,8 @@ describe('one bounded collection numeric repair', () => {
   it('admits only ordered numeric subsets with a genuine bounded change and preserves other fields', async () => {
     const manifest = await fixture(); const member = manifest.members[1]!;
     if (member.kind !== 'image') throw new Error('Image fixture required.');
+    const definition = manifest.method.definition;
+    if (definition.schema !== 'general-image-method-v1' || definition.artifact.kind !== 'python') throw new Error('A V1 Python repair fixture is required.');
     expect(manifest.numericRepair?.numericParameters).toEqual(['strength', 'warmth']);
     const parameters = [{ name: 'strength', min: 0, max: 1, current: 0.5 }, { name: 'warmth', min: -1, max: 1, current: 0 }];
     const proposal = { kind: 'adjust', changes: [{ name: 'strength', value: 0 }, { name: 'warmth', value: 0.2 }], reason: null };
@@ -50,7 +52,7 @@ describe('one bounded collection numeric repair', () => {
     expect(variant.parameters.map(parameter => parameter.name)).toEqual(member.invocation.parameters.map(parameter => parameter.name));
     expect(variant.parameters.find(parameter => parameter.name === 'keepAlpha')?.value).toBe(true);
     expect(variant.parameters.find(parameter => parameter.name === 'strength')?.value).toBe(0);
-    expect(createGeneralImageCollectionRepairPolicy({ ...manifest.method.definition, referenceSlots: [{ name: 'reference', required: false }] })).toBeNull();
+    expect(createGeneralImageCollectionRepairPolicy({ ...definition, referenceSlots: [{ name: 'reference', required: false }] })).toBeNull();
     expect(parseGeneralImageCollectionManifest({ ...manifest, numericRepair: { ...manifest.numericRepair, numericParameters: ['keepAlpha'] } })).toBeNull();
   });
 

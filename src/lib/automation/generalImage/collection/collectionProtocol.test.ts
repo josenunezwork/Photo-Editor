@@ -107,13 +107,17 @@ describe('fixed reference collection integration', () => {
     const legacy = await fixture(2);
     expect(parseGeneralImageCollectionManifest(legacy)).toEqual(legacy);
     expect(Object.hasOwn(parseGeneralImageCollectionManifest(legacy)!, 'sharedReference')).toBe(false);
-    const definition = { ...legacy.method.definition, referenceSlots: [{ name: 'logo', required: true }, { name: 'mark', required: false }] };
+    const baseDefinition = legacy.method.definition;
+    if (baseDefinition.schema !== 'general-image-method-v1' || baseDefinition.artifact.kind !== 'python') throw new Error('A V1 Python reference fixture is required.');
+    const referenceMember = legacy.members[0]!;
+    if (referenceMember.kind !== 'image') throw new Error('An image reference fixture is required.');
+    const definition = { ...baseDefinition, referenceSlots: [{ name: 'logo', required: true }, { name: 'mark', required: false }] };
     const bindings = createGeneralImageCollectionReferenceBindings(definition)!;
     expect(bindings).toEqual([{ name: 'logo', assetId: 'collection-reference' }, { name: 'mark', assetId: 'collection-reference' }]);
-    const sharedReference = { version: GENERAL_IMAGE_COLLECTION_REFERENCE_SCHEMA, executionRevision: GENERAL_IMAGE_COLLECTION_REFERENCE_REVISION, assetId: 'collection-reference', source: legacy.members[0]!.kind === 'image' ? legacy.members[0]!.source : null, canonicalPngDigest: hash(44), canonicalPngBytes: 80, bindings };
+    const sharedReference = { version: GENERAL_IMAGE_COLLECTION_REFERENCE_SCHEMA, executionRevision: GENERAL_IMAGE_COLLECTION_REFERENCE_REVISION, assetId: 'collection-reference', source: structuredClone(referenceMember.source), canonicalPngDigest: hash(44), canonicalPngBytes: 80, bindings };
     const members = await Promise.all(legacy.members.map(async member => {
       if (member.kind !== 'image') return member;
-      const invocation = { ...member.invocation, referenceBindings: bindings };
+      const invocation = { ...member.invocation, referenceBindings: bindings.map(binding => ({ ...binding })) };
       return { ...member, invocation, invocationDigest: await digestGeneralImageMethodInvocation(invocation) };
     }));
     const manifest = { ...legacy, sharedReference, members, method: { ...legacy.method, definition, contentDigest: await digestGeneralImageMethodDefinition(definition) } };

@@ -84,7 +84,7 @@ async function repairFixture() {
   const original = header.manifest.members[0]!;
   if (original.kind !== 'image') throw new Error('An image member is required.');
   const baseDefinition = header.manifest.method.definition;
-  if (baseDefinition.schema === 'general-image-method-v3') throw new Error('Repair requires a V1/V2 method.');
+  if (baseDefinition.schema !== 'general-image-method-v1' && baseDefinition.schema !== 'general-image-method-v2') throw new Error('Repair requires a V1/V2 method.');
   const definition: GeneralImageMethodDefinition = { ...baseDefinition, schema: 'general-image-method-v1',
     parameters: [{ name: 'tint', type: 'number', min: 0, max: 10, default: 1 }] };
   const invocation = { parameters: [{ name: 'tint', value: 1 }], referenceBindings: [] };

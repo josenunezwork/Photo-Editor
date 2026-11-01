@@ -88,10 +88,12 @@ function sampleFixture(selected = false) {
 
 function referenceFixture(ready = true) {
   const base = fixture(ready);
+  const definition = base.header.manifest.method.definition;
+  if (definition.schema !== 'general-image-method-v1' || definition.artifact.kind !== 'python') throw new Error('A V1 Python reference fixture is required.');
   const policy = { version: GENERAL_IMAGE_COLLECTION_REFERENCE_SCHEMA, executionRevision: GENERAL_IMAGE_COLLECTION_REFERENCE_REVISION, assetId: GENERAL_IMAGE_COLLECTION_REFERENCE_ASSET_ID,
     source: { originalSha256: hash('4'), sourcePixelDigest: hash('5'), width: 2, height: 1, encodedBytes: 64, decodeRevision: 'general-image-raster-decode-v1' as const }, canonicalPngDigest: hash('6'), canonicalPngBytes: 64,
     bindings: [{ name: 'logo', assetId: GENERAL_IMAGE_COLLECTION_REFERENCE_ASSET_ID }] };
-  const manifest = { ...base.header.manifest, method: { ...base.header.manifest.method, definition: { ...base.header.manifest.method.definition, referenceSlots: [{ name: 'logo', required: true }] } }, sharedReference: policy,
+  const manifest: GeneralImageCollectionManifest = { ...base.header.manifest, method: { ...base.header.manifest.method, definition: { ...definition, referenceSlots: [{ name: 'logo', required: true }] } }, sharedReference: policy,
     members: base.header.manifest.members.map(member => member.kind === 'image' ? { ...member, invocation: { ...member.invocation, referenceBindings: policy.bindings.map(binding => ({ ...binding })) } } : member) };
   const reference: GeneralImageCollectionStoredReference = { storageTag: GENERAL_IMAGE_COLLECTION_REFERENCE_STORAGE_TAG, revision: 1, state: 'ready', referenceSetDigest: hash('7'), reservedBytes: 0, thumbnailPngDigest: hash('8'),
     lastRegistration: { version: 'general-image-v13', schema: GENERAL_IMAGE_COLLECTION_REFERENCE_REGISTRATION_SCHEMA, collectionId: 'collection', manifestDigest: base.header.manifestDigest, ledgerId: 'ledger', admissionId: 'parent', executionEpoch: 1, referenceSetDigest: hash('7'), registrationId: 'registration' } };
@@ -141,6 +143,17 @@ describe('closed collection storage readers', () => {
     }
     expect(() => readHeader({ ...rows(), headers: [{ ...headerEnvelope(header), pixels: new Blob(['hidden']) }] })).toThrow();
     expect(() => readHeader({ ...rows(), headers: [headerEnvelope(header), headerEnvelope(header)] })).toThrow();
+  });
+
+  it('accepts a valid owner lease and rejects malformed owner identities without changing stored rows', () => {
+    const { header, rows } = fixture();
+    expect(readHeader(rows())!.ownerLeaseEpoch).toBe('lease');
+    expect(readHeader(rows({ ...header, ownerLeaseEpoch: 'lease-2' }))!.ownerLeaseEpoch).toBe('lease-2');
+    for (const ownerLeaseEpoch of [null, undefined, 0, '', 'invalid lease']) {
+      const raw = { ...headerEnvelope(header), data: { ...header, ownerLeaseEpoch } };
+      const stored = { ...rows(), headers: [raw] }; const before = JSON.stringify(stored);
+      expect(() => readHeader(stored)).toThrow(); expect(JSON.stringify(stored)).toBe(before);
+    }
   });
 
   it('rejects a changed or missing immutable member and parent binding', () => {
@@ -287,6 +300,7 @@ describe('single-copy collection repair storage', () => {
 
   it('stores ready proof once and derives the item trace in memory without issuing authority', () => {
     const f = repairFixture(); const raw = itemEnvelope(f.header, f.item); const before = JSON.stringify(raw);
+    if (!('repairEncoding' in raw)) throw new Error('A compact repair envelope is required.');
     expect(raw.repairEncoding).toBe(GENERAL_IMAGE_COLLECTION_REPAIR_ENCODING);
     expect(raw.data).not.toHaveProperty('repair'); expect(raw.data.terminal).not.toHaveProperty('repair');
     expect(raw.data.terminal?.result?.repair).toEqual(f.proof);
@@ -304,6 +318,7 @@ describe('single-copy collection repair storage', () => {
     const f = repairFixture(); const repair: GeneralImageCollectionRepairTrace = { phase: 'declined', negative: f.negative, declineReason: 'unavailable', proposalReceipt: null };
     const failed: StoredCollectionItem = { ...f.item, repair, executionState: 'needs-repair', deliveryState: 'not-ready', terminal: { ...f.item.terminal!, outcome: 'needs-repair', result: null, repair } };
     const raw = itemEnvelope(f.header, failed);
+    if (!('repair' in raw.data)) throw new Error('A retained repair trace is required.');
     expect(raw.data.repair).toEqual(repair); expect(raw.data.terminal).not.toHaveProperty('repair');
     expect(raw.data.terminal?.result).toBeNull();
     const loaded = readStoredCollectionItems(f.rows(raw), f.header)[1]!;
@@ -314,6 +329,7 @@ describe('single-copy collection repair storage', () => {
     const f = repairFixture(); const repair: GeneralImageCollectionRepairTrace = { phase: 'original-negative', negative: f.negative };
     const intermediate: StoredCollectionItem = { ...f.item, repair, executionState: 'reviewing', active: true, deliveryState: 'not-ready', terminal: null };
     const raw = itemEnvelope(f.header, intermediate);
+    if (!('repair' in raw.data)) throw new Error('An intermediate repair trace is required.');
     expect(raw.data.repair).toEqual(repair); expect(raw.data.terminal).toBeNull();
     expect(readStoredCollectionItems(f.rows(raw), f.header)[1]!.repair).toEqual(repair);
   });
