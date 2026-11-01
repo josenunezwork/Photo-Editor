@@ -1,3 +1,7 @@
+import { matchesGeneralImageFinitePreparedReference } from './generalImageFinitePreparationReference';
+import { COLLECTION_RUNTIME_COPY } from './generalImageCollectionRuntimeCopy';
+import { createGeneralImageMethodReferenceWitnessFromCollection, digestGeneralImageMethodReferenceWitness } from '@/lib/automation/generalImage/methodReferenceWitness';
+import { GENERAL_IMAGE_METHOD_PREPARED_REFERENCE_PROOF_REVISION } from '@/lib/automation/generalImage/methodRegionPreparationTypes';
 import { isVerifiedGeneralImageCollectionReference } from './generalImageCollectionReference';
 import { matchesGeneralImageCollectionReferenceInvocation } from '@/lib/automation/generalImage/collection/collectionReferenceProtocol';
 import { GENERAL_IMAGE_COLLECTION_REPAIR_LIMITS } from '@/lib/automation/generalImage/collection/collectionRepairTypes';
@@ -26,14 +30,27 @@ export async function runGeneralImageFiniteMethod(worker: GeneralImageFiniteMeth
     const actualInvocationDigest = await digestGeneralImageMethodInvocation(invocation);
     if (!alive() || actualInvocationDigest !== invocationDigest) return unresolved();
     const artifact = version.definition.artifact;
+    const preparedReference = version.definition.schema === 'general-image-method-v4';
+    if (preparedReference && (input.kind !== 'collection' || !input.reference || input.executeOriginalPython || input.collectNegative)) return unresolved();
     if (input.executeOriginalPython && (input.kind !== 'collection' || artifact.kind !== 'python')) return unresolved();
     const reference = input.reference;
-    if (reference && (input.kind !== 'collection' || version.definition.schema !== 'general-image-method-v1' || artifact.kind !== 'python' || !isVerifiedGeneralImageCollectionReference(reference) || !matchesGeneralImageCollectionReferenceInvocation(reference.policy, version.definition, invocation))) return unresolved();
+    if (reference && (input.kind !== 'collection' || version.definition.schema !== 'general-image-method-v1' && !preparedReference || artifact.kind !== 'python' || !isVerifiedGeneralImageCollectionReference(reference) || !matchesGeneralImageCollectionReferenceInvocation(reference.policy, version.definition, invocation))) return unresolved();
+    let referenceWitnessDigest: string | undefined;
+    if (preparedReference && reference) {
+      const slotName = version.definition.referenceSlots[0]?.name;
+      if (!slotName) return unresolved();
+      const { assetId, source: referenceSource, canonicalPngDigest, canonicalPngBytes } = reference.policy;
+      const witness = await createGeneralImageMethodReferenceWitnessFromCollection(slotName, { assetId, source: referenceSource, canonicalPngDigest, canonicalPngBytes }, reference.asset);
+      if (!witness || !alive()) return unresolved();
+      referenceWitnessDigest = await digestGeneralImageMethodReferenceWitness(witness);
+      if (!alive()) return unresolved();
+    }
     if (artifact.kind === 'composition') return fail('This method needs unsupported inputs.');
     if (version.definition.regionPreparation) {
       const prepared = input.prepare ? await input.prepare() : null;
       if (!alive()) return unresolved();
       if (!isVerifiedGeneralImageMethodPreparation(prepared) || prepared.request.taskId !== taskId || prepared.request.intentEpoch !== 0 || prepared.request.method.methodId !== version.methodId || prepared.request.method.contentDigest !== version.contentDigest || prepared.request.protectionMask !== null || prepared.result.receipt.sourceDigest !== sourceDigest || prepared.result.receipt.originalInvocationDigest !== invocationDigest) return fail('The method target could not be prepared completely for this source.', false, true);
+      if (preparedReference && (!matchesGeneralImageFinitePreparedReference(input, prepared, sourceDigest) || prepared.summary.proofRevision !== GENERAL_IMAGE_METHOD_PREPARED_REFERENCE_PROOF_REVISION || prepared.summary.referenceWitnessDigest !== referenceWitnessDigest)) return fail(COLLECTION_RUNTIME_COPY.referenceChanged, false, true);
       preparation = prepared;
       preparationOverlayPixels = generalImageMethodPreparationOverlay(source, prepared.result.effectiveMask) ?? undefined;
       if (!preparationOverlayPixels) return fail('The prepared support could not be inspected.');

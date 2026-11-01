@@ -1,4 +1,6 @@
 export const COLLECTION_RUNTIME_COPY = Object.freeze({
+  preparedTransparencyChanged: 'The prepared edit changed source transparency.',
+  preparedReferenceUnavailable: 'Source preparation with the fixed reference is unavailable.',
   referenceRequired: 'Reattach the unchanged shared reference before continuing this collection.',
   referenceChanged: 'The shared reference does not match this collection.',
   referenceUnavailable: 'Shared reference registration is unavailable.',

@@ -1,3 +1,4 @@
+import { matchesGeneralImageFinitePreparedReference } from './generalImageFinitePreparationReference';
 import { isVerifiedGeneralImageCollectionReference } from './generalImageCollectionReference';
 import { COLLECTION_RUNTIME_COPY } from './generalImageCollectionRuntimeCopy';
 import { sha256Text } from '@/lib/automation/core/digest';
@@ -35,9 +36,10 @@ export async function reviewGeneralImageFiniteCandidate(worker: GeneralImageFini
     const referenceSetDigest = reference?.referenceSetDigest;
     const sourceDigest = await digestGeneralImagePixels(source);
     if (!alive()) return unresolved();
+    if (task.method.definition.schema === 'general-image-method-v4' && !matchesGeneralImageFinitePreparedReference(input, preparation, sourceDigest)) return unresolved();
     const sourceBytes = decodeGeneralImagePixels(source), candidateBytes = decodeGeneralImagePixels(pixels);
     if (!sourceBytes || !candidateBytes || pixels.width !== source.width || pixels.height !== source.height || candidateBytes.length !== sourceBytes.length) return fail('The result has invalid pixels.');
-    if (artifact.kind === 'image-service' || preparation) for (let i = 3; i < sourceBytes.length; i += 4) if (sourceBytes[i] !== candidateBytes[i]) return fail('The image service changed source transparency.');
+    if (artifact.kind === 'image-service' || preparation) for (let i = 3; i < sourceBytes.length; i += 4) if (sourceBytes[i] !== candidateBytes[i]) return fail(task.method.definition.schema === 'general-image-method-v4' ? COLLECTION_RUNTIME_COPY.preparedTransparencyChanged : 'The image service changed source transparency.');
     let visibleChange = false;
     for (let i = 0; i < sourceBytes.length; i += 4) {
       if (sourceBytes[i + 3] !== candidateBytes[i + 3] || (sourceBytes[i + 3] !== 0 && (sourceBytes[i] !== candidateBytes[i] || sourceBytes[i + 1] !== candidateBytes[i + 1] || sourceBytes[i + 2] !== candidateBytes[i + 2]))) { visibleChange = true; break; }

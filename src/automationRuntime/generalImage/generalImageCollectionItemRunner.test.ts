@@ -1,3 +1,4 @@
+import { GENERAL_IMAGE_METHOD_PREPARED_REFERENCE_SCHEMA, GENERAL_IMAGE_METHOD_PREPARED_REFERENCE_REVISION } from '@/lib/automation/generalImage/methodRegionPreparationTypes';
 import { GENERAL_IMAGE_COLLECTION_EXECUTION_SCHEMA, GENERAL_IMAGE_COLLECTION_EXECUTION_REVISION, type GeneralImageCollectionExecutionCapability } from '@/lib/automation/generalImage/collection/collectionExecuteTypes';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
@@ -15,10 +16,10 @@ import { runGeneralImageCollectionItem } from './generalImageCollectionItemRunne
 import { generalImageFiniteItemBudget, runGeneralImageFiniteMethod } from './generalImageFiniteMethod';
 vi.mock('./generalImageFiniteMethod', async importOriginal => ({ ...(await importOriginal<typeof import('./generalImageFiniteMethod')>()), runGeneralImageFiniteMethod: vi.fn() }));
 
-async function fixture(withReference = false, prepared = false) {
+async function fixture(withReference = false, prepared = false, preparedReference = false) {
   const source = { id: 'source', name: 'Source', role: 'source' as const, ...encodeGeneralImagePixels(1, 1, new Uint8Array([10, 20, 30, 255]))! };
   const definition = { schema: 'general-image-method-v1' as const, name: 'Tint', purpose: 'Tint', appliesWhen: 'Photo', excludes: '', guidance: '', parameters: [], referenceSlots: withReference ? [{ name: 'logo', required: true }] : [], artifact: { kind: 'python' as const, program: 'def edit(images, context): pass' } };
-  if (prepared) Object.assign(definition, { schema: 'general-image-method-v3', regionPreparation: { kind: 'sam-text', model: { modelId: 'sam', checkpointSha256: 'a'.repeat(64), executionRevision: 'sam-revision' }, queryParts: [{ kind: 'literal', text: 'chair' }], matches: 'exactly-one', target: 'inside' } });
+  if (prepared || preparedReference) Object.assign(definition, { schema: preparedReference ? 'general-image-method-v4' : 'general-image-method-v3', regionPreparation: { kind: 'sam-text', model: { modelId: 'sam', checkpointSha256: 'a'.repeat(64), executionRevision: 'sam-revision' }, queryParts: [{ kind: 'literal', text: 'chair' }], matches: 'exactly-one', target: 'inside' } });
   const invocation = { parameters: [], referenceBindings: withReference ? [{ name: 'logo', assetId: GENERAL_IMAGE_COLLECTION_REFERENCE_ASSET_ID }] : [] };
   const member = { kind: 'image' as const, memberId: 'member', index: 0, source: { originalSha256: 'a'.repeat(64), sourcePixelDigest: await digestGeneralImagePixels(source), width: 1, height: 1, encodedBytes: 4, decodeRevision: 'general-image-raster-decode-v1' as const }, invocation, invocationDigest: await digestGeneralImageMethodInvocation(invocation) };
   const manifest: GeneralImageCollectionManifest = { schema: 'general-image-collection-v1', collectionId: 'collection', members: [member], method: { methodId: 'method', version: 1, contentDigest: await digestGeneralImageMethodDefinition(definition), parentDigest: null, definition, provenance: { model: 'planner', route: 'repair' } }, goal: 'Tint', visualRequirements: [{ id: 'req-1', text: 'Tint visible' }], sharePreviews: true, shareImageService: false, imageService: null, serviceContextDigest: null, routingPolicy: GENERAL_IMAGE_TEST_POLICY, budgets: { modelMicros: 5_000_000, imageMicros: 0, totalMicros: 5_000_000 }, canaryPolicy: { kind: 'first-eligible' } };
@@ -40,6 +41,33 @@ const executionStatus = (capability: GeneralImageCollectionExecutionCapability |
 
 describe('genuine collection attempt wrapper', () => {
   beforeEach(() => { vi.mocked(runGeneralImageFiniteMethod).mockReset(); });
+  it('requires dedicated V4 capability before child admission, without using compact execution', async () => {
+    const f = await fixture(true, false, true); f.worker.executeItem = vi.fn();
+    vi.mocked(f.worker.status).mockResolvedValue(executionStatus());
+    expect(await runGeneralImageCollectionItem(f.worker, f.input)).toMatchObject({ outcome: 'unresolved', itemReceipt: null });
+    expect(f.worker.admitItem).not.toHaveBeenCalled(); expect(runGeneralImageFiniteMethod).not.toHaveBeenCalled(); expect(f.worker.executeItem).not.toHaveBeenCalled();
+    f.reference?.release();
+  });
+  it('binds V4 preparation to the current collection reference without resending reference pixels', async () => {
+    const f = await fixture(true, false, true); if (!f.reference) throw new Error('Reference fixture required');
+    const capability = { version: GENERAL_IMAGE_METHOD_PREPARED_REFERENCE_SCHEMA, executionRevision: GENERAL_IMAGE_METHOD_PREPARED_REFERENCE_REVISION, ready: true, models: [{ modelId: 'sam', checkpointSha256: 'a'.repeat(64), executionRevision: 'sam-revision' }] };
+    f.worker.executeItem = vi.fn(); f.worker.prepareMethodRegion = vi.fn().mockRejectedValue(new Error('Fixture stops at preparation'));
+    vi.mocked(f.worker.status).mockResolvedValue({ ...executionStatus(), methodPreparedReference: capability });
+    vi.mocked(runGeneralImageFiniteMethod).mockImplementationOnce(async (_ports, input) => {
+      expect(input.executeOriginalPython).toBeUndefined(); expect(input.reference).toBe(f.reference); expect(input.task.budgets).toEqual(f.item.budgets);
+      expect(await input.prepare!()).toBeNull();
+      throw new Error('Fixture ends before execution');
+    });
+    await runGeneralImageCollectionItem(f.worker, f.input);
+    expect(f.worker.admitItem).toHaveBeenCalledOnce(); expect(f.input.onAdmitted).toHaveBeenCalledOnce();
+    expect(f.worker.prepareMethodRegion).toHaveBeenCalledOnce();
+    const [request, signal, parseCapability] = vi.mocked(f.worker.prepareMethodRegion).mock.calls[0]!;
+    expect(request.referencePreparation).toEqual({ kind: 'collection-reference', referenceSetDigest: f.reference.referenceSetDigest });
+    expect(request.referencePreparation).not.toHaveProperty('reference'); expect(request).not.toHaveProperty('reference');
+    expect(request.collectionBinding?.referenceSetDigest).toBe(f.reference.referenceSetDigest); expect(signal).toBe(f.input.signal); expect(parseCapability).toEqual(capability);
+    expect(f.worker.executeItem).not.toHaveBeenCalled(); expect(f.worker.experiment).not.toHaveBeenCalled(); expect(f.worker.propose).not.toHaveBeenCalled(); f.reference.release();
+  });
+
   it('freezes one advertised compact route after durable admission and sends only the exact task binding', async () => {
     const f = await fixture(true); if (!f.reference) throw new Error('Reference fixture required');
     f.worker.executeItem = vi.fn().mockResolvedValue({ kind: 'candidate', pixels: f.input.source, report: { summary: 'Changed', measurements: {} } });

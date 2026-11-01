@@ -1,3 +1,4 @@
+import { matchesGeneralImageMethodPreparedReferenceCapability } from '@/lib/automation/generalImage/methodRegionPreparationProtocol';
 import { supportsGeneralImageCollectionCompactExecution } from '@/lib/automation/generalImage/collection/collectionExecuteProtocol';
 import { isVerifiedGeneralImageCollectionReference, type VerifiedGeneralImageCollectionReference } from './generalImageCollectionReference';
 import { matchesGeneralImageCollectionReferenceInvocation } from '@/lib/automation/generalImage/collection/collectionReferenceProtocol';
@@ -63,9 +64,17 @@ export async function runGeneralImageCollectionItem(worker: GeneralImageCollecti
     if (!manifest || member?.kind !== 'image' || !sameCollectionData(member, parseGeneralImageCollectionMember(memberValue)) || !isIssuedGeneralImageCollectionReceipt(parent) || !parent.canaryMemberId || manifest.canaryPolicy.kind === 'sample-trial' && parent.selection?.state !== 'selected' || parent.stopped || parent.collectionId !== manifest.collectionId || parent.manifestDigest !== expectedManifestDigest || !parent.authorizedMemberIds.includes(member.memberId) || member.memberId !== parent.canaryMemberId && !parent.continued || source.id !== 'source' || source.role !== 'source') return failed(COLLECTION_RUNTIME_COPY.notAdmitted);
     if (manifest.sharedReference ? !isVerifiedGeneralImageCollectionReference(input.reference, parent, manifest.sharedReference) || !matchesGeneralImageCollectionReferenceInvocation(manifest.sharedReference, manifest.method.definition, member.invocation) : input.reference !== undefined) return failed(COLLECTION_RUNTIME_COPY.referenceChanged);
     const referenceSetDigest = input.reference?.referenceSetDigest;
+    const preparedReference = manifest.method.definition.schema === 'general-image-method-v4';
+    let preparedReferenceCapability: unknown;
+    if (preparedReference) {
+      if (!input.reference || manifest.numericRepair) return failed(COLLECTION_RUNTIME_COPY.notAdmitted);
+      const status = await worker.status(signal);
+      if (!current() || !matchesGeneralImageMethodPreparedReferenceCapability(manifest.method.definition, status.methodPreparedReference)) return failed(COLLECTION_RUNTIME_COPY.preparedReferenceUnavailable);
+      preparedReferenceCapability = status.methodPreparedReference;
+    }
     const freeze = (value: unknown): void => { if (value && typeof value === 'object' && !Object.isFrozen(value)) { Object.values(value).forEach(freeze); Object.freeze(value); } };
     freeze(manifest);
-    const [manifestDigest, sourcePixelDigest, invocationDigest, requirementsDigest, checkedMethod] = await Promise.all([digestGeneralImageCollectionManifest(manifest), digestGeneralImagePixels(source), digestGeneralImageMethodInvocation(member.invocation), digestGeneralImageCollectionVisualRequirements(manifest.visualRequirements), verifyGeneralImageMethodVersion(manifest.method)]);
+    const [manifestDigest, sourcePixelDigest, invocationDigest, requirementsDigest, checkedMethod] = await Promise.all([digestGeneralImageCollectionManifest(manifest), digestGeneralImagePixels(source), digestGeneralImageMethodInvocation(member.invocation), digestGeneralImageCollectionVisualRequirements(manifest.visualRequirements), verifyGeneralImageMethodVersion(manifest.method, preparedReferenceCapability)]);
     if (!current() || !checkedMethod || manifestDigest !== expectedManifestDigest || sourcePixelDigest !== member.source.sourcePixelDigest || source.width !== member.source.width || source.height !== member.source.height || invocationDigest !== member.invocationDigest) return failed(COLLECTION_RUNTIME_COPY.sourceMismatch);
     if (manifest.method.definition.artifact.kind === 'image-service' && (!manifest.imageService || !manifest.shareImageService || !manifest.serviceContextDigest || await digestGeneralImageImageServiceContext(manifest.imageService) !== manifest.serviceContextDigest)) return failed(COLLECTION_RUNTIME_COPY.serviceChanged);
     if (!current()) return failed(COLLECTION_RUNTIME_COPY.stopped);
@@ -83,7 +92,7 @@ export async function runGeneralImageCollectionItem(worker: GeneralImageCollecti
     const binding = { collectionId: receipt.collectionId, manifestDigest: receipt.manifestDigest, admissionId: receipt.admissionId, executionEpoch: receipt.executionEpoch, memberId: receipt.memberId, attemptId: receipt.attemptId, ...(referenceSetDigest ? { referenceSetDigest } : {}) };
     let executeOriginalPython: GeneralImageFiniteMethodInput['executeOriginalPython'];
     const executeItem = worker.executeItem;
-    if (manifest.method.definition.artifact.kind === 'python' && executeItem) {
+    if (!preparedReference && manifest.method.definition.artifact.kind === 'python' && executeItem) {
       let compact = false;
       try { const status = await worker.status(signal); compact = supportsGeneralImageCollectionCompactExecution(status?.collectionExecution, manifest.method.definition); }
       catch { /* An unadvertised route stays legacy before original execution starts. */ }
@@ -103,7 +112,11 @@ export async function runGeneralImageCollectionItem(worker: GeneralImageCollecti
     const finiteWorker: GeneralImageFiniteMethodWorker = { experiment: (request, requestSignal) => worker.experiment({ ...request, collectionBinding: binding }, requestSignal), imageEdit: (request, requestSignal) => worker.imageEdit({ ...request, collectionBinding: binding }, requestSignal), propose: (request, requestSignal, candidatePixelDigest) => worker.propose({ ...request, collectionBinding: { ...binding, candidatePixelDigest } }, requestSignal) };
     const finiteInput: GeneralImageFiniteMethodInput = {
       kind: 'collection', ...(executeOriginalPython ? { executeOriginalPython } : {}), task: { ...manifest, budgets: receipt.budgets }, invocation: member.invocation, invocationDigest, requirementsDigest, source, ...(input.reference ? { reference: input.reference } : {}), taskId, signal, budget: input.budget, isCanary: receipt.isCanary, ...(repairEnabled ? { collectNegative: true, reviewCounters: counters } : {}),
-      prepare: async () => { const status = await worker.status(signal); if (!current()) return null; return prepareGeneralImageMethodRegion({ prepareMethodRegion: worker.prepareMethodRegion ? (request, requestSignal) => worker.prepareMethodRegion!({ ...request, collectionBinding: binding }, requestSignal) : undefined }, { version: GENERAL_IMAGE_PROTOCOL, taskId, intentEpoch: 0, source, protectionMask: null, method: manifest.method, invocation: member.invocation, invocationDigest, collectionBinding: binding }, status.methodRegionPreparation, signal, current); },
+      prepare: async () => {
+        const status = await worker.status(signal);
+        if (!current() || preparedReference && !isVerifiedGeneralImageCollectionReference(input.reference, parent, manifest.sharedReference)) return null;
+        return prepareGeneralImageMethodRegion({ prepareMethodRegion: worker.prepareMethodRegion ? (request, requestSignal) => preparedReference ? worker.prepareMethodRegion!({ ...request, collectionBinding: binding }, requestSignal, status.methodPreparedReference) : worker.prepareMethodRegion!({ ...request, collectionBinding: binding }, requestSignal) : undefined }, { version: GENERAL_IMAGE_PROTOCOL, taskId, intentEpoch: 0, source, protectionMask: null, method: manifest.method, invocation: member.invocation, invocationDigest, collectionBinding: binding, ...(preparedReference && referenceSetDigest ? { referencePreparation: { kind: 'collection-reference' as const, referenceSetDigest } } : {}) }, preparedReference ? status.methodPreparedReference : status.methodRegionPreparation, signal, current, preparedReference ? input.reference!.asset : undefined);
+      },
     };
     finite = await runGeneralImageFiniteMethod(finiteWorker, finiteInput);
     if (repairEnabled && finite.status !== 'ready' && finite.checkedNegative && input.onRepairTrace) {
