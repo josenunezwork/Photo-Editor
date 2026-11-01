@@ -8,7 +8,7 @@ import { GENERAL_IMAGE_COPY as COPY, GENERAL_IMAGE_STATUS_COPY } from '@/ui/auto
 import { GENERAL_IMAGE_LEDGER_COPY as LEDGER_COPY } from '@/ui/automation/agentRun/generalImage/generalImageLedgerCopy';
 import { GENERAL_IMAGE_ACTION_COPY as ACTION_COPY } from '@/ui/automation/agentRun/generalImage/generalImageActionCopy';
 import { isRecord } from '@/lib/guards';
-import { GENERAL_IMAGE_PROTOCOL } from '@/lib/automation/generalImage/types';
+import { GENERAL_IMAGE_LIMITS, GENERAL_IMAGE_PROTOCOL } from '@/lib/automation/generalImage/types';
 import type { GeneralImageExperimentRequest, GeneralImageModelRequest, GeneralImagePixels } from '@/lib/automation/generalImage/types';
 
 const worker = 'http://127.0.0.1:48732';
@@ -331,8 +331,8 @@ test('general task repairs a candidate and publishes exact transparent output wi
   await expect(panel.getByRole('region', { name: COPY.candidates, exact: true }).getByRole('button', { pressed: true })).toHaveCount(1);
   await expect(phaseStatus(panel, 'ready')).toBeVisible();
   expect(turns.map(turn => turn.role)).toEqual(['planner', 'critic', 'planner', 'critic']);
-  expect(turns.map(turn => turn.routing.route)).toEqual(['routine', 'routine', 'repair', 'routine']);
-  expect(turns[2]?.routing.reason).toBe('candidate-revision');
+  expect(turns.map(turn => turn.routing.route)).toEqual(['repair', 'critic', 'repair', 'critic']);
+  expect(turns.map(turn => turn.routing.reason)).toEqual(['method-development', 'critic', 'candidate-revision', 'critic']);
   expect(turns.every(turn => turn.routingPolicyId === routingPolicy.policyId && turn.maxModelCostMicros === 5_000_000)).toBe(true);
   await panel.getByText(PROGRESS_COPY.details, { exact: true }).click();
   await panel.getByText(PROGRESS_COPY.modelReceipts, { exact: true }).click();
@@ -533,8 +533,8 @@ test('repair feedback stays bounded through inspection and measurement while an 
     expect(request.feedback).toContain('“previous-candidate” is the accepted working result (candidate-1).');
     expect(request.feedback).toContain('Method differs from previousProgram.');
   }
-  expect(repairTurns.slice(0, 3).map(turn => turn.remainingExperiments)).toEqual([6, 6, 6]);
-  expect(repairTurns[3]!.remainingExperiments).toBe(5);
+  expect(repairTurns.slice(0, 3).map(turn => turn.remainingExperiments)).toEqual(Array(3).fill(GENERAL_IMAGE_LIMITS.maxExperiments - 2));
+  expect(repairTurns[3]!.remainingExperiments).toBe(GENERAL_IMAGE_LIMITS.maxExperiments - 3);
   expect(repairTurns[1]!.previews.some(preview => preview.crop !== undefined)).toBe(true);
   expect(repairTurns[2]!.previews.some(preview => preview.crop !== undefined)).toBe(true);
   const working = candidateBytes[0]!;
@@ -685,7 +685,7 @@ test('compound assignment keeps overlay and transparency steps with current-sour
   expect(taskIds).toHaveLength(2);
   const secondPlanner = turns.find(turn => turn.role === 'planner' && turn.step === 2)!;
   expect(secondPlanner.previousProgram).toBe(program);
-  expect(secondPlanner.requirements).toEqual([{ id: 'req-1', text: requirements[0], status: 'kept' }, { id: 'req-2', text: requirements[1], status: 'open' }]);
+  expect(secondPlanner.requirements).toEqual([{ id: 'req-1', text: requirements[0], status: 'kept', proof: { kind: 'visual' } }, { id: 'req-2', text: requirements[1], status: 'open', proof: { kind: 'visual' } }]);
   const nativeA = Buffer.from(sources[1]!.rgbaBase64, 'base64');
   const candidateA = Buffer.from(candidates[0]!.rgbaBase64, 'base64');
   expect(Math.max(...nativeA.map((value, index) => Math.abs(value - candidateA[index]!)))).toBeLessThanOrEqual(1);
@@ -790,7 +790,7 @@ test('all requirements completes one task from an incumbent reference and keeps 
   expect([...new Set(turns.filter(turn => turn.role === 'planner').map(turn => turn.taskId))]).toHaveLength(1);
   const originalSource = Buffer.from(experiments[0]!.assets.find(asset => asset.role === 'source')!.rgbaBase64, 'base64');
   const continuation = turns.filter(turn => turn.role === 'planner')[2]!;
-  expect(continuation.requirements).toEqual([{ id: 'req-1', text: requirements[0], status: 'met' }, { id: 'req-2', text: requirements[1], status: 'open' }]);
+  expect(continuation.requirements).toEqual([{ id: 'req-1', text: requirements[0], status: 'met', proof: { kind: 'visual' } }, { id: 'req-2', text: requirements[1], status: 'open', proof: { kind: 'visual' } }]);
   expect(continuation.previews.some(preview => preview.assetId === 'previous-candidate')).toBe(true);
   expect(Buffer.from(continuation.previews.find(preview => preview.assetId === 'previous-candidate')!.dataUrl.split(',')[1]!, 'base64').length).toBeGreaterThan(0);
   for (const critic of turns.filter(turn => turn.role === 'critic')) {

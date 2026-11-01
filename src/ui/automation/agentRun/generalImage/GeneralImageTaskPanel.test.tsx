@@ -415,6 +415,63 @@ describe('GeneralImageTaskPanel', () => {
     await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText(SETUP_COPY.goal)));
   });
 
+  it('unlocks hold and direction after admission while the start promise remains pending', async () => {
+    const task = liveController(idle);
+    let finish!: () => void;
+    vi.mocked(task.controller.start).mockImplementation(() => new Promise<void>(resolve => { finish = resolve; }));
+    await pairTask(task.controller);
+    fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.useCurrentPhoto }));
+    await waitFor(() => expect(screen.getByRole('button', { name: COPY.start }).hasAttribute('disabled')).toBe(false));
+    fireEvent.click(screen.getByRole('button', { name: COPY.start }));
+    expect(screen.getByRole('button', { name: COPY.start }).hasAttribute('disabled')).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: COPY.start }));
+    expect(task.controller.start).toHaveBeenCalledTimes(1);
+    await act(async () => { task.setView({ ...idle, taskId: 'task-1', phase: 'planning' }); });
+    const hold = screen.getByRole('button', { name: COPY.holdAtNextStep });
+    expect(hold.hasAttribute('disabled')).toBe(false);
+    fireEvent.click(hold);
+    expect(task.controller.hold).toHaveBeenCalledTimes(1);
+    const direction = screen.getByLabelText(ACTION_COPY.direction) as HTMLInputElement;
+    fireEvent.change(direction, { target: { value: 'Keep the lettering crisp' } });
+    fireEvent.submit(direction.closest('form')!);
+    expect(task.controller.steer).toHaveBeenCalledWith('Keep the lettering crisp');
+    await act(async () => { finish(); });
+  });
+
+  it('does not let an old start completion unlock a new pending start', async () => {
+    const first = liveController(idle);
+    const second = liveController(idle);
+    let finishFirst!: () => void;
+    let finishSecond!: () => void;
+    vi.mocked(first.controller.start).mockImplementation(() => new Promise<void>(resolve => { finishFirst = resolve; }));
+    vi.mocked(second.controller.start).mockImplementation(() => new Promise<void>(resolve => { finishSecond = resolve; }));
+    const pairWorker = vi.fn().mockResolvedValueOnce({ controller: first.controller, status: worker }).mockResolvedValueOnce({ controller: second.controller, status: worker });
+    panel(pairWorker);
+    fireEvent.change(screen.getByLabelText(SETUP_COPY.pairingAddress), { target: { value: 'pair' } });
+    fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.checkWorker }));
+    await waitFor(() => expect(screen.getByRole('button', { name: SETUP_COPY.useCurrentPhoto })).toBeTruthy());
+    fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.useCurrentPhoto }));
+    await waitFor(() => expect(screen.getByRole('button', { name: COPY.start }).hasAttribute('disabled')).toBe(false));
+    fireEvent.click(screen.getByRole('button', { name: COPY.start }));
+    await act(async () => { first.setView({ ...idle, taskId: 'task-1', phase: 'planning' }); });
+    fireEvent.click(screen.getByRole('button', { name: COPY.stop }));
+    await act(async () => { first.setView({ ...idle, taskId: 'task-1', phase: 'stopped' }); });
+    fireEvent.click(screen.getByRole('button', { name: COPY.newTask }));
+    fireEvent.click(await screen.findByRole('button', { name: COPY.newAssignmentConfirm }));
+    await waitFor(() => expect(pairWorker).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.getByLabelText(SETUP_COPY.goal)).toBeTruthy());
+    fireEvent.change(screen.getByLabelText(SETUP_COPY.goal), { target: { value: 'Edit again' } });
+    fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.useCurrentPhoto }));
+    await waitFor(() => expect(screen.getByRole('button', { name: COPY.start }).hasAttribute('disabled')).toBe(false));
+    fireEvent.click(screen.getByRole('button', { name: COPY.start }));
+    await act(async () => { finishFirst(); });
+    expect(screen.getByRole('button', { name: COPY.start }).hasAttribute('disabled')).toBe(true);
+    expect(second.controller.start).toHaveBeenCalledTimes(1);
+    await act(async () => { second.setView({ ...idle, taskId: 'task-2', phase: 'planning' }); });
+    expect(screen.getByRole('button', { name: COPY.holdAtNextStep }).hasAttribute('disabled')).toBe(false);
+    await act(async () => { finishSecond(); });
+  });
+
   it('retains a refused steering draft and announces the refusal', async () => {
     const task = liveController({ ...idle, taskId: 'task-1', phase: 'planning' });
     await pairTask(task.controller);

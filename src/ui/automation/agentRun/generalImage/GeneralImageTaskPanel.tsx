@@ -98,7 +98,8 @@ export function GeneralImageTaskPanel({ initialGoal, projectId: initialProjectId
   const [assignmentProjectId, setAssignmentProjectId] = useState<string | null>(null);
   const [assignmentFence, setAssignmentFence] = useState<Readonly<{ incarnation: string; epoch: string }> | null>(null);
   const [starting, setStarting] = useState(false);
-  const startingRef = useRef(false);
+  const startGeneration = useRef(0);
+  const startingRef = useRef<{ controller: GeneralImageTaskController; previousTaskId: string | null } | null>(null);
   const currentProjectId = useRef(projectId);
   currentProjectId.current = projectId;
   const [goal, setGoal] = useState(initialGoal);
@@ -150,7 +151,15 @@ export function GeneralImageTaskPanel({ initialGoal, projectId: initialProjectId
     const controller = state.controller;
     currentController.current = controller;
     if (!controller) return;
-    const update = () => setState(previous => previous.controller === controller ? { ...previous, view: controller.getSnapshot() } : previous);
+    const update = () => {
+      const view = controller.getSnapshot();
+      const request = startingRef.current;
+      if (request?.controller === controller && view.taskId !== null && view.taskId !== request.previousTaskId && view.phase !== 'idle') {
+        startingRef.current = null;
+        setStarting(false);
+      }
+      setState(previous => previous.controller === controller ? { ...previous, view } : previous);
+    };
     update();
     return controller.subscribe(update);
   }, [state.controller]);
@@ -306,7 +315,9 @@ export function GeneralImageTaskPanel({ initialGoal, projectId: initialProjectId
     const taskAssets = preparedTaskAssets;
     if (!taskAssets) { setError(COPY.selectionCaptureInvalid); return; }
     if (taskAssets.length > MAX_ASSETS || taskAssets.reduce((sum, asset) => sum + asset.width * asset.height, source.width * source.height) > GENERAL_IMAGE_LIMITS.maxTotalPixels) { setError(COPY.taskAssetLimit); return; }
-    startingRef.current = true;
+    const generation = ++startGeneration.current;
+    const request = { controller, previousTaskId: controller.getSnapshot().taskId };
+    startingRef.current = request;
     setStarting(true);
     try {
       let fence: Readonly<{ incarnation: string; epoch: string }> | null = null;
@@ -337,10 +348,12 @@ export function GeneralImageTaskPanel({ initialGoal, projectId: initialProjectId
       await controller.start({ goal, assets: taskAssets, binding: sourceCapture.binding,
         sourceKey: sourceCapture.sourceKey, sharePreviews, maxImageCostMicros: nextAllowance, maxModelCostMicros, ...(projectId ? { requireInitialPlan: true } : {}), ...(methodsForTask.length ? { selectedMethods: methodsForTask } : {}), ...(selectedMethodEvidence.length ? { selectedMethodEvidence } : {}) });
     } catch {
-      if (mounted.current) setError(COPY.unavailable);
+      if (mounted.current && currentController.current === controller && startGeneration.current === generation) setError(COPY.unavailable);
     } finally {
-      startingRef.current = false;
-      if (mounted.current) setStarting(false);
+      if (startingRef.current === request) {
+        startingRef.current = null;
+        if (mounted.current) setStarting(false);
+      }
     }
   }
   function sendDirection() {
