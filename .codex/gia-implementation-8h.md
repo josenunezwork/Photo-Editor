@@ -200,3 +200,21 @@ efficiency, autonomous exception repair and the reserved collection milestone.
 They must identify concrete implementation seams and authority changes before any
 code is admitted; no broad execution or collection grant follows from a design.
 All existing testing deferral, cumulative budgets and isolated-main rules apply.
+
+## Accepted core efficiency and collection work
+
+Implement [streaming collections](gia-collections.md) under the newly accepted
+scheduled ADR0094; it is prospective source work with release quality gates still
+open. Independent core work separates one sandbox CPU slot from one shared native
+SAM slot while preserving per-task sequencing and cleanup fences. Replace task
+promise chains with physically removable bounded abortable FIFO waiters. Native
+readiness becomes a snapshot of worker-owned initialization, so an HTTP status
+cancellation cannot kill unrelated inference. Keep model/image caps unchanged
+until measured evidence justifies tuning; do not enlarge 48 MiB request admission
+blindly. The sole service writer integrates these separately owned helpers.
+
+A separate native optimization may transfer SAM detection scores to CPU once
+before Python sorting, eliminating repeated scalar synchronization while retaining
+the exact census, order, thresholds and mask algorithm. Native output parity and
+measured speed remain deferred. Task-local support memoization and automatic
+parameter repair remain designs until their receipt/accounting scopes are accepted.

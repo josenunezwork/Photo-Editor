@@ -100,5 +100,6 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 0091 | [General Image Assets and Native Candidates](0091-general-image-native-candidates.md) |
 | 0092 | [General Image Model and Image Services](0092-general-image-services.md) |
 | 0093 | [General Image Investigation and Repair Loop](0093-general-image-task-loop.md) |
+| 0094 | [Bounded Image Collections and Explicit Delivery](0094-general-image-collections.md) |
 | 0095 | [Fixed Native SAM Selection](0095-fixed-native-sam-selection.md) |
 | 0096 | [Task-Bound SAM Regions and Native Compositions](0096-task-bound-sam-regions.md) |
