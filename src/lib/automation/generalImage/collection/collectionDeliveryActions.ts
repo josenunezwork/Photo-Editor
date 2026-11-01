@@ -18,7 +18,7 @@ import {
 } from './collectionFilesystem';
 
 export interface CollectionDeliverySelection { readonly memberId: string; readonly expectedRevision: number }
-export interface CollectionDeliveryControl { readonly signal?: AbortSignal; readonly isCurrent: () => boolean }
+export interface CollectionDeliveryControl { readonly signal?: AbortSignal; readonly isCurrent: () => boolean; readonly onProgress?: () => void | Promise<void> }
 export interface CollectionDeliveryDestinationSummary { readonly destinationId: string; readonly folderName: string }
 declare const retryReviewBrand: unique symbol;
 export interface CollectionDeliveryRetryReview { readonly [retryReviewBrand]: true; readonly fileName: string; readonly previousIntentId: string }
@@ -34,6 +34,7 @@ export interface CollectionDeliveryActions {
   inspectDestination(snapshot: GeneralImageCollectionSnapshot): Promise<'unsupported' | 'missing' | PermissionState>;
   canDeliver(snapshot: GeneralImageCollectionSnapshot): Promise<boolean>;
   deliverRetained(snapshot: GeneralImageCollectionSnapshot, selection: CollectionDeliverySelection, control: CollectionDeliveryControl): Promise<CollectionDeliveryOutcome>;
+  deliverAvailable(snapshot: GeneralImageCollectionSnapshot, control: CollectionDeliveryControl): Promise<{ readonly written: number; readonly uncertain: number }>;
   prepareRetry(snapshot: GeneralImageCollectionSnapshot, selection: CollectionDeliverySelection, expectedIntentId: string): CollectionDeliveryRetryReview;
   retryUncertain(snapshot: GeneralImageCollectionSnapshot, selection: CollectionDeliverySelection, review: CollectionDeliveryRetryReview, control: CollectionDeliveryControl): Promise<CollectionDeliveryOutcome>;
   reconcile(snapshot: GeneralImageCollectionSnapshot, selection: CollectionDeliverySelection, control: CollectionDeliveryControl): Promise<CollectionDeliveryOutcome>;
@@ -54,10 +55,11 @@ export function createCollectionDeliveryActions(options: CollectionDeliveryActio
   let pendingRetry: { readonly review: CollectionDeliveryRetryReview; readonly fence: GeneralImageCollectionFence; readonly selection: CollectionDeliverySelection; readonly entry: CollectionOutputEntry } | null = null;
   let operationGeneration = 0;
   let busy = false;
+  let batchOwner: object | null = null;
 
-  async function assertSnapshot(snapshot: GeneralImageCollectionSnapshot, allowStopped = false): Promise<void> {
+  async function assertSnapshot(snapshot: GeneralImageCollectionSnapshot): Promise<void> {
     const current = await store.read(snapshot.fence.projectId, snapshot.fence.collectionId);
-    if (!current || !sameFence(snapshot.fence, current.fence) || !allowStopped && current.stopped) throw new Error('collection-delivery-stale');
+    if (!current || !sameFence(snapshot.fence, current.fence)) throw new Error('collection-delivery-stale');
   }
 
   async function destinationFor(snapshot: GeneralImageCollectionSnapshot): Promise<CollectionDestinationRecord | null> {
@@ -86,8 +88,9 @@ export function createCollectionDeliveryActions(options: CollectionDeliveryActio
     work: (result: GeneralImageCollectionCheckedResult, port: CollectionDeliveryStore<object>, token: object, recoveryIntentId: string | null) => Promise<CollectionDeliveryOutcome | { readonly status: 'handoff-requested' }>,
     recovery = false,
     retryIntentId?: string,
+    owner?: object,
   ): Promise<CollectionDeliveryOutcome | { readonly status: 'handoff-requested' }> {
-    if (busy) throw new Error('collection-delivery-busy');
+    if (busy || batchOwner !== null && batchOwner !== owner) throw new Error('collection-delivery-busy');
     busy = true;
     const generation = operationGeneration;
     const stillAuthorized = () => authorized(control, generation);
@@ -97,7 +100,7 @@ export function createCollectionDeliveryActions(options: CollectionDeliveryActio
     const token = Object.freeze({});
     try {
       if (!stillAuthorized()) throw new Error('collection-delivery-stopped');
-      await assertSnapshot(snapshot, recovery);
+      await assertSnapshot(snapshot);
       const result = await checkedResult(snapshot, selection);
       if (recovery) {
         writeIntent = await store.readWriteIntent(snapshot.fence, selection.memberId);
@@ -164,10 +167,23 @@ export function createCollectionDeliveryActions(options: CollectionDeliveryActio
     } finally { busy = false; }
   }
 
+  async function deliverRetained(snapshot: GeneralImageCollectionSnapshot, selection: CollectionDeliverySelection, control: CollectionDeliveryControl, owner?: object): Promise<CollectionDeliveryOutcome> {
+    const destination = activeDestination;
+    if (!destination || !sameFence(destination.fence, snapshot.fence)) throw new Error('collection-delivery-destination-required');
+    const outcome = await operation(snapshot, selection, control, async (_result, port, token) => {
+      const member = snapshot.manifest.members.find(value => value.memberId === selection.memberId);
+      if (!member || member.kind !== 'image') throw new Error('collection-delivery-member-missing');
+      const entry = planCollectionOutputEntry(destination.record.destinationId, member.index + 1, randomUUID);
+      return createCollectionDelivery(filesystem, port).write(token, destination.record, entry);
+    }, false, undefined, owner);
+    if (outcome.status === 'handoff-requested') throw new Error('collection-delivery-outcome-mismatch');
+    return outcome;
+  }
   return {
     chooseDestination(snapshot) {
-      if (busy) return Promise.reject(new Error('collection-delivery-busy'));
+      if (busy || batchOwner !== null) return Promise.reject(new Error('collection-delivery-busy'));
       busy = true;
+      operationGeneration += 1; activeDestination = null; pendingRetry = null;
       const generation = operationGeneration;
       const assertCurrent = async () => {
         if (generation !== operationGeneration) throw new Error('collection-delivery-stopped');
@@ -185,10 +201,11 @@ export function createCollectionDeliveryActions(options: CollectionDeliveryActio
       }).finally(() => { busy = false; });
     },
     async renewDestination(snapshot) {
-      if (busy) throw new Error('collection-delivery-busy');
+      if (busy || batchOwner !== null) throw new Error('collection-delivery-busy');
       const cached = inspectedDestination;
       if (!cached || !sameFence(cached.fence, snapshot.fence)) throw new Error('collection-delivery-inspection-required');
       busy = true;
+      operationGeneration += 1; activeDestination = null; pendingRetry = null;
       const generation = operationGeneration;
       try {
         // Invoke the native permission request in the gesture, before awaiting storage.
@@ -201,7 +218,7 @@ export function createCollectionDeliveryActions(options: CollectionDeliveryActio
       } finally { busy = false; }
     },
     async inspectDestination(snapshot) {
-      await assertSnapshot(snapshot, true);
+      await assertSnapshot(snapshot);
       const record = await destinationFor(snapshot);
       inspectedDestination = record ? { fence: snapshot.fence, record } : null;
       return inspectCollectionDestination(filesystem, record);
@@ -219,17 +236,32 @@ export function createCollectionDeliveryActions(options: CollectionDeliveryActio
         return granted && generation === operationGeneration && active === activeDestination;
       } catch { return false; }
     },
-    async deliverRetained(snapshot, selection, control) {
-      const destination = activeDestination;
-      if (!destination || !sameFence(destination.fence, snapshot.fence)) throw new Error('collection-delivery-destination-required');
-      const outcome = await operation(snapshot, selection, control, async (_result, port, token) => {
-        const member = snapshot.manifest.members.find(value => value.memberId === selection.memberId);
-        if (!member || member.kind !== 'image') throw new Error('collection-delivery-member-missing');
-        const entry = planCollectionOutputEntry(destination.record.destinationId, member.index + 1, randomUUID);
-        return createCollectionDelivery(filesystem, port).write(token, destination.record, entry);
-      });
-      if (outcome.status === 'handoff-requested') throw new Error('collection-delivery-outcome-mismatch');
-      return outcome;
+    deliverRetained,
+    async deliverAvailable(snapshot, control) {
+      if (busy || batchOwner !== null) throw new Error('collection-delivery-busy');
+      const owner = Object.freeze({});
+      const generation = operationGeneration;
+      batchOwner = owner;
+      let written = 0; let uncertain = 0;
+      try {
+        if (!activeDestination || !sameFence(activeDestination.fence, snapshot.fence)) throw new Error('collection-delivery-destination-required');
+        for (let offset = 0; offset < snapshot.manifest.members.length; offset += 25) {
+          if (!authorized(control, generation)) break;
+          await assertSnapshot(snapshot);
+          const page = await store.readPage({ fence: snapshot.fence, offset, limit: 25 });
+          if (page.length > 25) throw new Error('collection-delivery-page-limit');
+          for (const item of page) {
+            if (!authorized(control, generation)) break;
+            if (item.executionState !== 'ready' || item.result === null
+              || item.deliveryState !== 'awaiting-destination' && item.deliveryState !== 'handoff-requested') continue;
+            const outcome = await deliverRetained(snapshot, { memberId: item.memberId, expectedRevision: item.revision }, control, owner);
+            if (outcome.status === 'written') written += 1; else uncertain += 1;
+            await control.onProgress?.();
+          }
+          if (page.length < 25) break;
+        }
+        return { written, uncertain };
+      } finally { if (batchOwner === owner) batchOwner = null; }
     },
     prepareRetry(snapshot, selection, expectedIntentId) {
       const destination = activeDestination;

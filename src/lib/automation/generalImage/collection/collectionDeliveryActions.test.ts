@@ -3,7 +3,7 @@ import { sha256Blob } from '@/lib/automation/core/digest';
 import { createCollectionDeliveryActions } from './collectionDeliveryActions';
 import { isIssuedGeneralImageCollectionDeliveryObservation } from './collectionProtocol';
 import type { GeneralImageCollectionDeliveryIntent, GeneralImageCollectionDeliveryObservation } from './collectionTypes';
-import type { GeneralImageCollectionCheckedResult, GeneralImageCollectionDestinationRecord, GeneralImageCollectionSnapshot, GeneralImageCollectionStorePort, GeneralImageCollectionWriteIntent } from './collectionStoreTypes';
+import type { GeneralImageCollectionCheckedResult, GeneralImageCollectionDestinationRecord, GeneralImageCollectionSnapshot, GeneralImageCollectionStorePort, GeneralImageCollectionWriteIntent, GeneralImageCollectionItemSnapshot } from './collectionStoreTypes';
 import type { CollectionFilesystem } from './collectionFilesystem';
 
 const id = '11111111-1111-4111-8111-111111111111';
@@ -33,7 +33,7 @@ async function fixture() {
     openWritable: vi.fn(async () => ({ write: async (bytes: Blob) => { disk = bytes; }, close: async () => undefined, abort: async () => undefined } as FileSystemWritableFileStream)),
   };
   const methods = {
-    read: vi.fn(async () => snapshot), readDestination: vi.fn(async () => saved),
+    read: vi.fn(async () => snapshot), readPage: vi.fn(async (_input: Readonly<{ offset: number; limit: number }>) => [] as readonly GeneralImageCollectionItemSnapshot[]), readDestination: vi.fn(async () => saved),
     saveDestination: vi.fn(async (_fence: unknown, record: GeneralImageCollectionDestinationRecord) => { saved = record; }),
     readResult: vi.fn(async () => result), isResultCurrent: vi.fn(async () => true),
     issueDeliveryPermit: vi.fn(async () => ({})), issueReviewedDeliveryRetryPermit: vi.fn(async () => ({})),
@@ -73,6 +73,7 @@ describe('collection delivery actions', () => {
     const summary = await pending;
     expect(summary).toEqual({ destinationId: id, folderName: `gimpshop-collection-${id}` });
     expect(f.methods.saveDestination).toHaveBeenCalledOnce();
+    expect(f.filesystem.createFile).not.toHaveBeenCalled();
     expect(await f.actions.canDeliver(f.snapshot)).toBe(true);
   });
 
@@ -94,6 +95,45 @@ describe('collection delivery actions', () => {
     expect(await f.actions.canDeliver(f.snapshot)).toBe(false);
     await expect(f.actions.deliverRetained(f.snapshot, selection, control)).rejects.toThrow('collection-delivery-destination-required');
     expect(f.filesystem.createFile).not.toHaveBeenCalled();
+  });
+
+  it('delivers retained results after computation Stop only following a fresh destination gesture', async () => {
+    const f = await fixture();
+    const stopped = { ...f.snapshot, stopped: true };
+    f.methods.read.mockResolvedValue(stopped);
+    await f.actions.inspectDestination(stopped);
+    expect(await f.actions.canDeliver(stopped)).toBe(false);
+    await f.actions.renewDestination(stopped);
+    expect(await f.actions.canDeliver(stopped)).toBe(true);
+    expect((await f.actions.deliverRetained(stopped, selection, control)).status).toBe('written');
+    expect(stopped.stopped).toBe(true);
+    expect(f.methods.issueDeliveryPermit).toHaveBeenCalledWith(f.result);
+  });
+
+  it('bulk delivery skips uncertain and unfinished entries and signals each observed outcome', async () => {
+    const f = await fixture();
+    const ready = { memberId: 'member', revision: 1, executionState: 'ready', deliveryState: 'awaiting-destination', result: f.result.identity };
+    f.methods.readPage.mockResolvedValue([
+      ready, { ...ready, deliveryState: 'write-intent' }, { ...ready, deliveryState: 'delivery-uncertain' },
+      { ...ready, deliveryState: 'written' }, { ...ready, executionState: 'needs-repair' },
+    ] as readonly GeneralImageCollectionItemSnapshot[]);
+    await f.actions.inspectDestination(f.snapshot); await f.actions.renewDestination(f.snapshot);
+    const onProgress = vi.fn();
+    expect(await f.actions.deliverAvailable(f.snapshot, { ...control, onProgress })).toEqual({ written: 1, uncertain: 0 });
+    expect(f.methods.readPage).toHaveBeenCalledWith({ fence: f.snapshot.fence, offset: 0, limit: 25 });
+    expect(f.methods.issueDeliveryPermit).toHaveBeenCalledOnce();
+    expect(onProgress).toHaveBeenCalledOnce();
+  });
+
+  it('Stop during bulk delivery prevents remaining entries from acquiring permits', async () => {
+    const f = await fixture();
+    const ready = { memberId: 'member', revision: 1, executionState: 'ready', deliveryState: 'awaiting-destination', result: f.result.identity };
+    f.methods.readPage.mockResolvedValue([ready, ready] as readonly GeneralImageCollectionItemSnapshot[]);
+    await f.actions.inspectDestination(f.snapshot); await f.actions.renewDestination(f.snapshot);
+    const onProgress = vi.fn(() => { f.actions.revoke(); });
+    expect(await f.actions.deliverAvailable(f.snapshot, { ...control, onProgress })).toEqual({ written: 1, uncertain: 0 });
+    expect(f.methods.issueDeliveryPermit).toHaveBeenCalledOnce();
+    expect(await f.actions.canDeliver(f.snapshot)).toBe(false);
   });
 
   it('binds an explicitly reviewed retry to the exact displayed new filename', async () => {
