@@ -1,6 +1,6 @@
 import { digestGeneralImageCohortSelectionSheet } from '@/lib/automation/generalImage/cohortSelectionProtocol';
 import { GENERAL_IMAGE_COLLECTION_SELECTION_SCHEMA, GENERAL_IMAGE_COLLECTION_SELECTION_RECIPE } from '@/lib/automation/generalImage/collection/collectionSelectionTypes';
-import { digestGeneralImageCollectionSelectionPolicy } from '@/lib/automation/generalImage/collection/collectionSelectionProtocol';
+import { digestGeneralImageCollectionSelectionPolicy, parseGeneralImageCollectionSelectionResult, verifyGeneralImageCollectionSelectionResult } from '@/lib/automation/generalImage/collection/collectionSelectionProtocol';
 import { observedGeneralImageModelCost } from './modelObservedCost';
 import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
 import { summarizeGeneralImageCollectionRepairVariant } from '@/lib/automation/generalImage/collection/collectionRepairProtocol';
@@ -180,6 +180,8 @@ describe('one durable parent collection sample trial',()=>{
       if(kind==='overage')throw new GeneralImageModelTurnError('model-budget-exhausted',{...f.modelReceipt(request.selectionId,75),usage:{...f.modelReceipt(request.selectionId,75).usage,inputTokens:64001}});
       return{decision:kind==='uncertain'?{kind:'uncertain',chosenIndex:null,reason:'Sample is ambiguous'}:{kind:'chosen',chosenIndex:1,reason:'Visible variation'},receipt:f.modelReceipt(kind==='wrong-identity'?'wrong-selection':request.selectionId)};
     }},f.signal,async()=>true);
+    expect(parseGeneralImageCollectionSelectionResult(result)).toEqual(result);expect(await verifyGeneralImageCollectionSelectionResult(f.selectionRequest,f.manifest,result)).toBe(true);
+    expect(result.selection?.state==='blocked'&&result.selection.reservation.dispatch).toBe(kind==='uncertain'?'dispatched':'unknown');
     expect(result.selection?.state).toBe('blocked');expect(result.canaryMemberId).toBeNull();expect(result.authorizedMemberIds).toEqual([]);expect(result.retained.modelMicros).toBe(kind==='overage'?75:10);expect(f.broker.beginTrial(f.selectionRequest)).toBeNull();expect(await f.broker.admitItem(f.item(0),f.signal)).toBeNull();expect(f.events.some(event=>event.kind==='selection-choice')).toBe(false);
   });
   it('drains an aborted selection outside the journal gate and preserves a stopped parent hold',async()=>{
