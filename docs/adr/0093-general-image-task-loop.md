@@ -335,3 +335,23 @@ The closed operation advances the peer protocol beyond V12; prior peers require
 update rather than receiving inferred compatibility. Old history remains readable
 without rewriting its identities. This is prospective implementation scope, not
 runtime or large-batch qualification.
+
+## Representative selection amendment — implementation pending
+
+The owner-authorized [selection scope](../../.codex/gia-representative-selection.md)
+permits one closed parent-level model call after explicit image-set submission
+and before any child execution. The manifest freezes a first-photo or
+representative policy, exact membership/method/invocations, deterministic preview
+sheet identity, sharing, routing and aggregate allowances. Representative
+selection receives only disclosed previews and declarative task/method context;
+it cannot produce executable proposals or create a general task grant.
+
+Journaled conservative reservation consumes the same parent model and combined
+allowances. The issued selection receipt binds the exact chosen member, preview
+input and policy. All canary, expert-review and continuation checks use that
+member. Advisory grouping cannot remove members, modify methods or skip review.
+Conclusive unsupported selection may record the specified first-item fallback;
+transport/accounting uncertainty or Stop blocks child execution and retains its
+reservation. Reload cannot restore selection or execution authority. Existing
+set limits remain fixed; collection orchestration remains outside this amendment.
+Implementation and visual/cost qualification remain pending.

@@ -159,3 +159,14 @@ Regression source is written now; execution waits for the deferred checkpoint.
 Cover model/source/handle substitution, incomplete census, duplicate preparation,
 Stop at every await, no paid call on localization failure, immutable old digests,
 fresh qualification, protected pixels, canary gating and source-only compatibility.
+
+## Accepted representative-selection follow-up
+
+After the reusable SAM contract stabilizes, implement
+[contact-sheet representative selection](gia-representative-selection.md). One
+closed routine-model call after explicit submission chooses among frozen set
+members under the same parent allowance. It precedes child admission, changes
+no membership or method and carries no general planner authority. Advisory groups
+and outliers never waive individual review. Keep the first-photo policy and
+legacy manifest bytes. The intended benefit is a more informative canary; cost
+and visual-selection improvements remain unproven until deferred evaluation.
