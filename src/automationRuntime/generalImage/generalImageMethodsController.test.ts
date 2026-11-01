@@ -1,9 +1,11 @@
+import { digestGeneralImageMethodQualificationScope } from '@/lib/automation/generalImage/methodQualification';
 import { IDBFactory } from 'fake-indexeddb';
 import { saveProject } from '@/lib/library/libraryDb';
 import { listProjectMethods, saveProjectMethod } from '@/lib/automation/generalImage/methodLibrary';
 import { describe, expect, it, vi } from 'vitest';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageModelRequest, type GeneralImageModelRoutingPolicy, type GeneralImageProposal, type GeneralImageWorkerPort, type GeneralImageCanvasPort } from '@/lib/automation/generalImage/types';
 import type { GeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodTypes';
+import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
 import { createGeneralImageTaskController } from './generalImageTaskController';
 
 const policy: GeneralImageModelRoutingPolicy = { policyId: 'a'.repeat(64), routine: { model: 'terra', maxCostMicrosPerCall: 100 }, repair: { model: 'sol', maxCostMicrosPerCall: 100 }, critic: { model: 'luna', maxCostMicrosPerCall: 100 }, 'expert-critic': { model: 'sol', maxCostMicrosPerCall: 100 }, maxRepairCallsPerTask: 8, maxConcurrentModelCalls: 4, maxInputTokens: 64000, maxOutputTokens: 8192 };
@@ -31,12 +33,12 @@ describe('method controller integration', () => {
     const view = first.controller.getSnapshot().methods![0]!;
     const saved = await first.controller.exportMethod!(view.methodId, view.contentDigest);
     expect(saved).not.toBeNull();
-    expect(vi.mocked(first.worker.propose).mock.calls.map(call => call[0].routing.route)).toEqual(['repair', 'repair', 'critic']);
+    expect(vi.mocked(first.worker.propose).mock.calls.map(call => call[0].routing.route)).toEqual(['repair', 'repair', 'expert-critic']);
     expect(vi.mocked(first.worker.experiment).mock.calls[0]![0].method).toMatchObject({ contentDigest: view.contentDigest, definition });
     const second = fixture([{ kind: 'method-use', methodId: view.methodId, contentDigest: view.contentDigest, invocation, requirementIds: ['req-1'] }, accept]);
     await second.controller.start({ ...input, selectedMethods: [saved!] });
     expect(second.controller.getSnapshot()).toMatchObject({ phase: 'ready', methods: [{ status: 'tested-here', origin: 'reused' }] });
-    expect(vi.mocked(second.worker.propose).mock.calls.map(call => call[0].routing.route)).toEqual(['routine', 'routine', 'critic']);
+    expect(vi.mocked(second.worker.propose).mock.calls.map(call => call[0].routing.route)).toEqual(['routine', 'routine', 'expert-critic']);
     expect(vi.mocked(second.worker.experiment).mock.calls[0]![0].method?.contentDigest).toBe(view.contentDigest);
     const critic = vi.mocked(second.worker.propose).mock.calls[2]![0];
     expect(critic.methods).toBeUndefined(); expect(critic.loadedMethod).toBeUndefined(); expect(critic.previousProgram).toBeNull();
@@ -53,11 +55,24 @@ describe('method controller integration', () => {
     ]));
     const method = controller.getSnapshot().methods![0]!;
     expect(await controller.exportMethod!(method.methodId, method.contentDigest)).not.toBeNull();
-    expect(controller.methodEvidence!(method.methodId, method.contentDigest)?.sourceDigest).toMatch(/^[a-f0-9]{64}$/);
+    const evidence = controller.methodEvidence!(method.methodId, method.contentDigest)!;
+    expect(evidence.sourceDigest).toMatch(/^[a-f0-9]{64}$/);
+    expect(evidence.qualification?.scopeDigest).toBe(await digestGeneralImageMethodQualificationScope({ goal: input.goal, visualRequirements: [{ id: 'req-1', text: 'Warm the photo' }] }));
     const critic = vi.mocked(worker.propose).mock.calls[2]![0];
     expect(critic.requirements.map(item => item.id)).toEqual(['req-1', 'req-2']);
     expect(critic.requirements.every(item => item.proof === undefined)).toBe(true);
     expect(vi.mocked(worker.propose).mock.calls[0]![0].planRequired).toBe(true);
+  });
+  it('does not qualify a method when a bound preservation requirement is unmet', async () => {
+    const plan: GeneralImageProposal = { kind: 'plan', requirements: ['Warm the photo', 'Preserve the highlights'], summary: 'Warm with preservation.' };
+    const method: GeneralImageProposal = { ...create, requirementIds: ['req-1', 'req-2'] };
+    const partial: GeneralImageProposal = { kind: 'critique', verdict: 'accept', summary: 'Warm but highlights changed.', issues: [], metRequirementIds: ['req-1'], unmetRequirementIds: ['req-2'] };
+    const { controller } = fixture([plan, method, partial]);
+    await controller.start({ ...input, requireInitialPlan: true });
+    const entry = controller.getSnapshot().methods![0]!;
+    expect(await controller.exportMethod!(entry.methodId, entry.contentDigest)).toBeNull();
+    expect(controller.methodEvidence!(entry.methodId, entry.contentDigest)).toBeNull();
+    expect(entry.qualification).toBeNull();
   });
   it.each(['reject', 'accept'] as const)('keeps a prior %s method trial unchanged when a later task reuses its candidate id', async verdict => {
     const previous: GeneralImageProposal = verdict === 'accept' ? accept : { kind: 'critique', verdict: 'reject', summary: 'Rejected.', issues: ['Needs work.'], unmetRequirementIds: ['req-1'] };
@@ -121,6 +136,30 @@ describe('method controller integration', () => {
     expect(vi.mocked(worker.propose).mock.calls[4]![0].feedback).toContain('exact invocation has already failed');
   });
 
+  it('requires fresh expert review when a correction changes the visual intent', async () => {
+    const { controller, worker } = fixture([create, accept]);
+    await controller.start(input);
+    const method = controller.getSnapshot().methods![0]!;
+    vi.mocked(worker.propose)
+      .mockImplementationOnce(async request => response(request, { kind: 'method-use', methodId: method.methodId, contentDigest: method.contentDigest, invocation, requirementIds: ['req-1'] }))
+      .mockImplementationOnce(async request => response(request, accept));
+    vi.mocked(worker.experiment).mockResolvedValueOnce({ kind: 'candidate', pixels: { ...pixels, rgbaBase64: btoa(String.fromCharCode(41, 20, 30, 255)) }, report: { summary: 'Changed', measurements: {} } });
+    await controller.correct('Preserve the original shadows.');
+    const critic = vi.mocked(worker.propose).mock.calls.at(-1)![0];
+    expect(critic.routing).toEqual({ route: 'expert-critic', reason: 'method-qualification' });
+    expect(critic.userDirections).toContain('Preserve the original shadows.');
+    const qualification = controller.methodEvidence!(method.methodId, method.contentDigest)!.qualification!;
+    expect(qualification.scopeDigest).toBe(await digestGeneralImageMethodQualificationScope({ goal: input.goal, visualRequirements: [{ id: 'req-1', text: 'Warm the photo' }], userDirections: ['Preserve the original shadows.'] }));
+  });
+  it('records an explicit human-approved method as a human qualification', async () => {
+    const { controller, worker, canvas } = fixture([create]);
+    vi.mocked(canvas.publish).mockResolvedValue({ status: 'published', historyEntryId: 'history', layerId: 'layer', form: 'replacement', binding: input.binding, sourceKey: null });
+    await controller.start({ ...input, sharePreviews: false });
+    expect(worker.propose).toHaveBeenCalledTimes(2);
+    expect(await controller.keep('human')).toMatchObject({ status: 'published' });
+    const method = controller.getSnapshot().methods![0]!;
+    expect(controller.methodEvidence!(method.methodId, method.contentDigest)).toMatchObject({ basis: 'human', qualification: { basis: 'human', expertReceipt: null } });
+  });
   it('does not turn human approval of a one-off edit into method proof', async () => {
     const plan: GeneralImageProposal = { kind: 'plan', requirements: ['Warm the photo'], methodRequirements: [{ kind: 'method-tested', visualRequirementIndexes: [0] }], summary: 'Warm and test.' };
     const experiment: GeneralImageProposal = { kind: 'experiment', program: 'def edit(images, context): pass', explanation: 'Warm.', requirementIds: ['req-1'] };
@@ -148,10 +187,20 @@ describe('method controller integration', () => {
       const same = fixture([plan, use, accept]);
       await same.controller.start({ ...input, selectedMethods: [version], selectedMethodEvidence: library.selectedEvidence, requireInitialPlan: true });
       expect(same.controller.getSnapshot().requirements.find(item => item.id === 'method-req-1')?.status).toBe('open');
+      expect(vi.mocked(same.worker.propose).mock.calls.at(-1)![0].routing.route).toBe('critic');
       const different = fixture([plan, use, accept]);
       const otherSource = { ...source, rgbaBase64: btoa(String.fromCharCode(11, 20, 30, 255)) };
+      vi.mocked(different.worker.experiment).mockResolvedValue({ kind: 'candidate', pixels: { ...pixels, rgbaBase64: btoa(String.fromCharCode(41, 20, 30, 255)) }, report: { summary: 'Changed', measurements: {} } });
       await different.controller.start({ ...input, assets: [otherSource], selectedMethods: [version], selectedMethodEvidence: library.selectedEvidence, requireInitialPlan: true });
       expect(different.controller.getSnapshot().requirements.find(item => item.id === 'method-req-1')).toMatchObject({ status: 'met', basis: 'host' });
+      expect(vi.mocked(different.worker.propose).mock.calls.at(-1)![0].routing.route).toBe('critic');
+      const reusedEvidence = different.controller.methodEvidence!(version.methodId, version.contentDigest)!;
+      expect(reusedEvidence.qualification).toBe(library.selectedEvidence[0]!.qualification);
+      expect(reusedEvidence.sourceDigest).not.toBe(reusedEvidence.qualification!.sourceDigest);
+      const changedScope = fixture([plan, use, accept]);
+      vi.mocked(changedScope.worker.experiment).mockResolvedValue({ kind: 'candidate', pixels: { ...pixels, rgbaBase64: btoa(String.fromCharCode(42, 20, 30, 255)) }, report: { summary: 'Changed', measurements: {} } });
+      await changedScope.controller.start({ ...input, goal: 'Warm this with a softer look', assets: [otherSource], selectedMethods: [version], selectedMethodEvidence: library.selectedEvidence, requireInitialPlan: true });
+      expect(vi.mocked(changedScope.worker.propose).mock.calls.at(-1)![0].routing).toEqual({ route: 'expert-critic', reason: 'method-qualification' });
       const forged = fixture([plan]);
       await forged.controller.start({ ...input, selectedMethods: [version], selectedMethodEvidence: library.selectedEvidence.map(item => ({ ...item })) });
       expect(forged.controller.getSnapshot().phase).toBe('failed');
@@ -228,7 +277,7 @@ describe('method controller integration', () => {
     const finish: GeneralImageProposal = { kind: 'finish', outcome: 'partial', summary: 'Could not finish.', unmet: ['Subject'] };
     const { controller, worker } = fixture([create, reject, finish]);
     await controller.start(input);
-    expect(vi.mocked(worker.propose).mock.calls.map(call => call[0].routing.route)).toEqual(['repair', 'repair', 'critic', 'repair']);
+    expect(vi.mocked(worker.propose).mock.calls.map(call => call[0].routing.route)).toEqual(['repair', 'repair', 'expert-critic', 'repair']);
     expect(controller.getSnapshot().methods?.[0]).toMatchObject({ status: 'failed-here' });
   });
   it('marks a no-change method trial failed without visual sharing', async () => {
@@ -240,6 +289,24 @@ describe('method controller integration', () => {
     expect(await controller.exportMethod!(method.methodId, method.contentDigest)).toBeNull();
   });
 
+  it('caps expert calls across method versions including malformed-response repairs', async () => {
+    const plan: GeneralImageProposal = { kind: 'plan', requirements: ['Warm the photo'], summary: 'Warm.' };
+    const creates: GeneralImageProposal[] = [0, 1, 2].map(index => ({ kind: 'method-create', definition: { ...definition, name: `Version ${index}` }, invocation, parentDigest: null, requirementIds: ['req-1'] }));
+    const { controller, worker } = fixture([]);
+    let planners = 0, critics = 0, candidates = 0;
+    vi.mocked(worker.propose).mockImplementation(async request => {
+      if (request.role === 'planner') return response(request, planners++ === 0 ? plan : creates[planners - 2]!);
+      critics += 1;
+      if (critics % 2 === 1) throw new GeneralImageModelTurnError('invalid-json');
+      return response(request, { kind: 'critique', verdict: 'reject', summary: 'Needs work.', issues: [] });
+    });
+    vi.mocked(worker.experiment).mockImplementation(async () => ({ kind: 'candidate', pixels: { ...pixels, rgbaBase64: btoa(String.fromCharCode(40 + candidates++, 20, 30, 255)) }, report: { summary: 'Changed', measurements: {} } }));
+    await controller.start(input);
+    expect(critics).toBe(4);
+    expect(vi.mocked(worker.propose).mock.calls.filter(call => call[0].role === 'critic').every(call => call[0].routing.route === 'expert-critic')).toBe(true);
+    expect(controller.getSnapshot().phase).toBe('partial');
+    expect(controller.getSnapshot().methods?.at(-1)?.status).toBe('unreviewed');
+  });
   it('does not test or export a result returned after Stop', async () => {
     let resolveExperiment!: (value: {kind: 'candidate'; pixels: typeof pixels; report: {summary: string; measurements: Record<string, number>}}) => void;
     const { controller, worker } = fixture([create]);
@@ -259,7 +326,7 @@ describe('method controller integration', () => {
     const uncertain: GeneralImageProposal = { kind: 'critique', verdict: 'uncertain', uncertainReason: 'ambiguous-result', summary: 'Unclear', issues: [] };
     const { controller, worker } = fixture([create, uncertain, uncertain]);
     await controller.start(input);
-    expect(vi.mocked(worker.propose).mock.calls.map(call => call[0].routing.route)).toEqual(['repair', 'repair', 'critic', 'expert-critic']);
+    expect(vi.mocked(worker.propose).mock.calls.map(call => call[0].routing.route)).toEqual(['repair', 'repair', 'expert-critic']);
     expect(controller.getSnapshot()).toMatchObject({ phase: 'ready', methods: [{ status: 'unreviewed' }] });
     const view = controller.getSnapshot().methods![0]!;
     expect(await controller.exportMethod!(view.methodId, view.contentDigest)).toBeNull();

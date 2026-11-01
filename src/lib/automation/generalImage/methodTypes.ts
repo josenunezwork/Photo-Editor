@@ -1,3 +1,4 @@
+import type { GeneralImageMethodQualification } from './methodQualification';
 import type { GeneralImageCompositionPlan } from './compositionTypes';
 
 export const GENERAL_IMAGE_METHOD_SCHEMA = 'general-image-method-v1' as const;
@@ -83,6 +84,7 @@ export interface GeneralImageMethodView {
   readonly name: string;
   readonly status: GeneralImageMethodTrialOutcome;
   readonly trials: number;
+  readonly qualification?: GeneralImageMethodQualification | null;
   readonly saved?: boolean;
   readonly retired?: boolean;
   readonly origin?: 'created' | 'reused';
@@ -95,10 +97,12 @@ export interface GeneralImageSelectedMethodEvidence {
   readonly contentDigest: string;
   readonly sourceDigest: string;
   readonly serviceContextDigest?: string;
+  readonly qualification?: GeneralImageMethodQualification;
 }
 export interface GeneralImageMethodEvidence {
   readonly basis: 'model' | 'human';
   readonly requirementCount: number;
   readonly sourceDigest?: string;
   readonly serviceContextDigest?: string;
+  readonly qualification?: GeneralImageMethodQualification;
 }

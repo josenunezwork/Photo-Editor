@@ -106,7 +106,9 @@ test('created method is independently reviewed and reused with a fresh trial and
   await expect(keep).toBeEnabled();
   await panel.getByRole('button', { name: METHODS_COPY.open, exact: true }).click();
   await expect(panel.getByText(METHODS_COPY.status['tested-here'], { exact: false })).toBeVisible();
-  expect(turns.slice(0, 4).map(turn => turn.routing.route)).toEqual(['repair', 'repair', 'critic', 'expert-critic']);
+  expect(turns.slice(0, 3).map(turn => turn.routing.route)).toEqual(['repair', 'repair', 'expert-critic']);
+  expect(turns.filter(turn => turn.role === 'critic')).toHaveLength(1);
+  expect(turns.find(turn => turn.role === 'critic')?.routing.reason).toBe('method-qualification');
   expect(experiments).toHaveLength(1);
   expect(experiments[0]?.method?.contentDigest).toMatch(/^[a-f0-9]{64}$/);
   for (const critic of turns.filter(turn => turn.role === 'critic')) {
@@ -123,6 +125,7 @@ test('created method is independently reviewed and reused with a fresh trial and
   await panel.getByRole('button', { name: COPY.continueAssignment, exact: true }).click();
   await expect(keep).toBeEnabled();
   expect(experiments).toHaveLength(2);
+  expect(turns.filter(turn => turn.role === 'critic').at(-1)?.routing).toEqual({ route: 'expert-critic', reason: 'method-qualification' });
   expect(experiments[1]?.taskId).not.toBe(experiments[0]?.taskId);
   expect(experiments[1]?.method?.contentDigest).toBe(experiments[0]?.method?.contentDigest);
   expect(experiments[1]?.method?.invocationDigest).not.toBe(experiments[0]?.method?.invocationDigest);

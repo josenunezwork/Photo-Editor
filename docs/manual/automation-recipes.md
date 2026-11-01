@@ -102,7 +102,7 @@ other operating systems and runtime configurations need their own qualification.
    write the outcome in **Desired Result** below the photo preview. You can attach relevant reference images
    and, when the edit must be confined, one same-sized mask. Transparent mask pixels are protected;
    any nontransparent mask pixel is eligible to change. The mask must contain both protected and editable pixels.
-4. Read **Sharing and Allowance** alongside the resolved stage models. Familiar methods use Terra — latest, novel methods and repairs use Sol — latest, and independent routine review uses Luna — latest. Explicitly ambiguous review may receive one independent Sol review. The separate model allowance defaults to $5 for the assignment and can be changed before Start. Independent tasks can overlap their model requests; each task still orders its dependent work. Previously generated code may return to the same model
+4. Read **Sharing and Allowance** alongside the resolved stage models. Familiar methods use Terra — latest, novel methods and repairs use Sol — latest, and independent routine review uses Luna — latest. New or unqualified method examples and every set’s first photo use Sol — latest for decisive review; explicitly ambiguous routine review may also receive Sol review. The separate model allowance defaults to $5 for the assignment and can be changed before Start. Independent tasks can overlap their model requests; each task still orders its dependent work. Previously generated code may return to the same model
    provider for debugging even when visual evidence sharing is off; local findings and images
    remain withheld in that mode. Select **Share visual evidence with the model provider** to
    share source/reference/result previews, requested close-ups and local program findings with
@@ -213,8 +213,7 @@ its task deadline. Answering a question or correcting a candidate does not reset
 The local generated program is limited to 32,768 characters and receives only the approved image
 bytes through the worker protocol. One malformed or incomplete model response may be repaired per
 logical turn within the same call and time limits. Transport uncertainty and image-service failures
-are never automatically retried. Browser and worker must both use `general-image-v10`; an older worker
-requires an update and rebuild before pairing.
+are never automatically retried. Browser and worker must both use `general-image-v11`; update and restart an older worker, then pair again.
 
 To inspect the frozen qualification plan without starting a container or contacting a provider:
 
@@ -262,14 +261,31 @@ one-off edit can use the existing tools directly.
 
 Open **Methods Used** to inspect purpose, applicability, exclusions, guidance,
 parameters and trial status. **Latest trial passed review** means the current trial passed local
-checks and reviewed requirements; it does not guarantee another image. Each reuse
-creates a fresh candidate and review. Stop, protection and native Keep still apply.
+checks and reviewed requirements; it does not guarantee another image. A new or
+unqualified method example goes directly to **Sol — latest** for decisive review,
+without first buying a duplicate Luna review. An accepted expert example qualifies
+that exact method version for the current goal, visual requirements and user
+directions, and, for an image recipe, the disclosed provider, model and adapter
+context. Correcting the intent changes that scope. A changed version, scope or
+service context needs a fresh qualification. Explicit human visual acceptance is
+recorded as a distinct basis, not as an expert verdict.
+
+A qualified method may use **Luna — latest** for a fresh compatible reuse in the
+same scope and context; each candidate still receives its own review. An accepted
+example is evidence about that example, not a general guarantee. Stronger review
+uses the existing task and aggregate allowances and call caps; it adds no spend
+authority. Stop, protection and native Keep still apply.
 
 For reuse after this assignment, choose a real Library project in **Project for
 saved methods** before Start. After a successful reviewed trial, use **Save Method
 to Project**. This optional action saves the immutable definition and a small local
 evidence summary, without pixels or live task authority. It does not upload the
 method or silently save every result. An unsaved task can still use job methods.
+Older saved definitions and evidence remain available, but missing qualification
+is unknown. After a fresh expert-accepted or explicitly human-accepted example,
+choose **Save Method to Project** to refresh the same immutable version's evidence.
+New qualification evidence uses a v3 record digest. If rolling back, use a reader
+that understands these records; the Library database version remains 7.
 
 After choosing a project, **Let the agent choose project methods** includes up
 to eight latest saved versions, suggested using the request and available assets,
@@ -321,10 +337,13 @@ and region handles are not carried into the set.
    also requires explicit image-service sharing and a separate allowance; the
    model, image-service and total limits cover the entire set.
 3. Choose **Test First Photo**. This freezes the selection, method, settings,
-   criteria, sharing and allowances and runs only the first photo. Compare its
-   original and result. Choose **Continue With This Method** only if that result
+   criteria, sharing and allowances and runs only the first photo. Every new set
+   sends this first candidate directly to **Sol — latest** for decisive review,
+   even when the method was qualified earlier. Compare its original and result.
+   Choose **Continue With This Method** only after expert acceptance and if that result
    is suitable. The remaining queue runs at most two items at a time; each result
-   receives fresh checks and independent visual review. A failed or unresolved
+   receives fresh checks and independent **Luna — latest** review, with the
+   existing escalation for explicit uncertainty. A failed or unresolved
    item is an exception, not evidence that the rest succeeded.
 4. For a ready item, choose **Open Result**. It opens the accepted PNG as a new
    editable document with one raster layer. Original files and the active document
@@ -345,10 +364,12 @@ output space. They are not Cloud backups. **Delete Set** removes its local data;
 project Delete or Forget and **Erase Local Data** also remove the corresponding
 set data. If capacity is exhausted, delete a set before starting another.
 
-The V9 methods and V10 set implementation are separate from live provider-quality
-qualification. Live qualification of this workflow remains pending; a Gemini
-request encountered HTTP 402. Mock and local checks do not establish visual
-quality, provider availability, actual billing or reliable batch outcomes.
+Live V11 provider-quality qualification remains pending. Earlier method trials
+were mixed: an image-service result needed revision after edge artifacts, and two
+Python results accepted by routine review were judged visibly partial in independent
+expert inspection. A Gemini request also encountered HTTP 402. These observations
+and mock or local checks do not establish general reviewer accuracy, provider
+availability, actual billing or reliable batch outcomes.
 
 ## Where automation lives
 

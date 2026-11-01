@@ -764,3 +764,13 @@ proof. V10 adds an explicit twelve-photo compute-only set, first-photo review,
 two active items, fresh critics, local recovery and checked new-document opening.
 Independent source review closed the grant, Stop, lifecycle and accounting races;
 combined browser, live-provider and final landing qualification remain open.
+
+V11 uses direct expert qualification for new method examples and every set
+canary; compatible fresh reuse keeps routine review. Qualification binds the
+method's criteria, intent directions, service context and original example.
+Legacy evidence remains readable and explicit human review stays distinct.
+Controlled tests prove a separate two-slot remote-image pool leaves local SAM
+and Python available. Static verification and focused integration checks passed.
+A complete matched clean-main coverage run reproduced the existing 76.61%
+non-automation UI branch floor failure; dependency-runner qualification and final
+landing remain open while that result is resolved. No push or deployment.

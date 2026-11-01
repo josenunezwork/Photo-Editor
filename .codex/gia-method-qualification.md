@@ -38,10 +38,10 @@ missing qualification is unknown, never implicitly upgraded or deleted. A fresh
 expert/human example can explicitly refresh the same immutable library version.
 Prior accepted examples remain examples, not general proofs of applicability.
 
-At most two distinct candidate qualifications per method version and four expert
+At most two distinct candidate qualifications per method version in a task and four expert
 critic calls per task, including inspections and malformed-response repair.
-Version changes, retirement or steering do not renew the task cap. Identical
-candidate digests cannot buy repeated judgments; preserve legitimate inspection
+Version changes, retirement or steering do not renew the task cap. Identical current-task evidence (method, context, scope, source, candidate and
+intent) cannot buy repeated judgments; preserve legitimate inspection
 follow-ups within one bounded review session. On rejection/exhaustion retain the
 best partial result and block promotion; never shop for a Luna acceptance. All
 existing 24-call, spend, source/revision, cancellation and publication fences stay.
@@ -85,3 +85,17 @@ cannot refresh evidence; broker refuses Luna canary and Continue without expert;
 expert inspect follow-up stays bound; cost counters retain every attempted call.
 Use the observed material counterexample plus a few varied real outputs for
 quality evidence. Do not claim general reviewer accuracy from one counterexample.
+
+## Implementation clarifications
+
+Qualification scope contains the full goal and only the visual criteria bound
+to that method trial, plus the ordered direct user directions visible to its
+critic. The critic still sees the full visual contract. An unrelated open
+criterion cannot prevent saving a fully qualified method; an unmet bound
+preservation criterion can. Consumed directions remain part of the intent.
+Identical output pixels on different sources remain independently reviewable,
+and historical exemplars retain their original identity. Only same-evidence
+verdict shopping is blocked; explicit new intent remains subject to unchanged
+per-task caps. Every new save requires an original host-issued scoped expert or
+human qualification; a bare human/model label is insufficient. Validated local
+records rehydrate issued evidence only after hash and current lifecycle checks.

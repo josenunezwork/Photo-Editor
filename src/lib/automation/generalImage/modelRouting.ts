@@ -12,7 +12,7 @@ export function parseGeneralImageRouting(value: unknown): Readonly<{ route: Gene
   const valid = (v.route === 'routine' && v.reason === 'routine')
     || (v.route === 'repair' && ['method-development', 'execution-failure', 'candidate-revision', 'no-progress'].includes(v.reason))
     || (v.route === 'critic' && v.reason === 'critic')
-    || (v.route === 'expert-critic' && v.reason === 'uncertain-review');
+    || (v.route === 'expert-critic' && ['uncertain-review', 'method-qualification', 'cohort-canary'].includes(v.reason));
   if (!valid) return null;
   return { route: v.route as GeneralImageModelRoute, reason: v.reason as GeneralImageRoutingReason };
 }

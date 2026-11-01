@@ -101,7 +101,7 @@ The worker checks the current model catalog once per session and refuses an
 unreviewed model or price. It never changes image providers after a failed call.
 Billing, authentication and unavailable-model failures block further image calls
 for that task; correct the setup and start a new task to retry. Dispatched failures
-retain their reservation. Live qualification of the V9/V10 workflow is pending;
+retain their reservation. Live V11 qualification is pending;
 a Gemini request encountered HTTP 402.
 
 The initial Gemini adapter supports unscaled images that fit a documented 1K
@@ -121,8 +121,15 @@ recipes; it does not carry SAM regions from one image to another.
 Familiar method planning and use run on **Terra — latest**. Novel method
 development and checked repair use **Sol — latest**, including the initial
 planning turn when no established method is selected. Independent ordinary
-criticism uses **Luna — latest**. An explicitly ambiguous result can receive one
-independent **Sol — latest** review; a negative verdict leads to repair.
+criticism uses **Luna — latest**. A new or unqualified method example goes
+directly to **Sol — latest** for decisive review; every new set's first photo
+also gets Sol review, even for a previously qualified method. Compatible fresh
+reuse in the same method, goal, visual requirements, directions and service context
+can use Luna review. Corrected intent or changed context needs fresh qualification.
+Human acceptance is recorded separately from expert review, and no example guarantees
+success on another image. Strong review remains within the existing allowances and
+call caps. An explicitly ambiguous routine result can receive one independent Sol
+review; a negative verdict leads to repair.
 The worker resolves each available model family once per session; concrete IDs
 and the fixed policy appear before Start. Unknown pricing or unavailable models
 produce an explicit refusal. Optional image editing remains **Sunburst — latest**
@@ -193,7 +200,7 @@ mask and reserved candidate must fit the task's 8,388,608-pixel admission limit,
 so capturing an explicit selection as an input mask currently lowers that route to
 about 2.8 MP. Derived masks and staged compositions have separate finite resource
 limits; a large or exhausted task refuses rather than silently weakening protection.
-The task protocol is `general-image-v10`; rebuild older paired workers before use.
+The task protocol is `general-image-v11`; update and restart an older worker, then pair again.
 
 Native compositions use the same bounded repair loop as raster candidates. A
 revision request can produce a new candidate while the best accepted result is

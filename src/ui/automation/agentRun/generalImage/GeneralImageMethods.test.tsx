@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useState } from 'react';
+import type { GeneralImageMethodQualification } from '@/lib/automation/generalImage/methodQualification';
 import type { GeneralImageMethodVersion, GeneralImageMethodView } from '@/lib/automation/generalImage/methodTypes';
 import type { GeneralImageTaskController } from '@/lib/automation/generalImage/types';
 import { GeneralImageMethods } from './GeneralImageMethods';
@@ -14,12 +15,15 @@ const version: GeneralImageMethodVersion = { methodId: 'method-1', version: 1, c
   definition: { schema: 'general-image-method-v1', name: 'Soft backdrop', purpose: 'Blur a background', appliesWhen: 'Subject mask is available', excludes: 'When edges are uncertain', guidance: 'Preserve the subject.', parameters: [], referenceSlots: [], artifact: { kind: 'python', program: 'def edit(images, context): pass' } },
   provenance: { model: 'test', route: 'repair' } };
 const serviceVersion: GeneralImageMethodVersion = { ...version, definition: { ...version.definition, schema: 'general-image-method-v2', parameters: [{ name: 'fabric', type: 'text', maxLength: 64, default: 'linen' }], artifact: { kind: 'image-service', target: 'region-required', promptParts: [{ kind: 'literal', text: 'Replace with <img src=x> ' }, { kind: 'parameter', name: 'fabric' }] } } };
-const summary: GeneralImageMethodView = { methodId: version.methodId, version: 1, contentDigest: version.contentDigest, name: version.definition.name, status: 'tested-here', trials: 1, origin: 'created', latestTrial: { outcome: 'tested-here', requirementIds: ['req-1'], summary: 'Checked current result.' } };
+const expertQualification: GeneralImageMethodQualification = { schema: 'general-image-method-qualification-v1', methodContentDigest: version.contentDigest, serviceContextDigest: null, scopeDigest: 'b'.repeat(64), sourceDigest: 'c'.repeat(64), candidateDigest: 'd'.repeat(64), basis: 'expert', expertReceipt: { taskId: 'task-1', intentEpoch: 1, policyId: 'e'.repeat(64), route: 'expert-critic', model: 'expert-model', reservedMicros: 1000, usage: null } };
+const humanQualification: GeneralImageMethodQualification = { ...expertQualification, basis: 'human', expertReceipt: null };
+const serviceQualification: GeneralImageMethodQualification = { ...expertQualification, serviceContextDigest: 'd'.repeat(64) };
+const summary: GeneralImageMethodView = { methodId: version.methodId, version: 1, contentDigest: version.contentDigest, name: version.definition.name, status: 'tested-here', trials: 1, qualification: expertQualification, origin: 'created', latestTrial: { outcome: 'tested-here', requirementIds: ['req-1'], summary: 'Checked current result.' } };
 const projects = [{ id: 'project-1', name: 'Campaign' }];
-const evidence = { basis: 'model', requirementCount: 1, sourceDigest: 'c'.repeat(64) } as const;
+const evidence = { basis: 'model', requirementCount: 1, sourceDigest: 'c'.repeat(64), qualification: expertQualification } as const;
 const controller = { getSnapshot: () => ({ taskId: 'task-1', intentRevision: 1, phase: 'ready', pendingDirection: null, methods: [summary], requirements: [{ id: 'req-1', text: 'Keep the subject sharp.' }] }), exportMethod: vi.fn(async () => version), methodEvidence: vi.fn(() => evidence), inspectMethod: vi.fn(() => version) } as unknown as GeneralImageTaskController;
 
-beforeEach(() => { vi.clearAllMocks(); store.listProjectMethods.mockResolvedValue({ status: 'ready', methods: [version], fence }); store.saveProjectMethod.mockResolvedValue({ status: 'saved' }); store.deleteProjectMethod.mockResolvedValue({ status: 'deleted' }); });
+beforeEach(() => { vi.clearAllMocks(); store.listProjectMethods.mockResolvedValue({ status: 'ready', methods: [version], evidence: [], fence }); store.saveProjectMethod.mockResolvedValue({ status: 'saved' }); store.deleteProjectMethod.mockResolvedValue({ status: 'deleted' }); });
 afterEach(cleanup);
 
 function Setup() {
@@ -42,15 +46,26 @@ describe('GeneralImageMethods', () => {
     expect(screen.getByText(COPY.selected(1))).toBeTruthy();
     fireEvent.click(screen.getByText(COPY.inspect));
     expect(screen.getByText(version.definition.guidance)).toBeTruthy();
+    expect(screen.getByText(COPY.unqualifiedExample)).toBeTruthy();
     expect(screen.queryByRole('link')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: COPY.remove(version.definition.name) }));
     await waitFor(() => expect(store.deleteProjectMethod).toHaveBeenCalledWith('project-1', fence, version.methodId, version.contentDigest));
     expect(screen.queryByText(COPY.selected(1))).toBeNull();
   });
 
+  it('shows an expert example for stored qualification without implying all future results pass', async () => {
+    store.listProjectMethods.mockResolvedValue({ status: 'ready', methods: [version], evidence: [{ methodId: version.methodId, contentDigest: version.contentDigest, summary: evidence }], fence });
+    render(<Setup />);
+    fireEvent.change(screen.getByLabelText(COPY.chooseProject), { target: { value: 'project-1' } });
+    fireEvent.click(screen.getByRole('button', { name: COPY.load }));
+    expect(await screen.findByText(COPY.expertExample)).toBeTruthy();
+    expect(screen.queryByText(COPY.unqualifiedExample)).toBeNull();
+  });
+
   it('saves only a tested method using the fence captured for the assignment', async () => {
     render(<GeneralImageMethods projectId="project-1" projects={projects} onProjectChange={vi.fn()} starting={false} selectionMode="manual" onSelectionModeChange={vi.fn()} admitted={[]} assignmentProjectId="project-1" assignmentFence={fence} started controller={controller} methods={[summary]} selected={[]} onSelectedChange={vi.fn()} />);
     expect(screen.getByText('Checked current result.')).toBeTruthy();
+    expect(screen.getByText(COPY.expertExample)).toBeTruthy();
     expect(screen.getByText(COPY.purposeSummary(version.definition.purpose))).toBeTruthy();
     expect(screen.getByText(COPY.applicabilitySummary(version.definition.appliesWhen))).toBeTruthy();
     expect(screen.getByText(COPY.reviewedRequirements(['Keep the subject sharp.']))).toBeTruthy();
@@ -58,6 +73,7 @@ describe('GeneralImageMethods', () => {
     fireEvent.click(screen.getByRole('button', { name: COPY.save }));
     await waitFor(() => expect(store.saveProjectMethod).toHaveBeenCalledWith('project-1', fence, version, expect.any(Function), evidence));
     expect((await screen.findByRole('status')).textContent).toContain(COPY.saved);
+    expect(store.saveProjectMethod.mock.calls[0]![4].qualification).toBe(expertQualification);
   });
 
   it('does not claim unreviewed or failed trials passed and omits unknown requirement IDs', () => {
@@ -91,7 +107,7 @@ describe('GeneralImageMethods', () => {
     let finishSave: (() => void) | null = null;
     const serviceController = { getSnapshot: () => ({ taskId: 'task-1', intentRevision: 1, phase: 'ready', pendingDirection: null, methods: [summary] }),
       inspectMethod: () => serviceVersion, exportMethod: async () => serviceVersion,
-      methodEvidence: () => ({ ...evidence, serviceContextDigest: context }),
+      methodEvidence: () => ({ ...evidence, serviceContextDigest: context, qualification: serviceQualification }),
     } as unknown as GeneralImageTaskController;
     store.saveProjectMethod.mockImplementationOnce(async (_project, _fence, _version, authorized: () => boolean) => {
       await new Promise<void>(resolve => { finishSave = resolve; });
@@ -114,6 +130,62 @@ describe('GeneralImageMethods', () => {
     fireEvent.click(screen.getByRole('button', { name: COPY.save }));
     expect((await screen.findByRole('status')).textContent).toBe(COPY.saveUnavailable);
     expect(store.saveProjectMethod).not.toHaveBeenCalled();
+  });
+
+  it('does not enable saving an unqualified model-accepted trial', () => {
+    render(<GeneralImageMethods projectId="project-1" projects={projects} onProjectChange={vi.fn()} starting={false} selectionMode="manual" onSelectionModeChange={vi.fn()} admitted={[]} assignmentProjectId="project-1" assignmentFence={fence} started controller={controller} methods={[{ ...summary, qualification: undefined }]} selected={[]} onSelectedChange={vi.fn()} />);
+    expect(screen.getByText(COPY.unqualifiedExample)).toBeTruthy();
+    expect((screen.getByRole('button', { name: COPY.save }) as HTMLButtonElement).disabled).toBe(true);
+    expect(store.saveProjectMethod).not.toHaveBeenCalled();
+  });
+
+  it('saves an explicit human-reviewed example with its distinct qualification', async () => {
+    const humanEvidence = { basis: 'human' as const, requirementCount: 1, sourceDigest: 'c'.repeat(64), qualification: humanQualification };
+    const humanController = { getSnapshot: () => ({ taskId: 'task-1', intentRevision: 1, phase: 'ready', pendingDirection: null, methods: [{ ...summary, qualification: humanQualification }] }),
+      inspectMethod: () => version, exportMethod: async () => version, methodEvidence: () => humanEvidence,
+    } as unknown as GeneralImageTaskController;
+    render(<GeneralImageMethods projectId="project-1" projects={projects} onProjectChange={vi.fn()} starting={false} selectionMode="manual" onSelectionModeChange={vi.fn()} admitted={[]} assignmentProjectId="project-1" assignmentFence={fence} started controller={humanController} methods={[{ ...summary, qualification: humanQualification }]} selected={[]} onSelectedChange={vi.fn()} />);
+    expect(screen.getByText(COPY.humanExample)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: COPY.save }));
+    await waitFor(() => expect(store.saveProjectMethod).toHaveBeenCalledWith('project-1', fence, version, expect.any(Function), humanEvidence));
+    expect(store.saveProjectMethod.mock.calls[0]![4].qualification).toBe(humanQualification);
+  });
+
+  it('rejects an in-flight save when only the qualification changes', async () => {
+    let current = expertQualification;
+    let finishSave: (() => void) | null = null;
+    const changing = { getSnapshot: () => ({ taskId: 'task-1', intentRevision: 1, phase: 'ready', pendingDirection: null, methods: [summary] }),
+      inspectMethod: () => version, exportMethod: async () => version, methodEvidence: () => ({ ...evidence, qualification: current }),
+    } as unknown as GeneralImageTaskController;
+    store.saveProjectMethod.mockImplementationOnce(async (_project, _fence, _version, authorized: () => boolean) => {
+      await new Promise<void>(resolve => { finishSave = resolve; });
+      return { status: authorized() ? 'saved' : 'stale' };
+    });
+    render(<GeneralImageMethods projectId="project-1" projects={projects} onProjectChange={vi.fn()} starting={false} selectionMode="manual" onSelectionModeChange={vi.fn()} admitted={[]} assignmentProjectId="project-1" assignmentFence={fence} started controller={changing} methods={[summary]} selected={[]} onSelectedChange={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: COPY.save }));
+    await waitFor(() => expect(finishSave).not.toBeNull());
+    current = { ...expertQualification, candidateDigest: 'f'.repeat(64) };
+    await act(async () => { (finishSave as unknown as () => void)(); });
+    expect((await screen.findByRole('status')).textContent).toBe(COPY.saveError);
+    expect(screen.queryByText(COPY.saved)).toBeNull();
+  });
+
+  it('rejects in-place changes to a captured qualification before save commits', async () => {
+    const mutable = { ...expertQualification };
+    let finishSave: (() => void) | null = null;
+    const changing = { getSnapshot: () => ({ taskId: 'task-1', intentRevision: 1, phase: 'ready', pendingDirection: null, methods: [summary] }),
+      inspectMethod: () => version, exportMethod: async () => version, methodEvidence: () => ({ ...evidence, qualification: mutable }),
+    } as unknown as GeneralImageTaskController;
+    store.saveProjectMethod.mockImplementationOnce(async (_project, _fence, _version, authorized: () => boolean) => {
+      await new Promise<void>(resolve => { finishSave = resolve; });
+      return { status: authorized() ? 'saved' : 'stale' };
+    });
+    render(<GeneralImageMethods projectId="project-1" projects={projects} onProjectChange={vi.fn()} starting={false} selectionMode="manual" onSelectionModeChange={vi.fn()} admitted={[]} assignmentProjectId="project-1" assignmentFence={fence} started controller={changing} methods={[summary]} selected={[]} onSelectedChange={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: COPY.save }));
+    await waitFor(() => expect(finishSave).not.toBeNull());
+    Object.assign(mutable, { candidateDigest: 'f'.repeat(64) });
+    await act(async () => { (finishSave as unknown as () => void)(); });
+    expect((await screen.findByRole('status')).textContent).toBe(COPY.saveError);
   });
 
   it('does not offer a save for a failed method or a changed project', () => {

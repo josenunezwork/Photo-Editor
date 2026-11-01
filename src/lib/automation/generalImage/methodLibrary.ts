@@ -1,9 +1,11 @@
 import { isRecord } from '@/lib/guards';
+import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
 import { sha256Text } from '@/lib/automation/core/digest';
 import { readExactDataRecord } from '@/lib/automation/core/exactData';
 import { readProjectIncarnationV1, runImageMethodTransaction } from '@/lib/library/libraryDb';
 import { GENERAL_IMAGE_METHOD_LIMITS, type GeneralImageMethodVersion, type GeneralImageMethodEvidence, type GeneralImageSelectedMethodEvidence } from './methodTypes';
 import { digestGeneralImageMethodDefinition, parseGeneralImageMethodVersion } from './methodProtocol';
+import { isIssuedGeneralImageMethodQualification, issueGeneralImageMethodQualification, parseGeneralImageMethodQualification } from './methodQualification';
 
 export type { GeneralImageMethodEvidence } from './methodTypes';
 export interface GeneralImageMethodFence { readonly incarnation: string; readonly epoch: string }
@@ -15,11 +17,25 @@ const validId = (value: unknown): value is string => typeof value === 'string' &
 const digest = (value: unknown): value is string => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
 // The host's project selection binds intent; this registry only verifies that the prior-trial token came from a checked local record.
 const issuedEvidence = new WeakMap<object, string>();
-const evidenceIdentity = (item: GeneralImageSelectedMethodEvidence) => `${item.methodId}:${item.contentDigest}:${item.sourceDigest}:${item.serviceContextDigest ?? ''}`;
-export function verifyProjectMethodEvidence(items: readonly GeneralImageSelectedMethodEvidence[]): boolean { return Array.isArray(items) && items.every(item => { if (typeof item !== 'object' || item === null) return false; const issued = issuedEvidence.get(item); return issued !== undefined && issued === evidenceIdentity(item); }); }
-const evidenceDigest = (version: GeneralImageMethodVersion, evidence: GeneralImageMethodEvidence) => evidence.serviceContextDigest === undefined
-  ? sha256Text(JSON.stringify([version.methodId, version.contentDigest, evidence.basis, evidence.requirementCount, evidence.sourceDigest ?? null]), { domain: 'general-image-method-evidence-v1' })
-  : sha256Text(JSON.stringify([version.methodId, version.contentDigest, evidence.basis, evidence.requirementCount, evidence.sourceDigest ?? null, evidence.serviceContextDigest]), { domain: 'general-image-method-evidence-v2' });
+const EVIDENCE_CANONICAL_BUDGET = { maxDepth: 12, maxNodes: 400, maxStringCodeUnits: 14000, maxUtf8Bytes: 50000 };
+const evidenceIdentity = (item: GeneralImageSelectedMethodEvidence) => canonicalStableJson({ methodId: item.methodId, contentDigest: item.contentDigest,
+  sourceDigest: item.sourceDigest, serviceContextDigest: item.serviceContextDigest ?? null, qualification: item.qualification ?? null }, EVIDENCE_CANONICAL_BUDGET);
+export function verifyProjectMethodEvidence(items: readonly GeneralImageSelectedMethodEvidence[]): boolean {
+  try {
+    return Array.isArray(items) && items.every(item => {
+      if (typeof item !== 'object' || item === null) return false;
+      const issued = issuedEvidence.get(item);
+      return issued !== undefined && issued === evidenceIdentity(item)
+        && (item.qualification === undefined || isIssuedGeneralImageMethodQualification(item.qualification));
+    });
+  } catch { return false; }
+}
+const evidenceDigest = (version: GeneralImageMethodVersion, evidence: GeneralImageMethodEvidence) => evidence.qualification !== undefined
+  ? sha256Text(canonicalStableJson([version.methodId, version.contentDigest, evidence.basis, evidence.requirementCount, evidence.sourceDigest ?? null,
+    evidence.serviceContextDigest ?? null, evidence.qualification], EVIDENCE_CANONICAL_BUDGET), { domain: 'general-image-method-evidence-v3' })
+  : evidence.serviceContextDigest === undefined
+    ? sha256Text(JSON.stringify([version.methodId, version.contentDigest, evidence.basis, evidence.requirementCount, evidence.sourceDigest ?? null]), { domain: 'general-image-method-evidence-v1' })
+    : sha256Text(JSON.stringify([version.methodId, version.contentDigest, evidence.basis, evidence.requirementCount, evidence.sourceDigest ?? null, evidence.serviceContextDigest]), { domain: 'general-image-method-evidence-v2' });
 const key = (projectId: string, methodId: string, contentDigest: string) => JSON.stringify(['image-method', projectId, methodId, contentDigest]);
 const fenceKey = (projectId: string) => JSON.stringify(['image-method-fence', projectId]);
 const epochOf = (rows: readonly unknown[], projectId: string): string | null => {
@@ -30,15 +46,28 @@ const epochOf = (rows: readonly unknown[], projectId: string): string | null => 
 };
 const methodRows = (rows: readonly unknown[], projectId: string) => rows.filter(row => readExactDataRecord(row, { required: ['id', 'epoch'] })?.id !== fenceKey(projectId));
 
+// Qualification retains its original example; sourceDigest may describe a later accepted reuse.
 function parseEvidence(value: unknown): GeneralImageMethodEvidence | null {
-  const record = readExactDataRecord(value, { required: ['basis', 'requirementCount'], optional: ['sourceDigest', 'serviceContextDigest'] });
-  return record && (record.basis === 'model' || record.basis === 'human') && typeof record.requirementCount === 'number' && Number.isSafeInteger(record.requirementCount) && record.requirementCount > 0 && record.requirementCount <= 6 && (record.sourceDigest === undefined || digest(record.sourceDigest)) && (record.serviceContextDigest === undefined || digest(record.serviceContextDigest) && digest(record.sourceDigest)) ? { basis: record.basis, requirementCount: record.requirementCount, ...(typeof record.sourceDigest === 'string' ? { sourceDigest: record.sourceDigest } : {}), ...(typeof record.serviceContextDigest === 'string' ? { serviceContextDigest: record.serviceContextDigest } : {}) } : null;
+  const record = readExactDataRecord(value, { required: ['basis', 'requirementCount'], optional: ['sourceDigest', 'serviceContextDigest', 'qualification'] });
+  const qualification = record?.qualification === undefined ? undefined : parseGeneralImageMethodQualification(record.qualification);
+  if (!record || qualification === null || (record.basis !== 'model' && record.basis !== 'human')
+    || typeof record.requirementCount !== 'number' || !Number.isSafeInteger(record.requirementCount) || record.requirementCount < 1 || record.requirementCount > 6
+    || !(record.sourceDigest === undefined || digest(record.sourceDigest))
+    || !(record.serviceContextDigest === undefined || digest(record.serviceContextDigest) && digest(record.sourceDigest))
+    || qualification && (!digest(record.sourceDigest) || qualification.serviceContextDigest !== (record.serviceContextDigest ?? null)
+      || record.basis === 'human' && qualification.basis !== 'human')) return null;
+  return { basis: record.basis, requirementCount: record.requirementCount,
+    ...(typeof record.sourceDigest === 'string' ? { sourceDigest: record.sourceDigest } : {}),
+    ...(typeof record.serviceContextDigest === 'string' ? { serviceContextDigest: record.serviceContextDigest } : {}),
+    ...(qualification ? { qualification } : {}) };
 }
 function parseRow(value: unknown, projectId: string): Readonly<{ version: GeneralImageMethodVersion; evidence: GeneralImageMethodEvidence; evidenceDigest: string | null }> | null {
   const row = readExactDataRecord(value, { required: ['id', 'projectId', 'version', 'evidence'], optional: ['evidenceDigest'] });
   const version = row ? parseGeneralImageMethodVersion(row.version) : null;
   const evidence = row ? parseEvidence(row.evidence) : null;
-  return row && row.projectId === projectId && version && evidence && (version.definition.artifact.kind === 'image-service' || evidence.serviceContextDigest === undefined) && (row.evidenceDigest === undefined || digest(row.evidenceDigest)) && (!evidence.sourceDigest || digest(row.evidenceDigest)) && row.id === key(projectId, version.methodId, version.contentDigest) ? { version, evidence, evidenceDigest: typeof row.evidenceDigest === 'string' ? row.evidenceDigest : null } : null;
+  return row && row.projectId === projectId && version && evidence && (version.definition.artifact.kind === 'image-service' || evidence.serviceContextDigest === undefined)
+    && (!evidence.qualification || evidence.qualification.methodContentDigest === version.contentDigest
+      && (version.definition.artifact.kind !== 'image-service' || evidence.serviceContextDigest !== undefined)) && (row.evidenceDigest === undefined || digest(row.evidenceDigest)) && (!evidence.sourceDigest || digest(row.evidenceDigest)) && row.id === key(projectId, version.methodId, version.contentDigest) ? { version, evidence, evidenceDigest: typeof row.evidenceDigest === 'string' ? row.evidenceDigest : null } : null;
 }
 
 /** Local project records contain definitions only; loading never authorizes execution. */
@@ -64,17 +93,35 @@ export async function listProjectMethods(projectId: string): Promise<GeneralImag
     const snapshotRows = result.rows.map(row => JSON.stringify(row)).sort().join('\n');
     const stillCurrent = await runImageMethodTransaction(projectId, 'readonly', (incarnation, rows) => incarnation === result.fence.incarnation && epochOf(rows, projectId) === result.fence.epoch && methodRows(rows, projectId).map(row => JSON.stringify(row)).sort().join('\n') === snapshotRows);
     if (!stillCurrent) return { status: 'corrupt' };
-    const selectedEvidence = checked.flatMap(row => { if (!row.evidence.sourceDigest) return []; const item = Object.freeze({ methodId: row.version.methodId, contentDigest: row.version.contentDigest, sourceDigest: row.evidence.sourceDigest, ...(row.evidence.serviceContextDigest ? { serviceContextDigest: row.evidence.serviceContextDigest } : {}) }); issuedEvidence.set(item, evidenceIdentity(item)); return [item]; });
-    return { status: 'ready', methods: Object.freeze(methods), evidence: Object.freeze(checked.map(row => ({ methodId: row.version.methodId, contentDigest: row.version.contentDigest, summary: row.evidence }))), selectedEvidence: Object.freeze(selectedEvidence), fence: result.fence };
+    const hydrated = checked.map(row => {
+      const qualification = row.evidence.qualification ? issueGeneralImageMethodQualification(row.evidence.qualification) : undefined;
+      if (qualification === null) throw new Error('Invalid stored method qualification.');
+      return { ...row, evidence: Object.freeze({ ...row.evidence, ...(qualification ? { qualification } : {}) }) };
+    });
+    const selectedEvidence = hydrated.flatMap(row => {
+      if (!row.evidence.sourceDigest) return [];
+      const item = Object.freeze({ methodId: row.version.methodId, contentDigest: row.version.contentDigest, sourceDigest: row.evidence.sourceDigest,
+        ...(row.evidence.serviceContextDigest ? { serviceContextDigest: row.evidence.serviceContextDigest } : {}),
+        ...(row.evidence.qualification ? { qualification: row.evidence.qualification } : {}) });
+      issuedEvidence.set(item, evidenceIdentity(item)); return [item];
+    });
+    return { status: 'ready', methods: Object.freeze(methods), evidence: Object.freeze(hydrated.map(row => ({ methodId: row.version.methodId,
+      contentDigest: row.version.contentDigest, summary: row.evidence }))), selectedEvidence: Object.freeze(selectedEvidence), fence: result.fence };
   } catch { return { status: 'unavailable' }; }
 }
 
 /** Caller admits only a method with a host-owned successful trial. */
 export async function saveProjectMethod(projectId: string, fence: GeneralImageMethodFence, value: GeneralImageMethodVersion, stillAuthorized: () => boolean, valueEvidence: GeneralImageMethodEvidence): Promise<GeneralImageMethodSave> {
   if (!validId(projectId) || !validId(fence?.incarnation) || !validId(fence?.epoch)) return { status: 'invalid' };
+  // Parsing clones the qualification, so the original object must carry host-issued identity first.
+  const originalEvidence = readExactDataRecord(valueEvidence, { required: ['basis', 'requirementCount'], optional: ['sourceDigest', 'serviceContextDigest', 'qualification'] });
+  if (!originalEvidence || !isIssuedGeneralImageMethodQualification(originalEvidence.qualification)) return { status: 'invalid' };
   const version = parseGeneralImageMethodVersion(value);
   const evidence = parseEvidence(valueEvidence);
-  if (!version || !evidence?.sourceDigest || (version.definition.artifact.kind === 'image-service' && !evidence.serviceContextDigest) || (version.definition.artifact.kind !== 'image-service' && evidence.serviceContextDigest !== undefined) || typeof stillAuthorized !== 'function') return { status: 'invalid' };
+  if (!version || !evidence?.sourceDigest || !evidence.qualification || typeof stillAuthorized !== 'function') return { status: 'invalid' };
+  if (evidence.qualification.methodContentDigest !== version.contentDigest
+    || version.definition.artifact.kind === 'image-service' && !evidence.serviceContextDigest
+    || version.definition.artifact.kind !== 'image-service' && evidence.serviceContextDigest !== undefined) return { status: 'invalid' };
   try {
     if (await digestGeneralImageMethodDefinition(version.definition) !== version.contentDigest) return { status: 'invalid' };
     // Check digests before the transaction and compare the exact snapshot inside it.
@@ -97,7 +144,8 @@ export async function saveProjectMethod(projectId: string, fence: GeneralImageMe
       if (methods.map(item => JSON.stringify(item)).sort().join('\n') !== snapshotBytes) return { status: 'corrupt' };
       const existing = checked.find(item => item.version.methodId === version.methodId && item.version.contentDigest === version.contentDigest);
       if (existing) {
-        if (!existing.evidence.sourceDigest || version.definition.artifact.kind === 'image-service') store.put({ id: key(projectId, version.methodId, version.contentDigest), projectId, version, evidence, evidenceDigest: evidenceHash });
+        // A stored version keeps its metadata when only accepted evidence changes.
+        store.put({ id: key(projectId, version.methodId, version.contentDigest), projectId, version: existing.version, evidence, evidenceDigest: evidenceHash });
         return { status: 'existing' };
       }
       if (methods.some(item => item.methodId === version.methodId && item.version === version.version)) return { status: 'corrupt' };

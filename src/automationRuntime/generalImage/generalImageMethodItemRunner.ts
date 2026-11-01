@@ -89,12 +89,13 @@ export async function runGeneralImageMethodItem(worker: GeneralImageCohortWorker
     const makeCrop = input.previewCrop ?? createGeneralImagePreviewCrop;
     const previews = await Promise.all([makePreview(source, source.id, 'source'), makePreview(pixels, 'candidate', 'candidate')]);
     if (!alive()) return unresolved();
-    let expert = false, expertInspected = false, inspections = 0;
+    const canary = manifest.items[0]?.itemId === item.itemId;
+    let expert = canary, expertInspected = false, inspections = 0;
     let crops: readonly GeneralImagePreview[] = [];
     for (let turn = 0; turn < GENERAL_IMAGE_LIMITS.maxInspections + 2; turn += 1) {
       const route = expert ? 'expert-critic' : 'critic';
       const ceiling = manifest.routingPolicy[route].maxCostMicrosPerCall;
-      const request: GeneralImageModelRequest = { version: GENERAL_IMAGE_PROTOCOL, taskId, intentEpoch: 0, role: 'critic', routingPolicyId: manifest.routingPolicy.policyId, routing: expert ? { route, reason: 'uncertain-review' } : { route, reason: 'critic' }, maxModelCostMicros: cohortChildAllowance(manifest.budgets.modelMicros), planAllowed: false, goal: manifest.goal, assets: [{ id: source.id, name: source.name, role: source.role, width: source.width, height: source.height }], journal: [], previews: [...previews, ...crops], feedback: '', previousProgram: null, shareEvidence: true, remainingInspections: expert && expertInspected ? 0 : GENERAL_IMAGE_LIMITS.maxInspections - inspections, observations: [], userDirections: [], remainingExperiments: 0, imageServicesAllowed: false, maxImageCostMicros: cohortChildAllowance(manifest.budgets.imageMicros), requirements: manifest.visualRequirements, step: 1, browserMeasurement: measurement, cohortBinding: { cohortId: manifest.cohortId, itemId: item.itemId, candidatePixelDigest: candidateDigest } };
+      const request: GeneralImageModelRequest = { version: GENERAL_IMAGE_PROTOCOL, taskId, intentEpoch: 0, role: 'critic', routingPolicyId: manifest.routingPolicy.policyId, routing: expert ? { route, reason: canary ? 'cohort-canary' : 'uncertain-review' } : { route, reason: 'critic' }, maxModelCostMicros: cohortChildAllowance(manifest.budgets.modelMicros), planAllowed: false, goal: manifest.goal, assets: [{ id: source.id, name: source.name, role: source.role, width: source.width, height: source.height }], journal: [], previews: [...previews, ...crops], feedback: '', previousProgram: null, shareEvidence: true, remainingInspections: expert && expertInspected ? 0 : GENERAL_IMAGE_LIMITS.maxInspections - inspections, observations: [], userDirections: [], remainingExperiments: 0, imageServicesAllowed: false, maxImageCostMicros: cohortChildAllowance(manifest.budgets.imageMicros), requirements: manifest.visualRequirements, step: 1, browserMeasurement: measurement, cohortBinding: { cohortId: manifest.cohortId, itemId: item.itemId, candidatePixelDigest: candidateDigest } };
       const reservation = await budget.reserve('model', ceiling);
       if (!reservation || !alive()) return unresolved();
       await reservation.dispatched();

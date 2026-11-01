@@ -16,6 +16,7 @@ import { digestGeneralImageImageServiceContext } from './imageServiceContext';
 import { digestGeneralImageMethodDefinition, digestGeneralImageMethodInvocation } from './methodProtocol';
 import type { GeneralImageMethodDefinition } from './methodTypes';
 import { digestGeneralImagePixelBytes } from './pixelDigest';
+import { digestGeneralImageMethodQualificationScope, issueGeneralImageMethodQualification } from './methodQualification';
 
 const policy = { policyId: 'a'.repeat(64), routine: { model: 'routine', maxCostMicrosPerCall: 10 }, repair: { model: 'repair', maxCostMicrosPerCall: 20 }, critic: { model: 'critic', maxCostMicrosPerCall: 10 }, 'expert-critic': { model: 'expert', maxCostMicrosPerCall: 20 }, maxRepairCallsPerTask: 8, maxConcurrentModelCalls: 4, maxInputTokens: 64000, maxOutputTokens: 8192 };
 const definition: GeneralImageMethodDefinition = { schema: 'general-image-method-v1', name: 'Tint', purpose: 'Tint the photo', appliesWhen: 'Photo suitable', excludes: '', guidance: '', parameters: [], referenceSlots: [], artifact: { kind: 'python', program: 'def edit(images, context): pass' } };
@@ -48,7 +49,10 @@ async function fixture(cohortId = 'cohort-1', projectId = 'project', itemCount =
   const method = { methodId: 'method-1', version: 1, contentDigest: await digestGeneralImageMethodDefinition(selectedDefinition), parentDigest: null, definition: selectedDefinition, provenance: { model: 'sol', route: 'repair' as const } };
   const selected = await listProjectMethods(projectId);
   if (selected.status !== 'ready') throw new Error('Missing method fence.');
-  const saved = await saveProjectMethod(projectId, selected.fence, method, () => true, { basis: 'model', requirementCount: 1, sourceDigest: await digestGeneralImagePixelBytes(sourceBytes), ...(serviceContextDigest ? { serviceContextDigest } : {}) });
+  const sourceDigest = await digestGeneralImagePixelBytes(sourceBytes);
+  const qualification = issueGeneralImageMethodQualification({ schema: 'general-image-method-qualification-v1', methodContentDigest: method.contentDigest, serviceContextDigest, scopeDigest: await digestGeneralImageMethodQualificationScope({ goal: 'Tint the photo', visualRequirements: [{ id: 'req-1', text: 'Visible tint' }] }), sourceDigest, candidateDigest: await digestGeneralImagePixelBytes(resultBytes), basis: 'human', expertReceipt: null });
+  if (!qualification) throw new Error('Missing manual qualification fixture.');
+  const saved = await saveProjectMethod(projectId, selected.fence, method, () => true, { basis: 'human', requirementCount: 1, sourceDigest, qualification, ...(serviceContextDigest ? { serviceContextDigest } : {}) });
   if (saved.status !== 'saved' && saved.status !== 'existing') throw new Error('Missing saved method.');
   const projectTicket = await store.captureProjectTicket(projectId, selected.fence);
   if (!projectTicket) throw new Error('Missing project ticket.');

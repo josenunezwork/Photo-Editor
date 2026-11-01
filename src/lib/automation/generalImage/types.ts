@@ -3,7 +3,7 @@ import type { GeneralImageCompositionPlan, GeneralImageStagedComposition, Genera
 import type { GeneralImageRegionCapability, GeneralImageRegionOperation, GeneralImageRegionReference, GeneralImageRegionRequest, GeneralImageRegionResource, GeneralImageRegionResult } from './regionTypes';
 
 /** Inert task data crosses compute and model boundaries; only the canvas host publishes pixels. */
-export const GENERAL_IMAGE_PROTOCOL = 'general-image-v10' as const;
+export const GENERAL_IMAGE_PROTOCOL = 'general-image-v11' as const;
 export const GENERAL_IMAGE_LIMITS = Object.freeze({ maxPixels: 4_194_304, maxAssets: 8, maxTotalPixels: 8_388_608, maxProgramCharacters: 32_768, maxGoalCharacters: 4000, maxTurns: 16, maxExperiments: 16, maxModelCalls: 24, maxCandidates: 6, maxInspections: 4, maxInspectionViews: 2, maxModelRepairsPerTurn: 1, experimentTimeoutMs: 30_000, taskTimeoutMs: 600_000, maxHistory: 32, maxRequirements: 6, maxMethodRequirements: 2, maxLedgerRequirements: 8, maxRequirementCharacters: 300, maxAssignmentTasks: 8 });
 export type GeneralImageAssetRole = 'source' | 'reference' | 'mask';
 export interface GeneralImagePixels { readonly width: number; readonly height: number; readonly rgbaBase64: string }
@@ -45,7 +45,7 @@ export type GeneralImageObservation =
   | Readonly<{ sequence: number; report: GeneralImageProgramReport }>
   | Readonly<{ sequence: number; diagnostic: GeneralImageExperimentDiagnostic }>;
 export type GeneralImageModelRoute = 'routine' | 'repair' | 'critic' | 'expert-critic';
-export type GeneralImageRoutingReason = 'routine' | 'method-development' | 'execution-failure' | 'candidate-revision' | 'no-progress' | 'critic' | 'uncertain-review';
+export type GeneralImageRoutingReason = 'routine' | 'method-development' | 'execution-failure' | 'candidate-revision' | 'no-progress' | 'critic' | 'uncertain-review' | 'method-qualification' | 'cohort-canary';
 export interface GeneralImageModelRoutingPolicy {
   readonly policyId: string;
   readonly routine: Readonly<{ model: string; maxCostMicrosPerCall: number }>;

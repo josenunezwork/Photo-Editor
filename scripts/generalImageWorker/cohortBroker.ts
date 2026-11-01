@@ -99,7 +99,9 @@ export class GeneralImageCohortBroker {
   async criticRequest(child:CohortChild,request:GeneralImageModelRequest):Promise<GeneralImageModelRequest|null> {
     const p=child.parent; const binding=request.cohortBinding; const candidate=child.candidate; const sourceAsset=child.source;
     if (child.terminal || !sourceAsset || !candidate || !child.candidateDigest || request.role!=='critic' || request.intentEpoch!==0 || !binding || binding.cohortId!==p.manifest.cohortId || binding.itemId!==child.item.itemId || binding.candidatePixelDigest!==child.candidateDigest || request.goal!==p.manifest.goal || !same(request.requirements,p.manifest.visualRequirements) || !request.shareEvidence || request.imageServicesAllowed || request.userDirections.length || request.feedback || request.regions?.length || request.browserRegionMeasurement || request.browserCompositionEvidence || request.step!==1 || request.routingPolicyId!==p.manifest.routingPolicy.policyId || request.assets.length!==1 || request.assets[0]?.id!=='source') return null;
-    if (request.routing.route==='expert-critic') { if (!child.uncertain || child.expertCalls >= 2 || (child.expertCalls === 1 && (!child.expertFollowupAllowed || request.remainingInspections !== 0))) return null; child.expertCalls++; child.expertFollowupAllowed=false; }
+    const canary = child.item.itemId === p.manifest.items[0]?.itemId;
+    if (canary && (request.routing.route !== 'expert-critic' || request.routing.reason !== 'cohort-canary')) return null;
+    if (request.routing.route==='expert-critic') { if ((!canary && (!child.uncertain || request.routing.reason !== 'uncertain-review')) || child.expertCalls >= 2 || (child.expertCalls === 1 && (!child.expertFollowupAllowed || request.remainingInspections !== 0))) return null; child.expertCalls++; child.expertFollowupAllowed=false; }
     else if (request.routing.route!=='critic' || child.uncertain) return null;
     const previews=[]; let source=false; let result=false;
     for (const preview of request.previews) {
@@ -119,7 +121,7 @@ export class GeneralImageCohortBroker {
     if (result.proposal.kind !== 'critique') { this.finish(child); return; }
     const proposal=result.proposal;
     if (proposal.verdict==='uncertain' && child.expertCalls === 0) { child.uncertain=true; return; }
-    if (proposal.verdict==='accept' && proposal.metRequirementIds?.length===child.parent.manifest.visualRequirements.length && new Set(proposal.metRequirementIds).size===proposal.metRequirementIds.length && child.parent.manifest.visualRequirements.every(req=>proposal.metRequirementIds?.includes(req.id)) && !(proposal.unmetRequirementIds?.length)) child.acceptedDigest=child.candidateDigest;
+    if (proposal.verdict==='accept' && (child.item.itemId !== child.parent.manifest.items[0]?.itemId || (child.expertCalls > 0 && result.receipt.route === 'expert-critic')) && proposal.metRequirementIds?.length===child.parent.manifest.visualRequirements.length && new Set(proposal.metRequirementIds).size===proposal.metRequirementIds.length && child.parent.manifest.visualRequirements.every(req=>proposal.metRequirementIds?.includes(req.id)) && !(proposal.unmetRequirementIds?.length)) child.acceptedDigest=child.candidateDigest;
     this.finish(child);
   }
   async reserve(child:CohortChild,category:'model'|'image',amountMicros:number,signal:AbortSignal):Promise<CohortReservation|null> {

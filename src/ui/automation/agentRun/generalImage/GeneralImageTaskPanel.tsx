@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState } from 'react';
-import type { GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
+import type { GeneralImageMethodVersion, GeneralImageSelectedMethodEvidence } from '@/lib/automation/generalImage/methodTypes';
 import type { ChangeEvent } from 'react';
 import { GENERAL_IMAGE_LIMITS, type GeneralImageAsset, type GeneralImageAssetRole, type GeneralImageCandidate, type GeneralImageCapture, type GeneralImagePace, type GeneralImageTaskController, type GeneralImageTaskView, type GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
@@ -311,7 +311,7 @@ export function GeneralImageTaskPanel({ initialGoal, projectId: initialProjectId
     try {
       let fence: Readonly<{ incarnation: string; epoch: string }> | null = null;
       let methodsForTask: readonly GeneralImageMethodVersion[] = selectionMode === 'manual' ? selectedMethods : [];
-      let selectedMethodEvidence: readonly Readonly<{ methodId: string; contentDigest: string; sourceDigest: string }>[] = [];
+      let selectedMethodEvidence: readonly GeneralImageSelectedMethodEvidence[] = [];
       if (projectId) {
         try {
           const store = await import('@/lib/automation/generalImage/methodLibrary');

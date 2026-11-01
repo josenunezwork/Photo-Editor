@@ -14,17 +14,19 @@ async function fixture() {
   const journal: CohortJournal = { status: 'ready', events: () => events, record: async event => { events.push(event); }, close: async () => {} };
   const broker = new GeneralImageCohortBroker(journal); const signal = new AbortController().signal;
   const source = { id: 'source', name: 'Photo', role: 'source' as const, ...encodeGeneralImagePixels(1, 1, new Uint8Array([1,2,3,255]))! };
+  const source2 = { ...source, ...encodeGeneralImagePixels(1, 1, new Uint8Array([8,9,10,255]))! };
   const candidate = encodeGeneralImagePixels(1, 1, new Uint8Array([4,5,6,255]))!;
   const invocation = { parameters: [], referenceBindings: [] };
   const invocationDigest = await digestGeneralImageMethodInvocation(invocation);
   const method = { methodId: 'method-1', version: 1, contentDigest: await digestGeneralImageMethodDefinition(definition), parentDigest: null, definition, provenance: { model: 'sol', route: 'repair' as const } };
   const item = { itemId: 'item-1', sourcePixelDigest: await digestGeneralImagePixels(source), width: 1, height: 1, invocation, invocationDigest };
-  const manifest = { cohortId: 'cohort-1', items: [item], method, goal: 'Tint photo', visualRequirements: [{ id: 'req-1', text: 'Visible tint' }], sharePreviews: true, shareImageService: false, imageService: null, serviceContextDigest: null, routingPolicy: policy, budgets: { modelMicros: 10, imageMicros: 0, totalMicros: 10 } };
+  const item2 = { ...item, itemId:'item-2', sourcePixelDigest:await digestGeneralImagePixels(source2), invocation:{parameters:[],referenceBindings:[]} };
+  const manifest = { cohortId: 'cohort-1', items: [item,item2], method, goal: 'Tint photo', visualRequirements: [{ id: 'req-1', text: 'Visible tint' }], sharePreviews: true, shareImageService: false, imageService: null, serviceContextDigest: null, routingPolicy: policy, budgets: { modelMicros: 10, imageMicros: 0, totalMicros: 10 } };
   const admission = { version: GENERAL_IMAGE_PROTOCOL, manifest, manifestDigest: await digestGeneralImageCohortManifest(manifest) };
   const status: GeneralImageWorkerStatus = { version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'test', model: 'routine', providerReady: true, modelRouting: policy, imageService: null };
   const receipt = (await broker.admit(admission,status,signal))!;
   const child = (await broker.admitItem({ version: GENERAL_IMAGE_PROTOCOL, ...receipt, itemId: item.itemId, taskId: 'task-1', source },signal))!.child;
-  return { broker, signal, source, candidate, manifest, receipt, child, events, invocation, invocationDigest };
+  return { broker, signal, source, source2, candidate, manifest, receipt, child, events, invocation, invocationDigest };
 }
 describe('cohort broker', () => {
   it('admits only the frozen source and exact saved method', async () => {
@@ -44,20 +46,33 @@ describe('cohort broker', () => {
     expect(await f.broker.candidate(f.child,f.candidate)).toBe(true);
     const previews = [await createGeneralImagePreview(f.source,'source','source'), await createGeneralImagePreview(f.candidate,'candidate','candidate')];
     const request: GeneralImageModelRequest = { version: GENERAL_IMAGE_PROTOCOL, taskId:'task-1', intentEpoch:0, role:'critic', routingPolicyId:policy.policyId, routing:{route:'critic',reason:'critic'}, maxModelCostMicros:10, planAllowed:false, goal:f.manifest.goal, assets:[{id:'source',name:'Photo',role:'source',width:1,height:1}], journal:[], previews: previews.map(p=>({...p,dataUrl:previews[0]!.dataUrl})), feedback:'', previousProgram:null, shareEvidence:true, remainingExperiments:0, remainingInspections:4, observations:[], userDirections:[], imageServicesAllowed:false, maxImageCostMicros:0, requirements:f.manifest.visualRequirements, step:1, cohortBinding:{cohortId:'cohort-1',itemId:'item-1',candidatePixelDigest:digest} };
-    const actual = await f.broker.criticRequest(f.child,request);
+    expect(await f.broker.criticRequest(f.child,request)).toBeNull();
+    expect(f.events.map(event=>event.kind)).toEqual(['admission']);
+    const expert: GeneralImageModelRequest = {...request,routing:{route:'expert-critic',reason:'cohort-canary'}};
+    expect(await f.broker.criticRequest(f.child,{...expert,routing:{route:'expert-critic',reason:'uncertain-review'}})).toBeNull();
+    const actual = await f.broker.criticRequest(f.child,expert);
     expect(actual?.previews).toEqual(previews);
-    const receipt = {taskId:'task-1',intentEpoch:0,policyId:policy.policyId,route:'critic' as const,model:'critic',reservedMicros:10,usage:null};
-    f.broker.reviewed(f.child,{proposal:{kind:'critique',verdict:'uncertain',uncertainReason:'ambiguous-result',summary:'uncertain',issues:[]},receipt});
-    const expert: GeneralImageModelRequest = {...request,routing:{route:'expert-critic',reason:'uncertain-review'}};
-    expect(await f.broker.criticRequest(f.child,expert)).not.toBeNull();
+    const receipt = {taskId:'task-1',intentEpoch:0,policyId:policy.policyId,route:'expert-critic' as const,model:'expert',reservedMicros:20,usage:null};
     f.broker.reviewed(f.child,{proposal:{kind:'inspect',views:[{assetId:'candidate',rect:{x:0,y:0,width:1,height:1}}]},receipt});
     expect(await f.broker.criticRequest(f.child,expert)).toBeNull();
+    expect(await f.broker.criticRequest(f.child,{...expert,remainingInspections:0,cohortBinding:{...expert.cohortBinding!,candidatePixelDigest:'f'.repeat(64)}})).toBeNull();
     expect(await f.broker.criticRequest(f.child,{...expert,remainingInspections:0})).not.toBeNull();
     expect(await f.broker.criticRequest(f.child,{...expert,remainingInspections:0})).toBeNull();
     f.broker.reviewed(f.child,{proposal:{kind:'critique',verdict:'accept',summary:'good',issues:[],metRequirementIds:['req-1'],unmetRequirementIds:[]},receipt});
     expect(f.child.source).toBeNull(); expect(f.child.candidate).toBeNull();
     expect(await f.broker.continue({...continueRequest,candidatePixelDigest:'f'.repeat(64)},f.signal)).toBe(false);
     expect(await f.broker.continue(continueRequest,f.signal)).toBe(true);
+    const next=(await f.broker.admitItem({version:GENERAL_IMAGE_PROTOCOL,...f.receipt,itemId:'item-2',taskId:'task-2',source:f.source2},f.signal))!.child;
+    expect(await f.broker.candidate(next,f.candidate)).toBe(true);
+    const fresh: GeneralImageModelRequest = {...request,taskId:'task-2',cohortBinding:{cohortId:'cohort-1',itemId:'item-2',candidatePixelDigest:digest}};
+    expect(await f.broker.criticRequest(next,fresh)).not.toBeNull();
+    expect(await f.broker.criticRequest(next,{...fresh,routing:{route:'expert-critic',reason:'cohort-canary'}})).toBeNull();
+  });
+  it('cannot continue a canary using a routine critic receipt', async () => {
+    const f = await fixture(); expect(await f.broker.candidate(f.child,f.candidate)).toBe(true);
+    const digest=await digestGeneralImagePixels(f.candidate);
+    f.broker.reviewed(f.child,{proposal:{kind:'critique',verdict:'accept',summary:'good',issues:[],metRequirementIds:['req-1'],unmetRequirementIds:[]},receipt:{taskId:'task-1',intentEpoch:0,policyId:policy.policyId,route:'critic',model:'critic',reservedMicros:10,usage:null}});
+    expect(await f.broker.continue({version:GENERAL_IMAGE_PROTOCOL,...f.receipt,canaryItemId:'item-1',canaryTaskId:'task-1',candidatePixelDigest:digest},f.signal)).toBe(false);
   });
   it('limits retained active sources across independent cohorts', async () => {
     const f = await fixture();

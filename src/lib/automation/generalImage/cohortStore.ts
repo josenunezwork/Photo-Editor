@@ -5,6 +5,7 @@
  * See `.codex/gia-image-cohorts.md`.
  */
 import { isRecord } from '@/lib/guards';
+import { GENERAL_IMAGE_PROTOCOL } from './types';
 import { readExactDataRecord } from '@/lib/automation/core/exactData';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
@@ -228,7 +229,7 @@ async function create(input: GeneralImageCohortCreateInput, lease: GeneralImageC
   await runImageCohortTransaction(projectId, 'readonly', (identity, rows, _store, methods) => {
     if (!liveFence(fence, identity, rows) || epoch(methods, JSON.stringify(['image-method-fence', projectId])) !== lifecycle.methodEpoch) refuse('stale');
   });
-  if (!await verifyGeneralImageCohortAdmission({ version: 'general-image-v10', manifest, manifestDigest })) refuse('invalid');
+  if (!await verifyGeneralImageCohortAdmission({ version: GENERAL_IMAGE_PROTOCOL, manifest, manifestDigest })) refuse('invalid');
   const sources = input.sources.map(source => ({ ...source }));
   const items: StoredItem[] = [];
   for (const member of manifest.items) {

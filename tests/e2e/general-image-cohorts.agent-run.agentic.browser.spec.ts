@@ -141,6 +141,8 @@ test('saved method runs a reviewed canary and fresh per-photo reviews; an except
   }
   const reviews = turns.filter(turn => turn.cohortBinding);
   expect(reviews).toHaveLength(3);
+  expect(reviews[0]?.routing).toEqual({ route: 'expert-critic', reason: 'cohort-canary' });
+  expect(reviews.slice(1).every(review => review.routing.route === 'critic' && review.routing.reason === 'critic')).toBe(true);
   expect(new Set(reviews.map(turn => turn.taskId)).size).toBe(3);
   for (const review of reviews) {
     expect(review.role).toBe('critic'); expect(review.planAllowed).toBe(false);

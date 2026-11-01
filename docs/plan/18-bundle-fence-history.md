@@ -995,3 +995,37 @@ decoder and package do not enter the browser graph. Root assigns a finite
 **817 kB** Agentic Agent ceiling, leaving **1,874 bytes**. Exact-limit and
 one-byte-over tests move with it. No entry, boot, precache, non-Agent, source
 shape, privacy or WASM allowance changes.
+
+
+## 13. Explicit image sets and scoped qualification — 2026-11-01
+
+The owner-authorized campaign adds compute-only sets of twelve selected photos,
+a reviewed first result, two active items, local recovery and checked new-document
+opening. Independent expert qualification now covers a method's first example
+and each new set canary, with routine review retained for compatible fresh uses.
+These controls and their contracts remain in the existing optional image-task
+graph. The tiny eager Library cleanup schema stays outside that heavy graph.
+
+Matched Node 24.20.0 / zlib 1.3.2.1-motley-42c2f19 measurements across the same
+eleven Agent chunks are:
+
+| Snapshot | Agent gzip bytes | Image-task gzip bytes |
+|---|---:|---:|
+| V9 generative methods, b2a1e82ee | 815,126 | 62,788 |
+| V10 image sets, a8b7366fb | 833,697 | 81,312 |
+| V11 expert qualification integration | 835,957 | 83,527 |
+
+Sets add 18,571 aggregate bytes, with 18,524 in the task chunk. Qualification
+adds another 2,260, with 2,215 in that chunk. The total increment over V9 is
+20,831. Remaining changes are emitted references and compression in the other
+ten chunks. Node transports, the fixed JPEG worker, model weights and durable
+broker journal remain outside this browser graph. Splitting the same optional
+callers cannot remove their aggregate cost.
+
+Root assigns a finite **838 kB** Agentic Agent ceiling within the requested
+implementation, leaving 2,043 bytes at this measured snapshot. This is the
+implementation's measured byte decision, not separate owner approval of a
+numeric allowance or evidence of a loading-speed improvement. Exact-limit and
+one-byte-over tests enforce it. Entry, boot, install-precache, other artifact
+Agent, non-Agent, source-shape, privacy and WASM allowances remain unchanged.
+Final emitted figures and gate receipts remain required.

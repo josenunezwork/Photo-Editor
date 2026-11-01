@@ -5,6 +5,8 @@ import type { GeneralImageMethodDefinition } from '@/lib/automation/generalImage
 
 const definition: GeneralImageMethodDefinition = { schema: 'general-image-method-v1', name: 'Warmth', purpose: 'Warm a photo', appliesWhen: 'Warmer tone requested', excludes: 'Preserve colors exactly', guidance: 'Preserve alpha.', parameters: [{ name: 'amount', type: 'number', min: 0, max: 1, default: 0.2 }], referenceSlots: [], artifact: { kind: 'python', program: 'def edit(images, context): pass' } };
 const asset: GeneralImageAsset = { id: 'source', name: 'Source', role: 'source', width: 1, height: 1, rgbaBase64: btoa(String.fromCharCode(10, 20, 30, 255)) };
+const scope = 'a'.repeat(64);
+const expertReceipt = (taskId: string) => ({ taskId, intentEpoch: 0, policyId: 'b'.repeat(64), route: 'expert-critic' as const, model: 'expert', reservedMicros: 100, usage: null });
 const invocation = { parameters: [{ name: 'amount', value: 0.5 }], referenceBindings: [] };
 
 describe('assignment method trials', () => {
@@ -18,7 +20,8 @@ describe('assignment method trials', () => {
     await methods.attach(trial!.invocationId, 'candidate-1', { ...asset, rgbaBase64: btoa(String.fromCharCode(30, 20, 30, 255)) }, ['req-1']);
     methods.review('task-1', 'candidate-1', 1, 'model', true, ['req-1']);
     expect(methods.export(method!.methodId, method!.contentDigest, 'task-1', 0, new Set(['candidate-1']))).toBeNull();
-    methods.review('task-1', 'candidate-1', 0, 'model', true, ['req-1']);
+    expect(methods.qualificationRoute('task-1', 'candidate-1', 0, scope)).toBe('required');
+    methods.review('task-1', 'candidate-1', 0, 'model', true, ['req-1'], scope, expertReceipt('task-1'));
     expect(methods.export(method!.methodId, method!.contentDigest, 'task-1', 0, new Set(['candidate-1']))).toEqual(method);
     const second = new GeneralImageMethods(() => `id-${++id}`);
     expect(await second.addSelected([method!])).toBe(true);
@@ -44,13 +47,98 @@ describe('assignment method trials', () => {
     const different = { ...asset, rgbaBase64: btoa(String.fromCharCode(11, 20, 30, 255)) };
     const second = (await methods.begin(method, invocation, [different], 'task-3', 0, null))!;
     await methods.attach(second.invocationId, 'candidate-1', different, ['req-1']);
-    methods.review('task-3', 'candidate-1', 0, 'model', true, ['req-1']);
+    expect(methods.qualificationRoute('task-3', 'candidate-1', 0, scope)).toBe('required');
+    methods.review('task-3', 'candidate-1', 0, 'model', true, ['req-1'], scope, expertReceipt('task-3'));
     expect(methods.proves('candidate-1', 'task-3', 0, ['req-1'], 'method-reused')).toBe(false);
     methods.review('task-2', 'candidate-1', 0, 'model', false, []);
     expect(methods.views()[0]?.status).toBe('tested-here');
     expect(methods.export(method.methodId, method.contentDigest, 'task-3', 0, new Set(['candidate-1']))).not.toBeNull();
   });
 
+  it('requires an expert qualification and retains the original exemplar on fresh same-scope reuse', async () => {
+    let id = 0; const methods = new GeneralImageMethods(() => `qual-${++id}`);
+    const method = (await methods.create(definition, null, 'test-sol', 'repair'))!;
+    const first = (await methods.begin(method, invocation, [asset], 'task-1', 0, null))!;
+    const candidate = { ...asset, rgbaBase64: btoa(String.fromCharCode(30, 20, 30, 255)) };
+    await methods.attach(first.invocationId, 'candidate-1', candidate, ['req-1']);
+    expect(methods.qualificationRoute('task-1', 'candidate-1', 0, scope)).toBe('required');
+    methods.review('task-1', 'candidate-1', 0, 'model', true, ['req-1'], scope);
+    expect(methods.export(method.methodId, method.contentDigest, 'task-1', 0, new Set(['candidate-1']))).toBeNull();
+    const source2 = { ...asset, rgbaBase64: btoa(String.fromCharCode(11, 20, 30, 255)) };
+    const second = (await methods.begin(method, invocation, [source2], 'task-2', 0, null))!;
+    const candidate2 = { ...source2, rgbaBase64: btoa(String.fromCharCode(31, 20, 30, 255)) };
+    await methods.attach(second.invocationId, 'candidate-2', candidate2, ['req-1']);
+    expect(methods.qualificationRoute('task-2', 'candidate-2', 0, scope)).toBe('required');
+    methods.review('task-2', 'candidate-2', 0, 'model', true, ['req-1'], scope, expertReceipt('task-2'));
+    const exemplar = methods.evidence(method.methodId, method.contentDigest, 'task-2', 0, new Set(['candidate-2']))!.qualification!;
+    const source3 = { ...asset, rgbaBase64: btoa(String.fromCharCode(12, 20, 30, 255)) };
+    const third = (await methods.begin(method, invocation, [source3], 'task-3', 0, null))!;
+    await methods.attach(third.invocationId, 'candidate-3', { ...source3, rgbaBase64: btoa(String.fromCharCode(32, 20, 30, 255)) }, ['req-1']);
+    expect(methods.qualificationRoute('task-3', 'candidate-3', 0, scope)).toBe('qualified');
+    methods.review('task-3', 'candidate-3', 0, 'model', true, ['req-1'], scope);
+    const reused = methods.evidence(method.methodId, method.contentDigest, 'task-3', 0, new Set(['candidate-3']))!;
+    expect(reused.qualification).toBe(exemplar);
+    expect(reused.sourceDigest).not.toBe(exemplar.sourceDigest);
+    expect(methods.evidence(method.methodId, method.contentDigest, 'task-3', 0, new Set(['candidate-3']))!.qualification).toBe(exemplar);
+  });
+  it('records explicit human qualification distinctly from expert model review', async () => {
+    const methods = new GeneralImageMethods(() => 'manual');
+    const method = (await methods.create(definition, null, 'test-sol', 'repair'))!;
+    const trial = (await methods.begin(method, invocation, [asset], 'task-manual', 0, null))!;
+    await methods.attach(trial.invocationId, 'candidate-manual', asset, ['req-1']);
+    methods.review('task-manual', 'candidate-manual', 0, 'human', true, ['req-1'], scope);
+    expect(methods.evidence(method.methodId, method.contentDigest, 'task-manual', 0, new Set(['candidate-manual']))).toMatchObject({ basis: 'human', qualification: { basis: 'human', expertReceipt: null } });
+  });
+  it('requires a new scope and blocks repeated or exhausted qualification examples', async () => {
+    let id = 0; const methods = new GeneralImageMethods(() => `qual-${++id}`);
+    const method = (await methods.create(definition, null, 'test-sol', 'repair'))!;
+    for (let index = 0; index < 2; index += 1) {
+      const task = 'task-0'; const candidateId = `candidate-${index}`;
+      const source = { ...asset, rgbaBase64: btoa(String.fromCharCode(11 + index, 20, 30, 255)) };
+      const trial = (await methods.begin(method, invocation, [source], task, 0, null))!;
+      await methods.attach(trial.invocationId, candidateId, source, ['req-1']);
+      expect(methods.qualificationRoute(task, candidateId, 0, scope)).toBe('required');
+      methods.review(task, candidateId, 0, 'model', false, [], scope);
+    }
+    const last = (await methods.begin(method, invocation, [asset], 'task-0', 0, null))!;
+    await methods.attach(last.invocationId, 'candidate-last', asset, ['req-1']);
+    expect(methods.qualificationRoute('task-0', 'candidate-last', 0, 'c'.repeat(64))).toBe('exhausted');
+    const fresh = (await methods.begin(method, invocation, [asset], 'task-new', 0, null))!;
+    await methods.attach(fresh.invocationId, 'candidate-new', asset, ['req-1']);
+    expect(methods.qualificationRoute('task-new', 'candidate-new', 0, 'c'.repeat(64))).toBe('required');
+  });
+  it('does not buy another expert judgment for the same rejected candidate', async () => {
+    let id = 0; const methods = new GeneralImageMethods(() => `retry-${++id}`);
+    const method = (await methods.create(definition, null, 'test-sol', 'repair'))!;
+    const first = (await methods.begin(method, invocation, [asset], 'task-1', 0, null))!;
+    await methods.attach(first.invocationId, 'candidate-1', asset, ['req-1']);
+    expect(methods.qualificationRoute('task-1', 'candidate-1', 0, scope)).toBe('required');
+    methods.review('task-1', 'candidate-1', 0, 'model', false, [], scope);
+    const changed = { ...invocation, parameters: [{ name: 'amount', value: 0.7 }] };
+    const second = (await methods.begin(method, changed, [asset], 'task-1', 0, null))!;
+    await methods.attach(second.invocationId, 'candidate-2', asset, ['req-1']);
+    expect(methods.qualificationRoute('task-1', 'candidate-2', 0, scope)).toBe('exhausted');
+  });
+  it('allows fresh review after changed intent without resetting the task candidate cap', async () => {
+    let id = 0; const methods = new GeneralImageMethods(() => `intent-${++id}`);
+    const method = (await methods.create(definition, null, 'test-sol', 'repair'))!;
+    const first = (await methods.begin(method, invocation, [asset], 'task-1', 0, null))!;
+    await methods.attach(first.invocationId, 'candidate-1', asset, ['req-1']);
+    expect(methods.qualificationRoute('task-1', 'candidate-1', 0, scope)).toBe('required');
+    methods.review('task-1', 'candidate-1', 0, 'model', false, [], scope);
+    const changedIntent = (await methods.begin(method, invocation, [asset], 'task-1', 1, null))!;
+    await methods.attach(changedIntent.invocationId, 'candidate-2', asset, ['req-1']);
+    expect(methods.qualificationRoute('task-1', 'candidate-2', 1, 'c'.repeat(64))).toBe('required');
+    methods.review('task-1', 'candidate-2', 1, 'model', false, [], 'c'.repeat(64));
+    const secondPixels = { ...asset, rgbaBase64: btoa(String.fromCharCode(11, 20, 30, 255)) };
+    const second = (await methods.begin(method, invocation, [asset], 'task-1', 2, null))!;
+    await methods.attach(second.invocationId, 'candidate-3', secondPixels, ['req-1']);
+    expect(methods.qualificationRoute('task-1', 'candidate-3', 2, scope)).toBe('required');
+    methods.review('task-1', 'candidate-3', 2, 'model', false, [], scope);
+    const third = (await methods.begin(method, invocation, [asset], 'task-1', 3, null))!;
+    await methods.attach(third.invocationId, 'candidate-4', { ...asset, rgbaBase64: btoa(String.fromCharCode(12, 20, 30, 255)) }, ['req-1']);
+    expect(methods.qualificationRoute('task-1', 'candidate-4', 3, scope)).toBe('exhausted');
+  });
   it('allows a failed method to retry with changed inputs but blocks the exact failed tuple', async () => {
     let id = 0; const methods = new GeneralImageMethods(() => `id-${++id}`);
     const method = (await methods.create(definition, null, 'test-sol', 'repair'))!;
