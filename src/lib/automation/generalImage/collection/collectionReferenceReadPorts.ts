@@ -33,7 +33,9 @@ function capture(state: CollectionStoreState, input: ReferenceRead) {
   if (!identity || !spool?.sourcePng || !spool.previewPng) return null;
   return { policy, identity, png: spool.sourcePng, thumbnail: spool.previewPng,
     referenceSetDigest: reference.referenceSetDigest, thumbnailPngDigest: reference.thumbnailPngDigest,
-    metadata: JSON.stringify({ fence: state.header.fence, policy, reference }) };
+    metadata: JSON.stringify({ fence: state.header.fence, policy, reference: { storageTag: reference.storageTag, revision: reference.revision,
+      state: reference.state, referenceSetDigest: reference.referenceSetDigest, reservedBytes: reference.reservedBytes,
+      thumbnailPngDigest: reference.thumbnailPngDigest } }) };
 }
 function tokenMetadata(token: GeneralImageCollectionCheckedReference): string {
   return JSON.stringify({ fence: token.fence, revision: token.revision, referenceSetDigest: token.referenceSetDigest, identity: token.identity });

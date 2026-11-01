@@ -138,6 +138,26 @@ describe('checked retained collection reference reads', () => {
     expect(isIssuedGeneralImageCollectionReferenceRegistrationReceipt(registration)).toBe(false);
   });
 
+  it('keeps an issued payload token current when only registration history and the header revision advance', async () => {
+    const { api, input, holder, header } = await fixture();
+    const token = (await api.readReference(input))!;
+    const registration = { version: 'general-image-v13' as const, schema: 'general-image-collection-reference-registration-v1' as const,
+      collectionId: header.fence.collectionId, manifestDigest: header.manifestDigest, ledgerId: 'ledger', admissionId: 'admission',
+      executionEpoch: 1, referenceSetDigest: header.reference!.referenceSetDigest, registrationId: 'registration' };
+    holder.value = { ...holder.value, header: { ...header, revision: header.revision + 1,
+      reference: { ...header.reference!, lastRegistration: registration } } };
+    expect(await api.isReferenceCurrent(token)).toBe(true);
+    expect(isIssuedGeneralImageCollectionReferenceRegistrationReceipt(registration)).toBe(false);
+    holder.value = { ...holder.value, header: { ...holder.value.header,
+      reference: { ...header.reference!, lastRegistration: { ...registration, referenceSetDigest: hash(99) } } } };
+    expect(await api.isReferenceCurrent(token)).toBe(false);
+    holder.value = { ...holder.value, header: { ...holder.value.header,
+      reference: { ...header.reference!, revision: header.reference!.revision + 1, lastRegistration: registration } } };
+    expect(await api.isReferenceCurrent(token)).toBe(false);
+    holder.value = { ...holder.value, header: { ...header, fence: { ...header.fence, generation: header.fence.generation + 1 } } };
+    expect(await api.isReferenceCurrent(token)).toBe(false);
+  });
+
   it('refuses an oversized canonical reference before reading its Blob', async () => {
     const { api, input, holder, header, policy, spool } = await fixture(); let read = false;
     class UnreadableBlob extends Blob { override async arrayBuffer(): Promise<ArrayBuffer> { read = true; throw new Error('Unexpected Blob read.'); } }
