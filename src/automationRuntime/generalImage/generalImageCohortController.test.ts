@@ -1,7 +1,7 @@
 import { digestGeneralImageCohortSelectionDecision, digestGeneralImageCohortSelectionInput, digestGeneralImageCohortSelectionPolicy, digestGeneralImageCohortSelectionSheet } from '@/lib/automation/generalImage/cohortSelectionProtocol';
 import type { GeneralImageCohortSelectionRequest, GeneralImageCohortSelectionResult } from '@/lib/automation/generalImage/cohortSelectionTypes';
 import type { GeneralImageCohortManifest } from '@/lib/automation/generalImage/cohortTypes';
-import { issueGeneralImageMethodRegionPreparationSummary } from '@/lib/automation/generalImage/methodRegionPreparationProtocol';
+import { digestGeneralImageMethodRegionPreparationSupportKey, issueGeneralImageMethodRegionPreparationSummary } from '@/lib/automation/generalImage/methodRegionPreparationProtocol';
 import type { GeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodTypes';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
@@ -110,7 +110,10 @@ describe('cohort canary and stop', () => {
   it('retains a prepared local failure under current cancellation authority without releasing budget holds', async () => {
     const f = await fixture(2, 100_000_000, GENERAL_IMAGE_TEST_POLICY, true);
     const item = f.input.manifest.items[0]!;
-    const preparation = issueGeneralImageMethodRegionPreparationSummary({ methodContentDigest: f.input.manifest.method.contentDigest, originalInvocationDigest: item.invocationDigest, resolvedInvocationDigest: 'c'.repeat(64), sourceDigest: item.sourcePixelDigest, sourceSha256: item.sourcePixelDigest, protectionDigest: null, effectiveMaskSha256: 'd'.repeat(64), model: { modelId: 'sam', checkpointSha256: 'e'.repeat(64), executionRevision: 'sam-revision' }, completedOperations: 1 })!;
+    const decoded = await decodeRgba8Png(new Uint8Array(await f.input.sources[0]!.sourcePng.arrayBuffer()));
+    const source = { id: 'source', name: 'Photo', role: 'source' as const, ...encodeGeneralImagePixels(decoded.width, decoded.height, decoded.data)! };
+    const supportKey = await digestGeneralImageMethodRegionPreparationSupportKey({ version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-1', intentEpoch: 0, source, protectionMask: null, method: f.input.manifest.method, invocation: item.invocation, invocationDigest: item.invocationDigest, cohortBinding: { cohortId: f.input.manifest.cohortId, itemId: item.itemId, manifestDigest: f.input.manifestDigest, admissionId: 'admission' } }, 'registry-1');
+    const preparation = issueGeneralImageMethodRegionPreparationSummary({ proofRevision: 'sam-support-reuse-v1', logicalOperations: 1, supportOrigin: 'computed', originPreparationId: 'preparation-1', supportKey, methodContentDigest: f.input.manifest.method.contentDigest, originalInvocationDigest: item.invocationDigest, resolvedInvocationDigest: 'c'.repeat(64), sourceDigest: item.sourcePixelDigest, sourceSha256: item.sourcePixelDigest, protectionDigest: null, effectiveMaskSha256: 'd'.repeat(64), model: { modelId: 'sam', checkpointSha256: 'e'.repeat(64), executionRevision: 'sam-revision' }, completedOperations: 1 })!;
     vi.mocked(runGeneralImageMethodItem).mockResolvedValue({ status: 'needs-repair', taskId: 'task-1', reason: 'The result did not pass local image checks.', preparation });
     await f.controller.start(f.input);
     await vi.waitFor(() => expect(f.store.commitItem).toHaveBeenCalled());
