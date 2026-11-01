@@ -20,6 +20,7 @@ export const COLLECTION_COPY = {
   criteriaMeaning: 'Use up to six lines, each no longer than 300 characters. Leave this blank to use the common visual result as the requirement.',
   parameters: 'Method Settings',
   sourceRequired: 'Source required',
+  liveRecoveryBlocked: 'This live exception needs review. Selecting sources cannot restart it.',
   workerLedgerBlocked: 'The worker did not authorize processing this photo. Its execution accounting needs reconciliation; reattaching the source will not authorize processing.',
   reattach: 'Reattach Original Photos',
   resume: 'Resume Unattempted Photos',

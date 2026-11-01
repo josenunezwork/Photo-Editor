@@ -10,7 +10,7 @@ export function CollectionNumericRepairOption({ method, status, value, disabled,
 }>) {
   if (!method) return null;
   const policy = createGeneralImageCollectionRepairPolicy(method.definition);
-  if (!policy) return <p className="text-secondary">{COPY.ineligible}</p>;
+  if (!policy) return <section className="grid gap-1 text-secondary"><p>{COPY.ineligible}</p><details><summary className="focus-ring min-h-11 cursor-pointer py-2">{COPY.eligibilityDetails}</summary><p>{COPY.eligibilityMeaning}</p></details></section>;
   const available = hasCollectionNumericRepairCapability(status);
   return <section aria-label={COPY.title} className="grid gap-2 rounded border border-border p-2">
     <label className="flex min-h-11 items-center gap-2"><input type="checkbox" checked={value} disabled={disabled || (!value && !available)} onChange={event => onChange(event.target.checked)} />{COPY.option}</label>

@@ -84,6 +84,7 @@ export function CollectionTask({ initialGoal, initialStatus, initialProjectId, p
   const currentSnapshot = useRef(snapshot); currentSnapshot.current = snapshot;
   const active = view !== null && ACTIVE.has(view.phase);
   const locked = busy || active || snapshot !== null;
+  const sourceRecoveryAllowed = !active && collectionResumeMode(controller ? view : null) !== 'blocked';
   const method = methods.find(item => `${item.methodId}:${item.contentDigest}` === methodKey) ?? null;
 
   useEffect(() => { mounted.current = true; const sources = registry.current; return () => { mounted.current = false; pending.current?.abort(); sources.clear(); delivery.revoke(); const currentController = controllerRef.current; controllerRef.current = null; if (currentController) void currentController.stop(); }; }, [delivery]);
@@ -110,11 +111,11 @@ export function CollectionTask({ initialGoal, initialStatus, initialProjectId, p
   useEffect(() => { setInspected(null); }, [snapshot?.fence.collectionId]);
   useEffect(() => {
     let cancelled = false;
-    if (!snapshot || active) { setReattachmentAvailable(false); return; }
+    if (!snapshot || !sourceRecoveryAllowed) { setReattachmentAvailable(false); return; }
     const isCurrent = () => !cancelled && mounted.current && sameCollectionUiContext(currentSnapshot.current, snapshot);
     void readCollectionReattachmentCandidates(store, snapshot, isCurrent).then(candidates => { if (isCurrent()) setReattachmentAvailable(candidates !== null && candidates.length > 0); }, () => { if (isCurrent()) setReattachmentAvailable(false); });
     return () => { cancelled = true; };
-  }, [snapshot, active]);
+  }, [snapshot, sourceRecoveryAllowed]);
   function current(request: AbortController, project: string) { return mounted.current && pending.current === request && !request.signal.aborted && currentProject.current === project; }
   async function pair() {
     if (busy || active) return;
@@ -191,10 +192,10 @@ export function CollectionTask({ initialGoal, initialStatus, initialProjectId, p
   }
   async function reattach(event: ChangeEvent<HTMLInputElement>) {
     const files = Array.from(event.currentTarget.files ?? []); event.currentTarget.value = '';
-    if (!snapshot || busy || active || !files.length || files.length > 500) return;
+    if (!snapshot || busy || active || collectionResumeMode(controllerRef.current?.getSnapshot() ?? null) === 'blocked' || !files.length || files.length > 500) return;
     const original = snapshot; const request = new AbortController(); pending.current?.abort(); pending.current = request; setBusy(true); setError(null);
     try {
-      const isCurrent = () => current(request, original.fence.projectId) && sameCollectionUiContext(currentSnapshot.current, original);
+      const isCurrent = () => current(request, original.fence.projectId) && sameCollectionUiContext(currentSnapshot.current, original) && collectionResumeMode(controllerRef.current?.getSnapshot() ?? null) !== 'blocked';
       const expected = await readCollectionReattachmentCandidates(store, original, isCurrent);
       if (!expected || !isCurrent()) throw new Error('stale');
       if (!expected.length) { setReattached(false); setNotice(COPY.noReattachmentCandidates); return; }
@@ -212,6 +213,7 @@ export function CollectionTask({ initialGoal, initialStatus, initialProjectId, p
     try {
       const live = controllerRef.current;
       const state = live?.getSnapshot();
+      if (collectionResumeMode(state ?? null) === 'blocked') { setError(COPY.liveRecoveryBlocked); return; }
       if (live && collectionResumeMode(state ?? null) === 'same-epoch') {
         if (!await live.resumePending() && current(request, project)) setError(live.getSnapshot().error ?? COPY.error);
         return;
@@ -338,7 +340,7 @@ export function CollectionTask({ initialGoal, initialStatus, initialProjectId, p
   const criterionLines = criteria.split('\n').map(text => text.trim()).filter(Boolean);
   const criteriaValid = criterionLines.length <= 6 && criterionLines.every(text => text.length <= 300);
   return <section aria-label={COPY.title} className="flex h-full min-h-0 flex-col rounded border border-border bg-panel text-[12px] leading-5 text-primary">
-    <header className="flex min-h-11 shrink-0 items-center justify-between gap-2 border-b border-border px-3"><h3 className="text-[13px] font-medium">{COPY.title}</h3><div className="flex flex-wrap gap-2">{active || busy || view?.phase === 'paused' ? <button type="button" className={`${ASK_CONTROL_CLASS} min-h-11`} onClick={() => void stop()}>{COPY.stop}</button> : null}<button type="button" className={`${ASK_CONTROL_CLASS} min-h-11`} disabled={busy || active || view?.phase === 'paused'} onClick={onClose}>{COPY.back}</button></div></header>
+    <header className="flex min-h-11 shrink-0 items-center justify-between gap-2 border-b border-border px-3"><h3 className="text-[13px] font-medium">{COPY.title}</h3><div className="flex flex-wrap gap-2">{active || busy || view?.phase === 'paused' || view?.phase === 'failed' ? <button type="button" className={`${ASK_CONTROL_CLASS} min-h-11`} onClick={() => void stop()}>{COPY.stop}</button> : null}<button type="button" className={`${ASK_CONTROL_CLASS} min-h-11`} disabled={busy || active || view?.phase === 'paused' || view?.phase === 'failed'} onClick={onClose}>{COPY.back}</button></div></header>
     <div className="min-h-0 flex-1 overflow-y-auto p-3"><div className="grid gap-3">
       {notice ? <p role="status" className="text-secondary">{notice}</p> : null}
       {error ? <p role="alert" className="rounded border border-warn-border bg-warn-surface p-2">{error}</p> : null}
@@ -371,7 +373,7 @@ export function CollectionTask({ initialGoal, initialStatus, initialProjectId, p
         {controller && !snapshot.stopped && !view?.requiresResume && view?.phase === 'paused' && (view.pauseReason === 'destination' || view.pauseReason === 'storage') ? <section className="grid gap-2">{destinationReady ? <button type="button" className={`${ASK_CONTROL_CLASS} min-h-11 w-fit`} disabled={busy} onClick={() => void resumeProcessing()}>{COPY.resumeProcessing}</button> : null}<p className="text-secondary">{COPY.retainedDownloadsMeaning}</p><button type="button" className={`${ASK_CONTROL_CLASS} min-h-11 w-fit`} disabled={busy} onClick={() => void retainForDownloads()}>{COPY.retainedDownloads}</button></section> : null}
         <CollectionStoredPage snapshot={snapshot} store={store} busy={busy} onInspect={setInspected} onDownload={item => void download(item)} onRetry={item => void reviewRetry(item)} onReconcile={item => void reconcileWrite(item)} />
         {inspected ? <CollectionInspection snapshot={snapshot} item={inspected} store={store} /> : null}
-        {!active ? <section className="grid gap-2">{reattachmentAvailable ? <><label className="grid gap-1">{COPY.reattach}<input type="file" accept="image/png,image/jpeg,image/webp" multiple disabled={busy} onChange={event => void reattach(event)} /></label><p className="text-secondary">{COPY.resumeMeaning}</p><button type="button" className={`${ASK_CONTROL_CLASS} min-h-11 w-fit`} disabled={busy || !reattached || !isCollectionExecutionReady(status)} onClick={() => void resume()}>{COPY.resume}</button></> : null}<button type="button" className={`${ASK_CONTROL_CLASS} min-h-11 w-fit`} disabled={busy} onClick={() => void newCollection()}>{COPY.newCollection}</button><button type="button" className={`${ASK_CONTROL_CLASS} min-h-11 w-fit`} disabled={busy} onClick={() => setConfirmDelete(true)}>{COPY.deleteCollection}</button></section> : null}
+        {!active ? <section className="grid gap-2">{sourceRecoveryAllowed && reattachmentAvailable ? <><label className="grid gap-1">{COPY.reattach}<input type="file" accept="image/png,image/jpeg,image/webp" multiple disabled={busy} onChange={event => void reattach(event)} /></label><p className="text-secondary">{COPY.resumeMeaning}</p><button type="button" className={`${ASK_CONTROL_CLASS} min-h-11 w-fit`} disabled={busy || !reattached || !isCollectionExecutionReady(status)} onClick={() => void resume()}>{COPY.resume}</button></> : null}<button type="button" className={`${ASK_CONTROL_CLASS} min-h-11 w-fit`} disabled={busy} onClick={() => void newCollection()}>{COPY.newCollection}</button><button type="button" className={`${ASK_CONTROL_CLASS} min-h-11 w-fit`} disabled={busy} onClick={() => setConfirmDelete(true)}>{COPY.deleteCollection}</button></section> : null}
       </>}
       {!active ? <section className="grid gap-2"><label className="grid gap-1">{COPY.pairing}<input type="password" autoComplete="off" className="focus-ring min-h-11 rounded border border-control bg-input px-2" value={address} disabled={busy} onChange={event => { setAddress(event.target.value); worker.current = null; setStatus(null); }} /></label><button type="button" className={`${ASK_CONTROL_CLASS} min-h-11 w-fit`} disabled={busy || !address.trim()} onClick={() => void pair()}>{COPY.checkWorker}</button>{status ? <p className="text-secondary">{COPY.recipients(status.provider, status.modelRouting.critic.model, status.modelRouting['expert-critic'].model, status.imageService ? `${status.imageService.provider} / ${status.imageService.model}` : null)}</p> : null}</section> : null}
     </div></div>
