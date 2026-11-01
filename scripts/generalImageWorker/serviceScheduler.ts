@@ -48,15 +48,17 @@ class Pool {
   }
 }
 
-/** Task ordering is acquired before either pool, so queued work cannot mutate its grant. */
+/** Task ordering is acquired before any pool, so queued work cannot mutate its grant. */
 export class GeneralImageServiceScheduler {
   private readonly tasks = new Map<string, Promise<void>>();
   private readonly model = new Pool(4);
   private readonly local = new Pool(1);
+  private readonly image = new Pool(2);
 
   setModelLimit(limit: number): void { this.model.setLimit(limit); }
   acquireModel(signal: AbortSignal): Promise<Release> { return this.model.acquire(signal); }
   acquireLocal(signal: AbortSignal): Promise<Release> { return this.local.acquire(signal); }
+  acquireImage(signal: AbortSignal): Promise<Release> { return this.image.acquire(signal); }
 
   async acquireTask(taskId: string, signal: AbortSignal): Promise<Release> {
     if (signal.aborted) throw aborted();

@@ -141,8 +141,9 @@ Operators can configure these limits when starting the worker:
 npm run automation:image-worker -- --model-concurrency 8 --model-repair-calls 12
 ```
 
-Concurrency can be 1–8 and the repair-call allowance 1–24. Same-task dependencies,
-local generated-code execution and fixed native SAM inference remain ordered.
+Concurrency can be 1–8 and the repair-call allowance 1–24. Up to two independent
+image-service edits can run at once, separately from the single local compute slot.
+Same-task dependencies, local generated-code execution and fixed native SAM inference remain ordered.
 These settings do not grant additional sharing or native publication authority.
 Current model IDs are executable settings rather than permanent preferences.
 

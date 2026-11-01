@@ -342,7 +342,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
       if (child && turn) { turn = await cohort!.criticRequest(child, turn); if (!turn || !beforeDeadline(grants.get(child.taskId)) || cohort!.child(child.taskId) !== child) { send(response, 409, { code: 'task-unavailable' }, origin); return; } }
       const policy = turn ? await routingPolicy(controller.signal) : null;
       if (turn && (!policy || turn.routingPolicyId !== policy.policy.policyId)) { send(response, 409, { code: 'routing-policy-changed' }, origin); return; }
-      releaseSlot = turn ? await scheduler.acquireModel(controller.signal) : await scheduler.acquireLocal(controller.signal);
+      releaseSlot = turn ? await scheduler.acquireModel(controller.signal) : path === '/v1/image-edit' ? await scheduler.acquireImage(controller.signal) : await scheduler.acquireLocal(controller.signal);
       if (!beforeDeadline(operation.taskId ? grants.get(operation.taskId) : undefined)) throw new Error('cancelled');
       let currentPolicy = policy;
       if (turn) {

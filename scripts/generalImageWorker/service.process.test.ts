@@ -37,6 +37,78 @@ async function fixture(cohortJournal?: CohortJournal) {
 }
 afterEach(async () => { await service?.close(); service = null; vi.unstubAllGlobals(); });
 describe('paired worker HTTP boundary', () => {
+ it('runs two image edits independently of local compute and cancels a third queued edit', async () => {
+  const {call,backend,runner,sam2}=await fixture();
+  for (const taskId of ['image-a','image-b','image-c','local']) expect((await call('turn',{...payload,taskId})).status).toBe(200);
+  const source={id:'source',name:'Photo',role:'source',width:1,height:1,rgbaBase64:'AAAAAA=='};
+  const image=(taskId:string)=>({version:'general-image-v10',taskId,intentEpoch:0,prompt:'Change',source,mask:null,maxCostMicros:250000,imageService:payload.imageService});
+  const releases:Array<()=>void>=[]; let bothStarted!:()=>void; const started=new Promise<void>(resolve=>{bothStarted=resolve;});
+  vi.mocked(backend.imageEdit).mockImplementation(async (request,signal)=>new Promise((resolve,reject)=>{
+   releases.push(()=>resolve({pixels:{width:request.source.width,height:request.source.height,rgbaBase64:request.source.rgbaBase64},summary:'done',measurements:{},chargedMicros:250000,costStatus:'upper-bound'}));
+   if(releases.length===2) bothStarted(); signal.addEventListener('abort',()=>reject(new Error('cancelled')),{once:true});
+  }));
+  const first=call('image-edit',image('image-a')); const second=call('image-edit',image('image-b')); await started;
+  let queued!:()=>void; const entered=new Promise<void>(resolve=>{queued=resolve;}); const acquire=GeneralImageServiceScheduler.prototype.acquireImage;
+  const spy=vi.spyOn(GeneralImageServiceScheduler.prototype,'acquireImage').mockImplementation(function(this:GeneralImageServiceScheduler,signal){queued(); return acquire.call(this,signal);});
+  const third=call('image-edit',image('image-c')).catch(()=>null); await entered; spy.mockRestore();
+  const local={version:'general-image-v10',taskId:'local',intentEpoch:0,program:'def edit(images, context): pass',assets:[source]};
+  expect((await call('experiment',local)).status).toBe(200); expect(runner.experiment).toHaveBeenCalledTimes(1);
+  const sam={version:SAM2_VERSION,requestId:'sam_1',source:{width:1,height:1,rgbaBase64:'AAAAAA==',sha256:'a'.repeat(64)},prompts:{foreground:[[0.5,0.5]],background:[],box:null}};
+  expect((await call('sam/segment',sam)).status).toBe(200); expect(sam2.segment).toHaveBeenCalledTimes(1);
+  expect((await call('cancel',{taskId:'image-c'})).status).toBe(200); await third;
+  expect(backend.imageEdit).toHaveBeenCalledTimes(2);
+  releases.forEach(release=>release()); expect((await first).status).toBe(200); expect((await second).status).toBe(200);
+ });
+ it('serializes same-task image edits while a different task uses the second image slot', async () => {
+  const {call,backend}=await fixture();
+  for(const taskId of ['one','two']) expect((await call('turn',{...payload,taskId,maxImageCostMicros:500000})).status).toBe(200);
+  const source={id:'source',name:'Photo',role:'source',width:1,height:1,rgbaBase64:'AAAAAA=='};
+  const image=(taskId:string)=>({version:'general-image-v10',taskId,intentEpoch:0,prompt:'Change',source,mask:null,maxCostMicros:250000,imageService:payload.imageService});
+  const running:Array<{taskId:string;release:()=>void}>=[]; let firstStarted!:()=>void, secondStarted!:()=>void, thirdStarted!:()=>void;
+  const firstSignal=new Promise<void>(resolve=>{firstStarted=resolve;}); const secondSignal=new Promise<void>(resolve=>{secondStarted=resolve;}); const thirdSignal=new Promise<void>(resolve=>{thirdStarted=resolve;});
+  vi.mocked(backend.imageEdit).mockImplementation(async (request,signal)=>new Promise((resolve,reject)=>{running.push({taskId:request.taskId,release:()=>resolve({pixels:{width:request.source.width,height:request.source.height,rgbaBase64:request.source.rgbaBase64},summary:'done',measurements:{},chargedMicros:250000,costStatus:'upper-bound'})}); if(running.length===1) firstStarted(); if(running.length===2) secondStarted(); if(running.length===3) thirdStarted(); signal.addEventListener('abort',()=>reject(new Error('cancelled')),{once:true});}));
+  const first=call('image-edit',image('one')); await firstSignal;
+  let queued!:()=>void; const entered=new Promise<void>(resolve=>{queued=resolve;}); const acquire=GeneralImageServiceScheduler.prototype.acquireTask;
+  const spy=vi.spyOn(GeneralImageServiceScheduler.prototype,'acquireTask').mockImplementation(function(this:GeneralImageServiceScheduler,id,signal){if(id==='one') queued(); return acquire.call(this,id,signal);});
+  const same=call('image-edit',image('one')); await entered; spy.mockRestore();
+  const other=call('image-edit',image('two')); await secondSignal;
+  expect(running.map(item=>item.taskId)).toEqual(['one','two']);
+  running[0]!.release(); expect((await first).status).toBe(200); await thirdSignal;
+  expect(running.map(item=>item.taskId)).toEqual(['one','two','one']);
+  running[1]!.release(); running[2]!.release(); expect((await other).status).toBe(200); expect((await same).status).toBe(200);
+ });
+ it('stops active and queued image work without cancelling unrelated local computation', async () => {
+  const {call,backend,runner}=await fixture();
+  for(const taskId of ['image','local']) expect((await call('turn',{...payload,taskId,maxImageCostMicros:500000})).status).toBe(200);
+  const source={id:'source',name:'Photo',role:'source',width:1,height:1,rgbaBase64:'AAAAAA=='};
+  const image={version:'general-image-v10',taskId:'image',intentEpoch:0,prompt:'Change',source,mask:null,maxCostMicros:250000,imageService:payload.imageService};
+  let startedImage!:()=>void,startedLocal!:()=>void,releaseLocal!:()=>void; const imageEntered=new Promise<void>(resolve=>{startedImage=resolve;}); const localEntered=new Promise<void>(resolve=>{startedLocal=resolve;}); const localWait=new Promise<void>(resolve=>{releaseLocal=resolve;});
+  let imageAborted=false, localAborted=false;
+  vi.mocked(backend.imageEdit).mockImplementationOnce(async (_request,signal)=>new Promise((_resolve,reject)=>{startedImage(); signal.addEventListener('abort',()=>{imageAborted=true; reject(new Error('cancelled'));},{once:true});}));
+  vi.mocked(runner.experiment).mockImplementationOnce(async (request,signal)=>{startedLocal(); signal.addEventListener('abort',()=>{localAborted=true;},{once:true}); await localWait; return {kind:'candidate',pixels:{width:request.assets[0]!.width,height:request.assets[0]!.height,rgbaBase64:request.assets[0]!.rgbaBase64},report:{summary:'done',measurements:{}}};});
+  const first=call('image-edit',image).catch(()=>null); await imageEntered;
+  const local=call('experiment',{version:'general-image-v10',taskId:'local',intentEpoch:0,program:'def edit(images, context): pass',assets:[source]}); await localEntered;
+  let queued!:()=>void; const waiting=new Promise<void>(resolve=>{queued=resolve;}); const acquire=GeneralImageServiceScheduler.prototype.acquireTask;
+  const spy=vi.spyOn(GeneralImageServiceScheduler.prototype,'acquireTask').mockImplementation(function(this:GeneralImageServiceScheduler,id,signal){if(id==='image') queued(); return acquire.call(this,id,signal);});
+  const second=call('image-edit',image).catch(()=>null); await waiting; spy.mockRestore();
+  expect((await call('cancel',{taskId:'image'})).status).toBe(200); await Promise.all([first,second]);
+  expect(imageAborted).toBe(true); expect(localAborted).toBe(false); expect(runner.cancel).not.toHaveBeenCalled(); expect(backend.imageEdit).toHaveBeenCalledTimes(1);
+  releaseLocal(); expect((await local).status).toBe(200);
+ });
+ it('drains active and queued image edits when the worker shuts down', async () => {
+  const {call,backend}=await fixture();
+  for(const taskId of ['a','b','c']) expect((await call('turn',{...payload,taskId})).status).toBe(200);
+  const source={id:'source',name:'Photo',role:'source',width:1,height:1,rgbaBase64:'AAAAAA=='};
+  const image=(taskId:string)=>({version:'general-image-v10',taskId,intentEpoch:0,prompt:'Change',source,mask:null,maxCostMicros:250000,imageService:payload.imageService});
+  let both!:()=>void; const started=new Promise<void>(resolve=>{both=resolve;}); let count=0, aborted=0;
+  vi.mocked(backend.imageEdit).mockImplementation(async (_request,signal)=>new Promise((_resolve,reject)=>{count++; if(count===2) both(); signal.addEventListener('abort',()=>{aborted++; reject(new Error('cancelled'));},{once:true});}));
+  const first=call('image-edit',image('a')).catch(()=>null); const second=call('image-edit',image('b')).catch(()=>null); await started;
+  let queued!:()=>void; const entered=new Promise<void>(resolve=>{queued=resolve;}); const acquire=GeneralImageServiceScheduler.prototype.acquireImage;
+  const spy=vi.spyOn(GeneralImageServiceScheduler.prototype,'acquireImage').mockImplementation(function(this:GeneralImageServiceScheduler,signal){queued(); return acquire.call(this,signal);});
+  const third=call('image-edit',image('c')).catch(()=>null); await entered; spy.mockRestore();
+  await service!.close(); service=null; await Promise.all([first,second,third]);
+  expect(aborted).toBe(2); expect(backend.imageEdit).toHaveBeenCalledTimes(2);
+ });
  it('enforces a worker-produced canary and exact cohort grant over HTTP', async () => {
   const events: CohortJournalEvent[] = []; let failRevoke = false; let releaseRevoke!:()=>void;
   const revokeWait=new Promise<void>(resolve=>{releaseRevoke=resolve;});
