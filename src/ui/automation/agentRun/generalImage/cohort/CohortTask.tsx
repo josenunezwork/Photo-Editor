@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ChangeEvent } from 'react';
+import type { OpenGeneralImageRepairSourceResult } from '@/lib/automation/generalImage/repairTypes';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { Dialog } from '@/ui/primitives/Dialog';
 import { ASK_CONTROL_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
@@ -16,12 +17,12 @@ import { isCohortMethodEligible, prepareCohortInput } from './cohortPrepare';
 import { COHORT_COPY as COPY } from './cohortCopy';
 import { generalImageModelMoney } from '@/ui/automation/agentRun/generalImage/generalImageSetupCopy';
 
-interface Props { readonly initialGoal: string; readonly initialStatus?: GeneralImageWorkerStatus; readonly initialProjectId: string | null; readonly projects: readonly Readonly<{ id: string; name: string }>[]; readonly pairingAddress: string; readonly actions: CanvasActions | null; readonly onClose: () => void }
+interface Props { readonly initialGoal: string; readonly initialStatus?: GeneralImageWorkerStatus; readonly initialProjectId: string | null; readonly projects: readonly Readonly<{ id: string; name: string }>[]; readonly pairingAddress: string; readonly actions: CanvasActions | null; readonly onClose: () => void; readonly onRepair?: (draft: Extract<OpenGeneralImageRepairSourceResult, { status: 'ready' }>) => void }
 const ACTIVE = new Set<GeneralImageCohortView['phase']>(['starting', 'canary', 'held', 'running']);
 const toMicros = (value: string) => Math.min(1_000_000_000, Math.max(0, Math.round((Number(value) || 0) * 1_000_000)));
 
 /** A user gesture opens one frozen, compute-only set; original documents remain outside this surface. */
-export function CohortTask({ initialGoal, initialStatus, initialProjectId, projects, pairingAddress: initialPairing, actions, onClose }: Readonly<Props>) {
+export function CohortTask({ initialGoal, initialStatus, initialProjectId, projects, pairingAddress: initialPairing, actions, onClose, onRepair }: Readonly<Props>) {
   const [projectId, setProjectId] = useState(initialProjectId ?? '');
   const [address, setAddress] = useState(initialPairing);
   const [goal, setGoal] = useState(initialGoal);
@@ -154,6 +155,19 @@ export function CohortTask({ initialGoal, initialStatus, initialProjectId, proje
     else if (outcome === 'opened-unrecorded') setMessage(COPY.openedUnrecorded);
     else if (outcome !== 'cancelled') setError(COPY.openFailed);
   }
+  async function repair(itemId: string, revision: number) {
+    if (!snapshot || active || request.current || !actions?.openGeneralImageRepairSource || !onRepair) return;
+    const pending = new AbortController(); request.current = pending; setBusy(true); setError(null); setMessage(null);
+    try {
+      const result = await actions.openGeneralImageRepairSource({ fence: snapshot.fence, itemId, expectedRevision: revision }, pending.signal);
+      if (!mounted.current) return;
+      if (result.status === 'ready' && !pending.signal.aborted) onRepair(result);
+      else if (result.status === 'ready') setMessage(COPY.repairOpenedWithoutCapture);
+      else if (result.status === 'opened-without-capture') setMessage(COPY.repairOpenedWithoutCapture);
+      else if (!pending.signal.aborted) setError(COPY.repairOpenFailed);
+    } catch { if (mounted.current && !pending.signal.aborted) setError(COPY.repairOpenFailed); }
+    finally { if (request.current === pending && mounted.current) { request.current = null; setBusy(false); } }
+  }
   async function recoverSet(set: GeneralImageCohortSnapshot) {
     if (busy || active || set.fence.projectId !== projectId) return;
     setBusy(true); setError(null);
@@ -209,7 +223,7 @@ export function CohortTask({ initialGoal, initialStatus, initialProjectId, proje
         {view?.error ? <p className="text-primary">{view.error}</p> : null}
         {recoveryReadOnly ? <p className="text-secondary">{COPY.activeElsewhere}</p> : null}
         {view?.phase === 'held' ? <section aria-label={COPY.canary} className="grid gap-2"><h4>{COPY.canary}</h4><p className="text-secondary">{COPY.canaryMeaning}</p>{canary ? <div className="grid grid-cols-2 gap-2"><figure className="grid gap-1"><figcaption>{COPY.original}</figcaption><BlobImage blob={canary.source} alt={COPY.original} /><button type="button" className={`${ASK_CONTROL_CLASS} min-h-11`} onClick={() => setExpandedPreview('source')}>{COPY.enlargeOriginal}</button></figure><figure className="grid gap-1"><figcaption>{COPY.result}</figcaption><BlobImage blob={canary.result} alt={COPY.result} /><button type="button" className={`${ASK_CONTROL_CLASS} min-h-11`} onClick={() => setExpandedPreview('result')}>{COPY.enlargeResult}</button></figure></div> : <p>{COPY.loading}</p>}<button type="button" className={`${ASK_CONTROL_CLASS} min-h-11 w-fit`} disabled={!canary} onClick={() => void proceed()}>{COPY.continue}</button></section> : null}
-        <section aria-label={COPY.queue} className="grid gap-2"><h4>{COPY.queue}</h4><div className="grid grid-cols-2 gap-2">{snapshot.items.map(item => <article key={item.itemId} className="grid content-start gap-1 rounded border border-border p-2">{item.resultThumbnail || item.thumbnail ? <BlobImage blob={(item.resultThumbnail ?? item.thumbnail)!} alt={item.name} /> : null}<p className="break-words">{item.name}</p><p className="text-secondary">{COPY.states[item.state]}</p>{item.reason ? <p className="text-secondary">{COPY.details}: {COPY.itemReason(item.reason)}</p> : null}{item.state === 'ready' ? <button type="button" className={`${ASK_CONTROL_CLASS} min-h-11`} disabled={!actions?.openFileByMode} onClick={() => void open(item.itemId, item.name)}>{COPY.open(item.name)}</button> : null}</article>)}</div>{!active && snapshot.items.some(item => item.state === 'needs-repair' || item.state === 'unresolved') ? <p className="text-secondary">{COPY.freshStart}</p> : null}</section>
+        <section aria-label={COPY.queue} className="grid gap-2"><h4>{COPY.queue}</h4><div className="grid grid-cols-2 gap-2">{snapshot.items.map(item => <article key={item.itemId} className="grid content-start gap-1 rounded border border-border p-2">{item.resultThumbnail || item.thumbnail ? <BlobImage blob={(item.resultThumbnail ?? item.thumbnail)!} alt={item.name} /> : null}<p className="break-words">{item.name}</p><p className="text-secondary">{COPY.states[item.state]}</p>{item.reason ? <p className="text-secondary">{COPY.details}: {COPY.itemReason(item.reason)}</p> : null}{!active && (item.state === 'needs-repair' || item.state === 'unresolved') ? <button type="button" className={`${ASK_CONTROL_CLASS} min-h-11`} disabled={busy || !actions?.openGeneralImageRepairSource || !onRepair} onClick={() => void repair(item.itemId, item.revision)}>{COPY.repair(item.name)}</button> : null}{item.state === 'ready' ? <button type="button" className={`${ASK_CONTROL_CLASS} min-h-11`} disabled={!actions?.openFileByMode} onClick={() => void open(item.itemId, item.name)}>{COPY.open(item.name)}</button> : null}</article>)}</div></section>
         {!active ? <>{!recoveryReadOnly ? <button type="button" className={`${ASK_CONTROL_CLASS} min-h-11 w-fit`} onClick={() => setConfirmDelete(true)}>{COPY.deleteSet}</button> : null}<button type="button" className={`${ASK_CONTROL_CLASS} min-h-11 w-fit`} onClick={() => void newSet()}>{COPY.newSet}</button></> : null}
         <Dialog open={confirmDelete} onOpenChange={setConfirmDelete} title={COPY.deleteSet} description={COPY.confirmDelete} role="alertdialog" initialFocusRef={cancelDelete}><div className="flex gap-2"><button type="button" className={ASK_CONTROL_CLASS} disabled={busy} onClick={() => void removeSet()}>{COPY.confirm}</button><button ref={cancelDelete} type="button" className={ASK_CONTROL_CLASS} disabled={busy} onClick={() => setConfirmDelete(false)}>{COPY.cancel}</button></div></Dialog>
       </>}

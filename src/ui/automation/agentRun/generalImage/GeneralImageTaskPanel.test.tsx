@@ -58,6 +58,41 @@ function liveStatus(): HTMLElement {
 }
 
 describe('GeneralImageTaskPanel', () => {
+  it('refuses a repair capture that becomes stale during project library preparation', async () => {
+    const task = controller();
+    let finish!: (value: unknown) => void;
+    methodStore.listProjectMethods.mockReset().mockImplementation(() => new Promise(resolve => { finish = resolve; }));
+    let current = true;
+    const capture = { binding: { documentId: 'opened-document', revision: 1, generation: 1 }, sourceKey: 'opened', asset: source };
+    const draft = { status: 'ready' as const, owner: {} as never, capture, isCurrent: () => current, context: { projectId: 'project-1', goal: 'Edit', visualRequirements: [{ id: 'criterion-1', text: 'Keep the lettering' }], methodHint: { methodId: 'method', contentDigest: 'a'.repeat(64) }, failureReason: 'Unresolved' } };
+    render(<TooltipProvider><GeneralImageTaskPanel initialGoal="Edit" repairDraft={draft} projectId="project-1" projects={[{ id: 'project-1', name: 'Campaign' }]} onClose={vi.fn()} pairWorker={vi.fn(async () => ({ controller: task, status: worker }))} readAsset={vi.fn(async () => null)} captureCurrentPhoto={vi.fn(async () => null)} /></TooltipProvider>);
+    fireEvent.change(screen.getByLabelText(SETUP_COPY.pairingAddress), { target: { value: 'pair' } });
+    fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.checkWorker }));
+    await waitFor(() => expect(screen.getByRole('button', { name: COPY.start }).hasAttribute('disabled')).toBe(false));
+    fireEvent.click(screen.getByRole('button', { name: COPY.start }));
+    await waitFor(() => expect(methodStore.listProjectMethods).toHaveBeenCalled());
+    current = false;
+    await act(async () => { finish({ status: 'ready', methods: [], fence: { incarnation: 'i', epoch: 'e' } }); });
+    expect(screen.getAllByText(COHORT_COPY.repairStale).length).toBeGreaterThan(0);
+    expect(task.start).not.toHaveBeenCalled();
+  });
+
+  it('starts a fresh task with the captured document and original repair context only after Start', async () => {
+    const task = controller();
+    methodStore.listProjectMethods.mockReset().mockResolvedValue({ status: 'ready', methods: [], fence: { incarnation: 'i', epoch: 'e' } });
+    const capture = { binding: { documentId: 'opened-document', revision: 1, generation: 1 }, sourceKey: 'opened', asset: source };
+    const context = { projectId: 'project-1', goal: 'Edit', visualRequirements: [{ id: 'criterion-1', text: 'Keep the lettering' }], methodHint: { methodId: 'method', contentDigest: 'a'.repeat(64) }, failureReason: 'Unresolved' };
+    const draft = { status: 'ready' as const, owner: {} as never, capture, isCurrent: () => true, context };
+    render(<TooltipProvider><GeneralImageTaskPanel initialGoal="Edit" repairDraft={draft} projectId="project-1" projects={[{ id: 'project-1', name: 'Campaign' }]} onClose={vi.fn()} pairWorker={vi.fn(async () => ({ controller: task, status: worker }))} readAsset={vi.fn(async () => null)} captureCurrentPhoto={vi.fn(async () => null)} /></TooltipProvider>);
+    expect(task.start).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText(SETUP_COPY.pairingAddress), { target: { value: 'pair' } });
+    fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.checkWorker }));
+    await waitFor(() => expect(screen.getByRole('button', { name: COPY.start }).hasAttribute('disabled')).toBe(false));
+    fireEvent.click(screen.getByRole('button', { name: COPY.start }));
+    await waitFor(() => expect(task.start).toHaveBeenCalledTimes(1));
+    expect(task.start).toHaveBeenCalledWith(expect.objectContaining({ goal: context.goal, binding: capture.binding, sourceKey: capture.sourceKey, sharePreviews: false, repairContext: { visualRequirements: context.visualRequirements, methodHint: context.methodHint, failureReason: context.failureReason } }));
+  });
+
   it('opens set editing only with a compatible worker and no active single-photo task', async () => {
     const live = liveController(idle);
     const openSet = vi.fn();

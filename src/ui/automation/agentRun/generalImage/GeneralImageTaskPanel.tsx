@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState } from 'react';
+import type { OpenGeneralImageRepairSourceResult } from '@/lib/automation/generalImage/repairTypes';
 import type { GeneralImageMethodVersion, GeneralImageSelectedMethodEvidence } from '@/lib/automation/generalImage/methodTypes';
 import type { ChangeEvent } from 'react';
 import { GENERAL_IMAGE_LIMITS, type GeneralImageAsset, type GeneralImageAssetRole, type GeneralImageCandidate, type GeneralImageCapture, type GeneralImagePace, type GeneralImageTaskController, type GeneralImageTaskView, type GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
@@ -27,6 +28,7 @@ import { generalImageAssignmentCostDisclosure, generalImageCostDisclosure, gener
 
 export interface GeneralImageTaskPanelProps {
   readonly initialGoal: string;
+  readonly repairDraft?: Extract<OpenGeneralImageRepairSourceResult, { status: 'ready' }> | null;
   readonly projectId?: string | null;
   readonly projects?: readonly Readonly<{ id: string; name: string }>[];
   readonly onClose: () => void;
@@ -75,7 +77,7 @@ function taskAssetsForCapture(assets: readonly GeneralImageAsset[], capture: Gen
 }
 
 /** Task composition retains browser capture and controller ownership while satellites render each view. */
-export function GeneralImageTaskPanel({ initialGoal, projectId: initialProjectId = null, projects = [], onClose, onEditSet, pairWorker, readAsset, captureCurrentPhoto }: GeneralImageTaskPanelProps) {
+export function GeneralImageTaskPanel({ initialGoal, repairDraft = null, projectId: initialProjectId = null, projects = [], onClose, onEditSet, pairWorker, readAsset, captureCurrentPhoto }: GeneralImageTaskPanelProps) {
   const pairingRequest = useRef<AbortController | null>(null);
   const captureRequest = useRef<AbortController | null>(null);
   const currentController = useRef<GeneralImageTaskController | null>(null);
@@ -104,9 +106,9 @@ export function GeneralImageTaskPanel({ initialGoal, projectId: initialProjectId
   currentProjectId.current = projectId;
   const [goal, setGoal] = useState(initialGoal);
   const [pairingAddress, setPairingAddress] = useState('');
-  const [assets, setAssets] = useState<readonly GeneralImageAsset[]>([]);
-  const [sourceCapture, setSourceCapture] = useState<GeneralImageCapture | null>(null);
-  const [selectionChoice, setSelectionChoice] = useState<'ignore' | 'editable' | 'protected'>('editable');
+  const [assets, setAssets] = useState<readonly GeneralImageAsset[]>(() => repairDraft ? [repairDraft.capture.asset] : []);
+  const [sourceCapture, setSourceCapture] = useState<GeneralImageCapture | null>(() => repairDraft?.capture ?? null);
+  const [selectionChoice, setSelectionChoice] = useState<'ignore' | 'editable' | 'protected'>(() => repairDraft && !repairDraft.capture.selectionMask ? 'ignore' : 'editable');
   const [selectionNeedsRecapture, setSelectionNeedsRecapture] = useState(false);
   const [sharePreviews, setSharePreviews] = useState(false);
   const [allowImageServices, setAllowImageServices] = useState(false);
@@ -338,6 +340,7 @@ export function GeneralImageTaskPanel({ initialGoal, projectId: initialProjectId
         } catch { if (selectionMode === 'automatic' || selectedMethods.length) { setError(METHODS_COPY.storageError); return; } }
       }
       if (!mounted.current || currentProjectId.current !== projectId || currentController.current !== controller) return;
+      if (repairDraft && sourceCapture === repairDraft.capture && !repairDraft.isCurrent()) { setError(COHORT_COPY.repairStale); return; }
       const nextAllowance = allowImageServices ? maxCostMicros : 0;
       controller.setPace(pace);
       setAllowance(nextAllowance);
@@ -346,7 +349,7 @@ export function GeneralImageTaskPanel({ initialGoal, projectId: initialProjectId
       setAssignmentFence(fence);
       setError(null);
       await controller.start({ goal, assets: taskAssets, binding: sourceCapture.binding,
-        sourceKey: sourceCapture.sourceKey, sharePreviews, maxImageCostMicros: nextAllowance, maxModelCostMicros, ...(projectId ? { requireInitialPlan: true } : {}), ...(methodsForTask.length ? { selectedMethods: methodsForTask } : {}), ...(selectedMethodEvidence.length ? { selectedMethodEvidence } : {}) });
+        sourceKey: sourceCapture.sourceKey, ...(repairDraft && sourceCapture === repairDraft.capture && goal === repairDraft.context.goal && projectId === repairDraft.context.projectId ? { repairContext: { visualRequirements: repairDraft.context.visualRequirements, methodHint: repairDraft.context.methodHint, failureReason: repairDraft.context.failureReason } } : {}), sharePreviews, maxImageCostMicros: nextAllowance, maxModelCostMicros, ...(projectId ? { requireInitialPlan: true } : {}), ...(methodsForTask.length ? { selectedMethods: methodsForTask } : {}), ...(selectedMethodEvidence.length ? { selectedMethodEvidence } : {}) });
     } catch {
       if (mounted.current && currentController.current === controller && startGeneration.current === generation) setError(COPY.unavailable);
     } finally {

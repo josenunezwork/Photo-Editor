@@ -139,10 +139,38 @@ describe('CohortTask', () => {
     expect(screen.queryByText(COPY.freshStart)).toBeNull();
     await act(async () => { mocks.setView({ phase: 'complete', snapshot: failed, error: null }); });
     expect(screen.getByText(`${COPY.details}: ${COPY.itemReason(reason)}`)).toBeTruthy();
-    expect(screen.getAllByText(COPY.freshStart)).toHaveLength(1);
+    expect(screen.getByRole('button', { name: COPY.repair('First.png') })).toBeTruthy();
+    expect(screen.getByRole('button', { name: COPY.repair('Second.png') })).toBeTruthy();
     expect(screen.queryByRole('button', { name: COPY.open('First.png') })).toBeNull();
     expect(mocks.controller.start).toHaveBeenCalledTimes(1);
     expect(mocks.controller.continue).not.toHaveBeenCalled();
+  });
+
+  it('opens a settled original once and hands off the exact returned draft', async () => {
+    const failed = { ...set, items: [{ ...set.items[0], state: 'needs-repair', revision: 4 }] };
+    mocks.list.mockResolvedValue([failed]); mocks.withLease.mockImplementation(async (_id, callback: (lease: object) => Promise<unknown>) => callback({})); mocks.quarantine.mockResolvedValue(failed);
+    let finish!: (value: unknown) => void;
+    const openRepair = vi.fn(() => new Promise(resolve => { finish = resolve; })); const handoff = vi.fn();
+    render(<CohortTask initialGoal="Make it blue" initialProjectId="project-1" projects={[{ id: 'project-1', name: 'Campaign' }]} pairingAddress="pair" actions={{ ...actions, openGeneralImageRepairSource: openRepair } as never} onClose={vi.fn()} onRepair={handoff} />);
+    fireEvent.click(await screen.findByRole('button', { name: COPY.previousSet('Make it blue') }));
+    const button = await screen.findByRole('button', { name: COPY.repair('First.png') });
+    fireEvent.click(button); fireEvent.click(button);
+    expect(openRepair).toHaveBeenCalledTimes(1);
+    expect(openRepair).toHaveBeenCalledWith({ fence: failed.fence, itemId: 'item-1', expectedRevision: 4 }, expect.any(AbortSignal));
+    const draft = { status: 'ready', capture: {}, context: {}, owner: {}, isCurrent: () => true };
+    await act(async () => { finish(draft); });
+    expect(handoff).toHaveBeenCalledWith(draft);
+  });
+
+  it('reports an opened document when capture fails without handing off', async () => {
+    const failed = { ...set, items: [{ ...set.items[0], state: 'unresolved', revision: 2 }] };
+    mocks.list.mockResolvedValue([failed]); mocks.withLease.mockImplementation(async (_id, callback: (lease: object) => Promise<unknown>) => callback({})); mocks.quarantine.mockResolvedValue(failed);
+    const handoff = vi.fn();
+    render(<CohortTask initialGoal="Make it blue" initialProjectId="project-1" projects={[{ id: 'project-1', name: 'Campaign' }]} pairingAddress="pair" actions={{ ...actions, openGeneralImageRepairSource: vi.fn(async () => ({ status: 'opened-without-capture', owner: {}, reason: 'capture failed' })) } as never} onClose={vi.fn()} onRepair={handoff} />);
+    fireEvent.click(await screen.findByRole('button', { name: COPY.previousSet('Make it blue') }));
+    fireEvent.click(await screen.findByRole('button', { name: COPY.repair('First.png') }));
+    expect(await screen.findByText(COPY.repairOpenedWithoutCapture)).toBeTruthy();
+    expect(handoff).not.toHaveBeenCalled();
   });
 
   it('keeps another live owner’s set read-only without quarantining it', async () => {
