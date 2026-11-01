@@ -6,8 +6,9 @@ Owner-authorized on 2026-11-01 after reusable local credentials were installed.
 Baseline main is `db4ca65453d28b3b4bcc9014169481d70ca3b05b`, tracked-clean;
 retained artifacts are preserved. The owner requests real Gemini image edits,
 rapid parallel Sol — latest work, and improvements within the original remaining
-budgets. Root serializes the shared paid broker while independent source, fixture,
-accounting and review work proceeds in parallel.
+budgets. Root owns one paid coordinator and shared worker while independent source, fixture,
+accounting and review work proceeds in parallel. The worker can admit independent
+tasks concurrently under the same cumulative ledgers.
 
 ## Accounting and execution
 
@@ -60,7 +61,7 @@ Run focused tests and verify:quick, independent review, the unchanged combined
 landing gate on a frozen tree, and actual delivered-checkout boot. Keep every
 failed setup receipt and unknown paid outcome. No push or deployment.
 
-## Status
+## Initial investigation
 
 Correct project-key catalog returned HTTP 200 and listed the configured Gemini
 image model. Historical HTTP 402 reconciliation retained $4.50. Initial local
@@ -80,3 +81,74 @@ Exact replay reconciliation denies the failed task and retains all reservations;
 only a fresh task may exercise the corrected request. Direct request tests and
 verify:quick passed 8/8 in the separate delivery worktree. Final live quality and
 landing checks remain pending.
+
+## Qualified local continuation — 2026-11-01
+
+Executable source is qualified at `6bf3cdd66eaa9ca1dac8a4585ffd410313bd42b4`
+and fast-forwarded onto local main. Omitting Gemini's unsupported delivery option
+produced actual image responses with the cached project key. The planner dictionary
+and mask-inspection guidance is integrated. No new Keychain prompt was required;
+keys remain outside artifacts and the browser bundle.
+
+The unchanged landing gate passed in 18m48s: 21,503 unit tests passed with 32 skips,
+212 default and 282 Agent Run browser cases passed, and the five-viewport UI census
+and bundle checks passed. The original sandbox attempt failed on explicit local
+Chromium/loopback permissions; the unchanged host run passed. Actual main boot
+opened the Hub, canvas, image methods/cohorts stores and General Image Task with
+zero browser errors and zero external requests. No push or deployment occurred.
+
+The installed external evaluation harness adds independent two-case sessions with
+one shared worker and ledger, serialized readiness checks, drained response
+capture, and a cross-provider stop after uncertain accounting. A first parallel
+attempt exposed the worker's single status-check slot; serializing only readiness
+fixed it. Run `1793551119985-60240` proves actual overlapping model calls across
+two task IDs and overlap between one task's image generation and the other's
+model call. Eleven cross-task interval pairs overlapped. The two Gemini image
+calls themselves did not overlap. Separate projects and browser profiles were
+retained. This is two-task evidence, not a large-batch throughput claim.
+
+A pre-Keep gate now binds the selected pixels to their source, task, region and
+successful worker evidence, then checks dimensions, alpha and exact protection.
+It also supports one experiment's input lineage from an admitted image-service
+parent. Fresh events carry an exact request-object/response sequence witness;
+parent and final pixels each pass protection. Input inclusion does not prove that
+arbitrary Python meaningfully uses a parent. The actual historical sky repair was
+independently inspected for that use, but its old receipt lacks the new witness
+and is not retroactively eligible for automatic publication. Required V2 method
+artifacts retain their direct proof; this extension grants no method-reuse claim.
+The installed external harness passed 52 focused offline tests. It remains a local
+evaluation tool, not code distributed in the editor bundle.
+
+### Real-image results
+
+| Trial | Observed result | Publication / interpretation |
+| --- | --- | --- |
+| Initial corrected sky call, `1793549559325-44379` | Contrails removed, but unmasked generation altered mountain detail | Old harness Keep occurred; final protection failed. This motivated the pre-Keep gate. |
+| Three edits, `1793550001436-80661` | Sky returned incomplete output; chair turned teal but missed tuft shadows and arm pads; portrait had hair/jacket halos | Chair passed workflow and Luna accepted, but independent visual review was partial. Portrait was correctly held. |
+| First parallel attempt, `1793550819766-39427` | Sky status check received 429; chair could not form reliable complete upholstery masks | No image generation. Chair asked for a corrected mask instead of changing protected objects. |
+| Corrected parallel run, `1793551119985-60240` | Wall repaint was partial; Gemini sky output received a local color repair and independently passed visually | Wall critic requested revision. Best sky changes only 2,561 pixels, with zero outside-mask or alpha changes, but the historical direct-only gate blocked Keep. |
+| Final sky check, `1793551702317-4799` | One contrail remained in a hole excluded by the SAM sky mask | Direct protection passed; critic withheld acceptance and Keep. The new repair-lineage branch was not exercised by this run. |
+
+Mask coverage and edge quality remain the main limitations. The critic caught
+portrait, wall and final-sky problems, but missed incomplete chair upholstery in
+one acceptance. These trials do not establish unattended 500-image readiness or
+consistent repair quality. The best sky image is a visual success; its historical
+publication remains unproven and is recorded as such.
+
+### Accounting and retention
+
+The original caps remain **$100 OpenAI and $50 Gemini**. Final retained policy
+reservations are **$97.06 OpenAI and $16.50 Gemini**, leaving **$2.94 and $33.50**.
+There are 333 model dispatches, five historical OpenAI image calls and eleven
+Gemini image dispatches across the cumulative campaign. This continuation adds
+$7.87 and $12.00 in retained reservations from its stated baseline. These are
+conservative budget holds, not provider invoices. Historical unknown outcomes and
+failed-call reservations remain held; no ledger was reset or refunded.
+
+Curated code, tests, source/mask/candidate images, provenance, ledgers, all trial
+receipts, qualification logs and the supplemental lineage assessment are retained
+under `.artifacts/retained/gia-gemini-continuation-20261101/`. `RUN-REVIEW.json`
+summarizes the evidence; `HASH-MANIFEST.json` records exact copies and exclusions.
+Original files are preserved, credential pattern scanning passed, and browser
+profiles/sockets/keys are excluded. The fixed original campaign directory remains
+required for future paid-ledger continuity; the archive is an audit snapshot.

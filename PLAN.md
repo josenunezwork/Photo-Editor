@@ -828,3 +828,35 @@ remain $89.19 OpenAI and $4.50 Gemini; these are not invoices. Improved live vis
 quality, the historical coverage-floor failure, heterogeneous scaling and
 500-image production readiness remain open; prior campaign results above are
 unchanged. Changes are integrated locally; no push or deployment occurred.
+
+
+### Gemini Real-Image Continuation — 2026-11-01
+
+The [continuation receipt](.codex/gia-gemini-continuation.md#qualified-local-continuation--2026-11-01)
+records correct-key Gemini image generation and locally integrated planner/context
+and Gemini request-format fixes at `6bf3cdd66`. The unchanged full gate passed:
+21,503 unit tests, 32 skips, 212 default browser cases, 282 Agent Run cases,
+five-viewport UI census and bundle checks. Actual main boot passed without browser
+errors or external requests. No push or deployment occurred.
+
+The installed external evaluation harness supports two independent task sessions
+through one shared worker and cumulative ledgers, serializes worker readiness,
+stops new dispatches on uncertain accounting, and checks exact regional protection
+before Keep. A one-experiment repair path adds exact input lineage without claiming
+that input inclusion proves arbitrary code used it meaningfully. Required V2 method
+proof remains unchanged. Fifty-two focused offline harness tests passed. Real
+cross-task API overlap was observed; simultaneous Gemini image calls were not.
+
+Visual results remain mixed: a Gemini-derived sky repair independently passed,
+wall and chair coverage were partial, and the portrait and final-sky critics held
+visible defects. The historical good sky was blocked by the older direct-only
+harness; its receipt remains unchanged. The fresh final check used a direct image
+candidate and did not exercise the new repair-lineage branch. Mask coverage,
+critic consistency and a live repaired-candidate Keep/Undo/Redo proof remain open;
+these trials do not qualify unattended large batches.
+
+Cumulative caps stay $100 OpenAI / $50 Gemini. Retained reservations are $97.06 /
+$16.50, leaving $2.94 / $33.50. They are budget holds, not invoices; historical
+unknown and failed outcomes retain their holds. The curated continuation evidence
+is in `.artifacts/retained/gia-gemini-continuation-20261101/`; prior coverage-floor
+and scaling limitations remain unchanged.
