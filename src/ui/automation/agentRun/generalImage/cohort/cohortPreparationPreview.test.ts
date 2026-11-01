@@ -25,6 +25,28 @@ describe('checked cohort preparation preview', () => {
     expect(store.readPreparation).not.toHaveBeenCalled();
   });
 
+  it('rejects changes to each support-lineage proof field', () => {
+    const changedProofs = [
+      { proofRevision: undefined },
+      { logicalOperations: 2 },
+      { supportOrigin: 'same-task-reuse' as const },
+      { originPreparationId: 'prepared-other' },
+      { supportKey: '6'.repeat(64) },
+    ];
+    for (const change of changedProofs) {
+      const changed = { ...preview, preparation: { ...preview.preparation, ...change } } as CohortPreparationPreview;
+      expect(sameCohortPreparationPreview(preview, changed)).toBe(false);
+    }
+  });
+
+  it('preserves equality for unchanged historical summaries with all lineage fields absent', () => {
+    const { proofRevision: _proofRevision, logicalOperations: _logicalOperations, supportOrigin: _supportOrigin, originPreparationId: _originPreparationId, supportKey: _supportKey, ...historicalPreparation } = preview.preparation;
+    const historical = { ...preview, preparation: historicalPreparation };
+    expect(sameCohortPreparationPreview(historical, { ...historical, preparation: { ...historicalPreparation } })).toBe(true);
+    expect(sameCohortPreparationPreview(historical, preview)).toBe(false);
+    expect(sameCohortPreparationPreview(preview, historical)).toBe(false);
+  });
+
   it('binds continuation to the support and method execution originally inspected', () => {
     expect(sameCohortPreparationPreview(preview, { ...preview })).toBe(true);
     expect(sameCohortPreparationPreview(preview, { ...preview, expectedRevision: 3 })).toBe(false);

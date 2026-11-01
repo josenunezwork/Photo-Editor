@@ -20,6 +20,8 @@ export function sameCohortPreparationPreview(left: CohortPreparationPreview, rig
     && a.methodContentDigest === b.methodContentDigest && a.originalInvocationDigest === b.originalInvocationDigest
     && a.resolvedInvocationDigest === b.resolvedInvocationDigest && a.sourceDigest === b.sourceDigest && a.sourceSha256 === b.sourceSha256
     && a.protectionDigest === b.protectionDigest && a.effectiveMaskSha256 === b.effectiveMaskSha256
+    && a.proofRevision === b.proofRevision && a.logicalOperations === b.logicalOperations
+    && a.supportOrigin === b.supportOrigin && a.originPreparationId === b.originPreparationId && a.supportKey === b.supportKey
     && a.completedOperations === b.completedOperations && a.model.modelId === b.model.modelId
     && a.model.checkpointSha256 === b.model.checkpointSha256 && a.model.executionRevision === b.model.executionRevision;
 }
