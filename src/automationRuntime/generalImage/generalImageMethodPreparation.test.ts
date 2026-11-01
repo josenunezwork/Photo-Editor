@@ -6,23 +6,25 @@ import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automa
 import { digestGeneralImageMethodDefinition, digestGeneralImageMethodInvocation } from '@/lib/automation/generalImage/methodProtocol';
 import type { GeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodTypes';
 import type { GeneralImageMethodRegionPreparationRequest, GeneralImageMethodRegionPreparationResult } from '@/lib/automation/generalImage/methodRegionPreparationTypes';
+import { digestGeneralImageMethodRegionPreparationSupportKey } from '@/lib/automation/generalImage/methodRegionPreparationProtocol';
 import { GeneralImageMethods } from './generalImageMethods';
 import { generalImageMethodPreparationOverlay, isVerifiedGeneralImageMethodPreparation, prepareGeneralImageMethodRegion, verifyGeneralImageMethodPreparation } from './generalImageMethodPreparation';
 
-async function fixture(handle = 'region-1') {
+async function fixture(handle = 'region-1', tint = 1) {
   const sourceBytes = new Uint8Array([10, 20, 30, 255, 40, 50, 60, 255]);
   const source = { id: 'source', name: 'Photo', role: 'source' as const, ...encodeGeneralImagePixels(2, 1, sourceBytes)! };
   const model = { modelId: 'sam', checkpointSha256: 'a'.repeat(64), executionRevision: 'sam-revision' };
-  const definition: GeneralImageMethodDefinition = { schema: 'general-image-method-v3', name: 'Tint target', purpose: 'Tint target', appliesWhen: 'A target is visible', excludes: '', guidance: '', parameters: [], referenceSlots: [], artifact: { kind: 'python', program: 'def edit(images, context): pass' }, regionPreparation: { kind: 'sam-text', model, queryParts: [{ kind: 'literal', text: 'chair' }], matches: 'exactly-one', target: 'inside' } };
+  const definition: GeneralImageMethodDefinition = { schema: 'general-image-method-v3', name: 'Tint target', purpose: 'Tint target', appliesWhen: 'A target is visible', excludes: '', guidance: '', parameters: [{ name: 'tint', type: 'number', min: 0, max: 10, default: 1 }], referenceSlots: [], artifact: { kind: 'python', program: 'def edit(images, context): pass' }, regionPreparation: { kind: 'sam-text', model, queryParts: [{ kind: 'literal', text: 'chair' }], matches: 'exactly-one', target: 'inside' } };
   const method = { methodId: 'method-1', version: 1, contentDigest: await digestGeneralImageMethodDefinition(definition), parentDigest: null, definition, provenance: { model: 'planner', route: 'repair' as const } };
-  const invocation = { parameters: [], referenceBindings: [] };
+  const invocation = { parameters: [{ name: 'tint', value: tint }], referenceBindings: [] };
   const resolved = { ...invocation, targetRegionId: handle };
   const effectiveBytes = new Uint8Array([0, 0, 0, 255, 0, 0, 0, 0]);
   const sourceSha256 = await sha256Bytes(sourceBytes);
-  const receipt = { schema: 'general-image-method-region-preparation-v1' as const, preparationId: `prep-${handle}`, taskId: 'task-1', intentEpoch: 0, methodContentDigest: method.contentDigest, originalInvocationDigest: await digestGeneralImageMethodInvocation(invocation), resolvedInvocationDigest: await digestGeneralImageMethodInvocation(resolved), sourceDigest: await digestGeneralImagePixels(source), sourceSha256, protectionDigest: null, effectiveMaskSha256: await sha256Bytes(effectiveBytes), model, targetRegionId: handle, completedOperations: 1 };
+  const receipt = { schema: 'general-image-method-region-preparation-v2' as const, proofRevision: 'sam-support-reuse-v1' as const, supportOrigin: 'computed' as const, originPreparationId: `prep-${handle}`, registryId: 'registry-1', supportKey: '0'.repeat(64), logicalOperations: 1, preparationId: `prep-${handle}`, taskId: 'task-1', intentEpoch: 0, methodContentDigest: method.contentDigest, originalInvocationDigest: await digestGeneralImageMethodInvocation(invocation), resolvedInvocationDigest: await digestGeneralImageMethodInvocation(resolved), sourceDigest: await digestGeneralImagePixels(source), sourceSha256, protectionDigest: null, effectiveMaskSha256: await sha256Bytes(effectiveBytes), model, targetRegionId: handle, completedOperations: 1 };
   const request: GeneralImageMethodRegionPreparationRequest = { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-1', intentEpoch: 0, source, protectionMask: null, method, invocation, invocationDigest: receipt.originalInvocationDigest };
+  receipt.supportKey = await digestGeneralImageMethodRegionPreparationSupportKey(request, receipt.registryId);
   const result: GeneralImageMethodRegionPreparationResult = { receipt, invocation: resolved, region: { id: handle, taskId: 'task-1', intentEpoch: 0, sourceAssetId: 'source', sourceSha256, maskSha256: await sha256Bytes(new Uint8Array([255, 0])), width: 2, height: 1, version: 1, bounds: { x: 0, y: 0, width: 1, height: 1 }, coverage: 0.5, parentIds: [], overlayPreviewId: null, provenance: 'model', modelId: model.modelId, checkpointSha256: model.checkpointSha256, score: 0.9, scoreKind: 'detector-confidence', alpha8Base64: btoa(String.fromCharCode(255, 0)) }, effectiveMask: { id: 'mask', name: 'Support', role: 'mask', ...encodeGeneralImagePixels(2, 1, effectiveBytes)! } };
-  const capability = { version: 'general-image-method-region-preparation-v1', ready: true, executionRevision: 'sam-text-region-preparation-v1', models: [model] };
+  const capability = { version: 'general-image-method-region-preparation-v2', ready: true, executionRevision: 'sam-text-region-preparation-v2', models: [model] };
   return { request, result, capability };
 }
 
@@ -58,6 +60,80 @@ describe('browser-verified method preparation', () => {
     const worker = { prepareMethodRegion: vi.fn(async () => { abort.abort(); return f.result; }) };
     expect(await prepareGeneralImageMethodRegion(worker, f.request, f.capability, abort.signal, () => true)).toBeNull();
     expect(await verifyGeneralImageMethodPreparation(f.request, f.result, f.capability, () => false)).toBeNull();
+  });
+
+  it('requires a privately observed same-worker computation before accepting zero-work reuse', async () => {
+    const first = await fixture();
+    const next = await fixture('region-1', 2);
+    const reused: GeneralImageMethodRegionPreparationResult = { ...next.result, receipt: { ...next.result.receipt, preparationId: 'prep-reused', originPreparationId: first.result.receipt.preparationId, supportOrigin: 'same-task-reuse', completedOperations: 0 } };
+    const abort = new AbortController();
+    const worker = { prepareMethodRegion: vi.fn().mockResolvedValueOnce(first.result).mockResolvedValueOnce(reused) };
+    expect(await verifyGeneralImageMethodPreparation(next.request, reused, next.capability, () => true)).toBeNull();
+    const computed = await prepareGeneralImageMethodRegion(worker, first.request, first.capability, abort.signal, () => true);
+    const prepared = await prepareGeneralImageMethodRegion(worker, next.request, next.capability, abort.signal, () => true);
+    expect(computed).not.toBeNull();
+    expect(prepared).not.toBeNull();
+    expect(prepared?.result.receipt.completedOperations).toBe(0);
+    expect(prepared?.result.receipt.logicalOperations).toBe(1);
+    expect(prepared?.summary).not.toHaveProperty('registryId');
+    expect(prepared).not.toBe(computed);
+  });
+
+  it('refuses origin claims across workers, task identities, epochs, signals and changed support', async () => {
+    for (const boundary of ['worker', 'task', 'epoch', 'signal', 'origin', 'registry', 'logical', 'source', 'support'] as const) {
+      const first = await fixture(); const next = await fixture('region-1', 2);
+      const abort = new AbortController();
+      const reused: GeneralImageMethodRegionPreparationResult = { ...next.result, receipt: { ...next.result.receipt, preparationId: 'prep-reused', originPreparationId: first.result.receipt.preparationId, supportOrigin: 'same-task-reuse', completedOperations: 0 } };
+      let request = next.request;
+      let result = reused;
+      if (boundary === 'task') { request = { ...request, taskId: 'other-task' }; result = { ...result, receipt: { ...result.receipt, taskId: request.taskId }, region: { ...result.region, taskId: request.taskId } }; }
+      if (boundary === 'epoch') { request = { ...request, intentEpoch: 1 }; result = { ...result, receipt: { ...result.receipt, intentEpoch: 1 }, region: { ...result.region, intentEpoch: 1 } }; }
+      if (boundary === 'source') request = { ...request, source: { ...request.source, id: 'other-source' } };
+      if (boundary === 'origin') result = { ...result, receipt: { ...result.receipt, originPreparationId: 'unobserved' } };
+      if (boundary === 'registry') result = { ...result, receipt: { ...result.receipt, registryId: 'other-registry' } };
+      if (boundary === 'logical') result = { ...result, receipt: { ...result.receipt, logicalOperations: 2 } };
+      if (boundary === 'support') result = { ...result, region: { ...result.region, version: 2 } };
+      result = { ...result, receipt: { ...result.receipt, supportKey: await digestGeneralImageMethodRegionPreparationSupportKey(request, result.receipt.registryId) } };
+      const worker = { prepareMethodRegion: vi.fn().mockResolvedValueOnce(first.result).mockResolvedValueOnce(result) };
+      expect(await prepareGeneralImageMethodRegion(worker, first.request, first.capability, abort.signal, () => true)).not.toBeNull();
+      const targetWorker = boundary === 'worker' ? { prepareMethodRegion: vi.fn().mockResolvedValue(result) } : worker;
+      expect(await prepareGeneralImageMethodRegion(targetWorker, request, next.capability, boundary === 'signal' ? new AbortController().signal : abort.signal, () => true)).toBeNull();
+    }
+  });
+
+  it('refuses reuse of the original invocation and false actual-operation claims', async () => {
+    for (const completedOperations of [0, 1]) {
+      const first = await fixture(); const abort = new AbortController();
+      const reused = { ...first.result, receipt: { ...first.result.receipt, preparationId: 'prep-reused', supportOrigin: 'same-task-reuse', completedOperations } };
+      const worker = { prepareMethodRegion: vi.fn().mockResolvedValueOnce(first.result).mockResolvedValueOnce(reused) };
+      expect(await prepareGeneralImageMethodRegion(worker, first.request, first.capability, abort.signal, () => true)).not.toBeNull();
+      expect(await prepareGeneralImageMethodRegion(worker, first.request, first.capability, abort.signal, () => true)).toBeNull();
+    }
+  });
+
+  it('rejects repeated preparation IDs and retires uncertain lineage without resetting its history', async () => {
+    const first = await fixture(); const next = await fixture('region-1', 2); const third = await fixture('region-1', 3);
+    const abort = new AbortController();
+    const reused: GeneralImageMethodRegionPreparationResult = { ...next.result, receipt: { ...next.result.receipt, preparationId: 'prep-reused', originPreparationId: first.result.receipt.preparationId, supportOrigin: 'same-task-reuse', completedOperations: 0 } };
+    const replay: GeneralImageMethodRegionPreparationResult = { ...third.result, receipt: { ...third.result.receipt, preparationId: reused.receipt.preparationId, originPreparationId: first.result.receipt.preparationId, supportOrigin: 'same-task-reuse', completedOperations: 0 } };
+    const worker = { prepareMethodRegion: vi.fn().mockResolvedValueOnce(first.result).mockResolvedValueOnce(reused).mockResolvedValueOnce(replay).mockResolvedValueOnce(first.result) };
+    expect(await prepareGeneralImageMethodRegion(worker, first.request, first.capability, abort.signal, () => true)).not.toBeNull();
+    expect(await prepareGeneralImageMethodRegion(worker, next.request, next.capability, abort.signal, () => true)).not.toBeNull();
+    expect(await prepareGeneralImageMethodRegion(worker, third.request, third.capability, abort.signal, () => true)).toBeNull();
+    expect(await prepareGeneralImageMethodRegion(worker, first.request, first.capability, abort.signal, () => true)).toBeNull();
+    expect(worker.prepareMethodRegion).toHaveBeenCalledTimes(3);
+  });
+
+  it('bounds concurrent preparation callers before the first request digest awaits', async () => {
+    const first = await fixture(); const abort = new AbortController();
+    let finish: ((value: GeneralImageMethodRegionPreparationResult) => void) | undefined;
+    const response = new Promise<GeneralImageMethodRegionPreparationResult>(resolve => { finish = resolve; });
+    const worker = { prepareMethodRegion: vi.fn(() => response) };
+    const pending = prepareGeneralImageMethodRegion(worker, first.request, first.capability, abort.signal, () => true);
+    expect(await prepareGeneralImageMethodRegion(worker, first.request, first.capability, abort.signal, () => true)).toBeNull();
+    finish!(first.result);
+    expect(await pending).not.toBeNull();
+    expect(worker.prepareMethodRegion).toHaveBeenCalledTimes(1);
   });
 
   it('requires fresh verified preparation for V3 trials and suppresses failed inputs across handle changes', async () => {

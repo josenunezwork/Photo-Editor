@@ -1,9 +1,9 @@
 import type { GeneralImageAsset, GeneralImagePixels } from '@/lib/automation/generalImage/types';
-import { sha256Bytes } from '@/lib/automation/core/digest';
+import { sha256Bytes, sha256Text } from '@/lib/automation/core/digest';
 import { digestGeneralImagePixels } from '@/lib/automation/generalImage/pixelDigest';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
-import { digestGeneralImageMethodInvocation, validateGeneralImageMethodPreparationInvocation } from '@/lib/automation/generalImage/methodProtocol';
-import { verifyGeneralImageMethodRegionPreparationRequest, parseGeneralImageMethodRegionPreparationRequest, parseGeneralImageMethodRegionPreparationResult, parseGeneralImageMethodRegionPreparationCapability, summarizeGeneralImageMethodRegionPreparation, issueGeneralImageMethodRegionPreparationSummary } from '@/lib/automation/generalImage/methodRegionPreparationProtocol';
+import { digestGeneralImageMethodInvocation, renderGeneralImageMethodRegionQuery, validateGeneralImageMethodPreparationInvocation } from '@/lib/automation/generalImage/methodProtocol';
+import { digestGeneralImageMethodRegionPreparationSupportKey, verifyGeneralImageMethodRegionPreparationRequest, parseGeneralImageMethodRegionPreparationRequest, parseGeneralImageMethodRegionPreparationResult, parseGeneralImageMethodRegionPreparationCapability, summarizeGeneralImageMethodRegionPreparation, issueGeneralImageMethodRegionPreparationSummary } from '@/lib/automation/generalImage/methodRegionPreparationProtocol';
 import type { GeneralImageMethodRegionPreparationRequest, GeneralImageMethodRegionPreparationResult, GeneralImageMethodRegionPreparationSummary } from '@/lib/automation/generalImage/methodRegionPreparationTypes';
 import { verifiedGeneralImageRegion } from '@/lib/automation/generalImage/regionMeasurement';
 
@@ -13,6 +13,24 @@ export interface VerifiedGeneralImageMethodPreparation {
   readonly summary: GeneralImageMethodRegionPreparationSummary;
 }
 const issued = new WeakSet<object>();
+interface ObservedSupport {
+  readonly preparationId: string;
+  readonly invocationDigest: string;
+  readonly fingerprint: string;
+}
+interface PreparationLineage {
+  readonly taskId: string;
+  readonly intentEpoch: number;
+  readonly signal: AbortSignal;
+  readonly capability: string;
+  readonly onAbort: () => void;
+  readonly supports: Map<string, ObservedSupport>;
+  readonly preparationIds: Set<string>;
+  busy: boolean;
+  closed: boolean;
+}
+// Only current worker observations establish origin lineage; stored summaries never enter this map.
+const observed = new WeakMap<object, PreparationLineage>();
 function freeze<T>(value: T): T {
   if (value && typeof value === 'object' && !Object.isFrozen(value)) { Object.values(value).forEach(freeze); Object.freeze(value); }
   return value;
@@ -20,6 +38,10 @@ function freeze<T>(value: T): T {
 
 /** Only independently checked source-bound preparation can enter a browser method trial. */
 export async function verifyGeneralImageMethodPreparation(requestValue: unknown, resultValue: unknown, capabilityValue: unknown, stillCurrent: () => boolean): Promise<VerifiedGeneralImageMethodPreparation | null> {
+  return verifyPreparation(requestValue, resultValue, capabilityValue, stillCurrent);
+}
+
+async function verifyPreparation(requestValue: unknown, resultValue: unknown, capabilityValue: unknown, stillCurrent: () => boolean, lineage?: PreparationLineage): Promise<VerifiedGeneralImageMethodPreparation | null> {
   const request = parseGeneralImageMethodRegionPreparationRequest(requestValue);
   const result = parseGeneralImageMethodRegionPreparationResult(resultValue);
   const capability = parseGeneralImageMethodRegionPreparationCapability(capabilityValue);
@@ -28,17 +50,21 @@ export async function verifyGeneralImageMethodPreparation(requestValue: unknown,
   const recipe = request.method.definition.regionPreparation;
   if (!recipe || !validateGeneralImageMethodPreparationInvocation(request.method.definition, request.invocation, [request.source]) || !capability.models.some(model => JSON.stringify(model) === JSON.stringify(recipe.model))) return null;
   const { receipt, region, effectiveMask, invocation } = result;
+  if (lineage && (lineage.preparationIds.size >= 8 || lineage.preparationIds.has(receipt.preparationId))) return null;
   const minimumOperations = recipe.target === 'outside' ? 2 : 1;
   const maximumOperations = minimumOperations + (recipe.matches === 'all-complete' ? 1 : 0);
-  if (receipt.completedOperations < minimumOperations || receipt.completedOperations > maximumOperations) return null;
+  if (receipt.proofRevision !== 'sam-support-reuse-v1' || receipt.logicalOperations < minimumOperations || receipt.logicalOperations > maximumOperations) return null;
+  if (receipt.supportOrigin === 'computed'
+    ? receipt.completedOperations !== receipt.logicalOperations || receipt.originPreparationId !== receipt.preparationId
+    : receipt.completedOperations !== 0 || receipt.originPreparationId === receipt.preparationId || !lineage || !!request.collectionBinding || !!request.cohortBinding) return null;
   const source = decodeGeneralImagePixels(request.source), protection = request.protectionMask === null ? null : decodeGeneralImagePixels(request.protectionMask), effective = decodeGeneralImagePixels(effectiveMask);
   if (!source || !effective || (request.protectionMask !== null && !protection) || effectiveMask.role !== 'mask' || effectiveMask.width !== request.source.width || effectiveMask.height !== request.source.height) return null;
   const verifiedRegion = await verifiedGeneralImageRegion(region, request.source);
-  if (!stillCurrent() || !verifiedRegion) return null;
-  const [sourceDigest, sourceSha256, protectionDigest, effectiveMaskSha256, originalInvocationDigest, resolvedInvocationDigest] = await Promise.all([
-    digestGeneralImagePixels(request.source), sha256Bytes(source), protection ? sha256Bytes(protection) : Promise.resolve(null), sha256Bytes(effective), digestGeneralImageMethodInvocation(request.invocation), digestGeneralImageMethodInvocation(invocation),
+  if (!stillCurrent() || !verifiedRegion || region.sourceAssetId !== request.source.id || region.width !== request.source.width || region.height !== request.source.height) return null;
+  const [sourceDigest, sourceSha256, protectionDigest, effectiveMaskSha256, originalInvocationDigest, resolvedInvocationDigest, supportKey] = await Promise.all([
+    digestGeneralImagePixels(request.source), sha256Bytes(source), protection ? sha256Bytes(protection) : Promise.resolve(null), sha256Bytes(effective), digestGeneralImageMethodInvocation(request.invocation), digestGeneralImageMethodInvocation(invocation), digestGeneralImageMethodRegionPreparationSupportKey(request, receipt.registryId),
   ]);
-  if (!stillCurrent()) return null;
+  if (!stillCurrent() || supportKey !== receipt.supportKey) return null;
   if (receipt.taskId !== request.taskId || receipt.intentEpoch !== request.intentEpoch || receipt.methodContentDigest !== request.method.contentDigest || receipt.originalInvocationDigest !== request.invocationDigest || receipt.originalInvocationDigest !== originalInvocationDigest || receipt.resolvedInvocationDigest !== resolvedInvocationDigest || receipt.sourceDigest !== sourceDigest || receipt.sourceSha256 !== sourceSha256 || receipt.protectionDigest !== protectionDigest || receipt.effectiveMaskSha256 !== effectiveMaskSha256 || JSON.stringify(receipt.model) !== JSON.stringify(recipe.model) || receipt.targetRegionId !== region.id || invocation.targetRegionId !== region.id || region.taskId !== request.taskId || region.intentEpoch !== request.intentEpoch || JSON.stringify({ ...invocation, targetRegionId: undefined }) !== JSON.stringify({ ...request.invocation, targetRegionId: undefined })) return null;
   let nonempty = false;
   for (let pixel = 0; pixel < verifiedRegion.alpha.length; pixel += 1) {
@@ -48,10 +74,27 @@ export async function verifyGeneralImageMethodPreparation(requestValue: unknown,
     if (expected !== 0) nonempty = true;
   }
   if (!nonempty || !stillCurrent()) return null;
+  const fingerprint = await sha256Text(JSON.stringify({
+    supportKey, regionId: region.id, version: region.version, regionMask: region.maskSha256,
+    effectiveMaskSha256, logicalOperations: receipt.logicalOperations,
+    query: renderGeneralImageMethodRegionQuery(request.method.definition, request.invocation),
+  }));
+  if (!stillCurrent()) return null;
+  const origin = lineage?.supports.get(supportKey);
+  if (receipt.supportOrigin === 'same-task-reuse' && (!origin || origin.preparationId !== receipt.originPreparationId || origin.invocationDigest === originalInvocationDigest || origin.fingerprint !== fingerprint)) return null;
   const summary = issueGeneralImageMethodRegionPreparationSummary(summarizeGeneralImageMethodRegionPreparation(receipt));
   if (!summary) return null;
   const token = freeze({ request, result, summary });
   issued.add(token);
+  lineage?.preparationIds.add(receipt.preparationId);
+  if (lineage && receipt.supportOrigin === 'computed') {
+    lineage.supports.delete(supportKey);
+    lineage.supports.set(supportKey, { preparationId: receipt.preparationId, invocationDigest: originalInvocationDigest, fingerprint });
+    while (lineage.supports.size > 4) lineage.supports.delete(lineage.supports.keys().next().value!);
+  } else if (lineage && origin) {
+    lineage.supports.delete(supportKey);
+    lineage.supports.set(supportKey, origin);
+  }
   return token;
 }
 
@@ -67,17 +110,41 @@ export async function prepareGeneralImageMethodRegion(
   signal: AbortSignal,
   stillCurrent: () => boolean,
 ): Promise<VerifiedGeneralImageMethodPreparation | null> {
+  const invalidate = () => {
+    const previous = observed.get(worker);
+    if (previous) { previous.signal.removeEventListener('abort', previous.onAbort); previous.supports.clear(); previous.preparationIds.clear(); }
+    observed.delete(worker);
+  };
+  const retire = () => { const previous = observed.get(worker); if (previous) { previous.closed = true; previous.supports.clear(); } };
   const request = parseGeneralImageMethodRegionPreparationRequest(requestValue);
-  if (!request || !worker.prepareMethodRegion || signal.aborted || !stillCurrent()) return null;
+  if (!request || !worker.prepareMethodRegion || signal.aborted || !stillCurrent()) { retire(); return null; }
   freeze(request);
   const ready = parseGeneralImageMethodRegionPreparationCapability(capability);
   const recipe = request.method.definition.regionPreparation;
-  if (!ready?.ready || !recipe || !ready.models.some(model => JSON.stringify(model) === JSON.stringify(recipe.model)) || !await verifyGeneralImageMethodRegionPreparationRequest(request) || signal.aborted || !stillCurrent()) return null;
+  if (!ready?.ready || !recipe || !ready.models.some(model => JSON.stringify(model) === JSON.stringify(recipe.model))) { retire(); return null; }
+  const capabilityIdentity = JSON.stringify(ready);
+  let lineage = observed.get(worker);
+  if (lineage?.busy) return null;
+  if (!lineage || lineage.taskId !== request.taskId || lineage.intentEpoch !== request.intentEpoch || lineage.signal !== signal) {
+    invalidate();
+    lineage = { taskId: request.taskId, intentEpoch: request.intentEpoch, signal, capability: capabilityIdentity, supports: new Map(), preparationIds: new Set(), busy: false, closed: false, onAbort: () => { if (observed.get(worker) === currentLineage) invalidate(); } };
+    observed.set(worker, lineage);
+    const currentLineage = lineage;
+    signal.addEventListener('abort', currentLineage.onAbort, { once: true });
+  }
+  if (lineage.closed || lineage.capability !== capabilityIdentity) { retire(); return null; }
+  const currentLineage = lineage;
+  const current = () => !signal.aborted && stillCurrent() && observed.get(worker) === currentLineage && !currentLineage.closed;
+  currentLineage.busy = true;
   try {
+    if (!await verifyGeneralImageMethodRegionPreparationRequest(request) || !current()) { retire(); return null; }
     const result = await worker.prepareMethodRegion(request, signal);
-    if (signal.aborted || !stillCurrent()) return null;
-    return await verifyGeneralImageMethodPreparation(request, result, capability, () => !signal.aborted && stillCurrent());
-  } catch { return null; }
+    if (!current()) { retire(); return null; }
+    const verified = await verifyPreparation(request, result, capability, current, currentLineage);
+    if (!verified || !current()) { retire(); return null; }
+    return verified;
+  } catch { retire(); return null; }
+  finally { currentLineage.busy = false; }
 }
 
 /** The support overlay displays the final permitted mask without changing its worker-issued region. */
