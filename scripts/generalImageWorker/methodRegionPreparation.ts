@@ -85,7 +85,7 @@ export class GeneralImageMethodRegionPreparations {
     if (!registryId) { registryId = `registry_${randomBytes(16).toString('hex')}`; this.registryIds.set(host.registry, registryId); }
     const supportKey = await digestGeneralImageMethodRegionPreparationSupportKey(request, registryId);
     if (!active()) return null;
-    const memo = host.reserveReusedOperations ? this.supportMemo.get(supportKey) : undefined;
+    const memo = host.reserveReusedOperations && !request.collectionBinding && !request.cohortBinding ? this.supportMemo.get(supportKey) : undefined;
     if (memo) {
       const reference = host.registry.reference(memo.region.id);
       const raw = host.registry.getRawMask(memo.region.id);
