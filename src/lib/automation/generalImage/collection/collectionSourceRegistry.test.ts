@@ -134,3 +134,27 @@ describe('collection source registry', () => {
     await expect(registry.stage(input.memberId, descriptor, current)).rejects.toMatchObject({ name: 'CollectionSourceRequiredError' });
   });
 });
+
+// Sample reads transfer only one current buffer, without issuing a PNG staging lease.
+describe('collection source sample reads', () => {
+  it('verifies original source identity and leaves clearing the transferred pixels to its consumer', async () => {
+    const registry = new CollectionSourceRegistry(); const descriptor = await admitted(registry, source());
+    const pixels = await registry.readSamplePixels(descriptor, current);
+    expect(pixels).toEqual(rgba);
+    pixels.fill(0);
+    const next = await registry.readSamplePixels(descriptor, current);
+    expect(next).toEqual(rgba);
+    next.fill(0);
+    const staged = await registry.stage(descriptor.memberId, descriptor, current);
+    await expect(registry.readSamplePixels(descriptor, current)).rejects.toThrow('collection-staging-limit');
+    staged.release();
+  });
+
+  it('refuses changed sample sources without silently substituting another member', async () => {
+    const registry = new CollectionSourceRegistry(); const first = source(); let file = first.file;
+    const descriptor = await admitted(registry, { ...first, read: async () => file });
+    file = source(1, new Uint8Array([1, 2, 3, 255, 4, 5, 6, 255])).file;
+    await expect(registry.readSamplePixels(descriptor, current)).rejects.toMatchObject({ name: 'CollectionSourceRequiredError' });
+    expect(registry.has(descriptor.memberId)).toBe(false);
+  });
+});

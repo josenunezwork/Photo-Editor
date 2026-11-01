@@ -66,10 +66,14 @@ export class CollectionSourceRegistry {
     let pixels: Awaited<ReturnType<typeof decodeCollectionSource>>;
     try { pixels = await decodeCollectionSource(snapshot, current); }
     catch (error) { assertCollectionSourceCurrent(current); throw new CollectionInspectionError(originalSha256, error instanceof CollectionSourceError ? error.reason : 'decode'); }
-    assertCollectionSourceCurrent(current);
-    const sourcePixelDigest = await sha256Bytes(pixels.data);
-    assertCollectionSourceCurrent(current);
-    return { identity: Object.freeze({ originalSha256, encodedBytes: bytes.byteLength, sourcePixelDigest, width: pixels.width, height: pixels.height, decodeRevision: COLLECTION_DECODE_REVISION }), pixels };
+    let transferred = false;
+    try {
+      assertCollectionSourceCurrent(current);
+      const sourcePixelDigest = await sha256Bytes(pixels.data);
+      assertCollectionSourceCurrent(current);
+      transferred = true;
+      return { identity: Object.freeze({ originalSha256, encodedBytes: bytes.byteLength, sourcePixelDigest, width: pixels.width, height: pixels.height, decodeRevision: COLLECTION_DECODE_REVISION }), pixels };
+    } finally { if (!transferred) pixels.data.fill(0); }
   }
 
   /** A complete inert census; unsuccessful and duplicate selections retain their host identities. */
@@ -150,6 +154,31 @@ export class CollectionSourceRegistry {
       if (combinedIds.size > 500) throw new Error('collection-source-count');
       for (const [id, source] of restored) this.#sources.set(id, source);
       return Object.freeze(descriptors.map(member => Object.freeze({ memberId: member.memberId, status: this.has(member.memberId) ? 'restored' as const : 'source-required' as const })));
+    });
+  }
+
+  /** Transfers one freshly verified straight-RGBA buffer; the sheet renderer clears it after its cell. */
+  async readSamplePixels(expected: CollectionSourceDescriptor, options: CollectionSourceCurrentness): Promise<Uint8Array> {
+    expected = Object.freeze({ ...expected, sourceIdentity: Object.freeze({ ...expected.sourceIdentity }) });
+    return this.#exclusive(options, async current => {
+      const source = this.#sources.get(expected.memberId);
+      if (!source || source.ordinal !== expected.ordinal) throw new CollectionSourceRequiredError(expected.memberId);
+      if (this.#stagedCount !== 0) throw new Error('collection-staging-limit');
+      let pixels: Uint8Array | null = null;
+      let transferred = false;
+      try {
+        const inspected = await this.#inspect(source, current);
+        pixels = inspected.pixels.data;
+        assertCollectionSourceCurrent(current);
+        if (!sameIdentity(inspected.identity, expected.sourceIdentity)) throw new CollectionSourceRequiredError(expected.memberId);
+        transferred = true;
+        return pixels;
+      } catch (error) {
+        assertCollectionSourceCurrent(current);
+        this.#sources.delete(expected.memberId);
+        if (error instanceof CollectionSourceRequiredError) throw error;
+        throw new CollectionSourceRequiredError(expected.memberId);
+      } finally { if (!transferred) pixels?.fill(0); }
     });
   }
 
