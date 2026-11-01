@@ -217,8 +217,8 @@ A separate native optimization may transfer SAM detection scores to CPU once
 before Python sorting, eliminating repeated scalar synchronization while retaining
 the exact census, order, thresholds and mask algorithm. Native output parity and
 measured speed remain deferred. Task-local support memoization is admitted by gia-sam-support-reuse.md with fresh
-execution proof and unchanged logical charges. Automatic parameter repair remains
-a design until its receipt/accounting scope is accepted.
+execution proof and unchanged logical charges. Collection-only numeric parameter repair is admitted by
+gia-collection-parameter-repair.md inside one live attempt and its initial hold.
 
 ## Implementation checkpoints and deferred external setup
 

@@ -78,6 +78,7 @@ organize related records and do not determine implementation status.
 | [`gia-representative-selection.md`](gia-representative-selection.md) | Closed contact-sheet selection of a representative under one existing set grant and allowance |
 | [`gia-collections.md`](gia-collections.md) | Streaming collection membership, durable shared allowance, bounded staging and explicit browser delivery |
 | [`gia-sam-support-reuse.md`](gia-sam-support-reuse.md) | Bounded same-task SAM support reuse with fresh execution receipts and unchanged logical allowances |
+| [`gia-collection-parameter-repair.md`](gia-collection-parameter-repair.md) | One optional numeric variant within a live collection attempt and its original aggregate allowance |
 | [`gia-jpeg-runner-qualification.md`](gia-jpeg-runner-qualification.md) | Exact-lock worker execution qualification with a retained baseline coverage refusal |
 | [`north-star-outcome-editor.md`](north-star-outcome-editor.md) | North star — the Outcome Editor |
 | [`north-star-one-agent-surface.md`](north-star-one-agent-surface.md) | North star — One Agent Surface (OAS): the ladder moves into the grant; one intake, four consent rungs, pauses inside the run (2026-09-16) |

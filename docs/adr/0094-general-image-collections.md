@@ -28,6 +28,7 @@ explicit continuation. The first eligible member is the canary in this slice;
 collection representative sampling is deferred. A preview sample cannot establish
 compatibility for unseen members. General planning, new method authoring, arbitrary repair, native
 compositions and reference-rich collections remain outside this first slice.
+The optional numeric-repair amendment below is the sole bounded repair extension.
 
 ## Source, storage and recovery
 
@@ -104,3 +105,20 @@ deletion races, interrupted delivery, low-alpha PNG fidelity and compatibility.
 Actual inspected results and browser-level delivery evidence remain distinct from
 schema or synthetic execution checks. No large-collection quality claim is made
 until those gates pass.
+
+## Optional bounded numeric repair — implementation pending
+
+The [numeric repair scope](../../.codex/gia-collection-parameter-repair.md) permits
+one explicitly opted-in parameter adjustment inside a live non-canary member
+attempt for a source-only V1/V2 Python method. The program and original source stay
+immutable. A conclusive negative visual review can lead to one routine proposal
+and one privately issued numeric variant, followed by fresh local and independent
+visual review. The initial parent-held capacity covers the entire possibility;
+no new attempt, ledger, deadline or post-failure grant is created.
+
+Original rejection and variant provenance remain inspectable metadata. Historical
+records cannot restore variant authority. Hard-check failure, uncertainty, Stop,
+expiry, canaries, V3 and image-service methods are excluded from this first slice.
+The worker retains all original charges, and final publication/delivery still
+requires the exact accepted result. No visual improvement is established until
+separate qualification and inspected live evidence.
