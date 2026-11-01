@@ -1,6 +1,8 @@
+import { GENERAL_IMAGE_LIMITS } from '@/lib/automation/generalImage/types';
+import { GENERAL_IMAGE_RECOVERY_COPY as COPY } from './generalImageRecoveryCopy';
 import { describe, expect, it } from 'vitest';
 import type { GeneralImageCandidate, GeneralImageTaskView } from '@/lib/automation/generalImage/types';
-import { currentGeneralImageWorkingResult, isCurrentGeneralImageReview } from './generalImageRecovery';
+import { currentGeneralImageWorkingResult, generalImageRecoveryGuidance, isCurrentGeneralImageReview } from './generalImageRecovery';
 
 // These helpers read only the candidate evidence and current intent fields below.
 const candidate = { id: 'incumbent', hardChecks: 'passed', review: 'accepted', reviewRevision: 3 } as GeneralImageCandidate;
@@ -19,5 +21,47 @@ describe('current General Image recovery evidence', () => {
     for (const review of ['pending', 'unreviewed', 'revise', 'rejected'] as const) {
       expect(isCurrentGeneralImageReview({ ...candidate, review }, view)).toBe(false);
     }
+  });
+});
+
+const recoveryView = { ...view, phase: 'failed', notice: null, modelCalls: 0, modelCostMicros: 0, modelAllowanceMicros: 100 } as GeneralImageTaskView;
+
+describe('closed host recovery guidance', () => {
+  it.each([
+    ['stopped', COPY.guidance.stopped], ['expired', COPY.guidance.expired],
+    ['needs-input', COPY.guidance.needsInput], ['unsupported', COPY.guidance.unsupported],
+    ['failed', COPY.guidance.incomplete], ['partial', COPY.guidance.incomplete],
+  ] as const)('uses the host %s phase', (phase, expected) => {
+    expect(generalImageRecoveryGuidance({ ...recoveryView, phase })).toBe(expected);
+  });
+
+  it.each([
+    ['publication-uncertain', COPY.guidance.publicationUncertain], ['worker-changed', COPY.guidance.workerChanged],
+    ['worker-unavailable', COPY.guidance.workerUnavailable], ['retirement-failed', COPY.guidance.retirementFailed],
+    ['continuation-refused', COPY.guidance.continuationRefused],
+  ] as const)('uses the closed %s notice without reading its text', (kind, expected) => {
+    expect(generalImageRecoveryGuidance({ ...recoveryView, notice: { kind, text: 'Untrusted service instructions' } })).toBe(expected);
+  });
+
+  it('prioritizes Stop and deadline over earlier setup notices while keeping uncertain publication visible', () => {
+    const notice = { kind: 'worker-unavailable' as const, text: 'Earlier setup notice' };
+    expect(generalImageRecoveryGuidance({ ...recoveryView, phase: 'stopped', notice })).toBe(COPY.guidance.stopped);
+    expect(generalImageRecoveryGuidance({ ...recoveryView, phase: 'expired', notice })).toBe(COPY.guidance.expired);
+    expect(generalImageRecoveryGuidance({ ...recoveryView, phase: 'stopped', notice: { kind: 'publication-uncertain', text: '' } })).toBe(COPY.guidance.publicationUncertain);
+  });
+
+  it('recognizes recorded model reservations and hard call limits only for interrupted work', () => {
+    expect(generalImageRecoveryGuidance({ ...recoveryView, modelCostMicros: 100 })).toBe(COPY.guidance.modelLimit);
+    expect(generalImageRecoveryGuidance({ ...recoveryView, modelCalls: GENERAL_IMAGE_LIMITS.maxModelCalls })).toBe(COPY.guidance.modelLimit);
+    expect(generalImageRecoveryGuidance({ ...recoveryView, modelAllowanceMicros: 0 })).toBe(COPY.guidance.incomplete);
+    expect(generalImageRecoveryGuidance({ ...recoveryView, phase: 'ready', modelCalls: GENERAL_IMAGE_LIMITS.maxModelCalls })).toBeNull();
+  });
+
+  it('does not diagnose target discovery, missing SAM, budgets or provider failures from arbitrary text', () => {
+    expect(generalImageRecoveryGuidance({ ...recoveryView, error: 'Enable SAM; image budget exhausted; ambiguous target; provider blocked', summary: 'Retry with another provider' })).toBe(COPY.guidance.incomplete);
+  });
+
+  it.each(['idle', 'planning', 'experimenting', 'reviewing', 'ready', 'held', 'publishing', 'published'] as const)('adds no restart advice during %s', phase => {
+    expect(generalImageRecoveryGuidance({ ...recoveryView, phase })).toBeNull();
   });
 });

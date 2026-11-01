@@ -1,3 +1,5 @@
+import { GENERAL_IMAGE_LIMITS } from '@/lib/automation/generalImage/types';
+import { GENERAL_IMAGE_RECOVERY_COPY as COPY } from './generalImageRecoveryCopy';
 import type { GeneralImageCandidate, GeneralImageTaskView } from '@/lib/automation/generalImage/types';
 
 export function isCurrentGeneralImageReview(candidate: GeneralImageCandidate, view: GeneralImageTaskView): boolean {
@@ -16,4 +18,25 @@ export function hasEarlierGeneralImageCritique(candidate: GeneralImageCandidate,
 
 export function hasUnmetGeneralImageRequirements(view: GeneralImageTaskView): boolean {
   return view.unmet.length > 0 || view.requirements.some(requirement => requirement.status === 'open' || requirement.status === 'declined');
+}
+
+/** Only closed host state selects advice; free-text errors and model summaries cannot diagnose recovery. */
+export function generalImageRecoveryGuidance(view: GeneralImageTaskView): string | null {
+  const guidance = COPY.guidance;
+  if (view.notice?.kind === 'publication-uncertain') return guidance.publicationUncertain;
+  if (view.phase === 'stopped') return guidance.stopped;
+  if (view.phase === 'expired') return guidance.expired;
+  if (view.notice) {
+    switch (view.notice.kind) {
+      case 'worker-changed': return guidance.workerChanged;
+      case 'worker-unavailable': return guidance.workerUnavailable;
+      case 'retirement-failed': return guidance.retirementFailed;
+      case 'continuation-refused': return guidance.continuationRefused;
+    }
+  }
+  if (view.phase === 'needs-input') return guidance.needsInput;
+  if (view.phase !== 'failed' && view.phase !== 'partial' && view.phase !== 'unsupported') return null;
+  if (view.modelCalls >= GENERAL_IMAGE_LIMITS.maxModelCalls
+    || (view.modelAllowanceMicros > 0 && view.modelCostMicros >= view.modelAllowanceMicros)) return guidance.modelLimit;
+  return view.phase === 'unsupported' ? guidance.unsupported : guidance.incomplete;
 }

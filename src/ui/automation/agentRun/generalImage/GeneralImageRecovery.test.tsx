@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { GeneralImageCandidate, GeneralImageTaskView } from '@/lib/automation/generalImage/types';
 import { GeneralImageRecovery, GeneralImageRequestContext } from './GeneralImageRecovery';
@@ -45,4 +45,23 @@ describe('General Image recovery evidence presentation', () => {
     expect(screen.getByRole('button', { name: COPY.viewWorking })).toBeTruthy();
     expect(screen.queryByText(COPY.earlierDirectionReview)).toBeNull();
   });
+  it('presents a safe blocker and actionable host guidance without forwarding raw errors', () => {
+    render(<GeneralImageRecovery view={{ ...view, phase: 'failed', notice: null, error: 'RAW_PROVIDER_ERROR_SENTINEL' }} selected={candidate} error="RAW_UI_ERROR_SENTINEL" onSelect={vi.fn()} />);
+    expect(screen.getByText(COPY.safeError)).toBeTruthy();
+    expect(screen.getByRole('heading', { name: COPY.nextStep })).toBeTruthy();
+    expect(screen.getByText(COPY.guidance.incomplete)).toBeTruthy();
+    expect(screen.queryByText('RAW_PROVIDER_ERROR_SENTINEL')).toBeNull();
+    expect(screen.queryByText('RAW_UI_ERROR_SENTINEL')).toBeNull();
+    expect(screen.getByText(candidate.reviewSummary)).toBeTruthy();
+  });
+
+  it('keeps incumbent inspection as an explicit selection while a task is stopped', () => {
+    const onSelect = vi.fn();
+    render(<GeneralImageRecovery view={{ ...view, phase: 'stopped', notice: null }} selected={candidate} error={null} onSelect={onSelect} />);
+    expect(screen.getByText(COPY.guidance.stopped)).toBeTruthy();
+    expect(onSelect).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: COPY.viewWorking }));
+    expect(onSelect).toHaveBeenCalledExactlyOnceWith(candidate.id);
+  });
+
 });
