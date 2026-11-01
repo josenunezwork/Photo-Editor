@@ -1,3 +1,5 @@
+import { observedGeneralImageModelCost } from './modelObservedCost';
+import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
 import { summarizeGeneralImageCollectionRepairVariant } from '@/lib/automation/generalImage/collection/collectionRepairProtocol';
 import { describe, expect, it, vi } from 'vitest';
 import { sha256Bytes } from '@/lib/automation/core/digest';
@@ -46,6 +48,17 @@ async function acceptedCanary(f:Awaited<ReturnType<typeof fixture>>) {
   return{child,binding,result,settled,continueInput:{...f.parent,canaryMemberId:binding.memberId,canaryAttemptId:binding.attemptId,candidatePixelDigest,reviewReceiptId}};
 }
 describe('durable collection broker',()=>{
+  it.each(['input','output'] as const)('retains known %s-token overage in durable parent accounting and stops child authority',async limit=>{
+    const f=await fixture(),admitted=(await f.broker.admitItem(f.item(0),f.signal))!,child=admitted.child;
+    const reservation=(await f.broker.reserve(child,'model',20,f.signal))!;
+    const identity={taskId:child.taskId,intentEpoch:0,routing:{route:'expert-critic' as const,reason:'collection-canary' as const}};
+    const receipt={taskId:child.taskId,intentEpoch:0,policyId:f.policy.policyId,route:'expert-critic' as const,model:'expert',reservedMicros:20,usage:{inputTokens:limit==='input'?64001:10,outputTokens:limit==='output'?8193:10,cachedInputTokens:0,cacheWriteTokens:0,estimatedCostMicros:75}};
+    const error=new GeneralImageModelTurnError('provider-refused',receipt);
+    await f.broker.settle(reservation,observedGeneralImageModelCost(error.receipt,identity,f.policy,20));
+    const terminal=f.events.find(event=>event.kind==='terminal');expect(terminal?.kind==='terminal'&&terminal.retainedModelMicros).toBe(75);expect(f.broker.current(child)).toBe(false);
+    const result=await f.broker.settleItem({version:GENERAL_IMAGE_PROTOCOL,collectionBinding:child.binding,taskId:child.taskId,outcome:'unresolved',result:null,reason:null},f.signal);expect(result?.retained.modelMicros).toBe(75);expect(result?.conclusive).toBe(false);expect(await f.broker.admitItem(f.item(1),f.signal)).toBeNull();
+  });
+
   it('requires an actual expert canary and explicit continuation under one parent allowance',async()=>{
     const f=await fixture();expect(f.reserveCapacity).toHaveBeenCalledWith('collection-1',3);expect(await f.broker.admitItem(f.item(1),f.signal)).toBeNull();
     const canary=await acceptedCanary(f);expect(await f.broker.admitItem(f.item(1),f.signal)).toBeNull();

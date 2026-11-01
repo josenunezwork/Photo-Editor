@@ -1,3 +1,4 @@
+import { observedGeneralImageModelCost as observedModelCost } from './modelObservedCost';
 import { parseGeneralImageCollectionRepairProposeRequest, parseGeneralImageCollectionRepairExecuteRequest } from '@/lib/automation/generalImage/collection/collectionRepairProtocol';
 import { GENERAL_IMAGE_COLLECTION_REPAIR_SCHEMA, GENERAL_IMAGE_COLLECTION_REPAIR_LIMITS, type GeneralImageCollectionRepairBackend } from '@/lib/automation/generalImage/collection/collectionRepairTypes';
 import { NativeReadiness } from './nativeReadiness';
@@ -207,13 +208,6 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
     if (receipt.usage === null && receipt.reservedMicros !== ceiling) return null;
     if (receipt.usage && (receipt.usage.inputTokens > policy.maxInputTokens || receipt.usage.outputTokens > policy.maxOutputTokens)) return null;
     return receipt;
-  };
-  const observedModelCost=(raw:unknown,request:Pick<GeneralImageModelRequest,'taskId'|'intentEpoch'|'routing'>,policy:GeneralImageModelRoutingPolicy,ceiling:number):number=>{
-    const record=readExactDataRecord(raw,{required:['taskId','intentEpoch','policyId','route','model','reservedMicros','usage']});
-    const usage=record?readExactDataRecord(record.usage,{required:['inputTokens','outputTokens','cachedInputTokens','cacheWriteTokens','estimatedCostMicros']}):null;
-    if(!record||!usage||record.reservedMicros!==ceiling||typeof usage.estimatedCostMicros!=='number'||!Number.isSafeInteger(usage.estimatedCostMicros)||usage.estimatedCostMicros<0||usage.estimatedCostMicros>100_000_000)return ceiling;
-    const receipt=parseGeneralImageModelReceipt({...record,reservedMicros:Math.max(ceiling,usage.estimatedCostMicros)});
-    return receipt?.usage&&receipt.taskId===request.taskId&&receipt.intentEpoch===request.intentEpoch&&receipt.policyId===policy.policyId&&receipt.route===request.routing.route&&receipt.model===policy[request.routing.route].model?Math.max(ceiling,receipt.usage.estimatedCostMicros):ceiling;
   };
   const liveGrant = (id: string): TaskGrant | null => {
     const grant = grants.get(id);
