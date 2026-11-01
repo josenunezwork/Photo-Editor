@@ -1,0 +1,133 @@
+import { describe, expect, it } from 'vitest';
+import { sha256Bytes } from '@/lib/automation/core/digest';
+import { digestGeneralImageMethodDefinition, digestGeneralImageMethodInvocation } from '@/lib/automation/generalImage/methodProtocol';
+import type { GeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodTypes';
+import { encodeRgba8Png } from '@/lib/export/pngWriter';
+import { decodeRgba8Png } from '@/lib/image/pngDecoder';
+import { collectionSpoolKey } from '@/lib/library/imageCollectionSchema';
+import { GENERAL_IMAGE_TEST_POLICY } from '@/test/generalImageModelFixture';
+import { digestGeneralImageCollectionManifest, digestGeneralImageCollectionVisualRequirements } from './collectionProtocol';
+import { createCollectionReadPorts } from './collectionReadPorts';
+import type { CollectionStoreInternals, CollectionStoreState } from './collectionStoreInternals';
+import type { GeneralImageCollectionManifest, GeneralImageCollectionResultIdentity } from './collectionTypes';
+import type { StoredCollectionHeader, StoredCollectionItem } from './collectionStoredRecords';
+
+const hash = (n: number) => n.toString(16).padStart(64, '0');
+const pixels = new Uint8Array([255, 120, 3, 1, 111, 99, 88, 0]);
+const candidate = new Uint8Array([80, 140, 250, 1, 44, 55, 66, 0]);
+const png = (bytes: Uint8Array) => new Blob([Uint8Array.from(bytes).buffer], { type: 'image/png' });
+function deferred() { let resolve!: () => void; const promise = new Promise<void>(done => { resolve = done; }); return { promise, resolve }; }
+async function fixture(prepared = false) {
+  const sourceBytes = encodeRgba8Png({ width: 2, height: 1, data: pixels });
+  const resultBytes = encodeRgba8Png({ width: 2, height: 1, data: candidate });
+  const model = { modelId: 'sam', checkpointSha256: hash(9), executionRevision: 'native-v1' };
+  const base = { name: 'Tint', purpose: 'Tint the photo', appliesWhen: 'A photo is present', excludes: '', guidance: '',
+    parameters: [], referenceSlots: [], artifact: { kind: 'python' as const, program: 'def edit(images, context): pass' } };
+  const definition: GeneralImageMethodDefinition = prepared ? { ...base, schema: 'general-image-method-v3', referenceSlots: [] as const, regionPreparation: {
+    kind: 'sam-text', model, queryParts: [{ kind: 'literal', text: 'truck' }], matches: 'exactly-one', target: 'inside' } }
+    : { ...base, schema: 'general-image-method-v1' };
+  const invocation = { parameters: [], referenceBindings: [] };
+  const invocationDigest = await digestGeneralImageMethodInvocation(invocation);
+  const source = { originalSha256: await sha256Bytes(sourceBytes), sourcePixelDigest: await sha256Bytes(pixels),
+    width: 2, height: 1, encodedBytes: sourceBytes.length, decodeRevision: 'general-image-raster-decode-v1' as const };
+  const manifest: GeneralImageCollectionManifest = { schema: 'general-image-collection-v1', collectionId: 'collection',
+    members: [{ memberId: 'member', index: 0, kind: 'image', source, invocation, invocationDigest }],
+    method: { methodId: 'method', version: 1, contentDigest: await digestGeneralImageMethodDefinition(definition), parentDigest: null,
+      definition, provenance: { model: 'test', route: 'repair' } }, goal: 'Tint the photo', visualRequirements: [{ id: 'req', text: 'Visible tint' }],
+    sharePreviews: true, shareImageService: false, imageService: null, serviceContextDigest: null, routingPolicy: GENERAL_IMAGE_TEST_POLICY,
+    budgets: { modelMicros: 1_000_000, imageMicros: 0, totalMicros: 1_000_000 }, canaryPolicy: { kind: 'first-eligible' } };
+  const manifestDigest = await digestGeneralImageCollectionManifest(manifest);
+  const preparation = prepared ? { methodContentDigest: manifest.method.contentDigest, originalInvocationDigest: invocationDigest,
+    resolvedInvocationDigest: hash(30), sourceDigest: source.sourcePixelDigest, sourceSha256: source.sourcePixelDigest,
+    protectionDigest: null, effectiveMaskSha256: hash(31), model, completedOperations: 2 } : undefined;
+  const result: GeneralImageCollectionResultIdentity = { collectionId: 'collection', memberId: 'member', attemptId: 'attempt', executionEpoch: 1,
+    manifestDigest, sourceOriginalSha256: source.originalSha256, sourcePixelDigest: source.sourcePixelDigest,
+    methodContentDigest: manifest.method.contentDigest, invocationDigest, candidatePixelDigest: await sha256Bytes(candidate),
+    candidatePngDigest: await sha256Bytes(resultBytes), visualRequirementsDigest: await digestGeneralImageCollectionVisualRequirements(manifest.visualRequirements),
+    reviewReceiptId: hash(40), ...(preparation ? { preparation, resolvedInvocationDigest: preparation.resolvedInvocationDigest } : {}) };
+  const retained = { modelMicros: 10, imageMicros: 0, totalMicros: 10 };
+  const fence = { projectId: 'project', projectIncarnation: 'incarnation', collectionId: 'collection', forgetEpoch: null,
+    eraseEpoch: null, collectionEpoch: 'epoch', generation: 1 };
+  const header: StoredCollectionHeader = { fence, revision: 1, manifest, manifestDigest, createdAt: 1, stopped: false,
+    parentReceipt: { collectionId: 'collection', manifestDigest, ledgerId: 'ledger', admissionId: 'parent', executionEpoch: 1,
+      ledgerRevision: 2, retained, authorizedMemberIds: ['member'], canaryMemberId: 'member', continued: false, stopped: false },
+    retainedBudget: retained, ledgerRevision: 2, ownerLeaseEpoch: 'lease', metadataReservedBytes: 0, balanceRevision: 2 };
+  const item: StoredCollectionItem = { memberId: 'member', name: 'photo.png', index: 0, revision: 3, executionState: 'ready',
+    deliveryState: 'awaiting-destination', sourceRequired: false, attemptId: 'attempt', taskId: 'task', deadlineAt: 100,
+    reason: null, deliveryIntent: null, active: false, reservedBytes: 0, metadataHoldBytes: 0, budget: retained, admission: null,
+    terminal: { collectionBinding: { collectionId: 'collection', manifestDigest, admissionId: 'parent', executionEpoch: 1,
+      memberId: 'member', attemptId: 'attempt' }, ledgerId: 'ledger', ledgerRevision: 2, taskId: 'task', outcome: 'ready',
+      dispatch: 'dispatched', retained, conclusive: true, result }, attempts: [], deliveryHistory: [], leaseEpoch: null,
+    sourcePngDigest: await sha256Bytes(sourceBytes), previewPngDigest: null, overlayPngDigest: prepared ? await sha256Bytes(sourceBytes) : null,
+    ...(preparation ? { preparation } : {}) };
+  const spool = { id: collectionSpoolKey('project', 'collection', 'member'), storageVersion: 1 as const,
+    sourcePng: png(sourceBytes), resultPng: png(resultBytes), previewPng: null, overlayPng: prepared ? png(sourceBytes) : null };
+  const holder = { value: { header, items: [item], rows: { headers: [], items: [], sources: [], spool: [spool] } } as CollectionStoreState, current: true };
+  const ports: CollectionStoreInternals = { load: async () => holder.value, isCurrent: async () => holder.current,
+    mutate: async () => { throw new Error('Read ports do not mutate storage.'); } };
+  return { reads: createCollectionReadPorts(ports), holder, item, header, spool, sourceBytes, resultBytes,
+    input: { fence, memberId: 'member', expectedRevision: item.revision } };
+}
+
+describe('checked collection history readers', () => {
+  it('issues immutable canonical low-alpha source/result tokens and rejects copied or substituted objects', async () => {
+    const { reads, input, sourceBytes, resultBytes } = await fixture();
+    const source = (await reads.readSource(input))!; const result = (await reads.readResult(input))!;
+    expect(Object.isFrozen(source)).toBe(true); expect(Object.isFrozen(result.identity)).toBe(true);
+    expect(new Uint8Array(await source.png.arrayBuffer())).toEqual(sourceBytes);
+    expect(new Uint8Array(await result.png.arrayBuffer())).toEqual(resultBytes);
+    expect((await decodeRgba8Png(new Uint8Array(await result.png.arrayBuffer()))).data).toEqual(candidate);
+    expect(await reads.isSourceCurrent(source)).toBe(true); expect(await reads.isResultCurrent(result)).toBe(true);
+    expect(reads.isIssuedResult(result)).toBe(true); expect(reads.isIssuedResult({ ...result })).toBe(false);
+    expect(await reads.isSourceCurrent({ ...source })).toBe(false);
+    expect(await reads.isResultCurrent({ ...result, png: source.png })).toBe(false);
+  });
+
+  it('refuses changed source pixels, method/base invocation identities and non-accepted terminal receipts', async () => {
+    for (const change of ['source', 'invocation', 'method', 'terminal'] as const) {
+      const { reads, holder, item, spool, input } = await fixture();
+      const result = item.terminal!.result!;
+      const changed = change === 'terminal' ? { ...item, executionState: 'unresolved' as const } : change === 'source' ? item
+        : { ...item, terminal: { ...item.terminal!, result: { ...result, ...(change === 'invocation' ? { invocationDigest: hash(90) } : { methodContentDigest: hash(90) }) } } };
+      holder.value = { ...holder.value, items: [changed], rows: { ...holder.value.rows,
+        spool: [{ ...spool, ...(change === 'source' ? { resultPng: spool.sourcePng } : {}) }] } };
+      expect(await reads.readResult(input)).toBeNull();
+    }
+  });
+
+  it('rejects a lifecycle change while awaiting source bytes and a same-revision metadata substitution', async () => {
+    const { reads, holder, spool, input } = await fixture(); const entered = deferred(); const gate = deferred();
+    class PendingBlob extends Blob { override async arrayBuffer(): Promise<ArrayBuffer> { entered.resolve(); await gate.promise; return super.arrayBuffer(); } }
+    holder.value = { ...holder.value, rows: { ...holder.value.rows, spool: [{ ...spool,
+      sourcePng: new PendingBlob([await spool.sourcePng.arrayBuffer()], { type: 'image/png' }) }] } };
+    const pending = reads.readSource(input); await entered.promise; holder.current = false; gate.resolve();
+    expect(await pending).toBeNull();
+    holder.current = true; const result = (await reads.readResult(input))!;
+    holder.value = { ...holder.value, items: [{ ...holder.value.items[0]!, taskId: 'substituted-task' }] };
+    expect(await reads.isResultCurrent(result)).toBe(false);
+  });
+
+  it('allows stopped history but rejects stale revisions and released result bytes', async () => {
+    const { reads, holder, header, item, spool, input } = await fixture();
+    holder.value = { ...holder.value, header: { ...header, stopped: true } };
+    const result = (await reads.readResult(input))!; expect(await reads.isResultCurrent(result)).toBe(true);
+    holder.value = { ...holder.value, items: [{ ...item, revision: item.revision + 1 }] };
+    expect(await reads.isResultCurrent(result)).toBe(false); expect(await reads.readResult(input)).toBeNull();
+    holder.value = { ...holder.value, items: [item], rows: { ...holder.value.rows, spool: [{ ...spool, resultPng: null }] } };
+    expect(await reads.isResultCurrent(result)).toBe(false); expect(await reads.readResult(input)).toBeNull();
+  });
+
+  it('requires the actual canary and exact V3 proof/overlay, registering the token as a checked result too', async () => {
+    const { reads, holder, header, item, spool, input } = await fixture(true);
+    const token = (await reads.readCanary(input))!;
+    expect(token.overlay).not.toBeNull(); expect(token.preparation).toEqual(item.preparation);
+    expect(reads.isIssuedResult(token)).toBe(true); expect(await reads.isResultCurrent(token)).toBe(true);
+    expect(await reads.isCanaryCurrent(token)).toBe(true); expect(await reads.isCanaryCurrent({ ...token })).toBe(false);
+    holder.value = { ...holder.value, header: { ...header, parentReceipt: { ...header.parentReceipt!, canaryMemberId: 'another' } } };
+    expect(await reads.isCanaryCurrent(token)).toBe(false); expect(await reads.readCanary(input)).toBeNull();
+    holder.value = { ...holder.value, header, rows: { ...holder.value.rows, spool: [{ ...spool, overlayPng: null }] } };
+    expect(await reads.readCanary(input)).toBeNull();
+    holder.value = { ...holder.value, rows: { ...holder.value.rows, spool: [spool] }, items: [{ ...item, overlayPngDigest: hash(99) }] };
+    expect(await reads.readCanary(input)).toBeNull();
+  });
+});
