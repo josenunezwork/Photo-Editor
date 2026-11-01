@@ -47,10 +47,11 @@ function metadata(fetcher: ReturnType<typeof vi.fn<typeof fetch>>): Record<strin
   return JSON.parse(text ?? '{}') as Record<string, unknown>;
 }
 
-function outputPng(width: number, height: number, firstPixel: readonly number[]): Uint8Array {
+function outputPng(width: number, height: number, firstPixel: readonly number[], sourceWidth = 1, sourceHeight = 1): Uint8Array {
   const pixels = new Uint8Array(width * height * 4);
   for (let offset = 0; offset < pixels.length; offset += 4) pixels.set([1, 2, 3, 255], offset);
-  pixels.set(firstPixel, 0);
+  const x = Math.floor((width - sourceWidth) / 2), y = Math.floor((height - sourceHeight) / 2);
+  pixels.set(firstPixel, (y * width + x) * 4);
   return encodeRgba8Png({ width, height, data: pixels });
 }
 
@@ -471,24 +472,25 @@ describe('general image provider backend', () => {
   });
 
   it('uses the disclosed service ceiling as an upper-bound receipt and sends only source plus mask', async () => {
-    const resultPng = outputPng(16, 16, [20, 30, 40, 255]);
+    const resultPng = outputPng(1024, 1024, [20, 30, 40, 255]);
     const fetcher = vi.fn<typeof fetch>(async () => new Response(JSON.stringify({ data: [{ b64_json: Buffer.from(resultPng).toString('base64') }] }), { status: 200 }));
     const serviceRequest: GeneralImageServiceRequest = { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-1', intentEpoch: 0, prompt: 'Replace the old logo.', source, mask: { ...source, id: 'mask', role: 'mask' }, maxCostMicros: 250_000 };
     const result = await provider(fetcher, true).imageEdit(serviceRequest, signal);
     expect(result).toMatchObject({ chargedMicros: 250_000, costStatus: 'upper-bound', pixels: { width: 1, height: 1 } });
     const form = fetcher.mock.calls[0]?.[1]?.body;
     expect(form).toBeInstanceOf(FormData);
+    expect(fetcher.mock.calls[0]?.[1]?.redirect).toBe('error');
     const entries = Array.from((form as FormData).entries()).map(([key]) => key);
     expect(entries).toEqual(expect.arrayContaining(['model', 'prompt', 'image[]', 'mask']));
     expect(entries).not.toContain('reference');
   });
 
   it('keeps the image service output in same-dimension straight RGBA form', async () => {
-    const resultPng = outputPng(16, 16, [200, 100, 37, 1]);
+    const resultPng = outputPng(1024, 1024, [200, 100, 37, 1]);
     const fetcher = vi.fn<typeof fetch>(async () => new Response(JSON.stringify({ data: [{ b64_json: Buffer.from(resultPng).toString('base64') }] }), { status: 200 }));
     const serviceRequest: GeneralImageServiceRequest = { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-1', intentEpoch: 0, prompt: 'Repair a small mark.', source, mask: null, maxCostMicros: 250_000 };
     const edited = await provider(fetcher, true).imageEdit(serviceRequest, signal);
-    expect(decodeGeneralImagePixels(edited.pixels)).toEqual(Uint8Array.from([200, 100, 37, 1]));
+    expect(decodeGeneralImagePixels(edited.pixels)).toEqual(Uint8Array.from([200, 100, 37, 255]));
   });
 
   it('rejects an image service result that changes source dimensions', async () => {
@@ -525,32 +527,76 @@ describe('general image provider backend', () => {
     const pixels = new Uint8Array(17 * 19 * 4);
     pixels.fill(7);
     const nonGridSource = { id: 'source', name: 'source', role: 'source' as const, width: 17, height: 19, rgbaBase64: Buffer.from(pixels).toString('base64') };
-    const fetcher = vi.fn<typeof fetch>(async () => new Response(JSON.stringify({ data: [{ b64_json: Buffer.from(outputPng(32, 32, [90, 80, 70, 255])).toString('base64') }] }), { status: 200 }));
+    const fetcher = vi.fn<typeof fetch>(async () => new Response(JSON.stringify({ data: [{ b64_json: Buffer.from(outputPng(1024, 1024, [90, 80, 70, 255], 17, 19)).toString('base64') }] }), { status: 200 }));
     const serviceRequest: GeneralImageServiceRequest = { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-1', intentEpoch: 0, prompt: 'Repair a small mark.', source: nonGridSource, mask: null, maxCostMicros: 250_000 };
     const edited = await provider(fetcher, true).imageEdit(serviceRequest, signal);
     expect(edited.pixels).toMatchObject({ width: 17, height: 19 });
-    expect(decodeGeneralImagePixels(edited.pixels)?.subarray(0, 4)).toEqual(Uint8Array.from([90, 80, 70, 255]));
+    expect(decodeGeneralImagePixels(edited.pixels)?.subarray(0, 4)).toEqual(Uint8Array.from([90, 80, 70, 7]));
     const form = fetcher.mock.calls[0]?.[1]?.body as FormData;
-    expect(form.get('size')).toBe('32x32');
+    expect(form.get('size')).toBe('1024x1024');
     const uploaded = await (form.get('image[]') as File).arrayBuffer();
-    await expect(decodePngPixels(new Uint8Array(uploaded))).resolves.toMatchObject({ width: 32, height: 32 });
+    await expect(decodePngPixels(new Uint8Array(uploaded))).resolves.toMatchObject({ width: 1024, height: 1024 });
+  });
+
+  it('pads the previously rejected 912 × 608 carrier to a documented minimum without resampling', async () => {
+    const inputWidth = 900, inputHeight = 600;
+    const input = new Uint8Array(inputWidth * inputHeight * 4).fill(17);
+    input.set([11, 22, 33, 44], 0);
+    input.set([99, 88, 77, 66], input.length - 4);
+    const photo = { id: 'source', name: 'source', role: 'source' as const, width: inputWidth, height: inputHeight, rgbaBase64: Buffer.from(input).toString('base64') };
+    const response = outputPng(1024, 1024, [90, 80, 70, 60], inputWidth, inputHeight);
+    const fetcher = vi.fn<typeof fetch>(async () => new Response(JSON.stringify({ data: [{ b64_json: Buffer.from(response).toString('base64') }] }), { status: 200 }));
+    const edited = await provider(fetcher, true).imageEdit({ version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-1', intentEpoch: 0, prompt: 'Replace the old logo.', source: photo, mask: null, maxCostMicros: 250_000 }, signal);
+    const form = fetcher.mock.calls[0]?.[1]?.body as FormData;
+    expect(form.get('size')).toBe('1024x1024');
+    expect(form.get('prompt')).toContain('do not zoom, crop, rotate, or reframe');
+    const image = await decodePngPixels(new Uint8Array(await (form.get('image[]') as File).arrayBuffer()));
+    const offset = (212 * 1024 + 62) * 4;
+    expect(Array.from(image.data.slice(offset, offset + 4))).toEqual([11, 22, 33, 44]);
+    const lastOffset = ((212 + inputHeight - 1) * 1024 + 62 + inputWidth - 1) * 4;
+    expect(Array.from(image.data.slice(lastOffset, lastOffset + 4))).toEqual([99, 88, 77, 66]);
+    expect(Array.from(image.data.slice(0, 4))).toEqual([0, 0, 0, 0]);
+    expect(Array.from(decodeGeneralImagePixels(edited.pixels)!.slice(0, 4))).toEqual([90, 80, 70, 44]);
+    expect((await provider(vi.fn<typeof fetch>(), true).status(signal)).imageService?.executionRevision).toBe('openai-image-png-v2');
+  });
+
+  it('admits a portrait on an unscaled documented carrier', async () => {
+    const width = 700, height = 1000;
+    const photo = { id: 'source', name: 'portrait', role: 'source' as const, width, height, rgbaBase64: Buffer.from(new Uint8Array(width * height * 4).fill(81)).toString('base64') };
+    const response = outputPng(1024, 1024, [22, 33, 44, 55], width, height);
+    const fetcher = vi.fn<typeof fetch>(async () => new Response(JSON.stringify({ data: [{ b64_json: Buffer.from(response).toString('base64') }] }), { status: 200 }));
+    const result = await provider(fetcher, true).imageEdit({ version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-1', intentEpoch: 0, prompt: 'Change the coat.', source: photo, mask: null, maxCostMicros: 250_000 }, signal);
+    expect((fetcher.mock.calls[0]?.[1]?.body as FormData).get('size')).toBe('1024x1024');
+    expect(Array.from(decodeGeneralImagePixels(result.pixels)!.slice(0, 4))).toEqual([22, 33, 44, 81]);
+  });
+
+  it('pads an unusually wide but admissible source when no standard canvas fits', async () => {
+    const width = 1537, height = 1;
+    const photo = { id: 'source', name: 'wide', role: 'source' as const, width, height, rgbaBase64: Buffer.from(new Uint8Array(width * height * 4).fill(13)).toString('base64') };
+    const response = outputPng(1552, 1024, [22, 33, 44, 55], width, height);
+    const fetcher = vi.fn<typeof fetch>(async () => new Response(JSON.stringify({ data: [{ b64_json: Buffer.from(response).toString('base64') }] }), { status: 200 }));
+    const result = await provider(fetcher, true).imageEdit({ version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-1', intentEpoch: 0, prompt: 'Improve contrast.', source: photo, mask: null, maxCostMicros: 250_000 }, signal);
+    expect((fetcher.mock.calls[0]?.[1]?.body as FormData).get('size')).toBe('1552x1024');
+    expect(Array.from(decodeGeneralImagePixels(result.pixels)!.slice(0, 4))).toEqual([22, 33, 44, 13]);
   });
 
   it('inverts local mask direction and restores every protected local pixel exactly', async () => {
     const original = Uint8Array.from([10, 20, 30, 40, 50, 60, 70, 80]);
     const maskedSource = { id: 'source', name: 'source', role: 'source' as const, width: 2, height: 1, rgbaBase64: Buffer.from(original).toString('base64') };
     const mask = { id: 'mask', name: 'mask', role: 'mask' as const, width: 2, height: 1, rgbaBase64: Buffer.from([0, 0, 0, 255, 0, 0, 0, 0]).toString('base64') };
-    const output = outputPng(16, 16, [90, 80, 70, 60]);
+    const output = outputPng(1024, 1024, [90, 80, 70, 60], 2, 1);
     const outputBytes = await decodePngPixels(output);
-    outputBytes.data.set([9, 8, 7, 6], 4);
+    outputBytes.data.set([9, 8, 7, 6], (511 * 1024 + 512) * 4);
     const fetcher = vi.fn<typeof fetch>(async () => new Response(JSON.stringify({ data: [{ b64_json: Buffer.from(encodeRgba8Png(outputBytes)).toString('base64') }] }), { status: 200 }));
     const serviceRequest: GeneralImageServiceRequest = { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-1', intentEpoch: 0, prompt: 'Repair a small mark.', source: maskedSource, mask, maxCostMicros: 250_000 };
     const edited = await provider(fetcher, true).imageEdit(serviceRequest, signal);
-    expect(decodeGeneralImagePixels(edited.pixels)).toEqual(Uint8Array.from([90, 80, 70, 60, 50, 60, 70, 80]));
+    expect(decodeGeneralImagePixels(edited.pixels)).toEqual(Uint8Array.from([90, 80, 70, 40, 50, 60, 70, 80]));
     const form = fetcher.mock.calls[0]?.[1]?.body as FormData;
     const uploadedMask = await (form.get('mask') as File).arrayBuffer();
     const decodedMask = await decodePngPixels(new Uint8Array(uploadedMask));
-    expect(decodedMask.data[3]).toBe(0);
-    expect(decodedMask.data[7]).toBe(255);
+    const maskOffset = (511 * 1024 + 511) * 4;
+    expect(decodedMask.data[3]).toBe(255);
+    expect(decodedMask.data[maskOffset + 3]).toBe(0);
+    expect(decodedMask.data[maskOffset + 7]).toBe(255);
   });
 });

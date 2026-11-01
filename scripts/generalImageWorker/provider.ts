@@ -52,7 +52,7 @@ export interface GeneralImageImageServiceConfiguration {
   readonly model?: string;
 }
 
-export const OPENAI_IMAGE_EXECUTION_REVISION = 'openai-image-png-v1' as const;
+export const OPENAI_IMAGE_EXECUTION_REVISION = 'openai-image-png-v2' as const;
 
 export interface GeneralImageProviderOptions {
   readonly environment: GeneralImageProviderEnvironment;
@@ -255,22 +255,22 @@ function pngBlob(width: number, height: number, rgba: Uint8Array): Blob {
   return new Blob([bytes], { type: 'image/png' });
 }
 
-interface ImageEditGeometry { readonly height: number; readonly width: number }
+interface ImageEditGeometry { readonly height: number; readonly width: number; readonly x: number; readonly y: number }
 
-/** GPT Image accepts arbitrary sizes on a 16px grid within a 1:3 to 3:1 ratio. */
+/** Small sources use a documented standard canvas and retain their original pixel scale. */
 function imageEditGeometry(width: number, height: number): ImageEditGeometry | null {
-  let paddedWidth = Math.ceil(width / 16) * 16;
-  let paddedHeight = Math.ceil(height / 16) * 16;
+  let paddedWidth = Math.max(1024, Math.ceil(width / 16) * 16);
+  let paddedHeight = Math.max(1024, Math.ceil(height / 16) * 16);
   if (paddedWidth / paddedHeight < 1 / 3) paddedWidth = Math.ceil(paddedHeight / 3 / 16) * 16;
   if (paddedWidth / paddedHeight > 3) paddedHeight = Math.ceil(paddedWidth / 3 / 16) * 16;
   if (paddedWidth > OPENAI_IMAGE_MAX_WIDTH || paddedHeight > OPENAI_IMAGE_MAX_HEIGHT || generalImageByteLength(paddedWidth, paddedHeight) === null) return null;
-  return { width: paddedWidth, height: paddedHeight };
+  return { width: paddedWidth, height: paddedHeight, x: Math.floor((paddedWidth - width) / 2), y: Math.floor((paddedHeight - height) / 2) };
 }
 
 function paddedPixels(pixels: Uint8Array, sourceWidth: number, sourceHeight: number, geometry: ImageEditGeometry): Uint8Array {
   const padded = new Uint8Array(geometry.width * geometry.height * 4);
   for (let row = 0; row < sourceHeight; row += 1) {
-    padded.set(pixels.subarray(row * sourceWidth * 4, (row + 1) * sourceWidth * 4), row * geometry.width * 4);
+    padded.set(pixels.subarray(row * sourceWidth * 4, (row + 1) * sourceWidth * 4), ((row + geometry.y) * geometry.width + geometry.x) * 4);
   }
   return padded;
 }
@@ -281,7 +281,7 @@ function externalMask(localMask: Uint8Array, sourceWidth: number, sourceHeight: 
   external.fill(255);
   for (let row = 0; row < sourceHeight; row += 1) for (let column = 0; column < sourceWidth; column += 1) {
     const offset = (row * sourceWidth + column) * 4;
-    external[(row * geometry.width + column) * 4 + 3] = localMask[offset + 3] === 0 ? 255 : 0;
+    external[((row + geometry.y) * geometry.width + column + geometry.x) * 4 + 3] = localMask[offset + 3] === 0 ? 255 : 0;
   }
   return external;
 }
@@ -291,9 +291,10 @@ function cropAndRestore(candidate: Uint8Array, source: Uint8Array, localMask: Ui
   for (let row = 0; row < sourceHeight; row += 1) {
     for (let column = 0; column < sourceWidth; column += 1) {
       const sourceOffset = (row * sourceWidth + column) * 4;
-      const candidateOffset = (row * geometry.width + column) * 4;
+      const candidateOffset = ((row + geometry.y) * geometry.width + column + geometry.x) * 4;
       const editable = localMask === null || localMask[sourceOffset + 3] !== 0;
-      result.set(editable ? candidate.subarray(candidateOffset, candidateOffset + 4) : source.subarray(sourceOffset, sourceOffset + 4), sourceOffset);
+      result.set(editable ? candidate.subarray(candidateOffset, candidateOffset + 3) : source.subarray(sourceOffset, sourceOffset + 3), sourceOffset);
+      result[sourceOffset + 3] = source[sourceOffset + 3]!;
     }
   }
   return result;
@@ -448,13 +449,13 @@ export function createGeneralImageProviderBackend(options: GeneralImageProviderO
       const paddedSource = paddedPixels(sourcePixels, request.source.width, request.source.height, geometry);
       const form = new FormData();
       form.set('model', imageService.model?.trim() || DEFAULT_IMAGE_MODEL);
-      form.set('prompt', request.prompt);
+      form.set('prompt', `The photo is centered in a transparent padded canvas. Keep the photo at its original size and position; do not zoom, crop, rotate, or reframe it. Apply this edit to the original photo: ${request.prompt}`);
       form.set('n', '1');
       form.set('output_format', 'png');
       form.set('size', geometry.width + 'x' + geometry.height);
       form.append('image[]', pngBlob(geometry.width, geometry.height, paddedSource), 'source.png');
       if (localMask !== null) form.set('mask', pngBlob(geometry.width, geometry.height, externalMask(localMask, request.source.width, request.source.height, geometry)), 'mask.png');
-      const response = await fetcher(OPENAI_IMAGES_EDITS_ENDPOINT, { method: 'POST', signal, headers: { Authorization: 'Bearer ' + key }, body: form });
+      const response = await fetcher(OPENAI_IMAGES_EDITS_ENDPOINT, { method: 'POST', redirect: 'error', signal, headers: { Authorization: 'Bearer ' + key }, body: form });
       if (!response.ok) throw new Error('The image service request did not complete.');
       const payload = await boundedJson(response, MAX_IMAGE_PROVIDER_RESPONSE_BYTES);
       const data = isRecord(payload) && Array.isArray(payload.data) ? payload.data[0] : null;
