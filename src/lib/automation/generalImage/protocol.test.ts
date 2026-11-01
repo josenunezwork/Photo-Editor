@@ -137,6 +137,17 @@ describe('general image protocol', () => {
     expect(parseGeneralImageRegionResource({ ...model, alpha8Base64: 'AAAA' })).toBeNull();
     expect(parseGeneralImageRegionResource({ region: model, alpha8Base64: alpha })).toBeNull();
   });
+  it('admits only exact selected-version structural learning for planners and rejects local text', () => {
+    const base = { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-1', intentEpoch: 0, role: 'planner' as const, routingPolicyId: 'a'.repeat(64), routing: { route: 'routine' as const, reason: 'routine' as const }, maxModelCostMicros: 5_000_000, planAllowed: true, goal: 'Repair', assets: [{ id: 'source', name: 'Photo', role: 'source' as const, width: 1, height: 1 }], journal: [], previews: [], feedback: '', previousProgram: null, shareEvidence: true, remainingExperiments: 8, remainingInspections: 4, observations: [], userDirections: [], imageServicesAllowed: false, maxImageCostMicros: 0, requirements: [{ id: 'req-1', text: 'Repair', status: 'open' as const }], step: 1 };
+    const method = { methodId: 'method', version: 1, contentDigest: 'b'.repeat(64), name: 'Technique', purpose: 'Repair', appliesWhen: '', excludes: '', parameters: [], referenceSlots: [], artifactKind: 'python' };
+    const learning = { methodId: method.methodId, contentDigest: method.contentDigest, outcome: 'failed-here', reason: 'critic-rejected', reviewBasis: 'expert', conditions: { artifactKind: 'python', referenceCount: 0, targetMode: 'whole-image', protectedArea: false } };
+    expect(parseGeneralImageModelRequest({ ...base, methods: [method], methodLearning: [learning] })?.methodLearning).toEqual([learning]);
+    expect(parseGeneralImageModelRequest({ ...base, methods: [method], methodLearning: [{ ...learning, summary: 'private' }] })).toBeNull();
+    expect(parseGeneralImageModelRequest({ ...base, methods: [method], methodLearning: [{ ...learning, contentDigest: 'c'.repeat(64) }] })).toBeNull();
+    expect(parseGeneralImageModelRequest({ ...base, methodLearning: [learning] })).toBeNull();
+    expect(parseGeneralImageModelRequest({ ...base, role: 'critic', routing: { route: 'critic', reason: 'critic' }, planAllowed: false, methodLearning: [] })).toBeNull();
+    expect(parseGeneralImageModelRequest(base)).not.toBeNull();
+  });
   it('accepts per-prompt score semantics and refuses duplicate or malformed modes', () => {
     const base = { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-1', intentEpoch: 0, role: 'planner' as const, routingPolicyId: 'a'.repeat(64), routing: { route: 'routine' as const, reason: 'routine' as const }, maxModelCostMicros: 5_000_000, planAllowed: true, goal: 'Repair', assets: [{ id: 'source', name: 'Photo', role: 'source' as const, width: 1, height: 1 }], journal: [], previews: [], feedback: '', previousProgram: null, shareEvidence: true, remainingExperiments: 8, remainingInspections: 4, observations: [], userDirections: [], imageServicesAllowed: false, maxImageCostMicros: 0, requirements: [{ id: 'req-1', text: 'Repair', status: 'open' as const }], step: 1 };
     const capability = { modelId: 'sam3.1-multiplex', checkpointSha256: 'd'.repeat(64), scoreModes: [{ promptKind: 'geometric', scoreKind: 'predicted-iou' }, { promptKind: 'text', scoreKind: 'detector-confidence' }] };

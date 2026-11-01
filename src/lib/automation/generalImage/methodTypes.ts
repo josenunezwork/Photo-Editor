@@ -1,3 +1,4 @@
+import type { GeneralImageMethodLearningObservation } from './methodLearning';
 import type { GeneralImageMethodQualification } from './methodQualification';
 import type { GeneralImageCompositionPlan } from './compositionTypes';
 
@@ -88,6 +89,7 @@ export interface GeneralImageMethodView {
   readonly saved?: boolean;
   readonly retired?: boolean;
   readonly origin?: 'created' | 'reused';
+  readonly learningObservations?: readonly GeneralImageMethodLearningObservation[];
   readonly latestTrial?: Readonly<{ outcome: GeneralImageMethodTrialOutcome; requirementIds: readonly string[]; summary: string | null }> | null;
 }
 
@@ -105,4 +107,10 @@ export interface GeneralImageMethodEvidence {
   readonly sourceDigest?: string;
   readonly serviceContextDigest?: string;
   readonly qualification?: GeneralImageMethodQualification;
+}
+
+export interface GeneralImageSelectedMethodLearning {
+  readonly methodId: string;
+  readonly contentDigest: string;
+  readonly observations: readonly GeneralImageMethodLearningObservation[];
 }
