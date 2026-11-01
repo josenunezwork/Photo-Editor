@@ -807,7 +807,24 @@ prefilled; Check Worker and Start remain explicit, with fresh sharing choices.
 The set row and successful siblings are unchanged. Source generation changes,
 stale captures, cancellation and publication without capture remain distinct.
 
-Combined qualification is in progress. This continuation has made no new paid
-provider requests and does not yet establish improved live visual quality. The
-historical coverage-floor failure, heterogeneous scaling and 500-image production
-readiness remain open; prior campaign results above are unchanged.
+Local qualification passed at `859ad2696`: the unchanged landing gate passed
+21,503 unit tests (32 skips), 212 default browser cases, 282 Agent Run cases,
+UI census and bundle checks. The built standalone suite passed 21/21 and its
+privacy inspection passed. The built agentic suite passed 42/42; a separate
+extended Start, review and Keep repair assertion passed against the same
+production bytes with a mocked provider. Agentic privacy passed; the Agent
+aggregate is 839.32 / 841 kB gzip. The actual main checkout opened the canvas
+and image-task surface with no browser errors or external requests.
+
+The local login-session credential helper is installed and both Photo Editor
+keys are loaded. Four independent concurrent launches reused them in 0.103 seconds
+without another Keychain prompt. The existing shared launcher and project test
+launchers use the cache; project credentials never fall back to shared keys.
+Keys stay in memory until logout, restart or explicit clearing. See the local
+`~/.config/ai-keys/session/README.md` for status, clearing and command usage.
+
+This continuation made no new paid provider requests. Cumulative policy holds
+remain $89.19 OpenAI and $4.50 Gemini; these are not invoices. Improved live visual
+quality, the historical coverage-floor failure, heterogeneous scaling and
+500-image production readiness remain open; prior campaign results above are
+unchanged. Changes are integrated locally; no push or deployment occurred.

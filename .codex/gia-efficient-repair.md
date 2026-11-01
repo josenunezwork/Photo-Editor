@@ -71,10 +71,11 @@ to the new intake. Original goal/visual criteria remain open requirements; failu
 history is planner-only and sharing-gated.
 
 Final controller verify:quick passed 870 tests across 61 files; final backend
-verify:quick passed 2,037 tests across 145 files. Combined type/browser/bundle and
-product qualification are pending. Prior campaign results do not qualify these
-changes. No new paid provider calls have run; Gemini key access timed out before
-any request and prior ledger holds remain unchanged.
+verify:quick passed 2,037 tests across 145 files. The combined qualification below
+is separate from prior campaign results and live-provider quality. No new paid
+provider calls have run. Earlier Gemini key access timed out before any request;
+the installed credential session subsequently loaded both project keys without
+a provider call. Prior ledger holds remain unchanged.
 
 The first built browser attempt exposed an eager import from the optional repair
 graph. Closed reason codes removed that dependency; a regression test now fences
@@ -83,5 +84,39 @@ The repair callback measures five closure ports, below ADR 0068's twelve-port
 threshold. The image-task chunk grows 2,849 gzip bytes and the Agent aggregate
 grows about 2.87 kB. Root assigns 841 kB for this reachable first-use feature;
 the measured rationale is in fence-history section 14. No startup or source-shape
-exception is granted. The extended Start/Keep browser assertion and full product
-gate remain pending.
+exception is granted. The extended Start/review/Keep browser assertion passed at
+`9935e9d15` against unchanged production bytes with a mocked provider; it proves
+new-document publication and old-set isolation, not real image quality.
+
+The unchanged landing gate passed at `859ad2696` in 18m33s: 21,503 unit tests,
+32 census skips, 212 default browser cases, 282 Agent Run cases, UI census and
+bundle checks. Built standalone browser tests passed 21/21; standalone and
+agentic privacy inspections passed. The actual main checkout booted the canvas
+and image-task surface at this source with zero browser errors or external
+requests. The retained evidence lives under
+`.artifacts/retained/gia-efficient-repair-20261101/`. Subsequent closeout changes
+are prose only. Coverage-floor acceptance, live visual improvement and large
+heterogeneous production batches remain unqualified. No push or deployment.
+
+## Local credential reuse
+
+The reviewed login-session helper is installed at
+`~/.config/ai-keys/session/` and starts through the per-user LaunchAgent
+`com.gimpshop.credential-session`. Fixed shared and Photo Editor profiles remain
+separate; the project profile has no shared or environment fallback. Concurrent
+requests share a single Keychain read, successful reads stay in process memory,
+and failures remain cached until explicit retry or clearing. Stop and Forget
+invalidate pending reads. No secret is stored in files, command arguments or logs.
+The socket directory is 0700 and its socket 0600; the trust boundary is the same
+macOS user. Local shell tracing and Node diagnostic leaks are fenced.
+
+Both project keys loaded successfully. Four independent concurrent client
+launches reused them in 0.103 seconds without further prompts or provider calls.
+Five fake-credential tests passed and independent security review found no
+remaining material issue. Existing shared launchers and the three external
+Photo Editor test launchers use the helper. Future launchers should import
+`getSessionCredentials` from the installed `client.mjs`, or use the sanitized
+`session-node` CLI wrapper described in its README, instead of reading Keychain
+on each launch. Status reveals only aliases and states. Credential reuse does
+not establish provider availability, billing eligibility or permission to reset
+campaign ledgers. The $100 OpenAI and $50 Gemini cumulative caps remain fixed.
