@@ -1,18 +1,20 @@
+import { sha256Text } from '@/lib/automation/core/digest';
 import { parseGeneralImageCollectionExecutionBinding } from './collection/collectionReceiptProtocol';
 import { digestGeneralImagePixels } from './pixelDigest';
 import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
 import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/exactData';
 import { parseGeneralImageAsset } from './protocol';
 import { parseGeneralImageRegionResource } from './regionProtocol';
-import { digestGeneralImageMethodDefinition, digestGeneralImageMethodInvocation, parseGeneralImageMethodInvocation, parseGeneralImageMethodVersion, validateGeneralImageMethodPreparationInvocation } from './methodProtocol';
+import { digestGeneralImageMethodDefinition, digestGeneralImageMethodInvocation, parseGeneralImageMethodInvocation, parseGeneralImageMethodVersion, validateGeneralImageMethodPreparationInvocation, renderGeneralImageMethodRegionQuery } from './methodProtocol';
 import type { GeneralImageMethodParameter } from './methodTypes';
-import { GENERAL_IMAGE_METHOD_REGION_PREPARATION_LIMITS as LIMIT, GENERAL_IMAGE_METHOD_REGION_PREPARATION_REVISION as REVISION, GENERAL_IMAGE_METHOD_REGION_PREPARATION_SCHEMA as SCHEMA, type GeneralImageMethodRegionPreparation, type GeneralImageMethodRegionPreparationCapability, type GeneralImageMethodRegionPreparationModel, type GeneralImageMethodRegionPreparationReceipt, type GeneralImageMethodRegionPreparationRequest, type GeneralImageMethodRegionPreparationResult, type GeneralImageMethodRegionPreparationSummary } from './methodRegionPreparationTypes';
+import { GENERAL_IMAGE_METHOD_REGION_PREPARATION_PROOF_REVISION as PROOF_REVISION, GENERAL_IMAGE_METHOD_REGION_PREPARATION_LIMITS as LIMIT, GENERAL_IMAGE_METHOD_REGION_PREPARATION_REVISION as REVISION, GENERAL_IMAGE_METHOD_REGION_PREPARATION_SCHEMA as SCHEMA, type GeneralImageMethodRegionPreparation, type GeneralImageMethodRegionPreparationCapability, type GeneralImageMethodRegionPreparationModel, type GeneralImageMethodRegionPreparationReceipt, type GeneralImageMethodRegionPreparationRequest, type GeneralImageMethodRegionPreparationResult, type GeneralImageMethodRegionPreparationSummary, type GeneralImageMethodRegionPreparationLiveSummary } from './methodRegionPreparationTypes';
 
 const id = (v: unknown): v is string => typeof v === 'string' && /^[A-Za-z0-9_-]{1,80}$/.test(v);
 const hash = (v: unknown): v is string => typeof v === 'string' && /^[a-f0-9]{64}$/.test(v);
 const revision = (v: unknown): v is string => typeof v === 'string' && /^[A-Za-z0-9._-]{1,100}$/.test(v);
 const count = (v: unknown, maximum: number): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 && v <= maximum;
 const summaryKeys = ['methodContentDigest', 'originalInvocationDigest', 'resolvedInvocationDigest', 'sourceDigest', 'sourceSha256', 'protectionDigest', 'effectiveMaskSha256', 'model', 'completedOperations'] as const;
+const accountingKeys = ['proofRevision', 'logicalOperations', 'supportOrigin', 'originPreparationId', 'supportKey'] as const;
 const budget = { maxDepth: 8, maxNodes: 100, maxStringCodeUnits: 4000, maxUtf8Bytes: 12000 };
 
 export function parseGeneralImageMethodRegionPreparationModel(value: unknown): GeneralImageMethodRegionPreparationModel | null {
@@ -47,28 +49,36 @@ export function matchesGeneralImageMethodRegionPreparationCapability(method: Rea
   return !!model && capability?.ready === true && capability.models.some(entry => entry.modelId === model.modelId && entry.checkpointSha256 === model.checkpointSha256 && entry.executionRevision === model.executionRevision);
 }
 export function parseGeneralImageMethodRegionPreparationSummary(value: unknown): GeneralImageMethodRegionPreparationSummary | null {
-  const v = readExactDataRecord(value, { required: summaryKeys });
+  const v = readExactDataRecord(value, { required: summaryKeys, optional: accountingKeys });
   const model = v ? parseGeneralImageMethodRegionPreparationModel(v.model) : null;
-  if (!v || !model || !hash(v.methodContentDigest) || !hash(v.originalInvocationDigest) || !hash(v.resolvedInvocationDigest) || !hash(v.sourceDigest) || !hash(v.sourceSha256) || !(v.protectionDigest === null || hash(v.protectionDigest)) || !hash(v.effectiveMaskSha256) || !count(v.completedOperations, LIMIT.operations) || v.completedOperations < 1) return null;
-  return Object.freeze({ methodContentDigest: v.methodContentDigest, originalInvocationDigest: v.originalInvocationDigest, resolvedInvocationDigest: v.resolvedInvocationDigest,
-    sourceDigest: v.sourceDigest, sourceSha256: v.sourceSha256, protectionDigest: v.protectionDigest, effectiveMaskSha256: v.effectiveMaskSha256, model, completedOperations: v.completedOperations });
+  if (!v || !model || !hash(v.methodContentDigest) || !hash(v.originalInvocationDigest) || !hash(v.resolvedInvocationDigest) || !hash(v.sourceDigest) || !hash(v.sourceSha256) || !(v.protectionDigest === null || hash(v.protectionDigest)) || !hash(v.effectiveMaskSha256) || !count(v.completedOperations, LIMIT.operations)) return null;
+  const base = { methodContentDigest: v.methodContentDigest, originalInvocationDigest: v.originalInvocationDigest, resolvedInvocationDigest: v.resolvedInvocationDigest,
+    sourceDigest: v.sourceDigest, sourceSha256: v.sourceSha256, protectionDigest: v.protectionDigest, effectiveMaskSha256: v.effectiveMaskSha256, model, completedOperations: v.completedOperations };
+  if (v.proofRevision === undefined) return v.completedOperations > 0 && accountingKeys.every(key => !Object.hasOwn(v, key)) ? Object.freeze(base) : null;
+  if (v.proofRevision !== PROOF_REVISION || !count(v.logicalOperations, LIMIT.operations) || v.logicalOperations < 1 || !id(v.originPreparationId) || !hash(v.supportKey)
+    || (v.supportOrigin === 'computed' ? v.completedOperations !== v.logicalOperations : v.supportOrigin !== 'same-task-reuse' || v.completedOperations !== 0)) return null;
+  return Object.freeze({ ...base, proofRevision: PROOF_REVISION, logicalOperations: v.logicalOperations, supportOrigin: v.supportOrigin as 'computed' | 'same-task-reuse', originPreparationId: v.originPreparationId, supportKey: v.supportKey });
 }
 export function parseGeneralImageMethodRegionPreparationReceipt(value: unknown): GeneralImageMethodRegionPreparationReceipt | null {
-  const v = readExactDataRecord(value, { required: [...summaryKeys, 'schema', 'preparationId', 'taskId', 'intentEpoch', 'targetRegionId'] });
-  if (!v || v.schema !== SCHEMA || !id(v.preparationId) || !id(v.taskId) || !count(v.intentEpoch, Number.MAX_SAFE_INTEGER) || !id(v.targetRegionId)) return null;
-  const summary = parseGeneralImageMethodRegionPreparationSummary(Object.fromEntries(summaryKeys.map(key => [key, v[key]])));
-  return summary ? Object.freeze({ ...summary, schema: SCHEMA, preparationId: v.preparationId, taskId: v.taskId, intentEpoch: v.intentEpoch, targetRegionId: v.targetRegionId }) : null;
+  const v = readExactDataRecord(value, { required: [...summaryKeys, ...accountingKeys, 'schema', 'preparationId', 'taskId', 'intentEpoch', 'targetRegionId', 'registryId'] });
+  if (!v || v.schema !== SCHEMA || !id(v.preparationId) || !id(v.taskId) || !count(v.intentEpoch, Number.MAX_SAFE_INTEGER) || !id(v.targetRegionId) || !id(v.registryId)) return null;
+  const summary = parseGeneralImageMethodRegionPreparationSummary(Object.fromEntries([...summaryKeys, ...accountingKeys].map(key => [key, v[key]])));
+  if (!summary?.proofRevision || (summary.supportOrigin === 'computed' ? summary.originPreparationId !== v.preparationId : summary.originPreparationId === v.preparationId)) return null;
+  return Object.freeze({ ...summary, schema: SCHEMA, preparationId: v.preparationId, taskId: v.taskId, intentEpoch: v.intentEpoch, targetRegionId: v.targetRegionId, registryId: v.registryId });
 }
-export function summarizeGeneralImageMethodRegionPreparation(receipt: GeneralImageMethodRegionPreparationReceipt): GeneralImageMethodRegionPreparationSummary {
-  const summary = parseGeneralImageMethodRegionPreparationSummary(Object.fromEntries(summaryKeys.map(key => [key, receipt[key]])));
-  if (!summary) throw new Error('Invalid method region preparation receipt.');
+export function summarizeGeneralImageMethodRegionPreparation(receipt: GeneralImageMethodRegionPreparationReceipt): GeneralImageMethodRegionPreparationLiveSummary {
+  const parsed = parseGeneralImageMethodRegionPreparationReceipt(receipt);
+  if (!parsed) throw new Error('Invalid method region preparation receipt.');
+  const summary = parseGeneralImageMethodRegionPreparationSummary(Object.fromEntries([...summaryKeys, ...accountingKeys].map(key => [key, parsed[key]])));
+  if (!summary?.proofRevision) throw new Error('Invalid method region preparation summary.');
   return summary;
 }
 const issued = new WeakMap<object, string>();
 /** The host issues this identity only after its independent preparation checks; parsing JSON never issues it. */
 export function issueGeneralImageMethodRegionPreparationSummary(value: unknown): GeneralImageMethodRegionPreparationSummary | null {
   const parsed = parseGeneralImageMethodRegionPreparationSummary(value);
-  if (parsed) issued.set(parsed, canonicalStableJson(parsed, budget));
+  if (!parsed?.proofRevision) return null;
+  issued.set(parsed, canonicalStableJson(parsed, budget));
   return parsed;
 }
 export function isIssuedGeneralImageMethodRegionPreparationSummary(value: unknown): value is GeneralImageMethodRegionPreparationSummary {
@@ -111,6 +121,7 @@ export async function verifyGeneralImageMethodRegionPreparationResult(request: G
   const parsed = parseGeneralImageMethodRegionPreparationResult(value);
   if (!parsed || !await verifyGeneralImageMethodRegionPreparationRequest(request)) return false;
   const receipt = parsed.receipt;
+  if (receipt.supportOrigin === 'same-task-reuse' && (request.cohortBinding !== undefined || request.collectionBinding !== undefined)) return false;
   if (receipt.taskId !== request.taskId || receipt.intentEpoch !== request.intentEpoch || receipt.methodContentDigest !== request.method.contentDigest || receipt.originalInvocationDigest !== request.invocationDigest
     || parsed.region.sourceAssetId !== request.source.id || parsed.region.width !== request.source.width || parsed.region.height !== request.source.height || request.method.definition.schema !== 'general-image-method-v3'
     || canonicalStableJson(receipt.model, budget) !== canonicalStableJson(request.method.definition.regionPreparation.model, budget)) return false;
@@ -119,6 +130,18 @@ export async function verifyGeneralImageMethodRegionPreparationResult(request: G
     digestGeneralImageMethodInvocation(original), digestGeneralImageMethodInvocation(parsed.invocation), digestGeneralImagePixels(request.source),
     request.protectionMask ? digestGeneralImagePixels(request.protectionMask) : Promise.resolve(null), digestGeneralImagePixels(parsed.effectiveMask),
   ]);
-  return originalDigest === receipt.originalInvocationDigest && resolvedDigest === receipt.resolvedInvocationDigest && sourceDigest === receipt.sourceDigest && sourceDigest === receipt.sourceSha256
+  return receipt.supportKey === await digestGeneralImageMethodRegionPreparationSupportKey(request, receipt.registryId) && originalDigest === receipt.originalInvocationDigest && resolvedDigest === receipt.resolvedInvocationDigest && sourceDigest === receipt.sourceDigest && sourceDigest === receipt.sourceSha256
     && protectionDigest === receipt.protectionDigest && effectiveMaskDigest === receipt.effectiveMaskSha256;
+}
+
+/** Appearance values outside the rendered query cannot change this exact same-task support identity. */
+export async function digestGeneralImageMethodRegionPreparationSupportKey(request: GeneralImageMethodRegionPreparationRequest, registryId: string): Promise<string> {
+  const parsed = parseGeneralImageMethodRegionPreparationRequest(request);
+  if (!parsed || !id(registryId) || !await verifyGeneralImageMethodRegionPreparationRequest(parsed) || parsed.method.definition.schema !== 'general-image-method-v3') throw new Error('Invalid method support identity.');
+  const recipe = parsed.method.definition.regionPreparation;
+  const query = renderGeneralImageMethodRegionQuery(parsed.method.definition, parsed.invocation);
+  const [sourceSha256, protectionDigest] = await Promise.all([digestGeneralImagePixels(parsed.source), parsed.protectionMask ? digestGeneralImagePixels(parsed.protectionMask) : Promise.resolve(null)]);
+  return sha256Text(canonicalStableJson({ registryId, taskId: parsed.taskId, intentEpoch: parsed.intentEpoch,
+    source: { assetId: parsed.source.id, width: parsed.source.width, height: parsed.source.height, sourceSha256 }, protectionDigest, methodContentDigest: parsed.method.contentDigest,
+    model: recipe.model, query, matches: recipe.matches, target: recipe.target, ...(parsed.cohortBinding ? { cohortBinding: parsed.cohortBinding } : {}), ...(parsed.collectionBinding ? { collectionBinding: parsed.collectionBinding } : {}) }, budget), { domain: 'general-image-method-support-key-v1' });
 }

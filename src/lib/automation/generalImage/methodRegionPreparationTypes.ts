@@ -3,8 +3,10 @@ import type { GeneralImageMethodInvocation, GeneralImageMethodPromptPart, Genera
 import type { GeneralImageAsset } from './types';
 import type { GeneralImageRegionResource } from './regionTypes';
 
-export const GENERAL_IMAGE_METHOD_REGION_PREPARATION_SCHEMA = 'general-image-method-region-preparation-v1' as const;
-export const GENERAL_IMAGE_METHOD_REGION_PREPARATION_REVISION = 'sam-text-region-preparation-v1' as const;
+export const GENERAL_IMAGE_METHOD_REGION_PREPARATION_HISTORICAL_SCHEMA = 'general-image-method-region-preparation-v1' as const;
+export const GENERAL_IMAGE_METHOD_REGION_PREPARATION_SCHEMA = 'general-image-method-region-preparation-v2' as const;
+export const GENERAL_IMAGE_METHOD_REGION_PREPARATION_PROOF_REVISION = 'sam-support-reuse-v1' as const;
+export const GENERAL_IMAGE_METHOD_REGION_PREPARATION_REVISION = 'sam-text-region-preparation-v2' as const;
 export const GENERAL_IMAGE_METHOD_REGION_PREPARATION_LIMITS = Object.freeze({ queryParts: 32, queryCharacters: 120, instances: 4, operations: 3 });
 export interface GeneralImageMethodRegionPreparationModel {
   readonly modelId: string;
@@ -43,7 +45,7 @@ export interface GeneralImageMethodRegionPreparationRequest {
   readonly cohortBinding?: GeneralImageMethodRegionPreparationCohortBinding;
 }
 /** Compact proof data has no reusable handle and never grants execution authority. */
-export interface GeneralImageMethodRegionPreparationSummary {
+interface GeneralImageMethodRegionPreparationSummaryBase {
   readonly methodContentDigest: string;
   readonly originalInvocationDigest: string;
   readonly resolvedInvocationDigest: string;
@@ -55,14 +57,32 @@ export interface GeneralImageMethodRegionPreparationSummary {
   /** Effective RGBA mask digest matches effectiveRegionDigest, not the region alpha digest. */
   readonly effectiveMaskSha256: string;
   readonly model: GeneralImageMethodRegionPreparationModel;
+  /** Newly executed operations; same-task reuse reports zero. */
   readonly completedOperations: number;
 }
-export interface GeneralImageMethodRegionPreparationReceipt extends GeneralImageMethodRegionPreparationSummary {
+export interface GeneralImageMethodRegionPreparationHistoricalSummary extends GeneralImageMethodRegionPreparationSummaryBase {
+  readonly proofRevision?: never;
+  readonly logicalOperations?: never;
+  readonly supportOrigin?: never;
+  readonly originPreparationId?: never;
+  readonly supportKey?: never;
+}
+export interface GeneralImageMethodRegionPreparationLiveSummary extends GeneralImageMethodRegionPreparationSummaryBase {
+  readonly proofRevision: typeof GENERAL_IMAGE_METHOD_REGION_PREPARATION_PROOF_REVISION;
+  readonly logicalOperations: number;
+  readonly supportOrigin: 'computed' | 'same-task-reuse';
+  readonly originPreparationId: string;
+  readonly supportKey: string;
+}
+export type GeneralImageMethodRegionPreparationSummary = GeneralImageMethodRegionPreparationHistoricalSummary | GeneralImageMethodRegionPreparationLiveSummary;
+export interface GeneralImageMethodRegionPreparationReceipt extends GeneralImageMethodRegionPreparationLiveSummary {
   readonly schema: typeof GENERAL_IMAGE_METHOD_REGION_PREPARATION_SCHEMA;
   readonly preparationId: string;
   readonly taskId: string;
   readonly intentEpoch: number;
   readonly targetRegionId: string;
+  /** Opaque registry identity binds lineage but carries no region capability. */
+  readonly registryId: string;
 }
 export interface GeneralImageMethodRegionPreparationResult {
   readonly receipt: GeneralImageMethodRegionPreparationReceipt;
