@@ -1,3 +1,5 @@
+import { parseGeneralImageCollectionExecuteRequest } from '@/lib/automation/generalImage/collection/collectionExecuteProtocol';
+import type { GeneralImageCollectionExecuteRequest } from '@/lib/automation/generalImage/collection/collectionExecuteTypes';
 import { CollectionReferenceRegistry, type CollectionReferenceInputs } from './collectionReferenceRegistry';
 import { digestGeneralImageCollectionReferenceSet, matchesGeneralImageCollectionReferenceInvocation } from '@/lib/automation/generalImage/collection/collectionReferenceProtocol';
 import { GENERAL_IMAGE_COLLECTION_REFERENCE_SCHEMA, GENERAL_IMAGE_COLLECTION_REFERENCE_REVISION, type GeneralImageCollectionReferenceRegistrationRequest, type GeneralImageCollectionReferenceRegistrationReceipt } from '@/lib/automation/generalImage/collection/collectionReferenceTypes';
@@ -266,8 +268,27 @@ export class GeneralImageCollectionBroker {
     const frozen=child.session.manifest.method;if(!method||method.contentDigest!==frozen.contentDigest||!same(method.definition,frozen.definition)||(method.serviceContextDigest??null)!==child.session.manifest.serviceContextDigest)return false;
     return frozen.definition.schema==='general-image-method-v3'?child.state==='prepared'&&!!child.preparation&&same(method.preparation,child.preparation.receipt)&&method.invocationDigest===child.preparation.receipt.resolvedInvocationDigest&&same(method.invocation,child.preparation.invocation):child.state==='admitted'&&method.preparation===undefined&&method.invocationDigest===child.member.invocationDigest&&same(method.invocation,child.member.invocation);
   }
+  get compactExecutionSchemas():readonly ['general-image-method-v1','general-image-method-v3'] {return['general-image-method-v1','general-image-method-v3'];}
+  /** Derivation is inert; both transports consume the same allowExperiment gate in the common dispatcher. */
+  deriveExperiment(request:GeneralImageCollectionExecuteRequest):GeneralImageExperimentRequest|null {
+    const parsed=parseGeneralImageCollectionExecuteRequest(request),child=parsed?this.children.get(parsed.taskId):null;
+    if(!parsed||!child||!same(parsed.collectionBinding,child.binding))return null;
+    return this.originalExperiment(child);
+  }
+  private originalExperiment(child:CollectionChild):GeneralImageExperimentRequest|null {
+    const manifest=child.session.manifest,definition=manifest.method.definition,preparation=child.preparation;
+    if(!this.current(child)||child.terminal||child.executed||child.executing||child.repair||!child.source||definition.artifact.kind!=='python'||definition.schema!=='general-image-method-v1'&&definition.schema!=='general-image-method-v3')return null;
+    if(definition.schema==='general-image-method-v3') {
+      if(child.state!=='prepared'||!preparation||preparation.receipt.taskId!==child.taskId||preparation.receipt.intentEpoch!==0||preparation.receipt.methodContentDigest!==manifest.method.contentDigest||preparation.receipt.originalInvocationDigest!==child.member.invocationDigest||preparation.receipt.sourceDigest!==child.member.source.sourcePixelDigest||preparation.invocation.targetRegionId!==preparation.receipt.targetRegionId)return null;
+    }else if(child.state!=='admitted'||preparation||child.member.invocation.targetRegionId!==undefined)return null;
+    const assets=this.childAssets(child);if(!assets)return null;
+    const request:GeneralImageExperimentRequest={version:'general-image-v13',taskId:child.taskId,intentEpoch:0,program:definition.artifact.program,assets,collectionBinding:child.binding,
+      ...(preparation?{targetRegionId:preparation.receipt.targetRegionId}:{}),method:{definition,contentDigest:manifest.method.contentDigest,invocation:preparation?.invocation??child.member.invocation,invocationDigest:preparation?.receipt.resolvedInvocationDigest??child.member.invocationDigest,
+        ...(manifest.serviceContextDigest?{serviceContextDigest:manifest.serviceContextDigest}:{}),...(preparation?{preparation:preparation.receipt}:{})}};
+    return this.exactMethod(child,request.method)?structuredClone(request):null;
+  }
   async allowExperiment(child:CollectionChild,request:GeneralImageExperimentRequest):Promise<boolean>{
-    if(!this.current(child)||child.terminal||child.executed||child.executing||!same(request.collectionBinding,child.binding)||request.intentEpoch!==0||child.session.manifest.method.definition.artifact.kind!=='python'||!this.exactMethod(child,request.method))return false;
+    if(!this.current(child)||child.terminal||child.executed||child.executing||request.taskId!==child.taskId||!same(request.collectionBinding,child.binding)||request.intentEpoch!==0||child.session.manifest.method.definition.artifact.kind!=='python'||!this.exactMethod(child,request.method))return false;
     const assets=this.childAssets(child);if(!assets||!same(request.assets,assets))return false;
     const policy=child.session.manifest.sharedReference;
     if(policy&&(!request.method||!matchesGeneralImageCollectionReferenceInvocation(policy,child.session.manifest.method.definition,request.method.invocation)||request.program!==child.session.manifest.method.definition.artifact.program||Buffer.byteLength(JSON.stringify(request))>GENERAL_IMAGE_MAX_WIRE_BYTES))return false;
