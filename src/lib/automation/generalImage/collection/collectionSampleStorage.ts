@@ -107,7 +107,8 @@ export function parseStoredCollectionSelection(value: unknown, manifestValue: Ge
       if (v.reason === 'worker-blocked') {
         if (reservation !== null || !parent || parentSelection?.state !== 'blocked') return null;
       } else if (reservation === null) {
-        if (parent && !parent.stopped) return null;
+        // readStoredCollectionHeader enforces local Stop; a pending worker receipt remains unchanged until acknowledgement.
+        if (parent && parentSelection?.state !== 'pending' && !parent.stopped) return null;
       } else if (!parent || parentSelection?.state !== 'pending' || reservation.executionEpoch > parent.executionEpoch
         || reservation.executionEpoch === parent.executionEpoch && reservation.admissionId !== parent.admissionId
         || reservation.ledgerRevisionFloor > parent.ledgerRevision) return null;

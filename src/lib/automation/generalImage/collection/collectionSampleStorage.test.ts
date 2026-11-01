@@ -143,7 +143,22 @@ describe('compact collection sample history and local holds', () => {
     expect(parseStoredCollectionSelection(blocked, f.manifest, { ...f.pending, stopped: true })).toEqual(blocked);
     expect(await verifyStoredCollectionSelection(f.manifest, blocked, { ...f.pending, stopped: true })).toBe(true);
     expect(parseStoredCollectionSelection(blocked, f.manifest, f.blocked())).toEqual(blocked);
-    expect(parseStoredCollectionSelection(blocked, f.manifest, f.pending)).toBeNull();
+    expect(parseStoredCollectionSelection(blocked, f.manifest, f.pending)).toEqual(blocked);
+  });
+
+  it('retains a real unstopped pending receipt when local Stop precedes the selection reservation', async () => {
+    const f = await fixture();
+    const before = JSON.stringify(f.pending);
+    const blocked: GeneralImageCollectionStoredSelection = { status: 'blocked', reason: 'interrupted', reservation: null };
+    expect(validateStoredCollectionSelection(blocked, f.manifest, f.pending)).toBe(true);
+    expect(parseStoredCollectionSelection(blocked, f.manifest, f.pending)).toEqual(blocked);
+    expect(await verifyStoredCollectionSelection(f.manifest, blocked, f.pending)).toBe(true);
+    expect(collectionSampleSelectionHold(blocked)).toEqual({ modelMicros: 0, imageMicros: 0, totalMicros: 0 });
+    expect(selectionMetadataHold(blocked)).toBe(0);
+    expect(f.pending.stopped).toBe(false);
+    expect(JSON.stringify(f.pending)).toBe(before);
+    expect(parseStoredCollectionSelection(blocked, f.manifest, f.selected)).toBeNull();
+    expect(parseStoredCollectionSelection(blocked, f.manifest, { ...f.blocked(), stopped: false })).toBeNull();
   });
 
   it('rejects source, sheet, chosen-member, routing and local reservation substitution', async () => {
