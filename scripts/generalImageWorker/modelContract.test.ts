@@ -87,4 +87,34 @@ describe('provider-neutral admitted model contract', () => {
     expect(prepareGeneralImageModelContract(request).instructions).toContain('Semantic-class membership does not establish edit support');
     expect(prepareGeneralImageModelContract({ ...request, role: 'critic' }).instructions).toContain('Exact outside-mask preservation also does not establish mask completeness');
   });
+  it('offers bounded editable color balance for neutral recoloring without promising a target match', () => {
+    const planner = prepareGeneralImageModelContract(request);
+    const tuple = { type: 'array', minItems: 3, maxItems: 3, items: { type: 'number', minimum: -1, maximum: 1 } };
+    const colorBalance = expect.objectContaining({
+      additionalProperties: false,
+      properties: expect.objectContaining({
+        kind: { type: 'string', enum: ['masked-adjustment'] }, adjustment: { type: 'string', enum: ['color-balance'] },
+        values: { type: 'object', additionalProperties: false, properties: { cyanRed: expect.objectContaining(tuple), magentaGreen: expect.objectContaining(tuple), yellowBlue: expect.objectContaining(tuple), preserveLuminosity: { type: 'boolean', enum: [true] } }, required: ['cyanRed', 'magentaGreen', 'yellowBlue', 'preserveLuminosity'] },
+      }),
+    });
+    expect(planner.schema).toMatchObject({ properties: { proposal: { anyOf: expect.arrayContaining([
+      expect.objectContaining({ properties: expect.objectContaining({ kind: { type: 'string', enum: ['compose'] }, plan: { anyOf: expect.arrayContaining([colorBalance]) } }) }),
+    ]) } } });
+    expect(planner.instructions).toContain('neutral or gray object that hue rotation cannot color well');
+    expect(planner.instructions).toContain('rather than matching a target color');
+    expect(planner.instructions).toContain('inspect the actual result');
+    expect(prepareGeneralImageModelContract({ ...request, role: 'critic' }).instructions).not.toContain('Saved native color-balance methods');
+    const plan = { kind: 'masked-adjustment', regionId: 'region-1', adjustment: 'color-balance', values: { cyanRed: [0.5, 0.5, 0.5], magentaGreen: [0, 0, 0], yellowBlue: [0, 0, 0], preserveLuminosity: true }, name: 'Tint' };
+    expect(validateGeneralImageModelProposal({ proposal: { kind: 'compose', plan, explanation: 'Tint the neutral object.', requirementIds: null } }, request)).toMatchObject({ kind: 'compose', plan });
+    expect(() => validateGeneralImageModelProposal({ proposal: { kind: 'compose', plan: { ...plan, values: { ...plan.values, preserveLuminosity: false } }, explanation: 'Tint.', requirementIds: null } }, request)).toThrow();
+    const repair = prepareGeneralImageModelContract({ ...request, routing: { route: 'repair', reason: 'execution-failure' } });
+    expect(repair.schema).toMatchObject({ properties: { proposal: { anyOf: expect.arrayContaining([
+      expect.objectContaining({ properties: expect.objectContaining({ kind: { type: 'string', enum: ['method-create'] }, definition: { anyOf: expect.arrayContaining([
+        expect.objectContaining({ properties: expect.objectContaining({ schema: { type: 'string', enum: ['general-image-method-v1'] }, artifact: { anyOf: expect.arrayContaining([
+          expect.objectContaining({ properties: expect.objectContaining({ kind: { type: 'string', enum: ['composition'] }, plan: { anyOf: [colorBalance] }, bindings: { type: 'array', maxItems: 1, items: { type: 'object', additionalProperties: false, properties: { field: { type: 'string', enum: ['name'] }, parameter: expect.any(Object) }, required: ['field', 'parameter'] } } }) }),
+        ]) } }) }),
+      ]) } }) }),
+    ]) } } });
+  });
+
 });

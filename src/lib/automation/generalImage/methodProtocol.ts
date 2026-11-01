@@ -38,8 +38,14 @@ function parseSlots(value: unknown): readonly GeneralImageMethodReferenceSlot[] 
   const parsed = values.map(value => { const v = readExactDataRecord(value, { required: ['name', 'required'] }); return v && id(v.name) && typeof v.required === 'boolean' ? { name: v.name, required: v.required } : null; });
   return parsed.every(item => item !== null) && unique(parsed.map(item => item!.name)) ? parsed as GeneralImageMethodReferenceSlot[] : null;
 }
+const adjustmentFields = {
+  'brightness-contrast': ['brightness', 'contrast', 'name'],
+  'gaussian-blur': ['stdDevX', 'stdDevY', 'name'],
+  'hue-saturation': ['overlap', 'name'],
+  'color-balance': ['name'],
+} satisfies Record<Extract<NonNullable<ReturnType<typeof parseGeneralImageCompositionPlan>>, { kind: 'masked-adjustment' }>['adjustment'], readonly GeneralImageMethodCompositionField[]>;
 const compositionFields = (plan: NonNullable<ReturnType<typeof parseGeneralImageCompositionPlan>>): readonly GeneralImageMethodCompositionField[] => {
-  if (plan.kind === 'masked-adjustment') return plan.adjustment === 'brightness-contrast' ? ['brightness', 'contrast', 'name'] : plan.adjustment === 'gaussian-blur' ? ['stdDevX', 'stdDevY', 'name'] : ['overlap', 'name'];
+  if (plan.kind === 'masked-adjustment') return adjustmentFields[plan.adjustment];
   if (plan.kind === 'source-cutout') return ['name'];
   if (plan.kind === 'text-behind-subject') return ['text', 'color', 'fontSize', 'x', 'y', 'name'];
   return ['x', 'y', 'scale', 'rotation', 'name'];

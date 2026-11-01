@@ -55,4 +55,22 @@ describe('model-created method boundaries', () => {
     expect(parseGeneralImageProposalForRole({ ...critique, uncertainReason: null }, 'critic')).toBeNull();
     expect(parseGeneralImageProposalForRole({ ...critique, verdict: 'accept' }, 'critic')).toBeNull();
   });
+  it('keeps color-balance method arrays fixed and admits only a name binding on V1 native methods', () => {
+    const plan = { kind: 'masked-adjustment', adjustment: 'color-balance', regionId: 'method-region', values: { cyanRed: [-0.2, 0, 0.3], magentaGreen: [0, 0.1, 0], yellowBlue: [0, 0, 0], preserveLuminosity: true }, name: 'Tint' };
+    const native = { ...definition, parameters: [{ name: 'label', type: 'text', maxLength: 80, default: 'Tint' }], referenceSlots: [], artifact: { kind: 'composition', plan, bindings: [{ field: 'name', parameter: 'label' }] } };
+    const parsed = parseGeneralImageMethodDefinition(native);
+    expect(parsed).not.toBeNull();
+    const resolved = instantiateGeneralImageMethodComposition(parsed!, { parameters: [{ name: 'label', value: 'Blue Finish' }], referenceBindings: [], targetRegionId: 'fresh-region' });
+    expect(resolved).toEqual({ ...plan, regionId: 'fresh-region', name: 'Blue Finish' });
+    if (resolved?.kind !== 'masked-adjustment' || resolved.adjustment !== 'color-balance') throw new Error('Expected color balance.');
+    expect(resolved.values.cyanRed).not.toBe(plan.values.cyanRed);
+    plan.values.cyanRed[0] = 1;
+    expect(resolved.values.cyanRed).toEqual([-0.2, 0, 0.3]);
+    for (const field of ['cyanRed', 'cyanRed.0', 'cyanRed[0]', 'magentaGreen', 'yellowBlue', 'preserveLuminosity', 'overlap', 'brightness', 'regionId']) {
+      expect(parseGeneralImageMethodDefinition({ ...native, artifact: { ...native.artifact, bindings: [{ field, parameter: 'label' }] } })).toBeNull();
+    }
+    expect(parseGeneralImageMethodDefinition({ ...native, schema: 'general-image-method-v2' })).toBeNull();
+    expect(parseGeneralImageMethodDefinition({ ...native, schema: 'general-image-method-v3', regionPreparation: { kind: 'sam-text', model: { modelId: 'sam3', checkpointSha256: 'a'.repeat(64), executionRevision: 'native-v1' }, queryParts: [{ kind: 'literal', text: 'chair' }], matches: 'exactly-one', target: 'inside' } })).toBeNull();
+  });
+
 });

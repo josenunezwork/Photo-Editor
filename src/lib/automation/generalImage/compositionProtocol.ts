@@ -1,4 +1,4 @@
-import { readExactDataRecord } from '@/lib/automation/core/exactData';
+import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/exactData';
 import type { GeneralImageCompositionPlan } from './compositionTypes';
 
 const ID = /^[A-Za-z0-9_-]{1,80}$/;
@@ -11,10 +11,19 @@ const fixedNumbers = (value: unknown, length: number, minimum: number, maximum: 
   return value;
 };
 
+const colorBalanceValues = (value: unknown): readonly [number, number, number] | null => {
+  const values = readDenseDataArray(value, 3);
+  if (!values || values.length !== 3) return null;
+  const [shadows, midtones, highlights] = values;
+  return finite(shadows, -1, 1) && finite(midtones, -1, 1) && finite(highlights, -1, 1) ? [shadows, midtones, highlights] : null;
+};
+
 export function parseGeneralImageCompositionPlan(value: unknown): GeneralImageCompositionPlan | null {
   const adjustment = readExactDataRecord(value, { required: ['kind', 'regionId', 'adjustment', 'values', 'name'] });
   if (adjustment?.kind === 'masked-adjustment' && typeof adjustment.regionId === 'string' && ID.test(adjustment.regionId) && name(adjustment.name)) {
-    const values = readExactDataRecord(adjustment.values, adjustment.adjustment === 'hue-saturation'
+    const values = readExactDataRecord(adjustment.values, adjustment.adjustment === 'color-balance'
+      ? { required: ['cyanRed', 'magentaGreen', 'yellowBlue', 'preserveLuminosity'] }
+      : adjustment.adjustment === 'hue-saturation'
       ? { required: ['hue', 'saturation', 'lightness', 'overlap'] }
       : adjustment.adjustment === 'brightness-contrast'
         ? { required: ['brightness', 'contrast'] }
@@ -24,6 +33,11 @@ export function parseGeneralImageCompositionPlan(value: unknown): GeneralImageCo
     if (!values) return null;
     if (adjustment.adjustment === 'brightness-contrast' && finite(values.brightness, -1, 1) && finite(values.contrast, -1, 1)) return { kind: 'masked-adjustment', regionId: adjustment.regionId, adjustment: 'brightness-contrast', values: { brightness: values.brightness, contrast: values.contrast }, name: adjustment.name };
     if (adjustment.adjustment === 'gaussian-blur' && finite(values.stdDevX, 0, 300) && finite(values.stdDevY, 0, 300)) return { kind: 'masked-adjustment', regionId: adjustment.regionId, adjustment: 'gaussian-blur', values: { stdDevX: values.stdDevX, stdDevY: values.stdDevY }, name: adjustment.name };
+    if (adjustment.adjustment === 'color-balance') {
+      const cyanRed = colorBalanceValues(values.cyanRed), magentaGreen = colorBalanceValues(values.magentaGreen), yellowBlue = colorBalanceValues(values.yellowBlue);
+      return cyanRed && magentaGreen && yellowBlue && values.preserveLuminosity === true
+        ? { kind: 'masked-adjustment', regionId: adjustment.regionId, adjustment: 'color-balance', values: { cyanRed, magentaGreen, yellowBlue, preserveLuminosity: true }, name: adjustment.name } : null;
+    }
     const hue = fixedNumbers(values.hue, 7, -1, 1); const saturation = fixedNumbers(values.saturation, 7, -1, 1); const lightness = fixedNumbers(values.lightness, 7, -1, 1);
     if (adjustment.adjustment === 'hue-saturation' && hue && saturation && lightness && finite(values.overlap, 0, 1)) return { kind: 'masked-adjustment', regionId: adjustment.regionId, adjustment: 'hue-saturation', values: { hue, saturation, lightness, overlap: values.overlap }, name: adjustment.name };
     return null;
