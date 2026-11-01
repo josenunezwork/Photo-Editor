@@ -118,3 +118,45 @@ describe('provider-neutral admitted model contract', () => {
   });
 
 });
+
+
+describe('prepared-reference method provider admission', () => {
+  const capability = { version: 'general-image-method-prepared-reference-v1' as const, executionRevision: 'sam-source-reference-preparation-v1' as const, ready: true, models: [{ modelId: 'sam3', checkpointSha256: 'a'.repeat(64), executionRevision: 'sam3-native-v1' }] };
+  const reference = { id: 'logo', name: 'Reference', role: 'reference' as const, width: 1, height: 1 };
+  const ready = { ...request, shareEvidence: true, assets: [...request.assets, reference], routing: { route: 'repair' as const, reason: 'method-development' as const }, methodPreparedReference: capability };
+  const prepared = (changes: Partial<GeneralImageModelRequest> = {}) => prepareGeneralImageModelContract({ ...ready, ...changes });
+  it('offers one required reference slot and Python only with source SAM', () => {
+    const schema = prepared().schema;
+    const variants: Record<string, unknown>[] = [];
+    const visit = (value: unknown): void => { if (!value || typeof value !== 'object') return; if (JSON.stringify((value as { properties?: { schema?: unknown } }).properties?.schema) === JSON.stringify({ type: 'string', enum: ['general-image-method-v4'] })) variants.push(value as Record<string, unknown>); for (const child of Object.values(value)) visit(child); };
+    visit(schema);
+    expect(variants).toHaveLength(1);
+    const properties = variants[0]!.properties as Record<string, unknown>;
+    expect(properties.referenceSlots).toMatchObject({ minItems: 1, maxItems: 1, items: { properties: { required: { enum: [true] } } } });
+    expect(properties.artifact).toMatchObject({ properties: { kind: { enum: ['python'] } } });
+    expect(prepared().instructions).toContain('SAM segments only the source, never the reference');
+    expect(prepared().instructions).toContain('not prequalified');
+  });
+  it('requires sharing, one admitted reference, operations and ready capability', () => {
+    for (const changes of [{ shareEvidence: false }, { assets: request.assets }, { assets: [...ready.assets, { ...reference, id: 'other' }] }, { remainingRegionOperations: 0 }, { methodPreparedReference: { ...capability, ready: false } }, { methodPreparedReference: { ...capability, models: [] } }, { role: 'critic' as const }]) {
+      const contract = prepared(changes);
+      expect(JSON.stringify(contract.schema)).not.toContain('general-image-method-v4');
+      expect(contract.instructions).not.toContain('general-image-method-v4');
+    }
+  });
+  it('refuses V4 use without current sharing, capability or exact reference binding', () => {
+    const method = { methodId: 'prepared', version: 1, contentDigest: 'b'.repeat(64), schema: 'general-image-method-v4' as const, name: 'Logo', purpose: 'Replace logo', appliesWhen: 'A visible logo', excludes: '', parameters: [], referenceSlots: [{ name: 'logo', required: true }], artifactKind: 'python' as const };
+    const use = { proposal: { kind: 'method-use', methodId: method.methodId, contentDigest: method.contentDigest, invocation: { parameters: [], referenceBindings: [{ name: 'logo', assetId: reference.id }] }, requirementIds: ['req-1'] } };
+    const input = { ...ready, methods: [method] };
+    expect(validateGeneralImageModelProposal(use, input).kind).toBe('method-use');
+    for (const changes of [{ shareEvidence: false }, { remainingRegionOperations: 0 }, { methodPreparedReference: undefined }, { assets: request.assets }]) expect(() => validateGeneralImageModelProposal(use, { ...input, ...changes })).toThrow();
+    expect(() => validateGeneralImageModelProposal({ proposal: { ...use.proposal, invocation: { ...use.proposal.invocation, referenceBindings: [{ name: 'logo', assetId: 'invented' }] } } }, input)).toThrow();
+  });
+  it('keeps legacy output byte-identical when the new capability is absent', () => {
+    const baseline = prepareGeneralImageModelContract(request);
+    expect(prepareGeneralImageModelContract({ ...request, methodPreparedReference: undefined })).toEqual(baseline);
+    expect(JSON.parse(baseline.metadata)).not.toHaveProperty('methodPreparedReference');
+    const critic = prepared({ role: 'critic' });
+    expect(JSON.parse(critic.metadata)).not.toHaveProperty('methodPreparedReference');
+  });
+});
