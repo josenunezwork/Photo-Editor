@@ -56,6 +56,22 @@ For a set, **Choose a representative photo automatically** adds a model selectio
 
 For a collection, choose **Project**, **Saved Method**, photos, **Common visual result**, optional **Visible requirements**, and **Method Settings**. Review the worker, sharing recipients, and allowances. **Collection Intake** keeps duplicates, unsupported entries, and unreadable files visible. Choose **Test Trial Photo**, inspect **Original**, **Located Editing Area** when available, and **Verified Result**, then choose **Continue With This Method**. Approval of the trial permits further work; it does not establish quality for the rest of the collection. Leave **Choose a Trial From a Sample** off to use the first eligible photo, or enable it before submitting as described below.
 
+## Develop a method from a collection draft
+
+You can choose a project and collection photos before selecting a saved method. Enter the common result and requirements, choose an eligible photo under **Choose a photo for method development**, then select **Develop a Method From This Photo**. This opens the original as a new editable document and retains the collection draft while you work.
+
+Review the ordinary task’s source, sharing choices, and allowance, attach any needed references with **Add Reference**, and explicitly choose **Start Task**. Collection references are not attached to this task automatically. Review the resulting method and use the existing **Save Method to Project** action when eligible. **Back to Collection** returns to the retained draft and refreshes saved methods. Choose a compatible saved version, review collection settings, sharing, and allowance, then explicitly submit with **Test Trial Photo**.
+
+Learning does not start collection processing or replace its originals with an edited learning result. Learning and collection charges remain separate; no charges are refunded or transferred on return. Closing this workspace may discard the temporary draft and require selecting the files again. If the photo opens without a usable source capture, no task starts; inspect the visible document before preparing a fresh task.
+
+## Use one fixed collection reference
+
+For a compatible saved Python reference method, **Shared PNG Reference** lets you **Choose one reference PNG** after choosing the collection photos. Use a PNG up to two megapixels whose retained PNG fits within 8 MiB. Every named reference slot listed under **Used for** receives that same image for every photo. This does not by itself locate a logo, reconstruct an occlusion, or guarantee a matching result.
+
+Review the sharing disclosure before submitting. The paired local worker receives the exact PNG; the displayed model reviewers receive a bounded reference preview with each independent source-and-result review. Reference pixels do not go to an image-generation service in this collection. Optional sample trial selection sees only source photos.
+
+The reference and its named uses stay fixed after submission. If it becomes unavailable, use **Restore the Exact Reference PNG** with the original file. Reattachment checks the original bytes and decoded pixels; it does not restart processing. Then explicitly choose the available **Continue With the Fixed Reference** or **Resume Unattempted Photos** action. A different reference requires a new collection. This reference workflow remains part of the unqualified implementation described at the start of this guide.
+
 ## Choose a collection trial from a sample
 
 **Choose a Trial From a Sample** is optional and off by default. With a compatible ready worker, enable it before **Test Trial Photo** to add one model call that chooses from a fixed preview sample. The displayed model receives only those sample previews and the current task and method descriptions. The same original collection allowance must cover selection and the mandatory trial photo; selection does not replace trial processing or your **Continue With This Method** review.
