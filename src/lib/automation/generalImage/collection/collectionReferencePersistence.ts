@@ -1,4 +1,5 @@
 /** Reference attachment reserves capacity before private byte copying; registration history never restores a worker asset. */
+import { encodeCenteredRasterThumbnailPng } from '@/lib/automation/generalImage/rasterPreparation';
 import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { uint8ArrayToArrayBuffer } from '@/lib/export/encode';
@@ -26,7 +27,7 @@ export function matchesPreparedCollectionReference(prepared: GeneralImageCollect
 }
 async function checkedAttachment(prepared: GeneralImageCollectionPreparedReference, policy: GeneralImageCollectionReferencePolicy, authorized: () => boolean) {
   const bytes = new Uint8Array(prepared.png); let pixels: Awaited<ReturnType<typeof decodeRgba8Png>> | null = null;
-  let canonical: Uint8Array | null = null; let thumbPixels: Uint8Array | null = null; let thumbnail: Uint8Array | null = null;
+  let canonical: Uint8Array | null = null; let thumbnail: Uint8Array | null = null;
   const current = () => { if (!authorized() || !isPreparedGeneralImageCollectionReference(prepared)) throw new Error('Reference attachment stopped.'); };
   try {
     current();
@@ -37,17 +38,11 @@ async function checkedAttachment(prepared: GeneralImageCollectionPreparedReferen
     if (canonical.length !== bytes.length || !canonical.every((value, index) => value === bytes[index])) throw new Error('Reference PNG is not canonical.');
     const [pngDigest, pixelDigest] = await Promise.all([sha256Bytes(bytes), sha256Bytes(pixels.data)]); current();
     if (pngDigest !== policy.canonicalPngDigest || pixelDigest !== policy.source.sourcePixelDigest) throw new Error('Reference pixels changed.');
-    const scale = Math.min(1, 256 / Math.max(pixels.width, pixels.height)); const width = Math.max(1, Math.round(pixels.width * scale)), height = Math.max(1, Math.round(pixels.height * scale));
-    thumbPixels = new Uint8Array(width * height * 4);
-    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
-      const from = (Math.min(pixels.height - 1, Math.floor((y + 0.5) * pixels.height / height)) * pixels.width + Math.min(pixels.width - 1, Math.floor((x + 0.5) * pixels.width / width))) * 4;
-      thumbPixels.set(pixels.data.subarray(from, from + 4), (y * width + x) * 4);
-    }
-    thumbnail = encodeRgba8Png({ width, height, data: thumbPixels });
+    thumbnail = encodeCenteredRasterThumbnailPng(pixels);
     if (thumbnail.length > MAX_THUMBNAIL) throw new Error('Reference thumbnail capacity exceeded.');
     const thumbnailPngDigest = await sha256Bytes(thumbnail); current();
     return { png: new Blob([uint8ArrayToArrayBuffer(bytes)], { type: 'image/png' }), thumbnail: new Blob([uint8ArrayToArrayBuffer(thumbnail)], { type: 'image/png' }), thumbnailPngDigest };
-  } finally { bytes.fill(0); pixels?.data.fill(0); canonical?.fill(0); thumbPixels?.fill(0); thumbnail?.fill(0); }
+  } finally { bytes.fill(0); pixels?.data.fill(0); canonical?.fill(0); thumbnail?.fill(0); }
 }
 interface ReferenceReads {
   isIssuedReference(reference: GeneralImageCollectionCheckedReference): boolean;

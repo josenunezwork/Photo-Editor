@@ -1,3 +1,4 @@
+import { encodeCenteredRasterThumbnailPng } from '@/lib/automation/generalImage/rasterPreparation';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { uint8ArrayToArrayBuffer } from '@/lib/export/encode';
 import { encodeRgba8Png, type Rgba8Pixels } from '@/lib/export/pngWriter';
@@ -9,7 +10,6 @@ import { GENERAL_IMAGE_COLLECTION_REFERENCE_ASSET_ID, GENERAL_IMAGE_COLLECTION_R
 
 const MAX_ORIGINAL_BYTES = GENERAL_IMAGE_COLLECTION_LIMITS.encodedBytesPerMember;
 const MAX_PNG_BYTES = GENERAL_IMAGE_COLLECTION_REFERENCE_LIMITS.pngBytes;
-const THUMBNAIL_EDGE = 256;
 const MAX_THUMBNAIL_BYTES = 272 * 1024;
 export const COLLECTION_PREPARED_REFERENCE_ASSET_ID = GENERAL_IMAGE_COLLECTION_REFERENCE_ASSET_ID;
 export type GeneralImageCollectionPreparedReferenceIdentity = GeneralImageCollectionReferenceIdentity;
@@ -27,25 +27,10 @@ const issued = new WeakSet<GeneralImageCollectionPreparedReference>();
 export function isPreparedGeneralImageCollectionReference(value: GeneralImageCollectionPreparedReference): boolean { return issued.has(value); }
 function refuse(reason: CollectionReferencePrepareFailure): never { throw new CollectionReferencePrepareError(reason); }
 
-/** Uses the cohort intake's nearest-neighbor convention without a premultiplied canvas round trip. */
 function thumbnail(pixels: Rgba8Pixels): Uint8Array {
-  const scale = Math.min(1, THUMBNAIL_EDGE / Math.max(pixels.width, pixels.height));
-  const width = Math.max(1, Math.round(pixels.width * scale));
-  const height = Math.max(1, Math.round(pixels.height * scale));
-  const data = new Uint8Array(width * height * 4);
-  try {
-    for (let y = 0; y < height; y += 1) {
-      const sourceY = Math.min(pixels.height - 1, Math.floor((y + 0.5) * pixels.height / height));
-      for (let x = 0; x < width; x += 1) {
-        const sourceX = Math.min(pixels.width - 1, Math.floor((x + 0.5) * pixels.width / width));
-        const from = (sourceY * pixels.width + sourceX) * 4;
-        data.set(pixels.data.subarray(from, from + 4), (y * width + x) * 4);
-      }
-    }
-    const png = encodeRgba8Png({ width, height, data });
-    if (png.length > MAX_THUMBNAIL_BYTES) { png.fill(0); refuse('canonical-size'); }
-    return png;
-  } finally { data.fill(0); }
+  const png = encodeCenteredRasterThumbnailPng(pixels);
+  if (png.length > MAX_THUMBNAIL_BYTES) { png.fill(0); refuse('canonical-size'); }
+  return png;
 }
 
 /** One explicit PNG becomes inert identity plus transient private bytes; slot binding is a separate policy. */
