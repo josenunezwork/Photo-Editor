@@ -1,6 +1,7 @@
 /**
  * Collection delivery persistence. Issued results authorize one intent, while
- * only an issued observation of its exact bytes releases the retained spool.
+ * only an issued observation of its exact bytes allows delivery release. An
+ * uncontinued canary retains its checked spool until verified Continue.
  * Reconciliation tokens inspect an existing intent without granting another
  * write; lifecycle and item revision checks apply inside every transaction.
  * See ADR 0094 for the separate browser-owned filesystem boundary.
@@ -10,6 +11,7 @@ import { collectionSourceKey, isOpaqueImageCollectionHandle } from '@/lib/librar
 import { digestGeneralImageCollectionResultIdentity, isIssuedGeneralImageCollectionDeliveryObservation,
   parseGeneralImageCollectionDeliveryIntent } from './collectionProtocol';
 import { collectionId, readCollectionSpool, sameCollectionFence, type StoredCollectionItem } from './collectionStoredRecords';
+import { shouldRetainUncontinuedCanary } from './collectionCanaryRetention';
 import type { CollectionResultIssuance, CollectionStoreInternals, CollectionStoreState } from './collectionStoreInternals';
 import type { GeneralImageCollectionDeliveryIntent } from './collectionTypes';
 import type { GeneralImageCollectionCheckedResult, GeneralImageCollectionDeliveryPermit, GeneralImageCollectionDestinationRecord,
@@ -221,9 +223,10 @@ export function createCollectionDeliveryPersistence(ports: CollectionStoreIntern
         if (!isIssuedGeneralImageCollectionDeliveryObservation(observation)) throw new Error('collection-delivery-observation-invalid');
         const item = checkedIntent(state, token);
         const spool = readCollectionSpool(state.rows, state.header, item.memberId);
+        const retain = shouldRetainUncontinuedCanary(state, item);
         return { items: replaceItem(state, { ...item, revision: item.revision + 1, deliveryState: 'written', reservedBytes: 0,
-          metadataHoldBytes: releaseIntentHold(item), sourcePngDigest: null, previewPngDigest: null, overlayPngDigest: null, reason: null }),
-        deleteSpool: [spool.id], result: () => { intents.delete(token); } };
+          metadataHoldBytes: releaseIntentHold(item), ...(retain ? {} : { sourcePngDigest: null, previewPngDigest: null, overlayPngDigest: null }), reason: null }),
+        ...(retain ? {} : { deleteSpool: [spool.id] }), result: () => { intents.delete(token); } };
       });
     },
     async markDeliveryUncertain(token, reason) {
