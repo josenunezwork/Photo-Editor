@@ -1,4 +1,12 @@
 type Release = () => void;
+type SchedulerResource = 'task' | 'model' | 'image' | 'sandbox' | 'native';
+
+export class GeneralImageSchedulerBusyError extends Error {
+  constructor(readonly resource: SchedulerResource) {
+    super('The image worker scheduling queue is full.');
+    this.name = 'GeneralImageSchedulerBusyError';
+  }
+}
 
 interface Waiter {
   readonly signal: AbortSignal;
@@ -9,24 +17,39 @@ interface Waiter {
 
 function aborted(): Error { return new DOMException('The operation was aborted.', 'AbortError'); }
 
-/** An abortable FIFO semaphore never charges callers while they wait for a slot. */
+/** Waiting retains no resource permit; cancellation removes its listener and queue entry. */
 class Pool {
   private active = 0;
   private readonly waiters: Waiter[] = [];
-  constructor(private limit: number) {}
+  constructor(
+    private limit: number,
+    private readonly resource: SchedulerResource,
+    private readonly maxQueued = 8,
+    private readonly onIdle?: () => void,
+  ) {}
 
-  setLimit(limit: number): void { this.limit = limit; this.drain(); }
+  get idle(): boolean { return this.active === 0 && this.waiters.length === 0; }
+
+  setLimit(limit: number): void {
+    if (!Number.isSafeInteger(limit) || limit < 1) throw new RangeError('Invalid scheduler limit.');
+    this.limit = limit;
+    this.drain();
+  }
 
   async acquire(signal: AbortSignal): Promise<Release> {
     if (signal.aborted) throw aborted();
+    if (this.active < this.limit && this.waiters.length === 0) return this.enter();
+    if (this.waiters.length >= this.maxQueued) throw new GeneralImageSchedulerBusyError(this.resource);
     return await new Promise<Release>((resolve, reject) => {
       const waiter: Waiter = {
         signal, resolve, reject,
         abort: () => {
           const index = this.waiters.indexOf(waiter);
-          if (index >= 0) this.waiters.splice(index, 1);
+          if (index < 0) return;
+          this.waiters.splice(index, 1);
           signal.removeEventListener('abort', waiter.abort);
           reject(aborted());
+          this.notifyIdle();
         },
       };
       this.waiters.push(waiter);
@@ -36,48 +59,72 @@ class Pool {
     });
   }
 
+  private enter(): Release {
+    this.active += 1;
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      this.active -= 1;
+      this.drain();
+    };
+  }
+
+  private notifyIdle(): void { if (this.idle) this.onIdle?.(); }
+
   private drain(): void {
     while (this.active < this.limit && this.waiters.length > 0) {
       const waiter = this.waiters.shift()!;
       waiter.signal.removeEventListener('abort', waiter.abort);
       if (waiter.signal.aborted) { waiter.reject(aborted()); continue; }
-      this.active += 1;
-      let released = false;
-      waiter.resolve(() => { if (released) return; released = true; this.active -= 1; this.drain(); });
+      waiter.resolve(this.enter());
     }
+    this.notifyIdle();
   }
 }
 
-/** Task ordering is acquired before any pool, so queued work cannot mutate its grant. */
+export interface GeneralImageServiceSchedulerOptions {
+  readonly maxQueuedPerTask?: number;
+  readonly serializeLocalCompute?: boolean;
+}
+
+/** Callers acquire task ordering before resource pools and retain it through cleanup. */
 export class GeneralImageServiceScheduler {
-  private readonly tasks = new Map<string, Promise<void>>();
-  private readonly model = new Pool(4);
-  private readonly local = new Pool(1);
-  private readonly image = new Pool(2);
+  private readonly tasks = new Map<string, Pool>();
+  private readonly model = new Pool(4, 'model');
+  private readonly sandbox = new Pool(1, 'sandbox');
+  private readonly native: Pool;
+  private readonly image = new Pool(2, 'image');
+  private readonly maxQueuedPerTask: number;
+
+  constructor(options: GeneralImageServiceSchedulerOptions = {}) {
+    this.maxQueuedPerTask = options.maxQueuedPerTask ?? 2;
+    if (!Number.isSafeInteger(this.maxQueuedPerTask) || this.maxQueuedPerTask < 0 || this.maxQueuedPerTask > 8) {
+      throw new RangeError('Invalid task scheduling queue limit.');
+    }
+    this.native = options.serializeLocalCompute ? this.sandbox : new Pool(1, 'native');
+  }
 
   setModelLimit(limit: number): void { this.model.setLimit(limit); }
   acquireModel(signal: AbortSignal): Promise<Release> { return this.model.acquire(signal); }
-  acquireLocal(signal: AbortSignal): Promise<Release> { return this.local.acquire(signal); }
+  acquireSandbox(signal: AbortSignal): Promise<Release> { return this.sandbox.acquire(signal); }
+  acquireNative(signal: AbortSignal): Promise<Release> { return this.native.acquire(signal); }
+  acquireLocal(signal: AbortSignal): Promise<Release> { return this.acquireNative(signal); }
   acquireImage(signal: AbortSignal): Promise<Release> { return this.image.acquire(signal); }
+
+  /** Idle describes scheduler ownership only; grant retirement remains service-owned. */
+  isTaskIdle(taskId: string): boolean { return !this.tasks.has(taskId); }
 
   async acquireTask(taskId: string, signal: AbortSignal): Promise<Release> {
     if (signal.aborted) throw aborted();
-    const previous = this.tasks.get(taskId) ?? Promise.resolve();
-    let releaseGate!: () => void;
-    const gate = new Promise<void>(resolve => { releaseGate = resolve; });
-    const tail = previous.then(() => gate);
-    this.tasks.set(taskId, tail);
-    void tail.then(() => { if (this.tasks.get(taskId) === tail) this.tasks.delete(taskId); });
-    let releaseDone = false;
-    const release = () => { if (releaseDone) return; releaseDone = true; releaseGate(); };
-    try {
-      await new Promise<void>((resolve, reject) => {
-        const onAbort = () => { signal.removeEventListener('abort', onAbort); reject(aborted()); };
-        signal.addEventListener('abort', onAbort, { once: true });
-        previous.then(() => { signal.removeEventListener('abort', onAbort); if (signal.aborted) reject(aborted()); else resolve(); });
-        if (signal.aborted) onAbort();
+    let pool = this.tasks.get(taskId);
+    if (!pool) {
+      const created = new Pool(1, 'task', this.maxQueuedPerTask, () => {
+        if (this.tasks.get(taskId) === created) this.tasks.delete(taskId);
       });
-      return release;
-    } catch (error) { release(); throw error; }
+      pool = created;
+      this.tasks.set(taskId, pool);
+    }
+    return await pool.acquire(signal);
   }
 }
