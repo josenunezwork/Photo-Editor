@@ -7,6 +7,17 @@ const receipt = { taskId: 'task-1', intentEpoch: 2, policyId: 'a'.repeat(64), ro
 const base = { schema: GENERAL_IMAGE_QUALIFICATION_SCHEMA, methodContentDigest: 'b'.repeat(64), serviceContextDigest: null, scopeDigest: 'c'.repeat(64), sourceDigest: 'd'.repeat(64), candidateDigest: 'e'.repeat(64) };
 
 describe('method qualification contracts', () => {
+  it('binds optional preparation to the qualified source and method without replacing expert review', () => {
+    const preparation = { methodContentDigest: base.methodContentDigest, originalInvocationDigest: '1'.repeat(64), resolvedInvocationDigest: '2'.repeat(64), sourceDigest: base.sourceDigest,
+      sourceSha256: base.sourceDigest, protectionDigest: null, effectiveMaskSha256: '3'.repeat(64), model: { modelId: 'sam', checkpointSha256: '4'.repeat(64), executionRevision: 'sam-text-v1' }, completedOperations: 1 };
+    const qualified = { ...base, basis: 'expert', expertReceipt: receipt, preparation };
+    expect(parseGeneralImageMethodQualification(qualified)?.preparation).toEqual(preparation);
+    expect(parseGeneralImageMethodQualification({ ...qualified, preparation: { ...preparation, sourceDigest: '5'.repeat(64) } })).toBeNull();
+    expect(parseGeneralImageMethodQualification({ ...qualified, preparation: { ...preparation, methodContentDigest: '5'.repeat(64) } })).toBeNull();
+    expect(parseGeneralImageMethodQualification({ ...qualified, expertReceipt: { ...receipt, route: 'critic' } })).toBeNull();
+    expect(matchesGeneralImageMethodQualification(qualified, { methodContentDigest: base.methodContentDigest, serviceContextDigest: null, scopeDigest: base.scopeDigest, preparation })).toBe(true);
+    expect(matchesGeneralImageMethodQualification(qualified, { methodContentDigest: base.methodContentDigest, serviceContextDigest: null, scopeDigest: base.scopeDigest, preparation: { ...preparation, effectiveMaskSha256: '6'.repeat(64) } })).toBe(false);
+  });
   it('binds the canonical visible goal and requirement text while refusing process identifiers', async () => {
     const first = await digestGeneralImageMethodQualificationScope(scope);
     expect(first).toMatch(/^[a-f0-9]{64}$/);

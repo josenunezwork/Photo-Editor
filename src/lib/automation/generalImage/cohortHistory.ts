@@ -33,7 +33,8 @@ export type GeneralImageStoredCohortManifestRead =
 /** Validates either complete shape and returns the original data without adding fields or rewriting digests. */
 export function parseGeneralImageStoredCohortManifest(value: unknown): GeneralImageStoredCohortManifestRead | null {
   if (parseCohortManifestShape(value, parseGeneralImageModelRoutingPolicy)) return { kind: 'current', manifest: value as GeneralImageCohortManifest };
-  if (parseCohortManifestShape(value, parseHistoricalPolicy)) return { kind: 'historical-openai', manifest: value as GeneralImageHistoricalCohortManifest };
+  const historical = parseCohortManifestShape(value, parseHistoricalPolicy);
+  if (historical && historical.method.definition.schema !== 'general-image-method-v3') return { kind: 'historical-openai', manifest: value as GeneralImageHistoricalCohortManifest };
   return null;
 }
 

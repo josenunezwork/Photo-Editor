@@ -1,9 +1,11 @@
+import type { GeneralImageMethodRegionPreparation, GeneralImageMethodRegionPreparationReceipt, GeneralImageMethodRegionPreparationSummary } from './methodRegionPreparationTypes';
 import type { GeneralImageMethodLearningObservation } from './methodLearning';
 import type { GeneralImageMethodQualification } from './methodQualification';
 import type { GeneralImageCompositionPlan } from './compositionTypes';
 
 export const GENERAL_IMAGE_METHOD_SCHEMA = 'general-image-method-v1' as const;
 export const GENERAL_IMAGE_METHOD_SCHEMA_V2 = 'general-image-method-v2' as const;
+export const GENERAL_IMAGE_METHOD_SCHEMA_V3 = 'general-image-method-v3' as const;
 export const GENERAL_IMAGE_METHOD_LIMITS = Object.freeze({ methods: 8, createdVersions: 8, catalogMethods: 16, trials: 16, parameters: 8, referenceSlots: 4, guidance: 1200, program: 32768, projectMethods: 20, projectVersions: 3 });
 export type GeneralImageMethodScalar = number | boolean | string;
 export type GeneralImageMethodParameter =
@@ -17,8 +19,7 @@ export type GeneralImageMethodArtifact =
   | Readonly<{ kind: 'composition'; plan: GeneralImageCompositionPlan; bindings: readonly Readonly<{ field: GeneralImageMethodCompositionField; parameter: string }>[] }>
   | Readonly<{ kind: 'image-service'; target: 'task-allowed-area' | 'region-required'; promptParts: readonly GeneralImageMethodPromptPart[] }>;
 export type GeneralImageMethodPromptPart = Readonly<{ kind: 'literal'; text: string }> | Readonly<{ kind: 'parameter'; name: string }>;
-export interface GeneralImageMethodDefinition {
-  readonly schema: typeof GENERAL_IMAGE_METHOD_SCHEMA | typeof GENERAL_IMAGE_METHOD_SCHEMA_V2;
+interface GeneralImageMethodDefinitionBase {
   readonly name: string;
   readonly purpose: string;
   readonly appliesWhen: string;
@@ -28,6 +29,10 @@ export interface GeneralImageMethodDefinition {
   readonly referenceSlots: readonly GeneralImageMethodReferenceSlot[];
   readonly artifact: GeneralImageMethodArtifact;
 }
+export type GeneralImageMethodDefinition = GeneralImageMethodDefinitionBase & (
+  | Readonly<{ schema: typeof GENERAL_IMAGE_METHOD_SCHEMA | typeof GENERAL_IMAGE_METHOD_SCHEMA_V2; regionPreparation?: never }>
+  | Readonly<{ schema: typeof GENERAL_IMAGE_METHOD_SCHEMA_V3; regionPreparation: GeneralImageMethodRegionPreparation; referenceSlots: readonly []; artifact: Extract<GeneralImageMethodArtifact, { kind: 'python' }> | (Extract<GeneralImageMethodArtifact, { kind: 'image-service' }> & Readonly<{ target: 'region-required' }>) }>
+);
 export interface GeneralImageMethodInvocation {
   readonly parameters: readonly Readonly<{ name: string; value: GeneralImageMethodScalar }>[];
   readonly referenceBindings: readonly Readonly<{ name: string; assetId: string }>[];
@@ -52,6 +57,7 @@ export interface GeneralImageMethodMetadata {
   readonly parameters: readonly GeneralImageMethodParameter[];
   readonly referenceSlots: readonly GeneralImageMethodReferenceSlot[];
   readonly artifactKind: GeneralImageMethodArtifact['kind'];
+  readonly regionPreparation?: GeneralImageMethodRegionPreparation;
 }
 export type GeneralImageMethodTrialOutcome = 'testing' | 'tested-here' | 'failed-here' | 'unreviewed';
 export interface GeneralImageMethodTrial {
@@ -65,6 +71,7 @@ export interface GeneralImageMethodTrial {
   readonly referenceDigests: readonly Readonly<{ name: string; digest: string }>[];
   readonly protectionDigest: string | null;
   readonly effectiveRegionDigest: string | null;
+  readonly preparation?: GeneralImageMethodRegionPreparationSummary;
   readonly candidateId: string | null;
   readonly candidateDigest: string | null;
   readonly outcome: GeneralImageMethodTrialOutcome;
@@ -76,6 +83,7 @@ export interface GeneralImageMethodExecution {
   readonly invocation: GeneralImageMethodInvocation;
   readonly invocationDigest: string;
   readonly serviceContextDigest?: string;
+  readonly preparation?: GeneralImageMethodRegionPreparationReceipt;
 }
 
 export interface GeneralImageMethodView {
@@ -100,6 +108,7 @@ export interface GeneralImageSelectedMethodEvidence {
   readonly sourceDigest: string;
   readonly serviceContextDigest?: string;
   readonly qualification?: GeneralImageMethodQualification;
+  readonly preparation?: GeneralImageMethodRegionPreparationSummary;
 }
 export interface GeneralImageMethodEvidence {
   readonly basis: 'model' | 'human';
@@ -107,6 +116,7 @@ export interface GeneralImageMethodEvidence {
   readonly sourceDigest?: string;
   readonly serviceContextDigest?: string;
   readonly qualification?: GeneralImageMethodQualification;
+  readonly preparation?: GeneralImageMethodRegionPreparationSummary;
 }
 
 export interface GeneralImageSelectedMethodLearning {

@@ -1,6 +1,6 @@
 import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
 import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/exactData';
-import { parseGeneralImageMethodInvocation, parseGeneralImageMethodVersion, validateGeneralImageMethodInvocation } from './methodProtocol';
+import { parseGeneralImageMethodInvocation, parseGeneralImageMethodVersion, validateGeneralImageMethodInvocation, validateGeneralImageMethodPreparationInvocation } from './methodProtocol';
 import { parseGeneralImageImageServiceDescriptor } from './protocol';
 import { GENERAL_IMAGE_COHORT_LIMITS as LIMIT, type GeneralImageCohortBudgets, type GeneralImageCohortManifest, type GeneralImageCohortManifestItem, type GeneralImageStoredCohortManifest } from './cohortTypes';
 
@@ -26,11 +26,11 @@ export function parseCohortManifestShape<Policy extends GeneralImageStoredCohort
   const requirements = v ? readDenseDataArray(v.visualRequirements, 6) : null;
   if (!v || !id(v.cohortId) || !method || !routingPolicy || !budgets || !text(v.goal, 4000) || v.sharePreviews !== true || typeof v.shareImageService !== 'boolean' || !items || items.length === 0 || !requirements || requirements.length === 0 || method.definition.referenceSlots.length !== 0) return null;
   const artifact = method.definition.artifact;
-  if (artifact.kind === 'composition' || (artifact.kind === 'image-service' && (artifact.target !== 'task-allowed-area' || v.shareImageService !== true || !imageService || !hash(v.serviceContextDigest))) || (artifact.kind === 'python' && (v.shareImageService !== false || v.imageService !== null || v.serviceContextDigest !== null))) return null;
+  if (artifact.kind === 'composition' || (artifact.kind === 'image-service' && ((artifact.target !== 'task-allowed-area' && !(method.definition.schema === 'general-image-method-v3' && artifact.target === 'region-required')) || v.shareImageService !== true || !imageService || !hash(v.serviceContextDigest))) || (artifact.kind === 'python' && (v.shareImageService !== false || v.imageService !== null || v.serviceContextDigest !== null))) return null;
   const parsedItems = items.map(item => {
     const x = readExactDataRecord(item, { required: ['itemId', 'sourcePixelDigest', 'width', 'height', 'invocation', 'invocationDigest'] });
     const invocation = x ? parseGeneralImageMethodInvocation(x.invocation) : null;
-    return x && id(x.itemId) && hash(x.sourcePixelDigest) && count(x.width, LIMIT.maxPixelsPerItem) && x.width > 0 && count(x.height, LIMIT.maxPixelsPerItem) && x.height > 0 && x.width * x.height <= LIMIT.maxPixelsPerItem && invocation && invocation.referenceBindings.length === 0 && invocation.targetRegionId === undefined && validateGeneralImageMethodInvocation(method.definition, invocation, []) && hash(x.invocationDigest) ? { itemId: x.itemId, sourcePixelDigest: x.sourcePixelDigest, width: x.width, height: x.height, invocation, invocationDigest: x.invocationDigest } : null;
+    return x && id(x.itemId) && hash(x.sourcePixelDigest) && count(x.width, LIMIT.maxPixelsPerItem) && x.width > 0 && count(x.height, LIMIT.maxPixelsPerItem) && x.height > 0 && x.width * x.height <= LIMIT.maxPixelsPerItem && invocation && invocation.referenceBindings.length === 0 && invocation.targetRegionId === undefined && (method.definition.schema === 'general-image-method-v3' ? validateGeneralImageMethodPreparationInvocation(method.definition, invocation) : validateGeneralImageMethodInvocation(method.definition, invocation, [])) && hash(x.invocationDigest) ? { itemId: x.itemId, sourcePixelDigest: x.sourcePixelDigest, width: x.width, height: x.height, invocation, invocationDigest: x.invocationDigest } : null;
   });
   const parsedRequirements = requirements.map(value => { const x = readExactDataRecord(value, { required: ['id', 'text'] }); return x && id(x.id) && !x.id.startsWith('method-req-') && text(x.text, 300) ? { id: x.id, text: x.text } : null; });
   if (parsedItems.some(item => !item) || parsedRequirements.some(item => !item)) return null;

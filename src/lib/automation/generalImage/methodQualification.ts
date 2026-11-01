@@ -1,3 +1,5 @@
+import { parseGeneralImageMethodRegionPreparationSummary } from './methodRegionPreparationProtocol';
+import type { GeneralImageMethodRegionPreparationSummary } from './methodRegionPreparationTypes';
 import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
 import { sha256Text } from '@/lib/automation/core/digest';
 import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/exactData';
@@ -7,7 +9,7 @@ import type { GeneralImageModelReceipt } from './types';
 export const GENERAL_IMAGE_QUALIFICATION_LIMITS = Object.freeze({ candidateQualificationsPerVersion: 2, expertCallsPerTask: 4 });
 export const GENERAL_IMAGE_QUALIFICATION_SCHEMA = 'general-image-method-qualification-v1' as const;
 export interface GeneralImageMethodQualificationScope { readonly goal: string; readonly visualRequirements: readonly Readonly<{ id: string; text: string }>[]; readonly userDirections?: readonly string[] }
-type QualificationBase = Readonly<{ schema: typeof GENERAL_IMAGE_QUALIFICATION_SCHEMA; methodContentDigest: string; serviceContextDigest: string | null; scopeDigest: string; sourceDigest: string; candidateDigest: string }>;
+type QualificationBase = Readonly<{ schema: typeof GENERAL_IMAGE_QUALIFICATION_SCHEMA; methodContentDigest: string; serviceContextDigest: string | null; scopeDigest: string; sourceDigest: string; candidateDigest: string; preparation?: GeneralImageMethodRegionPreparationSummary }>;
 export type GeneralImageMethodQualification = QualificationBase & (Readonly<{ basis: 'expert'; expertReceipt: GeneralImageModelReceipt }> | Readonly<{ basis: 'human'; expertReceipt: null }>);
 const hash = (value: unknown): value is string => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
 const id = (value: unknown): value is string => typeof value === 'string' && /^[A-Za-z0-9_-]{1,80}$/.test(value);
@@ -33,16 +35,18 @@ export function digestGeneralImageMethodQualificationScope(value: GeneralImageMe
   return sha256Text(canonicalStableJson(scope, scopeBudget), { domain: 'general-image-method-qualification-scope-v1' });
 }
 export function parseGeneralImageMethodQualification(value: unknown): GeneralImageMethodQualification | null {
-  const v = readExactDataRecord(value, { required: ['schema', 'methodContentDigest', 'serviceContextDigest', 'scopeDigest', 'sourceDigest', 'candidateDigest', 'basis', 'expertReceipt'] });
+  const v = readExactDataRecord(value, { required: ['schema', 'methodContentDigest', 'serviceContextDigest', 'scopeDigest', 'sourceDigest', 'candidateDigest', 'basis', 'expertReceipt'], optional: ['preparation'] });
   if (!v || v.schema !== GENERAL_IMAGE_QUALIFICATION_SCHEMA || !hash(v.methodContentDigest) || !(v.serviceContextDigest === null || hash(v.serviceContextDigest)) || !hash(v.scopeDigest) || !hash(v.sourceDigest) || !hash(v.candidateDigest)) return null;
-  const base = { schema: GENERAL_IMAGE_QUALIFICATION_SCHEMA, methodContentDigest: v.methodContentDigest, serviceContextDigest: v.serviceContextDigest, scopeDigest: v.scopeDigest, sourceDigest: v.sourceDigest, candidateDigest: v.candidateDigest };
+  const preparation = v.preparation === undefined ? null : parseGeneralImageMethodRegionPreparationSummary(v.preparation);
+  if (v.preparation !== undefined && (!preparation || preparation.methodContentDigest !== v.methodContentDigest || preparation.sourceDigest !== v.sourceDigest)) return null;
+  const base = { schema: GENERAL_IMAGE_QUALIFICATION_SCHEMA, methodContentDigest: v.methodContentDigest, serviceContextDigest: v.serviceContextDigest, scopeDigest: v.scopeDigest, sourceDigest: v.sourceDigest, candidateDigest: v.candidateDigest, ...(preparation ? { preparation } : {}) };
   if (v.basis === 'human' && v.expertReceipt === null) return { ...base, basis: 'human', expertReceipt: null };
   const expertReceipt = parseGeneralImageModelReceipt(v.expertReceipt);
   return v.basis === 'expert' && expertReceipt?.route === 'expert-critic' ? { ...base, basis: 'expert', expertReceipt } : null;
 }
-export function matchesGeneralImageMethodQualification(value: unknown, expected: Readonly<{ methodContentDigest: string; serviceContextDigest: string | null; scopeDigest: string }>): boolean {
+export function matchesGeneralImageMethodQualification(value: unknown, expected: Readonly<{ methodContentDigest: string; serviceContextDigest: string | null; scopeDigest: string; preparation?: GeneralImageMethodRegionPreparationSummary }>): boolean {
   const parsed = parseGeneralImageMethodQualification(value);
-  return parsed !== null && parsed.methodContentDigest === expected.methodContentDigest && parsed.serviceContextDigest === expected.serviceContextDigest && parsed.scopeDigest === expected.scopeDigest;
+  return parsed !== null && parsed.methodContentDigest === expected.methodContentDigest && parsed.serviceContextDigest === expected.serviceContextDigest && parsed.scopeDigest === expected.scopeDigest && (expected.preparation === undefined || canonicalStableJson(parsed.preparation ?? null, budget) === canonicalStableJson(expected.preparation, budget));
 }
 export function sameGeneralImageMethodQualification(left: unknown, right: unknown): boolean {
   const a = parseGeneralImageMethodQualification(left); const b = parseGeneralImageMethodQualification(right);

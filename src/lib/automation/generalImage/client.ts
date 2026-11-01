@@ -1,3 +1,4 @@
+import { parseGeneralImageMethodRegionPreparationResult } from './methodRegionPreparationProtocol';
 import { readExactDataRecord } from '@/lib/automation/core/exactData';
 import { parseGeneralImageCohortReceipt, parseGeneralImageCohortItemReceipt } from './cohortProtocol';
 import type { GeneralImageCohortWorkerPort } from './cohortTypes';
@@ -73,7 +74,7 @@ export function createGeneralImageWorkerClient(pairingUri: string): GeneralImage
   return {
     async status(signal) {
       const value = await request('status', null, signal);
-      if (isExactDataRecord(value) && (value.version === 'general-image-v1' || value.version === 'general-image-v2' || value.version === 'general-image-v3' || value.version === 'general-image-v4' || value.version === 'general-image-v5' || value.version === 'general-image-v6' || value.version === 'general-image-v7' || value.version === 'general-image-v8' || value.version === 'general-image-v9' || value.version === 'general-image-v10' || value.version === 'general-image-v11')) throw new GeneralImageWorkerUpdateRequiredError();
+      if (isExactDataRecord(value) && (value.version === 'general-image-v1' || value.version === 'general-image-v2' || value.version === 'general-image-v3' || value.version === 'general-image-v4' || value.version === 'general-image-v5' || value.version === 'general-image-v6' || value.version === 'general-image-v7' || value.version === 'general-image-v8' || value.version === 'general-image-v9' || value.version === 'general-image-v10' || value.version === 'general-image-v11' || value.version === 'general-image-v12')) throw new GeneralImageWorkerUpdateRequiredError();
       return admitted(parseGeneralImageWorkerStatus(value));
     },
     async propose(input, signal) {
@@ -86,6 +87,7 @@ export function createGeneralImageWorkerClient(pairingUri: string): GeneralImage
     },
     async experiment(input, signal) { return admitted(parseGeneralImageExperimentOutcome(await request('experiment', input, signal))); },
     async imageEdit(input, signal) { return admitted(parseGeneralImageServiceResult(await request('image-edit', input, signal))); },
+    async prepareMethodRegion(input, signal) { const result = admitted(parseGeneralImageMethodRegionPreparationResult(await request('method/region-prepare', input, signal))); if (result.receipt.taskId !== input.taskId || result.receipt.intentEpoch !== input.intentEpoch || result.receipt.methodContentDigest !== input.method.contentDigest || result.receipt.originalInvocationDigest !== input.invocationDigest) throw new Error('The image worker returned an invalid response.'); return result; },
     async region(input, signal) { return admitted(parseGeneralImageRegionResult(await request('region', input, signal))); },
     async cancel(taskId) { await request('cancel', { taskId }, AbortSignal.timeout(5000)); },
   };
@@ -101,6 +103,7 @@ export function createGeneralImageCohortWorkerClient(pairingUri: string): Genera
     experiment: task.experiment,
     imageEdit: task.imageEdit,
     cancel: task.cancel,
+    prepareMethodRegion: task.prepareMethodRegion,
     async admitCohort(input, signal) { const receipt = admitted(parseGeneralImageCohortReceipt(await request('cohort/admit', input, signal))); if (receipt.cohortId !== input.manifest.cohortId || receipt.manifestDigest !== input.manifestDigest) throw new Error('The image worker returned an invalid response.'); return receipt; },
     async admitItem(input, signal) { const receipt = admitted(parseGeneralImageCohortItemReceipt(await request('cohort/item', input, signal))); if (receipt.cohortId !== input.cohortId || receipt.manifestDigest !== input.manifestDigest || receipt.admissionId !== input.admissionId || receipt.itemId !== input.itemId || receipt.taskId !== input.taskId) throw new Error('The image worker returned an invalid response.'); return receipt; },
     async continueCohort(input, signal) { const response = readExactDataRecord(await request('cohort/continue', input, signal), { required: ['ok'] }); if (response?.ok !== true) throw new Error('The image worker returned an invalid response.'); },

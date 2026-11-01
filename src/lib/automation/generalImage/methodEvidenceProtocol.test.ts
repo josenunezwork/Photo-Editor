@@ -1,3 +1,4 @@
+import { issueGeneralImageMethodRegionPreparationSummary, isIssuedGeneralImageMethodRegionPreparationSummary } from './methodRegionPreparationProtocol';
 import { describe, expect, it } from 'vitest';
 import { GENERAL_IMAGE_QUALIFICATION_SCHEMA, issueGeneralImageMethodQualification, isIssuedGeneralImageMethodQualification } from './methodQualification';
 import { parseGeneralImageSelectedMethodEvidence } from './methodEvidenceProtocol';
@@ -8,6 +9,18 @@ const selected = [{ methodId: 'method-1', contentDigest }];
 const evidence = { methodId: 'method-1', contentDigest, sourceDigest };
 
 describe('local selected method evidence admission', () => {
+  it('binds current preparation independently of the original qualified source', () => {
+    const model = { modelId: 'sam', checkpointSha256: 'c'.repeat(64), executionRevision: 'sam-text-v1' };
+    const preparation = issueGeneralImageMethodRegionPreparationSummary({ methodContentDigest: contentDigest, originalInvocationDigest: '1'.repeat(64), resolvedInvocationDigest: '2'.repeat(64),
+      sourceDigest, sourceSha256: sourceDigest, protectionDigest: null, effectiveMaskSha256: '3'.repeat(64), model, completedOperations: 1 })!;
+    const qualification = issueGeneralImageMethodQualification({ schema: GENERAL_IMAGE_QUALIFICATION_SCHEMA, methodContentDigest: contentDigest, serviceContextDigest: null, scopeDigest: 'c'.repeat(64), sourceDigest: 'd'.repeat(64), candidateDigest: 'e'.repeat(64), basis: 'human', expertReceipt: null,
+      preparation: { ...preparation, sourceDigest: 'd'.repeat(64), sourceSha256: 'd'.repeat(64), effectiveMaskSha256: '4'.repeat(64) } });
+    const parsed = parseGeneralImageSelectedMethodEvidence([{ ...evidence, qualification, preparation }], selected);
+    expect(parsed?.[0]?.preparation).toBe(preparation);
+    expect(isIssuedGeneralImageMethodRegionPreparationSummary(parsed?.[0]?.preparation)).toBe(true);
+    expect(parsed?.[0]?.qualification?.sourceDigest).not.toBe(parsed?.[0]?.sourceDigest);
+    expect(parseGeneralImageSelectedMethodEvidence([{ ...evidence, qualification, preparation: { ...preparation, sourceDigest: 'f'.repeat(64) } }], selected)).toBeNull();
+  });
   it('retains the issued exemplar identity and rejects mismatched method or context', () => {
     const qualification = issueGeneralImageMethodQualification({ schema: GENERAL_IMAGE_QUALIFICATION_SCHEMA, methodContentDigest: contentDigest, serviceContextDigest: null, scopeDigest: 'c'.repeat(64), sourceDigest: 'd'.repeat(64), candidateDigest: 'e'.repeat(64), basis: 'human', expertReceipt: null });
     expect(qualification).not.toBeNull();

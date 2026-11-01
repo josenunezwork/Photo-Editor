@@ -7,6 +7,11 @@ const token = 'a'.repeat(64);
 const uri = `http://127.0.0.1:48732#${token}`;
 afterEach(() => vi.unstubAllGlobals());
 describe('paired image worker transport', () => {
+  it('requires an update from the previous V12 peer', async () => {
+    vi.stubGlobal('__AGENTIC_PROVIDERS__', true);
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ version: 'general-image-v12' }))));
+    await expect(createGeneralImageWorkerClient(uri).status(new AbortController().signal)).rejects.toBeInstanceOf(GeneralImageWorkerUpdateRequiredError);
+  });
   it('admits only the fixed numeric loopback origin and fragment token', () => {
     expect(parseGeneralImagePairing(uri)?.token).toBe(token);
     for (const bad of [`https://remote.example/#${token}`, `http://localhost:48732#${token}`, `http://127.0.0.1:48732/path#${token}`, `http://user@127.0.0.1:48732#${token}`, `http://127.0.0.1:48732?token=${token}`]) expect(parseGeneralImagePairing(bad)).toBeNull();
