@@ -100,7 +100,7 @@ test('saved method runs a reviewed canary and fresh per-photo reviews; an except
   await panel.getByRole('button', { name: SETUP.useCurrentPhoto, exact: true }).click();
   await panel.getByRole('checkbox', { name: SETUP.previews, exact: false }).check();
   await panel.getByRole('button', { name: METHODS.open, exact: true }).click();
-  await panel.getByLabel(METHODS.chooseProject, { exact: true }).selectOption({ label: 'Cohort fixture' });
+  await panel.getByRole('combobox', { name: METHODS.chooseProject, exact: true }).selectOption({ label: 'Cohort fixture' });
   await panel.getByRole('button', { name: COPY.start, exact: true }).click();
   await expect(panel.getByRole('button', { name: COPY.keep, exact: true })).toBeEnabled();
   await panel.getByRole('button', { name: METHODS.save, exact: true }).click();
@@ -114,12 +114,12 @@ test('saved method runs a reviewed canary and fresh per-photo reviews; an except
   await page.getByRole('dialog', { name: COPY.newAssignmentTitle, exact: true }).getByRole('button', { name: COPY.newAssignmentConfirm, exact: true }).click();
   await panel.getByRole('button', { name: SET.entry, exact: true }).click();
   const set = page.getByRole('region', { name: SET.title, exact: true });
-  const methodOption = set.getByLabel(SET.method, { exact: true }).locator('option').filter({ hasText: 'Color treatment' });
+  const methodOption = set.getByRole('combobox', { name: SET.method, exact: true }).locator('option').filter({ hasText: 'Color treatment' });
   await expect(methodOption).toHaveCount(1);
-  await set.getByLabel(SET.method, { exact: true }).selectOption((await methodOption.getAttribute('value'))!);
+  await set.getByRole('combobox', { name: SET.method, exact: true }).selectOption((await methodOption.getAttribute('value'))!);
   const files = [fixture('first.png', [70, 40, 20, 255]), fixture('partial.png', [120, 60, 30, 3]), fixture('exception.png', [90, 50, 25, 255])];
   await set.getByLabel(SET.files, { exact: true }).setInputFiles(files);
-  await set.getByLabel(SET.goal, { exact: true }).fill(goal);
+  await set.getByRole('textbox', { name: SET.goal, exact: true }).fill(goal);
   await set.getByRole('button', { name: SET.checkWorker, exact: true }).click();
   await set.getByRole('checkbox', { name: SET.visualSharing, exact: true }).check();
   await set.getByRole('button', { name: SET.test, exact: true }).click();
