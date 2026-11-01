@@ -423,3 +423,18 @@ Preview data commits are ready for integration. Individual-edit source/canvas an
 its new-assignment reset have source-review closure. Retained-trial recovery and
 the coherent progress reader have source-review closure too. These are independent
 of the still-deferred executable qualification and inspected API output evidence.
+
+
+## Review data and raster integration checkpoint
+
+The bounded before/after preview path is integrated through trusted generation,
+optional metadata, bounded private display readers, paged UI and retained delivery
+cleanup. Existing full-size/canary/delivery proofs stay separate. New preview bytes
+remain charged and only strictly shaped thumbnail-only rows leave the active staging
+window. Independent combined source review remains pending; no run is claimed.
+
+Exact duplicate WebP admission and center-sampled PNG thumbnail functions now share
+one UI-neutral helper. Existing wrappers retain their limits/currentness/error
+behavior, and the controller's different origin sampler is untouched. No measured
+bundle saving is claimed. The Agent aggregate still counts all on-demand roots;
+chunking cannot hide new features from that budget. No threshold was changed.
