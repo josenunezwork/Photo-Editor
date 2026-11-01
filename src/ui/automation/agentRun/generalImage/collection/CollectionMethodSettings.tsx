@@ -1,5 +1,5 @@
 import type { GeneralImageMethodScalar, GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
-import { GeneralImageMethodLocalization } from '../GeneralImageMethodLocalization';
+import { GeneralImageMethodLocalization } from '@/ui/automation/agentRun/generalImage/GeneralImageMethodLocalization';
 import { COLLECTION_COPY as COPY } from './collectionCopy';
 
 export function CollectionMethodSettings({ method, values, disabled, onChange }: Readonly<{

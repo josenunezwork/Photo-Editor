@@ -1,5 +1,5 @@
 import type { GeneralImageCollectionSnapshot } from '@/lib/automation/generalImage/collection/collectionStoreTypes';
-import { GENERAL_IMAGE_METHODS_COPY as METHOD_COPY } from '../generalImageMethodsCopy';
+import { GENERAL_IMAGE_METHODS_COPY as METHOD_COPY } from '@/ui/automation/agentRun/generalImage/generalImageMethodsCopy';
 import { COLLECTION_NUMERIC_REPAIR_COPY as REPAIR_COPY } from './collectionNumericRepairCopy';
 import { COLLECTION_COPY as COPY } from './collectionCopy';
 

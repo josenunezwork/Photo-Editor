@@ -1,5 +1,5 @@
 import type { GeneralImageCollectionSnapshot } from '@/lib/automation/generalImage/collection/collectionStoreTypes';
-import { generalImageModelMoney } from '../generalImageSetupCopy';
+import { generalImageModelMoney } from '@/ui/automation/agentRun/generalImage/generalImageSetupCopy';
 import { COLLECTION_COPY as COPY } from './collectionCopy';
 
 export function CollectionAllowance({ snapshot }: Readonly<{ snapshot: GeneralImageCollectionSnapshot }>) {
