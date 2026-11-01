@@ -1,8 +1,9 @@
 import type { GeneralImageCollectionSnapshot } from '@/lib/automation/generalImage/collection/collectionStoreTypes';
 import { generalImageModelMoney } from '@/ui/automation/agentRun/generalImage/generalImageSetupCopy';
 import { COLLECTION_COPY as COPY } from './collectionCopy';
+import { COLLECTION_RUN_SUMMARY_COPY as SUMMARY_COPY } from './collectionRunSummaryCopy';
 
 export function CollectionAllowance({ snapshot }: Readonly<{ snapshot: GeneralImageCollectionSnapshot }>) {
-  const rows = [{ label: COPY.allowanceCeilings, value: snapshot.manifest.budgets }, { label: COPY.allowanceRetained, value: snapshot.retainedBudget }, { label: COPY.allowanceHeld, value: snapshot.heldBudget }, { label: COPY.allowanceRemaining, value: snapshot.remainingBudget }];
+  const rows = [{ label: COPY.allowanceCeilings, value: snapshot.manifest.budgets }, { label: COPY.allowanceRetained, value: snapshot.retainedBudget }, { label: SUMMARY_COPY.accounted, value: snapshot.heldBudget }, { label: COPY.allowanceRemaining, value: snapshot.remainingBudget }];
   return <section aria-label={COPY.allowanceCeilings} className="grid gap-2 rounded border border-border p-2"><dl className="grid gap-2">{rows.map(row => <div key={row.label}><dt className="font-medium">{row.label}</dt><dd className="text-secondary">{COPY.allowanceAmounts(generalImageModelMoney(row.value.modelMicros), generalImageModelMoney(row.value.imageMicros), generalImageModelMoney(row.value.totalMicros))}</dd></div>)}</dl><p className="text-secondary">{COPY.allowanceMeaning}</p></section>;
 }
