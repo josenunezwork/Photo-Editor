@@ -1,3 +1,11 @@
+import type { GeneralImageCohortSelectionModelResult } from '@/lib/automation/generalImage/cohortSelectionTypes';
+import { sha256Bytes } from '@/lib/automation/core/digest';
+import { encodeRgba8Png } from '@/lib/export/pngWriter';
+import { digestGeneralImageCohortSelectionSheet } from '@/lib/automation/generalImage/cohortSelectionProtocol';
+import { digestGeneralImageCollectionSelectionPolicy } from '@/lib/automation/generalImage/collection/collectionSelectionProtocol';
+import { GENERAL_IMAGE_COLLECTION_SELECTION_SCHEMA, GENERAL_IMAGE_COLLECTION_SELECTION_RECIPE } from '@/lib/automation/generalImage/collection/collectionSelectionTypes';
+import type { GeneralImageCollectionManifest, GeneralImageCollectionParentRequest } from '@/lib/automation/generalImage/collection/collectionTypes';
+import { parseGeneralImageCollectionReceipt } from '@/lib/automation/generalImage/collection/collectionProtocol';
 import type { CollectionJournal, CollectionJournalEvent } from './collectionJournal';
 import { digestGeneralImageCollectionManifest } from '@/lib/automation/generalImage/collection/collectionProtocol';
 import { GENERAL_IMAGE_PROTOCOL } from '@/lib/automation/generalImage/types';
@@ -38,6 +46,24 @@ async function fixture(cohortJournal?: CohortJournal,collectionJournal?:Collecti
  const call = (path: string, body: unknown = null, headers: Record<string,string> = {}) => fetch(`http://127.0.0.1:${port}/v1/${path}`, { method: body === null ? 'GET' : 'POST', headers: { Origin: origin, Authorization: `Bearer ${token}`, ...(body === null ? {} : { 'Content-Type': 'application/json' }), ...headers }, body: body === null ? null : JSON.stringify(body) });
  return { call, backend, runner, sam2, port };
 }
+async function sampleServiceFixture(record?:(event:CollectionJournalEvent)=>Promise<void>){
+ const events:CollectionJournalEvent[]=[],journal:CollectionJournal={status:'ready',events:()=>events,eventsSince:after=>events.slice(after),reserveCapacity:async()=>{},record:async event=>{await record?.(event);events.push(event);},close:async()=>{}};
+ const f=await fixture(undefined,journal),status=await f.backend.status(new AbortController().signal);
+ vi.mocked(f.backend.status).mockResolvedValue({...status,collectionSelection:{version:GENERAL_IMAGE_COLLECTION_SELECTION_SCHEMA,ready:true}});
+ f.backend.selectRepresentative=vi.fn<NonNullable<GeneralImageWorkerBackend['selectRepresentative']>>(async request=>({decision:{kind:'chosen',chosenIndex:1,reason:'Useful sampled angle'},receipt:{taskId:request.selectionId,intentEpoch:0,policyId:policy.policyId,route:'routine',model:policy.routine.model,reservedMicros:policy.routine.maxCostMicrosPerCall,usage:{inputTokens:10,outputTokens:1,cachedInputTokens:0,cacheWriteTokens:0,estimatedCostMicros:1}}}));
+ const sources=[{id:'source',name:'Source',role:'source' as const,width:1,height:1,rgbaBase64:'AQID/w=='},{id:'source',name:'Source',role:'source' as const,width:1,height:1,rgbaBase64:'AgID/w=='}],invocation={parameters:[],referenceBindings:[]};
+ const definition:GeneralImageMethodDefinition={schema:'general-image-method-v1',name:'Tint',purpose:'Tint photo',appliesWhen:'Photo',excludes:'',guidance:'',parameters:[],referenceSlots:[],artifact:{kind:'python',program:'def edit(images, context): pass'}};
+ const members=await Promise.all(sources.map(async(source,index)=>({memberId:`sample-member-${index}`,index,kind:'image' as const,source:{originalSha256:String(index+1).repeat(64),sourcePixelDigest:await digestGeneralImagePixels(source),width:1,height:1,encodedBytes:32,decodeRevision:'general-image-raster-decode-v1' as const},invocation,invocationDigest:await digestGeneralImageMethodInvocation(invocation)})));
+ const png=encodeRgba8Png({width:1152,height:320,data:new Uint8Array(1152*320*4)}),sheet={version:'general-image-cohort-contact-sheet-v1' as const,width:1152,height:320,pngSha256:await sha256Bytes(png),cells:members.map((member,index)=>({index,sourcePixelDigest:member.source.sourcePixelDigest,sourceWidth:1,sourceHeight:1,x:index*384,y:0,width:384,height:320}))};
+ const samplePolicy={kind:'sample-trial' as const,version:GENERAL_IMAGE_COLLECTION_SELECTION_SCHEMA,recipeVersion:GENERAL_IMAGE_COLLECTION_SELECTION_RECIPE,memberIds:members.map(member=>member.memberId),sheet,sheetDigest:await digestGeneralImageCohortSelectionSheet(sheet),routingPolicyId:policy.policyId,model:policy.routine.model,modelCeilingMicros:policy.routine.maxCostMicrosPerCall};
+ const manifest:GeneralImageCollectionManifest={schema:'general-image-collection-v1',collectionId:'collection-sample',members,method:{methodId:'method-1',version:1,contentDigest:await digestGeneralImageMethodDefinition(definition),parentDigest:null,definition,provenance:{model:'fixture',route:'repair'}},goal:'Tint photo',visualRequirements:[{id:'req-1',text:'Visible tint'}],sharePreviews:true,shareImageService:false,imageService:null,serviceContextDigest:null,routingPolicy:policy,budgets:{modelMicros:1000000,imageMicros:0,totalMicros:1000000},canaryPolicy:samplePolicy};
+ const admission={version:GENERAL_IMAGE_PROTOCOL,manifest,manifestDigest:await digestGeneralImageCollectionManifest(manifest)};
+ const response=await f.call('collection/admit',admission);expect(response.status).toBe(200);const receipt=parseGeneralImageCollectionReceipt(await response.json());if(!receipt)throw Error('Sample parent receipt unavailable.');
+ const parent:GeneralImageCollectionParentRequest={version:GENERAL_IMAGE_PROTOCOL,collectionId:receipt.collectionId,manifestDigest:receipt.manifestDigest,ledgerId:receipt.ledgerId,admissionId:receipt.admissionId,executionEpoch:receipt.executionEpoch};
+ const selection={...parent,selectionPolicyDigest:await digestGeneralImageCollectionSelectionPolicy(samplePolicy),sheetDigest:samplePolicy.sheetDigest,sheetPngBase64:Buffer.from(png).toString('base64')};
+ const item=(index:number)=>({...parent,memberId:members[index]!.memberId,attemptId:`sample-attempt-${index}`,taskId:`sample-task-${index}`,source:sources[index]!,sourceIdentity:members[index]!.source,deadlineAt:Date.now()+599000});
+ return{...f,events,journal,manifest,admission,receipt,parent,selection,item};
+}
 afterEach(async () => { await service?.close(); service = null; vi.unstubAllGlobals(); });
 describe('paired worker HTTP boundary', () => {
  it('advertises selection only when the paired backend implements it and the durable cohort broker is ready',async()=>{
@@ -50,6 +76,59 @@ describe('paired worker HTTP boundary', () => {
   f.backend.selectRepresentative=vi.fn(async()=>{throw new Error('No dispatch expected.');});
   expect(await(await f.call('status')).json()).toMatchObject({cohortSelection:{ready:true}});
   expect(f.backend.selectRepresentative).not.toHaveBeenCalled();
+ });
+ it('advertises collection sample selection only for an actual ready fixed provider without a cohort journal',async()=>{
+  const events:CollectionJournalEvent[]=[],journal:CollectionJournal={status:'ready',events:()=>events,eventsSince:after=>events.slice(after),reserveCapacity:async()=>{},record:async event=>{events.push(event);},close:async()=>{}};
+  const f=await fixture(undefined,journal),status=await f.backend.status(new AbortController().signal);
+  vi.mocked(f.backend.status).mockResolvedValue({...status,collectionSelection:{version:'general-image-collection-sample-trial-v1',ready:true}});
+  expect(await(await f.call('status')).json()).toMatchObject({collectionSelection:{ready:false}});
+  f.backend.selectRepresentative=vi.fn(async()=>{throw Error('Unexpected sample dispatch.');});
+  expect(await(await f.call('status')).json()).toMatchObject({collectionSelection:{version:'general-image-collection-sample-trial-v1',ready:true},cohortSelection:{ready:false}});
+  vi.mocked(f.backend.status).mockResolvedValue({...status,model:'foreign',collectionSelection:{version:'general-image-collection-sample-trial-v1',ready:true}});
+  expect(await(await f.call('status')).json()).toMatchObject({collectionSelection:{ready:false}});expect(f.backend.selectRepresentative).not.toHaveBeenCalled();expect(events).toHaveLength(0);
+ });
+ it('does not advertise provider sample support without the durable collection broker',async()=>{
+  const f=await fixture(),status=await f.backend.status(new AbortController().signal);vi.mocked(f.backend.status).mockResolvedValue({...status,collectionSelection:{version:GENERAL_IMAGE_COLLECTION_SELECTION_SCHEMA,ready:true}});f.backend.selectRepresentative=vi.fn(async()=>{throw Error('Unexpected sample dispatch.');});expect(await(await f.call('status')).json()).toMatchObject({collectionSelection:{ready:false}});
+ });
+ it('refuses a sample parent before journal admission when the advertised provider port is missing',async()=>{
+  const f=await sampleServiceFixture();delete f.backend.selectRepresentative;const manifest={...f.manifest,collectionId:'unsupported-sample-parent'};const count=f.events.length;expect((await f.call('collection/admit',{version:GENERAL_IMAGE_PROTOCOL,manifest,manifestDigest:await digestGeneralImageCollectionManifest(manifest)})).status).toBe(409);expect(f.events).toHaveLength(count);
+ });
+ it.each(['uncertain','unsupported','invalid'] as const)('keeps collection %s decisions distinct from historical cohort fallback',async kind=>{
+  const f=await sampleServiceFixture();vi.mocked(f.backend.selectRepresentative!).mockImplementation(async request=>({decision:kind==='invalid'?null:{kind,chosenIndex:null,reason:'Sample evidence is limited'},receipt:{taskId:request.selectionId,intentEpoch:0,policyId:policy.policyId,route:'routine',model:policy.routine.model,reservedMicros:21000,usage:{inputTokens:10,outputTokens:1,cachedInputTokens:0,cacheWriteTokens:0,estimatedCostMicros:1}}}));const response=await f.call('collection/select-trial',f.selection);expect(response.status).toBe(200);const receipt=await response.json();if(kind==='uncertain'){expect(receipt).toMatchObject({canaryMemberId:null,authorizedMemberIds:[],selection:{state:'blocked',reason:'decision-uncertain'}});expect((await f.call('collection/item',f.item(0))).status).toBe(409);}else expect(receipt).toMatchObject({canaryMemberId:'sample-member-0',selection:{state:'selected',settlement:{selectionKind:'first-eligible-fallback',fallbackReason:kind==='invalid'?'schema-invalid':'unsupported'}}});expect(receipt.retained.modelMicros).toBe(21000);expect((await f.call('collection/select-trial',f.selection)).status).toBe(409);expect(f.backend.selectRepresentative).toHaveBeenCalledTimes(1);
+ });
+ it('selects one immutable collection trial through the shared model slot before any child admission',async()=>{
+  const f=await sampleServiceFixture();expect(f.receipt).toMatchObject({canaryMemberId:null,authorizedMemberIds:[],continued:false,selection:{state:'pending'}});
+  expect((await f.call('collection/item',f.item(0))).status).toBe(409);expect(f.events.some(event=>event.kind==='attempt')).toBe(false);
+  const acquire=vi.spyOn(GeneralImageServiceScheduler.prototype,'acquireModel');
+  try{const response=await f.call('collection/select-trial',f.selection);expect(response.status).toBe(200);expect(await response.json()).toMatchObject({canaryMemberId:'sample-member-1',selection:{state:'selected'},retained:{modelMicros:21000}});expect(acquire).toHaveBeenCalledTimes(1);}finally{acquire.mockRestore();}
+  expect(vi.mocked(f.backend.selectRepresentative!).mock.calls[0]![0]).toMatchObject({sampleContext:{kind:'collection-sample'}});
+  expect((await f.call('collection/select-trial',f.selection)).status).toBe(409);expect(f.backend.selectRepresentative).toHaveBeenCalledTimes(1);
+  expect((await f.call('collection/item',f.item(0))).status).toBe(409);expect((await f.call('collection/item',f.item(1))).status).toBe(200);expect(f.runner.experiment).not.toHaveBeenCalled();
+ });
+ it.each(['input','output'] as const)('blocks collection selection and retains known %s-token cost overage',async limit=>{
+  const f=await sampleServiceFixture();vi.mocked(f.backend.selectRepresentative!).mockImplementation(async request=>{throw new GeneralImageModelTurnError('provider-refused',{taskId:request.selectionId,intentEpoch:0,policyId:policy.policyId,route:'routine',model:policy.routine.model,reservedMicros:21000,usage:{inputTokens:limit==='input'?64001:10,outputTokens:limit==='output'?8193:1,cachedInputTokens:0,cacheWriteTokens:0,estimatedCostMicros:75000}});});
+  const response=await f.call('collection/select-trial',f.selection);expect(response.status).toBe(200);expect(await response.json()).toMatchObject({canaryMemberId:null,authorizedMemberIds:[],selection:{state:'blocked',reason:'accounting-uncertain'},retained:{modelMicros:75000}});expect(f.events.filter(event=>event.kind==='selection-settlement')).toEqual([expect.objectContaining({retainedMicros:75000,conclusive:false})]);expect((await f.call('collection/item',f.item(0))).status).toBe(409);expect((await f.call('collection/select-trial',f.selection)).status).toBe(409);
+ });
+ it('drains a queued parent selection on Stop even before the broker dispatch operation exists',async()=>{
+  const f=await sampleServiceFixture();let entered!:()=>void,aborted!:()=>void,release!:()=>void;const queued=new Promise<void>(resolve=>{entered=resolve;}),cancelled=new Promise<void>(resolve=>{aborted=resolve;}),gate=new Promise<void>(resolve=>{release=resolve;});
+  const acquire=vi.spyOn(GeneralImageServiceScheduler.prototype,'acquireModel').mockImplementation(async signal=>await new Promise<()=>void>((_resolve,reject)=>{entered();const stop=()=>{aborted();void gate.then(()=>reject(new DOMException('Cancelled.','AbortError')));};if(signal.aborted)stop();else signal.addEventListener('abort',stop,{once:true});}));
+  try{const selecting=f.call('collection/select-trial',f.selection).catch(()=>null);await queued;let stopped=false;const stopping=f.call('collection/stop',f.parent).then(response=>{stopped=true;return response;});await cancelled;await Promise.resolve();expect(stopped).toBe(false);release();expect((await stopping).status).toBe(200);await selecting;expect(f.backend.selectRepresentative).not.toHaveBeenCalled();expect(f.events.some(event=>event.kind==='selection-dispatch')).toBe(false);expect((await f.call('collection/item',f.item(0))).status).toBe(409);}finally{release();acquire.mockRestore();}
+ });
+ it('admits authenticated parent Stop through the existing cancel controls when eight normal operations are pending',async()=>{
+  const f=await sampleServiceFixture();let dispatched!:()=>void,allQueued!:()=>void,release!:()=>void;const provider=new Promise<void>(resolve=>{dispatched=resolve;}),queued=new Promise<void>(resolve=>{allQueued=resolve;}),gate=new Promise<void>(resolve=>{release=resolve;});
+  vi.mocked(f.backend.selectRepresentative!).mockImplementation(async(_request,signal)=>await new Promise<GeneralImageCohortSelectionModelResult>((_resolve,reject)=>{dispatched();signal.addEventListener('abort',()=>reject(new Error('Cancelled.')),{once:true});}));
+  vi.mocked(f.backend.propose).mockImplementation(async request=>{await gate;return turnResult(request,{kind:'question',question:'Choose a color',options:[]});});
+  const acquire=GeneralImageServiceScheduler.prototype.acquireModel;let count=0;const spy=vi.spyOn(GeneralImageServiceScheduler.prototype,'acquireModel').mockImplementation(function(this:GeneralImageServiceScheduler,signal){if(++count===8)allQueued();return acquire.call(this,signal);});
+  const selecting=f.call('collection/select-trial',f.selection).catch(()=>null);await provider;const others=Array.from({length:7},(_value,index)=>f.call('turn',{...payload,taskId:`busy-sample-${index}`}));
+  try{await queued;const stopped=await f.call('collection/stop',f.parent);expect(stopped.status).toBe(200);expect(await stopped.json()).toMatchObject({stopped:true,canaryMemberId:null});expect(count).toBe(8);}finally{release();spy.mockRestore();await selecting;await Promise.allSettled(others);}
+ });
+ it('close aborts a parent-only selection and waits for its final journal write before settling',async()=>{
+  let writing!:()=>void,release!:()=>void;const enteredWrite=new Promise<void>(resolve=>{writing=resolve;}),gate=new Promise<void>(resolve=>{release=resolve;});
+  const f=await sampleServiceFixture(async event=>{if(event.kind==='selection-settlement'){writing();await gate;}});let dispatched!:()=>void;const enteredProvider=new Promise<void>(resolve=>{dispatched=resolve;});
+  vi.mocked(f.backend.selectRepresentative!).mockImplementation(async(_request,signal)=>await new Promise<GeneralImageCohortSelectionModelResult>((_resolve,reject)=>{dispatched();signal.addEventListener('abort',()=>reject(new Error('Cancelled.')),{once:true});}));
+  const selecting=f.call('collection/select-trial',f.selection).catch(()=>null);await enteredProvider;const current=service!;service=null;let closed=false;const closing=current.close().then(()=>{closed=true;});
+  try{await enteredWrite;await Promise.resolve();expect(closed).toBe(false);expect(f.events.some(event=>event.kind==='attempt')).toBe(false);}finally{release();await selecting;await closing;}
+  expect(closed).toBe(true);expect(f.events.filter(event=>event.kind==='selection-settlement')).toEqual([expect.objectContaining({retainedMicros:21000,conclusive:false})]);
  });
  it('drains terminal retirement journal writes before close resolves or rejects',async()=>{
   const events:CollectionJournalEvent[]=[];let entered!:()=>void,release!:()=>void;
