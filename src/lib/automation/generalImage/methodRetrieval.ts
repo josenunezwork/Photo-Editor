@@ -1,4 +1,4 @@
-import { matchesGeneralImageMethodRegionPreparationCapability } from './methodRegionPreparationProtocol';
+import { inspectGeneralImageMethodCompatibility } from './methodCompatibility';
 import type { GeneralImageMethodRegionPreparationCapability } from './methodRegionPreparationTypes';
 import type { GeneralImageMethodVersion } from './methodTypes';
 
@@ -49,14 +49,7 @@ function overlap(goal: ReadonlySet<string>, field: string): number {
 
 /** Known missing structural inputs exclude automatic selection, never establish semantic suitability. */
 export function hasKnownImageMethodStructuralIncompatibility(method: GeneralImageMethodVersion, context: GeneralImageMethodRetrievalContext): boolean {
-  if (context.referenceCount === 0 && method.definition.referenceSlots.some(slot => slot.required)) return true;
-  const artifact = method.definition.artifact;
-  if (method.definition.regionPreparation) {
-    return context.methodRegionPreparation !== undefined
-      && !matchesGeneralImageMethodRegionPreparationCapability(method.definition, context.methodRegionPreparation);
-  }
-  return context.supportsRegions === false && (artifact.kind === 'composition'
-    || (artifact.kind === 'image-service' && artifact.target === 'region-required'));
+  return inspectGeneralImageMethodCompatibility(method, context).state === 'unavailable';
 }
 
 /** Ranking is only a local retrieval hint; each selected method still requires task-specific admission and review. */

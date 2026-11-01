@@ -10,6 +10,9 @@ import type { GeneralImageProjectMethodLearning } from '@/lib/automation/general
 import { GeneralImageMethodLocalization } from './GeneralImageMethodLocalization';
 import { GeneralImageMethodObservations } from './GeneralImageMethodObservations';
 import { GENERAL_IMAGE_METHOD_LEARNING_COPY as LEARNING_COPY } from './generalImageMethodLearningCopy';
+import { GeneralImageMethodCompatibility } from './GeneralImageMethodCompatibility';
+import { GENERAL_IMAGE_METHOD_COMPATIBILITY_COPY as COMPATIBILITY_COPY } from './generalImageMethodCompatibilityCopy';
+import { inspectGeneralImageMethodCompatibility } from '@/lib/automation/generalImage/methodCompatibility';
 import { latestProjectMethods } from './generalImageMethodsSelection';
 
 interface Props {
@@ -190,7 +193,7 @@ export function GeneralImageMethods({ retrievalContext, projectId, projects, onP
         <GeneralImageMethodObservations observations={(method.learningObservations ?? []).filter(item => keyOf(item) === key)} disabled={learningDisabled || !(saved.has(key) || method.saved || retained?.qualified)} onRetain={observation => void retainObservation(method, observation)} />
         {retained ? <GeneralImageMethodObservations title={LEARNING_COPY.retainedHistory} observations={retained.observations} disabled={busy || starting} onRemove={index => void removeObservation(retained, index)} /> : null}
         {retained?.warning ? <><p>{LEARNING_COPY.invalid}</p><button type="button" className={`${ASK_CONTROL_CLASS} min-h-11 w-fit`} disabled={busy || starting} onClick={() => void removeObservation(retained, null)}>{LEARNING_COPY.clear}</button></> : null}
-        {definition ? <MethodInspector version={definition} /> : null}
+        {definition ? <MethodInspector version={definition} context={retrievalContext} /> : null}
         {method.status === 'tested-here' && !method.retired && canSave ? <button type="button" className={`${ASK_CONTROL_CLASS} min-h-11 w-fit`} disabled={busy || !method.qualification} onClick={() => void save(method)}>{busy ? COPY.saving : COPY.save}</button> : null}
         {saved.has(key) || method.saved ? <p>{COPY.saved}</p> : null}
       </article>;
@@ -210,10 +213,11 @@ export function GeneralImageMethods({ retrievalContext, projectId, projects, onP
             <p>{qualificationLabel(libraryEvidence.find(item => keyOf(item) === key)?.summary.qualification)}</p>
             <GeneralImageMethodObservations title={LEARNING_COPY.retainedHistory} observations={libraryLearning.find(item => keyOf(item) === key)?.observations ?? []} disabled={busy || starting} onRemove={index => { const record = libraryLearning.find(item => keyOf(item) === key); if (record) void removeObservation(record, index); }} />
             {libraryLearning.find(item => keyOf(item) === key)?.warning ? <><p>{LEARNING_COPY.invalid}</p><button type="button" className={`${ASK_CONTROL_CLASS} min-h-11 w-fit`} disabled={busy || starting} onClick={() => { const record = libraryLearning.find(item => keyOf(item) === key); if (record) void removeObservation(record, null); }}>{LEARNING_COPY.clear}</button></> : null}
-            <MethodInspector version={version} />
+            <MethodInspector version={version} context={retrievalContext} />
             <button type="button" className={`${ASK_CONTROL_CLASS} min-h-11 w-fit`} disabled={busy || starting} onClick={() => void remove(version)}>{COPY.remove(version.definition.name)}</button>
           </article>;
         }) : null}
+        {!started && selectionMode === 'automatic' && library?.some(version => inspectGeneralImageMethodCompatibility(version, retrievalContext).state === 'unavailable') ? <details><summary className="focus-ring min-h-11 cursor-pointer rounded py-2 text-primary">{COMPATIBILITY_COPY.excluded}</summary>{library.filter(version => inspectGeneralImageMethodCompatibility(version, retrievalContext).state === 'unavailable').map(version => <article key={keyOf(version)} className="grid gap-1 rounded border border-border p-2"><p className="text-primary">{COPY.includedVersion(version.definition.name, version.version)}</p><GeneralImageMethodCompatibility method={version} context={retrievalContext} /></article>)}</details> : null}
         {!started && selectionMode === 'manual' && selected.length ? <p>{COPY.selected(selected.length)}</p> : null}
       </>}
     </section>
@@ -226,9 +230,10 @@ function qualificationLabel(qualification: GeneralImageMethodEvidence['qualifica
   return checked?.basis === 'expert' ? COPY.expertExample : checked?.basis === 'human' ? COPY.humanExample : COPY.unqualifiedExample;
 }
 
-function MethodInspector({ version }: Readonly<{ version: GeneralImageMethodVersion }>) {
+function MethodInspector({ version, context }: Readonly<{ version: GeneralImageMethodVersion; context?: GeneralImageMethodRetrievalContext }>) {
   const definition = version.definition;
   return <details><summary className="focus-ring min-h-11 cursor-pointer rounded py-2 text-primary">{COPY.inspect}</summary>
+    <GeneralImageMethodCompatibility method={version} context={context} />
     <GeneralImageMethodLocalization method={version} />
     <dl className="grid gap-2 break-words"><div><dt className="text-primary">{COPY.purpose}</dt><dd>{definition.purpose}</dd></div><div><dt className="text-primary">{COPY.applies}</dt><dd>{definition.appliesWhen}</dd></div><div><dt className="text-primary">{COPY.excludes}</dt><dd>{definition.excludes}</dd></div><div><dt className="text-primary">{COPY.guidance}</dt><dd className="whitespace-pre-wrap">{definition.guidance}</dd></div>
       {definition.parameters.length ? <div><dt className="text-primary">{COPY.parameters}</dt><dd>{definition.parameters.map(parameter => parameter.name).join(', ')}</dd></div> : null}

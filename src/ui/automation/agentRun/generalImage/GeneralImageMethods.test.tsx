@@ -8,6 +8,7 @@ import type { GeneralImageTaskController } from '@/lib/automation/generalImage/t
 import { GeneralImageMethods } from './GeneralImageMethods';
 import type { GeneralImageMethodLearningObservation } from '@/lib/automation/generalImage/methodLearning';
 import { GENERAL_IMAGE_METHOD_LEARNING_COPY as LEARNING_COPY } from './generalImageMethodLearningCopy';
+import { GENERAL_IMAGE_METHOD_COMPATIBILITY_COPY as COMPATIBILITY_COPY } from './generalImageMethodCompatibilityCopy';
 import { GENERAL_IMAGE_METHODS_COPY as COPY } from './generalImageMethodsCopy';
 
 const store = vi.hoisted(() => ({ listProjectMethods: vi.fn(), saveProjectMethod: vi.fn(), deleteProjectMethod: vi.fn(), appendProjectMethodLearning: vi.fn(), removeProjectMethodLearning: vi.fn() }));
@@ -36,6 +37,24 @@ function Setup() {
 }
 
 describe('GeneralImageMethods', () => {
+  it('explains automatic exclusions while preserving explicit manual selection', async () => {
+    store.listProjectMethods.mockResolvedValue({ status: 'ready', methods: [serviceVersion], evidence: [], fence });
+    const onSelectedChange = vi.fn();
+    const props = { projectId: 'project-1', projects, onProjectChange: vi.fn(), starting: false, selectionMode: 'automatic' as const, onSelectionModeChange: vi.fn(), admitted: [], assignmentProjectId: null, assignmentFence: null, started: false, controller: null, methods: [], selected: [serviceVersion], onSelectedChange, retrievalContext: { goal: '', referenceCount: 0, supportsRegions: false } };
+    const view = render(<GeneralImageMethods {...props} />);
+    fireEvent.click(screen.getByRole('button', { name: COPY.load }));
+    expect(await screen.findByText(COMPATIBILITY_COPY.excluded)).toBeTruthy();
+    expect(screen.getByText(COMPATIBILITY_COPY.reasons['region-missing'])).toBeTruthy();
+    expect(onSelectedChange).not.toHaveBeenCalled();
+    view.rerender(<GeneralImageMethods {...props} selectionMode="manual" />);
+    const checkbox = screen.getByRole('checkbox', { name: COPY.select(serviceVersion.definition.name) });
+    expect((checkbox as HTMLInputElement).checked).toBe(true);
+    expect((checkbox as HTMLInputElement).disabled).toBe(false);
+    expect(onSelectedChange).not.toHaveBeenCalled();
+    fireEvent.click(checkbox);
+    expect(onSelectedChange).toHaveBeenCalledWith([], fence);
+  });
+
   const observation: GeneralImageMethodLearningObservation = { methodId: version.methodId, contentDigest: version.contentDigest, outcome: 'failed-here', reason: 'critic-rejected', reviewBasis: 'routine', conditions: { artifactKind: 'python', referenceCount: 0, targetMode: 'whole-image', protectedArea: false }, summary: 'A later use left the edge uneven.' };
   const observed = { ...summary, saved: true, learningObservations: [observation] };
   const record = { methodId: version.methodId, contentDigest: version.contentDigest, observations: [], warning: null, qualified: true };
