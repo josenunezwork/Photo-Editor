@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { GENERAL_IMAGE_TEST_POLICY } from '@/test/generalImageModelFixture';
-import { digestGeneralImageMethodDefinition, digestGeneralImageMethodInvocation } from '../methodProtocol';
+import { digestGeneralImageMethodDefinition, digestGeneralImageMethodInvocation } from '@/lib/automation/generalImage/methodProtocol';
 import { collectionSpoolKey } from '@/lib/library/imageCollectionSchema';
 import { collectionAttemptBudget, collectionHeldBudget } from './collectionAccounting';
 import { createCollectionExecutionPorts } from './collectionExecutionPorts';

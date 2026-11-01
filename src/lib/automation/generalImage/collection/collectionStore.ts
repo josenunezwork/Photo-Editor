@@ -8,8 +8,8 @@ import { collectionForgetKey, collectionSpoolKey, IMAGE_COLLECTION_ERASE_ID, IMA
 import { cohortForgetKey, cohortProjectIdFromKey, GENERAL_IMAGE_COHORT_QUOTA_BYTES, GENERAL_IMAGE_COHORT_QUOTA_ID,
   sharedImageQuotaUsage, sharedImageActiveItems } from '@/lib/library/imageCohortSchema';
 import { PROCESS_RESOURCE_NAMES, scopedResourceName } from '@/lib/platform/resourceScope';
-import { listProjectMethods, type GeneralImageMethodFence } from '../methodLibrary';
-import { parseGeneralImageMethodVersion } from '../methodProtocol';
+import { listProjectMethods, type GeneralImageMethodFence } from '@/lib/automation/generalImage/methodLibrary';
+import { parseGeneralImageMethodVersion } from '@/lib/automation/generalImage/methodProtocol';
 import { digestGeneralImageCollectionManifest, parseGeneralImageCollectionManifest, verifyGeneralImageCollectionManifest } from './collectionProtocol';
 import { collectionSnapshot, emptyCollectionBudget } from './collectionAccounting';
 import { collectionEpoch, collectionId, collectionRowsFor, headerEnvelope, itemEnvelope, readStoredCollectionHeader, readStoredCollectionItems,

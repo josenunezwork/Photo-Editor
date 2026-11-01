@@ -1,6 +1,6 @@
-import { GENERAL_IMAGE_LIMITS } from '../types';
+import { GENERAL_IMAGE_LIMITS } from '@/lib/automation/generalImage/types';
 import { sha256Blob } from '@/lib/automation/core/digest';
-import { isIssuedGeneralImageMethodRegionPreparationSummary } from '../methodRegionPreparationProtocol';
+import { isIssuedGeneralImageMethodRegionPreparationSummary } from '@/lib/automation/generalImage/methodRegionPreparationProtocol';
 import { collectionAttemptBudget, collectionBudgetWithin, collectionHeldBudget, collectionSnapshot, addCollectionBudgets } from './collectionAccounting';
 import { checkCollectionPreviewPng, checkCollectionResultPng, checkCollectionSourcePng, collectionAttemptReservationBytes, collectionStageReservationBytes } from './collectionPixelCodec';
 import { digestGeneralImageCollectionVisualRequirements, isIssuedGeneralImageCollectionReceipt, isIssuedGeneralImageCollectionItemReceipt,

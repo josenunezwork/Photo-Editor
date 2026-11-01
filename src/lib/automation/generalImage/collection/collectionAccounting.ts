@@ -1,4 +1,4 @@
-import { GENERAL_IMAGE_LIMITS } from '../types';
+import { GENERAL_IMAGE_LIMITS } from '@/lib/automation/generalImage/types';
 import { imageCollectionUsage } from '@/lib/library/imageCollectionSchema';
 import type { CollectionStoreState } from './collectionStoreInternals';
 import { collectionRowsFor, ZERO_COLLECTION_BUDGET } from './collectionStoredRecords';
