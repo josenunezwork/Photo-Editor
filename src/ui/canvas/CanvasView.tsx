@@ -1,4 +1,3 @@
-import { REPAIR_SOURCE_COPY } from './agent/generalImage/repairSourceCopy';
 import { sam2EntryCopy } from '@/lib/selection/sam2SelectionEntryCopy';
 import { useSelectionRefinementWorkflow } from './hooks/useSelectionRefinementWorkflow';
 import { SelectionRefinementMount } from './SelectionRefinementMount';
@@ -5560,7 +5559,7 @@ export function CanvasView() {
 
   const repairOpenBusyRef = useRef(false);
   const openGeneralImageRepairSource = useCallback(async (request: import('@/lib/automation/generalImage/repairTypes').RepairSourceRequest, signal: AbortSignal) => {
-    if (repairOpenBusyRef.current) return { status: 'not-opened' as const, reason: REPAIR_SOURCE_COPY.busy };
+    if (repairOpenBusyRef.current) return { status: 'not-opened' as const, reason: 'busy' as const };
     repairOpenBusyRef.current = true;
     try {
       const { openGeneralImageRepairSource: openRepair } = await import('./agent/generalImage/openGeneralImageRepairSource');

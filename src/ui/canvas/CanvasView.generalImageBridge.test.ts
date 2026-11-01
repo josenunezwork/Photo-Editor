@@ -11,6 +11,15 @@ const capture: GeneralImageCapture = { binding, sourceKey: 'source-key', asset: 
 const staged: GeneralImageStagedComposition = { stagedId: 'stage', pixels: source, plan: { kind: 'source-cutout', regionId: 'region', name: 'Cutout' } };
 
 describe('CanvasView lazy General Image facade', () => {
+  it('keeps repair opening behind its dynamic import', () => {
+    const canvas = readFileSync(resolve(process.cwd(), 'src/ui/canvas/CanvasView.tsx'), 'utf8');
+    const documentIO = readFileSync(resolve(process.cwd(), 'src/ui/canvas/hooks/useDocumentIO.ts'), 'utf8');
+    expect(canvas).toContain("import('./agent/generalImage/openGeneralImageRepairSource')");
+    for (const source of [canvas, documentIO]) {
+      expect(source).not.toMatch(/import\s+(?!type\b)[^;]*from\s+['"][^'"]*agent\/generalImage\//u);
+    }
+  });
+
   it('is the production facade and forwards selection and composition through one lazy host', async () => {
     const host: Required<GeneralImageCanvasPort> = {
       capture: vi.fn(async () => capture),

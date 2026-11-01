@@ -24,7 +24,8 @@ export interface CheckedRepairSource extends RepairSourceRequest {
   readonly sourcePixelDigest: string;
   readonly context: RepairSourceContext;
 }
+export type RepairOpenReason = 'busy' | 'source-unavailable' | 'source-changed' | 'open-failed' | 'capture-unavailable' | 'document-changed' | 'capture-mismatch';
 export type OpenGeneralImageRepairSourceResult =
   | Readonly<{ status: 'ready'; owner: DocumentTabTransitionOwner; capture: GeneralImageCapture; context: RepairSourceContext; isCurrent: () => boolean }>
-  | Readonly<{ status: 'opened-without-capture'; owner: DocumentTabTransitionOwner; reason: string }>
-  | Readonly<{ status: 'not-opened'; reason: string }>;
+  | Readonly<{ status: 'opened-without-capture'; owner: DocumentTabTransitionOwner; reason: RepairOpenReason }>
+  | Readonly<{ status: 'not-opened'; reason: RepairOpenReason }>;

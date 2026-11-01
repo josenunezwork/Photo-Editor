@@ -1,4 +1,3 @@
-import { REPAIR_SOURCE_COPY } from './repairSourceCopy';
 import { generalImageCohortStore } from '@/lib/automation/generalImage/cohortStore';
 import { digestGeneralImagePixelBytes } from '@/lib/automation/generalImage/pixelDigest';
 import { decodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
@@ -18,30 +17,30 @@ export async function openGeneralImageRepairSource(
   let owner: DocumentTabTransitionOwner | undefined;
   try {
     const source = await generalImageCohortStore.readRepairSource(request);
-    if (!source || signal.aborted) return { status: 'not-opened', reason: REPAIR_SOURCE_COPY.unavailable };
+    if (!source || signal.aborted) return { status: 'not-opened', reason: 'source-unavailable' };
     const opened = await ports.open(new File([source.png], `${(source.name || 'Image').replace(/\.png$/i, '')}.png`, { type: 'image/png' }), async () => {
-      if (signal.aborted || !await generalImageCohortStore.isRepairSourceCurrent(source) || signal.aborted) throw new Error(REPAIR_SOURCE_COPY.changed);
+      if (signal.aborted || !await generalImageCohortStore.isRepairSourceCurrent(source) || signal.aborted) throw new Error('The document tab could not be opened.');
     }, () => !signal.aborted, witness => { owner = witness; });
-    if (!owner) return { status: 'not-opened', reason: REPAIR_SOURCE_COPY.openFailed };
-    if (!opened) return { status: 'opened-without-capture', owner, reason: REPAIR_SOURCE_COPY.captureFailed };
+    if (!owner) return { status: 'not-opened', reason: 'open-failed' };
+    if (!opened) return { status: 'opened-without-capture', owner, reason: 'capture-unavailable' };
     const publishedOwner = owner;
     const isCurrent = () => ports.ownerIsCurrent(publishedOwner);
-    if (signal.aborted || !isCurrent()) return { status: 'opened-without-capture', owner: publishedOwner, reason: REPAIR_SOURCE_COPY.documentChanged };
+    if (signal.aborted || !isCurrent()) return { status: 'opened-without-capture', owner: publishedOwner, reason: 'document-changed' };
     const capture = await ports.capture(signal, { selection: 'ignore' });
     if (!capture || signal.aborted || !isCurrent() || !ports.generationIsCurrent(capture.binding.generation) || capture.binding.documentId !== publishedOwner.document?.deref()?.id
       || capture.binding.revision !== publishedOwner.document?.deref()?.revision || capture.asset.width !== source.width || capture.asset.height !== source.height) {
-      return { status: 'opened-without-capture', owner: publishedOwner, reason: REPAIR_SOURCE_COPY.captureFailed };
+      return { status: 'opened-without-capture', owner: publishedOwner, reason: 'capture-unavailable' };
     }
     const pixels = decodeGeneralImagePixels(capture.asset);
     if (!pixels || await digestGeneralImagePixelBytes(pixels) !== source.sourcePixelDigest || signal.aborted || !isCurrent() || !ports.generationIsCurrent(capture.binding.generation)) {
-      return { status: 'opened-without-capture', owner: publishedOwner, reason: REPAIR_SOURCE_COPY.captureMismatch };
+      return { status: 'opened-without-capture', owner: publishedOwner, reason: 'capture-mismatch' };
     }
     const captureIsCurrent = () => isCurrent() && ports.generationIsCurrent(capture.binding.generation)
       && publishedOwner.document?.deref()?.id === capture.binding.documentId
       && publishedOwner.document?.deref()?.revision === capture.binding.revision;
     return { status: 'ready', owner: publishedOwner, capture, context: source.context, isCurrent: captureIsCurrent };
   } catch {
-    return owner ? { status: 'opened-without-capture', owner, reason: REPAIR_SOURCE_COPY.captureFailed }
-      : { status: 'not-opened', reason: REPAIR_SOURCE_COPY.openFailed };
+    return owner ? { status: 'opened-without-capture', owner, reason: 'capture-unavailable' }
+      : { status: 'not-opened', reason: 'open-failed' };
   }
 }

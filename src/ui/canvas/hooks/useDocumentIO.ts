@@ -1,4 +1,3 @@
-import { REPAIR_SOURCE_COPY } from '@/ui/canvas/agent/generalImage/repairSourceCopy';
 import { useCallback, useLayoutEffect, useRef, type MutableRefObject } from 'react';
 
 import type { Compositor } from '@/engine/Compositor';
@@ -497,7 +496,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         );
         try {
           await options.beforeRepairPublication?.();
-          if (options.repairPublicationStillAllowed && !options.repairPublicationStillAllowed()) throw new Error(REPAIR_SOURCE_COPY.cancelled);
+          if (options.repairPublicationStillAllowed && !options.repairPublicationStillAllowed()) throw new Error('The document tab could not be opened.');
           setLoadedDocument(nextDocument, {
             dirty: false,
             savedProjectName: null,
