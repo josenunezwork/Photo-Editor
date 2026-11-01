@@ -24,8 +24,8 @@ The existing source-only method restrictions and optional closed V3 SAM recipe
 remain. Two active item computations and a twelve-item/12 MP staging window bound
 memory. Every item requires current source binding, fresh preparation where
 applicable, local checks and independent review. One actual expert canary precedes
-explicit continuation. The first eligible member is the canary in this slice;
-collection representative sampling is deferred. A preview sample cannot establish
+explicit continuation. The first eligible member is the default canary; the optional sample-trial
+amendment below may choose a different bound member. A preview sample cannot establish
 compatibility for unseen members. General planning, new method authoring, arbitrary repair, native
 compositions and reference-rich collections remain outside this first slice.
 The optional numeric-repair amendment below is the sole bounded repair extension.
@@ -122,3 +122,15 @@ expiry, canaries, V3 and image-service methods are excluded from this first slic
 The worker retains all original charges, and final publication/delivery still
 requires the exact accepted result. No visual improvement is established until
 separate qualification and inspected live evidence.
+
+## Optional sampled trial choice — implementation pending
+
+The [sample-trial scope](../../.codex/gia-collection-sample-trial.md) permits one
+initially disclosed routine call to choose the trial from a deterministic bounded
+metadata sample. It shares the original parent allowance and precedes all child
+admission. A pending parent has no executable canary; only the worker's conclusive
+choice enables the existing expert trial and Continue. Every result still receives
+its own checks. The choice is immutable across epochs, including numeric-repair
+canary exclusion. Uncertain selection remains stopped with full retained charges.
+This creates no semantic clustering, group execution, repeated sampling or claim
+that unseen images are represented by the sample.

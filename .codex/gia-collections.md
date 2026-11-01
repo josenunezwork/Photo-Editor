@@ -32,9 +32,9 @@ one explicitly opted-in numeric variant inside the same live member attempt.
   Preview cache is bounded and counted within the pixel allowance.
 - Freeze a complete manifest before execution. Recheck each source when staging;
   reselected files must match original SHA, decoded dimensions and pixel digest.
-- Use the first eligible member as one actual expert canary and require explicit
-  Continue. Collection representative sampling is deferred; existing cohort
-  representative selection remains separate.
+- Use one actual expert canary and require explicit Continue. First-eligible is
+  the default; gia-collection-sample-trial.md adds one optional bounded sample
+  choice under the same parent allowance. Existing cohort authority stays separate.
 - Execution and delivery are separate state machines. A verified candidate may
   await delivery; a written file does not establish visual acceptance.
 
