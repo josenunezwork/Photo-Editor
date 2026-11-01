@@ -36,7 +36,7 @@ function provider(fetcher: typeof fetch, imageService = false) {
 
 function proposalResponse(value: unknown, requirementIds = ['req-1']): Response {
   if (typeof value === 'object' && value !== null && 'kind' in value && value.kind === 'critique' && !('sourceComparison' in value)) {
-    value = { ...value, sourceComparison: { revision: 'source-comparison-v1', requirements: requirementIds.map(requirementId => ({ requirementId, sourceObservation: 'Original detail is visible.', candidateObservation: 'Current detail is visible.', result: 'met' })), preservation: { sourceLandmarks: ['Original structure'], candidateDifferences: ['Structure remains visible'], result: 'preserved' } } };
+    value = { ...value, sourceComparison: { revision: 'source-comparison-v2', reviewScope: 'individual-item', edgeEvidence: 'sufficient', requirements: requirementIds.map(requirementId => ({ requirementId, sourceObservation: 'Original detail is visible.', candidateObservation: 'Current detail is visible.', result: 'met' })), preservation: { sourceLandmarks: ['Original structure'], candidateDifferences: ['Structure remains visible'], result: 'preserved' } } };
   }
   return new Response(JSON.stringify({ model: 'gpt-6-luna', status: 'completed', output_text: JSON.stringify({ proposal: value }) }), { status: 200, headers: { 'Content-Type': 'application/json' } });
 }
@@ -526,7 +526,7 @@ describe('general image provider backend', () => {
   it('normalizes null attribution arrays without treating them as satisfaction', async () => {
     const plannerFetcher = vi.fn<typeof fetch>(async () => proposalResponse({ kind: 'experiment', program: 'result = {}', explanation: 'Measure the first requirement.', requirementIds: null }));
     await expect(provider(plannerFetcher).propose(request, signal)).resolves.toMatchObject({ proposal: { kind: 'experiment', requirementIds: [] } });
-    const criticFetcher = vi.fn<typeof fetch>(async () => proposalResponse({ kind: 'critique', verdict: 'accept', summary: 'Candidate is visible.', issues: [], metRequirementIds: null, unmetRequirementIds: null, sourceComparison: { revision: 'source-comparison-v1', requirements: [{ requirementId: 'req-1', sourceObservation: 'Source is visible.', candidateObservation: 'Evidence does not establish the requested outcome.', result: 'unclear' }], preservation: { sourceLandmarks: ['Source structure'], candidateDifferences: ['No established structural change'], result: 'preserved' } } }));
+    const criticFetcher = vi.fn<typeof fetch>(async () => proposalResponse({ kind: 'critique', verdict: 'accept', summary: 'Candidate is visible.', issues: [], metRequirementIds: null, unmetRequirementIds: null, sourceComparison: { revision: 'source-comparison-v2', reviewScope: 'individual-item', edgeEvidence: 'sufficient', requirements: [{ requirementId: 'req-1', sourceObservation: 'Source is visible.', candidateObservation: 'Evidence does not establish the requested outcome.', result: 'unclear' }], preservation: { sourceLandmarks: ['Source structure'], candidateDifferences: ['No established structural change'], result: 'preserved' } } }));
     await expect(provider(criticFetcher).propose({ ...request, role: 'critic', routing: { route: 'critic', reason: 'critic' } }, signal)).resolves.toMatchObject({ proposal: { kind: 'critique', verdict: 'uncertain', uncertainReason: 'insufficient-evidence', metRequirementIds: [], unmetRequirementIds: [] } });
   });
 

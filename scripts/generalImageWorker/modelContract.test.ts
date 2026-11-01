@@ -181,7 +181,7 @@ describe('reference restoration correspondence guidance', () => {
 describe('provider-private source comparison', () => {
   const critic = { ...request, role: 'critic' as const };
   const row = { requirementId: 'req-1', sourceObservation: 'Original edges and surface detail are visible.', candidateObservation: 'Requested change is visible with matching detail.', result: 'met' };
-  const comparison = { revision: 'source-comparison-v1', requirements: [row], preservation: { sourceLandmarks: ['Visible contour and material detail'], candidateDifferences: ['Appearance changed; contour retained'], result: 'preserved' } };
+  const comparison = { revision: 'source-comparison-v2', reviewScope: 'individual-item', edgeEvidence: 'sufficient', requirements: [row], preservation: { sourceLandmarks: ['Visible contour and material detail'], candidateDifferences: ['Appearance changed; contour retained'], result: 'preserved' } };
   const critique = { kind: 'critique', verdict: 'accept', summary: 'Compared.', issues: [], metRequirementIds: ['req-1'], unmetRequirementIds: [], sourceComparison: comparison };
   const review = (proposal = critique) => validateGeneralImageModelProposal({ proposal }, critic);
   it('requires request-bound bounded rows and strips private observations', () => {
@@ -198,6 +198,23 @@ describe('provider-private source comparison', () => {
   it('treats null canonical attribution conflicting with structured satisfaction as uncertain', () => {
     expect(validateGeneralImageModelProposal({ proposal: { ...critique, metRequirementIds: null, unmetRequirementIds: null } }, critic)).toMatchObject({ verdict: 'uncertain', uncertainReason: 'insufficient-evidence', metRequirementIds: ['req-1'], unmetRequirementIds: [] });
   });
+  it('keeps group and unresolved edge judgments at triage without met claims', () => {
+    for (const change of [{ reviewScope: 'sheet-triage' }, { reviewScope: 'unclear' }, { edgeEvidence: 'insufficient' }]) {
+      expect(review({ ...critique, sourceComparison: { ...comparison, ...change } })).toMatchObject({ verdict: 'uncertain', uncertainReason: 'insufficient-evidence', metRequirementIds: [] });
+    }
+  });
+  it('rejects old private revisions and invalid scope or edge declarations', () => {
+    for (const change of [{ revision: 'source-comparison-v1' }, { reviewScope: 'whole-job' }, { edgeEvidence: 'exact-bytes' }]) expect(() => review({ ...critique, sourceComparison: { ...comparison, ...change } })).toThrow();
+  });
+  it('requires source-first goal-relative inventory and applicable edge inspection guidance', () => {
+    const contract = prepareGeneralImageModelContract(critic);
+    expect(contract.instructions).toContain('First inventory concrete source-visible elements relevant to the goal');
+    expect(contract.instructions).toContain('intentional removal, replacement or relocation is not itself a preservation failure');
+    expect(contract.instructions).toContain('Group/contact-sheet review is triage only');
+    expect(contract.instructions).toContain('not-applicable cannot excuse actual compositing edges');
+    expect(JSON.stringify(contract.schema)).toContain('source-comparison-v2');
+    expect(JSON.stringify(prepareGeneralImageModelContract(request).schema)).not.toContain('source-comparison-v2');
+  });
   it('retains consistent partial-progress acceptance with preservation', () => {
     const partial = { ...critique, metRequirementIds: ['req-1'], unmetRequirementIds: ['req-2'], sourceComparison: { ...comparison, requirements: [row, { ...row, requirementId: 'req-2', candidateObservation: 'Second requested change is not yet visible.', result: 'unmet' }] } };
     expect(validateGeneralImageModelProposal({ proposal: partial }, { ...critic, requirements: [...critic.requirements, { id: 'req-2', text: 'Preserve another visible detail.' }] })).toMatchObject({ verdict: 'accept', metRequirementIds: ['req-1'], unmetRequirementIds: ['req-2'] });
@@ -208,6 +225,6 @@ describe('provider-private source comparison', () => {
   it('keeps inspection unchanged and allows explained intentional geometry changes', () => {
     const inspect = { proposal: { kind: 'inspect', views: [{ assetId: 'source', rect: { x: 0, y: 0, width: 1, height: 1 } }] } };
     expect(validateGeneralImageModelProposal(inspect, { ...critic, shareEvidence: true }).kind).toBe('inspect');
-    expect(review({ ...critique, sourceComparison: { ...comparison, preservation: { sourceLandmarks: ['Original position before requested relocation'], candidateDifferences: ['Requested relocation changes position intentionally'], result: 'not-applicable' } } })).toMatchObject({ verdict: 'accept' });
+    expect(review({ ...critique, sourceComparison: { ...comparison, edgeEvidence: 'not-applicable', preservation: { sourceLandmarks: ['Original position before requested relocation'], candidateDifferences: ['Requested relocation changes position intentionally'], result: 'not-applicable' } } })).toMatchObject({ verdict: 'accept' });
   });
 });
