@@ -9,6 +9,8 @@ import { cohortForgetKey, cohortProjectIdFromKey, GENERAL_IMAGE_COHORT_QUOTA_BYT
   sharedImageQuotaUsage, sharedImageActiveItems } from '@/lib/library/imageCohortSchema';
 import { PROCESS_RESOURCE_NAMES, scopedResourceName } from '@/lib/platform/resourceScope';
 import { listProjectMethods, type GeneralImageMethodFence } from '@/lib/automation/generalImage/methodLibrary';
+import { digestGeneralImageMethodReferenceWitness } from '@/lib/automation/generalImage/methodReferenceWitness';
+import { parseGeneralImageMethodPreparedReferenceCapability, matchesGeneralImageMethodPreparedReferenceCapability } from '@/lib/automation/generalImage/methodRegionPreparationProtocol';
 import { parseGeneralImageMethodVersion } from '@/lib/automation/generalImage/methodProtocol';
 import { digestGeneralImageCollectionManifest, parseGeneralImageCollectionManifest, verifyGeneralImageCollectionManifest } from './collectionProtocol';
 import { collectionSnapshot, emptyCollectionBudget } from './collectionAccounting';
@@ -25,7 +27,7 @@ import { createCollectionExecutionPorts } from './collectionExecutionPorts';
 import { createCollectionRepairPersistence } from './collectionRepairPersistence';
 import { createCollectionReferenceReadPorts } from './collectionReferenceReadPorts';
 import { createCollectionReferencePersistence, collectionReferenceReservationBytes, matchesPreparedCollectionReference } from './collectionReferencePersistence';
-import { digestGeneralImageCollectionReferenceSet } from './collectionReferenceProtocol';
+import { digestGeneralImageCollectionReferenceSet, projectGeneralImageCollectionReferenceWitness } from './collectionReferenceProtocol';
 import { GENERAL_IMAGE_COLLECTION_REFERENCE_STORAGE_TAG } from './collectionReferenceStorage';
 import { createCollectionSamplePersistence } from './collectionSamplePersistence';
 import { selectionMetadataHold, verifyStoredCollectionSelection } from './collectionSampleStorage';
@@ -150,20 +152,29 @@ async function captureProjectTicket(projectId: string, methodFence: GeneralImage
 }
 async function create(input: GeneralImageCollectionCreateInput, lease: GeneralImageCollectionLease): Promise<GeneralImageCollectionSnapshot> {
   const projectId = input.projectId; const manifestDigest = input.manifestDigest; const projectTicket = input.projectTicket;
+  const preparedReferenceCapability = parseGeneralImageMethodPreparedReferenceCapability(input.preparedReferenceCapability);
   const preparedReference = input.preparedReference; const checkCurrent = input.stillAuthorized; const stillAuthorized = checkCurrent ?? (() => true);
   const manifest = parseGeneralImageCollectionManifest(input.manifest); const lifecycle = projectTicket && tickets.get(projectTicket);
   if (!manifest || !lifecycle || projectId !== lifecycle.projectId || !Array.isArray(input.names) || input.names.length !== manifest.members.length) throw new Error('Invalid collection intake.');
   if (!stillAuthorized() || (manifest.sharedReference ? typeof checkCurrent !== 'function' || !preparedReference || !matchesPreparedCollectionReference(preparedReference, manifest.sharedReference) : preparedReference !== undefined)) throw new Error('Current prepared collection reference required.');
+  if (manifest.method.definition.schema === 'general-image-method-v4' && !matchesGeneralImageMethodPreparedReferenceCapability(manifest.method.definition, preparedReferenceCapability)) throw new Error('Current prepared-reference capability required.');
   const referenceSetDigest = manifest.sharedReference ? await digestGeneralImageCollectionReferenceSet(manifest.sharedReference) : null;
   const owner = assertLease(lease, manifest.collectionId); const names = input.names.map(value => { const row = readExactDataRecord(value, { required: ['memberId', 'name'] }); return row ? { memberId: row.memberId, name: row.name } : null; });
   if (names.some(row => !row || !collectionId(row.memberId) || typeof row.name !== 'string' || row.name.length < 1 || row.name.length > 240) || new Set(names.map(row => row!.memberId)).size !== names.length) throw new Error('Invalid collection local names.');
   if (!await verifyGeneralImageCollectionManifest(manifest) || await digestGeneralImageCollectionManifest(manifest) !== manifestDigest) throw new Error('Invalid collection manifest.');
   const methodKey = JSON.stringify(['image-method', projectId, manifest.method.methodId, manifest.method.contentDigest]);
   const savedBytes = await runImageCollectionTransaction(projectId, 'readonly', view => JSON.stringify(view.methods.find(row => isRecord(row) && row.id === methodKey)));
-  const methods = await listProjectMethods(projectId);
+  const methods = await listProjectMethods(projectId, preparedReferenceCapability);
   if (methods.status !== 'ready' || methods.fence.incarnation !== lifecycle.projectIncarnation || methods.fence.epoch !== lifecycle.methodEpoch
     || !methods.evidence.some(row => row.methodId === manifest.method.methodId && row.contentDigest === manifest.method.contentDigest && row.summary.qualification)
     || !methods.methods.some(method => JSON.stringify(method) === JSON.stringify(manifest.method))) throw new Error('Collection requires a current qualified saved method.');
+  if (manifest.method.definition.schema === 'general-image-method-v4') {
+    const qualification = methods.evidence.find(row => row.methodId === manifest.method.methodId && row.contentDigest === manifest.method.contentDigest)?.summary.qualification;
+    const preparation = qualification?.preparation;
+    const witness = manifest.sharedReference ? projectGeneralImageCollectionReferenceWitness(manifest.sharedReference, manifest.method.definition.referenceSlots[0].name) : null;
+    if (!witness || preparation?.proofRevision !== 'sam-source-reference-v1' || JSON.stringify(preparation.referenceWitness) !== JSON.stringify(witness)
+      || preparation.referenceWitnessDigest !== await digestGeneralImageMethodReferenceWitness(witness)) throw new Error('Collection reference requires matching method qualification.');
+  }
   const fence: GeneralImageCollectionFence = { projectId, projectIncarnation: lifecycle.projectIncarnation, collectionId: manifest.collectionId, forgetEpoch: lifecycle.forgetEpoch, eraseEpoch: lifecycle.eraseEpoch, collectionEpoch: crypto.randomUUID(), generation: 1 };
   const header: StoredCollectionHeader = { fence, revision: 1, manifest, manifestDigest, createdAt: Date.now(), stopped: false,
     ...(manifest.sharedReference ? { reference: { storageTag: GENERAL_IMAGE_COLLECTION_REFERENCE_STORAGE_TAG, revision: 1, state: 'reserved' as const, referenceSetDigest: referenceSetDigest!, reservedBytes: collectionReferenceReservationBytes(manifest.sharedReference), thumbnailPngDigest: null, lastRegistration: null } } : {}),
@@ -180,7 +191,7 @@ async function create(input: GeneralImageCollectionCreateInput, lease: GeneralIm
     if (!stillAuthorized() || preparedReference && manifest.sharedReference && !matchesPreparedCollectionReference(preparedReference, manifest.sharedReference)) throw new Error('Collection reference preparation expired.');
     if (!lifecycleCurrent(fence, view) || collectionEpoch(view.methods, methodFenceKey(projectId)) !== lifecycle.methodEpoch) throw new Error('Stale collection intake ticket.');
     const saved = view.methods.find(row => isRecord(row) && row.id === methodKey);
-    if (!isRecord(saved) || JSON.stringify(saved) !== savedBytes || JSON.stringify(parseGeneralImageMethodVersion(saved.version)) !== JSON.stringify(manifest.method)) throw new Error('Saved collection method changed.');
+    if (!isRecord(saved) || JSON.stringify(saved) !== savedBytes || JSON.stringify(parseGeneralImageMethodVersion(saved.version, preparedReferenceCapability)) !== JSON.stringify(manifest.method)) throw new Error('Saved collection method changed.');
     if (readStoredCollectionHeader(view.rows, projectId, manifest.collectionId)) throw new Error('Collection already exists.');
     const jobs = view.rows.headers.filter(row => isRecord(row) && imageCollectionProjectIdFromKey(row.id) === projectId && imageCollectionIdFromKey(row.id) !== null).length
       + view.cohorts.filter(row => isRecord(row) && typeof row.id === 'string' && cohortProjectIdFromKey(row.id) === projectId && row.id !== cohortForgetKey(projectId)).length;

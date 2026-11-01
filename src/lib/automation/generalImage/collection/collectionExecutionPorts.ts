@@ -1,6 +1,6 @@
 import { GENERAL_IMAGE_LIMITS } from '@/lib/automation/generalImage/types';
 import { sha256Blob } from '@/lib/automation/core/digest';
-import { isIssuedGeneralImageMethodRegionPreparationSummary } from '@/lib/automation/generalImage/methodRegionPreparationProtocol';
+import { assertCurrentCollectionPreparationReference, verifyIssuedCollectionPreparation } from './collectionPreparationAdmission';
 import { collectionAttemptBudget, collectionBudgetWithin, collectionHeldBudget, collectionSnapshot, addCollectionBudgets } from './collectionAccounting';
 import { checkCollectionPreviewPng, checkCollectionResultPng, checkCollectionSourcePng, collectionAttemptReservationBytes, collectionStageReservationBytes } from './collectionPixelCodec';
 import { digestGeneralImageCollectionVisualRequirements, isIssuedGeneralImageCollectionReceipt, isIssuedGeneralImageCollectionItemReceipt,
@@ -80,7 +80,7 @@ export function createCollectionExecutionPorts(ports: CollectionStoreInternals, 
         assertLease(lease, input.fence.collectionId); const item = checkedItem(state, input, epoch); authorized(state, item);
         const member = state.header.manifest.members[item.index]!;
         if (member.kind !== 'image' || item.executionState !== 'unattempted' || item.attempts.length || !equal(member.source, input.sourceIdentity)) throw new Error('Collection source cannot be staged.');
-        return changed(state, { ...item, revision: item.revision + 1, leaseEpoch: epoch, reservedBytes: collectionStageReservationBytes(member.source, state.header.manifest.method.definition.schema === 'general-image-method-v3') });
+        return changed(state, { ...item, revision: item.revision + 1, leaseEpoch: epoch, reservedBytes: collectionStageReservationBytes(member.source, (state.header.manifest.method.definition.schema === 'general-image-method-v3' || state.header.manifest.method.definition.schema === 'general-image-method-v4')) });
       });
     },
     async noteSourceIssue(value, lease) {
@@ -93,13 +93,13 @@ export function createCollectionExecutionPorts(ports: CollectionStoreInternals, 
       const input = { ...value, fence: { ...value.fence }, sourceIdentity: { ...value.sourceIdentity } }; const epoch = assertLease(lease, input.fence.collectionId);
       const before = await ports.load(input.fence); const item = checkedItem(before, input, epoch); const member = before.header.manifest.members[item.index]!;
       if (member.kind !== 'image' || !equal(member.source, input.sourceIdentity) || item.executionState !== 'unattempted'
-        || item.leaseEpoch !== epoch || item.reservedBytes < collectionStageReservationBytes(member.source, before.header.manifest.method.definition.schema === 'general-image-method-v3')) throw new Error('Source staging reservation required.');
+        || item.leaseEpoch !== epoch || item.reservedBytes < collectionStageReservationBytes(member.source, (before.header.manifest.method.definition.schema === 'general-image-method-v3' || before.header.manifest.method.definition.schema === 'general-image-method-v4'))) throw new Error('Source staging reservation required.');
       const proof = await checkCollectionSourcePng(input.sourcePng, member.source); const preview = await checkCollectionPreviewPng(input.previewPng);
       const previewDigest = preview ? await sha256Blob(preview) : null;
       return ports.mutate(input.fence, state => { assertLease(lease, input.fence.collectionId); const current = checkedItem(state, input, epoch); authorized(state, current);
         if (current.executionState !== 'unattempted' || current.reservedBytes !== item.reservedBytes || current.leaseEpoch !== epoch) throw new Error('Source reservation changed.');
         const updated = { ...current, revision: current.revision + 1, sourceRequired: false, sourcePngDigest: proof.pngDigest, previewPngDigest: previewDigest, reason: null,
-          reservedBytes: collectionAttemptReservationBytes(member.source, state.header.manifest.method.definition.schema === 'general-image-method-v3') };
+          reservedBytes: collectionAttemptReservationBytes(member.source, (state.header.manifest.method.definition.schema === 'general-image-method-v3' || state.header.manifest.method.definition.schema === 'general-image-method-v4')) };
         return { ...changed(state, updated), spool: [{ ...readCollectionSpool(state.rows, state.header, item.memberId), sourcePng: proof.png, previewPng: preview }] };
       });
     },
@@ -149,10 +149,7 @@ export function createCollectionExecutionPorts(ports: CollectionStoreInternals, 
         : item.repair.phase !== 'repair-executed' || !equal(receipt.result?.repair, item.repair.variant)
           || receipt.result?.candidatePixelDigest === item.repair.variant.negative.candidatePixelDigest)
         : !equal(receipt.repair, item.repair)) throw new Error('Final repair trace mismatch.');
-      if (preparation && (!isIssuedGeneralImageMethodRegionPreparationSummary(preparation) || preparation.methodContentDigest !== before.header.manifest.method.contentDigest
-        || preparation.sourceDigest !== member.source.sourcePixelDigest || preparation.sourceSha256 !== member.source.sourcePixelDigest || preparation.protectionDigest !== null
-        || preparation.originalInvocationDigest !== member.invocationDigest || before.header.manifest.method.definition.schema !== 'general-image-method-v3'
-        || !equal(preparation.model, before.header.manifest.method.definition.regionPreparation.model))) throw new Error('Invalid current collection preparation.');
+      if (preparation && !await verifyIssuedCollectionPreparation(preparation, before, item)) throw new Error('Invalid current collection preparation.');
       if (ready && (!receipt.result || !input.resultPng || !await verifyGeneralImageCollectionResultIdentity(receipt.result, before.header.manifest, before.header.parentReceipt ?? undefined)
         || !equal(receipt.result.preparation, preparation))) throw new Error('Collection accepted result identity mismatch.');
       if (!ready && (input.resultPng || input.previewPng) || !preparation && input.preparationOverlayThumbnail) throw new Error('Unexpected collection result bytes.');
@@ -161,15 +158,19 @@ export function createCollectionExecutionPorts(ports: CollectionStoreInternals, 
       if (ready && !original) throw new Error('Checked original source is required for result review.');
       const review = ready ? await createCollectionReviewPreview(original!, proof!.png, { width: member.source.width, height: member.source.height, sourcePixelDigest: member.source.sourcePixelDigest, candidatePixelDigest: receipt.result!.candidatePixelDigest }) : null;
       const preview = review?.png ?? null; const overlay = await checkCollectionPreviewPng(input.preparationOverlayThumbnail);
-      if (ready && before.header.manifest.method.definition.schema === 'general-image-method-v3' && !overlay) throw new Error('Prepared canary support is missing.');
+      if (ready && (before.header.manifest.method.definition.schema === 'general-image-method-v3' || before.header.manifest.method.definition.schema === 'general-image-method-v4') && !overlay) throw new Error('Prepared canary support is missing.');
       const previewDigest = review?.metadata.previewPngDigest ?? null; const overlayDigest = overlay ? await sha256Blob(overlay) : null;
       const why = input.reason === undefined ? null : reason(input.reason);
       return ports.mutate(input.fence, state => { assertLease(lease, input.fence.collectionId); const current = checkedItem(state, input, epoch, false); const admission = current.admission!; const binding = receipt.collectionBinding;
         if (!current.active || !admission || current.terminal || receipt.ledgerId !== admission.ledgerId || receipt.taskId !== current.taskId || binding.collectionId !== input.fence.collectionId
           || binding.manifestDigest !== state.header.manifestDigest || binding.admissionId !== admission.admissionId || binding.executionEpoch !== admission.executionEpoch
-          || binding.memberId !== current.memberId || binding.attemptId !== current.attemptId || receipt.ledgerRevision <= admission.ledgerRevision
+          || binding.memberId !== current.memberId || binding.attemptId !== current.attemptId || binding.referenceSetDigest !== admission.referenceSetDigest || receipt.ledgerRevision <= admission.ledgerRevision
           || !receipt.conclusive && receipt.dispatch === 'never-dispatched') throw new Error('Terminal collection binding changed.');
         if (receipt.ledgerRevision === state.header.balanceRevision && !equal(receipt.retained, state.header.retainedBudget)) throw new Error('Conflicting collection ledger revision.');
+        if (preparation) {
+          assertCurrentCollectionPreparationReference(state, current);
+          if (!equal(before.header.reference, state.header.reference)) throw new Error('Collection preparation reference changed.');
+        }
         if (!equal(item.repair, current.repair)) throw new Error('Repair trace changed during terminal settlement.');
         const advanceBalance = receipt.ledgerRevision > state.header.balanceRevision;
         if (advanceBalance && !receipt.conclusive && !collectionBudgetWithin(collectionHeldBudget(state, false, receipt.ledgerRevision), receipt.retained)) throw new Error('Uncertain receipt cannot release aggregate holds.');

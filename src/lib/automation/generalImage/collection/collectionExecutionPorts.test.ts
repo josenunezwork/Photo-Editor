@@ -2,8 +2,14 @@ import { describe, expect, it } from 'vitest';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { GENERAL_IMAGE_TEST_POLICY } from '@/test/generalImageModelFixture';
+import { issueGeneralImageMethodRegionPreparationSummary } from '@/lib/automation/generalImage/methodRegionPreparationProtocol';
+import { digestGeneralImageMethodReferenceWitness } from '@/lib/automation/generalImage/methodReferenceWitness';
 import { digestGeneralImageMethodDefinition, digestGeneralImageMethodInvocation } from '@/lib/automation/generalImage/methodProtocol';
 import { collectionSpoolKey } from '@/lib/library/imageCollectionSchema';
+import { GENERAL_IMAGE_COLLECTION_REFERENCE_STORAGE_TAG } from './collectionReferenceStorage';
+import { collectionStageReservationBytes, collectionAttemptReservationBytes } from './collectionPixelCodec';
+import { digestGeneralImageCollectionReferenceSet, projectGeneralImageCollectionReferenceWitness } from './collectionReferenceProtocol';
+import type { GeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodTypes';
 import { parseCollectionReviewPreviewMetadata } from './collectionReviewPreview';
 import { collectionAttemptBudget, collectionHeldBudget } from './collectionAccounting';
 import { createCollectionExecutionPorts } from './collectionExecutionPorts';
@@ -16,19 +22,24 @@ import type { StoredCollectionHeader, StoredCollectionItem } from './collectionS
 
 const zero = { modelMicros: 0, imageMicros: 0, totalMicros: 0 };
 const hash = (n: number) => n.toString(16).padStart(64, '0');
-async function fixture() {
-  const definition = { schema: 'general-image-method-v1' as const, name: 'Tint', purpose: 'Tint photo', appliesWhen: 'A photo', excludes: '', guidance: '', parameters: [], referenceSlots: [], artifact: { kind: 'python' as const, program: 'def edit(images, context): pass' } };
-  const invocation = { parameters: [], referenceBindings: [] }; const invocationDigest = await digestGeneralImageMethodInvocation(invocation);
+async function fixture(preparedReference = false) {
+  const baseDefinition = { schema: 'general-image-method-v1' as const, name: 'Tint', purpose: 'Tint photo', appliesWhen: 'A photo', excludes: '', guidance: '', parameters: [], referenceSlots: [], artifact: { kind: 'python' as const, program: 'def edit(images, context): pass' } };
+  const model = { modelId: 'sam', checkpointSha256: hash(90), executionRevision: 'native-v1' };
+  const capability = { version: 'general-image-method-prepared-reference-v1' as const, executionRevision: 'sam-source-reference-preparation-v1' as const, ready: true, models: [model] };
+  const definition: GeneralImageMethodDefinition = preparedReference ? { ...baseDefinition, schema: 'general-image-method-v4', referenceSlots: [{ name: 'logo', required: true }],
+    regionPreparation: { kind: 'sam-text', model, queryParts: [{ kind: 'literal', text: 'truck' }], matches: 'exactly-one', target: 'inside' } } : baseDefinition;
+  const invocation = { parameters: [], referenceBindings: preparedReference ? [{ name: 'logo', assetId: 'collection-reference' }] : [] }; const invocationDigest = await digestGeneralImageMethodInvocation(invocation);
   const sourcePixels = new Uint8Array([10, 20, 30, 1]); const sourceBytes = encodeRgba8Png({ width: 1, height: 1, data: sourcePixels });
   const source = { originalSha256: await sha256Bytes(sourceBytes), sourcePixelDigest: await sha256Bytes(sourcePixels), width: 1, height: 1, encodedBytes: sourceBytes.length, decodeRevision: 'general-image-raster-decode-v1' as const };
   const manifest: GeneralImageCollectionManifest = { schema: 'general-image-collection-v1', collectionId: 'collection', members: ['one', 'two'].map((memberId, index) => ({ memberId, index, kind: 'image' as const, source: { ...source }, invocation: structuredClone(invocation), invocationDigest })),
     method: { methodId: 'method', version: 1, contentDigest: await digestGeneralImageMethodDefinition(definition), parentDigest: null, provenance: { model: 'test', route: 'repair' }, definition },
     goal: 'Tint photos', visualRequirements: [{ id: 'look', text: 'Color changes' }], sharePreviews: true, shareImageService: false, imageService: null, serviceContextDigest: null,
-    routingPolicy: GENERAL_IMAGE_TEST_POLICY, budgets: { modelMicros: 100_000_000, imageMicros: 0, totalMicros: 100_000_000 }, canaryPolicy: { kind: 'first-eligible' } };
+    routingPolicy: GENERAL_IMAGE_TEST_POLICY, budgets: { modelMicros: 100_000_000, imageMicros: 0, totalMicros: 100_000_000 }, canaryPolicy: { kind: 'first-eligible' }, ...(preparedReference ? { sharedReference: { version: 'general-image-collection-reference-v1' as const, executionRevision: 'fixed-png-reference-v1' as const, assetId: 'collection-reference' as const, source, canonicalPngDigest: source.originalSha256, canonicalPngBytes: sourceBytes.length, bindings: [{ name: 'logo', assetId: 'collection-reference' as const }] } } : {}) };
   const manifestDigest = await digestGeneralImageCollectionManifest(manifest);
+  const referenceSetDigest = manifest.sharedReference ? await digestGeneralImageCollectionReferenceSet(manifest.sharedReference) : undefined;
   const fence = { projectId: 'project', projectIncarnation: 'incarnation', collectionId: 'collection', collectionEpoch: 'epoch', forgetEpoch: null, eraseEpoch: null, generation: 1 };
   const parent = issueGeneralImageCollectionReceipt({ collectionId: 'collection', manifestDigest, ledgerId: 'ledger', admissionId: 'parent', executionEpoch: 1, ledgerRevision: 1, retained: zero, authorizedMemberIds: ['one', 'two'], canaryMemberId: 'one', continued: true, stopped: false })!;
-  const header: StoredCollectionHeader = { fence, revision: 1, manifest, manifestDigest, createdAt: 1, stopped: false, parentReceipt: parent, retainedBudget: zero, ledgerRevision: 1, balanceRevision: 1, ownerLeaseEpoch: 'lease', metadataReservedBytes: 0 };
+  const header: StoredCollectionHeader = { fence, revision: 1, manifest, manifestDigest, createdAt: 1, stopped: false, parentReceipt: parent, retainedBudget: zero, ledgerRevision: 1, balanceRevision: 1, ownerLeaseEpoch: 'lease', metadataReservedBytes: 0, ...(referenceSetDigest ? { reference: { storageTag: GENERAL_IMAGE_COLLECTION_REFERENCE_STORAGE_TAG, revision: 1, state: 'ready' as const, referenceSetDigest, reservedBytes: 0, thumbnailPngDigest: hash(80), lastRegistration: { version: 'general-image-v13' as const, schema: 'general-image-collection-reference-registration-v1' as const, collectionId: 'collection', manifestDigest, ledgerId: 'ledger', admissionId: 'parent', executionEpoch: 1, referenceSetDigest, registrationId: 'registration' } } } : {}) };
   const items: StoredCollectionItem[] = manifest.members.map(member => ({ memberId: member.memberId, index: member.index, name: `${member.memberId}.png`, revision: 1, executionState: 'unattempted', deliveryState: 'not-ready', sourceRequired: false, attemptId: null, taskId: null, deadlineAt: null, reason: null, deliveryIntent: null,
     active: false, reservedBytes: 1234, metadataHoldBytes: 0, budget: zero, admission: null, terminal: null, attempts: [], deliveryHistory: [], leaseEpoch: 'lease', sourcePngDigest: source.originalSha256, previewPngDigest: null, overlayPngDigest: null }));
   const holder = { state: { header, items, rows: { headers: [], items: [], sources: [], spool: items.map(item => ({ id: collectionSpoolKey('project', 'collection', item.memberId), storageVersion: 1, sourcePng: new Blob([Uint8Array.from(sourceBytes).buffer], { type: 'image/png' }), resultPng: null, previewPng: null, overlayPng: null })) } } as CollectionStoreState };
@@ -42,9 +53,9 @@ async function fixture() {
   const reserve = async (id = 'one') => api.reserveAttempt({ ...write(id), attemptId: `attempt-${id}`, taskId: `task-${id}`, deadlineAt: Date.now() + 60_000, budget: collectionAttemptBudget(manifest, id === 'one') }, lease);
   const admit = async (id = 'one', revision = 2) => { const item = holder.state.items.find(item => item.memberId === id)!; const member = manifest.members[item.index]!; if (member.kind !== 'image') throw new Error('image');
     const receipt = issueGeneralImageCollectionItemReceipt({ collectionId: 'collection', manifestDigest, admissionId: 'parent', executionEpoch: 1, memberId: id, attemptId: item.attemptId!, ledgerId: 'ledger', ledgerRevision: revision, taskId: item.taskId!, sourceIdentity: member.source,
-      methodContentDigest: manifest.method.contentDigest, invocationDigest, visualRequirementsDigest: await digestGeneralImageCollectionVisualRequirements(manifest.visualRequirements), budgets: item.budget, deadlineAt: item.deadlineAt!, isCanary: id === 'one' })!;
+      methodContentDigest: manifest.method.contentDigest, invocationDigest, visualRequirementsDigest: await digestGeneralImageCollectionVisualRequirements(manifest.visualRequirements), budgets: item.budget, deadlineAt: item.deadlineAt!, isCanary: id === 'one', ...(referenceSetDigest ? { referenceSetDigest } : {}) })!;
     await api.recordItemReceipt({ ...write(id), receipt }, lease); return receipt; };
-  return { api, holder, lease, parent, manifest, write, reserve, admit, setOwner: (value: string) => { owner = value; } };
+  return { api, holder, lease, parent, manifest, capability, model, referenceSetDigest, sourceBytes, write, reserve, admit, setOwner: (value: string) => { owner = value; } };
 }
 
 describe('collection execution persistence boundaries', () => {
@@ -144,5 +155,64 @@ describe('collection execution persistence boundaries', () => {
     const f = await fixture(); await expect(f.api.noteSourceIssue({ ...f.write('two'), reason: '' }, f.lease)).rejects.toThrow();
     await f.api.noteSourceIssue({ ...f.write('two'), reason: 'worker-ledger-not-authorized' }, f.lease);
     expect(f.holder.state.items[1]).toMatchObject({ executionState: 'unattempted', sourceRequired: true, reason: 'worker-ledger-not-authorized', attemptId: null, attempts: [] });
+  });
+});
+
+
+async function preparedReferenceAttempt() {
+  const f = await fixture(true); await f.reserve(); await f.admit(); const item = f.holder.state.items[0]!;
+  const member = f.manifest.members[0]!; if (member.kind !== 'image') throw new Error('image');
+  const witness = projectGeneralImageCollectionReferenceWitness(f.manifest.sharedReference!, 'logo')!;
+  const preparation = issueGeneralImageMethodRegionPreparationSummary({ methodContentDigest: f.manifest.method.contentDigest, originalInvocationDigest: member.invocationDigest,
+    resolvedInvocationDigest: hash(91), sourceDigest: member.source.sourcePixelDigest, sourceSha256: member.source.sourcePixelDigest, protectionDigest: null,
+    effectiveMaskSha256: hash(92), model: f.model, completedOperations: 1, logicalOperations: 1, proofRevision: 'sam-source-reference-v1', supportOrigin: 'computed',
+    originPreparationId: 'preparation', supportKey: hash(93), referenceWitness: witness, referenceWitnessDigest: await digestGeneralImageMethodReferenceWitness(witness) }, f.capability)!;
+  const pixels = new Uint8Array([90, 80, 70, 1]); const bytes = encodeRgba8Png({ width: 1, height: 1, data: pixels });
+  const identity = { collectionId: 'collection', manifestDigest: f.holder.state.header.manifestDigest, memberId: 'one', attemptId: item.attemptId!, executionEpoch: 1,
+    sourceOriginalSha256: member.source.originalSha256, sourcePixelDigest: member.source.sourcePixelDigest, methodContentDigest: f.manifest.method.contentDigest,
+    invocationDigest: member.invocationDigest, candidatePixelDigest: await sha256Bytes(pixels), candidatePngDigest: await sha256Bytes(bytes),
+    visualRequirementsDigest: await digestGeneralImageCollectionVisualRequirements(f.manifest.visualRequirements), reviewReceiptId: hash(94), referenceSetDigest: f.referenceSetDigest!, preparation, resolvedInvocationDigest: preparation.resolvedInvocationDigest };
+  const receipt = issueGeneralImageCollectionItemResultReceipt({ collectionBinding: { collectionId: 'collection', manifestDigest: f.holder.state.header.manifestDigest, admissionId: 'parent', executionEpoch: 1, memberId: 'one', attemptId: item.attemptId!, referenceSetDigest: f.referenceSetDigest! }, ledgerId: 'ledger', ledgerRevision: 3, taskId: item.taskId!, outcome: 'ready', dispatch: 'dispatched', retained: zero, conclusive: true, result: identity })!;
+  const png = new Blob([Uint8Array.from(bytes).buffer], { type: 'image/png' }); const overlay = new Blob([Uint8Array.from(f.sourceBytes).buffer], { type: 'image/png' });
+  return { ...f, member, preparation, receipt, png, overlay };
+}
+
+describe('live prepared-reference collection persistence', () => {
+  it('reserves V4 support overlay capacity before source staging and paid admission', async () => {
+    const f = await fixture(true); const member = f.manifest.members[0]!; if (member.kind !== 'image') throw new Error('image');
+    const staged = await f.api.reserveStage({ ...f.write(), sourceIdentity: member.source }, f.lease);
+    expect(f.holder.state.items[0]!.reservedBytes).toBe(collectionStageReservationBytes(member.source, true));
+    await f.api.stageItem({ ...f.write(), sourceIdentity: member.source, sourcePng: new Blob([Uint8Array.from(f.sourceBytes).buffer], { type: 'image/png' }) }, f.lease);
+    expect(f.holder.state.items[0]!.reservedBytes).toBe(collectionAttemptReservationBytes(member.source, true));
+    expect(staged.executionState).toBe('unattempted');
+  });
+
+  it('requires original issued support, current reference registration and overlay without replacing original result identity', async () => {
+    const f = await preparedReferenceAttempt();
+    await expect(f.api.commitAttempt({ ...f.write(), receipt: f.receipt, preparation: structuredClone(f.preparation), resultPng: f.png, preparationOverlayThumbnail: f.overlay }, f.lease)).rejects.toThrow();
+    await expect(f.api.commitAttempt({ ...f.write(), receipt: f.receipt, preparation: f.preparation, resultPng: f.png }, f.lease)).rejects.toThrow('support');
+    const state = f.holder.state;
+    f.holder.state = { ...state, header: { ...state.header, reference: { ...state.header.reference!, lastRegistration: { ...state.header.reference!.lastRegistration!, admissionId: 'other' } } } };
+    await expect(f.api.commitAttempt({ ...f.write(), receipt: f.receipt, preparation: f.preparation, resultPng: f.png, preparationOverlayThumbnail: f.overlay }, f.lease)).rejects.toThrow('registration');
+    f.holder.state = state;
+    await f.api.commitAttempt({ ...f.write(), receipt: f.receipt, preparation: f.preparation, resultPng: f.png, preparationOverlayThumbnail: f.overlay }, f.lease);
+    expect(f.holder.state.items[0]!.preparation).toBe(f.preparation);
+    expect(f.holder.state.items[0]!.terminal!.result).toEqual(f.receipt.result);
+    expect(f.holder.state.items[0]!.previewPngDigest).not.toBeNull(); expect(f.holder.state.items[0]!.overlayPngDigest).not.toBeNull();
+  });
+
+  it('rechecks reference revision and Stop authorization after asynchronous pixel reads', async () => {
+    for (const stop of [false, true]) {
+      const f = await preparedReferenceAttempt(); let release!: () => void, entered!: () => void;
+      const gate = new Promise<void>(done => { release = done; }); const started = new Promise<void>(done => { entered = done; });
+      class PendingBlob extends Blob { override async arrayBuffer(): Promise<ArrayBuffer> { entered(); await gate; return super.arrayBuffer(); } }
+      let authorized = true;
+      const pending = f.api.commitAttempt({ ...f.write(), stillAuthorized: () => authorized, receipt: f.receipt, preparation: f.preparation,
+        resultPng: new PendingBlob([await f.png.arrayBuffer()], { type: 'image/png' }), preparationOverlayThumbnail: f.overlay }, f.lease);
+      await started;
+      if (stop) { await f.api.stop(f.holder.state.header.fence, f.lease); authorized = false; }
+      else f.holder.state = { ...f.holder.state, header: { ...f.holder.state.header, reference: { ...f.holder.state.header.reference!, revision: 2 } } };
+      release(); await expect(pending).rejects.toThrow(); expect(f.holder.state.items[0]!.terminal).toBeNull();
+    }
   });
 });

@@ -1,5 +1,5 @@
 import type { GeneralImageMethodFence } from '@/lib/automation/generalImage/methodLibrary';
-import type { GeneralImageMethodRegionPreparationSummary } from '@/lib/automation/generalImage/methodRegionPreparationTypes';
+import type { GeneralImageMethodPreparedReferenceCapability, GeneralImageMethodRegionPreparationSummary } from '@/lib/automation/generalImage/methodRegionPreparationTypes';
 import type { GeneralImageCollectionPreparedReference } from './collectionReferencePrepare';
 import type { GeneralImageCollectionReferenceIdentity, GeneralImageCollectionReferenceRegistrationReceipt } from './collectionReferenceTypes';
 import type { GeneralImageCollectionStoredReference } from './collectionReferenceStorage';
@@ -48,6 +48,7 @@ export interface GeneralImageCollectionCreateInput {
   readonly manifest: GeneralImageCollectionManifest; readonly manifestDigest: string;
   readonly names: readonly Readonly<{ memberId: string; name: string }>[];
   readonly preparedReference?: GeneralImageCollectionPreparedReference; readonly stillAuthorized?: () => boolean;
+  readonly preparedReferenceCapability?: GeneralImageMethodPreparedReferenceCapability;
 }
 export interface GeneralImageCollectionItemWrite {
   readonly fence: GeneralImageCollectionFence; readonly memberId: string; readonly expectedRevision: number; readonly stillAuthorized: () => boolean;

@@ -19,6 +19,7 @@ function active(state: CollectionStoreState, input: GeneralImageCollectionItemWr
   const canaryMemberId = getGeneralImageCollectionCanaryMemberId(state.header.manifest, parent ?? undefined);
   const member = item ? state.header.manifest.members[item.index] : null;
   if (!input.stillAuthorized() || state.header.stopped || !parent || parent.stopped || state.header.ownerLeaseEpoch !== owner
+    || state.header.manifest.sharedReference || state.header.manifest.method.definition.schema === 'general-image-method-v3' || state.header.manifest.method.definition.schema === 'general-image-method-v4'
     || !item || item.revision !== input.expectedRevision || !item.active || item.terminal || !item.admission || item.leaseEpoch !== owner
     || !item.deadlineAt || Date.now() >= item.deadlineAt || member?.kind !== 'image' || !state.header.manifest.numericRepair
     || !canaryMemberId || canaryMemberId !== parent.canaryMemberId || canaryMemberId === member.memberId || !parent.continued || !parent.authorizedMemberIds.includes(member.memberId)) throw new Error('Current repair attempt required.');
