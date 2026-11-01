@@ -327,9 +327,9 @@ The rules, and none of them is negotiable for a speed-up:
 
 ## 3. The synthetic-input blind-spot catalog
 
-Synthetic events (`element.click()`, window-dispatched keys, jsdom) pass while the real product is
-broken. Every entry below was a shipped bug that synthetic verification missed and only real
-Playwright/CDP input caught:
+Synthetic events (`element.click()`, window-dispatched keys, jsdom) and self-authored fixtures can
+pass while the real product is broken. Check the relevant failure mode with real browser input
+and independently specified artifacts:
 
 1. **Pointer-capture swallowing** — `setPointerCapture` on the canvas section eats real clicks on
    overlay buttons inside it; synthetic `.click()` bypasses capture. Any overlay control inside
@@ -349,6 +349,13 @@ Playwright/CDP input caught:
 6. **Live-reading proxies + React context** — context propagates by *identity*; a mutable proxy
    registered once keeps reads fresh but freezes consumers. Publish fresh identities via
    `useMemo` on derived state.
+
+7. **Paired transformations can cancel a defect** — an import/export roundtrip can pass when
+   both directions reverse the same order. Assert each direction independently against the
+   external format or library convention, with distinct overlapping pixels, nested structures
+   and clipping adjacency. Inspect an independently authored external file in the browser:
+   preserved layer counts and working history do not prove rendered fidelity. An opaque fill
+   above all content can hide an otherwise intact imported stack.
 
 Corollary: **the e2e lane is the safety net for these.** Run it even when "not in scope"; read
 failure notes as potential product bugs, not spec debt.
