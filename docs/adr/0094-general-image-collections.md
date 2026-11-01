@@ -24,8 +24,9 @@ The existing source-only method restrictions and optional closed V3 SAM recipe
 remain. Two active item computations and a twelve-item/12 MP staging window bound
 memory. Every item requires current source binding, fresh preparation where
 applicable, local checks and independent review. One actual expert canary precedes
-explicit continuation. A preview sample does not establish compatibility for
-unseen members. General planning, new method authoring, arbitrary repair, native
+explicit continuation. The first eligible member is the canary in this slice;
+collection representative sampling is deferred. A preview sample cannot establish
+compatibility for unseen members. General planning, new method authoring, arbitrary repair, native
 compositions and reference-rich collections remain outside this first slice.
 
 ## Source, storage and recovery
@@ -40,7 +41,10 @@ alone cannot substitute a source.
 Collection metadata and item outcomes use additive Library stores with the same
 project incarnation, Delete, Forget and Erase fences. Collections share the
 existing two-job/project and 128 MiB device pixel limits with cohorts. Reserve
-pixel and journal capacity before paid work; undelivered/uncertain results cannot
+pixel, metadata and journal capacity before paid work. Metadata is bounded to
+4 MiB per collection and 16 MiB device-wide, including retained history and unused
+reservations. Reserve the per-job capacity before execution and release unused
+capacity only at a terminal pause or Stop; retained history continues to count; undelivered/uncertain results cannot
 be evicted automatically. The schema upgrade requires a compatible reader and
 rollback target; reverting to an older database opener is not safe.
 
@@ -48,7 +52,11 @@ The durable worker ledger retains the parent allowance, each item attempt,
 dispatch certainty, conservative charges and terminal identities. Restart revokes
 execution authority. Explicit Resume may admit only proven unattempted members
 under a new epoch and the same retained allowance. Attempted unknowns stay
-unresolved. Compact replay tombstones survive release of terminal task pixels.
+unresolved. Resume binds the exact prior execution epoch and ledger identity. Its
+last-observed revision is a positive floor, never a future revision; the worker
+serializes current-state verification, eligibility and epoch advancement. The
+browser persists the new full accounting receipt before admitting children.
+Compact replay tombstones survive release of terminal task pixels.
 
 ## Separate output authority
 
@@ -67,9 +75,16 @@ concurrent external writer racing the check. A mismatched or partial destination
 becomes delivery-uncertain and requires a new explicitly reviewed filename.
 Without directory authority/support, explicit bounded downloads are only
 handoff-requested; they do not prove disk delivery or authorize automatic eviction.
-Processing pauses when retained-output capacity is full.
+An explicit Continue With Retained Downloads action permits continued computation
+within the existing retained-output quota after canary approval. It causes no
+automatic downloads or eviction. Processing pauses when that capacity is full.
 
-Stop revokes future computation and uncommitted writes. Completed external files
+Stop revokes future computation and uncommitted writes. A later explicit
+destination grant plus Deliver Retained PNGs may authorize delivery of already
+verified retained results while computation remains stopped. This delivery-only
+grant has its own revocation epoch and current project/job/result checks; opening
+history or selecting a destination alone never writes files. A new Stop revokes
+remaining writes under that grant. Completed external files
 remain factual outputs; delivery is not editor Undo. Automatic output deletion,
 source overwrite, cross-job caches, semantic input substitution and generic file
 operations are excluded. Existing Keep/history authority is unchanged.

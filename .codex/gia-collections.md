@@ -25,20 +25,26 @@ cross-job caching in this slice.
   references or local read handles stay outside React and worker payloads.
 - Stage at most twelve items/12 MP and run at most two active children globally
   across collection and cohort execution. Share 128 MiB pixel storage and two
-  persistent job slots/project. Collection metadata has a 4 MiB ceiling; preview
-  cache is bounded and counted separately within the pixel allowance.
+  persistent job slots/project. Metadata is bounded to 4 MiB/job and 16 MiB
+  device-wide, counting actual retained history plus unused reservations. Reserve
+  4 MiB before execution; release unused capacity only at terminal pause/Stop.
+  Preview cache is bounded and counted within the pixel allowance.
 - Freeze a complete manifest before execution. Recheck each source when staging;
   reselected files must match original SHA, decoded dimensions and pixel digest.
-- Use one actual expert canary and explicit Continue. A bounded representative
-  sample may reuse the closed selection adapter under the same parent budget;
-  it is labelled as a sample, never as review of all members. First eligible
-  member remains the supported fallback policy.
+- Use the first eligible member as one actual expert canary and require explicit
+  Continue. Collection representative sampling is deferred; existing cohort
+  representative selection remains separate.
 - Execution and delivery are separate state machines. A verified candidate may
   await delivery; a written file does not establish visual acceptance.
 
 Reload opens read-only history. Explicit Resume reattaches checked sources and
 obtains a new execution epoch for proven unattempted members only, under the same
-ledger and remaining allowance. Never resend a dispatched/unknown member or
+ledger and remaining allowance. Resume supplies an exact ledger identity and
+prior execution epoch plus a positive last-observed revision floor no greater than
+the current revision. Serialize the latest-state/eligibility checks and epoch
+advance; reject stale epochs and future revisions. Persist the issued receipt
+with actual new revision, retained allowance and authorized unattempted members
+before child admission. Never resend a dispatched/unknown member or
 extend an attempted child's original deadline. Source changes and missing files
 remain visible exceptions. Duplicate identities stay in the census; this first
 slice does not infer cross-item interchangeable execution from pixel equality.
@@ -91,8 +97,20 @@ files remain uncertain. Completed files are not automatically deleted on Stop,
 project cleanup or a later error. Local handles never leave the Library scope.
 
 The fallback is explicit bounded download handoff with truthful status and no
-automatic proof or eviction. Without delivery capability, pause before exceeding
-pixel quota. Do not make the worker an output filesystem service.
+automatic proof or eviction. After canary approval, an explicit Continue With
+Retained Downloads gesture permits computation without directory support within
+the fixed spool quota; never initiate downloads automatically. Pause before
+exceeding pixel quota.
+
+After compute Stop, a fresh destination grant plus explicit Deliver Retained PNGs
+may write already verified retained results without source reattachment or worker
+Resume. Computation remains stopped. Bind the delivery-only grant to its own
+revocation epoch and current project/job/result identity. Opening history or
+choosing a folder alone never writes; a new Stop revokes remaining writes.
+Deletion of an inactive collection removes local history and retained results
+under the checked Library lease, after explicit confirmation. Completed external
+files remain. Always show persisted parent ceilings, retained reservations and
+remaining allowance beside Resume. Do not make the worker an output filesystem service.
 
 ## Exclusive lanes
 
