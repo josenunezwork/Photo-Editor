@@ -82,9 +82,11 @@ def main():
                 raise ValueError('nonfinite-result')
             flat_masks = masks.reshape((-1, masks.shape[-2], masks.shape[-1])); flat_scores = scores.detach().float().reshape(-1)
             indices = torch.argsort(flat_scores, descending=True).tolist()
-            accepted = [index for index in indices if float(flat_scores[index]) >= MIN_DETECTION_SCORE]
+            # Keep device argsort ordering, including ties; copy scores once for Python consumers.
+            score_values = flat_scores.to('cpu').tolist()
+            accepted = [index for index in indices if score_values[index] >= MIN_DETECTION_SCORE]
             selected = accepted[:MAX_MASKS]
-            candidates = [{'alpha8Base64': alpha(flat_masks[index], source['height'], source['width']), 'score': max(0, min(1, float(flat_scores[index]))), 'scoreKind': 'detector-confidence'} for index in selected]
+            candidates = [{'alpha8Base64': alpha(flat_masks[index], source['height'], source['width']), 'score': max(0, min(1, score_values[index])), 'scoreKind': 'detector-confidence'} for index in selected]
             # Text may produce no above-threshold instances. That is a valid no-match,
             # unlike an interactive prompt, which is required to produce candidates.
             detected_count = len(accepted)
