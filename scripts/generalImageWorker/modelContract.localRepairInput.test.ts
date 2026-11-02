@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { isRecord } from '@/lib/guards';
+import { generalImageMethodMetadata } from '@/lib/automation/generalImage/methodProtocol';
 import { createGeneralImageSupportSetFixture } from '@/test/generalImageSupportSetFixture';
 import { GENERAL_IMAGE_LOCAL_REPAIR_INPUT_SCHEMA, GENERAL_IMAGE_REPAIR_PARENT_ASSET_ID } from '@/lib/automation/generalImage/localRepairInputTypes';
 import { GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, type GeneralImageQualityReviewContext } from '@/lib/automation/generalImage/qualityEvidenceTypes';
@@ -105,10 +106,26 @@ describe('reviewed local repair integration model contract', () => {
     expect(prepareGeneralImageModelContract({ ...ready, previews: [...ready.previews, parentPreview] }).previews).toHaveLength(2);
   });
 
+  it('retains inert method catalog and learning context while keeping integration an ordinary experiment', async () => {
+    const { version } = await createGeneralImageSupportSetFixture();
+    const method = generalImageMethodMetadata(version);
+    const observation = { methodId: method.methodId, contentDigest: method.contentDigest, outcome: 'failed-here' as const, reason: 'critic-rejected' as const, conditions: { artifactKind: 'python' as const, referenceCount: 0, targetMode: 'whole-image' as const, protectedArea: true }, reviewBasis: 'expert' as const };
+    for (const methodLearning of [[], [observation]]) {
+      const request = { ...ready, methods: [method], methodLearning };
+      const metadata = JSON.parse(prepareGeneralImageModelContract(request).metadata);
+      expect(metadata.methods).toEqual([method]);
+      expect(metadata.methodLearning).toEqual(methodLearning);
+      expect(integrationSchemas(request)).toHaveLength(1);
+      expect(validateGeneralImageModelProposal(integrate, request)).toMatchObject({ kind: 'experiment', input: 'repair-integration' });
+      unavailable({ ...request, loadedMethod: version });
+      expect(() => validateGeneralImageModelProposal({ proposal: { kind: 'method-use', methodId: method.methodId, contentDigest: method.contentDigest, invocation: { parameters: [], referenceBindings: [] }, requirementIds: ['req-1'], input: 'repair-integration' } }, request)).toThrow();
+    }
+  });
+
   it('excludes active method/proof, external reference, cohort, collection and native composition contexts', async () => {
     const { version } = await createGeneralImageSupportSetFixture();
     const changes: readonly Partial<GeneralImageModelRequest>[] = [
-      { loadedMethod: version }, { methodLearning: [] }, { planRequired: true },
+      { loadedMethod: version }, { planRequired: true },
       { requirements: [{ ...base.requirements[0]!, proof: { kind: 'method-tested', visualRequirementIds: ['req-1'] } }] },
       { assets: [...base.assets, { ...source, id: 'reference', role: 'reference' }] },
       { cohortBinding: { cohortId: 'cohort', itemId: 'item', candidatePixelDigest: 'a'.repeat(64) } },

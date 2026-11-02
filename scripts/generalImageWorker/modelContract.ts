@@ -47,7 +47,7 @@ function repairInputContext(request: GeneralImageModelRequest): GeneralImageRepa
 
 /** Local admission supplies the reviewed proposal and its actual parent without another image call. */
 function localRepairInputContext(request: GeneralImageModelRequest): GeneralImageLocalRepairInputPlanningContext | null {
-  if (request.role !== 'planner' || !request.shareEvidence || request.planRequired || request.loadedMethod || request.methodLearning !== undefined || request.cohortBinding || request.collectionBinding
+  if (request.role !== 'planner' || !request.shareEvidence || request.planRequired || request.loadedMethod || request.cohortBinding || request.collectionBinding
     || request.browserCompositionEvidence || request.requirements.some(requirement => requirement.proof && requirement.proof.kind !== 'visual')
     || request.assets.some(asset => asset.role === 'reference' || asset.id === GENERAL_IMAGE_REPAIR_ASSET_ID || asset.id === GENERAL_IMAGE_REPAIR_PARENT_ASSET_ID)) return null;
   const context = parseGeneralImageLocalRepairInputPlanningContext(request.localRepairInput);
