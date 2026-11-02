@@ -1,3 +1,4 @@
+import type { GeneralImageContinuationParent } from './generalImageContinuationReview';
 import { runGeneralImageNativeAdjustmentStep } from './generalImageNativeAdjustmentRunner';
 import { describe, expect, it, vi } from 'vitest';
 import { sha256Bytes } from '@/lib/automation/core/digest';
@@ -17,8 +18,8 @@ async function proof(contextValue = context): Promise<GeneralImageWorkingOutputP
   const scopeDigest = await digestGeneralImageWorkingScope({ ...contextValue, width: source.width, height: source.height, sourceSha256, protectionMaskSha256 });
   return { version: 'general-image-working-input-v1', taskId: 'task', intentEpoch: 0, outputId: 'output', kind: 'python', sourceSha256, protectionMaskSha256, scopeDigest, serviceContextDigest: contextValue.serviceContextDigest, width: 3, height: 1, candidatePixelDigest: await sha256Bytes(decodeGeneralImagePixels(currentPixels)!), candidatePngDigest: 'b'.repeat(64), effectiveMaskSha256: protectionMaskSha256 };
 }
-async function accepted(state: GeneralImageWorkingInputs, item = candidate(), scope = context) {
-  const output = { ...await proof(scope), outputId: `${item.id}-output` }; expect(await state.retain(item, output, scope, () => true, { kind: 'original-permission', permission: mask, isCurrent: () => true })).toBe(true);
+async function accepted(state: GeneralImageWorkingInputs, item = candidate(), scope = context, localParent?: GeneralImageContinuationParent) {
+  const output = { ...await proof(scope), outputId: `${item.id}-output` }; expect(await state.retain(item, output, scope, () => true, { kind: 'original-permission', permission: mask, isCurrent: () => true }, localParent)).toBe(true);
   const request = { taskId: 'task', intentEpoch: 0, role: 'critic', routingPolicyId: 'c'.repeat(64), routing: { route: 'critic', reason: 'critic' }, workingReview: state.reviewBinding(item, scope) } as GeneralImageModelRequest;
   const receipt = { taskId: 'task', intentEpoch: 0, policyId: request.routingPolicyId, route: 'critic' as const, model: 'critic', reservedMicros: 10, usage: null };
   const review = { version: 'general-image-working-input-v1' as const, taskId: 'task', intentEpoch: 0, outputId: output.outputId, acceptedReviewId: `${item.id}-review`, scopeDigest: output.scopeDigest, candidatePixelDigest: output.candidatePixelDigest, reviewInputDigest: 'd'.repeat(64), routingPolicyId: request.routingPolicyId, model: 'critic', metRequirementIds: ['one'], unmetRequirementIds: ['two'] };
@@ -81,6 +82,20 @@ describe('live accepted working input', () => {
     const state = new GeneralImageWorkingInputs(); const { item } = await accepted(state);
     const next = candidate('next'); await accepted(state, next);
     expect(state.available(item, context)).toBe(true); expect(state.available(next, context)).toBe(true);
+  });
+  it('releases a retired local parent without revoking the still-retained accepted CURRENT output', async () => {
+    const state = new GeneralImageWorkingInputs(); const baseline = await accepted(state, candidate('baseline'));
+    const parent: GeneralImageContinuationParent = { candidate: baseline.item, outputId: baseline.output.outputId, scopeDigest: baseline.output.scopeDigest, taskId: context.taskId, intentEpoch: context.intentEpoch, source, mask };
+    const retained = await accepted(state, candidate('incumbent'), context, parent);
+    expect(state.localRepairDerived(retained.item)).toBe(true);
+    const binding = state.reviewBinding(retained.item, context);
+    state.forget(baseline.item.id);
+    expect(state.reviewBinding(baseline.item, context)).toBeUndefined();
+    expect(state.localRepairDerived(retained.item)).toBe(false);
+    expect(state.reviewBinding(retained.item, context)).toEqual(binding);
+    expect(state.available(retained.item, context)).toBe(true); expect(state.nativeAvailable(retained.item, context)).toBe(true);
+    const worker = { activateWorkingInput: vi.fn(async (request: GeneralImageWorkingActivationRequest) => ({ ...request, activationId: 'retained', candidatePixelDigest: retained.output.candidatePixelDigest, width: 3, height: 1, expiresAt: 1000 })) } as unknown as GeneralImageWorkerPort;
+    expect((await state.activate(retained.item, context, worker, new AbortController().signal, () => true, () => 0))?.pixels).toBe(retained.item.pixels);
   });
   it('refuses activation after Stop while awaiting its response', async () => {
     const state = new GeneralImageWorkingInputs(); const { item, output } = await accepted(state); const abort = new AbortController();

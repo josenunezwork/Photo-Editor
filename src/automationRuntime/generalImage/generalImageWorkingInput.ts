@@ -13,7 +13,7 @@ import { digestGeneralImageWorkingScope, parseGeneralImageWorkingAcceptedReview,
 import type { GeneralImageWorkingOutputProof, GeneralImageWorkingAcceptedReview, GeneralImageWorkingServiceInput } from '@/lib/automation/generalImage/workingInputTypes';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageCandidate, type GeneralImageModelRequest, type GeneralImageModelTurnResult, type GeneralImagePixels, type GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
 
-interface RecordEntry { readonly pixels: GeneralImagePixels; readonly output: GeneralImageWorkingOutputProof; readonly context: string; accepted: GeneralImageWorkingAcceptedReview | null; repair: GeneralImageRepairReviewReceipt | null; readonly footprint?: GeneralImageRetainedNativeFootprint; readonly localParent?: GeneralImageContinuationParent }
+interface RecordEntry { readonly pixels: GeneralImagePixels; readonly output: GeneralImageWorkingOutputProof; readonly context: string; accepted: GeneralImageWorkingAcceptedReview | null; repair: GeneralImageRepairReviewReceipt | null; readonly footprint?: GeneralImageRetainedNativeFootprint; localParent?: GeneralImageContinuationParent }
 export interface GeneralImageNativeBaseSelection {
   readonly request: GeneralImageNativeAdjustmentBaseRequest;
   readonly pixels: GeneralImagePixels; readonly footprint: GeneralImageAsset | null;
@@ -29,7 +29,7 @@ export class GeneralImageWorkingInputs {
   reset(): void { this.records.clear(); this.selectionRevision += 1; this.selectRepair(null); }
   selectionChanged(): void { this.selectionRevision += 1; }
   fence(candidateId: string): void { const record = this.records.get(candidateId); if (record) { record.accepted = null; record.repair = null; } if (this.repairCandidateId === candidateId) this.selectRepair(null); }
-  forget(candidateId: string): void { this.records.delete(candidateId); for (const [id, record] of this.records) if (record.localParent?.candidate.id === candidateId) this.records.delete(id); if (this.repairCandidateId === candidateId) this.selectRepair(null); }
+  forget(candidateId: string): void { this.records.delete(candidateId); for (const record of this.records.values()) if (record.localParent?.candidate.id === candidateId) delete record.localParent; if (this.repairCandidateId === candidateId) this.selectRepair(null); }
   available(candidate: GeneralImageCandidate | null, context: GeneralImageWorkingContext): boolean {
     if (!candidate || candidate.composition || candidate.nativeAdjustmentStep || candidate.hardChecks !== 'passed' || candidate.review !== 'accepted' || candidate.reviewRevision !== context.intentEpoch) return false;
     const record = this.records.get(candidate.id);
