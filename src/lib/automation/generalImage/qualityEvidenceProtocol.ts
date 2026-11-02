@@ -82,7 +82,9 @@ export function validateGeneralImageQualityEvidence(evidence: GeneralImageQualit
     if (views.some(view => !views.some(peer => peer?.role !== view?.role && JSON.stringify(peer?.sourceRect) === JSON.stringify(view?.sourceRect)))) return false;
     if (views.some(view => view?.kind === 'sheet-triage') && (finding.disposition !== 'uncertain' || finding.suggestedIntervention !== 'request-evidence')) return false;
     const b = finding.bbox;
-    return views.every(view => !view?.sourceRect || b.x * checked.sourceWidth >= view.sourceRect.x && b.y * checked.sourceHeight >= view.sourceRect.y && (b.x + b.width) * checked.sourceWidth <= view.sourceRect.x + view.sourceRect.width && (b.y + b.height) * checked.sourceHeight <= view.sourceRect.y + view.sourceRect.height);
+    // Diagnostic containment compares normalized endpoints on a fixed grid; it never changes the reported box or edit authority.
+    const endpoint = (value: number) => Math.round(value * 1_000_000_000);
+    return views.every(view => !view?.sourceRect || endpoint(b.x) >= endpoint(view.sourceRect.x / checked.sourceWidth) && endpoint(b.y) >= endpoint(view.sourceRect.y / checked.sourceHeight) && endpoint(b.x + b.width) <= endpoint((view.sourceRect.x + view.sourceRect.width) / checked.sourceWidth) && endpoint(b.y + b.height) <= endpoint((view.sourceRect.y + view.sourceRect.height) / checked.sourceHeight));
   });
 }
 /** Rechecks every digest against the exact attached previews; identities are supplied by the retained host/task binding. */

@@ -551,6 +551,8 @@ describe('negotiated localized critic evidence', () => {
     const guidance = prepareGeneralImageModelContract(qualityRequest).instructions;
     expect(guidance).toContain('Cosmetic or nonblocking uncertainty does not automatically fail the task');
     expect(guidance).toContain('A tiny explicitly requested defect can remain unmet regardless of severity');
+    expect(guidance).toContain('Every cited individual crop must cover the whole finding box');
+    expect(guidance).toContain('cite a covering matched source/candidate pair or split it');
   });
 
   it('keeps uncertainty about a required condition and preservation blocking while retaining incidental diagnostics', () => {

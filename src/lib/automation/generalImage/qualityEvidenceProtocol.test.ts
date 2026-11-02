@@ -57,6 +57,37 @@ describe('host-bound localized diagnostic evidence', () => {
     const mismatched = { ...context, detailAvailability: 'unavailable' as const, views: context.views.map(view => view.role === 'candidate' ? { ...view, sourceRect: { ...rect, x: 1 } } : view) };
     expect(validateGeneralImageQualityEvidence({ version, viewSetDigest: context.viewSetDigest, findings: [{ ...finding, bbox: { x: 0.25, y: 0.25, width: 0.25, height: 0.25 } }] }, mismatched, requirements)).toBe(false);
   });
+  it('compares all normalized endpoints on the diagnostic 1e-9 grid without rewriting boxes', () => {
+    const context = parseGeneralImageQualityReviewContext({ version, ...identity, sourceWidth: 1000, sourceHeight: 1000, detailAvailability: 'available', viewSetDigest: hash, views: ['source', 'candidate'].map((role, index) => ({ viewId: `${role}-detail`, previewIndex: index, assetId: role, role, kind: 'native-detail', width: 400, height: 400, sourceRect: { x: 200, y: 200, width: 400, height: 400 }, scale: 'native', previewSha256: hash })) })!;
+    const check = (bbox: GeneralImageQualityFinding['bbox']) => validateGeneralImageQualityEvidence({ version, viewSetDigest: hash, findings: [{ ...finding, viewIds: ['source-detail', 'candidate-detail'], bbox }] }, context, requirements);
+    for (const bbox of [
+      { x: 0.2 - 1e-10, y: 0.2, width: 0.4 + 1e-10, height: 0.4 },
+      { x: 0.2, y: 0.2 - 1e-10, width: 0.4, height: 0.4 + 1e-10 },
+      { x: 0.2, y: 0.2, width: 0.4 + 1e-10, height: 0.4 },
+      { x: 0.2, y: 0.2, width: 0.4, height: 0.4 + 1e-10 },
+    ]) {
+      expect(check(bbox)).toBe(true);
+      expect(parseGeneralImageQualityEvidence({ version, viewSetDigest: hash, findings: [{ ...finding, bbox }] })?.findings[0].bbox).toEqual(bbox);
+    }
+    for (const delta of [1e-9, 0.001, 0.01]) {
+      expect(check({ x: 0.2 - delta, y: 0.2, width: 0.4, height: 0.4 })).toBe(false);
+      expect(check({ x: 0.2, y: 0.2 - delta, width: 0.4, height: 0.4 })).toBe(false);
+      expect(check({ x: 0.2, y: 0.2, width: 0.4 + delta, height: 0.4 })).toBe(false);
+      expect(check({ x: 0.2, y: 0.2, width: 0.4, height: 0.4 + delta })).toBe(false);
+    }
+  });
+  it('accepts the 90.00000013-pixel rounded endpoint but refuses broad multi-crop union coverage', () => {
+    const views = ['source', 'candidate'].map((role, index) => ({ viewId: `${role}-detail`, previewIndex: index, assetId: role, role, kind: 'native-detail', width: 90, height: 100, sourceRect: { x: 0, y: 100, width: 90, height: 100 }, scale: 'native', previewSha256: hash }));
+    const context = parseGeneralImageQualityReviewContext({ version, ...identity, sourceWidth: 2650, sourceHeight: 1000, detailAvailability: 'available', viewSetDigest: hash, views })!;
+    const exactA = { ...finding, viewIds: ['source-detail', 'candidate-detail'], bbox: { x: 0, y: 0.1, width: 0.0339622642, height: 0.1 } };
+    expect(validateGeneralImageQualityEvidence({ version, viewSetDigest: hash, findings: [exactA] }, context, requirements)).toBe(true);
+    const extra = views.map((view, index) => ({ ...view, viewId: `${view.viewId}-other`, previewIndex: index + 2, sourceRect: { ...view.sourceRect, x: 90 } }));
+    const broadContext = parseGeneralImageQualityReviewContext({ ...context, views: [...views, ...extra] })!;
+    const broad = { ...exactA, viewIds: [...exactA.viewIds, ...extra.map(view => view.viewId)], bbox: { ...exactA.bbox, width: 180 / 2650 + 1e-11 } };
+    expect(validateGeneralImageQualityEvidence({ version, viewSetDigest: hash, findings: [broad] }, broadContext, requirements)).toBe(false);
+    expect(validateGeneralImageQualityEvidence({ version, viewSetDigest: hash, findings: [{ ...exactA, viewIds: ['unknown', 'candidate-detail'] }] }, context, requirements)).toBe(false);
+    expect(validateGeneralImageQualityEvidence({ version, viewSetDigest: hash, findings: [{ ...exactA, viewIds: ['source-detail', 'source-detail-other'] }] }, broadContext, requirements)).toBe(false);
+  });
   it('rejects duplicate/omitted views, false encoded dimensions and Stop-raced preparation', async () => {
     const { previews, context } = await full();
     expect(await createGeneralImageQualityReviewContext(identity, previews, [selection[0], selection[0]])).toBeNull();
