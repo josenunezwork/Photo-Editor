@@ -542,8 +542,8 @@ describe('general image provider backend', () => {
     await expect(provider(incomplete).propose(request, signal)).rejects.toMatchObject({ name: 'GeneralImageModelTurnError', reason: 'output-incomplete' });
     const refusal = vi.fn<typeof fetch>(async () => new Response(JSON.stringify({ output: [{ content: [{ type: 'refusal', refusal: 'private details' }] }] }), { status: 200 }));
     await expect(provider(refusal).propose(request, signal)).rejects.toMatchObject({ name: 'GeneralImageModelTurnError', reason: 'provider-refused' });
-    const wrongRole = vi.fn<typeof fetch>(async () => proposalResponse({ kind: 'critique', verdict: 'accept', summary: 'x', issues: [] }));
-    await expect(provider(wrongRole).propose(request, signal)).rejects.toMatchObject({ name: 'GeneralImageModelTurnError', reason: 'wrong-role' });
+    const wrongRole = vi.fn<typeof fetch>(async () => proposalResponse({ kind: 'experiment', program: 'result = {}', explanation: 'Measure the source.' }));
+    await expect(provider(wrongRole).propose({ ...request, role: 'critic', routing: { route: 'critic', reason: 'critic' } }, signal)).rejects.toMatchObject({ name: 'GeneralImageModelTurnError', reason: 'wrong-role' });
   });
 
   it.each(['failed', 'cancelled', 'queued', 'in_progress'])('rejects non-completed Responses status %s even when it carries text', async status => {

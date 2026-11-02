@@ -61,7 +61,7 @@ async function sampleServiceFixture(record?:(event:CollectionJournalEvent)=>Prom
  f.backend.selectRepresentative=vi.fn<NonNullable<GeneralImageWorkerBackend['selectRepresentative']>>(async request=>({decision:{kind:'chosen',chosenIndex:1,reason:'Useful sampled angle'},receipt:{taskId:request.selectionId,intentEpoch:0,policyId:policy.policyId,route:'routine',model:policy.routine.model,reservedMicros:policy.routine.maxCostMicrosPerCall,usage:{inputTokens:10,outputTokens:1,cachedInputTokens:0,cacheWriteTokens:0,estimatedCostMicros:1}}}));
  const sources=[{id:'source',name:'Source',role:'source' as const,width:1,height:1,rgbaBase64:'AQID/w=='},{id:'source',name:'Source',role:'source' as const,width:1,height:1,rgbaBase64:'AgID/w=='}],invocation={parameters:[],referenceBindings:[]};
  const definition:GeneralImageMethodDefinition={schema:'general-image-method-v1',name:'Tint',purpose:'Tint photo',appliesWhen:'Photo',excludes:'',guidance:'',parameters:[],referenceSlots:[],artifact:{kind:'python',program:'def edit(images, context): pass'}};
- const members=await Promise.all(sources.map(async(source,index)=>({memberId:`sample-member-${index}`,index,kind:'image' as const,source:{originalSha256:String(index+1).repeat(64),sourcePixelDigest:await digestGeneralImagePixels(source),width:1,height:1,encodedBytes:32,decodeRevision:'general-image-raster-decode-v1' as const},invocation,invocationDigest:await digestGeneralImageMethodInvocation(invocation)})));
+ const members=await Promise.all(sources.map(async(source,index)=>({memberId:`sample-member-${index}`,index,kind:'image' as const,source:{originalSha256:String(index+1).repeat(64),sourcePixelDigest:await digestGeneralImagePixels(source),width:1,height:1,encodedBytes:32,decodeRevision:'general-image-raster-decode-v1' as const},invocation:structuredClone(invocation),invocationDigest:await digestGeneralImageMethodInvocation(invocation)})));
  const png=encodeRgba8Png({width:1152,height:320,data:new Uint8Array(1152*320*4)}),sheet={version:'general-image-cohort-contact-sheet-v1' as const,width:1152,height:320,pngSha256:await sha256Bytes(png),cells:members.map((member,index)=>({index,sourcePixelDigest:member.source.sourcePixelDigest,sourceWidth:1,sourceHeight:1,x:index*384,y:0,width:384,height:320}))};
  const samplePolicy={kind:'sample-trial' as const,version:GENERAL_IMAGE_COLLECTION_SELECTION_SCHEMA,recipeVersion:GENERAL_IMAGE_COLLECTION_SELECTION_RECIPE,memberIds:members.map(member=>member.memberId),sheet,sheetDigest:await digestGeneralImageCohortSelectionSheet(sheet),routingPolicyId:policy.policyId,model:policy.routine.model,modelCeilingMicros:policy.routine.maxCostMicrosPerCall};
  const manifest:GeneralImageCollectionManifest={schema:'general-image-collection-v1',collectionId:'collection-sample',members,method:{methodId:'method-1',version:1,contentDigest:await digestGeneralImageMethodDefinition(definition),parentDigest:null,definition,provenance:{model:'fixture',route:'repair'}},goal:'Tint photo',visualRequirements:[{id:'req-1',text:'Visible tint'}],sharePreviews:true,shareImageService:false,imageService:null,serviceContextDigest:null,routingPolicy:policy,budgets:{modelMicros:1000000,imageMicros:0,totalMicros:1000000},canaryPolicy:samplePolicy};
@@ -77,7 +77,7 @@ async function referenceServiceFixture(record?:(event:CollectionJournalEvent)=>P
  const f=await fixture(undefined,journal),source={id:'source',name:'Source',role:'source' as const,width:1,height:1,rgbaBase64:'AQID/w=='},data=Uint8Array.from([80,90,100,128]),referencePixels=encodeGeneralImagePixels(1,1,data)!;
  const referencePng=encodeRgba8Png({width:1,height:1,data}),pngDigest=await sha256Bytes(referencePng),bindings=[{name:'logo',assetId:GENERAL_IMAGE_COLLECTION_REFERENCE_ASSET_ID}];
  const referencePolicy={version:GENERAL_IMAGE_COLLECTION_REFERENCE_SCHEMA,executionRevision:GENERAL_IMAGE_COLLECTION_REFERENCE_REVISION,assetId:GENERAL_IMAGE_COLLECTION_REFERENCE_ASSET_ID,source:{originalSha256:pngDigest,sourcePixelDigest:await digestGeneralImagePixels(referencePixels),width:1,height:1,encodedBytes:referencePng.length,decodeRevision:'general-image-raster-decode-v1' as const},canonicalPngDigest:pngDigest,canonicalPngBytes:referencePng.length,bindings};
- const referenceSetDigest=await digestGeneralImageCollectionReferenceSet(referencePolicy),invocation={parameters:[],referenceBindings:bindings};
+ const referenceSetDigest=await digestGeneralImageCollectionReferenceSet(referencePolicy),invocation={parameters:[],referenceBindings:structuredClone(bindings)};
  const definition:GeneralImageMethodDefinition={schema:'general-image-method-v1',name:'Apply logo',purpose:'Use the fixed reference',appliesWhen:'Source is available',excludes:'',guidance:'',parameters:[],referenceSlots:[{name:'logo',required:true}],artifact:{kind:'python',program:'def edit(images, context): pass'}};
  const sourceIdentity={originalSha256:'1'.repeat(64),sourcePixelDigest:await digestGeneralImagePixels(source),width:1,height:1,encodedBytes:32,decodeRevision:'general-image-raster-decode-v1' as const};
  const manifest:GeneralImageCollectionManifest={schema:'general-image-collection-v1',collectionId:'collection-reference',members:[{memberId:'reference-member',index:0,kind:'image',source:sourceIdentity,invocation,invocationDigest:await digestGeneralImageMethodInvocation(invocation)}],method:{methodId:'reference-method',version:1,contentDigest:await digestGeneralImageMethodDefinition(definition),parentDigest:null,definition,provenance:{model:'fixture',route:'repair'}},goal:'Apply the logo',visualRequirements:[{id:'req-1',text:'Use the fixed reference'}],sharePreviews:true,shareImageService:false,imageService:null,serviceContextDigest:null,routingPolicy:policy,budgets:{modelMicros:1000000,imageMicros:0,totalMicros:1000000},canaryPolicy:{kind:'first-eligible'},sharedReference:referencePolicy};
@@ -412,8 +412,8 @@ describe('paired worker HTTP boundary', () => {
   const hold=call('experiment',{version:GENERAL_IMAGE_PROTOCOL,taskId:'task',intentEpoch:0,program:'def edit(images, context): pass',assets:[source]});
   await started;
   let queued!:()=>void; const operationQueued=new Promise<void>(resolve=>{queued=resolve;});
-  const acquireLocal=GeneralImageServiceScheduler.prototype.acquireLocal;
-  const queueSpy=vi.spyOn(GeneralImageServiceScheduler.prototype,'acquireLocal').mockImplementation(function(this:GeneralImageServiceScheduler, signal) { queued(); return acquireLocal.call(this,signal); });
+  const acquireSandbox=GeneralImageServiceScheduler.prototype.acquireSandbox;
+  const queueSpy=vi.spyOn(GeneralImageServiceScheduler.prototype,'acquireSandbox').mockImplementation(function(this:GeneralImageServiceScheduler, signal) { queued(); return acquireSandbox.call(this,signal); });
   const unsafe=call('experiment',{version:GENERAL_IMAGE_PROTOCOL,taskId:'cohort-task',intentEpoch:0,program:'def edit(images, context): pass',assets:[source]});
   await operationQueued; queueSpy.mockRestore();
   let admissionQueued!:()=>void; const admissionWaiting=new Promise<void>(resolve=>{admissionQueued=resolve;});
@@ -759,8 +759,8 @@ describe('paired worker HTTP boundary', () => {
   await pendingStatus;
   expect(runner.available).not.toHaveBeenCalled();
  });
- it('keeps cancel available while a status probe waits for local inference', async () => {
-  const {call,runner}=await fixture();
+ it('keeps cancel available while a status probe waits for its native snapshot', async () => {
+  const {call,runner,sam2}=await fixture();
   expect((await call('turn',payload)).status).toBe(200);
   runner.experiment=vi.fn<GeneralImageComputeRunner['experiment']>(async (request,signal)=>{
    await new Promise<void>(resolve=>signal.addEventListener('abort',()=>resolve(),{once:true}));
@@ -769,10 +769,15 @@ describe('paired worker HTTP boundary', () => {
   const input={version:GENERAL_IMAGE_PROTOCOL,taskId:'task',intentEpoch:0,program:'def edit(images, context): return {}',assets:[{id:'source',name:'Photo',role:'source',width:1,height:1,rgbaBase64:'AAAAAA=='}]};
   const compute=call('experiment',input);
   await vi.waitFor(()=>expect(runner.experiment).toHaveBeenCalledTimes(1));
-  const status=call('status'); const secondStatus=call('sam/status');
-  expect((await Promise.race([status, secondStatus])).status).toBe(429);
+  let snapshotStarted!:()=>void,releaseSnapshot!:()=>void;
+  const snapshotPending=new Promise<void>(resolve=>{snapshotStarted=resolve;}),snapshotGate=new Promise<void>(resolve=>{releaseSnapshot=resolve;});
+  const nativeStatus=await sam2.status();
+  vi.mocked(sam2.status).mockImplementationOnce(async()=>{snapshotStarted();await snapshotGate;return nativeStatus;});
+  const status=call('status');await snapshotPending;const secondStatus=call('sam/status');
+  expect((await secondStatus).status).toBe(429);
   expect((await call('cancel',{taskId:'task'})).status).toBe(200);
   expect((await compute).status).toBe(409);
+  releaseSnapshot();
   expect((await Promise.all([status, secondStatus])).map(response=>response.status).sort()).toEqual([200,429]);
  });
  it('rejects a repair route for a critic and does not dispatch it', async () => {

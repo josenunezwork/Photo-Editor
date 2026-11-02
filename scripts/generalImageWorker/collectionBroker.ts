@@ -155,7 +155,7 @@ export class GeneralImageCollectionBroker {
   }
   /** Resume treats the supplied revision as a last-observed floor; latest durable attempts and charges stay authoritative. */
   async resume(request:GeneralImageCollectionResume,status:GeneralImageWorkerStatus,signal:AbortSignal):Promise<GeneralImageCollectionReceipt|null>{
-    if(!await verifyGeneralImageCollectionAdmission(request)||!this.validStatus(request.manifest,status))return null;live(signal);const criteriaDigest=await digestGeneralImageCollectionVisualRequirements(request.manifest.visualRequirements);live(signal);
+    if(!await verifyGeneralImageCollectionAdmission({version:request.version,manifest:request.manifest,manifestDigest:request.manifestDigest})||!this.validStatus(request.manifest,status))return null;live(signal);const criteriaDigest=await digestGeneralImageCollectionVisualRequirements(request.manifest.visualRequirements);live(signal);
     return await this.exclusive(async()=>{live(signal);const ledger=this.ledgers.get(request.manifest.collectionId),old=this.sessions.get(request.manifest.collectionId);if(!ledger||request.manifest.canaryPolicy.kind==='sample-trial'&&!ledger.selectionChoice||old&&!old.revoked||ledger.admission.manifestDigest!==request.manifestDigest||ledger.admission.ledgerId!==request.ledgerId||ledger.epoch!==request.expectedExecutionEpoch||request.expectedLedgerRevision<1||request.expectedLedgerRevision>ledger.revision||!ledger.stopped||request.memberIds.some(id=>ledger.attempts.has(id)||!request.manifest.members.some(member=>member.memberId===id&&member.kind==='image')))return null;return await this.issueEpoch(request.manifest,request.manifestDigest,request.memberIds,criteriaDigest,signal,parseGeneralImageMethodPreparedReferenceCapability(status.methodPreparedReference));});
   }
   /** The synchronous transition prevents duplicate selection while the shared model queue is occupied. */
@@ -328,7 +328,7 @@ export class GeneralImageCollectionBroker {
       if(definition.schema==='general-image-method-v4'){
         const receipt=child.preparation?.receipt,reference=assets.find(asset=>asset.role==='reference');
         if(!reference||receipt?.proofRevision!==GENERAL_IMAGE_METHOD_PREPARED_REFERENCE_PROOF_REVISION)return false;
-        const witness=await createGeneralImageMethodReferenceWitnessFromCollection(definition.referenceSlots[0]!.name,policy,reference);
+        const witness=await createGeneralImageMethodReferenceWitnessFromCollection(definition.referenceSlots[0]!.name,{assetId:policy.assetId,source:policy.source,canonicalPngDigest:policy.canonicalPngDigest,canonicalPngBytes:policy.canonicalPngBytes},reference);
         if(!witness||!same(witness,receipt.referenceWitness)||await digestGeneralImageMethodReferenceWitness(witness)!==receipt.referenceWitnessDigest||!child.preparation||await digestGeneralImagePixels(child.preparation.effectiveMask)!==receipt.effectiveMaskSha256)return false;
       }
     }
