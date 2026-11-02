@@ -10,6 +10,20 @@ const request: GeneralImageModelRequest = { version: GENERAL_IMAGE_PROTOCOL, tas
 const completed = (model: string) => new Response(JSON.stringify({ model, service_tier: 'default', status: 'completed', output_text: JSON.stringify({ proposal: { kind: 'finish', outcome: 'partial', summary: 'Done.', unmet: [] } }), usage: { input_tokens: 100, output_tokens: 20, input_tokens_details: { cached_tokens: 10, cache_write_tokens: 80 } } }));
 
 describe('model routing and provider admission', () => {
+  it('defaults repair routing to the global call ceiling while preserving explicit tighter policies', () => {
+    expect(policy.maxRepairCallsPerTask).toBe(24);
+    const tighter=createRoutingPolicy('gpt-6.1-terra','gpt-6.1-sol',{maxRepairCallsPerTask:8});
+    expect(tighter.maxRepairCallsPerTask).toBe(8);
+    expect(tighter.policyId).not.toBe(policy.policyId);
+    expect(() => createRoutingPolicy('gpt-6.1-terra','gpt-6.1-sol',{maxRepairCallsPerTask:25})).toThrow();
+  });
+  it('discloses the same repair default and explicit tighter policy before provider readiness', async () => {
+    for(const maxRepairCallsPerTask of [undefined,8]){
+      const backend=createGeneralImageProviderBackend({environment:{},workerId:'worker',...(maxRepairCallsPerTask===undefined?{}:{maxRepairCallsPerTask})});
+      const status=await backend.status(new AbortController().signal);
+      expect(status.providerReady).toBe(false);expect(status.modelRouting.maxRepairCallsPerTask).toBe(maxRepairCallsPerTask??24);
+    }
+  });
   it('binds recipient and reviewed adapter revision even when models and prices match', () => {
     const { policyId: _id, ...body } = policy;
     const otherRecipient = createPlannerRoutingPolicy({ ...body, plannerProvider: 'gemini', plannerAdapterRevision: 'gemini-generate-content-v1' });

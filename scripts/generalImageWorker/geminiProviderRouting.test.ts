@@ -5,6 +5,13 @@ const signal = new AbortController().signal;
 const models = ['gemini-3.8-flash', 'gemini-4-argon'].map(id => ({ name: `models/${id}`, inputTokenLimit: 1_048_576, outputTokenLimit: 32_768, supportedGenerationMethods: ['generateContent', 'countTokens'] }));
 
 describe('Gemini planner routing', () => {
+  it('defaults repair routing to the global call ceiling without widening explicit policies or parser bounds', () => {
+    expect(createGeminiRoutingPolicy().maxRepairCallsPerTask).toBe(24);
+    expect(createGeminiRoutingPolicy({},false).maxRepairCallsPerTask).toBe(24);
+    expect(createGeminiRoutingPolicy({maxRepairCallsPerTask:8}).maxRepairCallsPerTask).toBe(8);
+    expect(createGeminiRoutingPolicy({maxRepairCallsPerTask:8},false).maxRepairCallsPerTask).toBe(8);
+    expect(() => createGeminiRoutingPolicy({maxRepairCallsPerTask:25})).toThrow();
+  });
   it('binds one recipient and revision across all four priced routes', () => {
     const policy = createGeminiRoutingPolicy();
     expect(policy.plannerProvider).toBe('gemini');

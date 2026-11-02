@@ -32,7 +32,7 @@ export function generalImageLauncherBackendConfiguration(args: readonly string[]
   if (plannerProvider === 'gemini' && imageProvider === 'openai' && imageCost !== null) throw new Error('Gemini planning with the OpenAI image service is unavailable; select --image-provider gemini or omit --image-cost-micros.');
   const configuration: GeneralImageLauncherBackendConfiguration = {
     plannerProvider, imageProvider, imageCost, model: stringArgument('--routine-model') ?? undefined,
-    maxRepairCallsPerTask: boundedNumber('--model-repair-calls', 8, 24),
+    maxRepairCallsPerTask: boundedNumber('--model-repair-calls', 24, 24),
     maxConcurrentModelCalls: boundedNumber('--model-concurrency', 4, 8),
   };
   if (plannerProvider === 'gemini') createGeminiRoutingPolicy(configuration);

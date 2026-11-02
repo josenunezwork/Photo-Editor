@@ -38,7 +38,7 @@ export function createGeminiRoutingPolicy(configuration: GeminiPlannerRoutingCon
     plannerProvider: 'gemini', plannerAdapterRevision: GEMINI_PLANNER_ADAPTER_REVISION,
     routine: route(available ? routine : 'gemini-3.8-flash'), repair: route('gemini-4-argon'), critic: route('gemini-3.8-flash'), 'expert-critic': route('gemini-4-argon'),
     maxInputTokens: GEMINI_PLANNER_MAX_INPUT, maxOutputTokens: GEMINI_PLANNER_MAX_OUTPUT,
-    maxRepairCallsPerTask: option(configuration.maxRepairCallsPerTask, 8, 24), maxConcurrentModelCalls: option(configuration.maxConcurrentModelCalls, 4, 8),
+    maxRepairCallsPerTask: option(configuration.maxRepairCallsPerTask, 24, 24), maxConcurrentModelCalls: option(configuration.maxConcurrentModelCalls, 4, 8),
   });
 }
 /** Bounded reads also cover catalog/count responses; raw provider errors never escape. */

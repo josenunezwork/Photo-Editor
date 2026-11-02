@@ -166,8 +166,10 @@ and provider usage estimates; these are not invoices. Continue receives the
 remaining assignment allowance. New directions do not renew spend or deadlines.
 
 Independent tasks can overlap model requests. The worker defaults to four model
-requests at once and eight Sol development or repair calls within each task's 24 total model calls.
-Operators can configure these limits when starting the worker:
+requests at once. Development and repair calls share each task's existing 24 total model-call
+ceiling; the default repair allowance is also 24, so it does not impose an earlier
+route-specific stop. The model allowance and Stop remain binding.
+Operators can configure concurrency and a tighter repair allowance when starting the worker:
 
 ```sh
 npm run automation:image-worker -- --model-concurrency 8 --model-repair-calls 12

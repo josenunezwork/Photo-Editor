@@ -46,7 +46,7 @@ export function createRoutingPolicy(routine: string, repair: string, configurati
     repair: { model: repair, maxCostMicrosPerCall: ceiling(repair, upperModelCostMicros(repair, DEFAULT_MAX_INPUT, DEFAULT_MAX_OUTPUT)) },
     critic: { model: critic, maxCostMicrosPerCall: ceiling(critic, upperModelCostMicros(critic, DEFAULT_MAX_INPUT, DEFAULT_MAX_OUTPUT)) },
     'expert-critic': { model: expertCritic, maxCostMicrosPerCall: ceiling(expertCritic, upperModelCostMicros(expertCritic, DEFAULT_MAX_INPUT, DEFAULT_MAX_OUTPUT)) },
-    maxRepairCallsPerTask: option(configuration.maxRepairCallsPerTask, 8, 24),
+    maxRepairCallsPerTask: option(configuration.maxRepairCallsPerTask, 24, 24),
     maxConcurrentModelCalls: option(configuration.maxConcurrentModelCalls, 4, 8),
     maxInputTokens: DEFAULT_MAX_INPUT,
     maxOutputTokens: DEFAULT_MAX_OUTPUT,

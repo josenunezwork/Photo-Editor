@@ -3,9 +3,21 @@ import { createGeneralImageLauncherBackend, generalImageLauncherBackendConfigura
 
 describe('General Image launcher recipient configuration', () => {
   it('preserves OpenAI defaults without enabling an image service', () => {
-    expect(generalImageLauncherBackendConfiguration([])).toEqual({ plannerProvider: 'openai', imageProvider: 'openai', imageCost: null, model: undefined, maxRepairCallsPerTask: 8, maxConcurrentModelCalls: 4 });
+    expect(generalImageLauncherBackendConfiguration([])).toEqual({ plannerProvider: 'openai', imageProvider: 'openai', imageCost: null, model: undefined, maxRepairCallsPerTask: 24, maxConcurrentModelCalls: 4 });
   });
 
+  it('preserves a tighter explicit repair allowance in executable and unavailable backend policies', async () => {
+    for(const plannerProvider of ['openai','gemini'] as const){
+      const defaults=generalImageLauncherBackendConfiguration(['--planner-provider',plannerProvider]);
+      const tighter=generalImageLauncherBackendConfiguration(['--planner-provider',plannerProvider,'--model-repair-calls','8']);
+      expect(defaults.maxRepairCallsPerTask).toBe(24);expect(tighter.maxRepairCallsPerTask).toBe(8);
+      for(const configuration of [defaults,tighter]){
+        const backend=createGeneralImageLauncherBackend(configuration,{},'worker');
+        const status=await backend.status(new AbortController().signal);
+        expect(status.providerReady).toBe(false);expect(status.modelRouting.maxRepairCallsPerTask).toBe(configuration.maxRepairCallsPerTask);
+      }
+    }
+  });
   it('selects Gemini planning independently of image service enablement', () => {
     expect(generalImageLauncherBackendConfiguration(['--planner-provider', 'gemini', '--routine-model', 'gemini-4-argon', '--model-repair-calls', '12', '--model-concurrency', '2'])).toMatchObject({ plannerProvider: 'gemini', imageProvider: 'openai', imageCost: null, model: 'gemini-4-argon', maxRepairCallsPerTask: 12, maxConcurrentModelCalls: 2 });
     expect(generalImageLauncherBackendConfiguration(['--planner-provider', 'gemini', '--image-provider', 'gemini', '--image-cost-micros', '1500000'])).toMatchObject({ plannerProvider: 'gemini', imageProvider: 'gemini', imageCost: 1500000 });
