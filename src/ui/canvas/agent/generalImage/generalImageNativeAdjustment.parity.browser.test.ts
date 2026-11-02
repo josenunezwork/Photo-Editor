@@ -4,11 +4,11 @@ import { describe, expect, it } from 'vitest';
 import { startModuleBrowser } from '@/test/moduleBrowser';
 import type { NativeAdjustmentWebglCase } from '@/test/generalImageNativeAdjustmentWebglFixture';
 
-const evidenceDirectory = '/private/tmp/gia-private-stage-webgl-6b4053130-20261102';
+const evidenceDirectory = process.env.GIA_NATIVE_GL_EVIDENCE_DIR ?? '/private/tmp/gia-private-stage-negative-webgl-20261102';
 const sourceRevision = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
 
 describe('General Image native adjustment actual WebGL qualification', () => {
-  it.each<NativeAdjustmentWebglCase>(['ordered-original', 'accepted-current', 'mixed-capacity', 'private-replacement'])('renders and checks %s using the actual native compositor', async scenario => {
+  it.each<NativeAdjustmentWebglCase>(['ordered-original', 'accepted-current', 'mixed-capacity', 'private-replacement', 'wrong-dimension-collision'])('renders and checks %s using the actual native compositor', async scenario => {
     const { browser, url, close } = await startModuleBrowser({ args: ['--enable-webgl', '--ignore-gpu-blocklist'] });
     try {
       const page = await browser.newPage(); await page.goto(url);

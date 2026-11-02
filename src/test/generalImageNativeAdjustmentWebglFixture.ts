@@ -3,6 +3,7 @@ import { rawTextureTilesEqual, type RawTextureTileSnapshot } from '@/engine/gl/r
 import { renderTextToPixels } from '@/lib/text/text';
 import { createPreparedNativeStage, type PreparedNativeStage } from '@/ui/canvas/agent/generalImage/generalImageNativeStage';
 import { createNativeStagePlan } from '@/ui/canvas/agent/generalImage/generalImageNativeStagePlan';
+import { captureNativeStageAddedState } from '@/ui/canvas/agent/generalImage/generalImageNativeAdjustmentStage';
 import type { NativeStageAddedLayer } from '@/ui/canvas/agent/generalImage/generalImageNativeStageTypes';
 import { createAdjustmentNode } from '@/engine/ops/registry';
 import { sha256Bytes } from '@/lib/automation/core/digest';
@@ -18,7 +19,7 @@ import { createAdjustmentLayer, createRasterLayer, createTextContent, type Layer
 import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
 import { createGeneralImageCanvasPort } from '@/ui/canvas/agent/generalImage/generalImageCanvasHost';
 
-export type NativeAdjustmentWebglCase = 'ordered-original' | 'accepted-current' | 'mixed-capacity' | 'private-replacement';
+export type NativeAdjustmentWebglCase = 'ordered-original' | 'accepted-current' | 'mixed-capacity' | 'private-replacement' | 'wrong-dimension-collision';
 
 /** Real GL rendering and history; deterministic masks and mocked attestation transport are qualification fixtures only. */
 export async function qualifyNativeAdjustmentWebgl(scenario: NativeAdjustmentWebglCase) {
@@ -34,6 +35,7 @@ export async function qualifyNativeAdjustmentWebgl(scenario: NativeAdjustmentWeb
   let privateStage: PreparedNativeStage | null = null;
   const rawSnapshots: { label: string; digest: string; storage: string; dataBase64: string; values: number[] }[] = [];
   const rawWrites: string[] = [];
+  const resourceDeletes: string[] = [];
   const check = (condition: boolean, message: string) => { if (!condition) throw new Error(message); checks.push(message); };
   const same = (left: Uint8Array, right: Uint8Array) => left.length === right.length && left.every((value, index) => value === right[index]);
   const canvas = document.createElement('canvas'); canvas.width = width; canvas.height = height;
@@ -51,7 +53,7 @@ export async function qualifyNativeAdjustmentWebgl(scenario: NativeAdjustmentWeb
     installLayerPixelsChecked(layer: Layer, w: number, h: number, pixels: Uint8Array) { const result = renderer.installLayerPixelsChecked(layer, w, h, pixels); if (result) installed.set(layer.id, layer); return result; },
     createMask(layer: Layer, fill: number) { renderer.createMask(layer, fill); installed.set(layer.id, layer); maskInstalls++; },
     uploadMask(id: string, w: number, h: number, coverage: Float32Array) { renderer.resources.uploadMaskData(id, w, h, coverage); renderer.invalidate(); },
-    disposeLayer(id: string) { renderer.disposeLayerResource(id); installed.delete(id); },
+    disposeLayer(id: string) { resourceDeletes.push(id); renderer.disposeLayerResource(id); installed.delete(id); },
     duplicateLayer(id: string, layer: Layer) { renderer.duplicateLayerTexture(id, layer); installed.set(layer.id, layer); },
     captureDrawableTiles: renderer.captureDrawableTiles.bind(renderer),
     restoreDrawableTilesChecked(id: string, kind: 'layer' | 'mask', desired: readonly RawTextureTileSnapshot[], expected: readonly RawTextureTileSnapshot[]) { renderer.restoreDrawableTilesChecked(id, kind, desired, expected); rawWrites.push(id); },
@@ -141,7 +143,7 @@ export async function qualifyNativeAdjustmentWebgl(scenario: NativeAdjustmentWeb
       const plan = createNativeStagePlan(originalDocument, after, [{ kind: 'replace-raster', beforeLayer: root, afterLayer: root, afterRaw, previewLayer: shadow }, addition]);
       check(plan !== null, 'Same-grid replacement plus added adjustment plan admitted'); if (!plan) throw new Error('Plan refused');
       let current = true, reservation = 0;
-      privateStage = createPreparedNativeStage(plan, bridge, { isCurrent: () => current, isPreviewIdAvailable: id => renderer.layerResourceAbsent(id), reserve: bytes => { reservation += bytes; return true; }, refund: () => { reservation = 0; }, installAdded: layers => {
+      privateStage = createPreparedNativeStage(plan, bridge, { isCurrent: () => current, isPreviewIdAvailable: id => renderer.layerResourceAbsent(id), captureAddedState: captureNativeStageAddedState.bind(null, renderer, bridge), reserve: bytes => { reservation += bytes; return true; }, refund: () => { reservation = 0; }, installAdded: layers => {
         for (const item of layers) { if (item.pixels && !bridge.installLayerPixelsChecked!(item.layer, width, height, item.pixels)) return false; if (item.layer.hasMask) { bridge.createMask(item.layer, 1); const mask = item.mask ?? item.maskResource?.readCoverage(); if (!mask) return false; bridge.uploadMask(item.layer.id, width, height, mask); } } return true;
       } });
       const stage = privateStage; rawWrites.length = 0;
@@ -153,7 +155,13 @@ export async function qualifyNativeAdjustmentWebgl(scenario: NativeAdjustmentWeb
       check(!same(preview, original), 'Private AFTER preview renders replacement plus added masked adjustment');
       await saveRaw('cached-before', cachedBefore); await saveRaw('requested-after', afterRaw); await saveRaw('shadow-after', raw(shadow.id));
       stage.publishResources();
-      const witness = useEditorStore.getState().commitCompletedDocumentResourceCommand('Keep private native replacement', originalDocument, after, () => stage.redoResources(), () => stage.undoResources(), undefined, stage.retainedBytes, { disposeRetainedSnapshots: () => stage.retire() });
+      const onActiveBridge = (callback: () => void) => () => { if (useEditorStore.getState().resourceBridge !== bridge) throw new Error('Fixture resource host changed'); callback(); };
+      const witness = useEditorStore.getState().commitCompletedDocumentResourceCommand('Keep private native replacement', originalDocument, after, onActiveBridge(() => stage.redoResources()), onActiveBridge(() => stage.undoResources()), undefined, stage.retainedBytes, {
+        disposeRetainedSnapshots: () => stage.retire(), resourceReplayRecovery: {
+          compensateRedo: onActiveBridge(() => stage.recoverBefore()), compensateUndo: onActiveBridge(() => stage.recoverAfter()),
+          verifyPublishedRedo: onActiveBridge(() => stage.verifyHistoryAfter()), verifyPublishedUndo: onActiveBridge(() => stage.verifyHistoryBefore()),
+        },
+      });
       check(witness !== null && stage.verifyAfter(), 'One Keep commits verified raw AFTER and added layer');
       check(rawWrites.join('|') === `${shadow.id}|${root.id}`, 'Keep writes exact original target ID once');
       check(stage.transferToHistory() && stage.releasePreview() && renderer.layerResourceAbsent(shadow.id) && reservation === 0, 'Release after Keep frees private shadow and staging reservation');
@@ -174,6 +182,37 @@ export async function qualifyNativeAdjustmentWebgl(scenario: NativeAdjustmentWeb
       check(stage.retainedBytes === 0 && rawTextureTilesEqual(raw(root.id), afterRaw) && !renderer.layerResourceAbsent(adjustment.id) && same(read(useEditorStore.getState().document!), preview), 'History retirement releases retained snapshots without destroying committed resources');
       await saveRaw('retired-live-after', raw(root.id));
       publishedLayers = published.layers.map(layer => ({ name: layer.name, type: layer.type, visible: layer.visible, hasMask: layer.hasMask, effects: layer.effects.map(effect => effect.type) }));
+    } else if (scenario === 'wrong-dimension-collision') {
+      const fixedUuid = '00000000-0000-4000-8000-000000000123';
+      const foreign = { ...createRasterLayer({ id: `adjustment-${fixedUuid}`, name: 'Foreign wrong-dimension resource', width: 4, height: 3 }), hasMask: true };
+      const foreignPixels = new Uint8Array(4 * 3 * 4); for (let index = 0; index < 12; index++) foreignPixels.set([37 + index, 163, 219, index % 2 ? 128 : 255], index * 4);
+      renderer.uploadPixelsToLayer(foreign.id, 4, 3, foreignPixels); renderer.createMask(foreign, 1);
+      renderer.resources.uploadMaskData(foreign.id, 4, 3, new Float32Array(12).fill(0.25));
+      const foreignRaw = (kind: 'layer' | 'mask') => renderer.captureDrawableTiles(foreign.id, kind, foreign.id, [{ x: 0, y: 0, width: 4, height: 3 }]);
+      const beforeColor = foreignRaw('layer'), beforeMask = foreignRaw('mask');
+      const foreignWitness = renderer.captureLayerResourceWitness(foreign.id, 4, 3);
+      check(foreignWitness !== null && !renderer.layerResourceAbsent(foreign.id), 'Foreign 4×3 texture and mask occupy the generated layer namespace');
+      check(renderer.captureLayerResourceWitness(foreign.id, width, height) === null, 'Task-sized witness cannot represent the existing wrong-dimension resource');
+      const beforeMasks = maskInstalls, beforeDeletes = resourceDeletes.length, beforeWrites = rawWrites.length;
+      const input = { binding: capture.binding, source: capture.asset, step: { base: 'ORIGINAL' as const, operations: [originalOperations[0]!] }, regions: [region], protectionMask: permission, base: null, signal };
+      const descriptor = Object.getOwnPropertyDescriptor(crypto, 'randomUUID');
+      let refused: Awaited<ReturnType<NonNullable<typeof port.stageNativeAdjustmentStep>>>;
+      // Only generated fixture IDs are deterministic; rendering and resource admission use production implementations.
+      Object.defineProperty(crypto, 'randomUUID', { configurable: true, value: () => fixedUuid });
+      try { refused = await port.stageNativeAdjustmentStep!(input); }
+      finally { if (descriptor) Object.defineProperty(crypto, 'randomUUID', descriptor); else Reflect.deleteProperty(crypto, 'randomUUID'); }
+      if (refused) stagedIds.push(refused.stagedId);
+      check(refused === null, 'Production native staging refuses an occupied wrong-dimension layer ID');
+      check(maskInstalls === beforeMasks && resourceDeletes.length === beforeDeletes && rawWrites.length === beforeWrites, 'Collision refusal performs no layer install, disposal or raw write');
+      check(renderer.layerResourceWitnessMatches(foreignWitness!) && rawTextureTilesEqual(beforeColor, foreignRaw('layer')) && rawTextureTilesEqual(beforeMask, foreignRaw('mask')), 'Foreign texture identity, exact color and exact mask remain untouched after refusal');
+      check(useEditorStore.getState().document === originalDocument && useEditorStore.getState().history.undoStack.length === 0 && same(read(originalDocument), original), 'Collision refusal preserves live model, composite and empty history');
+      await saveRaw('foreign-color-before', beforeColor); await saveRaw('foreign-color-after', foreignRaw('layer'));
+      await saveRaw('foreign-mask-before', beforeMask); await saveRaw('foreign-mask-after', foreignRaw('mask'));
+      renderer.disposeLayerResource(foreign.id);
+      const retry = await port.stageNativeAdjustmentStep!(input);
+      check(retry !== null, 'Refused collision releases shared stage capacity for a normal retry');
+      if (retry) { stagedIds.push(retry.stagedId); await save('retry-staged', decodeGeneralImagePixels(retry.pixels)!); await port.releaseComposition!(stagedIds.pop()!); }
+      check(installed.size === 0 && useEditorStore.getState().document === originalDocument, 'Released retry leaves no staged layer resources or model changes');
     } else if (scenario === 'mixed-capacity') {
       const input = { binding: capture.binding, source: capture.asset, regions: [region], protectionMask: permission, signal };
       const native = await port.stageNativeAdjustmentStep!({ ...input, step: { base: 'ORIGINAL', operations: originalOperations }, base: null });
@@ -253,5 +292,5 @@ export async function qualifyNativeAdjustmentWebgl(scenario: NativeAdjustmentWeb
     if (allocations.size !== 0) failures.push(`Compositor disposal retained ${allocations.size} tracked textures`);
     canvas.remove();
   }
-  return { scenario, backend, width, height, failures, checks, images, rawSnapshots, rawWrites, orderDifference, publishedLayers, parentRequests, textures: { created, deleted, live: allocations.size }, evidenceScope: 'Actual WebGL compositor/staging/publication/history; synthetic masks and mocked accepted-base transport; no live provider or SAM quality claim.' };
+  return { scenario, backend, width, height, failures, checks, images, rawSnapshots, rawWrites, resourceDeletes, orderDifference, publishedLayers, parentRequests, textures: { created, deleted, live: allocations.size }, evidenceScope: 'Actual WebGL compositor/staging/publication/history; synthetic masks and mocked accepted-base transport; no live provider or SAM quality claim.' };
 }
