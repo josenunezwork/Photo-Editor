@@ -48,3 +48,32 @@ entries. Unqualified architectures or signatures are not advertised ready.
 Raw build/cold/bootstrap evidence is retained in
 `/private/tmp/photo-editor-matting-evidence-20261102`. No real Office source
 composition has run; it requires the separately checked trimap/donor packet.
+
+## Source-aware composition workflow
+
+A trimap records source observations. Keep uncertain fine strands, translucent
+material and original-background gaps unknown; neither edit permission nor a
+binary segmentation is sufficient evidence for an opaque foreground anchor.
+Inspect the source and trimap together. A crop must contain useful foreground
+and background anchors without changing the 256-edge or 8192-unknown limits.
+When useful anchors do not fit, use a separately reviewed smaller composition
+or report the limitation; do not resize labels or declare uncertain pixels known
+just to satisfy the solver bounds.
+
+A replacement background is a complete RGB field beneath the foreground, with
+an explicit source/reference mapping. Verify it independently: a wrong field is
+copied directly wherever alpha is zero and cannot be repaired by foreground
+unmixing. Keep float alpha and foreground in the same isolated calculation as
+`alpha * foreground + (1 - alpha) * background`; quantized diagnostic atlases
+are display evidence, not reusable numerical inputs. Convert source and
+background to linear RGB before this composition, encode the result once, then
+restore exact protected source bytes and original document alpha.
+
+Numerical convergence is not an alpha-confidence score or visual acceptance.
+Record the actual helper invocation, anchor/unknown counts and elapsed time;
+inspect the resulting composition for lost fine structure, residual old-background
+color and crop-boundary artifacts. If the solver refuses or exceeds its existing
+deadline, retain the failure and revise the source evidence or crop before any
+admitted retry. Do not silently substitute a hard mask, return a partial solver
+iterate, widen permission or increase the sandbox limits. A successful small
+crop establishes only that crop's observed result, not whole-image quality.
