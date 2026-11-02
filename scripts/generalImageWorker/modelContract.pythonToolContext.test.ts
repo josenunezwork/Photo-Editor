@@ -3,6 +3,7 @@ import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest } from '@/lib/aut
 import { GENERAL_IMAGE_TEST_POLICY } from '@/test/generalImageModelFixture';
 import { bindGeneralImagePythonToolContext, GENERAL_IMAGE_MATTING_HELPER_REVISION, type GeneralImageQualifiedPythonTools } from './pythonToolContext';
 import { prepareGeneralImageModelContract } from './modelContract';
+import { describeGeneralImagePythonTools } from './pythonToolCatalog';
 
 const tools: GeneralImageQualifiedPythonTools = { imageId: 'sha256:b644249f0df0e800436fd6bfa6bba8af0ec9b5b9eafb6fce15fada4664da4e81', matteForeground: { revision: GENERAL_IMAGE_MATTING_HELPER_REVISION } };
 function request(): GeneralImageModelRequest {
@@ -26,12 +27,12 @@ describe('qualified Python helper model discovery', () => {
     const input = request(), baseline = prepareGeneralImageModelContract(input);
     bindGeneralImagePythonToolContext(input, tools, () => true);
     const qualified = prepareGeneralImageModelContract(input), metadata = JSON.parse(qualified.metadata);
-    expect(metadata.pythonTools).toEqual(tools);
+    expect(metadata.pythonTools).toEqual(describeGeneralImagePythonTools(tools));
     const { pythonTools: _tools, ...ordinary } = metadata;
     expect(ordinary).toEqual(JSON.parse(baseline.metadata));
     expect(qualified.schema).toEqual(baseline.schema);
     expect(qualified.previews).toEqual(baseline.previews);
-    expect(qualified.instructions).toContain('global matte_foreground(image_rgb, trimap)');
+    expect(metadata.pythonTools.matteForeground.call).toBe('matte_foreground(image_rgb, trimap) [global]');
     expect(qualified.instructions).not.toContain('Do not use other packages.');
     expect(qualified.instructions).toContain('do not import other packages');
   });
@@ -39,7 +40,7 @@ describe('qualified Python helper model discovery', () => {
   it('removes discovery on currentness loss and never forwards a planner association into critic content', () => {
     const input = request(), baseline = prepareGeneralImageModelContract(input); let current = true;
     bindGeneralImagePythonToolContext(input, tools, () => current);
-    expect(JSON.parse(prepareGeneralImageModelContract(input).metadata).pythonTools).toEqual(tools);
+    expect(JSON.parse(prepareGeneralImageModelContract(input).metadata).pythonTools).toEqual(describeGeneralImagePythonTools(tools));
     current = false;
     expect(prepareGeneralImageModelContract(input)).toEqual(baseline);
     current = true;
