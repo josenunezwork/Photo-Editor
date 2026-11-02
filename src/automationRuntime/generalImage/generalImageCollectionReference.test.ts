@@ -34,6 +34,7 @@ describe('current collection reference registration', () => {
   it('refuses missing capability, changed PNG bytes, and a receipt for another epoch', async () => {
     const f = await fixture();
     expect(await registerGeneralImageCollectionReference(f.worker, f.parent, f.policy, f.png, undefined, f.control.signal, f.current)).toBeNull();
+    expect(await registerGeneralImageCollectionReference(f.worker, { ...f.parent }, f.policy, f.png, f.capability, f.control.signal, f.current)).toBeNull();
     expect(f.worker.registerReference).not.toHaveBeenCalled();
     const changed = new Uint8Array(f.png); changed[changed.length - 1] = (changed[changed.length - 1] ?? 0) ^ 1;
     expect(await registerGeneralImageCollectionReference(f.worker, f.parent, f.policy, changed, f.capability, f.control.signal, f.current)).toBeNull();

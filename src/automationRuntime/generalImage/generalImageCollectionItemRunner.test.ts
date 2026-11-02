@@ -140,6 +140,8 @@ describe('genuine collection attempt wrapper', () => {
     const f = await fixture(true); if (!f.reference) throw new Error('Reference fixture required');
     const copied = JSON.parse(JSON.stringify(f.reference));
     expect(await runGeneralImageCollectionItem(f.worker, { ...f.input, reference: copied })).toMatchObject({ outcome: 'unresolved', itemReceipt: null });
+    const changedMember = { ...f.input.member, invocation: { ...f.input.member.invocation, referenceBindings: [{ name: 'logo', assetId: 'unregistered' }] } };
+    expect(await runGeneralImageCollectionItem(f.worker, { ...f.input, member: changedMember })).toMatchObject({ outcome: 'unresolved', itemReceipt: null });
     expect(f.worker.admitItem).not.toHaveBeenCalled();
     vi.mocked(runGeneralImageFiniteMethod).mockImplementationOnce(async (ports, input) => {
       expect(input.reference).toBe(f.reference);

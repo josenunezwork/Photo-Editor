@@ -31,8 +31,9 @@ export async function registerGeneralImageCollectionReference(worker: Pick<Gener
   if (png.length !== policy.canonicalPngBytes || png.length < 33 || png.length > GENERAL_IMAGE_COLLECTION_REFERENCE_LIMITS.pngBytes || !worker.registerReference || !capability?.ready || !isIssuedGeneralImageCollectionReceipt(parent) || parent.stopped || signal.aborted || !isCurrent()) return null;
   const referenceSetDigest = await digestGeneralImageCollectionReferenceSet(policy);
   if (signal.aborted || !isCurrent()) return null;
-  const request = { version: GENERAL_IMAGE_PROTOCOL, collectionId: parent.collectionId, manifestDigest: parent.manifestDigest, ledgerId: parent.ledgerId, admissionId: parent.admissionId, executionEpoch: parent.executionEpoch, referencePolicy: policy, referenceSetDigest, referencePngBase64: generalImageCollectionSelectionBase64(png) };
-  const checked = await checkGeneralImageCollectionReferenceRegistration(request, request, policy);
+  const parentRequest = { version: GENERAL_IMAGE_PROTOCOL, collectionId: parent.collectionId, manifestDigest: parent.manifestDigest, ledgerId: parent.ledgerId, admissionId: parent.admissionId, executionEpoch: parent.executionEpoch };
+  const request = { ...parentRequest, referencePolicy: policy, referenceSetDigest, referencePngBase64: generalImageCollectionSelectionBase64(png) };
+  const checked = await checkGeneralImageCollectionReferenceRegistration(request, parentRequest, policy);
   if (!checked) return null;
   try {
     if (signal.aborted || !isCurrent()) return null;
