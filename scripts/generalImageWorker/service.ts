@@ -684,7 +684,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
       if (path === '/v1/repair-input/activate' || path === '/v1/repair-input/local-activate') {
         const local=path === '/v1/repair-input/local-activate';
         const parsed=local?parseGeneralImageLocalRepairActivationRequest(value):parseGeneralImageRepairActivationRequest(value),grant=parsed?liveGrant(parsed.taskId):null;
-        if(!parsed||!grant||child||!ordinaryTaskIds.has(parsed.taskId)||!grant.images||grant.imageBlocked||!grant.sharing||!grant.working){send(response,409,{code:'repair-input-unavailable'},origin);return;}
+        if(!parsed||!grant||child||!ordinaryTaskIds.has(parsed.taskId)||!grant.images||!local&&grant.imageBlocked||!grant.sharing||!grant.working){send(response,409,{code:'repair-input-unavailable'},origin);return;}
         const registry=grant.working;
         const current=()=>beforeDeadline(grant)&&liveGrant(parsed.taskId)===grant&&grant.working===registry&&grant.intentEpoch===parsed.intentEpoch;
         try {
@@ -913,7 +913,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
         let localRepair: Awaited<ReturnType<WorkingInputRegistry['consumeLocalRepair']>> = null;
         if (parsed.localRepairInput) {
           const inputRegistry=grant.working;
-          if(child||!inputRegistry||!grant.images||!grant.sharing||grant.imageBlocked||!localRepairInputAvailable()){send(response,409,{code:'working-input-unavailable'},origin);return;}
+          if(child||!inputRegistry||!grant.images||!grant.sharing||!localRepairInputAvailable()){send(response,409,{code:'working-input-unavailable'},origin);return;}
           const policy=await routingPolicy(controller.signal), runtime=await options.runner.available();
           if(!authorizationCurrent()||!policy||!runtime||grant.modelPolicy!==JSON.stringify(policy.policy)||policy.imageService!==null&&JSON.stringify(grant.imageService)!==JSON.stringify(policy.imageService)||grant.calls>=GENERAL_IMAGE_LIMITS.maxModelCalls||grant.modelCost+policy.policy['expert-critic'].maxCostMicrosPerCall>grant.maxModelCost){send(response,409,{code:'working-input-unavailable'},origin);return;}
           localRepair=await inputRegistry.consumeLocalRepair(parsed,controller.signal);

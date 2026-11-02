@@ -1,3 +1,4 @@
+import { ImageServiceFailure } from './imageServiceFailure';
 import { parseGeneralImageExperimentRequest } from '@/lib/automation/generalImage/protocol';
 import { SAM2_VERSION, SAM2_MODEL_ID, SAM2_CHECKPOINT_SHA256 } from '@/lib/segmentation/sam2Protocol';
 import { GENERAL_IMAGE_LOCAL_REPAIR_INPUT_SCHEMA } from '@/lib/automation/generalImage/localRepairInputTypes';
@@ -45,8 +46,8 @@ async function fixture(modelBudget=1000,catalog?:readonly GeneralImageMethodMeta
  return{backend,runner,call,output,review,accept,activation,image};
 }
 
-async function localFixture(registered=false,modelBudget=1000,narrow=false){
- const f=await fixture(modelBudget,undefined,100,narrow);
+async function localFixture(registered=false,modelBudget=1000,narrow=false,imageBudget=100){
+ const f=await fixture(modelBudget,undefined,imageBudget,narrow);
  let parentOutputId:string|null=null;
  let workingInput:GeneralImageServiceRequest['workingInput'];
  if(registered){const accepted=await f.accept(),response=await f.call('working-input/activate',f.activation(accepted));expect(response.status).toBe(200);const active=await response.json();workingInput=f.image(active.activationId).workingInput;parentOutputId=f.output.outputId;}
@@ -56,9 +57,10 @@ async function localFixture(registered=false,modelBudget=1000,narrow=false){
  vi.mocked(f.backend.propose).mockImplementationOnce(async request=>result(request,{kind:'critique',verdict:'revise',summary:'Needs a local refinement',issues:['Adjust the tint'],metRequirementIds:[],unmetRequirementIds:['req-1']}));
  const review={...f.review,workingReview:{outputId:proposal.outputId,scopeDigest:proposal.scopeDigest,candidate:proposalPixels},previews:[await createGeneralImagePreview(source,'source','source'),await createGeneralImagePreview(proposalPixels,'candidate','candidate')],repairReviewVersion:GENERAL_IMAGE_REPAIR_INPUT_SCHEMA};
  const revised=await f.call('turn',review);expect(revised.status).toBe(200);const revise=(await revised.json()).workingRepairReview;
- const activate=()=>f.call('repair-input/local-activate',{...f.activation({} as GeneralImageWorkingAcceptedReview),acceptedReviewId:undefined,outputId:proposal.outputId,purpose:'reviewed-local-integration',reviseReviewId:revise.reviseReviewId,reviewSequence:revise.reviewSequence,effectiveMaskSha256:proposal.effectiveMaskSha256});
+ const activationRequest={...f.activation({} as GeneralImageWorkingAcceptedReview),acceptedReviewId:undefined,outputId:proposal.outputId,purpose:'reviewed-local-integration',reviseReviewId:revise.reviseReviewId,reviewSequence:revise.reviewSequence,effectiveMaskSha256:proposal.effectiveMaskSha256};
+ const activate=()=>f.call('repair-input/local-activate',activationRequest);
  const request=(activationId:string)=>({version:GENERAL_IMAGE_PROTOCOL,taskId:'task',intentEpoch:0,program:"def edit(images, context): return images['REPAIR']",assets:[source,mask],localRepairInput:{purpose:'reviewed-local-integration',activationId,selectionRevision:1,scopeDigest:proposal.scopeDigest,pixels:proposalPixels,footprint:narrow?{kind:'retained-mask',pixels:pixels([0,0,0,255,0,0,0,0,0,0,0,0])}:{kind:'task-permission'},parent:registered?{kind:'registered-parent',outputId:parentOutputId,pixels:current}:{kind:'original'}}});
- return {...f,proposal,review,activate,request,parentOutputId};
+ return {...f,proposal,review,activate,activationRequest,request,parentOutputId};
 }
 const fullFeatures=[GENERAL_IMAGE_REPAIR_INPUT_SCHEMA,GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA,version,GENERAL_IMAGE_LOCAL_REPAIR_INPUT_SCHEMA].join(',');
 describe('reviewed local integration loopback service',()=>{
@@ -91,6 +93,35 @@ describe('reviewed local integration loopback service',()=>{
  it('preflights final expert review cost without requiring room for another image call',async()=>{
    const f=await localFixture(false,30);const activated=await f.activate();expect(activated.status).toBe(200);const active=await activated.json(),count=vi.mocked(f.runner.experiment).mock.calls.length;
    expect((await f.call('experiment',f.request(active.activationId))).status).toBe(409);expect(f.runner.experiment).toHaveBeenCalledTimes(count);expect(f.backend.imageEdit).toHaveBeenCalledTimes(1);
+ });
+ for(const kind of ['auth','billing','model-unavailable'] as const)for(const activateBeforeFailure of [false,true])it(`continues local work after conclusive ${kind} refusal with activation ${activateBeforeFailure?'before':'after'} refusal while image calls stay blocked`,async()=>{
+   const f=await localFixture(false,1000,false,1000);
+   let activation=activateBeforeFailure?await(await f.activate()).json():null;
+   vi.mocked(f.backend.imageEdit).mockRejectedValueOnce(new ImageServiceFailure(kind,'notSent'));
+   const image={version:GENERAL_IMAGE_PROTOCOL,taskId:'task',intentEpoch:0,prompt:'Another image option',source,mask,imageService:descriptor,maxCostMicros:100};
+   const refused=await f.call('image-edit',image);expect(refused.status).toBe(422);expect(await refused.json()).toMatchObject({kind,dispatch:'notSent'});
+   const imageCalls=vi.mocked(f.backend.imageEdit).mock.calls.length;
+   expect((await f.call('image-edit',image)).status).toBe(409);expect(f.backend.imageEdit).toHaveBeenCalledTimes(imageCalls);
+   if(!activation){const response=await f.activate();expect(response.status).toBe(200);activation=await response.json();}
+   vi.mocked(f.runner.experiment).mockResolvedValueOnce({kind:'candidate',pixels:candidate,report:{summary:'Local refinement',measurements:{}}});
+   const response=await f.call('experiment',f.request(activation.activationId));expect(response.status).toBe(200);const child=(await response.json()).workingOutput as GeneralImageWorkingOutputProof;expect(child.kind).toBe('python');
+   const critic={...f.review,routing:{route:'expert-critic',reason:'generative-review'},workingReview:{outputId:child.outputId,scopeDigest:child.scopeDigest,candidate},continuationReview:{version,parentOutputId:'source',parent:pixels([10,20,30,255,40,50,60,1,70,80,90,0])}};
+   expect((await f.call('turn',critic)).status).toBe(200);const provider=vi.mocked(f.backend.propose).mock.calls.at(-1)![0];expect(provider.imageServicesAllowed).toBe(false);expect(getVerifiedContinuationReview(provider)?.kind).toBe('reviewed-local-integration');
+   expect((await f.call('image-edit',image)).status).toBe(409);expect(f.backend.imageEdit).toHaveBeenCalledTimes(imageCalls);
+ });
+ for(const dispatch of ['unknown','sent'] as const)it(`refuses local activation and old local tokens after ${dispatch} CURRENT failure revokes private lineage`,async()=>{
+   const f=await localFixture(false,1000,false,1000),local=await(await f.activate()).json();
+   const accepted=await f.accept(),response=await f.call('working-input/activate',f.activation(accepted));expect(response.status).toBe(200);const currentActivation=await response.json();
+   vi.mocked(f.backend.imageEdit).mockRejectedValueOnce(new ImageServiceFailure('auth',dispatch));
+   const failed=await f.call('image-edit',f.image(currentActivation.activationId));expect(failed.status).toBe(422);expect(await failed.json()).toMatchObject({kind:'auth',dispatch});
+   const count=vi.mocked(f.runner.experiment).mock.calls.length;expect((await f.activate()).status).toBe(409);expect((await f.call('experiment',f.request(local.activationId))).status).toBe(409);expect(f.runner.experiment).toHaveBeenCalledTimes(count);
+ });
+ for(const dispatch of ['unknown','sent'] as const)it(`refuses local continuation after ${dispatch} REPAIR failure revokes private lineage`,async()=>{
+   const f=await localFixture(false,1000,false,1000),local=await(await f.activate()).json();
+   const response=await f.call('repair-input/activate',{...f.activationRequest,purpose:'reviewed-repair',selectionRevision:2});expect(response.status).toBe(200);const repair=await response.json();
+   vi.mocked(f.backend.imageEdit).mockRejectedValueOnce(new ImageServiceFailure('auth',dispatch));
+   const failed=await f.call('image-edit',{version:GENERAL_IMAGE_PROTOCOL,taskId:'task',intentEpoch:0,prompt:'Repair tint',source,mask,imageService:descriptor,maxCostMicros:100,repairInput:{purpose:'reviewed-repair',activationId:repair.activationId,selectionRevision:2,scopeDigest:f.proposal.scopeDigest,pixels:candidate,footprint:{kind:'task-permission'}}});expect(failed.status).toBe(422);expect(await failed.json()).toMatchObject({kind:'auth',dispatch});
+   const count=vi.mocked(f.runner.experiment).mock.calls.length;expect((await f.call('repair-input/local-activate',{...f.activationRequest,selectionRevision:3})).status).toBe(409);expect((await f.call('experiment',f.request(local.activationId))).status).toBe(409);expect(f.runner.experiment).toHaveBeenCalledTimes(count);
  });
  it('Stop at a local compute await prevents output publication and discards the private token',async()=>{
    const f=await localFixture(),active=await(await f.activate()).json();let entered!:()=>void,release!:()=>void,revoked!:()=>void;const stopped=new Promise<void>(resolve=>{revoked=resolve;}),revoke=WorkingInputRegistry.prototype.revoke;vi.spyOn(WorkingInputRegistry.prototype,'revoke').mockImplementation(function(this:WorkingInputRegistry){revoke.call(this);revoked();});const started=new Promise<void>(resolve=>{entered=resolve;}),gate=new Promise<void>(resolve=>{release=resolve;});
