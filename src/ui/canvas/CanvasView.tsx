@@ -634,6 +634,7 @@ export function createLazyGeneralImageCanvasPort(
       return resolved.capture(signal, options);
     },
     publish: async (input) => (await resolvePort()).publish(input),
+    stageNativeAdjustmentStep: async (input) => input.signal.aborted ? null : (await resolvePort()).stageNativeAdjustmentStep?.(input) ?? null,
     stageComposition: async (input) => (await resolvePort()).stageComposition?.(input) ?? null,
     publishComposition: async (input) => (await resolvePort()).publishComposition?.(input) ?? { status: 'unavailable' as const },
     releaseComposition: async (stagedId) => { if (port) await (await port).releaseComposition?.(stagedId); },
