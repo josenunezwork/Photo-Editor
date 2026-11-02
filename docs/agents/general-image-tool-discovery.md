@@ -14,13 +14,30 @@ an operation, an asset, a package, a recipient or another attempt.
 | `imageServicesAllowed`, service-availability feedback, `imageEditInput`, `repairInput` | Existing disclosed recipient and remaining allowance; fresh raster candidate requiring independent review. | CURRENT and REPAIR appear only through their admitted variants. They do not authorize arbitrary candidates, reference assets or new recipients. A service being enabled is not a quality or execution claim. |
 | `methods`, `loadedMethod`, `methodLearning`, preparation capabilities | Exact method version, validated invocation and any advertised fresh SAM preparation. | V3 preparation is source-only; V4 requires one admitted reference and a Python artifact; V5 prepares source-only named support groups. Definitions and advisory learning are not execution proof or qualification. |
 
-`pythonToolCatalog.ts` deliberately describes only the optional helper whose
+`pythonToolCatalog.ts` deliberately describes only the optional helpers whose
 availability comes from `getGeneralImagePythonToolContext`. It retains the existing
 `imageId` and `matteForeground.revision` descriptor fields. Its structured details
 replace the duplicate matting paragraph in planner instructions; they do not add a
 second catalog for the other rows above. Runtime constraints remain implemented
-in `runtime/general-image-worker/matting.py`; changes to that helper's contract
-must update its bounded description.
+in `runtime/general-image-worker/`; changes to a helper's contract must update its
+bounded description. The legacy matting-only descriptor is unchanged when the
+qualified context does not contain `bounded-image-toolkit-v1`.
+
+The optional toolkit revision adds exactly three descriptions, with revisions
+copied from the qualified context. These helpers run only inside the existing
+isolated Python experiment, return data, and share its resource limits. They do
+not grant additional operations, imports, assets or publication:
+
+| Qualified helper | Useful composition | Limits that discovery must preserve |
+| --- | --- | --- |
+| `compose_foreground_background` | Combine supplied foreground/background fields with an internal matte on one crop grid. | Does not estimate either field. Composition support must be a subset of supplied allowed support; masks remain caller assertions. Restores source outside allowed support and source document alpha everywhere. Crop pixels must be reinserted into an admitted full-sized result. |
+| `warp_perspective_rgba` | Produce a bounded planar raster from an admitted RGBA input. | Explicit TL/TR/BR/BL output-edge coordinates and output dimensions. No curvature, lighting or occlusion treatment. Fixed sampling can soften small text; raster alpha is not permission or task document alpha. |
+| `recolor_preserving_luminance` | Transfer diffuse-patch color while retaining source luminance detail. | Requires corresponding material samples under comparable lighting; does not establish correspondence or transfer texture/reflectance. Source/reference grids may differ. Quantization and composition can alter the floating-point luminance invariant. |
+
+Adding these entries does not qualify a container image. The supervisor's exact
+image match, complete toolkit revision and live task-bound context still decide
+whether any of them appear. Partial helper sets and forged request JSON must not
+advertise toolkit availability.
 
 For request-size evidence, measure the UTF-8 instruction and metadata strings
 actually retained at the provider boundary. Keep prospective serialization
