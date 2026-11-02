@@ -1,3 +1,6 @@
+import { GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA } from '@/lib/automation/generalImage/qualityEvidenceTypes';
+import { generalImageQualityCoverage, validateGeneralImageQualityEvidence, verifyGeneralImageQualityReviewContext } from '@/lib/automation/generalImage/qualityEvidenceProtocol';
+import { verifyWorkerQualityReview } from './workingInputReview';
 import { GENERAL_IMAGE_REPAIR_INPUT_SCHEMA } from '@/lib/automation/generalImage/repairInputTypes';
 import { parseGeneralImageRepairActivationRequest } from '@/lib/automation/generalImage/repairInputProtocol';
 import { nativeAdjustmentProposalAllowed } from './nativeAdjustmentPlanner';
@@ -144,7 +147,7 @@ function advanceIntent(grant: TaskGrant, epoch: number): boolean {
   return grant.regions === null || grant.regions.useIntentEpoch(epoch);
 }
 
-function sourceDigest(asset: GeneralImageAsset): string | null {
+function sourceDigest(asset: Pick<GeneralImageAsset,'width'|'height'|'rgbaBase64'>): string | null {
   const rgba = decodeGeneralImagePixels(asset);
   return rgba ? createHash('sha256').update(rgba).digest('hex') : null;
 }
@@ -188,6 +191,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
     const policy=parseGeneralImageModelRoutingPolicy(status.modelRouting);
     return!!collection&&collection.ready&&typeof options.backend.selectRepresentative==='function'&&status.providerReady&&!!policy&&status.provider===policy.plannerProvider&&status.model===policy.routine.model&&(fixedPolicy===null||fixedPolicy===JSON.stringify(policy))&&status.collectionSelection?.version===GENERAL_IMAGE_COLLECTION_SELECTION_SCHEMA&&status.collectionSelection.ready;
   };
+  const qualityEvidenceAvailable=():boolean=>typeof options.backend.propose==='function'&&typeof verifyWorkerQualityReview==='function';
   const repairInputAvailable=():boolean=>typeof options.backend.propose==='function'&&typeof options.backend.imageEdit==='function'&&typeof WorkingInputRegistry.prototype.settleReviewOutcome==='function'&&typeof WorkingInputRegistry.prototype.abandonReview==='function'&&typeof WorkingInputRegistry.prototype.activateRepair==='function'&&typeof WorkingInputRegistry.prototype.consumeRepair==='function';
   const nativeAdjustmentAvailable=():boolean=>typeof WorkingInputRegistry.prototype.attestNativeBase==='function'&&typeof WorkingInputRegistry.prototype.consumeNativeBase==='function';
   const generativeReviewCapability=(status:GeneralImageWorkerStatus):GeneralImageGenerativeReviewCapability=>{
@@ -358,7 +362,10 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
     try {
       const requestUrl=new URL(request.url ?? '/', `http://${HOST}`);
       let path = requestUrl.pathname;
-      const requestsRepairStatus=requestUrl.searchParams.size===1&&requestUrl.searchParams.get('features')===GENERAL_IMAGE_REPAIR_INPUT_SCHEMA;
+      const featureOrder:readonly string[]=[GENERAL_IMAGE_REPAIR_INPUT_SCHEMA,GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA];
+      const requestedFeatures=requestUrl.searchParams.get('features')?.split(',')??[];
+      const validFeatures=requestUrl.searchParams.size===1&&requestedFeatures.length>0&&requestedFeatures.every(feature=>featureOrder.includes(feature))&&new Set(requestedFeatures).size===requestedFeatures.length&&featureOrder.filter(feature=>requestedFeatures.includes(feature)).join(',')===requestedFeatures.join(',');
+      const requestsRepairStatus=validFeatures&&requestedFeatures.includes(GENERAL_IMAGE_REPAIR_INPUT_SCHEMA),requestsQualityStatus=validFeatures&&requestedFeatures.includes(GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA);
       // Parent Stop shares the cancel controls so queued parent work cannot exhaust its admission slots.
       const isControl = (request.method === 'GET' && ['/v1/status', '/v1/sam/status'].includes(path)) || (request.method === 'POST' && (path === '/v1/cancel'||path==='/v1/collection/stop'));
       const isOperation = request.method === 'POST' && ['/v1/repair-input/activate', '/v1/native-adjustment/attest-base', '/v1/native-adjustment/consume-base', '/v1/working-input/activate', '/v1/turn', '/v1/experiment', '/v1/image-edit', '/v1/region', '/v1/method/region-prepare', '/v1/sam/segment', '/v1/cohort/admit', '/v1/cohort/select-representative', '/v1/cohort/item', '/v1/cohort/continue', '/v1/cohort/stop', '/v1/collection/admit','/v1/collection/resume','/v1/collection/item','/v1/collection/continue','/v1/collection/stop','/v1/collection/result','/v1/collection/retire','/v1/collection/execute-item','/v1/collection/register-reference','/v1/collection/select-trial','/v1/collection/repair/propose','/v1/collection/repair/execute'].includes(path);
@@ -382,13 +389,13 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
         }
         if (!beforeDeadline()) throw new Error('cancelled');
         if (backendStatus) {
-          const {repairInput:_backendRepairInput,...visibleBackendStatus}=backendStatus;
+          const {repairInput:_backendRepairInput,qualityEvidence:_backendQualityEvidence,...visibleBackendStatus}=backendStatus;
           const ready = await options.runner.available();
           if (!beforeDeadline()) throw new Error('cancelled');
           const samStatus = options.sam2 ? await options.sam2.status(controller.signal) : null;
           if (!beforeDeadline()) throw new Error('cancelled');
           const sam31Status = options.sam31 ? await options.sam31.status(controller.signal) : null;
-          if (beforeDeadline()) send(response, 200, { ...visibleBackendStatus, runtime: ready ? 'ready' : 'unavailable', generativeReview:generativeReviewCapability(backendStatus),...(requestsRepairStatus?{repairInput:{version:GENERAL_IMAGE_REPAIR_INPUT_SCHEMA,ready:repairInputAvailable()&&ready&&backendStatus.providerReady&&backendStatus.imageService!==null}}:{}),nativeAdjustmentStep:{version:GENERAL_IMAGE_NATIVE_ADJUSTMENT_STEP_SCHEMA,executionRevision:GENERAL_IMAGE_NATIVE_ADJUSTMENT_STEP_REVISION,ready:nativeAdjustmentAvailable()}, workingInput:{version:GENERAL_IMAGE_WORKING_INPUT_SCHEMA,ready:ready&&backendStatus.providerReady&&backendStatus.imageService!==null}, ...(cohort ? { cohortCapabilities: { version: 'general-image-cohort-v1', ready: cohort.ready } } : {}), ...(collection?{collection:{version:GENERAL_IMAGE_COLLECTION_SCHEMA,ready:collection.ready},collectionRepair:{version:GENERAL_IMAGE_COLLECTION_REPAIR_SCHEMA,ready:collection.ready&&backendStatus.providerReady&&typeof options.backend.proposeCollectionRepair==='function'}}:{}),collectionSelection:{version:GENERAL_IMAGE_COLLECTION_SELECTION_SCHEMA,ready:sampleSelectionReady(backendStatus)},collectionReference:referenceCapability(),collectionExecution:collectionExecutionCapability(ready),regionCapabilities: [...sam2Capabilities(samStatus), ...sam31Capabilities(sam31Status)], methodRegionPreparation:preparationCapability(sam31Status),methodPreparedReference:preparedReferenceCapability(sam31Status),methodSupportSet:supportSetCapability(sam31Status),cohortSelection:{version:GENERAL_IMAGE_COHORT_SELECTION_SCHEMA,ready:!!cohort && cohort.ready && typeof options.backend.selectRepresentative==='function' && backendStatus.providerReady && backendStatus.cohortSelection?.ready===true} }, origin);
+          if (beforeDeadline()) send(response, 200, { ...visibleBackendStatus, runtime: ready ? 'ready' : 'unavailable', generativeReview:generativeReviewCapability(backendStatus),...(requestsQualityStatus?{qualityEvidence:{version:GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA,ready:qualityEvidenceAvailable()&&backendStatus.providerReady}}:{}),...(requestsRepairStatus?{repairInput:{version:GENERAL_IMAGE_REPAIR_INPUT_SCHEMA,ready:repairInputAvailable()&&ready&&backendStatus.providerReady&&backendStatus.imageService!==null}}:{}),nativeAdjustmentStep:{version:GENERAL_IMAGE_NATIVE_ADJUSTMENT_STEP_SCHEMA,executionRevision:GENERAL_IMAGE_NATIVE_ADJUSTMENT_STEP_REVISION,ready:nativeAdjustmentAvailable()}, workingInput:{version:GENERAL_IMAGE_WORKING_INPUT_SCHEMA,ready:ready&&backendStatus.providerReady&&backendStatus.imageService!==null}, ...(cohort ? { cohortCapabilities: { version: 'general-image-cohort-v1', ready: cohort.ready } } : {}), ...(collection?{collection:{version:GENERAL_IMAGE_COLLECTION_SCHEMA,ready:collection.ready},collectionRepair:{version:GENERAL_IMAGE_COLLECTION_REPAIR_SCHEMA,ready:collection.ready&&backendStatus.providerReady&&typeof options.backend.proposeCollectionRepair==='function'}}:{}),collectionSelection:{version:GENERAL_IMAGE_COLLECTION_SELECTION_SCHEMA,ready:sampleSelectionReady(backendStatus)},collectionReference:referenceCapability(),collectionExecution:collectionExecutionCapability(ready),regionCapabilities: [...sam2Capabilities(samStatus), ...sam31Capabilities(sam31Status)], methodRegionPreparation:preparationCapability(sam31Status),methodPreparedReference:preparedReferenceCapability(sam31Status),methodSupportSet:supportSetCapability(sam31Status),cohortSelection:{version:GENERAL_IMAGE_COHORT_SELECTION_SCHEMA,ready:!!cohort && cohort.ready && typeof options.backend.selectRepresentative==='function' && backendStatus.providerReady && backendStatus.cohortSelection?.ready===true} }, origin);
         } else {
           const status = options.sam2 ? await options.sam2.status(controller.signal) : { version: SAM2_VERSION, state: 'unavailable' as const, modelId: SAM2_MODEL_ID, checkpointSha256: SAM2_CHECKPOINT_SHA256, backend: null };
           if (beforeDeadline()) send(response, 200, status, origin);
@@ -694,10 +701,23 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
       if(turn?.methodSupportSet&&JSON.stringify(turn.methodSupportSet)!==JSON.stringify(supportSetCap)){send(response,409,{code:'method-support-set-unavailable'},origin);return;}
       if(turn?.methodPreparedReference&&JSON.stringify(turn.methodPreparedReference)!==JSON.stringify(preparedReferenceCap)){send(response,409,{code:'method-prepared-reference-unavailable'},origin);return;}
       if (path === '/v1/turn' && !turn) { send(response, 400, { code: 'invalid-request' }, origin); return; }
+      if(turn?.qualityEvidence&&!qualityEvidenceAvailable()){send(response,426,{code:'worker-update-required'},origin);return;}
       if(turn?.nativeAdjustmentStep&&!nativeAdjustmentAvailable()){send(response,426,{code:'worker-update-required'},origin);return;}
       if (turn?.routing.reason==='generative-review'&&typeof options.backend.propose!=='function') { send(response,426,{code:'worker-update-required'},origin); return; }
       if ((turn?.cohortBinding||turn?.collectionBinding) && !child) { send(response, 409, { code: 'task-unavailable' }, origin); return; }
-      if (child && turn) { turn = await child.criticRequest(turn); if (!turn || !beforeDeadline(grants.get(child.taskId)) || !child.current()) { send(response, 409, { code: 'task-unavailable' }, origin); return; } }
+      if (child && turn) {
+        const qualityContext=turn.qualityEvidence;
+        const collectionChild=child.kind==='collection'?collection?.child(child.taskId):null;
+        const retained=child.kind==='collection'?collectionChild:cohort?.child(child.taskId);
+        const source=retained?.source,candidate=retained?.candidate,candidateDigest=retained?.candidateDigest;
+        const binding=collectionChild?JSON.stringify(collectionChild.binding):null;
+        const qualityCurrent=()=>beforeDeadline(grants.get(child.taskId))&&child.current()&&!child.terminal&&(child.kind==='collection'?collection?.child(child.taskId):cohort?.child(child.taskId))===retained&&retained?.source===source&&retained?.candidate===candidate&&retained?.candidateDigest===candidateDigest&&(!collectionChild||!!collection?.current(collectionChild)&&JSON.stringify(collectionChild.binding)===binding);
+        if(turn.qualityEvidence&&(!source||!candidate||!candidateDigest||sourceDigest(candidate)!==candidateDigest||turn.qualityEvidence.reviewUnitId!=='candidate'||!await verifyWorkerQualityReview(turn,source,candidate,qualityCurrent)||!qualityCurrent())){send(response,409,{code:'quality-evidence-unavailable'},origin);return;}
+        turn = await child.criticRequest(turn);
+        if (!turn || !beforeDeadline(grants.get(child.taskId)) || !child.current()) { send(response, 409, { code: 'task-unavailable' }, origin); return; }
+        if(qualityContext&&(!turn.qualityEvidence||JSON.stringify(turn.qualityEvidence)!==JSON.stringify(qualityContext)||!qualityCurrent())){send(response,409,{code:'quality-evidence-unavailable'},origin);return;}
+        if(turn.qualityEvidence&&(!source||!candidate||!await verifyWorkerQualityReview(turn,source,candidate,qualityCurrent)||!qualityCurrent())){send(response,409,{code:'quality-evidence-unavailable'},origin);return;}
+      }
       const policy = turn ? await routingPolicy(controller.signal) : null;
       if (turn && (!policy || turn.routingPolicyId !== policy.policy.policyId)) { send(response, 409, { code: 'routing-policy-changed' }, origin); return; }
       releaseSlot = turn ? await scheduler.acquireModel(controller.signal) : path === '/v1/image-edit' ? await scheduler.acquireImage(controller.signal) : path==='/v1/experiment'?await scheduler.acquireSandbox(controller.signal):await scheduler.acquireNative(controller.signal);
@@ -734,6 +754,20 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
             workingReview=checked.token;providerRequest=checked.request;
           }
         } else if (parsed.workingReview) { send(response,409,{code:'working-input-unavailable'},origin); return; }
+        if(parsed.qualityEvidence&&(!providerRequest.qualityEvidence||JSON.stringify(providerRequest.qualityEvidence)!==JSON.stringify(parsed.qualityEvidence))){send(response,409,{code:'quality-evidence-unavailable'},origin);return;}
+        if(providerRequest.qualityEvidence&&!workingReview&&!child){
+          const context=providerRequest.qualityEvidence,sources=grant.assets.filter(asset=>asset.role==='source'),sourceInfo=sources[0];
+          const fullCandidates=providerRequest.previews.filter(preview=>preview.role==='candidate'&&!preview.crop);
+          const fullSources=providerRequest.previews.filter(preview=>preview.role==='source'&&!preview.crop);
+          const source=grant.regions?.sourceAsset(),knownSource=source?sourceDigest(source):null;
+          const composition=providerRequest.browserCompositionEvidence,regional=providerRequest.browserRegionMeasurement;
+          const current=()=>beforeDeadline(grant)&&liveGrant(parsed.taskId)===grant&&grant.intentEpoch===parsed.intentEpoch;
+          if(sources.length!==1||!sourceInfo||fullCandidates.length!==1||fullSources.length!==1||fullSources[0]!.assetId!==sourceInfo.id||fullCandidates[0]!.assetId===sourceInfo.id||providerRequest.previews.some(preview=>preview.role==='source'&&preview.assetId!==sourceInfo.id||preview.role==='candidate'&&preview.assetId!==fullCandidates[0]!.assetId)||source&&!knownSource||knownSource&&knownSource!==context.sourceSha256||composition&&(composition.sourceSha256!==context.sourceSha256||composition.candidateSha256!==context.candidateSha256)||regional&&(regional.sourceSha256!==context.sourceSha256||regional.candidateSha256!==context.candidateSha256)){send(response,409,{code:'quality-evidence-unavailable'},origin);return;}
+          // Native previews carry host-reported identities; retained worker pixels independently constrain the source when available.
+          const checked=await verifyGeneralImageQualityReviewContext(context,providerRequest.previews,{taskId:parsed.taskId,intentEpoch:parsed.intentEpoch,reviewUnitId:fullCandidates[0]!.assetId,sourceSha256:knownSource??composition?.sourceSha256??regional?.sourceSha256??context.sourceSha256,candidateSha256:composition?.candidateSha256??regional?.candidateSha256??context.candidateSha256,sourceWidth:sourceInfo.width,sourceHeight:sourceInfo.height},current);
+          if(!checked||!current()){send(response,409,{code:'quality-evidence-unavailable'},origin);return;}
+          providerRequest={...providerRequest,qualityEvidence:checked};
+        }
         if (workingReview) {
           const dispatchPolicy=await routingPolicy(controller.signal);
           if (!dispatchPolicy || grant.modelPolicy!==JSON.stringify(dispatchPolicy.policy) || JSON.stringify(grant.imageService)!==JSON.stringify(dispatchPolicy.imageService) || !beforeDeadline(grant) || liveGrant(parsed.taskId)!==grant) { send(response,409,{code:'routing-policy-changed'},origin); return; }
@@ -755,6 +789,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
           const receipt = result && bindReceipt(result.receipt, parsed, admittedPolicy, ceiling);
           if (!beforeDeadline(grant) || liveGrant(parsed.taskId) !== grant) return;
           if (!proposal || !receipt || (parsed.planRequired && proposal.kind !== 'plan' && proposal.kind !== 'question' && !(proposal.kind === 'finish' && proposal.outcome === 'unsupported')) || (proposal.kind === 'method-create' && (parsed.routing.route !== 'repair' || (proposal.definition.artifact.kind === 'image-service' && !parsed.imageServicesAllowed)))) { send(response, 502, { code: 'invalid-provider-result' }, origin); return; }
+          if(proposal.kind==='critique'&&(proposal.qualityEvidence?(!providerRequest.qualityEvidence||!validateGeneralImageQualityEvidence(proposal.qualityEvidence,providerRequest.qualityEvidence,parsed.requirements)||proposal.verdict==='accept'&&!generalImageQualityCoverage(providerRequest.qualityEvidence).individualFullView):providerRequest.qualityEvidence!==undefined)){send(response,502,{code:'invalid-provider-result'},origin);return;}
           if(proposal.kind==='native-adjustment-step'&&(!nativeAdjustmentAvailable()||!nativeAdjustmentProposalAllowed(parsed,proposal))){send(response,502,{code:'invalid-provider-result'},origin);return;}
           if(proposal.kind==='method-create'&&proposal.definition.schema==='general-image-method-v4'&&(!preparedReferenceCap?.ready||parsed.assets.filter(asset=>asset.role==='reference').length!==1)){send(response,502,{code:'invalid-provider-result'},origin);return;}
           const regionProposal = proposal.kind === 'region' ? proposal : proposal.kind === 'plan' && proposal.initialAction?.kind === 'region' ? proposal.initialAction : null;
