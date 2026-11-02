@@ -8,6 +8,7 @@ import { executeAgentTextContentUpdateV1 } from './agentTextContentUpdateExecuti
 const raster = vi.hoisted(() => ({ overflow: false, overhang: false, rendered: 0, onRender: null as (() => void) | null }));
 vi.mock('@/lib/text/text', () => ({
   fragmentFontShorthand: () => '12px sans-serif',
+  applyTextCanvasFont: (context: { font: string }) => { context.font = '12px sans-serif'; },
   resolveTextEditingLayout: (text: TextContent) => ({ effectiveFontSize: text.fontSize, maxLines: 1,
     editingLines: [{ text: text.content, width: raster.overflow ? 200 : 30, height: 12, left: 0, top: 0, baseline: 10, ascent: 10, descent: 2 }] }),
   renderTextToPixels: (_text: TextContent, width: number, height: number) => { raster.rendered += 1; raster.onRender?.(); return new Uint8Array(width * height * 4).fill(201); },

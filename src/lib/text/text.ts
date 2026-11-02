@@ -1073,6 +1073,14 @@ export function fragmentFontShorthand(style: ResolvedRunStyle, smallCaps = style
     + Math.round(style.fontWeight).toString() + ' ' + Math.max(1, style.fontSize).toString() + 'px ' + style.fontFamily;
 }
 
+/** Canvas can ignore an unsupported shorthand; measurement and painting must share its plain-font fallback. */
+export function applyTextCanvasFont(context: Pick<CanvasRenderingContext2D, 'font'>, style: ResolvedRunStyle): void {
+  context.font = fragmentFontShorthand(style);
+  if (style.caps === 'small' && !context.font.includes('small-caps')) {
+    context.font = fragmentFontShorthand(style, false);
+  }
+}
+
 /**
  * Paints a fragment's underline and/or strikethrough as filled rules.
  *
@@ -1142,18 +1150,7 @@ export function renderTextToPixels(text: TextContent, width: number, height: num
 
     if (font !== lastFont) {
       lastFont = font;
-      ctx.font = font;
-
-      // A malformed `font` assignment is ignored outright by canvas 2D, which
-      // would silently leave the PREVIOUS font in place — every subsequent
-      // fragment would then measure and paint under someone else's typeface
-      // while every number in the layout still looked plausible. So when the
-      // shorthand carries `small-caps`, read the property back and fall back to
-      // the plain shorthand if the token did not survive. This is a capability
-      // probe of the engine, not repair of the document.
-      if (style.caps === 'small' && !ctx.font.includes('small-caps')) {
-        ctx.font = fragmentFontShorthand(style, false);
-      }
+      applyTextCanvasFont(ctx, style);
     }
 
     if ('fontStretch' in ctx) {

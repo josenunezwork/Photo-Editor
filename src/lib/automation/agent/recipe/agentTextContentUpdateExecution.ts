@@ -5,7 +5,7 @@ import { executeExactAgentDocumentCommand } from '@/lib/automation/agent/executi
 import { automationExecutionGate, AUTOMATION_EXECUTION_ALREADY_EXCLUSIVE, AutomationExecutionUnavailableError } from '@/lib/automation/recipe/executionGate';
 import { admitPredictedDocumentByteGrowth } from '@/lib/document/documentByteAdmission';
 import { estimateDocumentRetainedBytes } from '@/lib/document/documentTabs';
-import { fragmentFontShorthand, renderTextToPixels, resolveTextEditingLayout } from '@/lib/text/text';
+import { applyTextCanvasFont, renderTextToPixels, resolveTextEditingLayout } from '@/lib/text/text';
 import type { AgentRecipeActionReceiptV1, AgentRecipeDocumentBindingV1, ExecuteAgentRecipeActionOptionsV1 } from './agentRecipeActionExecution';
 import { parseAgentTextContentUpdateV1, planAgentTextContentUpdateV1 } from './agentTextContentUpdate';
 
@@ -76,11 +76,11 @@ export function agentTextContentFitsV1(text: TextContent, width: number, height:
   const context = document.createElement('canvas').getContext('2d');
   if (!context) return 'layout-unavailable';
   const style = resolveRunStyle(text, text.runs?.find(run => run.start === 0)?.style);
-  const font = fragmentFontShorthand(style);
-  if (!document.fonts || document.fonts.status !== 'loaded' || !document.fonts.check(font, text.content)) return 'layout-unavailable';
+  applyTextCanvasFont(context, style);
+  if (!document.fonts || document.fonts.status !== 'loaded' || !document.fonts.check(context.font, text.content)) return 'layout-unavailable';
   context.textBaseline = 'alphabetic';
   const layout = resolveTextEditingLayout(text, context, resolved => {
-    context.font = fragmentFontShorthand(resolved);
+    applyTextCanvasFont(context, resolved);
     if ('fontStretch' in context) (context as unknown as { fontStretch: string }).fontStretch = `${resolved.fontStretch}%`;
   });
   if (layout.effectiveFontSize !== text.fontSize || layout.editingLines.length > layout.maxLines) return 'text-does-not-fit';
@@ -92,7 +92,7 @@ export function agentTextContentFitsV1(text: TextContent, width: number, height:
     && line.left >= left && line.left + line.width <= right
     && text.y + line.top >= top && text.y + line.top + Math.max(line.height, line.ascent + line.descent) <= bottom);
   if (!linesFit) return 'text-does-not-fit';
-  context.font = font;
+  applyTextCanvasFont(context, style);
   context.textAlign = 'left';
   context.textBaseline = layout.legacy ? 'top' : 'alphabetic';
   const tracked = context as { letterSpacing?: string };
