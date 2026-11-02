@@ -410,9 +410,9 @@ describe('method controller integration', () => {
     expect(await controller.exportMethod!(method.methodId, method.contentDigest)).toBeNull();
   });
 
-  it('caps expert calls across method versions including malformed-response repairs', async () => {
+  it('shares the global model-call ceiling across method versions and malformed expert corrections', async () => {
     const plan: GeneralImageProposal = { kind: 'plan', requirements: ['Warm the photo'], methodRequirements: [{ kind: 'method-tested', visualRequirementIndexes: [0] }], summary: 'Warm.' };
-    const creates: GeneralImageProposal[] = [0, 1, 2, 3, 4].map(index => ({ kind: 'method-create', definition: { ...definition, name: `Version ${index}` }, invocation, parentDigest: null, requirementIds: ['req-1'] }));
+    const creates: GeneralImageProposal[] = Array.from({ length: 8 }, (_, index) => index).map(index => ({ kind: 'method-create', definition: { ...definition, name: `Version ${index}` }, invocation, parentDigest: null, requirementIds: ['req-1'] }));
     const { controller, worker } = fixture([]);
     let planners = 0, critics = 0, candidates = 0;
     vi.mocked(worker.propose).mockImplementation(async request => {
@@ -427,10 +427,10 @@ describe('method controller integration', () => {
     });
     vi.mocked(worker.experiment).mockImplementation(async () => ({ kind: 'candidate', pixels: { ...pixels, rgbaBase64: btoa(String.fromCharCode(40 + candidates++, 20, 30, 255)) }, report: { summary: 'Changed', measurements: {} } }));
     await controller.start(input);
-    expect(critics).toBe(8);
-    expect(planners).toBe(6);
-    expect(worker.experiment).toHaveBeenCalledTimes(4);
-    expect(controller.getSnapshot().modelCalls).toBe(14);
+    expect(critics).toBe(15);
+    expect(planners).toBe(9);
+    expect(worker.experiment).toHaveBeenCalledTimes(8);
+    expect(controller.getSnapshot().modelCalls).toBe(24);
     expect(vi.mocked(worker.propose).mock.calls.filter(call => call[0].role === 'critic').every(call => call[0].routing.route === 'expert-critic')).toBe(true);
     expect(controller.getSnapshot().phase).toBe('partial');
     expect(controller.getSnapshot().methods?.at(-1)?.status).toBe('unreviewed');

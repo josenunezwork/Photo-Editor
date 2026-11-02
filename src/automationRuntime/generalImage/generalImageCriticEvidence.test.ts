@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import { GENERAL_IMAGE_LIMITS, type GeneralImageAsset, type GeneralImagePreview, type GeneralImageProposal } from '@/lib/automation/generalImage/types';
-import { GENERAL_IMAGE_QUALIFICATION_LIMITS } from '@/lib/automation/generalImage/methodQualification';
 import { GeneralImageCriticEvidence, generalImageCriticInspectionCapacity, generalImageCriticEvidenceCapacity, pairGeneralImageCriticInspection } from './generalImageCriticEvidence';
 const source: GeneralImageAsset = { id: 'source', name: 'Original', role: 'source', width: 10, height: 10, rgbaBase64: '' };
 const pixels = { width: 10, height: 10, rgbaBase64: '' };
@@ -42,14 +41,14 @@ describe('bounded actual critic evidence', () => {
     }
   });
 });
-const budget = { inspections: 0, modelCalls: 0, expertCalls: 0, expert: true, ceiling: 100, correctionAvailable: true, assignmentReserved: 0, assignmentAllowance: 10_000, taskReserved: 0, taskAllowance: 10_000 };
+const budget = { inspections: 0, modelCalls: 0, ceiling: 100, correctionAvailable: true, assignmentReserved: 0, assignmentAllowance: 10_000, taskReserved: 0, taskAllowance: 10_000 };
 describe('usable critic inspection capacity', () => {
-  it('keeps the task inspection limit within ample global, expert and financial capacity', () => { expect(generalImageCriticInspectionCapacity(budget)).toBe(4); expect(generalImageCriticInspectionCapacity({ ...budget, inspections: 1 })).toBe(3); });
-  it.each([1, 2, 3, 4])('reserves a final verdict and correction within %i current-inclusive expert slots', slots => {
-    expect(generalImageCriticInspectionCapacity({ ...budget, expertCalls: GENERAL_IMAGE_QUALIFICATION_LIMITS.expertCallsPerTask - slots })).toBe(Math.max(0, slots - 2));
+  it('keeps the task inspection limit within ample global and financial capacity', () => { expect(generalImageCriticInspectionCapacity(budget)).toBe(4); expect(generalImageCriticInspectionCapacity({ ...budget, inspections: 1 })).toBe(3); });
+  it.each([1, 2, 3, 4])('reserves a final verdict and correction within %i current-inclusive global slots', slots => {
+    expect(generalImageCriticInspectionCapacity({ ...budget, modelCalls: GENERAL_IMAGE_LIMITS.maxModelCalls - slots })).toBe(Math.max(0, slots - 2));
   });
   it.each([1, 2, 3])('reserves only a final verdict on a correction turn with %i slots', slots => {
-    expect(generalImageCriticInspectionCapacity({ ...budget, correctionAvailable: false, expertCalls: GENERAL_IMAGE_QUALIFICATION_LIMITS.expertCallsPerTask - slots })).toBe(Math.max(0, slots - 1));
+    expect(generalImageCriticInspectionCapacity({ ...budget, correctionAvailable: false, modelCalls: GENERAL_IMAGE_LIMITS.maxModelCalls - slots })).toBe(Math.max(0, slots - 1));
   });
   it('uses global and each independent financial ceiling without widening task allowances', () => {
     expect(generalImageCriticInspectionCapacity({ ...budget, modelCalls: GENERAL_IMAGE_LIMITS.maxModelCalls - 3 })).toBe(1);
@@ -57,8 +56,10 @@ describe('usable critic inspection capacity', () => {
     expect(generalImageCriticInspectionCapacity({ ...budget, taskAllowance: 299 })).toBe(0);
     expect(generalImageCriticInspectionCapacity({ ...budget, taskReserved: 9_800 })).toBe(0);
   });
-  it('leaves ordinary criticism independent of expert counters and refuses invalid price admission', () => {
-    expect(generalImageCriticInspectionCapacity({ ...budget, expert: false, expertCalls: GENERAL_IMAGE_QUALIFICATION_LIMITS.expertCallsPerTask })).toBe(4);
+  it('uses captured task limits with conservative wire hints and refuses invalid price admission', () => {
+    expect(generalImageCriticInspectionCapacity({ ...budget, inspectionLimit: 8, inspections: 4 })).toBe(4);
+    expect(generalImageCriticInspectionCapacity({ ...budget, inspections: 4 })).toBe(0);
+    expect(generalImageCriticInspectionCapacity({ ...budget, inspectionLimit: 8, inspections: 8 })).toBe(0);
     expect(generalImageCriticInspectionCapacity({ ...budget, ceiling: 0 })).toBe(0);
   });
 });

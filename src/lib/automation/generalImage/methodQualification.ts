@@ -6,7 +6,7 @@ import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/e
 import { parseGeneralImageModelReceipt } from './modelRouting';
 import type { GeneralImageModelReceipt } from './types';
 
-export const GENERAL_IMAGE_QUALIFICATION_LIMITS = Object.freeze({ candidateQualificationsPerVersion: 2, expertCallsPerTask: 8 });
+export const GENERAL_IMAGE_QUALIFICATION_LIMITS = Object.freeze({ candidateQualificationsPerVersion: 2 });
 export const GENERAL_IMAGE_QUALIFICATION_SCHEMA = 'general-image-method-qualification-v1' as const;
 export interface GeneralImageMethodQualificationScope { readonly goal: string; readonly visualRequirements: readonly Readonly<{ id: string; text: string }>[]; readonly userDirections?: readonly string[] }
 type QualificationBase = Readonly<{ schema: typeof GENERAL_IMAGE_QUALIFICATION_SCHEMA; methodContentDigest: string; serviceContextDigest: string | null; scopeDigest: string; sourceDigest: string; candidateDigest: string; preparation?: GeneralImageMethodRegionPreparationSummary }>;

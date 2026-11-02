@@ -1,5 +1,5 @@
 import { GENERAL_IMAGE_LIMITS, type GeneralImageAsset, type GeneralImagePixels, type GeneralImagePreview, type GeneralImageProposal } from '@/lib/automation/generalImage/types';
-import { GENERAL_IMAGE_QUALIFICATION_LIMITS } from '@/lib/automation/generalImage/methodQualification';
+import { generalImageTaskInspectionLimit, type GeneralImageOrdinaryInspectionLimit } from '@/lib/automation/generalImage/ordinaryTaskPolicy';
 
 const cropKey = (preview: GeneralImagePreview) => [preview.assetId, preview.role, preview.crop?.x, preview.crop?.y, preview.crop?.width, preview.crop?.height, preview.crop?.sourceWidth, preview.crop?.sourceHeight].join(':');
 const candidateCropCount = (crops: readonly GeneralImagePreview[], candidateId: string) => new Set(crops.filter(preview => preview.role === 'candidate' && preview.assetId === candidateId).map(cropKey)).size;
@@ -35,12 +35,12 @@ export function pairGeneralImageCriticInspection(proposal: Extract<GeneralImageP
 }
 /** Capacity includes this call and reserves a final verdict plus any still-available malformed correction. */
 export function generalImageCriticInspectionCapacity(input: Readonly<{
-  inspections: number; modelCalls: number; expertCalls: number; expert: boolean; ceiling: number; correctionAvailable: boolean;
+  inspections: number; modelCalls: number; inspectionLimit?: GeneralImageOrdinaryInspectionLimit; ceiling: number; correctionAvailable: boolean;
   assignmentReserved: number; assignmentAllowance: number; taskReserved: number; taskAllowance: number; evidenceCapacity?: number;
 }>): number {
   if (!Number.isSafeInteger(input.ceiling) || input.ceiling <= 0) return 0;
   const paid = Math.floor(Math.max(0, Math.min(input.assignmentAllowance - input.assignmentReserved, input.taskAllowance - input.taskReserved)) / input.ceiling);
-  const calls = Math.min(GENERAL_IMAGE_LIMITS.maxModelCalls - input.modelCalls, input.expert ? GENERAL_IMAGE_QUALIFICATION_LIMITS.expertCallsPerTask - input.expertCalls : GENERAL_IMAGE_LIMITS.maxModelCalls, paid);
+  const calls = Math.min(GENERAL_IMAGE_LIMITS.maxModelCalls - input.modelCalls, paid);
   const correction = input.correctionAvailable && calls >= 2 ? 1 : 0;
-  return Math.max(0, Math.min(GENERAL_IMAGE_LIMITS.maxInspections - input.inspections, calls - 1 - correction, input.evidenceCapacity ?? GENERAL_IMAGE_LIMITS.maxInspections));
+  return Math.max(0, Math.min(GENERAL_IMAGE_LIMITS.maxInspections, generalImageTaskInspectionLimit(input) - input.inspections, calls - 1 - correction, input.evidenceCapacity ?? GENERAL_IMAGE_LIMITS.maxInspections));
 }
