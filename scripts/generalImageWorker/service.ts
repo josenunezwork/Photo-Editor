@@ -1,3 +1,4 @@
+import { GENERAL_IMAGE_RESPONSE_DIAGNOSTIC_REVISION, parseGeneralImageImageResponseDiagnostic } from '@/lib/automation/generalImage/errors';
 import { GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA } from '@/lib/automation/generalImage/qualityEvidenceTypes';
 import { generalImageQualityCoverage, validateGeneralImageQualityEvidence, verifyGeneralImageQualityReviewContext } from '@/lib/automation/generalImage/qualityEvidenceProtocol';
 import { verifyWorkerQualityReview, verifyWorkerQualitySourcePreviews } from './workingInputReview';
@@ -362,6 +363,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
     try {
       const requestUrl=new URL(request.url ?? '/', `http://${HOST}`);
       let path = requestUrl.pathname;
+      const requestsImageDiagnostic = request.method === 'POST' && path === '/v1/image-edit' && requestUrl.searchParams.size === 1 && requestUrl.searchParams.get('features') === GENERAL_IMAGE_RESPONSE_DIAGNOSTIC_REVISION;
       const featureOrder:readonly string[]=[GENERAL_IMAGE_REPAIR_INPUT_SCHEMA,GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA];
       const requestedFeatures=requestUrl.searchParams.get('features')?.split(',')??[];
       const validFeatures=requestUrl.searchParams.size===1&&requestedFeatures.length>0&&requestedFeatures.every(feature=>featureOrder.includes(feature))&&new Set(requestedFeatures).size===requestedFeatures.length&&featureOrder.filter(feature=>requestedFeatures.includes(feature)).join(',')===requestedFeatures.join(',');
@@ -948,7 +950,8 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
         if ((parsed.workingInput||parsed.repairInput) && failure.dispatch !== 'notSent') { grant.imageBlocked=true;grant.working?.revoke(); }
         if (failure.dispatch === 'notSent' && !child) { grant.cost -= ceiling; grant.imageCalls -= 1; }
         if (failure.kind === 'billing' || failure.kind === 'auth' || failure.kind === 'model-unavailable') grant.imageBlocked = true;
-        if (beforeDeadline(grant) && liveGrant(parsed.taskId) === grant) send(response, 422, { code: 'image-service-failed', kind: failure.kind, dispatch: failure.dispatch }, origin);
+        const diagnostic = requestsImageDiagnostic ? parseGeneralImageImageResponseDiagnostic(failure.diagnostic) : null;
+        if (beforeDeadline(grant) && liveGrant(parsed.taskId) === grant) send(response, 422, { code: 'image-service-failed', kind: failure.kind, dispatch: failure.dispatch, ...(diagnostic ? { diagnostic } : {}) }, origin);
         return;
       }
       const parsedResult = parseGeneralImageServiceResult(rawResult);

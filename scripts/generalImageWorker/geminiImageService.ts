@@ -1,9 +1,10 @@
+import { GENERAL_IMAGE_RESPONSE_DIAGNOSTIC_REVISION, type GeneralImageImageResponseDiagnostic } from '@/lib/automation/generalImage/errors';
 import { ImageServiceFailure, imageFailureForStatus } from './imageServiceFailure';
 /** Node-only, fixed-recipient image editing; source and mask remain task-bound. */
 import { Buffer } from 'node:buffer';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { isRecord } from '@/lib/guards';
-import { decodeGeminiJpeg, hasExpectedGeminiJpegGeometry } from './geminiJpegDecode';
+import { decodeGeminiJpeg, readGeminiJpegGeometry, GeminiJpegDecodeFailure } from './geminiJpegDecode';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { GENERAL_IMAGE_LIMITS, type GeneralImageServiceRequest, type GeneralImageServiceResult } from '@/lib/automation/generalImage/types';
 
@@ -54,7 +55,7 @@ async function waitFor<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> 
     promise.then(resolve, reject).finally(() => signal.removeEventListener('abort', abort)).catch(() => {});
   });
 }
-async function boundedJson(response: Response, limit: number): Promise<unknown> {
+async function boundedJson(response: Response, limit: number, diagnoseJson = false, signal?: AbortSignal): Promise<unknown> {
   if (!response.ok || !response.body) throw new Error('Gemini service request failed.');
   const reader = response.body.getReader();
   const parts: Uint8Array[] = [];
@@ -71,7 +72,9 @@ async function boundedJson(response: Response, limit: number): Promise<unknown> 
   const result = new Uint8Array(size);
   let offset = 0;
   for (const part of parts) { result.set(part, offset); offset += part.byteLength; }
-  return JSON.parse(new TextDecoder().decode(result)) as unknown;
+  if (signal) abortIfNeeded(signal);
+  try { return JSON.parse(new TextDecoder().decode(result)) as unknown; }
+  catch (error) { if (diagnoseJson && error instanceof SyntaxError) throw responseFailure('response-json'); throw error; }
 }
 function canvasFor(width: number, height: number, imageSize: '1K' | '2K'): Canvas | null {
   const canvases = imageSize === '2K' ? [{ ratio: '3:2', width: 2528, height: 1696 }] : CANVASES;
@@ -106,20 +109,28 @@ function crop(candidate: Uint8Array, source: Uint8Array, mask: Uint8Array | null
   }
   return output;
 }
-function imageBytes(payload: unknown, model: string, canvas: Canvas): Uint8Array | null {
-  if (!isRecord(payload) || payload.status !== 'completed' || payload.model !== model || !Array.isArray(payload.steps)) return null;
+function responseFailure(reason: Exclude<GeneralImageImageResponseDiagnostic['reason'], 'image-geometry'>): ImageServiceFailure {
+  return new ImageServiceFailure('invalid', 'sent', 'Gemini did not return one admitted JPEG image.', { revision: GENERAL_IMAGE_RESPONSE_DIAGNOSTIC_REVISION, reason });
+}
+function imageBytes(payload: unknown, model: string, canvas: Canvas): Uint8Array {
+  if (!isRecord(payload) || payload.status !== 'completed' || payload.model !== model || !Array.isArray(payload.steps)) throw responseFailure('response-envelope');
   const images: unknown[] = [];
   for (const step of payload.steps) {
-    if (!isRecord(step) || typeof step.type !== 'string') return null;
+    if (!isRecord(step) || typeof step.type !== 'string') throw responseFailure('response-envelope');
     if (step.type === 'thought') continue;
-    if (step.type !== 'model_output' || !Array.isArray(step.content)) return null;
+    if (step.type !== 'model_output' || !Array.isArray(step.content)) throw responseFailure('response-envelope');
     for (const item of step.content) if (isRecord(item) && item.type === 'image') images.push(item);
   }
-  if (images.length !== 1 || !isRecord(images[0])) return null;
+  if (images.length !== 1 || !isRecord(images[0])) throw responseFailure('image-count');
   const image = images[0];
-  if (image.thought === true || image.uri !== undefined || image.mime_type !== 'image/jpeg' || typeof image.data !== 'string' || image.data.length > MAX_RESPONSE_BYTES || image.data.length % 4 !== 0 || !/^[A-Za-z0-9+/]+={0,2}$/.test(image.data)) return null;
+  if (image.thought === true || image.uri !== undefined) throw responseFailure('response-envelope');
+  if (image.mime_type !== 'image/jpeg') throw responseFailure('image-mime');
+  if (typeof image.data !== 'string' || image.data.length > MAX_RESPONSE_BYTES || image.data.length % 4 !== 0 || !/^[A-Za-z0-9+/]+={0,2}$/.test(image.data)) throw responseFailure('image-encoding');
   const bytes = Buffer.from(image.data, 'base64');
-  if (bytes.toString('base64') !== image.data || !hasExpectedGeminiJpegGeometry(bytes, canvas.width, canvas.height)) return null;
+  if (bytes.toString('base64') !== image.data) throw responseFailure('image-encoding');
+  const frame = readGeminiJpegGeometry(bytes);
+  if (!frame) throw responseFailure('jpeg-profile');
+  if (frame.width !== canvas.width || frame.height !== canvas.height) throw new ImageServiceFailure('invalid', 'sent', 'Gemini did not return one admitted JPEG image.', { revision: GENERAL_IMAGE_RESPONSE_DIAGNOSTIC_REVISION, reason: 'image-geometry', expectedWidth: canvas.width, expectedHeight: canvas.height, observedWidth: frame.width, observedHeight: frame.height });
   return bytes;
 }
 
@@ -212,11 +223,12 @@ export function createGeminiImageService(options: GeminiImageServiceOptions): Ge
         body: JSON.stringify({ model, input, store: false, tools: [], generation_config: { max_output_tokens: 4096, thinking_level: 'minimal', tool_choice: 'none' }, response_format: { type: 'image', mime_type: 'image/jpeg', aspect_ratio: canvas.ratio, image_size: imageSize } }) }); }
       catch { throw new ImageServiceFailure('unknown', 'unknown'); }
       if (!response.ok) { await response.body?.cancel().catch(() => undefined); throw imageFailureForStatus(response.status); }
-      const payload = await boundedJson(response, MAX_RESPONSE_BYTES);
+      const payload = await boundedJson(response, MAX_RESPONSE_BYTES, true, signal);
       abortIfNeeded(signal);
       const bytes = imageBytes(payload, model, canvas);
-      if (!bytes) throw new ImageServiceFailure('invalid', 'sent', 'Gemini did not return one admitted JPEG image.');
-      const decoded = await decodeGeminiJpeg(bytes, canvas.width, canvas.height, signal, imageSize);
+      let decoded: Uint8Array;
+      try { decoded = await decodeGeminiJpeg(bytes, canvas.width, canvas.height, signal, imageSize); }
+      catch (error) { if (!signal.aborted && error instanceof GeminiJpegDecodeFailure) throw responseFailure('image-decode'); throw error; }
       abortIfNeeded(signal);
       const pixels = encodeGeneralImagePixels(width, height, crop(decoded, source, mask, width, height, canvas, x, y));
       if (!pixels) throw new ImageServiceFailure('invalid', 'sent', 'Gemini returned invalid pixel data.');

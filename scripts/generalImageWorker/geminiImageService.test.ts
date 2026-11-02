@@ -1,3 +1,5 @@
+import * as jpegDecode from './geminiJpegDecode';
+import { GENERAL_IMAGE_RESPONSE_DIAGNOSTIC_REVISION as diagnosticRevision } from '@/lib/automation/generalImage/errors';
 import { describe, expect, it, vi } from 'vitest';
 import * as jpeg from 'jpeg-js';
 import { parseGeneralImageServiceResult } from '@/lib/automation/generalImage/protocol';
@@ -184,7 +186,7 @@ it('never returns a successful measured result when a geometry-valid JPEG fails 
   corrupt[huffman + 1] = 0xe1;
   expect(hasExpectedGeminiJpegGeometry(corrupt, canvasWidth, canvasHeight)).toBe(true);
   const fetcher = vi.fn<typeof fetch>(async (_url, init) => init?.method === 'POST' ? output(corrupt.toString('base64')) : catalog());
-  await expect(service(fetcher).imageEdit({ ...request, mask: null }, signal())).rejects.toThrow(/Gemini JPEG/);
+  await expect(service(fetcher).imageEdit({ ...request, mask: null }, signal())).rejects.toMatchObject({ name: 'ImageServiceFailure', kind: 'invalid', dispatch: 'sent', diagnostic: { revision: diagnosticRevision, reason: 'image-decode' } });
 });
 
 it.each([
@@ -225,4 +227,51 @@ it.each([
   expect(hasExpectedGeminiJpegGeometry(wrong, carrierWidth, carrierHeight)).toBe(false);
   const wrongFetcher = vi.fn<typeof fetch>(async (_url, init) => init?.method === 'POST' ? output(wrong.toString('base64')) : catalog());
   await expect(service(wrongFetcher).imageEdit({ ...request, source: logicalSource, mask: logicalMask }, signal())).rejects.toMatchObject({ name: 'ImageServiceFailure', kind: 'invalid', dispatch: 'sent' });
+});
+
+
+describe('closed Gemini response diagnostics', () => {
+  it.each([
+    ['response-json', () => new Response('provider-private-not-json')],
+    ['response-envelope', () => output(image, { model: 'private-wrong-model' })],
+    ['image-count', () => output(image, { steps: [] })],
+    ['image-mime', () => output(image, { steps: [{ type: 'model_output', content: [{ type: 'image', mime_type: 'image/png', data: image }] }] })],
+    ['image-encoding', () => output(image, { steps: [{ type: 'model_output', content: [{ type: 'image', mime_type: 'image/jpeg', data: 'not base64' }] }] })],
+    ['jpeg-profile', () => output(Buffer.from('not JPEG').toString('base64'))],
+  ] as const)('reports %s without raw provider content or retry', async (reason, response) => {
+    const fetcher = vi.fn<typeof fetch>(async (_url, init) => init?.method === 'POST' ? response() : catalog());
+    const rejected = await service(fetcher).imageEdit({ ...request, mask: null }, signal()).catch((error: unknown) => error);
+    expect(rejected).toMatchObject({ name: 'ImageServiceFailure', kind: 'invalid', dispatch: 'sent', diagnostic: { revision: diagnosticRevision, reason } });
+    expect(JSON.stringify(rejected)).not.toContain('provider-private');
+    expect(JSON.stringify(rejected)).not.toContain('private-wrong-model');
+    expect(fetcher.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(1);
+  });
+  it('reports validated observed dimensions and never starts decoding mismatched geometry', async () => {
+    const wrong = jpeg.encode({ width: 2064, height: 512, data: new Uint8Array(2064 * 512 * 4) }, 80).data.toString('base64');
+    const sourcePixels = encodeGeneralImagePixels(1704, 365, new Uint8Array(1704 * 365 * 4))!;
+    const decode = vi.spyOn(jpegDecode, 'decodeGeminiJpeg');
+    try {
+      const fetcher = vi.fn<typeof fetch>(async (_url, init) => init?.method === 'POST' ? output(wrong) : catalog());
+      await expect(service(fetcher).imageEdit({ ...request, source: { ...source, ...sourcePixels }, mask: null }, signal())).rejects.toMatchObject({ name: 'ImageServiceFailure', kind: 'invalid', dispatch: 'sent', diagnostic: { revision: diagnosticRevision, reason: 'image-geometry', expectedWidth: 2048, expectedHeight: 512, observedWidth: 2064, observedHeight: 512 } });
+      expect(decode).not.toHaveBeenCalled();
+      expect(fetcher.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(1);
+    } finally { decode.mockRestore(); }
+  });
+  it('preserves Stop when a fully read response also contains malformed JSON', async () => {
+    const abort = new AbortController();
+    const fetcher = vi.fn<typeof fetch>(async (_url, init) => {
+      if (init?.method !== 'POST') return catalog();
+      abort.abort();
+      return new Response('private malformed JSON');
+    });
+    await expect(service(fetcher).imageEdit({ ...request, mask: null }, abort.signal)).rejects.toMatchObject({ name: 'AbortError' });
+  });
+  it('keeps interrupted and oversized reads conservative rather than claiming a closed JSON refusal', async () => {
+    for (const response of [new Response(new ReadableStream({ start(controller) { controller.error(new Error('private interrupted stream')); } })), new Response(new Uint8Array(32 * 1024 * 1024 + 1))]) {
+      const fetcher = vi.fn<typeof fetch>(async (_url, init) => init?.method === 'POST' ? response : catalog());
+      const rejected = await service(fetcher).imageEdit({ ...request, mask: null }, signal()).catch((error: unknown) => error);
+      expect(rejected).not.toHaveProperty('diagnostic');
+      expect(rejected).not.toHaveProperty('kind');
+    }
+  });
 });

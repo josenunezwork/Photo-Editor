@@ -1,8 +1,9 @@
+import type { GeneralImageImageResponseDiagnostic } from '@/lib/automation/generalImage/errors';
 /** A trusted adapter reports only fixed failure categories and dispatch certainty. */
 export type ImageFailureKind = 'billing' | 'auth' | 'model-unavailable' | 'input' | 'rate' | 'content' | 'invalid' | 'unknown';
 export type ImageDispatchState = 'sent' | 'notSent' | 'unknown';
 export class ImageServiceFailure extends Error {
-  constructor(readonly kind: ImageFailureKind, readonly dispatch: ImageDispatchState, message = 'The image service request failed.') {
+  constructor(readonly kind: ImageFailureKind, readonly dispatch: ImageDispatchState, message = 'The image service request failed.', readonly diagnostic?: GeneralImageImageResponseDiagnostic) {
     super(message); this.name = 'ImageServiceFailure';
   }
 }
