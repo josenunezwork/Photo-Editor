@@ -51,7 +51,9 @@ export async function prepareCollectionManifest(input: Readonly<{
   const invocationDigest = await digestGeneralImageMethodInvocation(invocation);
   const members: GeneralImageCollectionMember[] = input.census.map(entry => entry.status === 'failed'
     ? { memberId: entry.memberId, index: entry.ordinal, kind: 'unsupported', originalSha256: entry.originalSha256, encodedBytes: entry.encodedBytes, reason: entry.reason === 'type' ? 'unsupported-format' : entry.reason === 'file-size' ? 'file-too-large' : entry.reason === 'dimensions' ? 'pixel-limit' : 'decode-failed' }
-    : { memberId: entry.memberId, index: entry.ordinal, kind: 'image', source: entry.descriptor.sourceIdentity, invocation, invocationDigest, ...(entry.status === 'duplicate' ? { duplicateOfMemberId: entry.duplicateOf } : {}) });
+    : { memberId: entry.memberId, index: entry.ordinal, kind: 'image', source: { ...entry.descriptor.sourceIdentity },
+      invocation: { parameters: invocation.parameters.map(parameter => ({ ...parameter })), referenceBindings: invocation.referenceBindings.map(binding => ({ ...binding })) },
+      invocationDigest, ...(entry.status === 'duplicate' ? { duplicateOfMemberId: entry.duplicateOf } : {}) });
   if (sharedReference && members.some(member => member.kind === 'image' && !supportsGeneralImageCollectionReferenceAssetBounds(member.source, sharedReference.source))) return null;
   const imageService = image ? status.imageService : null;
   const manifest: GeneralImageCollectionManifest = { schema: 'general-image-collection-v1', collectionId: `collection-${crypto.randomUUID()}`, members, method,
