@@ -1,3 +1,4 @@
+import { parseGeneralImageNativeAdjustmentStepCapability } from './nativeAdjustmentStepProtocol';
 import { readExactDataRecord } from '@/lib/automation/core/exactData';
 import { parseGeneralImageMethodSupportSetCapability } from './methodSupportSetPreparationProtocol';
 import { parseGeneralImageWorkingInputCapability } from './workingInputProtocol';
@@ -10,7 +11,7 @@ export interface GeneralImageGenerativeReviewCapability {
   readonly executionRevision: typeof GENERAL_IMAGE_GENERATIVE_REVIEW_REVISION;
   readonly ready: boolean;
 }
-export type GeneralImageWorkerFeature = 'current' | 'support-set' | 'generative-review';
+export type GeneralImageWorkerFeature = 'current' | 'support-set' | 'generative-review' | 'native-adjustment';
 export interface GeneralImageWorkerFeatureReadiness {
   readonly status: 'ready' | 'update-required' | 'unavailable';
   readonly feature: GeneralImageWorkerFeature;
@@ -25,10 +26,12 @@ export function parseGeneralImageGenerativeReviewCapability(value: unknown): Gen
 export function generalImageWorkerFeatureReadiness(status: GeneralImageWorkerStatus | null, feature: GeneralImageWorkerFeature): GeneralImageWorkerFeatureReadiness {
   if (!status) return { status: 'unavailable', feature };
   if (status.version !== GENERAL_IMAGE_PROTOCOL) return { status: 'update-required', feature };
-  const capability = feature === 'current' ? parseGeneralImageWorkingInputCapability(status.workingInput)
+  const capability = feature === 'native-adjustment' ? parseGeneralImageNativeAdjustmentStepCapability(status.nativeAdjustmentStep)
+    : feature === 'current' ? parseGeneralImageWorkingInputCapability(status.workingInput)
     : feature === 'support-set' ? parseGeneralImageMethodSupportSetCapability(status.methodSupportSet)
       : parseGeneralImageGenerativeReviewCapability(status.generativeReview);
   if (!capability) return { status: 'update-required', feature };
+  if (feature === 'native-adjustment') return { status: capability.ready ? 'ready' : 'unavailable', feature };
   if (!capability.ready || status.runtime !== 'ready' || !status.providerReady || feature !== 'support-set' && status.imageService === null) return { status: 'unavailable', feature };
   return { status: 'ready', feature };
 }
