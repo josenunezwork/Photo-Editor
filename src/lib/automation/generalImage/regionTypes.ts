@@ -1,3 +1,5 @@
+import type { GeneralImageCurrentRegionInput } from './currentRegionInputTypes';
+
 /** Task-local segmentation resources remain outside immutable task assets and model text. */
 export const GENERAL_IMAGE_REGION_LIMITS = Object.freeze({ maxRegions: 12, maxRegionOperations: 8, maxRefinementsPerRegion: 2, maxAlphaBytes: 50 * 1024 * 1024, maxOverlayPreviews: 4 });
 
@@ -27,6 +29,7 @@ interface GeneralImageRegionReferenceBase {
   readonly taskId: string;
   readonly intentEpoch: number;
   readonly sourceAssetId: string;
+  /** Digest of the actual segmentation input; immutable ORIGINAL protection remains separate. */
   readonly sourceSha256: string;
   readonly maskSha256: string;
   readonly width: number;
@@ -44,7 +47,7 @@ export type GeneralImageRegionReference =
 
 /** The raw source-bound alpha payload is legal only on the paired-worker/browser path. */
 export type GeneralImageRegionResource = GeneralImageRegionReference & Readonly<{ alpha8Base64: string }>;
-export interface GeneralImageRegionRequest<Asset> { readonly version: 'general-image-v13'; readonly taskId: string; readonly intentEpoch: number; readonly assets: readonly Asset[]; readonly operation: GeneralImageRegionOperation }
+export interface GeneralImageRegionRequest<Asset> { readonly currentRegionInput?: GeneralImageCurrentRegionInput; readonly version: 'general-image-v13'; readonly taskId: string; readonly intentEpoch: number; readonly assets: readonly Asset[]; readonly operation: GeneralImageRegionOperation }
 /** Returned masks describe source regions. Dispatch computes effective edit support separately. */
 export interface GeneralImageRegionOutcome {
   readonly kind: 'alternatives' | 'instances' | 'derived';

@@ -1,3 +1,4 @@
+import { GENERAL_IMAGE_CURRENT_REGION_INPUT_SCHEMA } from './currentRegionInputTypes';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GENERAL_IMAGE_TEST_POLICY as policy } from '@/test/generalImageModelFixture';
 import { GENERAL_IMAGE_PROTOCOL } from './types';
@@ -108,7 +109,7 @@ describe('purpose-bound reviewed local repair input', () => {
       const status = { ...legacy, localRepairInput: { ...capability, ready } };
       const fetcher = vi.fn(async () => new Response(JSON.stringify(status))); vi.stubGlobal('fetch', fetcher);
       expect(await createGeneralImageWorkerClient(`http://127.0.0.1:48732#${hash}`).status(new AbortController().signal)).toEqual(status); expect(fetcher).toHaveBeenCalledOnce();
-      expect((fetcher.mock.calls[0] as unknown as [string])[0]).toBe(`http://127.0.0.1:48732/v1/status?features=${GENERAL_IMAGE_REPAIR_INPUT_SCHEMA},${GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA},${GENERAL_IMAGE_CONTINUATION_REVIEW_SCHEMA},${version}`);
+      expect((fetcher.mock.calls[0] as unknown as [string])[0]).toBe(`http://127.0.0.1:48732/v1/status?features=${GENERAL_IMAGE_REPAIR_INPUT_SCHEMA},${GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA},${GENERAL_IMAGE_CONTINUATION_REVIEW_SCHEMA},${version},${GENERAL_IMAGE_CURRENT_REGION_INPUT_SCHEMA}`);
     }
     const fetcher = vi.fn(async () => new Response(JSON.stringify({ ...legacy, localRepairInput: { ...capability, version: 'unknown' } }))); vi.stubGlobal('fetch', fetcher);
     await expect(createGeneralImageWorkerClient(`http://127.0.0.1:48732#${hash}`).status(new AbortController().signal)).rejects.toBeInstanceOf(GeneralImageWorkerUpdateRequiredError); expect(fetcher).toHaveBeenCalledOnce();
