@@ -82,7 +82,14 @@ Each finding has exact requirementId, viewIds (2–4 unique admitted source/cand
 views), bbox (normalized source x/y/width/height), category, sourceObservation,
 candidateObservation, origin, disposition, severity, confidence,
 suggestedIntervention. Boxes have positive area, finite coordinates in [0,1],
-and remain wholly inside the source and every referenced individual crop.
+and remain wholly inside the source. Containment in every referenced individual
+crop compares normalized left, top, right and bottom endpoints rounded to a fixed
+1e-9 grid. This is a decimal comparison policy for diagnostic evidence, not an
+IEEE-roundoff claim, a pixel allowance or edit authority. Reported boxes remain
+unchanged; finite coordinates, positive area and source bounds remain strict.
+Every cited crop must cover the whole finding: citations have intersection,
+not union, semantics. A broad finding must cite a covering matched pair or split
+into separately supported findings; uncited full views cannot supply coverage.
 Referenced views must include actual source and candidate views. Sheet references
 are triage only: their findings must be uncertain and request more evidence.
 
@@ -121,6 +128,26 @@ individual/sheet coverage, view binding and Stop gates remain unchanged. This
 amendment adds no field, version, call, allowance or edit authority.
 
 ## Verification
+
+### Prospective decimal containment amendment — 2026-11-02
+
+Two actual refused critic responses exposed different causes. One normalized
+width placed an endpoint 0.00000013 source pixels beyond its cited 90-pixel crop;
+the other cited a narrow pair that did not contain a broad finding. The fixed
+normalized grid addresses the former while preserving refusal of the latter.
+Under the existing maximum source dimension its comparison slack is below
+0.0042 pixels. It does not repair missing evidence or establish a correct verdict.
+Historical raw responses and refusal receipts remain unchanged.
+
+The shared Node/browser validator and model citation guidance ship together.
+There is no shape or schema change. Older peers may fail closed on numerical
+edge cases admitted by the updated validator; mixed-version behavior is not
+claimed identical. Focused qualification must cover all four crop edges, the
+actual decimal case without mutating its box, beyond-grid and one-pixel misses,
+the actual narrow-citation failure, broad unions, missing pairs and unknown IDs.
+Root owns this spec and integration; the implementation owns only the shared
+validator, worker guidance and their focused tests. A matched build is required
+before publication because the Agent artifact has less than 1 KiB headroom.
 
 Focused tests cover digest substitution/order, crop/scaling bounds, missing versus
 null sheet extents, duplicate IDs, wrong task/intent/candidate, unsupported preview
