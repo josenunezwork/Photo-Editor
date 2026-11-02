@@ -145,7 +145,7 @@ describe('general image steering runtime', () => {
 
   it('holds before an image-service dispatch without reserving allowance or cancelling the planner task', async () => {
     const { controller, worker, source } = fixture();
-    vi.mocked(worker.status).mockResolvedValue(statusWithImageService);
+    vi.mocked(worker.status).mockResolvedValue({ ...statusWithImageService, generativeReview: { version: 'general-image-generative-review-v1', executionRevision: 'direct-expert-generative-review-v1', ready: true } });
     const proposal = deferred<GeneralImageProposal>();
     vi.mocked(worker.propose).mockImplementationOnce(generalImageTestImplementation(() => proposal.promise));
     vi.mocked(worker.imageEdit).mockResolvedValue({ pixels: pixels([40, 30, 20, 255]), summary: 'Service candidate.', measurements: {}, chargedMicros: 10, costStatus: 'upper-bound' });
