@@ -1,0 +1,65 @@
+import { describe, expect, it } from 'vitest';
+import { createGeneralImagePreview, createGeneralImagePreviewCrop, encodeGeneralImagePixels } from './pixels';
+import { createGeneralImageQualityReviewContext } from './qualityEvidenceClient';
+import { digestGeneralImageQualityViewSet, generalImageQualityCoverage, parseGeneralImageQualityEvidence, parseGeneralImageQualityReviewContext, validateGeneralImageQualityEvidence, verifyGeneralImageQualityReviewContext } from './qualityEvidenceProtocol';
+import { GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA as version, type GeneralImageQualityFinding } from './qualityEvidenceTypes';
+const hash = 'a'.repeat(64);
+const identity = { taskId: 'task', intentEpoch: 1, reviewUnitId: 'candidate-1', sourceSha256: hash, candidateSha256: 'b'.repeat(64), sourceWidth: 8, sourceHeight: 8 };
+const pixels = encodeGeneralImagePixels(8, 8, new Uint8Array(8 * 8 * 4).fill(255))!;
+const selection = [{ viewId: 'source-full', previewIndex: 0, kind: 'individual-full' as const }, { viewId: 'candidate-full', previewIndex: 1, kind: 'individual-full' as const }];
+const finding: GeneralImageQualityFinding = { requirementId: 'req-1', viewIds: ['source-full', 'candidate-full'], bbox: { x: 0.25, y: 0.25, width: 0.5, height: 0.5 }, category: 'contact', sourceObservation: 'Gap is visible in the original.', candidateObservation: 'The requested gap remains.', origin: 'inherited', disposition: 'defect', severity: 'major', confidence: 'high', suggestedIntervention: 'local-compositing' };
+const requirements = [{ id: 'req-1', text: 'Fix the contact gap' }];
+async function full() { const previews = [await createGeneralImagePreview(pixels, 'source', 'source'), await createGeneralImagePreview(pixels, 'candidate', 'candidate')]; return { previews, context: (await createGeneralImageQualityReviewContext(identity, previews, selection))! }; }
+describe('host-bound localized diagnostic evidence', () => {
+  it('binds native full views, exact preview bytes, identities and ordered view sets', async () => {
+    const { previews, context } = await full();
+    expect(context).not.toBeNull(); expect(generalImageQualityCoverage(context)).toEqual({ individualFullView: true, nativeDetail: true, sheetTriage: false, detailUnavailable: false });
+    expect(await verifyGeneralImageQualityReviewContext(context, previews, identity)).toEqual(context);
+    expect(await verifyGeneralImageQualityReviewContext(context, previews, { ...identity, intentEpoch: 2 })).toBeNull();
+    expect(await verifyGeneralImageQualityReviewContext(context, previews, { ...identity, candidateSha256: hash })).toBeNull();
+    expect(await verifyGeneralImageQualityReviewContext(context, [...previews].reverse(), identity)).toBeNull();
+    expect(await digestGeneralImageQualityViewSet({ ...context, views: [...context.views].reverse() })).not.toBe(context.viewSetDigest);
+    expect(await verifyGeneralImageQualityReviewContext({ ...context, viewSetDigest: hash }, previews, identity)).toBeNull();
+  });
+  it('keeps inherited actionable defects and nonissues separate and retains canonical observations', async () => {
+    const { context } = await full();
+    const nonissue = { ...finding, origin: 'intentional-or-valid' as const, disposition: 'nonissue' as const, severity: 'none' as const, suggestedIntervention: 'none' as const, candidateObservation: 'This is legitimate hardware.' };
+    const evidence = { version, viewSetDigest: context.viewSetDigest, findings: [finding, nonissue] };
+    expect(parseGeneralImageQualityEvidence(evidence)).toEqual(evidence);
+    expect(validateGeneralImageQualityEvidence(evidence, context, requirements)).toBe(true);
+    expect(validateGeneralImageQualityEvidence(evidence, context, [{ id: 'other', text: 'Unrelated' }])).toBe(false);
+    expect(parseGeneralImageQualityEvidence({ ...evidence, findings: [{ ...nonissue, suggestedIntervention: 'regenerate' }] })).toBeNull();
+    expect(parseGeneralImageQualityEvidence({ ...evidence, findings: [{ ...finding, bbox: { x: 0, y: 0, width: 2, height: 1 } }] })).toBeNull();
+  });
+  it('does not promote sheets or downsampled full views to native coverage', async () => {
+    const { previews } = await full();
+    const sheet = (await createGeneralImageQualityReviewContext(identity, previews, selection.map(item => ({ ...item, kind: 'sheet-triage' }))))!;
+    expect(generalImageQualityCoverage(sheet)).toEqual({ individualFullView: false, nativeDetail: false, sheetTriage: true, detailUnavailable: true });
+    expect(validateGeneralImageQualityEvidence({ version, viewSetDigest: sheet.viewSetDigest, findings: [finding] }, sheet, requirements)).toBe(false);
+    expect(validateGeneralImageQualityEvidence({ version, viewSetDigest: sheet.viewSetDigest, findings: [{ ...finding, disposition: 'uncertain', suggestedIntervention: 'request-evidence' }] }, sheet, requirements)).toBe(true);
+    expect(parseGeneralImageQualityReviewContext({ ...sheet, views: sheet.views.map(view => ({ ...view, sourceRect: undefined })) })).toBeNull();
+    const large = { ...identity, sourceWidth: 16, sourceHeight: 16 };
+    const scaled = (await createGeneralImageQualityReviewContext(large, previews, selection))!;
+    expect(generalImageQualityCoverage(scaled).nativeDetail).toBe(false);
+    expect(parseGeneralImageQualityReviewContext({ ...scaled, detailAvailability: 'available' })).toBeNull();
+  });
+  it('requires exact native crops and keeps findings inside every cited view', async () => {
+    const rect = { x: 2, y: 2, width: 4, height: 4 };
+    const previews = [await createGeneralImagePreviewCrop(pixels, 'source', 'source', rect), await createGeneralImagePreviewCrop(pixels, 'candidate', 'candidate', rect)];
+    const context = (await createGeneralImageQualityReviewContext(identity, previews, selection.map(item => ({ ...item, kind: 'native-detail' }))))!;
+    expect(generalImageQualityCoverage(context).nativeDetail).toBe(true);
+    expect(generalImageQualityCoverage(context).individualFullView).toBe(false);
+    expect(validateGeneralImageQualityEvidence({ version, viewSetDigest: context.viewSetDigest, findings: [finding] }, context, requirements)).toBe(true);
+    expect(validateGeneralImageQualityEvidence({ version, viewSetDigest: context.viewSetDigest, findings: [{ ...finding, bbox: { x: 0, y: 0, width: 0.5, height: 0.5 } }] }, context, requirements)).toBe(false);
+    expect(await verifyGeneralImageQualityReviewContext(context, [previews[0], { ...previews[1], crop: { ...previews[1].crop!, x: 1 } }], identity)).toBeNull();
+  });
+  it('rejects duplicate/omitted views, false encoded dimensions and Stop-raced preparation', async () => {
+    const { previews, context } = await full();
+    expect(await createGeneralImageQualityReviewContext(identity, previews, [selection[0], selection[0]])).toBeNull();
+    expect(await createGeneralImageQualityReviewContext(identity, [...previews, previews[1]], selection)).toBeNull();
+    expect(await createGeneralImageQualityReviewContext(identity, previews.map(preview => ({ ...preview, width: 4 })), selection)).toBeNull();
+    let calls = 0;
+    expect(await createGeneralImageQualityReviewContext(identity, previews, selection, () => ++calls < 2)).toBeNull();
+    expect(parseGeneralImageQualityReviewContext({ ...context, candidateSha256: '../arbitrary-file' })).toBeNull();
+  });
+});
