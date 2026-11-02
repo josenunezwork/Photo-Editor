@@ -31,16 +31,38 @@ export class GeneralImageWorkerUpdateRequiredError extends Error {
 export type GeneralImageImageServiceFailureKind = 'billing' | 'auth' | 'model-unavailable' | 'input' | 'rate' | 'content' | 'invalid' | 'unknown';
 export type GeneralImageDispatchState = 'sent' | 'notSent' | 'unknown';
 
+export const GENERAL_IMAGE_RESPONSE_DIAGNOSTIC_REVISION = 'general-image-response-diagnostic-v1' as const;
+export type GeneralImageImageResponseDiagnostic =
+  | Readonly<{ revision: typeof GENERAL_IMAGE_RESPONSE_DIAGNOSTIC_REVISION; reason: 'response-json' | 'response-envelope' | 'image-count' | 'image-mime' | 'image-encoding' | 'jpeg-profile' | 'image-decode' }>
+  | Readonly<{ revision: typeof GENERAL_IMAGE_RESPONSE_DIAGNOSTIC_REVISION; reason: 'image-geometry'; expectedWidth: number; expectedHeight: number; observedWidth: number; observedHeight: number }>;
+
+/** Diagnostics retain only closed decode stages and bounded dimensions, never provider text or image content. */
+export function parseGeneralImageImageResponseDiagnostic(value: unknown): GeneralImageImageResponseDiagnostic | null {
+  const plain = readExactDataRecord(value, { required: ['revision', 'reason'] });
+  if (plain?.revision === GENERAL_IMAGE_RESPONSE_DIAGNOSTIC_REVISION && typeof plain.reason === 'string' && ['response-json', 'response-envelope', 'image-count', 'image-mime', 'image-encoding', 'jpeg-profile', 'image-decode'].includes(plain.reason)) return Object.freeze({ revision: GENERAL_IMAGE_RESPONSE_DIAGNOSTIC_REVISION, reason: plain.reason }) as GeneralImageImageResponseDiagnostic;
+  const geometry = readExactDataRecord(value, { required: ['revision', 'reason', 'expectedWidth', 'expectedHeight', 'observedWidth', 'observedHeight'] });
+  if (!geometry || geometry.revision !== GENERAL_IMAGE_RESPONSE_DIAGNOSTIC_REVISION || geometry.reason !== 'image-geometry' || ![geometry.expectedWidth, geometry.expectedHeight, geometry.observedWidth, geometry.observedHeight].every(dimension => typeof dimension === 'number' && Number.isSafeInteger(dimension) && dimension >= 1 && dimension <= 65535)) return null;
+  return Object.freeze({ revision: GENERAL_IMAGE_RESPONSE_DIAGNOSTIC_REVISION, reason: 'image-geometry', expectedWidth: geometry.expectedWidth as number, expectedHeight: geometry.expectedHeight as number, observedWidth: geometry.observedWidth as number, observedHeight: geometry.observedHeight as number });
+}
+
 /** Closed provider failure information never contains raw provider messages. */
 export class GeneralImageImageServiceError extends Error {
-  constructor(readonly kind: GeneralImageImageServiceFailureKind, readonly dispatch: GeneralImageDispatchState) {
+  declare readonly diagnostic?: GeneralImageImageResponseDiagnostic;
+  constructor(readonly kind: GeneralImageImageServiceFailureKind, readonly dispatch: GeneralImageDispatchState, diagnostic?: GeneralImageImageResponseDiagnostic) {
     super('The image service could not complete the request.');
     this.name = 'GeneralImageImageServiceError';
+    if (diagnostic !== undefined) {
+      const parsed = parseGeneralImageImageResponseDiagnostic(diagnostic);
+      if (!parsed) throw new TypeError('Invalid image response diagnostic.');
+      this.diagnostic = parsed;
+    }
   }
 }
 
-export interface GeneralImageImageServiceFailure { readonly code: 'image-service-failed'; readonly kind: GeneralImageImageServiceFailureKind; readonly dispatch: GeneralImageDispatchState }
+export interface GeneralImageImageServiceFailure { readonly code: 'image-service-failed'; readonly kind: GeneralImageImageServiceFailureKind; readonly dispatch: GeneralImageDispatchState; readonly diagnostic?: GeneralImageImageResponseDiagnostic }
 export function parseGeneralImageImageServiceFailure(value: unknown): GeneralImageImageServiceFailure | null {
-  const v = readExactDataRecord(value, { required: ['code', 'kind', 'dispatch'] });
-  return v && v.code === 'image-service-failed' && typeof v.kind === 'string' && ['billing', 'auth', 'model-unavailable', 'input', 'rate', 'content', 'invalid', 'unknown'].includes(v.kind) && (v.dispatch === 'sent' || v.dispatch === 'notSent' || v.dispatch === 'unknown') ? { code: 'image-service-failed', kind: v.kind as GeneralImageImageServiceFailureKind, dispatch: v.dispatch } : null;
+  const v = readExactDataRecord(value, { required: ['code', 'kind', 'dispatch'], optional: ['diagnostic'] });
+  const hasDiagnostic = v !== null && Object.hasOwn(v, 'diagnostic');
+  const diagnostic = hasDiagnostic ? parseGeneralImageImageResponseDiagnostic(v!.diagnostic) : null;
+  return v && (!hasDiagnostic || diagnostic !== null) && v.code === 'image-service-failed' && typeof v.kind === 'string' && ['billing', 'auth', 'model-unavailable', 'input', 'rate', 'content', 'invalid', 'unknown'].includes(v.kind) && (v.dispatch === 'sent' || v.dispatch === 'notSent' || v.dispatch === 'unknown') ? { code: 'image-service-failed', kind: v.kind as GeneralImageImageServiceFailureKind, dispatch: v.dispatch, ...(diagnostic ? { diagnostic } : {}) } : null;
 }
