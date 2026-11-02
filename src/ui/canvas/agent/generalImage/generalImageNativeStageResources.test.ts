@@ -72,6 +72,15 @@ describe('private native stage replacement resources', () => {
     expect(tx.releasePreview()).toBe(false); expect(tx.retire()).toBe(false); expect(tx.retainedBytes).toBe(bytes);
     h.failDispose(''); expect(tx.releasePreview()).toBe(true); expect(tx.retire()).toBe(true);
   });
+  it('replays after the admission currentness callback is revoked', () => {
+    const h = harness(), delta = h.make('source', 'shadow', [0, 0, 0, 1], [1, 1, 1, 1]);
+    let calls = 0;
+    const tx = createNativeStageReplacementTransaction(h.bridge, [delta], () => { calls++; return h.isCurrent(); });
+    expect(tx.prepare()).toBe(true);
+    const admissionCalls = calls; h.stale();
+    tx.applyForward(); tx.applyBackward();
+    expect(tx.verifyBefore()).toBe(true); expect(calls).toBe(admissionCalls);
+  });
   it('refuses replay when a retained source mask changes', () => {
     const h = harness(), delta = h.make('source', 'shadow', [0, 0, 0, 1], [1, 1, 1, 1], true);
     const tx = createNativeStageReplacementTransaction(h.bridge, [delta], h.isCurrent);

@@ -39,11 +39,12 @@ export function createNativeStageReplacementTransaction(
 ): NativeStageReplacementResources {
   let inputs: readonly NativeStageRasterReplacement[] | null = replacements;
   replacements = [];
+  let admission: (() => boolean) | null = isCurrent;
+  isCurrent = () => false;
   const pairs: Pair[] = [];
   const pending = new Set<string>();
   const previews = Object.freeze(inputs.map(item => item.previewLayer.id));
   let attempted = false, prepared = false, retired = false;
-  const live = () => { try { return isCurrent(); } catch { return false; } };
   const capture = (layerId: string, kind: 'layer' | 'mask', width: number, height: number) => {
     if (!bridge.captureDrawableTiles) throw new Error('Raw tile capture is unavailable.');
     const rects = tileRectsForDirtyRect({ x: 0, y: 0, w: width, h: height }, width, height);
@@ -91,10 +92,11 @@ export function createNativeStageReplacementTransaction(
       attempted = true;
       const draft = inputs;
       inputs = null;
-      if (!live() || (draft.length > 0 && (!bridge.captureDrawableTiles || !bridge.restoreDrawableTilesChecked))) return false;
-      const targetIds = new Set(draft.map(item => item.beforeLayer.id));
-      if (targetIds.size !== draft.length || new Set(previews).size !== previews.length || previews.some(id => targetIds.has(id))) return false;
+      const live = () => { try { return admission?.() === true; } catch { return false; } };
       try {
+        if (!live() || (draft.length > 0 && (!bridge.captureDrawableTiles || !bridge.restoreDrawableTilesChecked))) return false;
+        const targetIds = new Set(draft.map(item => item.beforeLayer.id));
+        if (targetIds.size !== draft.length || new Set(previews).size !== previews.length || previews.some(id => targetIds.has(id))) return false;
         for (const item of draft) {
           const { beforeLayer, previewLayer } = item;
           const { w, h } = beforeLayer.sourceSize;
@@ -114,11 +116,12 @@ export function createNativeStageReplacementTransaction(
         }
         prepared = true;
         return true;
-      } catch { return false; }
+      } catch { return false; } finally { admission = null; }
     },
     verifyBefore: () => verify('before'), verifyAfter: () => verify('after'),
     applyForward: () => apply('forward'), applyBackward: () => apply('backward'), releasePreview,
     retire: () => {
+      admission = null;
       if (retired) return true;
       if (pending.size) return false;
       inputs = null;
