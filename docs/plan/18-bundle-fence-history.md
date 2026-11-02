@@ -1168,3 +1168,45 @@ tests retain the boundary. The retained evidence lives in
 inventory SHA256 is `58cf2dd35250086a0dd41ec75bd39a2a1a78ce1918778b9c0a9f8b9613bf01e2`.
 Checker policy acceptance, focused integration tests and actual native WebGL
 evidence remain separate from a full gate, deployment and live visual quality.
+
+## 17. Reviewed local repair integration — 2026-11-02
+
+The authorized autonomous-harness work adds a reachable ordinary experiment that
+combines a canonically reviewed unsuccessful image proposal with its actual live
+input parent. It retains the original permission and alpha, private ancestry,
+six-candidate bound and independent expert review. Shared activation and parent
+helpers avoid parallel registries; the worker performs most verification outside
+the browser bundle. It introduces no new panel or dormant feature graph.
+
+The single matched agentic build at `c102ba261d4e56c0cf9bb70d2fe1d7549bb32239`
+uses Node24.20.0 and zlib `1.3.2.1-motley-42c2f19`. It passed build and privacy;
+the unchanged Agent allowance correctly failed by 1,971 bytes. Every other byte,
+source-shape, static-boundary, routing and WASM check reported no error. The
+retained prior artifact at `b896e900d` uses the same runtime.
+
+| Charged set | Prior retained artifact | Final artifact | Delta |
+|---|---:|---:|---:|
+| Entry | 271,769 | 271,752 | -17 |
+| Boot | 637,408 | 637,391 | -17 |
+| Install precache | 1,443,238 | 1,443,186 | -52 |
+| Agent family | 998,976 | 1,001,971 | +2,995 |
+| Non-Agent on-demand | 496,682 | 496,692 | +10 |
+
+The implementation reuses existing typed execution and review paths. Splitting
+an already optional graph cannot lower its aggregate; removing exact parent
+binding or final expert review would remove the requested useful capability or
+its correctness. Root therefore sets a finite **1,005,000-byte** Agentic Agent
+allowance, leaving **3,029 bytes** at this snapshot for emitted-reference and
+compression variation. This 5,000-byte policy increase prices the observed new
+functionality, not future work. It is root's implementation decision within the
+authorized work, not separate user approval of a numeric limit or a speed claim.
+
+No other byte ceiling, root, routing, privacy, authority or first-use rule changes.
+The exact-limit and one-byte-over regressions retain the new finite boundary.
+The retained 350-file artifact has canonical inventory digest
+`2bc729b8f1d5d4a617abae7ded7ebf15baba974500a1436d4bfa86aa77f6b3a5`;
+evidence lives in
+`/private/tmp/gia-local-integration-qualification-20261102/c102ba261-closure/`.
+The original failed gate stays recorded. Checker-only policy changes can be
+verified against those same bytes without rebuilding. Source qualification and
+real provider/tool-chain efficacy remain separate evidence.

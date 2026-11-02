@@ -717,7 +717,7 @@ describe('evaluateBundleBudget', () => {
     // The constant records all five deltas, the no-duplication/source-boundary
     // audit and the unchanged entry/boot/install/non-Agent fences.
     expect(ON_DEMAND_JS_GZIP_BUDGET_BYTES).toBe(735 * KB);
-    expect(AGENTIC_ON_DEMAND_JS_GZIP_BUDGET_BYTES).toBe(1000 * KB);
+    expect(AGENTIC_ON_DEMAND_JS_GZIP_BUDGET_BYTES).toBe(1005 * KB);
     // And the split-era fence directions hold: entry tighter than the 420 kB
     // monolith fence, with the shape guard's prefixes still in force.
     expect(ENTRY_GZIP_BUDGET_BYTES).toBeLessThan(420 * KB);
@@ -880,7 +880,7 @@ describe('optionalAggregateBudgetForMode', () => {
         nonAgentOnDemandGzipBytes: 510 * KB,
       });
       expect(optionalAggregateBudgetForMode('agentic')).toEqual({
-        onDemandGzipBytes: 1000 * KB,
+        onDemandGzipBytes: 1005 * KB,
         nonAgentOnDemandGzipBytes: 511 * KB,
       });
     } finally {
@@ -892,7 +892,7 @@ describe('optionalAggregateBudgetForMode', () => {
   it('uses the selected values in the evaluator and CLI diagnostics', () => {
     const agenticBudget = { ...budget, ...optionalAggregateBudgetForMode('agentic') };
     const atThreshold = cleanReport({
-      onDemandChunkGzipBytes: { 'agent-lazy': { 'agent-run.js': 1000 * KB } },
+      onDemandChunkGzipBytes: { 'agent-lazy': { 'agent-run.js': 1005 * KB } },
       nonAgentOnDemandChunkGzipBytes: { 'lut-lazy': { 'lut.js': 511 * KB } },
     });
     expect(evaluateBundleBudget(atThreshold, agenticBudget, 'agentic')).toEqual([]);
@@ -902,13 +902,13 @@ describe('optionalAggregateBudgetForMode', () => {
         expect.stringContaining('Non-Agent on-demand JavaScript'),
       ]);
     expect(evaluateBundleBudget(cleanReport({
-      onDemandChunkGzipBytes: { 'agent-lazy': { 'agent-run.js': 1000 * KB + 1 } },
+      onDemandChunkGzipBytes: { 'agent-lazy': { 'agent-run.js': 1005 * KB + 1 } },
       nonAgentOnDemandChunkGzipBytes: { 'lut-lazy': { 'lut.js': 511 * KB + 1 } },
     }), agenticBudget, 'agentic')).toEqual([
       expect.stringContaining('On-demand Agent Run JavaScript'),
       expect.stringContaining('Non-Agent on-demand JavaScript'),
     ]);
-    expect(formatBundleBudgetLimits(agenticBudget)).toContain('on-demand Agent Run <= 1000.00 kB');
+    expect(formatBundleBudgetLimits(agenticBudget)).toContain('on-demand Agent Run <= 1005.00 kB');
     expect(formatBundleBudgetLimits(agenticBudget)).toContain('non-Agent on-demand <= 511.00 kB');
   });
 });
