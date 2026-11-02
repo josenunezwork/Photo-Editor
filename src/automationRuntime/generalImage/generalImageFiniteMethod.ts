@@ -26,6 +26,7 @@ export async function runGeneralImageFiniteMethod(worker: GeneralImageFiniteMeth
   const unresolved = (): GeneralImageFiniteMethodResult => ({ status: 'unresolved', taskId, ...preparedResult(), reason: 'The item could not be completed.' });
   const alive = () => !signal.aborted;
   try {
+    if (version.definition.schema === 'general-image-method-v5') return unresolved();
     const sourceDigest = await digestGeneralImagePixels(source);
     const actualInvocationDigest = await digestGeneralImageMethodInvocation(invocation);
     if (!alive() || actualInvocationDigest !== invocationDigest) return unresolved();

@@ -1,3 +1,4 @@
+import { matchesGeneralImageMethodSupportSetCapability, parseGeneralImageMethodSupportSetCapability } from '@/lib/automation/generalImage/methodSupportSetPreparationProtocol';
 import type { GeneralImageAsset, GeneralImagePreview, GeneralImageWorkerStatus, GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
 import type { GeneralImageMethodInvocation, GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
 import type { GeneralImageMethodRegionPreparationRequest, GeneralImageMethodRegionPreparationSummary } from '@/lib/automation/generalImage/methodRegionPreparationTypes';
@@ -16,8 +17,10 @@ export async function ordinaryGeneralImageMethodPreparation(method: GeneralImage
   const protectionMask = assets.find(asset => asset.role === 'mask') ?? null;
   if (!source) return null;
   const preparedReference = method.definition.schema === 'general-image-method-v4';
-  const capability = preparedReference ? status.methodPreparedReference : status.methodRegionPreparation;
-  if (preparedReference ? !matchesGeneralImageMethodPreparedReferenceCapability(method.definition, capability) : !matchesGeneralImageMethodRegionPreparationCapability(method.definition, capability)) return null;
+  const supportSet = method.definition.schema === 'general-image-method-v5';
+  if (supportSet && assets.some(asset => asset.role === 'reference')) return null;
+  const capability = supportSet ? status.methodSupportSet : preparedReference ? status.methodPreparedReference : status.methodRegionPreparation;
+  if (supportSet ? !matchesGeneralImageMethodSupportSetCapability(method.definition, capability) : preparedReference ? !matchesGeneralImageMethodPreparedReferenceCapability(method.definition, capability) : !matchesGeneralImageMethodRegionPreparationCapability(method.definition, capability)) return null;
   const binding = preparedReference && invocation.referenceBindings.length === 1 ? invocation.referenceBindings[0] : undefined;
   const reference = binding ? assets.find(asset => asset.id === binding.assetId && asset.role === 'reference') : undefined;
   if (preparedReference && (!reference || method.definition.referenceSlots.length !== 1 || binding?.name !== method.definition.referenceSlots[0]?.name)) return null;
@@ -48,4 +51,17 @@ export async function ordinaryGeneralImageSelectedReferenceCapability(worker: Ge
 export function ordinaryGeneralImageReferenceCapability(status: GeneralImageWorkerStatus, assets: readonly GeneralImageAsset[]): unknown {
   const capability = parseGeneralImageMethodPreparedReferenceCapability(status.methodPreparedReference);
   return capability?.ready && assets.some(asset => asset.role === 'reference' && asset.width * asset.height <= 2_000_000) ? capability : undefined;
+}
+
+/** V5 selection negotiates its distinct capability before any live method parse or preparation. */
+export async function ordinaryGeneralImageSelectedSupportSetCapability(worker: GeneralImageWorkerPort, selected: readonly GeneralImageMethodVersion[], signal: AbortSignal): Promise<unknown> {
+  if (!selected.some(method => method.definition.schema === 'general-image-method-v5')) return undefined;
+  try {
+    const status = await worker.status(signal);
+    return !signal.aborted && status.version === 'general-image-v13' && status.runtime === 'ready' ? parseGeneralImageMethodSupportSetCapability(status.methodSupportSet) : undefined;
+  } catch { return undefined; }
+}
+export function ordinaryGeneralImageSupportSetCapability(status: GeneralImageWorkerStatus, assets: readonly GeneralImageAsset[]): unknown {
+  const capability = parseGeneralImageMethodSupportSetCapability(status.methodSupportSet);
+  return capability?.ready && assets.filter(asset => asset.role === 'source').length === 1 && !assets.some(asset => asset.role === 'reference') ? capability : undefined;
 }

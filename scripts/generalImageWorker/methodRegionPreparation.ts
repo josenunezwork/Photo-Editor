@@ -10,6 +10,8 @@ import type { GeneralImageMethodPreparedReferenceCapability, GeneralImageMethodR
 import type { GeneralImageRegionOperation, GeneralImageRegionReference, GeneralImageRegionResult } from '@/lib/automation/generalImage/regionTypes';
 import type { GeneralImageTaskRegionRegistry } from './taskRegionRegistry';
 import type { GeneralImageAsset } from '@/lib/automation/generalImage/types';
+import { GeneralImageSupportSetPreparations, type SupportSetOperationReservation } from './supportSetPreparation';
+import type { GeneralImageMethodSupportSetCapability } from '@/lib/automation/generalImage/methodSupportSetPreparationTypes';
 import { prepareMethodReference, matchesPreparedMethodReference, type PreparedMethodReference } from './methodPreparedReference';
 
 export const METHOD_REGION_PREPARATION_EXECUTION_REVISION = 'sam-text-region-preparation-v2' as const;
@@ -27,6 +29,8 @@ export interface MethodRegionPreparationHost {
   readonly signal: AbortSignal;
   current(): boolean;
   reserveReusedOperations?(count: number): boolean;
+  supportSetCapability?(): Promise<GeneralImageMethodSupportSetCapability>;
+  reserveSupportSetOperations?(count: number): SupportSetOperationReservation | null;
   readonly assets?: readonly GeneralImageAsset[];
   preparedReferenceCapability?(): Promise<GeneralImageMethodPreparedReferenceCapability>;
   resolvePreparedReference?(request: GeneralImageMethodRegionPreparationRequest): Promise<GeneralImageAsset | null>;
@@ -49,22 +53,23 @@ export class GeneralImageMethodRegionPreparations {
   private readonly supportMemo = new Map<string, SupportMemo>();
   private readonly attempted = new Set<string>();
   private readonly issued = new Map<string, Prepared>();
-  constructor(private readonly taskId: string) {}
+  private readonly supportSets: GeneralImageSupportSetPreparations;
+  constructor(private readonly taskId: string) { this.supportSets = new GeneralImageSupportSetPreparations(taskId); }
   useIntentEpoch(epoch: number): boolean {
     if (this.revoked || !Number.isSafeInteger(epoch) || epoch < 0 || (this.epoch !== null && epoch < this.epoch)) return false;
     if (this.epoch !== epoch) { this.issued.clear(); this.supportMemo.clear(); this.capabilityIdentity = null; }
-    this.epoch = epoch;
+    this.epoch = epoch; this.supportSets.useIntentEpoch(epoch);
     return true;
   }
-  revoke(): void { this.revoked = true; this.issued.clear(); this.supportMemo.clear(); this.registry = null; this.capabilityIdentity = null; }
+  revoke(): void { this.supportSets.revoke(); this.revoked = true; this.issued.clear(); this.supportMemo.clear(); this.registry = null; this.capabilityIdentity = null; }
   async prepare(input: GeneralImageMethodRegionPreparationRequest, host: MethodRegionPreparationHost): Promise<GeneralImageMethodRegionPreparationResult | null> {
-    if (this.preparing) { this.supportMemo.clear(); return null; }
+    if (this.preparing) { this.supportMemo.clear(); this.supportSets.invalidateMemo(); return null; }
     this.preparing = true;
     try {
       const result = await this.prepareExclusive(input, host);
-      if (!result) this.supportMemo.clear();
+      if (!result) { this.supportMemo.clear(); this.supportSets.invalidateMemo(); }
       return result;
-    } catch (error) { this.supportMemo.clear(); throw error; } finally { this.preparing = false; }
+    } catch (error) { this.supportMemo.clear(); this.supportSets.invalidateMemo(); throw error; } finally { this.preparing = false; }
   }
   private async prepareExclusive(input: GeneralImageMethodRegionPreparationRequest, host: MethodRegionPreparationHost): Promise<GeneralImageMethodRegionPreparationResult | null> {
     if (this.registry !== host.registry) { this.supportMemo.clear(); this.issued.clear(); this.registry = host.registry; this.capabilityIdentity = null; }
@@ -74,6 +79,8 @@ export class GeneralImageMethodRegionPreparations {
     // Reserve a tombstone before hashing or native readiness can yield to another request.
     this.attempted.add(key);
     const request = structuredClone(input);
+    if (request.method.definition.schema === 'general-image-method-v5') { this.supportMemo.clear(); return await this.supportSets.prepare(request, host); }
+    this.supportSets.invalidateMemo();
     const active = () => {
       const current = !this.revoked && this.registry === host.registry && this.epoch === request.intentEpoch && !host.signal.aborted && host.current();
       if (!current) this.supportMemo.clear();
@@ -178,6 +185,7 @@ export class GeneralImageMethodRegionPreparations {
   }
   /** One exact invocation consumes its issued result before any computation or paid reservation. */
   authorize(method: GeneralImageMethodExecution | undefined, epoch: number, registry: GeneralImageTaskRegionRegistry): boolean {
+    if (method?.definition.schema === 'general-image-method-v5') return this.supportSets.authorize(method, epoch, registry);
     if (method?.definition.schema === 'general-image-method-v4') return false;
     if (method?.definition.schema !== 'general-image-method-v3') return method?.preparation === undefined;
     const receipt = method.preparation;
