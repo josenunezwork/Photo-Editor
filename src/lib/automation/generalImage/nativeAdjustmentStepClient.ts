@@ -1,4 +1,5 @@
 import { sha256Bytes } from '@/lib/automation/core/digest';
+import { readExactDataRecord } from '@/lib/automation/core/exactData';
 import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { decodeGeneralImagePixels } from './pixels';
@@ -34,7 +35,14 @@ export function createGeneralImageNativeAdjustmentClient(request: (path: string,
 
 /** Private network issuance, exact pixels and the retained footprint jointly admit one local staging witness. */
 export async function admitGeneralImageNativeAdjustmentBaseWitness(input: GeneralImageNativeAdjustmentBaseAdmission): Promise<GeneralImageNativeAdjustmentBaseWitness | null> {
+  if (!Object.hasOwn(input, 'protectionMask') || !Object.hasOwn(input, 'footprint')) return null;
   const { attestation, consumption, footprint, source, protectionMask } = input;
+  const maskShape = { required: ['id', 'name', 'role', 'width', 'height', 'rgbaBase64'] };
+  for (const mask of [protectionMask, footprint]) {
+    if (mask === null) continue;
+    const record = readExactDataRecord(mask, maskShape);
+    if (!record || typeof record.id !== 'string' || !/^[A-Za-z0-9_-]{1,80}$/.test(record.id) || typeof record.name !== 'string' || record.name.trim().length === 0 || record.name.length > 256 || record.role !== 'mask') return null;
+  }
   const owner = attestations.get(attestation);
   if (!owner || owner !== consumptions.get(consumption)) return null;
   attestations.delete(attestation); consumptions.delete(consumption);

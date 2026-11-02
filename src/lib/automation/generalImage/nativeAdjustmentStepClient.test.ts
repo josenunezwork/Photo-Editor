@@ -6,21 +6,21 @@ import { createGeneralImageWorkerClient } from './client';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset } from './types';
 import { encodeGeneralImagePixels } from './pixels';
 import { digestGeneralImageWorkingScope } from './workingInputProtocol';
-import { GENERAL_IMAGE_NATIVE_ADJUSTMENT_STEP_SCHEMA, GENERAL_IMAGE_NATIVE_ADJUSTMENT_STEP_REVISION, type GeneralImageNativeAdjustmentBaseRequest, type GeneralImageNativeAdjustmentBaseAttestation, type GeneralImageNativeAdjustmentBaseConsumption } from './nativeAdjustmentStepTypes';
+import { GENERAL_IMAGE_NATIVE_ADJUSTMENT_STEP_SCHEMA, GENERAL_IMAGE_NATIVE_ADJUSTMENT_STEP_REVISION, type GeneralImageNativeAdjustmentBaseRequest, type GeneralImageNativeAdjustmentBaseAttestation, type GeneralImageNativeAdjustmentBaseConsumption, type GeneralImageNativeAdjustmentBaseAdmission } from './nativeAdjustmentStepTypes';
 import { admitGeneralImageNativeAdjustmentBaseWitness, isGeneralImageNativeAdjustmentBaseWitness, consumeGeneralImageNativeAdjustmentBaseWitness } from './nativeAdjustmentStepClient';
 import { generalImageWorkerFeatureReadiness } from './featureCapabilities';
 
-async function fixture(registeredFootprint = false, currentOverride?: Uint8Array, supportOverride?: Uint8Array) {
+async function fixture(registeredFootprint = false, currentOverride?: Uint8Array, supportOverride?: Uint8Array, unmasked = false) {
   const original = new Uint8Array([10, 20, 30, 1, 40, 50, 60, 255, 70, 80, 90, 255]);
   const current = currentOverride ?? new Uint8Array([10, 20, 30, 1, 80, 70, 60, 255, 70, 80, 90, 255]);
   const mask = new Uint8Array([0, 0, 0, 0, 0, 0, 0, 255, 0, 0, 0, 255]);
   const source: GeneralImageAsset = Object.freeze({ ...encodeGeneralImagePixels(3, 1, original)!, id: 'source', name: 'Source', role: 'source' });
-  const protectionMask: GeneralImageAsset = Object.freeze({ ...encodeGeneralImagePixels(3, 1, mask)!, id: 'permission', name: 'Permission', role: 'mask' });
-  const footprint: GeneralImageAsset = supportOverride ? Object.freeze({ ...encodeGeneralImagePixels(3, 1, supportOverride)!, id: 'footprint', name: 'Footprint', role: 'mask' }) : protectionMask;
+  const protectionMask: GeneralImageAsset | null = unmasked ? null : Object.freeze({ ...encodeGeneralImagePixels(3, 1, mask)!, id: 'permission', name: 'Permission', role: 'mask' });
+  const footprint: GeneralImageAsset | null = supportOverride ? Object.freeze({ ...encodeGeneralImagePixels(3, 1, supportOverride)!, id: 'footprint', name: 'Footprint', role: 'mask' }) : protectionMask;
   const pixels = encodeGeneralImagePixels(3, 1, current)!;
-  const sourceSha256 = await digest.sha256Bytes(original), protectionMaskSha256 = await digest.sha256Bytes(mask);
+  const sourceSha256 = await digest.sha256Bytes(original), protectionMaskSha256 = unmasked ? null : await digest.sha256Bytes(mask);
   const scope = { taskId: 'task', intentEpoch: 0, width: 3, height: 1, sourceSha256, protectionMaskSha256, serviceContextDigest: null, goal: 'Adjust the accepted result', userDirections: [], requirements: [{ id: 'req-1', text: 'Preserve prior edits' }] };
-  const request: GeneralImageNativeAdjustmentBaseRequest = { ...scope, version: GENERAL_IMAGE_PROTOCOL, purpose: 'native-adjustment', outputId: 'output', acceptedReviewId: 'review', selectionRevision: 2, scopeDigest: await digestGeneralImageWorkingScope(scope), candidate: pixels, footprint: registeredFootprint ? { kind: 'registered-effective-mask', maskSha256: supportOverride ? await digest.sha256Bytes(supportOverride) : protectionMaskSha256 } : { kind: 'original-permission', maskSha256: null } };
+  const request: GeneralImageNativeAdjustmentBaseRequest = { ...scope, version: GENERAL_IMAGE_PROTOCOL, purpose: 'native-adjustment', outputId: 'output', acceptedReviewId: 'review', selectionRevision: 2, scopeDigest: await digestGeneralImageWorkingScope(scope), candidate: pixels, footprint: registeredFootprint ? { kind: 'registered-effective-mask', maskSha256: supportOverride ? await digest.sha256Bytes(supportOverride) : protectionMaskSha256! } : { kind: 'original-permission', maskSha256: null } };
   const { candidate: _candidate, ...base } = request;
   const attestation: GeneralImageNativeAdjustmentBaseAttestation = { ...base, attestationId: 'attestation', candidatePixelDigest: await digest.sha256Bytes(current), candidatePngDigest: await digest.sha256Bytes(encodeRgba8Png({ width: 3, height: 1, data: current })), expiresAt: Date.now() + 60_000 };
   const consume = { version: GENERAL_IMAGE_PROTOCOL, purpose: 'native-adjustment' as const, taskId: 'task', intentEpoch: 0, attestationId: 'attestation', selectionRevision: 2, scopeDigest: request.scopeDigest };
@@ -49,13 +49,28 @@ describe('private browser native-base admission', () => {
     expect(await admitGeneralImageNativeAdjustmentBaseWitness(fixtureValue.admission)).toBeNull();
     expect(fixtureValue.fetcher.mock.calls.map(([url]) => url)).toEqual(['http://127.0.0.1:48732/v1/native-adjustment/attest-base', 'http://127.0.0.1:48732/v1/native-adjustment/consume-base']);
   });
+  it('requires explicit null for unmasked admissions and refuses omitted or undefined retained authority', async () => {
+    const value = await fixture(false, undefined, undefined, true);
+    expect(value.issued.protectionMaskSha256).toBeNull();
+    expect(value.admission.protectionMask).toBeNull();
+    expect(value.admission.footprint).toBeNull();
+    const { protectionMask: _permission, footprint: _footprint, ...missingBoth } = value.admission;
+    const { protectionMask: _missingPermission, ...missingPermission } = value.admission;
+    const { footprint: _missingFootprint, ...missingFootprint } = value.admission;
+    const malformed = [missingBoth, missingPermission, missingFootprint,
+      { ...value.admission, protectionMask: undefined }, { ...value.admission, footprint: undefined },
+      { ...value.admission, protectionMask: undefined, footprint: undefined }];
+    for (const input of malformed) expect(await admitGeneralImageNativeAdjustmentBaseWitness(input as unknown as GeneralImageNativeAdjustmentBaseAdmission)).toBeNull();
+    const witness = await admitGeneralImageNativeAdjustmentBaseWitness(value.admission);
+    expect(witness).not.toBeNull(); expect(witness!.footprint).toBeNull();
+  });
   it('refuses serialized receipts and substitute footprint/candidate pixels without a local authority factory', async () => {
     const value = await fixture();
     expect(await admitGeneralImageNativeAdjustmentBaseWitness({ ...value.admission, attestation: structuredClone(value.issued), consumption: structuredClone(value.consumption) })).toBeNull();
     const witness = await admitGeneralImageNativeAdjustmentBaseWitness(value.admission);
     expect(witness).not.toBeNull();
     const changed = await fixture(true);
-    const altered = Object.freeze({ ...changed.protectionMask, rgbaBase64: encodeGeneralImagePixels(3, 1, new Uint8Array(12))!.rgbaBase64 });
+    const altered = Object.freeze({ ...changed.protectionMask!, rgbaBase64: encodeGeneralImagePixels(3, 1, new Uint8Array(12))!.rgbaBase64 });
     expect(await admitGeneralImageNativeAdjustmentBaseWitness({ ...changed.admission, footprint: altered })).toBeNull();
     const candidate = await fixture();
     expect(await admitGeneralImageNativeAdjustmentBaseWitness({ ...candidate.admission, pixels: encodeGeneralImagePixels(3, 1, new Uint8Array(12))! })).toBeNull();
