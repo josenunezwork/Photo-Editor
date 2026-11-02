@@ -1,4 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { createGeneralImagePreview, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import { createGeneralImageQualityReviewContext } from '@/lib/automation/generalImage/qualityEvidenceClient';
+import { generalImageQualityCoverage } from '@/lib/automation/generalImage/qualityEvidenceProtocol';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest } from '@/lib/automation/generalImage/types';
 import { validateGeneralImageModelProposal } from './modelContract';
 
@@ -19,6 +22,23 @@ describe('preservation regression issue projection',()=>{
  });
  it('keeps unclear preservation uncertain without promoting differences into defects',()=>{
   expect(validateGeneralImageModelProposal({proposal:{...critique,sourceComparison:{...comparison,preservation:{...comparison.preservation,result:'unclear'}}}},request)).toMatchObject({verdict:'uncertain',uncertainReason:'insufficient-evidence',issues:[],metRequirementIds:[]});
+ });
+ it('preserves actual evidence-uncertainty detail when full individual views exist but edges remain insufficient',async()=>{
+  const source=encodeGeneralImagePixels(1,1,Uint8Array.from([10,20,30,255]))!,candidate=encodeGeneralImagePixels(1,1,Uint8Array.from([40,50,60,255]))!;
+  const previews=[await createGeneralImagePreview(source,'source','source'),await createGeneralImagePreview(candidate,'candidate','candidate')];
+  const qualityEvidence=await createGeneralImageQualityReviewContext({taskId:request.taskId,intentEpoch:request.intentEpoch,reviewUnitId:'candidate',sourceSha256:'a'.repeat(64),candidateSha256:'b'.repeat(64),sourceWidth:1,sourceHeight:1},previews,[{viewId:'source-full',previewIndex:0,kind:'individual-full'},{viewId:'candidate-full',previewIndex:1,kind:'individual-full'}]);
+  expect(qualityEvidence).not.toBeNull();expect(generalImageQualityCoverage(qualityEvidence!)).toMatchObject({individualFullView:true});
+  const summary='The individual views are present, but the contact edge remains too ambiguous to judge preservation.';
+  const proposal={...critique,verdict:'uncertain',uncertainReason:'insufficient-evidence',summary,metRequirementIds:[],unmetRequirementIds:['req-1'],sourceComparison:{...comparison,edgeEvidence:'insufficient',requirements:[{...comparison.requirements[0],result:'unmet'}],preservation:{...comparison.preservation,result:'unclear'},localizedEvidence:{version:qualityEvidence!.version,viewSetDigest:qualityEvidence!.viewSetDigest,findings:[]}}};
+  expect(validateGeneralImageModelProposal({proposal},{...request,previews,qualityEvidence:qualityEvidence!})).toMatchObject({verdict:'uncertain',uncertainReason:'insufficient-evidence',summary,metRequirementIds:[],unmetRequirementIds:['req-1']});
+ });
+ it.each([
+  {verdict:'accept',uncertainReason:null},
+  {verdict:'revise',uncertainReason:null},
+  {verdict:'uncertain',uncertainReason:'ambiguous-result'},
+ ])('uses a cause-neutral summary only when insufficient evidence forces the outcome from $verdict/$uncertainReason',actual=>{
+  const proposal={...critique,...actual,summary:'A provider-authored outcome summary.',sourceComparison:{...comparison,edgeEvidence:'insufficient',preservation:{...comparison.preservation,result:'preserved'}}};
+  expect(validateGeneralImageModelProposal({proposal},request)).toMatchObject({verdict:'uncertain',uncertainReason:'insufficient-evidence',summary:'Source comparison does not establish sufficient visual evidence.',metRequirementIds:[],unmetRequirementIds:[]});
  });
  it('does not rescue malformed canonical issues or unknown preservation states',()=>{
   expect(()=>validateGeneralImageModelProposal({proposal:{...critique,issues:null}},request)).toThrow();expect(()=>validateGeneralImageModelProposal({proposal:{...critique,sourceComparison:{...comparison,preservation:{...comparison.preservation,result:'probably-fine'}}}},request)).toThrow();
