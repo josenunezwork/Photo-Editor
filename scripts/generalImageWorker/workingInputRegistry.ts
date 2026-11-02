@@ -16,7 +16,7 @@ import { GENERAL_IMAGE_REPAIR_INPUT_SCHEMA, type GeneralImageRepairReviewReceipt
 import { GENERAL_IMAGE_WORKING_INPUT_SCHEMA, type GeneralImageWorkingAcceptedReview, type GeneralImageWorkingActivation, type GeneralImageWorkingActivationRequest, type GeneralImageWorkingOutputProof, type GeneralImageWorkingScope } from '@/lib/automation/generalImage/workingInputTypes';
 import { GENERAL_IMAGE_LIMITS, type GeneralImageAsset, type GeneralImageImageServiceDescriptor, type GeneralImageModelRequest, type GeneralImageModelRoutingPolicy, type GeneralImageModelTurnResult, type GeneralImagePixels, type GeneralImageServiceRequest } from '@/lib/automation/generalImage/types';
 import { prepareGeneralImageModelContract } from './modelContract';
-import { reconstructWorkingInputReview } from './workingInputReview';
+import { reconstructWorkingInputReview, getVerifiedContinuationReview, type VerifiedWorkingInputParent } from './workingInputReview';
 import { verifyWorkingImagePreservation } from './workingImagePreservation';
 
 export interface WorkingInputRegistryOptions {
@@ -221,10 +221,21 @@ export class WorkingInputRegistry {
       if (request.goal !== scope.goal || !same(request.userDirections, scope.userDirections) || !same(request.requirements, visual) || Buffer.byteLength(JSON.stringify(raw), 'utf8') > GENERAL_IMAGE_MAX_WIRE_BYTES) return null;
       const identity = await identities(binding.candidate);
       if (!identity || identity.pixels !== output.candidatePixelDigest || identity.png !== output.candidatePngDigest || !this.#live(scope.intentEpoch, generation, signal)) return null;
-      const canonical = await reconstructWorkingInputReview(request, this.#source, this.#mask, binding.candidate, () => this.#live(scope.intentEpoch, generation, signal));
-      if (!canonical || !this.#live(scope.intentEpoch, generation, signal)) return null;
+      let parent: VerifiedWorkingInputParent | undefined;
+      if (request.continuationReview) {
+        const lineage = this.#lineage.get(output), requestedParent = request.continuationReview;
+        if (!lineage?.parentOutputId || lineage.parentOutputId !== requestedParent.parentOutputId || lineage.selectionRevision === null || lineage.pythonReferenceOutputId || output.kind !== 'image-service' || requestedParent.parent.width !== output.width || requestedParent.parent.height !== output.height) return null;
+        const kind = lineage.purpose === 'reviewed-repair' && lineage.reviseReviewId && lineage.acceptedReviewId === null ? 'reviewed-repair' : !lineage.purpose && lineage.acceptedReviewId ? 'accepted-current' : null;
+        if (!kind) return null;
+        const parentIdentity = await identities(requestedParent.parent);
+        if (!parentIdentity || parentIdentity.pixels !== lineage.inputPixelDigest || !this.#live(scope.intentEpoch, generation, signal) || this.#output(output.outputId) !== output || this.#lineage.get(output) !== lineage) return null;
+        parent = { pixels: requestedParent.parent, binding: Object.freeze({ taskId: scope.taskId, intentEpoch: scope.intentEpoch, childOutputId: output.outputId, parentOutputId: lineage.parentOutputId, kind, scopeDigest, sourceSha256: scope.sourceSha256, protectionMaskSha256: scope.protectionMaskSha256, parentPixelDigest: parentIdentity.pixels }) };
+      }
+      const canonical = await reconstructWorkingInputReview(request, this.#source, this.#mask, binding.candidate, () => this.#live(scope.intentEpoch, generation, signal), parent);
+      if (!canonical || Buffer.byteLength(JSON.stringify(canonical), 'utf8') > GENERAL_IMAGE_MAX_WIRE_BYTES || !this.#live(scope.intentEpoch, generation, signal)) return null;
+      const continuation = getVerifiedContinuationReview(canonical);
       const contract = prepareGeneralImageModelContract(canonical);
-      const inputDigest = await sha256Text(canonicalStableJson({ instructions: contract.instructions, metadata: contract.metadata, previews: contract.previews, schema: JSON.stringify(contract.schema), ...(canonical.qualityEvidence ? { qualityEvidence: canonical.qualityEvidence } : {}), routingPolicyId: this.#policy.policyId, route: request.routing.route, model: this.#policy[request.routing.route].model }, jsonBudget), { domain: 'general-image-working-review-v1' });
+      const inputDigest = await sha256Text(canonicalStableJson({ instructions: contract.instructions, metadata: contract.metadata, previews: contract.previews, schema: JSON.stringify(contract.schema), ...(canonical.qualityEvidence ? { qualityEvidence: canonical.qualityEvidence } : {}), ...(continuation ? { continuationReviewDigest: continuation.contextDigest } : {}), routingPolicyId: this.#policy.policyId, route: request.routing.route, model: this.#policy[request.routing.route].model }, jsonBudget), { domain: 'general-image-working-review-v1' });
       if (!this.#live(scope.intentEpoch, generation, signal)) return null;
       if (this.#reviewCount >= GENERAL_IMAGE_LIMITS.maxModelCalls || this.#output(output.outputId) !== output) return null;
       const token = Object.freeze({ reviewId: unique('review') });
