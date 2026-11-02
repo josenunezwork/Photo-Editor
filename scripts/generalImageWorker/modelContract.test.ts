@@ -1,3 +1,5 @@
+import { nativeAdjustmentProposalAllowed } from './nativeAdjustmentPlanner';
+import { isRecord } from '@/lib/guards';
 import { createGeneralImageSupportSetFixture } from '@/test/generalImageSupportSetFixture';
 import { generalImageMethodMetadata } from '@/lib/automation/generalImage/methodProtocol';
 import { describe, expect, it } from 'vitest';
@@ -269,5 +271,114 @@ describe('provider-private source comparison', () => {
     const inspect = { proposal: { kind: 'inspect', views: [{ assetId: 'source', rect: { x: 0, y: 0, width: 1, height: 1 } }] } };
     expect(validateGeneralImageModelProposal(inspect, { ...critic, shareEvidence: true }).kind).toBe('inspect');
     expect(review({ ...critique, sourceComparison: { ...comparison, edgeEvidence: 'not-applicable', preservation: { sourceLandmarks: ['Original position before requested relocation'], candidateDifferences: ['Requested relocation changes position intentionally'], result: 'not-applicable' } } })).toMatchObject({ verdict: 'accept' });
+  });
+});
+
+const nativeRegion = { id: 'original-region', taskId: request.taskId, intentEpoch: request.intentEpoch, sourceAssetId: 'source', sourceSha256: 'a'.repeat(64), maskSha256: 'b'.repeat(64), width: 1, height: 1, version: 1,
+  bounds: { x: 0, y: 0, width: 1, height: 1 }, coverage: 1, parentIds: [], overlayPreviewId: null, provenance: 'model' as const, modelId: 'sam3', checkpointSha256: 'c'.repeat(64), score: 1, scoreKind: 'detector-confidence' as const };
+const nativeContext = { version: 'general-image-native-adjustment-step-v1' as const, bases: ['ORIGINAL', 'CURRENT'] as const, remainingOperations: 4 };
+const nativeRequest = { ...request, shareEvidence: true, nativeAdjustmentStep: nativeContext, regions: [nativeRegion], remainingExperiments: 4, remainingRegionOperations: 0 };
+const originalTone = { kind: 'masked-adjustment' as const, regionId: nativeRegion.id, adjustment: 'brightness-contrast' as const, values: { brightness: 0.1, contrast: 0 }, name: 'Tone' };
+const currentTone = { adjustment: 'brightness-contrast' as const, values: { brightness: 0.1, contrast: 0 }, name: 'Tone' };
+function nativeProposal(base: 'ORIGINAL' | 'CURRENT', operations: readonly unknown[]) { return { proposal: { kind: 'native-adjustment-step', base, operations, explanation: 'Stage editable tonal adjustments', requirementIds: ['req-1'] } }; }
+function proposalSchemas(value: Record<string, unknown>): readonly unknown[] {
+  if (!isRecord(value.properties) || !isRecord(value.properties.proposal) || !Array.isArray(value.properties.proposal.anyOf)) throw new Error('A proposal schema is required.');
+  return value.properties.proposal.anyOf;
+}
+function isNativeSchema(value: unknown): boolean {
+  if (!isRecord(value) || !isRecord(value.properties) || !isRecord(value.properties.kind)) return false;
+  return Array.isArray(value.properties.kind.enum) && value.properties.kind.enum[0] === 'native-adjustment-step';
+}
+
+describe('native adjustment continuation planner boundary', () => {
+  it('shares one strict pure admission guard with service responses from abstract backends', () => {
+    const proposal = nativeProposal('CURRENT', [currentTone]).proposal;
+    expect(nativeAdjustmentProposalAllowed(nativeRequest, proposal)).toBe(true);
+    expect(nativeAdjustmentProposalAllowed(nativeRequest, { ...proposal, attestationId: 'invented-private-token' })).toBe(false);
+    expect(nativeAdjustmentProposalAllowed(nativeRequest, { ...proposal, operations: [{ ...currentTone, regionId: nativeRegion.id }] })).toBe(false);
+    expect(nativeAdjustmentProposalAllowed({ ...nativeRequest, remainingExperiments: 0 }, proposal)).toBe(false);
+  });
+
+  it('offers a local CURRENT step for an accepted-base hint independently of image-service activation', () => {
+    const contract = prepareGeneralImageModelContract({ ...nativeRequest, nativeAdjustmentStep: { ...nativeContext, bases: ['CURRENT'] } });
+    const metadata = JSON.parse(contract.metadata);
+    expect(metadata.nativeAdjustmentStep).toMatchObject({ bases: ['CURRENT'], compute: 'local browser native renderer', remainingOperations: 4,
+      cost: { unit: 'local adjustment operation', slotsPerAdjustment: 1 }, additionalCalls: { sam: 0, imageService: 0 },
+      output: { kind: 'staged editable adjustment layers', finalIndependentReview: true, publication: 'explicit Keep', subsequentCurrentImageInput: false } });
+    expect(metadata).not.toHaveProperty('imageEditInput');
+    expect(metadata.milestonePlanning).toMatchObject({ goal: 'visible outcome', inputs: 'admitted existing inputs', result: 'checked candidate then explicit Keep', recipes: 'optional guidance' });
+    expect(validateGeneralImageModelProposal(nativeProposal('CURRENT', [currentTone]), nativeRequest)).toMatchObject({ kind: 'native-adjustment-step', base: 'CURRENT', operations: [currentTone] });
+    expect(contract.instructions).toContain('Recipes are optional guidance');
+    expect(contract.instructions).toContain('not SAM localization on CURRENT');
+    expect(contract.instructions).toContain('not worker-issued CURRENT input');
+  });
+
+  it('uses only actual listed ORIGINAL regions and preserves one-to-four adjustment order', () => {
+    const region2 = { ...nativeRegion, id: 'other-original-region' };
+    const operations = [originalTone, { ...originalTone, regionId: region2.id, name: 'Second' }, { ...originalTone, name: 'Third' }, { ...originalTone, name: 'Fourth' }];
+    const parsed = validateGeneralImageModelProposal(nativeProposal('ORIGINAL', operations), { ...nativeRequest, regions: [nativeRegion, region2] });
+    expect(parsed).toMatchObject({ kind: 'native-adjustment-step', base: 'ORIGINAL', operations });
+    for (const region of [{ ...nativeRegion, taskId: 'stale-task' }, { ...nativeRegion, intentEpoch: 1 }, { ...nativeRegion, sourceAssetId: 'other-source' }, { ...nativeRegion, width: 2 }]) {
+      expect(() => validateGeneralImageModelProposal(nativeProposal('ORIGINAL', [originalTone]), { ...nativeRequest, regions: [region] })).toThrow();
+    }
+    expect(() => validateGeneralImageModelProposal(nativeProposal('ORIGINAL', [{ ...originalTone, regionId: 'invented' }]), nativeRequest)).toThrow();
+    expect(() => validateGeneralImageModelProposal(nativeProposal('ORIGINAL', [originalTone]), { ...nativeRequest, nativeAdjustmentStep: { ...nativeContext, bases: ['CURRENT'] } })).toThrow();
+  });
+
+  it('limits a proposal by both its host-projected remaining slots and the existing local allowance', () => {
+    const two = [currentTone, { ...currentTone, name: 'Second' }];
+    expect(() => validateGeneralImageModelProposal(nativeProposal('CURRENT', two), { ...nativeRequest, nativeAdjustmentStep: { ...nativeContext, remainingOperations: 1 } })).toThrow();
+    expect(() => validateGeneralImageModelProposal(nativeProposal('CURRENT', two), { ...nativeRequest, remainingExperiments: 1 })).toThrow();
+    for (const unavailable of [{ ...nativeRequest, remainingExperiments: 0 }, { ...nativeRequest, nativeAdjustmentStep: { ...nativeContext, remainingOperations: 0 } }, { ...nativeRequest, nativeAdjustmentStep: undefined }, { ...nativeRequest, shareEvidence: false }]) {
+      expect(proposalSchemas(prepareGeneralImageModelContract(unavailable).schema).some(isNativeSchema)).toBe(false);
+      expect(() => validateGeneralImageModelProposal(nativeProposal('CURRENT', [currentTone]), unavailable)).toThrow();
+    }
+    expect(() => validateGeneralImageModelProposal(nativeProposal('CURRENT', []), nativeRequest)).toThrow();
+    expect(() => validateGeneralImageModelProposal(nativeProposal('CURRENT', Array.from({ length: 5 }, () => ({ ...currentTone }))), nativeRequest)).toThrow();
+  });
+
+  it('forbids CURRENT region handles and new effect/graph authority while preserving existing adjustment parsers', () => {
+    for (const operation of [{ ...currentTone, regionId: nativeRegion.id }, { ...currentTone, kind: 'masked-adjustment' }, { ...currentTone, adjustment: 'exposure' }, { ...currentTone, command: 'flatten' },
+      { adjustment: 'color-balance', name: 'Color', values: { cyanRed: [0, 0, 0], magentaGreen: [0, 0, 0], yellowBlue: [0, 0, 0], preserveLuminosity: false } }]) {
+      expect(() => validateGeneralImageModelProposal(nativeProposal('CURRENT', [operation]), nativeRequest)).toThrow();
+    }
+    expect(() => validateGeneralImageModelProposal(nativeProposal('ORIGINAL', [{ kind: 'source-cutout', regionId: nativeRegion.id, name: 'Cutout' }]), nativeRequest)).toThrow();
+    const color = { adjustment: 'color-balance', name: 'Color', values: { cyanRed: [0.1, 0, 0], magentaGreen: [0, 0, 0], yellowBlue: [0, 0, 0], preserveLuminosity: true } };
+    expect(validateGeneralImageModelProposal(nativeProposal('CURRENT', [color]), nativeRequest)).toMatchObject({ operations: [color] });
+    expect(() => validateGeneralImageModelProposal({ proposal: { ...nativeProposal('CURRENT', [currentTone]).proposal, requirementIds: ['invented'] } }, nativeRequest)).toThrow();
+  });
+
+  it('keeps the new grammar closed and leaves existing composition/method variants unchanged', () => {
+    const enabled = proposalSchemas(prepareGeneralImageModelContract(nativeRequest).schema);
+    const previous = proposalSchemas(prepareGeneralImageModelContract({ ...nativeRequest, nativeAdjustmentStep: undefined }).schema);
+    expect(enabled.filter(value => !isNativeSchema(value))).toEqual(previous);
+    const variants = enabled.filter(isNativeSchema);
+    expect(variants).toHaveLength(2);
+    for (const variant of variants) {
+      if (!isRecord(variant) || !isRecord(variant.properties) || !isRecord(variant.properties.base) || !Array.isArray(variant.properties.base.enum) || !isRecord(variant.properties.operations)
+        || !isRecord(variant.properties.operations.items) || !Array.isArray(variant.properties.operations.items.anyOf)) throw new Error('A closed native schema is required.');
+      expect(variant.additionalProperties).toBe(false); expect(variant.properties.operations.maxItems).toBe(4);
+      expect(variant.properties.operations.items.anyOf).toHaveLength(4);
+      for (const operation of variant.properties.operations.items.anyOf) {
+        if (!isRecord(operation) || !isRecord(operation.properties)) throw new Error('An existing adjustment schema is required.');
+        expect(operation.additionalProperties).toBe(false);
+        if (variant.properties.base.enum[0] === 'CURRENT') {
+          expect(operation.properties).not.toHaveProperty('kind'); expect(operation.properties).not.toHaveProperty('regionId');
+        } else expect(operation.properties.regionId).toEqual({ type: 'string', enum: [nativeRegion.id] });
+      }
+    }
+  });
+
+  it('does not infer eligibility from previews or leak native attestations and footprint metadata to a critic', () => {
+    const poisoned = { ...nativeRequest, nativeAdjustmentStep: { ...nativeContext, attestationId: 'private-attestation', footprintDigest: 'private-footprint' } };
+    const metadata = prepareGeneralImageModelContract(poisoned).metadata;
+    expect(metadata).not.toContain('private-attestation'); expect(metadata).not.toContain('private-footprint');
+    expect(JSON.parse(metadata)).not.toHaveProperty('nativeAdjustmentStep');
+    const critic = prepareGeneralImageModelContract({ ...nativeRequest, role: 'critic' });
+    expect(JSON.parse(critic.metadata)).not.toHaveProperty('nativeAdjustmentStep'); expect(JSON.parse(critic.metadata)).not.toHaveProperty('milestonePlanning');
+    expect(proposalSchemas(critic.schema).some(isNativeSchema)).toBe(false);
+    expect(() => validateGeneralImageModelProposal(nativeProposal('CURRENT', [currentTone]), { ...nativeRequest, role: 'critic' })).toThrow();
+    const previews = [{ assetId: 'accepted-looking', role: 'candidate' as const, width: 1, height: 1, dataUrl: 'data:image/png;base64,cHJldmlldw==' }];
+    expect(proposalSchemas(prepareGeneralImageModelContract({ ...nativeRequest, nativeAdjustmentStep: undefined, previews }).schema).some(isNativeSchema)).toBe(false);
   });
 });
