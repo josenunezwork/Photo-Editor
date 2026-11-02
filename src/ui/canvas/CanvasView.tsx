@@ -5559,6 +5559,7 @@ export function CanvasView() {
 
   const repairOpenBusyRef = useRef(false);
   const openGeneralImageRepairSource = useCallback(async (request: import('@/lib/automation/generalImage/repairTypes').RepairSourceRequest, signal: AbortSignal) => {
+    if (!__AGENTIC_PROVIDERS__) return { status: 'not-opened' as const, reason: 'source-unavailable' as const };
     if (repairOpenBusyRef.current) return { status: 'not-opened' as const, reason: 'busy' as const };
     repairOpenBusyRef.current = true;
     try {
@@ -5577,6 +5578,7 @@ export function CanvasView() {
   }, [activeDocumentTabIdRef, generalImage, openImageInDocumentTab]);
 
   const openGeneralImageCollectionLearningSource = useCallback(async (request: import('@/lib/automation/generalImage/collection/collectionLearningTypes').CollectionLearningSourceRequest, signal: AbortSignal) => {
+    if (!__AGENTIC_PROVIDERS__) return { status: 'not-opened' as const, reason: 'source-unavailable' as const };
     if (repairOpenBusyRef.current) return { status: 'not-opened' as const, reason: 'busy' as const };
     repairOpenBusyRef.current = true;
     try {
@@ -5595,6 +5597,7 @@ export function CanvasView() {
   }, [activeDocumentTabIdRef, generalImage, openImageInDocumentTab]);
 
   const openGeneralImageCollectionIndividualSource = useCallback(async (request: import('@/lib/automation/generalImage/collection/collectionIndividualEditTypes').CollectionIndividualSourceRequest, signal: AbortSignal) => {
+    if (!__AGENTIC_PROVIDERS__) return { status: 'not-opened' as const, reason: 'source-unavailable' as const };
     if (repairOpenBusyRef.current) return { status: 'not-opened' as const, reason: 'busy' as const };
     repairOpenBusyRef.current = true;
     try {
