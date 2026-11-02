@@ -41,6 +41,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - The optional agentic build can use a paired local SAM 2.1 worker to preview point- or rectangle-prompted object masks and apply an ordinary selection with Undo. Inference runs on the Mac GPU; the existing offline selection model remains available.
 
 ### Fixed
+- Image task status shows a selected critique once when the current summary repeats it, while retaining distinct blockers and earlier-direction labels.
 - Standalone builds omit collection source-opening helpers whose controls are available only in the agentic build, reducing optional download size while preserving ordinary Library opening.
 - Multi-image intake gives each image its own source and invocation records, including shared-reference bindings, so valid sets are not rejected as aliased input.
 - Collection reference registration and Resume retain exact admission projections without accepting extra fields or changing the original grant.
