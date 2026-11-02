@@ -27,8 +27,8 @@ describe('actual one-off image-service expert review', () => {
   });
   it('refuses generation before spending when its full expert ceiling cannot fit', async () => {
     const { worker, controller, input } = fixture();
-    vi.mocked(worker.propose).mockImplementationOnce(async request => { const turn = generalImageTestTurn(request, { kind: 'image-edit', prompt: 'A bounded edit', sourceAssetId: 'source', maskAssetId: null, explanation: 'Generate one result' }); return { ...turn, receipt: { ...turn.receipt, reservedMicros: GENERAL_IMAGE_TEST_POLICY.repair.maxCostMicrosPerCall } }; });
-    await controller.start({ ...input, maxModelCostMicros: GENERAL_IMAGE_TEST_POLICY.repair.maxCostMicrosPerCall + GENERAL_IMAGE_TEST_POLICY['expert-critic'].maxCostMicrosPerCall - 1 });
+    vi.mocked(worker.propose).mockImplementationOnce(async request => { const turn = generalImageTestTurn(request, { kind: 'image-edit', prompt: 'A bounded edit', sourceAssetId: 'source', maskAssetId: null, explanation: 'Generate one result' }); return { ...turn, receipt: { ...turn.receipt, reservedMicros: GENERAL_IMAGE_TEST_POLICY[request.routing.route].maxCostMicrosPerCall } }; });
+    await controller.start({ ...input, maxModelCostMicros: GENERAL_IMAGE_TEST_POLICY.routine.maxCostMicrosPerCall + GENERAL_IMAGE_TEST_POLICY['expert-critic'].maxCostMicrosPerCall - 1 });
     expect(worker.imageEdit).not.toHaveBeenCalled(); expect(controller.getSnapshot()).toMatchObject({ phase: 'partial', summary: COPY.unavailable, imageCostMicros: 0 });
     expect(vi.mocked(worker.propose).mock.calls.filter(([request]) => request.role === 'critic')).toHaveLength(0);
     controller.dispose();

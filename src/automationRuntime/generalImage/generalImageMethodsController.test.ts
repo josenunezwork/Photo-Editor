@@ -71,7 +71,7 @@ describe('method controller integration', () => {
     expect(saved).not.toBeNull();
     expect(view.latestTrial?.summary).toBe('Warmer');
     expect(view.learningObservations?.[0]).toMatchObject({ reviewBasis: 'expert', reason: 'accepted', outcome: 'tested-here' });
-    expect(vi.mocked(first.worker.propose).mock.calls.map(call => call[0].routing.route)).toEqual(['repair', 'repair', 'expert-critic']);
+    expect(vi.mocked(first.worker.propose).mock.calls.map(call => call[0].routing.route)).toEqual(['routine', 'repair', 'expert-critic']);
     expect(vi.mocked(first.worker.experiment).mock.calls[0]![0].method).toMatchObject({ contentDigest: view.contentDigest, definition });
     const second = fixture([{ kind: 'method-use', methodId: view.methodId, contentDigest: view.contentDigest, invocation, requirementIds: ['req-1'] }, accept]);
     await second.controller.start({ ...input, selectedMethods: [saved!], selectedMethodLearning: [{ methodId: saved!.methodId, contentDigest: saved!.contentDigest, observations: view.learningObservations! }] });
@@ -110,7 +110,7 @@ describe('method controller integration', () => {
     const plan: GeneralImageProposal = { kind: 'plan', requirements: ['Warm the photo', 'Preserve the highlights'], summary: 'Warm with preservation.' };
     const method: GeneralImageProposal = { ...create, requirementIds: ['req-1', 'req-2'] };
     const partial: GeneralImageProposal = { kind: 'critique', verdict: 'accept', summary: 'Warm but highlights changed.', issues: [], metRequirementIds: ['req-1'], unmetRequirementIds: ['req-2'] };
-    const { controller } = fixture([plan, method, partial]);
+    const { controller } = fixture([plan, { kind: 'method-request', purpose: 'Develop the requested reusable warmth method', repairMethodId: null }, method, partial]);
     await controller.start({ ...input, requireInitialPlan: true });
     const entry = controller.getSnapshot().methods![0]!;
     expect(await controller.exportMethod!(entry.methodId, entry.contentDigest)).toBeNull();
@@ -187,7 +187,7 @@ describe('method controller integration', () => {
     vi.mocked(worker.propose).mockImplementation(async request => {
       if (request.role === 'critic') return response(request, { kind: 'critique', verdict: 'revise', summary: 'Needs work.', issues: [], unmetRequirementIds: ['req-1'] });
       planners += 1;
-      if (planners === 1) return response(request, { kind: 'plan', requirements: ['Warm the photo'], summary: 'Plan.' });
+      if (planners === 1) return response(request, { kind: 'plan', requirements: ['Warm the photo'], methodRequirements: [{ kind: 'method-tested', visualRequirementIndexes: [0] }], summary: 'Plan.' });
       if (planners === 2) return response(request, { kind: 'method-create', definition: parameterized, invocation: invocations[0]!, parentDigest: null, requirementIds: ['req-1'] });
       const method = request.methods![0]!;
       return response(request, { kind: 'method-use', methodId: method.methodId, contentDigest: method.contentDigest, invocation: invocations[planners - 2]!, requirementIds: ['req-1'] });
@@ -243,7 +243,7 @@ describe('method controller integration', () => {
     let calls = 0;
     vi.mocked(worker.propose).mockImplementation(request => {
       calls += 1;
-      if (calls === 1) return Promise.resolve(response(request, { kind: 'plan', requirements: ['Warm the photo'], summary: 'Warm.' }));
+      if (calls === 1) return Promise.resolve(response(request, { kind: 'plan', requirements: ['Warm the photo'], methodRequirements: [{ kind: 'method-tested', visualRequirementIndexes: [0] }], summary: 'Warm.' }));
       return new Promise(resolve => { resolveMethod = resolve; });
     });
     const started = controller.start({ ...input, maxModelCostMicros: 101 });
@@ -398,7 +398,7 @@ describe('method controller integration', () => {
     const finish: GeneralImageProposal = { kind: 'finish', outcome: 'partial', summary: 'Could not finish.', unmet: ['Subject'] };
     const { controller, worker } = fixture([create, reject, finish]);
     await controller.start(input);
-    expect(vi.mocked(worker.propose).mock.calls.map(call => call[0].routing.route)).toEqual(['repair', 'repair', 'expert-critic', 'repair']);
+    expect(vi.mocked(worker.propose).mock.calls.map(call => call[0].routing.route)).toEqual(['routine', 'repair', 'expert-critic', 'repair']);
     expect(controller.getSnapshot().methods?.[0]).toMatchObject({ status: 'failed-here' });
   });
   it('marks a no-change method trial failed without visual sharing', async () => {
@@ -411,7 +411,7 @@ describe('method controller integration', () => {
   });
 
   it('caps expert calls across method versions including malformed-response repairs', async () => {
-    const plan: GeneralImageProposal = { kind: 'plan', requirements: ['Warm the photo'], summary: 'Warm.' };
+    const plan: GeneralImageProposal = { kind: 'plan', requirements: ['Warm the photo'], methodRequirements: [{ kind: 'method-tested', visualRequirementIndexes: [0] }], summary: 'Warm.' };
     const creates: GeneralImageProposal[] = [0, 1, 2].map(index => ({ kind: 'method-create', definition: { ...definition, name: `Version ${index}` }, invocation, parentDigest: null, requirementIds: ['req-1'] }));
     const { controller, worker } = fixture([]);
     let planners = 0, critics = 0, candidates = 0;
@@ -448,7 +448,7 @@ describe('method controller integration', () => {
     const uncertain: GeneralImageProposal = { kind: 'critique', verdict: 'uncertain', uncertainReason: 'ambiguous-result', summary: 'Unclear', issues: [] };
     const { controller, worker } = fixture([create, uncertain, uncertain]);
     await controller.start(input);
-    expect(vi.mocked(worker.propose).mock.calls.map(call => call[0].routing.route)).toEqual(['repair', 'repair', 'expert-critic']);
+    expect(vi.mocked(worker.propose).mock.calls.map(call => call[0].routing.route)).toEqual(['routine', 'repair', 'expert-critic']);
     expect(controller.getSnapshot()).toMatchObject({ phase: 'ready', methods: [{ status: 'unreviewed' }] });
     const view = controller.getSnapshot().methods![0]!;
     expect(await controller.exportMethod!(view.methodId, view.contentDigest)).toBeNull();
