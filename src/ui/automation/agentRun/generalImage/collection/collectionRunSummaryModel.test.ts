@@ -4,6 +4,14 @@ import { collectionRunSummary } from './collectionRunSummaryModel';
 import { summarySnapshot } from './collectionRunSummaryModel.fixture';
 
 describe('collection aggregate run summary', () => {
+  it('keeps complete as a lifecycle fact when settled processing still has repair and unresolved entries', () => {
+    const base = summarySnapshot();
+    const snapshot = { ...base, counts: { ...base.counts, total: 9, images: 9, unsupported: 0, duplicates: 0,
+      ready: 7, needsRepair: 1, unresolved: 1, unattempted: 0, active: 0, written: 7, awaitingDelivery: 0, deliveryUncertain: 0, handoffRequested: 0 } };
+    const summary = collectionRunSummary({ snapshot, phase: 'complete', pauseReason: null, readOnly: false });
+    expect(summary.status).toBe('complete');
+    expect(summary.outcome).toMatchObject({ executionSettled: true, visualQualification: { ready: 7, total: 9, allQualified: false }, deliveryConfirmed: false });
+  });
   it('keeps verified results, exceptions and delivery facts separate without claiming all 500 succeeded', () => {
     const snapshot = summarySnapshot();
     const summary = collectionRunSummary({ snapshot, phase: 'running', pauseReason: null, readOnly: false });

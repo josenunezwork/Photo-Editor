@@ -1,5 +1,6 @@
 import type { GeneralImageCollectionPauseReason, GeneralImageCollectionView } from '@/automationRuntime/generalImage/generalImageCollectionController';
 import type { GeneralImageCollectionSnapshot } from '@/lib/automation/generalImage/collection/collectionStoreTypes';
+import { collectionOutcomeSummary } from '@/lib/automation/generalImage/collection/collectionOutcomeSummary';
 
 export type CollectionRunSummarySnapshot = Pick<GeneralImageCollectionSnapshot, 'counts' | 'stopped' | 'heldBudget' | 'remainingBudget'> & Readonly<{
   manifest: Pick<GeneralImageCollectionSnapshot['manifest'], 'budgets' | 'routingPolicy' | 'canaryPolicy' | 'numericRepair' | 'imageService'>;
@@ -17,8 +18,11 @@ export function collectionRunSummary({ snapshot, phase, pauseReason, readOnly }:
   const status = readOnly ? 'history' as const : snapshot.stopped ? 'stopped' as const : phase ?? 'idle';
   return {
     status,
+    outcome: collectionOutcomeSummary(counts),
     pauseReason: !readOnly && !snapshot.stopped && phase === 'paused' ? pauseReason : null,
     imageEntries: counts.images,
+    unsupported: counts.unsupported,
+    duplicates: counts.duplicates,
     verified: counts.ready,
     active: status === 'history' || status === 'stopped' || status === 'complete' ? null : counts.active,
     unattempted: counts.unattempted,

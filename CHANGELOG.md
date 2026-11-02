@@ -15,6 +15,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 ## [Unreleased]
 
 ### Added
+- Collection progress separates settled processing, requirement-verified results and confirmed file delivery, retaining repair, unresolved, unsupported and unattempted entries in the original census.
 - Unqualified implementation: image tasks can stage several ordered editable adjustments on the original source or an accepted working result, retaining the exact permitted edit area and one Keep/Undo transaction.
 - Unqualified implementation: accepted worker results can become the input to a later image-service edit in the same task, with independent original-pixel and current-result preservation checks.
 - Unqualified implementation: reusable source methods can prepare named groups of SAM objects and reuse exact same-task support without charging another segmentation operation.
