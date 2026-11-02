@@ -67,6 +67,22 @@ beforeEach(() => { useEditorStore.getState().setDocument(null); useEditorStore.s
 afterEach(() => { vi.restoreAllMocks(); });
 
 describe('checked editable native adjustment staging', () => {
+  it('refuses history replay on a different resource host before writing retained resources', async () => {
+    const h = harness(), signal = new AbortController().signal, capture = await h.port.capture(signal);
+    if (!capture) throw new Error('Missing capture.');
+    h.render(nativeResult);
+    const staged = await h.port.stageNativeAdjustmentStep!({ binding: capture.binding, source: capture.asset,
+      step: { base: 'ORIGINAL', operations: [{ ...tone, kind: 'masked-adjustment', regionId: 'region' }] },
+      regions: [await region(capture.asset)], protectionMask: null, base: null, signal });
+    expect(staged).not.toBeNull();
+    expect(await h.port.publishComposition!({ stagedId: staged!.stagedId, signal })).toMatchObject({ status: 'published' });
+    const published = useEditorStore.getState().document, disposeCount = h.bridge.disposeLayer.mock.calls.length;
+    useEditorStore.setState({ resourceBridge: { ...h.bridge } as unknown as LayerResourceBridge });
+    expect(() => useEditorStore.getState().undo()).toThrow('resource host changed');
+    expect(h.bridge.disposeLayer).toHaveBeenCalledTimes(disposeCount); expect(useEditorStore.getState().document).toBe(published);
+    useEditorStore.setState({ resourceBridge: h.bridge as unknown as LayerResourceBridge });
+    useEditorStore.getState().undo(); expect(useEditorStore.getState().document?.layers).toEqual(h.document.layers);
+  });
   it('stages four real ORIGINAL adjustment layers in order and publishes one reversible history command', async () => {
     const h = harness(), signal = new AbortController().signal, capture = await h.port.capture(signal);
     if (!capture) throw new Error('Missing capture.');

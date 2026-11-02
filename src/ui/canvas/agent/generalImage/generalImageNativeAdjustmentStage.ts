@@ -12,21 +12,15 @@ import { estimateDocumentRetainedBytes } from '@/lib/document/documentTabs';
 import { readPixelOnlyDocumentOutput } from '@/lib/pixelOutput';
 import { sanitizeFileName } from '@/lib/project/projectFileKinds';
 import { addLayer, type Document } from '@/model/Document';
-import { createAdjustmentLayer, createRasterLayer, type Layer } from '@/model/Layer';
+import { createAdjustmentLayer, createRasterLayer } from '@/model/Layer';
 import type { AdjustmentParamValue } from '@/model/AdjustmentNode';
 import type { LayerResourceBridge } from '@/state/editorStore';
+import { createNativeStagePlan, countNativeStageRetainedBytes } from './generalImageNativeStagePlan';
+import { createPreparedNativeStage, type PreparedNativeStage } from './generalImageNativeStage';
+import type { NativeStageMaskResource, NativeStageAddedLayer } from './generalImageNativeStageTypes';
 
-/** Retained immutable encodings are shared by reference; upload coverage is transient and never becomes history authority. */
-export interface NativeAdjustmentMaskResource {
-  readonly retained: readonly Readonly<{ key: object; bytes: number }>[];
-  readonly readCoverage: () => Float32Array | null;
-}
-export interface GeneralImageNativeAdjustmentLayer {
-  readonly layer: Layer;
-  readonly pixels: Uint8Array | null;
-  readonly mask: Float32Array | null;
-  readonly maskResource?: NativeAdjustmentMaskResource;
-}
+export type NativeAdjustmentMaskResource = NativeStageMaskResource;
+export type GeneralImageNativeAdjustmentLayer = Omit<NativeStageAddedLayer, 'kind'>;
 export interface NativeAdjustmentStageContext {
   readonly target: Document;
   readonly compositor: Compositor;
@@ -36,9 +30,10 @@ export interface NativeAdjustmentStageContext {
   readonly reserve: (bytes: number) => boolean;
   readonly refund: (bytes: number) => void;
   readonly install: (layers: readonly GeneralImageNativeAdjustmentLayer[]) => boolean;
-  readonly release: (layers: readonly GeneralImageNativeAdjustmentLayer[]) => void;
+  readonly release: (layers: readonly GeneralImageNativeAdjustmentLayer[], prepared?: PreparedNativeStage) => void;
 }
 export interface NativeAdjustmentStage {
+  readonly prepared: PreparedNativeStage;
   readonly document: Document;
   readonly step: GeneralImageNativeAdjustmentStep;
   readonly layers: readonly GeneralImageNativeAdjustmentLayer[];
@@ -54,14 +49,9 @@ export interface NativeAdjustmentStage {
 }
 
 export function nativeAdjustmentRetainedLayerBytes(layers: readonly GeneralImageNativeAdjustmentLayer[]): number {
-  const buffers = new Set<ArrayBufferLike>(), resources = new Set<object>();
-  let bytes = 0;
-  for (const item of layers) {
-    for (const buffer of [item.pixels, item.mask]) if (buffer && !buffers.has(buffer.buffer)) { buffers.add(buffer.buffer); bytes += buffer.buffer.byteLength; }
-    for (const retained of item.maskResource?.retained ?? []) if (!resources.has(retained.key)) { resources.add(retained.key); bytes += retained.bytes; }
-  }
-  return bytes;
+  return countNativeStageRetainedBytes(layers.map(layer => ({ ...layer, kind: 'added' as const })));
 }
+
 function equalBytes(left: Uint8Array, right: Uint8Array): boolean {
   return left.length === right.length && left.every((value, index) => value === right[index]);
 }
@@ -169,6 +159,7 @@ export async function stageGeneralImageNativeAdjustment(input: GeneralImageNativ
   const allocationBytes = source.rgbaBase64.length * 2 + baseEncoding + previewEncoding + retainedBytes + gpuBytes + temporaryBytes;
   if (!Number.isSafeInteger(allocationBytes) || allocationBytes <= 0 || !context.reserve(allocationBytes)) return null;
   let installationAttempted = false, retained = false;
+  let prepared: PreparedNativeStage | undefined;
   try {
     const originalPixels = decodeGeneralImagePixels(source), allowed = permission ? decodeGeneralImagePixels(permission) : null;
     if (!originalPixels || permission && !allowed || !live()) return null;
@@ -198,16 +189,18 @@ export async function stageGeneralImageNativeAdjustment(input: GeneralImageNativ
     const admission = admitPredictedDocumentByteGrowth({ beforeDocument: context.target, predictedAfterRetainedBytes: estimateDocumentRetainedBytes(draft), historyBytes: context.historyBytes, additionalCommandHistoryBytes: nativeAdjustmentRetainedLayerBytes(layers) });
     if (!admission.admitted || !live()) return null;
     if (step.base === 'CURRENT' && (!base || !consumeGeneralImageNativeAdjustmentBaseWitness(base))) return null;
+    const plan = createNativeStagePlan(context.target, draft, layers.map(layer => ({ ...layer, kind: 'added' as const })), step.base === 'CURRENT');
+    if (!plan) return null;
+    prepared = createPreparedNativeStage(plan, context.bridge, { isCurrent: context.isCurrent, isPreviewIdAvailable: id => context.compositor.captureLayerResourceWitness(id, width, height) === null, reserve: bytes => bytes <= allocationBytes, refund: () => undefined, installAdded: context.install });
     installationAttempted = true;
-    const installed = context.install(layers);
-    if (!installed || !live()) return null;
-    const raw = readPixelOnlyDocumentOutput('general-image-capture', draft, document => context.compositor.readCompositePixelsSrgb(document));
+    if (!prepared.prepare() || !live()) return null;
+    const raw = readPixelOnlyDocumentOutput('general-image-capture', plan.renderDocument, document => context.compositor.readCompositePixelsSrgb(document));
     if (raw.width !== width || raw.height !== height || !preservation(originalPixels, basePixels, raw.data, allowed, width, height, resources) || !live()) return null;
     const encoded = encodeGeneralImagePixels(width, height, raw.data);
     if (!encoded || !live()) return null;
     retained = true;
-    return Object.freeze({ document: draft, step, layers: Object.freeze(layers), pixels: Object.freeze(encoded), allocationBytes, source, sourceSha256,
+    return Object.freeze({ prepared, document: draft, step, layers: Object.freeze(layers), pixels: Object.freeze(encoded), allocationBytes, source, sourceSha256,
       taskId: step.base === 'CURRENT' ? base!.attestation.taskId : regions[0]!.taskId, intentEpoch: step.base === 'CURRENT' ? base!.attestation.intentEpoch : regions[0]!.intentEpoch,
       regionIds: Object.freeze(regions.map(region => region!.id)), regionMaskDigests: Object.freeze(regions.map(region => region!.maskSha256)), publicationForm: step.base === 'CURRENT' ? 'replacement' : 'overlay' });
-  } finally { if (!retained) { if (installationAttempted) context.release(layers); context.refund(allocationBytes); } }
+  } finally { if (!retained) { if (installationAttempted) context.release(layers, prepared); context.refund(allocationBytes); } }
 }

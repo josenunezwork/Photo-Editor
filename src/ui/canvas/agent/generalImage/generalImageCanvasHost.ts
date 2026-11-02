@@ -18,6 +18,7 @@ import type { AdjustmentParamValue } from '@/model/AdjustmentNode';
 import { renderTextToPixels } from '@/lib/text/text';
 import { commandPublishedForDocument, commandPublishedForWitness, useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
 
+import type { PreparedNativeStage } from './generalImageNativeStage';
 import { stageGeneralImageNativeAdjustment, nativeAdjustmentRetainedLayerBytes, type GeneralImageNativeAdjustmentLayer, type NativeAdjustmentMaskResource } from './generalImageNativeAdjustmentStage';
 import type { GeneralImageNativeAdjustmentStageInput, GeneralImageNativeAdjustmentStep } from '@/lib/automation/generalImage/nativeAdjustmentStepTypes';
 import { generalImageBindingMatches, generalImageDimensionsAreAdmissible, generalImageOverlayPixelsAreSparse, generalImagePixelsAreAdmissible, generalImageSignalIsLive } from './generalImageCanvasSafety';
@@ -48,6 +49,7 @@ type StagedComposition = Readonly<{
   document: Document;
   plan: GeneralImageCompositionPlan | null;
   nativeStep?: GeneralImageNativeAdjustmentStep;
+  prepared?: PreparedNativeStage;
   publicationForm?: 'overlay' | 'replacement';
   source: GeneralImageAsset;
   taskId: string;
@@ -60,6 +62,16 @@ type StagedComposition = Readonly<{
   pixels: GeneralImagePixels;
   allocationBytes: number;
 }>;
+
+function preparedNativeHistoryCallbacks(prepared: PreparedNativeStage, bridge: LayerResourceBridge) {
+  const currentBridge = () => {
+    if (useEditorStore.getState().resourceBridge !== bridge) throw new Error('Native stage history resource host changed.');
+  };
+  return {
+    redo: () => { currentBridge(); prepared.redoResources(); }, undo: () => { currentBridge(); prepared.undoResources(); },
+    options: { disposeRetainedSnapshots: () => prepared.retire() },
+  };
+}
 
 /** Staging is bounded independently of task assets: previews and temporary GPU resources are never project data. */
 const MAX_STAGED_COMPOSITIONS = 2;
@@ -194,13 +206,10 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
   const captures = new WeakMap<object, SourceRecord>();
   const stagedCompositions = new Map<string, StagedComposition>();
   const pendingReleases = new Map<string, Set<string>>();
-  const nativeOrphans = new Map<object, Readonly<{ bridge: LayerResourceBridge; layers: readonly CompositionLayer[]; bytes: number }>>();
+  const nativeOrphans = new Map<object, Readonly<{ cleanup: () => boolean; bytes: number }>>();
   const retryNativeOrphans = () => {
     for (const [key, orphan] of nativeOrphans) {
-      const remaining: CompositionLayer[] = [];
-      for (const item of orphan.layers) { try { orphan.bridge.disposeLayer(item.layer.id); } catch { remaining.push(item); } }
-      if (remaining.length) nativeOrphans.set(key, { ...orphan, layers: remaining });
-      else { nativeOrphans.delete(key); stagedCompositionBytes = Math.max(0, stagedCompositionBytes - orphan.bytes); }
+      if (orphan.cleanup()) { nativeOrphans.delete(key); stagedCompositionBytes = Math.max(0, stagedCompositionBytes - orphan.bytes); }
     }
   };
   const forgetStagedComposition = (stagedId: string): StagedComposition | null => {
@@ -356,6 +365,8 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
       return false;
     } finally { for (const mask of coverage.values()) mask.fill(0); }
   };
+  const compositionInstallerFor = (bridge: LayerResourceBridge) =>
+    (layers: readonly CompositionLayer[]) => installCompositionResources(bridge, layers);
   const releaseCompositionResources = (bridge: LayerResourceBridge, layers: readonly CompositionLayer[]): void => {
     for (const item of [...layers].reverse()) {
       try { bridge.disposeLayer(item.layer.id); } catch { /* Release cannot repair a lost canvas host. */ }
@@ -364,6 +375,11 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
   const releaseStagedInsideGate = (stagedId: string): boolean => {
     const staged = stagedCompositions.get(stagedId);
     if (!staged) return true;
+    if (staged.prepared) {
+      if (!staged.prepared.releasePreview()) return false;
+      try { staged.prepared.retire(); } catch { return false; }
+      forgetStagedComposition(stagedId); return true;
+    }
     const pending = pendingReleases.get(stagedId) ?? new Set(staged.layers.map(item => item.layer.id));
     pendingReleases.set(stagedId, pending);
     for (const item of [...staged.layers].reverse()) {
@@ -645,10 +661,17 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
         retryNativeOrphans();
         const orphanKey = Object.freeze({}); let reservedBytes = 0;
         const refund = (bytes: number) => { if (!nativeOrphans.has(orphanKey)) stagedCompositionBytes = Math.max(0, stagedCompositionBytes - bytes); };
-        const releaseNative = (layers: readonly CompositionLayer[]) => {
-          const remaining: CompositionLayer[] = [];
-          for (const item of [...layers].reverse()) { try { bridge.disposeLayer(item.layer.id); } catch { remaining.push(item); } }
-          if (remaining.length) nativeOrphans.set(orphanKey, { bridge, layers: remaining, bytes: reservedBytes });
+        const releaseNative = (layers: readonly CompositionLayer[], prepared?: PreparedNativeStage) => {
+          const remaining = new Set(layers.map(item => item.layer.id));
+          const cleanup = () => {
+            if (prepared) {
+              if (!prepared.releasePreview()) return false;
+              try { prepared.retire(); return true; } catch { return false; }
+            }
+            for (const id of [...remaining]) { try { bridge.disposeLayer(id); remaining.delete(id); } catch { /* Retain failed native allocations until cleanup succeeds. */ } }
+            return remaining.size === 0;
+          };
+          if (!cleanup()) nativeOrphans.set(orphanKey, { cleanup, bytes: reservedBytes });
           else nativeOrphans.delete(orphanKey);
         };
         const native = await stageGeneralImageNativeAdjustment(input, { target, compositor, bridge, historyBytes: state.history.estimatedMemoryBytes,
@@ -657,7 +680,7 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
             if (stagedCompositions.size + nativeOrphans.size >= MAX_STAGED_COMPOSITIONS || bytes > MAX_STAGED_COMPOSITION_BYTES - stagedCompositionBytes) return false;
             reservedBytes = bytes; stagedCompositionBytes += bytes; return true;
           }, refund,
-          install: layers => installCompositionResources(bridge, layers), release: releaseNative,
+          install: compositionInstallerFor(bridge), release: releaseNative,
         });
         if (!native) return null;
         try {
@@ -668,7 +691,7 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
           stagedCompositions.set(stagedId, Object.freeze({ ...native, binding: input.binding, capture, compositor, bridge, plan: null, nativeStep: native.step,
             witnesses: witnesses as readonly NonNullable<ReturnType<Compositor['captureLayerResourceWitness']>>[] }));
           return Object.freeze({ stagedId, pixels: native.pixels, step: native.step });
-        } catch { releaseNative(native.layers); refund(native.allocationBytes); return null; }
+        } catch { releaseNative(native.layers, native.prepared); refund(native.allocationBytes); return null; }
       }, { signal: input.signal }).catch(() => null);
     },
     publishComposition: async ({ stagedId, signal }: Parameters<NonNullable<GeneralImageCanvasPort['publishComposition']>>[0]): Promise<GeneralImagePublication> => {
@@ -691,17 +714,22 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
           return Object.freeze({ status: 'stale' as const });
         }
         const historyBefore = current.history;
-        const retainedLayers = staged.layers, retainedBridge = staged.bridge;
-        const redo = () => {
+        const retainedLayers = staged.layers, retainedBridge = staged.bridge, prepared = staged.prepared;
+        const preparedCallbacks = prepared ? preparedNativeHistoryCallbacks(prepared, retainedBridge) : null;
+        const redo = preparedCallbacks?.redo ?? (() => {
           const bridge = useEditorStore.getState().resourceBridge;
           if (!bridge || !installCompositionResources(bridge, retainedLayers)) throw new Error('Native composition resources could not be restored.');
-        };
-        const undo = () => releaseCompositionResources(useEditorStore.getState().resourceBridge ?? retainedBridge, retainedLayers);
+        });
+        const undo = preparedCallbacks?.undo ?? (() => {
+          releaseCompositionResources(useEditorStore.getState().resourceBridge ?? retainedBridge, retainedLayers);
+        });
         let attempted = false;
         try {
+          prepared?.publishResources();
           attempted = true;
           const witness = useEditorStore.getState().commitCompletedDocumentResourceCommand(
-            'Keep native composition', target, staged.document, redo, undo, undefined, compositionLayerBytes(staged.layers),
+            'Keep native composition', target, staged.document, redo, undo, undefined, prepared?.retainedBytes ?? compositionLayerBytes(staged.layers),
+            preparedCallbacks?.options,
           );
           const published = useEditorStore.getState();
           const command = commandPublishedForWitness(witness);
@@ -714,18 +742,27 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
             && environment.compositor() === staged.compositor && environment.generation() === staged.capture.generation
             && sourceResourcesMatch(staged.capture, target) && staged.witnesses.every(item => staged.compositor.layerResourceWitnessMatches(item))) {
             const sourceKey = sourceKeyFor(published, staged.compositor, environment.generation());
+            if (prepared && !prepared.transferToHistory()) nativeOrphans.set(prepared, { cleanup: () => prepared.releasePreview(), bytes: staged.allocationBytes });
+            const heldCleanup = prepared && nativeOrphans.has(prepared);
             forgetStagedComposition(stagedId);
+            if (heldCleanup) stagedCompositionBytes += staged.allocationBytes;
             if (!sourceKey) return Object.freeze({ status: 'uncertain' as const });
             return Object.freeze({ status: 'published' as const, historyEntryId: `general-image-composition-${stagedId}`, layerId: staged.layers[staged.layers.length - 1]!.layer.id, form: staged.publicationForm ?? (staged.plan?.kind === 'layer-transform' ? 'replacement' as const : 'overlay' as const), binding: staged.binding, sourceKey });
           }
           if (published.document?.layers.some(layer => staged.layers.some(item => item.layer.id === layer.id)) || (command !== null && published.history.undoStack.includes(command))) {
+            if (prepared && !prepared.transferToHistory()) nativeOrphans.set(prepared, { cleanup: () => prepared.releasePreview(), bytes: staged.allocationBytes });
+            const heldCleanup = prepared && nativeOrphans.has(prepared);
             forgetStagedComposition(stagedId);
+            if (heldCleanup) stagedCompositionBytes += staged.allocationBytes;
             return Object.freeze({ status: 'uncertain' as const });
           }
         } catch {
           const live = useEditorStore.getState();
-          if (attempted || live.document?.layers.some(layer => staged.layers.some(item => item.layer.id === layer.id))) {
+          if (attempted || prepared && !prepared.verifyBefore() || live.document?.layers.some(layer => staged.layers.some(item => item.layer.id === layer.id))) {
+            if (prepared && !prepared.transferToHistory()) nativeOrphans.set(prepared, { cleanup: () => prepared.releasePreview(), bytes: staged.allocationBytes });
+            const heldCleanup = prepared && nativeOrphans.has(prepared);
             forgetStagedComposition(stagedId);
+            if (heldCleanup) stagedCompositionBytes += staged.allocationBytes;
             return Object.freeze({ status: 'uncertain' as const });
           }
         }
