@@ -6,7 +6,7 @@ import type { GeneralImageQualityReviewContext } from '@/lib/automation/generalI
 import { createGeneralImagePreview, createGeneralImagePreviewCrop, measureGeneralImageCandidate, decodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { GENERAL_IMAGE_LIMITS, type GeneralImageAsset, type GeneralImageModelRequest, type GeneralImagePixels, type GeneralImagePreview } from '@/lib/automation/generalImage/types';
 
-export interface VerifiedContinuationReview { readonly kind: 'accepted-current' | 'reviewed-repair'; readonly assetId: 'working-parent'; readonly width: number; readonly height: number; readonly parentPixelDigest: string; readonly contextDigest: string }
+export interface VerifiedContinuationReview { readonly kind: 'accepted-current' | 'reviewed-repair' | 'reviewed-local-integration'; readonly assetId: 'working-parent'; readonly width: number; readonly height: number; readonly parentPixelDigest: string; readonly contextDigest: string }
 export interface VerifiedWorkingInputParent { readonly pixels: GeneralImagePixels; readonly binding: Readonly<{ taskId: string; intentEpoch: number; childOutputId: string; parentOutputId: string; kind: VerifiedContinuationReview['kind']; scopeDigest: string; sourceSha256: string; protectionMaskSha256: string | null; parentPixelDigest: string }> }
 interface ReviewProperty { readonly value: unknown; readonly enumerable: boolean }
 interface VerifiedContinuationRecord { readonly context: VerifiedContinuationReview; readonly snapshot: ReadonlyMap<PropertyKey, ReviewProperty> }
