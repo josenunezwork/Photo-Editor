@@ -92,6 +92,16 @@ generic Python references remain ineligible. Reuse existing ORIGINAL–parent–
 review and matched inspection handling, including original-parent resolution.
 No output schema change or prior-verdict disclosure to critic is needed.
 
+The existing continuation binding's `parentOutputId` normally identifies a
+registered input parent. For privately issued original-baseline local integration
+only, reserved review marker `source` denotes the immutable admitted source.
+Actual output ancestry remains `parentOutputId: null`; the marker creates no
+registered output, acceptance or edit authority. Generic Python and ordinary
+image output cannot obtain this private association by supplying the marker.
+Docker receives no duplicate source asset. Critic review still serializes parent
+pixels and adds a bounded reference preview; conservative admission charges both
+parent and candidate against existing limits, including for this source case.
+
 Image-service-derived results retain direct expert `generative-review` policy
 even when the final operation is Python. Required review availability and cost
 must preflight before local dispatch. Failed parent association leaves the result
@@ -137,5 +147,25 @@ established by unit checks. Root separately schedules a real composed experiment
 
 ## Status
 
-Implementation pending. Salsbury external-runner success motivates the slice but
-does not prove execution through the editor or reusable-method qualification.
+Implementation is integrated but not yet qualified as a combined artifact.
+Host eligibility keeps inert saved-method catalogs and learning context available;
+active incompatible method/proof/invocation paths remain excluded. Initial
+presence-only restrictions found by independent review were corrected.
+
+Measured host closure cost is nine residual ports for `localRepairParent` and
+34 for the local dispatch branch. The latter remains beside its existing task
+accounting, currentness and candidate-retirement lifecycle; extracting it would
+export those coupled capabilities. Helpers share activation and parent capture
+rather than create parallel registries. This controller is not one of ADR0068's
+seven designated files; this note records the seam cost without adding a new
+exception to that ADR. Final bundle and independent execution review are pending.
+
+Planner guidance separately clarifies that requirements express user-requested
+outcomes/protections; model-chosen examples belong in the plan or generation
+prompt unless requested or adopted by the user. The external Salsbury experiment
+had promoted creative materials into its critic goal; that is distinct from
+proof of product plan drift. This guidance changes no schema or admitted criteria
+and reinterprets no historical verdict.
+
+Salsbury external-runner success motivates the slice but does not prove execution
+through the editor or reusable-method qualification.
