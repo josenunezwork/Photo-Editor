@@ -1,3 +1,4 @@
+import { parseFiniteQualityRetention, finiteQualityRetentionBytes, GENERAL_IMAGE_FINITE_QUALITY_MAX_BYTES } from '@/lib/automation/generalImage/finiteQualityStorage';
 import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
 import { isExactDataRecord } from '@/lib/automation/guards';
 import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/exactData';
@@ -168,7 +169,7 @@ const itemKeys = ['memberId', 'name', 'revision', 'executionState', 'deliverySta
 function parseItem(raw: unknown, header: StoredCollectionHeader, index: number): StoredCollectionItem {
   const member = header.manifest.members[index]!;
   const envelope = readExactDataRecord(raw, { required: ['id', 'storageVersion', 'data'], optional: ['repairEncoding'] });
-  const item = envelope ? readExactDataRecord(envelope.data, { required: itemKeys, optional: ['preparation', 'repair', 'reviewPreview'] }) : null;
+  const item = envelope ? readExactDataRecord(envelope.data, { required: itemKeys, optional: ['preparation', 'repair', 'reviewPreview', 'qualityEvidence', 'qualityReviewContext', 'qualityEvidenceOmission'] }) : null;
   if (!envelope || envelope.storageVersion !== 1 || !item) throw new Error('Corrupt collection item.');
   imageCollectionMetadataBytes(raw);
   const executionState = parseExecutionState(item.executionState); const deliveryState = parseDeliveryState(item.deliveryState);
@@ -186,6 +187,10 @@ function parseItem(raw: unknown, header: StoredCollectionHeader, index: number):
   }
   const terminal = terminalValue === null ? null : parseGeneralImageCollectionItemResultReceipt(terminalValue);
   const deliveryIntent = item.deliveryIntent === null ? null : parseGeneralImageCollectionDeliveryIntent(item.deliveryIntent);
+  const hasQuality = ['qualityEvidence', 'qualityReviewContext', 'qualityEvidenceOmission'].some(key => Object.hasOwn(item, key));
+  if (hasQuality && (member.kind !== 'image' || executionState !== 'ready' || !terminal?.result || typeof item.taskId !== 'string')) throw new Error('Corrupt collection quality binding.');
+  const quality = hasQuality ? parseFiniteQualityRetention(item, { taskId: item.taskId as string, sourcePixelDigest: member.kind === 'image' ? member.source.sourcePixelDigest : '', candidatePixelDigest: terminal!.result!.candidatePixelDigest, width: member.kind === 'image' ? member.source.width : 0, height: member.kind === 'image' ? member.source.height : 0, requirements: header.manifest.visualRequirements }) : {};
+  if (finiteQualityRetentionBytes(quality) > GENERAL_IMAGE_FINITE_QUALITY_MAX_BYTES) throw new Error('Corrupt collection quality capacity.');
   const preparation = Object.hasOwn(item, 'preparation') ? parseStoredCollectionPreparation(item.preparation, header.manifest, member) : null;
   // Metadata capacity bounds history cardinality; no compact outcome or uncertain write is evicted to make room.
   const attempts = readDenseDataArray(item.attempts, IMAGE_COLLECTION_METADATA_LIMIT_BYTES)?.map(parseAttempt);
@@ -263,7 +268,7 @@ function parseItem(raw: unknown, header: StoredCollectionHeader, index: number):
     sourceRequired: item.sourceRequired, attemptId: item.attemptId, taskId: item.taskId, deadlineAt: item.deadlineAt, reason: item.reason, deliveryIntent,
     active: item.active, reservedBytes: item.reservedBytes, metadataHoldBytes: item.metadataHoldBytes, budget, admission, terminal, attempts: parsedAttempts,
     deliveryHistory: parsedHistory, leaseEpoch: item.leaseEpoch, sourcePngDigest: item.sourcePngDigest as string | null, previewPngDigest: item.previewPngDigest as string | null,
-    overlayPngDigest: item.overlayPngDigest as string | null, ...(preparation ? { preparation } : {}), ...(repair ? { repair } : {}), ...(Object.hasOwn(item, 'reviewPreview') ? { reviewPreview: item.reviewPreview } : {}) };
+    overlayPngDigest: item.overlayPngDigest as string | null, ...quality, ...(preparation ? { preparation } : {}), ...(repair ? { repair } : {}), ...(Object.hasOwn(item, 'reviewPreview') ? { reviewPreview: item.reviewPreview } : {}) };
 }
 export function readStoredCollectionItems(rows: ImageCollectionRows, header: StoredCollectionHeader): readonly StoredCollectionItem[] {
   let bytes = imageCollectionMetadataBytes(headerEnvelope(header));
@@ -291,5 +296,5 @@ export function readCollectionSpool(rows: ImageCollectionRows, header: StoredCol
 export function collectionItemSnapshot(header: StoredCollectionHeader, item: StoredCollectionItem): GeneralImageCollectionItemSnapshot {
   return { member: header.manifest.members[item.index]!, memberId: item.memberId, name: item.name, revision: item.revision, executionState: item.executionState,
     deliveryState: item.deliveryState, sourceRequired: item.sourceRequired, attemptId: item.attemptId, taskId: item.taskId, deadlineAt: item.deadlineAt,
-    result: item.terminal?.result ?? null, ...(item.preparation ? { preparation: item.preparation } : {}), ...(item.repair ? { repair: item.repair } : {}), reason: item.reason, deliveryIntent: item.deliveryIntent };
+    result: item.terminal?.result ?? null, ...(item.qualityEvidence ? { qualityEvidence: item.qualityEvidence, qualityReviewContext: item.qualityReviewContext } : {}), ...(item.qualityEvidenceOmission ? { qualityEvidenceOmission: item.qualityEvidenceOmission } : {}), ...(item.preparation ? { preparation: item.preparation } : {}), ...(item.repair ? { repair: item.repair } : {}), reason: item.reason, deliveryIntent: item.deliveryIntent };
 }

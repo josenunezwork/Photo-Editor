@@ -115,3 +115,29 @@ claims, localized boxes outside admitted crops, sheet promotion, inherited defec
 classification, retained nonissues and legacy absence/negotiation. Application and
 scripts typechecks plus changed-file lint are allowed; no full suite, browser,
 provider API, image generation or native execution is required by this slice.
+
+## Finite READY history retention
+
+Collection/cohort stores retain the optional qualityEvidence/qualityReviewContext
+pair only on READY outcomes. No storage version changes, migration, reinterpretation
+of old rows, new receipt, or acceptance authority is introduced. Absent historical
+fields remain absent and weaker. Cohort reservations optionally record the actual
+host child taskId; metadata requires that durable task binding. Collection uses its
+existing durable taskId. Both compare native source/candidate hashes and dimensions
+against the existing checked ready-result identity, manifest visual requirements,
+intentEpoch zero, reviewUnitId candidate, exact view-set digest and finding coverage.
+No raw preview data or pixels are stored in these fields.
+
+The encoded diagnostic pair is capped at 48 KiB, leaving 16 KiB of the existing
+64 KiB item metadata hold for terminal bookkeeping. Serialization accounts for
+UTF8 and JSON escaping. Oversized otherwise-valid diagnostics produce the explicit
+qualityEvidenceOmission metadata-limit field while preserving accepted output
+settlement; malformed or mismatched diagnostics are refused before mutation.
+Existing 4 MiB collection metadata capacity and retained spool accounting remain
+binding and can pause future admissions when full. No capacity is widened.
+
+Generic settled-negative persistence is deliberately deferred: existing finite
+terminal records do not consistently retain an independently bound candidate hash.
+The host may return that diagnostic pair transiently, but storage does not invent
+candidate provenance or a second receipt to persist it. Stored diagnostics remain
+inert history; reconstructing live review or execution authority from them is forbidden.

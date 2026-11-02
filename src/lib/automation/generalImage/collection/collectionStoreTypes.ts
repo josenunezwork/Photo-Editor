@@ -1,3 +1,4 @@
+import type { GeneralImageFiniteQualityFields } from '@/lib/automation/generalImage/finiteQualityStorage';
 import type { GeneralImageMethodFence } from '@/lib/automation/generalImage/methodLibrary';
 import type { GeneralImageMethodPreparedReferenceCapability, GeneralImageMethodRegionPreparationSummary } from '@/lib/automation/generalImage/methodRegionPreparationTypes';
 import type { GeneralImageCollectionPreparedReference } from './collectionReferencePrepare';
@@ -36,7 +37,7 @@ export interface GeneralImageCollectionSnapshot {
   readonly heldBudget: GeneralImageCollectionBudgets; readonly remainingBudget: GeneralImageCollectionBudgets;
   readonly committedBytes: number; readonly reservedBytes: number; readonly metadataBytes: number;
 }
-export interface GeneralImageCollectionItemSnapshot {
+export interface GeneralImageCollectionItemSnapshot extends GeneralImageFiniteQualityFields {
   readonly member: GeneralImageCollectionMember; readonly memberId: string; readonly name: string; readonly revision: number;
   readonly executionState: GeneralImageCollectionExecutionState; readonly deliveryState: GeneralImageCollectionDeliveryState;
   readonly sourceRequired: boolean; readonly attemptId: string | null; readonly taskId: string | null; readonly deadlineAt: number | null;
@@ -59,7 +60,7 @@ export interface GeneralImageCollectionStageInput extends GeneralImageCollection
 export interface GeneralImageCollectionAttemptReservation extends GeneralImageCollectionItemWrite {
   readonly attemptId: string; readonly taskId: string; readonly deadlineAt: number; readonly budget: GeneralImageCollectionBudgets;
 }
-export interface GeneralImageCollectionAttemptCommit extends GeneralImageCollectionItemWrite {
+export interface GeneralImageCollectionAttemptCommit extends GeneralImageCollectionItemWrite, GeneralImageFiniteQualityFields {
   readonly receipt: GeneralImageCollectionItemResultReceipt; readonly resultPng?: Blob; readonly previewPng?: Blob | null;
   readonly preparation?: GeneralImageMethodRegionPreparationSummary; readonly preparationOverlayThumbnail?: Blob | null; readonly reason?: string;
 }

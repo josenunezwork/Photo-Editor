@@ -1,3 +1,4 @@
+import { verifyStoredCollectionQualityPage } from './collectionQualityStorage';
 /** Local collection transactions serialize lifecycle, shared pixels and conservative worker accounting. */
 import { isRecord } from '@/lib/guards';
 import { readExactDataRecord } from '@/lib/automation/core/exactData';
@@ -220,7 +221,9 @@ const referencePersistence = createCollectionReferencePersistence(internals, ref
 const execution = createCollectionExecutionPorts(internals, assertLease, read);
 const store: GeneralImageCollectionStorePort = { captureProjectTicket, withLease, create, read, list,
   async readPage(input) { if (!Number.isSafeInteger(input.offset) || input.offset < 0 || !Number.isSafeInteger(input.limit) || input.limit < 1 || input.limit > 25) throw new Error('Invalid collection page.');
-    const state = await internals.load(input.fence); return immutable(state.items.slice(input.offset, input.offset + input.limit).map(item => collectionItemSnapshot(state.header, item))); },
+    const state = await internals.load(input.fence); const items = state.items.slice(input.offset, input.offset + input.limit);
+    await verifyStoredCollectionQualityPage(state, items);
+    return immutable(items.map(item => collectionItemSnapshot(state.header, item))); },
   readReference: referenceReaders.readReference, isReferenceCurrent: referenceReaders.isReferenceCurrent, reattachReference: referencePersistence.reattachReference, recordReferenceRegistration: referencePersistence.recordReferenceRegistration,
   ...createCollectionReviewReadPorts(internals), ...execution, ...createCollectionSamplePersistence(internals, assertLease), ...createCollectionRepairPersistence(internals, assertLease), readSource: readers.readSource, isSourceCurrent: readers.isSourceCurrent, readResult: readers.readResult, isResultCurrent: readers.isResultCurrent,
   readCanary: readers.readCanary, isCanaryCurrent: readers.isCanaryCurrent, ...delivery,

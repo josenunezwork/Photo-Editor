@@ -1,3 +1,6 @@
+import { createGeneralImageQualityReviewContext } from './qualityEvidenceClient';
+import { createGeneralImagePreview, encodeGeneralImagePixels } from './pixels';
+import { GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA } from './qualityEvidenceTypes';
 import { IDBFactory, IDBObjectStore } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { sha256Blob } from '@/lib/automation/core/digest';
@@ -74,10 +77,10 @@ async function fixture(cohortId = 'cohort-1', projectId = 'project', itemCount =
   const manifest: GeneralImageCohortManifest = { cohortId, items, method, goal: 'Tint the photo', visualRequirements: [{ id: 'req-1', text: 'Visible tint' }], sharePreviews: true, shareImageService: imageMethod, imageService, serviceContextDigest, routingPolicy: policy, budgets: { modelMicros: 1000, imageMicros: imageMethod ? 1000 : 0, totalMicros: imageMethod ? 2000 : 1000 } };
   return { projectId, projectTicket, manifest, manifestDigest: await digestGeneralImageCohortManifest(manifest), sources };
 }
-async function working(input: GeneralImageCohortCreateInput, lease: GeneralImageCohortLease, dispatched = true): Promise<GeneralImageCohortSnapshot> {
+async function working(input: GeneralImageCohortCreateInput, lease: GeneralImageCohortLease, dispatched = true, taskId?: string): Promise<GeneralImageCohortSnapshot> {
   let row: GeneralImageCohortSnapshot = await store.create(input, lease);
   row = await store.reserveItem({ fence: row.fence, itemId: 'item-1', expectedRevision: row.items[0]!.revision,
-    reservedBytes: minimumGeneralImageCohortOutputBytes(2, 1, { preparationOverlay: input.manifest.method.definition.regionPreparation !== undefined }), budget }, lease);
+    ...(taskId ? { taskId } : {}), reservedBytes: minimumGeneralImageCohortOutputBytes(2, 1, { preparationOverlay: input.manifest.method.definition.regionPreparation !== undefined }), budget }, lease);
   if (dispatched) row = await store.markDispatched({ fence: row.fence, itemId: 'item-1', expectedRevision: row.items[0]!.revision }, lease);
   return row;
 }
@@ -122,6 +125,26 @@ async function selectedResult(row: GeneralImageCohortSnapshot, chosenIndex = 1, 
 }
 
 describe('representative selection storage and parent accounting', () => {
+  it('retains ready QA against the reserved child and explicitly omits oversized diagnostics without losing accepted output', async () => {
+    for (const oversized of [false, true]) {
+      const input = await fixture(oversized ? 'cohort-large' : 'cohort-quality');
+      await store.withLease(input.manifest.cohortId, async lease => {
+        let row = await working(input, lease, true, 'task-quality'); const ready = await accepted(row);
+        const previews = [await createGeneralImagePreview(encodeGeneralImagePixels(2, 1, sourceBytes)!, 'source', 'source'), await createGeneralImagePreview(encodeGeneralImagePixels(2, 1, resultBytes)!, 'candidate', 'candidate')];
+        const qualityReviewContext = (await createGeneralImageQualityReviewContext({ taskId: 'task-quality', intentEpoch: 0, reviewUnitId: 'candidate', sourceSha256: ready.identity!.sourcePixelDigest, candidateSha256: ready.identity!.candidatePixelDigest, sourceWidth: 2, sourceHeight: 1 }, previews, [{ viewId: 'source-view', previewIndex: 0, kind: 'individual-full' }, { viewId: 'candidate-view', previewIndex: 1, kind: 'individual-full' }]))!;
+        const observation = oversized ? `${'\u0000'.repeat(399)}x` : 'The legitimate product detail remains.';
+        const finding = { requirementId: 'req-1', viewIds: ['source-view', 'candidate-view'], bbox: { x: 0, y: 0, width: 1, height: 1 }, category: 'assembly' as const, sourceObservation: observation, candidateObservation: observation, origin: 'intentional-or-valid' as const, disposition: 'nonissue' as const, severity: 'none' as const, confidence: 'high' as const, suggestedIntervention: 'none' as const };
+        const qualityEvidence = { version: GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, viewSetDigest: qualityReviewContext.viewSetDigest, findings: Array.from({ length: oversized ? 12 : 1 }, () => finding) };
+        await expect(store.commitItem({ ...ready, stillAuthorized: () => true, qualityEvidence, qualityReviewContext: { ...qualityReviewContext, taskId: 'wrong-child' } }, lease)).rejects.toMatchObject({ reason: 'invalid' });
+        row = await store.commitItem({ ...ready, stillAuthorized: () => true, qualityEvidence, qualityReviewContext }, lease);
+        expect(row.items[0]).toMatchObject({ state: 'ready', taskId: 'task-quality', identity: ready.identity });
+        const persisted = await store.read('project', input.manifest.cohortId);
+        if (oversized) { expect(persisted!.items[0]).toMatchObject({ qualityEvidenceOmission: 'metadata-limit' }); expect(persisted!.items[0]).not.toHaveProperty('qualityEvidence'); }
+        else { expect(persisted!.items[0]?.qualityEvidence).toEqual(qualityEvidence); expect(persisted!.items[0]?.qualityReviewContext).toEqual(qualityReviewContext); }
+      });
+    }
+  });
+
   it('preserves first-photo records without injecting policy, selection state or preview bytes', async () => {
     const input = await fixture();
     await store.withLease('cohort-1', async lease => {

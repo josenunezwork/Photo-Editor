@@ -1,3 +1,4 @@
+import type { GeneralImageFiniteQualityFields } from './finiteQualityStorage';
 import type { CheckedRepairSource, RepairSourceRequest } from './repairTypes';
 import type { GeneralImageMethodFence } from './methodLibrary';
 import type { GeneralImageMethodInvocation } from './methodTypes';
@@ -17,7 +18,8 @@ export interface GeneralImageCohortFence {
   readonly projectId: string; readonly cohortId: string; readonly projectIncarnation: string;
   readonly forgetEpoch: string | null; readonly eraseEpoch: string | null; readonly cohortEpoch: string; readonly generation: number;
 }
-export interface GeneralImageCohortStoredItem {
+export interface GeneralImageCohortStoredItem extends GeneralImageFiniteQualityFields {
+  readonly taskId?: string;
   readonly itemId: string; readonly revision: number; readonly state: GeneralImageCohortItemState;
   readonly sourcePixelDigest: string; readonly sourcePngDigest: string; readonly width: number; readonly height: number;
   readonly name: string; readonly thumbnail: Blob | null; readonly resultThumbnail: Blob | null;
@@ -77,9 +79,10 @@ export interface GeneralImageCohortItemWrite {
   readonly fence: GeneralImageCohortFence; readonly itemId: string; readonly expectedRevision: number;
 }
 export interface GeneralImageCohortReservation extends GeneralImageCohortItemWrite {
+  readonly taskId?: string;
   readonly reservedBytes: number; readonly budget: GeneralImageCohortBudgets;
 }
-export interface GeneralImageCohortItemCommit extends GeneralImageCohortItemWrite {
+export interface GeneralImageCohortItemCommit extends GeneralImageCohortItemWrite, GeneralImageFiniteQualityFields {
   readonly state: 'ready' | 'needs-repair' | 'unresolved';
   readonly resultPng?: Blob; readonly resultThumbnail?: Blob | null;
   readonly preparation?: GeneralImageMethodRegionPreparationSummary;

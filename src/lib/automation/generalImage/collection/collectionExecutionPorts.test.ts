@@ -1,3 +1,7 @@
+import { verifyStoredCollectionQuality } from './collectionQualityStorage';
+import { createGeneralImageQualityReviewContext } from '@/lib/automation/generalImage/qualityEvidenceClient';
+import { createGeneralImagePreview, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import { GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA } from '@/lib/automation/generalImage/qualityEvidenceTypes';
 import { describe, expect, it } from 'vitest';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
@@ -69,11 +73,19 @@ describe('collection execution persistence boundaries', () => {
       visualRequirementsDigest: await digestGeneralImageCollectionVisualRequirements(f.manifest.visualRequirements), reviewReceiptId: hash(90) };
     const receipt = issueGeneralImageCollectionItemResultReceipt({ collectionBinding: { collectionId: 'collection', manifestDigest: f.holder.state.header.manifestDigest, admissionId: 'parent', executionEpoch: 1, memberId: 'one', attemptId: item.attemptId! }, ledgerId: 'ledger', ledgerRevision: 3, taskId: item.taskId!, outcome: 'ready', dispatch: 'dispatched', retained: zero, conclusive: true, result: identity })!;
     const resultPng = new Blob([Uint8Array.from(bytes).buffer], { type: 'image/png' });
+    const previews = [await createGeneralImagePreview(encodeGeneralImagePixels(1, 1, new Uint8Array([10, 20, 30, 1]))!, 'source', 'source'), await createGeneralImagePreview(encodeGeneralImagePixels(1, 1, candidatePixels)!, 'candidate', 'candidate')];
+    const qualityReviewContext = (await createGeneralImageQualityReviewContext({ taskId: item.taskId!, intentEpoch: 0, reviewUnitId: 'candidate', sourceSha256: member.source.sourcePixelDigest, candidateSha256: identity.candidatePixelDigest, sourceWidth: 1, sourceHeight: 1 }, previews, [{ viewId: 'source-view', previewIndex: 0, kind: 'individual-full' }, { viewId: 'candidate-view', previewIndex: 1, kind: 'individual-full' }]))!;
+    const qualityEvidence = { version: GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, viewSetDigest: qualityReviewContext.viewSetDigest, findings: [] };
+    await expect(f.api.commitAttempt({ ...f.write(), receipt, resultPng, qualityEvidence, qualityReviewContext: { ...qualityReviewContext, taskId: 'wrong-child' } }, f.lease)).rejects.toThrow('identity mismatch');
+
     await expect(f.api.commitAttempt({ ...f.write(), receipt, resultPng, reviewPreview: {} } as Parameters<typeof f.api.commitAttempt>[0], f.lease)).rejects.toThrow('Caller review provenance');
-    await f.api.commitAttempt({ ...f.write(), receipt, resultPng, previewPng: new Blob(['untrusted caller preview']) }, f.lease);
+    await f.api.commitAttempt({ ...f.write(), receipt, resultPng, qualityEvidence, qualityReviewContext, previewPng: new Blob(['untrusted caller preview']) }, f.lease);
     const saved = f.holder.state.items[0]!; const metadata = parseCollectionReviewPreviewMetadata(saved.reviewPreview)!;
     expect(metadata).toMatchObject({ width: 192, height: 96, sourcePixelDigest: member.source.sourcePixelDigest, candidatePixelDigest: identity.candidatePixelDigest });
     expect(saved.previewPngDigest).toBe(metadata.previewPngDigest); expect(saved.terminal!.result).toEqual(identity);
+    expect(saved.qualityEvidence).toEqual(qualityEvidence); expect(saved.qualityReviewContext).toEqual(qualityReviewContext);
+    await expect(verifyStoredCollectionQuality(f.holder.state, saved)).resolves.toBeUndefined();
+    await expect(verifyStoredCollectionQuality(f.holder.state, { ...saved, qualityEvidence: { ...qualityEvidence, viewSetDigest: hash(88) }, qualityReviewContext: { ...qualityReviewContext, viewSetDigest: hash(88) } })).rejects.toThrow('view digest');
     const row = f.holder.state.rows.spool.find(row => (row as { id: string }).id === collectionSpoolKey('project', 'collection', 'one')) as { previewPng: Blob };
     expect(row.previewPng.size).toBeLessThanOrEqual(80 * 1024); expect(await sha256Bytes(new Uint8Array(await row.previewPng.arrayBuffer()))).toBe(metadata.previewPngDigest);
   });

@@ -1,3 +1,4 @@
+import { verifyStoredCollectionQualityPage } from './collectionQualityStorage';
 /**
  * Bounded collection review images are display-only. Their private issuance is
  * separate from accepted-result, canary and delivery capabilities, and no page
@@ -106,6 +107,7 @@ export function createCollectionReviewReadPorts(ports: CollectionStoreInternals)
     try { fresh = await ports.load(input.fence); } catch { return Object.freeze([]); }
     if (!sameCollectionFence(fresh.header.fence, input.fence)) return Object.freeze([]);
     const entries: GeneralImageCollectionReviewEntry[] = [];
+    await verifyStoredCollectionQualityPage(fresh, fresh.items.slice(input.offset, input.offset + input.limit));
     for (const originalItem of items) {
       const item = fresh.items.find(item => item.memberId === originalItem.memberId);
       if (!item) continue;

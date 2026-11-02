@@ -1,3 +1,4 @@
+import { prepareFiniteQualityRetention } from '@/lib/automation/generalImage/finiteQualityStorage';
 import { GENERAL_IMAGE_LIMITS } from '@/lib/automation/generalImage/types';
 import { sha256Blob } from '@/lib/automation/core/digest';
 import { assertCurrentCollectionPreparationReference, verifyIssuedCollectionPreparation } from './collectionPreparationAdmission';
@@ -154,6 +155,9 @@ export function createCollectionExecutionPorts(ports: CollectionStoreInternals, 
         || !equal(receipt.result.preparation, preparation))) throw new Error('Collection accepted result identity mismatch.');
       if (!ready && (input.resultPng || input.previewPng) || !preparation && input.preparationOverlayThumbnail) throw new Error('Unexpected collection result bytes.');
       const proof = ready ? await checkCollectionResultPng(input.resultPng!, receipt.result!, member.source) : null;
+      const hasQuality = ['qualityEvidence', 'qualityReviewContext', 'qualityEvidenceOmission'].some(key => Object.hasOwn(value, key));
+      if (hasQuality && !ready) throw new Error('Only ready collection diagnostics can be retained.');
+      const quality = hasQuality ? await prepareFiniteQualityRetention(input, { taskId: receipt.taskId, sourcePixelDigest: member.source.sourcePixelDigest, candidatePixelDigest: receipt.result!.candidatePixelDigest, width: member.source.width, height: member.source.height, requirements: before.header.manifest.visualRequirements }, input.stillAuthorized) : {};
       const original = readCollectionSpool(before.rows, before.header, item.memberId).sourcePng;
       if (ready && !original) throw new Error('Checked original source is required for result review.');
       const review = ready ? await createCollectionReviewPreview(original!, proof!.png, { width: member.source.width, height: member.source.height, sourcePixelDigest: member.source.sourcePixelDigest, candidatePixelDigest: receipt.result!.candidatePixelDigest }) : null;
@@ -177,7 +181,7 @@ export function createCollectionExecutionPorts(ports: CollectionStoreInternals, 
         const header = { ...state.header, ledgerRevision: Math.max(state.header.ledgerRevision, receipt.ledgerRevision),
           ...(advanceBalance ? { retainedBudget: receipt.retained, balanceRevision: receipt.ledgerRevision } : {}), stopped: state.header.stopped || !receipt.conclusive || !collectionBudgetWithin(receipt.retained, state.header.manifest.budgets) };
         const updated: StoredCollectionItem = { ...current, revision: current.revision + 1, active: false, reservedBytes: 0, metadataHoldBytes: 0, terminal: receipt,
-          executionState: receipt.outcome, deliveryState: ready ? 'awaiting-destination' : 'not-ready', reason: why,
+          ...quality, executionState: receipt.outcome, deliveryState: ready ? 'awaiting-destination' : 'not-ready', reason: why,
           ...(preparation ? { preparation } : {}), ...(review ? { reviewPreview: review.metadata } : {}), previewPngDigest: previewDigest, overlayPngDigest: overlayDigest,
           attempts: current.attempts.map(attempt => attempt.attemptId === current.attemptId ? { ...attempt, outcome: receipt.outcome, dispatch: receipt.dispatch, ledgerRevision: receipt.ledgerRevision } : attempt) };
         return { ...changed(state, updated), header, spool: [{ ...readCollectionSpool(state.rows, state.header, current.memberId), resultPng: proof?.png ?? null, previewPng: preview, overlayPng: overlay }] };
