@@ -864,7 +864,7 @@ export function createGeneralImageTaskController(
       shareEvidence: true, remainingInspections: GENERAL_IMAGE_LIMITS.maxInspections - view.inspections,
       ...(qualityEvidence ? { qualityEvidence } : {}),
       ...(workingReview && continuationBinding(candidate) ? { continuationReview: continuationBinding(candidate) } : {}),
-      ...(workingReview ? { workingReview, ...(isGeneralImageWorkerFeatureReady(status, 'repair-input') && input.sharePreviews ? { repairReviewVersion: GENERAL_IMAGE_REPAIR_INPUT_SCHEMA } : {}) } : {}),
+      ...(workingReview ? { workingReview, ...((isGeneralImageWorkerFeatureReady(status, 'repair-input') || isGeneralImageWorkerFeatureReady(status, 'local-repair-input')) && input.sharePreviews ? { repairReviewVersion: GENERAL_IMAGE_REPAIR_INPUT_SCHEMA } : {}) } : {}),
       observations: [], userDirections: directionsFor('critic'),
       requirements: Object.freeze(view.requirements.filter(requirement => !requirement.proof || requirement.proof.kind === 'visual').map(({ id, text }) => ({ id, text }))),
       step: view.step,
