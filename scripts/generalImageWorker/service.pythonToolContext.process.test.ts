@@ -12,14 +12,19 @@ describe('service-owned Python discovery', () => {
   it.each([false, true])('passes only exact final planner request context, qualified=%s', async qualified => {
     const port = await new Promise<number>((resolve, reject) => { const server = createServer(); server.once('error', reject); server.listen(0, '127.0.0.1', () => { const a = server.address(); if (!a || typeof a === 'string') throw Error('port'); server.close(() => resolve(a.port)); }); });
     const observed: unknown[] = [];
+    const retained: GeneralImageModelRequest[] = [];
     const backend: GeneralImageWorkerBackend = {
       status: async () => ({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'openai', model: policy.routine.model, providerReady: true, modelRouting: policy, imageService: payload.imageService! }),
-      propose: async request => { observed.push(getGeneralImagePythonToolContext(request)); expect(getGeneralImagePythonToolContext({ ...request })).toBeNull(); return { proposal: { kind: 'plan', requirements: ['Restore color'], summary: 'Plan' }, receipt: { taskId: request.taskId, intentEpoch: request.intentEpoch, policyId: policy.policyId, route: request.routing.route, model: policy[request.routing.route].model, reservedMicros: policy[request.routing.route].maxCostMicrosPerCall, usage: { inputTokens: 1, outputTokens: 1, cachedInputTokens: 0, cacheWriteTokens: 0, estimatedCostMicros: 1 } } }; },
+      propose: async request => { retained.push(request); observed.push(getGeneralImagePythonToolContext(request)); expect(getGeneralImagePythonToolContext({ ...request })).toBeNull(); return { proposal: { kind: 'plan', requirements: ['Restore color'], summary: 'Plan' }, receipt: { taskId: request.taskId, intentEpoch: request.intentEpoch, policyId: policy.policyId, route: request.routing.route, model: policy[request.routing.route].model, reservedMicros: policy[request.routing.route].maxCostMicrosPerCall, usage: { inputTokens: 1, outputTokens: 1, cachedInputTokens: 0, cacheWriteTokens: 0, estimatedCostMicros: 1 } } }; },
       imageEdit: vi.fn(),
     };
     const runner: GeneralImageComputeRunner = { available: async () => true, experiment: vi.fn(), cancel: async () => undefined, ...(qualified ? { qualifiedPythonTools: () => tools } : {}) };
     service = createGeneralImageWorkerService({ backend, runner, port, origin: 'http://127.0.0.1:38481', token: 'a'.repeat(64) }); await service.listen();
     const response = await fetch(`http://127.0.0.1:${port}/v1/turn`, { method: 'POST', headers: { Origin: 'http://127.0.0.1:38481', Authorization: 'Bearer ' + 'a'.repeat(64), 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
     expect(response.status).toBe(200); expect(observed).toEqual([qualified ? tools : null]);
+    const next = await fetch(`http://127.0.0.1:${port}/v1/turn`, { method: 'POST', headers: { Origin: 'http://127.0.0.1:38481', Authorization: 'Bearer ' + 'a'.repeat(64), 'Content-Type': 'application/json' }, body: JSON.stringify({ ...payload, intentEpoch: 1 }) });
+    expect(next.status).toBe(200);
+    expect(getGeneralImagePythonToolContext(retained[0]!)).toBeNull();
+    expect(getGeneralImagePythonToolContext(retained[1]!)).toEqual(qualified ? tools : null);
   });
 });

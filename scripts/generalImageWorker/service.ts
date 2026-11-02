@@ -809,7 +809,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
         copyVerifiedContinuationReview(projectedRequest,backendRequest);
         if(parsed.continuationReview&&!getVerifiedContinuationReview(backendRequest)){send(response,409,{code:'working-input-unavailable'},origin);return;}
         const pythonTools = !child && parsed.role === 'planner' && ordinaryTaskIds.has(parsed.taskId) ? options.runner.qualifiedPythonTools?.() : null;
-        if (pythonTools) bindGeneralImagePythonToolContext(backendRequest, pythonTools, () => beforeDeadline(grant) && liveGrant(parsed.taskId) === grant && !controller.signal.aborted && JSON.stringify(options.runner.qualifiedPythonTools?.()) === JSON.stringify(pythonTools));
+        if (pythonTools) bindGeneralImagePythonToolContext(backendRequest, pythonTools, () => beforeDeadline(grant) && grant.intentEpoch === parsed.intentEpoch && liveGrant(parsed.taskId) === grant && !controller.signal.aborted && JSON.stringify(options.runner.qualifiedPythonTools?.()) === JSON.stringify(pythonTools));
         const ceiling = admittedPolicy[parsed.routing.route].maxCostMicrosPerCall;
         if (grant.maxModelCost - grant.modelCost < ceiling) { send(response, 409, { code: 'model-budget-exhausted' }, origin); return; }
         const reservation = child ? await child.reserve('model', ceiling, controller.signal) : null;
