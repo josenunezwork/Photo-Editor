@@ -5,7 +5,7 @@ import { forgetProjectContextV1 } from '@/lib/library/creativeContinuityDb';
 import { imageCollectionUsage, IMAGE_COLLECTION_REFERENCE_STORAGE_TAG } from '@/lib/library/imageCollectionSchema';
 import { digestGeneralImageMethodReferenceWitness } from '@/lib/automation/generalImage/methodReferenceWitness';
 import type { GeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodTypes';
-import { digestGeneralImageMethodDefinition, digestGeneralImageMethodInvocation } from '@/lib/automation/generalImage/methodProtocol';
+import { digestGeneralImageMethodDefinition, digestGeneralImageMethodInvocation, parseStoredGeneralImageMethodVersion } from '@/lib/automation/generalImage/methodProtocol';
 import { GENERAL_IMAGE_PROTOCOL } from '@/lib/automation/generalImage/types';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { decodeRgba8Png } from '@/lib/image/pngDecoder';
@@ -21,7 +21,7 @@ import type { GeneralImageCollectionManifest } from './collectionTypes';
 const listing = vi.hoisted(() => ({ value: null as unknown, capability: null as unknown }));
 vi.mock('@/lib/automation/generalImage/methodLibrary', () => ({ listProjectMethods: async (_projectId: string, capability: unknown) => { listing.capability = capability; return listing.value; } }));
 const rgba = new Uint8Array([200, 100, 37, 1, 111, 99, 88, 0]);
-beforeEach(() => { vi.stubGlobal('indexedDB', new IDBFactory()); vi.stubGlobal('navigator', { locks: { request: async (_key: string, _options: unknown, work: (lock: object) => Promise<unknown>) => work({}) } }); });
+beforeEach(() => { vi.stubGlobal('indexedDB', new IDBFactory()); vi.stubGlobal('navigator', { locks: { request: async (_key: string, options: unknown, work?: (lock: object) => Promise<unknown>) => typeof options === 'function' ? options({}) : work!({}) } }); });
 afterEach(() => vi.unstubAllGlobals());
 async function fixture(preparedMethod = false) {
   await saveProject({ id: 'project', name: 'Project', createdAt: 1, updatedAt: 1, documents: [] });
@@ -32,7 +32,7 @@ async function fixture(preparedMethod = false) {
   const capability = { version: 'general-image-method-prepared-reference-v1' as const, executionRevision: 'sam-source-reference-preparation-v1' as const, ready: true, models: [model] };
   const definition: GeneralImageMethodDefinition = preparedMethod ? { ...baseDefinition, schema: 'general-image-method-v4', referenceSlots: [{ name: 'logo', required: true }],
     regionPreparation: { kind: 'sam-text', model, queryParts: [{ kind: 'literal', text: 'truck' }], matches: 'exactly-one', target: 'inside' } } : baseDefinition;
-  const method = { methodId: 'method', version: 1, contentDigest: await digestGeneralImageMethodDefinition(definition), parentDigest: null, provenance: { model: 'test', route: 'repair' as const }, definition };
+  const method = parseStoredGeneralImageMethodVersion({ methodId: 'method', version: 1, contentDigest: await digestGeneralImageMethodDefinition(definition), parentDigest: null, provenance: { model: 'test', route: 'repair' }, definition })!;
   const invocation = { parameters: [], referenceBindings: [{ name: 'logo', assetId: 'collection-reference' }] };
   const policy = { ...prepared.identity, version: 'general-image-collection-reference-v1' as const, executionRevision: 'fixed-png-reference-v1' as const, bindings: [{ name: 'logo', assetId: 'collection-reference' as const }] };
   const manifest: GeneralImageCollectionManifest = { schema: 'general-image-collection-v1', collectionId: 'collection', members: [{ memberId: 'member', index: 0, kind: 'image', source: { originalSha256: 'a'.repeat(64), sourcePixelDigest: 'b'.repeat(64), width: 1, height: 1, encodedBytes: 4, decodeRevision: 'general-image-raster-decode-v1' }, invocation, invocationDigest: await digestGeneralImageMethodInvocation(invocation) }],

@@ -290,6 +290,8 @@ describe('explicit saved-method advisory observations', () => {
     if (action === 'delete') {
       await deleteProject('project');
       await saveProject({ id: 'project', name: 'Replacement', createdAt: 2, updatedAt: 2, documents: [] });
+      const replacement = await currentMethods();
+      expect(replacement.fence.incarnation).not.toBe(loaded.fence.incarnation);
     }
     expect(await appendProjectMethodLearning('project', loaded.fence, loaded.learning[0]!, observation(), () => true)).toEqual({ status: 'stale' });
     expect((await currentMethods()).methods).toEqual([]);

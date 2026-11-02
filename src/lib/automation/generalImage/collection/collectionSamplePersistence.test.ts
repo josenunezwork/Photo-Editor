@@ -144,11 +144,17 @@ describe('one-shot collection sample persistence', () => {
   it('preserves previously observed and model receipt costs on later stopped acknowledgements', async () => {
     const f = await harness(); await f.reserve(); const amount = f.policy.modelCeilingMicros + 9;
     const base = f.blocked(amount); if (base.selection?.state !== 'blocked') throw new Error('blocked');
-    const receipt = { ...f.settlement.modelReceipt, usage: { ...f.settlement.modelReceipt.usage!, estimatedCostMicros: amount } };
+    const overReceipt = { ...f.settlement.modelReceipt, usage: { ...f.settlement.modelReceipt.usage!, estimatedCostMicros: amount } };
+    expect(issueGeneralImageCollectionSelectionResult({ ...base, selection: { ...base.selection, reservation: { ...base.selection.reservation, dispatch: 'dispatched', observedCostMicros: amount, modelReceipt: overReceipt } } })).toBeNull();
+    const receipt = { ...f.settlement.modelReceipt, usage: { ...f.settlement.modelReceipt.usage!, estimatedCostMicros: f.policy.modelCeilingMicros } };
     const known = issueGeneralImageCollectionSelectionResult({ ...base, selection: { ...base.selection, reservation: { ...base.selection.reservation, dispatch: 'dispatched', observedCostMicros: amount, modelReceipt: receipt } } })!;
     await f.record(known);
-    const lost = issueGeneralImageCollectionReceipt({ ...base, ledgerRevision: 5 })!;
-    await expect(f.execution.recordParentReceipt({ ...f.write(), receipt: lost }, f.lease)).rejects.toThrow();
+    if (known.selection?.state !== 'blocked') throw new Error('blocked');
+    const { observedCostMicros: _observed, ...withoutObserved } = known.selection.reservation;
+    for (const reservation of [withoutObserved, { ...known.selection.reservation, modelReceipt: null }]) {
+      const lost = issueGeneralImageCollectionReceipt({ ...known, ledgerRevision: 5, selection: { ...known.selection, reservation } })!;
+      await expect(f.execution.recordParentReceipt({ ...f.write(), receipt: lost }, f.lease)).rejects.toThrow();
+    }
     expect(f.holder.state.header.retainedBudget.modelMicros).toBe(amount);
   });
 

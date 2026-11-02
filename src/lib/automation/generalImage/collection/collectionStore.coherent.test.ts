@@ -4,7 +4,7 @@ import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readProjectIncarnationV1, runImageMethodTransaction, runImageCollectionTransaction, saveProject, deleteProject } from '@/lib/library/libraryDb';
 import { GENERAL_IMAGE_TEST_POLICY } from '@/test/generalImageModelFixture';
-import { digestGeneralImageMethodDefinition, digestGeneralImageMethodInvocation } from '@/lib/automation/generalImage/methodProtocol';
+import { digestGeneralImageMethodDefinition, digestGeneralImageMethodInvocation, parseStoredGeneralImageMethodVersion } from '@/lib/automation/generalImage/methodProtocol';
 import type { GeneralImageMethodList } from '@/lib/automation/generalImage/methodLibrary';
 import { digestGeneralImageCollectionManifest, issueGeneralImageCollectionReceipt } from './collectionProtocol';
 import type { GeneralImageCollectionManifest } from './collectionTypes';
@@ -20,14 +20,14 @@ vi.mock('@/lib/automation/generalImage/methodLibrary', () => ({ listProjectMetho
 beforeEach(() => {
   listing.onRead = null; race.work = null;
   vi.stubGlobal('indexedDB', new IDBFactory());
-  vi.stubGlobal('navigator', { locks: { request: async (_name: string, _options: unknown, callback: (lock: object) => Promise<unknown>) => callback({}) } });
+  vi.stubGlobal('navigator', { locks: { request: async (_name: string, options: unknown, callback?: (lock: object) => Promise<unknown>) => typeof options === 'function' ? options({}) : callback!({}) } });
 });
 afterEach(() => vi.unstubAllGlobals());
 async function fixture() {
   await saveProject({ id: 'project', name: 'Project', createdAt: 1, updatedAt: 1, documents: [] });
   const incarnation = (await readProjectIncarnationV1('project'))!;
   const definition = { schema: 'general-image-method-v1' as const, name: 'Tint', purpose: 'Tint photo', appliesWhen: 'A photo', excludes: '', guidance: '', parameters: [], referenceSlots: [], artifact: { kind: 'python' as const, program: 'def edit(images, context): pass' } };
-  const method = { methodId: 'method', version: 1, contentDigest: await digestGeneralImageMethodDefinition(definition), parentDigest: null, provenance: { model: 'test', route: 'repair' as const }, definition };
+  const method = parseStoredGeneralImageMethodVersion({ methodId: 'method', version: 1, contentDigest: await digestGeneralImageMethodDefinition(definition), parentDigest: null, provenance: { model: 'test', route: 'repair' }, definition })!;
   const invocation = { parameters: [], referenceBindings: [] }; const invocationDigest = await digestGeneralImageMethodInvocation(invocation);
   const evidence = { basis: 'model' as const, requirementCount: 1, qualification: {} };
   await runImageMethodTransaction('project', 'readwrite', (_identity, _rows, methods) => {

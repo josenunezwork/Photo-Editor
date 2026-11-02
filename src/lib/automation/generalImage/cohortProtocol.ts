@@ -14,7 +14,6 @@ import { GENERAL_IMAGE_COHORT_LIMITS as LIMIT, type GeneralImageCohortContinue, 
 const id = (v: unknown): v is string => typeof v === 'string' && /^[A-Za-z0-9_-]{1,80}$/.test(v);
 const hash = (v: unknown): v is string => typeof v === 'string' && /^[a-f0-9]{64}$/.test(v);
 const count = (v: unknown, max: number): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 && v <= max;
-const budget = COHORT_MANIFEST_JSON_BUDGET;
 
 /** Child request envelopes retain the general-task per-call budget ceiling. */
 export function cohortChildAllowance(micros: number): number {
@@ -25,8 +24,9 @@ export function parseGeneralImageCohortManifest(value: unknown): GeneralImageCoh
   return parseCohortManifestShape(value, parseGeneralImageModelRoutingPolicy);
 }
 export { parseGeneralImageCohortBudgets } from './cohortManifestShape';
-export function digestGeneralImageCohortManifest(manifest: GeneralImageStoredCohortManifest): Promise<string> { return sha256Text(canonicalStableJson(manifest, budget), { domain: 'general-image-cohort-manifest-v1' }); }
-export function digestGeneralImageCohortVisualRequirements(value: GeneralImageCohortManifest['visualRequirements']): Promise<string> { return sha256Text(canonicalStableJson(value, budget), { domain: 'general-image-cohort-visual-requirements-v1' }); }
+/** Read the shared budget at call time because manifest shape and selection parsing form a module cycle. */
+export function digestGeneralImageCohortManifest(manifest: GeneralImageStoredCohortManifest): Promise<string> { return sha256Text(canonicalStableJson(manifest, COHORT_MANIFEST_JSON_BUDGET), { domain: 'general-image-cohort-manifest-v1' }); }
+export function digestGeneralImageCohortVisualRequirements(value: GeneralImageCohortManifest['visualRequirements']): Promise<string> { return sha256Text(canonicalStableJson(value, COHORT_MANIFEST_JSON_BUDGET), { domain: 'general-image-cohort-visual-requirements-v1' }); }
 export function parseGeneralImageCohortAdmission(value: unknown): GeneralImageCohortAdmission | null {
   const v = readExactDataRecord(value, { required: ['version', 'manifest', 'manifestDigest'] }); const manifest = v ? parseGeneralImageCohortManifest(v.manifest) : null;
   return v && v.version === GENERAL_IMAGE_PROTOCOL && manifest && hash(v.manifestDigest) ? { version: GENERAL_IMAGE_PROTOCOL, manifest, manifestDigest: v.manifestDigest } : null;

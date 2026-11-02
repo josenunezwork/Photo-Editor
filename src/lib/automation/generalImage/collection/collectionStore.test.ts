@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readProjectIncarnationV1, runImageMethodTransaction, runImageCollectionTransaction, saveProject, deleteProject } from '@/lib/library/libraryDb';
 import { IMAGE_COLLECTION_METADATA_LIMIT_BYTES, imageCollectionUsage } from '@/lib/library/imageCollectionSchema';
 import { GENERAL_IMAGE_TEST_POLICY } from '@/test/generalImageModelFixture';
-import { digestGeneralImageMethodDefinition, digestGeneralImageMethodInvocation } from '@/lib/automation/generalImage/methodProtocol';
+import { digestGeneralImageMethodDefinition, digestGeneralImageMethodInvocation, parseStoredGeneralImageMethodVersion } from '@/lib/automation/generalImage/methodProtocol';
 import type { GeneralImageMethodList } from '@/lib/automation/generalImage/methodLibrary';
 import { digestGeneralImageCollectionManifest, issueGeneralImageCollectionReceipt } from './collectionProtocol';
 import type { GeneralImageCollectionManifest } from './collectionTypes';
@@ -14,14 +14,14 @@ vi.mock('@/lib/automation/generalImage/methodLibrary', () => ({ listProjectMetho
 beforeEach(() => {
   listing.onRead = null;
   vi.stubGlobal('indexedDB', new IDBFactory());
-  vi.stubGlobal('navigator', { locks: { request: async (_name: string, _options: unknown, callback: (lock: object) => Promise<unknown>) => callback({}) } });
+  vi.stubGlobal('navigator', { locks: { request: async (_name: string, options: unknown, callback?: (lock: object) => Promise<unknown>) => typeof options === 'function' ? options({}) : callback!({}) } });
 });
 afterEach(() => vi.unstubAllGlobals());
 async function fixture() {
   await saveProject({ id: 'project', name: 'Project', createdAt: 1, updatedAt: 1, documents: [] });
   const incarnation = (await readProjectIncarnationV1('project'))!;
   const definition = { schema: 'general-image-method-v1' as const, name: 'Tint', purpose: 'Tint photo', appliesWhen: 'A photo', excludes: '', guidance: '', parameters: [], referenceSlots: [], artifact: { kind: 'python' as const, program: 'def edit(images, context): pass' } };
-  const method = { methodId: 'method', version: 1, contentDigest: await digestGeneralImageMethodDefinition(definition), parentDigest: null, provenance: { model: 'test', route: 'repair' as const }, definition };
+  const method = parseStoredGeneralImageMethodVersion({ methodId: 'method', version: 1, contentDigest: await digestGeneralImageMethodDefinition(definition), parentDigest: null, provenance: { model: 'test', route: 'repair' }, definition })!;
   const invocation = { parameters: [], referenceBindings: [] }; const invocationDigest = await digestGeneralImageMethodInvocation(invocation);
   const evidence = { basis: 'model' as const, requirementCount: 1, qualification: {} };
   await runImageMethodTransaction('project', 'readwrite', (_identity, _rows, methods) => {
@@ -53,7 +53,11 @@ describe('collection atomic storage facade', () => {
     await store.withLease('collection', async lease => {
       let snapshot = await store.create(input, lease);
       const parent = issueGeneralImageCollectionReceipt({ collectionId: 'collection', manifestDigest: input.manifestDigest, ledgerId: 'ledger', admissionId: 'admission', executionEpoch: 1, ledgerRevision: 1, retained: { modelMicros: 0, imageMicros: 0, totalMicros: 0 }, authorizedMemberIds: input.manifest.members.map(member => member.memberId), canaryMemberId: 'member-0', continued: true, stopped: false })!;
-      snapshot = await store.recordParentReceipt({ fence: snapshot.fence, expectedRevision: snapshot.revision, receipt: parent, stillAuthorized: () => true }, lease);
+      await expect(store.recordParentReceipt({ fence: snapshot.fence, expectedRevision: snapshot.revision, receipt: parent, stillAuthorized: () => true }, lease)).rejects.toThrow('collection-canary-continuation-stale');
+      const initialParent = issueGeneralImageCollectionReceipt({ ...parent, continued: false })!;
+      snapshot = await store.recordParentReceipt({ fence: snapshot.fence, expectedRevision: snapshot.revision, receipt: initialParent, stillAuthorized: () => true }, lease);
+      const continuedParent = issueGeneralImageCollectionReceipt({ ...parent, ledgerRevision: 2 })!;
+      snapshot = await store.recordParentReceipt({ fence: snapshot.fence, expectedRevision: snapshot.revision, receipt: continuedParent, stillAuthorized: () => true }, lease);
       await runImageCollectionTransaction('project', 'readonly', view => { const usage = imageCollectionUsage(view.rows); expect(usage.metadataBytes + usage.metadataReservedBytes).toBe(IMAGE_COLLECTION_METADATA_LIMIT_BYTES); });
       for (let index = 0; index < 12; index++) { const member = input.manifest.members[index]!; if (member.kind !== 'image') throw new Error('image'); await store.reserveStage({ fence: snapshot.fence, memberId: member.memberId, expectedRevision: 1, sourceIdentity: member.source, stillAuthorized: () => true }, lease); }
       const last = input.manifest.members[12]!; if (last.kind !== 'image') throw new Error('image');
