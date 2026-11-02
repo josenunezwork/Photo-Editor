@@ -68,4 +68,37 @@ describe('task-local SAM region registry', () => {
     expect(registry.reserveRefine('root')).toBe(true);
     expect(registry.reserveRefine('root')).toBe(false);
   });
+  it('reserves alpha-record capacity without letting ordinary or foreign admissions spend a hold', () => {
+    const bytes = [1,2,3,255,4,5,6,255], alpha = Uint8Array.from([255,0]);
+    const registry = new GeneralImageTaskRegionRegistry('task', [source(bytes)]); registry.useIntentEpoch(1);
+    const resource = (id: string) => ({ id, taskId:'task', intentEpoch:1, sourceAssetId:'source', sourceSha256:digest(Buffer.from(bytes)), maskSha256:digest(alpha), width:2, height:1, provenance:'model' as const, modelId:'sam', checkpointSha256:'a'.repeat(64), version:1, bounds:{x:0,y:0,width:1,height:1}, coverage:0.5, score:0.9, scoreKind:'detector-confidence' as const, parentIds:[], overlayPreviewId:null, alpha8Base64:Buffer.from(alpha).toString('base64') });
+    const hold = registry.reserveCapacity(11)!;
+    expect(registry.capacity()).toMatchObject({ reservedRegions:11, reservedAlphaBytes:22, remainingRegions:1 });
+    registry.admitNative([resource('ordinary')]);
+    expect(() => registry.admitNative([resource('steal')])).toThrow(GeneralImageRegionAdmissionError);
+    registry.admitNative([resource('first'),resource('second')],hold,2);
+    expect(registry.capacity()).toMatchObject({ regions:3, reservedRegions:9, remainingRegions:0 });
+    const other = new GeneralImageTaskRegionRegistry('task', [source(bytes)]); other.useIntentEpoch(1);
+    expect(() => other.admitNative([resource('foreign')],hold)).toThrow(GeneralImageRegionAdmissionError);
+    registry.releaseCapacity(hold); registry.releaseCapacity(hold);
+    expect(registry.capacity()).toMatchObject({ regions:3, reservedRegions:0, remainingRegions:9 });
+    expect(() => registry.admitNative([resource('retired')],hold)).toThrow(GeneralImageRegionAdmissionError);
+  });
+  it('rejects over-allowance and invalid native batches before consuming held records', () => {
+    const bytes = [1,2,3,255,4,5,6,255], alpha = Uint8Array.from([255,0]);
+    const registry = new GeneralImageTaskRegionRegistry('task', [source(bytes)]); registry.useIntentEpoch(1);
+    const resource = (id: string) => ({ id, taskId:'task', intentEpoch:1, sourceAssetId:'source', sourceSha256:digest(Buffer.from(bytes)), maskSha256:digest(alpha), width:2, height:1, provenance:'model' as const, modelId:'sam', checkpointSha256:'a'.repeat(64), version:1, bounds:{x:0,y:0,width:1,height:1}, coverage:0.5, score:0.9, scoreKind:'detector-confidence' as const, parentIds:[], overlayPreviewId:null, alpha8Base64:Buffer.from(alpha).toString('base64') });
+    const hold = registry.reserveCapacity(11)!;
+    expect(() => registry.admitNative([resource('first'),resource('over')],hold,1)).toThrow(GeneralImageRegionAdmissionError);
+    expect(registry.reference('first')).toBeNull(); expect(registry.capacity()).toMatchObject({ regions:0,reservedRegions:11 });
+    expect(() => registry.admitNative([resource('first'),{...resource('invalid'),maskSha256:'b'.repeat(64)}],hold,2)).toThrow(GeneralImageRegionAdmissionError);
+    expect(registry.capacity()).toMatchObject({ regions:0,reservedRegions:11 });
+    expect(registry.admitNative([resource('first')],hold,1)[0]?.version).toBe(1);
+    registry.derive({kind:'derive',operation:'invert',regionIds:['first']},hold);
+    expect(registry.capacity()).toMatchObject({ regions:2,reservedRegions:9 });
+    registry.useIntentEpoch(2);
+    expect(registry.capacity()).toMatchObject({ regions:0,alphaBytes:0,reservedRegions:0 });
+    expect(() => registry.admitNative([{...resource('stale'),intentEpoch:2}],hold)).toThrow(GeneralImageRegionAdmissionError);
+  });
+
 });

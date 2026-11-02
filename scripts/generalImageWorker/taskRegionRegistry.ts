@@ -83,6 +83,14 @@ function morph(source: Uint8Array, width: number, height: number, radius: number
   return output;
 }
 
+declare const capacityBrand: unique symbol;
+export interface GeneralImageTaskRegionCapacityReservation { readonly [capacityBrand]: true }
+interface CapacityReservation { remainingRegions: number; readonly epoch: number; active: boolean }
+export interface GeneralImageTaskRegionCapacity {
+  readonly regions: number; readonly alphaBytes: number; readonly reservedRegions: number; readonly reservedAlphaBytes: number;
+  readonly remainingRegions: number; readonly remainingAlphaBytes: number;
+}
+
 /**
  * Retains task-local, raw source-bound alpha masks. The task grant's raw assets are never
  * extended; all edits resolve by opaque region id against this private registry.
@@ -97,6 +105,9 @@ export class GeneralImageTaskRegionRegistry {
   private intentEpoch: number | null = null;
   private alphaBytes = 0;
   private readonly refinementReservations = new Map<string, number>();
+  private reservedRegions = 0;
+  private readonly capacityReservations = new WeakMap<object, CapacityReservation>();
+  private readonly heldCapacity = new Set<CapacityReservation>();
 
   constructor(readonly taskId: string, input: readonly GeneralImageAsset[]) {
     if (!ID.test(taskId)) throw new GeneralImageRegionAdmissionError();
@@ -117,11 +128,42 @@ export class GeneralImageTaskRegionRegistry {
 
   sourceAsset(): GeneralImageAsset { return this.source; }
 
+  capacity(): GeneralImageTaskRegionCapacity {
+    const reservedAlphaBytes = this.reservedRegions * this.protectedAlpha.length;
+    return Object.freeze({ regions: this.regions.size, alphaBytes: this.alphaBytes, reservedRegions: this.reservedRegions, reservedAlphaBytes,
+      remainingRegions: GENERAL_IMAGE_REGION_LIMITS.maxRegions - this.regions.size - this.reservedRegions,
+      remainingAlphaBytes: GENERAL_IMAGE_REGION_LIMITS.maxAlphaBytes - this.alphaBytes - reservedAlphaBytes });
+  }
+  /** A synchronous hold covers full-source alpha records; ordinary admissions cannot spend another holder's capacity. */
+  reserveCapacity(regions: number): GeneralImageTaskRegionCapacityReservation | null {
+    const available = this.capacity();
+    if (this.intentEpoch === null || !Number.isSafeInteger(regions) || regions < 1 || regions > available.remainingRegions || regions * this.protectedAlpha.length > available.remainingAlphaBytes) return null;
+    const token = Object.freeze({}) as GeneralImageTaskRegionCapacityReservation;
+    const record = { remainingRegions: regions, epoch: this.intentEpoch, active: true };
+    this.capacityReservations.set(token, record); this.heldCapacity.add(record); this.reservedRegions += regions;
+    return token;
+  }
+  releaseCapacity(token: GeneralImageTaskRegionCapacityReservation): void {
+    const record = this.capacityReservations.get(token);
+    if (!record?.active) return;
+    this.reservedRegions -= record.remainingRegions; record.remainingRegions = 0; record.active = false; this.heldCapacity.delete(record);
+  }
+  private admissionCapacity(count: number, token?: GeneralImageTaskRegionCapacityReservation): CapacityReservation | null {
+    const record = token ? this.capacityReservations.get(token) : undefined;
+    if (!Number.isSafeInteger(count) || count < 1 || (token && (!record?.active || record.epoch !== this.intentEpoch || count > record.remainingRegions))) throw new GeneralImageRegionAdmissionError();
+    const otherHeld = this.reservedRegions - (record?.remainingRegions ?? 0);
+    if (this.regions.size + otherHeld + count > GENERAL_IMAGE_REGION_LIMITS.maxRegions || this.alphaBytes + (otherHeld + count) * this.protectedAlpha.length > GENERAL_IMAGE_REGION_LIMITS.maxAlphaBytes) throw new GeneralImageRegionAdmissionError();
+    return record ?? null;
+  }
+  private consumeCapacity(record: CapacityReservation | null, count: number): void {
+    if (record) { record.remainingRegions -= count; this.reservedRegions -= count; }
+  }
+
   /** A changed browser intent retires every derived handle without resetting task spend. */
   useIntentEpoch(epoch: number): boolean {
     if (!Number.isSafeInteger(epoch) || epoch < 0) return false;
     if (this.intentEpoch !== null && epoch < this.intentEpoch) return false;
-    if (this.intentEpoch !== null && this.intentEpoch !== epoch) { this.regions.clear(); this.alphaBytes = 0; this.refinementReservations.clear(); }
+    if (this.intentEpoch !== null && this.intentEpoch !== epoch) { this.regions.clear(); this.alphaBytes = 0; this.refinementReservations.clear(); for (const held of this.heldCapacity) { held.active = false; held.remainingRegions = 0; } this.heldCapacity.clear(); this.reservedRegions = 0; }
     this.intentEpoch = epoch;
     return true;
   }
@@ -158,8 +200,9 @@ export class GeneralImageTaskRegionRegistry {
     return { id: 'mask', name: 'Task region', role: 'mask', width: this.source.width, height: this.source.height, rgbaBase64: Buffer.from(rgba).toString('base64') };
   }
 
-  admitNative(resources: readonly GeneralImageRegionResource[]): readonly GeneralImageRegionResource[] {
-    if (resources.length === 0 || resources.length > 4 || this.regions.size + resources.length > GENERAL_IMAGE_REGION_LIMITS.maxRegions || this.alphaBytes + resources.length * this.protectedAlpha.length > GENERAL_IMAGE_REGION_LIMITS.maxAlphaBytes) throw new GeneralImageRegionAdmissionError();
+  admitNative(resources: readonly GeneralImageRegionResource[], reservation?: GeneralImageTaskRegionCapacityReservation, maxNativeInstances = 4): readonly GeneralImageRegionResource[] {
+    if (!Number.isSafeInteger(maxNativeInstances) || maxNativeInstances < 1 || maxNativeInstances > 4 || resources.length === 0 || resources.length > maxNativeInstances || new Set(resources.map(resource => resource.id)).size !== resources.length || resources.some(resource => this.regions.has(resource.id))) throw new GeneralImageRegionAdmissionError();
+    const capacity = this.admissionCapacity(resources.length, reservation);
     const admitted: GeneralImageRegionResource[] = [];
     const previousSequence = this.sequence; const previousBytes = this.alphaBytes; const inserted: string[] = [];
     try { for (const resource of resources) {
@@ -189,6 +232,7 @@ export class GeneralImageTaskRegionRegistry {
       admitted.push({ ...reference, alpha8Base64: Buffer.from(raw).toString('base64') });
     }
     if (admitted.length !== resources.length) throw new GeneralImageRegionAdmissionError('empty-region');
+    this.consumeCapacity(capacity, admitted.length);
     return admitted;
     } catch (error) {
       for (const id of inserted) this.regions.delete(id);
@@ -197,8 +241,9 @@ export class GeneralImageTaskRegionRegistry {
     }
   }
 
-  derive(operation: Extract<GeneralImageRegionOperation, { kind: 'derive' }>): GeneralImageRegionResource {
-    if (this.intentEpoch === null || this.regions.size >= GENERAL_IMAGE_REGION_LIMITS.maxRegions || this.alphaBytes + this.protectedAlpha.length > GENERAL_IMAGE_REGION_LIMITS.maxAlphaBytes) throw new GeneralImageRegionAdmissionError();
+  derive(operation: Extract<GeneralImageRegionOperation, { kind: 'derive' }>, reservation?: GeneralImageTaskRegionCapacityReservation): GeneralImageRegionResource {
+    if (this.intentEpoch === null) throw new GeneralImageRegionAdmissionError();
+    const capacity = this.admissionCapacity(1, reservation);
     const parents = operation.regionIds.map(id => this.regions.get(id));
     if (parents.some(parent => parent === undefined)) throw new GeneralImageRegionAdmissionError();
     const source = parents[0]!.alpha;
@@ -211,7 +256,7 @@ export class GeneralImageTaskRegionRegistry {
     let covered = 0; for (const value of derived) if (value > 0) covered += 1;
     const id = `region_${this.sequence + 1}`;
     const reference: GeneralImageRegionReference = { id, taskId: this.taskId, intentEpoch: this.intentEpoch, sourceAssetId: this.source.id, sourceSha256: this.sourceSha256, maskSha256: hash(derived), width: this.source.width, height: this.source.height, provenance: 'derived', modelId: 'derived', checkpointSha256: null, version: ++this.sequence, bounds: regionBounds, coverage: covered / derived.length, score: null, scoreKind: null, parentIds: operation.regionIds, overlayPreviewId: null };
-    this.regions.set(id, { reference, alpha: derived, refinementDepth: 0, refinementRootId: parents[0]!.refinementRootId }); this.alphaBytes += derived.byteLength;
+    this.regions.set(id, { reference, alpha: derived, refinementDepth: 0, refinementRootId: parents[0]!.refinementRootId }); this.alphaBytes += derived.byteLength; this.consumeCapacity(capacity, 1);
     return { ...reference, alpha8Base64: Buffer.from(derived).toString('base64') };
   }
 }
