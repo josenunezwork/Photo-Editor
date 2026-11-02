@@ -27,6 +27,7 @@ export const AGENT_TOOL_NAMES = [
   'gimpshop.resize_canvas',
   'gimpshop.apply_portable_look',
   'gimpshop.add_text_layer',
+  'gimpshop.update_text_content',
   'gimpshop.manage_effect',
   'gimpshop.manage_selection',
   'gimpshop.manage_layer_stack',

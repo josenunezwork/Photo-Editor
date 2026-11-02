@@ -141,6 +141,7 @@ const AGENT_PROVIDER_SYSTEM_INSTRUCTIONS = [
   'After a graded mutation, the next request may include outcomeFeedback: the harness-measured verdict (pass, fail, or unverifiable) for your expectation, dense per-assertion rows with targetLoBp, targetHiBp, beforeBp, afterBp, and deltaBp, an aggregateDistanceBp, and signed shortfall rows where shortfallBp is the distance from the observed value to the nearest target bound (negative means below the target band). Use the shortfall sign and size to choose the corrective parameter; never re-guess blindly.',
   'Numeric verification: when a mutation you sent with an expectation is measured as a decisive pass (every assertion satisfied with margin, sane whole-frame change numbers, a non-destructive step), the harness may accept that measurement as the post-mutation evidence, so your next proposal need not be the visual check. Whenever it does not, it pauses for the usual visual review, and a successful visual check is still required before finishing.',
   'A request may include policyFeedback after a local policy rejection: the tool, the closed rejection code, and a hint id. Hint meanings:',
+  'Use update_text_content only to replace the active native editable text with exact quoted user copy. It does not edit rasterized text, choose new wording, change typography, or move the layer. Mixed formatting and text that cannot fit require local editing.',
   ...AGENT_POLICY_HINT_LEGEND_LINES,
   'A request may attach labeled image parts. observation.previewManifest states exactly which parts ride, in order, each with a role — current, before, after, diff (an amplified difference heatmap), or crop (a close-up of the requested rect) — and its pixel size; manifest.document states the document’s pixel size, which is the coordinate mapping between preview pixels and document pixels, and cropRect states a crop part’s document-space rectangle. Each image part is preceded by its text label "IMAGE n — <role>".',
   'On a verify turn, read the measured numbers first, then reconcile them with the labeled images: state to yourself whether the pixels agree with the measurements before proposing the next action, and never judge a subtle change from unaided pixels when a measured delta is available.',
@@ -354,6 +355,7 @@ const AGENT_VALID_CALL_EXAMPLES_V1: Readonly<Record<string, string>> = Object.fr
   'gimpshop.resize_canvas': '{"width":1200,"height":800,"anchor":"center"}',
   'gimpshop.apply_portable_look': '{"layer":"layer-2","presetId":"cyanotype"}',
   'gimpshop.add_text_layer': '{"content":"Summer sale","fontSize":48}',
+  'gimpshop.update_text_content': '{"layer":"layer-2","content":"Summer sale"}',
   'gimpshop.manage_effect': '{"action":"update","target":"layer","layer":"layer-2","effectIndex":0,"op":"gaussian-blur","opacityBps":7000}',
   'gimpshop.manage_selection': '{"operation":"select-all"}',
   'gimpshop.manage_layer_stack': '{"layer":"layer-2","action":"rename","name":"Retouch"}',
@@ -428,6 +430,7 @@ const AGENT_PORTABLE_LOOK_DECLARATION_SCHEMA_V1 = withEnumLegend(
   'presetId',
   enumEffectLegend('Closed portable-look ids and their effects', AI_TREATMENT_PORTABLE_LOOK_IDS, AGENT_PORTABLE_LOOK_LABELS_V1),
 );
+export const AGENT_UPDATE_TEXT_CONTENT_SCHEMA = AGENT_TOOL_SURFACE_V1['gimpshop.update_text_content'].providerSchema!;
 export const AGENT_ADD_TEXT_LAYER_SCHEMA = AGENT_TOOL_SURFACE_V1['gimpshop.add_text_layer'].providerSchema!;
 export const AGENT_MANAGE_EFFECT_SCHEMA = AGENT_TOOL_SURFACE_V1['gimpshop.manage_effect'].providerSchema!;
 export const AGENT_MANAGE_SELECTION_SCHEMA = AGENT_TOOL_SURFACE_V1['gimpshop.manage_selection'].providerSchema!;
@@ -576,6 +579,7 @@ export function agentProviderTurnPlanToolDefinitionV1(): OpenAiAutomationFunctio
 }
 
 const AUTOPILOT_TOOL_DESCRIPTIONS_V1: Readonly<Record<string, string>> = Object.freeze({
+  gimpshop_update_text_content: 'Outside the Autopilot task grant. Existing editable text content requires an explicit reviewed content-update request; never author or infer replacement wording through this declaration.',
   gimpshop_add_adjustment: 'Propose one non-destructive adjustment with conservative schema-valid parameters selected for the bounded Autopilot task. A layer target uses a current opaque graph handle.',
   gimpshop_transform_layer: 'Propose one bounded whole-layer geometry operation for a compatible current opaque raster-layer handle. Autopilot may choose x, y, or absolute milliDegrees values from observed document and layer geometry; never use a rectangle, region, mask, or selection treatment. flip-horizontal and flip-vertical take only layer and operation; a flip requires a fresh visual review before another edit.',
   gimpshop_resize_canvas: 'Propose one bounded canvas resize and anchor, or one whole-document flip or 90° rotation. Autopilot may choose a schema-valid operation from the observed document; this never exports, crops, or resamples pixels.',
@@ -624,6 +628,7 @@ export function agentProviderTurnToolDefinitionsV1(): readonly OpenAiAutomationF
     tool('gimpshop.resize_canvas', 'Propose one explicit bounded canvas resize and anchor, or one exact whole-document flip or 90° rotation. This is reversible and never exports, crops, or resamples pixels.', AGENT_RESIZE_CANVAS_SCHEMA),
     tool('gimpshop.apply_portable_look', 'Propose one closed portable look on a current opaque layer handle. Custom presets are unavailable.', AGENT_PORTABLE_LOOK_DECLARATION_SCHEMA_V1),
     tool('gimpshop.add_text_layer', 'Propose one explicit bounded text layer. Placement is deterministic local behavior; never send coordinates. Include every requested supported style. Use legacy bold or numeric fontWeight, never both. Content with curly or ASCII double quotes is unavailable in Agent V1; use needs-user-input rather than escaping or inventing it. Color must be canonical #RRGGBB, using only the documented closed named-color mapping for an exact user request; unsupported colors or non-default placement require needs-user-input.', AGENT_ADD_TEXT_LAYER_SCHEMA),
+    tool('gimpshop.update_text_content', 'Replace all content of the active editable text layer with exact user-requested copy. Use only the current opaque graph handle and content. Uniform formatting and unchanged text geometry must fit; mixed formatting, raster text, inferred copy, style changes and coordinates are unavailable. Require an explicit request such as update the active text to a quoted payload.', AGENT_UPDATE_TEXT_CONTENT_SCHEMA),
     tool('gimpshop.manage_effect', 'Propose one registry-bounded non-destructive effect action. Use only an explicit requested operation and parameter; layer targets and effect indexes use current opaque handles only. For toggle, enabled is required and is the desired state, never a blind inversion. No pixels, masks, spatial regions, seeds, or local IDs.', AGENT_MANAGE_EFFECT_SCHEMA),
     tool('gimpshop.manage_selection', 'Propose whole-document selection algebra, re-apply a selection the local user already saved by ordinal slot, derive a selection from the observed active layer bounds or text outline, or make Color Range from foreground, background, or last-picked. It never accepts a layer handle, color value, coordinate, region, pixel, or mask.', AGENT_MANAGE_SELECTION_SCHEMA),
     tool('gimpshop.manage_layer_stack', 'Propose one reversible layer metadata, sibling move, group, or built-in style-preset action using a current opaque handle. It never edits pixels, files, or mask content.', AGENT_MANAGE_LAYER_STACK_SCHEMA),
@@ -898,7 +903,7 @@ function collapseNamedArguments(
 ): AgentProviderCollapseV1 {
   const customName = Object.values(TERMINAL_TOOL_NAMES).find((name) => automationApiSafeToolName(name) === callName);
   const semanticName = [
-    'gimpshop.set_layer_properties', 'gimpshop.inspect_image', 'gimpshop.inspect_rect', 'gimpshop.select_rect', 'gimpshop.add_adjustment', 'gimpshop.transform_layer', AGENT_RASTER_TRANSFORM_TOOL_V1, 'gimpshop.revert_last_agent_change', 'gimpshop.resize_canvas', 'gimpshop.apply_portable_look', 'gimpshop.add_text_layer', 'gimpshop.manage_effect', 'gimpshop.manage_selection', 'gimpshop.manage_layer_stack', 'gimpshop.manage_layer_mask', 'gimpshop.request_export', AGENT_PLAN_PROPOSAL_TOOL_V1,
+    'gimpshop.set_layer_properties', 'gimpshop.inspect_image', 'gimpshop.inspect_rect', 'gimpshop.select_rect', 'gimpshop.add_adjustment', 'gimpshop.transform_layer', AGENT_RASTER_TRANSFORM_TOOL_V1, 'gimpshop.revert_last_agent_change', 'gimpshop.resize_canvas', 'gimpshop.apply_portable_look', 'gimpshop.add_text_layer', 'gimpshop.update_text_content', 'gimpshop.manage_effect', 'gimpshop.manage_selection', 'gimpshop.manage_layer_stack', 'gimpshop.manage_layer_mask', 'gimpshop.request_export', AGENT_PLAN_PROPOSAL_TOOL_V1,
   ].find((name) => automationApiSafeToolName(name) === callName) ?? null;
   const toolName = customName ?? semanticName ?? automationCanonicalToolName(callName);
   if (hasAuthority(callArguments)) return reject('authority', toolName);
@@ -962,7 +967,7 @@ function collapseNamedArguments(
     const proposal = agentProviderPlanProposalFromArgumentsV1(callArguments);
     return proposal ? collapse(proposal, toolName) : reject('invalid-arguments', toolName, problemKeysFor(toolName, callArguments));
   }
-  if (!['gimpshop.get_status', 'gimpshop.inspect_image', 'gimpshop.inspect_rect', 'gimpshop.set_layer_properties', 'gimpshop.add_adjustment', 'gimpshop.transform_layer', AGENT_RASTER_TRANSFORM_TOOL_V1, 'gimpshop.revert_last_agent_change', 'gimpshop.resize_canvas', 'gimpshop.apply_portable_look', 'gimpshop.add_text_layer', 'gimpshop.manage_effect', 'gimpshop.manage_selection', 'gimpshop.manage_layer_stack', 'gimpshop.manage_layer_mask', 'gimpshop.request_export'].includes(toolName)) {
+  if (!['gimpshop.get_status', 'gimpshop.inspect_image', 'gimpshop.inspect_rect', 'gimpshop.set_layer_properties', 'gimpshop.add_adjustment', 'gimpshop.transform_layer', AGENT_RASTER_TRANSFORM_TOOL_V1, 'gimpshop.revert_last_agent_change', 'gimpshop.resize_canvas', 'gimpshop.apply_portable_look', 'gimpshop.add_text_layer', 'gimpshop.update_text_content', 'gimpshop.manage_effect', 'gimpshop.manage_selection', 'gimpshop.manage_layer_stack', 'gimpshop.manage_layer_mask', 'gimpshop.request_export'].includes(toolName)) {
     return reject('invalid-tool', toolName);
   }
   // ADR 0032: an inspect_image call with scope "rect" collapses onto the

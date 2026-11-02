@@ -1,4 +1,5 @@
 import { executeAgentAddAdjustmentV1 } from '@/lib/automation/agent/layer/agentAdjustmentExecution';
+import { executeAgentTextContentUpdateV1 } from '@/lib/automation/agent/recipe/agentTextContentUpdateExecution';
 import { validateAgentExecutionReceipt } from '@/lib/automation/agent/agentExecutionPolicy';
 import { executeExactAgentDocumentCommand } from '@/lib/automation/agent/execution/agentExactStoreCommand';
 import { AGENT_LAYER_STACK_FAILURE_REASONS_V1 } from '@/lib/automation/agent/layer/agentLayerStack';
@@ -67,7 +68,8 @@ export type AgentLocalToolExecutionResultV1 =
     }>
   | Readonly<{
       kind: 'failed';
-      code: 'status-unavailable' | 'local-executor-failed' | 'target-locked' | 'target-incompatible' | 'invalid-hierarchy' | 'no-op' | 'byte-admission-refused';
+      code: 'status-unavailable' | 'local-executor-failed' | 'target-locked' | 'target-incompatible' | 'invalid-hierarchy' | 'no-op' | 'byte-admission-refused'
+        | 'text-formatting-ambiguous' | 'text-layout-unavailable' | 'text-does-not-fit';
       revision: number;
     }>
   | Readonly<{ kind: 'stale'; code: 'stale-document'; revision: number }>
@@ -250,6 +252,9 @@ function classifyFailure(
     });
   if (code === 'target-locked' || code === 'target-incompatible' || code === 'invalid-hierarchy' || code === 'no-op')
     return frozen({ kind: 'failed' as const, code: code as 'target-locked' | 'target-incompatible' | 'invalid-hierarchy' | 'no-op', revision: revisionAfter });
+  if (code === 'ambiguous-formatting' || code === 'layout-unavailable' || code === 'text-does-not-fit')
+    return frozen({ kind: 'failed' as const, code: code === 'ambiguous-formatting' ? 'text-formatting-ambiguous' as const
+      : code === 'layout-unavailable' ? 'text-layout-unavailable' as const : 'text-does-not-fit' as const, revision: revisionAfter });
   return frozen({
     kind: 'failed' as const,
     code: 'local-executor-failed' as const,
@@ -678,6 +683,20 @@ export async function executeAgentLocalToolV1(
         !receiptProvesCommit(outcome.receipt, input)
       )
         return classifyFailure(input, outcome.code);
+      rendererAvailable = outcome.code === 'committed';
+      committed = true;
+    } else if (input.tool === 'gimpshop.update_text_content' && input.observation.documentGraph?.activeHandle) {
+      const capability = input.actions?.assessAgentCanvasCapability;
+      if (!capability) return rejected(input, 'text-capability-unavailable');
+      const outcome = await executeAgentTextContentUpdateV1(
+        { documentId: input.observedDocument.id, revision: revisionBefore },
+        { documentId: input.observedDocument.id, handle: input.observation.documentGraph.activeHandle, revision: revisionBefore },
+        input.args,
+        { assertActive: assertObservedActive, expectedDocument: input.observedDocument, signal: input.signal,
+          onExactPublication, assessLiveCapability: capability },
+      );
+      if ((outcome.code !== 'committed' && outcome.code !== 'committed-renderer-unavailable')
+        || !receiptProvesCommit(outcome.receipt, input)) return classifyFailure(input, outcome.code);
       rendererAvailable = outcome.code === 'committed';
       committed = true;
     } else if (input.tool === 'gimpshop.revert_last_agent_change') {

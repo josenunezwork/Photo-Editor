@@ -41,6 +41,7 @@ export type AgentToolArgsParserV1 =
   | 'resize-canvas'
   | 'apply-portable-look'
   | 'add-text-layer'
+  | 'update-text-content'
   | 'manage-effect'
   | 'manage-selection'
   | 'manage-layer-stack'
@@ -60,6 +61,7 @@ export type AgentToolExecutionPolicyBranchV1 =
   | 'resize-canvas'
   | 'apply-portable-look'
   | 'add-text-layer'
+  | 'update-text-content'
   | 'manage-effect'
   | 'manage-selection'
   | 'manage-layer-stack'
@@ -157,6 +159,7 @@ export const AGENT_TOOL_SURFACE_V1: Readonly<Record<AgentToolNameV1, AgentToolSu
   'gimpshop.resize_canvas': { argsParser: 'resize-canvas', executionPolicyBranch: 'resize-canvas', sideEffect: 'mutation', stepCapabilityClass: 'canvas-size', stepCopy: 'Resize the document canvas.', providerSchema: AGENT_RESIZE_CANVAS_SCHEMA },
   'gimpshop.apply_portable_look': { argsParser: 'apply-portable-look', executionPolicyBranch: 'apply-portable-look', sideEffect: 'mutation', stepCapabilityClass: 'portable-looks', stepCopy: 'Apply one reviewed portable look as editable local effects.', providerSchema: AGENT_PORTABLE_LOOK_SCHEMA },
   'gimpshop.add_text_layer': { argsParser: 'add-text-layer', executionPolicyBranch: 'add-text-layer', sideEffect: 'mutation', stepCapabilityClass: 'text-creation', stepCopy: 'Add one reviewed text layer.', providerSchema: AGENT_ADD_TEXT_LAYER_SCHEMA },
+  'gimpshop.update_text_content': { argsParser: 'update-text-content', executionPolicyBranch: 'update-text-content', sideEffect: 'mutation', stepCapabilityClass: 'text-content-update', stepCopy: 'Update the active editable text while preserving its formatting.', providerSchema: { type: 'object', additionalProperties: false, properties: { layer: { type: 'string', pattern: AGENT_LAYER_HANDLE_PATTERN_V1 }, content: { type: 'string', minLength: 1, maxLength: AGENT_RECIPE_ACTION_LIMITS_V1.maxTextCharacters } }, required: ['layer', 'content'] } },
   'gimpshop.manage_effect': { argsParser: 'manage-effect', executionPolicyBranch: 'manage-effect', sideEffect: 'mutation', stepCapabilityClass: 'non-destructive-effects', stepCopy: 'Add, tune, disable, or remove one non-destructive effect.', providerSchema: AGENT_MANAGE_EFFECT_SCHEMA },
   'gimpshop.manage_selection': { argsParser: 'manage-selection', executionPolicyBranch: 'manage-selection', sideEffect: 'mutation', stepCapabilityClass: 'selection-algebra', stepCopy: 'Change the document selection.', providerSchema: AGENT_MANAGE_SELECTION_SCHEMA },
   'gimpshop.manage_layer_stack': { argsParser: 'manage-layer-stack', executionPolicyBranch: 'manage-layer-stack', sideEffect: 'mutation', stepCapabilityClass: 'layer-stack', stepCopy: 'Rename, reorganize, or add a supported layer in the layer stack.', providerSchema: AGENT_MANAGE_LAYER_STACK_SCHEMA },

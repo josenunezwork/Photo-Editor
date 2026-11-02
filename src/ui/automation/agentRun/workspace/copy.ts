@@ -1,3 +1,4 @@
+import { EXISTING_TEXT_UPDATE_COPY } from './existingTextUpdateOutcome';
 import {
   AgentCompanionFailureError,
   isAgentCompanionFailureError,
@@ -174,6 +175,7 @@ export function localPlannerRefusalExplanation(
 }
 
 export const STATUS_COPY: Readonly<Record<string, string>> = Object.freeze({
+  ...EXISTING_TEXT_UPDATE_COPY,
   'checking-companion': 'Checking the local Gemini companion…',
   'preparing-exact-preview': 'Preparing exact preview…',
   'preview-cancelled':

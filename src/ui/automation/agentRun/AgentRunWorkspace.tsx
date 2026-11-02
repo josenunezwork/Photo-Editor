@@ -1,3 +1,4 @@
+import { existingTextUpdateStopOutcome } from './workspace/existingTextUpdateOutcome';
 import { RetainedDirectionsWorkspacePanel } from '@/ui/automation/agentRun/creative/instruments/RetainedDirectionsWorkspacePanel';
 import { scheduleProposalFeedbackInspectionReturn, useProposalFeedbackDraft } from '@/ui/automation/agentRun/proposal/useProposalFeedbackDraft';
 import type { ProposalFeedbackReviewIdentity } from '@/ui/automation/agentRun/workspace/types';
@@ -4889,6 +4890,15 @@ export function AgentRunWorkspace({
         );
         addTimeline('local-read-complete', 'ok', turn);
       } else if (result.kind === 'rejected' || result.kind === 'failed') {
+        const textStop = existingTextUpdateStopOutcome(proposal.tool, result);
+        if (textStop) {
+          journalRef.current = appendJournal(journalRef.current, turn, actionId, 'execution', proposal.tool,
+            textStop.satisfied ? 'ok' : 'failed', 'none', revisionBefore, result.revision,
+            textStop.satisfied ? 'validated' : 'no-safe-action', textStop.satisfied ? null : 'execution-failed');
+          addTimeline(textStop.code, textStop.satisfied ? 'ok' : 'rejected', turn);
+          setStage('stopped');
+          return 'stop';
+        }
         const inspectionUnavailable =
           result.kind === 'rejected' &&
           result.code === 'image-inspection-unavailable';

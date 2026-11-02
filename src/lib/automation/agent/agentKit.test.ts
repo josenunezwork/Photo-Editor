@@ -425,7 +425,8 @@ describe('automation agent kit', () => {
     // sample equaling it is the artifact-level proof the keyword routing died.
     expect(agentRunManifest.providerFunctionSelection.rasterLayerFlipFunctionNames).toEqual(agentRunManifest.providerFunctionCatalogNames);
     expect(agentRunManifest.providerFunctionSelection.rasterLayerFlipFunctionNames.length).toBeLessThanOrEqual(agentRunManifest.providerFunctionSelection.maxDeclarationsPerRequest);
-    expect(agentRunManifest.protocolToolNames).toHaveLength(18);
+    expect(agentRunManifest.protocolToolNames).toHaveLength(19);
+    expect(agentRunManifest.protocolToolNames).toContain('gimpshop.update_text_content');
     expect(agentRunManifest.protocolToolNames).toContain('gimpshop.inspect_rect');
     expect(agentRunManifest.remoteProvider).toEqual({
       model: 'gemini-3.6-flash',

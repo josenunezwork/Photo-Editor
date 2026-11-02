@@ -48,6 +48,7 @@ const EXPECTED_CLASSES: Readonly<Record<AgentToolNameV1, AgentDefaultExpectation
   'gimpshop.resize_canvas': 'no-default',
   'gimpshop.apply_portable_look': 'assert-visible-change',
   'gimpshop.add_text_layer': 'assert-visible-change',
+  'gimpshop.update_text_content': 'assert-visible-change',
   'gimpshop.manage_effect': 'assert-visible-change',
   'gimpshop.manage_selection': 'no-default',
   'gimpshop.manage_layer_stack': 'no-default',

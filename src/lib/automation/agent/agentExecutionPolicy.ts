@@ -1,3 +1,4 @@
+import { parseAgentTextContentUpdateV1 } from './recipe/agentTextContentUpdate';
 import {
   AGENT_LAYER_BLEND_MODE_IDS,
   parseAgentSetLayerPropertiesV1,
@@ -1870,6 +1871,21 @@ function classifyAddTextLayerCall(tool: AgentToolNameV1, call: AutomationToolCal
     : result('rejected', 'recipe_action_goal_unproven', call);
 }
 
+function classifyTextContentUpdateCall(_tool: AgentToolNameV1, call: AutomationToolCall, options: AgentExecutionPolicyOptions): AgentExecutionPolicyResult {
+  if (hasProviderAuthority(call.arguments)) return result('rejected', 'provider_authority_forbidden', call);
+  if (goalRequiresLocalRegionReview(options)) return result('local-region-review-required', 'local_region_review_required', call);
+  const action = parseAgentTextContentUpdateV1(call.arguments);
+  if (!action) return result('rejected', 'malformed_call', call);
+  const fence = checkDocumentFence(options, call);
+  if (fence) return fence;
+  if (action.layer !== options.activeLayerHandle || options.status.selection?.active
+    || !hasCompatibleActiveRaster(options.status, options.activeLayerHandle)) return result('capability-gap', 'recipe_action_target_unavailable', call);
+  const goal = normalizedPositiveTextGoal(options.goal, action.content);
+  const exactRequest = goal !== null && /^(?:please\s+)?(?:change|replace|update|set)\s+(?:the\s+)?(?:active|selected)\s+(?:editable\s+)?text(?:\s+layer)?(?:\s+content)?\s+(?:to|with)\s+agentquotedpayload\s*[.!?]?$/u.test(goal);
+  return exactRequest ? result('reversible-recipe-auto-executable', 'allowed_recipe_action', call)
+    : result('rejected', 'recipe_action_goal_unproven', call);
+}
+
 // Agent Run recipes are a closed protocol envelope. Handle them before the
 // generic tool-call converter, whose reporting JSON is not an authority
 // boundary and must never observe this provider-controlled object.
@@ -1917,6 +1933,7 @@ export const AGENT_EXECUTION_POLICY_DISPATCH_V1:
   'gimpshop.resize_canvas': { branch: 'resize-canvas', classify: classifyResizeCanvasCall },
   'gimpshop.apply_portable_look': { branch: 'apply-portable-look', classify: classifyApplyPortableLookCall },
   'gimpshop.add_text_layer': { branch: 'add-text-layer', classify: classifyAddTextLayerCall },
+  'gimpshop.update_text_content': { branch: 'update-text-content', classify: classifyTextContentUpdateCall },
   'gimpshop.manage_effect': { branch: 'manage-effect', classify: classifyManageEffectCall },
   'gimpshop.manage_selection': { branch: 'manage-selection', classify: classifyManageSelectionCall },
   'gimpshop.manage_layer_stack': { branch: 'manage-layer-stack', classify: classifyManageLayerStackCall },

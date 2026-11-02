@@ -224,6 +224,7 @@ describe('agent run protocol', () => {
       'gimpshop.resize_canvas': 'mutation',
       'gimpshop.apply_portable_look': 'mutation',
       'gimpshop.add_text_layer': 'mutation',
+      'gimpshop.update_text_content': 'mutation',
       'gimpshop.manage_effect': 'mutation',
       'gimpshop.manage_selection': 'mutation',
       'gimpshop.manage_layer_stack': 'mutation',
@@ -240,6 +241,7 @@ describe('agent run protocol', () => {
     // round trip was refused before a proposal card could render (IMP22 F).
     const representatives: readonly Record<string, unknown>[] = [
       { kind: 'tool-call', tool: 'gimpshop.get_status', args: {} },
+      { kind: 'tool-call', tool: 'gimpshop.update_text_content', args: { layer: 'layer-1', content: 'New headline' } },
       { kind: 'tool-call', tool: 'gimpshop.inspect_image', args: { metrics: ['contrast'], scope: 'document' } },
       { kind: 'tool-call', tool: 'gimpshop.manage_selection', args: { operation: 'color-range', reference: 'foreground', threshold: 24 } },
       { kind: 'tool-call', tool: 'gimpshop.manage_selection', args: { combine: 'replace', criterion: 'composite', feather: 0, operation: 'color-range', reference: 'foreground', threshold: 24 } },
@@ -473,14 +475,14 @@ describe('agent run protocol — ADR 0013 plan proposals', () => {
     expect(plan([{ ...readStep, [Symbol('x')]: 1 }, effectStep])).toBeNull();
   });
 
-  it('mints no budget for any plan, and leaves the tool vocabulary at sixteen', () => {
+  it('mints no budget for any plan, and keeps plan proposals outside the executable vocabulary', () => {
     const parsed = plan([readStep, effectStep])!;
     expect(proposalSideEffectV1(parsed)).toBe('none');
     expect(proposalConsumesMutationV1(parsed)).toBe(false);
     expect(proposalConsumesVisualBudgetV1(parsed)).toBe(false);
     // The plan function is declared to the provider without being a
     // browser-executable tool, so the provider-visible journal enum is unchanged.
-    expect(AGENT_TOOL_NAMES).toHaveLength(18);
+    expect(AGENT_TOOL_NAMES).toHaveLength(19);
     expect([...AGENT_TOOL_NAMES] as readonly string[]).not.toContain('gimpshop.propose_plan');
   });
 

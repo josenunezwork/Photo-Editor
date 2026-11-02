@@ -32,6 +32,7 @@ export const AGENT_OPERATION_CLASS_IDS_V1 = Object.freeze([
   'raster-layer-flip',
   'canvas-size',
   'text-creation',
+  'text-content-update',
   'paint-and-fill',
   'healing-and-clone',
   'liquify-and-content-aware',

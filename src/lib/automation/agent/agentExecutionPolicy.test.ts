@@ -62,6 +62,15 @@ function recipeFor(action: string) {
 }
 
 describe('agent execution policy', () => {
+  it('binds existing text updates to exact quoted user copy and active observed handles', () => {
+    const call = { name: 'gimpshop.update_text_content', arguments: { layer: 'layer-1', content: 'New headline' } };
+    expect(classifyAgentExecutionCall(call, options({ activeLayerHandle: 'layer-1', goal: 'Update the active text to “New headline”.' })).code).toBe('allowed_recipe_action');
+    for (const goal of ['Improve the headline.', 'Update the active text to “Other headline”.', 'Update the active text to “New headline” and make it red.', 'Do not update the active text to “New headline”.']) {
+      expect(classifyAgentExecutionCall(call, options({ activeLayerHandle: 'layer-1', goal })).disposition).toBe('rejected');
+    }
+    expect(classifyAgentExecutionCall(call, options({ activeLayerHandle: 'layer-2', goal: 'Update the active text to “New headline”.' })).code).toBe('recipe_action_target_unavailable');
+    expect(classifyAgentExecutionCall({ ...call, arguments: { ...call.arguments, fontSize: 12 } }, options({ activeLayerHandle: 'layer-1', goal: 'Update the active text to “New headline”.' })).code).toBe('malformed_call');
+  });
   it('uses an opaque Autopilot proof only for a valid call\'s goal term', () => {
     const outputObject = {};
     const output = { generation: 1, id: 'document-1', revision: 4 };

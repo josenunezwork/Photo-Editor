@@ -72,6 +72,7 @@ export const AGENT_DEFAULT_EXPECTATION_CLASSES_V1: Readonly<Record<AgentToolName
   'gimpshop.add_adjustment': 'assert-visible-change',
   'gimpshop.apply_portable_look': 'assert-visible-change',
   'gimpshop.add_text_layer': 'assert-visible-change',
+  'gimpshop.update_text_content': 'assert-visible-change',
   'gimpshop.manage_effect': 'assert-visible-change',
   // Mutations where zero coverage is a designed or legitimate success:
   // a revert's coverage claim is about the PREVIOUS edit, not this one;

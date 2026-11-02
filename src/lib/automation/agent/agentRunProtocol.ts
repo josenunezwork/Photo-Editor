@@ -4,6 +4,7 @@
  * observations and proposals between the browser and the companion.
  */
 
+import { parseAgentTextContentUpdateV1 } from './recipe/agentTextContentUpdate';
 import {
   parseAgentDocumentGraphV1,
   parseAgentSetLayerPropertiesV1,
@@ -903,6 +904,7 @@ function parseAgentToolArgsV1(parser: AgentToolArgsParserV1, value: unknown): un
     case 'resize-canvas': return parseAgentResizeCanvasV1(value);
     case 'apply-portable-look': return parseAgentApplyPortableLookV1(value);
     case 'add-text-layer': return parseAgentAddTextLayerV1(value);
+    case 'update-text-content': return parseAgentTextContentUpdateV1(value);
     case 'manage-effect': return parseAgentManageEffectV1(value);
     case 'manage-selection': return parseAgentManageSelectionV1(value);
     case 'manage-layer-stack': return parseAgentManageLayerStackV1(value);

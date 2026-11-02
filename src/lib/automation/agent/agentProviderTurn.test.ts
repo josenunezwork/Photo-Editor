@@ -194,7 +194,7 @@ describe('agent provider turn v1', () => {
       'gimpshop_inspect_image', 'gimpshop_apply_photo_action',
       'gimpshop_set_layer_properties', 'gimpshop_add_adjustment',
       'gimpshop_transform_layer', 'gimpshop_revert_last_agent_change', 'gimpshop_resize_canvas',
-      'gimpshop_apply_portable_look', 'gimpshop_add_text_layer',
+      'gimpshop_apply_portable_look', 'gimpshop_add_text_layer', 'gimpshop_update_text_content',
       'gimpshop_manage_effect', 'gimpshop_manage_selection', 'gimpshop_manage_layer_stack',
       'gimpshop_manage_layer_mask', 'gimpshop_request_export',
       'gimpshop_request_agent_review', 'gimpshop_finish_agent_run', 'gimpshop_report_agent_capability_gap',
@@ -257,7 +257,7 @@ describe('agent provider turn v1', () => {
       const patterns = JSON.stringify(definition.parameters).match(/\^layer-[^"]+/g) ?? [];
       for (const pattern of patterns) expect(pattern).toBe('^layer-(?:[1-9]|[1-9][0-9]{0,3})$');
     }
-    for (const name of ['gimpshop_inspect_image', 'gimpshop_add_adjustment', 'gimpshop_transform_layer', 'gimpshop_revert_last_agent_change', 'gimpshop_apply_portable_look', 'gimpshop_add_text_layer', 'gimpshop_manage_selection', 'gimpshop_manage_layer_stack']) {
+    for (const name of ['gimpshop_inspect_image', 'gimpshop_add_adjustment', 'gimpshop_transform_layer', 'gimpshop_revert_last_agent_change', 'gimpshop_apply_portable_look', 'gimpshop_add_text_layer', 'gimpshop_update_text_content', 'gimpshop_manage_selection', 'gimpshop_manage_layer_stack']) {
       const schema = JSON.stringify(definitions.find((definition) => definition.name === name)?.parameters);
       expect(schema).not.toContain('anyOf');
       expect(schema).not.toContain('oneOf');
@@ -382,8 +382,8 @@ describe('agent provider turn v1', () => {
     // The raised cap holds the fixed set plus the turn-one plan declaration
     // with slack, and stays a hard guard for future additions.
     expect(MAX_AGENT_PROVIDER_TOOL_DECLARATIONS_V1).toBe(20);
-    expect(fixed.length).toBe(17);
-    expect(agentProviderTurnToolDefinitionsForGoalV1('any goal', [], { planEligible: true }).length).toBe(18);
+    expect(fixed.length).toBe(18);
+    expect(agentProviderTurnToolDefinitionsForGoalV1('any goal', [], { planEligible: true }).length).toBe(19);
   });
 
   it('keeps the plan declaration within the provider declaration cap', () => {

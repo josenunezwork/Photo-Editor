@@ -85,6 +85,7 @@ export const AGENT_PLAN_STEP_OPERATIONS_V1: Readonly<Record<AgentToolNameV1, rea
   'gimpshop.resize_canvas': AGENT_DOCUMENT_GEOMETRY_OPERATIONS_V1,
   'gimpshop.apply_portable_look': AI_TREATMENT_PORTABLE_LOOK_IDS,
   'gimpshop.add_text_layer': [],
+  'gimpshop.update_text_content': [],
   'gimpshop.manage_effect': AGENT_EFFECT_OPS_V1,
   'gimpshop.manage_selection': AGENT_SELECTION_OPERATIONS_V1,
   'gimpshop.manage_layer_stack': AGENT_LAYER_STACK_ACTIONS_V1,

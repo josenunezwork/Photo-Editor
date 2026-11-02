@@ -17,6 +17,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 ### Added
 - Unqualified implementation: accepted worker results can become the input to a later image-service edit in the same task, with independent original-pixel and current-result preservation checks.
 - Unqualified implementation: reusable source methods can prepare named groups of SAM objects and reuse exact same-task support without charging another segmentation operation.
+- Unqualified implementation: Agent Run can replace exact requested copy on the active editable text layer while preserving uniform formatting, placement and native Undo. Mixed formatting and replacements that cannot fit remain unavailable.
 - Unqualified implementation: reusable prepared-reference methods combine one exact reference with fresh source-only SAM localization and independent review. A changed reference needs a new reviewed example; inspectable history does not grant current execution authority.
 - Collection history provides a paged Before/After review sheet with bounded retained previews and distinct full-size availability.
 - Inactive collection exceptions can open their exact original for individual editing with fresh task controls, while the original outcome and charges remain intact.

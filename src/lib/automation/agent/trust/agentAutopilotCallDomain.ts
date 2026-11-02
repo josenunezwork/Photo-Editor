@@ -167,6 +167,8 @@ function classify(name: string, args: Record<string, unknown>): Omit<AgentAutopi
     }
     case 'gimpshop.add_text_layer':
       return parseAgentAddTextLayerV1(args) ? { mutating: true, operationClass: 'text-creation' } : null;
+    case 'gimpshop.update_text_content':
+      return null;
     case 'gimpshop.manage_effect':
       return admittedEffect(args) ? { mutating: true, operationClass: 'non-destructive-effects' } : null;
     case 'gimpshop.manage_selection':
