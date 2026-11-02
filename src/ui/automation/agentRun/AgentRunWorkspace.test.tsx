@@ -14,6 +14,8 @@ import {
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { AGENT_RUN_STREAM_COPY } from '@/ui/automation/agentRun/run/agentRunStreamCopy';
+import { AGENT_CAPABILITY_CATALOG_SUMMARY_V1 } from '@/lib/automation/agent/capability/agentCapabilityCatalog';
+import { AGENT_CAPABILITY_STARTERS_V1 } from '@/lib/automation/agent/capability/agentCapabilityStarters';
 import { AGENT_RUN_HISTORY_GOAL_ACTION_COPY } from './agentRunHistoryGoalCopy';
 import { AGENT_OUTPUT_COPY_SOURCE_COPY } from './agentOutputWorkspaceCopy';
 import type { AgentBrowserProviderBindingInputV1 } from '@/ui/automation/agentRun/provider/browserProviderTransport';
@@ -68,6 +70,9 @@ import {
   agentRunProviderConsentDetailSentenceV1,
   statusMessage,
 } from '@/ui/automation/agentRun/workspace/copy';
+
+const capabilityExplorerLabel = `Explore ${AGENT_CAPABILITY_CATALOG_SUMMARY_V1.total} Capabilities`;
+const capabilityExplorerName = new RegExp(`^${capabilityExplorerLabel}(?:[.:]|$)`, 'u');
 
 const companion = vi.hoisted(() => {
   class Failure extends Error {
@@ -1082,9 +1087,9 @@ describe('Agent Run operational authority', () => {
     expect(
       workspace.querySelectorAll('[data-agent-run-primary-action]'),
     ).toHaveLength(1);
-    expect(within(workspace).getByText('Explore 23 Capabilities')).toBeTruthy();
+    expect(within(workspace).getByText(capabilityExplorerLabel)).toBeTruthy();
     expect(
-      within(workspace).getByText('13 ready · 10 guided starters'),
+      within(workspace).getByText(`${AGENT_CAPABILITY_CATALOG_SUMMARY_V1.agentRun} ready · ${AGENT_CAPABILITY_STARTERS_V1.length} guided starters`),
     ).toBeTruthy();
     expect(
       within(workspace).queryByRole('button', {
@@ -1109,14 +1114,14 @@ describe('Agent Run operational authority', () => {
     });
     await user.click(
       within(workspace).getByRole('button', {
-        name: /Explore 23 Capabilities/u,
+        name: capabilityExplorerName,
       }),
     );
     const dialog = await screen.findByRole('dialog', {
       name: 'Browse Agent Capabilities',
     });
     await user.click(
-      within(dialog).getByRole('button', { name: 'All Capabilities (23)' }),
+      within(dialog).getByRole('button', { name: `All Capabilities (${AGENT_CAPABILITY_CATALOG_SUMMARY_V1.total})` }),
     );
     await user.type(
       within(dialog).getByRole('searchbox', {
@@ -1156,7 +1161,7 @@ describe('Agent Run operational authority', () => {
     renderWorkspace();
 
     await user.click(
-      screen.getByRole('button', { name: /Explore 23 Capabilities/u }),
+      screen.getByRole('button', { name: capabilityExplorerName }),
     );
     const starter = await screen.findByTestId(
       'agent-capability-starter-compare-active-layer-opacity',
@@ -1187,7 +1192,7 @@ describe('Agent Run operational authority', () => {
       renderWorkspace();
 
       await user.click(
-        screen.getByRole('button', { name: /Explore 23 Capabilities/u }),
+        screen.getByRole('button', { name: capabilityExplorerName }),
       );
       const starter = await screen.findByTestId(
         `agent-capability-starter-${starterId}`,
@@ -1216,7 +1221,7 @@ describe('Agent Run operational authority', () => {
     expect(goal.value).toBe('Set the active layer opacity to 80%.');
 
     await user.click(
-      screen.getByRole('button', { name: /Explore 23 Capabilities/u }),
+      screen.getByRole('button', { name: capabilityExplorerName }),
     );
     const starter = await screen.findByTestId(
       'agent-capability-starter-blur-approved-background',
@@ -1248,7 +1253,7 @@ describe('Agent Run operational authority', () => {
     window.addEventListener('gimpshop:open-automation-jobs', listener);
     try {
       await user.click(
-        screen.getByRole('button', { name: /Explore 23 Capabilities/u }),
+        screen.getByRole('button', { name: capabilityExplorerName }),
       );
       const starter = await screen.findByTestId(
         'agent-capability-starter-review-agent-jobs',
