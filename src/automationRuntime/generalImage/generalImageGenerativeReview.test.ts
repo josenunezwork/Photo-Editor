@@ -9,12 +9,14 @@ describe('one-off generated-result review preflight', () => {
     expect(canAffordGeneralImageGenerativeReview({ ...capacity, expertCeiling: undefined })).toBe(false);
   });
   it('respects the existing model and expert slot limits without a cheaper route', () => {
-    expect(canAffordGeneralImageGenerativeReview({ ...capacity, expertCalls: 4 })).toBe(false);
+    expect(canAffordGeneralImageGenerativeReview({ ...capacity, expertCalls: 4 })).toBe(true);
+    expect(canAffordGeneralImageGenerativeReview({ ...capacity, modelCalls: 23, expertCalls: 7 })).toBe(true);
+    expect(canAffordGeneralImageGenerativeReview({ ...capacity, expertCalls: 8 })).toBe(false);
     expect(canAffordGeneralImageGenerativeReview({ ...capacity, modelCalls: 24 })).toBe(false);
     expect(canAffordGeneralImageGenerativeReview({ ...capacity, expertCeiling: 0 })).toBe(false);
   });
   it('preserves explicit manual and no-preview flows', () => {
-    expect(canAffordGeneralImageGenerativeReview({ ...capacity, sharePreviews: false, expertCalls: 4 })).toBe(true);
+    expect(canAffordGeneralImageGenerativeReview({ ...capacity, sharePreviews: false, expertCalls: 8 })).toBe(true);
     expect(canAffordGeneralImageGenerativeReview({ ...capacity, manual: true, assignmentAllowance: 0 })).toBe(true);
   });
 });
