@@ -1009,4 +1009,15 @@ same 1,001,971-byte artifact; the original cap failure remains retained and all
 80 policy boundary cases pass. No startup sources or other ceilings change. The
 qualification evidence is in
 `/private/tmp/gia-local-integration-qualification-20261102/`. No broad/browser
-suite was repeated, and actual live model use remains a separate pending probe.
+suite was repeated. The subsequent real controller probe at published
+`ca56247d0` used eleven model calls, one Gemini call and two local observations.
+The model chose local integration after genuine expert REVISE, but a consumed
+activation revision prevented its later rendering attempts and the former
+eight-call repair subquota ended the task. No locally repaired final was made.
+
+The [live recovery corrections](.codex/gia-local-repair-integration.md#live-probe-and-recovery-corrections)
+renew each local activation, start ordinary tasks on the routine route, disclose
+effective next-route capacity and let the default repair subquota share the
+existing 24-call total. Explicit tighter policies and financial/Stop fences
+remain. Focused owner checks and independent actual controller/registry review
+pass; the integrated artifact check and fresh live outcome remain pending.

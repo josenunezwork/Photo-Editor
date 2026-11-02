@@ -198,4 +198,38 @@ and `verification-manifest.json`. Independent reviewer clearances are identified
 as conversation evidence, not fabricated execution logs; the storage reviewer's
 separate loopback reproduction was sandbox-blocked, while owner/qualification
 HTTP tests did run. No broad suite, browser test or live provider probe was run
-for this qualification. The real headless probe remains separately pending.
+for this qualification. The subsequent headless probe is recorded below.
+
+## Live probe and recovery corrections
+
+The real controller, paired service, configured providers and isolated runner
+executed one source-bound task at published `ca56247d0`. A zero-paid initializer
+failure is retained separately. The actual task used eleven model calls, one
+Gemini image call and two local observations. Expert review returned REVISE for
+dark angular contact patches. The planner then selected local integration three
+times. The first ran an observation against the genuine proposal and parent;
+the later two rendering programs never reached the runner. No locally repaired
+candidate, accepted final or publication resulted.
+
+The observation consumed a one-use activation, but the host reused its previous
+selection revision on the next attempt. The correction renews the same eligible
+selection immediately before local activation, mirroring the image-repair path.
+It retains the exact proposal, review, parent, footprint and currentness checks,
+and each operation consumes a fresh token. Independent actual-controller and
+registry reproduction completes observation then rendering with increasing
+revisions and refuses replay of the earlier token. The unexecuted live programs
+have no runtime or visual verdict.
+
+Separate routing corrections start ordinary tasks on the routine route, expose
+the effective next-route call remainder and raise only the default repair
+subquota to the existing shared 24-call ceiling. Explicit tighter policies,
+financial admission and Stop remain unchanged. These fixes are integrated after
+focused owner checks and independent source review; combined artifact
+qualification and a fresh live attempt are pending. The historical failed trace
+is not reclassified by local regression success.
+
+Retained live evidence:
+`/private/tmp/gia-live-local-integration-probe-20261102/run-7c8b6dca-ccbc-4c63-b8ee-d0f80a6f0ecb/trace-review/`.
+The trace did not capture exact activation HTTP responses or subsequent planner
+feedback. The refusal mechanism is supported by source and independent executable
+reproduction; the specific live response code is not claimed.

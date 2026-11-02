@@ -51,6 +51,9 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - The optional agentic build can use a paired local SAM 2.1 worker to preview point- or rectangle-prompted object masks and apply an ordinary selection with Undo. Inference runs on the Mac GPU; the existing offline selection model remains available.
 
 ### Fixed
+- A local repair observation can be followed by another operation on the same reviewed proposal using a fresh one-use activation.
+- Image planners receive the actual remaining call capacity for their current route, including explicitly configured tighter repair limits.
+- Ordinary image tasks begin with the configured routine planner; actual method-development obligations and repair outcomes still select the repair route.
 - Local image repair can continue after a conclusive image-service refusal, and retiring an older parent no longer invalidates a retained accepted result.
 - Localized review boxes use a defined decimal precision for crop-edge comparisons, avoiding rejection from tiny coordinate-rounding differences while retaining actual coverage requirements.
 - A continued edit whose required starting-image evidence cannot be verified remains unreviewed instead of receiving an automatic review without that context.
@@ -76,6 +79,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - PSD import and export preserve bottom-to-top sibling order, including nested groups and clipped layers, so an opaque fill stays beneath the artwork it supports.
 
 ### Changed
+- The default repair-model allowance shares the existing 24-call task ceiling. Explicit tighter limits, total cost allowances and Stop remain enforced.
 - One-off image-service results receive the paired expert review directly when automatic visual review is enabled. Required peer support and review allowance are checked before generation; manual review choices remain available.
 - Mask planning checks actual defect and multipart coverage before editing; independent critique checks remnants and omitted parts separately from outside-mask protection.
 - Image worker peers use V13 recipient-bound policies and closed fresh-region preparation. Existing OpenAI set history remains readable without retroactively inventing adapter identity or execution authority.

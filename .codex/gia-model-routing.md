@@ -10,7 +10,30 @@ Baseline: `8b66561eb1927cfd1c6a28f106e8907876a21408`. No push or deployment.
 Root owns integration, controller routing and accounting, documentation and final
 qualification. Separate worktrees own Node contracts/provider/service and the UI.
 
-## Decision
+## Current amendment — 2026-11-02
+
+The original decision and measurements below remain historical. Current worker
+defaults resolve Terra — latest for routine work and Sol — latest for repair and
+expert review. An ordinary task starts on its configured routine route; absence
+of a saved method does not itself establish method development. An admitted
+method-proof obligation without a selected method, or an explicit development
+action, can select development routing. Actual revisions and execution failures
+retain their repair routing.
+
+The default repair subquota is 24 within the existing shared 24-call task ceiling.
+An explicitly configured tighter subquota remains binding. The planner sees the
+minimum of its global remainder and the active repair-route remainder; malformed
+response retries refresh that count. Exhaustion never substitutes a routine model
+or resets calls, money, intent, deadlines or Stop. Existing task policies remain
+pinned; changed worker defaults require a fresh pairing/task policy.
+
+A real controller probe exhausted the former eight-call repair subquota after
+eleven total requests, with cost allowance remaining. It also exposed a separate
+local activation renewal defect recorded in
+[the local integration spec](gia-local-repair-integration.md#live-probe-and-recovery-corrections).
+Focused qualification and the next live result remain separate evidence.
+
+## Original decision
 
 Use Luna — latest for routine planning, SAM prompt selection and independent
 criticism. Use Terra — latest for a current-intent repair after an actual local
