@@ -359,6 +359,14 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
     expect(manualChunkForPinnedSource('/project/src/engine/agentResourceSnapshot.ts')).toBeUndefined();
   });
 
+  it('keeps the first-use native text executor in the existing Agent root without pinning shared text parsing', () => {
+    for (const mode of ['standalone', 'hosted', 'agentic'] as const) {
+      expect(manualChunkForPinnedSource('/project/src/lib/automation/agent/recipe/agentTextContentUpdateExecution.ts', mode)).toBe('agent-run');
+      expect(manualChunkForPinnedSource('/project/src/lib/automation/agent/recipe/agentRecipeActionLimits.ts', mode)).toBeUndefined();
+      expect(manualChunkForPinnedSource('/project/src/lib/automation/agent/recipe/agentTextContentUpdate.ts', mode)).toBeUndefined();
+    }
+  });
+
   it('routes only the exact Supabase Iceberg dependency directory to hosted-vendor', () => {
     expect(hostedVendorChunkForModule('/project/node_modules/iceberg-js/dist/index.mjs', true))
       .toBe('hosted-vendor');
@@ -723,6 +731,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/ui/automation/agentRun/generalImage/GeneralImageMethodCompatibility.tsx': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/GeneralImageMethodLocalization.tsx': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/GeneralImageMethodObservations.tsx': ['agent-image-task', 'agent-run'],
+  'src/ui/automation/agentRun/generalImage/GeneralImageMethodSupportSetEvidence.tsx': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/GeneralImagePerformance.tsx': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/GeneralImageRecovery.tsx': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/cohort/CohortPreparationDetails.tsx': ['agent-image-task', 'agent-run'],

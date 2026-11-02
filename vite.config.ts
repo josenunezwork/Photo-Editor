@@ -885,6 +885,8 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // reached only through agent-lazy consumers and would otherwise splinter
   // back out into a precached chunk of its own.
   { chunk: 'agent-run', match: 'exact', path: 'src/lib/automation/agent/execution/agentExactStoreCommand.ts' },
+  // The text executor is first-use Agent work; its exact-store dependency cannot enter a precached shared chunk.
+  { chunk: 'agent-run', match: 'exact', path: 'src/lib/automation/agent/recipe/agentTextContentUpdateExecution.ts' },
   // Autopilot's task grant, call-domain classifier, settlement receipt, and
   // native output publication are reached only from the Agent Run graph. Keep
   // them together so Rollup cannot strand their shared parsers in an

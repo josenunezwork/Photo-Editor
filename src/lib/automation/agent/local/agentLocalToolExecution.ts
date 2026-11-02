@@ -1,5 +1,4 @@
 import { executeAgentAddAdjustmentV1 } from '@/lib/automation/agent/layer/agentAdjustmentExecution';
-import { executeAgentTextContentUpdateV1 } from '@/lib/automation/agent/recipe/agentTextContentUpdateExecution';
 import { validateAgentExecutionReceipt } from '@/lib/automation/agent/agentExecutionPolicy';
 import { executeExactAgentDocumentCommand } from '@/lib/automation/agent/execution/agentExactStoreCommand';
 import { AGENT_LAYER_STACK_FAILURE_REASONS_V1 } from '@/lib/automation/agent/layer/agentLayerStack';
@@ -688,6 +687,7 @@ export async function executeAgentLocalToolV1(
     } else if (input.tool === 'gimpshop.update_text_content' && input.observation.documentGraph?.activeHandle) {
       const capability = input.actions?.assessAgentCanvasCapability;
       if (!capability) return rejected(input, 'text-capability-unavailable');
+      const { executeAgentTextContentUpdateV1 } = await import('@/lib/automation/agent/recipe/agentTextContentUpdateExecution');
       const outcome = await executeAgentTextContentUpdateV1(
         { documentId: input.observedDocument.id, revision: revisionBefore },
         { documentId: input.observedDocument.id, handle: input.observation.documentGraph.activeHandle, revision: revisionBefore },

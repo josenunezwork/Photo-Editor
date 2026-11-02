@@ -1,29 +1,14 @@
 import type { CanvasAnchor } from '@/model/EditorValueTypes';
 import { AI_TREATMENT_PORTABLE_LOOK_IDS } from '@/lib/automation/project/aiTreatmentPlan';
+import { AGENT_RECIPE_ACTION_LIMITS_V1 } from './agentRecipeActionLimits';
+
+export { AGENT_RECIPE_ACTION_LIMITS_V1 } from './agentRecipeActionLimits';
 
 /**
  * Closed one-step action DTOs for the Agent recipe surface.  These are not a
  * recipe language: they deliberately contain neither action identifiers nor
  * provider-controlled document coordinates/identifiers.
  */
-export const AGENT_RECIPE_ACTION_LIMITS_V1 = Object.freeze({
-  maxCanvasEdge: 16_384,
-  maxCanvasPixels: 64_000_000,
-  // RGBA16F source plus a conservative compositor working set allowance.
-  maxEstimatedGpuBytes: 1_073_741_824,
-  maxTextCharacters: 1_024,
-  minFontSize: 6,
-  maxFontSize: 400,
-  minFontWeight: 1,
-  maxFontWeight: 1_000,
-  minFontStretch: 50,
-  maxFontStretch: 200,
-  minLetterSpacing: -20,
-  maxLetterSpacing: 80,
-  minLineHeight: 0.5,
-  maxLineHeight: 3,
-});
-
 export interface AgentResizeCanvasV1 {
   readonly width: number;
   readonly height: number;

@@ -1,7 +1,7 @@
 import { isExactDataRecord } from '@/lib/automation/guards';
 import { applyTextSplices, deriveCanonicalTextSplice } from '@/lib/text/textSplice';
 import { normalizeTextRuns, paragraphStyleAt, resolveParagraphStyle, resolveRunStyle, textParagraphCount, type TextContent } from '@/model/Layer';
-import { AGENT_RECIPE_ACTION_LIMITS_V1 } from './agentRecipeActions';
+import { AGENT_RECIPE_ACTION_LIMITS_V1 } from './agentRecipeActionLimits';
 
 /** Content-only proposals bind an observed handle; formatting stays native and local. */
 export interface AgentTextContentUpdateV1 {
