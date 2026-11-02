@@ -49,6 +49,12 @@ function scopeContext(value: unknown): GeneralImageWorkingScopeContext | null {
   if (parsed.some(requirement => requirement === null) || new Set(parsed.map(requirement => requirement?.id)).size !== parsed.length) return null;
   return Object.freeze({ goal: v.goal, userDirections: Object.freeze(directions as string[]), requirements: Object.freeze(parsed as NonNullable<typeof parsed[number]>[]) });
 }
+export function parseGeneralImageWorkingScope(value: unknown): GeneralImageWorkingScope | null {
+  const v = readExactDataRecord(value, { required: ['taskId', 'intentEpoch', 'sourceSha256', 'protectionMaskSha256', 'serviceContextDigest', 'width', 'height', 'goal', 'userDirections', 'requirements'] });
+  const context = v ? scopeContext({ goal: v.goal, userDirections: v.userDirections, requirements: v.requirements }) : null;
+  return v && context && id(v.taskId) && count(v.intentEpoch) && hash(v.sourceSha256) && nullableHash(v.protectionMaskSha256) && nullableHash(v.serviceContextDigest) && dimensions(v.width, v.height)
+    ? Object.freeze({ ...context, taskId: v.taskId, intentEpoch: v.intentEpoch, sourceSha256: v.sourceSha256, protectionMaskSha256: v.protectionMaskSha256, serviceContextDigest: v.serviceContextDigest, width: v.width as number, height: v.height as number }) : null;
+}
 export function parseGeneralImageWorkingInputCapability(value: unknown): GeneralImageWorkingInputCapability | null {
   const v = readExactDataRecord(value, { required: ['version', 'ready'] });
   return v?.version === GENERAL_IMAGE_WORKING_INPUT_SCHEMA && typeof v.ready === 'boolean' ? Object.freeze({ version: GENERAL_IMAGE_WORKING_INPUT_SCHEMA, ready: v.ready }) : null;
