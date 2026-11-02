@@ -1,3 +1,4 @@
+import { GENERAL_IMAGE_CONTINUATION_REVIEW_SCHEMA } from './continuationReviewTypes';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GENERAL_IMAGE_TEST_POLICY as policy } from '@/test/generalImageModelFixture';
 import { createGeneralImageWorkerClient } from './client';
@@ -45,13 +46,13 @@ describe('negotiated retained quality evidence integration', () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ ...turn, proposal: { ...proposal, qualityEvidence: { ...qualityEvidence, viewSetDigest: hash } } }))));
     await expect(worker.propose(input, new AbortController().signal)).rejects.toMatchObject({ reason: 'invalid-model-receipt' });
   });
-  it('uses one truthful repair-only fallback for older repair-capable workers and never merges capabilities', async () => {
+  it('uses bounded truthful fallbacks for older repair-capable workers and never merges capabilities', async () => {
     vi.stubGlobal('__AGENTIC_PROVIDERS__', true);
     const repaired = { ...status, repairInput: { version: repairVersion, ready: true } };
     const fetcher = vi.fn(async (url: string) => new Response(JSON.stringify(url.endsWith(`features=${repairVersion}`) ? repaired : status))); vi.stubGlobal('fetch', fetcher);
     const result = await createGeneralImageWorkerClient(`http://127.0.0.1:48732#${hash}`).status(new AbortController().signal);
-    expect(result).toEqual(repaired); expect(result).not.toHaveProperty('qualityEvidence'); expect(fetcher).toHaveBeenCalledTimes(2);
-    expect(fetcher.mock.calls.map(([url]) => url)).toEqual([`http://127.0.0.1:48732/v1/status?features=${repairVersion},${version}`, `http://127.0.0.1:48732/v1/status?features=${repairVersion}`]);
+    expect(result).toEqual(repaired); expect(result).not.toHaveProperty('qualityEvidence'); expect(fetcher).toHaveBeenCalledTimes(3);
+    expect(fetcher.mock.calls.map(([url]) => url)).toEqual([`http://127.0.0.1:48732/v1/status?features=${repairVersion},${version},${GENERAL_IMAGE_CONTINUATION_REVIEW_SCHEMA}`, `http://127.0.0.1:48732/v1/status?features=${repairVersion},${version}`, `http://127.0.0.1:48732/v1/status?features=${repairVersion}`]);
     for (const capability of [{ qualityEvidence: { version, ready: false } }, { repairInput: { version: repairVersion, ready: false } }]) {
       const known = vi.fn(async () => new Response(JSON.stringify({ ...status, ...capability }))); vi.stubGlobal('fetch', known);
       await createGeneralImageWorkerClient(`http://127.0.0.1:48732#${hash}`).status(new AbortController().signal);
