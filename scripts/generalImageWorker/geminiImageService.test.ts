@@ -186,3 +186,43 @@ it('never returns a successful measured result when a geometry-valid JPEG fails 
   const fetcher = vi.fn<typeof fetch>(async (_url, init) => init?.method === 'POST' ? output(corrupt.toString('base64')) : catalog());
   await expect(service(fetcher).imageEdit({ ...request, mask: null }, signal())).rejects.toThrow(/Gemini JPEG/);
 });
+
+it.each([
+  { ratio: '4:1', width: 1704, height: 365, carrierWidth: 2048, carrierHeight: 512, x: 172, y: 73, otherWidth: 2064, otherHeight: 512 },
+  { ratio: '1:4', width: 365, height: 1704, carrierWidth: 512, carrierHeight: 2048, x: 73, y: 172, otherWidth: 512, otherHeight: 2064 },
+])('uses the documented exact $ratio carrier without resampling and rejects off-table geometry', async ({ ratio, width, height, carrierWidth, carrierHeight, x, y, otherWidth, otherHeight }) => {
+  const rgba = new Uint8Array(width * height * 4).fill(33);
+  for (let offset = 3; offset < rgba.length; offset += 4) rgba[offset] = 99;
+  const maskBytes = new Uint8Array(rgba.length);
+  maskBytes[7] = 255;
+  const logicalSource = { ...source, ...encodeGeneralImagePixels(width, height, rgba)! };
+  const logicalMask = { ...mask, ...encodeGeneralImagePixels(width, height, maskBytes)! };
+  const jpegData = jpeg.encode({ width: carrierWidth, height: carrierHeight, data: new Uint8Array(carrierWidth * carrierHeight * 4).fill(180) }, 80).data;
+  expect(hasExpectedGeminiJpegGeometry(jpegData, carrierWidth, carrierHeight)).toBe(true);
+  const fetcher = vi.fn<typeof fetch>(async (_url, init) => {
+    if (init?.method !== 'POST') return catalog();
+    const body = JSON.parse(String(init.body));
+    expect(body.response_format).toEqual({ type: 'image', mime_type: 'image/jpeg', aspect_ratio: ratio, image_size: '1K' });
+    const inputs = body.input.filter((item: { type: string }) => item.type === 'image');
+    const padded = await decodePngPixels(Buffer.from(inputs[0].data, 'base64'));
+    const guide = await decodePngPixels(Buffer.from(inputs[1].data, 'base64'));
+    expect([padded.width, padded.height, guide.width, guide.height]).toEqual([carrierWidth, carrierHeight, carrierWidth, carrierHeight]);
+    const offset = (y * carrierWidth + x) * 4;
+    expect(Array.from(padded.data.slice(offset, offset + 8))).toEqual([33, 33, 33, 99, 33, 33, 33, 99]);
+    expect(Array.from(padded.data.slice(0, 4))).toEqual([0, 0, 0, 0]);
+    expect(Array.from(guide.data.slice(offset, offset + 8))).toEqual([0, 0, 0, 255, 255, 255, 255, 255]);
+    return output(jpegData.toString('base64'));
+  });
+  const adapter = service(fetcher);
+  const result = await adapter.imageEdit({ ...request, source: logicalSource, mask: logicalMask }, signal());
+  expect([result.pixels.width, result.pixels.height]).toEqual([width, height]);
+  const expected = Uint8Array.from(rgba); expected.set([180, 180, 180, 99], 4);
+  expect(Buffer.from(decodeGeneralImagePixels(result.pixels)!).equals(Buffer.from(expected))).toBe(true);
+  expect(result.measurements).toEqual({ sourceWidth: width, sourceHeight: height, carrierWidth, carrierHeight, carrierSourceX: x, carrierSourceY: y, carrierSourceAreaFraction: width * height / (carrierWidth * carrierHeight), providerOutputWidth: carrierWidth, providerOutputHeight: carrierHeight, transportResampled: 0 });
+  expect(result).toMatchObject({ chargedMicros: cap, costStatus: 'upper-bound' });
+  expect(parseGeneralImageServiceResult(JSON.parse(JSON.stringify(result)))).toEqual(result);
+  const wrong = jpeg.encode({ width: otherWidth, height: otherHeight, data: new Uint8Array(otherWidth * otherHeight * 4) }, 80).data;
+  expect(hasExpectedGeminiJpegGeometry(wrong, carrierWidth, carrierHeight)).toBe(false);
+  const wrongFetcher = vi.fn<typeof fetch>(async (_url, init) => init?.method === 'POST' ? output(wrong.toString('base64')) : catalog());
+  await expect(service(wrongFetcher).imageEdit({ ...request, source: logicalSource, mask: logicalMask }, signal())).rejects.toMatchObject({ name: 'ImageServiceFailure', kind: 'invalid', dispatch: 'sent' });
+});
