@@ -2,10 +2,11 @@ import { createServer } from 'node:net';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createGeneralImagePreview, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest, type GeneralImageModelTurnResult, type GeneralImageProposal, type GeneralImageServiceRequest } from '@/lib/automation/generalImage/types';
+import type { GeneralImageMethodMetadata } from '@/lib/automation/generalImage/methodTypes';
 import type { GeneralImageWorkingActivationRequest, GeneralImageWorkingAcceptedReview, GeneralImageWorkingOutputProof } from '@/lib/automation/generalImage/workingInputTypes';
 import { WorkingInputRegistry } from './workingInputRegistry';
 import { ImageServiceFailure } from './imageServiceFailure';
-import { createGeneralImageWorkerService, type GeneralImageWorkerBackend, type GeneralImageWorkerService } from './service';
+import { createGeneralImageWorkerService, type GeneralImageWorkerBackend, type GeneralImageWorkerService, type GeneralImageComputeRunner } from './service';
 
 const origin='http://127.0.0.1:38481',token='a'.repeat(64);
 const policy={policyId:'b'.repeat(64),plannerProvider:'openai' as const,plannerAdapterRevision:'openai-responses-v1' as const,routine:{model:'routine',maxCostMicrosPerCall:10},repair:{model:'repair',maxCostMicrosPerCall:20},critic:{model:'critic',maxCostMicrosPerCall:10},'expert-critic':{model:'expert',maxCostMicrosPerCall:20},maxRepairCallsPerTask:8,maxConcurrentModelCalls:4,maxInputTokens:64000,maxOutputTokens:8192};
@@ -19,17 +20,18 @@ const context:GeneralImageModelRequest={version:GENERAL_IMAGE_PROTOCOL,taskId:'t
 let service:GeneralImageWorkerService|null=null;
 afterEach(async()=>{await service?.close();service=null;vi.restoreAllMocks();});
 function result(request:GeneralImageModelRequest,proposal:GeneralImageProposal):GeneralImageModelTurnResult{return{proposal,receipt:{taskId:request.taskId,intentEpoch:request.intentEpoch,policyId:policy.policyId,route:request.routing.route,model:policy[request.routing.route].model,reservedMicros:policy[request.routing.route].maxCostMicrosPerCall,usage:{inputTokens:10,outputTokens:1,cachedInputTokens:0,cacheWriteTokens:0,estimatedCostMicros:1}}};}
-async function fixture(modelBudget=1000){
+async function fixture(modelBudget=1000,catalog?:readonly GeneralImageMethodMetadata[]){
  const port=await new Promise<number>((resolve,reject)=>{const server=createServer();server.once('error',reject);server.listen(0,'127.0.0.1',()=>{const address=server.address();if(!address||typeof address==='string')return reject(Error('Port unavailable.'));server.close(()=>resolve(address.port));});});
  const backend:GeneralImageWorkerBackend={status:vi.fn<GeneralImageWorkerBackend['status']>(async()=>({version:GENERAL_IMAGE_PROTOCOL,workerId:'worker',runtime:'ready',provider:'openai',model:'routine',providerReady:true,modelRouting:policy,imageService:descriptor})),propose:vi.fn<GeneralImageWorkerBackend['propose']>(async request=>result(request,request.role==='critic'?{kind:'critique',verdict:'accept',summary:'Checked independently',issues:[],metRequirementIds:['req-1'],unmetRequirementIds:[]}:{kind:'question',question:'Which tint?',options:[]})),imageEdit:vi.fn<GeneralImageWorkerBackend['imageEdit']>(async()=>({pixels:candidate,summary:'Second edit',measurements:{},chargedMicros:100,costStatus:'upper-bound' as const}))};
- const runner={available:vi.fn(async()=>true),experiment:vi.fn(async()=>({kind:'candidate' as const,pixels:current,report:{summary:'First edit',measurements:{}}})),cancel:vi.fn(async()=>{})};
+ const runner:GeneralImageComputeRunner={available:vi.fn(async()=>true),experiment:vi.fn<GeneralImageComputeRunner['experiment']>(async()=>({kind:'candidate' as const,pixels:current,report:{summary:'First edit',measurements:{}}})),cancel:vi.fn(async()=>{})};
  service=createGeneralImageWorkerService({backend,runner,origin,token,port});await service.listen();
  const call=(path:string,body:unknown=null)=>fetch(`http://127.0.0.1:${port}/v1/${path}`,{method:body===null?'GET':'POST',headers:{Origin:origin,Authorization:`Bearer ${token}`,...(body===null?{}:{'Content-Type':'application/json'})},body:body===null?null:JSON.stringify(body)});
- const admittedContext={...context,maxModelCostMicros:modelBudget};
+ const admittedContext={...context,maxModelCostMicros:modelBudget,...(catalog?{methods:catalog}:{})};
  expect((await call('turn',admittedContext)).status).toBe(200);
  const computed=await call('experiment',{version:GENERAL_IMAGE_PROTOCOL,taskId:'task',intentEpoch:0,program:'def edit(images, context): pass',assets:[source,mask]});expect(computed.status).toBe(200);
  const output=(await computed.json()).workingOutput as GeneralImageWorkingOutputProof;expect(output).toMatchObject({kind:'python',taskId:'task',intentEpoch:0});
- const review:GeneralImageModelRequest={...admittedContext,role:'critic',routing:{route:'critic',reason:'critic'},planAllowed:false,requirements:[{id:'req-1',text:'Tint both subjects'}],previews:[await createGeneralImagePreview(source,'source','source'),await createGeneralImagePreview(current,'candidate','candidate')],workingReview:{outputId:output.outputId,scopeDigest:output.scopeDigest,candidate:current}};
+ const {methods:_catalog,...criticContext}=admittedContext;
+ const review:GeneralImageModelRequest={...criticContext,role:'critic',routing:{route:'critic',reason:'critic'},planAllowed:false,requirements:[{id:'req-1',text:'Tint both subjects'}],previews:[await createGeneralImagePreview(source,'source','source'),await createGeneralImagePreview(current,'candidate','candidate')],workingReview:{outputId:output.outputId,scopeDigest:output.scopeDigest,candidate:current}};
  const accept=async()=>{const response=await call('turn',review);expect(response.status).toBe(200);const accepted=(await response.json()).workingAcceptedReview as GeneralImageWorkingAcceptedReview;expect(accepted).toMatchObject({outputId:output.outputId,scopeDigest:output.scopeDigest});return accepted;};
  const activation=(accepted:GeneralImageWorkingAcceptedReview,selectionRevision=1):GeneralImageWorkingActivationRequest=>({version:GENERAL_IMAGE_PROTOCOL,taskId:'task',intentEpoch:0,outputId:output.outputId,acceptedReviewId:accepted.acceptedReviewId,selectionRevision,scopeDigest:output.scopeDigest,sourceSha256:output.sourceSha256,protectionMaskSha256:output.protectionMaskSha256,serviceContextDigest:output.serviceContextDigest!,width:source.width,height:source.height,goal:context.goal,userDirections:context.userDirections,requirements:context.requirements.map(({id,text,proof})=>({id,text,...(proof?{proof}:{})}))});
  const image=(activationId:string,selectionRevision=1):GeneralImageServiceRequest=>({version:GENERAL_IMAGE_PROTOCOL,taskId:'task',intentEpoch:0,prompt:'Tint the second subject',source,mask,imageService:descriptor,maxCostMicros:100,workingInput:{activationId,selectionRevision,scopeDigest:output.scopeDigest,pixels:current}});
@@ -44,6 +46,34 @@ describe('ordinary CURRENT image input over authenticated HTTP',()=>{
   const response=await f.call('image-edit',f.image(activation.activationId));expect(response.status).toBe(200);expect(await response.json()).toMatchObject({pixels:candidate,workingOutput:{kind:'image-service'}});
   const forwarded=vi.mocked(f.backend.imageEdit).mock.calls[0]![0];expect(forwarded.source).toEqual({...source,...current});expect(forwarded.mask).toEqual(mask);expect(forwarded).not.toHaveProperty('workingInput');
   expect((await f.call('image-edit',f.image(activation.activationId))).status).toBe(409);expect(f.backend.imageEdit).toHaveBeenCalledTimes(1);
+ });
+ it('registers Python continuity only through a private actual predecessor and independently reviews its new output',async()=>{
+  const f=await fixture(),reference={id:'previous-candidate',name:'Previous candidate',role:'reference' as const,...current};
+  vi.mocked(f.runner.experiment).mockResolvedValueOnce({kind:'candidate',pixels:candidate,report:{summary:'Continued local edit',measurements:{}}});
+  const response=await f.call('experiment',{version:GENERAL_IMAGE_PROTOCOL,taskId:'task',intentEpoch:0,program:'def edit(images, context): pass',assets:[source,mask,reference]});expect(response.status).toBe(200);const output=(await response.json()).workingOutput as GeneralImageWorkingOutputProof;expect(output).toMatchObject({kind:'python',taskId:'task',scopeDigest:f.output.scopeDigest});expect(output.outputId).not.toBe(f.output.outputId);
+  expect(vi.mocked(f.runner.experiment).mock.calls.at(-1)![0].assets.find(asset=>asset.role==='reference')).toEqual(reference);
+  const review=await f.call('turn',{...f.review,previews:[await createGeneralImagePreview(source,'source','source'),await createGeneralImagePreview(candidate,'candidate','candidate')],workingReview:{outputId:output.outputId,scopeDigest:output.scopeDigest,candidate}});expect(review.status).toBe(200);const accepted=(await review.json()).workingAcceptedReview as GeneralImageWorkingAcceptedReview;expect(accepted.outputId).toBe(output.outputId);
+  const activated=await f.call('working-input/activate',{...f.activation(accepted),outputId:output.outputId});expect(activated.status).toBe(200);const activation=await activated.json(),image=f.image(activation.activationId);
+  expect((await f.call('image-edit',{...image,workingInput:{...image.workingInput!,pixels:candidate}})).status).toBe(200);expect(vi.mocked(f.backend.imageEdit).mock.calls[0]![0].source).toEqual({...source,...candidate});
+ });
+ it.each(['pixels','name','id'] as const)('keeps legacy Python output without CURRENT proof for an unproved internal reference (%s)',async changed=>{
+  const f=await fixture(),reference={id:changed==='id'?'invented':'previous-candidate',name:changed==='name'?'Invented':'Previous candidate',role:'reference' as const,...(changed==='pixels'?candidate:current)};
+  vi.mocked(f.runner.experiment).mockResolvedValueOnce({kind:'candidate',pixels:candidate,report:{summary:'Legacy result',measurements:{}}});
+  const response=await f.call('experiment',{version:GENERAL_IMAGE_PROTOCOL,taskId:'task',intentEpoch:0,program:'def edit(images, context): pass',assets:[source,mask,reference]});expect(response.status).toBe(200);const result=await response.json();expect(result.pixels).toEqual(candidate);expect(result).not.toHaveProperty('workingOutput');
+ });
+ it('Stop revokes a validated Python predecessor before dispatch',async()=>{
+  const f=await fixture(),reference={id:'previous-candidate',name:'Previous candidate',role:'reference' as const,...current};
+  let entered!:()=>void,release!:()=>void,revoked!:()=>void;const started=new Promise<void>(resolve=>{entered=resolve;}),gate=new Promise<void>(resolve=>{release=resolve;}),stopped=new Promise<void>(resolve=>{revoked=resolve;});
+  const validate=WorkingInputRegistry.prototype.validatePythonReference,revoke=WorkingInputRegistry.prototype.revoke;
+  vi.spyOn(WorkingInputRegistry.prototype,'validatePythonReference').mockImplementation(async function(this:WorkingInputRegistry,...args){const value=await validate.apply(this,args);entered();await gate;return value;});
+  vi.spyOn(WorkingInputRegistry.prototype,'revoke').mockImplementation(function(this:WorkingInputRegistry){revoke.call(this);revoked();});
+  const pending=f.call('experiment',{version:GENERAL_IMAGE_PROTOCOL,taskId:'task',intentEpoch:0,program:'def edit(images, context): pass',assets:[source,mask,reference]});await started;const stopping=f.call('cancel',{taskId:'task'});await stopped;release();
+  expect((await pending).status).toBe(409);expect((await stopping).status).toBe(200);expect(f.runner.experiment).toHaveBeenCalledTimes(1);
+ });
+ it('keeps an advisory available-method catalog separate from actual method execution',async()=>{
+  const catalog:readonly GeneralImageMethodMetadata[]=[{methodId:'available',version:1,contentDigest:'f'.repeat(64),name:'Available method',purpose:'An optional method',appliesWhen:'A matching photo',excludes:'',parameters:[],referenceSlots:[],artifactKind:'python'}];
+  const f=await fixture(1000,catalog),accepted=await f.accept(),activated=await f.call('working-input/activate',f.activation(accepted));expect(activated.status).toBe(200);const activation=await activated.json();
+  expect((await f.call('image-edit',f.image(activation.activationId))).status).toBe(200);expect(vi.mocked(f.backend.propose).mock.calls[0]![0].methods).toEqual(catalog);expect(vi.mocked(f.backend.imageEdit).mock.calls[0]![0]).not.toHaveProperty('method');
  });
  it('returns a successful legacy ORIGINAL result with a noncanonical source ID without attaching CURRENT proof',async()=>{
   const f=await fixture(),legacySource={...source,id:'input'};
