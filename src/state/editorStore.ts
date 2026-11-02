@@ -627,9 +627,9 @@ export interface CompletedDocumentResourceCommandOptions extends DocumentMutatio
   /** Exact layer selection published with the completed document and restored by Redo. */
   readonly selectedLayerIdsAfter?: readonly string[];
   /**
-   * Checked resource restoration used only when token-bound History replay
-   * fails before its target model is published. Each callback must restore and
-   * verify the resource predecessor for the named direction before returning.
+   * Checked restoration for this exact active History command, independently
+   * of its initial isolation grant. Compensation restores and verifies the
+   * direction's resource predecessor; callbacks never authorize direct replay.
    */
   readonly resourceReplayRecovery?: CompletedDocumentResourceReplayRecovery;
 }
@@ -3716,9 +3716,6 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
           verifyPublishedUndo: options.resourceReplayRecovery.verifyPublishedUndo,
         })
         : undefined;
-      if (replayRecovery && !options?.isolationToken) {
-        throw new Error('Document resource replay recovery requires an isolation capability.');
-      }
       const committedAfter = bumpRevision(after);
       const beforeSelectedLayerIds = normalizeSelectedLayerIds(before, get().selectedLayerIds);
       const afterSelectedLayerIds = normalizeSelectedLayerIds(
@@ -3742,7 +3739,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         selectedLayerIds: readonly string[],
       ): void => {
         const isolationToken = options?.isolationToken;
-        if (isolationToken === undefined) {
+        if (isolationToken === undefined && !replayRecovery) {
           mutateResources();
           setDocumentFromCommand(target, undefined, selectedLayerIds);
           return;
@@ -3791,9 +3788,8 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         const predecessor = get().document;
         try {
           try {
-            // History is the only tokenless authority for token-bound retained
-            // callbacks. Initial publication used the caller's strict token in
-            // `pushCompletedCommand`; later replay must never reuse that token.
+            // The active History witness owns opted-in and token-bound replay;
+            // an initial isolation token never authorizes a later callback.
             assertDocumentMutationAllowed();
             const callbackResult: unknown = mutateResources();
             if (replayRecovery) {
