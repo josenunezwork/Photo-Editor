@@ -1038,4 +1038,12 @@ matching counterpart, limits citable IDs to supported pairs, and preserves valid
 empty findings when no pair exists. Ordinary expert capacity becomes eight under
 the existing total and financial limits. Independent review reproduced and
 closed an empty-enum schema defect and canonical parent-view overhead; no validator
-or resource ceiling was relaxed. Combined artifact qualification remains pending.
+or resource ceiling was relaxed. Frozen `3b9878757` passes 117 selected cases
+across ten files, both typechecks, scoped lint and docs checks. Fifty unrelated
+cases were intentionally unselected; owner runs remain separate evidence. One
+agentic build passes privacy and the complete unchanged checker at 1,002,822
+Agent gzip bytes, a 782-byte increase with 2,178 bytes headroom. Startup remains
+45 chunks with identical source inventory; changed browser modules remain
+first-use. Evidence is retained at
+`/private/tmp/gia-critic-evidence-qualification-20261102/`. No broad/browser suite
+or live-provider success is claimed by these checks.
