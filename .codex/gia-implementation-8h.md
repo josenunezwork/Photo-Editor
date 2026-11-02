@@ -596,3 +596,41 @@ does not turn incomplete selections into a delivered set. The campaign remains a
 assisted harness experiment with substantial operator and specialist intervention,
 not evidence of unattended 500-image quality, browser Keep/Undo, or automatic
 method qualification/reuse.
+
+
+## Owner-authorized publication before combined requalification
+
+On 2026-11-02 the owner explicitly requested that Astra commit, merge and push the
+current improvements to main now, without waiting for another full unit/browser
+gate. This supersedes the earlier hold on main publication in this spec; it does
+not qualify the snapshot or authorize a manual deployment. The extended 24-hour
+improvement task and remaining qualification work continue after publication.
+
+The latest completed combined gate ran on 0a063386c: verify passed in 1m48s, then
+test-parallel failed with 236 failed, 22,352 passed and 32 skipped tests across
+26 failed and 1,782 passed files. GATE_RESULT was RED:test-parallel; subsequent
+browser, census and bundle steps did not establish a complete landing result.
+The retained log is .artifacts/retained/
+gia-implementation-8h-qualification-0a063386c-20261102/gate.log.
+
+The subsequent integrated repair commits are 152ca7169, abec78cf9, a20b438f1,
+a1942740b and 8730ca0ad. They repair aliased multi-image data, exact reference and
+Resume projections, cohort budget initialization and accessible file-input labels,
+and align fixtures with admitted contracts and the checked UI. The coordinator
+reports focused lane passes of 94, 97, 121 and 223 tests; these are separate lane
+results, not a combined rerun or current browser qualification.
+
+The publication preparation also gives the structural-learning protocol fixture a
+valid nonempty appliesWhen and explicitly inventories 71 additional source-pin
+collisions. All 71 belong to generalImage UI: the agent-image-task prefix precedes
+the broad agent-run prefix. The literal collision oracle, exact entry/copy
+exceptions, unexpected-source negative probe and production resolver are retained.
+No parser guard, budget, production routing or qualification threshold is relaxed.
+
+Publication preparation on Node 24 passed both focused files (63 tests),
+hosted:check (19 artifacts), git diff --check, and a provider-key-shaped scan of
+617 changed tracked files relative to fetched origin/main (zero matching files).
+verify:quick also passed both TypeScript checks, cached lint and its 63 changed-file
+tests. The final source identity is recorded in the operator handoff. Full combined
+requalification and fresh browser evidence remain open;
+this snapshot must not be described as gate-green or fully qualified.

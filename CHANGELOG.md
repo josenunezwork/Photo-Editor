@@ -41,6 +41,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - The optional agentic build can use a paired local SAM 2.1 worker to preview point- or rectangle-prompted object masks and apply an ordinary selection with Undo. Inference runs on the Mac GPU; the existing offline selection model remains available.
 
 ### Fixed
+- Multi-image intake gives each image its own source and invocation records, including shared-reference bindings, so valid sets are not rejected as aliased input.
+- Collection reference registration and Resume retain exact admission projections without accepting extra fields or changing the original grant.
+- Cohort digests initialize correctly across the manifest and selection module cycle without changing budget limits.
+- Collection file selection exposes a concise accessible label and a separate description.
 - Delivering a collection trial photo retains the pixels needed to review it before Continue; stopping and resuming does not discard that review.
 - A stopped representative intake no longer appears to be choosing a photo. Known selection cost overages remain recorded in full while further work stops.
 - Recovery advice uses closed host states and model limits instead of interpreting or exposing raw action errors.
