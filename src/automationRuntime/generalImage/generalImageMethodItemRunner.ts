@@ -1,3 +1,4 @@
+import type { GeneralImageQualityEvidenceCapability } from '@/lib/automation/generalImage/qualityEvidenceTypes';
 import { acquireGeneralImageActiveItemSlot } from './generalImageActiveItemSlots';
 import { GENERAL_IMAGE_FINITE_MAX_EXPERT_CALLS, runGeneralImageFiniteMethod, type GeneralImageFiniteCallBudget, type GeneralImageFiniteMethodResult } from './generalImageFiniteMethod';
 import { isVerifiedGeneralImageCohortSelection, type VerifiedGeneralImageCohortSelection } from './generalImageCohortSelection';
@@ -14,6 +15,7 @@ export const GENERAL_IMAGE_COHORT_MAX_EXPERT_CALLS = GENERAL_IMAGE_FINITE_MAX_EX
 export type GeneralImageCohortCallBudget = GeneralImageFiniteCallBudget;
 export type GeneralImageMethodItemResult = GeneralImageFiniteMethodResult;
 export interface GeneralImageMethodItemInput {
+  readonly qualityEvidenceCapability?: GeneralImageQualityEvidenceCapability;
   readonly manifest: GeneralImageCohortManifest;
   readonly manifestDigest: string;
   readonly receipt: GeneralImageCohortReceipt;
@@ -37,6 +39,7 @@ export async function runGeneralImageMethodItem(worker: GeneralImageCohortWorker
   const fail = (reason: string, providerBlocked = false, settlementEligible = false): GeneralImageMethodItemResult => ({ status: 'needs-repair', taskId, reason, ...(providerBlocked ? { providerBlocked: true } : {}), ...(settlementEligible ? { settlementEligible: true } : {}) });
   const unresolved = (): GeneralImageMethodItemResult => ({ status: 'unresolved', taskId, reason: 'The item could not be completed.' });
   const alive = () => !signal.aborted;
+  let qualityEvidenceCapability = input.qualityEvidenceCapability;
   let release: (() => void) | null = null;
   try {
     if (!manifest || !item || JSON.stringify(item) !== JSON.stringify(itemValue)) return fail('The item does not match the admitted set.');
@@ -66,10 +69,10 @@ export async function runGeneralImageMethodItem(worker: GeneralImageCohortWorker
       propose: async (request, requestSignal, candidatePixelDigest) => {
         return worker.propose({ ...request, cohortBinding: { cohortId: manifest.cohortId, itemId: item.itemId, candidatePixelDigest } }, requestSignal);
       },
-    }, { kind: 'cohort', task: manifest, invocation: item.invocation, invocationDigest, requirementsDigest, taskId, source, signal, budget,
+    }, { get qualityEvidenceCapability() { return qualityEvidenceCapability; }, kind: 'cohort', task: manifest, invocation: item.invocation, invocationDigest, requirementsDigest, taskId, source, signal, budget,
       isCanary: (manifest.canarySelectionPolicy?.kind === 'representative' ? selected!.chosenItemId : manifest.items[0]?.itemId) === item.itemId,
       prepare: async () => {
-        const status = await worker.status(signal);
+        const status = await worker.status(signal); qualityEvidenceCapability = status.qualityEvidence;
         if (!alive()) return null;
         return prepareGeneralImageMethodRegion({ prepareMethodRegion: worker.prepareMethodRegion ? (request, prepareSignal) => worker.prepareMethodRegion!({ ...request, cohortBinding: { ...receipt, itemId: item.itemId } }, prepareSignal) : undefined }, { version: GENERAL_IMAGE_PROTOCOL, taskId, intentEpoch: 0, source, protectionMask: null, method: version, invocation: item.invocation, invocationDigest, cohortBinding: { ...receipt, itemId: item.itemId } }, status.methodRegionPreparation, signal, alive);
       }, ...(input.preview ? { preview: input.preview } : {}), ...(input.previewCrop ? { previewCrop: input.previewCrop } : {}) });

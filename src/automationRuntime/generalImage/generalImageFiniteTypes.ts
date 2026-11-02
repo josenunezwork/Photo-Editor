@@ -1,3 +1,4 @@
+import type { GeneralImageQualityEvidenceCapability, GeneralImageQualityEvidence, GeneralImageQualityReviewContext } from '@/lib/automation/generalImage/qualityEvidenceTypes';
 import type { VerifiedGeneralImageCollectionReference } from './generalImageCollectionReference';
 import { GENERAL_IMAGE_LIMITS, type GeneralImageAsset, type GeneralImageExperimentOutcome, type GeneralImageImageServiceDescriptor, type GeneralImageMeasurement, type GeneralImageModelRequest, type GeneralImageModelRoutingPolicy, type GeneralImagePixels, type GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
 import type { GeneralImageCollectionRepairNegative } from '@/lib/automation/generalImage/collection/collectionRepairTypes';
@@ -12,7 +13,7 @@ export interface GeneralImageFiniteCallBudget {
 }
 export type GeneralImageFiniteMethodResult = (
   | Readonly<{ status: 'ready'; taskId: string; pixels: GeneralImagePixels; candidateDigest: string; measurement: GeneralImageMeasurement; summary: string; reviewReceiptId: string }>
-  | Readonly<{ status: 'needs-repair' | 'unresolved'; taskId: string; reason: string; providerBlocked?: boolean; settlementEligible?: boolean; checkedNegative?: CheckedGeneralImageFiniteNegative }>) & Readonly<{ preparation?: GeneralImageMethodRegionPreparationSummary; preparationOverlayPixels?: GeneralImagePixels }>;
+  | Readonly<{ status: 'needs-repair' | 'unresolved'; taskId: string; reason: string; providerBlocked?: boolean; settlementEligible?: boolean; checkedNegative?: CheckedGeneralImageFiniteNegative }>) & Readonly<{ qualityEvidence?: GeneralImageQualityEvidence; qualityReviewContext?: GeneralImageQualityReviewContext; preparation?: GeneralImageMethodRegionPreparationSummary; preparationOverlayPixels?: GeneralImagePixels }>;
 export interface GeneralImageFiniteMethodTask {
   readonly method: GeneralImageMethodVersion;
   readonly goal: string;
@@ -25,6 +26,7 @@ export interface GeneralImageFiniteMethodTask {
 export interface GeneralImageFiniteReviewCounters { modelCalls: number; inspections: number; experiments: number }
 export interface CheckedGeneralImageFiniteNegative { readonly taskId: string; readonly negative: GeneralImageCollectionRepairNegative }
 export interface GeneralImageFiniteMethodInput {
+  readonly qualityEvidenceCapability?: GeneralImageQualityEvidenceCapability;
   readonly kind: 'cohort' | 'collection';
   readonly task: GeneralImageFiniteMethodTask;
   readonly invocation: GeneralImageMethodInvocation;

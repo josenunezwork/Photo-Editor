@@ -1,3 +1,6 @@
+import { parseGeneralImageQualityEvidenceCapability } from '@/lib/automation/generalImage/qualityEvidenceProtocol';
+import { GENERAL_IMAGE_QUALITY_REVIEW_COPY as QUALITY_COPY } from './generalImageQualityReviewCopy';
+import { createGeneralImageHostQualityReview, retainGeneralImageHostQualityReview } from './generalImageQualityReview';
 import { matchesGeneralImageFinitePreparedReference } from './generalImageFinitePreparationReference';
 import { isVerifiedGeneralImageCollectionReference } from './generalImageCollectionReference';
 import { COLLECTION_RUNTIME_COPY } from './generalImageCollectionRuntimeCopy';
@@ -63,13 +66,17 @@ export async function reviewGeneralImageFiniteCandidate(worker: GeneralImageFini
       const ceiling = task.routingPolicy[route].maxCostMicrosPerCall;
       const supportReference = preparation && crops.some(crop => crop.role === 'region') ? (() => { const { alpha8Base64: _alpha, ...reference } = preparation.result.region; return { ...reference, overlayPreviewId: reference.id }; })() : null;
       const request: GeneralImageModelRequest = { version: GENERAL_IMAGE_PROTOCOL, taskId, intentEpoch: 0, role: 'critic', routingPolicyId: task.routingPolicy.policyId, routing: expert ? { route, reason: canary ? input.kind === 'cohort' ? 'cohort-canary' : 'collection-canary' : 'uncertain-review' } : { route, reason: 'critic' }, maxModelCostMicros: Math.min(task.budgets.modelMicros, 100_000_000), planAllowed: false, goal: task.goal, assets: [{ id: source.id, name: source.name, role: source.role, width: source.width, height: source.height }, ...(reference ? [{ id: reference.asset.id, name: reference.asset.name, role: reference.asset.role, width: reference.asset.width, height: reference.asset.height }] : [])], journal: [], previews: [...previews, ...crops], feedback: '', previousProgram: null, shareEvidence: true, remainingInspections: expert && expertInspected ? 0 : GENERAL_IMAGE_LIMITS.maxInspections - counters.inspections, observations: [], userDirections: [], remainingExperiments: 0, imageServicesAllowed: false, maxImageCostMicros: Math.min(task.budgets.imageMicros, 100_000_000), requirements: task.visualRequirements, step: 1, browserMeasurement: measurement, ...(supportReference ? { regions: [supportReference] } : {}) };
+      const qualityContext = await createGeneralImageHostQualityReview({ capability: input.qualityEvidenceCapability, taskId, intentEpoch: 0, reviewUnitId: 'candidate', source, candidate: pixels, previews: request.previews, isCurrent: alive });
+      if (!alive()) return unresolved();
+      if (parseGeneralImageQualityEvidenceCapability(input.qualityEvidenceCapability)?.ready === true && !qualityContext) return fail(QUALITY_COPY.unavailable);
+      const reviewRequest: GeneralImageModelRequest = qualityContext ? { ...request, qualityEvidence: qualityContext } : request;
       if (counters.modelCalls >= maximumCalls) return unresolved();
       const reservation = await budget.reserve('model', ceiling);
       if (!reservation || !alive()) return unresolved();
       await reservation.dispatched();
       if (!alive()) return unresolved();
       counters.modelCalls += 1;
-      const turnResult = await worker.propose(request, signal, candidateDigest);
+      const turnResult = await worker.propose(reviewRequest, signal, candidateDigest);
       if (!alive()) return unresolved();
       const modelReceipt = parseGeneralImageModelReceipt(turnResult.receipt);
       if (!modelReceipt || modelReceipt.taskId !== taskId || modelReceipt.intentEpoch !== 0 || modelReceipt.policyId !== task.routingPolicy.policyId || modelReceipt.route !== route || modelReceipt.model !== task.routingPolicy[route].model || modelReceipt.reservedMicros > ceiling || (modelReceipt.usage === null && modelReceipt.reservedMicros !== ceiling) || (modelReceipt.usage && (modelReceipt.usage.inputTokens > task.routingPolicy.maxInputTokens || modelReceipt.usage.outputTokens > task.routingPolicy.maxOutputTokens))) return fail('The critic returned an invalid receipt.');
@@ -89,12 +96,14 @@ export async function reviewGeneralImageFiniteCandidate(worker: GeneralImageFini
         continue;
       }
       if (proposal.kind !== 'critique') return fail('The critic returned an invalid review.');
+      const quality = retainGeneralImageHostQualityReview(proposal, reviewRequest.qualityEvidence, task.visualRequirements);
+      if ((reviewRequest.qualityEvidence || proposal.qualityEvidence) && !quality) return fail(QUALITY_COPY.invalid);
       if (proposal.verdict === 'uncertain' && proposal.uncertainReason === 'ambiguous-result' && !expert) { expert = true; crops = []; continue; }
       const ids = task.visualRequirements.map(requirement => requirement.id);
       const met = proposal.metRequirementIds ?? [], unmet = proposal.unmetRequirementIds ?? [];
       if ([...met, ...unmet].some(id => !ids.includes(id)) || new Set([...met, ...unmet]).size !== met.length + unmet.length) return fail('The critic returned an invalid review.');
       if (proposal.verdict === 'revise' || proposal.verdict === 'reject' || proposal.verdict === 'uncertain') {
-        const rejected = fail(reviewFinding(proposal.summary), false, true);
+        const rejected = { ...fail(reviewFinding(proposal.summary), false, true), ...(quality ?? {}) };
         if (input.kind === 'collection' && input.collectNegative && proposal.verdict !== 'uncertain') {
           const reviewDigest = await digestGeneralImageCollectionReviewReceipt(turnResult, { sourcePixelDigest: sourceDigest, candidatePixelDigest: candidateDigest, visualRequirementsDigest: requirementsDigest, ...(referenceSetDigest ? { referenceSetDigest } : {}) });
           if (!alive()) return unresolved();
@@ -104,12 +113,12 @@ export async function reviewGeneralImageFiniteCandidate(worker: GeneralImageFini
         }
         return rejected;
       }
-      if (proposal.verdict !== 'accept' || unmet.length || ids.some(id => !met.includes(id))) return fail('The result did not receive complete visual acceptance.', false, true);
+      if (proposal.verdict !== 'accept' || unmet.length || ids.some(id => !met.includes(id))) return { ...fail('The result did not receive complete visual acceptance.', false, true), ...(quality ?? {}) };
       const reviewReceiptId = input.kind === 'cohort'
         ? await sha256Text(JSON.stringify({ receipt: modelReceipt, sourceDigest, candidateDigest, requirementsDigest, ...(preparation ? { preparation: preparation.summary } : {}), review: proposal }), { domain: 'general-image-cohort-review-receipt-v1' })
         : await digestGeneralImageCollectionReviewReceipt(turnResult, { sourcePixelDigest: sourceDigest, candidatePixelDigest: candidateDigest, visualRequirementsDigest: requirementsDigest, ...(preparation ? { preparation: preparation.summary } : {}), ...(referenceSetDigest ? { referenceSetDigest } : {}) });
       if (!alive()) return unresolved();
-      return { status: 'ready', taskId, ...preparedResult(), pixels, candidateDigest, measurement, summary: proposal.summary, reviewReceiptId };
+      return { status: 'ready', taskId, ...preparedResult(), ...(quality ?? {}), pixels, candidateDigest, measurement, summary: proposal.summary, reviewReceiptId };
     }
     return fail('The critic could not complete its review.');
   } catch { return unresolved(); }

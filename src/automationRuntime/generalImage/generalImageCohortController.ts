@@ -1,3 +1,4 @@
+import type { GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 import { GENERAL_IMAGE_COHORT_SELECTION_SHEET_LIMITS } from '@/lib/automation/generalImage/cohortSelectionTypes';
 import { GENERAL_IMAGE_COHORT_SELECTION_COPY, awaitGeneralImageCohortSelection, generalImageCohortSelectionBase64, verifyGeneralImageCohortSelection, type VerifiedGeneralImageCohortSelection } from './generalImageCohortSelection';
 import { digestGeneralImageCohortSelectionPolicy, verifyGeneralImageCohortSelectionRequest } from '@/lib/automation/generalImage/cohortSelectionProtocol';
@@ -46,6 +47,7 @@ export function createGeneralImageCohortController(worker: GeneralImageCohortWor
   let abort: AbortController | null = null;
   let lease: GeneralImageCohortLease | null = null;
   let receipt: GeneralImageCohortReceipt | null = null;
+  let qualityEvidenceCapability: GeneralImageWorkerStatus['qualityEvidence'];
   let selection: VerifiedGeneralImageCohortSelection | undefined;
   let chosenItemId: string | null = null;
   let parentDeadline: number | null = null;
@@ -132,7 +134,7 @@ export function createGeneralImageCohortController(worker: GeneralImageCohortWor
         itemAbort.signal.addEventListener('abort', wakeAbort, { once: true });
         if (itemAbort.signal.aborted) wakeAbort();
       });
-      let result = await Promise.race([runGeneralImageMethodItem(worker, { manifest, manifestDigest: initial.manifestDigest, receipt: currentReceipt, item, taskId, source, signal: itemAbort.signal, budget, ...(selection ? { selection } : {}) }), interrupted]);
+      let result = await Promise.race([runGeneralImageMethodItem(worker, { manifest, manifestDigest: initial.manifestDigest, receipt: currentReceipt, item, taskId, source, signal: itemAbort.signal, budget, ...(qualityEvidenceCapability ? { qualityEvidenceCapability } : {}), ...(selection ? { selection } : {}) }), interrupted]);
       itemAbort.signal.removeEventListener('abort', wakeAbort);
       if (signal.aborted) return;
       if (itemAbort.signal.aborted) result = { status: 'unresolved', taskId, reason: 'The item deadline was reached.' };
@@ -188,6 +190,7 @@ export function createGeneralImageCohortController(worker: GeneralImageCohortWor
           if (!parseGeneralImageCohortManifest(input.manifest)) throw new Error('Set worker unavailable.');
           const status = await worker.status(signal);
           if (signal.aborted || status.runtime !== 'ready' || !status.providerReady || !status.cohortCapabilities?.ready || status.cohortCapabilities.version !== 'general-image-cohort-v1' || status.modelRouting.policyId !== input.manifest.routingPolicy.policyId || await digestGeneralImageCohortManifest(input.manifest) !== input.manifestDigest) throw new Error('Set worker unavailable.');
+          qualityEvidenceCapability = status.qualityEvidence;
           const snapshot = await store.create(input, ownedLease);
           update({ snapshot });
           if (signal.aborted) { await store.stop(snapshot.fence, ownedLease); throw new Error('Stopped.'); }

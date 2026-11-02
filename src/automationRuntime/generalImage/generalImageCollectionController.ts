@@ -74,6 +74,7 @@ export function createGeneralImageCollectionController(worker: GeneralImageColle
   let control: AbortController | null = null;
   let lease: GeneralImageCollectionLease | null = null;
   let parent: GeneralImageCollectionReceipt | null = null;
+  let qualityEvidenceCapability: GeneralImageWorkerStatus['qualityEvidence'];
   let busy = false, proceeding = false, retainForDownload = false;
   let generation = 0;
   let gate: (() => void) | null = null;
@@ -179,7 +180,7 @@ export function createGeneralImageCollectionController(worker: GeneralImageColle
         return { async dispatched() { if (!childCurrent() || !row) throw new Error('Stopped.'); if (!dispatched) { row = await store.markDispatched({ fence: snapshot.fence, memberId: member.memberId, expectedRevision: row.revision, stillAuthorized: childCurrent }, owned); dispatched = true; } }, async releaseNotSent() { if (kind === 'model') modelUsed -= micros; else imageUsed -= micros; } };
       } };
       let result;
-      try { result = await runGeneralImageCollectionItem(worker, { manifest: snapshot.manifest, manifestDigest: snapshot.manifestDigest, parent: admitted, member, attemptId, taskId, source, ...(reference ? { reference } : {}), deadlineAt, signal: childSignal, budget, now, onRepairTrace: async trace => { if (!row || !childCurrent()) throw new Error('Stopped.'); row = await store.recordRepairTrace({ fence: snapshot.fence, memberId: member.memberId, expectedRevision: row.revision, trace, stillAuthorized: childCurrent }, owned); await refresh(run); if (!childCurrent()) throw new Error('Stopped.'); }, onRepairActivity: phase => { if (childCurrent()) set({ repairActivity: Object.freeze([...view.repairActivity.filter(activity => activity.memberId !== member.memberId), Object.freeze({ memberId: member.memberId, phase })]) }); }, onAdmitted: async receipt => { if (!row || !childCurrent()) throw new Error('Stopped.'); row = await store.recordItemReceipt({ fence: snapshot.fence, memberId: member.memberId, expectedRevision: row.revision, receipt, stillAuthorized: childCurrent }, owned); } }); }
+      try { result = await runGeneralImageCollectionItem(worker, { manifest: snapshot.manifest, manifestDigest: snapshot.manifestDigest, parent: admitted, member, attemptId, taskId, source, ...(qualityEvidenceCapability ? { qualityEvidenceCapability } : {}), ...(reference ? { reference } : {}), deadlineAt, signal: childSignal, budget, now, onRepairTrace: async trace => { if (!row || !childCurrent()) throw new Error('Stopped.'); row = await store.recordRepairTrace({ fence: snapshot.fence, memberId: member.memberId, expectedRevision: row.revision, trace, stillAuthorized: childCurrent }, owned); await refresh(run); if (!childCurrent()) throw new Error('Stopped.'); }, onRepairActivity: phase => { if (childCurrent()) set({ repairActivity: Object.freeze([...view.repairActivity.filter(activity => activity.memberId !== member.memberId), Object.freeze({ memberId: member.memberId, phase })]) }); }, onAdmitted: async receipt => { if (!row || !childCurrent()) throw new Error('Stopped.'); row = await store.recordItemReceipt({ fence: snapshot.fence, memberId: member.memberId, expectedRevision: row.revision, receipt, stillAuthorized: childCurrent }, owned); } }); }
       finally { signal.removeEventListener('abort', revoke); }
       if (!current() || !row) return 'exception';
       if (!result.settlement) { await stop(); return 'exception'; }
@@ -350,6 +351,7 @@ export function createGeneralImageCollectionController(worker: GeneralImageColle
         }
         status ??= await worker.status(signal);
         if (!current() || status.runtime !== 'ready' || !status.providerReady || !status.collection?.ready || status.collection.version !== 'general-image-collection-v1' || status.modelRouting.policyId !== snapshot.manifest.routingPolicy.policyId) throw new Error('Collection worker unavailable.');
+        qualityEvidenceCapability = status.qualityEvidence;
         if (request.kind === 'start' && snapshot.manifest.canaryPolicy.kind === 'sample-trial' && (!worker.selectTrial || !status.collectionSelection?.ready || status.collectionSelection.version !== GENERAL_IMAGE_COLLECTION_SELECTION_SCHEMA)) throw new Error(COLLECTION_RUNTIME_COPY.selectionUnavailable);
         if (snapshot.manifest.sharedReference && (!worker.registerReference || !parseGeneralImageCollectionReferenceCapability(status.collectionReference)?.ready)) throw new Error(COLLECTION_RUNTIME_COPY.referenceUnavailable);
         const previous = snapshot.parentReceipt;
