@@ -502,6 +502,9 @@ describe('negotiated localized critic evidence', () => {
     expect(result).toMatchObject({ kind: 'critique', verdict: 'revise', unmetRequirementIds: ['req-1'], metRequirementIds: [], qualityEvidence: { version: GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, viewSetDigest: qualityContext.viewSetDigest, findings: [seam] } });
     expect(result).not.toHaveProperty('sourceComparison');
     expect(result).not.toHaveProperty('targetRegionId');
+    const minor = { ...seam, severity: 'minor' as const, suggestedIntervention: 'local-compositing' as const };
+    expect(validateGeneralImageModelProposal(qualityProposal([minor]), qualityRequest)).toMatchObject({ verdict: 'revise', qualityEvidence: { findings: [minor] } });
+    expect(result).not.toHaveProperty('prompt');
     const contract = prepareGeneralImageModelContract(qualityRequest);
     expect(JSON.parse(contract.metadata).qualityEvidence.coverage).toEqual({ individualFullView: true, nativeDetail: true, wholeNativeView: true, nativeDetailRects: [{ x: 0, y: 0, width: 100, height: 100 }], sheetTriage: false, detailUnavailable: false });
     expect(JSON.parse(contract.metadata).qualityEvidence).not.toHaveProperty('reviewUnitId');
@@ -534,11 +537,16 @@ describe('negotiated localized critic evidence', () => {
   it('derives the coverage floor from actual descriptors rather than model scope claims', () => {
     const down = { ...qualityContext, detailAvailability: 'unavailable' as const, views: qualityContext.views.map(view => ({ ...view, width: 50, height: 50, scale: 'downsampled' as const })) };
     const downRequest = { ...qualityRequest, qualityEvidence: down, previews: qualityPreviews.map(preview => ({ ...preview, width: 50, height: 50 })) };
-    expect(validateGeneralImageModelProposal(qualityProposal([], down), downRequest)).toMatchObject({ verdict: 'uncertain', metRequirementIds: [] });
+    expect(validateGeneralImageModelProposal(qualityProposal([], down), downRequest)).toMatchObject({ verdict: 'accept' });
+    expect(JSON.parse(prepareGeneralImageModelContract(downRequest).metadata).qualityEvidence.coverage).toMatchObject({ individualFullView: true, nativeDetail: false, wholeNativeView: false });
     const detailRect = { x: 0, y: 0, width: 10, height: 10 };
     const mixed = { ...down, detailAvailability: 'available' as const, views: [...down.views, ...qualityContext.views.map((view, index) => ({ ...view, viewId: `detail-${index}`, previewIndex: index + 2, kind: 'native-detail' as const, width: 10, height: 10, sourceRect: detailRect }))] };
     const mixedPreviews = [...downRequest.previews, ...qualityPreviews.map(preview => ({ ...preview, width: 10, height: 10, crop: { ...detailRect, sourceWidth: 100, sourceHeight: 100 } }))];
-    expect(validateGeneralImageModelProposal(qualityProposal([], mixed), { ...qualityRequest, qualityEvidence: mixed, previews: mixedPreviews })).toMatchObject({ verdict: 'uncertain', metRequirementIds: [] });
+    const mixedRequest = { ...qualityRequest, qualityEvidence: mixed, previews: mixedPreviews };
+    expect(validateGeneralImageModelProposal(qualityProposal([], mixed), mixedRequest)).toMatchObject({ verdict: 'accept' });
+    expect(JSON.parse(prepareGeneralImageModelContract(mixedRequest).metadata).qualityEvidence.coverage).toMatchObject({ nativeDetail: true, wholeNativeView: false, nativeDetailRects: [detailRect] });
+    const insufficient = qualityProposal([], mixed);
+    expect(validateGeneralImageModelProposal({ proposal: { ...insufficient.proposal, sourceComparison: { ...insufficient.proposal.sourceComparison, edgeEvidence: 'insufficient' } } }, mixedRequest)).toMatchObject({ verdict: 'uncertain' });
     const global = qualityProposal([], down);
     expect(validateGeneralImageModelProposal({ proposal: { ...global.proposal, sourceComparison: { ...global.proposal.sourceComparison, edgeEvidence: 'not-applicable' } } }, downRequest)).toMatchObject({ verdict: 'accept' });
     const sheet = { ...down, views: down.views.map(view => ({ ...view, kind: 'sheet-triage' as const, sourceRect: null })) };
