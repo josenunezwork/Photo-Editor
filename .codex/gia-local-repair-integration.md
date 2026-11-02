@@ -1,0 +1,141 @@
+# Reviewed Local Repair Integration
+
+READ FIRST: AGENTS.md, PLAN.md, docs/adr/0093-general-image-task-loop.md,
+gia-reviewed-repair-image-input.md and gia-continuation-review.md.
+
+## Goal and measured gap
+
+The Salsbury Warm contact repair required generated proposal pixels and their
+actual starting image together in isolated Python. Current `referenceCandidate`
+chooses an accepted incumbent before the last result, and `experimentAssets`
+supplies only that one generated reference. The normal harness therefore cannot
+reliably execute the successful synthesis-to-local-integration sequence.
+
+Add one ordinary experiment input variant that supplies a canonically reviewed
+REVISE proposal and its exact actual input parent. A revised proposal need not
+pass visual quality before enhancement. Its composed result still needs fresh
+independent expert review. This is not a new generic multi-tool executor, saved
+compound method, region-expansion mechanism or provisional pre-critic chain.
+Office's failed local tone blend remains evidence that integration is not always
+the right strategy: scene structure can require a different permitted repair.
+
+Base: qualified `21b6acc69`, production `b896e900d`. Root owns integration/docs.
+Each implementation lane uses its own worktree and preserves unrelated changes.
+
+## Closed scope
+
+- Optional negotiated `localRepairInput` capability, version
+  `general-image-local-repair-input-v1`, with `ready` boolean. Old peers keep their
+  old status/request shapes. Advertise only when the complete path is available.
+- Existing experiment proposal gains optional `input: 'repair-integration'`.
+  The model supplies no pixel, candidate, parent, activation or footprint IDs.
+  Normal experiments retain their exact behavior.
+- Ordinary task only: no pending method or method proof, external references,
+  target-region override, cohort, collection or native composition in this v1.
+- Only a current host-selected canonical REVISE image-service proposal, or a
+  token-issued integration descendant, is eligible. Generic Python references,
+  unreviewed outputs, invalid critiques and serialized history are ineligible.
+- ORIGINAL remains the worker's immutable task source. Scope, intent, source,
+  protection, sharing, deadline, local/model limits, Stop and Keep remain binding.
+- Local eligibility does not require another image call to be affordable or the
+  image recipient to be ready. Original service context stays provenance. A
+  fenced or uncertain private record remains refused; no new paid call occurs.
+
+## Host-resolved pair and one-use execution
+
+Reuse the private repair activation checks with closed purpose
+`reviewed-local-integration` at `/v1/repair-input/local-activate`. The activation
+binds latest canonical REVISE review, host selection revision, immutable scope,
+proposal bytes, actual input-parent identity and inherited effective footprint.
+Do not create a second eligibility registry or accept model-asserted ancestry.
+
+The experiment's host-filled `localRepairInput` contains activationId,
+selectionRevision, scopeDigest, proposal pixels, retained footprint, and parent:
+`{ kind: 'original' }` or
+`{ kind: 'registered-parent', outputId, pixels }`.
+The private output lineage decides which form is valid. Original requires no
+consumed parent ID and an input digest equal to exact task source. Registered
+parent must equal the recorded consumed parent ID/digest and still have its live
+host buffer. No current-document recapture, arbitrary older choice, history
+reconstruction or digest-only resurrection is admitted.
+
+Consumption issues one private token binding both baseline parent and distinct
+reviewed proposal. The service prepares ordinary immutable arrays: ORIGINAL at
+the existing sourceAssetId, proposal at reserved `REPAIR`, and registered parent
+at reserved `REPAIR_PARENT` when applicable. For an original parent the program
+uses `images[context['sourceAssetId']]`; do not allocate duplicate source bytes.
+No Docker bootstrap, shell authority or filesystem access changes. Activation
+metadata is removed before the ordinary bounded request reaches Docker.
+
+Borrow inputs from the existing six-candidate set; preflight room for the final
+result before dispatch. Account for every additional image and mask under the
+unchanged 8,388,608 input-pixel and 48 MiB wire limits. No hidden seventh full
+buffer, new Node image store or duplicate source alias is permitted.
+
+New disposition, stale selection, changed intent/source/protection, retired input,
+Stop/expiry and uncertainty invalidate activation. Check currentness after awaits.
+Dispose tokens on every settlement/failure path. A consumed token, not selection
+at settlement, establishes the actual output ancestry.
+
+## Output and independent review
+
+Service and browser independently require exact baseline-parent RGBA outside the
+inherited effective footprint, exact ORIGINAL outside task permission and exact
+ORIGINAL alpha. Preserve the inherited footprint; a diagnostic box is never a
+mask, and no fallback widens support. The service must not restore ORIGINAL over
+valid parent context outside the footprint.
+
+Register Python integration only with its private issued token. Record actual
+input parent as the continuation baseline and the REVISE proposal as a separate
+integration input. Extend canonical parent evidence only to this issued lineage;
+generic Python references remain ineligible. Reuse existing ORIGINAL–parent–final
+review and matched inspection handling, including original-parent resolution.
+No output schema change or prior-verdict disclosure to critic is needed.
+
+Image-service-derived results retain direct expert `generative-review` policy
+even when the final operation is Python. Required review availability and cost
+must preflight before local dispatch. Failed parent association leaves the result
+unreviewed/partial; no original-only automatic fallback. Native Keep, Undo and
+incumbent selection remain unchanged until actual acceptance/currentness.
+
+## Ownership and integration order
+
+1. Shared: localRepairInput types/parsers; types.ts, protocol.ts, feature/status
+   negotiation and client transport. Reuse footprint/scope parsers. Publish the
+   agreed exported signatures to dependent owners before substantial wiring.
+2. Node: workingInputRegistry, workingInputReview, service and focused tests;
+   single owner of service.ts. Activation, pair verification, issued token,
+   input injection, preservation, registration and canonical parent evidence.
+3. Host: generalImageWorkingInput, generalImageContinuationReview,
+   generalImageTaskController and focused tests. Live pair retention, bounded
+   request construction, local availability and expert-review provenance. No UI.
+4. Model: modelContract and focused tests. Gated selector, truthful input roles
+   and a short operation explanation. No larger planning grammar or rigid recipe.
+
+Integrate shared → Node → host → model. Owners may prepare independent work in
+parallel but do not advertise readiness against a partial implementation.
+
+## Verification and release limits
+
+Focused tests must prove both valid parent forms reach the actual local path;
+no duplicate ORIGINAL; incorrect parent/bytes/footprint/new disposition refuses;
+Stop at awaits cannot publish; original alpha and parent outside footprint remain
+exact; image-derived local results retain expert review; candidate/pixel/wire/
+review-capacity exhaustion refuses before dispatch; and canonical parent evidence
+does not authorize arbitrary Python ancestry. Include actual controller/registry
+integration rather than only mutually agreeing mocks.
+
+Use targeted tests, app/scripts typechecks and scoped lint under the owner's
+instruction to avoid repeated broad/browser suites. Before publication, perform
+independent review and one matched agentic build/privacy/bundle check on a frozen
+tree. Existing artifact is 998,976 / 1,000,000 Agent gzip bytes. Prefer shared
+helpers and Node-side verification; lazy splitting does not lower aggregate
+Agent cost. Report exact delta. No implementer may change budget constants or
+claim this fits without measurement; any justified reprice is a separate root
+decision documented before release. No live efficacy or saved-method proof is
+established by unit checks. Root separately schedules a real composed experiment.
+
+## Status
+
+Implementation pending. Salsbury external-runner success motivates the slice but
+does not prove execution through the editor or reusable-method qualification.

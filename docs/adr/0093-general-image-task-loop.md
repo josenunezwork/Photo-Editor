@@ -473,3 +473,27 @@ opt-in. It preserves legacy failures, exact admission and all paid reservation a
 CURRENT/REPAIR fencing rules. Focused integrated qualification and the matched
 agentic artifact passed at production revision `dd97cb2a`, with a test/docs-only
 closure at `19d7a4b11`. Actual image efficacy remains separate evidence.
+
+## Reviewed local repair integration — implementation pending
+
+The owner-authorized [local integration contract](../../.codex/gia-local-repair-integration.md)
+extends ordinary isolated Python input with a canonically reviewed REVISE
+proposal and its actual retained input parent. It reuses private repair
+eligibility and adds a distinct one-use local consumer. The host and registry,
+not model text or stored history, bind the exact pair and inherited footprint.
+An ORIGINAL parent is the immutable admitted source, never a recapture. A
+registered parent must remain live and match the proposal's actual ancestry.
+
+No new image call is required. Local capacity and mandatory expert-review
+capacity gate execution independently from image-service affordability. Existing
+task sharing, source/protection, input-pixel/wire/candidate limits, deadline,
+Stop, uncertainty and native Keep/Undo fences remain mandatory. Output preserves
+the parent outside its inherited footprint, ORIGINAL outside original task
+permission and ORIGINAL alpha. Canonical continuation review and image-derived
+expert review apply to the composed final; a Python last step cannot downgrade
+review. Generic Python ancestry and unreviewed intermediate use remain excluded.
+
+This is a negotiated provenance extension of existing task-selected local
+compute. It grants no new native/SAM, method, cohort, collection, filesystem,
+publication, recipient or budget authority. Qualification and live editor
+execution remain pending; external-runner image success does not establish them.
