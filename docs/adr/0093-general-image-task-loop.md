@@ -447,3 +447,13 @@ No new budget, automatic retry, provider fallback, method/cohort/collection/nati
 or file/export authority is admitted. Root indexes and integrates the contract
 before source implementation. Runtime qualification and live result proof remain
 pending and are not established by this amendment.
+
+
+REPAIR status advertisement is exact query opt-in:
+`GET /v1/status?features=general-image-repair-input-v1`. Only one exact features
+value enables repairInput; duplicate, unknown or mixed values use legacy shape.
+Plain status strips repairInput even when backend status contains it. Older
+pathname-routed workers ignore the query and return valid legacy status, allowing
+ordinary features while the new client marks REPAIR update-required. No header,
+CORS relaxation, parser weakening or global version bump is introduced. Critic
+receipt negotiation still separately requires repairReviewVersion.

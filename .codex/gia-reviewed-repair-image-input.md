@@ -188,6 +188,17 @@ exhaustion keeps factual partial outcomes and refuses further work. Unknown char
 remain in the cumulative campaign accounting; no diagnostic or feature starts a
 fresh ledger.
 
+Status negotiation is opt-in: the new client requests exactly
+`GET /v1/status?features=general-image-repair-input-v1`. Service emits repairInput
+ONLY when there is exactly one features value equal to that exact schema. Duplicate,
+unknown or mixed queries return the legacy status shape. Plain `/v1/status` MUST
+strip repairInput even if `backend.status` contains it. Baseline `8bc50ba97` routes
+by URL pathname, so an old worker ignores the query and returns valid legacy
+status; the new client marks REPAIR update-required while ordinary features remain
+usable. Add no header, CORS change, parser weakening or global version bump.
+Critic responses separately require the existing repairReviewVersion negotiation
+flag; status opt-in does not grant that receipt projection.
+
 Use explicit V13 feature negotiation and strict new discriminants/readers before
 advertisement. Version alone does not enable REPAIR and capability absence refuses
 before paid work. Preserve old ORIGINAL/CURRENT request bytes and old digest domains
