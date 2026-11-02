@@ -116,6 +116,33 @@ classification, retained nonissues and legacy absence/negotiation. Application a
 scripts typechecks plus changed-file lint are allowed; no full suite, browser,
 provider API, image generation or native execution is required by this slice.
 
+## Integrated evidence — 2026-11-02
+
+The integrated executable source at `e3fc8bd7bcd839d97f284cc0084f03fa91fd2ea2`
+passed application and scripts typechecks on Node 24.20.0, ESLint for all 203
+changed TypeScript/JavaScript files against the published main baseline,
+documentation checks, and 530 focused cases across 52 files. These cover actual
+HTTP and controller-to-registry seams, finite persistence/callers, planner feedback,
+repair lineage, native History and text boundaries. This is focused integration
+qualification under the owner's request to avoid repeated broad suites; no new
+full gate, live visual-critic accuracy or browser publication proof is claimed.
+The source and data reviewers found no remaining material issues in their assigned
+scopes after the retained-source preview substitution correction.
+
+The agentic production build and privacy check passed on the same revision.
+Matched attribution found all new quality modules in the existing first-use Agent
+chunk, with no static precache-to-Agent leak. The documented finite Agent allowance
+is 1,000,000 gzip bytes; the retained artifact uses 997,108. All other budgets and
+guards remain unchanged. The final policy checker passes on the identical 350-file
+artifact, and its 80 exact-boundary tests pass. The merge of published main at
+`377335524` has the identical tree to the executable qualification revision.
+
+Evidence is retained at `/private/tmp/gia-focused-e3fc8bd7b-20261102/` and
+`/private/tmp/gia-final-artifact-evidence-20261102/`. The earlier five actual WebGL
+cases at `5eeacab656` separately establish the tested native resource behavior;
+they do not qualify initial existing-raster replacement Keep. Source-relative
+image judgments in the Salsbury campaign remain separate from these code checks.
+
 ## Finite READY history retention
 
 Collection/cohort stores retain the optional qualityEvidence/qualityReviewContext

@@ -947,8 +947,11 @@ wrong-dimension resource collision, and ordinary History recovery findings. Five
 actual WebGL cases at `5eeacab6565b8eaff648b4ceb0bc942740798753` cover retained
 native compatibility and untouched foreign resources on refusal. Existing-raster
 replacement remains private: its initial Keep/publication transaction is not
-qualified by the History checks. Combined integration and bundle qualification
-remain pending, separate from the live image campaign.
+qualified by the History checks. The frozen combined source passed 530 focused
+cases, both typechecks, changed-file lint and documentation checks. One agentic
+build/privacy inspection passed, and the documented finite bundle policy passes
+against that same artifact. This is focused qualification, not a repeated full
+gate; live image outcomes remain separate evidence.
 
 The owner requested a fresh edition of all 72 Salsbury outputs. Individual audits
 identify 25 retain candidates, 45 targeted repairs, one regeneration and one
