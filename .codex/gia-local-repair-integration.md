@@ -243,3 +243,47 @@ Retained live evidence:
 The trace did not capture exact activation HTTP responses or subsequent planner
 feedback. The refusal mechanism is supported by source and independent executable
 reproduction; the specific live response code is not claimed.
+
+## Review evidence continuity amendment
+
+The next real task at qualified `975d5190a` used three routine Terra requests,
+one Gemini edit and four Sol expert requests. The critic requested two matched
+detail pairs and then one candidate-only crop. Its final uncertain proposal was
+not admitted: a cited native candidate view lacked its required source peer.
+The journal records invalid-proposal correction followed by expert-limit refusal.
+This is distinct from rejecting a valid uncertain verdict. No local activation
+ran, and this attempt does not exercise the renewal fix.
+
+The host discarded earlier detail pairs whenever a later inspection returned.
+The bounded correction retains and deduplicates actual evidence only within the
+same task, intent, source and candidate binding, under the existing eight detail
+views plus two base previews. A single ORIGINAL/candidate crop request can use
+its unused second slot for the exact opposite-role counterpart. Two-view requests,
+references and overlays do not receive extra views. Existing capture, sharing,
+wire, inspection, currentness and Stop limits remain authoritative.
+
+The model schema limits localized citation IDs to offered views with an actual
+same-rectangle opposite-role peer; unpaired previews remain visible for ordinary
+observations. Both pair members must be cited, and every cited view must cover
+the whole finding. Filtering individual IDs does not prove complete citation
+sets; the existing validator still refuses incomplete pairs. Historical refused
+responses are not rewritten or accepted retrospectively.
+
+The ordinary task's expert ceiling becomes eight under the unchanged 24-call
+total, money allowance and Stop. Separate collection/cohort/finite-review limits
+remain unchanged. Critic inspection availability must leave actual route and
+financial capacity for a final response and the available corrective attempt;
+it may not promise evidence turns the worker cannot finish. This changes no wire
+grammar or execution authority. Older clients retain their local four-call limit.
+
+Host evidence/capacity, Node model-schema and shared expert-limit changes have
+separate owners. Focused checks must exercise retained pairs, bounded auto-pairing,
+deduplication, binding changes, explicit budget exhaustion and the unchanged
+matched-citation validator. Independent review and one frozen combined artifact
+check precede publication. The fresh live outcome remains pending.
+
+Retained evidence:
+`/private/tmp/gia-live-local-integration-probe-20261102/run-5dea1ad8-bf6a-4a18-9184-d22e6b092be4/trace-review/`.
+Native advisory inspection separately finds partial contact improvement and a
+remaining angular boot shadow. That is visual diagnostic evidence, not canonical
+task acceptance, reusable-method proof or Salsbury edition selection.
