@@ -77,7 +77,9 @@ export function createGeneralImageWorkerClient(pairingUri: string): GeneralImage
     async status(signal) {
       const value = await request('status', null, signal);
       if (isExactDataRecord(value) && (value.version === 'general-image-v1' || value.version === 'general-image-v2' || value.version === 'general-image-v3' || value.version === 'general-image-v4' || value.version === 'general-image-v5' || value.version === 'general-image-v6' || value.version === 'general-image-v7' || value.version === 'general-image-v8' || value.version === 'general-image-v9' || value.version === 'general-image-v10' || value.version === 'general-image-v11' || value.version === 'general-image-v12')) throw new GeneralImageWorkerUpdateRequiredError();
-      return admitted(parseGeneralImageWorkerStatus(value));
+      const parsed = parseGeneralImageWorkerStatus(value);
+      if (!parsed && isExactDataRecord(value) && ['workingInput', 'methodSupportSet', 'generativeReview'].some(key => Object.hasOwn(value, key))) throw new GeneralImageWorkerUpdateRequiredError();
+      return admitted(parsed);
     },
     async activateWorkingInput(input, signal) { const sent = admitted(parseGeneralImageWorkingActivationRequest(input)); const result = admitted(parseGeneralImageWorkingActivation(await request('working-input/activate', sent, signal))); for (const key of Object.keys(sent) as (keyof typeof sent)[]) { if (JSON.stringify(sent[key]) !== JSON.stringify(result[key])) throw new Error('The image worker returned an invalid activation.'); } return result; },
     async propose(input, signal) {

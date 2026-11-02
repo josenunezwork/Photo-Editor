@@ -1,0 +1,37 @@
+import { readExactDataRecord } from '@/lib/automation/core/exactData';
+import { parseGeneralImageMethodSupportSetCapability } from './methodSupportSetPreparationProtocol';
+import { parseGeneralImageWorkingInputCapability } from './workingInputProtocol';
+import { GENERAL_IMAGE_PROTOCOL, type GeneralImageWorkerStatus } from './types';
+
+export const GENERAL_IMAGE_GENERATIVE_REVIEW_SCHEMA = 'general-image-generative-review-v1' as const;
+export const GENERAL_IMAGE_GENERATIVE_REVIEW_REVISION = 'direct-expert-generative-review-v1' as const;
+export interface GeneralImageGenerativeReviewCapability {
+  readonly version: typeof GENERAL_IMAGE_GENERATIVE_REVIEW_SCHEMA;
+  readonly executionRevision: typeof GENERAL_IMAGE_GENERATIVE_REVIEW_REVISION;
+  readonly ready: boolean;
+}
+export type GeneralImageWorkerFeature = 'current' | 'support-set' | 'generative-review';
+export interface GeneralImageWorkerFeatureReadiness {
+  readonly status: 'ready' | 'update-required' | 'unavailable';
+  readonly feature: GeneralImageWorkerFeature;
+}
+export function parseGeneralImageGenerativeReviewCapability(value: unknown): GeneralImageGenerativeReviewCapability | null {
+  const v = readExactDataRecord(value, { required: ['version', 'executionRevision', 'ready'] });
+  return v?.version === GENERAL_IMAGE_GENERATIVE_REVIEW_SCHEMA && v.executionRevision === GENERAL_IMAGE_GENERATIVE_REVIEW_REVISION && typeof v.ready === 'boolean'
+    ? Object.freeze({ version: GENERAL_IMAGE_GENERATIVE_REVIEW_SCHEMA, executionRevision: GENERAL_IMAGE_GENERATIVE_REVIEW_REVISION, ready: v.ready }) : null;
+}
+
+/** A V13 peer version alone never implies support for a separately admitted live feature. */
+export function generalImageWorkerFeatureReadiness(status: GeneralImageWorkerStatus | null, feature: GeneralImageWorkerFeature): GeneralImageWorkerFeatureReadiness {
+  if (!status) return { status: 'unavailable', feature };
+  if (status.version !== GENERAL_IMAGE_PROTOCOL) return { status: 'update-required', feature };
+  const capability = feature === 'current' ? parseGeneralImageWorkingInputCapability(status.workingInput)
+    : feature === 'support-set' ? parseGeneralImageMethodSupportSetCapability(status.methodSupportSet)
+      : parseGeneralImageGenerativeReviewCapability(status.generativeReview);
+  if (!capability) return { status: 'update-required', feature };
+  if (!capability.ready || status.runtime !== 'ready' || !status.providerReady || feature !== 'support-set' && status.imageService === null) return { status: 'unavailable', feature };
+  return { status: 'ready', feature };
+}
+export function isGeneralImageWorkerFeatureReady(status: GeneralImageWorkerStatus | null, feature: GeneralImageWorkerFeature): boolean {
+  return generalImageWorkerFeatureReadiness(status, feature).status === 'ready';
+}
