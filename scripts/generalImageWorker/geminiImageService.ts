@@ -220,7 +220,11 @@ export function createGeminiImageService(options: GeminiImageServiceOptions): Ge
       abortIfNeeded(signal);
       const pixels = encodeGeneralImagePixels(width, height, crop(decoded, source, mask, width, height, canvas, x, y));
       if (!pixels) throw new ImageServiceFailure('invalid', 'sent', 'Gemini returned invalid pixel data.');
-      return { pixels, summary: 'External image-edit candidate received.', measurements: {}, chargedMicros: cap, costStatus: 'upper-bound' };
+      // The decoder verifies the output frame matches the carrier; the fraction measures the source rectangle, not mask or alpha occupancy.
+      const measurements = { sourceWidth: width, sourceHeight: height, carrierWidth: canvas.width, carrierHeight: canvas.height,
+        carrierSourceX: x, carrierSourceY: y, carrierSourceAreaFraction: width * height / (canvas.width * canvas.height),
+        providerOutputWidth: canvas.width, providerOutputHeight: canvas.height, transportResampled: 0 };
+      return { pixels, summary: 'External image-edit candidate received.', measurements, chargedMicros: cap, costStatus: 'upper-bound' };
     },
   });
 }

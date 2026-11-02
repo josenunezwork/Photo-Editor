@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import * as jpeg from 'jpeg-js';
+import { parseGeneralImageServiceResult } from '@/lib/automation/generalImage/protocol';
+import { hasExpectedGeminiJpegGeometry } from './geminiJpegDecode';
 import { decodePngPixels } from '@/lib/image/pngDecoder';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageServiceRequest } from '@/lib/automation/generalImage/types';
@@ -42,6 +44,8 @@ describe('Gemini image service', () => {
     expect(fetcher).toHaveBeenCalledTimes(2);
     expect(decodeGeneralImagePixels(result.pixels)).toEqual(Uint8Array.from([10, 20, 30, 42, 200, 200, 200, 255, 0, 0, 0, 0, 200, 200, 200, 4]));
     expect(result).toMatchObject({ chargedMicros: cap, costStatus: 'upper-bound' });
+    expect(result.measurements).toEqual({ sourceWidth: 2, sourceHeight: 2, carrierWidth: 1024, carrierHeight: 1024, carrierSourceX: 511, carrierSourceY: 511, carrierSourceAreaFraction: 4 / (1024 * 1024), providerOutputWidth: 1024, providerOutputHeight: 1024, transportResampled: 0 });
+    expect(parseGeneralImageServiceResult(JSON.parse(JSON.stringify(result)))).toEqual(result);
     expect(headers).toEqual({ 'x-goog-api-key': 'local-test-key', 'Content-Type': 'application/json' });
     expect(body).toMatchObject({ model, store: false, tools: [], generation_config: { max_output_tokens: 4096, tool_choice: 'none' }, response_format: { type: 'image', mime_type: 'image/jpeg', aspect_ratio: '1:1', image_size: '1K' } });
     expect((body as unknown as { response_format: unknown }).response_format).toEqual({ type: 'image', mime_type: 'image/jpeg', aspect_ratio: '1:1', image_size: '1K' });
@@ -63,6 +67,7 @@ describe('Gemini image service', () => {
     });
     const result = await service(fetcher).imageEdit({ ...request, source: { ...source, ...sourcePixels }, mask: null }, signal());
     expect(ratio).toBe('3:2');
+    expect(result.measurements).toEqual({ sourceWidth: 3, sourceHeight: 2, carrierWidth: 1264, carrierHeight: 848, carrierSourceX: 630, carrierSourceY: 423, carrierSourceAreaFraction: 6 / (1264 * 848), providerOutputWidth: 1264, providerOutputHeight: 848, transportResampled: 0 });
     expect(Array.from(decodeGeneralImagePixels(result.pixels)!)).toEqual(Array.from({ length: 24 }, (_, index) => index % 4 === 3 ? 99 : 180));
   });
   it('fails closed on unknown newer models or inadequate cost reservation', async () => {
@@ -159,4 +164,25 @@ it('uses the isolated 2K identity, centered carrier and exact protected source c
   const expected = Uint8Array.from(rgba); expected.set([180, 180, 180, 33], 4);
   expect(Buffer.from(actual).equals(Buffer.from(expected))).toBe(true);
   expect(result.chargedMicros).toBe(cap);
+  expect(result.measurements).toEqual({ sourceWidth: width, sourceHeight: height, carrierWidth: 2528, carrierHeight: 1696, carrierSourceX: 64, carrierSourceY: 48, carrierSourceAreaFraction: width * height / (2528 * 1696), providerOutputWidth: 2528, providerOutputHeight: 1696, transportResampled: 0 });
+  expect(parseGeneralImageServiceResult(JSON.parse(JSON.stringify(result)))).toEqual(result);
 }, 20000);
+
+
+it('reports exact-fit geometry with unit source-rectangle fraction', async () => {
+  const fetcher = vi.fn<typeof fetch>(async (_url, init) => init?.method === 'POST' ? output(image) : catalog());
+  const exactSource = { ...source, ...encodeGeneralImagePixels(canvasWidth, canvasHeight, changed)! };
+  const result = await service(fetcher).imageEdit({ ...request, source: exactSource, mask: null }, signal());
+  expect(result.measurements).toEqual({ sourceWidth: 1024, sourceHeight: 1024, carrierWidth: 1024, carrierHeight: 1024, carrierSourceX: 0, carrierSourceY: 0, carrierSourceAreaFraction: 1, providerOutputWidth: 1024, providerOutputHeight: 1024, transportResampled: 0 });
+  expect(parseGeneralImageServiceResult(JSON.parse(JSON.stringify(result)))).toEqual(result);
+});
+
+it('never returns a successful measured result when a geometry-valid JPEG fails decoding', async () => {
+  const corrupt = Buffer.from(image, 'base64');
+  const huffman = corrupt.findIndex((byte, index) => byte === 0xff && corrupt[index + 1] === 0xc4);
+  expect(huffman).toBeGreaterThan(0);
+  corrupt[huffman + 1] = 0xe1;
+  expect(hasExpectedGeminiJpegGeometry(corrupt, canvasWidth, canvasHeight)).toBe(true);
+  const fetcher = vi.fn<typeof fetch>(async (_url, init) => init?.method === 'POST' ? output(corrupt.toString('base64')) : catalog());
+  await expect(service(fetcher).imageEdit({ ...request, mask: null }, signal())).rejects.toThrow(/Gemini JPEG/);
+});
