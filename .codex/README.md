@@ -95,6 +95,7 @@ organize related records and do not determine implementation status.
 | [`gia-localized-quality-evidence.md`](gia-localized-quality-evidence.md) | Negotiated source-relative findings and nonissues bound to the actual offered review views |
 | [`gia-continuation-review.md`](gia-continuation-review.md) | Verified actual parent evidence for goal-relative continuation criticism within existing bounds |
 | [`gia-local-repair-integration.md`](gia-local-repair-integration.md) | Local integration of a reviewed unsuccessful proposal with its exact retained input parent |
+| [`gia-current-region-input.md`](gia-current-region-input.md) | SAM regions and checked local Python over an accepted working image within original protection |
 | [`gia-image-response-diagnostics.md`](gia-image-response-diagnostics.md) | Closed request-local failure diagnostics with unchanged paid accounting and admission |
 | [`gia-reviewed-repair-image-input.md`](gia-reviewed-repair-image-input.md) | One-use image repair from an independently reviewed unsuccessful candidate without widening its retained footprint |
 | [`gia-private-native-stage.md`](gia-private-native-stage.md) | Private raster staging and exact History recovery; existing-raster replacement remains internal |

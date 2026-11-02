@@ -282,3 +282,20 @@ visibility. Stop/currentness and resource cleanup remain mandatory. A native fin
 is not eligible for CURRENT image-service input in this first slice. This limited
 primitive supports the owner's composable-tool direction; wider chains, runtime
 qualification and actual visual/editability evidence remain separate future work.
+
+## Accepted working-image region provenance — implementation pending
+
+The owner-authorized [CURRENT region contract](../../.codex/gia-current-region-input.md)
+extends existing fixed SAM operations to an exact privately verified accepted
+working raster. Region metadata identifies that actual segmentation source;
+the original admitted permission remains immutable and intersects every region.
+One existing registry owns shared operation, record and alpha capacity. Source
+switching does not create a second allowance, and cross-source/candidate algebra
+refuses. Changes to current selection, intent, scope, liveness or Stop retire
+affected handles; unchanged input reuse does not require a new SAM computation.
+
+The first consumer is the checked ordinary Python path in ADR0093. Existing
+methods, native compositions, image-service targets, cohorts and collections
+retain ORIGINAL-only region admission. Explicit capability negotiation and full
+host/worker currentness checks precede dispatch. No new model, native command,
+filesystem, recipient, publication or mask-widening authority is granted.

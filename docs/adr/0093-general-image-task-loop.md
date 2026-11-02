@@ -500,3 +500,22 @@ independent source review and a matched agentic artifact passed at production
 `c102ba261` with checker policy `2fa020110`. Real model choice, live editor
 execution and reusable-method proof remain separate; external-runner image
 success does not establish them.
+
+## Accepted working-image regional Python — implementation pending
+
+The owner-authorized [CURRENT region contract](../../.codex/gia-current-region-input.md)
+admits ordinary isolated Python over an actual accepted working raster and a
+region freshly bound to that raster. A negotiated purpose-bound host input,
+private canonical acceptance and current selection establish eligibility; model
+text and serialized history do not. The service supplies the verified CURRENT
+as the existing runner source and its region intersected with original permission
+as the mask. Original task source and protection remain independently authoritative.
+
+The result retains CURRENT outside effective support, ORIGINAL outside original
+permission and original alpha. A private one-use execution record binds the
+actual parent, region and output registration. Independent canonical parent
+criticism and image-derived expert review apply before ordinary Keep/Undo.
+Missing lineage cannot fall back to original-only review. Existing task budgets,
+sharing, wire/pixel/candidate limits, Stop and uncertainty fences remain unchanged.
+Saved methods, REPAIR segmentation, native compositions, image-service regional
+continuation, cohorts and collections are excluded from this initial extension.
