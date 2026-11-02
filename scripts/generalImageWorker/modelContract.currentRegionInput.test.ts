@@ -1,3 +1,6 @@
+import Ajv from 'ajv';
+import { GENERAL_IMAGE_TEST_POLICY } from '@/test/generalImageModelFixture';
+import { parseGeneralImageModelRequest } from '@/lib/automation/generalImage/protocol';
 import { describe, expect, it } from 'vitest';
 import { isRecord } from '@/lib/guards';
 import { GENERAL_IMAGE_CURRENT_REGION_INPUT_SCHEMA } from '@/lib/automation/generalImage/currentRegionInputTypes';
@@ -56,6 +59,22 @@ describe('accepted CURRENT region model contract', () => {
     expect(validateGeneralImageModelProposal(experiment, request)).toMatchObject({ kind: 'experiment', input: 'CURRENT', targetRegionId: currentRegion.id });
     expect(currentExperiments(request)).toMatchObject([{ additionalProperties: false, properties: { targetRegionId: { type: 'string', enum: [currentRegion.id, otherCurrent.id] } } }]);
     expect(JSON.stringify(currentExperiments(request))).not.toMatch(/outputId|acceptedReviewId|selectionRevision|scopeDigest|pixels/);
+  });
+
+  it('preserves a valid legacy schema for an actually admitted empty-source planner request', () => {
+    const { currentRegionInput: _current, remainingRegionOperations: _operations, ...legacy } = request;
+    const admitted = parseGeneralImageModelRequest({ ...legacy, routingPolicyId: GENERAL_IMAGE_TEST_POLICY.policyId, planAllowed: true, assets: [], previews: [], regions: [], regionCapabilities: [] });
+    expect(admitted).not.toBeNull();
+    const contract = prepareGeneralImageModelContract(admitted!);
+    expect(new Ajv().validateSchema(contract.schema)).toBe(true);
+    const segmentSchemas = records(contract.schema).filter(record => isRecord(record.properties) && isRecord(record.properties.kind) && Array.isArray(record.properties.kind.enum) && record.properties.kind.enum[0] === 'segment');
+    expect(segmentSchemas.length).toBeGreaterThan(0);
+    for (const schema of segmentSchemas) {
+      if (!isRecord(schema.properties)) throw new Error('Missing segment properties.');
+      expect(schema.properties.sourceAssetId).toEqual({ type: 'string', pattern: '^[A-Za-z0-9_-]{1,80}$' });
+    }
+    expect(JSON.parse(contract.metadata)).not.toHaveProperty('currentRegionInput');
+    expect(() => validateGeneralImageModelProposal(segment, admitted!)).toThrow();
   });
 
   it('requires explicit capability, sharing, matching current preview and ordinary active scope', async () => {

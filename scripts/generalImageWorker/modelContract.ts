@@ -171,13 +171,14 @@ function responseSchema(role: GeneralImageModelRequest['role'], planAllowed: boo
   const geometric = { anyOf: Array.from({ length: SAM2_MAX_PROMPTS + 1 }, (_, foregroundMax) => closedObject({ kind: { type: 'string', enum: ['geometric'] }, foreground: { type: 'array', maxItems: foregroundMax, items: point }, background: { type: 'array', maxItems: SAM2_MAX_PROMPTS - foregroundMax, items: point }, box: regionBox }, ['kind', 'foreground', 'background', 'box'])) };
   const geometricRef = { $ref: '#/$defs/geometricRegionPrompt' };
   const textPrompt = closedObject({ kind: { type: 'string', enum: ['text'] }, text: { type: 'string', minLength: 1, maxLength: GENERAL_IMAGE_REGION_MAX_TEXT_CHARACTERS }, exemplarBox: { type: 'null' } }, ['kind', 'text', 'exemplarBox']);
+  const segmentSource = segmentationSourceIds.length ? { type: 'string', enum: segmentationSourceIds } : { type: 'string', pattern: '^[A-Za-z0-9_-]{1,80}$' };
   const regionOperation = { anyOf: [
-    closedObject({ kind: { type: 'string', enum: ['segment'] }, sourceAssetId: { type: 'string', enum: segmentationSourceIds }, modelId: { type: 'string', pattern: '^[A-Za-z0-9_.-]{1,80}$' }, prompt: { anyOf: [geometricRef, textPrompt] } }, ['kind', 'sourceAssetId', 'modelId', 'prompt']),
+    closedObject({ kind: { type: 'string', enum: ['segment'] }, sourceAssetId: segmentSource, modelId: { type: 'string', pattern: '^[A-Za-z0-9_.-]{1,80}$' }, prompt: { anyOf: [geometricRef, textPrompt] } }, ['kind', 'sourceAssetId', 'modelId', 'prompt']),
     closedObject({ kind: { type: 'string', enum: ['refine'] }, regionId: { type: 'string', pattern: '^[A-Za-z0-9_-]{1,80}$' }, prompt: geometricRef }, ['kind', 'regionId', 'prompt']),
     closedObject({ kind: { type: 'string', enum: ['derive'] }, operation: { type: 'string', enum: ['union', 'intersect', 'subtract', 'invert', 'dilate', 'erode'] }, regionIds: { type: 'array', minItems: 1, maxItems: 12, items: { type: 'string', pattern: '^[A-Za-z0-9_-]{1,80}$' } }, radiusPx: { type: 'integer', minimum: 1, maximum: 256 } }, ['kind', 'operation', 'regionIds', 'radiusPx']),
   ] };
   const fallback = closedObject({ modelId: { type: 'string', pattern: '^[A-Za-z0-9_.-]{1,80}$' }, prompt: geometricRef }, ['modelId', 'prompt']);
-  const textSegment = closedObject({ kind: { type: 'string', enum: ['segment'] }, sourceAssetId: { type: 'string', enum: segmentationSourceIds }, modelId: { type: 'string', pattern: '^[A-Za-z0-9_.-]{1,80}$' }, prompt: textPrompt }, ['kind', 'sourceAssetId', 'modelId', 'prompt']);
+  const textSegment = closedObject({ kind: { type: 'string', enum: ['segment'] }, sourceAssetId: segmentSource, modelId: { type: 'string', pattern: '^[A-Za-z0-9_.-]{1,80}$' }, prompt: textPrompt }, ['kind', 'sourceAssetId', 'modelId', 'prompt']);
   const regionVariants = [
     closedObject({ kind: { type: 'string', enum: ['region'] }, operation: regionOperation, explanation: { type: 'string' }, zeroMatchFallback: { type: 'null' }, requirementIds: nullableRequirementIds }, ['kind', 'operation', 'explanation', 'zeroMatchFallback', 'requirementIds']),
     closedObject({ kind: { type: 'string', enum: ['region'] }, operation: textSegment, explanation: { type: 'string' }, zeroMatchFallback: fallback, requirementIds: nullableRequirementIds }, ['kind', 'operation', 'explanation', 'zeroMatchFallback', 'requirementIds']),
