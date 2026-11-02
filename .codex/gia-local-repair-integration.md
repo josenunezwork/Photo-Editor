@@ -287,3 +287,45 @@ Retained evidence:
 Native advisory inspection separately finds partial contact improvement and a
 remaining angular boot shadow. That is visual diagnostic evidence, not canonical
 task acceptance, reusable-method proof or Salsbury edition selection.
+
+## Ordinary review capacity after a real local repair
+
+The next task at qualified `3b9878757` made three routine Terra calls, one Sol
+repair call, five Sol expert calls, one Gemini edit and one actual isolated local
+render. The first candidate received canonical REVISE; the model chose local
+integration, the real activation succeeded and Docker produced a protected
+candidate. This establishes that path's live execution, not its visual success.
+
+The planner used one inspection and the first critic used three. The local final
+therefore received matched full previews but no remaining detail inspections.
+Sol correctly returned uncertain/insufficient-evidence; the host's generic
+summary inaccurately said individual evidence was missing. Native advisory
+review separately finds that the local tone adjustment did not remove angular
+contact patches. No acceptance or Keep occurred, and the original trace remains
+unchanged under `run-23fae0ef-76dc-4620-b6a3-8d2292bb048a` in the probe directory.
+
+New ordinary tasks capture eight read-only inspection requests. Existing active
+limits, counters and holds are never reset. The shared four-request constant
+continues to bound legacy wire hints and finite review consumers; planner and
+critic hints stay in 0–4 and remain conservative usable capacity. Two views per
+request, 512-pixel crop edges, eight retained details per candidate and canonical
+parent preview/string/wire limits remain unchanged. The host snapshot exposes
+the actual captured allowance; missing legacy values display four.
+
+Ordinary expert reviews share the existing 24 total model calls and full route
+price, deadline and financial admission. Remove the redundant ordinary expert
+subquota instead of raising it repeatedly. A greater share of expert calls can
+spend more of the existing allowance; no total or monetary ceiling increases.
+Per-method-version qualification, finite review, cohort and collection limits
+remain separately bounded at two where already enforced.
+
+An already uncertain insufficient-evidence verdict retains its validated useful
+summary. Host-forced uncertainty uses a cause-neutral evidence explanation.
+Verdict, reason, requirement projection and validation remain unchanged.
+
+Focused proof covers later-candidate inspection after four earlier requests,
+refusal of a ninth task inspection, wire hints no greater than four, unchanged
+retained evidence bounds and old active counters. With 23 total calls and eight
+expert calls used, a ninth expert may occupy the 24th total call; a 25th call must
+refuse before reservation/dispatch. Existing finite and per-version two-call
+rules must retain their independent behavior. No live success is implied.

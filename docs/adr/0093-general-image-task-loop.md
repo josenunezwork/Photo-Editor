@@ -519,3 +519,19 @@ Missing lineage cannot fall back to original-only review. Existing task budgets,
 sharing, wire/pixel/candidate limits, Stop and uncertainty fences remain unchanged.
 Saved methods, REPAIR segmentation, native compositions, image-service regional
 continuation, cohorts and collections are excluded from this initial extension.
+
+## Ordinary inspection and review capacity — implementation pending
+
+The owner-authorized [live repair follow-up](../../.codex/gia-local-repair-integration.md#ordinary-review-capacity-after-a-real-local-repair)
+captures eight read-only inspection requests for new ordinary tasks while keeping
+all per-request, retained-view, wire and canonical-parent evidence bounds. Existing
+tasks retain their admitted limits and consumed counters. Conservative hints of
+at most four preserve old worker compatibility; finite/cohort/collection review
+policies retain their independent inspection rules.
+
+Ordinary expert calls use the shared 24-model-call and full financial admission
+instead of an additional ordinary expert subquota. Separate per-version and
+finite-child qualification limits remain unchanged. More expensive routes can
+consume more of the existing allowance; no total budget, recipient, sharing,
+publication or mask authority increases. Accurate uncertainty copy preserves
+independent review rather than converting insufficient evidence into acceptance.
