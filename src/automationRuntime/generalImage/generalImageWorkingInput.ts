@@ -1,3 +1,5 @@
+import type { GeneralImageNativeAdjustmentBaseRequest } from '@/lib/automation/generalImage/nativeAdjustmentStepTypes';
+import { readGeneralImageRetainedNativeFootprint, type GeneralImageRetainedNativeFootprint } from './generalImageNativeAdjustmentFootprint';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { decodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { digestGeneralImageWorkingScope, parseGeneralImageWorkingAcceptedReview, parseGeneralImageWorkingActivation, parseGeneralImageWorkingOutputProof } from '@/lib/automation/generalImage/workingInputProtocol';
@@ -7,7 +9,13 @@ import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageCandid
 export interface GeneralImageWorkingContext extends Pick<GeneralImageWorkingScope, 'taskId' | 'intentEpoch' | 'goal' | 'userDirections' | 'requirements' | 'serviceContextDigest'> {
   readonly source: GeneralImageAsset; readonly mask: GeneralImageAsset | null;
 }
-interface RecordEntry { readonly pixels: GeneralImagePixels; readonly output: GeneralImageWorkingOutputProof; readonly context: string; accepted: GeneralImageWorkingAcceptedReview | null }
+interface RecordEntry { readonly pixels: GeneralImagePixels; readonly output: GeneralImageWorkingOutputProof; readonly context: string; accepted: GeneralImageWorkingAcceptedReview | null; readonly footprint?: GeneralImageRetainedNativeFootprint }
+export interface GeneralImageNativeBaseSelection {
+  readonly request: GeneralImageNativeAdjustmentBaseRequest;
+  readonly pixels: GeneralImagePixels; readonly footprint: GeneralImageAsset | null;
+  readonly candidatePixelDigest: string; readonly candidatePngDigest: string;
+  readonly isCurrent: () => boolean;
+}
 const contextKey = (context: GeneralImageWorkingContext) => JSON.stringify({ taskId: context.taskId, intentEpoch: context.intentEpoch, goal: context.goal, userDirections: context.userDirections, requirements: context.requirements.map(({ id, text, proof }) => ({ id, text, ...(proof ? { proof } : {}) })), serviceContextDigest: context.serviceContextDigest });
 async function pixelDigest(pixels: GeneralImagePixels): Promise<string | null> {
   const bytes = decodeGeneralImagePixels(pixels); if (!bytes) return null;
@@ -28,7 +36,7 @@ export class GeneralImageWorkingInputs {
   fence(candidateId: string): void { const record = this.records.get(candidateId); if (record) record.accepted = null; }
   forget(candidateId: string): void { this.records.delete(candidateId); }
   available(candidate: GeneralImageCandidate | null, context: GeneralImageWorkingContext): boolean {
-    if (!candidate || candidate.composition || candidate.hardChecks !== 'passed' || candidate.review !== 'accepted' || candidate.reviewRevision !== context.intentEpoch) return false;
+    if (!candidate || candidate.composition || candidate.nativeAdjustmentStep || candidate.hardChecks !== 'passed' || candidate.review !== 'accepted' || candidate.reviewRevision !== context.intentEpoch) return false;
     const record = this.records.get(candidate.id);
     return !!record?.accepted && record.pixels === candidate.pixels && record.context === contextKey(context);
   }
@@ -36,13 +44,19 @@ export class GeneralImageWorkingInputs {
     return activation.selectionRevision === this.selectionRevision && activation.pixels === candidate.pixels && this.available(candidate, context)
       && this.records.get(candidate.id)?.output.scopeDigest === activation.scopeDigest;
   }
-  async retain(candidate: GeneralImageCandidate, outputValue: unknown, context: GeneralImageWorkingContext, isCurrent: () => boolean): Promise<boolean> {
+  async retain(candidate: GeneralImageCandidate, outputValue: unknown, context: GeneralImageWorkingContext, isCurrent: () => boolean, held?: GeneralImageRetainedNativeFootprint): Promise<boolean> {
     const output = parseGeneralImageWorkingOutputProof(outputValue);
-    if (!output || !isCurrent() || candidate.composition || candidate.hardChecks !== 'passed' || !preservesGeneralImageWorkingInput(context.source, candidate.pixels, candidate.pixels, context.mask)) return false;
+    if (!output || !isCurrent() || candidate.composition || candidate.nativeAdjustmentStep || candidate.hardChecks !== 'passed' || !preservesGeneralImageWorkingInput(context.source, candidate.pixels, candidate.pixels, context.mask)) return false;
     const scope = await scopeFor(context); if (!scope || !isCurrent()) return false;
     const [scopeDigest, digest] = await Promise.all([digestGeneralImageWorkingScope(scope), pixelDigest(candidate.pixels)]);
     if (!isCurrent() || !digest || output.taskId !== context.taskId || output.intentEpoch !== context.intentEpoch || output.scopeDigest !== scopeDigest || output.sourceSha256 !== scope.sourceSha256 || output.protectionMaskSha256 !== scope.protectionMaskSha256 || output.serviceContextDigest !== context.serviceContextDigest || output.candidatePixelDigest !== digest || output.width !== candidate.pixels.width || output.height !== candidate.pixels.height) return false;
-    this.records.set(candidate.id, { pixels: candidate.pixels, output, context: contextKey(context), accepted: null }); return true;
+    let footprint: GeneralImageRetainedNativeFootprint | undefined;
+    if (held) {
+      const mask = readGeneralImageRetainedNativeFootprint(held, context.mask);
+      if (mask !== undefined && (output.effectiveMaskSha256 === null ? held.kind === 'original-permission' : mask !== null && await pixelDigest(mask) === output.effectiveMaskSha256)) footprint = held;
+      if (!isCurrent() || !held.isCurrent()) return false;
+    }
+    this.records.set(candidate.id, { pixels: candidate.pixels, output, context: contextKey(context), accepted: null, ...(footprint ? { footprint } : {}) }); return true;
   }
   reviewBinding(candidate: GeneralImageCandidate, context: GeneralImageWorkingContext): GeneralImageModelRequest['workingReview'] | undefined {
     const record = this.records.get(candidate.id);
@@ -55,6 +69,23 @@ export class GeneralImageWorkingInputs {
     const record = [...this.records.values()].find(entry => entry.output.outputId === request.workingReview!.outputId);
     if (!accepted || !record || request.workingReview.scopeDigest !== record.output.scopeDigest || request.workingReview.candidate !== record.pixels || result.receipt.policyId !== request.routingPolicyId || result.receipt.route !== request.routing.route || request.taskId !== accepted.taskId || request.intentEpoch !== accepted.intentEpoch || accepted.outputId !== record.output.outputId || accepted.scopeDigest !== record.output.scopeDigest || accepted.candidatePixelDigest !== record.output.candidatePixelDigest || accepted.routingPolicyId !== request.routingPolicyId || accepted.model !== result.receipt.model || result.receipt.taskId !== request.taskId || result.receipt.intentEpoch !== request.intentEpoch || !['critic', 'expert-critic'].includes(result.receipt.route) || !sameIds(accepted.metRequirementIds, result.proposal.metRequirementIds ?? []) || !sameIds(accepted.unmetRequirementIds, result.proposal.unmetRequirementIds ?? [])) return;
     record.accepted = accepted;
+  }
+  nativeAvailable(candidate: GeneralImageCandidate | null, context: GeneralImageWorkingContext): boolean {
+    const record = candidate ? this.records.get(candidate.id) : undefined;
+    return this.available(candidate, context) && record?.footprint !== undefined && record.footprint.isCurrent();
+  }
+  async nativeBase(candidate: GeneralImageCandidate, context: GeneralImageWorkingContext, isCurrent: () => boolean): Promise<GeneralImageNativeBaseSelection | null> {
+    const revision = this.selectionRevision; const record = this.records.get(candidate.id);
+    const current = () => isCurrent() && revision === this.selectionRevision && this.records.get(candidate.id) === record && this.nativeAvailable(candidate, context);
+    if (!record?.accepted || !record.footprint || !current()) return null;
+    const scope = await scopeFor(context); if (!scope || !current()) return null;
+    const scopeDigest = await digestGeneralImageWorkingScope(scope); if (!current() || scopeDigest !== record.output.scopeDigest) return null;
+    const footprint = readGeneralImageRetainedNativeFootprint(record.footprint, context.mask);
+    if (footprint === undefined || !current()) return null;
+    if (record.output.effectiveMaskSha256 !== null && (footprint === null || await pixelDigest(footprint) !== record.output.effectiveMaskSha256)) return null;
+    if (!current() || !preservesGeneralImageWorkingInput(context.source, context.source, candidate.pixels, context.mask, footprint)) return null;
+    const request: GeneralImageNativeAdjustmentBaseRequest = { ...scope, version: GENERAL_IMAGE_PROTOCOL, purpose: 'native-adjustment', outputId: record.output.outputId, acceptedReviewId: record.accepted.acceptedReviewId, selectionRevision: revision, scopeDigest, candidate: candidate.pixels, footprint: record.output.effectiveMaskSha256 === null ? { kind: 'original-permission', maskSha256: null } : { kind: 'registered-effective-mask', maskSha256: record.output.effectiveMaskSha256 } };
+    return Object.freeze({ request, pixels: candidate.pixels, footprint, candidatePixelDigest: record.output.candidatePixelDigest, candidatePngDigest: record.output.candidatePngDigest, isCurrent: current });
   }
   async activate(candidate: GeneralImageCandidate, context: GeneralImageWorkingContext, worker: GeneralImageWorkerPort, signal: AbortSignal, isCurrent: () => boolean, now: () => number): Promise<GeneralImageWorkingServiceInput | null> {
     const revision = this.selectionRevision; const record = this.records.get(candidate.id);

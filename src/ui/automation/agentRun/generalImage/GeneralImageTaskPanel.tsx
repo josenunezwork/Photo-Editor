@@ -681,7 +681,7 @@ function CandidateStrip({ view, selected, onSelect }: Readonly<{
 
 function candidateCompositionLabel(candidate: GeneralImageCandidate): string {
   if (candidate.stagedCompositionId) return COPY.editableComposition;
-  return candidate.composition ? COPY.editableCompositionProposed : COPY.rasterCandidate;
+  return candidate.composition || candidate.nativeAdjustmentStep ? COPY.editableCompositionProposed : COPY.rasterCandidate;
 }
 
 function candidateNumber(id: string): string { return id.match(/(\d+)$/)?.[1] ?? id; }

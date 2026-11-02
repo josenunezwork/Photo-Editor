@@ -1,9 +1,10 @@
+import { runGeneralImageNativeAdjustmentStep } from './generalImageNativeAdjustmentRunner';
 import { describe, expect, it, vi } from 'vitest';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels, measureGeneralImageCandidate } from '@/lib/automation/generalImage/pixels';
 import { digestGeneralImageWorkingScope } from '@/lib/automation/generalImage/workingInputProtocol';
 import type { GeneralImageWorkingOutputProof, GeneralImageWorkingActivationRequest } from '@/lib/automation/generalImage/workingInputTypes';
-import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageCandidate, type GeneralImageModelRequest, type GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
+import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageCanvasPort, type GeneralImageCandidate, type GeneralImageModelRequest, type GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
 import { GeneralImageWorkingInputs, preservesGeneralImageWorkingInput, type GeneralImageWorkingContext } from './generalImageWorkingInput';
 const pixels = (values: readonly number[]) => encodeGeneralImagePixels(3, 1, new Uint8Array(values))!;
 const source: GeneralImageAsset = { id: 'source', name: 'Original', role: 'source', ...pixels([1,2,3,255, 4,5,6,255, 7,8,9,255]) };
@@ -11,14 +12,14 @@ const mask: GeneralImageAsset = { id: 'mask', name: 'Permission', role: 'mask', 
 const currentPixels = pixels([1,2,3,255, 40,50,60,255, 7,8,9,255]);
 const context: GeneralImageWorkingContext = { taskId: 'task', intentEpoch: 0, goal: 'Two changes', userDirections: [], requirements: [{ id: 'one', text: 'Retain the first change' }, { id: 'two', text: 'Make the second change' }], serviceContextDigest: 'a'.repeat(64), source, mask };
 function candidate(id = 'candidate'): GeneralImageCandidate { return { id, pixels: currentPixels, summary: 'First change', measurement: measureGeneralImageCandidate(source, currentPixels, mask)!, hardChecks: 'passed', review: 'accepted', reviewSummary: 'Accepted', reviewRevision: 0, requirementIds: ['one'], metRequirementIds: ['one'] }; }
-async function proof(): Promise<GeneralImageWorkingOutputProof> {
+async function proof(contextValue = context): Promise<GeneralImageWorkingOutputProof> {
   const sourceSha256 = await sha256Bytes(decodeGeneralImagePixels(source)!); const protectionMaskSha256 = await sha256Bytes(decodeGeneralImagePixels(mask)!);
-  const scopeDigest = await digestGeneralImageWorkingScope({ ...context, width: source.width, height: source.height, sourceSha256, protectionMaskSha256 });
-  return { version: 'general-image-working-input-v1', taskId: 'task', intentEpoch: 0, outputId: 'output', kind: 'python', sourceSha256, protectionMaskSha256, scopeDigest, serviceContextDigest: context.serviceContextDigest, width: 3, height: 1, candidatePixelDigest: await sha256Bytes(decodeGeneralImagePixels(currentPixels)!), candidatePngDigest: 'b'.repeat(64), effectiveMaskSha256: protectionMaskSha256 };
+  const scopeDigest = await digestGeneralImageWorkingScope({ ...contextValue, width: source.width, height: source.height, sourceSha256, protectionMaskSha256 });
+  return { version: 'general-image-working-input-v1', taskId: 'task', intentEpoch: 0, outputId: 'output', kind: 'python', sourceSha256, protectionMaskSha256, scopeDigest, serviceContextDigest: contextValue.serviceContextDigest, width: 3, height: 1, candidatePixelDigest: await sha256Bytes(decodeGeneralImagePixels(currentPixels)!), candidatePngDigest: 'b'.repeat(64), effectiveMaskSha256: protectionMaskSha256 };
 }
-async function accepted(state: GeneralImageWorkingInputs, item = candidate()) {
-  const output = { ...await proof(), outputId: `${item.id}-output` }; expect(await state.retain(item, output, context, () => true)).toBe(true);
-  const request = { taskId: 'task', intentEpoch: 0, role: 'critic', routingPolicyId: 'c'.repeat(64), routing: { route: 'critic', reason: 'critic' }, workingReview: state.reviewBinding(item, context) } as GeneralImageModelRequest;
+async function accepted(state: GeneralImageWorkingInputs, item = candidate(), scope = context) {
+  const output = { ...await proof(scope), outputId: `${item.id}-output` }; expect(await state.retain(item, output, scope, () => true, { kind: 'original-permission', permission: mask, isCurrent: () => true })).toBe(true);
+  const request = { taskId: 'task', intentEpoch: 0, role: 'critic', routingPolicyId: 'c'.repeat(64), routing: { route: 'critic', reason: 'critic' }, workingReview: state.reviewBinding(item, scope) } as GeneralImageModelRequest;
   const receipt = { taskId: 'task', intentEpoch: 0, policyId: request.routingPolicyId, route: 'critic' as const, model: 'critic', reservedMicros: 10, usage: null };
   const review = { version: 'general-image-working-input-v1' as const, taskId: 'task', intentEpoch: 0, outputId: output.outputId, acceptedReviewId: `${item.id}-review`, scopeDigest: output.scopeDigest, candidatePixelDigest: output.candidatePixelDigest, reviewInputDigest: 'd'.repeat(64), routingPolicyId: request.routingPolicyId, model: 'critic', metRequirementIds: ['one'], unmetRequirementIds: ['two'] };
   state.observeReview(request, { receipt, proposal: { kind: 'critique', verdict: 'accept', summary: 'First change accepted', issues: [], metRequirementIds: ['one'], unmetRequirementIds: ['two'] }, workingAcceptedReview: review });
@@ -33,6 +34,37 @@ describe('live accepted working input', () => {
     expect(state.available(item, { ...context, intentEpoch: 1 })).toBe(false);
     state.fence(item.id); expect(state.available(item, context)).toBe(false);
     state.reset(); expect(state.available(item, context)).toBe(false);
+  });
+  it('admits only the exact retained native footprint and invalidates the handoff on selection change', async () => {
+    const state = new GeneralImageWorkingInputs(); const { item, output } = await accepted(state);
+    expect(state.nativeAvailable(item, context)).toBe(true);
+    const base = await state.nativeBase(item, context, () => true);
+    expect(base?.request.outputId).toBe(output.outputId);
+    expect(base?.request.footprint).toEqual({ kind: 'registered-effective-mask', maskSha256: output.effectiveMaskSha256 });
+    expect(base?.footprint).toBe(mask);
+    state.selectionChanged(); expect(base?.isCurrent()).toBe(false);
+  });
+  it('retains actual accepted native eligibility with a null image-service context', async () => {
+    const state = new GeneralImageWorkingInputs(); const local = { ...context, serviceContextDigest: null };
+    const { item } = await accepted(state, candidate(), local);
+    expect(state.nativeAvailable(item, local)).toBe(true);
+    expect((await state.nativeBase(item, local, () => true))?.request.serviceContextDigest).toBeNull();
+    expect(await state.activate(item, local, {} as GeneralImageWorkerPort, new AbortController().signal, () => true, () => 0)).toBeNull();
+  });
+  it('does not consume or stage CURRENT after selection changes during Node attestation', async () => {
+    const state = new GeneralImageWorkingInputs(); const { item } = await accepted(state);
+    const selected = await state.nativeBase(item, context, () => true); expect(selected).not.toBeNull();
+    const consume = vi.fn(); const stage = vi.fn(); const charge = vi.fn();
+    const worker = { attestNativeAdjustmentBase: vi.fn(async () => { state.selectionChanged(); return {}; }), consumeNativeAdjustmentBase: consume } as unknown as GeneralImageWorkerPort;
+    const canvas = { stageNativeAdjustmentStep: stage } as unknown as GeneralImageCanvasPort;
+    const result = await runGeneralImageNativeAdjustmentStep({ step: { base: 'CURRENT', operations: [{ adjustment: 'brightness-contrast', values: { brightness: 0.1, contrast: 0 }, name: 'Light' }] }, task: { binding: { documentId: 'doc', revision: 1, generation: 1 }, source, protectionMask: mask, taskId: 'task', intentEpoch: 0, remainingOperations: 4, signal: new AbortController().signal, isCurrent: () => true, now: () => 0 }, regions: [], base: selected, canvas, worker, onDispatch: charge, release: async () => true });
+    expect(result.status).toBe('stale'); expect(consume).not.toHaveBeenCalled(); expect(stage).not.toHaveBeenCalled(); expect(charge).not.toHaveBeenCalled();
+  });
+  it('does not infer a native footprint from accepted metadata or an unretained worker mask hash', async () => {
+    const state = new GeneralImageWorkingInputs(); const item = candidate();
+    expect(await state.retain(item, await proof(), context, () => true)).toBe(true);
+    expect(state.nativeAvailable(item, context)).toBe(false);
+    expect(await state.nativeBase(item, context, () => true)).toBeNull();
   });
   it('activates only the host incumbent and refuses a selection change during activation', async () => {
     const state = new GeneralImageWorkingInputs(); const { item, output } = await accepted(state);
