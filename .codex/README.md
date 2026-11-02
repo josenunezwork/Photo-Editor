@@ -92,6 +92,9 @@ organize related records and do not determine implementation status.
 | [`gia-existing-text-update.md`](gia-existing-text-update.md) | Checked content-only update of the active observed native editable text layer with exact Undo resources |
 | [`gia-multi-object-support-methods.md`](gia-multi-object-support-methods.md) | Immutable V5 source-only support sets with complete named censuses and fixed operation/resource accounting |
 | [`gia-source-comparison-review.md`](gia-source-comparison-review.md) | Provider-private source and candidate comparisons before canonical critique admission |
+| [`gia-localized-quality-evidence.md`](gia-localized-quality-evidence.md) | Negotiated source-relative findings and nonissues bound to the actual offered review views |
+| [`gia-reviewed-repair-image-input.md`](gia-reviewed-repair-image-input.md) | One-use image repair from an independently reviewed unsuccessful candidate without widening its retained footprint |
+| [`gia-private-native-stage.md`](gia-private-native-stage.md) | Private raster staging and exact History recovery; existing-raster replacement remains internal |
 | [`gia-planner-semantic-inventory.md`](gia-planner-semantic-inventory.md) | Goal-relative source inventory and reusable mask-failure guidance without extra calls |
 | [`gia-gemini-2k-image-option.md`](gia-gemini-2k-image-option.md) | Trusted opt-in 2K image carrier with unchanged task limits and 1K default |
 | [`gia-jpeg-runner-qualification.md`](gia-jpeg-runner-qualification.md) | Exact-lock worker execution qualification with a retained baseline coverage refusal |

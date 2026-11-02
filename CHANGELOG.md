@@ -15,6 +15,8 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 ## [Unreleased]
 
 ### Added
+- Unqualified implementation: image critics retain source-relative localized findings and valid-feature observations with the exact offered review coverage, without turning diagnostic boxes into edit masks.
+- Gemini image-service reports include actual source and carrier dimensions, offsets and source-area fraction to make transport-related quality problems inspectable.
 - Collection progress separates settled processing, requirement-verified results and confirmed file delivery, retaining repair, unresolved, unsupported and unattempted entries in the original census.
 - Unqualified implementation: image tasks can stage several ordered editable adjustments on the original source or an accepted working result, retaining the exact permitted edit area and one Keep/Undo transaction.
 - Unqualified implementation: accepted worker results can become the input to a later image-service edit in the same task, with independent original-pixel and current-result preservation checks.
@@ -46,6 +48,8 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - The optional agentic build can use a paired local SAM 2.1 worker to preview point- or rectangle-prompted object masks and apply an ordinary selection with Undo. Inference runs on the Mac GPU; the existing offline selection model remains available.
 
 ### Fixed
+- Canonical reviews of regional image candidates omit incompatible region overlays and metadata, allowing the retained candidate to receive its independent review.
+- Native staging refuses occupied resource IDs regardless of texture dimensions, and failed History replay retains recovery state until the full predecessor is verified.
 - Staged native compositions account for their GPU document growth before installation under the shared staging limit.
 - Image task status shows a selected critique once when the current summary repeats it, while retaining distinct blockers and earlier-direction labels.
 - Standalone builds omit collection source-opening helpers whose controls are available only in the agentic build, reducing optional download size while preserving ordinary Library opening.

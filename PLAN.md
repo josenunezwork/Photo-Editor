@@ -900,6 +900,7 @@ Existing live-image and scaling limitations remain open until evidence establish
 otherwise.
 
 
+
 Prepared-reference V4 methods are integrated as unqualified implementation: one
 required reference, fresh source-only SAM preparation per attempt, Python editing,
 independent reference/support-aware review, and exact-reference evidence before
@@ -920,3 +921,42 @@ combined suites and inspected live V4 results are still required. The actual API
 experiment waves using the earlier qualified harness are separate evidence and do
 not prove V4 execution, reference use or 500-photo quality. No new execution or
 spending is claimed by this documentation update.
+
+### Autonomous Harness and Salsbury Redo — 2026-11-02
+
+The preceding eight-hour implementation phase was subsequently qualified and
+published to main at `bcf5fbdc95178f9afbce4833f2f0ee39a9905ed2`. Its dated
+unqualified checkpoints above describe those earlier snapshots. New work remains
+isolated on `codex/gia-evolution-24h-20261102`; it has not been published or
+qualified by the earlier gate. The owner authorized a 24-hour continuation through
+2026-11-03 01:46 UTC and cumulative provider ceilings of $150 OpenAI and $120
+Gemini. Historical holds remain counted; these ceilings are not spending targets.
+
+The current implementation adds [reviewed unsuccessful-candidate repair](.codex/gia-reviewed-repair-image-input.md),
+[private native resource recovery](.codex/gia-private-native-stage.md), and
+[localized quality evidence](.codex/gia-localized-quality-evidence.md). Source-relative
+findings distinguish introduced defects, inherited details, context conflicts,
+valid features and uncertainty. Actual offered image views bound review coverage;
+neither a finding box nor a suggested repair expands edit permission. Collection
+summaries separately report processing, visual qualification and confirmed writes.
+Gemini measurements expose actual carrier geometry without asserting a cause of
+visual defects or automatically changing the carrier.
+
+Focused source and execution checks closed the canonical regional-review mismatch,
+wrong-dimension resource collision, and ordinary History recovery findings. Five
+actual WebGL cases at `5eeacab6565b8eaff648b4ceb0bc942740798753` cover retained
+native compatibility and untouched foreign resources on refusal. Existing-raster
+replacement remains private: its initial Keep/publication transaction is not
+qualified by the History checks. Combined integration and bundle qualification
+remain pending, separate from the live image campaign.
+
+The owner requested a fresh edition of all 72 Salsbury outputs. Individual audits
+identify 25 retain candidates, 45 targeted repairs, one regeneration and one
+uncertain case; these are initial dispositions, not completed delivery. Existing
+sources and earlier delivered folders remain intact. The redo separates exact
+identity preservation from matte/context quality, compares repairs with retained
+parents, and requires an individual final disposition for every output. Native
+local corrections and paid image experiments are separate evidence from product
+integration, autonomous completion and publication. The campaign's new immutable
+decision census records all 72 members rather than treating a drained work queue
+as visual success.
