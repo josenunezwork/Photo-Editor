@@ -634,3 +634,67 @@ verify:quick also passed both TypeScript checks, cached lint and its 63 changed-
 tests. The final source identity is recorded in the operator handoff. Full combined
 requalification and fresh browser evidence remain open;
 this snapshot must not be described as gate-green or fully qualified.
+
+## Post-publication qualification and extended work
+
+The owner extended autonomous improvement to the next 24 hours, recorded at
+2026-11-02 01:46:28 UTC with a deadline of 2026-11-03 01:46:28 UTC. Updated
+cumulative provider ceilings are $150 OpenAI and $120 Gemini. Historical holds
+remain charged; the extension does not reset or refund either ledger. The
+external program record is /private/tmp/photo-editor-autonomous-24h-20261102/PROGRAM.json.
+
+Astra published 01033c7e0 and then the test-only follow-up bb8101d4a through normal
+fast-forward merges and pushes. The latter corrected two browser assertions for
+Library schema 8 and its four collection stores; lifecycle and erase assertions
+remained intact. Independent remote readback confirmed main at bb8101d4a.
+
+The combined 01033c7e0 pass completed verify and all 1,808 unit files: 22,589 tests
+passed, 32 skipped. Default browser results were 210 passed and the two obsolete
+schema assertions failed. At bb8101d4a both corrected specs passed all three cases,
+the complete Agent browser suite passed 282 cases, and all five UI census contexts
+passed. These are source-attributed continuation receipts, not a new single
+GATE_RESULT=GREEN run. Evidence is retained under .artifacts/retained/
+gia-implementation-8h-qualification-01033c7e0-20261102 and
+gia-qualification-continuation-bb8101d4a-20261102.
+
+Standalone bundle evaluation exposed an unused collection dependency path. Three
+canvas source-opening callbacks now refuse outside the agentic build before their
+dynamic imports. Their agentic bodies and ordinary Library opening are unchanged.
+The matched Node 24.20.0 build reduces standalone Agent gzip from 739.79 to
+722.06 kB; 90 focused tests and source-map presence/absence checks passed. This
+correction is integrated as 7007cbedf.
+
+The same-runtime agentic build measures 957,184 Agent bytes versus 839,291 at
+qualified 6bf3cdd66. Of the 117,893-byte increase, 117,841 bytes belong to the
+reachable collection, method and cohort image-task graph. Independent inspection
+found no equivalent dormant dependency path; the standalone correction was made
+before considering a policy adjustment. The finite 960,000-byte agentic Agent
+allowance, exact-limit tests and all-five-budget comparison are recorded in
+docs/plan/18-bundle-fence-history.md section 15 and integrated as c488c4d8e. All
+other limits, charged roots, source-shape, privacy and WASM rules remain unchanged.
+The focused policy suite passed 80 tests; the original checker passes against the
+retained current artifact with this measured allowance. Shipped/privacy/agentic
+browser supplements, isolated-worker qualification and actual main boot remain
+open at this checkpoint. No complete qualification claim follows yet.
+
+All 72 Salsbury selected images now have individual exact-hash Astra PASS records.
+Final selection digest is
+3eb0f9685fd0312f54aea11007606682b66dbd241cff1013f856628e7a74968e.
+The final whole-set review passes at that digest. Eight style folders, each with
+nine native PNGs, are delivered under
+/Users/josenunez/Downloads/salsbury image redesign project. All 199 copied files
+match staging; a separate root readback verifies all 72 native PNG hashes. The
+portable gallery has 286 resolving relative links. Actual copy and review receipts
+remain under the external campaign delivery/ and reviews/astra-whole-set/ folders.
+The final Heritage realism pass used one image call and one routine critique,
+bringing retained holds to $98.99 OpenAI and $51.00 Gemini before the separately
+authorized, at-most-$1 current-CriticV2 diagnostic. These are reservations, not
+invoices. Minor source-edge and contact-softness limits are recorded in the
+individual reviews; the assisted campaign does not establish unattended operation.
+
+Astra removed 95 obsolete dependency installations and retired nine clean obsolete
+worktrees after archive/restore verification. All 47 dirty worktrees remain
+preserved with patches and source inventories; none was established as merge-ready.
+Measured free-space changes and exact preservation evidence are recorded under
+/private/tmp/photo-editor-space-audit-20261102. Directory allocation totals are not
+claims of unique physical storage reclaimed on APFS.
