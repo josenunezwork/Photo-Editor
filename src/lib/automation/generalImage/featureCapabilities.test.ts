@@ -1,3 +1,4 @@
+import { GENERAL_IMAGE_REPAIR_INPUT_SCHEMA } from './repairInputTypes';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GENERAL_IMAGE_TEST_POLICY } from '@/test/generalImageModelFixture';
 import { createGeneralImageWorkerClient } from './client';
@@ -50,6 +51,6 @@ describe('explicit V13 feature negotiation', () => {
     await expect(worker.status(new AbortController().signal)).rejects.toBeInstanceOf(GeneralImageWorkerUpdateRequiredError);
     expect(fetcher).toHaveBeenCalledOnce();
     const [url, init] = fetcher.mock.calls[0] as unknown as [string, RequestInit];
-    expect(url).toBe('http://127.0.0.1:48732/v1/status'); expect(init.body).toBeNull();
+    expect(url).toBe(`http://127.0.0.1:48732/v1/status?features=${GENERAL_IMAGE_REPAIR_INPUT_SCHEMA}`); expect(init.body).toBeNull();
   });
 });

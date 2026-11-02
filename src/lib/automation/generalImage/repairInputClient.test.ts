@@ -47,6 +47,7 @@ describe('reviewed REPAIR activation client', () => {
     vi.stubGlobal('fetch', fetcher);
     await expect(createGeneralImageWorkerClient(`http://127.0.0.1:48732#${hash}`).status(new AbortController().signal)).rejects.toBeInstanceOf(GeneralImageWorkerUpdateRequiredError);
     expect(fetcher).toHaveBeenCalledOnce();
+    expect((fetcher.mock.calls[0] as unknown as [string])[0]).toBe(`http://127.0.0.1:48732/v1/status?features=${version}`);
   });
   it('accepts only negotiated canonical REVISE with the exact sent output and complete requirement partition', async () => {
     vi.stubGlobal('__AGENTIC_PROVIDERS__', true);

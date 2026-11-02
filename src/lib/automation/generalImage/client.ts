@@ -80,7 +80,7 @@ export function createGeneralImageWorkerClient(pairingUri: string): GeneralImage
     ...createGeneralImageNativeAdjustmentClient(request),
     ...createGeneralImageRepairInputClient(request),
     async status(signal) {
-      const value = await request('status', null, signal);
+      const value = await request(`status?features=${GENERAL_IMAGE_REPAIR_INPUT_SCHEMA}`, null, signal);
       if (isExactDataRecord(value) && (value.version === 'general-image-v1' || value.version === 'general-image-v2' || value.version === 'general-image-v3' || value.version === 'general-image-v4' || value.version === 'general-image-v5' || value.version === 'general-image-v6' || value.version === 'general-image-v7' || value.version === 'general-image-v8' || value.version === 'general-image-v9' || value.version === 'general-image-v10' || value.version === 'general-image-v11' || value.version === 'general-image-v12')) throw new GeneralImageWorkerUpdateRequiredError();
       const parsed = parseGeneralImageWorkerStatus(value);
       if (!parsed && isExactDataRecord(value) && ['workingInput', 'methodSupportSet', 'generativeReview', 'nativeAdjustmentStep', 'repairInput'].some(key => Object.hasOwn(value, key))) throw new GeneralImageWorkerUpdateRequiredError();
