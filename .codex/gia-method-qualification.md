@@ -101,3 +101,62 @@ verdict shopping is blocked; explicit new intent remains subject to unchanged
 per-task caps. Every new save requires an original host-issued scoped expert or
 human qualification; a bare human/model label is insufficient. Validated local
 records rehydrate issued evidence only after hash and current lifecycle checks.
+
+
+## Ordinary generative review amendment — implementation pending
+
+This current amendment belongs to the owner-authorized 24-hour engine improvement
+round. Its cumulative API ceilings are $150 OpenAI / $120 Gemini, including prior
+spending and uncertain reservations; historical ceilings and V11 statements above
+record the earlier round and are not a new ledger or the current negotiation rule.
+The root supplied a three-pair CriticV2 diagnostic in which direct expert review
+corrected a chair preservation miss. This is bounded evidence for changing this
+route, not a general accuracy, cost-saving or latency claim.
+
+For an ordinary one-off **actual imageEdit** with visual preview sharing enabled
+and no pending method trial, route the candidate directly to the existing expert
+critic with reason `generative-review`. The policy follows the actual executed
+operation, not prompt keywords or an asserted candidate label. It applies equally
+to admitted original or CURRENT working input. Do not run a routine review first,
+add a routine-plus-expert vote, or fall back to a cheap reviewer if expert capacity
+is unavailable. Existing independent source comparison and review privacy remain.
+
+Keep qualified-method compatible reuse on its existing inexpensive route. Pending
+method trials keep their method-qualification rules; native/local operations,
+cohort/collection canaries, other routing reasons and existing uncertainty escalation
+remain unchanged. Without visual sharing, do not send previews or invent expert
+acceptance; existing unreviewed/manual handling remains. This amendment does not
+make an ordinary generated result a qualified reusable method.
+
+Before paid image generation, perform a pure no-call preflight for the required
+expert capability, available expert/model-call slots and remaining admitted model
+allowance sufficient for the existing bounded review session. Check the image
+allowance through its existing gate as well. Derive recipient/context from the
+pinned task policy. Refuse before image reservation/dispatch if this required
+review cannot be admitted; never increase an allowance, mint a fresh task, silently
+change recipient, or call a cheaper model. The preflight itself reserves no paid
+call and is not acceptance proof. Retain existing authoritative reservations and
+currentness checks at actual dispatch; an earlier advisory preflight does not
+guarantee capacity against intervening concurrent work. Stop, intent, timeout and source
+changes still revoke admission at every asynchronous boundary.
+
+Use the existing V13 peer with a distinct explicit feature capability and matching
+closed parser/routing support. V13 alone is insufficient and no version bump is
+required. Land capability readers before advertisement; old exact-record peers
+must receive truthful unavailable/update handling rather than inferred support.
+Missing capability refuses this new route before paid generation; do not convert
+it into an ordinary cheap-review request. Existing model/image budgets, finite
+expert-session limits, cancellation, recipient binding and receipts remain fixed.
+
+Focused acceptance: actual eligible imageEdit routes once to expert with truthful
+reason; qualified method reuse stays cheap; pending-method and other operations
+retain old routes; no-sharing retains privacy; absent capability, expert slots or
+allowance blocks before paid generation; races and Stop refuse at dispatch; no
+routine-plus-expert double call or fallback occurs. Retain the three diagnostic
+pairs and inspect later varied outputs separately before any quality claim.
+
+The owner's direction is broad composable editing tools with economical model
+routing: spend expert effort where observed evidence supports it and retain cheap
+compatible reuse. This is a product/architecture direction until a composable tool
+architecture is implemented and qualified; this narrow routing amendment does not
+claim that architecture, generalized quality or automatic spending efficiency.

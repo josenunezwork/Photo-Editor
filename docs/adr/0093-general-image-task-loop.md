@@ -396,3 +396,21 @@ that exact consumed-parent token rather than the selection current at settlement
 Failure/finally disposes the token without inventing a replacement input lineage.
 Stop, epoch/scope/source/protection/service changes and retirement revoke authority;
 stored history cannot restore it.
+
+
+## Direct ordinary generative review — implementation pending
+
+The root-approved [qualification routing amendment](../../.codex/gia-method-qualification.md#ordinary-generative-review-amendment--implementation-pending)
+routes ordinary one-off actual imageEdit candidates with preview sharing and no
+pending method directly to the existing expert critic, reason `generative-review`.
+It does not add a routine-first/expert-second vote or cheap fallback. Qualified
+method reuse and other review routes remain unchanged. A pure capability/slot/
+affordability preflight must succeed before paid generation, with authoritative
+reservations and currentness rechecked at dispatch. Same budgets, finite review
+limits, recipient, Stop, review privacy and publication boundaries apply.
+
+The feature negotiates an explicit V13 capability; peer version alone never enables
+it. A three-pair CriticV2 diagnostic, including an expert-corrected chair miss,
+motivates this bounded route. It proves no general reviewer accuracy, speed or cost
+advantage. Broad composable tools and economical routing remain the owner's design
+direction, not a claim that the wider architecture is implemented or qualified.

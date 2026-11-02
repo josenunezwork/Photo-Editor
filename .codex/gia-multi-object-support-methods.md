@@ -135,6 +135,16 @@ proof revision and receipt field expose the distinction explicitly. Normal finit
 preparation attempts, experiment/model/image allowances, time and Stop remain
 binding, so reuse does not permit an unlimited loop or publication.
 
+Browser accounting follows Node's authoritative memo-first admission for V5. Do
+not precharge the recipe's worst-case logical tree in the browser before knowing
+whether Node admitted fresh computation or an exact hit. After validating the
+issued V5 receipt and currentness, book only its verified actual new
+`chargedRegionOperations`; an exact hit books zero while retaining logical origin
+provenance. Node still reserves remaining fresh capacity before inference and owns
+the authoritative counters. Refusal/uncertain settlement retains truthful charged
+work and cannot refund or reset counters. V3/V4 browser precharge behavior remains
+unchanged; this is a V5-only scheduling/accounting distinction.
+
 Source/intent/protection/model/recipe changes, Stop/expiry/restart and localization
 refusal invalidate applicable memo state. No cross-task, cross-source or persisted
 mask reuse is admitted. Exact hit behavior does not prove semantic correctness;
