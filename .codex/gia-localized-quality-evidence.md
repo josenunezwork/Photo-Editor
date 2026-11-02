@@ -107,6 +107,19 @@ do not discard them during provider projection. A verdict and prose remain model
 judgments. Coverage facts prevent promotion of weak evidence; neither finding nor
 nonissue grants acceptance, mask completeness, source truth, Keep or edit authority.
 
+## Goal-linked outcome semantics
+
+Localized findings remain diagnostics and never unconditionally override the
+per-requirement sourceComparison results or preservation judgment. A cosmetic
+nonblocking defect or incidental uncertainty may coexist with acceptance when the
+actual goal and required conditions are met. A demonstrated unmet goal, or
+uncertainty needed to judge a required condition, belongs in its requirement result
+and the global verdict. Tiny explicitly requested defects can remain unmet
+regardless of severity; there is no severity threshold or automatic regeneration.
+Existing requirement completeness, preservation, global insufficient evidence,
+individual/sheet coverage, view binding and Stop gates remain unchanged. This
+amendment adds no field, version, call, allowance or edit authority.
+
 ## Verification
 
 Focused tests cover digest substitution/order, crop/scaling bounds, missing versus

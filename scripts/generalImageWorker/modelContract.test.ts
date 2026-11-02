@@ -496,14 +496,23 @@ function qualityProposal(findings: readonly GeneralImageQualityFinding[], contex
   return { proposal: { kind: 'critique', verdict: 'accept', uncertainReason: null, summary: 'Compared source and result.', issues: [], metRequirementIds: ['req-1'], unmetRequirementIds: [], sourceComparison: { revision: 'source-comparison-v2', reviewScope: 'individual-item', edgeEvidence: 'sufficient', requirements: [{ requirementId: 'req-1', sourceObservation: 'Source trim is visible.', candidateObservation: 'Candidate trim is visible.', result: 'met' }], preservation: { sourceLandmarks: ['Trim and hardware'], candidateDifferences: ['Logo changed'], result: 'preserved' }, localizedEvidence: { version: GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, viewSetDigest: context.viewSetDigest, findings } } } };
 }
 
+function qualityUnmetProposal(findings: readonly GeneralImageQualityFinding[]) {
+  const raw = qualityProposal(findings);
+  return { proposal: { ...raw.proposal, verdict: 'revise', issues: ['The requested lettering cleanup is incomplete.'], metRequirementIds: [], unmetRequirementIds: ['req-1'], sourceComparison: { ...raw.proposal.sourceComparison, requirements: raw.proposal.sourceComparison.requirements.map(row => ({ ...row, result: 'unmet' })) } } };
+}
+
 describe('negotiated localized critic evidence', () => {
-  it('retains a real seam with evidence coordinates and conservatively refuses acceptance', () => {
-    const result = validateGeneralImageModelProposal(qualityProposal([seam]), qualityRequest);
+  it('retains a real goal-linked seam with evidence coordinates and an unmet requirement', () => {
+    const result = validateGeneralImageModelProposal(qualityUnmetProposal([seam]), qualityRequest);
     expect(result).toMatchObject({ kind: 'critique', verdict: 'revise', unmetRequirementIds: ['req-1'], metRequirementIds: [], qualityEvidence: { version: GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, viewSetDigest: qualityContext.viewSetDigest, findings: [seam] } });
     expect(result).not.toHaveProperty('sourceComparison');
     expect(result).not.toHaveProperty('targetRegionId');
-    const minor = { ...seam, severity: 'minor' as const, suggestedIntervention: 'local-compositing' as const };
-    expect(validateGeneralImageModelProposal(qualityProposal([minor]), qualityRequest)).toMatchObject({ verdict: 'revise', qualityEvidence: { findings: [minor] } });
+    const minor = { ...seam, severity: 'minor' as const, suggestedIntervention: 'none' as const };
+    expect(validateGeneralImageModelProposal(qualityProposal([minor]), qualityRequest)).toMatchObject({ verdict: 'accept', metRequirementIds: ['req-1'], unmetRequirementIds: [], qualityEvidence: { findings: [minor] } });
+    for (const verdict of ['revise', 'reject']) {
+      const raw = qualityProposal([minor]);
+      expect(validateGeneralImageModelProposal({ proposal: { ...raw.proposal, verdict } }, qualityRequest)).toMatchObject({ verdict, qualityEvidence: { findings: [minor] } });
+    }
     expect(result).not.toHaveProperty('prompt');
     const contract = prepareGeneralImageModelContract(qualityRequest);
     expect(JSON.parse(contract.metadata).qualityEvidence.coverage).toEqual({ individualFullView: true, nativeDetail: true, wholeNativeView: true, nativeDetailRects: [{ x: 0, y: 0, width: 100, height: 100 }], sheetTriage: false, detailUnavailable: false });
@@ -528,10 +537,29 @@ describe('negotiated localized critic evidence', () => {
   it('keeps origin separate from goal-linked disposition for inherited and context-conflict defects', () => {
     for (const origin of ['inherited', 'context-conflict'] as const) {
       const finding = { ...seam, origin, sourceObservation: 'The old lettering already overlaps the trim.', candidateObservation: 'The requested lettering cleanup remains incomplete.' };
-      expect(validateGeneralImageModelProposal(qualityProposal([finding]), qualityRequest)).toMatchObject({ verdict: 'revise', qualityEvidence: { findings: [finding] } });
+      expect(validateGeneralImageModelProposal(qualityUnmetProposal([finding]), qualityRequest)).toMatchObject({ verdict: 'revise', qualityEvidence: { findings: [finding] } });
     }
-    const unknown = { ...seam, origin: 'uncertain' as const, disposition: 'uncertain' as const, confidence: 'low' as const, suggestedIntervention: 'request-evidence' as const };
-    expect(validateGeneralImageModelProposal(qualityProposal([unknown]), qualityRequest)).toMatchObject({ verdict: 'uncertain', uncertainReason: 'insufficient-evidence', qualityEvidence: { findings: [unknown] } });
+    const unknown = { ...seam, origin: 'uncertain' as const, disposition: 'uncertain' as const, confidence: 'low' as const, suggestedIntervention: 'none' as const };
+    expect(validateGeneralImageModelProposal(qualityProposal([unknown]), qualityRequest)).toMatchObject({ verdict: 'accept', metRequirementIds: ['req-1'], unmetRequirementIds: [], qualityEvidence: { findings: [unknown] } });
+  });
+
+  it('keeps tiny explicitly targeted and major unmet defects blocking without a severity threshold', () => {
+    for (const severity of ['minor', 'major'] as const) {
+      const finding = { ...seam, severity, bbox: severity === 'minor' ? { x: 0.1, y: 0.1, width: 0.001, height: 0.001 } : seam.bbox };
+      expect(validateGeneralImageModelProposal(qualityUnmetProposal([finding]), qualityRequest)).toMatchObject({ verdict: 'revise', metRequirementIds: [], unmetRequirementIds: ['req-1'], qualityEvidence: { findings: [finding] } });
+    }
+    const guidance = prepareGeneralImageModelContract(qualityRequest).instructions;
+    expect(guidance).toContain('Cosmetic or nonblocking uncertainty does not automatically fail the task');
+    expect(guidance).toContain('A tiny explicitly requested defect can remain unmet regardless of severity');
+  });
+
+  it('keeps uncertainty about a required condition and preservation blocking while retaining incidental diagnostics', () => {
+    const finding = { ...seam, origin: 'uncertain' as const, disposition: 'uncertain' as const, confidence: 'low' as const, suggestedIntervention: 'request-evidence' as const };
+    const raw = qualityProposal([finding]);
+    const requiredUnclear = { proposal: { ...raw.proposal, verdict: 'uncertain', uncertainReason: 'insufficient-evidence', metRequirementIds: [], unmetRequirementIds: [], sourceComparison: { ...raw.proposal.sourceComparison, requirements: raw.proposal.sourceComparison.requirements.map(row => ({ ...row, result: 'unclear' })) } } };
+    expect(validateGeneralImageModelProposal(requiredUnclear, qualityRequest)).toMatchObject({ verdict: 'uncertain', qualityEvidence: { findings: [finding] } });
+    const regressed = { proposal: { ...raw.proposal, sourceComparison: { ...raw.proposal.sourceComparison, preservation: { ...raw.proposal.sourceComparison.preservation, result: 'regressed' } } } };
+    expect(validateGeneralImageModelProposal(regressed, qualityRequest)).toMatchObject({ verdict: 'revise', qualityEvidence: { findings: [finding] } });
   });
 
   it('derives the coverage floor from actual descriptors rather than model scope claims', () => {
@@ -554,6 +582,8 @@ describe('negotiated localized critic evidence', () => {
     expect(validateGeneralImageModelProposal(qualityProposal([], withSheet), { ...qualityRequest, qualityEvidence: withSheet, previews: [...qualityPreviews, ...downRequest.previews] })).toMatchObject({ verdict: 'accept' });
     const sheetFinding = { ...seam, disposition: 'uncertain' as const, suggestedIntervention: 'request-evidence' as const };
     expect(validateGeneralImageModelProposal(qualityProposal([sheetFinding], sheet), { ...downRequest, qualityEvidence: sheet })).toMatchObject({ verdict: 'uncertain', qualityEvidence: { findings: [sheetFinding] } });
+    const incidentalSheetFinding = { ...sheetFinding, viewIds: ['sheet-0', 'sheet-1'], confidence: 'low' as const };
+    expect(validateGeneralImageModelProposal(qualityProposal([incidentalSheetFinding], withSheet), { ...qualityRequest, qualityEvidence: withSheet, previews: [...qualityPreviews, ...downRequest.previews] })).toMatchObject({ verdict: 'accept', metRequirementIds: ['req-1'], qualityEvidence: { findings: [incidentalSheetFinding] } });
     expect(() => validateGeneralImageModelProposal(qualityProposal([seam], sheet), { ...downRequest, qualityEvidence: sheet })).toThrow();
   });
 
