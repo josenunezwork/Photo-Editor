@@ -414,3 +414,36 @@ it. A three-pair CriticV2 diagnostic, including an expert-corrected chair miss,
 motivates this bounded route. It proves no general reviewer accuracy, speed or cost
 advantage. Broad composable tools and economical routing remain the owner's design
 direction, not a claim that the wider architecture is implemented or qualified.
+
+
+## Canonically reviewed REVISE image repair — implementation pending
+
+The owner-authorized [reviewed REPAIR contract](../../.codex/gia-reviewed-repair-image-input.md)
+adds a separate one-off image-service input for an actual worker-produced output
+whose latest private canonical CriticV2 disposition is REVISE. This explicitly
+extends input provenance beyond accepted CURRENT without weakening its acceptance
+policy. Host selection of a repair preview does not promote it to incumbent,
+qualify a method or issue native authority. Model candidate IDs, arbitrary PNGs,
+asserted verdicts and serialized history cannot establish REPAIR eligibility.
+
+A private Node record binds exact output/review/scope and latest per-output
+disposition. One-use host activation binds the actual selected repair preview,
+monotonic selection and exact inherited parent footprint, original permission
+and service context. New disposition, stale selection, intent/source/protection/
+recipient changes, Stop/expiry or accounting uncertainty revoke/fence authority.
+Actual consumed-input lineage, not selection at settlement, gates output
+registration. CURRENT remains its separate accepted-output/host-incumbent branch.
+
+Both browser and worker preserve the REPAIR parent outside its actual registered
+footprint and ORIGINAL outside original permission, with original alpha exact.
+No diff-derived mask, new region override, whole-image fallback or copied mask
+history widens support. Change/no-op is measured against the repair parent;
+requirements receive fresh independent final review before existing Keep/Undo.
+
+The new form requires explicit V13 feature capability/readers; version alone is
+insufficient. Existing original/CURRENT bytes, task recipients/consent, deadline,
+call/review limits, reservations and conservative uncertain-spend fences remain.
+No new budget, automatic retry, provider fallback, method/cohort/collection/native
+or file/export authority is admitted. Root indexes and integrates the contract
+before source implementation. Runtime qualification and live result proof remain
+pending and are not established by this amendment.
