@@ -25,7 +25,7 @@ export function GeneralImageRecovery({ view, selected, error, onSelect }: Readon
     <h4 className="text-[12px] font-medium text-primary">{COPY.taskStatus}</h4>
     <dl className="grid gap-1 break-words text-[12px] leading-5 text-secondary">
       {view.error || error ? <><dt className="font-medium text-primary">{COPY.taskError}</dt><dd>{COPY.safeError}</dd></> : null}
-      {view.summary ? <><dt className="font-medium text-primary">{COPY.taskSummary}</dt><dd>{view.summary}</dd></> : null}
+      {view.summary && view.summary !== selected?.reviewSummary ? <><dt className="font-medium text-primary">{COPY.taskSummary}</dt><dd>{view.summary}</dd></> : null}
       {view.unmet.length ? <><dt className="font-medium text-primary">{COPY.unmet}</dt><dd><ul className="list-disc pl-4">{view.unmet.map((text, index) => <li key={index}>{text}</li>)}</ul></dd></> : null}
       {selected?.reviewSummary ? <><dt className="font-medium text-primary">{COPY.candidateCritique}</dt><dd>{hasEarlierGeneralImageCritique(selected, view) ? <p>{COPY.earlierDirectionReview}</p> : selected.review === 'accepted' && !isCurrentGeneralImageReview(selected, view) ? <p>{TASK_COPY.reviewOutdated}</p> : null}{selected.reviewSummary}</dd></> : null}
     </dl>
