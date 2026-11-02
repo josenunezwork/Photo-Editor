@@ -1,3 +1,5 @@
+import { readFile, stat } from 'node:fs/promises';
+import { parseGeneralImagePythonToolQualificationJson } from './generalImageWorker/pythonToolContext';
 import { randomBytes } from 'node:crypto';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -30,7 +32,15 @@ const samPython = stringArgument('--sam-python'); const samCheckpoint = stringAr
 if ((samPython !== null || samCheckpoint !== null || samCodeRoot !== null) && !(samPython && samCheckpoint && samCodeRoot)) throw new Error('SAM requires --sam-python, --sam-checkpoint, and --sam-code-root together.');
 const sam31Python = stringArgument('--sam31-python'); const sam31Checkpoint = stringArgument('--sam31-checkpoint'); const sam31CodeRoot = stringArgument('--sam31-code-root');
 if ((sam31Python !== null || sam31Checkpoint !== null || sam31CodeRoot !== null) && !(sam31Python && sam31Checkpoint && sam31CodeRoot)) throw new Error('SAM 3.1 requires --sam31-python, --sam31-checkpoint, and --sam31-code-root together.');
-const runner = new GeneralImageDockerRunner({ dockerSocket });
+const dockerImage = stringArgument('--docker-image');
+const qualificationPath = stringArgument('--qualified-python-tools');
+const pythonToolQualification = qualificationPath === null ? undefined : await (async () => {
+  if ((await stat(qualificationPath)).size > 1024) throw new Error('Python tool qualification is too large.');
+  const qualification = parseGeneralImagePythonToolQualificationJson(await readFile(qualificationPath, 'utf8'));
+  if (!qualification) throw new Error('Invalid Python tool qualification.');
+  return qualification;
+})();
+const runner = new GeneralImageDockerRunner({ dockerSocket, ...(dockerImage === null ? {} : { image: dockerImage }), ...(pythonToolQualification ? { pythonToolQualification } : {}) });
 const backendEnvironment = await generalImageLauncherCredentials(credentialSource, backendConfiguration, process.env);
 const backend = createGeneralImageLauncherBackend(backendConfiguration, backendEnvironment, workerId);
 const sam2 = samPython && samCheckpoint && samCodeRoot ? new Sam2Runner({ python: samPython, checkpoint: samCheckpoint, codeRoot: samCodeRoot }) : undefined;

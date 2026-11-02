@@ -1,3 +1,4 @@
+import { bindGeneralImagePythonToolContext, type GeneralImageQualifiedPythonTools } from './pythonToolContext';
 import { GENERAL_IMAGE_CURRENT_REGION_INPUT_SCHEMA } from '@/lib/automation/generalImage/currentRegionInputTypes';
 import { GENERAL_IMAGE_LOCAL_REPAIR_INPUT_SCHEMA } from '@/lib/automation/generalImage/localRepairInputTypes';
 import { parseGeneralImageLocalRepairActivationRequest } from '@/lib/automation/generalImage/localRepairInputProtocol';
@@ -65,6 +66,7 @@ export interface GeneralImageWorkerBackend extends Partial<GeneralImageCohortSel
   imageEdit(request: GeneralImageServiceRequest, signal: AbortSignal): Promise<GeneralImageServiceResult>;
 }
 export interface GeneralImageComputeRunner {
+  qualifiedPythonTools?(): GeneralImageQualifiedPythonTools | null;
   available(): Promise<boolean>;
   experiment(request: GeneralImageExperimentRequest, signal: AbortSignal): Promise<GeneralImageExperimentOutcome>;
   cancel(taskId: string): Promise<void>;
@@ -806,6 +808,8 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
         const backendRequest=grant.imageBlocked ? { ...projectedRequest, imageServicesAllowed: false } : projectedRequest;
         copyVerifiedContinuationReview(projectedRequest,backendRequest);
         if(parsed.continuationReview&&!getVerifiedContinuationReview(backendRequest)){send(response,409,{code:'working-input-unavailable'},origin);return;}
+        const pythonTools = !child && parsed.role === 'planner' && ordinaryTaskIds.has(parsed.taskId) ? options.runner.qualifiedPythonTools?.() : null;
+        if (pythonTools) bindGeneralImagePythonToolContext(backendRequest, pythonTools, () => beforeDeadline(grant) && liveGrant(parsed.taskId) === grant && !controller.signal.aborted && JSON.stringify(options.runner.qualifiedPythonTools?.()) === JSON.stringify(pythonTools));
         const ceiling = admittedPolicy[parsed.routing.route].maxCostMicrosPerCall;
         if (grant.maxModelCost - grant.modelCost < ceiling) { send(response, 409, { code: 'model-budget-exhausted' }, origin); return; }
         const reservation = child ? await child.reserve('model', ceiling, controller.signal) : null;

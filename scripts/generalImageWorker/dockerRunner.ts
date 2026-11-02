@@ -1,3 +1,4 @@
+import { parseGeneralImagePythonToolQualification, type GeneralImagePythonToolQualification, type GeneralImageQualifiedPythonTools } from './pythonToolContext';
 import { methodContext, validMethodExecution } from './methodExecution';
 import { randomBytes } from 'node:crypto';
 import { spawn as nodeSpawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
@@ -12,7 +13,7 @@ export const GENERAL_IMAGE_DOCKER_LIMITS = Object.freeze({ cpuCount: 1, memoryBy
 const LABEL = 'gimpshop.general-image-worker=1';
 const CLI_TIMEOUT = 10_000;
 export type GeneralImageSpawn = (command: string, arguments_: readonly string[]) => ChildProcessWithoutNullStreams;
-export interface GeneralImageDockerRunnerOptions { readonly dockerCommand?: string; readonly dockerSocket?: string; readonly image?: string; readonly spawn?: GeneralImageSpawn }
+export interface GeneralImageDockerRunnerOptions { readonly dockerCommand?: string; readonly dockerSocket?: string; readonly image?: string; readonly spawn?: GeneralImageSpawn; readonly pythonToolQualification?: GeneralImagePythonToolQualification }
 export class GeneralImageRuntimeUnavailableError extends Error { constructor() { super('The isolated image-compute runtime is unavailable.'); this.name = 'GeneralImageRuntimeUnavailableError'; } }
 export class GeneralImageExperimentCancelledError extends Error { constructor() { super('The image experiment was cancelled.'); this.name = 'GeneralImageExperimentCancelledError'; } }
 interface RunningJob {
@@ -33,7 +34,10 @@ export class GeneralImageDockerRunner {
   private initialization: Promise<void> | null = null;
   private resolvedImage: string | null = null;
   private quarantined = false;
+  private readonly pythonToolQualification: GeneralImagePythonToolQualification | null;
   constructor(options: GeneralImageDockerRunnerOptions = {}) {
+    this.pythonToolQualification = options.pythonToolQualification === undefined ? null : parseGeneralImagePythonToolQualification(options.pythonToolQualification);
+    if (options.pythonToolQualification !== undefined && !this.pythonToolQualification) throw new TypeError('Invalid Python tool qualification.');
     this.dockerCommand = options.dockerCommand ?? 'docker';
     this.dockerSocket = options.dockerSocket ?? GENERAL_IMAGE_DOCKER_SOCKET;
     if (!this.dockerSocket.startsWith('/') || this.dockerSocket.includes('\0')) throw new GeneralImageRuntimeUnavailableError();
@@ -47,6 +51,10 @@ export class GeneralImageDockerRunner {
       await this.initialization;
       return !this.quarantined && this.resolvedImage !== null;
     } catch { this.initialization = null; return false; }
+  }
+  qualifiedPythonTools(): GeneralImageQualifiedPythonTools | null {
+    const qualification = this.pythonToolQualification;
+    return !this.quarantined && qualification && this.resolvedImage === qualification.imageId ? Object.freeze({ imageId: qualification.imageId, matteForeground: Object.freeze({ revision: qualification.revision }) }) : null;
   }
   private async initialize(): Promise<void> {
     if (!(await stat(this.dockerSocket)).isSocket()) throw new GeneralImageRuntimeUnavailableError();

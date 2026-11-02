@@ -1,3 +1,4 @@
+import { GENERAL_IMAGE_MATTING_HELPER_REVISION as revision } from './pythonToolContext';
 import { GENERAL_IMAGE_PROTOCOL } from '@/lib/automation/generalImage/types';
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
@@ -41,6 +42,16 @@ describe('isolated Docker lifecycle', () => {
     expect(fake.calls.find(call => call.includes('create'))).toEqual(expect.arrayContaining(['--network', 'none', '--read-only', '--cap-drop', 'ALL', '--user', '65534:65534', image]));
     expect(fake.calls.at(-1)).toEqual(expect.arrayContaining(['ps', `id=${container}`]));
     await runner.available(); expect(fake.calls.filter(call => call.includes('image'))).toHaveLength(1);
+  });
+  it('discovers only explicitly qualified immutable images after initialization', async () => {
+    const fake = fakeDocker();
+    const runner = new GeneralImageDockerRunner({ spawn: fake.spawn, pythonToolQualification: { imageId: image, revision } });
+    expect(runner.qualifiedPythonTools()).toBeNull();
+    await runner.available();
+    expect(runner.qualifiedPythonTools()).toEqual({ imageId: image, matteForeground: { revision } });
+    const old = new GeneralImageDockerRunner({ spawn: fakeDocker().spawn }); await old.available(); expect(old.qualifiedPythonTools()).toBeNull();
+    const mismatch = new GeneralImageDockerRunner({ spawn: fakeDocker().spawn, pythonToolQualification: { imageId: 'sha256:' + 'c'.repeat(64), revision } });
+    await mismatch.available(); expect(mismatch.qualifiedPythonTools()).toBeNull();
   });
   it('transports verified method arguments as JSON data without changing the program', async () => {
     const fake = fakeDocker(); const runner = new GeneralImageDockerRunner({ spawn: fake.spawn });
@@ -86,9 +97,10 @@ describe('isolated Docker lifecycle', () => {
     await expect(new GeneralImageDockerRunner({ spawn: observationFake.spawn }).experiment(input, new AbortController().signal)).resolves.toMatchObject({ kind: 'refused', diagnostic: { stage: 'runtime', code: 'runtime-unavailable' } });
   });
   it('quarantines uncertain cleanup and reports cancellation failure', async () => {
-    const fake = fakeDocker({ failedRemoval: true }); const runner = new GeneralImageDockerRunner({ spawn: fake.spawn });
+    const fake = fakeDocker({ failedRemoval: true }); const runner = new GeneralImageDockerRunner({ spawn: fake.spawn, pythonToolQualification: { imageId: image, revision } });
     await expect(runner.experiment(input, new AbortController().signal)).rejects.toThrow('remained');
     await expect(runner.available()).resolves.toBe(false);
+    expect(runner.qualifiedPythonTools()).toBeNull();
     await expect(runner.cancel('task')).rejects.toThrow('uncertain');
   });
   it('bounds a stalled create command and preserves quarantine instead of claiming Stop succeeded', async () => {
@@ -97,6 +109,7 @@ describe('isolated Docker lifecycle', () => {
     await vi.advanceTimersByTimeAsync(10_001);
     expect(await result).toMatchObject({ kind: 'refused', diagnostic: { code: 'runtime-unavailable' } });
     await expect(runner.available()).resolves.toBe(false);
+    expect(runner.qualifiedPythonTools()).toBeNull();
     await expect(runner.cancel('task')).rejects.toThrow('uncertain');
   });
 });
