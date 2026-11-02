@@ -30,6 +30,20 @@ describe('one borrowed continuation review parent',()=>{
   expect(state.canCapture(parent,[...entries,candidate('overflow')],null,[source])).toBe(false);
   const big={...parent,pixels:{...parent.pixels,width:2048,height:1400}};expect(state.canCapture(big,[big],null,[{...source,width:2048,height:1400}])).toBe(false);
  });
+ it('borrows immutable ORIGINAL without a candidate slot and emits only its pixel wrapper for canonical review',()=>{
+  const state=new GeneralImageContinuationReviews();const child=candidate('child');
+  expect(state.canCapture({id:'source',pixels:source},[],null,[source])).toBe(true);
+  expect(state.canCapture({id:'source',pixels:{...source}},[],null,[source])).toBe(false);
+  const captured=state.capture({...context,candidate:{id:'source',pixels:source},outputId:'source',scopeDigest:'a'.repeat(64)});
+  const proof={outputId:'child-output',scopeDigest:'a'.repeat(64),candidate:child.pixels};expect(state.bindChild(captured,child,proof)).toBe(true);
+  const binding=state.binding(child,proof,context,[child]);expect(binding?.parentOutputId).toBe('source');
+  expect(Object.keys(binding!.parent)).toEqual(['width','height','rgbaBase64']);expect(binding?.parent.rgbaBase64).toBe(source.rgbaBase64);
+  expect(state.binding(child,proof,context,[child])?.parent).toBe(binding?.parent);
+ });
+ it('preflights the unchanged full critic accounting even when ORIGINAL needs no extra Python source array',()=>{
+  const state=new GeneralImageContinuationReviews();const large={...source,width:2000,height:1500};
+  expect(state.canCapture({id:'source',pixels:large},[],null,[large])).toBe(false);
+ });
  it('drops unfinished dispatches and replaces the one active association instead of retaining a parent chain',()=>{
   const state=new GeneralImageContinuationReviews();const parent=candidate('parent');const child=candidate('child');const captured=state.capture({...context,candidate:parent,outputId:'parent-output',scopeDigest:'a'.repeat(64)});
   state.discardPending();expect(state.pinnedParentId()).toBeNull();expect(state.bindChild(captured,child,{outputId:'child-output',scopeDigest:'a'.repeat(64),candidate:child.pixels})).toBe(false);

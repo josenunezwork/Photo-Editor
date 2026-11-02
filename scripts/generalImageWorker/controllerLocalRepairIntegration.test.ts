@@ -1,0 +1,137 @@
+import { describe, expect, it, vi } from 'vitest';
+import { createGeneralImageTaskController } from '@/automationRuntime/generalImage/generalImageTaskController';
+import { GeneralImageContinuationReviews } from '@/automationRuntime/generalImage/generalImageContinuationReview';
+import { GENERAL_IMAGE_TEST_POLICY, generalImageTestTurn } from '@/test/generalImageModelFixture';
+import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageModelRequest, type GeneralImagePixels, type GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
+import { GENERAL_IMAGE_LOCAL_REPAIR_INPUT_SCHEMA } from '@/lib/automation/generalImage/localRepairInputTypes';
+import { GENERAL_IMAGE_REPAIR_INPUT_SCHEMA } from '@/lib/automation/generalImage/repairInputTypes';
+import { GENERAL_IMAGE_CONTINUATION_REVIEW_SCHEMA } from '@/lib/automation/generalImage/continuationReviewTypes';
+import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import { parseGeneralImageExperimentRequest, parseGeneralImageModelRequest } from '@/lib/automation/generalImage/protocol';
+import { sha256Bytes } from '@/lib/automation/core/digest';
+import type { GeneralImageRegionResource } from '@/lib/automation/generalImage/regionTypes';
+import { WorkingInputRegistry } from './workingInputRegistry';
+const px = (values: number[]) => encodeGeneralImagePixels(3, 1, new Uint8Array(values))!;
+const originalPixels = px([1,2,3,255,4,5,6,255,7,8,9,255]);
+const source: GeneralImageAsset = { id: 'source', name: 'Original', role: 'source', ...originalPixels };
+const mask: GeneralImageAsset = { id: 'mask', name: 'Permission', role: 'mask', ...px([0,0,0,0,0,0,0,255,0,0,0,255]) };
+const footprint = px([0,0,0,0,0,0,0,255,0,0,0,0]);
+const parentPixels = px([1,2,3,255,20,5,6,255,7,8,9,255]);
+const proposalPixels = px([1,2,3,255,40,5,6,255,7,8,9,255]);
+const finalPixels = px([1,2,3,255,60,5,6,255,7,8,9,255]);
+const service = { provider: 'image-test', model: 'image-model', maxCostMicrosPerCall: 10, executionRevision: 'fixed' };
+async function fixture(registered: boolean, options: Readonly<{ generic?: boolean; missingProof?: boolean; invalidPixels?: GeneralImagePixels; expertReady?: boolean; allowance?: number; inspect?: boolean; descendant?: boolean; fillerCount?: number }> = {}) {
+  let live = true; let planned = false; let segmented = false; let ordinary = false; let generated = false; let integrated = false; let integrations = 0; let fillers = 0; let fillerReview = false; let inspected = false;
+  const registry = new WorkingInputRegistry({ taskId: 'task', source, mask, imageService: service, policy: GENERAL_IMAGE_TEST_POLICY, expiresAt: Date.now() + 600_000, isCurrent: epoch => live && epoch === 0 });
+  const critics: GeneralImageModelRequest[] = [];
+  const region: GeneralImageRegionResource = { id: 'region', taskId: 'task', intentEpoch: 0, sourceAssetId: 'source', sourceSha256: await sha256Bytes(decodeGeneralImagePixels(source)!), maskSha256: await sha256Bytes(new Uint8Array([0,255,0])), width: 3, height: 1, provenance: 'model', modelId: 'sam2.1-hiera-small', checkpointSha256: 'c'.repeat(64), version: 1, bounds: { x: 1, y: 0, width: 1, height: 1 }, coverage: 1 / 3, score: 0.9, scoreKind: 'predicted-iou', parentIds: [], overlayPreviewId: null, alpha8Base64: btoa(String.fromCharCode(0,255,0)) };
+  const worker: GeneralImageWorkerPort = {
+    status: vi.fn(async () => ({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready' as const, provider: 'openai', model: 'planner', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: service, repairInput: { version: GENERAL_IMAGE_REPAIR_INPUT_SCHEMA, ready: true }, localRepairInput: { version: GENERAL_IMAGE_LOCAL_REPAIR_INPUT_SCHEMA, ready: true }, continuationReview: { version: GENERAL_IMAGE_CONTINUATION_REVIEW_SCHEMA, ready: true }, generativeReview: { version: 'general-image-generative-review-v1' as const, executionRevision: 'direct-expert-generative-review-v1' as const, ready: options.expertReady !== false }, regionCapabilities: [{ modelId: region.modelId, checkpointSha256: region.checkpointSha256, scoreModes: [{ promptKind: 'geometric' as const, scoreKind: 'predicted-iou' as const }] }] })),
+    propose: vi.fn<GeneralImageWorkerPort['propose']>(async (request, signal) => {
+      expect(parseGeneralImageModelRequest(request)).not.toBeNull();
+      if (request.role === 'planner') {
+        if (request.intentEpoch > 0) return generalImageTestTurn(request, { kind: 'finish', outcome: 'partial', summary: 'Direction changed', unmet: ['Appearance'] });
+        expect(await registry.useContext(request)).not.toBeNull();
+        if (!planned) { planned = true; return generalImageTestTurn(request, { kind: 'plan', requirements: ['Improve appearance', 'Preserve the scene'], summary: 'Repair locally' }); }
+        if (!segmented) { segmented = true; return generalImageTestTurn(request, { kind: 'region', operation: { kind: 'segment', sourceAssetId: 'source', modelId: region.modelId, prompt: { kind: 'geometric', foreground: [[1.5,0.5]], background: [], box: null } }, explanation: 'Locate the edit' }); }
+        if ((registered || options.generic) && !ordinary) { ordinary = true; return generalImageTestTurn(request, { kind: 'experiment', program: 'ordinary', targetRegionId: 'region', explanation: 'Initial local edit', requirementIds: ['req-1','req-2'] }); }
+        if (options.generic) { expect(request.localRepairInput).toBeUndefined(); return generalImageTestTurn(request, { kind: 'experiment', input: 'repair-integration', program: 'forged', explanation: 'Try unavailable ancestry' }); }
+        if (!generated) { generated = true; return generalImageTestTurn(request, { kind: 'image-edit', sourceAssetId: registered ? 'REPAIR' : 'source', maskAssetId: 'mask', ...(registered ? {} : { targetRegionId: 'region' }), prompt: 'Improve appearance', explanation: 'Generate a proposal', requirementIds: ['req-1','req-2'] }); }
+        if (fillers < (options.fillerCount ?? 0)) { fillers += 1; return generalImageTestTurn(request, { kind: 'experiment', program: `filler-${fillers}`, explanation: 'Try another local result', requirementIds: ['req-1','req-2'] }); }
+        if (integrated && (!options.descendant || integrations >= 2) || !request.localRepairInput) return generalImageTestTurn(request, { kind: 'finish', outcome: 'partial', summary: 'No more work', unmet: ['Appearance'] });
+        expect(request.imageServicesAllowed).toBe(false);
+        expect(request.localRepairInput.parentAssetId).toBe(registered ? 'REPAIR_PARENT' : 'source');
+        if (registered) expect(request.previews.some(preview => preview.assetId === 'REPAIR_PARENT' && preview.role === 'reference')).toBe(true);
+        if (options.inspect && registered && !inspected) { inspected = true; return generalImageTestTurn(request, { kind: 'inspect', views: [{ assetId: 'REPAIR_PARENT', rect: { x: 1, y: 0, width: 1, height: 1 } }] }); }
+        return generalImageTestTurn(request, { kind: 'experiment', input: 'repair-integration', program: 'integrate', explanation: 'Integrate the reviewed proposal', requirementIds: ['req-1','req-2'] });
+      }
+      critics.push(request);
+      const prepared = await registry.prepareReview(request, signal); expect(prepared).not.toBeNull();
+      const accepted = integrated && (!options.descendant || integrations >= 2);
+      const rejected = fillerReview; fillerReview = false;
+      const turn = generalImageTestTurn(request, { kind: 'critique', verdict: rejected ? 'reject' : accepted ? 'accept' : 'revise', summary: accepted ? 'Improved' : 'Improve appearance', issues: accepted ? [] : ['The middle object needs repair'], metRequirementIds: accepted ? ['req-1','req-2'] : rejected ? [] : ['req-2'], unmetRequirementIds: accepted ? [] : rejected ? ['req-1','req-2'] : ['req-1'] });
+      const settled = registry.settleReviewOutcome(prepared!.token, turn, signal);
+      return { ...turn, ...(settled.workingAcceptedReview ? { workingAcceptedReview: settled.workingAcceptedReview } : {}), ...(settled.workingRepairReview ? { workingRepairReview: settled.workingRepairReview } : {}) };
+    }),
+    region: vi.fn(async () => ({ regions: [region], outcome: { kind: 'alternatives' as const, matchedCount: 1, returnedCount: 1, hasMore: false } })),
+    activateRepairInput: vi.fn<NonNullable<GeneralImageWorkerPort['activateRepairInput']>>(async (request, signal) => { const value = await registry.activateRepair(request, signal); expect(value).not.toBeNull(); return value!; }),
+    activateLocalRepairInput: vi.fn<NonNullable<GeneralImageWorkerPort['activateLocalRepairInput']>>(async (request, signal) => { const value = await registry.activateLocalRepair(request, signal); expect(value).not.toBeNull(); return value!; }),
+    imageEdit: vi.fn<GeneralImageWorkerPort['imageEdit']>(async (request, signal) => {
+      const consumed = request.repairInput ? await registry.consumeRepair(request, signal) : null;
+      if (registered) expect(consumed).not.toBeNull();
+      const workingOutput = await registry.registerOutput({ kind: 'image-service', pixels: proposalPixels, input: consumed?.pixels ?? source, effectiveMask: footprint, ...(consumed ? { inputToken: consumed.token } : {}) }, signal); expect(workingOutput).not.toBeNull();
+      return { pixels: proposalPixels, workingOutput: workingOutput!, summary: 'Proposal', measurements: {}, chargedMicros: 10, costStatus: 'reported' as const };
+    }),
+    experiment: vi.fn<GeneralImageWorkerPort['experiment']>(async (request, signal) => {
+      expect(parseGeneralImageExperimentRequest(request)).not.toBeNull();
+      if (!request.localRepairInput) { fillerReview = request.program.startsWith('filler-'); const pixels = fillerReview ? px([1,2,3,255,20+fillers,5,6,255,7,8,9,255]) : parentPixels; const workingOutput = await registry.registerOutput({ kind: 'python', pixels, input: source, effectiveMask: footprint }, signal); return { kind: 'candidate' as const, pixels, workingOutput: workingOutput!, report: { summary: 'Initial result', measurements: {} } }; }
+      integrated = true; integrations += 1;
+      expect(request.assets).toEqual([source, mask]); expect(request.assets.some(asset => asset.id === 'previous-candidate')).toBe(false);
+      expect(request.localRepairInput.parent).toEqual(registered ? { kind: 'registered-parent', outputId: critics[0]!.workingReview!.outputId, pixels: parentPixels } : { kind: 'original' });
+      const consumed = await registry.consumeLocalRepair(request, signal); expect(consumed).not.toBeNull();
+      expect(consumed!.proposal).toEqual(integrations === 1 ? proposalPixels : finalPixels); expect(consumed!.pixels).toEqual(registered ? parentPixels : originalPixels);
+      const pixels = integrations === 1 ? finalPixels : px([1,2,3,255,80,5,6,255,7,8,9,255]);
+      const workingOutput = await registry.registerOutput({ kind: 'python', pixels, input: consumed!.pixels, effectiveMask: consumed!.effectiveMask, inputToken: consumed!.token }, signal); expect(workingOutput).not.toBeNull();
+      return { kind: 'candidate' as const, pixels: options.invalidPixels ?? pixels, ...(options.missingProof ? {} : { workingOutput: workingOutput! }), report: { summary: 'Integrated result', measurements: {} } };
+    }),
+    cancel: vi.fn(async () => { live = false; registry.revoke(); }),
+  };
+  const controller = createGeneralImageTaskController(worker, { capture: vi.fn(), publish: vi.fn() }, { createTaskId: () => 'task' });
+  const start = () => controller.start({ goal: 'Improve appearance while preserving the scene', assets: [source, mask], binding: { documentId: 'doc', revision: 1, generation: 1 }, sourceKey: null, sharePreviews: true, maxImageCostMicros: 10, maxModelCostMicros: options.allowance ?? 8_000_000 });
+  return { worker, registry, controller, start, critics };
+}
+describe('actual host and private registry local repair integration', () => {
+  it.each([false, true])('runs the reviewed pair with registered parent=%s through private issuance and expert final review', async registered => {
+    const f = await fixture(registered, { inspect: registered }); await f.start();
+    expect(f.worker.activateLocalRepairInput).toHaveBeenCalledOnce(); expect(f.worker.imageEdit).toHaveBeenCalledOnce();
+    expect(f.critics.at(-1)?.routing).toEqual({ route: 'expert-critic', reason: 'generative-review' });
+    expect(f.critics.at(-1)?.continuationReview?.parent).toEqual(registered ? parentPixels : originalPixels);
+    expect(f.critics.at(-1)?.continuationReview?.parentOutputId).toBe(registered ? f.critics[0]!.workingReview!.outputId : 'source');
+    expect(f.controller.getSnapshot()).toMatchObject({ phase: 'ready', imageCostMicros: 10 });
+    expect(f.controller.getSnapshot().candidates.at(-1)).toMatchObject({ review: 'accepted', pixels: finalPixels });
+    if (registered) expect(f.controller.getSnapshot().inspections).toBe(1);
+    f.controller.dispose();
+  });
+  it('retains issued integration ancestry across a fresh canonical REVISE without admitting ordinary Python', async () => {
+    const f = await fixture(false, { descendant: true }); await f.start();
+    expect(f.worker.activateLocalRepairInput).toHaveBeenCalledTimes(2); expect(f.worker.experiment).toHaveBeenCalledTimes(2);
+    expect(f.critics).toHaveLength(3); expect(f.critics.slice(1).every(request => request.routing.reason === 'generative-review' && request.continuationReview?.parentOutputId === 'source')).toBe(true);
+    expect(f.controller.getSnapshot().candidates.at(-1)?.review).toBe('accepted'); f.controller.dispose();
+  });
+  it('releases a disposable candidate before local dispatch while borrowing the exact parent and proposal inside six slots', async () => {
+    const f = await fixture(true, { fillerCount: 4 }); const actual = vi.mocked(f.worker.experiment).getMockImplementation()!;
+    vi.mocked(f.worker.experiment).mockImplementation(async (...args) => { if (args[0].localRepairInput) { const entries = f.controller.getSnapshot().candidates; expect(entries).toHaveLength(5); expect(entries.some(candidate => candidate.pixels.rgbaBase64 === parentPixels.rgbaBase64)).toBe(true); expect(entries.some(candidate => candidate.pixels.rgbaBase64 === proposalPixels.rgbaBase64)).toBe(true); } return actual(...args); });
+    await f.start(); expect(f.worker.activateLocalRepairInput).toHaveBeenCalledOnce(); expect(f.controller.getSnapshot().candidates).toHaveLength(6); expect(f.controller.getSnapshot().candidates.at(-1)?.review).toBe('accepted'); f.controller.dispose();
+  });
+  it('refuses generic Python ancestry before any local activation or integration dispatch', async () => {
+    const f = await fixture(false, { generic: true }); await f.start(); expect(f.worker.activateLocalRepairInput).not.toHaveBeenCalled(); expect(f.worker.experiment).toHaveBeenCalledOnce(); f.controller.dispose();
+  });
+  it('leaves a returned integration without a required registered proof unreviewed and partial', async () => {
+    const f = await fixture(true, { missingProof: true }); await f.start(); expect(f.critics).toHaveLength(2); expect(f.controller.getSnapshot().phase).toBe('partial'); expect(f.controller.getSnapshot().candidates.at(-1)?.review).toBe('unreviewed'); f.controller.dispose();
+  });
+  it.each([px([1,2,3,255,60,5,6,255,70,8,9,255]), px([1,2,3,255,60,5,6,254,7,8,9,255])])('rejects parent-exterior or alpha changes before candidate admission', async invalidPixels => {
+    const f = await fixture(true, { invalidPixels }); await f.start(); expect(f.critics).toHaveLength(2); expect(f.controller.getSnapshot().candidates).toHaveLength(2); f.controller.dispose();
+  });
+  it('refuses final-review capacity before local activation or dispatch', async () => {
+    const f = await fixture(false, { allowance: 214_000 });
+    await f.start(); expect(f.worker.imageEdit).toHaveBeenCalledOnce(); expect(f.critics).toHaveLength(1); expect(f.worker.activateLocalRepairInput).not.toHaveBeenCalled(); expect(f.worker.experiment).not.toHaveBeenCalled(); f.controller.dispose();
+  });
+  it('refuses exhausted review pixel/candidate capacity before activation', async () => {
+    const f = await fixture(false); const spy = vi.spyOn(GeneralImageContinuationReviews.prototype, 'canCapture').mockReturnValue(false);
+    try { await f.start(); expect(f.worker.activateLocalRepairInput).not.toHaveBeenCalled(); expect(f.worker.experiment).not.toHaveBeenCalled(); } finally { spy.mockRestore(); f.controller.dispose(); }
+  });
+  it('refuses a local activation whose task intent changes while awaiting the worker', async () => {
+    const f = await fixture(true); let release!: () => void; const gate = new Promise<void>(resolve => { release = resolve; });
+    const actual = vi.mocked(f.worker.activateLocalRepairInput!).getMockImplementation()!;
+    vi.mocked(f.worker.activateLocalRepairInput!).mockImplementation(async (...args) => { const value = await actual(...args); await gate; return value; });
+    const work = f.start(); await vi.waitFor(() => expect(f.worker.activateLocalRepairInput).toHaveBeenCalledOnce()); expect(f.controller.steer('Change the direction')).toBe('queued'); release(); await work;
+    expect(vi.mocked(f.worker.experiment).mock.calls.every(([request]) => request.localRepairInput === undefined)).toBe(true); expect(f.controller.getSnapshot().candidates).toHaveLength(2); f.controller.dispose();
+  });
+  it.each(['activation', 'experiment'] as const)('does not admit a late result after Stop during %s', async point => {
+    const f = await fixture(false); let release!: () => void; const gate = new Promise<void>(resolve => { release = resolve; });
+    if (point === 'activation') { const actual = vi.mocked(f.worker.activateLocalRepairInput!).getMockImplementation()!; vi.mocked(f.worker.activateLocalRepairInput!).mockImplementation(async (...args) => { const result = await actual(...args); await gate; return result; }); }
+    else { const actual = vi.mocked(f.worker.experiment).getMockImplementation()!; vi.mocked(f.worker.experiment).mockImplementation(async (...args) => { const result = await actual(...args); await gate; return result; }); }
+    const work = f.start(); await vi.waitFor(() => expect(point === 'activation' ? f.worker.activateLocalRepairInput : f.worker.experiment).toHaveBeenCalledOnce()); const stopped = f.controller.stop(); release(); await Promise.all([work, stopped]);
+    expect(f.controller.getSnapshot()).toMatchObject({ phase: 'stopped', candidates: [expect.objectContaining({ pixels: proposalPixels })] }); expect(f.critics).toHaveLength(1); if (point === 'activation') expect(f.worker.experiment).not.toHaveBeenCalled(); f.controller.dispose();
+  });
+});
