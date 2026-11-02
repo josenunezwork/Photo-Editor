@@ -2,10 +2,47 @@ import { isRecord } from '@/lib/guards';
 import { createHash } from 'node:crypto';
 
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
-import type { GeneralImageAsset, GeneralImageCanvasPort, GeneralImagePixels, GeneralImagePublication, GeneralImageSourceBinding } from '@/lib/automation/generalImage/types';
+import type { GeneralImageAsset, GeneralImageCanvasPort, GeneralImagePixels, GeneralImagePublication, GeneralImageProposal, GeneralImageSourceBinding } from '@/lib/automation/generalImage/types';
 
 import type { GeneralImageCompoundQualificationFixture, GeneralImageQualificationFixture, QualificationRgba } from './fixtures';
 import { evaluateGeneralImageQualificationFixture, type GeneralImageQualificationOracle } from './oracles';
+
+export const GENERAL_IMAGE_QUALIFICATION_MODEL_IDS = Object.freeze(['gpt-6-luna', 'gpt-6.1-terra', 'gpt-6.1-sol']);
+
+type QualificationCritique = Extract<GeneralImageProposal, { kind: 'critique' }> & {
+  readonly metRequirementIds: readonly string[];
+  readonly unmetRequirementIds: readonly string[];
+};
+
+/** Synthetic comparisons exercise provider admission; the independent byte oracle still judges fixture output. */
+export function qualificationCritiqueProposal(requirements: readonly Readonly<{ id: string; text: string }>[], critique: QualificationCritique) {
+  const ids = new Set(requirements.map(requirement => requirement.id));
+  const claimed = [...critique.metRequirementIds, ...critique.unmetRequirementIds];
+  if (ids.size !== requirements.length || claimed.length !== requirements.length || new Set(claimed).size !== claimed.length || claimed.some(id => !ids.has(id))) {
+    throw new Error('Qualification critique must classify each request requirement exactly once.');
+  }
+  return {
+    ...critique,
+    sourceComparison: {
+      revision: 'source-comparison-v2' as const,
+      reviewScope: 'individual-item' as const,
+      edgeEvidence: 'sufficient' as const,
+      requirements: requirements.map(requirement => ({
+        requirementId: requirement.id,
+        sourceObservation: `Frozen source fixture for: ${requirement.text}`.slice(0, 400),
+        candidateObservation: critique.metRequirementIds.includes(requirement.id)
+          ? 'The deterministic mock candidate satisfies this fixture requirement.'
+          : 'The deterministic mock candidate leaves this fixture requirement unmet.',
+        result: critique.metRequirementIds.includes(requirement.id) ? 'met' as const : 'unmet' as const,
+      })),
+      preservation: {
+        sourceLandmarks: ['The frozen fixture has fixed dimensions and a known protected-pixel set.'],
+        candidateDifferences: ['Requested fixture changes only; independent byte and protection oracles run after publication.'],
+        result: 'preserved' as const,
+      },
+    },
+  };
+}
 
 export interface QualificationPublicationStub {
   readonly port: GeneralImageCanvasPort;

@@ -1,5 +1,6 @@
 /** Full-chain qualification is explicit: dry-run spends nothing; mock uses OCI but no provider; live requires a disclosed allowance. */
 import assert from 'node:assert/strict';
+import { isRecord } from '@/lib/guards';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 
@@ -11,7 +12,7 @@ import { GeneralImageDockerRunner } from './dockerRunner';
 import { createGeneralImageProviderBackend } from './provider';
 import { createGeneralImageWorkerService } from './service';
 import { GENERAL_IMAGE_COMPOUND_QUALIFICATION_FIXTURE, GENERAL_IMAGE_QUALIFICATION_FIXTURES, generalImageQualificationFixtureDigest, type GeneralImageCompoundQualificationFixture, type GeneralImageQualificationFixture } from './qualification/fixtures';
-import { createQualificationCanvasStub, endlessProgram, expectedCompoundFixtureProgram, expectedFixtureProgram, fixtureReceipt, observationProgram, qualificationFixtureAssets, qualificationPixelsDigest, qualificationProviderResponse, syntaxFailureProgram } from './qualification/harness';
+import { GENERAL_IMAGE_QUALIFICATION_MODEL_IDS, qualificationCritiqueProposal, createQualificationCanvasStub, endlessProgram, expectedCompoundFixtureProgram, expectedFixtureProgram, fixtureReceipt, observationProgram, qualificationFixtureAssets, qualificationPixelsDigest, qualificationProviderResponse, syntaxFailureProgram } from './qualification/harness';
 import { LIVE_CALL_RESERVE_MICROS, LIVE_MAX_INPUT_TOKENS, LIVE_MAX_OUTPUT_TOKENS, createLiveCallReservation } from './qualification/liveBudget';
 
 type Mode = 'dry-run' | 'mock' | 'live';
@@ -34,7 +35,7 @@ function options(): Options {
 function outputProposal(proposal: GeneralImageProposal): Response { return new Response(JSON.stringify({ status: 'completed', output: [{ content: [{ type: 'output_text', text: JSON.stringify({ proposal }) }] }] }), { status: 200, headers: { 'Content-Type': 'application/json' } }); }
 function mockModelTransport(delegate: typeof fetch): typeof fetch {
   return async (url, init) => {
-    if (String(url) === 'https://api.openai.com/v1/models') return new Response(JSON.stringify({ data: [{ id: 'gpt-6-luna' }, { id: 'gpt-6.1-terra' }] }));
+    if (String(url) === 'https://api.openai.com/v1/models') return new Response(JSON.stringify({ data: GENERAL_IMAGE_QUALIFICATION_MODEL_IDS.map(id => ({ id })) }));
     if (String(url) === 'https://api.openai.com/v1/responses/input_tokens') return new Response(JSON.stringify({ input_tokens: 100 }));
     const response = await delegate(url, init);
     const payload: unknown = await response.clone().json();
@@ -137,8 +138,8 @@ function mockFetcher(fixture: GeneralImageQualificationFixture, roles: string[],
       assert.deepEqual(metadata.observations, [], 'The critic must not receive planner reports or diagnostics.');
       assert.deepEqual(metadata.journal, [], 'The critic must not receive the author journal.');
       if (critic++ === 0) return new Response(JSON.stringify({ status: 'incomplete', incomplete_details: { reason: 'max_output_tokens' } }), { status: 200, headers: { 'Content-Type': 'application/json' } });
-      if (critic === 2) return outputProposal({ kind: 'critique', verdict: 'revise', summary: 'Request one deterministic revision.', issues: ['Use the frozen target bytes.'] });
-      return outputProposal({ kind: 'critique', verdict: 'accept', summary: 'The candidate is mechanically admitted.', issues: [] });
+      if (critic === 2) return outputProposal(qualificationCritiqueProposal(requirementEntries(metadata), { kind: 'critique', verdict: 'revise', summary: 'Request one deterministic revision.', issues: ['Use the frozen target bytes.'], metRequirementIds: [], unmetRequirementIds: requirementEntries(metadata).map(requirement => requirement.id) }));
+      return outputProposal(qualificationCritiqueProposal(requirementEntries(metadata), { kind: 'critique', verdict: 'accept', summary: 'The candidate is mechanically admitted.', issues: [], metRequirementIds: requirementEntries(metadata).map(requirement => requirement.id), unmetRequirementIds: [] }));
     }
     const stage = planner++;
     if (stage === 0) return outputProposal({ kind: 'experiment', program: syntaxFailureProgram(), explanation: 'Deliberately exercise normalized compile diagnostics.' });
@@ -149,11 +150,11 @@ function mockFetcher(fixture: GeneralImageQualificationFixture, roles: string[],
   }) as typeof fetch;
 }
 
-function requirementEntries(metadata: Record<string, unknown>): readonly Record<string, unknown>[] {
+function requirementEntries(metadata: Record<string, unknown>): readonly Readonly<{ id: string; text: string; status?: unknown }>[] {
   const requirements = metadata.requirements;
   assert.ok(Array.isArray(requirements), 'The assignment ledger must be sent with every model turn.');
-  assert.ok(requirements.every(entry => entry !== null && typeof entry === 'object'), 'The assignment ledger entries must be typed records.');
-  return requirements as readonly Record<string, unknown>[];
+  assert.ok(requirements.every(entry => isRecord(entry) && typeof entry.id === 'string' && typeof entry.text === 'string'), 'The assignment ledger entries must carry typed ids and text.');
+  return requirements as readonly Readonly<{ id: string; text: string; status?: unknown }>[];
 }
 
 function compoundMockFetcher(fixture: GeneralImageCompoundQualificationFixture, roles: string[]): typeof fetch {
@@ -178,11 +179,11 @@ function compoundMockFetcher(fixture: GeneralImageCompoundQualificationFixture, 
       const step = Number(metadata.step);
       if (critic++ === 0) {
         assert.equal(step, 1);
-        return outputProposal({ kind: 'critique', verdict: 'accept', summary: 'The opaque artwork satisfies the placement requirement.', issues: [], metRequirementIds: ['req-1'], unmetRequirementIds: ['req-2'] });
+        return outputProposal(qualificationCritiqueProposal(requirements, { kind: 'critique', verdict: 'accept', summary: 'The opaque artwork satisfies the placement requirement.', issues: [], metRequirementIds: ['req-1'], unmetRequirementIds: ['req-2'] }));
       }
       assert.equal(step, 2);
       assert.ok(Array.isArray(metadata.userDirections) && metadata.userDirections.includes(STEER_DIRECTION), 'The resumed critic must receive the direct mid-task direction.');
-      return outputProposal({ kind: 'critique', verdict: 'accept', summary: 'The artwork remains placed and its marked band is recoloured.', issues: [], metRequirementIds: ['req-1', 'req-2'], unmetRequirementIds: [] });
+      return outputProposal(qualificationCritiqueProposal(requirements, { kind: 'critique', verdict: 'accept', summary: 'The artwork remains placed and its marked band is recoloured.', issues: [], metRequirementIds: ['req-1', 'req-2'], unmetRequirementIds: [] }));
     }
     const stage = planner++;
     if (stage === 0) {
