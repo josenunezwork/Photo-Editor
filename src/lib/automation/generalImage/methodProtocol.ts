@@ -1,10 +1,11 @@
+import { parseGeneralImageMethodSupportSetPreparation, matchesGeneralImageMethodSupportSetCapability, renderGeneralImageMethodSupportSetGroups, matchesGeneralImageMethodSupportSetSummary } from './methodSupportSetPreparationProtocol';
 import { digestGeneralImageMethodReferenceWitness } from './methodReferenceWitness';
-import { parseGeneralImageMethodRegionPreparation, parseGeneralImageMethodRegionPreparationReceipt, matchesGeneralImageMethodPreparedReferenceCapability } from './methodRegionPreparationProtocol';
+import { parseGeneralImageMethodRegionPreparation, parseGeneralImageMethodRegionPreparationReceipt, summarizeGeneralImageMethodRegionPreparation, matchesGeneralImageMethodPreparedReferenceCapability } from './methodRegionPreparationProtocol';
 import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/exactData';
 import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
 import { sha256Text } from '@/lib/automation/core/digest';
 import { parseGeneralImageCompositionPlan } from './compositionProtocol';
-import { GENERAL_IMAGE_METHOD_LIMITS as LIMIT, GENERAL_IMAGE_METHOD_SCHEMA as SCHEMA, GENERAL_IMAGE_METHOD_SCHEMA_V2 as SCHEMA_V2, GENERAL_IMAGE_METHOD_SCHEMA_V3 as SCHEMA_V3, GENERAL_IMAGE_METHOD_SCHEMA_V4 as SCHEMA_V4, type GeneralImageMethodCompositionField, type GeneralImageMethodDefinition, type GeneralImageMethodExecution, type GeneralImageMethodInvocation, type GeneralImageMethodMetadata, type GeneralImageMethodParameter, type GeneralImageMethodReferenceSlot, type GeneralImageMethodScalar, type GeneralImageMethodVersion } from './methodTypes';
+import { GENERAL_IMAGE_METHOD_LIMITS as LIMIT, GENERAL_IMAGE_METHOD_SCHEMA as SCHEMA, GENERAL_IMAGE_METHOD_SCHEMA_V2 as SCHEMA_V2, GENERAL_IMAGE_METHOD_SCHEMA_V3 as SCHEMA_V3, GENERAL_IMAGE_METHOD_SCHEMA_V4 as SCHEMA_V4, GENERAL_IMAGE_METHOD_SCHEMA_V5 as SCHEMA_V5, type GeneralImageMethodCompositionField, type GeneralImageMethodDefinition, type GeneralImageMethodExecution, type GeneralImageMethodInvocation, type GeneralImageMethodMetadata, type GeneralImageMethodParameter, type GeneralImageMethodReferenceSlot, type GeneralImageMethodScalar, type GeneralImageMethodVersion } from './methodTypes';
 import type { GeneralImageAssetInfo } from './types';
 
 const id = (value: unknown): value is string => typeof value === 'string' && /^[A-Za-z0-9_-]{1,80}$/.test(value);
@@ -55,13 +56,13 @@ export function parseStoredGeneralImageMethodDefinition(value: unknown): General
   try { canonicalStableJson(value, budget); } catch { return null; }
   const v = readExactDataRecord(value, { required: ['schema', 'name', 'purpose', 'appliesWhen', 'excludes', 'guidance', 'parameters', 'referenceSlots', 'artifact'], optional: ['regionPreparation'] });
   const parameters = v ? parseParameters(v.parameters) : null; const referenceSlots = v ? parseSlots(v.referenceSlots) : null;
-  if (!v || (v.schema !== SCHEMA && v.schema !== SCHEMA_V2 && v.schema !== SCHEMA_V3 && v.schema !== SCHEMA_V4) || !text(v.name, 80) || !text(v.purpose, 500) || !text(v.appliesWhen, 500) || !text(v.excludes, 500, true) || !text(v.guidance, LIMIT.guidance, true) || !parameters || !referenceSlots) return null;
+  if (!v || (v.schema !== SCHEMA && v.schema !== SCHEMA_V2 && v.schema !== SCHEMA_V3 && v.schema !== SCHEMA_V4 && v.schema !== SCHEMA_V5) || !text(v.name, 80) || !text(v.purpose, 500) || !text(v.appliesWhen, 500) || !text(v.excludes, 500, true) || !text(v.guidance, LIMIT.guidance, true) || !parameters || !referenceSlots) return null;
   const python = readExactDataRecord(v.artifact, { required: ['kind', 'program'] });
   let artifact: GeneralImageMethodDefinition['artifact'];
-  if (v.schema === SCHEMA_V2 || (v.schema === SCHEMA_V3 && python?.kind !== 'python')) {
+  if (v.schema === SCHEMA_V2 || ((v.schema === SCHEMA_V3 || v.schema === SCHEMA_V5) && python?.kind !== 'python')) {
     const image = readExactDataRecord(v.artifact, { required: ['kind', 'target', 'promptParts'] });
     const parts = image ? readDenseDataArray(image.promptParts, 32) : null;
-    if (!image || image.kind !== 'image-service' || (image.target !== 'task-allowed-area' && image.target !== 'region-required') || (v.schema === SCHEMA_V3 && image.target !== 'region-required') || !parts || parts.length < 1 || referenceSlots.length !== 0) return null;
+    if (!image || image.kind !== 'image-service' || (image.target !== 'task-allowed-area' && image.target !== 'region-required') || ((v.schema === SCHEMA_V3 || v.schema === SCHEMA_V5) && image.target !== 'region-required') || !parts || parts.length < 1 || referenceSlots.length !== 0) return null;
     const promptParts = parts.map(part => {
       const literal = readExactDataRecord(part, { required: ['kind', 'text'] });
       if (literal?.kind === 'literal' && text(literal.text, 4000, true)) return { kind: 'literal' as const, text: literal.text };
@@ -86,16 +87,16 @@ export function parseStoredGeneralImageMethodDefinition(value: unknown): General
     if (bindings.some(binding => !binding) || !unique(bindings.map(binding => binding!.field))) return null;
     artifact = { kind: 'composition', plan, bindings: bindings as NonNullable<typeof bindings[number]>[] };
   }
-  const regionPreparation = (v.schema === SCHEMA_V3 || v.schema === SCHEMA_V4) ? parseGeneralImageMethodRegionPreparation(v.regionPreparation, parameters) : null;
+  const regionPreparation = v.schema === SCHEMA_V5 ? parseGeneralImageMethodSupportSetPreparation(v.regionPreparation, parameters) : (v.schema === SCHEMA_V3 || v.schema === SCHEMA_V4) ? parseGeneralImageMethodRegionPreparation(v.regionPreparation, parameters) : null;
   if (v.schema === SCHEMA_V4 && (artifact.kind !== 'python' || referenceSlots.length !== 1 || referenceSlots[0]?.required !== true)) return null;
-  if (v.schema === SCHEMA_V4 ? !regionPreparation : v.schema === SCHEMA_V3 ? !regionPreparation || referenceSlots.length !== 0 || artifact.kind === 'composition' : v.regionPreparation !== undefined) return null;
+  if (v.schema === SCHEMA_V4 ? !regionPreparation : (v.schema === SCHEMA_V3 || v.schema === SCHEMA_V5) ? !regionPreparation || referenceSlots.length !== 0 || artifact.kind === 'composition' : v.regionPreparation !== undefined) return null;
   return { schema: v.schema, name: v.name, purpose: v.purpose, appliesWhen: v.appliesWhen, excludes: v.excludes, guidance: v.guidance, parameters, referenceSlots, artifact, ...(regionPreparation ? { regionPreparation } : {}) } as GeneralImageMethodDefinition;
 }
 
 /** Structural storage parsing never grants live admission for an unsupported prepared schema. */
-export function parseGeneralImageMethodDefinition(value: unknown, preparedReferenceCapability?: unknown): GeneralImageMethodDefinition | null {
+export function parseGeneralImageMethodDefinition(value: unknown, preparedReferenceCapability?: unknown, supportSetCapability?: unknown): GeneralImageMethodDefinition | null {
   const definition = parseStoredGeneralImageMethodDefinition(value);
-  return definition && (definition.schema !== SCHEMA_V4 || matchesGeneralImageMethodPreparedReferenceCapability(definition, preparedReferenceCapability)) ? definition : null;
+  return definition && (definition.schema !== SCHEMA_V4 || matchesGeneralImageMethodPreparedReferenceCapability(definition, preparedReferenceCapability)) && (definition.schema !== SCHEMA_V5 || matchesGeneralImageMethodSupportSetCapability(definition, supportSetCapability)) ? definition : null;
 }
 export function parseGeneralImageMethodInvocation(value: unknown): GeneralImageMethodInvocation | null {
   try { canonicalStableJson(value, budget); } catch { return null; }
@@ -122,15 +123,15 @@ function validateInvocationParameters(definition: GeneralImageMethodDefinition, 
 }
 export function validateGeneralImageMethodInvocation(definition: GeneralImageMethodDefinition, invocation: GeneralImageMethodInvocation, assets: readonly GeneralImageAssetInfo[]): boolean {
   if (!validateInvocationParameters(definition, invocation, assets)) return false;
-  if ((definition.schema === SCHEMA_V3 || definition.schema === SCHEMA_V4) && !invocation.targetRegionId) return false;
+  if ((definition.schema === SCHEMA_V3 || definition.schema === SCHEMA_V4 || definition.schema === SCHEMA_V5) && !invocation.targetRegionId) return false;
   if (definition.artifact.kind === 'composition') return !!invocation.targetRegionId;
   if (definition.artifact.kind === 'image-service') return invocation.referenceBindings.length === 0 && (definition.artifact.target !== 'region-required' || !!invocation.targetRegionId);
   return true;
 }
 /** Preparation admits a base invocation only; execution still requires a fresh resolved target. */
 export function validateGeneralImageMethodPreparationInvocation(definition: GeneralImageMethodDefinition, invocation: GeneralImageMethodInvocation, assets: readonly GeneralImageAssetInfo[] = []): boolean {
-  return (definition.schema === SCHEMA_V3 || definition.schema === SCHEMA_V4) && invocation.targetRegionId === undefined && (definition.schema === SCHEMA_V3 ? invocation.referenceBindings.length === 0 : invocation.referenceBindings.length === 1)
-    && validateInvocationParameters(definition, invocation, assets) && renderGeneralImageMethodRegionQuery(definition, invocation, assets) !== null;
+  return (definition.schema === SCHEMA_V3 || definition.schema === SCHEMA_V4 || definition.schema === SCHEMA_V5) && invocation.targetRegionId === undefined && (definition.schema === SCHEMA_V4 ? invocation.referenceBindings.length === 1 : invocation.referenceBindings.length === 0)
+    && validateInvocationParameters(definition, invocation, assets) && (definition.schema === SCHEMA_V5 ? renderGeneralImageMethodSupportSetGroups(definition, invocation) !== null : renderGeneralImageMethodRegionQuery(definition, invocation, assets) !== null);
 }
 export function renderGeneralImageMethodRegionQuery(definition: GeneralImageMethodDefinition, invocation: GeneralImageMethodInvocation, assets: readonly GeneralImageAssetInfo[] = []): string | null {
   if ((definition.schema !== SCHEMA_V3 && definition.schema !== SCHEMA_V4) || !validateInvocationParameters(definition, invocation, assets)) return null;
@@ -176,17 +177,18 @@ export function instantiateGeneralImageMethodComposition(definition: GeneralImag
 const budget = { maxDepth: 12, maxNodes: 1000, maxStringCodeUnits: 60000, maxUtf8Bytes: 150000 };
 export function digestGeneralImageMethodDefinition(definition: GeneralImageMethodDefinition): Promise<string> { return sha256Text(canonicalStableJson(definition, budget), { domain: definition.schema }); }
 export function digestGeneralImageMethodInvocation(invocation: GeneralImageMethodInvocation): Promise<string> { return sha256Text(canonicalStableJson(invocation, budget), { domain: 'general-image-method-invocation-v1' }); }
-export function parseGeneralImageMethodExecution(value: unknown, preparedReferenceCapability?: unknown): GeneralImageMethodExecution | null {
+export function parseGeneralImageMethodExecution(value: unknown, preparedReferenceCapability?: unknown, supportSetCapability?: unknown): GeneralImageMethodExecution | null {
   const v = readExactDataRecord(value, { required: ['definition', 'contentDigest', 'invocation', 'invocationDigest'], optional: ['serviceContextDigest', 'preparation'] });
-  const definition = v ? parseGeneralImageMethodDefinition(v.definition, preparedReferenceCapability) : null; const invocation = v ? parseGeneralImageMethodInvocation(v.invocation) : null;
-  const preparation = v?.preparation === undefined ? null : parseGeneralImageMethodRegionPreparationReceipt(v.preparation, preparedReferenceCapability);
+  const definition = v ? parseGeneralImageMethodDefinition(v.definition, preparedReferenceCapability, supportSetCapability) : null; const invocation = v ? parseGeneralImageMethodInvocation(v.invocation) : null;
+  const preparation = v?.preparation === undefined ? null : parseGeneralImageMethodRegionPreparationReceipt(v.preparation, preparedReferenceCapability, supportSetCapability);
   if (definition?.schema === SCHEMA_V4 && (preparation?.proofRevision !== 'sam-source-reference-v1' || preparation.referenceWitness.slotName !== definition.referenceSlots[0]?.name || invocation?.referenceBindings.length !== 1 || invocation.referenceBindings[0]?.name !== preparation.referenceWitness.slotName)) return null;
-  if (definition?.schema === SCHEMA_V3 && preparation?.proofRevision === 'sam-source-reference-v1') return null;
-  if (definition?.schema === SCHEMA_V3 || definition?.schema === SCHEMA_V4 ? !preparation || preparation.methodContentDigest !== v?.contentDigest || preparation.resolvedInvocationDigest !== v?.invocationDigest || preparation.targetRegionId !== invocation?.targetRegionId || canonicalStableJson(preparation.model, budget) !== canonicalStableJson(definition.regionPreparation.model, budget) : v?.preparation !== undefined) return null;
+  if (definition?.schema === SCHEMA_V5 && (!preparation || preparation.proofRevision !== 'sam-support-set-v1' || !invocation || !matchesGeneralImageMethodSupportSetSummary(definition, summarizeGeneralImageMethodRegionPreparation(preparation, undefined, supportSetCapability), { parameters: invocation.parameters, referenceBindings: invocation.referenceBindings }))) return null;
+  if (definition?.schema === SCHEMA_V3 && (preparation?.proofRevision === 'sam-source-reference-v1' || preparation?.proofRevision === 'sam-support-set-v1')) return null;
+  if (definition?.schema === SCHEMA_V3 || definition?.schema === SCHEMA_V4 || definition?.schema === SCHEMA_V5 ? !preparation || preparation.methodContentDigest !== v?.contentDigest || preparation.resolvedInvocationDigest !== v?.invocationDigest || preparation.targetRegionId !== invocation?.targetRegionId || canonicalStableJson(preparation.model, budget) !== canonicalStableJson(definition.regionPreparation.model, budget) : v?.preparation !== undefined) return null;
   return v && definition && invocation && digest(v.contentDigest) && digest(v.invocationDigest) && (definition.artifact.kind === 'image-service' ? digest(v.serviceContextDigest) : v.serviceContextDigest === undefined) ? { definition, contentDigest: v.contentDigest, invocation, invocationDigest: v.invocationDigest, ...(typeof v.serviceContextDigest === 'string' ? { serviceContextDigest: v.serviceContextDigest } : {}), ...(preparation ? { preparation } : {}) } : null;
 }
-export async function verifyGeneralImageMethodExecution(value: GeneralImageMethodExecution, preparedReferenceCapability?: unknown): Promise<boolean> {
-  const parsed = parseGeneralImageMethodExecution(value, preparedReferenceCapability);
+export async function verifyGeneralImageMethodExecution(value: GeneralImageMethodExecution, preparedReferenceCapability?: unknown, supportSetCapability?: unknown): Promise<boolean> {
+  const parsed = parseGeneralImageMethodExecution(value, preparedReferenceCapability, supportSetCapability);
   if (!parsed || await digestGeneralImageMethodDefinition(parsed.definition) !== parsed.contentDigest || await digestGeneralImageMethodInvocation(parsed.invocation) !== parsed.invocationDigest) return false;
   if (parsed.preparation?.proofRevision === 'sam-source-reference-v1' && await digestGeneralImageMethodReferenceWitness(parsed.preparation.referenceWitness) !== parsed.preparation.referenceWitnessDigest) return false;
   if (parsed.preparation) {
@@ -200,24 +202,24 @@ export function parseStoredGeneralImageMethodVersion(value: unknown): GeneralIma
   const definition = v ? parseStoredGeneralImageMethodDefinition(v.definition) : null; const provenance = v ? readExactDataRecord(v.provenance, { required: ['model', 'route'] }) : null;
   return v && id(v.methodId) && integer(v.version, 1, 1000000) && digest(v.contentDigest) && (v.parentDigest === null || digest(v.parentDigest)) && definition && provenance && typeof provenance.model === 'string' && /^[a-zA-Z0-9._-]{1,100}$/.test(provenance.model) && (provenance.route === 'routine' || provenance.route === 'repair') ? { methodId: v.methodId, version: v.version, contentDigest: v.contentDigest, parentDigest: v.parentDigest, definition, provenance: { model: provenance.model, route: provenance.route } } : null;
 }
-export function parseGeneralImageMethodVersion(value: unknown, preparedReferenceCapability?: unknown): GeneralImageMethodVersion | null {
+export function parseGeneralImageMethodVersion(value: unknown, preparedReferenceCapability?: unknown, supportSetCapability?: unknown): GeneralImageMethodVersion | null {
   const version = parseStoredGeneralImageMethodVersion(value);
-  return version && (version.definition.schema !== SCHEMA_V4 || matchesGeneralImageMethodPreparedReferenceCapability(version.definition, preparedReferenceCapability)) ? version : null;
+  return version && (version.definition.schema !== SCHEMA_V4 || matchesGeneralImageMethodPreparedReferenceCapability(version.definition, preparedReferenceCapability)) && (version.definition.schema !== SCHEMA_V5 || matchesGeneralImageMethodSupportSetCapability(version.definition, supportSetCapability)) ? version : null;
 }
 export function generalImageMethodMetadata(version: GeneralImageMethodVersion): GeneralImageMethodMetadata {
   const d = version.definition;
-  return { methodId: version.methodId, version: version.version, contentDigest: version.contentDigest, name: d.name, purpose: d.purpose, appliesWhen: d.appliesWhen, excludes: d.excludes, parameters: d.parameters, referenceSlots: d.referenceSlots, artifactKind: d.artifact.kind, ...(d.schema === SCHEMA_V4 ? { schema: SCHEMA_V4 } : {}), ...(d.regionPreparation ? { regionPreparation: d.regionPreparation } : {}) };
+  return { methodId: version.methodId, version: version.version, contentDigest: version.contentDigest, name: d.name, purpose: d.purpose, appliesWhen: d.appliesWhen, excludes: d.excludes, parameters: d.parameters, referenceSlots: d.referenceSlots, artifactKind: d.artifact.kind, ...(d.schema === SCHEMA_V4 ? { schema: SCHEMA_V4 } : d.schema === SCHEMA_V5 ? { schema: SCHEMA_V5 } : {}), ...(d.regionPreparation ? { regionPreparation: d.regionPreparation } : {}) };
 }
 export function parseGeneralImageMethodMetadata(value: unknown): GeneralImageMethodMetadata | null {
   const v = readExactDataRecord(value, { required: ['methodId', 'version', 'contentDigest', 'name', 'purpose', 'appliesWhen', 'excludes', 'parameters', 'referenceSlots', 'artifactKind'], optional: ['regionPreparation', 'schema'] });
   const parameters = v ? parseParameters(v.parameters) : null; const referenceSlots = v ? parseSlots(v.referenceSlots) : null;
-  if (v?.schema !== undefined && (v.schema !== SCHEMA_V4 || v.artifactKind !== 'python' || referenceSlots?.length !== 1 || !referenceSlots[0]?.required || v.regionPreparation === undefined)) return null;
-  const regionPreparation = v?.regionPreparation === undefined ? null : parameters ? parseGeneralImageMethodRegionPreparation(v.regionPreparation, parameters) : null;
+  if (v?.schema !== undefined && (v.schema === SCHEMA_V4 ? v.artifactKind !== 'python' || referenceSlots?.length !== 1 || !referenceSlots[0]?.required || v.regionPreparation === undefined : v.schema !== SCHEMA_V5 || referenceSlots?.length !== 0 || v.artifactKind === 'composition' || v.regionPreparation === undefined)) return null;
+  const regionPreparation = v?.regionPreparation === undefined ? null : parameters ? (v.schema === SCHEMA_V5 ? parseGeneralImageMethodSupportSetPreparation(v.regionPreparation, parameters) : parseGeneralImageMethodRegionPreparation(v.regionPreparation, parameters)) : null;
   if (v?.regionPreparation !== undefined && (!regionPreparation || (v.schema === SCHEMA_V4 ? referenceSlots?.length !== 1 : referenceSlots?.length !== 0) || v.artifactKind === 'composition')) return null;
-  return v && id(v.methodId) && integer(v.version, 1, 1000000) && digest(v.contentDigest) && text(v.name, 80) && text(v.purpose, 500) && text(v.appliesWhen, 500) && text(v.excludes, 500, true) && parameters && referenceSlots && (v.artifactKind === 'python' || v.artifactKind === 'composition' || v.artifactKind === 'image-service') ? { methodId: v.methodId, version: v.version, contentDigest: v.contentDigest, name: v.name, purpose: v.purpose, appliesWhen: v.appliesWhen, excludes: v.excludes, parameters, referenceSlots, artifactKind: v.artifactKind, ...(v.schema === SCHEMA_V4 ? { schema: SCHEMA_V4 } : {}), ...(regionPreparation ? { regionPreparation } : {}) } : null;
+  return v && id(v.methodId) && integer(v.version, 1, 1000000) && digest(v.contentDigest) && text(v.name, 80) && text(v.purpose, 500) && text(v.appliesWhen, 500) && text(v.excludes, 500, true) && parameters && referenceSlots && (v.artifactKind === 'python' || v.artifactKind === 'composition' || v.artifactKind === 'image-service') ? { methodId: v.methodId, version: v.version, contentDigest: v.contentDigest, name: v.name, purpose: v.purpose, appliesWhen: v.appliesWhen, excludes: v.excludes, parameters, referenceSlots, artifactKind: v.artifactKind, ...(v.schema === SCHEMA_V4 ? { schema: SCHEMA_V4 } : v.schema === SCHEMA_V5 ? { schema: SCHEMA_V5 } : {}), ...(regionPreparation ? { regionPreparation } : {}) } : null;
 }
 
-export async function verifyGeneralImageMethodVersion(value: unknown, preparedReferenceCapability?: unknown): Promise<GeneralImageMethodVersion | null> {
-  const method = parseGeneralImageMethodVersion(value, preparedReferenceCapability);
+export async function verifyGeneralImageMethodVersion(value: unknown, preparedReferenceCapability?: unknown, supportSetCapability?: unknown): Promise<GeneralImageMethodVersion | null> {
+  const method = parseGeneralImageMethodVersion(value, preparedReferenceCapability, supportSetCapability);
   return method && await digestGeneralImageMethodDefinition(method.definition) === method.contentDigest ? method : null;
 }

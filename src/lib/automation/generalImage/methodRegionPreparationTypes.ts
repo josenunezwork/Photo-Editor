@@ -1,3 +1,5 @@
+import type { GeneralImageMethodSupportSetAccounting } from './methodSupportSetPreparationTypes';
+export * from './methodSupportSetPreparationTypes';
 import type { GeneralImageMethodReferenceWitness } from './methodReferenceWitnessTypes';
 import type { GeneralImageCollectionExecutionBinding } from './collection/collectionTypes';
 import type { GeneralImageMethodInvocation, GeneralImageMethodPromptPart, GeneralImageMethodVersion } from './methodTypes';
@@ -101,7 +103,20 @@ export interface GeneralImageMethodPreparedReferenceSummary extends GeneralImage
   readonly referenceWitness: GeneralImageMethodReferenceWitness;
   readonly referenceWitnessDigest: string;
 }
-export type GeneralImageMethodRegionPreparationSummary = GeneralImageMethodRegionPreparationHistoricalSummary | GeneralImageMethodRegionPreparationLiveSummary | GeneralImageMethodPreparedReferenceSummary;
+export interface GeneralImageMethodSupportSetSummary extends GeneralImageMethodRegionPreparationSummaryBase, GeneralImageMethodSupportSetAccounting {
+  readonly proofRevision: 'sam-support-set-v1';
+  readonly referenceWitness?: never;
+  readonly referenceWitnessDigest?: never;
+}
+export interface GeneralImageMethodSupportSetReceipt extends GeneralImageMethodSupportSetSummary {
+  readonly schema: 'general-image-method-region-preparation-v4';
+  readonly preparationId: string;
+  readonly taskId: string;
+  readonly intentEpoch: number;
+  readonly targetRegionId: string;
+  readonly registryId: string;
+}
+export type GeneralImageMethodRegionPreparationSummary = GeneralImageMethodSupportSetSummary | GeneralImageMethodRegionPreparationHistoricalSummary | GeneralImageMethodRegionPreparationLiveSummary | GeneralImageMethodPreparedReferenceSummary;
 export interface GeneralImageMethodSourceRegionPreparationReceipt extends GeneralImageMethodRegionPreparationLiveSummary {
   readonly schema: typeof GENERAL_IMAGE_METHOD_REGION_PREPARATION_SCHEMA;
   readonly preparationId: string;
@@ -119,7 +134,7 @@ export interface GeneralImageMethodPreparedReferenceReceipt extends GeneralImage
   readonly targetRegionId: string;
   readonly registryId: string;
 }
-export type GeneralImageMethodRegionPreparationReceipt = GeneralImageMethodSourceRegionPreparationReceipt | GeneralImageMethodPreparedReferenceReceipt;
+export type GeneralImageMethodRegionPreparationReceipt = GeneralImageMethodSupportSetReceipt | GeneralImageMethodSourceRegionPreparationReceipt | GeneralImageMethodPreparedReferenceReceipt;
 export interface GeneralImageMethodRegionPreparationResult {
   readonly receipt: GeneralImageMethodRegionPreparationReceipt;
   readonly invocation: GeneralImageMethodInvocation;
