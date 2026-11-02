@@ -48,10 +48,14 @@ describe('host-bound localized diagnostic evidence', () => {
     const previews = [await createGeneralImagePreviewCrop(pixels, 'source', 'source', rect), await createGeneralImagePreviewCrop(pixels, 'candidate', 'candidate', rect)];
     const context = (await createGeneralImageQualityReviewContext(identity, previews, selection.map(item => ({ ...item, kind: 'native-detail' }))))!;
     expect(generalImageQualityCoverage(context).nativeDetail).toBe(true);
+    expect(generalImageQualityCoverage(context).wholeNativeView).toBe(false);
+    expect(generalImageQualityCoverage(context).nativeDetailRects).toEqual([rect]);
     expect(generalImageQualityCoverage(context).individualFullView).toBe(false);
     expect(validateGeneralImageQualityEvidence({ version, viewSetDigest: context.viewSetDigest, findings: [finding] }, context, requirements)).toBe(true);
     expect(validateGeneralImageQualityEvidence({ version, viewSetDigest: context.viewSetDigest, findings: [{ ...finding, bbox: { x: 0, y: 0, width: 0.5, height: 0.5 } }] }, context, requirements)).toBe(false);
     expect(await verifyGeneralImageQualityReviewContext(context, [previews[0], { ...previews[1], crop: { ...previews[1].crop!, x: 1 } }], identity)).toBeNull();
+    const mismatched = { ...context, detailAvailability: 'unavailable' as const, views: context.views.map(view => view.role === 'candidate' ? { ...view, sourceRect: { ...rect, x: 1 } } : view) };
+    expect(validateGeneralImageQualityEvidence({ version, viewSetDigest: context.viewSetDigest, findings: [{ ...finding, bbox: { x: 0.25, y: 0.25, width: 0.25, height: 0.25 } }] }, mismatched, requirements)).toBe(false);
   });
   it('rejects duplicate/omitted views, false encoded dimensions and Stop-raced preparation', async () => {
     const { previews, context } = await full();

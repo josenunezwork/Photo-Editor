@@ -303,6 +303,9 @@ export function parseGeneralImageModelRequest(value: unknown): GeneralImageModel
   if (collectionBinding && (collectionBinding.referenceSetDigest !== undefined ? !previews.some(item => item?.role === 'reference' && item.assetId === 'collection-reference' && item.crop === undefined) : previews.some(item => item?.role === 'reference'))) return null;
   const observations = rawObservations.map(observation); const regions = rawRegions.map(parseGeneralImageRegionReference);
   if (assets.some((a) => !a) || entries.some((e) => !e) || previews.some((p) => !p) || observations.some((item) => !item) || regions.some(region => region === null)) return null;
+  if (qualityEvidence && !assets.some(asset => asset?.role === 'source' && asset.width === qualityEvidence.sourceWidth && asset.height === qualityEvidence.sourceHeight)) return null;
+  if (qualityEvidence && browserCompositionEvidence && (qualityEvidence.sourceSha256 !== browserCompositionEvidence.sourceSha256 || qualityEvidence.candidateSha256 !== browserCompositionEvidence.candidateSha256)) return null;
+  if (qualityEvidence && browserRegionMeasurement && (qualityEvidence.sourceSha256 !== browserRegionMeasurement.sourceSha256 || qualityEvidence.candidateSha256 !== browserRegionMeasurement.candidateSha256)) return null;
   if (v.role === 'critic' && (entries.length > 0 || observations.length > 0)) return null;
   if (!v.shareEvidence && observations.some((item) => item !== null && 'report' in item)) return null;
   if (!v.shareEvidence && (regions.length > 0 || previews.some(item => item?.role === 'region'))) return null;

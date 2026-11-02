@@ -30,7 +30,7 @@ describe('negotiated retained quality evidence integration', () => {
   it('admits host-bound critic-only context and preserves localized canonical nonissues', async () => {
     const input = await request();
     expect(parseGeneralImageModelRequest(input)?.qualityEvidence).toEqual(input.qualityEvidence);
-    for (const change of [{ shareEvidence: false }, { intentEpoch: 1 }, { role: 'planner', routing: { route: 'routine', reason: 'routine' } }]) expect(parseGeneralImageModelRequest({ ...input, ...change })).toBeNull();
+    for (const change of [{ shareEvidence: false }, { intentEpoch: 1 }, { assets: [{ ...input.assets[0], width: 3 }] }, { role: 'planner', routing: { route: 'routine', reason: 'routine' } }]) expect(parseGeneralImageModelRequest({ ...input, ...change })).toBeNull();
     const finding = { requirementId: 'req-1', viewIds: ['source-view', 'candidate-view'], bbox: { x: 0, y: 0, width: 1, height: 1 }, category: 'assembly', sourceObservation: 'Hardware is visible.', candidateObservation: 'Same legitimate hardware remains.', origin: 'intentional-or-valid', disposition: 'nonissue', severity: 'none', confidence: 'high', suggestedIntervention: 'none' };
     const qualityEvidence = { version, viewSetDigest: input.qualityEvidence!.viewSetDigest, findings: [finding] };
     const proposal = { kind: 'critique', verdict: 'accept', summary: 'Requested result is visible', issues: [], metRequirementIds: ['req-1'], unmetRequirementIds: [], qualityEvidence };
