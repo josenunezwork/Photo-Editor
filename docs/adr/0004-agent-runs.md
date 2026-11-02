@@ -308,3 +308,31 @@ errors. Redacted durable evidence is
 These proofs do not establish broad text quality, cost, availability, deployment,
 or spatial-removal behavior.
 See [Automation and LLM Tooling](../AUTOMATION.md#bounded-local-agent-runs-v2-surface).
+
+
+## Existing editable text content amendment — implementation pending
+
+The owner-authorized [content-update contract](../../.codex/gia-existing-text-update.md)
+adds `gimpshop.update_text_content` through the existing Agent transport. Its only
+proposal data are the active observed editable-text opaque handle and exact
+user-requested replacement content. The initial slice replaces whole content only
+when effective typography is uniform and paragraph formatting compatible; mixed
+or ambiguous runs refuse. No raw style, coordinate, local ID, script, inferred
+selection or broad partial-text setter is admitted.
+
+The host derives a canonical splice and uses existing splice semantics in a
+checked native Edit text resource transaction equivalent to `commitTextSplices`.
+Exact document/layer/text owner, revision, base content, replacement epoch, Stop,
+resource bridge and publication guards remain mandatory. Captured BEFORE backing
+pixels and rendered AFTER pixels support one exact Undo/Redo entry; a raw helper
+that skipped missing-bridge rasterization cannot establish success. No-op content
+creates no history or resources. Preserve layer identity, transform, text box,
+effects and unrelated metadata. Actual layout supplies fit/overflow evidence;
+longer text is not guaranteed to fit and no silent auto-fit/style change is granted.
+
+Only actual `layer.text` content qualifies, including supported imported editable
+text. Raster-text editing, PSD file access and editable PSD export are not granted.
+Existing observation, consent, review, local-mutation and history limits apply;
+no new session allowlist or General Image task authority is implied. This extends
+the narrow observed-layer mutation grammar, not a universal editor bridge.
+Implementation and browser/resource/editability qualification remain pending.
