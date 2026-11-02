@@ -1,0 +1,68 @@
+import { describe, expect, it, vi } from 'vitest';
+import { sha256Bytes } from '@/lib/automation/core/digest';
+import { decodeGeneralImagePixels, encodeGeneralImagePixels, measureGeneralImageCandidate } from '@/lib/automation/generalImage/pixels';
+import { digestGeneralImageWorkingScope } from '@/lib/automation/generalImage/workingInputProtocol';
+import type { GeneralImageWorkingOutputProof, GeneralImageWorkingActivationRequest } from '@/lib/automation/generalImage/workingInputTypes';
+import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageCandidate, type GeneralImageModelRequest, type GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
+import { GeneralImageWorkingInputs, preservesGeneralImageWorkingInput, type GeneralImageWorkingContext } from './generalImageWorkingInput';
+const pixels = (values: readonly number[]) => encodeGeneralImagePixels(3, 1, new Uint8Array(values))!;
+const source: GeneralImageAsset = { id: 'source', name: 'Original', role: 'source', ...pixels([1,2,3,255, 4,5,6,255, 7,8,9,255]) };
+const mask: GeneralImageAsset = { id: 'mask', name: 'Permission', role: 'mask', ...pixels([0,0,0,0, 0,0,0,255, 0,0,0,255]) };
+const currentPixels = pixels([1,2,3,255, 40,50,60,255, 7,8,9,255]);
+const context: GeneralImageWorkingContext = { taskId: 'task', intentEpoch: 0, goal: 'Two changes', userDirections: [], requirements: [{ id: 'one', text: 'Retain the first change' }, { id: 'two', text: 'Make the second change' }], serviceContextDigest: 'a'.repeat(64), source, mask };
+function candidate(id = 'candidate'): GeneralImageCandidate { return { id, pixels: currentPixels, summary: 'First change', measurement: measureGeneralImageCandidate(source, currentPixels, mask)!, hardChecks: 'passed', review: 'accepted', reviewSummary: 'Accepted', reviewRevision: 0, requirementIds: ['one'], metRequirementIds: ['one'] }; }
+async function proof(): Promise<GeneralImageWorkingOutputProof> {
+  const sourceSha256 = await sha256Bytes(decodeGeneralImagePixels(source)!); const protectionMaskSha256 = await sha256Bytes(decodeGeneralImagePixels(mask)!);
+  const scopeDigest = await digestGeneralImageWorkingScope({ ...context, width: source.width, height: source.height, sourceSha256, protectionMaskSha256 });
+  return { version: 'general-image-working-input-v1', taskId: 'task', intentEpoch: 0, outputId: 'output', kind: 'python', sourceSha256, protectionMaskSha256, scopeDigest, serviceContextDigest: context.serviceContextDigest, width: 3, height: 1, candidatePixelDigest: await sha256Bytes(decodeGeneralImagePixels(currentPixels)!), candidatePngDigest: 'b'.repeat(64), effectiveMaskSha256: protectionMaskSha256 };
+}
+async function accepted(state: GeneralImageWorkingInputs, item = candidate()) {
+  const output = { ...await proof(), outputId: `${item.id}-output` }; expect(await state.retain(item, output, context, () => true)).toBe(true);
+  const request = { taskId: 'task', intentEpoch: 0, role: 'critic', routingPolicyId: 'c'.repeat(64), routing: { route: 'critic', reason: 'critic' }, workingReview: state.reviewBinding(item, context) } as GeneralImageModelRequest;
+  const receipt = { taskId: 'task', intentEpoch: 0, policyId: request.routingPolicyId, route: 'critic' as const, model: 'critic', reservedMicros: 10, usage: null };
+  const review = { version: 'general-image-working-input-v1' as const, taskId: 'task', intentEpoch: 0, outputId: output.outputId, acceptedReviewId: `${item.id}-review`, scopeDigest: output.scopeDigest, candidatePixelDigest: output.candidatePixelDigest, reviewInputDigest: 'd'.repeat(64), routingPolicyId: request.routingPolicyId, model: 'critic', metRequirementIds: ['one'], unmetRequirementIds: ['two'] };
+  state.observeReview(request, { receipt, proposal: { kind: 'critique', verdict: 'accept', summary: 'First change accepted', issues: [], metRequirementIds: ['one'], unmetRequirementIds: ['two'] }, workingAcceptedReview: review });
+  return { output, item, request, receipt, review };
+}
+describe('live accepted working input', () => {
+  it('requires actual bound output and accept records rather than accepted view metadata', async () => {
+    const state = new GeneralImageWorkingInputs(); const item = candidate();
+    expect(state.available(item, context)).toBe(false);
+    expect(await state.retain(item, { ...await proof(), candidatePixelDigest: 'f'.repeat(64) }, context, () => true)).toBe(false);
+    await accepted(state, item); expect(state.available(item, context)).toBe(true);
+    expect(state.available(item, { ...context, intentEpoch: 1 })).toBe(false);
+    state.fence(item.id); expect(state.available(item, context)).toBe(false);
+    state.reset(); expect(state.available(item, context)).toBe(false);
+  });
+  it('activates only the host incumbent and refuses a selection change during activation', async () => {
+    const state = new GeneralImageWorkingInputs(); const { item, output } = await accepted(state);
+    const activate = vi.fn(async (request: GeneralImageWorkingActivationRequest) => ({ ...request, activationId: 'activation', candidatePixelDigest: output.candidatePixelDigest, width: 3, height: 1, expiresAt: 1000 }));
+    const worker = { activateWorkingInput: activate } as unknown as GeneralImageWorkerPort;
+    const active = await state.activate(item, context, worker, new AbortController().signal, () => true, () => 0);
+    expect(active?.pixels).toBe(item.pixels); expect(activate).toHaveBeenCalledWith(expect.objectContaining({ version: GENERAL_IMAGE_PROTOCOL, outputId: output.outputId, width: 3, height: 1 }), expect.any(AbortSignal));
+    expect(state.activationCurrent(item, context, active!)).toBe(true);
+    activate.mockImplementationOnce(async request => { state.selectionChanged(); return { ...request, activationId: 'stale', candidatePixelDigest: output.candidatePixelDigest, width: 3, height: 1, expiresAt: 1000 }; });
+    expect(await state.activate(item, context, worker, new AbortController().signal, () => true, () => 0)).toBeNull();
+    expect(state.activationCurrent(item, context, active!)).toBe(false);
+  });
+  it('retains earlier accepted eligibility when another accepted output does not become host incumbent', async () => {
+    const state = new GeneralImageWorkingInputs(); const { item } = await accepted(state);
+    const next = candidate('next'); await accepted(state, next);
+    expect(state.available(item, context)).toBe(true); expect(state.available(next, context)).toBe(true);
+  });
+  it('refuses activation after Stop while awaiting its response', async () => {
+    const state = new GeneralImageWorkingInputs(); const { item, output } = await accepted(state); const abort = new AbortController();
+    const worker = { activateWorkingInput: vi.fn(async (request: GeneralImageWorkingActivationRequest) => { abort.abort(); state.reset(); return { ...request, activationId: 'stopped', candidatePixelDigest: output.candidatePixelDigest, width: 3, height: 1, expiresAt: 1000 }; }) } as unknown as GeneralImageWorkerPort;
+    expect(await state.activate(item, context, worker, abort.signal, () => true, () => 0)).toBeNull();
+  });
+});
+describe('separate CURRENT and ORIGINAL hard checks', () => {
+  it('preserves an earlier accepted change outside the later edit and original permission independently', () => {
+    const edit: GeneralImageAsset = { ...mask, id: 'edit', ...pixels([0,0,0,0, 0,0,0,0, 0,0,0,255]) };
+    const output = pixels([1,2,3,255, 40,50,60,255, 70,80,90,255]);
+    expect(preservesGeneralImageWorkingInput(source, currentPixels, output, mask, edit)).toBe(true);
+    expect(preservesGeneralImageWorkingInput(source, currentPixels, pixels([1,2,3,255, 4,5,6,255, 70,80,90,255]), mask, edit)).toBe(false);
+    expect(preservesGeneralImageWorkingInput(source, currentPixels, pixels([9,2,3,255, 40,50,60,255, 70,80,90,255]), mask, edit)).toBe(false);
+    expect(preservesGeneralImageWorkingInput(source, currentPixels, pixels([1,2,3,255, 40,50,60,255, 70,80,90,254]), mask, edit)).toBe(false);
+  });
+});

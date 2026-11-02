@@ -1,4 +1,10 @@
-import { ordinaryGeneralImageMethodPreparation, ordinaryGeneralImageSelectedReferenceCapability, ordinaryGeneralImageReferenceCapability, generalImagePreparedReferenceReviewIsComplete, GENERAL_IMAGE_PREPARED_REFERENCE_COPY } from './generalImagePreparedReference';
+import { generalImageWorkerFeatureReadiness, isGeneralImageWorkerFeatureReady } from '@/lib/automation/generalImage/featureCapabilities';
+import { canAffordGeneralImageGenerativeReview, GENERAL_IMAGE_GENERATIVE_REVIEW_COPY } from './generalImageGenerativeReview';
+import { GeneralImageWorkingInputs, preservesGeneralImageWorkingInput, type GeneralImageWorkingContext } from './generalImageWorkingInput';
+import { GENERAL_IMAGE_WORKING_INPUT_COPY as WORKING_COPY } from './generalImageWorkingInputCopy';
+import { parseGeneralImageWorkingInputCapability } from '@/lib/automation/generalImage/workingInputProtocol';
+import { GENERAL_IMAGE_CURRENT_ASSET_ID } from '@/lib/automation/generalImage/workingInputTypes';
+import { ordinaryGeneralImageSupportSetCapability, ordinaryGeneralImageSelectedSupportSetCapability, ordinaryGeneralImageMethodPreparation, ordinaryGeneralImageSelectedReferenceCapability, ordinaryGeneralImageReferenceCapability, generalImagePreparedReferenceReviewIsComplete, GENERAL_IMAGE_PREPARED_REFERENCE_COPY } from './generalImagePreparedReference';
 import { generalImageMethodPreparationOverlay, prepareGeneralImageMethodRegion, type VerifiedGeneralImageMethodPreparation } from './generalImageMethodPreparation';
 import { generalImageServiceAvailability, generalImageServiceAvailabilityFeedback } from './generalImageServiceAvailability';
 import { GeneralImageProgress } from './generalImageProgress';
@@ -47,7 +53,7 @@ import {
   encodeGeneralImagePixels,
   measureGeneralImageCandidate,
 } from '@/lib/automation/generalImage/pixels';
-import { GeneralImageImageServiceError, GeneralImageModelTurnError, isRepairableGeneralImageModelTurnFailure } from '@/lib/automation/generalImage/errors';
+import { GeneralImageImageServiceError, GeneralImageModelTurnError, GeneralImageWorkerUpdateRequiredError, isRepairableGeneralImageModelTurnFailure } from '@/lib/automation/generalImage/errors';
 import { parseGeneralImageModelReceipt, parseGeneralImageModelRoutingPolicy } from '@/lib/automation/generalImage/modelRouting';
 import { verifyProjectMethodEvidence } from '@/lib/automation/generalImage/methodLibrary';
 import { GeneralImageMethods } from './generalImageMethods';
@@ -197,7 +203,7 @@ function proposalError(proposal: GeneralImageProposal, assets: readonly GeneralI
   if (proposal.kind === 'region' || proposal.kind === 'compose' || proposal.kind.startsWith('method-')) return null;
   if (proposal.kind === 'image-edit') {
     if (!imageServicesAllowed) return 'Image editing is not enabled for this task.';
-    const source = assets.find((asset) => asset.id === proposal.sourceAssetId && asset.role === 'source');
+    const source = proposal.sourceAssetId === GENERAL_IMAGE_CURRENT_ASSET_ID ? sourceAsset(assets) ?? undefined : assets.find((asset) => asset.id === proposal.sourceAssetId && asset.role === 'source');
     const mask = proposal.maskAssetId === null ? null : assets.find((asset) => asset.id === proposal.maskAssetId && asset.role === 'mask');
     return source === undefined || (proposal.maskAssetId !== null && mask === undefined) || proposal.prompt.trim().length === 0 || proposal.prompt.length > GENERAL_IMAGE_LIMITS.maxGoalCharacters
       ? 'The image-edit proposal has invalid admitted inputs.' : null;
@@ -265,6 +271,8 @@ export function createGeneralImageTaskController(
   let view: GeneralImageTaskView = createInitialView();
   let methods = new GeneralImageMethods(makeTaskId);
   const progress = new GeneralImageProgress();
+  const workingInputs = new GeneralImageWorkingInputs();
+  let workingServiceDigest: string | null = null;
   const candidateFamilies = new Map<string, string>();
   let operationFamily = '';
   let manualMethodReview = false;
@@ -342,6 +350,15 @@ export function createGeneralImageTaskController(
       ? candidate
       : null;
   };
+  const workingContext = (): GeneralImageWorkingContext | null => input && methods.loadedMethod() === null && !input.assets.some(asset => asset.role === 'reference') && view.taskId && sourceAsset(input.assets) && workingServiceDigest ? {
+    taskId: view.taskId, intentEpoch: view.intentRevision, source: sourceAsset(input.assets)!, mask: maskAsset(input.assets),
+    goal: view.goal, userDirections: directionsFor('critic'), requirements: view.requirements.map(({ id, text, proof }) => ({ id, text, ...(proof ? { proof } : {}) })), serviceContextDigest: workingServiceDigest,
+  } : null;
+  const workingAvailable = () => {
+    const context = workingContext();
+    return context !== null && input?.sharePreviews === true && !input.assets.some(asset => asset.role === 'reference') && pendingMethod === null
+      && isGeneralImageWorkerFeatureReady(status, 'current') && worker.activateWorkingInput !== undefined && workingInputs.available(currentIncumbent(), context);
+  };
   const canProceed = () => {
     const incumbent = currentIncumbent();
     return !disposed && !running && !keeping && transition === null && held === null
@@ -353,6 +370,8 @@ export function createGeneralImageTaskController(
   };
   const set = (next: Partial<GeneralImageTaskView>) => {
     const terminal = next.phase !== undefined && ['ready', 'partial', 'unsupported', 'failed', 'published', 'stopped', 'expired'].includes(next.phase);
+    if ((next.selectedCandidateId !== undefined && next.selectedCandidateId !== view.selectedCandidateId) || (next.incumbentCandidateId !== undefined && next.incumbentCandidateId !== view.incumbentCandidateId) || (next.pendingDirection !== undefined && next.pendingDirection !== view.pendingDirection)) workingInputs.selectionChanged();
+    if ((next.intentRevision !== undefined && next.intentRevision !== view.intentRevision) || (next.phase !== undefined && ['stopped', 'expired', 'failed', 'published'].includes(next.phase))) workingInputs.reset();
     view = { ...view, ...next, ...(terminal ? { holdRequested: false } : {}) };
     view = { ...view, canContinue: continuationAvailable(), canProceed: canProceed() };
     emit();
@@ -666,6 +685,7 @@ export function createGeneralImageTaskController(
         if (current.role === 'planner') acknowledgePlannerDirections();
         const result = await worker.propose(current, abort!.signal);
         reconcileModelReceipt(result.receipt, current, reservation, run);
+        if (live(run) && current.intentEpoch === view.intentRevision) workingInputs.observeReview(current, result);
         return result.proposal;
       }
       catch (error) {
@@ -731,16 +751,17 @@ export function createGeneralImageTaskController(
       return `${status}${program !== null && program !== undefined && lastProgram.length > 0 ? program === lastProgram ? ' Method matches previousProgram.' : ' Method differs from previousProgram.' : ''}`;
     })();
     const repairContext = input.sharePreviews && input.repairContext ? `Prior set item context (advisory): ${JSON.stringify({ failureReason: input.repairContext.failureReason, methodHint: input.repairContext.methodHint ?? null })}` : '';
-    const parts = [generalImageServiceAvailabilityFeedback(serviceAvailability()), referenceText, repairContext, plannerBrief(), plannerNote(), lastQuestion.length === 0 ? '' : `Previous clarification request: ${lastQuestion}`, feedback.slice(0, 6000), plannerAttemptFeedback(), plannerDirectionFeedback()].filter(Boolean);
+    const parts = [generalImageServiceAvailabilityFeedback(serviceAvailability()), workingAvailable() ? WORKING_COPY.sharing : '', referenceText, repairContext, plannerBrief(), plannerNote(), lastQuestion.length === 0 ? '' : `Previous clarification request: ${lastQuestion}`, feedback.slice(0, 6000), plannerAttemptFeedback(), plannerDirectionFeedback()].filter(Boolean);
     return {
       version: GENERAL_IMAGE_PROTOCOL, taskId: view.taskId!, intentEpoch: revision, role: 'planner', routingPolicyId: status!.modelRouting.policyId, routing: routingReason === 'routine' ? { route: 'routine', reason: 'routine' } : { route: 'repair', reason: routingReason }, maxModelCostMicros: input.maxModelCostMicros, planAllowed: !planAdmitted, ...(planRequired && !planAdmitted ? { planRequired: true } : {}), goal: view.goal,
       assets: input.assets.map(({ id, name, role, width, height }) => ({ id, name, role, width, height })), journal: [], previews: Object.freeze([...shared, ...crops]), feedback: parts.join('\n').slice(0, MAX_MODEL_FEEDBACK_CHARACTERS), previousProgram: lastProgram.length > 0 ? lastProgram : null, remainingExperiments: GENERAL_IMAGE_LIMITS.maxExperiments - view.experiments,
+      ...(workingAvailable() ? { workingInput: status!.workingInput } : {}),
       imageServicesAllowed: imageServiceCapacity(), ...(pairedStatus?.imageService ? { imageService: pairedStatus.imageService } : {}),
       maxImageCostMicros: input.maxImageCostMicros,
       shareEvidence: input.sharePreviews,
       remainingInspections: GENERAL_IMAGE_LIMITS.maxInspections - view.inspections,
       remainingModelCalls: GENERAL_IMAGE_LIMITS.maxModelCalls - view.modelCalls,
-      remainingRegionOperations: worker.region === undefined ? 0 : GENERAL_IMAGE_REGION_LIMITS.maxRegionOperations - regionState.operations,
+      remainingRegionOperations: worker.region === undefined ? 0 : Math.max(0, GENERAL_IMAGE_REGION_LIMITS.maxRegionOperations - regionState.operations),
       remainingMethodCreations: methods.remainingCreations(),
       observations: plannerObservations(),
       userDirections: directionsFor('planner'),
@@ -748,13 +769,14 @@ export function createGeneralImageTaskController(
       step: view.step,
       ...(input.sharePreviews ? { regions: regionState.references, regionCapabilities: status?.regionCapabilities ?? [] } : {}),
       ...(status?.methodRegionPreparation ? { methodRegionPreparation: status.methodRegionPreparation } : {}),
+      ...(status && ordinaryGeneralImageSupportSetCapability(status, input.assets) ? { methodSupportSet: status.methodSupportSet } : {}),
       ...(status && ordinaryGeneralImageReferenceCapability(status, input.assets) ? { methodPreparedReference: status.methodPreparedReference } : {}),
       ...(methods.metadata().length ? { methods: methods.metadata(), methodLearning: methods.plannerLearning() } : {}),
       ...(methods.loadedMethod() ? { loadedMethod: methods.loadedMethod()! } : {}),
     };
   };
 
-  const criticRequest = async (run: number, revision: number, candidate: GeneralImageCandidate, crops: readonly GeneralImagePreview[] = [], expert: 'none' | 'qualification' | 'uncertain' = 'none'): Promise<GeneralImageModelRequest | null> => {
+  const criticRequest = async (run: number, revision: number, candidate: GeneralImageCandidate, crops: readonly GeneralImagePreview[] = [], expert: 'none' | 'qualification' | 'uncertain' | 'generative' = 'none'): Promise<GeneralImageModelRequest | null> => {
     if (input === null) return null;
     const shared = await previews(run, revision, candidate.pixels, candidate.id);
     if (shared === null || !live(run)) return null;
@@ -781,12 +803,15 @@ export function createGeneralImageTaskController(
       if (!live(run) || revision !== view.intentRevision || view.taskId !== task || candidateCompositions.get(candidate.id) !== staged || !view.candidates.some(item => item.id === candidate.id && item.stagedCompositionId === staged.stagedId)) return null;
       compositionEvidence = { kind: staged.plan.kind, sourceSha256, candidateSha256, editable: true };
     }
+    const working = workingContext();
+    const workingReview = working ? workingInputs.reviewBinding(candidate, working) : undefined;
     return {
-      version: GENERAL_IMAGE_PROTOCOL, taskId: view.taskId!, intentEpoch: revision, role: 'critic', routingPolicyId: status!.modelRouting.policyId, routing: expert !== 'none' ? { route: 'expert-critic', reason: expert === 'qualification' ? 'method-qualification' : 'uncertain-review' } : { route: 'critic', reason: 'critic' }, maxModelCostMicros: input.maxModelCostMicros, planAllowed: false, goal: view.goal,
+      version: GENERAL_IMAGE_PROTOCOL, taskId: view.taskId!, intentEpoch: revision, role: 'critic', routingPolicyId: status!.modelRouting.policyId, routing: expert !== 'none' ? { route: 'expert-critic', reason: expert === 'qualification' ? 'method-qualification' : expert === 'generative' ? 'generative-review' : 'uncertain-review' } : { route: 'critic', reason: 'critic' }, maxModelCostMicros: input.maxModelCostMicros, planAllowed: false, goal: view.goal,
       assets: input.assets.map(({ id, name, role, width, height }) => ({ id, name, role, width, height })), journal: [], previews: Object.freeze([...shared, ...crops]), previousProgram: null,
       feedback: browserChecks(candidate), remainingExperiments: GENERAL_IMAGE_LIMITS.maxExperiments - view.experiments,
       imageServicesAllowed: false, ...(pairedStatus?.imageService ? { imageService: pairedStatus.imageService } : {}), maxImageCostMicros: input.maxImageCostMicros,
       shareEvidence: true, remainingInspections: GENERAL_IMAGE_LIMITS.maxInspections - view.inspections,
+      ...(workingReview ? { workingReview } : {}),
       observations: [], userDirections: directionsFor('critic'),
       requirements: Object.freeze(view.requirements.filter(requirement => !requirement.proof || requirement.proof.kind === 'visual').map(({ id, text }) => ({ id, text }))),
       step: view.step,
@@ -811,15 +836,23 @@ export function createGeneralImageTaskController(
     const ceiling = status?.modelRouting['expert-critic'].maxCostMicrosPerCall;
     return scope !== null && methods.hasQualificationCapacity(trial.execution.contentDigest, view.taskId!, trial.invocationId) && ceiling !== undefined && view.modelCalls < GENERAL_IMAGE_LIMITS.maxModelCalls && expertModelCalls < GENERAL_IMAGE_QUALIFICATION_LIMITS.expertCallsPerTask && modelReserved + ceiling <= modelAllowance && taskModelReserved + ceiling <= input.maxModelCostMicros;
   };
-  const criticCandidate = async (run: number, candidate: GeneralImageCandidate, nativeRevision?: number): Promise<Readonly<{ proposal: GeneralImageProposal; revision: number; scopeDigest: string | null; expertReceipt: GeneralImageModelReceipt | null; reviewBasis: 'routine' | 'expert' | 'none' }> | 'stale' | null> => {
+  const criticCandidate = async (run: number, candidate: GeneralImageCandidate, nativeRevision?: number, oneOffImage = false): Promise<Readonly<{ proposal: GeneralImageProposal; revision: number; scopeDigest: string | null; expertReceipt: GeneralImageModelReceipt | null; reviewBasis: 'routine' | 'expert' | 'none' }> | 'stale' | null> => {
     if (input === null || !input.sharePreviews) return null;
     const forceManualPause = manualMethodReview && pendingMethod !== null;
     manualMethodReview = false;
     if (!(await suspendAt(run, 'before-critic', 'reviewing', forceManualPause))) return null;
+    if (oneOffImage && pendingMethod === null) {
+      const readiness = generalImageWorkerFeatureReadiness(status, 'generative-review');
+      if (readiness.status !== 'ready') {
+        const detail = readiness.status === 'update-required' ? new GeneralImageWorkerUpdateRequiredError().message : GENERAL_IMAGE_GENERATIVE_REVIEW_COPY.reviewUnavailable;
+        updateCandidate(candidate, 'unreviewed', detail); running = false;
+        set({ phase: 'ready', summary: detail, notice: { kind: 'worker-unavailable', text: detail }, question: null }); recordTask('ready'); return null;
+      }
+    }
     if (nativeRevision !== undefined && (nativeRevision !== view.intentRevision || !candidateCompositions.has(candidate.id))) return 'stale';
     set({ phase: 'reviewing' });
     let crops: readonly GeneralImagePreview[] = [];
-    let expert: 'none' | 'qualification' | 'uncertain' = 'none';
+    let expert: 'none' | 'qualification' | 'uncertain' | 'generative' = oneOffImage && pendingMethod === null ? 'generative' : 'none';
     let scopeDigest: string | null = null;
     if (pendingMethod) {
       const revision = view.intentRevision;
@@ -925,6 +958,7 @@ export function createGeneralImageTaskController(
       const evictIndex = retained.findIndex((_, index) => index !== incumbentIndex);
       const [evicted] = retained.splice(evictIndex < 0 ? 0 : evictIndex, 1);
       if (evicted !== undefined) {
+        workingInputs.forget(evicted.id);
         candidatePrograms.delete(evicted.id);
         candidateLedgerShapes.delete(evicted.id);
         modelRejectedCandidates.delete(evicted.id);
@@ -1164,8 +1198,9 @@ export function createGeneralImageTaskController(
         let methodInvocation = proposed.invocation;
         let preparation: VerifiedGeneralImageMethodPreparation | undefined;
         if (version.definition.regionPreparation) {
-          const operations = 1 + (version.definition.regionPreparation.matches === 'all-complete' ? 1 : 0) + (version.definition.regionPreparation.target === 'outside' ? 1 : 0);
-          if (!worker.prepareMethodRegion || !status || regionState.operations + operations > GENERAL_IMAGE_REGION_LIMITS.maxRegionOperations || view.experiments >= GENERAL_IMAGE_LIMITS.maxExperiments || regionState.resources.size >= GENERAL_IMAGE_REGION_LIMITS.maxRegions || [...regionState.resources.values()].reduce((bytes, value) => bytes + value.width * value.height, 0) + source.width * source.height > GENERAL_IMAGE_REGION_LIMITS.maxAlphaBytes) { feedback = 'The method target preparation is unavailable or its allowance is exhausted.'; syncMethods(); continue; }
+          const supportSet = version.definition.schema === 'general-image-method-v5';
+          const operations = version.definition.regionPreparation.kind === 'sam-support-set' ? 0 : 1 + (version.definition.regionPreparation.matches === 'all-complete' ? 1 : 0) + (version.definition.regionPreparation.target === 'outside' ? 1 : 0);
+          if (!worker.prepareMethodRegion || !status || view.experiments >= GENERAL_IMAGE_LIMITS.maxExperiments || (!supportSet && (regionState.operations + operations > GENERAL_IMAGE_REGION_LIMITS.maxRegionOperations || regionState.resources.size >= GENERAL_IMAGE_REGION_LIMITS.maxRegions || [...regionState.resources.values()].reduce((bytes, value) => bytes + value.width * value.height, 0) + source.width * source.height > GENERAL_IMAGE_REGION_LIMITS.maxAlphaBytes))) { feedback = 'The method target preparation is unavailable or its allowance is exhausted.'; syncMethods(); continue; }
           const preparationInput = await ordinaryGeneralImageMethodPreparation(version, methodInvocation, input!.assets, view.taskId!, requestRevision, status);
           if (!live(runEpoch) || requestRevision !== view.intentRevision) continue;
           if (!preparationInput) { feedback = GENERAL_IMAGE_PREPARED_REFERENCE_COPY.unavailable; syncMethods(); continue; }
@@ -1176,6 +1211,7 @@ export function createGeneralImageTaskController(
             const prepared = await prepareGeneralImageMethodRegion(worker, preparationInput.request, preparationInput.capability, abort!.signal, () => live(runEpoch) && requestRevision === view.intentRevision && pendingDirection === null, preparationInput.reference);
             if (!live(runEpoch)) return;
             if (!prepared) { feedback = 'The method target could not be prepared completely for this source.'; syncMethods(); continue; }
+            if (supportSet && prepared.result.receipt.proofRevision === 'sam-support-set-v1') for (let operation = 0; operation < prepared.result.receipt.chargedRegionOperations; operation += 1) regionState = reserveGeneralImageTaskRegionOperation(regionState);
             preparation = prepared; methodInvocation = prepared.result.invocation;
             const overlay = generalImageMethodPreparationOverlay(source, prepared.result.effectiveMask);
             if (!overlay) { feedback = 'The prepared target support could not be inspected.'; continue; }
@@ -1407,6 +1443,7 @@ export function createGeneralImageTaskController(
       }
       let result: GeneralImageExperimentOutcome;
       let candidateProgram: string | null = null;
+      let workingBase: GeneralImagePixels | null = null;
       let attemptKind: 'experiment' | 'image-edit';
       const claimed = proposal.kind === 'experiment' || proposal.kind === 'image-edit' ? requirementIds(proposal.requirementIds, view.requirements) : [];
       if ((proposal.kind === 'experiment' || proposal.kind === 'image-edit') && proposal.targetRegionId !== undefined) {
@@ -1445,19 +1482,46 @@ export function createGeneralImageTaskController(
         if (!(await methodReviewAffordable(runEpoch, requestRevision, claimed))) { if (!live(runEpoch)) return; if (pendingMethod) { methods.finish(pendingMethod.invocationId, 'unreviewed'); pendingMethod = null; syncMethods(); } if (requestRevision !== view.intentRevision || pendingDirection !== null) { feedback = 'Direction changed. Re-plan before dispatching work.'; continue; } fail(runEpoch, 'Expert review is unavailable or cannot fit the remaining allowance. Use one-off work, manual review, or finish with a partial result.', 'partial'); return; }
         if (!live(runEpoch)) return;
         if (requestRevision !== view.intentRevision || pendingDirection !== null) { if (pendingMethod) { methods.finish(pendingMethod.invocationId, 'unreviewed'); pendingMethod = null; syncMethods(); } feedback = 'Direction changed. Re-plan before dispatching work.'; continue; }
+        if (pendingMethod === null && input!.sharePreviews && view.pace !== 'each-candidate' && !view.holdRequested) {
+          const readiness = generalImageWorkerFeatureReadiness(status, 'generative-review');
+          if (readiness.status !== 'ready') {
+            const detail = readiness.status === 'update-required' ? new GeneralImageWorkerUpdateRequiredError().message : GENERAL_IMAGE_GENERATIVE_REVIEW_COPY.peerUnavailable;
+            set({ notice: { kind: 'worker-unavailable', text: detail } }); fail(runEpoch, detail, 'partial'); return;
+          }
+        }
+        if (pendingMethod === null && !canAffordGeneralImageGenerativeReview({ sharePreviews: input!.sharePreviews, manual: view.pace === 'each-candidate' || view.holdRequested, modelCalls: view.modelCalls, expertCalls: expertModelCalls, expertCeiling: status?.modelRouting['expert-critic'].maxCostMicrosPerCall, assignmentReserved: modelReserved, assignmentAllowance: modelAllowance, taskReserved: taskModelReserved, taskAllowance: input!.maxModelCostMicros })) {
+          fail(runEpoch, GENERAL_IMAGE_GENERATIVE_REVIEW_COPY.unavailable, 'partial'); return;
+        }
         const serviceCeiling = status?.imageService?.maxCostMicrosPerCall ?? 0;
         if (!imageServiceCapacity()) { feedback = generalImageServiceAvailabilityFeedback(serviceAvailability()); continue; }
+        const usesCurrent = proposal.sourceAssetId === GENERAL_IMAGE_CURRENT_ASSET_ID;
+        const incumbent = usesCurrent ? currentIncumbent() : null;
+        if (usesCurrent && (proposal.targetRegionId !== undefined || pendingMethod !== null || input!.assets.some(asset => asset.role === 'reference') || proposal.maskAssetId !== (mask?.id ?? null))) { feedback = WORKING_COPY.restrictions; continue; }
+        if (usesCurrent && incumbent) set({ selectedCandidateId: incumbent.id, requirements: candidateRequirements(incumbent.metRequirementIds, incumbent.id) });
+        const context = usesCurrent ? workingContext() : null;
+        if (usesCurrent && (!incumbent || !context || !workingAvailable())) { feedback = WORKING_COPY.unavailable; continue; }
+        const currentWorking = usesCurrent && incumbent && context ? await workingInputs.activate(incumbent, context, worker, abort!.signal, () => live(runEpoch) && requestRevision === view.intentRevision && pendingDirection === null && currentIncumbent()?.id === incumbent.id && view.selectedCandidateId === incumbent.id, now).catch(() => null) : null;
+        if (!live(runEpoch)) return;
+        if (usesCurrent && (!currentWorking || currentIncumbent()?.id !== incumbent?.id || requestRevision !== view.intentRevision || pendingDirection !== null)) { feedback = WORKING_COPY.stale; continue; }
+        workingBase = currentWorking?.pixels ?? null;
+        if (currentWorking && incumbent) journal('plan', WORKING_COPY.using, incumbent.id);
         const reserved = serviceCeiling;
         assignmentReserved += reserved; taskImageCeilings += reserved; taskImageCalls += 1;
         const reservationAssignment = view.assignmentId; const reservationTask = view.taskId;
         set({ phase: 'experimenting', imageCostMicros: assignmentReserved, activeRequirementIds: claimed }); journal('plan', proposal.explanation);
-        const serviceSource = input!.assets.find((asset) => asset.id === proposal.sourceAssetId)!;
+        const serviceSource = usesCurrent ? source : input!.assets.find((asset) => asset.id === proposal.sourceAssetId)!;
         const serviceMask = proposal.maskAssetId === null ? null : input!.assets.find((asset) => asset.id === proposal.maskAssetId)!;
         const active = beginRequest('image-edit', { reservedMicros: reserved });
+        const releaseUnsentCurrent = () => {
+          if (currentWorking && view.assignmentId === reservationAssignment && view.taskId === reservationTask) {
+            assignmentReserved -= reserved; taskImageCeilings -= reserved; set({ imageCostMicros: assignmentReserved });
+          }
+        };
         try {
-          if (!live(runEpoch)) return;
-          if (requestRevision !== view.intentRevision || pendingDirection !== null) { feedback = 'Direction changed. Re-plan before image service.'; continue; }
-          const service = await worker.imageEdit({ version: GENERAL_IMAGE_PROTOCOL, taskId: view.taskId!, intentEpoch: requestRevision, prompt: proposal.prompt, source: serviceSource, mask: serviceMask, maxCostMicros: reserved, ...(pairedStatus?.imageService ? { imageService: pairedStatus.imageService } : {}), ...(pendingMethod ? { method: pendingMethod.execution } : {}), ...(proposal.targetRegionId === undefined ? {} : { targetRegionId: proposal.targetRegionId }) }, abort!.signal);
+          if (!live(runEpoch)) { releaseUnsentCurrent(); return; }
+          if (requestRevision !== view.intentRevision || pendingDirection !== null) { releaseUnsentCurrent(); feedback = 'Direction changed. Re-plan before image service.'; continue; }
+          if (currentWorking && (!incumbent || !context || view.selectedCandidateId !== incumbent.id || !workingInputs.activationCurrent(incumbent, context, currentWorking))) { releaseUnsentCurrent(); feedback = WORKING_COPY.stale; continue; }
+          const service = await worker.imageEdit({ version: GENERAL_IMAGE_PROTOCOL, taskId: view.taskId!, intentEpoch: requestRevision, prompt: proposal.prompt, source: serviceSource, mask: serviceMask, maxCostMicros: reserved, ...(currentWorking ? { workingInput: currentWorking } : {}), ...(pairedStatus?.imageService ? { imageService: pairedStatus.imageService } : {}), ...(pendingMethod ? { method: pendingMethod.execution } : {}), ...(proposal.targetRegionId === undefined ? {} : { targetRegionId: proposal.targetRegionId }) }, abort!.signal);
           if (!live(runEpoch) || view.assignmentId !== reservationAssignment || view.taskId !== reservationTask) return;
           if (requestRevision !== view.intentRevision || pendingDirection !== null) {
             if (pendingMethod) { methods.finish(pendingMethod.invocationId, 'unreviewed'); pendingMethod = null; syncMethods(); }
@@ -1468,10 +1532,12 @@ export function createGeneralImageTaskController(
           if (!pendingMethod && service.method !== undefined) { fail(runEpoch, 'The image service returned an unexpected method receipt.'); return; }
           // A reported charge settles this live reservation; the worker grant still consumes its full ceiling.
           if (service.costStatus === 'reported') { assignmentReserved -= reserved - service.chargedMicros; set({ imageCostMicros: assignmentReserved }); }
-          result = { kind: 'candidate', pixels: service.pixels, report: { summary: service.summary, measurements: service.measurements } };
+          if (workingBase && !preservesGeneralImageWorkingInput(source, workingBase, service.pixels, mask)) { recordAttempt(attemptKind, 'invalid', claimed, null, WORKING_COPY.protection); journal('failure', WORKING_COPY.protection); feedback = WORKING_COPY.protection; continue; }
+          result = { kind: 'candidate', pixels: service.pixels, ...(service.workingOutput ? { workingOutput: service.workingOutput } : {}), report: { summary: service.summary, measurements: service.measurements } };
         } catch (error) {
           if (!live(runEpoch) || view.assignmentId !== reservationAssignment || view.taskId !== reservationTask) return;
           const classified = error instanceof GeneralImageImageServiceError ? error : null;
+          if (currentWorking && incumbent && classified?.dispatch !== 'notSent') workingInputs.fence(incumbent.id);
           const released = classified?.dispatch === 'notSent' && requestRevision === view.intentRevision && active.token === requestSequence;
           if (released) { assignmentReserved -= reserved; taskImageCeilings -= reserved; }
           const blocked = classified && (classified.kind === 'billing' || classified.kind === 'auth' || classified.kind === 'model-unavailable');
@@ -1523,6 +1589,12 @@ export function createGeneralImageTaskController(
       }
       const candidate = addCandidate(result, source, candidateMask, claimed);
       if (candidate === null) { recordAttempt(attemptKind, 'invalid', claimed, null, 'The candidate dimensions or bytes were invalid.'); journal('failure', 'The worker returned malformed candidate pixels.'); feedback = 'Candidate bytes or dimensions invalid.'; continue; }
+      const contextForOutput = workingContext();
+      if (contextForOutput && pendingMethod === null && result.workingOutput && parseGeneralImageWorkingInputCapability(status?.workingInput)?.ready === true) {
+        await workingInputs.retain(candidate, result.workingOutput, contextForOutput, () => live(runEpoch) && requestRevision === view.intentRevision && pendingDirection === null);
+        if (!live(runEpoch)) return;
+        if (requestRevision !== view.intentRevision || pendingDirection !== null) { feedback = WORKING_COPY.stale; continue; }
+      }
       if (pendingMethod) { const trial = pendingMethod; const trialMethods = methods; await trialMethods.attach(trial.invocationId, candidate.id, candidate.pixels, claimed); if (!live(runEpoch) || trialMethods !== methods || pendingMethod !== trial) { trialMethods.finish(trial.invocationId, 'unreviewed'); if (pendingMethod === trial) { pendingMethod = null; syncMethods(); } return; } if (requestRevision !== view.intentRevision) { trialMethods.finish(trial.invocationId, 'unreviewed'); pendingMethod = null; syncMethods(); feedback = 'Direction changed. Re-plan before dispatching work.'; continue; } syncMethods(); }
       if (targetRegion !== null) candidateRegions.set(candidate.id, targetRegion);
       candidatePrograms.set(candidate.id, candidateProgram);
@@ -1549,7 +1621,7 @@ export function createGeneralImageTaskController(
         if (pendingDirection !== null) { feedback = 'Direction changed. Re-plan before finishing.'; continue; }
         set({ phase: 'ready', summary: candidate.reviewSummary, question: null }); recordTask('ready'); running = false; return;
       }
-      const critiqueResult = await criticCandidate(runEpoch, candidate);
+      const critiqueResult = await criticCandidate(runEpoch, candidate, undefined, attemptKind === 'image-edit' && pendingMethod === null);
       if (!live(runEpoch) || critiqueResult === null) return;
       if (critiqueResult === 'stale' || critiqueResult.revision !== view.intentRevision) { feedback = 'Review predates the current direction. Re-plan before dispatching work.'; continue; }
       const critique = critiqueResult.proposal;
@@ -1576,6 +1648,7 @@ export function createGeneralImageTaskController(
       if (!live(runEpoch)) return;
       status = checkedStatus;
       methods.setPreparedReferenceCapability(ordinaryGeneralImageReferenceCapability(status, input?.assets ?? []));
+      methods.setSupportSetCapability(ordinaryGeneralImageSupportSetCapability(status, input?.assets ?? []));
       if (status.version !== GENERAL_IMAGE_PROTOCOL || status.runtime !== 'ready') { set({ notice: { kind: 'worker-unavailable', text: 'The paired worker is unavailable.' } }); fail(runEpoch, 'The paired worker is unavailable.'); return; }
       if (!status.providerReady) { set({ notice: { kind: 'worker-unavailable', text: MODEL_COPY.providerUnavailable } }); fail(runEpoch, MODEL_COPY.providerUnavailable, 'partial'); return; }
       if (!parseGeneralImageModelRoutingPolicy(status.modelRouting) || status.provider !== status.modelRouting.plannerProvider) { fail(runEpoch, MODEL_COPY.unavailable, 'partial'); return; }
@@ -1586,6 +1659,8 @@ export function createGeneralImageTaskController(
           || pairedStatus.imageService?.maxCostMicrosPerCall !== status.imageService.maxCostMicrosPerCall || pairedStatus.imageService?.executionRevision !== status.imageService.executionRevision))) {
         set({ notice: { kind: 'worker-changed', text: 'The paired worker changed during this assignment.' } }); fail(runEpoch, 'The paired worker changed during this assignment. Start a new task to review the new provider choices.'); return;
       }
+      workingServiceDigest = status.imageService && parseGeneralImageWorkingInputCapability(status.workingInput)?.ready === true ? await digestGeneralImageImageServiceContext(status.imageService) : null;
+      if (!live(runEpoch)) return;
       await run(runEpoch);
     } catch (error) { if (live(runEpoch)) fail(runEpoch, `The worker status check failed: ${error instanceof Error ? error.message : 'unknown error'}`); }
   };
@@ -1613,7 +1688,7 @@ export function createGeneralImageTaskController(
       const maskCount = nextInput.assets.filter((asset) => asset.role === 'mask').length;
       const totalPixels = nextInput.assets.reduce((total, asset) => total + asset.width * asset.height, 0);
       const ids = new Set(nextInput.assets.map((asset) => asset.id));
-      if (nextInput.goal.trim().length === 0 || nextInput.goal.length > GENERAL_IMAGE_LIMITS.maxGoalCharacters || source === null || maskCount > 1 || ids.has(PREVIOUS_CANDIDATE_ID) || ids.size !== nextInput.assets.length || nextInput.assets.length > GENERAL_IMAGE_LIMITS.maxAssets - 1 || totalPixels + (source?.width ?? 0) * (source?.height ?? 0) > GENERAL_IMAGE_LIMITS.maxTotalPixels || nextInput.assets.some((asset) => !isValidAsset(asset)) || (mask !== null && (mask.width !== source.width || mask.height !== source.height)) || nextInput.binding === null || !Number.isSafeInteger(nextInput.maxImageCostMicros) || nextInput.maxImageCostMicros < 0 || nextInput.maxImageCostMicros > 100_000_000 || !Number.isSafeInteger(nextInput.maxModelCostMicros) || nextInput.maxModelCostMicros < 0 || nextInput.maxModelCostMicros > 100_000_000) {
+      if (nextInput.goal.trim().length === 0 || nextInput.goal.length > GENERAL_IMAGE_LIMITS.maxGoalCharacters || source === null || maskCount > 1 || ids.has(PREVIOUS_CANDIDATE_ID) || ids.has(GENERAL_IMAGE_CURRENT_ASSET_ID) || ids.size !== nextInput.assets.length || nextInput.assets.length > GENERAL_IMAGE_LIMITS.maxAssets - 1 || totalPixels + (source?.width ?? 0) * (source?.height ?? 0) > GENERAL_IMAGE_LIMITS.maxTotalPixels || nextInput.assets.some((asset) => !isValidAsset(asset)) || (mask !== null && (mask.width !== source.width || mask.height !== source.height)) || nextInput.binding === null || !Number.isSafeInteger(nextInput.maxImageCostMicros) || nextInput.maxImageCostMicros < 0 || nextInput.maxImageCostMicros > 100_000_000 || !Number.isSafeInteger(nextInput.maxModelCostMicros) || nextInput.maxModelCostMicros < 0 || nextInput.maxModelCostMicros > 100_000_000) {
         set({ phase: 'failed', error: 'The submitted task has invalid assets, source binding, or limits.' }); return;
       }
       const startEpoch = ++epoch; const startAbort = new AbortController();
@@ -1625,7 +1700,9 @@ export function createGeneralImageTaskController(
         if (!retired) { set({ phase: 'failed', error: 'The previous worker task could not be retired. Pair again before starting a new task.', notice: { kind: 'retirement-failed', text: 'The previous worker task could not be retired.' } }); return; }
       const selectedReferenceCapability = await ordinaryGeneralImageSelectedReferenceCapability(worker, nextInput.selectedMethods ?? [], startAbort.signal);
       if (disposed || transition !== starting || epoch !== startEpoch || startAbort.signal.aborted) return;
-      methods = new GeneralImageMethods(makeTaskId, selectedReferenceCapability); pendingMethod = null; progress.clear(); candidateFamilies.clear(); manualMethodReview = false;
+      const selectedSupportSetCapability = nextInput.assets.some(asset => asset.role === 'reference') ? undefined : await ordinaryGeneralImageSelectedSupportSetCapability(worker, nextInput.selectedMethods ?? [], startAbort.signal);
+      if (disposed || transition !== starting || epoch !== startEpoch || startAbort.signal.aborted) return;
+      methods = new GeneralImageMethods(makeTaskId, selectedReferenceCapability, selectedSupportSetCapability); pendingMethod = null; progress.clear(); candidateFamilies.clear(); manualMethodReview = false;
       if (!verifyProjectMethodEvidence(nextInput.selectedMethodEvidence ?? []) || !(await methods.addSelected(nextInput.selectedMethods ?? [], nextInput.selectedMethodEvidence ?? [], nextInput.selectedMethodLearning ?? []))) { set({ phase: 'failed', error: 'A selected project method is invalid.' }); return; }
       if (disposed || transition !== starting || epoch !== startEpoch || startAbort.signal.aborted) return;
       input = Object.freeze({
@@ -1640,7 +1717,7 @@ export function createGeneralImageTaskController(
       if (disposed || transition !== starting || epoch !== startEpoch || startAbort.signal.aborted) return;
       if (compositionCleanupUncertain) { set({ phase: 'failed', error: 'An editable composition could not be released. Reopen the editor before starting another task.' }); return; }
       planRequired = nextInput.requireInitialPlan === true && !repairContext;
-      candidateSequence = 0; lastCandidate = null; lastProgram = ''; repairBrief = null; transientNote = null; candidatePrograms.clear(); candidateLedgerShapes.clear(); modelRejectedCandidates.clear(); releaseStagedCompositions(); candidateRegions.clear(); regionState = releaseGeneralImageTaskRegions(); regionPreviews = []; lastQuestion = ''; planAdmitted = !!repairContext; placeholderRequirement = !repairContext; userDirections = []; pendingDirection = null; plannerDeliveredRevision = 0; plannerFeedbackDirections = []; status = null; pairedStatus = null;
+      candidateSequence = 0; lastCandidate = null; lastProgram = ''; repairBrief = null; transientNote = null; workingInputs.reset(); candidatePrograms.clear(); candidateLedgerShapes.clear(); modelRejectedCandidates.clear(); releaseStagedCompositions(); candidateRegions.clear(); regionState = releaseGeneralImageTaskRegions(); regionPreviews = []; lastQuestion = ''; planAdmitted = !!repairContext; placeholderRequirement = !repairContext; userDirections = []; pendingDirection = null; plannerDeliveredRevision = 0; plannerFeedbackDirections = []; status = null; pairedStatus = null;
       assignmentAllowance = input.maxImageCostMicros; assignmentReserved = 0; imageServiceBlocked = null; modelAllowance = input.maxModelCostMicros; modelReserved = 0; taskModelReserved = 0; repairModelCalls = 0; expertModelCalls = 0; routingReason = methods.hasSelected() ? 'routine' : 'method-development'; pairedRoutingFingerprint = null; modelReceiptInvalid = false; taskImageCeilings = 0; taskImageCalls = 0; assignmentTasks = 1; publicationUncertain = false; currentSourceKey = input.sourceKey; transition = null;
       view = { ...createInitialView(), methods: methods.views(), pace: view.pace, taskId: makeTaskId(), assignmentId: makeTaskId(), step: 1, source: input.assets.find(asset => asset.role === 'source') ?? null, goal: input.goal, requirements: Object.freeze(repairContext ? repairContext.visualRequirements.map(({ id, text }) => Object.freeze({ id, text, status: 'open' as const, step: null, basis: null, proof: { kind: 'visual' as const } })) : [defaultRequirement(input.goal)]), imageCostMicros: 0, modelAllowanceMicros: modelAllowance }; emit();
       deadline = now() + GENERAL_IMAGE_LIMITS.taskTimeoutMs;
@@ -1806,7 +1883,7 @@ export function createGeneralImageTaskController(
         assignmentTasks += 1; input = Object.freeze({ ...input, assets: Object.freeze(input.assets.map(asset => asset.role === 'source' ? detachAsset(capture.asset) : asset)), binding: capture.binding, sourceKey: capture.sourceKey, maxImageCostMicros: remainder, maxModelCostMicros: modelRemainder });
         currentSourceKey = capture.sourceKey;
         if (direction !== null && direction.trim().length > 0) userDirections = Object.freeze([...userDirections, direction.trim()].slice(-GENERAL_IMAGE_LIMITS.maxHistory));
-        candidateSequence = 0; lastCandidate = null; repairBrief = null; transientNote = null; candidatePrograms.clear(); candidateLedgerShapes.clear(); modelRejectedCandidates.clear(); releaseStagedCompositions(); candidateRegions.clear(); regionState = releaseGeneralImageTaskRegions(); regionPreviews = []; lastQuestion = ''; planAdmitted = view.requirements.some(requirement => requirement.proof !== undefined); planRequired = false; pendingDirection = null; plannerDeliveredRevision = 0; plannerFeedbackDirections = []; routingReason = 'routine'; taskModelReserved = 0; repairModelCalls = 0; expertModelCalls = 0; taskImageCeilings = 0; taskImageCalls = 0; status = null; deadline = now() + GENERAL_IMAGE_LIMITS.taskTimeoutMs;
+        candidateSequence = 0; lastCandidate = null; repairBrief = null; transientNote = null; workingInputs.reset(); candidatePrograms.clear(); candidateLedgerShapes.clear(); modelRejectedCandidates.clear(); releaseStagedCompositions(); candidateRegions.clear(); regionState = releaseGeneralImageTaskRegions(); regionPreviews = []; lastQuestion = ''; planAdmitted = view.requirements.some(requirement => requirement.proof !== undefined); planRequired = false; pendingDirection = null; plannerDeliveredRevision = 0; plannerFeedbackDirections = []; routingReason = 'routine'; taskModelReserved = 0; repairModelCalls = 0; expertModelCalls = 0; taskImageCeilings = 0; taskImageCalls = 0; status = null; deadline = now() + GENERAL_IMAGE_LIMITS.taskTimeoutMs;
         const reopen = Object.freeze(view.requirements.map(requirement => (requirement.proof !== undefined && requirement.proof.kind !== 'visual') || requirement.status === 'declined' || (continuityChanged && ['met', 'kept'].includes(requirement.status)) ? Object.freeze({ ...requirement, status: 'open' as const, step: null, basis: null }) : requirement));
         transition = null;
         view = { ...createInitialView(), methods: methods.views(), taskId: makeTaskId(), assignmentId: view.assignmentId, step: assignmentTasks, goal: view.goal, requirements: reopen, steps: view.steps, tasks: view.tasks, source: capture.asset, imageCostMicros: assignmentReserved, modelCostMicros: modelReserved, modelAllowanceMicros: modelAllowance, modelReceipts: view.modelReceipts, pace: continuationPace, startedAt: now(), deadlineAt: deadline, canContinue: false }; emit();
@@ -1816,10 +1893,10 @@ export function createGeneralImageTaskController(
     stop() {
       if (disposed || (view.taskId === null && transition === null)) return;
       if (pendingMethod) { methods.finish(pendingMethod.invocationId, 'unreviewed'); pendingMethod = null; syncMethods(); }
-      epoch += 1; releaseHeld(); abort?.abort(); transition?.abort.abort(); abortWorker(); releaseStagedCompositions(); candidateRegions.clear(); regionState = releaseGeneralImageTaskRegions(); regionPreviews = []; running = false; endDeadline();
+      workingInputs.reset(); epoch += 1; releaseHeld(); abort?.abort(); transition?.abort.abort(); abortWorker(); releaseStagedCompositions(); candidateRegions.clear(); regionState = releaseGeneralImageTaskRegions(); regionPreviews = []; running = false; endDeadline();
       set({ phase: 'stopped', requirements: Object.freeze(view.requirements.map(requirement => requirement.proof && requirement.proof.kind !== 'visual' ? { ...requirement, status: 'open' as const, step: null, basis: null } : requirement)), question: null, activeRequirementIds: [], canContinue: !publicationUncertain && assignmentTasks < GENERAL_IMAGE_LIMITS.maxAssignmentTasks }); journal('failure', 'The task was stopped.', undefined, undefined, 'stop');
       recordTask('stopped');
     },
-    dispose() { if (disposed) return; disposed = true; epoch += 1; releaseHeld(); abort?.abort(); transition?.abort.abort(); abortWorker(); releaseStagedCompositions(); candidateRegions.clear(); regionState = releaseGeneralImageTaskRegions(); regionPreviews = []; endDeadline(); listeners.clear(); },
+    dispose() { if (disposed) return; disposed = true; workingInputs.reset(); epoch += 1; releaseHeld(); abort?.abort(); transition?.abort.abort(); abortWorker(); releaseStagedCompositions(); candidateRegions.clear(); regionState = releaseGeneralImageTaskRegions(); regionPreviews = []; endDeadline(); listeners.clear(); },
   };
 }

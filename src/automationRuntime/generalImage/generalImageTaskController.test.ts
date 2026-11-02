@@ -446,7 +446,7 @@ describe('general image task controller', () => {
 
   it('chains a revised image-service candidate into the next local experiment without replacing the original source', async () => {
     const { controller, worker, source } = fixture();
-    vi.mocked(worker.status).mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'openai', model: 'test-model', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: { executionRevision: 'fixture-image-v1', provider: 'image-test', model: 'image-model', maxCostMicrosPerCall: 10 } });
+    vi.mocked(worker.status).mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'openai', model: 'test-model', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, generativeReview: { version: 'general-image-generative-review-v1', executionRevision: 'direct-expert-generative-review-v1', ready: true }, imageService: { executionRevision: 'fixture-image-v1', provider: 'image-test', model: 'image-model', maxCostMicrosPerCall: 10 } });
     vi.mocked(worker.propose)
       .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'image-edit', prompt: 'Repair the logo area.', sourceAssetId: 'source', maskAssetId: null, explanation: 'Use the admitted image service.' }))
       .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'critique', verdict: 'revise', summary: 'Use the service result as a basis for a local repair.', issues: [] }))
@@ -456,6 +456,7 @@ describe('general image task controller', () => {
     vi.mocked(worker.experiment).mockResolvedValue({ kind: 'candidate', pixels: pixels([70, 80, 90, 255]), report: { summary: 'Local repair.', measurements: {} } });
 
     await controller.start({ ...input(source), sharePreviews: true, maxImageCostMicros: 10 , maxModelCostMicros: 5_000_000});
+    expect(vi.mocked(worker.propose).mock.calls.filter(([request]) => request.role === 'critic').map(([request]) => request.routing)).toEqual([{ route: 'expert-critic', reason: 'generative-review' }, { route: 'critic', reason: 'critic' }]);
     const experiment = vi.mocked(worker.experiment).mock.calls[0]![0];
     expect(vi.mocked(worker.propose).mock.calls[0]![0].imageService).toEqual({ provider: 'image-test', model: 'image-model', maxCostMicrosPerCall: 10, executionRevision: 'fixture-image-v1' });
     expect(vi.mocked(worker.imageEdit).mock.calls[0]![0].imageService).toEqual({ provider: 'image-test', model: 'image-model', maxCostMicrosPerCall: 10, executionRevision: 'fixture-image-v1' });
