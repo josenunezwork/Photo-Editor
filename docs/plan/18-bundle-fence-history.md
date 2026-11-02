@@ -1058,3 +1058,63 @@ implementation's measured feature-byte decision, not separate owner approval of
 a numeric limit or evidence of faster loading. Exact-limit and one-byte-over
 tests enforce it. Entry, boot, install-precache, standalone/hosted Agent,
 non-Agent, source-shape, privacy and WASM ceilings remain unchanged.
+
+
+## 15. Reachable collection and prepared-method workflows — 2026-11-02
+
+The owner-authorized expanded implementation adds reachable collection intake, sample
+selection, retained review, checked delivery, fixed references, method learning and
+prepared-method controls. Their browser contracts and exact validation remain in the
+existing first-use Agent family. Native inference, weights, provider credentials and
+Node transports remain outside that browser graph.
+
+Matched measurements use Node **24.20.0** and zlib **1.3.2.1-motley-42c2f19**, with the
+same dependencies and checker. The qualified baseline is
+`6bf3cdd66eaa9ca1dac8a4585ffd410313bd42b4`; the retained current artifact is
+`38f234428`. The source-path correction at `7007cbedf` removes a separate standalone
+leak; it changes no Agentic source routing. Exact gzip bytes across all five totals are:
+
+| Charged set | Matched baseline | Current artifact | Delta |
+|---|---:|---:|---:|
+| Entry | 271,550 | 271,723 | +173 |
+| Boot | 635,042 | 637,374 | +2,332 |
+| Install precache | 1,439,908 | 1,442,363 | +2,455 |
+| Agent family | 839,291 | 957,184 | +117,893 |
+| Non-Agent on-demand | 496,621 | 496,693 | +72 |
+
+The same eleven Agent chunks contain **665 → 815** unique sources. The image-task
+chunk grows from **86,886 to 204,727 bytes**, an increment of **117,841 bytes**:
+**99.956%** of the family's growth. Its source count grows from 56 to 206. The 150
+new sources implement the reachable collection and method workflows above. The remaining
+52 aggregate bytes are changes in the other Agent chunks and emitted references.
+The complete measurements and source comparison are retained in
+`/private/tmp/gia-agentic-budget-baseline-20261102/measurement.json`,
+`current-measurement.json` and `current-image-task-comparison.json`.
+
+The standalone artifact initially measured **739.79 kB** against its unchanged 735 kB
+Agent fence. Source inspection found unavailable General Image dependencies crossing the
+source-opener boundary. Removing that actual leak lowers the standalone family to
+**722.06 kB**. That correction precedes this Agentic decision; a leak is not priced as
+feature cost. Independent source and emitted-graph review found no analogous dormant
+Agentic graph to remove from the measured family.
+
+Further splitting this already charged optional graph changes when chunks are fetched but
+cannot reduce its aggregate. No credible small deduplication recovers the approximately
+117 kB increment, and deleting collection behavior or its validation would discard the
+requested implementation. Relocating roots or exempting a feature family would hide its
+cost rather than remove it. Broader optimization requires a separately measured change.
+
+Root assigns **960,000 bytes (960 kB)** to the Agentic Agent-family ceiling within the
+authorized implementation. The prior **841,000-byte** fence correctly rejects the current
+artifact's **116,184-byte** overage. The new finite limit leaves **2,816 bytes** at the
+matched snapshot, reserved for emitted-reference and compression variation rather than
+future feature work. This is a root implementation policy decision, not separate owner
+approval of a numeric limit and not a performance improvement.
+
+Every root and every other ceiling remains unchanged: entry **340 kB**, boot **700 kB**,
+install precache **1460 kB**, standalone/hosted Agent **735 kB**, standalone/hosted
+non-Agent **510 kB**, and Agentic non-Agent **511 kB**. WASM limits, artifact-mode
+classification, routing, precache, privacy, source-shape and authority guards remain
+binding. Exact-limit and one-byte-over tests enforce the new Agentic boundary. The
+retained-artifact checker result proves this bounded policy check; the combined final
+source and release gate remain separate qualification evidence.
