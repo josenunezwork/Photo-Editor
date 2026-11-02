@@ -11,6 +11,7 @@ import numpy as np
 REVISION = "patch-gain-luminance-v1"
 MAX_EDGE = 1024
 MAX_SAMPLES = 65536
+MAX_EDIT_PIXELS = 262144
 _LUMA = np.array([0.2126, 0.7152, 0.0722], dtype=np.float64)
 
 
@@ -76,8 +77,9 @@ def recolor_preserving_luminance(
     _mask(edit_mask, source_rgb.shape[:2], 'edit_mask')
     _mask(source_sample_mask, source_rgb.shape[:2], 'source_sample_mask')
     _mask(reference_sample_mask, reference_rgb.shape[:2], 'reference_sample_mask')
-    if not np.any(edit_mask) or np.any(source_sample_mask & ~edit_mask):
-        raise ValueError("source samples must lie inside nonempty edit support")
+    edited_pixels = int(np.count_nonzero(edit_mask))
+    if not 1 <= edited_pixels <= MAX_EDIT_PIXELS or np.any(source_sample_mask & ~edit_mask):
+        raise ValueError("source samples must lie inside edit support of 1..262144 pixels")
     if isinstance(strength, (bool, np.bool_)) or not isinstance(strength, (int, float, np.floating)) or not np.isfinite(strength) or not 0 <= strength <= 1:
         raise ValueError("strength must be finite and between zero and one")
     source_chroma = _sample(source_rgb, source_sample_mask)
@@ -108,7 +110,7 @@ def recolor_preserving_luminance(
     return {
         'revision': REVISION,
         'rgb': output,
-        'editedPixels': int(np.count_nonzero(edit_mask)),
+        'editedPixels': edited_pixels,
         'sourceSamplePixels': int(np.count_nonzero(source_sample_mask)),
         'referenceSamplePixels': int(np.count_nonzero(reference_sample_mask)),
         'channelGains': gains.tolist(),
