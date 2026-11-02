@@ -1210,3 +1210,44 @@ evidence lives in
 The original failed gate stays recorded. Checker-only policy changes can be
 verified against those same bytes without rebuilding. Source qualification and
 real provider/tool-chain efficacy remain separate evidence.
+
+## 18. Accepted working-image regions and ordinary review capacity — 2026-11-02
+
+The reachable ordinary task path can localize a newly generated object in an
+actually accepted CURRENT raster with the existing fixed SAM worker, then edit
+that region in isolated Python while retaining original protection and actual
+parent evidence. It reuses the existing region quota owner and execution/review
+boundaries. The combined slice also separates ordinary inspection allowance from
+legacy wire/evidence limits and lets expert review share the existing total-call
+budget. These are usable task behaviors, not dormant infrastructure or a new panel.
+
+The single matched agentic build at frozen `d31252831` uses Node24.20.0 and zlib
+`1.3.2.1-motley-42c2f19`. Build, privacy and the complete unchanged checker pass.
+The baseline is retained `3b9878757`, with the same runtime and dependencies.
+
+| Charged set | Prior retained artifact | Final artifact | Delta |
+|---|---:|---:|---:|
+| Entry | 271,763 | 271,761 | -2 |
+| Boot | 637,409 | 637,425 | +16 |
+| Install precache | 1,443,309 | 1,443,336 | +27 |
+| Agent family | 1,002,822 | 1,004,864 | +2,042 |
+| Non-Agent on-demand | 496,758 | 496,723 | -35 |
+
+The verifier escalated the 2,042-byte Agent increase because it exceeds the
+2,000-byte lane threshold. Root explicitly accepts that measured cost under the
+unchanged 1,005,000-byte allowance, with only 136 bytes remaining. This decision
+prices the present reachable capability and its preservation/currentness checks;
+it does not reserve future feature growth. Most private validation remains Node
+code, and shared input/region helpers avoid a duplicate registry. All sixteen
+changed browser modules remain in the existing first-use image-task chunk.
+Startup remains 45 chunks with identical source inventory; the small other-set
+differences are measurements, not individually attributed causal byte claims.
+
+No ceiling, root, privacy, shape, static-boundary, routing, WASM or authority guard
+changes. No speed improvement or fit under another compressor is asserted. The
+350-file canonical artifact inventory is
+`67f998280d33472116e5734dbe6ded0f0538d22da1ee6eefa8606bb984be110e`;
+commands, runtime, source hashes and measurements are retained under
+`/private/tmp/gia-current-region-qualification-20261102/`. Focused source and
+artifact qualification remain separate from actual SAM/provider chaining and
+visual success.

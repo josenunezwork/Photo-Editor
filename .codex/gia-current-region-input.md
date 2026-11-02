@@ -121,3 +121,27 @@ observations and goal-based review already express that defect; no additional
 quality category or permission-widening mechanism is added. A mask's source
 identity and byte preservation do not prove its semantic correctness. Repairs
 outside immutable P require a fresh task scope, never a reinterpreted region.
+
+## Focused qualification
+
+Frozen `d31252831` (executable `a73a72876`, documentation-only difference)
+passes 236 selected cases across 22 files, both typechecks, scoped lint and docs.
+Forty-nine unrelated method/finite cases were intentionally unselected. Owner
+runs and independent actual-registry/controller reproductions remain separate
+evidence, not counts added to that combined selection.
+
+Exactly one agentic build passes privacy and the complete unchanged checker.
+Agent gzip is 1,004,864 bytes under 1,005,000, leaving 136 bytes. The 2,042-byte
+increase exceeds the 2,000-byte lane escalation threshold and was referred to
+root before landing. Root accepts this measured cost for reachable working-image
+localization, checked editing and bounded review continuity; no cap, root or
+guard changes. Sixteen changed browser modules remain first-use, and startup's
+45 chunks have identical source inventory. This is no loading-speed claim or
+budget for further work. Details are recorded in bundle fence history section 18.
+
+Evidence: `/private/tmp/gia-current-region-qualification-20261102/receipt.md`
+and `verification-manifest.json`. The 350-file canonical artifact inventory is
+`67f998280d33472116e5734dbe6ded0f0538d22da1ee6eefa8606bb984be110e`.
+No broad suite, browser, native inference or provider call ran in qualification.
+Practical tool choice, actual SAM localization and live image quality remain
+separate obligations.

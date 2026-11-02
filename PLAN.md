@@ -1064,4 +1064,13 @@ inspections left no detail request for the local final. The
 captures eight requests for new tasks and lets ordinary expert reviews share
 the existing 24 total calls with full financial admission. Wire hints and retained
 evidence bounds remain unchanged, as do separate finite and per-version limits.
-Meaningful focused checks pass; combined artifact qualification is pending.
+Frozen `d31252831` (production `a73a72876`) passes 236 selected cases across
+22 files, both typechecks, scoped lint and docs. Forty-nine unrelated cases were
+intentionally unselected; owner checks and independent reproductions remain
+separate evidence. One agentic build passes privacy and the full unchanged
+checker at 1,004,864 Agent gzip bytes, leaving 136 bytes. Root accepts the measured
+2,042-byte increase after the lane's escalation; no cap, root or guard changes.
+Startup remains 45 chunks with identical source inventory. Evidence is retained
+at `/private/tmp/gia-current-region-qualification-20261102/`. No broad/browser
+suite, actual SAM inference or provider call ran in that qualification; fresh
+practical chaining evidence remains pending.
