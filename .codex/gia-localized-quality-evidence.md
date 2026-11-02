@@ -149,6 +149,17 @@ Root owns this spec and integration; the implementation owns only the shared
 validator, worker guidance and their focused tests. A matched build is required
 before publication because the Agent artifact has less than 1 KiB headroom.
 
+Executable revision `b896e900d` passed 67 focused cases across the changed
+protocol/model files and shared browser-client/host response paths, application
+and scripts typechecks, scoped lint and docs checks. Independent source review
+and an actual-function probe confirmed the decimal case passes, the narrow-crop
+and union cases fail, strict source bounds hold, and the reported box is unchanged.
+One agentic build passed privacy, shape and bundle checks on its retained 350-file
+artifact: Agent gzip 998,976 bytes under the unchanged 1,000,000 cap. Evidence lives
+at `/private/tmp/gia-quality-grid-qualification-20261102/`. These checks establish
+prospective validation behavior, not improved live critic accuracy; no historical
+response was reclassified and no provider or browser test ran for this amendment.
+
 Focused tests cover digest substitution/order, crop/scaling bounds, missing versus
 null sheet extents, duplicate IDs, wrong task/intent/candidate, unsupported preview
 claims, localized boxes outside admitted crops, sheet promotion, inherited defect

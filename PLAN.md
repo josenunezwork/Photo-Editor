@@ -924,8 +924,8 @@ spending is claimed by this documentation update.
 
 ### Autonomous Harness and Salsbury Redo — 2026-11-02
 
-Status note: implementation through `365ef5778` was published to main. The next
-parent-evidence and response-diagnostic slice is locally qualified below; the
+Status note: implementation through `35bac0a0f`, including the qualified
+parent-evidence and response-diagnostic slice below, was published to main. The
 72-image refined edition remains a separate active delivery.
 
 The preceding eight-hour implementation phase was subsequently qualified and
@@ -980,3 +980,15 @@ fixture correction at `19d7a4b11`; six existing generative-review guard cases al
 passed. No broad suite or browser run was repeated. The Agent artifact is 999,034
 gzip bytes under the unchanged 1,000,000 allowance. These checks do not establish
 general live critic accuracy or completed image delivery.
+
+The subsequent diagnostic crop-coordinate amendment at `b896e900d` defines a
+1e-9 normalized endpoint comparison while preserving strict source bounds,
+unchanged reported boxes and every-cited-view containment. Both shared consumers
+receive the same update; older peers may still refuse numerical edge cases.
+Historical refused responses remain unchanged. All 67 focused cases, typechecks,
+scoped lint and docs checks passed. One matched agentic build passed privacy and
+bundle checks with Agent gzip 998,976 bytes; independent source review found no
+material issue. Evidence is retained at
+`/private/tmp/gia-quality-grid-qualification-20261102/`. This is focused
+qualification under the owner's instruction; no broad/browser suite or live
+critic-accuracy improvement is claimed.

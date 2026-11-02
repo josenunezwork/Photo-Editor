@@ -50,6 +50,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - The optional agentic build can use a paired local SAM 2.1 worker to preview point- or rectangle-prompted object masks and apply an ordinary selection with Undo. Inference runs on the Mac GPU; the existing offline selection model remains available.
 
 ### Fixed
+- Localized review boxes use a defined decimal precision for crop-edge comparisons, avoiding rejection from tiny coordinate-rounding differences while retaining actual coverage requirements.
 - A continued edit whose required starting-image evidence cannot be verified remains unreviewed instead of receiving an automatic review without that context.
 - Neutral and intentional preservation observations are no longer automatically copied into blocking QA issues.
 - Localized QA notes no longer force a failed result when the actual requirements are satisfied. Required uncertainty and demonstrated unmet requirements still block acceptance.
