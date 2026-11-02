@@ -1736,15 +1736,16 @@ export function createGeneralImageTaskController(
       }
       const candidate = addCandidate(result, source, candidateMask, claimed, undefined, undefined, repairSelection ? { baseline: repairSelection.input.pixels, mask: repairSelection.footprint } : undefined);
       if (candidate === null) { recordAttempt(attemptKind, 'invalid', claimed, null, 'The candidate dimensions or bytes were invalid.'); journal('failure', 'The worker returned malformed candidate pixels.'); feedback = 'Candidate bytes or dimensions invalid.'; continue; }
+      let continuationAssociated = false;
       const contextForOutput = workingContext();
       if (contextForOutput && pendingMethod === null && result.workingOutput && (parseGeneralImageWorkingInputCapability(status?.workingInput)?.ready === true || isGeneralImageWorkerFeatureReady(status, 'native-adjustment') || isGeneralImageWorkerFeatureReady(status, 'repair-input'))) {
         const heldTask = view.taskId; const heldIntent = view.intentRevision; const heldMask = mask;
         const resourceCurrent = () => input !== null && view.taskId === heldTask && view.intentRevision === heldIntent && maskAsset(input.assets) === heldMask && (targetRegion === null || regionState.resources.get(targetRegion.id) === targetRegion);
-        const retainedOutput = await workingInputs.retain(candidate, result.workingOutput, contextForOutput, () => live(runEpoch) && requestRevision === view.intentRevision && pendingDirection === null, repairSelection ? repairSelection.heldFootprint : targetRegion === null ? { kind: 'original-permission', permission: mask, isCurrent: resourceCurrent } : { kind: 'region-resource', region: targetRegion, permission: mask, isCurrent: resourceCurrent });
+        const retainedOutput = await workingInputs.retain(candidate, result.workingOutput, contextForOutput, () => live(runEpoch) && requestRevision === view.intentRevision && pendingDirection === null, repairSelection ? repairSelection.heldFootprint : targetRegion === null ? { kind: 'original-permission', permission: mask, isCurrent: resourceCurrent } : { kind: 'region-resource', region: targetRegion, permission: mask, isCurrent: resourceCurrent }).catch((error: unknown) => { if (continuationParent) return false; throw error; });
         if (!live(runEpoch)) return;
         if (requestRevision !== view.intentRevision || pendingDirection !== null) { feedback = WORKING_COPY.stale; continue; }
         const proof = retainedOutput ? workingInputs.reviewBinding(candidate, contextForOutput) : undefined;
-        if (continuationParent && proof && attemptKind === 'image-edit' && parseGeneralImageWorkingOutputProof(result.workingOutput)?.kind === 'image-service') continuationReviews.bindChild(continuationParent, candidate, proof);
+        if (continuationParent && proof && attemptKind === 'image-edit' && parseGeneralImageWorkingOutputProof(result.workingOutput)?.kind === 'image-service') continuationAssociated = continuationReviews.bindChild(continuationParent, candidate, proof);
       }
       continuationReviews.discardPending();
       if (pendingMethod) { const trial = pendingMethod; const trialMethods = methods; await trialMethods.attach(trial.invocationId, candidate.id, candidate.pixels, claimed); if (!live(runEpoch) || trialMethods !== methods || pendingMethod !== trial) { trialMethods.finish(trial.invocationId, 'unreviewed'); if (pendingMethod === trial) { pendingMethod = null; syncMethods(); } return; } if (requestRevision !== view.intentRevision) { trialMethods.finish(trial.invocationId, 'unreviewed'); pendingMethod = null; syncMethods(); feedback = 'Direction changed. Re-plan before dispatching work.'; continue; } syncMethods(); }
@@ -1753,6 +1754,11 @@ export function createGeneralImageTaskController(
       candidateLedgerShapes.set(candidate.id, candidateShape);
       lastCandidate = candidate;
       setBrief(result.report.summary, 'result', requestRevision);
+      if (continuationParent && !continuationAssociated) {
+        const unreviewed = updateCandidate(candidate, 'unreviewed', CONTINUATION_COPY.reviewUnavailable, []);
+        recordAttempt(attemptKind, 'candidate', claimed, unreviewed, CONTINUATION_COPY.reviewUnavailable);
+        running = false; set({ phase: 'partial', summary: CONTINUATION_COPY.reviewUnavailable, question: null }); recordTask('partial'); return;
+      }
       if (candidate.hardChecks === 'failed') { if (pendingMethod) { methods.finish(pendingMethod.invocationId, 'failed-here', { reason: 'hard-check-failed', summary: candidate.reviewSummary }); pendingMethod = null; syncMethods(); } routingReason = 'execution-failure'; recordAttempt(attemptKind, 'candidate', claimed, candidate, candidate.reviewSummary); setBrief(candidate.reviewSummary, 'result', requestRevision); feedback = ''; continue; }
       if (candidate.measurement.changedPixels === 0) {
         if (rejectLocalCandidate(candidate, requestRevision, false, undefined, attemptKind, claimed)) return;

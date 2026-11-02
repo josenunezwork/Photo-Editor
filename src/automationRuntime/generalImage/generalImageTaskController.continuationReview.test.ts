@@ -6,8 +6,10 @@ import { digestGeneralImageWorkingScope } from '@/lib/automation/generalImage/wo
 import { GENERAL_IMAGE_CONTINUATION_REVIEW_SCHEMA } from '@/lib/automation/generalImage/continuationReviewTypes';
 import { GENERAL_IMAGE_REPAIR_INPUT_SCHEMA } from '@/lib/automation/generalImage/repairInputTypes';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
-import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageModelRequest, type GeneralImagePixels, type GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
+import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageCanvasPort, type GeneralImageModelRequest, type GeneralImagePixels, type GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
 import type { GeneralImageWorkingOutputProof } from '@/lib/automation/generalImage/workingInputTypes';
+import { GeneralImageWorkingInputs } from './generalImageWorkingInput';
+import { GENERAL_IMAGE_CONTINUATION_REVIEW_COPY as COPY } from './generalImageContinuationReviewCopy';
 import { GeneralImageContinuationReviews } from './generalImageContinuationReview';
 import { createGeneralImageTaskController } from './generalImageTaskController';
 const px=(values:number[])=>encodeGeneralImagePixels(3,1,new Uint8Array(values))!;
@@ -47,9 +49,10 @@ async function fixture(kind:'CURRENT'|'REPAIR',options:Readonly<{legacy?:boolean
   activateRepairInput:vi.fn(async request=>({...request,activationId:'repair',candidatePixelDigest:outputs.get(request.outputId)!.candidatePixelDigest,candidatePngDigest:outputs.get(request.outputId)!.candidatePngDigest,expiresAt:Date.now()+60000})),
   imageEdit:vi.fn<GeneralImageWorkerPort['imageEdit']>(async()=>({pixels:second,workingOutput:await output(second,'image-service'),summary:'Follow-up',measurements:{},chargedMicros:10,costStatus:'reported'})),cancel:vi.fn(async()=>undefined),
  };
- const controller=createGeneralImageTaskController(worker,{capture:vi.fn(),publish:vi.fn()},{createTaskId:()=> 'task'});
+ const canvas={capture:vi.fn(),publish:vi.fn<GeneralImageCanvasPort['publish']>(async value=>({status:'published',historyEntryId:'history',layerId:'layer',form:'overlay',binding:value.binding,sourceKey:null}))};
+ const controller=createGeneralImageTaskController(worker,canvas,{createTaskId:()=> 'task'});
  const start=()=>controller.start({goal:'Two changes',assets:[source,mask],binding:{documentId:'doc',revision:1,generation:1},sourceKey:null,sharePreviews:true,maxImageCostMicros:20,maxModelCostMicros:5_000_000});
- const run=async()=>{await start();if(kind==='CURRENT')await controller.proceed();};return {worker,controller,start,run,critics};
+ const run=async()=>{await start();if(kind==='CURRENT')await controller.proceed();};return {worker,canvas,controller,start,run,critics};
 }
 describe('actual input parent retained for child review',()=>{
  it.each(['CURRENT','REPAIR'] as const)('captures exact %s input and keeps it after the child becomes selected',async kind=>{
@@ -67,8 +70,19 @@ describe('actual input parent retained for child review',()=>{
  it('leaves legacy-capability requests unchanged',async()=>{
   const f=await fixture('CURRENT',{legacy:true});await f.run();expect(f.worker.imageEdit).toHaveBeenCalledOnce();expect(f.critics.every(request=>request.continuationReview===undefined)).toBe(true);f.controller.dispose();
  });
- it('does not invent continuation lineage for a service result carrying a Python-kind proof',async()=>{
-  const f=await fixture('CURRENT');const actual=vi.mocked(f.worker.imageEdit).getMockImplementation()!;vi.mocked(f.worker.imageEdit).mockImplementation(async(...args)=>{const value=await actual(...args);return {...value,...(value.workingOutput?{workingOutput:{...value.workingOutput,kind:'python' as const}}:{})};});await f.run();expect(f.critics.at(-1)?.continuationReview).toBeUndefined();f.controller.dispose();
+ it.each(['missing','malformed','mismatched','python'] as const)('keeps a %s child proof unreviewed without automatic original-only fallback or refund',async failure=>{
+  const f=await fixture('CURRENT');const actual=vi.mocked(f.worker.imageEdit).getMockImplementation()!;
+  vi.mocked(f.worker.imageEdit).mockImplementation(async(...args)=>{const value=await actual(...args);const proof=value.workingOutput!;return {...value,workingOutput:failure==='missing'?undefined:failure==='malformed'?{...proof,scopeDigest:'malformed'}:failure==='mismatched'?{...proof,candidatePixelDigest:'f'.repeat(64)}:{...proof,kind:'python' as const}};});
+  await f.run();expect(f.worker.imageEdit).toHaveBeenCalledOnce();expect(f.critics).toHaveLength(1);
+  expect(f.controller.getSnapshot()).toMatchObject({phase:'partial',incumbentCandidateId:'candidate-1',selectedCandidateId:'candidate-2',imageCostMicros:10});
+  expect(f.controller.getSnapshot().candidates.at(-1)).toMatchObject({review:'unreviewed',hardChecks:'passed',pixels:second,reviewSummary:COPY.reviewUnavailable});
+  expect(await f.controller.keep('human')).toMatchObject({status:'published'});expect(f.canvas.publish).toHaveBeenCalledOnce();f.controller.dispose();
+ });
+ it.each(['retain','retain-error','bind'] as const)('stops automatic review when exact child %s fails after paid work',async failure=>{
+  const f=await fixture('REPAIR');
+  const original=GeneralImageWorkingInputs.prototype.retain;
+  const spy=failure==='bind'?vi.spyOn(GeneralImageContinuationReviews.prototype,'bindChild').mockReturnValue(false):vi.spyOn(GeneralImageWorkingInputs.prototype,'retain').mockImplementation(function(this:GeneralImageWorkingInputs,...args){return args[0].id==='candidate-2'?failure==='retain-error'?Promise.reject(new Error('retention unavailable')):Promise.resolve(false):original.apply(this,args);});
+  try{await f.run();expect(f.worker.imageEdit).toHaveBeenCalledOnce();expect(f.critics).toHaveLength(1);expect(f.controller.getSnapshot()).toMatchObject({phase:'partial',imageCostMicros:10});expect(f.controller.getSnapshot().candidates.at(-1)?.review).toBe('unreviewed');}finally{spy.mockRestore();f.controller.dispose();}
  });
  it('keeps a no-preview human review path free of parent-review transmissions',async()=>{
   const worker:GeneralImageWorkerPort={status:vi.fn(async()=>({version:GENERAL_IMAGE_PROTOCOL,workerId:'worker',runtime:'ready' as const,provider:'openai',model:'planner',providerReady:true,modelRouting:GENERAL_IMAGE_TEST_POLICY,imageService:service,continuationReview:{version:GENERAL_IMAGE_CONTINUATION_REVIEW_SCHEMA,ready:true}})),propose:vi.fn(async request=>generalImageTestTurn(request,{kind:'image-edit',sourceAssetId:'source',maskAssetId:'mask',prompt:'Change',explanation:'One-off'})),experiment:vi.fn(),imageEdit:vi.fn(async()=>({pixels:second,summary:'Result',measurements:{},chargedMicros:10,costStatus:'reported' as const})),cancel:vi.fn(async()=>{})};const controller=createGeneralImageTaskController(worker,{capture:vi.fn(),publish:vi.fn()});await controller.start({goal:'Change',assets:[source,mask],binding:{documentId:'doc',revision:1,generation:1},sourceKey:null,sharePreviews:false,maxImageCostMicros:20,maxModelCostMicros:5_000_000});expect(worker.imageEdit).toHaveBeenCalledOnce();expect(vi.mocked(worker.propose).mock.calls.every(([request])=>request.role==='planner'&&request.continuationReview===undefined)).toBe(true);controller.dispose();
