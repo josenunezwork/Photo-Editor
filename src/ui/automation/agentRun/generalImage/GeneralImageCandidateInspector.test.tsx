@@ -6,6 +6,7 @@ import { GeneralImageCandidateInspector, type GeneralImageCandidateInspectorProp
 import { GENERAL_IMAGE_INSPECTOR_COPY as COPY } from './generalImageInspectorCopy';
 import { GENERAL_IMAGE_COMPARE_COPY as COMPARE } from './generalImageCompareCopy';
 import { GENERAL_IMAGE_COPY } from './generalImageCopy';
+import { TooltipProvider } from '@/ui/primitives/Tooltip';
 
 const source = encodeGeneralImagePixels(2, 1, Uint8Array.from([1, 2, 3, 1, 4, 5, 6, 255]))!;
 const candidate = encodeGeneralImagePixels(2, 1, Uint8Array.from([9, 2, 3, 1, 4, 5, 6, 255]))!;
@@ -31,7 +32,7 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 describe('GeneralImageCandidateInspector', () => {
   it('opens only on request, focuses its first control, supports comparison controls and restores focus on Escape', async () => {
     const owned = urls();
-    render(<GeneralImageCandidateInspector {...props} />);
+    render(<GeneralImageCandidateInspector {...props} />, { wrapper: TooltipProvider });
     expect(owned.createObjectURL).not.toHaveBeenCalled();
     const trigger = await open();
     const fit = screen.getByRole('checkbox', { name: COPY.fit });
@@ -53,7 +54,7 @@ describe('GeneralImageCandidateInspector', () => {
 
   it.each(['task', 'intent', 'selection', 'source', 'candidate'] as const)('closes and releases previous pixels when %s changes, without reopening on return', async change => {
     const owned = urls();
-    const view = render(<GeneralImageCandidateInspector {...props} />);
+    const view = render(<GeneralImageCandidateInspector {...props} />, { wrapper: TooltipProvider });
     await open();
     await waitFor(() => expect(owned.createObjectURL).toHaveBeenCalled());
     const next = { ...props, ...(change === 'task' ? { taskId: 'task-b' } : change === 'intent' ? { intentRevision: 2 } : change === 'selection' ? { candidateId: 'candidate-b' } : change === 'source' ? { source: { ...source } } : { candidate: { ...candidate } }) };

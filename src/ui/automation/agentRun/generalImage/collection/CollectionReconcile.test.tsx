@@ -8,9 +8,9 @@ import { COLLECTION_COPY as COPY } from './collectionCopy';
 afterEach(cleanup);
 describe('explicit previous-write reconciliation', () => {
   it.each(['write-intent', 'delivery-uncertain'] as const)('offers a readback action for persisted %s without requesting another output', async deliveryState => {
-    const snapshot = { manifestDigest: 'a'.repeat(64), fence: { projectId: 'project', collectionId: 'collection', generation: 1 }, counts: { total: 1 } } as unknown as GeneralImageCollectionSnapshot;
+    const snapshot = { manifestDigest: 'a'.repeat(64), fence: { projectId: 'project', collectionId: 'collection', generation: 1 }, counts: { total: 1 }, manifest: { visualRequirements: [] } } as unknown as GeneralImageCollectionSnapshot;
     const item = { memberId: 'member', name: 'Photo.png', member: { kind: 'image' }, executionState: 'ready', deliveryState, sourceRequired: false, reason: null };
-    const store = { readPage: vi.fn(async () => [item]) } as unknown as GeneralImageCollectionStorePort;
+    const store = { readReviewPage: vi.fn(async () => [{ item, preview: null }]) } as unknown as GeneralImageCollectionStorePort;
     const reconcile = vi.fn(); const retry = vi.fn(); const download = vi.fn();
     render(<CollectionStoredPage snapshot={snapshot} store={store} busy={false} onInspect={vi.fn()} onDownload={download} onRetry={retry} onReconcile={reconcile} />);
     const button = await screen.findByRole('button', { name: COPY.checkPreviousWrite });

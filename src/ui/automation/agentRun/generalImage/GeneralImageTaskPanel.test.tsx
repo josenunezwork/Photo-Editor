@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageCandidate, type GeneralImagePreview, type GeneralImageTaskController, type GeneralImageTaskView, type GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 import { GeneralImageWorkerUpdateRequiredError } from '@/lib/automation/generalImage/errors';
@@ -129,7 +129,8 @@ describe('GeneralImageTaskPanel', () => {
     const live = liveController(view);
     await pairTask(live.controller);
     expect(screen.getByText(view.summary)).toBeTruthy();
-    expect(screen.getByText(view.error)).toBeTruthy();
+    expect(screen.getByText(RECOVERY_COPY.safeError)).toBeTruthy();
+    expect(screen.queryByText(view.error)).toBeNull();
     expect(screen.getAllByText(rejected.reviewSummary).length).toBe(2);
     fireEvent.click(screen.getByRole('button', { name: RECOVERY_COPY.viewWorking }));
     expect(live.controller.selectCandidate).toHaveBeenCalledWith(accepted.id);
@@ -800,7 +801,9 @@ describe('GeneralImageTaskPanel', () => {
     await act(async () => { task.setView({ ...idle, taskId: 'task-1', phase: 'partial', source, candidates: [inconclusive], selectedCandidateId: inconclusive.id }); });
     const outcome = screen.getByRole('region', { name: COPY.outcome });
     expect(outcome.textContent).toContain(COPY.reviewUnconfirmed);
-    expect(outcome.textContent).toContain(inconclusive.reviewSummary);
+    const status = screen.getByRole('region', { name: RECOVERY_COPY.taskStatus });
+    expect(within(status).getByText(RECOVERY_COPY.candidateCritique)).toBeTruthy();
+    expect(within(status).getByText(inconclusive.reviewSummary)).toBeTruthy();
   });
 
   it('calls a held pending candidate unreviewed and does not announce reviewing', async () => {
@@ -839,15 +842,19 @@ describe('GeneralImageTaskPanel', () => {
     expect(outcome.querySelector('h4')?.className).toContain('sr-only');
   });
 
-  it('keeps each review verdict and summary in Outcome while Review basis retains local evidence', async () => {
+  it('keeps verdicts in Outcome and labeled critiques in Task Status while Review basis retains local evidence', async () => {
     const current = 'Current model summary.';
     const accepted = { ...candidate, review: 'accepted' as const, reviewRevision: 0, reviewSummary: current, metRequirementIds: ['keep'] };
     const task = liveController({ ...idle, taskId: 'task-1', phase: 'ready', source, candidates: [accepted], selectedCandidateId: accepted.id });
     await pairTask(task.controller);
     fireEvent.click(screen.getByText(COPY.reviewBasis));
     const initialOutcome = screen.getByRole('region', { name: COPY.outcome });
-    expect(initialOutcome.textContent).toContain(current);
+    const status = screen.getByRole('region', { name: RECOVERY_COPY.taskStatus });
+    expect(within(status).getByText(RECOVERY_COPY.candidateCritique)).toBeTruthy();
+    expect(within(status).getByText(current)).toBeTruthy();
+    expect(initialOutcome.textContent).not.toContain(current);
     expect(initialOutcome.textContent).toContain(COPY.modelAccepted);
+    expect(initialOutcome.textContent).toContain(COPY.currentRequirements(1));
     const basis = screen.getByText(COPY.reviewBasis).closest('details')!;
     expect(basis.textContent).not.toContain(current);
     expect(basis.textContent).toContain(COPY.hardChecksPassed);
@@ -855,12 +862,15 @@ describe('GeneralImageTaskPanel', () => {
     const queued = { ...accepted, reviewSummary: 'Queued direction summary.' };
     await act(async () => { task.setView({ ...task.controller.getSnapshot(), candidates: [queued], selectedCandidateId: queued.id, pendingDirection: { text: 'Make it smaller.', queuedAt: 1 } }); });
     const outcome = screen.getByRole('region', { name: COPY.outcome });
-    expect(outcome.textContent).toContain(queued.reviewSummary);
-    expect(outcome.textContent).toContain(COPY.modelAccepted);
+    expect(within(status).getByText(queued.reviewSummary)).toBeTruthy();
+    expect(within(status).getByText(COPY.reviewOutdated)).toBeTruthy();
+    expect(outcome.textContent).toContain(COPY.reviewOutdated);
+    expect(outcome.textContent).not.toContain(COPY.modelAccepted);
     expect(outcome.textContent).not.toContain(COPY.currentRequirements(1));
     const narratives: readonly (readonly [GeneralImageCandidate, string])[] = [
       [{ ...accepted, review: 'accepted' as const, reviewRevision: 1, reviewSummary: 'Stale model summary.' }, COPY.reviewOutdated],
       [{ ...accepted, review: 'rejected' as const, reviewRevision: 0, reviewSummary: 'Rejected model summary.' }, COPY.modelRequestedChanges],
+      [{ ...accepted, review: 'revise' as const, reviewRevision: 1, reviewSummary: 'Earlier revision summary.' }, COPY.modelRequestedChanges],
       [{ ...accepted, review: 'pending' as const, reviewRevision: null, reviewSummary: 'Pending model summary.' }, COPY.notYetModelReviewed],
       [{ ...accepted, review: 'unreviewed' as const, reviewRevision: null, reviewSummary: 'Unreviewed model summary.' }, COPY.notReviewed],
     ];
@@ -868,8 +878,12 @@ describe('GeneralImageTaskPanel', () => {
       await act(async () => { task.setView({ ...task.controller.getSnapshot(), candidates: [next], selectedCandidateId: next.id, pendingDirection: null }); });
       const nextOutcome = screen.getByRole('region', { name: COPY.outcome });
       expect(nextOutcome.textContent).toContain(verdict);
-      expect(nextOutcome.textContent).toContain(next.reviewSummary);
-      expect(nextOutcome.textContent!.indexOf(verdict)).toBeLessThan(nextOutcome.textContent!.indexOf(next.reviewSummary));
+      expect(nextOutcome.textContent).not.toContain(next.reviewSummary);
+      const critiques = within(status).getAllByText(next.reviewSummary);
+      expect(critiques.length).toBe(next.review === 'rejected' || next.review === 'revise' ? 2 : 1);
+      expect(within(status).getByText(RECOVERY_COPY.candidateCritique)).toBeTruthy();
+      if (next.review === 'accepted') expect(within(status).getByText(RECOVERY_COPY.earlierDirectionReview)).toBeTruthy();
+      if (next.review === 'revise') expect(within(status).getAllByText(RECOVERY_COPY.earlierDirectionReview)).toHaveLength(2);
       expect(basis.textContent).not.toContain(next.reviewSummary);
     }
   });
@@ -880,7 +894,7 @@ describe('GeneralImageTaskPanel', () => {
     await pairTask(task.controller);
     const outcome = screen.getByRole('region', { name: COPY.outcome });
     expect(outcome.textContent).toContain(COPY.notYetModelReviewed);
-    expect(outcome.textContent).toContain(pending.reviewSummary);
+    expect(within(screen.getByRole('region', { name: RECOVERY_COPY.taskStatus })).getByText(pending.reviewSummary)).toBeTruthy();
   });
 
   it('keeps the live direction draft, caret, IME and focus through a question arrival', async () => {

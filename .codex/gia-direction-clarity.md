@@ -167,3 +167,20 @@ mutation results, screenshots and logs live in primary
 requires a fresh Agentic build/budget/privacy check because Git identity changes compressed
 import hashes. Local landing is recorded separately in qualification.json. No push, deployment,
 live app-provider canary, credential repair, or runtime authority expansion is included.
+
+## Narrative ownership amendment for the implementation campaign
+
+The recovery surface introduced by `gia-implementation-8h.md` supersedes the
+caption ownership above. Outcome owns the selected review verdict, currentness
+qualification and requirement counts. Current Task Status owns a separately labeled
+Selected Candidate Review containing the selected raw critique in every review
+state; rejected review history remains separately labeled. Earlier-direction and
+stale-accepted qualifiers stay attached to their critiques. Review basis retains
+browser hard checks, measurements and native local review without model narrative.
+
+A pending direction invalidates current acceptance in both the Outcome verdict
+and requirement count. Blockers use the safe host explanation; raw worker/provider
+errors do not appear. Panel qualification asserts both accessible regions, the
+selected critique label and text, every verdict, stale qualification, independent
+counts, and unchanged checked working-result selection. This amendment retains
+all review evidence and grants no additional execution or sharing authority.

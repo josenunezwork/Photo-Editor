@@ -33,7 +33,9 @@ describe('collection explicit submission', () => {
   it('accepts census without a saved method and does not capture an execution ticket during intake', async () => {
     mocks.library.mockResolvedValue({ status: 'ready', methods: [], fence: { incarnation: 'project', epoch: 'epoch' } });
     panel();
-    fireEvent.change(screen.getByLabelText(COPY.files), { target: { files: [new File(['source'], 'source.png', { type: 'image/png' })] } });
+    const input = screen.getByLabelText(COPY.files);
+    expect(document.getElementById(input.getAttribute('aria-describedby')!)?.textContent).toBe(COPY.fileMeaning);
+    fireEvent.change(input, { target: { files: [new File(['source'], 'source.png', { type: 'image/png' })] } });
     await waitFor(() => expect(mocks.census).toHaveBeenCalledOnce());
     expect(mocks.ticket).not.toHaveBeenCalled();
     expect(mocks.controller.start).not.toHaveBeenCalled();

@@ -14,7 +14,7 @@ import { CollectionReferenceSetup } from './CollectionReferenceSetup';
 import { CollectionReferenceStatus } from './CollectionReferenceStatus';
 import { isCollectionReferenceMethod, canPrepareCollectionReferenceMethod } from './collectionReferenceUi';
 import { COLLECTION_REFERENCE_COPY as REFERENCE_COPY } from './collectionReferenceCopy';
-import { useEffect, useRef, useState, type ChangeEvent } from 'react';
+import { useEffect, useId, useRef, useState, type ChangeEvent } from 'react';
 import type { GeneralImageCollectionPreparedSelectionSheet } from '@/lib/automation/generalImage/collection/collectionSelectionPrepare';
 import { supportsCollectionDraftHolds } from './collectionDraftHolds';
 import { CollectionSampleOption } from './CollectionSampleOption';
@@ -68,6 +68,7 @@ interface Props {
 
 /** One collection retains browser-only sources and explicit delivery authority through separate checked ports. */
 export function CollectionTask({ initialGoal, initialStatus, initialProjectId, projects, pairingAddress, onClose, inactive = false, methodLibraryRefreshToken = 0, actions, onDevelopMethod, onEditIndividually, collectionHistoryRefreshToken = 0 }: Readonly<Props>) {
+  const fileMeaningId = useId();
   const inactiveRef = useRef(inactive); inactiveRef.current = inactive;
   const [projectId, setProjectId] = useState(initialProjectId ?? '');
   const currentProject = useRef(projectId); currentProject.current = projectId;
@@ -472,7 +473,7 @@ export function CollectionTask({ initialGoal, initialStatus, initialProjectId, p
         <label className="grid gap-1">{COPY.method}<select className="focus-ring min-h-11 rounded border border-control bg-input px-2" value={methodKey} disabled={locked} onChange={event => { if (inactiveRef.current) return; setValues({}); const selected = methods.find(item => `${item.methodId}:${item.contentDigest}` === event.target.value); if (!selected || !isCollectionReferenceMethod(selected)) releaseReference(); setSampleTrial(false); setNumericRepair(false); setMethodKey(event.target.value); }}><option value="">{COPY.noMethod}</option>{compatibleMethods.map(item => <option key={`${item.methodId}:${item.contentDigest}`} disabled={!isCollectionMethodEligible(item, status)} value={`${item.methodId}:${item.contentDigest}`}>{item.definition.name} · {item.version}</option>)}</select></label>
         {projectId && compatibleMethods.length === 0 ? <p className="text-secondary">{COPY.noMethods}</p> : compatibleMethods.length > 0 && !compatibleMethods.some(item => isCollectionMethodEligible(item, status)) ? <p className="text-secondary">{COPY.methodWorkerUnavailable}</p> : null}
         {method ? <CollectionMethodSettings method={method} values={values} disabled={locked} onChange={(name, value) => { if (!inactiveRef.current) setValues(previous => ({ ...previous, [name]: value })); }} /> : null}
-        <label className="grid gap-1">{COPY.files}<input type="file" accept="image/png,image/jpeg,image/webp" multiple disabled={locked || !projectId} onChange={event => void chooseFiles(event)} /><span className="text-secondary">{COPY.fileMeaning}</span></label>
+        <label className="grid gap-1">{COPY.files}<input aria-label={COPY.files} aria-describedby={fileMeaningId} type="file" accept="image/png,image/jpeg,image/webp" multiple disabled={locked || !projectId} onChange={event => void chooseFiles(event)} /><span id={fileMeaningId} className="text-secondary">{COPY.fileMeaning}</span></label>
         {intakeProgress.total ? <CollectionCensus rows={censusRows} checked={intakeProgress.checked} total={intakeProgress.total} /> : null}
         {actions?.openGeneralImageCollectionLearningSource && onDevelopMethod ? <CollectionLearningOption census={census} selected={learning.selected} disabled={inactive || busy || individual.opening || active || !collectionLearningCriteria(goal, criteria) || census.length !== intakeProgress.total} opening={learning.isOpening} onSelect={id => { if (!inactiveRef.current) learning.setSelected(id); }} onDevelop={() => { if (!inactiveRef.current) void learning.develop(); }} onCancel={learning.cancel} /> : null}
         <CollectionReferenceSetup method={method} status={status} preview={referencePreview} disabled={locked} sourceReady={learning.lifecycle.current !== null && census.length > 0 && census.length === intakeProgress.total} onFile={event => void chooseReference(event)} onRemove={() => { if (!inactiveRef.current) releaseReference(); }} />

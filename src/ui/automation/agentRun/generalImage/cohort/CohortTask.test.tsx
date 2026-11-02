@@ -202,7 +202,7 @@ describe('CohortTask', () => {
     fireEvent.click(screen.getByLabelText(COPY.visualSharing));
     fireEvent.click(screen.getByRole('button', { name: COPY.test }));
     await waitFor(() => expect(mocks.controller.start).toHaveBeenCalledTimes(1));
-    const failed = { ...set, items: [{ ...set.items[0], state: 'needs-repair', reason }, { ...set.items[0], itemId: 'item-2', name: 'Second.png', state: 'unresolved', reason: null }] };
+    const failed = { ...set, manifest: { ...set.manifest, items: [...set.manifest.items, { ...set.manifest.items[0], itemId: 'item-2' }] }, items: [{ ...set.items[0], state: 'needs-repair', reason }, { ...set.items[0], itemId: 'item-2', name: 'Second.png', state: 'unresolved', reason: null }] };
     await act(async () => { mocks.setView({ phase: 'running', snapshot: failed, error: null }); });
     expect(screen.queryByText(COPY.freshStart)).toBeNull();
     await act(async () => { mocks.setView({ phase: 'complete', snapshot: failed, error: null }); });
