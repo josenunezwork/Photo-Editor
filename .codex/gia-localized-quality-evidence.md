@@ -1,0 +1,111 @@
+# Localized Quality Evidence
+
+Read `AGENTS.md`, `PLAN.md`, and `.codex/gia-source-comparison-review.md` first.
+Baseline: `3eff59c3a`. Shared contracts own new quality-evidence modules and narrow
+shared types, protocol, client and readiness seams. Separate owners implement the
+provider contract, host capture/retention, and service admission. Commit this
+contract before its readers. Root owns the documentation index and changelog.
+
+## Motivation and boundary
+
+The read-only `/private/tmp/salsbury-redo-20261102/QA-AUDIT-BRIEF.json` calls for
+individual source/result inspection, localized observations, source attribution,
+nonissues, and minimal appropriate intervention. Current source-comparison-v2
+requires useful observations but discards them when projecting canonical critique;
+its reviewScope is a model assertion. This extension binds the actual submitted
+views and retains bounded findings. It adds no critic, model call, inspection,
+image generation, tool, mask, edit permission, token allowance or budget.
+Location and intervention are diagnostic evidence, never executable geometry.
+
+## Negotiation and historical evidence
+
+Keep V13 and historical source-comparison-v2 receipts unchanged and weaker. Add
+optional `WorkerStatus.qualityEvidence: {version:'general-image-localized-quality-v1',ready:boolean}`.
+New clients explicitly request the known feature list through the existing status
+query. Plain status strips the new field, including one supplied by a backend.
+Unknown, duplicate or malformed feature lists do not enable it. A missing
+capability is update-required for this feature, never inferred from V13.
+
+Only a critic request with sharing and the explicit host `qualityEvidence`
+context negotiates the new response. Ordinary planner and unnegotiated critic
+responses retain their existing shapes. Existing sourceComparison-v2 remains the
+single comparison mechanism. Its negotiated additional `localizedEvidence`
+contains the canonical finding result defined below; projection retains it as
+`critique.qualityEvidence`. Provider metadata receives view descriptors and their
+coverage limits, never local execution provenance or new authority.
+
+## Host-bound view context
+
+`GeneralImageQualityReviewContext` has exact required fields: version, taskId,
+intentEpoch, reviewUnitId, sourceSha256, candidateSha256, sourceWidth,
+sourceHeight, detailAvailability, views, viewSetDigest. Hashes are lowercase SHA256;
+IDs use the existing 80-character grammar; dimensions obey existing source limits.
+The host chooses one actual source/candidate review unit. It snapshots identities
+from retained assets and creates the context from the exact submitted previews.
+It checks currentness after every await. Changed source, candidate, intent or
+preview set invalidates the context; no reuse or substitute result is admitted.
+
+Each of at most 17 ordered views has exact fields viewId, previewIndex, assetId,
+role (source/candidate), kind (individual-full/native-detail/sheet-triage), width,
+height, sourceRect, scale (native/downsampled), previewSha256. previewIndex selects
+one actual submitted preview and must be unique. viewId is host assigned and
+unique; assetId and role match the actual preview. previewSha256 hashes the exact
+UTF8 PNG data URL with the fixed preview domain. Dimensions match that preview.
+sourceRect is a source-coordinate integer rectangle for individual views; a full
+view covers the whole source, and a native detail exactly matches the attached
+crop, source dimensions, and native displayed dimensions. A sheet has explicit
+null sourceRect and downsampled scale; it has no individual pixel coverage.
+Native means actual unscaled dimensions, never inferred from a model claim.
+No upsampling is admitted as native detail. detailAvailability is available only
+when a matched source/candidate pair of native views exists, otherwise unavailable.
+The canonical domain-bound viewSetDigest binds the entire context except itself,
+including task/intent/source/candidate and view order. No pixels are persisted by
+this context. Source/candidate native identities remain host/resource facts, not
+proof supplied by model text; service checks its independently known bindings.
+
+Coverage is derived only from these admitted descriptors: matched individual full
+views, native detail availability, sheet triage, and unavailable detail. A sheet or
+downsampled view cannot become native/individual coverage through reviewScope.
+The host and service recheck view digests against actual attached previews.
+
+## Canonical localized findings
+
+`GeneralImageQualityEvidence` has exact version, viewSetDigest, findings. At most
+12 findings are retained, including nonissues; an empty list does not prove quality.
+Each finding has exact requirementId, viewIds (2–4 unique admitted source/candidate
+views), bbox (normalized source x/y/width/height), category, sourceObservation,
+candidateObservation, origin, disposition, severity, confidence,
+suggestedIntervention. Boxes have positive area, finite coordinates in [0,1],
+and remain wholly inside the source and every referenced individual crop.
+Referenced views must include actual source and candidate views. Sheet references
+are triage only: their findings must be uncertain and request more evidence.
+
+Categories are matte-edge/contact/geometry/lighting/texture/duplication/assembly/
+text-logo/composition/other. Observations are nonempty exact strings at most 400
+characters. Origin is introduced/inherited/context-conflict/intentional-or-valid/
+uncertain. Disposition is defect/nonissue/uncertain. Severity is none/minor/major/
+critical and confidence low/medium/high. Intervention is none/local-compositing/
+bounded-image-repair/regenerate/request-evidence. Nonissues have severity none and
+intervention none. Intentional-or-valid must be a nonissue. Inherited is not
+synonymous with nonissue: a source defect explicitly targeted by the actual goal
+can remain a defect. Actual goal and current visual requirement determine the
+judgment. Missing visible support means uncertain; do not fabricate engineering
+requirements or infer unseen product details. Normal shadows, legitimate hardware,
+intentional crop and reflections are not automatic failures.
+
+Request-bound validation checks every finding requirement against current visual
+requirements, every view against the context and every box against available
+coverage. The view-set digest must equal the exact negotiated context. Retain
+validated findings on canonical critique and downstream candidate review data;
+do not discard them during provider projection. A verdict and prose remain model
+judgments. Coverage facts prevent promotion of weak evidence; neither finding nor
+nonissue grants acceptance, mask completeness, source truth, Keep or edit authority.
+
+## Verification
+
+Focused tests cover digest substitution/order, crop/scaling bounds, missing versus
+null sheet extents, duplicate IDs, wrong task/intent/candidate, unsupported preview
+claims, localized boxes outside admitted crops, sheet promotion, inherited defect
+classification, retained nonissues and legacy absence/negotiation. Application and
+scripts typechecks plus changed-file lint are allowed; no full suite, browser,
+provider API, image generation or native execution is required by this slice.
