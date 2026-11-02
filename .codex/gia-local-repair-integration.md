@@ -147,7 +147,8 @@ established by unit checks. Root separately schedules a real composed experiment
 
 ## Status
 
-Implementation is integrated but not yet qualified as a combined artifact.
+Implementation is locally qualified at production `c102ba261`, with checker
+policy `2fa020110`; publication and live model efficacy are separate.
 Host eligibility keeps inert saved-method catalogs and learning context available;
 active incompatible method/proof/invocation paths remain excluded. Initial
 presence-only restrictions found by independent review were corrected.
@@ -158,7 +159,7 @@ accounting, currentness and candidate-retirement lifecycle; extracting it would
 export those coupled capabilities. Helpers share activation and parent capture
 rather than create parallel registries. This controller is not one of ADR0068's
 seven designated files; this note records the seam cost without adding a new
-exception to that ADR. Final bundle and independent execution review are pending.
+exception to that ADR.
 
 Planner guidance separately clarifies that requirements express user-requested
 outcomes/protections; model-chosen examples belong in the plan or generation
@@ -169,3 +170,32 @@ and reinterprets no historical verdict.
 
 Salsbury external-runner success motivates the slice but does not prove execution
 through the editor or reusable-method qualification.
+
+## Qualification
+
+Independent source review reproduced and closed three integration findings:
+retiring a historical parent now releases only borrowed local ancestry while
+preserving independent CURRENT acceptance; conclusive image-recipient refusal
+does not block still-valid local work; and local-ready status independently
+negotiates canonical REVISE receipts so issued descendants remain usable without
+another image recipient. Uncertainty, revoked private lineage and Stop still
+refuse. Actual controller/registry reproduction completed two local descendants
+with expert review after one image call and a same-task recipient-unavailable
+status refresh. This was provider-free execution, not live model choice.
+
+The retained source stages satisfy 286 selected cases; this is not a new combined
+run. Current app/scripts types, scoped lint and docs passed. One agentic build
+passed privacy; its unchanged 1,000,000-byte Agent cap failed by 1,971 bytes.
+Root's measured finite policy prices the reachable integration at 1,005,000 bytes.
+All 80 exact-boundary policy cases pass. The complete checker passes against the
+same retained 350-file artifact, without rebuilding, at 1,001,971 Agent gzip bytes.
+All thirteen changed browser modules reside in the first-use image-task chunk;
+startup remains 45 chunks with identical source inventory. Other limits and all
+shape/privacy/routing/WASM gates are unchanged. The original failed gate is kept.
+
+Evidence: `/private/tmp/gia-local-integration-qualification-20261102/receipt.md`
+and `verification-manifest.json`. Independent reviewer clearances are identified
+as conversation evidence, not fabricated execution logs; the storage reviewer's
+separate loopback reproduction was sandbox-blocked, while owner/qualification
+HTTP tests did run. No broad suite, browser test or live provider probe was run
+for this qualification. The real headless probe remains separately pending.

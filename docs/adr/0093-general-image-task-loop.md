@@ -474,7 +474,7 @@ CURRENT/REPAIR fencing rules. Focused integrated qualification and the matched
 agentic artifact passed at production revision `dd97cb2a`, with a test/docs-only
 closure at `19d7a4b11`. Actual image efficacy remains separate evidence.
 
-## Reviewed local repair integration — implementation pending
+## Reviewed local repair integration — locally qualified
 
 The owner-authorized [local integration contract](../../.codex/gia-local-repair-integration.md)
 extends ordinary isolated Python input with a canonically reviewed REVISE
@@ -495,5 +495,8 @@ review. Generic Python ancestry and unreviewed intermediate use remain excluded.
 
 This is a negotiated provenance extension of existing task-selected local
 compute. It grants no new native/SAM, method, cohort, collection, filesystem,
-publication, recipient or budget authority. Qualification and live editor
-execution remain pending; external-runner image success does not establish them.
+publication, recipient or budget authority. Focused source qualification,
+independent source review and a matched agentic artifact passed at production
+`c102ba261` with checker policy `2fa020110`. Real model choice, live editor
+execution and reusable-method proof remain separate; external-runner image
+success does not establish them.

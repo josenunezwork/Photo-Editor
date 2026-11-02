@@ -992,3 +992,21 @@ material issue. Evidence is retained at
 `/private/tmp/gia-quality-grid-qualification-20261102/`. This is focused
 qualification under the owner's instruction; no broad/browser suite or live
 critic-accuracy improvement is claimed.
+
+The [reviewed local integration](.codex/gia-local-repair-integration.md) slice
+connects an ordinary isolated experiment to an actual canonical REVISE proposal
+and its exact live parent. It preserves inherited edit support, original alpha,
+independent CURRENT eligibility and expert review, including continued local work
+when a fresh image recipient is unavailable. Active incompatible method paths
+remain excluded; inert catalog context stays available. Planner guidance keeps
+agent-chosen examples out of unrequested completion criteria.
+
+Production `c102ba261` is locally qualified: 286 selected cases satisfied across
+retained stages, current types/lint/docs, independent source review and one
+agentic build/privacy inspection. The measured Agent increase is 2,995 gzip bytes.
+Root's finite 1,005,000-byte Agentic allowance passes the complete checker on the
+same 1,001,971-byte artifact; the original cap failure remains retained and all
+80 policy boundary cases pass. No startup sources or other ceilings change. The
+qualification evidence is in
+`/private/tmp/gia-local-integration-qualification-20261102/`. No broad/browser
+suite was repeated, and actual live model use remains a separate pending probe.
