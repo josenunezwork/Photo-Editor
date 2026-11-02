@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { GeneralImageRegionResource } from '@/lib/automation/generalImage/regionTypes';
-import { addGeneralImageTaskRegions, createGeneralImageTaskRegionState, generalImageTaskRegionRefinementDepth, recordGeneralImageTaskRegionRefinement, releaseGeneralImageTaskRegions, reserveGeneralImageTaskRegionOperation } from './generalImageRegionState';
+import { addGeneralImageTaskRegions, createGeneralImageTaskRegionState, generalImageTaskRegionRefinementDepth, recordGeneralImageTaskRegionRefinement, releaseGeneralImageTaskRegions, reserveGeneralImageTaskRegionOperation, generalImageTaskRegionCurrentInput, retainGeneralImageTaskCurrentRegions } from './generalImageRegionState';
 
 function region(id: string, parentIds: readonly string[] = []): GeneralImageRegionResource {
   return {
@@ -43,5 +43,13 @@ describe('general image task region state', () => {
     const state = addGeneralImageTaskRegions(createGeneralImageTaskRegionState(), [region('a', ['b']), region('b', ['a'])]);
 
     expect(generalImageTaskRegionRefinementDepth(state, 'a')).toBe(Number.MAX_SAFE_INTEGER);
+  });
+  it('binds CURRENT handles to stable accepted identity and shares original capacity across nonce renewal', () => {
+    const pixels = { width: 1, height: 1, rgbaBase64: '' }; const input = { purpose: 'accepted-current-region' as const, outputId: 'accepted', acceptedReviewId: 'review', selectionRevision: 1, scopeDigest: 'a'.repeat(64), pixels };
+    let state = addGeneralImageTaskRegions(createGeneralImageTaskRegionState(), [region('original')]);
+    state = addGeneralImageTaskRegions(state, [{ ...region('current'), sourceAssetId: 'CURRENT' }], input); state = reserveGeneralImageTaskRegionOperation(state);
+    expect(generalImageTaskRegionCurrentInput(state, ['current'])).toBe(input); expect(generalImageTaskRegionCurrentInput(state, ['current','original'])).toBeUndefined();
+    state = retainGeneralImageTaskCurrentRegions(state, { ...input, selectionRevision: 2 }); expect(state.resources.size).toBe(2);
+    state = retainGeneralImageTaskCurrentRegions(state, { ...input, outputId: 'new' }); expect([...state.resources.keys()]).toEqual(['original']); expect(state.currentInputs.size).toBe(0); expect(state.operations).toBe(1);
   });
 });
