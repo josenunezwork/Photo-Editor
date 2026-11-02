@@ -1,4 +1,4 @@
-import { parseStoredGeneralImageMethodSupportSetSummary, parseGeneralImageMethodSupportSetCapability, matchesGeneralImageMethodSupportSetCapability, matchesGeneralImageMethodSupportSetSummary, digestGeneralImageMethodSupportSetKey, GENERAL_IMAGE_METHOD_SUPPORT_SET_ACCOUNTING_KEYS, GENERAL_IMAGE_METHOD_SUPPORT_SET_JSON_BUDGET } from './methodSupportSetPreparationProtocol';
+import { parseStoredGeneralImageMethodSupportSetSummary, matchesGeneralImageMethodSupportSetCapability, matchesGeneralImageMethodSupportSetSummary, digestGeneralImageMethodSupportSetKey, GENERAL_IMAGE_METHOD_SUPPORT_SET_ACCOUNTING_KEYS, GENERAL_IMAGE_METHOD_SUPPORT_SET_JSON_BUDGET } from './methodSupportSetPreparationProtocol';
 export { parseGeneralImageMethodSupportSetPreparation, parseGeneralImageMethodSupportSetCapability, matchesGeneralImageMethodSupportSetCapability, renderGeneralImageMethodSupportSetGroups, generalImageMethodSupportSetBounds, parseStoredGeneralImageMethodSupportSetSummary, matchesGeneralImageMethodSupportSetSummary, digestGeneralImageMethodSupportSetKey } from './methodSupportSetPreparationProtocol';
 import { GENERAL_IMAGE_METHOD_SUPPORT_SET_RECEIPT_SCHEMA as SET_RECEIPT_SCHEMA, GENERAL_IMAGE_METHOD_SUPPORT_SET_PROOF_REVISION as SET_PROOF_REVISION } from './methodSupportSetPreparationTypes';
 import type { GeneralImageMethodSupportSetReceipt, GeneralImageMethodSupportSetSummary } from './methodRegionPreparationTypes';
@@ -166,7 +166,14 @@ export function parseGeneralImageMethodRegionPreparationResult(value: unknown, p
   const effectiveMask = v ? parseGeneralImageAsset(v.effectiveMask) : null;
   if (!receipt || !invocation || !region || !effectiveMask || effectiveMask.id !== 'mask' || effectiveMask.role !== 'mask' || effectiveMask.width !== region.width || effectiveMask.height !== region.height || (receipt.proofRevision === REFERENCE_PROOF_REVISION ? invocation.referenceBindings.length !== 1 || invocation.referenceBindings[0]?.name !== receipt.referenceWitness.slotName : invocation.referenceBindings.length !== 0) || invocation.targetRegionId !== receipt.targetRegionId
     || region.id !== receipt.targetRegionId || region.taskId !== receipt.taskId || region.intentEpoch !== receipt.intentEpoch || region.sourceSha256 !== receipt.sourceSha256) return null;
-  if (receipt.proofRevision === SET_PROOF_REVISION && (region.version !== receipt.supportRegion.version || region.maskSha256 !== receipt.supportRegion.maskSha256)) return null;
+  if (receipt.proofRevision === SET_PROOF_REVISION) {
+    const group = receipt.groups[0]!;
+    const parents = receipt.target === 'outside' ? [receipt.combinedRegion.id] : receipt.groups.length > 1 ? receipt.groups.map(group => group.region.id) : group.nativeRegions.length > 1 ? group.nativeRegions.map(native => native.id) : [];
+    const derived = parents.length > 0;
+    if (region.version !== receipt.supportRegion.version || region.maskSha256 !== receipt.supportRegion.maskSha256
+      || canonicalStableJson(region.parentIds, GENERAL_IMAGE_METHOD_SUPPORT_SET_JSON_BUDGET) !== canonicalStableJson(parents, GENERAL_IMAGE_METHOD_SUPPORT_SET_JSON_BUDGET)
+      || (derived ? region.provenance !== 'derived' : region.provenance !== 'model' || region.modelId !== receipt.model.modelId || region.checkpointSha256 !== receipt.model.checkpointSha256)) return null;
+  }
   return { receipt, invocation, region, effectiveMask };
 }
 
