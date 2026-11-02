@@ -19,16 +19,17 @@ const context:GeneralImageModelRequest={version:GENERAL_IMAGE_PROTOCOL,taskId:'t
 let service:GeneralImageWorkerService|null=null;
 afterEach(async()=>{await service?.close();service=null;vi.restoreAllMocks();});
 function result(request:GeneralImageModelRequest,proposal:GeneralImageProposal):GeneralImageModelTurnResult{return{proposal,receipt:{taskId:request.taskId,intentEpoch:request.intentEpoch,policyId:policy.policyId,route:request.routing.route,model:policy[request.routing.route].model,reservedMicros:policy[request.routing.route].maxCostMicrosPerCall,usage:{inputTokens:10,outputTokens:1,cachedInputTokens:0,cacheWriteTokens:0,estimatedCostMicros:1}}};}
-async function fixture(){
+async function fixture(modelBudget=1000){
  const port=await new Promise<number>((resolve,reject)=>{const server=createServer();server.once('error',reject);server.listen(0,'127.0.0.1',()=>{const address=server.address();if(!address||typeof address==='string')return reject(Error('Port unavailable.'));server.close(()=>resolve(address.port));});});
  const backend:GeneralImageWorkerBackend={status:vi.fn<GeneralImageWorkerBackend['status']>(async()=>({version:GENERAL_IMAGE_PROTOCOL,workerId:'worker',runtime:'ready',provider:'openai',model:'routine',providerReady:true,modelRouting:policy,imageService:descriptor})),propose:vi.fn<GeneralImageWorkerBackend['propose']>(async request=>result(request,request.role==='critic'?{kind:'critique',verdict:'accept',summary:'Checked independently',issues:[],metRequirementIds:['req-1'],unmetRequirementIds:[]}:{kind:'question',question:'Which tint?',options:[]})),imageEdit:vi.fn<GeneralImageWorkerBackend['imageEdit']>(async()=>({pixels:candidate,summary:'Second edit',measurements:{},chargedMicros:100,costStatus:'upper-bound' as const}))};
  const runner={available:vi.fn(async()=>true),experiment:vi.fn(async()=>({kind:'candidate' as const,pixels:current,report:{summary:'First edit',measurements:{}}})),cancel:vi.fn(async()=>{})};
  service=createGeneralImageWorkerService({backend,runner,origin,token,port});await service.listen();
  const call=(path:string,body:unknown=null)=>fetch(`http://127.0.0.1:${port}/v1/${path}`,{method:body===null?'GET':'POST',headers:{Origin:origin,Authorization:`Bearer ${token}`,...(body===null?{}:{'Content-Type':'application/json'})},body:body===null?null:JSON.stringify(body)});
- expect((await call('turn',context)).status).toBe(200);
+ const admittedContext={...context,maxModelCostMicros:modelBudget};
+ expect((await call('turn',admittedContext)).status).toBe(200);
  const computed=await call('experiment',{version:GENERAL_IMAGE_PROTOCOL,taskId:'task',intentEpoch:0,program:'def edit(images, context): pass',assets:[source,mask]});expect(computed.status).toBe(200);
  const output=(await computed.json()).workingOutput as GeneralImageWorkingOutputProof;expect(output).toMatchObject({kind:'python',taskId:'task',intentEpoch:0});
- const review:GeneralImageModelRequest={...context,role:'critic',routing:{route:'critic',reason:'critic'},planAllowed:false,requirements:[{id:'req-1',text:'Tint both subjects'}],previews:[await createGeneralImagePreview(source,'source','source'),await createGeneralImagePreview(current,'candidate','candidate')],workingReview:{outputId:output.outputId,scopeDigest:output.scopeDigest,candidate:current}};
+ const review:GeneralImageModelRequest={...admittedContext,role:'critic',routing:{route:'critic',reason:'critic'},planAllowed:false,requirements:[{id:'req-1',text:'Tint both subjects'}],previews:[await createGeneralImagePreview(source,'source','source'),await createGeneralImagePreview(current,'candidate','candidate')],workingReview:{outputId:output.outputId,scopeDigest:output.scopeDigest,candidate:current}};
  const accept=async()=>{const response=await call('turn',review);expect(response.status).toBe(200);const accepted=(await response.json()).workingAcceptedReview as GeneralImageWorkingAcceptedReview;expect(accepted).toMatchObject({outputId:output.outputId,scopeDigest:output.scopeDigest});return accepted;};
  const activation=(accepted:GeneralImageWorkingAcceptedReview,selectionRevision=1):GeneralImageWorkingActivationRequest=>({version:GENERAL_IMAGE_PROTOCOL,taskId:'task',intentEpoch:0,outputId:output.outputId,acceptedReviewId:accepted.acceptedReviewId,selectionRevision,scopeDigest:output.scopeDigest,sourceSha256:output.sourceSha256,protectionMaskSha256:output.protectionMaskSha256,serviceContextDigest:output.serviceContextDigest!,width:source.width,height:source.height,goal:context.goal,userDirections:context.userDirections,requirements:context.requirements.map(({id,text,proof})=>({id,text,...(proof?{proof}:{})}))});
  const image=(activationId:string,selectionRevision=1):GeneralImageServiceRequest=>({version:GENERAL_IMAGE_PROTOCOL,taskId:'task',intentEpoch:0,prompt:'Tint the second subject',source,mask,imageService:descriptor,maxCostMicros:100,workingInput:{activationId,selectionRevision,scopeDigest:output.scopeDigest,pixels:current}});
@@ -43,6 +44,34 @@ describe('ordinary CURRENT image input over authenticated HTTP',()=>{
   const response=await f.call('image-edit',f.image(activation.activationId));expect(response.status).toBe(200);expect(await response.json()).toMatchObject({pixels:candidate,workingOutput:{kind:'image-service'}});
   const forwarded=vi.mocked(f.backend.imageEdit).mock.calls[0]![0];expect(forwarded.source).toEqual({...source,...current});expect(forwarded.mask).toEqual(mask);expect(forwarded).not.toHaveProperty('workingInput');
   expect((await f.call('image-edit',f.image(activation.activationId))).status).toBe(409);expect(f.backend.imageEdit).toHaveBeenCalledTimes(1);
+ });
+ it('returns a successful legacy ORIGINAL result with a noncanonical source ID without attaching CURRENT proof',async()=>{
+  const f=await fixture(),legacySource={...source,id:'input'};
+  expect((await f.call('turn',{...context,taskId:'legacy',assets:[legacySource,mask].map(({id,name,role,width,height})=>({id,name,role,width,height}))})).status).toBe(200);
+  const response=await f.call('image-edit',{version:GENERAL_IMAGE_PROTOCOL,taskId:'legacy',intentEpoch:0,prompt:'Tint the second subject',source:legacySource,mask,imageService:descriptor,maxCostMicros:100});
+  expect(response.status).toBe(200);const result=await response.json();expect(result.pixels).toEqual(candidate);expect(result).not.toHaveProperty('workingOutput');
+  expect(vi.mocked(f.backend.imageEdit).mock.calls.at(-1)![0].source).toEqual(legacySource);
+ });
+ it('advertises the implemented generative expert reason and dispatches it only through the expert seat',async()=>{
+  const f=await fixture(),status=await(await f.call('status')).json();
+  expect(status.generativeReview).toEqual({version:'general-image-generative-review-v1',executionRevision:'direct-expert-generative-review-v1',ready:true});
+  const {workingReview:_local,...review}=f.review;
+  const response=await f.call('turn',{...review,routing:{route:'expert-critic',reason:'generative-review'}});expect(response.status).toBe(200);
+  expect((await response.json()).receipt).toMatchObject({route:'expert-critic',model:'expert',reservedMicros:20});
+  expect(vi.mocked(f.backend.propose).mock.calls.at(-1)![0].routing).toEqual({route:'expert-critic',reason:'generative-review'});expect(f.backend.imageEdit).not.toHaveBeenCalled();
+ });
+ it('rejects the generative reason on the routine critic before model dispatch',async()=>{
+  const f=await fixture(),calls=vi.mocked(f.backend.propose).mock.calls.length;
+  expect((await f.call('turn',{...f.review,routing:{route:'critic',reason:'generative-review'}})).status).toBe(400);expect(f.backend.propose).toHaveBeenCalledTimes(calls);expect(f.backend.imageEdit).not.toHaveBeenCalled();
+ });
+ it('reports update required before model dispatch when no expert handler exists',async()=>{
+  const f=await fixture();Reflect.set(f.backend,'propose',undefined);
+  expect((await(await f.call('status')).json()).generativeReview.ready).toBe(false);
+  expect((await f.call('turn',{...f.review,routing:{route:'expert-critic',reason:'generative-review'}})).status).toBe(426);expect(f.backend.imageEdit).not.toHaveBeenCalled();
+ });
+ it('retains the existing model allowance when the generative expert seat is unaffordable',async()=>{
+  const f=await fixture(15),calls=vi.mocked(f.backend.propose).mock.calls.length;
+  expect((await f.call('turn',{...f.review,routing:{route:'expert-critic',reason:'generative-review'}})).status).toBe(409);expect(f.backend.propose).toHaveBeenCalledTimes(calls);expect(f.backend.imageEdit).not.toHaveBeenCalled();
  });
  it('refuses stale host activation without revoking the newer active selection',async()=>{
   const f=await fixture(),accepted=await f.accept(),activated=await f.call('working-input/activate',f.activation(accepted,2));expect(activated.status).toBe(200);const activation=await activated.json();
@@ -95,6 +124,13 @@ describe('ordinary CURRENT image input over authenticated HTTP',()=>{
    vi.mocked(f.backend.status).mockResolvedValue({version:GENERAL_IMAGE_PROTOCOL,workerId:'worker',runtime:'ready',provider:'openai',model:'routine',providerReady:true,modelRouting:policy,imageService:{...descriptor,model:'changed'}});return value;
   });
   expect((await f.call('image-edit',f.image(activation.activationId))).status).toBe(409);expect(f.backend.imageEdit).not.toHaveBeenCalled();
+ });
+ it('fences CURRENT retry when post-dispatch provider readiness throws after a successful paid edit',async()=>{
+  const f=await fixture(),accepted=await f.accept(),activated=await f.call('working-input/activate',f.activation(accepted));const activation=await activated.json(),ready=await f.backend.status(new AbortController().signal);
+  vi.mocked(f.backend.imageEdit).mockImplementation(async()=>{vi.mocked(f.backend.status).mockResolvedValue({...ready,providerReady:false});return{pixels:candidate,summary:'Completed edit',measurements:{},chargedMicros:100,costStatus:'upper-bound'};});
+  expect((await f.call('image-edit',f.image(activation.activationId))).status).toBe(503);
+  vi.mocked(f.backend.status).mockResolvedValue(ready);
+  expect((await f.call('working-input/activate',f.activation(accepted,2))).status).toBe(409);expect(f.backend.imageEdit).toHaveBeenCalledTimes(1);
  });
  it('does not accept altered alpha or protected hidden RGB from the adapter',async()=>{
   const f=await fixture(),accepted=await f.accept(),activated=await f.call('working-input/activate',f.activation(accepted));const activation=await activated.json();
