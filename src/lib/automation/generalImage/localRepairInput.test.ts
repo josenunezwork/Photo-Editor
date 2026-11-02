@@ -23,6 +23,7 @@ const context = { version, sourceAssetId: 'REPAIR', parentAssetId: 'source', ver
 const legacy = { version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready' as const, provider: 'openai', model: policy.routine.model, providerReady: true, modelRouting: policy, imageService: null };
 const capability = { version, ready: true };
 const experiment = { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task', intentEpoch: 0, program: 'def edit(images, context): return images', assets: [source], localRepairInput: input };
+const model = { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task', intentEpoch: 0, role: 'planner', routingPolicyId: policy.policyId, routing: { route: 'routine', reason: 'routine' }, maxModelCostMicros: 5000000, planAllowed: true, goal: request.goal, assets: [{ id: 'source', name: 'Photo', role: 'source', width: 1, height: 1 }], journal: [], previews: [], feedback: '', previousProgram: null, shareEvidence: true, remainingExperiments: 8, remainingInspections: 4, observations: [], userDirections: [], imageServicesAllowed: false, maxImageCostMicros: 0, requirements: [{ id: 'req-1', text: 'Repair', status: 'open' }], step: 1, localRepairInput: context };
 afterEach(() => vi.unstubAllGlobals());
 
 describe('purpose-bound reviewed local repair input', () => {
@@ -58,9 +59,25 @@ describe('purpose-bound reviewed local repair input', () => {
     expect(parseGeneralImageLocalRepairInputPlanningContext(context)).toEqual(context);
     expect(parseGeneralImageLocalRepairInputPlanningContext({ ...context, parentAssetId: 'REPAIR_PARENT' })).not.toBeNull();
     for (const change of [{ parentAssetId: 'output-1' }, { activationId: 'private' }, { sourceAssetId: 'candidate-1' }]) expect(parseGeneralImageLocalRepairInputPlanningContext({ ...context, ...change })).toBeNull();
-    const model = { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task', intentEpoch: 0, role: 'planner', routingPolicyId: policy.policyId, routing: { route: 'routine', reason: 'routine' }, maxModelCostMicros: 5000000, planAllowed: true, goal: request.goal, assets: [{ id: 'source', name: 'Photo', role: 'source', width: 1, height: 1 }], journal: [], previews: [], feedback: '', previousProgram: null, shareEvidence: true, remainingExperiments: 8, remainingInspections: 4, observations: [], userDirections: [], imageServicesAllowed: false, maxImageCostMicros: 0, requirements: [{ id: 'req-1', text: 'Repair', status: 'open' }], step: 1, localRepairInput: context };
+
     expect(parseGeneralImageModelRequest(model)?.localRepairInput).toEqual(context);
     for (const change of [{ shareEvidence: false }, { role: 'critic' }, { loadedMethod: {} }, { methodLearning: {} }, { cohortBinding: {} }, { collectionBinding: {} }, { planRequired: true }, { assets: [...model.assets, { ...model.assets[0], id: 'reference', role: 'reference' }] }, { requirements: [...model.requirements, { id: 'proof', text: 'Reuse method', status: 'open', proof: { kind: 'method-reused', visualRequirementIds: ['req-1'] } }] }]) expect(parseGeneralImageModelRequest({ ...model, ...change })).toBeNull();
+  });
+  it('retains inert method catalogs and empty or selected learning beside ordinary local planning', () => {
+    const method = { methodId: 'saved', version: 1, contentDigest: hash, name: 'Saved correction', purpose: 'Correct edges', appliesWhen: 'Visible edge', excludes: '', parameters: [], referenceSlots: [], artifactKind: 'python' };
+    const observation = { methodId: method.methodId, contentDigest: hash, outcome: 'failed-here', reason: 'critic-rejected', conditions: { artifactKind: 'python', referenceCount: 0, targetMode: 'whole-image', protectedArea: true }, reviewBasis: 'expert' };
+    for (const methodLearning of [[], [observation]]) {
+      const advisory = { ...model, methods: [method], methodLearning };
+      const parsed = parseGeneralImageModelRequest(advisory);
+      expect(parsed?.localRepairInput).toEqual(context);
+      expect(parsed?.methods).toEqual([method]);
+      expect(parsed?.methodLearning).toEqual(methodLearning);
+      const { localRepairInput: _local, ...ordinary } = advisory;
+      expect(parseGeneralImageModelRequest(ordinary)?.methodLearning).toEqual(methodLearning);
+      expect(parseGeneralImageModelRequest({ ...advisory, loadedMethod: {} })).toBeNull();
+      expect(parseGeneralImageModelRequest({ ...advisory, planRequired: true })).toBeNull();
+      expect(parseGeneralImageModelRequest({ ...advisory, methodLearning: [{ ...observation, methodId: 'unselected' }] })).toBeNull();
+    }
   });
   it('requires the explicit capability and local/provider readiness independently of a fresh image recipient', () => {
     expect(parseGeneralImageLocalRepairInputCapability(capability)).toEqual(capability);

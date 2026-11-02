@@ -270,7 +270,7 @@ export function parseGeneralImageModelRequest(value: unknown): GeneralImageModel
   if (v.qualityEvidence !== undefined && (!qualityEvidence || v.role !== 'critic' || !v.shareEvidence || qualityEvidence.taskId !== v.taskId || qualityEvidence.intentEpoch !== v.intentEpoch)) return null;
   const repairInput = v.repairInput === undefined ? null : parseGeneralImageRepairInputPlanningContext(v.repairInput);
   const localRepairInput = v.localRepairInput === undefined ? null : parseGeneralImageLocalRepairInputPlanningContext(v.localRepairInput);
-  if (v.localRepairInput !== undefined && (!localRepairInput || v.role !== 'planner' || !v.shareEvidence || v.cohortBinding !== undefined || v.collectionBinding !== undefined || v.loadedMethod != null || v.methodLearning !== undefined || v.planRequired === true)) return null;
+  if (v.localRepairInput !== undefined && (!localRepairInput || v.role !== 'planner' || !v.shareEvidence || v.cohortBinding !== undefined || v.collectionBinding !== undefined || v.loadedMethod != null || v.planRequired === true)) return null;
   if (v.repairInput !== undefined && (!repairInput || v.role !== 'planner' || !v.shareEvidence || v.cohortBinding !== undefined || v.collectionBinding !== undefined)) return null;
   if (v.repairReviewVersion !== undefined && (v.repairReviewVersion !== GENERAL_IMAGE_REPAIR_INPUT_SCHEMA || v.role !== 'critic' || !v.shareEvidence || v.workingReview === undefined)) return null;
   const nativeAdjustmentStep = v.nativeAdjustmentStep === undefined ? null : parseGeneralImageNativeAdjustmentStepPlanningContext(v.nativeAdjustmentStep);
