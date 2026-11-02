@@ -457,3 +457,18 @@ pathname-routed workers ignore the query and return valid legacy status, allowin
 ordinary features while the new client marks REPAIR update-required. No header,
 CORS relaxation, parser weakening or global version bump is introduced. Critic
 receipt negotiation still separately requires repairReviewVersion.
+
+## Parent-aware continuation evidence — implementation pending
+
+The owner-authorized [continuation review contract](../../.codex/gia-continuation-review.md)
+adds an actual lineage-verified input parent to ordinary CURRENT/REPAIR child
+criticism. Original identity and goal-relative parent context remain independent
+obligations; unsuccessful parent defects and intended changes are not frozen.
+Existing output grammar, sharing, pixel/candidate bounds, Stop and native authority
+remain unchanged. This is additional evidence, not automatic mask refinement.
+
+The separate [image-response diagnostic contract](../../.codex/gia-image-response-diagnostics.md)
+provides bounded reasons for local provider-response refusal through request-local
+opt-in. It preserves legacy failures, exact admission and all paid reservation and
+CURRENT/REPAIR fencing rules. Qualification and actual image efficacy are separate
+pending evidence for both amendments.
