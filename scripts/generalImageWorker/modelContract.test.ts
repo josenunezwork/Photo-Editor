@@ -265,8 +265,8 @@ describe('provider-private source comparison', () => {
     const partial = { ...critique, metRequirementIds: ['req-1'], unmetRequirementIds: ['req-2'], sourceComparison: { ...comparison, requirements: [row, { ...row, requirementId: 'req-2', candidateObservation: 'Second requested change is not yet visible.', result: 'unmet' }] } };
     expect(validateGeneralImageModelProposal({ proposal: partial }, { ...critic, requirements: [...critic.requirements, { id: 'req-2', text: 'Preserve another visible detail.' }] })).toMatchObject({ verdict: 'accept', metRequirementIds: ['req-1'], unmetRequirementIds: ['req-2'] });
   });
-  it('forces preservation regressions to revise with a concrete issue', () => {
-    expect(review({ ...critique, sourceComparison: { ...comparison, preservation: { ...comparison.preservation, result: 'regressed', candidateDifferences: ['A source contour is displaced.'] } } })).toMatchObject({ verdict: 'revise', issues: ['A source contour is displaced.'], metRequirementIds: [] });
+  it('forces preservation regressions to revise without promoting unclassified observations', () => {
+    expect(review({ ...critique, sourceComparison: { ...comparison, preservation: { ...comparison.preservation, result: 'regressed', candidateDifferences: ['A source contour is displaced.'] } } })).toMatchObject({ verdict: 'revise', issues: ['Source comparison reports a preservation regression.'], metRequirementIds: [] });
   });
   it('keeps inspection unchanged and allows explained intentional geometry changes', () => {
     const inspect = { proposal: { kind: 'inspect', views: [{ assetId: 'source', rect: { x: 0, y: 0, width: 1, height: 1 } }] } };
