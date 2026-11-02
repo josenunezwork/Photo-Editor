@@ -1,3 +1,4 @@
+import { parseGeneralImageWorkingActivation, parseGeneralImageWorkingActivationRequest } from './workingInputProtocol';
 import { parseGeneralImageCohortSelectionResult } from './cohortSelectionProtocol';
 import { parseGeneralImageMethodRegionPreparationResult, parseGeneralImageMethodRegionPreparationRequest } from './methodRegionPreparationProtocol';
 import { readExactDataRecord } from '@/lib/automation/core/exactData';
@@ -78,16 +79,17 @@ export function createGeneralImageWorkerClient(pairingUri: string): GeneralImage
       if (isExactDataRecord(value) && (value.version === 'general-image-v1' || value.version === 'general-image-v2' || value.version === 'general-image-v3' || value.version === 'general-image-v4' || value.version === 'general-image-v5' || value.version === 'general-image-v6' || value.version === 'general-image-v7' || value.version === 'general-image-v8' || value.version === 'general-image-v9' || value.version === 'general-image-v10' || value.version === 'general-image-v11' || value.version === 'general-image-v12')) throw new GeneralImageWorkerUpdateRequiredError();
       return admitted(parseGeneralImageWorkerStatus(value));
     },
+    async activateWorkingInput(input, signal) { const sent = admitted(parseGeneralImageWorkingActivationRequest(input)); const result = admitted(parseGeneralImageWorkingActivation(await request('working-input/activate', sent, signal))); for (const key of Object.keys(sent) as (keyof typeof sent)[]) { if (JSON.stringify(sent[key]) !== JSON.stringify(result[key])) throw new Error('The image worker returned an invalid activation.'); } return result; },
     async propose(input, signal) {
       let wire: unknown;
       try { wire = await request('turn', input, signal); }
       catch (error) { if (error instanceof SyntaxError) throw new GeneralImageModelTurnError('invalid-model-receipt'); throw error; }
       const result = parseGeneralImageModelTurnResult(wire, input.methodPreparedReference);
-      if (!result) throw new GeneralImageModelTurnError('invalid-model-receipt');
+      if (!result || result.workingAcceptedReview && (!input.workingReview || result.workingAcceptedReview.outputId !== input.workingReview.outputId || result.workingAcceptedReview.scopeDigest !== input.workingReview.scopeDigest || result.workingAcceptedReview.taskId !== input.taskId || result.workingAcceptedReview.intentEpoch !== input.intentEpoch)) throw new GeneralImageModelTurnError('invalid-model-receipt');
       return result;
     },
-    async experiment(input, signal) { return admitted(parseGeneralImageExperimentOutcome(await request('experiment', input, signal))); },
-    async imageEdit(input, signal) { return admitted(parseGeneralImageServiceResult(await request('image-edit', input, signal))); },
+    async experiment(input, signal) { const result = admitted(parseGeneralImageExperimentOutcome(await request('experiment', input, signal))); if (result.kind === 'candidate' && result.workingOutput && (input.method || input.collectionBinding || result.workingOutput.taskId !== input.taskId || result.workingOutput.intentEpoch !== input.intentEpoch)) throw new Error('The image worker returned an invalid output proof.'); return result; },
+    async imageEdit(input, signal) { const result = admitted(parseGeneralImageServiceResult(await request('image-edit', input, signal))); if (result.workingOutput && (input.method || input.collectionBinding || result.workingOutput.taskId !== input.taskId || result.workingOutput.intentEpoch !== input.intentEpoch)) throw new Error('The image worker returned an invalid output proof.'); return result; },
     async prepareMethodRegion(input, signal, preparedReferenceCapability) { if (input.method.definition.schema === 'general-image-method-v4') admitted(parseGeneralImageMethodRegionPreparationRequest(input, preparedReferenceCapability)); const result = admitted(parseGeneralImageMethodRegionPreparationResult(await request('method/region-prepare', input, signal), preparedReferenceCapability)); if (result.receipt.taskId !== input.taskId || result.receipt.intentEpoch !== input.intentEpoch || result.receipt.methodContentDigest !== input.method.contentDigest || result.receipt.originalInvocationDigest !== input.invocationDigest) throw new Error('The image worker returned an invalid response.'); return result; },
     async region(input, signal) { return admitted(parseGeneralImageRegionResult(await request('region', input, signal))); },
     async cancel(taskId) { await request('cancel', { taskId }, AbortSignal.timeout(5000)); },
