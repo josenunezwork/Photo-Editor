@@ -1,4 +1,9 @@
 import { Compositor } from '@/engine/Compositor';
+import { rawTextureTilesEqual, type RawTextureTileSnapshot } from '@/engine/gl/rawTextureTileSnapshot';
+import { renderTextToPixels } from '@/lib/text/text';
+import { createPreparedNativeStage, type PreparedNativeStage } from '@/ui/canvas/agent/generalImage/generalImageNativeStage';
+import { createNativeStagePlan } from '@/ui/canvas/agent/generalImage/generalImageNativeStagePlan';
+import type { NativeStageAddedLayer } from '@/ui/canvas/agent/generalImage/generalImageNativeStageTypes';
 import { createAdjustmentNode } from '@/engine/ops/registry';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { admitGeneralImageNativeAdjustmentBaseWitness, createGeneralImageNativeAdjustmentClient } from '@/lib/automation/generalImage/nativeAdjustmentStepClient';
@@ -9,11 +14,11 @@ import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset } from '@/lib/automation
 import { digestGeneralImageWorkingScope } from '@/lib/automation/generalImage/workingInputProtocol';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { createDocument, type Document } from '@/model/Document';
-import { createAdjustmentLayer, createRasterLayer, type Layer } from '@/model/Layer';
+import { createAdjustmentLayer, createRasterLayer, createTextContent, type Layer } from '@/model/Layer';
 import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
 import { createGeneralImageCanvasPort } from '@/ui/canvas/agent/generalImage/generalImageCanvasHost';
 
-export type NativeAdjustmentWebglCase = 'ordered-original' | 'accepted-current' | 'mixed-capacity';
+export type NativeAdjustmentWebglCase = 'ordered-original' | 'accepted-current' | 'mixed-capacity' | 'private-replacement';
 
 /** Real GL rendering and history; deterministic masks and mocked attestation transport are qualification fixtures only. */
 export async function qualifyNativeAdjustmentWebgl(scenario: NativeAdjustmentWebglCase) {
@@ -26,6 +31,9 @@ export async function qualifyNativeAdjustmentWebgl(scenario: NativeAdjustmentWeb
   let created = 0, deleted = 0, maskInstalls = 0, parentRequests = 0;
   let publishedLayers: { name: string; type: string; visible: boolean; hasMask: boolean; effects: string[] }[] = [];
   let orderDifference = 0;
+  let privateStage: PreparedNativeStage | null = null;
+  const rawSnapshots: { label: string; digest: string; storage: string; dataBase64: string; values: number[] }[] = [];
+  const rawWrites: string[] = [];
   const check = (condition: boolean, message: string) => { if (!condition) throw new Error(message); checks.push(message); };
   const same = (left: Uint8Array, right: Uint8Array) => left.length === right.length && left.every((value, index) => value === right[index]);
   const canvas = document.createElement('canvas'); canvas.width = width; canvas.height = height;
@@ -44,9 +52,12 @@ export async function qualifyNativeAdjustmentWebgl(scenario: NativeAdjustmentWeb
     createMask(layer: Layer, fill: number) { renderer.createMask(layer, fill); installed.set(layer.id, layer); maskInstalls++; },
     uploadMask(id: string, w: number, h: number, coverage: Float32Array) { renderer.resources.uploadMaskData(id, w, h, coverage); renderer.invalidate(); },
     disposeLayer(id: string) { renderer.disposeLayerResource(id); installed.delete(id); },
+    duplicateLayer(id: string, layer: Layer) { renderer.duplicateLayerTexture(id, layer); installed.set(layer.id, layer); },
+    captureDrawableTiles: renderer.captureDrawableTiles.bind(renderer),
+    restoreDrawableTilesChecked(id: string, kind: 'layer' | 'mask', desired: readonly RawTextureTileSnapshot[], expected: readonly RawTextureTileSnapshot[]) { renderer.restoreDrawableTilesChecked(id, kind, desired, expected); rawWrites.push(id); },
     invalidateEffectCaches(ids: Iterable<string>) { renderer.invalidateEffectCaches(ids); },
   } as LayerResourceBridge;
-  const root = createRasterLayer({ id: 'original-root', name: 'Original root', width, height });
+  const root = { ...createRasterLayer({ id: 'original-root', name: 'Original root', width, height }), ...(scenario === 'private-replacement' ? { hasMask: true, text: { ...createTextContent(width, height), content: 'Different cached text', fontSize: 8 } } : {}) };
   const hidden = { ...createRasterLayer({ id: 'hidden-root', name: 'Previously hidden root', width, height }), visible: false };
   const originalDocument = createDocument({ id: `native-webgl-${scenario}`, name: scenario, width, height, layers: [root, hidden], activeLayerId: root.id });
   const pixels = new Uint8Array(count * 4), footprintAlpha = new Uint8Array(count), permissionAlpha = new Uint8Array(count);
@@ -59,6 +70,21 @@ export async function qualifyNativeAdjustmentWebgl(scenario: NativeAdjustmentWeb
   }
   renderer.uploadPixelsToLayer(root.id, width, height, pixels);
   renderer.uploadPixelsToLayer(hidden.id, width, height, pixels);
+  const raw = (id: string, kind: 'layer' | 'mask' = 'layer') => renderer.captureDrawableTiles(id, kind, id, [{ x: 0, y: 0, width, height }]);
+  const saveRaw = async (label: string, tiles: readonly RawTextureTileSnapshot[]) => {
+    check(tiles.length === 1, 'Small fixture has one complete raw tile');
+    const tile = tiles[0]!, bytes = new Uint8Array(tile.data.buffer, tile.data.byteOffset, tile.data.byteLength);
+    rawSnapshots.push({ label, digest: await sha256Bytes(bytes), storage: tile.storage, dataBase64: btoa(String.fromCharCode(...bytes)), values: Array.from(tile.data.slice(0, 16)) });
+  };
+  if (scenario === 'private-replacement') {
+    const beforeUpload = raw(root.id), cached = beforeUpload.map(tile => ({ ...tile, data: tile.data.slice() }));
+    for (const tile of cached) {
+      if (!(tile.data instanceof Float32Array) || tile.storage !== 'rgba16f-float32') throw new Error('Actual float storage required for private replacement qualification');
+      for (let offset = 0; offset < tile.data.length; offset += 4) tile.data.set([0.333251953125, 0.0625, 0.99951171875, [0, 0.5, 1][offset / 4 % 3]!], offset);
+    }
+    renderer.restoreDrawableTilesChecked(root.id, 'layer', cached, beforeUpload);
+    renderer.createMask(root, 1); renderer.resources.uploadMaskData(root.id, width, height, new Float32Array(count).fill(0.75));
+  }
   useEditorStore.getState().setDocument(originalDocument); useEditorStore.getState().setResourceBridge(bridge);
   const port = createGeneralImageCanvasPort({ compositor: () => renderer, generation: () => 1 });
   const signal = new AbortController().signal;
@@ -98,7 +124,57 @@ export async function qualifyNativeAdjustmentWebgl(scenario: NativeAdjustmentWeb
     await save('source', original);
     const region: GeneralImageRegionResource = { id: 'fixture-region', taskId: 'fixture-task', intentEpoch: 0, sourceAssetId: capture.asset.id, sourceSha256: await sha256Bytes(original), maskSha256: await sha256Bytes(footprintAlpha), width, height,
       provenance: 'model', modelId: 'fixture-segmentation', checkpointSha256: 'a'.repeat(64), version: 1, bounds: { x: 0, y: 0, width, height }, coverage: footprintAlpha.filter(value => value > 0).length / count, score: 0.9, scoreKind: 'predicted-iou', parentIds: [], overlayPreviewId: null, alpha8Base64: btoa(String.fromCharCode(...footprintAlpha)) };
-    if (scenario === 'mixed-capacity') {
+    if (scenario === 'private-replacement') {
+      const cachedBefore = raw(root.id), cachedMask = raw(root.id, 'mask');
+      check(cachedBefore[0]!.storage === 'rgba16f-float32' && cachedBefore[0]!.data instanceof Float32Array, 'BEFORE is actual cached float storage');
+      const rerender = createRasterLayer({ name: 'Independent text rerender', width, height });
+      renderer.uploadPixelsToLayer(rerender.id, width, height, renderTextToPixels(root.text!, width, height));
+      check(!rawTextureTilesEqual(cachedBefore, raw(rerender.id)), 'Cached BEFORE differs from actual sidecar text rerender'); renderer.disposeLayerResource(rerender.id);
+      const afterRaw = cachedBefore.map(tile => ({ ...tile, data: tile.data.slice() }));
+      for (const tile of afterRaw) for (let offset = 0; offset < tile.data.length; offset += 4) tile.data.set([0.125, 0.79150390625, 0.250244140625, tile.data[offset + 3]!], offset);
+      check(cachedBefore[0]!.data[3] === 0 && cachedBefore[0]!.data[0] !== 0 && cachedBefore[0]!.data[7] === 0.5, 'Cached BEFORE contains nonzero transparent RGB and partial alpha');
+      const adjustment = { ...createAdjustmentLayer({ name: 'Added masked adjustment', width, height, adjustmentSelection: 'ignore', effects: [{ ...createAdjustmentNode('brightness-contrast'), params: { brightness: 0.12, contrast: -0.1 } }] }), hasMask: true };
+      const coverage = new Float32Array(count); for (let index = 0; index < count; index++) coverage[index] = index % width < width / 2 ? 0.5 : 0;
+      const addition: NativeStageAddedLayer = { kind: 'added', layer: adjustment, pixels: null, mask: coverage };
+      const after = { ...originalDocument, layers: [...originalDocument.layers, adjustment], activeLayerId: adjustment.id };
+      const shadow = { ...root, id: 'private-after-shadow' };
+      const plan = createNativeStagePlan(originalDocument, after, [{ kind: 'replace-raster', beforeLayer: root, afterLayer: root, afterRaw, previewLayer: shadow }, addition]);
+      check(plan !== null, 'Same-grid replacement plus added adjustment plan admitted'); if (!plan) throw new Error('Plan refused');
+      let current = true, reservation = 0;
+      privateStage = createPreparedNativeStage(plan, bridge, { isCurrent: () => current, isPreviewIdAvailable: id => renderer.layerResourceAbsent(id), reserve: bytes => { reservation += bytes; return true; }, refund: () => { reservation = 0; }, installAdded: layers => {
+        for (const item of layers) { if (item.pixels && !bridge.installLayerPixelsChecked!(item.layer, width, height, item.pixels)) return false; if (item.layer.hasMask) { bridge.createMask(item.layer, 1); const mask = item.mask ?? item.maskResource?.readCoverage(); if (!mask) return false; bridge.uploadMask(item.layer.id, width, height, mask); } } return true;
+      } });
+      const stage = privateStage; rawWrites.length = 0;
+      check(stage.prepare() && stage.verifyBefore(), 'Private stage prepares and verifies actual cached BEFORE');
+      check(rawWrites.join('|') === shadow.id && rawTextureTilesEqual(raw(root.id), cachedBefore), 'Preparation writes only private shadow and leaves live cached BEFORE untouched');
+      check(rawTextureTilesEqual(raw(shadow.id), afterRaw) && rawTextureTilesEqual(raw(shadow.id, 'mask'), cachedMask), 'Private AFTER shadow contains exact raw replacement and original mask');
+      check(useEditorStore.getState().document === originalDocument && useEditorStore.getState().history.undoStack.length === 0 && same(read(originalDocument), original), 'Live pixels, model and history stay untouched before Keep');
+      const preview = read(stage.renderDocument); await save('private-after-preview', preview);
+      check(!same(preview, original), 'Private AFTER preview renders replacement plus added masked adjustment');
+      await saveRaw('cached-before', cachedBefore); await saveRaw('requested-after', afterRaw); await saveRaw('shadow-after', raw(shadow.id));
+      stage.publishResources();
+      const witness = useEditorStore.getState().commitCompletedDocumentResourceCommand('Keep private native replacement', originalDocument, after, () => stage.redoResources(), () => stage.undoResources(), undefined, stage.retainedBytes, { disposeRetainedSnapshots: () => stage.retire() });
+      check(witness !== null && stage.verifyAfter(), 'One Keep commits verified raw AFTER and added layer');
+      check(rawWrites.join('|') === `${shadow.id}|${root.id}`, 'Keep writes exact original target ID once');
+      check(stage.transferToHistory() && stage.releasePreview() && renderer.layerResourceAbsent(shadow.id) && reservation === 0, 'Release after Keep frees private shadow and staging reservation');
+      const published = useEditorStore.getState().document!;
+      check(published.layers[0]!.id === root.id && published.layers[0]!.text === root.text && published.layers.length === 3 && published.layers[2]!.type === 'adjustment', 'Keep preserves target identity and text sidecar while adding editable adjustment');
+      check(useEditorStore.getState().history.undoStack.length === 1 && same(read(published), preview) && rawTextureTilesEqual(raw(root.id), afterRaw), 'One history entry reproduces private preview and exact raw AFTER');
+      await save('kept', read(published)); await saveRaw('kept-after', raw(root.id));
+      current = false;
+      useEditorStore.getState().undo();
+      check(rawTextureTilesEqual(raw(root.id), cachedBefore) && rawTextureTilesEqual(raw(root.id, 'mask'), cachedMask), 'Undo restores exact cached BEFORE and original mask, including transparent RGB');
+      check(useEditorStore.getState().document!.layers.length === 2 && renderer.layerResourceAbsent(adjustment.id) && same(read(useEditorStore.getState().document!), original), 'Undo removes added adjustment and restores original composite');
+      await save('undo', read(useEditorStore.getState().document!)); await saveRaw('undo-before', raw(root.id));
+      useEditorStore.getState().redo();
+      check(rawTextureTilesEqual(raw(root.id), afterRaw) && rawTextureTilesEqual(raw(root.id, 'mask'), cachedMask) && same(read(useEditorStore.getState().document!), preview), 'Redo restores exact raw AFTER, original mask and mixed composite');
+      await save('redo', read(useEditorStore.getState().document!)); await saveRaw('redo-after', raw(root.id));
+      const retained = stage.retainedBytes; check(retained > 0, 'History retains exact before/after resources');
+      useEditorStore.getState().clearHistory();
+      check(stage.retainedBytes === 0 && rawTextureTilesEqual(raw(root.id), afterRaw) && !renderer.layerResourceAbsent(adjustment.id) && same(read(useEditorStore.getState().document!), preview), 'History retirement releases retained snapshots without destroying committed resources');
+      await saveRaw('retired-live-after', raw(root.id));
+      publishedLayers = published.layers.map(layer => ({ name: layer.name, type: layer.type, visible: layer.visible, hasMask: layer.hasMask, effects: layer.effects.map(effect => effect.type) }));
+    } else if (scenario === 'mixed-capacity') {
       const input = { binding: capture.binding, source: capture.asset, regions: [region], protectionMask: permission, signal };
       const native = await port.stageNativeAdjustmentStep!({ ...input, step: { base: 'ORIGINAL', operations: originalOperations }, base: null });
       check(native !== null, 'Native stage occupies first shared slot'); if (!native) throw new Error('Native stage refused'); stagedIds.push(native.stagedId);
@@ -169,6 +245,7 @@ export async function qualifyNativeAdjustmentWebgl(scenario: NativeAdjustmentWeb
     check(gl.getError() === gl.NO_ERROR, 'No WebGL error');
   } catch (error) { failures.push(error instanceof Error ? `${error.message}\n${error.stack ?? ''}` : String(error)); }
   finally {
+    if (privateStage) { try { privateStage.releasePreview(); privateStage.retire(); } catch (error) { failures.push(String(error)); } }
     for (const id of stagedIds) await port.releaseComposition!(id).catch(error => failures.push(String(error)));
     for (const id of [...installed.keys()]) bridge.disposeLayer(id);
     useEditorStore.getState().setResourceBridge(null); useEditorStore.getState().setDocument(null);
@@ -176,5 +253,5 @@ export async function qualifyNativeAdjustmentWebgl(scenario: NativeAdjustmentWeb
     if (allocations.size !== 0) failures.push(`Compositor disposal retained ${allocations.size} tracked textures`);
     canvas.remove();
   }
-  return { scenario, backend, width, height, failures, checks, images, orderDifference, publishedLayers, parentRequests, textures: { created, deleted, live: allocations.size }, evidenceScope: 'Actual WebGL compositor/staging/publication/history; synthetic masks and mocked accepted-base transport; no live provider or SAM quality claim.' };
+  return { scenario, backend, width, height, failures, checks, images, rawSnapshots, rawWrites, orderDifference, publishedLayers, parentRequests, textures: { created, deleted, live: allocations.size }, evidenceScope: 'Actual WebGL compositor/staging/publication/history; synthetic masks and mocked accepted-base transport; no live provider or SAM quality claim.' };
 }

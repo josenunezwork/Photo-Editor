@@ -4,11 +4,11 @@ import { describe, expect, it } from 'vitest';
 import { startModuleBrowser } from '@/test/moduleBrowser';
 import type { NativeAdjustmentWebglCase } from '@/test/generalImageNativeAdjustmentWebglFixture';
 
-const evidenceDirectory = '/private/tmp/gia-native-adjustment-webgl-20261102';
+const evidenceDirectory = '/private/tmp/gia-private-stage-webgl-6b4053130-20261102';
 const sourceRevision = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
 
 describe('General Image native adjustment actual WebGL qualification', () => {
-  it.each<NativeAdjustmentWebglCase>(['ordered-original', 'accepted-current', 'mixed-capacity'])('renders and checks %s using the actual native compositor', async scenario => {
+  it.each<NativeAdjustmentWebglCase>(['ordered-original', 'accepted-current', 'mixed-capacity', 'private-replacement'])('renders and checks %s using the actual native compositor', async scenario => {
     const { browser, url, close } = await startModuleBrowser({ args: ['--enable-webgl', '--ignore-gpu-blocklist'] });
     try {
       const page = await browser.newPage(); await page.goto(url);
@@ -18,7 +18,8 @@ describe('General Image native adjustment actual WebGL qualification', () => {
       }, scenario);
       await mkdir(evidenceDirectory, { recursive: true });
       for (const image of receipt.images) await writeFile(`${evidenceDirectory}/${scenario}-${image.label}.png`, Buffer.from(image.pngBase64, 'base64'));
-      await writeFile(`${evidenceDirectory}/${scenario}.json`, JSON.stringify({ source: sourceRevision, observedAt: new Date().toISOString(), ...receipt, images: receipt.images.map(({ pngBase64: _pngBase64, ...image }) => image) }, null, 2));
+      for (const raw of receipt.rawSnapshots) await writeFile(`${evidenceDirectory}/${scenario}-${raw.label}.bin`, Buffer.from(raw.dataBase64, 'base64'));
+      await writeFile(`${evidenceDirectory}/${scenario}.json`, JSON.stringify({ source: sourceRevision, observedAt: new Date().toISOString(), ...receipt, rawSnapshots: receipt.rawSnapshots.map(({ dataBase64: _dataBase64, ...raw }) => raw), images: receipt.images.map(({ pngBase64: _pngBase64, ...image }) => image) }, null, 2));
       expect(receipt.failures).toEqual([]);
       expect(receipt.textures.live).toBe(0);
       expect(receipt.checks.length).toBeGreaterThan(4);
