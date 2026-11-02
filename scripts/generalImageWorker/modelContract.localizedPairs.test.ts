@@ -1,7 +1,14 @@
+import { createHash } from 'node:crypto';
+import Ajv from 'ajv';
 import { describe, expect, it } from 'vitest';
+import { GENERAL_IMAGE_TEST_POLICY } from '@/test/generalImageModelFixture';
+import { createGeneralImagePreview, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import { parseGeneralImageModelRequest } from '@/lib/automation/generalImage/protocol';
+import { createGeneralImageQualityReviewContext } from '@/lib/automation/generalImage/qualityEvidenceClient';
+import { verifyWorkerQualitySourcePreviews } from './workingInputReview';
 import { isRecord } from '@/lib/guards';
 import { GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, type GeneralImageQualityEvidence, type GeneralImageQualityReviewContext, type GeneralImageQualityView } from '@/lib/automation/generalImage/qualityEvidenceTypes';
-import { validateGeneralImageQualityEvidence } from '@/lib/automation/generalImage/qualityEvidenceProtocol';
+import { validateGeneralImageQualityEvidence, verifyGeneralImageQualityReviewContext } from '@/lib/automation/generalImage/qualityEvidenceProtocol';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest, type GeneralImagePreview } from '@/lib/automation/generalImage/types';
 import { prepareGeneralImageModelContract } from './modelContract';
 
@@ -29,7 +36,7 @@ function field(value: unknown, key: string): unknown {
   if (!isRecord(value) || !Object.hasOwn(value, key)) throw new Error(`Missing schema field ${key}.`);
   return value[key];
 }
-function findingViewIds(schema: Record<string, unknown>): readonly string[] {
+function localizedFindings(schema: Record<string, unknown>): unknown {
   const variants = field(field(field(schema, 'properties'), 'proposal'), 'anyOf');
   if (!Array.isArray(variants)) throw new Error('Missing proposal variants.');
   const critique = variants.find(value => {
@@ -37,7 +44,12 @@ function findingViewIds(schema: Record<string, unknown>): readonly string[] {
     return Array.isArray(kinds) && kinds[0] === 'critique';
   });
   let value = critique;
-  for (const key of ['properties', 'sourceComparison', 'properties', 'localizedEvidence', 'properties', 'findings', 'items', 'properties', 'viewIds', 'items', 'enum']) value = field(value, key);
+  for (const key of ['properties', 'sourceComparison', 'properties', 'localizedEvidence', 'properties', 'findings']) value = field(value, key);
+  return value;
+}
+function findingViewIds(schema: Record<string, unknown>): readonly string[] {
+  let value = localizedFindings(schema);
+  for (const key of ['items', 'properties', 'viewIds', 'items', 'enum']) value = field(value, key);
   if (!Array.isArray(value) || !value.every(item => typeof item === 'string')) throw new Error('Missing finding view ID enum.');
   return value;
 }
@@ -63,6 +75,35 @@ describe('localized finding schema pairs', () => {
       expect(validateGeneralImageQualityEvidence(evidence(selected), context, request.requirements)).toBe(false);
     }
     expect(validateGeneralImageQualityEvidence(evidence(['source-full', 'candidate-only']), context, request.requirements)).toBe(false);
+  });
+
+  it('admits verified mixed sheet/full evidence with a valid empty-findings schema when no peer exists', async () => {
+    const rgba = Uint8Array.from([1, 2, 3, 255]), result = Uint8Array.from([4, 5, 6, 255]);
+    const source = { id: 'source', name: 'Source', role: 'source' as const, ...encodeGeneralImagePixels(1, 1, rgba)! };
+    const candidate = encodeGeneralImagePixels(1, 1, result)!;
+    const previews = [await createGeneralImagePreview(source, 'source', 'source'), await createGeneralImagePreview(candidate, 'candidate', 'candidate')];
+    const identity = { taskId: request.taskId, intentEpoch: 0, reviewUnitId: 'candidate', sourceSha256: createHash('sha256').update(rgba).digest('hex'), candidateSha256: createHash('sha256').update(result).digest('hex'), sourceWidth: 1, sourceHeight: 1 };
+    const qualityEvidence = await createGeneralImageQualityReviewContext(identity, previews, [{ viewId: 'source-sheet', previewIndex: 0, kind: 'sheet-triage' }, { viewId: 'candidate-full', previewIndex: 1, kind: 'individual-full' }]);
+    expect(qualityEvidence).not.toBeNull();
+    const { rgbaBase64: _pixels, ...sourceInfo } = source;
+    const admitted = parseGeneralImageModelRequest({ ...request, routingPolicyId: GENERAL_IMAGE_TEST_POLICY.policyId, assets: [sourceInfo], previews, qualityEvidence });
+    expect(admitted).not.toBeNull();
+    expect(await verifyGeneralImageQualityReviewContext(qualityEvidence, previews, identity)).not.toBeNull();
+    expect(await verifyWorkerQualitySourcePreviews(admitted!, source, () => true)).toBe(true);
+    const contract = prepareGeneralImageModelContract(admitted!), findingSchema = localizedFindings(contract.schema);
+    expect(new Ajv().validateSchema(contract.schema)).toBe(true);
+    expect(field(findingSchema, 'maxItems')).toBe(0);
+    expect(field(field(field(field(findingSchema, 'items'), 'properties'), 'viewIds'), 'items')).toEqual({ type: 'string' });
+    expect(contract.previews).toHaveLength(2);
+    expect(JSON.parse(contract.metadata).qualityEvidence.views).toHaveLength(2);
+    const empty = { version: GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, viewSetDigest: qualityEvidence!.viewSetDigest, findings: [] };
+    expect(validateGeneralImageQualityEvidence(empty, qualityEvidence!, admitted!.requirements)).toBe(true);
+    const proposal = { kind: 'critique', verdict: 'uncertain', uncertainReason: 'insufficient-evidence', summary: 'Unpaired evidence does not support a localized comparison.', issues: [], metRequirementIds: [], unmetRequirementIds: [], sourceComparison: { revision: 'source-comparison-v2', reviewScope: 'unclear', edgeEvidence: 'insufficient', requirements: [{ requirementId: 'req-1', sourceObservation: 'The source sheet is shown.', candidateObservation: 'The result full view is shown.', result: 'unclear' }], preservation: { sourceLandmarks: ['Source sheet content'], candidateDifferences: ['Comparison remains uncertain'], result: 'unclear' }, localizedEvidence: empty } };
+    const validator = new Ajv();
+    expect(validator.validate(contract.schema, { proposal })).toBe(true);
+    const nonempty = { ...evidence(['source-sheet', 'candidate-full']), viewSetDigest: qualityEvidence!.viewSetDigest };
+    expect(validator.validate(contract.schema, { proposal: { ...proposal, sourceComparison: { ...proposal.sourceComparison, localizedEvidence: nonempty } } })).toBe(false);
+    expect(validateGeneralImageQualityEvidence(nonempty, qualityEvidence!, admitted!.requirements)).toBe(false);
   });
 
   it('still requires every cited member to cover the whole finding even when every pair is complete', () => {

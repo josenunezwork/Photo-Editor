@@ -99,8 +99,8 @@ function localizedEvidenceSchema(context: GeneralImageQualityReviewContext, requ
   const closed = (properties: Record<string, unknown>) => ({ type: 'object', additionalProperties: false, properties, required: Object.keys(properties) });
   const text = { type: 'string', minLength: 1, maxLength: 400 };
   const pairedViewIds = context.views.filter(view => context.views.some(peer => peer.role !== view.role && JSON.stringify(peer.sourceRect) === JSON.stringify(view.sourceRect))).map(view => view.viewId);
-  return closed({ version: { type: 'string', enum: [GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA] }, viewSetDigest: { type: 'string', enum: [context.viewSetDigest] }, findings: { type: 'array', maxItems: 12, items: closed({
-    requirementId: { type: 'string', enum: requirementIds }, viewIds: { type: 'array', minItems: 2, maxItems: 4, items: { type: 'string', enum: pairedViewIds } },
+  return closed({ version: { type: 'string', enum: [GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA] }, viewSetDigest: { type: 'string', enum: [context.viewSetDigest] }, findings: { type: 'array', maxItems: pairedViewIds.length ? 12 : 0, items: closed({
+    requirementId: { type: 'string', enum: requirementIds }, viewIds: { type: 'array', minItems: 2, maxItems: 4, items: { type: 'string', ...(pairedViewIds.length ? { enum: pairedViewIds } : {}) } },
     bbox: closed({ x: { type: 'number', minimum: 0, maximum: 1 }, y: { type: 'number', minimum: 0, maximum: 1 }, width: { type: 'number', exclusiveMinimum: 0, maximum: 1 }, height: { type: 'number', exclusiveMinimum: 0, maximum: 1 } }),
     category: { type: 'string', enum: GENERAL_IMAGE_QUALITY_CATEGORIES }, sourceObservation: text, candidateObservation: text,
     origin: { type: 'string', enum: GENERAL_IMAGE_QUALITY_ORIGINS }, disposition: { type: 'string', enum: GENERAL_IMAGE_QUALITY_DISPOSITIONS }, severity: { type: 'string', enum: GENERAL_IMAGE_QUALITY_SEVERITIES }, confidence: { type: 'string', enum: GENERAL_IMAGE_QUALITY_CONFIDENCES }, suggestedIntervention: { type: 'string', enum: GENERAL_IMAGE_QUALITY_INTERVENTIONS },
