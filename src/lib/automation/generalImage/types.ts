@@ -1,3 +1,4 @@
+import type { GeneralImageMethodSupportSetCapability } from './methodSupportSetPreparationTypes';
 import type { GeneralImageWorkingInputCapability, GeneralImageWorkingOutputProof, GeneralImageWorkingReviewBinding, GeneralImageWorkingAcceptedReview, GeneralImageWorkingActivationRequest, GeneralImageWorkingActivation, GeneralImageWorkingServiceInput } from './workingInputTypes';
 import type { GeneralImageCollectionExecutionCapability } from './collection/collectionExecuteTypes';
 import type { GeneralImageCollectionReferenceCapability } from './collection/collectionReferenceTypes';
@@ -134,6 +135,7 @@ export interface GeneralImageModelRequest {
   readonly browserCompositionEvidence?: Readonly<{ kind: GeneralImageCompositionPlan['kind']; sourceSha256: string; candidateSha256: string; editable: true }>;
   readonly methods?: readonly GeneralImageMethodMetadata[];
   readonly methodPreparedReference?: GeneralImageMethodPreparedReferenceCapability;
+  readonly methodSupportSet?: GeneralImageMethodSupportSetCapability;
   readonly methodRegionPreparation?: GeneralImageMethodRegionPreparationCapability;
   readonly methodLearning?: readonly GeneralImageMethodLearningProjection[];
   readonly loadedMethod?: GeneralImageMethodVersion;
@@ -160,14 +162,14 @@ export interface GeneralImageExperimentRequest { readonly version: typeof GENERA
 export interface GeneralImageExperimentResult { readonly pixels: GeneralImagePixels; readonly summary: string; readonly measurements: Readonly<Record<string, number>> }
 export interface GeneralImageServiceRequest { readonly workingInput?: GeneralImageWorkingServiceInput; readonly version: typeof GENERAL_IMAGE_PROTOCOL; readonly taskId: string; readonly intentEpoch: number; readonly prompt: string; readonly source: GeneralImageAsset; readonly mask: GeneralImageAsset | null; readonly maxCostMicros: number; readonly targetRegionId?: string; readonly imageService?: GeneralImageImageServiceDescriptor; readonly method?: GeneralImageMethodExecution; readonly collectionBinding?: GeneralImageCollectionExecutionBinding }
 export interface GeneralImageServiceResult extends GeneralImageExperimentResult { readonly workingOutput?: GeneralImageWorkingOutputProof; readonly chargedMicros: number; readonly costStatus: 'upper-bound' | 'reported'; readonly method?: Readonly<{ contentDigest: string; invocationDigest: string; serviceContextDigest: string }> }
-export interface GeneralImageWorkerStatus { readonly workingInput?: GeneralImageWorkingInputCapability; readonly version: typeof GENERAL_IMAGE_PROTOCOL; readonly workerId: string; readonly runtime: 'ready' | 'unavailable'; readonly provider: string; readonly model: string; readonly providerReady: boolean; readonly modelRouting: GeneralImageModelRoutingPolicy; readonly imageService: GeneralImageImageServiceDescriptor | null; readonly methodPreparedReference?: GeneralImageMethodPreparedReferenceCapability; readonly methodRegionPreparation?: GeneralImageMethodRegionPreparationCapability; readonly collectionExecution?: GeneralImageCollectionExecutionCapability; readonly collectionReference?: GeneralImageCollectionReferenceCapability; readonly collectionSelection?: GeneralImageCollectionSelectionCapability; readonly collectionRepair?: GeneralImageCollectionRepairCapability; readonly collection?: GeneralImageCollectionCapability; readonly cohortSelection?: GeneralImageCohortSelectionCapability; readonly cohortCapabilities?: Readonly<{ version: 'general-image-cohort-v1'; ready: boolean }>; readonly regionCapabilities?: readonly GeneralImageRegionCapability[] }
+export interface GeneralImageWorkerStatus { readonly workingInput?: GeneralImageWorkingInputCapability; readonly version: typeof GENERAL_IMAGE_PROTOCOL; readonly workerId: string; readonly runtime: 'ready' | 'unavailable'; readonly provider: string; readonly model: string; readonly providerReady: boolean; readonly modelRouting: GeneralImageModelRoutingPolicy; readonly imageService: GeneralImageImageServiceDescriptor | null; readonly methodPreparedReference?: GeneralImageMethodPreparedReferenceCapability; readonly methodSupportSet?: GeneralImageMethodSupportSetCapability; readonly methodRegionPreparation?: GeneralImageMethodRegionPreparationCapability; readonly collectionExecution?: GeneralImageCollectionExecutionCapability; readonly collectionReference?: GeneralImageCollectionReferenceCapability; readonly collectionSelection?: GeneralImageCollectionSelectionCapability; readonly collectionRepair?: GeneralImageCollectionRepairCapability; readonly collection?: GeneralImageCollectionCapability; readonly cohortSelection?: GeneralImageCohortSelectionCapability; readonly cohortCapabilities?: Readonly<{ version: 'general-image-cohort-v1'; ready: boolean }>; readonly regionCapabilities?: readonly GeneralImageRegionCapability[] }
 export interface GeneralImageWorkerPort {
   status(signal: AbortSignal): Promise<GeneralImageWorkerStatus>;
   activateWorkingInput?(request: GeneralImageWorkingActivationRequest, signal: AbortSignal): Promise<GeneralImageWorkingActivation>;
   propose(request: GeneralImageModelRequest, signal: AbortSignal): Promise<GeneralImageModelTurnResult>;
   experiment(request: GeneralImageExperimentRequest, signal: AbortSignal): Promise<GeneralImageExperimentOutcome>;
   imageEdit(request: GeneralImageServiceRequest, signal: AbortSignal): Promise<GeneralImageServiceResult>;
-  prepareMethodRegion?(request: GeneralImageMethodRegionPreparationRequest, signal: AbortSignal, preparedReferenceCapability?: unknown): Promise<GeneralImageMethodRegionPreparationResult>;
+  prepareMethodRegion?(request: GeneralImageMethodRegionPreparationRequest, signal: AbortSignal, preparedReferenceCapability?: unknown, supportSetCapability?: unknown): Promise<GeneralImageMethodRegionPreparationResult>;
   region?(request: GeneralImageRegionRequest<GeneralImageAsset>, signal: AbortSignal): Promise<GeneralImageRegionResult>;
   cancel(taskId: string): Promise<void>;
 }
