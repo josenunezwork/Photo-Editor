@@ -1019,5 +1019,11 @@ The [live recovery corrections](.codex/gia-local-repair-integration.md#live-prob
 renew each local activation, start ordinary tasks on the routine route, disclose
 effective next-route capacity and let the default repair subquota share the
 existing 24-call total. Explicit tighter policies and financial/Stop fences
-remain. Focused owner checks and independent actual controller/registry review
-pass; the integrated artifact check and fresh live outcome remain pending.
+remain. Frozen recovery `975d5190a` (production `59325b276`) passes 85 selected
+cases across seven files, current types/lint/docs, and independent actual
+controller/registry review. One new agentic build passes privacy and the complete
+unchanged checker at 1,002,040 Agent gzip bytes, a 69-byte increase with 2,960 bytes
+headroom. Startup source inventory remains unchanged. Evidence is retained at
+`/private/tmp/gia-live-recovery-qualification-20261102/`. Owner runs remain
+separate evidence; no broad/browser suite was repeated. The fresh live outcome
+remains pending.

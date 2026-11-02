@@ -147,8 +147,8 @@ established by unit checks. Root separately schedules a real composed experiment
 
 ## Status
 
-Implementation is locally qualified at production `c102ba261`, with checker
-policy `2fa020110`; publication and live model efficacy are separate.
+Initial implementation is locally qualified at production `c102ba261`, with
+checker policy `2fa020110`; subsequent recovery qualification is recorded below.
 Host eligibility keeps inert saved-method catalogs and learning context available;
 active incompatible method/proof/invocation paths remain excluded. Initial
 presence-only restrictions found by independent review were corrected.
@@ -223,10 +223,20 @@ have no runtime or visual verdict.
 Separate routing corrections start ordinary tasks on the routine route, expose
 the effective next-route call remainder and raise only the default repair
 subquota to the existing shared 24-call ceiling. Explicit tighter policies,
-financial admission and Stop remain unchanged. These fixes are integrated after
-focused owner checks and independent source review; combined artifact
-qualification and a fresh live attempt are pending. The historical failed trace
-is not reclassified by local regression success.
+financial admission and Stop remain unchanged. Independent source review and an
+actual controller/registry reproduction verify the recovery without reclassifying
+the historical failed trace as live success.
+
+Frozen recovery `975d5190a` (production `59325b276`, documentation-only difference)
+passes 85 selected cases across seven files, both typechecks, scoped lint and
+docs. The service filter excludes 94 unrelated cases; prior owner runs remain
+separate evidence. Exactly one new agentic build passes privacy and the complete
+unchanged bundle checker. Agent gzip is 1,002,040 bytes, 69 above the prior build,
+with 2,960 bytes below the existing cap. Startup remains 45 chunks with identical
+source inventory; the controller stays in the first-use Agent chunk. All 350
+artifact hashes are retained under
+`/private/tmp/gia-live-recovery-qualification-20261102/`. No broad/browser suite
+or provider call ran during qualification. A fresh live attempt remains pending.
 
 Retained live evidence:
 `/private/tmp/gia-live-local-integration-probe-20261102/run-7c8b6dca-ccbc-4c63-b8ee-d0f80a6f0ecb/trace-review/`.
