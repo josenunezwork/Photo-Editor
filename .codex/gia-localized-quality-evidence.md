@@ -22,7 +22,10 @@ Location and intervention are diagnostic evidence, never executable geometry.
 Keep V13 and historical source-comparison-v2 receipts unchanged and weaker. Add
 optional `WorkerStatus.qualityEvidence: {version:'general-image-localized-quality-v1',ready:boolean}`.
 New clients explicitly request the known feature list through the existing status
-query. Plain status strips the new field, including one supplied by a backend.
+query in canonical order: general-image-repair-input-v1,general-image-localized-quality-v1.
+If a valid combined response lacks both capabilities, make at most one repair-only
+status query and use that truthful response without merging inferred capabilities.
+Never fall back when either capability is present, including ready:false. Plain status strips the new field, including one supplied by a backend.
 Unknown, duplicate or malformed feature lists do not enable it. A missing
 capability is update-required for this feature, never inferred from V13.
 
@@ -66,7 +69,10 @@ proof supplied by model text; service checks its independently known bindings.
 Coverage is derived only from these admitted descriptors: matched individual full
 views, native detail availability, sheet triage, and unavailable detail. A sheet or
 downsampled view cannot become native/individual coverage through reviewScope.
-The host and service recheck view digests against actual attached previews.
+Some native detail does not establish whole-image native coverage: expose the
+matched native source rectangles and a separate wholeNativeView fact. Findings
+referencing crops require matched source/candidate extents. Provided/offered
+views never prove the model inspected every pixel. The host and service recheck view digests against actual attached previews.
 
 ## Canonical localized findings
 

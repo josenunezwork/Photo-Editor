@@ -54,7 +54,9 @@ export function digestGeneralImageQualityPreview(preview: GeneralImagePreview): 
 }
 export function generalImageQualityCoverage(context: GeneralImageQualityReviewContext): GeneralImageQualityCoverage {
   const individualFullView = ['source', 'candidate'].every(role => context.views.some(view => view.role === role && view.kind === 'individual-full'));
-  return Object.freeze({ individualFullView, nativeDetail: matchedNative(context.views), sheetTriage: context.views.some(view => view.kind === 'sheet-triage'), detailUnavailable: context.detailAvailability === 'unavailable' });
+  const nativeDetailRects = context.views.filter(view => view.role === 'source' && view.scale === 'native' && view.sourceRect && context.views.some(candidate => candidate.role === 'candidate' && candidate.scale === 'native' && JSON.stringify(candidate.sourceRect) === JSON.stringify(view.sourceRect))).map(view => view.sourceRect!);
+  const wholeNativeView = nativeDetailRects.some(rect => rect.x === 0 && rect.y === 0 && rect.width === context.sourceWidth && rect.height === context.sourceHeight);
+  return Object.freeze({ individualFullView, nativeDetail: nativeDetailRects.length > 0, wholeNativeView, nativeDetailRects: Object.freeze(nativeDetailRects), sheetTriage: context.views.some(view => view.kind === 'sheet-triage'), detailUnavailable: context.detailAvailability === 'unavailable' });
 }
 export function parseGeneralImageQualityFinding(value: unknown): GeneralImageQualityFinding | null {
   const v = readExactDataRecord(value, { required: ['requirementId', 'viewIds', 'bbox', 'category', 'sourceObservation', 'candidateObservation', 'origin', 'disposition', 'severity', 'confidence', 'suggestedIntervention'] });
@@ -77,6 +79,7 @@ export function validateGeneralImageQualityEvidence(evidence: GeneralImageQualit
     if (!ids.has(finding.requirementId)) return false;
     const views = finding.viewIds.map(viewId => checked.views.find(view => view.viewId === viewId));
     if (views.some(view => !view) || !views.some(view => view?.role === 'source') || !views.some(view => view?.role === 'candidate')) return false;
+    if (views.some(view => !views.some(peer => peer?.role !== view?.role && JSON.stringify(peer?.sourceRect) === JSON.stringify(view?.sourceRect)))) return false;
     if (views.some(view => view?.kind === 'sheet-triage') && (finding.disposition !== 'uncertain' || finding.suggestedIntervention !== 'request-evidence')) return false;
     const b = finding.bbox;
     return views.every(view => !view?.sourceRect || b.x * checked.sourceWidth >= view.sourceRect.x && b.y * checked.sourceHeight >= view.sourceRect.y && (b.x + b.width) * checked.sourceWidth <= view.sourceRect.x + view.sourceRect.width && (b.y + b.height) * checked.sourceHeight <= view.sourceRect.y + view.sourceRect.height);

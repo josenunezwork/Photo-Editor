@@ -1,3 +1,5 @@
+import { GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA } from './qualityEvidenceTypes';
+import { generalImageQualityCoverage, validateGeneralImageQualityEvidence, verifyGeneralImageQualityReviewContext } from './qualityEvidenceProtocol';
 import { createGeneralImageRepairInputClient } from './repairInputClient';
 import { GENERAL_IMAGE_REPAIR_INPUT_SCHEMA } from './repairInputTypes';
 import { createGeneralImageNativeAdjustmentClient } from './nativeAdjustmentStepClient';
@@ -80,20 +82,31 @@ export function createGeneralImageWorkerClient(pairingUri: string): GeneralImage
     ...createGeneralImageNativeAdjustmentClient(request),
     ...createGeneralImageRepairInputClient(request),
     async status(signal) {
-      const value = await request(`status?features=${GENERAL_IMAGE_REPAIR_INPUT_SCHEMA}`, null, signal);
-      if (isExactDataRecord(value) && (value.version === 'general-image-v1' || value.version === 'general-image-v2' || value.version === 'general-image-v3' || value.version === 'general-image-v4' || value.version === 'general-image-v5' || value.version === 'general-image-v6' || value.version === 'general-image-v7' || value.version === 'general-image-v8' || value.version === 'general-image-v9' || value.version === 'general-image-v10' || value.version === 'general-image-v11' || value.version === 'general-image-v12')) throw new GeneralImageWorkerUpdateRequiredError();
-      const parsed = parseGeneralImageWorkerStatus(value);
-      if (!parsed && isExactDataRecord(value) && ['workingInput', 'methodSupportSet', 'generativeReview', 'nativeAdjustmentStep', 'repairInput'].some(key => Object.hasOwn(value, key))) throw new GeneralImageWorkerUpdateRequiredError();
-      return admitted(parsed);
+      const readStatus = async (path: string) => {
+        const value = await request(path, null, signal);
+        if (isExactDataRecord(value) && (value.version === 'general-image-v1' || value.version === 'general-image-v2' || value.version === 'general-image-v3' || value.version === 'general-image-v4' || value.version === 'general-image-v5' || value.version === 'general-image-v6' || value.version === 'general-image-v7' || value.version === 'general-image-v8' || value.version === 'general-image-v9' || value.version === 'general-image-v10' || value.version === 'general-image-v11' || value.version === 'general-image-v12')) throw new GeneralImageWorkerUpdateRequiredError();
+        const parsed = parseGeneralImageWorkerStatus(value);
+        if (!parsed && isExactDataRecord(value) && ['workingInput', 'methodSupportSet', 'generativeReview', 'nativeAdjustmentStep', 'repairInput', 'qualityEvidence'].some(key => Object.hasOwn(value, key))) throw new GeneralImageWorkerUpdateRequiredError();
+        return admitted(parsed);
+      };
+      const status = await readStatus(`status?features=${GENERAL_IMAGE_REPAIR_INPUT_SCHEMA},${GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA}`);
+      if (!Object.hasOwn(status, 'repairInput') && !Object.hasOwn(status, 'qualityEvidence')) { signal.throwIfAborted(); return readStatus(`status?features=${GENERAL_IMAGE_REPAIR_INPUT_SCHEMA}`); }
+      return status;
     },
     async activateWorkingInput(input, signal) { const sent = admitted(parseGeneralImageWorkingActivationRequest(input)); const result = admitted(parseGeneralImageWorkingActivation(await request('working-input/activate', sent, signal))); for (const key of Object.keys(sent) as (keyof typeof sent)[]) { if (JSON.stringify(sent[key]) !== JSON.stringify(result[key])) throw new Error('The image worker returned an invalid activation.'); } return result; },
     async propose(input, signal) {
-      const sent = input.repairReviewVersion !== undefined || input.repairInput !== undefined ? admitted(parseGeneralImageModelRequest(input)) : input;
+      const sent = input.repairReviewVersion !== undefined || input.repairInput !== undefined || input.qualityEvidence !== undefined ? admitted(parseGeneralImageModelRequest(input)) : input;
+      if (sent.qualityEvidence && !await verifyGeneralImageQualityReviewContext(sent.qualityEvidence, sent.previews, sent.qualityEvidence, () => !signal.aborted)) throw new GeneralImageModelTurnError('invalid-model-receipt');
       let wire: unknown;
       try { wire = await request('turn', sent, signal); }
       catch (error) { if (error instanceof SyntaxError) throw new GeneralImageModelTurnError('invalid-model-receipt'); throw error; }
       const result = parseGeneralImageModelTurnResult(wire, sent.methodPreparedReference, sent.methodSupportSet);
       if (!result || result.workingAcceptedReview && (!sent.workingReview || result.workingAcceptedReview.outputId !== sent.workingReview.outputId || result.workingAcceptedReview.scopeDigest !== sent.workingReview.scopeDigest || result.workingAcceptedReview.taskId !== sent.taskId || result.workingAcceptedReview.intentEpoch !== sent.intentEpoch)) throw new GeneralImageModelTurnError('invalid-model-receipt');
+      if (result.proposal.kind === 'critique') {
+        const evidence = result.proposal.qualityEvidence;
+        if (evidence ? !sent.qualityEvidence || !validateGeneralImageQualityEvidence(evidence, sent.qualityEvidence, sent.requirements) : sent.qualityEvidence !== undefined) throw new GeneralImageModelTurnError('invalid-model-receipt');
+        if (sent.qualityEvidence && result.proposal.verdict === 'accept' && !generalImageQualityCoverage(sent.qualityEvidence).individualFullView) throw new GeneralImageModelTurnError('invalid-model-receipt');
+      }
       if (result.workingRepairReview) {
         const review = result.workingRepairReview;
         const visualIds = sent.requirements.filter(item => !item.proof || item.proof.kind === 'visual').map(item => item.id).sort();

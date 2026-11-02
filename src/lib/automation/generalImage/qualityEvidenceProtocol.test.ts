@@ -13,7 +13,7 @@ async function full() { const previews = [await createGeneralImagePreview(pixels
 describe('host-bound localized diagnostic evidence', () => {
   it('binds native full views, exact preview bytes, identities and ordered view sets', async () => {
     const { previews, context } = await full();
-    expect(context).not.toBeNull(); expect(generalImageQualityCoverage(context)).toEqual({ individualFullView: true, nativeDetail: true, sheetTriage: false, detailUnavailable: false });
+    expect(context).not.toBeNull(); expect(generalImageQualityCoverage(context)).toEqual({ individualFullView: true, nativeDetail: true, wholeNativeView: true, nativeDetailRects: [{ x: 0, y: 0, width: 8, height: 8 }], sheetTriage: false, detailUnavailable: false });
     expect(await verifyGeneralImageQualityReviewContext(context, previews, identity)).toEqual(context);
     expect(await verifyGeneralImageQualityReviewContext(context, previews, { ...identity, intentEpoch: 2 })).toBeNull();
     expect(await verifyGeneralImageQualityReviewContext(context, previews, { ...identity, candidateSha256: hash })).toBeNull();
@@ -34,7 +34,7 @@ describe('host-bound localized diagnostic evidence', () => {
   it('does not promote sheets or downsampled full views to native coverage', async () => {
     const { previews } = await full();
     const sheet = (await createGeneralImageQualityReviewContext(identity, previews, selection.map(item => ({ ...item, kind: 'sheet-triage' }))))!;
-    expect(generalImageQualityCoverage(sheet)).toEqual({ individualFullView: false, nativeDetail: false, sheetTriage: true, detailUnavailable: true });
+    expect(generalImageQualityCoverage(sheet)).toEqual({ individualFullView: false, nativeDetail: false, wholeNativeView: false, nativeDetailRects: [], sheetTriage: true, detailUnavailable: true });
     expect(validateGeneralImageQualityEvidence({ version, viewSetDigest: sheet.viewSetDigest, findings: [finding] }, sheet, requirements)).toBe(false);
     expect(validateGeneralImageQualityEvidence({ version, viewSetDigest: sheet.viewSetDigest, findings: [{ ...finding, disposition: 'uncertain', suggestedIntervention: 'request-evidence' }] }, sheet, requirements)).toBe(true);
     expect(parseGeneralImageQualityReviewContext({ ...sheet, views: sheet.views.map(view => ({ ...view, sourceRect: undefined })) })).toBeNull();

@@ -1,3 +1,4 @@
+import { parseGeneralImageQualityEvidenceCapability } from './qualityEvidenceProtocol';
 import { parseGeneralImageRepairInputCapability } from './repairInputProtocol';
 import { parseGeneralImageNativeAdjustmentStepCapability } from './nativeAdjustmentStepProtocol';
 import { readExactDataRecord } from '@/lib/automation/core/exactData';
@@ -12,7 +13,7 @@ export interface GeneralImageGenerativeReviewCapability {
   readonly executionRevision: typeof GENERAL_IMAGE_GENERATIVE_REVIEW_REVISION;
   readonly ready: boolean;
 }
-export type GeneralImageWorkerFeature = 'current' | 'support-set' | 'generative-review' | 'native-adjustment' | 'repair-input';
+export type GeneralImageWorkerFeature = 'current' | 'support-set' | 'generative-review' | 'native-adjustment' | 'repair-input' | 'quality-evidence';
 export interface GeneralImageWorkerFeatureReadiness {
   readonly status: 'ready' | 'update-required' | 'unavailable';
   readonly feature: GeneralImageWorkerFeature;
@@ -27,14 +28,15 @@ export function parseGeneralImageGenerativeReviewCapability(value: unknown): Gen
 export function generalImageWorkerFeatureReadiness(status: GeneralImageWorkerStatus | null, feature: GeneralImageWorkerFeature): GeneralImageWorkerFeatureReadiness {
   if (!status) return { status: 'unavailable', feature };
   if (status.version !== GENERAL_IMAGE_PROTOCOL) return { status: 'update-required', feature };
-  const capability = feature === 'repair-input' ? parseGeneralImageRepairInputCapability(status.repairInput)
+  const capability = feature === 'quality-evidence' ? parseGeneralImageQualityEvidenceCapability(status.qualityEvidence)
+    : feature === 'repair-input' ? parseGeneralImageRepairInputCapability(status.repairInput)
     : feature === 'native-adjustment' ? parseGeneralImageNativeAdjustmentStepCapability(status.nativeAdjustmentStep)
     : feature === 'current' ? parseGeneralImageWorkingInputCapability(status.workingInput)
     : feature === 'support-set' ? parseGeneralImageMethodSupportSetCapability(status.methodSupportSet)
       : parseGeneralImageGenerativeReviewCapability(status.generativeReview);
   if (!capability) return { status: 'update-required', feature };
   if (feature === 'native-adjustment') return { status: capability.ready ? 'ready' : 'unavailable', feature };
-  if (!capability.ready || status.runtime !== 'ready' || !status.providerReady || feature !== 'support-set' && status.imageService === null) return { status: 'unavailable', feature };
+  if (!capability.ready || status.runtime !== 'ready' || !status.providerReady || feature !== 'support-set' && feature !== 'quality-evidence' && status.imageService === null) return { status: 'unavailable', feature };
   return { status: 'ready', feature };
 }
 export function isGeneralImageWorkerFeatureReady(status: GeneralImageWorkerStatus | null, feature: GeneralImageWorkerFeature): boolean {

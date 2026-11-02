@@ -57,6 +57,8 @@ export interface GeneralImageQualityEvidence {
 export interface GeneralImageQualityCoverage {
   readonly individualFullView: boolean;
   readonly nativeDetail: boolean;
+  readonly wholeNativeView: boolean;
+  readonly nativeDetailRects: readonly GeneralImageQualityBox[];
   readonly sheetTriage: boolean;
   readonly detailUnavailable: boolean;
 }
