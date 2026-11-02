@@ -109,12 +109,14 @@ describe('reviewed local integration loopback service',()=>{
    expect((await f.call('turn',critic)).status).toBe(200);const provider=vi.mocked(f.backend.propose).mock.calls.at(-1)![0];expect(provider.imageServicesAllowed).toBe(false);expect(getVerifiedContinuationReview(provider)?.kind).toBe('reviewed-local-integration');
    expect((await f.call('image-edit',image)).status).toBe(409);expect(f.backend.imageEdit).toHaveBeenCalledTimes(imageCalls);
  });
- for(const dispatch of ['unknown','sent'] as const)it(`refuses local activation and old local tokens after ${dispatch} CURRENT failure revokes private lineage`,async()=>{
+ for(const dispatch of ['unknown','sent'] as const)it(`refuses higher-revision local activation after ${dispatch} CURRENT failure revokes private lineage`,async()=>{
    const f=await localFixture(false,1000,false,1000),local=await(await f.activate()).json();
    const accepted=await f.accept(),response=await f.call('working-input/activate',f.activation(accepted));expect(response.status).toBe(200);const currentActivation=await response.json();
    vi.mocked(f.backend.imageEdit).mockRejectedValueOnce(new ImageServiceFailure('auth',dispatch));
    const failed=await f.call('image-edit',f.image(currentActivation.activationId));expect(failed.status).toBe(422);expect(await failed.json()).toMatchObject({kind:'auth',dispatch});
-   const count=vi.mocked(f.runner.experiment).mock.calls.length;expect((await f.activate()).status).toBe(409);expect((await f.call('experiment',f.request(local.activationId))).status).toBe(409);expect(f.runner.experiment).toHaveBeenCalledTimes(count);
+   const count=vi.mocked(f.runner.experiment).mock.calls.length;expect((await f.call('repair-input/local-activate',{...f.activationRequest,selectionRevision:2})).status).toBe(409);
+   // CURRENT selection already invalidates the cached local activation; the higher-revision request isolates registry revocation.
+   expect((await f.call('experiment',f.request(local.activationId))).status).toBe(409);expect(f.runner.experiment).toHaveBeenCalledTimes(count);
  });
  for(const dispatch of ['unknown','sent'] as const)it(`refuses local continuation after ${dispatch} REPAIR failure revokes private lineage`,async()=>{
    const f=await localFixture(false,1000,false,1000),local=await(await f.activate()).json();
