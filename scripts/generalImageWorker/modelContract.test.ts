@@ -1,3 +1,4 @@
+import { GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, type GeneralImageQualityReviewContext, type GeneralImageQualityFinding } from '@/lib/automation/generalImage/qualityEvidenceTypes';
 import { nativeAdjustmentProposalAllowed } from './nativeAdjustmentPlanner';
 import { isRecord } from '@/lib/guards';
 import { createGeneralImageSupportSetFixture } from '@/test/generalImageSupportSetFixture';
@@ -484,5 +485,90 @@ describe('reviewed REPAIR planner input', () => {
     expect(contract.previews).toEqual([]); expect(metadata.inspectionAssetIds).not.toContain('REPAIR');
     expect(proposalSchemas(contract.schema).some(isRepairSchema)).toBe(false);
     expect(() => validateGeneralImageModelProposal(repairProposal, { ...repairRequest, role: 'critic' })).toThrow();
+  });
+});
+
+const qualityPreviews = ['source', 'candidate'].map((assetId, index) => ({ assetId, role: index === 0 ? 'source' as const : 'candidate' as const, width: 100, height: 100, dataUrl: 'data:image/png;base64,cHJldmlldw==' }));
+const qualityContext: GeneralImageQualityReviewContext = { version: GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, taskId: request.taskId, intentEpoch: 0, reviewUnitId: 'review-unit', sourceSha256: 'a'.repeat(64), candidateSha256: 'b'.repeat(64), sourceWidth: 100, sourceHeight: 100, detailAvailability: 'available', viewSetDigest: 'c'.repeat(64), views: qualityPreviews.map((preview, previewIndex) => ({ viewId: `view-${previewIndex}`, previewIndex, assetId: preview.assetId, role: preview.role, kind: 'individual-full', width: preview.width, height: preview.height, sourceRect: { x: 0, y: 0, width: 100, height: 100 }, scale: 'native', previewSha256: 'd'.repeat(64) })) };
+const qualityRequest: GeneralImageModelRequest = { ...request, role: 'critic', shareEvidence: true, assets: [{ ...request.assets[0]!, width: 100, height: 100 }], previews: qualityPreviews, qualityEvidence: qualityContext };
+const seam: GeneralImageQualityFinding = { requirementId: 'req-1', viewIds: ['view-0', 'view-1'], bbox: { x: 0.1, y: 0.1, width: 0.2, height: 0.2 }, category: 'matte-edge', sourceObservation: 'The source trim meets the backing without a pale fringe.', candidateObservation: 'A pale fringe separates the changed logo from the trim.', origin: 'introduced', disposition: 'defect', severity: 'major', confidence: 'high', suggestedIntervention: 'local-compositing' };
+function qualityProposal(findings: readonly GeneralImageQualityFinding[], context = qualityContext) {
+  return { proposal: { kind: 'critique', verdict: 'accept', uncertainReason: null, summary: 'Compared source and result.', issues: [], metRequirementIds: ['req-1'], unmetRequirementIds: [], sourceComparison: { revision: 'source-comparison-v2', reviewScope: 'individual-item', edgeEvidence: 'sufficient', requirements: [{ requirementId: 'req-1', sourceObservation: 'Source trim is visible.', candidateObservation: 'Candidate trim is visible.', result: 'met' }], preservation: { sourceLandmarks: ['Trim and hardware'], candidateDifferences: ['Logo changed'], result: 'preserved' }, localizedEvidence: { version: GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, viewSetDigest: context.viewSetDigest, findings } } } };
+}
+
+describe('negotiated localized critic evidence', () => {
+  it('retains a real seam with evidence coordinates and conservatively refuses acceptance', () => {
+    const result = validateGeneralImageModelProposal(qualityProposal([seam]), qualityRequest);
+    expect(result).toMatchObject({ kind: 'critique', verdict: 'revise', unmetRequirementIds: ['req-1'], metRequirementIds: [], qualityEvidence: { version: GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, viewSetDigest: qualityContext.viewSetDigest, findings: [seam] } });
+    expect(result).not.toHaveProperty('sourceComparison');
+    expect(result).not.toHaveProperty('targetRegionId');
+    const contract = prepareGeneralImageModelContract(qualityRequest);
+    expect(JSON.parse(contract.metadata).qualityEvidence.coverage).toEqual({ individualFullView: true, nativeDetail: true, wholeNativeView: true, nativeDetailRects: [{ x: 0, y: 0, width: 100, height: 100 }], sheetTriage: false, detailUnavailable: false });
+    expect(JSON.parse(contract.metadata).qualityEvidence).not.toHaveProperty('reviewUnitId');
+    expect(contract.instructions).toContain('not a calibrated probability');
+    expect(contract.instructions).toContain('never a region, mask or permission');
+    expect(JSON.stringify(contract.schema)).toContain('localizedEvidence');
+  });
+
+  it('preserves valid hardware and intentional requested changes as nonissues without forcing acceptance', () => {
+    const nonissue: GeneralImageQualityFinding = { ...seam, category: 'assembly', sourceObservation: 'The original has two visible fasteners and a cropped edge.', candidateObservation: 'The same fasteners and crop remain after the requested recolor.', origin: 'intentional-or-valid', disposition: 'nonissue', severity: 'none', suggestedIntervention: 'none' };
+    expect(validateGeneralImageModelProposal(qualityProposal([nonissue]), qualityRequest)).toMatchObject({ verdict: 'accept', qualityEvidence: { findings: [nonissue] } });
+    const unclear = qualityProposal([nonissue]);
+    expect(validateGeneralImageModelProposal({ proposal: { ...unclear.proposal, sourceComparison: { ...unclear.proposal.sourceComparison, preservation: { ...unclear.proposal.sourceComparison.preservation, result: 'unclear' } } } }, qualityRequest)).toMatchObject({ verdict: 'uncertain', qualityEvidence: { findings: [nonissue] } });
+    expect(validateGeneralImageModelProposal({ proposal: { ...unclear.proposal, verdict: 'reject' } }, qualityRequest)).toMatchObject({ verdict: 'reject', qualityEvidence: { findings: [nonissue] } });
+    const guidance = prepareGeneralImageModelContract(qualityRequest).instructions;
+    expect(guidance).toContain('legitimate hardware, fasteners, crops, blur, reflections and normal shadows');
+    expect(guidance).toContain('Intentional requested changes are not preservation failures');
+    expect(guidance).toContain('do not invent engineering rules');
+  });
+
+  it('keeps origin separate from goal-linked disposition for inherited and context-conflict defects', () => {
+    for (const origin of ['inherited', 'context-conflict'] as const) {
+      const finding = { ...seam, origin, sourceObservation: 'The old lettering already overlaps the trim.', candidateObservation: 'The requested lettering cleanup remains incomplete.' };
+      expect(validateGeneralImageModelProposal(qualityProposal([finding]), qualityRequest)).toMatchObject({ verdict: 'revise', qualityEvidence: { findings: [finding] } });
+    }
+    const unknown = { ...seam, origin: 'uncertain' as const, disposition: 'uncertain' as const, confidence: 'low' as const, suggestedIntervention: 'request-evidence' as const };
+    expect(validateGeneralImageModelProposal(qualityProposal([unknown]), qualityRequest)).toMatchObject({ verdict: 'uncertain', uncertainReason: 'insufficient-evidence', qualityEvidence: { findings: [unknown] } });
+  });
+
+  it('derives the coverage floor from actual descriptors rather than model scope claims', () => {
+    const down = { ...qualityContext, detailAvailability: 'unavailable' as const, views: qualityContext.views.map(view => ({ ...view, width: 50, height: 50, scale: 'downsampled' as const })) };
+    const downRequest = { ...qualityRequest, qualityEvidence: down, previews: qualityPreviews.map(preview => ({ ...preview, width: 50, height: 50 })) };
+    expect(validateGeneralImageModelProposal(qualityProposal([], down), downRequest)).toMatchObject({ verdict: 'uncertain', metRequirementIds: [] });
+    const detailRect = { x: 0, y: 0, width: 10, height: 10 };
+    const mixed = { ...down, detailAvailability: 'available' as const, views: [...down.views, ...qualityContext.views.map((view, index) => ({ ...view, viewId: `detail-${index}`, previewIndex: index + 2, kind: 'native-detail' as const, width: 10, height: 10, sourceRect: detailRect }))] };
+    const mixedPreviews = [...downRequest.previews, ...qualityPreviews.map(preview => ({ ...preview, width: 10, height: 10, crop: { ...detailRect, sourceWidth: 100, sourceHeight: 100 } }))];
+    expect(validateGeneralImageModelProposal(qualityProposal([], mixed), { ...qualityRequest, qualityEvidence: mixed, previews: mixedPreviews })).toMatchObject({ verdict: 'uncertain', metRequirementIds: [] });
+    const global = qualityProposal([], down);
+    expect(validateGeneralImageModelProposal({ proposal: { ...global.proposal, sourceComparison: { ...global.proposal.sourceComparison, edgeEvidence: 'not-applicable' } } }, downRequest)).toMatchObject({ verdict: 'accept' });
+    const sheet = { ...down, views: down.views.map(view => ({ ...view, kind: 'sheet-triage' as const, sourceRect: null })) };
+    const withSheet = { ...qualityContext, views: [...qualityContext.views, ...sheet.views.map((view, index) => ({ ...view, viewId: `sheet-${index}`, previewIndex: index + 2 }))] };
+    expect(validateGeneralImageModelProposal(qualityProposal([], withSheet), { ...qualityRequest, qualityEvidence: withSheet, previews: [...qualityPreviews, ...downRequest.previews] })).toMatchObject({ verdict: 'accept' });
+    const sheetFinding = { ...seam, disposition: 'uncertain' as const, suggestedIntervention: 'request-evidence' as const };
+    expect(validateGeneralImageModelProposal(qualityProposal([sheetFinding], sheet), { ...downRequest, qualityEvidence: sheet })).toMatchObject({ verdict: 'uncertain', qualityEvidence: { findings: [sheetFinding] } });
+    expect(() => validateGeneralImageModelProposal(qualityProposal([seam], sheet), { ...downRequest, qualityEvidence: sheet })).toThrow();
+  });
+
+  it('rejects substituted digests, unknown IDs and boxes outside admitted view coverage', () => {
+    for (const change of [{ viewIds: ['view-0', 'unknown'] }, { viewIds: ['view-0', 'view-0'] }, { requirementId: 'unknown' }, { bbox: { x: 0.9, y: 0, width: 0.2, height: 0.1 } }, { bbox: { x: NaN, y: 0, width: 0.1, height: 0.1 } }]) expect(() => validateGeneralImageModelProposal(qualityProposal([{ ...seam, ...change }]), qualityRequest)).toThrow();
+    const wrong = qualityProposal([seam]);
+    expect(() => validateGeneralImageModelProposal({ proposal: { ...wrong.proposal, sourceComparison: { ...wrong.proposal.sourceComparison, localizedEvidence: { ...wrong.proposal.sourceComparison.localizedEvidence, viewSetDigest: 'e'.repeat(64) } } } }, qualityRequest)).toThrow();
+    const crop = { ...qualityContext, views: qualityContext.views.map(view => ({ ...view, kind: 'native-detail' as const, width: 10, height: 10, sourceRect: { x: 10, y: 10, width: 10, height: 10 } })) };
+    const crops = qualityPreviews.map(preview => ({ ...preview, width: 10, height: 10, crop: { x: 10, y: 10, width: 10, height: 10, sourceWidth: 100, sourceHeight: 100 } }));
+    expect(() => validateGeneralImageModelProposal(qualityProposal([seam], crop), { ...qualityRequest, qualityEvidence: crop, previews: crops })).toThrow();
+    expect(() => prepareGeneralImageModelContract({ ...qualityRequest, qualityEvidence: { ...qualityContext, taskId: 'other-task' } })).toThrow();
+  });
+
+  it('negotiates exactly once inside sourceComparison and rejects top-level injections', () => {
+    const raw = qualityProposal([]);
+    expect(() => validateGeneralImageModelProposal({ proposal: { ...raw.proposal, qualityEvidence: raw.proposal.sourceComparison.localizedEvidence } }, qualityRequest)).toThrow();
+    expect(() => validateGeneralImageModelProposal(raw, { ...qualityRequest, qualityEvidence: undefined })).toThrow();
+    const { localizedEvidence: _localized, ...legacyComparison } = raw.proposal.sourceComparison;
+    const legacy = { proposal: { ...raw.proposal, sourceComparison: legacyComparison } };
+    expect(() => validateGeneralImageModelProposal(legacy, qualityRequest)).toThrow();
+    expect(validateGeneralImageModelProposal(legacy, { ...qualityRequest, qualityEvidence: undefined })).not.toHaveProperty('qualityEvidence');
+    const oldContract = prepareGeneralImageModelContract({ ...qualityRequest, qualityEvidence: undefined });
+    expect(JSON.stringify(oldContract.schema)).not.toContain('localizedEvidence'); expect(JSON.parse(oldContract.metadata)).not.toHaveProperty('qualityEvidence');
+    expect(() => prepareGeneralImageModelContract({ ...qualityRequest, role: 'planner' })).toThrow();
   });
 });
