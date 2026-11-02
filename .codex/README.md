@@ -88,6 +88,7 @@ organize related records and do not determine implementation status.
 | [`gia-collection-review-sheet.md`](gia-collection-review-sheet.md) | Bounded retained before/after previews for paged collection review |
 | [`gia-prepared-reference-methods.md`](gia-prepared-reference-methods.md) | Closed V4 Python methods combining fresh source SAM support with one exact reference |
 | [`gia-source-comparison-review.md`](gia-source-comparison-review.md) | Provider-private source and candidate comparisons before canonical critique admission |
+| [`gia-planner-semantic-inventory.md`](gia-planner-semantic-inventory.md) | Goal-relative source inventory and reusable mask-failure guidance without extra calls |
 | [`gia-gemini-2k-image-option.md`](gia-gemini-2k-image-option.md) | Trusted opt-in 2K image carrier with unchanged task limits and 1K default |
 | [`gia-jpeg-runner-qualification.md`](gia-jpeg-runner-qualification.md) | Exact-lock worker execution qualification with a retained baseline coverage refusal |
 | [`north-star-outcome-editor.md`](north-star-outcome-editor.md) | North star — the Outcome Editor |
