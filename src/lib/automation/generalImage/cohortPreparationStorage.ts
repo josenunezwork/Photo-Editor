@@ -12,6 +12,7 @@ export function sameStoredCohortPreparation(left: GeneralImageMethodRegionPrepar
 export function validStoredCohortPreparation(manifest: GeneralImageStoredCohortManifest, itemId: string, value: GeneralImageMethodRegionPreparationSummary | undefined): boolean {
   const recipe = manifest.method.definition.regionPreparation;
   if (!recipe) return value === undefined;
+  if (manifest.method.definition.schema !== 'general-image-method-v3' || recipe.kind !== 'sam-text') return false;
   const summary = parseGeneralImageMethodRegionPreparationSummary(value);
   const item = manifest.items.find(item => item.itemId === itemId);
   const minimum = recipe.target === 'outside' ? 2 : 1;
