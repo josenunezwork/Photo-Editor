@@ -40,6 +40,7 @@ async function fixture(counts: readonly number[] = [2,2,2], outside = true) {
           return {id:`native_${consumed}_${index}`,taskId:'task',intentEpoch:0,sourceAssetId:'source',sourceSha256:hash(rgba),maskSha256:hash(alpha),width:4,height:1,version:1,bounds:{x:0,y:0,width:1,height:1},coverage:0.25,parentIds:[],overlayPreviewId:null,provenance:'model',modelId:model.modelId,checkpointSha256:model.checkpointSha256,score:0.9,scoreKind:'detector-confidence',alpha8Base64:Buffer.from(alpha).toString('base64')};
         });
         if (count>(maximum??4)) return null;
+        if (count===0) return {regions:[],outcome:{kind:'instances',matchedCount:0,returnedCount:0,hasMore:false}};
         return {regions:registry.admitNative(resources,capacity,maximum),outcome:{kind:'instances',matchedCount:count,returnedCount:count,hasMore:false}};
       },
       release() { if (!released) { held-=remaining; remaining=0; released=true; } },
@@ -91,6 +92,25 @@ describe('bounded V5 source support sets',()=>{
     expect(await f.preparations.prepare(f.request,f.host)).toBeNull(); expect(f.dispatched).not.toHaveBeenCalled(); expect(f.reserve).not.toHaveBeenCalled(); f.registry.releaseCapacity(hold);
     const other=await fixture(); await other.preparations.prepare(other.request,other.host);
     expect(await other.preparations.prepare(await other.variation(2,'different objects'),other.host)).toBeNull(); expect(other.consumed()).toBe(8);
+  });
+  it('rejects zero, ambiguous and truncated required groups without issuing a partial support set',async()=>{
+    const empty=await fixture([0,1,1]); expect(await empty.preparations.prepare(empty.request,empty.host)).toBeNull(); expect(empty.consumed()).toBe(1); expect(empty.registry.capacity().regions).toBe(0);
+    const ambiguous=await fixture(); const definition=ambiguous.request.method.definition;
+    if(definition.schema!=='general-image-method-v5')throw new Error('Expected V5.');
+    const exact={...definition,regionPreparation:{...definition.regionPreparation,groups:definition.regionPreparation.groups.map(group=>({...group,matches:'exactly-one' as const}))}};
+    const request={...ambiguous.request,method:{...ambiguous.request.method,definition:exact,contentDigest:await digestGeneralImageMethodDefinition(exact)}};
+    expect(await ambiguous.preparations.prepare(request,ambiguous.host)).toBeNull(); expect(ambiguous.consumed()).toBe(1); expect(ambiguous.admitted).not.toHaveBeenCalled();
+    const truncated=await fixture(); const original=truncated.host.reserveSupportSetOperations!;
+    truncated.host.reserveSupportSetOperations=count=>{const held=original(count);return held?{...held,dispatch:async(operation,maximum,capacity)=>{const result=await held.dispatch(operation,maximum,capacity);return result?{...result,outcome:{...result.outcome,hasMore:true}}:null;}}:null;};
+    expect(await truncated.preparations.prepare(truncated.request,truncated.host)).toBeNull(); expect(truncated.consumed()).toBe(1); expect(truncated.held()).toBe(0); expect(truncated.registry.capacity().reservedRegions).toBe(0);
+  });
+  it('keeps failed-dispatch spend after Stop and retains the shared eight-attempt ceiling on memo hits',async()=>{
+    const stopped=await fixture(); const original=stopped.host.reserveSupportSetOperations!;
+    stopped.host.reserveSupportSetOperations=count=>{const held=original(count);return held?{...held,dispatch:async(operation,maximum,capacity)=>{const result=await held.dispatch(operation,maximum,capacity);stopped.controller.abort();return result;}}:null;};
+    expect(await stopped.preparations.prepare(stopped.request,stopped.host)).toBeNull();expect(stopped.consumed()).toBe(1);expect(stopped.held()).toBe(0);expect(stopped.registry.capacity().reservedRegions).toBe(0);
+    const bounded=await fixture();expect(await bounded.preparations.prepare(bounded.request,bounded.host)).not.toBeNull();
+    for(let amount=2;amount<=8;amount++)expect(await bounded.preparations.prepare(await bounded.variation(amount),bounded.host)).not.toBeNull();
+    expect(await bounded.preparations.prepare(await bounded.variation(9),bounded.host)).toBeNull();expect(bounded.consumed()).toBe(8);expect(bounded.reserve).toHaveBeenCalledTimes(1);
   });
   it('invalidates reusable support after a raw region changes or Stop without creating more authority',async()=>{
     const f=await fixture(); const first=(await f.preparations.prepare(f.request,f.host))!;

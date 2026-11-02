@@ -41,7 +41,9 @@ async function variation(request: GeneralImageMethodRegionPreparationRequest, am
 async function referenceFixture() {
   const f = await fixture();
   const reference = { id: 'logo', name: 'Logo', role: 'reference' as const, ...encodeGeneralImagePixels(1, 1, new Uint8Array([100, 50, 25, 255]))! };
-  const definition: GeneralImageMethodDefinition = { ...f.request.method.definition, schema: 'general-image-method-v4', artifact: { kind: 'python', program: 'def edit(images, context): pass' }, regionPreparation: f.request.method.definition.regionPreparation!, referenceSlots: [{ name: 'logo', required: true }] };
+  const sourceDefinition = f.request.method.definition;
+  if (sourceDefinition.schema !== 'general-image-method-v3') throw new Error('Expected the source-only SAM fixture.');
+  const definition: GeneralImageMethodDefinition = { ...sourceDefinition, schema: 'general-image-method-v4', artifact: { kind: 'python', program: 'def edit(images, context): pass' }, regionPreparation: sourceDefinition.regionPreparation, referenceSlots: [{ name: 'logo', required: true }] };
   const invocation = { ...f.request.invocation, referenceBindings: [{ name: 'logo', assetId: reference.id }] };
   const request: GeneralImageMethodRegionPreparationRequest = {
     ...f.request, method: { ...f.request.method, definition, contentDigest: await digestGeneralImageMethodDefinition(definition) },
