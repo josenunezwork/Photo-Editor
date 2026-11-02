@@ -8,12 +8,49 @@ import { GENERAL_IMAGE_LIMITS, type GeneralImageAsset, type GeneralImageModelReq
 
 export interface VerifiedContinuationReview { readonly kind: 'accepted-current' | 'reviewed-repair'; readonly assetId: 'working-parent'; readonly width: number; readonly height: number; readonly parentPixelDigest: string; readonly contextDigest: string }
 export interface VerifiedWorkingInputParent { readonly pixels: GeneralImagePixels; readonly binding: Readonly<{ taskId: string; intentEpoch: number; childOutputId: string; parentOutputId: string; kind: VerifiedContinuationReview['kind']; scopeDigest: string; sourceSha256: string; protectionMaskSha256: string | null; parentPixelDigest: string }> }
-const verifiedContinuations = new WeakMap<GeneralImageModelRequest, VerifiedContinuationReview>();
-export function getVerifiedContinuationReview(request: GeneralImageModelRequest): VerifiedContinuationReview | null { return verifiedContinuations.get(request) ?? null; }
-/** Projection may remove local negotiation fields while preserving the exact admitted preview objects. */
+interface ReviewProperty { readonly value: unknown; readonly enumerable: boolean }
+interface VerifiedContinuationRecord { readonly context: VerifiedContinuationReview; readonly snapshot: ReadonlyMap<PropertyKey, ReviewProperty> }
+const verifiedContinuations = new WeakMap<GeneralImageModelRequest, VerifiedContinuationRecord>();
+function freezeReviewGraph(value: unknown, seen = new WeakSet<object>()): void {
+  if (value === null || typeof value !== 'object' || seen.has(value)) return;
+  const prototype = Object.getPrototypeOf(value);
+  if (prototype !== Object.prototype && prototype !== Array.prototype && prototype !== null) throw new TypeError('Invalid canonical review graph.');
+  seen.add(value);
+  for (const key of Reflect.ownKeys(value)) {
+    const descriptor = Object.getOwnPropertyDescriptor(value, key)!;
+    if (!Object.hasOwn(descriptor, 'value')) throw new TypeError('Invalid canonical review property.');
+    freezeReviewGraph(descriptor.value, seen);
+  }
+  Object.freeze(value);
+}
+function reviewSnapshot(request: GeneralImageModelRequest): ReadonlyMap<PropertyKey, ReviewProperty> {
+  return new Map(Reflect.ownKeys(request).map(key => { const descriptor = Object.getOwnPropertyDescriptor(request, key)!; return [key, { value: descriptor.value, enumerable: descriptor.enumerable === true }]; }));
+}
+function matchesReviewSnapshot(request: GeneralImageModelRequest, snapshot: ReadonlyMap<PropertyKey, ReviewProperty>, projection: boolean): boolean {
+  if (Object.getPrototypeOf(request) !== Object.prototype) return false;
+  const keys = Reflect.ownKeys(request);
+  if (keys.some(key => !snapshot.has(key))) return false;
+  for (const [key, property] of snapshot) {
+    const { value } = property;
+    const descriptor = Object.getOwnPropertyDescriptor(request, key);
+    if (!descriptor) { if (projection && key === 'repairReviewVersion') continue; return false; }
+    if (!Object.hasOwn(descriptor, 'value') || descriptor.enumerable !== property.enumerable) return false;
+    if (Object.is(descriptor.value, value)) continue;
+    if (projection && key === 'imageServicesAllowed' && value === true && descriptor.value === false) continue;
+    return false;
+  }
+  return true;
+}
+export function getVerifiedContinuationReview(request: GeneralImageModelRequest): VerifiedContinuationReview | null {
+  const record = verifiedContinuations.get(request);
+  return record && matchesReviewSnapshot(request, record.snapshot, false) ? record.context : null;
+}
+/** Only local negotiation removal and image-service tightening preserve the admitted critic inputs. */
 export function copyVerifiedContinuationReview(from: GeneralImageModelRequest, to: GeneralImageModelRequest): void {
-  const context = verifiedContinuations.get(from);
-  if (context && from.taskId === to.taskId && from.intentEpoch === to.intentEpoch && from.role === to.role && from.assets === to.assets && from.previews === to.previews) verifiedContinuations.set(to, context);
+  const record = verifiedContinuations.get(from);
+  if (!record || !getVerifiedContinuationReview(from) || !matchesReviewSnapshot(to, record.snapshot, true)) return;
+  freezeReviewGraph(to);
+  verifiedContinuations.set(to, { context: record.context, snapshot: reviewSnapshot(to) });
 }
 
 /** Rebuilds exact source/candidate views; unrelated browser preview bytes refuse review lineage. */
@@ -59,7 +96,8 @@ export async function reconstructWorkingInputReview(request: GeneralImageModelRe
   const contextDigest = await sha256Text(canonicalStableJson(input, { maxDepth: 12, maxNodes: 1000, maxStringCodeUnits: 8_000_000, maxUtf8Bytes: 12_000_000 }), { domain: 'general-image-continuation-review-v1:verified-parent' });
   if (!current()) return null;
   const final = { ...canonical, previews: Object.freeze([...previews, ...parentPreviews.map(preview => Object.freeze({ ...preview, ...(preview.crop ? { crop: Object.freeze(preview.crop) } : {}) }))]) };
-  verifiedContinuations.set(final, Object.freeze({ kind: parent.binding.kind, assetId: 'working-parent', width: parent.pixels.width, height: parent.pixels.height, parentPixelDigest: parent.binding.parentPixelDigest, contextDigest }));
+  freezeReviewGraph(final);
+  verifiedContinuations.set(final, { context: Object.freeze({ kind: parent.binding.kind, assetId: 'working-parent', width: parent.pixels.width, height: parent.pixels.height, parentPixelDigest: parent.binding.parentPixelDigest, contextDigest }), snapshot: reviewSnapshot(final) });
   return final;
 }
 

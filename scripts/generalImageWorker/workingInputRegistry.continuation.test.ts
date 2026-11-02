@@ -87,4 +87,55 @@ describe('private consumed-parent continuation review', () => {
     expect(getVerifiedContinuationReview(again.request)).toBeNull();
     const pending = f.registry.prepareReview(request, signal); f.stop(); expect(await pending).toBeNull();
   });
+  it('refuses changed critic scope, injected or deleted fields, and accessor projections', async () => {
+    const { f, request } = await child('accepted-current');
+    const prepared = (await f.registry.prepareReview(request, signal))!.request;
+    for (const patch of [{ goal: 'Different goal' }, { requirements: [] }, { userDirections: ['Different direction'] }, { shareEvidence: false }, { feedback: 'Injected feedback' }, { journal: [] }, { remainingInspections: 0 }, { extraCriticInput: true }, { assets: [...prepared.assets] }, { previews: [...prepared.previews] }]) {
+      const changed = { ...prepared, ...patch };
+      copyVerifiedContinuationReview(prepared, changed);
+      expect(getVerifiedContinuationReview(changed)).toBeNull();
+    }
+    const deleted = { ...prepared };
+    Reflect.deleteProperty(deleted, 'goal');
+    copyVerifiedContinuationReview(prepared, deleted);
+    expect(getVerifiedContinuationReview(deleted)).toBeNull();
+    const accessor = { ...prepared };
+    Object.defineProperty(accessor, 'goal', { get: () => prepared.goal, enumerable: true });
+    copyVerifiedContinuationReview(prepared, accessor);
+    expect(getVerifiedContinuationReview(accessor)).toBeNull();
+    const hidden = { ...prepared };
+    Object.defineProperty(hidden, 'goal', { value: prepared.goal, enumerable: false });
+    copyVerifiedContinuationReview(prepared, hidden);
+    expect(getVerifiedContinuationReview(hidden)).toBeNull();
+    for (const injected of [{ ...prepared, extra: undefined }, { ...prepared, [Symbol('extra')]: undefined }, Object.assign(Object.create({ inherited: true }), prepared) as GeneralImageModelRequest]) {
+      copyVerifiedContinuationReview(prepared, injected);
+      expect(getVerifiedContinuationReview(injected)).toBeNull();
+    }
+  });
+  it('freezes the canonical evidence graph and preserves only sanctioned service projections', async () => {
+    const { f, request } = await child('reviewed-repair');
+    const crop = await createGeneralImagePreviewCrop(request.workingReview!.candidate, 'candidate', 'candidate', { x: 0, y: 0, width: 1, height: 1 });
+    const prepared = (await f.registry.prepareReview({ ...request, repairReviewVersion: 'general-image-repair-input-v1', previews: [...request.previews, crop] }, signal))!.request;
+    expect(Object.isFrozen(prepared)).toBe(true);
+    expect(Reflect.set(prepared, 'previews', [])).toBe(false);
+    expect(Reflect.set(prepared.assets[0]!, 'width', 1)).toBe(false);
+    expect(Reflect.set(prepared.requirements[0]!, 'text', 'Changed')).toBe(false);
+    expect(Reflect.set(prepared.userDirections, '0', 'Changed')).toBe(false);
+    for (const preview of prepared.previews.filter(view => view.crop)) expect(Reflect.set(preview.crop!, 'x', 1)).toBe(false);
+    const { repairReviewVersion: _removed, ...projected } = prepared;
+    copyVerifiedContinuationReview(prepared, projected);
+    expect(getVerifiedContinuationReview(projected)).toEqual(getVerifiedContinuationReview(prepared));
+    expect(Object.isFrozen(projected)).toBe(true);
+    const tightened = { ...projected, imageServicesAllowed: false };
+    copyVerifiedContinuationReview(projected, tightened);
+    expect(getVerifiedContinuationReview(tightened)).toEqual(getVerifiedContinuationReview(prepared));
+    expect(Reflect.set(tightened, 'shareEvidence', false)).toBe(false);
+    const widened = { ...tightened, imageServicesAllowed: true };
+    copyVerifiedContinuationReview(tightened, widened);
+    expect(getVerifiedContinuationReview(widened)).toBeNull();
+    const reintroduced = { ...projected, repairReviewVersion: 'general-image-repair-input-v1' as const };
+    copyVerifiedContinuationReview(projected, reintroduced);
+    expect(getVerifiedContinuationReview(reintroduced)).toBeNull();
+  });
+
 });
