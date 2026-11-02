@@ -24,7 +24,7 @@ function harness() {
     disposeLayer: (id: string) => { if (id === failDispose) throw new Error('injected disposal failure'); disposed.push(id); raster.delete(id); masks.delete(id); },
   } as unknown as LayerResourceBridge;
   const make = (id: string, shadow: string, before: number[], after: number[], hasMask = false): NativeStageRasterReplacement => {
-    const layer = { ...createRasterLayer({ width: 1, height: 1 }), id, hasMask };
+    const layer = { ...createRasterLayer({ name: 'Source', width: 1, height: 1 }), id, hasMask };
     raster.set(id, [tile(before)]);
     if (hasMask) masks.set(id, [{ ...tile([0.75, 0, 0, 1]), role: 'resource-mask' }]);
     return { kind: 'replace-raster', beforeLayer: layer, afterLayer: layer, previewLayer: { ...layer, id: shadow }, afterRaw: [tile(after)] };

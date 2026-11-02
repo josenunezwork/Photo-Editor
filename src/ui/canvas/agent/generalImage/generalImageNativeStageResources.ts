@@ -101,7 +101,7 @@ export function createNativeStageReplacementTransaction(
           if (!live() || !rawTextureTilesEqual(before, capture(previewLayer.id, 'layer', w, h))
             || !rawTextureTilesEqual(before, capture(beforeLayer.id, 'layer', w, h))
             || beforeMask && (!rawTextureTilesEqual(beforeMask, capture(previewLayer.id, 'mask', w, h)) || !rawTextureTilesEqual(beforeMask, capture(beforeLayer.id, 'mask', w, h)))) throw new Error('Native preview copy changed its source.');
-          bridge.restoreDrawableTilesChecked(previewLayer.id, 'layer', after, before);
+          bridge.restoreDrawableTilesChecked!(previewLayer.id, 'layer', after, before);
           if (!live() || !rawTextureTilesEqual(after, capture(previewLayer.id, 'layer', w, h))) throw new Error('Native preview pixels did not settle.');
         }
         prepared = true;
