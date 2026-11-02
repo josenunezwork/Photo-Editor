@@ -1,3 +1,4 @@
+import { parseGeneralImageMethodSupportSetCapability, matchesGeneralImageMethodSupportSetCapability, matchesGeneralImageMethodSupportSetSummary } from '@/lib/automation/generalImage/methodSupportSetPreparationProtocol';
 import { parseGeneralImageMethodPreparedReferenceCapability, matchesGeneralImageMethodPreparedReferenceCapability } from '@/lib/automation/generalImage/methodRegionPreparationProtocol';
 import { verifyGeneralImageMethodReferenceWitness, digestGeneralImageMethodReferenceWitness } from '@/lib/automation/generalImage/methodReferenceWitness';
 import { generalImagePreparedReferenceDigest } from './generalImagePreparedReference';
@@ -44,15 +45,20 @@ export class GeneralImageMethods {
   private readonly preparationInputDigests = new Map<string, string>();
   private readonly namedTrialInputs = new Map<string, string>();
   private preparedReferenceCapability: unknown = undefined;
-  constructor(private readonly id: () => string, preparedReferenceCapability?: unknown) { this.setPreparedReferenceCapability(preparedReferenceCapability); }
+  private supportSetCapability: unknown = undefined;
+  constructor(private readonly id: () => string, preparedReferenceCapability?: unknown, supportSetCapability?: unknown) { this.setPreparedReferenceCapability(preparedReferenceCapability); this.setSupportSetCapability(supportSetCapability); }
   setPreparedReferenceCapability(value: unknown): void { this.preparedReferenceCapability = parseGeneralImageMethodPreparedReferenceCapability(value); }
-  private admitted(version: GeneralImageMethodVersion): boolean { return version.definition.schema !== 'general-image-method-v4' || matchesGeneralImageMethodPreparedReferenceCapability(version.definition, this.preparedReferenceCapability); }
+  setSupportSetCapability(value: unknown): void { this.supportSetCapability = parseGeneralImageMethodSupportSetCapability(value); }
+  private admitted(version: GeneralImageMethodVersion): boolean {
+    if (version.definition.schema === 'general-image-method-v5') return matchesGeneralImageMethodSupportSetCapability(version.definition, this.supportSetCapability);
+    return version.definition.schema !== 'general-image-method-v4' || matchesGeneralImageMethodPreparedReferenceCapability(version.definition, this.preparedReferenceCapability);
+  }
 
   async addSelected(values: readonly GeneralImageMethodVersion[], evidence: readonly GeneralImageSelectedMethodEvidence[] = [], learning: readonly GeneralImageSelectedMethodLearning[] = []): Promise<boolean> {
     if (values.length > GENERAL_IMAGE_METHOD_LIMITS.methods) return false;
     const entries: Entry[] = [];
     for (const value of values) {
-      const parsed = parseGeneralImageMethodVersion(value, this.preparedReferenceCapability);
+      const parsed = parseGeneralImageMethodVersion(value, this.preparedReferenceCapability, this.supportSetCapability);
       if (!parsed || await digestGeneralImageMethodDefinition(parsed.definition) !== parsed.contentDigest || entries.some(entry => entry.version.methodId === parsed.methodId && entry.version.contentDigest === parsed.contentDigest)) return false;
       entries.push({ learning: [], version: freezeValue(parsed), trials: [], qualifications: [], qualificationAttempts: new Map(), reviewedCandidates: new Set(), retired: false, selected: true });
     }
@@ -61,6 +67,7 @@ export class GeneralImageMethods {
       const selected = entries.find(value => value.version.methodId === item.methodId && value.version.contentDigest === item.contentDigest);
       if (selected?.version.definition.regionPreparation && (!item.preparation || item.preparation.sourceDigest !== item.sourceDigest || item.preparation.methodContentDigest !== item.contentDigest || JSON.stringify(item.preparation.model) !== JSON.stringify(selected.version.definition.regionPreparation.model))) return false;
       if (selected?.version.definition.schema === 'general-image-method-v4' && item.preparation?.proofRevision !== 'sam-source-reference-v1') return false;
+      if (selected?.version.definition.schema === 'general-image-method-v5' && !matchesGeneralImageMethodSupportSetSummary(selected.version.definition, item.preparation)) return false;
       if (!item.qualification) continue;
       const qualification = item.qualification;
       const entry = entries.find(value => value.version.methodId === item.methodId && value.version.contentDigest === item.contentDigest);
@@ -68,6 +75,7 @@ export class GeneralImageMethods {
       const recipe = entry.version.definition.regionPreparation;
       if (recipe && (!qualification.preparation || JSON.stringify(qualification.preparation.model) !== JSON.stringify(recipe.model))) return false;
       if (entry.version.definition.schema === 'general-image-method-v4' && (generalImagePreparedReferenceDigest(qualification.preparation) === undefined || generalImagePreparedReferenceDigest(qualification.preparation) !== generalImagePreparedReferenceDigest(item.preparation))) return false;
+      if (entry.version.definition.schema === 'general-image-method-v5' && !matchesGeneralImageMethodSupportSetSummary(entry.version.definition, qualification.preparation)) return false;
       entry.qualifications.push(freezeValue(qualification));
     }
     if (learning.length > values.length || new Set(learning.map(item => `${item.methodId}:${item.contentDigest}`)).size !== learning.length) return false;
@@ -77,19 +85,20 @@ export class GeneralImageMethods {
       if (!entry || !observations) return false;
       entry.learning = observations;
     }
+    if (entries.some(entry => entry.version.definition.schema === 'general-image-method-v5' && !this.admitted(entry.version))) return false;
     this.entries.push(...entries);
     return true;
   }
 
   async create(value: unknown, parentDigest: string | null, model: string, route: 'routine' | 'repair'): Promise<GeneralImageMethodVersion | null> {
-    const definition = parseGeneralImageMethodDefinition(value, this.preparedReferenceCapability);
+    const definition = parseGeneralImageMethodDefinition(value, this.preparedReferenceCapability, this.supportSetCapability);
     if (!definition || this.remainingCreations() === 0) return null;
     const parent = parentDigest === null ? null : this.entries.find(entry => entry.version.contentDigest === parentDigest);
     if (parentDigest !== null && !parent) return null;
     const contentDigest = await digestGeneralImageMethodDefinition(definition);
     if (this.entries.some(entry => entry.version.contentDigest === contentDigest)) return null;
-    const version = parseGeneralImageMethodVersion({ methodId: parent?.version.methodId ?? `method-${this.id()}`, version: parent ? parent.version.version + 1 : 1, contentDigest, parentDigest, definition, provenance: { model, route } }, this.preparedReferenceCapability);
-    if (!version || this.entries.some(entry => entry.version.methodId === version.methodId && entry.version.version === version.version)) return null;
+    const version = parseGeneralImageMethodVersion({ methodId: parent?.version.methodId ?? `method-${this.id()}`, version: parent ? parent.version.version + 1 : 1, contentDigest, parentDigest, definition, provenance: { model, route } }, this.preparedReferenceCapability, this.supportSetCapability);
+    if (!version || !this.admitted(version) || this.entries.some(entry => entry.version.methodId === version.methodId && entry.version.version === version.version)) return null;
     this.entries.push({ learning: [], version: freezeValue(version), trials: [], qualifications: [], qualificationAttempts: new Map(), reviewedCandidates: new Set(), retired: false, selected: false });
     return version;
   }
@@ -139,7 +148,7 @@ export class GeneralImageMethods {
     return qualification.sourceDigest !== trial.sourceDigest || binding.entry.trials.some(other => {
       if (other === trial || other.outcome !== 'tested-here' || other.sourceDigest === trial.sourceDigest || !other.candidateId) return false;
       const prior = this.candidateTrials.get(candidateKey(other.taskId, other.candidateId))?.qualification;
-      return !!prior && matchesGeneralImageMethodQualification(prior, { methodContentDigest: trial.methodDigest, serviceContextDigest: trial.serviceContextDigest ?? null, scopeDigest: qualification.scopeDigest, referenceWitnessDigest: generalImagePreparedReferenceDigest(trial.preparation) }, this.preparedReferenceCapability);
+      return !!prior && matchesGeneralImageMethodQualification(prior, { methodContentDigest: trial.methodDigest, serviceContextDigest: trial.serviceContextDigest ?? null, scopeDigest: qualification.scopeDigest, referenceWitnessDigest: generalImagePreparedReferenceDigest(trial.preparation) }, this.preparedReferenceCapability, this.supportSetCapability);
     });
   }
 
@@ -162,6 +171,8 @@ export class GeneralImageMethods {
     if (!entry || !this.admitted(entry.version)) return null;
     version = entry.version;
     if (version.definition.artifact.kind === 'image-service' ? !serviceContextDigest || !/^[a-f0-9]{64}$/.test(serviceContextDigest) : serviceContextDigest !== undefined) return null;
+    const supportSet = version.definition.schema === 'general-image-method-v5';
+    if (supportSet && (assets.some(asset => asset.role === 'reference') || assets.filter(asset => asset.role === 'source').length !== 1 || assets.filter(asset => asset.role === 'mask').length > 1)) return null;
     const requiresPreparation = version.definition.regionPreparation !== undefined;
     if (requiresPreparation ? (!isVerifiedGeneralImageMethodPreparation(preparation) || this.consumedPreparations.has(preparation)) : preparation !== undefined) return null;
     if (preparation && (preparation.request.method.methodId !== version.methodId || preparation.request.method.contentDigest !== version.contentDigest || preparation.request.taskId !== taskId || preparation.request.intentEpoch !== intentEpoch || preparation.result.receipt.effectiveMaskSha256 !== regionDigest || JSON.stringify(preparation.result.invocation) !== JSON.stringify(value))) return null;
@@ -181,6 +192,10 @@ export class GeneralImageMethods {
         || !await verifyGeneralImageMethodReferenceWitness(summary.referenceWitness, reference) || await digestGeneralImageMethodReferenceWitness(summary.referenceWitness) !== summary.referenceWitnessDigest) return null;
     }
     if (preparation && (preparation.summary.sourceDigest !== sourceDigest || (preparation.request.protectionMask === null) !== (protection === undefined) || (preparation.request.protectionMask !== null && await digestGeneralImagePixels(preparation.request.protectionMask) !== protectionDigest))) return null;
+    if (supportSet && (entry.retired || !this.admitted(version) || preparation?.summary.proofRevision !== 'sam-support-set-v1' || preparation.result.receipt.proofRevision !== 'sam-support-set-v1' || preparation.request.collectionBinding || preparation.request.cohortBinding || preparation.request.referencePreparation
+      || source.id !== preparation.request.source.id || source.width !== preparation.request.source.width || source.height !== preparation.request.source.height || source.rgbaBase64 !== preparation.request.source.rgbaBase64
+      || (protection && preparation.request.protectionMask && (protection.id !== preparation.request.protectionMask.id || protection.width !== preparation.request.protectionMask.width || protection.height !== preparation.request.protectionMask.height || protection.rgbaBase64 !== preparation.request.protectionMask.rgbaBase64))
+      || !matchesGeneralImageMethodSupportSetSummary(version.definition, preparation.summary, preparation.request.invocation))) return null;
     const failedInvocationDigest = preparation ? preparation.result.receipt.originalInvocationDigest : invocationDigest;
     // Closed artifacts resolve parameters and references by name; Python observes dictionary insertion order.
     const namedInputs = version.definition.artifact.kind === 'python' ? null : JSON.stringify({
@@ -235,7 +250,7 @@ export class GeneralImageMethods {
       if (entry.version.contentDigest !== methodContentDigest || !this.admitted(entry.version)) return false;
       const trial = invocationId === undefined ? undefined : entry.trials.find(value => value.invocationId === invocationId);
       if ((invocationId !== undefined && !trial) || (entry.version.definition.schema === 'general-image-method-v4' && !generalImagePreparedReferenceDigest(trial?.preparation))) return false;
-      return entry.qualifications.some(value => matchesGeneralImageMethodQualification(value, { methodContentDigest, serviceContextDigest, scopeDigest, referenceWitnessDigest: generalImagePreparedReferenceDigest(trial?.preparation) }, this.preparedReferenceCapability));
+      return entry.qualifications.some(value => matchesGeneralImageMethodQualification(value, { methodContentDigest, serviceContextDigest, scopeDigest, referenceWitnessDigest: generalImagePreparedReferenceDigest(trial?.preparation) }, this.preparedReferenceCapability, this.supportSetCapability));
     });
   }
   hasQualificationCapacity(methodContentDigest: string, taskId: string, invocationId?: string): boolean {
@@ -248,7 +263,7 @@ export class GeneralImageMethods {
     if (!binding || !trial || !this.admitted(binding.entry.version) || trial.taskId !== taskId || trial.intentEpoch !== intentEpoch || !trial.candidateDigest || trial.outcome !== 'testing') return 'none';
     const evidenceKey = JSON.stringify([taskId, intentEpoch, trial.serviceContextDigest ?? null, scopeDigest, trial.sourceDigest, trial.candidateDigest, ...(generalImagePreparedReferenceDigest(trial.preparation) ? [generalImagePreparedReferenceDigest(trial.preparation)] : [])]);
     if (binding.entry.reviewedCandidates.has(evidenceKey)) return 'exhausted';
-    const existing = binding.entry.qualifications.find(value => matchesGeneralImageMethodQualification(value, { methodContentDigest: trial.methodDigest, serviceContextDigest: trial.serviceContextDigest ?? null, scopeDigest, referenceWitnessDigest: generalImagePreparedReferenceDigest(trial.preparation) }, this.preparedReferenceCapability));
+    const existing = binding.entry.qualifications.find(value => matchesGeneralImageMethodQualification(value, { methodContentDigest: trial.methodDigest, serviceContextDigest: trial.serviceContextDigest ?? null, scopeDigest, referenceWitnessDigest: generalImagePreparedReferenceDigest(trial.preparation) }, this.preparedReferenceCapability, this.supportSetCapability));
     if (existing) { binding.entry.reviewedCandidates.add(evidenceKey); binding.qualification = existing; return 'qualified'; }
     const attempts = binding.entry.qualificationAttempts.get(taskId) ?? new Set<string>();
     const candidateAttemptKey = JSON.stringify([trial.sourceDigest, trial.candidateDigest, ...(generalImagePreparedReferenceDigest(trial.preparation) ? [generalImagePreparedReferenceDigest(trial.preparation)] : [])]);
@@ -266,10 +281,10 @@ export class GeneralImageMethods {
       const qualification: GeneralImageMethodQualification = basis === 'human'
         ? { schema: GENERAL_IMAGE_QUALIFICATION_SCHEMA, methodContentDigest: trial.methodDigest, serviceContextDigest: trial.serviceContextDigest ?? null, scopeDigest, sourceDigest: trial.sourceDigest, candidateDigest: trial.candidateDigest, ...(trial.preparation ? { preparation: trial.preparation } : {}), basis: 'human', expertReceipt: null }
         : { schema: GENERAL_IMAGE_QUALIFICATION_SCHEMA, methodContentDigest: trial.methodDigest, serviceContextDigest: trial.serviceContextDigest ?? null, scopeDigest, sourceDigest: trial.sourceDigest, candidateDigest: trial.candidateDigest, ...(trial.preparation ? { preparation: trial.preparation } : {}), basis: 'expert', expertReceipt: expertReceipt! };
-      const issued = issueGeneralImageMethodQualification(qualification, this.preparedReferenceCapability);
+      const issued = issueGeneralImageMethodQualification(qualification, this.preparedReferenceCapability, this.supportSetCapability);
       if (issued) { binding.qualification = issued; binding.entry.qualifications.push(issued); }
     }
-    const qualified = !!binding.qualification && !!scopeDigest && matchesGeneralImageMethodQualification(binding.qualification, { methodContentDigest: trial.methodDigest, serviceContextDigest: trial.serviceContextDigest ?? null, scopeDigest, referenceWitnessDigest: generalImagePreparedReferenceDigest(trial.preparation) }, this.preparedReferenceCapability);
+    const qualified = !!binding.qualification && !!scopeDigest && matchesGeneralImageMethodQualification(binding.qualification, { methodContentDigest: trial.methodDigest, serviceContextDigest: trial.serviceContextDigest ?? null, scopeDigest, referenceWitnessDigest: generalImagePreparedReferenceDigest(trial.preparation) }, this.preparedReferenceCapability, this.supportSetCapability);
     const settled: GeneralImageMethodTrial = { ...trial, outcome: satisfies && qualified ? 'tested-here' : 'failed-here', review: { basis, requirementIds: [...met] } };
     binding.entry.trials[binding.index] = settled;
     this.observe(binding.entry, settled, accepted ? 'accepted' : 'critic-rejected', basis === 'human' ? 'human' : learning?.reviewBasis ?? 'none', learning?.summary ?? null);
