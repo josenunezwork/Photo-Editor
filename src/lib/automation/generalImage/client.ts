@@ -1,3 +1,5 @@
+import { createGeneralImageRepairInputClient } from './repairInputClient';
+import { GENERAL_IMAGE_REPAIR_INPUT_SCHEMA } from './repairInputTypes';
 import { createGeneralImageNativeAdjustmentClient } from './nativeAdjustmentStepClient';
 import { parseGeneralImageWorkingActivation, parseGeneralImageWorkingActivationRequest } from './workingInputProtocol';
 import { parseGeneralImageCohortSelectionResult } from './cohortSelectionProtocol';
@@ -8,7 +10,7 @@ import type { GeneralImageCohortWorkerPort } from './cohortTypes';
 import { parseGeneralImageModelReceipt } from './modelRouting';
 import { isExactDataRecord } from '@/lib/automation/guards';
 import { GeneralImageImageServiceError, parseGeneralImageImageServiceFailure, GeneralImageModelTurnError, GeneralImageWorkerUpdateRequiredError, type GeneralImageModelTurnFailureReason } from './errors';
-import { GENERAL_IMAGE_MAX_WIRE_BYTES, parseGeneralImageExperimentOutcome, parseGeneralImageModelTurnResult, parseGeneralImageRegionResult, parseGeneralImageServiceResult, parseGeneralImageWorkerStatus } from './protocol';
+import { GENERAL_IMAGE_MAX_WIRE_BYTES, parseGeneralImageExperimentOutcome, parseGeneralImageModelRequest, parseGeneralImageModelTurnResult, parseGeneralImageRegionResult, parseGeneralImageServiceResult, parseGeneralImageWorkerStatus } from './protocol';
 import type { GeneralImageWorkerPort } from './types';
 
 export const GENERAL_IMAGE_WORKER_ORIGIN = 'http://127.0.0.1:48732';
@@ -76,20 +78,28 @@ export function createGeneralImageWorkerClient(pairingUri: string): GeneralImage
   const { request, admitted } = createTransport(pairingUri);
   return {
     ...createGeneralImageNativeAdjustmentClient(request),
+    ...createGeneralImageRepairInputClient(request),
     async status(signal) {
       const value = await request('status', null, signal);
       if (isExactDataRecord(value) && (value.version === 'general-image-v1' || value.version === 'general-image-v2' || value.version === 'general-image-v3' || value.version === 'general-image-v4' || value.version === 'general-image-v5' || value.version === 'general-image-v6' || value.version === 'general-image-v7' || value.version === 'general-image-v8' || value.version === 'general-image-v9' || value.version === 'general-image-v10' || value.version === 'general-image-v11' || value.version === 'general-image-v12')) throw new GeneralImageWorkerUpdateRequiredError();
       const parsed = parseGeneralImageWorkerStatus(value);
-      if (!parsed && isExactDataRecord(value) && ['workingInput', 'methodSupportSet', 'generativeReview', 'nativeAdjustmentStep'].some(key => Object.hasOwn(value, key))) throw new GeneralImageWorkerUpdateRequiredError();
+      if (!parsed && isExactDataRecord(value) && ['workingInput', 'methodSupportSet', 'generativeReview', 'nativeAdjustmentStep', 'repairInput'].some(key => Object.hasOwn(value, key))) throw new GeneralImageWorkerUpdateRequiredError();
       return admitted(parsed);
     },
     async activateWorkingInput(input, signal) { const sent = admitted(parseGeneralImageWorkingActivationRequest(input)); const result = admitted(parseGeneralImageWorkingActivation(await request('working-input/activate', sent, signal))); for (const key of Object.keys(sent) as (keyof typeof sent)[]) { if (JSON.stringify(sent[key]) !== JSON.stringify(result[key])) throw new Error('The image worker returned an invalid activation.'); } return result; },
     async propose(input, signal) {
+      const sent = input.repairReviewVersion !== undefined || input.repairInput !== undefined ? admitted(parseGeneralImageModelRequest(input)) : input;
       let wire: unknown;
-      try { wire = await request('turn', input, signal); }
+      try { wire = await request('turn', sent, signal); }
       catch (error) { if (error instanceof SyntaxError) throw new GeneralImageModelTurnError('invalid-model-receipt'); throw error; }
-      const result = parseGeneralImageModelTurnResult(wire, input.methodPreparedReference, input.methodSupportSet);
-      if (!result || result.workingAcceptedReview && (!input.workingReview || result.workingAcceptedReview.outputId !== input.workingReview.outputId || result.workingAcceptedReview.scopeDigest !== input.workingReview.scopeDigest || result.workingAcceptedReview.taskId !== input.taskId || result.workingAcceptedReview.intentEpoch !== input.intentEpoch)) throw new GeneralImageModelTurnError('invalid-model-receipt');
+      const result = parseGeneralImageModelTurnResult(wire, sent.methodPreparedReference, sent.methodSupportSet);
+      if (!result || result.workingAcceptedReview && (!sent.workingReview || result.workingAcceptedReview.outputId !== sent.workingReview.outputId || result.workingAcceptedReview.scopeDigest !== sent.workingReview.scopeDigest || result.workingAcceptedReview.taskId !== sent.taskId || result.workingAcceptedReview.intentEpoch !== sent.intentEpoch)) throw new GeneralImageModelTurnError('invalid-model-receipt');
+      if (result.workingRepairReview) {
+        const review = result.workingRepairReview;
+        const visualIds = sent.requirements.filter(item => !item.proof || item.proof.kind === 'visual').map(item => item.id).sort();
+        const covered = [...review.metRequirementIds, ...review.unmetRequirementIds].sort();
+        if (sent.repairReviewVersion !== GENERAL_IMAGE_REPAIR_INPUT_SCHEMA || !sent.workingReview || review.outputId !== sent.workingReview.outputId || review.scopeDigest !== sent.workingReview.scopeDigest || review.taskId !== sent.taskId || review.intentEpoch !== sent.intentEpoch || JSON.stringify(visualIds) !== JSON.stringify(covered)) throw new GeneralImageModelTurnError('invalid-model-receipt');
+      }
       return result;
     },
     async experiment(input, signal) { const result = admitted(parseGeneralImageExperimentOutcome(await request('experiment', input, signal))); if (result.kind === 'candidate' && result.workingOutput && (input.method || input.collectionBinding || result.workingOutput.taskId !== input.taskId || result.workingOutput.intentEpoch !== input.intentEpoch)) throw new Error('The image worker returned an invalid output proof.'); return result; },

@@ -14,7 +14,7 @@ function issues(value: unknown): readonly string[] | null {
   return items?.every(item => text(item, 2000)) ? Object.freeze(items as string[]) : null;
 }
 function ids(value: unknown): readonly string[] | null {
-  const items = readDenseDataArray(value, GENERAL_IMAGE_LIMITS.maxRequirements);
+  const items = readDenseDataArray(value, GENERAL_IMAGE_LIMITS.maxLedgerRequirements);
   return items?.every(id) && new Set(items).size === items.length ? Object.freeze(items as string[]) : null;
 }
 function pixels(value: unknown): GeneralImagePixels | null {
@@ -38,7 +38,7 @@ export function parseGeneralImageRepairInputPlanningContext(value: unknown): Gen
 export function parseGeneralImageRepairReviewReceipt(value: unknown): GeneralImageRepairReviewReceipt | null {
   const v = readExactDataRecord(value, { required: ['version', 'purpose', 'verdict', 'taskId', 'intentEpoch', 'outputId', 'reviseReviewId', 'reviewSequence', 'scopeDigest', 'candidatePixelDigest', 'candidatePngDigest', 'effectiveMaskSha256', 'reviewInputDigest', 'routingPolicyId', 'route', 'model', 'summary', 'issues', 'metRequirementIds', 'unmetRequirementIds'] });
   const findings = v ? issues(v.issues) : null; const met = v ? ids(v.metRequirementIds) : null; const unmet = v ? ids(v.unmetRequirementIds) : null;
-  if (!v || v.version !== SCHEMA || v.purpose !== PURPOSE || v.verdict !== 'revise' || !id(v.taskId) || !count(v.intentEpoch) || !id(v.outputId) || !id(v.reviseReviewId) || !count(v.reviewSequence) || v.reviewSequence < 1 || !hash(v.scopeDigest) || !hash(v.candidatePixelDigest) || !hash(v.candidatePngDigest) || !nullableHash(v.effectiveMaskSha256) || !hash(v.reviewInputDigest) || !hash(v.routingPolicyId) || (v.route !== 'critic' && v.route !== 'expert-critic') || (typeof v.model !== 'string' || !/^[A-Za-z0-9._-]{1,100}$/.test(v.model)) || !text(v.summary, 4000) || !findings || !met || !unmet || met.length + unmet.length < 1 || met.length + unmet.length > GENERAL_IMAGE_LIMITS.maxRequirements || met.some(item => unmet.includes(item))) return null;
+  if (!v || v.version !== SCHEMA || v.purpose !== PURPOSE || v.verdict !== 'revise' || !id(v.taskId) || !count(v.intentEpoch) || !id(v.outputId) || !id(v.reviseReviewId) || !count(v.reviewSequence) || v.reviewSequence < 1 || !hash(v.scopeDigest) || !hash(v.candidatePixelDigest) || !hash(v.candidatePngDigest) || !nullableHash(v.effectiveMaskSha256) || !hash(v.reviewInputDigest) || !hash(v.routingPolicyId) || (v.route !== 'critic' && v.route !== 'expert-critic') || (typeof v.model !== 'string' || !/^[A-Za-z0-9._-]{1,100}$/.test(v.model)) || !text(v.summary, 4000) || !findings || !met || !unmet || met.length + unmet.length > GENERAL_IMAGE_LIMITS.maxLedgerRequirements || met.some(item => unmet.includes(item))) return null;
   return Object.freeze({ ...v, issues: findings, metRequirementIds: met, unmetRequirementIds: unmet }) as unknown as GeneralImageRepairReviewReceipt;
 }
 const scopeKeys = ['taskId', 'intentEpoch', 'sourceSha256', 'protectionMaskSha256', 'serviceContextDigest', 'width', 'height', 'goal', 'userDirections', 'requirements'] as const;

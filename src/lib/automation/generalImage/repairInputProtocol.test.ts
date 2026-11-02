@@ -43,4 +43,11 @@ describe('separate canonically reviewed REPAIR wire contracts', () => {
     expect(parseGeneralImageRepairInputCapability({ version: SCHEMA, ready: true })).toEqual({ version: SCHEMA, ready: true });
     expect(parseGeneralImageRepairInputCapability({ version: SCHEMA, ready: true, accepted: true })).toBeNull();
   });
+  it('matches neutral scope ledger bounds while leaving actual visual partition authority to canonical review', () => {
+    const ids = Array.from({ length: 8 }, (_, index) => `req-${index}`);
+    expect(parseGeneralImageRepairReviewReceipt({ ...review, metRequirementIds: ids, unmetRequirementIds: [] })).not.toBeNull();
+    expect(parseGeneralImageRepairReviewReceipt({ ...review, metRequirementIds: [], unmetRequirementIds: [] })).not.toBeNull();
+    expect(parseGeneralImageRepairReviewReceipt({ ...review, metRequirementIds: [...ids, 'req-8'], unmetRequirementIds: [] })).toBeNull();
+  });
+
 });
