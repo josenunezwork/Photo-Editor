@@ -15,6 +15,8 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 ## [Unreleased]
 
 ### Added
+- Unqualified implementation: accepted worker results can become the input to a later image-service edit in the same task, with independent original-pixel and current-result preservation checks.
+- Unqualified implementation: reusable source methods can prepare named groups of SAM objects and reuse exact same-task support without charging another segmentation operation.
 - Unqualified implementation: reusable prepared-reference methods combine one exact reference with fresh source-only SAM localization and independent review. A changed reference needs a new reviewed example; inspectable history does not grant current execution authority.
 - Collection history provides a paged Before/After review sheet with bounded retained previews and distinct full-size availability.
 - Inactive collection exceptions can open their exact original for individual editing with fresh task controls, while the original outcome and charges remain intact.
@@ -58,6 +60,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - PSD import and export preserve bottom-to-top sibling order, including nested groups and clipped layers, so an opaque fill stays beneath the artwork it supports.
 
 ### Changed
+- One-off image-service results receive the paired expert review directly when automatic visual review is enabled. Required peer support and review allowance are checked before generation; manual review choices remain available.
 - Mask planning checks actual defect and multipart coverage before editing; independent critique checks remnants and omitted parts separately from outside-mask protection.
 - Image worker peers use V13 recipient-bound policies and closed fresh-region preparation. Existing OpenAI set history remains readable without retroactively inventing adapter identity or execution authority.
 - Image tasks favor structure-preserving operations for appearance edits and independently check object identity inside the edited area. Repeated reviewed failures inform the next planning turn; automatic method trials check required review capacity before computing.
