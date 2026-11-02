@@ -75,6 +75,19 @@ allowance. Existing actual model counters remain authoritative.
 `consumeRepair(request,signal)` returns pixels, effectiveMask and a private
 `WorkingInputExecutionToken`, or null. Register the child from that actual token
 with repair purpose/revise lineage and acceptedReviewId null. Retain no RGBA history.
+Keep `reviewSequence` a separate positive safe-integer provenance scalar. Preserve
+the existing successful-canonical `#reviewCount` timing and 24-call bound; issuing
+or invalidating sequence metadata cannot charge a fabricated call or reset counters.
+
+Host `beginRepairReview` invalidates pending repair eligibility before observation;
+extended `observeReview` accepts only the final actual canonical REVISE receipt.
+`selectRepair` maintains its independent revision, `repairAvailable` checks live
+eligibility and `activateRepair` resolves the exact selected preview/context. A
+separate controller repairCandidateId and REPAIR inspection/preview alias are
+retained independently of incumbent selection. Never revive a discarded/stale
+preview. The activated selection holds its exact footprint resource, output/review
+and currentness witness; the child inherits that same held footprint.
+
 Host repair selection has an independent monotonic revision; never put revise IDs
 in accepted HostSelection. Repair activation clears unused CURRENT image activations
 and native attestations; CURRENT/native selection clears unused repair activations.
@@ -139,7 +152,10 @@ candidate RGBA or per-candidate mask copy beyond existing checked live resources
 REPAIR inherits the exact parent effective edit footprint from actual output
 registration, intersected with immutable original permission. A footprint explicitly
 recorded as original-permission uses that original permission; missing metadata
-cannot infer it. Bind/verify the retained exact mask resource and digest. No mask
+cannot infer it. Bind/verify the retained exact mask resource and digest. The retained mask must ALREADY equal its intersection with original permission.
+If taking the minimum alpha would change it, REFUSE instead of silently normalizing
+the mask. Parent registration, actual execution and child footprint SHA must remain
+identical. No mask
 reconstruction from changed pixels, rectangle, stale SAM, model-proposed region or
 prior review text. Missing resources refuse; no silent regeneration or whole-image
 fallback. Reject a new region override or caller-supplied footprint widening.
