@@ -1,11 +1,42 @@
 import { describe, expect, it } from 'vitest';
 
+import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest } from '@/lib/automation/generalImage/types';
+import { resolveRoutingPolicy } from '../providerRouting';
+import { validateGeneralImageModelProposal } from '../modelContract';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 
 import { GENERAL_IMAGE_COMPOUND_QUALIFICATION_FIXTURE, GENERAL_IMAGE_QUALIFICATION_FIXTURES, generalImageQualificationFixtureDigest } from './fixtures';
-import { createQualificationCanvasStub, expectedCompoundFixtureProgram, expectedFixtureProgram, fixtureReceipt, qualificationFixtureAssets, qualificationProviderResponse } from './harness';
+import { GENERAL_IMAGE_QUALIFICATION_MODEL_IDS, qualificationCritiqueProposal, createQualificationCanvasStub, expectedCompoundFixtureProgram, expectedFixtureProgram, fixtureReceipt, qualificationFixtureAssets, qualificationProviderResponse } from './harness';
 
 describe('general image qualification harness helpers', () => {
+  it('advertises every model family required by current provider routing without network access', async () => {
+    const fetcher = (async () => new Response(JSON.stringify({ data: GENERAL_IMAGE_QUALIFICATION_MODEL_IDS.map(id => ({ id })) }))) as typeof fetch;
+    const policy = await resolveRoutingPolicy(fetcher, 'fixture-key', new AbortController().signal);
+    expect(policy.routine.model).toBe('gpt-6.1-terra');
+    expect(policy.repair.model).toBe('gpt-6.1-sol');
+    expect(policy.critic.model).toBe('gpt-6-luna');
+    expect(policy['expert-critic'].model).toBe('gpt-6.1-sol');
+  });
+
+  it('admits request-bound mock comparisons while retaining an open compound requirement until the second step', () => {
+    const requirements = [{ id: 'req-1', text: 'Place the artwork.' }, { id: 'req-2', text: 'Recolour its marked band.' }];
+    const request: GeneralImageModelRequest = {
+      version: GENERAL_IMAGE_PROTOCOL, taskId: 'qualification-test', intentEpoch: 0, role: 'critic', routingPolicyId: 'a'.repeat(64), routing: { route: 'critic', reason: 'critic' }, maxModelCostMicros: 5_000_000, planAllowed: false, goal: 'Place and recolour the artwork.',
+      assets: [], journal: [], previews: [], feedback: '', previousProgram: null, shareEvidence: true, remainingExperiments: 8, remainingInspections: 0, observations: [], userDirections: [], imageServicesAllowed: false, maxImageCostMicros: 0, requirements, step: 1,
+    };
+    const first = { kind: 'critique' as const, verdict: 'accept' as const, summary: 'Placement is complete; recolour remains.', issues: [], metRequirementIds: ['req-1'], unmetRequirementIds: ['req-2'] };
+    const proposal = qualificationCritiqueProposal(requirements, first);
+    expect(proposal.sourceComparison.requirements.map(row => [row.requirementId, row.result])).toEqual([['req-1', 'met'], ['req-2', 'unmet']]);
+    expect(validateGeneralImageModelProposal({ proposal }, request)).toEqual(first);
+    const second = { ...first, summary: 'Both requirements are complete.', metRequirementIds: ['req-1', 'req-2'], unmetRequirementIds: [] };
+    expect(validateGeneralImageModelProposal({ proposal: qualificationCritiqueProposal(requirements, second) }, { ...request, step: 2 })).toEqual(second);
+    const revise = { ...first, verdict: 'revise' as const, summary: 'Use the frozen target bytes.', issues: ['A deterministic revision is required.'], metRequirementIds: [], unmetRequirementIds: ['req-1', 'req-2'] };
+    expect(validateGeneralImageModelProposal({ proposal: qualificationCritiqueProposal(requirements, revise) }, request)).toEqual(revise);
+    expect(() => validateGeneralImageModelProposal({ proposal }, { ...request, requirements: [{ id: 'replacement-id', text: 'A changed requirement.' }, requirements[1]!] })).toThrow();
+    expect(() => qualificationCritiqueProposal(requirements, { ...first, unmetRequirementIds: [] })).toThrow();
+    expect(() => qualificationCritiqueProposal(requirements, { ...first, unmetRequirementIds: ['req-1'] })).toThrow();
+  });
+
   it('turns each frozen fixture into bounded admitted assets and an independent receipt', () => {
     for (const fixture of GENERAL_IMAGE_QUALIFICATION_FIXTURES) {
       expect(qualificationFixtureAssets(fixture).map(asset => asset.id)).toEqual(expect.arrayContaining(['source']));
