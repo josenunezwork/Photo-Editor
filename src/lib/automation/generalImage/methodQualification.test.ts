@@ -1,5 +1,6 @@
+import { createGeneralImageSupportSetFixture } from '@/test/generalImageSupportSetFixture';
 import { describe, expect, it } from 'vitest';
-import { GENERAL_IMAGE_QUALIFICATION_SCHEMA, digestGeneralImageMethodQualificationScope, matchesGeneralImageMethodQualification, issueGeneralImageMethodQualification, isIssuedGeneralImageMethodQualification, parseGeneralImageMethodQualification, parseGeneralImageMethodQualificationScope, sameGeneralImageMethodQualification } from './methodQualification';
+import { parseStoredGeneralImageMethodQualification, GENERAL_IMAGE_QUALIFICATION_SCHEMA, digestGeneralImageMethodQualificationScope, matchesGeneralImageMethodQualification, issueGeneralImageMethodQualification, isIssuedGeneralImageMethodQualification, parseGeneralImageMethodQualification, parseGeneralImageMethodQualificationScope, sameGeneralImageMethodQualification } from './methodQualification';
 import { parseGeneralImageRouting } from './modelRouting';
 
 const scope = { goal: 'Recolor the truck', visualRequirements: [{ id: 'req-1', text: 'Truck is blue' }, { id: 'req-2', text: 'Windows remain visible' }] };
@@ -63,5 +64,19 @@ describe('method qualification contracts', () => {
     expect(parseGeneralImageRouting({ route: 'expert-critic', reason: 'cohort-canary' })).not.toBeNull();
     expect(parseGeneralImageRouting({ route: 'critic', reason: 'cohort-canary' })).toBeNull();
     expect(parseGeneralImageRouting({ route: 'repair', reason: 'method-qualification' })).toBeNull();
+  });
+});
+
+
+describe('V5 support-set qualification compatibility', () => {
+  it('admits the worst legal complete proof only with the separate actual capability', async () => {
+    const fixture = await createGeneralImageSupportSetFixture([2, 2, 2]);
+    expect(parseStoredGeneralImageMethodQualification(fixture.qualification)).not.toBeNull();
+    expect(parseGeneralImageMethodQualification(fixture.qualification)).toBeNull();
+    const issued = issueGeneralImageMethodQualification(fixture.qualification, undefined, fixture.capability);
+    expect(issued).not.toBeNull(); expect(isIssuedGeneralImageMethodQualification(issued)).toBe(true);
+    expect(isIssuedGeneralImageMethodQualification({ ...issued })).toBe(false);
+    expect(parseGeneralImageMethodQualification(fixture.qualification, undefined, { ...fixture.capability, ready: false })).toBeNull();
+    expect(sameGeneralImageMethodQualification(fixture.qualification, structuredClone(fixture.qualification), undefined, fixture.capability)).toBe(true);
   });
 });

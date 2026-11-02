@@ -44,23 +44,23 @@ export function parseStoredGeneralImageMethodQualification(value: unknown): Gene
   const expertReceipt = parseGeneralImageModelReceipt(v.expertReceipt);
   return v.basis === 'expert' && expertReceipt?.route === 'expert-critic' ? { ...base, basis: 'expert', expertReceipt } : null;
 }
-export function parseGeneralImageMethodQualification(value: unknown, preparedReferenceCapability?: unknown): GeneralImageMethodQualification | null {
+export function parseGeneralImageMethodQualification(value: unknown, preparedReferenceCapability?: unknown, supportSetCapability?: unknown): GeneralImageMethodQualification | null {
   const parsed = parseStoredGeneralImageMethodQualification(value);
-  return parsed && (!parsed.preparation || parseGeneralImageMethodRegionPreparationSummary(parsed.preparation, preparedReferenceCapability)) ? parsed : null;
+  return parsed && (!parsed.preparation || parseGeneralImageMethodRegionPreparationSummary(parsed.preparation, preparedReferenceCapability, supportSetCapability)) ? parsed : null;
 }
-export function matchesGeneralImageMethodQualification(value: unknown, expected: Readonly<{ methodContentDigest: string; serviceContextDigest: string | null; scopeDigest: string; preparation?: GeneralImageMethodRegionPreparationSummary; referenceWitnessDigest?: string }>, preparedReferenceCapability?: unknown): boolean {
-  const parsed = parseGeneralImageMethodQualification(value, preparedReferenceCapability);
+export function matchesGeneralImageMethodQualification(value: unknown, expected: Readonly<{ methodContentDigest: string; serviceContextDigest: string | null; scopeDigest: string; preparation?: GeneralImageMethodRegionPreparationSummary; referenceWitnessDigest?: string }>, preparedReferenceCapability?: unknown, supportSetCapability?: unknown): boolean {
+  const parsed = parseGeneralImageMethodQualification(value, preparedReferenceCapability, supportSetCapability);
   return parsed !== null && (parsed.preparation?.proofRevision !== 'sam-source-reference-v1' || expected.referenceWitnessDigest === parsed.preparation.referenceWitnessDigest) && parsed.methodContentDigest === expected.methodContentDigest && parsed.serviceContextDigest === expected.serviceContextDigest && parsed.scopeDigest === expected.scopeDigest && (expected.preparation === undefined || canonicalStableJson(parsed.preparation ?? null, budget) === canonicalStableJson(expected.preparation, budget));
 }
-export function sameGeneralImageMethodQualification(left: unknown, right: unknown, preparedReferenceCapability?: unknown): boolean {
-  const a = parseGeneralImageMethodQualification(left, preparedReferenceCapability); const b = parseGeneralImageMethodQualification(right, preparedReferenceCapability);
+export function sameGeneralImageMethodQualification(left: unknown, right: unknown, preparedReferenceCapability?: unknown, supportSetCapability?: unknown): boolean {
+  const a = parseGeneralImageMethodQualification(left, preparedReferenceCapability, supportSetCapability); const b = parseGeneralImageMethodQualification(right, preparedReferenceCapability, supportSetCapability);
   return a !== null && b !== null && canonicalStableJson(a, budget) === canonicalStableJson(b, budget);
 }
 
 const issuedQualifications = new WeakMap<object, string>();
 /** The caller owns review authority; this identity preserves its checked evidence across handoff. */
-export function issueGeneralImageMethodQualification(value: unknown, preparedReferenceCapability?: unknown): GeneralImageMethodQualification | null {
-  const parsed = parseGeneralImageMethodQualification(value, preparedReferenceCapability);
+export function issueGeneralImageMethodQualification(value: unknown, preparedReferenceCapability?: unknown, supportSetCapability?: unknown): GeneralImageMethodQualification | null {
+  const parsed = parseGeneralImageMethodQualification(value, preparedReferenceCapability, supportSetCapability);
   if (!parsed) return null;
   if (parsed.basis === 'expert') {
     if (parsed.expertReceipt.usage) Object.freeze(parsed.expertReceipt.usage);
