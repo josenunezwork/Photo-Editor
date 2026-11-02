@@ -6,6 +6,8 @@ export interface GeneralImageContinuationReviewCapability { readonly version: ty
 /** Parent pixels are review context, not original-source or editing authority; Node verifies the registered child lineage. */
 export interface GeneralImageContinuationReviewBinding {
   readonly version: typeof GENERAL_IMAGE_CONTINUATION_REVIEW_SCHEMA;
+  /** Registered input parent, or reserved “source” for issued local integration review of the immutable original.
+   * The marker leaves actual ancestry null and grants no output registration, acceptance or edit authority. */
   readonly parentOutputId: string;
   readonly parent: GeneralImagePixels;
 }
