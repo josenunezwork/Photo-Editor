@@ -207,3 +207,39 @@ was issued. Source/protection/history and ordinary Start/Keep boundaries remain.
 
 The [bounded V4 scope](../../.codex/gia-prepared-reference-methods.md) governs this
 implementation. A distinct V4 preparation branch binds one exact reference witness alongside existing source, task, invocation, model and effective-mask identities. SAM still receives source pixels only. V4 performs fresh preparation without extending the V3 memo. Execution verifies the reference against issued proof before consuming it; protection and alpha invariants remain unchanged.
+
+
+## Bounded source support-set recipes — implementation pending
+
+The owner-authorized [V5 support-set contract](../../.codex/gia-multi-object-support-methods.md)
+adds a distinct immutable source-only method/preparation form, preserving V3/V4
+bytes and proof meaning. One pinned model and inside/outside target govern one to
+three named query groups. Each requires a complete nonempty census with the
+existing four-instance detector cap; cumulative native instances cannot exceed
+six. Per-group unions, one final union and optional inversion produce source-bound
+support intersected with original permission. No blanket hole filling, generated
+mask program or fallback broadens that support.
+
+The worst legal 2+2+2 outside recipe consumes eight operations and eleven region
+records: 46,137,344 alpha bytes at the existing maximum source size. Existing
+8-operation/12-region/50-MiB limits do not rise. Service and registry reserve
+remaining operation/record/alpha capacity before work; previous task work can make
+a legal recipe unavailable. A distinct live capability and one-use issued proof
+bind exact ordered groups, full census, model, source/protection, invocation and
+final support. Stored summaries remain inert; compatible readers precede new saves.
+The first live scope is ordinary source-only Python or region-required image-service
+methods, with no reference, native-composition, cohort or collection expansion.
+Current protection, Stop, independent review, checked Keep and Undo remain unchanged;
+implementation, accounting and visual qualification remain separate pending gates.
+
+
+V5 alone may reuse exact same-task source support through the bounded private memo.
+Lookup precedes fresh-capacity preflight. A hit issues a fresh one-use receipt and
+attempt, retains origin logical-operation provenance, records zero newly completed
+and charged region operations, and allocates no new mask handle. Consumed native
+counters remain unchanged; no reset/refund occurs. This is an explicit V5 accounting
+change, not a reinterpretation of V3/V4 logical reuse charges. Original source,
+protection, ordered groups/query/matches, model/checkpoint, method, registry and
+recipe target must match; raw/effective masks are rechecked. Normal attempt,
+execution, model/image budgets, deadline and Stop still bound every reuse. New
+sources/tasks compute fresh support and persisted records remain capability-inert.

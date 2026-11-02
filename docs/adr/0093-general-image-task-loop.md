@@ -361,3 +361,23 @@ Implementation and visual/cost qualification remain pending.
 
 The [bounded V4 scope](../../.codex/gia-prepared-reference-methods.md) governs this
 implementation. The closed V4 method may use one explicitly admitted reference with fresh source SAM support in isolated Python. Definition/evidence compatibility precedes live enabling; actual reference-bound review is required for qualification, and changed reference content requires fresh validation. Existing explicit sharing, save, limits and publication checks remain.
+
+
+## Accepted CURRENT image-service input — implementation pending
+
+The owner-authorized [working-input contract](../../.codex/gia-current-candidate-image-input.md)
+extends ordinary one-off image-service input to a host-selected current accepted
+worker-produced candidate. This is an explicit provenance extension, not arbitrary
+asset admission. Original task source/protection and sharing/recipient/allowance
+remain authoritative. Node-issued protected-output and actual canonical CriticV2
+acceptance records must match both the Node current incumbent and the host's
+current selection; a one-use activation binds exact pixels, intent/scope and
+service context. Model candidate IDs, asserted acceptance, arbitrary preview
+pairings and serialized history cannot mint this authority.
+
+Output preserves CURRENT outside the permitted edit and ORIGINAL outside original
+task permission, with original alpha and protected content exact. The first slice
+uses the original task-wide/user mask and rejects region handles against changed
+working pixels. No new methods, cohorts, collections, recipients, budgets, native
+publication or file authority are granted. Stop/currentness revocation, independent
+review, browser-owned Keep and Undo remain mandatory. Qualification is pending.
