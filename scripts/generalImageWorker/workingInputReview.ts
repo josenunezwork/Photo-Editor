@@ -1,5 +1,8 @@
 import { isDeepStrictEqual } from 'node:util';
-import { createGeneralImagePreview, createGeneralImagePreviewCrop, measureGeneralImageCandidate } from '@/lib/automation/generalImage/pixels';
+import { sha256Bytes } from '@/lib/automation/core/digest';
+import { verifyGeneralImageQualityReviewContext } from '@/lib/automation/generalImage/qualityEvidenceProtocol';
+import type { GeneralImageQualityReviewContext } from '@/lib/automation/generalImage/qualityEvidenceTypes';
+import { createGeneralImagePreview, createGeneralImagePreviewCrop, measureGeneralImageCandidate, decodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import type { GeneralImageAsset, GeneralImageModelRequest, GeneralImagePixels, GeneralImagePreview } from '@/lib/automation/generalImage/types';
 
 /** Rebuilds exact source/candidate views; unrelated browser preview bytes refuse review lineage. */
@@ -22,8 +25,37 @@ export async function reconstructWorkingInputReview(request: GeneralImageModelRe
     previews.push(Object.freeze(canonical));
   }
   if (sourceBase !== 1 || candidateBase !== 1) return null;
+  if (request.qualityEvidence && !await verifyWorkerQualityReview({ ...request, previews }, source, candidate, current)) return null;
   const browserMeasurement = measureGeneralImageCandidate(source, candidate, mask);
   if (!browserMeasurement || browserMeasurement.maxOutsideMaskDelta !== null && browserMeasurement.maxOutsideMaskDelta !== 0) return null;
   const { workingReview: _binding, ...rest } = request;
   return { ...rest, requirements: request.requirements.map(requirement => ({ id: requirement.id, text: requirement.text })), previews, browserMeasurement };
+}
+
+/** Binds negotiated views to retained native pixels; encoding changes require a fresh host context. */
+export async function verifyWorkerQualityReview(request: GeneralImageModelRequest, source: GeneralImagePixels, candidate: GeneralImagePixels, current: () => boolean): Promise<GeneralImageQualityReviewContext | null> {
+  if (!current() || request.role !== 'critic' || !request.shareEvidence || !request.qualityEvidence || source.width !== candidate.width || source.height !== candidate.height) return null;
+  const sourceBytes = decodeGeneralImagePixels(source), candidateBytes = decodeGeneralImagePixels(candidate);
+  if (!sourceBytes || !candidateBytes) { sourceBytes?.fill(0); candidateBytes?.fill(0); return null; }
+  try {
+    const fullCandidates = request.previews.filter(preview => preview.role === 'candidate' && !preview.crop);
+    const fullSources = request.previews.filter(preview => preview.role === 'source' && !preview.crop);
+    if (fullCandidates.length !== 1 || fullSources.length !== 1) return null;
+    const reviewUnitId = fullCandidates[0]!.assetId, sourceId = fullSources[0]!.assetId;
+    if (reviewUnitId === sourceId) return null;
+    const sourceSha256 = await sha256Bytes(sourceBytes);
+    if (!current()) return null;
+    const candidateSha256 = await sha256Bytes(candidateBytes);
+    if (!current()) return null;
+    for (const preview of request.previews) {
+      if (preview.role !== 'source' && preview.role !== 'candidate') continue;
+      const expectedId = preview.role === 'source' ? sourceId : reviewUnitId;
+      if (preview.assetId !== expectedId) return null;
+      const pixels = preview.role === 'source' ? source : candidate;
+      const canonical = preview.crop ? await createGeneralImagePreviewCrop(pixels, preview.assetId, preview.role, preview.crop) : await createGeneralImagePreview(pixels, preview.assetId, preview.role);
+      if (!current() || !isDeepStrictEqual(preview, canonical)) return null;
+    }
+    return await verifyGeneralImageQualityReviewContext(request.qualityEvidence, request.previews, { taskId: request.taskId, intentEpoch: request.intentEpoch, reviewUnitId, sourceSha256, candidateSha256, sourceWidth: source.width, sourceHeight: source.height }, current);
+  } catch { return null; }
+  finally { sourceBytes.fill(0); candidateBytes.fill(0); }
 }

@@ -224,7 +224,7 @@ export class WorkingInputRegistry {
       const canonical = await reconstructWorkingInputReview(request, this.#source, this.#mask, binding.candidate, () => this.#live(scope.intentEpoch, generation, signal));
       if (!canonical || !this.#live(scope.intentEpoch, generation, signal)) return null;
       const contract = prepareGeneralImageModelContract(canonical);
-      const inputDigest = await sha256Text(canonicalStableJson({ instructions: contract.instructions, metadata: contract.metadata, previews: contract.previews, schema: JSON.stringify(contract.schema), routingPolicyId: this.#policy.policyId, route: request.routing.route, model: this.#policy[request.routing.route].model }, jsonBudget), { domain: 'general-image-working-review-v1' });
+      const inputDigest = await sha256Text(canonicalStableJson({ instructions: contract.instructions, metadata: contract.metadata, previews: contract.previews, schema: JSON.stringify(contract.schema), ...(canonical.qualityEvidence ? { qualityEvidence: canonical.qualityEvidence } : {}), routingPolicyId: this.#policy.policyId, route: request.routing.route, model: this.#policy[request.routing.route].model }, jsonBudget), { domain: 'general-image-working-review-v1' });
       if (!this.#live(scope.intentEpoch, generation, signal)) return null;
       if (this.#reviewCount >= GENERAL_IMAGE_LIMITS.maxModelCalls || this.#output(output.outputId) !== output) return null;
       const token = Object.freeze({ reviewId: unique('review') });

@@ -5,6 +5,9 @@ import type { GeneralImageWorkingAcceptedReview, GeneralImageWorkingOutputProof 
 import { createRoutingPolicy } from './providerRouting';
 import { parseGeneralImageModelRequest } from '@/lib/automation/generalImage/protocol';
 import { reconstructWorkingInputReview } from './workingInputReview';
+import { sha256Bytes } from '@/lib/automation/core/digest';
+import { createGeneralImageQualityReviewContext } from '@/lib/automation/generalImage/qualityEvidenceClient';
+import { verifyWorkerQualityReview } from './workingInputReview';
 import { WorkingInputRegistry } from './workingInputRegistry';
 
 const policy = createRoutingPolicy('gpt-6.1-terra', 'gpt-6.1-sol');
@@ -166,4 +169,49 @@ describe('private ordinary working-input provenance',()=>{
     const pending=f.registry.validatePythonReference(reference,signal);f.stop();expect(await pending).toBeNull();
   });
 
+});
+
+describe('canonical worker quality binding', () => {
+  async function quality() {
+    const f = await fixture(), output = (await f.register())!;
+    const reviewed = await f.review(output, f.candidate);
+    const request = reviewed.request;
+    const identity = { taskId: request.taskId, intentEpoch: request.intentEpoch, reviewUnitId: 'candidate', sourceSha256: await sha256Bytes(decodeGeneralImagePixels(f.source)!), candidateSha256: output.candidatePixelDigest, sourceWidth: f.source.width, sourceHeight: f.source.height };
+    const context = (await createGeneralImageQualityReviewContext(identity, request.previews, [{ viewId: 'source-full', previewIndex: 0, kind: 'individual-full' }, { viewId: 'candidate-full', previewIndex: 1, kind: 'individual-full' }]))!;
+    return { f, request: { ...request, qualityEvidence: context }, identity, reviewed };
+  }
+  it('retains exact negotiated context in canonical review and its private input digest', async () => {
+    const { f, request, reviewed } = await quality();
+    expect(await verifyWorkerQualityReview(request, f.source, f.candidate, () => true)).toEqual(request.qualityEvidence);
+    const prepared = (await f.registry.prepareReview(request, signal))!;
+    expect(prepared.request.qualityEvidence).toEqual(request.qualityEvidence);
+    const accepted = f.registry.settleReview(prepared.token, reviewed.result, signal)!;
+    expect(accepted.reviewInputDigest).not.toBe(reviewed.accepted!.reviewInputDigest);
+  });
+  it('refuses self-consistent forged identities and substituted pixels before review issuance', async () => {
+    const { f, request, identity } = await quality();
+    for (const patch of [{ sourceSha256: 'a'.repeat(64) }, { candidateSha256: 'b'.repeat(64) }, { reviewUnitId: 'other' }, { taskId: 'other' }, { intentEpoch: 1 }]) {
+      const context = await createGeneralImageQualityReviewContext({ ...identity, ...patch }, request.previews, [{ viewId: 'source-full', previewIndex: 0, kind: 'individual-full' }, { viewId: 'candidate-full', previewIndex: 1, kind: 'individual-full' }]);
+      expect(context).not.toBeNull();
+      expect(await f.registry.prepareReview({ ...request, qualityEvidence: context! }, signal)).toBeNull();
+    }
+    expect(await verifyWorkerQualityReview(request, f.source, f.source, () => true)).toBeNull();
+  });
+  it('verifies matched native crop bytes against retained full pixels', async () => {
+    const { f, request, identity } = await quality();
+    const rect = { x: 0, y: 0, width: 1, height: 1 };
+    const previews = [...request.previews, await createGeneralImagePreviewCrop(f.source, 'source', 'source', rect), await createGeneralImagePreviewCrop(f.candidate, 'candidate', 'candidate', rect)];
+    const qualityEvidence = (await createGeneralImageQualityReviewContext(identity, previews, [{ viewId: 'source-full', previewIndex: 0, kind: 'individual-full' }, { viewId: 'candidate-full', previewIndex: 1, kind: 'individual-full' }, { viewId: 'source-detail', previewIndex: 2, kind: 'native-detail' }, { viewId: 'candidate-detail', previewIndex: 3, kind: 'native-detail' }]))!;
+    expect(await f.registry.prepareReview({ ...request, previews, qualityEvidence }, signal)).not.toBeNull();
+    const substituted = [...previews.slice(0, 3), { ...previews[3]!, dataUrl: previews[2]!.dataUrl }];
+    expect(await verifyWorkerQualityReview({ ...request, previews: substituted, qualityEvidence }, f.source, f.candidate, () => true)).toBeNull();
+  });
+  it('refuses forged PNG payloads, crop substitution, duplicate full units and Stop races', async () => {
+    const { f, request } = await quality();
+    expect(await verifyWorkerQualityReview({ ...request, previews: [request.previews[0]!, { ...request.previews[1]!, dataUrl: request.previews[0]!.dataUrl }] }, f.source, f.candidate, () => true)).toBeNull();
+    expect(await verifyWorkerQualityReview({ ...request, previews: [...request.previews, request.previews[1]!] }, f.source, f.candidate, () => true)).toBeNull();
+    let checks = 0;
+    expect(await verifyWorkerQualityReview(request, f.source, f.candidate, () => ++checks < 3)).toBeNull();
+    const pending = f.registry.prepareReview(request, signal); f.stop(); expect(await pending).toBeNull();
+  });
 });
