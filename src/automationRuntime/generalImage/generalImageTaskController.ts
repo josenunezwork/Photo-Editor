@@ -813,9 +813,13 @@ export function createGeneralImageTaskController(
     }
     const working = workingContext();
     const workingReview = working ? workingInputs.reviewBinding(candidate, working) : undefined;
+    const reviewSourceId = sourceAsset(input.assets)!.id;
+    const reviewPreviews = workingReview
+      ? [...shared, ...crops].filter(preview => preview.role === 'source' && preview.assetId === reviewSourceId || preview.role === 'candidate' && preview.assetId === candidate.id)
+      : [...shared, ...crops];
     return {
       version: GENERAL_IMAGE_PROTOCOL, taskId: view.taskId!, intentEpoch: revision, role: 'critic', routingPolicyId: status!.modelRouting.policyId, routing: expert !== 'none' ? { route: 'expert-critic', reason: expert === 'qualification' ? 'method-qualification' : expert === 'generative' ? 'generative-review' : 'uncertain-review' } : { route: 'critic', reason: 'critic' }, maxModelCostMicros: input.maxModelCostMicros, planAllowed: false, goal: view.goal,
-      assets: input.assets.map(({ id, name, role, width, height }) => ({ id, name, role, width, height })), journal: [], previews: Object.freeze([...shared, ...crops]), previousProgram: null,
+      assets: input.assets.map(({ id, name, role, width, height }) => ({ id, name, role, width, height })), journal: [], previews: Object.freeze(reviewPreviews), previousProgram: null,
       feedback: browserChecks(candidate), remainingExperiments: GENERAL_IMAGE_LIMITS.maxExperiments - view.experiments,
       imageServicesAllowed: false, ...(pairedStatus?.imageService ? { imageService: pairedStatus.imageService } : {}), maxImageCostMicros: input.maxImageCostMicros,
       shareEvidence: true, remainingInspections: GENERAL_IMAGE_LIMITS.maxInspections - view.inspections,
@@ -825,8 +829,8 @@ export function createGeneralImageTaskController(
       step: view.step,
       browserMeasurement: candidate.measurement,
       ...(compositionEvidence ? { browserCompositionEvidence: compositionEvidence } : {}),
-      ...(regionEvidence === null ? {} : { browserRegionMeasurement: regionEvidence }),
-      ...(input.sharePreviews ? { regions: regionState.references, regionCapabilities: status?.regionCapabilities ?? [] } : {}),
+      ...(workingReview || regionEvidence === null ? {} : { browserRegionMeasurement: regionEvidence }),
+      ...(input.sharePreviews && !workingReview ? { regions: regionState.references, regionCapabilities: status?.regionCapabilities ?? [] } : {}),
     };
   };
 
