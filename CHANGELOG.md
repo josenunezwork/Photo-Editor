@@ -15,6 +15,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 ## [Unreleased]
 
 ### Added
+- Unqualified implementation: image tasks can stage several ordered editable adjustments on the original source or an accepted working result, retaining the exact permitted edit area and one Keep/Undo transaction.
 - Unqualified implementation: accepted worker results can become the input to a later image-service edit in the same task, with independent original-pixel and current-result preservation checks.
 - Unqualified implementation: reusable source methods can prepare named groups of SAM objects and reuse exact same-task support without charging another segmentation operation.
 - Unqualified implementation: Agent Run can replace exact requested copy on the active editable text layer while preserving uniform formatting, placement and native Undo. Mixed formatting and replacements that cannot fit remain unavailable.
@@ -44,6 +45,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - The optional agentic build can use a paired local SAM 2.1 worker to preview point- or rectangle-prompted object masks and apply an ordinary selection with Undo. Inference runs on the Mac GPU; the existing offline selection model remains available.
 
 ### Fixed
+- Staged native compositions account for their GPU document growth before installation under the shared staging limit.
 - Image task status shows a selected critique once when the current summary repeats it, while retaining distinct blockers and earlier-direction labels.
 - Standalone builds omit collection source-opening helpers whose controls are available only in the agentic build, reducing optional download size while preserving ordinary Library opening.
 - Multi-image intake gives each image its own source and invocation records, including shared-reference bindings, so valid sets are not rejected as aliased input.
