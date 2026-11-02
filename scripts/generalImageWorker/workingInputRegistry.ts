@@ -7,7 +7,7 @@ import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { digestGeneralImageImageServiceContext } from '@/lib/automation/generalImage/imageServiceContext';
 import { parseGeneralImageModelReceipt, parseGeneralImageModelRoutingPolicy } from '@/lib/automation/generalImage/modelRouting';
 import { decodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
-import { GENERAL_IMAGE_MAX_WIRE_BYTES, parseGeneralImageAsset, parseGeneralImageImageServiceDescriptor, parseGeneralImageModelRequest, parseGeneralImageModelTurnResult, parseGeneralImagePixels } from '@/lib/automation/generalImage/protocol';
+import { GENERAL_IMAGE_MAX_WIRE_BYTES, parseGeneralImageAsset, parseGeneralImageAssets, parseGeneralImageImageServiceDescriptor, parseGeneralImageModelRequest, parseGeneralImageModelTurnResult, parseGeneralImagePixels } from '@/lib/automation/generalImage/protocol';
 import { digestGeneralImageWorkingScope, parseGeneralImageWorkingActivationRequest, parseGeneralImageWorkingReviewBinding, parseGeneralImageWorkingServiceInput } from '@/lib/automation/generalImage/workingInputProtocol';
 import { GENERAL_IMAGE_WORKING_INPUT_SCHEMA, type GeneralImageWorkingAcceptedReview, type GeneralImageWorkingActivation, type GeneralImageWorkingActivationRequest, type GeneralImageWorkingOutputProof, type GeneralImageWorkingScope } from '@/lib/automation/generalImage/workingInputTypes';
 import { GENERAL_IMAGE_LIMITS, type GeneralImageAsset, type GeneralImageImageServiceDescriptor, type GeneralImageModelRequest, type GeneralImageModelRoutingPolicy, type GeneralImageModelTurnResult, type GeneralImagePixels, type GeneralImageServiceRequest } from '@/lib/automation/generalImage/types';
@@ -24,10 +24,12 @@ export interface WorkingInputRegistryOptions {
   readonly expiresAt: number;
   readonly isCurrent: (intentEpoch: number) => boolean;
 }
-export interface WorkingInputOutputRegistration { readonly kind: 'python' | 'image-service'; readonly pixels: GeneralImagePixels; readonly input: GeneralImagePixels; readonly effectiveMask: GeneralImagePixels | null; readonly inputToken?: WorkingInputExecutionToken }
+export interface WorkingInputOutputRegistration { readonly kind: 'python' | 'image-service'; readonly pixels: GeneralImagePixels; readonly input: GeneralImagePixels; readonly effectiveMask: GeneralImagePixels | null; readonly inputToken?: WorkingInputExecutionToken; readonly pythonReference?: GeneralImageAsset; readonly pythonReferenceToken?: WorkingInputPythonReferenceToken }
 /** Only the exact Node-held object is a pending review authority. */
+export interface WorkingInputPythonReferenceToken { readonly pythonReferenceId: string }
+export interface PreparedWorkingInputPythonReference { readonly asset: GeneralImageAsset; readonly token: WorkingInputPythonReferenceToken }
 export interface WorkingInputExecutionToken { readonly executionId: string }
-export interface WorkingInputOutputLineage { readonly parentOutputId: string | null; readonly acceptedReviewId: string | null; readonly selectionRevision: number | null; readonly inputPixelDigest: string }
+export interface WorkingInputOutputLineage { readonly parentOutputId: string | null; readonly acceptedReviewId: string | null; readonly selectionRevision: number | null; readonly inputPixelDigest: string; readonly pythonReferenceOutputId?: string; readonly pythonReferencePixelDigest?: string }
 export interface ConsumedWorkingInput { readonly pixels: GeneralImagePixels; readonly token: WorkingInputExecutionToken }
 export interface WorkingInputReviewToken { readonly reviewId: string }
 export interface PreparedWorkingInputReview { readonly request: GeneralImageModelRequest; readonly token: WorkingInputReviewToken }
@@ -69,6 +71,7 @@ export class WorkingInputRegistry {
   #latest: string | null = null;
   #activeHostSelection: GeneralImageWorkingActivation | null = null;
   #executions = new Map<WorkingInputExecutionToken, Readonly<{ outputId: string; digest: string; scopeDigest: string; selectionRevision: number; acceptedReviewId: string }>>();
+  #pythonReferences = new Map<WorkingInputPythonReferenceToken, Readonly<{ output: GeneralImageWorkingOutputProof; scopeDigest: string }>>();
   #lineage = new WeakMap<GeneralImageWorkingOutputProof, WorkingInputOutputLineage>();
   #selectionRevision = -1;
   #reviewCount = 0;
@@ -86,7 +89,7 @@ export class WorkingInputRegistry {
   }
 
   revoke(): void { this.#revoked = true; this.#clear(); this.#source = Object.freeze({ ...this.#source, rgbaBase64: '' }); if (this.#mask) this.#mask = Object.freeze({ ...this.#mask, rgbaBase64: '' }); }
-  #clear(): void { this.#generation += 1; this.#outputs.clear(); this.#reviews.clear(); this.#accepted.clear(); this.#activations.clear(); this.#latest = null; this.#activeHostSelection = null; this.#executions.clear(); this.#selectionRevision = -1; }
+  #clear(): void { this.#generation += 1; this.#outputs.clear(); this.#reviews.clear(); this.#accepted.clear(); this.#activations.clear(); this.#latest = null; this.#activeHostSelection = null; this.#executions.clear(); this.#pythonReferences.clear(); this.#selectionRevision = -1; }
   #live(epoch: number, generation = this.#generation, signal?: AbortSignal): boolean {
     if (this.#revoked || generation !== this.#generation || signal?.aborted || this.#intentEpoch >= 0 && epoch !== this.#intentEpoch) return false;
     let live = false;
@@ -100,7 +103,7 @@ export class WorkingInputRegistry {
 
   async useContext(raw: GeneralImageModelRequest): Promise<string | null> {
     const request = parseGeneralImageModelRequest(raw);
-    if (!request || request.taskId !== this.#options.taskId || request.routingPolicyId !== this.#policy.policyId || request.cohortBinding || request.collectionBinding || request.methods || request.loadedMethod || request.intentEpoch < this.#intentEpoch) return null;
+    if (!request || request.taskId !== this.#options.taskId || request.routingPolicyId !== this.#policy.policyId || request.cohortBinding || request.collectionBinding || request.loadedMethod || request.intentEpoch < this.#intentEpoch) return null;
     const expectedAssets = [this.#source, ...(this.#mask ? [this.#mask] : [])].map(({ rgbaBase64: _pixels, ...info }) => info);
     if (!same(request.assets, expectedAssets)) return null;
     if (request.role === 'critic') {
@@ -120,23 +123,47 @@ export class WorkingInputRegistry {
     } catch { return null; }
   }
 
+  /** A generated Python reference is continuity data, never accepted CURRENT authority. */
+  async validatePythonReference(raw: GeneralImageAsset, signal: AbortSignal): Promise<PreparedWorkingInputPythonReference | null> {
+    const scope = this.#scope, digest = this.#scopeDigest, generation = this.#generation;
+    if (!scope || !digest || !this.#live(scope.intentEpoch, generation, signal) || this.#pythonReferences.size >= GENERAL_IMAGE_LIMITS.maxExperiments) return null;
+    const asset = parseGeneralImageAsset(raw);
+    if (!asset || asset.id !== 'previous-candidate' || asset.name !== 'Previous candidate' || asset.role !== 'reference' || asset.width !== this.#source.width || asset.height !== this.#source.height || !parseGeneralImageAssets([this.#source, ...(this.#mask ? [this.#mask] : []), asset]) || Buffer.byteLength(JSON.stringify({ assets: [this.#source, ...(this.#mask ? [this.#mask] : []), asset] }), 'utf8') > GENERAL_IMAGE_MAX_WIRE_BYTES) return null;
+    try {
+      const identity = await identities(asset);
+      if (!identity || !this.#live(scope.intentEpoch, generation, signal)) return null;
+      const output = [...this.#outputs.values(), ...[...this.#accepted.values()].map(entry => entry.output)].find(proof => proof.taskId === scope.taskId && proof.intentEpoch === scope.intentEpoch && proof.sourceSha256 === scope.sourceSha256 && proof.protectionMaskSha256 === scope.protectionMaskSha256 && proof.scopeDigest === digest && proof.width === asset.width && proof.height === asset.height && proof.candidatePixelDigest === identity.pixels && proof.candidatePngDigest === identity.png);
+      if (!output || this.#output(output.outputId) !== output || this.#pythonReferences.size >= GENERAL_IMAGE_LIMITS.maxExperiments) return null;
+      const token = Object.freeze({ pythonReferenceId: unique('python_reference') });
+      this.#pythonReferences.set(token, Object.freeze({ output, scopeDigest: digest }));
+      return Object.freeze({ asset: Object.freeze(asset), token });
+    } catch { return null; }
+  }
+
+  discardPythonReference(token: WorkingInputPythonReferenceToken): void { this.#pythonReferences.delete(token); }
+
   async registerOutput(raw: WorkingInputOutputRegistration, signal: AbortSignal): Promise<GeneralImageWorkingOutputProof | null> {
     const scope = this.#scope, digest = this.#scopeDigest, generation = this.#generation;
     if (!scope || !digest || !this.#live(scope.intentEpoch, generation, signal) || raw.kind !== 'python' && raw.kind !== 'image-service') return null;
     const pixels = parseGeneralImagePixels(pixelData(raw.pixels)), input = parseGeneralImagePixels(pixelData(raw.input));
     const effective = raw.effectiveMask === null ? null : parseGeneralImagePixels(pixelData(raw.effectiveMask));
-    if (!pixels || !input || raw.effectiveMask !== null && !effective || Buffer.byteLength(JSON.stringify({ pixels, input, effective }), 'utf8') > GENERAL_IMAGE_MAX_WIRE_BYTES || !verifyWorkingImagePreservation(this.#source, input, pixels, this.#mask, effective)) return null;
+    const pythonReference = raw.pythonReference === undefined ? null : parseGeneralImageAsset(raw.pythonReference);
+    if ((raw.pythonReference === undefined) !== (raw.pythonReferenceToken === undefined) || raw.pythonReference !== undefined && (!pythonReference || raw.kind !== 'python' || raw.inputToken !== undefined)) return null;
+    if (!pixels || !input || raw.effectiveMask !== null && !effective || Buffer.byteLength(JSON.stringify({ pixels, input, effective, pythonReference }), 'utf8') > GENERAL_IMAGE_MAX_WIRE_BYTES || !verifyWorkingImagePreservation(this.#source, input, pixels, this.#mask, effective)) return null;
     const execution = raw.inputToken ? this.#executions.get(raw.inputToken) : null;
     if (raw.inputToken) this.#executions.delete(raw.inputToken);
-    if (raw.inputToken && !execution) return null;
+    const reference = raw.pythonReferenceToken ? this.#pythonReferences.get(raw.pythonReferenceToken) : null;
+    if (raw.pythonReferenceToken) this.#pythonReferences.delete(raw.pythonReferenceToken);
+    if (raw.inputToken && !execution || raw.pythonReferenceToken && !reference) return null;
     try {
-      const [outputIdentity, inputIdentity, maskIdentity] = await Promise.all([identities(pixels), identities(input), effective ? identities(effective) : null]);
+      const [outputIdentity, inputIdentity, maskIdentity, referenceIdentity] = await Promise.all([identities(pixels), identities(input), effective ? identities(effective) : null, pythonReference ? identities(pythonReference) : null]);
       if (!outputIdentity || !inputIdentity || !this.#live(scope.intentEpoch, generation, signal)) return null;
+      if (reference && (!pythonReference || pythonReference.id !== 'previous-candidate' || pythonReference.name !== 'Previous candidate' || pythonReference.role !== 'reference' || pythonReference.width !== this.#source.width || pythonReference.height !== this.#source.height || reference.scopeDigest !== digest || !referenceIdentity || referenceIdentity.pixels !== reference.output.candidatePixelDigest || referenceIdentity.png !== reference.output.candidatePngDigest)) return null;
       const consumed = execution;
       if (consumed && (raw.kind !== 'image-service' || consumed.scopeDigest !== digest || inputIdentity.pixels !== consumed.digest) || !consumed && inputIdentity.pixels !== scope.sourceSha256) return null;
       const output: GeneralImageWorkingOutputProof = Object.freeze({ version: GENERAL_IMAGE_WORKING_INPUT_SCHEMA, taskId: scope.taskId, intentEpoch: scope.intentEpoch, outputId: unique('output'), kind: raw.kind, sourceSha256: scope.sourceSha256, protectionMaskSha256: scope.protectionMaskSha256, scopeDigest: digest, serviceContextDigest: scope.serviceContextDigest, width: pixels.width, height: pixels.height, candidatePixelDigest: outputIdentity.pixels, candidatePngDigest: outputIdentity.png, effectiveMaskSha256: maskIdentity?.pixels ?? null });
-      while (this.#outputs.size >= GENERAL_IMAGE_LIMITS.maxCandidates) { const victim = [...this.#outputs.keys()].find(id => id !== this.#latest && id !== this.#activeHostSelection?.outputId && ![...this.#executions.values()].some(execution => execution.outputId === id) && ![...this.#reviews.values()].some(review => review.output.outputId === id)); if (!victim) return null; this.#outputs.delete(victim); }
-      this.#lineage.set(output, Object.freeze({ parentOutputId: consumed?.outputId ?? null, acceptedReviewId: consumed?.acceptedReviewId ?? null, selectionRevision: consumed?.selectionRevision ?? null, inputPixelDigest: inputIdentity.pixels }));
+      while (this.#outputs.size >= GENERAL_IMAGE_LIMITS.maxCandidates) { const victim = [...this.#outputs.keys()].find(id => id !== this.#latest && id !== this.#activeHostSelection?.outputId && ![...this.#executions.values()].some(execution => execution.outputId === id) && ![...this.#reviews.values()].some(review => review.output.outputId === id) && ![...this.#pythonReferences.values()].some(reference => reference.output.outputId === id)); if (!victim) return null; this.#outputs.delete(victim); }
+      this.#lineage.set(output, Object.freeze({ parentOutputId: consumed?.outputId ?? null, acceptedReviewId: consumed?.acceptedReviewId ?? null, selectionRevision: consumed?.selectionRevision ?? null, inputPixelDigest: inputIdentity.pixels, ...(reference ? { pythonReferenceOutputId: reference.output.outputId, pythonReferencePixelDigest: reference.output.candidatePixelDigest } : {}) }));
       this.#outputs.set(output.outputId, output); return output;
     } catch { return null; }
   }

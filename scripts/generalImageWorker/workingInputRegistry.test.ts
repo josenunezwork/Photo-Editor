@@ -120,4 +120,50 @@ describe('private ordinary working-input provenance',()=>{
     expect(await f.registry.consume(f.imageRequest(activated!.activationId,f.candidate,a.scopeDigest),signal)).not.toBeNull();
   });
 
+  it('allows advisory available methods without admitting a loaded or executed method context',async()=>{
+    const f=await fixture();
+    const metadata={methodId:'advisory',version:1,contentDigest:'a'.repeat(64),name:'Available technique',purpose:'Optional planning hint',appliesWhen:'Suitable photo',excludes:'',parameters:[],referenceSlots:[],artifactKind:'python' as const};
+    const original=await f.registry.useContext(f.planner);
+    expect(await f.registry.useContext({...f.planner,methods:[]})).toBe(original);
+    expect(await f.registry.useContext({...f.planner,methods:[metadata]})).toBe(original);
+    const output=(await f.register())!;expect((await f.review(output,f.candidate)).accepted).not.toBeNull();
+    const loaded={...f.planner,methods:[metadata],loadedMethod:{methodId:metadata.methodId,version:1,contentDigest:metadata.contentDigest,parentDigest:null,provenance:{model:policy.routine.model,route:'routine' as const},definition:{schema:'general-image-method-v1' as const,name:metadata.name,purpose:metadata.purpose,appliesWhen:metadata.appliesWhen,excludes:'',guidance:'',parameters:[],referenceSlots:[],artifact:{kind:'python' as const,program:'result = source.copy()'}}}};
+    expect(parseGeneralImageModelRequest(loaded)).not.toBeNull();
+    expect(await f.registry.useContext(loaded)).toBeNull();
+    const {rgbaBase64:_pixels,...referenceInfo}={...f.source,id:'user-reference',name:'User reference',role:'reference' as const};
+    expect(await f.registry.useContext({...f.planner,assets:[...f.planner.assets,referenceInfo]})).toBeNull();
+  });
+  it('binds an unaccepted internal Python predecessor separately from accepted CURRENT input',async()=>{
+    const f=await fixture();const predecessor=(await f.register())!;
+    const reference:GeneralImageAsset={...f.candidate,id:'previous-candidate',name:'Previous candidate',role:'reference'};
+    const verified=await f.registry.validatePythonReference(reference,signal);expect(verified).not.toBeNull();
+    expect(Object.isFrozen(verified!.asset)).toBe(true);expect(f.registry.latestAcceptedOutputId()).toBeNull();
+    const next=pixels([110,20,30,255,140,50,60,255,80,90,100,1]);
+    const output=await f.registry.registerOutput({kind:'python',pixels:next,input:f.source,effectiveMask:f.mask,pythonReference:verified!.asset,pythonReferenceToken:verified!.token},signal);expect(output).not.toBeNull();
+    expect(f.registry.outputLineage(output!)).toEqual({parentOutputId:null,acceptedReviewId:null,selectionRevision:null,inputPixelDigest:predecessor.sourceSha256,pythonReferenceOutputId:predecessor.outputId,pythonReferencePixelDigest:predecessor.candidatePixelDigest});
+    expect(await f.registry.registerOutput({kind:'python',pixels:next,input:f.source,effectiveMask:f.mask,pythonReference:verified!.asset,pythonReferenceToken:verified!.token},signal)).toBeNull();
+    expect(await f.activation(output!,{acceptedReviewId:'forged'} as GeneralImageWorkingAcceptedReview)).toBeNull();
+    const accepted=(await f.review(output!,next,'accept',['r1','r2'],[])).accepted!;
+    expect(await f.activation(output!,accepted)).not.toBeNull();
+  });
+  it('rejects external, altered, stale and forged internal Python predecessor proofs',async()=>{
+    const f=await fixture();await f.register();
+    const reference:GeneralImageAsset={...f.candidate,id:'previous-candidate',name:'Previous candidate',role:'reference'};
+    for(const changed of [{...reference,id:'external'},{...reference,name:'Other reference'},{...reference,role:'source' as const},{...reference,...f.source,id:'previous-candidate',name:'Previous candidate',role:'reference' as const},{...reference,width:1,height:3}])expect(await f.registry.validatePythonReference(changed,signal)).toBeNull();
+    const verified=(await f.registry.validatePythonReference(reference,signal))!;
+    const next=pixels([110,20,30,255,140,50,60,255,80,90,100,1]);
+    expect(await f.registry.registerOutput({kind:'python',pixels:next,input:f.source,effectiveMask:f.mask,pythonReference:reference,pythonReferenceToken:{...verified.token}},signal)).toBeNull();
+    expect(await f.registry.registerOutput({kind:'image-service',pixels:next,input:f.source,effectiveMask:f.mask,pythonReference:reference,pythonReferenceToken:verified.token},signal)).toBeNull();
+    f.registry.discardPythonReference(verified.token);
+    expect(await f.registry.registerOutput({kind:'python',pixels:next,input:f.source,effectiveMask:f.mask,pythonReference:reference,pythonReferenceToken:verified.token},signal)).toBeNull();
+    const another=(await f.registry.validatePythonReference(reference,signal))!;f.advance();await f.registry.useContext({...f.planner,intentEpoch:1});
+    expect(await f.registry.registerOutput({kind:'python',pixels:next,input:f.source,effectiveMask:f.mask,pythonReference:reference,pythonReferenceToken:another.token},signal)).toBeNull();
+    expect(await f.registry.validatePythonReference(reference,signal)).toBeNull();
+  });
+  it('rechecks internal Python continuity after asynchronous hashing and revokes on Stop',async()=>{
+    const f=await fixture();await f.register();
+    const reference:GeneralImageAsset={...f.candidate,id:'previous-candidate',name:'Previous candidate',role:'reference'};
+    const pending=f.registry.validatePythonReference(reference,signal);f.stop();expect(await pending).toBeNull();
+  });
+
 });
