@@ -1,40 +1,33 @@
+import { activateGeneralImageRepairSelection, generalImageRepairReviewFor, type GeneralImageRepairSelection } from './generalImageRepairInput';
+import { fitsGeneralImageRepairInput } from './generalImageRepairFootprint';
+import { GENERAL_IMAGE_REPAIR_INPUT_SCHEMA, GENERAL_IMAGE_REPAIR_ASSET_ID, type GeneralImageRepairReviewReceipt, type GeneralImageRepairInputPlanningContext } from '@/lib/automation/generalImage/repairInputTypes';
+import { generalImageWorkingContextKey as contextKey, generalImageWorkingPixelDigest as pixelDigest, generalImageWorkingScope as scopeFor, sameGeneralImageWorkingIds as sameIds, type GeneralImageWorkingContext } from './generalImageWorkingScope';
+import { preservesGeneralImageWorkingInput } from './generalImageWorkingScope';
+export { preservesGeneralImageWorkingInput } from './generalImageWorkingScope';
+export type { GeneralImageWorkingContext } from './generalImageWorkingScope';
 import type { GeneralImageNativeAdjustmentBaseRequest } from '@/lib/automation/generalImage/nativeAdjustmentStepTypes';
 import { readGeneralImageRetainedNativeFootprint, type GeneralImageRetainedNativeFootprint } from './generalImageNativeAdjustmentFootprint';
-import { sha256Bytes } from '@/lib/automation/core/digest';
-import { decodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { digestGeneralImageWorkingScope, parseGeneralImageWorkingAcceptedReview, parseGeneralImageWorkingActivation, parseGeneralImageWorkingOutputProof } from '@/lib/automation/generalImage/workingInputProtocol';
-import type { GeneralImageWorkingOutputProof, GeneralImageWorkingAcceptedReview, GeneralImageWorkingScope, GeneralImageWorkingServiceInput } from '@/lib/automation/generalImage/workingInputTypes';
+import type { GeneralImageWorkingOutputProof, GeneralImageWorkingAcceptedReview, GeneralImageWorkingServiceInput } from '@/lib/automation/generalImage/workingInputTypes';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageCandidate, type GeneralImageModelRequest, type GeneralImageModelTurnResult, type GeneralImagePixels, type GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
 
-export interface GeneralImageWorkingContext extends Pick<GeneralImageWorkingScope, 'taskId' | 'intentEpoch' | 'goal' | 'userDirections' | 'requirements' | 'serviceContextDigest'> {
-  readonly source: GeneralImageAsset; readonly mask: GeneralImageAsset | null;
-}
-interface RecordEntry { readonly pixels: GeneralImagePixels; readonly output: GeneralImageWorkingOutputProof; readonly context: string; accepted: GeneralImageWorkingAcceptedReview | null; readonly footprint?: GeneralImageRetainedNativeFootprint }
+interface RecordEntry { readonly pixels: GeneralImagePixels; readonly output: GeneralImageWorkingOutputProof; readonly context: string; accepted: GeneralImageWorkingAcceptedReview | null; repair: GeneralImageRepairReviewReceipt | null; readonly footprint?: GeneralImageRetainedNativeFootprint }
 export interface GeneralImageNativeBaseSelection {
   readonly request: GeneralImageNativeAdjustmentBaseRequest;
   readonly pixels: GeneralImagePixels; readonly footprint: GeneralImageAsset | null;
   readonly candidatePixelDigest: string; readonly candidatePngDigest: string;
   readonly isCurrent: () => boolean;
 }
-const contextKey = (context: GeneralImageWorkingContext) => JSON.stringify({ taskId: context.taskId, intentEpoch: context.intentEpoch, goal: context.goal, userDirections: context.userDirections, requirements: context.requirements.map(({ id, text, proof }) => ({ id, text, ...(proof ? { proof } : {}) })), serviceContextDigest: context.serviceContextDigest });
-async function pixelDigest(pixels: GeneralImagePixels): Promise<string | null> {
-  const bytes = decodeGeneralImagePixels(pixels); if (!bytes) return null;
-  try { return await sha256Bytes(bytes); } finally { bytes.fill(0); }
-}
-async function scopeFor(context: GeneralImageWorkingContext): Promise<GeneralImageWorkingScope | null> {
-  const sourceSha256 = await pixelDigest(context.source); const protectionMaskSha256 = context.mask ? await pixelDigest(context.mask) : null;
-  return sourceSha256 && (!context.mask || protectionMaskSha256) ? { taskId: context.taskId, intentEpoch: context.intentEpoch, width: context.source.width, height: context.source.height, goal: context.goal, userDirections: context.userDirections, requirements: context.requirements, sourceSha256, protectionMaskSha256, serviceContextDigest: context.serviceContextDigest } : null;
-}
-const sameIds = (left: readonly string[], right: readonly string[]) => left.length === right.length && left.every(id => right.includes(id));
-
 /** Only live worker output and actual critic acceptance can supply CURRENT; view/history metadata cannot recreate these entries. */
 export class GeneralImageWorkingInputs {
   private readonly records = new Map<string, RecordEntry>();
   private selectionRevision = 0;
-  reset(): void { this.records.clear(); this.selectionRevision += 1; }
+  private repairCandidateId: string | null = null;
+  private repairSelectionRevision = 0;
+  reset(): void { this.records.clear(); this.selectionRevision += 1; this.selectRepair(null); }
   selectionChanged(): void { this.selectionRevision += 1; }
-  fence(candidateId: string): void { const record = this.records.get(candidateId); if (record) record.accepted = null; }
-  forget(candidateId: string): void { this.records.delete(candidateId); }
+  fence(candidateId: string): void { const record = this.records.get(candidateId); if (record) { record.accepted = null; record.repair = null; } if (this.repairCandidateId === candidateId) this.selectRepair(null); }
+  forget(candidateId: string): void { this.records.delete(candidateId); if (this.repairCandidateId === candidateId) this.selectRepair(null); }
   available(candidate: GeneralImageCandidate | null, context: GeneralImageWorkingContext): boolean {
     if (!candidate || candidate.composition || candidate.nativeAdjustmentStep || candidate.hardChecks !== 'passed' || candidate.review !== 'accepted' || candidate.reviewRevision !== context.intentEpoch) return false;
     const record = this.records.get(candidate.id);
@@ -56,13 +49,38 @@ export class GeneralImageWorkingInputs {
       if (mask !== undefined && (output.effectiveMaskSha256 === null ? held.kind === 'original-permission' : mask !== null && await pixelDigest(mask) === output.effectiveMaskSha256)) footprint = held;
       if (!isCurrent() || !held.isCurrent()) return false;
     }
-    this.records.set(candidate.id, { pixels: candidate.pixels, output, context: contextKey(context), accepted: null, ...(footprint ? { footprint } : {}) }); return true;
+    this.records.set(candidate.id, { pixels: candidate.pixels, output, context: contextKey(context), accepted: null, repair: null, ...(footprint ? { footprint } : {}) }); return true;
   }
   reviewBinding(candidate: GeneralImageCandidate, context: GeneralImageWorkingContext): GeneralImageModelRequest['workingReview'] | undefined {
     const record = this.records.get(candidate.id);
     return record && record.pixels === candidate.pixels && record.context === contextKey(context) ? { outputId: record.output.outputId, scopeDigest: record.output.scopeDigest, candidate: candidate.pixels } : undefined;
   }
+  beginRepairReview(request: GeneralImageModelRequest): void {
+    if (request.role !== 'critic' || !request.workingReview) return;
+    for (const [id, record] of this.records) if (record.output.outputId === request.workingReview.outputId) {
+      record.repair = null;
+      if (this.repairCandidateId === id) this.selectRepair(null);
+    }
+  }
+  selectRepair(candidateId: string | null): void { this.repairCandidateId = candidateId; this.repairSelectionRevision += 1; }
+  repairAvailable(candidate: GeneralImageCandidate | null, context: GeneralImageWorkingContext): boolean {
+    if (!candidate || candidate.id !== this.repairCandidateId || candidate.composition || candidate.nativeAdjustmentStep || candidate.hardChecks !== 'passed' || candidate.review !== 'revise' || candidate.reviewRevision !== context.intentEpoch || !context.serviceContextDigest) return false;
+    const record = this.records.get(candidate.id);
+    return !!record?.repair && record.pixels === candidate.pixels && record.context === contextKey(context) && record.footprint?.isCurrent() === true && fitsGeneralImageRepairInput(context, record.output);
+  }
+  repairPlanning(candidate: GeneralImageCandidate | null, context: GeneralImageWorkingContext): GeneralImageRepairInputPlanningContext | undefined {
+    if (!this.repairAvailable(candidate, context)) return undefined;
+    const review = this.records.get(candidate!.id)!.repair!;
+    return Object.freeze({ version: GENERAL_IMAGE_REPAIR_INPUT_SCHEMA, sourceAssetId: GENERAL_IMAGE_REPAIR_ASSET_ID, verdict: 'revise', summary: review.summary, issues: review.issues });
+  }
+  async activateRepair(candidate: GeneralImageCandidate, context: GeneralImageWorkingContext, worker: GeneralImageWorkerPort, signal: AbortSignal, isCurrent: () => boolean, now: () => number): Promise<GeneralImageRepairSelection | null> {
+    const record = this.records.get(candidate.id); const review = record?.repair; const revision = this.repairSelectionRevision;
+    const current = () => isCurrent() && revision === this.repairSelectionRevision && this.records.get(candidate.id) === record && record?.repair === review && this.repairAvailable(candidate, context);
+    if (!record || !review || !current()) return null;
+    return activateGeneralImageRepairSelection({ origin: record, review, context, selectionRevision: revision, worker, signal, isCurrent: current, now });
+  }
   observeReview(request: GeneralImageModelRequest, result: GeneralImageModelTurnResult): void {
+    if (request.role === 'critic' && request.workingReview) for (const record of this.records.values()) if (record.output.outputId === request.workingReview.outputId) record.repair = generalImageRepairReviewFor(request, result, record);
     if (request.role !== 'critic' || !request.workingReview || result.proposal.kind !== 'critique' || result.proposal.verdict !== 'accept') return;
    
     const accepted = parseGeneralImageWorkingAcceptedReview(result.workingAcceptedReview);
@@ -100,19 +118,4 @@ export class GeneralImageWorkingInputs {
     if (activationScopeDigest !== scopeDigest || !current() || activation.taskId !== request.taskId || activation.intentEpoch !== request.intentEpoch || activation.outputId !== request.outputId || activation.acceptedReviewId !== request.acceptedReviewId || activation.selectionRevision !== revision || activation.scopeDigest !== scopeDigest || activation.sourceSha256 !== scope.sourceSha256 || activation.protectionMaskSha256 !== scope.protectionMaskSha256 || activation.serviceContextDigest !== context.serviceContextDigest || activation.candidatePixelDigest !== record.output.candidatePixelDigest || activation.width !== candidate.pixels.width || activation.height !== candidate.pixels.height || activation.expiresAt <= now()) return null;
     return { activationId: activation.activationId, selectionRevision: revision, scopeDigest, pixels: candidate.pixels };
   }
-}
-
-/** The browser checks CURRENT preservation and ORIGINAL permission independently before admitting a returned candidate. */
-export function preservesGeneralImageWorkingInput(original: GeneralImagePixels, working: GeneralImagePixels, output: GeneralImagePixels, originalMask: GeneralImageAsset | null, editMask: GeneralImageAsset | null = originalMask): boolean {
-  if (original.width !== working.width || original.height !== working.height || original.width !== output.width || original.height !== output.height) return false;
-  const before = decodeGeneralImagePixels(original), current = decodeGeneralImagePixels(working), after = decodeGeneralImagePixels(output);
-  const permission = originalMask ? decodeGeneralImagePixels(originalMask) : null; const edit = editMask ? decodeGeneralImagePixels(editMask) : null;
-  try {
-    if (!before || !current || !after || originalMask && (!permission || originalMask.width !== original.width || originalMask.height !== original.height) || editMask && (!edit || editMask.width !== original.width || editMask.height !== original.height)) return false;
-    for (let index = 0; index < before.length; index += 4) {
-      if (current[index + 3] !== before[index + 3] || after[index + 3] !== before[index + 3]) return false;
-      for (let channel = 0; channel < 4; channel += 1) if ((edit && edit[index + 3] === 0 && after[index + channel] !== current[index + channel]) || (permission && permission[index + 3] === 0 && after[index + channel] !== before[index + channel])) return false;
-    }
-    return true;
-  } finally { before?.fill(0); current?.fill(0); after?.fill(0); permission?.fill(0); edit?.fill(0); }
 }
