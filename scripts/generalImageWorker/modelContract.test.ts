@@ -382,3 +382,107 @@ describe('native adjustment continuation planner boundary', () => {
     expect(proposalSchemas(prepareGeneralImageModelContract({ ...nativeRequest, nativeAdjustmentStep: undefined, previews }).schema).some(isNativeSchema)).toBe(false);
   });
 });
+
+const repairHint = { version: 'general-image-repair-input-v1' as const, sourceAssetId: 'REPAIR' as const, verdict: 'revise' as const, summary: 'The old logo remains in the dark recess.', issues: ['Remove the visible old lettering without changing the trim.'] };
+const repairPreview = { assetId: 'REPAIR', role: 'candidate' as const, width: 1, height: 1, dataUrl: 'data:image/png;base64,cmVwYWly' };
+const repairRequest: GeneralImageModelRequest = { ...request, repairInput: repairHint, shareEvidence: true, imageServicesAllowed: true, imageService: { provider: 'service', model: 'image', maxCostMicrosPerCall: 10, executionRevision: 'fixed' }, maxImageCostMicros: 10, previews: [repairPreview] };
+const repairProposal = { proposal: { kind: 'image-edit', prompt: 'Correct the old lettering while preserving the trim.', sourceAssetId: 'REPAIR', maskAssetId: null, explanation: 'Address the actual review issue.', targetRegionId: null, requirementIds: ['req-1'] } };
+function isRepairSchema(value: unknown): boolean {
+  return isRecord(value) && isRecord(value.properties) && isRecord(value.properties.sourceAssetId) && Array.isArray(value.properties.sourceAssetId.enum) && value.properties.sourceAssetId.enum[0] === 'REPAIR';
+}
+
+describe('reviewed REPAIR planner input', () => {
+  it('projects exact reviewed failure context without claiming acceptance or widening the original objective', () => {
+    const contract = prepareGeneralImageModelContract(repairRequest);
+    const metadata = JSON.parse(contract.metadata);
+    expect(metadata.repairInput).toEqual({ ...repairHint, meaning: 'host-selected reviewed unsuccessful candidate', accepted: false, incumbent: false, usesOriginalTaskMask: true, footprint: 'actual parent support intersected with original task permission', originalAlphaPreserved: true });
+    expect(metadata.goal).toBe(request.goal); expect(metadata.requirements).toEqual(request.requirements); expect(metadata.userDirections).toEqual(request.userDirections);
+    expect(contract.previews).toHaveLength(1); expect(JSON.parse(contract.previews[0]!.metadata)).toMatchObject({ assetId: 'REPAIR', role: 'candidate' });
+    expect(contract.instructions).toContain('not an accepted result, CURRENT or the incumbent');
+    expect(contract.instructions).toContain('null does not widen that footprint');
+    expect(contract.instructions).toContain('Each result needs fresh independent review and explicit Keep');
+    expect(validateGeneralImageModelProposal(repairProposal, repairRequest)).toMatchObject({ kind: 'image-edit', sourceAssetId: 'REPAIR', requirementIds: ['req-1'] });
+    const variants = proposalSchemas(contract.schema).filter(isRepairSchema);
+    expect(variants).toHaveLength(1);
+    const variant = variants[0];
+    if (!isRecord(variant) || !isRecord(variant.properties)) throw new Error('A closed REPAIR schema is required.');
+    expect(variant.additionalProperties).toBe(false); expect(variant.properties.targetRegionId).toEqual({ type: 'null' });
+  });
+
+  it('leaves original-source and accepted CURRENT choices and a factual finish available', () => {
+    const both = { ...repairRequest, workingInput: { version: 'general-image-working-input-v1' as const, ready: true } };
+    for (const sourceAssetId of ['source', 'CURRENT', 'REPAIR']) expect(validateGeneralImageModelProposal({ proposal: { ...repairProposal.proposal, sourceAssetId } }, both)).toMatchObject({ kind: 'image-edit', sourceAssetId });
+    for (const outcome of ['partial', 'unsupported']) expect(validateGeneralImageModelProposal({ proposal: { kind: 'finish', outcome, summary: 'No safe further progress is available.', unmet: ['The lettering remains.'] } }, both)).toMatchObject({ kind: 'finish', outcome });
+    const enabled = proposalSchemas(prepareGeneralImageModelContract(both).schema);
+    const previous = proposalSchemas(prepareGeneralImageModelContract({ ...both, repairInput: undefined, previews: [] }).schema);
+    const isInspect = (value: unknown) => isRecord(value) && isRecord(value.properties) && isRecord(value.properties.kind) && Array.isArray(value.properties.kind.enum) && value.properties.kind.enum[0] === 'inspect';
+    expect(enabled.filter(value => !isRepairSchema(value) && !isInspect(value))).toEqual(previous.filter(value => !isInspect(value)));
+  });
+
+  it('requires actual context, full matching preview, consent, remaining image allowance and ordinary one-off scope', () => {
+    const changes: readonly Partial<GeneralImageModelRequest>[] = [
+      { repairInput: undefined }, { repairInput: { ...repairHint, summary: '' } }, { repairInput: { ...repairHint, issues: ['x'.repeat(2001)] } },
+      { previews: [] }, { previews: [{ ...repairPreview, role: 'source' }] }, { previews: [repairPreview, { ...repairPreview }] },
+      { previews: [{ ...repairPreview, crop: { x: 0, y: 0, width: 1, height: 1, sourceWidth: 1, sourceHeight: 1 } }] },
+      { previews: [{ ...repairPreview, width: 2 }] }, { previews: [{ ...repairPreview, dataUrl: 'https://unreviewed.invalid/image.png' }] },
+      { shareEvidence: false }, { imageServicesAllowed: false }, { imageService: undefined }, { maxImageCostMicros: 9 },
+      { assets: [...request.assets, { id: 'reference', name: 'reference', role: 'reference', width: 1, height: 1 }] },
+      { cohortBinding: { cohortId: 'cohort', itemId: 'item', candidatePixelDigest: 'a'.repeat(64) } },
+    ];
+    for (const change of changes) {
+      const unavailable = { ...repairRequest, ...change };
+      const contract = prepareGeneralImageModelContract(unavailable);
+      expect(proposalSchemas(contract.schema).some(isRepairSchema)).toBe(false);
+      expect(JSON.parse(contract.metadata)).not.toHaveProperty('repairInput');
+      expect(JSON.parse(contract.metadata).inspectionAssetIds).not.toContain('REPAIR');
+      expect(contract.previews).toEqual([]);
+      expect(() => validateGeneralImageModelProposal(repairProposal, unavailable)).toThrow();
+    }
+  });
+
+  it('does not treat a loaded method or collection receipt as repair authority', async () => {
+    const { version } = await createGeneralImageSupportSetFixture();
+    const loaded = { ...repairRequest, loadedMethod: version };
+    expect(() => validateGeneralImageModelProposal(repairProposal, loaded)).toThrow();
+    expect(JSON.parse(prepareGeneralImageModelContract(loaded).metadata)).not.toHaveProperty('repairInput');
+    const collectionBinding = { collectionId: 'collection', manifestDigest: 'a'.repeat(64), admissionId: 'admission', executionEpoch: 1, memberId: 'member', attemptId: 'attempt', candidatePixelDigest: 'b'.repeat(64) };
+    const collection = { ...repairRequest, collectionBinding };
+    expect(() => validateGeneralImageModelProposal(repairProposal, collection)).toThrow();
+    expect(proposalSchemas(prepareGeneralImageModelContract(collection).schema).some(isRepairSchema)).toBe(false);
+  });
+
+  it('uses only the original task mask and forbids original-source region and model-created proof fields', () => {
+    const masked = { ...repairRequest, assets: [...request.assets, { id: 'original-mask', name: 'mask', role: 'mask' as const, width: 1, height: 1 }] };
+    expect(validateGeneralImageModelProposal({ proposal: { ...repairProposal.proposal, maskAssetId: 'original-mask' } }, masked)).toMatchObject({ maskAssetId: 'original-mask' });
+    for (const maskAssetId of [null, 'invented-mask']) expect(() => validateGeneralImageModelProposal({ proposal: { ...repairProposal.proposal, maskAssetId } }, masked)).toThrow();
+    for (const change of [{ targetRegionId: 'original-sam' }, { candidateId: 'invented-candidate' }, { activationId: 'invented-proof' }]) expect(() => validateGeneralImageModelProposal({ proposal: { ...repairProposal.proposal, ...change } }, repairRequest)).toThrow();
+    const poisoned = { ...repairRequest, repairInput: { ...repairHint, outputId: 'private-output', reviewId: 'private-review', scopeDigest: 'private-scope' } };
+    const hidden = prepareGeneralImageModelContract(poisoned);
+    expect(hidden.metadata).not.toContain('private-'); expect(JSON.parse(hidden.metadata)).not.toHaveProperty('repairInput'); expect(hidden.previews).toEqual([]);
+    expect(() => validateGeneralImageModelProposal(repairProposal, poisoned)).toThrow();
+  });
+
+  it('keeps the reviewed candidate inspector inside the same eligible alias and existing inspection allowance', () => {
+    const inspect = { proposal: { kind: 'inspect', views: [{ assetId: 'REPAIR', rect: { x: 0, y: 0, width: 1, height: 1 } }] } };
+    expect(JSON.parse(prepareGeneralImageModelContract(repairRequest).metadata).inspectionAssetIds).toContain('REPAIR');
+    expect(validateGeneralImageModelProposal(inspect, repairRequest)).toMatchObject({ kind: 'inspect' });
+    for (const unavailable of [{ ...repairRequest, repairInput: undefined }, { ...repairRequest, remainingInspections: 0 }]) expect(() => validateGeneralImageModelProposal(inspect, unavailable)).toThrow();
+    expect(() => validateGeneralImageModelProposal({ proposal: { kind: 'inspect', views: [{ assetId: 'invented-candidate', rect: { x: 0, y: 0, width: 1, height: 1 } }] } }, repairRequest)).toThrow();
+  });
+
+  it('accepts the real bounded full-frame preview dimensions for large sources', () => {
+    const large = { ...repairRequest, assets: [{ ...request.assets[0]!, width: 2000, height: 1000 }], previews: [{ ...repairPreview, width: 512, height: 256 }] };
+    expect(validateGeneralImageModelProposal(repairProposal, large)).toMatchObject({ sourceAssetId: 'REPAIR' });
+  });
+
+  it('withholds prior failed preview, hint and review protocol from independent critic requests', () => {
+    const contract = prepareGeneralImageModelContract({ ...repairRequest, role: 'critic', repairReviewVersion: 'general-image-repair-input-v1' });
+    const metadata = JSON.parse(contract.metadata);
+    expect(metadata).not.toHaveProperty('repairInput'); expect(metadata).not.toHaveProperty('repairReviewVersion');
+    expect(metadata.requirements).toEqual([{ id: 'req-1', text: 'Replace the old logo.' }]);
+    expect(contract.metadata).not.toContain(repairHint.summary); expect(contract.metadata).not.toContain(repairHint.issues[0]);
+    expect(contract.previews).toEqual([]); expect(metadata.inspectionAssetIds).not.toContain('REPAIR');
+    expect(proposalSchemas(contract.schema).some(isRepairSchema)).toBe(false);
+    expect(() => validateGeneralImageModelProposal(repairProposal, { ...repairRequest, role: 'critic' })).toThrow();
+  });
+});
