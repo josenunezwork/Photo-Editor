@@ -19,6 +19,11 @@ describe('model routing wire contracts', () => {
     expect(parseGeneralImageRouting({ route: 'repair', reason: { toString: null } })).toBeNull();
     expect(parseGeneralImageRouting({ route: 'repair', reason: 'execution-failure', model: 'other' })).toBeNull();
   });
+  it('admits direct generative review only on the existing expert critic route', () => {
+    expect(parseGeneralImageRouting({ route: 'expert-critic', reason: 'generative-review' })).toEqual({ route: 'expert-critic', reason: 'generative-review' });
+    for (const route of ['routine', 'repair', 'critic']) expect(parseGeneralImageRouting({ route, reason: 'generative-review' })).toBeNull();
+    expect(parseGeneralImageRouting({ route: 'expert-critic', reason: 'generative-review', model: 'model-choice' })).toBeNull();
+  });
   it('requires a bounded, complete fixed policy', () => {
     expect(parseGeneralImageModelRoutingPolicy(policy)).toEqual(policy);
     expect(parseGeneralImageModelRoutingPolicy({ ...policy, maxConcurrentModelCalls: 9 })).toBeNull();
