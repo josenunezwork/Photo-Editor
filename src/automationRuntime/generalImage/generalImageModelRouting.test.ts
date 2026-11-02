@@ -62,6 +62,28 @@ describe('model routing and reservations', () => {
     controller.dispose();
   });
 
+  it('advertises the tighter repair subquota and refuses exhaustion without switching to routine', async () => {
+    const { worker, controller } = fixture();
+    vi.mocked(worker.status).mockResolvedValue({ ...status, modelRouting: { ...status.modelRouting, maxRepairCallsPerTask: 2 } });
+    enqueue(worker, edit, { kind: 'image-edit', prompt: 'Unavailable', sourceAssetId: 'source', maskAssetId: null, explanation: 'Retry' });
+    vi.mocked(worker.experiment).mockResolvedValue({ kind: 'refused', diagnostic: { stage: 'execute', code: 'program-error', exceptionClass: 'ValueError', programLine: 1 } });
+    await controller.start(input);
+    expect(vi.mocked(worker.propose).mock.calls.map(([request]) => request.remainingModelCalls)).toEqual([2, 1]);
+    expect(routes(worker).map(route => route.route)).toEqual(['repair', 'repair']); expect(controller.getSnapshot().summary).toBe(MODEL_COPY.repairLimit);
+    controller.dispose();
+  });
+
+  it('caps repair planning by global calls already consumed by independent criticism', async () => {
+    const { worker, controller } = fixture();
+    vi.mocked(worker.status).mockResolvedValue({ ...status, modelRouting: { ...status.modelRouting, maxRepairCallsPerTask: 24 } });
+    enqueue(worker, { kind: 'plan', requirements: ['Improve appearance'], summary: 'One visual requirement' }, edit,
+      { kind: 'critique', verdict: 'revise', summary: 'Needs work', issues: ['Edge'], metRequirementIds: [], unmetRequirementIds: ['req-1'] }, finish);
+    vi.mocked(worker.experiment).mockResolvedValue({ kind: 'candidate', pixels: pixel(30), report: { summary: 'First', measurements: {} } });
+    await controller.start(input);
+    expect(vi.mocked(worker.propose).mock.calls.filter(([request]) => request.role === 'planner').map(([request]) => request.remainingModelCalls)).toEqual([24, 23, 21]);
+    controller.dispose();
+  });
+
   it('charges a malformed repair response and its correction to the same repair quota', async () => {
     const { worker, controller } = fixture();
     enqueue(worker, edit, { kind: 'critique', verdict: 'revise', summary: 'Needs work.', issues: [] });
@@ -70,6 +92,7 @@ describe('model routing and reservations', () => {
     vi.mocked(worker.experiment).mockResolvedValue({ kind: 'candidate', pixels: pixel(30), report: { summary: 'First.', measurements: {} } });
     await controller.start(input);
     expect(routes(worker).map(route => route.route)).toEqual(['repair', 'critic', 'repair', 'repair']);
+    expect(vi.mocked(worker.propose).mock.calls.filter(([request]) => request.role === 'planner').map(([request]) => request.remainingModelCalls)).toEqual([8, 7, 6]);
     expect(controller.getSnapshot()).toMatchObject({ modelCalls: 4, modelCostMicros: 4000 });
     expect(controller.getSnapshot().modelReceipts).toHaveLength(4);
     controller.dispose();

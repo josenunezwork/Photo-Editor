@@ -339,6 +339,7 @@ export function createGeneralImageTaskController(
     taskImageCeilings, taskImageCalls, callLimit: GENERAL_IMAGE_LIMITS.maxExperiments,
   });
   const imageServiceCapacity = () => serviceAvailability() === 'available';
+  const remainingPlannerCalls = (repair: boolean) => Math.max(0, Math.min(GENERAL_IMAGE_LIMITS.maxModelCalls - view.modelCalls, repair ? (status?.modelRouting.maxRepairCallsPerTask ?? 0) - repairModelCalls : GENERAL_IMAGE_LIMITS.maxModelCalls));
   const hasWorkCapacity = () => view.experiments < GENERAL_IMAGE_LIMITS.maxExperiments || imageServiceCapacity();
   const currentIncumbent = () => {
     if (view.incumbentCandidateId === null || pendingDirection !== null) return null;
@@ -724,7 +725,7 @@ export function createGeneralImageTaskController(
         if (!(error instanceof GeneralImageModelTurnError) || !isRepairableGeneralImageModelTurnFailure(error.reason) || repairs >= GENERAL_IMAGE_LIMITS.maxModelRepairsPerTurn || !live(run) || current.intentEpoch !== view.intentRevision) throw error;
         repairs += 1;
         const repair = `Return one valid ${current.role} proposal using the required response shape.`;
-        current = { ...current, feedback: `${current.feedback.slice(0, MAX_MODEL_FEEDBACK_CHARACTERS - repair.length - 1)}\n${repair}`.trim() };
+        current = { ...current, ...(current.role === 'planner' ? { remainingModelCalls: remainingPlannerCalls(current.routing.route === 'repair') } : {}), feedback: `${current.feedback.slice(0, MAX_MODEL_FEEDBACK_CHARACTERS - repair.length - 1)}\n${repair}`.trim() };
         journal('failure', `The model response was incomplete or malformed (${error.reason}); one repair was requested.`);
       } finally { endRequest(active); }
     }
@@ -801,7 +802,7 @@ export function createGeneralImageTaskController(
       maxImageCostMicros: input.maxImageCostMicros,
       shareEvidence: input.sharePreviews,
       remainingInspections: GENERAL_IMAGE_LIMITS.maxInspections - view.inspections,
-      remainingModelCalls: GENERAL_IMAGE_LIMITS.maxModelCalls - view.modelCalls,
+      remainingModelCalls: remainingPlannerCalls(routingReason !== 'routine'),
       remainingRegionOperations: worker.region === undefined ? 0 : Math.max(0, GENERAL_IMAGE_REGION_LIMITS.maxRegionOperations - regionState.operations),
       remainingMethodCreations: methods.remainingCreations(),
       observations: plannerObservations(),
