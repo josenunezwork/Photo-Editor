@@ -88,6 +88,7 @@ organize related records and do not determine implementation status.
 | [`gia-collection-review-sheet.md`](gia-collection-review-sheet.md) | Bounded retained before/after previews for paged collection review |
 | [`gia-prepared-reference-methods.md`](gia-prepared-reference-methods.md) | Closed V4 Python methods combining fresh source SAM support with one exact reference |
 | [`gia-current-candidate-image-input.md`](gia-current-candidate-image-input.md) | One-off image-service CURRENT input with private output, accepted review and current-selection proof |
+| [`gia-native-adjustment-continuation.md`](gia-native-adjustment-continuation.md) | Closed one-to-four editable adjustments over ORIGINAL or an attested accepted CURRENT base |
 | [`gia-multi-object-support-methods.md`](gia-multi-object-support-methods.md) | Immutable V5 source-only support sets with complete named censuses and fixed operation/resource accounting |
 | [`gia-source-comparison-review.md`](gia-source-comparison-review.md) | Provider-private source and candidate comparisons before canonical critique admission |
 | [`gia-planner-semantic-inventory.md`](gia-planner-semantic-inventory.md) | Goal-relative source inventory and reusable mask-failure guidance without extra calls |

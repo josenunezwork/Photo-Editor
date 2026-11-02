@@ -243,3 +243,42 @@ protection, ordered groups/query/matches, model/checkpoint, method, registry and
 recipe target must match; raw/effective masks are rechecked. Normal attempt,
 execution, model/image budgets, deadline and Stop still bound every reuse. New
 sources/tasks compute fresh support and persisted records remain capability-inert.
+
+
+## Bounded native adjustment continuation — implementation pending
+
+The owner-approved [native continuation contract](../../.codex/gia-native-adjustment-continuation.md)
+adds one closed step: ORIGINAL or accepted CURRENT base plus one to four ordered
+existing masked brightness-contrast, blur, hue-saturation or Color Balance
+adjustments. ORIGINAL uses real source-bound regions. CURRENT forbids region IDs;
+all adjustments share the exact actual parent edit footprint intersected with
+original permission. This is an explicit native-base provenance extension, not
+universal editor command, PSD, method, cohort, collection or file authority.
+
+A separately advertised V13 native-continuation capability and purpose-bound local
+attestation verify Node's actual output/accepted-review eligibility, exact current
+pixels and registered footprint digest, source/protection/scope and host selection.
+The host checks its actual current incumbent and retains the exact immutable live
+footprint under existing 12-region/50-MiB accounting. No diff-derived support,
+rectangle, stale SAM handle, fabricated region or copied mask history supplies it.
+This attestation is independent of image-service activation: accepted Python output
+can continue natively with image services disabled and null service context.
+
+A new private direct-footprint canvas seam stages actual editable layers. ORIGINAL
+appends adjustments to the native document; CURRENT imports the exact parent raster
+as a new base, hides/retains original roots and adds the ordered masked adjustments.
+Existing two-stage/192-MiB and document/history limits remain unchanged. The actual
+staged document must preserve ORIGINAL outside the union of ORIGINAL operation
+footprints, CURRENT outside its shared footprint, ORIGINAL outside original
+permission and original alpha; a separately patched preview cannot prove
+an editable result. CURRENT no-op checks compare against CURRENT. Each adjustment
+consumes one existing local-work slot, preflighted and conservatively charged at
+dispatch, with no additional image/SAM call or enlarged step allowance.
+
+One candidate receives independent review of all current requirements and prior
+obligations, without inheriting prior verdicts. One checked Keep publishes one
+reversible resource command; Undo/Redo retains/restores original roots and their
+visibility. Stop/currentness and resource cleanup remain mandatory. A native final
+is not eligible for CURRENT image-service input in this first slice. This limited
+primitive supports the owner's composable-tool direction; wider chains, runtime
+qualification and actual visual/editability evidence remain separate future work.
