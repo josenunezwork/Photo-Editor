@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useState } from 'react';
+import { createGeneralImageSupportSetFixture } from '@/test/generalImageSupportSetFixture';
 import type { GeneralImageMethodPreparedReferenceSummary } from '@/lib/automation/generalImage/methodRegionPreparationTypes';
 import type { GeneralImageMethodQualification } from '@/lib/automation/generalImage/methodQualification';
 import type { GeneralImageMethodVersion, GeneralImageMethodView } from '@/lib/automation/generalImage/methodTypes';
@@ -203,6 +204,35 @@ describe('GeneralImageMethods', () => {
     expect(screen.getByText(COPY.unqualifiedExample)).toBeTruthy();
     expect(screen.queryByText(COPY.recordedReviewWithoutSupport('human'))).toBeNull();
     expect((screen.getByRole('button', { name: COPY.save }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('uses the existing V5 method review and explicit save surface with the actual third capability', async () => {
+    const fixture = await createGeneralImageSupportSetFixture();
+    const methodView = { ...summary, methodId: fixture.version.methodId, contentDigest: fixture.version.contentDigest, name: fixture.version.definition.name, qualification: fixture.qualification };
+    const task: GeneralImageTaskController = { ...controller, exportMethod: vi.fn(async () => fixture.version), inspectMethod: () => fixture.version, methodEvidence: () => fixture.evidence, getSnapshot: () => ({ ...controller.getSnapshot(), methods: [methodView] }) };
+    const props = { retrievalContext: { goal: 'Edit groups', referenceCount: 0, methodSupportSet: fixture.capability }, projectId: 'project-1', projects, onProjectChange: vi.fn(), starting: false, selectionMode: 'manual' as const, onSelectionModeChange: vi.fn(), admitted: [], assignmentProjectId: 'project-1', assignmentFence: fence, started: true, controller: task, methods: [methodView], selected: [], onSelectedChange: vi.fn() };
+    const view = render(<GeneralImageMethods {...props} />);
+    expect(store.saveProjectMethod).not.toHaveBeenCalled();
+    expect(screen.getByText(COPY.humanExample)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: COPY.save }));
+    await waitFor(() => expect(store.saveProjectMethod).toHaveBeenCalledWith('project-1', fence, fixture.version, expect.any(Function), fixture.evidence, undefined, fixture.capability));
+    const authorized = store.saveProjectMethod.mock.calls[0]![3]; expect(authorized()).toBe(true);
+    view.rerender(<GeneralImageMethods {...props} retrievalContext={{ ...props.retrievalContext, methodSupportSet: { ...fixture.capability, ready: false } }} />);
+    expect(authorized()).toBe(false);
+    expect(screen.getByText(COPY.recordedSupportSetReviewWithoutSupport('human'))).toBeTruthy();
+    expect((screen.getByRole('button', { name: COPY.save }) as HTMLButtonElement).disabled).toBe(true);
+    view.rerender(<GeneralImageMethods {...props} started={false} methods={[]} controller={null} />);
+    fireEvent.click(screen.getByRole('button', { name: COPY.load }));
+    await waitFor(() => expect(store.listProjectMethods).toHaveBeenCalledWith('project-1', undefined, fixture.capability));
+  });
+
+  it('keeps unsupported V5 grouped-method history inspectable without selection or saving', async () => {
+    const fixture = await createGeneralImageSupportSetFixture();
+    store.listProjectMethods.mockResolvedValue({ status: 'ready', methods: [], evidence: [], fence, readOnlyHistory: [{ version: fixture.version, evidence: fixture.evidence, reason: 'requires-support-set-support' }] });
+    render(<GeneralImageMethods projectId="project-1" projects={projects} onProjectChange={vi.fn()} starting={false} selectionMode="manual" onSelectionModeChange={vi.fn()} admitted={[]} assignmentProjectId={null} assignmentFence={null} started={false} controller={null} methods={[]} selected={[]} onSelectedChange={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: COPY.load }));
+    expect(await screen.findByText(COPY.supportSetSupportRequired)).toBeTruthy();
+    expect(screen.queryByRole('checkbox')).toBeNull(); expect(screen.queryByRole('button', { name: COPY.save })).toBeNull();
   });
 
   it('saves only a tested method using the fence captured for the assignment', async () => {

@@ -1,9 +1,22 @@
+import { countNoun } from '@/lib/shell/copyFormat';
+
 export const GENERAL_IMAGE_METHOD_LOCALIZATION_COPY = {
   title: 'Target Localization',
   meaning: 'This method finds its target again on each original photo. A target from one photo is never carried to another.',
   preparedReference: 'This method uses one required reference for its Python edit and independent model review. SAM locates the target on the source photo only; it does not segment the reference.',
   canonicalReference: 'An ordinary task prepares the reference as a canonical PNG from its admitted pixels. Its original file may use another supported format. Collections require their fixed original PNG.',
   referenceReview: 'A different reference needs fresh reviewed evidence for this method. Stored target or review history does not supply a current preparation.',
+  supportSet: 'This source-only method locates every named group before editing. Each group needs a complete census; an incomplete group stops preparation.',
+  group: (name: string) => `Group “${name}”`,
+  supportTarget: { inside: 'Edits inside the combined group support', outside: 'Edits outside the combined group support, within the permitted editing area' },
+  observed: 'Recorded Group Preparation',
+  observedMeaning: 'These counts describe a recorded preparation example. They do not locate groups on the current photo or qualify a new result.',
+  groupCensus: (name: string, count: number) => `“${name}”: complete returned census of ${countNoun(count, 'detected target')}`,
+  computed: 'This example computed fresh source support.',
+  reused: 'This example reused checked support within the same task. No new region operations were charged and no new masks were registered.',
+  accounting: (completed: number, charged: number, registered: number) => `Newly completed: ${countNoun(completed, 'operation')}. Charged: ${countNoun(charged, 'region operation')}. Registered: ${countNoun(registered, 'region')}.`,
+  originAccounting: (operations: number, regions: number) => `Original support computation: ${countNoun(operations, 'operation')} and ${countNoun(regions, 'region')}.`,
+  sourceDigest: 'Recorded source pixel digest', effectiveMaskDigest: 'Recorded effective-mask digest',
   query: 'Target description',
   matches: { 'exactly-one': 'Requires exactly one complete target', 'all-complete': 'Uses every complete target, up to four' },
   target: { inside: 'Edits inside the located target', outside: 'Edits outside the located target, within the permitted editing area' },

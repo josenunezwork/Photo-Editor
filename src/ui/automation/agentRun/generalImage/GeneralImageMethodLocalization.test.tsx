@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
+import { createGeneralImageSupportSetFixture } from '@/test/generalImageSupportSetFixture';
 import type { GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
 import { GeneralImageMethodLocalization } from './GeneralImageMethodLocalization';
 import { GENERAL_IMAGE_METHOD_LOCALIZATION_COPY as COPY } from './generalImageMethodLocalizationCopy';
@@ -28,6 +29,28 @@ describe('method localization intent', () => {
     expect(screen.getByText(COPY.matches['all-complete'])).toBeTruthy();
     expect(screen.getByText(COPY.target.outside)).toBeTruthy();
     expect(screen.queryByRole('img')).toBeNull();
+  });
+  it('shows each V5 recipe group and separately identifies complete recorded census metadata', async () => {
+    const fixture = await createGeneralImageSupportSetFixture([2, 2, 2]);
+    const view = render(<GeneralImageMethodLocalization method={fixture.version} observedPreparation={fixture.summary} />);
+    expect(screen.getByText(COPY.supportSet)).toBeTruthy();
+    expect(screen.getByText(COPY.supportTarget.outside)).toBeTruthy();
+    for (const group of fixture.summary.groups) {
+      expect(screen.getByText(COPY.group(group.name))).toBeTruthy();
+      expect(screen.getByText(COPY.groupCensus(group.name, group.returnedCount))).toBeTruthy();
+    }
+    expect(screen.getByText(COPY.observedMeaning)).toBeTruthy();
+    expect(screen.getByText(COPY.accounting(8, 8, 11))).toBeTruthy();
+    expect(screen.queryByRole('img')).toBeNull();
+    const reused = { ...fixture.summary, supportOrigin: 'same-task-reuse' as const, completedOperations: 0, chargedRegionOperations: 0, registeredRegions: 0 };
+    view.rerender(<GeneralImageMethodLocalization method={fixture.version} observedPreparation={reused} />);
+    expect(screen.getByText(COPY.reused)).toBeTruthy();
+    expect(screen.getByText(COPY.accounting(0, 0, 0))).toBeTruthy();
+    expect(screen.getByText(COPY.originAccounting(8, 11))).toBeTruthy();
+    view.rerender(<GeneralImageMethodLocalization method={fixture.version} observedPreparation={{ ...fixture.summary, methodContentDigest: '0'.repeat(64) }} />);
+    expect(screen.queryByRole('region', { name: COPY.observed })).toBeNull();
+    view.rerender(<GeneralImageMethodLocalization method={fixture.version} />);
+    expect(screen.queryByRole('region', { name: COPY.observed })).toBeNull();
   });
   it('adds no localization claim to a historical method', () => {
     render(<GeneralImageMethodLocalization method={{ definition: { schema: 'general-image-method-v1' } } as unknown as GeneralImageMethodVersion} />);

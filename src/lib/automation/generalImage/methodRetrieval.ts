@@ -1,11 +1,13 @@
 import { inspectGeneralImageMethodCompatibility } from './methodCompatibility';
 import type { GeneralImageMethodRegionPreparationCapability, GeneralImageMethodPreparedReferenceCapability } from './methodRegionPreparationTypes';
+import type { GeneralImageMethodSupportSetCapability } from './methodSupportSetPreparationTypes';
 import type { GeneralImageMethodVersion } from './methodTypes';
 
 export interface GeneralImageMethodRetrievalContext {
   readonly goal: string;
   readonly referenceCount?: number;
   readonly supportsRegions?: boolean;
+  readonly methodSupportSet?: GeneralImageMethodSupportSetCapability;
   readonly methodPreparedReference?: GeneralImageMethodPreparedReferenceCapability;
   readonly methodRegionPreparation?: GeneralImageMethodRegionPreparationCapability;
 }

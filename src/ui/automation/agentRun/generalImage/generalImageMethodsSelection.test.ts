@@ -1,3 +1,4 @@
+import { createGeneralImageSupportSetFixture } from '@/test/generalImageSupportSetFixture';
 import { describe, expect, it } from 'vitest';
 import type { GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
 import { latestProjectMethods } from './generalImageMethodsSelection';
@@ -53,6 +54,13 @@ describe('automatic project method selection', () => {
     const duplicate = method('a', 2, 'Lift shadows', 'a');
     const match = method('b', 1, 'Recolor truck');
     expect(latestProjectMethods([old, latest, duplicate, match], { goal: 'Recolor truck' })).toEqual([match, duplicate]);
+  });
+
+  it('includes a grouped V5 method only with its exact advertised source-support capability', async () => {
+    const fixture = await createGeneralImageSupportSetFixture();
+    expect(latestProjectMethods([fixture.version], { goal: 'Edit semantic groups', referenceCount: 0 })).toEqual([]);
+    expect(latestProjectMethods([fixture.version], { goal: 'Edit semantic groups', referenceCount: 0, supportsRegions: false, methodSupportSet: fixture.capability })).toEqual([fixture.version]);
+    expect(latestProjectMethods([fixture.version], { goal: 'Edit semantic groups', methodSupportSet: { ...fixture.capability, ready: false } })).toEqual([]);
   });
 
   it('preserves stable ID order when the caller has no task context', () => {

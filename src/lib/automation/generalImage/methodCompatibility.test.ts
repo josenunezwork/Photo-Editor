@@ -1,3 +1,4 @@
+import { createGeneralImageSupportSetFixture } from '@/test/generalImageSupportSetFixture';
 import { GENERAL_IMAGE_METHOD_PREPARED_REFERENCE_SCHEMA as REFERENCE_SCHEMA, GENERAL_IMAGE_METHOD_PREPARED_REFERENCE_REVISION as REFERENCE_REVISION, GENERAL_IMAGE_METHOD_REGION_PREPARATION_SCHEMA as PREPARATION_SCHEMA, GENERAL_IMAGE_METHOD_REGION_PREPARATION_REVISION as PREPARATION_REVISION } from './methodRegionPreparationTypes';
 import { describe, expect, it } from 'vitest';
 import { inspectGeneralImageMethodCompatibility } from './methodCompatibility';
@@ -64,6 +65,21 @@ describe('method structural compatibility diagnostics', () => {
       expect(inspectGeneralImageMethodCompatibility(referencePrepared, { ...context, methodPreparedReference: advertised }).checks).toContainEqual({ state: 'unavailable', reason });
       expect(hasKnownImageMethodStructuralIncompatibility(referencePrepared, { ...context, methodPreparedReference: advertised })).toBe(true);
     }
+  });
+
+  it('requires exact V5 support-set capability while preserving source-only grouping without a carried region', async () => {
+    const fixture = await createGeneralImageSupportSetFixture();
+    const context = { goal: '', referenceCount: 0, supportsRegions: false };
+    expect(inspectGeneralImageMethodCompatibility(fixture.version, context).checks).toContainEqual({ state: 'unavailable', reason: 'preparation-unknown' });
+    expect(inspectGeneralImageMethodCompatibility(fixture.version, { ...context, methodRegionPreparation: capability }).state).toBe('unavailable');
+    expect(inspectGeneralImageMethodCompatibility(fixture.version, { ...context, methodSupportSet: fixture.capability }).state).toBe('available');
+    expect(hasKnownImageMethodStructuralIncompatibility(fixture.version, { ...context, methodSupportSet: fixture.capability })).toBe(false);
+    for (const advertised of [
+      { ...fixture.capability, ready: false },
+      { ...fixture.capability, models: [{ ...fixture.capability.models[0]!, modelId: 'another' }] },
+      { ...fixture.capability, models: [{ ...fixture.capability.models[0]!, checkpointSha256: '4'.repeat(64) }] },
+      { ...fixture.capability, models: [{ ...fixture.capability.models[0]!, executionRevision: 'another' }] },
+    ]) expect(hasKnownImageMethodStructuralIncompatibility(fixture.version, { ...context, methodSupportSet: advertised })).toBe(true);
   });
 
   it('keeps the retrieval exclusion identical to diagnostic unavailability across known and unknown inputs', () => {

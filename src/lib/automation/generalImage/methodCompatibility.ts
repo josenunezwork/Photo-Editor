@@ -1,4 +1,5 @@
 import { matchesGeneralImageMethodRegionPreparationCapability, parseGeneralImageMethodRegionPreparationCapability, matchesGeneralImageMethodPreparedReferenceCapability, parseGeneralImageMethodPreparedReferenceCapability } from './methodRegionPreparationProtocol';
+import { matchesGeneralImageMethodSupportSetCapability, parseGeneralImageMethodSupportSetCapability } from './methodSupportSetPreparationProtocol';
 import type { GeneralImageMethodRetrievalContext } from './methodRetrieval';
 import type { GeneralImageMethodVersion } from './methodTypes';
 
@@ -26,12 +27,13 @@ export function inspectGeneralImageMethodCompatibility(method: GeneralImageMetho
   let target: GeneralImageMethodCompatibilityCheck;
   if (definition.regionPreparation) {
     const preparedReference = definition.schema === 'general-image-method-v4';
-    const advertised = preparedReference ? context?.methodPreparedReference : context?.methodRegionPreparation;
-    const capability = preparedReference ? parseGeneralImageMethodPreparedReferenceCapability(advertised) : parseGeneralImageMethodRegionPreparationCapability(advertised);
+    const supportSet = definition.schema === 'general-image-method-v5';
+    const advertised = supportSet ? context?.methodSupportSet : preparedReference ? context?.methodPreparedReference : context?.methodRegionPreparation;
+    const capability = supportSet ? parseGeneralImageMethodSupportSetCapability(advertised) : preparedReference ? parseGeneralImageMethodPreparedReferenceCapability(advertised) : parseGeneralImageMethodRegionPreparationCapability(advertised);
     const model = definition.regionPreparation.model;
     const entry = capability?.models.find(item => item.modelId === model.modelId);
-    target = advertised === undefined ? check(preparedReference ? 'unavailable' : 'unknown', 'preparation-unknown')
-      : (preparedReference ? matchesGeneralImageMethodPreparedReferenceCapability(definition, advertised) : matchesGeneralImageMethodRegionPreparationCapability(definition, advertised)) ? check('available', 'preparation-ready')
+    target = advertised === undefined ? check(preparedReference || supportSet ? 'unavailable' : 'unknown', 'preparation-unknown')
+      : (supportSet ? matchesGeneralImageMethodSupportSetCapability(definition, advertised) : preparedReference ? matchesGeneralImageMethodPreparedReferenceCapability(definition, advertised) : matchesGeneralImageMethodRegionPreparationCapability(definition, advertised)) ? check('available', 'preparation-ready')
         : !capability ? check('unavailable', 'preparation-invalid')
           : !capability.ready ? check('unavailable', 'preparation-not-ready')
             : !entry ? check('unavailable', 'preparation-model-missing')
