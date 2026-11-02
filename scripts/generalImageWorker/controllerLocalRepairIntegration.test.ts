@@ -20,8 +20,8 @@ const parentPixels = px([1,2,3,255,20,5,6,255,7,8,9,255]);
 const proposalPixels = px([1,2,3,255,40,5,6,255,7,8,9,255]);
 const finalPixels = px([1,2,3,255,60,5,6,255,7,8,9,255]);
 const service = { provider: 'image-test', model: 'image-model', maxCostMicrosPerCall: 10, executionRevision: 'fixed' };
-async function fixture(registered: boolean, options: Readonly<{ generic?: boolean; missingProof?: boolean; invalidPixels?: GeneralImagePixels; expertReady?: boolean; allowance?: number; inspect?: boolean; descendant?: boolean; fillerCount?: number; refreshWithoutImageService?: boolean }> = {}) {
-  let live = true; let planned = false; let segmented = false; let ordinary = false; let generated = false; let integrated = false; let integrations = 0; let fillers = 0; let fillerReview = false; let inspected = false; let statusReads = 0;
+async function fixture(registered: boolean, options: Readonly<{ generic?: boolean; missingProof?: boolean; invalidPixels?: GeneralImagePixels; expertReady?: boolean; allowance?: number; inspect?: boolean; descendant?: boolean; fillerCount?: number; refreshWithoutImageService?: boolean; observationFirst?: boolean }> = {}) {
+  let live = true; let planned = false; let segmented = false; let ordinary = false; let generated = false; let integrated = false; let integrations = 0; let fillers = 0; let fillerReview = false; let inspected = false; let statusReads = 0; let observed = false;
   const registry = new WorkingInputRegistry({ taskId: 'task', source, mask, imageService: service, policy: GENERAL_IMAGE_TEST_POLICY, expiresAt: Date.now() + 600_000, isCurrent: epoch => live && epoch === 0 });
   const critics: GeneralImageModelRequest[] = [];
   const region: GeneralImageRegionResource = { id: 'region', taskId: 'task', intentEpoch: 0, sourceAssetId: 'source', sourceSha256: await sha256Bytes(decodeGeneralImagePixels(source)!), maskSha256: await sha256Bytes(new Uint8Array([0,255,0])), width: 3, height: 1, provenance: 'model', modelId: 'sam2.1-hiera-small', checkpointSha256: 'c'.repeat(64), version: 1, bounds: { x: 1, y: 0, width: 1, height: 1 }, coverage: 1 / 3, score: 0.9, scoreKind: 'predicted-iou', parentIds: [], overlayPreviewId: null, alpha8Base64: btoa(String.fromCharCode(0,255,0)) };
@@ -67,11 +67,13 @@ async function fixture(registered: boolean, options: Readonly<{ generic?: boolea
     experiment: vi.fn<GeneralImageWorkerPort['experiment']>(async (request, signal) => {
       expect(parseGeneralImageExperimentRequest(request)).not.toBeNull();
       if (!request.localRepairInput) { fillerReview = request.program.startsWith('filler-'); const pixels = fillerReview ? px([1,2,3,255,20+fillers,5,6,255,7,8,9,255]) : parentPixels; const workingOutput = await registry.registerOutput({ kind: 'python', pixels, input: source, effectiveMask: footprint }, signal); return { kind: 'candidate' as const, pixels, workingOutput: workingOutput!, report: { summary: 'Initial result', measurements: {} } }; }
-      integrated = true; integrations += 1;
+      const observing = options.observationFirst && !observed;
+      if (!observing) { integrated = true; integrations += 1; }
       expect(request.assets).toEqual([source, mask]); expect(request.assets.some(asset => asset.id === 'previous-candidate')).toBe(false);
       expect(request.localRepairInput.parent).toEqual(registered ? { kind: 'registered-parent', outputId: critics[0]!.workingReview!.outputId, pixels: parentPixels } : { kind: 'original' });
       const consumed = await registry.consumeLocalRepair(request, signal); expect(consumed).not.toBeNull();
-      expect(consumed!.proposal).toEqual(integrations === 1 ? proposalPixels : finalPixels); expect(consumed!.pixels).toEqual(registered ? parentPixels : originalPixels);
+      expect(consumed!.proposal).toEqual(integrations <= 1 ? proposalPixels : finalPixels); expect(consumed!.pixels).toEqual(registered ? parentPixels : originalPixels);
+      if (observing) { observed = true; registry.discardInput(consumed!.token); expect(await registry.consumeLocalRepair(request, signal)).toBeNull(); return { kind: 'observation' as const, report: { summary: 'Measured the reviewed pair without rendering', measurements: {} } }; }
       const pixels = integrations === 1 ? finalPixels : px([1,2,3,255,80,5,6,255,7,8,9,255]);
       const workingOutput = await registry.registerOutput({ kind: 'python', pixels, input: consumed!.pixels, effectiveMask: consumed!.effectiveMask, inputToken: consumed!.token }, signal); expect(workingOutput).not.toBeNull();
       return { kind: 'candidate' as const, pixels: options.invalidPixels ?? pixels, ...(options.missingProof ? {} : { workingOutput: workingOutput! }), report: { summary: 'Integrated result', measurements: {} } };
@@ -93,6 +95,17 @@ describe('actual host and private registry local repair integration', () => {
     expect(f.controller.getSnapshot().candidates.at(-1)).toMatchObject({ review: 'accepted', pixels: finalPixels });
     if (registered) expect(f.controller.getSnapshot().inspections).toBe(1);
     f.controller.dispose();
+  });
+  it('issues a fresh one-use activation for the same reviewed pair after a local observation', async () => {
+    const f = await fixture(false, { observationFirst: true }); await f.start();
+    const calls = vi.mocked(f.worker.experiment).mock.calls.map(([request]) => request);
+    expect(calls).toHaveLength(2); expect(f.worker.activateLocalRepairInput).toHaveBeenCalledTimes(2);
+    const first = calls[0]!.localRepairInput!; const second = calls[1]!.localRepairInput!;
+    expect(second.pixels).toEqual(first.pixels); expect(second.parent).toEqual(first.parent);
+    expect(second.selectionRevision).toBeGreaterThan(first.selectionRevision); expect(second.activationId).not.toBe(first.activationId);
+    expect(await f.registry.consumeLocalRepair(calls[0]!, new AbortController().signal)).toBeNull();
+    expect(f.controller.getSnapshot().candidates.at(-1)).toMatchObject({ review: 'accepted', pixels: finalPixels });
+    expect(f.worker.imageEdit).toHaveBeenCalledOnce(); f.controller.dispose();
   });
   it('retains issued integration ancestry across a fresh canonical REVISE without admitting ordinary Python', async () => {
     const f = await fixture(false, { descendant: true }); await f.start();

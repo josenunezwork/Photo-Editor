@@ -1620,6 +1620,7 @@ export function createGeneralImageTaskController(
             if (lastCandidate?.id === evicted.id) lastCandidate = repair;
             set({ candidates: Object.freeze(view.candidates.filter(candidate => candidate.id !== evicted.id)), ...(view.selectedCandidateId === evicted.id ? { selectedCandidateId: repair.id } : {}) });
           }
+          selectRepairCandidate(repair.id);
           const repairGeneration = repairSelectionGeneration;
           localSelection = await workingInputs.activateLocalRepair(repair, parent, context, () => view.candidates, worker, abort!.signal, () => live(runEpoch) && requestRevision === view.intentRevision && pendingDirection === null && repairGeneration === repairSelectionGeneration && localRepairParent() === parent, now).catch(() => null);
           if (!live(runEpoch)) return;
