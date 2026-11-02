@@ -2,7 +2,8 @@ import { GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, type GeneralImageQualityReviewCo
 import { nativeAdjustmentProposalAllowed } from './nativeAdjustmentPlanner';
 import { isRecord } from '@/lib/guards';
 import { createGeneralImageSupportSetFixture } from '@/test/generalImageSupportSetFixture';
-import { generalImageMethodMetadata } from '@/lib/automation/generalImage/methodProtocol';
+import type { GeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodTypes';
+import { generalImageMethodMetadata, digestGeneralImageMethodDefinition, parseStoredGeneralImageMethodVersion } from '@/lib/automation/generalImage/methodProtocol';
 import { describe, expect, it } from 'vitest';
 import { GENERAL_IMAGE_METHOD_REGION_PREPARATION_SCHEMA, GENERAL_IMAGE_METHOD_REGION_PREPARATION_REVISION } from '@/lib/automation/generalImage/methodRegionPreparationTypes';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest } from '@/lib/automation/generalImage/types';
@@ -109,6 +110,31 @@ describe('provider-neutral admitted model contract', () => {
     expect(planner.instructions).toContain('The host performs fresh preparation');
     expect(planner.instructions).toContain('never permission to use the whole image');
     expect(planner.instructions).toContain('ordinary one-off edits retain their existing fast path');
+  });
+
+  it('omits detailed V3 guidance without a valid ready capability while retaining generic method choices', () => {
+    const baseline = prepareGeneralImageModelContract(request);
+    for (const methodRegionPreparation of [undefined, { version: GENERAL_IMAGE_METHOD_REGION_PREPARATION_SCHEMA, ready: false, executionRevision: GENERAL_IMAGE_METHOD_REGION_PREPARATION_REVISION, models: [] }, { version: GENERAL_IMAGE_METHOD_REGION_PREPARATION_SCHEMA, ready: true, executionRevision: GENERAL_IMAGE_METHOD_REGION_PREPARATION_REVISION, models: [] }]) {
+      const contract = prepareGeneralImageModelContract({ ...request, methodRegionPreparation });
+      expect(contract.instructions).not.toContain('For repeatable object selection,');
+      expect(contract.instructions).toContain('Use method-request to ask for new method development');
+      expect(contract.schema).toEqual(baseline.schema);
+    }
+  });
+
+  it('retains ready V3 reuse guidance when creating another method version is unavailable', async () => {
+    const model = { modelId: 'sam3', checkpointSha256: 'a'.repeat(64), executionRevision: 'sam3-native-v1' };
+    const capability = { version: GENERAL_IMAGE_METHOD_REGION_PREPARATION_SCHEMA, ready: true, executionRevision: GENERAL_IMAGE_METHOD_REGION_PREPARATION_REVISION, models: [model] };
+    const definition = { schema: 'general-image-method-v3', name: 'Object tone', purpose: 'Adjust a localized object', appliesWhen: 'One object can be located', excludes: '', guidance: 'Retain source details', parameters: [], referenceSlots: [], artifact: { kind: 'python', program: 'def edit(images, context): pass' }, regionPreparation: { kind: 'sam-text', model, queryParts: [{ kind: 'literal', text: 'object' }], matches: 'exactly-one', target: 'inside' } } satisfies GeneralImageMethodDefinition;
+    const version = parseStoredGeneralImageMethodVersion({ methodId: 'object-tone', version: 1, contentDigest: await digestGeneralImageMethodDefinition(definition), parentDigest: null, definition, provenance: { model: 'test', route: 'repair' } });
+    expect(version).not.toBeNull();
+    const reuse = { ...request, shareEvidence: true, methodRegionPreparation: capability, methods: [generalImageMethodMetadata(version!)], loadedMethod: version!, remainingMethodCreations: 0 };
+    const contract = prepareGeneralImageModelContract(reuse);
+    expect(contract.instructions).toContain('For repeatable object selection,');
+    expect(contract.instructions).toContain('The host performs fresh preparation');
+    expect(JSON.stringify(contract.schema)).not.toContain('method-create');
+    expect(validateGeneralImageModelProposal({ proposal: { kind: 'method-use', methodId: version!.methodId, contentDigest: version!.contentDigest, invocation: { parameters: [], referenceBindings: [] }, requirementIds: ['req-1'] } }, reuse)).toMatchObject({ kind: 'method-use' });
+    expect(prepareGeneralImageModelContract({ ...reuse, role: 'critic' }).instructions).not.toContain('For repeatable object selection,');
   });
 
   it('offers V3 authoring only for an advertised valid ready preparation capability', () => {
