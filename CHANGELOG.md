@@ -15,6 +15,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 ## [Unreleased]
 
 ### Added
+- An ordinary image task can segment an accepted working image with SAM and use that region for a local Python edit while retaining original protection and verified parent context.
 - An ordinary image task can finish a reviewed unsuccessful generation locally using that exact proposal and its retained starting image, with unchanged edit protection and independent expert review.
 - Reviews of continued image-service edits can compare the verified starting image with the original and result, keeping intended changes separate from lost scene details.
 - Supported image-service failures provide bounded refusal details, including expected and returned dimensions, while retaining existing accounting and retry rules.
@@ -51,6 +52,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - The optional agentic build can use a paired local SAM 2.1 worker to preview point- or rectangle-prompted object masks and apply an ordinary selection with Undo. Inference runs on the Mac GPU; the existing offline selection model remains available.
 
 ### Fixed
+- Insufficient-evidence reviews retain the critic's actual explanation instead of incorrectly saying that individual image evidence was missing.
 - Image critics retain bounded detail inspections for the current candidate instead of losing earlier comparisons; a single source or candidate crop uses its available second slot for the matching counterpart.
 - Localized review schemas offer only supported comparison views, while preserving empty findings for contexts without matching detail pairs.
 - A local repair observation can be followed by another operation on the same reviewed proposal using a fresh one-use activation.
@@ -81,7 +83,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - PSD import and export preserve bottom-to-top sibling order, including nested groups and clipped layers, so an opaque fill stays beneath the artwork it supports.
 
 ### Changed
-- Ordinary image tasks allow eight expert-review turns within their existing total-call and cost limits. Inspection availability reserves capacity for a verdict and an available response correction.
+- New ordinary image tasks allow eight read-only inspection requests, and expert reviews share the existing total-call and cost limits. Per-request and retained-evidence bounds remain unchanged; inspection availability reserves capacity for a verdict and an available response correction.
 - The default repair-model allowance shares the existing 24-call task ceiling. Explicit tighter limits, total cost allowances and Stop remain enforced.
 - One-off image-service results receive the paired expert review directly when automatic visual review is enabled. Required peer support and review allowance are checked before generation; manual review choices remain available.
 - Mask planning checks actual defect and multipart coverage before editing; independent critique checks remnants and omitted parts separately from outside-mask protection.

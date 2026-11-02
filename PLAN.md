@@ -1047,3 +1047,21 @@ Agent gzip bytes, a 782-byte increase with 2,178 bytes headroom. Startup remains
 first-use. Evidence is retained at
 `/private/tmp/gia-critic-evidence-qualification-20261102/`. No broad/browser suite
 or live-provider success is claimed by these checks.
+
+The [accepted working-image region slice](.codex/gia-current-region-input.md)
+composes existing SAM operations with ordinary regional Python over an actual
+accepted CURRENT raster. Original protection, one region capacity owner, exact
+parent provenance, independent criticism and checked Keep remain binding. Source
+review and focused actual-controller/registry fixtures cover generated objects
+absent from ORIGINAL, stable region reuse, cross-source refusal and dual
+preservation. Private provenance cannot be reconstructed from serialized history.
+
+The subsequent real local-repair probe executed generation, canonical REVISE and
+an actual Docker integration candidate, but did not achieve visual acceptance.
+Its accurate uncertainty was obscured by generic summary copy, and four earlier
+inspections left no detail request for the local final. The
+[ordinary capacity follow-up](.codex/gia-local-repair-integration.md#ordinary-review-capacity-after-a-real-local-repair)
+captures eight requests for new tasks and lets ordinary expert reviews share
+the existing 24 total calls with full financial admission. Wire hints and retained
+evidence bounds remain unchanged, as do separate finite and per-version limits.
+Meaningful focused checks pass; combined artifact qualification is pending.
