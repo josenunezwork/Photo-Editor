@@ -17,7 +17,7 @@ describe('provider-neutral admitted model contract', () => {
   it('admits V5 creation only with exact capability, source-only sharing and fresh worst-case capacity', async () => {
     const { version, capability } = await createGeneralImageSupportSetFixture();
     const ready = { ...request, shareEvidence: true, methodSupportSet: capability, remainingRegionOperations: 8, routing: { route: 'repair' as const, reason: 'method-development' as const } };
-    const create = { proposal: { kind: 'method-create', definition: version.definition, invocation: { parameters: [], referenceBindings: [] }, parentDigest: null, explanation: 'Use ordered complete groups', requirementIds: ['req-1'] } };
+    const create = { proposal: { kind: 'method-create', definition: version.definition, invocation: { parameters: [], referenceBindings: [] }, parentDigest: null, requirementIds: ['req-1'] } };
     expect(validateGeneralImageModelProposal(create, ready).kind).toBe('method-create');
     expect(JSON.stringify(prepareGeneralImageModelContract(ready).schema)).toContain('general-image-method-v5');
     expect(JSON.parse(prepareGeneralImageModelContract(ready).metadata).methodSupportSet).toEqual(capability);
