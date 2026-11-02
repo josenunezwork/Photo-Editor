@@ -1,3 +1,4 @@
+import { generalImageTaskInspectionLimit } from '@/lib/automation/generalImage/ordinaryTaskPolicy';
 import { useEffect, useId, useState } from 'react';
 import type { GeneralImageAttempt } from '@/lib/automation/generalImage/types';
 import { Clock3, LoaderCircle } from 'lucide-react';
@@ -24,7 +25,7 @@ export function GeneralImageProgress({ view, worker, allowanceMicros, onPaceChan
   const allowance = generalImageAllowanceCopy(view.imageCostMicros, allowanceMicros);
   const holdPoint = generalImageHoldPointCopy(view.holdPoint, worker);
   const showRequest = !terminal && view.activeRequest !== null;
-  const usage = [[view.modelCalls, GENERAL_IMAGE_LIMITS.maxModelCalls, COPY.modelCall], [view.experiments, GENERAL_IMAGE_LIMITS.maxExperiments, COPY.experiment], [view.inspections, GENERAL_IMAGE_LIMITS.maxInspections, COPY.inspection], [view.candidates.length, GENERAL_IMAGE_LIMITS.maxCandidates, COPY.candidate]] as const;
+  const usage = [[view.modelCalls, GENERAL_IMAGE_LIMITS.maxModelCalls, COPY.modelCall], [view.experiments, GENERAL_IMAGE_LIMITS.maxExperiments, COPY.experiment], [view.inspections, generalImageTaskInspectionLimit(view), COPY.inspection], [view.candidates.length, GENERAL_IMAGE_LIMITS.maxCandidates, COPY.candidate]] as const;
   return <section aria-label={COPY.progress} className={`grid gap-1 py-2 animate-pop-in ${view.phase === 'held' ? 'border-l-2 border-action-border bg-accent-surface px-2' : deadlineWarning ? 'border-l-2 border-warn-border bg-warn-surface px-2' : ''}`}>
     {!terminal ? <div className="flex flex-wrap items-center gap-x-3 gap-y-1">{showRequest ? <span data-general-image-now className="flex min-w-0 items-center gap-1.5 break-words text-[11px] leading-4 text-secondary"><LoaderCircle className="shrink-0 animate-spin text-secondary" size={15} aria-hidden="true" />{generalImageRequestCopy(view.activeRequest, GENERAL_IMAGE_REQUEST_COPY, current)}</span> : null}<span className="ml-auto flex items-center gap-1.5"><Clock3 size={14} aria-hidden="true" className={deadlineWarning ? 'text-warn' : 'text-secondary'} /><span className="sr-only">{COPY.timeLeft}</span><output aria-label={COPY.timeLeft} aria-live="off" className="tabular-nums text-[12px] font-medium text-primary">{generalImageTimeLeftCopy(view.deadlineAt, current)}</output></span></div> : null}
     {view.phase === 'held' ? <p className="text-[11px] leading-4 text-secondary">{holdPoint ? `${holdPoint} ` : ''}{COPY.taskTimeContinues}</p> : null}
