@@ -59,3 +59,18 @@ export async function verifyWorkerQualityReview(request: GeneralImageModelReques
   } catch { return null; }
   finally { sourceBytes.fill(0); candidateBytes.fill(0); }
 }
+
+/** Checks retained source pixels without asserting worker provenance for the candidate. */
+export async function verifyWorkerQualitySourcePreviews(request: GeneralImageModelRequest, source: GeneralImageAsset, current: () => boolean): Promise<boolean> {
+  if (!current()) return false;
+  const previews = request.previews.filter(preview => preview.role === 'source');
+  if (previews.length === 0) return false;
+  try {
+    for (const preview of previews) {
+      if (!current() || preview.assetId !== source.id) return false;
+      const canonical = preview.crop ? await createGeneralImagePreviewCrop(source, source.id, 'source', preview.crop) : await createGeneralImagePreview(source, source.id, 'source');
+      if (!current() || !isDeepStrictEqual(preview, canonical)) return false;
+    }
+    return current();
+  } catch { return false; }
+}
