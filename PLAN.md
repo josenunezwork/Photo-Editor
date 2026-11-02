@@ -1025,5 +1025,17 @@ controller/registry review. One new agentic build passes privacy and the complet
 unchanged checker at 1,002,040 Agent gzip bytes, a 69-byte increase with 2,960 bytes
 headroom. Startup source inventory remains unchanged. Evidence is retained at
 `/private/tmp/gia-live-recovery-qualification-20261102/`. Owner runs remain
-separate evidence; no broad/browser suite was repeated. The fresh live outcome
-remains pending.
+separate evidence; no broad/browser suite was repeated. The subsequent live
+outcome is recorded below.
+
+The next real recovery task used the intended routine route, then lost earlier
+matched inspection crops during expert review. A candidate-only citation was
+correctly refused and the expert ceiling stopped its malformed-response
+correction. No local repair or canonical visual verdict resulted. The subsequent
+[evidence continuity amendment](.codex/gia-local-repair-integration.md#review-evidence-continuity-amendment)
+retains bounded same-candidate views, fills an unused inspection slot with its
+matching counterpart, limits citable IDs to supported pairs, and preserves valid
+empty findings when no pair exists. Ordinary expert capacity becomes eight under
+the existing total and financial limits. Independent review reproduced and
+closed an empty-enum schema defect and canonical parent-view overhead; no validator
+or resource ceiling was relaxed. Combined artifact qualification remains pending.

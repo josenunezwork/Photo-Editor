@@ -51,6 +51,8 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - The optional agentic build can use a paired local SAM 2.1 worker to preview point- or rectangle-prompted object masks and apply an ordinary selection with Undo. Inference runs on the Mac GPU; the existing offline selection model remains available.
 
 ### Fixed
+- Image critics retain bounded detail inspections for the current candidate instead of losing earlier comparisons; a single source or candidate crop uses its available second slot for the matching counterpart.
+- Localized review schemas offer only supported comparison views, while preserving empty findings for contexts without matching detail pairs.
 - A local repair observation can be followed by another operation on the same reviewed proposal using a fresh one-use activation.
 - Image planners receive the actual remaining call capacity for their current route, including explicitly configured tighter repair limits.
 - Ordinary image tasks begin with the configured routine planner; actual method-development obligations and repair outcomes still select the repair route.
@@ -79,6 +81,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - PSD import and export preserve bottom-to-top sibling order, including nested groups and clipped layers, so an opaque fill stays beneath the artwork it supports.
 
 ### Changed
+- Ordinary image tasks allow eight expert-review turns within their existing total-call and cost limits. Inspection availability reserves capacity for a verdict and an available response correction.
 - The default repair-model allowance shares the existing 24-call task ceiling. Explicit tighter limits, total cost allowances and Stop remain enforced.
 - One-off image-service results receive the paired expert review directly when automatic visual review is enabled. Required peer support and review allowance are checked before generation; manual review choices remain available.
 - Mask planning checks actual defect and multipart coverage before editing; independent critique checks remnants and omitted parts separately from outside-mask protection.

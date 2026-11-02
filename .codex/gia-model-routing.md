@@ -27,6 +27,13 @@ response retries refresh that count. Exhaustion never substitutes a routine mode
 or resets calls, money, intent, deadlines or Stop. Existing task policies remain
 pinned; changed worker defaults require a fresh pairing/task policy.
 
+The ordinary browser task's expert-review ceiling is eight within the same
+24-call and financial bounds. It is an in-memory task limit, not a new wire
+or persisted policy field; older clients retain their four-call ceiling. Separate
+finite, collection and cohort review limits remain unchanged. Critic inspection
+hints reserve actual capacity for a verdict and an available malformed-response
+correction; retaining evidence does not renew calls or money.
+
 A real controller probe exhausted the former eight-call repair subquota after
 eleven total requests, with cost allowance remaining. It also exposed a separate
 local activation renewal defect recorded in
