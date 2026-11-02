@@ -15,6 +15,8 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 ## [Unreleased]
 
 ### Added
+- Reviews of continued image-service edits can compare the verified starting image with the original and result, keeping intended changes separate from lost scene details.
+- Supported image-service failures provide bounded refusal details, including expected and returned dimensions, while retaining existing accounting and retry rules.
 - Unqualified implementation: image critics retain source-relative localized findings and valid-feature observations with the exact offered review coverage, without turning diagnostic boxes into edit masks.
 - Gemini image-service reports include actual source and carrier dimensions, offsets and source-area fraction to make transport-related quality problems inspectable.
 - Collection progress separates settled processing, requirement-verified results and confirmed file delivery, retaining repair, unresolved, unsupported and unattempted entries in the original census.
@@ -48,6 +50,8 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - The optional agentic build can use a paired local SAM 2.1 worker to preview point- or rectangle-prompted object masks and apply an ordinary selection with Undo. Inference runs on the Mac GPU; the existing offline selection model remains available.
 
 ### Fixed
+- A continued edit whose required starting-image evidence cannot be verified remains unreviewed instead of receiving an automatic review without that context.
+- Neutral and intentional preservation observations are no longer automatically copied into blocking QA issues.
 - Localized QA notes no longer force a failed result when the actual requirements are satisfied. Required uncertainty and demonstrated unmet requirements still block acceptance.
 - Canonical reviews of regional image candidates omit incompatible region overlays and metadata, allowing the retained candidate to receive its independent review.
 - Native staging refuses occupied resource IDs regardless of texture dimensions, and failed History replay retains recovery state until the full predecessor is verified.

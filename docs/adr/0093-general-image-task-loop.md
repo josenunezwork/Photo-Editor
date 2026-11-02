@@ -458,7 +458,7 @@ ordinary features while the new client marks REPAIR update-required. No header,
 CORS relaxation, parser weakening or global version bump is introduced. Critic
 receipt negotiation still separately requires repairReviewVersion.
 
-## Parent-aware continuation evidence — implementation pending
+## Parent-aware continuation evidence — locally qualified
 
 The owner-authorized [continuation review contract](../../.codex/gia-continuation-review.md)
 adds an actual lineage-verified input parent to ordinary CURRENT/REPAIR child
@@ -470,5 +470,6 @@ remain unchanged. This is additional evidence, not automatic mask refinement.
 The separate [image-response diagnostic contract](../../.codex/gia-image-response-diagnostics.md)
 provides bounded reasons for local provider-response refusal through request-local
 opt-in. It preserves legacy failures, exact admission and all paid reservation and
-CURRENT/REPAIR fencing rules. Qualification and actual image efficacy are separate
-pending evidence for both amendments.
+CURRENT/REPAIR fencing rules. Focused integrated qualification and the matched
+agentic artifact passed at production revision `dd97cb2a`, with a test/docs-only
+closure at `19d7a4b11`. Actual image efficacy remains separate evidence.

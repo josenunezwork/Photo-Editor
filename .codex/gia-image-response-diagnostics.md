@@ -1,6 +1,6 @@
 # Bounded image-response failure diagnostics
 
-Status: implementation authorized; integration and qualification pending.
+Status: implemented and locally qualified; actual provider billing remains independent.
 
 The worker already refuses off-profile Gemini frames and retains the full paid
 reservation. This amendment explains local refusal with closed metadata; it does
@@ -30,3 +30,11 @@ invoice. External experiment-ledger reconciliation is a separate boundary.
 Focused checks cover exact legacy/new negotiation, absent and malformed details,
 wrong geometry without decoding, full retained holds, body interruption and Stop.
 No raw-response persistence, new provider call or automatic retry is introduced.
+
+The integrated production revision `dd97cb2a` passed focused parser/client,
+JPEG/adapter and authenticated HTTP checks, both typechecks, changed-file lint,
+and one agentic build/privacy/bundle check. Independent source review found no
+remaining material diagnostic issue. Prior full holds and recorded failures remain
+unchanged. Qualification and test/docs-only closure are retained at
+`/private/tmp/gia-focused-closure-19d7a4b11-20261102/`; no new live provider failure
+or invoice reconciliation is claimed by these checks.

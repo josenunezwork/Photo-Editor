@@ -1,6 +1,6 @@
 # Parent-aware continuation review
 
-Status: implementation authorized; integration and qualification pending.
+Status: implemented and locally qualified; general critic accuracy remains unproven.
 
 ## Problem and scope
 
@@ -80,3 +80,27 @@ not universal semantic completeness. Explicit protection, identity details, mixe
 boundary pixels and desirable current context are distinct. Existing admitted
 local tools may refine permitted boundaries; this feature does not add CURRENT
 SAM localization, a narrower REPAIR footprint, or permission to release protection.
+
+## Qualification
+
+Production revision `dd97cb2aacb14cff42796083ba937a9ad9173780` passed both
+typechecks, changed-file lint and the new focused contract, actual controller-to-
+registry, HTTP, model, Stop and projection cases. Independent review reproduced
+and closed mutable-context transfer and missing-child-association findings. A
+failed required association leaves valid pixels unreviewed for explicit human
+review, retaining charges; it never substitutes original-only automatic criticism.
+
+The combined selection's two failures were identical on the earlier main and
+traced to old tests omitting the required generative-review capability. Test/docs
+closure `19d7a4b11` preserves production code and existing assertions. All 365
+selected cases are satisfied across the combined execution and narrow corrected
+file rerun; six additional existing generative-review guard cases also passed.
+This is not a repeated combined run. Evidence lives at
+`/private/tmp/gia-focused-closure-19d7a4b11-20261102/`.
+
+One matched agentic build/privacy check passed on the production revision. All
+350 files are inventoried; the Agent artifact is 999,034 gzip bytes under the
+unchanged 1,000,000 allowance, with no static precache boundary leak. Evidence is
+at `/private/tmp/gia-continuation-artifact-evidence-20261102/`. These checks do not
+establish improved live critic accuracy, native replacement Keep, or an autonomous
+72-image delivery.

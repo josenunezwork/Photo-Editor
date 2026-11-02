@@ -924,6 +924,10 @@ spending is claimed by this documentation update.
 
 ### Autonomous Harness and Salsbury Redo — 2026-11-02
 
+Status note: implementation through `365ef5778` was published to main. The next
+parent-evidence and response-diagnostic slice is locally qualified below; the
+72-image refined edition remains a separate active delivery.
+
 The preceding eight-hour implementation phase was subsequently qualified and
 published to main at `bcf5fbdc95178f9afbce4833f2f0ee39a9905ed2`. Its dated
 unqualified checkpoints above describe those earlier snapshots. New work remains
@@ -963,3 +967,16 @@ local corrections and paid image experiments are separate evidence from product
 integration, autonomous completion and publication. The campaign's new immutable
 decision census records all 72 members rather than treating a drained work queue
 as visual success.
+
+The [parent-aware review](.codex/gia-continuation-review.md) and
+[bounded response diagnostics](.codex/gia-image-response-diagnostics.md) slice
+uses the actual consumed CURRENT/REPAIR parent, keeps earlier verdicts private,
+retains one quota-counted parent, and refuses silent review downgrade when its
+required association fails. Diagnostic provider metadata changes neither admission
+nor paid holds. Production revision `dd97cb2a` passed both typechecks, changed-file
+lint, independent source review and the matched agentic build/privacy check. The
+365 selected cases pass across the initial combined run and the narrow stale-
+fixture correction at `19d7a4b11`; six existing generative-review guard cases also
+passed. No broad suite or browser run was repeated. The Agent artifact is 999,034
+gzip bytes under the unchanged 1,000,000 allowance. These checks do not establish
+general live critic accuracy or completed image delivery.
