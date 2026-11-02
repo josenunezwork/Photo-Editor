@@ -1,0 +1,30 @@
+# Private native stage resource transactions
+
+This canvas-only implementation refactors the native adjustment stage described
+by ADR 0096. It adds no proposal grammar, command dispatch, controller authority,
+provider lineage, file access, or text operation.
+
+The private delta plan admits existing added layers and same-grid raster leaf
+replacement. Replacement preserves all model metadata. A future operation that
+changes text or other sidecars requires its own checked planner. Preview uses a
+fresh shadow resource ID; preparation never writes a committed layer resource.
+Raw BEFORE and AFTER snapshots preserve the actual cached texture precision,
+including transparent RGB, rather than rerendering a model sidecar.
+
+Publication uses the existing completed document resource command and its single
+Keep history entry. Synchronous checked callbacks compensate partially applied
+resource writes before throwing. No isolation token is minted and no
+resourceReplayRecovery hook is supplied. An uncertain publication remains
+uncertain; cleanup must not delete resources now owned by document/history.
+
+The canvas host retains source, intent, Stop and resource currentness fences.
+The unchanged two-stage/192-MiB limit includes shadow GPU resources and unique
+retained raw snapshots. Failed cleanup retains its reservation until retry.
+History retains inert snapshots only, never task or worker authority. Retirement
+releases private CPU snapshots once, after preview resources are released.
+
+Qualification separates focused unit/resource checks from actual WebGL proof.
+The replacement fixture must cover shadow identity, untouched live pixels before
+Keep, exact half-float BEFORE/AFTER Undo/Redo, mixed added/replaced layers,
+compensation of a second-write failure, stale-owner refusal, and failed cleanup.
+Actual canvas execution requires the integration owner's lease.
