@@ -79,15 +79,20 @@ Add three closed, task-local Node-issued records, separate from provider text:
   to both private records and exact input identity. Recheck selection and intent
   before dispatch and after awaits. Selection change, direction delivery, new intent,
   Stop, epoch change, expiry, source change and context mismatch revoke activation.
-  Node also maintains the latest accepted output for the live task/epoch/scope,
-  updated only by actual accepted critic results; a rejection leaves the incumbent
-  intact. Activation must match BOTH that Node incumbent and the host incumbent.
-  A new browser selection revision cannot relabel an old acceptance CURRENT.
-  The activation request binds task/epoch, output/review IDs, selection revision,
-  scope and service; the image request supplies activation ID plus exact pixels.
-  Consume once after all local validity checks and before existing image reservation.
-  The worker verifies private records/current activation at final admission; it
-  must not infer currentness from a model-provided request field.
+  Node proves actual accepted-output/review eligibility, while the trusted host
+  alone proves browser currentness and existing best-result policy. Node retains
+  `activeHostSelection` from explicit one-use host activation, not a fabricated
+  Node incumbent equal to every latest acceptance. Latest actual acceptance is
+  audit-only. An older still-eligible accepted output may intentionally activate
+  when a newer accepted result ties or fails to strictly extend host coverage.
+  The activation request binds task/epoch, output/review IDs, a strictly increasing
+  selection revision, scope and service. Node issues a fresh random activation ID;
+  the image request supplies that ID plus exact pixels. After every activation
+  await the host rechecks generation, incumbent, selection, intent and Stop before
+  dispatch. Changed selection revokes the prior active binding. Consume once after
+  all local validity checks and before existing image reservation. The worker
+  requires private eligibility plus its exact active host selection/activation at
+  final admission; model-provided candidate IDs or revision numbers cannot mint it.
 
 Scope is canonical task/epoch, original authority, goal/current direct user
 directions and requirement IDs/text/proof definitions. Exclude derived satisfaction
@@ -112,11 +117,33 @@ Pre-feature accepted results and serialized history have no live proof. They nee
 a new ordinarily budgeted reviewed result or a fresh current-capture task; no
 inferred migration or automatic review call is admitted.
 
-Records are memory-only, bounded by existing retained-candidate/resource limits,
-cleared on retirement and never resurrected from a journal or Library history.
+Accepted output/review proof metadata is memory-only and bounded by the existing
+24 model calls per task, independently of the transient six-candidate output
+history. Retain complete accepted eligibility metadata for that finite lifetime;
+evicting an older/nonlatest transient candidate record must not erase the retained
+host incumbent's eligibility. Retain no candidate RGBA. Exact active activation
+and consumed-input lineage pin the required records while active/in flight.
+Consumption returns pixels plus a private `WorkingInputExecutionToken`; output
+registration for non-original input requires that exact token. It binds the
+actually consumed parent, scope, generation and service, is one-use, and is
+removed on failure/finally. Never reconstruct output parentage from whatever host
+selection is current when a provider response settles. This is an internal typed
+seam with no new wire authority.
+Retirement clears all records; journals and Library history never resurrect them.
 Unknown dispatch retains its original reservation and fences retry. Worker-issued
 IDs are opaque lookup keys, not transferable authority. Record refusal reasons and
 compact input/output lineage without credentials, paths or raw pixels in history.
+
+## Corrected incumbent-policy assumption
+
+> **DEVIATION (contract review, 2026-11-02):** The initial contract required Node's
+> latest accepted output to equal the host incumbent. Actual `settleCritique` in
+> `generalImageTaskController.ts` promotes only a strict coverage superset, and
+> `candidateRequirements` includes host-derived `methods.proves` evidence. A later
+> same-coverage or nonsuperset acceptance may leave the older incumbent correct.
+> Node therefore verifies accepted eligibility and explicit active host selection;
+> it does not recompute or replace browser best-result policy. Ties never count as
+> progress. This correction changes no coverage, preservation or publication gate.
 
 ## Suggested implementation and ownership
 
@@ -149,6 +176,9 @@ actual two-step edit and Keep/Undo/Redo separately from mock proof. No live call
 is implied by writing or committing this contract.
 
 Report exact revision/files, deviations, refusal behavior, tests actually run,
-retained cumulative accounting and inspected result limits. Source completion,
+retained cumulative accounting and inspected result limits. Cover an older accepted
+incumbent surviving a newer same-coverage/nonsuperset acceptance, strict revision
+replay refusal, delayed activation after host change, and eligibility retention
+through more than six transient outputs up to the 24-call bound. Source completion,
 accepted schema and paid execution are distinct evidence; do not claim visual
 quality or broad batch support from this one-off boundary.

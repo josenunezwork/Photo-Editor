@@ -370,9 +370,14 @@ extends ordinary one-off image-service input to a host-selected current accepted
 worker-produced candidate. This is an explicit provenance extension, not arbitrary
 asset admission. Original task source/protection and sharing/recipient/allowance
 remain authoritative. Node-issued protected-output and actual canonical CriticV2
-acceptance records must match both the Node current incumbent and the host's
-current selection; a one-use activation binds exact pixels, intent/scope and
-service context. Model candidate IDs, asserted acceptance, arbitrary preview
+acceptance records establish private output eligibility. The trusted host selects
+its actual current incumbent under existing strict-coverage and method-proof rules;
+Node retains the exact active host selection through one-use activation with a
+strictly increasing selection revision and random activation ID. Latest acceptance
+is audit-only: a newer tie or nonsuperset acceptance does not invalidate an older
+eligible host incumbent or count as progress. After-await host generation/currentness
+checks remain mandatory. Activation binds exact pixels, intent/scope and service
+context. Model candidate IDs, asserted acceptance, arbitrary preview
 pairings and serialized history cannot mint this authority.
 
 Output preserves CURRENT outside the permitted edit and ORIGINAL outside original
@@ -381,3 +386,13 @@ uses the original task-wide/user mask and rejects region handles against changed
 working pixels. No new methods, cohorts, collections, recipients, budgets, native
 publication or file authority are granted. Stop/currentness revocation, independent
 review, browser-owned Keep and Undo remain mandatory. Qualification is pending.
+
+Accepted eligibility retains complete bounded output/review metadata under the
+existing 24-model-call task ceiling, separately from six transient candidates.
+No candidate RGBA is retained. Active activation and consumed-input lineage pin
+required metadata; transient eviction cannot erase the retained incumbent's proof.
+Consumption issues a private one-use execution token; output registration requires
+that exact consumed-parent token rather than the selection current at settlement.
+Failure/finally disposes the token without inventing a replacement input lineage.
+Stop, epoch/scope/source/protection/service changes and retirement revoke authority;
+stored history cannot restore it.
