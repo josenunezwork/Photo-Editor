@@ -1,52 +1,32 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { rawTextureTilesEqual, type RawTextureTileSnapshot } from '@/engine/gl/rawTextureTileSnapshot';
-import { createDocument } from '@/model/Document';
-import { createAdjustmentLayer, createRasterLayer, createTextContent } from '@/model/Layer';
-import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
+import { rawTextureTilesEqual } from '@/engine/gl/rawTextureTileSnapshot';
+import { createRasterLayer } from '@/model/Layer';
+import { useEditorStore } from '@/state/editorStore';
 import { createNativeStagePlan, planNativeStageAllocation } from './generalImageNativeStagePlan';
 import { createPreparedNativeStage, isPreparedNativeStage } from './generalImageNativeStage';
-import type { NativeStageAddedLayer, NativeStageRasterReplacement } from './generalImageNativeStageTypes';
 
-function raw(values: number[]): RawTextureTileSnapshot[] {
-  return [{ role: 'resource-color', storage: 'rgba16f-float32', x: 0, y: 0, width: 1, height: 1, glY: 0, data: new Float32Array(values) }];
-}
-const copy = (tiles: readonly RawTextureTileSnapshot[]) => tiles.map(tile => ({ ...tile, data: tile.data.slice() }));
-function fixture() {
-  const source = { ...createRasterLayer({ id: 'cached-text-raster', name: 'Imported raster', width: 1, height: 1 }), hasMask: true, text: createTextContent(1, 1) };
-  const before = createDocument({ name: 'Cached source', width: 1, height: 1, layers: [source], activeLayerId: source.id });
-  const adjustment = { ...createAdjustmentLayer({ name: 'Masked adjustment', width: 1, height: 1, effects: [] }), hasMask: true };
-  const after = { ...before, layers: [source, adjustment], activeLayerId: adjustment.id };
-  // Transparent RGB and half-float payloads must come from the cached raster, never a sidecar rerender.
-  const original = raw([0.333251953125, -0.0001220703125, 0.99951171875, 0]), changed = raw([0.007816314697265625, 0.79150390625, 0.1251220703125, 0]);
-  const mask = [{ ...raw([1, 2, 3, 4])[0]!, role: 'resource-mask' as const }];
-  const resources = new Map<string, RawTextureTileSnapshot[]>([[source.id, copy(original)]]);
-  const masks = new Map<string, RawTextureTileSnapshot[]>([[source.id, copy(mask)]]);
-  let current = true, failDispose = false, reservation = 0;
-  const writes: string[] = [];
-  const bridge = {
-    duplicateLayer: (id: string, layer: { id: string }) => { resources.set(layer.id, copy(resources.get(id)!)); masks.set(layer.id, copy(masks.get(id)!)); },
-    captureDrawableTiles: (id: string, kind: 'layer' | 'mask') => copy((kind === 'layer' ? resources : masks).get(id)!),
-    restoreDrawableTilesChecked: (id: string, _kind: 'layer', desired: readonly RawTextureTileSnapshot[], expected: readonly RawTextureTileSnapshot[]) => {
-      if (!rawTextureTilesEqual(resources.get(id)!, expected)) throw new Error('Changed predecessor');
-      writes.push(id); resources.set(id, copy(desired));
-    },
-    disposeLayer: (id: string) => { if (failDispose && id === 'private-shadow') throw new Error('Cleanup blocked'); resources.delete(id); masks.delete(id); },
-  } as unknown as LayerResourceBridge;
-  const replacement: NativeStageRasterReplacement = { kind: 'replace-raster', beforeLayer: source, afterLayer: source, afterRaw: changed, previewLayer: { ...source, id: 'private-shadow' } };
-  const addition: NativeStageAddedLayer = { kind: 'added', layer: adjustment, pixels: null, mask: new Float32Array([0.75]) };
-  const plan = createNativeStagePlan(before, after, [replacement, addition]);
-  if (!plan) throw new Error('Fixture plan refused');
-  const stage = createPreparedNativeStage(plan, bridge, {
-    isCurrent: () => current, isPreviewIdAvailable: id => !resources.has(id) && !masks.has(id),
-    reserve: bytes => { reservation += bytes; return true; }, refund: () => { reservation = 0; },
-    installAdded: layers => { for (const item of layers) masks.set(item.layer.id, copy(mask)); return true; },
-  });
-  return { before, after, source, original, changed, resources, masks, mask, bridge, stage, plan, replacement, addition, writes,
-    reservation: () => reservation, stale: () => { current = false; }, failDispose: (value: boolean) => { failDispose = value; } };
-}
+import { fixture, copy, publishFixture } from './generalImageNativeStageTestFixture';
 afterEach(() => { useEditorStore.getState().setDocument(null); useEditorStore.setState({ resourceBridge: null }); });
 
 describe('shared private native stage', () => {
+  it.each(['undo', 'redo'] as const)('restores and verifies the full predecessor after a partially written %s', direction => {
+    const h = fixture(true); publishFixture(h);
+    if (direction === 'redo') useEditorStore.getState().undo();
+    const predecessor = useEditorStore.getState().document, history = useEditorStore.getState().history;
+    const restore = h.bridge.restoreDrawableTilesChecked!;
+    let writes = 0;
+    h.bridge.restoreDrawableTilesChecked = (id, kind, desired, expected) => {
+      restore(id, kind, desired, expected);
+      if (++writes === 2) throw Object.assign(new Error('Injected partial restore'), { name: 'RasterTileRollbackError' });
+    };
+    expect(() => useEditorStore.getState()[direction]()).toThrow();
+    expect(useEditorStore.getState().automationIsolationQuarantine).toBeNull();
+    expect(useEditorStore.getState().document).toBe(predecessor); expect(useEditorStore.getState().history).toBe(history);
+    if (direction === 'undo') h.stage.verifyHistoryAfter(); else h.stage.verifyHistoryBefore();
+    expect(h.stage.retainedBytes).toBeGreaterThan(0);
+    useEditorStore.getState()[direction]();
+    if (direction === 'undo') h.stage.verifyHistoryBefore(); else h.stage.verifyHistoryAfter();
+  });
   it('previews a shadow replacement plus added adjustment, then Keeps and replays exact cached half-float resources once', () => {
     const h = fixture(); useEditorStore.getState().setDocument(h.before); useEditorStore.setState({ resourceBridge: h.bridge });
     expect(isPreparedNativeStage({ ...h.stage })).toBe(false);
@@ -59,7 +39,10 @@ describe('shared private native stage', () => {
     h.stage.publishResources();
     const witness = useEditorStore.getState().commitCompletedDocumentResourceCommand('Keep native composition', h.before, h.after,
       () => h.stage.redoResources(), () => h.stage.undoResources(), undefined, h.stage.retainedBytes,
-      { disposeRetainedSnapshots: () => h.stage.retire() });
+      { disposeRetainedSnapshots: () => h.stage.retire(), resourceReplayRecovery: {
+        compensateRedo: () => h.stage.recoverBefore(), compensateUndo: () => h.stage.recoverAfter(),
+        verifyPublishedRedo: () => h.stage.verifyHistoryAfter(), verifyPublishedUndo: () => h.stage.verifyHistoryBefore(),
+      } });
     expect(witness).not.toBeNull(); expect(h.stage.transferToHistory()).toBe(true);
     expect(h.stage.releasePreview()).toBe(true); expect(h.resources.has('private-shadow')).toBe(false);
     expect(rawTextureTilesEqual(h.resources.get(h.source.id)!, h.changed)).toBe(true);

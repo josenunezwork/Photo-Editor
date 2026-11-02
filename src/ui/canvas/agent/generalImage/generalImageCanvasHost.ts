@@ -69,7 +69,12 @@ function preparedNativeHistoryCallbacks(prepared: PreparedNativeStage, bridge: L
   };
   return {
     redo: () => { currentBridge(); prepared.redoResources(); }, undo: () => { currentBridge(); prepared.undoResources(); },
-    options: { disposeRetainedSnapshots: () => prepared.retire() },
+    options: { disposeRetainedSnapshots: () => prepared.retire(), resourceReplayRecovery: {
+      compensateRedo: () => { currentBridge(); prepared.recoverBefore(); prepared.verifyHistoryBefore(); },
+      compensateUndo: () => { currentBridge(); prepared.recoverAfter(); prepared.verifyHistoryAfter(); },
+      verifyPublishedRedo: () => { currentBridge(); prepared.verifyHistoryAfter(); },
+      verifyPublishedUndo: () => { currentBridge(); prepared.verifyHistoryBefore(); },
+    } },
   };
 }
 

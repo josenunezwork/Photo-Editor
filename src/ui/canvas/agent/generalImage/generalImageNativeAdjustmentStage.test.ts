@@ -23,17 +23,20 @@ function harness() {
   const document = createDocument({ id: 'native-original', name: 'Original', width: 3, height: 1, layers: [root, hidden], activeLayerId: root.id });
   useEditorStore.getState().setDocument(document);
   let rendered = original.slice();
+  const maskPixels = new Map<string, Uint8Array>();
   const resources = new Set<string>(), uploaded: Float32Array[] = [], installed = new Map<string, Uint8Array>();
   const bridge = {
     installLayerPixelsChecked: vi.fn((layer: Layer, _width: number, _height: number, pixels: Uint8Array) => { resources.add(layer.id); installed.set(layer.id, pixels.slice()); return true; }),
     createMask: vi.fn((layer: Layer) => { resources.add(layer.id); }),
-    uploadMask: vi.fn((_id: string, _width: number, _height: number, mask: Float32Array) => { uploaded.push(mask.slice()); }),
-    disposeLayer: vi.fn((id: string) => { resources.delete(id); installed.delete(id); }),
+    uploadMask: vi.fn((_id: string, _width: number, _height: number, mask: Float32Array) => { uploaded.push(mask.slice()); maskPixels.set(_id, new Uint8Array([...mask].flatMap(value => { const byte = Math.round(Math.min(1, Math.max(0, value)) * 255); return [byte, byte, byte, 255]; }))); }),
+    disposeLayer: vi.fn((id: string) => { resources.delete(id); installed.delete(id); maskPixels.delete(id); }),
+    captureDrawableTiles: vi.fn((id: string, _kind: 'layer' | 'mask', _sourceId: string, rects: readonly { x: number; y: number; width: number; height: number }[]) => rects.map(rect => ({ ...rect, glY: 0, role: 'resource-mask' as const, storage: 'rgba8' as const, data: maskPixels.get(id)!.slice() }))),
   };
   useEditorStore.setState({ resourceBridge: bridge as unknown as LayerResourceBridge });
   const compositor = {
     readCompositePixelsSrgb: vi.fn((draft: typeof document) => ({ width: 3, height: 1, data: draft.layers.length === document.layers.length ? original.slice() : rendered.slice() })),
     captureDocumentResourceWitness: vi.fn(() => Object.freeze({})), documentResourceWitnessMatches: vi.fn(() => true),
+    layerResourceAbsent: vi.fn((id: string) => !resources.has(id)),
     captureLayerResourceWitness: vi.fn((id: string) => resources.has(id) ? Object.freeze({ id }) : null),
     layerResourceWitnessMatches: vi.fn((witness: { id: string }) => resources.has(witness.id)),
   };
@@ -67,21 +70,20 @@ beforeEach(() => { useEditorStore.getState().setDocument(null); useEditorStore.s
 afterEach(() => { vi.restoreAllMocks(); });
 
 describe('checked editable native adjustment staging', () => {
-  it('refuses history replay on a different resource host before writing retained resources', async () => {
+  it('refuses a foreign wrong-size resource ID without adopting or disposing it', async () => {
     const h = harness(), signal = new AbortController().signal, capture = await h.port.capture(signal);
-    if (!capture) throw new Error('Missing capture.');
-    h.render(nativeResult);
+    if (!capture) throw new Error('Missing capture');
+    let foreignId = '';
+    h.compositor.layerResourceAbsent.mockImplementation(id => { foreignId = id; h.resources.add(id); return false; });
+    // A dimensioned witness reports null for the occupied wrong-size ID, while the namespace probe reports occupied.
+    h.compositor.captureLayerResourceWitness.mockImplementation(id => id === foreignId ? null : h.resources.has(id) ? { id } : null);
     const staged = await h.port.stageNativeAdjustmentStep!({ binding: capture.binding, source: capture.asset,
       step: { base: 'ORIGINAL', operations: [{ ...tone, kind: 'masked-adjustment', regionId: 'region' }] },
       regions: [await region(capture.asset)], protectionMask: null, base: null, signal });
-    expect(staged).not.toBeNull();
-    expect(await h.port.publishComposition!({ stagedId: staged!.stagedId, signal })).toMatchObject({ status: 'published' });
-    const published = useEditorStore.getState().document, disposeCount = h.bridge.disposeLayer.mock.calls.length;
-    useEditorStore.setState({ resourceBridge: { ...h.bridge } as unknown as LayerResourceBridge });
-    expect(() => useEditorStore.getState().undo()).toThrow('resource host changed');
-    expect(h.bridge.disposeLayer).toHaveBeenCalledTimes(disposeCount); expect(useEditorStore.getState().document).toBe(published);
-    useEditorStore.setState({ resourceBridge: h.bridge as unknown as LayerResourceBridge });
-    useEditorStore.getState().undo(); expect(useEditorStore.getState().document?.layers).toEqual(h.document.layers);
+    expect(staged).toBeNull(); expect(foreignId).not.toBe(''); expect(h.resources.has(foreignId)).toBe(true);
+    expect(h.compositor.captureLayerResourceWitness(foreignId)).toBeNull();
+    expect(h.bridge.createMask).not.toHaveBeenCalled(); expect(h.bridge.installLayerPixelsChecked).not.toHaveBeenCalled();
+    expect(h.bridge.disposeLayer).not.toHaveBeenCalled(); expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
   });
   it('stages four real ORIGINAL adjustment layers in order and publishes one reversible history command', async () => {
     const h = harness(), signal = new AbortController().signal, capture = await h.port.capture(signal);

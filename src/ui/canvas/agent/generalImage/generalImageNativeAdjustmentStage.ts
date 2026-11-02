@@ -1,4 +1,5 @@
 import type { Compositor } from '@/engine/Compositor';
+import { tileRectsForDirtyRect } from '@/engine/gl/rawTextureTileSnapshot';
 import { createAdjustmentNode } from '@/engine/ops/registry';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { decodeGeneralImageBytes, decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
@@ -21,6 +22,37 @@ import type { NativeStageMaskResource, NativeStageAddedLayer } from './generalIm
 
 export type NativeAdjustmentMaskResource = NativeStageMaskResource;
 export type GeneralImageNativeAdjustmentLayer = Omit<NativeStageAddedLayer, 'kind'>;
+
+/** Mask readback is transient; history retains resource witnesses and the immutable mask recipe, never another mask snapshot. */
+export function captureNativeStageAddedState(compositor: Compositor, bridge: LayerResourceBridge, layers: readonly NativeStageAddedLayer[]): (() => boolean) | null {
+  try {
+    for (const item of layers) if (item.layer.hasMask) {
+      if (!bridge.captureDrawableTiles) return null;
+      const { w, h } = item.layer.sourceSize;
+      const coverage = item.maskResource?.readCoverage() ?? item.mask;
+      if (!coverage || coverage.length !== w * h) return null;
+      try {
+        const rects = tileRectsForDirtyRect({ x: 0, y: 0, w, h }, w, h);
+        const tiles = bridge.captureDrawableTiles(item.layer.id, 'mask', item.layer.id, rects);
+        if (tiles.length !== rects.length) return null;
+        for (let index = 0; index < tiles.length; index++) {
+          const tile = tiles[index]!, rect = rects[index]!;
+          if (tile.storage !== 'rgba8' || tile.role !== 'resource-mask' || !(tile.data instanceof Uint8Array)
+            || tile.x !== rect.x || tile.y !== rect.y || tile.width !== rect.width || tile.height !== rect.height
+            || tile.glY !== h - rect.y - rect.height || tile.data.length !== rect.width * rect.height * 4) return null;
+          for (let y = 0; y < tile.height; y++) for (let x = 0; x < tile.width; x++) {
+            const expected = Math.round(Math.min(1, Math.max(0, coverage[(tile.glY + y) * w + tile.x + x]!)) * 255);
+            const offset = (y * tile.width + x) * 4;
+            if (tile.data[offset] !== expected || tile.data[offset + 1] !== expected || tile.data[offset + 2] !== expected || tile.data[offset + 3] !== 255) return null;
+          }
+        }
+      } finally { if (item.maskResource) coverage.fill(0); }
+    }
+    const witnesses = layers.map(item => compositor.captureLayerResourceWitness(item.layer.id, item.layer.sourceSize.w, item.layer.sourceSize.h));
+    if (witnesses.some(witness => !witness)) return null;
+    return () => witnesses.every(witness => witness !== null && compositor.layerResourceWitnessMatches(witness));
+  } catch { return null; }
+}
 export interface NativeAdjustmentStageContext {
   readonly target: Document;
   readonly compositor: Compositor;
@@ -191,7 +223,10 @@ export async function stageGeneralImageNativeAdjustment(input: GeneralImageNativ
     if (step.base === 'CURRENT' && (!base || !consumeGeneralImageNativeAdjustmentBaseWitness(base))) return null;
     const plan = createNativeStagePlan(context.target, draft, layers.map(layer => ({ ...layer, kind: 'added' as const })), step.base === 'CURRENT');
     if (!plan) return null;
-    prepared = createPreparedNativeStage(plan, context.bridge, { isCurrent: context.isCurrent, isPreviewIdAvailable: id => context.compositor.captureLayerResourceWitness(id, width, height) === null, reserve: bytes => bytes <= allocationBytes, refund: () => undefined, installAdded: context.install });
+    prepared = createPreparedNativeStage(plan, context.bridge, { isCurrent: context.isCurrent,
+      isPreviewIdAvailable: context.compositor.layerResourceAbsent.bind(context.compositor),
+      captureAddedState: captureNativeStageAddedState.bind(null, context.compositor, context.bridge),
+      reserve: bytes => bytes <= allocationBytes, refund: () => undefined, installAdded: context.install });
     installationAttempted = true;
     if (!prepared.prepare() || !live()) return null;
     const raw = readPixelOnlyDocumentOutput('general-image-capture', plan.renderDocument, document => context.compositor.readCompositePixelsSrgb(document));

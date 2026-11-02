@@ -13,6 +13,10 @@ export interface PreparedNativeStage {
   publishResources(): void;
   redoResources(): void;
   undoResources(): void;
+  recoverBefore(): void;
+  recoverAfter(): void;
+  verifyHistoryBefore(): void;
+  verifyHistoryAfter(): void;
   releasePreview(): boolean;
   transferToHistory(): boolean;
   retire(): void;
@@ -27,11 +31,14 @@ export function createPreparedNativeStage(plan: NativeStagePlan, bridge: LayerRe
   readonly isPreviewIdAvailable: (id: string) => boolean;
   readonly refund: () => void;
   readonly installAdded: (layers: readonly NativeStageAddedLayer[]) => boolean;
+  readonly captureAddedState?: (layers: readonly NativeStageAddedLayer[]) => (() => boolean) | null;
 }): PreparedNativeStage {
   let admission: Pick<typeof ports, 'isCurrent' | 'reserve' | 'isPreviewIdAvailable'> | null = {
     isCurrent: ports.isCurrent, reserve: ports.reserve, isPreviewIdAvailable: ports.isPreviewIdAvailable,
   };
   const installAddedResources = ports.installAdded, refundReservation = ports.refund;
+  const resourceAbsent = ports.isPreviewIdAvailable, captureAddedState = ports.captureAddedState;
+  let addedState: (() => boolean) | null = null;
   const issued = isNativeStagePlan(plan);
   const allocation = planNativeStageAllocation(plan);
   const reservedBytes = allocation.retainedBytes + allocation.gpuBytes + allocation.replacementSnapshotBytes + allocation.temporaryBytes;
@@ -46,19 +53,43 @@ export function createPreparedNativeStage(plan: NativeStagePlan, bridge: LayerRe
   const refund = () => { if (reserved) { reserved = false; refundReservation(); } };
   const releaseAdded = (): boolean => {
     for (const item of [...added].reverse()) if (pendingAdded.has(item.layer.id)) {
-      try { bridge.disposeLayer(item.layer.id); pendingAdded.delete(item.layer.id); } catch { /* Failed disposal retains ownership and its reservation. */ }
+      try { bridge.disposeLayer(item.layer.id); if (!resourceAbsent(item.layer.id)) throw new Error('Native added resource remains resident.'); pendingAdded.delete(item.layer.id); } catch { /* Failed disposal retains ownership and its reservation. */ }
     }
     return pendingAdded.size === 0;
   };
   const installAdded = () => {
+    if (added.some(item => !resourceAbsent(item.layer.id))) throw new Error('Native stage resource ID is already resident.');
     for (const item of added) pendingAdded.add(item.layer.id);
     if (!installAddedResources(added)) throw new Error('Native stage added resources could not be installed.');
+    addedState = added.length ? captureAddedState?.(added) ?? null : () => true;
+    if (!addedState?.()) throw new Error('Native stage added resource verification failed.');
+  };
+  const beforeVerified = () => replacements.verifyBefore() && added.every(item => resourceAbsent(item.layer.id));
+  const afterVerified = () => replacements.verifyAfter() && addedState?.() === true;
+  const removeOwnedAdded = () => {
+    for (const item of added) pendingAdded.add(item.layer.id);
+    if (!releaseAdded()) throw new Error('Native stage added resource cleanup failed.');
+    addedState = null;
+  };
+  const recover = (direction: 'before' | 'after') => {
+    if (!prepared || retired) throw new Error('Native stage recovery is unavailable.');
+    uncertain = true;
+    if (direction === 'before') {
+      replacements.restoreBefore(); removeOwnedAdded();
+      if (!beforeVerified()) throw new Error('Native stage BEFORE recovery is incomplete.');
+    } else {
+      replacements.restoreAfter(); removeOwnedAdded(); installAdded();
+      if (!afterVerified()) throw new Error('Native stage AFTER recovery is incomplete.');
+    }
+    uncertain = false;
   };
   const restoreForward = () => {
     if (!prepared || retired || uncertain) throw new Error('Native stage is unavailable.');
-    try { installAdded(); replacements.applyForward(); }
+    try { installAdded(); replacements.applyForward(); if (!afterVerified()) throw new Error('Native stage Redo verification failed.'); }
     catch (error) {
-      if (!releaseAdded()) throw new AggregateError([error], 'Native stage redo cleanup failed.');
+      const released = releaseAdded();
+      if (!released || !beforeVerified()) uncertain = true;
+      if (!released) throw new AggregateError([error], 'Native stage redo cleanup failed.');
       throw error;
     }
   };
@@ -99,21 +130,14 @@ export function createPreparedNativeStage(plan: NativeStagePlan, bridge: LayerRe
     redoResources: restoreForward,
     undoResources: () => {
       if (!prepared || retired || uncertain) throw new Error('Native stage is unavailable.');
-      replacements.applyBackward();
-      const disposed: NativeStageAddedLayer[] = [];
       try {
-        for (const item of [...added].reverse()) { disposed.push(item); bridge.disposeLayer(item.layer.id); pendingAdded.delete(item.layer.id); }
-      } catch (error) {
-        const errors: unknown[] = [error];
-        try {
-          for (const item of disposed) pendingAdded.add(item.layer.id);
-          if (!installAddedResources(disposed.reverse())) throw new Error('Native stage undo resource compensation failed.');
-        } catch (compensationError) { errors.push(compensationError); }
-        try { replacements.applyForward(); } catch (compensationError) { errors.push(compensationError); }
-        if (errors.length > 1) throw new AggregateError(errors, 'Native stage undo compensation failed.');
-        throw error;
-      }
+        replacements.applyBackward(); removeOwnedAdded();
+        if (!beforeVerified()) throw new Error('Native stage Undo verification failed.');
+      } catch (error) { if (!afterVerified()) uncertain = true; throw error; }
     },
+    recoverBefore: () => recover('before'), recoverAfter: () => recover('after'),
+    verifyHistoryBefore: () => { if (!beforeVerified()) { uncertain = true; throw new Error('Native stage BEFORE resources changed.'); } },
+    verifyHistoryAfter: () => { if (!afterVerified()) { uncertain = true; throw new Error('Native stage AFTER resources changed.'); } },
     releasePreview: () => {
       const shadowsReleased = replacements.releasePreview();
       const additionsReleased = transferred ? true : releaseAdded();

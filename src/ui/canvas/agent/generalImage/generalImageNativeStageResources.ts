@@ -10,6 +10,8 @@ export interface NativeStageReplacementResources {
   verifyAfter(): boolean;
   applyForward(): void;
   applyBackward(): void;
+  restoreBefore(): void;
+  restoreAfter(): void;
   releasePreview(): boolean;
   retire(): boolean;
 }
@@ -84,6 +86,19 @@ export function createNativeStageReplacementTransaction(
       throw error;
     }
   };
+  // Recovery compares each write with its actual current bytes; a failed replay need not leave a complete BEFORE or AFTER image.
+  const recover = (direction: 'before' | 'after') => {
+    if (!prepared || retired || pairs.length > 0 && !bridge.restoreDrawableTilesChecked) throw new Error('Native stage recovery is unavailable.');
+    for (const pair of pairs) {
+      const current = capture(pair.layerId, 'layer', pair.width, pair.height);
+      if (!rawTextureTilesEqual(current, pair[direction])) bridge.restoreDrawableTilesChecked!(pair.layerId, 'layer', pair[direction], current);
+      if (pair.mask) {
+        const currentMask = capture(pair.layerId, 'mask', pair.width, pair.height);
+        if (!rawTextureTilesEqual(currentMask, pair.mask)) bridge.restoreDrawableTilesChecked!(pair.layerId, 'mask', pair.mask, currentMask);
+      }
+    }
+    if (!verify(direction)) throw new Error('Native stage recovery did not restore every resource.');
+  };
   return Object.freeze({
     get retainedBytes() { return pairs.reduce((sum, pair) => sum + rawTextureTilesByteLength(pair.before) + rawTextureTilesByteLength(pair.after) + (pair.mask ? rawTextureTilesByteLength(pair.mask) : 0), 0); },
     previewLayerIds: previews,
@@ -120,6 +135,7 @@ export function createNativeStageReplacementTransaction(
     },
     verifyBefore: () => verify('before'), verifyAfter: () => verify('after'),
     applyForward: () => apply('forward'), applyBackward: () => apply('backward'), releasePreview,
+    restoreBefore: () => recover('before'), restoreAfter: () => recover('after'),
     retire: () => {
       admission = null;
       if (retired) return true;
