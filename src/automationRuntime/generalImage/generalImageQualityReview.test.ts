@@ -3,7 +3,7 @@ import { createGeneralImagePreview, createGeneralImagePreviewCrop, encodeGeneral
 import { generalImageQualityCoverage } from '@/lib/automation/generalImage/qualityEvidenceProtocol';
 import { GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA } from '@/lib/automation/generalImage/qualityEvidenceTypes';
 import type { GeneralImageAsset } from '@/lib/automation/generalImage/types';
-import { createGeneralImageHostQualityReview, retainGeneralImageHostQualityReview } from './generalImageQualityReview';
+import { createGeneralImageHostQualityReview, createGeneralImageHostQualityPlannerFeedback, retainGeneralImageHostQualityReview } from './generalImageQualityReview';
 const capability = { version: GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, ready: true };
 const source: GeneralImageAsset = { id: 'source', name: 'Original', role: 'source', ...encodeGeneralImagePixels(2, 1, new Uint8Array([10,20,30,255,40,50,60,255]))! };
 const candidate = encodeGeneralImagePixels(2, 1, new Uint8Array([80,20,30,255,40,50,60,255]))!;
@@ -47,6 +47,11 @@ describe('host localized quality context', () => {
     const evidence={version:GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA,viewSetDigest:context.viewSetDigest,findings:[{requirementId:'r',viewIds:context.views.map(view=>view.viewId),bbox:{x:0,y:0,width:1,height:1},category:'contact' as const,sourceObservation:'The contact shadow exists in the source',candidateObservation:'The contact shadow is preserved',origin:'inherited' as const,disposition:'nonissue' as const,severity:'none' as const,confidence:'high' as const,suggestedIntervention:'none' as const}]};
     const proposal={kind:'critique' as const,verdict:'accept' as const,summary:'Preserved',issues:[],qualityEvidence:evidence};
     expect(retainGeneralImageHostQualityReview(proposal,context,[{id:'r',text:'Preserve shadow'}])?.qualityEvidence.findings[0]?.origin).toBe('inherited');
+    const retained = { id: 'candidate', pixels: candidate, qualityEvidence: evidence, qualityReviewContext: context };
+    const feedbackInput = { taskId: 'task', intentEpoch: 0, source, requirements: [{ id: 'r', text: 'Preserve shadow' }], candidates: [{ candidate: retained, role: 'previous' as const }], isCurrent: () => true };
+    expect(await createGeneralImageHostQualityPlannerFeedback(feedbackInput)).toContain('nonissue');
+    expect(await createGeneralImageHostQualityPlannerFeedback({ ...feedbackInput, candidates: [{ candidate: { ...retained, pixels: source }, role: 'previous' }] })).toBe('');
+    expect(await createGeneralImageHostQualityPlannerFeedback({ ...feedbackInput, isCurrent: () => false })).toBe('');
     expect(retainGeneralImageHostQualityReview({...proposal,qualityEvidence:{...evidence,viewSetDigest:'f'.repeat(64)}},context,[{id:'r',text:'Preserve shadow'}])).toBeNull();
     expect(retainGeneralImageHostQualityReview(proposal,context,[{id:'other',text:'Other'}])).toBeNull(); expect(retainGeneralImageHostQualityReview(proposal,undefined,[{id:'r',text:'Preserve shadow'}])).toBeNull();
   });

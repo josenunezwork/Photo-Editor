@@ -1,5 +1,5 @@
 import { GENERAL_IMAGE_QUALITY_REVIEW_COPY as QUALITY_COPY } from './generalImageQualityReviewCopy';
-import { createGeneralImageHostQualityReview, retainGeneralImageHostQualityReview, type GeneralImageRetainedQualityReview } from './generalImageQualityReview';
+import { createGeneralImageHostQualityReview, createGeneralImageHostQualityPlannerFeedback, retainGeneralImageHostQualityReview, type GeneralImageRetainedQualityReview } from './generalImageQualityReview';
 import { GENERAL_IMAGE_REPAIR_INPUT_SCHEMA, GENERAL_IMAGE_REPAIR_ASSET_ID } from '@/lib/automation/generalImage/repairInputTypes';
 import type { GeneralImageRepairSelection } from './generalImageRepairInput';
 import { GENERAL_IMAGE_REPAIR_INPUT_COPY as REPAIR_COPY } from './generalImageRepairInputCopy';
@@ -759,10 +759,20 @@ export function createGeneralImageTaskController(
       return `${status}${program !== null && program !== undefined && lastProgram.length > 0 ? program === lastProgram ? ' Method matches previousProgram.' : ' Method differs from previousProgram.' : ''}`;
     })();
     const repairContext = input.sharePreviews && input.repairContext ? `Prior set item context (advisory): ${JSON.stringify({ failureReason: input.repairContext.failureReason, methodHint: input.repairContext.methodHint ?? null })}` : '';
+    const qualityCapture = { source: sourceAsset(input.assets)!, taskId: view.taskId!, direction: pendingDirection, selected: view.selectedCandidateId };
+    const qualityCandidates: { candidate: GeneralImageCandidate; role: 'repair' | 'displayed' | 'current' | 'previous' }[] = [];
+    if (repair) qualityCandidates.push({ candidate: repair, role: 'repair' });
+    if (reference && reference.id !== repair?.id) qualityCandidates.push({ candidate: reference, role: reference.id === view.selectedCandidateId ? 'displayed' : reference.id === view.incumbentCandidateId ? 'current' : 'previous' });
+    const qualityFeedback = input.sharePreviews ? await createGeneralImageHostQualityPlannerFeedback({ taskId: qualityCapture.taskId, intentEpoch: revision, source: qualityCapture.source, requirements: view.requirements, candidates: qualityCandidates, isCurrent: () => live(run) && revision === view.intentRevision && view.taskId === qualityCapture.taskId && pendingDirection === qualityCapture.direction && view.selectedCandidateId === qualityCapture.selected && input !== null && sourceAsset(input.assets) === qualityCapture.source && repairGeneration === repairSelectionGeneration && qualityCandidates.every(entry => view.candidates.some(candidate => candidate.id === entry.candidate.id && candidate.pixels === entry.candidate.pixels)) }) : '';
+    if (!live(run) || revision !== view.intentRevision) return null;
+    if (repair && (repairGeneration !== repairSelectionGeneration || repairCandidateId !== repair.id || !repairAvailable())) return null;
     const parts = [generalImageServiceAvailabilityFeedback(serviceAvailability()), workingAvailable() ? WORKING_COPY.sharing : '', repair ? REPAIR_COPY.sharing : '', referenceText, repairContext, plannerBrief(), plannerNote(), lastQuestion.length === 0 ? '' : `Previous clarification request: ${lastQuestion}`, feedback.slice(0, 6000), plannerAttemptFeedback(), plannerDirectionFeedback()].filter(Boolean);
+    const directionFeedback = plannerDirectionFeedback();
+    const ordinaryFeedback = qualityFeedback ? [directionFeedback, ...parts.filter(part => part !== directionFeedback)].filter(Boolean).join('\n') : parts.join('\n');
+    const boundedFeedback = qualityFeedback ? `${ordinaryFeedback.slice(0, MAX_MODEL_FEEDBACK_CHARACTERS - qualityFeedback.length - 1)}\n${qualityFeedback}` : ordinaryFeedback.slice(0, MAX_MODEL_FEEDBACK_CHARACTERS);
     return {
       version: GENERAL_IMAGE_PROTOCOL, taskId: view.taskId!, intentEpoch: revision, role: 'planner', routingPolicyId: status!.modelRouting.policyId, routing: routingReason === 'routine' ? { route: 'routine', reason: 'routine' } : { route: 'repair', reason: routingReason }, maxModelCostMicros: input.maxModelCostMicros, planAllowed: !planAdmitted, ...(planRequired && !planAdmitted ? { planRequired: true } : {}), goal: view.goal,
-      assets: input.assets.map(({ id, name, role, width, height }) => ({ id, name, role, width, height })), journal: [], previews: Object.freeze([...shared, ...crops]), feedback: parts.join('\n').slice(0, MAX_MODEL_FEEDBACK_CHARACTERS), previousProgram: lastProgram.length > 0 ? lastProgram : null, remainingExperiments: GENERAL_IMAGE_LIMITS.maxExperiments - view.experiments,
+      assets: input.assets.map(({ id, name, role, width, height }) => ({ id, name, role, width, height })), journal: [], previews: Object.freeze([...shared, ...crops]), feedback: boundedFeedback, previousProgram: lastProgram.length > 0 ? lastProgram : null, remainingExperiments: GENERAL_IMAGE_LIMITS.maxExperiments - view.experiments,
       ...(workingAvailable() ? { workingInput: status!.workingInput } : {}),
       ...(repair && workingContext() ? { repairInput: workingInputs.repairPlanning(repair, workingContext()!) } : {}),
       ...(isGeneralImageWorkerFeatureReady(status, 'native-adjustment') && canvas.stageNativeAdjustmentStep ? { nativeAdjustmentStep: { version: 'general-image-native-adjustment-step-v1' as const, bases: nativeAvailable() ? ['ORIGINAL' as const, 'CURRENT' as const] : ['ORIGINAL' as const], remainingOperations: Math.max(0, GENERAL_IMAGE_LIMITS.maxExperiments - view.experiments) } } : {}),
@@ -1143,7 +1153,7 @@ export function createGeneralImageTaskController(
       plannerCrops = [];
       if (request === null) {
         plannerCrops = [];
-        if (live(runEpoch) && requestRevision !== view.intentRevision) { feedback = 'Direction changed. Re-plan before dispatching work.'; continue; }
+        if (live(runEpoch) && (requestRevision !== view.intentRevision || pendingDirection !== null)) { feedback = 'Direction changed. Re-plan before dispatching work.'; continue; }
         return;
       }
       if (!live(runEpoch)) return;

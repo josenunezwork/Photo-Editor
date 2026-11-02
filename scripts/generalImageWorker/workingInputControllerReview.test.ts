@@ -20,7 +20,7 @@ const imageService = { provider: 'image-test', model: 'image-model', maxCostMicr
 async function run(verdict: 'accept' | 'revise', canonical = true, quality = false) {
   const registry = new WorkingInputRegistry({ taskId: 'task', source, mask, imageService, policy: GENERAL_IMAGE_TEST_POLICY, expiresAt: Date.now() + 600_000, isCurrent: epoch => epoch === 0 });
   const region: GeneralImageRegionResource = { id: 'region', taskId: 'task', intentEpoch: 0, sourceAssetId: 'source', sourceSha256: await sha256Bytes(decodeGeneralImagePixels(source)!), maskSha256: await sha256Bytes(new Uint8Array([0,255,0])), width: 3, height: 1, provenance: 'model', modelId: 'sam2.1-hiera-small', checkpointSha256: 'c'.repeat(64), version: 1, bounds: { x: 1, y: 0, width: 1, height: 1 }, coverage: 1 / 3, score: 0.9, scoreKind: 'predicted-iou', parentIds: [], overlayPreviewId: null, alpha8Base64: btoa(String.fromCharCode(0,255,0)) };
-  let planning = 0; let actual: GeneralImageModelRequest | null = null; let emittedRepair = false;
+  let planning = 0; let actual: GeneralImageModelRequest | null = null; let emittedRepair = false; let plannerFeedback = '';
   let issuedAccepted = false; let issuedRevise = false; let sawPlannerOverlay = false;
   const worker: GeneralImageWorkerPort = {
     status: vi.fn<GeneralImageWorkerPort['status']>(async () => ({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'openai', model: 'planner', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService, ...(quality ? { qualityEvidence: { version: GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, ready: true } } : {}), repairInput: { version: GENERAL_IMAGE_REPAIR_INPUT_SCHEMA, ready: true }, workingInput: { version: 'general-image-working-input-v1', ready: true }, regionCapabilities: [{ modelId: region.modelId, checkpointSha256: region.checkpointSha256, scoreModes: [{ promptKind: 'geometric', scoreKind: 'predicted-iou' }] }] })),
@@ -31,7 +31,7 @@ async function run(verdict: 'accept' | 'revise', canonical = true, quality = fal
         if (planning === 1) return generalImageTestTurn(request, { kind: 'region', operation: { kind: 'segment', sourceAssetId: 'source', modelId: region.modelId, prompt: { kind: 'geometric', foreground: [[1.5,0.5]], background: [], box: null } }, explanation: 'Find the object' });
         sawPlannerOverlay ||= request.previews.some(preview => preview.role === 'region');
         if (planning === 2) return generalImageTestTurn(request, { kind: 'experiment', program: 'change_middle_object', targetRegionId: region.id, explanation: 'Adjust the object', requirementIds: ['req-1'] });
-        emittedRepair = request.repairInput?.sourceAssetId === 'REPAIR';
+        emittedRepair = request.repairInput?.sourceAssetId === 'REPAIR'; plannerFeedback = request.feedback;
         return generalImageTestTurn(request, { kind: 'finish', outcome: 'partial', summary: 'Retain the reviewed result', unmet: ['Appearance'] });
       }
       actual = request;
@@ -56,7 +56,7 @@ async function run(verdict: 'accept' | 'revise', canonical = true, quality = fal
   const controller = createGeneralImageTaskController(worker, { capture: vi.fn(), publish: vi.fn() }, { createTaskId: () => 'task' });
   await controller.start({ goal: 'Adjust the object appearance', assets: [source, mask], binding: { documentId: 'doc', revision: 1, generation: 1 }, sourceKey: null, sharePreviews: true, maxImageCostMicros: 20, maxModelCostMicros: 5_000_000 });
   const snapshot = controller.getSnapshot(); controller.dispose(); registry.revoke();
-  return { request: actual!, issuedAccepted, issuedRevise, emittedRepair, sawPlannerOverlay, snapshot };
+  return { request: actual!, issuedAccepted, issuedRevise, emittedRepair, plannerFeedback, sawPlannerOverlay, snapshot };
 }
 
 describe('regional controller output through canonical Node review', () => {
@@ -76,6 +76,12 @@ describe('regional controller output through canonical Node review', () => {
     expect(result.snapshot.candidates[0]?.qualityEvidence?.findings[0]).toMatchObject({ origin: 'inherited', disposition: 'nonissue' });
     expect(result.snapshot.candidates[0]?.qualityReviewContext?.viewSetDigest).toBe(result.request.qualityEvidence?.viewSetDigest);
     expect(result.issuedAccepted).toBe(true);
+  });
+  it('forwards retained diagnostics only for the actual shared repair preview within the existing feedback limit', async () => {
+    const result = await run('revise', true, true);
+    expect(result.plannerFeedback).toContain('nonissue'); expect(result.plannerFeedback).toContain('origin=inherited');
+    expect(result.plannerFeedback).toContain('REPAIR candidate=candidate-1'); expect(result.plannerFeedback.length).toBeLessThanOrEqual(16_000);
+    const legacy = await run('revise'); expect(legacy.plannerFeedback).not.toContain('source=');
   });
   it('retains actual regional evidence for a critic without canonical working-output lineage', async () => {
     const result = await run('revise', false);

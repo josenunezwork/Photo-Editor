@@ -99,7 +99,7 @@ export function createGeneralImageCohortController(worker: GeneralImageCohortWor
     try {
       const reservedBudget = budgetFor(item, initial);
       const reservedBytes = item.width * item.height * 4 + item.height + 65_536 + 272 * 1024 + (manifest.method.definition.regionPreparation ? 272 * 1024 : 0);
-      let snapshot = await store.reserveItem({ fence: initial.fence, itemId: item.itemId, expectedRevision: revision, reservedBytes, budget: reservedBudget }, currentLease);
+      let snapshot = await store.reserveItem({ fence: initial.fence, itemId: item.itemId, expectedRevision: revision, taskId, reservedBytes, budget: reservedBudget }, currentLease);
       revision = snapshot.items.find(row => row.itemId === item.itemId)!.revision;
       reserved = true;
       await refresh();
@@ -150,7 +150,7 @@ export function createGeneralImageCohortController(worker: GeneralImageCohortWor
           if (!signal.aborted) { await store.commitItem({ fence: initial.fence, itemId: item.itemId, expectedRevision: revision, state: 'unresolved', reason: 'The item deadline was reached.' }, currentLease); committed = true; await refresh(); }
           return;
         }
-        await store.commitItem({ fence: initial.fence, itemId: item.itemId, expectedRevision: revision, state: 'ready', ...preparationFields, stillAuthorized: () => !itemAbort.signal.aborted && !signal.aborted, retainedBudget: { modelMicros: modelUsed, imageMicros: imageUsed, totalMicros: modelUsed + imageUsed }, resultPng: new Blob([new Uint8Array(encoded)], { type: 'image/png' }), resultThumbnail: resultThumbnail(item.width, item.height, bytes), identity: { cohortId: initial.fence.cohortId, itemId: item.itemId, manifestDigest: initial.manifestDigest, sourcePixelDigest: item.sourcePixelDigest, candidatePixelDigest: result.candidateDigest, candidatePngDigest, methodContentDigest: initial.manifest.method.contentDigest, invocationDigest: item.invocationDigest, ...(result.preparation ? { preparation: result.preparation } : {}), ...(initial.manifest.serviceContextDigest ? { serviceContextDigest: initial.manifest.serviceContextDigest } : {}), visualRequirementsDigest }, reviewReceiptId: result.reviewReceiptId }, currentLease);
+        await store.commitItem({ fence: initial.fence, itemId: item.itemId, expectedRevision: revision, state: 'ready', ...(result.qualityEvidence && result.qualityReviewContext ? { qualityEvidence: result.qualityEvidence, qualityReviewContext: result.qualityReviewContext } : {}), ...preparationFields, stillAuthorized: () => !itemAbort.signal.aborted && !signal.aborted, retainedBudget: { modelMicros: modelUsed, imageMicros: imageUsed, totalMicros: modelUsed + imageUsed }, resultPng: new Blob([new Uint8Array(encoded)], { type: 'image/png' }), resultThumbnail: resultThumbnail(item.width, item.height, bytes), identity: { cohortId: initial.fence.cohortId, itemId: item.itemId, manifestDigest: initial.manifestDigest, sourcePixelDigest: item.sourcePixelDigest, candidatePixelDigest: result.candidateDigest, candidatePngDigest, methodContentDigest: initial.manifest.method.contentDigest, invocationDigest: item.invocationDigest, ...(result.preparation ? { preparation: result.preparation } : {}), ...(initial.manifest.serviceContextDigest ? { serviceContextDigest: initial.manifest.serviceContextDigest } : {}), visualRequirementsDigest }, reviewReceiptId: result.reviewReceiptId }, currentLease);
         committed = true;
         if (item.itemId === chosenItemId) {
           const saved = await store.read(initial.fence.projectId, initial.fence.cohortId);
