@@ -46,6 +46,7 @@ describe('private native stage replacement resources', () => {
     (delta.afterRaw[0]!.data as Float32Array).fill(7);
     expect(tx.verifyBefore()).toBe(true);
     tx.applyForward(); expect(tx.verifyAfter()).toBe(true);
+    expect(Array.from(h.raster.get('source')![0]!.data)).toEqual(Array.from(tile([0.02, 0.8, 0.3, 0]).data));
     tx.applyBackward(); expect(tx.verifyBefore()).toBe(true);
     tx.applyForward(); expect(tx.verifyAfter()).toBe(true);
     expect(tx.releasePreview()).toBe(true);
@@ -70,6 +71,24 @@ describe('private native stage replacement resources', () => {
     const bytes = tx.retainedBytes;
     expect(tx.releasePreview()).toBe(false); expect(tx.retire()).toBe(false); expect(tx.retainedBytes).toBe(bytes);
     h.failDispose(''); expect(tx.releasePreview()).toBe(true); expect(tx.retire()).toBe(true);
+  });
+  it('refuses replay when a retained source mask changes', () => {
+    const h = harness(), delta = h.make('source', 'shadow', [0, 0, 0, 1], [1, 1, 1, 1], true);
+    const tx = createNativeStageReplacementTransaction(h.bridge, [delta], h.isCurrent);
+    expect(tx.prepare()).toBe(true);
+    h.masks.get('source')![0]!.data[0] = 0;
+    expect(tx.verifyBefore()).toBe(false);
+    expect(() => tx.applyForward()).toThrow('predecessor changed');
+    expect(h.writes).toEqual(['shadow']);
+  });
+  it('copies bridge capture buffers before retaining them', () => {
+    const h = harness(), delta = h.make('source', 'shadow', [0.1, 0.2, 0.3, 0], [0.9, 0.8, 0.7, 0]);
+    h.bridge.captureDrawableTiles = (id, kind) => (kind === 'layer' ? h.raster : h.masks).get(id)!;
+    const tx = createNativeStageReplacementTransaction(h.bridge, [delta], h.isCurrent);
+    expect(tx.prepare()).toBe(true);
+    h.raster.get('source')![0]!.data.fill(1);
+    expect(tx.verifyBefore()).toBe(false);
+    expect(() => tx.applyForward()).toThrow('predecessor changed');
   });
   it('rechecks source lifetime after shadow duplication before any pixel write', () => {
     const h = harness(), delta = h.make('source', 'shadow', [0, 0, 0, 1], [1, 1, 1, 1]);

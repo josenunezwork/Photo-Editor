@@ -14,7 +14,7 @@ export interface NativeStageReplacementResources {
   retire(): boolean;
 }
 
-type Pair = Readonly<{ layerId: string; width: number; height: number; before: readonly RawTextureTileSnapshot[]; after: readonly RawTextureTileSnapshot[] }>;
+type Pair = Readonly<{ layerId: string; width: number; height: number; before: readonly RawTextureTileSnapshot[]; after: readonly RawTextureTileSnapshot[]; mask: readonly RawTextureTileSnapshot[] | null }>;
 
 function copyTiles(tiles: readonly RawTextureTileSnapshot[]): RawTextureTileSnapshot[] {
   return tiles.map(tile => ({ ...tile, data: tile.data.slice() }));
@@ -37,9 +37,11 @@ export function createNativeStageReplacementTransaction(
   replacements: readonly NativeStageRasterReplacement[],
   isCurrent: () => boolean,
 ): NativeStageReplacementResources {
+  let inputs: readonly NativeStageRasterReplacement[] | null = replacements;
+  replacements = [];
   const pairs: Pair[] = [];
   const pending = new Set<string>();
-  const previews = Object.freeze(replacements.map(item => item.previewLayer.id));
+  const previews = Object.freeze(inputs.map(item => item.previewLayer.id));
   let attempted = false, prepared = false, retired = false;
   const live = () => { try { return isCurrent(); } catch { return false; } };
   const capture = (layerId: string, kind: 'layer' | 'mask', width: number, height: number) => {
@@ -56,18 +58,21 @@ export function createNativeStageReplacementTransaction(
   };
   const verify = (direction: 'before' | 'after') => {
     if (!prepared || retired) return false;
-    try { return pairs.every(pair => rawTextureTilesEqual(capture(pair.layerId, 'layer', pair.width, pair.height), pair[direction])); }
+    try { return pairs.every(pair => rawTextureTilesEqual(capture(pair.layerId, 'layer', pair.width, pair.height), pair[direction])
+      && (!pair.mask || rawTextureTilesEqual(capture(pair.layerId, 'mask', pair.width, pair.height), pair.mask))); }
     catch { return false; }
   };
   const apply = (direction: 'forward' | 'backward') => {
     if (!prepared || retired || (pairs.length > 0 && !bridge.restoreDrawableTilesChecked)) throw new Error('Native stage resources are unavailable.');
     const restore = bridge.restoreDrawableTilesChecked!;
     const applied: Pair[] = [];
+    if (!verify(direction === 'forward' ? 'before' : 'after')) throw new Error('Native stage resource predecessor changed.');
     try {
       for (const pair of direction === 'forward' ? pairs : [...pairs].reverse()) {
         restore(pair.layerId, 'layer', direction === 'forward' ? pair.after : pair.before, direction === 'forward' ? pair.before : pair.after);
         applied.push(pair);
       }
+      if (!verify(direction === 'forward' ? 'after' : 'before')) throw new Error('Native stage resource verification failed.');
     } catch (error) {
       const errors: unknown[] = [error];
       for (const pair of applied.reverse()) {
@@ -79,23 +84,26 @@ export function createNativeStageReplacementTransaction(
     }
   };
   return Object.freeze({
-    get retainedBytes() { return pairs.reduce((sum, pair) => sum + rawTextureTilesByteLength(pair.before) + rawTextureTilesByteLength(pair.after), 0); },
+    get retainedBytes() { return pairs.reduce((sum, pair) => sum + rawTextureTilesByteLength(pair.before) + rawTextureTilesByteLength(pair.after) + (pair.mask ? rawTextureTilesByteLength(pair.mask) : 0), 0); },
     previewLayerIds: previews,
     prepare: () => {
-      if (attempted || retired || !live() || (replacements.length > 0 && (!bridge.captureDrawableTiles || !bridge.restoreDrawableTilesChecked))) return false;
+      if (attempted || retired || !inputs) return false;
       attempted = true;
-      const targetIds = new Set(replacements.map(item => item.beforeLayer.id));
-      if (targetIds.size !== replacements.length || new Set(previews).size !== previews.length || previews.some(id => targetIds.has(id))) return false;
+      const draft = inputs;
+      inputs = null;
+      if (!live() || (draft.length > 0 && (!bridge.captureDrawableTiles || !bridge.restoreDrawableTilesChecked))) return false;
+      const targetIds = new Set(draft.map(item => item.beforeLayer.id));
+      if (targetIds.size !== draft.length || new Set(previews).size !== previews.length || previews.some(id => targetIds.has(id))) return false;
       try {
-        for (const item of replacements) {
+        for (const item of draft) {
           const { beforeLayer, previewLayer } = item;
           const { w, h } = beforeLayer.sourceSize;
           if (!live() || beforeLayer.type !== 'raster' || previewLayer.type !== 'raster' || previewLayer.sourceSize.w !== w || previewLayer.sourceSize.h !== h || previewLayer.hasMask !== beforeLayer.hasMask) throw new Error('Invalid native preview.');
           const before = copyTiles(capture(beforeLayer.id, 'layer', w, h));
           const after = copyTiles(item.afterRaw);
-          pairs.push({ layerId: beforeLayer.id, width: w, height: h, before, after });
+          const beforeMask = beforeLayer.hasMask ? copyTiles(capture(beforeLayer.id, 'mask', w, h)) : null;
+          pairs.push({ layerId: beforeLayer.id, width: w, height: h, before, after, mask: beforeMask });
           if (!sameLayout(before, after) || !live()) throw new Error('Incompatible native preview tiles.');
-          const beforeMask = beforeLayer.hasMask ? capture(beforeLayer.id, 'mask', w, h) : null;
           pending.add(previewLayer.id);
           bridge.duplicateLayer(beforeLayer.id, previewLayer);
           if (!live() || !rawTextureTilesEqual(before, capture(previewLayer.id, 'layer', w, h))
@@ -113,7 +121,8 @@ export function createNativeStageReplacementTransaction(
     retire: () => {
       if (retired) return true;
       if (pending.size) return false;
-      for (const pair of pairs) { erase(pair.before); erase(pair.after); }
+      inputs = null;
+      for (const pair of pairs) { erase(pair.before); erase(pair.after); if (pair.mask) erase(pair.mask); }
       pairs.length = 0; retired = true; return true;
     },
   });
