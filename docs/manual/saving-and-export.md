@@ -646,9 +646,11 @@ group structure, the document's guides, resolution, and a flattened composite pr
 browsers show a thumbnail.
 
 Documented losses include: adjustment layers (omitted — not representable in the common PSD subset),
-non-destructive effects (not written as Photoshop adjustments), editable text and vector shapes
-(exported as their raster source only; PSD text and path
-metadata are intentionally omitted), non-destructive scale/rotation and perspective (source pixels
+non-destructive effects (not written as Photoshop adjustments), unsupported text typography and vector shapes
+(exported as their raster source only). Plain single-line point text in Arial, Helvetica,
+Times New Roman, or Courier New at regular/bold weight, including italic without tracking or
+decorations, retains editable metadata and its raster preview; cross-application redraw may change
+layout. Other losses include non-destructive scale/rotation and perspective (source pixels
 and position are written without the transform), the document selection, and the source ICC profile
 (*"cannot be written through ag-psd and was omitted"*). Blend modes with no faithful PSD equivalent
 export as Normal, with a warning naming the mode.

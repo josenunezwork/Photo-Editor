@@ -493,7 +493,7 @@ Open a `.psd` like any other document. Decoding uses the `ag-psd` library.
 | Groups | full | full | Nested order, visibility, opacity, collapse state, pass-through/isolation |
 | Clipping | full | full | Same-parent clipping runs preserved; invalid runs normalized |
 | Bitmap masks | partial | partial | Mask pixels and enabled state survive; feather, density, vector editability, independent mask transforms do not |
-| Text | partial | none | One editable style plus the PSD raster preview import; export is raster-only |
+| Text | partial | partial | Editable character runs import with a raster preview; a bounded plain point-text subset exports editable metadata |
 | Adjustment and vector layers | partial | none | Raster previews import as ordinary raster layers; source semantics are not reconstructed |
 | Smart objects | partial | none | Import with the Smart Object marker set and Photoshop's rendered preview as their pixels; the embedded PSB source is not read (see [Smart Objects](layers.md#smart-objects)) |
 | Layer effects | partial | partial | Eight effects round-trip as editable Layer Styles (details below); everything else is reported, not silently approximated |
@@ -538,8 +538,11 @@ Limits and refusals:
 ### Exporting
 
 **File ▸ Layered Interchange ▸ Export Photoshop (.psd)** writes a PSD with layers, groups,
-clipping, masks, and a rendered composite preview. Text is written as raster only — intentionally,
-because ag-psd's text writing is incomplete. The source ICC profile is not written, and the active
+clipping, masks, and a rendered composite preview. Plain single-line point text using Arial,
+Helvetica, Times New Roman, or Courier New at regular or bold weight can retain editable text
+metadata alongside its raster preview. Italic is supported; tracking and decorations must be
+absent. Rich text, text boxes, transformed text, and unsupported typography remain raster-only with an explicit warning. Font substitution
+or redraw in another application can change layout. The source ICC profile is not written, and the active
 selection is not represented. If the document has editable layers but no composite preview could be
 produced, the export warns that some file browsers may show no thumbnail.
 

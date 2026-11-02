@@ -705,7 +705,7 @@ layer* and *Vector path to selection*, and in the Inspector's vector section.
 | --- | --- | --- |
 | `.gimpshop` project save/open | preserved | preserved |
 | PSD import | approximated — see below | not imported as editable paths |
-| PSD export | **not** written; raster only | **not** written; raster only |
+| PSD export | bounded plain point text — see below | **not** written; raster only |
 | OpenRaster export | not preserved | not preserved |
 | PNG/JPEG/WebP/TIFF export | rendered pixels only | rendered pixels only |
 
@@ -728,14 +728,15 @@ editable…*). Photoshop vector masks are not imported as editable paths; you ge
 *Vector mask geometry was not imported as editable paths; an available raster user mask was
 preserved.*
 
-**PSD export** deliberately omits both. Exporting a document containing editable type or
-shapes records:
+**PSD export** preserves editable single-line point text using Arial, Helvetica,
+Times New Roman, or Courier New at regular or bold weight, including italic, without tracking
+or decorations. The layer retains its raster preview, and the export warns that font substitution or
+redraw in another application may change its layout. Rich character/paragraph
+runs, text boxes, transformed text, and unsupported typography stay raster-only
+with an explicit warning. Use `.gimpshop` for the complete native text model.
 
-> Editable editor text is exported only through its raster source; PSD text metadata is
-> intentionally omitted.
-
-> Editable editor vector shapes are exported only through their raster source; PSD path
-> metadata is intentionally omitted.
+Editable vector shapes still export only their raster source; PSD path metadata
+is omitted.
 
 Per the capability matrix, PSD and OpenRaster are interchange paths with documented
 compatibility warnings, not a promise of native round-trip.

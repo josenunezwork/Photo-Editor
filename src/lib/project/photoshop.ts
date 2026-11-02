@@ -1,3 +1,4 @@
+import { exportPhotoshopPointText, importPhotoshopPointTextAnchor, photoshopPointTextFontFamily } from './photoshopTextExport';
 import { warningSummaryLine } from '@/lib/project/warningSummaryLine';
 import {
   readPsd,
@@ -167,7 +168,7 @@ const PHOTOSHOP_CAPABILITY_ENTRIES = [
   { area: 'Groups', import: 'full', export: 'full', note: 'Nested order, visibility, opacity, collapse state, and pass-through/isolation blend mode.' },
   { area: 'Clipping', import: 'full', export: 'full', note: 'Same-parent clipping runs are preserved and invalid runs are normalized by the document model.' },
   { area: 'Bitmap masks', import: 'partial', export: 'partial', note: 'Mask pixels and enabled state are preserved; feather, density, vector editability, and independent mask transforms are not.' },
-  { area: 'Text', import: 'partial', export: 'none', note: 'Character style runs import as editable runs over one layer-level default, but only for family, size, colour, weight, italic, stretch, and tracking; underline, strikethrough, baseline shift, caps, vertical scale, kerning, per-run leading, and stroke are dropped and reported as lossy. Paragraph style runs are still reduced to the first. Export is intentionally raster-only because ag-psd text writing is incomplete.' },
+  { area: 'Text', import: 'partial', export: 'partial', note: 'Character style runs import as editable runs over one layer-level default, but only for family, size, colour, weight, italic, stretch, and tracking; underline, strikethrough, baseline shift, caps, vertical scale, kerning, per-run leading, and stroke are dropped and reported as lossy. Paragraph style runs are still reduced to the first. Plain single-line point text in supported standard font faces exports editable metadata with its raster preview. Rich, boxed, transformed, or unsupported text stays raster-only; external font substitution and redraw can change layout.' },
   { area: 'Adjustment, vector, and smart layers', import: 'partial', export: 'none', note: 'Available raster previews import as ordinary raster layers; source semantics are not reconstructed.' },
   { area: 'Layer effects', import: 'partial', export: 'partial', note: 'Drop shadow, inner shadow, outer/inner glow, bevel, stroke, colour overlay, and gradient overlay import onto raster layers as editable layer styles, in Photoshop\'s paint order, with each effect\'s angle converted to this renderer\'s own convention. Effects on a GROUP are refused rather than attached, because layer styles render on raster layers only. Satin and Pattern Overlay have no counterpart. Per-effect blend modes, contours, spread/choke, noise, technique, gradients beyond two stops, and non-colour stroke fills are reported, not approximated. On export the same eight styles are written back as real Photoshop effects, reproducing what this renderer drew rather than Photoshop\'s authoring conventions: styles composite src-over here, so they are written Normal where Photoshop would customarily use Multiply or Screen, and that divergence is reported. Photoshop keeps one slot each for outer glow, inner glow, and bevel, so a second instance of those is dropped with a warning; disabled styles are omitted.' },
   { area: 'Blend If', import: 'partial', export: 'partial', note: 'The four-stop This Layer / Underlying Layer bands round-trip. Photoshop keeps a composite-gray band AND an independent band per channel and multiplies all of them; this model carries one selector, so exactly one non-default band is reconstructed and any additional band is reported lossy. Gray is Rec.709 luma on encoded values, matching the in-app histogram rather than Photoshop\'s composite gray, so stops round-trip exactly while a saturated-colour result can differ.' },
@@ -984,7 +985,7 @@ function psdCharacterStyleFields(
   return {
     bold,
     color: psdColorToHex(style.fillColor, warnings, layer),
-    fontFamily: quoteFontFamily(fontName),
+    fontFamily: quoteFontFamily(photoshopPointTextFontFamily(fontName)),
     fontSize,
     fontStretch: clampNumber(finiteNumber(style.horizontalScale, 100), 50, 200),
     fontWeight: bold ? 700 : 400,
@@ -1123,10 +1124,11 @@ function importTextContent(source: PsdLayer, layer: Layer, warnings: PhotoshopWa
   const fontSize = base.fontSize;
   const transformX = finiteNumber(text.transform?.[4], source.left ?? 0);
   const transformY = finiteNumber(text.transform?.[5], source.top ?? 0);
-  const x = finiteNumber(text.left, transformX) - layer.offset.x;
-  const y = finiteNumber(text.top, transformY) - layer.offset.y;
   const align = importTextAlignment(paragraph?.justification);
   const content = text.text || '';
+  const pointAnchor = importPhotoshopPointTextAnchor(text, { ...base, align, content }, base.fontWeight);
+  const x = (pointAnchor?.x ?? finiteNumber(text.left, transformX)) - layer.offset.x;
+  const y = (pointAnchor?.y ?? finiteNumber(text.top, transformY)) - layer.offset.y;
   const lineHeight = style.leading && style.leading > 0 ? style.leading / fontSize : 1.25;
   const runs = importTextStyleRuns(text.styleRuns, text.style, content, base, warnings, layer);
 
@@ -2200,7 +2202,13 @@ function exportSiblings(parentId: string | null, context: ExportContext): PsdLay
     }
 
     if (layer.text) {
-      addWarning(context.warnings, 'text-rasterized-on-export', 'Editable editor text is exported only through its raster source; PSD text metadata is intentionally omitted.', 'lossy', layer);
+      const editableText = exportPhotoshopPointText(layer);
+      if (editableText) {
+        exported.text = editableText;
+        addWarning(context.warnings, 'text-layout-approximated-on-export', 'Plain point text is editable in the PSD and retains its raster preview; font substitution or text redraw in another application may change its layout.', 'lossy', layer);
+      } else {
+        addWarning(context.warnings, 'text-rasterized-on-export', 'This text uses unsupported typography, layout, or transforms and is exported only through its raster source; editable PSD text metadata is omitted.', 'lossy', layer);
+      }
     }
 
     if (layer.vector) {

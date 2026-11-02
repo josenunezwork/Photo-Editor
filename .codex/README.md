@@ -743,3 +743,9 @@ Single investigations and repairs that did not belong to a numbered series.
 | Spec | Title |
 |---|---|
 | [gia-container-matting.md](gia-container-matting.md) | Experimental bounded foreground matting inside isolated Python |
+
+## GIA editable PSD text
+
+| Spec | Title |
+|---|---|
+| [gia-plain-psd-text.md](gia-plain-psd-text.md) | Bounded editable point text in PSD interchange |
