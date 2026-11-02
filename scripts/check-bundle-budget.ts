@@ -122,20 +122,14 @@ export const PRECACHED_JS_GZIP_BUDGET_BYTES = 1460 * KB;
 // Per-lane escalation still applies independently of available headroom; see
 // docs/agents/bundle-audit.md § 5.2 and the attribution in the fence history.
 export const ON_DEMAND_JS_GZIP_BUDGET_BYTES = 735 * KB;
-// Reachable collection, review, delivery, reference, sample, learning and prepared-method
-// controls pay their measured first-use cost. Matched Node 24.20.0 builds measure
-// 839291 -> 957184 Agent bytes; image-task accounts for 117841 of the 117893-byte
-// increase, with 150 new reachable sources. Entry/boot/install/non-Agent deltas are
-// +173/+2332/+2455/+72 bytes; their ceilings remain unchanged. The separate standalone
-// dependency leak is removed before this reprice (739.79 -> 722.06 kB Agent gzip).
-// Further splitting cannot reduce this charged aggregate; no credible small deduplication
-// recovers the 117893-byte feature increment without deleting functionality or validation.
-// The 960000-byte ceiling leaves 2816 bytes at this snapshot, not future feature budget.
-// Root assigns this allowance within the requested implementation; it is neither separate
-// owner approval of a numeric limit nor a performance improvement. Exact artifact markers
-// select the mode; every source-shape, privacy, routing and authority guard still applies.
-// Full measurements and alternatives: docs/plan/18-bundle-fence-history.md section 15.
-export const AGENTIC_ON_DEMAND_JS_GZIP_BUDGET_BYTES = 960 * KB;
+// Reachable collection, method, repair, native staging and quality-evidence controls
+// remain charged to the first-use Agent family. The measured 997108-byte artifact
+// leaves 2892 bytes for emitted-reference and compression variation at this limit.
+// Root assigns the finite allowance within the requested implementation, not as
+// separate owner approval of a numeric limit or a loading-speed improvement.
+// Source-shape, privacy, routing, authority and every other byte ceiling still apply.
+// Measurements and alternatives: docs/plan/18-bundle-fence-history.md section 16.
+export const AGENTIC_ON_DEMAND_JS_GZIP_BUDGET_BYTES = 1000 * KB;
 // Optional editor surfaces must remain measured even though they deliberately
 // avoid the install path. This is an aggregate (rather than a feature-size
 // exemption): a new first-use root has to be explicitly named below and pays

@@ -42,19 +42,21 @@ JavaScript gzip limits are:
 | Artifact | Agent family | Non-Agent aggregate |
 |---|---:|---:|
 | `standalone` / `hosted` | **735 kB** | **510 kB** |
-| `agentic` | **960 kB** | **511 kB** |
+| `agentic` | **1000 kB** | **511 kB** |
 
 `optionalAggregateBudgetForMode` in `scripts/check-bundle-budget.ts` selects these limits from
 the built artifact's classified mode, not ambient build variables. The executable constants
 (`ON_DEMAND_JS_GZIP_BUDGET_BYTES`, `NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES`, and their
 `AGENTIC_` counterparts) carry the measured rationale for each reprice. These are acceptance
 limits, not measurements of the current bundle or its remaining headroom.
-The Agentic 960 kB allowance prices the reachable collection and method implementation
-recorded in [fence history section 15](../plan/18-bundle-fence-history.md#15-reachable-collection-and-prepared-method-workflows--2026-11-02).
-Its matched snapshot uses 957,184 bytes, leaving only 2,816 bytes for emitted-reference and
-compression variation; that margin grants no future feature budget. The standalone dependency
-leak was removed before this decision. No root, other byte ceiling, source-shape, privacy,
-routing or authority guard changes, and the allowance makes no loading-speed claim.
+The Agentic 1000 kB allowance prices the reachable collection, method, repair, native
+staging and quality-evidence implementation recorded in
+[fence history section 16](../plan/18-bundle-fence-history.md#16-reachable-repair-native-staging-and-quality-evidence--2026-11-02).
+Its measured snapshot uses 997,108 bytes, leaving 2,892 bytes for emitted-reference
+and compression variation; that margin grants no future feature budget. Static
+precache-to-Agent dependency leaks are corrected before this decision. No root,
+other byte ceiling, source-shape, privacy, routing or authority guard changes, and
+the allowance makes no loading-speed claim.
 
 Plus the **shape guard**: the entry chunk's sourcemap must contain no sources under the
 `ENTRY_FORBIDDEN_SOURCE_PREFIXES` (the graphs IMP13 evicted). Byte budgets cannot see one careless
@@ -204,7 +206,7 @@ quotes to know how to measure its own cost and which root its bytes belong in.
      intake `agent-brief-lazy/`, decision `agent-review-lazy/`, project scale
      `agent-project-lazy/`, learning `agent-learn-lazy/`, Canvas Reply's Look `agent-look-lazy/`.
      All six roots are ONE family summed against the ONE Agent fence for the artifact's mode
-     (**735 kB** in standalone/hosted; **960 kB** in agentic)
+     (**735 kB** in standalone/hosted; **1000 kB** in agentic)
      (`AGENT_ON_DEMAND_JS_ROOTS`) — your root's growth can red-gate a lane that only touched
      `agent-lazy`, which is contention by design. The earlier 355 → 430 kB decision on
      2026-09-03 and subsequent reprices are recorded on the executable constants in

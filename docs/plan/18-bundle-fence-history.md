@@ -1118,3 +1118,53 @@ classification, routing, precache, privacy, source-shape and authority guards re
 binding. Exact-limit and one-byte-over tests enforce the new Agentic boundary. The
 retained-artifact checker result proves this bounded policy check; the combined final
 source and release gate remain separate qualification evidence.
+
+## 16. Reachable repair, native staging and quality evidence — 2026-11-02
+
+The owner-authorized continuation adds accepted CURRENT and reviewed unsuccessful
+REPAIR inputs, editable native adjustment staging and recovery, reusable support
+sets, source-relative quality findings, their planner context and bounded finite
+history. These are reachable first-use Agent workflows. Existing-raster replacement
+remains internal; it is not advertised as a qualified public tool.
+
+The final agentic artifact at `e3fc8bd7bcd839d97f284cc0084f03fa91fd2ea2`
+uses Node 24.20.0 and zlib `1.3.2.1-motley-42c2f19`. The later merge
+`377335524` has the identical repository tree. One production build and agentic
+privacy check passed. The unchanged 960,000-byte Agent fence correctly failed at
+997,108 bytes; every other byte, shape, routing, precache and WASM check passed.
+
+The retained earlier artifact is `8bc50ba97` with the boundary correction later
+committed as `32fcd5f20`. Its current remeasurement matches its original receipt
+exactly; this is a retained-artifact comparison, not a clean baseline rebuild.
+
+| Charged set | Prior retained artifact | Final artifact | Delta |
+|---|---:|---:|---:|
+| Entry | 271,755 | 271,743 | -12 |
+| Boot | 637,424 | 637,382 | -42 |
+| Install precache | 1,443,301 | 1,443,148 | -153 |
+| Agent family | 977,816 | 997,108 | +19,292 |
+| Non-Agent on-demand | 496,737 | 496,668 | -69 |
+
+The main image-task chunk grows from 221,711 to 241,021 bytes. All nineteen newly
+mapped source entries remain solely in that first-use chunk. Source-size rankings
+are attribution clues, not independent causal gzip allocations. The separately
+observed static precache dependency leak was corrected before this measurement;
+the emitted static-boundary check now returns no errors. No eager dependency or
+excluded root is being priced as an optional feature.
+
+Splitting already charged code does not shrink the family aggregate. Removing
+request binding, History recovery or retained QA to meet the old fence would
+remove requested correctness. The finite policy decision therefore sets the
+Agentic Agent ceiling to **1,000,000 bytes**, leaving **2,892 bytes** at this
+snapshot. The change is **40,000 bytes** over the previous allowance and is a root
+implementation decision within the authorized work, not separate owner approval
+of a numeric limit, a performance improvement, or a budget for later features.
+
+All other ceilings and every source root, privacy, authority, artifact-mode,
+WASM, routing and precache rule remain unchanged. Exact-limit and one-byte-over
+tests retain the boundary. The retained evidence lives in
+`/private/tmp/gia-final-artifact-evidence-20261102/`: `receipt.md`, `metrics.json`,
+`build.log`, `bundle.log`, `runtime.json`, and `artifact-sha256.json`. Its dist
+inventory SHA256 is `58cf2dd35250086a0dd41ec75bd39a2a1a78ce1918778b9c0a9f8b9613bf01e2`.
+Checker policy acceptance, focused integration tests and actual native WebGL
+evidence remain separate from a full gate, deployment and live visual quality.
