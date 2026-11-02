@@ -11,8 +11,12 @@ test('Library raw opens close on versionchange so a second tab can upgrade witho
     (window as typeof window & { __idbLifecycleDb?: IDBDatabase }).__idbLifecycleDb = db;
     return { stores: [...db.objectStoreNames].sort(), version: db.version };
   });
-  expect(opened.version).toBe(7);
-  expect(opened.stores).toEqual(['creativeContinuity', 'creativeExamples', 'imageCohorts', 'imageMethods', 'projects', 'providerKeys', 'recentAssets']);
+  expect(opened.version).toBe(8);
+  expect(opened.stores).toEqual([
+    'creativeContinuity', 'creativeExamples', 'imageCohorts',
+    'imageCollectionItems', 'imageCollectionSources', 'imageCollectionSpool', 'imageCollections',
+    'imageMethods', 'projects', 'providerKeys', 'recentAssets',
+  ]);
 
   const upgrade = await second.evaluate((nextVersion) => new Promise<{ blocked: boolean; upgraded: boolean }>((resolve, reject) => {
     const request = indexedDB.open('gimpshop-library', nextVersion);

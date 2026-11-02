@@ -372,9 +372,10 @@ test('Erase Local Data removes every saved context row and leaves the compatibil
   expect(syncBoundary.unexpectedRequests).toEqual([]);
 
   const compatibility = await openCompatibilityDatabase(page);
-  expect(compatibility.version).toBe(7);
+  expect(compatibility.version).toBe(8);
   expect([...compatibility.stores].sort()).toEqual([
-    'creativeContinuity', 'creativeExamples', 'imageCohorts', 'imageMethods',
-    'projects', 'providerKeys', 'recentAssets',
+    'creativeContinuity', 'creativeExamples', 'imageCohorts',
+    'imageCollectionItems', 'imageCollectionSources', 'imageCollectionSpool', 'imageCollections',
+    'imageMethods', 'projects', 'providerKeys', 'recentAssets',
   ]);
 });
