@@ -120,6 +120,11 @@ describe('bounded V5 source support sets',()=>{
     expect(await f.preparations.prepare(await f.variation(2),f.host)).toBeNull(); expect(f.consumed()).toBe(8);
     f.preparations.revoke(); f.controller.abort(); expect(await f.preparations.prepare(await f.variation(3),f.host)).toBeNull();
   });
+  it('does not issue cached authority when the current registry source pixels no longer match the origin',async()=>{
+    const f=await fixture(); await f.preparations.prepare(f.request,f.host);
+    vi.spyOn(f.registry,'sourceAsset').mockReturnValue({...f.request.source,rgbaBase64:Buffer.alloc(16).toString('base64')});
+    expect(await f.preparations.prepare(await f.variation(2),f.host)).toBeNull();expect(f.consumed()).toBe(8);expect(f.reserve).toHaveBeenCalledTimes(1);
+  });
   it('browser independently accepts origin census/final support and admits only privately observed reuse',async()=>{
     const f=await fixture(); const worker={prepareMethodRegion:vi.fn(async(request:GeneralImageMethodRegionPreparationRequest)=>{const result=await f.preparations.prepare(request,f.host);if(!result)throw new Error('Refused.');return result;})};
     const current=()=>!f.controller.signal.aborted;

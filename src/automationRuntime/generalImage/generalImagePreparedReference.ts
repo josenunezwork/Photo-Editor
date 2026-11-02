@@ -54,7 +54,7 @@ export function ordinaryGeneralImageReferenceCapability(status: GeneralImageWork
 }
 
 /** V5 selection negotiates its distinct capability before any live method parse or preparation. */
-export async function ordinaryGeneralImageSelectedSupportSetCapability(worker: GeneralImageWorkerPort, selected: readonly GeneralImageMethodVersion[], signal: AbortSignal): Promise<unknown> {
+export async function ordinaryGeneralImageSelectedSupportSetCapability(worker: Pick<GeneralImageWorkerPort, 'status'>, selected: readonly GeneralImageMethodVersion[], signal: AbortSignal): Promise<unknown> {
   if (!selected.some(method => method.definition.schema === 'general-image-method-v5')) return undefined;
   try {
     const status = await worker.status(signal);

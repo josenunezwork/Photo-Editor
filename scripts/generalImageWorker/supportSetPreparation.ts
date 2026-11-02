@@ -35,6 +35,7 @@ function rawRegion(registry: GeneralImageTaskRegionRegistry, expected: GeneralIm
   } finally { bytes?.fill(0); }
 }
 function checkedProof(registry: GeneralImageTaskRegionRegistry, proof: Proof, taskId: string, epoch: number, sourceSha256: string, model: GeneralImageMethodSupportSetReceipt['model']): GeneralImageRegionReference | null {
+  if (digest(registry.sourceAsset()) !== sourceSha256) return null;
   const ids = new Set<string>(); const groups: GeneralImageRegionReference[] = [];
   const read = (expected: GeneralImageMethodSupportSetRegionLineage, parents: readonly string[] | null) => {
     const region = rawRegion(registry, expected, taskId, epoch, sourceSha256);

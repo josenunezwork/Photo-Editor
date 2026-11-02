@@ -1,3 +1,4 @@
+import { createGeneralImageSupportSetFixture } from '@/test/generalImageSupportSetFixture';
 import { sha256Text } from '@/lib/automation/core/digest';
 import { parseGeneralImageModelReceipt } from '@/lib/automation/generalImage/modelRouting';
 import { describe, expect, it, vi } from 'vitest';
@@ -31,6 +32,12 @@ describe('source-neutral finite method executor', () => {
     expect(request).not.toHaveProperty('collectionBinding');
     expect(request).toMatchObject({ journal: [], observations: [], feedback: '', previousProgram: null, routing: { route: 'expert-critic', reason: kind === 'cohort' ? 'cohort-canary' : 'collection-canary' } });
     expect(candidateDigest).toBe(await digestGeneralImagePixels(f.pixels));
+  });
+
+  it.each(['cohort','collection'] as const)('keeps V5 outside %s execution before preparation or provider dispatch',async kind=>{
+    const f=await fixture(kind), v5=await createGeneralImageSupportSetFixture(), prepare=vi.fn();
+    expect(await runGeneralImageFiniteMethod(f.worker,{...f.input,task:{...f.input.task,method:v5.version},prepare})).toMatchObject({status:'unresolved'});
+    expect(prepare).not.toHaveBeenCalled();expect(f.worker.experiment).not.toHaveBeenCalled();expect(f.worker.imageEdit).not.toHaveBeenCalled();expect(f.worker.propose).not.toHaveBeenCalled();
   });
 
   it('uses compact original execution once while retaining fresh local checks, review and counters', async () => {
