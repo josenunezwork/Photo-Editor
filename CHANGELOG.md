@@ -48,6 +48,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - The optional agentic build can use a paired local SAM 2.1 worker to preview point- or rectangle-prompted object masks and apply an ordinary selection with Undo. Inference runs on the Mac GPU; the existing offline selection model remains available.
 
 ### Fixed
+- Localized QA notes no longer force a failed result when the actual requirements are satisfied. Required uncertainty and demonstrated unmet requirements still block acceptance.
 - Canonical reviews of regional image candidates omit incompatible region overlays and metadata, allowing the retained candidate to receive its independent review.
 - Native staging refuses occupied resource IDs regardless of texture dimensions, and failed History replay retains recovery state until the full predecessor is verified.
 - Staged native compositions account for their GPU document growth before installation under the shared staging limit.
