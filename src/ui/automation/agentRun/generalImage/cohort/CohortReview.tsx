@@ -4,7 +4,7 @@ import { readGeneralImageCohortPolicyIdentity } from '@/lib/automation/generalIm
 import { ASK_CONTROL_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { CohortRepresentativeSelection } from './CohortRepresentativeSelection';
 import { CohortPreparationDetails } from './CohortPreparationDetails';
-import { GeneralImageMethodLocalization } from '../GeneralImageMethodLocalization';
+import { GeneralImageMethodLocalization } from '@/ui/automation/agentRun/generalImage/GeneralImageMethodLocalization';
 import { needsCohortPreparationPreview, readCohortPreparationPreview, type CohortPreparationPreview } from './cohortPreparationPreview';
 import { COHORT_COPY as COPY } from './cohortCopy';
 

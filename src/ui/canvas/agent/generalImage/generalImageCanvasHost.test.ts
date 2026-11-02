@@ -299,7 +299,7 @@ describe('general image canvas host', () => {
   it.each([
     { cyanRed: [0, 0, 1.001] }, { magentaGreen: [-1.001, 0, 0] }, { yellowBlue: [0, NaN, 0] },
     { cyanRed: [0, Infinity, 0] }, { cyanRed: [0, 0] }, { cyanRed: [0, 0, 0, 0] },
-    { cyanRed: [, 0, 0] }, { yellowBlue: Object.assign([0, 0, 0], { extra: true }) }, { preserveLuminosity: false },
+    { cyanRed: Object.assign(new Array<number>(3), { 1: 0, 2: 0 }) }, { yellowBlue: Object.assign([0, 0, 0], { extra: true }) }, { preserveLuminosity: false },
   ])('refuses malformed or unsupported Color Balance values before allocating native resources', async override => {
     const source = createDocument({ id: 'native-color-refusal', name: 'Source', width: 1, height: 1, layers: [createRasterLayer({ id: 'base', name: 'Base', width: 1, height: 1 })], activeLayerId: 'base' });
     useEditorStore.getState().setDocument(source);

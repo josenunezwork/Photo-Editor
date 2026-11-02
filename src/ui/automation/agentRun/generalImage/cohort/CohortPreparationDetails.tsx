@@ -1,6 +1,6 @@
 import type { CohortPreparationPreview } from './cohortPreparationPreview';
 import { COHORT_COPY as COPY } from './cohortCopy';
-import { GENERAL_IMAGE_METHOD_LOCALIZATION_COPY as LOCALIZATION_COPY } from '../generalImageMethodLocalizationCopy';
+import { GENERAL_IMAGE_METHOD_LOCALIZATION_COPY as LOCALIZATION_COPY } from '@/ui/automation/agentRun/generalImage/generalImageMethodLocalizationCopy';
 
 export function CohortPreparationDetails({ preview }: Readonly<{ preview: CohortPreparationPreview }>) {
   return <details><summary className="focus-ring min-h-11 cursor-pointer py-2">{COPY.preparationDetails}</summary>

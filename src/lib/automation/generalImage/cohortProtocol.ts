@@ -9,7 +9,7 @@ import { parseGeneralImageModelRoutingPolicy } from './modelRouting';
 import { parseGeneralImageAsset } from './protocol';
 import { GENERAL_IMAGE_PROTOCOL } from './types';
 import { COHORT_MANIFEST_JSON_BUDGET, parseCohortManifestShape, parseGeneralImageCohortBudgets } from './cohortManifestShape';
-import { GENERAL_IMAGE_COHORT_LIMITS as LIMIT, type GeneralImageCohortContinue, type GeneralImageCohortAdmission, type GeneralImageCohortBudgets, type GeneralImageCohortItemAdmission, type GeneralImageCohortItemReceipt, type GeneralImageCohortManifest, type GeneralImageStoredCohortManifest, type GeneralImageCohortReceipt, type GeneralImageCohortResultIdentity, type GeneralImageCohortStop, type GeneralImageComputeSourceBinding } from './cohortTypes';
+import { GENERAL_IMAGE_COHORT_LIMITS as LIMIT, type GeneralImageCohortContinue, type GeneralImageCohortAdmission, type GeneralImageCohortItemAdmission, type GeneralImageCohortItemReceipt, type GeneralImageCohortManifest, type GeneralImageStoredCohortManifest, type GeneralImageCohortReceipt, type GeneralImageCohortResultIdentity, type GeneralImageCohortStop, type GeneralImageComputeSourceBinding } from './cohortTypes';
 
 const id = (v: unknown): v is string => typeof v === 'string' && /^[A-Za-z0-9_-]{1,80}$/.test(v);
 const hash = (v: unknown): v is string => typeof v === 'string' && /^[a-f0-9]{64}$/.test(v);

@@ -20,7 +20,7 @@ import { CohortReview, CohortBlobImage as BlobImage } from './CohortReview';
 import { readCohortSubsetDraft, prepareCohortSubsetInput, type CohortSubsetDraft } from './cohortSubsetPrepare';
 import { needsCohortPreparationPreview, readCohortPreparationPreview, sameCohortPreparationPreview, type CohortPreparationPreview } from './cohortPreparationPreview';
 import { CohortPreparationDetails } from './CohortPreparationDetails';
-import { GeneralImageMethodLocalization } from '../GeneralImageMethodLocalization';
+import { GeneralImageMethodLocalization } from '@/ui/automation/agentRun/generalImage/GeneralImageMethodLocalization';
 import { COHORT_COPY as COPY } from './cohortCopy';
 import { generalImageModelMoney } from '@/ui/automation/agentRun/generalImage/generalImageSetupCopy';
 
