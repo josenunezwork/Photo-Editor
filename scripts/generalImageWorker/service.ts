@@ -1,6 +1,6 @@
 import { GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA } from '@/lib/automation/generalImage/qualityEvidenceTypes';
 import { generalImageQualityCoverage, validateGeneralImageQualityEvidence, verifyGeneralImageQualityReviewContext } from '@/lib/automation/generalImage/qualityEvidenceProtocol';
-import { verifyWorkerQualityReview } from './workingInputReview';
+import { verifyWorkerQualityReview, verifyWorkerQualitySourcePreviews } from './workingInputReview';
 import { GENERAL_IMAGE_REPAIR_INPUT_SCHEMA } from '@/lib/automation/generalImage/repairInputTypes';
 import { parseGeneralImageRepairActivationRequest } from '@/lib/automation/generalImage/repairInputProtocol';
 import { nativeAdjustmentProposalAllowed } from './nativeAdjustmentPlanner';
@@ -191,7 +191,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
     const policy=parseGeneralImageModelRoutingPolicy(status.modelRouting);
     return!!collection&&collection.ready&&typeof options.backend.selectRepresentative==='function'&&status.providerReady&&!!policy&&status.provider===policy.plannerProvider&&status.model===policy.routine.model&&(fixedPolicy===null||fixedPolicy===JSON.stringify(policy))&&status.collectionSelection?.version===GENERAL_IMAGE_COLLECTION_SELECTION_SCHEMA&&status.collectionSelection.ready;
   };
-  const qualityEvidenceAvailable=():boolean=>typeof options.backend.propose==='function'&&typeof verifyWorkerQualityReview==='function';
+  const qualityEvidenceAvailable=():boolean=>typeof options.backend.propose==='function'&&typeof verifyWorkerQualityReview==='function'&&typeof verifyWorkerQualitySourcePreviews==='function';
   const repairInputAvailable=():boolean=>typeof options.backend.propose==='function'&&typeof options.backend.imageEdit==='function'&&typeof WorkingInputRegistry.prototype.settleReviewOutcome==='function'&&typeof WorkingInputRegistry.prototype.abandonReview==='function'&&typeof WorkingInputRegistry.prototype.activateRepair==='function'&&typeof WorkingInputRegistry.prototype.consumeRepair==='function';
   const nativeAdjustmentAvailable=():boolean=>typeof WorkingInputRegistry.prototype.attestNativeBase==='function'&&typeof WorkingInputRegistry.prototype.consumeNativeBase==='function';
   const generativeReviewCapability=(status:GeneralImageWorkerStatus):GeneralImageGenerativeReviewCapability=>{
@@ -763,7 +763,8 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
           const composition=providerRequest.browserCompositionEvidence,regional=providerRequest.browserRegionMeasurement;
           const current=()=>beforeDeadline(grant)&&liveGrant(parsed.taskId)===grant&&grant.intentEpoch===parsed.intentEpoch;
           if(sources.length!==1||!sourceInfo||fullCandidates.length!==1||fullSources.length!==1||fullSources[0]!.assetId!==sourceInfo.id||fullCandidates[0]!.assetId===sourceInfo.id||providerRequest.previews.some(preview=>preview.role==='source'&&preview.assetId!==sourceInfo.id||preview.role==='candidate'&&preview.assetId!==fullCandidates[0]!.assetId)||source&&!knownSource||knownSource&&knownSource!==context.sourceSha256||composition&&(composition.sourceSha256!==context.sourceSha256||composition.candidateSha256!==context.candidateSha256)||regional&&(regional.sourceSha256!==context.sourceSha256||regional.candidateSha256!==context.candidateSha256)){send(response,409,{code:'quality-evidence-unavailable'},origin);return;}
-          // Native previews carry host-reported identities; retained worker pixels independently constrain the source when available.
+          if(source&&!await verifyWorkerQualitySourcePreviews(providerRequest,source,current)){send(response,409,{code:'quality-evidence-unavailable'},origin);return;}
+          // Native candidate identities remain host reports; retained source pixels constrain source identity and every submitted source view.
           const checked=await verifyGeneralImageQualityReviewContext(context,providerRequest.previews,{taskId:parsed.taskId,intentEpoch:parsed.intentEpoch,reviewUnitId:fullCandidates[0]!.assetId,sourceSha256:knownSource??composition?.sourceSha256??regional?.sourceSha256??context.sourceSha256,candidateSha256:composition?.candidateSha256??regional?.candidateSha256??context.candidateSha256,sourceWidth:sourceInfo.width,sourceHeight:sourceInfo.height},current);
           if(!checked||!current()){send(response,409,{code:'quality-evidence-unavailable'},origin);return;}
           providerRequest={...providerRequest,qualityEvidence:checked};
