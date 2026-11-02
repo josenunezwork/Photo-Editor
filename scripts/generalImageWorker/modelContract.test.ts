@@ -1,3 +1,5 @@
+import { createGeneralImageSupportSetFixture } from '@/test/generalImageSupportSetFixture';
+import { generalImageMethodMetadata } from '@/lib/automation/generalImage/methodProtocol';
 import { describe, expect, it } from 'vitest';
 import { GENERAL_IMAGE_METHOD_REGION_PREPARATION_SCHEMA, GENERAL_IMAGE_METHOD_REGION_PREPARATION_REVISION } from '@/lib/automation/generalImage/methodRegionPreparationTypes';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest } from '@/lib/automation/generalImage/types';
@@ -12,6 +14,42 @@ const request: GeneralImageModelRequest = {
 const experiment = { proposal: { kind: 'experiment', program: 'def edit(images, context): return {}', explanation: 'Measure.', targetRegionId: null, requirementIds: null } };
 
 describe('provider-neutral admitted model contract', () => {
+  it('admits V5 creation only with exact capability, source-only sharing and fresh worst-case capacity', async () => {
+    const { version, capability } = await createGeneralImageSupportSetFixture();
+    const ready = { ...request, shareEvidence: true, methodSupportSet: capability, remainingRegionOperations: 8, routing: { route: 'repair' as const, reason: 'method-development' as const } };
+    const create = { proposal: { kind: 'method-create', definition: version.definition, invocation: { parameters: [], referenceBindings: [] }, parentDigest: null, explanation: 'Use ordered complete groups', requirementIds: ['req-1'] } };
+    expect(validateGeneralImageModelProposal(create, ready).kind).toBe('method-create');
+    expect(JSON.stringify(prepareGeneralImageModelContract(ready).schema)).toContain('general-image-method-v5');
+    expect(JSON.parse(prepareGeneralImageModelContract(ready).metadata).methodSupportSet).toEqual(capability);
+    for (const changes of [{ methodSupportSet: undefined }, { remainingRegionOperations: 0 }, { remainingRegionOperations: 1 }, { shareEvidence: false }, { assets: [...request.assets, { id: 'reference', name: 'reference', role: 'reference' as const, width: 1, height: 1 }] }]) expect(() => validateGeneralImageModelProposal(create, { ...ready, ...changes })).toThrow();
+    const critic = prepareGeneralImageModelContract({ ...ready, role: 'critic' });
+    expect(JSON.parse(critic.metadata)).not.toHaveProperty('methodSupportSet');
+    expect(JSON.stringify(critic.schema)).not.toContain('general-image-method-v5');
+  });
+  it('keeps an existing V5 method-use grammatical at zero operations for a private memo check', async () => {
+    const { version, capability } = await createGeneralImageSupportSetFixture();
+    const ready = { ...request, shareEvidence: true, methodSupportSet: capability, remainingRegionOperations: 0, methods: [generalImageMethodMetadata(version)] };
+    const use = { proposal: { kind: 'method-use', methodId: version.methodId, contentDigest: version.contentDigest, invocation: { parameters: [], referenceBindings: [] }, requirementIds: ['req-1'] } };
+    expect(validateGeneralImageModelProposal(use, ready).kind).toBe('method-use');
+    expect(() => validateGeneralImageModelProposal({ proposal: { ...use.proposal, invocation: { ...use.proposal.invocation, targetRegionId: 'old-handle' } } }, ready)).toThrow();
+    expect(() => validateGeneralImageModelProposal(use, { ...ready, methodSupportSet: undefined })).toThrow();
+  });
+
+  it('offers only the closed CURRENT meaning when working input is admitted and keeps local review provenance private', () => {
+    const working = { ...request, shareEvidence: true, imageServicesAllowed: true, imageService: { provider: 'service', model: 'image', maxCostMicrosPerCall: 10, executionRevision: 'fixed' }, workingInput: { version: 'general-image-working-input-v1' as const, ready: true } };
+    const contract = prepareGeneralImageModelContract(working);
+    expect(JSON.parse(contract.metadata).imageEditInput).toEqual({ sourceAssetId: 'CURRENT', meaning: 'host-resolved accepted working result', usesOriginalTaskMask: true });
+    expect(contract.instructions).toContain('The trusted host chooses the actual current accepted pixels');
+    const proposal = { proposal: { kind: 'image-edit', prompt: 'Add the second edit while keeping the first', sourceAssetId: 'CURRENT', maskAssetId: null, explanation: 'Continue the accepted result', targetRegionId: null, requirementIds: null } };
+    expect(validateGeneralImageModelProposal(proposal, working)).toMatchObject({ kind: 'image-edit', sourceAssetId: 'CURRENT' });
+    for (const changed of [{ ...working, workingInput: undefined }, { ...working, shareEvidence: false }, { ...working, assets: [...working.assets, { id: 'ref', name: 'ref', role: 'reference' as const, width: 1, height: 1 }] }]) expect(() => validateGeneralImageModelProposal(proposal, changed)).toThrow();
+    expect(() => validateGeneralImageModelProposal({ proposal: { ...proposal.proposal, sourceAssetId: 'candidate-123' } }, working)).toThrow();
+    expect(() => validateGeneralImageModelProposal({ proposal: { ...proposal.proposal, targetRegionId: 'original-sam' } }, working)).toThrow();
+    const critic = prepareGeneralImageModelContract({ ...working, role: 'critic', workingReview: { outputId: 'private-output', scopeDigest: 'a'.repeat(64), candidate: { width: 1, height: 1, rgbaBase64: 'cHJpdmF0ZQ==' } } });
+    expect(critic.metadata).not.toContain('private-output'); expect(critic.metadata).not.toContain('cHJpdmF0ZQ==');
+    expect(JSON.parse(critic.metadata)).not.toHaveProperty('imageEditInput');
+  });
+
   it('keeps preview bytes separate and omits them entirely without sharing', () => {
     const previews = [{ assetId: 'source', role: 'source' as const, dataUrl: 'data:image/png;base64,cHJldmlldw==', width: 1, height: 1 }];
     const hidden = prepareGeneralImageModelContract({ ...request, previews });
