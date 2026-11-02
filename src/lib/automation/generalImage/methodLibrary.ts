@@ -8,6 +8,7 @@ import { digestGeneralImageMethodDefinition, parseGeneralImageMethodVersion, par
 import { GENERAL_IMAGE_METHOD_LEARNING_LIMITS, parseGeneralImageMethodLearningObservations, retainGeneralImageMethodLearningObservation, type GeneralImageMethodLearningObservation } from './methodLearning';
 import { methodLibraryBaseBytes, readMethodLibrarySidecar, type GeneralImageMethodLearningSidecar } from './methodLibrarySidecar';
 import { isIssuedGeneralImageMethodRegionPreparationSummary, parseGeneralImageMethodRegionPreparationSummary, parseStoredGeneralImageMethodRegionPreparationSummary, parseGeneralImageMethodPreparedReferenceCapability, matchesGeneralImageMethodPreparedReferenceCapability } from './methodRegionPreparationProtocol';
+import { matchesGeneralImageMethodSupportSetSummary } from './methodSupportSetPreparationProtocol';
 import type { GeneralImageMethodRegionPreparationSummary } from './methodRegionPreparationTypes';
 import { digestGeneralImageMethodReferenceWitness } from './methodReferenceWitness';
 import { isIssuedGeneralImageMethodQualification, issueGeneralImageMethodQualification, parseGeneralImageMethodQualification, parseStoredGeneralImageMethodQualification } from './methodQualification';
@@ -15,7 +16,7 @@ import { isIssuedGeneralImageMethodQualification, issueGeneralImageMethodQualifi
 export type { GeneralImageMethodEvidence } from './methodTypes';
 export interface GeneralImageMethodFence { readonly incarnation: string; readonly epoch: string }
 type LibraryFailure = 'stale' | 'invalid' | 'project-missing' | 'quota' | 'corrupt' | 'unavailable';
-export interface GeneralImageReadOnlyMethodHistory { readonly version: GeneralImageMethodVersion; readonly evidence: GeneralImageMethodEvidence; readonly reason: 'requires-prepared-reference-support' }
+export interface GeneralImageReadOnlyMethodHistory { readonly version: GeneralImageMethodVersion; readonly evidence: GeneralImageMethodEvidence; readonly reason: 'requires-prepared-reference-support' | 'requires-support-set-support' }
 export type GeneralImageMethodList = Readonly<{ status: 'ready'; readOnlyHistory?: readonly GeneralImageReadOnlyMethodHistory[]; learning: readonly GeneralImageProjectMethodLearning[]; selectedLearning: readonly GeneralImageSelectedMethodLearning[]; methods: readonly GeneralImageMethodVersion[]; evidence: readonly Readonly<{ methodId: string; contentDigest: string; summary: GeneralImageMethodEvidence }>[]; selectedEvidence: readonly GeneralImageSelectedMethodEvidence[]; fence: GeneralImageMethodFence }> | Readonly<{ status: 'unavailable' | 'project-missing' | 'corrupt' }>;
 export type GeneralImageMethodSave = Readonly<{ status: 'saved' | 'existing' | LibraryFailure }>;
 export type GeneralImageMethodDelete = Readonly<{ status: 'deleted' | 'missing' | 'invalid' | 'stale' | 'project-missing' | 'unavailable' }>;
@@ -91,6 +92,10 @@ function parseEvidence(value: unknown, storageOnly = false, preparedReferenceCap
 }
 function matchesEvidencePreparation(version: GeneralImageMethodVersion, preparation: GeneralImageMethodRegionPreparationSummary | undefined, sourceDigest: string | undefined): boolean {
   const recipe = version.definition.regionPreparation;
+  if (version.definition.schema === 'general-image-method-v5') return !!preparation && preparation.proofRevision === 'sam-support-set-v1'
+    && preparation.methodContentDigest === version.contentDigest && preparation.sourceDigest === sourceDigest && preparation.sourceSha256 === sourceDigest
+    && matchesGeneralImageMethodSupportSetSummary(version.definition, preparation);
+  if (preparation?.proofRevision === 'sam-support-set-v1' || recipe?.kind === 'sam-support-set') return false;
   if (!recipe) return preparation === undefined;
   const referencePrepared = preparation?.proofRevision === 'sam-source-reference-v1';
   if ((version.definition.schema === 'general-image-method-v4') !== referencePrepared) return false;
@@ -141,7 +146,7 @@ export async function listProjectMethods(projectId: string, preparedReferenceCap
     if (parsed.some(item => item === null)) return { status: 'corrupt' };
     const checked = parsed as readonly ParsedMethodRow[];
     const storedMethods = checked.map(row => row.version);
-    const readable = checked.filter(row => row.version.definition.schema !== 'general-image-method-v4' || matchesGeneralImageMethodPreparedReferenceCapability(row.version.definition, preparedReference));
+    const readable = checked.filter(row => row.version.definition.schema !== 'general-image-method-v5' && (row.version.definition.schema !== 'general-image-method-v4' || matchesGeneralImageMethodPreparedReferenceCapability(row.version.definition, preparedReference)));
     const methods = readable.map(row => row.version);
     if ((await Promise.all(storedMethods.map(async item => await digestGeneralImageMethodDefinition(item.definition) === item.contentDigest))).some(valid => !valid)) return { status: 'corrupt' };
     if ((await Promise.all(checked.map(async row => row.evidenceDigest === null || await evidenceDigest(row.version, row.evidence) === row.evidenceDigest))).some(valid => !valid)) return { status: 'corrupt' };
@@ -150,7 +155,7 @@ export async function listProjectMethods(projectId: string, preparedReferenceCap
     const stillCurrent = await runImageMethodTransaction(projectId, 'readonly', (incarnation, rows) => incarnation === result.fence.incarnation && epochOf(rows, projectId) === result.fence.epoch && methodRows(rows, projectId).map(value => { const row = parseRow(value, projectId); return row ? `${row.baseBytes}\n${row.learning.signature ?? 'invalid-unreadable'}` : 'corrupt'; }).sort().join('\n') === snapshotRows);
     if (!stillCurrent) return { status: 'corrupt' };
     // Versions without an exact ready capability stay outside live lists and qualification issuance.
-    const readOnlyHistory = checked.filter(row => !readable.includes(row)).map(row => Object.freeze({ version: row.version, evidence: row.evidence, reason: 'requires-prepared-reference-support' as const }));
+    const readOnlyHistory = checked.filter(row => !readable.includes(row)).map(row => Object.freeze({ version: row.version, evidence: row.evidence, reason: row.version.definition.schema === 'general-image-method-v5' ? 'requires-support-set-support' as const : 'requires-prepared-reference-support' as const }));
     const hydrated = readable.map(row => {
       const qualification = row.evidence.qualification ? issueGeneralImageMethodQualification(row.evidence.qualification, preparedReference) : undefined;
       // A checked storage snapshot proves prior evidence, never a current preparation execution.
@@ -181,6 +186,7 @@ export async function listProjectMethods(projectId: string, preparedReferenceCap
 
 /** Caller admits only a method with a host-owned successful trial. */
 export async function saveProjectMethod(projectId: string, fence: GeneralImageMethodFence, value: GeneralImageMethodVersion, stillAuthorized: () => boolean, valueEvidence: GeneralImageMethodEvidence, preparedReferenceCapability?: unknown): Promise<GeneralImageMethodSave> {
+  if (value?.definition?.schema === 'general-image-method-v5') return { status: 'invalid' };
   const preparedReference = parseGeneralImageMethodPreparedReferenceCapability(preparedReferenceCapability);
   if (value?.definition?.schema === 'general-image-method-v4' && !matchesGeneralImageMethodPreparedReferenceCapability(value.definition, preparedReference)) return { status: 'invalid' };
   if (!validId(projectId) || !validId(fence?.incarnation) || !validId(fence?.epoch)) return { status: 'invalid' };
