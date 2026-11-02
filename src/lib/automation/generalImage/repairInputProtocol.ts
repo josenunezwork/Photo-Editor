@@ -17,7 +17,7 @@ function ids(value: unknown): readonly string[] | null {
   const items = readDenseDataArray(value, GENERAL_IMAGE_LIMITS.maxLedgerRequirements);
   return items?.every(id) && new Set(items).size === items.length ? Object.freeze(items as string[]) : null;
 }
-function pixels(value: unknown): GeneralImagePixels | null {
+export function parseGeneralImageRepairPixels(value: unknown): GeneralImagePixels | null {
   const v = readExactDataRecord(value, { required: ['width', 'height', 'rgbaBase64'] });
   if (!v) return null;
   const result = { width: v.width as number, height: v.height as number, rgbaBase64: v.rgbaBase64 as string };
@@ -59,12 +59,12 @@ export function parseGeneralImageRepairFootprintPayload(value: unknown): General
   const taskPermission = readExactDataRecord(value, { required: ['kind'] });
   if (taskPermission?.kind === 'task-permission') return Object.freeze({ kind: 'task-permission' });
   const retained = readExactDataRecord(value, { required: ['kind', 'pixels'] });
-  const mask = retained ? pixels(retained.pixels) : null;
+  const mask = retained ? parseGeneralImageRepairPixels(retained.pixels) : null;
   return retained?.kind === 'retained-mask' && mask ? Object.freeze({ kind: 'retained-mask', pixels: mask }) : null;
 }
 export function parseGeneralImageRepairServiceInput(value: unknown): GeneralImageRepairServiceInput | null {
   const v = readExactDataRecord(value, { required: ['purpose', 'activationId', 'selectionRevision', 'scopeDigest', 'pixels', 'footprint'] });
-  const parent = v ? pixels(v.pixels) : null;
+  const parent = v ? parseGeneralImageRepairPixels(v.pixels) : null;
   const footprint = v ? parseGeneralImageRepairFootprintPayload(v.footprint) : null;
   return v?.purpose === PURPOSE && id(v.activationId) && count(v.selectionRevision) && hash(v.scopeDigest) && parent && footprint && (footprint.kind !== 'retained-mask' || footprint.pixels.width === parent.width && footprint.pixels.height === parent.height)
     ? Object.freeze({ purpose: PURPOSE, activationId: v.activationId, selectionRevision: v.selectionRevision, scopeDigest: v.scopeDigest, pixels: parent, footprint }) : null;
