@@ -11,6 +11,20 @@ const candidate = { id: 'candidate-1', summary: 'Retained chair result', hardChe
 const view = { candidates: [candidate], incumbentCandidateId: candidate.id, intentRevision: 3, pendingDirection: null, transitionPending: false, requirements: [], unmet: [], error: null, summary: '', goal: 'Repair the chair and preserve lighting' } as unknown as GeneralImageTaskView;
 
 describe('General Image recovery evidence presentation', () => {
+  it.each([3, 4])('shows the selected critique once when task status repeats it at intent revision %s', intentRevision => {
+    render(<GeneralImageRecovery view={{ ...view, summary: candidate.reviewSummary, intentRevision }} selected={candidate} error={null} onSelect={vi.fn()} />);
+    expect(screen.getByText(COPY.candidateCritique)).toBeTruthy();
+    expect(screen.getAllByText(candidate.reviewSummary)).toHaveLength(1);
+    expect(screen.queryByText(COPY.taskSummary)).toBeNull();
+    if (intentRevision === candidate.reviewRevision) {
+      expect(screen.queryByText(COPY.earlierDirectionReview)).toBeNull();
+      expect(screen.getByRole('button', { name: COPY.viewWorking })).toBeTruthy();
+    } else {
+      expect(screen.getByText(COPY.earlierDirectionReview)).toBeTruthy();
+      expect(screen.queryByRole('button', { name: COPY.viewWorking })).toBeNull();
+    }
+  });
+
   it.each(['revise', 'rejected'] as const)('qualifies a stale %s critique in selected and historical review', review => {
     const earlier = { ...candidate, review, reviewRevision: 2, reviewSummary: 'The earlier chair edge is distorted' };
     render(<GeneralImageRecovery view={{ ...view, candidates: [earlier], summary: 'Waiting for the latest direction' }} selected={earlier} error={null} onSelect={vi.fn()} />);
@@ -45,8 +59,12 @@ describe('General Image recovery evidence presentation', () => {
     expect(screen.getByRole('button', { name: COPY.viewWorking })).toBeTruthy();
     expect(screen.queryByText(COPY.earlierDirectionReview)).toBeNull();
   });
-  it('presents a safe blocker and actionable host guidance without forwarding raw errors', () => {
-    render(<GeneralImageRecovery view={{ ...view, phase: 'failed', notice: null, error: 'RAW_PROVIDER_ERROR_SENTINEL' }} selected={candidate} error="RAW_UI_ERROR_SENTINEL" onSelect={vi.fn()} />);
+  it('retains a distinct task summary, selected critique and safe blocker without forwarding raw errors', () => {
+    const summary = 'The latest experiment stopped before producing a replacement.';
+    render(<GeneralImageRecovery view={{ ...view, summary, phase: 'failed', notice: null, error: 'RAW_PROVIDER_ERROR_SENTINEL' }} selected={candidate} error="RAW_UI_ERROR_SENTINEL" onSelect={vi.fn()} />);
+    expect(screen.getByText(COPY.taskSummary)).toBeTruthy();
+    expect(screen.getByText(summary)).toBeTruthy();
+    expect(screen.getByText(COPY.candidateCritique)).toBeTruthy();
     expect(screen.getByText(COPY.safeError)).toBeTruthy();
     expect(screen.getByRole('heading', { name: COPY.nextStep })).toBeTruthy();
     expect(screen.getByText(COPY.guidance.incomplete)).toBeTruthy();
