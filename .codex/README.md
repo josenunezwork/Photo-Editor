@@ -95,6 +95,7 @@ organize related records and do not determine implementation status.
 | [`gia-localized-quality-evidence.md`](gia-localized-quality-evidence.md) | Negotiated source-relative findings and nonissues bound to the actual offered review views |
 | [`gia-continuation-review.md`](gia-continuation-review.md) | Verified actual parent evidence for goal-relative continuation criticism within existing bounds |
 | [`gia-qualified-python-tools.md`](gia-qualified-python-tools.md) | Node-only discovery of explicitly qualified immutable Python helper images |
+| [`gia-bounded-image-toolkit.md`](gia-bounded-image-toolkit.md) | Exact-image experimental composition, planar warp and patch recolor helpers |
 | [`gia-local-repair-integration.md`](gia-local-repair-integration.md) | Local integration of a reviewed unsuccessful proposal with its exact retained input parent |
 | [`gia-current-region-input.md`](gia-current-region-input.md) | SAM regions and checked local Python over an accepted working image within original protection |
 | [`gia-image-response-diagnostics.md`](gia-image-response-diagnostics.md) | Closed request-local failure diagnostics with unchanged paid accounting and admission |

@@ -1,4 +1,4 @@
-import { parseGeneralImagePythonToolQualification, type GeneralImagePythonToolQualification, type GeneralImageQualifiedPythonTools } from './pythonToolContext';
+import { qualifiedGeneralImagePythonTools, parseGeneralImagePythonToolQualification, type GeneralImagePythonToolQualification, type GeneralImageQualifiedPythonTools } from './pythonToolContext';
 import { methodContext, validMethodExecution } from './methodExecution';
 import { randomBytes } from 'node:crypto';
 import { spawn as nodeSpawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
@@ -54,7 +54,7 @@ export class GeneralImageDockerRunner {
   }
   qualifiedPythonTools(): GeneralImageQualifiedPythonTools | null {
     const qualification = this.pythonToolQualification;
-    return !this.quarantined && qualification && this.resolvedImage === qualification.imageId ? Object.freeze({ imageId: qualification.imageId, matteForeground: Object.freeze({ revision: qualification.revision }) }) : null;
+    return !this.quarantined && qualification && this.resolvedImage === qualification.imageId ? qualifiedGeneralImagePythonTools(qualification) : null;
   }
   private async initialize(): Promise<void> {
     if (!(await stat(this.dockerSocket)).isSocket()) throw new GeneralImageRuntimeUnavailableError();
