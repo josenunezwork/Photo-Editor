@@ -129,7 +129,7 @@ def main() -> dict[str, Any]:
             if not isinstance(name, str) or not KEY.fullmatch(name) or not isinstance(asset_id, str) or asset_id not in images: refuse("reference binding is invalid")
         context["parameters"] = parameters
         context["referenceBindings"] = bindings
-    namespace: dict[str, Any] = {"__builtins__": __builtins__, "np": np}
+    namespace: dict[str, Any] = {"__builtins__": __builtins__, "np": np, "matte_foreground": __import__("matting").matte_foreground}
     try:
         compiled = compile(program, "<general-image-program>", "exec")
     except Exception as error:

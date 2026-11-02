@@ -5,10 +5,14 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     OPENBLAS_NUM_THREADS=1 \
     OMP_NUM_THREADS=1 \
     MKL_NUM_THREADS=1 \
-    NUMEXPR_NUM_THREADS=1
+    NUMEXPR_NUM_THREADS=1 \
+    NUMBA_NUM_THREADS=1 \
+    NUMBA_CPU_NAME=generic \
+    NUMBA_CACHE_DIR=/tmp/gimpshop-numba-cache
 
 COPY requirements.lock /tmp/requirements.lock
-RUN pip install --no-cache-dir --requirement /tmp/requirements.lock
-COPY bootstrap.py /opt/gimpshop/bootstrap.py
+RUN pip install --no-cache-dir --only-binary=:all: --require-hashes --requirement /tmp/requirements.lock
+COPY bootstrap.py matting.py prewarm.py test_matting.py /opt/gimpshop/
+RUN python /opt/gimpshop/prewarm.py && mv /tmp/gimpshop-numba-cache /opt/gimpshop/numba-cache-seed && chmod -R a+rX /opt/gimpshop
 USER 65534:65534
 ENTRYPOINT ["python", "/opt/gimpshop/bootstrap.py"]
