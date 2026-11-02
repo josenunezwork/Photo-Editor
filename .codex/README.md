@@ -102,6 +102,7 @@ organize related records and do not determine implementation status.
 | [`gia-private-native-stage.md`](gia-private-native-stage.md) | Private raster staging and exact History recovery; existing-raster replacement remains internal |
 | [`gia-planner-semantic-inventory.md`](gia-planner-semantic-inventory.md) | Goal-relative source inventory and reusable mask-failure guidance without extra calls |
 | [`gia-gemini-2k-image-option.md`](gia-gemini-2k-image-option.md) | Trusted opt-in 2K image carrier with unchanged task limits and 1K default |
+| [`gia-experimental-original-detail-image.md`](gia-experimental-original-detail-image.md) | Explicit Node-only Gemini native ORIGINAL detail reference experiment with unchanged default transport |
 | [`gia-jpeg-runner-qualification.md`](gia-jpeg-runner-qualification.md) | Exact-lock worker execution qualification with a retained baseline coverage refusal |
 | [`north-star-outcome-editor.md`](north-star-outcome-editor.md) | North star — the Outcome Editor |
 | [`north-star-one-agent-surface.md`](north-star-one-agent-surface.md) | North star — One Agent Surface (OAS): the ladder moves into the grant; one intake, four consent rungs, pauses inside the run (2026-09-16) |
