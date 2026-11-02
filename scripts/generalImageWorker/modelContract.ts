@@ -1,3 +1,5 @@
+import { parseGeneralImageLocalRepairInputPlanningContext } from '@/lib/automation/generalImage/localRepairInputProtocol';
+import { GENERAL_IMAGE_REPAIR_PARENT_ASSET_ID, type GeneralImageLocalRepairInputPlanningContext } from '@/lib/automation/generalImage/localRepairInputTypes';
 import { GENERAL_IMAGE_CONTINUATION_PARENT_ID } from '@/lib/automation/generalImage/continuationReviewTypes';
 import { getVerifiedContinuationReview, type VerifiedContinuationReview } from './workingInputReview';
 import { parseGeneralImageQualityReviewContext, parseGeneralImageQualityEvidence, validateGeneralImageQualityEvidence, generalImageQualityCoverage } from '@/lib/automation/generalImage/qualityEvidenceProtocol';
@@ -43,6 +45,25 @@ function repairInputContext(request: GeneralImageModelRequest): GeneralImageRepa
   return full[0]?.width === Math.max(1, Math.round(source.width * scale)) && full[0]?.height === Math.max(1, Math.round(source.height * scale)) ? context : null;
 }
 
+/** Local admission supplies the reviewed proposal and its actual parent without another image call. */
+function localRepairInputContext(request: GeneralImageModelRequest): GeneralImageLocalRepairInputPlanningContext | null {
+  if (request.role !== 'planner' || !request.shareEvidence || request.planRequired || request.loadedMethod || request.methodLearning !== undefined || request.cohortBinding || request.collectionBinding
+    || request.browserCompositionEvidence || request.requirements.some(requirement => requirement.proof && requirement.proof.kind !== 'visual')
+    || request.assets.some(asset => asset.role === 'reference' || asset.id === GENERAL_IMAGE_REPAIR_ASSET_ID || asset.id === GENERAL_IMAGE_REPAIR_PARENT_ASSET_ID)) return null;
+  const context = parseGeneralImageLocalRepairInputPlanningContext(request.localRepairInput);
+  const source = request.assets.find(asset => asset.role === 'source');
+  if (!context || !source || context.parentAssetId === 'source' && source.id !== context.parentAssetId) return null;
+  const scale = Math.min(1, 512 / Math.max(source.width, source.height));
+  const matches = (assetId: string, role: 'source' | 'candidate' | 'reference') => {
+    const previews = request.previews.filter(preview => preview.assetId === assetId);
+    const full = previews.filter(preview => preview.crop === undefined);
+    return full.length === 1 && previews.every(preview => preview.role === role && dataUrl(preview.dataUrl) !== null)
+      && full[0]?.width === Math.max(1, Math.round(source.width * scale)) && full[0]?.height === Math.max(1, Math.round(source.height * scale));
+  };
+  return matches(source.id, 'source') && matches(GENERAL_IMAGE_REPAIR_ASSET_ID, 'candidate')
+    && (context.parentAssetId === 'source' || matches(GENERAL_IMAGE_REPAIR_PARENT_ASSET_ID, 'reference')) ? context : null;
+}
+
 /** Only the canonical Node request can expose the reserved parent as independent review context. */
 function continuationReviewContext(request: GeneralImageModelRequest): VerifiedContinuationReview | null {
   const context=getVerifiedContinuationReview(request);
@@ -58,6 +79,8 @@ const CONTINUATION_REVIEW_GUIDANCE = ' This review includes a Node-verified work
 
 const REPAIR_PLANNER_GUIDANCE = ' REPAIR is an optional host-selected actual reviewed unsuccessful candidate with canonical REVISE feedback, not an accepted result, CURRENT or the incumbent. Compare its exact candidate preview and the supplied summary/issues with the original goal, user directions and every requirement; the feedback grants no met status or success. To correct it with an admitted one-off image service, use sourceAssetId REPAIR, the original task maskAssetId or null, and targetRegionId null. The host preserves the actual parent footprint intersected with original task permission and original alpha; null does not widen that footprint. Never reuse ORIGINAL SAM regions on REPAIR or combine this input with references, reusable methods, native compositions, cohorts or collections. No candidate IDs, receipts, proof fields, new allowance or automatic retry are available. Choose the original source, accepted CURRENT, or REPAIR when appropriate, or stop with a factual finish; no fixed sequence is required. Each result needs fresh independent review and explicit Keep.';
 
+const LOCAL_REPAIR_PLANNER_GUIDANCE = ' localRepairInput offers a useful but unaccepted canonically reviewed REVISE proposal for an ordinary Python experiment. Set input to repair-integration and targetRegionId to null to combine images["REPAIR"] with its actual parent: images[context["sourceAssetId"]] for parentAssetId source, or images["REPAIR_PARENT"] otherwise. ORIGINAL remains immutable at context["sourceAssetId"]; no duplicate ORIGINAL array is supplied. These arrays are host-resolved inputs, not candidate selectors. Choose a suitable local integration when useful, without a fixed repair recipe. Use the inherited images["mask"] alpha when supplied; never replace it. Preserve parent bytes outside inherited support, ORIGINAL outside task permission and ORIGINAL alpha. Do not invent masks, reuse ORIGINAL regions on changed pixels, or chain unreviewed intermediates. The composed final still requires fresh independent expert review and explicit Keep; the proposal feedback grants no acceptance or met status. This adds no image call or allowance.';
+
 function qualityReviewContext(request: GeneralImageModelRequest): GeneralImageQualityReviewContext | null {
   if (request.qualityEvidence === undefined) return null;
   const context = parseGeneralImageQualityReviewContext(request.qualityEvidence);
@@ -65,7 +88,7 @@ function qualityReviewContext(request: GeneralImageModelRequest): GeneralImageQu
   if (request.role !== 'critic' || !request.shareEvidence || !context || context.taskId !== request.taskId || context.intentEpoch !== request.intentEpoch
     || !source || source.width !== context.sourceWidth || source.height !== context.sourceHeight || context.views.some(view => {
       const preview = request.previews[view.previewIndex];
-      return view.assetId === GENERAL_IMAGE_REPAIR_ASSET_ID || view.assetId === GENERAL_IMAGE_CONTINUATION_PARENT_ID || !preview || preview.assetId !== view.assetId || preview.role !== view.role || preview.width !== view.width || preview.height !== view.height;
+      return view.assetId === GENERAL_IMAGE_REPAIR_ASSET_ID || view.assetId === GENERAL_IMAGE_REPAIR_PARENT_ASSET_ID || view.assetId === GENERAL_IMAGE_CONTINUATION_PARENT_ID || !preview || preview.assetId !== view.assetId || preview.role !== view.role || preview.width !== view.width || preview.height !== view.height;
     })) throw new GeneralImageModelTurnError('invalid-proposal');
   return context;
 }
@@ -85,14 +108,16 @@ function localizedEvidenceSchema(context: GeneralImageQualityReviewContext, requ
 
 function inspectionAssetIds(request: GeneralImageModelRequest): readonly string[] {
   if (!request.shareEvidence || request.remainingInspections === 0) return [];
-  const repairAllowed = repairInputContext(request) !== null;
+  const localRepair = localRepairInputContext(request);
+  const repairAllowed = repairInputContext(request) !== null || localRepair !== null;
   const continuation=continuationReviewContext(request);
   return [...new Set([
     ...request.assets.filter(asset => asset.role === 'source' || asset.role === 'reference').map(asset => asset.id),
     ...request.previews.filter(preview => preview.role === 'candidate').map(preview => preview.assetId),
     ...(continuation?[continuation.assetId]:[]),
+    ...(localRepair?.parentAssetId === GENERAL_IMAGE_REPAIR_PARENT_ASSET_ID ? [GENERAL_IMAGE_REPAIR_PARENT_ASSET_ID] : []),
     ...(request.regions ?? []).flatMap(region => region.overlayPreviewId === null ? [] : [region.overlayPreviewId]),
-  ])].filter(id => (id !== GENERAL_IMAGE_REPAIR_ASSET_ID || repairAllowed)&&(id!==GENERAL_IMAGE_CONTINUATION_PARENT_ID||continuation!==null));
+  ])].filter(id => (id !== GENERAL_IMAGE_REPAIR_ASSET_ID || repairAllowed) && (id !== GENERAL_IMAGE_REPAIR_PARENT_ASSET_ID || localRepair?.parentAssetId === GENERAL_IMAGE_REPAIR_PARENT_ASSET_ID)&&(id!==GENERAL_IMAGE_CONTINUATION_PARENT_ID||continuation!==null));
 }
 
 function instructions(role: GeneralImageModelRequest['role']): string {
@@ -107,7 +132,7 @@ function workingInputAllowed(request: GeneralImageModelRequest): boolean {
     && !request.assets.some(asset => asset.role === 'reference') && !request.loadedMethod && parseGeneralImageWorkingInputCapability(request.workingInput)?.ready === true;
 }
 
-function responseSchema(role: GeneralImageModelRequest['role'], planAllowed: boolean, inspectableIds: readonly string[], expertAuthor: boolean, planRequired: boolean, regionsAllowed: boolean, imageServicesAllowed: boolean, methodRegionPreparationAllowed: boolean, methodPreparedReferenceAllowed: boolean, methodSupportSetAllowed: boolean, currentAllowed: boolean, repairAllowed: boolean, nativeAdjustment: NativeAdjustmentPlanning | null, currentRequirementIds: readonly string[], qualityContext: GeneralImageQualityReviewContext | null): Record<string, unknown> {
+function responseSchema(role: GeneralImageModelRequest['role'], planAllowed: boolean, inspectableIds: readonly string[], expertAuthor: boolean, planRequired: boolean, regionsAllowed: boolean, imageServicesAllowed: boolean, methodRegionPreparationAllowed: boolean, methodPreparedReferenceAllowed: boolean, methodSupportSetAllowed: boolean, currentAllowed: boolean, repairAllowed: boolean, localRepairAllowed: boolean, nativeAdjustment: NativeAdjustmentPlanning | null, currentRequirementIds: readonly string[], qualityContext: GeneralImageQualityReviewContext | null): Record<string, unknown> {
   const closedObject = (properties: Record<string, unknown>, required: readonly string[]) => ({ type: 'object', additionalProperties: false, properties, required });
   const inspect = closedObject({
     kind: { type: 'string', enum: ['inspect'] },
@@ -152,6 +177,7 @@ function responseSchema(role: GeneralImageModelRequest['role'], planAllowed: boo
   const initialAction = { anyOf: [{ type: 'null' }, ...(regionsAllowed ? initialRegions : []), methods[2]] };
   const plan = closedObject({ kind: { type: 'string', enum: ['plan'] }, requirements: { type: 'array', minItems: 1, maxItems: 6, items: { type: 'string' } }, methodRequirements: { type: 'array', maxItems: 2, items: methodRequirement }, summary: { type: 'string' }, initialAction }, ['kind', 'requirements', 'methodRequirements', 'summary', 'initialAction']);
   const experiment = closedObject({ kind: { type: 'string', enum: ['experiment'] }, program: { type: 'string' }, explanation: { type: 'string' }, targetRegionId: { type: ['string', 'null'], pattern: '^[A-Za-z0-9_-]{1,80}$' }, requirementIds: nullableRequirementIds }, ['kind', 'program', 'explanation', 'targetRegionId', 'requirementIds']);
+  const localRepairExperiment = closedObject({ ...experiment.properties, input: { type: 'string', enum: ['repair-integration'] }, targetRegionId: { type: 'null' } }, [...experiment.required, 'input']);
   const imageEdit = closedObject({ kind: { type: 'string', enum: ['image-edit'] }, prompt: { type: 'string' }, sourceAssetId: { type: 'string' }, maskAssetId: { type: ['string', 'null'] }, explanation: { type: 'string' }, targetRegionId: { type: ['string', 'null'], pattern: '^[A-Za-z0-9_-]{1,80}$' }, requirementIds: nullableRequirementIds }, ['kind', 'prompt', 'sourceAssetId', 'maskAssetId', 'explanation', 'targetRegionId', 'requirementIds']);
   const question = closedObject({ kind: { type: 'string', enum: ['question'] }, question: { type: 'string' }, options: { type: 'array', items: { type: 'string' }, maxItems: 4 } }, ['kind', 'question', 'options']);
   const finish = closedObject({ kind: { type: 'string', enum: ['finish'] }, outcome: { type: 'string', enum: ['complete', 'partial', 'unsupported'] }, summary: { type: 'string' }, unmet: { type: 'array', items: { type: 'string' }, maxItems: 12 } }, ['kind', 'outcome', 'summary', 'unmet']);
@@ -165,7 +191,7 @@ function responseSchema(role: GeneralImageModelRequest['role'], planAllowed: boo
     type: 'object',
     additionalProperties: false,
     ...(role === 'planner' && regionsAllowed ? { $defs: { geometricRegionPrompt: geometric } } : {}),
-    properties: { proposal: { anyOf: role === 'critic' ? [critique, ...(inspectableIds.length ? [inspect] : [])] : planRequired ? [plan, question, unsupported] : [...(planAllowed ? [plan] : []), ...(regionsAllowed ? regionVariants : []), compose, ...nativeAdjustmentSchemas(composition, nativeAdjustment, currentRequirementIds), experiment, ...(expertAuthor ? methods : methods.slice(1)), ...(imageServicesAllowed ? [imageEdit, ...(currentAllowed ? [currentImageEdit] : []), ...(repairAllowed ? [repairImageEdit] : [])] : []), ...(inspectableIds.length ? [inspect] : []), question, finish] } },
+    properties: { proposal: { anyOf: role === 'critic' ? [critique, ...(inspectableIds.length ? [inspect] : [])] : planRequired ? [plan, question, unsupported] : [...(planAllowed ? [plan] : []), ...(regionsAllowed ? regionVariants : []), compose, ...nativeAdjustmentSchemas(composition, nativeAdjustment, currentRequirementIds), experiment, ...(localRepairAllowed ? [localRepairExperiment] : []), ...(expertAuthor ? methods : methods.slice(1)), ...(imageServicesAllowed ? [imageEdit, ...(currentAllowed ? [currentImageEdit] : []), ...(repairAllowed ? [repairImageEdit] : [])] : []), ...(inspectableIds.length ? [inspect] : []), question, finish] } },
     required: ['proposal'],
   };
 }
@@ -181,12 +207,13 @@ function requestMetadata(request: GeneralImageModelRequest): string {
     ? request.requirements.filter(requirement => !requirement.proof || requirement.proof.kind === 'visual').map(({ id, text }) => ({ id, text }))
     : request.requirements;
   const repair = repairInputContext(request);
+  const localRepair = localRepairInputContext(request);
   const quality = qualityReviewContext(request);
   const continuation=continuationReviewContext(request);
   const common = {
     taskId: request.taskId, role: request.role, goal: request.goal, assets: request.assets,
     requirements, step: request.step, planAllowed: request.planAllowed, ...(critic ? {} : { planRequired: request.planRequired ?? false }),
-    previewSharing: request.shareEvidence && request.previews.some(preview => preview.assetId !== GENERAL_IMAGE_REPAIR_ASSET_ID || repair !== null), shareEvidence: request.shareEvidence,
+    previewSharing: request.shareEvidence && request.previews.some(preview => (preview.assetId !== GENERAL_IMAGE_REPAIR_ASSET_ID || repair !== null || localRepair !== null) && (preview.assetId !== GENERAL_IMAGE_REPAIR_PARENT_ASSET_ID || localRepair?.parentAssetId === GENERAL_IMAGE_REPAIR_PARENT_ASSET_ID)), shareEvidence: request.shareEvidence,
     remainingInspections: request.remainingInspections, inspectionAssetIds: inspectionAssetIds(request), userDirections: request.userDirections,
     regionCapabilities: request.regionCapabilities ?? [],
     regions: request.shareEvidence ? request.regions ?? [] : [],
@@ -196,6 +223,7 @@ function requestMetadata(request: GeneralImageModelRequest): string {
   const browserCompositionEvidence = composition ? { kind: composition.kind, sourceSha256: composition.sourceSha256, candidateSha256: composition.candidateSha256, editable: composition.editable } : null;
   return JSON.stringify(critic ? { ...common, ...(continuation?{continuationReview:{assetId:continuation.assetId,width:continuation.width,height:continuation.height,parentPixelDigest:continuation.parentPixelDigest,contextDigest:continuation.contextDigest,meaning:'actual working-input reference',sourceComparisonBasis:'original-to-result'}}:{}), ...(quality ? { qualityEvidence: { version: quality.version, viewSetDigest: quality.viewSetDigest, sourceWidth: quality.sourceWidth, sourceHeight: quality.sourceHeight, detailAvailability: quality.detailAvailability, views: quality.views, coverage: generalImageQualityCoverage(quality) } } : {}), browserMeasurement: request.browserMeasurement ?? null, browserRegionMeasurement: request.shareEvidence ? request.browserRegionMeasurement ?? null : null, browserCompositionEvidence, journal: [], observations: [], previousProgram: null } : {
     ...common, ...(nativeAdjustment ? { nativeAdjustmentStep: nativeAdjustment, milestonePlanning: { goal: 'visible outcome', inputs: 'admitted existing inputs', result: 'checked candidate then explicit Keep', recipes: 'optional guidance', toolCalls: 'ordered and individually admitted' } } : {}), experimentContract: { context: { sourceAssetId: 'source' }, targetRegionMaskAssetId: 'mask', targetRegionMaskChannel: 3 }, journal: request.journal, feedback: request.feedback, remainingExperiments: request.remainingExperiments,
+    ...(localRepair ? { localRepairInput: { ...localRepair, accepted: false, incumbent: false } } : {}),
     ...(repair ? { repairInput: { ...repair, meaning: 'host-selected reviewed unsuccessful candidate', accepted: false, incumbent: false, usesOriginalTaskMask: true, footprint: 'actual parent support intersected with original task permission', originalAlphaPreserved: true } } : {}), imageServicesAllowed: request.imageServicesAllowed, observations, previousProgram: request.previousProgram, ...(request.remainingRegionOperations === undefined ? {} : { remainingRegionOperations: request.remainingRegionOperations }), ...(request.remainingMethodCreations === undefined ? {} : { remainingMethodCreations: request.remainingMethodCreations }), ...(request.remainingModelCalls === undefined ? {} : { remainingModelCalls: request.remainingModelCalls }), methods: request.methods ?? [], ...(request.methodRegionPreparation ? { methodRegionPreparation: request.methodRegionPreparation } : {}), ...(request.methodPreparedReference ? { methodPreparedReference: request.methodPreparedReference } : {}), ...(request.methodSupportSet ? { methodSupportSet: request.methodSupportSet } : {}), ...(workingInputAllowed(request) ? { imageEditInput: { sourceAssetId: GENERAL_IMAGE_CURRENT_ASSET_ID, meaning: 'host-resolved accepted working result', usesOriginalTaskMask: true } } : {}), methodLearning: parseGeneralImageMethodLearningProjection(request.methodLearning ?? [], request.methods ?? []) ?? [], loadedMethod: request.loadedMethod ?? null,
   });
 }
@@ -271,14 +299,15 @@ export function prepareGeneralImageModelContract(request: GeneralImageModelReque
   const quality = qualityReviewContext(request);
   const continuation=continuationReviewContext(request);
   const repair = repairInputContext(request);
-  const previews = (request.shareEvidence ? request.previews : []).filter(preview => preview.assetId !== GENERAL_IMAGE_REPAIR_ASSET_ID || repair !== null).map(preview => {
+  const localRepair = localRepairInputContext(request);
+  const previews = (request.shareEvidence ? request.previews : []).filter(preview => (preview.assetId !== GENERAL_IMAGE_REPAIR_ASSET_ID || repair !== null || localRepair !== null) && (preview.assetId !== GENERAL_IMAGE_REPAIR_PARENT_ASSET_ID || localRepair?.parentAssetId === GENERAL_IMAGE_REPAIR_PARENT_ASSET_ID)).map(preview => {
     const imageUrl = dataUrl(preview.dataUrl);
     if (imageUrl === null) throw new Error('A shared preview was invalid.');
     return { metadata: JSON.stringify({ assetId: preview.assetId, role: preview.role, width: preview.width, height: preview.height, crop: preview.crop ?? null }), dataUrl: imageUrl };
   });
   return {
-    instructions: instructions(request.role) + (request.role==='planner'?WORKING_IMAGE_PRESERVATION_GUIDANCE:'') + (continuation?CONTINUATION_REVIEW_GUIDANCE:'') + (quality ? QUALITY_REVIEW_GUIDANCE : '') + (repair ? REPAIR_PLANNER_GUIDANCE : '') + (nativeAdjustment ? ` ${NATIVE_ADJUSTMENT_PLANNER_GUIDANCE}` : '') + (methodSupportSetAllowed ? ' A reusable general-image-method-v5 uses the advertised methodSupportSet capability to prepare one source-only support set from one to three ordered named target groups. Each group requires exactly one complete instance or all complete instances, at most four per group and six overall. The host combines the groups, optionally inverts once, and intersects original task permission. Keep the existing eight-operation and eleven-region bounds. Use only a Python artifact or a region-required image-service artifact when image services are allowed. No references, cohorts, collections, arbitrary masks or cross-task handles are admitted. Submit original parameters, no reference bindings and no targetRegionId; the host prepares fresh support or verifies an exact same-task support memo. Definition creation needs enough fresh operation capacity. An existing method-use can request a private memo at zero remaining region operations; a real miss is refused before fresh work. Each new result still needs independent review; definitions are not qualified merely by being created.' : '') + (workingInputAllowed(request) ? ' For a one-off image edit that builds on the accepted working result, set sourceAssetId to CURRENT. The trusted host chooses the actual current accepted pixels; do not name a candidate, asset handle, URL, path or arbitrary pixels. Keep the original task mask and targetRegionId null. CURRENT cannot use reference assets, reusable methods, cohorts or a region localized against the original. Preserve previous accepted changes and every original protection. This uses the already disclosed image recipient and remaining task allowance; it grants no publication.' : '') + (methodPreparedReferenceAllowed ? ' A reusable general-image-method-v4 may combine the advertised methodPreparedReference source SAM preparation with exactly one required named reference slot and a Python artifact. Bind that slot to the one admitted reference. SAM segments only the source, never the reference; Python receives the reference for composition within the freshly prepared source support. Submit original parameters and reference binding with no targetRegionId; never invent a handle. V4 excludes image-service and native artifacts, cohorts and automatic numeric repair. Each trial requires fresh preparation and current source, reference and support review; a created or saved definition is not prequalified.' : ''), metadata: requestMetadata(request), previews,
-    schema: responseSchema(request.role, request.planAllowed, inspectionAssetIds(request), request.routing.route === 'repair' && request.remainingMethodCreations !== 0, request.planRequired === true, request.remainingRegionOperations !== 0, request.imageServicesAllowed, methodRegionPreparationAllowed, methodPreparedReferenceAllowed, methodSupportSetAllowed, workingInputAllowed(request), repair !== null, nativeAdjustment, request.requirements.filter(requirement => !requirement.proof || requirement.proof.kind === 'visual').map(requirement => requirement.id), quality),
+    instructions: instructions(request.role) + (request.role==='planner'?WORKING_IMAGE_PRESERVATION_GUIDANCE:'') + (continuation?CONTINUATION_REVIEW_GUIDANCE:'') + (quality ? QUALITY_REVIEW_GUIDANCE : '') + (repair ? REPAIR_PLANNER_GUIDANCE : '') + (localRepair ? LOCAL_REPAIR_PLANNER_GUIDANCE : '') + (nativeAdjustment ? ` ${NATIVE_ADJUSTMENT_PLANNER_GUIDANCE}` : '') + (methodSupportSetAllowed ? ' A reusable general-image-method-v5 uses the advertised methodSupportSet capability to prepare one source-only support set from one to three ordered named target groups. Each group requires exactly one complete instance or all complete instances, at most four per group and six overall. The host combines the groups, optionally inverts once, and intersects original task permission. Keep the existing eight-operation and eleven-region bounds. Use only a Python artifact or a region-required image-service artifact when image services are allowed. No references, cohorts, collections, arbitrary masks or cross-task handles are admitted. Submit original parameters, no reference bindings and no targetRegionId; the host prepares fresh support or verifies an exact same-task support memo. Definition creation needs enough fresh operation capacity. An existing method-use can request a private memo at zero remaining region operations; a real miss is refused before fresh work. Each new result still needs independent review; definitions are not qualified merely by being created.' : '') + (workingInputAllowed(request) ? ' For a one-off image edit that builds on the accepted working result, set sourceAssetId to CURRENT. The trusted host chooses the actual current accepted pixels; do not name a candidate, asset handle, URL, path or arbitrary pixels. Keep the original task mask and targetRegionId null. CURRENT cannot use reference assets, reusable methods, cohorts or a region localized against the original. Preserve previous accepted changes and every original protection. This uses the already disclosed image recipient and remaining task allowance; it grants no publication.' : '') + (methodPreparedReferenceAllowed ? ' A reusable general-image-method-v4 may combine the advertised methodPreparedReference source SAM preparation with exactly one required named reference slot and a Python artifact. Bind that slot to the one admitted reference. SAM segments only the source, never the reference; Python receives the reference for composition within the freshly prepared source support. Submit original parameters and reference binding with no targetRegionId; never invent a handle. V4 excludes image-service and native artifacts, cohorts and automatic numeric repair. Each trial requires fresh preparation and current source, reference and support review; a created or saved definition is not prequalified.' : ''), metadata: requestMetadata(request), previews,
+    schema: responseSchema(request.role, request.planAllowed, inspectionAssetIds(request), request.routing.route === 'repair' && request.remainingMethodCreations !== 0, request.planRequired === true, request.remainingRegionOperations !== 0, request.imageServicesAllowed, methodRegionPreparationAllowed, methodPreparedReferenceAllowed, methodSupportSetAllowed, workingInputAllowed(request), repair !== null, localRepair !== null, nativeAdjustment, request.requirements.filter(requirement => !requirement.proof || requirement.proof.kind === 'visual').map(requirement => requirement.id), quality),
   };
 }
 
@@ -287,6 +316,7 @@ export function validateGeneralImageModelProposal(value: unknown, request: Gener
   continuationReviewContext(request);
   const reviewed = request.role === 'critic' ? projectSourceComparison(value, request) : value;
   const proposal = modelProposal(reviewed, request.role, request.role === 'planner' ? request.methodPreparedReference : undefined, request.role === 'planner' ? request.methodSupportSet : undefined);
+  if (proposal.kind === 'experiment' && proposal.input === 'repair-integration' && (!localRepairInputContext(request) || proposal.targetRegionId !== undefined)) throw new GeneralImageModelTurnError('invalid-proposal');
   if (proposal.kind === 'native-adjustment-step' && !nativeAdjustmentProposalAllowed(request, proposal)) throw new GeneralImageModelTurnError('invalid-proposal');
   if (proposal.kind === 'image-edit') {
     const source = request.assets.find(asset => asset.role === 'source'); const mask = request.assets.find(asset => asset.role === 'mask');
