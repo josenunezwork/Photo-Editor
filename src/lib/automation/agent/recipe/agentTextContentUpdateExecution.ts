@@ -23,24 +23,48 @@ function result(code: AgentTextContentUpdateCodeV1, receipt?: AgentRecipeActionR
   return Object.freeze({ code, ...(receipt ? { receipt } : {}) });
 }
 
+/** Validate the stored parent chain without repairing it or treating a missing parent as a root. */
+function textAncestry(layers: readonly Layer[], layer: Layer): readonly Readonly<{ layer: Layer; parentId: string | null }>[] | null {
+  const byId = new Map(layers.map(member => [member.id, member]));
+  if (byId.size !== layers.length || byId.get(layer.id) !== layer) return null;
+  const chain: { layer: Layer; parentId: string | null }[] = [];
+  const seen = new Set<string>();
+  let current = layer;
+  while (true) {
+    if (seen.has(current.id)) return null;
+    seen.add(current.id);
+    chain.push({ layer: current, parentId: current.parentId });
+    if (current.parentId === null) return chain;
+    const parent = byId.get(current.parentId);
+    if (!parent || parent.type !== 'group') return null;
+    current = parent;
+  }
+}
+
 /** History retains pixel snapshots and text identities without retaining the admission's store/history snapshot. */
 function textContentResources(documentId: string, before: Layer, after: Layer, width: number, height: number, oldPixels: Uint8Array, newPixels: Uint8Array) {
-  const install = (target: Layer, pixels: Uint8Array, expectedText = target === after ? before.text : after.text): void => {
+  // New edits require effective unlock; History and compensation restore already-admitted bytes independently of edit permission.
+  const install = (target: Layer, pixels: Uint8Array, expectedText = target === after ? before.text : after.text, requireEditable = false): void => {
     const state = useEditorStore.getState();
     const current = findLayerById(state.document?.layers, before.id);
-    if (!state.document || state.document.id !== documentId || !current?.text || current.text !== expectedText || current.locked
+    if (!state.document || state.document.id !== documentId || !current?.text || current.text !== expectedText
       || !state.resourceBridge?.replaceLayerPixelsChecked) throw new Error('Text backing owner is unavailable.');
+    const ancestry = textAncestry(state.document.layers, current);
+    if (!ancestry || (requireEditable && ancestry.some(member => member.layer.locked))) throw new Error('Text backing ancestry is unavailable.');
     const bridge = state.resourceBridge;
     const replace = bridge.replaceLayerPixelsChecked;
     if (replace?.call(bridge, target, width, height, pixels) !== true) throw new Error('Text backing replacement is unverified.');
     const latest = useEditorStore.getState();
     if (latest.document !== state.document || latest.history !== state.history || latest.documentReplacementEpoch !== state.documentReplacementEpoch
       || latest.activeLayerId !== state.activeLayerId || latest.selectedLayerIds !== state.selectedLayerIds || latest.activeEditTarget !== state.activeEditTarget
-      || latest.resourceBridge !== bridge || bridge.replaceLayerPixelsChecked !== replace) throw new Error('Text backing owner changed during replacement.');
+      || latest.resourceBridge !== bridge || bridge.replaceLayerPixelsChecked !== replace
+      || ancestry.some(member => findLayerById(latest.document?.layers, member.layer.id) !== member.layer || member.layer.parentId !== member.parentId)
+      || (requireEditable && ancestry.some(member => member.layer.locked))) throw new Error('Text backing owner changed during replacement.');
   };
   return {
     redo: () => install(after, newPixels),
     undo: () => install(before, oldPixels),
+    installAdmitted: () => install(after, newPixels, before.text, true),
     restoreUnpublished: () => install(before, oldPixels, before.text),
     dispose: () => { oldPixels.fill(0); newPixels.fill(0); },
   };
@@ -117,7 +141,9 @@ export async function executeAgentTextContentUpdateV1(
       if (!resolved.ok) return result('handle-invalid');
       const layer = findLayerById(before.layers, resolved.layerId);
       if (!layer || before.activeLayerId !== layer.id || owner.activeLayerId !== layer.id || layer.type !== 'raster' || !layer.text || layer.vector) return result('target-incompatible');
-      if (layer.locked) return result('target-locked');
+      const ancestry = textAncestry(before.layers, layer);
+      if (!ancestry) return result('target-incompatible');
+      if (ancestry.some(member => member.layer.locked)) return result('target-locked');
       if (before.selection !== null || owner.activeEditTarget?.kind === 'mask') return result('selection-active');
       const plan = planAgentTextContentUpdateV1(layer.text, action.content);
       if (!plan.ok) return result(plan.reason);
@@ -133,14 +159,16 @@ export async function executeAgentTextContentUpdateV1(
         additionalCommandHistoryBytes: bytes * 2 }).admitted) return result('unsafe');
       const baseContent = layer.text.content;
       const baseText = layer.text;
-      const owns = (): boolean => {
+      const owns = (requireEditable = true): boolean => {
         const state = useEditorStore.getState();
         return state.document === before && before.revision === binding.revision
           && state.documentReplacementEpoch === owner.documentReplacementEpoch && state.history === owner.history
           && state.activeLayerId === owner.activeLayerId && state.selectedLayerIds === owner.selectedLayerIds
           && state.activeEditTarget === owner.activeEditTarget && state.resourceBridge === bridge
           && bridge.readLayerPixels === read && bridge.replaceLayerPixelsChecked === replace
-          && findLayerById(before.layers, layer.id) === layer && layer.text === baseText && layer.text.content === baseContent;
+          && findLayerById(before.layers, layer.id) === layer && layer.text === baseText && layer.text.content === baseContent
+          && ancestry.every(member => findLayerById(before.layers, member.layer.id) === member.layer && member.layer.parentId === member.parentId)
+          && (!requireEditable || ancestry.every(member => !member.layer.locked));
       };
       const admitted = options.assessLiveCapability({ kind: 'text', width: size.w, height: size.h }, before);
       if (!owns() || !active()) return result('aborted');
@@ -153,6 +181,7 @@ export async function executeAgentTextContentUpdateV1(
       if (!snapshot || snapshot.width !== size.w || snapshot.height !== size.h || snapshot.data.length !== bytes) return result('capability-unavailable');
       const oldPixels = snapshot.data.slice();
       const newPixels = renderTextToPixels(plan.text, size.w, size.h);
+      if (!owns() || !active()) { oldPixels.fill(0); newPixels.fill(0); return result('aborted'); }
       if (newPixels.length !== bytes || !newPixels.some((value, index) => index % 4 === 3 && value !== 0)) return result('layout-unavailable');
       const after = { ...before, layers: before.layers.map(current => current === layer ? { ...current, text: plan.text } : current) };
       const nextLayer = findLayerById(after.layers, layer.id)!;
@@ -170,7 +199,7 @@ export async function executeAgentTextContentUpdateV1(
         withPublication: publish => {
           if (!owns() || !active()) return;
           installed = true;
-          resources.redo();
+          resources.installAdmitted();
           if (!owns() || !active()) return;
           publish();
         },
@@ -180,7 +209,7 @@ export async function executeAgentTextContentUpdateV1(
       }
       if (exact.code === 'commit-state-uncertain' || published) return result('commit-state-uncertain');
       if (installed) {
-        if (!owns()) return result('commit-state-uncertain');
+        if (!owns(false)) return result('commit-state-uncertain');
         try { resources.restoreUnpublished(); } catch { return result('commit-state-uncertain'); }
       }
       oldPixels.fill(0); newPixels.fill(0);
