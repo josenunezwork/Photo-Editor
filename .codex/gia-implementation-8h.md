@@ -555,3 +555,44 @@ for that local recovery. Current conservative original-ledger reservations are
 $98.45 OpenAI and $27.00 Gemini; routine repaired-canary reviews are not yet included.
 Original sources, first canary, failed receipts and mask lineage remain retained.
 The eight folders and full Astra review are still in progress, not delivered.
+
+
+## Final preparation checkpoint
+
+The integrated source is frozen for the deferred combined qualification after the
+planner inventory guidance and index commits. Source-comparison guidance now asks
+for goal-relative preserve/change/remove inventory before mask choice, distinguishes
+true subject from old-background fringes and islands, and captures reusable failure
+mechanisms without an extra model request. This is prompt guidance, not live proof
+of autonomous semantic completeness.
+
+All 72 Salsbury base images have been produced. Native source preservation and
+individual visual acceptance are tracked separately. The selected set currently
+contains 64 Astra-approved images; eight explicitly selected revisions are in one
+final Gemini request, followed by one routine sheet critique and individual Astra
+review. The two locker revisions use the failed generated scene as provider input
+and the original working image as the native protected-content source. A reviewed
+six-pixel normal-width bank exterior band permits edge blending while the person,
+product interior, labels and hardware remain protected. This avoids restoring an
+old-background fringe merely because it appeared inside the previous SAM mask.
+
+Review also identified 2,333 omitted original college-sign pixels; these are now
+protected in the final revision or restored exactly in the accepted local outputs.
+A whole-set source comparison identified omitted foreground office equipment in
+some styles; source-bound local restoration is being prepared. Final selection,
+whole-set review, portable packaging and delivery remain incomplete. No source
+mask or exact-pixel count alone establishes complete semantic preservation.
+
+Before the final revision, the original cumulative ledgers retain $98.93 OpenAI
+and $48.00 Gemini. Its admitted maximum is one $1.50 image reservation plus one
+$0.03 routine review, for cumulative ceilings of $49.50 Gemini and $98.96 OpenAI.
+These are conservative reservations, not invoice totals. The unexecuted earlier
+six-case proposal is retained as history and is not a second authorized call.
+
+The delivery collector validates exact selected bytes, original/core identities,
+ordered native repair receipts and explicit per-image Astra decisions. A separate
+review-only gallery permits whole-set review before the final delivery gate; it
+does not turn incomplete selections into a delivered set. The campaign remains an
+assisted harness experiment with substantial operator and specialist intervention,
+not evidence of unattended 500-image quality, browser Keep/Undo, or automatic
+method qualification/reuse.
