@@ -1,4 +1,5 @@
 import { GENERAL_IMAGE_TEST_POLICY, generalImageTestTurn, generalImageTestImplementation } from '@/test/generalImageModelFixture';
+import { GENERAL_IMAGE_GENERATIVE_REVIEW_SCHEMA, GENERAL_IMAGE_GENERATIVE_REVIEW_REVISION } from '@/lib/automation/generalImage/featureCapabilities';
 import { describe, expect, it, vi } from 'vitest';
 import {
   GENERAL_IMAGE_LIMITS,
@@ -180,7 +181,7 @@ describe('general image requirement continuation boundaries', () => {
     expect(vi.mocked(local.worker.propose).mock.calls.at(-1)![0]).toMatchObject({ role: 'planner', previousProgram: 'kept-local-method' });
 
     const service = fixture();
-    vi.mocked(service.worker.status).mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'openai', model: 'test-model', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: { executionRevision: 'fixture-image-v1', provider: 'image', model: 'image-model', maxCostMicrosPerCall: 10 } });
+    vi.mocked(service.worker.status).mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'openai', model: 'test-model', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, generativeReview: { version: GENERAL_IMAGE_GENERATIVE_REVIEW_SCHEMA, executionRevision: GENERAL_IMAGE_GENERATIVE_REVIEW_REVISION, ready: true }, imageService: { executionRevision: 'fixture-image-v1', provider: 'image', model: 'image-model', maxCostMicrosPerCall: 10 } });
     vi.mocked(service.worker.propose)
       .mockImplementationOnce(async request => generalImageTestTurn(request, plan(['Warm the color.', 'Repair the logo.'])))
       .mockImplementationOnce(async request => generalImageTestTurn(request, experiment('old-local-method', ['req-1'])))
@@ -192,6 +193,7 @@ describe('general image requirement continuation boundaries', () => {
     service.controller.setPace('until-complete');
     await service.controller.start(input(service.source, { maxImageCostMicros: 10 }));
     expect(service.controller.getSnapshot()).toMatchObject({ phase: 'ready', incumbentCandidateId: 'candidate-2' });
+    expect(vi.mocked(service.worker.propose).mock.calls.filter(([request]) => request.role === 'critic').map(([request]) => request.routing.route)).toEqual(['critic', 'expert-critic']);
     await expect(service.controller.keep()).resolves.toMatchObject({ status: 'published' });
     await service.controller.continueAssignment(null);
     expect(vi.mocked(service.worker.propose).mock.calls.at(-1)![0]).toMatchObject({ role: 'planner', previousProgram: null, imageServicesAllowed: false, maxImageCostMicros: 0 });
@@ -340,7 +342,7 @@ describe('general image requirement continuation boundaries', () => {
 
   it('bounds local work and the image allowance without changing the deadline', async () => {
     const { controller, worker, source } = fixture();
-    const imageStatus = { version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready' as const, provider: 'openai', model: 'test-model', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: { executionRevision: 'fixture-image-v1', provider: 'image', model: 'image-model', maxCostMicrosPerCall: 1 } };
+    const imageStatus = { version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready' as const, provider: 'openai', model: 'test-model', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, generativeReview: { version: GENERAL_IMAGE_GENERATIVE_REVIEW_SCHEMA, executionRevision: GENERAL_IMAGE_GENERATIVE_REVIEW_REVISION, ready: true }, imageService: { executionRevision: 'fixture-image-v1', provider: 'image', model: 'image-model', maxCostMicrosPerCall: 1 } };
     vi.mocked(worker.status).mockResolvedValue(imageStatus);
     vi.mocked(worker.propose)
       .mockImplementationOnce(async request => generalImageTestTurn(request, plan(['Warm the color.', 'Repair the logo.'])))
