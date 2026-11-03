@@ -5,7 +5,7 @@ import { parseGeneralImageImageServiceFailure } from './errors';
 import { GENERAL_IMAGE_LIMITS, GENERAL_IMAGE_PROTOCOL, type GeneralImagePreview, type GeneralImageRequirementInfo } from './types';
 import type { GeneralImageQualityCoverage } from './qualityEvidenceTypes';
 import { imageVariantsFitBounds } from './imageVariantBounds';
-import { GENERAL_IMAGE_IMAGE_VARIANTS_SCHEMA as SCHEMA, GENERAL_IMAGE_IMAGE_VARIANTS_REVISION as REVISION, GENERAL_IMAGE_IMAGE_VARIANTS_SELECTION as SELECTION, type GeneralImageImageVariantsCapability, type GeneralImageImageVariantsCapacity, type GeneralImageImageVariantPrompt, type GeneralImageImageVariantsProposal, type GeneralImageImageVariantsRequest, type GeneralImageImageVariantReceipt, type GeneralImageImageVariantOutcome, type GeneralImageImageVariantsResult, type GeneralImageImageVariantsSelectRequest, type GeneralImageImageVariantsSelectResult, type GeneralImageImageVariantsFinishRequest, type GeneralImageImageVariantsFinishResult, type GeneralImageImageVariantSelectionRequest, type GeneralImageImageVariantSelectionChoice } from './imageVariantTypes';
+import { GENERAL_IMAGE_IMAGE_VARIANTS_SCHEMA as SCHEMA, GENERAL_IMAGE_IMAGE_VARIANTS_REVISION as REVISION, GENERAL_IMAGE_IMAGE_VARIANTS_SELECTION as SELECTION, GENERAL_IMAGE_IMAGE_VARIANTS_REVOCATION as REVOCATION, type GeneralImageImageVariantsRevokeRequest, type GeneralImageImageVariantsRevokeResult, type GeneralImageImageVariantsCapability, type GeneralImageImageVariantsCapacity, type GeneralImageImageVariantPrompt, type GeneralImageImageVariantsProposal, type GeneralImageImageVariantsRequest, type GeneralImageImageVariantReceipt, type GeneralImageImageVariantOutcome, type GeneralImageImageVariantsResult, type GeneralImageImageVariantsSelectRequest, type GeneralImageImageVariantsSelectResult, type GeneralImageImageVariantsFinishRequest, type GeneralImageImageVariantsFinishResult, type GeneralImageImageVariantSelectionRequest, type GeneralImageImageVariantSelectionChoice } from './imageVariantTypes';
 
 const id = (value: unknown): value is string => typeof value === 'string' && /^[A-Za-z0-9_-]{1,80}$/.test(value);
 const hash = (value: unknown): value is string => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
@@ -23,9 +23,9 @@ function prompts(value: unknown): readonly GeneralImageImageVariantPrompt[] | nu
   return parsed.every((v): v is GeneralImageImageVariantPrompt => v !== null) && new Set(parsed.map(v => v.prompt)).size === parsed.length ? Object.freeze(parsed) : null;
 }
 export function parseGeneralImageImageVariantsCapability(value: unknown): GeneralImageImageVariantsCapability | null {
-  const v = readExactDataRecord(value, { required: ['version', 'executionRevision', 'ready', 'maxVariants', 'selection'] });
-  return v?.version === SCHEMA && v.executionRevision === REVISION && typeof v.ready === 'boolean' && v.maxVariants === 3 && v.selection === SELECTION
-    ? Object.freeze({ version: SCHEMA, executionRevision: REVISION, ready: v.ready, maxVariants: 3, selection: SELECTION }) : null;
+  const v = readExactDataRecord(value, { required: ['version', 'executionRevision', 'ready', 'maxVariants', 'selection', 'revocation'] });
+  return v?.version === SCHEMA && v.executionRevision === REVISION && typeof v.ready === 'boolean' && v.maxVariants === 3 && v.selection === SELECTION && v.revocation === REVOCATION
+    ? Object.freeze({ version: SCHEMA, executionRevision: REVISION, ready: v.ready, maxVariants: 3, selection: SELECTION, revocation: REVOCATION }) : null;
 }
 export function parseGeneralImageImageVariantsCapacity(value: unknown): GeneralImageImageVariantsCapacity | null {
   const v = readExactDataRecord(value, { required: ['version', 'maxVariantsNow', 'remainingImageCalls', 'imageCeilingMicros', 'remainingImageMicros', 'expertReviewCeilingMicros', 'remainingReviewCalls', 'remainingModelMicros', 'candidateSlots', 'selectorCalls', 'selectorCeilingMicros'] });
@@ -159,4 +159,23 @@ export function parseGeneralImageImageVariantSelectionRequest(value: unknown): G
 export function parseGeneralImageImageVariantSelectionChoice(value: unknown): GeneralImageImageVariantSelectionChoice | null {
   const v = readExactDataRecord(value, { required: ['selectedAlias', 'explanation'] });
   return v && (v.selectedAlias === null || id(v.selectedAlias)) && text(v.explanation) ? Object.freeze({ selectedAlias: v.selectedAlias, explanation: v.explanation }) : null;
+}
+
+export function parseGeneralImageImageVariantsRevokeRequest(value: unknown): GeneralImageImageVariantsRevokeRequest | null {
+  const v = readExactDataRecord(value, { required: ['version', 'taskId', 'intentEpoch', 'requestId'] });
+  return v?.version === SCHEMA && id(v.taskId) && count(v.intentEpoch) && id(v.requestId)
+    ? Object.freeze({ version: SCHEMA, taskId: v.taskId, intentEpoch: v.intentEpoch, requestId: v.requestId }) : null;
+}
+export function parseGeneralImageImageVariantsRevokeResult(value: unknown): GeneralImageImageVariantsRevokeResult | null {
+  const v = readExactDataRecord(value, { required: ['version', 'taskId', 'intentEpoch', 'requestId', 'revoked', 'drained', 'generationAdmitted', 'imageReceipts', 'drainedAt'] });
+  const binding = v ? parseGeneralImageImageVariantsRevokeRequest({ version: v.version, taskId: v.taskId, intentEpoch: v.intentEpoch, requestId: v.requestId }) : null;
+  const raw = v ? readDenseDataArray(v.imageReceipts, 3) : null;
+  const receipts = raw?.map(receipt);
+  if (!v || !binding || v.revoked !== true || v.drained !== true || typeof v.generationAdmitted !== 'boolean' || !count(v.drainedAt)
+    || !receipts || !receipts.every((entry): entry is GeneralImageImageVariantReceipt => entry !== null)
+    || (v.generationAdmitted ? receipts.length < 2 : receipts.length !== 0)) return null;
+  const batchId = receipts[0]?.batchId;
+  if (new Set(receipts.map(entry => entry.variantId)).size !== receipts.length || new Set(receipts.map(entry => entry.ordinal)).size !== receipts.length
+    || receipts.some(entry => entry.taskId !== binding.taskId || entry.intentEpoch !== binding.intentEpoch || entry.batchId !== batchId || entry.ordinal >= receipts.length || entry.settledAt > (v.drainedAt as number))) return null;
+  return Object.freeze({ ...binding, revoked: true, drained: true, generationAdmitted: v.generationAdmitted, imageReceipts: Object.freeze(receipts), drainedAt: v.drainedAt });
 }

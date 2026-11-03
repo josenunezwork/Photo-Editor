@@ -11,6 +11,7 @@ import type { GeneralImageQualityCoverage } from './qualityEvidenceTypes';
 export const GENERAL_IMAGE_IMAGE_VARIANTS_SCHEMA = 'general-image-image-variants-v1' as const;
 export const GENERAL_IMAGE_IMAGE_VARIANTS_REVISION = 'original-variants-reviewed-v1' as const;
 export const GENERAL_IMAGE_IMAGE_VARIANTS_SELECTION = 'accepted-restricted-selector-v1' as const;
+export const GENERAL_IMAGE_IMAGE_VARIANTS_REVOCATION = 'task-intent-request-drain-v1' as const;
 export type GeneralImageImageVariantCount = 2 | 3;
 
 export interface GeneralImageImageVariantsCapability {
@@ -19,6 +20,7 @@ export interface GeneralImageImageVariantsCapability {
   readonly ready: boolean;
   readonly maxVariants: 3;
   readonly selection: typeof GENERAL_IMAGE_IMAGE_VARIANTS_SELECTION;
+  readonly revocation: typeof GENERAL_IMAGE_IMAGE_VARIANTS_REVOCATION;
 }
 
 /** Worker-reconstructed advisory capacity; no field grants execution or spending. */
@@ -159,6 +161,22 @@ export interface GeneralImageImageVariantsWorkerPort {
   imageVariants(request: GeneralImageImageVariantsRequest, signal: AbortSignal): Promise<GeneralImageImageVariantsResult>;
   selectImageVariants(request: GeneralImageImageVariantsSelectRequest, signal: AbortSignal): Promise<GeneralImageImageVariantsSelectResult>;
   finishImageVariants(request: GeneralImageImageVariantsFinishRequest, signal: AbortSignal): Promise<GeneralImageImageVariantsFinishResult>;
+  revokeImageVariants(request: GeneralImageImageVariantsRevokeRequest, signal: AbortSignal): Promise<GeneralImageImageVariantsRevokeResult>;
+}
+
+/** The host keeps the original intent fixed until exact batch drain acknowledgment. */
+export interface GeneralImageImageVariantsRevokeRequest {
+  readonly version: typeof GENERAL_IMAGE_IMAGE_VARIANTS_SCHEMA;
+  readonly taskId: string;
+  readonly intentEpoch: number;
+  readonly requestId: string;
+}
+export interface GeneralImageImageVariantsRevokeResult extends GeneralImageImageVariantsRevokeRequest {
+  readonly revoked: true;
+  readonly drained: true;
+  readonly generationAdmitted: boolean;
+  readonly imageReceipts: readonly GeneralImageImageVariantReceipt[];
+  readonly drainedAt: number;
 }
 
 /** Pure size admission: no decode, provider request, mutation or automatic width reduction. */
