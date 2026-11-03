@@ -16,6 +16,8 @@ export function verifyWorkingImagePreservation(
   const effective = effectiveMask ? decodeGeneralImagePixels(effectiveMask) : null;
   if (!source || !incumbent || !result || permissionMask && !permission || effectiveMask && !effective) return false;
   for (let offset = 0; offset < source.length; offset += 4) {
+    // Registered support must also satisfy consumeRepair's alpha containment, even at unchanged pixels.
+    if (effective && permission && effective[offset + 3]! > permission[offset + 3]!) return false;
     if (incumbent[offset + 3] !== source[offset + 3] || result[offset + 3] !== source[offset + 3]) return false;
     const outsidePermission = permission !== null && permission[offset + 3] === 0;
     const outsideEdit = effective !== null && effective[offset + 3] === 0;
