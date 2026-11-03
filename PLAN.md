@@ -1074,3 +1074,69 @@ Startup remains 45 chunks with identical source inventory. Evidence is retained
 at `/private/tmp/gia-current-region-qualification-20261102/`. No broad/browser
 suite, actual SAM inference or provider call ran in that qualification; fresh
 practical chaining evidence remains pending.
+
+### Optional runtime tools and Astra recovery (ongoing)
+
+The [runtime tools guide](docs/agents/general-image-runtime-tools.md) connects the
+existing SAM, Python, native editor, image-service and method paths. Baseline
+`2ea2618fc22d90c2bb03d9a1ed7ab04fed62b639` contains optional bounded matting,
+exact-image Node discovery and the explicit experimental ORIGINAL-detail adapter.
+The subsequent Astra slices add bounded composition, planar perspective and
+sampled color helpers; structured tool descriptions; source-aware critic guidance;
+an experimental boundary-diagnostic export with no production caller; and bounded
+editable PSD point-text interchange.
+Default image activation, browser authority and broad quality claims are unchanged.
+
+**Recovery boundary.** A reboot removed the temporary worktrees and experiment
+directories used by the continuation. Committed implementation branches survived.
+The uncommitted central documentation draft did not; it was recreated in the
+persistent `Photo Editor-worktrees/astra-docs-recovery` worktree. Root integration
+continues in `Photo Editor-worktrees/gia-recovery-20261103`. These are local
+recovery locations, not proof of publication. Historical `/private/tmp/` references
+in earlier entries and committed specs are original evidence locations, not a
+claim that their files remain accessible.
+
+Prior reviewed findings remain recorded with that limitation: the Office
+alpha/foreground diagnostic showed plausible foreground-color decontamination,
+not a repaired scene; the ORIGINAL-detail image-service attempt failed native
+visual review despite exact protection checks. The previously recorded numerical
+receipt hash is `74a4934fe31269969d3519a0ed247927236285a650dbbaada4450a6794ac5a5f`,
+its independent review hash is
+`35d0f0d3ba06b4bc65521e7b343ab15111787debee82efb6f16ae9b331145f95`, and the
+failed ORIGINAL-detail review hash is
+`9ca2178f98b5c34ca57b29c3c50565261d988a299de9b93cedb26beafb2f072b`.
+These identifiers were verified before the reboot; missing artifacts cannot be
+re-audited from hashes alone. No new Office selection or visual acceptance follows.
+
+Committed toolkit notes at `0f99e8aba` record one photographed planar-label
+experiment on a predecessor image and two controlled helper runs on final image
+`sha256:840975610e5ef29a32bd768720bf15a7dffc1679c454a6b55811b7c39d3d20bc`.
+The recorded hair run used matting and composition; the chair/fabric run measured
+color transfer. These are prior controlled-execution reports, not fresh autonomous
+planner proof or currently re-opened output reviews. Committed PSD notes at
+`8abd01545` record a real poster save/reopen/revise/save cycle preserving the photo
+and title while changing the subtitle. That report concerns native rendering and
+codec artifact authoring, not autonomous editor execution, History, Photoshop
+desktop compatibility or broader typography. Its temporary PSDs and receipts also
+require recovery before a new artifact audit.
+
+The surviving chains are frozen at
+`2c1d89c9afae4532a15949623f372314ae013248`; root reports combined source review
+CLEAR, with historical artifact wording corrected by this documentation slice.
+This is source review, not automated qualification. Remaining work is to recover
+durable evidence and finish authorized practical experiments where fresh evidence
+is needed. The PSD rerun remains separate ongoing work. Record
+new artifacts under `/Users/josenunez/Projects/Photo Editor Research/20261102-recovery/`
+with hashes and source/runtime identities; link any separate persistent API-owner
+accounting directory. Temporary paths must never be the sole retained copy. Do not
+reconstruct lost receipts or claim an installed image survives because its source
+commit does. The older
+72-image edition located in Downloads is separate from the missing latest
+temporary 66-selection state and raw receipts; it cannot silently substitute for
+that newer selection or establish final delivery.
+
+The owner uses Astra — latest for this delegated continuation and has prohibited
+automated code checks. No unit/browser suite, typecheck, lint, docs check or build
+ran during this recovery. Earlier focused qualification and the last measured
+136-byte Agent bundle headroom remain revision-bound historical reports. Work is
+ongoing; only explicitly frozen, completed scope is eligible for publication.

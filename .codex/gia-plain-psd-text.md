@@ -11,8 +11,9 @@ contract changes.
 The licensed mountain poster fixture produced three separate PSD raster layers,
 but neither title nor subtitle reopened with editable text. The real artifact
 was authored through the native text renderer, WebGL compositor and existing PSD
-codec. The baseline receipt is retained at
-`/private/tmp/gia-astra-parallel-20261102/psd/baseline-receipt.json`.
+codec. The prior report recorded its baseline receipt at
+`/private/tmp/gia-astra-parallel-20261102/psd/baseline-receipt.json`; that temporary
+file was lost after reboot and is not currently available for a fresh audit.
 
 Export editable metadata only for a bounded single-line, single-style point-text
 subset using supported standard font faces. Keep each layer's raster source.
@@ -37,23 +38,27 @@ The owner explicitly prohibited automated code checks in this cycle: no tests,
 typecheck, lint, builds or browser suites were run. The real artifact experiment
 and independent read-only artifact review are separate evidence.
 
-## Actual artifact outcome
+## Recorded artifact outcome
 
-The final production-aliased codec run writes a 1536 × 864 poster with the
-untouched photo and two separately editable text layers. Decoding the saved PSD
+The pre-reboot report records a final production-aliased codec run that wrote a
+1536 × 864 poster with the untouched photo and two separately editable text layers. Decoding the saved PSD
 restores “ALPINE WEEKEND” and “A quieter kind of escape”. Only the reopened
 subtitle is revised to “Find your higher ground” and moved from y=208 to y=242.
 The second saved PSD decodes with that text; photo and title pixel hashes and title
 metadata are unchanged. Both exported previews were visually inspected.
 
 The first editable draft omitted two TySh bounds fields; independent artifact
-inspection found non-finite right/bottom values. That draft is retained separately
-and superseded by finite measured bounds plus point-anchor import. The helper's
-source import graph stays within the existing dynamically reached Photoshop
+inspection found non-finite right/bottom values. That draft was stored separately
+and superseded by finite measured bounds plus point-anchor import. Its temporary
+artifact is also now missing. The helper's source import graph stays within the existing dynamically reached Photoshop
 codec, including the dynamically reached bulk-ingest route; emitted bundle sizes
 are unmeasured because builds were prohibited.
 
-The artifact harness, receipts and both PSDs are retained under
-`/private/tmp/gia-astra-parallel-20261102/psd/`. No automated code check passed or
-ran. No Photoshop desktop reopen, autonomous agent execution, native history,
-mask preservation, rich typography or broader font qualification is claimed.
+The artifact harness, receipts and both PSDs were stored under
+`/private/tmp/gia-astra-parallel-20261102/psd/` and were lost after reboot. The
+committed account preserves the reported outcome, not accessible raw artifact
+proof. Fresh recovery experiments must retain their files under
+`/Users/josenunez/Projects/Photo Editor Research/20261102-recovery/`; no fresh
+receipt is linked here yet. No automated code check passed or ran. No Photoshop
+desktop reopen, autonomous agent execution, native history, mask preservation,
+rich typography or broader font qualification is claimed.

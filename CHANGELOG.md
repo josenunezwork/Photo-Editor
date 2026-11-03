@@ -15,6 +15,8 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 ## [Unreleased]
 
 ### Added
+- Unqualified implementation: optional local runtime tools are disclosed to an ordinary image planner only for an explicitly configured, exactly matched container image. The bounded toolkit estimates foreground/alpha, composes explicit foreground/background pixels, warps planar artwork and transfers sampled color while preserving source luminance; scene quality still requires independent review.
+- Unqualified implementation: layered PSD export retains editable metadata and a raster preview for supported plain single-line point text. Unsupported typography keeps the explicit raster fallback; cross-application redraw may change layout.
 - An ordinary image task can segment an accepted working image with SAM and use that region for a local Python edit while retaining original protection and verified parent context.
 - An ordinary image task can finish a reviewed unsuccessful generation locally using that exact proposal and its retained starting image, with unchanged edit protection and independent expert review.
 - Reviews of continued image-service edits can compare the verified starting image with the original and result, keeping intended changes separate from lost scene details.
@@ -83,6 +85,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - PSD import and export preserve bottom-to-top sibling order, including nested groups and clipped layers, so an opaque fill stays beneath the artwork it supports.
 
 ### Changed
+- Unqualified implementation: image critics compare apparent defects with source context and tie severity to demonstrated visual impact. Planners inspect a claimed defect before committing a repair; general critic accuracy remains unproven.
 - New ordinary image tasks allow eight read-only inspection requests, and expert reviews share the existing total-call and cost limits. Per-request and retained-evidence bounds remain unchanged; inspection availability reserves capacity for a verdict and an available response correction.
 - The default repair-model allowance shares the existing 24-call task ceiling. Explicit tighter limits, total cost allowances and Stop remain enforced.
 - One-off image-service results receive the paired expert review directly when automatic visual review is enabled. Required peer support and review allowance are checked before generation; manual review choices remain available.
