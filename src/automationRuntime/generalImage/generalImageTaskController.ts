@@ -2080,6 +2080,7 @@ export function createGeneralImageTaskController(
             feedback = 'Direction changed. Re-plan before using the image-service result.'; continue;
           }
           if (repairSelection && !repairSelection.isCurrent()) { feedback = REPAIR_COPY.stale; continue; }
+          if (proposal.reference && !originalReferenceCapability()) { feedback = GENERAL_IMAGE_ORIGINAL_REFERENCE_COPY.unavailable; continue; }
           if (!Number.isSafeInteger(service.chargedMicros) || service.chargedMicros < 0 || service.chargedMicros > reserved) { fail(runEpoch, 'The image service returned an invalid charge.'); return; }
           if (pendingMethod && (!service.method || service.method.contentDigest !== pendingMethod.execution.contentDigest || service.method.invocationDigest !== pendingMethod.execution.invocationDigest || service.method.serviceContextDigest !== pendingMethod.execution.serviceContextDigest)) { fail(runEpoch, 'The image service returned an invalid method receipt.'); return; }
           if (!pendingMethod && service.method !== undefined) { fail(runEpoch, 'The image service returned an unexpected method receipt.'); return; }
