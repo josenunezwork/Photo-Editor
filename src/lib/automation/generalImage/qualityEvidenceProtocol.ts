@@ -82,9 +82,22 @@ export function validateGeneralImageQualityEvidence(evidence: GeneralImageQualit
     if (views.some(view => !views.some(peer => peer?.role !== view?.role && JSON.stringify(peer?.sourceRect) === JSON.stringify(view?.sourceRect)))) return false;
     if (views.some(view => view?.kind === 'sheet-triage') && (finding.disposition !== 'uncertain' || finding.suggestedIntervention !== 'request-evidence')) return false;
     const b = finding.bbox;
-    // Diagnostic containment compares normalized endpoints on a fixed grid; it never changes the reported box or edit authority.
+    // Six-decimal x/y rounding costs at most half a unit; summed x+width/y+height costs one.
+    // Cap diagnostic slack at 0.01 native pixel so narrow images cannot turn rounding into material crop mismatch.
+    // The reported box and edit authority remain unchanged.
     const endpoint = (value: number) => Math.round(value * 1_000_000_000);
-    return views.every(view => !view?.sourceRect || endpoint(b.x) >= endpoint(view.sourceRect.x / checked.sourceWidth) && endpoint(b.y) >= endpoint(view.sourceRect.y / checked.sourceHeight) && endpoint(b.x + b.width) <= endpoint((view.sourceRect.x + view.sourceRect.width) / checked.sourceWidth) && endpoint(b.y + b.height) <= endpoint((view.sourceRect.y + view.sourceRect.height) / checked.sourceHeight));
+    const slack = (dimension: number, summed: boolean) => Math.floor(Math.min(summed ? 1000 : 500, 0.01 / dimension * 1_000_000_000));
+    return views.every(view => {
+      const rect = view?.sourceRect;
+      if (!rect) return true;
+      const left = rect.x / checked.sourceWidth, top = rect.y / checked.sourceHeight;
+      const right = (rect.x + rect.width) / checked.sourceWidth, bottom = (rect.y + rect.height) / checked.sourceHeight;
+      if (b.x >= right || b.y >= bottom || b.x + b.width <= left || b.y + b.height <= top) return false;
+      return endpoint(b.x) >= endpoint(left) - slack(checked.sourceWidth, false)
+        && endpoint(b.y) >= endpoint(top) - slack(checked.sourceHeight, false)
+        && endpoint(b.x + b.width) <= endpoint(right) + slack(checked.sourceWidth, true)
+        && endpoint(b.y + b.height) <= endpoint(bottom) + slack(checked.sourceHeight, true);
+    });
   });
 }
 /** Rechecks every digest against the exact attached previews; identities are supplied by the retained host/task binding. */
