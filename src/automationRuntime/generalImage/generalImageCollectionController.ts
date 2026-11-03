@@ -306,8 +306,8 @@ export function createGeneralImageCollectionController(worker: GeneralImageColle
       }
       set({ phase: 'running', pauseReason: null, error: null });
       let next = 0; let reason: GeneralImageCollectionPauseReason | null = null;
-      let deliveryBlocked = false;
-      const deliveryAllowed = () => !signal.aborted && run === generation && !deliveryBlocked;
+      let writerBlocked = false;
+      const deliveryAllowed = () => !signal.aborted && run === generation && !writerBlocked;
       const deliveryCurrent = () => deliveryAllowed() && reason === null;
       try {
         await Promise.all(Array.from({ length: Math.min(GENERAL_IMAGE_COLLECTION_LIMITS.activeItems, queue.length) }, async () => {
@@ -317,12 +317,12 @@ export function createGeneralImageCollectionController(worker: GeneralImageColle
             if (outcome === 'delivery') {
               const queued = await pendingDeliveries.enqueue(async () => {
                 if (!await deliverReady(member.memberId, run, signal, deliveryAllowed) && deliveryAllowed()) {
-                  deliveryBlocked = true;
+                  writerBlocked = true;
                   const destinationMissing = view.snapshot && !await hasDestination(view.snapshot);
                   if (!signal.aborted && run === generation && reason !== 'exception') reason = destinationMissing ? 'destination' : 'storage';
                 }
               }, deliveryAllowed, () => {
-                if (!signal.aborted && run === generation) { deliveryBlocked = true; if (reason !== 'exception') reason = 'storage'; }
+                if (!signal.aborted && run === generation) { writerBlocked = true; if (reason !== 'exception') reason = 'storage'; }
               });
               if (!queued) return;
             } else if (outcome !== 'done' && reason === null) reason = outcome;
