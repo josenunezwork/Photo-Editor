@@ -521,3 +521,5 @@ No final verdict, revise, local correction or acceptance followed. The retained
 candidate had zero outside-permission/alpha mismatches and cleanup completed, but
 blind native review is pending. This does not qualify continuation or diagnostics.
 Existing accepted bounded head repairs do not complete the eight-folder edition.
+
+The first actual diagnostic run ended unsupported after one Sol call and zero native executions because plan-required metadata reported the otherwise ready capability unavailable; source-cleared `65b0070a1754b60ff10f2a5e04a84b711fe282ce` separates capability/resource availability (`available-after-plan`) from dispatch-now eligibility while preserving the plan-first schema, and the old failed run remains unchanged pending a fresh run with new identities and exact source/runtime pins.
