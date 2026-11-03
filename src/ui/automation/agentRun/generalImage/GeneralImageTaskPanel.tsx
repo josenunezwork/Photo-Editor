@@ -146,6 +146,8 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
   const [liveAnnouncement, setLiveAnnouncement] = useState('');
   const [state, setState] = useState<PanelState>({ controller: null, worker: null, view: null, error: null });
   const source = assets.find(asset => asset.role === 'source') ?? null;
+  const currentReferenceIntake = useRef({ source, sourceCapture, assets, worker: state.worker, allowImageServices });
+  currentReferenceIntake.current = { source, sourceCapture, assets, worker: state.worker, allowImageServices };
   const preparedTaskAssets = useMemo(() => sourceCapture ? taskAssetsForCapture(assets, sourceCapture) : null, [assets, sourceCapture]);
   const methodRetrievalContext = useMemo(() => ({ goal, referenceCount: assets.filter(asset => asset.role === 'reference').length,
     ...(state.worker?.methodSupportSet ? { methodSupportSet: state.worker.methodSupportSet } : {}),
@@ -394,6 +396,13 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
         : null;
       if (!mounted.current || currentProjectId.current !== projectId || currentController.current !== controller || startGeneration.current !== generation) return;
       if (allowIntermediate && intermediateAdmission === null) { setError(INTERMEDIATE_COPY.admissionFailed); return; }
+      const originalReferenceSharing = allowImageServices
+        ? await import('./generalImageOriginalReferenceIntake').then(module => module.generalImageOriginalReferenceIntake(source, state.worker, allowImageServices))
+        : null;
+      const currentIntake = currentReferenceIntake.current;
+      if (!mounted.current || currentProjectId.current !== projectId || currentController.current !== controller || startGeneration.current !== generation
+        || currentIntake.source !== source || currentIntake.sourceCapture !== sourceCapture || currentIntake.assets !== assets
+        || currentIntake.worker !== state.worker || currentIntake.allowImageServices !== allowImageServices) return;
       const nextAllowance = allowImageServices ? maxCostMicros : 0;
       controller.setPace(pace);
       setAllowance(nextAllowance);
@@ -403,6 +412,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
       setError(null);
       await controller.start({ goal: submittedGoal, assets: taskAssets, binding: sourceCapture.binding,
         ...(intermediateAdmission ? { intermediateAdmission } : {}),
+        ...(originalReferenceSharing ? { originalReferenceSharing } : {}),
         sourceKey: sourceCapture.sourceKey, ...(!sourceSeed && repairDraft && sourceCapture === repairDraft.capture && goal === repairDraft.context.goal && projectId === repairDraft.context.projectId ? { repairContext: { visualRequirements: repairDraft.context.visualRequirements, methodHint: repairDraft.context.methodHint, failureReason: repairDraft.context.failureReason } } : {}), sharePreviews, maxImageCostMicros: nextAllowance, maxModelCostMicros, ...(projectId ? { requireInitialPlan: true } : {}), ...(methodsForTask.length ? { selectedMethods: methodsForTask } : {}), ...(selectedMethodEvidence.length ? { selectedMethodEvidence } : {}), ...(selectedMethodLearning.length ? { selectedMethodLearning } : {}) });
     } catch {
       if (mounted.current && currentController.current === controller && startGeneration.current === generation) setError(COPY.unavailable);

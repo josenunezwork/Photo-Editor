@@ -39,7 +39,7 @@ export const GENERAL_IMAGE_SETUP_COPY = Object.freeze({
   previews: 'Share visual evidence with the model provider',
   previewsMeaning: 'Approved previews, close-ups, computed maps and local findings go to the displayed provider after Start. Shared maps can increase model usage within the existing allowance.',
   imageServices: 'Allow optional image services',
-  imageServicesMeaning: 'An enabled service may receive the approved source or a model-accepted working result, with the original task mask and prompt. Both use this task’s existing sharing choices and allowance. Allowance is an upper estimate, not an invoice.',
+  imageServicesMeaning: 'An enabled service may receive the approved source, an accepted working result or the result selected for repair, with the original task mask and prompt. When supported, the whole captured original may also accompany a working result or a result needing revision as a read-only reference to that same service. The original mask still limits final edits. All image requests use this task’s existing allowance; references can add image-service input usage. Allowance is an upper estimate, not an invoice.',
   maximumCost: 'Maximum image-service cost',
   maximumModelCost: 'Maximum model cost (USD)',
   modelCostMeaning: 'Shared across this assignment for planning, review and repair. Reservations are upper estimates; your provider determines the final charge.',
