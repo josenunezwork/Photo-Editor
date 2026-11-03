@@ -222,6 +222,7 @@ export class IntermediateArtifactExecution {
         }
         this.current(signal);
         const request: IntermediateUseReviewInput = Object.freeze({ purpose: 'intermediate-usability', taskId: registry.grant.taskId, intentEpoch: registry.grant.intentEpoch, source: pixels(lease.source), artifact: pixels(lease.artifact), finalSupport: pixels(lease.finalSupport), intendedUse: requirements.intendedUse, requirements: requirements.requirements, use, useDigest: lease.useDigest, reviewerIdentity: this.options.reviewerIdentity, maxCostMicros: allocation.ceilingMicros });
+        this.current(signal);
         invoked = true; allocation.dispatched();
         const raw = await this.options.review(request, signal);
         this.current(signal);
