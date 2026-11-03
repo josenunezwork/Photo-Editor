@@ -63,3 +63,20 @@ export function describeGeneralImagePythonTools(tools: GeneralImageQualifiedPyth
     },
   };
 }
+
+/** Only plan-gated turns defer return/handoff details; capability families and planning constraints stay visible. */
+export function describeGeneralImagePythonToolOverview(tools: GeneralImageQualifiedPythonTools) {
+  const catalog = describeGeneralImagePythonTools(tools);
+  const overview = (helper: Readonly<Record<string, unknown>>) => Object.fromEntries(
+    Object.entries(helper).filter(([key]) => key !== 'returns' && key !== 'handoff'),
+  );
+  return {
+    ...catalog,
+    detailLevel: 'planning-overview',
+    handoffConstraints: 'Matting supplies float foreground and mixture alpha on its input grid/domain, not a complete edit, automatic trimap or resize. Composition requires matching grids and explicit shared RGB domain, a separately valid background and independently admitted masks/occluders. Recolor returns RGB without alpha; mixed boundary pixels remain mixed. Perspective returns raster coverage, not permission. Keep actual input identity, color domains and support distinct; full execution details follow after planning.',
+    executionDetails: 'This turn requires an initial plan before program execution. All qualified helper families, input domains, bounds and planning limitations remain listed. Full return and handoff contracts are supplied on execution-capable turns; no helper is hidden or newly authorized.',
+    ...Object.fromEntries(Object.entries(catalog).filter(([key]) =>
+      ['matteForeground', 'composeForegroundBackground', 'warpPerspectiveRgba', 'recolorPreservingLuminance'].includes(key),
+    ).map(([key, helper]) => [key, overview(helper as Readonly<Record<string, unknown>>)])),
+  };
+}
