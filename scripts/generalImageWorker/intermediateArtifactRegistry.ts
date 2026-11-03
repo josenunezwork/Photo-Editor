@@ -19,7 +19,7 @@ import { GENERAL_IMAGE_LIMITS } from '@/lib/automation/generalImage/types';
 export interface IntermediateRaster { readonly width: number; readonly height: number; readonly rgba: Uint8Array }
 export interface IntermediateRequirements { readonly intendedUse: string; readonly requirements: readonly string[] }
 export interface IntermediateOperationToken { readonly tokenId: string }
-export interface IntermediateArtifactRegistryOptions {
+export interface IntermediateHostAdmissionOptions {
   readonly grant: GeneralImageIntermediateGrant;
   readonly source: IntermediateRaster;
   readonly auxiliaryEnvelope: IntermediateRaster;
@@ -28,6 +28,14 @@ export interface IntermediateArtifactRegistryOptions {
   readonly isCurrent: () => boolean;
   readonly signal?: AbortSignal;
 }
+/** An ID is inspectable; only the exact object issued by the host factory is admissible. */
+export interface IntermediateHostAdmission { readonly admissionId: string }
+interface IssuedAdmission {
+  readonly options: IntermediateHostAdmissionOptions;
+  readonly release: () => void;
+  readonly clear: () => void;
+}
+const issuedAdmissions = new WeakMap<IntermediateHostAdmission, IssuedAdmission>();
 interface IntermediateLease {
   readonly token: IntermediateOperationToken;
   readonly source: IntermediateRaster;
@@ -69,6 +77,42 @@ function boundedRequirements(value: IntermediateRequirements): IntermediateRequi
   return Object.freeze({ intendedUse: value.intendedUse, requirements: Object.freeze([...value.requirements]) });
 }
 
+function admissionRaster(raster: IntermediateRaster, grant: GeneralImageIntermediateGrant): boolean {
+  return raster.width === grant.width && raster.height === grant.height
+    && raster.rgba instanceof Uint8Array && raster.rgba.buffer instanceof ArrayBuffer
+    && raster.rgba.byteLength === grant.width * grant.height * 4 && raster.rgba.byteLength <= LIMITS.maxRetainedBytes;
+}
+/**
+ * The trusted research host calls this only for its fixed prepared task grant.
+ * There is no wire endpoint for issuance. Snapshots and the original liveness
+ * predicate remain private until one constructor consumes the exact object.
+ */
+export function issueIntermediateHostAdmission(options: IntermediateHostAdmissionOptions): IntermediateHostAdmission | null {
+  const grant = parseGeneralImageIntermediateGrant(options.grant), now = Date.now();
+  if (!grant || grant.expiresAt <= now || grant.expiresAt - now > GENERAL_IMAGE_LIMITS.taskTimeoutMs
+    || grant.width * grant.height * 9 > GENERAL_IMAGE_LIMITS.maxTotalPixels || typeof options.isCurrent !== 'function'
+    || options.signal?.aborted) return null;
+  const isCurrent = options.isCurrent, signal = options.signal;
+  try { if (!isCurrent()) return null; } catch { return null; }
+  const inputs = [options.source, options.auxiliaryEnvelope, options.finalSupport];
+  if (inputs.some(input => !admissionRaster(input, grant)) || hash(options.source.rgba) !== grant.sourceSha256
+    || hash(options.auxiliaryEnvelope.rgba) !== grant.auxiliaryEnvelopeSha256 || hash(options.finalSupport.rgba) !== grant.finalSupportSha256) return null;
+  const snapshots = inputs.map(input => Object.freeze({ width: grant.width, height: grant.height, rgba: Uint8Array.from(input.rgba) }));
+  const admission = Object.freeze({ admissionId: identity('admission') });
+  const clear = (): void => { for (const raster of snapshots) raster.rgba.fill(0); };
+  const revoke = (): void => { issuedAdmissions.delete(admission); release(); clear(); };
+  const expiry = setTimeout(revoke, Math.max(0, grant.expiresAt - Date.now()));
+  expiry.unref();
+  const release = (): void => { clearTimeout(expiry); signal?.removeEventListener('abort', revoke); };
+  const retained: IntermediateHostAdmissionOptions = Object.freeze({ grant, source: snapshots[0]!, auxiliaryEnvelope: snapshots[1]!, finalSupport: snapshots[2]!, isCurrent, ...(signal ? { signal } : {}) });
+  issuedAdmissions.set(admission, { options: retained, release, clear });
+  signal?.addEventListener('abort', revoke, { once: true });
+  let current = false;
+  try { current = !signal?.aborted && Date.now() < grant.expiresAt && isCurrent(); } catch { current = false; }
+  if (!current) { revoke(); return null; }
+  return admission;
+}
+
 /** No instance is persisted or registered as a working candidate or editor publication. */
 export class IntermediateArtifactRegistry {
   readonly #grant: GeneralImageIntermediateGrant;
@@ -94,30 +138,37 @@ export class IntermediateArtifactRegistry {
   #consumptions = 0;
   #imageReservationMicros = 0;
 
-  constructor(options: IntermediateArtifactRegistryOptions) {
-    const grant = parseGeneralImageIntermediateGrant(options.grant);
-    const now = Date.now();
-    // Nine simultaneous RGBA rasters cover retained masks/images, operation copies and a final output.
-    if (!grant || grant.expiresAt <= now || grant.expiresAt - now > GENERAL_IMAGE_LIMITS.taskTimeoutMs
-      || grant.width * grant.height * 9 > GENERAL_IMAGE_LIMITS.maxTotalPixels || typeof options.isCurrent !== 'function'
-      || options.signal?.aborted || !options.isCurrent()) throw new Error('Intermediate admission is unavailable.');
-    this.#grant = grant;
-    this.#grantDigest = digestIntermediateGrant(grant);
-    const inputs = [options.source, options.auxiliaryEnvelope, options.finalSupport];
-    if (inputs.some(input => !this.#validRaster(input))
-      || hash(options.source.rgba) !== grant.sourceSha256 || hash(options.auxiliaryEnvelope.rgba) !== grant.auxiliaryEnvelopeSha256
-      || hash(options.finalSupport.rgba) !== grant.finalSupportSha256
-      || !this.#hasSupport(options.auxiliaryEnvelope.rgba) || !this.#hasSupport(options.finalSupport.rgba)) throw new Error('Intermediate pixels do not match admission.');
-    this.#source = Uint8Array.from(options.source.rgba);
-    this.#envelope = Uint8Array.from(options.auxiliaryEnvelope.rgba);
-    this.#final = Uint8Array.from(options.finalSupport.rgba);
-    this.#isCurrent = options.isCurrent;
-    this.#ownerSignal = options.signal;
-    this.#ownerAbort = () => this.retire();
-    this.#expiry = setTimeout(() => this.retire(), grant.expiresAt - now);
-    this.#expiry.unref();
-    this.#ownerSignal?.addEventListener('abort', this.#ownerAbort, { once: true });
-    if (!this.current()) throw new Error('Intermediate admission expired.');
+  constructor(admission: IntermediateHostAdmission) {
+    const issued = issuedAdmissions.get(admission);
+    if (!issued) throw new Error('Intermediate host admission is not issued or is already consumed.');
+    issuedAdmissions.delete(admission);
+    issued.release();
+    const options = issued.options;
+    try {
+      const grant = parseGeneralImageIntermediateGrant(options.grant);
+      const now = Date.now();
+      // Nine simultaneous RGBA rasters cover retained masks/images, operation copies and a final output.
+      if (!grant || grant.expiresAt <= now || grant.expiresAt - now > GENERAL_IMAGE_LIMITS.taskTimeoutMs
+        || grant.width * grant.height * 9 > GENERAL_IMAGE_LIMITS.maxTotalPixels || typeof options.isCurrent !== 'function'
+        || options.signal?.aborted || !options.isCurrent()) throw new Error('Intermediate admission is unavailable.');
+      this.#grant = grant;
+      this.#grantDigest = digestIntermediateGrant(grant);
+      const inputs = [options.source, options.auxiliaryEnvelope, options.finalSupport];
+      if (inputs.some(input => !this.#validRaster(input))
+        || hash(options.source.rgba) !== grant.sourceSha256 || hash(options.auxiliaryEnvelope.rgba) !== grant.auxiliaryEnvelopeSha256
+        || hash(options.finalSupport.rgba) !== grant.finalSupportSha256
+        || !this.#hasSupport(options.auxiliaryEnvelope.rgba) || !this.#hasSupport(options.finalSupport.rgba)) throw new Error('Intermediate pixels do not match admission.');
+      this.#source = Uint8Array.from(options.source.rgba);
+      this.#envelope = Uint8Array.from(options.auxiliaryEnvelope.rgba);
+      this.#final = Uint8Array.from(options.finalSupport.rgba);
+      this.#isCurrent = options.isCurrent;
+      this.#ownerSignal = options.signal;
+      this.#ownerAbort = () => this.retire();
+      this.#expiry = setTimeout(() => this.retire(), grant.expiresAt - now);
+      this.#expiry.unref();
+      this.#ownerSignal?.addEventListener('abort', this.#ownerAbort, { once: true });
+      if (!this.current()) throw new Error('Intermediate admission expired.');
+    } finally { issued.clear(); }
   }
 
   get grant(): GeneralImageIntermediateGrant { return this.#grant; }
@@ -133,9 +184,7 @@ export class IntermediateArtifactRegistry {
     return live;
   }
   #validRaster(raster: IntermediateRaster): boolean {
-    return raster.width === this.grant.width && raster.height === this.grant.height
-      && raster.rgba instanceof Uint8Array && raster.rgba.buffer instanceof ArrayBuffer
-      && raster.rgba.byteLength === this.grant.width * this.grant.height * 4 && raster.rgba.byteLength <= LIMITS.maxRetainedBytes;
+    return admissionRaster(raster, this.grant);
   }
   #hasSupport(bytes: Uint8Array): boolean {
     for (let i = 3; i < bytes.length; i += 4) if (bytes[i] !== 0) return true;
