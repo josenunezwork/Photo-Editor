@@ -26,10 +26,15 @@ export function sameCollectionArtifactIdentity(a: CollectionArtifactIdentity, b:
   return a.artifactId === b.artifactId && a.pngDigest === b.pngDigest && a.pngBytes === b.pngBytes && a.pixelDigest === b.pixelDigest && a.width === b.width && a.height === b.height;
 }
 function parseOrigin(value: unknown): CollectionArtifactOrigin | null {
-  const base = readExactDataRecord(value, { required: ['kind'], optional: ['resultDigest', 'deliveryIntentId', 'parentArtifactId', 'parentPngDigest', 'taskId', 'candidateId', 'publicationId'] });
+  const base = readExactDataRecord(value, { required: ['kind'], optional: ['resultDigest', 'deliveryIntentId', 'parentArtifactId', 'parentPngDigest', 'taskId', 'candidateId', 'publicationId', 'collectionId'] });
   if (base?.kind === 'collection-result') {
     const v = readExactDataRecord(value, { required: ['kind', 'resultDigest', 'deliveryIntentId'] });
     return v && collectionHash(v.resultDigest) && nullableId(v.deliveryIntentId) ? { kind: 'collection-result', resultDigest: v.resultDigest, deliveryIntentId: v.deliveryIntentId } : null;
+  }
+  if (base?.kind === 'collection-revision') {
+    const v = readExactDataRecord(value, { required: ['kind', 'parentArtifactId', 'parentPngDigest', 'collectionId', 'resultDigest', 'deliveryIntentId'] });
+    return v && collectionId(v.parentArtifactId) && collectionHash(v.parentPngDigest) && collectionId(v.collectionId) && collectionHash(v.resultDigest) && nullableId(v.deliveryIntentId)
+      ? { kind: 'collection-revision', parentArtifactId: v.parentArtifactId, parentPngDigest: v.parentPngDigest, collectionId: v.collectionId, resultDigest: v.resultDigest, deliveryIntentId: v.deliveryIntentId } : null;
   }
   const v = base?.kind === 'individual-revision' ? readExactDataRecord(value, { required: ['kind', 'parentArtifactId', 'parentPngDigest', 'taskId', 'candidateId', 'publicationId'] }) : null;
   return v && collectionId(v.parentArtifactId) && collectionHash(v.parentPngDigest) && collectionId(v.taskId) && collectionId(v.candidateId) && collectionId(v.publicationId)
@@ -43,7 +48,7 @@ export function parseCollectionArtifactReview(value: unknown): CollectionArtifac
     || !['not-reviewed', 'partial', 'needs-repair', 'accepted'].includes(v.verdict as string) || !['automation', 'human', 'unknown'].includes(v.basis as string)
     || !(v.independent === null || typeof v.independent === 'boolean') || !nullableHash(v.criteriaDigest)) return null;
   const open = ids(v.openFindingIds), resolved = ids(v.resolvedFindingIds), evidence = ids(v.evidenceIds);
-  if (!open || !resolved || !evidence || open.some(id => resolved.includes(id)) || v.verdict === 'accepted' && (v.scope !== 'whole-image' || open.length > 0 || v.basis === 'unknown' || evidence.length === 0)) return null;
+  if (!open || !resolved || !evidence || open.some(id => resolved.includes(id)) || v.verdict === 'accepted' && (v.scope === 'unknown' || open.length > 0 || v.basis === 'unknown' || evidence.length === 0)) return null;
   return { reviewId: v.reviewId, artifactId: v.artifactId, pngDigest: v.pngDigest, revision: v.revision, scope: v.scope as CollectionArtifactReview['scope'], maskDigest: v.maskDigest,
     verdict: v.verdict as CollectionArtifactReview['verdict'], basis: v.basis as CollectionArtifactReview['basis'], independent: v.independent, criteriaDigest: v.criteriaDigest,
     openFindingIds: open, resolvedFindingIds: resolved, evidenceIds: evidence };
@@ -87,14 +92,26 @@ export async function verifyCollectionEdition(value: unknown): Promise<Collectio
   const { contentDigest, ...body } = parsed;
   return await digestCollectionEdition(body) === contentDigest ? parsed : null;
 }
+export function collectionEditionSidecarText(edition: CollectionEdition, kind: 'manifest' | 'review-ledger'): string {
+  return canonicalStableJson(kind === 'manifest' ? edition : { schema: 'collection-edition-review-ledger-v1', editionDigest: edition.contentDigest,
+    slots: edition.slots.map(slot => ({ memberId: slot.memberId, artifact: slot.artifact?.identity ?? null, reviews: slot.reviews })) }, COLLECTION_JSON_BUDGET);
+}
 export function parseCollectionEditionWrite(value: unknown): CollectionEditionWrite | null {
-  const v = readExactDataRecord(value, { required: ['schema', 'editionId', 'editionDigest', 'memberId', 'artifact', 'destinationId', 'directoryName', 'entryName', 'intentId', 'revision', 'state', 'observedPngDigest', 'observedBytes'] });
-  const artifact = v ? parseCollectionArtifactIdentity(v.artifact) : null;
-  if (!v || v.schema !== 'collection-edition-write-v1' || !artifact || !collectionId(v.editionId) || !collectionHash(v.editionDigest) || !collectionId(v.memberId)
-    || !collectionId(v.destinationId) || !safeName(v.directoryName) || !safeName(v.entryName) || !collectionId(v.intentId) || !positive(v.revision)
-    || !['write-intent', 'written', 'uncertain', 'cancelled'].includes(v.state as string)
-    || (v.state === 'written' ? v.observedPngDigest !== artifact.pngDigest || v.observedBytes !== artifact.pngBytes : v.observedPngDigest !== null || v.observedBytes !== null)) return null;
-  return { schema: 'collection-edition-write-v1', editionId: v.editionId, editionDigest: v.editionDigest, memberId: v.memberId, artifact,
-    destinationId: v.destinationId, directoryName: v.directoryName, entryName: v.entryName, intentId: v.intentId, revision: v.revision,
-    state: v.state as CollectionEditionWrite['state'], observedPngDigest: v.observedPngDigest as string | null, observedBytes: v.observedBytes as number | null };
+  const baseKeys = ['schema', 'editionId', 'editionDigest', 'destinationId', 'directoryName', 'groupDirectoryName', 'entryName', 'intentId', 'revision', 'state', 'observedDigest', 'observedBytes', 'kind'];
+  const base = readExactDataRecord(value, { required: baseKeys, optional: ['memberId', 'artifact', 'contentDigest', 'bytes'] });
+  if (!base || !['artifact', 'manifest', 'review-ledger'].includes(base.kind as string)) return null;
+  const v = readExactDataRecord(value, { required: [...baseKeys, ...(base.kind === 'artifact' ? ['memberId', 'artifact'] : ['contentDigest', 'bytes'])] });
+  const artifact = v?.kind === 'artifact' ? parseCollectionArtifactIdentity(v.artifact) : null;
+  if (!v || v.schema !== 'collection-edition-write-v1' || !collectionId(v.editionId) || !collectionHash(v.editionDigest)
+    || !collectionId(v.destinationId) || !safeName(v.directoryName) || !(v.groupDirectoryName === null || safeName(v.groupDirectoryName))
+    || !safeName(v.entryName) || !collectionId(v.intentId) || !positive(v.revision)
+    || !['write-intent', 'written', 'uncertain', 'cancelled'].includes(v.state as string)) return null;
+  if (v.kind === 'artifact' ? !artifact || !collectionId(v.memberId) : !collectionHash(v.contentDigest) || !positive(v.bytes, 4 * 1024 * 1024) || v.groupDirectoryName !== null) return null;
+  const digest = artifact?.pngDigest ?? v.contentDigest, bytes = artifact?.pngBytes ?? v.bytes;
+  if (v.state === 'written' ? v.observedDigest !== digest || v.observedBytes !== bytes : v.observedDigest !== null || v.observedBytes !== null) return null;
+  const common = { schema: 'collection-edition-write-v1' as const, editionId: v.editionId, editionDigest: v.editionDigest,
+    destinationId: v.destinationId, directoryName: v.directoryName, groupDirectoryName: v.groupDirectoryName, entryName: v.entryName, intentId: v.intentId, revision: v.revision,
+    state: v.state as CollectionEditionWrite['state'], observedDigest: v.observedDigest as string | null, observedBytes: v.observedBytes as number | null };
+  return artifact ? { ...common, kind: 'artifact', memberId: v.memberId as string, artifact }
+    : { ...common, kind: v.kind as 'manifest' | 'review-ledger', contentDigest: v.contentDigest as string, bytes: v.bytes as number };
 }

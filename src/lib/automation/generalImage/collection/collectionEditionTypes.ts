@@ -8,6 +8,7 @@ export interface CollectionArtifactIdentity {
 }
 export type CollectionArtifactOrigin =
   | Readonly<{ kind: 'collection-result'; resultDigest: string; deliveryIntentId: string | null }>
+  | Readonly<{ kind: 'collection-revision'; parentArtifactId: string; parentPngDigest: string; collectionId: string; resultDigest: string; deliveryIntentId: string | null }>
   | Readonly<{ kind: 'individual-revision'; parentArtifactId: string; parentPngDigest: string; taskId: string; candidateId: string; publicationId: string }>;
 export interface CollectionEditionArtifact { readonly identity: CollectionArtifactIdentity; readonly origin: CollectionArtifactOrigin }
 export interface CollectionArtifactReview {
@@ -28,12 +29,18 @@ export interface CollectionEdition {
 }
 export type CollectionEditionDraft = Omit<CollectionEdition, 'contentDigest'>;
 export interface CollectionEditionExpectation { readonly revision: number; readonly contentDigest: string }
-export interface CollectionEditionWrite {
+interface CollectionEditionWriteBase {
   readonly schema: 'collection-edition-write-v1'; readonly editionId: string; readonly editionDigest: string;
-  readonly memberId: string; readonly artifact: CollectionArtifactIdentity; readonly destinationId: string;
-  readonly directoryName: string; readonly entryName: string; readonly intentId: string; readonly revision: number;
+  readonly destinationId: string; readonly directoryName: string; readonly groupDirectoryName: string | null;
+  readonly entryName: string; readonly intentId: string; readonly revision: number;
   readonly state: 'write-intent' | 'written' | 'uncertain' | 'cancelled';
-  readonly observedPngDigest: string | null; readonly observedBytes: number | null;
+  readonly observedDigest: string | null; readonly observedBytes: number | null;
+}
+export type CollectionEditionWrite = CollectionEditionWriteBase & (
+  | Readonly<{ kind: 'artifact'; memberId: string; artifact: CollectionArtifactIdentity }>
+  | Readonly<{ kind: 'manifest' | 'review-ledger'; contentDigest: string; bytes: number }>);
+export interface CollectionEditionDestination {
+  readonly destinationId: string; readonly directoryName: string; readonly handle: FileSystemDirectoryHandle;
 }
 /** Callers consume their private checked host witnesses before committing inert records. */
 export interface CollectionEditionStore {
@@ -41,6 +48,8 @@ export interface CollectionEditionStore {
   read(fence: GeneralImageCollectionFence, editionId: string, revision?: number): Promise<CollectionEdition | null>;
   isCurrent(edition: CollectionEdition): Promise<boolean>;
   commit(input: Readonly<{ edition: CollectionEdition; expected: CollectionEditionExpectation | null; stillAuthorized: () => boolean }>): Promise<CollectionEdition>;
+  saveDestination(edition: CollectionEdition, destination: CollectionEditionDestination, stillAuthorized: () => boolean): Promise<void>;
+  readDestination(edition: CollectionEdition): Promise<CollectionEditionDestination | null>;
   readWrites(edition: CollectionEdition): Promise<readonly CollectionEditionWrite[]>;
   commitWrite(input: Readonly<{ edition: CollectionEdition; write: CollectionEditionWrite; expectedRevision: number | null; stillAuthorized: () => boolean }>): Promise<CollectionEditionWrite>;
 }
