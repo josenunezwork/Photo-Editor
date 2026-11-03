@@ -46,6 +46,7 @@ export class ImageVariantsBatch {
   #releaseSelector(): void { if (!this.#selectorHeld) return; this.#selectorHeld = false; this.budget.heldModelCalls--; this.budget.heldModelMicros -= this.request.selectorCeilingMicros; }
   finish(): void { if (this.#finished) return; this.#finished = true; for (const arm of this.#arms) this.#releaseReview(arm); this.#releaseSelector(); this.registry.releaseVariantOutputs(this.#pins); }
   get active(): boolean { return !this.#finished; }
+  allowsReview(outputId: string | undefined): boolean { return this.active && !this.#selected && this.#arms.some(arm=>arm.output?.outputId===outputId); }
   matches(taskId: string, intentEpoch: number, batchId: string): boolean { return this.request.taskId === taskId && this.request.intentEpoch === intentEpoch && this.batchId === batchId; }
   reviewHold(request: GeneralImageModelRequest, ceiling: number): boolean {
     return !this.#finished && this.current() && request.taskId === this.request.taskId && request.intentEpoch === this.request.intentEpoch && request.role === 'critic' && request.routing.route === 'expert-critic' && request.routing.reason === 'generative-review' && ceiling === this.request.reviewCeilingMicros && !!request.qualityEvidence && this.#arms.some(arm => arm.reviewHeld && arm.output && request.workingReview?.outputId === arm.output.outputId && request.workingReview.scopeDigest === arm.output.scopeDigest && request.qualityEvidence?.candidateSha256 === arm.output.candidatePixelDigest);

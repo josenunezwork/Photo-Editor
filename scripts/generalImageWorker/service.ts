@@ -806,6 +806,8 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
       }
       const child = operation.taskId ? finiteChild(operation.taskId) : null;
       if (operation.taskId && (cohort?.hasTask(operation.taskId)||collection?.hasTask(operation.taskId)||ordinaryTaskIds.has(operation.taskId)&&!grants.has(operation.taskId)) && !child) { send(response, 409, { code: 'task-unavailable' }, origin); return; }
+      const activeVariants=operation.taskId?grants.get(operation.taskId)?.variants:null;
+      if(activeVariants?.active&&!['/v1/turn','/v1/image-variants/select','/v1/image-variants/finish'].includes(path)){send(response,409,{code:'image-variants-review-required'},origin);return;}
       if(compact){
         const derived=collection&&child?.kind==='collection'?collection.deriveExperiment(compact):null;
         if(!derived||!beforeDeadline(grants.get(compact.taskId))||!child?.current()){send(response,409,{code:'task-unavailable'},origin);return;}
@@ -994,6 +996,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
         send(response,200,activation,origin); return;
       }
       let turn = path === '/v1/turn' ? parseGeneralImageModelRequest(value) : null;
+      if(activeVariants?.active&&turn&&!(turn.role==='critic'&&activeVariants.matches(turn.taskId,turn.intentEpoch,activeVariants.batchId)&&activeVariants.allowsReview(turn.workingReview?.outputId))&&!(turn.role==='planner'&&turn.intentEpoch>activeVariants.request.intentEpoch)){send(response,409,{code:'image-variants-review-required'},origin);return;}
       if(turn?.methodSupportSet&&JSON.stringify(turn.methodSupportSet)!==JSON.stringify(supportSetCap)){send(response,409,{code:'method-support-set-unavailable'},origin);return;}
       if(turn?.methodPreparedReference&&JSON.stringify(turn.methodPreparedReference)!==JSON.stringify(preparedReferenceCap)){send(response,409,{code:'method-prepared-reference-unavailable'},origin);return;}
       if (path === '/v1/turn' && !turn) { send(response, 400, { code: 'invalid-request' }, origin); return; }
