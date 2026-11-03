@@ -1,3 +1,4 @@
+import { prepareGeminiSelectedReference, geminiSelectedReferenceParts, type GeminiSelectedReferenceContext, type PreparedGeminiSelectedReference } from './geminiSelectedReferenceContext';
 import { createGeminiFrameMapping, prepareGeminiFullFrame, prepareGeminiFullFrameMask, restoreGeminiFullFrame, geminiFrameMappingMeasurements } from './geminiFrameMapping';
 import { prepareGeminiOriginalDetail, geminiOriginalDetailParts, type GeminiOriginalDetailContext, type PreparedGeminiOriginalDetail } from './geminiImageContext';
 import { GENERAL_IMAGE_RESPONSE_DIAGNOSTIC_REVISION, type GeneralImageImageResponseDiagnostic } from '@/lib/automation/generalImage/errors';
@@ -18,6 +19,9 @@ export const GEMINI_IMAGE_ORIGINAL_DETAIL_EXECUTION_REVISION = 'gemini-image-jpe
 export const GEMINI_IMAGE_2K_EXECUTION_REVISION = 'gemini-image-jpeg-2k-v1';
 export const GEMINI_IMAGE_FULL_FRAME_EXECUTION_REVISION = 'gemini-image-jpeg-full-frame-v1';
 export const GEMINI_IMAGE_FULL_FRAME_2K_EXECUTION_REVISION = 'gemini-image-jpeg-full-frame-2k-v1';
+export const GEMINI_IMAGE_FULL_FRAME_REFERENCE_EXECUTION_REVISION = 'gemini-image-jpeg-full-frame-reference-v1';
+export const GEMINI_IMAGE_FULL_FRAME_REFERENCE_2K_EXECUTION_REVISION = 'gemini-image-jpeg-full-frame-reference-2k-v1';
+export const GEMINI_IMAGE_REFERENCE_MAX_REQUEST_BYTES = 48 * 1024 * 1024;
 // Google documents 131,072 input and 32,768 output tokens; pricing those at $1.50 and $30 per million,
 // plus 32,768 separately billed thought tokens at $7.50 per million and one 2K image at $0.0504,
 // remains below $1.50. See the model and pricing pages:
@@ -153,6 +157,14 @@ export function createGeminiImageService(options: GeminiImageServiceOptions): Ge
 export function createExperimentalGeminiFullFrameImageService(options: GeminiImageServiceOptions): GeminiImageService {
   return createGeminiImageServiceInternal(options, undefined, true);
 }
+export interface ExperimentalGeminiFullFrameSelectedReferenceImageServiceOptions extends GeminiImageServiceOptions { readonly selectedReference: GeminiSelectedReferenceContext }
+/** The research host explicitly selects and discloses one task-bound reference; ordinary requests cannot add one. */
+export function createExperimentalGeminiFullFrameSelectedReferenceImageService(options: ExperimentalGeminiFullFrameSelectedReferenceImageServiceOptions): GeminiImageService {
+  let selectedReference: PreparedGeminiSelectedReference;
+  try { selectedReference = prepareGeminiSelectedReference(options.selectedReference); }
+  catch { throw new ImageServiceFailure('input', 'notSent', 'Gemini selected reference context is not admitted.'); }
+  return createGeminiImageServiceInternal({ apiKey: options.apiKey, imageSize: options.imageSize, maxCostMicrosPerCall: options.maxCostMicrosPerCall, fetcher: options.fetcher }, undefined, true, selectedReference);
+}
 export interface ExperimentalGeminiOriginalDetailImageServiceOptions extends GeminiImageServiceOptions { readonly imageSize?: '1K'; readonly originalDetail: GeminiOriginalDetailContext }
 /** Explicit experiment opt-in shares one reviewed ORIGINAL detail through the existing transport. */
 export function createExperimentalGeminiOriginalDetailImageService(options: ExperimentalGeminiOriginalDetailImageServiceOptions): GeminiImageService {
@@ -162,10 +174,13 @@ export function createExperimentalGeminiOriginalDetailImageService(options: Expe
   catch { throw new ImageServiceFailure('input', 'notSent', 'Gemini original detail context is not admitted.'); }
   return createGeminiImageServiceInternal({ apiKey: options.apiKey, imageSize: '1K', maxCostMicrosPerCall: options.maxCostMicrosPerCall, fetcher: options.fetcher }, detail);
 }
-function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, originalDetail?: PreparedGeminiOriginalDetail, fullFrame = false): GeminiImageService {
+function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, originalDetail?: PreparedGeminiOriginalDetail, fullFrame = false, selectedReference?: PreparedGeminiSelectedReference): GeminiImageService {
   const imageSize = options.imageSize ?? '1K';
   if (imageSize !== '1K' && imageSize !== '2K') throw new Error('Gemini image size is not admitted.');
-  const executionRevision = fullFrame ? (imageSize === '2K' ? GEMINI_IMAGE_FULL_FRAME_2K_EXECUTION_REVISION : GEMINI_IMAGE_FULL_FRAME_EXECUTION_REVISION) : originalDetail ? GEMINI_IMAGE_ORIGINAL_DETAIL_EXECUTION_REVISION : imageSize === '2K' ? GEMINI_IMAGE_2K_EXECUTION_REVISION : GEMINI_IMAGE_EXECUTION_REVISION;
+  if (selectedReference && (!fullFrame || originalDetail)) throw new Error('Gemini selected reference transport is not admitted.');
+  const executionRevision = selectedReference
+    ? (imageSize === '2K' ? GEMINI_IMAGE_FULL_FRAME_REFERENCE_2K_EXECUTION_REVISION : GEMINI_IMAGE_FULL_FRAME_REFERENCE_EXECUTION_REVISION)
+    : fullFrame ? (imageSize === '2K' ? GEMINI_IMAGE_FULL_FRAME_2K_EXECUTION_REVISION : GEMINI_IMAGE_FULL_FRAME_EXECUTION_REVISION) : originalDetail ? GEMINI_IMAGE_ORIGINAL_DETAIL_EXECUTION_REVISION : imageSize === '2K' ? GEMINI_IMAGE_2K_EXECUTION_REVISION : GEMINI_IMAGE_EXECUTION_REVISION;
   const key = options.apiKey.trim();
   const cap = options.maxCostMicrosPerCall;
   if (!key || !Number.isSafeInteger(cap) || cap < GEMINI_IMAGE_MIN_RESERVATION_MICROS || cap > 100_000_000) throw new Error('Gemini image service configuration is unavailable.');
@@ -246,6 +261,11 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, or
         try { detailParts = geminiOriginalDetailParts(originalDetail, request.source, source, mask, request.taskId, request.intentEpoch, x, y); }
         catch { throw new ImageServiceFailure('input', 'notSent', 'Gemini original detail target binding is not admitted.'); }
       }
+      let selectedReferenceParts: ReturnType<typeof geminiSelectedReferenceParts> = [];
+      if (selectedReference) {
+        try { selectedReferenceParts = geminiSelectedReferenceParts(selectedReference, request.source, source, mask, request.taskId, request.intentEpoch); }
+        catch { throw new ImageServiceFailure('input', 'notSent', 'Gemini selected reference target binding is not admitted.'); }
+      }
       let model: string;
       try { ({ model } = await status(signal)); }
       catch { throw new ImageServiceFailure('model-unavailable', 'notSent'); }
@@ -258,11 +278,14 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, or
         { type: 'image', mime_type: 'image/png', data: sourceImage },
       ];
       if (mask) input.push({ type: 'text', text: 'The following image is an edit mask: white marks editable areas and black marks protected areas. It is not an image to add to the result.' }, { type: 'image', mime_type: 'image/png', data: Buffer.from(encodeRgba8Png({ width: canvas.width, height: canvas.height, data: mapping ? prepareGeminiFullFrameMask(mask, mapping) : maskGuide(mask, width, height, canvas, x, y) })).toString('base64') });
-      input.push(...detailParts);
+      input.push(...detailParts, ...selectedReferenceParts);
+      abortIfNeeded(signal);
+      const body = JSON.stringify({ model, input, store: false, tools: [], generation_config: { max_output_tokens: 4096, thinking_level: 'minimal', tool_choice: 'none' }, response_format: { type: 'image', mime_type: 'image/jpeg', aspect_ratio: canvas.ratio, image_size: imageSize } });
+      if (selectedReference && Buffer.byteLength(body, 'utf8') > GEMINI_IMAGE_REFERENCE_MAX_REQUEST_BYTES) throw new ImageServiceFailure('input', 'notSent', 'Gemini selected reference request exceeded its byte limit.');
       abortIfNeeded(signal);
       let response: Response;
       try { response = await fetcher(INTERACTIONS, { method: 'POST', headers: { 'x-goog-api-key': key, 'Content-Type': 'application/json' }, redirect: 'error', signal,
-        body: JSON.stringify({ model, input, store: false, tools: [], generation_config: { max_output_tokens: 4096, thinking_level: 'minimal', tool_choice: 'none' }, response_format: { type: 'image', mime_type: 'image/jpeg', aspect_ratio: canvas.ratio, image_size: imageSize } }) }); }
+        body }); }
       catch { throw new ImageServiceFailure('unknown', 'unknown'); }
       if (!response.ok) { await response.body?.cancel().catch(() => undefined); throw imageFailureForStatus(response.status); }
       const payload = await boundedJson(response, MAX_RESPONSE_BYTES, true, signal);
