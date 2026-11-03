@@ -1589,7 +1589,8 @@ export function createGeneralImageTaskController(
         if (modelReceiptInvalid) { fail(runEpoch, MODEL_COPY.invalidReceipt); return; }
         set({ activeRequirementIds: [] });
         if (!current() || outcome.kind === 'stale') { feedback = VARIANTS_COPY.stale; continue; }
-        const selected = outcome.kind === 'selected' ? view.candidates.find(candidate => candidate.id === outcome.candidate.id && candidate.pixels === outcome.candidate.pixels) ?? null : null;
+        const choice = outcome.kind === 'selected' ? outcome.candidate : null;
+        const selected = choice ? view.candidates.find(candidate => candidate.id === choice.id && candidate.pixels === choice.pixels) ?? null : null;
         if (!selected || !workingInputs.available(selected, context)) { running = false; set({ phase: 'partial', summary: outcome.kind === 'selected' ? VARIANTS_COPY.partial : outcome.summary, question: null }); recordTask('partial'); return; }
         const incumbent = currentIncumbent();
         const coverage = (candidate: GeneralImageCandidate) => candidateRequirements(candidate.metRequirementIds, candidate.id).filter(requirement => requirement.status === 'met').map(requirement => requirement.id);
