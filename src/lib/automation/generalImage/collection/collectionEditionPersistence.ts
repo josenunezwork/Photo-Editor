@@ -82,7 +82,7 @@ function putMany(view: ImageCollectionTransaction, changed: readonly ReturnType<
   if (first) {
     const owner = JSON.parse(first.id) as string[], header = readStoredCollectionHeader(view.rows, owner[1]!, owner[2]!);
     if (header?.parentReceipt && !header.stopped) {
-      const unreserved = headerEnvelope({ ...header, metadataReservedBytes: 0 });
+      const unreserved = headerEnvelope({ ...header, revision: header.revision + 1, metadataReservedBytes: 0 });
       const headers = rows.headers.map(row => isRecord(row) && row.id === unreserved.id ? unreserved : row);
       const actual = imageCollectionUsage(collectionRowsFor({ ...rows, headers }, header.fence.projectId, header.fence.collectionId)).metadataBytes;
       const logicalHold = readStoredCollectionItems(view.rows, header).reduce((sum, item) => sum + item.metadataHoldBytes, selectionMetadataHold(header.selection));

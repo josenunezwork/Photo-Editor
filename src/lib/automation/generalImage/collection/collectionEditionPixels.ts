@@ -57,7 +57,7 @@ function apply(view: ImageCollectionTransaction, row: PixelRecord | null, png: B
   const header = readStoredCollectionHeader(view.rows, f.projectId, f.collectionId)!;
   let adjusted: ReturnType<typeof headerEnvelope> | null = null;
   if (header.parentReceipt && !header.stopped) {
-    const unreserved = headerEnvelope({ ...header, metadataReservedBytes: 0 });
+    const unreserved = headerEnvelope({ ...header, revision: header.revision + 1, metadataReservedBytes: 0 });
     const headers = rows.headers.map(value => isRecord(value) && value.id === unreserved.id ? unreserved : value);
     const actual = imageCollectionUsage(collectionRowsFor({ ...rows, headers }, f.projectId, f.collectionId)).metadataBytes;
     const logicalHold = readStoredCollectionItems(view.rows, header).reduce((sum, item) => sum + item.metadataHoldBytes, selectionMetadataHold(header.selection));
