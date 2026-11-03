@@ -59,7 +59,7 @@ export interface CollectionEditionStore {
   list(fence: GeneralImageCollectionFence): Promise<readonly CollectionEdition[]>;
   read(fence: GeneralImageCollectionFence, editionId: string, revision?: number): Promise<CollectionEdition | null>;
   isCurrent(edition: CollectionEdition): Promise<boolean>;
-  commit(input: Readonly<{ edition: CollectionEdition; expected: CollectionEditionExpectation | null; expectedCollectionRevision?: number; subsetCompletion?: Readonly<{ sourceEdition: CollectionEdition; link: CollectionEditionSubsetLink; expectedRevision: number }>; stillAuthorized: () => boolean }>): Promise<CollectionEdition>;
+  commit(input: Readonly<{ edition: CollectionEdition; expected: CollectionEditionExpectation | null; expectedCollectionRevision?: number; subsetCompletion?: Readonly<{ sourceEdition: CollectionEdition; link: CollectionEditionSubsetLink; expectedRevision: number; currentChildFence: GeneralImageCollectionFence }>; stillAuthorized: () => boolean }>): Promise<CollectionEdition>;
   saveDestination(edition: CollectionEdition, destination: CollectionEditionDestination, stillAuthorized: () => boolean): Promise<void>;
   readDestination(edition: CollectionEdition): Promise<CollectionEditionDestination | null>;
   readSubsetLinks(edition: CollectionEdition): Promise<readonly CollectionEditionSubsetLink[]>;

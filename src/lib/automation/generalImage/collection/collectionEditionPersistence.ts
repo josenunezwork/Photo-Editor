@@ -182,13 +182,16 @@ export function createCollectionEditionStore(): CollectionEditionStore {
       const pending = parseAccess(input.edition), expected = input.expected ? { ...input.expected } : null;
       const expectedCollectionRevision = input.expectedCollectionRevision, check = input.stillAuthorized;
       const completion = input.subsetCompletion ? { sourceEdition: parseCollectionEdition(input.subsetCompletion.sourceEdition),
-        link: parseCollectionEditionSubsetLink(input.subsetCompletion.link), expectedRevision: input.subsetCompletion.expectedRevision } : null;
-      if (completion && (!completion.sourceEdition || !completion.link)) throw new Error('Invalid subset completion.');
+        link: parseCollectionEditionSubsetLink(input.subsetCompletion.link), expectedRevision: input.subsetCompletion.expectedRevision,
+        currentChildFence: validCollectionFence(input.subsetCompletion.currentChildFence) ? { ...input.subsetCompletion.currentChildFence } : null } : null;
+      if (completion && (!completion.sourceEdition || !completion.link || !completion.currentChildFence || !completion.link.admittedFence
+        || completion.currentChildFence.generation < completion.link.admittedFence.generation
+        || !sameCollectionFence({ ...completion.currentChildFence, generation: completion.link.admittedFence.generation }, completion.link.admittedFence))) throw new Error('Invalid subset completion.');
       const edition = pending ? await verifyCollectionEdition(pending) : null;
       if (edition && pending) accessFences.set(edition, access(pending));
       if (!edition) throw new Error('Invalid edition digest.');
-      const childCheck = completion?.link?.admittedFence ? await runImageCollectionTransaction(edition.fence.projectId, 'readonly', view => {
-        const header = state(view, completion.link!.admittedFence!);
+      const childCheck = completion?.currentChildFence ? await runImageCollectionTransaction(edition.fence.projectId, 'readonly', view => {
+        const header = state(view, completion.currentChildFence!);
         return { header, items: readStoredCollectionItems(view.rows, header) };
       }) : null;
       const childDigests = childCheck ? await Promise.all(childCheck.items.map(async item => ({ memberId: item.memberId, revision: item.revision,
@@ -232,9 +235,15 @@ export function createCollectionEditionStore(): CollectionEditionStore {
           if (parent?.contentDigest !== source.contentDigest || !old || old.status !== 'admitted' || old.revision !== completion.expectedRevision
             || link.status !== 'merged' || link.revision !== old.revision + 1
             || json({ ...old, status: null, revision: 0 }) !== json({ ...link, status: null, revision: 0 })) throw new Error('Stale subset completion.');
-          if (!old.admittedFence || !childCheck) throw new Error('Missing subset admission.');
-          const childHeader = state(view, old.admittedFence), childItems = readStoredCollectionItems(view.rows, childHeader);
-          if (childHeader.manifestDigest !== old.manifestDigest) throw new Error('Subset admission changed.');
+          if (!old.admittedFence || !childCheck || !completion.currentChildFence
+            || completion.currentChildFence.generation < old.admittedFence.generation
+            || !sameCollectionFence({ ...completion.currentChildFence, generation: old.admittedFence.generation }, old.admittedFence)) throw new Error('Missing subset admission.');
+          const childHeader = state(view, completion.currentChildFence), childItems = readStoredCollectionItems(view.rows, childHeader);
+          if (childHeader.manifestDigest !== old.manifestDigest || childHeader.manifest.members.length !== old.mapping.length || old.mapping.some((mapped, i) => {
+            const member = childHeader.manifest.members[i]; return !member || member.kind !== 'image' || member.memberId !== mapped.memberId
+              || member.source.originalSha256 !== mapped.artifact.pngDigest || member.source.sourcePixelDigest !== mapped.artifact.pixelDigest
+              || member.source.encodedBytes !== mapped.artifact.pngBytes || member.source.width !== mapped.artifact.width || member.source.height !== mapped.artifact.height;
+          })) throw new Error('Subset admission changed.');
           const changedSlots = edition.slots.filter((slot, i) => json(slot) !== json(source.slots[i]));
           if (!changedSlots.length || changedSlots.some(slot => !old.mapping.some(m => m.parentMemberId === slot.memberId)
             || slot.artifact?.origin.kind !== 'collection-revision' || slot.artifact.origin.collectionId !== old.collectionId)) throw new Error('Subset replacement mismatch.');
@@ -246,8 +255,13 @@ export function createCollectionEditionStore(): CollectionEditionStore {
               || json(item.terminal.result) !== json(checked.identity) || origin.kind !== 'collection-revision' || origin.resultDigest !== checked.digest
               || item.terminal.result.candidatePngDigest !== identity.pngDigest || item.terminal.result.candidatePixelDigest !== identity.pixelDigest) throw new Error('Subset result changed.');
             const childMember = childHeader.manifest.members[item.index], spool = readCollectionSpool(view.rows, childHeader, item.memberId);
+            const intent = item.deliveryIntent;
+            const delivered = item.deliveryState === 'written' && intent && intent.resultDigest === checked.digest
+              && intent.candidatePngDigest === identity.pngDigest && intent.collectionId === old.collectionId
+              && intent.memberId === item.memberId && intent.attemptId === item.terminal.result.attemptId ? intent : null;
+            if (origin.deliveryIntentId !== null && (!delivered || delivered.intentId !== origin.deliveryIntentId || delivered.pngBytes !== identity.pngBytes)) throw new Error('Subset delivery identity changed.');
             if (!childMember || childMember.kind !== 'image' || childMember.source.width !== identity.width || childMember.source.height !== identity.height
-              || (spool.resultPng?.size ?? (item.deliveryState === 'written' ? item.deliveryIntent?.pngBytes : null)) !== identity.pngBytes) throw new Error('Subset artifact bytes mismatch.');
+              || (spool.resultPng?.size ?? delivered?.pngBytes) !== identity.pngBytes) throw new Error('Subset artifact bytes mismatch.');
           }
           identities.push(envelope(edition.fence, `subset:${source.editionId}:${source.contentDigest}:${link.linkId}`, 'subset-link', link));
         }
