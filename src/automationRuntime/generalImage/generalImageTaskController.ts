@@ -2459,7 +2459,7 @@ export function createGeneralImageTaskController(
     getSnapshot: () => cloneView(view),
     subscribe(listener) { if (disposed) return () => undefined; listeners.add(listener); return () => { listeners.delete(listener); }; },
     async start(nextInput) {
-      if (disposed || keeping || transition !== null || ACTIVE_PHASES.has(view.phase) || running) return;
+      if (variantBatch.active || disposed || keeping || transition !== null || ACTIVE_PHASES.has(view.phase) || running) return;
       if (compositionCleanupUncertain) { set({ phase: 'failed', error: 'An editable composition could not be released. Reopen the editor before starting another task.' }); return; }
       const repairContext = nextInput.repairContext === undefined ? undefined : parseRepairContext(nextInput.goal, nextInput.repairContext);
       if (repairContext === null) { set({ phase: 'failed', error: 'The submitted task has invalid repair context.' }); return; }
@@ -2656,7 +2656,7 @@ export function createGeneralImageTaskController(
       finally { keeping = false; transition = null; set({ transitionPending: false }); }
     },
     async continueAssignment(direction) {
-      if (disposed || transition !== null || publicationUncertain || modelReceiptInvalid || input === null || !['published', 'stopped', 'expired'].includes(view.phase) || assignmentTasks >= GENERAL_IMAGE_LIMITS.maxAssignmentTasks || (direction !== null && (direction.trim().length === 0 || direction.length > GENERAL_IMAGE_LIMITS.maxGoalCharacters))) return;
+      if (variantBatch.active || disposed || transition !== null || publicationUncertain || modelReceiptInvalid || input === null || !['published', 'stopped', 'expired'].includes(view.phase) || assignmentTasks >= GENERAL_IMAGE_LIMITS.maxAssignmentTasks || (direction !== null && (direction.trim().length === 0 || direction.length > GENERAL_IMAGE_LIMITS.maxGoalCharacters))) return;
       const oldTask = view.taskId; const continuationEpoch = ++epoch; const captureAbort = new AbortController(); transition = { epoch: continuationEpoch, abort: captureAbort, kind: 'continue' }; set({ transitionPending: true });
       try {
         if (!(await retireWorker(oldTask))) { if (!disposed && transition?.epoch === continuationEpoch) set({ summary: 'The previous worker task could not be retired. Continue is blocked.', notice: { kind: 'retirement-failed', text: 'The previous worker task could not be retired.' } }); return; }
