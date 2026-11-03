@@ -11,17 +11,14 @@ function hasCode(error: unknown, code: string): boolean {
 export async function ensureDurableJournalDirectory(directory: string): Promise<void> {
   if (!isAbsolute(directory)) throw new Error('Journal directory must be absolute');
   const parent = dirname(directory);
-  try {
-    await mkdir(directory, { mode: 0o700 });
-  } catch (error) {
-    if (hasCode(error, 'ENOENT') && parent !== directory) {
-      await ensureDurableJournalDirectory(parent);
-      try { await mkdir(directory, { mode: 0o700 }); }
-      catch (retryError) { if (!hasCode(retryError, 'EEXIST')) throw retryError; }
-    } else if (!hasCode(error, 'EEXIST')) {
-      throw error;
-    }
+  if (parent === directory) {
+    if (!(await stat(directory)).isDirectory()) throw new Error('Journal root is not a directory');
+    return;
   }
+  // Another opener may expose an ancestor before syncing its naming parent.
+  await ensureDurableJournalDirectory(parent);
+  try { await mkdir(directory, { mode: 0o700 }); }
+  catch (error) { if (!hasCode(error, 'EEXIST')) throw error; }
   const childBefore = await stat(directory);
   if (!childBefore.isDirectory()) throw new Error('Journal directory is not a directory');
   const handle = await open(parent, constants.O_RDONLY);
