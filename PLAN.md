@@ -1215,7 +1215,8 @@ PSD clipping fix `20297b3449` is integrated at `d341f7e61`. Source-clipped or
 uncertain near-edge ink now keeps raster-only PSD output instead of exposing hidden
 glyphs through editable metadata; contained supported text remains editable.
 Actual native-authored before/after PSDs and independent pair review show unchanged
-layer pixels and byte-identical preview. Foreign-style provenance remains deferred;
+layer pixels and byte-identical preview. Foreign-style provenance was deferred at this head; the import follow-up below
+addresses decoder-visible unsupported semantics;
 no Photoshop redraw or broad typography claim follows. No automated checks ran.
 
 
@@ -1237,7 +1238,7 @@ agreed on the gray inset seam despite exact protected pixels. Full-frame fabric
 kept four buttons and a coherent seat, but regenerated folds/shading leave strict
 preservation partial; final QA adjudication remains pending. Office V3 has two
 independent native accepts for the bounded head repair only; its Sol final critic
-is pending. No whole-image/edition acceptance, ordinary UI readiness, Keep or
+was pending at this snapshot (later canonical rejection is recorded below). No whole-image/edition acceptance, ordinary UI readiness, Keep or
 publication follows. Retain failed outputs and narrow scope in later decisions.
 
 Remaining work is to finish those independent final reviews, then determine any
@@ -1264,3 +1265,24 @@ before acknowledging cleanup; post-encoding review admission is checked before
 dispatch. This corrects the earlier source limitation without claiming fresh
 concurrent-Stop execution evidence. Await retirement outside stage callbacks;
 unsettled callbacks keep cleanup pending. No tests or builds ran.
+
+
+### PSD fidelity and bounded research follow-up
+
+Executable `7b404e93ffdf08b5d0065ea6760f744afc016edd` combines four source-cleared
+fixes: empty ownerless journal-lock recovery, unsupported foreign PSD text raster
+fallback, local composition guidance and bounded diagnostic crop-rounding tolerance.
+The [wave record](.codex/gia-parallel-task-repairs.md#follow-up-psd-fidelity-lock-recovery-and-citation-precision)
+links exact commits and evidence. Native-authored PSD save/reopen and independent
+review preserve visible/hidden underlined pixels, bounds and visibility while the
+plain control stays editable; missing-preview text is rejected. Manuals now match
+that behavior. Browser/Photoshop redraw and upstream-discarded semantics remain
+outside this evidence.
+
+The new local box repair passed blind native review after one 1.257-second local
+composition with zero provider calls; the earlier lifecycle final remains `revise`.
+Office V3 raw Sol `accept` was canonically rejected for tiny crop-citation rounding.
+The source precision correction does not turn the old response into acceptance,
+refund its hold or retry its task. Whole-image Office defects remain unresolved.
+No automated checks/builds ran. Six ordinary private-intermediate lanes remain
+ongoing with separate source clearances; combined runtime readiness is not claimed.

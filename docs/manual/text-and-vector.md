@@ -714,19 +714,21 @@ open: malformed vector content is **dropped whole rather than repaired**, so the
 its persisted pixels and simply stops being live-editable. Nothing is half-understood into
 geometry the author never drew.
 
-**PSD import** reconstructs editable text where it can, and says so. It reduces the layer to
-the first character and paragraph style run, maps tracking and leading into the editor's
-tracking and line-height, and always records the warning:
+**PSD import** reconstructs supported character runs as editable text, including
+family, size, colour, weight, italic, stretch, and tracking. Positioning and font
+substitution remain approximate, and the imported raster preview remains the
+visual reference until the text changes.
 
-> Editable text uses one CSS font/style and approximate positioning; the PSD raster preview
-> is preserved until the text is changed.
+Original text with unsupported active styling or geometry—including underline,
+strikethrough, warp, vertical orientation, unsupported transforms, paragraph
+layout, or differing per-run leading—is retained only as its rendered raster
+layer. The warning names the affected category. This prevents an untouched save
+from replacing the original appearance with misleading plain editable type.
+If such a text layer has no raster preview, opening the PSD is rejected with an
+explanation to re-save it with a rendered preview. The source file is not changed.
 
-Further warnings appear for mixed style runs (*Mixed Photoshop character or paragraph runs
-were reduced to the first editable style…*), vertical text (*Vertical Photoshop text is
-editable as horizontal text…*), and warped text (*Photoshop text warp metadata is not
-editable…*). Photoshop vector masks are not imported as editable paths; you get the warning
-*Vector mask geometry was not imported as editable paths; an available raster user mask was
-preserved.*
+Photoshop vector masks remain non-editable paths; an available raster user mask
+is preserved with a compatibility warning.
 
 **PSD export** preserves editable single-line point text using Arial, Helvetica,
 Times New Roman, or Courier New at regular or bold weight, including italic, without tracking
@@ -846,9 +848,11 @@ Its stored geometry failed validation and was dropped whole rather than repaired
 keeps its saved pixels; the vector section simply does not appear.
 
 **PSD-imported text does not look identical.**
-Import reduces mixed runs to the first style, approximates positioning with one CSS font, and
-warns about vertical and warped text. The imported raster preview is the visual reference
-until you change the text — at which point the layer re-renders from the approximated style.
+Supported text uses approximate positioning and CSS fonts; its retained raster
+preview remains the visual reference until an edit causes native redraw. Text
+whose original styling or geometry cannot be represented is instead retained as
+a raster layer, with an explicit warning. Unsupported text without a raster
+preview prevents import rather than becoming an empty or misleading text layer.
 
 **Rasterize removed editability you still wanted.**
 Undo restores it. **Rasterize Text Layer** and **Rasterize Vector Layer** are each one

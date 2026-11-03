@@ -170,7 +170,7 @@ hashes match and the composite preview is byte-identical. The
 [independent pair review](</Users/josenunez/Projects/Photo Editor Research/20261102-recovery/parallel-wave/psd-review/CLIPPING-PAIR-REVIEW.md>)
 found no blocker. This conservative margin may reject otherwise visible edge text;
 it is not universal glyph-coverage proof. Foreign unsupported-style provenance
-remains deferred. No Photoshop desktop redraw, arbitrary-font, autonomous History
+was deferred at this head; the import correction below addresses supported decoder-visible cases. No Photoshop desktop redraw, arbitrary-font, autonomous History
 or broad typography claim follows. No automated code checks ran.
 
 
@@ -231,7 +231,8 @@ only the fixed 6,596-pixel head repair: [first native verdict](</Users/josenunez
 and [blind native verdict](</Users/josenunez/Projects/Photo Editor Research/20261102-recovery/office-review/final-background-v3-independent-native-review.json>).
 The source blur, glass decals and clothing joins remain intact; the prior local
 step is resolved. Existing lamp and other recovered-base defects remain outside
-scope. The separate Sol final critic is pending at this snapshot. This does not
+scope. The separate Sol final critic was pending at this snapshot; its later canonical
+rejection is recorded below. This does not
 accept the whole image, recover the lost canonical edition or select a delivery.
 
 No code tests, typecheck, lint, syntax checks, build or browser suite ran. These
@@ -277,3 +278,57 @@ exact head, including the progress deadline and post-encoding admission correcti
 These changes have source-only evidence. No UI observation, delivery execution,
 model-quality comparison, automated code checks or build was performed for this
 follow-up. They do not revise the earlier fabric, box-label or Office verdicts.
+
+
+## Follow-up: PSD fidelity, lock recovery and citation precision
+
+Four source-reviewed commits from `34c6c850b` are integrated at executable
+`7b404e93ffdf08b5d0065ea6760f744afc016edd`; combined source review cleared this
+exact head. The [small-fixes manifest](</Users/josenunez/Projects/Photo Editor Research/20261102-recovery/parallel-wave/integration-small-fixes/manifest.json>)
+retains the original/integrated mapping.
+
+- `379f0cad6`: both journal lock paths can claim a real empty ownerless directory
+  using exclusive owner-file creation and device/inode/token/PID checks. Malformed
+  owners, unexpected entries and live leases stay blocked; recovery deletes no
+  directory or competing owner. Replay and charge authority are unchanged. This is
+  source-only evidence, with no crash simulation or live journal manipulation.
+- `6c378ffd3`: `photoshopTextImportFidelity` examines original decoded text before
+  native reduction. Unsupported active styling/geometry with pixels becomes raster
+  with a warning; absent pixels reject import. Supported character runs remain
+  editable. [Actual saved-file peer review](</Users/josenunez/Projects/Photo Editor Research/20261102-recovery/parallel-wave/psd-review/FOREIGN-STYLE-PAIR-REVIEW.md>)
+  found no blocker: visible and hidden underlined layers remained raster-only,
+  the plain control stayed editable, and all three layer pixel hashes, bounds and
+  visibility states matched. Missing-preview rejection was observed. This used
+  the product renderer with native Node Canvas and actual PSD save/reopen, not
+  browser layout, full-composite fidelity or Photoshop redraw. Semantics discarded
+  by the upstream decoder remain unobservable.
+- `a14390d44`: existing helper descriptions and matting guidance distinguish
+  photometric mismatch, registration and semantic anchors. Bounded NumPy caller
+  code can use inspected clean samples; no illumination-fit helper, runtime image,
+  helper revision or authority is added. Planner-selection improvement is unmeasured.
+- `575f773c9`: diagnostic crop containment permits six-decimal rounding with at
+  most 500 normalized-grid units for starts and 1,000 for summed endpoints, capped
+  at 0.01 native pixel, with strictly positive overlap. Paired-view identity,
+  digests and edit permission remain unchanged. The strict 1e-9 spill fixture has
+  an unrun expectation mismatch; no test failure or fresh successful review is claimed.
+
+The Office V3 call returned raw `accept`, but canonical validation rejected tiny
+rounded diagnostic boxes as `invalid-proposal` at frozen `fc37d4c63`. The retained
+[diagnosis](</Users/josenunez/Projects/Photo Editor Research/20261102-recovery/api-owner/office-final-critic-preparation/background-v3/canonical-rejection-diagnosis.json>)
+records 0.0004/0.000757-native-pixel endpoint deviations. The new source tolerance
+does not replay that response, mint acceptance, release its retained hold or retry
+its denied task. The two independent native head-repair accepts remain separate;
+whole-image defects and canonical final acceptance remain unresolved.
+
+A new [local box repair](</Users/josenunez/Projects/Photo Editor Research/20261102-recovery/parallel-wave/box-boundary-light-repair/RESULT.md>)
+used one qualified native composition in 1.257 seconds and zero provider calls.
+Independent blind review passed this new research candidate: the inset seam was
+removed while lettering stayed absent and paper texture remained coherent. The
+separate byte audit found zero outside-support or alpha mismatches. The original
+lifecycle candidate remains `revise`; selecting retained pixels as a fresh research
+reference does not revive its expired private capability. This supports one bounded
+local repair, not automatic helper exposure, ordinary UI, Keep or general quality.
+
+No code tests, typecheck, lint, build or browser suite ran. Six ordinary-integration
+lanes remain ongoing; source/interface/UI clearances for their subsets do not
+establish an integrated ordinary private-intermediate workflow.

@@ -56,6 +56,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - The optional agentic build can use a paired local SAM 2.1 worker to preview point- or rectangle-prompted object masks and apply an ordinary selection with Undo. Inference runs on the Mac GPU; the existing offline selection model remains available.
 
 ### Fixed
+- Unsupported foreign PSD text styling retains its rendered layer instead of silently becoming simplified editable text on save. Hidden layers retain visibility; unsupported text without a preview rejects import. Supported plain and mapped character-run imports stay editable.
+- Source-only implementation: collection and cohort journals can acquire a verified empty ownerless lock directory after interrupted initialization, while malformed owners and live leases remain blocked.
+- Source-only implementation: localized critic citations allow bounded six-decimal crop rounding while retaining matched-view identity, positive overlap and native-pixel limits; this does not change edit permission or retroactively accept rejected reviews.
+- Source-only guidance: qualified local tools distinguish boundary illumination mismatch from registration or missing semantic anchors before proposing another generation; final visual review remains required.
 - Source-only research implementation: private intermediate retirement waits for owned stages and cleanup before acknowledging completion, and review dispatch rechecks task validity after evidence encoding. Dispatched charge holds remain unchanged.
 - Source-only implementation: recorded image-task outcomes hide stale activity while keeping the original deadline visible as time to review or continue; Keep and correction limits are unchanged.
 - Source-only implementation: retained collection delivery reports the full requested census, distinguishing written, uncertain, ineligible, unvisited and unfinished items instead of implying a partial batch is complete.
