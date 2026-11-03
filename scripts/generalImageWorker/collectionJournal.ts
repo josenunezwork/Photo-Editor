@@ -3,7 +3,7 @@
  * Every acknowledged record is fsynced; corrupt or uncertain writes close admission.
  */
 import { constants } from 'node:fs';
-import { mkdir, open, readFile, lstat, unlink, rmdir, type FileHandle } from 'node:fs/promises';
+import { mkdir, open, readFile, readdir, lstat, unlink, rmdir, type FileHandle } from 'node:fs/promises';
 import { createHash, randomUUID } from 'node:crypto';
 import { dirname, isAbsolute } from 'node:path';
 import { parseGeneralImageModelReceipt } from '@/lib/automation/generalImage/modelRouting';
@@ -142,26 +142,48 @@ async function readLease(path: string): Promise<Lease> {
 }
 async function acquireLease(path: string): Promise<() => Promise<void>> {
   const ownerPath = `${path}/owner`;
+  let ownerlessDirectory: { readonly dev: number; readonly ino: number } | null = null;
   try { await mkdir(path, { mode: 0o700 }); }
   catch (error) {
     if (errorCode(error) !== 'EEXIST') throw error;
     const stat = await lstat(path);
     if (!stat.isDirectory() || stat.isSymbolicLink()) throw fault();
-    const owner = await readLease(ownerPath);
-    if (alive(owner.pid)) throw fault();
-    const reclaimPath = `${path}/reclaim`;
-    const reclaim = await open(reclaimPath, 'wx', 0o600);
-    try {
-      const current = await readLease(ownerPath);
-      if (current.token !== owner.token || current.pid !== owner.pid || alive(current.pid)) throw fault();
-      await unlink(ownerPath);
-    } catch (error) { await reclaim.close(); await unlink(reclaimPath); throw error; }
-    await reclaim.close(); await unlink(reclaimPath); await rmdir(path); await mkdir(path, { mode: 0o700 });
+    const entries = await readdir(path);
+    // An empty directory has no lease; contenders still compete through exclusive owner creation.
+    if (entries.length === 0) {
+      try { await lstat(ownerPath); throw fault(); } catch (error) { if (errorCode(error) !== 'ENOENT') throw error; }
+      ownerlessDirectory = stat;
+    } else {
+      if (entries.length !== 1 || entries[0] !== 'owner') throw fault();
+      const owner = await readLease(ownerPath);
+      if (alive(owner.pid)) throw fault();
+      const reclaimPath = `${path}/reclaim`;
+      const reclaim = await open(reclaimPath, 'wx', 0o600);
+      try {
+        const current = await readLease(ownerPath);
+        if (current.token !== owner.token || current.pid !== owner.pid || alive(current.pid)) throw fault();
+        await unlink(ownerPath);
+      } catch (error) { await reclaim.close(); await unlink(reclaimPath); throw error; }
+      await reclaim.close(); await unlink(reclaimPath); await rmdir(path); await mkdir(path, { mode: 0o700 });
+    }
   }
+  const verifyOwnerlessDirectory = async () => {
+    if (!ownerlessDirectory) return;
+    const current = await lstat(path);
+    if (!current.isDirectory() || current.isSymbolicLink() || current.dev !== ownerlessDirectory.dev || current.ino !== ownerlessDirectory.ino) throw fault();
+  };
+  await verifyOwnerlessDirectory();
   const lease = { pid: process.pid, token: randomUUID() };
   const handle = await open(ownerPath, 'wx', 0o600);
   try { await handle.writeFile(JSON.stringify(lease)); await handle.sync(); } finally { await handle.close(); }
   await syncDirectory(path); await syncDirectory(dirname(path));
+  await verifyOwnerlessDirectory();
+  if (ownerlessDirectory) {
+    const entries = await readdir(path);
+    if (entries.length !== 1 || entries[0] !== 'owner') throw fault();
+    const current = await readLease(ownerPath);
+    if (current.token !== lease.token || current.pid !== lease.pid) throw fault();
+  }
   return async () => {
     const current = await readLease(ownerPath);
     if (current.token !== lease.token || current.pid !== lease.pid) throw fault();
