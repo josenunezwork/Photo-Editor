@@ -1,3 +1,4 @@
+import { createGeneralImageStatusRequest } from './statusRequest';
 import { GENERAL_IMAGE_IMAGE_VARIANTS_SCHEMA } from './imageVariantTypes';
 import { parseGeneralImageImageVariantsRequest, parseGeneralImageImageVariantsResult, parseGeneralImageImageVariantsSelectRequest, parseGeneralImageImageVariantsSelectResult, parseGeneralImageImageVariantsFinishRequest, parseGeneralImageImageVariantsFinishResult } from './imageVariantProtocol';
 import { GENERAL_IMAGE_ORIGINAL_REFERENCE_SCHEMA } from './originalReferenceTypes';
@@ -86,12 +87,12 @@ function createTransport(pairingUri: string) {
     if (value === null) throw new Error('The image worker returned an invalid response.');
     return value;
   }
-  return { request, admitted };
+  return { request, admitted, statusRequest: (signal: AbortSignal) => createGeneralImageStatusRequest(pairing!, signal) };
 }
 
 /** Pairing remains memory-only and cannot select a remote recipient or follow a redirect. */
 export function createGeneralImageWorkerClient(pairingUri: string): GeneralImageWorkerPort {
-  const { request, admitted } = createTransport(pairingUri);
+  const { request, admitted, statusRequest } = createTransport(pairingUri);
   const intermediate = createGeneralImageIntermediateTaskClient(request);
   return {
     ...intermediate.port,
@@ -99,45 +100,51 @@ export function createGeneralImageWorkerClient(pairingUri: string): GeneralImage
     ...createGeneralImageNativeAdjustmentClient(request),
     ...createGeneralImageRepairInputClient(request),
     async status(signal) {
-      const readStatus = async (path: string, requireModelCapacity = true) => {
-        const value = await request(`${path},${GENERAL_IMAGE_MODEL_CALL_CAPACITY_SCHEMA}`, null, signal);
-        if (isExactDataRecord(value) && (value.version === 'general-image-v1' || value.version === 'general-image-v2' || value.version === 'general-image-v3' || value.version === 'general-image-v4' || value.version === 'general-image-v5' || value.version === 'general-image-v6' || value.version === 'general-image-v7' || value.version === 'general-image-v8' || value.version === 'general-image-v9' || value.version === 'general-image-v10' || value.version === 'general-image-v11' || value.version === 'general-image-v12')) throw new GeneralImageWorkerUpdateRequiredError();
-        const parsed = parseGeneralImageWorkerStatus(value);
-        if (!parsed && isExactDataRecord(value) && ['imageVariants', 'modelCallCapacity', 'originalReference', 'diagnosticCandidate', 'diagnosticRaster', 'compositeOutput', 'intermediateTask', 'workingInput', 'methodSupportSet', 'generativeReview', 'nativeAdjustmentStep', 'repairInput', 'qualityEvidence', 'continuationReview', 'localRepairInput', 'currentRegionInput'].some(key => Object.hasOwn(value, key))) throw new GeneralImageWorkerUpdateRequiredError();
-        const status = admitted(parsed);
-        if ((requireModelCapacity || Object.hasOwn(status, 'imageVariants')) && status.modelCallCapacity?.ready !== true) throw new GeneralImageWorkerUpdateRequiredError();
+      const session = statusRequest(signal);
+      try {
+        const readStatus = async (path: string, requireModelCapacity = true) => {
+          const prefix = 'status?features=';
+          if (!path.startsWith(prefix)) throw new TypeError('Invalid status query.');
+          const value = await session.read(`${path.slice(prefix.length)},${GENERAL_IMAGE_MODEL_CALL_CAPACITY_SCHEMA}`);
+          if (isExactDataRecord(value) && (value.version === 'general-image-v1' || value.version === 'general-image-v2' || value.version === 'general-image-v3' || value.version === 'general-image-v4' || value.version === 'general-image-v5' || value.version === 'general-image-v6' || value.version === 'general-image-v7' || value.version === 'general-image-v8' || value.version === 'general-image-v9' || value.version === 'general-image-v10' || value.version === 'general-image-v11' || value.version === 'general-image-v12')) throw new GeneralImageWorkerUpdateRequiredError();
+          const parsed = parseGeneralImageWorkerStatus(value);
+          if (!parsed && isExactDataRecord(value) && ['imageVariants', 'modelCallCapacity', 'originalReference', 'diagnosticCandidate', 'diagnosticRaster', 'compositeOutput', 'intermediateTask', 'workingInput', 'methodSupportSet', 'generativeReview', 'nativeAdjustmentStep', 'repairInput', 'qualityEvidence', 'continuationReview', 'localRepairInput', 'currentRegionInput'].some(key => Object.hasOwn(value, key))) throw new GeneralImageWorkerUpdateRequiredError();
+          const status = admitted(parsed);
+          if ((requireModelCapacity || Object.hasOwn(status, 'imageVariants')) && status.modelCallCapacity?.ready !== true) throw new GeneralImageWorkerUpdateRequiredError();
+          session.assertActive();
+          return status;
+        };
+        const variants = await readStatus(`status?features=${GENERAL_IMAGE_REPAIR_INPUT_SCHEMA},${GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA},${GENERAL_IMAGE_CONTINUATION_REVIEW_SCHEMA},${GENERAL_IMAGE_LOCAL_REPAIR_INPUT_SCHEMA},${GENERAL_IMAGE_CURRENT_REGION_INPUT_SCHEMA},${GENERAL_IMAGE_INTERMEDIATE_TASK_SCHEMA},${GENERAL_IMAGE_COMPOSITE_OUTPUT_SCHEMA},${GENERAL_IMAGE_DIAGNOSTIC_RASTER_SCHEMA},${GENERAL_IMAGE_DIAGNOSTIC_CANDIDATE_SCHEMA},${GENERAL_IMAGE_ORIGINAL_REFERENCE_SCHEMA},${GENERAL_IMAGE_IMAGE_VARIANTS_SCHEMA}`, false);
+        if (Object.hasOwn(variants, 'imageVariants')) return variants;
+        signal.throwIfAborted();
+        const reference = await readStatus(`status?features=${GENERAL_IMAGE_REPAIR_INPUT_SCHEMA},${GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA},${GENERAL_IMAGE_CONTINUATION_REVIEW_SCHEMA},${GENERAL_IMAGE_LOCAL_REPAIR_INPUT_SCHEMA},${GENERAL_IMAGE_CURRENT_REGION_INPUT_SCHEMA},${GENERAL_IMAGE_INTERMEDIATE_TASK_SCHEMA},${GENERAL_IMAGE_COMPOSITE_OUTPUT_SCHEMA},${GENERAL_IMAGE_DIAGNOSTIC_RASTER_SCHEMA},${GENERAL_IMAGE_DIAGNOSTIC_CANDIDATE_SCHEMA},${GENERAL_IMAGE_ORIGINAL_REFERENCE_SCHEMA}`);
+        if (Object.hasOwn(reference, 'originalReference')) return reference;
+        signal.throwIfAborted();
+        const candidate = await readStatus(`status?features=${GENERAL_IMAGE_REPAIR_INPUT_SCHEMA},${GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA},${GENERAL_IMAGE_CONTINUATION_REVIEW_SCHEMA},${GENERAL_IMAGE_LOCAL_REPAIR_INPUT_SCHEMA},${GENERAL_IMAGE_CURRENT_REGION_INPUT_SCHEMA},${GENERAL_IMAGE_INTERMEDIATE_TASK_SCHEMA},${GENERAL_IMAGE_COMPOSITE_OUTPUT_SCHEMA},${GENERAL_IMAGE_DIAGNOSTIC_RASTER_SCHEMA},${GENERAL_IMAGE_DIAGNOSTIC_CANDIDATE_SCHEMA}`);
+        if (Object.hasOwn(candidate, 'diagnosticCandidate')) return candidate;
+        signal.throwIfAborted();
+        const diagnostic = await readStatus(`status?features=${GENERAL_IMAGE_REPAIR_INPUT_SCHEMA},${GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA},${GENERAL_IMAGE_CONTINUATION_REVIEW_SCHEMA},${GENERAL_IMAGE_LOCAL_REPAIR_INPUT_SCHEMA},${GENERAL_IMAGE_CURRENT_REGION_INPUT_SCHEMA},${GENERAL_IMAGE_INTERMEDIATE_TASK_SCHEMA},${GENERAL_IMAGE_COMPOSITE_OUTPUT_SCHEMA},${GENERAL_IMAGE_DIAGNOSTIC_RASTER_SCHEMA}`);
+        if (Object.hasOwn(diagnostic, 'diagnosticRaster')) return diagnostic;
+        signal.throwIfAborted();
+        const composite = await readStatus(`status?features=${GENERAL_IMAGE_REPAIR_INPUT_SCHEMA},${GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA},${GENERAL_IMAGE_CONTINUATION_REVIEW_SCHEMA},${GENERAL_IMAGE_LOCAL_REPAIR_INPUT_SCHEMA},${GENERAL_IMAGE_CURRENT_REGION_INPUT_SCHEMA},${GENERAL_IMAGE_INTERMEDIATE_TASK_SCHEMA},${GENERAL_IMAGE_COMPOSITE_OUTPUT_SCHEMA}`);
+        if (Object.hasOwn(composite, 'compositeOutput')) return composite;
+        signal.throwIfAborted();
+        const newestIntermediate = await readStatus(`status?features=${GENERAL_IMAGE_REPAIR_INPUT_SCHEMA},${GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA},${GENERAL_IMAGE_CONTINUATION_REVIEW_SCHEMA},${GENERAL_IMAGE_LOCAL_REPAIR_INPUT_SCHEMA},${GENERAL_IMAGE_CURRENT_REGION_INPUT_SCHEMA},${GENERAL_IMAGE_INTERMEDIATE_TASK_SCHEMA}`);
+        if (Object.hasOwn(newestIntermediate, 'intermediateTask')) return newestIntermediate;
+        signal.throwIfAborted();
+        const current = await readStatus(`status?features=${GENERAL_IMAGE_REPAIR_INPUT_SCHEMA},${GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA},${GENERAL_IMAGE_CONTINUATION_REVIEW_SCHEMA},${GENERAL_IMAGE_LOCAL_REPAIR_INPUT_SCHEMA},${GENERAL_IMAGE_CURRENT_REGION_INPUT_SCHEMA}`);
+        if (['repairInput', 'qualityEvidence', 'continuationReview', 'localRepairInput', 'currentRegionInput'].some(key => Object.hasOwn(current, key))) return current;
+        signal.throwIfAborted();
+        const local = await readStatus(`status?features=${GENERAL_IMAGE_REPAIR_INPUT_SCHEMA},${GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA},${GENERAL_IMAGE_CONTINUATION_REVIEW_SCHEMA},${GENERAL_IMAGE_LOCAL_REPAIR_INPUT_SCHEMA}`);
+        if (['repairInput', 'qualityEvidence', 'continuationReview', 'localRepairInput'].some(key => Object.hasOwn(local, key))) return local;
+        signal.throwIfAborted();
+        const newest = await readStatus(`status?features=${GENERAL_IMAGE_REPAIR_INPUT_SCHEMA},${GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA},${GENERAL_IMAGE_CONTINUATION_REVIEW_SCHEMA}`);
+        if (['repairInput', 'qualityEvidence', 'continuationReview'].some(key => Object.hasOwn(newest, key))) return newest;
+        signal.throwIfAborted();
+        const status = await readStatus(`status?features=${GENERAL_IMAGE_REPAIR_INPUT_SCHEMA},${GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA}`);
+        if (!Object.hasOwn(status, 'repairInput') && !Object.hasOwn(status, 'qualityEvidence')) { signal.throwIfAborted(); return await readStatus(`status?features=${GENERAL_IMAGE_REPAIR_INPUT_SCHEMA}`); }
         return status;
-      };
-      const variants = await readStatus(`status?features=${GENERAL_IMAGE_REPAIR_INPUT_SCHEMA},${GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA},${GENERAL_IMAGE_CONTINUATION_REVIEW_SCHEMA},${GENERAL_IMAGE_LOCAL_REPAIR_INPUT_SCHEMA},${GENERAL_IMAGE_CURRENT_REGION_INPUT_SCHEMA},${GENERAL_IMAGE_INTERMEDIATE_TASK_SCHEMA},${GENERAL_IMAGE_COMPOSITE_OUTPUT_SCHEMA},${GENERAL_IMAGE_DIAGNOSTIC_RASTER_SCHEMA},${GENERAL_IMAGE_DIAGNOSTIC_CANDIDATE_SCHEMA},${GENERAL_IMAGE_ORIGINAL_REFERENCE_SCHEMA},${GENERAL_IMAGE_IMAGE_VARIANTS_SCHEMA}`, false);
-      if (Object.hasOwn(variants, 'imageVariants')) return variants;
-      signal.throwIfAborted();
-      const reference = await readStatus(`status?features=${GENERAL_IMAGE_REPAIR_INPUT_SCHEMA},${GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA},${GENERAL_IMAGE_CONTINUATION_REVIEW_SCHEMA},${GENERAL_IMAGE_LOCAL_REPAIR_INPUT_SCHEMA},${GENERAL_IMAGE_CURRENT_REGION_INPUT_SCHEMA},${GENERAL_IMAGE_INTERMEDIATE_TASK_SCHEMA},${GENERAL_IMAGE_COMPOSITE_OUTPUT_SCHEMA},${GENERAL_IMAGE_DIAGNOSTIC_RASTER_SCHEMA},${GENERAL_IMAGE_DIAGNOSTIC_CANDIDATE_SCHEMA},${GENERAL_IMAGE_ORIGINAL_REFERENCE_SCHEMA}`);
-      if (Object.hasOwn(reference, 'originalReference')) return reference;
-      signal.throwIfAborted();
-      const candidate = await readStatus(`status?features=${GENERAL_IMAGE_REPAIR_INPUT_SCHEMA},${GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA},${GENERAL_IMAGE_CONTINUATION_REVIEW_SCHEMA},${GENERAL_IMAGE_LOCAL_REPAIR_INPUT_SCHEMA},${GENERAL_IMAGE_CURRENT_REGION_INPUT_SCHEMA},${GENERAL_IMAGE_INTERMEDIATE_TASK_SCHEMA},${GENERAL_IMAGE_COMPOSITE_OUTPUT_SCHEMA},${GENERAL_IMAGE_DIAGNOSTIC_RASTER_SCHEMA},${GENERAL_IMAGE_DIAGNOSTIC_CANDIDATE_SCHEMA}`);
-      if (Object.hasOwn(candidate, 'diagnosticCandidate')) return candidate;
-      signal.throwIfAborted();
-      const diagnostic = await readStatus(`status?features=${GENERAL_IMAGE_REPAIR_INPUT_SCHEMA},${GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA},${GENERAL_IMAGE_CONTINUATION_REVIEW_SCHEMA},${GENERAL_IMAGE_LOCAL_REPAIR_INPUT_SCHEMA},${GENERAL_IMAGE_CURRENT_REGION_INPUT_SCHEMA},${GENERAL_IMAGE_INTERMEDIATE_TASK_SCHEMA},${GENERAL_IMAGE_COMPOSITE_OUTPUT_SCHEMA},${GENERAL_IMAGE_DIAGNOSTIC_RASTER_SCHEMA}`);
-      if (Object.hasOwn(diagnostic, 'diagnosticRaster')) return diagnostic;
-      signal.throwIfAborted();
-      const composite = await readStatus(`status?features=${GENERAL_IMAGE_REPAIR_INPUT_SCHEMA},${GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA},${GENERAL_IMAGE_CONTINUATION_REVIEW_SCHEMA},${GENERAL_IMAGE_LOCAL_REPAIR_INPUT_SCHEMA},${GENERAL_IMAGE_CURRENT_REGION_INPUT_SCHEMA},${GENERAL_IMAGE_INTERMEDIATE_TASK_SCHEMA},${GENERAL_IMAGE_COMPOSITE_OUTPUT_SCHEMA}`);
-      if (Object.hasOwn(composite, 'compositeOutput')) return composite;
-      signal.throwIfAborted();
-      const newestIntermediate = await readStatus(`status?features=${GENERAL_IMAGE_REPAIR_INPUT_SCHEMA},${GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA},${GENERAL_IMAGE_CONTINUATION_REVIEW_SCHEMA},${GENERAL_IMAGE_LOCAL_REPAIR_INPUT_SCHEMA},${GENERAL_IMAGE_CURRENT_REGION_INPUT_SCHEMA},${GENERAL_IMAGE_INTERMEDIATE_TASK_SCHEMA}`);
-      if (Object.hasOwn(newestIntermediate, 'intermediateTask')) return newestIntermediate;
-      signal.throwIfAborted();
-      const current = await readStatus(`status?features=${GENERAL_IMAGE_REPAIR_INPUT_SCHEMA},${GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA},${GENERAL_IMAGE_CONTINUATION_REVIEW_SCHEMA},${GENERAL_IMAGE_LOCAL_REPAIR_INPUT_SCHEMA},${GENERAL_IMAGE_CURRENT_REGION_INPUT_SCHEMA}`);
-      if (['repairInput', 'qualityEvidence', 'continuationReview', 'localRepairInput', 'currentRegionInput'].some(key => Object.hasOwn(current, key))) return current;
-      signal.throwIfAborted();
-      const local = await readStatus(`status?features=${GENERAL_IMAGE_REPAIR_INPUT_SCHEMA},${GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA},${GENERAL_IMAGE_CONTINUATION_REVIEW_SCHEMA},${GENERAL_IMAGE_LOCAL_REPAIR_INPUT_SCHEMA}`);
-      if (['repairInput', 'qualityEvidence', 'continuationReview', 'localRepairInput'].some(key => Object.hasOwn(local, key))) return local;
-      signal.throwIfAborted();
-      const newest = await readStatus(`status?features=${GENERAL_IMAGE_REPAIR_INPUT_SCHEMA},${GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA},${GENERAL_IMAGE_CONTINUATION_REVIEW_SCHEMA}`);
-      if (['repairInput', 'qualityEvidence', 'continuationReview'].some(key => Object.hasOwn(newest, key))) return newest;
-      signal.throwIfAborted();
-      const status = await readStatus(`status?features=${GENERAL_IMAGE_REPAIR_INPUT_SCHEMA},${GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA}`);
-      if (!Object.hasOwn(status, 'repairInput') && !Object.hasOwn(status, 'qualityEvidence')) { signal.throwIfAborted(); return readStatus(`status?features=${GENERAL_IMAGE_REPAIR_INPUT_SCHEMA}`); }
-      return status;
+      } finally { session.close(); }
     },
     async activateWorkingInput(input, signal) { const sent = admitted(parseGeneralImageWorkingActivationRequest(input)); const result = admitted(parseGeneralImageWorkingActivation(await request('working-input/activate', sent, signal))); for (const key of Object.keys(sent) as (keyof typeof sent)[]) { if (JSON.stringify(sent[key]) !== JSON.stringify(result[key])) throw new Error('The image worker returned an invalid activation.'); } return result; },
     async propose(input, signal) {
