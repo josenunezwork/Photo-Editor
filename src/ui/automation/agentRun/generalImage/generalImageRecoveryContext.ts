@@ -38,9 +38,25 @@ export function generalImageRecoveryGuidance(view: GeneralImageTaskView): string
   if (view.phase === 'held') return guidance.held;
   if (view.holdRequested) return guidance.holdRequested;
   if (view.phase === 'needs-input') return guidance.needsInput;
+  if (view.phase !== 'failed' && view.phase !== 'partial' && view.phase !== 'unsupported') return view.canProceed ? guidance.proceed : null;
+  if (view.modelCalls >= GENERAL_IMAGE_LIMITS.maxModelCalls) return guidance.modelCallLimit;
+  if (view.modelAllowanceMicros > 0 && view.modelCostMicros >= view.modelAllowanceMicros) return guidance.modelAllowanceLimit;
   if (view.canProceed) return guidance.proceed;
-  if (view.phase !== 'failed' && view.phase !== 'partial' && view.phase !== 'unsupported') return null;
-  if (view.modelCalls >= GENERAL_IMAGE_LIMITS.maxModelCalls
-    || (view.modelAllowanceMicros > 0 && view.modelCostMicros >= view.modelAllowanceMicros)) return guidance.modelLimit;
   return view.phase === 'unsupported' ? guidance.unsupported : guidance.incomplete;
+}
+
+/** Candidate review and method completion remain separate from the task's stop reason. */
+export function generalImageRecoveryReview(candidate: GeneralImageCandidate | null, view: GeneralImageTaskView): string | null {
+  if (!candidate || !['partial', 'unsupported', 'failed', 'expired', 'stopped'].includes(view.phase)) return null;
+  if (hasEarlierGeneralImageCritique(candidate, view) || view.pendingDirection !== null) return COPY.reviewNotCurrent;
+  if (candidate.hardChecks === 'failed') return COPY.hardChecksFailed;
+  if (candidate.review === 'revise') return COPY.revisionNeeded;
+  if (candidate.review === 'rejected') return COPY.reviewRejected;
+  if (candidate.review === 'pending' || candidate.review === 'unreviewed') return COPY.reviewMissing;
+  return null;
+}
+
+export function hasUnmetGeneralImageMethodRequirements(view: GeneralImageTaskView): boolean {
+  return view.requirements.some(requirement => requirement.proof !== undefined && requirement.proof.kind !== 'visual'
+    && (requirement.status === 'open' || requirement.status === 'declined'));
 }
