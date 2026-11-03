@@ -833,7 +833,7 @@ export function createGeneralImageTaskController(
       const current = reference === currentIncumbent();
       const status = current ? `“previous-candidate” is the accepted working result (${reference.id}).` : `“previous-candidate” is noncurrent (${reference.id}; ${reference.review}).`;
       const program = candidatePrograms.get(reference.id);
-      if (intermediateCandidates.has(reference.id)) return `${status} This image-derived result is a review-only preview in the source-only intermediate task. It is not supplied to Python as previous-candidate and cannot be used for continuation.`;
+      if (input.intermediateAdmission) return `${status} This result is a review-only preview in the source-only intermediate task. It is not supplied to Python as previous-candidate and cannot be used for continuation.`;
       return `${status}${program !== null && program !== undefined && lastProgram.length > 0 ? program === lastProgram ? ' Method matches previousProgram.' : ' Method differs from previousProgram.' : ''}`;
     })();
     const repairContext = input.sharePreviews && input.repairContext ? `Prior set item context (advisory): ${JSON.stringify({ failureReason: input.repairContext.failureReason, methodHint: input.repairContext.methodHint ?? null })}` : '';
