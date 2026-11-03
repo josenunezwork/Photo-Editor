@@ -61,6 +61,7 @@ export class GeneralImageCohortBroker {
   }
   hasTask(taskId:string):boolean { return this.children.has(taskId); }
   child(taskId:string):CohortChild|null { const child=this.children.get(taskId); return child && !child.parent.revoked ? child : null; }
+  current(child:CohortChild):boolean { return this.children.get(child.taskId)===child&&!child.parent.revoked&&!child.parent.blocked&&Date.now()<child.parent.expires; }
   async admit(admission:GeneralImageCohortAdmission,status:GeneralImageWorkerStatus,signal:AbortSignal):Promise<GeneralImageCohortReceipt|null> {
     if (!await verifyGeneralImageCohortAdmission(admission)) return null;
     live(signal); const manifest=admission.manifest;
@@ -237,12 +238,12 @@ export class GeneralImageCohortBroker {
     return true;
   }
   async candidate(child:CohortChild,pixels:GeneralImagePixels):Promise<boolean> {
-    if (child.parent.revoked || child.terminal || !child.source || pixels.width!==child.source.width || pixels.height!==child.source.height) return false;
+    if (!this.current(child) || child.terminal || !child.source || pixels.width!==child.source.width || pixels.height!==child.source.height) return false;
     if(child.parent.manifest.method.definition.schema==='general-image-method-v3' && (child.state!=='executing' || !child.preparation)) return false;
     const measurement=measureGeneralImageCandidate(child.source,pixels,child.preparation?.effectiveMask ?? null); if (!measurement || measurement.changedPixels===0 || (child.preparation && measurement.maxOutsideMaskDelta!==0) || !visibleChange(child.source,pixels)) return false;
     const before=decodeGeneralImagePixels(child.source), after=decodeGeneralImagePixels(pixels);
     if(!before || !after || ((child.preparation || child.parent.manifest.method.definition.artifact.kind==='image-service') && before.some((value,index)=>index%4===3 && value!==after[index]))) return false;
-    const digest=await digestGeneralImagePixels(pixels); if (child.parent.revoked || child.terminal) return false;
+    const digest=await digestGeneralImagePixels(pixels); if (!this.current(child) || child.terminal) return false;
     child.candidate=pixels; child.candidateDigest=digest; child.executed=true; child.executing=false; child.state='reviewing'; return true;
   }
   finish(child:CohortChild):void { if (!child.terminal) { child.terminal=true; if(!this.deferCapacityRelease)child.releaseCapacity(); child.state='terminal'; child.executing=false; child.preparation=null; child.parent.active=Math.max(0,child.parent.active-1); child.source=null; child.candidate=null; } }
