@@ -65,7 +65,8 @@ export function bindGeneralImageCollectionRevisionSource(opened: object, source:
       try {
         link = await linkStore.commitTaskLink({ edition: source.edition, expectedRevision: link.revision,
           link: { ...link, revision: link.revision + 1, status, taskId: identity?.taskId ?? null, assignmentId: identity?.assignmentId ?? null },
-          stillAuthorized: selectionCurrent });
+          // Stop revokes execution while the exact observed admission remains recordable as inert history.
+          stillAuthorized: source.selectionIsCurrent });
       } catch { linkFailed = true; }
     });
   }
