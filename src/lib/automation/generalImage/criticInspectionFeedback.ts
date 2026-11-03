@@ -1,0 +1,3 @@
+/** Only this closed host notice crosses critic author isolation; arbitrary feedback stays omitted. */
+export const GENERAL_IMAGE_REDUNDANT_INSPECTION_FEEDBACK = 'general-image-inspection-already-covered-v1';
+export const GENERAL_IMAGE_REDUNDANT_INSPECTION_NOTICE = 'The requested close-up duplicates supplied native evidence or exceeds the single focus-only inspection allowance. No new capture was made. Use the existing views to give a supported critique, including uncertain when necessary, or request an actually uncovered native region if inspections remain. Do not repeat or slightly shift already covered crops.';

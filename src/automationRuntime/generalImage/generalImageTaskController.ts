@@ -2,6 +2,8 @@ import { GENERAL_IMAGE_ORDINARY_TASK_INSPECTION_LIMIT, generalImageTaskInspectio
 import { GENERAL_IMAGE_CURRENT_REGION_COPY as CURRENT_REGION_COPY } from './generalImageCurrentRegionCopy';
 import { sameGeneralImageCurrentRegionBase, generalImageTaskRegionCurrentInput, retainGeneralImageTaskCurrentRegions } from './generalImageRegionState';
 import type { GeneralImageCurrentRegionSelection } from './generalImageWorkingInput';
+import { GENERAL_IMAGE_REDUNDANT_INSPECTION_FEEDBACK } from '@/lib/automation/generalImage/criticInspectionFeedback';
+import { GENERAL_IMAGE_CRITIC_INSPECTION_COPY } from './generalImageCriticInspectionCopy';
 import { GeneralImageCriticEvidence, pairGeneralImageCriticInspection, generalImageCriticInspectionCapacity, generalImageCriticEvidenceCapacity } from './generalImageCriticEvidence';
 import { parseGeneralImageExperimentRequest } from '@/lib/automation/generalImage/protocol';
 import { GENERAL_IMAGE_REPAIR_PARENT_ASSET_ID } from '@/lib/automation/generalImage/localRepairInputTypes';
@@ -74,7 +76,7 @@ import {
   measureGeneralImageCandidate,
 } from '@/lib/automation/generalImage/pixels';
 import { GeneralImageImageServiceError, GeneralImageModelTurnError, GeneralImageWorkerUpdateRequiredError, isRepairableGeneralImageModelTurnFailure } from '@/lib/automation/generalImage/errors';
-import { parseGeneralImageModelReceipt, parseGeneralImageModelRoutingPolicy } from '@/lib/automation/generalImage/modelRouting';
+import { generalImagePlannerCallCapacity, parseGeneralImageModelReceipt, parseGeneralImageModelRoutingPolicy } from '@/lib/automation/generalImage/modelRouting';
 import { verifyProjectMethodEvidence } from '@/lib/automation/generalImage/methodLibrary';
 import { GeneralImageMethods } from './generalImageMethods';
 import { digestGeneralImageImageServiceContext } from '@/lib/automation/generalImage/imageServiceContext';
@@ -344,7 +346,7 @@ export function createGeneralImageTaskController(
     taskImageCeilings, taskImageCalls, callLimit: GENERAL_IMAGE_LIMITS.maxExperiments,
   });
   const imageServiceCapacity = () => serviceAvailability() === 'available';
-  const remainingPlannerCalls = (repair: boolean) => Math.max(0, Math.min(GENERAL_IMAGE_LIMITS.maxModelCalls - view.modelCalls, repair ? (status?.modelRouting.maxRepairCallsPerTask ?? 0) - repairModelCalls : GENERAL_IMAGE_LIMITS.maxModelCalls));
+  const remainingPlannerCalls = (repair: boolean) => generalImagePlannerCallCapacity({ modelCalls: view.modelCalls, maxModelCalls: GENERAL_IMAGE_LIMITS.maxModelCalls, repairCalls: repairModelCalls, maxRepairCalls: repair ? status?.modelRouting.maxRepairCallsPerTask ?? 0 : null, ceiling: status?.modelRouting[repair ? 'repair' : 'routine'].maxCostMicrosPerCall ?? 0, assignmentReserved: modelReserved, assignmentAllowance: modelAllowance, taskReserved: taskModelReserved, taskAllowance: input?.maxModelCostMicros ?? 0 });
   const hasWorkCapacity = () => view.experiments < GENERAL_IMAGE_LIMITS.maxExperiments || imageServiceCapacity();
   const currentIncumbent = () => {
     if (view.incumbentCandidateId === null || pendingDirection !== null) return null;
@@ -707,6 +709,7 @@ export function createGeneralImageTaskController(
     run: number,
     request: GeneralImageModelRequest,
     direction: Readonly<{ revision: number; role: 'planner' | 'critic' }> | null = null,
+    criticInspectionLimit: number = GENERAL_IMAGE_LIMITS.maxInspections,
   ): Promise<GeneralImageProposal | null> => {
     let repairs = 0;
     let current = request;
@@ -744,7 +747,7 @@ export function createGeneralImageTaskController(
         if (!(error instanceof GeneralImageModelTurnError) || !isRepairableGeneralImageModelTurnFailure(error.reason) || repairs >= GENERAL_IMAGE_LIMITS.maxModelRepairsPerTurn || !live(run) || current.intentEpoch !== view.intentRevision) throw error;
         repairs += 1;
         const repair = `Return one valid ${current.role} proposal using the required response shape.`;
-        current = { ...current, ...(current.role === 'planner' ? { remainingModelCalls: remainingPlannerCalls(current.routing.route === 'repair') } : { remainingInspections: criticInspectionCapacity(current.routing.route === 'expert-critic', false, current) }), feedback: `${current.feedback.slice(0, MAX_MODEL_FEEDBACK_CHARACTERS - repair.length - 1)}\n${repair}`.trim() };
+        current = { ...current, ...(current.role === 'planner' ? { remainingModelCalls: remainingPlannerCalls(current.routing.route === 'repair') } : { remainingInspections: Math.min(criticInspectionLimit, criticInspectionCapacity(current.routing.route === 'expert-critic', false, current)) }), feedback: current.role === 'critic' && current.feedback === GENERAL_IMAGE_REDUNDANT_INSPECTION_FEEDBACK ? current.feedback : `${current.feedback.slice(0, MAX_MODEL_FEEDBACK_CHARACTERS - repair.length - 1)}\n${repair}`.trim() };
         journal('failure', `The model response was incomplete or malformed (${error.reason}); one repair was requested.`);
       } finally { endRequest(active); }
     }
@@ -935,6 +938,7 @@ export function createGeneralImageTaskController(
     if (nativeRevision !== undefined && (nativeRevision !== view.intentRevision || !candidateCompositions.has(candidate.id))) return 'stale';
     set({ phase: 'reviewing' });
     const evidence = new GeneralImageCriticEvidence();
+    let inspectionFeedback = false;
     let expert: 'none' | 'qualification' | 'uncertain' | 'generative' = oneOffImage && pendingMethod === null ? 'generative' : 'none';
     let scopeDigest: string | null = null;
     if (pendingMethod) {
@@ -953,12 +957,14 @@ export function createGeneralImageTaskController(
         const preparedDirection = pendingDirection;
         const parent = continuationBinding(candidate);
         const evidenceBinding = { ...(parent ? { parentOutputId: parent.parentOutputId, parent: parent.parent } : {}), taskId: view.taskId!, intentEpoch: reviewRevision, source: sourceAsset(input.assets)!, candidateId: candidate.id, pixels: candidate.pixels };
-        const request = await criticRequest(run, reviewRevision, candidate, evidence.read(evidenceBinding), expert);
-        if (request === null) return reviewRevision !== view.intentRevision || preparedDirection !== pendingDirection ? 'stale' : null;
+        const prepared = await criticRequest(run, reviewRevision, candidate, evidence.read(evidenceBinding), expert);
+        if (prepared === null) return reviewRevision !== view.intentRevision || preparedDirection !== pendingDirection ? 'stale' : null;
+        const inspectionLimit = evidence.remainingInspections(evidenceBinding, { ...prepared, remainingInspections: GENERAL_IMAGE_LIMITS.maxInspections });
+        const request = { ...prepared, remainingInspections: Math.min(prepared.remainingInspections, inspectionLimit), ...(inspectionFeedback ? { feedback: GENERAL_IMAGE_REDUNDANT_INSPECTION_FEEDBACK } : {}) };
         // Preview preparation may yield; bind the verdict to the revision that built this request.
         const direction = pendingDirection === null ? null : { revision: pendingDirection.revision, role: 'critic' as const };
         const previousReceipt = view.modelReceipts.at(-1);
-        const proposal = await proposeWithOneRepair(run, request, direction);
+        const proposal = await proposeWithOneRepair(run, request, direction, inspectionLimit);
         const currentReceipt = view.modelReceipts.at(-1);
         if (proposal === null) return reviewRevision !== view.intentRevision ? 'stale' : null;
         if (!live(run)) return null;
@@ -969,13 +975,20 @@ export function createGeneralImageTaskController(
         if (proposal.kind === 'critique' && proposal.verdict === 'uncertain' && proposal.uncertainReason === 'ambiguous-result' && expert === 'none') { expert = 'uncertain'; continue; }
         if (proposal.kind !== 'inspect') return Object.freeze({ ...(quality ? { quality } : {}), proposal, revision: reviewRevision, scopeDigest, reviewBasis: currentReceipt !== previousReceipt && currentReceipt?.taskId === view.taskId && currentReceipt.intentEpoch === reviewRevision ? currentReceipt.route === 'expert-critic' ? 'expert' : currentReceipt.route === 'critic' ? 'routine' : 'none' : 'none', expertReceipt: expert === 'qualification' && currentReceipt !== previousReceipt && currentReceipt?.route === 'expert-critic' && currentReceipt.taskId === view.taskId && currentReceipt.intentEpoch === reviewRevision ? currentReceipt : null });
         const paired = pairGeneralImageCriticInspection(proposal, evidenceBinding.source.id, candidate.id);
+        const admission = evidence.inspection(evidenceBinding, paired, request);
+        if (admission === 'redundant') {
+          if (evidence.correctRedundantInspection(evidenceBinding)) { inspectionFeedback = true; continue; }
+          updateCandidate(candidate, 'unreviewed', GENERAL_IMAGE_CRITIC_INSPECTION_COPY.repeated);
+          fail(run, GENERAL_IMAGE_CRITIC_INSPECTION_COPY.repeated, 'partial'); return null;
+        }
         const nextCrops = await inspectionPreviews(run, reviewRevision, paired, candidate);
         if (nextCrops === null) {
           if (reviewRevision !== view.intentRevision) return 'stale';
           updateCandidate(candidate, 'unreviewed', 'The visual critic could not complete review within task limits.'); fail(run, 'The requested close-up evidence is outside the task limits.', 'partial'); return null;
         }
         if (sourceAsset(input.assets) !== evidenceBinding.source || !view.candidates.some(entry => entry.id === candidate.id && entry.pixels === candidate.pixels)) return 'stale';
-        if (evidence.retain(evidenceBinding, nextCrops) === null) { fail(run, QUALITY_COPY.unavailable, 'partial'); return null; }
+        if (evidence.retain(evidenceBinding, nextCrops, admission === 'focus') === null) { fail(run, QUALITY_COPY.unavailable, 'partial'); return null; }
+        inspectionFeedback = false;
       } catch (error) {
         if (live(run)) {
           if (pendingMethod) { methods.finish(pendingMethod.invocationId, 'unreviewed'); pendingMethod = null; syncMethods(); }
