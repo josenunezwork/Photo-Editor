@@ -1,3 +1,5 @@
+import { createImageVariantSelectorProvider } from './imageVariantSelectorProvider';
+import type { GeneralImageImageVariantSelectionBackend } from '@/lib/automation/generalImage/imageVariantTypes';
 import { requestProviderPreflight } from './providerPreflight';
 import { createOrdinaryIntermediateReviewAdapter, type OrdinaryIntermediateReviewBackend } from './intermediateOrdinaryReviewAdapter';
 import { GENERAL_IMAGE_COLLECTION_SELECTION_SCHEMA } from '@/lib/automation/generalImage/collection/collectionSelectionTypes';
@@ -43,7 +45,7 @@ const PNG_SIGNATURE = Uint8Array.from([137, 80, 78, 71, 13, 10, 26, 10]);
 const OPENAI_IMAGE_MAX_WIDTH = 3840;
 const OPENAI_IMAGE_MAX_HEIGHT = 2160;
 
-export interface GeneralImageProviderBackend extends Partial<GeneralImageCohortSelectionBackend>, Partial<GeneralImageCollectionRepairBackend>, Partial<OrdinaryIntermediateReviewBackend> {
+export interface GeneralImageProviderBackend extends Partial<GeneralImageImageVariantSelectionBackend>, Partial<GeneralImageCohortSelectionBackend>, Partial<GeneralImageCollectionRepairBackend>, Partial<OrdinaryIntermediateReviewBackend> {
   status(signal: AbortSignal): Promise<GeneralImageWorkerStatus>;
   propose(request: GeneralImageModelRequest, signal: AbortSignal, deadlineAt?: number): Promise<GeneralImageModelTurnResult>;
   imageEdit(request: GeneralImageServiceRequest, signal: AbortSignal): Promise<GeneralImageServiceResult>;
@@ -276,6 +278,7 @@ export function createGeneralImageProviderBackend(options: GeneralImageProviderO
   const intermediateReviewer = key ? createOrdinaryIntermediateReviewAdapter({ key, fetcher, routing }) : null;
   return {
     ...(intermediateReviewer ?? {}),
+    ...(key ? createImageVariantSelectorProvider({ key, fetcher, routing }) : {}),
     async status(signal) {
       if (signal.aborted) throw new DOMException('The operation was aborted.', 'AbortError');
       let modelRouting = unavailablePolicy; let providerReady = false;

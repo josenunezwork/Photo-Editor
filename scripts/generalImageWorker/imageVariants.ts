@@ -1,0 +1,166 @@
+import { randomBytes, randomInt, createHash } from 'node:crypto';
+import { Buffer } from 'node:buffer';
+import { digestImageVariantSelectionRequest, validateImageVariantSelectionChoice } from './imageVariantSelectionModelContract';
+import { readExactDataRecord } from '@/lib/automation/core/exactData';
+import { observedGeneralImageModelCost } from './modelObservedCost';
+import { GeneralImageModelTurnError, type GeneralImageImageServiceFailure } from '@/lib/automation/generalImage/errors';
+import { GENERAL_IMAGE_LIMITS, GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest, type GeneralImageModelReceipt, type GeneralImageModelRoutingPolicy, type GeneralImageServiceRequest, type GeneralImageServiceResult, type GeneralImagePixels } from '@/lib/automation/generalImage/types';
+import { GENERAL_IMAGE_MAX_WIRE_BYTES, parseGeneralImageServiceResult } from '@/lib/automation/generalImage/protocol';
+import { createGeneralImagePreview, countGeneralImageChangedPixels } from '@/lib/automation/generalImage/pixels';
+import { parseGeneralImageModelReceipt } from '@/lib/automation/generalImage/modelRouting';
+import { GENERAL_IMAGE_IMAGE_VARIANTS_SCHEMA as VERSION, GENERAL_IMAGE_IMAGE_VARIANTS_SELECTION as SELECTION, type GeneralImageImageVariantsRequest, type GeneralImageImageVariantsResult, type GeneralImageImageVariantOutcome, type GeneralImageImageVariantsSelectRequest, type GeneralImageImageVariantsSelectResult, type GeneralImageImageVariantSelectionBackend, type GeneralImageImageVariantSelectionRequest, type GeneralImageImageVariantsCapacity } from '@/lib/automation/generalImage/imageVariantTypes';
+import { imageVariantsFitBounds } from '@/lib/automation/generalImage/imageVariantBounds';
+import type { GeneralImageWorkingOutputProof } from '@/lib/automation/generalImage/workingInputTypes';
+import { ImageServiceFailure } from './imageServiceFailure';
+import { WorkingInputRegistry, type WorkingInputVariantReservation } from './workingInputRegistry';
+
+export interface ImageVariantsBudget { imageCalls: number; cost: number; calls: number; modelCost: number; heldModelCalls: number; heldModelMicros: number; imageBlocked: boolean; readonly maxCost: number; readonly maxModelCost: number }
+interface Arm { readonly id: string; readonly ordinal: number; readonly promptDigest: string; output: GeneralImageWorkingOutputProof | null; reviewHeld: boolean }
+const id = (prefix: string) => `${prefix}_${randomBytes(16).toString('hex')}`;
+const sha = (value: string) => createHash('sha256').update(value).digest('hex');
+export function imageVariantsCapacity(budget: ImageVariantsBudget, policy: GeneralImageModelRoutingPolicy, imageCeilingMicros: number, candidateSlots: number, width: number, height: number, hasMask: boolean): GeneralImageImageVariantsCapacity {
+  const remainingImageCalls = Math.max(0, GENERAL_IMAGE_LIMITS.maxExperiments - budget.imageCalls), remainingImageMicros = Math.max(0, budget.maxCost - budget.cost);
+  const remainingReviewCalls = Math.max(0, GENERAL_IMAGE_LIMITS.maxModelCalls - budget.calls - budget.heldModelCalls), remainingModelMicros = Math.max(0, budget.maxModelCost - budget.modelCost - budget.heldModelMicros), ceiling = policy['expert-critic'].maxCostMicrosPerCall;
+  const fits = (count: 2 | 3) => remainingImageCalls >= count && remainingImageMicros >= imageCeilingMicros * count && remainingReviewCalls >= count + 1 && remainingModelMicros >= ceiling * (count + 1) && imageVariantsFitBounds({ width, height, hasMask, variants: count, availableCandidateSlots: candidateSlots });
+  return { version: VERSION, maxVariantsNow: fits(3) ? 3 : fits(2) ? 2 : 0, remainingImageCalls, imageCeilingMicros, remainingImageMicros, expertReviewCeilingMicros: ceiling, remainingReviewCalls, remainingModelMicros, candidateSlots, selectorCalls: 1, selectorCeilingMicros: ceiling };
+}
+
+/** One ordinary FIFO operation owns all child calls and every future-review hold. */
+export class ImageVariantsBatch {
+  readonly batchId = id('variants');
+  readonly requestDigest: string;
+  readonly #arms: Arm[];
+  #selectorHeld = true;
+  #selected = false;
+  #finished = false;
+  #generated = false;
+  #pins: WorkingInputVariantReservation;
+  constructor(readonly request: GeneralImageImageVariantsRequest, readonly registry: WorkingInputRegistry, readonly budget: ImageVariantsBudget, readonly policy: GeneralImageModelRoutingPolicy, readonly current: () => boolean, pins: WorkingInputVariantReservation) {
+    this.#pins = pins;
+    this.requestDigest = sha(JSON.stringify(request));
+    this.#arms = request.variants.map((variant, ordinal) => ({ id: id('variant'), ordinal, promptDigest: sha(variant.prompt), output: null, reviewHeld: true }));
+    budget.imageCalls += this.#arms.length; budget.cost += request.maxCostMicrosPerCall * this.#arms.length;
+    budget.heldModelCalls += this.#arms.length + 1; budget.heldModelMicros += request.reviewCeilingMicros * this.#arms.length + request.selectorCeilingMicros;
+  }
+  #releaseReview(arm: Arm): void { if (!arm.reviewHeld) return; arm.reviewHeld = false; this.budget.heldModelCalls--; this.budget.heldModelMicros -= this.request.reviewCeilingMicros; }
+  #releaseSelector(): void { if (!this.#selectorHeld) return; this.#selectorHeld = false; this.budget.heldModelCalls--; this.budget.heldModelMicros -= this.request.selectorCeilingMicros; }
+  finish(): void { if (this.#finished) return; this.#finished = true; for (const arm of this.#arms) this.#releaseReview(arm); this.#releaseSelector(); this.registry.releaseVariantOutputs(this.#pins); }
+  get active(): boolean { return !this.#finished; }
+  matches(taskId: string, intentEpoch: number, batchId: string): boolean { return this.request.taskId === taskId && this.request.intentEpoch === intentEpoch && this.batchId === batchId; }
+  reviewHold(request: GeneralImageModelRequest, ceiling: number): boolean {
+    return !this.#finished && this.current() && request.taskId === this.request.taskId && request.intentEpoch === this.request.intentEpoch && request.role === 'critic' && request.routing.route === 'expert-critic' && request.routing.reason === 'generative-review' && ceiling === this.request.reviewCeilingMicros && !!request.qualityEvidence && this.#arms.some(arm => arm.reviewHeld && arm.output && request.workingReview?.outputId === arm.output.outputId && request.workingReview.scopeDigest === arm.output.scopeDigest && request.qualityEvidence?.candidateSha256 === arm.output.candidatePixelDigest);
+  }
+  consumeReview(request: GeneralImageModelRequest, ceiling: number): boolean {
+    if (!this.reviewHold(request, ceiling)) return false;
+    const arm = this.#arms.find(arm => arm.reviewHeld && arm.output?.outputId === request.workingReview?.outputId)!;
+    this.#releaseReview(arm); return true;
+  }
+  async generate(options: Readonly<{ imageEdit: (request: GeneralImageServiceRequest, signal: AbortSignal) => Promise<GeneralImageServiceResult>; acquireImage: (signal: AbortSignal) => Promise<() => void>; verifyCurrent: () => Promise<boolean>; signal: AbortSignal }>): Promise<GeneralImageImageVariantsResult> {
+    if (this.#generated || this.#finished) throw new Error('Variants batch is unavailable.');
+    this.#generated = true;
+    const request = this.request;
+    const settled = await Promise.allSettled(this.#arms.map(async arm => {
+      let release: (() => void) | null = null, dispatchedAt: number | null = null;
+      try {
+        release = await options.acquireImage(options.signal);
+        if (!this.current() || this.#finished || this.budget.imageBlocked || !await options.verifyCurrent() || !this.current() || this.budget.imageBlocked) throw new ImageServiceFailure('input', 'notSent');
+        const outbound: GeneralImageServiceRequest = { version: GENERAL_IMAGE_PROTOCOL, taskId: request.taskId, intentEpoch: request.intentEpoch, source: request.source, mask: request.mask, prompt: request.variants[arm.ordinal]!.prompt, maxCostMicros: request.maxCostMicrosPerCall, imageService: request.imageService };
+        dispatchedAt = Date.now();
+        const raw = await options.imageEdit(outbound, options.signal), result = parseGeneralImageServiceResult(raw);
+        if (!result || result.workingOutput || result.method || result.chargedMicros > request.maxCostMicrosPerCall) throw new ImageServiceFailure('invalid', 'sent');
+        return { arm, dispatchedAt, result, failure: null };
+      } catch (error) {
+        const failure = error instanceof ImageServiceFailure ? error : new ImageServiceFailure('unknown', dispatchedAt === null ? 'notSent' : 'unknown');
+        if (['auth', 'billing', 'model-unavailable'].includes(failure.kind)) this.budget.imageBlocked = true;
+        if (failure.dispatch === 'notSent') { this.budget.imageCalls--; this.budget.cost -= request.maxCostMicrosPerCall; dispatchedAt = null; }
+        return { arm, dispatchedAt, result: null, failure: { code: 'image-service-failed', kind: failure.kind, dispatch: failure.dispatch } satisfies GeneralImageImageServiceFailure };
+      } finally { release?.(); }
+    }));
+    const outcomes: GeneralImageImageVariantOutcome[] = [];
+    for (let ordinal = 0; ordinal < settled.length; ordinal++) {
+      const settledArm = settled[ordinal]!, arm = this.#arms[ordinal]!;
+      const record = settledArm.status === 'fulfilled' ? settledArm.value : { arm, dispatchedAt: null, result: null, failure: { code: 'image-service-failed', kind: 'unknown', dispatch: 'unknown' } as const };
+      let result = record.result, failure: GeneralImageImageServiceFailure | null = record.failure;
+      if (result) {
+        const output = this.current() && !this.#finished && await options.verifyCurrent() && this.current() ? await this.registry.registerOutput({ kind: 'image-service', pixels: result.pixels, input: request.source, effectiveMask: request.mask, variantReservation: this.#pins }, options.signal) : null;
+        if (output && await options.verifyCurrent() && this.current() && !this.#finished) { arm.output = output; result = { ...result, workingOutput: output }; }
+        else { result = null; failure = { code: 'image-service-failed', kind: 'invalid', dispatch: 'sent' }; }
+      }
+      if (!result) this.#releaseReview(arm);
+      const dispatch = failure?.dispatch ?? 'sent';
+      const receipt = { taskId: request.taskId, intentEpoch: request.intentEpoch, batchId: this.batchId, variantId: arm.id, ordinal: arm.ordinal, reservedMicros: request.maxCostMicrosPerCall, retainedMicros: dispatch === 'notSent' ? 0 : request.maxCostMicrosPerCall, dispatch, dispatchedAt: record.dispatchedAt, settledAt: Date.now() };
+      outcomes.push(result ? { kind: 'candidate', receipt, result } : { kind: 'failed', receipt, failure: failure! });
+    }
+    const result: GeneralImageImageVariantsResult = { version: VERSION, taskId: request.taskId, intentEpoch: request.intentEpoch, requestId: request.requestId, batchId: this.batchId, selection: SELECTION, outcomes, reviewHolds: this.#arms.flatMap(arm => arm.output && arm.reviewHeld ? [{ variantId: arm.id, outputId: arm.output.outputId, candidatePixelDigest: arm.output.candidatePixelDigest, ceilingMicros: request.reviewCeilingMicros }] : []), selectorHoldMicros: this.#selectorHeld ? request.selectorCeilingMicros : 0 };
+    if (Buffer.byteLength(JSON.stringify(result), 'utf8') > GENERAL_IMAGE_MAX_WIRE_BYTES) throw new Error('Variants response exceeds its bound.');
+    return result;
+  }
+  #receipt(raw: unknown): GeneralImageModelReceipt | null {
+    const receipt = parseGeneralImageModelReceipt(raw), policy = this.policy;
+    return receipt && receipt.taskId === this.request.taskId && receipt.intentEpoch === this.request.intentEpoch && receipt.policyId === policy.policyId && receipt.route === 'expert-critic' && receipt.model === policy['expert-critic'].model && receipt.reservedMicros <= this.request.selectorCeilingMicros && (receipt.usage !== null || receipt.reservedMicros === this.request.selectorCeilingMicros) && (!receipt.usage || receipt.usage.inputTokens <= policy.maxInputTokens && receipt.usage.outputTokens <= policy.maxOutputTokens && receipt.usage.estimatedCostMicros <= this.request.selectorCeilingMicros) ? receipt : null;
+  }
+  async select(request: GeneralImageImageVariantsSelectRequest, backend: GeneralImageImageVariantSelectionBackend, acquireModel: (signal: AbortSignal) => Promise<() => void>, verifyCurrent: () => Promise<boolean>, signal: AbortSignal, deadlineAt: number): Promise<GeneralImageImageVariantsSelectResult | null> {
+    if (!this.matches(request.taskId, request.intentEpoch, request.batchId) || this.#finished || this.#selected || !this.current()) return null;
+    const eligible: { arm: Arm; pixels: GeneralImagePixels; current: () => boolean; scope: Awaited<ReturnType<WorkingInputRegistry['variantEligibility']>> }[] = [];
+    for (const arm of this.#arms) {
+      if (!arm.output) continue;
+      const submitted = request.candidates.find(candidate => candidate.variantId === arm.id);
+      const authoritative = await this.registry.variantEligibility(arm.output, null, signal);
+      if (!this.current()) return null;
+      if (authoritative) {
+        if (!submitted || countGeneralImageChangedPixels(this.request.source, submitted.pixels) === 0) return null;
+        const eligibility = await this.registry.variantEligibility(arm.output, submitted.pixels, signal);
+        if (!eligibility || !this.current() || !authoritative.current()) return null;
+        eligible.push({ arm, pixels: submitted.pixels, current: eligibility.current, scope: eligibility });
+      }
+    }
+    if (request.candidates.some(candidate => !this.#arms.some(arm => arm.id === candidate.variantId && arm.output))) return null;
+    const current = () => this.current() && !this.#finished && eligible.every(candidate => candidate.current());
+    if (!await verifyCurrent() || !current()) return null;
+    for(const arm of this.#arms)if(arm.output&&arm.reviewHeld&&this.registry.variantReviewRedundant(arm.output))this.#releaseReview(arm);
+    if(this.#arms.some(arm=>arm.output&&arm.reviewHeld))return null;
+    this.#selected = true;
+    const result = (outcome: GeneralImageImageVariantsSelectResult['outcome'], selectedVariantId: string | null, receipt: GeneralImageModelReceipt | null): GeneralImageImageVariantsSelectResult => ({ version: VERSION, taskId: request.taskId, intentEpoch: request.intentEpoch, batchId: this.batchId, outcome, selectedVariantId, receipt });
+    if (eligible.length < 2) { this.#releaseSelector(); return result(eligible.length ? 'single-eligible' : 'none-eligible', eligible[0]?.arm.id ?? null, null); }
+    if (!this.#selectorHeld) return null;
+    for (let index = eligible.length - 1; index > 0; index--) { const other = randomInt(index + 1); [eligible[index], eligible[other]] = [eligible[other]!, eligible[index]!]; }
+    const aliases = new Map<string, typeof eligible[number]>();
+    const source = await createGeneralImagePreview(this.request.source, 'original', 'source');
+    if (!current()) return null;
+    const candidates: GeneralImageImageVariantSelectionRequest['candidates'][number][] = [];
+    for (const candidate of eligible) {
+      const alias = id('choice'); aliases.set(alias, candidate);
+      const preview = await createGeneralImagePreview(candidate.pixels, alias, 'candidate');
+      if (!current()) return null;
+      candidates.push({ alias, preview, coverage: candidate.scope!.coverage, detailAvailability: candidate.scope!.detailAvailability });
+    }
+    const scope = eligible[0]!.scope!.scope;
+    const unsigned: Omit<GeneralImageImageVariantSelectionRequest, 'requestDigest'> = { version: VERSION, taskId: request.taskId, intentEpoch: request.intentEpoch, batchId: this.batchId, selectionId: id('selection'), routingPolicyId: this.policy.policyId, goal: scope.goal, userDirections: scope.userDirections, requirements: scope.requirements.map(({ id, text }) => ({ id, text })), source, candidates, maxModelCostMicros: this.request.selectorCeilingMicros };
+    const selection: GeneralImageImageVariantSelectionRequest = Object.freeze({ ...unsigned, requestDigest: digestImageVariantSelectionRequest(unsigned) });
+    let release: (() => void) | null = null;
+    try {
+      release = await acquireModel(signal);
+      if (!await verifyCurrent() || !current()) return null;
+      this.#releaseSelector(); this.budget.calls++; this.budget.modelCost += this.request.selectorCeilingMicros;
+      const answer = readExactDataRecord(await backend.selectImageVariant(selection, signal, deadlineAt),{required:['batchId','selectionId','requestDigest','choice','receipt']});
+      if (!await verifyCurrent() || !current()) return null;
+      const observed=observedGeneralImageModelCost(answer?.receipt,{taskId:this.request.taskId,intentEpoch:this.request.intentEpoch,routing:{route:'expert-critic',reason:'generative-review'}},this.policy,this.request.selectorCeilingMicros);
+      if(observed>this.request.selectorCeilingMicros){this.budget.modelCost+=observed-this.request.selectorCeilingMicros;this.budget.imageBlocked=true;this.finish();return result('uncertain',null,null);}
+      const receipt = this.#receipt(answer?.receipt);
+      if (!answer || !receipt || answer.batchId !== selection.batchId || answer.selectionId !== selection.selectionId || answer.requestDigest !== selection.requestDigest) return result('uncertain', null, null);
+      this.budget.modelCost -= this.request.selectorCeilingMicros - receipt.reservedMicros;
+      const choice=validateImageVariantSelectionChoice(answer.choice,selection);
+      if (!choice) return result('invalid-choice', null, receipt);
+      if (choice.selectedAlias === null) return result('declined', null, receipt);
+      const chosen = aliases.get(choice.selectedAlias);
+      return chosen && current() ? result('selected', chosen.arm.id, receipt) : result('invalid-choice', null, receipt);
+    } catch (error) {
+      const rawReceipt=error instanceof GeneralImageModelTurnError?error.receipt:null;
+      const observed=observedGeneralImageModelCost(rawReceipt,{taskId:this.request.taskId,intentEpoch:this.request.intentEpoch,routing:{route:'expert-critic',reason:'generative-review'}},this.policy,this.request.selectorCeilingMicros);
+      if(observed>this.request.selectorCeilingMicros){this.budget.modelCost+=observed-this.request.selectorCeilingMicros;this.budget.imageBlocked=true;this.finish();}
+      const receipt = this.#receipt(rawReceipt);
+      if (receipt) this.budget.modelCost -= this.request.selectorCeilingMicros - receipt.reservedMicros;
+      return result('uncertain', null, receipt);
+    } finally { release?.(); }
+  }
+}
