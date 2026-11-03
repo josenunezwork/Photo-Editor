@@ -10,6 +10,7 @@ import { GeneralImageDockerRunner } from './generalImageWorker/dockerRunner';
 import { createGeneralImageLauncherBackend, generalImageLauncherBackendConfiguration } from './generalImageWorker/launcherBackend';
 import { generalImageLauncherCredentials, generalImageLauncherCredentialSource } from './generalImageWorker/launcherCredentials';
 import { createGeneralImageWorkerService } from './generalImageWorker/service';
+import { INTERMEDIATE_STAGE_BYTES_SERVICE_MAX } from './generalImageWorker/intermediateResourceBudget';
 import { Sam2Runner } from './generalImageWorker/sam2Runner';
 import { Sam31Runner } from './generalImageWorker/sam31Runner';
 
@@ -21,6 +22,9 @@ function stringArgument(name: string): string | null {
   const index = process.argv.indexOf(name); if (index < 0) return null;
   const value = process.argv[index + 1]; if (!value || value.startsWith('-')) throw new Error('Invalid ' + name + ' value.'); return value;
 }
+const intermediateStageBytesArgument = stringArgument('--intermediate-stage-bytes');
+const intermediateStageBytes = intermediateStageBytesArgument === null ? undefined : Number(intermediateStageBytesArgument);
+if (intermediateStageBytes !== undefined && (!Number.isSafeInteger(intermediateStageBytes) || intermediateStageBytes < 1 || intermediateStageBytes > INTERMEDIATE_STAGE_BYTES_SERVICE_MAX)) throw new Error('Invalid --intermediate-stage-bytes value.');
 const port = numberArgument('--port', 48732);
 if (port !== 48732) throw new Error('The General Image worker uses fixed port 48732.');
 const dockerSocket = stringArgument('--docker-socket') ?? '/var/run/docker.sock';
@@ -50,7 +54,7 @@ const collectionJournal = await openCollectionJournal(join(homedir(), 'Library',
   process.stderr.write('Collection journal is unavailable; image collections are disabled.\n');
   return undefined;
 });
-const service = createGeneralImageWorkerService({ backend, runner, sam2, sam31, port, origin, workerId, cohortJournal, collectionJournal });
+const service = createGeneralImageWorkerService({ backend, runner, sam2, sam31, port, origin, workerId, cohortJournal, collectionJournal, ...(intermediateStageBytes === undefined ? {} : { intermediateStageBytes }) });
 async function closeWorkerResources(): Promise<void> {
   // Service settlement drains journal producers even on failure; only then may journal leases be released.
   const serviceResults = await Promise.allSettled([Promise.resolve().then(() => service.close())]);
