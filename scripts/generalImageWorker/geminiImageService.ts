@@ -1,3 +1,4 @@
+import { createGeminiFrameMapping, prepareGeminiFullFrame, prepareGeminiFullFrameMask, restoreGeminiFullFrame, geminiFrameMappingMeasurements } from './geminiFrameMapping';
 import { prepareGeminiOriginalDetail, geminiOriginalDetailParts, type GeminiOriginalDetailContext, type PreparedGeminiOriginalDetail } from './geminiImageContext';
 import { GENERAL_IMAGE_RESPONSE_DIAGNOSTIC_REVISION, type GeneralImageImageResponseDiagnostic } from '@/lib/automation/generalImage/errors';
 import { ImageServiceFailure, imageFailureForStatus } from './imageServiceFailure';
@@ -15,6 +16,8 @@ const REVIEWED_MODEL = 'gemini-nano-banana-2.1';
 export const GEMINI_IMAGE_EXECUTION_REVISION = 'gemini-image-jpeg-v2';
 export const GEMINI_IMAGE_ORIGINAL_DETAIL_EXECUTION_REVISION = 'gemini-image-jpeg-original-detail-v1';
 export const GEMINI_IMAGE_2K_EXECUTION_REVISION = 'gemini-image-jpeg-2k-v1';
+export const GEMINI_IMAGE_FULL_FRAME_EXECUTION_REVISION = 'gemini-image-jpeg-full-frame-v1';
+export const GEMINI_IMAGE_FULL_FRAME_2K_EXECUTION_REVISION = 'gemini-image-jpeg-full-frame-2k-v1';
 // Google documents 131,072 input and 32,768 output tokens; pricing those at $1.50 and $30 per million,
 // plus 32,768 separately billed thought tokens at $7.50 per million and one 2K image at $0.0504,
 // remains below $1.50. See the model and pricing pages:
@@ -84,6 +87,13 @@ function canvasFor(width: number, height: number, imageSize: '1K' | '2K'): Canva
   candidates.sort((a, b) => Math.abs(Math.log(a.width / a.height / (width / height))) - Math.abs(Math.log(b.width / b.height / (width / height))) || a.width * a.height - b.width * b.height);
   return candidates[0] ?? null;
 }
+// Exact Nano Banana 2.1 sizes: https://aistudio.google.com/docs/image-generation#aspect-ratios-and-image-size
+function fullFrameCanvasFor(width: number, height: number, imageSize: '1K' | '2K'): Canvas | null {
+  const canvases = imageSize === '2K' ? [{ ratio: '3:2', width: 2528, height: 1696 }] : CANVASES;
+  const candidates = canvases.filter(canvas => createGeminiFrameMapping(width, height, canvas.width, canvas.height) !== null);
+  candidates.sort((a, b) => Math.abs(Math.log(a.width / a.height / (width / height))) - Math.abs(Math.log(b.width / b.height / (width / height))) || a.width * a.height - b.width * b.height);
+  return candidates[0] ?? null;
+}
 function pad(source: Uint8Array, width: number, height: number, canvas: Canvas, x: number, y: number): Uint8Array {
   const output = new Uint8Array(canvas.width * canvas.height * 4);
   for (let row = 0; row < height; row++) output.set(source.subarray(row * width * 4, (row + 1) * width * 4), ((row + y) * canvas.width + x) * 4);
@@ -139,6 +149,10 @@ function imageBytes(payload: unknown, model: string, canvas: Canvas): Uint8Array
 export function createGeminiImageService(options: GeminiImageServiceOptions): GeminiImageService {
   return createGeminiImageServiceInternal(options);
 }
+/** Research-only full-frame mapping; no ordinary worker configuration selects this factory. */
+export function createExperimentalGeminiFullFrameImageService(options: GeminiImageServiceOptions): GeminiImageService {
+  return createGeminiImageServiceInternal(options, undefined, true);
+}
 export interface ExperimentalGeminiOriginalDetailImageServiceOptions extends GeminiImageServiceOptions { readonly imageSize?: '1K'; readonly originalDetail: GeminiOriginalDetailContext }
 /** Explicit experiment opt-in shares one reviewed ORIGINAL detail through the existing transport. */
 export function createExperimentalGeminiOriginalDetailImageService(options: ExperimentalGeminiOriginalDetailImageServiceOptions): GeminiImageService {
@@ -148,10 +162,10 @@ export function createExperimentalGeminiOriginalDetailImageService(options: Expe
   catch { throw new ImageServiceFailure('input', 'notSent', 'Gemini original detail context is not admitted.'); }
   return createGeminiImageServiceInternal({ apiKey: options.apiKey, imageSize: '1K', maxCostMicrosPerCall: options.maxCostMicrosPerCall, fetcher: options.fetcher }, detail);
 }
-function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, originalDetail?: PreparedGeminiOriginalDetail): GeminiImageService {
+function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, originalDetail?: PreparedGeminiOriginalDetail, fullFrame = false): GeminiImageService {
   const imageSize = options.imageSize ?? '1K';
   if (imageSize !== '1K' && imageSize !== '2K') throw new Error('Gemini image size is not admitted.');
-  const executionRevision = originalDetail ? GEMINI_IMAGE_ORIGINAL_DETAIL_EXECUTION_REVISION : imageSize === '2K' ? GEMINI_IMAGE_2K_EXECUTION_REVISION : GEMINI_IMAGE_EXECUTION_REVISION;
+  const executionRevision = fullFrame ? (imageSize === '2K' ? GEMINI_IMAGE_FULL_FRAME_2K_EXECUTION_REVISION : GEMINI_IMAGE_FULL_FRAME_EXECUTION_REVISION) : originalDetail ? GEMINI_IMAGE_ORIGINAL_DETAIL_EXECUTION_REVISION : imageSize === '2K' ? GEMINI_IMAGE_2K_EXECUTION_REVISION : GEMINI_IMAGE_EXECUTION_REVISION;
   const key = options.apiKey.trim();
   const cap = options.maxCostMicrosPerCall;
   if (!key || !Number.isSafeInteger(cap) || cap < GEMINI_IMAGE_MIN_RESERVATION_MICROS || cap > 100_000_000) throw new Error('Gemini image service configuration is unavailable.');
@@ -216,15 +230,17 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, or
     async imageEdit(request: GeneralImageServiceRequest, signal: AbortSignal): Promise<GeneralImageServiceResult> {
       abortIfNeeded(signal);
       if (!Number.isSafeInteger(request.maxCostMicros) || request.maxCostMicros < cap || typeof request.prompt !== 'string' || !request.prompt.trim() || request.prompt.length > GENERAL_IMAGE_LIMITS.maxGoalCharacters) throw new ImageServiceFailure('input', 'notSent', 'Gemini image request is not admitted.');
-      if (originalDetail && (!request.imageService || request.imageService.provider !== 'gemini' || request.imageService.model !== REVIEWED_MODEL || request.imageService.executionRevision !== executionRevision || request.imageService.maxCostMicrosPerCall !== cap)) throw new ImageServiceFailure('input', 'notSent', 'Gemini original detail execution identity is not admitted.');
+      if ((originalDetail || fullFrame) && (!request.imageService || request.imageService.provider !== 'gemini' || request.imageService.model !== REVIEWED_MODEL || request.imageService.executionRevision !== executionRevision || request.imageService.maxCostMicrosPerCall !== cap)) throw new ImageServiceFailure('input', 'notSent', fullFrame ? 'Gemini full-frame execution identity is not admitted.' : 'Gemini original detail execution identity is not admitted.');
       const source = decodeGeneralImagePixels(request.source);
       const mask = request.mask === null ? null : decodeGeneralImagePixels(request.mask);
       const { width, height } = request.source;
-      const canvas = canvasFor(width, height, imageSize);
+      const canvas = fullFrame ? fullFrameCanvasFor(width, height, imageSize) : canvasFor(width, height, imageSize);
       if (!source || !canvas || request.mask !== null && (!mask || request.mask.width !== width || request.mask.height !== height)) throw new ImageServiceFailure('input', 'notSent', 'Gemini image dimensions are unsupported.');
-      const binding = originalDetail ? { taskId: request.taskId, intentEpoch: request.intentEpoch, prompt: request.prompt, maxCostMicros: request.maxCostMicros, width, height, rgbaBase64: request.source.rgbaBase64, maskWidth: request.mask?.width ?? null, maskHeight: request.mask?.height ?? null, maskRgbaBase64: request.mask?.rgbaBase64 ?? null } : null;
+      const mapping = fullFrame ? createGeminiFrameMapping(width, height, canvas.width, canvas.height) : null;
+      if (fullFrame && !mapping) throw new ImageServiceFailure('input', 'notSent', 'Gemini full-frame mapping is not admitted.');
+      const binding = originalDetail || fullFrame ? { taskId: request.taskId, intentEpoch: request.intentEpoch, prompt: request.prompt, maxCostMicros: request.maxCostMicros, width, height, rgbaBase64: request.source.rgbaBase64, maskWidth: request.mask?.width ?? null, maskHeight: request.mask?.height ?? null, maskRgbaBase64: request.mask?.rgbaBase64 ?? null } : null;
       const stillBound = () => !binding || request.imageService?.provider === 'gemini' && request.imageService.model === REVIEWED_MODEL && request.imageService.executionRevision === executionRevision && request.imageService.maxCostMicrosPerCall === cap && request.taskId === binding.taskId && request.intentEpoch === binding.intentEpoch && request.prompt === binding.prompt && request.maxCostMicros === binding.maxCostMicros && request.source.width === binding.width && request.source.height === binding.height && request.source.rgbaBase64 === binding.rgbaBase64 && (request.mask?.width ?? null) === binding.maskWidth && (request.mask?.height ?? null) === binding.maskHeight && (request.mask?.rgbaBase64 ?? null) === binding.maskRgbaBase64;
-      const x = Math.floor((canvas.width - width) / 2), y = Math.floor((canvas.height - height) / 2);
+      const x = mapping ? 0 : Math.floor((canvas.width - width) / 2), y = mapping ? 0 : Math.floor((canvas.height - height) / 2);
       let detailParts: ReturnType<typeof geminiOriginalDetailParts> = [];
       if (originalDetail) {
         try { detailParts = geminiOriginalDetailParts(originalDetail, request.source, source, mask, request.taskId, request.intentEpoch, x, y); }
@@ -233,13 +249,15 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, or
       let model: string;
       try { ({ model } = await status(signal)); }
       catch { throw new ImageServiceFailure('model-unavailable', 'notSent'); }
-      if (!stillBound()) throw new ImageServiceFailure('input', 'notSent', 'Gemini original detail target binding changed.');
-      const sourceImage = Buffer.from(encodeRgba8Png({ width: canvas.width, height: canvas.height, data: pad(source, width, height, canvas, x, y) })).toString('base64');
+      if (!stillBound()) throw new ImageServiceFailure('input', 'notSent', fullFrame ? 'Gemini full-frame target binding changed.' : 'Gemini original detail target binding changed.');
+      const sourceImage = Buffer.from(encodeRgba8Png({ width: canvas.width, height: canvas.height, data: mapping ? prepareGeminiFullFrame(source, mapping) : pad(source, width, height, canvas, x, y) })).toString('base64');
       const input: { type: string; text?: string; mime_type?: string; data?: string }[] = [
-        { type: 'text', text: `Edit the first image as requested while preserving its exact alignment. The image is centered on a transparent padded canvas. ${request.prompt}` },
+        { type: 'text', text: mapping
+          ? `Edit the first image as requested while preserving its exact framing, object positions, scale and perspective. The entire first image is the edit target, with no padding to remove. It is a fixed full-frame rendering of the source, not a crop or reference. Do not reframe, zoom, crop, add borders or resize the returned image. Return exactly ${canvas.width} by ${canvas.height} pixels. ${request.prompt}`
+          : `Edit the first image as requested while preserving its exact alignment. The image is centered on a transparent padded canvas. ${request.prompt}` },
         { type: 'image', mime_type: 'image/png', data: sourceImage },
       ];
-      if (mask) input.push({ type: 'text', text: 'The following image is an edit mask: white marks editable areas and black marks protected areas. It is not an image to add to the result.' }, { type: 'image', mime_type: 'image/png', data: Buffer.from(encodeRgba8Png({ width: canvas.width, height: canvas.height, data: maskGuide(mask, width, height, canvas, x, y) })).toString('base64') });
+      if (mask) input.push({ type: 'text', text: 'The following image is an edit mask: white marks editable areas and black marks protected areas. It is not an image to add to the result.' }, { type: 'image', mime_type: 'image/png', data: Buffer.from(encodeRgba8Png({ width: canvas.width, height: canvas.height, data: mapping ? prepareGeminiFullFrameMask(mask, mapping) : maskGuide(mask, width, height, canvas, x, y) })).toString('base64') });
       input.push(...detailParts);
       abortIfNeeded(signal);
       let response: Response;
@@ -248,20 +266,21 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, or
       catch { throw new ImageServiceFailure('unknown', 'unknown'); }
       if (!response.ok) { await response.body?.cancel().catch(() => undefined); throw imageFailureForStatus(response.status); }
       const payload = await boundedJson(response, MAX_RESPONSE_BYTES, true, signal);
-      if (!stillBound()) throw new ImageServiceFailure('invalid', 'sent', 'Gemini original detail target binding changed.');
+      if (!stillBound()) throw new ImageServiceFailure('invalid', 'sent', fullFrame ? 'Gemini full-frame target binding changed.' : 'Gemini original detail target binding changed.');
       abortIfNeeded(signal);
       const bytes = imageBytes(payload, model, canvas);
       let decoded: Uint8Array;
       try { decoded = await decodeGeminiJpeg(bytes, canvas.width, canvas.height, signal, imageSize); }
       catch (error) { if (!signal.aborted && error instanceof GeminiJpegDecodeFailure) throw responseFailure('image-decode'); throw error; }
       abortIfNeeded(signal);
-      if (!stillBound()) throw new ImageServiceFailure('invalid', 'sent', 'Gemini original detail target binding changed.');
-      const pixels = encodeGeneralImagePixels(width, height, crop(decoded, source, mask, width, height, canvas, x, y));
+      if (!stillBound()) throw new ImageServiceFailure('invalid', 'sent', fullFrame ? 'Gemini full-frame target binding changed.' : 'Gemini original detail target binding changed.');
+      const pixels = encodeGeneralImagePixels(width, height, mapping ? restoreGeminiFullFrame(decoded, source, mask, mapping) : crop(decoded, source, mask, width, height, canvas, x, y));
       if (!pixels) throw new ImageServiceFailure('invalid', 'sent', 'Gemini returned invalid pixel data.');
-      // The decoder verifies the output frame matches the carrier; the fraction measures the source rectangle, not mask or alpha occupancy.
+      // Carrier coverage describes the input transport, never proof that the model preserves registration.
       const measurements = { sourceWidth: width, sourceHeight: height, carrierWidth: canvas.width, carrierHeight: canvas.height,
         carrierSourceX: x, carrierSourceY: y, carrierSourceAreaFraction: width * height / (canvas.width * canvas.height),
-        providerOutputWidth: canvas.width, providerOutputHeight: canvas.height, transportResampled: 0 };
+        providerOutputWidth: canvas.width, providerOutputHeight: canvas.height, transportResampled: 0,
+        ...(mapping ? geminiFrameMappingMeasurements(mapping) : {}) };
       return { pixels, summary: 'External image-edit candidate received.', measurements, chargedMicros: cap, costStatus: 'upper-bound' };
     },
   });
