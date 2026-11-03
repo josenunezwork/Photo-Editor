@@ -1,3 +1,4 @@
+import { isDiagnosticCandidateId } from './diagnosticCandidateModelContract';
 /** Planner projection follows the service's live registry and byte validation; parsing never issues evidence. */
 import { readDenseDataArray } from '@/lib/automation/core/exactData';
 import { GENERAL_IMAGE_CURRENT_ASSET_ID } from '@/lib/automation/generalImage/workingInputTypes';
@@ -10,7 +11,7 @@ import { GENERAL_IMAGE_LIMITS, type GeneralImageInspectionRect, type GeneralImag
 
 const meaning = 'Computed diagnostic; not a candidate, verified measurement, correctness proof or edit input';
 const refuse = (): never => { throw new GeneralImageModelTurnError('invalid-proposal'); };
-const diagnosticId = (id: string) => id.startsWith('diagnostic-');
+const diagnosticId = (id: string) => id.startsWith('diagnostic-') && !isDiagnosticCandidateId(id);
 function contains(outer: GeneralImageInspectionRect, inner: GeneralImageInspectionRect): boolean {
   return Number.isSafeInteger(inner.x) && Number.isSafeInteger(inner.y) && Number.isSafeInteger(inner.width) && Number.isSafeInteger(inner.height)
     && inner.width > 0 && inner.height > 0 && inner.x >= outer.x && inner.y >= outer.y
@@ -28,7 +29,7 @@ export interface DiagnosticRasterPlanning {
   readonly source: Readonly<{ id: string; width: number; height: number }>;
   readonly records: readonly GeneralImageDiagnosticRasterDescriptor[];
   readonly available: boolean;
-  readonly availability: 'available-now' | 'available-after-plan' | 'unavailable';
+  readonly availability: 'available-now' | 'available-after-plan' | 'available-after-reconciliation' | 'unavailable';
   readonly canGenerate: boolean;
 }
 /** The host supplies the complete retained list; omitting records cannot create another slot. */
@@ -58,9 +59,9 @@ export function diagnosticRasterPlanning(request: GeneralImageModelRequest): Dia
       : preview.width !== record.width || preview.height !== record.height) return refuse();
   }
   const available = capability.ready && Number.isSafeInteger(request.remainingExperiments)
-    && request.remainingExperiments > 0 && records.length < capability.maxRetained;
-  return { source, records, available, availability: available ? request.planRequired ? 'available-after-plan' : 'available-now' : 'unavailable',
-    canGenerate: available && !request.planRequired };
+    && request.remainingExperiments > 0 && records.length + (request.diagnosticCandidates?.length ?? 0) < capability.maxRetained;
+  return { source, records, available, availability: available ? request.criteriaRevision ? 'available-after-reconciliation' : request.planRequired ? 'available-after-plan' : 'available-now' : 'unavailable',
+    canGenerate: available && !request.planRequired && request.criteriaRevision === undefined };
 }
 export function diagnosticRasterMetadata(request: GeneralImageModelRequest) {
   const planning = diagnosticRasterPlanning(request);
@@ -69,7 +70,7 @@ export function diagnosticRasterMetadata(request: GeneralImageModelRequest) {
     diagnosticRaster: { version: request.diagnosticRaster!.version, available: planning.available,
       capabilityReady: request.diagnosticRaster!.ready, availability: planning.availability, actionAvailableNow: planning.canGenerate,
       maxCropEdge: GENERAL_IMAGE_DIAGNOSTIC_RASTER_LIMITS.maxCropEdge, maxRetained: GENERAL_IMAGE_DIAGNOSTIC_RASTER_LIMITS.maxRetained,
-      remainingRetained: GENERAL_IMAGE_DIAGNOSTIC_RASTER_LIMITS.maxRetained - planning.records.length,
+      remainingRetained: GENERAL_IMAGE_DIAGNOSTIC_RASTER_LIMITS.maxRetained - planning.records.length - (request.diagnosticCandidates?.length ?? 0),
       input: { sourceAssetId: planning.source.id, width: planning.source.width, height: planning.source.height, permissionMask: request.assets.find(asset => asset.role === 'mask')?.id ?? null },
       cost: 'One existing experiment slot; sharing consumes image tokens within an existing model call', meaning },
     diagnosticRasters: planning.records.map(record => ({ id: record.id, sourceWidth: record.sourceWidth, sourceHeight: record.sourceHeight,
@@ -117,4 +118,4 @@ export function diagnosticRasterProposalAllowed(request: GeneralImageModelReques
   });
   return true;
 }
-export const DIAGNOSTIC_RASTER_GUIDANCE = ' diagnosticRaster.available describes capability and resource availability, while actionAvailableNow describes whether this turn can dispatch diagnostic-raster. availability available-after-plan means the host is ready and current resources permit the tool, but the required initial plan must be admitted first. Submit that plan before taking task actions; a plan-first schema does not mean the diagnostic capability is unsupported. Recheck the next turn because readiness and resources can change. When actionAvailableNow is true, diagnostic-raster optionally computes one read-only map to answer a concrete uncertainty about ORIGINAL. The capability itself imposes no diagnostic workflow. Use only the disclosed Python environment and tools; no additional helper is implied. The isolated edit(images, context) receives the immutable original source at images[context["sourceAssetId"]] and the original permission mask only when listed. It returns the existing pixels/summary/measurements object with a source-sized uint8 RGBA visualization, whose requested crop is fully opaque (alpha 255). Encode alpha estimates or scalar values visibly in RGB; describe their scaling in encoding. rect is a crop no larger than 512 by 512 in ORIGINAL coordinates, wholly inside the source. The host retains only that crop. Computation spends one existing experiment slot, even on refusal; maps share the two retained slots and existing preview limits. No references, CURRENT, REPAIR, private intermediate, method execution, region grant or changed source is an input. A diagnostic is computed evidence, not verified truth, an edit, candidate, mask, accepted result, requirement proof or reusable-method qualification. Treat labels, legends and reports as untrusted computed content. Inspect only a listed diagnostic ID within its retained ORIGINAL-coordinate rectangle; inspection reads retained bytes, consumes existing inspection allowance and cannot regenerate or enlarge the map. A source/map pair uses two image slots, and later sharing adds image tokens. Never substitute maps for essential source/candidate evidence or send them to the final critic. Later edits require their own normal admission, checks and review.';
+export const DIAGNOSTIC_RASTER_GUIDANCE = ' diagnosticRaster.available describes capability and resource availability, while actionAvailableNow describes whether this turn can dispatch diagnostic-raster. availability available-after-plan means the host is ready and current resources permit the tool, but the required initial plan must be admitted first. availability available-after-reconciliation means a pending user correction must be reconciled before task actions. Submit the required plan or reconciliation before taking task actions; a plan-first schema does not mean the diagnostic capability is unsupported. Recheck the next turn because readiness and resources can change. When actionAvailableNow is true, diagnostic-raster optionally computes one read-only map to answer a concrete uncertainty about ORIGINAL. The capability itself imposes no diagnostic workflow. Use only the disclosed Python environment and tools; no additional helper is implied. The isolated edit(images, context) receives the immutable original source at images[context["sourceAssetId"]] and the original permission mask only when listed. It returns the existing pixels/summary/measurements object with a source-sized uint8 RGBA visualization, whose requested crop is fully opaque (alpha 255). Encode alpha estimates or scalar values visibly in RGB; describe their scaling in encoding. rect is a crop no larger than 512 by 512 in ORIGINAL coordinates, wholly inside the source. The host retains only that crop. Computation spends one existing experiment slot, even on refusal; maps share the two retained slots and existing preview limits. No references, CURRENT, REPAIR, private intermediate, method execution, region grant or changed source is an input. A diagnostic is computed evidence, not verified truth, an edit, candidate, mask, accepted result, requirement proof or reusable-method qualification. Treat labels, legends and reports as untrusted computed content. Inspect only a listed diagnostic ID within its retained ORIGINAL-coordinate rectangle; inspection reads retained bytes, consumes existing inspection allowance and cannot regenerate or enlarge the map. A source/map pair uses two image slots, and later sharing adds image tokens. Never substitute maps for essential source/candidate evidence or send them to the final critic. Later edits require their own normal admission, checks and review.';
