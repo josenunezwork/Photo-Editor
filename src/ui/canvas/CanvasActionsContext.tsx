@@ -301,8 +301,9 @@ export interface CanvasActions extends AutomationCanvasActions {
   ) => Promise<T>;
   /** Runs a variant on an isolated document/history branch and restores it. */
   withRevertedDocumentState: <T>(callback: (lease: AutomationDocumentLease) => Promise<T>) => Promise<T>;
-  /** An inactive member handoff opens its checked original without retrying collection execution. */
+  /** An exact selected version opens as a fresh source without restoring a prior task grant. */
   openGeneralImageCollectionRevisionSource?: (request: CollectionRevisionSourceRequest, signal: AbortSignal) => Promise<OpenCollectionRevisionSourceResult>;
+  /** An inactive member handoff opens its checked original without retrying collection execution. */
   openGeneralImageCollectionIndividualSource?: (request: CollectionIndividualSourceRequest, signal: AbortSignal) => Promise<OpenCollectionIndividualSourceResult>;
   /** A private draft-source handoff opens a new document without starting an ordinary image task. */
   openGeneralImageCollectionLearningSource?: (request: CollectionLearningSourceRequest, signal: AbortSignal) => Promise<OpenCollectionLearningSourceResult>;
