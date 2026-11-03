@@ -285,8 +285,10 @@ export class GeneralImageMethods {
       if (issued) { binding.qualification = issued; binding.entry.qualifications.push(issued); }
     }
     const qualified = !!binding.qualification && !!scopeDigest && matchesGeneralImageMethodQualification(binding.qualification, { methodContentDigest: trial.methodDigest, serviceContextDigest: trial.serviceContextDigest ?? null, scopeDigest, referenceWitnessDigest: generalImagePreparedReferenceDigest(trial.preparation) }, this.preparedReferenceCapability, this.supportSetCapability);
-    const settled: GeneralImageMethodTrial = { ...trial, outcome: satisfies && qualified ? 'tested-here' : 'failed-here', review: { basis, requirementIds: [...met] } };
+    // Missing qualification does not prove an execution failure or justify suppressing the same inputs.
+    const outcome = satisfies ? qualified ? 'tested-here' : 'unreviewed' : 'failed-here';
+    const settled: GeneralImageMethodTrial = { ...trial, outcome, review: { basis, requirementIds: [...met] } };
     binding.entry.trials[binding.index] = settled;
-    this.observe(binding.entry, settled, accepted ? 'accepted' : 'critic-rejected', basis === 'human' ? 'human' : learning?.reviewBasis ?? 'none', learning?.summary ?? null);
+    this.observe(binding.entry, settled, outcome === 'tested-here' ? 'accepted' : outcome === 'unreviewed' ? 'unreviewed' : 'critic-rejected', basis === 'human' ? 'human' : learning?.reviewBasis ?? 'none', learning?.summary ?? null);
   }
 }

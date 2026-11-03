@@ -29,6 +29,10 @@ function parseEntry(value: unknown, local: boolean): GeneralImageMethodLearningO
     || !['tested-here', 'failed-here', 'unreviewed'].includes(v.outcome as string)
     || !['accepted', 'hard-check-failed', 'critic-rejected', 'critic-uncertain', 'execution-failed', 'unreviewed'].includes(v.reason as string)
     || !['routine', 'expert', 'human', 'none'].includes(v.reviewBasis as string)) return null;
+  // A visual verdict and a settled trial are separate facts; advisory history cannot invent either.
+  if (v.outcome === 'tested-here' && v.reason !== 'accepted'
+    || v.outcome === 'unreviewed' && v.reason !== 'unreviewed' && v.reason !== 'critic-uncertain'
+    || v.outcome === 'failed-here' && (v.reason === 'unreviewed' || v.reason === 'critic-uncertain')) return null;
   const c = readExactDataRecord(v.conditions, { required: ['artifactKind', 'referenceCount', 'targetMode', 'protectedArea'] });
   if (!c || !['python', 'composition', 'image-service'].includes(c.artifactKind as string)
     || typeof c.referenceCount !== 'number' || !Number.isSafeInteger(c.referenceCount) || c.referenceCount < 0 || c.referenceCount > GENERAL_IMAGE_METHOD_LIMITS.referenceSlots
