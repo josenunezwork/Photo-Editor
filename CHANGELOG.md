@@ -15,6 +15,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 ## [Unreleased]
 
 ### Added
+- Source-only implementation: Collection Editions can repair an exact selected version through a fresh ordinary task, prepare a reviewed repair subset, and merge selected checked replacements into a complete new draft while preserving frozen editions. Explicit per-version delivery releases retained pixel space only after file verification; complete frozen-edition export has its own folder grant and checked delivery ledger. Runtime, browser, export and full 500-image qualification remain outstanding.
 - Source-only implementation: planners and critics can receive host-bound mask occupancy and omitted-support observations for live regions or exact retained outputs. These advisory measurements do not establish semantic completeness, require all permitted pixels to change, or expand edit permission.
 - Source-only implementation: an explicitly enabled image service can offer the immutable task original as optional reference evidence for eligible CURRENT/REPAIR edits, under exact image-recipient sharing and per-call binding. The default transport remains unchanged; reference pixels grant no additional edit permission.
 - Source-only implementation: optional diagnostics can compare the original with an exact registered output using matched original/output/map crops. Findings remain read-only, share existing diagnostic limits, and grant no edit, acceptance or method-proof authority; browser execution remains unverified.

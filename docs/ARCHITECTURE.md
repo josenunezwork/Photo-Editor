@@ -1994,3 +1994,43 @@ intent revisions bind critic verdicts and current requirement claims to admitted
 a delivery watermark preserves direct directions across critic and planner turns. Request telemetry
 is owned by the exact task and operation, so an old completion cannot clear newer activity.
 A bounded local journal and task summaries expose observed work without adding worker payload fields.
+
+
+### Exact collection versions and editions
+
+The on-demand collection surface connects `CollectionEditionPanel` and
+`useCollectionRevision` to UI-neutral edition contracts under
+`src/lib/automation/generalImage/collection/`. `collectionEditionPersistence` owns
+bounded inert Library records and lifecycle checks; `collectionEditionPixels`
+reserves shared storage for exact full-size replacement PNGs.
+`collectionRevisionSource` acquires retained, recorded delivered or explicitly
+reattached exact bytes with PNG and canonical-pixel checks. The canvas revision
+opener reuses checked native ownership; the runtime revision controller binds fresh
+ordinary Start and Keep witnesses. Ancestral metadata never attaches pixels or
+transfers old execution grants. History and reload restore no such authority.
+
+Individual repair can use a draft or frozen edition. Subset repair requires a
+frozen edition and stages all selected sources into the existing normal collection
+intake, retaining method, sharing, canary/Continue and aggregate allowance.
+`collectionRepairSubsetMerge` acquires every selected ready child result before
+atomic complete-edition replacement. Delivered child files remain eligible only
+through exact recorded-write acquisition; failures cannot silently shrink the
+selected result set. Immutable admission is distinct from fresh current-child
+access after Stop/resume. Persistence rechecks stable lifecycle, source mapping,
+result metadata and written intent in the same transaction. Changed versions clear
+review applicability; untouched slots and frozen editions remain preserved.
+
+Explicit per-artifact delivery checks one full-size version at a time and releases
+its retained pixels only after verified file readback. Complete edition delivery
+requires frozen membership and a separate folder grant, retains write intents and
+rechecks files plus both metadata records before claiming completion for that
+request. Unknown writes remain reconcilable without automatic overwrite. Review
+scope, full-size availability and file status are independent. Source bounds are
+500 slots, 32 editions and 502 writes, within existing metadata/pixel quotas and the
+shared staging window; complete 500-image execution has not been demonstrated.
+
+The ordinary task host imports collection ownership only during an explicit
+handoff, checking current source, collection and mount state before and after the
+await. This preserves source-level lazy residency; emitted bytes remain unmeasured.
+The exact source freeze and deferred compiler/runtime/browser/export/quality
+boundaries are recorded in the [collection revision receipt](../.codex/gia-collection-revisions.md#source-implementation-receipt).

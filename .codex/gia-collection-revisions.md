@@ -1,5 +1,14 @@
 # Exact Collection Revisions and Complete Immutable Editions
 
+## Source implementation and qualification boundary
+
+The complete source chain is integrated and source-cleared at
+`9cecb416c73f7825ee353ca730c888880a09c267`, based on published `e5d5d3aa3`.
+Independent whole-chain review and data/API source review found no remaining source
+blocker. This supersedes the earlier implementation-pending status at source level.
+Compiler, runtime, browser, actual export, a full 500-image execution and visual
+quality remain unqualified. The following accepted scope remains the contract.
+
 ## Accepted scope and completion boundary
 
 The owner requests general batch repair and complete multi-edition delivery. Root
@@ -156,3 +165,62 @@ this implementation scope under the current cadence. Source clearance is separat
 from deferred runtime verification and inspected image quality. Research V3
 manifests and repair queues motivate the general contract; they are not product
 receipts and are not imported as native acceptance evidence.
+
+
+## Source implementation receipt
+
+The frozen implementation connects `CollectionEditionPanel` and
+`useCollectionRevision` to exact artifact acquisition, the checked native opener,
+ordinary task Start/Keep, normal collection intake, checked replacement merge and
+explicit edition delivery. Edition records and links are inert Library metadata;
+opening history or restoring records starts no task and restores no execution or
+filesystem authority. `GeneralImageTaskHost` loads the collection controller only
+inside the explicit handoff, with currentness checks before and after the import.
+No emitted bundle placement or size measurement follows from that source routing.
+
+- Individual repair may start from a draft or frozen edition. Checked retained
+  bytes, an exact recorded delivered file or explicit exact PNG reattachment must
+  match both PNG and canonical pixel identity. Selected pixels become the fresh
+  ordinary task's ORIGINAL; ancestral pixels are not attached by provenance. Fresh
+  Start, sharing, allowance and explicit Keep remain required. Checked publication
+  binds the actual task/candidate/history/layer witness before a replacement is
+  retained. A Keep receipt establishes neither regional nor whole-image quality.
+- Repair batches require a frozen source edition. The complete selected subset is
+  acquired sequentially into ordinary collection intake; its existing method,
+  sharing, canary/Continue and aggregate allowance remain mandatory. Admission is
+  recorded once using actual issued identities. Uncertainty requires inspecting
+  that admission and never automatically repeats Start.
+- Explicitly selected ready child replacements merge once, atomically, into a
+  complete new draft. Every selected result must resolve exact full-size retained
+  or recorded written bytes; one acquisition failure aborts the merge instead of
+  silently dropping a selection. Untouched slots retain their selected artifacts;
+  changed slots clear prior review applicability. Historical child admission stays
+  immutable, while a separate fresh `currentChildFence` permits checked access
+  after Stop/resume with stable lifecycle identity and nondecreasing generation.
+  Same-transaction checks bind current result metadata and any written intent.
+- Full-size replacement retention reserves shared quota before storage. Explicit
+  per-version folder delivery works before edition freeze, verifies written PNG
+  bytes and canonical pixels, then releases that artifact's retained pixel space.
+  Later acquisition rechecks the exact recorded file; metadata cannot substitute
+  for unavailable pixels. Unused reservations have explicit recovery controls.
+- Complete export requires a frozen edition and a separate current folder grant.
+  One artifact is acquired and checked at a time; durable write intents precede
+  writes, with fresh readback of image files and both edition records. Previously
+  written entries are rechecked for this request. Uncertain writes require
+  reconciliation without automatic overwrite. Complete membership, unavailable
+  rows, quality status and delivery counts stay separate. Frozen editions and old
+  outcomes/charges remain unchanged; bounded draft compaction is allowed.
+
+The source bounds remain 500 slots, 32 editions, 502 write receipts, 4 MiB metadata
+per collection and 16 MiB device metadata, with shared 128 MiB pixels/reservations
+and a 12-item/12-megapixel staging window. These are admission/storage bounds, not
+a demonstrated 500-image completion, throughput or memory result. Sequential
+verified delivery is the implemented path for releasing retained replacement
+space; it does not promise that every source or full-size version stays cached.
+
+The exact source review used read-only source inspection. No tests, build, lint,
+typecheck/compiler, browser, product/runtime imports, provider/native calls, actual
+file export or full 500-image workflow ran for this receipt. Research image
+experiments, the separate 72-file edition and routing comparisons are not native
+feature receipts, and neither source clearance nor file equality grants visual
+acceptance. Main publication and deferred executable qualification remain distinct.

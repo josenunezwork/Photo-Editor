@@ -1407,3 +1407,32 @@ This is a source-reviewed metadata change. No tests, builds, lint, typecheck, br
 flow or provider calls ran for this slice, and no request-size, token, cost, timing
 or quality improvement is established. Collection revision integration remains
 separate pending work under its accepted scope.
+
+
+### Exact collection revisions and complete edition source integration
+
+The complete collection revision chain is source-cleared at
+`9cecb416c73f7825ee353ca730c888880a09c267`, based on published `e5d5d3aa3`.
+This supersedes the earlier implementation-pending status at source level. The
+[implementation receipt](.codex/gia-collection-revisions.md#source-implementation-receipt)
+records exact selected-version repair with fresh ordinary Start/Keep, reviewed
+subset admission through the existing collection method/canary/aggregate allowance,
+checked replacements, complete new drafts and separately granted frozen-edition
+export. Individual repair may use a draft; repair subsets and complete export
+require a frozen edition. Frozen editions and historical outcomes/charges persist.
+
+Selected ready child results are acquired all-or-none, including checked delivered
+files after spool release. A fresh current-child lifecycle fence permits checked
+merge after Stop/resume without rewriting historical admission. Same-transaction
+checks preserve complete untouched membership and exact result/write identity.
+Explicit sequential per-version delivery frees retained pixels after readback;
+shared quotas and bounded draft compaction remain in force. The ordinary host
+loads collection ownership through an explicit dynamic handoff with currentness
+checks, preserving the lazy source boundary.
+
+Whole-chain and data/API source review found no remaining source blocker. No code
+tests, builds, lint, typecheck/compiler, browser, provider/native execution, actual
+export or full 500-image workflow ran for this receipt. Source limits are not
+execution/performance proof, and Keep, delivery and image quality remain separate.
+The research 72-file edition and paid image experiments do not qualify this native
+feature. Publication remains separate from deferred executable qualification.
