@@ -1,3 +1,6 @@
+import { GENERAL_IMAGE_DIAGNOSTIC_RASTER_SCHEMA } from './diagnosticRasterTypes';
+import { parseGeneralImageDiagnosticRasterRequest, parseGeneralImageDiagnosticRasterResult, digestGeneralImageDiagnosticRaster } from './diagnosticRasterProtocol';
+import { digestGeneralImagePixels } from './pixelDigest';
 import { GENERAL_IMAGE_COMPOSITE_OUTPUT_SCHEMA } from './compositeOutputTypes';
 import { createGeneralImageIntermediateTaskClient } from './intermediateTaskClient';
 import { GENERAL_IMAGE_INTERMEDIATE_TASK_SCHEMA } from './intermediateTaskTypes';
@@ -94,9 +97,12 @@ export function createGeneralImageWorkerClient(pairingUri: string): GeneralImage
         const value = await request(path, null, signal);
         if (isExactDataRecord(value) && (value.version === 'general-image-v1' || value.version === 'general-image-v2' || value.version === 'general-image-v3' || value.version === 'general-image-v4' || value.version === 'general-image-v5' || value.version === 'general-image-v6' || value.version === 'general-image-v7' || value.version === 'general-image-v8' || value.version === 'general-image-v9' || value.version === 'general-image-v10' || value.version === 'general-image-v11' || value.version === 'general-image-v12')) throw new GeneralImageWorkerUpdateRequiredError();
         const parsed = parseGeneralImageWorkerStatus(value);
-        if (!parsed && isExactDataRecord(value) && ['compositeOutput', 'intermediateTask', 'workingInput', 'methodSupportSet', 'generativeReview', 'nativeAdjustmentStep', 'repairInput', 'qualityEvidence', 'continuationReview', 'localRepairInput', 'currentRegionInput'].some(key => Object.hasOwn(value, key))) throw new GeneralImageWorkerUpdateRequiredError();
+        if (!parsed && isExactDataRecord(value) && ['diagnosticRaster', 'compositeOutput', 'intermediateTask', 'workingInput', 'methodSupportSet', 'generativeReview', 'nativeAdjustmentStep', 'repairInput', 'qualityEvidence', 'continuationReview', 'localRepairInput', 'currentRegionInput'].some(key => Object.hasOwn(value, key))) throw new GeneralImageWorkerUpdateRequiredError();
         return admitted(parsed);
       };
+      const diagnostic = await readStatus(`status?features=${GENERAL_IMAGE_REPAIR_INPUT_SCHEMA},${GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA},${GENERAL_IMAGE_CONTINUATION_REVIEW_SCHEMA},${GENERAL_IMAGE_LOCAL_REPAIR_INPUT_SCHEMA},${GENERAL_IMAGE_CURRENT_REGION_INPUT_SCHEMA},${GENERAL_IMAGE_INTERMEDIATE_TASK_SCHEMA},${GENERAL_IMAGE_COMPOSITE_OUTPUT_SCHEMA},${GENERAL_IMAGE_DIAGNOSTIC_RASTER_SCHEMA}`);
+      if (Object.hasOwn(diagnostic, 'diagnosticRaster')) return diagnostic;
+      signal.throwIfAborted();
       const composite = await readStatus(`status?features=${GENERAL_IMAGE_REPAIR_INPUT_SCHEMA},${GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA},${GENERAL_IMAGE_CONTINUATION_REVIEW_SCHEMA},${GENERAL_IMAGE_LOCAL_REPAIR_INPUT_SCHEMA},${GENERAL_IMAGE_CURRENT_REGION_INPUT_SCHEMA},${GENERAL_IMAGE_INTERMEDIATE_TASK_SCHEMA},${GENERAL_IMAGE_COMPOSITE_OUTPUT_SCHEMA}`);
       if (Object.hasOwn(composite, 'compositeOutput')) return composite;
       signal.throwIfAborted();
@@ -135,6 +141,25 @@ export function createGeneralImageWorkerClient(pairingUri: string): GeneralImage
         const visualIds = sent.requirements.filter(item => !item.proof || item.proof.kind === 'visual').map(item => item.id).sort();
         const covered = [...review.metRequirementIds, ...review.unmetRequirementIds].sort();
         if (sent.repairReviewVersion !== GENERAL_IMAGE_REPAIR_INPUT_SCHEMA || !sent.workingReview || review.outputId !== sent.workingReview.outputId || review.scopeDigest !== sent.workingReview.scopeDigest || review.taskId !== sent.taskId || review.intentEpoch !== sent.intentEpoch || JSON.stringify(visualIds) !== JSON.stringify(covered)) throw new GeneralImageModelTurnError('invalid-model-receipt');
+      }
+      return result;
+    },
+    async diagnosticRaster(input, signal) {
+      const sent = admitted(parseGeneralImageDiagnosticRasterRequest(input));
+      signal.throwIfAborted();
+      const source = sent.assets[0]!;
+      const sourceDigest = await digestGeneralImagePixels(source);
+      const permissionDigest = sent.assets[1] ? await digestGeneralImagePixels(sent.assets[1]) : null;
+      signal.throwIfAborted();
+      if (sourceDigest !== sent.sourceDigest) throw new Error('The diagnostic source binding is invalid.');
+      const result = admitted(parseGeneralImageDiagnosticRasterResult(await request('diagnostic-raster', sent, signal)));
+      signal.throwIfAborted();
+      if (result.kind === 'diagnostic-raster') {
+        const record = result.record;
+        if (record.taskId !== sent.taskId || record.intentEpoch !== sent.intentEpoch || record.sourceDigest !== sourceDigest || record.permissionDigest !== permissionDigest || record.sourceWidth !== source.width || record.sourceHeight !== source.height
+          || record.rect.x !== sent.rect.x || record.rect.y !== sent.rect.y || record.rect.width !== sent.rect.width || record.rect.height !== sent.rect.height || record.label !== sent.label || record.encoding !== sent.encoding
+          || await digestGeneralImageDiagnosticRaster(record) !== record.rasterDigest) throw new Error('The image worker substituted the diagnostic raster.');
+        signal.throwIfAborted();
       }
       return result;
     },
