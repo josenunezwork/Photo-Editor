@@ -5,6 +5,7 @@ export const IMAGE_COLLECTION_STORES = Object.freeze({ headers: 'imageCollection
 export const IMAGE_COLLECTION_STORE_NAMES = Object.freeze(Object.values(IMAGE_COLLECTION_STORES));
 export const IMAGE_COLLECTION_METADATA_LIMIT_BYTES = 4 * 1024 * 1024;
 export const IMAGE_COLLECTION_DEVICE_METADATA_LIMIT_BYTES = 16 * 1024 * 1024;
+export const IMAGE_COLLECTION_EDITION_PIXEL_TAG = 'collection-edition-pixels-v1' as const;
 export const IMAGE_COLLECTION_ERASE_ID = 'lifecycle';
 export const IMAGE_COLLECTION_REFERENCE_STORAGE_TAG = 'general-image-collection-reference-storage-v1' as const;
 export const IMAGE_COLLECTION_REFERENCE_SPOOL_TAG = 'general-image-collection-reference-spool-v1' as const;
@@ -81,6 +82,10 @@ export function imageCollectionUsage(rows: ImageCollectionRows): { committedByte
     } else if (kind === 'sources') {
       if (value.handle !== null && !isOpaqueImageCollectionHandle(value.handle)) throw new Error('Only opaque native filesystem handles may leave metadata accounting.');
       const { handle: _handle, ...rest } = value; metadata = rest;
+      if (isRecord(value.data) && value.data.tag === IMAGE_COLLECTION_EDITION_PIXEL_TAG) {
+        if (!Number.isSafeInteger(value.data.reservedBytes) || (value.data.reservedBytes as number) < 0) throw new Error('Invalid edition pixel reservation.');
+        reservedBytes += value.data.reservedBytes as number;
+      }
     }
     if (kind === 'items') {
       if (!isRecord(value.data) || typeof value.data.active !== 'boolean' || !Number.isSafeInteger(value.data.reservedBytes) || (value.data.reservedBytes as number) < 0) throw new Error('Invalid collection item accounting.');

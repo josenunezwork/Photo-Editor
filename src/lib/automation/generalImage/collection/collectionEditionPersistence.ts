@@ -6,7 +6,8 @@ import { runImageCollectionTransaction } from '@/lib/library/libraryDb';
 import type { ImageCollectionTransaction } from '@/lib/library/imageCollectionTransactions';
 import { collectionSourceKey, collectionForgetKey, IMAGE_COLLECTION_ERASE_ID, imageCollectionUsage,
   isOpaqueImageCollectionHandle, type ImageCollectionRows } from '@/lib/library/imageCollectionSchema';
-import { collectionEpoch, collectionRowsFor, readStoredCollectionHeader, sameCollectionFence, validCollectionFence } from './collectionStoredRecords';
+import { collectionEpoch, collectionRowsFor, readStoredCollectionHeader, readStoredCollectionItems, readCollectionSpool, sameCollectionFence, validCollectionFence } from './collectionStoredRecords';
+import { digestGeneralImageCollectionResultIdentity } from './collectionProtocol';
 import { collectionId, COLLECTION_JSON_BUDGET } from './collectionGuards';
 import { collectionEditionSidecarText, parseCollectionEdition, parseCollectionEditionWrite, parseCollectionEditionTaskLink, parseCollectionEditionSubsetLink,
   sameCollectionArtifactIdentity, verifyCollectionEdition } from './collectionEditionProtocol';
@@ -14,6 +15,19 @@ import { COLLECTION_EDITION_LIMITS, type CollectionEdition, type CollectionEditi
   type CollectionEditionDestination, type CollectionEditionTaskLink, type CollectionEditionSubsetLink } from './collectionEditionTypes';
 import type { GeneralImageCollectionFence } from './collectionStoreTypes';
 
+const accessFences = new WeakMap<CollectionEdition, GeneralImageCollectionFence>();
+/** A fresh Library read binds access separately from the immutable historical content fence. */
+export function collectionEditionAccessFence(edition: CollectionEdition): GeneralImageCollectionFence | null {
+  const fence = accessFences.get(edition); return fence ? { ...fence } : null;
+}
+function parseAccess(value: CollectionEdition): CollectionEdition | null {
+  const parsed = parseCollectionEdition(value), fence = accessFences.get(value);
+  if (parsed && fence) accessFences.set(parsed, fence); return parsed;
+}
+function accessed(edition: CollectionEdition, fence: GeneralImageCollectionFence): CollectionEdition {
+  const result = immutable(edition); accessFences.set(result, Object.freeze({ ...fence })); return result;
+}
+const access = (edition: CollectionEdition): GeneralImageCollectionFence => accessFences.get(edition) ?? edition.fence;
 const TAG = 'collection-edition-record-v1';
 const key = (f: GeneralImageCollectionFence, suffix: string) => collectionSourceKey(f.projectId, f.collectionId, `$edition:${suffix}`);
 const json = (v: unknown) => canonicalStableJson(v, COLLECTION_JSON_BUDGET);
@@ -56,12 +70,16 @@ function requireEdition(all: readonly CollectionEdition[], edition: CollectionEd
 function envelope(fence: GeneralImageCollectionFence, suffix: string, kind: string, value: unknown, handle: FileSystemHandle | null = null) {
   return { id: key(fence, suffix), storageVersion: 1, handle, data: { tag: TAG, kind, value } };
 }
-function put(view: ImageCollectionTransaction, row: ReturnType<typeof envelope>, remove: readonly string[] = []): void {
-  const rows: ImageCollectionRows = { ...view.rows, sources: [...view.rows.sources.filter(old => !isRecord(old) || old.id !== row.id && !remove.includes(String(old.id))), row] };
+function putMany(view: ImageCollectionTransaction, changed: readonly ReturnType<typeof envelope>[], remove: readonly string[] = []): void {
+  if (new Set(changed.map(row => row.id)).size !== changed.length) throw new Error('Duplicate edition storage key.');
+  const ids = new Set([...remove, ...changed.map(row => row.id)]);
+  const rows: ImageCollectionRows = { ...view.rows, sources: [...view.rows.sources.filter(old => !isRecord(old) || !ids.has(String(old.id))), ...changed] };
   imageCollectionUsage(rows);
   for (const id of remove) view.stores.sources.delete(id);
-  view.stores.sources.put(row);
+  for (const row of changed) view.stores.sources.put(row);
 }
+function put(view: ImageCollectionTransaction, row: ReturnType<typeof envelope>): void { putMany(view, [row]); }
+
 function writes(rows: readonly Record<string, unknown>[], edition: CollectionEdition): CollectionEditionWrite[] {
   return rows.filter(row => isRecord(row.data) && row.data.kind === 'write' && isRecord(row.data.value) && row.data.value.editionId === edition.editionId).map(row => {
     const parsed = parseCollectionEditionWrite((row.data as Record<string, unknown>).value);
@@ -112,32 +130,43 @@ export function createCollectionEditionStore(): CollectionEditionStore {
     return fresh;
   }
   async function mutate<T>(edition: CollectionEdition, check: () => boolean, work: (view: ImageCollectionTransaction, rows: readonly Record<string, unknown>[], all: readonly CollectionEdition[]) => T): Promise<T> {
-    authorized(check); const loaded = await load(edition.fence); authorized(check);
-    return runImageCollectionTransaction(edition.fence.projectId, 'readwrite', view => {
-      state(view, edition.fence); authorized(check);
-      const rows = ownedRows(view, edition.fence);
+    authorized(check); const fence = { ...access(edition) }; const loaded = await load(fence); authorized(check);
+    return runImageCollectionTransaction(fence.projectId, 'readwrite', view => {
+      state(view, fence); authorized(check);
+      const rows = ownedRows(view, fence);
       if (json(rows.map(row => ({ ...row, handle: null }))) !== loaded.signature) throw new Error('Edition changed during transaction.');
-      return work(view, rows, editions(rows, edition.fence));
+      return work(view, rows, editions(rows, fence));
     });
   }
   return {
-    async list(fence) {
-      const loaded = await load({ ...fence });
-      return immutable([...new Set(loaded.all.map(e => e.editionId))].map(id => latest(loaded.all, id)!));
+    async list(value) {
+      const fence = { ...value }; const loaded = await load(fence);
+      return Object.freeze([...new Set(loaded.all.map(e => e.editionId))].map(id => accessed(latest(loaded.all, id)!, fence)));
     },
-    async read(fence, editionId, revision) {
+    async read(value, editionId, revision) {
+      const fence = { ...value };
       if (!collectionId(editionId)) throw new Error('Invalid edition identifier.');
-      const loaded = await load({ ...fence });
-      return immutable(revision === undefined ? latest(loaded.all, editionId) : loaded.all.find(e => e.editionId === editionId && e.revision === revision) ?? null);
+      const loaded = await load(fence);
+      const edition = revision === undefined ? latest(loaded.all, editionId) : loaded.all.find(e => e.editionId === editionId && e.revision === revision) ?? null;
+      return edition ? accessed(edition, fence) : null;
     },
     async isCurrent(value) {
-      try { const edition = parseCollectionEdition(value); if (!edition) return false; const loaded = await load(edition.fence); requireEdition(loaded.all, edition); return true; } catch { return false; }
+      try { const edition = parseAccess(value); if (!edition) return false; const loaded = await load(access(edition)); requireEdition(loaded.all, edition); return true; } catch { return false; }
     },
     async commit(input) {
       const pending = parseCollectionEdition(input.edition), expected = input.expected ? { ...input.expected } : null;
       const expectedCollectionRevision = input.expectedCollectionRevision, check = input.stillAuthorized;
+      const completion = input.subsetCompletion ? { sourceEdition: parseCollectionEdition(input.subsetCompletion.sourceEdition),
+        link: parseCollectionEditionSubsetLink(input.subsetCompletion.link), expectedRevision: input.subsetCompletion.expectedRevision } : null;
+      if (completion && (!completion.sourceEdition || !completion.link)) throw new Error('Invalid subset completion.');
       const edition = pending ? await verifyCollectionEdition(pending) : null;
       if (!edition) throw new Error('Invalid edition digest.');
+      const childCheck = completion?.link?.admittedFence ? await runImageCollectionTransaction(edition.fence.projectId, 'readonly', view => {
+        const header = state(view, completion.link!.admittedFence!);
+        return { header, items: readStoredCollectionItems(view.rows, header) };
+      }) : null;
+      const childDigests = childCheck ? await Promise.all(childCheck.items.map(async item => ({ memberId: item.memberId, revision: item.revision,
+        identity: item.terminal?.result ?? null, digest: item.terminal?.result ? await digestGeneralImageCollectionResultIdentity(item.terminal.result) : null }))) : [];
       return mutate(edition, check, (view, rows, all) => {
         const header = state(view, edition.fence), current = latest(all, edition.editionId);
         if (expectedCollectionRevision !== undefined && header.revision !== expectedCollectionRevision
@@ -152,26 +181,57 @@ export function createCollectionEditionStore(): CollectionEditionStore {
         if (edition.parentEditionDigest !== null && (!frozenParent || frozenParent.state !== 'frozen')) throw new Error('Missing edition parent.');
         const parent = current ?? frozenParent;
         if (parent && parent.slots.some((slot, i) => slot.memberId !== edition.slots[i]?.memberId || slot.sourceDigest !== edition.slots[i]?.sourceDigest || slot.groupId !== edition.slots[i]?.groupId || slot.label !== edition.slots[i]?.label)) throw new Error('Edition ancestry mismatch.');
+        const identities: ReturnType<typeof envelope>[] = [];
         for (const [i, slot] of edition.slots.entries()) {
           const artifact = slot.artifact, prior = parent?.slots[i]?.artifact;
           for (const review of slot.reviews) {
-            const knownReview = all.flatMap(e => e.slots).flatMap(s => s.reviews).find(r => r.reviewId === review.reviewId);
+            const savedReview = rows.find(row => row.id === key(edition.fence, `review-identity:${review.reviewId}`));
+            const knownReview = savedReview ? (savedReview.data as Record<string, unknown>).value : all.flatMap(e => e.slots).flatMap(s => s.reviews).find(r => r.reviewId === review.reviewId);
             if (knownReview && json(knownReview) !== json(review)) throw new Error('Review identity is immutable.');
+            if (!savedReview) identities.push(envelope(edition.fence, `review-identity:${review.reviewId}`, 'review-identity', review));
           }
           if (!artifact) { if (prior) throw new Error('Edition cannot omit a selected artifact.'); continue; }
-          const known = all.flatMap(e => e.slots).find(s => s.artifact?.identity.artifactId === artifact.identity.artifactId)?.artifact;
+          const savedArtifact = rows.find(row => row.id === key(edition.fence, `artifact-identity:${artifact.identity.artifactId}`));
+          const known = savedArtifact ? (savedArtifact.data as Record<string, unknown>).value : all.flatMap(e => e.slots).find(s => s.artifact?.identity.artifactId === artifact.identity.artifactId)?.artifact;
           if (known && json(known) !== json(artifact)) throw new Error('Artifact identity is immutable.');
+          if (!savedArtifact) identities.push(envelope(edition.fence, `artifact-identity:${artifact.identity.artifactId}`, 'artifact-identity', artifact));
           if (prior && !sameCollectionArtifactIdentity(prior.identity, artifact.identity)) {
             if (artifact.origin.kind === 'collection-result' || artifact.origin.parentArtifactId !== prior.identity.artifactId || artifact.origin.parentPngDigest !== prior.identity.pngDigest) throw new Error('Replacement ancestry mismatch.');
           } else if (!prior && artifact.origin.kind !== 'collection-result') throw new Error('Replacement parent missing.');
         }
         if (rows.some(row => row.id === key(edition.fence, `revision:${edition.editionId}:${edition.revision}`))) throw new Error('Edition revision exists.');
-        put(view, envelope(edition.fence, `revision:${edition.editionId}:${edition.revision}`, 'edition', edition), draftPruning(rows, all, edition));
-        return immutable(edition);
+        if (completion?.sourceEdition && completion.link) {
+          const source = completion.sourceEdition, link = completion.link, old = subsetLinks(rows, source).find(item => item.linkId === link.linkId);
+          requireEdition(all, source);
+          if (parent?.contentDigest !== source.contentDigest || !old || old.status !== 'admitted' || old.revision !== completion.expectedRevision
+            || link.status !== 'merged' || link.revision !== old.revision + 1
+            || json({ ...old, status: null, revision: 0 }) !== json({ ...link, status: null, revision: 0 })) throw new Error('Stale subset completion.');
+          if (!old.admittedFence || !childCheck) throw new Error('Missing subset admission.');
+          const childHeader = state(view, old.admittedFence), childItems = readStoredCollectionItems(view.rows, childHeader);
+          if (childHeader.manifestDigest !== old.manifestDigest) throw new Error('Subset admission changed.');
+          const changedSlots = edition.slots.filter((slot, i) => json(slot) !== json(source.slots[i]));
+          if (!changedSlots.length || changedSlots.some(slot => !old.mapping.some(m => m.parentMemberId === slot.memberId)
+            || slot.artifact?.origin.kind !== 'collection-revision' || slot.artifact.origin.collectionId !== old.collectionId)) throw new Error('Subset replacement mismatch.');
+          for (const slot of changedSlots) {
+            const mapped = old.mapping.find(m => m.parentMemberId === slot.memberId)!, item = childItems.find(i => i.memberId === mapped.memberId);
+            const checked = childDigests.find(i => i.memberId === mapped.memberId), identity = slot.artifact!.identity;
+            const origin = slot.artifact!.origin;
+            if (!item || item.executionState !== 'ready' || !item.terminal?.result || !checked || item.revision !== checked.revision
+              || json(item.terminal.result) !== json(checked.identity) || origin.kind !== 'collection-revision' || origin.resultDigest !== checked.digest
+              || item.terminal.result.candidatePngDigest !== identity.pngDigest || item.terminal.result.candidatePixelDigest !== identity.pixelDigest) throw new Error('Subset result changed.');
+            const childMember = childHeader.manifest.members[item.index], spool = readCollectionSpool(view.rows, childHeader, item.memberId);
+            if (!childMember || childMember.kind !== 'image' || childMember.source.width !== identity.width || childMember.source.height !== identity.height
+              || (spool.resultPng?.size ?? (item.deliveryState === 'written' ? item.deliveryIntent?.pngBytes : null)) !== identity.pngBytes) throw new Error('Subset artifact bytes mismatch.');
+          }
+          identities.push(envelope(edition.fence, `subset:${source.editionId}:${source.contentDigest}:${link.linkId}`, 'subset-link', link));
+        }
+        const changes = [envelope(edition.fence, `revision:${edition.editionId}:${edition.revision}`, 'edition', edition), ...identities];
+        putMany(view, changes, draftPruning([...rows.filter(row => !changes.some(change => change.id === row.id)), ...changes], all, edition));
+        return accessed(edition, edition.fence);
       });
     },
     async saveDestination(valueEdition, value, check) {
-      const edition = parseCollectionEdition(valueEdition); if (!edition) throw new Error('Invalid edition.');
+      const edition = parseAccess(valueEdition); if (!edition) throw new Error('Invalid edition.');
       const chosen = { destinationId: value.destinationId, directoryName: value.directoryName, handle: value.handle };
       if (!collectionId(chosen.destinationId) || !isOpaqueImageCollectionHandle(chosen.handle) || chosen.handle.kind !== 'directory') throw new Error('Invalid edition destination.');
       await mutate(edition, check, (view, rows, all) => {
@@ -181,10 +241,10 @@ export function createCollectionEditionStore(): CollectionEditionStore {
         destination([...rows, row], edition); put(view, row);
       });
     },
-    async readDestination(edition) { const loaded = await load(edition.fence); requireEdition(loaded.all, edition); return destination(loaded.rows, edition); },
-    async readWrites(edition) { const loaded = await load(edition.fence); requireEdition(loaded.all, edition); return immutable(writes(loaded.rows, edition)); },
+    async readDestination(edition) { const loaded = await load(access(edition)); requireEdition(loaded.all, edition); return destination(loaded.rows, edition); },
+    async readWrites(edition) { const loaded = await load(access(edition)); requireEdition(loaded.all, edition); return immutable(writes(loaded.rows, edition)); },
     async commitWrite(input) {
-      const edition = parseCollectionEdition(input.edition), expectedRevision = input.expectedRevision, check = input.stillAuthorized;
+      const edition = parseAccess(input.edition), expectedRevision = input.expectedRevision, check = input.stillAuthorized;
       if (!edition) throw new Error('Invalid edition.');
       const write = parseCollectionEditionWrite(input.write); if (!write) throw new Error('Invalid edition write.');
       if (write.kind !== 'artifact') {
@@ -208,9 +268,9 @@ export function createCollectionEditionStore(): CollectionEditionStore {
         put(view, envelope(edition.fence, `write:${edition.editionId}:${write.intentId}`, 'write', write)); return immutable(write);
       });
     },
-    async readSubsetLinks(edition) { const loaded = await load(edition.fence); return immutable(subsetLinks(loaded.rows, edition)); },
+    async readSubsetLinks(edition) { const loaded = await load(access(edition)); return immutable(subsetLinks(loaded.rows, edition)); },
     async commitSubsetLink(input) {
-      const edition = parseCollectionEdition(input.edition), link = parseCollectionEditionSubsetLink(input.link), expectedRevision = input.expectedRevision, check = input.stillAuthorized;
+      const edition = parseAccess(input.edition), link = parseCollectionEditionSubsetLink(input.link), expectedRevision = input.expectedRevision, check = input.stillAuthorized;
       if (!edition || !link) throw new Error('Invalid edition subset link.');
       return mutate(edition, check, (view, rows, all) => {
         if (!all.some(e => e.contentDigest === edition.contentDigest && json(e) === json(edition)) || link.editionDigest !== edition.contentDigest
@@ -234,9 +294,9 @@ export function createCollectionEditionStore(): CollectionEditionStore {
         put(view, envelope(edition.fence, `subset:${edition.editionId}:${edition.contentDigest}:${link.linkId}`, 'subset-link', link)); return immutable(link);
       });
     },
-    async readTaskLinks(edition) { const loaded = await load(edition.fence); return immutable(taskLinks(loaded.rows, edition)); },
+    async readTaskLinks(edition) { const loaded = await load(access(edition)); return immutable(taskLinks(loaded.rows, edition)); },
     async commitTaskLink(input) {
-      const edition = parseCollectionEdition(input.edition), expectedRevision = input.expectedRevision, check = input.stillAuthorized;
+      const edition = parseAccess(input.edition), expectedRevision = input.expectedRevision, check = input.stillAuthorized;
       if (!edition) throw new Error('Invalid edition.');
       const link = parseCollectionEditionTaskLink(input.link); if (!link) throw new Error('Invalid edition task link.');
       return mutate(edition, check, (view, rows, all) => {

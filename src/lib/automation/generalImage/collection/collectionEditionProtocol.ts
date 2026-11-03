@@ -73,6 +73,8 @@ export function parseCollectionEdition(value: unknown): CollectionEdition | null
   const rows = readDenseDataArray(v.slots, COLLECTION_EDITION_LIMITS.slots); if (!rows || rows.length === 0) return null;
   const slots = rows.map(parseSlot);
   if (slots.some(s => !s) || new Set(slots.map(s => s!.memberId)).size !== slots.length) return null;
+  const reviewIds = slots.flatMap(s => s!.reviews.map(r => r.reviewId));
+  if (new Set(reviewIds).size !== reviewIds.length) return null;
   const artifacts = slots.flatMap(s => s!.artifact ? [s!.artifact.identity] : []);
   if (new Set(artifacts.map(a => a.artifactId)).size !== artifacts.length) return null;
   return { schema: 'collection-edition-v1', editionId: v.editionId, fence: { ...v.fence }, manifestDigest: v.manifestDigest, revision: v.revision,
