@@ -1,6 +1,6 @@
 import { readExactDataRecord } from '@/lib/automation/core/exactData';
-import { GENERAL_IMAGE_LIMITS } from './types';
-import type { GeneralImageModelCallCapacity, GeneralImageModelReceipt, GeneralImageModelRoutingPolicy, GeneralImageRoutingReason, GeneralImageModelRoute } from './types';
+import { GENERAL_IMAGE_LIMITS, GENERAL_IMAGE_MODEL_CALL_CAPACITY_SCHEMA } from './types';
+import type { GeneralImageModelCallCapacityCapability, GeneralImageModelCallCapacity, GeneralImageModelReceipt, GeneralImageModelRoutingPolicy, GeneralImageRoutingReason, GeneralImageModelRoute } from './types';
 
 const digest = (value: unknown): value is string => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
 const id = (value: unknown): value is string => typeof value === 'string' && /^[a-zA-Z0-9_-]{1,80}$/.test(value);
@@ -93,4 +93,10 @@ export function parseGeneralImageModelCallCapacity(value: unknown): GeneralImage
     criticCeilingMicros: v.criticCeilingMicros, remainingCriticCallsAfterPlanner: v.remainingCriticCallsAfterPlanner,
     expertCriticCeilingMicros: v.expertCriticCeilingMicros, remainingExpertCriticCallsAfterPlanner: v.remainingExpertCriticCallsAfterPlanner,
   };
+}
+
+export function parseGeneralImageModelCallCapacityCapability(value: unknown): GeneralImageModelCallCapacityCapability | null {
+  const v = readExactDataRecord(value, { required: ['version', 'ready'] });
+  return v?.version === GENERAL_IMAGE_MODEL_CALL_CAPACITY_SCHEMA && typeof v.ready === 'boolean'
+    ? { version: GENERAL_IMAGE_MODEL_CALL_CAPACITY_SCHEMA, ready: v.ready } : null;
 }
