@@ -306,7 +306,9 @@ export function createGeneralImageCollectionController(worker: GeneralImageColle
       }
       set({ phase: 'running', pauseReason: null, error: null });
       let next = 0; let reason: GeneralImageCollectionPauseReason | null = null;
-      const deliveryCurrent = () => !signal.aborted && run === generation && reason === null;
+      let deliveryBlocked = false;
+      const deliveryAllowed = () => !signal.aborted && run === generation && !deliveryBlocked;
+      const deliveryCurrent = () => deliveryAllowed() && reason === null;
       try {
         await Promise.all(Array.from({ length: Math.min(GENERAL_IMAGE_COLLECTION_LIMITS.activeItems, queue.length) }, async () => {
           while (deliveryCurrent()) {
@@ -314,11 +316,14 @@ export function createGeneralImageCollectionController(worker: GeneralImageColle
             const outcome = await runMember(member, run, signal);
             if (outcome === 'delivery') {
               const queued = await pendingDeliveries.enqueue(async () => {
-                if (!await deliverReady(member.memberId, run, signal, deliveryCurrent) && deliveryCurrent()) {
+                if (!await deliverReady(member.memberId, run, signal, deliveryAllowed) && deliveryAllowed()) {
+                  deliveryBlocked = true;
                   const destinationMissing = view.snapshot && !await hasDestination(view.snapshot);
-                  if (deliveryCurrent()) reason = destinationMissing ? 'destination' : 'storage';
+                  if (!signal.aborted && run === generation && reason !== 'exception') reason = destinationMissing ? 'destination' : 'storage';
                 }
-              }, deliveryCurrent, () => { if (deliveryCurrent()) reason = 'storage'; });
+              }, deliveryAllowed, () => {
+                if (!signal.aborted && run === generation) { deliveryBlocked = true; if (reason !== 'exception') reason = 'storage'; }
+              });
               if (!queued) return;
             } else if (outcome !== 'done' && reason === null) reason = outcome;
           }
