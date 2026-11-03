@@ -9,12 +9,13 @@ import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automa
 import { parseGeneralImageExperimentDiagnostic, parseGeneralImageProgramReport } from '@/lib/automation/generalImage/protocol';
 import { digestGeneralImageDiagnosticRaster, describeGeneralImageDiagnosticRaster } from '@/lib/automation/generalImage/diagnosticRasterProtocol';
 import { GENERAL_IMAGE_DIAGNOSTIC_RASTER_SCHEMA as SCHEMA, GENERAL_IMAGE_DIAGNOSTIC_RASTER_LIMITS as LIMIT, type GeneralImageDiagnosticRasterCapability, type GeneralImageDiagnosticRasterRequest, type GeneralImageDiagnosticRasterDescriptor, type GeneralImageDiagnosticRasterResult } from '@/lib/automation/generalImage/diagnosticRasterTypes';
-import { GENERAL_IMAGE_LIMITS, GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageModelRequest, type GeneralImagePreview, type GeneralImageInspectionRect, type GeneralImageExperimentRequest, type GeneralImageProgramReport } from '@/lib/automation/generalImage/types';
+import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageModelRequest, type GeneralImagePreview, type GeneralImageInspectionRect, type GeneralImageExperimentRequest, type GeneralImageProgramReport } from '@/lib/automation/generalImage/types';
 
 interface Options { readonly budget:DiagnosticMapBudget; readonly taskId:string; readonly intentEpoch:number; readonly source:GeneralImageAsset; readonly mask:GeneralImageAsset|null; readonly expiresAt:number; readonly isCurrent:()=>boolean }
 export interface DiagnosticRasterOperation { readonly nonce:string }
 interface Slot { readonly reservation:DiagnosticMapReservation; readonly token:DiagnosticRasterOperation; readonly id:string; readonly request:GeneralImageDiagnosticRasterRequest; state:'reserved'|'running'|'ready'; bytes:Uint8Array|null; descriptor:GeneralImageDiagnosticRasterDescriptor|null }
-const refusal=():GeneralImageDiagnosticRasterResult=>({kind:'refused',diagnostic:{stage:'result',code:'invalid-result',exceptionClass:null,programLine:null}});
+type DiagnosticCarrierRefusal=Extract<GeneralImageDiagnosticRasterResult,{kind:'refused'}>;
+const refusal=():DiagnosticCarrierRefusal=>({kind:'refused',diagnostic:{stage:'result',code:'invalid-result',exceptionClass:null,programLine:null}});
 function pixelDigest(asset:GeneralImageAsset):string {
   const bytes=decodeGeneralImagePixels(asset);if(!bytes)throw new Error('Invalid diagnostic source.');
   try{return createHash('sha256').update(bytes).digest('hex');}finally{bytes.fill(0);}
@@ -23,7 +24,7 @@ export function cropDiagnosticRaster(bytes:Uint8Array,width:number,rect:GeneralI
   const output=new Uint8Array(rect.width*rect.height*4);
   for(let y=0;y<rect.height;y++){const start=((rect.y+y)*width+rect.x)*4;output.set(bytes.subarray(start,start+rect.width*4),y*rect.width*4);}return output;
 }
-export function extractDiagnosticCarrier(value:unknown,source:GeneralImageAsset,rect:GeneralImageInspectionRect):{bytes:Uint8Array;report:GeneralImageProgramReport}|GeneralImageDiagnosticRasterResult {
+export function extractDiagnosticCarrier(value:unknown,source:GeneralImageAsset,rect:GeneralImageInspectionRect):{bytes:Uint8Array;report:GeneralImageProgramReport}|DiagnosticCarrierRefusal {
   const refused=readExactDataRecord(value,{required:['kind','diagnostic']});
   if(refused?.kind==='refused'){const diagnostic=parseGeneralImageExperimentDiagnostic(refused.diagnostic);return diagnostic?{kind:'refused',diagnostic}:refusal();}
   const carrier=readExactDataRecord(value,{required:['kind','pixels','report']});
