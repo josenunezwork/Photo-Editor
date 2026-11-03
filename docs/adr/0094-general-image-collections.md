@@ -28,7 +28,9 @@ explicit continuation. The first eligible member is the default canary; the opti
 amendment below may choose a different bound member. A preview sample cannot establish
 compatibility for unseen members. General planning, new method authoring, arbitrary repair, native
 compositions and reference-rich collections remain outside this first slice.
-The optional numeric-repair amendment below is the sole bounded repair extension.
+The optional numeric-repair amendment below is the sole in-attempt repair extension.
+The revision amendment admits separate newly reviewed tasks or collections; it does
+not expand repair authority inside an existing attempt.
 
 ## Source, storage and recovery
 
@@ -197,3 +199,37 @@ stores and cleanup transactions, with no migration or retrospective proof.
 
 The [bounded V4 scope](../../.codex/gia-prepared-reference-methods.md) governs this
 implementation. The existing one-fixed-PNG collection path may also admit the new V4 Python method after exact prepared-reference capability negotiation. It derives the reference witness from current private registration and prepares fresh source support per unattempted item. Existing V1 support and V3 source-only exclusions stay unchanged; no numeric repair or compact V4 execution is admitted.
+
+## Exact delivered-artifact revisions and immutable editions — implementation pending
+
+The owner authorized this extension under the general batch-repair and complete
+multi-edition request. The [revision scope](../../.codex/gia-collection-revisions.md)
+permits explicit Repair This Version of a browser-owned selected full artifact,
+and explicit admission of a reviewed subset as a new repair collection. Exact
+selected PNG and canonical pixel identities become the new task's source; ancestral
+originals, reviews and delivery receipts remain historical provenance. A retained
+preview, filename or prior local acceptance cannot substitute those bytes.
+
+Individual work uses ordinary fresh Start, sharing, recipients and allowances.
+Subset work uses the existing normal collection admission, immutable saved method,
+aggregate budget, canary/Continue and per-item checks. Neither route resumes an old
+attempt, repeats dispatched uncertainty, transfers an old grant or grants general
+planning inside collection execution. The new lineage records are capability-inert;
+new task/collection identities must be recorded without automatic duplicate admission
+when an acknowledgement is uncertain. Existing broker/service/journal authorities
+and retention of earlier charges remain unchanged.
+
+An explicitly selected reviewed replacement creates a new immutable edition
+selection, retaining the complete ordered membership and prior edition. Accepted
+regions and whole-image qualification remain separate artifact-bound statements;
+unchanged partial or unreviewed members remain visible. Complete export means all
+requested files were written and checked, never that all images passed review.
+Export has its own explicit current grant, fresh destination folder, bounded
+sequential reads, durable per-file intents and exact readback. Missing full bytes
+block that member rather than cause omission or regeneration. Stop/reconciliation
+retain their existing boundaries. No original or earlier edition is overwritten,
+deleted or retroactively marked repaired. Optional revision modules remain on-demand.
+
+The source-opening slice may land first, but it does not complete reviewed subset
+admission, immutable edition persistence or complete edition export. Source review,
+runtime verification and actual image-quality evidence remain distinct gates.
