@@ -1,3 +1,4 @@
+import { linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color/color';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 
@@ -24,6 +25,8 @@ export interface GeneralImageContactSheetLayout {
 }
 const LIMITS = { maxItems: 12, maxPixelsPerItem: 2_000_000, maxTotalPixels: 12_000_000 };
 
+const LINEAR_CHANNELS = Float64Array.from({ length: 256 }, (_, value) => srgbToLinearChannel(value / 255));
+
 const DIGITS = ['111101101101111', '010110010010111', '111001111100111', '111001111001111', '101101111001001', '111100111001111', '111100111101111', '111001001001001', '111101111101111', '111101111001111'];
 
 function label(pixels: Uint8Array, width: number, index: number, x: number, y: number): void {
@@ -41,7 +44,7 @@ function label(pixels: Uint8Array, width: number, index: number, x: number, y: n
   }
 }
 
-/** Fixed nearest-neighbor sampling displays exact source samples on an opaque transparency checker. */
+/** Area averaging retains subpixel details; premultiplied linear samples exclude transparent RGB. */
 function drawSource(sheet: Uint8Array, sheetWidth: number, source: GeneralImageContactSheetSource, rgba: Uint8Array, x: number, y: number, SHEET: GeneralImageContactSheetLayout): void {
   const availableWidth = SHEET.cellWidth - 2 * SHEET.padding;
   const availableHeight = SHEET.cellHeight - SHEET.labelBand - 2 * SHEET.padding;
@@ -50,22 +53,49 @@ function drawSource(sheet: Uint8Array, sheetWidth: number, source: GeneralImageC
   const height = Math.max(1, Math.floor(source.height * scale));
   const left = x + SHEET.padding + Math.floor((availableWidth - width) / 2);
   const top = y + SHEET.labelBand + SHEET.padding + Math.floor((availableHeight - height) / 2);
-  for (let row = 0; row < height; row += 1) for (let column = 0; column < width; column += 1) {
-    const sourceX = Math.min(source.width - 1, Math.floor((column + 0.5) * source.width / width));
-    const sourceY = Math.min(source.height - 1, Math.floor((row + 0.5) * source.height / height));
-    const from = (sourceY * source.width + sourceX) * 4;
-    const to = ((top + row) * sheetWidth + left + column) * 4;
-    const background = (Math.floor(column / 8) + Math.floor(row / 8)) % 2 === 0 ? 192 : 224;
-    const alpha = rgba[from + 3]!;
-    for (let channel = 0; channel < 3; channel += 1) sheet[to + channel] = Math.floor((rgba[from + channel]! * alpha + background * (255 - alpha) + 127) / 255);
-    sheet[to + 3] = 255;
+  const sourceStepX = source.width / width;
+  const sourceStepY = source.height / height;
+  const sampleArea = sourceStepX * sourceStepY;
+  for (let row = 0; row < height; row += 1) {
+    const sourceTop = row * sourceStepY;
+    const sourceBottom = Math.min(source.height, (row + 1) * sourceStepY);
+    for (let column = 0; column < width; column += 1) {
+      const sourceLeft = column * sourceStepX;
+      const sourceRight = Math.min(source.width, (column + 1) * sourceStepX);
+      let red = 0;
+      let green = 0;
+      let blue = 0;
+      let alpha = 0;
+      for (let sourceY = Math.floor(sourceTop); sourceY < Math.ceil(sourceBottom); sourceY += 1) {
+        const weightY = Math.min(sourceY + 1, sourceBottom) - Math.max(sourceY, sourceTop);
+        for (let sourceX = Math.floor(sourceLeft); sourceX < Math.ceil(sourceRight); sourceX += 1) {
+          const weight = weightY * (Math.min(sourceX + 1, sourceRight) - Math.max(sourceX, sourceLeft));
+          const from = (sourceY * source.width + sourceX) * 4;
+          const covered = weight * rgba[from + 3]! / 255;
+          alpha += covered;
+          red += LINEAR_CHANNELS[rgba[from]!]! * covered;
+          green += LINEAR_CHANNELS[rgba[from + 1]!]! * covered;
+          blue += LINEAR_CHANNELS[rgba[from + 2]!]! * covered;
+        }
+      }
+      const to = ((top + row) * sheetWidth + left + column) * 4;
+      const background = (Math.floor(column / 8) + Math.floor(row / 8)) % 2 === 0 ? 192 : 224;
+      const uncovered = LINEAR_CHANNELS[background]! * Math.max(0, 1 - alpha / sampleArea);
+      sheet[to] = Math.round(255 * linearToSrgbChannel(red / sampleArea + uncovered));
+      sheet[to + 1] = Math.round(255 * linearToSrgbChannel(green / sampleArea + uncovered));
+      sheet[to + 2] = Math.round(255 * linearToSrgbChannel(blue / sampleArea + uncovered));
+      sheet[to + 3] = 255;
+    }
   }
 }
 
 /** Constructs a transient preview only; this helper grants no sharing or execution authority. */
-export async function buildGeneralImageContactSheet(sources: readonly GeneralImageContactSheetSource[], options: Readonly<{ signal?: AbortSignal; isCurrent: () => boolean }>, SHEET: GeneralImageContactSheetLayout): Promise<GeneralImageContactSheet> {
+export async function buildGeneralImageContactSheet(sources: readonly GeneralImageContactSheetSource[], options: Readonly<{ signal?: AbortSignal; isCurrent: () => boolean }>, layout: GeneralImageContactSheetLayout): Promise<GeneralImageContactSheet> {
   const active = () => { if (options.signal?.aborted || !options.isCurrent()) throw new DOMException('Contact sheet inputs are no longer current.', 'AbortError'); };
   active();
+  // Geometry and cell identities must use the same values across asynchronous source reads.
+  const SHEET = Object.freeze({ columns: layout.columns, cellWidth: layout.cellWidth, cellHeight: layout.cellHeight,
+    padding: layout.padding, labelBand: layout.labelBand, maxPngBytes: layout.maxPngBytes });
   if (SHEET.columns !== 3 || SHEET.cellWidth !== 384 || SHEET.cellHeight !== 320 || SHEET.padding !== 8 || SHEET.labelBand !== 24 || SHEET.maxPngBytes !== 6_000_000) throw new Error('Invalid contact sheet geometry.');
   if (!Array.isArray(sources) || sources.length < 1 || sources.length > LIMITS.maxItems) throw new Error('Invalid contact sheet members.');
   const members = Array.from(sources, source => ({ width: source.width, height: source.height, sourcePixelDigest: source.sourcePixelDigest, readPixels: source.readPixels }));
