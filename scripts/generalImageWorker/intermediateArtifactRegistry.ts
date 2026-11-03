@@ -39,6 +39,7 @@ interface IssuedAdmission {
   readonly clear: () => void;
   readonly abandon: () => void;
   readonly resourceReservation: IntermediateResourceReservation;
+  readonly resourceOwner: 'host' | 'executor';
 }
 const issuedAdmissions = new WeakMap<IntermediateHostAdmission, IssuedAdmission>();
 interface IntermediateLease {
@@ -121,7 +122,7 @@ export function issueIntermediateHostAdmission(options: IntermediateHostAdmissio
   expiry.unref();
   const release = (): void => { clearTimeout(expiry); signal?.removeEventListener('abort', revoke); };
   const retained: IntermediateHostAdmissionOptions = Object.freeze({ grant, source: snapshots[0]!, auxiliaryEnvelope: snapshots[1]!, finalSupport: snapshots[2]!, isCurrent, ...(signal ? { signal } : {}) });
-  issuedAdmissions.set(admission, { options: retained, release, clear, abandon, resourceReservation: reservation });
+  issuedAdmissions.set(admission, { options: retained, release, clear, abandon, resourceReservation: reservation, resourceOwner: options.resourceReservation ? 'host' : 'executor' });
   signal?.addEventListener('abort', revoke, { once: true });
   let current = false;
   try { current = !signal?.aborted && Date.now() < grant.expiresAt && isCurrent(); } catch { current = false; }
@@ -139,6 +140,8 @@ export class IntermediateArtifactRegistry {
   readonly #ownerAbort: () => void;
   readonly #expiry: ReturnType<typeof setTimeout>;
   readonly #resourceReservation: IntermediateResourceReservation;
+  readonly #resourceOwner: 'host' | 'executor';
+  #resourceReleaseStarted = false;
   #source: Uint8Array;
   #envelope: Uint8Array;
   #final: Uint8Array;
@@ -162,6 +165,7 @@ export class IntermediateArtifactRegistry {
     issued.release();
     const options = issued.options;
     this.#resourceReservation = issued.resourceReservation;
+    this.#resourceOwner = issued.resourceOwner;
     let transferred = false;
     try {
       const grant = parseGeneralImageIntermediateGrant(options.grant);
@@ -245,8 +249,13 @@ export class IntermediateArtifactRegistry {
   dispose(): void { this.retire(); }
   /** Successful consumption also needs an outer owner drain; its aborted private signal alone cannot free capacity. */
   releaseResourcesAfterDrain(drain: () => Promise<void>): Promise<void> {
+    this.#resourceReleaseStarted = true;
     this.retire();
     return retireIntermediateResourcesAfterDrain(this.#resourceReservation, drain);
+  }
+  /** Supplied host tickets outlive executor drain until host scratch clears; fallback tickets belong to the executor. */
+  releaseExecutorResourcesAfterDrain(drain: () => Promise<void>): Promise<void> {
+    return this.#resourceOwner === 'executor' && !this.#resourceReleaseStarted ? this.releaseResourcesAfterDrain(drain) : drain();
   }
   fail(token: IntermediateOperationToken): void {
     if (this.current() && this.#active?.token === token) this.#terminal('failed');

@@ -279,7 +279,7 @@ export class IntermediateArtifactExecution {
     let resolve!: () => void;
     let reject!: (reason: unknown) => void;
     this.retirement = new Promise<void>((complete, fail) => { resolve = complete; reject = fail; });
-    void this.drainRetirement().then(resolve, reject);
+    void this.options.registry.releaseExecutorResourcesAfterDrain(() => this.drainRetirement()).then(resolve, reject);
     return this.retirement;
   }
   private async drainRetirement(): Promise<void> {
