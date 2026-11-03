@@ -1020,6 +1020,12 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
       if (path === '/v1/experiment') {
         const parsed = parseGeneralImageExperimentRequest(value,preparedReferenceCap,supportSetCap); const grant = parsed ? liveGrant(parsed.taskId) : null;
         if (!parsed || !grant || parsed.collectionBinding&&child?.kind!=='collection' || grant.experiments >= GENERAL_IMAGE_LIMITS.maxExperiments) { send(response, 409, { code: 'task-unavailable' }, origin); return; }
+        if (grant.intermediateAdmission) {
+          const source=parsed.assets.find(asset=>asset.role==='source'),mask=parsed.assets.find(asset=>asset.role==='mask');
+          const finalSupport=mask?sourceDigest(mask):source?createHash('sha256').update(new Uint8Array(source.width*source.height*4).fill(255)).digest('hex'):null;
+          // This slice executes only original pixels; an intermediate final cannot acquire ordinary reference ancestry.
+          if(parsed.method||parsed.currentRegionInput||parsed.localRepairInput||parsed.assets.some(asset=>asset.role!=='source'&&asset.role!=='mask')||!source||sourceDigest(source)!==grant.intermediateAdmission.sourceSha256||finalSupport!==grant.intermediateAdmission.finalSupportSha256){send(response,409,{code:'task-unavailable'},origin);return;}
+        }
         if (child && (!await child.allowExperiment(parsed) || !beforeDeadline(grant) || !child.current())) { send(response, 409, { code: 'task-unavailable' }, origin); return; }
         if (!await validMethodExecution(parsed, grant.assets,preparedReferenceCap,supportSetCap) || !beforeDeadline(grant) || liveGrant(parsed.taskId) !== grant) { if(child) child.finish(); send(response, 409, { code: 'task-unavailable' }, origin); return; }
         const registry = taskRegions(grant, parsed.taskId, parsed.assets);
