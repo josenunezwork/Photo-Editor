@@ -172,3 +172,68 @@ found no blocker. This conservative margin may reject otherwise visible edge tex
 it is not universal glyph-coverage proof. Foreign unsupported-style provenance
 remains deferred. No Photoshop desktop redraw, arbitrary-font, autonomous History
 or broad typography claim follows. No automated code checks ran.
+
+
+## Follow-up: private intermediates and full-frame research transport
+
+Eight commits from `35b7cbf19` are integrated at executable
+`aa3362ab19b83b3d41706d09497ee5bdbce7168a`. The
+[intermediate integration manifest](</Users/josenunez/Projects/Photo Editor Research/20261102-recovery/parallel-wave/integration-intermediate/manifest.json>)
+records exact originals, integrated identities and review state. Both mandatory
+follow-ups are included: one-use private host admission and fresh review-response
+challenges. The [combined source review](</Users/josenunez/Projects/Photo Editor Research/20261102-recovery/parallel-wave/integration-review/frozen-aa3362ab1.md>)
+cleared that exact head; this does not establish automated qualification.
+
+The [private intermediate specification](gia-private-intermediate-artifacts.md)
+and amendments to ADRs 0092/0093/0096 define an explicit auxiliary synthesis grant
+separate from immutable final edit permission. The concrete module inventory is:
+
+| Module | Implemented responsibility |
+| --- | --- |
+| `src/lib/automation/generalImage/intermediateArtifactTypes.ts` and `intermediateArtifactProtocol.ts` | Closed grant, artifact, use, review, consumption and final-lineage records; parsing establishes shape, never live authority. |
+| `scripts/generalImageWorker/intermediateArtifactRegistry.ts` | Exact opaque host admission, one private artifact and consumption, bounded reviews, source/intent/recipient/deadline fences, retirement and native final-support/alpha checks. |
+| `scripts/generalImageWorker/intermediateArtifactExecution.ts` | Injected protected image/review ports, existing scheduler and isolated Docker execution; retains dispatched allocations and requires independent final review. |
+| `scripts/generalImageWorker/intermediateArtifactReviewContract.ts` | Separate use/final image evidence with exact use/pixel/reviewer binding and a fresh response challenge; author program and previous verdicts are excluded. |
+| `scripts/generalImageWorker/geminiFrameMapping.ts` and `geminiImageService.ts` | Research-only full-frame factory with fixed source-derived mapping, premultiplied linear-light resampling, native restoration and distinct execution identity. No output-derived fitting or ordinary factory change. |
+
+These are Node/research consumers. Ordinary planner grammar, task intake, service,
+controller and browser publication are not wired to private intermediates. Host
+admission is not inferred from parsed records or archived pixels. CURRENT, external
+references, methods and collection children remain outside this slice. Existing
+limits remain binding; task capacity is not a replacement for exact financial
+reservations or unknown-charge holds. The actual sequence below exercises one
+research host, not all cancellation, replay, failure or cleanup paths. Its sequential
+consumer awaits stage completion before retiring resources; `retire()` alone is
+not an acknowledgement that pending image/review promises have drained. Full-frame
+bilinear aliasing and nearest-sampled thin support remain unqualified.
+
+The [box-label owner receipt](</Users/josenunez/Projects/Photo Editor Research/20261102-recovery/runs/intermediate-box-label-v1/owner-receipt.json>)
+and [lifecycle receipt](</Users/josenunez/Projects/Photo Editor Research/20261102-recovery/runs/intermediate-box-label-v1/lifecycle/receipt.json>)
+record one Gemini generation, two Sol reviews and one native local composition.
+Intermediate use review was `usable`; final review was `revise`. The independent
+[blind native review](</Users/josenunez/Projects/Photo Editor Research/20261102-recovery/parallel-wave/astra-asset-lineage/box-label-review/final-v1/REVIEW.md>)
+agrees that lettering was removed but a gray inset seam remains. All 592,043
+outside-support pixels and document alpha stayed exact. This proves the observed
+research sequence and separate review gates, not accepted final quality, ordinary
+UI operation, Keep, publication or reusable-method qualification.
+
+The [full-frame fabric review](</Users/josenunez/Projects/Photo Editor Research/20261102-recovery/parallel-wave/fabric-source-review/FULL-FRAME-ACTUAL-REVIEW.md>)
+records four correctly located backrest buttons, a coherent seat and visible woven
+appearance, improving on the failed padded result. Stronger folds, changed seat
+shading and residual boundary edges keep strict preservation partial despite zero
+outside-permission and alpha mismatches. Both mapping and prompt changed, so no
+isolated mapping benefit or general success rate follows. Final QA adjudication
+remains pending at this documentation snapshot.
+
+Office background-anchor V3 separately received two independent native accepts for
+only the fixed 6,596-pixel head repair: [first native verdict](</Users/josenunez/Projects/Photo Editor Research/20261102-recovery/parallel-wave/office-whole-object-plate/anchors-v3/actual-native-review.json>)
+and [blind native verdict](</Users/josenunez/Projects/Photo Editor Research/20261102-recovery/office-review/final-background-v3-independent-native-review.json>).
+The source blur, glass decals and clothing joins remain intact; the prior local
+step is resolved. Existing lamp and other recovered-base defects remain outside
+scope. The separate Sol final critic is pending at this snapshot. This does not
+accept the whole image, recover the lost canonical edition or select a delivery.
+
+No code tests, typecheck, lint, syntax checks, build or browser suite ran. These
+actual research artifacts remain distinct from implementation source review and
+from any future ordinary-path qualification. Earlier failed outputs and lost
+historical receipts retain their existing status.

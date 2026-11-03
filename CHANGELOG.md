@@ -15,6 +15,8 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 ## [Unreleased]
 
 ### Added
+- Research-only implementation: private image intermediates have separate auxiliary-synthesis and final-edit bounds, one-use host admission, independent use review and isolated local composition. The ordinary planner and browser do not expose this lifecycle; the actual box-label trial reached final review and still required seam repair.
+- Experimental Gemini transport can fill a fixed carrier with the whole source frame and restore native protected pixels. One fabric comparison improved registration while remaining partial on strict structural preservation; the ordinary transport remains unchanged.
 - Unqualified implementation: optional local runtime tools are disclosed to an ordinary image planner only for an explicitly configured, exactly matched container image. The bounded toolkit estimates foreground/alpha, composes explicit foreground/background pixels, warps planar artwork and transfers sampled color while preserving source luminance; scene quality still requires independent review.
 - Unqualified implementation: layered PSD export retains editable metadata and a raster preview for supported plain single-line point text. Unsupported typography keeps the explicit raster fallback; cross-application redraw may change layout.
 - An ordinary image task can segment an accepted working image with SAM and use that region for a local Python edit while retaining original protection and verified parent context.

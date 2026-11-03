@@ -1217,3 +1217,30 @@ glyphs through editable metadata; contained supported text remains editable.
 Actual native-authored before/after PSDs and independent pair review show unchanged
 layer pixels and byte-identical preview. Foreign-style provenance remains deferred;
 no Photoshop redraw or broad typography claim follows. No automated checks ran.
+
+
+### Private intermediates and full-frame research follow-up
+
+Executable `aa3362ab19b83b3d41706d09497ee5bdbce7168a` integrates eight commits
+from `35b7cbf19`: closed private-artifact contracts, auxiliary-purpose ADR/spec
+amendments, a host-only registry, injected stage execution, independent review
+bindings, and experimental full-frame Gemini transport. The one-use host-admission
+and fresh-response-challenge corrections are included. Combined source review
+cleared this exact head. The
+[wave record](.codex/gia-parallel-task-repairs.md#follow-up-private-intermediates-and-full-frame-research-transport)
+indexes modules, exact manifest and persistent evidence. Ordinary planner/browser
+integration remains absent; source review and actual research execution are separate.
+
+One actual box-label sequence used one Gemini generation, two Sol reviews and one
+native composition: intermediate `usable`, final `revise`. Blind native review
+agreed on the gray inset seam despite exact protected pixels. Full-frame fabric
+kept four buttons and a coherent seat, but regenerated folds/shading leave strict
+preservation partial; final QA adjudication remains pending. Office V3 has two
+independent native accepts for the bounded head repair only; its Sol final critic
+is pending. No whole-image/edition acceptance, ordinary UI readiness, Keep or
+publication follows. Retain failed outputs and narrow scope in later decisions.
+
+Remaining work is to finish those independent final reviews, then determine any
+bounded repair or ordinary-path integration from actual evidence. No automated
+code checks or builds ran; bundle cost and broader lifecycle qualification remain
+unmeasured. Other research and implementation owners remain active.
