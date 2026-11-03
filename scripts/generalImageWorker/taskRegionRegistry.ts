@@ -1,7 +1,8 @@
 import { getWorkingInputAcceptedRasterIdentity, type WorkingInputAcceptedRasterWitness } from './workingInputRegistry';
 import { createHash } from 'node:crypto';
 
-import { decodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import { decodeGeneralImageBytes, decodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import { parseGeneralImageRegionOperation } from '@/lib/automation/generalImage/regionProtocol';
 import type { GeneralImageAsset } from '@/lib/automation/generalImage/types';
 import { GENERAL_IMAGE_REGION_LIMITS, type GeneralImageRegionOperation, type GeneralImageRegionReference, type GeneralImageRegionResource } from '@/lib/automation/generalImage/regionTypes';
 
@@ -115,7 +116,7 @@ export class GeneralImageTaskRegionRegistry {
     if (!ID.test(taskId)) throw new GeneralImageRegionAdmissionError();
     const source = input.find(asset => asset.role === 'source');
     const mask = input.find(asset => asset.role === 'mask');
-    if (!source || input.filter(asset => asset.role === 'source').length !== 1 || (mask && (mask.width !== source.width || mask.height !== source.height))) throw new GeneralImageRegionAdmissionError();
+    if (!source || input.filter(asset => asset.role === 'source').length !== 1 || input.filter(asset => asset.role === 'mask').length > 1 || (mask && (mask.width !== source.width || mask.height !== source.height))) throw new GeneralImageRegionAdmissionError();
     const sourceRgba = decodeGeneralImagePixels(source);
     if (!sourceRgba) throw new GeneralImageRegionAdmissionError();
     this.source = source;
@@ -231,8 +232,8 @@ export class GeneralImageTaskRegionRegistry {
     const previousSequence = this.sequence; const previousBytes = this.alphaBytes; const inserted: string[] = [];
     try { for (const resource of resources) {
       if (resource.taskId !== this.taskId || resource.intentEpoch !== this.intentEpoch || resource.sourceAssetId !== (current?'CURRENT':this.source.id) || resource.sourceSha256 !== (current?.sourceSha256??this.sourceSha256) || resource.width !== this.source.width || resource.height !== this.source.height || !ID.test(resource.id)) throw new GeneralImageRegionAdmissionError();
-      const alpha = Buffer.from(resource.alpha8Base64, 'base64');
-      if (alpha.length !== this.protectedAlpha.length || alpha.toString('base64') !== resource.alpha8Base64) throw new GeneralImageRegionAdmissionError();
+      const alpha = decodeGeneralImageBytes(resource.alpha8Base64, this.protectedAlpha.length);
+      if (!alpha) throw new GeneralImageRegionAdmissionError();
       if (alpha.some(value => value !== 0 && value !== 255)) throw new GeneralImageRegionAdmissionError();
       if (resource.maskSha256 !== hash(alpha)) throw new GeneralImageRegionAdmissionError();
       const parent = resource.parentIds.length === 1 ? this.regions.get(resource.parentIds[0]!) : undefined;
@@ -266,8 +267,9 @@ export class GeneralImageTaskRegionRegistry {
     }
   }
 
-  derive(operation: Extract<GeneralImageRegionOperation, { kind: 'derive' }>, reservation?: GeneralImageTaskRegionCapacityReservation,input?:WorkingInputAcceptedRasterWitness): GeneralImageRegionResource {
-    if (this.intentEpoch === null) throw new GeneralImageRegionAdmissionError();
+  derive(request: Extract<GeneralImageRegionOperation, { kind: 'derive' }>, reservation?: GeneralImageTaskRegionCapacityReservation,input?:WorkingInputAcceptedRasterWitness): GeneralImageRegionResource {
+    const operation = parseGeneralImageRegionOperation(request);
+    if (this.intentEpoch === null || operation?.kind !== 'derive') throw new GeneralImageRegionAdmissionError();
     const capacity = this.admissionCapacity(1, reservation);
     const parents = operation.regionIds.map(id => this.region(id,input));
     if (parents.some(parent => parent === undefined)) throw new GeneralImageRegionAdmissionError();
@@ -279,8 +281,11 @@ export class GeneralImageTaskRegionRegistry {
     const regionBounds = bounds(derived, this.source.width, this.source.height);
     if (!regionBounds) throw new GeneralImageRegionAdmissionError('empty-region');
     let covered = 0; for (const value of derived) if (value > 0) covered += 1;
-    const id = `region_${this.sequence + 1}`;
-    const reference: GeneralImageRegionReference = { id, taskId: this.taskId, intentEpoch: this.intentEpoch, sourceAssetId: parents[0]!.reference.sourceAssetId, sourceSha256: parents[0]!.reference.sourceSha256, maskSha256: hash(derived), width: this.source.width, height: this.source.height, provenance: 'derived', modelId: 'derived', checkpointSha256: null, version: ++this.sequence, bounds: regionBounds, coverage: covered / derived.length, score: null, scoreKind: null, parentIds: operation.regionIds, overlayPreviewId: null };
+    let version = this.sequence + 1;
+    while (this.regions.has(`region_${version}`)) version += 1;
+    const id = `region_${version}`;
+    const reference: GeneralImageRegionReference = { id, taskId: this.taskId, intentEpoch: this.intentEpoch, sourceAssetId: parents[0]!.reference.sourceAssetId, sourceSha256: parents[0]!.reference.sourceSha256, maskSha256: hash(derived), width: this.source.width, height: this.source.height, provenance: 'derived', modelId: 'derived', checkpointSha256: null, version, bounds: regionBounds, coverage: covered / derived.length, score: null, scoreKind: null, parentIds: operation.regionIds, overlayPreviewId: null };
+    this.sequence = version;
     this.regions.set(id, { reference, alpha: derived, refinementDepth: 0, refinementRootId: parents[0]!.refinementRootId, input:input??null }); this.alphaBytes += derived.byteLength; this.consumeCapacity(capacity, 1);
     return { ...reference, alpha8Base64: Buffer.from(derived).toString('base64') };
   }
