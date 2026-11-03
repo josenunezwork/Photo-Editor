@@ -146,8 +146,8 @@ export function createCollectionEditionDeliveryActions(ports: CollectionEditionD
         if (!cached || cached.digest !== value.contentDigest || !current()) throw new Error('edition-destination-inspection-required');
         // Native permission renewal precedes awaits that would lose the gesture.
         const permission = filesystem.requestPermission(cached.destination.handle);
-        const edition = await frozen(value);
         if (await permission !== 'granted') throw new Error('edition-destination-permission');
+        const edition = await frozen(value);
         await currentDestination(edition, cached.destination, current);
         active = cached;
         return summary(cached.destination);
