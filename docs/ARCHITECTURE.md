@@ -1918,6 +1918,15 @@ For rendering, filter, import/export, or UI work, also run npm run dev and smoke
 
 The optional Node service in `scripts/generalImageWorker/` brokers requests and starts fixed Python containers through a local Unix socket. It is outside the browser build and hosted control plane. Provider credentials never enter compute containers. The first supported result is a new native raster layer with Undo/Redo; references and masks are explicitly task-selected.
 
+The Node-side qualified Python helper catalog is request-specific. A planner request
+with `planRequired: true` and no `criteriaRevision` receives an overview retaining
+all qualified helper families, input contracts, bounds and composition constraints;
+its return and handoff detail is deferred. Other turns receive the full descriptor.
+Existing plan-only response validation and service admission prevent program
+execution on the overview turn. Formatting cannot qualify a container or grant
+helper availability, assets or execution authority. This source-reviewed change
+has no measured request-size, cost or quality benefit.
+
 ADR 0095 adds fixed native SAM 2.1 inference to that paired broker. The SAM routes
 accept bounded pixels and point/box prompts, never generated code or host paths.
 `src/lib/segmentation/` holds the separate closed protocol; the client lives with the existing

@@ -1391,3 +1391,19 @@ or builds ran; that snapshot preceded completion of the eight-folder delivery.
 ### Retired-task recovery and collection revision scope
 
 `ba13f2369ab1f3c0c9f4d0d0c0722a59ce8a9fa1` source-reviews the retired-task recovery fence and fresh-intake UI, without runtime/browser qualification. Separately, [collection revisions](.codex/gia-collection-revisions.md) now record accepted policy for exact-artifact fresh admissions, complete immutable editions and separately granted export. That collection feature is not implemented by this batch; connected repair, assembly and export remain open.
+
+
+### Initial-plan helper overview source followup
+
+`0e866e758229ba4c39e2dfdf7626e7f86679c0ae` is source-cleared for a compact
+qualified-helper overview only when the request is a planner turn, requires an
+initial plan and has no criteria revision. It keeps every qualified helper family,
+inputs, bounds and composition constraints while deferring return/handoff detail
+to later execution-capable turns. Other requests retain the full catalog; existing
+plan-only validation and service admission still prevent program execution on the
+overview turn. The formatter neither qualifies a runtime nor changes permission.
+
+This is a source-reviewed metadata change. No tests, builds, lint, typecheck, browser
+flow or provider calls ran for this slice, and no request-size, token, cost, timing
+or quality improvement is established. Collection revision integration remains
+separate pending work under its accepted scope.
