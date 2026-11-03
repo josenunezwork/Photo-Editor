@@ -91,7 +91,7 @@ export interface GeneralImageWorkerService { readonly pairUri: string; readonly 
 const HOST = '127.0.0.1'; const PORT = 48732; const MAX_TASKS = 128; const MAX_PENDING = 8;
 interface CompositeReviewHold { readonly ceiling: number; readonly intentEpoch: number; outputId: string | null; candidatePixelDigest: string | null }
 interface TaskGrant extends IntermediateTaskBudget { diagnosticRasters?:DiagnosticRasterRegistry; diagnosticRetired?:boolean; diagnosticBlocked?:boolean; compositeNegotiated?: boolean; compositeReviewHold?: CompositeReviewHold; readonly intermediateAdmission?: GeneralImageIntermediateTaskAdmission; intermediateHost?: IntermediateArtifactTaskHost; intermediateAttempted?: boolean; intermediateRetirement?: Promise<void>; readonly expires: number; readonly maxCost: number; readonly identity: string; readonly maxModelCost: number; readonly modelPolicy: string; readonly sharing: boolean; readonly assets: GeneralImageModelRequest['assets']; readonly images: boolean; imageBlocked: boolean; readonly imageService: GeneralImageWorkerStatus['imageService']; calls: number; repairCalls: number; modelCost: number; experiments: number; imageCalls: number; regionCalls: number; reservedRegionCalls: number; cost: number; intentEpoch: number | null; revoked: boolean; readonly preparations: GeneralImageMethodRegionPreparations; regions: GeneralImageTaskRegionRegistry | null; working: WorkingInputRegistry | null; workingContext: GeneralImageModelRequest | null }
-interface Operation { diagnosticRaster?:boolean; taskId: string | null; collectionParentKey:string|null; collectionEpochKey:string|null; readonly controller: AbortController; readonly settled: Promise<void>; settle(): void; cleanup: Promise<void> | null; computeStarted: boolean }
+interface Operation { diagnosticRetirement?:boolean; diagnosticRaster?:boolean; taskId: string | null; collectionParentKey:string|null; collectionEpochKey:string|null; readonly controller: AbortController; readonly settled: Promise<void>; settle(): void; cleanup: Promise<void> | null; computeStarted: boolean }
 function allowedOrigin(origin: string): boolean {
   try { const u = new URL(origin); return u.origin === origin && !u.username && !u.password && (u.protocol === 'https:' || (u.protocol === 'http:' && u.hostname === HOST)); }
   catch { return false; }
@@ -259,7 +259,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
   const cleanup = (operation: Operation): Promise<void> => {
     if (!operation.cleanup) operation.cleanup = (async () => {
       const grant = operation.taskId ? grants.get(operation.taskId) : null;
-      if (grant?.intermediateHost && operation.controller.signal.aborted) {
+      if (grant?.intermediateHost && operation.controller.signal.aborted && (!operation.diagnosticRetirement || grant.revoked)) {
         grant.intermediateRetirement ??= grant.intermediateHost.retire();
         await grant.intermediateRetirement;grant.working?.revoke();releaseCompositeReviewHold(grant);
       }
@@ -495,7 +495,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
         if(!parsed||!grant||finiteChild(parsed.taskId)||grant.intentEpoch!==parsed.intentEpoch||known&&known!==parsed.sourceDigest){send(response,409,{code:'task-unavailable'},origin);return;}
         grant.diagnosticRetired=true;grant.diagnosticRasters?.retire();
         const active=[...operations].filter(item=>item.taskId===parsed.taskId&&item.diagnosticRaster);
-        for(const item of active)item.controller.abort();
+        for(const item of active){if(!item.controller.signal.aborted)item.diagnosticRetirement=true;item.controller.abort();}
         const drained=await Promise.allSettled(active.map(settleOperation));
         if(drained.some(item=>item.status==='rejected')){quarantine();throw new Error('diagnostic-cleanup-uncertain');}
         if(!beforeDeadline(grant)||liveGrant(parsed.taskId)!==grant||grant.intentEpoch!==parsed.intentEpoch)return;
