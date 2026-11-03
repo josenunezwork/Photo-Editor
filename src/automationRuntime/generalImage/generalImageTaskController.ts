@@ -1,3 +1,4 @@
+import { GENERAL_IMAGE_RETIRED_TASK_COPY } from './generalImageRetiredTaskCopy';
 import { generalImageDiagnosticInspectionShape } from '@/lib/automation/generalImage/diagnosticInspection';
 import { prepareGeneralImageOriginalReferenceSharing, GENERAL_IMAGE_ORIGINAL_REFERENCE_COPY, type GeneralImageOriginalReferenceSharing } from './generalImageOriginalReference';
 import { parseGeneralImageOriginalReferenceAdmission } from '@/lib/automation/generalImage/originalReferenceProtocol';
@@ -351,6 +352,10 @@ export function createGeneralImageTaskController(
   const candidateCompositions = new Map<string, Readonly<{ stagedId: string; plan: GeneralImageCompositionPlan; step?: never } | { stagedId: string; step: GeneralImageNativeAdjustmentStep; plan?: never }>>();
   let transition: Readonly<{ epoch: number; abort: AbortController; kind: 'start' | 'continue' | 'publish' }> | null = null;
   const retirements = new Map<string, Readonly<{ promise: Promise<boolean>; settled: { result: boolean | null } }>>();
+  const taskRetired = () => view.taskId !== null && retirements.has(view.taskId);
+  const retiredTaskNotice = () => view.taskId !== null && retirements.get(view.taskId)?.settled.result === false
+    ? { kind: 'retirement-failed' as const, text: GENERAL_IMAGE_RETIRED_TASK_COPY.uncertain }
+    : { kind: 'continuation-refused' as const, text: GENERAL_IMAGE_RETIRED_TASK_COPY.freshTask };
   let disposed = false;
   let pendingDirection: Readonly<{ text: string; queuedAt: number; revision: number }> | null = null;
   let plannerDeliveredRevision = 0;
@@ -431,7 +436,7 @@ export function createGeneralImageTaskController(
   };
   const canProceed = () => {
     const incumbent = currentIncumbent();
-    return !criteriaReconciliation.hasPending() && !disposed && !running && !keeping && transition === null && held === null
+    return !taskRetired() && !criteriaReconciliation.hasPending() && !disposed && !running && !keeping && transition === null && held === null
     && input !== null && abort !== null && !abort.signal.aborted && now() < deadline
     && ['ready', 'partial'].includes(view.phase) && incumbent !== null
     && candidateRequirements(incumbent.metRequirementIds, incumbent.id).some(requirement => requirement.status !== 'met')
@@ -487,6 +492,7 @@ export function createGeneralImageTaskController(
     if ((next.selectedCandidateId !== undefined && next.selectedCandidateId !== view.selectedCandidateId) || (next.incumbentCandidateId !== undefined && next.incumbentCandidateId !== view.incumbentCandidateId) || (next.pendingDirection !== undefined && next.pendingDirection !== view.pendingDirection)) workingInputs.selectionChanged();
     if ((next.intentRevision !== undefined && next.intentRevision !== view.intentRevision) || (next.pendingDirection !== undefined && next.pendingDirection !== view.pendingDirection) || (next.phase !== undefined && ['stopped', 'expired', 'failed', 'published'].includes(next.phase))) { selectRepairCandidate(null); continuationReviews.reset(); }
     if ((next.intentRevision !== undefined && next.intentRevision !== view.intentRevision) || (next.phase !== undefined && ['stopped', 'expired', 'failed', 'published'].includes(next.phase))) workingInputs.reset();
+    if (taskRetired() && ['ready', 'partial', 'unsupported', 'needs-input'].includes(next.phase ?? view.phase) && !transition) next = { ...next, notice: retiredTaskNotice(), question: null };
     view = { ...view, ...next, ...(terminal ? { holdRequested: false } : {}) };
     view = { ...view, canContinue: continuationAvailable(), canProceed: canProceed() };
     emit();
@@ -728,7 +734,7 @@ export function createGeneralImageTaskController(
     const previous = retirements.get(id);
     if (previous) return previous.promise;
     const settled: { result: boolean | null } = { result: null };
-    const active = beginRequest('retire');
+    let active: ReturnType<typeof beginRequest>;
     let settle!: (result: boolean) => void;
     const promise = new Promise<boolean>(resolve => {
       settle = result => {
@@ -738,6 +744,7 @@ export function createGeneralImageTaskController(
       };
     });
     retirements.set(id, { promise, settled });
+    active = beginRequest('retire');
     try { void worker.cancel(id).then(() => settle(true), () => settle(false)); } catch { settle(false); }
     return promise;
   };
@@ -2214,6 +2221,7 @@ export function createGeneralImageTaskController(
   };
 
   const begin = async (feedback: string, preserveBrief = false) => {
+    if (taskRetired()) { running = false; set({ notice: retiredTaskNotice() }); return; }
     if (view.taskId !== null && now() >= deadline) { stopForDeadline(view.taskId); return; }
     if (!preserveBrief) setBrief(feedback, 'intent');
     const runEpoch = ++epoch;
@@ -2332,6 +2340,7 @@ export function createGeneralImageTaskController(
       } finally { if (transition === starting) { transition = null; set({ transitionPending: false }); } }
     },
     async answer(answer) {
+      if (taskRetired()) return;
       if (disposed || running || view.phase !== 'needs-input' || input === null || answer.trim().length === 0 || answer.length > GENERAL_IMAGE_LIMITS.maxGoalCharacters) return;
       if (now() >= deadline) { stopForDeadline(view.taskId!); return; }
       advanceIntent();
@@ -2339,6 +2348,7 @@ export function createGeneralImageTaskController(
       journal('plan', `Clarification received: ${answer.trim()}`); await begin(`Clarification: ${answer.trim()}`);
     },
     async correct(correction) {
+      if (taskRetired()) return;
       if (disposed || modelReceiptInvalid || running || input === null || !['ready', 'partial', 'unsupported', 'needs-input'].includes(view.phase) || correction.trim().length === 0 || correction.length > GENERAL_IMAGE_LIMITS.maxGoalCharacters) return;
       if (now() >= deadline) { stopForDeadline(view.taskId!); return; }
       const current = captureCriteria();
@@ -2349,6 +2359,7 @@ export function createGeneralImageTaskController(
       journal('plan', `Correction received: ${correction.trim()}`); await begin(`Correction: ${correction.trim()}`);
     },
     steer(text) {
+      if (taskRetired()) return 'refused';
       const direction = text.trim();
       if (disposed || modelReceiptInvalid || direction.length === 0 || direction.length > GENERAL_IMAGE_LIMITS.maxGoalCharacters || input === null) return 'refused';
       if (['ready', 'partial', 'unsupported', 'needs-input'].includes(view.phase) && !running) { void this.correct(direction); return 'started'; }
