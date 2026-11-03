@@ -22,7 +22,7 @@ const signature = (value: unknown): string => canonicalStableJson(value, COLLECT
 const optionalFile = async (read: () => Promise<File>): Promise<File | null> => { try { return await read(); } catch { return null; } };
 
 /** Both encoded identity and straight RGBA identity are required; equivalent re-encodings are refused. */
-async function checkPng(blob: Blob, identity: CollectionArtifactIdentity, current: () => Promise<boolean>): Promise<Blob | null> {
+export async function checkCollectionRevisionPng(blob: Blob, identity: CollectionArtifactIdentity, current: () => Promise<boolean>): Promise<Blob | null> {
   let bytes: Uint8Array | null = null, pixels: Uint8Array | null = null;
   try {
     if (!(blob instanceof Blob) || blob.size !== identity.pngBytes || blob.size > 32 * 1024 * 1024 || !await current()) return null;
@@ -157,7 +157,7 @@ export async function acquireCollectionRevisionArtifact(input: CollectionRevisio
       }
     }
     if (!png) return null;
-    held = await checkPng(png, identity, validate);
+    held = await checkCollectionRevisionPng(png, identity, validate);
     png = null;
     if (!held || !await validate()) return null;
     transferred = true;
