@@ -1,7 +1,7 @@
 import type { GeneralImageCollectionFence } from './collectionStoreTypes';
 
 /** Inert local edition records never restore task, publication or filesystem authority. */
-export const COLLECTION_EDITION_LIMITS = Object.freeze({ slots: 500, reviewsPerSlot: 4, findings: 32, editions: 32, revisions: 64, writes: 502 });
+export const COLLECTION_EDITION_LIMITS = Object.freeze({ slots: 500, reviewsPerSlot: 4, findings: 32, editions: 32, revisions: Number.MAX_SAFE_INTEGER, writes: 502 });
 export interface CollectionArtifactIdentity {
   readonly artifactId: string; readonly pngDigest: string; readonly pngBytes: number;
   readonly pixelDigest: string; readonly width: number; readonly height: number;
@@ -42,14 +42,29 @@ export type CollectionEditionWrite = CollectionEditionWriteBase & (
 export interface CollectionEditionDestination {
   readonly destinationId: string; readonly directoryName: string; readonly handle: FileSystemDirectoryHandle;
 }
+export interface CollectionEditionTaskLink {
+  readonly linkId: string; readonly editionDigest: string; readonly memberId: string; readonly artifact: CollectionArtifactIdentity;
+  readonly taskId: string | null; readonly assignmentId: string | null;
+  readonly status: 'admission-pending' | 'admitted' | 'admission-uncertain' | 'published'; readonly revision: number;
+}
+export interface CollectionEditionSubsetLink {
+  readonly linkId: string; readonly editionDigest: string; readonly collectionId: string;
+  readonly mapping: readonly Readonly<{ memberId: string; parentMemberId: string; artifact: CollectionArtifactIdentity }>[];
+  readonly admittedFence: GeneralImageCollectionFence | null; readonly manifestDigest: string | null;
+  readonly status: 'admission-pending' | 'admitted' | 'admission-uncertain' | 'merged'; readonly revision: number;
+}
 /** Callers consume their private checked host witnesses before committing inert records. */
 export interface CollectionEditionStore {
   list(fence: GeneralImageCollectionFence): Promise<readonly CollectionEdition[]>;
   read(fence: GeneralImageCollectionFence, editionId: string, revision?: number): Promise<CollectionEdition | null>;
   isCurrent(edition: CollectionEdition): Promise<boolean>;
-  commit(input: Readonly<{ edition: CollectionEdition; expected: CollectionEditionExpectation | null; stillAuthorized: () => boolean }>): Promise<CollectionEdition>;
+  commit(input: Readonly<{ edition: CollectionEdition; expected: CollectionEditionExpectation | null; expectedCollectionRevision?: number; stillAuthorized: () => boolean }>): Promise<CollectionEdition>;
   saveDestination(edition: CollectionEdition, destination: CollectionEditionDestination, stillAuthorized: () => boolean): Promise<void>;
   readDestination(edition: CollectionEdition): Promise<CollectionEditionDestination | null>;
+  readSubsetLinks(edition: CollectionEdition): Promise<readonly CollectionEditionSubsetLink[]>;
+  commitSubsetLink(input: Readonly<{ edition: CollectionEdition; link: CollectionEditionSubsetLink; expectedRevision: number | null; stillAuthorized: () => boolean }>): Promise<CollectionEditionSubsetLink>;
+  readTaskLinks(edition: CollectionEdition): Promise<readonly CollectionEditionTaskLink[]>;
+  commitTaskLink(input: Readonly<{ edition: CollectionEdition; link: CollectionEditionTaskLink; expectedRevision: number | null; stillAuthorized: () => boolean }>): Promise<CollectionEditionTaskLink>;
   readWrites(edition: CollectionEdition): Promise<readonly CollectionEditionWrite[]>;
   commitWrite(input: Readonly<{ edition: CollectionEdition; write: CollectionEditionWrite; expectedRevision: number | null; stillAuthorized: () => boolean }>): Promise<CollectionEditionWrite>;
 }

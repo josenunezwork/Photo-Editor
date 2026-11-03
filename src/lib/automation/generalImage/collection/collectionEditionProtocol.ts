@@ -6,7 +6,7 @@ import { generalImageByteLength } from '@/lib/automation/generalImage/pixels';
 import { validCollectionFence } from './collectionStoredRecords';
 import { collectionCount, collectionHash, collectionId, collectionText, COLLECTION_JSON_BUDGET } from './collectionGuards';
 import { COLLECTION_EDITION_LIMITS, type CollectionArtifactIdentity, type CollectionArtifactOrigin, type CollectionArtifactReview,
-  type CollectionEditionSlot, type CollectionEdition, type CollectionEditionDraft, type CollectionEditionWrite } from './collectionEditionTypes';
+  type CollectionEditionSlot, type CollectionEdition, type CollectionEditionDraft, type CollectionEditionTaskLink, type CollectionEditionSubsetLink, type CollectionEditionWrite } from './collectionEditionTypes';
 
 const nullableId = (v: unknown): v is string | null => v === null || collectionId(v);
 const nullableHash = (v: unknown): v is string | null => v === null || collectionHash(v);
@@ -93,7 +93,7 @@ export async function verifyCollectionEdition(value: unknown): Promise<Collectio
   return await digestCollectionEdition(body) === contentDigest ? parsed : null;
 }
 export function collectionEditionSidecarText(edition: CollectionEdition, kind: 'manifest' | 'review-ledger'): string {
-  return canonicalStableJson(kind === 'manifest' ? edition : { schema: 'collection-edition-review-ledger-v1', editionDigest: edition.contentDigest,
+  return canonicalStableJson(kind === 'manifest' ? { schema: 'collection-edition-export-v1', exportLayout: 'group-id-global-ordinal-v1', edition } : { schema: 'collection-edition-review-ledger-v1', editionDigest: edition.contentDigest,
     slots: edition.slots.map(slot => ({ memberId: slot.memberId, artifact: slot.artifact?.identity ?? null, reviews: slot.reviews })) }, COLLECTION_JSON_BUDGET);
 }
 export function parseCollectionEditionWrite(value: unknown): CollectionEditionWrite | null {
@@ -114,4 +114,36 @@ export function parseCollectionEditionWrite(value: unknown): CollectionEditionWr
     state: v.state as CollectionEditionWrite['state'], observedDigest: v.observedDigest as string | null, observedBytes: v.observedBytes as number | null };
   return artifact ? { ...common, kind: 'artifact', memberId: v.memberId as string, artifact }
     : { ...common, kind: v.kind as 'manifest' | 'review-ledger', contentDigest: v.contentDigest as string, bytes: v.bytes as number };
+}
+
+export function parseCollectionEditionTaskLink(value: unknown): CollectionEditionTaskLink | null {
+  const v = readExactDataRecord(value, { required: ['linkId', 'editionDigest', 'memberId', 'artifact', 'taskId', 'assignmentId', 'status', 'revision'] });
+  const artifact = v ? parseCollectionArtifactIdentity(v.artifact) : null;
+  if (!v || !artifact || !collectionId(v.linkId) || !collectionHash(v.editionDigest) || !collectionId(v.memberId) || !nullableId(v.taskId) || !nullableId(v.assignmentId)
+    || !positive(v.revision) || !['admission-pending', 'admitted', 'admission-uncertain', 'published'].includes(v.status as string)
+    || (v.taskId === null) !== (v.assignmentId === null) || (v.status === 'admitted' || v.status === 'published') && v.taskId === null
+    || v.status === 'admission-pending' && v.taskId !== null) return null;
+  return { linkId: v.linkId, editionDigest: v.editionDigest, memberId: v.memberId, artifact, taskId: v.taskId, assignmentId: v.assignmentId,
+    status: v.status as CollectionEditionTaskLink['status'], revision: v.revision };
+}
+
+export function parseCollectionEditionSubsetLink(value: unknown): CollectionEditionSubsetLink | null {
+  const v = readExactDataRecord(value, { required: ['linkId', 'editionDigest', 'collectionId', 'mapping', 'admittedFence', 'manifestDigest', 'status', 'revision'] });
+  if (!v || !collectionId(v.linkId) || !collectionHash(v.editionDigest) || !collectionId(v.collectionId) || !positive(v.revision)
+    || !['admission-pending', 'admitted', 'admission-uncertain', 'merged'].includes(v.status as string) || !nullableHash(v.manifestDigest)
+    || !(v.admittedFence === null || validCollectionFence(v.admittedFence)) || (v.admittedFence === null) !== (v.manifestDigest === null)
+    || v.admittedFence !== null && v.admittedFence.collectionId !== v.collectionId
+    || (v.status === 'admitted' || v.status === 'merged') && v.admittedFence === null
+    || v.status === 'admission-pending' && v.admittedFence !== null) return null;
+  const rows = readDenseDataArray(v.mapping, COLLECTION_EDITION_LIMITS.slots); if (!rows || !rows.length) return null;
+  const mapping: { memberId: string; parentMemberId: string; artifact: CollectionArtifactIdentity }[] = [];
+  for (const row of rows) {
+    const entry = readExactDataRecord(row, { required: ['memberId', 'parentMemberId', 'artifact'] });
+    const artifact = entry ? parseCollectionArtifactIdentity(entry.artifact) : null;
+    if (!entry || !artifact || !collectionId(entry.memberId) || !collectionId(entry.parentMemberId)) return null;
+    mapping.push({ memberId: entry.memberId, parentMemberId: entry.parentMemberId, artifact });
+  }
+  if (new Set(mapping.map(m => m.memberId)).size !== mapping.length || new Set(mapping.map(m => m.parentMemberId)).size !== mapping.length) return null;
+  return { linkId: v.linkId, editionDigest: v.editionDigest, collectionId: v.collectionId, mapping, admittedFence: v.admittedFence === null ? null : { ...v.admittedFence },
+    manifestDigest: v.manifestDigest, status: v.status as CollectionEditionSubsetLink['status'], revision: v.revision };
 }
