@@ -1,4 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
+import type { RegisteredOutputMaskCoverage } from './maskCoveragePlanning';
 import { measureMaskBoundaryDiagnostics, type MaskBoundaryDiagnostics } from './maskBoundaryDiagnostics';
 import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
 import { sha256Text, sha256Bytes } from '@/lib/automation/core/digest';
@@ -24,6 +25,54 @@ interface VerifiedBoundaryRecord {
   readonly current: () => boolean;
 }
 const verifiedBoundaries = new WeakMap<GeneralImageModelRequest, VerifiedBoundaryRecord>();
+export interface VerifiedMaskCoverageReview extends RegisteredOutputMaskCoverage {
+  readonly viewSetDigest: string;
+}
+interface VerifiedCoverageRecord {
+  readonly context: VerifiedMaskCoverageReview;
+  readonly snapshot: ReadonlyMap<PropertyKey, ReviewProperty>;
+  readonly current: () => boolean;
+}
+const verifiedCoverage = new WeakMap<GeneralImageModelRequest, VerifiedCoverageRecord>();
+/** Only retained output observations matching reconstructed native pixels enter critic metadata. */
+export function bindVerifiedMaskCoverageReview(request: GeneralImageModelRequest, record: RegisteredOutputMaskCoverage, isCurrent: () => boolean): boolean {
+  try {
+    const boundary = getVerifiedMaskBoundaryReview(request);
+    if (!isCurrent() || !boundary || request.role !== 'critic' || !request.shareEvidence || !request.qualityEvidence
+      || record.taskId !== request.taskId || record.intentEpoch !== request.intentEpoch
+      || boundary.viewSetDigest !== request.qualityEvidence.viewSetDigest
+      || record.sourceSha256 !== boundary.diagnostics.binding.sourceRgbaSha256
+      || record.candidatePixelDigest !== boundary.diagnostics.binding.candidateRgbaSha256
+      || record.protectionMaskSha256 !== boundary.diagnostics.binding.maskRgbaSha256) return false;
+    const measurement = record.measurement;
+    if (measurement.schema !== 'mask-coverage-observation-v1' || measurement.advisoryOnly !== true
+      || measurement.status !== 'available' && measurement.status !== 'unavailable') return false;
+    if (measurement.status === 'available' && (measurement.width !== boundary.diagnostics.width
+      || measurement.height !== boundary.diagnostics.height || measurement.components.length > 12
+      || record.effectiveMaskSha256 === null && record.protectionMaskSha256 !== null)) return false;
+    const context: VerifiedMaskCoverageReview = JSON.parse(canonicalStableJson({
+      taskId: record.taskId, intentEpoch: record.intentEpoch, outputId: record.outputId,
+      sourceSha256: record.sourceSha256, candidatePixelDigest: record.candidatePixelDigest,
+      protectionMaskSha256: record.protectionMaskSha256, scopeDigest: record.scopeDigest,
+      effectiveMaskSha256: record.effectiveMaskSha256, measurement,
+      viewSetDigest: boundary.viewSetDigest,
+    }, { maxDepth: 8, maxNodes: 1000, maxStringCodeUnits: 32_768, maxUtf8Bytes: 32_768 }));
+    freezeReviewGraph(context);
+    freezeReviewGraph(request);
+    const current = (): boolean => {
+      try { return isCurrent() && getVerifiedMaskBoundaryReview(request) === boundary; }
+      catch { return false; }
+    };
+    if (!current()) return false;
+    verifiedCoverage.set(request, { context, snapshot: reviewSnapshot(request), current });
+    return true;
+  } catch { return false; }
+}
+/** Absence is unavailable evidence, never a measured zero or a quality verdict. */
+export function getVerifiedMaskCoverageReview(request: GeneralImageModelRequest): VerifiedMaskCoverageReview | null {
+  const record = verifiedCoverage.get(request);
+  return record && record.current() && matchesReviewSnapshot(request, record.snapshot, false) ? record.context : null;
+}
 function freezeReviewGraph(value: unknown, seen = new WeakSet<object>()): void {
   if (value === null || typeof value !== 'object' || seen.has(value)) return;
   const prototype = Object.getPrototypeOf(value);
@@ -95,6 +144,11 @@ export function copyVerifiedContinuationReview(from: GeneralImageModelRequest, t
   const boundary = verifiedBoundaries.get(from);
   if (boundary && getVerifiedMaskBoundaryReview(from) && matchesReviewSnapshot(to, boundary.snapshot, true)) {
     bindMaskBoundaryReview(to, boundary.context, boundary.current);
+  }
+  const coverage = verifiedCoverage.get(from);
+  if (coverage && getVerifiedMaskCoverageReview(from) && matchesReviewSnapshot(to, coverage.snapshot, true)) {
+    freezeReviewGraph(to);
+    verifiedCoverage.set(to, { context: coverage.context, snapshot: reviewSnapshot(to), current: coverage.current });
   }
 }
 
