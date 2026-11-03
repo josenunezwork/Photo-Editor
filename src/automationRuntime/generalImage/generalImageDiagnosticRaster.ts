@@ -1,3 +1,4 @@
+import { generalImageDiagnosticInspectionShape } from '@/lib/automation/generalImage/diagnosticInspection';
 /** Computed maps retain task-bound evidence only; they never enter candidate or working-input state. */
 import { digestGeneralImagePixels } from '@/lib/automation/generalImage/pixelDigest';
 import { createGeneralImagePreviewCrop } from '@/lib/automation/generalImage/pixels';
@@ -11,6 +12,7 @@ export const GENERAL_IMAGE_DIAGNOSTIC_COPY = Object.freeze({
   refused: 'The diagnostic operation returned no map. Its experiment allowance remains consumed.',
   invalid: 'The diagnostic map did not match the current source, permission or operation.',
   failed: 'The diagnostic operation failed. No candidate was created.',
+  inspectionShape: 'Request one retained diagnostic alone, or pair it only with the original source at the same rectangle. The host supplies the matching original crop. Inspect candidate, reference or region views in a separate request.',
   inspection: 'The model requested a retained diagnostic map and its matching original crop.',
 });
 export interface GeneralImageDiagnosticContext {
@@ -89,9 +91,9 @@ export class GeneralImageDiagnosticRasters {
   }
   async inspect(context: GeneralImageDiagnosticContext, views: readonly Readonly<{ assetId: string; rect: GeneralImageInspectionRect }>[]): Promise<readonly GeneralImagePreview[] | null> {
     const requested = views.filter(view => view.assetId.startsWith('diagnostic-'));
-    if (requested.length !== 1 || views.length > 2) return null;
+    if (requested.length !== 1 || !generalImageDiagnosticInspectionShape(views, context.source.id)) return null;
     const view = requested[0]!, entry = this.records.get(view.assetId);
-    if (!entry || views.some(item => item !== view && (item.assetId !== context.source.id || !sameRect(item.rect, view.rect))) || !await this.verified(context, entry)) return null;
+    if (!entry || !await this.verified(context, entry)) return null;
     const pair = await this.render(context.source, entry.record, view.rect);
     if (!pair || !pair.source || !await this.verified(context, entry)) return null;
     return Object.freeze([pair.source, pair.map]);

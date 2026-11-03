@@ -1,3 +1,4 @@
+import { generalImageDiagnosticInspectionShape } from '@/lib/automation/generalImage/diagnosticInspection';
 import { prepareGeneralImageOriginalReferenceSharing, GENERAL_IMAGE_ORIGINAL_REFERENCE_COPY, type GeneralImageOriginalReferenceSharing } from './generalImageOriginalReference';
 import { parseGeneralImageOriginalReferenceAdmission } from '@/lib/automation/generalImage/originalReferenceProtocol';
 import { GeneralImageDiagnosticCandidates, GENERAL_IMAGE_DIAGNOSTIC_CANDIDATE_COPY as CANDIDATE_DIAGNOSTIC_COPY } from './generalImageDiagnosticCandidate';
@@ -1474,6 +1475,7 @@ export function createGeneralImageTaskController(
         continue;
       }
       if (proposal.kind === 'inspect') {
+        if (!generalImageDiagnosticInspectionShape(proposal.views, sourceAsset(input!.assets)!.id)) { feedback = DIAGNOSTIC_COPY.inspectionShape; continue; }
         if (request.routing.route === 'routine' && ++routineTriageStreak >= 2) routingReason = 'no-progress';
         const crops = await inspectionPreviews(runEpoch, requestRevision, proposal, referenceCandidate(), PREVIOUS_CANDIDATE_ID, true);
         if (crops === null) {

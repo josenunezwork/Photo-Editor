@@ -1,3 +1,4 @@
+import { generalImageDiagnosticInspectionShape } from '@/lib/automation/generalImage/diagnosticInspection';
 import { isDiagnosticCandidateId } from './diagnosticCandidateModelContract';
 /** Planner projection follows the service's live registry and byte validation; parsing never issues evidence. */
 import { readDenseDataArray } from '@/lib/automation/core/exactData';
@@ -111,7 +112,7 @@ export function diagnosticRasterProposalAllowed(request: GeneralImageModelReques
     const parsed = parseGeneralImageDiagnosticRasterProposal(proposal);
     return !!planning?.canGenerate && !!parsed && contains({ x: 0, y: 0, width: planning.source.width, height: planning.source.height }, parsed.rect);
   }
-  if (proposal.kind === 'inspect') return proposal.views.every(view => {
+  if (proposal.kind === 'inspect') return generalImageDiagnosticInspectionShape(proposal.views, request.assets.find(asset => asset.role === 'source')?.id ?? '') && proposal.views.every(view => {
     if (!diagnosticId(view.assetId)) return true;
     const record = planning?.records.find(entry => entry.id === view.assetId);
     return !!record && request.remainingInspections > 0 && contains(record.rect, view.rect);
