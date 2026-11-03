@@ -1,5 +1,5 @@
 /** Node research review evidence; a checked result never issues a registry operation or working-output proof. */
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
 import { readExactDataRecord } from '@/lib/automation/core/exactData';
 import { isRecord } from '@/lib/guards';
@@ -42,6 +42,7 @@ export interface IntermediateReviewTransportReceipt {
   readonly reservedMicros: number;
 }
 interface ReviewIdentity {
+  readonly reviewId: string;
   readonly taskId: string; readonly intentEpoch: number; readonly grantDigest: string;
   readonly artifactId: string; readonly artifactPixelDigest: string; readonly sourceSha256: string;
   readonly finalSupportSha256: string; readonly useDigest: string; readonly programDigest: string;
@@ -106,7 +107,7 @@ export async function prepareIntermediateArtifactReview(options: IntermediateRev
       for (let index = 3; index < decoded[0]!.length; index += 4) if (decoded[0]![index] !== decoded[2]![index]) refuse();
     }
   } finally { for (const bytes of decoded) bytes.fill(0); }
-  const identity: ReviewIdentity = Object.freeze({ taskId: grant.taskId, intentEpoch: grant.intentEpoch, grantDigest, artifactId: artifact.artifactId, artifactPixelDigest: artifact.pixelDigest, sourceSha256: grant.sourceSha256, finalSupportSha256: grant.finalSupportSha256, useDigest: use ? digest(GENERAL_IMAGE_INTERMEDIATE_DIGEST_DOMAINS.use, use) : lineage!.useDigest, programDigest: use?.programDigest ?? lineage!.programDigest, recipientDigest: grant.recipientDigest, finalPixelDigest: kind === 'final' ? targetDigest : null });
+  const identity: ReviewIdentity = Object.freeze({ reviewId: `review-${randomUUID()}`, taskId: grant.taskId, intentEpoch: grant.intentEpoch, grantDigest, artifactId: artifact.artifactId, artifactPixelDigest: artifact.pixelDigest, sourceSha256: grant.sourceSha256, finalSupportSha256: grant.finalSupportSha256, useDigest: use ? digest(GENERAL_IMAGE_INTERMEDIATE_DIGEST_DOMAINS.use, use) : lineage!.useDigest, programDigest: use?.programDigest ?? lineage!.programDigest, recipientDigest: grant.recipientDigest, finalPixelDigest: kind === 'final' ? targetDigest : null });
   const selections = [{ pixels: source, id: 'source', role: 'source' as const }, { pixels: target, id: kind === 'use' ? 'intermediate-artifact' : 'final-candidate', role: kind === 'use' ? 'reference' as const : 'candidate' as const }, { pixels: support, id: 'final-support', role: 'reference' as const }];
   const previews = [];
   for (const selection of selections) { previews.push(await createGeneralImagePreview(selection.pixels, selection.id, selection.role)); if (!current()) refuse(); }
