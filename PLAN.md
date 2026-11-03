@@ -1450,9 +1450,12 @@ feature before requests; an incompatible worker requires an update.
 Source-cleared `366d24cf198d2352c104e98721b879ce0227b696` retains bounded
 planner crop evidence for unchanged task/intent/source/mask/region and asset
 identities, with currentness checks around capture. Geometry records distinguish
-actually attached images from prior captures; duplicate or already covered views
-can reuse evidence while uncovered detail and one focused covered view per asset
-remain eligible. Diagnostic crops stay transient and critic evidence is separate.
+actually attached images from prior captures. Native coverage/deduplication uses
+actual attached previews or retained images, never geometry-only history. Exact
+evicted, unattached views can be recaptured within existing admission/per-turn
+caps; the one focused native-covered view rule applies to actual attached
+coverage, not evicted views. Diagnostic crops stay transient and critic evidence
+is separate.
 New ordinary tasks admit 16 inspection requests; saved 8-request snapshots remain
 8 and missing legacy snapshots remain 4. Inspection allowance adds neither model
 turns nor money.
@@ -1479,3 +1482,10 @@ The exact `modelContract.ts` blob is
 compiler/runtime/browser/provider execution or visual improvement is established.
 Known status-fixture URL and readiness-flag test updates remain deferred; no
 automated-green result is claimed for this combined source snapshot.
+
+
+The source followup `2b222baa79688793507a5a4d26e76abd14b069ea`, integrated
+at `0423e9877da5bb0db03aa6272c51d04a75e8e349`, keeps evicted planner detail
+recapturable and excludes geometry-only capture records from native coverage.
+The existing 16-request ordinary allowance and per-turn caps remain unchanged;
+no tests or runtime qualification accompany this source/docs receipt.

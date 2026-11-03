@@ -576,9 +576,11 @@ receiving an unrecognized request shape.
 `GeneralImagePlannerEvidence` retains bounded inspection crops and geometry
 records across unchanged task inputs, while `generalImageTaskController` checks
 actual asset identity/currentness around capture and request assembly. Only
-attached records have images in the present request. Duplicate views can reuse
-retained crops; uncovered detail and one focused native-covered view per asset
-remain eligible. Diagnostic crops stay transient. Intent/source/mask/region or
+attached records have images in the present request. Native coverage and
+deduplication rely on attached previews or actual retained images, not advisory
+geometry records. Exact evicted, unattached views remain recapturable within
+existing admission/per-turn caps. The one focused native-covered view rule applies
+to actual attached coverage, not evicted views. Diagnostic crops stay transient. Intent/source/mask/region or
 relevant asset changes invalidate stale evidence; critic evidence remains separate.
 The ordinary inspection limit becomes 16 for new tasks, retains recorded 8-request
 snapshots and defaults missing legacy snapshots to 4. This is no extra model or
@@ -604,3 +606,9 @@ all retained. No new action, region authority, execution bypass or Keep grant is
 added. Compiler/runtime/browser and image-quality qualification remain deferred.
 Known status-fixture URL/readiness-flag test updates are deferred; no automated
 green result is asserted for this combined source snapshot.
+
+
+The recapture correction is frozen in `2b222baa79688793507a5a4d26e76abd14b069ea`,
+integrated at `0423e9877da5bb0db03aa6272c51d04a75e8e349`. Its helper SHA256 is
+`b8890b1077ab72a7b1678c097a7ed65537cecc2ece4bd109e70ca39360915a62`.
+Source review does not establish executed recapture, call savings or quality.

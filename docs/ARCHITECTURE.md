@@ -2045,7 +2045,11 @@ financial allowance. Review alternatives are not additive grants or reservations
 Status negotiation requires a compatible worker before pairing.
 `GeneralImagePlannerEvidence` retains bounded inspected crops for unchanged live
 input identities, distinguishes geometry-only capture records from attached
-images, and checks currentness around capture and request assembly. Diagnostic
+images, and checks currentness around capture and request assembly. Native
+coverage/deduplication uses attached previews or actual retained images; advisory
+geometry records do not stand in for images. Exact evicted, unattached views can
+be recaptured within existing admission/per-turn caps. The one focused
+native-covered view rule applies only to actual attached coverage. Diagnostic
 crops remain transient; critics keep their separate evidence boundary. New
 ordinary admissions allow 16 inspection requests, while recorded 8-request and
 legacy 4-request allowances remain unchanged. The allowance does not add model
