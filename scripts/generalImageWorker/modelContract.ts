@@ -59,7 +59,7 @@ function localRepairInputContext(request: GeneralImageModelRequest): GeneralImag
     || request.assets.some(asset => asset.role === 'reference' || asset.id === GENERAL_IMAGE_REPAIR_ASSET_ID || asset.id === GENERAL_IMAGE_REPAIR_PARENT_ASSET_ID)) return null;
   const context = parseGeneralImageLocalRepairInputPlanningContext(request.localRepairInput);
   const source = request.assets.find(asset => asset.role === 'source');
-  if (!context || !source || context.parentAssetId === 'source' && source.id !== context.parentAssetId) return null;
+  if (!context || !source) return null;
   const scale = Math.min(1, 512 / Math.max(source.width, source.height));
   const matches = (assetId: string, role: 'source' | 'candidate' | 'reference') => {
     const previews = request.previews.filter(preview => preview.assetId === assetId);

@@ -1,3 +1,4 @@
+import type { GENERAL_IMAGE_COMPOSITE_OUTPUT_SCHEMA } from '@/lib/automation/generalImage/compositeOutputTypes';
 /** Private stage state never enters the candidate list; final pixels still require ordinary generative review. */
 import { createGeneralImageIntermediateTaskAdmission, parseGeneralImageIntermediateGenerateResult, parseGeneralImageIntermediateReviewResult, parseGeneralImageIntermediateComposeResult } from '@/lib/automation/generalImage/intermediateTaskProtocol';
 import { GENERAL_IMAGE_INTERMEDIATE_TASK_SCHEMA as VERSION, type GeneralImageIntermediateTaskAdmission, type GeneralImageIntermediateTaskAccounting, type GeneralImageIntermediateTaskSummary, type GeneralImageIntermediateTaskProposal, type GeneralImageIntermediateTaskWorkerPort } from '@/lib/automation/generalImage/intermediateTaskTypes';
@@ -68,7 +69,7 @@ export class GeneralImageIntermediate {
       this.summary = Object.freeze({ ...state, stage: 'consuming', remainingConsumptions: 0, detail: GENERAL_IMAGE_INTERMEDIATE_COPY.composing });
     }
   }
-  async dispatch(proposal: GeneralImageIntermediateTaskProposal, worker: Partial<GeneralImageIntermediateTaskWorkerPort>, policy: GeneralImageModelRoutingPolicy, signal: AbortSignal, isCurrent: () => boolean) {
+  async dispatch(proposal: GeneralImageIntermediateTaskProposal, worker: Partial<GeneralImageIntermediateTaskWorkerPort>, policy: GeneralImageModelRoutingPolicy, signal: AbortSignal, isCurrent: () => boolean, compositeOutputVersion?: typeof GENERAL_IMAGE_COMPOSITE_OUTPUT_SCHEMA) {
     const state = this.summary, source = this.source, admission = this.admission, generation = this.generation;
     const current = () => generation === this.generation && !signal.aborted && isCurrent();
     if (!state || !source || !admission || !current()) refused();
@@ -95,7 +96,7 @@ export class GeneralImageIntermediate {
         return { kind: 'reviewed' as const, result };
       }
       if (!worker.composeIntermediate || state.stage !== 'consuming') refused();
-      const result = parseGeneralImageIntermediateComposeResult(await worker.composeIntermediate({ ...binding, artifactId: proposal.artifactId, useId: proposal.useId }, signal));
+      const result = parseGeneralImageIntermediateComposeResult(await worker.composeIntermediate({ ...binding, artifactId: proposal.artifactId, useId: proposal.useId, ...(compositeOutputVersion ? { compositeOutputVersion } : {}) }, signal));
       if (!current()) refused();
       if (!result || result.state.useId !== state.useId || result.lineage.grantDigest !== this.grantDigest || result.lineage.artifactId !== state.artifactId || result.lineage.artifactPixelDigest !== this.artifactDigest || result.lineage.programDigest !== this.programDigest || result.lineage.finalSupportSha256 !== admission.finalSupportSha256 || result.accounting.heldModelCalls !== 1 || result.pixels.width !== source.width || result.pixels.height !== source.height) refused();
       const before = decodeGeneralImagePixels(source), after = decodeGeneralImagePixels(result.pixels);
