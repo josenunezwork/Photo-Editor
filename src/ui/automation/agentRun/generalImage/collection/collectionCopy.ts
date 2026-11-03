@@ -1,3 +1,4 @@
+import type { CollectionBatchDeliveryOutcome } from '@/lib/automation/generalImage/collection/collectionDeliveryActions';
 import { countNoun } from '@/lib/shell/copyFormat';
 
 export const COLLECTION_COPY = {
@@ -88,6 +89,10 @@ export const COLLECTION_COPY = {
   deleteCollection: 'Delete Collection',
   deleteMeaning: 'Delete this collection’s local records and retained results? Files already delivered stay in their output folder.',
   deliverRetained: 'Deliver Retained PNGs',
+  deliveryBatchSummary: (outcome: CollectionBatchDeliveryOutcome) => {
+    const state = { complete: 'All requested files were written and checked.', partial: 'Delivery is partial.', cancelled: 'Delivery stopped.', interrupted: 'Delivery was interrupted.' }[outcome.status];
+    return `${state} Requested: ${countNoun(outcome.requested, 'item')}. Eligible when checked: ${countNoun(outcome.eligible, 'item')}. Written and checked in this request: ${countNoun(outcome.written, 'file')}. Delivery uncertain: ${countNoun(outcome.uncertain, 'item')}. Not eligible for this request, including any already delivered: ${countNoun(outcome.skipped, 'item')}. Without a delivery outcome in this request: ${countNoun(outcome.remaining, 'item')}, including ${countNoun(outcome.unvisited, 'item')} whose eligibility was not checked. Review item statuses before continuing or reconciling uncertain writes.`;
+  },
   deliveryOnlyMeaning: 'This delivers verified retained results only. It does not restart image processing or require original sources.',
   resumeProcessing: 'Resume Processing',
   retainedDownloads: 'Continue With Retained Downloads',

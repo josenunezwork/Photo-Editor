@@ -391,12 +391,16 @@ export function CollectionTask({ initialGoal, initialStatus, initialProjectId, p
   async function deliverRetained() {
     if (inactiveRef.current || individual.opening) return;
     if (!snapshot || busy || !destinationReady || active) return;
-    const original = snapshot; const request = new AbortController(); pending.current = request; setBusy(true); setError(null);
+    const original = snapshot; const request = new AbortController(); pending.current = request; setBusy(true); setError(null); setNotice(null);
     try {
-      await delivery.deliverAvailable(original, { signal: request.signal, isCurrent: () => current(request, original.fence.projectId) && sameCollectionUiContext(currentSnapshot.current, original), onProgress: async () => { const latest = await store.read(original.fence.projectId, original.fence.collectionId); if (mounted.current && latest && sameCollectionUiContext(latest, original)) setReopened(latest); } });
+      const outcome = await delivery.deliverAvailable(original, { signal: request.signal, isCurrent: () => current(request, original.fence.projectId) && sameCollectionUiContext(currentSnapshot.current, original), onProgress: async () => { const latest = await store.read(original.fence.projectId, original.fence.collectionId); if (mounted.current && latest && sameCollectionUiContext(latest, original) && sameCollectionUiContext(currentSnapshot.current, original)) setReopened(latest); } });
+      if (mounted.current && sameCollectionUiContext(currentSnapshot.current, original)) setNotice(COPY.deliveryBatchSummary(outcome));
       const latest = await store.read(original.fence.projectId, original.fence.collectionId);
-      if (mounted.current && latest) setReopened(latest);
-    } catch { if (mounted.current) setError(COPY.error); }
+      if (mounted.current && latest && sameCollectionUiContext(latest, original)
+        && sameCollectionUiContext(currentSnapshot.current, original)) {
+        setReopened(latest);
+      }
+    } catch { if (mounted.current && sameCollectionUiContext(currentSnapshot.current, original)) setError(COPY.error); }
     finally { if (pending.current === request && mounted.current) { pending.current = null; setBusy(false); } }
   }
   async function deleteCollection() {

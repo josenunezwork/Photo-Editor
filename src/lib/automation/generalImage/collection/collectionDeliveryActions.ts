@@ -28,13 +28,26 @@ export interface CollectionDeliveryActionsOptions {
   readonly handoff: (png: Blob, fileName: string) => void | Promise<void>;
   readonly randomUUID?: () => string;
 }
+/** Counts describe this request, not prior writes or completion of image processing. */
+export interface CollectionBatchDeliveryOutcome {
+  readonly status: 'complete' | 'partial' | 'cancelled' | 'interrupted';
+  readonly requested: number;
+  readonly eligible: number;
+  readonly written: number;
+  readonly uncertain: number;
+  readonly skipped: number;
+  /** Members whose eligibility was not inspected before interruption. */
+  readonly unvisited: number;
+  /** Requested members without a write outcome, excluding known ineligible members. */
+  readonly remaining: number;
+}
 export interface CollectionDeliveryActions {
   chooseDestination(snapshot: GeneralImageCollectionSnapshot): Promise<CollectionDeliveryDestinationSummary>;
   renewDestination(snapshot: GeneralImageCollectionSnapshot): Promise<CollectionDeliveryDestinationSummary>;
   inspectDestination(snapshot: GeneralImageCollectionSnapshot): Promise<'unsupported' | 'missing' | PermissionState>;
   canDeliver(snapshot: GeneralImageCollectionSnapshot): Promise<boolean>;
   deliverRetained(snapshot: GeneralImageCollectionSnapshot, selection: CollectionDeliverySelection, control: CollectionDeliveryControl): Promise<CollectionDeliveryOutcome>;
-  deliverAvailable(snapshot: GeneralImageCollectionSnapshot, control: CollectionDeliveryControl): Promise<{ readonly written: number; readonly uncertain: number }>;
+  deliverAvailable(snapshot: GeneralImageCollectionSnapshot, control: CollectionDeliveryControl): Promise<CollectionBatchDeliveryOutcome>;
   prepareRetry(snapshot: GeneralImageCollectionSnapshot, selection: CollectionDeliverySelection, expectedIntentId: string): CollectionDeliveryRetryReview;
   retryUncertain(snapshot: GeneralImageCollectionSnapshot, selection: CollectionDeliverySelection, review: CollectionDeliveryRetryReview, control: CollectionDeliveryControl): Promise<CollectionDeliveryOutcome>;
   reconcile(snapshot: GeneralImageCollectionSnapshot, selection: CollectionDeliverySelection, control: CollectionDeliveryControl): Promise<CollectionDeliveryOutcome>;
@@ -242,25 +255,41 @@ export function createCollectionDeliveryActions(options: CollectionDeliveryActio
       const owner = Object.freeze({});
       const generation = operationGeneration;
       batchOwner = owner;
-      let written = 0; let uncertain = 0;
+      const members = snapshot.manifest.members.map(member => ({ memberId: member.memberId, index: member.index }));
+      const selected: CollectionDeliverySelection[] = [];
+      let written = 0; let uncertain = 0; let skipped = 0; let visited = 0;
+      let interrupted = false;
+      const live = () => { try { return authorized(control, generation); } catch { return false; } };
       try {
-        if (!activeDestination || !sameFence(activeDestination.fence, snapshot.fence)) throw new Error('collection-delivery-destination-required');
-        for (let offset = 0; offset < snapshot.manifest.members.length; offset += 25) {
-          if (!authorized(control, generation)) break;
-          await assertSnapshot(snapshot);
-          const page = await store.readPage({ fence: snapshot.fence, offset, limit: 25 });
-          if (page.length > 25) throw new Error('collection-delivery-page-limit');
-          for (const item of page) {
-            if (!authorized(control, generation)) break;
-            if (item.executionState !== 'ready' || item.result === null
-              || item.deliveryState !== 'awaiting-destination' && item.deliveryState !== 'handoff-requested') continue;
-            const outcome = await deliverRetained(snapshot, { memberId: item.memberId, expectedRevision: item.revision }, control, owner);
-            if (outcome.status === 'written') written += 1; else uncertain += 1;
-            await control.onProgress?.();
+        try {
+          if (!activeDestination || !sameFence(activeDestination.fence, snapshot.fence)) throw new Error('collection-delivery-destination-required');
+          // Inspect the exact requested set before writes change row revisions.
+          for (let offset = 0; offset < members.length && live(); offset += 25) {
+            await assertSnapshot(snapshot);
+            const page = await store.readPage({ fence: snapshot.fence, offset, limit: 25 });
+            if (!live()) break;
+            const expected = members.slice(offset, offset + 25);
+            if (page.length !== expected.length || page.some((item, index) => item.memberId !== expected[index]?.memberId
+              || item.member.index !== expected[index]?.index || item.member.memberId !== item.memberId)) throw new Error('collection-delivery-page-mismatch');
+            for (const item of page) {
+              visited += 1;
+              if (item.executionState !== 'ready' || item.result === null
+                || item.deliveryState !== 'awaiting-destination' && item.deliveryState !== 'handoff-requested') { skipped += 1; continue; }
+              selected.push({ memberId: item.memberId, expectedRevision: item.revision });
+            }
           }
-          if (page.length < 25) break;
-        }
-        return { written, uncertain };
+          if (visited === members.length) {
+            for (const selection of selected) {
+              if (!live()) break;
+              const outcome = await deliverRetained(snapshot, selection, control, owner);
+              if (outcome.status === 'written') written += 1; else uncertain += 1;
+              await control.onProgress?.();
+            }
+          }
+        } catch { interrupted = true; }
+        const status = !live() ? 'cancelled' : interrupted ? 'interrupted' : written === members.length ? 'complete' : 'partial';
+        return { status, requested: members.length, eligible: selected.length, written, uncertain, skipped,
+          unvisited: members.length - visited, remaining: members.length - skipped - written - uncertain };
       } finally { if (batchOwner === owner) batchOwner = null; }
     },
     prepareRetry(snapshot, selection, expectedIntentId) {
