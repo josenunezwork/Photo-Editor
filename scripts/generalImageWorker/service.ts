@@ -968,11 +968,11 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
         copyVerifiedContinuationReview(projectedRequest,backendRequest);
         if(parsed.continuationReview&&!getVerifiedContinuationReview(backendRequest)){send(response,409,{code:'working-input-unavailable'},origin);return;}
         const diagnosticEvidence=(backendRequest.diagnosticRasters?.length??0)>0||backendRequest.previews.some(preview=>preview.role==='diagnostic'||preview.assetId.startsWith('diagnostic-'));
-        const diagnosticEligible=backendRequest.diagnosticRaster?.ready===true&&!child&&!grant.diagnosticBlocked&&!grant.diagnosticRetired&&diagnosticRasterOriginalContext(backendRequest)&&await options.runner.available();
+        const diagnosticEligible=backendRequest.diagnosticRaster!==undefined&&!child&&!grant.diagnosticBlocked&&!grant.diagnosticRetired&&diagnosticRasterOriginalContext(backendRequest)&&await options.runner.available();
         if(!beforeDeadline(grant)||liveGrant(parsed.taskId)!==grant)return;
         if(diagnosticEvidence&&(!diagnosticEligible||!grant.diagnosticRasters||!await grant.diagnosticRasters.verifyPlannerEvidence(backendRequest))){send(response,409,{code:'diagnostic-raster-unavailable'},origin);return;}
         const {diagnosticRaster:_submittedDiagnosticCapability,diagnosticRasters:_submittedDiagnosticRecords,...withoutDiagnostic}=backendRequest;
-        const diagnosticProjection:GeneralImageModelRequest={...withoutDiagnostic,...(diagnosticEligible?{diagnosticRaster:diagnosticRasterCapability(true),diagnosticRasters:grant.diagnosticRasters?.descriptors()??[]}: {})};
+        const diagnosticProjection:GeneralImageModelRequest={...withoutDiagnostic,...(diagnosticEligible?{diagnosticRaster:diagnosticRasterCapability(backendRequest.diagnosticRaster?.ready===true&&(!grant.diagnosticRasters||grant.diagnosticRasters.available())),diagnosticRasters:grant.diagnosticRasters?.descriptors()??[]}: {})};
         copyVerifiedContinuationReview(backendRequest,diagnosticProjection);backendRequest=diagnosticProjection;
         const pythonTools = !child && parsed.role === 'planner' && ordinaryTaskIds.has(parsed.taskId) ? options.runner.qualifiedPythonTools?.() : null;
         if (pythonTools) bindGeneralImagePythonToolContext(backendRequest, pythonTools, () => beforeDeadline(grant) && grant.intentEpoch === parsed.intentEpoch && liveGrant(parsed.taskId) === grant && !controller.signal.aborted && JSON.stringify(options.runner.qualifiedPythonTools?.()) === JSON.stringify(pythonTools));
