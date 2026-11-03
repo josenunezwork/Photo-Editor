@@ -987,7 +987,8 @@ function psdCharacterStyleFields(
     color: psdColorToHex(style.fillColor, warnings, layer),
     fontFamily: quoteFontFamily(photoshopPointTextFontFamily(fontName)),
     fontSize,
-    fontStretch: clampNumber(finiteNumber(style.horizontalScale, 100), 50, 200),
+    // PSD character scale is a factor; the editor stores CSS percentages.
+    fontStretch: clampNumber(finiteNumber(style.horizontalScale, 1) * 100, 50, 200),
     fontWeight: bold ? 700 : 400,
     italic,
     letterSpacing: finiteNumber(style.tracking, 0) / 1000 * fontSize,
