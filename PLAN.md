@@ -1386,3 +1386,8 @@ or builds ran; that snapshot preceded completion of the eight-folder delivery.
 ### Mask coverage and inspection source followup
 
 `025c74d6ac46eaeefeb2279091a8e59fc43ac49a` binds advisory mask occupancy/topology to live regions and exact output review, aligns original-map inspection admission, retains cohort task tombstones after restart and clarifies progress counts. See the [wave record](.codex/gia-parallel-task-repairs.md#advisory-mask-coverage-and-inspection-accounting). No support expansion or measured runtime, quality, Stop-latency or savings improvement is established; the earlier method attempt remains partial and unqualified.
+
+
+### Retired-task recovery and collection revision scope
+
+`ba13f2369ab1f3c0c9f4d0d0c0722a59ce8a9fa1` source-reviews the retired-task recovery fence and fresh-intake UI, without runtime/browser qualification. Separately, [collection revisions](.codex/gia-collection-revisions.md) now record accepted policy for exact-artifact fresh admissions, complete immutable editions and separately granted export. That collection feature is not implemented by this batch; connected repair, assembly and export remain open.

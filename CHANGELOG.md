@@ -64,6 +64,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - The optional agentic build can use a paired local SAM 2.1 worker to preview point- or rectangle-prompted object masks and apply an ordinary selection with Undo. Inference runs on the Mac GPU; the existing offline selection model remains available.
 
 ### Fixed
+- Source-only implementation: retired worker tasks refuse further same-task directions or recovery. Recovery controls direct users to fresh task setup; uncertain retirement requires pairing again, and opening setup starts no work.
 - Source-only implementation: cohort reservations keep task identities unavailable after restart without restoring grants. Original-map inspection uses the same bounded request shape in planner and controller; progress labels distinguish admitted requests from distinct delivered views or completed model reviews.
 - Source-only implementation: planner learning retains trial feedback for admitted newly created methods; method relevance ignores listed metadata exclusions. Recovery distinguishes exhausted calls from reserved allowance, shows missing or outdated candidate review, and keeps unmet method proof separate from image results.
 - Source-only implementation: passive diagnostic observations preserve CURRENT planning availability. Planner guidance now states that the remaining model allowance includes the current request and subsequent planning/review, without adding calls or skipping QA; savings are unmeasured.
