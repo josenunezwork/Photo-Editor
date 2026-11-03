@@ -1,0 +1,58 @@
+import { useEffect, useState } from 'react';
+import type { CollectionEdition, CollectionEditionSlot, CollectionEditionTaskLink, CollectionEditionSubsetLink } from '@/lib/automation/generalImage/collection/collectionEditionTypes';
+import type { CollectionEditionDeliverySummary } from '@/lib/automation/generalImage/collection/collectionEditionDeliveryActions';
+import { ASK_CONTROL_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import { COLLECTION_EDITION_COPY as COPY } from './collectionEditionCopy';
+
+interface Props {
+  readonly taskLinks: readonly CollectionEditionTaskLink[]; readonly subsetLinks: readonly CollectionEditionSubsetLink[];
+  readonly onCheckAdmission: (link: CollectionEditionSubsetLink) => void; readonly onOpenBatch: (link: CollectionEditionSubsetLink) => void;
+  readonly editions: readonly CollectionEdition[]; readonly edition: CollectionEdition | null;
+  readonly busy: boolean; readonly disabled: boolean; readonly canRepair: boolean;
+  readonly destinationAccess: 'unsupported' | 'missing' | PermissionState | null; readonly destinationReady: boolean;
+  readonly outcome: CollectionEditionDeliverySummary | null;
+  readonly onSelect: (edition: CollectionEdition) => void; readonly onCreate: () => void; readonly onFreeze: () => void;
+  readonly onAttach: (slot: CollectionEditionSlot, file: File) => void;
+  readonly onRepair: (slot: CollectionEditionSlot) => void;
+  readonly onSubset: (memberIds: readonly string[], correction: string) => void;
+  readonly onDestination: () => void; readonly onRenew: () => void; readonly onExport: () => void; readonly onReconcile: () => void; readonly onStop: () => void;
+}
+
+/** Edition membership and recorded review evidence remain separate from checked file delivery. */
+export function CollectionEditionPanel(props: Readonly<Props>) {
+  const { edition, busy, disabled } = props;
+  const [page, setPage] = useState(0);
+  const [selected, setSelected] = useState<readonly string[]>([]);
+  const [correction, setCorrection] = useState('');
+  useEffect(() => { setPage(0); setSelected([]); setCorrection(''); }, [edition?.contentDigest]);
+  const locked = disabled || busy;
+  const pages = Math.max(1, Math.ceil((edition?.slots.length ?? 0) / 25));
+  const button = `${ASK_CONTROL_CLASS} min-h-11`;
+  return <section aria-label={COPY.title} aria-busy={busy} className="grid gap-2 rounded border border-border p-2">
+    <h4 className="font-medium">{COPY.title}</h4><p className="text-secondary">{COPY.meaning}</p>
+    <div className="flex flex-wrap gap-2"><button type="button" className={button} disabled={locked} onClick={props.onCreate}>{COPY.create}</button>{busy ? <button type="button" className={button} disabled={disabled} onClick={props.onStop}>{COPY.stop}</button> : null}</div>
+    {props.editions.length ? <label className="grid gap-1">{COPY.edition}<select className="focus-ring min-h-11 rounded border border-control bg-input px-2" disabled={locked} value={edition?.contentDigest ?? ''} onChange={event => { const next = props.editions.find(value => value.contentDigest === event.target.value); if (next) props.onSelect(next); }}><option value="">{COPY.selectEdition}</option>{props.editions.map(value => <option key={value.contentDigest} value={value.contentDigest}>{COPY.editionOption(value.editionId, value.revision, value.state)}</option>)}</select></label> : <p className="text-secondary">{COPY.empty}</p>}
+    {edition ? <>
+      {props.taskLinks.length || props.subsetLinks.length ? <section aria-label={COPY.links} className="grid gap-2"><h5>{COPY.links}</h5><p className="text-secondary">{COPY.linkMeaning}</p>{props.taskLinks.map(link => <p key={link.linkId}>{COPY.taskLink(link.status)}</p>)}{props.subsetLinks.map(link => <div key={link.linkId} className="grid gap-1"><p>{COPY.subsetLink(link.status)}</p>{link.status === 'admission-pending' || link.status === 'admission-uncertain' ? <button type="button" className={`${button} w-fit`} disabled={locked} onClick={() => props.onCheckAdmission(link)}>{COPY.checkAdmission}</button> : <button type="button" className={`${button} w-fit`} disabled={locked} onClick={() => props.onOpenBatch(link)}>{COPY.openBatch}</button>}</div>)}</section> : null}
+      <p>{COPY.membership(edition.slots.length)}</p><p className="text-secondary">{COPY.qualityMeaning}</p>
+      <ul className="grid gap-2">{edition.slots.slice(page * 25, (page + 1) * 25).map(slot => <li key={slot.memberId} className="grid gap-2 rounded border border-border p-2">
+        <p className="break-words font-medium">{slot.label}</p>
+        {slot.artifact ? <>
+          <p className="text-secondary">{COPY.artifact(slot.artifact.identity.width, slot.artifact.identity.height)}</p><label className="grid gap-1">{COPY.chooseExact}<input type="file" accept="image/png" disabled={locked} onChange={event => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ''; if (file) props.onAttach(slot, file); }} /><span className="text-secondary">{COPY.exactMeaning}</span></label>
+          <label className="flex min-h-11 items-center gap-2"><input type="checkbox" disabled={locked || edition.state !== 'frozen'} checked={selected.includes(slot.memberId)} onChange={event => setSelected(previous => event.target.checked ? [...previous, slot.memberId] : previous.filter(id => id !== slot.memberId))} />{COPY.select(slot.label)}</label>
+          <button type="button" className={`${button} w-fit`} disabled={locked || !props.canRepair || edition.state !== 'frozen'} onClick={() => props.onRepair(slot)}>{COPY.repair}</button>
+        </> : <p className="text-secondary">{COPY.missing}</p>}
+        <details><summary className="focus-ring min-h-11 cursor-pointer py-2">{COPY.history}</summary><div className="grid gap-2 break-words text-secondary"><p>{slot.selectionReason}</p><p>{COPY.provenance}</p><pre className="max-h-40 overflow-auto whitespace-pre-wrap text-[11px]">{JSON.stringify(slot.artifact, null, 2)}</pre><p>{COPY.reviews}</p>{slot.reviews.length ? slot.reviews.map(review => <div key={review.reviewId} className="grid gap-1"><p>{COPY.review(COPY.scopes[review.scope], COPY.verdicts[review.verdict])}</p><pre className="max-h-40 overflow-auto whitespace-pre-wrap text-[11px]">{JSON.stringify(review, null, 2)}</pre></div>) : <p>{COPY.noReviews}</p>}</div></details>
+      </li>)}</ul>
+      <nav aria-label={COPY.members} className="flex flex-wrap items-center gap-2"><button type="button" className={button} disabled={page === 0} onClick={() => setPage(value => value - 1)}>{COPY.previous}</button><span>{COPY.page(page + 1, pages)}</span><button type="button" className={button} disabled={page + 1 >= pages} onClick={() => setPage(value => value + 1)}>{COPY.next}</button></nav>
+      {edition.state === 'draft' ? <><p className="text-secondary">{COPY.freezeMeaning}</p><button type="button" className={`${button} w-fit`} disabled={locked} onClick={props.onFreeze}>{COPY.freeze}</button></> : <>
+        <p className="text-secondary">{COPY.correctionMeaning}</p><p>{COPY.selection(selected.length)}</p>
+        <label className="grid gap-1">{COPY.correction}<textarea className="focus-ring min-h-20 rounded border border-control bg-input p-2" disabled={locked} value={correction} maxLength={300} onChange={event => setCorrection(event.target.value)} /></label>
+        <p className="text-secondary">{COPY.subsetMeaning}</p><button type="button" className={`${button} w-fit`} disabled={locked || !selected.length || !correction.trim()} onClick={() => props.onSubset(selected, correction.trim())}>{COPY.subset}</button>
+        <p className="text-secondary">{COPY.exportMeaning}</p>
+        {props.destinationAccess === 'unsupported' ? <p>{COPY.destinationUnsupported}</p> : <div className="flex flex-wrap gap-2"><button type="button" className={button} disabled={locked || props.destinationAccess !== 'missing'} onClick={props.onDestination}>{COPY.destination}</button>{props.destinationAccess && props.destinationAccess !== 'missing' ? <button type="button" className={button} disabled={locked} onClick={props.onRenew}>{COPY.renew}</button> : null}<button type="button" className={button} disabled={locked || !props.destinationReady} onClick={props.onExport}>{COPY.export}</button><button type="button" className={button} disabled={locked || !props.destinationReady} onClick={props.onReconcile}>{COPY.reconcile}</button></div>}
+      </>}
+    </> : null}
+    {props.outcome ? <div role="status" className="grid gap-1"><p>{COPY.deliveryStates[props.outcome.status]}</p><p>{COPY.fileCounts(props.outcome.written, props.outcome.uncertain, props.outcome.requested)}</p><p>{COPY.deliveryDetails(props.outcome)}</p></div> : null}
+  </section>;
+}
