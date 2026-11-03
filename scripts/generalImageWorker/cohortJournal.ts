@@ -143,6 +143,7 @@ export async function openCohortJournal(operatorFilePath: string, options: Cohor
   let handle: FileHandle | undefined;
   try {
     handle = await open(operatorFilePath, constants.O_CREAT | constants.O_RDWR | constants.O_APPEND | constants.O_NOFOLLOW, 0o600);
+    const lease = await readLease(`${operatorFilePath}.lock/owner`);
     const stat = await handle.stat();
     if (!stat.isFile() || stat.nlink !== 1 || (stat.mode & 0o777) !== 0o600 || (process.getuid && stat.uid !== process.getuid()) || stat.size > maxBytes) throw fault();
     await handle.sync();
@@ -201,9 +202,9 @@ export async function openCohortJournal(operatorFilePath: string, options: Cohor
       }
     }
     const source = await handle.readFile('utf8');
-    if (source && !source.endsWith('\n')) throw fault();
+    if (Buffer.byteLength(source) !== byteLength || source && !source.endsWith('\n')) throw fault();
     for (const line of source ? source.slice(0, -1).split('\n') : []) {
-      if (Buffer.byteLength(line) > MAX_RECORD_BYTES || events.length >= maxEvents) throw fault();
+      if (Buffer.byteLength(line) + 1 > MAX_RECORD_BYTES || events.length >= maxEvents) throw fault();
       const value: unknown = JSON.parse(line);
       if (!isRecord(value) || !keys(value, ['version', 'sequence', 'previous', 'event', 'hash']) || value.version !== 1 || value.sequence !== events.length + 1 || value.previous !== previous || !digest(value.hash)) throw fault();
       const event = parseEvent(value.event);
@@ -220,8 +221,24 @@ export async function openCohortJournal(operatorFilePath: string, options: Cohor
     let poisoned = false;
     let queue = Promise.resolve();
     const journalHandle = handle;
+    // The descriptor alone can survive unlink or replacement; acknowledgments
+    // require the operator path, private directory and lease to remain bound.
+    async function verifyStorage(expectedBytes: number): Promise<void> {
+      try {
+        const current = await journalHandle.stat();
+        const pathStat = await lstat(operatorFilePath);
+        const parentStat = await lstat(directory);
+        const owner = await readLease(`${operatorFilePath}.lock/owner`);
+        if (!current.isFile() || current.dev !== stat.dev || current.ino !== stat.ino || current.nlink !== 1 || current.size !== expectedBytes || (current.mode & 0o777) !== 0o600 || current.uid !== stat.uid ||
+            !pathStat.isFile() || pathStat.isSymbolicLink() || pathStat.dev !== stat.dev || pathStat.ino !== stat.ino || pathStat.size !== expectedBytes ||
+            !parentStat.isDirectory() || parentStat.isSymbolicLink() || parentStat.dev !== directoryStat.dev || parentStat.ino !== directoryStat.ino || (parentStat.mode & 0o777) !== 0o700 || parentStat.uid !== directoryStat.uid ||
+            owner.pid !== lease.pid || owner.token !== lease.token) throw fault();
+      } catch { poisoned = true; throw fault(); }
+    }
+    await verifyStorage(byteLength);
     async function append(event: CohortJournalEvent): Promise<void> {
       if (closed || poisoned) throw fault();
+      await verifyStorage(byteLength);
       const serialized = JSON.stringify(event);
       const prior = seen.get(event.eventId);
       if (prior !== undefined) { if (prior !== serialized) throw fault(); return; }
@@ -239,6 +256,7 @@ export async function openCohortJournal(operatorFilePath: string, options: Cohor
           offset += result.bytesWritten;
         }
         await journalHandle.sync();
+        await verifyStorage(byteLength + bytes.length);
       } catch { poisoned = true; throw fault(); }
       byteLength += bytes.length;
       previous = hash;

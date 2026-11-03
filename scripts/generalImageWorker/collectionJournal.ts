@@ -200,6 +200,7 @@ export async function openCollectionJournal(operatorFilePath: string, options: C
   let handle: FileHandle | undefined;
   try {
     handle = await open(operatorFilePath, constants.O_CREAT | constants.O_RDWR | constants.O_APPEND | constants.O_NOFOLLOW, 0o600);
+    const lease = await readLease(`${operatorFilePath}.lock/owner`);
     const stat = await handle.stat();
     if (!stat.isFile() || stat.nlink !== 1 || (stat.mode & 0o777) !== 0o600 || process.getuid && stat.uid !== process.getuid() || stat.size > maxBytes) throw fault();
     await handle.sync(); await syncDirectory(directory);
@@ -207,6 +208,7 @@ export async function openCollectionJournal(operatorFilePath: string, options: C
     const events: CollectionJournalEvent[] = [], seen = new Map<string, string>(), jobs = new Map<string, Job>();
     const pendingCapacity = new Map<string, Readonly<{ memberCount: number; events: number; bytes: number }>>();
     const selectionIds = new Set<string>();
+    const recoveredAttempts = new Set<string>();
     const ledgerIds = new Set<string>(), admissionIds = new Set<string>(), attemptIds = new Set<string>(), taskIds = new Set<string>(), reservationIds = new Set<string>(), repairIds = new Set<string>(), variantIds = new Set<string>();
     const chosenMember = (job: Job) => job.admission.canaryMemberId ?? job.selectionChoice?.chosenMemberId ?? null;
     function validate(event: CollectionJournalEvent, replay: boolean): void {
@@ -268,6 +270,8 @@ export async function openCollectionJournal(operatorFilePath: string, options: C
         if (job.stopped || job.overBudget || !replay && Date.now() >= attempt.event.deadlineAt || attempt.retired || attempt.terminal || attempt.event.executionEpoch !== job.epoch || reservationIds.has(event.reservationId) || event.category === 'model' && (attempt.modelCalls >= (attempt.repairStart ? 13 : 24) || attempt.modelCharges + event.amountMicros > attempt.event.heldModelMicros) || event.category === 'image' && (attempt.imageCalls >= 1 || attempt.imageCharges + event.amountMicros > attempt.event.heldImageMicros)) throw fault();
         if (attempt.negative && (!attempt.repairStart || attempt.repairDecision && (attempt.repairDecision.outcome !== 'variant' || !attempt.repairExecution) || !attempt.repairDecision && attempt.modelCalls >= attempt.repairStart.modelCalls + 1 || event.category !== 'model')) throw fault();
       } else if (event.kind === 'terminal') {
+        // Restart cannot reconstruct the live critic and accounting evidence.
+        if (!replay && recoveredAttempts.has(event.attemptId) && event.conclusive) throw fault();
         if (attempt.terminal || event.retainedModelMicros < attempt.modelCharges || event.retainedImageMicros < attempt.imageCharges || !event.conclusive && (event.retainedModelMicros < attempt.event.heldModelMicros || event.retainedImageMicros < attempt.event.heldImageMicros) || event.outcome === 'ready' && (job.stopped || attempt.modelCalls < 1 || !replay && Date.now() >= attempt.event.deadlineAt || attempt.event.executionEpoch !== job.epoch)) throw fault();
         if (attempt.negative && event.outcome === 'ready' && (!attempt.repairExecution || attempt.modelCalls <= attempt.repairExecution.modelCalls || event.candidatePixelDigest === attempt.negative.candidatePixelDigest || event.reviewReceiptId === attempt.negative.reviewReceiptId)) throw fault();
         if (attempt.repairStart && (!attempt.repairDecision || attempt.repairDecision.outcome === 'unavailable' && attempt.modelCalls > attempt.repairStart.modelCalls) && event.conclusive) throw fault();
@@ -317,7 +321,7 @@ export async function openCollectionJournal(operatorFilePath: string, options: C
       job.overBudget ||= retained.model > a.modelMicros || retained.image > a.imageMicros || retained.model + retained.image > a.totalMicros;
     }
     const source = await handle.readFile('utf8');
-    if (source && !source.endsWith('\n')) throw fault();
+    if (Buffer.byteLength(source) !== byteLength || source && !source.endsWith('\n')) throw fault();
     for (const line of source ? source.slice(0, -1).split('\n') : []) {
       const bytes = Buffer.byteLength(line) + 1;
       const value: unknown = JSON.parse(line);
@@ -326,11 +330,28 @@ export async function openCollectionJournal(operatorFilePath: string, options: C
       if (createHash('sha256').update(payload).digest('hex') !== value.hash || seen.has(event.eventId)) throw fault();
       validate(event, true); capacity(event, bytes); apply(event, serialized, bytes); previous = value.hash;
     }
+    for (const job of jobs.values()) for (const attempt of job.attempts.values()) if (!attempt.terminal) recoveredAttempts.add(attempt.event.attemptId);
     let closed = false, closing = false, poisoned = false;
     let queue = Promise.resolve(), closePromise: Promise<void> | undefined;
     const journalHandle = handle;
+    // The descriptor alone can survive unlink or replacement; acknowledgments
+    // require the operator path, private directory and lease to remain bound.
+    async function verifyStorage(expectedBytes: number): Promise<void> {
+      try {
+        const current = await journalHandle.stat();
+        const pathStat = await lstat(operatorFilePath);
+        const parentStat = await lstat(directory);
+        const owner = await readLease(`${operatorFilePath}.lock/owner`);
+        if (!current.isFile() || current.dev !== stat.dev || current.ino !== stat.ino || current.nlink !== 1 || current.size !== expectedBytes || (current.mode & 0o777) !== 0o600 || current.uid !== stat.uid ||
+            !pathStat.isFile() || pathStat.isSymbolicLink() || pathStat.dev !== stat.dev || pathStat.ino !== stat.ino || pathStat.size !== expectedBytes ||
+            !parentStat.isDirectory() || parentStat.isSymbolicLink() || parentStat.dev !== directoryStat.dev || parentStat.ino !== directoryStat.ino || (parentStat.mode & 0o777) !== 0o700 || parentStat.uid !== directoryStat.uid ||
+            owner.pid !== lease.pid || owner.token !== lease.token) throw fault();
+      } catch { poisoned = true; throw fault(); }
+    }
+    await verifyStorage(byteLength);
     async function append(event: CollectionJournalEvent): Promise<void> {
       if (closed || poisoned) throw fault();
+      await verifyStorage(byteLength);
       const serialized = JSON.stringify(event), prior = seen.get(event.eventId);
       if (prior !== undefined) { if (prior !== serialized) throw fault(); return; }
       validate(event, false);
@@ -342,6 +363,7 @@ export async function openCollectionJournal(operatorFilePath: string, options: C
         let offset = 0;
         while (offset < bytes.length) { const result = await journalHandle.write(bytes, offset, bytes.length - offset); if (!result.bytesWritten) throw fault(); offset += result.bytesWritten; }
         await journalHandle.sync();
+        await verifyStorage(byteLength + bytes.length);
       } catch { poisoned = true; throw fault(); }
       byteLength += bytes.length; previous = hash; apply(event, serialized, bytes.length);
     }
