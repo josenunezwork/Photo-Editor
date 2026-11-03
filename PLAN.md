@@ -1542,3 +1542,22 @@ running it. No tests, compiler, lint, build, browser or provider execution ran.
 Earlier invalid raw opinions stay invalid and historical canonical coverage
 remains 0/3; separate selectors on the earlier source are unaffected. No live
 provider compatibility, quality improvement or retrospective acceptance is claimed.
+
+
+### Bounded OpenAI preflight transport source followup
+
+Source-cleared `914fa72a7258a31b927add77a7463ee4ab1a5060` and
+`2bfb7be2a304aca9bde2f09409cfc9a744349842` add a fixed catalog GET /
+input-token-count POST helper. At most three total attempts, including the first,
+share one 60-second budget per preflight operation, clipped by applicable caller
+deadline/abort. A valid Retry-After minimum is honored in full or retry is refused
+when it cannot fit. Bounded reads, redirect refusal and cancellation remain;
+paid generation is still single-dispatch. Gemini, budgets and authority are
+unchanged. The [source receipt](.codex/gia-parallel-task-repairs.md#bounded-openai-preflight-transport)
+records exact helper identity and limits.
+
+The existing routing fixture was maintained by source inspection and was not run.
+No tests, imports, compiler, lint, build, browser or provider execution ran for this
+source/docs slice; no runtime reliability improvement is established. Product
+changes do not update previously frozen research wrappers automatically. Variants
+implementation status remains separate from its published ADR-first authority.

@@ -672,3 +672,29 @@ canonical coverage 0/3 unchanged. Independent selectors on the earlier source
 are separate evidence. No tests, imports, compiler, lint, build, API or browser
 execution ran for this slice; provider schema acceptance, live QA and visual
 quality improvement remain unqualified.
+
+
+## Bounded OpenAI preflight transport
+
+Independent source review clears `914fa72a7258a31b927add77a7463ee4ab1a5060`
+and `2bfb7be2a304aca9bde2f09409cfc9a744349842`. The final
+`providerPreflight.ts` Git blob is `7eef51575bfbe7c57c48cf8d2cd95dee2dfa76ee`.
+Only fixed OpenAI catalog GET and input-token-count POST operations may retry
+recognized transient failures, at most three attempts including the first. Each
+operation's attempts and backoff share one 60-second budget, clipped by applicable
+absolute caller deadline and abort. A valid server Retry-After minimum is honored
+in full; insufficient remaining time fails before retry rather than shortening
+the server delay. Reads stay bounded and redirects are refused.
+
+Planner, cohort-selection, collection-repair and intermediate-use-review count
+paths use the helper, while cached routing and waiter behavior retain their
+contracts. Optional sanitized attempt observations add no execution authority.
+Paid model/image generation remains single-dispatch, with existing accounting,
+allowances and uncertainty rules. Gemini is unchanged. Product integration does
+not silently change older research wrappers or prove their execution.
+
+The existing provider-routing fixture was source-maintained for a first-503
+retry-success lookup without changing cache expectations, but was not run. No
+tests, product imports, compiler, lint, build, browser or API calls ran for this
+source/docs receipt. Runtime/provider reliability remains unqualified; the
+separate same-task variant implementation is not certified by this change.
