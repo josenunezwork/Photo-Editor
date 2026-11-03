@@ -25,7 +25,7 @@ export interface CollectionRevisionSourceLease {
 }
 export interface CollectionRevisionSourceInput {
   readonly collectionStore: Pick<GeneralImageCollectionStorePort, 'read' | 'readPage' | 'readResult' | 'isResultCurrent' | 'readDestination'>;
-  readonly editionStore: Pick<CollectionEditionStore, 'isCurrent' | 'readWrites' | 'readDestination'>;
+  readonly editionStore: Pick<CollectionEditionStore, 'isCurrent' | 'readWrites' | 'readDestination' | 'readArtifactWrites' | 'readArtifactDestination'>;
   readonly edition: CollectionEdition;
   readonly memberId: string;
   readonly reattached?: File;

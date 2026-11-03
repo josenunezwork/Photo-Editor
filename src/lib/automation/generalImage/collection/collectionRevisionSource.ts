@@ -5,7 +5,7 @@ import { sha256Bytes } from '@/lib/automation/core/digest';
 import { digestGeneralImagePixelBytes } from '@/lib/automation/generalImage/pixelDigest';
 import { decodeRgba8Png, isRgba8Png } from '@/lib/image/pngDecoder';
 import { sameCollectionArtifactIdentity, parseCollectionArtifactIdentity } from './collectionEditionProtocol';
-import { COLLECTION_JSON_BUDGET } from './collectionGuards';
+import { COLLECTION_EDITION_JSON_BUDGET } from './collectionEditionTypes';
 import { readCollectionRevisionOrigin } from './collectionRevisionOrigin';
 import { sameCollectionFence } from './collectionStoredRecords';
 import type { CollectionArtifactIdentity, CollectionEdition } from './collectionEditionTypes';
@@ -18,7 +18,7 @@ const safeName = (name: string): boolean => !!name && name.length <= 240 && name
 const sameLifecycle = (a: CollectionEdition['fence'], b: CollectionEdition['fence']): boolean =>
   a.projectId === b.projectId && a.collectionId === b.collectionId && a.projectIncarnation === b.projectIncarnation
   && a.collectionEpoch === b.collectionEpoch && a.forgetEpoch === b.forgetEpoch && a.eraseEpoch === b.eraseEpoch;
-const signature = (value: unknown): string => canonicalStableJson(value, COLLECTION_JSON_BUDGET);
+const signature = (value: unknown): string => canonicalStableJson(value, COLLECTION_EDITION_JSON_BUDGET);
 const optionalFile = async (read: () => Promise<File>): Promise<File | null> => { try { return await read(); } catch { return null; } };
 
 /** Both encoded identity and straight RGBA identity are required; equivalent re-encodings are refused. */
@@ -122,6 +122,27 @@ export async function acquireCollectionRevisionArtifact(input: CollectionRevisio
       const written = writes.find(row => row.kind === 'artifact' && row.memberId === memberId && row.state === 'written' && sameCollectionArtifactIdentity(row.artifact, identity) && row.observedDigest === identity.pngDigest && row.observedBytes === identity.pngBytes);
       if (written && safeName(written.entryName) && (written.groupDirectoryName === null || safeName(written.groupDirectoryName))) {
         const destination = await editionStore.readDestination(edition);
+        if (!await validate()) return null;
+        if (destination?.destinationId === written.destinationId && destination.directoryName === written.directoryName) {
+          png = await optionalFile(async () => {
+            const directory = written.groupDirectoryName ? await destination.handle.getDirectoryHandle(written.groupDirectoryName) : destination.handle;
+            if (!await validate()) throw new Error('Revision source is no longer current.');
+            const file = await directory.getFileHandle(written.entryName);
+            if (!await validate()) throw new Error('Revision source is no longer current.');
+            return file.getFile();
+          });
+          if (!await validate()) return null;
+        }
+      }
+    }
+    if (!png) {
+      const writes = await editionStore.readArtifactWrites(edition, memberId);
+      if (!await validate()) return null;
+      const written = writes.find(row => row.kind === 'artifact' && row.editionId === edition.editionId && row.memberId === memberId
+        && row.state === 'written' && sameCollectionArtifactIdentity(row.artifact, identity)
+        && row.observedDigest === identity.pngDigest && row.observedBytes === identity.pngBytes);
+      if (written && safeName(written.entryName) && (written.groupDirectoryName === null || safeName(written.groupDirectoryName))) {
+        const destination = await editionStore.readArtifactDestination(edition);
         if (!await validate()) return null;
         if (destination?.destinationId === written.destinationId && destination.directoryName === written.directoryName) {
           png = await optionalFile(async () => {

@@ -16,16 +16,16 @@ export async function readCollectionRevisionOrigin(expected: GeneralImageCollect
   current: () => Promise<boolean>) {
   if (artifact.origin.kind === 'individual-revision' || !await current()) return null;
   const origin = artifact.origin, identity = artifact.identity;
-  const read = () => runImageCollectionTransaction(expected.fence.projectId, 'readonly', view => {
+  const read = (initial = false) => runImageCollectionTransaction(expected.fence.projectId, 'readonly', view => {
     const header = readStoredCollectionHeader(view.rows, expected.fence.projectId, expected.fence.collectionId);
     if (!header || view.incarnation !== expected.fence.projectIncarnation
       || collectionEpoch(view.rows.headers, collectionForgetKey(expected.fence.projectId)) !== expected.fence.forgetEpoch
       || collectionEpoch(view.rows.headers, IMAGE_COLLECTION_ERASE_ID) !== expected.fence.eraseEpoch
-      || !sameCollectionFence(header.fence, expected.fence) || header.revision !== expected.revision
+      || !sameCollectionFence(header.fence, expected.fence) || initial && header.revision !== expected.revision
       || header.manifestDigest !== expected.manifestDigest) return null;
     return { header, items: readStoredCollectionItems(view.rows, header) };
   });
-  const captured = await read();
+  const captured = await read(true);
   if (!captured || !await current()) return null;
   if (!await verifyGeneralImageCollectionManifest(captured.header.manifest) || !await current()) return null;
   if (await digestGeneralImageCollectionManifest(captured.header.manifest) !== captured.header.manifestDigest || !await current()) return null;
@@ -47,7 +47,7 @@ export async function readCollectionRevisionOrigin(expected: GeneralImageCollect
     const png = await runImageCollectionTransaction(expected.fence.projectId, 'readonly', view => {
       const header = readStoredCollectionHeader(view.rows, expected.fence.projectId, expected.fence.collectionId);
       if (!header || view.incarnation !== expected.fence.projectIncarnation || !sameCollectionFence(header.fence, expected.fence)
-        || header.revision !== expected.revision || header.manifestDigest !== expected.manifestDigest
+        || header.manifestDigest !== expected.manifestDigest
         || collectionEpoch(view.rows.headers, collectionForgetKey(expected.fence.projectId)) !== expected.fence.forgetEpoch
         || collectionEpoch(view.rows.headers, IMAGE_COLLECTION_ERASE_ID) !== expected.fence.eraseEpoch
         || signature(readStoredCollectionItems(view.rows, header).find(row => row.memberId === item.memberId) ?? null) !== itemSignature) return null;
