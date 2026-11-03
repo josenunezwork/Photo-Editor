@@ -21,6 +21,7 @@ export interface AvailableMaskCoverage {
   readonly schema: 'mask-coverage-observation-v1'; readonly advisoryOnly: true; readonly status: 'available';
   readonly width: number; readonly height: number; readonly connectivity: 4;
   readonly supportAlphaSha256: string; readonly permissionAlphaSha256: string; readonly effectiveAlphaSha256: string;
+  /** Nonzero alpha occupancy, not semantic completeness or full-strength treatment. Permission is a ceiling, not a target. */
   readonly counts: Readonly<{
     supportPixels: number; permissionPixels: number; effectivePixels: number;
     selectedOutsidePermissionPixels: number; permittedUnselectedPixels: number;
@@ -28,7 +29,7 @@ export interface AvailableMaskCoverage {
     enclosedComponents: number; enclosedPixels: number; enclosedPermittedPixels: number;
     exteriorConnectedComponents: number; exteriorConnectedPixels: number; exteriorConnectedPermittedPixels: number;
   }>;
-  /** At most six per kind, ordered by permitted area then scan order; this is not severity. */
+  /** Only components containing permitted pixels; at most six per kind, ordered by permitted area then scan order, not severity. */
   readonly components: readonly MaskCoverageComponent[];
   readonly componentCandidates: number; readonly omittedComponentCandidates: number;
 }
