@@ -77,3 +77,32 @@ configuration fingerprint. Unknown pricing or availability fails explicitly and
 never silently substitutes another model. Independent tasks may overlap their
 model calls; same-task dependencies and shared local inference remain ordered.
 See [the routing specification](../../.codex/gia-model-routing.md).
+
+## Private intermediate auxiliary sharing amendment — research implementation
+
+The owner-authorized [private intermediate scope](../../.codex/gia-private-intermediate-artifacts.md)
+permits a separately disclosed, explicit initial auxiliary image-computation grant
+on the ordinary task's selected source. The auxiliary synthesis envelope and the
+final mutation support have distinct exact pixel digests. Auxiliary synthesis may
+change a private artifact beyond final mutation support only within that envelope;
+it never changes the document's final permission. The same fixed recipient,
+selected source, original task deadline and assignment allowances remain binding.
+A prompt, model proposal or parsed grant cannot establish this authority. Absent
+the explicit grant, existing image-service behavior remains unchanged.
+
+The first executable scope is source-only Node research execution, with one
+artifact, one generation, at most two independent use reviews and one consumption.
+It excludes CURRENT, external references, methods, collections and browser
+publication. The capability is not advertised to ordinary planners until its
+host admission, closed dispatch and review surfaces are implemented. Its evidence
+sharing explicitly includes matched source/intermediate previews and exact
+intended-use support for the same disclosed critic recipient; no author program
+or prior verdict enters independent review.
+
+Generation reserves the existing image ceiling before dispatch. Uncertain or
+failed dispatch never refunds that reservation; isolated consumption cannot charge
+a second image call. Review uses existing model ceilings and consumption uses an
+existing local-work slot. Pending review holds no scheduler slot and extends no
+deadline. No automatic billed retry, recipient substitution, new assets, filesystem
+or credential authority is introduced. Implementation and visual qualification
+remain separate; the research contract does not certify an ordinary product flow.

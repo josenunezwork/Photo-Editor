@@ -535,3 +535,37 @@ finite-child qualification limits remain unchanged. More expensive routes can
 consume more of the existing allowance; no total budget, recipient, sharing,
 publication or mask authority increases. Accurate uncertainty copy preserves
 independent review rather than converting insufficient evidence into acceptance.
+
+## Private intermediate lifecycle amendment — research implementation
+
+The owner-authorized [private intermediate scope](../../.codex/gia-private-intermediate-artifacts.md)
+adds a host-only source-bound lifecycle for separately admitted auxiliary image
+computation. The initial slice exposes inert contracts to the Node research
+consumer, not new ordinary proposal-union members. Planned closed preparation,
+use-review and consumption actions remain unavailable until their runtime and
+intake wiring is complete.
+
+A live private registry alone issues artifact and review identities. It retains
+one artifact within existing resource limits and binds task, intent, original
+source, dimensions, auxiliary envelope, final support, recipient and expiry.
+Review binds exact artifact pixels, downstream requirements, final support and
+composition-program digest. Usable means usable for that one downstream purpose,
+not accepted as a final image. Rejected or uncertain review cannot authorize
+consumption. Changed use requires fresh independent review within the same two
+review limit; it does not refresh generation or spending allowances.
+
+Consumption claims its exact live usable token before asynchronous work and
+injects the retained bytes into the existing isolated Python runtime. The artifact
+cannot become a candidate, previous-candidate, accepted CURRENT, saved method or
+publication resource. Only a hard-valid final result may enter the existing
+candidate path, with image-derived ancestry, original charge and fresh independent
+expert review. Explicit Keep remains the sole publication gesture. Final review
+must examine every source-visible object intersecting the final support and its
+joins, rather than assuming the named target exhausts the preserved content.
+
+Each stage has a separate bounded request and scheduler permit. Stop, changed
+source/intent, expiry, disposal or cleanup uncertainty revoke handles and reject
+late outcomes; consumed or uncertain tokens cannot be replayed. Retained pixel
+resources are released at retirement while bounded nonpixel accounting facts
+survive as appropriate to the caller's existing journal. Restart cannot restore
+execution authority from serialized contracts or research receipts.

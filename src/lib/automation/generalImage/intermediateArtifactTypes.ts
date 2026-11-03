@@ -12,8 +12,7 @@ export const GENERAL_IMAGE_INTERMEDIATE_LIMITS = Object.freeze({
   maxPixels: GENERAL_IMAGE_LIMITS.maxPixels, maxRetainedBytes: GENERAL_IMAGE_LIMITS.maxPixels * 4, maxCostMicros: 100_000_000,
 } as const);
 
-/** Pixel and support digests hash decoded straight RGBA; program digests hash exact UTF-8 text. */
-/** Explicit initial auxiliary admission never replaces the immutable final mutation support. */
+/** Explicit auxiliary admission never replaces final support; pixel/support hashes cover decoded straight RGBA. */
 export interface GeneralImageIntermediateGrant {
   readonly version: typeof GENERAL_IMAGE_INTERMEDIATE_SCHEMA;
   readonly purpose: 'private-image-intermediate';
@@ -53,7 +52,7 @@ export interface GeneralImageIntermediateArtifact {
   readonly expiresAt: number;
 }
 
-/** Review binds the exact intended consumption, including code; a changed use requires fresh review. */
+/** Review binds the exact use, including the SHA-256 of UTF-8 program text; changed use requires fresh review. */
 export interface GeneralImageIntermediateUse {
   readonly version: typeof GENERAL_IMAGE_INTERMEDIATE_SCHEMA;
   readonly artifactId: string;

@@ -299,3 +299,29 @@ methods, native compositions, image-service targets, cohorts and collections
 retain ORIGINAL-only region admission. Explicit capability negotiation and full
 host/worker currentness checks precede dispatch. No new model, native command,
 filesystem, recipient, publication or mask-widening authority is granted.
+
+## Private auxiliary synthesis support amendment — research implementation
+
+The owner-authorized [private intermediate scope](../../.codex/gia-private-intermediate-artifacts.md)
+permits an explicitly admitted auxiliary-purpose consumer to resolve source-bound
+raw SAM regions inside a separately disclosed synthesis envelope. Existing region
+operations and counters remain unchanged. Normal edit dispatch still intersects
+regions with original final permission; `getEffectiveMask` is not widened or
+reinterpreted. Auxiliary support uses the retained raw region identity only under
+the separate host-held grant and cannot substitute for final mutation support.
+
+Complete-object synthesis support may differ from the area where final pixels
+are consumed. Segmentation confidence, matched digests or outside-mask equality
+do not prove semantic completeness, hidden-scene truth or appropriate composition.
+The actual intermediate needs independent review for its bound downstream use.
+Final composition and review retain all original obligations, including relevant
+objects crossing final-support boundaries, optical joins and source alpha.
+
+This source-only first slice adds no native SAM implementation, model download,
+reference segmentation, CURRENT region consumer, arbitrary model mask, editor
+command or publication authority. The existing isolated Python and image adapter
+execute under their current isolation and recipient constraints. Only the final
+composed output can seek candidate admission and Keep; raw intermediate artifacts
+remain private and retire on source, intent, Stop or deadline changes. Ordinary
+planner readiness and live quality remain unestablished until separately wired
+and observed.
