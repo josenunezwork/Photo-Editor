@@ -4,6 +4,7 @@ import type { GeneralImageTaskPhase } from '@/lib/automation/generalImage/types'
 import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { GENERAL_IMAGE_COPY as COPY } from './generalImageCopy';
 import { GENERAL_IMAGE_ACTION_COPY as ACTION_COPY } from './generalImageActionCopy';
+import { requiresGeneralImageFreshTask } from './generalImageRecoveryContext';
 import type { GeneralImageActionBarProps } from './generalImageWorkspaceTypes';
 
 const ACTIVE_PHASES = new Set<GeneralImageTaskPhase>(['planning', 'experimenting', 'reviewing']);
@@ -25,6 +26,7 @@ export function GeneralImageActionBar(props: GeneralImageActionBarProps) {
   const view = props.view;
   const phase = view?.phase ?? 'idle';
   const fenced = props.busy || !!view?.transitionPending;
+  const freshTaskRequired = requiresGeneralImageFreshTask(view ?? null);
   const direction = props.direction.trim();
   const canSendDirection = direction.length > 0 && !composing && !fenced;
   const active = ACTIVE_PHASES.has(phase);
@@ -33,10 +35,10 @@ export function GeneralImageActionBar(props: GeneralImageActionBarProps) {
   const directionActionClass = result ? ASK_CONTROL_CLASS : ASK_PRIMARY_CLASS;
   const publishing = phase === 'publishing';
   const answering = phase === 'needs-input';
-  const inputVisible = answering || active || phase === 'held' || continuation || result;
-  const newTaskAvailable = (phase === 'failed' || view?.taskId !== null) && !active && !publishing && phase !== 'needs-input';
+  const inputVisible = !freshTaskRequired && (answering || active || phase === 'held' || continuation || result);
+  const newTaskAvailable = (phase === 'failed' || view?.taskId !== null) && !active && !publishing && (phase !== 'needs-input' || freshTaskRequired);
   const showStop = phase !== 'published' && phase !== 'failed' && phase !== 'expired' && phase !== 'stopped';
-  const hasDecisionActions = phase !== 'idle' && !answering;
+  const hasDecisionActions = phase !== 'idle' && (!answering || freshTaskRequired);
   const canKeep = canKeepSelected(props);
   const modelAccepted = props.selected?.review === 'accepted' && props.selected.reviewRevision === view?.intentRevision;
   const directionLabel = active && view?.pendingDirection ? ACTION_COPY.replaceQueuedDirection : COPY.sendDirection;
@@ -59,9 +61,9 @@ export function GeneralImageActionBar(props: GeneralImageActionBarProps) {
     {hasDecisionActions ? <div className="flex flex-wrap gap-1">
       {active ? <button type="button" className={ASK_CONTROL_CLASS} disabled={fenced} onClick={view?.holdRequested ? props.onCancelHold : props.onHold}>{view?.holdRequested ? COPY.cancelHold : COPY.holdAtNextStep}</button> : null}
       {(phase === 'held' || result) && canKeep ? <button type="button" aria-describedby={props.keepDescriptionId ?? undefined} className={result ? ASK_PRIMARY_CLASS : ASK_CONTROL_CLASS} disabled={fenced} onClick={() => props.onKeep(modelAccepted ? undefined : 'human')}>{modelAccepted ? COPY.keep : COPY.keepAfterReview}</button> : null}
-      {result && view?.canProceed ? <button type="button" className={`${ASK_CONTROL_CLASS} border-accent-muted bg-accent-surface`} disabled={fenced} onClick={props.onProceed}>{ACTION_COPY.keepGoing}</button> : null}
+      {result && !freshTaskRequired && view?.canProceed ? <button type="button" className={`${ASK_CONTROL_CLASS} border-accent-muted bg-accent-surface`} disabled={fenced} onClick={props.onProceed}>{ACTION_COPY.keepGoing}</button> : null}
       {continuation && view?.canContinue && view.requirements.some(requirement => requirement.status === 'open' || requirement.status === 'declined') ? <button type="button" className={ASK_CONTROL_CLASS} disabled={fenced || direction.length > 0} onClick={() => props.onContinue(true)}>{COPY.continueRemaining}</button> : null}
-      {!answering && showStop ? <button type="button" className={ASK_CONTROL_CLASS} onClick={props.onStop}>{COPY.stop}</button> : null}
+      {(!answering || freshTaskRequired) && showStop ? <button type="button" className={ASK_CONTROL_CLASS} onClick={props.onStop}>{COPY.stop}</button> : null}
       {newTaskAvailable ? <button type="button" className={ASK_CONTROL_CLASS} disabled={fenced} onClick={props.onNewTask}>{COPY.newTask}</button> : null}
     </div> : null}
 

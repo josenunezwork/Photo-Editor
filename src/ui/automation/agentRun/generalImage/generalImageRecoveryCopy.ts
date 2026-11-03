@@ -29,6 +29,7 @@ export const GENERAL_IMAGE_RECOVERY_COPY = {
     workerChanged: 'Review the paired worker and provider setup, then use a fresh Start for the current request.',
     workerUnavailable: 'Check the paired worker setup and availability before a fresh Start.',
     retirementFailed: 'Pair the worker again before a fresh Start. The previous task could not be retired.',
+    freshTask: 'This task cannot receive more directions. Choose New Task to review the current photo, sharing choices and allowance, then choose Start. Opening the new-task setup does not start work.',
     continuationRefused: 'Continuation did not start. The current photo or selection could not be carried forward safely. Review them, then use a fresh Start to capture them for the request.',
     modelLimit: 'The recorded model allowance is fully reserved or the call limit is reached. Inspect any retained result or use an available local editing tool.',
     modelCallLimit: 'This task has reached its model-call limit. Another model review or repair cannot run in this task. Inspect any retained candidate or continue with local editing tools; changing sharing permissions does not restore calls.',

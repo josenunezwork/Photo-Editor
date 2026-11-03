@@ -25,7 +25,7 @@ export function generalImageRecoveryGuidance(view: GeneralImageTaskView): string
   const guidance = COPY.guidance;
   if (view.notice?.kind === 'publication-uncertain') return guidance.publicationUncertain;
   if (view.transitionPending) return guidance.transitionPending;
-  if (view.notice?.kind === 'continuation-refused') return guidance.continuationRefused;
+  if (view.notice?.kind === 'continuation-refused') return requiresGeneralImageFreshTask(view) ? guidance.freshTask : guidance.continuationRefused;
   if (view.notice?.kind === 'retirement-failed') return guidance.retirementFailed;
   if (view.phase === 'stopped') return view.canContinue ? guidance.stoppedContinuable : guidance.stopped;
   if (view.phase === 'expired') return view.canContinue ? guidance.expiredContinuable : guidance.expired;
@@ -59,4 +59,10 @@ export function generalImageRecoveryReview(candidate: GeneralImageCandidate | nu
 export function hasUnmetGeneralImageMethodRequirements(view: GeneralImageTaskView): boolean {
   return view.requirements.some(requirement => requirement.proof !== undefined && requirement.proof.kind !== 'visual'
     && (requirement.status === 'open' || requirement.status === 'declined'));
+}
+
+/** Existing recovery notices require fresh intake, never another same-task direction. */
+export function requiresGeneralImageFreshTask(view: GeneralImageTaskView | null): boolean {
+  return view !== null && ['ready', 'partial', 'unsupported', 'needs-input'].includes(view.phase)
+    && (view.notice?.kind === 'continuation-refused' || view.notice?.kind === 'retirement-failed');
 }
