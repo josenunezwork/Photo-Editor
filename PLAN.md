@@ -1244,3 +1244,23 @@ Remaining work is to finish those independent final reviews, then determine any
 bounded repair or ordinary-path integration from actual evidence. No automated
 code checks or builds ran; bundle cost and broader lifecycle qualification remain
 unmeasured. Other research and implementation owners remain active.
+
+
+### Intent-aware review and truthful progress follow-up
+
+Six commits are integrated at source-cleared executable
+`0b2292275843014779dc104d21d24c67a7ef7789`. This [source follow-up](.codex/gia-parallel-task-repairs.md#follow-up-intent-aware-review-and-truthful-progress)
+aligns material-change guidance with the full user goal while retaining explicit
+preservation requirements. Recorded ready/partial/unsupported activity now hides
+stale request indicators but preserves the true review/continuation deadline.
+Retained collection delivery reports the full requested census and incomplete,
+cancelled or interrupted work without promoting partial writes to completion.
+These are source-reviewed behavior changes, with no new UI, delivery, model-quality
+or automated verification. Existing visual verdicts remain bound to their actual
+artifacts; no broad quality or ordinary private-intermediate readiness follows.
+
+Private executor retirement now drains registered stages and native cancellation
+before acknowledging cleanup; post-encoding review admission is checked before
+dispatch. This corrects the earlier source limitation without claiming fresh
+concurrent-Stop execution evidence. Await retirement outside stage callbacks;
+unsettled callbacks keep cleanup pending. No tests or builds ran.

@@ -56,6 +56,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - The optional agentic build can use a paired local SAM 2.1 worker to preview point- or rectangle-prompted object masks and apply an ordinary selection with Undo. Inference runs on the Mac GPU; the existing offline selection model remains available.
 
 ### Fixed
+- Source-only research implementation: private intermediate retirement waits for owned stages and cleanup before acknowledging completion, and review dispatch rechecks task validity after evidence encoding. Dispatched charge holds remain unchanged.
+- Source-only implementation: recorded image-task outcomes hide stale activity while keeping the original deadline visible as time to review or continue; Keep and correction limits are unchanged.
+- Source-only implementation: retained collection delivery reports the full requested census, distinguishing written, uncertain, ineligible, unvisited and unfinished items instead of implying a partial batch is complete.
+- Source-only guidance: material-change planning and critique distinguish intended texture, reflectance and local shading changes from geometry damage, retain explicit preservation requirements, and expose conflicts with the user’s goal.
 - Editable PSD point text falls back to raster when measured ink is clipped by its layer source texture or enters the conservative edge margin. Contained supported text stays editable; source pixels and the composite preview are preserved.
 - Source-only implementation: cohort and image-service candidates are refused when parent or broker admission is no longer valid; continued CURRENT/REPAIR results require registered continuity proof.
 - PSD text import converts explicit horizontal scaling factors to percentages, so factor 1 imports at 100% and 1.25 at 125%, within the existing range. Stored raster previews remain unchanged.

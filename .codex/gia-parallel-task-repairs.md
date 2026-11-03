@@ -203,8 +203,9 @@ references, methods and collection children remain outside this slice. Existing
 limits remain binding; task capacity is not a replacement for exact financial
 reservations or unknown-charge holds. The actual sequence below exercises one
 research host, not all cancellation, replay, failure or cleanup paths. Its sequential
-consumer awaits stage completion before retiring resources; `retire()` alone is
-not an acknowledgement that pending image/review promises have drained. Full-frame
+consumer awaits stage completion before retiring resources. At `aa3362ab1`,
+`retire()` alone did not acknowledge that pending image/review promises had drained;
+the source correction below addresses that limitation. Full-frame
 bilinear aliasing and nearest-sampled thin support remain unqualified.
 
 The [box-label owner receipt](</Users/josenunez/Projects/Photo Editor Research/20261102-recovery/runs/intermediate-box-label-v1/owner-receipt.json>)
@@ -237,3 +238,42 @@ No code tests, typecheck, lint, syntax checks, build or browser suite ran. These
 actual research artifacts remain distinct from implementation source review and
 from any future ordinary-path qualification. Earlier failed outputs and lost
 historical receipts retain their existing status.
+
+
+## Follow-up: intent-aware review and truthful progress
+
+The [follow-up manifest](</Users/josenunez/Projects/Photo Editor Research/20261102-recovery/parallel-wave/integration-followups/manifest.json>)
+records six commits from `ec46859d1`, integrated at executable
+`0b2292275843014779dc104d21d24c67a7ef7789`. Combined source review cleared this
+exact head, including the progress deadline and post-encoding admission corrections.
+
+- `5bef2c087`: planner and critic guidance interpret inferred preservation against
+  the full user goal. Requested material changes may alter texture, reflectance
+  and local shading; changed lighting alone does not establish changed geometry.
+  Folds/drape change only when the requested transformation calls for it. Explicit
+  preservation, contours, identity, lettering and edge obligations remain binding;
+  an unresolved requirement/goal conflict cannot silently become completion.
+- `fd7f6aaf8` with mandatory `36376e53b`: a matching recorded ready/partial/
+  unsupported outcome hides stale request activity. The original deadline remains
+  live and is labeled as time to review or continue. Keep, correction and expiry
+  authority are unchanged; ending activity does not create unlimited review time.
+- `c142d79b5`: retained delivery preserves the complete requested census, performs
+  bounded eligibility traversal and reports complete/partial/cancelled/interrupted
+  with written, uncertain, skipped, unvisited and remaining counts. Already-delivered
+  or otherwise ineligible members remain distinct from files written in this
+  request. Per-item retained-result admission and uncertain-write reconciliation
+  remain binding; a truncated traversal cannot claim complete delivery.
+- `f82b1a723` with mandatory `238d665e9` post-encoding correction: executor retirement
+  blocks new work, revokes authority and waits for native cancellation plus all
+  registered stage gates, including queued work and scheduler lease release.
+  Cleanup failures remain sticky; abort-ignoring callbacks keep retirement pending.
+  Callers await retirement outside a stage, never from that stage’s own callback.
+  Review admission is rechecked after evidence encoding and before dispatch, so
+  expired work is refused while its unsent allocation can still be released. Paid
+  reservations and dispatched holds keep their existing semantics. This resolves
+  the earlier retire-alone limitation in source; the sequential box experiment
+  does not establish concurrent Stop/drain behavior for the new implementation.
+
+These changes have source-only evidence. No UI observation, delivery execution,
+model-quality comparison, automated code checks or build was performed for this
+follow-up. They do not revise the earlier fabric, box-label or Office verdicts.
