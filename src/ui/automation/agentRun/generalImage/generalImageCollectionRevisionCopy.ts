@@ -6,6 +6,7 @@ export const GENERAL_IMAGE_COLLECTION_REVISION_COPY = Object.freeze({
   adding: 'Adding Replacement…',
   added: 'The kept result was selected in the edition draft. Previously frozen editions are unchanged.',
   addFailed: 'The replacement could not be confirmed. Keep the editable document and return to collection history to inspect the edition.',
+  continued: 'This assignment has continued beyond the selected version’s first repair task. Return to the collection and open an exact version to select another replacement.',
   reviewMeaning: 'Keep records local acceptance. It does not establish an independent whole-image review or resolve earlier findings.',
   selectionReason: 'Explicitly selected checked ordinary-task replacement.',
 });

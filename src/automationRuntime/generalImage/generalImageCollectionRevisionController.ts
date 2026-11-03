@@ -4,6 +4,7 @@ import { decodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { reserveCollectionEditionPixels, retainCollectionEditionPixels, cancelCollectionEditionPixelReservation, type CollectionEditionPixelReservation } from '@/lib/automation/generalImage/collection/collectionEditionPixels';
+import { collectionEditionAccessFence } from '@/lib/automation/generalImage/collection/collectionEditionPersistence';
 import { maximumCollectionPngBytes } from '@/lib/automation/generalImage/collection/collectionPixelCodec';
 import { sealCollectionEdition, sameCollectionArtifactIdentity } from '@/lib/automation/generalImage/collection/collectionEditionProtocol';
 import type { CollectionArtifactIdentity, CollectionEdition, CollectionEditionStore, CollectionEditionTaskLink } from '@/lib/automation/generalImage/collection/collectionEditionTypes';
@@ -123,7 +124,8 @@ export function bindGeneralImageCollectionRevisionSource(opened: object, source:
         if (result.status !== 'published') return result;
         const after = next.getSnapshot();
         const step = after.steps.find(value => value.taskId === before.taskId && value.candidateId === candidate.id
-          && value.historyEntryId === result.historyEntryId && value.layerId === result.layerId && sameBinding(value.binding, result.binding));
+          && value.historyEntryId === result.historyEntryId && value.layerId === result.layerId && value.form === result.form
+          && value.sourceKey === result.sourceKey && sameBinding(value.binding, result.binding));
         if (!step || after.taskId !== admitted.taskId || after.assignmentId !== admitted.assignmentId
           || !source.publicationIsCurrent(result.binding) || !await validSelection()) return result;
         const bytes = decodeGeneralImagePixels(pixels);
@@ -147,7 +149,9 @@ export function bindGeneralImageCollectionRevisionSource(opened: object, source:
         await linkWrites;
         if (linkFailed || !link || link.status !== 'published' || !reservation) return null;
         if (!await validSelection() || !await store.isCurrent(source.edition) || !publicationCurrent()) return null;
-        const parent = await store.read(source.edition.fence, source.edition.editionId, source.edition.revision);
+        const accessFence = collectionEditionAccessFence(source.edition);
+        if (!accessFence) return null;
+        const parent = await store.read(accessFence, source.edition.editionId, source.edition.revision);
         const slot = parent?.slots.find(value => value.memberId === source.memberId);
         if (!parent || parent.contentDigest !== source.edition.contentDigest || !slot?.artifact
           || !sameCollectionArtifactIdentity(slot.artifact.identity, source.artifact) || !publicationCurrent()) return null;
@@ -161,7 +165,7 @@ export function bindGeneralImageCollectionRevisionSource(opened: object, source:
         if (!await validSelection() || !publicationCurrent()) return null;
         const identity: CollectionArtifactIdentity = Object.freeze({ artifactId: crypto.randomUUID(), pngDigest, pngBytes: png.size,
           pixelDigest: candidate.pixelDigest, width: candidate.pixels.width, height: candidate.pixels.height });
-        const edition = await sealCollectionEdition({ schema: 'collection-edition-v1', editionId: parent.state === 'draft' ? parent.editionId : crypto.randomUUID(), fence: parent.fence,
+        const edition = await sealCollectionEdition({ schema: 'collection-edition-v1', editionId: parent.state === 'draft' ? parent.editionId : crypto.randomUUID(), fence: accessFence,
           manifestDigest: parent.manifestDigest, revision: parent.state === 'draft' ? parent.revision + 1 : 1,
           parentEditionDigest: parent.state === 'draft' ? parent.parentEditionDigest : parent.contentDigest, state: 'draft',
           slots: parent.slots.map(value => value.memberId !== source.memberId ? value : { ...value, selectionReason,
@@ -177,12 +181,13 @@ export function bindGeneralImageCollectionRevisionSource(opened: object, source:
         reservation = null;
         if (!await validSelection() || !publicationCurrent()) return null;
         const committed = await store.commit({ edition, expected: parent.state === 'draft' ? { revision: parent.revision, contentDigest: parent.contentDigest } : null, stillAuthorized: publicationCurrent });
+        kept = null;
         return Object.freeze({ edition: committed, artifact: identity, png });
       } catch {
         if (attempted) {
           try {
             const observed = await store.read(attempted.edition.fence, attempted.edition.editionId, attempted.edition.revision);
-            if (observed?.contentDigest === attempted.edition.contentDigest) return Object.freeze({ ...attempted, edition: observed });
+            if (observed?.contentDigest === attempted.edition.contentDigest) { kept = null; return Object.freeze({ ...attempted, edition: observed }); }
           } catch { /* An unobserved commit remains uncertain and is never resubmitted. */ }
         }
         return null;

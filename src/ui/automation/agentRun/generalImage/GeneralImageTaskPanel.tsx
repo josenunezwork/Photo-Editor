@@ -6,7 +6,7 @@ import { GENERAL_IMAGE_COLLECTION_LEARNING_COPY as LEARNING_COPY } from './gener
 import type { OpenGeneralImageRepairSourceResult } from '@/lib/automation/generalImage/repairTypes';
 import type { GeneralImageMethodVersion, GeneralImageSelectedMethodEvidence, GeneralImageSelectedMethodLearning } from '@/lib/automation/generalImage/methodTypes';
 import type { ChangeEvent } from 'react';
-import { GENERAL_IMAGE_LIMITS, type GeneralImageAsset, type GeneralImageAssetRole, type GeneralImageCandidate, type GeneralImageCapture, type GeneralImagePace, type GeneralImageTaskController, type GeneralImageTaskView, type GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
+import { GENERAL_IMAGE_LIMITS, type GeneralImageAsset, type GeneralImageAssetRole, type GeneralImageCandidate, type GeneralImageCapture, type GeneralImagePace, type GeneralImageTaskController, type GeneralImageTaskInput, type GeneralImageTaskView, type GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { GeneralImageWorkerUpdateRequiredError } from '@/lib/automation/generalImage/errors';
 import { Dialog } from '@/ui/primitives/Dialog';
@@ -206,6 +206,10 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
     return controller.subscribe(update);
   }, [state.controller]);
   useEffect(() => () => state.controller?.dispose(), [state.controller]);
+  useEffect(() => () => {
+    // Strict Mode reattaches before this microtask; an actual unmount releases its capacity.
+    queueMicrotask(() => { if (!mounted.current && collectionHandoff?.kind === 'revise-version') collectionHandoff.session.dispose(); });
+  }, [collectionHandoff]);
   useEffect(() => {
     setLiveAnnouncement(semanticUpdate(state.view, state.error));
   }, [state.error, state.view]);
@@ -415,7 +419,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
       setAssignmentProjectId(projectId);
       setAssignmentFence(fence);
       setError(null);
-      const taskInput = { goal: submittedGoal, assets: taskAssets, binding: sourceCapture.binding,
+      const taskInput: GeneralImageTaskInput = { goal: submittedGoal, assets: taskAssets, binding: sourceCapture.binding,
         ...(intermediateAdmission ? { intermediateAdmission } : {}),
         ...(originalReferenceSharing ? { originalReferenceSharing } : {}),
         sourceKey: sourceCapture.sourceKey, ...(!sourceSeed && repairDraft && sourceCapture === repairDraft.capture && goal === repairDraft.context.goal && projectId === repairDraft.context.projectId ? { repairContext: { visualRequirements: repairDraft.context.visualRequirements, methodHint: repairDraft.context.methodHint, failureReason: repairDraft.context.failureReason } } : {}), sharePreviews, maxImageCostMicros: nextAllowance, maxModelCostMicros, ...(projectId ? { requireInitialPlan: true } : {}), ...(methodsForTask.length ? { selectedMethods: methodsForTask } : {}), ...(selectedMethodEvidence.length ? { selectedMethodEvidence } : {}), ...(selectedMethodLearning.length ? { selectedMethodLearning } : {}) };
@@ -498,11 +502,17 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
     await completion;
     const nextId = controller.getSnapshot().taskId;
     if (mounted.current && currentController.current === controller && taskId !== null && nextId !== null && nextId !== taskId) {
+      revisionHandoff?.session.stop();
+      setHasRevisionReplacement(false);
+      if (revisionHandoff) setReplacementNotice(REVISION_COPY.continued);
       setDirection(previous => previous.trim() === text ? '' : previous);
     }
   }
   async function replaceAssignment() {
     if (!pairingAddress.trim() || state.view?.transitionPending) return;
+    revisionHandoff?.session.dispose();
+    setHasRevisionReplacement(false);
+    setReplacementNotice(null);
     revokeCapture();
     focusNewGoal.current = true;
     setConfirmNew(false);
