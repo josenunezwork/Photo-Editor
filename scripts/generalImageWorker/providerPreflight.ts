@@ -61,8 +61,8 @@ function backoff(ms: number, signal: AbortSignal): Promise<void> {
 function retryAfter(response: Response, now: number): number {
   const value = response.headers.get('Retry-After');
   if (!value || value.length > 128) return 0;
-  const seconds = /^\d+(?:\.\d+)?$/.test(value.trim()) ? Number(value) * 1000 : Date.parse(value) - now;
-  return Number.isFinite(seconds) ? Math.max(0, Math.min(2000, seconds)) : 0;
+  const delayMs = /^\d+(?:\.\d+)?$/.test(value.trim()) ? Number(value) * 1000 : Date.parse(value) - now;
+  return Number.isFinite(delayMs) ? Math.max(0, Math.ceil(delayMs)) : 0;
 }
 async function responseText(response: Response, maximum: number, signal: AbortSignal): Promise<string> {
   const reader = response.body?.getReader();
@@ -127,13 +127,14 @@ export async function requestProviderPreflight(options: ProviderPreflightOptions
           const transient = [408, 429, 500, 502, 503, 504].includes(response.status);
           delay = retryAfter(response, Date.now());
           if (response.body) await abortable(response.body.cancel().catch(() => undefined), signal);
-          if (!transient || attempt === 3) throw new Error('Provider preflight HTTP request refused.');
+          if (!transient || attempt === 3 || Math.max(attempt === 1 ? 250 : 1000, delay) >= deadlineAt - Date.now()) throw new Error('Provider preflight HTTP request refused.');
           emit(attempt, 'retry', status);
         } else {
           bodyRead = true;
           const raw = await responseText(response, maximumResponseBytes, signal);
           requireActive();
           const value: unknown = JSON.parse(raw);
+          requireActive();
           emit(attempt, 'complete', status);
           return value;
         }
