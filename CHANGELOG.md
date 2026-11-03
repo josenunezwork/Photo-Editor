@@ -63,6 +63,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - The optional agentic build can use a paired local SAM 2.1 worker to preview point- or rectangle-prompted object masks and apply an ordinary selection with Undo. Inference runs on the Mac GPU; the existing offline selection model remains available.
 
 ### Fixed
+- Source-only implementation: planner learning retains trial feedback for admitted newly created methods; method relevance ignores listed metadata exclusions. Recovery distinguishes exhausted calls from reserved allowance, shows missing or outdated candidate review, and keeps unmet method proof separate from image results.
 - Source-only implementation: passive diagnostic observations preserve CURRENT planning availability. Planner guidance now states that the remaining model allowance includes the current request and subsequent planning/review, without adding calls or skipping QA; savings are unmeasured.
 - Source-only implementation: localized quality findings allow normalized coordinate rounding capped at one quarter of a native pixel, while requiring positive overlap with the common intersection of cited crops. Reported boxes and edit authority remain unchanged.
 - Source-only implementation: collection delivery backpressure gates a child’s first execution; an exactly verified untouched admission can close as unresolved and never dispatched with zero retained charge, recorded in the collection journal first. Journal directory creation now syncs and rechecks the ancestor chain before admission.

@@ -1376,3 +1376,8 @@ or builds ran; that snapshot preceded completion of the eight-folder delivery.
 ### ORIGINAL-reference source followup
 
 `efd5f8f0364e48a554951e45bdbe1d3c9f17c90c` adds explicitly enabled, recipient-bound immutable-original evidence for CURRENT/REPAIR image edits, preserves CURRENT planning with passive observations, and clarifies the inclusive model/review allowance. The [wave record](.codex/gia-parallel-task-repairs.md#optional-original-reference-and-budget-guidance) records limits and startup selection. Runtime reference execution, quality, savings and browser qualification remain open; no mask coverage is added.
+
+
+### Method feedback and recovery source followup
+
+`e5148a986574a2321bec590859cb863b6aca03e4` preserves newly created method trial feedback, narrows metadata relevance matching and separates recovery limits from review/method completion. Source review does not qualify the earlier partial method attempt or demonstrate browser/runtime improvement. Mask coverage and cohort retirement remain separate work.
