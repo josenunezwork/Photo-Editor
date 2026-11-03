@@ -77,3 +77,44 @@ deadline, retain the failure and revise the source evidence or crop before any
 admitted retry. Do not silently substitute a hard mask, return a partial solver
 iterate, widen permission or increase the sandbox limits. A successful small
 crop establishes only that crop's observed result, not whole-image quality.
+
+## Choosing a local composition correction
+
+Inspect corresponding source and result detail before attributing a boundary
+artifact to the matte. Distinguish missing or misclassified foreground, incorrect
+source/reference registration, contaminated edge color, and a color or illumination
+discontinuity between otherwise usable fields. Foreground anchor evidence must
+include relevant structures and their joins with protected pixels. A smooth color
+correction cannot reconstruct omitted foreground or establish correspondence.
+
+The exposed helpers have separate jobs. `matte_foreground` estimates mixture and
+foreground from explicit source-grounded anchors; `compose_foreground_background`
+combines supplied color fields without estimating either field or its lighting.
+`recolor_preserving_luminance` transfers sampled chromatic appearance while retaining
+source luminance, so it does not match a brightness discontinuity. Planar perspective
+warping changes geometry, not illumination. Use only helpers actually disclosed by
+the exact qualified runtime and retain their individual bounds.
+
+When paired inspection establishes usable geometry and texture with a photometric
+mismatch, consider a local correction before requesting fresh synthesis. The
+provided NumPy can express bounded sample statistics or a smooth source/reference
+residual fit in linear RGB within an existing Python experiment; this is caller
+code, not an exposed `fit_appearance`, `reference_plane` or illumination-fit helper.
+Choose the simplest model supported by actual samples. Explicit inspected clean
+samples must represent the same corresponding surface, excluding lettering,
+occluders, foreground structure and true lighting transitions. Permission does
+not establish that samples are clean. Retain requested appearance changes while
+correcting unwanted discontinuities; matching the original color or material is
+not itself the goal. A low fitting error alone cannot distinguish a valid
+illumination correction from removal of real scene detail. Check sample coverage,
+spatial extrapolation, correction magnitude, clipping and retained texture; refuse
+an unsupported fit rather than expanding support or erasing evidence. Widening a
+feather spreads a mismatched color field without establishing that it is correct.
+
+Reuse retained pixels only through existing admitted inputs. A preview, path or
+expired intermediate capability does not grant access to that raster. Keep the
+current task's source identity, alpha, protected pixels, semantic anchors and
+sandbox limits. Inspect the combined result at native detail and scene scale,
+including joins with unchanged pixels; numerical preservation and small sample
+residuals do not establish a seamless or complete edit. This guidance supplies no
+additional packages, stable helper, budget, acceptance or publication authority.
