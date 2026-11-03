@@ -1,4 +1,5 @@
 /** Node independent review evidence; a checked result never issues a registry operation or working-output proof. */
+import { hasNoOpenAIResponseToolUsage } from './openAIResponseToolUsage';
 import { createHash, randomUUID } from 'node:crypto';
 import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
 import { readExactDataRecord } from '@/lib/automation/core/exactData';
@@ -141,7 +142,7 @@ export function validateIntermediateArtifactReviewResponse(prepared: PreparedInt
   const retained = pending.get(prepared); pending.delete(prepared);
   if (!retained || !retained.current() || transport.requestSha256 !== prepared.requestSha256 || transport.recipientDigest !== prepared.recipientDigest || transport.reservedMicros !== prepared.reservationMicros || transport.httpStatus !== 200 || !boundedText(transport.responseId, 200) || !Number.isSafeInteger(transport.countedInputTokens) || transport.countedInputTokens < 1 || transport.countedInputTokens > prepared.maxInputTokens || typeof transport.rawResponse !== 'string' || Buffer.byteLength(transport.rawResponse) > 262_144) refuse();
   const response: unknown = JSON.parse(transport.rawResponse);
-  if (!isRecord(response) || response.id !== transport.responseId || response.model !== retained.model || response.status !== 'completed' || response.service_tier !== 'default' || response.error !== null || response.incomplete_details !== null || response.max_output_tokens !== prepared.maxOutputTokens || !Array.isArray(response.tools) || response.tools.length !== 0 || !Array.isArray(response.output) || response.output.length < 1 || response.output.length > 8) refuse();
+  if (!isRecord(response) || response.id !== transport.responseId || response.model !== retained.model || response.status !== 'completed' || response.service_tier !== 'default' || response.error !== null || response.incomplete_details !== null || response.max_output_tokens !== prepared.maxOutputTokens || !Array.isArray(response.tools) || response.tools.length !== 0 || !hasNoOpenAIResponseToolUsage(response) || !Array.isArray(response.output) || response.output.length < 1 || response.output.length > 8) refuse();
   const usage = parseProviderUsage(response.usage, retained.model, transport.countedInputTokens, prepared.maxOutputTokens);
   if (!usage || usage.inputTokens < 1 || usage.outputTokens < 1 || usage.estimatedCostMicros > transport.reservedMicros || !isRecord(response.usage) || response.usage.total_tokens !== usage.inputTokens + usage.outputTokens) refuse();
   let text: string | null = null;
