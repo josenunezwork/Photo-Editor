@@ -101,6 +101,9 @@ export class IntermediateArtifactExecution {
   private modelAllocated = 0;
   private computeStarted = false;
   private releaseFailed = false;
+  private readonly pendingStages = new Set<Promise<void>>();
+  private retiring = false;
+  private retirement: Promise<void> | null = null;
 
   constructor(options: IntermediateArtifactExecutionOptions) {
     const descriptor = parseGeneralImageImageServiceDescriptor(options.imageService);
@@ -116,31 +119,43 @@ export class IntermediateArtifactExecution {
   }
 
   private current(signal: AbortSignal): void {
-    if (this.releaseFailed || signal.aborted || !this.options.registry.current()) throw new IntermediateArtifactExecutionError('unavailable');
+    if (this.retiring || this.releaseFailed || signal.aborted || !this.options.registry.current()) throw new IntermediateArtifactExecutionError('unavailable');
+  }
+  private releaseUnsent(allocation: IntermediateTaskAllocation): void {
+    try { allocation.releaseUnsent(); } catch (error) { this.releaseFailed = true; throw error; }
   }
   private releaseFutureReview(): void {
     const allocation = this.futureReview;
     this.futureReview = null;
-    if (allocation) { this.modelAllocated -= allocation.ceilingMicros; allocation.releaseUnsent(); }
+    if (allocation) { this.modelAllocated -= allocation.ceilingMicros; this.releaseUnsent(allocation); }
   }
   private async reserve(kind: 'image' | 'use-review' | 'compose', ceiling: number, signal: AbortSignal): Promise<IntermediateTaskAllocation> {
     const allocation = await this.options.allowances.reserve(kind, ceiling, signal);
-    if (allocation.ceilingMicros !== ceiling) { allocation.releaseUnsent(); throw new IntermediateArtifactExecutionError('invalid-input'); }
-    try { this.current(signal); } catch (error) { allocation.releaseUnsent(); throw error; }
+    if (allocation.ceilingMicros !== ceiling) { this.releaseUnsent(allocation); throw new IntermediateArtifactExecutionError('invalid-input'); }
+    try { this.current(signal); } catch (error) { this.releaseUnsent(allocation); throw error; }
     return allocation;
   }
   private async stage<T>(kind: 'image' | 'model' | 'sandbox', action: (signal: AbortSignal) => Promise<T>): Promise<T> {
     const { registry, scheduler } = this.options;
     const signal = registry.signal;
     this.current(signal);
-    const releaseTask = await scheduler.acquireTask(registry.grant.taskId, signal);
+    let settle!: () => void;
+    const settled = new Promise<void>(resolve => { settle = resolve; });
+    this.pendingStages.add(settled);
+    let releaseTask: (() => void) | null = null;
     let releaseResource: (() => void) | null = null;
     try {
+      releaseTask = await scheduler.acquireTask(registry.grant.taskId, signal);
       this.current(signal);
       releaseResource = await (kind === 'image' ? scheduler.acquireImage(signal) : kind === 'model' ? scheduler.acquireModel(signal) : scheduler.acquireSandbox(signal));
       this.current(signal);
       return await action(signal);
-    } finally { try { releaseResource?.(); } finally { releaseTask(); } }
+    } finally {
+      try {
+        try { releaseResource?.(); } finally { releaseTask?.(); }
+      } catch (error) { this.releaseFailed = true; throw error; }
+      finally { this.pendingStages.delete(settled); settle(); }
+    }
   }
 
   async generate(input: Readonly<{ prompt: string; synthesisMask: IntermediateRaster }>): Promise<Readonly<{ artifact: GeneralImageIntermediateArtifact; chargedMicros: number; costStatus: 'upper-bound' | 'reported' }>> {
@@ -176,7 +191,7 @@ export class IntermediateArtifactExecution {
         registry.fail(lease.token);
         this.releaseFutureReview();
         throw error;
-      } finally { decoded?.rgba.fill(0); if (imageAllocation && !invoked) imageAllocation.releaseUnsent(); }
+      } finally { decoded?.rgba.fill(0); if (imageAllocation && !invoked) this.releaseUnsent(imageAllocation); }
     });
   }
 
@@ -217,7 +232,7 @@ export class IntermediateArtifactExecution {
         const consumption: GeneralImageIntermediateConsumption | null = review.verdict === 'usable' ? Object.freeze({ version: GENERAL_IMAGE_INTERMEDIATE_SCHEMA, artifactId, grantDigest: review.grantDigest, reviewId: review.reviewId, useDigest: review.useDigest }) : null;
         return Object.freeze({ use, review, consumption, receipt });
       } catch (error) { registry.fail(lease.token); throw error; }
-      finally { if (allocation && !invoked) { this.modelAllocated -= allocation.ceilingMicros; allocation.releaseUnsent(); } }
+      finally { if (allocation && !invoked) { this.modelAllocated -= allocation.ceilingMicros; this.releaseUnsent(allocation); } }
     });
   }
 
@@ -241,7 +256,7 @@ export class IntermediateArtifactExecution {
         try { raw = await runner.experiment(request, signal); }
         finally {
           try { await runner.cancel(registry.grant.taskId); }
-          catch { registry.retire(); throw new IntermediateArtifactExecutionError('cleanup-uncertain'); }
+          catch { this.releaseFailed = true; registry.retire(); throw new IntermediateArtifactExecutionError('cleanup-uncertain'); }
           finally { this.computeStarted = false; }
         }
         this.current(signal);
@@ -252,18 +267,30 @@ export class IntermediateArtifactExecution {
         if (!lineage) throw new IntermediateArtifactExecutionError('invalid-result');
         return Object.freeze({ kind: 'intermediate-final', pixels: Object.freeze({ ...result.pixels }), summary: result.report.summary, measurements: Object.freeze({ ...result.report.measurements }), lineage, requiresIndependentFinalReview: true });
       } catch (error) { registry.fail(lease.token); throw error; }
-      finally { decoded?.rgba.fill(0); if (allocation && !invoked) allocation.releaseUnsent(); }
+      finally { decoded?.rgba.fill(0); if (allocation && !invoked) this.releaseUnsent(allocation); }
     });
   }
 
-  async retire(): Promise<void> {
+  /** Only callers outside a stage await retirement; stage cleanup revokes the registry without draining itself. */
+  retire(): Promise<void> {
+    if (this.retirement) return this.retirement;
+    this.retiring = true;
+    let resolve!: () => void;
+    let reject!: (reason: unknown) => void;
+    this.retirement = new Promise<void>((complete, fail) => { resolve = complete; reject = fail; });
+    void this.drainRetirement().then(resolve, reject);
+    return this.retirement;
+  }
+  private async drainRetirement(): Promise<void> {
     this.options.registry.retire();
     this.artifact = null;
-    this.releaseFutureReview();
-    if (this.computeStarted) {
-      try { await this.options.runner.cancel(this.options.registry.grant.taskId); }
-      catch { throw new IntermediateArtifactExecutionError('cleanup-uncertain'); }
-    }
-    if (this.releaseFailed) throw new IntermediateArtifactExecutionError('cleanup-uncertain');
+    try { this.releaseFutureReview(); } catch { this.releaseFailed = true; }
+    const stages = [...this.pendingStages];
+    // Cancel compute while its stage unwinds; waiting for stages first would defer owned-job cleanup.
+    const cancellation = this.computeStarted
+      ? Promise.resolve().then(() => this.options.runner.cancel(this.options.registry.grant.taskId))
+      : Promise.resolve();
+    const outcomes = await Promise.allSettled([cancellation, ...stages]);
+    if (this.releaseFailed || outcomes.some(outcome => outcome.status === 'rejected')) throw new IntermediateArtifactExecutionError('cleanup-uncertain');
   }
 }
