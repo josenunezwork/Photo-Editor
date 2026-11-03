@@ -112,7 +112,7 @@ export function createOrdinaryIntermediateReviewAdapter(options: Readonly<{ key:
         const payload: unknown = JSON.parse(rawResponse);
         if (!isRecord(payload) || typeof payload.id !== 'string' || payload.model !== identity.reviewerModel || payload.service_tier !== 'default') throw new Error('Review response identity differs.');
         const usage = parseProviderUsage(payload.usage, identity.reviewerModel, count.input_tokens, prepared.maxOutputTokens);
-        if (usage && usage.estimatedCostMicros <= receipt.reservedMicros && payload.id.length > 0 && payload.id.length <= 200 && (payload.status === 'completed' || payload.status === 'incomplete') && isRecord(payload.usage) && payload.usage.total_tokens === usage.inputTokens + usage.outputTokens) receipt = Object.freeze({ ...receipt, usage: Object.freeze(usage) });
+        if (usage && usage.estimatedCostMicros <= receipt.reservedMicros && payload.id.length > 0 && payload.id.length <= 200 && payload.status === 'completed' && payload.error === null && payload.incomplete_details === null && Array.isArray(payload.tools) && payload.tools.length === 0 && payload.tool_usage === undefined && isRecord(payload.usage) && payload.usage.total_tokens === usage.inputTokens + usage.outputTokens) receipt = Object.freeze({ ...receipt, usage: Object.freeze(usage) });
         requireCurrent();
         const reviewed = validateIntermediateArtifactReviewResponse(prepared, { requestSha256: prepared.requestSha256, recipientDigest: prepared.recipientDigest, responseId: payload.id, rawResponse, httpStatus: response.status, countedInputTokens: count.input_tokens, reservedMicros: receipt.reservedMicros });
         if (!('useDigest' in reviewed.result)) throw new Error('Review purpose differs.');
