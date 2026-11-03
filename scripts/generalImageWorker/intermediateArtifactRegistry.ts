@@ -15,6 +15,7 @@ import {
   type GeneralImageIntermediateStage,
 } from '@/lib/automation/generalImage/intermediateArtifactTypes';
 import { GENERAL_IMAGE_LIMITS } from '@/lib/automation/generalImage/types';
+import { attachIntermediateResourceReservation, clearIntermediateResourceReservation, defaultIntermediateResourceBudget, retireIntermediateResourcesAfterDrain, type IntermediateResourceReservation } from './intermediateResourceBudget';
 
 export interface IntermediateRaster { readonly width: number; readonly height: number; readonly rgba: Uint8Array }
 export interface IntermediateRequirements { readonly intendedUse: string; readonly requirements: readonly string[] }
@@ -27,6 +28,8 @@ export interface IntermediateHostAdmissionOptions {
   /** Must include current source, intent, recipient and the original owner grant. */
   readonly isCurrent: () => boolean;
   readonly signal?: AbortSignal;
+  /** Ordinary hosts reserve before decoding and keep this charge through executor drain. */
+  readonly resourceReservation?: IntermediateResourceReservation;
 }
 /** An ID is inspectable; only the exact object issued by the host factory is admissible. */
 export interface IntermediateHostAdmission { readonly admissionId: string }
@@ -34,6 +37,7 @@ interface IssuedAdmission {
   readonly options: IntermediateHostAdmissionOptions;
   readonly release: () => void;
   readonly clear: () => void;
+  readonly resourceReservation: IntermediateResourceReservation;
 }
 const issuedAdmissions = new WeakMap<IntermediateHostAdmission, IssuedAdmission>();
 interface IntermediateLease {
@@ -97,15 +101,25 @@ export function issueIntermediateHostAdmission(options: IntermediateHostAdmissio
   const inputs = [options.source, options.auxiliaryEnvelope, options.finalSupport];
   if (inputs.some(input => !admissionRaster(input, grant)) || hash(options.source.rgba) !== grant.sourceSha256
     || hash(options.auxiliaryEnvelope.rgba) !== grant.auxiliaryEnvelopeSha256 || hash(options.finalSupport.rgba) !== grant.finalSupportSha256) return null;
-  const snapshots = inputs.map(input => Object.freeze({ width: grant.width, height: grant.height, rgba: Uint8Array.from(input.rgba) }));
+  const reservation = options.resourceReservation ?? defaultIntermediateResourceBudget.tryReserveLifecycle(grant.taskId, grant.width, grant.height);
+  if (!reservation || !attachIntermediateResourceReservation(reservation, grant.taskId, grant.width, grant.height)) return null;
+  const snapshots: IntermediateRaster[] = [];
+  try { for (const input of inputs) snapshots.push(Object.freeze({ width: grant.width, height: grant.height, rgba: Uint8Array.from(input.rgba) })); }
+  catch (error) {
+    for (const raster of snapshots) raster.rgba.fill(0);
+    snapshots.length = 0;
+    clearIntermediateResourceReservation(reservation);
+    if (!options.resourceReservation) void retireIntermediateResourcesAfterDrain(reservation, async () => {}).catch(() => {});
+    throw error;
+  }
   const admission = Object.freeze({ admissionId: identity('admission') });
-  const clear = (): void => { for (const raster of snapshots) raster.rgba.fill(0); };
-  const revoke = (): void => { issuedAdmissions.delete(admission); release(); clear(); };
+  const clear = (): void => { for (const raster of snapshots) raster.rgba.fill(0); snapshots.length = 0; clearIntermediateResourceReservation(reservation); };
+  const revoke = (): void => { issuedAdmissions.delete(admission); release(); clear(); if (!options.resourceReservation) void retireIntermediateResourcesAfterDrain(reservation, async () => {}).catch(() => {}); };
   const expiry = setTimeout(revoke, Math.max(0, grant.expiresAt - Date.now()));
   expiry.unref();
   const release = (): void => { clearTimeout(expiry); signal?.removeEventListener('abort', revoke); };
   const retained: IntermediateHostAdmissionOptions = Object.freeze({ grant, source: snapshots[0]!, auxiliaryEnvelope: snapshots[1]!, finalSupport: snapshots[2]!, isCurrent, ...(signal ? { signal } : {}) });
-  issuedAdmissions.set(admission, { options: retained, release, clear });
+  issuedAdmissions.set(admission, { options: retained, release, clear, resourceReservation: reservation });
   signal?.addEventListener('abort', revoke, { once: true });
   let current = false;
   try { current = !signal?.aborted && Date.now() < grant.expiresAt && isCurrent(); } catch { current = false; }
@@ -122,9 +136,10 @@ export class IntermediateArtifactRegistry {
   readonly #ownerSignal: AbortSignal | undefined;
   readonly #ownerAbort: () => void;
   readonly #expiry: ReturnType<typeof setTimeout>;
-  readonly #source: Uint8Array;
-  readonly #envelope: Uint8Array;
-  readonly #final: Uint8Array;
+  readonly #resourceReservation: IntermediateResourceReservation;
+  #source: Uint8Array;
+  #envelope: Uint8Array;
+  #final: Uint8Array;
   #synthesis: Uint8Array | null = null;
   #pixels: Uint8Array | null = null;
   #artifact: GeneralImageIntermediateArtifact | null = null;
@@ -144,6 +159,8 @@ export class IntermediateArtifactRegistry {
     issuedAdmissions.delete(admission);
     issued.release();
     const options = issued.options;
+    this.#resourceReservation = issued.resourceReservation;
+    let transferred = false;
     try {
       const grant = parseGeneralImageIntermediateGrant(options.grant);
       const now = Date.now();
@@ -158,9 +175,10 @@ export class IntermediateArtifactRegistry {
         || hash(options.source.rgba) !== grant.sourceSha256 || hash(options.auxiliaryEnvelope.rgba) !== grant.auxiliaryEnvelopeSha256
         || hash(options.finalSupport.rgba) !== grant.finalSupportSha256
         || !this.#hasSupport(options.auxiliaryEnvelope.rgba) || !this.#hasSupport(options.finalSupport.rgba)) throw new Error('Intermediate pixels do not match admission.');
-      this.#source = Uint8Array.from(options.source.rgba);
-      this.#envelope = Uint8Array.from(options.auxiliaryEnvelope.rgba);
-      this.#final = Uint8Array.from(options.finalSupport.rgba);
+      // Issued snapshots are already private; consuming the exact admission transfers their ownership.
+      this.#source = options.source.rgba;
+      this.#envelope = options.auxiliaryEnvelope.rgba;
+      this.#final = options.finalSupport.rgba;
       this.#isCurrent = options.isCurrent;
       this.#ownerSignal = options.signal;
       this.#ownerAbort = () => this.retire();
@@ -168,7 +186,8 @@ export class IntermediateArtifactRegistry {
       this.#expiry.unref();
       this.#ownerSignal?.addEventListener('abort', this.#ownerAbort, { once: true });
       if (!this.current()) throw new Error('Intermediate admission expired.');
-    } finally { issued.clear(); }
+      transferred = true;
+    } finally { if (!transferred) issued.clear(); }
   }
 
   get grant(): GeneralImageIntermediateGrant { return this.#grant; }
@@ -212,14 +231,21 @@ export class IntermediateArtifactRegistry {
     this.#stage = stage;
     this.#close();
     this.#source.fill(0); this.#envelope.fill(0); this.#final.fill(0);
+    this.#source = new Uint8Array(0); this.#envelope = new Uint8Array(0); this.#final = new Uint8Array(0);
     this.#synthesis?.fill(0); this.#pixels?.fill(0);
     this.#synthesis = null; this.#pixels = null; this.#use = null; this.#review = null; this.#consumption = null;
     clearTimeout(this.#expiry);
     this.#ownerSignal?.removeEventListener('abort', this.#ownerAbort);
+    clearIntermediateResourceReservation(this.#resourceReservation);
     this.#controller.abort();
   }
   retire(): void { if (!this.#controller.signal.aborted) this.#terminal('retired'); }
   dispose(): void { this.retire(); }
+  /** Successful consumption also needs an outer owner drain; its aborted private signal alone cannot free capacity. */
+  releaseResourcesAfterDrain(drain: () => Promise<void>): Promise<void> {
+    this.retire();
+    return retireIntermediateResourcesAfterDrain(this.#resourceReservation, drain);
+  }
   fail(token: IntermediateOperationToken): void {
     if (this.current() && this.#active?.token === token) this.#terminal('failed');
   }
@@ -252,6 +278,9 @@ export class IntermediateArtifactRegistry {
         taskId: this.grant.taskId, intentEpoch: this.grant.intentEpoch, sourceSha256: this.grant.sourceSha256,
         pixelDigest: hash(this.#pixels), synthesisSupportSha256: hash(this.#synthesis), finalSupportSha256: this.grant.finalSupportSha256,
         width: this.grant.width, height: this.grant.height, expiresAt: this.grant.expiresAt });
+      // Artifact metadata retains the synthesis digest; subsequent stages only need source, final support and artifact.
+      this.#envelope.fill(0); this.#envelope = new Uint8Array(0);
+      this.#synthesis.fill(0); this.#synthesis = null;
       this.#close(); this.#stage = 'ready';
       return this.current() ? this.#artifact : null;
     } finally { raster.rgba.fill(0); }
