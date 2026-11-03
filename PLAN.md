@@ -1523,3 +1523,22 @@ fifth waiter, but was updated by source inspection only and was not run. No test
 compiler, lint, builds, browser, provider calls, throughput or runtime proof
 accompany this source/docs slice. Already-running workers retain their loaded
 code; the separate three-Gemini wave is not evidence for the four-slot change.
+
+
+### Localized quality finding grammar source followup
+
+Source-cleared `fbaedacb1ef98731b604762a44417d57feae4341` and fixture
+maintenance `91e824e36f8e3d0e56fcda5eafa9de30704446d9` align the provider
+response schema with existing localized-finding cross-field validation. Nonissues
+require severity/intervention none; intentional-or-valid findings are nonissues;
+sheet citations remain uncertain/request-evidence. Dynamic matched-view identity,
+digest and box coverage remain decisive. No normalization, dropped findings,
+validator relaxation or acceptance authority is added. The
+[receipt](.codex/gia-parallel-task-repairs.md#localized-quality-finding-grammar)
+records the exact model-contract blob and qualification boundary.
+
+The existing fixture was adjusted and extended by source inspection only, without
+running it. No tests, compiler, lint, build, browser or provider execution ran.
+Earlier invalid raw opinions stay invalid and historical canonical coverage
+remains 0/3; separate selectors on the earlier source are unaffected. No live
+provider compatibility, quality improvement or retrospective acceptance is claimed.

@@ -648,3 +648,27 @@ fifth waiter, but was updated by source inspection only and was not run. No test
 compiler, lint, builds, browser, provider calls, throughput or runtime proof
 accompany this source/docs slice. Already-running workers retain their loaded
 code; the separate three-Gemini wave is not evidence for the four-slot change.
+
+
+## Localized quality finding grammar
+
+Source-cleared production `fbaedacb1ef98731b604762a44417d57feae4341` and
+existing-fixture maintenance `91e824e36f8e3d0e56fcda5eafa9de30704446d9`, based
+on published `8f454b5bb`, encode existing validator relationships in the provider
+JSON schema. The exact `modelContract.ts` blob is
+`2976ea3d2496bf5586e4873ce022a62d23d3354a`. A nonissue has severity none
+and intervention none; intentional-or-valid origin requires nonissue; any sheet
+citation remains uncertain with request-evidence. Guidance retains visible
+inherited/out-of-scope observations without labeling a nonissue minor.
+
+No response normalization, finding removal, validator relaxation or acceptance
+grant occurs. Dynamic matched-view pairing, view-set digest and box coverage
+checks remain decisive. There are no new tools, calls, inspections or authority.
+The existing localized-pairs fixture now accounts for the schema's branch enum
+union/empty-items shape and includes focused examples, but was not run.
+
+The triggering raw nonissue/minor opinions remain invalid, with historical
+canonical coverage 0/3 unchanged. Independent selectors on the earlier source
+are separate evidence. No tests, imports, compiler, lint, build, API or browser
+execution ran for this slice; provider schema acceptance, live QA and visual
+quality improvement remain unqualified.
