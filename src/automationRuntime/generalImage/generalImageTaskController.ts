@@ -287,7 +287,7 @@ export function createGeneralImageTaskController(
   const continuationReviews = new GeneralImageContinuationReviews();
   let repairCandidateId: string | null = null;
   let repairSelectionGeneration = 0;
-  const selectRepairCandidate = (id: string | null) => { if (repairCandidateId !== id) { candidateDiagnostics.retire(false); syncCandidateDiagnostics(); } repairCandidateId = id; repairSelectionGeneration += 1; workingInputs.selectRepair(id); };
+  const selectRepairCandidate = (id: string | null) => { if (repairCandidateId !== id) { candidateDiagnostics.retire(false); view = { ...view, diagnosticCandidates: Object.freeze([]), diagnosticCandidatePreviews: Object.freeze([]), diagnosticCandidateTarget: null }; } repairCandidateId = id; repairSelectionGeneration += 1; workingInputs.selectRepair(id); };
   let workingServiceDigest: string | null = null;
   const candidateFamilies = new Map<string, string>();
   let operationFamily = '';
