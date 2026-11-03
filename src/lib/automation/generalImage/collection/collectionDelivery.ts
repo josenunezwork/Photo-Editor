@@ -5,6 +5,7 @@
  * retained result pixels. A download request is never evidence of disk delivery.
  */
 import { sha256Blob } from '@/lib/automation/core/digest';
+import { digestGeneralImageCollectionResultIdentity, parseGeneralImageCollectionResultIdentity } from './collectionReceiptProtocol';
 import type { GeneralImageCollectionDeliveryIntent, GeneralImageCollectionResultIdentity } from './collectionTypes';
 import {
   validCollectionDestination, validCollectionOutputEntry,
@@ -55,7 +56,10 @@ function sameBinding(a: CollectionDestinationBinding, b: CollectionDestinationBi
 }
 
 async function verifyResult(result: CollectionVerifiedDeliveryResult): Promise<void> {
-  if (!/^[a-f0-9]{64}$/.test(result.identity.candidatePngDigest) || result.png.size < 8 || result.png.size > MAX_PNG_BYTES) {
+  if (!parseGeneralImageCollectionResultIdentity(result.identity) || result.identity.collectionId !== result.binding.collectionId) {
+    throw new Error('collection-delivery-result-identity-mismatch');
+  }
+  if (result.png.size < 8 || result.png.size > MAX_PNG_BYTES) {
     throw new Error('collection-invalid-delivery-png');
   }
   const signature = new Uint8Array(await result.png.slice(0, 8).arrayBuffer());
@@ -63,11 +67,12 @@ async function verifyResult(result: CollectionVerifiedDeliveryResult): Promise<v
     || await sha256Blob(result.png) !== result.identity.candidatePngDigest) throw new Error('collection-delivery-digest-mismatch');
 }
 
-function assertIntent(intent: CollectionDeliveryIntent, destination: CollectionDestinationRecord, result: CollectionVerifiedDeliveryResult): void {
+async function assertIntent(intent: CollectionDeliveryIntent, destination: CollectionDestinationRecord, result: CollectionVerifiedDeliveryResult): Promise<void> {
   if (!intent.intentId || intent.destinationId !== destination.destinationId || intent.directoryName !== destination.folderName
     || !validCollectionOutputEntry({ destinationId: intent.destinationId, fileName: intent.entryName }, destination.destinationId) || intent.candidatePngDigest !== result.identity.candidatePngDigest
     || intent.pngBytes !== result.png.size || intent.collectionId !== result.identity.collectionId
-    || intent.memberId !== result.identity.memberId || intent.attemptId !== result.identity.attemptId) throw new Error('collection-delivery-intent-mismatch');
+    || intent.memberId !== result.identity.memberId || intent.attemptId !== result.identity.attemptId
+    || intent.resultDigest !== await digestGeneralImageCollectionResultIdentity(result.identity)) throw new Error('collection-delivery-intent-mismatch');
 }
 
 export function createCollectionDelivery<Permit>(filesystem: CollectionFilesystem, store: CollectionDeliveryStore<Permit>) {
@@ -127,7 +132,7 @@ export function createCollectionDelivery<Permit>(filesystem: CollectionFilesyste
         await checkCurrent(permit, destination);
         // The durable intent precedes both file creation and createWritable.
         const intent = await store.beginIntent(permit, destination, entry, result);
-        assertIntent(intent, destination, result);
+        await assertIntent(intent, destination, result);
         if (intent.entryName !== entry.fileName) throw new Error('collection-delivery-intent-mismatch');
         let stream: FileSystemWritableFileStream | undefined;
         try {
@@ -157,8 +162,9 @@ export function createCollectionDelivery<Permit>(filesystem: CollectionFilesyste
         await checkCurrent(permit, destination);
         const result = await store.readVerifiedResult(permit);
         if (!sameDestinationProject(result.binding, destination.binding)) throw new Error('collection-destination-binding-mismatch');
+        await verifyResult(result);
         const intent = await store.readIntent(permit, intentId);
-        assertIntent(intent, destination, result);
+        await assertIntent(intent, destination, result);
         return observe(permit, destination, intent);
       });
     },
