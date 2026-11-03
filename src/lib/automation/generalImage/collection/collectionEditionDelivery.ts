@@ -23,6 +23,7 @@ export interface CollectionEditionDeliveryPorts {
   readonly store: CollectionEditionStore;
   readonly resolveArtifact: CollectionEditionArtifactResolver;
   readonly randomUUID?: () => string;
+  readonly releaseWrittenArtifact?: (edition: CollectionEdition, memberId: string, write: CollectionEditionWrite, stillAuthorized: () => boolean) => Promise<void>;
 }
 export function collectionEditionEntry(edition: CollectionEdition, index: number) {
   const slot = edition.slots[index];
@@ -32,7 +33,30 @@ export function collectionEditionEntry(edition: CollectionEdition, index: number
 const writeDigest = (write: CollectionEditionWrite) => write.kind === 'artifact' ? write.artifact.pngDigest : write.contentDigest;
 const writeBytes = (write: CollectionEditionWrite) => write.kind === 'artifact' ? write.artifact.pngBytes : write.bytes;
 
+async function verifyArtifactPixels(png: Blob, identity: NonNullable<CollectionEditionSlot['artifact']>['identity']) {
+  if (png.size !== identity.pngBytes || await sha256Blob(png) !== identity.pngDigest) throw new Error('edition-artifact-mismatch');
+  const encoded = new Uint8Array(await png.arrayBuffer());
+  let pixels: Awaited<ReturnType<typeof decodeRgba8Png>>;
+  try { pixels = await decodeRgba8Png(encoded); } finally { encoded.fill(0); }
+  try {
+    if (pixels.width !== identity.width || pixels.height !== identity.height || await digestGeneralImagePixelBytes(pixels.data) !== identity.pixelDigest) throw new Error('edition-pixels-mismatch');
+  } finally { pixels.data.fill(0); }
+}
+
 export function createCollectionEditionDelivery(ports: CollectionEditionDeliveryPorts) {
+  return createDelivery(ports, false);
+}
+
+/** Artifact receipts survive draft compaction; their original edition digest stays immutable. */
+export function createCollectionArtifactDelivery(ports: CollectionEditionDeliveryPorts) {
+  const store: CollectionEditionStore = { ...ports.store,
+    readDestination: edition => ports.store.readArtifactDestination(edition),
+    commitWrite: input => ports.store.commitArtifactWrite(input),
+  };
+  return createDelivery({ ...ports, store }, true);
+}
+
+function createDelivery(ports: CollectionEditionDeliveryPorts, artifactOnly: boolean) {
   const { filesystem, store } = ports;
   const randomUUID = ports.randomUUID ?? (() => crypto.randomUUID());
 
@@ -63,6 +87,7 @@ export function createCollectionEditionDelivery(ports: CollectionEditionDelivery
       const dir = await directory(destination, write, false);
       const file = await filesystem.readFile(dir, write.entryName);
       if (file.size !== writeBytes(write) || await sha256Blob(file) !== writeDigest(write)) throw new Error('edition-written-bytes-mismatch');
+      if (write.kind === 'artifact') await verifyArtifactPixels(file, write.artifact);
       await check(edition, destination, live);
       return write.state === 'written' ? write : await update(edition, write, 'written', live);
     } catch { return uncertain(edition, write); }
@@ -107,26 +132,26 @@ export function createCollectionEditionDelivery(ports: CollectionEditionDelivery
       const lease = await ports.resolveArtifact(edition, slot, control);
       if (!lease) throw new Error('edition-artifact-unavailable');
       try {
-        if (!live() || !await lease.isCurrent() || lease.png.size !== identity.pngBytes || await sha256Blob(lease.png) !== identity.pngDigest) throw new Error('edition-artifact-mismatch');
-        const encoded = new Uint8Array(await lease.png.arrayBuffer());
-        let pixels: Awaited<ReturnType<typeof decodeRgba8Png>>;
-        try { pixels = await decodeRgba8Png(encoded); } finally { encoded.fill(0); }
-        try {
-          if (pixels.width !== identity.width || pixels.height !== identity.height || await digestGeneralImagePixelBytes(pixels.data) !== identity.pixelDigest) throw new Error('edition-pixels-mismatch');
-        } finally { pixels.data.fill(0); }
+        if (!live() || !await lease.isCurrent()) throw new Error('edition-artifact-stale');
+        await verifyArtifactPixels(lease.png, identity);
         if (!await lease.isCurrent() || !live()) throw new Error('edition-artifact-stale');
-        return await write(edition, destination, { ...base(edition, destination), ...collectionEditionEntry(edition, index), kind: 'artifact', memberId: slot.memberId, artifact: identity },
+        const intent = base(edition, destination), entry = collectionEditionEntry(edition, index);
+        return await write(edition, destination, { ...intent, ...entry,
+          entryName: artifactOnly ? `image-${String(index + 1).padStart(4, '0')}-${intent.intentId}.png` : entry.entryName,
+          kind: 'artifact', memberId: slot.memberId, artifact: identity },
           lease.png, live, () => lease.isCurrent());
       } finally { lease.release(); }
     },
     async writeSidecar(edition: CollectionEdition, destination: CollectionEditionDestination, kind: 'manifest' | 'review-ledger', live: () => boolean) {
+      if (artifactOnly) throw new Error('edition-artifact-sidecar-forbidden');
       const blob = new Blob([collectionEditionSidecarText(edition, kind)], { type: 'application/json' });
       const contentDigest = await sha256Blob(blob);
       return write(edition, destination, { ...base(edition, destination), kind, contentDigest, bytes: blob.size,
         groupDirectoryName: null, entryName: `${kind}.json` }, blob, live, live);
     },
     async reconcile(edition: CollectionEdition, destination: CollectionEditionDestination, intent: CollectionEditionWrite, live: () => boolean) {
-      if (intent.editionId !== edition.editionId || intent.editionDigest !== edition.contentDigest) throw new Error('edition-intent-mismatch');
+      if (intent.editionId !== edition.editionId || (!artifactOnly && intent.editionDigest !== edition.contentDigest)
+        || artifactOnly && intent.kind !== 'artifact') throw new Error('edition-intent-mismatch');
       if (intent.kind === 'artifact') {
         const slot = edition.slots.find(value => value.memberId === intent.memberId);
         if (!slot?.artifact || !sameCollectionArtifactIdentity(slot.artifact.identity, intent.artifact)) throw new Error('edition-intent-artifact-mismatch');

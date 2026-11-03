@@ -2,6 +2,7 @@
 import { verifyCollectionEdition } from './collectionEditionProtocol';
 import { createCollectionEditionDelivery, type CollectionEditionDeliveryControl, type CollectionEditionDeliveryPorts } from './collectionEditionDelivery';
 import { grantCollectionDestination } from './collectionFilesystem';
+import { collectionEditionDeliveryBinding, createCollectionArtifactDeliveryActions, type CollectionArtifactDeliveryActions } from './collectionArtifactDeliveryActions';
 import type { CollectionEdition, CollectionEditionDestination, CollectionEditionWrite } from './collectionEditionTypes';
 
 export interface CollectionEditionDeliverySummary {
@@ -18,7 +19,7 @@ export interface CollectionEditionDeliverySummary {
   readonly metadataWritten: number;
 }
 export interface CollectionEditionDestinationSummary { readonly destinationId: string; readonly folderName: string }
-export interface CollectionEditionDeliveryActions {
+export interface CollectionEditionDeliveryActions extends CollectionArtifactDeliveryActions {
   chooseDestination(edition: CollectionEdition, control: CollectionEditionDeliveryControl): Promise<CollectionEditionDestinationSummary>;
   inspectDestination(edition: CollectionEdition): Promise<'unsupported' | 'missing' | PermissionState>;
   renewDestination(edition: CollectionEdition, control: CollectionEditionDeliveryControl): Promise<CollectionEditionDestinationSummary>;
@@ -34,17 +35,18 @@ export function createCollectionEditionDeliveryActions(ports: CollectionEditionD
   const engine = createCollectionEditionDelivery(ports);
   let generation = 0;
   let busy = false;
-  let active: { digest: string; destination: CollectionEditionDestination } | null = null;
-  let inspected: { digest: string; destination: CollectionEditionDestination } | null = null;
+  let active: { digest: string; access: string; destination: CollectionEditionDestination } | null = null;
+  let inspected: { digest: string; access: string; destination: CollectionEditionDestination } | null = null;
   const live = (control: CollectionEditionDeliveryControl, epoch: number) => {
     try { return generation === epoch && !control.signal?.aborted && control.isCurrent(); } catch { return false; }
   };
   async function frozen(value: CollectionEdition): Promise<CollectionEdition> {
     const edition = await verifyCollectionEdition(value);
-    if (!edition || edition.state !== 'frozen' || !await store.isCurrent(edition)) throw new Error('edition-not-current-frozen');
-    return edition;
+    if (!edition || edition.state !== 'frozen' || !await store.isCurrent(value)) throw new Error('edition-not-current-frozen');
+    return value;
   }
   function begin() { if (busy) throw new Error('edition-delivery-busy'); busy = true; }
+  const artifacts = createCollectionArtifactDeliveryActions(ports, { begin, end: () => { busy = false; } });
   async function currentDestination(edition: CollectionEdition, destination: CollectionEditionDestination, current: () => boolean) {
     const stored = await store.readDestination(edition);
     if (!current() || !await store.isCurrent(edition) || !stored || stored.destinationId !== destination.destinationId
@@ -64,7 +66,7 @@ export function createCollectionEditionDeliveryActions(ports: CollectionEditionD
         const edition = await frozen(value);
         requested = edition.slots.length;
         const grant = active;
-        if (!current() || !grant || grant.digest !== edition.contentDigest) throw new Error('edition-export-grant-required');
+        if (!current() || !grant || grant.digest !== edition.contentDigest || grant.access !== collectionEditionDeliveryBinding(edition)) throw new Error('edition-export-grant-required');
         await currentDestination(edition, grant.destination, current);
         for (const row of await store.readWrites(edition)) {
           if (row.destinationId !== grant.destination.destinationId || row.directoryName !== grant.destination.directoryName || known.has(key(row))) throw new Error('edition-write-history-mismatch');
@@ -109,6 +111,7 @@ export function createCollectionEditionDeliveryActions(ports: CollectionEditionD
     } finally { busy = false; }
   }
   return {
+    ...artifacts,
     chooseDestination(value, control) {
       begin();
       generation += 1; active = null; inspected = null;
@@ -127,14 +130,14 @@ export function createCollectionEditionDeliveryActions(ports: CollectionEditionD
         if (!edition || !current()) throw new Error('edition-delivery-stopped');
         const destination = { destinationId: record.destinationId, directoryName: record.folderName, handle: record.directory };
         await currentDestination(edition, destination, current);
-        active = { digest: edition.contentDigest, destination }; inspected = active;
+        active = { digest: edition.contentDigest, access: collectionEditionDeliveryBinding(edition), destination }; inspected = active;
         return summary(destination);
       }).finally(() => { busy = false; });
     },
     async inspectDestination(value) {
       const edition = await frozen(value);
       const destination = await store.readDestination(edition);
-      inspected = destination ? { digest: edition.contentDigest, destination } : null;
+      inspected = destination ? { digest: edition.contentDigest, access: collectionEditionDeliveryBinding(edition), destination } : null;
       if (!filesystem.supported) return 'unsupported';
       return destination ? filesystem.permission(destination.handle) : 'missing';
     },
@@ -143,7 +146,7 @@ export function createCollectionEditionDeliveryActions(ports: CollectionEditionD
       generation += 1; active = null;
       const epoch = generation, current = () => live(control, epoch), cached = inspected;
       try {
-        if (!cached || cached.digest !== value.contentDigest || !current()) throw new Error('edition-destination-inspection-required');
+        if (!cached || cached.digest !== value.contentDigest || cached.access !== collectionEditionDeliveryBinding(value) || !current()) throw new Error('edition-destination-inspection-required');
         // Native permission renewal precedes awaits that would lose the gesture.
         const permission = filesystem.requestPermission(cached.destination.handle);
         if (await permission !== 'granted') throw new Error('edition-destination-permission');
@@ -155,6 +158,6 @@ export function createCollectionEditionDeliveryActions(ports: CollectionEditionD
     },
     exportEdition: (edition, control) => run(edition, control, false),
     reconcileEdition: (edition, control) => run(edition, control, true),
-    revoke() { generation += 1; active = null; inspected = null; },
+    revoke() { generation += 1; active = null; inspected = null; artifacts.revokeArtifactDelivery(); },
   };
 }
