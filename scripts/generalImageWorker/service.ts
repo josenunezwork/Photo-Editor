@@ -203,7 +203,8 @@ function sam31Capabilities(status: Sam31Status | null): readonly GeneralImageReg
 export function createGeneralImageWorkerService(options: GeneralImageWorkerServiceOptions): GeneralImageWorkerService {
   const port = options.port ?? PORT; const origin = options.origin ?? 'http://127.0.0.1:5173'; const token = options.token ?? randomBytes(32).toString('hex');
   if (!/^[a-f0-9]{64}$/.test(token) || !allowedOrigin(origin) || !Number.isInteger(port) || port < 1 || port > 65535) throw new TypeError('Invalid local worker pairing configuration.');
-  const diagnosticRetirementAcks=new Map<string,{grant:TaskGrant;intentEpoch:number;sourceDigest:string;drain:Promise<void>}>();
+  const taskRetirementIdentities=new WeakMap<TaskGrant,object>();
+  const diagnosticRetirementAcks=new Map<string,{identity:object;revoked:boolean;intentEpoch:number;sourceDigest:string;drain:Promise<void>}>();
   const grants = new Map<string, TaskGrant>(); const revokedUnknown = new Set<string>(); const ordinaryTaskIds=new Set<string>();
   const operations = new Set<Operation>(); const scheduler = new GeneralImageServiceScheduler(); const intermediateResources=new IntermediateResourceBudget({...INTERMEDIATE_RESOURCE_LIMITS,stageBytesService:options.intermediateStageBytes===undefined?INTERMEDIATE_RESOURCE_LIMITS.stageBytesService:options.intermediateStageBytes});
   let statusControls = 0; let cancelControls = 0; let pending = 0; let closing = false; let fixedPolicy: string | null = null;
@@ -279,7 +280,9 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
   };
   const cancel = async (id: string): Promise<void> => {
     const grant=grants.get(id),previous=diagnosticRetirementAcks.get(id);
-    if(previous&&(!grant||previous.grant===grant)){await previous.drain;return;}
+    if(previous&&(!grant||taskRetirementIdentities.get(grant)===previous.identity)){await previous.drain;return;}
+    let identity=grant?taskRetirementIdentities.get(grant):undefined;
+    if(grant&&!identity){identity=Object.freeze({});taskRetirementIdentities.set(grant,identity);}
     const epoch=grant?.intentEpoch;
     const pinnedSource=grant?.regions?.sourceAsset();
     const pinnedDigest=grant?.diagnosticRasters?.sourceDigest??(pinnedSource?sourceDigest(pinnedSource):grant?.intermediateAdmission?.sourceSha256);
@@ -296,14 +299,14 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
       await flushRetired(id);
     })();
     // Only an actual grant's owned drain can establish a terminal acknowledgment.
-    if(grant&&epoch!==null&&epoch!==undefined&&pinnedDigest&&diagnosticRetirementAcks.size<MAX_TASKS)diagnosticRetirementAcks.set(id,{grant,intentEpoch:epoch,sourceDigest:pinnedDigest,drain});
+    if(grant&&identity&&epoch!==null&&epoch!==undefined&&pinnedDigest&&diagnosticRetirementAcks.size<MAX_TASKS)diagnosticRetirementAcks.set(id,{identity,revoked:grant.revoked,intentEpoch:epoch,sourceDigest:pinnedDigest,drain});
     await drain;
   };
   const acknowledgeDiagnosticRetirement=async(taskId:string,intentEpoch:number,source:string):Promise<boolean>=>{
     const record=diagnosticRetirementAcks.get(taskId);
-    if(!record||record.intentEpoch!==intentEpoch||record.sourceDigest!==source||!record.grant.revoked)return false;
+    if(!record||record.intentEpoch!==intentEpoch||record.sourceDigest!==source||!record.revoked)return false;
     try{await record.drain;}catch{return false;}
-    return diagnosticRetirementAcks.get(taskId)===record&&record.grant.revoked&&(!grants.has(taskId)||grants.get(taskId)===record.grant);
+    return diagnosticRetirementAcks.get(taskId)===record&&record.revoked&&(!grants.has(taskId)||taskRetirementIdentities.get(grants.get(taskId)!)===record.identity);
   };
   const flushRetired=async(id:string,settling?:Operation):Promise<void>=>{
     const grant=grants.get(id),child=finiteChild(id);
