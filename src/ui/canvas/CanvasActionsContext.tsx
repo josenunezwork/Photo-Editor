@@ -1,3 +1,4 @@
+import type { CollectionRevisionSourceRequest, OpenCollectionRevisionSourceResult } from '@/lib/automation/generalImage/collection/collectionRevisionSourceTypes';
 import type { CollectionIndividualSourceRequest, OpenCollectionIndividualSourceResult } from '@/lib/automation/generalImage/collection/collectionIndividualEditTypes';
 import type { CollectionLearningSourceRequest, OpenCollectionLearningSourceResult } from '@/lib/automation/generalImage/collection/collectionLearningTypes';
 import type { OpenGeneralImageRepairSourceResult, RepairSourceRequest } from '@/lib/automation/generalImage/repairTypes';
@@ -301,6 +302,7 @@ export interface CanvasActions extends AutomationCanvasActions {
   /** Runs a variant on an isolated document/history branch and restores it. */
   withRevertedDocumentState: <T>(callback: (lease: AutomationDocumentLease) => Promise<T>) => Promise<T>;
   /** An inactive member handoff opens its checked original without retrying collection execution. */
+  openGeneralImageCollectionRevisionSource?: (request: CollectionRevisionSourceRequest, signal: AbortSignal) => Promise<OpenCollectionRevisionSourceResult>;
   openGeneralImageCollectionIndividualSource?: (request: CollectionIndividualSourceRequest, signal: AbortSignal) => Promise<OpenCollectionIndividualSourceResult>;
   /** A private draft-source handoff opens a new document without starting an ordinary image task. */
   openGeneralImageCollectionLearningSource?: (request: CollectionLearningSourceRequest, signal: AbortSignal) => Promise<OpenCollectionLearningSourceResult>;

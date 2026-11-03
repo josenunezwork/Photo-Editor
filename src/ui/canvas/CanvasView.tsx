@@ -5616,6 +5616,25 @@ export function CanvasView() {
     } finally { repairOpenBusyRef.current = false; }
   }, [activeDocumentTabIdRef, generalImage, openImageInDocumentTab]);
 
+  const openGeneralImageCollectionRevisionSource = useCallback(async (request: import('@/lib/automation/generalImage/collection/collectionRevisionSourceTypes').CollectionRevisionSourceRequest, signal: AbortSignal) => {
+    if (!__AGENTIC_PROVIDERS__) return { status: 'not-opened' as const, reason: 'source-unavailable' as const };
+    if (repairOpenBusyRef.current) return { status: 'not-opened' as const, reason: 'busy' as const };
+    repairOpenBusyRef.current = true;
+    try {
+      const { openGeneralImageCollectionRevisionSource: openRevision } = await import('./agent/generalImage/openGeneralImageCollectionRevisionSource');
+      return await openRevision(request, signal, {
+        open: (file, beforeRepairPublication, repairPublicationStillAllowed, onRepairPublication) => openImageInDocumentTab(file, 'open', { recordRecent: false, beforeRepairPublication, repairPublicationStillAllowed, onRepairPublication }),
+        capture: generalImage.capture,
+        generationIsCurrent: generation => canvasGenerationRef.current === generation && compositorRef.current !== null,
+        ownerIsCurrent: owner => {
+          const state = useEditorStore.getState();
+          return activeDocumentTabIdRef.current === owner.tabId && state.document === owner.document?.deref()
+            && state.documentReplacementEpoch === owner.epoch;
+        },
+      });
+    } finally { repairOpenBusyRef.current = false; }
+  }, [activeDocumentTabIdRef, generalImage, openImageInDocumentTab]);
+
   const snapshotComposite = useCallback(
     async (
       { background, documentId, expectedDocument, expectedRevision, includeDataUrl = true, includeSourceRawDigest = false, maxBytes, maxEdge, minEdge, rect, scope = 'document' }: CompositeSnapshotRequest = {},
@@ -9086,6 +9105,7 @@ export function CanvasView() {
       openGeneralImageRepairSource,
       openGeneralImageCollectionLearningSource,
       openGeneralImageCollectionIndividualSource,
+      openGeneralImageCollectionRevisionSource,
       openFileList,
       openFolderPicker,
       openDocumentInTab,

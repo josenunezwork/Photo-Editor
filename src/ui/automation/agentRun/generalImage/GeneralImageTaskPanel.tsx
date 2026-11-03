@@ -1,3 +1,4 @@
+import { GENERAL_IMAGE_COLLECTION_REVISION_COPY as REVISION_COPY } from './generalImageCollectionRevisionCopy';
 import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { GeneralImageCollectionHandoff } from './generalImageCollectionHandoff';
 import { GENERAL_IMAGE_COLLECTION_INDIVIDUAL_COPY as INDIVIDUAL_COPY, collectionIndividualRequestGoal } from './generalImageCollectionIndividualCopy';
@@ -98,6 +99,10 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
   const [collectionContextActive, setCollectionContextActive] = useState(true);
   const activeCollectionHandoff = collectionContextActive ? collectionHandoff : null;
   const sourceSeed = activeCollectionHandoff?.source ?? null;
+  const revisionHandoff = activeCollectionHandoff?.kind === 'revise-version' ? activeCollectionHandoff : null;
+  const [hasRevisionReplacement, setHasRevisionReplacement] = useState(false);
+  const [addingReplacement, setAddingReplacement] = useState(false);
+  const [replacementNotice, setReplacementNotice] = useState<string | null>(null);
   const individualSource = activeCollectionHandoff?.kind === 'edit-individually' ? activeCollectionHandoff.source : null;
   const pairingRequest = useRef<AbortController | null>(null);
   const captureRequest = useRef<AbortController | null>(null);
@@ -347,7 +352,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
     }
   }
   function refuseCollectionSeed() {
-    setSourceCapture(null); setSelectionNeedsRecapture(true); setError(individualSource ? INDIVIDUAL_COPY.stale : LEARNING_COPY.stale);
+    setSourceCapture(null); setSelectionNeedsRecapture(true); setError(revisionHandoff ? REVISION_COPY.stale : individualSource ? INDIVIDUAL_COPY.stale : LEARNING_COPY.stale);
   }
   async function start() {
     const controller = state.controller;
@@ -410,10 +415,13 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
       setAssignmentProjectId(projectId);
       setAssignmentFence(fence);
       setError(null);
-      await controller.start({ goal: submittedGoal, assets: taskAssets, binding: sourceCapture.binding,
+      const taskInput = { goal: submittedGoal, assets: taskAssets, binding: sourceCapture.binding,
         ...(intermediateAdmission ? { intermediateAdmission } : {}),
         ...(originalReferenceSharing ? { originalReferenceSharing } : {}),
-        sourceKey: sourceCapture.sourceKey, ...(!sourceSeed && repairDraft && sourceCapture === repairDraft.capture && goal === repairDraft.context.goal && projectId === repairDraft.context.projectId ? { repairContext: { visualRequirements: repairDraft.context.visualRequirements, methodHint: repairDraft.context.methodHint, failureReason: repairDraft.context.failureReason } } : {}), sharePreviews, maxImageCostMicros: nextAllowance, maxModelCostMicros, ...(projectId ? { requireInitialPlan: true } : {}), ...(methodsForTask.length ? { selectedMethods: methodsForTask } : {}), ...(selectedMethodEvidence.length ? { selectedMethodEvidence } : {}), ...(selectedMethodLearning.length ? { selectedMethodLearning } : {}) });
+        sourceKey: sourceCapture.sourceKey, ...(!sourceSeed && repairDraft && sourceCapture === repairDraft.capture && goal === repairDraft.context.goal && projectId === repairDraft.context.projectId ? { repairContext: { visualRequirements: repairDraft.context.visualRequirements, methodHint: repairDraft.context.methodHint, failureReason: repairDraft.context.failureReason } } : {}), sharePreviews, maxImageCostMicros: nextAllowance, maxModelCostMicros, ...(projectId ? { requireInitialPlan: true } : {}), ...(methodsForTask.length ? { selectedMethods: methodsForTask } : {}), ...(selectedMethodEvidence.length ? { selectedMethodEvidence } : {}), ...(selectedMethodLearning.length ? { selectedMethodLearning } : {}) };
+      if (revisionHandoff) {
+        if (!await revisionHandoff.session.start(controller, taskInput, revisionHandoff.store)) setError(REVISION_COPY.admissionUnavailable);
+      } else await controller.start(taskInput);
     } catch {
       if (mounted.current && currentController.current === controller && startGeneration.current === generation) setError(COPY.unavailable);
     } finally {
@@ -422,6 +430,23 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
         if (mounted.current) setStarting(false);
       }
     }
+  }
+  async function keepCandidate(review?: 'human') {
+    if (!state.controller) return;
+    if (revisionHandoff) {
+      await revisionHandoff.session.keep(state.controller, review);
+      if (mounted.current) setHasRevisionReplacement(revisionHandoff.session.canAddReplacement());
+    } else await state.controller.keep(review);
+  }
+  async function addReplacement() {
+    if (!revisionHandoff || addingReplacement) return;
+    setAddingReplacement(true);
+    try {
+      const result = await revisionHandoff.session.addReplacement(revisionHandoff.store, REVISION_COPY.selectionReason);
+      if (result) revisionHandoff.onAdded(result);
+      if (mounted.current) setHasRevisionReplacement(revisionHandoff.session.canAddReplacement());
+      if (mounted.current) setReplacementNotice(result ? REVISION_COPY.added : REVISION_COPY.addFailed);
+    } finally { if (mounted.current) setAddingReplacement(false); }
   }
   function sendDirection() {
     const controller = state.controller;
@@ -565,7 +590,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
       </header>
       <div className="min-h-0 flex-1 overflow-y-auto p-3" data-general-image-body="true">
         <div className="grid gap-3">
-          {!view?.taskId && sourceSeed ? <p role="status" className="text-[12px] text-secondary">{individualSource ? INDIVIDUAL_COPY.ready : LEARNING_COPY.ready}</p> : null}
+          {!view?.taskId && sourceSeed ? <p role="status" className="text-[12px] text-secondary">{revisionHandoff ? REVISION_COPY.ready : individualSource ? INDIVIDUAL_COPY.ready : LEARNING_COPY.ready}</p> : null}
           {individualSource ? <section aria-label={INDIVIDUAL_COPY.recordedFailure} className="grid gap-1 rounded border border-border bg-panel-raised p-2"><h4 className="text-[12px] font-medium text-primary">{INDIVIDUAL_COPY.recordedFailure}</h4><p className="text-[12px] text-secondary">{INDIVIDUAL_COPY.outcomes[individualSource.context.recordedFailure.outcome]}</p><p className="text-[12px] text-secondary">{INDIVIDUAL_COPY.advisory}</p></section> : null}
           {!view?.taskId && repairDraft ? <p role="status" className="text-[12px] text-secondary">{COHORT_COPY.repairReady}</p> : null}
           {!view?.taskId && onEditSet ? <section className="grid gap-1 border-b border-border pb-2"><p className="text-[11px] leading-4 text-secondary">{COHORT_COPY.entryMeaning}</p><button type="button" className={`${ASK_CONTROL_CLASS} min-h-11 w-fit`} disabled={starting || pairing || loadingAsset || !state.worker?.cohortCapabilities?.ready || state.worker.cohortCapabilities.version !== 'general-image-cohort-v1'} onClick={() => { if (state.worker) onEditSet(pairingAddress, projectId, goal, state.worker); }}>{COHORT_COPY.entry}</button></section> : null}
@@ -662,13 +687,14 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
           ) : null}
         </div>
       </div>
+      {revisionHandoff && view?.steps.length ? <section className="grid gap-2 rounded border border-border bg-panel-raised p-3"><p className="text-[12px] text-secondary">{REVISION_COPY.reviewMeaning}</p><button type="button" className={ASK_CONTROL_CLASS} disabled={addingReplacement || !hasRevisionReplacement} onClick={() => void addReplacement()}>{addingReplacement ? REVISION_COPY.adding : REVISION_COPY.add}</button>{replacementNotice ? <p role="status" className="text-[12px] text-secondary">{replacementNotice}</p> : null}</section> : null}
       <GeneralImageActionBar view={view} selected={selected} direction={direction}
         onDirectionChange={setDirection} startDisabledReason={startDisabledReason}
-        onStart={() => void start()} onStop={() => state.controller?.stop()}
+        onStart={() => void start()} onStop={() => { revisionHandoff?.session.stop(); state.controller?.stop(); }}
         onHold={() => state.controller?.hold()} onCancelHold={() => void resume(null)}
         onResume={text => void resume(text)} onSendDirection={sendDirection}
         onWithdrawDirection={() => state.controller?.withdrawDirection()}
-        onKeep={review => void state.controller?.keep(review)}
+        onKeep={review => void keepCandidate(review)}
         onProceed={() => void state.controller?.proceed()}
         onContinue={remainingOnly => void continueAssignment(remainingOnly)}
         keepDescriptionId={selected && view?.source ? `${id}-selected-candidate` : null}
