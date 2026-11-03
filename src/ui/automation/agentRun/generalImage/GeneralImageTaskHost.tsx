@@ -1,5 +1,4 @@
-import { getGeneralImageCollectionRevisionSession } from '@/automationRuntime/generalImage/generalImageCollectionRevisionController';
-import { lazy, Suspense, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import type { GeneralImageCollectionHandoff } from './generalImageCollectionHandoff';
 import { collectionLearningRequestGoal } from './generalImageCollectionLearningCopy';
 import type { OpenGeneralImageRepairSourceResult } from '@/lib/automation/generalImage/repairTypes';
@@ -36,6 +35,9 @@ export function GeneralImageTaskHost({ initialGoal, actions, projectId, projects
   const [singleGoal, setSingleGoal] = useState(initialGoal);
   const [collection, setCollection] = useState<Readonly<{ pairingAddress: string; projectId: string | null; goal: string; status?: GeneralImageWorkerStatus }> | null>(null);
   const [cohort, setCohort] = useState<Readonly<{ pairingAddress: string; projectId: string | null; goal: string; status: GeneralImageWorkerStatus }> | null>(null);
+  const mounted = useRef(true);
+  const currentCollection = useRef(collection); currentCollection.current = collection;
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   if (cohort) return <Suspense fallback={<p className="text-[12px] text-secondary">{COHORT_COPY.loading}</p>}><CohortTask initialGoal={cohort.goal} initialStatus={cohort.status} initialProjectId={cohort.projectId} projects={projects} pairingAddress={cohort.pairingAddress} actions={actions} onClose={() => setCohort(null)} onRepair={(draft, address) => { setRepairPairingAddress(address); setRepairDraft(draft); setSingleGoal(draft.context.goal); setCohort(null); }} /></Suspense>;
   function backToCollection() {
     const kind = parkedHandoff.current?.kind;
@@ -52,10 +54,14 @@ export function GeneralImageTaskHost({ initialGoal, actions, projectId, projects
       if (parkedHandoff.current || !seed.isCurrent()) return;
       const next = { kind: 'edit-individually' as const, source: seed }; parkedHandoff.current = next; setHandoff(next); setLearningPairingAddress(address); setRepairDraft(null);
     }} onReviseVersion={(seed, address, store, onAdded) => {
-      const session = getGeneralImageCollectionRevisionSession(seed);
-      if (parkedHandoff.current || !seed.isCurrent() || !session) return;
-      const next = { kind: 'revise-version' as const, source: seed, session, store, onAdded };
-      parkedHandoff.current = next; setHandoff(next); setLearningPairingAddress(address); setRepairDraft(null);
+      if (!mounted.current || parkedHandoff.current || currentCollection.current !== collection || !seed.isCurrent()) return;
+      void import('@/automationRuntime/generalImage/generalImageCollectionRevisionController').then(({ getGeneralImageCollectionRevisionSession }) => {
+        if (!mounted.current || parkedHandoff.current || currentCollection.current !== collection || !seed.isCurrent()) return;
+        const session = getGeneralImageCollectionRevisionSession(seed);
+        if (!session) return;
+        const next = { kind: 'revise-version' as const, source: seed, session, store, onAdded };
+        parkedHandoff.current = next; setHandoff(next); setLearningPairingAddress(address); setRepairDraft(null);
+      }).catch(() => { /* An unavailable optional adapter leaves the collection without a task handoff. */ });
     }} onClose={() => { if (!parkedHandoff.current) setCollection(null); }} /></Suspense></div> : null}
     {!collection || handoff ? <GeneralImageTaskPanel key={handoff?.kind ?? 'single'} initialGoal={handoff ? handoff.kind !== 'develop-method' ? handoff.source.context.goal : collectionLearningRequestGoal(handoff.source.context.goal, handoff.source.context.visualRequirements) : singleGoal} initialPairingAddress={handoff ? learningPairingAddress : repairPairingAddress} collectionHandoff={handoff} repairDraft={handoff ? null : repairDraft} projectId={handoff?.source.context.projectId ?? repairDraft?.context.projectId ?? projectId} projects={projects} onClose={onClose} onBackToCollection={handoff ? backToCollection : undefined} onEditCollection={handoff ? undefined : (pairingAddress, selectedProjectId, goal, status) => { setRepairDraft(null); setRepairPairingAddress(''); setSingleGoal(goal); setCollection({ pairingAddress, projectId: selectedProjectId, goal, status }); }} onEditSet={handoff ? undefined : (pairingAddress, selectedProjectId, goal, status) => { setRepairDraft(null); setRepairPairingAddress(''); setSingleGoal(goal); setCohort({ pairingAddress, projectId: selectedProjectId, goal, status }); }} readAsset={readGeneralImageAsset}
     captureCurrentPhoto={async (selection, signal) => {
