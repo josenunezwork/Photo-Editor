@@ -48,10 +48,15 @@ function localizedFindings(schema: Record<string, unknown>): unknown {
   return value;
 }
 function findingViewIds(schema: Record<string, unknown>): readonly string[] {
-  let value = localizedFindings(schema);
-  for (const key of ['items', 'properties', 'viewIds', 'items', 'enum']) value = field(value, key);
-  if (!Array.isArray(value) || !value.every(item => typeof item === 'string')) throw new Error('Missing finding view ID enum.');
-  return value;
+  const variants = field(field(localizedFindings(schema), 'items'), 'anyOf');
+  if (!Array.isArray(variants)) throw new Error('Missing finding variants.');
+  const ids = variants.flatMap(variant => {
+    let value = variant;
+    for (const key of ['properties', 'viewIds', 'items', 'enum']) value = field(value, key);
+    if (!Array.isArray(value) || !value.every(item => typeof item === 'string')) throw new Error('Missing finding view ID enum.');
+    return value as string[];
+  });
+  return [...new Set(ids)];
 }
 function evidence(viewIds: readonly string[], bbox = { x: 0.2, y: 0.2, width: 0.1, height: 0.1 }): GeneralImageQualityEvidence {
   return { version: GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, viewSetDigest: context.viewSetDigest, findings: [{ requirementId: 'req-1', viewIds, bbox, category: 'contact', sourceObservation: 'The source boundary is visible.', candidateObservation: 'The candidate boundary is visible.', origin: 'uncertain', disposition: 'uncertain', severity: 'minor', confidence: 'low', suggestedIntervention: 'request-evidence' }] };
@@ -77,6 +82,16 @@ describe('localized finding schema pairs', () => {
     expect(validateGeneralImageQualityEvidence(evidence(['source-full', 'candidate-only']), context, request.requirements)).toBe(false);
   });
 
+  it('advertises nonissues only with no severity and no intervention', () => {
+    const schema = localizedFindings(prepareGeneralImageModelContract(request).schema);
+    if (!isRecord(schema)) throw new Error('Missing localized findings schema.');
+    const nonissue = { ...evidence(['source-full', 'candidate-full']).findings[0], origin: 'inherited', disposition: 'nonissue', severity: 'none', suggestedIntervention: 'none' };
+    const validator = new Ajv();
+    expect(validator.validate(schema, [nonissue])).toBe(true);
+    expect(validator.validate(schema, [{ ...nonissue, severity: 'minor' }])).toBe(false);
+    expect(validator.validate(schema, [{ ...nonissue, suggestedIntervention: 'local-compositing' }])).toBe(false);
+  });
+
   it('admits verified mixed sheet/full evidence with a valid empty-findings schema when no peer exists', async () => {
     const rgba = Uint8Array.from([1, 2, 3, 255]), result = Uint8Array.from([4, 5, 6, 255]);
     const source = { id: 'source', name: 'Source', role: 'source' as const, ...encodeGeneralImagePixels(1, 1, rgba)! };
@@ -93,7 +108,7 @@ describe('localized finding schema pairs', () => {
     const contract = prepareGeneralImageModelContract(admitted!), findingSchema = localizedFindings(contract.schema);
     expect(new Ajv().validateSchema(contract.schema)).toBe(true);
     expect(field(findingSchema, 'maxItems')).toBe(0);
-    expect(field(field(field(field(findingSchema, 'items'), 'properties'), 'viewIds'), 'items')).toEqual({ type: 'string' });
+    expect(field(findingSchema, 'items')).toEqual({ type: 'null' });
     expect(contract.previews).toHaveLength(2);
     expect(JSON.parse(contract.metadata).qualityEvidence.views).toHaveLength(2);
     const empty = { version: GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, viewSetDigest: qualityEvidence!.viewSetDigest, findings: [] };
