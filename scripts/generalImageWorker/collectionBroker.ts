@@ -448,9 +448,26 @@ export class GeneralImageCollectionBroker {
     const prepared=child.preparation;
     return{collectionId:child.binding.collectionId,memberId:child.member.memberId,attemptId:child.binding.attemptId,executionEpoch:child.binding.executionEpoch,manifestDigest:child.session.digest,sourceOriginalSha256:child.member.source.originalSha256,sourcePixelDigest:child.member.source.sourcePixelDigest,methodContentDigest:child.session.manifest.method.contentDigest,invocationDigest:child.member.invocationDigest,...(child.session.reference?{referenceSetDigest:child.session.reference.digest}:{}),...(child.session.manifest.serviceContextDigest?{serviceContextDigest:child.session.manifest.serviceContextDigest}:{}),...(child.repair?.variant?{repair:this.repairProof(child.repair.variant)}:{}),...(prepared?{resolvedInvocationDigest:prepared.receipt.resolvedInvocationDigest,preparation:summarizeGeneralImageMethodRegionPreparation(prepared.receipt,child.session.preparedReferenceCapability)}:{}),candidatePixelDigest:child.candidateDigest,candidatePngDigest:child.candidatePngDigest,visualRequirementsDigest:child.session.criteriaDigest,reviewReceiptId:child.reviewReceiptId};
   }
+  /** The service task FIFO excludes execution while the journal closes an admitted, untouched child. */
+  private async settleUnstarted(child:CollectionChild,request:GeneralImageCollectionItemResultRequest,signal:AbortSignal):Promise<GeneralImageCollectionItemResultReceipt|null>{
+    return await this.exclusive(async()=>{
+      live(signal);
+      const ledger=this.ledgers.get(child.binding.collectionId),attempt=ledger?.attempts.get(child.member.memberId);
+      if(!this.healthy||!this.current(child)||!same(child.binding,request.collectionBinding)||request.taskId!==child.taskId||request.outcome!=='unresolved'||request.result!==null||request.repair!==undefined
+        ||child.state!=='admitted'||child.terminal||child.settled||child.executing||child.executed||child.uncertain||child.preparation||child.repair||child.candidate||child.candidateDigest||child.candidatePngDigest||child.reviewReceiptId||child.accepted||child.conclusive
+        ||child.modelCalls!==0||child.phaseModelCalls!==0||child.expertCalls!==0||child.expertFollowupAllowed
+        ||!ledger||ledger.stopped||ledger.epoch!==child.binding.executionEpoch||!attempt||attempt.admission.attemptId!==child.binding.attemptId||attempt.admission.taskId!==child.taskId||attempt.terminal||attempt.retired||attempt.model!==0||attempt.image!==0)return null;
+      await this.record({eventId:unique(),kind:'terminal',collectionId:child.binding.collectionId,attemptId:child.binding.attemptId,outcome:'unresolved',retainedModelMicros:0,retainedImageMicros:0,conclusive:true,candidatePixelDigest:null,reviewReceiptId:null});
+      this.finish(child);
+      const receipt:GeneralImageCollectionItemResultReceipt={collectionBinding:child.binding,ledgerId:ledger.admission.ledgerId,ledgerRevision:ledger.revision,taskId:child.taskId,outcome:'unresolved',dispatch:'never-dispatched',retained:this.retained(ledger),conclusive:true,result:null};
+      child.settled=receipt;this.settledReceipts.set(child.taskId,structuredClone(receipt));return receipt;
+    });
+  }
   async settleItem(request:GeneralImageCollectionItemResultRequest,signal:AbortSignal):Promise<GeneralImageCollectionItemResultReceipt|null>{
     const old=this.settledReceipts.get(request.taskId);if(old)return same(old.collectionBinding,request.collectionBinding)&&old.outcome===request.outcome&&same(old.result,request.result)?structuredClone(old):null;
-    const child=this.children.get(request.taskId);if(child&&same(child.binding,request.collectionBinding)&&child.repair?.phase==='original-negative'&&request.outcome!=='ready')this.finish(child);if(!child||!same(child.binding,request.collectionBinding)||!child.terminal)return null;
+    const child=this.children.get(request.taskId);
+    if(child&&child.state==='admitted'&&request.outcome==='unresolved')return this.settleUnstarted(child,request,signal);
+    if(child&&same(child.binding,request.collectionBinding)&&child.repair?.phase==='original-negative'&&request.outcome!=='ready')this.finish(child);if(!child||!same(child.binding,request.collectionBinding)||!child.terminal)return null;
     if(child.settled)return child.settled.outcome===request.outcome&&same(child.settled.result,request.result)?child.settled:null;
     const result=this.identity(child),ready=request.outcome==='ready';
     if(ready&&child.repair?.variant&&!await verifyGeneralImageCollectionRepairProof(this.repairProof(child.repair.variant),child.session.manifest,child.member.memberId,this.receipt(child.session)))return null;
