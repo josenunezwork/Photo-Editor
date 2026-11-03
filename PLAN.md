@@ -1489,3 +1489,17 @@ at `0423e9877da5bb0db03aa6272c51d04a75e8e349`, keeps evicted planner detail
 recapturable and excludes geometry-only capture records from native coverage.
 The existing 16-request ordinary allowance and per-turn caps remain unchanged;
 no tests or runtime qualification accompany this source/docs receipt.
+
+
+### Critic inspection reminder progress source followup
+
+Source-cleared `57be96346197ef259446f27ec532740aa87f53be` resets the critic's
+duplicate-inspection reminder only when `GeneralImageCriticEvidence.retain`
+accepts at least one new unique crop. Invalid, duplicate or otherwise nonprogressing
+captures preserve the previous reminder state. Focus state, response schemas and
+financial/global/inspection limits remain unchanged.
+
+No tests, build, lint, compiler, browser, provider execution or review-quality
+improvement is established by this source receipt. The earlier construction
+CURRENT-repair v3 remains canonically partial/unreviewed with no accepted review;
+a separate bounded visual assessment does not replace that missing worker verdict.

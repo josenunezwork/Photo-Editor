@@ -612,3 +612,19 @@ The recapture correction is frozen in `2b222baa79688793507a5a4d26e76abd14b069ea`
 integrated at `0423e9877da5bb0db03aa6272c51d04a75e8e349`. Its helper SHA256 is
 `b8890b1077ab72a7b1678c097a7ed65537cecc2ece4bd109e70ca39360915a62`.
 Source review does not establish executed recapture, call savings or quality.
+
+
+## Critic reminder renewal after actual evidence progress
+
+Source freeze `57be96346197ef259446f27ec532740aa87f53be` changes only
+`GeneralImageCriticEvidence.retain`: after validation and retained-crop limits
+succeed, actual growth in unique retained crops resets the duplicate reminder
+state. Invalid/duplicate/no-progress capture preserves prior state; focus, schema,
+financial/global/inspection guards are unchanged. The helper SHA256 is
+`815bf62e9d544382674f5b9169525e42429bea96a1ba35bbbf0e4348cf5485d4`.
+
+This is source clearance only; no executable verification, measured review
+improvement or image acceptance follows. Construction CURRENT-repair v3 remains
+partial/unreviewed with no canonical reviews or accepted result. Its separate
+bounded paving visual assessment does not qualify inherited whole-image defects
+or retroactively create a worker verdict.
