@@ -94,7 +94,7 @@ export class GeneralImageServiceScheduler {
   private readonly model = new Pool(4, 'model');
   private readonly sandbox = new Pool(1, 'sandbox');
   private readonly native: Pool;
-  private readonly image = new Pool(2, 'image');
+  private readonly image = new Pool(4, 'image');
   private readonly maxQueuedPerTask: number;
 
   constructor(options: GeneralImageServiceSchedulerOptions = {}) {

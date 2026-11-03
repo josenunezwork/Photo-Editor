@@ -46,12 +46,14 @@ describe('General Image worker scheduling', () => {
     const scheduler = new GeneralImageServiceScheduler();
     const first = await scheduler.acquireImage(new AbortController().signal);
     const second = await scheduler.acquireImage(new AbortController().signal);
+    const third = await scheduler.acquireImage(new AbortController().signal);
+    const fourth = await scheduler.acquireImage(new AbortController().signal);
     const abort = new AbortController();
     const waiting = scheduler.acquireImage(abort.signal);
     const local = await scheduler.acquireLocal(new AbortController().signal);
     abort.abort();
     await expect(waiting).rejects.toMatchObject({ name: 'AbortError' });
-    local(); first(); second();
+    local(); first(); second(); third(); fourth();
     const next = await scheduler.acquireImage(new AbortController().signal);
     next();
   });
