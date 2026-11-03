@@ -715,7 +715,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
           <button ref={confirmationCancel} type="button" className={`${ASK_CONTROL_CLASS} min-h-11`}
             onClick={() => setConfirmNew(false)}>{COPY.cancel}</button>
           <button type="button" className={`${ASK_CONTROL_CLASS} min-h-11`}
-            disabled={!!view?.transitionPending} onClick={() => void replaceAssignment()}>{COPY.newAssignmentConfirm}</button>
+            disabled={!!view?.transitionPending || view?.imageVariantsPending} onClick={() => void replaceAssignment()}>{COPY.newAssignmentConfirm}</button>
         </div>
       </Dialog>
       <p className="sr-only" role="status" aria-live="polite" aria-atomic="true">
@@ -736,7 +736,7 @@ function CandidateStrip({ view, selected, onSelect }: Readonly<{
       <div className="grid grid-flow-col auto-cols-[minmax(132px,1fr)] gap-2 overflow-x-auto pb-1">
         {view.candidates.map(candidate => (
           <button type="button" key={candidate.id} aria-pressed={selected?.id === candidate.id}
-            data-general-image-candidate={candidate.id}
+            data-general-image-candidate={candidate.id} disabled={view.imageVariantsPending}
             className={`focus-ring grid min-h-11 gap-2 rounded border p-2 text-left ${selected?.id === candidate.id ? 'border-action-border bg-accent-surface' : 'border-border bg-panel-raised'}`}
             onClick={() => onSelect(candidate.id)}>
             <div className="flex items-center gap-2"><GeneralImagePreviewImage pixels={candidate.pixels} assetId={candidate.id} role="candidate" className="h-14 w-14 shrink-0" alt="" />

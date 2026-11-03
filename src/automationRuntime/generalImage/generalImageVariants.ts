@@ -6,7 +6,7 @@ import { GENERAL_IMAGE_VARIANTS_COPY as COPY } from './generalImageVariantsCopy'
 
 /** Future expert calls are transferred once into ordinary accounting by exact output identity. */
 export class GeneralImageImageVariantsReviewHolds {
-  private held: { taskId: string; intentEpoch: number; count: GeneralImageImageVariantCount; reviewCeiling: number; selectorCeiling: number; batchId: string | null; reviews: Map<string, Readonly<{ candidate: string; source: string }>> | null } | null = null;
+  private held: { taskId: string; intentEpoch: number; count: GeneralImageImageVariantCount; reviewCeiling: number; selectorCeiling: number; batchId: string | null; reviews: Map<string, Readonly<{ candidate: string; source: string; scope: string }>> | null } | null = null;
   canReserve(): boolean { return this.held === null; }
   reserve(taskId: string, intentEpoch: number, count: GeneralImageImageVariantCount, reviewCeilingMicros: number, selectorCeilingMicros: number): boolean {
     if (this.held || !Number.isSafeInteger(reviewCeilingMicros) || reviewCeilingMicros <= 0 || !Number.isSafeInteger(selectorCeilingMicros) || selectorCeilingMicros <= 0) return false;
@@ -17,7 +17,7 @@ export class GeneralImageImageVariantsReviewHolds {
     if (!held || held.batchId !== null || result.taskId !== held.taskId || result.intentEpoch !== held.intentEpoch || result.outcomes.length !== held.count || result.selectorHoldMicros !== held.selectorCeiling) return false;
     const successful = result.outcomes.filter(outcome => outcome.kind === 'candidate');
     if (result.reviewHolds.length !== successful.length || result.reviewHolds.some(review => review.ceilingMicros !== held.reviewCeiling || !successful.some(outcome => outcome.kind === 'candidate' && outcome.receipt.variantId === review.variantId && outcome.result.workingOutput?.outputId === review.outputId && outcome.result.workingOutput.candidatePixelDigest === review.candidatePixelDigest))) return false;
-    const reviews = new Map(result.reviewHolds.map(review => [review.outputId, { candidate: review.candidatePixelDigest, source: successful.find(outcome => outcome.kind === 'candidate' && outcome.receipt.variantId === review.variantId)!.result.workingOutput!.sourceSha256 }]));
+    const reviews = new Map(result.reviewHolds.map(review => [review.outputId, { candidate: review.candidatePixelDigest, source: successful.find(outcome => outcome.kind === 'candidate' && outcome.receipt.variantId === review.variantId)!.result.workingOutput!.sourceSha256, scope: successful.find(outcome => outcome.kind === 'candidate' && outcome.receipt.variantId === review.variantId)!.result.workingOutput!.scopeDigest }]));
     if (reviews.size !== successful.length) return false;
     held.batchId = result.batchId; held.reviews = reviews; return true;
   }
@@ -25,10 +25,14 @@ export class GeneralImageImageVariantsReviewHolds {
     const held = this.held; const count = held ? held.reviews?.size ?? held.count : 0;
     return { heldModelCalls: count + (held && held.selectorCeiling > 0 ? 1 : 0), heldModelMicros: held ? count * held.reviewCeiling + held.selectorCeiling : 0 };
   }
-  consume(request: GeneralImageModelRequest, ceilingMicros: number): number {
+  matches(request: Pick<GeneralImageModelRequest, 'taskId' | 'intentEpoch' | 'role' | 'routing' | 'shareEvidence' | 'workingReview' | 'qualityEvidence'>, ceilingMicros: number): boolean {
     const held = this.held; const output = request.workingReview;
-    if (!held || !output || request.taskId !== held.taskId || request.intentEpoch !== held.intentEpoch || request.role !== 'critic' || request.routing.route !== 'expert-critic' || request.routing.reason !== 'generative-review' || !request.shareEvidence || ceilingMicros !== held.reviewCeiling || !request.qualityEvidence || held.reviews?.get(output.outputId)?.candidate !== request.qualityEvidence.candidateSha256 || held.reviews?.get(output.outputId)?.source !== request.qualityEvidence.sourceSha256) return 0;
-    held.reviews.delete(output.outputId); return ceilingMicros;
+    const proof = output ? held?.reviews?.get(output.outputId) : undefined;
+    return !!held && !!output && !!proof && request.taskId === held.taskId && request.intentEpoch === held.intentEpoch && request.role === 'critic' && request.routing.route === 'expert-critic' && request.routing.reason === 'generative-review' && request.shareEvidence && ceilingMicros === held.reviewCeiling && proof.scope === output.scopeDigest && proof.candidate === request.qualityEvidence?.candidateSha256 && proof.source === request.qualityEvidence?.sourceSha256;
+  }
+  consume(request: GeneralImageModelRequest, ceilingMicros: number): number {
+    if (!this.matches(request, ceilingMicros)) return 0;
+    this.held!.reviews!.delete(request.workingReview!.outputId); return ceilingMicros;
   }
   consumeSelector(taskId: string, intentEpoch: number, batchId: string, ceilingMicros: number): number {
     const held = this.held;
@@ -54,12 +58,14 @@ export function generalImageVariantsCapacity(input: Readonly<{
   return Object.freeze({ version: GENERAL_IMAGE_IMAGE_VARIANTS_SCHEMA, maxVariantsNow: fits(3) ? 3 : fits(2) ? 2 : 0, remainingImageCalls: Math.max(0, input.remainingImageCalls), imageCeilingMicros: Math.max(0, input.imageCeilingMicros), remainingImageMicros: Math.max(0, input.remainingImageMicros), expertReviewCeilingMicros: Math.max(0, input.expertReviewCeilingMicros), remainingReviewCalls: Math.max(0, input.remainingReviewCalls), remainingModelMicros: Math.max(0, input.remainingModelMicros), candidateSlots: Math.max(0, input.candidateSlots), selectorCalls: 1, selectorCeilingMicros: Math.max(0, input.selectorCeilingMicros) });
 }
 
+export type GeneralImageVariantsOperation = 'image-edit' | 'image-variants-select' | 'image-variants-finish';
 export interface GeneralImageVariantsRunPorts {
   readonly request: GeneralImageImageVariantsRequest;
   readonly worker: GeneralImageWorkerPort;
   readonly signal: AbortSignal;
   readonly holds: GeneralImageImageVariantsReviewHolds;
   readonly current: () => boolean;
+  readonly operation: <T>(kind: GeneralImageVariantsOperation, action: () => Promise<T>) => Promise<T>;
   readonly accountImages: (result: GeneralImageImageVariantsResult) => void;
   readonly add: (outcome: Extract<GeneralImageImageVariantsResult['outcomes'][number], { kind: 'candidate' }>) => Promise<GeneralImageCandidate | null>;
   readonly review: (candidate: GeneralImageCandidate) => Promise<boolean>;
@@ -81,14 +87,14 @@ export async function runGeneralImageVariants(ports: GeneralImageVariantsRunPort
     if (!result || signal.aborted || !worker.finishImageVariants) return false;
     finishAttempted = true;
     try {
-      const finished = await worker.finishImageVariants({ version: GENERAL_IMAGE_IMAGE_VARIANTS_SCHEMA, taskId: request.taskId, intentEpoch: request.intentEpoch, batchId: result.batchId }, signal);
+      const finished = await ports.operation('image-variants-finish', () => worker.finishImageVariants!({ version: GENERAL_IMAGE_IMAGE_VARIANTS_SCHEMA, taskId: request.taskId, intentEpoch: request.intentEpoch, batchId: result!.batchId }, signal));
       if (finished.finished !== true || finished.taskId !== request.taskId || finished.intentEpoch !== request.intentEpoch || finished.batchId !== result.batchId) return false;
       holds.releaseFinished(request.taskId, request.intentEpoch, result.batchId); return ports.current();
     } catch { return false; }
   };
   try {
     if (!ports.current() || !worker.imageVariants || !worker.selectImageVariants || !worker.finishImageVariants) return stale();
-    const raw = await worker.imageVariants(request, signal);
+    const raw = await ports.operation('image-edit', () => worker.imageVariants!(request, signal));
     const parsed = parseGeneralImageImageVariantsResult(raw);
     result = parsed;
     if (!result || result.taskId !== request.taskId || result.intentEpoch !== request.intentEpoch || result.requestId !== request.requestId || result.outcomes.length !== request.variants.length
@@ -117,7 +123,7 @@ export async function runGeneralImageVariants(ports: GeneralImageVariantsRunPort
     if (!ports.dispatchSelector(result.batchId)) return partial(COPY.partial);
     let selected: GeneralImageImageVariantsSelectResult | null;
     try {
-      selected = parseGeneralImageImageVariantsSelectResult(await worker.selectImageVariants({ version: GENERAL_IMAGE_IMAGE_VARIANTS_SCHEMA, taskId: request.taskId, intentEpoch: request.intentEpoch, batchId: result.batchId, candidates: retained.map(entry => ({ variantId: entry.variantId, pixels: entry.candidate.pixels })) }, signal));
+      selected = parseGeneralImageImageVariantsSelectResult(await ports.operation('image-variants-select', () => worker.selectImageVariants!({ version: GENERAL_IMAGE_IMAGE_VARIANTS_SCHEMA, taskId: request.taskId, intentEpoch: request.intentEpoch, batchId: result!.batchId, candidates: retained.map(entry => ({ variantId: entry.variantId, pixels: entry.candidate.pixels })) }, signal)));
     } catch {
       if (ports.current()) ports.accountSelector(null, result.batchId);
       return ports.current() ? partial(COPY.partial) : stale();

@@ -13,7 +13,7 @@ const RESULT_PHASES = new Set<GeneralImageTaskPhase>(['ready', 'partial', 'unsup
 
 function canKeepSelected(props: GeneralImageActionBarProps): boolean {
   const { selected, view } = props;
-  if (!selected || !view || selected.hardChecks !== 'passed' || view.pendingDirection !== null
+  if (!selected || !view || view.imageVariantsPending || selected.hardChecks !== 'passed' || view.pendingDirection !== null
     || (selected.composition !== undefined && !selected.stagedCompositionId)) return false;
   const changed = selected.measurement.changedPixels;
   const structuralCutout = selected.composition?.kind === 'source-cutout' && !!selected.stagedCompositionId;
@@ -28,7 +28,7 @@ export function GeneralImageActionBar(props: GeneralImageActionBarProps) {
   const fenced = props.busy || !!view?.transitionPending;
   const freshTaskRequired = requiresGeneralImageFreshTask(view ?? null);
   const direction = props.direction.trim();
-  const canSendDirection = direction.length > 0 && !composing && !fenced;
+  const canSendDirection = direction.length > 0 && !composing && !fenced && !(view?.imageVariantsPending && RESULT_PHASES.has(phase));
   const active = ACTIVE_PHASES.has(phase);
   const continuation = CONTINUATION_PHASES.has(phase);
   const result = RESULT_PHASES.has(phase);
@@ -37,7 +37,7 @@ export function GeneralImageActionBar(props: GeneralImageActionBarProps) {
   const answering = phase === 'needs-input';
   const inputVisible = !freshTaskRequired && (answering || active || phase === 'held' || continuation || result);
   const newTaskAvailable = (phase === 'failed' || view?.taskId !== null) && !active && !publishing && (phase !== 'needs-input' || freshTaskRequired);
-  const showStop = phase !== 'published' && phase !== 'failed' && phase !== 'expired' && phase !== 'stopped';
+  const showStop = !!view?.imageVariantsPending || phase !== 'published' && phase !== 'failed' && phase !== 'expired' && phase !== 'stopped';
   const hasDecisionActions = phase !== 'idle' && (!answering || freshTaskRequired);
   const canKeep = canKeepSelected(props);
   const modelAccepted = props.selected?.review === 'accepted' && props.selected.reviewRevision === view?.intentRevision;
@@ -58,20 +58,22 @@ export function GeneralImageActionBar(props: GeneralImageActionBarProps) {
       <button type="button" className={`${ASK_PRIMARY_CLASS} w-full`} disabled={fenced || props.startDisabledReason !== null} onClick={props.onStart}>{COPY.start}</button>
     </div> : null}
 
+    {view?.imageVariantsPending ? <p className="text-[11px] leading-4 text-secondary">{phase === 'stopped' || phase === 'expired' ? ACTION_COPY.variantsDraining : ACTION_COPY.variantsPending}</p> : null}
+
     {hasDecisionActions ? <div className="flex flex-wrap gap-1">
       {active ? <button type="button" className={ASK_CONTROL_CLASS} disabled={fenced} onClick={view?.holdRequested ? props.onCancelHold : props.onHold}>{view?.holdRequested ? COPY.cancelHold : COPY.holdAtNextStep}</button> : null}
       {(phase === 'held' || result) && canKeep ? <button type="button" aria-describedby={props.keepDescriptionId ?? undefined} className={result ? ASK_PRIMARY_CLASS : ASK_CONTROL_CLASS} disabled={fenced} onClick={() => props.onKeep(modelAccepted ? undefined : 'human')}>{modelAccepted ? COPY.keep : COPY.keepAfterReview}</button> : null}
       {result && !freshTaskRequired && view?.canProceed ? <button type="button" className={`${ASK_CONTROL_CLASS} border-accent-muted bg-accent-surface`} disabled={fenced} onClick={props.onProceed}>{ACTION_COPY.keepGoing}</button> : null}
-      {continuation && view?.canContinue && view.requirements.some(requirement => requirement.status === 'open' || requirement.status === 'declined') ? <button type="button" className={ASK_CONTROL_CLASS} disabled={fenced || direction.length > 0} onClick={() => props.onContinue(true)}>{COPY.continueRemaining}</button> : null}
+      {continuation && view?.canContinue && view.requirements.some(requirement => requirement.status === 'open' || requirement.status === 'declined') ? <button type="button" className={ASK_CONTROL_CLASS} disabled={fenced || view.imageVariantsPending || direction.length > 0} onClick={() => props.onContinue(true)}>{COPY.continueRemaining}</button> : null}
       {(!answering || freshTaskRequired) && showStop ? <button type="button" className={ASK_CONTROL_CLASS} onClick={props.onStop}>{COPY.stop}</button> : null}
-      {newTaskAvailable ? <button type="button" className={ASK_CONTROL_CLASS} disabled={fenced} onClick={props.onNewTask}>{COPY.newTask}</button> : null}
+      {newTaskAvailable ? <button type="button" className={ASK_CONTROL_CLASS} disabled={fenced || view?.imageVariantsPending} onClick={props.onNewTask}>{COPY.newTask}</button> : null}
     </div> : null}
 
     {inputVisible ? <form className="flex flex-wrap gap-1" onSubmit={event => {
         event.preventDefault();
         if (answering) { if (canSendDirection) props.onAnswer(direction); return; }
         if (phase === 'held') { if (!fenced && !composing) props.onResume(direction || null); return; }
-        if (continuation) { if (!fenced && view?.canContinue && !composing) props.onContinue(false); return; }
+        if (continuation) { if (!fenced && !view?.imageVariantsPending && view?.canContinue && !composing) props.onContinue(false); return; }
         if (canSendDirection) props.onSendDirection();
       }}>
         <label className="sr-only" htmlFor="general-image-direction">{answering ? COPY.answer : continuation ? COPY.continuationDirection : ACTION_COPY.direction}</label>
@@ -81,7 +83,7 @@ export function GeneralImageActionBar(props: GeneralImageActionBarProps) {
           onChange={event => props.onDirectionChange(event.target.value)} />
         {phase === 'held'
           ? <button type="button" className={`${ASK_PRIMARY_CLASS} shrink-0`} disabled={fenced || composing} onClick={() => { if (!composing) props.onResume(direction || null); }}>{direction ? COPY.resumeWithDirection : COPY.resume}</button>
-          : <button type="submit" className={`${directionActionClass} shrink-0`} disabled={continuation ? fenced || !view?.canContinue || composing : !canSendDirection}>{answering ? COPY.answer : continuation ? COPY.continueAssignment : directionLabel}</button>}
+          : <button type="submit" className={`${directionActionClass} shrink-0`} disabled={continuation ? fenced || view?.imageVariantsPending || !view?.canContinue || composing : !canSendDirection}>{answering ? COPY.answer : continuation ? COPY.continueAssignment : directionLabel}</button>}
         {answering && showStop ? <button type="button" className={`${ASK_CONTROL_CLASS} shrink-0`} onClick={props.onStop}>{COPY.stop}</button> : null}
       </form> : null}
   </section>;

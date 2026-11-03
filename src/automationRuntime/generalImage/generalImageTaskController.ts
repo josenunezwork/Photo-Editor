@@ -470,7 +470,7 @@ export function createGeneralImageTaskController(
   };
   const canProceed = () => {
     const incumbent = currentIncumbent();
-    return !taskRetired() && !criteriaReconciliation.hasPending() && !disposed && !running && !keeping && transition === null && held === null
+    return !view.imageVariantsPending && !taskRetired() && !criteriaReconciliation.hasPending() && !disposed && !running && !keeping && transition === null && held === null
     && input !== null && abort !== null && !abort.signal.aborted && now() < deadline
     && ['ready', 'partial'].includes(view.phase) && incumbent !== null
     && candidateRequirements(incumbent.metRequirementIds, incumbent.id).some(requirement => requirement.status !== 'met')
@@ -535,7 +535,6 @@ export function createGeneralImageTaskController(
   const live = (run: number): boolean => !disposed && run === epoch && abort !== null && !abort.signal.aborted && now() < deadline;
   const activeTaskId = () => view.taskId;
   const beginRequest = (kind: GeneralImageTaskView['activeRequest'] extends infer T ? T extends Readonly<{ kind: infer K }> ? K : never : never, extra: Readonly<{ candidateId?: string; reservedMicros?: number }> = {}) => {
-    if (variantBatch.active) return Object.freeze({ token: requestSequence, epoch, taskId: view.taskId, assignmentId: view.assignmentId, nested: true });
     const token = ++requestSequence;
     set({ activeRequest: Object.freeze({ kind, startedAt: now(), ...extra }) });
     return Object.freeze({ token, epoch, taskId: view.taskId, assignmentId: view.assignmentId });
@@ -548,8 +547,7 @@ export function createGeneralImageTaskController(
       ? Object.freeze({ ...task, lateResultsIgnored: task.lateResultsIgnored + 1 })
       : task)) });
   };
-  const endRequest = (request: Readonly<{ token: number; epoch: number; taskId: string | null; assignmentId: string | null; nested?: boolean }>, trackLate = true) => {
-    if (request.nested) return;
+  const endRequest = (request: Readonly<{ token: number; epoch: number; taskId: string | null; assignmentId: string | null }>, trackLate = true) => {
     const ownsActiveRequest = request.token === requestSequence && request.taskId === view.taskId && request.assignmentId === view.assignmentId;
     if (ownsActiveRequest) {
       set({ activeRequest: null });
@@ -559,7 +557,7 @@ export function createGeneralImageTaskController(
     }
   };
   const recordTask = (outcome: GeneralImageTaskPhase, keptStep: number | null = null) => {
-    if (variantBatch.active && outcome !== 'stopped' && outcome !== 'expired' || view.taskId === null || view.startedAt === null) return;
+    if ((variantBatch.active && outcome !== 'stopped' && outcome !== 'expired') || view.taskId === null || view.startedAt === null) return;
     const previous = view.tasks.find(task => task.taskId === view.taskId);
     if ((previous?.keptStep !== undefined && previous.keptStep !== null)
       || (keptStep === null && (previous?.outcome === 'stopped' || previous?.outcome === 'expired'))) return;
@@ -779,7 +777,7 @@ export function createGeneralImageTaskController(
       settle = result => {
         if (settled.result !== null) return;
         settled.result = result; endRequest(active, false); resolve(result);
-        if (!disposed && view.taskId === id) { intermediate.retire(undefined, result); if (result) { correctionReview.clear(); variantReviews.clear(); } syncIntermediate(); set({}); }
+        if (!disposed && view.taskId === id) { intermediate.retire(undefined, result); if (result) { correctionReview.clear(); variantReviews.clear(); variantBatch.pins.clear(); } syncIntermediate(); set({ ...(result && view.imageVariantsPending ? { imageVariantsPending: false } : {}) }); }
       };
     });
     retirements.set(id, { promise, settled });
@@ -814,13 +812,14 @@ export function createGeneralImageTaskController(
 
   class ModelAdmissionError extends Error {}
 
-  const criticInspectionCapacity = (expert: boolean, correctionAvailable = true, evidence?: Pick<GeneralImageModelRequest, 'previews' | 'continuationReview'>) => {
+  const criticInspectionCapacity = (expert: boolean, correctionAvailable = true, evidence?: Pick<GeneralImageModelRequest, 'previews' | 'continuationReview' | 'workingReview' | 'qualityEvidence'> & Partial<Pick<GeneralImageModelRequest, 'routing'>>) => {
     const snapshot = intermediate.snapshot();
     const ownFinal = expert && snapshot.state?.stage === 'consumed' && snapshot.accounting.heldModelCalls === 1 && evidence?.previews.some(preview => preview.role === 'candidate' && !preview.crop && intermediateCandidates.has(preview.assetId));
     const correction = correctionReview.snapshot();
     const ownCorrection = expert && correction.heldModelCalls === 1 && evidence?.previews.some(preview => preview.role === 'candidate' && !preview.crop && intermediateCandidates.has(preview.assetId));
     const variants = variantReviews.snapshot();
-    const heldCalls = (ownFinal ? 0 : snapshot.accounting.heldModelCalls) + (ownCorrection ? 0 : correction.heldModelCalls) + variants.heldModelCalls, heldMicros = (ownFinal ? 0 : snapshot.accounting.heldModelMicros) + (ownCorrection ? 0 : correction.heldModelMicros) + variants.heldModelMicros;
+    const ownVariant = expert && variantReviews.matches({ taskId: view.taskId ?? '', intentEpoch: view.intentRevision, role: 'critic', routing: evidence?.routing ?? { route: 'critic', reason: 'critic' }, shareEvidence: true, workingReview: evidence?.workingReview, qualityEvidence: evidence?.qualityEvidence }, status?.modelRouting['expert-critic'].maxCostMicrosPerCall ?? 0);
+    const heldCalls = (ownFinal ? 0 : snapshot.accounting.heldModelCalls) + (ownCorrection ? 0 : correction.heldModelCalls) + variants.heldModelCalls - Number(ownVariant), heldMicros = (ownFinal ? 0 : snapshot.accounting.heldModelMicros) + (ownCorrection ? 0 : correction.heldModelMicros) + variants.heldModelMicros - (ownVariant ? status!.modelRouting['expert-critic'].maxCostMicrosPerCall : 0);
     return generalImageCriticInspectionCapacity({ correctionAvailable, evidenceCapacity: evidence ? generalImageCriticEvidenceCapacity(evidence.previews.filter(preview => preview.crop), evidence.previews.find(preview => preview.role === 'candidate' && !preview.crop)?.assetId ?? '', evidence.continuationReview !== undefined) : undefined, inspections: view.inspections, modelCalls: view.modelCalls + heldCalls, inspectionLimit: generalImageTaskInspectionLimit(view), ceiling: status?.modelRouting[expert ? 'expert-critic' : 'critic'].maxCostMicrosPerCall ?? 0, assignmentReserved: modelReserved + heldMicros, assignmentAllowance: modelAllowance, taskReserved: taskModelReserved + heldMicros, taskAllowance: input?.maxModelCostMicros ?? 0 });
   };
   const reserveModelCall = (request: GeneralImageModelRequest): Readonly<{ ceiling: number; assignmentId: string | null }> => {
@@ -903,7 +902,7 @@ export function createGeneralImageTaskController(
         const repair = `Return one valid ${current.role} proposal using the required response shape.`;
         const { modelCallCapacity: previousCapacity, ...withoutCapacity } = current;
         void previousCapacity;
-        current = { ...withoutCapacity, ...(current.role === 'planner' ? plannerCallBudgetFields(current.routing.route === 'repair') : { remainingInspections: Math.min(criticInspectionLimit, criticInspectionCapacity(current.routing.route === 'expert-critic', false, current)) }), feedback: current.role === 'critic' && current.feedback === GENERAL_IMAGE_REDUNDANT_INSPECTION_FEEDBACK ? current.feedback : `${current.feedback.slice(0, MAX_MODEL_FEEDBACK_CHARACTERS - repair.length - 1)}\n${repair}`.trim() };
+        current = { ...withoutCapacity, ...(current.role === 'planner' ? { ...plannerCallBudgetFields(current.routing.route === 'repair'), ...(current.imageVariants ? { imageVariants: variantsCapacity(status?.modelRouting[current.routing.route].maxCostMicrosPerCall ?? 0)! } : {}) } : { remainingInspections: Math.min(criticInspectionLimit, criticInspectionCapacity(current.routing.route === 'expert-critic', false, current)) }), feedback: current.role === 'critic' && current.feedback === GENERAL_IMAGE_REDUNDANT_INSPECTION_FEEDBACK ? current.feedback : `${current.feedback.slice(0, MAX_MODEL_FEEDBACK_CHARACTERS - repair.length - 1)}\n${repair}`.trim() };
         journal('failure', `The model response was incomplete or malformed (${error.reason}); one repair was requested.`);
       } finally { endRequest(active); }
     }
@@ -1093,12 +1092,13 @@ export function createGeneralImageTaskController(
     const qualityEvidence = qualityReady ? await createGeneralImageHostQualityReview({ capability: status?.qualityEvidence, taskId: qualityCapture.taskId, intentEpoch: revision, reviewUnitId: candidate.id, source: qualityCapture.source, candidate: candidate.pixels, previews: reviewPreviews, isCurrent: qualityCurrent }) : null;
     if (!qualityCurrent()) return null;
     if (qualityReady && !qualityEvidence) { fail(run, QUALITY_COPY.unavailable, 'partial'); return null; }
+    const routing: GeneralImageModelRequest['routing'] = expert !== 'none' ? { route: 'expert-critic', reason: expert === 'qualification' ? 'method-qualification' : expert === 'generative' ? 'generative-review' : 'uncertain-review' } : { route: 'critic', reason: 'critic' };
     return {
-      version: GENERAL_IMAGE_PROTOCOL, ...(input.intermediateAdmission ? { intermediateAdmission: input.intermediateAdmission } : {}), taskId: view.taskId!, intentEpoch: revision, role: 'critic', routingPolicyId: status!.modelRouting.policyId, routing: expert !== 'none' ? { route: 'expert-critic', reason: expert === 'qualification' ? 'method-qualification' : expert === 'generative' ? 'generative-review' : 'uncertain-review' } : { route: 'critic', reason: 'critic' }, maxModelCostMicros: input.maxModelCostMicros, planAllowed: false, goal: view.goal,
+      version: GENERAL_IMAGE_PROTOCOL, ...(input.intermediateAdmission ? { intermediateAdmission: input.intermediateAdmission } : {}), taskId: view.taskId!, intentEpoch: revision, role: 'critic', routingPolicyId: status!.modelRouting.policyId, routing, maxModelCostMicros: input.maxModelCostMicros, planAllowed: false, goal: view.goal,
       assets: input.assets.map(({ id, name, role, width, height }) => ({ id, name, role, width, height })), journal: [], previews: Object.freeze(reviewPreviews), previousProgram: null,
       feedback: browserChecks(candidate), remainingExperiments: GENERAL_IMAGE_LIMITS.maxExperiments - view.experiments,
       imageServicesAllowed: false, ...(pairedStatus?.imageService ? { imageService: pairedStatus.imageService } : {}), maxImageCostMicros: input.maxImageCostMicros,
-      shareEvidence: true, remainingInspections: criticInspectionCapacity(expert !== 'none', true, { previews: reviewPreviews, continuationReview }),
+      shareEvidence: true, remainingInspections: criticInspectionCapacity(expert !== 'none', true, { previews: reviewPreviews, continuationReview, workingReview, qualityEvidence: qualityEvidence ?? undefined, routing }),
       ...(qualityEvidence ? { qualityEvidence } : {}),
       ...(workingReview && continuationReview ? { continuationReview } : {}),
       ...(workingReview ? { workingReview, ...((isGeneralImageWorkerFeatureReady(status, 'repair-input') || isGeneralImageWorkerFeatureReady(status, 'local-repair-input')) && input.sharePreviews ? { repairReviewVersion: GENERAL_IMAGE_REPAIR_INPUT_SCHEMA } : {}) } : {}),
@@ -1545,15 +1545,19 @@ export function createGeneralImageTaskController(
         const claimed = requirementIds(proposal.requirementIds, view.requirements);
         const ceiling = refreshed.imageCeilingMicros;
         assignmentReserved += count * ceiling; taskImageCeilings += count * ceiling; taskImageCalls += count;
-        set({ phase: 'experimenting', imageCostMicros: assignmentReserved, activeRequirementIds: Object.freeze(claimed) });
+        set({ phase: 'experimenting', imageVariantsPending: true, imageCostMicros: assignmentReserved, activeRequirementIds: Object.freeze(claimed) });
         journal('plan', VARIANTS_COPY.admitted(count, count * ceiling, count * refreshed.expertReviewCeilingMicros, refreshed.selectorCeilingMicros));
-        const active = beginRequest('image-edit', { reservedMicros: count * ceiling });
         variantBatch.active = true;
         let outcome: Awaited<ReturnType<typeof runGeneralImageVariants>>;
         try {
           outcome = await runGeneralImageVariants({
             request: { version: GENERAL_IMAGE_PROTOCOL, taskId: task, intentEpoch: requestRevision, requestId: makeTaskId(), source, mask, variants: proposal.variants, imageService: service, maxCostMicrosPerCall: ceiling, reviewCeilingMicros: refreshed.expertReviewCeilingMicros, selectorCeilingMicros: refreshed.selectorCeilingMicros },
             worker, signal: abort!.signal, holds: variantReviews, current,
+            operation: async (kind, action) => {
+              const active = beginRequest(kind, kind === 'image-edit' ? { reservedMicros: count * ceiling } : {});
+              try { if (kind !== 'image-variants-finish' && !current()) throw new Error(VARIANTS_COPY.stale); return await action(); }
+              finally { endRequest(active); }
+            },
             accountImages: result => {
               for (const arm of result.outcomes) {
                 assignmentReserved -= ceiling - arm.receipt.retainedMicros;
@@ -1584,7 +1588,7 @@ export function createGeneralImageTaskController(
             accountSelector: (selected, batchId) => accountVariantSelector(selected, task, requestRevision, batchId),
             journal: summary => journal('experiment', summary),
           });
-        } finally { variantBatch.active = false; variantBatch.pins.clear(); endRequest(active); }
+        } finally { variantBatch.active = false; if (variantReviews.canReserve()) variantBatch.pins.clear(); set({ imageVariantsPending: !variantReviews.canReserve() }); }
         if (!live(runEpoch)) return;
         if (modelReceiptInvalid) { fail(runEpoch, MODEL_COPY.invalidReceipt); return; }
         set({ activeRequirementIds: [] });
@@ -2529,7 +2533,7 @@ export function createGeneralImageTaskController(
     },
     async correct(correction) {
       if (taskRetired()) return;
-      if (disposed || modelReceiptInvalid || running || input === null || !['ready', 'partial', 'unsupported', 'needs-input'].includes(view.phase) || correction.trim().length === 0 || correction.length > GENERAL_IMAGE_LIMITS.maxGoalCharacters) return;
+      if (view.imageVariantsPending || disposed || modelReceiptInvalid || running || input === null || !['ready', 'partial', 'unsupported', 'needs-input'].includes(view.phase) || correction.trim().length === 0 || correction.length > GENERAL_IMAGE_LIMITS.maxGoalCharacters) return;
       if (now() >= deadline) { stopForDeadline(view.taskId!); return; }
       const current = captureCriteria();
       if (!current) return;
@@ -2542,7 +2546,7 @@ export function createGeneralImageTaskController(
       if (taskRetired()) return 'refused';
       const direction = text.trim();
       if (disposed || modelReceiptInvalid || direction.length === 0 || direction.length > GENERAL_IMAGE_LIMITS.maxGoalCharacters || input === null) return 'refused';
-      if (['ready', 'partial', 'unsupported', 'needs-input'].includes(view.phase) && !running) { void this.correct(direction); return 'started'; }
+      if (['ready', 'partial', 'unsupported', 'needs-input'].includes(view.phase) && !running) { if (view.imageVariantsPending) return 'refused'; void this.correct(direction); return 'started'; }
       if (!running && view.phase !== 'held') return 'refused';
       const outcome = pendingDirection === null ? 'queued' : 'replaced';
       queueDirection(direction);
@@ -2580,14 +2584,14 @@ export function createGeneralImageTaskController(
       await begin('Continue from the retained accepted result and address only the remaining open requirements.', true);
     },
     selectCandidate(id) {
-      if (variantBatch.active || running || keeping) return;
+      if (variantBatch.active || view.imageVariantsPending || running || keeping) return;
       const candidate = view.candidates.find((entry) => entry.id === id);
       if (candidate === undefined) return;
       selectRepairCandidate(id === repairCandidateId ? id : null);
       set({ selectedCandidateId: id, requirements: candidateRequirements(candidate.review === 'accepted' && candidate.reviewRevision === view.intentRevision ? candidate.metRequirementIds : [], candidate.id) });
     },
     async keep(review): Promise<GeneralImagePublication> {
-      if (criteriaReconciliation.hasPending() || disposed || modelReceiptInvalid || keeping || transition !== null || (running && view.phase !== 'held') || input === null || !['ready', 'partial', 'unsupported', 'held'].includes(view.phase) || view.selectedCandidateId === null || abort === null || abort.signal.aborted || now() >= deadline) return { status: 'invalid' };
+      if (variantBatch.active || view.imageVariantsPending || criteriaReconciliation.hasPending() || disposed || modelReceiptInvalid || keeping || transition !== null || (running && view.phase !== 'held') || input === null || !['ready', 'partial', 'unsupported', 'held'].includes(view.phase) || view.selectedCandidateId === null || abort === null || abort.signal.aborted || now() >= deadline) return { status: 'invalid' };
       const candidate = view.candidates.find((entry) => entry.id === view.selectedCandidateId);
       const acceptedByModel = candidate?.review === 'accepted' && candidate.reviewRevision === view.intentRevision && pendingDirection === null;
       const acceptedByHuman = review === 'human' && pendingDirection === null && candidate !== undefined && candidate.hardChecks === 'passed' && !acceptedByModel;
