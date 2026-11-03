@@ -1,7 +1,7 @@
 import { CollectionEditionPanel } from './CollectionEditionPanel';
 import { useCollectionRevision } from './useCollectionRevision';
 import { COLLECTION_EDITION_COPY as EDITION_COPY } from './collectionEditionCopy';
-import type { GeneralImageCollectionRevisionHandoffCallback } from '../generalImageCollectionHandoff';
+import type { GeneralImageCollectionRevisionHandoffCallback } from '@/ui/automation/agentRun/generalImage/generalImageCollectionHandoff';
 import type { CollectionEdition, CollectionEditionSubsetLink } from '@/lib/automation/generalImage/collection/collectionEditionTypes';
 import { prepareCollectionRepairSubset, type CollectionRepairSubset } from '@/lib/automation/generalImage/collection/collectionRepairSubset';
 import { prepareCollectionSubsetAdmission, acknowledgeCollectionSubsetAdmission, markCollectionSubsetAdmissionUncertain, mergeReviewedCollectionSubset } from '@/lib/automation/generalImage/collection/collectionRepairSubsetMerge';
@@ -22,7 +22,7 @@ import { CollectionReferenceSetup } from './CollectionReferenceSetup';
 import { CollectionReferenceStatus } from './CollectionReferenceStatus';
 import { isCollectionReferenceMethod, canPrepareCollectionReferenceMethod } from './collectionReferenceUi';
 import { COLLECTION_REFERENCE_COPY as REFERENCE_COPY } from './collectionReferenceCopy';
-import { useEffect, useId, useRef, useState, type ChangeEvent } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type ChangeEvent } from 'react';
 import type { GeneralImageCollectionPreparedSelectionSheet } from '@/lib/automation/generalImage/collection/collectionSelectionPrepare';
 import { supportsCollectionDraftHolds } from './collectionDraftHolds';
 import { CollectionSampleOption } from './CollectionSampleOption';
@@ -130,11 +130,12 @@ export function CollectionTask({ initialGoal, initialStatus, initialProjectId, p
   const subsetBound = useRef(false); const sourceGeneration = useRef(0);
   const [mergeContext, setMergeContext] = useState<{ edition: CollectionEdition; link: CollectionEditionSubsetLink } | null>(null);
   const [selectedReplacements, setSelectedReplacements] = useState<readonly string[]>([]);
-  function clearSubset() { sourceGeneration.current += 1; subsetAbort.current?.abort(); subsetAbort.current = null; subset.current?.dispose(); subset.current = null; subsetBound.current = false; setRevisionParent(null); setMergeContext(null); setSelectedReplacements([]); }
+  const clearSubset = useCallback(() => { sourceGeneration.current += 1; subsetAbort.current?.abort(); subsetAbort.current = null; subset.current?.dispose(); subset.current = null; subsetBound.current = false; setRevisionParent(null); setMergeContext(null); setSelectedReplacements([]); }, []);
   const snapshot = reopened ?? view?.snapshot ?? null;
   const currentSnapshot = useRef(snapshot); currentSnapshot.current = snapshot;
   const active = view !== null && ACTIVE.has(view.phase);
-  const revision = useCollectionRevision({ snapshot: revisionParent ?? snapshot, collections: store, inactive, unavailable: taskBusy || active, historyRefreshToken: collectionHistoryRefreshToken, actions, pairingAddress: address, onReviseVersion, onNotice: setNotice });
+  const editionRunBlocked = controller !== null && view?.phase !== 'complete' && view?.phase !== 'stopped' && view?.phase !== 'idle';
+  const revision = useCollectionRevision({ snapshot: revisionParent ?? snapshot, collections: store, inactive, unavailable: taskBusy || editionRunBlocked, historyRefreshToken: collectionHistoryRefreshToken, actions, pairingAddress: address, onReviseVersion, onNotice: setNotice });
   const busy = taskBusy || revision.busy;
   const learning = useCollectionLearning({ projectId, goal, criteria, registry: registry.current, census, inactive, unsubmitted: snapshot === null, actions, onDevelopMethod, pairingAddress: address, onNotice: setNotice });
   const individual = useCollectionIndividual({ snapshot, store, registry: registry.current, inactive, unavailable: busy || active || learning.isOpening, historyRefreshToken: collectionHistoryRefreshToken, actions, pairingAddress: address, onEditIndividually, onNotice: setNotice });
@@ -157,7 +158,7 @@ export function CollectionTask({ initialGoal, initialStatus, initialProjectId, p
     if (!projectId) return;
     void Promise.all([(preparedCapability.current ? listProjectMethods(projectId, preparedCapability.current) : listProjectMethods(projectId)), store.list(projectId)]).then(([library, jobs]) => { if (!cancelled) { if (library.status === 'ready') setMethods(library.methods); setHistory(jobs); } }, () => { if (!cancelled) setError(COPY.error); });
     return () => { cancelled = true; };
-  }, [projectId]);
+  }, [projectId, clearSubset]);
 
   useEffect(() => {
     let cancelled = false;
@@ -274,6 +275,8 @@ export function CollectionTask({ initialGoal, initialStatus, initialProjectId, p
     if (locked || !method || !status || !worker.current || !lifecycle || !census.length || census.length !== intakeProgress.total) { setError(COPY.intakeFirst); return; }
     releaseSample();
     const project = projectId; const request = new AbortController(); pending.current = request; setBusy(true); setError(null);
+    const repair = subset.current;
+    let admission: CollectionEditionSubsetLink | null = null;
     try {
       const library = await (preparedCapability.current ? listProjectMethods(project, preparedCapability.current) : listProjectMethods(project));
       if (!current(request, project) || !await isCollectionLearningDraftLifecycleCurrent(lifecycle) || library.status !== 'ready' || !library.methods.some(item => item.methodId === method.methodId && item.contentDigest === method.contentDigest)) throw new Error('stale');
@@ -284,8 +287,6 @@ export function CollectionTask({ initialGoal, initialStatus, initialProjectId, p
       if (subset.current && !await subset.current.validateCurrent()) throw new Error('subset-stale');
       await controllerRef.current?.stop();
       if (!current(request, project)) return;
-      let admission: CollectionEditionSubsetLink | null = null;
-      const repair = subset.current;
       if (repair) { subsetBound.current = true; admission = await prepareCollectionSubsetAdmission({ editions: revision.store, collections: store }, repair, prepared.manifest, { signal: request.signal, isCurrent: () => current(request, project) }); }
       if (!current(request, project) || repair && !await repair.validateCurrent()) throw new Error('subset-stale');
       const next = createGeneralImageCollectionController(worker.current, store, registry.current, delivery);
@@ -296,9 +297,13 @@ export function CollectionTask({ initialGoal, initialStatus, initialProjectId, p
         const control = { signal: request.signal, isCurrent: () => current(request, project) };
         try { const link = await acknowledgeCollectionSubsetAdmission({ editions: revision.store, collections: store }, repair.parentEdition, admission, control); if (current(request, project)) setMergeContext({ edition: repair.parentEdition, link }); }
         catch { await markCollectionSubsetAdmissionUncertain({ editions: revision.store, collections: store }, repair.parentEdition, admission, control).catch(() => undefined); if (current(request, project)) setNotice(EDITION_COPY.subsetUncertain); }
+        await revision.refresh(repair.parentEdition, control.isCurrent);
       }
       if (!started && current(request, project)) setError(next.getSnapshot().error ?? COPY.error);
-    } catch { if (current(request, project)) setError(sampleTrial ? SAMPLE_COPY.preparationFailed : COPY.error); }
+    } catch {
+      if (repair && admission && current(request, project)) await markCollectionSubsetAdmissionUncertain({ editions: revision.store, collections: store }, repair.parentEdition, admission, { signal: request.signal, isCurrent: () => current(request, project) }).catch(() => undefined);
+      if (current(request, project)) { setError(subsetBound.current ? EDITION_COPY.subsetUncertain : sampleTrial ? SAMPLE_COPY.preparationFailed : COPY.error); if (repair && subsetBound.current) await revision.refresh(repair.parentEdition, () => current(request, project)).catch(() => undefined); }
+    }
     finally { releaseSample(); releaseReference(); if (pending.current === request && mounted.current) { pending.current = null; setBusy(false); } }
   }
   async function stop(stopNotice: string | null = null) {
@@ -492,17 +497,18 @@ export function CollectionTask({ initialGoal, initialStatus, initialProjectId, p
   }
   async function prepareSubset(memberIds: readonly string[], correction: string) {
     const parent = revision.edition, origin = revisionParent ?? snapshot;
-    if (inactiveRef.current || busy || active || individual.opening || learning.isOpening || !parent || !origin || parent.state !== 'frozen') return;
+    if (inactiveRef.current || busy || editionRunBlocked || individual.opening || learning.isOpening || !parent || !origin || parent.state !== 'frozen') return;
     clearSubset(); const epoch = sourceGeneration.current, project = projectId;
     const abort = new AbortController(); subsetAbort.current = abort; setBusy(true); setError(null);
     const isCurrent = () => mounted.current && !abort.signal.aborted && sourceGeneration.current === epoch && currentProject.current === project && !inactiveRef.current;
     let prepared: CollectionRepairSubset | null = null;
     try {
+      const links = await revision.store.readSubsetLinks(parent);
+      if (!isCurrent()) return;
+      if (links.some(link => link.status === 'admission-pending' || link.status === 'admission-uncertain')) { setNotice(EDITION_COPY.subsetUncertain); return; }
       prepared = await prepareCollectionRepairSubset({ edition: parent, memberIds, correction, signal: abort.signal, isCurrent, verifyEditionCurrent: value => revision.store.isCurrent(value), acquire: input => revision.acquire(input.edition, input.memberId, input) });
       const lifecycle = await captureCollectionLearningDraftLifecycle(project);
       if (!isCurrent() || !lifecycle || !await prepared.validateCurrent()) throw new Error('subset-stale');
-      await controllerRef.current?.stop();
-      if (!isCurrent()) return;
       delivery.revoke(); releaseReference(); releaseSample(); registry.current.clear();
       registry.current = prepared.registry; subset.current = prepared; prepared = null;
       learning.lifecycle.current = lifecycle; learning.invalidate(); individual.invalidate();
@@ -514,7 +520,7 @@ export function CollectionTask({ initialGoal, initialStatus, initialProjectId, p
   }
   async function checkSubset(link: CollectionEditionSubsetLink, open = false) {
     const parent = revision.edition;
-    if (inactiveRef.current || busy || active || !parent) return;
+    if (inactiveRef.current || busy || editionRunBlocked || !parent) return;
     const project = projectId, request = new AbortController(); pending.current = request; setBusy(true); setError(null);
     const isCurrent = () => current(request, project);
     try {
@@ -524,7 +530,7 @@ export function CollectionTask({ initialGoal, initialStatus, initialProjectId, p
         const saved = await store.read(project, checked.collectionId);
         if (!saved || !isCurrent() || saved.manifestDigest !== checked.manifestDigest) throw new Error('subset-stale');
         subsetAbort.current?.abort(); subset.current?.dispose(); subset.current = null;
-        const origin = revisionParent ?? snapshot; await controllerRef.current?.stop();
+        const origin = revisionParent ?? snapshot;
         if (!isCurrent()) return;
         controllerRef.current = null; setController(null); setView(null); setReopened(saved); setRevisionParent(origin); setMergeContext({ edition: parent, link: checked }); setSelectedReplacements([]);
       }
@@ -539,7 +545,7 @@ export function CollectionTask({ initialGoal, initialStatus, initialProjectId, p
     try {
       const result = await mergeReviewedCollectionSubset({ editions: revision.store, collections: store }, { ...mergeContext, reviewedMemberIds: selectedReplacements, signal: request.signal, isCurrent });
       if (!isCurrent()) return;
-      await revision.refresh(result.edition, isCurrent); setSelectedReplacements([]); setMergeContext(null); setNotice(EDITION_COPY.replacementAdded);
+      if (await revision.refresh(result.edition, isCurrent)) { sourceGeneration.current += 1; subsetAbort.current?.abort(); subsetAbort.current = null; subset.current?.dispose(); subset.current = null; subsetBound.current = false; setSelectedReplacements([]); setMergeContext(null); setNotice(EDITION_COPY.replacementAdded); }
     } catch { if (isCurrent()) setError(EDITION_COPY.failed); }
     finally { if (pending.current === request) { pending.current = null; if (mounted.current) setBusy(false); } }
   }
@@ -596,8 +602,8 @@ export function CollectionTask({ initialGoal, initialStatus, initialProjectId, p
         {canResumeReview ? <section className="grid gap-2"><p className="text-secondary">{INDIVIDUAL_COPY.resumeReviewMeaning}</p><button type="button" className={`${ASK_CONTROL_CLASS} min-h-11 w-fit`} disabled={!isCollectionExecutionReady(status) || (!!snapshot.manifest.sharedReference && !referenceAvailable)} onClick={() => void resume()}>{INDIVIDUAL_COPY.resumeReview}</button></section> : null}
         {!active ? <section className="grid gap-2">{sourceRecoveryAllowed && reattachmentAvailable ? <><label className="grid gap-1">{COPY.reattach}<input type="file" accept="image/png,image/jpeg,image/webp" multiple disabled={busy} onChange={event => void reattach(event)} /></label><p className="text-secondary">{COPY.resumeMeaning}</p><button type="button" className={`${ASK_CONTROL_CLASS} min-h-11 w-fit`} disabled={busy || !reattached || !isCollectionExecutionReady(status) || (!!snapshot.manifest.sharedReference && !referenceAvailable)} onClick={() => void resume()}>{COPY.resume}</button></> : null}<button type="button" className={`${ASK_CONTROL_CLASS} min-h-11 w-fit`} disabled={busy} onClick={() => void newCollection()}>{COPY.newCollection}</button><button type="button" className={`${ASK_CONTROL_CLASS} min-h-11 w-fit`} disabled={busy} onClick={() => { if (!inactiveRef.current) setConfirmDelete(true); }}>{COPY.deleteCollection}</button></section> : null}
       </>}
-      {snapshot || revisionParent ? <CollectionEditionPanel editions={revision.editions} edition={revision.edition} taskLinks={revision.taskLinks} subsetLinks={revision.subsetLinks} busy={revision.busy} disabled={inactive || taskBusy || active || individual.opening || learning.isOpening} canRepair={!!actions?.openGeneralImageCollectionRevisionSource && !!onReviseVersion} destinationAccess={revision.destinationAccess} destinationReady={revision.destinationReady} outcome={revision.outcome} onSelect={revision.select} onCreate={() => void revision.create()} onFreeze={() => void revision.freeze()} onAttach={revision.attach} onRepair={slot => void revision.repair(slot)} onSubset={(ids, correction) => void prepareSubset(ids, correction)} onCheckAdmission={link => void checkSubset(link)} onOpenBatch={link => void checkSubset(link, true)} onDestination={() => void revision.deliver('chooseDestination')} onRenew={() => void revision.deliver('renewDestination')} onExport={() => void revision.deliver('exportEdition')} onReconcile={() => void revision.deliver('reconcileEdition')} onStop={revision.stop} /> : null}
-      {revision.sourceRequired ? <p role="status">{EDITION_COPY.exactMeaning}</p> : null}
+      {snapshot || revisionParent ? <CollectionEditionPanel editions={revision.editions} edition={revision.edition} taskLinks={revision.taskLinks} subsetLinks={revision.subsetLinks} busy={revision.busy} workflowLocked={subset.current !== null || mergeContext !== null} disabled={inactive || taskBusy || editionRunBlocked || individual.opening || learning.isOpening} canRepair={!!actions?.openGeneralImageCollectionRevisionSource && !!onReviseVersion} destinationAccess={revision.destinationAccess} destinationReady={revision.destinationReady} outcome={revision.outcome} artifactDestinationAccess={revision.artifactDestinationAccess} artifactDestinationReady={revision.artifactDestinationReady} artifactOutcome={revision.artifactOutcome} recovery={revision.recovery} onCancelReservation={id => void revision.cancelReservation(id)} onArtifactDestination={() => void revision.deliverArtifact('chooseArtifactDestination')} onArtifactRenew={() => void revision.deliverArtifact('renewArtifactDestination')} onArtifactDeliver={slot => void revision.deliverArtifact('deliverArtifact', slot.memberId)} onArtifactReconcile={slot => void revision.deliverArtifact('reconcileArtifact', slot.memberId)} onSelect={revision.select} onCreate={() => void revision.create()} onFreeze={() => void revision.freeze()} onAttach={revision.attach} onRepair={slot => void revision.repair(slot)} onSubset={(ids, correction) => void prepareSubset(ids, correction)} onCheckAdmission={link => void checkSubset(link)} onOpenBatch={link => void checkSubset(link, true)} onDestination={() => void revision.deliver('chooseDestination')} onRenew={() => void revision.deliver('renewDestination')} onExport={() => void revision.deliver('exportEdition')} onReconcile={() => void revision.deliver('reconcileEdition')} onStop={revision.stop} /> : null}
+      {revision.sourceRequired ? <p role="status">{EDITION_COPY.sourceRequired(revision.sourceRequired.label)}</p> : null}
       {mergeContext && snapshot?.fence.collectionId === mergeContext.link.collectionId ? <section className="grid gap-2"><p>{EDITION_COPY.mergeMeaning}</p><button type="button" className={`${ASK_CONTROL_CLASS} min-h-11 w-fit`} disabled={busy || active || !selectedReplacements.length} onClick={() => void mergeSubset()}>{EDITION_COPY.merge}</button></section> : null}
       {!active ? <section className="grid gap-2"><label className="grid gap-1">{COPY.pairing}<input type="password" autoComplete="off" className="focus-ring min-h-11 rounded border border-control bg-input px-2" value={address} disabled={busy} onChange={event => { if (inactiveRef.current) return; setAddress(event.target.value); worker.current = null; setStatus(null); }} /></label><button type="button" className={`${ASK_CONTROL_CLASS} min-h-11 w-fit`} disabled={busy || !address.trim()} onClick={() => void pair()}>{COPY.checkWorker}</button>{status ? <p className="text-secondary">{COPY.recipients(status.provider, status.modelRouting.critic.model, status.modelRouting['expert-critic'].model, status.imageService ? `${status.imageService.provider} / ${status.imageService.model}` : null)}</p> : null}</section> : null}
     </div></fieldset>
