@@ -19,7 +19,8 @@ const COMMON_WORDS = new Set([
   'their', 'then', 'this', 'through', 'using', 'with', 'will', 'while', 'your',
 ]);
 const CLAUSE_RESTARTS = new Set(['but', 'instead', 'however']);
-const NEGATIONS = new Set(['no', 'not', 'without', 'never', 'avoid', 'except', 'excluding']);
+const NEGATIONS = new Set(['no', 'not', 'without', 'never', 'avoid', 'except', 'exclude', 'excludes', 'excluding']);
+const EXCLUSION_LISTS = new Set(['exclude', 'excludes', 'excluding']);
 
 function normalizeWord(word: string): string {
   return word.length > 3 && word.endsWith('s') && !word.endsWith('ss') ? word.slice(0, -1) : word;
@@ -29,12 +30,15 @@ function tokens(text: string): string[] {
   return text.normalize('NFKC').toLowerCase().replace(/don['’]t/g, 'do not').replace(/[\r\n]+/g, ';').match(/[\p{L}\p{N}]+|[.!?;,]/gu) ?? [];
 }
 
-function goalTerms(goal: string, respectNegation = true): Set<string> {
+function goalTerms(goal: string, respectNegation = true, metadata = false): Set<string> {
   const terms = new Set<string>();
   let negated = false;
+  let exclusionList = false;
   for (const token of tokens(goal)) {
-    if (/^[.!?;,]$/.test(token) || CLAUSE_RESTARTS.has(token)) { negated = false; continue; }
-    if (NEGATIONS.has(token)) { negated = respectNegation; continue; }
+    // A metadata exclusion can enumerate several objects; its commas do not make later objects applicable.
+    if (token === ',' && exclusionList) continue;
+    if (/^[.!?;,]$/.test(token) || CLAUSE_RESTARTS.has(token)) { negated = false; exclusionList = false; continue; }
+    if (NEGATIONS.has(token)) { negated = respectNegation; exclusionList = metadata && respectNegation && EXCLUSION_LISTS.has(token); continue; }
     const word = normalizeWord(token);
     if (!negated && word.length > 2 && !COMMON_WORDS.has(token) && !COMMON_WORDS.has(word)) terms.add(word);
   }
@@ -47,7 +51,7 @@ function fieldTerms(field: string, respectNegation: boolean): ReadonlySet<string
   const key = `${respectNegation}:${field}`;
   const cached = fieldTermCache.get(key);
   if (cached) return cached;
-  const terms = goalTerms(field, respectNegation);
+  const terms = goalTerms(field, respectNegation, true);
   if (field.length <= 1200) {
     if (fieldTermCache.size >= 128) fieldTermCache.delete(fieldTermCache.keys().next().value!);
     fieldTermCache.set(key, terms);
