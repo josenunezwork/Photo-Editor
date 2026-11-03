@@ -1196,8 +1196,24 @@ the fixed redundant-inspection notice survive integration.
 
 The baseline hair trace's four inspections consumed 70.257 seconds of provider
 wall time; its final crop added no new samples over prior crops. That motivates
-the inspection change but does not prove savings. The corrected ordinary rerun
-is pending. PSD saved-file observations support factor 1 → 100% and 1.25 → 125%
+the inspection change but does not prove savings. The corrected ordinary run is
+now complete as recorded below. PSD saved-file observations support factor 1 → 100% and 1.25 → 125%
 metadata conversion only, with unchanged stored raster previews. No automated
 code checks or browser/build qualification ran; neither the baseline hair result
 nor the metadata-only PSD observations qualify the new autonomous loop.
+
+The corrected hair run on `fc37d4c63` recorded 7 Sol calls, 3 local calls and one
+inspection, reaching controller `ready`; baseline `2c1d89c9a` recorded 8/2/4 and
+ended `partial`. Independent blind native review accepted the exact 96 × 80 crop
+with minor uncertain background mottling and restored fine hair. Persistent
+[execution receipts](</Users/josenunez/Projects/Photo Editor Research/20261102-recovery/runs/hair-ordinary-corrected-v1/owner-receipt.json>)
+and [native review](</Users/josenunez/Projects/Photo Editor Research/20261102-recovery/parallel-wave/matting-result-review/corrected/independent-visual-verdict.json>)
+remain separate. This observation does not isolate a single change's effect,
+qualify general hair editing or represent Keep/publication.
+
+PSD clipping fix `20297b3449` is integrated at `d341f7e61`. Source-clipped or
+uncertain near-edge ink now keeps raster-only PSD output instead of exposing hidden
+glyphs through editable metadata; contained supported text remains editable.
+Actual native-authored before/after PSDs and independent pair review show unchanged
+layer pixels and byte-identical preview. Foreign-style provenance remains deferred;
+no Photoshop redraw or broad typography claim follows. No automated checks ran.

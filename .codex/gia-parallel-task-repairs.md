@@ -115,19 +115,60 @@ records original and integrated identities.
   [independent decoding](</Users/josenunez/Projects/Photo Editor Research/20261102-recovery/parallel-wave/psd-review/SCALE-PAIR-REVIEW.md>)
   support explicit factor 1 → 100% and 1.25 → 125%, with omitted scale still 100%.
   Their existing raster previews are unchanged; this does not qualify stretched
-  rendering, browser point layout or Photoshop interoperability. Clipped text and
-  unsupported foreign-text provenance remain separate source-level follow-ups.
+  rendering, browser point layout or Photoshop interoperability. Source-clipped
+  text is addressed by the follow-up below; foreign-text provenance remains deferred.
 
 The motivating frozen-baseline hair trace records four inspection proposals with
 70.257 seconds of combined provider wall time despite native 96 × 80 initial
 views; the fourth crop added no samples beyond prior requested crops. That is an
 observed baseline cost, not a counterfactual saving. The
 [implementation analysis](</Users/josenunez/Projects/Photo Editor Research/20261102-recovery/parallel-wave/ordinary-inspection-analysis/IMPLEMENTATION.md>)
-records the geometry and provenance boundaries. A corrected ordinary rerun is
-pending; no latency, call-saving or hair-quality improvement is established. Because routing, inspection and measurement guidance changed together, a single
-rerun cannot isolate the effect of any one change.
+records the geometry and provenance boundaries. The corrected run below now
+provides a bounded observation. Because routing, inspection and measurement
+guidance changed together, it cannot isolate the effect of any one change or
+establish general latency, cost or quality improvement.
 
 These changes have source review, with the PSD factor correction additionally
 supported by narrow actual-file metadata observations. No code tests, typecheck,
-lint, build, syntax checks or browser suites ran. Emitted bundle size and the new
-ordinary inspection behavior remain unqualified by execution.
+lint, build, syntax checks or browser suites ran. Emitted bundle size remains
+unmeasured; the corrected run below exercises one bounded ordinary task only.
+
+## Corrected hair run and PSD clipping follow-up
+
+The corrected ordinary hair run is bound to executable
+`fc37d4c63fc6ae3d4427fa102a71d805a1bf46a2`, not the later PSD correction. Both runs
+use the experimental all-Sol backend through the ordinary controller/service path.
+The [corrected owner receipt](</Users/josenunez/Projects/Photo Editor Research/20261102-recovery/runs/hair-ordinary-corrected-v1/owner-receipt.json>)
+and persistent snapshot record:
+
+| Observed run | Model calls | Local calls | Inspections | Controller outcome |
+| --- | ---: | ---: | ---: | --- |
+| Baseline `2c1d89c9a` | 8 | 2 | 4 | partial |
+| Corrected `fc37d4c63` | 7 | 3 | 1 | ready |
+
+Neither run used image-service calls or native SAM inference. The independent
+[blind native review](</Users/josenunez/Projects/Photo Editor Research/20261102-recovery/parallel-wave/matting-result-review/corrected/independent-visual-verdict.json>)
+accepted the corrected 96 × 80 crop with a minor limitation: the previously lost
+flyaway and wispy structure are visible again, while faint upper-left background
+mottling remains uncertain. The separate byte audit reports zero outside-permission,
+document-alpha, foreground-core and background-anchor mismatches. This is bounded
+observed improvement for the exact crop; it establishes neither true matte accuracy,
+whole-portrait quality nor generalization. Controller ready and native acceptance
+are not a Keep action or publication. The combined changes and stochastic runs
+do not support isolated causal attribution.
+
+PSD clipping fix `20297b3449eea7896775655481a66eb325c7f172`, integrated as
+`d341f7e6166650abfb765b23834489a06ced5618`, admits editable point-text metadata only
+when outward-rounded measured ink plus a one-pixel fringe fits the layer's source
+texture bounds. Clipped or uncertain near-edge text uses the existing raster-only
+fallback and warning; contained supported text remains editable.
+
+Actual native rendering, WebGL composition, saved PSDs and independent decoding
+reproduced the clipped-hidden-string defect before the patch. Afterward the clipped
+layer is raster-only, the contained control remains editable, all layer pixel
+hashes match and the composite preview is byte-identical. The
+[independent pair review](</Users/josenunez/Projects/Photo Editor Research/20261102-recovery/parallel-wave/psd-review/CLIPPING-PAIR-REVIEW.md>)
+found no blocker. This conservative margin may reject otherwise visible edge text;
+it is not universal glyph-coverage proof. Foreign unsupported-style provenance
+remains deferred. No Photoshop desktop redraw, arbitrary-font, autonomous History
+or broad typography claim follows. No automated code checks ran.
