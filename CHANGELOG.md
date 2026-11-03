@@ -15,6 +15,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 ## [Unreleased]
 
 ### Added
+- Source-only implementation: optional diagnostics can compare the original with an exact registered output using matched original/output/map crops. Findings remain read-only, share existing diagnostic limits, and grant no edit, acceptance or method-proof authority; browser execution remains unverified.
 - Source-only implementation: computed diagnostic maps appear beside exact original crops as read-only findings, with tool-provided encoding/report labels and provenance. Sharing uses existing image/model limits; maps are not edited results, masks or correctness proof.
 - Source-only research implementation: an explicit full-frame Gemini factory can include one separately selected, disclosed reference with bound task/source/mask identity and distinct execution revision. Ordinary launcher, default transport and public request grammar remain unchanged.
 - Source-only implementation: a registered image-derived composition can receive bounded local correction after a genuine revise review. Descendants retain their generated ancestry and require fresh expert review before acceptance or Keep; private intermediates are not revived.

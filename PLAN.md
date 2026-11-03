@@ -1361,9 +1361,13 @@ findings, dedicated retirement and bounded serial retained-delivery queue. No ma
 becomes a candidate, edit mask or critic proof. Immutable intermediate admission
 may coexist without admitting private B or changed input pixels.
 
-Actual diagnostic execution and browser observation remain outstanding. Collection
+At that source freeze, diagnostic execution and browser observation were outstanding. Collection
 throughput and filesystem behavior are unmeasured; budgets and provider concurrency
 are unchanged. The separate `74c587825` origin run completed initial generation/use/composition
 but exhausted inspection allowance before any final verdict or local correction;
 no continuation acceptance is claimed. No automated checks
-or builds ran, and the eight-folder edition still requires completed review/delivery.
+or builds ran; that snapshot preceded completion of the eight-folder delivery.
+
+### Registered-output observation source followup
+
+`bf525295821395039bf181f26295c6bac88f9343` adds passive registered-output diagnostics with matched original/output/map evidence, shared map capacity and exact retirement acknowledgment; see the [wave record](.codex/gia-parallel-task-repairs.md#registered-output-diagnostic-observations). Runtime/browser qualification remains open. The separate `060d30d43` diagnostic-v2 run has actual map/edit evidence but no canonical acceptance; its failed retirement was resolved through a later reviewed terminal handoff. V3 now contains all 72 selected files across eight folders; full native review aggregation and whole-edition acceptance remain open.
