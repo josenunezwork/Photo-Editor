@@ -9,6 +9,7 @@ export const GENERAL_IMAGE_PERFORMANCE_COPY = Object.freeze({
   stagesMeaning: 'Recorded activity entries for this task; the journal may retain only recent activity. These are events, not request counts, execution times or evidence of parallel work.',
   activityTask: (step: number) => `Task ${String(step)}`,
   activityMeaning: 'Activity records attempts and reviews. A finished task or completed review does not by itself mean the result was accepted or kept.',
+  workCountsMeaning: 'Inspection counts are admitted requests, not distinct image views delivered to the model. A request can supply multiple views, and repeated views may be deduplicated. Model-call counts include admitted requests that fail or are cancelled; they do not establish completed reviews or billed charges.',
   noStages: 'No activity stage entries recorded yet.',
   held: (ms: number, count: number) => `Completed recorded holds: ${formatSeconds(ms / 1_000)} across ${countNoun(count, 'interval')}`,
   openHold: 'An unmatched hold is excluded from completed hold time.',

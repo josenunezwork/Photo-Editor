@@ -74,7 +74,7 @@ export const GENERAL_IMAGE_PROGRESS_COPY = Object.freeze({
   candidate: 'candidate',
   modelCall: 'model call',
   experiment: 'experiment',
-  inspection: 'close-up',
+  inspection: 'inspection request',
   attempts: (count: number) => `Local attempts (${count})`,
   attemptMeaning: (count: number, noProgressStreak: number) => `${countNoun(count, 'attempt')} recorded locally.${noProgressStreak > 0 ? ` ${countNoun(noProgressStreak, 'attempt')} since the latest accepted verdict or task start.` : ''}`,
   attemptEntry: (sequence: number, kind: string, outcome: string) => `Attempt ${sequence} · ${kind} · ${outcome}`,
