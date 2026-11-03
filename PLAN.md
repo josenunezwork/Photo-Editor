@@ -1350,3 +1350,20 @@ Five exact Office final head repairs passed blind native review, while inherited
 whole-image defects remain unresolved. G79 lamp output is rejected, not eligible
 for accepted delivery. The new eight-folder Downloads edition is being prepared;
 complete staging, whole-image review and delivery remain separate outstanding work.
+
+
+### Diagnostic findings and retained delivery source batch
+
+Thirteen commits are integrated at `d8ae89dcd30e5b4bc7110fd7972f2b9324852ccd`;
+combined source review cleared this exact head. The [wave record](.codex/gia-parallel-task-repairs.md#computed-diagnostic-findings-and-retained-delivery)
+indexes the optional ORIGINAL-only computed-map adapter, exact paired read-only
+findings, dedicated retirement and bounded serial retained-delivery queue. No map
+becomes a candidate, edit mask or critic proof. Immutable intermediate admission
+may coexist without admitting private B or changed input pixels.
+
+Actual diagnostic execution and browser observation remain outstanding. Collection
+throughput and filesystem behavior are unmeasured; budgets and provider concurrency
+are unchanged. The separate `74c587825` origin run completed initial generation/use/composition
+but exhausted inspection allowance before any final verdict or local correction;
+no continuation acceptance is claimed. No automated checks
+or builds ran, and the eight-folder edition still requires completed review/delivery.

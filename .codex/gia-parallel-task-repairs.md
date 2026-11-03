@@ -471,3 +471,53 @@ rejects its native candidate for bright fringe, hard lip and altered supports;
 raw-carrier inventions are recorded separately from native incorporation. It is
 not an accepted delivery candidate. A new eight-folder edition is being prepared
 in Downloads; staging and these bounded head passes are not complete delivery.
+
+
+## Computed diagnostic findings and retained delivery
+
+Thirteen commits from `ff516bed5` are integrated at executable
+`d8ae89dcd30e5b4bc7110fd7972f2b9324852ccd`; combined source review cleared this
+exact head. The
+[diagnostic/delivery manifest](</Users/josenunez/Projects/Photo Editor Research/20261102-recovery/parallel-wave/integration-diagnostic-collection/manifest.json>)
+records the ten diagnostic and three collection commits, including mandatory
+retirement-scope and writer-failure corrections.
+
+The [diagnostic design](diagnostic-raster-observation-design.md) is implemented by
+`diagnosticRasterTypes/Protocol`, the client, Node `diagnosticRaster`, planner
+`diagnosticRasterModelContract`, controller `generalImageDiagnosticRaster` and
+read-only `GeneralImageDiagnosticObservation` UI. A dedicated route constructs an
+ORIGINAL-only sandbox request and intercepts the legacy pixel carrier before
+candidate admission. It retains at most two opaque crops, each at most 512 × 512,
+with exact source/permission/task/epoch and raster identities. Computation uses
+an existing experiment slot; paired original/map sharing and inspections consume
+existing image/model/inspection limits. Maps, labels and numeric estimates remain
+untrusted findings, never candidates, edit inputs, masks, critic evidence or method
+proof. No bootstrap/image rebuild or helper exposure is added.
+
+Scoped design clarification: immutable original-only intermediate admission may
+coexist with diagnostics; it does not permit private B, CURRENT, REPAIR, reference,
+method or collection inputs. Existing retained map evidence remains inspectable
+when generation slots are full. Retirement tombstones before abort/drain and
+fences late raster/model results; explicit diagnostic retirement affects only its
+own operations, preserving unrelated intermediate/output/review-hold lifetimes.
+The UI displays exact source/map pairs and plain tool text without Keep/export,
+contrast reinterpretation or missing-source substitution. Browser behavior is
+source-reviewed only.
+
+`generalImageCollectionDeliveryQueue` decouples ready non-canary delivery after
+conclusive settlement, exact worker retirement and source cleanup. Two pending
+member IDs are bounded; bytes stay in the existing quota-bound retained store and
+the serial writer resolves fresh row/result identity. Source pauses stop new
+compute without revoking valid ready writes; delivery failures block later writes,
+and Stop/batch exit drain the queue. Provider concurrency, budgets and output-byte
+semantics are unchanged. No measured production throughput improvement follows.
+
+No diagnostic runtime, browser flow, collection filesystem execution, tests,
+typecheck, lint or build qualified this batch. The separate [origin-correction run](</Users/josenunez/Projects/Photo Editor Research/20261102-recovery/runs/ordinary-origin-continuation-box-v1/owner-receipt.json>)
+is frozen on `74c587825` with explicit 512 MiB startup scratch. It completed eight
+Sol calls, one Gemini generation, one SAM inference and one composition. Three
+inspection proposals were recorded; the third exceeded the two-inspection cap.
+No final verdict, revise, local correction or acceptance followed. The retained
+candidate had zero outside-permission/alpha mismatches and cleanup completed, but
+blind native review is pending. This does not qualify continuation or diagnostics.
+Existing accepted bounded head repairs do not complete the eight-folder edition.

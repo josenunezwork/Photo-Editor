@@ -76,6 +76,7 @@ organize related records and do not determine implementation status.
 | [`gia-mask-coverage-availability.md`](gia-mask-coverage-availability.md) | Coverage-aware mask guidance and truthful image-service availability |
 | [`gia-implementation-8h.md`](gia-implementation-8h.md) | Parallel implementation packages and deferred combined qualification |
 | [`gia-parallel-task-repairs.md`](gia-parallel-task-repairs.md) | Source-reviewed task lifecycle, method storage, collection identity and bounded critic evidence repairs |
+| [`diagnostic-raster-observation-design.md`](diagnostic-raster-observation-design.md) | Source-bound computed-map observations outside candidate authority; implementation, scoped deviations and execution limits in the reliability-wave record |
 | [`gia-private-intermediate-artifacts.md`](gia-private-intermediate-artifacts.md) | Private auxiliary-synthesis contracts and initial Node/research lifecycle; later ordinary integration is source-reviewed, with execution qualification separate |
 | [`gia-private-intermediate-ordinary-integration.md`](gia-private-intermediate-ordinary-integration.md) | Ordinary source-only private-intermediate design: initial auxiliary grant, three stages, accounting/lifetime and final-only reviewed candidate; current implementation status in the reliability-wave record |
 | [`gia-image-derived-continuation-design.md`](gia-image-derived-continuation-design.md) | Image-derived composed-final provenance and reviewed local correction; implementation and actual-run limits are recorded in the reliability-wave spec |
