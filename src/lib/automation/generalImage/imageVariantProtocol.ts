@@ -1,0 +1,161 @@
+import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/exactData';
+import { parseGeneralImageAsset, parseGeneralImagePixels, parseGeneralImageImageServiceDescriptor, parseGeneralImageServiceResult, GENERAL_IMAGE_MAX_WIRE_BYTES } from './protocol';
+import { parseGeneralImageModelReceipt } from './modelRouting';
+import { parseGeneralImageImageServiceFailure } from './errors';
+import { GENERAL_IMAGE_LIMITS, GENERAL_IMAGE_PROTOCOL, type GeneralImagePreview, type GeneralImageRequirementInfo } from './types';
+import type { GeneralImageQualityCoverage } from './qualityEvidenceTypes';
+import { imageVariantsFitBounds } from './imageVariantBounds';
+import { GENERAL_IMAGE_IMAGE_VARIANTS_SCHEMA as SCHEMA, GENERAL_IMAGE_IMAGE_VARIANTS_REVISION as REVISION, GENERAL_IMAGE_IMAGE_VARIANTS_SELECTION as SELECTION, type GeneralImageImageVariantsCapability, type GeneralImageImageVariantsCapacity, type GeneralImageImageVariantPrompt, type GeneralImageImageVariantsProposal, type GeneralImageImageVariantsRequest, type GeneralImageImageVariantReceipt, type GeneralImageImageVariantOutcome, type GeneralImageImageVariantsResult, type GeneralImageImageVariantsSelectRequest, type GeneralImageImageVariantsSelectResult, type GeneralImageImageVariantsFinishRequest, type GeneralImageImageVariantsFinishResult, type GeneralImageImageVariantSelectionRequest, type GeneralImageImageVariantSelectionChoice } from './imageVariantTypes';
+
+const id = (value: unknown): value is string => typeof value === 'string' && /^[A-Za-z0-9_-]{1,80}$/.test(value);
+const hash = (value: unknown): value is string => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
+const count = (value: unknown, max = Number.MAX_SAFE_INTEGER): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 && value <= max;
+const text = (value: unknown): value is string => typeof value === 'string' && value.trim().length > 0 && value.length <= 4000;
+const ceiling = (value: unknown): value is number => count(value, 100_000_000) && value > 0;
+const fitsWire = (value: unknown): boolean => new TextEncoder().encode(JSON.stringify(value)).byteLength <= GENERAL_IMAGE_MAX_WIRE_BYTES;
+function prompts(value: unknown): readonly GeneralImageImageVariantPrompt[] | null {
+  const list = readDenseDataArray(value, 3);
+  if (!list || list.length < 2) return null;
+  const parsed = list.map(raw => {
+    const v = readExactDataRecord(raw, { required: ['prompt', 'explanation'] });
+    return v && text(v.prompt) && text(v.explanation) ? Object.freeze({ prompt: v.prompt, explanation: v.explanation }) : null;
+  });
+  return parsed.every((v): v is GeneralImageImageVariantPrompt => v !== null) && new Set(parsed.map(v => v.prompt)).size === parsed.length ? Object.freeze(parsed) : null;
+}
+export function parseGeneralImageImageVariantsCapability(value: unknown): GeneralImageImageVariantsCapability | null {
+  const v = readExactDataRecord(value, { required: ['version', 'executionRevision', 'ready', 'maxVariants', 'selection'] });
+  return v?.version === SCHEMA && v.executionRevision === REVISION && typeof v.ready === 'boolean' && v.maxVariants === 3 && v.selection === SELECTION
+    ? Object.freeze({ version: SCHEMA, executionRevision: REVISION, ready: v.ready, maxVariants: 3, selection: SELECTION }) : null;
+}
+export function parseGeneralImageImageVariantsCapacity(value: unknown): GeneralImageImageVariantsCapacity | null {
+  const v = readExactDataRecord(value, { required: ['version', 'maxVariantsNow', 'remainingImageCalls', 'imageCeilingMicros', 'remainingImageMicros', 'expertReviewCeilingMicros', 'remainingReviewCalls', 'remainingModelMicros', 'candidateSlots', 'selectorCalls', 'selectorCeilingMicros'] });
+  if (!v || v.version !== SCHEMA || v.maxVariantsNow !== 0 && v.maxVariantsNow !== 2 && v.maxVariantsNow !== 3 || v.selectorCalls !== 1
+    || !count(v.remainingImageCalls, GENERAL_IMAGE_LIMITS.maxExperiments) || !ceiling(v.imageCeilingMicros) || !count(v.remainingImageMicros)
+    || !ceiling(v.expertReviewCeilingMicros) || !count(v.remainingReviewCalls, GENERAL_IMAGE_LIMITS.maxModelCalls) || !count(v.remainingModelMicros)
+    || !count(v.candidateSlots, GENERAL_IMAGE_LIMITS.maxCandidates) || !ceiling(v.selectorCeilingMicros)) return null;
+  if (v.maxVariantsNow > 0 && (v.remainingImageCalls < v.maxVariantsNow || v.remainingImageMicros < v.maxVariantsNow * v.imageCeilingMicros
+    || v.remainingReviewCalls < v.maxVariantsNow + 1 || v.remainingModelMicros < v.maxVariantsNow * v.expertReviewCeilingMicros + v.selectorCeilingMicros || v.candidateSlots < v.maxVariantsNow)) return null;
+  return Object.freeze({ version: SCHEMA, maxVariantsNow: v.maxVariantsNow, remainingImageCalls: v.remainingImageCalls, imageCeilingMicros: v.imageCeilingMicros, remainingImageMicros: v.remainingImageMicros, expertReviewCeilingMicros: v.expertReviewCeilingMicros, remainingReviewCalls: v.remainingReviewCalls, remainingModelMicros: v.remainingModelMicros, candidateSlots: v.candidateSlots, selectorCalls: 1, selectorCeilingMicros: v.selectorCeilingMicros });
+}
+export function parseGeneralImageImageVariantsProposal(value: unknown): GeneralImageImageVariantsProposal | null {
+  const v = readExactDataRecord(value, { required: ['kind', 'sourceAssetId', 'maskAssetId', 'variants', 'explanation'], optional: ['requirementIds'] });
+  const variants = v ? prompts(v.variants) : null;
+  const ids = v?.requirementIds == null ? [] : readDenseDataArray(v.requirementIds, GENERAL_IMAGE_LIMITS.maxRequirements);
+  return v?.kind === 'image-edit-variants' && v.sourceAssetId === 'source' && (v.maskAssetId === null || id(v.maskAssetId)) && variants && text(v.explanation) && ids && ids.every(id) && new Set(ids).size === ids.length
+    ? Object.freeze({ kind: 'image-edit-variants', sourceAssetId: 'source', maskAssetId: v.maskAssetId, variants, explanation: v.explanation, requirementIds: Object.freeze(ids as string[]) }) : null;
+}
+export function parseGeneralImageImageVariantsRequest(value: unknown): GeneralImageImageVariantsRequest | null {
+  const v = readExactDataRecord(value, { required: ['version', 'taskId', 'intentEpoch', 'requestId', 'source', 'mask', 'variants', 'imageService', 'maxCostMicrosPerCall', 'reviewCeilingMicros', 'selectorCeilingMicros'] });
+  const source = v ? parseGeneralImageAsset(v.source) : null;
+  const mask = v?.mask === null ? null : parseGeneralImageAsset(v?.mask);
+  const variants = v ? prompts(v.variants) : null;
+  const imageService = v ? parseGeneralImageImageServiceDescriptor(v.imageService) : null;
+  if (!v || v.version !== GENERAL_IMAGE_PROTOCOL || !id(v.taskId) || !count(v.intentEpoch) || !id(v.requestId) || !source || source.id !== 'source' || source.role !== 'source'
+    || v.mask !== null && (!mask || mask.role !== 'mask' || mask.id === source.id || mask.width !== source.width || mask.height !== source.height)
+    || !variants || !imageService || !ceiling(v.maxCostMicrosPerCall) || v.maxCostMicrosPerCall !== imageService.maxCostMicrosPerCall || !ceiling(v.reviewCeilingMicros) || !ceiling(v.selectorCeilingMicros)
+    || !imageVariantsFitBounds({ width: source.width, height: source.height, hasMask: mask !== null, variants: variants.length as 2 | 3, availableCandidateSlots: GENERAL_IMAGE_LIMITS.maxCandidates })) return null;
+  const result = Object.freeze({ version: GENERAL_IMAGE_PROTOCOL, taskId: v.taskId, intentEpoch: v.intentEpoch, requestId: v.requestId, source: Object.freeze(source), mask: mask ? Object.freeze(mask) : null, variants, imageService: Object.freeze(imageService), maxCostMicrosPerCall: v.maxCostMicrosPerCall, reviewCeilingMicros: v.reviewCeilingMicros, selectorCeilingMicros: v.selectorCeilingMicros });
+  return fitsWire(result) ? result : null;
+}
+function receipt(value: unknown): GeneralImageImageVariantReceipt | null {
+  const v = readExactDataRecord(value, { required: ['taskId', 'intentEpoch', 'batchId', 'variantId', 'ordinal', 'reservedMicros', 'retainedMicros', 'dispatch', 'dispatchedAt', 'settledAt'] });
+  if (!v || !id(v.taskId) || !count(v.intentEpoch) || !id(v.batchId) || !id(v.variantId) || !count(v.ordinal, 2) || !ceiling(v.reservedMicros) || !count(v.retainedMicros, v.reservedMicros)
+    || v.dispatch !== 'sent' && v.dispatch !== 'notSent' && v.dispatch !== 'unknown' || !count(v.settledAt)
+    || v.dispatchedAt !== null && (!count(v.dispatchedAt) || v.dispatchedAt > v.settledAt)
+    || v.dispatch === 'sent' && v.dispatchedAt === null || v.dispatch === 'notSent' && (v.dispatchedAt !== null || v.retainedMicros !== 0)
+    || v.dispatch !== 'notSent' && v.retainedMicros !== v.reservedMicros) return null;
+  return Object.freeze({ taskId: v.taskId, intentEpoch: v.intentEpoch, batchId: v.batchId, variantId: v.variantId, ordinal: v.ordinal, reservedMicros: v.reservedMicros, retainedMicros: v.retainedMicros, dispatch: v.dispatch, dispatchedAt: v.dispatchedAt as number | null, settledAt: v.settledAt });
+}
+function outcome(value: unknown): GeneralImageImageVariantOutcome | null {
+  const success = readExactDataRecord(value, { required: ['kind', 'receipt', 'result'] });
+  if (success?.kind === 'candidate') {
+    const paid = receipt(success.receipt); const result = parseGeneralImageServiceResult(success.result); const proof = result?.workingOutput;
+    return paid && paid.dispatch === 'sent' && result && !result.method && proof && proof.origin === undefined && proof.taskId === paid.taskId && proof.intentEpoch === paid.intentEpoch && result.chargedMicros <= paid.reservedMicros
+      ? Object.freeze({ kind: 'candidate', receipt: paid, result: Object.freeze({ ...result, pixels: Object.freeze(result.pixels), measurements: Object.freeze(result.measurements), workingOutput: Object.freeze(proof) }) }) : null;
+  }
+  const failed = readExactDataRecord(value, { required: ['kind', 'receipt', 'failure'] });
+  const paid = failed ? receipt(failed.receipt) : null; const failure = failed ? parseGeneralImageImageServiceFailure(failed.failure) : null;
+  return failed?.kind === 'failed' && paid && failure && paid.dispatch === failure.dispatch ? Object.freeze({ kind: 'failed', receipt: paid, failure: Object.freeze(failure) }) : null;
+}
+export function parseGeneralImageImageVariantsResult(value: unknown): GeneralImageImageVariantsResult | null {
+  const v = readExactDataRecord(value, { required: ['version', 'taskId', 'intentEpoch', 'requestId', 'batchId', 'selection', 'outcomes', 'reviewHolds', 'selectorHoldMicros'] });
+  const raw = v ? readDenseDataArray(v.outcomes, 3) : null; const outcomes = raw?.map(outcome);
+  const rawHolds = v ? readDenseDataArray(v.reviewHolds, 3) : null;
+  const holds = rawHolds?.map(raw => {
+    const h = readExactDataRecord(raw, { required: ['variantId', 'outputId', 'candidatePixelDigest', 'ceilingMicros'] });
+    return h && id(h.variantId) && id(h.outputId) && hash(h.candidatePixelDigest) && ceiling(h.ceilingMicros) ? Object.freeze({ variantId: h.variantId, outputId: h.outputId, candidatePixelDigest: h.candidatePixelDigest, ceilingMicros: h.ceilingMicros }) : null;
+  });
+  if (!v || v.version !== SCHEMA || !id(v.taskId) || !count(v.intentEpoch) || !id(v.requestId) || !id(v.batchId) || v.selection !== SELECTION || !outcomes || outcomes.length < 2
+    || !outcomes.every((entry): entry is GeneralImageImageVariantOutcome => entry !== null) || !holds || holds.some(h => !h) || !ceiling(v.selectorHoldMicros)) return null;
+  if (new Set(outcomes.map(o => o.receipt.variantId)).size !== outcomes.length || new Set(outcomes.map(o => o.receipt.ordinal)).size !== outcomes.length
+    || outcomes.some(o => o.receipt.taskId !== v.taskId || o.receipt.intentEpoch !== v.intentEpoch || o.receipt.batchId !== v.batchId || o.receipt.ordinal >= outcomes.length)) return null;
+  const successes = outcomes.filter((o): o is Extract<GeneralImageImageVariantOutcome, { kind: 'candidate' }> => o.kind === 'candidate');
+  const common = successes[0]?.result.workingOutput;
+  if (common && successes.some(o => { const proof = o.result.workingOutput; return !proof || proof.width !== common.width || proof.height !== common.height || proof.sourceSha256 !== common.sourceSha256 || proof.protectionMaskSha256 !== common.protectionMaskSha256 || proof.scopeDigest !== common.scopeDigest || proof.serviceContextDigest !== common.serviceContextDigest || proof.effectiveMaskSha256 !== common.effectiveMaskSha256; })) return null;
+  if (holds.length !== successes.length || new Set(holds.map(h => h?.variantId)).size !== holds.length || new Set(successes.map(o => o.result.workingOutput?.outputId)).size !== successes.length
+    || holds.some(h => !h || !successes.some(o => o.receipt.variantId === h.variantId && o.result.workingOutput?.outputId === h.outputId && o.result.workingOutput?.candidatePixelDigest === h.candidatePixelDigest))) return null;
+  const result = Object.freeze({ version: SCHEMA, taskId: v.taskId, intentEpoch: v.intentEpoch, requestId: v.requestId, batchId: v.batchId, selection: SELECTION, outcomes: Object.freeze(outcomes), reviewHolds: Object.freeze(holds as NonNullable<typeof holds[number]>[]), selectorHoldMicros: v.selectorHoldMicros });
+  return fitsWire(result) ? result : null;
+}
+export function parseGeneralImageImageVariantsSelectRequest(value: unknown): GeneralImageImageVariantsSelectRequest | null {
+  const v = readExactDataRecord(value, { required: ['version', 'taskId', 'intentEpoch', 'batchId', 'candidates'] });
+  const raw = v ? readDenseDataArray(v.candidates, 3) : null;
+  const candidates = raw?.map(raw => { const c = readExactDataRecord(raw, { required: ['variantId', 'pixels'] }); const pixels = c ? parseGeneralImagePixels(c.pixels) : null; return c && id(c.variantId) && pixels ? Object.freeze({ variantId: c.variantId, pixels: Object.freeze(pixels) }) : null; });
+  if (!v || v.version !== SCHEMA || !id(v.taskId) || !count(v.intentEpoch) || !id(v.batchId) || !candidates || candidates.some(c => !c) || new Set(candidates.map(c => c?.variantId)).size !== candidates.length) return null;
+  const result = Object.freeze({ version: SCHEMA, taskId: v.taskId, intentEpoch: v.intentEpoch, batchId: v.batchId, candidates: Object.freeze(candidates as NonNullable<typeof candidates[number]>[]) });
+  return fitsWire(result) ? result : null;
+}
+export function parseGeneralImageImageVariantsSelectResult(value: unknown): GeneralImageImageVariantsSelectResult | null {
+  const v = readExactDataRecord(value, { required: ['version', 'taskId', 'intentEpoch', 'batchId', 'outcome', 'selectedVariantId', 'receipt'] });
+  const paid = v?.receipt === null ? null : parseGeneralImageModelReceipt(v?.receipt);
+  if (!v || v.version !== SCHEMA || !id(v.taskId) || !count(v.intentEpoch) || !id(v.batchId) || typeof v.outcome !== 'string' || !['selected', 'single-eligible', 'none-eligible', 'declined', 'invalid-choice', 'uncertain'].includes(v.outcome)
+    || v.receipt !== null && (!paid || paid.taskId !== v.taskId || paid.intentEpoch !== v.intentEpoch || paid.route !== 'expert-critic')) return null;
+  const selected = v.outcome === 'selected' || v.outcome === 'single-eligible';
+  if (selected ? !id(v.selectedVariantId) : v.selectedVariantId !== null) return null;
+  if (v.outcome === 'single-eligible' || v.outcome === 'none-eligible') { if (paid !== null) return null; }
+  else if (v.outcome !== 'uncertain' && paid === null) return null;
+  return Object.freeze({ version: SCHEMA, taskId: v.taskId, intentEpoch: v.intentEpoch, batchId: v.batchId, outcome: v.outcome as GeneralImageImageVariantsSelectResult['outcome'], selectedVariantId: v.selectedVariantId as string | null, receipt: paid ? Object.freeze({ ...paid, usage: paid.usage ? Object.freeze(paid.usage) : null }) : null });
+}
+export function parseGeneralImageImageVariantsFinishRequest(value: unknown): GeneralImageImageVariantsFinishRequest | null {
+  const v = readExactDataRecord(value, { required: ['version', 'taskId', 'intentEpoch', 'batchId'] });
+  return v?.version === SCHEMA && id(v.taskId) && count(v.intentEpoch) && id(v.batchId) ? Object.freeze({ version: SCHEMA, taskId: v.taskId, intentEpoch: v.intentEpoch, batchId: v.batchId }) : null;
+}
+export function parseGeneralImageImageVariantsFinishResult(value: unknown): GeneralImageImageVariantsFinishResult | null {
+  const v = readExactDataRecord(value, { required: ['version', 'taskId', 'intentEpoch', 'batchId', 'finished'] });
+  const binding = v ? parseGeneralImageImageVariantsFinishRequest({ version: v.version, taskId: v.taskId, intentEpoch: v.intentEpoch, batchId: v.batchId }) : null;
+  return binding && v?.finished === true ? Object.freeze({ ...binding, finished: true }) : null;
+}
+function selectionPreview(value: unknown, role: 'source' | 'candidate'): GeneralImagePreview | null {
+  const v = readExactDataRecord(value, { required: ['assetId', 'role', 'dataUrl', 'width', 'height'] });
+  return v && id(v.assetId) && v.role === role && count(v.width, 512) && v.width > 0 && count(v.height, 512) && v.height > 0
+    && typeof v.dataUrl === 'string' && v.dataUrl.length <= 1_500_000 && /^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/.test(v.dataUrl)
+    ? Object.freeze({ assetId: v.assetId, role, dataUrl: v.dataUrl, width: v.width, height: v.height }) : null;
+}
+function selectionCoverage(value: unknown): GeneralImageQualityCoverage | null {
+  const v = readExactDataRecord(value, { required: ['individualFullView', 'nativeDetail', 'wholeNativeView', 'nativeDetailRects', 'sheetTriage', 'detailUnavailable'] });
+  const raw = v ? readDenseDataArray(v.nativeDetailRects, 17) : null;
+  const rects = raw?.map(raw => {
+    const r = readExactDataRecord(raw, { required: ['x', 'y', 'width', 'height'] });
+    return r && count(r.x, GENERAL_IMAGE_LIMITS.maxPixels) && count(r.y, GENERAL_IMAGE_LIMITS.maxPixels) && count(r.width, GENERAL_IMAGE_LIMITS.maxPixels) && r.width > 0 && count(r.height, GENERAL_IMAGE_LIMITS.maxPixels) && r.height > 0
+      ? Object.freeze({ x: r.x, y: r.y, width: r.width, height: r.height }) : null;
+  });
+  if (!v || typeof v.individualFullView !== 'boolean' || typeof v.nativeDetail !== 'boolean' || typeof v.wholeNativeView !== 'boolean' || typeof v.sheetTriage !== 'boolean' || typeof v.detailUnavailable !== 'boolean' || !rects || rects.some(r => !r) || v.nativeDetail !== (rects.length > 0)) return null;
+  return Object.freeze({ individualFullView: v.individualFullView, nativeDetail: v.nativeDetail, wholeNativeView: v.wholeNativeView, nativeDetailRects: Object.freeze(rects as NonNullable<typeof rects[number]>[]), sheetTriage: v.sheetTriage, detailUnavailable: v.detailUnavailable });
+}
+export function parseGeneralImageImageVariantSelectionRequest(value: unknown): GeneralImageImageVariantSelectionRequest | null {
+  const v = readExactDataRecord(value, { required: ['version', 'taskId', 'intentEpoch', 'batchId', 'selectionId', 'requestDigest', 'routingPolicyId', 'goal', 'userDirections', 'requirements', 'source', 'candidates', 'maxModelCostMicros'] });
+  const directions = v ? readDenseDataArray(v.userDirections, GENERAL_IMAGE_LIMITS.maxHistory) : null;
+  const rawRequirements = v ? readDenseDataArray(v.requirements, GENERAL_IMAGE_LIMITS.maxRequirements) : null;
+  const requirements = rawRequirements?.map(raw => { const r = readExactDataRecord(raw, { required: ['id', 'text'] }); return r && id(r.id) && typeof r.text === 'string' && r.text.trim() && r.text.length <= GENERAL_IMAGE_LIMITS.maxRequirementCharacters ? Object.freeze({ id: r.id, text: r.text }) : null; });
+  const source = v ? selectionPreview(v.source, 'source') : null;
+  const rawCandidates = v ? readDenseDataArray(v.candidates, 3) : null;
+  const candidates = rawCandidates?.map(raw => { const c = readExactDataRecord(raw, { required: ['alias', 'preview', 'coverage', 'detailAvailability'] }); const preview = c ? selectionPreview(c.preview, 'candidate') : null; const coverage = c ? selectionCoverage(c.coverage) : null; return c && id(c.alias) && preview && c.alias === preview.assetId && coverage && (c.detailAvailability === 'available' || c.detailAvailability === 'unavailable') && coverage.detailUnavailable === (c.detailAvailability === 'unavailable') ? Object.freeze({ alias: c.alias, preview, coverage, detailAvailability: c.detailAvailability as 'available' | 'unavailable' }) : null; });
+  if (!v || v.version !== SCHEMA || !id(v.taskId) || !count(v.intentEpoch) || !id(v.batchId) || !id(v.selectionId) || !hash(v.requestDigest) || !hash(v.routingPolicyId) || !text(v.goal) || !directions || !directions.every(text) || !requirements || requirements.length < 1 || requirements.some(r => !r)
+    || new Set(requirements.map(r => r?.id)).size !== requirements.length || !source || !candidates || candidates.length < 2 || candidates.some(c => !c) || new Set(candidates.map(c => c?.alias)).size !== candidates.length || candidates.some(c => c?.alias === source.assetId) || !ceiling(v.maxModelCostMicros)) return null;
+  const result = Object.freeze({ version: SCHEMA, taskId: v.taskId, intentEpoch: v.intentEpoch, batchId: v.batchId, selectionId: v.selectionId, requestDigest: v.requestDigest, routingPolicyId: v.routingPolicyId, goal: v.goal, userDirections: Object.freeze(directions as string[]), requirements: Object.freeze(requirements as GeneralImageRequirementInfo[]), source, candidates: Object.freeze(candidates as NonNullable<typeof candidates[number]>[]), maxModelCostMicros: v.maxModelCostMicros });
+  return fitsWire(result) ? result : null;
+}
+export function parseGeneralImageImageVariantSelectionChoice(value: unknown): GeneralImageImageVariantSelectionChoice | null {
+  const v = readExactDataRecord(value, { required: ['selectedAlias', 'explanation'] });
+  return v && (v.selectedAlias === null || id(v.selectedAlias)) && text(v.explanation) ? Object.freeze({ selectedAlias: v.selectedAlias, explanation: v.explanation }) : null;
+}
