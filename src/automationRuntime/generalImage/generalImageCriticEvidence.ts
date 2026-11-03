@@ -75,12 +75,15 @@ export class GeneralImageCriticEvidence {
   }
   retain(binding: EvidenceBinding, captures: readonly GeneralImagePreview[], focusOnly = false): readonly GeneralImagePreview[] | null {
     const retained = [...this.read(binding)];
+    const previousCount = retained.length;
     for (const capture of captures) {
       if (!capture.crop) return null;
       if (!retained.some(previous => cropKey(previous) === cropKey(capture))) retained.push(Object.freeze({ ...capture, crop: Object.freeze({ ...capture.crop }) }));
     }
     if (retained.length > GENERAL_IMAGE_LIMITS.maxInspections * GENERAL_IMAGE_LIMITS.maxInspectionViews || binding.parentOutputId !== undefined && candidateCropCount(retained, binding.candidateId) > GENERAL_IMAGE_LIMITS.maxInspections) return null;
-    this.crops = Object.freeze(retained); this.focused ||= focusOnly; return this.crops;
+    this.crops = Object.freeze(retained);
+    if (retained.length > previousCount) this.corrected = false;
+    this.focused ||= focusOnly; return this.crops;
   }
 }
 /** Each distinct child detail adds a parent view to the existing bounded canonical review context. */
