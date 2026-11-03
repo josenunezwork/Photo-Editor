@@ -310,7 +310,8 @@ export function createGeneralImageTaskController(
   let modelReserved = 0;
   let taskModelReserved = 0;
   let repairModelCalls = 0;
-  let routingReason: GeneralImageRoutingReason = 'routine';
+  // Localization recovery may clear only its own escalation, never a candidate repair.
+  let routingReason: GeneralImageRoutingReason | 'localization-no-progress' = 'routine';
   let pairedRoutingFingerprint: string | null = null;
   let modelReceiptInvalid = false;
   let assignmentTasks = 0;
@@ -814,7 +815,7 @@ export function createGeneralImageTaskController(
     const ordinaryFeedback = qualityFeedback ? [directionFeedback, ...parts.filter(part => part !== directionFeedback)].filter(Boolean).join('\n') : parts.join('\n');
     const boundedFeedback = qualityFeedback ? `${ordinaryFeedback.slice(0, MAX_MODEL_FEEDBACK_CHARACTERS - qualityFeedback.length - 1)}\n${qualityFeedback}` : ordinaryFeedback.slice(0, MAX_MODEL_FEEDBACK_CHARACTERS);
     return {
-      version: GENERAL_IMAGE_PROTOCOL, taskId: view.taskId!, intentEpoch: revision, role: 'planner', routingPolicyId: status!.modelRouting.policyId, routing: routingReason === 'routine' ? { route: 'routine', reason: 'routine' } : { route: 'repair', reason: routingReason }, maxModelCostMicros: input.maxModelCostMicros, planAllowed: !planAdmitted, ...(planRequired && !planAdmitted ? { planRequired: true } : {}), goal: view.goal,
+      version: GENERAL_IMAGE_PROTOCOL, taskId: view.taskId!, intentEpoch: revision, role: 'planner', routingPolicyId: status!.modelRouting.policyId, routing: routingReason === 'routine' ? { route: 'routine', reason: 'routine' } : { route: 'repair', reason: routingReason === 'localization-no-progress' ? 'no-progress' : routingReason }, maxModelCostMicros: input.maxModelCostMicros, planAllowed: !planAdmitted, ...(planRequired && !planAdmitted ? { planRequired: true } : {}), goal: view.goal,
       assets: input.assets.map(({ id, name, role, width, height }) => ({ id, name, role, width, height })), journal: [], previews: Object.freeze([...shared, ...(currentPreview ? [currentPreview] : []), ...(parentPreview ? [parentPreview] : []), ...crops]), feedback: boundedFeedback, previousProgram: lastProgram.length > 0 ? lastProgram : null, remainingExperiments: GENERAL_IMAGE_LIMITS.maxExperiments - view.experiments,
       ...(current ? { currentRegionInput: status!.currentRegionInput } : {}),
       ...(workingAvailable() ? { workingInput: status!.workingInput } : {}),
@@ -1208,13 +1209,12 @@ export function createGeneralImageTaskController(
     let queuedAction: Readonly<{ proposal: Extract<GeneralImageProposal, { kind: 'region' | 'method-load' }>; revision: number }> | null = null;
     let routineTriageStreak = 0;
     let localizationFailures = 0;
-    let localizationEscalated = false;
     let streakRevision = view.intentRevision;
     while (live(runEpoch)) {
       continuationReviews.discardPending();
       if (pendingMethod) { methods.finish(pendingMethod.invocationId, 'failed-here'); pendingMethod = null; syncMethods(); }
       if (!(await suspendAt(runEpoch, 'before-planner', 'planning'))) return;
-      if (view.intentRevision !== streakRevision) { streakRevision = view.intentRevision; routineTriageStreak = 0; localizationFailures = 0; localizationEscalated = false; }
+      if (view.intentRevision !== streakRevision) { streakRevision = view.intentRevision; routineTriageStreak = 0; localizationFailures = 0; }
       const requestRevision = view.intentRevision;
       set({ phase: 'planning', question: null });
       const direction = pendingDirection === null ? null : { revision: pendingDirection.revision, role: 'planner' as const };
@@ -1442,7 +1442,7 @@ export function createGeneralImageTaskController(
             && (proposal.operation.kind !== 'derive' || (result.outcome.kind === 'derived' && result.outcome.matchedCount === 1 && result.outcome.returnedCount === 1 && !result.outcome.hasMore));
           if (validOutcome && result.regions.length === 0) {
             localizationFailures += 1;
-            if (localizationFailures >= 2) { routingReason = 'no-progress'; localizationEscalated = true; }
+            if (localizationFailures >= 2 && routingReason === 'routine') routingReason = 'localization-no-progress';
             journal('experiment', outcomeSummary, undefined, undefined, 'observation');
             setNote(outcomeSummary, 'result', requestRevision);
             feedback = input!.sharePreviews ? outcomeSummary : 'No usable local object region was retained. Choose another admitted action, ask a question, or finish.';
@@ -1467,7 +1467,7 @@ export function createGeneralImageTaskController(
           for (const region of admittedRegions) stored.set(region.id, region);
           const retainedAlphaBytes = [...stored.values()].reduce((total, region) => total + region.width * region.height, 0);
           if (!validRegions || stored.size > GENERAL_IMAGE_REGION_LIMITS.maxRegions || rendered.length !== Math.min(result.regions.length, GENERAL_IMAGE_REGION_LIMITS.maxOverlayPreviews) || retainedAlphaBytes > GENERAL_IMAGE_REGION_LIMITS.maxAlphaBytes || admittedRegions.some(region => region.taskId !== view.taskId || region.intentEpoch !== requestRevision || region.sourceAssetId !== regionSource.id || region.width !== source.width || region.height !== source.height || regionMaskAsset(region) === null || (proposal.operation.kind === 'refine' && !region.parentIds.includes(proposal.operation.regionId)))) {
-            localizationFailures += 1; if (localizationFailures >= 2) { routingReason = 'no-progress'; localizationEscalated = true; }
+            localizationFailures += 1; if (localizationFailures >= 2 && routingReason === 'routine') routingReason = 'localization-no-progress';
             feedback = 'The segmentation result did not bind to this task source.';
             continue;
           }
@@ -1477,8 +1477,7 @@ export function createGeneralImageTaskController(
             continue;
           }
           localizationFailures = 0; routineTriageStreak = 0;
-          if (localizationEscalated && routingReason === 'no-progress') routingReason = 'routine';
-          localizationEscalated = false;
+          if (routingReason === 'localization-no-progress') routingReason = 'routine';
           regionPreviews = preparedPreviews;
           regionState = addGeneralImageTaskRegions(regionState, admittedRegions, current?.input);
           set({ regions: regionState.references, regionCapabilities: status?.regionCapabilities ?? [], regionPreviews, activeRequirementIds: [] });
@@ -1487,7 +1486,7 @@ export function createGeneralImageTaskController(
           feedback = input!.sharePreviews ? outcomeSummary : '';
           continue;
         } catch {
-          if (live(runEpoch)) { if (requestRevision === view.intentRevision) { localizationFailures += 1; if (localizationFailures >= 2) { routingReason = 'no-progress'; localizationEscalated = true; } } set({ activeRequirementIds: [] }); feedback = 'Object segmentation was unavailable; use an admitted local method, ask a question, or finish.'; continue; }
+          if (live(runEpoch)) { if (requestRevision === view.intentRevision) { localizationFailures += 1; if (localizationFailures >= 2 && routingReason === 'routine') routingReason = 'localization-no-progress'; } set({ activeRequirementIds: [] }); feedback = 'Object segmentation was unavailable; use an admitted local method, ask a question, or finish.'; continue; }
           return;
         } finally { endRequest(active); }
       }
