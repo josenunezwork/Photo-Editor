@@ -327,7 +327,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
     return await registry.useContext(grant.workingContext) && liveGrant(taskId) === grant && grant.working === registry ? registry : null;
   };
   const region = async (request: NonNullable<ReturnType<typeof parseGeneralImageRegionRequest>>, grant: TaskGrant, signal: AbortSignal, strictCensus = false, capacity?: GeneralImageTaskRegionCapacityReservation, maxNativeInstances = 4, reservedOperation = false): Promise<GeneralImageRegionResult | null> => {
-    if (signal.aborted || grant.revoked || grant.regionCalls + (reservedOperation ? 0 : grant.reservedRegionCalls) >= 8) return null;
+    if (grant.intermediateAdmission&&request.currentRegionInput || signal.aborted || grant.revoked || grant.regionCalls + (reservedOperation ? 0 : grant.reservedRegionCalls) >= 8) return null;
     const registry = taskRegions(grant, request.taskId, request.assets);
     if (!registry || !advanceIntent(grant, request.intentEpoch)) return null;
     if(request.currentRegionInput&&!await options.runner.available())return null;

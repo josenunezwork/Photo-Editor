@@ -206,7 +206,7 @@ export class IntermediateArtifactTaskHost {
       remainingConsumptions: stage === 'available' || stage === 'ready' || stage === 'reviewing' || stage === 'usable' ? 1 : 0, detail: `Private intermediate ${stage}.` };
   }
   #resultBinding() { return { version: TASK_SCHEMA, taskId: this.#options.taskId, intentEpoch: this.#options.intentEpoch, state: this.summary(), accounting: this.accounting() }; }
-  async #run<T>(signal: AbortSignal, action: () => Promise<T>): Promise<T> {
+  async #run<T>(kind:'image'|'review'|'compose', signal: AbortSignal, action: () => Promise<T>): Promise<T> {
     const abort = (): void => { void this.retire().catch(error => this.#options.quarantine(error)); };
     signal.addEventListener('abort', abort, { once: true });
     try {
@@ -216,7 +216,10 @@ export class IntermediateArtifactTaskHost {
       let scratch:Awaited<ReturnType<IntermediateResourceBudget['acquireStage']>>|null=null;
       let result!:T,completed=false;
       try {
-        scratch=await this.#options.resourceBudget.acquireStage(this.#resourceReservation,{rasterBytes:this.#options.source.width*this.#options.source.height*4*16,encodedBytes:128*1024*1024},this.#controller.signal);
+        const rasterBytes=this.#options.source.width*this.#options.source.height*4;
+        // Logical copy allowances keep bounded image responses separate from source-scaled local stages.
+        const encodedBytes=kind==='image'?128*1024*1024:kind==='review'?16*1024*1024+12*rasterBytes:32*1024*1024+24*rasterBytes;
+        scratch=await this.#options.resourceBudget.acquireStage(this.#resourceReservation,{rasterBytes:16*rasterBytes,encodedBytes},this.#controller.signal);
         if(signal.aborted||!this.#current())throw unavailable();
         result=await action();
         if(signal.aborted||!this.#current())throw unavailable();
@@ -231,7 +234,7 @@ export class IntermediateArtifactTaskHost {
     finally { signal.removeEventListener('abort', abort); }
   }
   generate(prompt: string, synthesis: Uint8Array, signal: AbortSignal): Promise<GeneralImageIntermediateGenerateResult> {
-    return this.#run(signal, async () => {
+    return this.#run('image',signal, async () => {
       const rgba = new Uint8Array(synthesis.length * 4); for (let i = 0; i < synthesis.length; i++) rgba[i * 4 + 3] = synthesis[i]!;
       try {
         const generated = await this.#executor.generate({ prompt, synthesisMask: { width: this.#options.source.width, height: this.#options.source.height, rgba } });
@@ -244,7 +247,7 @@ export class IntermediateArtifactTaskHost {
     });
   }
   review(request: GeneralImageIntermediateReviewRequest, signal: AbortSignal): Promise<GeneralImageIntermediateReviewResult> {
-    return this.#run(signal, async () => {
+    return this.#run('review',signal, async () => {
       if (this.#reviewUsed || request.artifactId !== this.#artifact?.artifactId) throw unavailable();
       this.#reviewUsed = true; this.#program = request.program;
       const reviewed = await this.#executor.review(request.artifactId, { intendedUse: request.intendedUse, requirements: request.requirements, programDigest: digestIntermediateProgram(request.program) });
@@ -258,7 +261,7 @@ export class IntermediateArtifactTaskHost {
     });
   }
   compose(artifactId: string, useId: string, signal: AbortSignal, adopt?: (token: CompositeFinalAdoption, signal: AbortSignal, reservation: IntermediateRetainedFinalReservation) => Promise<GeneralImageWorkingOutputProof | null>): Promise<GeneralImageIntermediateComposeResult> {
-    return this.#run(signal, async () => {
+    return this.#run('compose',signal, async () => {
       if (artifactId !== this.#artifact?.artifactId || useId !== this.#useId || !this.#consumption || !this.#program) throw unavailable();
       const consumption = this.#consumption, program = this.#program; this.#consumption = null; this.#program = null;
       const final = await this.#executor.compose(consumption, program);
