@@ -8,6 +8,7 @@ declare const revisionRequestBrand: unique symbol;
 export interface CollectionRevisionSourceRequest { readonly [revisionRequestBrand]: true }
 export interface CollectionRevisionSourceContext {
   readonly projectId: string; readonly collectionId: string; readonly memberId: string;
+  readonly edition: CollectionEdition;
   readonly editionId: string; readonly editionRevision: number; readonly editionDigest: string;
   readonly artifact: CollectionArtifactIdentity;
   readonly goal: string;
@@ -21,24 +22,14 @@ export interface CollectionRevisionSourceLease {
   /** Drops held bytes while preserving selection validation for the opened task. */
   release(): void;
 }
-export interface CollectionRevisionByteLease {
-  readonly pngBlob: Blob;
-  isCurrent(): boolean;
-  validateCurrent(): Promise<boolean>;
-  release(): void;
-}
-export interface CollectionRevisionSourceControl { readonly signal?: AbortSignal; readonly isCurrent: () => boolean }
-/** A byte provider grants no identity or publication authority; acquisition verifies every byte. */
-export type CollectionRevisionByteResolver = (input: Readonly<{
-  edition: CollectionEdition; memberId: string; artifact: CollectionArtifactIdentity;
-}> & CollectionRevisionSourceControl) => Promise<CollectionRevisionByteLease | null>;
-export interface CollectionRevisionSourceInput extends CollectionRevisionSourceControl {
-  readonly store: Pick<GeneralImageCollectionStorePort, 'read' | 'readPage'>;
-  readonly editions: Pick<CollectionEditionStore, 'read' | 'isCurrent'>;
-  readonly edition: CollectionEdition; readonly memberId: string;
-  readonly artifact?: CollectionArtifactIdentity;
-  readonly resolveBytes?: CollectionRevisionByteResolver;
+export interface CollectionRevisionSourceInput {
+  readonly collectionStore: Pick<GeneralImageCollectionStorePort, 'read' | 'readPage' | 'readResult' | 'isResultCurrent' | 'readDestination'>;
+  readonly editionStore: Pick<CollectionEditionStore, 'isCurrent' | 'readWrites' | 'readDestination'>;
+  readonly edition: CollectionEdition;
+  readonly memberId: string;
   readonly reattached?: File;
+  readonly signal: AbortSignal;
+  readonly isCurrent: () => boolean;
 }
 export type IssueCollectionRevisionSourceResult =
   | Readonly<{ status: 'ready'; request: CollectionRevisionSourceRequest }>
