@@ -1381,3 +1381,8 @@ or builds ran; that snapshot preceded completion of the eight-folder delivery.
 ### Method feedback and recovery source followup
 
 `e5148a986574a2321bec590859cb863b6aca03e4` preserves newly created method trial feedback, narrows metadata relevance matching and separates recovery limits from review/method completion. Source review does not qualify the earlier partial method attempt or demonstrate browser/runtime improvement. Mask coverage and cohort retirement remain separate work.
+
+
+### Mask coverage and inspection source followup
+
+`025c74d6ac46eaeefeb2279091a8e59fc43ac49a` binds advisory mask occupancy/topology to live regions and exact output review, aligns original-map inspection admission, retains cohort task tombstones after restart and clarifies progress counts. See the [wave record](.codex/gia-parallel-task-repairs.md#advisory-mask-coverage-and-inspection-accounting). No support expansion or measured runtime, quality, Stop-latency or savings improvement is established; the earlier method attempt remains partial and unqualified.
