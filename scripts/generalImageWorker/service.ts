@@ -1,5 +1,5 @@
 import { GENERAL_IMAGE_COMPOSITE_OUTPUT_SCHEMA } from '@/lib/automation/generalImage/compositeOutputTypes';
-import { IntermediateResourceBudget } from './intermediateResourceBudget';
+import { INTERMEDIATE_RESOURCE_LIMITS, IntermediateResourceBudget } from './intermediateResourceBudget';
 import { IntermediateArtifactTaskHost, type IntermediateTaskBudget } from './intermediateArtifactTaskHost';
 import { ordinaryIntermediateReviewIdentity, type OrdinaryIntermediateReviewBackend } from './intermediateOrdinaryReviewAdapter';
 import { GENERAL_IMAGE_INTERMEDIATE_TASK_SCHEMA, GENERAL_IMAGE_INTERMEDIATE_TASK_REVISION, GENERAL_IMAGE_INTERMEDIATE_TASK_MAX_PIXELS, type GeneralImageIntermediateTaskAdmission, type GeneralImageIntermediateTaskSummary, type GeneralImageIntermediateTaskCapability } from '@/lib/automation/generalImage/intermediateTaskTypes';
@@ -80,7 +80,10 @@ export interface GeneralImageComputeRunner {
 }
 export interface Sam2WorkerRunner { snapshot?():Sam2Status; warmup?(signal:AbortSignal):Promise<void>; status(signal: AbortSignal): Promise<Sam2Status>; segment(request: Sam2Request, signal: AbortSignal): Promise<Sam2Response>; close(): Promise<void> }
 export interface Sam31WorkerRunner { snapshot?():Sam31Status; warmup?(signal:AbortSignal):Promise<void>; status(signal: AbortSignal): Promise<Sam31Status>; segment(request: Sam31Request, signal: AbortSignal): Promise<Sam31Response>; close(): Promise<void> }
-export interface GeneralImageWorkerServiceOptions { readonly backend: GeneralImageWorkerBackend; readonly runner: GeneralImageComputeRunner; readonly sam2?: Sam2WorkerRunner; readonly sam31?: Sam31WorkerRunner; readonly origin?: string; readonly port?: number; readonly token?: string; readonly workerId?: string; readonly cohortJournal?: CohortJournal; readonly collectionJournal?:CollectionJournal }
+export interface GeneralImageWorkerServiceOptions {
+  /** Trusted startup-only scratch allowance; the resource budget validates it and no request can override it. */
+  readonly intermediateStageBytes?: number;
+  readonly backend: GeneralImageWorkerBackend; readonly runner: GeneralImageComputeRunner; readonly sam2?: Sam2WorkerRunner; readonly sam31?: Sam31WorkerRunner; readonly origin?: string; readonly port?: number; readonly token?: string; readonly workerId?: string; readonly cohortJournal?: CohortJournal; readonly collectionJournal?:CollectionJournal }
 export interface GeneralImageWorkerService { readonly pairUri: string; readonly token: string; listen(): Promise<void>; close(): Promise<void> }
 const HOST = '127.0.0.1'; const PORT = 48732; const MAX_TASKS = 128; const MAX_PENDING = 8;
 interface CompositeReviewHold { readonly ceiling: number; readonly intentEpoch: number; outputId: string | null; candidatePixelDigest: string | null }
@@ -193,7 +196,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
   const port = options.port ?? PORT; const origin = options.origin ?? 'http://127.0.0.1:5173'; const token = options.token ?? randomBytes(32).toString('hex');
   if (!/^[a-f0-9]{64}$/.test(token) || !allowedOrigin(origin) || !Number.isInteger(port) || port < 1 || port > 65535) throw new TypeError('Invalid local worker pairing configuration.');
   const grants = new Map<string, TaskGrant>(); const revokedUnknown = new Set<string>(); const ordinaryTaskIds=new Set<string>();
-  const operations = new Set<Operation>(); const scheduler = new GeneralImageServiceScheduler(); const intermediateResources=new IntermediateResourceBudget();
+  const operations = new Set<Operation>(); const scheduler = new GeneralImageServiceScheduler(); const intermediateResources=new IntermediateResourceBudget({...INTERMEDIATE_RESOURCE_LIMITS,stageBytesService:options.intermediateStageBytes??INTERMEDIATE_RESOURCE_LIMITS.stageBytesService});
   let statusControls = 0; let cancelControls = 0; let pending = 0; let closing = false; let fixedPolicy: string | null = null;
   const capacity=new GeneralImageChildCapacity();
   const cohort = options.cohortJournal ? new GeneralImageCohortBroker(options.cohortJournal,capacity,true) : null;
