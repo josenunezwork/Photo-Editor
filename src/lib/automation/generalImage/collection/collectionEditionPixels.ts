@@ -25,7 +25,7 @@ interface PixelRecord { readonly id: string; readonly storageVersion: 1; readonl
   readonly reservedBytes: number; readonly artifact: CollectionArtifactIdentity | null;
 } }
 const reservations = new WeakMap<CollectionEditionPixelReservation, Reservation>();
-const activeReservationIds = new Set<string>();
+const activeReservations = new Map<string, WeakRef<CollectionEditionPixelReservation>>();
 const member = (id: string) => `$edition-pixels:${id}`;
 const metaKey = (f: GeneralImageCollectionFence, id: string) => collectionSourceKey(f.projectId, f.collectionId, member(id));
 const spoolKey = (f: GeneralImageCollectionFence, id: string) => collectionSpoolKey(f.projectId, f.collectionId, member(id));
@@ -37,6 +37,7 @@ function current(view: ImageCollectionTransaction, f: GeneralImageCollectionFenc
     || !readStoredCollectionHeader(view.rows, f.projectId, f.collectionId)) throw new Error('Stale edition pixel lifecycle.');
 }
 function records(view: ImageCollectionTransaction, f: GeneralImageCollectionFence): PixelRecord[] {
+  for (const [id, token] of activeReservations) if (!token.deref() || !view.rows.sources.some(row => isRecord(row) && row.id === id)) activeReservations.delete(id);
   return view.rows.sources.filter(row => isRecord(row) && isRecord(row.data) && row.data.tag === IMAGE_COLLECTION_EDITION_PIXEL_TAG
     && typeof row.id === 'string' && row.id.startsWith(JSON.stringify(['image-collection-source', f.projectId, f.collectionId]).slice(0, -1) + ',')).map(row => {
     const r = readExactDataRecord(row, { required: ['id', 'storageVersion', 'handle', 'data'] });
@@ -105,7 +106,7 @@ export async function reserveCollectionEditionPixels(edition: CollectionEdition,
       reservationId: spec.reservationId, width: spec.width, height: spec.height, reservedBytes: spec.maxBytes, artifact: null } }, null, f, spec.reservationId);
   });
   const token = Object.freeze({ reservationId: spec.reservationId }) as CollectionEditionPixelReservation;
-  activeReservationIds.add(metaKey(f, spec.reservationId));
+  activeReservations.set(metaKey(f, spec.reservationId), new WeakRef(token));
   reservations.set(token, { edition, fence: f, width: spec.width, height: spec.height, bytes: spec.maxBytes }); return token;
 }
 export async function retainCollectionEditionPixels(token: CollectionEditionPixelReservation, value: CollectionArtifactIdentity, png: Blob, stillAuthorized: () => boolean): Promise<void> {
@@ -117,7 +118,7 @@ export async function retainCollectionEditionPixels(token: CollectionEditionPixe
     if (!row || row.data.artifact !== null || row.data.reservedBytes !== bound.bytes || rows.some(r => r.data.artifact?.artifactId === artifact.artifactId)) throw new Error('Edition pixel reservation stale.');
     apply(view, { ...row, data: { ...row.data, reservedBytes: 0, artifact } }, png, bound.fence, token.reservationId);
   });
-  reservations.delete(token); activeReservationIds.delete(metaKey(bound.fence, token.reservationId));
+  reservations.delete(token); activeReservations.delete(metaKey(bound.fence, token.reservationId));
 }
 export async function cancelCollectionEditionPixelReservation(token: CollectionEditionPixelReservation, stillAuthorized: () => boolean): Promise<void> {
   const bound = reservations.get(token); if (!bound) return; check(stillAuthorized);
@@ -125,7 +126,7 @@ export async function cancelCollectionEditionPixelReservation(token: CollectionE
     current(view, bound.fence); check(stillAuthorized); const row = records(view, bound.fence).find(r => r.data.reservationId === token.reservationId);
     if (!row || row.data.artifact !== null) throw new Error('Edition reservation cannot be cancelled.');
     apply(view, null, null, bound.fence, token.reservationId);
-  }); reservations.delete(token); activeReservationIds.delete(metaKey(bound.fence, token.reservationId));
+  }); reservations.delete(token); activeReservations.delete(metaKey(bound.fence, token.reservationId));
 }
 export async function readCollectionEditionPixels(edition: CollectionEdition, value: CollectionArtifactIdentity): Promise<Blob | null> {
   const f = collectionEditionAccessFence(edition), artifact = parseCollectionArtifactIdentity(value);
@@ -171,7 +172,7 @@ export async function listCollectionEditionPixelRecovery(edition: CollectionEdit
         const identity = parseCollectionArtifactIdentity(source.data.value.identity); return !!identity && sameCollectionArtifactIdentity(identity, artifact);
       });
       return Object.freeze({ reservationId: row.data.reservationId, width: row.data.width, height: row.data.height, reservedBytes: row.data.reservedBytes,
-        artifact: artifact ? Object.freeze({ ...artifact }) : null, referenced, recoverable: !artifact && !activeReservationIds.has(metaKey(fence, row.data.reservationId)) });
+        artifact: artifact ? Object.freeze({ ...artifact }) : null, referenced, recoverable: !artifact && !activeReservations.get(metaKey(fence, row.data.reservationId))?.deref() });
     }));
   });
 }
@@ -179,12 +180,13 @@ export async function listCollectionEditionPixelRecovery(edition: CollectionEdit
 export async function recoverCollectionEditionPixelReservation(edition: CollectionEdition, reservationId: string, stillAuthorized: () => boolean): Promise<CollectionEditionPixelReservation> {
   const fence = collectionEditionAccessFence(edition); if (!fence || !collectionId(reservationId)) throw new Error('Invalid edition recovery.');
   check(stillAuthorized);
+  const token = Object.freeze({ reservationId }) as CollectionEditionPixelReservation;
   const bound = await runImageCollectionTransaction(fence.projectId, 'readonly', view => {
     current(view, fence); requireCurrentCollectionEdition(view, edition); check(stillAuthorized);
     const row = records(view, fence).find(row => row.data.reservationId === reservationId);
-    if (!row || row.data.artifact || activeReservationIds.has(metaKey(fence, reservationId))) throw new Error('Edition reservation is not recoverable.');
-    activeReservationIds.add(metaKey(fence, reservationId));
+    if (!row || row.data.artifact || activeReservations.get(metaKey(fence, reservationId))?.deref()) throw new Error('Edition reservation is not recoverable.');
+    activeReservations.set(metaKey(fence, reservationId), new WeakRef(token));
     return { edition, fence, width: row.data.width, height: row.data.height, bytes: row.data.reservedBytes };
   });
-  const token = Object.freeze({ reservationId }) as CollectionEditionPixelReservation; reservations.set(token, bound); return token;
+  reservations.set(token, bound); return token;
 }
