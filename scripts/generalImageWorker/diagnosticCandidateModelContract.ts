@@ -47,9 +47,15 @@ export function diagnosticCandidatePlanning(request: GeneralImageModelRequest) {
       || !sameRect(preview.crop, record.rect) || preview.width !== record.width || preview.height !== record.height) return refuse();
   }
   for (const record of records) {
-    const attached = previews.filter(preview => preview.assetId === record.id || preview.assetId === record.basis.basisId && sameRect(preview.crop, record.rect));
-    if (attached.length && (attached.length !== 2 || !attached.some(preview => preview.role === 'diagnostic-map') || !attached.some(preview => preview.role === 'diagnostic-output')
-      || !request.previews.some(preview => preview.role === 'source' && preview.assetId === source.id && sameRect(preview.crop, record.rect) && preview.width === record.width && preview.height === record.height))) return refuse();
+    const maps = previews.filter(preview => preview.role === 'diagnostic-map' && preview.assetId === record.id);
+    if (!maps.length) continue;
+    const observed = previews.filter(preview => preview.role === 'diagnostic-output' && preview.assetId === record.basis.basisId && sameRect(preview.crop, record.rect));
+    if (maps.length !== 1 || observed.length !== 1
+      || !request.previews.some(preview => preview.role === 'source' && preview.assetId === source.id && sameRect(preview.crop, record.rect) && preview.width === record.width && preview.height === record.height)) return refuse();
+  }
+  for (const preview of previews.filter(entry => entry.role === 'diagnostic-output')) {
+    if (!records.some(record => record.basis.basisId === preview.assetId && sameRect(preview.crop, record.rect)
+      && previews.some(map => map.role === 'diagnostic-map' && map.assetId === record.id))) return refuse();
   }
   const remainingRetained = capability.maxRetained - records.length - originalRecords.length;
   const available = capability.ready && target !== null && Number.isSafeInteger(request.remainingExperiments) && request.remainingExperiments > 0 && remainingRetained > 0;
