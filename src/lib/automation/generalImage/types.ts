@@ -102,6 +102,18 @@ export interface GeneralImageModelReceipt {
 }
 export interface GeneralImageModelTurnResult { readonly proposal: GeneralImageProposal; readonly receipt: GeneralImageModelReceipt; readonly workingAcceptedReview?: GeneralImageWorkingAcceptedReview; readonly workingRepairReview?: GeneralImageRepairReviewReceipt }
 export interface GeneralImageImageServiceDescriptor { readonly provider: string; readonly model: string; readonly maxCostMicrosPerCall: number; readonly executionRevision: string }
+/** Advisory snapshot before the current planner call; review alternatives share one global and financial allowance. */
+export interface GeneralImageModelCallCapacity {
+  readonly remainingGlobalCalls: number;
+  readonly remainingBudgetMicros: number;
+  readonly plannerRoute: 'routine' | 'repair';
+  readonly plannerCeilingMicros: number;
+  readonly remainingPlannerCalls: number;
+  readonly criticCeilingMicros: number;
+  readonly remainingCriticCallsAfterPlanner: number;
+  readonly expertCriticCeilingMicros: number;
+  readonly remainingExpertCriticCallsAfterPlanner: number;
+}
 export interface GeneralImageModelRequest {
   readonly originalReference?: GeneralImageOriginalReferenceCapability;
   readonly originalReferenceEligible?: boolean;
@@ -150,7 +162,9 @@ export interface GeneralImageModelRequest {
   readonly remainingRegionOperations?: number;
   /** Planner-only remaining assignment-created method versions. */
   readonly remainingMethodCreations?: number;
+  /** Legacy planner-route capacity including this request; it is not global or independent-review capacity. */
   readonly remainingModelCalls?: number;
+  readonly modelCallCapacity?: GeneralImageModelCallCapacity;
   /** Local broker-only binding; provider payloads omit this field. */
   readonly collectionBinding?: GeneralImageCollectionExecutionBinding & Readonly<{ candidatePixelDigest: string }>;
   readonly cohortBinding?: Readonly<{ cohortId: string; itemId: string; candidatePixelDigest: string }>;
