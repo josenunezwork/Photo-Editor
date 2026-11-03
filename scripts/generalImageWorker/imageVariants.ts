@@ -158,9 +158,7 @@ export class ImageVariantsBatch {
       const rawReceipt=error instanceof GeneralImageModelTurnError?error.receipt:null;
       const observed=observedGeneralImageModelCost(rawReceipt,{taskId:this.request.taskId,intentEpoch:this.request.intentEpoch,routing:{route:'expert-critic',reason:'generative-review'}},this.policy,this.request.selectorCeilingMicros);
       if(observed>this.request.selectorCeilingMicros){this.budget.modelCost+=observed-this.request.selectorCeilingMicros;this.budget.imageBlocked=true;this.finish();}
-      const receipt = this.#receipt(rawReceipt);
-      if (receipt) this.budget.modelCost -= this.request.selectorCeilingMicros - receipt.reservedMicros;
-      return result('uncertain', null, receipt);
+      return result('uncertain', null, null);
     } finally { release?.(); }
   }
 }
