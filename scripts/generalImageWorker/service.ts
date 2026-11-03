@@ -196,7 +196,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
   const port = options.port ?? PORT; const origin = options.origin ?? 'http://127.0.0.1:5173'; const token = options.token ?? randomBytes(32).toString('hex');
   if (!/^[a-f0-9]{64}$/.test(token) || !allowedOrigin(origin) || !Number.isInteger(port) || port < 1 || port > 65535) throw new TypeError('Invalid local worker pairing configuration.');
   const grants = new Map<string, TaskGrant>(); const revokedUnknown = new Set<string>(); const ordinaryTaskIds=new Set<string>();
-  const operations = new Set<Operation>(); const scheduler = new GeneralImageServiceScheduler(); const intermediateResources=new IntermediateResourceBudget({...INTERMEDIATE_RESOURCE_LIMITS,stageBytesService:options.intermediateStageBytes??INTERMEDIATE_RESOURCE_LIMITS.stageBytesService});
+  const operations = new Set<Operation>(); const scheduler = new GeneralImageServiceScheduler(); const intermediateResources=new IntermediateResourceBudget({...INTERMEDIATE_RESOURCE_LIMITS,stageBytesService:options.intermediateStageBytes===undefined?INTERMEDIATE_RESOURCE_LIMITS.stageBytesService:options.intermediateStageBytes});
   let statusControls = 0; let cancelControls = 0; let pending = 0; let closing = false; let fixedPolicy: string | null = null;
   const capacity=new GeneralImageChildCapacity();
   const cohort = options.cohortJournal ? new GeneralImageCohortBroker(options.cohortJournal,capacity,true) : null;
