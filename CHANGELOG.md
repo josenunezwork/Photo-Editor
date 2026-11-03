@@ -54,6 +54,11 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - The optional agentic build can use a paired local SAM 2.1 worker to preview point- or rectangle-prompted object masks and apply an ordinary selection with Undo. Inference runs on the Mac GPU; the existing offline selection model remains available.
 
 ### Fixed
+- Source-only implementation: image tasks refuse stale working-image retention, late review adoption and invalid parent or region identities; successful localization preserves unrelated repair escalation.
+- Source-only implementation: saved image-method deletion invalidates older writes, malformed learning snapshots cannot clear unrelated data, and visual acceptance without qualification remains unreviewed.
+- Source-only implementation: collection delivery checks the complete result identity, while durable worker journals stop acknowledging changed storage or lease identities and retain uncertain recovery holds.
+- Source-only implementation: local JPEG infrastructure failures preserve known provider dispatch, and task timing remains tied to recorded outcomes.
+- Source-only implementation: recovery guidance follows actual pause, continuation and retained-result controls, including inspection after Stop, without asking users to restate an unchanged request.
 - Insufficient-evidence reviews retain the critic's actual explanation instead of incorrectly saying that individual image evidence was missing.
 - Image critics retain bounded detail inspections for the current candidate instead of losing earlier comparisons; a single source or candidate crop uses its available second slot for the matching counterpart.
 - Localized review schemas offer only supported comparison views, while preserving empty findings for contexts without matching detail pairs.
@@ -85,6 +90,8 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - PSD import and export preserve bottom-to-top sibling order, including nested groups and clipped layers, so an opaque fill stays beneath the artwork it supports.
 
 ### Changed
+- Source-only implementation: planners and critics receive source-grounded visual guidance, and verified working-input reviews may include advisory permission-boundary cues. Qualified Python helper descriptions clarify optional composition handoffs without adding authority.
+- Source-only implementation: contact sheets use area-weighted linear-light downsampling and immutable layout geometry; resulting readability and processing cost remain unmeasured.
 - Unqualified implementation: image critics compare apparent defects with source context and tie severity to demonstrated visual impact. Planners inspect a claimed defect before committing a repair; general critic accuracy remains unproven.
 - New ordinary image tasks allow eight read-only inspection requests, and expert reviews share the existing total-call and cost limits. Per-request and retained-evidence bounds remain unchanged; inspection availability reserves capacity for a verdict and an available response correction.
 - The default repair-model allowance shares the existing 24-call task ceiling. Explicit tighter limits, total cost allowances and Stop remain enforced.

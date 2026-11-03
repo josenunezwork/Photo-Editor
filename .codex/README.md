@@ -75,6 +75,7 @@ organize related records and do not determine implementation status.
 | [`gia-gemini-continuation.md`](gia-gemini-continuation.md) | Correct-key Gemini trials, cumulative accounting and evidence-driven planner fixes |
 | [`gia-mask-coverage-availability.md`](gia-mask-coverage-availability.md) | Coverage-aware mask guidance and truthful image-service availability |
 | [`gia-implementation-8h.md`](gia-implementation-8h.md) | Parallel implementation packages and deferred combined qualification |
+| [`gia-parallel-task-repairs.md`](gia-parallel-task-repairs.md) | Source-reviewed task lifecycle, method storage, collection identity and bounded critic evidence repairs |
 | [`gia-representative-selection.md`](gia-representative-selection.md) | Closed contact-sheet selection of a representative under one existing set grant and allowance |
 | [`gia-collections.md`](gia-collections.md) | Streaming collection membership, durable shared allowance, bounded staging and explicit browser delivery |
 | [`gia-sam-support-reuse.md`](gia-sam-support-reuse.md) | Bounded same-task SAM support reuse with fresh execution receipts and unchanged logical allowances |

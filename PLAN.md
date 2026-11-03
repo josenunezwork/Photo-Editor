@@ -1157,3 +1157,30 @@ The recovered photo differs from the historical input, so this is new evidence,
 not restoration of the old PSDs. [Receipt and artifacts](</Users/josenunez/Projects/Photo Editor Research/20261102-recovery/psd/editable-receipt.json>)
 remain persistent. No autonomous editor, History, Photoshop desktop or broad
 typography claim follows. Automated qualification remains deferred.
+
+### General Image Task reliability wave (source-only implementation)
+
+Frozen executable `204592149bab671fc1cd38cf08599852c2e235eb` integrates 21
+source-reviewed commits across 28 source files. The combined review at `85953ada2`
+and separately cleared measurement-limit guidance cover this final scope.
+
+The [indexed implementation record](.codex/gia-parallel-task-repairs.md) covers
+concrete repairs from `33bc74b14`: stale working-image and parent lifetimes; region
+identity and permission bounds; independent repair escalation; durable journals;
+method retrieval, learning and deletion; collection result identity; contact-sheet
+sampling; and truthful recovery/failure/timing reports. Storage deletion includes
+its UI fence refresh, and recovery includes retained-result inspection after Stop.
+Verified worker-retained critic requests can now receive bounded permission-boundary inspection cues. The cues
+remain advisory and do not establish object contours, defects or wider permission.
+
+The [persistent wave manifest](</Users/josenunez/Projects/Photo Editor Research/20261102-recovery/parallel-wave/integration/manifest.json>)
+and per-lane reports record exact source ownership, commits and review state. This
+wave has source-only verification under the owner's no-tests instruction: no
+typecheck, lint, build, unit/browser suite or runtime-quality qualification. The
+separate actual hair API run remains frozen on executable `2c1d89c9a`; its results
+cannot validate these later changes. Its independent native visual review reports
+partial background-exchange success with attenuated fine hair, not full acceptance.
+Keep fresh execution, visual review and publication receipts separate from
+implementation completion. Source-inspected stale fixture assumptions remain
+listed in the spec; no failing test run was observed. Browser bundle size and
+new diagnostic/thumbnail runtime costs remain unmeasured.
