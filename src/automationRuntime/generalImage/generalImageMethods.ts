@@ -153,7 +153,7 @@ export class GeneralImageMethods {
   }
 
   plannerLearning() {
-    return projectGeneralImageMethodLearning(this.entries.filter(entry => entry.selected && !entry.retired && this.admitted(entry.version)).map(entry => ({ methodId: entry.version.methodId, contentDigest: entry.version.contentDigest, observations: entry.learning })));
+    return projectGeneralImageMethodLearning(this.entries.filter(entry => !entry.retired && this.admitted(entry.version)).map(entry => ({ methodId: entry.version.methodId, contentDigest: entry.version.contentDigest, observations: entry.learning })));
   }
 
   private observe(entry: Entry, trial: GeneralImageMethodTrial, reason: GeneralImageMethodLearningObservation['reason'], reviewBasis: GeneralImageMethodLearningObservation['reviewBasis'], summary: string | null): void {
