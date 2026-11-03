@@ -3,7 +3,7 @@ import { sha256Bytes } from '@/lib/automation/core/digest';
 import { decodeGeneralImagePixels } from './pixels';
 import { parseGeneralImageAsset, parseGeneralImageExperimentDiagnostic, parseGeneralImageProgramReport } from './protocol';
 import { GENERAL_IMAGE_LIMITS, type GeneralImageInspectionRect, type GeneralImagePixels } from './types';
-import { GENERAL_IMAGE_DIAGNOSTIC_RASTER_SCHEMA as SCHEMA, GENERAL_IMAGE_DIAGNOSTIC_RASTER_LIMITS as LIMITS, GENERAL_IMAGE_DIAGNOSTIC_RASTER_DIGEST_DOMAIN, type GeneralImageDiagnosticRasterCapability, type GeneralImageDiagnosticRasterProposal, type GeneralImageDiagnosticRasterRequest, type GeneralImageDiagnosticRasterDescriptor, type GeneralImageDiagnosticRasterRecord, type GeneralImageDiagnosticRasterResult } from './diagnosticRasterTypes';
+import { GENERAL_IMAGE_DIAGNOSTIC_RASTER_SCHEMA as SCHEMA, GENERAL_IMAGE_DIAGNOSTIC_RASTER_LIMITS as LIMITS, GENERAL_IMAGE_DIAGNOSTIC_RASTER_DIGEST_DOMAIN, type GeneralImageDiagnosticRasterCapability, type GeneralImageDiagnosticRasterProposal, type GeneralImageDiagnosticRasterRequest, type GeneralImageDiagnosticRasterDescriptor, type GeneralImageDiagnosticRasterRecord, type GeneralImageDiagnosticRasterResult, type GeneralImageDiagnosticRasterRetireRequest, type GeneralImageDiagnosticRasterRetireResult } from './diagnosticRasterTypes';
 
 const hash = (value: unknown): value is string => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
 const id = (value: unknown): value is string => typeof value === 'string' && /^[A-Za-z0-9_-]{1,80}$/.test(value);
@@ -77,4 +77,15 @@ export async function digestGeneralImageDiagnosticRaster(pixels: GeneralImagePix
     payload.set(prefix); payload.set(bytes, prefix.length);
     try { return await sha256Bytes(payload, { domain: GENERAL_IMAGE_DIAGNOSTIC_RASTER_DIGEST_DOMAIN }); } finally { payload.fill(0); }
   } finally { bytes.fill(0); }
+}
+
+export function parseGeneralImageDiagnosticRasterRetireRequest(value: unknown): GeneralImageDiagnosticRasterRetireRequest | null {
+  const v = readExactDataRecord(value, { required: ['version', 'taskId', 'intentEpoch', 'sourceDigest'] });
+  return v?.version === SCHEMA && id(v.taskId) && count(v.intentEpoch) && hash(v.sourceDigest)
+    ? Object.freeze({ version: SCHEMA, taskId: v.taskId, intentEpoch: v.intentEpoch, sourceDigest: v.sourceDigest }) : null;
+}
+export function parseGeneralImageDiagnosticRasterRetireResult(value: unknown): GeneralImageDiagnosticRasterRetireResult | null {
+  const v = readExactDataRecord(value, { required: ['version', 'taskId', 'intentEpoch', 'sourceDigest', 'retired'] });
+  const request = v ? parseGeneralImageDiagnosticRasterRetireRequest({ version: v.version, taskId: v.taskId, intentEpoch: v.intentEpoch, sourceDigest: v.sourceDigest }) : null;
+  return request && v?.retired === true ? Object.freeze({ ...request, retired: true }) : null;
 }

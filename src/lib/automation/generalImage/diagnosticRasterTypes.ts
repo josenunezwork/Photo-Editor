@@ -59,3 +59,12 @@ export interface GeneralImageDiagnosticRasterPreviewPair {
   readonly source: GeneralImagePreview | null;
   readonly map: GeneralImagePreview;
 }
+
+/** Retirement revokes this diagnostic epoch without cancelling the surrounding task. */
+export interface GeneralImageDiagnosticRasterRetireRequest {
+  readonly version: typeof GENERAL_IMAGE_DIAGNOSTIC_RASTER_SCHEMA;
+  readonly taskId: string;
+  readonly intentEpoch: number;
+  readonly sourceDigest: string;
+}
+export interface GeneralImageDiagnosticRasterRetireResult extends GeneralImageDiagnosticRasterRetireRequest { readonly retired: true }

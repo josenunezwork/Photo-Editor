@@ -1,5 +1,5 @@
 import { GENERAL_IMAGE_DIAGNOSTIC_RASTER_SCHEMA } from './diagnosticRasterTypes';
-import { parseGeneralImageDiagnosticRasterRequest, parseGeneralImageDiagnosticRasterResult, digestGeneralImageDiagnosticRaster } from './diagnosticRasterProtocol';
+import { parseGeneralImageDiagnosticRasterRequest, parseGeneralImageDiagnosticRasterResult, digestGeneralImageDiagnosticRaster, parseGeneralImageDiagnosticRasterRetireRequest, parseGeneralImageDiagnosticRasterRetireResult } from './diagnosticRasterProtocol';
 import { digestGeneralImagePixels } from './pixelDigest';
 import { GENERAL_IMAGE_COMPOSITE_OUTPUT_SCHEMA } from './compositeOutputTypes';
 import { createGeneralImageIntermediateTaskClient } from './intermediateTaskClient';
@@ -142,6 +142,14 @@ export function createGeneralImageWorkerClient(pairingUri: string): GeneralImage
         const covered = [...review.metRequirementIds, ...review.unmetRequirementIds].sort();
         if (sent.repairReviewVersion !== GENERAL_IMAGE_REPAIR_INPUT_SCHEMA || !sent.workingReview || review.outputId !== sent.workingReview.outputId || review.scopeDigest !== sent.workingReview.scopeDigest || review.taskId !== sent.taskId || review.intentEpoch !== sent.intentEpoch || JSON.stringify(visualIds) !== JSON.stringify(covered)) throw new GeneralImageModelTurnError('invalid-model-receipt');
       }
+      return result;
+    },
+    async retireDiagnosticRasters(input, signal) {
+      const sent = admitted(parseGeneralImageDiagnosticRasterRetireRequest(input));
+      signal.throwIfAborted();
+      const result = admitted(parseGeneralImageDiagnosticRasterRetireResult(await request('diagnostic-raster/retire', sent, signal)));
+      signal.throwIfAborted();
+      if (result.taskId !== sent.taskId || result.intentEpoch !== sent.intentEpoch || result.sourceDigest !== sent.sourceDigest) throw new Error('The diagnostic retirement binding is invalid.');
       return result;
     },
     async diagnosticRaster(input, signal) {
