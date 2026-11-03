@@ -127,7 +127,7 @@ export function createGeneralImageCollectionController(worker: GeneralImageColle
     if (signal.aborted) return;
     await new Promise<void>(resolve => { gate = resolve; set({ phase: 'paused', pauseReason: reason }); if (signal.aborted) { gate = null; resolve(); } });
   };
-  const runMember = async (member: GeneralImageCollectionImageMember, run: number, signal: AbortSignal): Promise<'done' | 'delivery' | 'destination' | 'storage' | 'source' | 'exception'> => {
+  const runMember = async (member: GeneralImageCollectionImageMember, run: number, signal: AbortSignal, mayBeginAttempt: () => boolean = () => true): Promise<'done' | 'delivery' | 'destination' | 'storage' | 'source' | 'exception'> => {
     const snapshot = view.snapshot, owned = lease, admitted = parent;
     if (!snapshot || !owned || !admitted || !admitted.canaryMemberId || snapshot.manifest.canaryPolicy.kind === 'sample-trial' && admitted.selection?.state !== 'selected' || signal.aborted || run !== generation) return 'exception';
     const current = () => !signal.aborted && run === generation;
@@ -167,22 +167,60 @@ export function createGeneralImageCollectionController(worker: GeneralImageColle
       const held = collectionAttemptBudget(snapshot.manifest, member.memberId === admitted.canaryMemberId);
       if (admitted.continued && !retainForDownload && !await hasDestination(snapshot)) return 'destination';
       if (!current()) return 'exception';
+      if (!mayBeginAttempt()) return 'done';
+      const attemptCurrent = () => current() && mayBeginAttempt();
       const attemptId = id(); taskId = id(); const deadlineAt = now() + GENERAL_IMAGE_LIMITS.taskTimeoutMs;
-      row = await store.reserveAttempt({ fence: snapshot.fence, memberId: member.memberId, expectedRevision: row.revision, attemptId, taskId, deadlineAt, budget: held, stillAuthorized: current }, owned);
+      row = await store.reserveAttempt({ fence: snapshot.fence, memberId: member.memberId, expectedRevision: row.revision, attemptId, taskId, deadlineAt, budget: held, stillAuthorized: attemptCurrent }, owned);
       if (!current()) return 'exception';
       const reservedSnapshot = await refresh(run, current);
       if (!reservedSnapshot || !current() || reservedSnapshot.stopped || !sameCollectionData(reservedSnapshot.fence, snapshot.fence)) return 'exception';
       child = new AbortController(); const childSignal = child.signal; const revoke = () => child?.abort(); signal.addEventListener('abort', revoke, { once: true });
       active.set(taskId, child); timer = setTimeout(revoke, Math.max(0, deadlineAt - now()));
-      let modelUsed = 0, imageUsed = 0, dispatched = false;
+      let modelUsed = 0, imageUsed = 0, dispatched = false, executionBegun = false;
       const childCurrent = () => current() && !childSignal.aborted && now() < deadlineAt;
       const budget: GeneralImageFiniteCallBudget = { async reserve(kind, micros) {
-        if (!childCurrent() || !Number.isSafeInteger(micros) || micros < 0 || (kind === 'model' ? modelUsed + micros > held.modelMicros : imageUsed + micros > held.imageMicros)) return null;
+        if (!childCurrent() || (!executionBegun && !mayBeginAttempt()) || !Number.isSafeInteger(micros) || micros < 0 || (kind === 'model' ? modelUsed + micros > held.modelMicros : imageUsed + micros > held.imageMicros)) return null;
         if (kind === 'model') modelUsed += micros; else imageUsed += micros;
-        return { async dispatched() { if (!childCurrent() || !row) throw new Error('Stopped.'); if (!dispatched) { row = await store.markDispatched({ fence: snapshot.fence, memberId: member.memberId, expectedRevision: row.revision, stillAuthorized: childCurrent }, owned); dispatched = true; } }, async releaseNotSent() { if (kind === 'model') modelUsed -= micros; else imageUsed -= micros; } };
+        return { async dispatched() {
+          if (!childCurrent() || !row) throw new Error('Stopped.');
+          if (!dispatched) {
+            const mayDispatch = () => childCurrent() && (executionBegun || mayBeginAttempt());
+            if (!mayDispatch()) throw new Error('Stopped.');
+            row = await store.markDispatched({ fence: snapshot.fence, memberId: member.memberId, expectedRevision: row.revision, stillAuthorized: mayDispatch }, owned);
+            if (!mayDispatch()) throw new Error('Stopped.');
+            dispatched = true; executionBegun = true;
+          }
+        }, async releaseNotSent() { if (kind === 'model') modelUsed -= micros; else imageUsed -= micros; } };
       } };
+      // Once execution starts, delivery backpressure cannot revoke its remaining review and settlement.
+      // A dispatched native request counts as begun even when the worker later returns a typed refusal.
+      const beginExecution = () => {
+        if (!childCurrent() || !executionBegun && !mayBeginAttempt()) throw new Error('Stopped.');
+        executionBegun = true;
+      };
+      const executeItem = worker.executeItem, prepareMethodRegion = worker.prepareMethodRegion;
+      const itemWorker: GeneralImageCollectionWorkerPort = {
+        status: (...args) => worker.status(...args),
+        admitCollection: (...args) => worker.admitCollection(...args),
+        resumeCollection: (...args) => worker.resumeCollection(...args),
+        admitItem: (...args) => worker.admitItem(...args),
+        continueCollection: (...args) => worker.continueCollection(...args),
+        stopCollection: (...args) => worker.stopCollection(...args),
+        settleItem: (...args) => worker.settleItem(...args),
+        retireItem: (...args) => worker.retireItem(...args),
+        propose: (...args) => worker.propose(...args),
+        imageEdit: (...args) => worker.imageEdit(...args),
+        cancel: (...args) => worker.cancel(...args),
+        experiment: (...args) => { beginExecution(); return worker.experiment(...args); },
+        ...(executeItem ? { executeItem: (...args: Parameters<NonNullable<GeneralImageCollectionWorkerPort['executeItem']>>) => { beginExecution(); return executeItem.call(worker, ...args); } } : {}),
+        ...(prepareMethodRegion ? { prepareMethodRegion: (...args: Parameters<NonNullable<GeneralImageCollectionWorkerPort['prepareMethodRegion']>>) => { beginExecution(); return prepareMethodRegion.call(worker, ...args); } } : {}),
+        ...(worker.proposeRepair ? { proposeRepair: worker.proposeRepair.bind(worker) } : {}),
+        ...(worker.executeRepair ? { executeRepair: worker.executeRepair.bind(worker) } : {}),
+        ...(worker.registerReference ? { registerReference: worker.registerReference.bind(worker) } : {}),
+        ...(worker.selectTrial ? { selectTrial: worker.selectTrial.bind(worker) } : {}),
+      };
       let result;
-      try { result = await runGeneralImageCollectionItem(worker, { manifest: snapshot.manifest, manifestDigest: snapshot.manifestDigest, parent: admitted, member, attemptId, taskId, source, ...(qualityEvidenceCapability ? { qualityEvidenceCapability } : {}), ...(reference ? { reference } : {}), deadlineAt, signal: childSignal, budget, now, onRepairTrace: async trace => { if (!row || !childCurrent()) throw new Error('Stopped.'); row = await store.recordRepairTrace({ fence: snapshot.fence, memberId: member.memberId, expectedRevision: row.revision, trace, stillAuthorized: childCurrent }, owned); await refresh(run); if (!childCurrent()) throw new Error('Stopped.'); }, onRepairActivity: phase => { if (childCurrent()) set({ repairActivity: Object.freeze([...view.repairActivity.filter(activity => activity.memberId !== member.memberId), Object.freeze({ memberId: member.memberId, phase })]) }); }, onAdmitted: async receipt => { if (!row || !childCurrent()) throw new Error('Stopped.'); row = await store.recordItemReceipt({ fence: snapshot.fence, memberId: member.memberId, expectedRevision: row.revision, receipt, stillAuthorized: childCurrent }, owned); } }); }
+      try { result = await runGeneralImageCollectionItem(itemWorker, { manifest: snapshot.manifest, manifestDigest: snapshot.manifestDigest, parent: admitted, member, attemptId, taskId, source, ...(qualityEvidenceCapability ? { qualityEvidenceCapability } : {}), ...(reference ? { reference } : {}), deadlineAt, signal: childSignal, budget, now, onRepairTrace: async trace => { if (!row || !childCurrent()) throw new Error('Stopped.'); row = await store.recordRepairTrace({ fence: snapshot.fence, memberId: member.memberId, expectedRevision: row.revision, trace, stillAuthorized: childCurrent }, owned); await refresh(run); if (!childCurrent()) throw new Error('Stopped.'); }, onRepairActivity: phase => { if (childCurrent()) set({ repairActivity: Object.freeze([...view.repairActivity.filter(activity => activity.memberId !== member.memberId), Object.freeze({ memberId: member.memberId, phase })]) }); }, onAdmitted: async receipt => { if (!row || !childCurrent()) throw new Error('Stopped.'); row = await store.recordItemReceipt({ fence: snapshot.fence, memberId: member.memberId, expectedRevision: row.revision, receipt, stillAuthorized: childCurrent }, owned); } }); }
       finally { signal.removeEventListener('abort', revoke); }
       if (!current() || !row) return 'exception';
       if (!result.settlement) { await stop(); return 'exception'; }
@@ -201,6 +239,7 @@ export function createGeneralImageCollectionController(worker: GeneralImageColle
       const reason = error instanceof Error ? Reflect.get(error, 'reason') : null;
       if (reason === 'quota' || error instanceof Error && error.name === 'QuotaExceededError') return 'storage';
       if (row?.executionState === 'unattempted') {
+        if (!mayBeginAttempt()) return 'done';
         if (sourcePhase) registry.remove(member.memberId);
         try { row = await store.noteSourceIssue({ fence: snapshot.fence, memberId: member.memberId, expectedRevision: row.revision, reason: COLLECTION_RUNTIME_COPY.sourceChanged, stillAuthorized: current }, owned); await refresh(run); } catch { /* A stale member cannot receive a replacement source claim. */ }
         return 'source';
@@ -313,7 +352,7 @@ export function createGeneralImageCollectionController(worker: GeneralImageColle
         await Promise.all(Array.from({ length: Math.min(GENERAL_IMAGE_COLLECTION_LIMITS.activeItems, queue.length) }, async () => {
           while (deliveryCurrent()) {
             const member = queue[next++]; if (!member) return;
-            const outcome = await runMember(member, run, signal);
+            const outcome = await runMember(member, run, signal, deliveryCurrent);
             if (outcome === 'delivery') {
               const queued = await pendingDeliveries.enqueue(async () => {
                 if (!await deliverReady(member.memberId, run, signal, deliveryAllowed) && deliveryAllowed()) {
