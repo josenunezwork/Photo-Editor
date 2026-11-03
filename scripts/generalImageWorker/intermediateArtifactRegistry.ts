@@ -37,6 +37,7 @@ interface IssuedAdmission {
   readonly options: IntermediateHostAdmissionOptions;
   readonly release: () => void;
   readonly clear: () => void;
+  readonly abandon: () => void;
   readonly resourceReservation: IntermediateResourceReservation;
 }
 const issuedAdmissions = new WeakMap<IntermediateHostAdmission, IssuedAdmission>();
@@ -114,12 +115,13 @@ export function issueIntermediateHostAdmission(options: IntermediateHostAdmissio
   }
   const admission = Object.freeze({ admissionId: identity('admission') });
   const clear = (): void => { for (const raster of snapshots) raster.rgba.fill(0); snapshots.length = 0; clearIntermediateResourceReservation(reservation); };
-  const revoke = (): void => { issuedAdmissions.delete(admission); release(); clear(); if (!options.resourceReservation) void retireIntermediateResourcesAfterDrain(reservation, async () => {}).catch(() => {}); };
+  const abandon = (): void => { if (!options.resourceReservation) void retireIntermediateResourcesAfterDrain(reservation, async () => {}).catch(() => {}); };
+  const revoke = (): void => { issuedAdmissions.delete(admission); release(); clear(); abandon(); };
   const expiry = setTimeout(revoke, Math.max(0, grant.expiresAt - Date.now()));
   expiry.unref();
   const release = (): void => { clearTimeout(expiry); signal?.removeEventListener('abort', revoke); };
   const retained: IntermediateHostAdmissionOptions = Object.freeze({ grant, source: snapshots[0]!, auxiliaryEnvelope: snapshots[1]!, finalSupport: snapshots[2]!, isCurrent, ...(signal ? { signal } : {}) });
-  issuedAdmissions.set(admission, { options: retained, release, clear, resourceReservation: reservation });
+  issuedAdmissions.set(admission, { options: retained, release, clear, abandon, resourceReservation: reservation });
   signal?.addEventListener('abort', revoke, { once: true });
   let current = false;
   try { current = !signal?.aborted && Date.now() < grant.expiresAt && isCurrent(); } catch { current = false; }
@@ -187,7 +189,7 @@ export class IntermediateArtifactRegistry {
       this.#ownerSignal?.addEventListener('abort', this.#ownerAbort, { once: true });
       if (!this.current()) throw new Error('Intermediate admission expired.');
       transferred = true;
-    } finally { if (!transferred) issued.clear(); }
+    } finally { if (!transferred) { issued.clear(); issued.abandon(); } }
   }
 
   get grant(): GeneralImageIntermediateGrant { return this.#grant; }
