@@ -1,12 +1,15 @@
 import type { GeneralImageModelRoute, GeneralImageTaskView } from '@/lib/automation/generalImage/types';
 
-const TERMINAL = new Set(['published', 'stopped', 'expired', 'failed']);
+const RECORDED_OUTCOMES = new Set(['ready', 'partial', 'unsupported', 'published', 'stopped', 'expired', 'failed']);
 const ROUTES: readonly GeneralImageModelRoute[] = ['routine', 'repair', 'critic', 'expert-critic'];
 
 /** Journal spans measure recorded activity boundaries, never provider request latency. */
 export function generalImagePerformance(view: GeneralImageTaskView, now: number) {
   const summary = view.tasks.find(task => task.taskId === view.taskId);
-  const end = TERMINAL.has(view.phase) ? summary?.endedAt ?? null : now;
+  // A result boundary freezes this span; a new active phase resumes elapsed time.
+  const end = RECORDED_OUTCOMES.has(view.phase)
+    ? summary?.outcome === view.phase ? summary.endedAt : null
+    : now;
   const elapsedMs = view.startedAt !== null && end !== null && end >= view.startedAt ? end - view.startedAt : null;
   const entries = view.journal.filter(entry => entry.taskId === view.taskId);
   const stages = (['plan', 'experiment', 'review', 'question', 'failure', 'publish'] as const).map(stage => ({ stage, count: entries.filter(entry => entry.stage === stage).length })).filter(stage => stage.count > 0);

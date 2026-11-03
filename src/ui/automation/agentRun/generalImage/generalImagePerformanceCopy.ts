@@ -5,8 +5,10 @@ import { formatSeconds, generalImageModelMoney } from './generalImageSetupCopy';
 export const GENERAL_IMAGE_PERFORMANCE_COPY = Object.freeze({
   title: 'Time and Model Usage',
   elapsed: (ms: number | null) => `Current task elapsed: ${ms === null ? 'unknown' : formatSeconds(ms / 1_000)}`,
-  elapsedMeaning: 'Overall elapsed includes model work, local work and waiting. Completed request timing is not recorded.',
-  stagesMeaning: 'Recorded activity entries for this task; the journal may retain only recent activity. These are events, not request counts or execution times.',
+  elapsedMeaning: 'Elapsed includes model work, local work and waiting until the recorded task outcome. It resumes if the task starts working again. Completed request timing is not recorded.',
+  stagesMeaning: 'Recorded activity entries for this task; the journal may retain only recent activity. These are events, not request counts, execution times or evidence of parallel work.',
+  activityTask: (step: number) => `Task ${String(step)}`,
+  activityMeaning: 'Activity records attempts and reviews. A finished task or completed review does not by itself mean the result was accepted or kept.',
   noStages: 'No activity stage entries recorded yet.',
   held: (ms: number, count: number) => `Completed recorded holds: ${formatSeconds(ms / 1_000)} across ${countNoun(count, 'interval')}`,
   openHold: 'An unmatched hold is excluded from completed hold time.',
