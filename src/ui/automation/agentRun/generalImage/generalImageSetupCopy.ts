@@ -180,6 +180,7 @@ export const GENERAL_IMAGE_INTERMEDIATE_SETUP_COPY = Object.freeze({
   enable: 'Allow auxiliary work across the source image',
   meaning: 'The paired image service may use the whole source image to create a private intermediate, including areas outside the final edit mask. The original selection and mask still limit changes in the final result.',
   sharing: 'The disclosed image service and independent reviewer receive the source and intermediate evidence. Intermediates cannot be kept as editor results.',
+  reviewer: (model: string, ceiling: string) => `Independent intermediate reviewer: ${model}. Maximum per use review: ${ceiling}, within the model allowance.`,
   limits: 'Available only at Start: one generation, one use review and one composition. Image and model work use the existing task allowances.',
   unavailable: 'The paired worker does not provide the required image and independent-review adapters.',
   sourceRequired: 'Capture a source image before enabling auxiliary work.',
