@@ -5,19 +5,21 @@ import { sha256Bytes } from '@/lib/automation/core/digest';
 import { digestGeneralImagePixelBytes } from '@/lib/automation/generalImage/pixelDigest';
 import { decodeRgba8Png, isRgba8Png } from '@/lib/image/pngDecoder';
 import { sameCollectionArtifactIdentity, parseCollectionArtifactIdentity } from './collectionEditionProtocol';
-import { digestGeneralImageCollectionResultIdentity } from './collectionProtocol';
+import { COLLECTION_JSON_BUDGET } from './collectionGuards';
+import { readCollectionRevisionOrigin } from './collectionRevisionOrigin';
 import { sameCollectionFence } from './collectionStoredRecords';
 import type { CollectionArtifactIdentity, CollectionEdition } from './collectionEditionTypes';
-import type { GeneralImageCollectionSnapshot, GeneralImageCollectionItemSnapshot } from './collectionStoreTypes';
+import type { GeneralImageCollectionSnapshot } from './collectionStoreTypes';
 import type { CollectionRevisionSourceInput, CollectionRevisionSourceLease, CollectionRevisionSourceRequest, CollectionRevisionSourceContext, IssueCollectionRevisionSourceResult } from './collectionRevisionSourceTypes';
 
-const requests = new WeakMap<CollectionRevisionSourceRequest, { lease: CollectionRevisionSourceLease; consumed: boolean; revoke: () => void }>();
+const requests = new WeakMap<CollectionRevisionSourceRequest, { lease: CollectionRevisionSourceLease; consumed: boolean; bind: (signal: AbortSignal) => void; revoke: () => void }>();
 const active = new WeakMap<object, Map<string, object>>();
 const safeName = (name: string): boolean => !!name && name.length <= 240 && name !== '.' && name !== '..' && !/[\\/\u0000-\u001f]/.test(name);
 const sameLifecycle = (a: CollectionEdition['fence'], b: CollectionEdition['fence']): boolean =>
   a.projectId === b.projectId && a.collectionId === b.collectionId && a.projectIncarnation === b.projectIncarnation
   && a.collectionEpoch === b.collectionEpoch && a.forgetEpoch === b.forgetEpoch && a.eraseEpoch === b.eraseEpoch;
-const signature = (value: unknown): string => canonicalStableJson(value);
+const signature = (value: unknown): string => canonicalStableJson(value, COLLECTION_JSON_BUDGET);
+const optionalFile = async (read: () => Promise<File>): Promise<File | null> => { try { return await read(); } catch { return null; } };
 
 /** Both encoded identity and straight RGBA identity are required; equivalent re-encodings are refused. */
 async function checkPng(blob: Blob, identity: CollectionArtifactIdentity, current: () => Promise<boolean>): Promise<Blob | null> {
@@ -47,24 +49,30 @@ export async function acquireCollectionRevisionArtifact(input: CollectionRevisio
   if (slots.has(projectId)) return null;
   const reservation = {}; slots.set(projectId, reservation);
   let held: Blob | null = null, revoked = false, transferred = false;
-  const drop = () => { held = null; if (slots.get(projectId) === reservation) slots.delete(projectId); };
+  const drop = () => { held = null; signal.removeEventListener('abort', abort); if (slots.get(projectId) === reservation) slots.delete(projectId); };
   const abort = () => { revoked = true; drop(); };
   signal.addEventListener('abort', abort, { once: true });
   const live = () => { try { return !revoked && !signal.aborted && hostCurrent(); } catch { return false; } };
-  const slot = edition.slots.find(row => row.memberId === memberId), artifact = slot?.artifact;
-  const identity = artifact ? parseCollectionArtifactIdentity(artifact.identity) : null;
-  const editionSignature = signature(edition);
-  const accessFence = collectionEditionAccessFence(edition);
-  let snapshot: GeneralImageCollectionSnapshot | null = null;
-  const validate = async (): Promise<boolean> => {
-    try {
-      if (!accessFence || !live() || !sameCollectionFence(collectionEditionAccessFence(edition) ?? edition.fence, accessFence) || signature(edition) !== editionSignature || !await editionStore.isCurrent(edition) || !live()) return false;
-      const fresh = await collectionStore.read(projectId, edition.fence.collectionId);
-      return live() && !!fresh && sameLifecycle(fresh.fence, edition.fence) && sameCollectionFence(fresh.fence, accessFence) && fresh.manifestDigest === edition.manifestDigest
-        && (!snapshot || sameCollectionFence(fresh.fence, snapshot.fence)) && fresh.counts.active === 0;
-    } catch { return false; }
-  };
   try {
+    const slot = edition.slots.find(row => row.memberId === memberId), artifact = slot?.artifact;
+    const identity = artifact ? parseCollectionArtifactIdentity(artifact.identity) : null;
+    const editionSignature = signature(edition);
+    const accessFence = collectionEditionAccessFence(edition);
+    let snapshot: GeneralImageCollectionSnapshot | null = null;
+    let originCurrent: (() => Promise<boolean>) | null = null;
+    const validateParent = async (): Promise<boolean> => {
+      try {
+        const freshAccess = collectionEditionAccessFence(edition);
+        if (!accessFence || !freshAccess || !live() || !sameCollectionFence(freshAccess, accessFence)
+          || signature(edition) !== editionSignature || !await editionStore.isCurrent(edition) || !live()) return false;
+        const fresh = await collectionStore.read(projectId, edition.fence.collectionId);
+        return live() && !!fresh && sameLifecycle(fresh.fence, edition.fence) && sameCollectionFence(fresh.fence, accessFence)
+          && fresh.manifestDigest === edition.manifestDigest && (!snapshot || sameCollectionFence(fresh.fence, snapshot.fence)) && fresh.counts.active === 0;
+      } catch { return false; }
+    };
+    const validate = async (): Promise<boolean> => {
+      try { return await validateParent() && (!originCurrent || await originCurrent()) && live(); } catch { return false; }
+    };
     if (!identity || !slot || !artifact || !live() || !await editionStore.isCurrent(edition)) return null;
     snapshot = await collectionStore.read(projectId, edition.fence.collectionId);
     if (!snapshot || !await validate()) return null;
@@ -74,37 +82,33 @@ export async function acquireCollectionRevisionArtifact(input: CollectionRevisio
       edition, editionId: edition.editionId, editionRevision: edition.revision, editionDigest: edition.contentDigest,
       artifact: Object.freeze(identity), goal: snapshot.manifest.goal,
       visualRequirements: Object.freeze(snapshot.manifest.visualRequirements.map(row => Object.freeze({ ...row }))) });
-    let png = await readCollectionEditionPixels(edition, identity);
+    let png: Blob | null = input.reattached ?? null;
+    if (!png) {
+      try { png = await readCollectionEditionPixels(edition, identity); } catch { png = null; }
+    }
     if (!await validate()) return null;
     if (!png && artifact.origin.kind !== 'individual-revision') {
       const collectionId = artifact.origin.kind === 'collection-revision' ? artifact.origin.collectionId : edition.fence.collectionId;
       const source = collectionId === snapshot.fence.collectionId ? snapshot : await collectionStore.read(projectId, collectionId);
       if (!await validate()) return null;
-      if (source && source.fence.projectIncarnation === snapshot.fence.projectIncarnation && source.fence.forgetEpoch === snapshot.fence.forgetEpoch && source.fence.eraseEpoch === snapshot.fence.eraseEpoch && source.counts.active === 0) {
-        let selected: GeneralImageCollectionItemSnapshot | null = null;
-        for (let offset = 0; offset < source.manifest.members.length && !selected; offset += 25) {
-          const rows = await collectionStore.readPage({ fence: source.fence, offset, limit: 25 });
-          if (!await validate()) return null;
-          for (const row of rows) {
-            if (!row.result || row.result.candidatePngDigest !== identity.pngDigest || row.result.candidatePixelDigest !== identity.pixelDigest) continue;
-            if (await digestGeneralImageCollectionResultIdentity(row.result) === artifact.origin.resultDigest) selected = row;
-            if (!await validate()) return null;
-          }
-        }
+      if (source && source.fence.projectIncarnation === snapshot.fence.projectIncarnation
+        && source.fence.forgetEpoch === snapshot.fence.forgetEpoch && source.fence.eraseEpoch === snapshot.fence.eraseEpoch && source.counts.active === 0) {
+        const selected = await readCollectionRevisionOrigin(source, artifact, validateParent);
+        if (!await validate()) return null;
         if (selected) {
-          const retained = await collectionStore.readResult({ fence: source.fence, memberId: selected.memberId, expectedRevision: selected.revision });
+          originCurrent = selected.validateCurrent;
           if (!await validate()) return null;
-          if (retained && await collectionStore.isResultCurrent(retained) && signature(retained.identity) === signature(selected.result)) png = retained.png;
-          if (!await validate()) return null;
-          const intent = selected.deliveryIntent;
-          if (!png && selected.deliveryState === 'written' && intent && intent.intentId === artifact.origin.deliveryIntentId
-            && intent.resultDigest === artifact.origin.resultDigest && intent.candidatePngDigest === identity.pngDigest && intent.pngBytes === identity.pngBytes && safeName(intent.entryName)) {
+          png = selected.png;
+          const intent = selected.delivery;
+          if (!png && intent && safeName(intent.entryName)) {
             const destination = await collectionStore.readDestination(source.fence);
             if (!await validate()) return null;
             if (destination?.destinationId === intent.destinationId && destination.directoryName === intent.directoryName) {
-              const file = await destination.handle.getFileHandle(intent.entryName);
-              if (!await validate()) return null;
-              png = await file.getFile();
+              png = await optionalFile(async () => {
+                const file = await destination.handle.getFileHandle(intent.entryName);
+                if (!await validate()) throw new Error('Revision source is no longer current.');
+                return file.getFile();
+              });
               if (!await validate()) return null;
             }
           }
@@ -112,6 +116,7 @@ export async function acquireCollectionRevisionArtifact(input: CollectionRevisio
       }
     }
     if (!png) {
+      originCurrent = null;
       const writes = await editionStore.readWrites(edition);
       if (!await validate()) return null;
       const written = writes.find(row => row.kind === 'artifact' && row.memberId === memberId && row.state === 'written' && sameCollectionArtifactIdentity(row.artifact, identity) && row.observedDigest === identity.pngDigest && row.observedBytes === identity.pngBytes);
@@ -119,18 +124,20 @@ export async function acquireCollectionRevisionArtifact(input: CollectionRevisio
         const destination = await editionStore.readDestination(edition);
         if (!await validate()) return null;
         if (destination?.destinationId === written.destinationId && destination.directoryName === written.directoryName) {
-          const directory = written.groupDirectoryName ? await destination.handle.getDirectoryHandle(written.groupDirectoryName) : destination.handle;
-          if (!await validate()) return null;
-          const file = await directory.getFileHandle(written.entryName);
-          if (!await validate()) return null;
-          png = await file.getFile();
+          png = await optionalFile(async () => {
+            const directory = written.groupDirectoryName ? await destination.handle.getDirectoryHandle(written.groupDirectoryName) : destination.handle;
+            if (!await validate()) throw new Error('Revision source is no longer current.');
+            const file = await directory.getFileHandle(written.entryName);
+            if (!await validate()) throw new Error('Revision source is no longer current.');
+            return file.getFile();
+          });
           if (!await validate()) return null;
         }
       }
     }
-    if (!png && input.reattached) png = input.reattached;
     if (!png) return null;
     held = await checkPng(png, identity, validate);
+    png = null;
     if (!held || !await validate()) return null;
     transferred = true;
     return Object.freeze({ get pngBlob() { if (!held) throw new Error('Revision source bytes released.'); return held; },
@@ -143,19 +150,32 @@ export async function acquireCollectionRevisionArtifact(input: CollectionRevisio
 
 export async function issueCollectionRevisionSourceRequest(input: CollectionRevisionSourceInput): Promise<IssueCollectionRevisionSourceResult> {
   const lease = await acquireCollectionRevisionArtifact(input);
-  if (!lease) return { status: input.signal.aborted || !input.isCurrent() ? 'refused' : 'source-required' };
+  if (!lease) {
+    let current = false; try { current = !input.signal.aborted && input.isCurrent(); } catch { /* A failed host check refuses the request. */ }
+    return { status: current ? 'source-required' : 'refused' };
+  }
   const request = Object.freeze({}) as CollectionRevisionSourceRequest;
-  let revoked = false;
-  const guarded: CollectionRevisionSourceLease = Object.freeze({ ...lease, get pngBlob() { return lease.pngBlob; }, isCurrent: () => !revoked && lease.isCurrent(), validateCurrent: async () => !revoked && await lease.validateCurrent() && !revoked });
-  requests.set(request, { lease: guarded, consumed: false, revoke: () => { revoked = true; lease.release(); } });
+  let revoked = false, consumerSignal: AbortSignal | null = null;
+  const live = () => !revoked && !consumerSignal?.aborted && lease.isCurrent();
+  const detach = () => consumerSignal?.removeEventListener('abort', revoke);
+  const release = () => { detach(); lease.release(); };
+  const revoke = () => { revoked = true; release(); };
+  const guarded: CollectionRevisionSourceLease = Object.freeze({
+    get pngBlob() { if (!live()) throw new Error('Revision source request revoked.'); return lease.pngBlob; },
+    name: lease.name, width: lease.width, height: lease.height, sourcePixelDigest: lease.sourcePixelDigest, context: lease.context,
+    isCurrent: live, validateCurrent: async () => live() && await lease.validateCurrent() && live(), release,
+  });
+  requests.set(request, { lease: guarded, consumed: false, bind: signal => {
+    consumerSignal = signal; signal.addEventListener('abort', revoke, { once: true });
+  }, revoke });
   return { status: 'ready', request };
 }
 export async function consumeCollectionRevisionSourceRequest(request: CollectionRevisionSourceRequest, signal: AbortSignal): Promise<CollectionRevisionSourceLease | null> {
   const record = requests.get(request);
   if (!record || record.consumed) return null;
   record.consumed = true;
-  const abort = () => record.revoke(); signal.addEventListener('abort', abort, { once: true });
-  if (signal.aborted || !await record.lease.validateCurrent()) { record.revoke(); signal.removeEventListener('abort', abort); return null; }
+  record.bind(signal);
+  if (signal.aborted || !await record.lease.validateCurrent() || signal.aborted) { record.revoke(); return null; }
   return record.lease;
 }
 export function releaseCollectionRevisionSourceRequest(request: CollectionRevisionSourceRequest): void {

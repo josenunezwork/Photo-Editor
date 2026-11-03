@@ -8,6 +8,7 @@ declare const revisionRequestBrand: unique symbol;
 export interface CollectionRevisionSourceRequest { readonly [revisionRequestBrand]: true }
 export interface CollectionRevisionSourceContext {
   readonly projectId: string; readonly collectionId: string; readonly memberId: string;
+  /** Exact store-issued object preserves its private current lifecycle access binding. */
   readonly edition: CollectionEdition;
   readonly editionId: string; readonly editionRevision: number; readonly editionDigest: string;
   readonly artifact: CollectionArtifactIdentity;
