@@ -1,3 +1,7 @@
+import { digestGeneralImageImageServiceContext } from '@/lib/automation/generalImage/imageServiceContext';
+import type { GeneralImageWorkingOutputProof } from '@/lib/automation/generalImage/workingInputTypes';
+import { createCompositeFinalIssuer, discardCompositeFinalAdoption, type CompositeFinalAdoption, type CompositeGenerationEvidence } from './compositeOutputOrigin';
+import { IntermediateResourceBudget, type IntermediateResourceReservation, type IntermediateRetainedFinalReservation } from './intermediateResourceBudget';
 /** Ordinary task-owned admission, accounting and cancellation; wire records never issue private authority. */
 import { createHash, randomBytes } from 'node:crypto';
 import { GENERAL_IMAGE_LIMITS, type GeneralImageAsset, type GeneralImageImageServiceDescriptor, type GeneralImageModelRequest, type GeneralImageModelReceipt, type GeneralImageModelRoutingPolicy, type GeneralImagePixels } from '@/lib/automation/generalImage/types';
@@ -21,6 +25,7 @@ export interface IntermediateTaskBudget {
   heldModelMicros: number; heldModelCalls: number;
 }
 export interface IntermediateArtifactTaskHostOptions {
+  readonly owner: object; readonly resourceBudget: IntermediateResourceBudget; readonly resourceReservation?: IntermediateResourceReservation;
   readonly taskId: string; readonly intentEpoch: number; readonly expiresAt: number;
   readonly admission: GeneralImageIntermediateTaskAdmission;
   readonly source: GeneralImageAsset; readonly mask: GeneralImageAsset | null;
@@ -39,7 +44,13 @@ const unavailable = (): Error => new IntermediateArtifactExecutionError('unavail
 export class IntermediateArtifactTaskHost {
   readonly #options: IntermediateArtifactTaskHostOptions;
   readonly #controller = new AbortController();
-  readonly #registry: IntermediateArtifactRegistry;
+  readonly #registry!: IntermediateArtifactRegistry;
+  readonly #resourceReservation: IntermediateResourceReservation;
+  readonly #hostStages = new Set<Promise<void>>();
+  readonly #originIssuer!: ReturnType<typeof createCompositeFinalIssuer>;
+  #generationEvidence: CompositeGenerationEvidence | null = null;
+  #independentReview: OrdinaryIntermediateReviewResult | null = null;
+  #reviewEvidence: Awaited<ReturnType<IntermediateArtifactExecution['review']>> | null = null;
   readonly #executor: IntermediateArtifactExecution;
   readonly #allocations: Allocation[] = [];
   #finalHold: 'held' | 'dispatched' | 'released' = 'held';
@@ -50,12 +61,18 @@ export class IntermediateArtifactTaskHost {
   #program: string | null = null;
   #generated: GeneralImagePixels | null = null;
   #final: GeneralImagePixels | null = null;
+  #finalReservation: IntermediateRetainedFinalReservation | null = null;
   #receipt: GeneralImageModelReceipt | null = null;
   #reviewUsed = false;
   #finalPixelDigest: string | null = null;
 
   constructor(options: IntermediateArtifactTaskHostOptions) {
     this.#options = Object.freeze({ ...options, source: Object.freeze({ ...options.source }), mask: options.mask ? Object.freeze({ ...options.mask }) : null });
+    const reservation=options.resourceReservation??options.resourceBudget.tryReserveLifecycle(options.taskId,options.source.width,options.source.height);
+    if(!reservation)throw unavailable();
+    this.#resourceReservation=reservation;
+    try {
+    this.#originIssuer=createCompositeFinalIssuer({owner:options.owner,taskId:options.taskId,intentEpoch:options.intentEpoch,expiresAt:options.expiresAt,source:options.source,mask:options.mask,isCurrent:()=>this.#current()});
     const identity = ordinaryIntermediateReviewIdentity(options.policy, options.imageService);
     const sourceBytes = decodeGeneralImagePixels(options.source), maskBytes = options.mask ? decodeGeneralImagePixels(options.mask) : null;
     const count = options.source.width * options.source.height;
@@ -74,7 +91,7 @@ export class IntermediateArtifactTaskHost {
         recipientDigest: identity.recipientDigest, evidenceSharing: true, expiresAt: options.expiresAt,
         maxArtifacts: 1, maxGenerations: 1, maxReviews: 1, maxConsumptions: 1,
         maxImageCostMicros: options.imageService.maxCostMicrosPerCall, maxModelCostMicros: options.policy['expert-critic'].maxCostMicrosPerCall,
-      }, source: raster(sourceBytes), auxiliaryEnvelope: raster(auxiliary), finalSupport: raster(final), isCurrent: options.isCurrent, signal: this.#controller.signal });
+      }, resourceReservation:reservation, source: raster(sourceBytes), auxiliaryEnvelope: raster(auxiliary), finalSupport: raster(final), isCurrent: options.isCurrent, signal: this.#controller.signal });
       if (!admission) throw unavailable();
       this.#registry = new IntermediateArtifactRegistry(admission);
     } finally { sourceBytes?.fill(0); auxiliary.fill(0); final.fill(0); }
@@ -88,7 +105,14 @@ export class IntermediateArtifactTaskHost {
       allowances: { reserve: async (kind, amount, signal) => { if (signal.aborted || !this.#current()) throw unavailable(); return this.#reserve(kind, amount); } },
       backend: { imageEdit: async (request, signal) => {
         try {
+          const dispatchId=`dispatch_${randomBytes(16).toString('hex')}`,hostRequestSha256=sha(new TextEncoder().encode(JSON.stringify(request)));
+          const serviceContextDigest=await digestGeneralImageImageServiceContext(options.imageService);
+          if(signal.aborted||!this.#current())throw unavailable();
           const result = await options.backend.imageEdit(request, signal);
+          if(signal.aborted||!this.#current())throw unavailable();
+          const raw=decodeGeneralImagePixels(result.pixels);
+          if(!raw)throw unavailable();
+          try { this.#generationEvidence=Object.freeze({dispatchId,hostRequestSha256,resultPixelDigest:sha(raw),serviceContextDigest,chargedMicros:result.chargedMicros,costStatus:result.costStatus}); } finally { raw.fill(0); }
           this.#generated = result.pixels;
           return result;
         } catch (error) {
@@ -103,6 +127,8 @@ export class IntermediateArtifactTaskHost {
           const result = await options.reviewIntermediate({ input, grant: this.#registry.grant, artifact, routingPolicy: options.policy,
             imageService: options.imageService, isCurrent: () => this.#current() }, signal, options.expiresAt);
           this.#receipt = this.#settleReview(result.receipt);
+          if(signal.aborted||!this.#current())throw unavailable();
+          this.#independentReview=result;
           return result.result;
         } catch (error) {
           if (error instanceof GeneralImageModelTurnError && error.receipt) this.#settleReview(error.receipt);
@@ -110,6 +136,11 @@ export class IntermediateArtifactTaskHost {
         }
       },
     }); } catch (error) { this.#registry.retire(); this.#releaseFinal(); throw error; }
+    } catch(error) {
+      this.#registry?.retire();
+      void options.resourceBudget.retireAfterDrain(reservation,async()=>{}).catch(failure=>options.quarantine(failure));
+      throw error;
+    }
   }
 
   #current(): boolean { return !this.#controller.signal.aborted && Date.now() < this.#options.expiresAt && this.#options.isCurrent(); }
@@ -180,8 +211,21 @@ export class IntermediateArtifactTaskHost {
     signal.addEventListener('abort', abort, { once: true });
     try {
       if (signal.aborted || !this.#current()) { abort(); throw unavailable(); }
-      const result = await action();
-      if (signal.aborted || !this.#current()) throw unavailable();
+      let settle!:()=>void;
+      const pending=new Promise<void>(resolve=>{settle=resolve;});this.#hostStages.add(pending);
+      let scratch:Awaited<ReturnType<IntermediateResourceBudget['acquireStage']>>|null=null;
+      let result!:T,completed=false;
+      try {
+        scratch=await this.#options.resourceBudget.acquireStage(this.#resourceReservation,{rasterBytes:this.#options.source.width*this.#options.source.height*4*16,encodedBytes:128*1024*1024},this.#controller.signal);
+        if(signal.aborted||!this.#current())throw unavailable();
+        result=await action();
+        if(signal.aborted||!this.#current())throw unavailable();
+        completed=true;
+      } finally {
+        try { if(scratch){if(!completed)await this.#executor.retire();scratch.releaseAfterClear();} }
+        finally { this.#hostStages.delete(pending);settle(); }
+      }
+      if(this.#registry.stage==='consumed'||this.#registry.stage==='rejected')await this.#registry.releaseResourcesAfterDrain(()=>this.#executor.retire());
       return result;
     } catch (error) { await this.retire(); throw error; }
     finally { signal.removeEventListener('abort', abort); }
@@ -204,6 +248,7 @@ export class IntermediateArtifactTaskHost {
       if (this.#reviewUsed || request.artifactId !== this.#artifact?.artifactId) throw unavailable();
       this.#reviewUsed = true; this.#program = request.program;
       const reviewed = await this.#executor.review(request.artifactId, { intendedUse: request.intendedUse, requirements: request.requirements, programDigest: digestIntermediateProgram(request.program) });
+      this.#reviewEvidence=reviewed;
       this.#consumption = reviewed.consumption;
       this.#useId = reviewed.consumption ? `use_${randomBytes(16).toString('hex')}` : null;
       if (!this.#receipt) throw unavailable();
@@ -212,15 +257,28 @@ export class IntermediateArtifactTaskHost {
         summary: `Private intermediate use review: ${reviewed.review.verdict}.`, receipt: this.#receipt };
     });
   }
-  compose(artifactId: string, useId: string, signal: AbortSignal): Promise<GeneralImageIntermediateComposeResult> {
+  compose(artifactId: string, useId: string, signal: AbortSignal, adopt?: (token: CompositeFinalAdoption, signal: AbortSignal, reservation: IntermediateRetainedFinalReservation) => Promise<GeneralImageWorkingOutputProof | null>): Promise<GeneralImageIntermediateComposeResult> {
     return this.#run(signal, async () => {
       if (artifactId !== this.#artifact?.artifactId || useId !== this.#useId || !this.#consumption || !this.#program) throw unavailable();
       const consumption = this.#consumption, program = this.#program; this.#consumption = null; this.#program = null;
       const final = await this.#executor.compose(consumption, program);
+      if(signal.aborted||!this.#current())throw unavailable();
+      const retained=this.#options.resourceBudget.tryReserveRetainedFinal(this.#options.taskId,2*final.pixels.rgbaBase64.length);
+      if(!retained)throw unavailable();
+      let owners=1;
+      const owner=():IntermediateRetainedFinalReservation=>{let released=false;return Object.freeze({releaseAfterClear:()=>{if(!released){released=true;if(--owners===0)retained.releaseAfterClear();}}});};
+      this.#finalReservation=owner();
       this.#final = final.pixels; this.#finalPixelDigest = final.lineage.finalPixelDigest;
-      return { ...this.#resultBinding(), ...final };
+      let workingOutput:GeneralImageWorkingOutputProof|null=null;
+      try { if(adopt&&this.#artifact&&this.#generationEvidence&&this.#reviewEvidence&&this.#independentReview){
+        const token=this.#originIssuer.issue(final,{artifact:this.#artifact,generation:this.#generationEvidence,review:this.#reviewEvidence.review,useReceipt:this.#reviewEvidence.receipt,independentReview:this.#independentReview});
+        if(token){owners++;const adoptionOwner=owner();try{workingOutput=await adopt(token,signal,adoptionOwner);}finally{discardCompositeFinalAdoption(token);if(!workingOutput)adoptionOwner.releaseAfterClear();}}
+      } } catch(error) { if(signal.aborted||!this.#current())throw error; }
+      this.#generationEvidence=null;this.#reviewEvidence=null;this.#independentReview=null;
+      return { ...this.#resultBinding(), ...final,...(workingOutput?{workingOutput}:{}) };
     });
   }
+  originalAssets(): Readonly<{source:GeneralImageAsset;mask:GeneralImageAsset|null}> { return {source:this.#options.source,mask:this.#options.mask}; }
   get awaitingFinalReview(): boolean { return this.#finalHold === 'held' && this.#final !== null; }
   async verifyFinalReview(request: GeneralImageModelRequest, current: () => boolean): Promise<boolean> {
     return this.#finalHold === 'held' && this.#final !== null && request.role === 'critic' && request.routing.route === 'expert-critic'
@@ -232,7 +290,7 @@ export class IntermediateArtifactTaskHost {
     if (this.#finalHold !== 'held' || !this.#current() || !this.#final) return false;
     const b = this.#options.budget, ceiling = this.#options.policy['expert-critic'].maxCostMicrosPerCall;
     this.#finalHold = 'dispatched'; b.heldModelCalls--; b.heldModelMicros -= ceiling; b.calls++; b.modelCost += ceiling;
-    this.#final = null; return true;
+    this.#final = null;this.#finalReservation?.releaseAfterClear();this.#finalReservation=null; return true;
   }
   #releaseFinal(): void {
     if (this.#finalHold !== 'held') return;
@@ -240,8 +298,8 @@ export class IntermediateArtifactTaskHost {
   }
   retire(): Promise<void> {
     if (!this.#retiring) {
-      this.#controller.abort(); for (const allocation of this.#allocations) allocation.releaseUnsent(); this.#releaseFinal(); this.#program = null; this.#consumption = null; this.#generated = null; this.#final = null;
-      this.#retiring = this.#executor.retire().catch(error => { this.#options.quarantine(error); throw error; });
+      this.#controller.abort(); for (const allocation of this.#allocations) allocation.releaseUnsent(); this.#releaseFinal(); this.#program = null; this.#consumption = null; this.#generated = null; this.#final = null;this.#finalReservation?.releaseAfterClear();this.#finalReservation=null;this.#generationEvidence=null;this.#reviewEvidence=null;this.#independentReview=null;
+      this.#retiring = this.#registry.releaseResourcesAfterDrain(async()=>{await this.#executor.retire();await Promise.all([...this.#hostStages]);}).catch(error => { this.#options.quarantine(error); throw error; });
     }
     return this.#retiring;
   }
