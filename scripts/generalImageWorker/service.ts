@@ -962,14 +962,19 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
         if(localRepair){const settledPolicy=await routingPolicy(controller.signal);if(!settledPolicy||!authorizationCurrent()||grant.modelPolicy!==JSON.stringify(settledPolicy.policy)||settledPolicy.imageService!==null&&JSON.stringify(grant.imageService)!==JSON.stringify(settledPolicy.imageService)){send(response,409,{code:'working-input-unavailable'},origin);return;}}
         const result = parseGeneralImageExperimentOutcome(rawExperiment);
         const enforced = currentRegion ? result?.kind!=='candidate'?result:verifyWorkingImagePreservation(registry.sourceAsset(),currentRegion.pixels,result.pixels,parsed.assets.find(asset=>asset.role==='mask')??null,currentRegion.effectiveMask)?result:null : localRepair ? result?.kind!=='candidate'?result:verifyWorkingImagePreservation(registry.sourceAsset(),localRepair.pixels,result.pixels,parsed.assets.find(asset=>asset.role==='mask')??null,localRepair.effectiveMask)?result:null : result && targetMask ? enforceEffectiveMask(result, registry.sourceAsset(), targetMask) : result;
-        if (child && enforced) { if (enforced.kind !== 'candidate' || !await child.candidate(enforced.pixels)) child.finish(); }
-        else if (child) child.finish();
-        if (enforced?.kind==='candidate'&&enforced.workingOutput) { send(response,502,{code:'invalid-worker-result'},origin); return; }
+        if (enforced?.kind==='candidate'&&enforced.workingOutput) { if(child) child.finish(); send(response,502,{code:'invalid-worker-result'},origin); return; }
+        if (child) {
+          if (enforced?.kind === 'candidate') {
+            if (!authorizationCurrent() || !await child.candidate(enforced.pixels) || !authorizationCurrent()) {
+              child.finish(); send(response,409,{code:'task-unavailable'},origin); return;
+            }
+          } else child.finish();
+        }
         const working=enforced?.kind==='candidate'&&!child&&!parsed.method&&(references.length===0||pythonReference!==null)?await outputRegistry(grant,parsed.taskId,registry.sourceAsset(),parsed.assets.find(asset=>asset.role==='mask')??null):null;
         const workingOutput=enforced?.kind==='candidate'&&working?await working.registerOutput({kind:'python',pixels:enforced.pixels,input:currentRegion?.pixels??localRepair?.pixels??registry.sourceAsset(),...(currentRegion?{inputToken:currentRegion.token}:localRepair?{inputToken:localRepair.token}:{}),...(pythonReference?{pythonReference:pythonReference.asset,pythonReferenceToken:pythonReference.token}:{}),effectiveMask:currentRegion?currentRegion.effectiveMask:localRepair?localRepair.effectiveMask:targetMask??parsed.assets.find(asset=>asset.role==='mask')??null},controller.signal):null;
-        if(currentRegion&&!authorizationCurrent()){send(response,409,{code:'task-unavailable'},origin);return;}
+        if((localRepair||currentRegion)&&(!authorizationCurrent()||enforced?.kind==='candidate'&&working!==grant.working)){send(response,409,{code:'task-unavailable'},origin);return;}
         if((localRepair||currentRegion)&&enforced?.kind==='candidate'&&!workingOutput){send(response,502,{code:'invalid-worker-result'},origin);return;}
-        if (beforeDeadline(grant) && liveGrant(parsed.taskId) === grant && (!child || child.current())) send(response, enforced ? 200 : 502, enforced ? {...enforced,...(workingOutput?{workingOutput}:{})} : { code: 'invalid-worker-result' }, origin);
+        if (beforeDeadline(grant) && liveGrant(parsed.taskId) === grant && grant.intentEpoch === parsed.intentEpoch && (!child || child.current() && (enforced?.kind !== 'candidate' || !child.terminal))) send(response, enforced ? 200 : 502, enforced ? {...enforced,...(workingOutput?{workingOutput}:{})} : { code: 'invalid-worker-result' }, origin);
         return;
       }
       const parsed = parseGeneralImageServiceRequest(value,preparedReferenceCap,supportSetCap); const grant = parsed ? liveGrant(parsed.taskId) : null;
@@ -1021,9 +1026,11 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
       const checkedPixels = parsedResult && restoreMask ? enforceEffectiveMask({kind:'candidate',pixels:parsedResult.pixels,report:{summary:parsedResult.summary,measurements:parsedResult.measurements}},restoreSource,{id:'mask',name:'Mask',role:'mask',...restoreMask}) : null;
       const result = parsedResult && restoreMask ? checkedPixels?.kind==='candidate' ? {...parsedResult,pixels:checkedPixels.pixels} : null : parsedResult;
       if (reservation) await reservation.settle(parsedResult?.chargedMicros ?? ceiling);
-      if (child && result && result.chargedMicros <= ceiling) { if (!await child.candidate(result.pixels)) child.finish(); } else if (child) child.finish();
-      if (!beforeDeadline(grant) || liveGrant(parsed.taskId) !== grant) return;
-      if (!result || result.method || result.workingOutput || result.chargedMicros > ceiling || currentPixels&&!verifyWorkingImagePreservation(parsed.source,currentPixels,result.pixels,parsed.mask,effectiveMask)) { if(parsed.repairInput){grant.imageBlocked=true;grant.working?.revoke();} send(response, 502, { code: 'invalid-provider-result' }, origin); return; }
+      if (!beforeDeadline(grant) || liveGrant(parsed.taskId) !== grant) { if(child) child.finish(); return; }
+      if (!result || result.method || result.workingOutput || result.chargedMicros > ceiling || currentPixels&&!verifyWorkingImagePreservation(parsed.source,currentPixels,result.pixels,parsed.mask,effectiveMask)) { if(child) child.finish(); if(parsed.repairInput){grant.imageBlocked=true;grant.working?.revoke();} send(response, 502, { code: 'invalid-provider-result' }, origin); return; }
+      if (child && (!child.current() || child.terminal || !await child.candidate(result.pixels) || !beforeDeadline(grant) || liveGrant(parsed.taskId) !== grant || !child.current() || child.terminal)) {
+        child.finish(); send(response,409,{code:'task-unavailable'},origin); return;
+      }
       if (parsed.workingInput||parsed.repairInput) {
         try {
           const completedPolicy=await routingPolicy(controller.signal);
@@ -1033,7 +1040,9 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
       const receipt = method ? { contentDigest: method.contentDigest, invocationDigest: method.invocationDigest, serviceContextDigest: method.serviceContextDigest! } : undefined;
       const working=!child&&!method?await outputRegistry(grant,parsed.taskId,parsed.source,parsed.mask):null;
       const workingOutput=working?await working.registerOutput({kind:'image-service',pixels:result.pixels,input:currentPixels??parsed.source,...(consumedInput?{inputToken:consumedInput.token}:{}),effectiveMask},controller.signal):null;
-      if(beforeDeadline(grant)&&liveGrant(parsed.taskId)===grant)send(response, 200, { ...result, ...(receipt ? { method: receipt } : {}), ...(workingOutput?{workingOutput}:{}) }, origin);
+      if(!beforeDeadline(grant)||liveGrant(parsed.taskId)!==grant||grant.intentEpoch!==parsed.intentEpoch||child&&(!child.current()||child.terminal)){send(response,409,{code:'task-unavailable'},origin);return;}
+      if(consumedInput&&(working!==inputRegistry||grant.working!==inputRegistry||!workingOutput)){send(response,502,{code:'invalid-provider-result'},origin);return;}
+      send(response, 200, { ...result, ...(receipt ? { method: receipt } : {}), ...(workingOutput?{workingOutput}:{}) }, origin);
       function armTaskDeadline(granted: TaskGrant): void {
         if (timer) clearTimeout(timer);
         timer = setTimeout(() => {
