@@ -4,8 +4,8 @@ import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
 import { sha256Text } from '@/lib/automation/core/digest';
 import { generalImageByteLength } from '@/lib/automation/generalImage/pixels';
 import { validCollectionFence } from './collectionStoredRecords';
-import { collectionCount, collectionHash, collectionId, collectionText, COLLECTION_JSON_BUDGET } from './collectionGuards';
-import { COLLECTION_EDITION_LIMITS, type CollectionArtifactIdentity, type CollectionArtifactOrigin, type CollectionArtifactReview,
+import { collectionCount, collectionHash, collectionId, collectionText } from './collectionGuards';
+import { COLLECTION_EDITION_JSON_BUDGET, COLLECTION_EDITION_LIMITS, type CollectionArtifactIdentity, type CollectionArtifactOrigin, type CollectionArtifactReview,
   type CollectionEditionSlot, type CollectionEdition, type CollectionEditionDraft, type CollectionEditionTaskLink, type CollectionEditionSubsetLink, type CollectionEditionWrite } from './collectionEditionTypes';
 
 const nullableId = (v: unknown): v is string | null => v === null || collectionId(v);
@@ -81,7 +81,7 @@ export function parseCollectionEdition(value: unknown): CollectionEdition | null
     parentEditionDigest: v.parentEditionDigest, state: v.state as CollectionEdition['state'], slots: slots as CollectionEditionSlot[], contentDigest: v.contentDigest };
 }
 export async function digestCollectionEdition(value: CollectionEditionDraft): Promise<string> {
-  return sha256Text(canonicalStableJson(value, COLLECTION_JSON_BUDGET), { domain: 'collection-edition-v1' });
+  return sha256Text(canonicalStableJson(value, COLLECTION_EDITION_JSON_BUDGET), { domain: 'collection-edition-v1' });
 }
 export async function sealCollectionEdition(value: CollectionEditionDraft): Promise<CollectionEdition> {
   const parsed = parseCollectionEdition({ ...value, contentDigest: '0'.repeat(64) });
@@ -96,7 +96,7 @@ export async function verifyCollectionEdition(value: unknown): Promise<Collectio
 }
 export function collectionEditionSidecarText(edition: CollectionEdition, kind: 'manifest' | 'review-ledger'): string {
   return canonicalStableJson(kind === 'manifest' ? { schema: 'collection-edition-export-v1', exportLayout: 'group-id-global-ordinal-v1', edition } : { schema: 'collection-edition-review-ledger-v1', editionDigest: edition.contentDigest,
-    slots: edition.slots.map(slot => ({ memberId: slot.memberId, artifact: slot.artifact?.identity ?? null, reviews: slot.reviews })) }, COLLECTION_JSON_BUDGET);
+    slots: edition.slots.map(slot => ({ memberId: slot.memberId, artifact: slot.artifact?.identity ?? null, reviews: slot.reviews })) }, COLLECTION_EDITION_JSON_BUDGET);
 }
 export function parseCollectionEditionWrite(value: unknown): CollectionEditionWrite | null {
   const baseKeys = ['schema', 'editionId', 'editionDigest', 'destinationId', 'directoryName', 'groupDirectoryName', 'entryName', 'intentId', 'revision', 'state', 'observedDigest', 'observedBytes', 'kind'];

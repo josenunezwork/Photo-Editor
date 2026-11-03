@@ -5,7 +5,7 @@ import { readExactDataRecord } from '@/lib/automation/core/exactData';
 import { runImageCollectionTransaction } from '@/lib/library/libraryDb';
 import type { ImageCollectionTransaction } from '@/lib/library/imageCollectionTransactions';
 import { collectionForgetKey, collectionSpoolKey, IMAGE_COLLECTION_ERASE_ID, IMAGE_COLLECTION_METADATA_LIMIT_BYTES,
-  imageCollectionIdFromKey, imageCollectionProjectIdFromKey, imageCollectionUsage, type ImageCollectionRows } from '@/lib/library/imageCollectionSchema';
+  imageCollectionIdFromKey, imageCollectionProjectIdFromKey, imageCollectionUsage, imageCollectionEditionPixelWindow, type ImageCollectionRows } from '@/lib/library/imageCollectionSchema';
 import { cohortForgetKey, cohortProjectIdFromKey, GENERAL_IMAGE_COHORT_QUOTA_BYTES, GENERAL_IMAGE_COHORT_QUOTA_ID,
   sharedImageQuotaUsage, sharedImageActiveItems } from '@/lib/library/imageCohortSchema';
 import { PROCESS_RESOURCE_NAMES, scopedResourceName } from '@/lib/platform/resourceScope';
@@ -91,7 +91,8 @@ function applyMutation<T>(view: ImageCollectionTransaction, current: CollectionS
   try { imageCollectionUsage(rows); } catch (error) {
     if (error instanceof Error && error.message === 'Collection metadata capacity exceeded.') throw new GeneralImageCollectionStoreError('quota'); throw error;
   }
-  let windowCount = 0; let windowPixels = 0;
+  const editionWindow = imageCollectionEditionPixelWindow(rows, header.fence.projectId, header.fence.collectionId);
+  let windowCount = editionWindow.items; let windowPixels = editionWindow.pixels;
   for (const item of items) {
     const member = header.manifest.members[item.index]!;
     const spool = own.spool.find(row => isRecord(row) && row.id === collectionSpoolKey(header.fence.projectId, header.fence.collectionId, item.memberId));

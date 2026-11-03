@@ -1,6 +1,7 @@
 import type { GeneralImageCollectionFence } from './collectionStoreTypes';
 
 /** Inert local edition records never restore task, publication or filesystem authority. */
+export const COLLECTION_EDITION_JSON_BUDGET = Object.freeze({ maxDepth: 32, maxNodes: 300_000, maxStringCodeUnits: 4 * 1024 * 1024, maxUtf8Bytes: 4 * 1024 * 1024 });
 export const COLLECTION_EDITION_LIMITS = Object.freeze({ slots: 500, reviewsPerSlot: 4, findings: 32, editions: 32, revisions: Number.MAX_SAFE_INTEGER, writes: 502 });
 export interface CollectionArtifactIdentity {
   readonly artifactId: string; readonly pngDigest: string; readonly pngBytes: number;
@@ -65,6 +66,10 @@ export interface CollectionEditionStore {
   commitSubsetLink(input: Readonly<{ edition: CollectionEdition; link: CollectionEditionSubsetLink; expectedRevision: number | null; stillAuthorized: () => boolean }>): Promise<CollectionEditionSubsetLink>;
   readTaskLinks(edition: CollectionEdition): Promise<readonly CollectionEditionTaskLink[]>;
   commitTaskLink(input: Readonly<{ edition: CollectionEdition; link: CollectionEditionTaskLink; expectedRevision: number | null; stillAuthorized: () => boolean }>): Promise<CollectionEditionTaskLink>;
+  saveArtifactDestination(edition: CollectionEdition, destination: CollectionEditionDestination, stillAuthorized: () => boolean): Promise<void>;
+  readArtifactDestination(edition: CollectionEdition): Promise<CollectionEditionDestination | null>;
+  readArtifactWrites(edition: CollectionEdition, memberId: string): Promise<readonly CollectionEditionWrite[]>;
+  commitArtifactWrite(input: Readonly<{ edition: CollectionEdition; write: CollectionEditionWrite; expectedRevision: number | null; stillAuthorized: () => boolean }>): Promise<CollectionEditionWrite>;
   readWrites(edition: CollectionEdition): Promise<readonly CollectionEditionWrite[]>;
   commitWrite(input: Readonly<{ edition: CollectionEdition; write: CollectionEditionWrite; expectedRevision: number | null; stillAuthorized: () => boolean }>): Promise<CollectionEditionWrite>;
 }

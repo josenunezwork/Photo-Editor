@@ -59,6 +59,20 @@ export function imageCollectionMetadataBytes(value: unknown): number {
   return size;
 }
 
+/** Edition reservations and retained artifacts share the ordinary collection's pixel window. */
+export function imageCollectionEditionPixelWindow(rows: ImageCollectionRows, projectId: string, collectionId: string): { items: number; pixels: number } {
+  let items = 0; let pixels = 0;
+  for (const row of rows.sources) {
+    if (!isRecord(row) || imageCollectionProjectIdFromKey(row.id) !== projectId || imageCollectionIdFromKey(row.id) !== collectionId
+      || !isRecord(row.data) || row.data.tag !== IMAGE_COLLECTION_EDITION_PIXEL_TAG) continue;
+    const { width, height } = row.data;
+    if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || (width as number) < 1 || (height as number) < 1
+      || (width as number) * (height as number) > 2_000_000) throw new Error('Invalid edition pixel window.');
+    items++; pixels += (width as number) * (height as number);
+  }
+  return { items, pixels };
+}
+
 export function imageCollectionUsage(rows: ImageCollectionRows): { committedBytes: number; reservedBytes: number; metadataBytes: number; metadataReservedBytes: number; activeItems: number } {
   let committedBytes = 0; let reservedBytes = 0; let metadataBytes = 0; let metadataReservedBytes = 0; let activeItems = 0;
   const perJob = new Map<string, { actual: number; reserved: number }>();

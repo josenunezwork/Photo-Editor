@@ -6,13 +6,15 @@ import { decodeRgba8Png, isRgba8Png } from '@/lib/image/pngDecoder';
 import { runImageCollectionTransaction } from '@/lib/library/libraryDb';
 import type { ImageCollectionTransaction } from '@/lib/library/imageCollectionTransactions';
 import { collectionSourceKey, collectionSpoolKey, collectionForgetKey, IMAGE_COLLECTION_ERASE_ID, IMAGE_COLLECTION_EDITION_PIXEL_TAG,
-  imageCollectionUsage, type ImageCollectionRows } from '@/lib/library/imageCollectionSchema';
+  imageCollectionUsage, imageCollectionEditionPixelWindow, IMAGE_COLLECTION_METADATA_LIMIT_BYTES, type ImageCollectionRows } from '@/lib/library/imageCollectionSchema';
 import { sharedImageQuotaUsage, GENERAL_IMAGE_COHORT_QUOTA_BYTES, GENERAL_IMAGE_COHORT_QUOTA_ID } from '@/lib/library/imageCohortSchema';
-import { collectionEpoch, readStoredCollectionHeader, sameCollectionFence } from './collectionStoredRecords';
+import { collectionEpoch, collectionRowsFor, headerEnvelope, readStoredCollectionHeader, readStoredCollectionItems, sameCollectionFence } from './collectionStoredRecords';
+import { isCollectionReviewPreviewThumbnailOnly } from './collectionReviewPreview';
 import { collectionCount, collectionId } from './collectionGuards';
-import { collectionEditionAccessFence, createCollectionEditionStore } from './collectionEditionPersistence';
+import { collectionEditionAccessFence, createCollectionEditionStore, requireCurrentCollectionEdition } from './collectionEditionPersistence';
 import { parseCollectionArtifactIdentity, sameCollectionArtifactIdentity } from './collectionEditionProtocol';
 import type { CollectionArtifactIdentity, CollectionEdition, CollectionEditionWrite } from './collectionEditionTypes';
+import { selectionMetadataHold } from './collectionSampleStorage';
 import type { GeneralImageCollectionFence } from './collectionStoreTypes';
 
 declare const reservationBrand: unique symbol;
@@ -23,6 +25,7 @@ interface PixelRecord { readonly id: string; readonly storageVersion: 1; readonl
   readonly reservedBytes: number; readonly artifact: CollectionArtifactIdentity | null;
 } }
 const reservations = new WeakMap<CollectionEditionPixelReservation, Reservation>();
+const activeReservationIds = new Set<string>();
 const member = (id: string) => `$edition-pixels:${id}`;
 const metaKey = (f: GeneralImageCollectionFence, id: string) => collectionSourceKey(f.projectId, f.collectionId, member(id));
 const spoolKey = (f: GeneralImageCollectionFence, id: string) => collectionSpoolKey(f.projectId, f.collectionId, member(id));
@@ -49,10 +52,23 @@ function records(view: ImageCollectionTransaction, f: GeneralImageCollectionFenc
 function apply(view: ImageCollectionTransaction, row: PixelRecord | null, png: Blob | null, f: GeneralImageCollectionFence, reservationId: string): void {
   const sourceId = metaKey(f, reservationId), pixelId = spoolKey(f, reservationId);
   const spool = { id: pixelId, storageVersion: 1, sourcePng: null, resultPng: png, previewPng: null, overlayPng: null };
-  const rows: ImageCollectionRows = { ...view.rows, sources: [...view.rows.sources.filter(v => !isRecord(v) || v.id !== sourceId), ...(row ? [row] : [])],
+  let rows: ImageCollectionRows = { ...view.rows, sources: [...view.rows.sources.filter(v => !isRecord(v) || v.id !== sourceId), ...(row ? [row] : [])],
     spool: [...view.rows.spool.filter(v => !isRecord(v) || v.id !== pixelId), ...(png ? [spool] : [])] };
+  const header = readStoredCollectionHeader(view.rows, f.projectId, f.collectionId)!;
+  let adjusted: ReturnType<typeof headerEnvelope> | null = null;
+  if (header.parentReceipt && !header.stopped) {
+    const unreserved = headerEnvelope({ ...header, metadataReservedBytes: 0 });
+    const headers = rows.headers.map(value => isRecord(value) && value.id === unreserved.id ? unreserved : value);
+    const actual = imageCollectionUsage(collectionRowsFor({ ...rows, headers }, f.projectId, f.collectionId)).metadataBytes;
+    const logicalHold = readStoredCollectionItems(view.rows, header).reduce((sum, item) => sum + item.metadataHoldBytes, selectionMetadataHold(header.selection));
+    if (actual + logicalHold > IMAGE_COLLECTION_METADATA_LIMIT_BYTES) throw new Error('Collection metadata capacity exceeded.');
+    adjusted = headerEnvelope({ ...header, revision: header.revision + 1, metadataReservedBytes: IMAGE_COLLECTION_METADATA_LIMIT_BYTES - actual });
+    const changedHeader = adjusted;
+    rows = { ...rows, headers: headers.map(value => isRecord(value) && value.id === changedHeader.id ? changedHeader : value) };
+  }
   imageCollectionUsage(rows); const usage = sharedImageQuotaUsage(view.cohorts, rows);
   if (usage.committedBytes + usage.reservedBytes > GENERAL_IMAGE_COHORT_QUOTA_BYTES) throw new Error('Edition pixel capacity exceeded.');
+  if (adjusted) view.stores.headers.put(adjusted);
   if (row) view.stores.sources.put(row); else view.stores.sources.delete(sourceId);
   if (png) view.stores.spool.put(spool); else view.stores.spool.delete(pixelId);
   view.cohortStore.put({ id: GENERAL_IMAGE_COHORT_QUOTA_ID, ...usage });
@@ -74,12 +90,22 @@ export async function reserveCollectionEditionPixels(edition: CollectionEdition,
   if (!f || !collectionId(spec.reservationId) || !collectionCount(spec.width) || !collectionCount(spec.height) || !spec.width || !spec.height || spec.width * spec.height > 2_000_000
     || !collectionCount(spec.maxBytes, 32 * 1024 * 1024) || spec.maxBytes < 1 || !await createCollectionEditionStore().isCurrent(edition)) throw new Error('Invalid edition pixel reservation.');
   await runImageCollectionTransaction(f.projectId, 'readwrite', view => {
-    current(view, f); check(stillAuthorized); const rows = records(view, f);
-    if (rows.some(r => r.data.reservationId === spec.reservationId) || rows.length >= 12 || rows.reduce((n, r) => n + r.data.width * r.data.height, spec.width * spec.height) > 12_000_000) throw new Error('Edition pixel window full.');
+    current(view, f); requireCurrentCollectionEdition(view, edition); check(stillAuthorized); const rows = records(view, f);
+    const header = readStoredCollectionHeader(view.rows, f.projectId, f.collectionId)!;
+    const editionWindow = imageCollectionEditionPixelWindow(view.rows, f.projectId, f.collectionId);
+    let count = editionWindow.items + 1, pixels = editionWindow.pixels + spec.width * spec.height;
+    for (const item of readStoredCollectionItems(view.rows, header)) {
+      const spool = view.rows.spool.find(row => isRecord(row) && row.id === collectionSpoolKey(f.projectId, f.collectionId, item.memberId));
+      const hasPixels = isRecord(spool) && ['sourcePng', 'resultPng', 'previewPng', 'overlayPng'].some(field => spool[field] instanceof Blob)
+        && !isCollectionReviewPreviewThumbnailOnly(header, item, spool);
+      if (item.reservedBytes > 0 || hasPixels) { count++; const member = header.manifest.members[item.index]!; if (member.kind === 'image') pixels += member.source.width * member.source.height; }
+    }
+    if (rows.some(r => r.data.reservationId === spec.reservationId) || count > 12 || pixels > 12_000_000) throw new Error('Edition pixel window full.');
     apply(view, { id: metaKey(f, spec.reservationId), storageVersion: 1, handle: null, data: { tag: IMAGE_COLLECTION_EDITION_PIXEL_TAG,
       reservationId: spec.reservationId, width: spec.width, height: spec.height, reservedBytes: spec.maxBytes, artifact: null } }, null, f, spec.reservationId);
   });
   const token = Object.freeze({ reservationId: spec.reservationId }) as CollectionEditionPixelReservation;
+  activeReservationIds.add(metaKey(f, spec.reservationId));
   reservations.set(token, { edition, fence: f, width: spec.width, height: spec.height, bytes: spec.maxBytes }); return token;
 }
 export async function retainCollectionEditionPixels(token: CollectionEditionPixelReservation, value: CollectionArtifactIdentity, png: Blob, stillAuthorized: () => boolean): Promise<void> {
@@ -87,11 +113,11 @@ export async function retainCollectionEditionPixels(token: CollectionEditionPixe
   if (!bound || !artifact || !(png instanceof Blob) || artifact.width !== bound.width || artifact.height !== bound.height || artifact.pngBytes > bound.bytes) throw new Error('Edition pixel reservation unavailable.');
   check(stillAuthorized); await verifyPng(png, artifact); check(stillAuthorized);
   await runImageCollectionTransaction(bound.fence.projectId, 'readwrite', view => {
-    current(view, bound.fence); check(stillAuthorized); const rows = records(view, bound.fence), row = rows.find(r => r.data.reservationId === token.reservationId);
+    current(view, bound.fence); requireCurrentCollectionEdition(view, bound.edition); check(stillAuthorized); const rows = records(view, bound.fence), row = rows.find(r => r.data.reservationId === token.reservationId);
     if (!row || row.data.artifact !== null || row.data.reservedBytes !== bound.bytes || rows.some(r => r.data.artifact?.artifactId === artifact.artifactId)) throw new Error('Edition pixel reservation stale.');
     apply(view, { ...row, data: { ...row.data, reservedBytes: 0, artifact } }, png, bound.fence, token.reservationId);
   });
-  reservations.delete(token);
+  reservations.delete(token); activeReservationIds.delete(metaKey(bound.fence, token.reservationId));
 }
 export async function cancelCollectionEditionPixelReservation(token: CollectionEditionPixelReservation, stillAuthorized: () => boolean): Promise<void> {
   const bound = reservations.get(token); if (!bound) return; check(stillAuthorized);
@@ -99,13 +125,13 @@ export async function cancelCollectionEditionPixelReservation(token: CollectionE
     current(view, bound.fence); check(stillAuthorized); const row = records(view, bound.fence).find(r => r.data.reservationId === token.reservationId);
     if (!row || row.data.artifact !== null) throw new Error('Edition reservation cannot be cancelled.');
     apply(view, null, null, bound.fence, token.reservationId);
-  }); reservations.delete(token);
+  }); reservations.delete(token); activeReservationIds.delete(metaKey(bound.fence, token.reservationId));
 }
 export async function readCollectionEditionPixels(edition: CollectionEdition, value: CollectionArtifactIdentity): Promise<Blob | null> {
   const f = collectionEditionAccessFence(edition), artifact = parseCollectionArtifactIdentity(value);
   if (!f || !artifact || !await createCollectionEditionStore().isCurrent(edition)) return null;
   const result = await runImageCollectionTransaction(f.projectId, 'readonly', view => {
-    current(view, f); const row = records(view, f).find(r => r.data.artifact && sameCollectionArtifactIdentity(r.data.artifact, artifact));
+    current(view, f); requireCurrentCollectionEdition(view, edition); const row = records(view, f).find(r => r.data.artifact && sameCollectionArtifactIdentity(r.data.artifact, artifact));
     if (!row) return null; const spool = view.rows.spool.find(v => isRecord(v) && v.id === spoolKey(f, row.data.reservationId));
     if (!isRecord(spool) || !(spool.resultPng instanceof Blob)) throw new Error('Edition retained PNG missing.');
     return spool.resultPng;
@@ -118,10 +144,47 @@ export async function releaseWrittenCollectionEditionPixels(edition: CollectionE
   if (write.kind !== 'artifact' || write.state !== 'written') throw new Error('Verified artifact write required.');
   const f = collectionEditionAccessFence(edition); if (!f) throw new Error('Fresh edition access required.');
   check(stillAuthorized);
-  const written = (await createCollectionEditionStore().readWrites(edition)).find(w => w.intentId === write.intentId);
+  const store = createCollectionEditionStore();
+  const frozenWrites = edition.state === 'frozen' ? await store.readWrites(edition) : [];
+  const written = [...frozenWrites, ...await store.readArtifactWrites(edition, write.memberId)].find(w => w.intentId === write.intentId);
   if (!written || JSON.stringify(written) !== JSON.stringify(write)) throw new Error('Written edition observation missing.');
   await runImageCollectionTransaction(f.projectId, 'readwrite', view => {
-    current(view, f); check(stillAuthorized); const row = records(view, f).find(r => r.data.artifact && sameCollectionArtifactIdentity(r.data.artifact, write.artifact));
+    current(view, f); requireCurrentCollectionEdition(view, edition); check(stillAuthorized); const row = records(view, f).find(r => r.data.artifact && sameCollectionArtifactIdentity(r.data.artifact, write.artifact));
     if (row) apply(view, null, null, f, row.data.reservationId);
   });
+}
+
+export interface CollectionEditionPixelRecovery {
+  readonly reservationId: string; readonly width: number; readonly height: number; readonly reservedBytes: number;
+  readonly artifact: CollectionArtifactIdentity | null; readonly referenced: boolean; readonly recoverable: boolean;
+}
+/** Recovery inventories retained bytes without recreating a checked task or publication witness. */
+export async function listCollectionEditionPixelRecovery(edition: CollectionEdition): Promise<readonly CollectionEditionPixelRecovery[]> {
+  const fence = collectionEditionAccessFence(edition); if (!fence) throw new Error('Fresh edition access required.');
+  if (!await createCollectionEditionStore().isCurrent(edition)) throw new Error('Stale edition recovery.');
+  return runImageCollectionTransaction(fence.projectId, 'readonly', view => {
+    current(view, fence); requireCurrentCollectionEdition(view, edition);
+    return Object.freeze(records(view, fence).map(row => {
+      const artifact = row.data.artifact;
+      const referenced = !!artifact && collectionRowsFor(view.rows, fence.projectId, fence.collectionId).sources.some(source => {
+        if (!isRecord(source) || !isRecord(source.data) || source.data.kind !== 'artifact-identity' || !isRecord(source.data.value)) return false;
+        const identity = parseCollectionArtifactIdentity(source.data.value.identity); return !!identity && sameCollectionArtifactIdentity(identity, artifact);
+      });
+      return Object.freeze({ reservationId: row.data.reservationId, width: row.data.width, height: row.data.height, reservedBytes: row.data.reservedBytes,
+        artifact: artifact ? Object.freeze({ ...artifact }) : null, referenced, recoverable: !artifact && !activeReservationIds.has(metaKey(fence, row.data.reservationId)) });
+    }));
+  });
+}
+/** Only an unused durable reservation can regain a cancellation/retention token after reload. */
+export async function recoverCollectionEditionPixelReservation(edition: CollectionEdition, reservationId: string, stillAuthorized: () => boolean): Promise<CollectionEditionPixelReservation> {
+  const fence = collectionEditionAccessFence(edition); if (!fence || !collectionId(reservationId)) throw new Error('Invalid edition recovery.');
+  check(stillAuthorized);
+  const bound = await runImageCollectionTransaction(fence.projectId, 'readonly', view => {
+    current(view, fence); requireCurrentCollectionEdition(view, edition); check(stillAuthorized);
+    const row = records(view, fence).find(row => row.data.reservationId === reservationId);
+    if (!row || row.data.artifact || activeReservationIds.has(metaKey(fence, reservationId))) throw new Error('Edition reservation is not recoverable.');
+    activeReservationIds.add(metaKey(fence, reservationId));
+    return { edition, fence, width: row.data.width, height: row.data.height, bytes: row.data.reservedBytes };
+  });
+  const token = Object.freeze({ reservationId }) as CollectionEditionPixelReservation; reservations.set(token, bound); return token;
 }
