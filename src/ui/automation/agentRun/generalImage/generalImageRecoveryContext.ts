@@ -24,17 +24,21 @@ export function hasUnmetGeneralImageRequirements(view: GeneralImageTaskView): bo
 export function generalImageRecoveryGuidance(view: GeneralImageTaskView): string | null {
   const guidance = COPY.guidance;
   if (view.notice?.kind === 'publication-uncertain') return guidance.publicationUncertain;
-  if (view.phase === 'stopped') return guidance.stopped;
-  if (view.phase === 'expired') return guidance.expired;
+  if (view.transitionPending) return guidance.transitionPending;
+  if (view.notice?.kind === 'continuation-refused') return guidance.continuationRefused;
+  if (view.notice?.kind === 'retirement-failed') return guidance.retirementFailed;
+  if (view.phase === 'stopped') return view.canContinue ? guidance.stoppedContinuable : guidance.stopped;
+  if (view.phase === 'expired') return view.canContinue ? guidance.expiredContinuable : guidance.expired;
   if (view.notice) {
     switch (view.notice.kind) {
       case 'worker-changed': return guidance.workerChanged;
       case 'worker-unavailable': return guidance.workerUnavailable;
-      case 'retirement-failed': return guidance.retirementFailed;
-      case 'continuation-refused': return guidance.continuationRefused;
     }
   }
+  if (view.phase === 'held') return guidance.held;
+  if (view.holdRequested) return guidance.holdRequested;
   if (view.phase === 'needs-input') return guidance.needsInput;
+  if (view.canProceed) return guidance.proceed;
   if (view.phase !== 'failed' && view.phase !== 'partial' && view.phase !== 'unsupported') return null;
   if (view.modelCalls >= GENERAL_IMAGE_LIMITS.maxModelCalls
     || (view.modelAllowanceMicros > 0 && view.modelCostMicros >= view.modelAllowanceMicros)) return guidance.modelLimit;

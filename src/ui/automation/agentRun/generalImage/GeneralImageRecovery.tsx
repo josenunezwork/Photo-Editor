@@ -31,7 +31,7 @@ export function GeneralImageRecovery({ view, selected, error, onSelect }: Readon
     </dl>
     {guidance ? <div className="grid gap-1 rounded border border-border p-2 text-[12px] leading-5 text-secondary"><h5 className="font-medium text-primary">{COPY.nextStep}</h5><p>{guidance}</p></div> : null}
     {working && hasUnmetGeneralImageRequirements(view) ? <p className="text-[12px] leading-5 text-secondary">{COPY.workingResultPartial}</p> : null}
-    {working ? <button type="button" className={`${ASK_CONTROL_CLASS} min-h-11 w-fit`} disabled={view.transitionPending} onClick={() => onSelect(working.id)}>{COPY.viewWorking}</button> : null}
+    {working ? <button type="button" className={`${ASK_CONTROL_CLASS} min-h-11 w-fit`} disabled={view.transitionPending || view.activeRequest !== null || ['planning', 'experimenting', 'reviewing', 'publishing', 'held'].includes(view.phase)} onClick={() => onSelect(working.id)}>{COPY.viewWorking}</button> : null}
     {rejected.length ? <details><summary className="focus-ring flex min-h-11 cursor-pointer items-center text-[12px] font-medium text-primary">{COPY.rejectedCritiques}</summary><div className="grid gap-2">{rejected.map(candidate => <article key={candidate.id} className="grid gap-1 rounded border border-border p-2 text-[12px] leading-5 text-secondary"><h5 className="font-medium text-primary">{candidate.id}</h5><p>{candidate.summary}</p><p>{candidate.reviewSummary || TASK_COPY.modelRequestedChanges}</p>{hasEarlierGeneralImageCritique(candidate, view) ? <p>{COPY.earlierDirectionReview}</p> : null}</article>)}</div></details> : null}
   </section>;
 }
