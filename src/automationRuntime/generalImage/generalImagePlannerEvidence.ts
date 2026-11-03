@@ -1,0 +1,104 @@
+import { GENERAL_IMAGE_LIMITS, type GeneralImageAsset, type GeneralImageInspectionRect, type GeneralImageModelRequest, type GeneralImagePixels, type GeneralImagePreview, type GeneralImageProposal } from '@/lib/automation/generalImage/types';
+import { GENERAL_IMAGE_ORDINARY_TASK_INSPECTION_LIMIT } from '@/lib/automation/generalImage/ordinaryTaskPolicy';
+
+type Inspection = Extract<GeneralImageProposal, { kind: 'inspect' }>;
+export interface GeneralImagePlannerEvidenceBinding {
+  readonly taskId: string;
+  readonly intentEpoch: number;
+  readonly source: GeneralImageAsset;
+  readonly mask: GeneralImageAsset | null;
+  readonly assets: readonly Readonly<{ id: string; identity: object; pixels: Pick<GeneralImagePixels, 'width' | 'height'> }>[];
+  readonly regions: readonly object[];
+}
+type CaptureRecord = Pick<GeneralImagePreview, 'assetId' | 'width' | 'height'> & { readonly crop: NonNullable<GeneralImagePreview['crop']> };
+const MAX_RECORDS = GENERAL_IMAGE_ORDINARY_TASK_INSPECTION_LIMIT * GENERAL_IMAGE_LIMITS.maxInspectionViews;
+const MAX_CROPS = GENERAL_IMAGE_LIMITS.maxInspections * GENERAL_IMAGE_LIMITS.maxInspectionViews;
+const sameRect = (left: GeneralImageInspectionRect, right: GeneralImageInspectionRect) => left.x === right.x && left.y === right.y && left.width === right.width && left.height === right.height;
+const sameScope = (left: GeneralImagePlannerEvidenceBinding, right: GeneralImagePlannerEvidenceBinding) => left.taskId === right.taskId && left.intentEpoch === right.intentEpoch && left.source === right.source && left.mask === right.mask && left.regions.length === right.regions.length && left.regions.every((region, index) => region === right.regions[index]);
+
+/** Rectangle strips establish complete native coverage without treating overlap as proof. */
+function covered(rect: GeneralImageInspectionRect, coverage: readonly GeneralImageInspectionRect[]): boolean {
+  const right = rect.x + rect.width; const bottom = rect.y + rect.height;
+  const intersects = coverage.filter(item => item.x < right && item.x + item.width > rect.x && item.y < bottom && item.y + item.height > rect.y);
+  const edges = [...new Set([rect.x, right, ...intersects.flatMap(item => [Math.max(rect.x, item.x), Math.min(right, item.x + item.width)])])].sort((a, b) => a - b);
+  for (let index = 1; index < edges.length; index += 1) {
+    const spans = intersects.filter(item => item.x <= edges[index - 1]! && item.x + item.width >= edges[index]!).sort((a, b) => a.y - b.y);
+    let reached = rect.y;
+    for (const span of spans) { if (span.y > reached) break; reached = Math.max(reached, span.y + span.height); }
+    if (reached < bottom) return false;
+  }
+  return edges.length > 1;
+}
+
+/** Captures belong to live task inputs; aliases never stand in for candidate pixel identity. */
+export class GeneralImagePlannerEvidence {
+  private binding: GeneralImagePlannerEvidenceBinding | null = null;
+  private crops: readonly GeneralImagePreview[] = [];
+  private records: readonly CaptureRecord[] = [];
+  private focused = new Set<string>();
+  reset(): void { this.binding = null; this.crops = []; this.records = []; this.focused.clear(); }
+  private sync(binding: GeneralImagePlannerEvidenceBinding): void {
+    const previous = this.binding;
+    if (!previous || !sameScope(previous, binding)) this.reset();
+    else {
+      const current = (id: string) => binding.assets.some(asset => asset.id === id && previous.assets.some(old => old.id === id && old.identity === asset.identity));
+      this.crops = this.crops.filter(crop => current(crop.assetId));
+      this.records = this.records.filter(record => current(record.assetId));
+      this.focused = new Set([...this.focused].filter(current));
+    }
+    this.binding = binding;
+  }
+  isCurrent(binding: GeneralImagePlannerEvidenceBinding, current: GeneralImagePlannerEvidenceBinding): boolean {
+    return sameScope(binding, current) && binding.assets.length === current.assets.length && binding.assets.every(asset => current.assets.some(item => item.id === asset.id && item.identity === asset.identity));
+  }
+  read(binding: GeneralImagePlannerEvidenceBinding): readonly GeneralImagePreview[] {
+    this.sync(binding);
+    return this.crops.slice(-GENERAL_IMAGE_LIMITS.maxInspectionViews);
+  }
+  feedback(binding: GeneralImagePlannerEvidenceBinding, previews: readonly GeneralImagePreview[]): string {
+    this.sync(binding);
+    if (!this.records.length) return '';
+    return `Host capture records for unchanged task inputs (capture geometry only, no visual conclusions): ${JSON.stringify(this.records.map(record => ({ assetId: record.assetId, rect: [record.crop.x, record.crop.y, record.crop.width, record.crop.height], source: [record.crop.sourceWidth, record.crop.sourceHeight], attached: previews.some(preview => preview.assetId === record.assetId && preview.crop && sameRect(preview.crop, record.crop)) })))}. Only records marked attached have images in this request. Reuse prior evidence when sufficient; uncovered detail or one focused native-covered view per asset remains eligible.`;
+  }
+  inspection(binding: GeneralImagePlannerEvidenceBinding, proposal: Inspection, request: Pick<GeneralImageModelRequest, 'previews'>): Readonly<{ proposal: Inspection; focused: readonly string[] }> | null {
+    this.sync(binding);
+    if (proposal.views.some(view => view.assetId.startsWith('diagnostic-'))) return { proposal, focused: [] };
+    const focused: string[] = [];
+    const views = proposal.views.filter(({ assetId, rect }, index) => {
+      if (proposal.views.slice(0, index).some(view => view.assetId === assetId && sameRect(view.rect, rect))) return false;
+      const asset = binding.assets.find(item => item.id === assetId);
+      if (!asset) return true;
+      const captures = this.records.filter(record => record.assetId === assetId);
+      if (captures.some(crop => sameRect(crop.crop, rect))) {
+        const reusable = this.crops.find(crop => crop.assetId === assetId && sameRect(crop.crop!, rect));
+        if (reusable) { this.crops = Object.freeze([...this.crops.filter(crop => crop !== reusable), reusable]); return false; }
+        const attached = request.previews.some(preview => preview.assetId === assetId && preview.crop && sameRect(preview.crop, rect));
+        if (!attached && !this.focused.has(assetId) && !focused.includes(assetId)) { focused.push(assetId); return true; }
+        return false;
+      }
+      const native = [...request.previews, ...captures].flatMap<GeneralImageInspectionRect>(preview => {
+        if (preview.assetId !== assetId) return [];
+        const crop = preview.crop;
+        if (crop) return crop.sourceWidth === asset.pixels.width && crop.sourceHeight === asset.pixels.height && preview.width === crop.width && preview.height === crop.height ? [crop] : [];
+        return preview.width === asset.pixels.width && preview.height === asset.pixels.height ? [{ x: 0, y: 0, width: preview.width, height: preview.height }] : [];
+      });
+      if (!covered(rect, native)) return true;
+      if (native.some(item => sameRect(item, rect)) || this.focused.has(assetId) || focused.includes(assetId)) return false;
+      focused.push(assetId); return true;
+    });
+    return views.length ? { proposal: { ...proposal, views }, focused } : null;
+  }
+  retain(binding: GeneralImagePlannerEvidenceBinding, captures: readonly GeneralImagePreview[], focused: readonly string[]): void {
+    this.sync(binding);
+    const retained = [...this.crops];
+    const records = [...this.records];
+    for (const capture of captures) {
+      if (!capture.crop || !binding.assets.some(asset => asset.id === capture.assetId)) continue;
+      if (!records.some(record => record.assetId === capture.assetId && sameRect(record.crop, capture.crop!))) records.push({ assetId: capture.assetId, crop: Object.freeze({ ...capture.crop }), width: capture.width, height: capture.height });
+      if (!retained.some(crop => crop.assetId === capture.assetId && sameRect(crop.crop!, capture.crop!))) retained.push(Object.freeze({ ...capture, crop: Object.freeze({ ...capture.crop }) }));
+    }
+    this.crops = Object.freeze(retained.slice(-MAX_CROPS));
+    this.records = Object.freeze(records.slice(-MAX_RECORDS));
+    focused.forEach(id => this.focused.add(id));
+  }
+}
