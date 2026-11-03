@@ -8,6 +8,8 @@ export const INTERMEDIATE_RESOURCE_LIMITS = Object.freeze({
   retainedFinalBytesService: 64 * 1024 * 1024,
   maxQueuedStages: 8,
 });
+/** Only trusted service configuration may raise scratch capacity; this does not change source or request limits. */
+export const INTERMEDIATE_STAGE_BYTES_SERVICE_MAX = 1024 * 1024 * 1024;
 export interface IntermediateResourceBudgetLimits {
   readonly registryBytesPerLifecycle: number;
   readonly registryBytesService: number;
@@ -73,7 +75,7 @@ export class IntermediateResourceBudget {
       || limits.registryBytesPerLifecycle > INTERMEDIATE_RESOURCE_LIMITS.registryBytesPerLifecycle
       || !count(limits.registryBytesService) || limits.registryBytesService < limits.registryBytesPerLifecycle
       || limits.registryBytesService > INTERMEDIATE_RESOURCE_LIMITS.registryBytesService
-      || !count(limits.stageBytesService) || limits.stageBytesService < 1 || limits.stageBytesService > INTERMEDIATE_RESOURCE_LIMITS.stageBytesService
+      || !count(limits.stageBytesService) || limits.stageBytesService < 1 || limits.stageBytesService > INTERMEDIATE_STAGE_BYTES_SERVICE_MAX
       || !count(limits.retainedFinalBytesService) || limits.retainedFinalBytesService < 1 || limits.retainedFinalBytesService > INTERMEDIATE_RESOURCE_LIMITS.retainedFinalBytesService
       || !count(limits.maxQueuedStages) || limits.maxQueuedStages > INTERMEDIATE_RESOURCE_LIMITS.maxQueuedStages) throw unavailable();
     this.#limits = Object.freeze({ ...limits });
