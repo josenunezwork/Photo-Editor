@@ -1539,7 +1539,7 @@ export function createGeneralImageTaskController(
         if (!capacity || (count !== 2 && count !== 3) || capacity.maxVariantsNow < count || !input || !view.taskId || !pairedStatus?.imageService || pendingMethod || methods.loadedMethod() !== null || proposal.maskAssetId !== (maskAsset(input.assets)?.id ?? null)) { feedback = VARIANTS_COPY.unavailable; continue; }
         if (!(await suspendAt(runEpoch, 'before-image-edit', 'experimenting'))) return;
         const captured = input, task = view.taskId, service = pairedStatus.imageService, source = sourceAsset(captured.assets)!, mask = maskAsset(captured.assets), context = workingContext();
-        const current = () => live(runEpoch) && input === captured && view.taskId === task && view.intentRevision === requestRevision && pendingDirection === null && sourceAsset(captured.assets) === source && maskAsset(captured.assets) === mask && pairedStatus?.imageService === service;
+        const current = () => live(runEpoch) && !modelReceiptInvalid && input === captured && view.taskId === task && view.intentRevision === requestRevision && pendingDirection === null && sourceAsset(captured.assets) === source && maskAsset(captured.assets) === mask && pairedStatus?.imageService === service;
         const refreshed = variantsCapacity();
         if (!context || !current() || !refreshed || refreshed.maxVariantsNow < count || !variantReviews.reserve(task, requestRevision, count, refreshed.expertReviewCeilingMicros, refreshed.selectorCeilingMicros)) { feedback = VARIANTS_COPY.unavailable; continue; }
         const claimed = requirementIds(proposal.requirementIds, view.requirements);
@@ -1558,7 +1558,7 @@ export function createGeneralImageTaskController(
               for (const arm of result.outcomes) {
                 assignmentReserved -= ceiling - arm.receipt.retainedMicros;
                 if (arm.receipt.dispatch === 'notSent') { taskImageCeilings -= ceiling; taskImageCalls -= 1; }
-                if (arm.kind === 'failed') { const detail = VARIANTS_COPY.armFailed(arm.failure.kind, arm.failure.dispatch); recordAttempt('image-edit', 'failed', claimed, null, detail); journal('failure', detail); }
+                if (arm.kind === 'failed') { if (arm.failure.kind === 'auth' || arm.failure.kind === 'billing' || arm.failure.kind === 'model-unavailable') imageServiceBlocked = arm.failure.kind; const detail = VARIANTS_COPY.armFailed(arm.failure.kind, arm.failure.dispatch); recordAttempt('image-edit', 'failed', claimed, null, detail); journal('failure', detail); }
               }
               set({ imageCostMicros: assignmentReserved });
             },
@@ -1586,6 +1586,7 @@ export function createGeneralImageTaskController(
           });
         } finally { variantBatch.active = false; variantBatch.pins.clear(); endRequest(active); }
         if (!live(runEpoch)) return;
+        if (modelReceiptInvalid) { fail(runEpoch, MODEL_COPY.invalidReceipt); return; }
         set({ activeRequirementIds: [] });
         if (!current() || outcome.kind === 'stale') { feedback = VARIANTS_COPY.stale; continue; }
         const selected = outcome.kind === 'selected' ? view.candidates.find(candidate => candidate.id === outcome.candidate.id && candidate.pixels === outcome.candidate.pixels) ?? null : null;
