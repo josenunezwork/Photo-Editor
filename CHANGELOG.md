@@ -61,6 +61,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - The optional agentic build can use a paired local SAM 2.1 worker to preview point- or rectangle-prompted object masks and apply an ordinary selection with Undo. Inference runs on the Mac GPU; the existing offline selection model remains available.
 
 ### Fixed
+- Source-only implementation: localized quality findings allow normalized coordinate rounding capped at one quarter of a native pixel, while requiring positive overlap with the common intersection of cited crops. Reported boxes and edit authority remain unchanged.
 - Source-only implementation: collection delivery backpressure gates a child’s first execution; an exactly verified untouched admission can close as unresolved and never dispatched with zero retained charge, recorded in the collection journal first. Journal directory creation now syncs and rechecks the ancestor chain before admission.
 - Source-only implementation: after an explicit task correction, the planner can reconcile existing visual criterion wording once against the current intent. Criterion identities, method-proof links, original goal, assets, permissions and budgets remain fixed; the initial plan and fresh current-intent review are still required.
 - Source-only implementation: image-service requests always carry the immutable task permission mask, independently of the planner’s optional mask selector or target region; the worker still verifies the original permission before intersecting the selected region.
