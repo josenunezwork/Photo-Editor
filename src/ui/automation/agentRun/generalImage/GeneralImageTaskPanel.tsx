@@ -152,7 +152,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
     ...(state.worker?.regionCapabilities ? { supportsRegions: state.worker.regionCapabilities.length > 0 } : {}) }), [goal, assets, state.worker]);
   const intermediateSetupReason = generalImageIntermediateSetupReason({ worker: state.worker, source: sourceCapture ? source : null, sharePreviews, allowImageServices,
     maxImageCostMicros: maxCostMicros, maxModelCostMicros,
-    incompatible: !!repairDraft || !!activeCollectionHandoff || assets.some(asset => asset.role === 'reference') || selectionMode === 'manual' && selectedMethods.length > 0 });
+    incompatible: repairDraft !== null && sourceCapture === repairDraft.capture || !!activeCollectionHandoff || assets.some(asset => asset.role === 'reference') || selectionMode === 'manual' && selectedMethods.length > 0 });
   const selected = selectedCandidate(state.view);
   const review = selected && state.view ? reviewCopy(selected, state.view, sharePreviews) : null;
   const stageSource = state.view?.taskId ? state.view.source : source;
