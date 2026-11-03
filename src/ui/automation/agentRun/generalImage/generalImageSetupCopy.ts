@@ -174,3 +174,42 @@ export function formatSeconds(value: number): string {
 function formatMoney(value: number): string {
   return generalImageMoney(Math.max(0, value));
 }
+
+export const GENERAL_IMAGE_INTERMEDIATE_SETUP_COPY = Object.freeze({
+  title: 'Private Intermediate Images',
+  enable: 'Allow auxiliary work across the source image',
+  meaning: 'The paired image service may use the whole source image to create a private intermediate, including areas outside the final edit mask. The original selection and mask still limit changes in the final result.',
+  sharing: 'The disclosed image service and independent reviewer receive the source and intermediate evidence. Intermediates cannot be kept as editor results.',
+  limits: 'Available only at Start: one generation, one use review and one composition. Image and model work use the existing task allowances.',
+  unavailable: 'The paired worker does not provide the required image and independent-review adapters.',
+  sourceRequired: 'Capture a source image before enabling auxiliary work.',
+  sourceTooLarge: (maximum: number) => `Auxiliary work supports a source of at most ${countNoun(maximum, 'pixel')}.`,
+  sharingRequired: 'Enable visual evidence sharing and image services before enabling auxiliary work.',
+  allowanceRequired: 'Increase the existing image and model allowances to cover generation and independent reviews.',
+  incompatible: 'Auxiliary work requires a new task using only the captured source and optional final mask, without reference images, a repair or collection handoff, or selected methods.',
+  methodsConflict: 'Project methods were selected for this task. Choose manual method selection with no methods, or turn off auxiliary work before Start.',
+  admissionFailed: 'The source and final mask could not be bound for auxiliary work. Capture them again before Start.',
+});
+
+export const GENERAL_IMAGE_INTERMEDIATE_ACTIVITY_COPY = Object.freeze({
+  title: 'Private Auxiliary Work',
+  meaning: 'An intermediate is only preparation material. Its usability review does not approve the final edit or keep anything in the document.',
+  finalReview: 'Checking the final result',
+  stage: Object.freeze({
+    available: 'Auxiliary work available within the initial grant',
+    generating: 'Generating an intermediate',
+    ready: 'Intermediate generated; use review pending',
+    reviewing: 'Checking intermediate usability',
+    usable: 'Intermediate usable for the reviewed composition',
+    consuming: 'Composing a final candidate',
+    consumed: 'Composition finished; final candidate review is separate',
+    rejected: 'Intermediate use declined',
+    failed: 'Auxiliary work failed',
+    retired: 'Auxiliary work retired',
+  }),
+  remaining: (generations: number, reviews: number, compositions: number) => `Remaining: ${countNoun(generations, 'generation')} · ${countNoun(reviews, 'use review')} · ${countNoun(compositions, 'composition')}`,
+  imageReserved: (money: string, calls: number) => `Image-service reservation: ${money} across ${countNoun(calls, 'call')}`,
+  modelReserved: (money: string, calls: number) => `Model reservation: ${money} across ${countNoun(calls, 'call')}`,
+  modelHeld: (money: string, calls: number) => `Held for undispatched reviews: ${money} across ${countNoun(calls, 'call')}`,
+  accountingMeaning: 'These amounts use the existing task allowances. Reservations can include uncertain spend; held review capacity has not been dispatched. Neither is a provider invoice.',
+});
