@@ -17,6 +17,11 @@ import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageCandid
 
 interface RecordEntry { readonly pixels: GeneralImagePixels; readonly output: GeneralImageWorkingOutputProof; readonly context: string; readonly source: GeneralImageAsset; readonly mask: GeneralImageAsset | null; fenced: boolean; readonly imageDerived: boolean; accepted: GeneralImageWorkingAcceptedReview | null; repair: GeneralImageRepairReviewReceipt | null; readonly footprint?: GeneralImageRetainedNativeFootprint; localParent?: GeneralImageContinuationParent }
 export interface GeneralImageCurrentRegionSelection { readonly input: GeneralImageCurrentRegionInput; readonly source: GeneralImageAsset; readonly imageDerived: boolean; readonly isCurrent: () => boolean }
+export interface GeneralImageDiagnosticSelection {
+  readonly selection: Readonly<{ outputId: string; scopeDigest: string; observationRevision: number; pixels: GeneralImagePixels }>;
+  readonly output: GeneralImageWorkingOutputProof;
+  readonly isCurrent: () => boolean;
+}
 export interface GeneralImageNativeBaseSelection {
   readonly request: GeneralImageNativeAdjustmentBaseRequest;
   readonly pixels: GeneralImagePixels; readonly footprint: GeneralImageAsset | null;
@@ -67,6 +72,27 @@ export class GeneralImageWorkingInputs {
   reviewBinding(candidate: GeneralImageCandidate, context: GeneralImageWorkingContext): GeneralImageModelRequest['workingReview'] | undefined {
     const record = this.records.get(candidate.id);
     return record && record.pixels === candidate.pixels && !record.fenced && record.source === context.source && record.mask === context.mask && record.context === contextKey(context) ? { outputId: record.output.outputId, scopeDigest: record.output.scopeDigest, candidate: candidate.pixels } : undefined;
+  }
+  /** Registered pixels are readable without acceptance; observation never changes execution selection. */
+  async diagnosticSelection(candidate: GeneralImageCandidate, context: GeneralImageWorkingContext, observationRevision: number, signal: AbortSignal, isCurrent: () => boolean): Promise<GeneralImageDiagnosticSelection | null> {
+    const record = this.records.get(candidate.id), pixels = candidate.pixels;
+    const key = contextKey(context), source = context.source, mask = context.mask;
+    const sourceBytes = source.rgbaBase64, maskBytes = mask?.rgbaBase64, candidateBytes = pixels.rgbaBase64;
+    const width = pixels.width, height = pixels.height, sourceWidth = source.width, sourceHeight = source.height, maskWidth = mask?.width, maskHeight = mask?.height;
+    const current = () => !signal.aborted && isCurrent() && this.records.get(candidate.id) === record && !!record && !record.fenced
+      && record.pixels === pixels && candidate.pixels === pixels && pixels.rgbaBase64 === candidateBytes && pixels.width === width && pixels.height === height
+      && candidate.hardChecks === 'passed' && !candidate.composition && !candidate.nativeAdjustmentStep
+      && record.source === source && record.mask === mask && context.source === source && context.mask === mask
+      && source.rgbaBase64 === sourceBytes && source.width === sourceWidth && source.height === sourceHeight && mask?.rgbaBase64 === maskBytes && mask?.width === maskWidth && mask?.height === maskHeight && contextKey(context) === key && record.context === key;
+    if (!Number.isSafeInteger(observationRevision) || observationRevision < 1 || !record || !current()
+      || candidate.hardChecks !== 'passed' || candidate.composition || candidate.nativeAdjustmentStep) return null;
+    const scope = await scopeFor(context); if (!scope || !current()) return null;
+    const [scopeDigest, digest] = await Promise.all([digestGeneralImageWorkingScope(scope), pixelDigest(pixels)]);
+    if (!current() || !digest || scopeDigest !== record.output.scopeDigest || digest !== record.output.candidatePixelDigest
+      || record.output.taskId !== context.taskId || record.output.intentEpoch !== context.intentEpoch
+      || record.output.sourceSha256 !== scope.sourceSha256 || record.output.protectionMaskSha256 !== scope.protectionMaskSha256
+      || record.output.serviceContextDigest !== context.serviceContextDigest || record.output.width !== pixels.width || record.output.height !== pixels.height) return null;
+    return Object.freeze({ selection: Object.freeze({ outputId: record.output.outputId, scopeDigest, observationRevision, pixels }), output: record.output, isCurrent: current });
   }
   beginRepairReview(request: GeneralImageModelRequest): void {
     if (request.role !== 'critic' || !request.workingReview) return;
