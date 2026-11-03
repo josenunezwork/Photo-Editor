@@ -974,6 +974,9 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
         const {diagnosticRaster:_submittedDiagnosticCapability,diagnosticRasters:_submittedDiagnosticRecords,...withoutDiagnostic}=backendRequest;
         const diagnosticProjection:GeneralImageModelRequest={...withoutDiagnostic,...(diagnosticEligible?{diagnosticRaster:diagnosticRasterCapability(backendRequest.diagnosticRaster?.ready===true&&(!grant.diagnosticRasters||grant.diagnosticRasters.available())),diagnosticRasters:grant.diagnosticRasters?.descriptors()??[]}: {})};
         copyVerifiedContinuationReview(backendRequest,diagnosticProjection);backendRequest=diagnosticProjection;
+        const diagnosticRegistry=grant.diagnosticRasters;
+        const diagnosticCurrent=()=>!diagnosticEligible||(!grant.diagnosticRetired&&!grant.diagnosticBlocked&&grant.intentEpoch===parsed.intentEpoch&&grant.diagnosticRasters===diagnosticRegistry&&(!diagnosticRegistry||diagnosticRegistry.active()));
+        if(diagnosticEligible)operation.diagnosticRaster=true;
         const pythonTools = !child && parsed.role === 'planner' && ordinaryTaskIds.has(parsed.taskId) ? options.runner.qualifiedPythonTools?.() : null;
         if (pythonTools) bindGeneralImagePythonToolContext(backendRequest, pythonTools, () => beforeDeadline(grant) && grant.intentEpoch === parsed.intentEpoch && liveGrant(parsed.taskId) === grant && !controller.signal.aborted && JSON.stringify(options.runner.qualifiedPythonTools?.()) === JSON.stringify(pythonTools));
         const ceiling = admittedPolicy[parsed.routing.route].maxCostMicrosPerCall;
@@ -986,6 +989,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
         if (!finalHold && !correctionHold && (grant.calls + grant.heldModelCalls >= GENERAL_IMAGE_LIMITS.maxModelCalls || grant.maxModelCost - grant.modelCost - grant.heldModelMicros < ceiling)) { send(response, 409, { code: 'model-budget-exhausted' }, origin); return; }
         const reservation = child ? await child.reserve('model', ceiling, controller.signal) : null;
         if (child && (!reservation || !beforeDeadline(grant) || !child.current())) { send(response, 409, { code: 'model-budget-exhausted' }, origin); return; }
+        if(!diagnosticCurrent()){send(response,409,{code:'diagnostic-raster-unavailable'},origin);return;}
         if (finalHold) { if (!grant.intermediateHost?.consumeFinalHold()) { send(response,409,{code:'intermediate-unavailable'},origin);return; } }
         else if(correctionHold){releaseCompositeReviewHold(grant,correction);grant.calls++;grant.modelCost+=ceiling;}
         else { grant.calls += 1; grant.modelCost += ceiling; }
@@ -997,6 +1001,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
           const result = parseGeneralImageModelTurnResult(rawResult,preparedReferenceCap,supportSetCap);
           if (reservation) await reservation.settle(observed);
           if(observed>ceiling){grant.modelCost+=observed-ceiling;if(!child)retireGrant(grant);send(response,502,{code:'invalid-provider-result'},origin);return;}
+          if(!diagnosticCurrent()){send(response,409,{code:'diagnostic-raster-unavailable'},origin);return;}
           const proposal = result && parseGeneralImageProposalForRole(result.proposal, parsed.role,preparedReferenceCap,supportSetCap);
           const receipt = result && bindReceipt(result.receipt, parsed, admittedPolicy, ceiling);
           if (!beforeDeadline(grant) || liveGrant(parsed.taskId) !== grant) return;
