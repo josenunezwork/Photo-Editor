@@ -1,4 +1,4 @@
-/** Node research review evidence; a checked result never issues a registry operation or working-output proof. */
+/** Node independent review evidence; a checked result never issues a registry operation or working-output proof. */
 import { createHash, randomUUID } from 'node:crypto';
 import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
 import { readExactDataRecord } from '@/lib/automation/core/exactData';
@@ -7,6 +7,8 @@ import { createGeneralImagePreview, createGeneralImagePreviewCrop, decodeGeneral
 import { parseGeneralImageIntermediateArtifact, parseGeneralImageIntermediateFinalReceipt, parseGeneralImageIntermediateGrant, parseGeneralImageIntermediateUse } from '@/lib/automation/generalImage/intermediateArtifactProtocol';
 import { GENERAL_IMAGE_INTERMEDIATE_DIGEST_DOMAINS, type GeneralImageIntermediateArtifact, type GeneralImageIntermediateFinalReceipt, type GeneralImageIntermediateGrant, type GeneralImageIntermediateUse } from '@/lib/automation/generalImage/intermediateArtifactTypes';
 import { GENERAL_IMAGE_LIMITS, type GeneralImageInspectionRect, type GeneralImagePixels } from '@/lib/automation/generalImage/types';
+import { parseGeneralImageModelRoutingPolicy } from '@/lib/automation/generalImage/modelRouting';
+import type { GeneralImageModelRoutingPolicy } from '@/lib/automation/generalImage/types';
 import { parseProviderUsage, upperModelCostMicros } from './providerRouting';
 
 interface CommonReviewInput {
@@ -25,7 +27,8 @@ export interface IntermediateFinalCriticInput extends CommonReviewInput {
 export interface IntermediateReviewPreparation {
   readonly input: IntermediateUseCriticInput | IntermediateFinalCriticInput;
   readonly grant: GeneralImageIntermediateGrant; readonly artifact: GeneralImageIntermediateArtifact;
-  readonly recipientDigest: string; readonly model: 'gpt-6.1-sol';
+  readonly recipientDigest: string; readonly model: string;
+  readonly ordinaryPolicy?: GeneralImageModelRoutingPolicy;
   readonly detailRect?: GeneralImageInspectionRect;
   readonly boundUse?: Readonly<{ use: GeneralImageIntermediateUse; intendedUse: string; requirements: readonly string[] }>;
   readonly signal: AbortSignal; readonly isCurrent: () => boolean;
@@ -43,6 +46,7 @@ export interface IntermediateReviewTransportReceipt {
 }
 interface ReviewIdentity {
   readonly reviewId: string;
+  readonly ordinaryPolicyId?: string;
   readonly taskId: string; readonly intentEpoch: number; readonly grantDigest: string;
   readonly artifactId: string; readonly artifactPixelDigest: string; readonly sourceSha256: string;
   readonly finalSupportSha256: string; readonly useDigest: string; readonly programDigest: string;
@@ -51,6 +55,7 @@ interface ReviewIdentity {
 interface PendingReview {
   readonly identity: ReviewIdentity; readonly reviewerIdentity: string; readonly requirements: readonly string[];
   readonly current: () => boolean; readonly model: string;
+  readonly authority: 'research-evidence-only' | 'ordinary-intermediate-use-evidence-only';
 }
 const pending = new WeakMap<PreparedIntermediateArtifactReview, PendingReview>();
 const hash = (value: string | Uint8Array) => createHash('sha256').update(value).digest('hex');
@@ -68,7 +73,9 @@ function freeze<T>(value: T): T {
 /** Pixel views are rebuilt locally; no supplied preview, execution report or author verdict enters the body. */
 export async function prepareIntermediateArtifactReview(options: IntermediateReviewPreparation): Promise<PreparedIntermediateArtifactReview> {
   const grant = parseGeneralImageIntermediateGrant(options.grant), artifact = parseGeneralImageIntermediateArtifact(options.artifact);
-  if (!grant || !artifact || options.model !== 'gpt-6.1-sol' || !validDigest(options.recipientDigest) || options.recipientDigest !== grant.recipientDigest) refuse();
+  const ordinaryPolicy = options.ordinaryPolicy === undefined ? null : parseGeneralImageModelRoutingPolicy(options.ordinaryPolicy);
+  if (options.ordinaryPolicy !== undefined && (!ordinaryPolicy || ordinaryPolicy.plannerProvider !== 'openai' || ordinaryPolicy.plannerAdapterRevision !== 'openai-responses-v1' || ordinaryPolicy.maxInputTokens !== 64000 || ordinaryPolicy.maxOutputTokens !== 8192 || options.input.purpose !== 'intermediate-usability' || ordinaryPolicy['expert-critic'].model !== options.model || ordinaryPolicy['expert-critic'].maxCostMicrosPerCall !== options.input.maxCostMicros)) refuse();
+  if (!grant || !artifact || (!ordinaryPolicy && options.model !== 'gpt-6.1-sol') || !validDigest(options.recipientDigest) || options.recipientDigest !== grant.recipientDigest) refuse();
   const signal = options.signal, isCurrent = options.isCurrent, model = options.model;
   const detailRect = options.detailRect ? Object.freeze({ ...options.detailRect }) : null;
   const current = () => !signal.aborted && Date.now() < grant.expiresAt && Date.now() < artifact.expiresAt && isCurrent();
@@ -107,7 +114,7 @@ export async function prepareIntermediateArtifactReview(options: IntermediateRev
       for (let index = 3; index < decoded[0]!.length; index += 4) if (decoded[0]![index] !== decoded[2]![index]) refuse();
     }
   } finally { for (const bytes of decoded) bytes.fill(0); }
-  const identity: ReviewIdentity = Object.freeze({ reviewId: `review-${randomUUID()}`, taskId: grant.taskId, intentEpoch: grant.intentEpoch, grantDigest, artifactId: artifact.artifactId, artifactPixelDigest: artifact.pixelDigest, sourceSha256: grant.sourceSha256, finalSupportSha256: grant.finalSupportSha256, useDigest: use ? digest(GENERAL_IMAGE_INTERMEDIATE_DIGEST_DOMAINS.use, use) : lineage!.useDigest, programDigest: use?.programDigest ?? lineage!.programDigest, recipientDigest: grant.recipientDigest, finalPixelDigest: kind === 'final' ? targetDigest : null });
+  const identity: ReviewIdentity = Object.freeze({ reviewId: `review-${randomUUID()}`, ...(ordinaryPolicy ? { ordinaryPolicyId: ordinaryPolicy.policyId } : {}), taskId: grant.taskId, intentEpoch: grant.intentEpoch, grantDigest, artifactId: artifact.artifactId, artifactPixelDigest: artifact.pixelDigest, sourceSha256: grant.sourceSha256, finalSupportSha256: grant.finalSupportSha256, useDigest: use ? digest(GENERAL_IMAGE_INTERMEDIATE_DIGEST_DOMAINS.use, use) : lineage!.useDigest, programDigest: use?.programDigest ?? lineage!.programDigest, recipientDigest: grant.recipientDigest, finalPixelDigest: kind === 'final' ? targetDigest : null });
   const selections = [{ pixels: source, id: 'source', role: 'source' as const }, { pixels: target, id: kind === 'use' ? 'intermediate-artifact' : 'final-candidate', role: kind === 'use' ? 'reference' as const : 'candidate' as const }, { pixels: support, id: 'final-support', role: 'reference' as const }];
   const previews = [];
   for (const selection of selections) { previews.push(await createGeneralImagePreview(selection.pixels, selection.id, selection.role)); if (!current()) refuse(); }
@@ -125,7 +132,7 @@ export async function prepareIntermediateArtifactReview(options: IntermediateRev
   const bodyText = JSON.stringify({ model, instructions, input: [{ role: 'user', content }], text: { format: { type: 'json_schema', name: 'intermediate_artifact_review', strict: true, schema } }, max_output_tokens: 8192, service_tier: 'default', store: false });
   if (Buffer.byteLength(bodyText) > 12_000_000 || !current()) refuse();
   const prepared: PreparedIntermediateArtifactReview = Object.freeze({ kind, endpoint: 'https://api.openai.com/v1/responses', bodyText, requestSha256: hash(bodyText), recipientDigest: grant.recipientDigest, maxInputTokens: 64000, maxOutputTokens: 8192, reservationMicros });
-  pending.set(prepared, { identity, reviewerIdentity, requirements: Object.freeze(requirements), current, model });
+  pending.set(prepared, { identity, reviewerIdentity, requirements: Object.freeze(requirements), current, model, authority: ordinaryPolicy ? 'ordinary-intermediate-use-evidence-only' : 'research-evidence-only' });
   return prepared;
 }
 
@@ -158,7 +165,7 @@ export function validateIntermediateArtifactReviewResponse(prepared: PreparedInt
     return { requirementIndex: finding.requirementIndex, sourceObservation: finding.sourceObservation, resultObservation: finding.resultObservation, supportObservation: finding.supportObservation, result: finding.result as 'met' | 'unmet' | 'unclear' };
   });
   if ((review.verdict === 'usable' || review.verdict === 'accept') && findings.some(finding => finding.result !== 'met') || (review.verdict === 'unusable' || review.verdict === 'revise') && !findings.some(finding => finding.result === 'unmet') || !retained.current()) refuse();
-  const receipt = freeze({ schema: 'general-image-intermediate-independent-review-v1', kind: prepared.kind, binding: retained.identity, requestSha256: prepared.requestSha256, responseSha256: hash(transport.rawResponse), responseId: transport.responseId, model: retained.model, endpoint: prepared.endpoint, recipientDigest: prepared.recipientDigest, reviewerIdentity: retained.reviewerIdentity, countedInputTokens: transport.countedInputTokens, reservedMicros: transport.reservedMicros, usage, verdict: review.verdict, summary: review.summary, findings, authority: 'research-evidence-only' });
+  const receipt = freeze({ schema: 'general-image-intermediate-independent-review-v1', kind: prepared.kind, binding: retained.identity, requestSha256: prepared.requestSha256, responseSha256: hash(transport.rawResponse), responseId: transport.responseId, model: retained.model, endpoint: prepared.endpoint, recipientDigest: prepared.recipientDigest, reviewerIdentity: retained.reviewerIdentity, countedInputTokens: transport.countedInputTokens, reservedMicros: transport.reservedMicros, usage, verdict: review.verdict, summary: review.summary, findings, authority: retained.authority });
   const receiptDigest = hash(canonicalStableJson(receipt, { maxDepth: 8, maxNodes: 500, maxStringCodeUnits: 16000, maxUtf8Bytes: 64000 }));
   const cost = { reviewerIdentity: retained.reviewerIdentity, receiptDigest, chargedMicros: transport.reservedMicros, costStatus: 'upper-bound' as const };
   const result = prepared.kind === 'use'
