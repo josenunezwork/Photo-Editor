@@ -1,3 +1,4 @@
+import { GENERAL_IMAGE_COMPOSITE_OUTPUT_SCHEMA } from './compositeOutputTypes';
 import { createGeneralImageIntermediateTaskClient } from './intermediateTaskClient';
 import { GENERAL_IMAGE_INTERMEDIATE_TASK_SCHEMA } from './intermediateTaskTypes';
 import { GENERAL_IMAGE_CURRENT_REGION_INPUT_SCHEMA } from './currentRegionInputTypes';
@@ -93,9 +94,12 @@ export function createGeneralImageWorkerClient(pairingUri: string): GeneralImage
         const value = await request(path, null, signal);
         if (isExactDataRecord(value) && (value.version === 'general-image-v1' || value.version === 'general-image-v2' || value.version === 'general-image-v3' || value.version === 'general-image-v4' || value.version === 'general-image-v5' || value.version === 'general-image-v6' || value.version === 'general-image-v7' || value.version === 'general-image-v8' || value.version === 'general-image-v9' || value.version === 'general-image-v10' || value.version === 'general-image-v11' || value.version === 'general-image-v12')) throw new GeneralImageWorkerUpdateRequiredError();
         const parsed = parseGeneralImageWorkerStatus(value);
-        if (!parsed && isExactDataRecord(value) && ['intermediateTask', 'workingInput', 'methodSupportSet', 'generativeReview', 'nativeAdjustmentStep', 'repairInput', 'qualityEvidence', 'continuationReview', 'localRepairInput', 'currentRegionInput'].some(key => Object.hasOwn(value, key))) throw new GeneralImageWorkerUpdateRequiredError();
+        if (!parsed && isExactDataRecord(value) && ['compositeOutput', 'intermediateTask', 'workingInput', 'methodSupportSet', 'generativeReview', 'nativeAdjustmentStep', 'repairInput', 'qualityEvidence', 'continuationReview', 'localRepairInput', 'currentRegionInput'].some(key => Object.hasOwn(value, key))) throw new GeneralImageWorkerUpdateRequiredError();
         return admitted(parsed);
       };
+      const composite = await readStatus(`status?features=${GENERAL_IMAGE_REPAIR_INPUT_SCHEMA},${GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA},${GENERAL_IMAGE_CONTINUATION_REVIEW_SCHEMA},${GENERAL_IMAGE_LOCAL_REPAIR_INPUT_SCHEMA},${GENERAL_IMAGE_CURRENT_REGION_INPUT_SCHEMA},${GENERAL_IMAGE_INTERMEDIATE_TASK_SCHEMA},${GENERAL_IMAGE_COMPOSITE_OUTPUT_SCHEMA}`);
+      if (Object.hasOwn(composite, 'compositeOutput')) return composite;
+      signal.throwIfAborted();
       const newestIntermediate = await readStatus(`status?features=${GENERAL_IMAGE_REPAIR_INPUT_SCHEMA},${GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA},${GENERAL_IMAGE_CONTINUATION_REVIEW_SCHEMA},${GENERAL_IMAGE_LOCAL_REPAIR_INPUT_SCHEMA},${GENERAL_IMAGE_CURRENT_REGION_INPUT_SCHEMA},${GENERAL_IMAGE_INTERMEDIATE_TASK_SCHEMA}`);
       if (Object.hasOwn(newestIntermediate, 'intermediateTask')) return newestIntermediate;
       signal.throwIfAborted();

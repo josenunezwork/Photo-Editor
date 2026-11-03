@@ -1,4 +1,6 @@
 /** Wire parsing admits shape and binding only; live issuance remains with the paired task host. */
+import { GENERAL_IMAGE_COMPOSITE_OUTPUT_SCHEMA } from './compositeOutputTypes';
+import { parseGeneralImageWorkingOutputProof } from './workingInputProtocol';
 import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/exactData';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { decodeGeneralImagePixels } from './pixels';
@@ -94,9 +96,9 @@ export function parseGeneralImageIntermediateReviewRequest(value: unknown): Gene
     ? Object.freeze({ version: SCHEMA, taskId: v.taskId, intentEpoch: v.intentEpoch, artifactId: v.artifactId, intendedUse: v.intendedUse, requirements: criteria, program: v.program }) : null;
 }
 export function parseGeneralImageIntermediateComposeRequest(value: unknown): GeneralImageIntermediateComposeRequest | null {
-  const v = readExactDataRecord(value, { required: ['version', 'taskId', 'intentEpoch', 'artifactId', 'useId'] });
-  return v?.version === SCHEMA && id(v.taskId) && integer(v.intentEpoch) && id(v.artifactId) && id(v.useId)
-    ? Object.freeze({ version: SCHEMA, taskId: v.taskId, intentEpoch: v.intentEpoch, artifactId: v.artifactId, useId: v.useId }) : null;
+  const v = readExactDataRecord(value, { required: ['version', 'taskId', 'intentEpoch', 'artifactId', 'useId'], optional: ['compositeOutputVersion'] });
+  return v?.version === SCHEMA && id(v.taskId) && integer(v.intentEpoch) && id(v.artifactId) && id(v.useId) && (v.compositeOutputVersion === undefined || v.compositeOutputVersion === GENERAL_IMAGE_COMPOSITE_OUTPUT_SCHEMA)
+    ? Object.freeze({ version: SCHEMA, taskId: v.taskId, intentEpoch: v.intentEpoch, artifactId: v.artifactId, useId: v.useId, ...(v.compositeOutputVersion === GENERAL_IMAGE_COMPOSITE_OUTPUT_SCHEMA ? { compositeOutputVersion: GENERAL_IMAGE_COMPOSITE_OUTPUT_SCHEMA } : {}) }) : null;
 }
 export function parseGeneralImageIntermediateTaskAccounting(value: unknown): GeneralImageIntermediateTaskAccounting | null {
   const v = readExactDataRecord(value, { required: ['imageReservedMicros', 'modelReservedMicros', 'imageCalls', 'modelCalls', 'experiments', 'heldModelMicros', 'heldModelCalls'] });
@@ -133,12 +135,14 @@ export function parseGeneralImageIntermediateReviewResult(value: unknown): Gener
   return Object.freeze({ version: SCHEMA, taskId: v.taskId, intentEpoch: v.intentEpoch, state, accounting, artifactId: v.artifactId, useId: v.useId, verdict: v.verdict, summary: v.summary, receipt });
 }
 export function parseGeneralImageIntermediateComposeResult(value: unknown): GeneralImageIntermediateComposeResult | null {
-  const v = readExactDataRecord(value, { required: ['version', 'taskId', 'intentEpoch', 'state', 'accounting', 'kind', 'pixels', 'summary', 'measurements', 'lineage', 'requiresIndependentFinalReview'] });
+  const v = readExactDataRecord(value, { required: ['version', 'taskId', 'intentEpoch', 'state', 'accounting', 'kind', 'pixels', 'summary', 'measurements', 'lineage', 'requiresIndependentFinalReview'], optional: ['workingOutput'] });
   const state = v ? parseGeneralImageIntermediateTaskSummary(v.state) : null, accounting = v ? parseGeneralImageIntermediateTaskAccounting(v.accounting) : null;
   const pixels = v ? parseGeneralImagePixels(v.pixels) : null, lineage = v ? parseGeneralImageIntermediateFinalReceipt(v.lineage) : null;
+  const workingOutput = v?.workingOutput === undefined ? null : parseGeneralImageWorkingOutputProof(v.workingOutput);
   const report = v ? parseGeneralImageProgramReport({ summary: v.summary, measurements: v.measurements }) : null;
   if (!v || v.version !== SCHEMA || !id(v.taskId) || !integer(v.intentEpoch) || v.kind !== 'intermediate-final' || v.requiresIndependentFinalReview !== true
     || !state || state.taskId !== v.taskId || state.intentEpoch !== v.intentEpoch || state.stage !== 'consumed' || !accounting || accounting.imageCalls !== 1 || accounting.modelCalls !== 1 || accounting.experiments !== 1
     || !pixels || pixels.width !== state.width || pixels.height !== state.height || !lineage || lineage.artifactId !== state.artifactId || lineage.imageReservationMicros !== accounting.imageReservedMicros || !report) return null;
-  return Object.freeze({ version: SCHEMA, taskId: v.taskId, intentEpoch: v.intentEpoch, state, accounting, kind: 'intermediate-final', pixels: Object.freeze(pixels), ...report, lineage, requiresIndependentFinalReview: true });
+  if (v.workingOutput !== undefined && (!workingOutput || workingOutput.kind !== 'image-derived-composition' || workingOutput.taskId !== v.taskId || workingOutput.intentEpoch !== v.intentEpoch || workingOutput.width !== pixels.width || workingOutput.height !== pixels.height || workingOutput.candidatePixelDigest !== lineage.finalPixelDigest || workingOutput.effectiveMaskSha256 !== workingOutput.protectionMaskSha256 || workingOutput.effectiveMaskSha256 !== null && workingOutput.effectiveMaskSha256 !== lineage.finalSupportSha256)) return null;
+  return Object.freeze({ version: SCHEMA, taskId: v.taskId, intentEpoch: v.intentEpoch, state, accounting, kind: 'intermediate-final', ...(workingOutput ? { workingOutput } : {}), pixels: Object.freeze(pixels), ...report, lineage, requiresIndependentFinalReview: true });
 }

@@ -1,4 +1,6 @@
 /** Ordinary task descriptions never issue private artifact authority or working-output proof. */
+import type { GENERAL_IMAGE_COMPOSITE_OUTPUT_SCHEMA } from './compositeOutputTypes';
+import type { GeneralImageWorkingOutputProof } from './workingInputTypes';
 import type { GeneralImageAsset, GeneralImageModelReceipt, GeneralImagePixels, GeneralImagePreview } from './types';
 import type { GeneralImageIntermediateArtifact, GeneralImageIntermediateFinalReceipt, GeneralImageIntermediateStage } from './intermediateArtifactTypes';
 
@@ -53,7 +55,7 @@ export interface GeneralImageIntermediateReviewRequest extends TaskBinding {
   readonly requirements: readonly string[];
   readonly program: string;
 }
-export interface GeneralImageIntermediateComposeRequest extends TaskBinding { readonly artifactId: string; readonly useId: string }
+export interface GeneralImageIntermediateComposeRequest extends TaskBinding { readonly artifactId: string; readonly useId: string; readonly compositeOutputVersion?: typeof GENERAL_IMAGE_COMPOSITE_OUTPUT_SCHEMA }
 /** Cumulative lifecycle reservations are distinct from holds for callbacks not yet invoked. */
 export interface GeneralImageIntermediateTaskAccounting {
   readonly imageReservedMicros: number;
@@ -82,6 +84,7 @@ export interface GeneralImageIntermediateReviewResult extends TaskResult {
   readonly receipt: GeneralImageModelReceipt;
 }
 export interface GeneralImageIntermediateComposeResult extends TaskResult {
+  readonly workingOutput?: GeneralImageWorkingOutputProof;
   readonly kind: 'intermediate-final';
   readonly pixels: GeneralImagePixels;
   readonly summary: string;

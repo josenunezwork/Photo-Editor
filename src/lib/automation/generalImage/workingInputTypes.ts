@@ -1,3 +1,4 @@
+import type { GeneralImageCompositeOutputBinding } from './compositeOutputTypes';
 import type { GeneralImagePixels, GeneralImageRequirementInfo, GENERAL_IMAGE_PROTOCOL } from './types';
 
 export const GENERAL_IMAGE_WORKING_INPUT_SCHEMA = 'general-image-working-input-v1' as const;
@@ -17,12 +18,11 @@ export interface GeneralImageWorkingScope extends GeneralImageWorkingScopeContex
   readonly protectionMaskSha256: string | null;
   readonly serviceContextDigest: string | null;
 }
-export interface GeneralImageWorkingOutputProof {
+interface GeneralImageWorkingOutputIdentity {
   readonly version: typeof GENERAL_IMAGE_WORKING_INPUT_SCHEMA;
   readonly taskId: string;
   readonly intentEpoch: number;
   readonly outputId: string;
-  readonly kind: 'python' | 'image-service';
   readonly sourceSha256: string;
   readonly protectionMaskSha256: string | null;
   readonly scopeDigest: string;
@@ -33,6 +33,10 @@ export interface GeneralImageWorkingOutputProof {
   readonly candidatePngDigest: string;
   readonly effectiveMaskSha256: string | null;
 }
+export type GeneralImageWorkingOutputProof = GeneralImageWorkingOutputIdentity & (
+  | Readonly<{ kind: 'python' | 'image-service'; origin?: GeneralImageCompositeOutputBinding }>
+  | Readonly<{ kind: 'image-derived-composition'; origin: GeneralImageCompositeOutputBinding }>
+);
 /** Node-only review provenance is excluded from the provider projection. */
 export interface GeneralImageWorkingReviewBinding {
   readonly outputId: string;
