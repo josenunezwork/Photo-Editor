@@ -61,6 +61,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - The optional agentic build can use a paired local SAM 2.1 worker to preview point- or rectangle-prompted object masks and apply an ordinary selection with Undo. Inference runs on the Mac GPU; the existing offline selection model remains available.
 
 ### Fixed
+- Source-only implementation: image-service requests always carry the immutable task permission mask, independently of the planner’s optional mask selector or target region; the worker still verifies the original permission before intersecting the selected region.
 - Source-only implementation: independent collection work can continue after a result is safely retained and its source retired, while a bounded queue delivers retained files serially. Stop and delivery failures drain or pause the queue; throughput improvement is unmeasured.
 - Intermediate use review accepts the recognized all-zero tool-usage object as no-tool evidence. Unknown, malformed or nonzero tool reports remain conservative; previously rejected responses are not retroactively accepted.
 - Unsupported foreign PSD text styling retains its rendered layer instead of silently becoming simplified editable text on save. Hidden layers retain visibility; unsupported text without a preview rejects import. Supported plain and mapped character-run imports stay editable.
