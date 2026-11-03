@@ -1286,3 +1286,28 @@ The source precision correction does not turn the old response into acceptance,
 refund its hold or retry its task. Whole-image Office defects remain unresolved.
 No automated checks/builds ran. Six ordinary private-intermediate lanes remain
 ongoing with separate source clearances; combined runtime readiness is not claimed.
+
+
+### Ordinary private-intermediate source integration
+
+Twelve architecture and implementation commits are frozen at
+`0d1a97320accf03ae31374e59ad53e182921d2a3` from published `eec1545e3`. Combined
+source review cleared the completed wire, backend, worker, controller/planner and
+intake/activity scope, including mandatory accounting and original-asset guards.
+The [implementation record](.codex/gia-parallel-task-repairs.md#ordinary-private-intermediate-integration)
+indexes modules, exact manifest and review boundaries.
+
+Initial-only default-off consent separates auxiliary computation from final edit
+permission, with a 932,067-pixel source cap and held use/final review capacity.
+Private intermediate previews cannot become candidates. Final image-derived
+composition is checked against original pixels and mask, receives expert generative
+review, and requires the current intent’s expert receipt before explicit Keep.
+CURRENT/reference/method/collection continuations remain excluded; original-only
+experiment admission prevents a generative-ancestry downgrade. Stop, stale-init
+checks and existing drain semantics retain their source contracts.
+
+This supersedes the earlier pending six-lane status at source level. No ordinary
+execution, browser flow, concurrent Stop proof, new visual acceptance or emitted
+bundle measurement was performed. The external box sequence and local repair do
+not qualify this new ordinary path. No automated code checks or builds ran; those
+verification boundaries remain explicit after implementation integration.

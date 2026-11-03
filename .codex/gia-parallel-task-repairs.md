@@ -196,8 +196,9 @@ separate from immutable final edit permission. The concrete module inventory is:
 | `scripts/generalImageWorker/intermediateArtifactReviewContract.ts` | Separate use/final image evidence with exact use/pixel/reviewer binding and a fresh response challenge; author program and previous verdicts are excluded. |
 | `scripts/generalImageWorker/geminiFrameMapping.ts` and `geminiImageService.ts` | Research-only full-frame factory with fixed source-derived mapping, premultiplied linear-light resampling, native restoration and distinct execution identity. No output-derived fitting or ordinary factory change. |
 
-These are Node/research consumers. Ordinary planner grammar, task intake, service,
-controller and browser publication are not wired to private intermediates. Host
+At `aa3362ab1`, these are Node/research consumers; ordinary planner grammar, task
+intake, service, controller and browser publication were not wired. The later
+ordinary source integration below extends those callers under explicit initial consent. Host
 admission is not inferred from parsed records or archived pixels. CURRENT, external
 references, methods and collection children remain outside this slice. Existing
 limits remain binding; task capacity is not a replacement for exact financial
@@ -329,6 +330,44 @@ lifecycle candidate remains `revise`; selecting retained pixels as a fresh resea
 reference does not revive its expired private capability. This supports one bounded
 local repair, not automatic helper exposure, ordinary UI, Keep or general quality.
 
-No code tests, typecheck, lint, build or browser suite ran. Six ordinary-integration
-lanes remain ongoing; source/interface/UI clearances for their subsets do not
-establish an integrated ordinary private-intermediate workflow.
+No code tests, typecheck, lint, build or browser suite ran. At this small-fix
+snapshot, six ordinary-integration lanes were ongoing. The
+completed source integration below supersedes that pending status; execution
+qualification remains separate.
+
+
+## Ordinary private-intermediate integration
+
+The [ordinary integration manifest](</Users/josenunez/Projects/Photo Editor Research/20261102-recovery/parallel-wave/integration-ordinary/manifest.json>)
+records 12 architecture and implementation commits from `eec1545e3`, frozen at
+`0d1a97320accf03ae31374e59ad53e182921d2a3`. The [combined source review](</Users/josenunez/Projects/Photo Editor Research/20261102-recovery/parallel-wave/integration-review/frozen-0d1a97320.md>)
+cleared this exact head, including mandatory accounting, original-asset and
+controller/guidance followups. Ordinary reachability is implemented in source;
+this is not runtime or browser qualification.
+The [indexed architecture](gia-private-intermediate-ordinary-integration.md) defines
+the intended source-only slice; the final implemented scope belongs here.
+
+| Area | Concrete implementation |
+| --- | --- |
+| Wire and client | `intermediateTaskTypes`, `intermediateTaskProtocol` and `intermediateTaskClient` add three closed stages and identity-bound results, separate initial admission, private summaries and held/dispatched accounting. Parsed records never mint worker authority. |
+| Independent use review | `intermediateOrdinaryReviewAdapter` uses the configured expert recipient, immutable source/artifact/use evidence and fresh challenge. Actual model receipts stay distinct from usability results; rejected responses with unresolved tool charges retain the full hold. |
+| Worker host | `intermediateArtifactTaskHost` and `service` bind initial TaskGrant consent, source and final support; retain a one-lifecycle tombstone; share existing budgets/scheduler; drain on cancellation and quarantine uncertain cleanup. The short admission lease ends before executor acquisition. Held use/final review capacity converts once at dispatch. |
+| Controller and planner | `generalImageIntermediate`, `generalImageTaskController` and `intermediateTaskModelContract` retain stage/program identity, offer only legal next actions and dispatch the closed client routes. Original-source assets are used throughout this mode; method/reference/CURRENT continuations are refused. Final composition undergoes browser protection checks and expert generative review; Keep requires the exact current intent’s expert receipt. |
+| Intake and activity | `GeneralImageIntermediateSetup` and `GeneralImageIntermediateActivity` disclose initial-only default-off auxiliary computation across the source extent, distinct immutable final permission, exact reviewer/ceiling and factual stage/hold state. Intermediate previews have no Keep/export action. |
+
+The effective source cap remains 932,067 pixels. This first ordinary slice excludes
+CURRENT, external references, methods and collection continuations. Generation,
+use review and composition are each single-use; a usable intermediate is not final
+acceptance. Final output keeps image-derived lineage and requires ordinary expert
+generative review. No WorkingInputProof is minted. No runtime image, helper revision,
+provider recipient fallback or budget enlargement is introduced. Async initialization
+and stage results recheck task/revision currentness; Stop retires state and invokes
+worker cancellation. The original-asset `/v1/experiment` guard closes a possible
+generative-ancestry downgrade. Existing boundary-review metadata, fixed inspection
+notice and material-preservation guidance survive the combined integration.
+
+Verification is source-only. The research box sequence and subsequent local repair
+remain separate evidence and do not demonstrate this ordinary intake/controller/
+service/browser path. No tests, typecheck, lint, build, browser flow or paid calls
+were performed for this integration. Ordinary quality, cancellation/drain execution
+and emitted bundle cost remain unmeasured.
