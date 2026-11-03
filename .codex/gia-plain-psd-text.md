@@ -57,8 +57,26 @@ are unmeasured because builds were prohibited.
 The artifact harness, receipts and both PSDs were stored under
 `/private/tmp/gia-astra-parallel-20261102/psd/` and were lost after reboot. The
 committed account preserves the reported outcome, not accessible raw artifact
-proof. Fresh recovery experiments must retain their files under
-`/Users/josenunez/Projects/Photo Editor Research/20261102-recovery/`; no fresh
-receipt is linked here yet. No automated code check passed or ran. No Photoshop
-desktop reopen, autonomous agent execution, native history, mask preservation,
+proof. The fresh experiment below supplies separate persistent artifacts; it
+does not restore those lost bytes. No automated code check passed or ran. No
+Photoshop desktop reopen, autonomous agent execution, native history, mask preservation,
 rich typography or broader font qualification is claimed.
+
+## Fresh persistent artifact review
+
+At source `2c1d89c9afae4532a15949623f372314ae013248`, a fresh native-renderer,
+WebGL and codec run saved the poster PSD, reopened the saved bytes, changed only
+the subtitle wording and top position from y=208 to y=242, then saved and reopened
+the revised PSD. The [producer receipt](</Users/josenunez/Projects/Photo Editor Research/20261102-recovery/psd/editable-receipt.json>)
+and both PSDs/previews are persistent under `/Users/josenunez/Projects/Photo Editor Research/20261102-recovery/psd/`.
+The recovered photograph differs from the historical input; preservation compares
+the fresh input and outputs only.
+
+The [independent actual-file review](</Users/josenunez/Projects/Photo Editor Research/20261102-recovery/psd-review/FRESH-ARTIFACT-REVIEW.md>)
+found no blocker for this single-line Arial poster. Separate decoding confirmed
+finite point-text bounds, unchanged photograph/title pixels and title metadata,
+and the intended subtitle revision; both previews were visually inspected. Review
+SHA-256 is `ab2ba0dafbf315f2b09373b6befd6d7d3fde53e07c92863482c621bc9775cf67`.
+This supports the observed artifact path only. No autonomous editor execution,
+Undo/Keep/history, Photoshop desktop, other fonts, rich-text fallback execution
+or broad typography qualification is established. No automated code checks ran.

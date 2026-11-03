@@ -1117,21 +1117,21 @@ planner proof or currently re-opened output reviews. Committed PSD notes at
 `8abd01545` record a real poster save/reopen/revise/save cycle preserving the photo
 and title while changing the subtitle. That report concerns native rendering and
 codec artifact authoring, not autonomous editor execution, History, Photoshop
-desktop compatibility or broader typography. Its temporary PSDs and receipts also
-require recovery before a new artifact audit.
+desktop compatibility or broader typography. Those original temporary PSDs and
+receipts remain lost; the fresh artifact audit below uses separately retained files.
 
 The surviving chains are frozen at
 `2c1d89c9afae4532a15949623f372314ae013248`; root reports combined source review
 CLEAR, with historical artifact wording corrected by this documentation slice.
 This is source review, not automated qualification. Remaining work is to recover
 durable evidence and finish authorized practical experiments where fresh evidence
-is needed. The PSD rerun remains separate ongoing work. Record
+is needed. The narrow runtime and PSD recovery runs below are complete; broader
+autonomous image experiments remain separate work. Record
 new artifacts under `/Users/josenunez/Projects/Photo Editor Research/20261102-recovery/`
 with hashes and source/runtime identities; link any separate persistent API-owner
 accounting directory. Temporary paths must never be the sole retained copy. Do not
 reconstruct lost receipts or claim an installed image survives because its source
-commit does. The older
-72-image edition located in Downloads is separate from the missing latest
+commit does. The older 72-image edition located in Downloads is separate from the missing latest
 temporary 66-selection state and raw receipts; it cannot silently substitute for
 that newer selection or establish final delivery.
 
@@ -1140,3 +1140,20 @@ automated code checks. No unit/browser suite, typecheck, lint, docs check or bui
 ran during this recovery. Earlier focused qualification and the last measured
 136-byte Agent bundle headroom remain revision-bound historical reports. Work is
 ongoing; only explicitly frozen, completed scope is eligible for publication.
+
+Fresh persistent evidence at source `2c1d89c9afae4532a15949623f372314ae013248`
+now confirms that the exact toolkit image survived. The controlled chair recolor
+(1.300 seconds) and planar-label artwork (0.780 seconds) reproduced prior reported
+output hashes through the real Docker runner. [Runtime recovery](</Users/josenunez/Projects/Photo Editor Research/20261102-recovery/runtime/RECOVERY.json>)
+and its [raw receipt](</Users/josenunez/Projects/Photo Editor Research/20261102-recovery/runtime/runs/recovery-2026-11-03T02-10-09.033Z/receipt.json>)
+retain exact identities and confinement; there were no paid calls or code tests.
+This is helper execution, not autonomous planner choice or complete scene quality.
+
+The fresh PSD run saved/reopened/revised/saved actual files and independently
+passed [artifact review](</Users/josenunez/Projects/Photo Editor Research/20261102-recovery/psd-review/FRESH-ARTIFACT-REVIEW.md>)
+for the observed single-line Arial poster. Only the subtitle wording and position
+changed; photograph/title pixels and title metadata remained exact between saves.
+The recovered photo differs from the historical input, so this is new evidence,
+not restoration of the old PSDs. [Receipt and artifacts](</Users/josenunez/Projects/Photo Editor Research/20261102-recovery/psd/editable-receipt.json>)
+remain persistent. No autonomous editor, History, Photoshop desktop or broad
+typography claim follows. Automated qualification remains deferred.

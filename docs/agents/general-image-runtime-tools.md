@@ -110,6 +110,15 @@ A ready SAM process is not a segmentation call, a controlled helper run is not
 ordinary autonomous planner choice, and an unreviewed candidate is not accepted
 CURRENT input. Financial holds are not invoice charges.
 
+Fresh persistent evidence now separately confirms that the exact toolkit image
+survived and executed the controlled chair recolor and planar-artwork programs;
+see [runtime recovery](</Users/josenunez/Projects/Photo Editor Research/20261102-recovery/runtime/RECOVERY.json>).
+A fresh PSD save/reopen/subtitle-revision cycle also received
+[independent artifact review](</Users/josenunez/Projects/Photo Editor Research/20261102-recovery/psd-review/FRESH-ARTIFACT-REVIEW.md>)
+for its single-line Arial poster. These runs do not restore lost historical
+artifacts or establish autonomous editor execution, general scene quality or
+broader typography. The fresh PSD source photograph differs from the old input.
+
 For this recovery, keep new evidence under
 `/Users/josenunez/Projects/Photo Editor Research/20261102-recovery/<experiment>/`.
 The API owner may use a separate persistent accounting directory and link it from
