@@ -1,0 +1,28 @@
+import { dimensionText } from '@/lib/shell/copyFormat';
+
+export const GENERAL_IMAGE_DIAGNOSTIC_COPY = Object.freeze({
+  title: 'Computed Diagnostics',
+  finding: (ordinal: number) => `Computed diagnostic ${String(ordinal)}`,
+  meaning: 'These maps are computed findings, not edited results or proof that a requirement is met.',
+  viewing: 'Opening or resizing this view makes no provider call. Sharing a source and map pair uses two image slots in an existing model request and can increase model usage.',
+  source: 'Original source crop',
+  map: 'Computed map',
+  sourceUnavailable: 'The matching original source crop is unavailable.',
+  mapUnavailable: 'The computed map is unavailable.',
+  fit: 'Fit images to view',
+  resolution: 'Both images use the recorded crop. Fit scales their display without changing the map’s values or encoding.',
+  sourceDimensions: (width: number, height: number) => `Original source: ${dimensionText(width, height)}`,
+  crop: (x: number, y: number, width: number, height: number) => `Source crop at (${String(x)}, ${String(y)}): ${dimensionText(width, height)}`,
+  toolLabel: 'Tool-provided label',
+  encoding: 'Tool-provided encoding and legend',
+  report: 'Tool report',
+  reportMeaning: 'The tool supplies the label, encoding, report and map. Source binding does not verify their accuracy.',
+  provenance: 'Source and Computation Details',
+  task: 'Task',
+  intent: 'Intent revision',
+  sourceDigest: 'Source pixel digest',
+  permissionDigest: 'Original permission digest',
+  noPermission: 'No permission mask recorded',
+  rasterDigest: 'Computed raster digest',
+  diagnosticId: 'Diagnostic ID',
+});

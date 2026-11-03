@@ -37,7 +37,7 @@ export const GENERAL_IMAGE_SETUP_COPY = Object.freeze({
   noSharing: 'No image bytes leave this device before Start.',
   modelSharing: 'Start sends your prompt and image names/dimensions to the displayed model provider. Model charges may apply: up to 24 requests per task, 192 per assignment. Generated code may return to the same provider for debugging with visual evidence sharing off. Full images go to the local worker for computation.',
   previews: 'Share visual evidence with the model provider',
-  previewsMeaning: 'Approved previews, close-ups, and local findings go to the displayed provider after Start.',
+  previewsMeaning: 'Approved previews, close-ups, computed maps and local findings go to the displayed provider after Start. Shared maps can increase model usage within the existing allowance.',
   imageServices: 'Allow optional image services',
   imageServicesMeaning: 'An enabled service may receive the approved source or a model-accepted working result, with the original task mask and prompt. Both use this task’s existing sharing choices and allowance. Allowance is an upper estimate, not an invoice.',
   maximumCost: 'Maximum image-service cost',
