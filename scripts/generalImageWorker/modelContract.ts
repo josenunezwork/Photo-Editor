@@ -47,7 +47,10 @@ function imageVariantsPlanning(request: GeneralImageModelRequest) {
     || request.assets.some(asset => asset.role === 'reference') || request.requirements.some(requirement => requirement.proof && requirement.proof.kind !== 'visual')
     || !capacity || sources.length !== 1 || source?.id !== 'source' || capacity.imageCeilingMicros !== request.imageService.maxCostMicrosPerCall
     || capacity.imageCeilingMicros > request.maxImageCostMicros) return null;
-  return capacity;
+  const hasMask = request.assets.some(asset => asset.role === 'mask');
+  const fits = (variants: 2 | 3) => imageVariantsFitBounds({ width: source.width, height: source.height, hasMask, variants, availableCandidateSlots: capacity.candidateSlots });
+  const maxVariantsNow = capacity.maxVariantsNow === 3 && fits(3) ? 3 : capacity.maxVariantsNow >= 2 && fits(2) ? 2 : 0;
+  return Object.freeze({ ...capacity, maxVariantsNow });
 }
 
 const MAX_PREVIEW_DATA_URL_CHARACTERS = 8 * 1024 * 1024;

@@ -198,7 +198,7 @@ export function createGeneralImageWorkerClient(pairingUri: string): GeneralImage
       const result = admitted(parseGeneralImageImageVariantsResult(await request('image-variants', sent, signal)));
       signal.throwIfAborted();
       if (result.taskId !== sent.taskId || result.intentEpoch !== sent.intentEpoch || result.requestId !== sent.requestId || result.outcomes.length !== sent.variants.length || result.selectorHoldMicros !== sent.selectorCeilingMicros
-        || result.outcomes.some(outcome => outcome.receipt.reservedMicros !== sent.maxCostMicrosPerCall || outcome.kind === 'candidate' && (outcome.result.pixels.width !== sent.source.width || outcome.result.pixels.height !== sent.source.height || outcome.result.workingOutput?.sourceSha256 !== sourceDigest || outcome.result.workingOutput?.protectionMaskSha256 !== maskDigest))
+        || result.outcomes.some(outcome => outcome.receipt.reservedMicros !== sent.maxCostMicrosPerCall || outcome.kind === 'candidate' && (outcome.result.pixels.width !== sent.source.width || outcome.result.pixels.height !== sent.source.height || outcome.result.workingOutput?.sourceSha256 !== sourceDigest || outcome.result.workingOutput?.protectionMaskSha256 !== maskDigest || outcome.result.workingOutput?.effectiveMaskSha256 !== maskDigest))
         || result.reviewHolds.some(hold => hold.ceilingMicros !== sent.reviewCeilingMicros)) throw new Error('The image worker returned an invalid variant binding.');
       for (const outcome of result.outcomes) {
         if (outcome.kind === 'candidate' && await digestGeneralImagePixels(outcome.result.pixels) !== outcome.result.workingOutput?.candidatePixelDigest) throw new Error('The image worker returned substituted variant pixels.');
