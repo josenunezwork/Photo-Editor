@@ -628,3 +628,23 @@ improvement or image acceptance follows. Construction CURRENT-repair v3 remains
 partial/unreviewed with no canonical reviews or accepted result. Its separate
 bounded paving visual assessment does not qualify inherited whole-image defects
 or retroactively create a worker verdict.
+
+
+## Four concurrent remote image requests source followup
+
+Source-cleared `8fbf3876dc296424870cb09de05b651a2989cb63`, based on published
+`3bdfd050c`, increases the worker image pool from two to four. This permits more
+independent task image calls; it does not parallelize dependent calls within one
+task. Same-task FIFO, shared pending-request limit eight, local native/sandbox
+capacity one, model routing/concurrency policy, financial reservation, Stop and
+deadline checks remain unchanged. Existing per-request bounds remain in force.
+
+A full image pool can hold twice as many active adapter buffers as before; actual
+RSS and provider rate capacity are unmeasured. Provider rate-limit failures remain
+possible without automatic retries. Four active image requests leave at most four
+positions under the shared ordinary pending cap; status/cancel controls are
+separate. The existing scheduling fixture now holds four image slots and aborts a
+fifth waiter, but was updated by source inspection only and was not run. No tests,
+compiler, lint, builds, browser, provider calls, throughput or runtime proof
+accompany this source/docs slice. Already-running workers retain their loaded
+code; the separate three-Gemini wave is not evidence for the four-slot change.
