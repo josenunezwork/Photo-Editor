@@ -86,3 +86,48 @@ under `parallel-wave/<lane>/` identify source findings, files, commits, dependen
 and unexecuted paths. Preserve failures and exact receipts separately from summaries;
 never promote a prepared packet, a source review or a missing historical artifact
 into execution evidence.
+
+## Follow-up: candidate admission and inspection efficiency
+
+Five follow-up commits from published `c1dfb7de7` are integrated at executable
+`fc37d4c63fc6ae3d4427fa102a71d805a1bf46a2`, touching ten source files. Post-merge
+source review cleared that exact head. The
+[next integration manifest](</Users/josenunez/Projects/Photo Editor Research/20261102-recovery/parallel-wave/integration-next/manifest.json>)
+records original and integrated identities.
+
+- `6867e4b58` and `4d2839404`: cohort candidate admission rechecks live parent
+  validity; service candidate paths refuse failed broker admission instead of
+  returning success. CURRENT/REPAIR results require the original registry's
+  continuity proof after awaits. Successful critic settlement and noncandidate
+  diagnostics retain their distinct handling.
+- `4e6fb92ef` and `8c4d7771a`: planner remaining-call guidance is bounded by the
+  selected route ceiling, count limits and task/assignment money. Actual reservation
+  admission remains independent. Critic inspection uses identity-bound native
+  coverage, preserves one focus-only request and genuinely new detail, and refuses
+  duplicate capture. One fixed correction remains inside existing model allowance;
+  repeated redundancy ends partial with an unreviewed candidate. Downsampled
+  previews never establish native coverage, and unknown parent/region coverage
+  remains conservative. The provider recognizes only the exact fixed inspection
+  sentinel; arbitrary critic feedback stays excluded. Integration retains both
+  verified `maskBoundaryReview` and fixed `inspectionNotice` metadata.
+- `e78e395ff`: `psdCharacterStyleFields` converts horizontal scale factors to
+  percentages before the existing clamp. Actual saved metadata examples and
+  [independent decoding](</Users/josenunez/Projects/Photo Editor Research/20261102-recovery/parallel-wave/psd-review/SCALE-PAIR-REVIEW.md>)
+  support explicit factor 1 → 100% and 1.25 → 125%, with omitted scale still 100%.
+  Their existing raster previews are unchanged; this does not qualify stretched
+  rendering, browser point layout or Photoshop interoperability. Clipped text and
+  unsupported foreign-text provenance remain separate source-level follow-ups.
+
+The motivating frozen-baseline hair trace records four inspection proposals with
+70.257 seconds of combined provider wall time despite native 96 × 80 initial
+views; the fourth crop added no samples beyond prior requested crops. That is an
+observed baseline cost, not a counterfactual saving. The
+[implementation analysis](</Users/josenunez/Projects/Photo Editor Research/20261102-recovery/parallel-wave/ordinary-inspection-analysis/IMPLEMENTATION.md>)
+records the geometry and provenance boundaries. A corrected ordinary rerun is
+pending; no latency, call-saving or hair-quality improvement is established. Because routing, inspection and measurement guidance changed together, a single
+rerun cannot isolate the effect of any one change.
+
+These changes have source review, with the PSD factor correction additionally
+supported by narrow actual-file metadata observations. No code tests, typecheck,
+lint, build, syntax checks or browser suites ran. Emitted bundle size and the new
+ordinary inspection behavior remain unqualified by execution.

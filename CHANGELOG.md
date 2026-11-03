@@ -54,6 +54,8 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - The optional agentic build can use a paired local SAM 2.1 worker to preview point- or rectangle-prompted object masks and apply an ordinary selection with Undo. Inference runs on the Mac GPU; the existing offline selection model remains available.
 
 ### Fixed
+- Source-only implementation: cohort and image-service candidates are refused when parent or broker admission is no longer valid; continued CURRENT/REPAIR results require registered continuity proof.
+- PSD text import converts explicit horizontal scaling factors to percentages, so factor 1 imports at 100% and 1.25 at 125%, within the existing range. Stored raster previews remain unchanged.
 - Source-only implementation: image tasks refuse stale working-image retention, late review adoption and invalid parent or region identities; successful localization preserves unrelated repair escalation.
 - Source-only implementation: saved image-method deletion invalidates older writes, malformed learning snapshots cannot clear unrelated data, and visual acceptance without qualification remains unreviewed.
 - Source-only implementation: collection delivery checks the complete result identity, while durable worker journals stop acknowledging changed storage or lease identities and retain uncertain recovery holds.
@@ -90,6 +92,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - PSD import and export preserve bottom-to-top sibling order, including nested groups and clipped layers, so an opaque fill stays beneath the artwork it supports.
 
 ### Changed
+- Source-only implementation: ordinary critic close-ups track actual native coverage, retain one focus-only request and stop repeated covered requests without accepting the candidate. Planner call guidance reflects current route affordability; live improvement remains unproven.
 - Source-only implementation: planners and critics receive source-grounded visual guidance, and verified working-input reviews may include advisory permission-boundary cues. Qualified Python helper descriptions clarify optional composition handoffs without adding authority.
 - Source-only implementation: contact sheets use area-weighted linear-light downsampling and immutable layout geometry; resulting readability and processing cost remain unmeasured.
 - Unqualified implementation: image critics compare apparent defects with source context and tie severity to demonstrated visual impact. Planners inspect a claimed defect before committing a repair; general critic accuracy remains unproven.

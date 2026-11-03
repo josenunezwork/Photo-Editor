@@ -1184,3 +1184,20 @@ Keep fresh execution, visual review and publication receipts separate from
 implementation completion. Source-inspected stale fixture assumptions remain
 listed in the spec; no failing test run was observed. Browser bundle size and
 new diagnostic/thumbnail runtime costs remain unmeasured.
+
+The follow-up freeze `fc37d4c63fc6ae3d4427fa102a71d805a1bf46a2` adds five commits
+across ten files: live-parent/broker candidate admission, required continuity
+proof, route-affordable planner call guidance, native-coverage-aware critic
+inspection, and PSD scale-factor conversion. Post-merge source review cleared
+this exact head. The existing
+[wave record](.codex/gia-parallel-task-repairs.md#follow-up-candidate-admission-and-inspection-efficiency)
+contains exact source and evidence boundaries. Both boundary-review metadata and
+the fixed redundant-inspection notice survive integration.
+
+The baseline hair trace's four inspections consumed 70.257 seconds of provider
+wall time; its final crop added no new samples over prior crops. That motivates
+the inspection change but does not prove savings. The corrected ordinary rerun
+is pending. PSD saved-file observations support factor 1 → 100% and 1.25 → 125%
+metadata conversion only, with unchanged stored raster previews. No automated
+code checks or browser/build qualification ran; neither the baseline hair result
+nor the metadata-only PSD observations qualify the new autonomous loop.
