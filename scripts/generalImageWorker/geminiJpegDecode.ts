@@ -1,5 +1,6 @@
 /** Validates the exact carrier dimensions and confines JPEG decoding to a cancellable worker. */
 import { Worker } from 'node:worker_threads';
+import { ImageServiceFailure } from './imageServiceFailure';
 
 const MAX_JPEG_BYTES = 16 * 1024 * 1024;
 const DECODE_TIMEOUT_MS = 15_000;
@@ -67,10 +68,18 @@ export async function decodeGeminiJpeg(bytes: Uint8Array, width: number, height:
   if (imageSize !== '1K' && imageSize !== '2K' || imageSize === '2K' && (width !== 2528 || height !== 1696) || !hasExpectedGeminiJpegGeometry(bytes, width, height)) throw new Error('Gemini returned invalid JPEG geometry.');
   const encoded = Uint8Array.from(bytes).buffer;
   return new Promise<Uint8Array>((resolve, reject) => {
-    const worker = new Worker(new URL('./geminiJpegDecodeWorker.mjs', import.meta.url), {
-      workerData: { bytes: encoded, width, height, imageSize }, transferList: [encoded], env: {}, execArgv: [], argv: [],
-      resourceLimits: { maxOldGenerationSizeMb: 128, maxYoungGenerationSizeMb: 16, stackSizeMb: 4 },
-    });
+    // Decoding starts after the provider response arrives; local failures cannot erase dispatch certainty.
+    const localFailure = (message: string) => new ImageServiceFailure('unknown', 'sent', message);
+    let worker: Worker;
+    try {
+      worker = new Worker(new URL('./geminiJpegDecodeWorker.mjs', import.meta.url), {
+        workerData: { bytes: encoded, width, height, imageSize }, transferList: [encoded], env: {}, execArgv: [], argv: [],
+        resourceLimits: { maxOldGenerationSizeMb: 128, maxYoungGenerationSizeMb: 16, stackSizeMb: 4 },
+      });
+    } catch {
+      reject(signal.aborted ? new DOMException('Request cancelled.', 'AbortError') : localFailure('Gemini JPEG decoder could not start.'));
+      return;
+    }
     let settled = false;
     const finish = (pixels: Uint8Array | null, error: Error | null, refused = false) => {
       if (settled) return;
@@ -81,19 +90,19 @@ export async function decodeGeminiJpeg(bytes: Uint8Array, width: number, height:
         if (signal.aborted) reject(new DOMException('Request cancelled.', 'AbortError'));
         else if (error) reject(error);
         else if (pixels) resolve(pixels);
-        else reject(refused ? new GeminiJpegDecodeFailure() : new Error('Gemini JPEG decode failed.'));
-      }, () => reject(new Error('Gemini JPEG decoder could not stop.')));
+        else reject(refused ? new GeminiJpegDecodeFailure() : localFailure('Gemini JPEG decode failed.'));
+      }, () => reject(localFailure('Gemini JPEG decoder could not stop.')));
     };
     const abort = () => finish(null, new DOMException('Request cancelled.', 'AbortError'));
-    const timer = setTimeout(() => finish(null, new Error('Gemini JPEG decode timed out.')), DECODE_TIMEOUT_MS);
+    const timer = setTimeout(() => finish(null, localFailure('Gemini JPEG decode timed out.')), DECODE_TIMEOUT_MS);
     signal.addEventListener('abort', abort, { once: true });
     worker.once('message', (message: unknown) => {
       const data = typeof message === 'object' && message !== null && 'pixels' in message ? message.pixels : null;
       const refused = typeof message === 'object' && message !== null && Object.keys(message).length === 1 && 'failed' in message && message.failed === true;
       finish(data instanceof ArrayBuffer && data.byteLength === width * height * 4 ? new Uint8Array(data) : null, null, refused);
     });
-    worker.once('error', () => finish(null, new Error('Gemini JPEG decode failed.')));
-    worker.once('exit', () => finish(null, new Error('Gemini JPEG decoder exited before returning pixels.')));
+    worker.once('error', () => finish(null, localFailure('Gemini JPEG decode failed.')));
+    worker.once('exit', () => finish(null, localFailure('Gemini JPEG decoder exited before returning pixels.')));
     if (signal.aborted) abort();
   });
 }
