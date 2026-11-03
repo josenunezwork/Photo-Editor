@@ -73,10 +73,9 @@ export class GeneralImagePlannerEvidence {
         const reusable = this.crops.find(crop => crop.assetId === assetId && sameRect(crop.crop!, rect));
         if (reusable) { this.crops = Object.freeze([...this.crops.filter(crop => crop !== reusable), reusable]); return false; }
         const attached = request.previews.some(preview => preview.assetId === assetId && preview.crop && sameRect(preview.crop, rect));
-        if (!attached && !this.focused.has(assetId) && !focused.includes(assetId)) { focused.push(assetId); return true; }
-        return false;
+        return !attached;
       }
-      const native = [...request.previews, ...captures].flatMap<GeneralImageInspectionRect>(preview => {
+      const native = request.previews.flatMap<GeneralImageInspectionRect>(preview => {
         if (preview.assetId !== assetId) return [];
         const crop = preview.crop;
         if (crop) return crop.sourceWidth === asset.pixels.width && crop.sourceHeight === asset.pixels.height && preview.width === crop.width && preview.height === crop.height ? [crop] : [];
