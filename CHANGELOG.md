@@ -15,6 +15,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 ## [Unreleased]
 
 ### Added
+- Source-only research implementation: an explicit full-frame Gemini factory can include one separately selected, disclosed reference with bound task/source/mask identity and distinct execution revision. Ordinary launcher, default transport and public request grammar remain unchanged.
 - Source-only implementation: a registered image-derived composition can receive bounded local correction after a genuine revise review. Descendants retain their generated ancestry and require fresh expert review before acceptance or Keep; private intermediates are not revived.
 - Source-only implementation: private image work has separate logical registry, scratch and retained-final pools. A trusted startup option may raise scratch capacity without changing source, permission, request or financial limits.
 - Source-only implementation: ordinary image tasks can explicitly opt in at Start to bounded private auxiliary image work, with independent use review, held review capacity and stage activity. Only the final composition becomes a candidate, requires expert review and remains subject to explicit Keep. Broader ordinary execution and browser qualification remain outstanding.

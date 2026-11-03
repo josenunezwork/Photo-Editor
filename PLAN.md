@@ -1335,3 +1335,18 @@ candidate, with a second review pending. No browser
 flow, Keep, natural tool-choice or new continuation/resource qualification follows.
 The first run’s canonical use-review rejection remains intact. No code checks or
 builds ran. The eight-folder Salsbury redo and complete delivery remain unfinished.
+
+
+### Selected-reference research factory
+
+Two commits are source-cleared at `d9cb96d1adb186fde86578b008c0d039340a5936`.
+The [wave record](.codex/gia-parallel-task-repairs.md#selected-reference-full-frame-research-factory)
+documents the explicit immutable-reference full-frame factory, 48 MiB pre-dispatch
+body limit and unchanged public grammar/default transport. The fresh lamp comparison
+remains queued at this snapshot; diagnostic maps and delivery-decoupling work are
+separate pending batches. No tests, builds or calls ran for this docs/source slice.
+
+Five exact Office final head repairs passed blind native review, while inherited
+whole-image defects remain unresolved. G79 lamp output is rejected, not eligible
+for accepted delivery. The new eight-folder Downloads edition is being prepared;
+complete staging, whole-image review and delivery remain separate outstanding work.

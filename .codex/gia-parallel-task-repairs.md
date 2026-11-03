@@ -442,3 +442,32 @@ for the newer revise-to-local-correction and resource/concurrency paths. No code
 tests, typecheck, lint, build or browser suite ran. The eight-folder Salsbury redo
 and full delivery remain unfinished; individual accepted research candidates do
 not establish completion of that edition.
+
+
+## Selected-reference full-frame research factory
+
+Source-cleared executable `d9cb96d1adb186fde86578b008c0d039340a5936` integrates
+context `13a5d8d16` and adapter `14bbd065b` from published `282334c2d`; the
+[selected-reference manifest](</Users/josenunez/Projects/Photo Editor Research/20261102-recovery/parallel-wave/integration-selected-reference/manifest.json>)
+records the exact mapping. `geminiSelectedReferenceContext` privately registers
+one immutable, explicitly shared reference, bounded to 2,048-pixel edges and two
+million pixels, with exact task/epoch/target dimensions/source/mask binding.
+The explicit selected-reference full-frame factory appends that advisory image
+after target and optional guide, uses distinct 1K/2K execution revisions and refuses
+selected-reference bodies above 48 MiB before generation dispatch. Ordinary
+serialization, public request grammar, launcher/default transport, final native
+restoration and charge handling stay unchanged. Reference pixels grant no target,
+permission, geometric alignment or source-restoration authority. Trusted host
+sharing/currentness and exact paid admission remain required. This source-only
+change has no runtime or visual qualification; the fresh lamp comparison is queued,
+not executed at this snapshot. Diagnostic maps and delivery decoupling are separate
+pending implementation batches. No tests, builds or provider calls ran here.
+
+Separately, [five Office final native reviews](</Users/josenunez/Projects/Photo Editor Research/20261102-recovery/office-review/five-office-final-blind-native-review.json>)
+cleared the exact 6,596-pixel head repairs for styles 03/05/06/07/08. That does not
+accept inherited lamp, foreground-outline, monitor or whole-edition defects.
+The [G79 lamp verdict](</Users/josenunez/Projects/Photo Editor Research/20261102-recovery/parallel-wave/office-lamp-gemini-edge-packet/matting-actual-review/blind-verdict.json>)
+rejects its native candidate for bright fringe, hard lip and altered supports;
+raw-carrier inventions are recorded separately from native incorporation. It is
+not an accepted delivery candidate. A new eight-folder edition is being prepared
+in Downloads; staging and these bounded head passes are not complete delivery.
