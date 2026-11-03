@@ -1948,7 +1948,8 @@ export function createGeneralImageTaskController(
         const reservationAssignment = view.assignmentId; const reservationTask = view.taskId;
         set({ phase: 'experimenting', imageCostMicros: assignmentReserved, activeRequirementIds: claimed }); journal('plan', proposal.explanation);
         const serviceSource = usesCurrent || usesRepair ? source : input!.assets.find((asset) => asset.id === proposal.sourceAssetId)!;
-        const serviceMask = proposal.maskAssetId === null ? null : input!.assets.find((asset) => asset.id === proposal.maskAssetId)!;
+        // taskRegions validates immutable task permission before intersecting any selected region.
+        const serviceMask = mask;
         const active = beginRequest('image-edit', { reservedMicros: reserved });
         const releaseUnsentWorking = () => {
           if ((currentWorking || repairSelection) && view.assignmentId === reservationAssignment && view.taskId === reservationTask) {
