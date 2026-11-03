@@ -7,6 +7,7 @@ import { GENERAL_IMAGE_VARIANTS_COPY as COPY } from './generalImageVariantsCopy'
 /** Future expert calls are transferred once into ordinary accounting by exact output identity. */
 export class GeneralImageImageVariantsReviewHolds {
   private held: { taskId: string; intentEpoch: number; count: GeneralImageImageVariantCount; reviewCeiling: number; selectorCeiling: number; batchId: string | null; reviews: Map<string, Readonly<{ candidate: string; source: string }>> | null } | null = null;
+  canReserve(): boolean { return this.held === null; }
   reserve(taskId: string, intentEpoch: number, count: GeneralImageImageVariantCount, reviewCeilingMicros: number, selectorCeilingMicros: number): boolean {
     if (this.held || !Number.isSafeInteger(reviewCeilingMicros) || reviewCeilingMicros <= 0 || !Number.isSafeInteger(selectorCeilingMicros) || selectorCeilingMicros <= 0) return false;
     this.held = { taskId, intentEpoch, count, reviewCeiling: reviewCeilingMicros, selectorCeiling: selectorCeilingMicros, batchId: null, reviews: null }; return true;

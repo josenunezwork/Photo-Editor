@@ -394,7 +394,7 @@ export function createGeneralImageTaskController(
     if (!source) return null;
     const held = modelHolds();
     return generalImageVariantsCapacity({
-      enabled: input!.sharePreviews && !input!.intermediateAdmission && input!.assets.every(asset => asset.role === 'source' || asset.role === 'mask') && source.id === 'source' && pendingMethod === null && methods.loadedMethod() === null && pendingDirection === null
+      enabled: variantReviews.canReserve() && input!.sharePreviews && !input!.intermediateAdmission && input!.assets.every(asset => asset.role === 'source' || asset.role === 'mask') && source.id === 'source' && pendingMethod === null && methods.loadedMethod() === null && pendingDirection === null
         && serviceAvailability() === 'available' && isGeneralImageWorkerFeatureReady(status, 'image-variants') && isGeneralImageWorkerFeatureReady(status, 'generative-review') && isGeneralImageWorkerFeatureReady(status, 'quality-evidence')
         && !!worker.imageVariants && !!worker.selectImageVariants && !!worker.finishImageVariants && workingContext() !== null,
       source, mask: maskAsset(input!.assets), candidateSlots: GENERAL_IMAGE_LIMITS.maxCandidates - view.candidates.length,
