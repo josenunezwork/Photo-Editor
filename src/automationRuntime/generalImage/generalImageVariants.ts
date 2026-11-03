@@ -75,6 +75,16 @@ export async function runGeneralImageVariants(ports: GeneralImageVariantsRunPort
   let result: GeneralImageImageVariantsResult | null = null;
   const partial = (summary: string): GeneralImageVariantsRunOutcome => ({ kind: 'partial', summary });
   const stale = (): GeneralImageVariantsRunOutcome => ({ kind: 'stale', summary: COPY.stale });
+  let finishAttempted = false;
+  const finishBatch = async (): Promise<boolean> => {
+    if (!result || signal.aborted || !worker.finishImageVariants) return false;
+    finishAttempted = true;
+    try {
+      const finished = await worker.finishImageVariants({ version: GENERAL_IMAGE_IMAGE_VARIANTS_SCHEMA, taskId: request.taskId, intentEpoch: request.intentEpoch, batchId: result.batchId }, signal);
+      if (finished.finished !== true || finished.taskId !== request.taskId || finished.intentEpoch !== request.intentEpoch || finished.batchId !== result.batchId) return false;
+      holds.releaseFinished(request.taskId, request.intentEpoch, result.batchId); return ports.current();
+    } catch { return false; }
+  };
   try {
     if (!ports.current() || !worker.imageVariants || !worker.selectImageVariants || !worker.finishImageVariants) return stale();
     const raw = await worker.imageVariants(request, signal);
@@ -117,15 +127,10 @@ export async function runGeneralImageVariants(ports: GeneralImageVariantsRunPort
     const choice = retained.find(entry => entry.variantId === selected.selectedVariantId)?.candidate;
     const current = choice ? ports.candidate(choice.id) : null;
     if ((selected.outcome !== 'selected' && selected.outcome !== 'single-eligible') || !choice || !current || current.pixels !== choice.pixels || current.hardChecks !== 'passed' || current.review !== 'accepted' || current.reviewRevision !== request.intentEpoch || !ports.current()) return partial(COPY.partial);
+    if (!(await finishBatch())) return ports.current() ? partial(COPY.partial) : stale();
     return { kind: 'selected', candidate: current };
   } catch { return ports.current() ? partial(COPY.failed) : stale(); }
   finally {
-    if (result && !signal.aborted && worker.finishImageVariants) {
-      try {
-        const finished = await worker.finishImageVariants({ version: GENERAL_IMAGE_IMAGE_VARIANTS_SCHEMA, taskId: request.taskId, intentEpoch: request.intentEpoch, batchId: result.batchId }, signal);
-        if (finished.finished === true && finished.taskId === request.taskId && finished.intentEpoch === request.intentEpoch && finished.batchId === result.batchId) holds.releaseFinished(request.taskId, request.intentEpoch, result.batchId);
-      } catch { /* Unconfirmed retirement retains future-call exposure until authoritative task retirement. */ }
-    }
+    if (!finishAttempted) await finishBatch();
   }
 }
-
