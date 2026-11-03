@@ -1,3 +1,4 @@
+import { collectionEditionAccessFence } from './collectionEditionPersistence';
 import { sealCollectionEdition, sameCollectionArtifactIdentity } from './collectionEditionProtocol';
 import type { CollectionEdition, CollectionEditionSlot, CollectionEditionStore, CollectionEditionSubsetLink } from './collectionEditionTypes';
 import { digestGeneralImageCollectionManifest, digestGeneralImageCollectionResultIdentity } from './collectionProtocol';
@@ -99,12 +100,15 @@ export async function mergeReviewedCollectionSubset(ports: Ports, input: Readonl
     }
     if (!replacements.size) throw new Error('collection-subset-no-ready-replacements');
     await checkedLink(ports, edition, link, input);
-    const child = await sealCollectionEdition({ schema: 'collection-edition-v1', editionId: `edition-${crypto.randomUUID()}`, fence: edition.fence,
+    const accessFence = collectionEditionAccessFence(edition);
+    if (!accessFence) throw new Error('collection-subset-parent-stale');
+    const child = await sealCollectionEdition({ schema: 'collection-edition-v1', editionId: `edition-${crypto.randomUUID()}`, fence: accessFence,
       manifestDigest: edition.manifestDigest, revision: 1, parentEditionDigest: edition.contentDigest, state: 'draft', slots: edition.slots.map(slot => replacements.get(slot.memberId) ?? slot) });
     assertAuthorized(input);
-    const committed = await ports.editions.commit({ edition: child, expected: null, stillAuthorized: () => authorized(input) });
+    const committed = await ports.editions.commit({ edition: child, expected: null,
+      subsetCompletion: { sourceEdition: edition, link: { ...link, status: 'merged', revision: link.revision + 1 }, expectedRevision: link.revision },
+      stillAuthorized: () => authorized(input) });
     assertAuthorized(input);
-    await ports.editions.commitSubsetLink({ edition, link: { ...link, status: 'merged', revision: link.revision + 1 }, expectedRevision: link.revision, stillAuthorized: () => authorized(input) });
     return Object.freeze({ edition: committed, unresolvedMemberIds: Object.freeze([...unresolved]) });
   });
   if (!result) throw new Error('collection-subset-busy');

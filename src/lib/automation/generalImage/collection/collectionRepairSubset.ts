@@ -1,4 +1,5 @@
 import { sha256Bytes } from '@/lib/automation/core/digest';
+import { collectionEditionAccessFence } from './collectionEditionPersistence';
 import { verifyCollectionEdition } from './collectionEditionProtocol';
 import type { CollectionArtifactIdentity, CollectionEdition } from './collectionEditionTypes';
 import { CollectionSourceRegistry, type CollectionCensusEntry } from './collectionSourceRegistry';
@@ -54,15 +55,11 @@ export async function prepareCollectionRepairSubset(input: CollectionRepairSubse
   const dispose = () => { disposed = true; registry.clear(); };
   try {
     assertCurrent();
-    const edition = await verifyCollectionEdition(input.edition);
+    const edition = input.edition;
+    const verified = await verifyCollectionEdition(edition);
     assertCurrent();
-    if (!edition || edition.state !== 'frozen' || ids.length < 1 || ids.length > 500
+    if (!verified || !collectionEditionAccessFence(edition) || !Object.isFrozen(edition) || edition.state !== 'frozen' || ids.length < 1 || ids.length > 500
       || new Set(ids).size !== ids.length || !correction || correction.length > 4000) throw new Error('collection-repair-subset-invalid');
-    const freeze = (value: object): void => {
-      for (const child of Object.values(value)) if (child !== null && typeof child === 'object') freeze(child);
-      Object.freeze(value);
-    };
-    freeze(edition);
     const validateCurrent = async () => {
       if (!isCurrent()) return false;
       const valid = await input.verifyEditionCurrent(edition);
