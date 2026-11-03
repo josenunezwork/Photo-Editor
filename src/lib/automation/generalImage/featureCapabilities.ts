@@ -1,3 +1,4 @@
+import { parseGeneralImageIntermediateTaskCapability } from './intermediateTaskProtocol';
 import { parseGeneralImageCurrentRegionInputCapability } from './currentRegionInputProtocol';
 import { parseGeneralImageLocalRepairInputCapability } from './localRepairInputProtocol';
 import { parseGeneralImageQualityEvidenceCapability } from './qualityEvidenceProtocol';
@@ -15,7 +16,7 @@ export interface GeneralImageGenerativeReviewCapability {
   readonly executionRevision: typeof GENERAL_IMAGE_GENERATIVE_REVIEW_REVISION;
   readonly ready: boolean;
 }
-export type GeneralImageWorkerFeature = 'current' | 'support-set' | 'generative-review' | 'native-adjustment' | 'repair-input' | 'quality-evidence' | 'local-repair-input' | 'current-region-input';
+export type GeneralImageWorkerFeature = 'intermediate-task' | 'current' | 'support-set' | 'generative-review' | 'native-adjustment' | 'repair-input' | 'quality-evidence' | 'local-repair-input' | 'current-region-input';
 export interface GeneralImageWorkerFeatureReadiness {
   readonly status: 'ready' | 'update-required' | 'unavailable';
   readonly feature: GeneralImageWorkerFeature;
@@ -30,6 +31,11 @@ export function parseGeneralImageGenerativeReviewCapability(value: unknown): Gen
 export function generalImageWorkerFeatureReadiness(status: GeneralImageWorkerStatus | null, feature: GeneralImageWorkerFeature): GeneralImageWorkerFeatureReadiness {
   if (!status) return { status: 'unavailable', feature };
   if (status.version !== GENERAL_IMAGE_PROTOCOL) return { status: 'update-required', feature };
+  if (feature === 'intermediate-task') {
+    const capability = parseGeneralImageIntermediateTaskCapability(status.intermediateTask);
+    if (!capability) return { status: 'update-required', feature };
+    return { status: capability.ready && status.runtime === 'ready' && status.providerReady && status.imageService !== null ? 'ready' : 'unavailable', feature };
+  }
   const capability = feature === 'current-region-input' ? parseGeneralImageCurrentRegionInputCapability(status.currentRegionInput)
     : feature === 'local-repair-input' ? parseGeneralImageLocalRepairInputCapability(status.localRepairInput)
     : feature === 'quality-evidence' ? parseGeneralImageQualityEvidenceCapability(status.qualityEvidence)
