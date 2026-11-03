@@ -17,7 +17,8 @@ then received **revise** at final review. That proves a real stage sequence, not
 final visual acceptance or an ordinary browser flow.
 
 First exposure is optional at initial Start, source-only, one artifact/generation,
-at most two use reviews and one composition. Current/reference/method/collection
+one use review and one composition (the substrate permits two; this first ordinary
+admission deliberately grants one). Current/reference/method/collection
 continuation stays excluded. Final output can receive ordinary review and explicit
 Keep, but **does not receive a WorkingInputProof in this slice**. Supporting that
 continuation is a separate origin-provenance extension, not necessary to finish a
@@ -50,7 +51,8 @@ ORIGINAL raw-region handle** for synthesis, prompt and goal requirement IDs.
 Existing `region.derive` already combines masks; a new expression language is
 unnecessary. The worker verifies declared source/final digests against TaskGrant,
 resolves raw region via `getRawMask`, intersects the auxiliary envelope and issues
-`IntermediateHostAdmission` itself. It never accepts a client-serialized
+`IntermediateHostAdmission` itself. It closes over exact TaskGrant and original region-registry object identity,
+source, epoch and fixed recipient. It never accepts a client-serialized
 `GeneralImageIntermediateGrant` as authority. `getEffectiveMask` stays unchanged.
 One attempted lifecycle per TaskGrant is retained as a tombstone; retiring on
 intent change cannot reset generation limits.
@@ -98,7 +100,7 @@ worker track held model money/call slots separately from completed receipts.
 Subsequent planner affordability subtracts those holds. Use/final dispatch
 atomically converts its exact hold into the existing dispatched reservation,
 without charging twice; release only provably uninvoked holds at retirement.
-Second use review needs another ordinary reservation. Do not synthesize a
+No second use review is admitted in this ordinary slice. Do not synthesize a
 `GeneralImageModelReceipt` for an unexecuted held request.
 
 The cleared `intermediateArtifactReviewContract.ts` supports exact Sol/OpenAI
@@ -132,9 +134,9 @@ usable-for-use ID or null, and bounded real feedback. No private tokens, raw pix
 payloads, immutable grant object or candidate IDs. Generate response carries an
 explicitly noncandidate bounded preview. Worker reconstructs planner summaries
 from its own live registry, rather than trusting browser copies. Critic sees only
-matched source/artifact/support views under existing visual sharing. Planner may
-request a replacement review with changed code/use only while review capacity
-remains; one artifact does not imply unlimited revisions.
+matched source/artifact/support views under existing visual sharing. An unusable or uncertain use review ends this lifecycle; the planner can choose
+other already admitted tools or finish. It cannot change the reviewed program or
+restart generation under this grant.
 
 `modelContract` advertises only the next legal actions from this state, with no
 intermediate options when capability, initial grant, image/model capacity or source
@@ -155,7 +157,11 @@ review flag. Browser independently checks source dimensions, exact final support
 and original alpha, then uses existing addCandidate/repeat/no-change handling.
 Carry a private explicit `requiresGenerativeReview` marker into final critique;
 never label the whole operation `experiment` and accidentally choose routine
-review. No `workingInputs.retain`, `registerOutput(kind:'python')` or invented
+review. Successful registry consumption terminates its private signal and clears its
+resources. Final review and Keep use the independently retained outer task/source
+lifetime, never that now-aborted private signal; final-review holds likewise belong
+to the outer task. Await the executor owner's retire/drain follow-up on terminal
+cleanup so retirement observes every active stage. No `workingInputs.retain`, `registerOutput(kind:'python')` or invented
 image-service proof. Result remains a raster candidate with actual lineage; native
 Keep/Undo behavior is unchanged. Use-review verdict never marks task requirements
 met, and intermediate imagery cannot be selected or kept.
@@ -173,7 +179,7 @@ with no automatic Save/export/Keep and no undisclosed artifacts persisted to Lib
 |---|---|---|
 | A — Wire contracts/client | New `intermediateTaskTypes.ts`, `intermediateTaskProtocol.ts`, `intermediateTaskClient.ts`; bounded imports/members in `types.ts`, `protocol.ts`, `client.ts`, `featureCapabilities.ts` | Cleared private lifecycle contracts |
 | B — Review backend | `intermediateArtifactReviewContract.ts`, new ordinary review adapter; provider/backend interfaces and `provider.ts`, `mixedBackend.ts` forwarding | A's review request/receipt shape; exact disclosed policy |
-| C — Worker integration | New `intermediateTaskBroker.ts`; sole `service.ts` writer; minimal executor lifetime/accounting adapter changes | A+B; registry/executor unchanged unless precise integration seam requires it |
+| C — Worker integration | New `intermediateArtifactTaskHost.ts`; sole `service.ts` writer; minimal executor lifetime/accounting adapter changes | A+B; registry/executor unchanged unless precise integration seam requires it |
 | D — Controller/planner | New `generalImageIntermediate.ts`, planner schema/guidance satellite; sole controller and `modelContract.ts` writes | A+C exact stage responses and accounting holds |
 | E — Intake/activity | `GeneralImageTaskPanel.tsx`, setup/activity satellites and copy; host intake bindings | A+D view/input shape |
 | F — Independent source review | Read-only integrated contracts, routes, budget/cancel paths, summary authority and final review | Frozen A–E |
@@ -194,3 +200,9 @@ held/dispatched accounting, truthful receipts, one-use review and consume, sourc
 size cap, no intermediate candidate path, mandatory final expert review and exact
 Keep protection. Actual ordinary browser flow and independent final visual results
 remain separate evidence; the earlier box result cannot substitute for them.
+
+Source coordination: registry owner's `ORDINARY-HOST-ADAPTER-NOTE.md` confirms
+the opaque admission and source/region identity seams. Executor owner retains its
+API while adding retire/drain; require that follow-up before worker integration.
+Ordinary-driver confirms no active controller ownership; root reports modelContract
+coordination belongs to the skill-learning lane.
