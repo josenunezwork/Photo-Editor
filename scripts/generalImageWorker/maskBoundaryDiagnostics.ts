@@ -1,6 +1,8 @@
 /**
  * Node-only measurements of candidate changes at permission and image boundaries.
  * Contact is an inspection cue, never a quality verdict or permission to edit.
+ * Permission contours do not establish semantic object edges or matte weights;
+ * source contrast is numeric evidence, not object identity or boundary correctness.
  * Mask alpha follows measureGeneralImageCandidate: zero protects, nonzero permits.
  * Inputs must already belong to the same admitted task and native pixel grid;
  * dimensions and byte lengths are rechecked here. No input pixels are retained.

@@ -1,4 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
+import { measureMaskBoundaryDiagnostics, type MaskBoundaryDiagnostics } from './maskBoundaryDiagnostics';
 import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
 import { sha256Text, sha256Bytes } from '@/lib/automation/core/digest';
 import { verifyGeneralImageQualityReviewContext } from '@/lib/automation/generalImage/qualityEvidenceProtocol';
@@ -11,6 +12,18 @@ export interface VerifiedWorkingInputParent { readonly pixels: GeneralImagePixel
 interface ReviewProperty { readonly value: unknown; readonly enumerable: boolean }
 interface VerifiedContinuationRecord { readonly context: VerifiedContinuationReview; readonly snapshot: ReadonlyMap<PropertyKey, ReviewProperty> }
 const verifiedContinuations = new WeakMap<GeneralImageModelRequest, VerifiedContinuationRecord>();
+export interface VerifiedMaskBoundaryReview {
+  readonly taskId: string;
+  readonly intentEpoch: number;
+  readonly viewSetDigest: string;
+  readonly diagnostics: MaskBoundaryDiagnostics;
+}
+interface VerifiedBoundaryRecord {
+  readonly context: VerifiedMaskBoundaryReview;
+  readonly snapshot: ReadonlyMap<PropertyKey, ReviewProperty>;
+  readonly current: () => boolean;
+}
+const verifiedBoundaries = new WeakMap<GeneralImageModelRequest, VerifiedBoundaryRecord>();
 function freezeReviewGraph(value: unknown, seen = new WeakSet<object>()): void {
   if (value === null || typeof value !== 'object' || seen.has(value)) return;
   const prototype = Object.getPrototypeOf(value);
@@ -45,12 +58,44 @@ export function getVerifiedContinuationReview(request: GeneralImageModelRequest)
   const record = verifiedContinuations.get(request);
   return record && matchesReviewSnapshot(request, record.snapshot, false) ? record.context : null;
 }
+/** Retained permission-mask measurements are worker evidence, never client-supplied findings. */
+export function getVerifiedMaskBoundaryReview(request: GeneralImageModelRequest): VerifiedMaskBoundaryReview | null {
+  const record = verifiedBoundaries.get(request);
+  return record && record.current() && matchesReviewSnapshot(request, record.snapshot, false) ? record.context : null;
+}
+function bindMaskBoundaryReview(request: GeneralImageModelRequest, context: VerifiedMaskBoundaryReview | null, current: () => boolean): void {
+  if (!context || !current()) return;
+  freezeReviewGraph(request);
+  freezeReviewGraph(context);
+  verifiedBoundaries.set(request, { context, snapshot: reviewSnapshot(request), current });
+}
+/** Null is an admitted whole-image permission; missing or undecodable mask bytes never imply permission. */
+function measureWorkingBoundaryReview(request: GeneralImageModelRequest, source: GeneralImagePixels, candidate: GeneralImagePixels, mask: GeneralImageAsset | null): VerifiedMaskBoundaryReview | null {
+  if (!request.qualityEvidence) return null;
+  const sourceBytes = decodeGeneralImagePixels(source), candidateBytes = decodeGeneralImagePixels(candidate);
+  const maskBytes = mask ? decodeGeneralImagePixels(mask) : null;
+  try {
+    if (!sourceBytes || !candidateBytes || mask && !maskBytes) return null;
+    const diagnostics = measureMaskBoundaryDiagnostics(
+      { width: source.width, height: source.height, rgba: sourceBytes },
+      { width: candidate.width, height: candidate.height, rgba: candidateBytes },
+      mask && maskBytes ? { width: mask.width, height: mask.height, rgba: maskBytes } : null,
+    );
+    return { taskId: request.taskId, intentEpoch: request.intentEpoch, viewSetDigest: request.qualityEvidence.viewSetDigest, diagnostics };
+  } catch { return null; }
+  finally { sourceBytes?.fill(0); candidateBytes?.fill(0); maskBytes?.fill(0); }
+}
 /** Only local negotiation removal and image-service tightening preserve the admitted critic inputs. */
 export function copyVerifiedContinuationReview(from: GeneralImageModelRequest, to: GeneralImageModelRequest): void {
   const record = verifiedContinuations.get(from);
-  if (!record || !getVerifiedContinuationReview(from) || !matchesReviewSnapshot(to, record.snapshot, true)) return;
-  freezeReviewGraph(to);
-  verifiedContinuations.set(to, { context: record.context, snapshot: reviewSnapshot(to) });
+  if (record && getVerifiedContinuationReview(from) && matchesReviewSnapshot(to, record.snapshot, true)) {
+    freezeReviewGraph(to);
+    verifiedContinuations.set(to, { context: record.context, snapshot: reviewSnapshot(to) });
+  }
+  const boundary = verifiedBoundaries.get(from);
+  if (boundary && getVerifiedMaskBoundaryReview(from) && matchesReviewSnapshot(to, boundary.snapshot, true)) {
+    bindMaskBoundaryReview(to, boundary.context, boundary.current);
+  }
 }
 
 /** Rebuilds exact source/candidate views; unrelated browser preview bytes refuse review lineage. */
@@ -79,7 +124,12 @@ export async function reconstructWorkingInputReview(request: GeneralImageModelRe
   if (!browserMeasurement || browserMeasurement.maxOutsideMaskDelta !== null && browserMeasurement.maxOutsideMaskDelta !== 0) return null;
   const { workingReview: _binding, continuationReview: _continuation, ...rest } = request;
   const canonical = { ...rest, requirements: request.requirements.map(requirement => ({ id: requirement.id, text: requirement.text })), previews, browserMeasurement };
-  if (!parent) return canonical;
+  const boundaryReview = measureWorkingBoundaryReview(canonical, source, candidate, mask);
+  if (!current()) return null;
+  if (!parent) {
+    bindMaskBoundaryReview(canonical, boundaryReview, current);
+    return current() ? canonical : null;
+  }
   const parentPreviews = [await createGeneralImagePreview(parent.pixels, 'working-parent', 'reference')];
   if (!current()) return null;
   const rects = new Set<string>();
@@ -98,7 +148,8 @@ export async function reconstructWorkingInputReview(request: GeneralImageModelRe
   const final = { ...canonical, previews: Object.freeze([...previews, ...parentPreviews.map(preview => Object.freeze({ ...preview, ...(preview.crop ? { crop: Object.freeze(preview.crop) } : {}) }))]) };
   freezeReviewGraph(final);
   verifiedContinuations.set(final, { context: Object.freeze({ kind: parent.binding.kind, assetId: 'working-parent', width: parent.pixels.width, height: parent.pixels.height, parentPixelDigest: parent.binding.parentPixelDigest, contextDigest }), snapshot: reviewSnapshot(final) });
-  return final;
+  bindMaskBoundaryReview(final, boundaryReview, current);
+  return current() ? final : null;
 }
 
 /** Binds negotiated views to retained native pixels; encoding changes require a fresh host context. */
