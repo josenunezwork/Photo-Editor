@@ -188,7 +188,8 @@ export async function listProjectMethods(projectId: string, preparedReferenceCap
 }
 
 /** Caller admits only a method with a host-owned successful trial. */
-export async function saveProjectMethod(projectId: string, fence: GeneralImageMethodFence, value: GeneralImageMethodVersion, stillAuthorized: () => boolean, valueEvidence: GeneralImageMethodEvidence, preparedReferenceCapability?: unknown, supportSetCapability?: unknown): Promise<GeneralImageMethodSave> {
+export async function saveProjectMethod(projectId: string, fenceInput: GeneralImageMethodFence, value: GeneralImageMethodVersion, stillAuthorized: () => boolean, valueEvidence: GeneralImageMethodEvidence, preparedReferenceCapability?: unknown, supportSetCapability?: unknown): Promise<GeneralImageMethodSave> {
+  const fence = { ...fenceInput };
   const preparedReference = parseGeneralImageMethodPreparedReferenceCapability(preparedReferenceCapability);
   const supportSet = parseGeneralImageMethodSupportSetCapability(supportSetCapability);
   if (value?.definition?.schema === 'general-image-method-v5' && !matchesGeneralImageMethodSupportSetCapability(value.definition, supportSet)) return { status: 'invalid' };
@@ -243,7 +244,8 @@ export async function saveProjectMethod(projectId: string, fence: GeneralImageMe
   } catch { return { status: 'unavailable' }; }
 }
 
-export async function deleteProjectMethod(projectId: string, fence: GeneralImageMethodFence, methodId: string, contentDigest: string): Promise<GeneralImageMethodDelete> {
+export async function deleteProjectMethod(projectId: string, fenceInput: GeneralImageMethodFence, methodId: string, contentDigest: string): Promise<GeneralImageMethodDelete> {
+  const fence = { ...fenceInput };
   if (!validId(projectId) || !validId(fence?.incarnation) || !validId(fence?.epoch) || !validId(methodId) || !digest(contentDigest)) return { status: 'invalid' };
   try {
     return await runImageMethodTransaction(projectId, 'readwrite', (incarnation, rows, store): GeneralImageMethodDelete => {
@@ -251,6 +253,8 @@ export async function deleteProjectMethod(projectId: string, fence: GeneralImage
       if (incarnation !== fence.incarnation || epochOf(rows, projectId) !== fence.epoch) return { status: 'stale' };
       const rowKey = key(projectId, methodId, contentDigest);
       if (!rows.some(row => readExactDataRecord(row, { required: ['id', 'projectId', 'version', 'evidence'], optional: ['evidenceDigest', 'learningObservations'] })?.id === rowKey)) return { status: 'missing' };
+      // Deletion revokes outstanding saves so an older task cannot recreate this version.
+      store.put({ id: fenceKey(projectId), epoch: crypto.randomUUID() });
       store.delete(rowKey);
       return { status: 'deleted' };
     });
@@ -278,6 +282,7 @@ async function writeProjectMethodLearning(projectId: string, fenceInput: General
       if (!raw) return { status: 'missing' };
       const current = parseRow(raw, projectId);
       if (!current) return { status: 'corrupt' };
+      if (current.learning.signature === null || issued.signature === null) return { status: 'corrupt' };
       if (current.baseBytes !== issued.baseBytes || current.learning.signature !== issued.signature) return { status: 'stale' };
       if (!current.evidence.qualification) return { status: 'unqualified' };
       if (!stillAuthorized()) return { status: 'stale' };
@@ -304,7 +309,7 @@ export async function appendProjectMethodLearning(projectId: string, fence: Gene
   return observations ? writeProjectMethodLearning(projectId, fence, record, observations, stillAuthorized) : { status: 'invalid' };
 }
 
-/** An index belongs to the issued snapshot; null explicitly clears the sidecar, including malformed advisory data. */
+/** An index belongs to the issued snapshot; null clears comparable sidecars, including bounded malformed data. */
 export async function removeProjectMethodLearning(projectId: string, fence: GeneralImageMethodFence, record: GeneralImageProjectMethodLearning,
   index: number | null, stillAuthorized: () => boolean): Promise<GeneralImageMethodLearningWrite> {
   if (!record || !issuedLearning.has(record)) return { status: 'invalid' };
