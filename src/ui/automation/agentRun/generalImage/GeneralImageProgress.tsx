@@ -11,23 +11,26 @@ import type { ProgressProps } from './generalImageWorkspaceTypes';
 
 export function GeneralImageProgress({ view, worker, allowanceMicros, onPaceChange, now }: Readonly<ProgressProps>) {
   const id = useId();
-  const terminal = ['published', 'stopped', 'expired', 'failed'].includes(view.phase);
+  const recordedOutcome = ['ready', 'partial', 'unsupported'].includes(view.phase)
+    && view.tasks.some(task => task.taskId === view.taskId && task.outcome === view.phase);
+  // A matching recorded outcome ends activity timing; corrections enter an active phase.
+  const timingStopped = recordedOutcome || ['published', 'stopped', 'expired', 'failed'].includes(view.phase);
   const [current, setCurrent] = useState(() => now());
   useEffect(() => {
-    if (terminal) return;
+    if (timingStopped) return;
     setCurrent(now());
     const interval = window.setInterval(() => setCurrent(now()), 1_000);
     return () => window.clearInterval(interval);
-  }, [now, terminal]);
+  }, [now, timingStopped]);
   const remaining = view.deadlineAt === null ? null : Math.max(0, view.deadlineAt - current);
   const finalMinute = remaining !== null && remaining <= 60_000;
-  const deadlineWarning = finalMinute && !terminal;
+  const deadlineWarning = finalMinute && !timingStopped;
   const allowance = generalImageAllowanceCopy(view.imageCostMicros, allowanceMicros);
   const holdPoint = generalImageHoldPointCopy(view.holdPoint, worker);
-  const showRequest = !terminal && view.activeRequest !== null;
+  const showRequest = !timingStopped && view.activeRequest !== null;
   const usage = [[view.modelCalls, GENERAL_IMAGE_LIMITS.maxModelCalls, COPY.modelCall], [view.experiments, GENERAL_IMAGE_LIMITS.maxExperiments, COPY.experiment], [view.inspections, generalImageTaskInspectionLimit(view), COPY.inspection], [view.candidates.length, GENERAL_IMAGE_LIMITS.maxCandidates, COPY.candidate]] as const;
   return <section aria-label={COPY.progress} className={`grid gap-1 py-2 animate-pop-in ${view.phase === 'held' ? 'border-l-2 border-action-border bg-accent-surface px-2' : deadlineWarning ? 'border-l-2 border-warn-border bg-warn-surface px-2' : ''}`}>
-    {!terminal ? <div className="flex flex-wrap items-center gap-x-3 gap-y-1">{showRequest ? <span data-general-image-now className="flex min-w-0 items-center gap-1.5 break-words text-[11px] leading-4 text-secondary"><LoaderCircle className="shrink-0 animate-spin text-secondary" size={15} aria-hidden="true" />{generalImageRequestCopy(view.activeRequest, GENERAL_IMAGE_REQUEST_COPY, current)}</span> : null}<span className="ml-auto flex items-center gap-1.5"><Clock3 size={14} aria-hidden="true" className={deadlineWarning ? 'text-warn' : 'text-secondary'} /><span className="sr-only">{COPY.timeLeft}</span><output aria-label={COPY.timeLeft} aria-live="off" className="tabular-nums text-[12px] font-medium text-primary">{generalImageTimeLeftCopy(view.deadlineAt, current)}</output></span></div> : null}
+    {!timingStopped ? <div className="flex flex-wrap items-center gap-x-3 gap-y-1">{showRequest ? <span data-general-image-now className="flex min-w-0 items-center gap-1.5 break-words text-[11px] leading-4 text-secondary"><LoaderCircle className="shrink-0 animate-spin text-secondary" size={15} aria-hidden="true" />{generalImageRequestCopy(view.activeRequest, GENERAL_IMAGE_REQUEST_COPY, current)}</span> : null}<span className="ml-auto flex items-center gap-1.5"><Clock3 size={14} aria-hidden="true" className={deadlineWarning ? 'text-warn' : 'text-secondary'} /><span className="sr-only">{COPY.timeLeft}</span><output aria-label={COPY.timeLeft} aria-live="off" className="tabular-nums text-[12px] font-medium text-primary">{generalImageTimeLeftCopy(view.deadlineAt, current)}</output></span></div> : null}
     {view.phase === 'held' ? <p className="text-[11px] leading-4 text-secondary">{holdPoint ? `${holdPoint} ` : ''}{COPY.taskTimeContinues}</p> : null}
     {deadlineWarning ? <p className="text-[11px] leading-4 text-primary">{SHARED_COPY.finalMinuteWarning}</p> : null}
     <details className="border-t border-border"><summary className="focus-ring min-h-11 cursor-pointer rounded py-2 text-[12px] text-primary">{COPY.details}</summary><div className="grid gap-2 border-t border-border py-2"><GeneralImagePerformance view={view} now={current} /><GeneralImagePaceControl id={`${id}-pace`} pace={view.pace} onPaceChange={onPaceChange} /><p className="break-words text-[11px] leading-4 text-secondary">{usage.map(([value, maximum, noun]) => generalImageUsedCountCopy(value, maximum, noun)).join(' · ')} · {COPY.task(view.step, GENERAL_IMAGE_LIMITS.maxAssignmentTasks)}</p><p className="break-words text-[11px] leading-4 text-secondary">{COPY.modelUsage}: {generalImageModelAllowanceCopy(view.modelCostMicros, view.modelAllowanceMicros)}</p>{allowance ? <p className="break-words text-[11px] leading-4 text-secondary">{COPY.imageUsage}: {allowance}</p> : null}{view.modelReceipts.length ? <details className="border-t border-border text-[11px] leading-4 text-secondary"><summary className="focus-ring min-h-11 cursor-pointer rounded py-2 text-[12px] text-primary">{COPY.modelReceipts}</summary><p>{COPY.modelReceiptMeaning}</p><ol className="grid gap-1 py-2">{view.modelReceipts.map((receipt, index) => <li className="break-words border-l-2 border-border pl-2" key={`${receipt.taskId}-${receipt.intentEpoch}-${index}`}>{generalImageModelReceiptCopy(receipt)}</li>)}</ol></details> : null}{view.attempts.length ? <section className="grid gap-1 text-[11px] leading-4 text-secondary"><p className="text-primary">{COPY.attempts(view.attempts.length)}</p><p>{COPY.attemptMeaning(view.attempts.length, view.noProgressStreak)}</p><ol className="grid gap-2">{view.attempts.map(attempt => <AttemptEntry key={attempt.sequence} attempt={attempt} />)}</ol></section> : null}</div></details>
