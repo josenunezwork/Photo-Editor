@@ -8,7 +8,7 @@ export interface CollectionEditionDeliverySummary {
   readonly status: 'complete' | 'partial' | 'cancelled' | 'interrupted';
   readonly requested: number;
   readonly eligible: number;
-  /** All recorded checked image writes for this frozen edition and destination. */
+  /** Image entries whose exact bytes were checked in this request. */
   readonly written: number;
   readonly newlyWritten: number;
   readonly uncertain: number;
@@ -58,6 +58,7 @@ export function createCollectionEditionDeliveryActions(ports: CollectionEditionD
     let requested = value.slots.length, eligible = 0, skipped = 0, visited = 0, newlyWritten = 0;
     let interrupted = false;
     const known = new Map<string, CollectionEditionWrite>();
+    const verified = new Set<string>();
     try {
       try {
         const edition = await frozen(value);
@@ -76,34 +77,33 @@ export function createCollectionEditionDeliveryActions(ports: CollectionEditionD
           visited += 1;
           if (!slot.artifact) continue;
           const id = `artifact:${slot.memberId}`, prior = known.get(id);
-          if (prior?.state === 'written') continue;
-          if (prior && !reconcile || !prior && reconcile) continue;
+          if (prior?.state !== 'written' && (prior && !reconcile || !prior && reconcile)) continue;
           const result = prior ? await engine.reconcile(edition, grant.destination, prior, current)
             : await engine.writeArtifact(edition, grant.destination, index, control, current);
           known.set(id, result);
-          if (result.state === 'written') newlyWritten += 1;
+          if (result.state === 'written') { verified.add(id); if (!prior) newlyWritten += 1; }
           await control.onProgress?.();
           if (result.state !== 'written') break;
         }
         // Sidecars describe the frozen selection and review evidence even when quality remains partial.
-        if (current() && edition.slots.every(slot => known.get(`artifact:${slot.memberId}`)?.state === 'written')) {
+        if (current() && edition.slots.every(slot => verified.has(`artifact:${slot.memberId}`))) {
           for (const kind of ['manifest', 'review-ledger'] as const) {
             if (!current()) break;
             const prior = known.get(kind);
-            if (prior?.state === 'written') continue;
-            if (prior && !reconcile || !prior && reconcile) continue;
+            if (prior?.state !== 'written' && (prior && !reconcile || !prior && reconcile)) continue;
             const result = prior ? await engine.reconcile(edition, grant.destination, prior, current)
               : await engine.writeSidecar(edition, grant.destination, kind, current);
             known.set(kind, result);
+            if (result.state === 'written') verified.add(kind);
             await control.onProgress?.();
             if (result.state !== 'written') break;
           }
         }
       } catch { interrupted = true; }
       const images = [...known.values()].filter(row => row.kind === 'artifact');
-      const written = images.filter(row => row.state === 'written').length;
+      const written = [...verified].filter(id => id.startsWith('artifact:')).length;
       const uncertain = images.filter(row => row.state !== 'written').length;
-      const metadataWritten = [...known.values()].filter(row => row.kind !== 'artifact' && row.state === 'written').length;
+      const metadataWritten = Number(verified.has('manifest')) + Number(verified.has('review-ledger'));
       return { status: !current() ? 'cancelled' : interrupted ? 'interrupted' : written === requested && metadataWritten === 2 ? 'complete' : 'partial',
         requested, eligible, written, newlyWritten, uncertain, skipped, unvisited: requested - visited, remaining: Math.max(0, requested - written - uncertain - skipped), metadataWritten };
     } finally { busy = false; }

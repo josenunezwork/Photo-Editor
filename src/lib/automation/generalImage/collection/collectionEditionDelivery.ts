@@ -53,8 +53,9 @@ export function createCollectionEditionDelivery(ports: CollectionEditionDelivery
         observedBytes: state === 'written' ? writeBytes(write) : null } });
   }
   async function uncertain(edition: CollectionEdition, write: CollectionEditionWrite) {
-    // An interrupted caller cannot create authority; only this already persisted intent is marked uncertain.
-    try { return await update(edition, write, 'uncertain', () => true); } catch { return write; }
+    // A failed current observation never erases historical delivery evidence or authorizes a rewrite.
+    try { return await update(edition, write, 'uncertain', () => true); }
+    catch { return { ...write, state: 'uncertain' as const, observedDigest: null, observedBytes: null }; }
   }
   async function observe(edition: CollectionEdition, destination: CollectionEditionDestination, write: CollectionEditionWrite, live: () => boolean) {
     try {
@@ -63,7 +64,7 @@ export function createCollectionEditionDelivery(ports: CollectionEditionDelivery
       const file = await filesystem.readFile(dir, write.entryName);
       if (file.size !== writeBytes(write) || await sha256Blob(file) !== writeDigest(write)) throw new Error('edition-written-bytes-mismatch');
       await check(edition, destination, live);
-      return await update(edition, write, 'written', live);
+      return write.state === 'written' ? write : await update(edition, write, 'written', live);
     } catch { return uncertain(edition, write); }
   }
   async function write(edition: CollectionEdition, destination: CollectionEditionDestination, intent: CollectionEditionWrite, png: Blob,
