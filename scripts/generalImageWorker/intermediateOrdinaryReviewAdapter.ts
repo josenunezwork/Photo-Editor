@@ -1,4 +1,5 @@
 /** Node-only use review; its model receipt accounts for one dispatch and grants no publication authority. */
+import { requestProviderPreflight } from './providerPreflight';
 import { hasNoOpenAIResponseToolUsage } from './openAIResponseToolUsage';
 import { createHash } from 'node:crypto';
 import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
@@ -100,9 +101,7 @@ export function createOrdinaryIntermediateReviewAdapter(options: Readonly<{ key:
         const countBody = JSON.stringify({ model: body.model, instructions: body.instructions, input: body.input, text: body.text });
         requireCurrent();
         const headers = { Authorization: `Bearer ${options.key}`, 'Content-Type': 'application/json' };
-        const counted = await options.fetcher(`${endpoint}/input_tokens`, { method: 'POST', headers, body: countBody, signal, redirect: 'error' });
-        if (!counted.ok) { await counted.body?.cancel(); throw new Error('Review count refused.'); }
-        const count: unknown = JSON.parse(await boundedRaw(counted));
+        const count = await requestProviderPreflight({ operation: { kind: 'input-token-count', key: options.key, body: countBody }, fetcher: options.fetcher, signal, deadlineAt: Math.min(grant.expiresAt, artifact.expiresAt, deadlineAt ?? Number.MAX_SAFE_INTEGER), maximumResponseBytes: 262144 });
         if (!isRecord(count) || typeof count.input_tokens !== 'number' || !Number.isSafeInteger(count.input_tokens) || count.input_tokens < 1 || count.input_tokens > prepared.maxInputTokens || upperModelCostMicros(identity.reviewerModel, count.input_tokens, prepared.maxOutputTokens) > identity.reviewCeilingMicros) throw new Error('Review exceeds its allowance.');
         requireCurrent();
         // A dispatched request retains its full hold even when transport or semantic validation fails.

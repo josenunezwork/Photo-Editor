@@ -78,14 +78,14 @@ describe('model routing and provider admission', () => {
     expect(outbound.filter(x => x.endpoint.endsWith('/models'))).toHaveLength(1);
     await expect(backend.propose({ ...request, role: 'critic', routing: { route: 'repair', reason: 'execution-failure' } }, new AbortController().signal)).rejects.toMatchObject({ reason: 'provider-refused' });
   });
-  it('retries an initial unavailable catalog and caches the first successful resolution', async () => {
+  it('retries a transient catalog failure within the same lookup and caches the successful policy', async () => {
     let attempts = 0;
     const fetcher = vi.fn<typeof fetch>(async () => {
       attempts += 1;
       return attempts === 1 ? new Response('', { status: 503 }) : new Response(JSON.stringify({ data: ids }));
     });
     const backend = createGeneralImageProviderBackend({ environment: { OPENAI_API_KEY: 'test-key' }, fetcher, workerId: 'worker' });
-    expect((await backend.status(new AbortController().signal)).providerReady).toBe(false);
+    expect((await backend.status(new AbortController().signal)).providerReady).toBe(true);
     expect((await backend.status(new AbortController().signal)).modelRouting).toEqual(policy);
     expect((await backend.status(new AbortController().signal)).modelRouting).toEqual(policy);
     expect(fetcher).toHaveBeenCalledTimes(2);

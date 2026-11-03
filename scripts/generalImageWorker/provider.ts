@@ -1,3 +1,4 @@
+import { requestProviderPreflight } from './providerPreflight';
 import { createOrdinaryIntermediateReviewAdapter, type OrdinaryIntermediateReviewBackend } from './intermediateOrdinaryReviewAdapter';
 import { GENERAL_IMAGE_COLLECTION_SELECTION_SCHEMA } from '@/lib/automation/generalImage/collection/collectionSelectionTypes';
 import { collectionRepairUsageOverage, prepareGeneralImageCollectionRepairModelContract, validateGeneralImageCollectionRepairModelDecision, type GeneralImageCollectionRepairBackend } from './collectionRepairModelContract';
@@ -303,21 +304,17 @@ export function createGeneralImageProviderBackend(options: GeneralImageProviderO
         content.push({ type: 'input_image', image_url: preview.dataUrl, detail: 'high' });
       }
       let modelRouting: GeneralImageModelRoutingPolicy;
-      try { modelRouting = await routing(signal); }
-      catch (error) { if (signal.aborted) throw error; throw new GeneralImageModelTurnError('provider-refused'); }
+      try { modelRouting = await routing(deadlineAt === undefined ? signal : AbortSignal.any([signal, AbortSignal.timeout(Math.max(1, Math.min(60_000, deadlineAt - Date.now())))])); }
+      catch (error) { if (signal.aborted) throw error; active(); throw new GeneralImageModelTurnError('provider-refused'); }
       active();
       if (request.routingPolicyId !== modelRouting.policyId || (request.role === 'critic' ? !['critic', 'expert-critic'].includes(request.routing.route) : !['routine', 'repair'].includes(request.routing.route))) throw new GeneralImageModelTurnError('provider-refused');
       const selected = modelRouting[request.routing.route];
       const body = { model: selected.model, instructions: contract.instructions, input: [{ role: 'user', content }], text: { format: { type: 'json_schema', name: 'general_image_proposal', strict: true, schema: contract.schema } }, max_output_tokens: modelRouting.maxOutputTokens, service_tier: 'default', store: false };
       const headers = { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' };
-      const countResponse = await fetcher(`${OPENAI_RESPONSES_ENDPOINT}/input_tokens`, {
-        method: 'POST', signal: AbortSignal.any([signal, AbortSignal.timeout(60_000)]), redirect: 'error', headers,
-        body: JSON.stringify({ model: body.model, instructions: body.instructions, input: body.input, text: body.text }),
-      });
-      if (!countResponse.ok) { await countResponse.body?.cancel(); throw new GeneralImageModelTurnError('provider-refused'); }
       let countValue: unknown;
-      try { countValue = await boundedJson(countResponse, 65_536); }
-      catch (error) { if (signal.aborted) throw error; throw new GeneralImageModelTurnError('provider-refused'); }
+      try {
+        countValue = await requestProviderPreflight({ operation: { kind: 'input-token-count', key, body: JSON.stringify({ model: body.model, instructions: body.instructions, input: body.input, text: body.text }) }, fetcher, signal, deadlineAt, maximumResponseBytes: 65_536 });
+      } catch (error) { if (signal.aborted) throw error; active(); throw new GeneralImageModelTurnError('provider-refused'); }
       if (!isRecord(countValue) || !finiteInteger(countValue.input_tokens, 0, modelRouting.maxInputTokens)) throw new GeneralImageModelTurnError('provider-refused');
       const reservedMicros = upperModelCostMicros(selected.model, countValue.input_tokens, modelRouting.maxOutputTokens);
       if (reservedMicros > selected.maxCostMicrosPerCall || reservedMicros > request.maxModelCostMicros) throw new GeneralImageModelTurnError('provider-refused');
@@ -371,10 +368,7 @@ export function createGeneralImageProviderBackend(options: GeneralImageProviderO
       const content = [{ type: 'input_text', text: contract.metadata }, { type: 'input_text', text: contract.preview.metadata }, { type: 'input_image', image_url: contract.preview.dataUrl, detail: 'high' }];
       const body = { model: selected.model, instructions: contract.instructions, input: [{ role: 'user', content }], text: { format: { type: 'json_schema', name: 'general_image_cohort_selection', strict: true, schema: contract.schema } }, max_output_tokens: policy.maxOutputTokens, service_tier: 'default', store: false };
       const headers = { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' };
-      const countResponse = await fetcher(`${OPENAI_RESPONSES_ENDPOINT}/input_tokens`, { method: 'POST', signal: AbortSignal.any([signal, AbortSignal.timeout(60_000)]), redirect: 'error', headers, body: JSON.stringify({ model: body.model, instructions: body.instructions, input: body.input, text: body.text }) });
-      active();
-      if (!countResponse.ok) { await countResponse.body?.cancel(); throw new GeneralImageModelTurnError('provider-refused'); }
-      const count = await boundedJson(countResponse, 65_536);
+      const count = await requestProviderPreflight({ operation: { kind: 'input-token-count', key, body: JSON.stringify({ model: body.model, instructions: body.instructions, input: body.input, text: body.text }) }, fetcher, signal, maximumResponseBytes: 65_536 });
       active();
       if (!isRecord(count) || !finiteInteger(count.input_tokens, 0, policy.maxInputTokens) || upperModelCostMicros(selected.model, count.input_tokens, policy.maxOutputTokens) > selected.maxCostMicrosPerCall) throw new GeneralImageModelTurnError('provider-refused');
       const hold: GeneralImageModelReceipt = { taskId: request.selectionId, intentEpoch: 0, policyId: policy.policyId, route: 'routine', model: selected.model, reservedMicros: selected.maxCostMicrosPerCall, usage: null };
@@ -410,7 +404,7 @@ export function createGeneralImageProviderBackend(options: GeneralImageProviderO
       active();
       if (!key) throw new GeneralImageModelTurnError('provider-refused');
       const contract = prepareGeneralImageCollectionRepairModelContract(request);
-      const policy = await routing(signal);
+      const policy = await routing(AbortSignal.any([signal, AbortSignal.timeout(Math.max(1, Math.min(60_000, deadlineAt - Date.now())))]));
       active();
       const selected = policy.routine;
       if (request.routingPolicyId !== policy.policyId || request.model !== selected.model || request.modelCeilingMicros !== selected.maxCostMicrosPerCall) throw new GeneralImageModelTurnError('provider-refused');
@@ -418,10 +412,7 @@ export function createGeneralImageProviderBackend(options: GeneralImageProviderO
       for (const preview of contract.previews) content.push({ type: 'input_text', text: preview.metadata }, { type: 'input_image', image_url: preview.dataUrl, detail: 'high' });
       const body = { model: selected.model, instructions: contract.instructions, input: [{ role: 'user', content }], text: { format: { type: 'json_schema', name: 'general_image_collection_repair', strict: true, schema: contract.schema } }, max_output_tokens: policy.maxOutputTokens, service_tier: 'default', store: false };
       const headers = { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' };
-      const countResponse = await fetcher(`${OPENAI_RESPONSES_ENDPOINT}/input_tokens`, { method: 'POST', signal: AbortSignal.any([signal, AbortSignal.timeout(Math.max(1, Math.min(60_000, deadlineAt - Date.now())))]), redirect: 'error', headers, body: JSON.stringify({ model: body.model, instructions: body.instructions, input: body.input, text: body.text }) });
-      active();
-      if (!countResponse.ok) { await countResponse.body?.cancel(); throw new GeneralImageModelTurnError('provider-refused'); }
-      const count = await boundedJson(countResponse, 65_536);
+      const count = await requestProviderPreflight({ operation: { kind: 'input-token-count', key, body: JSON.stringify({ model: body.model, instructions: body.instructions, input: body.input, text: body.text }) }, fetcher, signal, deadlineAt, maximumResponseBytes: 65_536 });
       active();
       if (!isRecord(count) || !finiteInteger(count.input_tokens, 0, policy.maxInputTokens) || upperModelCostMicros(selected.model, count.input_tokens, policy.maxOutputTokens) > selected.maxCostMicrosPerCall) throw new GeneralImageModelTurnError('provider-refused');
       const hold: GeneralImageModelReceipt = { taskId: request.taskId, intentEpoch: request.intentEpoch, policyId: policy.policyId, route: 'routine', model: selected.model, reservedMicros: selected.maxCostMicrosPerCall, usage: null };

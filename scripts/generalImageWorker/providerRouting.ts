@@ -1,8 +1,8 @@
+import { requestProviderPreflight } from './providerPreflight';
 import { createPlannerRoutingPolicy } from './policyIdentity';
 import { isRecord } from '@/lib/guards';
 import type { GeneralImageModelRoutingPolicy, GeneralImageModelUsage } from '@/lib/automation/generalImage/types';
 
-const CATALOG_ENDPOINT = 'https://api.openai.com/v1/models';
 const prices: Readonly<Record<string, Readonly<{ input: number; output: number }>>> = Object.freeze({
   'gpt-6-luna': { input: 0.25, output: 0.5 },
   'gpt-6.1-terra': { input: 2.5, output: 5 },
@@ -55,21 +55,7 @@ export function createRoutingPolicy(routine: string, repair: string, configurati
 }
 export async function resolveRoutingPolicy(fetcher: typeof fetch, key: string, signal: AbortSignal, configuration: GeneralImageRoutingConfiguration = {}): Promise<GeneralImageModelRoutingPolicy> {
   if (!key || signal.aborted) throw new DOMException('Model catalog unavailable.', 'AbortError');
-  const response = await fetcher(CATALOG_ENDPOINT, { method: 'GET', headers: { Authorization: `Bearer ${key}` }, redirect: 'error', signal: AbortSignal.any([signal, AbortSignal.timeout(60_000)]) });
-  if (!response.ok) { await response.body?.cancel(); throw new Error('Model catalog unavailable.'); }
-  const reader = response.body?.getReader();
-  if (!reader) throw new Error('Model catalog is unavailable.');
-  const chunks: Uint8Array[] = []; let size = 0;
-  try {
-    for (;;) {
-      const part = await reader.read();
-      if (part.done) break;
-      size += part.value.byteLength;
-      if (size > MAX_CATALOG_BYTES) throw new Error('Model catalog exceeds its bound.');
-      chunks.push(part.value);
-    }
-  } finally { await reader.cancel().catch(() => undefined); reader.releaseLock(); }
-  const data: unknown = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  const data = await requestProviderPreflight({ operation: { kind: 'catalog', key }, fetcher, signal, maximumResponseBytes: MAX_CATALOG_BYTES });
   if (!isRecord(data) || !Array.isArray(data.data) || data.data.length > 10000 || data.data.some(item => !isRecord(item) || typeof item.id !== 'string' || item.id.length > 128)) throw new Error('Model catalog is invalid.');
   const ids = data.data.map(item => item.id as string);
   const latestRoutine = resolveFamily(ids, 'terra');
