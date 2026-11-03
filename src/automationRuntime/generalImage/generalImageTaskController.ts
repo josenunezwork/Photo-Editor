@@ -1597,11 +1597,13 @@ export function createGeneralImageTaskController(
         const nextCoverage = coverage(selected), priorCoverage = incumbent ? coverage(incumbent) : [];
         const improves = incumbent === null || nextCoverage.length > priorCoverage.length && priorCoverage.every(id => nextCoverage.includes(id));
         if (improves) { progress.improve(priorCoverage, nextCoverage); set({ incumbentCandidateId: selected.id, noProgressStreak: 0 }); journal('review', 'The accepted candidate is retained as the current best result.', selected.id, selected.measurement, 'incumbent'); }
-        set({ selectedCandidateId: selected.id, requirements: candidateRequirements(selected.metRequirementIds, selected.id) });
-        lastCandidate = selected; selectRepairCandidate(null); setBrief(selected.reviewSummary, 'result', requestRevision);
-        const incomplete = candidateRequirements(selected.metRequirementIds, selected.id).some(requirement => requirement.status !== 'met');
-        if (view.pace === 'until-complete' && incomplete && hasWorkCapacity() && view.modelCalls < GENERAL_IMAGE_LIMITS.maxModelCalls) { set({ phase: 'planning', summary: selected.reviewSummary, question: null }); feedback = 'Accepted result retained; open requirements remain. Take one task action.'; continue; }
-        running = false; set({ phase: 'ready', summary: selected.reviewSummary, question: null }); recordTask('ready'); return;
+        const accepted = (improves ? selected : incumbent) ?? selected;
+        const displayed = priorCoverage.every(id => nextCoverage.includes(id)) ? selected : accepted;
+        set({ selectedCandidateId: displayed.id, requirements: candidateRequirements(displayed.metRequirementIds, displayed.id) });
+        lastCandidate = accepted; selectRepairCandidate(null); setBrief(displayed.reviewSummary, 'result', requestRevision);
+        const incomplete = candidateRequirements(accepted.metRequirementIds, accepted.id).some(requirement => requirement.status !== 'met');
+        if (view.pace === 'until-complete' && incomplete && hasWorkCapacity() && view.modelCalls < GENERAL_IMAGE_LIMITS.maxModelCalls) { set({ phase: 'planning', summary: displayed.reviewSummary, question: null }); feedback = 'Accepted result retained; open requirements remain. Take one task action.'; continue; }
+        running = false; set({ phase: 'ready', summary: displayed.reviewSummary, question: null }); recordTask('ready'); return;
       }
       if (proposal.kind === 'diagnostic-candidate') {
         const read = await offerCandidateDiagnostic(runEpoch, requestRevision);
