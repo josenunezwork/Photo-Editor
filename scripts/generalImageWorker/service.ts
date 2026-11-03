@@ -203,6 +203,7 @@ function sam31Capabilities(status: Sam31Status | null): readonly GeneralImageReg
 export function createGeneralImageWorkerService(options: GeneralImageWorkerServiceOptions): GeneralImageWorkerService {
   const port = options.port ?? PORT; const origin = options.origin ?? 'http://127.0.0.1:5173'; const token = options.token ?? randomBytes(32).toString('hex');
   if (!/^[a-f0-9]{64}$/.test(token) || !allowedOrigin(origin) || !Number.isInteger(port) || port < 1 || port > 65535) throw new TypeError('Invalid local worker pairing configuration.');
+  const diagnosticRetirementAcks=new Map<string,{grant:TaskGrant;intentEpoch:number;sourceDigest:string;drain:Promise<void>}>();
   const grants = new Map<string, TaskGrant>(); const revokedUnknown = new Set<string>(); const ordinaryTaskIds=new Set<string>();
   const operations = new Set<Operation>(); const scheduler = new GeneralImageServiceScheduler(); const intermediateResources=new IntermediateResourceBudget({...INTERMEDIATE_RESOURCE_LIMITS,stageBytesService:options.intermediateStageBytes===undefined?INTERMEDIATE_RESOURCE_LIMITS.stageBytesService:options.intermediateStageBytes});
   let statusControls = 0; let cancelControls = 0; let pending = 0; let closing = false; let fixedPolicy: string | null = null;
@@ -277,17 +278,32 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
     if (cleaned?.status === 'rejected') throw cleaned.reason;
   };
   const cancel = async (id: string): Promise<void> => {
-    const grant = grants.get(id);
-    const child = finiteChild(id); if (child) child.finish();
-    if (grant) {retireGrant(grant);idleRetirements.add(id);}
-    else if(!cohort?.hasTask(id)&&!collection?.hasTask(id)&&!ordinaryTaskIds.has(id)) { if (revokedUnknown.size >= MAX_TASKS && !revokedUnknown.has(id)) throw new Error('task-limit'); revokedUnknown.add(id); }
-    const matching = [...operations].filter(operation => operation.taskId === id);
-    for (const operation of matching) operation.controller.abort();
-    const results = await Promise.allSettled(matching.map(settleOperation));
-    const failed = results.find(result => result.status === 'rejected');
-    if (failed?.status === 'rejected') throw failed.reason;
-    if (grant?.intermediateRetirement) await grant.intermediateRetirement;
-    await flushRetired(id);
+    const grant=grants.get(id),previous=diagnosticRetirementAcks.get(id);
+    if(previous&&(!grant||previous.grant===grant)){await previous.drain;return;}
+    const epoch=grant?.intentEpoch;
+    const pinnedSource=grant?.regions?.sourceAsset();
+    const pinnedDigest=grant?.diagnosticRasters?.sourceDigest??(pinnedSource?sourceDigest(pinnedSource):grant?.intermediateAdmission?.sourceSha256);
+    const drain=(async()=>{
+      const child = finiteChild(id); if (child) child.finish();
+      if (grant) {retireGrant(grant);idleRetirements.add(id);}
+      else if(!cohort?.hasTask(id)&&!collection?.hasTask(id)&&!ordinaryTaskIds.has(id)) { if (revokedUnknown.size >= MAX_TASKS && !revokedUnknown.has(id)) throw new Error('task-limit'); revokedUnknown.add(id); }
+      const matching = [...operations].filter(operation => operation.taskId === id);
+      for (const operation of matching) operation.controller.abort();
+      const results = await Promise.allSettled(matching.map(settleOperation));
+      const failed = results.find(result => result.status === 'rejected');
+      if (failed?.status === 'rejected') throw failed.reason;
+      if (grant?.intermediateRetirement) await grant.intermediateRetirement;
+      await flushRetired(id);
+    })();
+    // Only an actual grant's owned drain can establish a terminal acknowledgment.
+    if(grant&&epoch!==null&&epoch!==undefined&&pinnedDigest&&diagnosticRetirementAcks.size<MAX_TASKS)diagnosticRetirementAcks.set(id,{grant,intentEpoch:epoch,sourceDigest:pinnedDigest,drain});
+    await drain;
+  };
+  const acknowledgeDiagnosticRetirement=async(taskId:string,intentEpoch:number,source:string):Promise<boolean>=>{
+    const record=diagnosticRetirementAcks.get(taskId);
+    if(!record||record.intentEpoch!==intentEpoch||record.sourceDigest!==source||!record.grant.revoked)return false;
+    try{await record.drain;}catch{return false;}
+    return diagnosticRetirementAcks.get(taskId)===record&&record.grant.revoked&&(!grants.has(taskId)||grants.get(taskId)===record.grant);
   };
   const flushRetired=async(id:string,settling?:Operation):Promise<void>=>{
     const grant=grants.get(id),child=finiteChild(id);
@@ -497,6 +513,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
       if(path==='/v1/collection/execute-item'&&!compact){send(response,400,{code:'invalid-request'},origin);return;}
       if(path==='/v1/diagnostic-candidate/retire'){
         const parsed=parseGeneralImageDiagnosticCandidateRetireRequest(value),grant=parsed?liveGrant(parsed.taskId):null;
+        if(parsed&&!grant&&await acknowledgeDiagnosticRetirement(parsed.taskId,parsed.intentEpoch,parsed.sourceDigest)){if(beforeDeadline())send(response,200,{...parsed,retired:true},origin);return;}
         const source=grant?.regions?.sourceAsset();
         if(!parsed||!grant||finiteChild(parsed.taskId)||grant.intentEpoch!==parsed.intentEpoch||!source||sourceDigest(source)!==parsed.sourceDigest){send(response,409,{code:'task-unavailable'},origin);return;}
         grant.diagnosticCandidateThrough=Math.max(grant.diagnosticCandidateThrough??-1,parsed.throughObservationRevision);
@@ -509,6 +526,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
       }
       if(path==='/v1/diagnostic-raster/retire'){
         const parsed=parseGeneralImageDiagnosticRasterRetireRequest(value),grant=parsed?liveGrant(parsed.taskId):null;
+        if(parsed&&!grant&&await acknowledgeDiagnosticRetirement(parsed.taskId,parsed.intentEpoch,parsed.sourceDigest)){if(beforeDeadline())send(response,200,{...parsed,retired:true},origin);return;}
         const known=grant?.diagnosticRasters?.sourceDigest??(grant?.regions?sourceDigest(grant.regions.sourceAsset()):grant?.intermediateAdmission?.sourceSha256);
         if(!parsed||!grant||finiteChild(parsed.taskId)||grant.intentEpoch!==parsed.intentEpoch||known&&known!==parsed.sourceDigest){send(response,409,{code:'task-unavailable'},origin);return;}
         grant.diagnosticRetired=true;grant.diagnosticRasters?.retire();
