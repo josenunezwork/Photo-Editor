@@ -78,6 +78,7 @@ organize related records and do not determine implementation status.
 | [`gia-parallel-task-repairs.md`](gia-parallel-task-repairs.md) | Source-reviewed task lifecycle, method storage, collection identity and bounded critic evidence repairs |
 | [`gia-private-intermediate-artifacts.md`](gia-private-intermediate-artifacts.md) | Private auxiliary-synthesis contracts and initial Node/research lifecycle; later ordinary integration is source-reviewed, with execution qualification separate |
 | [`gia-private-intermediate-ordinary-integration.md`](gia-private-intermediate-ordinary-integration.md) | Ordinary source-only private-intermediate design: initial auxiliary grant, three stages, accounting/lifetime and final-only reviewed candidate; current implementation status in the reliability-wave record |
+| [`gia-image-derived-continuation-design.md`](gia-image-derived-continuation-design.md) | Image-derived composed-final provenance and reviewed local correction; implementation and actual-run limits are recorded in the reliability-wave spec |
 | [`gia-representative-selection.md`](gia-representative-selection.md) | Closed contact-sheet selection of a representative under one existing set grant and allowance |
 | [`gia-collections.md`](gia-collections.md) | Streaming collection membership, durable shared allowance, bounded staging and explicit browser delivery |
 | [`gia-sam-support-reuse.md`](gia-sam-support-reuse.md) | Bounded same-task SAM support reuse with fresh execution receipts and unchanged logical allowances |

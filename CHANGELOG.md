@@ -15,6 +15,8 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 ## [Unreleased]
 
 ### Added
+- Source-only implementation: a registered image-derived composition can receive bounded local correction after a genuine revise review. Descendants retain their generated ancestry and require fresh expert review before acceptance or Keep; private intermediates are not revived.
+- Source-only implementation: private image work has separate logical registry, scratch and retained-final pools. A trusted startup option may raise scratch capacity without changing source, permission, request or financial limits.
 - Source-only implementation: ordinary image tasks can explicitly opt in at Start to bounded private auxiliary image work, with independent use review, held review capacity and stage activity. Only the final composition becomes a candidate, requires expert review and remains subject to explicit Keep. Ordinary execution and browser qualification remain outstanding.
 - Research-only implementation: private image intermediates have separate auxiliary-synthesis and final-edit bounds, one-use host admission, independent use review and isolated local composition. The initial implementation was research-only; ordinary source integration is listed above. The actual box-label trial reached final review and still required seam repair.
 - Experimental Gemini transport can fill a fixed carrier with the whole source frame and restore native protected pixels. One fabric comparison improved registration while remaining partial on strict structural preservation; the ordinary transport remains unchanged.
@@ -57,6 +59,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - The optional agentic build can use a paired local SAM 2.1 worker to preview point- or rectangle-prompted object masks and apply an ordinary selection with Undo. Inference runs on the Mac GPU; the existing offline selection model remains available.
 
 ### Fixed
+- Intermediate use review accepts the recognized all-zero tool-usage object as no-tool evidence. Unknown, malformed or nonzero tool reports remain conservative; previously rejected responses are not retroactively accepted.
 - Unsupported foreign PSD text styling retains its rendered layer instead of silently becoming simplified editable text on save. Hidden layers retain visibility; unsupported text without a preview rejects import. Supported plain and mapped character-run imports stay editable.
 - Source-only implementation: collection and cohort journals can acquire a verified empty ownerless lock directory after interrupted initialization, while malformed owners and live leases remain blocked.
 - Source-only implementation: localized critic citations allow bounded six-decimal crop rounding while retaining matched-view identity, positive overlap and native-pixel limits; this does not change edit permission or retroactively accept rejected reviews.

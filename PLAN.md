@@ -1311,3 +1311,27 @@ execution, browser flow, concurrent Stop proof, new visual acceptance or emitted
 bundle measurement was performed. The external box sequence and local repair do
 not qualify this new ordinary path. No automated code checks or builds ran; those
 verification boundaries remain explicit after implementation integration.
+
+
+### Image-derived correction and resource follow-up
+
+Fourteen continuation/resource/receipt/CLI commits are frozen at
+`74c58782576d351de3cf81e24f9657ed72187e87` from published `333db9380`; combined
+source review cleared the exact head, including fallback retirement ownership. The
+[implementation record](.codex/gia-parallel-task-repairs.md#image-derived-correction-logical-resources-and-zero-tool-receipts)
+indexes the immutable image-derived origin, genuine revise-to-local-correction
+path and required fresh expert review. Private intermediates stay retired;
+methods, references and native/CURRENT successors remain excluded. Logical
+registry/scratch/final pools and an explicit trusted startup scratch option do
+not change source or financial limits and do not prove RSS or concurrency. The
+optional `--intermediate-stage-bytes 536870912` launcher flag selects 512 MiB;
+omitting it retains the 256 MiB default.
+
+The separately frozen ordinary box v2 run at `e2da44286` reached `ready` and final
+critic acceptance with seven Sol calls, one Gemini call, one SAM inference, one
+local composition and one inspection. The deliberate sequence and cleanup are
+actual controller/service evidence; the first blind native review passed the exact
+candidate, with a second review pending. No browser
+flow, Keep, natural tool-choice or new continuation/resource qualification follows.
+The first run’s canonical use-review rejection remains intact. No code checks or
+builds ran. The eight-folder Salsbury redo and complete delivery remain unfinished.

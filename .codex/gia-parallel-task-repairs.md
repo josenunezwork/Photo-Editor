@@ -355,7 +355,7 @@ the intended source-only slice; the final implemented scope belongs here.
 | Controller and planner | `generalImageIntermediate`, `generalImageTaskController` and `intermediateTaskModelContract` retain stage/program identity, offer only legal next actions and dispatch the closed client routes. Original-source assets are used throughout this mode; method/reference/CURRENT continuations are refused. Final composition undergoes browser protection checks and expert generative review; Keep requires the exact current intent’s expert receipt. |
 | Intake and activity | `GeneralImageIntermediateSetup` and `GeneralImageIntermediateActivity` disclose initial-only default-off auxiliary computation across the source extent, distinct immutable final permission, exact reviewer/ceiling and factual stage/hold state. Intermediate previews have no Keep/export action. |
 
-The effective source cap remains 932,067 pixels. This first ordinary slice excludes
+At the `0d1a97320` freeze, the effective source cap remains 932,067 pixels. This first ordinary slice excludes
 CURRENT, external references, methods and collection continuations. Generation,
 use review and composition are each single-use; a usable intermediate is not final
 acceptance. Final output keeps image-derived lineage and requires ordinary expert
@@ -371,3 +371,74 @@ remain separate evidence and do not demonstrate this ordinary intake/controller/
 service/browser path. No tests, typecheck, lint, build, browser flow or paid calls
 were performed for this integration. Ordinary quality, cancellation/drain execution
 and emitted bundle cost remain unmeasured.
+
+
+## Image-derived correction, logical resources and zero-tool receipts
+
+The [continuation integration manifest](</Users/josenunez/Projects/Photo Editor Research/20261102-recovery/parallel-wave/integration-continuation/manifest.json>)
+records 14 commits from `333db9380` at executable
+`74c58782576d351de3cf81e24f9657ed72187e87`. The [combined source review](</Users/josenunez/Projects/Photo Editor Research/20261102-recovery/parallel-wave/integration-review/frozen-74c587825.md>)
+cleared this exact head, including fallback retirement ownership and the trusted CLI.
+The [continuation design](gia-image-derived-continuation-design.md) is indexed
+separately; the implementation below extends the initial source-only restrictions
+without relabeling a generated image as source-only Python output.
+
+| Area | Implemented source behavior |
+| --- | --- |
+| Origin contracts | `compositeOutputTypes` and `compositeOutputProtocol` negotiate the distinct image-derived-composition kind and immutable root identity through existing client/proof contracts. Parsed origin fields never grant adoption authority. |
+| Final adoption | `compositeOutputOrigin`, task host and working-input registry adopt only the actual in-memory final through a one-use Node-issued token, with exact task/source/support/pixel/PNG and generation/use-review bindings. Failed optional adoption leaves a reviewable final without continuation. |
+| Local correction | Controller, working-input and generative-review paths activate only a genuine revise receipt over the registered final. ORIGINAL is the parent and exact final is REPAIR; each Python descendant retains the immutable image-derived root and needs fresh expert/generative review, including exact current-intent Keep admission. No method, reference, image-service continuation or native/CURRENT successor is added. |
+| Resource ownership | `intermediateResourceBudget` separates retained registry, active/queued stage scratch and outer-final reservations. Admission precedes host decoding; queued HTTP/body/parser allocations still precede these pools. Cleanup uncertainty retains charges and quarantines; successful private cleanup does not release independently retained final ownership. |
+| Tool-use receipts | `openAIResponseToolUsage` is shared by use-review validation and accounting. It admits absent tool usage or the exact recognized all-zero image-generation/web-search counter structure; unknown fields, malformed descriptors, negative zero and nonzero values refuse no-tool status. Other response, usage and receipt checks remain binding. |
+
+A zero-image-call local correction still reserves an experiment and a separate
+expert-review call/ceiling before dispatch. Only the matching result’s review
+consumes that hold. Unsent holds may release after confirmed failure/cancellation;
+dispatched or uncertain charges retain their existing accounting. No auxiliary
+regeneration or expired artifact import is granted.
+
+Resource defaults are 64 MiB registry capacity per lifecycle, 256 MiB aggregate
+registry, 256 MiB stage scratch, 64 MiB retained final and eight queued stages.
+The source cap stays 932,067 pixels. Trusted service construction may explicitly
+set `intermediateStageBytes: 512 * 1024 * 1024`; omitted/undefined retains 256 MiB,
+and invalid supplied values fail closed. The allowed scratch maximum is 1 GiB.
+The launcher exposes `--intermediate-stage-bytes` as a positive safe integer in
+bytes, at most 1,073,741,824. For an explicitly configured 512 MiB campaign, append
+`--intermediate-stage-bytes 536870912` to the existing
+`npm run automation:image-worker --` invocation with its normal Docker, qualification
+and provider arguments. Omission keeps 256 MiB. No HTTP/model setting or automatic
+RAM heuristic is added.
+Two maximum-sized image stages charge about 369.78 MiB and fit the optional 512 MiB
+pool by arithmetic. These are logical owned-buffer limits, not measured RSS,
+complete ingress/codec/transport accounting, throughput or concurrency proof.
+The initial combined review found direct research fallback reservations remained
+charged after executor retirement. The mandatory correction distinguishes executor-
+owned fallback tickets from host-owned reservations: executor retirement releases
+the former after drain, while the host retains release ownership through scratch
+cleanup. This is source-cleared; no new runtime reclamation claim follows.
+
+### Actual ordinary box execution, separately bound
+
+The first ordinary run stopped before composition after four Sol calls, one Gemini
+call and one SAM inference: raw use review was usable, but the exact all-zero
+provider tool-usage object failed the original absent-field-only gate. Its rejection
+and retained holds are not relabeled by the source fix.
+
+The fresh [ordinary-v2 owner receipt](</Users/josenunez/Projects/Photo Editor Research/20261102-recovery/runs/ordinary-intermediate-box-v2/owner-receipt.json>)
+is frozen to `e2da4428626fabc0f2767ee00d1a7c0b22fbdbf4`, not this combined
+continuation/resource head. Its explicit planned sequence used seven Sol calls
+(including one use review), one Gemini generation, one SAM inference, one local
+composition and one inspection. The controller reached `ready` with an accepted
+final candidate. Cleanup completed and native/financial leases released. The
+[candidate audit](</Users/josenunez/Projects/Photo Editor Research/20261102-recovery/runs/ordinary-intermediate-box-v2/run/candidate-audits.json>)
+records zero outside-permission and alpha mismatches. The first independent
+[blind native review](</Users/josenunez/Projects/Photo Editor Research/20261102-recovery/parallel-wave/astra-asset-lineage/ordinary-box-v2-review/blind-native-verdict.json>)
+passed this exact research candidate; a second review remains pending at this
+snapshot. There was no Keep or publication.
+
+This is actual ordinary controller/service execution for the deliberately prescribed
+sequence, not natural planner tool choice, browser UI/Keep verification or evidence
+for the newer revise-to-local-correction and resource/concurrency paths. No code
+tests, typecheck, lint, build or browser suite ran. The eight-folder Salsbury redo
+and full delivery remain unfinished; individual accepted research candidates do
+not establish completion of that edition.
