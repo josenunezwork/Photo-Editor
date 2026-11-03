@@ -1,3 +1,8 @@
+import { DiagnosticCandidateRegistry, diagnosticCandidateCapability, diagnosticCandidateContext, diagnosticCandidateTarget } from './diagnosticCandidate';
+import { getDiagnosticOutputReadIdentity } from './workingInputRegistry';
+import { GENERAL_IMAGE_DIAGNOSTIC_CANDIDATE_SCHEMA } from '@/lib/automation/generalImage/diagnosticCandidateTypes';
+import { parseGeneralImageDiagnosticCandidateRequest, parseGeneralImageDiagnosticCandidateRetireRequest } from '@/lib/automation/generalImage/diagnosticCandidateProtocol';
+import { DiagnosticMapBudget } from './diagnosticBudget';
 import { DiagnosticRasterRegistry, diagnosticRasterCapability, diagnosticRasterOriginalContext } from './diagnosticRaster';
 import { GENERAL_IMAGE_DIAGNOSTIC_RASTER_SCHEMA } from '@/lib/automation/generalImage/diagnosticRasterTypes';
 import { parseGeneralImageDiagnosticRasterRequest, parseGeneralImageDiagnosticRasterRetireRequest } from '@/lib/automation/generalImage/diagnosticRasterProtocol';
@@ -90,8 +95,8 @@ export interface GeneralImageWorkerServiceOptions {
 export interface GeneralImageWorkerService { readonly pairUri: string; readonly token: string; listen(): Promise<void>; close(): Promise<void> }
 const HOST = '127.0.0.1'; const PORT = 48732; const MAX_TASKS = 128; const MAX_PENDING = 8;
 interface CompositeReviewHold { readonly ceiling: number; readonly intentEpoch: number; outputId: string | null; candidatePixelDigest: string | null }
-interface TaskGrant extends IntermediateTaskBudget { diagnosticRasters?:DiagnosticRasterRegistry; diagnosticRetired?:boolean; diagnosticBlocked?:boolean; compositeNegotiated?: boolean; compositeReviewHold?: CompositeReviewHold; readonly intermediateAdmission?: GeneralImageIntermediateTaskAdmission; intermediateHost?: IntermediateArtifactTaskHost; intermediateAttempted?: boolean; intermediateRetirement?: Promise<void>; readonly expires: number; readonly maxCost: number; readonly identity: string; readonly maxModelCost: number; readonly modelPolicy: string; readonly sharing: boolean; readonly assets: GeneralImageModelRequest['assets']; readonly images: boolean; imageBlocked: boolean; readonly imageService: GeneralImageWorkerStatus['imageService']; calls: number; repairCalls: number; modelCost: number; experiments: number; imageCalls: number; regionCalls: number; reservedRegionCalls: number; cost: number; intentEpoch: number | null; revoked: boolean; readonly preparations: GeneralImageMethodRegionPreparations; regions: GeneralImageTaskRegionRegistry | null; working: WorkingInputRegistry | null; workingContext: GeneralImageModelRequest | null }
-interface Operation { diagnosticRetirement?:boolean; diagnosticRaster?:boolean; taskId: string | null; collectionParentKey:string|null; collectionEpochKey:string|null; readonly controller: AbortController; readonly settled: Promise<void>; settle(): void; cleanup: Promise<void> | null; computeStarted: boolean }
+interface TaskGrant extends IntermediateTaskBudget { diagnosticCandidate?:DiagnosticCandidateRegistry; diagnosticCandidateThrough?:number; diagnosticCandidateEnded?:boolean; diagnosticBudget?:DiagnosticMapBudget; diagnosticRasters?:DiagnosticRasterRegistry; diagnosticRetired?:boolean; diagnosticBlocked?:boolean; compositeNegotiated?: boolean; compositeReviewHold?: CompositeReviewHold; readonly intermediateAdmission?: GeneralImageIntermediateTaskAdmission; intermediateHost?: IntermediateArtifactTaskHost; intermediateAttempted?: boolean; intermediateRetirement?: Promise<void>; readonly expires: number; readonly maxCost: number; readonly identity: string; readonly maxModelCost: number; readonly modelPolicy: string; readonly sharing: boolean; readonly assets: GeneralImageModelRequest['assets']; readonly images: boolean; imageBlocked: boolean; readonly imageService: GeneralImageWorkerStatus['imageService']; calls: number; repairCalls: number; modelCost: number; experiments: number; imageCalls: number; regionCalls: number; reservedRegionCalls: number; cost: number; intentEpoch: number | null; revoked: boolean; readonly preparations: GeneralImageMethodRegionPreparations; regions: GeneralImageTaskRegionRegistry | null; working: WorkingInputRegistry | null; workingContext: GeneralImageModelRequest | null }
+interface Operation { diagnosticCandidateRevision?:number; diagnosticCandidate?:boolean; diagnosticRetirement?:boolean; diagnosticRaster?:boolean; taskId: string | null; collectionParentKey:string|null; collectionEpochKey:string|null; readonly controller: AbortController; readonly settled: Promise<void>; settle(): void; cleanup: Promise<void> | null; computeStarted: boolean }
 function allowedOrigin(origin: string): boolean {
   try { const u = new URL(origin); return u.origin === origin && !u.username && !u.password && (u.protocol === 'https:' || (u.protocol === 'http:' && u.hostname === HOST)); }
   catch { return false; }
@@ -166,7 +171,7 @@ function releaseCompositeReviewHold(grant: TaskGrant, hold=grant.compositeReview
 function advanceIntent(grant: TaskGrant, epoch: number): boolean {
   if (!Number.isSafeInteger(epoch) || epoch < 0 || (grant.intentEpoch !== null && epoch < grant.intentEpoch)) return false;
   if (!grant.preparations.useIntentEpoch(epoch)) return false;
-  if (grant.intentEpoch !== null && grant.intentEpoch !== epoch) { grant.diagnosticRasters?.retire();grant.diagnosticRasters=undefined;grant.diagnosticRetired=false;grant.diagnosticBlocked=false;releaseCompositeReviewHold(grant); if (grant.intermediateAdmission) grant.intermediateAttempted = true; if (grant.intermediateHost) { grant.intermediateRetirement = grant.intermediateHost.retire(); void grant.intermediateRetirement.catch(() => undefined); } grant.working?.revoke(); grant.working = null; grant.workingContext = null; }
+  if (grant.intentEpoch !== null && grant.intentEpoch !== epoch) { grant.diagnosticCandidate?.retire();grant.diagnosticCandidate=undefined;grant.diagnosticCandidateThrough=-1;grant.diagnosticCandidateEnded=false;grant.diagnosticRasters?.retire();grant.diagnosticRasters=undefined;grant.diagnosticBudget?.retire();grant.diagnosticBudget=undefined;grant.diagnosticRetired=false;grant.diagnosticBlocked=false;releaseCompositeReviewHold(grant); if (grant.intermediateAdmission) grant.intermediateAttempted = true; if (grant.intermediateHost) { grant.intermediateRetirement = grant.intermediateHost.retire(); void grant.intermediateRetirement.catch(() => undefined); } grant.working?.revoke(); grant.working = null; grant.workingContext = null; }
   grant.intentEpoch = epoch;
   return grant.regions === null || grant.regions.useIntentEpoch(epoch);
 }
@@ -251,7 +256,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
   };
   const referenceCapability=():GeneralImageCollectionReferenceCapability=>({version:GENERAL_IMAGE_COLLECTION_REFERENCE_SCHEMA,executionRevision:GENERAL_IMAGE_COLLECTION_REFERENCE_REVISION,ready:!!collection&&collection.ready&&typeof collection.beginReferenceRegistration==='function'&&typeof collection.registerReference==='function'&&typeof collection.childAssets==='function'});
   const collectionExecutionCapability=(runtimeReady:boolean):GeneralImageCollectionExecutionCapability=>({version:GENERAL_IMAGE_COLLECTION_EXECUTION_SCHEMA,executionRevision:GENERAL_IMAGE_COLLECTION_EXECUTION_REVISION,ready:runtimeReady&&!!collection&&collection.ready&&typeof collection.deriveExperiment==='function',supportedSchemas:collection?.compactExecutionSchemas??['general-image-method-v1']});
-  const retireGrant = (grant: TaskGrant): void => { grant.revoked = true;grant.diagnosticRasters?.retire();grant.diagnosticRetired=true;releaseCompositeReviewHold(grant); if (grant.intermediateHost && !grant.intermediateRetirement) { grant.intermediateRetirement = grant.intermediateHost.retire(); void grant.intermediateRetirement.catch(error => { journalCleanupError ??= error; quarantine(); }); } grant.regions = null; grant.preparations.revoke(); grant.working?.revoke(); grant.working=null; grant.workingContext=null; };
+  const retireGrant = (grant: TaskGrant): void => { grant.revoked = true;grant.diagnosticCandidateEnded=true;grant.diagnosticCandidate?.retire();grant.diagnosticBudget?.retire();grant.diagnosticRasters?.retire();grant.diagnosticRetired=true;releaseCompositeReviewHold(grant); if (grant.intermediateHost && !grant.intermediateRetirement) { grant.intermediateRetirement = grant.intermediateHost.retire(); void grant.intermediateRetirement.catch(error => { journalCleanupError ??= error; quarantine(); }); } grant.regions = null; grant.preparations.revoke(); grant.working?.revoke(); grant.working=null; grant.workingContext=null; };
   /** The fixed-size grant map is swept even while its task is idle, so expired pixel pins cannot linger. */
   const sweepExpired = (): void => { const now = Date.now(); for (const [id, grant] of grants) if (!grant.revoked && grant.expires <= now) { retireGrant(grant); const child = finiteChild(id); if (child) child.finish(); for (const operation of operations) if (operation.taskId === id) operation.controller.abort(); idleRetirements.add(id);trackRetirement(id); } };
   const expirySweep = setInterval(sweepExpired, Math.min(30_000, GENERAL_IMAGE_LIMITS.taskTimeoutMs));
@@ -433,9 +438,10 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
       const requestUrl=new URL(request.url ?? '/', `http://${HOST}`);
       let path = requestUrl.pathname;
       const requestsImageDiagnostic = request.method === 'POST' && path === '/v1/image-edit' && requestUrl.searchParams.size === 1 && requestUrl.searchParams.get('features') === GENERAL_IMAGE_RESPONSE_DIAGNOSTIC_REVISION;
-      const featureOrder:readonly string[]=[GENERAL_IMAGE_REPAIR_INPUT_SCHEMA,GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA,GENERAL_IMAGE_CONTINUATION_REVIEW_SCHEMA,GENERAL_IMAGE_LOCAL_REPAIR_INPUT_SCHEMA,GENERAL_IMAGE_CURRENT_REGION_INPUT_SCHEMA,GENERAL_IMAGE_INTERMEDIATE_TASK_SCHEMA,GENERAL_IMAGE_COMPOSITE_OUTPUT_SCHEMA,GENERAL_IMAGE_DIAGNOSTIC_RASTER_SCHEMA];
+      const featureOrder:readonly string[]=[GENERAL_IMAGE_REPAIR_INPUT_SCHEMA,GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA,GENERAL_IMAGE_CONTINUATION_REVIEW_SCHEMA,GENERAL_IMAGE_LOCAL_REPAIR_INPUT_SCHEMA,GENERAL_IMAGE_CURRENT_REGION_INPUT_SCHEMA,GENERAL_IMAGE_INTERMEDIATE_TASK_SCHEMA,GENERAL_IMAGE_COMPOSITE_OUTPUT_SCHEMA,GENERAL_IMAGE_DIAGNOSTIC_RASTER_SCHEMA,GENERAL_IMAGE_DIAGNOSTIC_CANDIDATE_SCHEMA];
       const requestedFeatures=requestUrl.searchParams.get('features')?.split(',')??[];
       const validFeatures=requestUrl.searchParams.size===1&&requestedFeatures.length>0&&requestedFeatures.every(feature=>featureOrder.includes(feature))&&new Set(requestedFeatures).size===requestedFeatures.length&&featureOrder.filter(feature=>requestedFeatures.includes(feature)).join(',')===requestedFeatures.join(',');
+      const requestsCandidateDiagnosticStatus=validFeatures&&requestedFeatures.includes(GENERAL_IMAGE_DIAGNOSTIC_CANDIDATE_SCHEMA);
       const requestsDiagnosticStatus=validFeatures&&requestedFeatures.includes(GENERAL_IMAGE_DIAGNOSTIC_RASTER_SCHEMA);
       const requestsCompositeStatus=validFeatures&&requestedFeatures.includes(GENERAL_IMAGE_COMPOSITE_OUTPUT_SCHEMA);
       const requestsIntermediateStatus=validFeatures&&requestedFeatures.includes(GENERAL_IMAGE_INTERMEDIATE_TASK_SCHEMA);
@@ -444,11 +450,11 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
       const requestsContinuationStatus=validFeatures&&requestedFeatures.includes(GENERAL_IMAGE_CONTINUATION_REVIEW_SCHEMA);
       const requestsRepairStatus=validFeatures&&requestedFeatures.includes(GENERAL_IMAGE_REPAIR_INPUT_SCHEMA),requestsQualityStatus=validFeatures&&requestedFeatures.includes(GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA);
       // Parent Stop shares the cancel controls so queued parent work cannot exhaust its admission slots.
-      const isControl = (request.method === 'GET' && ['/v1/status', '/v1/sam/status'].includes(path)) || (request.method === 'POST' && (path === '/v1/cancel'||path==='/v1/collection/stop'||path==='/v1/diagnostic-raster/retire'));
-      const isOperation = request.method === 'POST' && ['/v1/diagnostic-raster', '/v1/intermediate/generate', '/v1/intermediate/review', '/v1/intermediate/compose', '/v1/repair-input/local-activate', '/v1/repair-input/activate', '/v1/native-adjustment/attest-base', '/v1/native-adjustment/consume-base', '/v1/working-input/activate', '/v1/turn', '/v1/experiment', '/v1/image-edit', '/v1/region', '/v1/method/region-prepare', '/v1/sam/segment', '/v1/cohort/admit', '/v1/cohort/select-representative', '/v1/cohort/item', '/v1/cohort/continue', '/v1/cohort/stop', '/v1/collection/admit','/v1/collection/resume','/v1/collection/item','/v1/collection/continue','/v1/collection/stop','/v1/collection/result','/v1/collection/retire','/v1/collection/execute-item','/v1/collection/register-reference','/v1/collection/select-trial','/v1/collection/repair/propose','/v1/collection/repair/execute'].includes(path);
+      const isControl = (request.method === 'GET' && ['/v1/status', '/v1/sam/status'].includes(path)) || (request.method === 'POST' && (path === '/v1/cancel'||path==='/v1/collection/stop'||(path==='/v1/diagnostic-raster/retire'||path==='/v1/diagnostic-candidate/retire')));
+      const isOperation = request.method === 'POST' && ['/v1/diagnostic-candidate','/v1/diagnostic-raster', '/v1/intermediate/generate', '/v1/intermediate/review', '/v1/intermediate/compose', '/v1/repair-input/local-activate', '/v1/repair-input/activate', '/v1/native-adjustment/attest-base', '/v1/native-adjustment/consume-base', '/v1/working-input/activate', '/v1/turn', '/v1/experiment', '/v1/image-edit', '/v1/region', '/v1/method/region-prepare', '/v1/sam/segment', '/v1/cohort/admit', '/v1/cohort/select-representative', '/v1/cohort/item', '/v1/cohort/continue', '/v1/cohort/stop', '/v1/collection/admit','/v1/collection/resume','/v1/collection/item','/v1/collection/continue','/v1/collection/stop','/v1/collection/result','/v1/collection/retire','/v1/collection/execute-item','/v1/collection/register-reference','/v1/collection/select-trial','/v1/collection/repair/propose','/v1/collection/repair/execute'].includes(path);
       if (!isControl && !isOperation) { send(response, 404, { code: 'not-found' }, origin); return; }
       if (isControl) {
-        control = path === '/v1/cancel'||path==='/v1/collection/stop'||path==='/v1/diagnostic-raster/retire' ? 'cancel' : 'status';
+        control = path === '/v1/cancel'||path==='/v1/collection/stop'||(path==='/v1/diagnostic-raster/retire'||path==='/v1/diagnostic-candidate/retire') ? 'cancel' : 'status';
         if ((control === 'status' && statusControls >= 1) || (control === 'cancel' && cancelControls >= 2)) { control = null; send(response, 429, { code: 'busy' }, origin); return; }
         if (control === 'status') statusControls += 1; else cancelControls += 1;
       }
@@ -466,20 +472,20 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
         }
         if (!beforeDeadline()) throw new Error('cancelled');
         if (backendStatus) {
-          const {repairInput:_backendRepairInput,qualityEvidence:_backendQualityEvidence,continuationReview:_backendContinuationReview,localRepairInput:_backendLocalRepairInput,currentRegionInput:_backendCurrentRegionInput,intermediateTask:_backendIntermediateTask,compositeOutput:_backendCompositeOutput,diagnosticRaster:_backendDiagnosticRaster,...visibleBackendStatus}=backendStatus;
+          const {repairInput:_backendRepairInput,qualityEvidence:_backendQualityEvidence,continuationReview:_backendContinuationReview,localRepairInput:_backendLocalRepairInput,currentRegionInput:_backendCurrentRegionInput,intermediateTask:_backendIntermediateTask,compositeOutput:_backendCompositeOutput,diagnosticCandidate:_backendDiagnosticCandidate,diagnosticRaster:_backendDiagnosticRaster,...visibleBackendStatus}=backendStatus;
           const ready = await options.runner.available();
           if (!beforeDeadline()) throw new Error('cancelled');
           const samStatus = options.sam2 ? await options.sam2.status(controller.signal) : null;
           if (!beforeDeadline()) throw new Error('cancelled');
           const sam31Status = options.sam31 ? await options.sam31.status(controller.signal) : null;
-          if (beforeDeadline()) send(response, 200, { ...visibleBackendStatus, ...(requestsDiagnosticStatus?{diagnosticRaster:diagnosticRasterCapability(ready&&typeof options.runner.experiment==='function')}:{}), ...(requestsCompositeStatus?{compositeOutput:{version:GENERAL_IMAGE_COMPOSITE_OUTPUT_SCHEMA,ready:intermediateCapability(backendStatus,ready).ready&&localRepairInputAvailable()&&typeof WorkingInputRegistry.prototype.adoptCompositeFinal==='function'}}:{}), ...(requestsIntermediateStatus?{intermediateTask:intermediateCapability(backendStatus,ready)}:{}), ...(requestsCurrentRegionStatus?{currentRegionInput:{version:GENERAL_IMAGE_CURRENT_REGION_INPUT_SCHEMA,ready:currentRegionInputAvailable()&&ready&&generativeReviewCapability(backendStatus).ready&&(samStatus?.state==='ready'&&samStatus.modelId===SAM2_MODEL_ID&&samStatus.checkpointSha256===SAM2_CHECKPOINT_SHA256&&typeof options.sam2?.segment==='function'||sam31Status?.state==='ready'&&sam31Status.modelId===SAM31_MODEL_ID&&sam31Status.checkpointSha256===SAM31_CHECKPOINT_SHA256&&typeof options.sam31?.segment==='function')}}:{}), ...(requestsLocalRepairStatus?{localRepairInput:{version:GENERAL_IMAGE_LOCAL_REPAIR_INPUT_SCHEMA,ready:localRepairInputAvailable()&&ready&&generativeReviewCapability(backendStatus).ready}}:{}), ...(requestsContinuationStatus?{continuationReview:{version:GENERAL_IMAGE_CONTINUATION_REVIEW_SCHEMA,ready:continuationReviewAvailable()&&backendStatus.providerReady}}:{}), runtime: ready ? 'ready' : 'unavailable', generativeReview:generativeReviewCapability(backendStatus),...(requestsQualityStatus?{qualityEvidence:{version:GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA,ready:qualityEvidenceAvailable()&&backendStatus.providerReady}}:{}),...(requestsRepairStatus?{repairInput:{version:GENERAL_IMAGE_REPAIR_INPUT_SCHEMA,ready:repairInputAvailable()&&ready&&backendStatus.providerReady&&backendStatus.imageService!==null}}:{}),nativeAdjustmentStep:{version:GENERAL_IMAGE_NATIVE_ADJUSTMENT_STEP_SCHEMA,executionRevision:GENERAL_IMAGE_NATIVE_ADJUSTMENT_STEP_REVISION,ready:nativeAdjustmentAvailable()}, workingInput:{version:GENERAL_IMAGE_WORKING_INPUT_SCHEMA,ready:ready&&backendStatus.providerReady&&backendStatus.imageService!==null}, ...(cohort ? { cohortCapabilities: { version: 'general-image-cohort-v1', ready: cohort.ready } } : {}), ...(collection?{collection:{version:GENERAL_IMAGE_COLLECTION_SCHEMA,ready:collection.ready},collectionRepair:{version:GENERAL_IMAGE_COLLECTION_REPAIR_SCHEMA,ready:collection.ready&&backendStatus.providerReady&&typeof options.backend.proposeCollectionRepair==='function'}}:{}),collectionSelection:{version:GENERAL_IMAGE_COLLECTION_SELECTION_SCHEMA,ready:sampleSelectionReady(backendStatus)},collectionReference:referenceCapability(),collectionExecution:collectionExecutionCapability(ready),regionCapabilities: [...sam2Capabilities(samStatus), ...sam31Capabilities(sam31Status)], methodRegionPreparation:preparationCapability(sam31Status),methodPreparedReference:preparedReferenceCapability(sam31Status),methodSupportSet:supportSetCapability(sam31Status),cohortSelection:{version:GENERAL_IMAGE_COHORT_SELECTION_SCHEMA,ready:!!cohort && cohort.ready && typeof options.backend.selectRepresentative==='function' && backendStatus.providerReady && backendStatus.cohortSelection?.ready===true} }, origin);
+          if (beforeDeadline()) send(response, 200, { ...visibleBackendStatus, ...(requestsCandidateDiagnosticStatus?{diagnosticCandidate:diagnosticCandidateCapability(ready&&typeof options.runner.experiment==='function')}:{}), ...(requestsDiagnosticStatus?{diagnosticRaster:diagnosticRasterCapability(ready&&typeof options.runner.experiment==='function')}:{}), ...(requestsCompositeStatus?{compositeOutput:{version:GENERAL_IMAGE_COMPOSITE_OUTPUT_SCHEMA,ready:intermediateCapability(backendStatus,ready).ready&&localRepairInputAvailable()&&typeof WorkingInputRegistry.prototype.adoptCompositeFinal==='function'}}:{}), ...(requestsIntermediateStatus?{intermediateTask:intermediateCapability(backendStatus,ready)}:{}), ...(requestsCurrentRegionStatus?{currentRegionInput:{version:GENERAL_IMAGE_CURRENT_REGION_INPUT_SCHEMA,ready:currentRegionInputAvailable()&&ready&&generativeReviewCapability(backendStatus).ready&&(samStatus?.state==='ready'&&samStatus.modelId===SAM2_MODEL_ID&&samStatus.checkpointSha256===SAM2_CHECKPOINT_SHA256&&typeof options.sam2?.segment==='function'||sam31Status?.state==='ready'&&sam31Status.modelId===SAM31_MODEL_ID&&sam31Status.checkpointSha256===SAM31_CHECKPOINT_SHA256&&typeof options.sam31?.segment==='function')}}:{}), ...(requestsLocalRepairStatus?{localRepairInput:{version:GENERAL_IMAGE_LOCAL_REPAIR_INPUT_SCHEMA,ready:localRepairInputAvailable()&&ready&&generativeReviewCapability(backendStatus).ready}}:{}), ...(requestsContinuationStatus?{continuationReview:{version:GENERAL_IMAGE_CONTINUATION_REVIEW_SCHEMA,ready:continuationReviewAvailable()&&backendStatus.providerReady}}:{}), runtime: ready ? 'ready' : 'unavailable', generativeReview:generativeReviewCapability(backendStatus),...(requestsQualityStatus?{qualityEvidence:{version:GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA,ready:qualityEvidenceAvailable()&&backendStatus.providerReady}}:{}),...(requestsRepairStatus?{repairInput:{version:GENERAL_IMAGE_REPAIR_INPUT_SCHEMA,ready:repairInputAvailable()&&ready&&backendStatus.providerReady&&backendStatus.imageService!==null}}:{}),nativeAdjustmentStep:{version:GENERAL_IMAGE_NATIVE_ADJUSTMENT_STEP_SCHEMA,executionRevision:GENERAL_IMAGE_NATIVE_ADJUSTMENT_STEP_REVISION,ready:nativeAdjustmentAvailable()}, workingInput:{version:GENERAL_IMAGE_WORKING_INPUT_SCHEMA,ready:ready&&backendStatus.providerReady&&backendStatus.imageService!==null}, ...(cohort ? { cohortCapabilities: { version: 'general-image-cohort-v1', ready: cohort.ready } } : {}), ...(collection?{collection:{version:GENERAL_IMAGE_COLLECTION_SCHEMA,ready:collection.ready},collectionRepair:{version:GENERAL_IMAGE_COLLECTION_REPAIR_SCHEMA,ready:collection.ready&&backendStatus.providerReady&&typeof options.backend.proposeCollectionRepair==='function'}}:{}),collectionSelection:{version:GENERAL_IMAGE_COLLECTION_SELECTION_SCHEMA,ready:sampleSelectionReady(backendStatus)},collectionReference:referenceCapability(),collectionExecution:collectionExecutionCapability(ready),regionCapabilities: [...sam2Capabilities(samStatus), ...sam31Capabilities(sam31Status)], methodRegionPreparation:preparationCapability(sam31Status),methodPreparedReference:preparedReferenceCapability(sam31Status),methodSupportSet:supportSetCapability(sam31Status),cohortSelection:{version:GENERAL_IMAGE_COHORT_SELECTION_SCHEMA,ready:!!cohort && cohort.ready && typeof options.backend.selectRepresentative==='function' && backendStatus.providerReady && backendStatus.cohortSelection?.ready===true} }, origin);
         } else {
           const status = options.sam2 ? await options.sam2.status(controller.signal) : { version: SAM2_VERSION, state: 'unavailable' as const, modelId: SAM2_MODEL_ID, checkpointSha256: SAM2_CHECKPOINT_SHA256, backend: null };
           if (beforeDeadline()) send(response, 200, status, origin);
         }
         return;
       }
-      let value = await readBody(request, isControl ? (path==='/v1/collection/stop'?2048:path==='/v1/diagnostic-raster/retire'?1024:256) : GENERAL_IMAGE_MAX_WIRE_BYTES, controller.signal);
+      let value = await readBody(request, isControl ? (path==='/v1/collection/stop'?2048:(path==='/v1/diagnostic-raster/retire'||path==='/v1/diagnostic-candidate/retire')?1024:256) : GENERAL_IMAGE_MAX_WIRE_BYTES, controller.signal);
       if (!beforeDeadline()) throw new Error('cancelled');
       if (isExactDataRecord(value) && (value.version === 'general-image-v1' || value.version === 'general-image-v2' || value.version === 'general-image-v3' || value.version === 'general-image-v4' || value.version === 'general-image-v5' || value.version === 'general-image-v6' || value.version === 'general-image-v7' || value.version === 'general-image-v8' || value.version === 'general-image-v9' || value.version === 'general-image-v10' || value.version === 'general-image-v11' || value.version === 'general-image-v12')) { send(response, 426, { code: 'worker-update-required' }, origin); return; }
       const preparedReferenceCap=requestsPreparedReference(value)?preparedReferenceCapability(options.sam31?await options.sam31.status(controller.signal):null):undefined;
@@ -489,6 +495,18 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
       if(isExactDataRecord(value)&&(path==='/v1/repair-input/local-activate'||value.localRepairInput!==undefined)&&!localRepairInputAvailable()){send(response,426,{code:'worker-update-required'},origin);return;}
       const compact=path==='/v1/collection/execute-item'?parseGeneralImageCollectionExecuteRequest(value):null;
       if(path==='/v1/collection/execute-item'&&!compact){send(response,400,{code:'invalid-request'},origin);return;}
+      if(path==='/v1/diagnostic-candidate/retire'){
+        const parsed=parseGeneralImageDiagnosticCandidateRetireRequest(value),grant=parsed?liveGrant(parsed.taskId):null;
+        const source=grant?.regions?.sourceAsset();
+        if(!parsed||!grant||finiteChild(parsed.taskId)||grant.intentEpoch!==parsed.intentEpoch||!source||sourceDigest(source)!==parsed.sourceDigest){send(response,409,{code:'task-unavailable'},origin);return;}
+        grant.diagnosticCandidateThrough=Math.max(grant.diagnosticCandidateThrough??-1,parsed.throughObservationRevision);
+        grant.working?.retireDiagnosticOutput(parsed.throughObservationRevision);
+        if(grant.diagnosticCandidate&&grant.diagnosticCandidate.identity.observationRevision<=parsed.throughObservationRevision)grant.diagnosticCandidate.retire();
+        const active=[...operations].filter(item=>item.taskId===parsed.taskId&&item.diagnosticCandidate&&(item.diagnosticCandidateRevision??-1)<=parsed.throughObservationRevision);
+        for(const item of active){if(!item.controller.signal.aborted)item.diagnosticRetirement=true;item.controller.abort();}
+        const drained=await Promise.allSettled(active.map(settleOperation));if(drained.some(item=>item.status==='rejected')){quarantine();throw Error('diagnostic-cleanup-uncertain');}
+        if(beforeDeadline(grant)&&liveGrant(parsed.taskId)===grant&&grant.intentEpoch===parsed.intentEpoch)send(response,200,{...parsed,retired:true},origin);return;
+      }
       if(path==='/v1/diagnostic-raster/retire'){
         const parsed=parseGeneralImageDiagnosticRasterRetireRequest(value),grant=parsed?liveGrant(parsed.taskId):null;
         const known=grant?.diagnosticRasters?.sourceDigest??(grant?.regions?sourceDigest(grant.regions.sourceAsset()):grant?.intermediateAdmission?.sourceSha256);
@@ -740,7 +758,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
       }
       if (path !== '/v1/sam/segment') {
         if (!isExactDataRecord(value) || typeof value.taskId !== 'string' || !/^[a-zA-Z0-9_-]{1,80}$/.test(value.taskId)) { send(response, 400, { code: 'invalid-request' }, origin); return; }
-        operation.taskId = value.taskId;operation.diagnosticRaster=path==='/v1/diagnostic-raster';
+        operation.taskId = value.taskId;operation.diagnosticRaster=path==='/v1/diagnostic-raster';operation.diagnosticCandidate=path==='/v1/diagnostic-candidate';if(operation.diagnosticCandidate&&isExactDataRecord(value.selection)&&typeof value.selection.observationRevision==='number')operation.diagnosticCandidateRevision=value.selection.observationRevision;
         const existing = grants.get(value.taskId);
         if (existing) armTaskDeadline(existing);
         if(existing?.intermediateAdmission&&(['/v1/working-input/activate','/v1/repair-input/activate','/v1/native-adjustment/attest-base','/v1/native-adjustment/consume-base'].includes(path)||path==='/v1/image-edit'&&(value.workingInput!==undefined||value.repairInput!==undefined||value.method!==undefined))){send(response,409,{code:'working-input-unavailable'},origin);return;}
@@ -756,6 +774,21 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
         value=derived;path='/v1/experiment';
       }
       if (child && !['/v1/turn', '/v1/experiment', '/v1/image-edit', '/v1/method/region-prepare','/v1/collection/repair/propose','/v1/collection/repair/execute'].includes(path)) { send(response, 403, { code: 'task-unavailable' }, origin); return; }
+      if(path==='/v1/diagnostic-candidate'){
+        const parsed=parseGeneralImageDiagnosticCandidateRequest(value),grant=parsed?liveGrant(parsed.taskId):null;
+        if(!parsed||!grant||child||!grant.sharing||grant.diagnosticCandidateEnded||!grant.workingContext?.diagnosticCandidate?.ready||!diagnosticCandidateContext(grant.workingContext)||grant.intentEpoch!==parsed.intentEpoch||grant.experiments>=GENERAL_IMAGE_LIMITS.maxExperiments||parsed.selection.observationRevision<=(grant.diagnosticCandidateThrough??-1)){send(response,409,{code:'diagnostic-candidate-unavailable'},origin);return;}
+        const regions=taskRegions(grant,parsed.taskId,parsed.assets),registry=grant.diagnosticCandidate;
+        if(!regions||sourceDigest(regions.sourceAsset())!==parsed.sourceDigest||!registry||!registry.active()){send(response,409,{code:'diagnostic-candidate-unavailable'},origin);return;}
+        const resolved=await grant.working?.resolveDiagnosticOutput(parsed.selection,parsed.taskId,parsed.intentEpoch,controller.signal);
+        const current=()=>beforeDeadline(grant)&&liveGrant(parsed.taskId)===grant&&grant.intentEpoch===parsed.intentEpoch&&!grant.diagnosticCandidateEnded&&grant.diagnosticCandidate===registry&&registry.active();
+        if(!resolved||getDiagnosticOutputReadIdentity(resolved.witness)!==registry.identity||!current()||!await options.runner.available()){send(response,409,{code:'diagnostic-candidate-unavailable'},origin);return;}
+        releaseSlot=await scheduler.acquireSandbox(controller.signal);if(!current())return;
+        const reservation=registry.reserve(parsed,resolved);if(!reservation){send(response,409,{code:'diagnostic-candidate-unavailable'},origin);return;}
+        grant.experiments++;operation.computeStarted=true;armTaskDeadline(grant);
+        try{const result=await registry.run(reservation,options.runner,controller.signal);if(current())send(response,200,result,origin);}
+        catch{try{await options.runner.cancel(parsed.taskId);}catch(error){quarantine();throw error;}if(current())send(response,200,{kind:'refused',diagnostic:{stage:'runtime',code:'runtime-unavailable',exceptionClass:null,programLine:null}},origin);}
+        return;
+      }
       if(path==='/v1/diagnostic-raster'){
         const parsed=parseGeneralImageDiagnosticRasterRequest(value),grant=parsed?liveGrant(parsed.taskId):null;
         if(!parsed||!grant||child||!ordinaryTaskIds.has(parsed.taskId)||!grant.sharing||grant.diagnosticRetired||grant.diagnosticBlocked||!grant.workingContext?.diagnosticRaster?.ready||!diagnosticRasterOriginalContext(grant.workingContext)||grant.intentEpoch!==parsed.intentEpoch||grant.experiments>=GENERAL_IMAGE_LIMITS.maxExperiments){send(response,409,{code:'diagnostic-raster-unavailable'},origin);return;}
@@ -765,7 +798,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
         if(!regions||sourceDigest(regions.sourceAsset())!==parsed.sourceDigest||grant.intermediateAdmission&&(grant.intermediateAdmission.sourceSha256!==parsed.sourceDigest||grant.intermediateAdmission.finalSupportSha256!==admittedSupport)){send(response,409,{code:'diagnostic-raster-unavailable'},origin);return;}
         const current=()=>beforeDeadline(grant)&&liveGrant(parsed.taskId)===grant&&grant.intentEpoch===parsed.intentEpoch&&grant.regions===regions&&!grant.diagnosticRetired;
         if(!await options.runner.available()||!current()){send(response,409,{code:'diagnostic-raster-unavailable'},origin);return;}
-        if(!grant.diagnosticRasters)grant.diagnosticRasters=new DiagnosticRasterRegistry({taskId:parsed.taskId,intentEpoch:parsed.intentEpoch,source:regions.sourceAsset(),mask:parsed.assets.find(asset=>asset.role==='mask')??null,expiresAt:grant.expires,isCurrent:()=>!closing&&liveGrant(parsed.taskId)===grant&&grant.intentEpoch===parsed.intentEpoch&&grant.regions===regions&&!grant.diagnosticRetired});
+        if(!grant.diagnosticRasters)grant.diagnosticRasters=new DiagnosticRasterRegistry({budget:grant.diagnosticBudget??=new DiagnosticMapBudget(),taskId:parsed.taskId,intentEpoch:parsed.intentEpoch,source:regions.sourceAsset(),mask:parsed.assets.find(asset=>asset.role==='mask')??null,expiresAt:grant.expires,isCurrent:()=>!closing&&liveGrant(parsed.taskId)===grant&&grant.intentEpoch===parsed.intentEpoch&&grant.regions===regions&&!grant.diagnosticRetired});
         const registry=grant.diagnosticRasters;
         releaseSlot=await scheduler.acquireSandbox(controller.signal);
         if(!current()||grant.diagnosticRasters!==registry){send(response,409,{code:'diagnostic-raster-unavailable'},origin);return;}
@@ -930,7 +963,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
         const {intermediateTask:_submittedIntermediateTask,...withoutSubmittedIntermediate}=parsed;
         let providerRequest: GeneralImageModelRequest={...withoutSubmittedIntermediate,...(parsed.role==='planner'&&grant.intermediateAdmission?{intermediateTask:intermediateSummary(grant,parsed.taskId)}:{})};
         if (!child) {
-          if(parsed.role==='planner'){grant.workingContext=parsed;grant.diagnosticBlocked=!diagnosticRasterOriginalContext(parsed);}
+          if(parsed.role==='planner'){const {diagnosticCandidateSelection:_transientSelection,...workingContext}=parsed;grant.workingContext=workingContext;grant.diagnosticBlocked=!diagnosticRasterOriginalContext(parsed);}
           const scope=grant.working?await grant.working.useContext(parsed):null;
           if (parsed.workingReview) {
             const checked=scope&&grant.working?await grant.working.prepareReview(parsed,controller.signal):null;
@@ -967,12 +1000,36 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
         let backendRequest=grant.imageBlocked ? { ...projectedRequest, imageServicesAllowed: false } : projectedRequest;
         copyVerifiedContinuationReview(projectedRequest,backendRequest);
         if(parsed.continuationReview&&!getVerifiedContinuationReview(backendRequest)){send(response,409,{code:'working-input-unavailable'},origin);return;}
-        const diagnosticEvidence=(backendRequest.diagnosticRasters?.length??0)>0||backendRequest.previews.some(preview=>preview.role==='diagnostic'||preview.assetId.startsWith('diagnostic-'));
+        const candidateEvidence=(backendRequest.diagnosticCandidates?.length??0)>0||backendRequest.previews.some(view=>view.role==='diagnostic-output'||view.role==='diagnostic-map'||view.assetId.startsWith('diagnostic-output-')||view.assetId.startsWith('diagnostic-map-'));
+        const candidateOptIn=backendRequest.diagnosticCandidate!==undefined&&!child&&!grant.diagnosticCandidateEnded&&diagnosticCandidateContext(backendRequest);
+        if((backendRequest.diagnosticCandidateSelection||backendRequest.diagnosticCandidateTarget)&&(!candidateOptIn||!backendRequest.diagnosticCandidateSelection||!grant.working||!grant.regions)){send(response,409,{code:'diagnostic-candidate-unavailable'},origin);return;}
+        let candidateIdentity=null;
+        if(candidateOptIn&&backendRequest.diagnosticCandidateSelection&&grant.working&&grant.regions){
+          const selection=backendRequest.diagnosticCandidateSelection;
+          if(selection.observationRevision<=(grant.diagnosticCandidateThrough??-1)){send(response,409,{code:'diagnostic-candidate-unavailable'},origin);return;}
+          const resolved=await grant.working.resolveDiagnosticOutput(selection,parsed.taskId,parsed.intentEpoch,controller.signal);
+          candidateIdentity=resolved?getDiagnosticOutputReadIdentity(resolved.witness):null;
+          if(!candidateIdentity||!resolved||!beforeDeadline(grant)||liveGrant(parsed.taskId)!==grant){send(response,409,{code:'diagnostic-candidate-unavailable'},origin);return;}
+          if(grant.diagnosticCandidate?.identity!==candidateIdentity){
+            grant.diagnosticCandidate?.retire();grant.diagnosticCandidate=undefined;
+            const diagnosticTaskId=parsed.taskId,diagnosticEpoch=parsed.intentEpoch;
+            try{grant.diagnosticCandidate=new DiagnosticCandidateRegistry({source:grant.regions.sourceAsset(),mask:resolved.originalMask,witness:resolved.witness,budget:grant.diagnosticBudget??=new DiagnosticMapBudget(),isCurrent:()=>!closing&&liveGrant(diagnosticTaskId)===grant&&grant.intentEpoch===diagnosticEpoch&&!grant.diagnosticCandidateEnded});}catch{send(response,409,{code:'diagnostic-candidate-unavailable'},origin);return;}
+          }
+        }
+        if(backendRequest.diagnosticCandidateTarget&&(!candidateIdentity||JSON.stringify(backendRequest.diagnosticCandidateTarget)!==JSON.stringify(diagnosticCandidateTarget(candidateIdentity)))){send(response,409,{code:'diagnostic-candidate-unavailable'},origin);return;}
+        const candidateRegistry=grant.diagnosticCandidate;
+        if(candidateEvidence&&(!candidateIdentity||!candidateRegistry||!candidateRegistry.verifyPlannerEvidence(backendRequest))){send(response,409,{code:'diagnostic-candidate-unavailable'},origin);return;}
+        const {diagnosticCandidateSelection:_candidateSelection,diagnosticCandidateTarget:_candidateTarget,diagnosticCandidates:_candidateRecords,diagnosticCandidate:_candidateCapability,...withoutCandidate}=backendRequest;
+        const candidateProjection:GeneralImageModelRequest={...withoutCandidate,...(candidateOptIn&&candidateIdentity&&candidateRegistry?{diagnosticCandidate:diagnosticCandidateCapability(backendRequest.diagnosticCandidate?.ready===true&&candidateRegistry.available()),diagnosticCandidateTarget:diagnosticCandidateTarget(candidateIdentity),diagnosticCandidates:candidateRegistry.descriptors()}: {})};
+        copyVerifiedContinuationReview(backendRequest,candidateProjection);backendRequest=candidateProjection;
+        const candidateCurrent=()=>!candidateIdentity||(!grant.diagnosticCandidateEnded&&grant.diagnosticCandidate===candidateRegistry&&!!candidateRegistry?.active());
+        if(candidateIdentity){operation.diagnosticCandidate=true;operation.diagnosticCandidateRevision=candidateIdentity.observationRevision;}
+        const diagnosticEvidence=(backendRequest.diagnosticRasters?.length??0)>0||backendRequest.previews.some(preview=>preview.role==='diagnostic'||preview.assetId.startsWith('diagnostic-')&&!preview.assetId.startsWith('diagnostic-map-')&&!preview.assetId.startsWith('diagnostic-output-'));
         const diagnosticEligible=backendRequest.diagnosticRaster!==undefined&&!child&&!grant.diagnosticBlocked&&!grant.diagnosticRetired&&diagnosticRasterOriginalContext(backendRequest)&&await options.runner.available();
         if(!beforeDeadline(grant)||liveGrant(parsed.taskId)!==grant)return;
         if(diagnosticEvidence&&(!diagnosticEligible||!grant.diagnosticRasters||!await grant.diagnosticRasters.verifyPlannerEvidence(backendRequest))){send(response,409,{code:'diagnostic-raster-unavailable'},origin);return;}
         const {diagnosticRaster:_submittedDiagnosticCapability,diagnosticRasters:_submittedDiagnosticRecords,...withoutDiagnostic}=backendRequest;
-        const diagnosticProjection:GeneralImageModelRequest={...withoutDiagnostic,...(diagnosticEligible?{diagnosticRaster:diagnosticRasterCapability(backendRequest.diagnosticRaster?.ready===true&&(!grant.diagnosticRasters||grant.diagnosticRasters.available())),diagnosticRasters:grant.diagnosticRasters?.descriptors()??[]}: {})};
+        const diagnosticProjection:GeneralImageModelRequest={...withoutDiagnostic,...(diagnosticEligible?{diagnosticRaster:diagnosticRasterCapability(backendRequest.diagnosticRaster?.ready===true&&(grant.diagnosticBudget?.remaining??2)>0&&(!grant.diagnosticRasters||grant.diagnosticRasters.available())),diagnosticRasters:grant.diagnosticRasters?.descriptors()??[]}: {})};
         copyVerifiedContinuationReview(backendRequest,diagnosticProjection);backendRequest=diagnosticProjection;
         const diagnosticRegistry=grant.diagnosticRasters;
         const diagnosticCurrent=()=>!diagnosticEligible||(!grant.diagnosticRetired&&!grant.diagnosticBlocked&&grant.intentEpoch===parsed.intentEpoch&&grant.diagnosticRasters===diagnosticRegistry&&(!diagnosticRegistry||diagnosticRegistry.active()));
@@ -989,7 +1046,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
         if (!finalHold && !correctionHold && (grant.calls + grant.heldModelCalls >= GENERAL_IMAGE_LIMITS.maxModelCalls || grant.maxModelCost - grant.modelCost - grant.heldModelMicros < ceiling)) { send(response, 409, { code: 'model-budget-exhausted' }, origin); return; }
         const reservation = child ? await child.reserve('model', ceiling, controller.signal) : null;
         if (child && (!reservation || !beforeDeadline(grant) || !child.current())) { send(response, 409, { code: 'model-budget-exhausted' }, origin); return; }
-        if(!diagnosticCurrent()){send(response,409,{code:'diagnostic-raster-unavailable'},origin);return;}
+        if(!candidateCurrent()||!diagnosticCurrent()){send(response,409,{code:'diagnostic-raster-unavailable'},origin);return;}
         if (finalHold) { if (!grant.intermediateHost?.consumeFinalHold()) { send(response,409,{code:'intermediate-unavailable'},origin);return; } }
         else if(correctionHold){releaseCompositeReviewHold(grant,correction);grant.calls++;grant.modelCost+=ceiling;}
         else { grant.calls += 1; grant.modelCost += ceiling; }
@@ -1001,7 +1058,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
           const result = parseGeneralImageModelTurnResult(rawResult,preparedReferenceCap,supportSetCap);
           if (reservation) await reservation.settle(observed);
           if(observed>ceiling){grant.modelCost+=observed-ceiling;if(!child)retireGrant(grant);send(response,502,{code:'invalid-provider-result'},origin);return;}
-          if(!diagnosticCurrent()){send(response,409,{code:'diagnostic-raster-unavailable'},origin);return;}
+          if(!candidateCurrent()||!diagnosticCurrent()){send(response,409,{code:'diagnostic-raster-unavailable'},origin);return;}
           const proposal = result && parseGeneralImageProposalForRole(result.proposal, parsed.role,preparedReferenceCap,supportSetCap);
           const receipt = result && bindReceipt(result.receipt, parsed, admittedPolicy, ceiling);
           if (!beforeDeadline(grant) || liveGrant(parsed.taskId) !== grant) return;
@@ -1014,11 +1071,13 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
               : state.stage === 'usable' && proposal.artifactId === state.artifactId && proposal.useId === state.useId);
             if (!allowed) { send(response,502,{code:'invalid-provider-result'},origin);return; }
           }
+          if(proposal.kind==='diagnostic-candidate'&&(!backendRequest.diagnosticCandidate?.ready||!candidateRegistry?.available())){send(response,502,{code:'invalid-provider-result'},origin);return;}
           if(proposal.kind==='diagnostic-raster'){
             const source=grant.assets.find(asset=>asset.role==='source');
             if(!backendRequest.diagnosticRaster?.ready||grant.diagnosticRasters&&!grant.diagnosticRasters.available()||!source||proposal.rect.x+proposal.rect.width>source.width||proposal.rect.y+proposal.rect.height>source.height){send(response,502,{code:'invalid-provider-result'},origin);return;}
           }
           if(parsed.role==='planner'&&(proposal.kind.startsWith('method-')||proposal.kind==='native-adjustment-step'||proposal.kind==='experiment'&&proposal.input!==undefined||proposal.kind==='plan'&&proposal.initialAction?.kind==='method-load'))grant.diagnosticBlocked=true;
+          if(proposal.kind==='finish'){grant.diagnosticCandidateEnded=true;grant.diagnosticCandidate?.retire();}
           if(proposal.kind==='finish'||proposal.kind==='critique'&&proposal.verdict==='accept'){grant.diagnosticRetired=true;grant.diagnosticRasters?.retire();}
           if(proposal.kind==='native-adjustment-step'&&(!nativeAdjustmentAvailable()||!nativeAdjustmentProposalAllowed(parsed,proposal))){send(response,502,{code:'invalid-provider-result'},origin);return;}
           if(proposal.kind==='method-create'&&proposal.definition.schema==='general-image-method-v4'&&(!preparedReferenceCap?.ready||parsed.assets.filter(asset=>asset.role==='reference').length!==1)){send(response,502,{code:'invalid-provider-result'},origin);return;}

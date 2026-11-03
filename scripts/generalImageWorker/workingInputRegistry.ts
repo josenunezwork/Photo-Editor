@@ -6,6 +6,7 @@ import { parseGeneralImageCurrentRegionInput } from '@/lib/automation/generalIma
 import type { GeneralImageCurrentRegionInput } from '@/lib/automation/generalImage/currentRegionInputTypes';
 import type { GeneralImageTaskRegionRegistry } from './taskRegionRegistry';
 import { Buffer } from 'node:buffer';
+import { readExactDataRecord } from '@/lib/automation/core/exactData';
 import { randomBytes } from 'node:crypto';
 import { isDeepStrictEqual as same } from 'node:util';
 import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
@@ -48,6 +49,19 @@ export interface ConsumedWorkingInput { readonly pixels: GeneralImagePixels; rea
 export interface WorkingInputReviewSettlement { readonly workingAcceptedReview: GeneralImageWorkingAcceptedReview | null; readonly workingRepairReview: GeneralImageRepairReviewReceipt | null }
 export interface ConsumedRepairInput extends ConsumedWorkingInput { readonly effectiveMask: GeneralImagePixels | null }
 export interface ConsumedLocalRepairInput extends ConsumedRepairInput { readonly origin?: GeneralImageCompositeOutputBinding; readonly proposal: GeneralImagePixels }
+/** Read witnesses share no identity or token registry with execution inputs. */
+export interface DiagnosticOutputReadWitness { readonly purpose: 'diagnostic-output-read'; readonly basisId: string }
+export interface DiagnosticOutputReadIdentity {
+  readonly taskId:string; readonly intentEpoch:number; readonly sourceDigest:string; readonly permissionDigest:string|null;
+  readonly outputId:string; readonly scopeDigest:string; readonly observedPixelDigest:string; readonly observedPngDigest:string;
+  readonly observationRevision:number; readonly width:number; readonly height:number; readonly basisId:string;
+}
+const diagnosticOutputs=new WeakMap<DiagnosticOutputReadWitness,{identity:DiagnosticOutputReadIdentity;current:()=>boolean}>();
+export function getDiagnosticOutputReadIdentity(witness:DiagnosticOutputReadWitness):DiagnosticOutputReadIdentity|null {
+  const record=diagnosticOutputs.get(witness);return record?.current()?record.identity:null;
+}
+export interface ResolvedDiagnosticOutput { readonly originalMask:GeneralImageAsset|null; readonly pixels:GeneralImagePixels; readonly witness:DiagnosticOutputReadWitness }
+interface DiagnosticCursor { readonly revision:number; readonly output:GeneralImageWorkingOutputProof; readonly scopeDigest:string; readonly witness:DiagnosticOutputReadWitness }
 export interface WorkingInputAcceptedRasterWitness { readonly rasterWitnessId: string }
 export interface WorkingInputAcceptedRasterIdentity { readonly taskId: string; readonly intentEpoch: number; readonly originalSourceSha256: string; readonly protectionMaskSha256: string | null; readonly outputId: string; readonly acceptedReviewId: string; readonly selectionRevision: number; readonly selectionId: string; readonly scopeDigest: string; readonly sourceSha256: string; readonly width: number; readonly height: number }
 interface AcceptedRasterRecord { readonly identity: WorkingInputAcceptedRasterIdentity; readonly current: () => boolean }
@@ -111,6 +125,8 @@ export class WorkingInputRegistry {
   #nativeIssued = 0;
   #nativeSelectionRevision = -1;
   #imageSelectionRevision = -1;
+  #diagnosticCursor: DiagnosticCursor | null = null;
+  #diagnosticRevision = -1;
   #selectedBase: HostSelection | null = null;
   #rasterSelectionId: string | null = null;
   #selectionRevision = -1;
@@ -138,7 +154,7 @@ export class WorkingInputRegistry {
   }
 
   revoke(): void { this.#revoked = true; this.#clear(); this.#source = Object.freeze({ ...this.#source, rgbaBase64: '' }); if (this.#mask) this.#mask = Object.freeze({ ...this.#mask, rgbaBase64: '' }); }
-  #clear(): void { const reservation=this.#compositeRoot?.reservation;this.#compositeRoot=null;reservation?.releaseAfterClear(); this.#generation += 1; this.#outputs.clear(); this.#reviews.clear(); this.#accepted.clear(); this.#activations.clear(); this.#latest = null; this.#activeHostSelection = null; this.#executions.clear(); this.#pythonReferences.clear(); this.#nativeBases.clear(); this.#selectedBase = null; this.#rasterSelectionId = null; this.#nativeSelectionRevision = -1; this.#imageSelectionRevision = -1; this.#selectionRevision = -1; this.#repairReviews.clear(); this.#repairDispositions.clear(); this.#repairActivations.clear(); this.#activeRepair = null; this.#repairSelectionRevision = -1; }
+  #clear(): void { this.#diagnosticCursor=null;this.#diagnosticRevision=-1; const reservation=this.#compositeRoot?.reservation;this.#compositeRoot=null;reservation?.releaseAfterClear(); this.#generation += 1; this.#outputs.clear(); this.#reviews.clear(); this.#accepted.clear(); this.#activations.clear(); this.#latest = null; this.#activeHostSelection = null; this.#executions.clear(); this.#pythonReferences.clear(); this.#nativeBases.clear(); this.#selectedBase = null; this.#rasterSelectionId = null; this.#nativeSelectionRevision = -1; this.#imageSelectionRevision = -1; this.#selectionRevision = -1; this.#repairReviews.clear(); this.#repairDispositions.clear(); this.#repairActivations.clear(); this.#activeRepair = null; this.#repairSelectionRevision = -1; }
   #live(epoch: number, generation = this.#generation, signal?: AbortSignal): boolean {
     if (this.#revoked || generation !== this.#generation || signal?.aborted || this.#intentEpoch >= 0 && epoch !== this.#intentEpoch) return false;
     let live = false;
@@ -458,6 +474,30 @@ export class WorkingInputRegistry {
     if(!parentId) return false;
     const parent=this.#output(parentId);
     return !parent || this.#requiresExpertReview(parent,seen);
+  }
+
+  /** Observation selection advances independently of CURRENT and REPAIR activation. */
+  async resolveDiagnosticOutput(raw:unknown,taskId:string,intentEpoch:number,signal:AbortSignal):Promise<ResolvedDiagnosticOutput|null> {
+    const input=readExactDataRecord(raw,{required:['outputId','scopeDigest','observationRevision','pixels']});
+    const scope=this.#scope,generation=this.#generation,digest=this.#scopeDigest;
+    if(!input||!scope||!digest||taskId!==scope.taskId||intentEpoch!==scope.intentEpoch||input.scopeDigest!==digest||typeof input.outputId!=='string'||!Number.isSafeInteger(input.observationRevision)||Number(input.observationRevision)<0||!this.#live(intentEpoch,generation,signal))return null;
+    const revision=Number(input.observationRevision),output=this.#output(input.outputId),pixels=parseGeneralImagePixels(input.pixels);
+    const matches=()=>revision>this.#diagnosticRevision||revision===this.#diagnosticRevision&&this.#diagnosticCursor?.output===output&&this.#diagnosticCursor.scopeDigest===digest;
+    const current=()=>this.#live(intentEpoch,generation,signal)&&this.#scope===scope&&this.#scopeDigest===digest&&!!output&&this.#output(output.outputId)===output&&(!output.origin||!!this.#origin(output));
+    if(!output||!pixels||!matches()||!current()||!this.#footprints.has(output)||!this.#lineage.has(output)||output.scopeDigest!==digest||output.sourceSha256!==scope.sourceSha256||output.protectionMaskSha256!==scope.protectionMaskSha256||pixels.width!==scope.width||pixels.height!==scope.height||!verifyWorkingImagePreservation(this.#source,pixels,pixels,this.#mask,this.#mask))return null;
+    const identity=await identities(pixels);
+    if(!identity||identity.pixels!==output.candidatePixelDigest||identity.png!==output.candidatePngDigest||!current()||!matches())return null;
+    if(revision===this.#diagnosticRevision&&this.#diagnosticCursor)return Object.freeze({originalMask:this.#mask,pixels:Object.freeze(pixelData(pixels)),witness:this.#diagnosticCursor.witness});
+    const witness:DiagnosticOutputReadWitness=Object.freeze({purpose:'diagnostic-output-read',basisId:`diagnostic-output-${randomBytes(16).toString('hex')}`});
+    const cursor:DiagnosticCursor=Object.freeze({revision,output,scopeDigest:digest,witness});
+    this.#diagnosticRevision=revision;this.#diagnosticCursor=cursor;
+    diagnosticOutputs.set(witness,{identity:Object.freeze({taskId,intentEpoch,sourceDigest:scope.sourceSha256,permissionDigest:scope.protectionMaskSha256,outputId:output.outputId,scopeDigest:digest,observedPixelDigest:identity.pixels,observedPngDigest:identity.png,observationRevision:revision,width:scope.width,height:scope.height,basisId:witness.basisId}),current:()=>this.#live(intentEpoch,generation)&&this.#scope===scope&&this.#scopeDigest===digest&&this.#diagnosticCursor===cursor&&this.#output(output.outputId)===output&&(!output.origin||!!this.#origin(output))});
+    return Object.freeze({originalMask:this.#mask,pixels:Object.freeze(pixelData(pixels)),witness});
+  }
+
+  retireDiagnosticOutput(observationRevision:number):boolean {
+    if(!Number.isSafeInteger(observationRevision)||observationRevision<0||observationRevision<this.#diagnosticRevision)return false;
+    this.#diagnosticRevision=observationRevision;this.#diagnosticCursor=null;return true;
   }
 
   /** A private raster witness binds region lifetime to selection, independently of image-service dispatch. */
