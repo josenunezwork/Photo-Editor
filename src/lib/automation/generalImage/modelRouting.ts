@@ -38,3 +38,15 @@ export function parseGeneralImageModelReceipt(value: unknown): GeneralImageModel
   }
   return { taskId: v.taskId, intentEpoch: v.intentEpoch, policyId: v.policyId, route: v.route, model: v.model, reservedMicros: v.reservedMicros, usage };
 }
+
+/** Advisory capacity includes the next call and uses its route ceiling, not estimated usage or an external runner cap. */
+export function generalImagePlannerCallCapacity(input: Readonly<{
+  modelCalls: number; maxModelCalls: number; repairCalls: number; maxRepairCalls: number | null; ceiling: number;
+  assignmentReserved: number; assignmentAllowance: number; taskReserved: number; taskAllowance: number;
+}>): number {
+  const values = [input.modelCalls, input.maxModelCalls, input.repairCalls, input.ceiling, input.assignmentReserved, input.assignmentAllowance, input.taskReserved, input.taskAllowance];
+  if (values.some(value => !Number.isSafeInteger(value) || value < 0) || input.ceiling === 0
+    || (input.maxRepairCalls !== null && (!Number.isSafeInteger(input.maxRepairCalls) || input.maxRepairCalls < 0))) return 0;
+  const remainingMicros = Math.max(0, Math.min(input.assignmentAllowance - input.assignmentReserved, input.taskAllowance - input.taskReserved));
+  return Math.max(0, Math.min(input.maxModelCalls - input.modelCalls, input.maxRepairCalls === null ? input.maxModelCalls : input.maxRepairCalls - input.repairCalls, Math.floor(remainingMicros / input.ceiling)));
+}
