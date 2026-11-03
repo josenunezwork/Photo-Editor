@@ -7,7 +7,7 @@ export const GENERAL_IMAGE_COMPOSITION_HELPER_REVISION = 'linear-foreground-back
 export const GENERAL_IMAGE_PERSPECTIVE_HELPER_REVISION = 'perspective-linear-rgba-v1' as const;
 export const GENERAL_IMAGE_RECOLOR_HELPER_REVISION = 'patch-gain-luminance-v1' as const;
 type QualificationRevision = typeof GENERAL_IMAGE_MATTING_HELPER_REVISION | typeof GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION;
-/** Supervisor-owned qualification is inert until the runner matches its actual immutable image ID. */
+/** Supervisor-owned runtime qualification is inert until the runner matches its immutable image ID; it is not image-quality or method-reuse proof. */
 export interface GeneralImagePythonToolQualification { readonly imageId: string; readonly revision: QualificationRevision }
 interface MattingTools { readonly imageId: string; readonly matteForeground: Readonly<{ revision: typeof GENERAL_IMAGE_MATTING_HELPER_REVISION }> }
 export type GeneralImageQualifiedPythonTools = MattingTools & (
