@@ -1371,3 +1371,8 @@ or builds ran; that snapshot preceded completion of the eight-folder delivery.
 ### Registered-output observation source followup
 
 `bf525295821395039bf181f26295c6bac88f9343` adds passive registered-output diagnostics with matched original/output/map evidence, shared map capacity and exact retirement acknowledgment; see the [wave record](.codex/gia-parallel-task-repairs.md#registered-output-diagnostic-observations). Runtime/browser qualification remains open. The separate `060d30d43` diagnostic-v2 run has actual map/edit evidence but no canonical acceptance; its failed retirement was resolved through a later reviewed terminal handoff. V3 now contains all 72 selected files across eight folders; full native review aggregation and whole-edition acceptance remain open.
+
+
+### ORIGINAL-reference source followup
+
+`efd5f8f0364e48a554951e45bdbe1d3c9f17c90c` adds explicitly enabled, recipient-bound immutable-original evidence for CURRENT/REPAIR image edits, preserves CURRENT planning with passive observations, and clarifies the inclusive model/review allowance. The [wave record](.codex/gia-parallel-task-repairs.md#optional-original-reference-and-budget-guidance) records limits and startup selection. Runtime reference execution, quality, savings and browser qualification remain open; no mask coverage is added.

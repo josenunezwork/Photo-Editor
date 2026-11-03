@@ -15,6 +15,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 ## [Unreleased]
 
 ### Added
+- Source-only implementation: an explicitly enabled image service can offer the immutable task original as optional reference evidence for eligible CURRENT/REPAIR edits, under exact image-recipient sharing and per-call binding. The default transport remains unchanged; reference pixels grant no additional edit permission.
 - Source-only implementation: optional diagnostics can compare the original with an exact registered output using matched original/output/map crops. Findings remain read-only, share existing diagnostic limits, and grant no edit, acceptance or method-proof authority; browser execution remains unverified.
 - Source-only implementation: computed diagnostic maps appear beside exact original crops as read-only findings, with tool-provided encoding/report labels and provenance. Sharing uses existing image/model limits; maps are not edited results, masks or correctness proof.
 - Source-only research implementation: an explicit full-frame Gemini factory can include one separately selected, disclosed reference with bound task/source/mask identity and distinct execution revision. Ordinary launcher, default transport and public request grammar remain unchanged.
@@ -62,6 +63,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - The optional agentic build can use a paired local SAM 2.1 worker to preview point- or rectangle-prompted object masks and apply an ordinary selection with Undo. Inference runs on the Mac GPU; the existing offline selection model remains available.
 
 ### Fixed
+- Source-only implementation: passive diagnostic observations preserve CURRENT planning availability. Planner guidance now states that the remaining model allowance includes the current request and subsequent planning/review, without adding calls or skipping QA; savings are unmeasured.
 - Source-only implementation: localized quality findings allow normalized coordinate rounding capped at one quarter of a native pixel, while requiring positive overlap with the common intersection of cited crops. Reported boxes and edit authority remain unchanged.
 - Source-only implementation: collection delivery backpressure gates a child’s first execution; an exactly verified untouched admission can close as unresolved and never dispatched with zero retained charge, recorded in the collection journal first. Journal directory creation now syncs and rechecks the ancestor chain before admission.
 - Source-only implementation: after an explicit task correction, the planner can reconcile existing visual criterion wording once against the current intent. Criterion identities, method-proof links, original goal, assets, permissions and budgets remain fixed; the initial plan and fresh current-intent review are still required.

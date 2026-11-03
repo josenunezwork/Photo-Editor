@@ -1,6 +1,6 @@
 # Optional ORIGINAL reference for ordinary image repair
 
-Status: design only; no production support or dispatch authority. Baseline d7341a3b453ffe293743910a1902271c501e6060. This branch owns this spec only. Main has unrelated retained untracked artifacts; none are changed. No tests, builds or provider/native calls run.
+Status: historical design recorded at baseline `d7341a3b453ffe293743910a1902271c501e6060`; its problem statement and implementation allocation below describe that pre-implementation snapshot. Source implementation is now reviewed at `efd5f8f0364e48a554951e45bdbe1d3c9f17c90c`; see the [wave record](gia-parallel-task-repairs.md#optional-original-reference-and-budget-guidance). This spec alone grants no dispatch authority. No runtime or browser qualification follows from source review.
 
 ## Problem and intended behavior
 
