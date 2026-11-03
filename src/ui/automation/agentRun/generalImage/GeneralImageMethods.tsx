@@ -47,6 +47,7 @@ export function GeneralImageMethods({ retrievalContext, projectId, projects, onP
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [saved, setSaved] = useState<ReadonlySet<string>>(new Set());
+  const currentSelected = useRef(selected); currentSelected.current = selected;
   const currentProject = useRef(projectId);
   const currentController = useRef(controller);
   const preparedCapability = useRef(retrievalContext?.methodPreparedReference); preparedCapability.current = retrievalContext?.methodPreparedReference;
@@ -76,6 +77,10 @@ export function GeneralImageMethods({ retrievalContext, projectId, projects, onP
       setLibraryEvidence(result.evidence ?? []);
       setLibrary(result.methods);
       setLibraryLearning(result.learning ?? []);
+      const available = new Map(result.methods.map(method => [keyOf(method), method]));
+      const retained = currentSelected.current.flatMap(method => { const current = available.get(keyOf(method)); return current ? [current] : []; });
+      currentSelected.current = retained;
+      onSelectedChange(retained, result.fence);
     } catch { if (currentProject.current === project) setMessage(COPY.storageError); }
     finally { if (currentProject.current === project) setBusy(false); }
   }
@@ -171,19 +176,36 @@ export function GeneralImageMethods({ retrievalContext, projectId, projects, onP
   async function remove(version: GeneralImageMethodVersion) {
     if (!projectId || !libraryFence || busy || starting) return;
     const project = projectId;
+    const capability = preparedCapability.current;
+    const supportSet = supportSetCapability.current;
+    const stillCurrent = () => mounted.current && currentProject.current === project;
+    let deleted = false;
     setBusy(true); setMessage(null);
     try {
       const store = await import('@/lib/automation/generalImage/methodLibrary');
+      if (!stillCurrent()) return;
       const result = await store.deleteProjectMethod(project, libraryFence, version.methodId, version.contentDigest);
-      if (currentProject.current !== project) return;
+      if (!stillCurrent()) return;
       if (result.status !== 'deleted' && result.status !== 'missing') { setMessage(COPY.deleteError); return; }
+      deleted = true;
       const key = keyOf(version);
-      setLibrary(previous => previous?.filter(item => keyOf(item) !== key) ?? null);
-      setLibraryEvidence(previous => previous.filter(item => keyOf(item) !== key));
-      onSelectedChange(selected.filter(item => keyOf(item) !== key), libraryFence);
+      const retained = currentSelected.current.filter(item => keyOf(item) !== key);
+      currentSelected.current = retained;
+      // A completed deletion revokes the old fence even if the following read fails.
+      setLibrary(null); setReadOnlyHistory([]); setLibraryEvidence([]); setLibraryLearning([]); setLibraryFence(null);
+      onSelectedChange(retained, null);
       setSaved(previous => new Set([...previous].filter(item => item !== key)));
-    } catch { if (currentProject.current === project) setMessage(COPY.deleteError); }
-    finally { if (currentProject.current === project) setBusy(false); }
+      const refreshed = await (supportSet ? store.listProjectMethods(project, capability, supportSet) : capability ? store.listProjectMethods(project, capability) : store.listProjectMethods(project));
+      if (!stillCurrent() || preparedCapability.current !== capability || supportSetCapability.current !== supportSet) return;
+      if (refreshed.status !== 'ready') { setMessage(COPY.storageError); return; }
+      setLibrary(refreshed.methods); setReadOnlyHistory(refreshed.readOnlyHistory ?? []);
+      setLibraryEvidence(refreshed.evidence ?? []); setLibraryLearning(refreshed.learning ?? []); setLibraryFence(refreshed.fence);
+      const available = new Map(refreshed.methods.map(method => [keyOf(method), method]));
+      const remaining = currentSelected.current.flatMap(method => { const current = available.get(keyOf(method)); return current ? [current] : []; });
+      currentSelected.current = remaining;
+      onSelectedChange(remaining, refreshed.fence);
+    } catch { if (stillCurrent()) setMessage(deleted ? COPY.storageError : COPY.deleteError); }
+    finally { if (stillCurrent()) setBusy(false); }
   }
   return <section aria-label={COPY.open} className="grid gap-2 border-t border-border py-2 text-[12px] leading-5 text-secondary">
     <p>{COPY.introduction}</p>

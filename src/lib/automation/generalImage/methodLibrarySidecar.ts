@@ -34,8 +34,9 @@ function sidecarSignature(value: unknown): string | null {
       const prototype = Object.getPrototypeOf(item);
       if (prototype !== null && prototype !== (array ? Array.prototype : Object.prototype)
         || Object.getOwnPropertySymbols(item).length) throw new Error('Sidecar contains unsupported data.');
-      const keys = Object.getOwnPropertyNames(item).filter(key => !array || key !== 'length').sort();
-      if (keys.length > BUDGET.maxNodes - nodes) throw new Error('Sidecar exceeds structural budget.');
+      const ownKeys = Object.getOwnPropertyNames(item);
+      if (ownKeys.length - (array ? 1 : 0) > BUDGET.maxNodes - nodes) throw new Error('Sidecar exceeds structural budget.');
+      const keys = ownKeys.filter(key => !array || key !== 'length').sort();
       const index = graph.length;
       seen.set(item, index);
       graph.push(null);
