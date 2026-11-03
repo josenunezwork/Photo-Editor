@@ -40,6 +40,8 @@ function live(signal:AbortSignal):void { if (signal.aborted) throw new DOMExcept
 export class GeneralImageCohortBroker {
   private readonly parents = new Map<string,Parent>();
   private readonly children = new Map<string,CohortChild>();
+  // Durable reservations retire task identities without restoring their grants.
+  private readonly reservedTaskIds = new Set<string>();
   private readonly selectionHandles=new WeakSet<CohortSelectionHandle>();
   private readonly selectingHandles=new WeakSet<CohortSelectionHandle>();
   private gate:Promise<void> = Promise.resolve();
@@ -47,9 +49,11 @@ export class GeneralImageCohortBroker {
   get ready():boolean { return this.healthy; }
   private async record(event: Parameters<CohortJournal['record']>[0]):Promise<void> {
     if (!this.healthy) throw new Error('Cohort journal unavailable.');
-    try { await this.journal.record(event); } catch (error) { this.healthy = false; for (const parent of this.parents.values()) parent.blocked = true; throw error; }
+    try { await this.journal.record(event); if (event.kind === 'reserve') this.reservedTaskIds.add(event.taskId); } catch (error) { this.healthy = false; for (const parent of this.parents.values()) parent.blocked = true; throw error; }
   }
-  constructor(private readonly journal:CohortJournal,private readonly capacity=new GeneralImageChildCapacity(),private readonly deferCapacityRelease=false) {}
+  constructor(private readonly journal:CohortJournal,private readonly capacity=new GeneralImageChildCapacity(),private readonly deferCapacityRelease=false) {
+    for (const event of journal.events()) if (event.kind === 'reserve') this.reservedTaskIds.add(event.taskId);
+  }
   private async exclusive<T>(fn:()=>Promise<T>):Promise<T> {
     const before=this.gate; let release!:()=>void; this.gate=new Promise(resolve=>{release=resolve;});
     await before; try { return await fn(); } finally { release(); }
@@ -59,7 +63,7 @@ export class GeneralImageCohortBroker {
     if(p && p.expires<=Date.now()) {p.revoked=true;p.blocked=true;p.selection?.controller.abort();}
     return p && !p.revoked && p.manifestDigest===receipt.manifestDigest && p.admissionId===receipt.admissionId ? p : null;
   }
-  hasTask(taskId:string):boolean { return this.children.has(taskId); }
+  hasTask(taskId:string):boolean { return this.children.has(taskId) || this.reservedTaskIds.has(taskId); }
   child(taskId:string):CohortChild|null { const child=this.children.get(taskId); return child && !child.parent.revoked ? child : null; }
   current(child:CohortChild):boolean { return this.children.get(child.taskId)===child&&!child.parent.revoked&&!child.parent.blocked&&Date.now()<child.parent.expires; }
   async admit(admission:GeneralImageCohortAdmission,status:GeneralImageWorkerStatus,signal:AbortSignal):Promise<GeneralImageCohortReceipt|null> {
@@ -184,7 +188,7 @@ export class GeneralImageCohortBroker {
     if (!item || request.source.width!==item.width || request.source.height!==item.height || await digestGeneralImagePixels(request.source)!==item.sourcePixelDigest) return null;
     live(signal);
     return await this.exclusive(async()=>{
-      live(signal); if (this.parent(request)!==parent || parent.selection && parent.selection.state!=='selected' || parent.blocked || parent.active>=2 || [...this.children.values()].filter(child => !child.terminal).length >= 2 || parent.usedItems.has(item.itemId) || this.children.has(request.taskId) || (!parent.continued && item.itemId!==this.canaryItemId(parent))) return null;
+      live(signal); if (this.parent(request)!==parent || parent.selection && parent.selection.state!=='selected' || parent.blocked || parent.active>=2 || [...this.children.values()].filter(child => !child.terminal).length >= 2 || parent.usedItems.has(item.itemId) || this.hasTask(request.taskId) || (!parent.continued && item.itemId!==this.canaryItemId(parent))) return null;
       const releaseCapacity=this.capacity.acquire(request.taskId);if(!releaseCapacity)return null;
       const child:CohortChild={releaseCapacity,state:'admitted',preparation:null,parent,item,taskId:request.taskId,source:request.source,candidate:null,candidateDigest:null,acceptedDigest:null,executing:false,executed:false,terminal:false,uncertain:false,expertCalls:0,expertFollowupAllowed:false};
       parent.active++; parent.usedItems.add(item.itemId); this.children.set(request.taskId,child);
