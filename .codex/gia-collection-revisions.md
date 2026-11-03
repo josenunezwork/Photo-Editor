@@ -211,7 +211,8 @@ No emitted bundle placement or size measurement follows from that source routing
   rows, quality status and delivery counts stay separate. Frozen editions and old
   outcomes/charges remain unchanged; bounded draft compaction is allowed.
 
-The source bounds remain 500 slots, 32 editions, 502 write receipts, 4 MiB metadata
+The source bounds remain 500 slots, 32 editions, 502 receipts per delivery ledger (separate
+artifact-delivery and frozen-edition-export ledgers), 4 MiB metadata
 per collection and 16 MiB device metadata, with shared 128 MiB pixels/reservations
 and a 12-item/12-megapixel staging window. These are admission/storage bounds, not
 a demonstrated 500-image completion, throughput or memory result. Sequential

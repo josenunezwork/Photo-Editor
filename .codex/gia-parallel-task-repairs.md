@@ -557,3 +557,50 @@ Original-map inspection now shares one admission shape between planner and contr
 Source-cleared `ba13f2369ab1f3c0c9f4d0d0c0722a59ce8a9fa1` fences same-task recovery once worker retirement begins and aligns recovery controls with fresh intake. Retired tasks cannot receive another answer, correction or Keep Going action; uncertain retirement requires pairing again. Opening New Task reviews the current photo, sharing and allowance without starting work. This is source review only, with no browser/runtime or Stop-latency qualification.
 
 The same publication separately records policy-reviewed [collection revision scope](gia-collection-revisions.md), not its feature implementation: exact selected artifact bytes become a fresh task source; reviewed subsets require new normal aggregate admission, immutable complete editions preserve prior editions, and export needs separate verified authority. Old attempts, outcomes, charges and grants are not rewritten or transferred. Individual/subset repair, edition assembly and connected export implementation remain pending.
+
+
+## Planner capacity and retained inspection evidence
+
+Frozen source inputs `08c8ab44584ead01d752a70cf033301b926bf48d`,
+`e722ecb571d5e396977259e78d2cededb097509a` and
+`366d24cf198d2352c104e98721b879ce0227b696` receive independent source
+clearance for the following bounded changes.
+
+`generalImageModelCallCapacity` separates current planner-route capacity from
+critic and expert-critic capacity after deducting that planner ceiling. All counts
+share the existing global/financial allowance; review alternatives are not
+additive and the snapshot reserves nothing. Worker status negotiation admits the
+new field before pairing; incompatible workers require an update rather than
+receiving an unrecognized request shape.
+
+`GeneralImagePlannerEvidence` retains bounded inspection crops and geometry
+records across unchanged task inputs, while `generalImageTaskController` checks
+actual asset identity/currentness around capture and request assembly. Only
+attached records have images in the present request. Duplicate views can reuse
+retained crops; uncovered detail and one focused native-covered view per asset
+remain eligible. Diagnostic crops stay transient. Intent/source/mask/region or
+relevant asset changes invalidate stale evidence; critic evidence remains separate.
+The ordinary inspection limit becomes 16 for new tasks, retains recorded 8-request
+snapshots and defaults missing legacy snapshots to 4. This is no extra model or
+financial allowance.
+
+These are source-level changes only. No tests, build, lint, typecheck/compiler,
+browser, provider execution, measured call reduction or image-quality improvement
+is established. The earlier method18 run remains partial, its first trial remains
+unqualified and parameter correction/repeat remains unproven; this source receipt
+does not retroactively change those outcomes.
+
+
+## Native composition proposal schema alignment
+
+`82a8d1d977079ac83cbcc744ed2c84b09a135465`, integrated in source-cleared
+`10abc1a262c31e4aeff7d43f3810d2f280d3cc29`, changes only model-facing
+`modelContract.ts` (blob `7c14220e75976a8ecd73ceffd896ab388932ed0b`). Its
+composition schema describes the existing `compositionProtocol` bounds: admitted
+region handles, nonblank bounded layer names/text, opaque `#RRGGBB` text color,
+source-pixel positions/font size and bounded scale/rotation. The four masked
+adjustments, source cutout, text-behind-subject and layer-transform variants are
+all retained. No new action, region authority, execution bypass or Keep grant is
+added. Compiler/runtime/browser and image-quality qualification remain deferred.
+Known status-fixture URL/readiness-flag test updates are deferred; no automated
+green result is asserted for this combined source snapshot.

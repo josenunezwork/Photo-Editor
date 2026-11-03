@@ -2026,7 +2026,8 @@ requires frozen membership and a separate folder grant, retains write intents an
 rechecks files plus both metadata records before claiming completion for that
 request. Unknown writes remain reconcilable without automatic overwrite. Review
 scope, full-size availability and file status are independent. Source bounds are
-500 slots, 32 editions and 502 writes, within existing metadata/pixel quotas and the
+500 slots, 32 editions and 502 receipts per delivery ledger (separate artifact
+and frozen-edition-export ledgers), within existing metadata/pixel quotas and the
 shared staging window; complete 500-image execution has not been demonstrated.
 
 The ordinary task host imports collection ownership only during an explicit
@@ -2034,3 +2035,25 @@ handoff, checking current source, collection and mount state before and after th
 await. This preserves source-level lazy residency; emitted bytes remain unmeasured.
 The exact source freeze and deferred compiler/runtime/browser/export/quality
 boundaries are recorded in the [collection revision receipt](../.codex/gia-collection-revisions.md#source-implementation-receipt).
+
+
+### Planner capacity and retained inspection evidence
+
+The planner request also carries negotiated advisory call capacity: current-route
+planning and subsequent critic/expert-critic alternatives use the same global and
+financial allowance. Review alternatives are not additive grants or reservations.
+Status negotiation requires a compatible worker before pairing.
+`GeneralImagePlannerEvidence` retains bounded inspected crops for unchanged live
+input identities, distinguishes geometry-only capture records from attached
+images, and checks currentness around capture and request assembly. Diagnostic
+crops remain transient; critics keep their separate evidence boundary. New
+ordinary admissions allow 16 inspection requests, while recorded 8-request and
+legacy 4-request allowances remain unchanged. The allowance does not add model
+turns or money; runtime, savings and quality effects remain unmeasured.
+
+
+The model-facing native composition schema describes the existing parser's region,
+name, text/color and transform bounds and units. Its seven variants remain four
+masked adjustments, source cutout, text behind subject and isolated-layer transform.
+Schema alignment changes no runtime operation, admitted region or checked Keep
+authority; source clearance does not establish executable or visual qualification.

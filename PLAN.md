@@ -1436,3 +1436,46 @@ export or full 500-image workflow ran for this receipt. Source limits are not
 execution/performance proof, and Keep, delivery and image quality remain separate.
 The research 72-file edition and paid image experiments do not qualify this native
 feature. Publication remains separate from deferred executable qualification.
+
+
+### Planner capacity and retained inspection evidence source followup
+
+Source-cleared inputs `08c8ab44584ead01d752a70cf033301b926bf48d` and
+`e722ecb571d5e396977259e78d2cededb097509a` distinguish current planner-route
+capacity from critic and expert-critic alternatives after the current planner
+ceiling. These are advisory snapshots of one shared financial/global allowance,
+not additive call grants or reserved review slots. Pairing negotiates the capacity
+feature before requests; an incompatible worker requires an update.
+
+Source-cleared `366d24cf198d2352c104e98721b879ce0227b696` retains bounded
+planner crop evidence for unchanged task/intent/source/mask/region and asset
+identities, with currentness checks around capture. Geometry records distinguish
+actually attached images from prior captures; duplicate or already covered views
+can reuse evidence while uncovered detail and one focused covered view per asset
+remain eligible. Diagnostic crops stay transient and critic evidence is separate.
+New ordinary tasks admit 16 inspection requests; saved 8-request snapshots remain
+8 and missing legacy snapshots remain 4. Inspection allowance adds neither model
+turns nor money.
+
+These source changes do not qualify the earlier partial method18 experiment or
+prove a successful parameter repeat. No tests, builds, lint, compiler, browser or
+provider calls ran for this docs/source receipt; runtime, savings, quality and
+Stop behavior remain unmeasured. Collection source integration is recorded
+separately above.
+
+
+### Native composition schema alignment source followup
+
+Source-cleared `82a8d1d977079ac83cbcc744ed2c84b09a135465`, integrated at
+`10abc1a262c31e4aeff7d43f3810d2f280d3cc29`, aligns model-facing native
+composition argument descriptions and bounds with `compositionProtocol`. All
+seven existing variants remain: four masked adjustments, source cutout, text behind
+subject and isolated-layer transform. Region/name bounds, nonblank text, opaque
+hex color, source-pixel positions, font size, scale and rotation are described
+without new actions or broader execution, region or Keep authority.
+
+The exact `modelContract.ts` blob is
+`7c14220e75976a8ecd73ceffd896ab388932ed0b`. Source review is complete; no
+compiler/runtime/browser/provider execution or visual improvement is established.
+Known status-fixture URL and readiness-flag test updates remain deferred; no
+automated-green result is claimed for this combined source snapshot.
