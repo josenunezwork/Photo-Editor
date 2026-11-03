@@ -398,7 +398,7 @@ export function createGeneralImageTaskController(
         && serviceAvailability() === 'available' && isGeneralImageWorkerFeatureReady(status, 'image-variants') && isGeneralImageWorkerFeatureReady(status, 'generative-review') && isGeneralImageWorkerFeatureReady(status, 'quality-evidence')
         && !!worker.imageVariants && !!worker.selectImageVariants && !!worker.finishImageVariants && workingContext() !== null,
       source, mask: maskAsset(input!.assets), candidateSlots: GENERAL_IMAGE_LIMITS.maxCandidates - view.candidates.length,
-      retainedPixels: input!.assets.reduce((sum, asset) => sum + asset.width * asset.height, 0) + view.candidates.reduce((sum, candidate) => sum + candidate.pixels.width * candidate.pixels.height, 0) + diagnostics.snapshot().records.reduce((sum, record) => sum + record.width * record.height, 0),
+      retainedPixels: input!.assets.reduce((sum, asset) => sum + asset.width * asset.height, 0) + view.candidates.reduce((sum, candidate) => sum + candidate.pixels.width * candidate.pixels.height, 0) + diagnostics.snapshot().records.reduce((sum, record) => sum + record.width * record.height, 0) + candidateDiagnostics.snapshot().records.reduce((sum, record) => sum + record.width * record.height * 2, 0),
       remainingImageCalls: GENERAL_IMAGE_LIMITS.maxExperiments - taskImageCalls, imageCeilingMicros: status?.imageService?.maxCostMicrosPerCall ?? 0,
       remainingImageMicros: Math.min(assignmentAllowance - assignmentReserved, input!.maxImageCostMicros - taskImageCeilings), expertReviewCeilingMicros: status?.modelRouting['expert-critic'].maxCostMicrosPerCall ?? 0,
       remainingReviewCalls: GENERAL_IMAGE_LIMITS.maxModelCalls - view.modelCalls - held.heldModelCalls - (plannerCeiling > 0 ? 1 : 0),
