@@ -1,5 +1,6 @@
 import { getWorkingInputAcceptedRasterIdentity, type WorkingInputAcceptedRasterWitness } from './workingInputRegistry';
 import { createHash } from 'node:crypto';
+import { measureMaskCoverage, type MaskCoverageObservation } from './maskCoverageDiagnostics';
 
 import { decodeGeneralImageBytes, decodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { parseGeneralImageRegionOperation } from '@/lib/automation/generalImage/regionProtocol';
@@ -27,6 +28,17 @@ interface StoredRegion {
   readonly alpha: Uint8Array;
   readonly refinementDepth: number;
   readonly refinementRootId: string;
+}
+
+export interface GeneralImageRegionCoverageObservation {
+  readonly regionId: string;
+  readonly taskId: string;
+  readonly intentEpoch: number;
+  readonly sourceAssetId: string;
+  readonly sourceSha256: string;
+  readonly rawMaskSha256: string;
+  readonly permissionRgbaSha256: string | null;
+  readonly measurement: MaskCoverageObservation;
 }
 
 function hash(bytes: Uint8Array): string { return createHash('sha256').update(bytes).digest('hex'); }
@@ -104,6 +116,7 @@ export class GeneralImageTaskRegionRegistry {
   private readonly protectedAlpha: Uint8Array;
   private readonly assets: readonly AssetWitness[];
   private readonly regions = new Map<string, StoredRegion>();
+  private readonly coverageObservations = new WeakMap<StoredRegion, GeneralImageRegionCoverageObservation>();
   private sequence = 0;
   private intentEpoch: number | null = null;
   private alphaBytes = 0;
@@ -201,6 +214,22 @@ export class GeneralImageTaskRegionRegistry {
   }
 
   reference(id: string,input?:WorkingInputAcceptedRasterWitness): GeneralImageRegionReference | null { return this.region(id,input)?.reference ?? null; }
+
+  /** Measurements follow the same live input gate as raw masks; cached observations retain no pixels. */
+  coverageObservation(id: string, input?: WorkingInputAcceptedRasterWitness): GeneralImageRegionCoverageObservation | null {
+    const region = this.region(id, input);
+    if (!region) return null;
+    const cached = this.coverageObservations.get(region);
+    if (cached) return cached;
+    const reference = region.reference;
+    const observation: GeneralImageRegionCoverageObservation = Object.freeze({ regionId: reference.id, taskId: reference.taskId,
+      intentEpoch: reference.intentEpoch, sourceAssetId: reference.sourceAssetId, sourceSha256: reference.sourceSha256,
+      rawMaskSha256: reference.maskSha256, permissionRgbaSha256: this.assets.find(asset => asset.role === 'mask')?.rgbaSha256 ?? null,
+      measurement: measureMaskCoverage({ width: reference.width, height: reference.height,
+        support: { bytes: region.alpha, stride: 1, offset: 0 }, permission: { bytes: this.protectedAlpha, stride: 1, offset: 0 } }) });
+    this.coverageObservations.set(region, observation);
+    return observation;
+  }
 
   canRefine(id: string,input?:WorkingInputAcceptedRasterWitness): boolean {
     const region = this.region(id,input);
