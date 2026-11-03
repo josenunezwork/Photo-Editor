@@ -1,3 +1,4 @@
+import { bindVerifiedMaskCoveragePlanning } from './maskCoveragePlanning';
 import { createOriginalReferenceHost, type OriginalReferenceCall, type OriginalReferenceHost } from './originalReferenceBinding';
 import { GENERAL_IMAGE_ORIGINAL_REFERENCE_SCHEMA, type GeneralImageOriginalReferenceCapability, type GeneralImageOriginalReferenceAdmission } from '@/lib/automation/generalImage/originalReferenceTypes';
 import { parseGeneralImageOriginalReferenceCapability } from '@/lib/automation/generalImage/originalReferenceProtocol';
@@ -1073,6 +1074,16 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
         const referenceEligible=parsed.role==='planner'&&parsed.originalReference!==undefined&&!!currentReference?.ready&&!!referenceCoverage&&referenceCoverage.recipientDigest===currentReference.recipientDigest&&JSON.stringify(referenceCoverage.imageService)===JSON.stringify(currentImageService)&&!child&&!parsed.loadedMethod&&!grant.intermediateAdmission&&!parsed.assets.some(asset=>asset.role==='reference')&&!!grant.regions&&!!grant.working?.canPlanOriginalReference(parsed);
         const referenceProjection:GeneralImageModelRequest={...withoutReference,...(parsed.role==='planner'&&backendRequest.imageServicesAllowed&&parsed.originalReference!==undefined&&currentReference?{originalReference:currentReference,originalReferenceEligible:referenceEligible}:{})};
         copyVerifiedContinuationReview(backendRequest,referenceProjection);backendRequest=referenceProjection;
+        const coverageRegistry = grant.regions;
+        if (backendRequest.role === 'planner' && backendRequest.shareEvidence && coverageRegistry) {
+          const observations = (backendRequest.regions ?? []).slice(0, 6).flatMap(reference => {
+            const live = coverageRegistry.reference(reference.id);
+            if (!live || JSON.stringify(live) !== JSON.stringify(reference)) return [];
+            const observation = coverageRegistry.coverageObservation(reference.id);
+            return observation ? [observation] : [];
+          });
+          bindVerifiedMaskCoveragePlanning(backendRequest, observations, () => beforeDeadline(grant) && liveGrant(parsed.taskId) === grant && grant.intentEpoch === parsed.intentEpoch && !controller.signal.aborted && grant.regions === coverageRegistry && observations.every(observation => coverageRegistry.coverageObservation(observation.regionId) === observation));
+        }
         const pythonTools = !child && parsed.role === 'planner' && ordinaryTaskIds.has(parsed.taskId) ? options.runner.qualifiedPythonTools?.() : null;
         if (pythonTools) bindGeneralImagePythonToolContext(backendRequest, pythonTools, () => beforeDeadline(grant) && grant.intentEpoch === parsed.intentEpoch && liveGrant(parsed.taskId) === grant && !controller.signal.aborted && JSON.stringify(options.runner.qualifiedPythonTools?.()) === JSON.stringify(pythonTools));
         const ceiling = admittedPolicy[parsed.routing.route].maxCostMicrosPerCall;
