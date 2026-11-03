@@ -569,3 +569,87 @@ late outcomes; consumed or uncertain tokens cannot be replayed. Retained pixel
 resources are released at retirement while bounded nonpixel accounting facts
 survive as appropriate to the caller's existing journal. Restart cannot restore
 execution authority from serialized contracts or research receipts.
+
+
+## Optional same-task image variants amendment — 2026-11-03
+
+Accepted for implementation under the owner's instruction to add bounded parallel
+image work. This amendment authorizes the closed same-task variant operation
+before implementation; it does not certify implementation, provider execution,
+visual improvement or best-of-N economics. The earlier ordered-turn rule retains
+one controller turn and one task lease; only the admitted remote image sends
+inside this operation may overlap. [ADR 0090](0090-general-image-compute-worker.md)
+retains the worker boundary and [ADR 0092](0092-general-image-services.md) retains
+recipient, sharing and financial authority.
+
+A separately negotiated optional capability permits one planner proposal for two
+or three differentiated image-edit prompts over the same immutable task ORIGINAL
+and original permission mask, within the existing ordinary task grant. Single
+image-edit remains available and unchanged; tasks are not automatically forked.
+Missing capability or insufficient admission refuses the variant operation without
+silently issuing serial edits or creating child tasks. CURRENT, REPAIR, references,
+methods, cohorts, collections, intermediate artifacts and per-arm regions are
+outside this initial operation. Model text cannot select a different source,
+recipient, mask, allowance, task identity or concurrency policy.
+
+The browser and worker independently require all proposed image-call slots and
+full ceilings, each variant's initial canonical expert-review capacity, one
+restricted selector call/ceiling, candidate slots, aggregate pixel/retained-byte
+and exact projected wire bounds before the
+first send. Reservations are aggregate and atomic against existing task/assignment
+allowances; transfer into actual per-arm calls cannot double count or refund an
+uncertain send. Admission discloses variant count and full image/review/selector bound,
+without promising improvement. Remaining call, financial, deadline, queue, wire,
+pixel and candidate limits are not raised. Review inspections or malformed-response
+handling still consume remaining existing capacity and may leave a result
+unreviewed. A larger source that cannot fit continues through ordinary single edit.
+
+One task FIFO lease freezes source, mask, intent, policy, recipient and deadline.
+Each admitted arm acquires the existing image resource pool independently; the
+outer operation never holds an image slot while waiting for its own arms. Unrelated
+tasks remain schedulable. Per-arm host identities, dispatch state, ceilings,
+outcomes and output proofs stay distinct. No first-arrival or first-failure winner
+is chosen. Failures preserve usable siblings but add neither automatic retries nor
+replacement arms. Only proven not-sent work can release its reservation; sent or
+unknown work retains conservative accounting. Output validation and registration
+are serialized after remote settlement against the exact original binding.
+
+All hard-valid changed variants receive the existing independent canonical expert
+review before a choice barrier. Critics see the full task goal/current requirements
+and their own admitted evidence, without author prompts, programs, sibling
+verdicts or selection rankings. Recording one verdict cannot select, promote
+CURRENT, finish the task or publish while siblings remain unsettled. A failed,
+uncertain, stale or unreviewed result cannot become eligible by comparison.
+
+When at least two variants are hard-valid, current-intent and canonically accepted,
+one restricted planner selector call may choose an issued batch alias or none.
+It receives shuffled individual candidate views, the full task goal/current
+requirements and actual review coverage, without author prompts, submitted order,
+model attribution or costs. Aliases bind exact retained current proofs; neither
+provider text nor ranking can make a failed/unreviewed result eligible. Selection
+is a preference among accepted results, grants no acceptance and makes no
+automatic best-of quality claim. The one selector spends its pre-held call and
+ceiling under the same disclosed model recipient/policy and sharing choices.
+Zero or one eligible result uses no paid selector and releases its unused future
+selector hold; one eligible result can enter the existing guarded selection path.
+No eligible result yields an honest partial/all-failed outcome. Invalid, unknown
+or none choice retains an honest partial outcome, reviewable artifacts and any
+prior valid incumbent, without a hidden paid retry or ordinal fallback. Sent or
+unknown selector charges remain conservatively held.
+
+Existing strict incumbent coverage/progress and accepted-CURRENT promotion rules
+remain mandatory; a same-coverage preference is not proof of progress. Selection
+commits only after final task/source/intent/pixel/proof currentness checks. Explicit
+Keep and native currentness/history checks remain the only publication path.
+
+Stop, expiry, changed source/intent, steering, disposal or service shutdown revoke
+the entire batch, stop queued arms and drain every dispatched arm before releasing
+the task lease/resources. Late results cannot register actionable output, change
+selection or revive review authority. Partial failures and unknown charges remain
+factual outcomes; reload cannot restore the operation from metadata or receipts.
+Generated code remains isolated, credentials stay outside compute containers, and
+there is no new source, sharing, recipient, spending, file/export, native or
+publication authority. Implementation status and deferred source/runtime/browser,
+Stop/drain and inspected-image qualification belong in PLAN.md and its bounded
+implementation spec. Earlier custom parallel-image experiments do not qualify
+this ordinary-task path.

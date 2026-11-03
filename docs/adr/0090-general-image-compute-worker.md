@@ -43,3 +43,16 @@ while generated programs retain the unchanged OCI isolation boundary. Derived
 regions remain separate from admitted original assets and bind exact source bytes,
 intent lifetime, model identity and preservation support. The browser alone stages
 and publishes closed native compositions under the original task's review rules.
+
+
+## Closed same-task image concurrency cross-reference — 2026-11-03
+
+[ADR 0093's optional variant operation](0093-general-image-task-loop.md#optional-same-task-image-variants-amendment--2026-11-03)
+is the narrow exception to ordered same-task remote image sends: one admitted
+ordinary action may run two or three sends inside one existing task FIFO lease,
+using the existing image resource pool and aggregate pre-dispatch reservations.
+Other task turns and local native/isolated compute remain ordered under their
+existing limits. Stop/shutdown must revoke and drain every child operation before
+releasing ownership. No extra task, concurrent generated-code execution, host
+access, network recipient, budget or publication authority is granted. This
+authorizes implementation only; source and executable qualification remain separate.

@@ -106,3 +106,23 @@ existing local-work slot. Pending review holds no scheduler slot and extends no
 deadline. No automatic billed retry, recipient substitution, new assets, filesystem
 or credential authority is introduced. Implementation and visual qualification
 remain separate; the research contract does not certify an ordinary product flow.
+
+
+## Same-task image variants cross-reference — 2026-11-03
+
+The owner-authorized [ADR 0093 variant amendment](0093-general-image-task-loop.md#optional-same-task-image-variants-amendment--2026-11-03)
+permits two or three disclosed sends to the same fixed image recipient over one
+immutable ordinary-task ORIGINAL and original mask. Browser and worker reserve
+the aggregate image ceilings, required first reviews and one restricted selector
+call/ceiling before any send, within
+existing task/assignment money, call and deadline limits. Per-arm uncertain charges
+remain held; no billed retry, replacement arm, new sharing or recipient fallback
+is implied. The amendment grants no additional allowance, pixels or publication
+authority; independent canonical review and explicit Keep remain required.
+
+Two or more canonically accepted, current variants permit one restricted selector
+request to the same admitted model recipient, under existing visual sharing. Its
+shuffled candidate evidence excludes author prompts, submitted order, model/cost
+attribution and has no acceptance authority. Zero or one eligible result releases
+the unused selector hold. Invalid or unknown selection cannot trigger an automatic
+paid retry or widen the grant.
