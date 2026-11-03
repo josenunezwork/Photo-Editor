@@ -944,7 +944,8 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
         const pins=working.reserveVariantOutputs(count);
         if(!pins){send(response,409,{code:'image-variants-unavailable'},origin);return;}
         (grant.variantRequestIds??=new Set()).add(generated.requestId);
-        const batch=new ImageVariantsBatch(generated,working,grant,policy,()=>current()&&grant.working===working,pins);grant.variants=batch;
+        const batchCurrent=()=>!closing&&liveGrant(input.taskId)===grant&&grant.intentEpoch===epoch&&grant.modelPolicy===policyIdentity&&JSON.stringify(grant.imageService)===imageIdentity&&grant.working===working;
+        const batch=new ImageVariantsBatch(generated,working,grant,policy,batchCurrent,pins);grant.variants=batch;
         try {
           const result=await batch.generate({imageEdit:(request,signal)=>options.backend.imageEdit(request,signal),acquireImage:signal=>scheduler.acquireImage(signal),verifyCurrent,signal:controller.signal});
           if(!await verifyCurrent()||!current()||grant.variants!==batch){batch.finish();return;}
