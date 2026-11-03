@@ -9,6 +9,7 @@ import { constants } from 'node:fs';
 import { mkdir, open, readFile, readdir, lstat, unlink, rmdir, type FileHandle } from 'node:fs/promises';
 import { createHash, randomUUID } from 'node:crypto';
 import { dirname, isAbsolute } from 'node:path';
+import { ensureDurableJournalDirectory } from './durableJournalDirectory';
 import { isRecord } from '@/lib/guards';
 
 interface Identity { readonly eventId: string; readonly cohortId: string }
@@ -158,7 +159,7 @@ export async function openCohortJournal(operatorFilePath: string, options: Cohor
   const maxCohorts = options.maxCohorts ?? 1024;
   if (![maxBytes, maxEvents, maxCohorts].every(value => Number.isSafeInteger(value) && value > 0) || maxBytes > 8 * 1024 * 1024 || maxEvents > 20000 || maxCohorts > 1024) throw fault();
   const directory = dirname(operatorFilePath);
-  await mkdir(directory, { recursive: true, mode: 0o700 });
+  await ensureDurableJournalDirectory(directory);
   const directoryStat = await lstat(directory);
   if (!directoryStat.isDirectory() || directoryStat.isSymbolicLink() || (directoryStat.mode & 0o777) !== 0o700 || (process.getuid && directoryStat.uid !== process.getuid())) throw fault();
   const release = await acquireLease(`${operatorFilePath}.lock`);

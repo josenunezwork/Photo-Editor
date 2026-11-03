@@ -6,6 +6,7 @@ import { constants } from 'node:fs';
 import { mkdir, open, readFile, readdir, lstat, unlink, rmdir, type FileHandle } from 'node:fs/promises';
 import { createHash, randomUUID } from 'node:crypto';
 import { dirname, isAbsolute } from 'node:path';
+import { ensureDurableJournalDirectory } from './durableJournalDirectory';
 import { parseGeneralImageModelReceipt } from '@/lib/automation/generalImage/modelRouting';
 import type { GeneralImageModelReceipt } from '@/lib/automation/generalImage/types';
 import { isRecord } from '@/lib/guards';
@@ -215,7 +216,7 @@ export async function openCollectionJournal(operatorFilePath: string, options: C
   const maxBytes = options.maxBytes ?? MAX_BYTES, maxEvents = options.maxEvents ?? MAX_EVENTS, maxCollections = options.maxCollections ?? MAX_COLLECTIONS;
   if (![maxBytes, maxEvents, maxCollections].every(value => Number.isSafeInteger(value) && value > 0) || maxBytes > MAX_BYTES || maxEvents > MAX_EVENTS || maxCollections > MAX_COLLECTIONS) throw fault();
   const directory = dirname(operatorFilePath);
-  await mkdir(directory, { recursive: true, mode: 0o700 });
+  await ensureDurableJournalDirectory(directory);
   const directoryStat = await lstat(directory);
   if (!directoryStat.isDirectory() || directoryStat.isSymbolicLink() || (directoryStat.mode & 0o777) !== 0o700 || process.getuid && directoryStat.uid !== process.getuid()) throw fault();
   const release = await acquireLease(`${operatorFilePath}.lock`);
