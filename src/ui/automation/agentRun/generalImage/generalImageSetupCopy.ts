@@ -62,6 +62,8 @@ export const GENERAL_IMAGE_SETUP_COPY = Object.freeze({
 export const GENERAL_IMAGE_PROGRESS_COPY = Object.freeze({
   progress: 'Task Progress',
   timeLeft: 'Time left',
+  reviewTimeLeft: 'Time left to review or continue',
+  recordedOutcomeTime: 'Task activity has ended. The time limit still applies to keeping a result or continuing work.',
   taskTimeContinues: 'The task time limit continues while held.',
   pace: 'Task Pace',
   paceUntilAcceptedMeaning: 'Pauses after the first accepted candidate.',
