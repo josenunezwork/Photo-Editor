@@ -108,6 +108,13 @@ export function exportPhotoshopPointText(layer: Layer): LayerTextData | null {
   const leading = text.fontSize * text.lineHeight;
   if (![anchorX, baselineY, left, top, right, bottom, leading].every(Number.isFinite)
     || left > right || top > bottom) return null;
+  const sourceRight = layer.offset.x + source.w;
+  const sourceBottom = layer.offset.y + source.h;
+  // Outward rounding plus one pixel reserves an antialias fringe; uncertain
+  // edge-touching ink stays raster instead of revealing clipped glyphs on redraw.
+  if (![sourceRight, sourceBottom].every(Number.isFinite)
+    || Math.floor(left) - 1 < layer.offset.x || Math.floor(top) - 1 < layer.offset.y
+    || Math.ceil(right) + 1 > sourceRight || Math.ceil(bottom) + 1 > sourceBottom) return null;
   const color = Number.parseInt(text.color.slice(1), 16);
   return {
     text: text.content,

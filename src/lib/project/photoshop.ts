@@ -2208,7 +2208,7 @@ function exportSiblings(parentId: string | null, context: ExportContext): PsdLay
         exported.text = editableText;
         addWarning(context.warnings, 'text-layout-approximated-on-export', 'Plain point text is editable in the PSD and retains its raster preview; font substitution or text redraw in another application may change its layout.', 'lossy', layer);
       } else {
-        addWarning(context.warnings, 'text-rasterized-on-export', 'This text uses unsupported typography, layout, or transforms and is exported only through its raster source; editable PSD text metadata is omitted.', 'lossy', layer);
+        addWarning(context.warnings, 'text-rasterized-on-export', 'This text uses unsupported typography, layout, or transforms, or its ink is clipped or too close to its source edge; only its raster source is exported and editable PSD text metadata is omitted.', 'lossy', layer);
       }
     }
 
