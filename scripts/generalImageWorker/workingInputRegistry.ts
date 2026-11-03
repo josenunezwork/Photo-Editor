@@ -44,6 +44,11 @@ export interface WorkingInputOutputRegistration { readonly kind: 'python' | 'ima
 export interface WorkingInputPythonReferenceToken { readonly pythonReferenceId: string }
 export interface PreparedWorkingInputPythonReference { readonly asset: GeneralImageAsset; readonly token: WorkingInputPythonReferenceToken }
 export interface WorkingInputExecutionToken { readonly executionId: string }
+/** Only consumed image inputs can issue a live per-call reference witness. */
+export interface WorkingImageExecutionWitness { readonly executionWitnessId:string }
+export interface WorkingImageExecutionIdentity { readonly sourceSha256:string; readonly protectionMaskSha256:string|null; readonly serviceContextDigest:string; readonly taskId:string; readonly intentEpoch:number; readonly outputId:string; readonly scopeDigest:string; readonly targetPixelDigest:string; readonly effectiveMaskSha256:string|null; readonly selectionRevision:number; readonly reviewId:string; readonly purpose:'accepted-current'|'reviewed-repair' }
+const imageExecutionWitnesses=new WeakMap<WorkingImageExecutionWitness,{identity:WorkingImageExecutionIdentity;current:()=>boolean}>();
+export function getWorkingImageExecutionIdentity(witness:WorkingImageExecutionWitness):WorkingImageExecutionIdentity|null {const record=imageExecutionWitnesses.get(witness);return record?.current()?record.identity:null;}
 export interface WorkingInputOutputLineage { readonly parentOutputId: string | null; readonly acceptedReviewId: string | null; readonly selectionRevision: number | null; readonly inputPixelDigest: string; readonly pythonReferenceOutputId?: string; readonly pythonReferencePixelDigest?: string; readonly integrationOutputId?: string; readonly integrationPixelDigest?: string; readonly purpose?: 'reviewed-repair' | 'reviewed-local-integration' | 'accepted-current-region'; readonly origin?: GeneralImageCompositeOutputBinding; readonly requiresExpertReview?: boolean; readonly regionId?: string; readonly reviseReviewId?: string; readonly reviewSequence?: number; readonly effectiveMaskSha256?: string | null }
 export interface ConsumedWorkingInput { readonly pixels: GeneralImagePixels; readonly token: WorkingInputExecutionToken }
 export interface WorkingInputReviewSettlement { readonly workingAcceptedReview: GeneralImageWorkingAcceptedReview | null; readonly workingRepairReview: GeneralImageRepairReviewReceipt | null }
@@ -591,6 +596,25 @@ export class WorkingInputRegistry {
       this.#nativeBases.delete(request.attestationId);
       return Object.freeze({ ...request, consumed: true });
     } catch { return null; }
+  }
+
+  canPlanOriginalReference(request:GeneralImageModelRequest):boolean {
+    const scope=this.#scope;
+    if(!scope||request.taskId!==scope.taskId||request.intentEpoch!==scope.intentEpoch||!this.#imageService||!this.#live(scope.intentEpoch))return false;
+    const eligible=(output:GeneralImageWorkingOutputProof)=>output.scopeDigest===this.#scopeDigest&&this.#output(output.outputId)===output&&(!output.origin||!!this.#origin(output));
+    const current=request.workingInput?.ready&&[...this.#accepted.values()].some(entry=>eligible(entry.output));
+    const repair=request.repairInput&&[...this.#repairReviews.values()].some(entry=>eligible(entry.output)&&this.#currentRepair(entry.review)&&entry.review.summary===request.repairInput!.summary&&same(entry.review.issues,request.repairInput!.issues));
+    return !!current||!!repair;
+  }
+
+  referenceImageExecution(token:WorkingInputExecutionToken):WorkingImageExecutionWitness|null {
+    const execution=this.#executions.get(token),scope=this.#scope,generation=this.#generation;
+    if(!execution||!scope||!execution.outputId||(execution.purpose!=='accepted-current'&&execution.purpose!=='reviewed-repair')||execution.scopeDigest!==this.#scopeDigest||!this.#live(scope.intentEpoch,generation))return null;
+    const output=this.#output(execution.outputId);
+    const current=()=>this.#live(scope.intentEpoch,generation)&&this.#scope===scope&&this.#executions.get(token)===execution&&!!output&&this.#output(output.outputId)===output&&(!output.origin||!!this.#origin(output));
+    if(!output||!current()||output.candidatePixelDigest!==execution.digest)return null;
+    const witness=Object.freeze({executionWitnessId:unique('image_execution')});
+    imageExecutionWitnesses.set(witness,{identity:Object.freeze({sourceSha256:scope.sourceSha256,protectionMaskSha256:scope.protectionMaskSha256,serviceContextDigest:scope.serviceContextDigest,taskId:scope.taskId,intentEpoch:scope.intentEpoch,outputId:output.outputId,scopeDigest:execution.scopeDigest,targetPixelDigest:execution.digest,effectiveMaskSha256:execution.purpose==='reviewed-repair'?execution.effectiveMaskSha256:scope.protectionMaskSha256,selectionRevision:execution.selectionRevision,reviewId:execution.purpose==='reviewed-repair'?execution.reviseReviewId:execution.acceptedReviewId,purpose:execution.purpose}),current});return witness;
   }
 
   discardInput(token: WorkingInputExecutionToken): void { this.#executions.delete(token); }
