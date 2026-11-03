@@ -1,5 +1,5 @@
-import { matchesGeneralImageMethodRegionPreparationCapability, parseGeneralImageMethodRegionPreparationCapability, matchesGeneralImageMethodPreparedReferenceCapability, parseGeneralImageMethodPreparedReferenceCapability } from './methodRegionPreparationProtocol';
-import { matchesGeneralImageMethodSupportSetCapability, parseGeneralImageMethodSupportSetCapability } from './methodSupportSetPreparationProtocol';
+import { parseGeneralImageMethodRegionPreparationCapability, parseGeneralImageMethodPreparedReferenceCapability } from './methodRegionPreparationProtocol';
+import { parseGeneralImageMethodSupportSetCapability } from './methodSupportSetPreparationProtocol';
 import type { GeneralImageMethodRetrievalContext } from './methodRetrieval';
 import type { GeneralImageMethodVersion } from './methodTypes';
 
@@ -13,7 +13,7 @@ export interface GeneralImageMethodCompatibilityCheck {
 }
 const check = (state: GeneralImageMethodCompatibilityState, reason: GeneralImageMethodCompatibilityReason): GeneralImageMethodCompatibilityCheck => ({ state, reason });
 
-/** Structural diagnostics are the automatic retrieval gate; unknown inputs never exclude a method. */
+/** Structural readiness is not source-bound proof. V4/V5 require their separately advertised capability. */
 export function inspectGeneralImageMethodCompatibility(method: GeneralImageMethodVersion, context?: GeneralImageMethodRetrievalContext): Readonly<{
   state: GeneralImageMethodCompatibilityState;
   checks: readonly GeneralImageMethodCompatibilityCheck[];
@@ -33,12 +33,12 @@ export function inspectGeneralImageMethodCompatibility(method: GeneralImageMetho
     const model = definition.regionPreparation.model;
     const entry = capability?.models.find(item => item.modelId === model.modelId);
     target = advertised === undefined ? check(preparedReference || supportSet ? 'unavailable' : 'unknown', 'preparation-unknown')
-      : (supportSet ? matchesGeneralImageMethodSupportSetCapability(definition, advertised) : preparedReference ? matchesGeneralImageMethodPreparedReferenceCapability(definition, advertised) : matchesGeneralImageMethodRegionPreparationCapability(definition, advertised)) ? check('available', 'preparation-ready')
-        : !capability ? check('unavailable', 'preparation-invalid')
-          : !capability.ready ? check('unavailable', 'preparation-not-ready')
-            : !entry ? check('unavailable', 'preparation-model-missing')
-              : entry.checkpointSha256 !== model.checkpointSha256 ? check('unavailable', 'preparation-checkpoint-mismatch')
-                : check('unavailable', 'preparation-revision-mismatch');
+      : !capability ? check('unavailable', 'preparation-invalid')
+        : !capability.ready ? check('unavailable', 'preparation-not-ready')
+          : !entry ? check('unavailable', 'preparation-model-missing')
+            : entry.checkpointSha256 !== model.checkpointSha256 ? check('unavailable', 'preparation-checkpoint-mismatch')
+              : entry.executionRevision !== model.executionRevision ? check('unavailable', 'preparation-revision-mismatch')
+                : check('available', 'preparation-ready');
   } else {
     const needsRegion = definition.artifact.kind === 'composition' || (definition.artifact.kind === 'image-service' && definition.artifact.target === 'region-required');
     target = !needsRegion ? check('available', 'region-not-required')
