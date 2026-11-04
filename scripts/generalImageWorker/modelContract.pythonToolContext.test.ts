@@ -56,7 +56,10 @@ describe('qualified Python helper model discovery', () => {
     const toolkit = qualifiedGeneralImagePythonTools({ imageId: tools.imageId, revision: GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION });
     const catalog = describeGeneralImagePythonTools(toolkit) as unknown as Record<string, Record<string, unknown>>;
     expect(catalog.defringeSubjectEdges).toMatchObject({ revision: GENERAL_IMAGE_DEFRINGE_HELPER_REVISION });
-    expect(String(catalog.defringeSubjectEdges!.call)).toMatch(/^defringe_subject_edges\(image_rgba, subject_mask, \*/);
+    expect(String(catalog.defringeSubjectEdges!.call)).toMatch(/^defringe_subject_edges\(image_rgba, subject_mask, \*, band_px="auto"/);
+    expect(String(catalog.defringeSubjectEdges!.example)).toContain('"measurements": r["measurements"]');
+    expect(String(catalog.defringeSubjectEdges!.returns)).toMatch(/residualSegments.*bbox \[x0, y0, x1, y1\] in source pixels/s);
+    expect(String(catalog.defringeSubjectEdges!.tuning)).toMatch(/Keep band_px="auto"/);
     expect(String(catalog.defringeSubjectEdges!.example)).toContain('defringe_subject_edges(src, images["mask"][..., 3] > 0');
     expect(String(catalog.defringeSubjectEdges!.useWhen)).toMatch(/matte-edge.*Prefer it over a generative image edit/s);
     expect((describeGeneralImagePythonToolOverview(toolkit) as unknown as Record<string, Record<string, unknown>>).defringeSubjectEdges).toMatchObject({ call: catalog.defringeSubjectEdges!.call, useWhen: catalog.defringeSubjectEdges!.useWhen });
@@ -66,6 +69,8 @@ describe('qualified Python helper model discovery', () => {
     bindGeneralImagePythonToolContext(matte, toolkit, () => true);
     const steered = prepareGeneralImageModelContract(matte);
     expect(steered.instructions).toContain('Prefer pythonTools.defringeSubjectEdges in one ordinary experiment over a generative image edit');
+    expect(steered.instructions).toContain('keep the default band_px="auto"');
+    expect(steered.instructions).toContain('residualSegments (source-pixel bboxes worst first)');
     expect(JSON.parse(steered.metadata).pythonTools.defringeSubjectEdges.revision).toBe(GENERAL_IMAGE_DEFRINGE_HELPER_REVISION);
 
     const unrelated = { ...request(), feedback: 'req=req-1 box=[0,0,1,1] lighting origin=introduced defect minor/high native-paired suggested=local-compositing' };

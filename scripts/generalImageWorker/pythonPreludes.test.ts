@@ -20,9 +20,11 @@ describe('host-shipped Python helper preludes', () => {
     const source = inflateSync(Buffer.from(packed!, 'base64')).toString('utf8');
     expect(source).toBe(generalImageDefringeHelperSource());
     expect(source).toContain(`DEFRINGE_REVISION = "${GENERAL_IMAGE_DEFRINGE_HELPER_REVISION}"`);
-    expect(source).toContain('def defringe_subject_edges(image_rgba, subject_mask, *,');
+    expect(source).toContain('def defringe_subject_edges(image_rgba, subject_mask, *, band_px="auto",');
     expect(source).toContain('matte_foreground(');
-    expect(prelude!.length).toBeLessThan(8192);
+    expect(source).toContain('"residualSegments"');
+    // The prelude leaves well over half of the worker's program limit to the caller.
+    expect(prelude!.length).toBeLessThan(12_288);
   });
 
   it('refuses rather than truncating when the prelude would exceed the worker limit', () => {
