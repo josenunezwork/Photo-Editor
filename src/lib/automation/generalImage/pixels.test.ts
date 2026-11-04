@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { decodeRgba8Png } from '@/lib/image/pngDecoder';
 import { countGeneralImageChangedPixels, createGeneralImageOverlayPreview, createGeneralImagePreview, createGeneralImagePreviewCrop, decodeGeneralImageBytes, decodeGeneralImagePixels, deriveGeneralImageChangeOverlay, deriveGeneralImageOverlay, deriveGeneralImageProtectedOverlay, encodeGeneralImagePixels, formatGeneralImageVerifiedFactsFeedback, measureGeneralImageCandidate, measureGeneralImageVerifiedFacts } from './pixels';
 
@@ -15,6 +15,20 @@ describe('general image pixels', () => {
     expect(decodeGeneralImageBytes('/x==', 1)).toBeNull();
     expect(decodeGeneralImageBytes('/w==', 2)).toBeNull();
     expect(decodeGeneralImageBytes('/w==', 4_194_305 * 4)).toBeNull();
+  });
+  describe.each([['native', false], ['fallback', true]] as const)('%s base64 decoding', (_, fallback) => {
+    const native = Object.getOwnPropertyDescriptor(Uint8Array, 'fromBase64'); const toBase64 = Object.getOwnPropertyDescriptor(Uint8Array.prototype, 'toBase64');
+    afterEach(() => { if (native) Object.defineProperty(Uint8Array, 'fromBase64', native); if (toBase64) Object.defineProperty(Uint8Array.prototype, 'toBase64', toBase64); });
+    const force = () => { if (fallback) { Object.defineProperty(Uint8Array, 'fromBase64', { value: undefined, configurable: true }); Object.defineProperty(Uint8Array.prototype, 'toBase64', { value: undefined, configurable: true }); } };
+    it('accepts only canonical, padded wire bytes of the exact length', () => {
+      force();
+      if (!fallback) expect(typeof (Uint8Array as unknown as { fromBase64?: unknown }).fromBase64).toBe('function');
+      const bytes = Uint8Array.from({ length: 1000 }, (_value, index) => (index * 37) & 255);
+      expect(decodeGeneralImageBytes(encodeGeneralImagePixels(250, 1, bytes)!.rgbaBase64, 1000)).toEqual(bytes);
+      expect(decodeGeneralImageBytes('/w==', 1)).toEqual(new Uint8Array([255]));
+      for (const [value, length] of [['/x==', 1], ['QR==', 1], ['/w9=', 2], ['/w8B', 2], ['/w=', 1], ['/w', 1], ['/w= ', 1], [' /w=', 1], ['AAA=', 3], ['/w==', 2], ['/w8B', 3 * 2 ** 21]] as const) expect(decodeGeneralImageBytes(value, length)).toBeNull();
+      expect(decodeGeneralImageBytes('/w8=', 2)).toEqual(new Uint8Array([255, 15]));
+    });
   });
   it('measures protected RGB including fully transparent source pixels', () => {
     const source = encodeGeneralImagePixels(2, 1, new Uint8Array([30, 40, 50, 0, 60, 70, 80, 255]))!;

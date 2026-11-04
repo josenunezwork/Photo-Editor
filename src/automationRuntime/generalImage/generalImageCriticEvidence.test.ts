@@ -85,6 +85,13 @@ describe('prior critique findings and bounded close-ups', () => {
     const prior = [{ x: 0, y: 0, width: 128, height: 128 }]; const generic = [{ x: 10, y: 10, width: 20, height: 20 }, { x: 300, y: 300, width: 50, height: 50 }, { x: 600, y: 600, width: 50, height: 50 }];
     expect(generalImageAutoEvidenceRects(prior, generic, 2)).toEqual([prior[0], generic[1]]); expect(generalImageAutoEvidenceRects([], generic, 1)).toEqual([generic[0]]);
   });
+  it('fills remaining automatic slots with change clusters only after prior and generic rects', () => {
+    const prior = [{ x: 0, y: 0, width: 128, height: 128 }]; const generic = [{ x: 300, y: 300, width: 128, height: 128 }];
+    const changes = [{ x: 20, y: 20, width: 40, height: 40 }, { x: 600, y: 0, width: 128, height: 128 }, { x: 600, y: 400, width: 128, height: 128 }];
+    expect(generalImageAutoEvidenceRects(prior, generic, 2, changes)).toEqual([prior[0], generic[0]]);
+    expect(generalImageAutoEvidenceRects(prior, generic, 3, changes)).toEqual([prior[0], generic[0], changes[1]]);
+    expect(generalImageAutoEvidenceRects([], [], 2, changes)).toEqual(changes.slice(0, 2));
+  });
   it('treats a zoom wholly inside a retained crop of the same asset as redundant, but not one that extends past it', () => {
     const state = new GeneralImageCriticEvidence(); state.retain(big, [wide('source', 90, 635, 240, 200), wide('candidate-1', 90, 635, 240, 200)]);
     expect(state.inspection(big, inspect(['source', 130, 665, 160, 145], ['candidate-1', 130, 665, 160, 145]), request)).toBe('redundant');
