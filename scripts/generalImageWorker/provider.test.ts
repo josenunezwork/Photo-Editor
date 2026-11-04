@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { Buffer } from 'node:buffer';
 
 import { describe, expect, it, vi } from 'vitest';
@@ -12,7 +13,7 @@ import { GENERAL_IMAGE_IMAGE_VARIANTS_SCHEMA } from '@/lib/automation/generalIma
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest, type GeneralImageServiceRequest } from '@/lib/automation/generalImage/types';
 
 import { digestImageVariantSelectionRequest } from './imageVariantSelectionModelContract';
-import { createGeneralImageProviderBackend } from './provider';
+import { createGeneralImageProviderBackend, generalImagePromptCacheField, generalImagePromptCacheKey, GENERAL_IMAGE_PROMPT_CACHE_KEY_ENABLED } from './provider';
 import { createRoutingPolicy } from './providerRouting';
 import { prepareGeneralImageModelContract } from './modelContract';
 const policy = createRoutingPolicy('gpt-6-luna', 'gpt-6.1-sol');
@@ -781,5 +782,26 @@ describe('closed representative selection', () => {
     const controller = new AbortController(); controller.abort();
     await expect(backend.selectRepresentative!(selectionRequest(), controller.signal)).rejects.toThrow();
     expect(fetcher).not.toHaveBeenCalled();
+  });
+});
+
+describe('prompt cache key', () => {
+  it('names one key per task, role and route and stays off the wire until a runner probe enables it', async () => {
+    const key = generalImagePromptCacheKey('critic', 'expert-critic', 'task-1');
+    expect(key).toBe(`gi-critic-expert-critic-${createHash('sha256').update('task-1').digest('hex').slice(0, 16)}`);
+    expect(generalImagePromptCacheKey('critic', 'expert-critic', 'task-2')).not.toBe(key);
+    expect(generalImagePromptCacheField('critic', 'expert-critic', 'task-1', true)).toEqual({ prompt_cache_key: key });
+    expect(GENERAL_IMAGE_PROMPT_CACHE_KEY_ENABLED).toBe(false);
+    const bodies: string[] = [];
+    const fetcher = vi.fn<typeof fetch>(async () => proposalResponse({ kind: 'finish', outcome: 'partial', summary: 'Done.', unmet: [] }));
+    const backend = createGeneralImageProviderBackend({ environment: { OPENAI_API_KEY: 'test-key' }, workerId: 'worker-1', model: 'gpt-6-luna', imageService: null, fetcher: async (url, init) => {
+      if (String(url).endsWith('/v1/models')) return new Response(JSON.stringify({ data: [{ id: 'gpt-6-luna' }, { id: 'gpt-6.1-terra' }, { id: 'gpt-6.1-sol' }] }));
+      bodies.push(String(init?.body));
+      if (String(url).endsWith('/input_tokens')) return new Response(JSON.stringify({ input_tokens: 100 }));
+      return fetcher(url, init);
+    } });
+    await backend.propose(request, signal);
+    expect(bodies).toHaveLength(2);
+    for (const body of bodies) expect(JSON.parse(body)).not.toHaveProperty('prompt_cache_key');
   });
 });
