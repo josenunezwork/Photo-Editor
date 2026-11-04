@@ -2599,6 +2599,7 @@ export function createGeneralImageTaskController(
       if (taskRetired()) return;
       if (view.imageVariantsPending || disposed || modelReceiptInvalid || running || input === null || !['ready', 'partial', 'unsupported', 'needs-input'].includes(view.phase) || correction.trim().length === 0 || correction.length > GENERAL_IMAGE_LIMITS.maxGoalCharacters) return;
       if (now() >= deadline) { stopForDeadline(view.taskId!); return; }
+      if (view.modelCalls >= GENERAL_IMAGE_LIMITS.maxModelCalls) return;
       const current = captureCriteria();
       if (!current) return;
       criteriaReconciliation.arm(current, correction.trim());
@@ -2611,9 +2612,21 @@ export function createGeneralImageTaskController(
       const direction = text.trim();
       if (disposed || modelReceiptInvalid || direction.length === 0 || direction.length > GENERAL_IMAGE_LIMITS.maxGoalCharacters || input === null) return 'refused';
       const batch = variantBatch.state, idle = ['ready', 'partial', 'unsupported', 'needs-input'].includes(view.phase) && !running;
-      if (batch !== null && (variantBatch.active || variantRevoke !== null || idle && view.imageVariantsPending)) return revokeVariants(batch, direction, next => this.correct(next));
-      if (idle) { if (view.imageVariantsPending) return 'refused'; void this.correct(direction); return 'started'; }
-      if (!running && view.phase !== 'held') return 'refused';
+      const revoking = batch !== null && (variantBatch.active || variantRevoke !== null || idle && view.imageVariantsPending);
+      if (idle && !revoking) {
+        if (view.imageVariantsPending) return 'refused';
+        // Only a synchronously admitted correction advances intent; correct() owns its own expiry and budget refusals.
+        const revision = view.intentRevision;
+        void this.correct(direction);
+        return view.intentRevision === revision ? 'refused' : 'started';
+      }
+      if (!revoking && !running && view.phase !== 'held') return 'refused';
+      // Late, exhausted or stale directions are refused before any queue or revocation side effect; they never abort, retire or clear pending work.
+      if (now() >= deadline || idle && view.modelCalls >= GENERAL_IMAGE_LIMITS.maxModelCalls) return 'refused';
+      if (revoking && batch !== null) {
+        if (batch.identity.taskId !== view.taskId || batch.identity.intentEpoch !== view.intentRevision) return 'refused';
+        return revokeVariants(batch, direction, next => this.correct(next));
+      }
       const outcome = pendingDirection === null ? 'queued' : 'replaced';
       queueDirection(direction);
       return outcome;

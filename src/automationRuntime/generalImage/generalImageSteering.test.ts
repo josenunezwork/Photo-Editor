@@ -344,6 +344,73 @@ describe('general image steering runtime', () => {
     await started;
     expect(controller.getSnapshot()).toMatchObject({ phase: 'partial', modelCalls: GENERAL_IMAGE_LIMITS.maxModelCalls, pendingDirection: { text: 'Preserve the original background.' } });
     expect(worker.propose).toHaveBeenCalledTimes(GENERAL_IMAGE_LIMITS.maxModelCalls);
+    const before = controller.getSnapshot();
+    expect(controller.steer('Keep the subject sharp.')).toBe('refused');
+    await controller.correct('Keep the subject sharp.');
+    expect(controller.getSnapshot()).toMatchObject({ phase: 'partial', intentRevision: before.intentRevision, pendingDirection: before.pendingDirection, modelCalls: GENERAL_IMAGE_LIMITS.maxModelCalls });
+    expect(worker.propose).toHaveBeenCalledTimes(GENERAL_IMAGE_LIMITS.maxModelCalls);
+    expect(worker.status).toHaveBeenCalledTimes(1);
+  });
+
+  it('expires a late result-phase direction through correction admission instead of reporting started', async () => {
+    let clock = 0;
+    const { controller, worker, source } = fixture({ now: () => clock });
+    vi.mocked(worker.propose).mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'finish', outcome: 'partial', summary: 'Ready.', unmet: [] }));
+    await controller.start(input(source));
+    const before = controller.getSnapshot();
+    clock = GENERAL_IMAGE_LIMITS.taskTimeoutMs;
+    expect(controller.steer('Late result direction.')).toBe('refused');
+    expect(controller.getSnapshot()).toMatchObject({ phase: 'expired', pendingDirection: null, intentRevision: before.intentRevision });
+    expect(worker.propose).toHaveBeenCalledTimes(1);
+    expect(worker.status).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses late active and held directions without queueing, cancelling or clearing the pending one', async () => {
+    vi.useFakeTimers();
+    try {
+      let clock = 0;
+      const active = fixture({ now: () => clock });
+      const proposal = deferred<GeneralImageProposal>();
+      vi.mocked(active.worker.propose).mockImplementationOnce(generalImageTestImplementation(() => proposal.promise));
+      const activeStart = active.controller.start(input(active.source));
+      await vi.waitFor(() => expect(active.worker.propose).toHaveBeenCalledTimes(1));
+      expect(active.controller.steer('Keep the subject sharp.')).toBe('queued');
+      clock = GENERAL_IMAGE_LIMITS.taskTimeoutMs - 1;
+      expect(active.controller.steer('Keep the subject sharper.')).toBe('replaced');
+      const activeBefore = active.controller.getSnapshot();
+      clock = GENERAL_IMAGE_LIMITS.taskTimeoutMs;
+      expect(active.controller.steer('Late active direction.')).toBe('refused');
+      expect(active.controller.getSnapshot()).toMatchObject({ phase: activeBefore.phase, pendingDirection: activeBefore.pendingDirection, intentRevision: activeBefore.intentRevision, modelCalls: activeBefore.modelCalls });
+      expect(active.worker.cancel).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(GENERAL_IMAGE_LIMITS.taskTimeoutMs);
+      expect(active.controller.getSnapshot().phase).toBe('expired');
+      proposal.resolve({ kind: 'finish', outcome: 'partial', summary: 'Late.', unmet: [] });
+      await activeStart;
+      expect(active.controller.getSnapshot()).toMatchObject({ phase: 'expired', intentRevision: activeBefore.intentRevision });
+      expect(active.worker.propose).toHaveBeenCalledTimes(1);
+
+      clock = 0;
+      const held = fixture({ now: () => clock });
+      const heldStatus = deferred<Awaited<ReturnType<GeneralImageWorkerPort['status']>>>();
+      vi.mocked(held.worker.status).mockImplementationOnce(() => heldStatus.promise);
+      const heldStart = held.controller.start(input(held.source));
+      await vi.waitFor(() => expect(held.worker.status).toHaveBeenCalledTimes(1));
+      expect(held.controller.hold()).toBe(true);
+      heldStatus.resolve({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'openai', model: 'test-model', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: null });
+      await vi.waitFor(() => expect(held.controller.getSnapshot().phase).toBe('held'));
+      expect(held.controller.steer('Keep the subject sharp.')).toBe('queued');
+      const heldBefore = held.controller.getSnapshot();
+      clock = GENERAL_IMAGE_LIMITS.taskTimeoutMs;
+      expect(held.controller.steer('Late held direction.')).toBe('refused');
+      expect(held.controller.getSnapshot()).toMatchObject({ phase: 'held', pendingDirection: heldBefore.pendingDirection, intentRevision: heldBefore.intentRevision, modelCalls: heldBefore.modelCalls });
+      expect(held.worker.cancel).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(GENERAL_IMAGE_LIMITS.taskTimeoutMs);
+      await heldStart;
+      expect(held.controller.getSnapshot()).toMatchObject({ phase: 'expired', intentRevision: heldBefore.intentRevision });
+      expect(held.worker.propose).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('resets direction delivery state across a new assignment and carries only the new continuation direction once', async () => {
