@@ -88,6 +88,17 @@ describe('isolated Docker lifecycle', () => {
     const fake = fakeDocker({ startOutput: JSON.stringify(refusal), startCode: 1 }); const runner = new GeneralImageDockerRunner({ spawn: fake.spawn });
     await expect(runner.experiment(input, new AbortController().signal)).resolves.toEqual(refusal);
   });
+  it('ships the defringe helper only to programs that call it and maps refusal lines back', async () => {
+    const program = 'def edit(images, context):\n    return defringe_subject_edges(images["source"], images["source"][..., 3] > 0)';
+    const refusal = { kind: 'refused', diagnostic: { stage: 'execute', code: 'program-error', exceptionClass: 'ValueError', programLine: 3 } };
+    const fake = fakeDocker({ startOutput: JSON.stringify(refusal), startCode: 1 }); const runner = new GeneralImageDockerRunner({ spawn: fake.spawn });
+    await expect(runner.experiment({ ...input, program }, new AbortController().signal)).resolves.toEqual({ kind: 'refused', diagnostic: { ...refusal.diagnostic, programLine: 2 } });
+    const sent = JSON.parse(fake.inputs.join('')) as { program: string };
+    expect(sent.program.endsWith(`\n${program}`)).toBe(true);
+    expect(sent.program.split('\n')[0]).toContain("'<defringe_subject_edges>'");
+    const plain = fakeDocker(); await new GeneralImageDockerRunner({ spawn: plain.spawn }).experiment(input, new AbortController().signal);
+    expect((JSON.parse(plain.inputs.join('')) as { program: string }).program).toBe(input.program);
+  });
   it('refuses candidate and observation payloads from nonzero worker exits', async () => {
     const candidate = { kind: 'candidate', pixels: { width: 1, height: 1, rgbaBase64: 'AAAAAA==' }, report: { summary: 'candidate', measurements: {} } };
     const candidateFake = fakeDocker({ startOutput: JSON.stringify(candidate), startCode: 137 });

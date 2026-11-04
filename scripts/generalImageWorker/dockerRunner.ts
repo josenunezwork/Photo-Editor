@@ -1,5 +1,6 @@
 import { qualifiedGeneralImagePythonTools, parseGeneralImagePythonToolQualification, type GeneralImagePythonToolQualification, type GeneralImageQualifiedPythonTools } from './pythonToolContext';
 import { methodContext, validMethodExecution } from './methodExecution';
+import { prepareGeneralImageProgram, programLineWithoutPrelude } from './pythonPreludes';
 import { randomBytes } from 'node:crypto';
 import { spawn as nodeSpawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { stat } from 'node:fs/promises';
@@ -92,6 +93,8 @@ export class GeneralImageDockerRunner {
     try {
       if (!(await this.available())) return { kind: 'refused', diagnostic: { stage: 'runtime', code: 'runtime-unavailable', exceptionClass: null, programLine: null } };
       const unavailable = active(); if (unavailable) return unavailable;
+      const prepared = prepareGeneralImageProgram(request.program);
+      if (!prepared) return { kind: 'refused', diagnostic: { stage: 'compile', code: 'resource-limit', exceptionClass: null, programLine: null } };
       const image = this.resolvedImage!;
       job.created = true;
       let created: CommandResult;
@@ -105,7 +108,7 @@ export class GeneralImageDockerRunner {
       let result: CommandResult;
       try {
         result = await this.command(['start', '--attach', '--interactive', job.containerId], {
-          input: JSON.stringify({ program: request.program, assets: request.assets, ...(request.method ? { methodContext: methodContext(request) } : {}) }),
+          input: JSON.stringify({ program: prepared.program, assets: request.assets, ...(request.method ? { methodContext: methodContext(request) } : {}) }),
           timeout: GENERAL_IMAGE_LIMITS.experimentTimeoutMs,
           maximum: GENERAL_IMAGE_DOCKER_LIMITS.outputBytes,
           allowFailure: true,
@@ -117,7 +120,7 @@ export class GeneralImageDockerRunner {
       const finishedCancelled = active(); if (finishedCancelled) return finishedCancelled;
       let parsed: GeneralImageExperimentOutcome | null = null;
       try { parsed = parseGeneralImageExperimentOutcome(JSON.parse(result.stdout) as unknown); } catch { /* A nonzero worker can still emit a valid closed refusal. */ }
-      if (parsed?.kind === 'refused') return parsed;
+      if (parsed?.kind === 'refused') return prepared.lineOffset === 0 ? parsed : { ...parsed, diagnostic: { ...parsed.diagnostic, programLine: programLineWithoutPrelude(parsed.diagnostic.programLine, prepared.lineOffset) } };
       if (result.code !== 0) return { kind: 'refused', diagnostic: { stage: 'runtime', code: result.code === 137 ? 'resource-limit' : 'runtime-unavailable', exceptionClass: null, programLine: null } };
       return parsed ?? { kind: 'refused', diagnostic: { stage: 'result', code: 'invalid-result', exceptionClass: null, programLine: null } };
     } finally {

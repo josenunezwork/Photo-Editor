@@ -1,3 +1,4 @@
+import { GENERAL_IMAGE_DEFRINGE_HELPER_REVISION } from './pythonPreludes';
 import { GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION, type GeneralImageQualifiedPythonTools } from './pythonToolContext';
 
 /** Describes already-qualified helpers; only pythonToolContext admits availability. */
@@ -27,6 +28,18 @@ export function describeGeneralImagePythonTools(tools: GeneralImageQualifiedPyth
     ...base,
     toolkitRevision: tools.toolkitRevision,
     combinations: 'Choose only the operations needed by the visible goal. Localization identifies candidate support; matting estimates boundary mixture; perspective maps an existing planar image; recoloring changes diffuse color; composition combines supplied fields. These solve different subproblems and may be combined when their grids, color domains, source identities and bounds agree. A later stage cannot establish missing correspondence, recover absent geometry or validate an earlier stage. Inspect the actual combined result and retained structure, not only intermediate masks or numeric measurements.',
+    defringeSubjectEdges: {
+      revision: GENERAL_IMAGE_DEFRINGE_HELPER_REVISION,
+      call: 'defringe_subject_edges(image_rgba, subject_mask, *, band_px=4, outer_px=None, alpha_source="matting", edit_mask=None, edge_softness=1.0, matting_seconds=14.0) [global; one call]',
+      useWhen: 'Preferred first route when the latest critique cites matte-edge, fringe, halo or matte-remnant findings along a pasted subject (pale or dark rim on sleeves, hair, trousers, product edges). It builds the trimap band, runs matte_foreground per tile, estimates clean foreground and the local scene behind the band, and recomposes in linear light in one experiment. Prefer it over a generative image edit for such findings: regeneration adds new edge artifacts and does not unmix inherited fringe.',
+      inputs: 'image_rgba: uint8 straight-alpha sRGB HxWx4 (source-sized current image). subject_mask: HxW bool or float [0,1] on the same grid, e.g. images["mask"][..., 3] > 0, a SAM region mask or a layer alpha; it only locates the boundary. edit_mask: optional HxW bool permission; pixels outside it never change.',
+      bounds: { maximumPixels: 4194304, bandPx: [1, 16], outerPx: [0, 16], alphaSource: ['matting', 'mask'] },
+      example: 'def edit(images, context):\n    src = images[context["sourceAssetId"]]\n    r = defringe_subject_edges(src, images["mask"][..., 3] > 0, band_px=4)\n    return {"pixels": r["pixels"], "summary": "Recomposed the subject edge band from clean foreground and scene colors.", "measurements": {"changedPixels": r["changedPixels"], "residualBefore": r["residualBefore"], "residualAfter": r["residualAfter"]}}',
+      tuning: 'band_px 3-4 for crisp product and garment edges, 6-8 for wide pale or dark rims and hair; it should just cover the visible rim. alpha_source "matting" suits hair and soft edges; "mask" gives a clean anti-aliased edge for hard product outlines. Raise outer_px only when the rim visibly spills outside the mask. Pass edit_mask to confine it to the cited box or permission.',
+      returns: 'dict: revision, uint8 RGBA pixels (source-sized; ready to return), bandPixels, changedPixels, mattedTiles, fallbackTiles, residualBefore, residualAfter (mean linear-RGB distance of band pixels from the foreground/background mixture line; halo energy), maxChannelDelta',
+      handoff: 'Only band pixels change; interior subject, scene outside the band and all alpha bytes are returned unchanged, so a whole-image call is safe. A mask that misses part of the subject (fingers, held equipment) treats that part as scene: include such parts in subject_mask or exclude them with edit_mask. Inspect the cited edge after the call; residual measurements are not visual proof.',
+      composition: 'Shipped with the experiment by the host runner; uses only NumPy, SciPy and matte_foreground in this image. Same 30s/512MiB sandbox.',
+    },
     composeForegroundBackground: {
       revision: tools.composeForegroundBackground.revision,
       call: 'compose_foreground_background(*, source_rgba, current_rgba, allowed_mask, composition_mask, internal_matte_alpha, foreground_rgb, background_rgb, rgb_space, document_alpha) [global; keyword-only]',
@@ -73,10 +86,10 @@ export function describeGeneralImagePythonToolOverview(tools: GeneralImageQualif
   return {
     ...catalog,
     detailLevel: 'planning-overview',
-    handoffConstraints: 'Matting supplies float foreground and mixture alpha on its input grid/domain, not a complete edit, automatic trimap or resize. Composition requires matching grids and explicit shared RGB domain, a separately valid background and independently admitted masks/occluders. Recolor returns RGB without alpha; mixed boundary pixels remain mixed. Perspective returns raster coverage, not permission. Keep actual input identity, color domains and support distinct; full execution details follow after planning.',
+    handoffConstraints: 'defringe_subject_edges is the one-call route for matte-edge, fringe or halo findings: it returns source-sized pixels with only the edge band changed. Matting supplies float foreground and mixture alpha on its input grid/domain, not a complete edit, automatic trimap or resize. Composition requires matching grids and explicit shared RGB domain, a separately valid background and independently admitted masks/occluders. Recolor returns RGB without alpha; mixed boundary pixels remain mixed. Perspective returns raster coverage, not permission. Keep actual input identity, color domains and support distinct; full execution details follow after planning.',
     executionDetails: 'This turn requires an initial plan before program execution. All qualified helper families, input domains, bounds and planning limitations remain listed. Full return and handoff contracts are supplied on execution-capable turns; no helper is hidden or newly authorized.',
     ...Object.fromEntries(Object.entries(catalog).filter(([key]) =>
-      ['matteForeground', 'composeForegroundBackground', 'warpPerspectiveRgba', 'recolorPreservingLuminance'].includes(key),
+      ['matteForeground', 'defringeSubjectEdges', 'composeForegroundBackground', 'warpPerspectiveRgba', 'recolorPreservingLuminance'].includes(key),
     ).map(([key, helper]) => [key, overview(helper as Readonly<Record<string, unknown>>)])),
   };
 }
