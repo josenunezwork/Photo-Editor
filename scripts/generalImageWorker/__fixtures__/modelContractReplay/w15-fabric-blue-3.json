@@ -1,0 +1,192 @@
+{
+ "replay": {
+  "run": "wave15-001",
+  "task": "fabric-blue",
+  "call": 3,
+  "sourceHead": "024aa58ee351e196591cf666b9f44f75332505ce",
+  "covers": "routine image-edit",
+  "expect": "admit"
+ },
+ "request": {
+  "version": "general-image-v13",
+  "taskId": "fabric-blue",
+  "intentEpoch": 0,
+  "role": "planner",
+  "routingPolicyId": "2d9348647aca419ad97ca8792c24aed6353aa408c4f093461ccd5ce25e84633e",
+  "routing": {
+   "route": "routine",
+   "reason": "routine"
+  },
+  "maxModelCostMicros": 9840000,
+  "planAllowed": false,
+  "goal": "Please change the fabric on the single front-facing chair beneath the center window to a rich dark blue woven fabric, including the backrest, seat and both padded armrests. Keep the same chair shape, cushion shapes, seams and four backrest buttons in their original two-by-two positions. Keep the chair frame, the other chair and the rest of the room unchanged. Make the new material look natural in the existing light, with coherent fabric at the backrest\u2013seat junction.",
+  "assets": [
+   {
+    "id": "source",
+    "name": "source",
+    "role": "source",
+    "width": 1536,
+    "height": 1024
+   },
+   {
+    "id": "mask",
+    "name": "mask",
+    "role": "mask",
+    "width": 1536,
+    "height": 1024
+   }
+  ],
+  "journal": [],
+  "previews": [
+   {
+    "assetId": "source",
+    "role": "source",
+    "dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "width": 512,
+    "height": 341
+   },
+   {
+    "assetId": "source",
+    "role": "source",
+    "dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "width": 280,
+    "height": 285,
+    "crop": {
+     "x": 610,
+     "y": 420,
+     "width": 280,
+     "height": 285,
+     "sourceWidth": 1536,
+     "sourceHeight": 1024
+    }
+   }
+  ],
+  "feedback": "Image-service availability: available. The image service is enabled and the existing allowance can cover another call. Prefer admitted local repair of an existing candidate where useful, or honestly report unmet requirements. Do not infer unsupported geometry from an unavailable service.\nStart from the submitted goal.\nRequested close-ups attached; continue with one task action.\nHost capture records for unchanged task inputs (capture geometry only, no visual conclusions): [{\"assetId\":\"source\",\"rect\":[610,420,280,285],\"source\":[1536,1024],\"attached\":true}]. Only records marked attached have images in this request. Reuse prior evidence when sufficient; uncovered detail or one focused native-covered view per asset remains eligible.",
+  "previousProgram": null,
+  "shareEvidence": true,
+  "remainingExperiments": 16,
+  "remainingInspections": 4,
+  "remainingRegionOperations": 8,
+  "remainingMethodCreations": 8,
+  "remainingModelCalls": 22,
+  "modelCallCapacity": {
+   "remainingGlobalCalls": 22,
+   "remainingBudgetMicros": 9020000,
+   "plannerRoute": "routine",
+   "plannerCeilingMicros": 410000,
+   "remainingPlannerCalls": 22,
+   "criticCeilingMicros": 410000,
+   "remainingCriticCallsAfterPlanner": 21,
+   "expertCriticCeilingMicros": 410000,
+   "remainingExpertCriticCallsAfterPlanner": 21
+  },
+  "observations": [],
+  "userDirections": [],
+  "imageServicesAllowed": true,
+  "imageService": {
+   "provider": "gemini",
+   "model": "gemini-nano-banana-2.1",
+   "maxCostMicrosPerCall": 4520000,
+   "executionRevision": "gemini-image-jpeg-full-frame-v3-best-of-3-ranked-v1"
+  },
+  "maxImageCostMicros": 36160000,
+  "requirements": [
+   {
+    "id": "req-1",
+    "text": "Change the front-facing chair beneath the center window to rich dark blue woven upholstery across its backrest, seat and both padded armrests.",
+    "status": "open",
+    "proof": {
+     "kind": "visual"
+    }
+   },
+   {
+    "id": "req-2",
+    "text": "Preserve the chair and cushion shapes, seams, and all four backrest buttons in their original two-by-two positions.",
+    "status": "open",
+    "proof": {
+     "kind": "visual"
+    }
+   },
+   {
+    "id": "req-3",
+    "text": "Make the fabric look natural under the existing lighting, with coherent material at the backrest\u2013seat junction.",
+    "status": "open",
+    "proof": {
+     "kind": "visual"
+    }
+   },
+   {
+    "id": "req-4",
+    "text": "Keep the chair frame, the other chair and the rest of the room unchanged.",
+    "status": "open",
+    "proof": {
+     "kind": "visual"
+    }
+   }
+  ],
+  "step": 1,
+  "browserMeasurement": null,
+  "regionCapabilities": [
+   {
+    "modelId": "sam3.1-multiplex",
+    "checkpointSha256": "0567debeec80ba4ac6369540c6c248025283cb3ff2b92827509e57e2b3541cb6",
+    "scoreModes": [
+     {
+      "promptKind": "geometric",
+      "scoreKind": "predicted-iou"
+     },
+     {
+      "promptKind": "text",
+      "scoreKind": "detector-confidence"
+     }
+    ]
+   }
+  ],
+  "methodSupportSet": {
+   "version": "general-image-method-support-set-v1",
+   "executionRevision": "sam-support-set-preparation-v1",
+   "ready": true,
+   "models": [
+    {
+     "modelId": "sam3.1-multiplex",
+     "checkpointSha256": "0567debeec80ba4ac6369540c6c248025283cb3ff2b92827509e57e2b3541cb6",
+     "executionRevision": "sam-text-region-preparation-v1"
+    }
+   ]
+  },
+  "methodRegionPreparation": {
+   "version": "general-image-method-region-preparation-v2",
+   "ready": true,
+   "executionRevision": "sam-text-region-preparation-v2",
+   "models": [
+    {
+     "modelId": "sam3.1-multiplex",
+     "checkpointSha256": "0567debeec80ba4ac6369540c6c248025283cb3ff2b92827509e57e2b3541cb6",
+     "executionRevision": "sam-text-region-preparation-v1"
+    }
+   ]
+  },
+  "diagnosticRaster": {
+   "version": "diagnostic-raster-v1",
+   "ready": true,
+   "maxCropEdge": 512,
+   "maxRetained": 2
+  },
+  "diagnosticRasters": []
+ },
+ "response": {
+  "status": "completed",
+  "incomplete_details": null,
+  "output": [
+   {
+    "type": "message",
+    "content": [
+     {
+      "type": "output_text",
+      "text": "{\"proposal\":{\"kind\":\"image-edit\",\"prompt\":\"Change only the upholstery of the single front-facing chair directly beneath the center window (the smaller chair to the right of the nearer angled chair). Replace its brown fabric with rich dark blue woven upholstery on the entire backrest, seat cushion including its visible front and side faces, and both narrow padded armrests. Give the fabric a natural fine woven texture and coherent dark-blue material through the recessed backrest\u2013seat junction, retaining realistic highlights, shadows and contact under the existing window light. Preserve the exact chair silhouette, cushion shapes, seams, tufting depressions, and all four backrest buttons at their original two-by-two positions; upholster the buttons in matching blue without moving or removing them. Preserve the exposed chair frame, arm supports, legs, crossbars and all gaps between these structures. Do not recolor the frame or fill gaps with fabric. Keep the other angled chair, side table and its objects, windows, walls, rug, flooring, furniture and the entire surrounding room unchanged. Do not add or remove objects, alter framing, or introduce lettering. Restrict all changes to the permitted area.\",\"sourceAssetId\":\"source\",\"maskAssetId\":\"mask\",\"explanation\":\"Visible inventory: change the target chair\u2019s backrest, seat and both padded armrests to dark blue woven fabric; preserve its four backrest buttons, seams, cushion geometry, exposed frame and supports, and authentic recesses and gaps. Preserve the other chair and all room fixtures and furnishings. The supplied close-up resolves the upholstery and junction sufficiently for a bounded material edit using the task permission mask.\",\"targetRegionId\":null,\"requirementIds\":[\"req-1\",\"req-2\",\"req-3\",\"req-4\"]}}"
+     }
+    ]
+   }
+  ]
+ }
+}

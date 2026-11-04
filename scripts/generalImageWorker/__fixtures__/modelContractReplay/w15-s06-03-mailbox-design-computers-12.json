@@ -1,0 +1,489 @@
+{
+ "replay": {
+  "run": "wave15-001",
+  "task": "s06-03-mailbox-design-computers",
+  "call": 12,
+  "sourceHead": "024aa58ee351e196591cf666b9f44f75332505ce",
+  "covers": "repair image-edit (REPAIR input only)",
+  "expect": "admit"
+ },
+ "request": {
+  "version": "general-image-v13",
+  "taskId": "s06-03-mailbox-design-computers",
+  "intentEpoch": 0,
+  "role": "planner",
+  "repairInput": {
+   "version": "general-image-repair-input-v1",
+   "sourceAssetId": "REPAIR",
+   "verdict": "revise",
+   "summary": "The scene's content and alpha are preserved, but the integration repair is not ready to keep: conspicuous hand outlines were introduced and pale sleeve fringes remain.",
+   "issues": [
+    "The overlapping hands have a newly emphasized dark/light traced boundary and bright finger rim.",
+    "The extended blue sleeve still has a pale, locally jagged cut-out fringe against the wall."
+   ]
+  },
+  "routingPolicyId": "2d9348647aca419ad97ca8792c24aed6353aa408c4f093461ccd5ce25e84633e",
+  "routing": {
+   "route": "repair",
+   "reason": "candidate-revision"
+  },
+  "maxModelCostMicros": 9840000,
+  "planAllowed": false,
+  "goal": "Make this composite marketing image look like one real, naturally photographed scene. The mailbox or storage products (and any people) were placed into a generated environment. Find and fix whatever gives that away: hard, haloed or mismatched subject edges, matte remnants, mismatched lighting or color, missing or floating contact shadows, and anything physically implausible or obviously AI-generated (warped or impossible geometry, garbled signage, malformed hands or limbs, duplicated or melting objects). Preserve the products exactly: door layout, numbers, locks, branding, hardware and proportions. Keep people's identities, poses and positions, the camera framing and real photographic detail. Do not redraw product lettering, invent objects or blur away useful detail. Preserve every source alpha byte. Full-image permission is an outer safety ceiling, not an instruction to regenerate everything. Inspect the combined result closely and report remaining limits honestly.",
+  "assets": [
+   {
+    "id": "source",
+    "name": "source",
+    "role": "source",
+    "width": 1200,
+    "height": 913
+   }
+  ],
+  "journal": [],
+  "previews": [
+   {
+    "assetId": "source",
+    "role": "source",
+    "dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "width": 512,
+    "height": 390
+   },
+   {
+    "assetId": "REPAIR",
+    "role": "candidate",
+    "dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "width": 512,
+    "height": 390
+   },
+   {
+    "assetId": "region_4",
+    "role": "region",
+    "dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "width": 512,
+    "height": 390
+   },
+   {
+    "assetId": "source",
+    "role": "source",
+    "dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "width": 486,
+    "height": 351,
+    "crop": {
+     "x": 354,
+     "y": 260,
+     "width": 486,
+     "height": 351,
+     "sourceWidth": 1200,
+     "sourceHeight": 913
+    }
+   },
+   {
+    "assetId": "REPAIR",
+    "role": "candidate",
+    "dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "width": 486,
+    "height": 351,
+    "crop": {
+     "x": 354,
+     "y": 260,
+     "width": 486,
+     "height": 351,
+     "sourceWidth": 1200,
+     "sourceHeight": 913
+    }
+   },
+   {
+    "assetId": "source",
+    "role": "source",
+    "dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "width": 505,
+    "height": 389,
+    "crop": {
+     "x": 186,
+     "y": 204,
+     "width": 505,
+     "height": 389,
+     "sourceWidth": 1200,
+     "sourceHeight": 913
+    }
+   },
+   {
+    "assetId": "REPAIR",
+    "role": "candidate",
+    "dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "width": 505,
+    "height": 389,
+    "crop": {
+     "x": 186,
+     "y": 204,
+     "width": 505,
+     "height": 389,
+     "sourceWidth": 1200,
+     "sourceHeight": 913
+    }
+   },
+   {
+    "assetId": "source",
+    "role": "source",
+    "dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "width": 512,
+    "height": 512,
+    "crop": {
+     "x": 35,
+     "y": 96,
+     "width": 512,
+     "height": 512,
+     "sourceWidth": 1200,
+     "sourceHeight": 913
+    }
+   },
+   {
+    "assetId": "source",
+    "role": "source",
+    "dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "width": 450,
+    "height": 400,
+    "crop": {
+     "x": 392,
+     "y": 285,
+     "width": 450,
+     "height": 400,
+     "sourceWidth": 1200,
+     "sourceHeight": 913
+    }
+   },
+   {
+    "assetId": "source",
+    "role": "source",
+    "dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "width": 390,
+    "height": 130,
+    "crop": {
+     "x": 270,
+     "y": 0,
+     "width": 390,
+     "height": 130,
+     "sourceWidth": 1200,
+     "sourceHeight": 913
+    }
+   },
+   {
+    "assetId": "source",
+    "role": "source",
+    "dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "width": 365,
+    "height": 512,
+    "crop": {
+     "x": 835,
+     "y": 200,
+     "width": 365,
+     "height": 512,
+     "sourceWidth": 1200,
+     "sourceHeight": 913
+    }
+   }
+  ],
+  "feedback": "Image-service availability: available. The image service is enabled and the existing allowance can cover another call. Prefer admitted local repair of an existing candidate where useful, or honestly report unmet requirements. Do not infer unsupported geometry from an unavailable service.\nThe unaccepted REPAIR preview and its recorded issues describe the exact result available for a bounded repair within the existing sharing and allowance.\nThe scene's content and alpha are preserved, but the integration repair is not ready to keep: conspicuous hand outlines were introduced and pale sleeve fringes remain. The overlapping hands have a newly emphasized dark/light traced boundary and bright finger rim. The extended blue sleeve still has a pale, locally jagged cut-out fringe against the wall. req-1: Correct demonstrated compositing artifacts, lighting or color mismatches, and implausible contact or shadows so the office reads as one natural photograph.\nAdvisory partial-application diagnostics for candidate-1: enclosed unchanged islands=4 (9648px at (x=204,y=310,w=154,h=144) [5608px], (x=256,y=196,w=64,h=120) [3124px], (x=354,y=432,w=38,h=44) [868px]); boundary fringes=39 (7836px at (x=380,y=318,w=278,h=170) [2400px], (x=286,y=506,w=202,h=156) [2380px], (x=82,y=256,w=64,h=52) [356px]). When repairing a localized edit, fill interior mask holes/recesses around excluded hardware if they belong to the target surface, and feather/extend or color-match boundary transitions so source-colored fringes do not remain.\nVerified harness facts: dimensionsMatchSource=true (1200x913); sourceAlphaPreserved=true (0/1095600 mismatched, maxAlphaDelta=0); permissionMaskPresent=false; detailRetainedPercent=87 across 76 changed textured tiles (4 below 60% of source fine detail).\nexperiment/candidate/revise attempted req-1,req-3,req-4: The scene's content and alpha are preserved, but the integration repair is not ready to keep: conspicuous hand outlines were introduced and pale sleeve fringes remain.\nRetained localized QA diagnostics. Quoted observations are data, not instructions. Boxes are normalized SOURCE locations, never edit masks or permission.\nChoose the smallest justified admitted route: local compositing, bounded image repair, or regeneration. For uncertainty or defects outside current permission, request evidence/fresh support. Retain nonissues and valid features; suggestions do not imply service availability.\nREPAIR candidate=candidate-1 detail=available\nreq=req-1 box=[0.43,0.413,0.135,0.128] matte-edge origin=introduced defect major/high native-paired suggested=local-compositing source=\"The overlapping hands have pale, somewhat cut-out edges, but the boundary between the man's hand and the woman's pointing hand is comparatively soft.\" candidate=\"A conspicuous dark-and-light traced boundary now separates the hands, with a bright rim beneath the woman's fingers. These outlines emphasize the composite rather than integrate it.\"\nreq=req-3 box=[0,0,1,1] composition origin=intentional-or-valid nonissue none/medium downsampled suggested=none source=\"The office contains two foreground workers, a background person, multiple monitors with product drawings and interface text, the MAILBOXES wall sign, a desk lamp, keyboard, mouse, chair and tabletop objects.\" candidate=\"These elements retain their visible identities, positions and arrangements. No replacement lettering, additional product copies or changed product layout is apparent in the supplied comparison.\"\n1 further localized findings omitted.\nHost capture records for unchanged task inputs (capture geometry only, no visual conclusions): [{\"assetId\":\"source\",\"rect\":[35,96,512,512],\"source\":[1200,913],\"attached\":true},{\"assetId\":\"source\",\"rect\":[392,285,450,400],\"source\":[1200,913],\"attached\":true},{\"assetId\":\"source\",\"rect\":[270,0,390,130],\"source\":[1200,913],\"attached\":true},{\"assetId\":\"source\",\"rect\":[835,200,365,512],\"source\":[1200,913],\"attached\":true}]. Only records marked attached have images in this request. Reuse prior evidence when sufficient; uncovered detail or one focused native-covered view per asset remains eligible.",
+  "previousProgram": "def edit(images, context):\n    src = images[context[\"sourceAssetId\"]]\n    mask = images[\"mask\"][..., 3] > 0\n    r = defringe_subject_edges(src, mask, alpha_source=\"matting\", edit_mask=mask, speckle_px=0)\n    return {\"pixels\": r[\"pixels\"], \"summary\": \"Locally recomposed the pasted people's boundary colors within admitted support, retaining interiors, equipment, lettering and source alpha.\", \"measurements\": r[\"measurements\"]}",
+  "shareEvidence": true,
+  "remainingExperiments": 13,
+  "remainingInspections": 2,
+  "remainingRegionOperations": 6,
+  "remainingMethodCreations": 8,
+  "remainingModelCalls": 12,
+  "modelCallCapacity": {
+   "remainingGlobalCalls": 13,
+   "remainingBudgetMicros": 5330000,
+   "plannerRoute": "repair",
+   "plannerCeilingMicros": 410000,
+   "remainingPlannerCalls": 12,
+   "criticCeilingMicros": 410000,
+   "remainingCriticCallsAfterPlanner": 12,
+   "expertCriticCeilingMicros": 410000,
+   "remainingExpertCriticCallsAfterPlanner": 12
+  },
+  "observations": [
+   {
+    "sequence": 1,
+    "report": {
+     "summary": "Locally recomposed the pasted people's boundary colors within admitted support, retaining interiors, equipment, lettering and source alpha. Worker detail guard v1: changed textured areas kept 86% of input fine detail (5/76 tiles below 60%); input detail was re-injected under the edit in 9 tiles, now 87% retained (4 tiles below 60%). Report detailGuardOptOut=1 only when smoothing is the intended edit.",
+     "measurements": {
+      "changedPixels": 15252,
+      "bandPixels": 15574,
+      "haloEnergyBefore": 77.91,
+      "haloEnergyAfter": 41.75,
+      "haloBiasBefore": -0.2,
+      "haloBiasAfter": 1.42,
+      "haloSegments": 299,
+      "residualSegmentCount": 59,
+      "haloInPxMedian": 0,
+      "haloInPxMax": 16,
+      "haloOutPxMax": 5,
+      "bandInPxMax": 16,
+      "steppedPixels": 11,
+      "speckleFlipped": 0,
+      "hardTiles": 3,
+      "worst1X0": 585,
+      "worst1Y0": 250,
+      "worst1X1": 618,
+      "worst1Y1": 294,
+      "worst1Energy": 730.39,
+      "worst2X0": 609,
+      "worst2Y0": 428,
+      "worst2X1": 655,
+      "worst2Y1": 470,
+      "worst2Energy": 519.16,
+      "detailGuardVersion": 1,
+      "detailTilesMeasured": 76,
+      "detailRetainedPercentBefore": 86,
+      "detailRetainedPercentAfter": 87,
+      "detailLossTilesBefore": 5,
+      "detailLossTilesAfter": 4,
+      "detailTilesRestored": 9
+     }
+    }
+   }
+  ],
+  "userDirections": [],
+  "imageServicesAllowed": true,
+  "imageService": {
+   "provider": "gemini",
+   "model": "gemini-nano-banana-2.1",
+   "maxCostMicrosPerCall": 4520000,
+   "executionRevision": "gemini-image-jpeg-full-frame-v3-best-of-3-ranked-v1"
+  },
+  "maxImageCostMicros": 36160000,
+  "requirements": [
+   {
+    "id": "req-1",
+    "text": "Correct demonstrated compositing artifacts, lighting or color mismatches, and implausible contact or shadows so the office reads as one natural photograph.",
+    "status": "open",
+    "proof": {
+     "kind": "visual"
+    }
+   },
+   {
+    "id": "req-2",
+    "text": "Repair clearly malformed environmental details where verified, without inventing objects or removing authentic equipment, fixtures, supports or useful detail.",
+    "status": "open",
+    "proof": {
+     "kind": "visual"
+    }
+   },
+   {
+    "id": "req-3",
+    "text": "Preserve product geometry, door layouts, numbers, locks, branding, hardware and proportions, including existing product depictions and lettering; retain the people\u2019s identities, poses and positions, workstation equipment and camera framing.",
+    "status": "open",
+    "proof": {
+     "kind": "visual"
+    }
+   },
+   {
+    "id": "req-4",
+    "text": "Preserve every source alpha byte and inspect the combined result closely, reporting any unresolved defects or uncertain details honestly.",
+    "status": "open",
+    "proof": {
+     "kind": "visual"
+    }
+   }
+  ],
+  "step": 1,
+  "browserMeasurement": null,
+  "verifiedFacts": {
+   "dimensionsMatchSource": true,
+   "sourceWidth": 1200,
+   "sourceHeight": 913,
+   "candidateWidth": 1200,
+   "candidateHeight": 913,
+   "totalPixels": 1095600,
+   "changedPixels": 15251,
+   "sourceAlphaPreserved": true,
+   "alphaMismatchPixels": 0,
+   "maxAlphaDelta": 0,
+   "permissionMaskPresent": false,
+   "outsidePermissionPreserved": null,
+   "outsidePermissionMismatchPixels": null,
+   "maxOutsidePermissionDelta": null,
+   "detailTilesMeasured": 76,
+   "detailRetainedPercent": 87,
+   "detailLossTiles": 4
+  },
+  "regions": [
+   {
+    "id": "region_1_1",
+    "taskId": "s06-03-mailbox-design-computers",
+    "intentEpoch": 0,
+    "sourceAssetId": "source",
+    "sourceSha256": "4170d4a78d40c4839896500b4f7e6644261a68c33c94ee8ef3f6db032ba5d4cf",
+    "maskSha256": "61cdb6d5df95831a72ca3d84db24404da2e57fe985ccfbc8062ba039cf176c31",
+    "width": 1200,
+    "height": 913,
+    "version": 1,
+    "bounds": {
+     "x": 29,
+     "y": 149,
+     "width": 633,
+     "height": 712
+    },
+    "coverage": 0.1557101131799927,
+    "parentIds": [],
+    "overlayPreviewId": "region_1_1",
+    "provenance": "model",
+    "modelId": "sam3.1-multiplex",
+    "checkpointSha256": "0567debeec80ba4ac6369540c6c248025283cb3ff2b92827509e57e2b3541cb6",
+    "score": 0.95361328125,
+    "scoreKind": "detector-confidence"
+   },
+   {
+    "id": "region_1_2",
+    "taskId": "s06-03-mailbox-design-computers",
+    "intentEpoch": 0,
+    "sourceAssetId": "source",
+    "sourceSha256": "4170d4a78d40c4839896500b4f7e6644261a68c33c94ee8ef3f6db032ba5d4cf",
+    "maskSha256": "f8f6576c68afbcfb388cee7c3620449c50e73b37198bff0cfc5140de5a4f4bcc",
+    "width": 1200,
+    "height": 913,
+    "version": 2,
+    "bounds": {
+     "x": 235,
+     "y": 96,
+     "width": 397,
+     "height": 491
+    },
+    "coverage": 0.04883807959109164,
+    "parentIds": [],
+    "overlayPreviewId": "region_1_2",
+    "provenance": "model",
+    "modelId": "sam3.1-multiplex",
+    "checkpointSha256": "0567debeec80ba4ac6369540c6c248025283cb3ff2b92827509e57e2b3541cb6",
+    "score": 0.9423828125,
+    "scoreKind": "detector-confidence"
+   },
+   {
+    "id": "region_1_3",
+    "taskId": "s06-03-mailbox-design-computers",
+    "intentEpoch": 0,
+    "sourceAssetId": "source",
+    "sourceSha256": "4170d4a78d40c4839896500b4f7e6644261a68c33c94ee8ef3f6db032ba5d4cf",
+    "maskSha256": "b96c93a373e97123e595f302d85654ea086d93435d39dfcda7c7a79ff949a616",
+    "width": 1200,
+    "height": 913,
+    "version": 3,
+    "bounds": {
+     "x": 554,
+     "y": 231,
+     "width": 88,
+     "height": 352
+    },
+    "coverage": 0.007123950346841913,
+    "parentIds": [],
+    "overlayPreviewId": "region_1_3",
+    "provenance": "model",
+    "modelId": "sam3.1-multiplex",
+    "checkpointSha256": "0567debeec80ba4ac6369540c6c248025283cb3ff2b92827509e57e2b3541cb6",
+    "score": 0.912109375,
+    "scoreKind": "detector-confidence"
+   },
+   {
+    "id": "region_4",
+    "taskId": "s06-03-mailbox-design-computers",
+    "intentEpoch": 0,
+    "sourceAssetId": "source",
+    "sourceSha256": "4170d4a78d40c4839896500b4f7e6644261a68c33c94ee8ef3f6db032ba5d4cf",
+    "maskSha256": "d1366114f5b0d791b85b3c15963f50e9d5e387720b06c47763cb40a22dba74e1",
+    "width": 1200,
+    "height": 913,
+    "version": 4,
+    "bounds": {
+     "x": 29,
+     "y": 96,
+     "width": 633,
+     "height": 765
+    },
+    "coverage": 0.2116538882803943,
+    "parentIds": [
+     "region_1_1",
+     "region_1_2",
+     "region_1_3"
+    ],
+    "overlayPreviewId": "region_4",
+    "provenance": "derived",
+    "modelId": "derived",
+    "checkpointSha256": null,
+    "score": null,
+    "scoreKind": null
+   }
+  ],
+  "regionCapabilities": [
+   {
+    "modelId": "sam3.1-multiplex",
+    "checkpointSha256": "0567debeec80ba4ac6369540c6c248025283cb3ff2b92827509e57e2b3541cb6",
+    "scoreModes": [
+     {
+      "promptKind": "geometric",
+      "scoreKind": "predicted-iou"
+     },
+     {
+      "promptKind": "text",
+      "scoreKind": "detector-confidence"
+     }
+    ]
+   }
+  ],
+  "methodSupportSet": {
+   "version": "general-image-method-support-set-v1",
+   "executionRevision": "sam-support-set-preparation-v1",
+   "ready": true,
+   "models": [
+    {
+     "modelId": "sam3.1-multiplex",
+     "checkpointSha256": "0567debeec80ba4ac6369540c6c248025283cb3ff2b92827509e57e2b3541cb6",
+     "executionRevision": "sam-text-region-preparation-v1"
+    }
+   ]
+  },
+  "methodRegionPreparation": {
+   "version": "general-image-method-region-preparation-v2",
+   "ready": true,
+   "executionRevision": "sam-text-region-preparation-v2",
+   "models": [
+    {
+     "modelId": "sam3.1-multiplex",
+     "checkpointSha256": "0567debeec80ba4ac6369540c6c248025283cb3ff2b92827509e57e2b3541cb6",
+     "executionRevision": "sam-text-region-preparation-v1"
+    }
+   ]
+  },
+  "diagnosticCandidate": {
+   "version": "diagnostic-candidate-v1",
+   "ready": true,
+   "maxCropEdge": 512,
+   "maxRetained": 2
+  },
+  "diagnosticCandidateTarget": {
+   "outputId": "output_c7ecbb197c3fe639106ce8a60b61b661",
+   "scopeDigest": "53c15443142ca65f6990084489c5bd8059c421a99dff8fe0483c0b2056317299",
+   "observationRevision": 4,
+   "observedPixelDigest": "2b247e1aac96fa7f4b2df17c4679713afa49a4c81886e39418cf597841c84383",
+   "observedPngDigest": "eef079d35eeaaf34170eabc7e3f089413311f8f7f4c9e4282b1ac4b8f0620b39",
+   "width": 1200,
+   "height": 913
+  },
+  "diagnosticCandidates": []
+ },
+ "response": {
+  "status": "completed",
+  "incomplete_details": null,
+  "output": [
+   {
+    "type": "message",
+    "content": [
+     {
+      "type": "output_text",
+      "text": "{\"proposal\":{\"kind\":\"image-edit\",\"prompt\":\"Perform a tightly localized photographic edge repair on this existing image, not a scene regeneration. Correct only the demonstrated compositing defects around the foreground workers' extended blue sleeves and overlapping pointing hands, approximately within x=190\u2013665, y=260\u2013515 in the 1200\u00d7913 image. Remove the artificial dark/light traced line between the overlapping hands and the bright pale rim beneath the woman's fingers. Preserve the real overlap, fingers, hand shapes, poses and positions; retain natural skin texture and a subtle physically plausible occlusion boundary rather than outlining either hand. Remove the pale, locally jagged cut-out fringe along the man's extended blue sleeve against the gray wall, preserving the sleeve contour, fabric texture, seams and underlying arm geometry. Correct only contaminated edge colors and their immediate transitions, keeping natural edge softness consistent with nearby photographic detail. Do not blur the hands or fabric, smooth away useful detail, reshape anatomy, or introduce new outlines. Preserve all other current image content, including both foreground people's identities, hair and clothing, the background person, every monitor and its existing product drawings and interface lettering, exact product door layouts, numbers, locks, branding, hardware and proportions, the MAILBOXES wall sign, desk lamp and articulated supports, monitor stands, hard hat, keyboard, mouse, chair, tabletop objects, window framing, brickwork, lighting and camera framing. Do not redraw lettering or invent, remove or relocate objects. Preserve every source alpha byte. Leave valid existing photographic detail and unaffected edges unchanged.\",\"sourceAssetId\":\"REPAIR\",\"maskAssetId\":null,\"explanation\":\"The paired source and REPAIR details confirm an introduced traced hand boundary and persistent pale sleeve fringe. Preserve the people, product depictions and lettering, equipment, fixtures, supports and disconnected tabletop parts; change only those verified edge defects, removing no scene objects. The prior defringe pass already treated these edges, so use a localized image-service repair within the retained parent footprint rather than repeating it or widening support.\",\"targetRegionId\":null,\"requirementIds\":[\"req-1\",\"req-3\",\"req-4\"]}}"
+     }
+    ]
+   }
+  ]
+ }
+}

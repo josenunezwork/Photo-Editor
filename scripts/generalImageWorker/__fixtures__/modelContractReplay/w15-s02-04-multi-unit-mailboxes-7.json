@@ -1,0 +1,371 @@
+{
+ "replay": {
+  "run": "wave15-001",
+  "task": "s02-04-multi-unit-mailboxes",
+  "call": 7,
+  "sourceHead": "024aa58ee351e196591cf666b9f44f75332505ce",
+  "covers": "truncated output (max_output_tokens) must fail as invalid JSON",
+  "expect": "invalid-json"
+ },
+ "request": {
+  "version": "general-image-v13",
+  "taskId": "s02-04-multi-unit-mailboxes",
+  "intentEpoch": 0,
+  "role": "planner",
+  "routingPolicyId": "2d9348647aca419ad97ca8792c24aed6353aa408c4f093461ccd5ce25e84633e",
+  "routing": {
+   "route": "routine",
+   "reason": "routine"
+  },
+  "maxModelCostMicros": 9840000,
+  "planAllowed": false,
+  "goal": "Make this composite marketing image look like one real, naturally photographed scene. The mailbox or storage products (and any people) were placed into a generated environment. Find and fix whatever gives that away: hard, haloed or mismatched subject edges, matte remnants, mismatched lighting or color, missing or floating contact shadows, and anything physically implausible or obviously AI-generated (warped or impossible geometry, garbled signage, malformed hands or limbs, duplicated or melting objects). Preserve the products exactly: door layout, numbers, locks, branding, hardware and proportions. Keep people's identities, poses and positions, the camera framing and real photographic detail. Do not redraw product lettering, invent objects or blur away useful detail. Preserve every source alpha byte. Full-image permission is an outer safety ceiling, not an instruction to regenerate everything. Inspect the combined result closely and report remaining limits honestly.",
+  "assets": [
+   {
+    "id": "source",
+    "name": "source",
+    "role": "source",
+    "width": 760,
+    "height": 761
+   }
+  ],
+  "journal": [],
+  "previews": [
+   {
+    "assetId": "source",
+    "role": "source",
+    "dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "width": 511,
+    "height": 512
+   },
+   {
+    "assetId": "region_5",
+    "role": "region",
+    "dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "width": 511,
+    "height": 512
+   },
+   {
+    "assetId": "source",
+    "role": "source",
+    "dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "width": 290,
+    "height": 340,
+    "crop": {
+     "x": 425,
+     "y": 200,
+     "width": 290,
+     "height": 340,
+     "sourceWidth": 760,
+     "sourceHeight": 761
+    }
+   },
+   {
+    "assetId": "region_5",
+    "role": "region",
+    "dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "width": 290,
+    "height": 340,
+    "crop": {
+     "x": 425,
+     "y": 200,
+     "width": 290,
+     "height": 340,
+     "sourceWidth": 760,
+     "sourceHeight": 761
+    }
+   },
+   {
+    "assetId": "source",
+    "role": "source",
+    "dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "width": 512,
+    "height": 210,
+    "crop": {
+     "x": 0,
+     "y": 540,
+     "width": 512,
+     "height": 210,
+     "sourceWidth": 760,
+     "sourceHeight": 761
+    }
+   },
+   {
+    "assetId": "region_5",
+    "role": "region",
+    "dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "width": 512,
+    "height": 210,
+    "crop": {
+     "x": 0,
+     "y": 540,
+     "width": 512,
+     "height": 210,
+     "sourceWidth": 760,
+     "sourceHeight": 761
+    }
+   }
+  ],
+  "feedback": "Image-service availability: available. The image service is enabled and the existing allowance can cover another call. Prefer admitted local repair of an existing candidate where useful, or honestly report unmet requirements. Do not infer unsupported geometry from an unavailable service.\nStart from the submitted goal.\nRequested close-ups attached; continue with one task action.\nHost capture records for unchanged task inputs (capture geometry only, no visual conclusions): [{\"assetId\":\"source\",\"rect\":[425,200,290,340],\"source\":[760,761],\"attached\":true},{\"assetId\":\"region_5\",\"rect\":[425,200,290,340],\"source\":[760,761],\"attached\":true},{\"assetId\":\"source\",\"rect\":[0,540,512,210],\"source\":[760,761],\"attached\":true},{\"assetId\":\"region_5\",\"rect\":[0,540,512,210],\"source\":[760,761],\"attached\":true}]. Only records marked attached have images in this request. Reuse prior evidence when sufficient; uncovered detail or one focused native-covered view per asset remains eligible.",
+  "previousProgram": null,
+  "shareEvidence": true,
+  "remainingExperiments": 14,
+  "remainingInspections": 4,
+  "remainingRegionOperations": 6,
+  "remainingMethodCreations": 8,
+  "remainingModelCalls": 18,
+  "modelCallCapacity": {
+   "remainingGlobalCalls": 18,
+   "remainingBudgetMicros": 7380000,
+   "plannerRoute": "routine",
+   "plannerCeilingMicros": 410000,
+   "remainingPlannerCalls": 18,
+   "criticCeilingMicros": 410000,
+   "remainingCriticCallsAfterPlanner": 17,
+   "expertCriticCeilingMicros": 410000,
+   "remainingExpertCriticCallsAfterPlanner": 17
+  },
+  "observations": [],
+  "userDirections": [],
+  "imageServicesAllowed": true,
+  "imageService": {
+   "provider": "gemini",
+   "model": "gemini-nano-banana-2.1",
+   "maxCostMicrosPerCall": 4520000,
+   "executionRevision": "gemini-image-jpeg-full-frame-v3-best-of-3-ranked-v1"
+  },
+  "maxImageCostMicros": 36160000,
+  "requirements": [
+   {
+    "id": "req-1",
+    "text": "Integrate the three mailbox units into a coherent natural photograph, correcting demonstrated edge, lighting, color and contact-shadow mismatches without replacing useful detail.",
+    "status": "open",
+    "proof": {
+     "kind": "visual"
+    }
+   },
+   {
+    "id": "req-2",
+    "text": "Preserve each mailbox\u2019s door layout, numbers, locks, branding, hardware, pedestal, proportions and position; do not redraw lettering or invent objects.",
+    "status": "open",
+    "proof": {
+     "kind": "visual"
+    }
+   },
+   {
+    "id": "req-3",
+    "text": "Correct visibly implausible environmental artifacts where demonstrated, while retaining the building, railings, palms, landscaping, paving and camera framing.",
+    "status": "open",
+    "proof": {
+     "kind": "visual"
+    }
+   },
+   {
+    "id": "req-4",
+    "text": "Preserve every source alpha byte and closely review the combined result, reporting unresolved limitations honestly.",
+    "status": "open",
+    "proof": {
+     "kind": "visual"
+    }
+   }
+  ],
+  "step": 1,
+  "browserMeasurement": null,
+  "regions": [
+   {
+    "id": "region_1_1",
+    "taskId": "s02-04-multi-unit-mailboxes",
+    "intentEpoch": 0,
+    "sourceAssetId": "source",
+    "sourceSha256": "916cd0d926e393148860908c612c3a47d50cef156e9e9660a07451a1bd8fefe0",
+    "maskSha256": "d36f28a22d8ac4b998264810bce986f7f171771d1888ace16021fc1550fcd3ad",
+    "width": 760,
+    "height": 761,
+    "version": 1,
+    "bounds": {
+     "x": 444,
+     "y": 205,
+     "width": 260,
+     "height": 502
+    },
+    "coverage": 0.16573933190400442,
+    "parentIds": [],
+    "overlayPreviewId": "region_1_1",
+    "provenance": "model",
+    "modelId": "sam3.1-multiplex",
+    "checkpointSha256": "0567debeec80ba4ac6369540c6c248025283cb3ff2b92827509e57e2b3541cb6",
+    "score": 0.98193359375,
+    "scoreKind": "detector-confidence"
+   },
+   {
+    "id": "region_1_2",
+    "taskId": "s02-04-multi-unit-mailboxes",
+    "intentEpoch": 0,
+    "sourceAssetId": "source",
+    "sourceSha256": "916cd0d926e393148860908c612c3a47d50cef156e9e9660a07451a1bd8fefe0",
+    "maskSha256": "e1b67b9bbb169175771976791fe269066c13eff5d2f747f6873b6a7a2d0d7a2d",
+    "width": 760,
+    "height": 761,
+    "version": 2,
+    "bounds": {
+     "x": 205,
+     "y": 227,
+     "width": 232,
+     "height": 447
+    },
+    "coverage": 0.13000726191299536,
+    "parentIds": [],
+    "overlayPreviewId": "region_1_2",
+    "provenance": "model",
+    "modelId": "sam3.1-multiplex",
+    "checkpointSha256": "0567debeec80ba4ac6369540c6c248025283cb3ff2b92827509e57e2b3541cb6",
+    "score": 0.97509765625,
+    "scoreKind": "detector-confidence"
+   },
+   {
+    "id": "region_1_3",
+    "taskId": "s02-04-multi-unit-mailboxes",
+    "intentEpoch": 0,
+    "sourceAssetId": "source",
+    "sourceSha256": "916cd0d926e393148860908c612c3a47d50cef156e9e9660a07451a1bd8fefe0",
+    "maskSha256": "9e1052bf062a38ac6886af3f9889f5f4b2eddb7b9ad5febbf69eb1b9dbb2e3ca",
+    "width": 760,
+    "height": 761,
+    "version": 3,
+    "bounds": {
+     "x": 21,
+     "y": 246,
+     "width": 188,
+     "height": 404
+    },
+    "coverage": 0.09751538833944257,
+    "parentIds": [],
+    "overlayPreviewId": "region_1_3",
+    "provenance": "model",
+    "modelId": "sam3.1-multiplex",
+    "checkpointSha256": "0567debeec80ba4ac6369540c6c248025283cb3ff2b92827509e57e2b3541cb6",
+    "score": 0.9736328125,
+    "scoreKind": "detector-confidence"
+   },
+   {
+    "id": "region_1_4",
+    "taskId": "s02-04-multi-unit-mailboxes",
+    "intentEpoch": 0,
+    "sourceAssetId": "source",
+    "sourceSha256": "916cd0d926e393148860908c612c3a47d50cef156e9e9660a07451a1bd8fefe0",
+    "maskSha256": "30e24a623290a2ae5bb58940cc65379153f3bdc65168d18e15a6e67755cd3002",
+    "width": 760,
+    "height": 761,
+    "version": 4,
+    "bounds": {
+     "x": 0,
+     "y": 304,
+     "width": 26,
+     "height": 319
+    },
+    "coverage": 0.010685386264610278,
+    "parentIds": [],
+    "overlayPreviewId": "region_1_4",
+    "provenance": "model",
+    "modelId": "sam3.1-multiplex",
+    "checkpointSha256": "0567debeec80ba4ac6369540c6c248025283cb3ff2b92827509e57e2b3541cb6",
+    "score": 0.859375,
+    "scoreKind": "detector-confidence"
+   },
+   {
+    "id": "region_5",
+    "taskId": "s02-04-multi-unit-mailboxes",
+    "intentEpoch": 0,
+    "sourceAssetId": "source",
+    "sourceSha256": "916cd0d926e393148860908c612c3a47d50cef156e9e9660a07451a1bd8fefe0",
+    "maskSha256": "d7e9af0018e9728ce980666db002762266a377091e3a745a489934c20d535131",
+    "width": 760,
+    "height": 761,
+    "version": 5,
+    "bounds": {
+     "x": 0,
+     "y": 205,
+     "width": 704,
+     "height": 502
+    },
+    "coverage": 0.4039473684210526,
+    "parentIds": [
+     "region_1_1",
+     "region_1_2",
+     "region_1_3",
+     "region_1_4"
+    ],
+    "overlayPreviewId": "region_5",
+    "provenance": "derived",
+    "modelId": "derived",
+    "checkpointSha256": null,
+    "score": null,
+    "scoreKind": null
+   }
+  ],
+  "regionCapabilities": [
+   {
+    "modelId": "sam3.1-multiplex",
+    "checkpointSha256": "0567debeec80ba4ac6369540c6c248025283cb3ff2b92827509e57e2b3541cb6",
+    "scoreModes": [
+     {
+      "promptKind": "geometric",
+      "scoreKind": "predicted-iou"
+     },
+     {
+      "promptKind": "text",
+      "scoreKind": "detector-confidence"
+     }
+    ]
+   }
+  ],
+  "methodSupportSet": {
+   "version": "general-image-method-support-set-v1",
+   "executionRevision": "sam-support-set-preparation-v1",
+   "ready": true,
+   "models": [
+    {
+     "modelId": "sam3.1-multiplex",
+     "checkpointSha256": "0567debeec80ba4ac6369540c6c248025283cb3ff2b92827509e57e2b3541cb6",
+     "executionRevision": "sam-text-region-preparation-v1"
+    }
+   ]
+  },
+  "methodRegionPreparation": {
+   "version": "general-image-method-region-preparation-v2",
+   "ready": true,
+   "executionRevision": "sam-text-region-preparation-v2",
+   "models": [
+    {
+     "modelId": "sam3.1-multiplex",
+     "checkpointSha256": "0567debeec80ba4ac6369540c6c248025283cb3ff2b92827509e57e2b3541cb6",
+     "executionRevision": "sam-text-region-preparation-v1"
+    }
+   ]
+  },
+  "diagnosticRaster": {
+   "version": "diagnostic-raster-v1",
+   "ready": true,
+   "maxCropEdge": 512,
+   "maxRetained": 2
+  },
+  "diagnosticRasters": []
+ },
+ "response": {
+  "status": "incomplete",
+  "incomplete_details": {
+   "reason": "max_output_tokens"
+  },
+  "output": [
+   {
+    "type": "message",
+    "content": [
+     {
+      "type": "output_text",
+      "text": "{\"proposal\":{\"kind\":\"region\",\"operation\":{\"kind\":\"derive\",\"operation\":\"invert\",\"regionIds\":[\"region_5\"],\"radiusPx\":                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     "
+     }
+    ]
+   }
+  ]
+ }
+}

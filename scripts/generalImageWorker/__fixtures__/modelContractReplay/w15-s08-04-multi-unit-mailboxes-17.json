@@ -1,0 +1,365 @@
+{
+ "replay": {
+  "run": "wave15-001",
+  "task": "s08-04-multi-unit-mailboxes",
+  "call": 17,
+  "sourceHead": "024aa58ee351e196591cf666b9f44f75332505ce",
+  "covers": "expert-critic accept, 8 views",
+  "expect": "admit"
+ },
+ "request": {
+  "version": "general-image-v13",
+  "taskId": "s08-04-multi-unit-mailboxes",
+  "intentEpoch": 0,
+  "role": "critic",
+  "qualityEvidence": {
+   "version": "general-image-localized-quality-v1",
+   "taskId": "s08-04-multi-unit-mailboxes",
+   "intentEpoch": 0,
+   "reviewUnitId": "candidate-2",
+   "sourceSha256": "acfcdcc51e61c6cb75c0000e6283b96673fbb265a1445a20a9bb92387c6d2635",
+   "candidateSha256": "2796873f55a0d7ff69ede3c62ae880dfb53989046a9de4d9c94f438b6901f361",
+   "sourceWidth": 760,
+   "sourceHeight": 761,
+   "detailAvailability": "available",
+   "views": [
+    {
+     "viewId": "quality-view-0",
+     "previewIndex": 0,
+     "assetId": "source",
+     "role": "source",
+     "kind": "individual-full",
+     "width": 511,
+     "height": 512,
+     "sourceRect": {
+      "x": 0,
+      "y": 0,
+      "width": 760,
+      "height": 761
+     },
+     "scale": "downsampled",
+     "previewSha256": "c14c540b313c4dbbed57e0281f98336f5ddbe60fe715be1e4b477dc90aaf769e"
+    },
+    {
+     "viewId": "quality-view-1",
+     "previewIndex": 1,
+     "assetId": "candidate-2",
+     "role": "candidate",
+     "kind": "individual-full",
+     "width": 511,
+     "height": 512,
+     "sourceRect": {
+      "x": 0,
+      "y": 0,
+      "width": 760,
+      "height": 761
+     },
+     "scale": "downsampled",
+     "previewSha256": "dc91ba3e01a796a6e7bdc91e1253a10563d7b7b9df11518db16f912e10b5f3ed"
+    },
+    {
+     "viewId": "quality-view-2",
+     "previewIndex": 2,
+     "assetId": "source",
+     "role": "source",
+     "kind": "native-detail",
+     "width": 512,
+     "height": 457,
+     "sourceRect": {
+      "x": 124,
+      "y": 304,
+      "width": 512,
+      "height": 457
+     },
+     "scale": "native",
+     "previewSha256": "ba2feef820a0b6b064d5dfb338d92e47f9df70439f66cdd86de4674356348cda"
+    },
+    {
+     "viewId": "quality-view-3",
+     "previewIndex": 3,
+     "assetId": "candidate-2",
+     "role": "candidate",
+     "kind": "native-detail",
+     "width": 512,
+     "height": 457,
+     "sourceRect": {
+      "x": 124,
+      "y": 304,
+      "width": 512,
+      "height": 457
+     },
+     "scale": "native",
+     "previewSha256": "e5dad799b7838d0c1c733673fdf4f4fb849dd8440962abc020e183bce583cc8d"
+    },
+    {
+     "viewId": "quality-view-4",
+     "previewIndex": 4,
+     "assetId": "source",
+     "role": "source",
+     "kind": "native-detail",
+     "width": 512,
+     "height": 380,
+     "sourceRect": {
+      "x": 0,
+      "y": 180,
+      "width": 512,
+      "height": 380
+     },
+     "scale": "native",
+     "previewSha256": "b19298f5cf26a57c5b85a38ad6dc7f97a09edd9deb307893dd059d066138f81e"
+    },
+    {
+     "viewId": "quality-view-5",
+     "previewIndex": 5,
+     "assetId": "candidate-2",
+     "role": "candidate",
+     "kind": "native-detail",
+     "width": 512,
+     "height": 380,
+     "sourceRect": {
+      "x": 0,
+      "y": 180,
+      "width": 512,
+      "height": 380
+     },
+     "scale": "native",
+     "previewSha256": "d28195a3a2bddb4d7fbc3ada50bff3f042fa0c5b43b863f01b65c093581f8060"
+    },
+    {
+     "viewId": "quality-view-6",
+     "previewIndex": 6,
+     "assetId": "candidate-2",
+     "role": "candidate",
+     "kind": "native-detail",
+     "width": 512,
+     "height": 512,
+     "sourceRect": {
+      "x": 248,
+      "y": 249,
+      "width": 512,
+      "height": 512
+     },
+     "scale": "native",
+     "previewSha256": "39fcd2481b193f727d01a354ca1e43527e70556b4ab0794e38f80e1bce617f2a"
+    },
+    {
+     "viewId": "quality-view-7",
+     "previewIndex": 7,
+     "assetId": "source",
+     "role": "source",
+     "kind": "native-detail",
+     "width": 512,
+     "height": 512,
+     "sourceRect": {
+      "x": 248,
+      "y": 249,
+      "width": 512,
+      "height": 512
+     },
+     "scale": "native",
+     "previewSha256": "75e3590e0aac8c09c992edcdf04ab55f5a89882b4fba76a2284a45dcaba59ed6"
+    }
+   ],
+   "viewSetDigest": "ca4e82fdaefa898de3c2c24d88252d61e1a9a1ba15518d341c623959b06ecc20"
+  },
+  "routingPolicyId": "2d9348647aca419ad97ca8792c24aed6353aa408c4f093461ccd5ce25e84633e",
+  "routing": {
+   "route": "expert-critic",
+   "reason": "generative-review"
+  },
+  "maxModelCostMicros": 9840000,
+  "planAllowed": false,
+  "goal": "Make this composite marketing image look like one real, naturally photographed scene. The mailbox or storage products (and any people) were placed into a generated environment. Find and fix whatever gives that away: hard, haloed or mismatched subject edges, matte remnants, mismatched lighting or color, missing or floating contact shadows, and anything physically implausible or obviously AI-generated (warped or impossible geometry, garbled signage, malformed hands or limbs, duplicated or melting objects). Preserve the products exactly: door layout, numbers, locks, branding, hardware and proportions. Keep people's identities, poses and positions, the camera framing and real photographic detail. Do not redraw product lettering, invent objects or blur away useful detail. Preserve every source alpha byte. Full-image permission is an outer safety ceiling, not an instruction to regenerate everything. Inspect the combined result closely and report remaining limits honestly.",
+  "assets": [
+   {
+    "id": "source",
+    "name": "source",
+    "role": "source",
+    "width": 760,
+    "height": 761
+   }
+  ],
+  "journal": [],
+  "previews": [
+   {
+    "assetId": "source",
+    "role": "source",
+    "width": 511,
+    "height": 512,
+    "dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+   },
+   {
+    "assetId": "candidate-2",
+    "role": "candidate",
+    "width": 511,
+    "height": 512,
+    "dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+   },
+   {
+    "assetId": "source",
+    "role": "source",
+    "width": 512,
+    "height": 457,
+    "dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "crop": {
+     "x": 124,
+     "y": 304,
+     "width": 512,
+     "height": 457,
+     "sourceWidth": 760,
+     "sourceHeight": 761
+    }
+   },
+   {
+    "assetId": "candidate-2",
+    "role": "candidate",
+    "width": 512,
+    "height": 457,
+    "dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "crop": {
+     "x": 124,
+     "y": 304,
+     "width": 512,
+     "height": 457,
+     "sourceWidth": 760,
+     "sourceHeight": 761
+    }
+   },
+   {
+    "assetId": "source",
+    "role": "source",
+    "width": 512,
+    "height": 380,
+    "dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "crop": {
+     "x": 0,
+     "y": 180,
+     "width": 512,
+     "height": 380,
+     "sourceWidth": 760,
+     "sourceHeight": 761
+    }
+   },
+   {
+    "assetId": "candidate-2",
+    "role": "candidate",
+    "width": 512,
+    "height": 380,
+    "dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "crop": {
+     "x": 0,
+     "y": 180,
+     "width": 512,
+     "height": 380,
+     "sourceWidth": 760,
+     "sourceHeight": 761
+    }
+   },
+   {
+    "assetId": "candidate-2",
+    "role": "candidate",
+    "width": 512,
+    "height": 512,
+    "dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "crop": {
+     "x": 248,
+     "y": 249,
+     "width": 512,
+     "height": 512,
+     "sourceWidth": 760,
+     "sourceHeight": 761
+    }
+   },
+   {
+    "assetId": "source",
+    "role": "source",
+    "width": 512,
+    "height": 512,
+    "dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "crop": {
+     "x": 248,
+     "y": 249,
+     "width": 512,
+     "height": 512,
+     "sourceWidth": 760,
+     "sourceHeight": 761
+    }
+   }
+  ],
+  "feedback": "Browser-created candidate measurements: The browser measured 67915 changed pixels.\nAdvisory partial-application check: detected 13 unchanged/weakly-changed boundary fringe segment(s) (576 px total; top: partial-fringe-1(x=560,y=702,w=45,h=6) [134px], partial-fringe-2(x=352,y=665,w=19,h=8) [59px]) where pixels stayed close to the source object color while neighboring pixels changed. Inspect the attached native close-up crops and address each surfaced finding in localizedEvidence.findings.",
+  "previousProgram": null,
+  "shareEvidence": true,
+  "remainingExperiments": 13,
+  "remainingInspections": 0,
+  "observations": [],
+  "userDirections": [],
+  "imageServicesAllowed": false,
+  "imageService": {
+   "provider": "gemini",
+   "model": "gemini-nano-banana-2.1",
+   "maxCostMicrosPerCall": 4520000,
+   "executionRevision": "gemini-image-jpeg-full-frame-v3-best-of-3-ranked-v1"
+  },
+  "maxImageCostMicros": 36160000,
+  "requirements": [
+   {
+    "id": "req-1",
+    "text": "Integrate the mailbox units into one natural photographic scene by correcting demonstrated edge, lighting, color and ground-contact mismatches without replacing the whole image."
+   },
+   {
+    "id": "req-2",
+    "text": "Preserve all mailbox proportions, door layouts, numbers, locks, branding, hardware, pedestal bases and partially cropped product parts; do not redraw lettering or blur useful detail."
+   },
+   {
+    "id": "req-3",
+    "text": "Preserve the camera framing and unrelated architectural, paving and planting details; correct only visibly demonstrated environmental artifacts or physical inconsistencies."
+   },
+   {
+    "id": "req-4",
+    "text": "Preserve every source alpha byte and inspect the combined result closely, reporting any unresolved limitations."
+   }
+  ],
+  "step": 1,
+  "browserMeasurement": {
+   "changedPixels": 67915,
+   "totalPixels": 578360,
+   "meanAbsoluteDelta": 0.8379668372639878,
+   "maxOutsideMaskDelta": null,
+   "opaquePixels": 578360
+  },
+  "verifiedFacts": {
+   "dimensionsMatchSource": true,
+   "sourceWidth": 760,
+   "sourceHeight": 761,
+   "candidateWidth": 760,
+   "candidateHeight": 761,
+   "totalPixels": 578360,
+   "changedPixels": 67915,
+   "sourceAlphaPreserved": true,
+   "alphaMismatchPixels": 0,
+   "maxAlphaDelta": 0,
+   "permissionMaskPresent": false,
+   "outsidePermissionPreserved": null,
+   "outsidePermissionMismatchPixels": null,
+   "maxOutsidePermissionDelta": null,
+   "detailTilesMeasured": 339,
+   "detailRetainedPercent": 91,
+   "detailLossTiles": 21
+  }
+ },
+ "response": {
+  "status": "completed",
+  "incomplete_details": null,
+  "output": [
+   {
+    "type": "message",
+    "content": [
+     {
+      "type": "output_text",
+      "text": "{\n  \"proposal\": {\n    \"sourceComparison\": {\n      \"localizedEvidence\": {\n        \"version\": \"general-image-localized-quality-v1\",\n        \"viewSetDigest\": \"ca4e82fdaefa898de3c2c24d88252d61e1a9a1ba15518d341c623959b06ecc20\",\n        \"findings\": [\n          {\n            \"requirementId\": \"req-1\",\n            \"viewIds\": [\"quality-view-2\", \"quality-view-3\"],\n            \"bbox\": {\n              \"x\": 0.35,\n              \"y\": 0.82,\n              \"width\": 0.48,\n              \"height\": 0.13\n            },\n            \"category\": \"contact\",\n            \"sourceObservation\": \"The central and right pedestal feet have comparatively weak localized grounding against the brick paving.\",\n            \"candidateObservation\": \"Darker contact shading now anchors both feet, spreading softly onto the paving without changing their contours or obscuring the surrounding brick joints.\",\n            \"origin\": \"intentional-or-valid\",\n            \"disposition\": \"nonissue\",\n            \"severity\": \"none\",\n            \"confidence\": \"high\",\n            \"suggestedIntervention\": \"none\"\n          },\n          {\n            \"requirementId\": \"req-2\",\n            \"viewIds\": [\"quality-view-4\", \"quality-view-5\"],\n            \"bbox\": {\n              \"x\": 0.03,\n              \"y\": 0.32,\n              \"width\": 0.54,\n              \"height\": 0.4\n            },\n            \"category\": \"text-logo\",\n            \"sourceObservation\": \"The left and middle units contain small outlined number labels, round locks, horizontal door seams, projecting slot lips and larger lower doors. Some number shapes are irregular at the available resolution.\",\n            \"candidateObservation\": \"The same labels, locks, seams and slot details remain in corresponding positions with matching shapes. The inherited lettering has not been redrawn; preserving it follows the explicit product-preservation instruction rather than attempting speculative text correction.\",\n            \"origin\": \"inherited\",\n            \"disposition\": \"nonissue\",\n            \"severity\": \"none\",\n            \"confidence\": \"high\",\n            \"suggestedIntervention\": \"none\"\n          },\n          {\n            \"requirementId\": \"req-2\",\n            \"viewIds\": [\"quality-view-7\", \"quality-view-6\"],\n            \"bbox\": {\n              \"x\": 0.52,\n              \"y\": 0.33,\n              \"width\": 0.41,\n              \"height\": 0.61\n            },\n            \"category\": \"geometry\",\n            \"sourceObservation\": \"The right mailbox has two door columns, a broad right side panel, lower compartment doors, an under-cabinet transition and a flared pedestal foot.\",\n            \"candidateObservation\": \"These parts retain their contours, proportions and alignment. Added ground shading does not truncate the pedestal or alter the cabinet boundary against the planting.\",\n            \"origin\": \"intentional-or-valid\",\n            \"disposition\": \"nonissue\",\n            \"severity\": \"none\",\n            \"confidence\": \"high\",\n            \"suggestedIntervention\": \"none\"\n          }\n        ]\n      },\n      \"revision\": \"source-comparison-v2\",\n      \"reviewScope\": \"individual-item\",\n      \"edgeEvidence\": \"sufficient\",\n      \"requirements\": [\n        {\n          \"requirementId\": \"req-1\",\n          \"sourceObservation\": \"Three cream mailbox units and a cropped unit at the left sit in front of a stone building. Ground contact beneath the pedestal feet is relatively weak, while product lighting and surrounding architectural shadows are already broadly compatible.\",\n          \"candidateObservation\": \"Localized contact shadows strengthen the connection between the pedestal feet and paving. The combined scene remains coherent, with no demonstrated new halo, matte remnant, floating base or abrupt shadow cutoff in the supplied views. The image has not been replaced wholesale.\",\n          \"result\": \"met\"\n        },\n        {\n          \"requirementId\": \"req-2\",\n          \"sourceObservation\": \"Visible product details include finial-topped roofs, paired numbered door columns, small locks, projecting slot lips, lower access doors, side panels, flared pedestal bases and the partially cropped leftmost cabinet. Small lettering has source-inherited irregularities.\",\n          \"candidateObservation\": \"Corresponding product contours, door counts and arrangements, number shapes, locks, hardware and pedestal details remain intact. No new branding or lettering is visible, and useful product detail remains sharp. Existing number irregularities are retained in accordance with the explicit prohibition on redrawing product lettering.\",\n          \"result\": \"met\"\n        },\n        {\n          \"requirementId\": \"req-3\",\n          \"sourceObservation\": \"The scene contains beige masonry, dark window frames and blinds, projecting balcony slabs, a low retaining wall, grasses, mulch and brick paving with visible mortar joints. No people are present.\",\n          \"candidateObservation\": \"Framing and architectural, planting and paving features remain in their original positions. The substantive visible change is localized ground shading around the feet; no unrelated object invention, architectural deformation or broad detail removal is apparent.\",\n          \"result\": \"met\"\n        },\n        {\n          \"requirementId\": \"req-4\",\n          \"sourceObservation\": \"The original is 760 by 761 pixels and its alpha channel must be preserved byte for byte.\",\n          \"candidateObservation\": \"Host-verified measurements confirm unchanged dimensions and exact source-alpha preservation, with zero alpha mismatches. Matched full views and native detail views support review of product boundaries, lettering and ground contact. Tiny source lettering remains limited by the original detail rather than being reconstructed.\",\n          \"result\": \"met\"\n        }\n      ],\n      \"preservation\": {\n        \"sourceLandmarks\": [\n          \"Three complete cream mailbox cabinets with finial roofs and a partially cropped cabinet at the left edge.\",\n          \"Paired columns of numbered doors, round locks, slot lips, lower access compartments and visible side panels.\",\n          \"Flared pedestal stems and oval-appearing feet on brick paving.\",\n          \"Beige masonry facade, dark-framed windows and blinds, recessed openings and projecting balcony slabs.\",\n          \"Low stone retaining wall, dense ornamental grasses, mulch and foreground grass stems.\",\n          \"Brick courses and pale mortar joints; no visible people or separate signage.\"\n        ],\n        \"candidateDifferences\": [\n          \"Ground shading is darker and more concentrated beneath and beside the pedestal feet, improving contact.\",\n          \"Cabinet silhouettes, finials, door layouts, number shapes, locks, side panels and pedestal profiles remain visibly corresponding.\",\n          \"The cropped left-edge product remains present rather than being removed or completed with invented geometry.\",\n          \"Building fixtures, planting, paving layout and camera framing remain unchanged in the paired views.\",\n          \"Small source-inherited lettering irregularities remain; no speculative text replacement is visible.\"\n        ],\n        \"result\": \"preserved\"\n      }\n    },\n    \"kind\": \"critique\",\n    \"verdict\": \"accept\",\n    \"uncertainReason\": null,\n    \"summary\": \"Accept: the localized contact-shadow improvements make the mailboxes sit more naturally on the paving while preserving product geometry, lettering, hardware and scene detail. Exact alpha preservation is verified. Small inherited lettering irregularities remain intentionally untouched.\",\n    \"issues\": [],\n    \"metRequirementIds\": [\"req-1\", \"req-2\", \"req-3\", \"req-4\"],\n    \"unmetRequirementIds\": []\n  }\n}"
+     }
+    ]
+   }
+  ]
+ }
+}

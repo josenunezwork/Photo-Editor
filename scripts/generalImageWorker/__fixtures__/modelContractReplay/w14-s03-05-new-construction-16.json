@@ -1,0 +1,430 @@
+{
+ "replay": {
+  "run": "wave14-001",
+  "task": "s03-05-new-construction",
+  "call": 16,
+  "sourceHead": "811a5792b2f06fcf513abaf67ee354f4585775f7",
+  "covers": "critic uncertain",
+  "expect": "admit"
+ },
+ "request": {
+  "version": "general-image-v13",
+  "taskId": "s03-05-new-construction",
+  "intentEpoch": 0,
+  "role": "critic",
+  "qualityEvidence": {
+   "version": "general-image-localized-quality-v1",
+   "taskId": "s03-05-new-construction",
+   "intentEpoch": 0,
+   "reviewUnitId": "candidate-2",
+   "sourceSha256": "2e2cd45097a10232e7e0d77670f097a5a1823a61a61a49db24900bea50994f1b",
+   "candidateSha256": "13269812b675a85f5d76aed47b60cc4c43af9144805ab0cca1a3177aee3b5911",
+   "sourceWidth": 958,
+   "sourceHeight": 958,
+   "detailAvailability": "available",
+   "views": [
+    {
+     "viewId": "quality-view-0",
+     "previewIndex": 0,
+     "assetId": "source",
+     "role": "source",
+     "kind": "individual-full",
+     "width": 512,
+     "height": 512,
+     "sourceRect": {
+      "x": 0,
+      "y": 0,
+      "width": 958,
+      "height": 958
+     },
+     "scale": "downsampled",
+     "previewSha256": "5a88f68d69bca269aee170140726a4dd7a824a0dfcf18ce733a4f491d62eb1d8"
+    },
+    {
+     "viewId": "quality-view-1",
+     "previewIndex": 1,
+     "assetId": "candidate-2",
+     "role": "candidate",
+     "kind": "individual-full",
+     "width": 512,
+     "height": 512,
+     "sourceRect": {
+      "x": 0,
+      "y": 0,
+      "width": 958,
+      "height": 958
+     },
+     "scale": "downsampled",
+     "previewSha256": "ef0247b08c5f21eb9d904e523ae714fb27484dd5e6836ce5067c419fa71ed516"
+    },
+    {
+     "viewId": "quality-view-2",
+     "previewIndex": 2,
+     "assetId": "source",
+     "role": "source",
+     "kind": "native-detail",
+     "width": 222,
+     "height": 242,
+     "sourceRect": {
+      "x": 716,
+      "y": 489,
+      "width": 222,
+      "height": 242
+     },
+     "scale": "native",
+     "previewSha256": "1dc29845a3e6006c6dde7aa0010c8dba3aa847acb6c522dd47e42135dc23b366"
+    },
+    {
+     "viewId": "quality-view-3",
+     "previewIndex": 3,
+     "assetId": "candidate-2",
+     "role": "candidate",
+     "kind": "native-detail",
+     "width": 222,
+     "height": 242,
+     "sourceRect": {
+      "x": 716,
+      "y": 489,
+      "width": 222,
+      "height": 242
+     },
+     "scale": "native",
+     "previewSha256": "1dc29845a3e6006c6dde7aa0010c8dba3aa847acb6c522dd47e42135dc23b366"
+    },
+    {
+     "viewId": "quality-view-4",
+     "previewIndex": 4,
+     "assetId": "source",
+     "role": "source",
+     "kind": "native-detail",
+     "width": 271,
+     "height": 182,
+     "sourceRect": {
+      "x": 687,
+      "y": 776,
+      "width": 271,
+      "height": 182
+     },
+     "scale": "native",
+     "previewSha256": "7cb6f117120d7d01660532386032b5722f9be32004dcd160c06ba082d7dfa0cf"
+    },
+    {
+     "viewId": "quality-view-5",
+     "previewIndex": 5,
+     "assetId": "candidate-2",
+     "role": "candidate",
+     "kind": "native-detail",
+     "width": 271,
+     "height": 182,
+     "sourceRect": {
+      "x": 687,
+      "y": 776,
+      "width": 271,
+      "height": 182
+     },
+     "scale": "native",
+     "previewSha256": "7cb6f117120d7d01660532386032b5722f9be32004dcd160c06ba082d7dfa0cf"
+    },
+    {
+     "viewId": "quality-view-6",
+     "previewIndex": 6,
+     "assetId": "source",
+     "role": "source",
+     "kind": "native-detail",
+     "width": 512,
+     "height": 400,
+     "sourceRect": {
+      "x": 0,
+      "y": 390,
+      "width": 512,
+      "height": 400
+     },
+     "scale": "native",
+     "previewSha256": "91f4cb0f2bbf808a3972ce629f23b5cc3bb5b5ab4e5e520e42edc13ec1c174cc"
+    },
+    {
+     "viewId": "quality-view-7",
+     "previewIndex": 7,
+     "assetId": "candidate-2",
+     "role": "candidate",
+     "kind": "native-detail",
+     "width": 512,
+     "height": 400,
+     "sourceRect": {
+      "x": 0,
+      "y": 390,
+      "width": 512,
+      "height": 400
+     },
+     "scale": "native",
+     "previewSha256": "6752515e4f4a53518e5da744af33ecc395d63df20017fb9e767c407ea86e928a"
+    },
+    {
+     "viewId": "quality-view-8",
+     "previewIndex": 8,
+     "assetId": "candidate-2",
+     "role": "candidate",
+     "kind": "native-detail",
+     "width": 240,
+     "height": 400,
+     "sourceRect": {
+      "x": 480,
+      "y": 390,
+      "width": 240,
+      "height": 400
+     },
+     "scale": "native",
+     "previewSha256": "8d3ec7b06e2be987ffd436ae71e2a78f43ff93d5a1662d8b4d34244db5070682"
+    },
+    {
+     "viewId": "quality-view-9",
+     "previewIndex": 9,
+     "assetId": "source",
+     "role": "source",
+     "kind": "native-detail",
+     "width": 240,
+     "height": 400,
+     "sourceRect": {
+      "x": 480,
+      "y": 390,
+      "width": 240,
+      "height": 400
+     },
+     "scale": "native",
+     "previewSha256": "8d3ec7b06e2be987ffd436ae71e2a78f43ff93d5a1662d8b4d34244db5070682"
+    }
+   ],
+   "viewSetDigest": "be556f6a8910b043919a8714a3533f55a333d836cd69ab696071153be099f0f6"
+  },
+  "routingPolicyId": "2d9348647aca419ad97ca8792c24aed6353aa408c4f093461ccd5ce25e84633e",
+  "routing": {
+   "route": "critic",
+   "reason": "critic"
+  },
+  "maxModelCostMicros": 9840000,
+  "planAllowed": false,
+  "goal": "Make this composite marketing image look like one real, naturally photographed scene. The mailbox or storage products (and any people) were placed into a generated environment. Find and fix whatever gives that away: hard, haloed or mismatched subject edges, matte remnants, mismatched lighting or color, missing or floating contact shadows, and anything physically implausible or obviously AI-generated (warped or impossible geometry, garbled signage, malformed hands or limbs, duplicated or melting objects). Preserve the products exactly: door layout, numbers, locks, branding, hardware and proportions. Keep people's identities, poses and positions, the camera framing and real photographic detail. Do not redraw product lettering, invent objects or blur away useful detail. Preserve every source alpha byte. Full-image permission is an outer safety ceiling, not an instruction to regenerate everything. Inspect the combined result closely and report remaining limits honestly.",
+  "assets": [
+   {
+    "id": "source",
+    "name": "source",
+    "role": "source",
+    "width": 958,
+    "height": 958
+   }
+  ],
+  "journal": [],
+  "previews": [
+   {
+    "assetId": "source",
+    "role": "source",
+    "width": 512,
+    "height": 512,
+    "dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+   },
+   {
+    "assetId": "candidate-2",
+    "role": "candidate",
+    "width": 512,
+    "height": 512,
+    "dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+   },
+   {
+    "assetId": "source",
+    "role": "source",
+    "width": 222,
+    "height": 242,
+    "dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "crop": {
+     "x": 716,
+     "y": 489,
+     "width": 222,
+     "height": 242,
+     "sourceWidth": 958,
+     "sourceHeight": 958
+    }
+   },
+   {
+    "assetId": "candidate-2",
+    "role": "candidate",
+    "width": 222,
+    "height": 242,
+    "dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "crop": {
+     "x": 716,
+     "y": 489,
+     "width": 222,
+     "height": 242,
+     "sourceWidth": 958,
+     "sourceHeight": 958
+    }
+   },
+   {
+    "assetId": "source",
+    "role": "source",
+    "width": 271,
+    "height": 182,
+    "dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "crop": {
+     "x": 687,
+     "y": 776,
+     "width": 271,
+     "height": 182,
+     "sourceWidth": 958,
+     "sourceHeight": 958
+    }
+   },
+   {
+    "assetId": "candidate-2",
+    "role": "candidate",
+    "width": 271,
+    "height": 182,
+    "dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "crop": {
+     "x": 687,
+     "y": 776,
+     "width": 271,
+     "height": 182,
+     "sourceWidth": 958,
+     "sourceHeight": 958
+    }
+   },
+   {
+    "assetId": "source",
+    "role": "source",
+    "width": 512,
+    "height": 400,
+    "dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "crop": {
+     "x": 0,
+     "y": 390,
+     "width": 512,
+     "height": 400,
+     "sourceWidth": 958,
+     "sourceHeight": 958
+    }
+   },
+   {
+    "assetId": "candidate-2",
+    "role": "candidate",
+    "width": 512,
+    "height": 400,
+    "dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "crop": {
+     "x": 0,
+     "y": 390,
+     "width": 512,
+     "height": 400,
+     "sourceWidth": 958,
+     "sourceHeight": 958
+    }
+   },
+   {
+    "assetId": "candidate-2",
+    "role": "candidate",
+    "width": 240,
+    "height": 400,
+    "dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "crop": {
+     "x": 480,
+     "y": 390,
+     "width": 240,
+     "height": 400,
+     "sourceWidth": 958,
+     "sourceHeight": 958
+    }
+   },
+   {
+    "assetId": "source",
+    "role": "source",
+    "width": 240,
+    "height": 400,
+    "dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "crop": {
+     "x": 480,
+     "y": 390,
+     "width": 240,
+     "height": 400,
+     "sourceWidth": 958,
+     "sourceHeight": 958
+    }
+   }
+  ],
+  "feedback": "Browser-created candidate measurements: The browser measured 179 changed pixels.\nAdvisory partial-application check: detected 2 unchanged/weakly-changed boundary fringe segment(s) (418 px total; top: partial-fringe-1(x=30,y=573,w=47,h=76) [262px], partial-fringe-2(x=33,y=518,w=16,h=39) [156px]) where pixels stayed close to the source object color while neighboring pixels changed. Inspect the attached native close-up crops and address each surfaced finding in localizedEvidence.findings.",
+  "previousProgram": null,
+  "shareEvidence": true,
+  "remainingExperiments": 12,
+  "remainingInspections": 0,
+  "observations": [],
+  "userDirections": [],
+  "imageServicesAllowed": false,
+  "imageService": {
+   "provider": "gemini",
+   "model": "gemini-nano-banana-2.1",
+   "maxCostMicrosPerCall": 4520000,
+   "executionRevision": "gemini-image-jpeg-full-frame-v3-best-of-3-ranked-v1"
+  },
+  "maxImageCostMicros": 27120000,
+  "requirements": [
+   {
+    "id": "req-1",
+    "text": "Correct visible compositing edges, halos or matte remnants so the products and people sit naturally in the scene."
+   },
+   {
+    "id": "req-2",
+    "text": "Harmonize visibly mismatched lighting and color, and correct demonstrated contact or shadow problems without removing authentic hardware or detail."
+   },
+   {
+    "id": "req-3",
+    "text": "Repair clearly visible generated-environment defects or physically inconsistent details without inventing objects or blurring useful detail."
+   },
+   {
+    "id": "req-4",
+    "text": "Preserve product geometry, proportions, door layout, numbers, locks, branding and hardware; preserve people's identities, poses and positions."
+   },
+   {
+    "id": "req-5",
+    "text": "Preserve camera framing, unrelated photographic detail and every source alpha byte; inspect the combined result and report unresolved limitations."
+   }
+  ],
+  "step": 1,
+  "browserMeasurement": {
+   "changedPixels": 179,
+   "totalPixels": 917764,
+   "meanAbsoluteDelta": 0.005048411138375443,
+   "maxOutsideMaskDelta": null,
+   "opaquePixels": 917764
+  },
+  "verifiedFacts": {
+   "dimensionsMatchSource": true,
+   "sourceWidth": 958,
+   "sourceHeight": 958,
+   "candidateWidth": 958,
+   "candidateHeight": 958,
+   "totalPixels": 917764,
+   "changedPixels": 179,
+   "sourceAlphaPreserved": true,
+   "alphaMismatchPixels": 0,
+   "maxAlphaDelta": 0,
+   "permissionMaskPresent": false,
+   "outsidePermissionPreserved": null,
+   "outsidePermissionMismatchPixels": null,
+   "maxOutsidePermissionDelta": null
+  }
+ },
+ "response": {
+  "status": "completed",
+  "incomplete_details": null,
+  "output": [
+   {
+    "type": "message",
+    "content": [
+     {
+      "type": "output_text",
+      "text": "{\n  \"proposal\": {\n    \"sourceComparison\": {\n      \"localizedEvidence\": {\n        \"version\": \"general-image-localized-quality-v1\",\n        \"viewSetDigest\": \"be556f6a8910b043919a8714a3533f55a333d836cd69ab696071153be099f0f6\",\n        \"findings\": [\n          {\n            \"requirementId\": \"req-1\",\n            \"viewIds\": [\"quality-view-6\", \"quality-view-7\"],\n            \"bbox\": {\n              \"x\": 0.034,\n              \"y\": 0.589,\n              \"width\": 0.024,\n              \"height\": 0.026\n            },\n            \"category\": \"matte-edge\",\n            \"sourceObservation\": \"A small, irregular white protrusion extends beyond the standing worker's rear trouser contour, below the vest.\",\n            \"candidateObservation\": \"The protrusion remains visible. This view does not resolve whether it is attached clothing or equipment, or an unwanted cutout remnant; brightness alone is not enough to classify it.\",\n            \"origin\": \"inherited\",\n            \"disposition\": \"uncertain\",\n            \"severity\": \"none\",\n            \"confidence\": \"medium\",\n            \"suggestedIntervention\": \"request-evidence\"\n          },\n          {\n            \"requirementId\": \"req-2\",\n            \"viewIds\": [\"quality-view-8\", \"quality-view-9\"],\n            \"bbox\": {\n              \"x\": 0.67,\n              \"y\": 0.49,\n              \"width\": 0.08,\n              \"height\": 0.31\n            },\n            \"category\": \"lighting\",\n            \"sourceObservation\": \"The nearest cabinet's side carries an elongated dark shadow beside the upright level.\",\n            \"candidateObservation\": \"The shadow is retained with the same contour and position. Its relationship to the level and surrounding directional illumination is plausible; it is not evidence of residual matte or damaged cabinet geometry.\",\n            \"origin\": \"intentional-or-valid\",\n            \"disposition\": \"nonissue\",\n            \"severity\": \"none\",\n            \"confidence\": \"medium\",\n            \"suggestedIntervention\": \"none\"\n          },\n          {\n            \"requirementId\": \"req-4\",\n            \"viewIds\": [\"quality-view-8\", \"quality-view-9\"],\n            \"bbox\": {\n              \"x\": 0.501,\n              \"y\": 0.43,\n              \"width\": 0.128,\n              \"height\": 0.357\n            },\n            \"category\": \"text-logo\",\n            \"sourceObservation\": \"The nearest cabinet has two columns of numbered doors, individual locks, a projecting mail-slot flap, and larger lower access doors.\",\n            \"candidateObservation\": \"The door divisions, existing number shapes, lock locations, flap, and lower-door hardware remain consistent with the source. No replacement lettering or additional product copies are visible.\",\n            \"origin\": \"intentional-or-valid\",\n            \"disposition\": \"nonissue\",\n            \"severity\": \"none\",\n            \"confidence\": \"high\",\n            \"suggestedIntervention\": \"none\"\n          }\n        ]\n      },\n      \"revision\": \"source-comparison-v2\",\n      \"reviewScope\": \"individual-item\",\n      \"edgeEvidence\": \"sufficient\",\n      \"requirements\": [\n        {\n          \"requirementId\": \"req-1\",\n          \"sourceObservation\": \"The cabinet boundaries and both workers are visible against the building and pavement. A small white protrusion interrupts the standing worker's rear trouser contour.\",\n          \"candidateObservation\": \"The main boundaries remain stable, without a demonstrated new halo. The white trouser-edge feature remains unresolved as authentic attached detail versus matte residue, so complete edge cleanup cannot be confirmed.\",\n          \"result\": \"unclear\"\n        },\n        {\n          \"requirementId\": \"req-2\",\n          \"sourceObservation\": \"Directional sunlight produces cabinet pedestal shadows, worker shadows, and the upright level's shadow on the nearest cabinet. Boots and pedestal plates meet the pavement.\",\n          \"candidateObservation\": \"These relationships remain coherent: the plates retain ground contact, boots have adjacent shading, and cast shadows are not visibly detached. No demonstrated lighting or color conflict requires removal of authentic hardware.\",\n          \"result\": \"met\"\n        },\n        {\n          \"requirementId\": \"req-3\",\n          \"sourceObservation\": \"The environment contains concrete apartment walls, repeated metal balconies, windows, a paved installation strip, gravel, and bare soil.\",\n          \"candidateObservation\": \"No clearly impossible balcony connections, melting objects, invented signage, or malformed visible limbs are established by the supplied views. The scene details remain intact rather than blurred or regenerated.\",\n          \"result\": \"met\"\n        },\n        {\n          \"requirementId\": \"req-4\",\n          \"sourceObservation\": \"Olive mailbox cabinets have numbered door grids, locks, mail-slot flaps, lower access doors, small labels, pedestal posts, and bolted plates. One worker stands with extended hands; another kneels beside a level with a drill and tool belt.\",\n          \"candidateObservation\": \"The visible product layouts, proportions, number shapes, hardware, and labels are retained. Both workers retain their faces, clothing, poses, positions, helmets, and equipment; no identity or geometry regression is visible.\",\n          \"result\": \"met\"\n        },\n        {\n          \"requirementId\": \"req-5\",\n          \"sourceObservation\": \"The source uses a square frame containing the apartment facade, mailbox row, workers, pavement, gravel, and soil.\",\n          \"candidateObservation\": \"Framing and unrelated photographic detail remain consistent. Verified measurements confirm unchanged dimensions and preservation of every source alpha byte. The unresolved trouser-edge feature is reported rather than treated as a proven correction.\",\n          \"result\": \"met\"\n        }\n      ],\n      \"preservation\": {\n        \"sourceLandmarks\": [\n          \"Olive mailbox row with numbered door grids, circular locks, projecting slot flaps, lower access doors, and small manufacturer labels.\",\n          \"Rectangular pedestal posts, base plates, visible fasteners, and pavement contact shadows.\",\n          \"Standing worker wearing a hard hat, fluorescent vest, dark shirt, jeans, and brown boots, with hands extended toward a cabinet.\",\n          \"Kneeling worker wearing a hard hat and fluorescent vest, with jeans, boots, drill, tool belt, and upright spirit level.\",\n          \"Concrete apartment facade with metal mesh balcony railings, windows, sliding doors, and exposed slab edges.\",\n          \"Concrete walkway seams, foreground gravel texture, bare soil, and square camera framing.\"\n        ],\n        \"candidateDifferences\": [\n          \"The candidate is visually almost unchanged at the supplied scales; verified measurements identify only 179 changed pixels.\",\n          \"Mailbox contours, door layout, existing lettering shapes, locks, slot flaps, labels, posts, and fasteners remain consistent.\",\n          \"The workers' identities, poses, clothing detail, equipment, and positions remain consistent.\",\n          \"Building fixtures, pavement seams, gravel, and soil retain their source appearance.\",\n          \"The small white feature at the standing worker's rear trouser edge remains visible and unresolved, rather than being established as newly introduced damage.\",\n          \"Dimensions and every source alpha byte are verified unchanged.\"\n        ],\n        \"result\": \"preserved\"\n      }\n    },\n    \"kind\": \"critique\",\n    \"verdict\": \"uncertain\",\n    \"uncertainReason\": \"ambiguous-result\",\n    \"summary\": \"Product and people preservation checks pass, and no demonstrated lighting, contact, or environment defect remains. However, the candidate shows almost no perceptible change, and one bright protrusion at the standing worker's trouser boundary cannot be distinguished from an authentic attached detail using the supplied evidence. Full edge-cleanup success is therefore unconfirmed.\",\n    \"issues\": [\n      \"Req-1 remains unclear: the white protrusion behind the standing worker's trousers needs closer source detail before it can safely be retained or repaired. Do not erase it merely because it is bright.\"\n    ],\n    \"metRequirementIds\": [\"req-2\", \"req-3\", \"req-4\", \"req-5\"],\n    \"unmetRequirementIds\": []\n  }\n}"
+     }
+    ]
+   }
+  ]
+ }
+}

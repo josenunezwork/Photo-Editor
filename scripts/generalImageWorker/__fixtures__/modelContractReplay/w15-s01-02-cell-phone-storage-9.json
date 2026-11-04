@@ -1,0 +1,325 @@
+{
+ "replay": {
+  "run": "wave15-001",
+  "task": "s01-02-cell-phone-storage",
+  "call": 9,
+  "sourceHead": "024aa58ee351e196591cf666b9f44f75332505ce",
+  "covers": "routine experiment",
+  "expect": "admit"
+ },
+ "request": {
+  "version": "general-image-v13",
+  "taskId": "s01-02-cell-phone-storage",
+  "intentEpoch": 0,
+  "role": "planner",
+  "routingPolicyId": "2d9348647aca419ad97ca8792c24aed6353aa408c4f093461ccd5ce25e84633e",
+  "routing": {
+   "route": "routine",
+   "reason": "routine"
+  },
+  "maxModelCostMicros": 9840000,
+  "planAllowed": false,
+  "goal": "Make this composite marketing image look like one real, naturally photographed scene. The mailbox or storage products (and any people) were placed into a generated environment. Find and fix whatever gives that away: hard, haloed or mismatched subject edges, matte remnants, mismatched lighting or color, missing or floating contact shadows, and anything physically implausible or obviously AI-generated (warped or impossible geometry, garbled signage, malformed hands or limbs, duplicated or melting objects). Preserve the products exactly: door layout, numbers, locks, branding, hardware and proportions. Keep people's identities, poses and positions, the camera framing and real photographic detail. Do not redraw product lettering, invent objects or blur away useful detail. Preserve every source alpha byte. Full-image permission is an outer safety ceiling, not an instruction to regenerate everything. Inspect the combined result closely and report remaining limits honestly.",
+  "assets": [
+   {
+    "id": "source",
+    "name": "source",
+    "role": "source",
+    "width": 1300,
+    "height": 1300
+   }
+  ],
+  "journal": [],
+  "previews": [
+   {
+    "assetId": "source",
+    "role": "source",
+    "dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "width": 512,
+    "height": 512
+   },
+   {
+    "assetId": "region_3",
+    "role": "region",
+    "dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "width": 512,
+    "height": 512
+   },
+   {
+    "assetId": "source",
+    "role": "source",
+    "dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "width": 326,
+    "height": 332,
+    "crop": {
+     "x": 934,
+     "y": 319,
+     "width": 326,
+     "height": 332,
+     "sourceWidth": 1300,
+     "sourceHeight": 1300
+    }
+   },
+   {
+    "assetId": "source",
+    "role": "source",
+    "dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "width": 392,
+    "height": 423,
+    "crop": {
+     "x": 869,
+     "y": 638,
+     "width": 392,
+     "height": 423,
+     "sourceWidth": 1300,
+     "sourceHeight": 1300
+    }
+   },
+   {
+    "assetId": "source",
+    "role": "source",
+    "dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "width": 510,
+    "height": 451,
+    "crop": {
+     "x": 266,
+     "y": 346,
+     "width": 510,
+     "height": 451,
+     "sourceWidth": 1300,
+     "sourceHeight": 1300
+    }
+   },
+   {
+    "assetId": "region_3",
+    "role": "region",
+    "dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "width": 392,
+    "height": 423,
+    "crop": {
+     "x": 869,
+     "y": 638,
+     "width": 392,
+     "height": 423,
+     "sourceWidth": 1300,
+     "sourceHeight": 1300
+    }
+   }
+  ],
+  "feedback": "Image-service availability: available. The image service is enabled and the existing allowance can cover another call. Prefer admitted local repair of an existing candidate where useful, or honestly report unmet requirements. Do not infer unsupported geometry from an unavailable service.\nStart from the submitted goal.\nRequested close-ups attached; continue with one task action.\nHost capture records for unchanged task inputs (capture geometry only, no visual conclusions): [{\"assetId\":\"source\",\"rect\":[934,319,326,332],\"source\":[1300,1300],\"attached\":true},{\"assetId\":\"source\",\"rect\":[869,638,392,423],\"source\":[1300,1300],\"attached\":true},{\"assetId\":\"source\",\"rect\":[266,346,510,451],\"source\":[1300,1300],\"attached\":true},{\"assetId\":\"region_3\",\"rect\":[869,638,392,423],\"source\":[1300,1300],\"attached\":true}]. Only records marked attached have images in this request. Reuse prior evidence when sufficient; uncovered detail or one focused native-covered view per asset remains eligible.",
+  "previousProgram": null,
+  "shareEvidence": true,
+  "remainingExperiments": 13,
+  "remainingInspections": 4,
+  "remainingRegionOperations": 5,
+  "remainingMethodCreations": 8,
+  "remainingModelCalls": 16,
+  "modelCallCapacity": {
+   "remainingGlobalCalls": 16,
+   "remainingBudgetMicros": 6560000,
+   "plannerRoute": "routine",
+   "plannerCeilingMicros": 410000,
+   "remainingPlannerCalls": 16,
+   "criticCeilingMicros": 410000,
+   "remainingCriticCallsAfterPlanner": 15,
+   "expertCriticCeilingMicros": 410000,
+   "remainingExpertCriticCallsAfterPlanner": 15
+  },
+  "observations": [],
+  "userDirections": [],
+  "imageServicesAllowed": true,
+  "imageService": {
+   "provider": "gemini",
+   "model": "gemini-nano-banana-2.1",
+   "maxCostMicrosPerCall": 4520000,
+   "executionRevision": "gemini-image-jpeg-full-frame-v3-best-of-3-ranked-v1"
+  },
+  "maxImageCostMicros": 36160000,
+  "requirements": [
+   {
+    "id": "req-1",
+    "text": "Integrate the storage products and person into one natural photographic scene, correcting demonstrated edge, color, lighting and contact inconsistencies without indiscriminate regeneration.",
+    "status": "open",
+    "proof": {
+     "kind": "visual"
+    }
+   },
+   {
+    "id": "req-2",
+    "text": "Preserve the storage products\u2019 layout, proportions, doors, numbers, locks, branding and hardware; retain useful photographic detail and do not redraw lettering.",
+    "status": "open",
+    "proof": {
+     "kind": "visual"
+    }
+   },
+   {
+    "id": "req-3",
+    "text": "Preserve the person\u2019s identity, pose and position, including the clipboard, clothing and accessories; correct only demonstrated compositing or anatomical defects.",
+    "status": "open",
+    "proof": {
+     "kind": "visual"
+    }
+   },
+   {
+    "id": "req-4",
+    "text": "Preserve the framing and unrelated architectural features; repair visibly implausible or AI-generated details only where supported by inspection, without inventing objects.",
+    "status": "open",
+    "proof": {
+     "kind": "visual"
+    }
+   },
+   {
+    "id": "req-5",
+    "text": "Preserve every source alpha byte and inspect the combined result closely, reporting any unresolved limitations honestly.",
+    "status": "open",
+    "proof": {
+     "kind": "visual"
+    }
+   }
+  ],
+  "step": 1,
+  "browserMeasurement": null,
+  "regions": [
+   {
+    "id": "region_1_1",
+    "taskId": "s01-02-cell-phone-storage",
+    "intentEpoch": 0,
+    "sourceAssetId": "source",
+    "sourceSha256": "9dc452e3103c4923a59c65bc299ec7056203cec8058b6b8efc0b11197602fefe",
+    "maskSha256": "14edd5770fda2fb58c39adafa99232d6f633c44ba98785fea576502972d80ed0",
+    "width": 1300,
+    "height": 1300,
+    "version": 1,
+    "bounds": {
+     "x": 886,
+     "y": 331,
+     "width": 361,
+     "height": 969
+    },
+    "coverage": 0.12830532544378698,
+    "parentIds": [],
+    "overlayPreviewId": "region_1_1",
+    "provenance": "model",
+    "modelId": "sam3.1-multiplex",
+    "checkpointSha256": "0567debeec80ba4ac6369540c6c248025283cb3ff2b92827509e57e2b3541cb6",
+    "score": 0.97412109375,
+    "scoreKind": "detector-confidence"
+   },
+   {
+    "id": "region_2_1",
+    "taskId": "s01-02-cell-phone-storage",
+    "intentEpoch": 0,
+    "sourceAssetId": "source",
+    "sourceSha256": "9dc452e3103c4923a59c65bc299ec7056203cec8058b6b8efc0b11197602fefe",
+    "maskSha256": "01c8c8474502d6e74da4c0b9db5ea5665c7c1e9fa105f86daf4f87f2a279d54f",
+    "width": 1300,
+    "height": 1300,
+    "version": 2,
+    "bounds": {
+     "x": 877,
+     "y": 665,
+     "width": 211,
+     "height": 154
+    },
+    "coverage": 0.013553254437869823,
+    "parentIds": [],
+    "overlayPreviewId": "region_2_1",
+    "provenance": "model",
+    "modelId": "sam3.1-multiplex",
+    "checkpointSha256": "0567debeec80ba4ac6369540c6c248025283cb3ff2b92827509e57e2b3541cb6",
+    "score": 0.95361328125,
+    "scoreKind": "detector-confidence"
+   },
+   {
+    "id": "region_3",
+    "taskId": "s01-02-cell-phone-storage",
+    "intentEpoch": 0,
+    "sourceAssetId": "source",
+    "sourceSha256": "9dc452e3103c4923a59c65bc299ec7056203cec8058b6b8efc0b11197602fefe",
+    "maskSha256": "bd69eb1f2b3fe824242e91818a0dbe61b8306e5dbfdd578c8e33b8281df3dcb9",
+    "width": 1300,
+    "height": 1300,
+    "version": 3,
+    "bounds": {
+     "x": 877,
+     "y": 331,
+     "width": 370,
+     "height": 969
+    },
+    "coverage": 0.13776390532544378,
+    "parentIds": [
+     "region_1_1",
+     "region_2_1"
+    ],
+    "overlayPreviewId": "region_3",
+    "provenance": "derived",
+    "modelId": "derived",
+    "checkpointSha256": null,
+    "score": null,
+    "scoreKind": null
+   }
+  ],
+  "regionCapabilities": [
+   {
+    "modelId": "sam3.1-multiplex",
+    "checkpointSha256": "0567debeec80ba4ac6369540c6c248025283cb3ff2b92827509e57e2b3541cb6",
+    "scoreModes": [
+     {
+      "promptKind": "geometric",
+      "scoreKind": "predicted-iou"
+     },
+     {
+      "promptKind": "text",
+      "scoreKind": "detector-confidence"
+     }
+    ]
+   }
+  ],
+  "methodSupportSet": {
+   "version": "general-image-method-support-set-v1",
+   "executionRevision": "sam-support-set-preparation-v1",
+   "ready": true,
+   "models": [
+    {
+     "modelId": "sam3.1-multiplex",
+     "checkpointSha256": "0567debeec80ba4ac6369540c6c248025283cb3ff2b92827509e57e2b3541cb6",
+     "executionRevision": "sam-text-region-preparation-v1"
+    }
+   ]
+  },
+  "methodRegionPreparation": {
+   "version": "general-image-method-region-preparation-v2",
+   "ready": true,
+   "executionRevision": "sam-text-region-preparation-v2",
+   "models": [
+    {
+     "modelId": "sam3.1-multiplex",
+     "checkpointSha256": "0567debeec80ba4ac6369540c6c248025283cb3ff2b92827509e57e2b3541cb6",
+     "executionRevision": "sam-text-region-preparation-v1"
+    }
+   ]
+  },
+  "diagnosticRaster": {
+   "version": "diagnostic-raster-v1",
+   "ready": true,
+   "maxCropEdge": 512,
+   "maxRetained": 2
+  },
+  "diagnosticRasters": []
+ },
+ "response": {
+  "status": "completed",
+  "incomplete_details": null,
+  "output": [
+   {
+    "type": "message",
+    "content": [
+     {
+      "type": "output_text",
+      "text": "{\"proposal\":{\"kind\":\"experiment\",\"program\":\"def edit(images, context):\\n    src = images[context[\\\"sourceAssetId\\\"]]\\n    support = images[\\\"mask\\\"][..., 3] > 0\\n    r = defringe_subject_edges(src, support, band_px=\\\"auto\\\", alpha_source=\\\"matting\\\", edit_mask=support)\\n    out = r[\\\"pixels\\\"].copy()\\n    out[~support] = src[~support]\\n    out[..., 3] = src[..., 3]\\n    return {\\\"pixels\\\": out, \\\"summary\\\": \\\"Locally recomposed the person's pale mixed edge pixels while retaining the clipboard, hands, clothing detail, product lettering, architecture and original alpha.\\\", \\\"measurements\\\": r[\\\"measurements\\\"]}\",\"explanation\":\"Inventory: preserve all storage doors, numbers, locks, branding, frame joints and hardware; preserve the woman's identity, hair silhouette, pose, hands, stethoscope, clipboard, clothing and cropped position; preserve windows, doorway, wall, floor and framing. Change the demonstrated pale compositing fringe along her hair, shoulder and sleeve outlines. No object or lettering removal is justified by the supplied close-ups. The inspected union includes the clipboard and person; this first correction stays inside that support, including its actual gaps, rather than treating its bounding box as editable. Exterior fringe, if any remains, will require separate assessment.\",\"targetRegionId\":\"region_3\",\"requirementIds\":[\"req-1\",\"req-2\",\"req-3\",\"req-4\",\"req-5\"]}}"
+     }
+    ]
+   }
+  ]
+ }
+}
