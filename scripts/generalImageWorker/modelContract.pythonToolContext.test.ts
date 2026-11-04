@@ -61,7 +61,7 @@ describe('qualified Python helper model discovery', () => {
     expect(String(catalog.defringeSubjectEdges!.returns)).toMatch(/residualSegments.*bbox \[x0, y0, x1, y1\] in source pixels/s);
     expect(String(catalog.defringeSubjectEdges!.tuning)).toMatch(/Keep band_px="auto"/);
     expect(String(catalog.defringeSubjectEdges!.example)).toContain('defringe_subject_edges(src, images["mask"][..., 3] > 0');
-    expect(String(catalog.defringeSubjectEdges!.useWhen)).toMatch(/matte-edge.*Prefer it over a generative image edit/s);
+    expect(String(catalog.defringeSubjectEdges!.useWhen)).toMatch(/matte-edge.*first pass for thin matte halos; use it at most once per region/s);
     expect((describeGeneralImagePythonToolOverview(toolkit) as unknown as Record<string, Record<string, unknown>>).defringeSubjectEdges).toMatchObject({ call: catalog.defringeSubjectEdges!.call, useWhen: catalog.defringeSubjectEdges!.useWhen });
     expect(describeGeneralImagePythonTools(tools)).not.toHaveProperty('defringeSubjectEdges');
 

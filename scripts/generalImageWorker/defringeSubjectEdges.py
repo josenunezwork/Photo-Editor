@@ -8,13 +8,16 @@ width is measured per contour segment from color profiles across the edge, so
 an uneven fringe gets an uneven band, and the halo left afterwards is reported.
 A hard (binary) mask's pixel-stepped outline is smoothed into an anti-aliased
 curve, and mask specks are dropped, so pasted cut-outs lose stair-stepped rims.
+A wide band is admitted only where its halo color matches the subject's thin matte
+rim, band pixels far from the local subject/scene/matte colors (real structure)
+are kept, and segments the pass did not improve are restored and reported.
 """
 import time as _dfr_time
 import warnings as _dfr_warn
 import numpy as _dfr_np
 from scipy import ndimage as _dfr_ndi
 
-DEFRINGE_REVISION = "defringe-subject-edges-v4"
+DEFRINGE_REVISION = "defringe-subject-edges-v5"
 _dfr_TENT = _dfr_np.array([0.25, 0.5, 0.25], dtype=_dfr_np.float32)
 _dfr_SEG = 16  # contour segment cell, px
 _dfr_IN, _dfr_OUT = 22, 16  # profile depth sampled inside / outside the boundary
@@ -23,6 +26,10 @@ _dfr_RESIDUAL = 24.0  # segment halo energy still worth a second pass
 _dfr_LUMA = _dfr_np.array([0.2126, 0.7152, 0.0722])
 _dfr_SMOOTH = 2.0  # auto outline smoothing sigma for hard masks, px
 _dfr_HARD = 0.15  # matted rim this close to the binary mask is a hard edge
+_dfr_THIN = 3  # halos up to this wide define the subject's matte color, px
+_dfr_MATTE_DIST = 40.0  # wider halos farther than this from the matte are structure, 8-bit sRGB
+_dfr_KEEP = (16.0, 32.0)  # band pixel distance to the fg/bg/matte triangle: replaced .. kept
+_dfr_PAD = 12  # image-edit box padding, px
 
 
 def _dfr_linear(srgb):
@@ -123,8 +130,52 @@ def _dfr_scan(strength):
     return last
 
 
+def _dfr_two_centres(colors, first):
+    """k=2 means over thin-halo colors, seeded with the median and the farthest color."""
+    c = _dfr_np.stack([first, colors[_dfr_np.argmax(_dfr_np.linalg.norm(colors - first, axis=1))]])
+    for _ in range(8):
+        lab = _dfr_np.argmin(_dfr_np.linalg.norm(colors[:, None] - c[None], axis=-1), 1)
+        c = _dfr_np.stack([colors[lab == k].mean(0) if (lab == k).any() else c[k] for k in (0, 1)])
+    return c
+
+
+def _dfr_triangle_distance(p, a, b, c):
+    """Per-row distance from points p to the triangles (a, b, c); all Nx3."""
+    def seg(u, v):
+        uv = v - u
+        t = _dfr_np.clip(((p - u) * uv).sum(-1) / _dfr_np.maximum((uv * uv).sum(-1), 1e-9), 0, 1)
+        return _dfr_np.linalg.norm(p - (u + t[:, None] * uv), axis=-1)
+    edges = _dfr_np.minimum(_dfr_np.minimum(seg(a, b), seg(b, c)), seg(c, a))
+    n = _dfr_np.cross(b - a, c - a)
+    nn = (n * n).sum(-1)
+    off = ((p - a) * n).sum(-1) / _dfr_np.maximum(nn, 1e-9)
+    q = p - off[:, None] * n
+    inside = nn > 1.0
+    for u, v in ((a, b), (b, c), (c, a)):
+        inside &= (_dfr_np.cross(v - u, q - u) * n).sum(-1) >= 0
+    return _dfr_np.where(inside, _dfr_np.abs(off) * _dfr_np.sqrt(nn), edges)
+
+
+def _dfr_merge_boxes(boxes, pad, w, h, limit):
+    """Pad source-pixel boxes, union overlapping ones (first box keeps its rank), keep `limit`."""
+    out = [[max(0, x0 - pad), max(0, y0 - pad), min(w, x1 + pad), min(h, y1 + pad)] for x0, y0, x1, y1 in boxes]
+    merged = True
+    while merged:
+        merged, kept = False, []
+        for b in out:
+            for i, o in enumerate(kept):
+                if b[0] < o[2] and o[0] < b[2] and b[1] < o[3] and o[1] < b[3]:
+                    kept[i] = [min(b[0], o[0]), min(b[1], o[1]), max(b[2], o[2]), max(b[3], o[3])]
+                    merged = True
+                    break
+            else:
+                kept.append(b)
+        out = kept
+    return out[:limit]
+
+
 def defringe_subject_edges(image_rgba, subject_mask, *, band_px="auto", outer_px=None, alpha_source="matting",
-                           edit_mask=None, edge_softness=1.0, matting_seconds=14.0,
+                           edit_mask=None, attached_mask=None, edge_softness=1.0, matting_seconds=14.0,
                            smooth_outline="auto", speckle_px=48):
     """Recompose the subject boundary from clean foreground and scene colors.
 
@@ -135,8 +186,13 @@ def defringe_subject_edges(image_rgba, subject_mask, *, band_px="auto", outer_px
       color profiles across the edge: bins paler or darker than both the clean
       subject and the scene color, contiguous from the rim. The band is that
       width + 1, smoothed along the contour, never narrower than the segment's
-      own halo, at most half a thin part, 1..16 px inside. An int 1..16 forces
-      one width everywhere.
+      own halo, at most half a thin part, 1..16 px inside. A halo wider than 3 px
+      whose color is > 40 sRGB units from the matte color (median halo color of
+      the 1..3 px segments, when >= 5 exist) is structure (a finger, held object,
+      hair, tubing): its band in and out is capped at 4 px. Band pixels farther
+      than 16..32 sRGB units from the local subject/scene/matte triangle are
+      blended back to the original (keptStructurePixels). An int 1..16 forces
+      one width everywhere (no matte cap).
     outer_px: scene pixels outside the boundary that may change; default "auto"
       with band_px="auto" (0..12, widened only where the inside rim halo
       straddles the boundary in the same pale/dark direction), else 1; an int
@@ -146,6 +202,9 @@ def defringe_subject_edges(image_rgba, subject_mask, *, band_px="auto", outer_px
       edges; falls back to mask coverage per tile) or "mask"
       (anti-aliased mask coverage only; crisp product edges).
     edit_mask: optional HxW bool; pixels outside it never change.
+    attached_mask: optional HxW bool of held or touching objects (e.g. a SAM
+      region of a clipboard or cup); the outline within 2 px of it is a contact,
+      not a paste edge: it is not measured and its pixels never change.
     smooth_outline: "auto" (default) smooths a hard (binary) mask's pixel-stepped
       outline with a 2px Gaussian of its signed distance and recomposes the
       pixels the smooth curve moves or mixes (<= 3px from the outline) as an
@@ -155,17 +214,28 @@ def defringe_subject_edges(image_rgba, subject_mask, *, band_px="auto", outer_px
       moves, the smooth curve replaces the matte (matting re-traces steps).
     speckle_px: mask islands and enclosed holes smaller than this many pixels
       are dropped (islands repainted as scene, holes as subject); 0 keeps them.
+    A haloed segment whose energy stays >= 0.8x (from >= 24) or whose pale halo turns
+    dark (biasAfter < -3) is restored (feathered into its neighbors; stepped and
+    flipped pixels stay) and the halo is measured again on the returned pixels.
     Returns dict: revision, uint8 RGBA pixels (source-sized), bandPixels,
     changedPixels, mattedTiles, fallbackTiles, hardTiles, steppedPixels,
     speckleFlipped, outlineShiftPxMax, residualBefore, residualAfter,
     maxChannelDelta, haloEnergyBefore/After (contour-weighted mean over segments
     of halo color distance above the local noise threshold summed over depth,
     8-bit units x px; same references both times), haloBiasBefore/
-    After (signed luma of the halo; + pale, - dark), segments and
-    residualSegments (dicts with source-pixel bbox [x0, y0, x1, y1], haloInPx,
-    haloOutPx, bandInPx, bandOutPx, energyBefore, energyAfter, bias, biasAfter; residual =
-    energyAfter >= 24, worst first) and measurements (flat numbers, <= 27 keys,
-    ready to return). Interior/exterior bytes and all alpha bytes are unchanged.
+    After (signed luma of the halo; + pale, - dark), matteRGB (matte color
+    centers, 8-bit sRGB; empty without >= 5 thin segments), offMatteSegments,
+    keptStructurePixels, contactEdgePixels, revertedSegments,
+    outerHaloBlockedPx/Segments (outer band pixels edit_mask forbade), segments
+    and residualSegments (dicts with source-pixel bbox [x0, y0, x1, y1],
+    haloInPx, haloOutPx, bandInPx, bandOutPx, energyBefore, energyAfter, bias,
+    biasAfter, offMatte, reverted; residual = energyAfter >= 24, worst first),
+    residualBoxes (<= 4 normalized [x0, y0, x1, y1] of the worst segments:
+    reverted, then off-matte halos > 6 px, then residual energy), imageEditBoxes
+    (the same padded 12 px and merged, <= 4, normalized; for a mask-bounded
+    image edit) and measurements (flat numbers, <= 25 keys, ready to return;
+    worst1/worst2 are the first two residualBoxes in source pixels).
+    Interior/exterior bytes and all alpha bytes are unchanged.
     """
     img = _dfr_np.asarray(image_rgba)
     if img.dtype != _dfr_np.uint8 or img.ndim != 3 or img.shape[2] != 4:
@@ -209,6 +279,12 @@ def defringe_subject_edges(image_rgba, subject_mask, *, band_px="auto", outer_px
     allowed = _dfr_np.ones((h, w), bool) if edit_mask is None else _dfr_np.asarray(edit_mask).astype(bool)
     if allowed.shape != (h, w):
         raise ValueError("edit_mask must be HxW on the image grid")
+    contact = _dfr_np.zeros((h, w), bool)
+    if attached_mask is not None:
+        attached = _dfr_np.asarray(attached_mask).astype(bool)
+        if attached.shape != (h, w):
+            raise ValueError("attached_mask must be HxW on the image grid")
+        contact = _dfr_ndi.binary_dilation(attached, iterations=2)
     if isinstance(smooth_outline, str):
         if smooth_outline != "auto":
             raise ValueError("smooth_outline must be 'auto' or 0..4")
@@ -233,10 +309,14 @@ def defringe_subject_edges(image_rgba, subject_mask, *, band_px="auto", outer_px
         cleaned = cleaned | small[lab]
         if cleaned.any() and not cleaned.all():
             inside = cleaned
-    flipped = (inside != original) & allowed
+    flipped = (inside != original) & allowed & ~contact
 
     reach = _dfr_IN + 2
     edge = inside ^ _dfr_ndi.binary_erosion(inside, iterations=1, border_value=1)
+    contact_edge = int((edge & contact).sum())
+    edge &= ~contact  # a held object's contact is not a paste edge
+    if not edge.any():
+        raise ValueError("attached_mask covers every edge pixel")
     near = _dfr_ndi.binary_dilation(edge, iterations=reach) | flipped
     ys, xs = _dfr_np.nonzero(near)
     pad = 48
@@ -245,6 +325,7 @@ def defringe_subject_edges(image_rgba, subject_mask, *, band_px="auto", outer_px
     crop = img[y0:y1, x0:x1]
     cin = inside[y0:y1, x0:x1]
     callow = allowed[y0:y1, x0:x1]
+    ccontact = contact[y0:y1, x0:x1]
     d_in = _dfr_ndi.distance_transform_edt(cin)
     d_out = _dfr_ndi.distance_transform_edt(~cin)
 
@@ -258,7 +339,12 @@ def defringe_subject_edges(image_rgba, subject_mask, *, band_px="auto", outer_px
     segmap = _dfr_np.zeros(cin.shape, _dfr_np.int64)
     segmap[ey, ex] = eseg
     zone = (cin & (d_in <= _dfr_IN + 0.5)) | (~cin & (d_out <= _dfr_OUT + 0.5))
-    nearest = _dfr_ndi.distance_transform_edt(~cedge, return_distances=False, return_indices=True)
+    if ccontact.any():  # pixels nearer the contact than any paste edge join no segment
+        to_edge, nearest = _dfr_ndi.distance_transform_edt(~cedge, return_indices=True)
+        zone &= ~ccontact & (to_edge <= _dfr_np.where(cin, d_in, d_out) + 1.5)
+        del to_edge
+    else:
+        nearest = _dfr_ndi.distance_transform_edt(~cedge, return_distances=False, return_indices=True)
     zy, zx = _dfr_np.nonzero(zone)
     ny, nx = nearest[0][zy, zx], nearest[1][zy, zx]
     del nearest
@@ -300,6 +386,31 @@ def defringe_subject_edges(image_rgba, subject_mask, *, band_px="auto", outer_px
         halo_out[s] = _dfr_scan(strength[s, O - 1::-1][:_dfr_MAX_OUT])
     hits = strength > 0
     energy_before = _dfr_energy(strength)
+    # Matte color: thin (1..3 px) halos are the paste matte; a wider "halo" of another
+    # color is structure along the edge (a finger on a clipboard, hair, tubing).
+    hcol = _dfr_np.full((nseg, 3), _dfr_np.nan)
+    peak = hcol.copy()  # strongest halo bin: the purest matte sample of a segment
+    for s in _dfr_np.nonzero(measured & hits.any(1))[0]:
+        hcol[s] = P[s][hits[s]].mean(0)
+        peak[s] = P[s, strength[s].argmax()]
+    halo = _dfr_np.maximum(halo_in, halo_out)
+    colored = _dfr_np.isfinite(hcol).all(1)
+    thin = colored & (halo >= 1) & (halo <= _dfr_THIN)
+    wide = colored & (halo > _dfr_THIN)
+    centres = mattes = _dfr_np.zeros((0, 3))
+    off_matte = _dfr_np.zeros(nseg, bool)
+    nearest_centre = _dfr_np.zeros(nseg, int)
+    if thin.sum() >= 5:
+        filled = _dfr_np.where(colored[:, None], hcol, 0.0)
+        for k in (1, 2):
+            centres = _dfr_np.median(hcol[thin], 0)[None] if k == 1 else _dfr_two_centres(hcol[thin], centres[0])
+            dist = _dfr_np.linalg.norm(filled[:, None] - centres[None], axis=-1)
+            nearest_centre = dist.argmin(1)
+            off_matte = wide & (dist.min(1) > _dfr_MATTE_DIST)
+            if off_matte.sum() <= 0.7 * wide.sum():
+                break
+        mattes = _dfr_np.stack([_dfr_np.median(peak[thin & (nearest_centre == k)], 0) if (thin & (nearest_centre == k)).any()
+                                else centres[k] for k in range(len(centres))])
     # A band never takes more than half of a thin part (fingers, straps, gaps).
     ncx = (x1 - x0) // _dfr_SEG + 1
     gy, gx = _dfr_np.divmod(cell_ids, ncx)
@@ -332,8 +443,15 @@ def defringe_subject_edges(image_rgba, subject_mask, *, band_px="auto", outer_px
         cap = _dfr_np.where(deep >= full, hi, _dfr_np.maximum(lo, deep // 2))[eseg]
         return _dfr_np.clip(_dfr_np.minimum(_dfr_np.ceil(_dfr_np.maximum(smooth, floor) - 0.05), cap), lo, hi)
 
-    w_in = widths(auto_in, _dfr_np.where(halo_in > 0, halo_in + 1, 1).astype(float), 1, _dfr_MAX_IN, band_px, 2.0, deep_in, _dfr_IN)
-    w_out = widths(auto_out, _dfr_np.where(halo_out > 0, halo_out + 1, 0).astype(float), 0, _dfr_MAX_OUT, outer_px, 0.0, deep_out, _dfr_OUT)
+    cap = _dfr_THIN + 1.0  # off-matte band in and out, before and after smoothing along the contour
+    own_in = _dfr_np.where(halo_in > 0, halo_in + 1, 1).astype(float)
+    own_out = _dfr_np.where(halo_out > 0, halo_out + 1, 0).astype(float)
+    w_in = widths(auto_in, _dfr_np.where(off_matte, _dfr_np.minimum(own_in, cap), own_in), 1, _dfr_MAX_IN, band_px, 2.0, deep_in, _dfr_IN)
+    w_out = widths(auto_out, _dfr_np.where(off_matte, _dfr_np.minimum(own_out, cap), own_out), 0, _dfr_MAX_OUT, outer_px, 0.0, deep_out, _dfr_OUT)
+    if auto_in:
+        w_in = _dfr_np.where(off_matte[eseg], _dfr_np.minimum(w_in, cap), w_in)
+    if auto_out:
+        w_out = _dfr_np.where(off_matte[eseg], _dfr_np.minimum(w_out, cap), w_out)
     win_map = _dfr_np.zeros(cin.shape, _dfr_np.float32)
     wout_map = win_map.copy()
     win_map[ey, ex], wout_map[ey, ex] = w_in, w_out
@@ -341,6 +459,10 @@ def defringe_subject_edges(image_rgba, subject_mask, *, band_px="auto", outer_px
     geom[zy, zx] = _dfr_np.where(zin, d_in[zy, zx] <= win_map[ny, nx], d_out[zy, zx] <= wout_map[ny, nx])
     cflip = flipped[y0:y1, x0:x1]
     geom |= cflip
+    blocked = geom & ~cin & ~callow  # outer halo band that edit_mask forbids
+    segfull = _dfr_np.full(cin.shape, -1, _dfr_np.int64)
+    segfull[zy, zx] = zseg
+    blocked_segments = len(_dfr_np.unique(segfull[blocked & (segfull >= 0)]))
     signed = _dfr_np.where(cin, d_in - 0.5, 0.5 - d_out)
     softness = max(float(edge_softness), 0.25)
     smooth = _dfr_ndi.gaussian_filter(signed, sigma) if sigma > 0 else signed
@@ -348,7 +470,7 @@ def defringe_subject_edges(image_rgba, subject_mask, *, band_px="auto", outer_px
     # against their own color as the clean side (a straight edge stays untouched).
     shift = _dfr_np.abs(_dfr_np.clip(0.5 + smooth / softness, 0, 1) - _dfr_np.clip(0.5 + signed / softness, 0, 1))
     corner = (_dfr_np.abs(signed) <= 3.0) & (shift > 0.04) if sigma > 0 else _dfr_np.zeros(cin.shape, bool)
-    stepped = corner & ~geom & callow
+    stepped = corner & ~geom & callow & ~ccontact
     band = (geom & callow) | stepped
     known_fg = cin & ~geom
     known_bg = ~cin & ~geom
@@ -410,22 +532,70 @@ def defringe_subject_edges(image_rgba, subject_mask, *, band_px="auto", outer_px
         t = _dfr_np.clip(((colors - bg) * axis).sum(-1) / axis_norm, 0, 1)
         return float(_dfr_np.linalg.norm(colors - (bg + t[:, None] * axis), axis=-1).mean())
 
-    out_rgb = _dfr_np.rint(_dfr_srgb(recomposed) * 255.0).astype(_dfr_np.uint8)
     before_rgb = crop[..., :3][band]
-    result = img.copy()
-    result[y0:y1, x0:x1][..., :3][band] = out_rgb
+    exempt = (stepped | cflip)[band]
+    # Structure gate, in 8-bit sRGB: a band pixel far from the triangle of local
+    # subject, local scene and matte color is real structure and is blended back.
+    # Thin segments answer to their own strongest halo color, wide ones to the
+    # nearest matte, halo-free ones to the matte (or the median halo color).
+    bseg = _dfr_np.maximum(segfull[band], 0)
+    f8, b8 = _dfr_srgb(fg) * 255.0, _dfr_srgb(bg) * 255.0
+    vertex = peak.copy()
+    if len(mattes):
+        vertex = _dfr_np.where((colored & ~thin)[:, None], mattes[nearest_centre], vertex)
+    if colored.any():
+        vertex[~colored] = mattes[0] if len(mattes) else _dfr_np.median(peak[colored], 0)
+    m8 = vertex[bseg]
+    m8 = _dfr_np.where(_dfr_np.isfinite(m8), 2.0 * m8 - (f8 + b8) / 2, (f8 + b8) / 2)  # profile bins dilute the matte: reach 2x past it
+    d = _dfr_triangle_distance(before_rgb.astype(_dfr_np.float64), f8, b8, m8)
+    lo, hi = _dfr_KEEP
+    t = _dfr_np.clip((d - lo) / (hi - lo), 0.0, 1.0)
+    keep_map = _dfr_np.zeros(cin.shape, _dfr_np.float32)
+    keep_map[band] = _dfr_np.where(exempt, 0.0, t * t * (3.0 - 2.0 * t))
+    support = _dfr_ndi.gaussian_filter(band.astype(_dfr_np.float32), 1.5)
+    keep = _dfr_np.clip(_dfr_ndi.gaussian_filter(keep_map, 1.5) / _dfr_np.maximum(support, 1e-6), 0.0, 1.0)[band]
+    keep[exempt] = 0.0
+    kept_structure = int((keep > 0.5).sum())
+    del keep_map, support, m8, d, t
+
+    def compose(hold):
+        """Band pixels mixed back toward the original by `hold` (1 = original bytes)."""
+        out = _dfr_np.rint(_dfr_srgb(recomposed * (1.0 - hold[:, None]) + band_lin * hold[:, None]) * 255.0)
+        out = _dfr_np.where(hold[:, None] >= 1.0 - 1e-6, before_rgb, out).astype(_dfr_np.uint8)
+        res = img.copy()
+        res[y0:y1, x0:x1][..., :3][band] = out
+        return out, res
+
+    def remeasure(res):
+        """Same segments, references and thresholds on the result: what halo is left."""
+        P2, _ = _dfr_profiles(res[y0:y1, x0:x1][zy, zx, :3].astype(_dfr_np.float64), key, nseg * nb)
+        P2 = P2.reshape(nseg, nb, 3)
+        strength2, luma2, _ = _dfr_strength(P2, ok, F, B, tau, sign)
+        strength2[:, O:] = _dfr_strength(P2, ok, F, B, tau, _dfr_np.zeros(nseg))[0][:, O:]
+        strength2[sign == 0, :O] = 0.0
+        return _dfr_energy(strength2), _dfr_np.where(nhit > 0, (luma2 * hits).sum(1) / _dfr_np.maximum(nhit, 1), 0.0)
+
+    nhit = hits.sum(1)
+    bias = _dfr_np.where(nhit > 0, (luma * hits).sum(1) / _dfr_np.maximum(nhit, 1), 0.0)
+    perm = _dfr_np.bincount(zseg[band[zy, zx]], minlength=nseg) > 0
+    report = measured & perm
+    out_rgb, result = compose(keep)
+    energy_after, bias_after = remeasure(result)
+    # Self-revert: a segment the pass did not improve (or turned a pale halo dark) gets
+    # its original pixels back, feathered into its neighbors. The energy ratio speaks
+    # only for a measured on-matte halo: off-matte structure is kept on purpose, and a
+    # halo-free segment's energy is detail beyond its band.
+    reverted = report & (((energy_before >= _dfr_RESIDUAL) & (energy_after >= 0.8 * energy_before) & (halo > 0) & ~off_matte)
+                         | ((bias > 0) & (bias_after < -3.0)))
+    if reverted.any():
+        own = _dfr_np.isin(segfull, _dfr_np.nonzero(reverted)[0]).astype(_dfr_np.float32)
+        restore = _dfr_np.maximum(own, _dfr_np.minimum(_dfr_ndi.gaussian_filter(own, 2.0) * 2.0, 1.0))[band]
+        restore[exempt] = 0.0
+        out_rgb, result = compose(1.0 - (1.0 - keep) * (1.0 - restore))
+        energy_after, bias_after = remeasure(result)
     after_lin = _dfr_linear(out_rgb.astype(_dfr_np.float64) / 255.0)
     delta = _dfr_np.abs(out_rgb.astype(_dfr_np.int16) - before_rgb.astype(_dfr_np.int16)).max(-1)
 
-    # Same segments, references and thresholds on the result: what halo is left.
-    P2, _ = _dfr_profiles(result[y0:y1, x0:x1][zy, zx, :3].astype(_dfr_np.float64), key, nseg * nb)
-    P2 = P2.reshape(nseg, nb, 3)
-    strength2, luma2, _ = _dfr_strength(P2, ok, F, B, tau, sign)
-    strength2[:, O:] = _dfr_strength(P2, ok, F, B, tau, _dfr_np.zeros(nseg))[0][:, O:]
-    strength2[sign == 0, :O] = 0.0
-    energy_after = _dfr_energy(strength2)
-    perm = _dfr_np.bincount(zseg[band[zy, zx]], minlength=nseg) > 0
-    report = measured & perm
     count = _dfr_np.bincount(eseg, minlength=nseg).astype(float)
     lo_y = _dfr_np.full(nseg, h)
     lo_x = _dfr_np.full(nseg, w)
@@ -442,18 +612,28 @@ def defringe_subject_edges(image_rgba, subject_mask, *, band_px="auto", outer_px
     segments = []
     for s in _dfr_np.nonzero(report)[0]:
         grow = int(max(b_in[s], b_out[s], halo_in[s], halo_out[s])) + 1
-        hit = hits[s]
         segments.append({
             "bbox": [int(max(0, x0 + lo_x[s] - grow)), int(max(0, y0 + lo_y[s] - grow)),
                      int(min(w, x0 + hi_x[s] + grow + 1)), int(min(h, y0 + hi_y[s] + grow + 1))],
             "haloInPx": int(halo_in[s]), "haloOutPx": int(halo_out[s]),
             "bandInPx": int(b_in[s]), "bandOutPx": int(b_out[s]),
             "energyBefore": round(float(energy_before[s]), 2), "energyAfter": round(float(energy_after[s]), 2),
-            "bias": round(float(luma[s][hit].mean()), 2) if hit.any() else 0.0,
-            "biasAfter": round(float(luma2[s][hit].mean()), 2) if hit.any() else 0.0,
-            "_weight": float(count[s]), "_hit": bool(hit.any())})
+            "bias": round(float(bias[s]), 2), "biasAfter": round(float(bias_after[s]), 2),
+            "offMatte": bool(off_matte[s]), "reverted": bool(reverted[s]),
+            "_weight": float(count[s]), "_hit": bool(nhit[s] > 0)})
     residual_segments = sorted((g for g in segments if g["energyAfter"] >= _dfr_RESIDUAL),
                                key=lambda g: -g["energyAfter"])
+    # The boxes to hand to a bounded image edit: what the pass gave back, wide
+    # off-matte structure it would not touch, then the largest residual halo.
+    worst = []
+    for rows in (sorted((g for g in segments if g["reverted"]), key=lambda g: -g["energyAfter"]),
+                 sorted((g for g in segments if g["offMatte"] and max(g["haloInPx"], g["haloOutPx"]) > 6),
+                        key=lambda g: -g["energyAfter"]),
+                 residual_segments):
+        worst += [g for g in rows if all(g is not k for k in worst)]
+
+    def norm(box):
+        return [round(box[0] / w, 4), round(box[1] / h, 4), round(box[2] / w, 4), round(box[3] / h, 4)]
 
     def mean(field, rows):
         wsum = sum(g["_weight"] for g in rows)
@@ -461,7 +641,7 @@ def defringe_subject_edges(image_rgba, subject_mask, *, band_px="auto", outer_px
 
     biased = [g for g in segments if g["_hit"]]
     widths_in = sorted(g["haloInPx"] for g in segments)
-    flat = {"changedPixels": int((delta > 0).sum()), "bandPixels": int(band.sum()),
+    flat = {"changedPixels": int((delta > 0).sum()),
             "haloEnergyBefore": mean("energyBefore", segments), "haloEnergyAfter": mean("energyAfter", segments),
             "haloBiasBefore": mean("bias", biased), "haloBiasAfter": mean("biasAfter", biased),
             "haloSegments": len(segments), "residualSegmentCount": len(residual_segments),
@@ -469,8 +649,9 @@ def defringe_subject_edges(image_rgba, subject_mask, *, band_px="auto", outer_px
             "haloInPxMax": widths_in[-1] if widths_in else 0,
             "haloOutPxMax": max((g["haloOutPx"] for g in segments), default=0),
             "bandInPxMax": int(band_px if not auto_in else max((g["bandInPx"] for g in segments), default=0)),
-            "steppedPixels": int(stepped.sum()), "speckleFlipped": int(flipped.sum()), "hardTiles": hard}
-    for i, g in enumerate(residual_segments[:2], 1):
+            "steppedPixels": int(stepped.sum()), "offMatteSegments": int(off_matte.sum()),
+            "keptStructurePixels": kept_structure, "contactEdgePixels": contact_edge}
+    for i, g in enumerate(worst[:2], 1):
         for name, value in zip(("X0", "Y0", "X1", "Y1"), g["bbox"]):
             flat[f"worst{i}{name}"] = value
         flat[f"worst{i}Energy"] = g["energyAfter"]
@@ -496,7 +677,16 @@ def defringe_subject_edges(image_rgba, subject_mask, *, band_px="auto", outer_px
         "haloEnergyAfter": flat["haloEnergyAfter"],
         "haloBiasBefore": flat["haloBiasBefore"],
         "haloBiasAfter": flat["haloBiasAfter"],
+        "matteRGB": [[round(float(v), 1) for v in c] for c in mattes],
+        "offMatteSegments": int(off_matte.sum()),
+        "keptStructurePixels": kept_structure,
+        "contactEdgePixels": contact_edge,
+        "revertedSegments": int(reverted.sum()),
+        "outerHaloBlockedPx": int(blocked.sum()),
+        "outerHaloBlockedSegments": blocked_segments,
         "segments": segments,
         "residualSegments": residual_segments[:8],
+        "residualBoxes": [norm(g["bbox"]) for g in worst[:4]],
+        "imageEditBoxes": [norm(b) for b in _dfr_merge_boxes([g["bbox"] for g in worst[:6]], _dfr_PAD, w, h, 4)],
         "measurements": flat,
     }

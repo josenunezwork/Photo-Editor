@@ -23,8 +23,9 @@ describe('host-shipped Python helper preludes', () => {
     expect(source).toContain('def defringe_subject_edges(image_rgba, subject_mask, *, band_px="auto",');
     expect(source).toContain('matte_foreground(');
     expect(source).toContain('"residualSegments"');
+    expect(source).toContain('"imageEditBoxes"');
     // The prelude leaves well over half of the worker's program limit to the caller.
-    expect(prelude!.length).toBeLessThan(12_288);
+    expect(prelude!.length).toBeLessThan(16_384);
   });
 
   it('refuses rather than truncating when the prelude would exceed the worker limit', () => {
