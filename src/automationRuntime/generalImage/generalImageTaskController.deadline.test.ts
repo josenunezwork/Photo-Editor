@@ -1,9 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 import { GENERAL_IMAGE_TEST_POLICY, generalImageTestTurn } from '@/test/generalImageModelFixture';
-import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageModelRequest, type GeneralImagePace, type GeneralImageProposal, type GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
+import { GENERAL_IMAGE_LIMITS, GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageModelRequest, type GeneralImagePace, type GeneralImageProposal, type GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
 import { GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, type GeneralImageQualityFinding } from '@/lib/automation/generalImage/qualityEvidenceTypes';
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { createGeneralImageTaskController } from './generalImageTaskController';
+import { GENERAL_IMAGE_DEADLINE_RESERVE_MS } from './generalImageDeadlineReserve';
 
 const source: GeneralImageAsset = { id: 'source', name: 'Original', role: 'source', ...encodeGeneralImagePixels(2, 1, new Uint8Array([10, 20, 30, 255, 40, 50, 60, 255]))! };
 const edit: GeneralImageProposal = { kind: 'image-edit', prompt: 'Improve appearance', sourceAssetId: 'source', maskAssetId: null, explanation: 'One image result' };
@@ -15,7 +16,7 @@ const revise = (request: GeneralImageModelRequest, severities: readonly GeneralI
 };
 const UNCERTAIN = 'The edge cannot be judged.';
 const uncertain = (request: GeneralImageModelRequest): GeneralImageProposal => ({ kind: 'critique', verdict: 'uncertain', uncertainReason: 'insufficient-evidence', summary: UNCERTAIN, issues: ['Edge evidence is insufficient.'], qualityEvidence: { version: GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, viewSetDigest: request.qualityEvidence!.viewSetDigest, findings: [] } });
-type Script = Readonly<{ pace?: GeneralImagePace; status?: Record<string, unknown>; planner: (request: GeneralImageModelRequest, index: number) => GeneralImageProposal; critic: (request: GeneralImageModelRequest, index: number) => GeneralImageProposal; onEdit?: (index: number) => void; onCritic?: (index: number) => void }>;
+type Script = Readonly<{ pace?: GeneralImagePace; status?: Record<string, unknown>; regions?: boolean; planner: (request: GeneralImageModelRequest, index: number) => GeneralImageProposal; critic: (request: GeneralImageModelRequest, index: number) => GeneralImageProposal; onEdit?: (index: number) => void; onCritic?: (index: number) => void }>;
 
 async function run(script: Script, clock = { at: 0 }) {
   const planners: GeneralImageModelRequest[] = [], critics: GeneralImageModelRequest[] = []; let edits = 0;
@@ -25,7 +26,7 @@ async function run(script: Script, clock = { at: 0 }) {
       if (request.role === 'planner') { planners.push(request); return generalImageTestTurn(request, script.planner(request, planners.length)); }
       critics.push(request); script.onCritic?.(critics.length); return generalImageTestTurn(request, script.critic(request, critics.length));
     }),
-    experiment: vi.fn(), cancel: vi.fn(async () => undefined),
+    experiment: vi.fn(), cancel: vi.fn(async () => undefined), ...(script.regions ? { region: vi.fn() } : {}),
     imageEdit: vi.fn(async () => { edits += 1; script.onEdit?.(edits); return { pixels: encodeGeneralImagePixels(2, 1, new Uint8Array([20 + edits, 20, 30, 255, 40, 50, 60, 255]))!, summary: 'Edited', measurements: {}, chargedMicros: 10, costStatus: 'reported' as const }; }),
   };
   const controller = createGeneralImageTaskController(worker, { capture: vi.fn(), publish: vi.fn() }, { now: () => clock.at });
@@ -66,6 +67,30 @@ describe('ordinary task planner surface', () => {
     expect(f.planners[0]!.remainingMethodCreations).toBe(0);
     expect(f.planners[1]!.remainingMethodCreations).toBeGreaterThan(0);
     expect(f.planners[1]!.methodRegionPreparation).toEqual(methodRegionPreparation);
+    f.controller.dispose();
+  });
+});
+
+describe('remaining-time signal', () => {
+  const bareRevise: GeneralImageProposal = { kind: 'critique', verdict: 'revise', summary: 'Edge remains', issues: ['Edge remains'] };
+  const reviseWithoutFindings = (request: GeneralImageModelRequest) => ({ ...bareRevise, qualityEvidence: { version: GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, viewSetDigest: request.qualityEvidence!.viewSetDigest, findings: [] } }) as GeneralImageProposal;
+  it('tells the planner the time left and a measured cycle estimate', async () => {
+    const clock = { at: 0 };
+    const f = await run({ planner: (_request, index) => index < 3 ? edit : { kind: 'finish', outcome: 'partial', summary: 'Done.', unmet: [] }, critic: reviseWithoutFindings, onEdit: index => { clock.at += index * 50_000; } }, clock);
+    expect(f.planners.map(request => [request.remainingTaskMs, request.cycleEstimateMs])).toEqual([[GENERAL_IMAGE_LIMITS.taskTimeoutMs, 240_000], [GENERAL_IMAGE_LIMITS.taskTimeoutMs - 50_000, 240_000], [GENERAL_IMAGE_LIMITS.taskTimeoutMs - 150_000, 100_000]]);
+    f.controller.dispose();
+  });
+  it('narrows to polishing the reviewed result when another cycle cannot fit before the reserve', async () => {
+    const clock = { at: 0 };
+    const f = await run({ regions: true, planner: (_request, index) => index === 1 ? edit : { kind: 'finish', outcome: 'partial', summary: 'Done.', unmet: [] }, critic: reviseWithoutFindings, onCritic: () => { clock.at = GENERAL_IMAGE_LIMITS.taskTimeoutMs - GENERAL_IMAGE_DEADLINE_RESERVE_MS - 200_000; } }, clock);
+    expect(f.planners[0]).toMatchObject({ planAllowed: true, remainingRegionOperations: 8 });
+    expect(f.planners[1]).toMatchObject({ planAllowed: false, remainingRegionOperations: 0, remainingMethodCreations: 0, remainingTaskMs: GENERAL_IMAGE_DEADLINE_RESERVE_MS + 200_000 });
+    f.controller.dispose();
+  });
+  it('keeps the full surface while another cycle still fits', async () => {
+    const clock = { at: 0 };
+    const f = await run({ regions: true, planner: (_request, index) => index === 1 ? edit : { kind: 'finish', outcome: 'partial', summary: 'Done.', unmet: [] }, critic: reviseWithoutFindings, onCritic: () => { clock.at = GENERAL_IMAGE_LIMITS.taskTimeoutMs - GENERAL_IMAGE_DEADLINE_RESERVE_MS - 240_000; } }, clock);
+    expect(f.planners[1]).toMatchObject({ planAllowed: true, remainingRegionOperations: 8 });
     f.controller.dispose();
   });
 });
