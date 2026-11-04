@@ -8,7 +8,7 @@ import { GENERAL_IMAGE_LIMITS, GENERAL_IMAGE_PROTOCOL, type GeneralImageModelReq
 import { GENERAL_IMAGE_MAX_WIRE_BYTES, parseGeneralImageServiceResult } from '@/lib/automation/generalImage/protocol';
 import { createGeneralImagePreview, countGeneralImageChangedPixels } from '@/lib/automation/generalImage/pixels';
 import { parseGeneralImageModelReceipt } from '@/lib/automation/generalImage/modelRouting';
-import { GENERAL_IMAGE_IMAGE_VARIANTS_SCHEMA as VERSION, GENERAL_IMAGE_IMAGE_VARIANTS_SELECTION as SELECTION, type GeneralImageImageVariantsRequest, type GeneralImageImageVariantsResult, type GeneralImageImageVariantOutcome, type GeneralImageImageVariantsSelectRequest, type GeneralImageImageVariantsSelectResult, type GeneralImageImageVariantSelectionBackend, type GeneralImageImageVariantSelectionRequest, type GeneralImageImageVariantsCapacity } from '@/lib/automation/generalImage/imageVariantTypes';
+import { GENERAL_IMAGE_IMAGE_VARIANTS_SCHEMA as VERSION, GENERAL_IMAGE_IMAGE_VARIANTS_SELECTION as SELECTION, type GeneralImageImageVariantsRequest, type GeneralImageImageVariantsResult, type GeneralImageImageVariantOutcome, type GeneralImageImageVariantReceipt, type GeneralImageImageVariantsSelectRequest, type GeneralImageImageVariantsSelectResult, type GeneralImageImageVariantSelectionBackend, type GeneralImageImageVariantSelectionRequest, type GeneralImageImageVariantsCapacity } from '@/lib/automation/generalImage/imageVariantTypes';
 import { imageVariantsFitBounds } from '@/lib/automation/generalImage/imageVariantBounds';
 import type { GeneralImageWorkingOutputProof } from '@/lib/automation/generalImage/workingInputTypes';
 import { ImageServiceFailure } from './imageServiceFailure';
@@ -34,6 +34,7 @@ export class ImageVariantsBatch {
   #selected = false;
   #finished = false;
   #generated = false;
+  #imageReceipts: readonly GeneralImageImageVariantReceipt[] = [];
   #pins: WorkingInputVariantReservation;
   constructor(readonly request: GeneralImageImageVariantsRequest, readonly registry: WorkingInputRegistry, readonly budget: ImageVariantsBudget, readonly policy: GeneralImageModelRoutingPolicy, readonly current: () => boolean, pins: WorkingInputVariantReservation) {
     this.#pins = pins;
@@ -45,6 +46,8 @@ export class ImageVariantsBatch {
   #releaseReview(arm: Arm): void { if (!arm.reviewHeld) return; arm.reviewHeld = false; this.budget.heldModelCalls--; this.budget.heldModelMicros -= this.request.reviewCeilingMicros; }
   #releaseSelector(): void { if (!this.#selectorHeld) return; this.#selectorHeld = false; this.budget.heldModelCalls--; this.budget.heldModelMicros -= this.request.selectorCeilingMicros; }
   finish(): void { if (this.#finished) return; this.#finished = true; for (const arm of this.#arms) this.#releaseReview(arm); this.#releaseSelector(); this.registry.releaseVariantOutputs(this.#pins); }
+  get imageReceipts(): readonly GeneralImageImageVariantReceipt[] { return this.#imageReceipts; }
+  ownsOutput(outputId: string): boolean { return this.#arms.some(arm=>arm.output?.outputId===outputId); }
   get active(): boolean { return !this.#finished; }
   allowsReview(outputId: string | undefined): boolean { return this.active && !this.#selected && outputId!==undefined && this.#arms.some(arm=>arm.output!==null&&arm.output.outputId===outputId); }
   matches(taskId: string, intentEpoch: number, batchId: string): boolean { return this.request.taskId === taskId && this.request.intentEpoch === intentEpoch && this.batchId === batchId; }
@@ -77,19 +80,24 @@ export class ImageVariantsBatch {
         return { arm, dispatchedAt, result: null, failure: { code: 'image-service-failed', kind: failure.kind, dispatch: failure.dispatch } satisfies GeneralImageImageServiceFailure };
       } finally { release?.(); }
     }));
+    this.#imageReceipts = Object.freeze(settled.map((settledArm, ordinal) => {
+      const arm=this.#arms[ordinal]!,record=settledArm.status==='fulfilled'?settledArm.value:null,dispatch=record?.failure?.dispatch??(record?.result?'sent':'unknown');
+      return Object.freeze({taskId:request.taskId,intentEpoch:request.intentEpoch,batchId:this.batchId,variantId:arm.id,ordinal,reservedMicros:request.maxCostMicrosPerCall,retainedMicros:dispatch==='notSent'?0:request.maxCostMicrosPerCall,dispatch,dispatchedAt:record?.dispatchedAt??null,settledAt:Date.now()});
+    }));
     const outcomes: GeneralImageImageVariantOutcome[] = [];
     for (let ordinal = 0; ordinal < settled.length; ordinal++) {
       const settledArm = settled[ordinal]!, arm = this.#arms[ordinal]!;
       const record = settledArm.status === 'fulfilled' ? settledArm.value : { arm, dispatchedAt: null, result: null, failure: { code: 'image-service-failed', kind: 'unknown', dispatch: 'unknown' } as const };
       let result = record.result, failure: GeneralImageImageServiceFailure | null = record.failure;
       if (result) {
-        const output = this.current() && !this.#finished && await options.verifyCurrent() && this.current() ? await this.registry.registerOutput({ kind: 'image-service', pixels: result.pixels, input: request.source, effectiveMask: request.mask, variantReservation: this.#pins }, options.signal) : null;
-        if (output && await options.verifyCurrent() && this.current() && !this.#finished) { arm.output = output; result = { ...result, workingOutput: output }; }
-        else { result = null; failure = { code: 'image-service-failed', kind: 'invalid', dispatch: 'sent' }; }
+        try {
+          const output = this.current() && !this.#finished && await options.verifyCurrent() && this.current() ? await this.registry.registerOutput({ kind: 'image-service', pixels: result.pixels, input: request.source, effectiveMask: request.mask, variantReservation: this.#pins }, options.signal) : null;
+          if (output && await options.verifyCurrent() && this.current() && !this.#finished) { arm.output = output; result = { ...result, workingOutput: output }; }
+          else { result = null; failure = { code: 'image-service-failed', kind: 'invalid', dispatch: 'sent' }; }
+        } catch { result=null;failure={code:'image-service-failed',kind:'invalid',dispatch:'sent'}; }
       }
       if (!result) this.#releaseReview(arm);
-      const dispatch = failure?.dispatch ?? 'sent';
-      const receipt = { taskId: request.taskId, intentEpoch: request.intentEpoch, batchId: this.batchId, variantId: arm.id, ordinal: arm.ordinal, reservedMicros: request.maxCostMicrosPerCall, retainedMicros: dispatch === 'notSent' ? 0 : request.maxCostMicrosPerCall, dispatch, dispatchedAt: record.dispatchedAt, settledAt: Date.now() };
+      const receipt = this.#imageReceipts[ordinal]!;
       outcomes.push(result ? { kind: 'candidate', receipt, result } : { kind: 'failed', receipt, failure: failure! });
     }
     const result: GeneralImageImageVariantsResult = { version: VERSION, taskId: request.taskId, intentEpoch: request.intentEpoch, requestId: request.requestId, batchId: this.batchId, selection: SELECTION, outcomes, reviewHolds: this.#arms.flatMap(arm => arm.output && arm.reviewHeld ? [{ variantId: arm.id, outputId: arm.output.outputId, candidatePixelDigest: arm.output.candidatePixelDigest, ceilingMicros: request.reviewCeilingMicros }] : []), selectorHoldMicros: this.#selectorHeld ? request.selectorCeilingMicros : 0 };
