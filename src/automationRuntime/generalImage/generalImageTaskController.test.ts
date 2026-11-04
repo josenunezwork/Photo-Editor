@@ -93,6 +93,26 @@ describe('general image task controller', () => {
     expect(controller.getSnapshot().journal).toEqual(expect.arrayContaining([expect.objectContaining({ event: 'publish', summary: expect.stringContaining('replacement') })]));
   });
 
+  it('attaches a native source/overlay close-up of a new region without spending an inspection', async () => {
+    const { controller, worker, source } = fixture();
+    const region = {
+      id: 'region-1', taskId: 'task-1', intentEpoch: 0, sourceAssetId: 'source', sourceSha256: '85b0134ceffc9fbba06039e7645b449c566f4379bd4a1770e1beefeb919e9e8d', maskSha256: 'a8100ae6aa1940d0b663bb31cd466142ebbdbd5187131b92d93818987832eb89',
+      width: 1, height: 1, provenance: 'model' as const, modelId: 'sam2.1-hiera-small', checkpointSha256: 'c'.repeat(64), version: 1,
+      bounds: { x: 0, y: 0, width: 1, height: 1 }, coverage: 1, score: 0.9, scoreKind: 'predicted-iou' as const,
+      parentIds: [], overlayPreviewId: null, alpha8Base64: btoa(String.fromCharCode(255)),
+    };
+    vi.mocked(worker.status).mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'openai', model: 'test-model', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: null, regionCapabilities: [{ modelId: 'sam2.1-hiera-small', checkpointSha256: 'c'.repeat(64), scoreModes: [{ promptKind: 'geometric', scoreKind: 'predicted-iou' }] }] });
+    worker.region = vi.fn().mockResolvedValue({ regions: [region], outcome: { kind: 'alternatives', matchedCount: 1, returnedCount: 1, hasMore: false } });
+    vi.mocked(worker.propose)
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'region', operation: { kind: 'segment', sourceAssetId: 'source', modelId: 'sam2.1-hiera-small', prompt: { kind: 'geometric', foreground: [[0.5, 0.5]], background: [], box: null } }, explanation: 'Find the subject.' }))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'finish', outcome: 'partial', summary: 'Stop here.', unmet: [] }));
+    await controller.start({ ...input(source), sharePreviews: true });
+    const next = vi.mocked(worker.propose).mock.calls[1]![0];
+    expect(next.previews.filter(preview => preview.crop).map(preview => [preview.assetId, preview.role, preview.crop!.x, preview.crop!.width])).toEqual([['source', 'source', 0, 1], ['region-1', 'region', 0, 1]]);
+    expect(next.feedback).toContain('Native close-ups of the new region');
+    expect(controller.getSnapshot().inspections).toBe(0);
+  });
+
   it('uses the derived effective region for local candidate preservation checks', async () => {
     const { controller, worker } = fixture();
     const wideSource = asset('source', 'source', [10, 20, 30, 255, 10, 20, 30, 255]);

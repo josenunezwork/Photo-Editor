@@ -57,6 +57,20 @@ describe('general image protocol', () => {
     expect(parseGeneralImageModelRequest({ ...request, role: 'critic', routingPolicyId: 'a'.repeat(64), routing: { route: 'critic', reason: 'critic' }, maxModelCostMicros: 5_000_000, planAllowed: false, previousProgram: 'x' })).toBeNull();
     expect(parseGeneralImageModelRequest({ ...request, previousProgram: 'x'.repeat(32769) })).toBeNull();
   });
+  it('admits the remaining-time signal only as bounded planner integers', () => {
+    const request = { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-1', intentEpoch: 0, role: 'planner' as const, routingPolicyId: 'a'.repeat(64), routing: { route: 'routine' as const, reason: 'routine' as const }, maxModelCostMicros: 5_000_000, planAllowed: true, goal: 'Repair', assets: [{ id: 'source', name: 'Photo', role: 'source' as const, width: 1, height: 1 }], journal: [], previews: [], feedback: '', previousProgram: null, shareEvidence: false, remainingExperiments: 8, remainingInspections: 4, observations: [], userDirections: [], imageServicesAllowed: false, maxImageCostMicros: 0, requirements: [{ id: 'req-1', text: 'Repair', status: 'open' as const }], step: 1 };
+    expect(parseGeneralImageModelRequest({ ...request, remainingTaskMs: 412_000, cycleEstimateMs: 240_000 })).toMatchObject({ remainingTaskMs: 412_000, cycleEstimateMs: 240_000 });
+    expect(parseGeneralImageModelRequest({ ...request, remainingTaskMs: 0 })).toMatchObject({ remainingTaskMs: 0 });
+    expect(parseGeneralImageModelRequest(request)).not.toHaveProperty('remainingTaskMs');
+    for (const value of [-1, 1.5, '1000', null, 1_200_001]) {
+      expect(parseGeneralImageModelRequest({ ...request, remainingTaskMs: value })).toBeNull();
+      expect(parseGeneralImageModelRequest({ ...request, cycleEstimateMs: value })).toBeNull();
+    }
+    const critic = { ...request, role: 'critic' as const, routing: { route: 'critic' as const, reason: 'critic' as const }, planAllowed: false, previousProgram: null, requirements: [{ id: 'req-1', text: 'Repair' }] };
+    expect(parseGeneralImageModelRequest(critic)).not.toBeNull();
+    expect(parseGeneralImageModelRequest({ ...critic, remainingTaskMs: 1000 })).toBeNull();
+    expect(parseGeneralImageModelRequest({ ...critic, cycleEstimateMs: 1000 })).toBeNull();
+  });
   it('requires no more than two valid inspection rectangles for critic and allows up to four for planner', () => {
     expect(parseGeneralImageProposal({ kind: 'inspect', views: [{ assetId: 'source', rect: { x: 0, y: 0, width: 512, height: 1 } }, { assetId: 'candidate-1', rect: { x: 1.5, y: 0, width: 1, height: 1 } }] })).toBeNull();
     expect(parseGeneralImageProposal({ kind: 'inspect', views: [{ assetId: 'source', rect: { x: 0, y: 0, width: 1, height: 1 } }, { assetId: 'reference', rect: { x: 2, y: 3, width: 4, height: 5 } }] })).toMatchObject({ kind: 'inspect' });
