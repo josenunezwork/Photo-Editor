@@ -931,6 +931,76 @@ test('the cost field keeps its exact name and allowance description before and a
   await expectReachableCostControl(page, panel, lockedCost, /shared assignment allowance/);
 });
 
+test('an overdue ready task refuses a direction before its deadline timer runs and retains the draft', async ({ page }, testInfo) => {
+  await page.clock.setFixedTime(new Date());
+  const turns: GeneralImageModelRequest[] = [];
+  await page.route(`${worker}/v1/**`, async route => {
+    const path = new URL(route.request().url()).pathname;
+    let response: unknown = { ok: true };
+    if (path.endsWith('/status')) response = status;
+    if (path.endsWith('/turn')) {
+      const request = route.request().postDataJSON() as GeneralImageModelRequest;
+      turns.push(request);
+      response = withModelReceipt(request, request.role === 'critic'
+        ? { kind: 'critique', verdict: 'accept', summary: 'The ready candidate is bounded.', issues: [], metRequirementIds: ['req-1'], unmetRequirementIds: [] }
+        : { kind: 'experiment', program: 'def edit(images, context):\n    return {"pixels": images["source"].copy()}', explanation: 'Return one bounded candidate.' });
+    }
+    if (path.endsWith('/experiment')) {
+      const request = route.request().postDataJSON() as GeneralImageExperimentRequest;
+      response = { kind: 'candidate', pixels: changedFixturePixels(request.assets.find(asset => asset.role === 'source')!), report: { summary: 'Ready candidate.', measurements: {} } };
+    }
+    await route.fulfill({ json: response });
+  });
+  await prepare(page);
+  const panel = await start(page, true, 'Tint the selected object green.');
+  await expect(phaseStatus(panel, 'ready')).toBeVisible();
+  expect(turns).toHaveLength(2);
+  const initialTaskId = turns[0]!.taskId;
+  const actionBar = panel.locator('[data-general-image-action-bar]');
+  const direction = actionBar.getByRole('textbox', { name: ACTION_COPY.direction, exact: true });
+  await page.clock.setFixedTime(new Date(await page.evaluate(() => Date.now()) + GENERAL_IMAGE_LIMITS.taskTimeoutMs + 1));
+  await direction.fill('Make the green less saturated.');
+  await actionBar.getByRole('button', { name: COPY.sendDirection, exact: true }).click();
+  await expect(phaseStatus(panel, 'expired')).toBeVisible();
+  await expect(panel.getByText(COPY.directionExpired, { exact: true })).toHaveCount(1);
+  await expect(actionBar.getByRole('textbox', { name: COPY.continuationDirection, exact: true })).toHaveValue('Make the green less saturated.');
+  await expect(actionBar.getByRole('button', { name: COPY.continueAssignment, exact: true })).toBeVisible();
+  expect(turns).toHaveLength(2);
+  for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 }, { width: 720, height: 400 }]) {
+    await page.setViewportSize(viewport);
+    await settleNaturally(page);
+    for (const control of [actionBar.getByRole('textbox', { name: COPY.continuationDirection, exact: true }), actionBar.getByRole('button', { name: COPY.continueAssignment, exact: true })]) {
+      await expect(control).toBeVisible();
+      const box = await control.boundingBox();
+      expect(box, 'expired continuation control needs a measurable box').not.toBeNull();
+      if (box) {
+        expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
+        expect(box.x).toBeGreaterThanOrEqual(0);
+        expect(box.y).toBeGreaterThanOrEqual(0);
+        expect(box.x + box.width).toBeLessThanOrEqual(viewport.width);
+        expect(box.y + box.height).toBeLessThanOrEqual(viewport.height);
+        expect(await control.evaluate(element => {
+          const bounds = element.getBoundingClientRect();
+          const hit = document.elementFromPoint(bounds.left + bounds.width / 2, bounds.top + bounds.height / 2);
+          return hit === element || element.contains(hit);
+        })).toBe(true);
+      }
+    }
+    expect(await actionBar.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
+    await panel.screenshot({ path: testInfo.outputPath(`expired-direction-draft-${String(viewport.width)}x${String(viewport.height)}.png`) });
+  }
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await actionBar.getByRole('button', { name: COPY.continueAssignment, exact: true }).click();
+  await expect(phaseStatus(panel, 'ready')).toBeVisible();
+  await expect(panel.getByText(COPY.directionExpired, { exact: true })).toHaveCount(0);
+  await expect.poll(() => turns.length).toBe(4);
+  const continuedTurns = turns.filter(turn => turn.taskId !== initialTaskId);
+  expect(continuedTurns).toHaveLength(2);
+  const continuedPlanner = continuedTurns.find(turn => turn.role === 'planner')!;
+  expect(continuedPlanner.step).toBe(2);
+  expect(continuedPlanner.userDirections).toContain('Make the green less saturated.');
+});
+
 test('Keep Going continues from an accepted result without resetting the bounded task', async ({ page }) => {
   const turns: GeneralImageModelRequest[] = [];
   const experiments: GeneralImageExperimentRequest[] = [];
