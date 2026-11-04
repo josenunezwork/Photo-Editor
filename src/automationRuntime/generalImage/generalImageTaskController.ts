@@ -288,6 +288,19 @@ function parseRepairContext(goal: string, value: unknown): GeneralImageTaskInput
   return Object.freeze({ visualRequirements: Object.freeze(scope.visualRequirements.map(item => Object.freeze(item))), failureReason: context.failureReason as string | null, ...(hint ? { methodHint: Object.freeze({ methodId: hint.methodId as string, contentDigest: hint.contentDigest as string }) } : {}) });
 }
 
+/**
+ * An observed planner turn keeps the candidate under revision visible, but its OBSERVED triplets outrank close-ups:
+ * older retained crops leave first, then finding pairs (least severe first, never split), then the previous-candidate view.
+ */
+export function generalImageObservedPlannerPreviews(base: readonly GeneralImagePreview[], evictable: Readonly<{ retained: readonly GeneralImagePreview[]; findingPairs: readonly (readonly GeneralImagePreview[])[]; previous: GeneralImagePreview | null }>, room: number): readonly GeneralImagePreview[] {
+  const kept = [...base];
+  for (const group of [...evictable.retained.map(preview => [preview]), ...[...evictable.findingPairs].reverse(), ...(evictable.previous ? [[evictable.previous]] : [])]) {
+    if (kept.length <= room) break;
+    for (const preview of group) { const index = kept.indexOf(preview); if (index >= 0) kept.splice(index, 1); }
+  }
+  return Object.freeze(kept);
+}
+
 function defaultRequirement(goal: string): GeneralImageRequirement {
   return Object.freeze({ id: 'req-1', text: goal.slice(0, GENERAL_IMAGE_LIMITS.maxRequirementCharacters), status: 'open', step: null, basis: null });
 }
@@ -1060,7 +1073,7 @@ export function createGeneralImageTaskController(
     if (!live(run) || revision !== view.intentRevision) return null;
     const verifiedFactsTarget = input.sharePreviews && partialRepairTarget?.verifiedFacts ? partialRepairTarget.verifiedFacts : null;
     const verifiedFactsText = verifiedFactsTarget ? formatGeneralImageVerifiedFactsFeedback(verifiedFactsTarget) : '';
-    const parts = [generalImageServiceAvailabilityFeedback(serviceAvailability()), workingAvailable() ? WORKING_COPY.sharing : '', repair ? REPAIR_COPY.sharing : '', observedRead ? '' : referenceText, repairContext, plannerBrief(), partialRepairText, verifiedFactsText, plannerNote(), lastQuestion.length === 0 ? '' : `Previous clarification request: ${lastQuestion}`, feedback.slice(0, 6000), plannerAttemptFeedback(), plannerDirectionFeedback()].filter(Boolean);
+    const parts = [generalImageServiceAvailabilityFeedback(serviceAvailability()), workingAvailable() ? WORKING_COPY.sharing : '', repair ? REPAIR_COPY.sharing : '', referenceText, repairContext, plannerBrief(), partialRepairText, verifiedFactsText, plannerNote(), lastQuestion.length === 0 ? '' : `Previous clarification request: ${lastQuestion}`, feedback.slice(0, 6000), plannerAttemptFeedback(), plannerDirectionFeedback()].filter(Boolean);
     const directionFeedback = plannerDirectionFeedback();
     const ordinaryFeedback = qualityFeedback ? [directionFeedback, ...parts.filter(part => part !== directionFeedback)].filter(Boolean).join('\n') : parts.join('\n');
     const fixedPreviews = [...shared, ...(input.intermediateAdmission && intermediate.snapshot().preview ? [intermediate.snapshot().preview!] : []), ...(currentPreview ? [currentPreview] : []), ...(parentPreview ? [parentPreview] : [])];
@@ -1070,7 +1083,11 @@ export function createGeneralImageTaskController(
     const retainedCrops = retainedAll.slice(Math.max(0, retainedAll.length - Math.max(0, MAX_PLANNER_REQUEST_PREVIEWS - fixedPreviews.length - findingCrops.length - crops.length)));
     const basePreviews = Object.freeze([...fixedPreviews, ...findingCrops, ...retainedCrops, ...crops]);
     const observationTool = observedRead ? candidateDiagnosticCapability() : null;
-    const observationBase = observedRead ? basePreviews.filter(preview => ![PREVIOUS_CANDIDATE_ID, GENERAL_IMAGE_REPAIR_PARENT_ASSET_ID].includes(preview.assetId) && (preview.assetId !== GENERAL_IMAGE_CURRENT_ASSET_ID || workingAvailable()) && preview.role !== 'diagnostic') : basePreviews;
+    // An observed turn still shows the candidate it revises (full view and finding pairs); retained OBSERVED triplets must fit beside it.
+    const observedRecords = observedRead ? candidateDiagnostics.snapshot().records.length : 0;
+    const observationBase = observedRead ? generalImageObservedPlannerPreviews(basePreviews.filter(preview => preview.assetId !== GENERAL_IMAGE_REPAIR_PARENT_ASSET_ID && (preview.assetId !== GENERAL_IMAGE_CURRENT_ASSET_ID || workingAvailable()) && preview.role !== 'diagnostic'), {
+      retained: retainedCrops, findingPairs: Array.from({ length: findingCrops.length / 2 }, (_, index) => findingCrops.slice(index * 2, index * 2 + 2)), previous: shared.find(preview => preview.assetId === PREVIOUS_CANDIDATE_ID && !preview.crop) ?? null,
+    }, observedRecords > 0 ? MAX_SHARED_BASE_PREVIEWS - 3 * observedRecords : MAX_PLANNER_REQUEST_PREVIEWS) : basePreviews;
     const diagnosticTool = observedRead ? null : diagnosticCapability();
     const diagnostic = diagnosticTool ? diagnosticContext(run, revision) : null;
     const diagnosticEvidence = diagnostic ? await diagnostics.evidence(diagnostic, observationBase, MAX_SHARED_BASE_PREVIEWS) : { previews: observationBase.filter(preview => preview.role !== 'diagnostic'), descriptors: [] };
