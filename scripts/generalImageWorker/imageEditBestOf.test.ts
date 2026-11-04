@@ -4,7 +4,7 @@ import { GENERAL_IMAGE_PROTOCOL, type GeneralImageImageServiceDescriptor, type G
 import { ImageServiceFailure } from './imageServiceFailure';
 import { imageEditBestOfDescriptor, imageEditBestOfPrompts, measureImageEditArm, runImageEditBestOf, type ImageEditBestOfRanker, type ImageEditBestOfReport } from './imageEditBestOf';
 
-const arm: GeneralImageImageServiceDescriptor = { provider: 'gemini', model: 'gemini-nano-banana-2.1', maxCostMicrosPerCall: 1_500_000, executionRevision: 'gemini-image-jpeg-full-frame-v2' };
+const arm: GeneralImageImageServiceDescriptor = { provider: 'gemini', model: 'gemini-nano-banana-2.1', maxCostMicrosPerCall: 1_500_000, executionRevision: 'gemini-image-jpeg-full-frame-v3' };
 const configuration = { arms: 3, rankCeilingMicros: 20_000 };
 const bundle = imageEditBestOfDescriptor(arm, configuration);
 const solid = (value: number, width = 4, height = 4): GeneralImagePixels => ({ width, height, rgbaBase64: Buffer.alloc(width * height * 4, value).toString('base64') });
@@ -18,8 +18,8 @@ function ranker(order: number[] | Error, charged = 9_000): ImageEditBestOfRanker
 
 describe('best-of image edit descriptor and prompts', () => {
   it('derives one bundle ceiling covering every arm plus ranking', () => {
-    expect(bundle).toEqual({ provider: 'gemini', model: 'gemini-nano-banana-2.1', maxCostMicrosPerCall: 4_520_000, executionRevision: 'gemini-image-jpeg-full-frame-v2-best-of-3-ranked-v1' });
-    expect(imageEditBestOfDescriptor(arm, { arms: 2, rankCeilingMicros: 0 }).executionRevision).toBe('gemini-image-jpeg-full-frame-v2-best-of-2-v1');
+    expect(bundle).toEqual({ provider: 'gemini', model: 'gemini-nano-banana-2.1', maxCostMicrosPerCall: 4_520_000, executionRevision: 'gemini-image-jpeg-full-frame-v3-best-of-3-ranked-v1' });
+    expect(imageEditBestOfDescriptor(arm, { arms: 2, rankCeilingMicros: 0 }).executionRevision).toBe('gemini-image-jpeg-full-frame-v3-best-of-2-v1');
     expect(() => imageEditBestOfDescriptor(arm, { arms: 4, rankCeilingMicros: 0 })).toThrow();
     expect(() => imageEditBestOfDescriptor(arm, { arms: 1, rankCeilingMicros: 0 })).toThrow();
   });

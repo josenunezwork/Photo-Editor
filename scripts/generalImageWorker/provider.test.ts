@@ -685,7 +685,7 @@ describe('general image provider backend', () => {
     expect(edited.measurements.detailRestorationVersion).toBe(1);
     expect(edited.measurements.detailSourceFraction).toBeGreaterThan(0);
     expect(edited.measurements.detailCandidateFraction).toBeGreaterThan(0);
-    expect((await provider(vi.fn<typeof fetch>(), true).status(signal)).imageService?.executionRevision).toBe('openai-image-png-v3');
+    expect((await provider(vi.fn<typeof fetch>(), true).status(signal)).imageService?.executionRevision).toBe('openai-image-png-v4');
   });
 
   it('admits a portrait on an unscaled documented carrier', async () => {

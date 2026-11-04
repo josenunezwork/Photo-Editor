@@ -9,6 +9,7 @@ import type { GeneralImageCohortSelectionBackend } from '@/lib/automation/genera
 import { GENERAL_IMAGE_COHORT_SELECTION_SCHEMA } from '@/lib/automation/generalImage/cohortSelectionTypes';
 import { prepareGeneralImageModelContract, validateGeneralImageModelProposal } from './modelContract';
 import { restoreGenerativeDetail } from './generativeDetailRestoration';
+import { guardGenerativeDetail } from './localDetailGuard';
 import { ImageServiceFailure, imageFailureForStatus } from './imageServiceFailure';
 /**
  * Node-only model and optional image-edit broker for the General Image worker.
@@ -62,7 +63,7 @@ export interface GeneralImageImageServiceConfiguration {
   readonly model?: string;
 }
 
-export const OPENAI_IMAGE_EXECUTION_REVISION = 'openai-image-png-v3' as const;
+export const OPENAI_IMAGE_EXECUTION_REVISION = 'openai-image-png-v4' as const;
 
 export interface GeneralImageProviderOptions {
   readonly environment: GeneralImageProviderEnvironment;
@@ -477,11 +478,12 @@ export function createGeneralImageProviderBackend(options: GeneralImageProviderO
       const decoded = await decodePngPixels(imageBytes);
       // Every carrier re-renders through the model; structurally unedited areas regain source detail.
       const restored = restoreGenerativeDetail(sourcePixels, cropAndRestore(decoded.data, sourcePixels, localMask, request.source.width, request.source.height, geometry), localMask, request.source.width, request.source.height);
-      const pixels = encodeGeneralImagePixels(request.source.width, request.source.height, restored.pixels);
+      const guarded = guardGenerativeDetail(sourcePixels, restored.pixels, request.source.width, request.source.height);
+      const pixels = encodeGeneralImagePixels(request.source.width, request.source.height, guarded.pixels);
       if (pixels === null) throw new ImageServiceFailure('invalid', 'sent', 'The image service returned invalid pixel data.');
       return {
         pixels,
-        summary: 'External image-edit candidate received.', measurements: { ...restored.measurements }, chargedMicros: configuredCap, costStatus: 'upper-bound',
+        summary: guarded.fact ? `External image-edit candidate received. ${guarded.fact}` : 'External image-edit candidate received.', measurements: { ...restored.measurements, ...guarded.measurements }, chargedMicros: configuredCap, costStatus: 'upper-bound',
       };
     },
   };

@@ -40,7 +40,7 @@ describe('Gemini image service', () => {
     });
     const adapter = service(fetcher);
     const [first, second] = await Promise.all([adapter.status(signal()), adapter.status(signal())]);
-    expect(first).toEqual({ provider: 'gemini', model, maxCostMicrosPerCall: cap, executionRevision: 'gemini-image-jpeg-v3' });
+    expect(first).toEqual({ provider: 'gemini', model, maxCostMicrosPerCall: cap, executionRevision: 'gemini-image-jpeg-v4' });
     expect(second).toEqual(first);
     const result = await adapter.imageEdit(request, signal());
     expect(fetcher).toHaveBeenCalledTimes(2);
@@ -158,7 +158,7 @@ it('uses the isolated 2K identity, centered carrier and exact protected source c
     return output(response);
   });
   const adapter = createGeminiImageService({ apiKey: 'local-test-key', maxCostMicrosPerCall: cap, imageSize: '2K', fetcher });
-  expect(await adapter.status(signal())).toMatchObject({ executionRevision: 'gemini-image-jpeg-2k-v2', maxCostMicrosPerCall: cap });
+  expect(await adapter.status(signal())).toMatchObject({ executionRevision: 'gemini-image-jpeg-2k-v3', maxCostMicrosPerCall: cap });
   const result = await adapter.imageEdit({ ...request, source: largeSource, mask: largeMask }, signal());
   expect([result.pixels.width, result.pixels.height]).toEqual([width, height]);
   const actual = decodeGeneralImagePixels(result.pixels)!;
@@ -178,6 +178,30 @@ it('reports exact-fit geometry with unit source-rectangle fraction', async () =>
   expect(result.measurements).toEqual({ sourceWidth: 1024, sourceHeight: 1024, carrierWidth: 1024, carrierHeight: 1024, carrierSourceX: 0, carrierSourceY: 0, carrierSourceAreaFraction: 1, providerOutputWidth: 1024, providerOutputHeight: 1024, transportResampled: 0, detailRestorationVersion: 1, detailSourceFraction: 1, detailCandidateFraction: 0 });
   expect(parseGeneralImageServiceResult(JSON.parse(JSON.stringify(result)))).toEqual(result);
 });
+
+it('re-injects source texture the model softened under its edit after detail restoration', async () => {
+  const size = canvasWidth, textured = new Uint8Array(size * size * 4), softened = new Uint8Array(textured.length);
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    const value = Math.round(128 + 30 * Math.sin(1.3 * x + 0.5 * y) + 22 * Math.sin(1.1 * y - 0.4 * x));
+    textured.set([value, Math.max(0, value - 20), Math.min(255, value + 15), 255], (y * size + x) * 4);
+  }
+  // A recolor that also blurs the fine texture inside the central block (3x3 box, 20% darker).
+  softened.set(textured);
+  for (let y = 256; y < 768; y++) for (let x = 256; x < 768; x++) for (let c = 0; c < 3; c++) {
+    let sum = 0;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) sum += textured[((y + dy) * size + x + dx) * 4 + c]!;
+    softened[(y * size + x) * 4 + c] = Math.round(0.8 * sum / 9);
+  }
+  const reply = jpeg.encode({ width: size, height: size, data: softened }, 100).data.toString('base64');
+  const fetcher = vi.fn<typeof fetch>(async (_url, init) => init?.method === 'POST' ? output(reply) : catalog());
+  const result = await service(fetcher).imageEdit({ ...request, source: { ...source, ...encodeGeneralImagePixels(size, size, textured)! }, mask: null }, signal());
+  expect(result.measurements.detailGuardVersion).toBe(1);
+  expect(result.measurements.detailTilesRestored).toBeGreaterThan(0);
+  expect(result.measurements.detailRetainedPercentAfter).toBeGreaterThan(result.measurements.detailRetainedPercentBefore! + 10);
+  expect(result.summary).toMatch(/^External image-edit candidate received\. Worker detail guard v1: .*re-injected under the edit/);
+  expect(Object.keys(result.measurements).length + 4).toBeLessThanOrEqual(32);
+  expect(parseGeneralImageServiceResult(JSON.parse(JSON.stringify(result)))).toEqual(result);
+}, 20000);
 
 it('never returns a successful measured result when a geometry-valid JPEG fails decoding', async () => {
   const corrupt = Buffer.from(image, 'base64');

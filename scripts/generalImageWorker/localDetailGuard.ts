@@ -16,6 +16,8 @@ export const LOCAL_DETAIL_GUARD_OPT_OUT = 'detailGuardOptOut';
 export interface LocalDetailGuardOptions {
   /** Tiles at or below this candidate/input detail-energy ratio are fully restored; restoration fades out by ratio + 0.2. */
   readonly lossRatio?: number;
+  /** Generative image services have no program report to opt out with; their fact omits the opt-out hint. */
+  readonly optOutHint?: boolean;
 }
 export interface LocalDetailGuardMeasurements {
   readonly detailGuardVersion: number;
@@ -166,7 +168,7 @@ export function guardLocalDetail(reference: Uint8Array, candidate: Uint8Array, w
   const measurements: LocalDetailGuardMeasurements = Object.freeze({ detailGuardVersion: LOCAL_DETAIL_GUARD_VERSION, detailTilesMeasured: stats.measured, detailRetainedPercentBefore: stats.before, detailRetainedPercentAfter: stats.after, detailLossTilesBefore: stats.lossBefore, detailLossTilesAfter: stats.lossAfter, detailTilesRestored: restored ? restoredTiles : 0 });
   const threshold = Math.round(lossRatio * 100);
   const fact = stats.measured === 0 ? '' : restored
-    ? `Worker detail guard v${LOCAL_DETAIL_GUARD_VERSION}: changed textured areas kept ${stats.before}% of input fine detail (${stats.lossBefore}/${stats.measured} tiles below ${threshold}%); input detail was re-injected under the edit in ${measurements.detailTilesRestored} tiles, now ${stats.after}% retained (${stats.lossAfter} tiles below ${threshold}%). Report ${LOCAL_DETAIL_GUARD_OPT_OUT}=1 only when smoothing is the intended edit.`
+    ? `Worker detail guard v${LOCAL_DETAIL_GUARD_VERSION}: changed textured areas kept ${stats.before}% of input fine detail (${stats.lossBefore}/${stats.measured} tiles below ${threshold}%); input detail was re-injected under the edit in ${measurements.detailTilesRestored} tiles, now ${stats.after}% retained (${stats.lossAfter} tiles below ${threshold}%).${options.optOutHint === false ? '' : ` Report ${LOCAL_DETAIL_GUARD_OPT_OUT}=1 only when smoothing is the intended edit.`}`
     : `Worker detail guard v${LOCAL_DETAIL_GUARD_VERSION}: changed textured areas kept ${stats.before}% of input fine detail (${stats.lossBefore}/${stats.measured} tiles below ${threshold}%); no restoration applied.`;
   return { pixels: output, restored, measurements, fact };
 }
@@ -184,4 +186,18 @@ export function applyLocalDetailGuard(outcome: GeneralImageExperimentOutcome, in
   const merged = { ...outcome.report.measurements, ...guarded.measurements };
   const measurements = Object.keys(merged).length <= MAX_MEASUREMENTS ? merged : outcome.report.measurements;
   return { ...outcome, pixels, report: { summary: `${base} ${guarded.fact}`, measurements } };
+}
+
+/**
+ * Generative image-edit outputs (Gemini, OpenAI) after restoreGenerativeDetail: that pass keeps the model's pixels
+ * wherever fine detail was strongly removed, treating removal as the edit. Damped-but-correlated texture (hair, leather,
+ * fabric under a recolor) is softening, not an edit, so the same guard re-injects it. `source` is the request source;
+ * pixels outside the mask or alpha-zero were already restored to it and are never touched. Returns the measurements
+ * the worker's 32-key bound leaves room for alongside carrier, frame-mapping, restoration and best-of keys.
+ */
+export function guardGenerativeDetail(source: Uint8Array, candidate: Uint8Array, width: number, height: number): Readonly<{ pixels: Uint8Array; fact: string; measurements: Readonly<Record<string, number>> }> {
+  const guarded = guardLocalDetail(source, candidate, width, height, { optOutHint: false });
+  if (!guarded.fact) return { pixels: candidate, fact: '', measurements: {} };
+  const m = guarded.measurements;
+  return { pixels: guarded.pixels, fact: guarded.fact, measurements: Object.freeze({ detailGuardVersion: m.detailGuardVersion, detailTilesMeasured: m.detailTilesMeasured, detailRetainedPercentBefore: m.detailRetainedPercentBefore, detailRetainedPercentAfter: m.detailRetainedPercentAfter, detailTilesRestored: m.detailTilesRestored }) };
 }

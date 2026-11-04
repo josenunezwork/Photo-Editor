@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { measureGeneralImageDetailRetention } from '@/lib/automation/generalImage/detailRetention';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import type { GeneralImageExperimentOutcome } from '@/lib/automation/generalImage/types';
-import { LOCAL_DETAIL_GUARD_OPT_OUT, applyLocalDetailGuard, guardLocalDetail } from './localDetailGuard';
+import { restoreGenerativeDetail } from './generativeDetailRestoration';
+import { LOCAL_DETAIL_GUARD_OPT_OUT, applyLocalDetailGuard, guardGenerativeDetail, guardLocalDetail } from './localDetailGuard';
 
 const W = 96, H = 96;
 function textured(seed = 7): Uint8Array {
@@ -122,5 +123,20 @@ describe('local detail guard', () => {
     expect(long.report.summary.length).toBeLessThanOrEqual(4000);
     expect(long.report.summary).toContain('Worker detail guard v1:');
     expect(long.report.measurements).toEqual(full);
+  });
+
+  it('guards a generative edit after detail restoration: softened texture under a recolor regains input detail', () => {
+    const source = textured(5), recolored = smoothed(source, 16, 16, 80, 80, 0.8);
+    const restored = restoreGenerativeDetail(source, recolored, null, W, H).pixels;
+    const result = guardGenerativeDetail(source, restored, W, H);
+    const before = measureGeneralImageDetailRetention(source, restored, W, H), after = measureGeneralImageDetailRetention(source, result.pixels, W, H);
+    expect(before.lossTiles).toBeGreaterThan(0);
+    expect(after.retainedPercent).toBeGreaterThan(before.retainedPercent);
+    expect(Object.keys(result.measurements).sort()).toEqual(['detailGuardVersion', 'detailRetainedPercentAfter', 'detailRetainedPercentBefore', 'detailTilesMeasured', 'detailTilesRestored']);
+    expect(result.measurements.detailRetainedPercentAfter).toBeGreaterThan(result.measurements.detailRetainedPercentBefore!);
+    expect(result.fact).toMatch(/re-injected under the edit/);
+    expect(result.fact).not.toContain(LOCAL_DETAIL_GUARD_OPT_OUT);
+    for (let i = 3; i < source.length; i += 4) expect(result.pixels[i]).toBe(restored[i]);
+    expect(guardGenerativeDetail(source, new Uint8Array(source), W, H)).toEqual({ pixels: source, fact: '', measurements: {} });
   });
 });

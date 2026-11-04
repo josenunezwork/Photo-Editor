@@ -33,7 +33,7 @@ describe('experimental single ORIGINAL native detail Gemini adapter', () => {
     const fetcher = vi.fn<typeof fetch>(async (_url, init) => { if (init?.method !== 'POST') return catalog(); bodies.push(JSON.parse(String(init.body)) as Body); return response(); });
     const ordinary = createGeminiImageService({ ...options, fetcher });
     const experimental = createExperimentalGeminiOriginalDetailImageService({ ...options, fetcher });
-    expect((await ordinary.status(signal())).executionRevision).toBe('gemini-image-jpeg-v3');
+    expect((await ordinary.status(signal())).executionRevision).toBe('gemini-image-jpeg-v4');
     expect((await experimental.status(signal())).executionRevision).toBe(GEMINI_IMAGE_ORIGINAL_DETAIL_EXECUTION_REVISION);
     const baseline = await ordinary.imageEdit({ ...request, imageService: undefined }, signal()), result = await experimental.imageEdit(request, signal());
     expect(result).toEqual(baseline);
@@ -53,7 +53,7 @@ describe('experimental single ORIGINAL native detail Gemini adapter', () => {
     expect(actual[(180 * 1200 + 550) * 4 + 3]).toBe(99);
   });
   it('rejects wrong task, epoch, target, mask or native target dimensions before any network call', async () => {
-    for (const bad of [{ ...request, imageService: undefined }, { ...request, imageService: { ...request.imageService!, executionRevision: 'gemini-image-jpeg-v3' } }, { ...request, imageService: { ...request.imageService!, model: 'other' } }, { ...request, taskId: 'other' }, { ...request, intentEpoch: 3 }, { ...request, source: { ...source, rgbaBase64: original.rgbaBase64 } }, { ...request, mask: null }, { ...request, mask: { ...mask, rgbaBase64: source.rgbaBase64 } }, { ...request, source: { ...source, width: 640, height: 1200 } }]) {
+    for (const bad of [{ ...request, imageService: undefined }, { ...request, imageService: { ...request.imageService!, executionRevision: 'gemini-image-jpeg-v4' } }, { ...request, imageService: { ...request.imageService!, model: 'other' } }, { ...request, taskId: 'other' }, { ...request, intentEpoch: 3 }, { ...request, source: { ...source, rgbaBase64: original.rgbaBase64 } }, { ...request, mask: null }, { ...request, mask: { ...mask, rgbaBase64: source.rgbaBase64 } }, { ...request, source: { ...source, width: 640, height: 1200 } }]) {
       const fetcher = vi.fn<typeof fetch>(async () => catalog());
       await expect(createExperimentalGeminiOriginalDetailImageService({ ...options, fetcher }).imageEdit(bad, signal())).rejects.toMatchObject({ kind: 'input', dispatch: 'notSent' });
       expect(fetcher).not.toHaveBeenCalled();
