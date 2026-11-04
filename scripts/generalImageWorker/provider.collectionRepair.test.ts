@@ -26,13 +26,19 @@ describe('fixed collection repair recipients', () => {
   afterEach(() => vi.useRealTimers());
   for (const provider of ['openai', 'gemini'] as const) {
     it(`${provider} makes one routine generation with two previews and no tools`, async () => {
-      const f = fixture(provider);
-      expect(await f.backend.proposeCollectionRepair!(f.request, new AbortController().signal, Date.now() + 60000)).toMatchObject({ proposal, receipt: { route: 'routine', taskId: 'task', reservedMicros: f.policy.routine.maxCostMicrosPerCall } });
-      const calls = f.fetcher.mock.calls.filter(([url]) => String(url).endsWith('/responses') || String(url).endsWith(':generateContent'));
-      expect(calls).toHaveLength(1);
-      const body = JSON.parse(String(calls[0]?.[1]?.body));
-      expect(body.tools).toBeUndefined();
-      expect(body.store).toBe(false);
+      const timeoutSpy = vi.spyOn(AbortSignal, 'timeout');
+      try {
+        const f = fixture(provider);
+        expect(await f.backend.proposeCollectionRepair!(f.request, new AbortController().signal, Date.now() + 240_000)).toMatchObject({ proposal, receipt: { route: 'routine', taskId: 'task', reservedMicros: f.policy.routine.maxCostMicrosPerCall } });
+        expect(timeoutSpy.mock.calls.some(([ms]) => ms > 180_000 && ms <= 240_000)).toBe(true);
+        const calls = f.fetcher.mock.calls.filter(([url]) => String(url).endsWith('/responses') || String(url).endsWith(':generateContent'));
+        expect(calls).toHaveLength(1);
+        const body = JSON.parse(String(calls[0]?.[1]?.body));
+        expect(body.tools).toBeUndefined();
+        expect(body.store).toBe(false);
+      } finally {
+        timeoutSpy.mockRestore();
+      }
     });
     it(`${provider} returns settled schema failure and decline without retry`, async () => {
       for (const output of [{ kind: 'tools' }, { kind: 'decline', changes: [], reason: 'not-numeric' }]) {

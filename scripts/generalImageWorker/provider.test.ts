@@ -8,8 +8,10 @@ import { decodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { GENERAL_IMAGE_REGION_MAX_TEXT_CHARACTERS } from '@/lib/automation/generalImage/regionProtocol';
 import { SAM31_MAX_PROMPTS, SAM31_MAX_TEXT_CHARACTERS } from '@/lib/segmentation/sam31Protocol';
 import { SAM2_MAX_PROMPTS } from '@/lib/segmentation/sam2Protocol';
+import { GENERAL_IMAGE_IMAGE_VARIANTS_SCHEMA } from '@/lib/automation/generalImage/imageVariantTypes';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest, type GeneralImageServiceRequest } from '@/lib/automation/generalImage/types';
 
+import { digestImageVariantSelectionRequest } from './imageVariantSelectionModelContract';
 import { createGeneralImageProviderBackend } from './provider';
 import { createRoutingPolicy } from './providerRouting';
 import { prepareGeneralImageModelContract } from './modelContract';
@@ -94,6 +96,18 @@ describe('general image provider backend', () => {
       await provider(fetcher).propose(request, signal, deadlineAt);
       const timeouts = timeoutSpy.mock.calls.map(([ms]) => ms);
       expect(timeouts.some(ms => ms > 180_000 && ms <= 240_000)).toBe(true);
+      timeoutSpy.mockClear();
+      const coverage = { individualFullView: true, nativeDetail: false, wholeNativeView: false, nativeDetailRects: [], sheetTriage: false, detailUnavailable: false };
+      const unsigned = {
+        version: GENERAL_IMAGE_IMAGE_VARIANTS_SCHEMA, taskId: 'task-1', intentEpoch: 0, batchId: 'batch-1', selectionId: 'sel-1', routingPolicyId: policy.policyId,
+        goal: 'replace the old logo', userDirections: [], requirements: [{ id: 'req-1', text: 'Replace the old logo.' }],
+        source: { assetId: 'source', role: 'source' as const, dataUrl: 'data:image/png;base64,AAAA', width: 1, height: 1 },
+        candidates: ['alpha', 'beta'].map(alias => ({ alias, preview: { assetId: alias, role: 'candidate' as const, dataUrl: 'data:image/png;base64,AAAA', width: 1, height: 1 }, coverage, detailAvailability: 'available' as const })),
+        maxModelCostMicros: policy['expert-critic'].maxCostMicrosPerCall,
+      };
+      const selectorFetcher = vi.fn<typeof fetch>(async () => new Response(JSON.stringify({ id: 'resp-1', model: policy['expert-critic'].model, status: 'completed', service_tier: 'default', error: null, incomplete_details: null, tools: [], usage: { input_tokens: 100, output_tokens: 10, total_tokens: 110 }, output: [{ type: 'message', role: 'assistant', status: 'completed', content: [{ type: 'output_text', text: JSON.stringify({ selectedAlias: 'alpha', explanation: 'Clearer.' }) }] }] }), { status: 200 }));
+      await expect(provider(selectorFetcher).selectImageVariant!({ ...unsigned, requestDigest: digestImageVariantSelectionRequest(unsigned) }, signal, Date.now() + 240_000)).resolves.toMatchObject({ choice: { selectedAlias: 'alpha' } });
+      expect(timeoutSpy.mock.calls.some(([ms]) => ms > 180_000 && ms <= 240_000)).toBe(true);
     } finally {
       timeoutSpy.mockRestore();
     }

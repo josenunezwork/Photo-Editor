@@ -3,7 +3,7 @@ import { collectionRepairUsageOverage, prepareGeneralImageCollectionRepairModelC
 import { Buffer } from 'node:buffer';
 import { isRecord } from '@/lib/guards';
 import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
-import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelReceipt, type GeneralImageModelRoutingPolicy } from '@/lib/automation/generalImage/types';
+import { GENERAL_IMAGE_LIMITS, GENERAL_IMAGE_PROTOCOL, type GeneralImageModelReceipt, type GeneralImageModelRoutingPolicy } from '@/lib/automation/generalImage/types';
 import { GENERAL_IMAGE_COHORT_SELECTION_SCHEMA } from '@/lib/automation/generalImage/cohortSelectionTypes';
 import { prepareGeneralImageCohortSelectionModelContract, validateGeneralImageCohortSelectionModelDecision } from './cohortSelectionModelContract';
 import type { GeneralImageProviderBackend } from './provider';
@@ -108,7 +108,7 @@ export function createGeminiGeneralImageProviderBackend(options: GeminiGeneralIm
       const hold: GeneralImageModelReceipt = { taskId: request.taskId, intentEpoch: request.intentEpoch, policyId: policy.policyId, route: request.routing.route, model: selected.model, reservedMicros, usage: null };
       let payload: unknown;
       try {
-        const response = await fetcher(`${ENDPOINT}${selected.model}:generateContent`, { method: 'POST', headers, body: serialized, redirect: 'error', signal: dispatchSignal(90_000) });
+        const response = await fetcher(`${ENDPOINT}${selected.model}:generateContent`, { method: 'POST', headers, body: serialized, redirect: 'error', signal: AbortSignal.any([signal, AbortSignal.timeout(Math.max(1, deadlineAt === undefined ? GENERAL_IMAGE_LIMITS.taskTimeoutMs : deadlineAt - Date.now()))]) });
         if (!response.ok) { await response.body?.cancel(); throw new GeneralImageModelTurnError('provider-refused', hold); }
         payload = await boundedGeminiJson(response);
       } catch (error) {
@@ -137,9 +137,9 @@ export function createGeminiGeneralImageProviderBackend(options: GeminiGeneralIm
       try { return { proposal: validateGeneralImageModelProposal(parsed, request), receipt }; }
       catch (error) { if (error instanceof GeneralImageModelTurnError) throw new GeneralImageModelTurnError(error.reason, receipt); throw error; }
     },
-    async selectRepresentative(request, signal) {
+    async selectRepresentative(request, signal, deadlineAt?: number) {
       const active = () => {
-        if (signal.aborted) throw new DOMException('The operation was aborted.', 'AbortError');
+        if (signal.aborted || (deadlineAt !== undefined && Date.now() >= deadlineAt)) throw new DOMException('The operation was aborted.', 'AbortError');
         if (!geminiPlannerPricingReady()) throw new GeneralImageModelTurnError('model-provider-unavailable');
       };
       active();
@@ -170,7 +170,7 @@ export function createGeminiGeneralImageProviderBackend(options: GeminiGeneralIm
       // Full policy ceilings cover tokenizer drift and implicit-cache misses without relying on countTokens accuracy.
       const reservedMicros = selected.maxCostMicrosPerCall;
       if (!Number.isSafeInteger(request.modelCeilingMicros) || request.modelCeilingMicros < reservedMicros || upperGeminiModelCostMicros(selected.model, policy.maxInputTokens, policy.maxOutputTokens) > reservedMicros) throw new GeneralImageModelTurnError('provider-refused');
-      const dispatchSignal = (timeout: number) => AbortSignal.any([signal, AbortSignal.timeout(timeout)]);
+      const dispatchSignal = (timeout: number) => AbortSignal.any([signal, AbortSignal.timeout(Math.max(1, Math.min(timeout, deadlineAt === undefined ? timeout : deadlineAt - Date.now())))]);
       let count: unknown;
       try {
         const response = await fetcher(`${ENDPOINT}${selected.model}:countTokens`, { method: 'POST', headers, body: JSON.stringify({ generateContentRequest: { model: `models/${selected.model}`, ...body } }), redirect: 'error', signal: dispatchSignal(60_000) });
@@ -182,7 +182,7 @@ export function createGeminiGeneralImageProviderBackend(options: GeminiGeneralIm
       const hold: GeneralImageModelReceipt = { taskId: request.selectionId, intentEpoch: 0, policyId: policy.policyId, route: 'routine', model: selected.model, reservedMicros, usage: null };
       let payload: unknown;
       try {
-        const response = await fetcher(`${ENDPOINT}${selected.model}:generateContent`, { method: 'POST', headers, body: serialized, redirect: 'error', signal: dispatchSignal(90_000) });
+        const response = await fetcher(`${ENDPOINT}${selected.model}:generateContent`, { method: 'POST', headers, body: serialized, redirect: 'error', signal: AbortSignal.any([signal, AbortSignal.timeout(Math.max(1, deadlineAt === undefined ? GENERAL_IMAGE_LIMITS.taskTimeoutMs : deadlineAt - Date.now()))]) });
         if (!response.ok) { await response.body?.cancel(); throw new GeneralImageModelTurnError('provider-refused', hold); }
         payload = await boundedGeminiJson(response);
       } catch (error) {
@@ -259,7 +259,7 @@ export function createGeminiGeneralImageProviderBackend(options: GeminiGeneralIm
       const hold: GeneralImageModelReceipt = { taskId: request.taskId, intentEpoch: request.intentEpoch, policyId: policy.policyId, route: 'routine', model: selected.model, reservedMicros, usage: null };
       let payload: unknown;
       try {
-        const response = await fetcher(`${ENDPOINT}${selected.model}:generateContent`, { method: 'POST', headers, body: serialized, redirect: 'error', signal: dispatchSignal(90_000) });
+        const response = await fetcher(`${ENDPOINT}${selected.model}:generateContent`, { method: 'POST', headers, body: serialized, redirect: 'error', signal: AbortSignal.any([signal, AbortSignal.timeout(Math.max(1, deadlineAt === undefined ? GENERAL_IMAGE_LIMITS.taskTimeoutMs : deadlineAt - Date.now()))]) });
         if (!response.ok) { await response.body?.cancel(); throw new GeneralImageModelTurnError('provider-refused', hold); }
         payload = await boundedGeminiJson(response);
       } catch (error) {

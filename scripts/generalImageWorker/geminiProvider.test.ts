@@ -1,7 +1,7 @@
 import { Buffer } from 'node:buffer';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest } from '@/lib/automation/generalImage/types';
+import { GENERAL_IMAGE_LIMITS, GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest } from '@/lib/automation/generalImage/types';
 import type { GeneralImageCohortSelectionModelRequest } from '@/lib/automation/generalImage/cohortSelectionTypes';
 import { createGeminiGeneralImageProviderBackend, geminiResponseSchema } from './geminiProvider';
 import { createGeminiRoutingPolicy } from './geminiProviderRouting';
@@ -42,6 +42,19 @@ describe('Gemini planner transport', () => {
     expect(body.contents[0].parts).toHaveLength(1);
     expect(call?.[1]?.redirect).toBe('error');
     expect(String(call?.[0])).not.toContain('test-key');
+  });
+  it('bounds the model turn by the task deadline and falls back to taskTimeoutMs while keeping preflight at 60s', async () => {
+    const timeoutSpy = vi.spyOn(AbortSignal, 'timeout');
+    try {
+      const { provider } = backend();
+      await provider.propose(request, signal, Date.now() + 240_000);
+      expect(timeoutSpy.mock.calls.map(([ms]) => ms)).toEqual([60_000, 60_000, 240_000]);
+      timeoutSpy.mockClear();
+      await provider.propose(request, signal);
+      expect(timeoutSpy.mock.calls.map(([ms]) => ms)).toEqual([60_000, GENERAL_IMAGE_LIMITS.taskTimeoutMs]);
+    } finally {
+      timeoutSpy.mockRestore();
+    }
   });
   it('preserves full uncertainty hold when usage omits thinking or tier', async () => {
     const { provider } = backend(payload({ usageMetadata: { promptTokenCount: 100, candidatesTokenCount: 10, totalTokenCount: 110 } }));
@@ -108,18 +121,24 @@ describe('closed Gemini representative selection', () => {
   beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(new Date('2026-11-01T18:00:00Z')); });
   afterEach(() => vi.useRealTimers());
   it('uses one routine generation, one sheet, settled thinking usage and selection identity', async () => {
-    const { provider, fetcher } = backend(selectionPayload());
-    const result = await provider.selectRepresentative!(selectionRequest, signal);
-    expect(result).toMatchObject({ decision: selectionDecision, receipt: { taskId: 'selection-1', intentEpoch: 0, route: 'routine', model: policy.routine.model, reservedMicros: policy.routine.maxCostMicrosPerCall, usage: { outputTokens: 30 } } });
-    const calls = fetcher.mock.calls.filter(([url]) => String(url).endsWith(':generateContent'));
-    expect(calls).toHaveLength(1);
-    const body = JSON.parse(String(calls[0]?.[1]?.body));
-    expect(body.contents[0].parts.filter((part: Record<string, unknown>) => part.inlineData)).toHaveLength(1);
-    expect(body.tools).toBeUndefined(); expect(body.cachedContent).toBeUndefined();
-    expect(body.generationConfig.thinkingConfig).toEqual({ thinkingLevel: 'LOW', includeThoughts: false });
-    expect(body.generationConfig.maxOutputTokens).toBe(policy.maxOutputTokens);
-    expect(calls[0]?.[1]?.redirect).toBe('error');
-    expect(await provider.status(signal)).toMatchObject({ cohortSelection: { ready: true } });
+    const timeoutSpy = vi.spyOn(AbortSignal, 'timeout');
+    try {
+      const { provider, fetcher } = backend(selectionPayload());
+      const result = await provider.selectRepresentative!(selectionRequest, signal);
+      expect(timeoutSpy.mock.calls.map(([ms]) => ms)).toEqual([60_000, 60_000, GENERAL_IMAGE_LIMITS.taskTimeoutMs]);
+      expect(result).toMatchObject({ decision: selectionDecision, receipt: { taskId: 'selection-1', intentEpoch: 0, route: 'routine', model: policy.routine.model, reservedMicros: policy.routine.maxCostMicrosPerCall, usage: { outputTokens: 30 } } });
+      const calls = fetcher.mock.calls.filter(([url]) => String(url).endsWith(':generateContent'));
+      expect(calls).toHaveLength(1);
+      const body = JSON.parse(String(calls[0]?.[1]?.body));
+      expect(body.contents[0].parts.filter((part: Record<string, unknown>) => part.inlineData)).toHaveLength(1);
+      expect(body.tools).toBeUndefined(); expect(body.cachedContent).toBeUndefined();
+      expect(body.generationConfig.thinkingConfig).toEqual({ thinkingLevel: 'LOW', includeThoughts: false });
+      expect(body.generationConfig.maxOutputTokens).toBe(policy.maxOutputTokens);
+      expect(calls[0]?.[1]?.redirect).toBe('error');
+      expect(await provider.status(signal)).toMatchObject({ cohortSelection: { ready: true } });
+    } finally {
+      timeoutSpy.mockRestore();
+    }
   });
   it('returns null only for conclusive invalid decisions with settled accounting', async () => {
     for (const decision of [{ ...selectionDecision, chosenIndex: 42 }, { proposal: { kind: 'finish' } }, { ...selectionDecision, groups: [{ label: 'duplicate', indexes: [0, 0] }] }]) {

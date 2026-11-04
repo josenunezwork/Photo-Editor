@@ -1,6 +1,6 @@
 import { isRecord } from '@/lib/guards';
 import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
-import type { GeneralImageModelReceipt, GeneralImageModelRoutingPolicy } from '@/lib/automation/generalImage/types';
+import { GENERAL_IMAGE_LIMITS, type GeneralImageModelReceipt, type GeneralImageModelRoutingPolicy } from '@/lib/automation/generalImage/types';
 import type { GeneralImageImageVariantSelectionBackend } from '@/lib/automation/generalImage/imageVariantTypes';
 import { parseGeneralImageImageVariantSelectionRequest } from '@/lib/automation/generalImage/imageVariantProtocol';
 import { prepareImageVariantSelectionContract, validateImageVariantSelectionChoice, digestImageVariantSelectionRequest } from './imageVariantSelectionModelContract';
@@ -50,7 +50,7 @@ function selectionText(payload: Record<string, unknown>): string | null {
 export function createImageVariantSelectorProvider(options: Readonly<{ key: string; fetcher: typeof fetch; routing: (signal: AbortSignal) => Promise<GeneralImageModelRoutingPolicy> }>): GeneralImageImageVariantSelectionBackend {
   return {
     async selectImageVariant(raw, callerSignal, deadlineAt) {
-      const signal = AbortSignal.any([callerSignal, AbortSignal.timeout(Math.max(1, Math.min(90000, (deadlineAt ?? Date.now() + 90000) - Date.now())))]);
+      const signal = AbortSignal.any([callerSignal, AbortSignal.timeout(Math.max(1, deadlineAt === undefined ? GENERAL_IMAGE_LIMITS.taskTimeoutMs : deadlineAt - Date.now()))]);
       let receipt: GeneralImageModelReceipt | null = null;
       try {
         signal.throwIfAborted();
