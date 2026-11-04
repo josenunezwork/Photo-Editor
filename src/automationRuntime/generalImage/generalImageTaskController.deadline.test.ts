@@ -31,8 +31,11 @@ function setup(script: Script, clock = { at: 0 }) {
   };
   const controller = createGeneralImageTaskController(worker, { capture: vi.fn(), publish: vi.fn() }, { now: () => clock.at });
   if (script.pace) controller.setPace(script.pace);
+  // Every stop the view reports names its cause.
+  const unexplained: string[] = [];
+  controller.subscribe(() => { const view = controller.getSnapshot(); if (['ready', 'partial', 'unsupported', 'failed', 'published', 'stopped', 'expired', 'needs-input'].includes(view.phase) ? !view.terminalReason : ['planning', 'experimenting', 'reviewing'].includes(view.phase) && view.terminalReason) unexplained.push(view.phase); });
   const start = () => controller.start({ goal: 'Improve appearance', assets: [source], binding: { documentId: 'doc', revision: 1, generation: 1 }, sourceKey: null, sharePreviews: true, maxImageCostMicros: 100, maxModelCostMicros: 10_000_000 });
-  return { worker, controller, planners, critics, start };
+  return { worker, controller, planners, critics, start, unexplained };
 }
 async function run(script: Script, clock = { at: 0 }) {
   const f = setup(script, clock);
@@ -46,7 +49,8 @@ describe('uncertain verdicts in an autonomous task', () => {
     expect(f.planners).toHaveLength(3); expect(f.critics).toHaveLength(3);
     expect(f.planners[2]!.routing).toEqual({ route: 'repair', reason: 'candidate-revision' });
     expect(f.planners[2]!.feedback).toContain('Edge evidence is insufficient.');
-    expect(f.controller.getSnapshot()).toMatchObject({ phase: 'partial', selectedCandidateId: 'candidate-1', summary: UNCERTAIN });
+    expect(f.controller.getSnapshot()).toMatchObject({ phase: 'partial', selectedCandidateId: 'candidate-1', summary: UNCERTAIN, terminalReason: 'uncertain-stopped' });
+    expect(f.controller.getSnapshot().tasks.at(-1)).toMatchObject({ outcome: 'partial', terminalReason: 'uncertain-stopped' }); expect(f.unexplained).toEqual([]);
     expect(f.controller.getSnapshot().candidates.map(candidate => candidate.review)).toEqual(['revise', 'unreviewed', 'unreviewed']);
     f.controller.dispose();
   });
@@ -61,14 +65,15 @@ describe('uncertain verdicts in an autonomous task', () => {
 describe('ordinary task planner surface', () => {
   const methodRegionPreparation = { version: 'general-image-method-region-preparation-v2', ready: true, executionRevision: 'sam-text-region-preparation-v2', models: [{ modelId: 'sam', checkpointSha256: 'a'.repeat(64), executionRevision: 'sam-revision' }] };
   const finish: GeneralImageProposal = { kind: 'finish', outcome: 'partial', summary: 'Stopping.', unmet: [] };
+  const plan = (methodRequirements: Extract<GeneralImageProposal, { kind: 'plan' }>['methodRequirements']): GeneralImageProposal => ({ kind: 'plan', requirements: ['Warmer tone'], summary: 'Warm it.', methodRequirements });
   it('advertises no method authoring or preparation to an ordinary task', async () => {
-    const f = await run({ status: { methodRegionPreparation }, planner: (_request, index) => index === 1 ? { kind: 'plan', requirements: ['Warmer tone'], summary: 'Warm it.', methodRequirements: [], initialAction: null } : finish, critic: uncertain });
+    const f = await run({ status: { methodRegionPreparation }, planner: (_request, index) => index === 1 ? plan([]) : finish, critic: uncertain });
     expect(f.planners).toHaveLength(2);
     for (const request of f.planners) { expect(request.remainingMethodCreations).toBe(0); expect(request).not.toHaveProperty('methodRegionPreparation'); }
     f.controller.dispose();
   });
   it('restores the method surface once the plan carries a method obligation', async () => {
-    const f = await run({ status: { methodRegionPreparation }, planner: (_request, index) => index === 1 ? { kind: 'plan', requirements: ['Warmer tone'], summary: 'Warm it.', methodRequirements: [{ kind: 'method-tested', visualRequirementIndexes: [0] }], initialAction: null } : finish, critic: uncertain });
+    const f = await run({ status: { methodRegionPreparation }, planner: (_request, index) => index === 1 ? plan([{ kind: 'method-tested', visualRequirementIndexes: [0] }]) : finish, critic: uncertain });
     expect(f.planners[0]!.remainingMethodCreations).toBe(0);
     expect(f.planners[1]!.remainingMethodCreations).toBeGreaterThan(0);
     expect(f.planners[1]!.methodRegionPreparation).toEqual(methodRegionPreparation);
@@ -107,7 +112,7 @@ describe('delivering the best result near the deadline', () => {
     const f = await run({ planner: (_request, index) => { if (index === 3) clock.at = GENERAL_IMAGE_LIMITS.taskTimeoutMs - GENERAL_IMAGE_DEADLINE_RESERVE_MS - 50_000; return edit; },
       critic: (request, index) => revise(request, index === 1 ? ['minor'] : ['minor', 'minor', 'minor']), onEdit: () => { clock.at += 100_000; } }, clock);
     expect(f.planners).toHaveLength(3); expect(f.worker.imageEdit).toHaveBeenCalledTimes(2);
-    expect(f.controller.getSnapshot()).toMatchObject({ phase: 'partial', selectedCandidateId: 'candidate-1', summary: GENERAL_IMAGE_DEADLINE_RESERVE_COPY.minor });
+    expect(f.controller.getSnapshot()).toMatchObject({ phase: 'partial', selectedCandidateId: 'candidate-1', summary: GENERAL_IMAGE_DEADLINE_RESERVE_COPY.minor, terminalReason: 'deadline-minor' }); expect(f.unexplained).toEqual([]);
     f.controller.dispose();
   });
   it('still dispatches while a cycle fits, even with a minor-only result in hand', async () => {
@@ -123,7 +128,7 @@ describe('delivering the best result near the deadline', () => {
       await vi.waitFor(() => expect(f.planners).toHaveLength(2));
       await vi.advanceTimersByTimeAsync(GENERAL_IMAGE_LIMITS.taskTimeoutMs);
       await pending;
-      expect(f.controller.getSnapshot()).toMatchObject({ phase: 'partial', selectedCandidateId: 'candidate-1', canContinue: true });
+      expect(f.controller.getSnapshot()).toMatchObject({ phase: 'partial', selectedCandidateId: 'candidate-1', canContinue: true, terminalReason: 'deadline-minor' }); expect(f.unexplained).toEqual([]);
       f.controller.dispose();
     } finally { vi.useRealTimers(); }
   });
@@ -134,7 +139,8 @@ describe('delivering the best result near the deadline', () => {
       const pending = f.start();
       await vi.advanceTimersByTimeAsync(GENERAL_IMAGE_LIMITS.taskTimeoutMs);
       await pending;
-      expect(f.controller.getSnapshot()).toMatchObject({ phase: 'expired', selectedCandidateId: null });
+      expect(f.controller.getSnapshot()).toMatchObject({ phase: 'expired', selectedCandidateId: null, terminalReason: 'expired' });
+      expect(f.controller.getSnapshot().tasks.at(-1)).toMatchObject({ outcome: 'expired', terminalReason: 'expired' }); expect(f.unexplained).toEqual([]);
       f.controller.dispose();
     } finally { vi.useRealTimers(); }
   });
@@ -159,5 +165,21 @@ describe('front-loaded evidence', () => {
     const halves = generalImageRegionCloseUpRects({ x: 0, y: 0, width: 1000, height: 300 }, 1200, 400);
     expect(halves).toHaveLength(2); expect(halves.every(rect => rect.width <= 512 && rect.height <= 512 && rect.x >= 0 && rect.x + rect.width <= 1200 && rect.y + rect.height <= 400)).toBe(true);
     expect(generalImageRegionCloseUpRects({ x: 0, y: 0, width: 0, height: 4 }, 10, 10)).toEqual([]);
+  });
+});
+
+describe('terminal reasons', () => {
+  it('names the cause of every stop and clears it when work resumes', async () => {
+    const accept = (request: GeneralImageModelRequest): GeneralImageProposal => ({ kind: 'critique', verdict: 'accept', summary: 'Done', issues: [], qualityEvidence: { version: GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, viewSetDigest: request.qualityEvidence!.viewSetDigest, findings: [] } });
+    const accepted = await run({ planner: () => edit, critic: accept });
+    expect(accepted.controller.getSnapshot()).toMatchObject({ phase: 'ready', terminalReason: 'accepted' }); expect(accepted.unexplained).toEqual([]); accepted.controller.dispose();
+    const finished = await run({ planner: () => ({ kind: 'finish', outcome: 'unsupported', summary: 'Not possible.', unmet: ['all'] }), critic: accept });
+    expect(finished.controller.getSnapshot()).toMatchObject({ phase: 'unsupported', terminalReason: 'planner-unsupported' }); finished.controller.dispose();
+    const asked = await run({ planner: () => ({ kind: 'question', question: 'Which side?', options: [] }), critic: accept });
+    expect(asked.controller.getSnapshot()).toMatchObject({ phase: 'needs-input', terminalReason: 'needs-input' });
+    await asked.controller.answer('The left side.');
+    expect(asked.controller.getSnapshot()).toMatchObject({ phase: 'needs-input', terminalReason: 'needs-input' }); expect(asked.planners).toHaveLength(2); expect(asked.unexplained).toEqual([]); asked.controller.dispose();
+    const capped = await run({ planner: () => edit, critic: request => ({ kind: 'inspect', views: [{ assetId: request.previews.find(preview => preview.role === 'candidate')!.assetId, rect: { x: 0, y: 0, width: 1, height: 1 } }] }) });
+    expect(capped.controller.getSnapshot().terminalReason).not.toBeNull(); expect(capped.unexplained).toEqual([]); capped.controller.dispose();
   });
 });

@@ -72,6 +72,31 @@ export type GeneralImageActivityEvent = 'task-started' | 'worker-checked' | 'pla
 export interface GeneralImageTaskJournalEntry extends GeneralImageJournalEntry { readonly at: number; readonly event: GeneralImageActivityEvent; readonly taskId: string; readonly step: number; readonly requirementIds?: readonly string[] }
 /** Closed cause for a task's terminal phase; the phase says what happened, the reason says why. */
 export type GeneralImageTaskTerminalReason = 'accepted' | 'deadline-accepted' | 'deadline-minor' | 'deadline-none' | 'expired' | 'uncertain-stopped' | 'provider-unavailable' | 'model-allowance' | 'model-call-limit' | 'repair-limit' | 'invalid-receipt' | 'quality-evidence-unavailable' | 'criteria-unavailable' | 'diagnostic-failed' | 'inspection-limit' | 'method-limit' | 'variants-partial' | 'planner-complete' | 'planner-unsupported' | 'needs-input' | 'stopped' | 'internal';
+/** One line per terminal reason; the Record keeps the table exhaustive when the union grows. */
+export const GENERAL_IMAGE_TASK_TERMINAL_REASONS: Readonly<Record<GeneralImageTaskTerminalReason, string>> = Object.freeze({
+  accepted: 'An accepted result ended the task.',
+  'deadline-accepted': 'Near or at the deadline the accepted result was delivered.',
+  'deadline-minor': 'Near or at the deadline the best reviewed result with only minor findings was delivered.',
+  'deadline-none': 'Near the deadline no reviewed result was ready to deliver.',
+  expired: 'The task time limit was reached with nothing reviewed to deliver.',
+  'uncertain-stopped': 'The critic could not reach a verdict and the task stopped.',
+  'provider-unavailable': 'The paired worker, model provider or a required worker capability was unavailable.',
+  'model-allowance': 'The model cost allowance could not cover the next required call or review.',
+  'model-call-limit': 'The task model-call limit was reached.',
+  'repair-limit': 'The repair-route call limit was reached.',
+  'invalid-receipt': 'A model or image-service receipt failed validation.',
+  'quality-evidence-unavailable': 'Host quality evidence for a review was unavailable or invalid.',
+  'criteria-unavailable': 'Revised task criteria could not be prepared.',
+  'diagnostic-failed': 'A diagnostic computation failed or returned an invalid result.',
+  'inspection-limit': 'The close-up allowance could not serve the requested evidence.',
+  'method-limit': 'A method trial or qualification reached its limit.',
+  'variants-partial': 'A best-of image batch produced no usable selected result.',
+  'planner-complete': 'The planner finished, or an unshared task ended after its one unreviewed result.',
+  'planner-unsupported': 'The planner reported the task as unsupported.',
+  'needs-input': 'The planner asked the user a question.',
+  stopped: 'The user stopped the task.',
+  internal: 'A host invariant, malformed model output, or an exhausted local work allowance ended the task.',
+});
 export interface GeneralImageTaskSummary { readonly criteriaRevisions?: readonly GeneralImageCriteriaRevisionHistory[]; readonly taskId: string; readonly step: number; readonly outcome: GeneralImageTaskPhase; readonly terminalReason?: GeneralImageTaskTerminalReason | null; readonly startedAt: number; readonly endedAt: number; readonly modelCalls: number; readonly experiments: number; readonly inspections: number; readonly candidates: number; readonly keptStep: number | null; readonly lateResultsIgnored: number }
 export type GeneralImageTaskNotice = Readonly<{ kind: 'continuation-refused' | 'retirement-failed' | 'publication-uncertain' | 'worker-changed' | 'worker-unavailable'; text: string }>;
 export const GENERAL_IMAGE_VIEW_LIMITS = Object.freeze({ maxActivityEntries: 96, maxTaskSummaries: 8, maxAttempts: 16, maxAttemptNoteCharacters: 240, maxAttemptFeedbackLines: 8, maxAttemptFeedbackCharacters: 2400 });
