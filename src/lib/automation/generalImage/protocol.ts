@@ -263,6 +263,7 @@ function verifiedFacts(value: unknown): GeneralImageVerifiedFacts | null {
       'outsidePermissionMismatchPixels',
       'maxOutsidePermissionDelta',
     ],
+    optional: ['detailTilesMeasured', 'detailRetainedPercent', 'detailLossTiles'],
   });
   if (
     !v
@@ -292,6 +293,9 @@ function verifiedFacts(value: unknown): GeneralImageVerifiedFacts | null {
     || v.outsidePermissionPreserved !== (v.outsidePermissionMismatchPixels === 0 && v.maxOutsidePermissionDelta === 0)
     || (v.outsidePermissionMismatchPixels === 0) !== (v.maxOutsidePermissionDelta === 0)
   ) return null;
+  // Detail retention is all-or-nothing and only reported for at least one measured tile.
+  const detailKeys = ['detailTilesMeasured', 'detailRetainedPercent', 'detailLossTiles'].filter(key => v[key] !== undefined).length;
+  if (detailKeys !== 0 && (detailKeys !== 3 || !count(v.detailTilesMeasured, v.totalPixels) || v.detailTilesMeasured < 1 || !count(v.detailRetainedPercent, 100) || !count(v.detailLossTiles, v.detailTilesMeasured) || !v.dimensionsMatchSource)) return null;
   return {
     dimensionsMatchSource: v.dimensionsMatchSource,
     sourceWidth: v.sourceWidth,
@@ -307,6 +311,7 @@ function verifiedFacts(value: unknown): GeneralImageVerifiedFacts | null {
     outsidePermissionPreserved: v.outsidePermissionPreserved,
     outsidePermissionMismatchPixels: v.outsidePermissionMismatchPixels,
     maxOutsidePermissionDelta: v.maxOutsidePermissionDelta,
+    ...(detailKeys === 3 ? { detailTilesMeasured: v.detailTilesMeasured as number, detailRetainedPercent: v.detailRetainedPercent as number, detailLossTiles: v.detailLossTiles as number } : {}),
   };
 }
 function regionMeasurement(value: unknown): GeneralImageRegionMeasurement | null {

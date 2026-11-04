@@ -95,5 +95,17 @@ describe('general image pixels', () => {
       permissionMaskPresent: false,
       outsidePermissionPreserved: null,
     });
+    expect(facts).not.toHaveProperty('detailTilesMeasured');
+  });
+  it('adds fine-detail retention facts when changed textured tiles lose detail', () => {
+    const width = 32, height = 16, before = new Uint8Array(width * height * 4), after = new Uint8Array(width * height * 4);
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+      const v = Math.round(128 + 40 * Math.sin(1.4 * x + 0.6 * y)), damped = x < 16 ? Math.round(128 + 0.3 * (v - 128)) : v;
+      before.set([v, v, v, 255], (y * width + x) * 4); after.set([damped, damped, damped, 255], (y * width + x) * 4);
+    }
+    const facts = measureGeneralImageVerifiedFacts(encodeGeneralImagePixels(width, height, before)!, encodeGeneralImagePixels(width, height, after)!, null)!;
+    expect(facts).toMatchObject({ detailTilesMeasured: 1, detailLossTiles: 1 });
+    expect(facts.detailRetainedPercent).toBeLessThan(20);
+    expect(formatGeneralImageVerifiedFactsFeedback(facts)).toMatch(/detailRetainedPercent=\d+ across 1 changed textured tiles \(1 below 60% of source fine detail\)\.$/);
   });
 });

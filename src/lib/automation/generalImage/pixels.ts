@@ -1,4 +1,5 @@
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
+import { measureGeneralImageDetailRetention } from './detailRetention';
 import { GENERAL_IMAGE_LIMITS, type GeneralImageInspectionRect, type GeneralImageMeasurement, type GeneralImagePixels, type GeneralImagePreview, type GeneralImageVerifiedFacts } from './types';
 
 const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/;
@@ -224,6 +225,7 @@ export function measureGeneralImageVerifiedFacts(source: GeneralImagePixels, can
       if (pixelMaxDelta > maxOutsideDelta) maxOutsideDelta = pixelMaxDelta;
     }
   }
+  const detail = measureGeneralImageDetailRetention(before, after, source.width, source.height);
   return Object.freeze({
     dimensionsMatchSource: true,
     sourceWidth: source.width,
@@ -239,6 +241,7 @@ export function measureGeneralImageVerifiedFacts(source: GeneralImagePixels, can
     outsidePermissionPreserved: mask ? outsideMismatchPixels === 0 && maxOutsideDelta === 0 : null,
     outsidePermissionMismatchPixels: mask ? outsideMismatchPixels : null,
     maxOutsidePermissionDelta: mask ? maxOutsideDelta : null,
+    ...(detail.tilesMeasured > 0 ? { detailTilesMeasured: detail.tilesMeasured, detailRetainedPercent: detail.retainedPercent, detailLossTiles: detail.lossTiles } : {}),
   });
 }
 
@@ -254,5 +257,6 @@ export function formatGeneralImageVerifiedFactsFeedback(facts: GeneralImageVerif
     : facts.outsidePermissionPreserved
       ? 'outsidePermissionPreserved=true (0 mismatched, maxOutsidePermissionDelta=0)'
       : `outsidePermissionPreserved=false (${facts.outsidePermissionMismatchPixels} mismatched, maxOutsidePermissionDelta=${facts.maxOutsidePermissionDelta})`;
-  return `Verified harness facts: ${dims}; ${alpha}; ${outside}.`;
+  const detail = facts.detailTilesMeasured === undefined ? '' : `; detailRetainedPercent=${facts.detailRetainedPercent} across ${facts.detailTilesMeasured} changed textured tiles (${facts.detailLossTiles} below 60% of source fine detail)`;
+  return `Verified harness facts: ${dims}; ${alpha}; ${outside}${detail}.`;
 }

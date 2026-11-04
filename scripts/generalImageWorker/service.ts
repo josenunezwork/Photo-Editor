@@ -38,6 +38,7 @@ import { GENERAL_IMAGE_GENERATIVE_REVIEW_SCHEMA, GENERAL_IMAGE_GENERATIVE_REVIEW
 import { GENERAL_IMAGE_METHOD_SUPPORT_SET_SCHEMA, GENERAL_IMAGE_METHOD_SUPPORT_SET_REVISION, type GeneralImageMethodSupportSetCapability } from '@/lib/automation/generalImage/methodSupportSetPreparationTypes';
 import { WorkingInputRegistry, getWorkingInputAcceptedRasterIdentity, type WorkingInputReviewToken, type WorkingInputExecutionToken, type WorkingInputPythonReferenceToken } from './workingInputRegistry';
 import { verifyWorkingImagePreservation } from './workingImagePreservation';
+import { applyLocalDetailGuard } from './localDetailGuard';
 import { GENERAL_IMAGE_WORKING_INPUT_SCHEMA } from '@/lib/automation/generalImage/workingInputTypes';
 import { parseGeneralImageWorkingActivationRequest } from '@/lib/automation/generalImage/workingInputProtocol';
 import { bindPreparedReferenceAssets } from './preparedReferenceAssets';
@@ -1441,7 +1442,9 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
         if(currentRegion){const settledPolicy=await routingPolicy(controller.signal);if(!settledPolicy||!authorizationCurrent()||grant.modelPolicy!==JSON.stringify(settledPolicy.policy)){send(response,409,{code:'working-input-unavailable'},origin);return;}}
         if(localRepair){const settledPolicy=await routingPolicy(controller.signal);if(!settledPolicy||!authorizationCurrent()||grant.modelPolicy!==JSON.stringify(settledPolicy.policy)||settledPolicy.imageService!==null&&JSON.stringify(grant.imageService)!==JSON.stringify(settledPolicy.imageService)){send(response,409,{code:'working-input-unavailable'},origin);return;}}
         const result = parseGeneralImageExperimentOutcome(rawExperiment);
-        const enforced = currentRegion ? result?.kind!=='candidate'?result:verifyWorkingImagePreservation(registry.sourceAsset(),currentRegion.pixels,result.pixels,parsed.assets.find(asset=>asset.role==='mask')??null,currentRegion.effectiveMask)?result:null : localRepair ? result?.kind!=='candidate'?result:verifyWorkingImagePreservation(registry.sourceAsset(),localRepair.pixels,result.pixels,parsed.assets.find(asset=>asset.role==='mask')??null,localRepair.effectiveMask)?result:null : result && targetMask ? enforceEffectiveMask(result, registry.sourceAsset(), targetMask) : result;
+        const preserved = currentRegion ? result?.kind!=='candidate'?result:verifyWorkingImagePreservation(registry.sourceAsset(),currentRegion.pixels,result.pixels,parsed.assets.find(asset=>asset.role==='mask')??null,currentRegion.effectiveMask)?result:null : localRepair ? result?.kind!=='candidate'?result:verifyWorkingImagePreservation(registry.sourceAsset(),localRepair.pixels,result.pixels,parsed.assets.find(asset=>asset.role==='mask')??null,localRepair.effectiveMask)?result:null : result && targetMask ? enforceEffectiveMask(result, registry.sourceAsset(), targetMask) : result;
+        // Local programs restore lost input texture under their edit; methods and children keep their reviewed program output.
+        const enforced = !child && !parsed.method && preserved?.kind==='candidate' ? applyLocalDetailGuard(preserved, currentRegion?.pixels ?? localRepair?.pixels ?? registry.sourceAsset()) : preserved;
         if (enforced?.kind==='candidate'&&enforced.workingOutput) { if(child) child.finish(); send(response,502,{code:'invalid-worker-result'},origin); return; }
         if (child) {
           if (enforced?.kind === 'candidate') {

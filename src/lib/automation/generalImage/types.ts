@@ -55,6 +55,12 @@ export interface GeneralImageVerifiedFacts {
   readonly outsidePermissionPreserved: boolean | null;
   readonly outsidePermissionMismatchPixels: number | null;
   readonly maxOutsidePermissionDelta: number | null;
+  /** Changed, textured 16px tiles compared against the source fine-detail band; present only when at least one tile was measured. */
+  readonly detailTilesMeasured?: number;
+  /** Percent of source fine-detail energy the candidate keeps across those tiles (invented texture does not count). */
+  readonly detailRetainedPercent?: number;
+  /** Measured tiles whose candidate fine-detail energy is below 60% of the source. */
+  readonly detailLossTiles?: number;
 }
 /** Luma delta is alpha-weighted encoded-sRGB on a black reference, in the −255–255 range. */
 export interface GeneralImageRegionMeasurement { readonly regionId: string; readonly sourceSha256: string; readonly candidateSha256: string; readonly maskSha256: string; readonly protectionMaskSha256: string | null; readonly insidePixels: number; readonly changedInsidePixels: number; readonly maxOutsideRegionDelta: number; readonly meanInsideLumaDelta: number | null }

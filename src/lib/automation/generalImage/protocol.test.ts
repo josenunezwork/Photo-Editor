@@ -91,6 +91,9 @@ describe('general image protocol', () => {
     const verifiedFacts = { dimensionsMatchSource: true, sourceWidth: 1, sourceHeight: 1, candidateWidth: 1, candidateHeight: 1, totalPixels: 1, changedPixels: 1, sourceAlphaPreserved: true, alphaMismatchPixels: 0, maxAlphaDelta: 0, permissionMaskPresent: false, outsidePermissionPreserved: null, outsidePermissionMismatchPixels: null, maxOutsidePermissionDelta: null };
     expect(parseGeneralImageModelRequest({ ...critic, verifiedFacts })?.verifiedFacts).toEqual(verifiedFacts);
     expect(parseGeneralImageModelRequest({ ...base, verifiedFacts })?.verifiedFacts).toEqual(verifiedFacts);
+    const detailFacts = { ...verifiedFacts, detailTilesMeasured: 1, detailRetainedPercent: 40, detailLossTiles: 1 };
+    expect(parseGeneralImageModelRequest({ ...critic, verifiedFacts: detailFacts })?.verifiedFacts).toEqual(detailFacts);
+    for (const partial of [{ ...verifiedFacts, detailTilesMeasured: 1 }, { ...detailFacts, detailRetainedPercent: 101 }, { ...detailFacts, detailLossTiles: 2 }, { ...detailFacts, detailTilesMeasured: 0, detailLossTiles: 0 }]) expect(parseGeneralImageModelRequest({ ...critic, verifiedFacts: partial })).not.toHaveProperty('verifiedFacts');
     // Facts are advisory: unshared, malformed, or asset-inconsistent facts are dropped and never refuse the turn.
     for (const dropped of [{ ...base, shareEvidence: false, verifiedFacts }, { ...critic, verifiedFacts: { ...verifiedFacts, sourceAlphaPreserved: false } }, { ...critic, verifiedFacts: { ...verifiedFacts, sourceWidth: 2, totalPixels: 2, dimensionsMatchSource: false } }, { ...critic, verifiedFacts: { ...verifiedFacts, permissionMaskPresent: true, outsidePermissionPreserved: true, outsidePermissionMismatchPixels: 0, maxOutsidePermissionDelta: 0 } }, { ...critic, verifiedFacts: { authorText: 'x' } }]) {
       const parsed = parseGeneralImageModelRequest(dropped);
