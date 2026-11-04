@@ -28,4 +28,12 @@ describe('closed numeric collection repair model contract', () => {
     expect(usage).toMatchObject({ inputTokens: 100000, outputTokens: 10000, estimatedCostMicros: 300000 });
     expect(collectionRepairUsageOverage({ serviceTier: 'standard', promptTokenCount: 100000, candidatesTokenCount: 10000, thoughtsTokenCount: 1000, totalTokenCount: 111000 }, 'gemini', (input, output) => input * 0.75 + output * 3.75)).toMatchObject({ estimatedCostMicros: 116250 });
   });
+  it('accounts Gemini usage that omits thinking only when the total proves it was zero', () => {
+    const truck = { promptTokenCount: 5836, candidatesTokenCount: 54, totalTokenCount: 5890, promptTokensDetails: [{ modality: 'TEXT', tokenCount: 436 }, { modality: 'IMAGE', tokenCount: 5400 }], serviceTier: 'standard' };
+    const price = (input: number, output: number) => input * 0.75 + output * 3.75;
+    expect(collectionRepairUsageOverage(truck, 'gemini', price)).toEqual({ inputTokens: 5836, outputTokens: 54, cachedInputTokens: 0, cacheWriteTokens: 0, estimatedCostMicros: Math.ceil(5836 * 0.75 + 54 * 3.75) });
+    expect(collectionRepairUsageOverage({ ...truck, totalTokenCount: 5891 }, 'gemini', price)).toBeNull();
+    expect(collectionRepairUsageOverage({ ...truck, thoughtsTokenCount: null }, 'gemini', price)).toBeNull();
+    expect(collectionRepairUsageOverage({ ...truck, unknownCount: 1 }, 'gemini', price)).toBeNull();
+  });
 });

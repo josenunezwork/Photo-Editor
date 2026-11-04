@@ -2,7 +2,7 @@ import { Buffer } from 'node:buffer';
 import { describe, expect, it, vi } from 'vitest';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageImageServiceDescriptor, type GeneralImagePixels, type GeneralImageServiceRequest, type GeneralImageServiceResult } from '@/lib/automation/generalImage/types';
 import { ImageServiceFailure } from './imageServiceFailure';
-import { imageEditBestOfDescriptor, imageEditBestOfPrompts, measureImageEditArm, runImageEditBestOf, type ImageEditBestOfRanker, type ImageEditBestOfReport } from './imageEditBestOf';
+import { imageEditBestOfDescriptor, imageEditBestOfPresentation, imageEditBestOfPrompts, measureImageEditArm, runImageEditBestOf, type ImageEditBestOfRanker, type ImageEditBestOfReport } from './imageEditBestOf';
 
 const arm: GeneralImageImageServiceDescriptor = { provider: 'gemini', model: 'gemini-nano-banana-2.1', maxCostMicrosPerCall: 1_500_000, executionRevision: 'gemini-image-jpeg-full-frame-v3' };
 const configuration = { arms: 3, rankCeilingMicros: 20_000 };
@@ -12,8 +12,8 @@ const source = { id: 'source', name: 'source', role: 'source' as const, ...solid
 const request: GeneralImageServiceRequest = { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-1', intentEpoch: 0, prompt: 'Relight the chair with warm evening sun.', source, mask: null, maxCostMicros: bundle.maxCostMicrosPerCall, imageService: bundle };
 const result = (pixels: GeneralImagePixels, charged = 1_500_000): GeneralImageServiceResult => ({ pixels, summary: 'External image-edit candidate received.', measurements: { sourceWidth: 4 }, chargedMicros: charged, costStatus: 'upper-bound' });
 const signal = new AbortController().signal;
-function ranker(order: number[] | Error, charged = 9_000): ImageEditBestOfRanker & { rank: ReturnType<typeof vi.fn> } {
-  return { ceilingMicros: 20_000, rank: vi.fn(async () => { if (order instanceof Error) throw order; return { order, chargedMicros: charged, costStatus: 'reported' as const }; }) };
+function ranker(order: number[] | Error, charged = 9_000, edgeDefects?: boolean[]): ImageEditBestOfRanker & { rank: ReturnType<typeof vi.fn> } {
+  return { ceilingMicros: 20_000, rank: vi.fn(async () => { if (order instanceof Error) throw order; return { order, chargedMicros: charged, costStatus: 'reported' as const, ...(edgeDefects ? { edgeDefects } : {}) }; }) };
 }
 
 describe('best-of image edit descriptor and prompts', () => {
@@ -45,18 +45,58 @@ describe('runImageEditBestOf', () => {
     const rank = ranker([2, 0, 1]);
     let report: ImageEditBestOfReport | null = null;
     const output = await runImageEditBestOf({ request, bundle, arm, configuration, armImageEdit, ranker: rank, signal, onReport: value => { report = value; } });
+    const presented = report!.ranking!.presentedOrder, winner = presented[2]!;
+    expect([...presented].sort()).toEqual([0, 1, 2]);
+    expect(rank.rank.mock.calls[0]![0].candidates).toEqual(presented.map(index => solid(110 + index * 10)));
     expect(armImageEdit).toHaveBeenCalledTimes(3);
     const sent = armImageEdit.mock.calls.map(([armRequest]) => armRequest);
     expect(sent.every(armRequest => armRequest.maxCostMicros === 1_500_000 && JSON.stringify(armRequest.imageService) === JSON.stringify(arm))).toBe(true);
     expect(new Set(sent.map(armRequest => armRequest.prompt)).size).toBe(3);
     expect(rank.rank).toHaveBeenCalledTimes(1);
-    expect(output.pixels).toEqual(solid(130));
+    expect(output.pixels).toEqual(solid(110 + winner * 10));
     expect(output.chargedMicros).toBe(3 * 1_500_000 + 9_000);
     expect(output.chargedMicros).toBeLessThanOrEqual(bundle.maxCostMicrosPerCall);
     expect(output.costStatus).toBe('upper-bound');
-    expect(output.measurements).toMatchObject({ sourceWidth: 4, bestOfArms: 3, bestOfValidArms: 3, bestOfChosenArm: 3, bestOfVisionRanked: 1 });
-    expect(output.summary).toContain('Best of 3 independent renderings; rendering 3 chosen by vision ranking.');
-    expect(report!.ranking?.order).toEqual([2, 0, 1]);
+    expect(output.measurements).toMatchObject({ sourceWidth: 4, bestOfArms: 3, bestOfValidArms: 3, bestOfChosenArm: winner + 1, bestOfVisionRanked: 1 });
+    expect(output.summary).toContain(`Best of 3 independent renderings; rendering ${winner + 1} chosen by vision ranking.`);
+    expect(report!.ranking?.order).toEqual([2, 0, 1].map(index => presented[index]));
+  });
+  it('presents arms in a reproducible content-seeded order and maps the ranking back to arms', async () => {
+    const chosen = new Set<number>();
+    for (let base = 0; base < 12; base++) {
+      let report: ImageEditBestOfReport | null = null;
+      const rank = ranker([0, 1, 2], 9_000, [true, false, false]);
+      const output = await runImageEditBestOf({ request, bundle, arm, configuration, ranker: rank, signal, onReport: value => { report = value; }, armImageEdit: async (_r, _s, index) => result(solid(110 + base + index * 20)) });
+      const presented = report!.ranking!.presentedOrder;
+      expect(presented).toEqual(imageEditBestOfPresentation([0, 1, 2].map(index => solid(110 + base + index * 20))));
+      expect(report!.ranking!.order).toEqual(presented);
+      expect(report!.ranking!.edgeDefects).toEqual([true, false, false]);
+      expect(report!.chosenArm).toBe(presented[0]);
+      expect(output.pixels).toEqual(solid(110 + base + presented[0]! * 20));
+      chosen.add(report!.chosenArm);
+    }
+    expect(chosen.size).toBeGreaterThan(1);
+  });
+  it('records the presented order when ranking fails and keeps the first valid arm', async () => {
+    let report: ImageEditBestOfReport | null = null;
+    const output = await runImageEditBestOf({ request, bundle, arm, configuration, ranker: ranker(Object.assign(new Error('x'), { chargedMicros: 20_000, reason: 'usage-invalid' })), signal, onReport: value => { report = value; }, armImageEdit: async (_r, _s, index) => result(solid(110 + index)) });
+    expect(output.pixels).toEqual(solid(110));
+    expect(report).toMatchObject({ selection: 'measurement-fallback', chosenArm: 0, rankingFailure: 'usage-invalid', ranking: null });
+    expect([...report!.presentedOrder!].sort()).toEqual([0, 1, 2]);
+  });
+  it('ranks the two valid arms when one arm is rejected after dispatch', async () => {
+    let report: ImageEditBestOfReport | null = null;
+    const rank = ranker([1, 0]);
+    const output = await runImageEditBestOf({ request, bundle, arm, configuration, ranker: rank, signal, onReport: value => { report = value; }, armImageEdit: async (_r, _s, index) => {
+      if (index === 1) throw new ImageServiceFailure('rate', 'sent');
+      return result(solid(110 + index * 10));
+    } });
+    expect(rank.rank.mock.calls[0]![0].candidates).toHaveLength(2);
+    expect(report!.arms.map(entry => entry.status)).toEqual(['valid', 'failed', 'valid']);
+    expect(report!.selection).toBe('vision-ranking');
+    expect(report!.chosenArm).toBe(report!.ranking!.presentedOrder[1]);
+    expect(output.pixels).toEqual(solid(110 + report!.chosenArm * 10));
+    expect(output.chargedMicros).toBe(3 * 1_500_000 + 9_000);
   });
   it('fails closed to the first measurably changed arm when ranking fails, still charging the ranking hold', async () => {
     const output = await runImageEditBestOf({ request, bundle, arm, configuration, armImageEdit: async (_r, _s, index) => result(solid(index === 0 ? 100 : 120 + index)), ranker: ranker(Object.assign(new Error('x'), { chargedMicros: 20_000, reason: 'invalid-json' })), signal });
@@ -79,9 +119,13 @@ describe('runImageEditBestOf', () => {
     expect(output.pixels).toEqual(solid(110));
     expect(output.measurements.bestOfVisionRanked).toBe(0);
   });
-  it('rethrows the most severe arm failure when no arm returns', async () => {
+  it('reports and rethrows the most severe arm failure when no arm returns', async () => {
     const billing = new ImageServiceFailure('billing', 'sent');
-    await expect(runImageEditBestOf({ request, bundle, arm, configuration, signal, armImageEdit: async (_r, _s, index) => { throw index === 1 ? billing : new ImageServiceFailure('rate', 'sent'); } })).rejects.toBe(billing);
+    const onReport = vi.fn();
+    await expect(runImageEditBestOf({ request, bundle, arm, configuration, signal, onReport, armImageEdit: async (_r, _s, index) => { throw index === 1 ? billing : index === 2 ? new ImageServiceFailure('input', 'notSent') : new ImageServiceFailure('rate', 'sent'); } })).rejects.toBe(billing);
+    expect(onReport).toHaveBeenCalledTimes(1);
+    expect(onReport.mock.calls[0]![0]).toMatchObject({ chosenArm: -1, selection: 'none', ranking: null, rankingFailure: null, chargedMicros: 3_000_000 });
+    expect(onReport.mock.calls[0]![0].arms.map((entry: { status: string; failure?: { kind: string } }) => `${entry.status}:${entry.failure?.kind}`)).toEqual(['failed:rate', 'failed:billing', 'failed:input']);
   });
   it('preserves a runner guard refusal object when every arm is refused', async () => {
     const refusal = Object.assign(new ImageServiceFailure('input', 'notSent'), { runnerGuardRefusal: true, postSpend: false });

@@ -1,4 +1,5 @@
 import { Buffer } from 'node:buffer';
+import { createHash } from 'node:crypto';
 import { GENERAL_IMAGE_LIMITS, type GeneralImageAsset, type GeneralImageImageServiceDescriptor, type GeneralImagePixels, type GeneralImageServiceRequest, type GeneralImageServiceResult } from '@/lib/automation/generalImage/types';
 import { isRecord } from '@/lib/guards';
 import { ImageServiceFailure } from './imageServiceFailure';
@@ -75,7 +76,8 @@ export interface ImageEditBestOfRankInput {
   readonly mask: GeneralImagePixels | null;
   readonly candidates: readonly GeneralImagePixels[];
 }
-export interface ImageEditBestOfRanking { readonly order: readonly number[]; readonly chargedMicros: number; readonly costStatus: 'upper-bound' | 'reported'; readonly rationale?: string }
+/** `edgeDefects`, when present, has one flag per candidate in the order the candidates were presented. */
+export interface ImageEditBestOfRanking { readonly order: readonly number[]; readonly chargedMicros: number; readonly costStatus: 'upper-bound' | 'reported'; readonly rationale?: string; readonly edgeDefects?: readonly boolean[] }
 export interface ImageEditBestOfRanker {
   readonly ceilingMicros: number;
   rank(input: ImageEditBestOfRankInput, signal: AbortSignal, deadlineAt: number): Promise<ImageEditBestOfRanking>;
@@ -88,12 +90,18 @@ export interface ImageEditBestOfArmReport {
   readonly measurement: ImageEditArmMeasurement | null;
   readonly failure?: Readonly<{ kind: string; dispatch: string }>;
 }
+/**
+ * `chosenArm` is -1 with selection 'none' when no arm returned a usable rendering. `presentedOrder` lists arm
+ * indices in the order the ranker saw them; `edgeDefects[i]` belongs to arm `presentedOrder[i]`. A failed
+ * ranking records the presented order at the top level.
+ */
 export interface ImageEditBestOfReport {
   readonly arms: readonly ImageEditBestOfArmReport[];
   readonly chosenArm: number;
-  readonly selection: 'vision-ranking' | 'measurement-fallback' | 'only-valid-arm' | 'first-returned';
-  readonly ranking: Readonly<{ order: readonly number[]; chargedMicros: number; rationale?: string }> | null;
+  readonly selection: 'vision-ranking' | 'measurement-fallback' | 'only-valid-arm' | 'first-returned' | 'none';
+  readonly ranking: Readonly<{ order: readonly number[]; presentedOrder: readonly number[]; chargedMicros: number; rationale?: string; edgeDefects?: readonly boolean[] }> | null;
   readonly rankingFailure: string | null;
+  readonly presentedOrder?: readonly number[];
   readonly chargedMicros: number;
 }
 
@@ -112,6 +120,15 @@ export interface ImageEditBestOfOptions {
 
 function failureCharge(error: unknown, ceiling: number): number {
   return error instanceof ImageServiceFailure && error.dispatch === 'notSent' || isRecord(error) && error.dispatch === 'notSent' ? 0 : ceiling;
+}
+/** Reproducible shuffle against position bias: the seed is the first 8 bytes of sha256 over each rendering's sha256. */
+export function imageEditBestOfPresentation(candidates: readonly GeneralImagePixels[]): number[] {
+  const digest = createHash('sha256');
+  for (const candidate of candidates) digest.update(createHash('sha256').update(candidate.rgbaBase64).digest());
+  let seed = digest.digest().readBigUInt64BE(0);
+  const pool = candidates.map((_, index) => index), presented: number[] = [];
+  while (pool.length) { const length = BigInt(pool.length); presented.push(pool.splice(Number(seed % length), 1)[0]!); seed /= length; }
+  return presented;
 }
 function severity(error: unknown): number {
   if (!isRecord(error)) return 0;
@@ -154,24 +171,29 @@ export async function runImageEditBestOf(options: ImageEditBestOfOptions): Promi
     reports.push({ arm: index, status, chargedMicros: cost, measurement });
   });
   if (returned.length === 0) {
+    options.onReport?.({ arms: reports, chosenArm: -1, selection: 'none', ranking: null, rankingFailure: null, chargedMicros: charged });
     const failures = settled.flatMap(outcome => outcome.status === 'rejected' ? [outcome.reason] : []);
     if (failures.length === 0) throw new ImageServiceFailure('invalid', 'sent', 'No best-of image arm returned a usable result.');
     throw failures.reduce((worst, next) => severity(next) > severity(worst) ? next : worst);
   }
   let chosen = (valid[0] ?? returned[0])!;
   let selection: ImageEditBestOfReport['selection'] = valid.length === 1 ? 'only-valid-arm' : valid.length === 0 ? 'first-returned' : 'measurement-fallback';
-  let ranking: ImageEditBestOfReport['ranking'] = null, rankingFailure: string | null = null;
+  let ranking: ImageEditBestOfReport['ranking'] = null, rankingFailure: string | null = null, presentedOrder: number[] | null = null;
   if (valid.length >= 2 && ranker && !signal.aborted) {
     const deadlineAt = Date.now() + Math.max(1, options.rankTimeoutMs ?? 60_000);
     const rankSignal = AbortSignal.any([signal, AbortSignal.timeout(Math.max(1, deadlineAt - Date.now()))]);
+    const presented = imageEditBestOfPresentation(valid.map(entry => entry.result.pixels));
+    presentedOrder = presented.map(index => valid[index]!.arm);
     try {
-      const answer = await ranker.rank({ prompt: request.prompt, source: request.source, mask, candidates: valid.map(entry => entry.result.pixels) }, rankSignal, deadlineAt);
+      const answer = await ranker.rank({ prompt: request.prompt, source: request.source, mask, candidates: presented.map(index => valid[index]!.result.pixels) }, rankSignal, deadlineAt);
       const order = [...answer.order];
       const cost = Number.isSafeInteger(answer.chargedMicros) && answer.chargedMicros >= 0 && answer.chargedMicros <= ranker.ceilingMicros ? answer.chargedMicros : ranker.ceilingMicros;
       charged += cost; if (answer.costStatus !== 'reported' || cost !== answer.chargedMicros) upperBound = true;
       if (order.length === valid.length && new Set(order).size === order.length && order.every(index => Number.isSafeInteger(index) && index >= 0 && index < valid.length)) {
-        chosen = valid[order[0]!]!; selection = 'vision-ranking';
-        ranking = { order: order.map(index => valid[index]!.arm), chargedMicros: cost, ...(typeof answer.rationale === 'string' ? { rationale: answer.rationale.slice(0, 400) } : {}) };
+        const ranked = order.map(index => valid[presented[index]!]!);
+        chosen = ranked[0]!; selection = 'vision-ranking';
+        const edgeDefects = Array.isArray(answer.edgeDefects) && answer.edgeDefects.length === valid.length && answer.edgeDefects.every(flag => typeof flag === 'boolean') ? [...answer.edgeDefects] : null;
+        ranking = { order: ranked.map(entry => entry.arm), presentedOrder, chargedMicros: cost, ...(typeof answer.rationale === 'string' ? { rationale: answer.rationale.slice(0, 400) } : {}), ...(edgeDefects ? { edgeDefects } : {}) };
       } else rankingFailure = 'invalid-order';
     } catch (error) {
       const cost = isRecord(error) && Number.isSafeInteger(error.chargedMicros) && (error.chargedMicros as number) >= 0 && (error.chargedMicros as number) <= ranker.ceilingMicros ? error.chargedMicros as number : ranker.ceilingMicros;
@@ -180,7 +202,7 @@ export async function runImageEditBestOf(options: ImageEditBestOfOptions): Promi
     }
   }
   if (signal.aborted) throw new DOMException('The operation was aborted.', 'AbortError');
-  const report: ImageEditBestOfReport = { arms: reports, chosenArm: chosen.arm, selection, ranking, rankingFailure, chargedMicros: charged };
+  const report: ImageEditBestOfReport = { arms: reports, chosenArm: chosen.arm, selection, ranking, rankingFailure, ...(rankingFailure && presentedOrder ? { presentedOrder } : {}), chargedMicros: charged };
   options.onReport?.(report);
   const extra: Record<string, number> = { bestOfArms: reports.length, bestOfValidArms: valid.length, bestOfChosenArm: chosen.arm + 1, bestOfVisionRanked: selection === 'vision-ranking' ? 1 : 0 };
   const measurements = Object.keys(chosen.result.measurements).length + Object.keys(extra).length <= 32 ? { ...chosen.result.measurements, ...extra } : chosen.result.measurements;

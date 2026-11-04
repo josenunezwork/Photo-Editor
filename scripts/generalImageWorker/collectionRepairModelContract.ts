@@ -47,11 +47,11 @@ export function validateGeneralImageCollectionRepairModelDecision(value: unknown
 
 /** Known token overages remain fully accounted even when they cannot authorize a decision. */
 export function collectionRepairUsageOverage(value: unknown, provider: 'openai' | 'gemini', price: (input: number, output: number) => number) {
-  const fields = readExactDataRecord(value, { required: provider === 'openai' ? ['input_tokens', 'output_tokens'] : ['promptTokenCount', 'candidatesTokenCount', 'thoughtsTokenCount', 'totalTokenCount', 'serviceTier'], optional: provider === 'openai' ? ['input_tokens_details', 'output_tokens_details', 'total_tokens'] : ['cachedContentTokenCount', 'toolUsePromptTokenCount'] });
+  const fields = readExactDataRecord(value, { required: provider === 'openai' ? ['input_tokens', 'output_tokens'] : ['promptTokenCount', 'candidatesTokenCount', 'totalTokenCount', 'serviceTier'], optional: provider === 'openai' ? ['input_tokens_details', 'output_tokens_details', 'total_tokens'] : ['thoughtsTokenCount', 'cachedContentTokenCount', 'toolUsePromptTokenCount', 'promptTokensDetails'] });
   if (!fields || (provider === 'gemini' && fields.serviceTier !== 'standard')) return null;
   const input = provider === 'openai' ? fields.input_tokens : fields.promptTokenCount;
   const answer = provider === 'openai' ? fields.output_tokens : fields.candidatesTokenCount;
-  const thoughts = provider === 'openai' ? 0 : fields.thoughtsTokenCount;
+  const thoughts = provider === 'openai' ? 0 : fields.thoughtsTokenCount === undefined ? 0 : fields.thoughtsTokenCount;
   if (![input, answer, thoughts].every(part => typeof part === 'number' && Number.isSafeInteger(part) && part >= 0 && part <= 1_000_000_000)) return null;
   const inputTokens = input as number, outputTokens = (answer as number) + (thoughts as number);
   if (provider === 'gemini' && (fields.totalTokenCount !== inputTokens + outputTokens || (fields.toolUsePromptTokenCount ?? 0) !== 0)) return null;
