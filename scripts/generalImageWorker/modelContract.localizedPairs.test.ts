@@ -106,13 +106,13 @@ describe('localized finding schema pairs', () => {
     expect(field(findingSchema, 'maxItems')).toBe(12);
     expect(contract.previews).toHaveLength(2);
     expect(JSON.parse(contract.metadata).qualityEvidence.views).toHaveLength(2);
-    const empty = { version: GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, findings: [] };
+    const empty = { version: GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, viewSetDigest: null, findings: [] };
     expect(validateGeneralImageQualityEvidence({ ...empty, viewSetDigest: qualityEvidence!.viewSetDigest }, qualityEvidence!, admitted!.requirements)).toBe(true);
     const proposal = { kind: 'critique', verdict: 'uncertain', uncertainReason: 'insufficient-evidence', summary: 'Unpaired evidence does not support a localized comparison.', issues: [], metRequirementIds: [], unmetRequirementIds: [], sourceComparison: { revision: 'source-comparison-v2', reviewScope: 'unclear', edgeEvidence: 'insufficient', requirements: [{ requirementId: 'req-1', sourceObservation: 'The source sheet is shown.', candidateObservation: 'The result full view is shown.', result: 'unclear' }], preservation: { sourceLandmarks: ['Source sheet content'], candidateDifferences: ['Comparison remains uncertain'], result: 'unclear' }, localizedEvidence: empty } };
     const validator = new Ajv();
     expect(validator.validate(contract.schema, { proposal })).toBe(true);
     // The schema no longer knows the view set; the unpaired citation is schema-valid but sanitization drops it.
-    const { viewSetDigest: _digest, ...nonempty } = evidence(['quality-view-0', 'quality-view-1']);
+    const nonempty = { ...evidence(['quality-view-0', 'quality-view-1']), viewSetDigest: null };
     const cited = { proposal: { ...proposal, sourceComparison: { ...proposal.sourceComparison, localizedEvidence: nonempty } } };
     expect(validator.validate(contract.schema, cited)).toBe(true);
     expect(validateGeneralImageQualityEvidence({ ...nonempty, viewSetDigest: qualityEvidence!.viewSetDigest }, qualityEvidence!, admitted!.requirements)).toBe(false);

@@ -23,7 +23,7 @@ function critic(pairs: number, digest: string): GeneralImageModelRequest {
 }
 const format = (request: GeneralImageModelRequest) => JSON.stringify({ type: 'json_schema', name: 'general_image_proposal', strict: true, schema: prepareGeneralImageModelContract(request).schema });
 const finding: GeneralImageQualityFinding = { requirementId: 'req-2', viewIds: ['quality-view-2', 'quality-view-3'], bbox: { x: 0.12, y: 0.06, width: 0.1, height: 0.1 }, category: 'matte-edge', sourceObservation: 'The source edge is crisp.', candidateObservation: 'A pale rim follows the recolored edge.', origin: 'introduced', disposition: 'defect', severity: 'minor', confidence: 'high', suggestedIntervention: 'local-compositing' };
-function review(findings: readonly unknown[], digest?: string) {
+function review(findings: readonly unknown[], digest?: string | null) {
   return { proposal: { kind: 'critique', verdict: 'revise', uncertainReason: null, summary: 'The edge needs a cleanup.', issues: ['A pale rim follows the recolored edge.'], metRequirementIds: ['req-1'], unmetRequirementIds: ['req-2'], sourceComparison: {
     revision: 'source-comparison-v2', reviewScope: 'individual-item', edgeEvidence: 'sufficient',
     requirements: [{ requirementId: 'req-1', sourceObservation: 'The panel is gray.', candidateObservation: 'The panel is teal.', result: 'met' }, { requirementId: 'req-2', sourceObservation: 'The edge is crisp.', candidateObservation: 'A pale rim remains.', result: 'unmet' }],
@@ -39,7 +39,7 @@ describe('cache-stable critic schema', () => {
     expect(six.qualityEvidence).not.toEqual(eight.qualityEvidence);
     expect(format(six)).toBe(format(eight));
     expect(format(six)).not.toContain('c'.repeat(64));
-    expect(format(six)).not.toContain('viewSetDigest');
+    expect(format(six)).not.toContain('e'.repeat(64));
   });
 
   it('injects the host digest so the retained envelope still validates, and refuses a legacy digest for another view set', () => {
@@ -48,6 +48,7 @@ describe('cache-stable critic schema', () => {
     expect(host).toMatchObject({ verdict: 'revise', qualityEvidence: { viewSetDigest: 'c'.repeat(64), findings: [finding] } });
     expect(retainGeneralImageHostQualityReview(host, request.qualityEvidence as GeneralImageQualityReviewContext, request.requirements)).not.toBeNull();
     expect(validateGeneralImageModelProposal(review([finding], 'c'.repeat(64)), request)).toEqual(host);
+    expect(validateGeneralImageModelProposal(review([finding], null), request)).toEqual(host);
     expect(() => validateGeneralImageModelProposal(review([finding], 'e'.repeat(64)), request)).toThrow(expect.objectContaining({ reason: 'invalid-proposal', detail: expect.stringContaining('names another view set') }));
   });
 
