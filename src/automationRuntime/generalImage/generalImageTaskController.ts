@@ -22,7 +22,7 @@ import { GENERAL_IMAGE_ORDINARY_TASK_INSPECTION_LIMIT, generalImageTaskInspectio
 import { GENERAL_IMAGE_CURRENT_REGION_COPY as CURRENT_REGION_COPY } from './generalImageCurrentRegionCopy';
 import { sameGeneralImageCurrentRegionBase, generalImageTaskRegionCurrentInput, retainGeneralImageTaskCurrentRegions } from './generalImageRegionState';
 import type { GeneralImageCurrentRegionSelection } from './generalImageWorkingInput';
-import { GENERAL_IMAGE_REDUNDANT_INSPECTION_FEEDBACK } from '@/lib/automation/generalImage/criticInspectionFeedback';
+import { GENERAL_IMAGE_FINAL_INSPECTION_FEEDBACK, GENERAL_IMAGE_REDUNDANT_INSPECTION_FEEDBACK, isGeneralImageCriticInspectionFeedback } from '@/lib/automation/generalImage/criticInspectionFeedback';
 import { GENERAL_IMAGE_CRITIC_INSPECTION_COPY } from './generalImageCriticInspectionCopy';
 import { GeneralImageCriticEvidence, pairGeneralImageCriticInspection, generalImageCriticInspectionCapacity, generalImageCriticEvidenceCapacity } from './generalImageCriticEvidence';
 import { parseGeneralImageExperimentRequest } from '@/lib/automation/generalImage/protocol';
@@ -936,7 +936,7 @@ export function createGeneralImageTaskController(
         const repair = `Return one valid ${current.role} proposal using the required response shape.`;
         const { modelCallCapacity: previousCapacity, ...withoutCapacity } = current;
         void previousCapacity;
-        current = { ...withoutCapacity, ...(current.role === 'planner' ? { ...plannerCallBudgetFields(current.routing.route === 'repair'), ...(current.imageVariants ? { imageVariants: variantsCapacity(status?.modelRouting[current.routing.route].maxCostMicrosPerCall ?? 0)! } : {}) } : { remainingInspections: Math.min(criticInspectionLimit, criticInspectionCapacity(current.routing.route === 'expert-critic', false, current)) }), feedback: current.role === 'critic' && current.feedback === GENERAL_IMAGE_REDUNDANT_INSPECTION_FEEDBACK ? current.feedback : `${current.feedback.slice(0, MAX_MODEL_FEEDBACK_CHARACTERS - repair.length - 1)}\n${repair}`.trim() };
+        current = { ...withoutCapacity, ...(current.role === 'planner' ? { ...plannerCallBudgetFields(current.routing.route === 'repair'), ...(current.imageVariants ? { imageVariants: variantsCapacity(status?.modelRouting[current.routing.route].maxCostMicrosPerCall ?? 0)! } : {}) } : { remainingInspections: Math.min(criticInspectionLimit, criticInspectionCapacity(current.routing.route === 'expert-critic', false, current)) }), feedback: current.role === 'critic' && isGeneralImageCriticInspectionFeedback(current.feedback) ? current.feedback : `${current.feedback.slice(0, MAX_MODEL_FEEDBACK_CHARACTERS - repair.length - 1)}\n${repair}`.trim() };
         journal('failure', `The model response was incomplete or malformed (${error.reason}); one repair was requested.`);
       } finally { endRequest(active); }
     }
@@ -1193,6 +1193,8 @@ export function createGeneralImageTaskController(
     const evidence = new GeneralImageCriticEvidence();
     let autoEvidenceAttached = false;
     let inspectionFeedback = false;
+    // Repeated or unadmissible close-ups earn one inspection-free verdict call before the candidate is left unreviewed.
+    let finalVerdict = false;
     let expert: 'none' | 'qualification' | 'uncertain' | 'generative' = requiresGenerative && pendingMethod === null ? 'generative' : 'none';
     let scopeDigest: string | null = null;
     if (pendingMethod) {
@@ -1227,8 +1229,8 @@ export function createGeneralImageTaskController(
         }
         const prepared = await criticRequest(run, reviewRevision, candidate, evidence.read(evidenceBinding), expert);
         if (prepared === null) return reviewRevision !== view.intentRevision || preparedDirection !== pendingDirection ? 'stale' : null;
-        const inspectionLimit = evidence.remainingInspections(evidenceBinding, { ...prepared, remainingInspections: GENERAL_IMAGE_LIMITS.maxInspections });
-        const request = { ...prepared, remainingInspections: Math.min(prepared.remainingInspections, inspectionLimit), ...(inspectionFeedback ? { feedback: GENERAL_IMAGE_REDUNDANT_INSPECTION_FEEDBACK } : {}) };
+        const inspectionLimit = finalVerdict ? 0 : evidence.remainingInspections(evidenceBinding, { ...prepared, remainingInspections: GENERAL_IMAGE_LIMITS.maxInspections });
+        const request = { ...prepared, remainingInspections: Math.min(prepared.remainingInspections, inspectionLimit), ...(finalVerdict ? { feedback: GENERAL_IMAGE_FINAL_INSPECTION_FEEDBACK } : inspectionFeedback ? { feedback: GENERAL_IMAGE_REDUNDANT_INSPECTION_FEEDBACK } : {}) };
         // Preview preparation may yield; bind the verdict to the revision that built this request.
         const direction = pendingDirection === null ? null : { revision: pendingDirection.revision, role: 'critic' as const };
         const previousReceipt = view.modelReceipts.at(-1);
@@ -1247,12 +1249,14 @@ export function createGeneralImageTaskController(
         const admission = evidence.inspection(evidenceBinding, paired, request);
         if (admission === 'redundant') {
           if (evidence.correctRedundantInspection(evidenceBinding)) { inspectionFeedback = true; continue; }
+          if (!finalVerdict && request.remainingInspections > 0) { finalVerdict = true; continue; }
           updateCandidate(candidate, 'unreviewed', GENERAL_IMAGE_CRITIC_INSPECTION_COPY.repeated);
           fail(run, GENERAL_IMAGE_CRITIC_INSPECTION_COPY.repeated, 'partial'); return null;
         }
         const nextCrops = await inspectionPreviews(run, reviewRevision, paired, candidate);
         if (nextCrops === null) {
           if (reviewRevision !== view.intentRevision) return 'stale';
+          if (!finalVerdict && request.remainingInspections > 0) { finalVerdict = true; continue; }
           updateCandidate(candidate, 'unreviewed', 'The visual critic could not complete review within task limits.'); fail(run, 'The requested close-up evidence is outside the task limits.', 'partial'); return null;
         }
         if (sourceAsset(input.assets) !== evidenceBinding.source || !view.candidates.some(entry => entry.id === candidate.id && entry.pixels === candidate.pixels)) return 'stale';

@@ -3,7 +3,9 @@ import { GENERAL_IMAGE_TEST_POLICY, generalImageTestTurn } from '@/test/generalI
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageModelRequest, type GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
 import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import { GENERAL_IMAGE_FINAL_INSPECTION_FEEDBACK, GENERAL_IMAGE_REDUNDANT_INSPECTION_FEEDBACK } from '@/lib/automation/generalImage/criticInspectionFeedback';
 import { createGeneralImageTaskController } from './generalImageTaskController';
+import { GENERAL_IMAGE_CRITIC_INSPECTION_COPY } from './generalImageCriticInspectionCopy';
 const source: GeneralImageAsset = { id: 'source', name: 'Original', role: 'source', ...encodeGeneralImagePixels(2, 1, new Uint8Array([10,20,30,255,40,50,60,255]))! };
 const result = encodeGeneralImagePixels(2, 1, new Uint8Array([20,20,30,255,40,50,60,255]))!;
 async function fixture(slots: number, malformed = false, inspectCorrection = false) {
@@ -40,5 +42,35 @@ describe('actual critic usable inspection metadata', () => {
   it('accepts a corrected turn using its actual newly available inspection slot', async () => {
     const f = await fixture(3, true, true); expect(f.critics.map(request => request.remainingInspections)).toEqual([0, 1, 0]);
     expect(f.controller.getSnapshot()).toMatchObject({ inspections: 1, modelCalls: 4, phase: 'ready' }); f.controller.dispose();
+  });
+});
+async function repeating(stubborn: boolean) {
+  const critics: GeneralImageModelRequest[] = [];
+  const worker: GeneralImageWorkerPort = {
+    status: vi.fn(async () => ({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready' as const, provider: 'openai', model: 'planner', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: { provider: 'image', model: 'generation', maxCostMicrosPerCall: 10, executionRevision: 'fixed' }, generativeReview: { version: 'general-image-generative-review-v1' as const, executionRevision: 'direct-expert-generative-review-v1' as const, ready: true } })),
+    propose: vi.fn<GeneralImageWorkerPort['propose']>(async request => {
+      if (request.role === 'planner') return generalImageTestTurn(request, { kind: 'image-edit', prompt: 'Improve appearance', sourceAssetId: 'source', maskAssetId: null, explanation: 'One image result' });
+      critics.push(request);
+      // The critic keeps asking for the same close-up; only a stubborn critic ignores the inspection-free final call.
+      if (stubborn || request.remainingInspections > 0) return generalImageTestTurn(request, { kind: 'inspect', views: [{ assetId: 'source', rect: { x: 0, y: 0, width: 1, height: 1 } }] });
+      return generalImageTestTurn(request, { kind: 'critique', verdict: 'accept', summary: 'Checked', issues: [] });
+    }),
+    experiment: vi.fn(), imageEdit: vi.fn(async () => ({ pixels: result, summary: 'Edited', measurements: {}, chargedMicros: 10, costStatus: 'reported' as const })), cancel: vi.fn(async () => undefined),
+  };
+  // Downscaled whole-image previews leave every native crop as new detail, so only exact repeats are redundant.
+  const controller = createGeneralImageTaskController(worker, { capture: vi.fn(), publish: vi.fn() }, { createPreview: async (_pixels, assetId, role) => ({ assetId, role, width: 1, height: 1, dataUrl: 'data:image/png;base64,AA==' }) });
+  await controller.start({ goal: 'Improve appearance', assets: [source], binding: { documentId: 'doc', revision: 1, generation: 1 }, sourceKey: null, sharePreviews: true, maxImageCostMicros: 10, maxModelCostMicros: 10_000_000 });
+  return { controller, critics };
+}
+describe('repeated critic close-ups', () => {
+  it('asks once more for an inspection-free verdict instead of leaving the candidate unreviewed', async () => {
+    const f = await repeating(false);
+    expect(f.critics.map(request => [request.remainingInspections > 0, request.feedback])).toEqual([[true, expect.not.stringContaining('general-image-inspection')], [true, expect.not.stringContaining('general-image-inspection')], [true, GENERAL_IMAGE_REDUNDANT_INSPECTION_FEEDBACK], [false, GENERAL_IMAGE_FINAL_INSPECTION_FEEDBACK]]);
+    expect(f.controller.getSnapshot()).toMatchObject({ phase: 'ready', inspections: 1, modelCalls: 5 }); f.controller.dispose();
+  });
+  it('leaves the candidate unreviewed when the final verdict call still asks for a close-up', async () => {
+    const f = await repeating(true);
+    expect(f.critics).toHaveLength(4); expect(f.critics.at(-1)).toMatchObject({ remainingInspections: 0, feedback: GENERAL_IMAGE_FINAL_INSPECTION_FEEDBACK });
+    expect(f.controller.getSnapshot()).toMatchObject({ phase: 'partial', summary: GENERAL_IMAGE_CRITIC_INSPECTION_COPY.repeated, inspections: 1, modelCalls: 5 }); f.controller.dispose();
   });
 });

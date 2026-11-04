@@ -1,3 +1,7 @@
 /** Only this closed host notice crosses critic author isolation; arbitrary feedback stays omitted. */
 export const GENERAL_IMAGE_REDUNDANT_INSPECTION_FEEDBACK = 'general-image-inspection-already-covered-v1';
 export const GENERAL_IMAGE_REDUNDANT_INSPECTION_NOTICE = 'The requested close-up duplicates supplied native evidence or exceeds the single focus-only inspection allowance. No new capture was made. Use the existing views to give a supported critique, including uncertain when necessary, or request an actually uncovered native region if inspections remain. Do not repeat or slightly shift already covered crops.';
+/** Sent with remainingInspections 0 after repeated or unadmitted close-ups; the worker schema then offers only a critique. */
+export const GENERAL_IMAGE_FINAL_INSPECTION_FEEDBACK = 'general-image-inspection-final-v1';
+export const GENERAL_IMAGE_FINAL_INSPECTION_NOTICE = 'Close-up evidence is final: the previous request repeated covered evidence or exceeded the task inspection limits, and no further captures will be made. Decide now from the attached views and return a critique. Use uncertain with insufficient-evidence only when the supplied views genuinely cannot support accept, revise or reject.';
+export const isGeneralImageCriticInspectionFeedback = (feedback: string): boolean => feedback === GENERAL_IMAGE_REDUNDANT_INSPECTION_FEEDBACK || feedback === GENERAL_IMAGE_FINAL_INSPECTION_FEEDBACK;
