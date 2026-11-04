@@ -4,26 +4,26 @@ import { GENERAL_IMAGE_LIMITS, GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, t
 import { GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, type GeneralImageQualityFinding } from '@/lib/automation/generalImage/qualityEvidenceTypes';
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { createGeneralImageTaskController } from './generalImageTaskController';
-import { GENERAL_IMAGE_DEADLINE_RESERVE_MS } from './generalImageDeadlineReserve';
+import { GENERAL_IMAGE_DEADLINE_RESERVE_COPY, GENERAL_IMAGE_DEADLINE_RESERVE_MS } from './generalImageDeadlineReserve';
 
 const source: GeneralImageAsset = { id: 'source', name: 'Original', role: 'source', ...encodeGeneralImagePixels(2, 1, new Uint8Array([10, 20, 30, 255, 40, 50, 60, 255]))! };
 const edit: GeneralImageProposal = { kind: 'image-edit', prompt: 'Improve appearance', sourceAssetId: 'source', maskAssetId: null, explanation: 'One image result' };
-const finding = (severity: GeneralImageQualityFinding['severity'], viewIds: readonly string[], x = 0): GeneralImageQualityFinding => ({ requirementId: 'req-1', viewIds, bbox: { x, y: 0, width: 0.5, height: 1 }, category: 'matte-edge', sourceObservation: 'Clean edge.', candidateObservation: 'Soft edge.', origin: 'introduced', disposition: 'defect', severity, confidence: 'high', suggestedIntervention: 'local-compositing' });
+const finding = (severity: GeneralImageQualityFinding['severity'], viewIds: readonly string[], x = 0): GeneralImageQualityFinding => ({ requirementId: 'req-1', viewIds, bbox: { x, y: 0, width: 0.25, height: 1 }, category: 'matte-edge', sourceObservation: 'Clean edge.', candidateObservation: 'Soft edge.', origin: 'introduced', disposition: 'defect', severity, confidence: 'high', suggestedIntervention: 'local-compositing' });
 /** A revise verdict whose findings cite the host quality views, so the host retains it as quality evidence. */
 const revise = (request: GeneralImageModelRequest, severities: readonly GeneralImageQualityFinding['severity'][]): GeneralImageProposal => {
   const views = request.qualityEvidence!.views.filter(view => view.kind === 'individual-full').map(view => view.viewId).slice(0, 2);
-  return { kind: 'critique', verdict: 'revise', summary: 'Edge remains', issues: ['Edge remains'], qualityEvidence: { version: GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, viewSetDigest: request.qualityEvidence!.viewSetDigest, findings: severities.map((severity, index) => finding(severity, views, index * 0.5)) } };
+  return { kind: 'critique', verdict: 'revise', summary: 'Edge remains', issues: ['Edge remains'], qualityEvidence: { version: GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, viewSetDigest: request.qualityEvidence!.viewSetDigest, findings: severities.map((severity, index) => finding(severity, views, index * 0.25)) } };
 };
 const UNCERTAIN = 'The edge cannot be judged.';
 const uncertain = (request: GeneralImageModelRequest): GeneralImageProposal => ({ kind: 'critique', verdict: 'uncertain', uncertainReason: 'insufficient-evidence', summary: UNCERTAIN, issues: ['Edge evidence is insufficient.'], qualityEvidence: { version: GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, viewSetDigest: request.qualityEvidence!.viewSetDigest, findings: [] } });
-type Script = Readonly<{ pace?: GeneralImagePace; status?: Record<string, unknown>; regions?: boolean; planner: (request: GeneralImageModelRequest, index: number) => GeneralImageProposal; critic: (request: GeneralImageModelRequest, index: number) => GeneralImageProposal; onEdit?: (index: number) => void; onCritic?: (index: number) => void }>;
+type Script = Readonly<{ pace?: GeneralImagePace; status?: Record<string, unknown>; regions?: boolean; planner: (request: GeneralImageModelRequest, index: number, signal: AbortSignal) => GeneralImageProposal | Promise<GeneralImageProposal>; critic: (request: GeneralImageModelRequest, index: number) => GeneralImageProposal; onEdit?: (index: number) => void; onCritic?: (index: number) => void }>;
 
-async function run(script: Script, clock = { at: 0 }) {
+function setup(script: Script, clock = { at: 0 }) {
   const planners: GeneralImageModelRequest[] = [], critics: GeneralImageModelRequest[] = []; let edits = 0;
   const worker: GeneralImageWorkerPort = {
     status: vi.fn(async () => ({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready' as const, provider: 'openai', model: 'planner', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: { provider: 'image', model: 'generation', maxCostMicrosPerCall: 10, executionRevision: 'fixed' }, generativeReview: { version: 'general-image-generative-review-v1' as const, executionRevision: 'direct-expert-generative-review-v1' as const, ready: true }, qualityEvidence: { version: GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, ready: true }, ...script.status })),
-    propose: vi.fn<GeneralImageWorkerPort['propose']>(async request => {
-      if (request.role === 'planner') { planners.push(request); return generalImageTestTurn(request, script.planner(request, planners.length)); }
+    propose: vi.fn<GeneralImageWorkerPort['propose']>(async (request, signal) => {
+      if (request.role === 'planner') { planners.push(request); return generalImageTestTurn(request, await script.planner(request, planners.length, signal)); }
       critics.push(request); script.onCritic?.(critics.length); return generalImageTestTurn(request, script.critic(request, critics.length));
     }),
     experiment: vi.fn(), cancel: vi.fn(async () => undefined), ...(script.regions ? { region: vi.fn() } : {}),
@@ -31,8 +31,13 @@ async function run(script: Script, clock = { at: 0 }) {
   };
   const controller = createGeneralImageTaskController(worker, { capture: vi.fn(), publish: vi.fn() }, { now: () => clock.at });
   if (script.pace) controller.setPace(script.pace);
-  await controller.start({ goal: 'Improve appearance', assets: [source], binding: { documentId: 'doc', revision: 1, generation: 1 }, sourceKey: null, sharePreviews: true, maxImageCostMicros: 100, maxModelCostMicros: 10_000_000 });
-  return { worker, controller, planners, critics };
+  const start = () => controller.start({ goal: 'Improve appearance', assets: [source], binding: { documentId: 'doc', revision: 1, generation: 1 }, sourceKey: null, sharePreviews: true, maxImageCostMicros: 100, maxModelCostMicros: 10_000_000 });
+  return { worker, controller, planners, critics, start };
+}
+async function run(script: Script, clock = { at: 0 }) {
+  const f = setup(script, clock);
+  await f.start();
+  return f;
 }
 
 describe('uncertain verdicts in an autonomous task', () => {
@@ -91,6 +96,53 @@ describe('remaining-time signal', () => {
     const clock = { at: 0 };
     const f = await run({ regions: true, planner: (_request, index) => index === 1 ? edit : { kind: 'finish', outcome: 'partial', summary: 'Done.', unmet: [] }, critic: reviseWithoutFindings, onCritic: () => { clock.at = GENERAL_IMAGE_LIMITS.taskTimeoutMs - GENERAL_IMAGE_DEADLINE_RESERVE_MS - 240_000; } }, clock);
     expect(f.planners[1]).toMatchObject({ planAllowed: true, remainingRegionOperations: 8 });
+    f.controller.dispose();
+  });
+});
+
+describe('delivering the best result near the deadline', () => {
+  const finish: GeneralImageProposal = { kind: 'finish', outcome: 'partial', summary: 'Done.', unmet: [] };
+  it('delivers the best minor-only result instead of an image edit that no longer fits a cycle', async () => {
+    const clock = { at: 0 };
+    const f = await run({ planner: (_request, index) => { if (index === 3) clock.at = GENERAL_IMAGE_LIMITS.taskTimeoutMs - GENERAL_IMAGE_DEADLINE_RESERVE_MS - 50_000; return edit; },
+      critic: (request, index) => revise(request, index === 1 ? ['minor'] : ['minor', 'minor', 'minor']), onEdit: () => { clock.at += 100_000; } }, clock);
+    expect(f.planners).toHaveLength(3); expect(f.worker.imageEdit).toHaveBeenCalledTimes(2);
+    expect(f.controller.getSnapshot()).toMatchObject({ phase: 'partial', selectedCandidateId: 'candidate-1', summary: GENERAL_IMAGE_DEADLINE_RESERVE_COPY.minor });
+    f.controller.dispose();
+  });
+  it('still dispatches while a cycle fits, even with a minor-only result in hand', async () => {
+    const f = await run({ planner: (_request, index) => index < 3 ? edit : finish, critic: request => revise(request, ['minor']) });
+    expect(f.worker.imageEdit).toHaveBeenCalledTimes(2); expect(f.planners).toHaveLength(3);
+    f.controller.dispose();
+  });
+  it('ends a hard expiry that holds a minor-only result as partial with that result selected', async () => {
+    vi.useFakeTimers();
+    try {
+      const f = setup({ planner: (_request, index, signal) => index === 1 ? edit : new Promise((_resolve, reject) => signal.addEventListener('abort', () => reject(new Error('aborted')), { once: true })), critic: request => revise(request, ['minor']) });
+      const pending = f.start();
+      await vi.waitFor(() => expect(f.planners).toHaveLength(2));
+      await vi.advanceTimersByTimeAsync(GENERAL_IMAGE_LIMITS.taskTimeoutMs);
+      await pending;
+      expect(f.controller.getSnapshot()).toMatchObject({ phase: 'partial', selectedCandidateId: 'candidate-1', canContinue: true });
+      f.controller.dispose();
+    } finally { vi.useRealTimers(); }
+  });
+  it('keeps the plain expiry when nothing reviewed can be delivered', async () => {
+    vi.useFakeTimers();
+    try {
+      const f = setup({ planner: (_request, _index, signal) => new Promise((_resolve, reject) => signal.addEventListener('abort', () => reject(new Error('aborted')), { once: true })), critic: uncertain });
+      const pending = f.start();
+      await vi.advanceTimersByTimeAsync(GENERAL_IMAGE_LIMITS.taskTimeoutMs);
+      await pending;
+      expect(f.controller.getSnapshot()).toMatchObject({ phase: 'expired', selectedCandidateId: null });
+      f.controller.dispose();
+    } finally { vi.useRealTimers(); }
+  });
+  it('pins the best minor-only result against candidate eviction', async () => {
+    const f = await run({ planner: (_request, index) => index <= GENERAL_IMAGE_LIMITS.maxCandidates + 1 ? edit : finish, critic: (request, index) => revise(request, index === 1 ? ['minor'] : ['major']) });
+    const ids = f.controller.getSnapshot().candidates.map(candidate => candidate.id);
+    expect(ids).toHaveLength(GENERAL_IMAGE_LIMITS.maxCandidates);
+    expect(ids).toContain('candidate-1'); expect(ids).not.toContain('candidate-2');
     f.controller.dispose();
   });
 });

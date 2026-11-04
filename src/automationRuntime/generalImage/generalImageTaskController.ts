@@ -435,8 +435,10 @@ export function createGeneralImageTaskController(
 
   const syncMethods = () => { view = { ...view, methods: Object.freeze(methods.views()) }; };
   const emit = () => { for (const listener of listeners) listener(); };
+  // A result delivered at the hard deadline continues like an expired task; Keep is closed after the deadline.
+  const deadlineEnded = () => ['ready', 'partial'].includes(view.phase) && !running && view.taskId !== null && (now() >= deadline || abort?.signal.aborted === true);
   const continuationAvailable = () => !disposed && input !== null && input.intermediateAdmission === undefined && !publicationUncertain && !modelReceiptInvalid && !keeping && transition === null
-    && ['published', 'stopped', 'expired'].includes(view.phase) && assignmentTasks < GENERAL_IMAGE_LIMITS.maxAssignmentTasks
+    && (['published', 'stopped', 'expired'].includes(view.phase) || deadlineEnded()) && assignmentTasks < GENERAL_IMAGE_LIMITS.maxAssignmentTasks
     && (view.taskId === null || retirements.get(view.taskId)?.settled.result !== false);
   const serviceAvailability = () => generalImageServiceAvailability({
     runtimeReady: status?.runtime === 'ready',
@@ -865,7 +867,11 @@ export function createGeneralImageTaskController(
     if (disposed || view.taskId !== task || abort === null || abort.signal.aborted) return;
     if (pendingMethod) { methods.finish(pendingMethod.invocationId, 'unreviewed'); pendingMethod = null; syncMethods(); }
     intermediate.retire(); syncIntermediate(); clearVariantRevoke();
-    releaseHeld(); abort?.abort(); abortWorker(); releaseStagedCompositions(); epoch += 1; running = false; endDeadline();
+    // A reviewed deliverable outlives the hard deadline: the cut cycle is abandoned and the best result is delivered, never expired.
+    const deliverable = !variantBatch.active && (currentIncumbent() ?? generalImageMinorFindingDelivery(view.candidates, view.intentRevision)) !== null;
+    releaseHeld(); abort?.abort(); abortWorker(); releaseStagedCompositions();
+    if (deliverable) { journal('failure', 'The task time limit was reached.', undefined, undefined, 'expired'); deliverWithinDeadlineReserve(epoch); epoch += 1; endDeadline(); return; }
+    epoch += 1; running = false; endDeadline();
     set({ phase: 'expired', requirements: Object.freeze(view.requirements.map(requirement => requirement.proof && requirement.proof.kind !== 'visual' ? { ...requirement, status: 'open' as const, step: null, basis: null } : requirement)), summary: 'The task time limit was reached.', unmet: Object.freeze([...view.unmet, 'Task time limit reached.']), question: null, activeRequirementIds: [], canContinue: !publicationUncertain && transition === null && assignmentTasks < GENERAL_IMAGE_LIMITS.maxAssignmentTasks });
     recordTask('expired');
     journal('failure', 'The task time limit was reached.', undefined, undefined, 'expired');
@@ -1416,7 +1422,9 @@ export function createGeneralImageTaskController(
     const retained = [...view.candidates, candidate];
     if (retained.length > GENERAL_IMAGE_LIMITS.maxCandidates) {
       const incumbentIndex = retained.findIndex(entry => entry.id === view.incumbentCandidateId);
-      const evictIndex = retained.findIndex((entry, index) => index !== incumbentIndex && entry.id !== continuationReviews.pinnedParentId() && !variantBatch.pins.has(entry.id));
+      // The best minor-only result is the deadline deliverable, so it is pinned like the incumbent.
+      const deliverableId = generalImageMinorFindingDelivery(view.candidates, view.intentRevision)?.id;
+      const evictIndex = retained.findIndex((entry, index) => index !== incumbentIndex && entry.id !== deliverableId && entry.id !== continuationReviews.pinnedParentId() && !variantBatch.pins.has(entry.id));
       if (evictIndex < 0) return null;
       const [evicted] = retained.splice(evictIndex < 0 ? 0 : evictIndex, 1);
       if (evicted !== undefined) {
@@ -1449,7 +1457,8 @@ export function createGeneralImageTaskController(
   const reserveCandidateSlot = (parents: readonly string[], fallback: GeneralImageCandidate): boolean => {
     if (view.candidates.length < GENERAL_IMAGE_LIMITS.maxCandidates) return true;
     if (view.candidates.length > GENERAL_IMAGE_LIMITS.maxCandidates) return false;
-    const evicted = view.candidates.find(candidate => !parents.includes(candidate.id) && candidate.id !== view.incumbentCandidateId && !variantBatch.pins.has(candidate.id) && !candidateCompositions.has(candidate.id));
+    const deliverableId = generalImageMinorFindingDelivery(view.candidates, view.intentRevision)?.id;
+    const evicted = view.candidates.find(candidate => !parents.includes(candidate.id) && candidate.id !== view.incumbentCandidateId && candidate.id !== deliverableId && !variantBatch.pins.has(candidate.id) && !candidateCompositions.has(candidate.id));
     if (!evicted) return false;
     continuationReviews.retire(evicted.id); workingInputs.forget(evicted.id); candidatePrograms.delete(evicted.id); candidateLedgerShapes.delete(evicted.id); modelRejectedCandidates.delete(evicted.id); candidateRegions.delete(evicted.id); candidateEffectiveMasks.delete(evicted.id);
     if (lastCandidate?.id === evicted.id) lastCandidate = fallback;
@@ -1646,9 +1655,17 @@ export function createGeneralImageTaskController(
     return new Promise(resolve => { signal.addEventListener('abort', () => resolve(false), { once: true }); void record.done.then(resolve); });
   };
 
+  /** Inside the reserve, or when a reviewed deliverable is in hand and another cycle cannot fit, new work yields to delivery. */
+  const deliveryDue = () => {
+    const at = now();
+    return generalImageWithinDeadlineReserve(deadline, at) || !generalImageCycleFits(deadline, at, cycleEstimate()) && !view.candidates.some(candidate => candidate.review === 'pending')
+      && (currentIncumbent() !== null || generalImageMinorFindingDelivery(view.candidates, view.intentRevision) !== null);
+  };
   /** Near the deadline the best reviewed result is delivered instead of a new candidate the task could not finish reviewing. */
   const deliverWithinDeadlineReserve = (run: number) => {
     if (run !== epoch || disposed) return;
+    if (pendingMethod) { methods.finish(pendingMethod.invocationId, 'unreviewed'); pendingMethod = null; syncMethods(); }
+    continuationReviews.discardPending();
     const incumbent = currentIncumbent();
     if (incumbent) {
       restoreIncumbent(); running = false;
@@ -1676,7 +1693,7 @@ export function createGeneralImageTaskController(
       continuationReviews.discardPending();
       if (pendingMethod) { methods.finish(pendingMethod.invocationId, 'failed-here'); pendingMethod = null; syncMethods(); }
       if (!(await suspendAt(runEpoch, 'before-planner', 'planning'))) return;
-      if (generalImageWithinDeadlineReserve(deadline, now())) { deliverWithinDeadlineReserve(runEpoch); return; }
+      if (deliveryDue()) { deliverWithinDeadlineReserve(runEpoch); return; }
       if (view.intentRevision !== streakRevision) { streakRevision = view.intentRevision; routineTriageStreak = 0; localizationFailures = 0; }
       const requestRevision = view.intentRevision;
       set({ phase: 'planning', question: null });
@@ -1742,6 +1759,7 @@ export function createGeneralImageTaskController(
         if (!(await suspendAt(runEpoch, 'before-image-edit', 'experimenting'))) return;
         const captured = input, task = view.taskId, service = pairedStatus.imageService, source = sourceAsset(captured.assets)!, mask = maskAsset(captured.assets), context = workingContext();
         const current = () => live(runEpoch) && !modelReceiptInvalid && input === captured && view.taskId === task && view.intentRevision === requestRevision && pendingDirection === null && sourceAsset(captured.assets) === source && maskAsset(captured.assets) === mask && pairedStatus?.imageService === service;
+        if (deliveryDue()) { deliverWithinDeadlineReserve(runEpoch); return; }
         const refreshed = variantsCapacity();
         if (!context || !current() || !refreshed || refreshed.maxVariantsNow < count || !variantReviews.reserve(task, requestRevision, count, refreshed.expertReviewCeilingMicros, refreshed.selectorCeilingMicros)) { feedback = VARIANTS_COPY.unavailable; continue; }
         const claimed = requirementIds(proposal.requirementIds, view.requirements);
@@ -1956,6 +1974,7 @@ export function createGeneralImageTaskController(
         if (!live(runEpoch)) return;
         if (requestRevision !== view.intentRevision) { feedback = 'Direction changed. Re-plan before dispatching work.'; syncMethods(); continue; }
         if (!version) { feedback = 'The method could not be admitted. Develop a valid method or use another task action.'; routingReason = 'method-development'; syncMethods(); continue; }
+        if (deliveryDue()) { deliverWithinDeadlineReserve(runEpoch); return; }
         let methodInvocation = proposed.invocation;
         let preparation: VerifiedGeneralImageMethodPreparation | undefined;
         if (version.definition.regionPreparation) {
@@ -2414,6 +2433,7 @@ export function createGeneralImageTaskController(
         }
         const experiment = { version: GENERAL_IMAGE_PROTOCOL, taskId: view.taskId!, intentEpoch: requestRevision, program: proposal.program, assets: localSelection || regionSelection ? input!.assets : pendingMethod ? methodAssets(pendingMethod.execution) : experimentAssets(), ...(localSelection ? { localRepairInput: localSelection.input } : {}), ...(regionSelection ? { currentRegionInput: regionSelection.input } : {}), ...(pendingMethod ? { method: pendingMethod.execution } : {}), ...(proposal.targetRegionId === undefined ? {} : { targetRegionId: proposal.targetRegionId }) };
         if ((localSelection || regionSelection) && (!parseGeneralImageExperimentRequest(experiment) || localSelection && !localSelection.isCurrent() || regionSelection && !regionSelection.isCurrent())) { feedback = CONTINUATION_COPY.capacity; continue; }
+        if (deliveryDue()) { deliverWithinDeadlineReserve(runEpoch); return; }
         if (localSelection?.output.origin) {
           if (intermediate.snapshot().accounting.heldModelCalls !== 0 || !correctionReview.reserve(view.taskId!, requestRevision, localSelection.output.sourceSha256, status!.modelRouting['expert-critic'].maxCostMicrosPerCall)) { fail(runEpoch, CONTINUATION_COPY.correctionUnavailable, 'partial'); return; }
           syncIntermediate();
@@ -2485,6 +2505,7 @@ export function createGeneralImageTaskController(
           } else continuationReviews.reset();
         }
         if (proposal.reference && (!originalReferenceCapability() || requestRevision !== view.intentRevision || pendingDirection !== null)) { feedback = GENERAL_IMAGE_ORIGINAL_REFERENCE_COPY.unavailable; continue; }
+        if (deliveryDue()) { deliverWithinDeadlineReserve(runEpoch); return; }
         const reserved = serviceCeiling;
         assignmentReserved += reserved; taskImageCeilings += reserved; taskImageCalls += 1;
         const reservationAssignment = view.assignmentId; const reservationTask = view.taskId;
@@ -2916,7 +2937,7 @@ export function createGeneralImageTaskController(
       finally { keeping = false; transition = null; set({ transitionPending: false }); }
     },
     async continueAssignment(direction) {
-      if (variantBatch.active || disposed || transition !== null || publicationUncertain || modelReceiptInvalid || input === null || !['published', 'stopped', 'expired'].includes(view.phase) || assignmentTasks >= GENERAL_IMAGE_LIMITS.maxAssignmentTasks || (direction !== null && (direction.trim().length === 0 || direction.length > GENERAL_IMAGE_LIMITS.maxGoalCharacters))) return;
+      if (variantBatch.active || disposed || transition !== null || publicationUncertain || modelReceiptInvalid || input === null || !(['published', 'stopped', 'expired'].includes(view.phase) || deadlineEnded()) || assignmentTasks >= GENERAL_IMAGE_LIMITS.maxAssignmentTasks || (direction !== null && (direction.trim().length === 0 || direction.length > GENERAL_IMAGE_LIMITS.maxGoalCharacters))) return;
       const oldTask = view.taskId; const continuationEpoch = ++epoch; const captureAbort = new AbortController(); transition = { epoch: continuationEpoch, abort: captureAbort, kind: 'continue' }; set({ transitionPending: true });
       try {
         if (!(await retireWorker(oldTask))) { if (!disposed && transition?.epoch === continuationEpoch) set({ summary: 'The previous worker task could not be retired. Continue is blocked.', notice: { kind: 'retirement-failed', text: 'The previous worker task could not be retired.' } }); return; }
