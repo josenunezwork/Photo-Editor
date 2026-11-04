@@ -46,6 +46,15 @@ function isShortControlPath(path: string, body: unknown): boolean {
   return body === null || path === 'cancel' || path === 'status' || path.startsWith('status?') || path.endsWith('/retire') || path.endsWith('/stop');
 }
 
+function wait(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise<void>((resolve, reject) => {
+    const abort = () => { clearTimeout(timer); signal.removeEventListener('abort', abort); reject(signal.reason); };
+    const timer = setTimeout(() => { signal.removeEventListener('abort', abort); resolve(); }, ms);
+    signal.addEventListener('abort', abort, { once: true });
+    if (signal.aborted) abort();
+  });
+}
+
 function createTransport(pairingUri: string) {
   if (!(typeof __AGENTIC_PROVIDERS__ !== 'undefined' && __AGENTIC_PROVIDERS__)) throw new Error('The optional image worker requires the agentic build.');
   const pairing = parseGeneralImagePairing(pairingUri);
@@ -53,42 +62,48 @@ function createTransport(pairingUri: string) {
   async function request(path: string, body: unknown, signal: AbortSignal, timeoutMs = isShortControlPath(path, body) ? SHORT_REQUEST_TIMEOUT_MS : LONG_REQUEST_TIMEOUT_MS): Promise<unknown> {
     const payload = body === null ? null : JSON.stringify(body);
     if (payload && new TextEncoder().encode(payload).length > GENERAL_IMAGE_MAX_WIRE_BYTES) throw new Error('The image request exceeds the worker limit.');
-    const response = await fetch(`${pairing!.origin}/v1/${path}`, {
-      method: payload === null ? 'GET' : 'POST',
-      headers: { Authorization: `Bearer ${pairing!.token}`, ...(payload === null ? {} : { 'Content-Type': 'application/json' }) },
-      body: payload, credentials: 'omit', redirect: 'error', cache: 'no-store',
-      signal: AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]),
-    });
-    const length = response.headers.get('Content-Length');
-    if (length !== null && (!/^\d+$/.test(length) || Number(length) > GENERAL_IMAGE_MAX_WIRE_BYTES)) throw new Error('The image worker response exceeds the limit.');
-    const reader = response.body?.getReader();
-    if (!reader) throw new Error('The image worker returned an empty response.');
-    const decoder = new TextDecoder('utf-8', { fatal: true });
-    let size = 0; let content = '';
-    try {
-      for (;;) {
-        const part = await reader.read();
-        if (part.done) break;
-        size += part.value.byteLength;
-        if (size > GENERAL_IMAGE_MAX_WIRE_BYTES) throw new Error('The image worker response exceeds the limit.');
-        content += decoder.decode(part.value, { stream: true });
-      }
-      content += decoder.decode();
-      const value = JSON.parse(content) as unknown;
-      if (!response.ok) {
-        if (isExactDataRecord(value) && value.code === 'model-turn-refused' && typeof value.reason === 'string' && ['output-incomplete', 'invalid-json', 'invalid-proposal', 'wrong-role', 'provider-refused'].includes(value.reason)) {
-          const receipt = parseGeneralImageModelReceipt(value.receipt);
-          if (value.receipt !== undefined && value.receipt !== null && receipt === null) throw new GeneralImageModelTurnError('invalid-model-receipt');
-          throw new GeneralImageModelTurnError(value.reason as GeneralImageModelTurnFailureReason, receipt);
+    const requestSignal = AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]);
+    const headers = { Authorization: `Bearer ${pairing!.token}`, ...(payload === null ? {} : { 'Content-Type': 'application/json' }) };
+    for (let attempt = 0; ; attempt += 1) {
+      const response = await fetch(`${pairing!.origin}/v1/${path}`, {
+        method: payload === null ? 'GET' : 'POST',
+        headers, body: payload, credentials: 'omit', redirect: 'error', cache: 'no-store',
+        signal: requestSignal,
+      });
+      const length = response.headers.get('Content-Length');
+      if (length !== null && (!/^\d+$/.test(length) || Number(length) > GENERAL_IMAGE_MAX_WIRE_BYTES)) throw new Error('The image worker response exceeds the limit.');
+      const reader = response.body?.getReader();
+      if (!reader) throw new Error('The image worker returned an empty response.');
+      const decoder = new TextDecoder('utf-8', { fatal: true });
+      let size = 0; let content = ''; let value: unknown;
+      try {
+        for (;;) {
+          const part = await reader.read();
+          if (part.done) break;
+          size += part.value.byteLength;
+          if (size > GENERAL_IMAGE_MAX_WIRE_BYTES) throw new Error('The image worker response exceeds the limit.');
+          content += decoder.decode(part.value, { stream: true });
         }
-        if (isExactDataRecord(value) && (value.code === 'model-budget-exhausted' || value.code === 'model-repair-limit-reached' || value.code === 'routing-policy-changed' || value.code === 'model-provider-unavailable')) throw new GeneralImageModelTurnError(value.code);
-        const failure = parseGeneralImageImageServiceFailure(value);
-        if (failure) throw new GeneralImageImageServiceError(failure.kind, failure.dispatch, failure.diagnostic);
-        if (isExactDataRecord(value) && value.code === 'worker-update-required') throw new GeneralImageWorkerUpdateRequiredError();
-        throw new Error('The local image worker refused the request.');
+        content += decoder.decode();
+        value = JSON.parse(content) as unknown;
+      } finally { await reader.cancel().catch(() => undefined); }
+      if (response.ok) return value;
+      if (response.status === 429 && readExactDataRecord(value, { required: ['code'] })?.code === 'busy') {
+        const base = Math.min(4_000, 250 * 2 ** Math.min(attempt, 4));
+        await wait(Math.round(base * (0.75 + Math.random() * 0.25)), requestSignal);
+        continue;
       }
-      return value;
-    } finally { await reader.cancel().catch(() => undefined); }
+      if (isExactDataRecord(value) && value.code === 'model-turn-refused' && typeof value.reason === 'string' && ['output-incomplete', 'invalid-json', 'invalid-proposal', 'wrong-role', 'provider-refused'].includes(value.reason)) {
+        const receipt = parseGeneralImageModelReceipt(value.receipt);
+        if (value.receipt !== undefined && value.receipt !== null && receipt === null) throw new GeneralImageModelTurnError('invalid-model-receipt');
+        throw new GeneralImageModelTurnError(value.reason as GeneralImageModelTurnFailureReason, receipt);
+      }
+      if (isExactDataRecord(value) && (value.code === 'model-budget-exhausted' || value.code === 'model-repair-limit-reached' || value.code === 'routing-policy-changed' || value.code === 'model-provider-unavailable')) throw new GeneralImageModelTurnError(value.code);
+      const failure = parseGeneralImageImageServiceFailure(value);
+      if (failure) throw new GeneralImageImageServiceError(failure.kind, failure.dispatch, failure.diagnostic);
+      if (isExactDataRecord(value) && value.code === 'worker-update-required') throw new GeneralImageWorkerUpdateRequiredError();
+      throw new Error('The local image worker refused the request.');
+    }
   }
   function admitted<T>(value: T | null): T {
     if (value === null) throw new Error('The image worker returned an invalid response.');
