@@ -66,7 +66,9 @@ describe('private accepted CURRENT region registry',()=>{
  it('shares original/current record capacity and enforces refinement bounds',async()=>{
   const f=await fixture();f.regions.admitNative([f.resource('original',[0,255,0,0])]);
   for(let index=0;index<10;index++)f.regions.derive({kind:'derive',operation:'invert',regionIds:['original']});
-  expect(f.regions.capacity()).toMatchObject({regions:12,remainingRegions:0});expect(()=>f.regions.admitNative([f.resource('overflow',[0,0,255,0],f.resolved.witness)],undefined,4,f.resolved.witness)).toThrow();
+  expect(f.regions.capacity()).toMatchObject({regions:12,remainingRegions:0});expect(f.regions.reference('planter',f.resolved.witness)).not.toBeNull();
+  f.regions.admitNative([f.resource('overflow',[0,0,255,0],f.resolved.witness)],undefined,4,f.resolved.witness);
+  expect(f.regions.lastEvictedRegionIds()).toEqual([expect.stringMatching(/^region_/)]);expect(f.regions.capacity()).toMatchObject({regions:12,remainingRegions:0});expect(f.regions.reference('original')).not.toBeNull();
   expect(f.regions.reserveRefine('planter',f.resolved.witness)).toBe(true);expect(f.regions.reserveRefine('planter',f.resolved.witness)).toBe(true);expect(f.regions.reserveRefine('planter',f.resolved.witness)).toBe(false);
   const consumed=await f.working.consumeCurrentRegion(f.request(),f.regions,signal);expect(consumed).not.toBeNull();
  });

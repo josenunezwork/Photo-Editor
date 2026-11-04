@@ -75,6 +75,14 @@ export function generalImageTaskRegionRefinementDepth(state: GeneralImageTaskReg
 
 const GENERAL_IMAGE_REGION_DEPTH_REFUSAL = Number.MAX_SAFE_INTEGER;
 
+/** Drops handles the worker evicted or no longer recognises; refinement counts stay with their roots. */
+export function retireGeneralImageTaskRegions(state: GeneralImageTaskRegionState, ids: readonly string[]): GeneralImageTaskRegionState {
+  if (!ids.some(id => state.resources.has(id))) return state;
+  const resources = new Map(state.resources), currentInputs = new Map(state.currentInputs);
+  for (const id of ids) { resources.delete(id); currentInputs.delete(id); }
+  return Object.freeze({ ...state, resources, currentInputs, references: Object.freeze([...resources.values()].map(({ alpha8Base64: _alpha, ...reference }) => Object.freeze(reference))) });
+}
+
 export function releaseGeneralImageTaskRegions(state?: GeneralImageTaskRegionState): GeneralImageTaskRegionState {
   return state === undefined ? createGeneralImageTaskRegionState() : Object.freeze({ references: Object.freeze([]), resources: new Map(), currentInputs: new Map(), operations: state.operations, refinements: new Map(state.refinements) });
 }

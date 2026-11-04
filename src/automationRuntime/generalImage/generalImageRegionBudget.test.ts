@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { GENERAL_IMAGE_TEST_POLICY, generalImageTestTurn } from '@/test/generalImageModelFixture';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageCanvasPort, type GeneralImageModelRequest, type GeneralImageProposal, type GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
+import { GeneralImageRegionRefusedError } from '@/lib/automation/generalImage/errors';
 import { createGeneralImageTaskController } from './generalImageTaskController';
 
 const source: GeneralImageAsset = { id: 'source', name: 'Source', role: 'source', width: 1, height: 1, rgbaBase64: btoa(String.fromCharCode(10, 20, 30, 255)) };
@@ -58,5 +59,22 @@ describe('task-owned region dispatch budget', () => {
     const requests = vi.mocked(worker.propose).mock.calls.map(([request]) => request);
     expect(requests.at(-1)?.feedback).toContain('exhausted its refinement allowance');
     expect(controller.getSnapshot().phase).toBe('partial');
+  });
+  it('feeds region-unavailable refusals back to the planner, answers an identical retry without dispatch, and mirrors worker eviction', async () => {
+    const invert = (id: string): GeneralImageProposal => ({ kind: 'region', operation: { kind: 'derive', operation: 'invert', regionIds: [id] }, explanation: 'Invert.' });
+    const plan = [segment, invert('region-1'), invert('region-1'), segment, invert('region-2'), finish]; let count = 0;
+    const { controller, worker } = fixture(() => plan[Math.min(count++, plan.length - 1)]!);
+    vi.mocked(worker.region!).mockResolvedValueOnce({ regions: [region], outcome: { kind: 'alternatives', matchedCount: 1, returnedCount: 1, hasMore: false } })
+      .mockRejectedValueOnce(new GeneralImageRegionRefusedError(409, 'capacity'))
+      .mockResolvedValueOnce({ regions: [{ ...region, id: 'region-2' }], outcome: { kind: 'alternatives', matchedCount: 1, returnedCount: 1, hasMore: false }, evictedRegionIds: ['region-1'] })
+      .mockRejectedValueOnce(new GeneralImageRegionRefusedError(409, 'unknown-region'));
+    await controller.start(input);
+    expect(worker.region).toHaveBeenCalledTimes(4);
+    const feedback = vi.mocked(worker.propose).mock.calls.map(([request]) => request.feedback ?? '');
+    expect(feedback[2]).toContain('no room could be freed');
+    expect(feedback[3]).toContain('already refused this exact region request');
+    expect(feedback[4]).toContain('retired the least recently used regions region-1');
+    expect(feedback[5]).toContain('no longer held');
+    expect(controller.getSnapshot()).toMatchObject({ phase: 'partial', regions: [] });
   });
 });

@@ -55,4 +55,8 @@ export interface GeneralImageRegionOutcome {
   readonly returnedCount: number;
   readonly hasMore: boolean;
 }
-export interface GeneralImageRegionResult { readonly regions: readonly GeneralImageRegionResource[]; readonly outcome: GeneralImageRegionOutcome }
+/** `evictedRegionIds` names least-recently-used handles the worker retired so this result could fit its task limits. */
+export interface GeneralImageRegionResult { readonly regions: readonly GeneralImageRegionResource[]; readonly outcome: GeneralImageRegionOutcome; readonly evictedRegionIds?: readonly string[] }
+/** Recoverable `region-unavailable` refusals; the planner receives them as feedback instead of a task failure. */
+export const GENERAL_IMAGE_REGION_REFUSAL_REASONS = Object.freeze(['capacity', 'unknown-region', 'empty-region'] as const);
+export type GeneralImageRegionRefusalReason = typeof GENERAL_IMAGE_REGION_REFUSAL_REASONS[number];

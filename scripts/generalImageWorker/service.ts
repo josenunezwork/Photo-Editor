@@ -69,7 +69,7 @@ import { validImageMethodExecution, validMethodExecution } from './methodExecuti
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { Sam2CleanupUncertainError } from './sam2Runner';
-import { GeneralImageTaskRegionRegistry, type GeneralImageTaskRegionCapacityReservation } from './taskRegionRegistry';
+import { GeneralImageTaskRegionRegistry, generalImageRegionRefusalReason, type GeneralImageTaskRegionCapacityReservation } from './taskRegionRegistry';
 import { GeneralImageServiceScheduler, GeneralImageSchedulerBusyError } from './serviceScheduler';
 import { readExactDataRecord } from '@/lib/automation/core/exactData';
 import { isExactDataRecord } from '@/lib/automation/guards';
@@ -78,7 +78,7 @@ import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automa
 import { GENERAL_IMAGE_MODEL_CALL_CAPACITY_SCHEMA, GENERAL_IMAGE_LIMITS, type GeneralImageAsset, type GeneralImageExperimentOutcome, type GeneralImageExperimentRequest, type GeneralImageModelRequest, type GeneralImageModelRoutingPolicy, type GeneralImageModelTurnResult, type GeneralImageModelReceipt, type GeneralImageServiceRequest, type GeneralImageServiceResult, type GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 import { GENERAL_IMAGE_MAX_WIRE_BYTES, parseGeneralImageExperimentOutcome, parseGeneralImageExperimentRequest, parseGeneralImageImageServiceDescriptor, parseGeneralImageModelRequest, parseGeneralImageModelTurnResult, parseGeneralImageProposalForRole, parseGeneralImageRegionRequest, parseGeneralImageServiceRequest, parseGeneralImageServiceResult } from '@/lib/automation/generalImage/protocol';
 import { parseGeneralImageModelReceipt, parseGeneralImageModelRoutingPolicy } from '@/lib/automation/generalImage/modelRouting';
-import type { GeneralImageRegionCapability, GeneralImageRegionOutcome, GeneralImageRegionResource, GeneralImageRegionResult } from '@/lib/automation/generalImage/regionTypes';
+import type { GeneralImageRegionCapability, GeneralImageRegionOutcome, GeneralImageRegionRefusalReason, GeneralImageRegionResource, GeneralImageRegionResult } from '@/lib/automation/generalImage/regionTypes';
 import { SAM2_CHECKPOINT_SHA256, SAM2_MODEL_ID, SAM2_VERSION, parseSam2Request, type Sam2Request, type Sam2Response, type Sam2Status } from '@/lib/segmentation/sam2Protocol';
 import { SAM31_CHECKPOINT_SHA256, SAM31_MODEL_ID, SAM31_VERSION, type Sam31Request, type Sam31Response, type Sam31Status } from '@/lib/segmentation/sam31Protocol';
 
@@ -372,7 +372,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
     const registry = grant.working;
     return await registry.useContext(grant.workingContext) && liveGrant(taskId) === grant && grant.working === registry ? registry : null;
   };
-  const region = async (request: NonNullable<ReturnType<typeof parseGeneralImageRegionRequest>>, grant: TaskGrant, signal: AbortSignal, strictCensus = false, capacity?: GeneralImageTaskRegionCapacityReservation, maxNativeInstances = 4, reservedOperation = false): Promise<GeneralImageRegionResult | null> => {
+  const region = async (request: NonNullable<ReturnType<typeof parseGeneralImageRegionRequest>>, grant: TaskGrant, signal: AbortSignal, strictCensus = false, capacity?: GeneralImageTaskRegionCapacityReservation, maxNativeInstances = 4, reservedOperation = false, refusal?: { reason?: GeneralImageRegionRefusalReason }): Promise<GeneralImageRegionResult | null> => {
     if (grant.intermediateAdmission&&request.currentRegionInput || signal.aborted || grant.revoked || grant.regionCalls + (reservedOperation ? 0 : grant.reservedRegionCalls) >= 8) return null;
     const registry = taskRegions(grant, request.taskId, request.assets);
     if (!registry || !advanceIntent(grant, request.intentEpoch)) return null;
@@ -381,43 +381,51 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
     if(request.currentRegionInput&&!currentInput||signal.aborted||liveGrant(request.taskId)!==grant||grant.intentEpoch!==request.intentEpoch)return null;
     const witness=currentInput?.witness;
     grant.regionCalls += 1;
+    const refused = (error: unknown): null => { const reason = generalImageRegionRefusalReason(error); if (refusal && reason) refusal.reason = reason; return null; };
+    const evicted = (): Pick<GeneralImageRegionResult, 'evictedRegionIds'> => { const ids = registry.lastEvictedRegionIds(); return ids.length ? { evictedRegionIds: ids } : {}; };
     if (request.operation.kind === 'derive') {
-      try { const regions = [registry.derive(request.operation,capacity,witness)]; return { regions, outcome: { kind: 'derived', matchedCount: 1, returnedCount: 1, hasMore: false } }; }
-      catch { return null; }
+      try { const regions = [registry.derive(request.operation,capacity,witness)]; return { regions, outcome: { kind: 'derived', matchedCount: 1, returnedCount: 1, hasMore: false }, ...evicted() }; }
+      catch (error) { return refused(error); }
     }
     const parent = request.operation.kind === 'refine' ? registry.reference(request.operation.regionId,witness) : null;
     const modelId = request.operation.kind === 'segment' ? request.operation.modelId : parent?.modelId;
-    if (!modelId || (request.operation.kind === 'refine' && (!parent || !registry.reserveRefine(request.operation.regionId,witness) || request.operation.prompt.kind !== 'geometric'))) return null;
-    if(witness){
-      const status=modelId===SAM2_MODEL_ID?await options.sam2?.status(signal):modelId===SAM31_MODEL_ID?await options.sam31?.status(signal):null;
-      const expectedCheckpoint=modelId===SAM2_MODEL_ID?SAM2_CHECKPOINT_SHA256:SAM31_CHECKPOINT_SHA256;
-      if(!status||status.state!=='ready'||status.modelId!==modelId||status.checkpointSha256!==expectedCheckpoint||signal.aborted||!getWorkingInputAcceptedRasterIdentity(witness))return null;
-    }
-    const source = currentInput?.source??registry.sourceAsset(); const sourceSha256 = sourceDigest(source);
-    if (!sourceSha256) return null;
-    const prompt = request.operation.prompt;
-    const input = { width: source.width, height: source.height, rgbaBase64: source.rgbaBase64, sha256: sourceSha256 };
-    let resources: GeneralImageRegionResource[]; let outcome: GeneralImageRegionOutcome;
-    if (modelId === SAM2_MODEL_ID && options.sam2 && prompt.kind === 'geometric') {
-      const response = await options.sam2.segment({ version: SAM2_VERSION, requestId: `region_${grant.regionCalls}`, source: input, prompts: { foreground: prompt.foreground, background: prompt.background, box: prompt.box } }, signal);
-      if (response.sourceSha256 !== sourceSha256 || response.width !== source.width || response.height !== source.height || response.modelId !== SAM2_MODEL_ID || response.checkpointSha256 !== SAM2_CHECKPOINT_SHA256) return null;
-      resources = response.masks.map((mask, index) => ({ id: `region_${grant.regionCalls}_${index + 1}`, taskId: request.taskId, intentEpoch: request.intentEpoch, sourceAssetId: source.id, sourceSha256, maskSha256: createHash('sha256').update(Buffer.from(mask.alpha8Base64, 'base64')).digest('hex'), width: source.width, height: source.height, provenance: 'model', modelId: response.modelId, checkpointSha256: response.checkpointSha256, version: 1, bounds: { x: 0, y: 0, width: source.width, height: source.height }, coverage: 1, score: mask.confidence, scoreKind: 'predicted-iou', parentIds: request.operation.kind === 'refine' ? [request.operation.regionId] : [], overlayPreviewId: null, alpha8Base64: mask.alpha8Base64 }));
-      outcome = { kind: 'alternatives', matchedCount: resources.length, returnedCount: resources.length, hasMore: false };
-    } else if (modelId === SAM31_MODEL_ID && options.sam31 && !(prompt.kind === 'text' && prompt.exemplarBox !== null)) {
-      const response = await options.sam31.segment(prompt.kind === 'geometric'
-        ? { version: SAM31_VERSION, requestId: `region_${grant.regionCalls}`, source: input, mode: 'interactive', prompts: { foreground: prompt.foreground, background: prompt.background, box: prompt.box } }
-        : { version: SAM31_VERSION, requestId: `region_${grant.regionCalls}`, source: input, mode: 'text', text: prompt.text }, signal);
-      if (response.sourceSha256 !== sourceSha256 || response.width !== source.width || response.height !== source.height || response.modelId !== SAM31_MODEL_ID || response.checkpointSha256 !== SAM31_CHECKPOINT_SHA256) return null;
-      resources = response.masks.map((mask, index) => ({ id: `region_${grant.regionCalls}_${index + 1}`, taskId: request.taskId, intentEpoch: request.intentEpoch, sourceAssetId: source.id, sourceSha256, maskSha256: createHash('sha256').update(Buffer.from(mask.alpha8Base64, 'base64')).digest('hex'), width: source.width, height: source.height, provenance: 'model', modelId: response.modelId, checkpointSha256: response.checkpointSha256, version: 1, bounds: { x: 0, y: 0, width: source.width, height: source.height }, coverage: 1, score: mask.score, scoreKind: mask.scoreKind, parentIds: request.operation.kind === 'refine' ? [request.operation.regionId] : [], overlayPreviewId: null, alpha8Base64: mask.alpha8Base64 }));
-      if (strictCensus && (response.mode !== 'text' || !Number.isSafeInteger(response.detectedCount) || typeof response.hasMore !== 'boolean' || response.detectedCount !== response.masks.length || response.hasMore || response.masks.length < 1 || response.masks.length > 4)) return null;
-      const discovered = response as Sam31Response & Readonly<{ detectedCount?: number; hasMore?: boolean }>;
-      outcome = { kind: prompt.kind === 'text' ? 'instances' : 'alternatives', matchedCount: discovered.detectedCount ?? resources.length, returnedCount: resources.length, hasMore: discovered.hasMore ?? false };
-    } else return null;
-    if(witness&&!getWorkingInputAcceptedRasterIdentity(witness))return null;
-    if (resources.length === 0) return outcome.matchedCount === 0 && !outcome.hasMore ? { regions: [], outcome } : null;
-    if (signal.aborted || liveGrant(request.taskId)!==grant || grant.intentEpoch!==request.intentEpoch || resources.length>maxNativeInstances) return null;
-    try { const regions = registry.admitNative(resources,capacity,maxNativeInstances,witness); return regions.length === outcome.returnedCount ? { regions, outcome } : null; }
-    catch { return null; }
+    if (request.operation.kind === 'refine' && !parent && refusal) refusal.reason = 'unknown-region';
+    if (!modelId || (request.operation.kind === 'refine' && (!parent || !registry.reserveRefine(request.operation.regionId,witness)))) return null;
+    // A reserved refinement pins its parent against eviction until this dispatch settles.
+    const pinned = request.operation.kind === 'refine' ? request.operation.regionId : null;
+    try {
+      if (request.operation.kind === 'refine' && request.operation.prompt.kind !== 'geometric') return null;
+      if(witness){
+        const status=modelId===SAM2_MODEL_ID?await options.sam2?.status(signal):modelId===SAM31_MODEL_ID?await options.sam31?.status(signal):null;
+        const expectedCheckpoint=modelId===SAM2_MODEL_ID?SAM2_CHECKPOINT_SHA256:SAM31_CHECKPOINT_SHA256;
+        if(!status||status.state!=='ready'||status.modelId!==modelId||status.checkpointSha256!==expectedCheckpoint||signal.aborted||!getWorkingInputAcceptedRasterIdentity(witness))return null;
+      }
+      const source = currentInput?.source??registry.sourceAsset(); const sourceSha256 = sourceDigest(source);
+      if (!sourceSha256) return null;
+      const prompt = request.operation.prompt;
+      const input = { width: source.width, height: source.height, rgbaBase64: source.rgbaBase64, sha256: sourceSha256 };
+      let resources: GeneralImageRegionResource[]; let outcome: GeneralImageRegionOutcome;
+      if (modelId === SAM2_MODEL_ID && options.sam2 && prompt.kind === 'geometric') {
+        const response = await options.sam2.segment({ version: SAM2_VERSION, requestId: `region_${grant.regionCalls}`, source: input, prompts: { foreground: prompt.foreground, background: prompt.background, box: prompt.box } }, signal);
+        if (response.sourceSha256 !== sourceSha256 || response.width !== source.width || response.height !== source.height || response.modelId !== SAM2_MODEL_ID || response.checkpointSha256 !== SAM2_CHECKPOINT_SHA256) return null;
+        resources = response.masks.map((mask, index) => ({ id: `region_${grant.regionCalls}_${index + 1}`, taskId: request.taskId, intentEpoch: request.intentEpoch, sourceAssetId: source.id, sourceSha256, maskSha256: createHash('sha256').update(Buffer.from(mask.alpha8Base64, 'base64')).digest('hex'), width: source.width, height: source.height, provenance: 'model', modelId: response.modelId, checkpointSha256: response.checkpointSha256, version: 1, bounds: { x: 0, y: 0, width: source.width, height: source.height }, coverage: 1, score: mask.confidence, scoreKind: 'predicted-iou', parentIds: request.operation.kind === 'refine' ? [request.operation.regionId] : [], overlayPreviewId: null, alpha8Base64: mask.alpha8Base64 }));
+        outcome = { kind: 'alternatives', matchedCount: resources.length, returnedCount: resources.length, hasMore: false };
+      } else if (modelId === SAM31_MODEL_ID && options.sam31 && !(prompt.kind === 'text' && prompt.exemplarBox !== null)) {
+        const response = await options.sam31.segment(prompt.kind === 'geometric'
+          ? { version: SAM31_VERSION, requestId: `region_${grant.regionCalls}`, source: input, mode: 'interactive', prompts: { foreground: prompt.foreground, background: prompt.background, box: prompt.box } }
+          : { version: SAM31_VERSION, requestId: `region_${grant.regionCalls}`, source: input, mode: 'text', text: prompt.text }, signal);
+        if (response.sourceSha256 !== sourceSha256 || response.width !== source.width || response.height !== source.height || response.modelId !== SAM31_MODEL_ID || response.checkpointSha256 !== SAM31_CHECKPOINT_SHA256) return null;
+        resources = response.masks.map((mask, index) => ({ id: `region_${grant.regionCalls}_${index + 1}`, taskId: request.taskId, intentEpoch: request.intentEpoch, sourceAssetId: source.id, sourceSha256, maskSha256: createHash('sha256').update(Buffer.from(mask.alpha8Base64, 'base64')).digest('hex'), width: source.width, height: source.height, provenance: 'model', modelId: response.modelId, checkpointSha256: response.checkpointSha256, version: 1, bounds: { x: 0, y: 0, width: source.width, height: source.height }, coverage: 1, score: mask.score, scoreKind: mask.scoreKind, parentIds: request.operation.kind === 'refine' ? [request.operation.regionId] : [], overlayPreviewId: null, alpha8Base64: mask.alpha8Base64 }));
+        if (strictCensus && (response.mode !== 'text' || !Number.isSafeInteger(response.detectedCount) || typeof response.hasMore !== 'boolean' || response.detectedCount !== response.masks.length || response.hasMore || response.masks.length < 1 || response.masks.length > 4)) return null;
+        const discovered = response as Sam31Response & Readonly<{ detectedCount?: number; hasMore?: boolean }>;
+        outcome = { kind: prompt.kind === 'text' ? 'instances' : 'alternatives', matchedCount: discovered.detectedCount ?? resources.length, returnedCount: resources.length, hasMore: discovered.hasMore ?? false };
+      } else return null;
+      if(witness&&!getWorkingInputAcceptedRasterIdentity(witness))return null;
+      if (resources.length === 0) return outcome.matchedCount === 0 && !outcome.hasMore ? { regions: [], outcome } : null;
+      if (signal.aborted || liveGrant(request.taskId)!==grant || grant.intentEpoch!==request.intentEpoch || resources.length>maxNativeInstances) return null;
+      try { const regions = registry.admitNative(resources,capacity,maxNativeInstances,witness); return regions.length === outcome.returnedCount ? { regions, outcome, ...evicted() } : null; }
+      catch (error) { return refused(error); }
+    } finally { if (pinned) registry.settleRefine(pinned); }
   };
   const preparationCapability = (status: Sam31Status | null): GeneralImageMethodRegionPreparationCapability => {
     const ready=!!status && status.state==='ready' && status.modelId===SAM31_MODEL_ID && status.checkpointSha256===SAM31_CHECKPOINT_SHA256 && status.capabilities.includes('text');
@@ -1359,8 +1367,9 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
         const parsed = parseGeneralImageRegionRequest(value); const grant = parsed ? liveGrant(parsed.taskId) : null;
         if (!parsed || !grant) { send(response, 409, { code: 'task-unavailable' }, origin); return; }
         operation!.taskId = parsed.taskId; armTaskDeadline(grant);
-        const result = await region(parsed, grant, controller.signal);
-        if (beforeDeadline(grant) && liveGrant(parsed.taskId) === grant) send(response, result ? 200 : 409, result ?? { code: 'region-unavailable' }, origin);
+        const refusal: { reason?: GeneralImageRegionRefusalReason } = {};
+        const result = await region(parsed, grant, controller.signal, false, undefined, 4, false, refusal);
+        if (beforeDeadline(grant) && liveGrant(parsed.taskId) === grant) send(response, result ? 200 : 409, result ?? { code: 'region-unavailable', ...(refusal.reason ? { reason: refusal.reason } : {}) }, origin);
         return;
       }
       if (path === '/v1/sam/segment') {

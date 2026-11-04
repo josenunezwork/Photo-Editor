@@ -20,7 +20,7 @@ import { parseGeneralImageIntermediateTaskAdmission, parseGeneralImageIntermedia
 import type { GeneralImageIntermediateTaskAccounting } from '@/lib/automation/generalImage/intermediateTaskTypes';
 import { GENERAL_IMAGE_ORDINARY_TASK_INSPECTION_LIMIT, generalImageTaskInspectionLimit } from '@/lib/automation/generalImage/ordinaryTaskPolicy';
 import { GENERAL_IMAGE_CURRENT_REGION_COPY as CURRENT_REGION_COPY } from './generalImageCurrentRegionCopy';
-import { sameGeneralImageCurrentRegionBase, generalImageTaskRegionCurrentInput, retainGeneralImageTaskCurrentRegions } from './generalImageRegionState';
+import { sameGeneralImageCurrentRegionBase, generalImageTaskRegionCurrentInput, retainGeneralImageTaskCurrentRegions, retireGeneralImageTaskRegions } from './generalImageRegionState';
 import type { GeneralImageCurrentRegionSelection } from './generalImageWorkingInput';
 import { GENERAL_IMAGE_FINAL_INSPECTION_FEEDBACK, GENERAL_IMAGE_REDUNDANT_INSPECTION_FEEDBACK, isGeneralImageCriticInspectionFeedback } from '@/lib/automation/generalImage/criticInspectionFeedback';
 import { GENERAL_IMAGE_CRITIC_INSPECTION_COPY } from './generalImageCriticInspectionCopy';
@@ -88,7 +88,7 @@ import {
   type GeneralImageWorkerStatus,
 } from '@/lib/automation/generalImage/types';
 import type { GeneralImageCompositionPlan } from '@/lib/automation/generalImage/compositionTypes';
-import { GENERAL_IMAGE_REGION_LIMITS, type GeneralImageRegionOutcome, type GeneralImageRegionResource } from '@/lib/automation/generalImage/regionTypes';
+import { GENERAL_IMAGE_REGION_LIMITS, type GeneralImageRegionOutcome, type GeneralImageRegionRefusalReason, type GeneralImageRegionResource } from '@/lib/automation/generalImage/regionTypes';
 import {
   createGeneralImagePreviewCrop,
   createGeneralImagePreview,
@@ -100,7 +100,7 @@ import {
   measureGeneralImageCandidate,
   measureGeneralImageVerifiedFacts,
 } from '@/lib/automation/generalImage/pixels';
-import { GeneralImageImageServiceError, GeneralImageModelTurnError, GeneralImageWorkerUpdateRequiredError, isRepairableGeneralImageModelTurnFailure } from '@/lib/automation/generalImage/errors';
+import { GeneralImageImageServiceError, GeneralImageModelTurnError, GeneralImageRegionRefusedError, GeneralImageWorkerUpdateRequiredError, isRepairableGeneralImageModelTurnFailure } from '@/lib/automation/generalImage/errors';
 import { generalImageModelCallCapacity, parseGeneralImageModelReceipt, parseGeneralImageModelRoutingPolicy } from '@/lib/automation/generalImage/modelRouting';
 import { verifyProjectMethodEvidence } from '@/lib/automation/generalImage/methodLibrary';
 import { GeneralImageMethods } from './generalImageMethods';
@@ -132,6 +132,12 @@ export interface GeneralImageTaskControllerOptions {
 
 const ACTIVE_PHASES = new Set<GeneralImageTaskPhase>(['planning', 'experimenting', 'reviewing', 'publishing']);
 const PREVIOUS_CANDIDATE_ID = 'previous-candidate';
+const REGION_REFUSAL_FEEDBACK: Readonly<Record<GeneralImageRegionRefusalReason | 'unspecified', string>> = Object.freeze({
+  capacity: 'The worker refused the region request: every retained region is pinned by this request or in-flight work, so no room could be freed. Use an existing region, an admitted local method, ask a question, or finish.',
+  'unknown-region': 'The worker refused the region request because a named region is no longer held; it was removed from the region list. Use a listed region or segment again.',
+  'empty-region': 'The worker refused the region request because the result would be empty. Choose different regions or an operation that leaves pixels selected.',
+  unspecified: 'The worker refused the region request. Use a different region or operation, an admitted local method, ask a question, or finish.',
+});
 const MAX_MODEL_FEEDBACK_CHARACTERS = 16_000;
 // Model requests reserve room for inspection crops after source, candidate, and region evidence.
 const MAX_SHARED_BASE_PREVIEWS = GENERAL_IMAGE_LIMITS.maxAssets + 1;
@@ -473,6 +479,13 @@ export function createGeneralImageTaskController(
     const context = workingContext(), candidate = currentRegionCandidate();
     const previous = regionState;
     regionState = retainGeneralImageTaskCurrentRegions(regionState, context && candidate ? workingInputs.currentRegionInput(candidate, context) : null);
+    regionPreviews = regionPreviews.filter(preview => regionState.resources.has(preview.assetId));
+    if (previous !== regionState) set({ regions: regionState.references, regionPreviews });
+  };
+  /** Mirrors worker-side eviction or loss so the planner is never offered a handle the worker no longer holds. */
+  const retireRegions = (ids: readonly string[]) => {
+    const previous = regionState;
+    regionState = retireGeneralImageTaskRegions(regionState, ids);
     regionPreviews = regionPreviews.filter(preview => regionState.resources.has(preview.assetId));
     if (previous !== regionState) set({ regions: regionState.references, regionPreviews });
   };
@@ -1610,6 +1623,8 @@ export function createGeneralImageTaskController(
     let queuedAction: Readonly<{ proposal: Extract<GeneralImageProposal, { kind: 'region' | 'method-load' }>; revision: number }> | null = null;
     let routineTriageStreak = 0;
     let localizationFailures = 0;
+    /** Revision-scoped keys of region requests the worker already refused; an identical retry is answered without dispatch. */
+    const refusedRegionRequests = new Set<string>();
     let streakRevision = view.intentRevision;
     while (live(runEpoch)) {
       continuationReviews.discardPending();
@@ -1985,6 +2000,12 @@ export function createGeneralImageTaskController(
           feedback = 'The proposed region combination references an unavailable task-local region.';
           continue;
         }
+        const refusalKey = `${requestRevision}:${JSON.stringify(proposal.operation)}`;
+        if (refusedRegionRequests.has(refusalKey)) {
+          if (request.routing.route === 'routine' && ++routineTriageStreak >= 2) routingReason = 'no-progress';
+          feedback = 'The worker already refused this exact region request. Do not repeat it: use a different region or operation, an admitted local method, ask a question, or finish.';
+          continue;
+        }
         let current: GeneralImageCurrentRegionSelection | null = null;
         if (incumbent) {
           selectRepairCandidate(null); set({ selectedCandidateId: incumbent.id, requirements: candidateRequirements(incumbent.metRequirementIds, incumbent.id) }); workingInputs.selectionChanged();
@@ -2004,7 +2025,9 @@ export function createGeneralImageTaskController(
           if (proposal.operation.kind === 'refine') regionState = recordGeneralImageTaskRegionRefinement(regionState, proposal.operation.regionId);
           const result = await worker.region({ version: GENERAL_IMAGE_PROTOCOL, taskId: view.taskId!, intentEpoch: view.intentRevision, assets: input!.assets, operation: proposal.operation, ...(current ? { currentRegionInput: current.input } : {}) }, abort!.signal);
           if (!live(runEpoch)) return;
+          if (result.evictedRegionIds?.length) retireRegions(result.evictedRegionIds);
           if (requestRevision !== view.intentRevision || current && !current.isCurrent()) { feedback = 'Direction changed. Re-plan before using the returned object region.'; continue; }
+          const evictionNote = result.evictedRegionIds?.length ? ` To stay within the task region limit the worker retired the least recently used regions ${result.evictedRegionIds.join(', ')}; they can no longer be referenced.` : '';
           const outcomeSummary = regionOutcomeSummary(result.outcome);
           const validOutcome = result.outcome.returnedCount === result.regions.length
             && result.outcome.matchedCount >= result.outcome.returnedCount
@@ -2053,9 +2076,18 @@ export function createGeneralImageTaskController(
           set({ regions: regionState.references, regionCapabilities: status?.regionCapabilities ?? [], regionPreviews, activeRequirementIds: [] });
           journal('experiment', outcomeSummary, undefined, undefined, 'region');
           setNote(`${outcomeSummary} They are available for inspection or a bounded edit.`, 'result', requestRevision);
-          feedback = input!.sharePreviews ? outcomeSummary : '';
+          feedback = (input!.sharePreviews ? outcomeSummary : '') + evictionNote;
           continue;
-        } catch {
+        } catch (error) {
+          if (live(runEpoch) && error instanceof GeneralImageRegionRefusedError) {
+            // A recoverable refusal is planner feedback, never a task failure; maxRegionOperations still bounds retries.
+            refusedRegionRequests.add(refusalKey);
+            if (error.reason === 'unknown-region') retireRegions(ids);
+            if (requestRevision === view.intentRevision) { localizationFailures += 1; if (localizationFailures >= 2 && routingReason === 'routine') routingReason = 'localization-no-progress'; }
+            set({ activeRequirementIds: [] });
+            feedback = REGION_REFUSAL_FEEDBACK[error.reason ?? 'unspecified'];
+            continue;
+          }
           if (live(runEpoch)) { if (requestRevision === view.intentRevision) { localizationFailures += 1; if (localizationFailures >= 2 && routingReason === 'routine') routingReason = 'localization-no-progress'; } set({ activeRequirementIds: [] }); feedback = 'Object segmentation was unavailable; use an admitted local method, ask a question, or finish.'; continue; }
           return;
         } finally { endRequest(active); }

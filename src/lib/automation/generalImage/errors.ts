@@ -1,5 +1,6 @@
 import { readExactDataRecord } from '@/lib/automation/core/exactData';
 import type { GeneralImageModelReceipt } from './types';
+import type { GeneralImageRegionRefusalReason } from './regionTypes';
 export type GeneralImageModelTurnFailureReason = 'output-incomplete' | 'invalid-json' | 'invalid-proposal' | 'wrong-role' | 'provider-refused' | 'model-budget-exhausted' | 'model-repair-limit-reached' | 'routing-policy-changed' | 'model-provider-unavailable' | 'invalid-model-receipt';
 export type GeneralImageModelTurnErrorReason = GeneralImageModelTurnFailureReason;
 
@@ -20,6 +21,16 @@ export class GeneralImageModelTurnError extends Error {
     this.reason = reason;
     this.receipt = receipt;
     this.detail = detail;
+  }
+}
+
+/** A recoverable task-local region refusal; `reason` is null when an older worker did not name one. */
+export class GeneralImageRegionRefusedError extends Error {
+  readonly reason: GeneralImageRegionRefusalReason | null;
+  constructor(status: number, reason: GeneralImageRegionRefusalReason | null) {
+    super(`The local image worker refused the request (${status} region-unavailable).`);
+    this.name = 'GeneralImageRegionRefusedError';
+    this.reason = reason;
   }
 }
 

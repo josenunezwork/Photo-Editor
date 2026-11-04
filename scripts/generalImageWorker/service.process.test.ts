@@ -547,6 +547,8 @@ describe('paired worker HTTP boundary', () => {
   expect(result.regions[0]?.maskSha256).toBe(createHash('sha256').update(Buffer.from([255])).digest('hex'));
   const derived = await client.region!({ ...request, operation: { kind: 'derive', operation: 'dilate', regionIds: [result.regions[0]!.id], radiusPx: 1 } }, signal);
   expect(derived).toMatchObject({ outcome: { kind: 'derived', matchedCount: 1, returnedCount: 1, hasMore: false }, regions: [{ provenance: 'derived', modelId: 'derived', parentIds: [result.regions[0]!.id], alpha8Base64: '/w==' }] });
+  await expect(client.region!({ ...request, operation: { kind: 'derive', operation: 'invert', regionIds: [result.regions[0]!.id] } }, signal)).rejects.toMatchObject({ name: 'GeneralImageRegionRefusedError', reason: 'empty-region', message: 'The local image worker refused the request (409 region-unavailable).' });
+  await expect(client.region!({ ...request, operation: { kind: 'derive', operation: 'invert', regionIds: ['region_missing'] } }, signal)).rejects.toMatchObject({ name: 'GeneralImageRegionRefusedError', reason: 'unknown-region' });
  });
  it('refuses a wholly protected target region before local or billed dispatch', async () => {
   const { call, sam2, backend, runner } = await fixture();
