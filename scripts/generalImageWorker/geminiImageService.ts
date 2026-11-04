@@ -2,7 +2,8 @@ import { createHash, randomBytes } from 'node:crypto';
 import { GENERAL_IMAGE_ORIGINAL_REFERENCE_SCHEMA, GENERAL_IMAGE_ORIGINAL_REFERENCE_LIMITS, type GeneralImageOriginalReferenceCapability } from '@/lib/automation/generalImage/originalReferenceTypes';
 import { resolveOriginalReferenceCall, consumeOriginalReferenceSend, type OriginalReferenceCall } from './originalReferenceBinding';
 import { prepareGeminiSelectedReference, geminiSelectedReferenceParts, type GeminiSelectedReferenceContext, type PreparedGeminiSelectedReference } from './geminiSelectedReferenceContext';
-import { createGeminiFrameMapping, prepareGeminiFullFrame, prepareGeminiFullFrameMask, restoreGeminiFullFrame, geminiFrameMappingMeasurements } from './geminiFrameMapping';
+import { createGeminiFrameMapping, prepareGeminiFullFrame, prepareGeminiFullFrameMask, mapGeminiFullFrame, pasteGeminiFullFrame, geminiFrameMappingMeasurements } from './geminiFrameMapping';
+import { correctGenerativeDrift } from './generativeDriftCorrection';
 import { restoreGenerativeDetail } from './generativeDetailRestoration';
 import { guardGenerativeDetail } from './localDetailGuard';
 import { prepareGeminiOriginalDetail, geminiOriginalDetailParts, type GeminiOriginalDetailContext, type PreparedGeminiOriginalDetail } from './geminiImageContext';
@@ -54,6 +55,8 @@ export interface GeminiImageServiceOptions {
   readonly imageSize?: '1K' | '2K';
   readonly maxCostMicrosPerCall: number;
   readonly fetcher?: typeof fetch;
+  /** 'measure' (default) reports outside-mask drift without changing pixels; 'apply' also inverts it under the mask. */
+  readonly driftCorrection?: 'measure' | 'apply';
 }
 export interface GeminiImageService {
   status(signal: AbortSignal): Promise<Readonly<{ provider: 'gemini'; model: string; maxCostMicrosPerCall: number; executionRevision: string }>>;
@@ -122,15 +125,17 @@ function maskGuide(mask: Uint8Array, width: number, height: number, canvas: Canv
   }
   return guide;
 }
-function crop(candidate: Uint8Array, source: Uint8Array, mask: Uint8Array | null, width: number, height: number, canvas: Canvas, x: number, y: number): Uint8Array {
+/** The source-sized window of the padded carrier, padding discarded; the caller zeroes it after use. */
+function carrierWindow(candidate: Uint8Array, width: number, height: number, canvas: Canvas, x: number, y: number): Uint8Array {
+  const output = new Uint8Array(width * height * 4);
+  for (let row = 0; row < height; row++) output.set(candidate.subarray(((row + y) * canvas.width + x) * 4, ((row + y) * canvas.width + x + width) * 4), row * width * 4);
+  return output;
+}
+function crop(frame: Uint8Array, source: Uint8Array, mask: Uint8Array | null): Uint8Array {
   const output = new Uint8Array(source);
-  for (let row = 0; row < height; row++) for (let column = 0; column < width; column++) {
-    const offset = (row * width + column) * 4;
+  for (let offset = 0; offset < output.length; offset += 4) {
     if (mask && mask[offset + 3] === 0) continue;
-    const candidateOffset = ((row + y) * canvas.width + column + x) * 4;
-    output[offset] = candidate[candidateOffset] ?? 0;
-    output[offset + 1] = candidate[candidateOffset + 1] ?? 0;
-    output[offset + 2] = candidate[candidateOffset + 2] ?? 0;
+    output[offset] = frame[offset]!; output[offset + 1] = frame[offset + 1]!; output[offset + 2] = frame[offset + 2]!;
   }
   return output;
 }
@@ -176,7 +181,7 @@ export function createExperimentalGeminiFullFrameSelectedReferenceImageService(o
   let selectedReference: PreparedGeminiSelectedReference;
   try { selectedReference = prepareGeminiSelectedReference(options.selectedReference); }
   catch { throw new ImageServiceFailure('input', 'notSent', 'Gemini selected reference context is not admitted.'); }
-  return createGeminiImageServiceInternal({ apiKey: options.apiKey, imageSize: options.imageSize, maxCostMicrosPerCall: options.maxCostMicrosPerCall, fetcher: options.fetcher }, undefined, true, selectedReference);
+  return createGeminiImageServiceInternal({ apiKey: options.apiKey, imageSize: options.imageSize, maxCostMicrosPerCall: options.maxCostMicrosPerCall, fetcher: options.fetcher, driftCorrection: options.driftCorrection }, undefined, true, selectedReference);
 }
 export interface ExperimentalGeminiOriginalDetailImageServiceOptions extends GeminiImageServiceOptions { readonly imageSize?: '1K'; readonly originalDetail: GeminiOriginalDetailContext }
 /** Explicit experiment opt-in shares one reviewed ORIGINAL detail through the existing transport. */
@@ -185,11 +190,13 @@ export function createExperimentalGeminiOriginalDetailImageService(options: Expe
   let detail: PreparedGeminiOriginalDetail;
   try { detail = prepareGeminiOriginalDetail(options.originalDetail); }
   catch { throw new ImageServiceFailure('input', 'notSent', 'Gemini original detail context is not admitted.'); }
-  return createGeminiImageServiceInternal({ apiKey: options.apiKey, imageSize: '1K', maxCostMicrosPerCall: options.maxCostMicrosPerCall, fetcher: options.fetcher }, detail);
+  return createGeminiImageServiceInternal({ apiKey: options.apiKey, imageSize: '1K', maxCostMicrosPerCall: options.maxCostMicrosPerCall, fetcher: options.fetcher, driftCorrection: options.driftCorrection }, detail);
 }
 function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, originalDetail?: PreparedGeminiOriginalDetail, fullFrame = false, selectedReference?: PreparedGeminiSelectedReference, originalReferenceEnabled = false): GeminiImageService {
   const imageSize = options.imageSize ?? '1K';
   if (imageSize !== '1K' && imageSize !== '2K') throw new Error('Gemini image size is not admitted.');
+  const driftMode = options.driftCorrection ?? 'measure';
+  if (driftMode !== 'measure' && driftMode !== 'apply') throw new Error('Gemini drift correction mode is not admitted.');
   if (selectedReference && (!fullFrame || originalDetail)) throw new Error('Gemini selected reference transport is not admitted.');
   if (originalReferenceEnabled && (fullFrame || originalDetail || selectedReference)) throw new Error('Original reference carrier is not admitted.');
   const executionRevision = originalReferenceEnabled
@@ -316,8 +323,14 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, or
       try { decoded = await decodeGeminiJpeg(bytes, canvas.width, canvas.height, signal, imageSize); }
       catch (error) { if (!signal.aborted && error instanceof GeminiJpegDecodeFailure) throw responseFailure('image-decode'); throw error; }
       abortIfNeeded(signal);
-      // Every carrier re-renders through the model and JPEG; structurally unedited areas regain source detail.
-      const restored = restoreGenerativeDetail(source, mapping ? restoreGeminiFullFrame(decoded, source, mask, mapping) : crop(decoded, source, mask, width, height, canvas, x, y), mask, width, height);
+      // Every carrier re-renders through the model and JPEG: colour drift is calibrated outside the mask (and removed under
+      // it only in 'apply' mode), then structurally unedited areas regain source detail.
+      const frame = mapping ? mapGeminiFullFrame(decoded, mapping) : carrierWindow(decoded, width, height, canvas, x, y);
+      let drift: ReturnType<typeof correctGenerativeDrift> | null = null, restored: ReturnType<typeof restoreGenerativeDetail>;
+      try {
+        drift = correctGenerativeDrift(source, frame, mask, width, height, { apply: driftMode === 'apply' });
+        restored = restoreGenerativeDetail(source, mapping ? pasteGeminiFullFrame(drift.pixels, source, mask) : crop(drift.pixels, source, mask), mask, width, height);
+      } finally { frame.fill(0); drift?.pixels.fill(0); }
       // Restoration keeps strongly de-textured areas as the edit; damped-but-correlated texture is softening and regains source detail.
       const guarded = guardGenerativeDetail(source, restored.pixels, width, height);
       abortIfNeeded(signal);
@@ -328,7 +341,7 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, or
       const measurements = { sourceWidth: width, sourceHeight: height, carrierWidth: canvas.width, carrierHeight: canvas.height,
         carrierSourceX: x, carrierSourceY: y, carrierSourceAreaFraction: width * height / (canvas.width * canvas.height),
         providerOutputWidth: canvas.width, providerOutputHeight: canvas.height, transportResampled: 0,
-        ...(mapping ? geminiFrameMappingMeasurements(mapping) : {}), ...restored.measurements, ...guarded.measurements };
+        ...(mapping ? geminiFrameMappingMeasurements(mapping) : {}), ...drift.measurements, ...restored.measurements, ...guarded.measurements };
       return { pixels, summary: guarded.fact ? `External image-edit candidate received. ${guarded.fact}` : 'External image-edit candidate received.', measurements, chargedMicros: cap, costStatus: 'upper-bound' };
   }
   return Object.freeze({
