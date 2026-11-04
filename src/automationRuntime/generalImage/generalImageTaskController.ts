@@ -22,12 +22,13 @@ import { GENERAL_IMAGE_ORDINARY_TASK_INSPECTION_LIMIT, generalImageTaskInspectio
 import { GENERAL_IMAGE_CURRENT_REGION_COPY as CURRENT_REGION_COPY } from './generalImageCurrentRegionCopy';
 import { sameGeneralImageCurrentRegionBase, generalImageTaskRegionCurrentInput, retainGeneralImageTaskCurrentRegions, retireGeneralImageTaskRegions } from './generalImageRegionState';
 import type { GeneralImageCurrentRegionSelection } from './generalImageWorkingInput';
-import { GENERAL_IMAGE_FINAL_INSPECTION_FEEDBACK, GENERAL_IMAGE_REDUNDANT_INSPECTION_FEEDBACK, isGeneralImageCriticInspectionFeedback } from '@/lib/automation/generalImage/criticInspectionFeedback';
+import { GENERAL_IMAGE_FINAL_INSPECTION_FEEDBACK, isGeneralImageCriticInspectionFeedback } from '@/lib/automation/generalImage/criticInspectionFeedback';
 import { GENERAL_IMAGE_CRITIC_INSPECTION_COPY } from './generalImageCriticInspectionCopy';
 import { GeneralImageCriticEvidence, pairGeneralImageCriticInspection, generalImageCriticInspectionCapacity, generalImageCriticEvidenceCapacity, generalImagePriorFindingRects, generalImageAutoEvidenceRects, GENERAL_IMAGE_POST_CRITIQUE_PLANNER_INSPECTIONS } from './generalImageCriticEvidence';
 import { GENERAL_IMAGE_DEADLINE_RESERVE_COPY, generalImageCycleEstimate, generalImageCycleFits, generalImageMinorFindingDelivery, generalImageWithinDeadlineReserve } from './generalImageDeadlineReserve';
 import { parseGeneralImageExperimentRequest } from '@/lib/automation/generalImage/protocol';
 import { GENERAL_IMAGE_REPAIR_PARENT_ASSET_ID } from '@/lib/automation/generalImage/localRepairInputTypes';
+import { generalImageCandidateChangeRects } from '@/lib/automation/generalImage/candidateChangeRects';
 import { GeneralImageContinuationReviews, type GeneralImageContinuationParent } from './generalImageContinuationReview';
 import { GENERAL_IMAGE_CONTINUATION_REVIEW_COPY as CONTINUATION_COPY } from './generalImageContinuationReviewCopy';
 import { parseGeneralImageContinuationReviewCapability } from '@/lib/automation/generalImage/continuationReviewProtocol';
@@ -301,6 +302,22 @@ export function generalImageObservedPlannerPreviews(base: readonly GeneralImageP
   return Object.freeze(kept);
 }
 
+const REGION_CLOSE_UP_TILE = 512;
+/** A new region's bbox padded 10% per side, as one native tile or, when larger, two halves along its longer side, each at most 512 px. */
+export function generalImageRegionCloseUpRects(bounds: Readonly<{ x: number; y: number; width: number; height: number }>, width: number, height: number): readonly GeneralImageInspectionRect[] {
+  if (bounds.width <= 0 || bounds.height <= 0 || width < 1 || height < 1) return [];
+  const padX = Math.ceil(bounds.width * 0.1), padY = Math.ceil(bounds.height * 0.1);
+  const left = Math.max(0, Math.floor(bounds.x) - padX), top = Math.max(0, Math.floor(bounds.y) - padY);
+  const right = Math.min(width, Math.ceil(bounds.x + bounds.width) + padX), bottom = Math.min(height, Math.ceil(bounds.y + bounds.height) + padY);
+  const tile = (x0: number, y0: number, x1: number, y1: number): GeneralImageInspectionRect => {
+    const tileWidth = Math.min(REGION_CLOSE_UP_TILE, x1 - x0), tileHeight = Math.min(REGION_CLOSE_UP_TILE, y1 - y0);
+    return { x: Math.round((x0 + x1 - tileWidth) / 2), y: Math.round((y0 + y1 - tileHeight) / 2), width: tileWidth, height: tileHeight };
+  };
+  if (right - left <= REGION_CLOSE_UP_TILE && bottom - top <= REGION_CLOSE_UP_TILE) return [tile(left, top, right, bottom)];
+  if (right - left >= bottom - top) { const middle = Math.round((left + right) / 2); return [tile(left, top, middle, bottom), tile(middle, top, right, bottom)]; }
+  const middle = Math.round((top + bottom) / 2); return [tile(left, top, right, middle), tile(left, middle, right, bottom)];
+}
+
 function defaultRequirement(goal: string): GeneralImageRequirement {
   return Object.freeze({ id: 'req-1', text: goal.slice(0, GENERAL_IMAGE_LIMITS.maxRequirementCharacters), status: 'open', step: null, basis: null });
 }
@@ -405,15 +422,16 @@ export function createGeneralImageTaskController(
   const candidateRegions = new Map<string, GeneralImageRegionResource>();
   const candidateEffectiveMasks = new Map<string, GeneralImageAsset | null>();
   const candidatePartialApplications = new WeakMap<GeneralImageCandidate, PartialApplicationDiagnostics | null>();
+  const candidateEffectiveMask = (candidate: GeneralImageCandidate, mask: GeneralImageAsset | null): GeneralImageAsset | null => {
+    const region = candidateRegions.get(candidate.id);
+    return candidateEffectiveMasks.has(candidate.id) ? candidateEffectiveMasks.get(candidate.id) ?? null : region ? effectiveRegionMaskAsset(region, mask) : mask;
+  };
   const partialApplicationFor = (candidate: GeneralImageCandidate): PartialApplicationDiagnostics | null => {
     if (candidatePartialApplications.has(candidate)) return candidatePartialApplications.get(candidate) ?? null;
     const source = input ? sourceAsset(input.assets) : null;
     if (!source) return null;
     const mask = maskAsset(input!.assets);
-    const region = candidateRegions.get(candidate.id);
-    const effectiveMask = candidateEffectiveMasks.has(candidate.id)
-      ? candidateEffectiveMasks.get(candidate.id) ?? null
-      : region ? effectiveRegionMaskAsset(region, mask) : mask;
+    const effectiveMask = candidateEffectiveMask(candidate, mask);
     const diagnostics = measureGeneralImagePartialApplication({ source, candidate: candidate.pixels, effectiveMask, protectionMask: mask });
     candidatePartialApplications.set(candidate, diagnostics);
     return diagnostics;
@@ -1256,7 +1274,6 @@ export function createGeneralImageTaskController(
     set({ phase: 'reviewing' });
     const evidence = new GeneralImageCriticEvidence();
     let autoEvidenceAttached = false;
-    let inspectionFeedback = false;
     // Repeated or unadmissible close-ups earn one inspection-free verdict call before the candidate is left unreviewed.
     let finalVerdict = false;
     let expert: 'none' | 'qualification' | 'uncertain' | 'generative' = requiresGenerative && pendingMethod === null ? 'generative' : 'none';
@@ -1281,8 +1298,10 @@ export function createGeneralImageTaskController(
           autoEvidenceAttached = true;
           const partial = partialApplicationFor(candidate);
           const maxAutoRects = parent ? 1 : 2;
-          // The prior review's localized findings come first so the critic need not re-inspect them.
-          const autoRects = generalImageAutoEvidenceRects(generalImagePriorFindingRects(priorFindingCandidate(candidate.id)?.qualityEvidence, candidate.pixels.width, candidate.pixels.height, maxAutoRects), partial?.recommendedCropRects ?? [], maxAutoRects);
+          // The prior review's localized findings come first, then partial-application crops, then where the candidate actually changed,
+          // so even a first review with neither starts with native crops of the edit. A continuation review instead maps its close-ups onto the parent.
+          const changes = parent ? [] : generalImageCandidateChangeRects(evidenceBinding.source, candidate.pixels, candidateEffectiveMask(candidate, maskAsset(input.assets)), maxAutoRects);
+          const autoRects = generalImageAutoEvidenceRects(generalImagePriorFindingRects(priorFindingCandidate(candidate.id)?.qualityEvidence, candidate.pixels.width, candidate.pixels.height, maxAutoRects), partial?.recommendedCropRects ?? [], maxAutoRects, changes);
           if (autoRects.length > 0) {
             const autoCrops = await Promise.all(autoRects.flatMap(rect => [
               createGeneralImagePreviewCrop(evidenceBinding.source, evidenceBinding.source.id, 'source', rect),
@@ -1296,7 +1315,7 @@ export function createGeneralImageTaskController(
         const prepared = await criticRequest(run, reviewRevision, candidate, evidence.read(evidenceBinding), expert);
         if (prepared === null) return reviewRevision !== view.intentRevision || preparedDirection !== pendingDirection ? 'stale' : null;
         const inspectionLimit = finalVerdict || generalImageWithinDeadlineReserve(deadline, now()) ? 0 : evidence.remainingInspections(evidenceBinding, { ...prepared, remainingInspections: GENERAL_IMAGE_LIMITS.maxInspections });
-        const request = { ...prepared, remainingInspections: Math.min(prepared.remainingInspections, inspectionLimit), ...(finalVerdict ? { feedback: GENERAL_IMAGE_FINAL_INSPECTION_FEEDBACK } : inspectionFeedback ? { feedback: GENERAL_IMAGE_REDUNDANT_INSPECTION_FEEDBACK } : {}) };
+        const request = { ...prepared, remainingInspections: Math.min(prepared.remainingInspections, inspectionLimit), ...(finalVerdict ? { feedback: GENERAL_IMAGE_FINAL_INSPECTION_FEEDBACK } : {}) };
         // Preview preparation may yield; bind the verdict to the revision that built this request.
         const direction = pendingDirection === null ? null : { revision: pendingDirection.revision, role: 'critic' as const };
         const previousReceipt = view.modelReceipts.at(-1);
@@ -1313,8 +1332,8 @@ export function createGeneralImageTaskController(
         if (proposal.kind !== 'inspect') return Object.freeze({ ...(quality ? { quality } : {}), proposal, revision: reviewRevision, scopeDigest, reviewBasis: currentReceipt !== previousReceipt && currentReceipt?.taskId === view.taskId && currentReceipt.intentEpoch === reviewRevision ? currentReceipt.route === 'expert-critic' ? 'expert' : currentReceipt.route === 'critic' ? 'routine' : 'none' : 'none', expertReceipt: expert !== 'none' && currentReceipt !== previousReceipt && currentReceipt?.route === 'expert-critic' && currentReceipt.taskId === view.taskId && currentReceipt.intentEpoch === reviewRevision ? currentReceipt : null });
         const paired = pairGeneralImageCriticInspection(proposal, evidenceBinding.source.id, candidate.id);
         const admission = evidence.inspection(evidenceBinding, paired, request);
+        // A repeated close-up goes straight to the inspection-free verdict; a corrective re-ask mostly bought another inspect.
         if (admission === 'redundant') {
-          if (evidence.correctRedundantInspection(evidenceBinding)) { inspectionFeedback = true; continue; }
           if (!finalVerdict && request.remainingInspections > 0) { finalVerdict = true; continue; }
           updateCandidate(candidate, 'unreviewed', GENERAL_IMAGE_CRITIC_INSPECTION_COPY.repeated);
           fail(run, GENERAL_IMAGE_CRITIC_INSPECTION_COPY.repeated, 'partial'); return null;
@@ -1327,7 +1346,6 @@ export function createGeneralImageTaskController(
         }
         if (sourceAsset(input.assets) !== evidenceBinding.source || !view.candidates.some(entry => entry.id === candidate.id && entry.pixels === candidate.pixels)) return 'stale';
         if (evidence.retain(evidenceBinding, nextCrops, admission === 'focus') === null) { fail(run, QUALITY_COPY.unavailable, 'partial'); return null; }
-        inspectionFeedback = false;
       } catch (error) {
         if (live(run)) {
           if (pendingMethod) { methods.finish(pendingMethod.invocationId, 'unreviewed'); pendingMethod = null; syncMethods(); }
@@ -2142,8 +2160,14 @@ export function createGeneralImageTaskController(
           regionState = addGeneralImageTaskRegions(regionState, admittedRegions, current?.input);
           set({ regions: regionState.references, regionCapabilities: status?.regionCapabilities ?? [], regionPreviews, activeRequirementIds: [] });
           journal('experiment', outcomeSummary, undefined, undefined, 'region');
+          // Native source/overlay pairs of the first two new regions ride along as host crops, costing no inspection.
+          const closeUps = await Promise.all(rendered.slice(0, 2).flatMap(({ region, pixels }) => generalImageRegionCloseUpRects(region.bounds, regionSource.width, regionSource.height).map(rect => ({ region, pixels, rect }))).slice(0, 2)
+            .flatMap(({ region, pixels, rect }) => [createGeneralImagePreviewCrop(regionSource, regionSource.id, 'source', rect), createGeneralImagePreviewCrop(pixels, region.overlayPreviewId!, 'region', rect)])).catch(() => []);
+          if (!live(runEpoch)) return;
+          const closeUpBinding = requestRevision === view.intentRevision ? plannerEvidenceBinding() : null;
+          if (closeUpBinding && closeUps.length) plannerEvidence.retainHost(closeUpBinding, closeUps);
           setNote(`${outcomeSummary} They are available for inspection or a bounded edit.`, 'result', requestRevision);
-          feedback = (input!.sharePreviews ? outcomeSummary : '') + evictionNote;
+          feedback = (input!.sharePreviews ? outcomeSummary : '') + evictionNote + (closeUpBinding && closeUps.length ? ' Native close-ups of the new region (source and overlay at matching coordinates) are attached.' : '');
           continue;
         } catch (error) {
           if (live(runEpoch) && error instanceof GeneralImageRegionRefusedError) {

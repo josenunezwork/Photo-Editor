@@ -3,7 +3,7 @@ import { GENERAL_IMAGE_TEST_POLICY, generalImageTestTurn } from '@/test/generalI
 import { GENERAL_IMAGE_LIMITS, GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageModelRequest, type GeneralImagePace, type GeneralImageProposal, type GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
 import { GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, type GeneralImageQualityFinding } from '@/lib/automation/generalImage/qualityEvidenceTypes';
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
-import { createGeneralImageTaskController } from './generalImageTaskController';
+import { createGeneralImageTaskController, generalImageRegionCloseUpRects } from './generalImageTaskController';
 import { GENERAL_IMAGE_DEADLINE_RESERVE_COPY, GENERAL_IMAGE_DEADLINE_RESERVE_MS } from './generalImageDeadlineReserve';
 
 const source: GeneralImageAsset = { id: 'source', name: 'Original', role: 'source', ...encodeGeneralImagePixels(2, 1, new Uint8Array([10, 20, 30, 255, 40, 50, 60, 255]))! };
@@ -27,7 +27,7 @@ function setup(script: Script, clock = { at: 0 }) {
       critics.push(request); script.onCritic?.(critics.length); return generalImageTestTurn(request, script.critic(request, critics.length));
     }),
     experiment: vi.fn(), cancel: vi.fn(async () => undefined), ...(script.regions ? { region: vi.fn() } : {}),
-    imageEdit: vi.fn(async () => { edits += 1; script.onEdit?.(edits); return { pixels: encodeGeneralImagePixels(2, 1, new Uint8Array([20 + edits, 20, 30, 255, 40, 50, 60, 255]))!, summary: 'Edited', measurements: {}, chargedMicros: 10, costStatus: 'reported' as const }; }),
+    imageEdit: vi.fn(async () => { edits += 1; script.onEdit?.(edits); return { pixels: encodeGeneralImagePixels(2, 1, new Uint8Array([60 + edits, 20, 30, 255, 40, 50, 60, 255]))!, summary: 'Edited', measurements: {}, chargedMicros: 10, costStatus: 'reported' as const }; }),
   };
   const controller = createGeneralImageTaskController(worker, { capture: vi.fn(), publish: vi.fn() }, { now: () => clock.at });
   if (script.pace) controller.setPace(script.pace);
@@ -144,5 +144,20 @@ describe('delivering the best result near the deadline', () => {
     expect(ids).toHaveLength(GENERAL_IMAGE_LIMITS.maxCandidates);
     expect(ids).toContain('candidate-1'); expect(ids).not.toContain('candidate-2');
     f.controller.dispose();
+  });
+});
+
+describe('front-loaded evidence', () => {
+  it('gives a first critic review with no prior findings native crops of the actual change', async () => {
+    const f = await run({ planner: (_request, index) => index === 1 ? edit : { kind: 'finish', outcome: 'partial', summary: 'Done.', unmet: [] }, critic: request => revise(request, ['major']) });
+    expect(f.critics[0]!.previews.filter(preview => preview.crop).map(preview => [preview.role, preview.crop!.x, preview.crop!.width])).toEqual([['source', 0, 2], ['candidate', 0, 2]]);
+    expect(f.controller.getSnapshot().inspections).toBe(0);
+    f.controller.dispose();
+  });
+  it('tiles a region close-up as one padded native rect, or two halves of at most 512 px', () => {
+    expect(generalImageRegionCloseUpRects({ x: 100, y: 100, width: 200, height: 100 }, 1000, 1000)).toEqual([{ x: 80, y: 90, width: 240, height: 120 }]);
+    const halves = generalImageRegionCloseUpRects({ x: 0, y: 0, width: 1000, height: 300 }, 1200, 400);
+    expect(halves).toHaveLength(2); expect(halves.every(rect => rect.width <= 512 && rect.height <= 512 && rect.x >= 0 && rect.x + rect.width <= 1200 && rect.y + rect.height <= 400)).toBe(true);
+    expect(generalImageRegionCloseUpRects({ x: 0, y: 0, width: 0, height: 4 }, 10, 10)).toEqual([]);
   });
 });
