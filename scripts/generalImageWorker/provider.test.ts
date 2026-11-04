@@ -58,7 +58,9 @@ function outputPng(width: number, height: number, firstPixel: readonly number[],
   const pixels = new Uint8Array(width * height * 4);
   for (let offset = 0; offset < pixels.length; offset += 4) pixels.set([1, 2, 3, 255], offset);
   const x = Math.floor((width - sourceWidth) / 2), y = Math.floor((height - sourceHeight) / 2);
-  pixels.set(firstPixel, (y * width + x) * 4);
+  for (let dy = 0; dy < Math.min(sourceHeight, 32); dy += 1) {
+    for (let dx = 0; dx < Math.min(sourceWidth, 32); dx += 1) pixels.set(firstPixel, ((y + dy) * width + x + dx) * 4);
+  }
   return encodeRgba8Png({ width, height, data: pixels });
 }
 
@@ -599,7 +601,7 @@ describe('general image provider backend', () => {
     const fetcher = vi.fn<typeof fetch>(async () => new Response(JSON.stringify({ data: [{ b64_json: Buffer.from(resultPng).toString('base64') }] }), { status: 200 }));
     const serviceRequest: GeneralImageServiceRequest = { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-1', intentEpoch: 0, prompt: 'Replace the old logo.', source, mask: { ...source, id: 'mask', role: 'mask' }, maxCostMicros: 250_000 };
     const result = await provider(fetcher, true).imageEdit(serviceRequest, signal);
-    expect(result).toMatchObject({ chargedMicros: 250_000, costStatus: 'upper-bound', pixels: { width: 1, height: 1 } });
+    expect(result).toMatchObject({ chargedMicros: 250_000, costStatus: 'upper-bound', pixels: { width: 1, height: 1 }, measurements: { detailRestorationVersion: 1, detailSourceFraction: 0, detailCandidateFraction: 1 } });
     const form = fetcher.mock.calls[0]?.[1]?.body;
     expect(form).toBeInstanceOf(FormData);
     expect(fetcher.mock.calls[0]?.[1]?.redirect).toBe('error');
@@ -680,7 +682,10 @@ describe('general image provider backend', () => {
     expect(Array.from(image.data.slice(lastOffset, lastOffset + 4))).toEqual([99, 88, 77, 66]);
     expect(Array.from(image.data.slice(0, 4))).toEqual([0, 0, 0, 0]);
     expect(Array.from(decodeGeneralImagePixels(edited.pixels)!.slice(0, 4))).toEqual([90, 80, 70, 44]);
-    expect((await provider(vi.fn<typeof fetch>(), true).status(signal)).imageService?.executionRevision).toBe('openai-image-png-v2');
+    expect(edited.measurements.detailRestorationVersion).toBe(1);
+    expect(edited.measurements.detailSourceFraction).toBeGreaterThan(0);
+    expect(edited.measurements.detailCandidateFraction).toBeGreaterThan(0);
+    expect((await provider(vi.fn<typeof fetch>(), true).status(signal)).imageService?.executionRevision).toBe('openai-image-png-v3');
   });
 
   it('admits a portrait on an unscaled documented carrier', async () => {

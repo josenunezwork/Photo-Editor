@@ -8,6 +8,7 @@ import { prepareGeneralImageCohortSelectionModelContract, validateGeneralImageCo
 import type { GeneralImageCohortSelectionBackend } from '@/lib/automation/generalImage/cohortSelectionTypes';
 import { GENERAL_IMAGE_COHORT_SELECTION_SCHEMA } from '@/lib/automation/generalImage/cohortSelectionTypes';
 import { prepareGeneralImageModelContract, validateGeneralImageModelProposal } from './modelContract';
+import { restoreGenerativeDetail } from './generativeDetailRestoration';
 import { ImageServiceFailure, imageFailureForStatus } from './imageServiceFailure';
 /**
  * Node-only model and optional image-edit broker for the General Image worker.
@@ -61,7 +62,7 @@ export interface GeneralImageImageServiceConfiguration {
   readonly model?: string;
 }
 
-export const OPENAI_IMAGE_EXECUTION_REVISION = 'openai-image-png-v2' as const;
+export const OPENAI_IMAGE_EXECUTION_REVISION = 'openai-image-png-v3' as const;
 
 export interface GeneralImageProviderOptions {
   readonly environment: GeneralImageProviderEnvironment;
@@ -474,11 +475,13 @@ export function createGeneralImageProviderBackend(options: GeneralImageProviderO
         : null;
       if (imageBytes === null) throw new ImageServiceFailure('invalid', 'sent', 'The image service did not return a same-dimension PNG result.');
       const decoded = await decodePngPixels(imageBytes);
-      const pixels = encodeGeneralImagePixels(request.source.width, request.source.height, cropAndRestore(decoded.data, sourcePixels, localMask, request.source.width, request.source.height, geometry));
+      // Every carrier re-renders through the model; structurally unedited areas regain source detail.
+      const restored = restoreGenerativeDetail(sourcePixels, cropAndRestore(decoded.data, sourcePixels, localMask, request.source.width, request.source.height, geometry), localMask, request.source.width, request.source.height);
+      const pixels = encodeGeneralImagePixels(request.source.width, request.source.height, restored.pixels);
       if (pixels === null) throw new ImageServiceFailure('invalid', 'sent', 'The image service returned invalid pixel data.');
       return {
         pixels,
-        summary: 'External image-edit candidate received.', measurements: {}, chargedMicros: configuredCap, costStatus: 'upper-bound',
+        summary: 'External image-edit candidate received.', measurements: { ...restored.measurements }, chargedMicros: configuredCap, costStatus: 'upper-bound',
       };
     },
   };
