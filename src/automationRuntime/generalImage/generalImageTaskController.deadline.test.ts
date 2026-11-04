@@ -1,0 +1,53 @@
+import { describe, expect, it, vi } from 'vitest';
+import { GENERAL_IMAGE_TEST_POLICY, generalImageTestTurn } from '@/test/generalImageModelFixture';
+import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageModelRequest, type GeneralImagePace, type GeneralImageProposal, type GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
+import { GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, type GeneralImageQualityFinding } from '@/lib/automation/generalImage/qualityEvidenceTypes';
+import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import { createGeneralImageTaskController } from './generalImageTaskController';
+
+const source: GeneralImageAsset = { id: 'source', name: 'Original', role: 'source', ...encodeGeneralImagePixels(2, 1, new Uint8Array([10, 20, 30, 255, 40, 50, 60, 255]))! };
+const edit: GeneralImageProposal = { kind: 'image-edit', prompt: 'Improve appearance', sourceAssetId: 'source', maskAssetId: null, explanation: 'One image result' };
+const finding = (severity: GeneralImageQualityFinding['severity'], viewIds: readonly string[], x = 0): GeneralImageQualityFinding => ({ requirementId: 'req-1', viewIds, bbox: { x, y: 0, width: 0.5, height: 1 }, category: 'matte-edge', sourceObservation: 'Clean edge.', candidateObservation: 'Soft edge.', origin: 'introduced', disposition: 'defect', severity, confidence: 'high', suggestedIntervention: 'local-compositing' });
+/** A revise verdict whose findings cite the host quality views, so the host retains it as quality evidence. */
+const revise = (request: GeneralImageModelRequest, severities: readonly GeneralImageQualityFinding['severity'][]): GeneralImageProposal => {
+  const views = request.qualityEvidence!.views.filter(view => view.kind === 'individual-full').map(view => view.viewId).slice(0, 2);
+  return { kind: 'critique', verdict: 'revise', summary: 'Edge remains', issues: ['Edge remains'], qualityEvidence: { version: GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, viewSetDigest: request.qualityEvidence!.viewSetDigest, findings: severities.map((severity, index) => finding(severity, views, index * 0.5)) } };
+};
+const UNCERTAIN = 'The edge cannot be judged.';
+const uncertain = (request: GeneralImageModelRequest): GeneralImageProposal => ({ kind: 'critique', verdict: 'uncertain', uncertainReason: 'insufficient-evidence', summary: UNCERTAIN, issues: ['Edge evidence is insufficient.'], qualityEvidence: { version: GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, viewSetDigest: request.qualityEvidence!.viewSetDigest, findings: [] } });
+type Script = Readonly<{ pace?: GeneralImagePace; planner: (request: GeneralImageModelRequest, index: number) => GeneralImageProposal; critic: (request: GeneralImageModelRequest, index: number) => GeneralImageProposal; onEdit?: (index: number) => void; onCritic?: (index: number) => void }>;
+
+async function run(script: Script, clock = { at: 0 }) {
+  const planners: GeneralImageModelRequest[] = [], critics: GeneralImageModelRequest[] = []; let edits = 0;
+  const worker: GeneralImageWorkerPort = {
+    status: vi.fn(async () => ({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready' as const, provider: 'openai', model: 'planner', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: { provider: 'image', model: 'generation', maxCostMicrosPerCall: 10, executionRevision: 'fixed' }, generativeReview: { version: 'general-image-generative-review-v1' as const, executionRevision: 'direct-expert-generative-review-v1' as const, ready: true }, qualityEvidence: { version: GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, ready: true } })),
+    propose: vi.fn<GeneralImageWorkerPort['propose']>(async request => {
+      if (request.role === 'planner') { planners.push(request); return generalImageTestTurn(request, script.planner(request, planners.length)); }
+      critics.push(request); script.onCritic?.(critics.length); return generalImageTestTurn(request, script.critic(request, critics.length));
+    }),
+    experiment: vi.fn(), cancel: vi.fn(async () => undefined),
+    imageEdit: vi.fn(async () => { edits += 1; script.onEdit?.(edits); return { pixels: encodeGeneralImagePixels(2, 1, new Uint8Array([20 + edits, 20, 30, 255, 40, 50, 60, 255]))!, summary: 'Edited', measurements: {}, chargedMicros: 10, costStatus: 'reported' as const }; }),
+  };
+  const controller = createGeneralImageTaskController(worker, { capture: vi.fn(), publish: vi.fn() }, { now: () => clock.at });
+  if (script.pace) controller.setPace(script.pace);
+  await controller.start({ goal: 'Improve appearance', assets: [source], binding: { documentId: 'doc', revision: 1, generation: 1 }, sourceKey: null, sharePreviews: true, maxImageCostMicros: 100, maxModelCostMicros: 10_000_000 });
+  return { worker, controller, planners, critics };
+}
+
+describe('uncertain verdicts in an autonomous task', () => {
+  it('turns the first uncertain verdict into one repair turn and delivers the minor-only result on the second', async () => {
+    const f = await run({ pace: 'until-complete', planner: () => edit, critic: (request, index) => index === 1 ? revise(request, ['minor']) : uncertain(request) });
+    expect(f.planners).toHaveLength(3); expect(f.critics).toHaveLength(3);
+    expect(f.planners[2]!.routing).toEqual({ route: 'repair', reason: 'candidate-revision' });
+    expect(f.planners[2]!.feedback).toContain('Edge evidence is insufficient.');
+    expect(f.controller.getSnapshot()).toMatchObject({ phase: 'partial', selectedCandidateId: 'candidate-1', summary: UNCERTAIN });
+    expect(f.controller.getSnapshot().candidates.map(candidate => candidate.review)).toEqual(['revise', 'unreviewed', 'unreviewed']);
+    f.controller.dispose();
+  });
+  it('keeps the terminal uncertain stop when the pace reviews each candidate', async () => {
+    const f = await run({ pace: 'until-accepted', planner: () => edit, critic: uncertain });
+    expect(f.planners).toHaveLength(1);
+    expect(f.controller.getSnapshot()).toMatchObject({ phase: 'ready', selectedCandidateId: 'candidate-1' });
+    f.controller.dispose();
+  });
+});

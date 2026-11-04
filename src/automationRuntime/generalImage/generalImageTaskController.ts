@@ -373,6 +373,8 @@ export function createGeneralImageTaskController(
   let repairModelCalls = 0;
   // Planner close-ups since the latest critique; null before any critique of this task.
   let plannerCritiqueInspections: number | null = null;
+  // An autonomous task may turn one uncertain verdict into a repair turn; a second uncertain verdict ends it.
+  let uncertainRepairUsed = false;
   // Localization recovery may clear only its own escalation, never a candidate repair.
   let routingReason: GeneralImageRoutingReason | 'localization-no-progress' = 'routine';
   let pairedRoutingFingerprint: string | null = null;
@@ -1473,10 +1475,22 @@ export function createGeneralImageTaskController(
     journal('review', verdict.summary, candidate.id, candidate.measurement);
     if (verdict.verdict === 'uncertain') {
       if (repairCandidateId === candidate.id) selectRepairCandidate(null);
-      updateCandidate(candidate, 'unreviewed', verdict.summary, []);
+      const unreviewed = updateCandidate(candidate, 'unreviewed', verdict.summary, []);
+      if (view.pace === 'until-complete' && pendingDirection === null && pendingMethod === null && !uncertainRepairUsed && hasWorkCapacity() && !generalImageWithinDeadlineReserve(deadline, now())) {
+        uncertainRepairUsed = true; plannerCritiqueInspections = 0;
+        updateAttempt(unreviewed);
+        setBrief(`${verdict.summary} ${verdict.issues.join(' ')}`.trim(), 'result', revision);
+        routingReason = 'candidate-revision';
+        if (native) releaseCandidateComposition(candidate.id);
+        restoreIncumbent();
+        return 'repair';
+      }
       if (pendingMethod) methods.finish(pendingMethod.invocationId, 'unreviewed', { reason: 'critic-uncertain', summary: verdict.summary, reviewBasis });
       pendingMethod = null; syncMethods();
-      running = false; set({ phase: 'ready', summary: verdict.summary, question: null }); recordTask('ready');
+      // An earlier reviewed result outlives the uncertain one: the accepted incumbent, else the best minor-only revise.
+      const minor = currentIncumbent() === null ? generalImageMinorFindingDelivery(view.candidates, view.intentRevision) : null;
+      restoreIncumbent();
+      running = false; set({ phase: minor ? 'partial' : 'ready', ...(minor ? { selectedCandidateId: minor.id, unmet: Object.freeze([...view.unmet, verdict.summary]) } : {}), summary: verdict.summary, question: null }); recordTask(minor ? 'partial' : 'ready');
       return 'ready';
     }
     plannerCritiqueInspections = 0;
@@ -2699,7 +2713,7 @@ export function createGeneralImageTaskController(
       planRequired = nextInput.requireInitialPlan === true && !repairContext;
       retireDiagnostics(); diagnostics.reset(); candidateDiagnostics.reset();
       intermediate.reset(); correctionReview.clear(); intermediateCandidates.clear(); intermediateReviewed.clear();
-      variantReviews.clear(); variantBatch.pins.clear(); variantBatch.state = null; candidateSequence = 0; lastCandidate = null; lastProgram = ''; repairBrief = null; transientNote = null; workingInputs.reset(); continuationReviews.reset(); plannerEvidence.reset(); selectRepairCandidate(null); candidatePrograms.clear(); candidateLedgerShapes.clear(); modelRejectedCandidates.clear(); releaseStagedCompositions(); candidateRegions.clear(); candidateEffectiveMasks.clear(); regionState = releaseGeneralImageTaskRegions(); regionPreviews = []; lastQuestion = ''; planAdmitted = !!repairContext; placeholderRequirement = !repairContext; userDirections = []; criteriaReconciliation.reset(); pendingDirection = null; plannerDeliveredRevision = 0; plannerFeedbackDirections = []; plannerCritiqueInspections = null; status = null; pairedStatus = null;
+      variantReviews.clear(); variantBatch.pins.clear(); variantBatch.state = null; candidateSequence = 0; lastCandidate = null; lastProgram = ''; repairBrief = null; transientNote = null; workingInputs.reset(); continuationReviews.reset(); plannerEvidence.reset(); selectRepairCandidate(null); candidatePrograms.clear(); candidateLedgerShapes.clear(); modelRejectedCandidates.clear(); releaseStagedCompositions(); candidateRegions.clear(); candidateEffectiveMasks.clear(); regionState = releaseGeneralImageTaskRegions(); regionPreviews = []; lastQuestion = ''; planAdmitted = !!repairContext; placeholderRequirement = !repairContext; userDirections = []; criteriaReconciliation.reset(); pendingDirection = null; plannerDeliveredRevision = 0; plannerFeedbackDirections = []; plannerCritiqueInspections = null; uncertainRepairUsed = false; status = null; pairedStatus = null;
       originalReferenceTask = null; originalReferenceSharing = null;
       assignmentAllowance = input.maxImageCostMicros; assignmentReserved = 0; imageServiceBlocked = null; modelAllowance = input.maxModelCostMicros; modelReserved = 0; taskModelReserved = 0; repairModelCalls = 0; routingReason = 'routine'; pairedRoutingFingerprint = null; modelReceiptInvalid = false; taskImageCeilings = 0; taskImageCalls = 0; assignmentTasks = 1; publicationUncertain = false; currentSourceKey = input.sourceKey; transition = null;
       view = { ...createInitialView(), inspectionLimit: GENERAL_IMAGE_ORDINARY_TASK_INSPECTION_LIMIT, methods: methods.views(), pace: view.pace, taskId: makeTaskId(), assignmentId: makeTaskId(), step: 1, source: input.assets.find(asset => asset.role === 'source') ?? null, goal: input.goal, requirements: Object.freeze(repairContext ? repairContext.visualRequirements.map(({ id, text }) => Object.freeze({ id, text, status: 'open' as const, step: null, basis: null, proof: { kind: 'visual' as const } })) : [defaultRequirement(input.goal)]), imageCostMicros: 0, modelAllowanceMicros: modelAllowance }; emit();
@@ -2895,7 +2909,7 @@ export function createGeneralImageTaskController(
         assignmentTasks += 1; input = Object.freeze({ ...input, originalReferenceSharing: undefined, assets: Object.freeze(input.assets.map(asset => asset.role === 'source' ? detachAsset(capture.asset) : asset)), binding: capture.binding, sourceKey: capture.sourceKey, maxImageCostMicros: remainder, maxModelCostMicros: modelRemainder });
         currentSourceKey = capture.sourceKey;
         if (direction !== null && direction.trim().length > 0) userDirections = Object.freeze([...userDirections, direction.trim()].slice(-GENERAL_IMAGE_LIMITS.maxHistory));
-        variantReviews.clear(); variantBatch.pins.clear(); variantBatch.state = null; candidateSequence = 0; lastCandidate = null; repairBrief = null; transientNote = null; workingInputs.reset(); continuationReviews.reset(); plannerEvidence.reset(); selectRepairCandidate(null); candidatePrograms.clear(); candidateLedgerShapes.clear(); modelRejectedCandidates.clear(); releaseStagedCompositions(); candidateRegions.clear(); candidateEffectiveMasks.clear(); regionState = releaseGeneralImageTaskRegions(); regionPreviews = []; lastQuestion = ''; planAdmitted = view.requirements.some(requirement => requirement.proof !== undefined); planRequired = false; pendingDirection = null; plannerDeliveredRevision = 0; plannerFeedbackDirections = []; routingReason = 'routine'; taskModelReserved = 0; repairModelCalls = 0; plannerCritiqueInspections = null; taskImageCeilings = 0; taskImageCalls = 0; status = null; deadline = now() + GENERAL_IMAGE_LIMITS.taskTimeoutMs;
+        variantReviews.clear(); variantBatch.pins.clear(); variantBatch.state = null; candidateSequence = 0; lastCandidate = null; repairBrief = null; transientNote = null; workingInputs.reset(); continuationReviews.reset(); plannerEvidence.reset(); selectRepairCandidate(null); candidatePrograms.clear(); candidateLedgerShapes.clear(); modelRejectedCandidates.clear(); releaseStagedCompositions(); candidateRegions.clear(); candidateEffectiveMasks.clear(); regionState = releaseGeneralImageTaskRegions(); regionPreviews = []; lastQuestion = ''; planAdmitted = view.requirements.some(requirement => requirement.proof !== undefined); planRequired = false; pendingDirection = null; plannerDeliveredRevision = 0; plannerFeedbackDirections = []; routingReason = 'routine'; taskModelReserved = 0; repairModelCalls = 0; plannerCritiqueInspections = null; uncertainRepairUsed = false; taskImageCeilings = 0; taskImageCalls = 0; status = null; deadline = now() + GENERAL_IMAGE_LIMITS.taskTimeoutMs;
         const reopen = Object.freeze(view.requirements.map(requirement => (requirement.proof !== undefined && requirement.proof.kind !== 'visual') || requirement.status === 'declined' || (continuityChanged && ['met', 'kept'].includes(requirement.status)) ? Object.freeze({ ...requirement, status: 'open' as const, step: null, basis: null }) : requirement));
         candidateDiagnostics.reset();
         transition = null;
