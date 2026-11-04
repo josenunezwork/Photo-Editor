@@ -155,7 +155,7 @@ the cost field has a separate description identifying the total allowance and pe
 
 - **Hold at Next Step** lets the current operation settle, then holds before the next planner
   request, candidate model review, or image-service reservation. **Cancel Hold** withdraws a
-  pending hold. **Resume** continues the same task. The ten-minute task limit keeps running
+  pending hold. **Resume** continues the same task. The twenty-minute task limit keeps running
   while held; holding never renews time, requests or spending.
 - **First accepted candidate** ends the run at the first current model acceptance.
   **All requirements** keeps working on remaining requirements inside the same task and
@@ -202,7 +202,7 @@ input assets. One source-sized intermediate is reserved within the eight-asset, 
 execution limit. Later local methods can use that previous candidate at full resolution, including
 an image-service result, while preservation checks still compare against the original source.
 An assignment admits at most eight tasks, each with at most eight experiments, 24 text-model calls,
-six retained candidates, four inspection requests with up to two close-ups each, a 30-second experiment deadline, and a 10-minute overall deadline.
+six retained candidates, four inspection requests with up to two close-ups each, a 30-second experiment deadline, and a 20-minute overall deadline.
 The assignment therefore permits at most 192 text-model requests, subject to its
 separate model allowance. Each request reserves its disclosed route ceiling; a validated
 completed receipt can reduce that reservation to its conservative token-preflight bound.
