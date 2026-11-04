@@ -75,7 +75,9 @@ describe('GeneralImageActionBar', () => {
     const onResume = vi.fn();
     const onKeep = vi.fn();
     render(<GeneralImageActionBar {...props({ direction: 'Make it warmer', onResume, onKeep, selected: candidate, view: view('held', { holdPoint: 'before-critic', candidates: [candidate], selectedCandidateId: candidate.id }) })} />);
-    fireEvent.click(screen.getByRole('button', { name: COPY.resumeWithDirection }));
+    const resume = screen.getByRole('button', { name: COPY.resumeWithDirection });
+    expect((resume as HTMLButtonElement).type).toBe('button');
+    fireEvent.click(resume);
     expect(onResume).toHaveBeenCalledWith('Make it warmer');
     fireEvent.click(screen.getByRole('button', { name: COPY.keepAfterReview }));
     expect(onKeep).toHaveBeenCalledWith('human');
@@ -112,6 +114,26 @@ describe('GeneralImageActionBar', () => {
     fireEvent.submit(screen.getByLabelText(ACTION_COPY.direction).closest('form')!);
     expect(onResume).toHaveBeenCalledWith('Warm it');
     expect(onSendDirection).not.toHaveBeenCalled();
+  });
+
+  it('keeps normal direction actions owned by the form submit path', () => {
+    const onSendDirection = vi.fn();
+    render(<GeneralImageActionBar {...props({ direction: 'Warm it', onSendDirection })} />);
+    const send = screen.getByRole('button', { name: COPY.sendDirection });
+    expect((send as HTMLButtonElement).type).toBe('submit');
+    fireEvent.click(send);
+    expect(onSendDirection).toHaveBeenCalledOnce();
+  });
+
+  it('renders one Stop beside the answer field while answering', () => {
+    const onStop = vi.fn();
+    render(<GeneralImageActionBar {...props({ onStop, view: view('needs-input') })} />);
+    const stops = screen.getAllByRole('button', { name: COPY.stop });
+    expect(stops).toHaveLength(1);
+    expect(stops[0]!.closest('form')).toBe(screen.getByLabelText(COPY.answer).closest('form'));
+    expect(stops[0]!.className).toContain('shrink-0');
+    fireEvent.click(stops[0]!);
+    expect(onStop).toHaveBeenCalledOnce();
   });
 
   it('keeps model acceptance current to the intent revision and fences actions during settlement', () => {

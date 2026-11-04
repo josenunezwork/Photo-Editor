@@ -66,7 +66,6 @@ const MAX_ASSETS = 7;
 const DEFAULT_MODEL_ALLOWANCE_MICROS = 5_000_000;
 const ACTIVE = new Set<GeneralImageTaskView['phase']>(['planning', 'experimenting', 'reviewing', 'publishing']);
 const CORRECTABLE = new Set<GeneralImageTaskView['phase']>(['ready', 'partial', 'unsupported', 'needs-input']);
-const LOCKED = new Set<GeneralImageTaskView['phase']>(['planning', 'experimenting', 'reviewing', 'needs-input', 'ready', 'partial', 'unsupported', 'held', 'publishing', 'published', 'stopped', 'expired', 'failed']);
 function selectedCandidate(view: GeneralImageTaskView | null): GeneralImageCandidate | null { return view?.selectedCandidateId ? view.candidates.find(candidate => candidate.id === view.selectedCandidateId) ?? null : null; }
 
 /** The captured selection and an imported mask independently narrow one task edit area. */
@@ -167,7 +166,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
   const review = selected && state.view ? reviewCopy(selected, state.view, sharePreviews) : null;
   const stageSource = state.view?.taskId ? state.view.source : source;
   const stage = selected && state.view?.source ? 'candidate' : stageSource ? 'source' : 'empty';
-  const locked = state.view !== null && state.view.taskId !== null && LOCKED.has(state.view.phase);
+  const locked = state.view !== null && state.view.taskId !== null && state.view.phase !== 'idle';
   const liveTaskId = state.view?.taskId ?? null;
   const liveDeadlineAt = state.view?.deadlineAt ?? null;
   const livePhase = state.view?.phase ?? 'idle';
@@ -760,16 +759,19 @@ function candidateCompositionLabel(candidate: GeneralImageCandidate): string {
 function candidateNumber(id: string): string { return id.match(/(\d+)$/)?.[1] ?? id; }
 
 function candidateLabel(candidate: GeneralImageCandidate, view: GeneralImageTaskView, selected: GeneralImageCandidate | null): string {
-  const current = candidate.hardChecks === 'passed' && candidate.review === 'accepted'
-    && candidate.reviewRevision === view.intentRevision && view.pendingDirection === null;
+  const current = isCurrentGeneralImageReview(candidate, view);
   if (current && candidate.id === view.incumbentCandidateId) return LEDGER_COPY.workingResult;
   if (current && candidate.id === selected?.id) return LEDGER_COPY.selectedAlternate;
   return candidate.review === 'accepted' && !current ? COPY.reviewNeedsUpdate : generalImageReviewGlyphLabel(candidate.review);
 }
 
+/** Model acceptance counts as current only for the present intent with no undelivered direction. */
+function isCurrentAccepted(candidate: GeneralImageCandidate, view: GeneralImageTaskView): boolean {
+  return candidate.review === 'accepted' && candidate.reviewRevision === view.intentRevision && view.pendingDirection === null;
+}
+
 function Outcome({ view, selected, review }: Readonly<{ view: GeneralImageTaskView; selected: GeneralImageCandidate | null; review: string | null }>) {
-  const current = selected?.review === 'accepted' && selected.reviewRevision === view.intentRevision && view.pendingDirection === null
-    ? selected.metRequirementIds.length : 0;
+  const current = selected && isCurrentAccepted(selected, view) ? selected.metRequirementIds.length : 0;
   const kept = view.steps.length;
   const open = view.requirements.filter(requirement => requirement.status === 'open' || requirement.status === 'declined').length;
   const parts = [review, current ? COPY.currentRequirements(current) : null, kept ? COPY.historicalKeeps(kept) : null, open ? COPY.openRequirements(open) : null].filter(Boolean);
@@ -793,7 +795,7 @@ function semanticUpdate(view: GeneralImageTaskView | null, error: string | null)
   if (!view) return '';
   const status = view.phase === 'held' ? COPY.held : GENERAL_IMAGE_STATUS_COPY[view.phase];
   const selected = selectedCandidate(view);
-  const selectedOutcome = selected?.review === 'accepted' && selected.reviewRevision === view.intentRevision && view.pendingDirection === null
+  const selectedOutcome = selected && isCurrentAccepted(selected, view)
     ? COPY.currentRequirements(selected.metRequirementIds.length) : null;
   const details = [view.notice?.text, view.error, view.pendingDirection ? COPY.directionQueuedNotice : null, view.question?.text, selectedOutcome];
   return [status, ...details].filter(Boolean).join(' ');
