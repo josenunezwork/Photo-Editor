@@ -344,7 +344,11 @@ describe('general image provider backend', () => {
     await provider(fetcher).propose({ ...request, routing: { route: 'repair', reason: 'method-development' }, remainingMethodCreations: 0 }, signal);
     expect(metadata(fetcher).remainingMethodCreations).toBe(0);
     expect(JSON.stringify(outbound(fetcher).text.format.schema)).not.toContain('method-create');
-    expect(outbound(fetcher).instructions).toContain('When it is zero do not create another version');
+    // A one-off task with no creation left, no catalog and no method obligation gets no method-authoring text.
+    expect(outbound(fetcher).instructions).not.toContain('When it is zero do not create another version');
+    const obligated = vi.fn<typeof fetch>(async (_url, init) => new Response(JSON.stringify({ model: JSON.parse(String(init?.body)).model, status: 'completed', output_text: JSON.stringify({ proposal: { kind: 'finish', outcome: 'partial', summary: 'Done.', unmet: [] } }) })));
+    await provider(obligated).propose({ ...request, routing: { route: 'repair', reason: 'method-development' }, remainingMethodCreations: 0, requirements: [...request.requirements, { id: 'proof-1', text: 'Reuse a method.', proof: { kind: 'method-reused', visualRequirementIds: ['req-1'] } }] }, signal);
+    expect(outbound(obligated).instructions).toContain('When it is zero do not create another version');
   });
 
   it('does not send region capacity to the critic', async () => {
@@ -414,16 +418,15 @@ describe('general image provider backend', () => {
     const segment = region?.properties?.operation?.anyOf?.[0];
     const geometric = segment?.properties?.prompt?.anyOf?.[0];
     expect(geometric?.$ref).toBe('#/$defs/geometricRegionPrompt');
-    const allocations = schema.$defs?.geometricRegionPrompt?.anyOf ?? [];
+    const prompt = schema.$defs?.geometricRegionPrompt;
     expect(SAM2_MAX_PROMPTS).toBe(SAM31_MAX_PROMPTS);
-    expect(allocations).toHaveLength(SAM2_MAX_PROMPTS + 1);
-    expect((JSON.stringify(schema).match(/"foreground":/g) ?? [])).toHaveLength(SAM2_MAX_PROMPTS + 1);
+    expect(prompt?.anyOf).toBeUndefined();
+    expect(prompt?.properties?.foreground?.maxItems).toBe(SAM2_MAX_PROMPTS);
+    expect(prompt?.properties?.background?.maxItems).toBe(SAM2_MAX_PROMPTS);
+    expect(JSON.stringify(prompt)).toContain(`combined at most ${SAM2_MAX_PROMPTS}`);
+    expect((JSON.stringify(schema).match(/"foreground":/g) ?? [])).toHaveLength(1);
     expect(region?.properties?.operation?.anyOf?.[1]?.properties?.prompt?.$ref).toBe('#/$defs/geometricRegionPrompt');
     expect(JSON.stringify(schema)).toContain('"$ref":"#/$defs/geometricRegionPrompt"');
-    for (const [foregroundMax, choice] of allocations.entries()) {
-      expect(choice.properties?.foreground?.maxItems).toBe(foregroundMax);
-      expect(choice.properties?.background?.maxItems).toBe(SAM2_MAX_PROMPTS - foregroundMax);
-    }
     expect(outbound(fetcher).instructions).toContain('foreground and background together may contain at most 16 points');
     const textPrompt = segment?.properties?.prompt?.anyOf?.[1];
     expect(textPrompt?.properties?.exemplarBox).toEqual({ type: 'null' });
