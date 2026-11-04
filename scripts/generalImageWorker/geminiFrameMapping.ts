@@ -74,28 +74,33 @@ export function prepareGeminiFullFrameMask(mask: Uint8Array, mapping: GeminiFram
   }
   return guide;
 }
-/** Inverse mapping never expands native permission or replaces original alpha, including hidden RGB at alpha zero. */
+/** Resamples the whole carrier to source geometry, including areas outside permission; the caller zeroes it after use. */
+export function mapGeminiFullFrame(candidate: Uint8Array, mapping: GeminiFrameMapping): Uint8Array {
+  admitted(mapping);
+  return resample(candidate, mapping.carrierWidth, mapping.carrierHeight, mapping.sourceWidth, mapping.sourceHeight);
+}
+/** The masked copy never expands native permission or replaces original alpha, including hidden RGB at alpha zero. */
+export function pasteGeminiFullFrame(mapped: Uint8Array, source: Uint8Array, mask: Uint8Array | null): Uint8Array {
+  if (mapped.length !== source.length || mask !== null && mask.length !== source.length) throw new Error('Gemini full-frame restoration dimensions are invalid.');
+  const output = new Uint8Array(source);
+  for (let offset = 0; offset < output.length; offset += 4) {
+    if (source[offset + 3] === 0 || mask !== null && mask[offset + 3] === 0) continue;
+    output[offset] = mapped[offset]!; output[offset + 1] = mapped[offset + 1]!; output[offset + 2] = mapped[offset + 2]!;
+  }
+  return output;
+}
 export function restoreGeminiFullFrame(candidate: Uint8Array, source: Uint8Array, mask: Uint8Array | null, mapping: GeminiFrameMapping): Uint8Array {
   admitted(mapping);
   if (source.length !== mapping.sourceWidth * mapping.sourceHeight * 4 || mask !== null && mask.length !== source.length) throw new Error('Gemini full-frame restoration dimensions are invalid.');
-  const mapped = resample(candidate, mapping.carrierWidth, mapping.carrierHeight, mapping.sourceWidth, mapping.sourceHeight);
-  const output = new Uint8Array(source);
-  try {
-    for (let offset = 0; offset < output.length; offset += 4) {
-      if (source[offset + 3] === 0 || mask !== null && mask[offset + 3] === 0) continue;
-      output[offset] = mapped[offset]!; output[offset + 1] = mapped[offset + 1]!; output[offset + 2] = mapped[offset + 2]!;
-    }
-    return output;
-  } finally { mapped.fill(0); }
+  const mapped = mapGeminiFullFrame(candidate, mapping);
+  try { return pasteGeminiFullFrame(mapped, source, mask); }
+  finally { mapped.fill(0); }
 }
 export function geminiFrameMappingMeasurements(mapping: GeminiFrameMapping): Readonly<Record<string, number>> {
   admitted(mapping);
-  return {
-    frameMappingVersion: 1, sourceToCarrierScaleX: mapping.scaleX, sourceToCarrierScaleY: mapping.scaleY,
-    sourceToCarrierOffsetX: mapping.offsetX, sourceToCarrierOffsetY: mapping.offsetY,
-    carrierToSourceScaleX: 1 / mapping.scaleX, carrierToSourceScaleY: 1 / mapping.scaleY,
-    carrierToSourceOffsetX: -mapping.offsetX / mapping.scaleX, carrierToSourceOffsetY: -mapping.offsetY / mapping.scaleY,
+  // Offsets are (scale - 1) / 2 and the carrier-to-source transform is its exact inverse, so only the scales are reported;
+  // the measurement record stays within the 32-key limit that best-of ranking also appends to.
+  return { frameMappingVersion: 1, sourceToCarrierScaleX: mapping.scaleX, sourceToCarrierScaleY: mapping.scaleY,
     carrierSourceX: 0, carrierSourceY: 0, carrierSourceAreaFraction: 1,
-    transportResampled: Number(mapping.sourceWidth !== mapping.carrierWidth || mapping.sourceHeight !== mapping.carrierHeight),
-  };
+    transportResampled: Number(mapping.sourceWidth !== mapping.carrierWidth || mapping.sourceHeight !== mapping.carrierHeight) };
 }

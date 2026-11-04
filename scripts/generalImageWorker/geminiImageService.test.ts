@@ -7,7 +7,10 @@ import { hasExpectedGeminiJpegGeometry } from './geminiJpegDecode';
 import { decodePngPixels } from '@/lib/image/pngDecoder';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageServiceRequest } from '@/lib/automation/generalImage/types';
-import { createGeminiImageService, GEMINI_IMAGE_MIN_RESERVATION_MICROS } from './geminiImageService';
+import { createExperimentalGeminiFullFrameImageService, createGeminiImageService, GEMINI_IMAGE_MIN_RESERVATION_MICROS } from './geminiImageService';
+import { createGeminiFrameMapping, mapGeminiFullFrame, pasteGeminiFullFrame, prepareGeminiFullFrame } from './geminiFrameMapping';
+import { restoreGenerativeDetail } from './generativeDetailRestoration';
+import { guardGenerativeDetail } from './localDetailGuard';
 
 const model = 'gemini-nano-banana-2.1';
 const cap = GEMINI_IMAGE_MIN_RESERVATION_MICROS;
@@ -25,6 +28,8 @@ const changed = new Uint8Array(canvasWidth * canvasHeight * 4);
 changed.fill(200);
 const image = jpeg.encode({ width: canvasWidth, height: canvasHeight, data: changed }, 100).data.toString('base64');
 
+// Tiny or protected-only masks leave no calibration ring (2); full-frame permission has no outside at all (1).
+const driftSkipped = (code: number) => ({ driftDeltaEOutsideBefore: 0, driftDeltaEOutsideAfter: 0, driftCalibrationPixels: 0, driftSkipCode: code });
 function service(fetcher: typeof fetch) { return createGeminiImageService({ apiKey: 'local-test-key', maxCostMicrosPerCall: cap, fetcher }); }
 
 describe('Gemini image service', () => {
@@ -46,7 +51,7 @@ describe('Gemini image service', () => {
     expect(fetcher).toHaveBeenCalledTimes(2);
     expect(decodeGeneralImagePixels(result.pixels)).toEqual(Uint8Array.from([10, 20, 30, 42, 200, 200, 200, 255, 0, 0, 0, 0, 200, 200, 200, 4]));
     expect(result).toMatchObject({ chargedMicros: cap, costStatus: 'upper-bound' });
-    expect(result.measurements).toEqual({ sourceWidth: 2, sourceHeight: 2, carrierWidth: 1024, carrierHeight: 1024, carrierSourceX: 511, carrierSourceY: 511, carrierSourceAreaFraction: 4 / (1024 * 1024), providerOutputWidth: 1024, providerOutputHeight: 1024, transportResampled: 0, detailRestorationVersion: 1, detailSourceFraction: 0, detailCandidateFraction: 1 });
+    expect(result.measurements).toEqual({ sourceWidth: 2, sourceHeight: 2, carrierWidth: 1024, carrierHeight: 1024, carrierSourceX: 511, carrierSourceY: 511, carrierSourceAreaFraction: 4 / (1024 * 1024), providerOutputWidth: 1024, providerOutputHeight: 1024, transportResampled: 0, ...driftSkipped(2), detailRestorationVersion: 1, detailSourceFraction: 0, detailCandidateFraction: 1 });
     expect(parseGeneralImageServiceResult(JSON.parse(JSON.stringify(result)))).toEqual(result);
     expect(headers).toEqual({ 'x-goog-api-key': 'local-test-key', 'Content-Type': 'application/json' });
     expect(body).toMatchObject({ model, store: false, tools: [], generation_config: { max_output_tokens: 4096, tool_choice: 'none' }, response_format: { type: 'image', mime_type: 'image/jpeg', aspect_ratio: '1:1', image_size: '1K' } });
@@ -69,7 +74,7 @@ describe('Gemini image service', () => {
     });
     const result = await service(fetcher).imageEdit({ ...request, source: { ...source, ...sourcePixels }, mask: null }, signal());
     expect(ratio).toBe('3:2');
-    expect(result.measurements).toEqual({ sourceWidth: 3, sourceHeight: 2, carrierWidth: 1264, carrierHeight: 848, carrierSourceX: 630, carrierSourceY: 423, carrierSourceAreaFraction: 6 / (1264 * 848), providerOutputWidth: 1264, providerOutputHeight: 848, transportResampled: 0, detailRestorationVersion: 1, detailSourceFraction: 0, detailCandidateFraction: 1 });
+    expect(result.measurements).toEqual({ sourceWidth: 3, sourceHeight: 2, carrierWidth: 1264, carrierHeight: 848, carrierSourceX: 630, carrierSourceY: 423, carrierSourceAreaFraction: 6 / (1264 * 848), providerOutputWidth: 1264, providerOutputHeight: 848, transportResampled: 0, ...driftSkipped(1), detailRestorationVersion: 1, detailSourceFraction: 0, detailCandidateFraction: 1 });
     expect(Array.from(decodeGeneralImagePixels(result.pixels)!)).toEqual(Array.from({ length: 24 }, (_, index) => index % 4 === 3 ? 99 : 180));
   });
   it('fails closed on unknown newer models or inadequate cost reservation', async () => {
@@ -166,7 +171,7 @@ it('uses the isolated 2K identity, centered carrier and exact protected source c
   const expected = Uint8Array.from(rgba); expected.set([180, 180, 180, 33], 4);
   expect(Buffer.from(actual).equals(Buffer.from(expected))).toBe(true);
   expect(result.chargedMicros).toBe(cap);
-  expect(result.measurements).toEqual({ sourceWidth: width, sourceHeight: height, carrierWidth: 2528, carrierHeight: 1696, carrierSourceX: 64, carrierSourceY: 48, carrierSourceAreaFraction: width * height / (2528 * 1696), providerOutputWidth: 2528, providerOutputHeight: 1696, transportResampled: 0, detailRestorationVersion: 1, detailSourceFraction: 0, detailCandidateFraction: 1 });
+  expect(result.measurements).toEqual({ sourceWidth: width, sourceHeight: height, carrierWidth: 2528, carrierHeight: 1696, carrierSourceX: 64, carrierSourceY: 48, carrierSourceAreaFraction: width * height / (2528 * 1696), providerOutputWidth: 2528, providerOutputHeight: 1696, transportResampled: 0, ...driftSkipped(2), detailRestorationVersion: 1, detailSourceFraction: 0, detailCandidateFraction: 1 });
   expect(parseGeneralImageServiceResult(JSON.parse(JSON.stringify(result)))).toEqual(result);
 }, 20000);
 
@@ -175,7 +180,7 @@ it('reports exact-fit geometry with unit source-rectangle fraction', async () =>
   const fetcher = vi.fn<typeof fetch>(async (_url, init) => init?.method === 'POST' ? output(image) : catalog());
   const exactSource = { ...source, ...encodeGeneralImagePixels(canvasWidth, canvasHeight, changed)! };
   const result = await service(fetcher).imageEdit({ ...request, source: exactSource, mask: null }, signal());
-  expect(result.measurements).toEqual({ sourceWidth: 1024, sourceHeight: 1024, carrierWidth: 1024, carrierHeight: 1024, carrierSourceX: 0, carrierSourceY: 0, carrierSourceAreaFraction: 1, providerOutputWidth: 1024, providerOutputHeight: 1024, transportResampled: 0, detailRestorationVersion: 1, detailSourceFraction: 1, detailCandidateFraction: 0 });
+  expect(result.measurements).toEqual({ sourceWidth: 1024, sourceHeight: 1024, carrierWidth: 1024, carrierHeight: 1024, carrierSourceX: 0, carrierSourceY: 0, carrierSourceAreaFraction: 1, providerOutputWidth: 1024, providerOutputHeight: 1024, transportResampled: 0, ...driftSkipped(1), detailRestorationVersion: 1, detailSourceFraction: 1, detailCandidateFraction: 0 });
   expect(parseGeneralImageServiceResult(JSON.parse(JSON.stringify(result)))).toEqual(result);
 });
 
@@ -244,7 +249,7 @@ it.each([
   expect([result.pixels.width, result.pixels.height]).toEqual([width, height]);
   const expected = Uint8Array.from(rgba); expected.set([180, 180, 180, 99], 4);
   expect(Buffer.from(decodeGeneralImagePixels(result.pixels)!).equals(Buffer.from(expected))).toBe(true);
-  expect(result.measurements).toEqual({ sourceWidth: width, sourceHeight: height, carrierWidth, carrierHeight, carrierSourceX: x, carrierSourceY: y, carrierSourceAreaFraction: width * height / (carrierWidth * carrierHeight), providerOutputWidth: carrierWidth, providerOutputHeight: carrierHeight, transportResampled: 0, detailRestorationVersion: 1, detailSourceFraction: 0, detailCandidateFraction: 1 });
+  expect(result.measurements).toEqual({ sourceWidth: width, sourceHeight: height, carrierWidth, carrierHeight, carrierSourceX: x, carrierSourceY: y, carrierSourceAreaFraction: width * height / (carrierWidth * carrierHeight), providerOutputWidth: carrierWidth, providerOutputHeight: carrierHeight, transportResampled: 0, ...driftSkipped(2), detailRestorationVersion: 1, detailSourceFraction: 0, detailCandidateFraction: 1 });
   expect(result).toMatchObject({ chargedMicros: cap, costStatus: 'upper-bound' });
   expect(parseGeneralImageServiceResult(JSON.parse(JSON.stringify(result)))).toEqual(result);
   const wrong = jpeg.encode({ width: otherWidth, height: otherHeight, data: new Uint8Array(otherWidth * otherHeight * 4) }, 80).data;
@@ -297,5 +302,62 @@ describe('closed Gemini response diagnostics', () => {
       expect(rejected).not.toHaveProperty('diagnostic');
       expect(rejected).not.toHaveProperty('kind');
     }
+  });
+});
+
+describe('Gemini drift correction on the paste-back', () => {
+  const size = 240, inside = (x: number, y: number) => x >= 80 && x < 160 && y >= 80 && y < 160;
+  const toLinear = (value: number) => value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+  const toByte = (value: number) => { const v = Math.max(0, Math.min(1, value)); return Math.round(255 * (v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055)); };
+  // Mild drift stays below detail restoration's tone threshold; strong drift survives it as a false tone shift.
+  const mild = [1.07, 0.96, 1.03], strong = [1.25, 0.88, 1.12];
+  const drift = (bytes: Uint8Array, gains: readonly number[]) => bytes.map((value, index) => index % 4 === 3 ? 255 : toByte(gains[index % 4]! * toLinear(value / 255)));
+  const rgba = new Uint8Array(size * size * 4), maskBytes = new Uint8Array(rgba.length);
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    rgba.set([60 + Math.round(40 * Math.sin(x / 9) + y / 4), 90 + Math.round(30 * Math.cos(y / 11)), 120 + Math.round(x / 3), 255], (y * size + x) * 4);
+    if (inside(x, y)) maskBytes[(y * size + x) * 4 + 3] = 255;
+  }
+  const driftSource = { ...source, ...encodeGeneralImagePixels(size, size, rgba)! }, driftMask = { ...mask, ...encodeGeneralImagePixels(size, size, maskBytes)! };
+  function insideError(result: Uint8Array): number {
+    let total = 0, count = 0;
+    for (let y = 80; y < 160; y++) for (let x = 80; x < 160; x++) for (let channel = 0; channel < 3; channel++) { const offset = (y * size + x) * 4 + channel; total += Math.abs(result[offset]! - rgba[offset]!); count++; }
+    return total / count;
+  }
+  async function edit(carrier: 'padded' | 'full-frame', gains: readonly number[], driftCorrection?: 'measure' | 'apply') {
+    let frame: Uint8Array;
+    if (carrier === 'padded') { frame = new Uint8Array(canvasWidth * canvasHeight * 4); for (let row = 0; row < size; row++) frame.set(rgba.subarray(row * size * 4, (row + 1) * size * 4), ((row + 392) * canvasWidth + 392) * 4); }
+    else frame = prepareGeminiFullFrame(rgba, createGeminiFrameMapping(size, size, canvasWidth, canvasHeight)!);
+    const reply = jpeg.encode({ width: canvasWidth, height: canvasHeight, data: drift(frame, gains) }, 100).data;
+    const options = { apiKey: 'local-test-key', maxCostMicrosPerCall: cap, driftCorrection, fetcher: vi.fn<typeof fetch>(async (_url, init) => init?.method === 'POST' ? output(reply.toString('base64')) : catalog()) };
+    const adapter = carrier === 'padded' ? createGeminiImageService(options) : createExperimentalGeminiFullFrameImageService(options);
+    const identity = carrier === 'padded' ? undefined : await adapter.status(signal());
+    const result = await adapter.imageEdit({ ...request, source: driftSource, mask: driftMask, imageService: identity }, signal());
+    // The pre-drift pipeline: masked paste of the decoded carrier, detail restoration, detail guard.
+    const decoded = await jpegDecode.decodeGeminiJpeg(reply, canvasWidth, canvasHeight, signal(), '1K');
+    const mapped = carrier === 'padded' ? Uint8Array.from({ length: size * size * 4 }, (_, index) => decoded[((Math.floor(index / 4 / size) + 392) * canvasWidth + Math.floor(index / 4) % size + 392) * 4 + index % 4]!) : mapGeminiFullFrame(decoded, createGeminiFrameMapping(size, size, canvasWidth, canvasHeight)!);
+    const unmodified = guardGenerativeDetail(rgba, restoreGenerativeDetail(rgba, pasteGeminiFullFrame(mapped, rgba, maskBytes), maskBytes, size, size).pixels, size, size).pixels;
+    return { result, pixels: decodeGeneralImagePixels(result.pixels)!, unmodified };
+  }
+  it.each(['padded', 'full-frame'] as const)('measures drift on the %s carrier by default without changing the paste-back, within the measurement budget', async (carrier) => {
+    const { result, pixels, unmodified } = await edit(carrier, mild);
+    expect(result.measurements).toMatchObject({ driftSkipCode: 4 });
+    expect(result.measurements.driftDeltaEOutsideBefore).toBeGreaterThan(1.5);
+    expect(result.measurements.driftDeltaEOutsideAfter).toBeLessThan(result.measurements.driftDeltaEOutsideBefore! - 0.5);
+    expect(result.measurements.driftCalibrationPixels).toBeGreaterThanOrEqual(5000);
+    expect(Buffer.from(pixels).equals(Buffer.from(unmodified))).toBe(true);
+    // Best-of ranking appends four keys only while the record stays within 32.
+    expect(Object.keys(result.measurements).length).toBeLessThanOrEqual(28);
+    expect(parseGeneralImageServiceResult(JSON.parse(JSON.stringify(result)))).toEqual(result);
+  }, 20000);
+  it.each(['padded', 'full-frame'] as const)('removes a calibrated global drift inside the mask on the %s carrier in apply mode', async (carrier) => {
+    const { result, pixels, unmodified } = await edit(carrier, strong, 'apply');
+    expect(result.measurements).toMatchObject({ driftSkipCode: 0 });
+    expect(insideError(unmodified)).toBeGreaterThan(5);
+    expect(insideError(pixels)).toBeLessThan(1);
+    for (let index = 0; index < rgba.length; index += 4) if (!inside((index >> 2) % size, Math.floor((index >> 2) / size))) expect(pixels[index]! - rgba[index]! || pixels[index + 1]! - rgba[index + 1]! || pixels[index + 2]! - rgba[index + 2]!).toBe(0);
+    expect(Object.keys(result.measurements).length).toBeLessThanOrEqual(28);
+  }, 20000);
+  it('refuses an unknown drift correction mode', () => {
+    expect(() => createGeminiImageService({ apiKey: 'local-test-key', maxCostMicrosPerCall: cap, driftCorrection: 'always' as 'apply' })).toThrow('drift correction mode');
   });
 });

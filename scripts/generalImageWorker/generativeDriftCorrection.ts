@@ -1,0 +1,157 @@
+/** Generative carriers re-render the whole frame; colour drift measured where nothing was asked to change is removed under the edit. */
+// measuredOnly: the fit passed but the caller asked for measurements alone. Offline replay of wave 12-15 Gemini carriers
+// found the drift under the mask differs from the drift around it, so applying the outside fit raised interior error.
+export const DRIFT_SKIP_CODE = Object.freeze({ applied: 0, noMask: 1, tooFewPixels: 2, noGain: 3, measuredOnly: 4 });
+export interface GenerativeDriftCorrection {
+  readonly pixels: Uint8Array;
+  readonly measurements: Readonly<{ driftDeltaEOutsideBefore: number; driftDeltaEOutsideAfter: number; driftCalibrationPixels: number; driftSkipCode: number }>;
+}
+
+// Calibration lives in a ring just outside the mask; structural change there (misregistration, edits that leaked) is not drift.
+const RING = 96, MIN_CALIBRATION_PIXELS = 5000, MIN_GAIN_DELTA_E = 0.5, STRUCTURE_DELTA_E = 12, STRUCTURE_PERCENTILE = 0.9;
+// Fits compare local means taken in encoded sRGB, where codec and model softening preserve them (as detail restoration
+// assumes), then linearised. Per-pixel regression on softened detail attenuates the gain (errors in the regressor),
+// and linear-light means of sRGB-softened texture darken; either would read blur as drift.
+const HIGH_PASS_RADIUS = 2, LOW_BAND_RADIUS = 4, MAX_FIT_SAMPLES = 200_000, IRLS_ITERATIONS = 12, HUBER = 1.345, MIN_CHANNEL_GAIN = 0.5, MAX_CHANNEL_GAIN = 2;
+const toLinear = (value: number) => value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+const linear = Float64Array.from({ length: 256 }, (_, value) => toLinear(value / 255));
+function srgbByte(value: number): number {
+  const bounded = Math.max(0, Math.min(1, value));
+  return Math.round(255 * (bounded <= 0.0031308 ? bounded * 12.92 : 1.055 * bounded ** (1 / 2.4) - 0.055));
+}
+const labF = (t: number) => t > 216 / 24389 ? Math.cbrt(t) : (24389 / 27 * t + 16) / 116;
+/** CIE76 distance between two linear-light triples, through D65 XYZ. */
+function deltaE(a: ArrayLike<number>, at: number, b: ArrayLike<number>, bt: number): number {
+  let l = 0, u = 0, v = 0;
+  for (let side = 0; side < 2; side++) {
+    const values = side ? b : a, offset = side ? bt : at, sign = side ? -1 : 1;
+    const r = values[offset]!, g = values[offset + 1]!, bl = values[offset + 2]!;
+    const fx = labF((0.4124564 * r + 0.3575761 * g + 0.1804375 * bl) / 0.95047), fy = labF(0.2126729 * r + 0.7151522 * g + 0.072175 * bl), fz = labF((0.0193339 * r + 0.119192 * g + 0.9503041 * bl) / 1.08883);
+    l += sign * (116 * fy - 16); u += sign * 500 * (fx - fy); v += sign * 200 * (fy - fz);
+  }
+  return Math.hypot(l, u, v);
+}
+const linearPixel = (bytes: Uint8Array, offset: number, out: Float64Array, at: number) => { out[at] = linear[bytes[offset]!]!; out[at + 1] = linear[bytes[offset + 1]!]!; out[at + 2] = linear[bytes[offset + 2]!]!; };
+function quantile(values: Float64Array, q: number): number {
+  if (values.length === 0) return 0;
+  const sorted = Float64Array.from(values).sort();
+  return sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))]!;
+}
+const rounded = (value: number) => Math.round(value * 100) / 100;
+function result(pixels: Uint8Array, before: number, after: number, calibration: number, skip: number): GenerativeDriftCorrection {
+  return { pixels, measurements: Object.freeze({ driftDeltaEOutsideBefore: rounded(before), driftDeltaEOutsideAfter: rounded(after), driftCalibrationPixels: calibration, driftSkipCode: skip }) };
+}
+/** Chebyshev dilation through separable running counts; O(pixels) for any radius. */
+function dilate(inside: Uint8Array, width: number, height: number, radius: number): Uint8Array {
+  const across = new Uint8Array(inside.length), output = new Uint8Array(inside.length);
+  const pass = (read: Uint8Array, write: Uint8Array, lines: number, length: number, at: (line: number, index: number) => number) => {
+    for (let line = 0; line < lines; line++) {
+      let count = 0;
+      for (let index = 0; index < Math.min(radius, length); index++) count += read[at(line, index)]!;
+      for (let index = 0; index < length; index++) {
+        if (index + radius < length) count += read[at(line, index + radius)]!;
+        if (index - radius - 1 >= 0) count -= read[at(line, index - radius - 1)]!;
+        write[at(line, index)] = count > 0 ? 1 : 0;
+      }
+    }
+  };
+  pass(inside, across, height, width, (y, x) => y * width + x);
+  pass(across, output, width, height, (x, y) => y * width + x);
+  return output;
+}
+/** Luminance minus its box mean; misregistered or altered texture differs here even when the local mean agrees. */
+function highPass(bytes: Uint8Array, width: number, height: number): Float32Array {
+  const luma = new Float64Array(width * height), sum = new Float64Array((width + 1) * (height + 1)), output = new Float32Array(width * height);
+  for (let index = 0; index < luma.length; index++) luma[index] = 0.2126 * linear[bytes[index * 4]!]! + 0.7152 * linear[bytes[index * 4 + 1]!]! + 0.0722 * linear[bytes[index * 4 + 2]!]!;
+  for (let y = 0; y < height; y++) for (let x = 0, row = 0; x < width; x++) { row += luma[y * width + x]!; sum[(y + 1) * (width + 1) + x + 1] = sum[y * (width + 1) + x + 1]! + row; }
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    const x0 = Math.max(0, x - HIGH_PASS_RADIUS), x1 = Math.min(width, x + HIGH_PASS_RADIUS + 1), y0 = Math.max(0, y - HIGH_PASS_RADIUS), y1 = Math.min(height, y + HIGH_PASS_RADIUS + 1);
+    const box = sum[y1 * (width + 1) + x1]! - sum[y0 * (width + 1) + x1]! - sum[y1 * (width + 1) + x0]! + sum[y0 * (width + 1) + x0]!;
+    output[y * width + x] = luma[y * width + x]! - box / ((x1 - x0) * (y1 - y0));
+  }
+  return output;
+}
+/** Linearised encoded-sRGB box means over source-opaque pixels at the given pixel indices, three channels each. */
+function lowBand(bytes: Uint8Array, source: Uint8Array, width: number, height: number, indices: readonly number[]): Float64Array {
+  const stride = width + 1, sum = new Float64Array(stride * (height + 1)), count = new Float64Array(sum.length), output = new Float64Array(indices.length * 3);
+  for (let y = 0; y < height; y++) for (let x = 0, row = 0; x < width; x++) { row += Number(source[(y * width + x) * 4 + 3] !== 0); count[(y + 1) * stride + x + 1] = count[y * stride + x + 1]! + row; }
+  const box = (table: Float64Array, x: number, y: number) => {
+    const x0 = Math.max(0, x - LOW_BAND_RADIUS), x1 = Math.min(width, x + LOW_BAND_RADIUS + 1), y0 = Math.max(0, y - LOW_BAND_RADIUS), y1 = Math.min(height, y + LOW_BAND_RADIUS + 1);
+    return table[y1 * stride + x1]! - table[y0 * stride + x1]! - table[y1 * stride + x0]! + table[y0 * stride + x0]!;
+  };
+  for (let channel = 0; channel < 3; channel++) {
+    for (let y = 0; y < height; y++) for (let x = 0, row = 0; x < width; x++) { const offset = (y * width + x) * 4; row += source[offset + 3] !== 0 ? bytes[offset + channel]! / 255 : 0; sum[(y + 1) * stride + x + 1] = sum[y * stride + x + 1]! + row; }
+    indices.forEach((index, at) => { const x = index % width, y = (index - x) / width; output[at * 3 + channel] = toLinear(box(sum, x, y) / box(count, x, y)); });
+  }
+  return output;
+}
+/** Huber IRLS of candidate = gain * source + offset in linear light; a flat calibration set only identifies the offset. */
+function fitChannel(x: Float64Array, y: Float64Array): readonly [number, number] {
+  const weights = new Float64Array(x.length).fill(1), residual = new Float64Array(x.length);
+  let gain = 1, offset = 0;
+  for (let iteration = 0; iteration < IRLS_ITERATIONS; iteration++) {
+    let sw = 0, sx = 0, sy = 0, sxx = 0, sxy = 0;
+    for (let index = 0; index < x.length; index++) { const w = weights[index]!, xi = x[index]!, yi = y[index]!; sw += w; sx += w * xi; sy += w * yi; sxx += w * xi * xi; sxy += w * xi * yi; }
+    const determinant = sw * sxx - sx * sx;
+    if (determinant > 1e-9 * sw * sw) { gain = (sw * sxy - sx * sy) / determinant; offset = (sy - gain * sx) / sw; }
+    else { gain = 1; offset = (sy - sx) / sw; }
+    for (let index = 0; index < x.length; index++) residual[index] = Math.abs(y[index]! - gain * x[index]! - offset);
+    const scale = 1.4826 * quantile(residual, 0.5);
+    if (scale < 1e-6) break;
+    for (let index = 0; index < x.length; index++) weights[index] = residual[index]! <= HUBER * scale ? 1 : HUBER * scale / residual[index]!;
+  }
+  return [gain, offset];
+}
+
+/**
+ * Pixels with mask alpha 0 and source alpha above 0 are calibration evidence: the carrier was told not to change
+ * them, so their difference from the source is model and transport drift. A robust per-channel linear-light gain
+ * and offset fitted there on local means is inverted only where mask and source alpha are both nonzero; every other
+ * byte stays the candidate's. Skips leave the candidate unchanged: no mask (1), too few calibration pixels after
+ * structural exclusion (2), a fit that does not lower the calibration median local-mean deltaE by 0.5 (3), or
+ * apply: false (4), which reports the fit's projected outside deltaE without changing a byte.
+ */
+export function correctGenerativeDrift(source: Uint8Array, candidate: Uint8Array, mask: Uint8Array | null, width: number, height: number, options: Readonly<{ apply?: boolean }> = {}): GenerativeDriftCorrection {
+  if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width <= 0 || height <= 0 || source.length !== width * height * 4 || candidate.length !== source.length || mask !== null && mask.length !== source.length) throw new Error('Generative drift correction dimensions are invalid.');
+  const output = new Uint8Array(candidate);
+  if (mask === null) return result(output, 0, 0, 0, DRIFT_SKIP_CODE.noMask);
+  const pixels = width * height, inside = new Uint8Array(pixels);
+  for (let index = 0; index < pixels; index++) inside[index] = mask[index * 4 + 3] !== 0 ? 1 : 0;
+  const near = dilate(inside, width, height, RING);
+  const sourceDetail = highPass(source, width, height), candidateDetail = highPass(candidate, width, height);
+  const calibrate = (pooled: (index: number) => boolean) => {
+    const pool: number[] = [];
+    for (let index = 0; index < pixels; index++) if (inside[index] === 0 && source[index * 4 + 3] !== 0 && pooled(index)) pool.push(index);
+    const structure = Float64Array.from(pool, index => Math.abs(candidateDetail[index]! - sourceDetail[index]!));
+    const limit = quantile(structure, STRUCTURE_PERCENTILE), kept: number[] = [], pair = new Float64Array(6);
+    pool.forEach((index, at) => {
+      if (structure[at]! > limit) return;
+      linearPixel(source, index * 4, pair, 0); linearPixel(candidate, index * 4, pair, 3);
+      if (deltaE(pair, 0, pair, 3) <= STRUCTURE_DELTA_E) kept.push(index);
+    });
+    return kept;
+  };
+  let kept = calibrate(index => near[index] !== 0);
+  if (kept.length < MIN_CALIBRATION_PIXELS) kept = calibrate(() => true);
+  const stride = Math.max(1, Math.ceil(kept.length / MAX_FIT_SAMPLES)), samples = kept.filter((_, at) => at % stride === 0);
+  const sourceBand = lowBand(source, source, width, height, samples), candidateBand = lowBand(candidate, source, width, height, samples);
+  const distances = Float64Array.from(samples, (_, at) => deltaE(sourceBand, at * 3, candidateBand, at * 3)), before = quantile(distances, 0.5);
+  if (kept.length < MIN_CALIBRATION_PIXELS) return result(output, before, before, kept.length, DRIFT_SKIP_CODE.tooFewPixels);
+
+  const lookup = new Uint8Array(3 * 256), corrected = new Float64Array(candidateBand.length);
+  for (let channel = 0; channel < 3; channel++) {
+    const x = Float64Array.from(samples, (_, at) => sourceBand[at * 3 + channel]!), y = Float64Array.from(samples, (_, at) => candidateBand[at * 3 + channel]!);
+    const [gain, offset] = fitChannel(x, y);
+    if (!(gain >= MIN_CHANNEL_GAIN && gain <= MAX_CHANNEL_GAIN)) return result(output, before, before, kept.length, DRIFT_SKIP_CODE.noGain);
+    for (let value = 0; value < 256; value++) lookup[channel * 256 + value] = srgbByte((linear[value]! - offset) / gain);
+    for (let at = 0; at < samples.length; at++) corrected[at * 3 + channel] = (y[at]! - offset) / gain;
+  }
+  const after = quantile(Float64Array.from(samples, (_, at) => deltaE(sourceBand, at * 3, corrected, at * 3)), 0.5);
+  if (before - after < MIN_GAIN_DELTA_E) return result(output, before, before, kept.length, DRIFT_SKIP_CODE.noGain);
+  if (options.apply === false) return result(output, before, after, kept.length, DRIFT_SKIP_CODE.measuredOnly);
+  for (let index = 0; index < pixels; index++) {
+    if (inside[index] === 0 || source[index * 4 + 3] === 0) continue;
+    for (let channel = 0; channel < 3; channel++) output[index * 4 + channel] = lookup[channel * 256 + candidate[index * 4 + channel]!]!;
+  }
+  return result(output, before, after, kept.length, DRIFT_SKIP_CODE.applied);
+}
