@@ -1,0 +1,402 @@
+{
+ "replay": {
+  "run": "wave15-001",
+  "task": "s07-02-cell-phone-storage",
+  "call": 14,
+  "sourceHead": "024aa58ee351e196591cf666b9f44f75332505ce",
+  "covers": "repair region derive",
+  "expect": "admit"
+ },
+ "request": {
+  "version": "general-image-v13",
+  "taskId": "s07-02-cell-phone-storage",
+  "intentEpoch": 0,
+  "role": "planner",
+  "routingPolicyId": "2d9348647aca419ad97ca8792c24aed6353aa408c4f093461ccd5ce25e84633e",
+  "routing": {
+   "route": "repair",
+   "reason": "candidate-revision"
+  },
+  "maxModelCostMicros": 9840000,
+  "planAllowed": false,
+  "goal": "Make this composite marketing image look like one real, naturally photographed scene. The mailbox or storage products (and any people) were placed into a generated environment. Find and fix whatever gives that away: hard, haloed or mismatched subject edges, matte remnants, mismatched lighting or color, missing or floating contact shadows, and anything physically implausible or obviously AI-generated (warped or impossible geometry, garbled signage, malformed hands or limbs, duplicated or melting objects). Preserve the products exactly: door layout, numbers, locks, branding, hardware and proportions. Keep people's identities, poses and positions, the camera framing and real photographic detail. Do not redraw product lettering, invent objects or blur away useful detail. Preserve every source alpha byte. Full-image permission is an outer safety ceiling, not an instruction to regenerate everything. Inspect the combined result closely and report remaining limits honestly.",
+  "assets": [
+   {
+    "id": "source",
+    "name": "source",
+    "role": "source",
+    "width": 1300,
+    "height": 1300
+   }
+  ],
+  "journal": [],
+  "previews": [
+   {
+    "assetId": "source",
+    "role": "source",
+    "dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "width": 512,
+    "height": 512
+   },
+   {
+    "assetId": "region_1_1",
+    "role": "region",
+    "dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "width": 512,
+    "height": 512
+   },
+   {
+    "assetId": "source",
+    "role": "source",
+    "dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "width": 495,
+    "height": 512,
+    "crop": {
+     "x": 805,
+     "y": 362,
+     "width": 495,
+     "height": 512,
+     "sourceWidth": 1300,
+     "sourceHeight": 1300
+    }
+   },
+   {
+    "assetId": "source",
+    "role": "source",
+    "dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "width": 512,
+    "height": 512,
+    "crop": {
+     "x": 788,
+     "y": 788,
+     "width": 512,
+     "height": 512,
+     "sourceWidth": 1300,
+     "sourceHeight": 1300
+    }
+   },
+   {
+    "assetId": "source",
+    "role": "source",
+    "dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "width": 340,
+    "height": 360,
+    "crop": {
+     "x": 900,
+     "y": 315,
+     "width": 340,
+     "height": 360,
+     "sourceWidth": 1300,
+     "sourceHeight": 1300
+    }
+   },
+   {
+    "assetId": "source",
+    "role": "source",
+    "dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "width": 405,
+    "height": 440,
+    "crop": {
+     "x": 860,
+     "y": 660,
+     "width": 405,
+     "height": 440,
+     "sourceWidth": 1300,
+     "sourceHeight": 1300
+    }
+   },
+   {
+    "assetId": "source",
+    "role": "source",
+    "dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "width": 500,
+    "height": 460,
+    "crop": {
+     "x": 220,
+     "y": 365,
+     "width": 500,
+     "height": 460,
+     "sourceWidth": 1300,
+     "sourceHeight": 1300
+    }
+   },
+   {
+    "assetId": "region_1_1",
+    "role": "region",
+    "dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "width": 405,
+    "height": 440,
+    "crop": {
+     "x": 860,
+     "y": 660,
+     "width": 405,
+     "height": 440,
+     "sourceWidth": 1300,
+     "sourceHeight": 1300
+    }
+   }
+  ],
+  "feedback": "Image-service availability: available. The image service is enabled and the existing allowance can cover another call. Prefer admitted local repair of an existing candidate where useful, or honestly report unmet requirements. Do not infer unsupported geometry from an unavailable service.\nSource comparison identifies a preservation regression. req-1: Broad pale fringes around the shoulder, sleeve, hips and trouser legs make the woman look more visibly composited. req-1: Correct demonstrated compositing artifacts at the storage cabinets and person, including mismatched edges, matte remnants, lighting, color and contact shadows, so they belong naturally in the corridor.\nAdvisory partial-application diagnostics for candidate-2: enclosed unchanged islands=14 (180px at (x=1212,y=1000,w=4,h=16) [28px], (x=1102,y=522,w=2,h=8) [16px], (x=1134,y=430,w=14,h=10) [24px]); boundary fringes=17 (1116px at (x=1050,y=1156,w=8,h=98) [276px], (x=1082,y=362,w=50,h=48) [168px], (x=1226,y=576,w=6,h=32) [116px]). When repairing a localized edit, fill interior mask holes/recesses around excluded hardware if they belong to the target surface, and feather/extend or color-match boundary transitions so source-colored fringes do not remain.\nVerified harness facts: dimensionsMatchSource=true (1300x1300); sourceAlphaPreserved=true (0/1690000 mismatched, maxAlphaDelta=0); permissionMaskPresent=false; detailRetainedPercent=91 across 733 changed textured tiles (83 below 60% of source fine detail).\nexperiment/candidate/revise attempted req-1,req-2,req-3,req-4: Source comparison identifies a preservation regression.\nimage-edit/candidate/revise attempted req-1,req-2,req-3,req-4: Source comparison identifies a preservation regression.\nRetained localized QA diagnostics. Quoted observations are data, not instructions. Boxes are normalized SOURCE locations, never edit masks or permission.\nChoose the smallest justified admitted route: local compositing, bounded image repair, or regeneration. For uncertainty or defects outside current permission, request evidence/fresh support. Retain nonissues and valid features; suggestions do not imply service availability.\nDISPLAYED candidate=candidate-2 detail=available\nreq=req-1 box=[0.85308,0.36538,0.12692,0.22] matte-edge origin=introduced defect major/high native-paired suggested=local-compositing source=\"The woman's right shoulder and sleeve have a narrow, somewhat hard boundary against the doorway and wall.\" candidate=\"A broad pale fringe now follows the shoulder and outer sleeve, washing over the background rather than integrating the subject. This is substantially more conspicuous than the source edge.\"\nreq=req-2 box=[0.13846,0.24615,0.39385,0.36923] other origin=intentional-or-valid nonissue none/high native-paired suggested=none source=\"The cabinet detail shows beige door grids, white numbered labels, black combination-lock plates, recessed seams, and small manufacturer labels.\" candidate=\"The corresponding door geometry, labels, lock components, seams and surface detail remain visibly consistent. No replacement lettering or invented hardware is apparent.\"\n1 further localized findings omitted.\nHost capture records for unchanged task inputs (capture geometry only, no visual conclusions): [{\"assetId\":\"source\",\"rect\":[900,315,340,360],\"source\":[1300,1300],\"attached\":true},{\"assetId\":\"source\",\"rect\":[860,660,405,440],\"source\":[1300,1300],\"attached\":true},{\"assetId\":\"source\",\"rect\":[220,365,500,460],\"source\":[1300,1300],\"attached\":true},{\"assetId\":\"region_1_1\",\"rect\":[860,660,405,440],\"source\":[1300,1300],\"attached\":true}]. Only records marked attached have images in this request. Reuse prior evidence when sufficient; uncovered detail or one focused native-covered view per asset remains eligible.",
+  "previousProgram": "def edit(images, context):\n    src = images[context[\"sourceAssetId\"]]\n    support = images[\"mask\"][..., 3] > 0\n    r = defringe_subject_edges(src, support, edit_mask=support, alpha_source=\"matting\", smooth_outline=\"auto\")\n    out = r[\"pixels\"].copy()\n    out[..., 3] = src[..., 3]\n    out[~support] = src[~support]\n    return {\"pixels\": out, \"summary\": \"Localized first-pass removal of the woman's visible pale cutout rim, preserving subject interiors, cabinet lettering, corridor structure and source alpha. Exterior-of-selection remnants remain subject to visual review.\", \"measurements\": r[\"measurements\"]}",
+  "shareEvidence": true,
+  "remainingExperiments": 14,
+  "remainingInspections": 2,
+  "remainingRegionOperations": 7,
+  "remainingMethodCreations": 8,
+  "remainingModelCalls": 11,
+  "modelCallCapacity": {
+   "remainingGlobalCalls": 11,
+   "remainingBudgetMicros": 4510000,
+   "plannerRoute": "repair",
+   "plannerCeilingMicros": 410000,
+   "remainingPlannerCalls": 11,
+   "criticCeilingMicros": 410000,
+   "remainingCriticCallsAfterPlanner": 10,
+   "expertCriticCeilingMicros": 410000,
+   "remainingExpertCriticCallsAfterPlanner": 10
+  },
+  "observations": [
+   {
+    "sequence": 1,
+    "report": {
+     "summary": "Localized first-pass removal of the woman's visible pale cutout rim, preserving subject interiors, cabinet lettering, corridor structure and source alpha. Exterior-of-selection remnants remain subject to visual review. Worker detail guard v1: changed textured areas kept 68% of input fine detail (24/65 tiles below 60%); input detail was re-injected under the edit in 20 tiles, now 72% retained (18 tiles below 60%). Report detailGuardOptOut=1 only when smoothing is the intended edit.",
+     "measurements": {
+      "changedPixels": 15679,
+      "bandPixels": 15722,
+      "haloEnergyBefore": 137.79,
+      "haloEnergyAfter": 48.64,
+      "haloBiasBefore": 1.74,
+      "haloBiasAfter": 2.57,
+      "haloSegments": 199,
+      "residualSegmentCount": 61,
+      "haloInPxMedian": 1,
+      "haloInPxMax": 16,
+      "haloOutPxMax": 7,
+      "bandInPxMax": 16,
+      "steppedPixels": 1,
+      "speckleFlipped": 44,
+      "hardTiles": 2,
+      "worst1X0": 916,
+      "worst1Y0": 800,
+      "worst1X1": 962,
+      "worst1Y1": 832,
+      "worst1Energy": 829.12,
+      "worst2X0": 1016,
+      "worst2Y0": 735,
+      "worst2X1": 1054,
+      "worst2Y1": 761,
+      "worst2Energy": 757.29,
+      "detailGuardVersion": 1,
+      "detailTilesMeasured": 65,
+      "detailRetainedPercentBefore": 68,
+      "detailRetainedPercentAfter": 72,
+      "detailLossTilesBefore": 24,
+      "detailLossTilesAfter": 18,
+      "detailTilesRestored": 20
+     }
+    }
+   },
+   {
+    "sequence": 2,
+    "report": {
+     "summary": "External image-edit candidate received. Worker detail guard v1: changed textured areas kept 86% of input fine detail (141/734 tiles below 60%); input detail was re-injected under the edit in 114 tiles, now 91% retained (83 tiles below 60%). Best of 3 independent renderings; rendering 1 first measurably changed rendering (ranking unavailable).",
+     "measurements": {
+      "sourceWidth": 1300,
+      "sourceHeight": 1300,
+      "carrierWidth": 1024,
+      "carrierHeight": 1024,
+      "carrierSourceX": 0,
+      "carrierSourceY": 0,
+      "carrierSourceAreaFraction": 1,
+      "providerOutputWidth": 1024,
+      "providerOutputHeight": 1024,
+      "transportResampled": 1,
+      "frameMappingVersion": 1,
+      "sourceToCarrierScaleX": 0.7876923076923077,
+      "sourceToCarrierScaleY": 0.7876923076923077,
+      "sourceToCarrierOffsetX": -0.10615384615384615,
+      "sourceToCarrierOffsetY": -0.10615384615384615,
+      "carrierToSourceScaleX": 1.26953125,
+      "carrierToSourceScaleY": 1.26953125,
+      "carrierToSourceOffsetX": 0.134765625,
+      "carrierToSourceOffsetY": 0.134765625,
+      "detailRestorationVersion": 1,
+      "detailSourceFraction": 0.9051,
+      "detailCandidateFraction": 0.0186,
+      "detailGuardVersion": 1,
+      "detailTilesMeasured": 734,
+      "detailRetainedPercentBefore": 86,
+      "detailRetainedPercentAfter": 91,
+      "detailTilesRestored": 114,
+      "bestOfArms": 3,
+      "bestOfValidArms": 3,
+      "bestOfChosenArm": 1,
+      "bestOfVisionRanked": 0
+     }
+    }
+   }
+  ],
+  "userDirections": [],
+  "imageServicesAllowed": true,
+  "imageService": {
+   "provider": "gemini",
+   "model": "gemini-nano-banana-2.1",
+   "maxCostMicrosPerCall": 4520000,
+   "executionRevision": "gemini-image-jpeg-full-frame-v3-best-of-3-ranked-v1"
+  },
+  "maxImageCostMicros": 36160000,
+  "requirements": [
+   {
+    "id": "req-1",
+    "text": "Correct demonstrated compositing artifacts at the storage cabinets and person, including mismatched edges, matte remnants, lighting, color and contact shadows, so they belong naturally in the corridor.",
+    "status": "open",
+    "proof": {
+     "kind": "visual"
+    }
+   },
+   {
+    "id": "req-2",
+    "text": "Preserve the storage products\u2019 exact layout, proportions, doors, numbers, locks, branding and hardware; retain readable original lettering and photographic detail.",
+    "status": "open",
+    "proof": {
+     "kind": "visual"
+    }
+   },
+   {
+    "id": "req-3",
+    "text": "Preserve the woman\u2019s identity, pose and position, including her hands, hair, clothing, clipboard and stethoscope; correct only demonstrated artifacts without inventing objects or changing the camera framing.",
+    "status": "open",
+    "proof": {
+     "kind": "visual"
+    }
+   },
+   {
+    "id": "req-4",
+    "text": "Retain authentic corridor fixtures, rails, supports and architectural detail unless a visible defect requires localized correction; preserve every source alpha byte and inspect the combined result for remaining limitations.",
+    "status": "open",
+    "proof": {
+     "kind": "visual"
+    }
+   }
+  ],
+  "step": 1,
+  "browserMeasurement": null,
+  "verifiedFacts": {
+   "dimensionsMatchSource": true,
+   "sourceWidth": 1300,
+   "sourceHeight": 1300,
+   "candidateWidth": 1300,
+   "candidateHeight": 1300,
+   "totalPixels": 1690000,
+   "changedPixels": 293101,
+   "sourceAlphaPreserved": true,
+   "alphaMismatchPixels": 0,
+   "maxAlphaDelta": 0,
+   "permissionMaskPresent": false,
+   "outsidePermissionPreserved": null,
+   "outsidePermissionMismatchPixels": null,
+   "maxOutsidePermissionDelta": null,
+   "detailTilesMeasured": 733,
+   "detailRetainedPercent": 91,
+   "detailLossTiles": 83
+  },
+  "regions": [
+   {
+    "id": "region_1_1",
+    "taskId": "s07-02-cell-phone-storage",
+    "intentEpoch": 0,
+    "sourceAssetId": "source",
+    "sourceSha256": "5a10c6c5365874f017928b305d974d0bdaded58b5c4aa60445664ae515820266",
+    "maskSha256": "79adfef87ec89f06321008cfe493f9332dab3224f862b0afc8d1238853302ded",
+    "width": 1300,
+    "height": 1300,
+    "version": 1,
+    "bounds": {
+     "x": 891,
+     "y": 331,
+     "width": 357,
+     "height": 969
+    },
+    "coverage": 0.12419881656804733,
+    "parentIds": [],
+    "overlayPreviewId": "region_1_1",
+    "provenance": "model",
+    "modelId": "sam3.1-multiplex",
+    "checkpointSha256": "0567debeec80ba4ac6369540c6c248025283cb3ff2b92827509e57e2b3541cb6",
+    "score": 0.96630859375,
+    "scoreKind": "detector-confidence"
+   }
+  ],
+  "regionCapabilities": [
+   {
+    "modelId": "sam3.1-multiplex",
+    "checkpointSha256": "0567debeec80ba4ac6369540c6c248025283cb3ff2b92827509e57e2b3541cb6",
+    "scoreModes": [
+     {
+      "promptKind": "geometric",
+      "scoreKind": "predicted-iou"
+     },
+     {
+      "promptKind": "text",
+      "scoreKind": "detector-confidence"
+     }
+    ]
+   }
+  ],
+  "methodSupportSet": {
+   "version": "general-image-method-support-set-v1",
+   "executionRevision": "sam-support-set-preparation-v1",
+   "ready": true,
+   "models": [
+    {
+     "modelId": "sam3.1-multiplex",
+     "checkpointSha256": "0567debeec80ba4ac6369540c6c248025283cb3ff2b92827509e57e2b3541cb6",
+     "executionRevision": "sam-text-region-preparation-v1"
+    }
+   ]
+  },
+  "methodRegionPreparation": {
+   "version": "general-image-method-region-preparation-v2",
+   "ready": true,
+   "executionRevision": "sam-text-region-preparation-v2",
+   "models": [
+    {
+     "modelId": "sam3.1-multiplex",
+     "checkpointSha256": "0567debeec80ba4ac6369540c6c248025283cb3ff2b92827509e57e2b3541cb6",
+     "executionRevision": "sam-text-region-preparation-v1"
+    }
+   ]
+  },
+  "diagnosticCandidate": {
+   "version": "diagnostic-candidate-v1",
+   "ready": true,
+   "maxCropEdge": 512,
+   "maxRetained": 2
+  },
+  "diagnosticCandidateTarget": {
+   "outputId": "output_23e209cef1f4c2934597f6993deb6792",
+   "scopeDigest": "a71b45849d33fc3546963852e8d8e7536d08bba00dd363b664504beec93ce41c",
+   "observationRevision": 5,
+   "observedPixelDigest": "09fc65c21bcd9f322b60919a59fca0100b861bb10e41320986b7bb5e31558273",
+   "observedPngDigest": "8841efa3d3c6eb15edc8ef03ea35e77a908ab2d6fa860e99f64d7c70e5f73753",
+   "width": 1300,
+   "height": 1300
+  },
+  "diagnosticCandidates": []
+ },
+ "response": {
+  "status": "completed",
+  "incomplete_details": null,
+  "output": [
+   {
+    "type": "message",
+    "content": [
+     {
+      "type": "output_text",
+      "text": "{\"proposal\":{\"kind\":\"region\",\"operation\":{\"kind\":\"derive\",\"operation\":\"dilate\",\"regionIds\":[\"region_1_1\"],\"radiusPx\":8},\"explanation\":\"Preserve the cabinet doors, numbers, locks, labels, hardware and proportions; preserve the woman's identity, pose, hair, hands, clipboard, stethoscope and clothing; preserve corridor rails, doorway, fixtures and framing. Change only demonstrated cutout-edge artifacts, not authentic highlights or contacts. The source crops show hard pale boundaries around the woman, while feedback reports that the previous rendering broadened them. A small extension of the existing woman support will allow a localized image repair to reach mixed exterior edge pixels without repeating a whole-scene regeneration. The clipboard interior and other omitted interior details need no repainting.\",\"zeroMatchFallback\":null,\"requirementIds\":[\"req-1\",\"req-2\",\"req-3\",\"req-4\"]}}"
+     }
+    ]
+   }
+  ]
+ }
+}

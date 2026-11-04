@@ -1,0 +1,440 @@
+{
+ "replay": {
+  "run": "wave5-001",
+  "task": "s01-02-cell-phone-storage",
+  "call": 23,
+  "sourceHead": "8b961415dc749cee3cc50e3f3aca49d38458d6ff",
+  "covers": "repair finish",
+  "expect": "admit"
+ },
+ "request": {
+  "version": "general-image-v13",
+  "taskId": "s01-02-cell-phone-storage",
+  "intentEpoch": 0,
+  "role": "planner",
+  "repairInput": {
+   "version": "general-image-repair-input-v1",
+   "sourceAssetId": "REPAIR",
+   "verdict": "revise",
+   "summary": "Product, person, room detail, framing, and source alpha are preserved. A visible inherited matte fringe remains along the right sleeve and cuff, so the natural-scene integration requirement is not yet met.",
+   "issues": [
+    "req-1: Clean the pale irregular fringe along the outer right sleeve and cuff without changing the garment contour, folds, hand, or doorway detail."
+   ]
+  },
+  "localRepairInput": {
+   "version": "general-image-local-repair-input-v1",
+   "sourceAssetId": "REPAIR",
+   "verdict": "revise",
+   "summary": "Product, person, room detail, framing, and source alpha are preserved. A visible inherited matte fringe remains along the right sleeve and cuff, so the natural-scene integration requirement is not yet met.",
+   "issues": [
+    "req-1: Clean the pale irregular fringe along the outer right sleeve and cuff without changing the garment contour, folds, hand, or doorway detail."
+   ],
+   "parentAssetId": "REPAIR_PARENT"
+  },
+  "routingPolicyId": "3b6b5a266d6f1aea96ce906de9a6fa69b462586826a8e5ead07cae2adfa5786b",
+  "routing": {
+   "route": "repair",
+   "reason": "candidate-revision"
+  },
+  "maxModelCostMicros": 9840000,
+  "planAllowed": false,
+  "goal": "Make this composite marketing image look like one real, naturally photographed scene. The mailbox or storage products (and any people) were placed into a generated environment. Find and fix whatever gives that away: hard, haloed or mismatched subject edges, matte remnants, mismatched lighting or color, missing or floating contact shadows, and anything physically implausible or obviously AI-generated (warped or impossible geometry, garbled signage, malformed hands or limbs, duplicated or melting objects). Preserve the products exactly: door layout, numbers, locks, branding, hardware and proportions. Keep people's identities, poses and positions, the camera framing and real photographic detail. Do not redraw product lettering, invent objects or blur away useful detail. Preserve every source alpha byte. Full-image permission is an outer safety ceiling, not an instruction to regenerate everything. Inspect the combined result closely and report remaining limits honestly.",
+  "assets": [
+   {
+    "id": "source",
+    "name": "source",
+    "role": "source",
+    "width": 1300,
+    "height": 1300
+   }
+  ],
+  "journal": [],
+  "previews": [
+   {
+    "assetId": "source",
+    "role": "source",
+    "dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "width": 512,
+    "height": 512
+   },
+   {
+    "assetId": "REPAIR",
+    "role": "candidate",
+    "dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "width": 512,
+    "height": 512
+   },
+   {
+    "assetId": "region_1_1",
+    "role": "region",
+    "dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "width": 512,
+    "height": 512
+   },
+   {
+    "assetId": "source",
+    "role": "source",
+    "dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "width": 365,
+    "height": 455,
+    "crop": {
+     "x": 885,
+     "y": 315,
+     "width": 365,
+     "height": 455,
+     "sourceWidth": 1300,
+     "sourceHeight": 1300
+    }
+   },
+   {
+    "assetId": "source",
+    "role": "source",
+    "dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "width": 420,
+    "height": 400,
+    "crop": {
+     "x": 855,
+     "y": 655,
+     "width": 420,
+     "height": 400,
+     "sourceWidth": 1300,
+     "sourceHeight": 1300
+    }
+   },
+   {
+    "assetId": "source",
+    "role": "source",
+    "dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "width": 512,
+    "height": 490,
+    "crop": {
+     "x": 260,
+     "y": 320,
+     "width": 512,
+     "height": 490,
+     "sourceWidth": 1300,
+     "sourceHeight": 1300
+    }
+   },
+   {
+    "assetId": "region_1_1",
+    "role": "region",
+    "dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "width": 365,
+    "height": 455,
+    "crop": {
+     "x": 885,
+     "y": 315,
+     "width": 365,
+     "height": 455,
+     "sourceWidth": 1300,
+     "sourceHeight": 1300
+    }
+   },
+   {
+    "assetId": "region_1_1",
+    "role": "region",
+    "dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "width": 420,
+    "height": 400,
+    "crop": {
+     "x": 855,
+     "y": 655,
+     "width": 420,
+     "height": 400,
+     "sourceWidth": 1300,
+     "sourceHeight": 1300
+    }
+   },
+   {
+    "assetId": "source",
+    "role": "source",
+    "dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "width": 100,
+    "height": 155,
+    "crop": {
+     "x": 1170,
+     "y": 760,
+     "width": 100,
+     "height": 155,
+     "sourceWidth": 1300,
+     "sourceHeight": 1300
+    }
+   },
+   {
+    "assetId": "REPAIR",
+    "role": "candidate",
+    "dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "width": 100,
+    "height": 155,
+    "crop": {
+     "x": 1170,
+     "y": 760,
+     "width": 100,
+     "height": 155,
+     "sourceWidth": 1300,
+     "sourceHeight": 1300
+    }
+   }
+  ],
+  "feedback": "Image-service availability: available. The image service is enabled and the existing allowance can cover another call. Prefer admitted local repair of an existing candidate where useful, or honestly report unmet requirements. Do not infer unsupported geometry from an unavailable service.\nThe unaccepted REPAIR preview and its recorded issues describe the exact result available for a bounded repair within the existing sharing and allowance.\nProduct, person, room detail, framing, and source alpha are preserved. A visible inherited matte fringe remains along the right sleeve and cuff, so the natural-scene integration requirement is not yet met. req-1: Clean the pale irregular fringe along the outer right sleeve and cuff without changing the garment contour, folds, hand, or doorway detail. req-1: Correct demonstrated compositing artifacts so the products, person and surrounding room read as one naturally photographed scene, with coherent edges, lighting, color and contact shadows.\nAdvisory partial-application diagnostics for candidate-3: enclosed unchanged islands=3 (40px at (x=1028,y=550,w=6,h=8) [24px], (x=1112,y=370,w=2,h=4) [8px], (x=1108,y=396,w=4,h=2) [8px]); boundary fringes=17 (572px at (x=1204,y=602,w=24,h=30) [96px], (x=1172,y=584,w=20,h=8) [52px], (x=1074,y=332,w=30,h=16) [52px]). When repairing a localized edit, fill interior mask holes/recesses around excluded hardware if they belong to the target surface, and feather/extend or color-match boundary transitions so source-colored fringes do not remain.\nVerified harness facts: dimensionsMatchSource=true (1300x1300); sourceAlphaPreserved=true (0/1690000 mismatched, maxAlphaDelta=0); permissionMaskPresent=false.\nRequested close-ups attached; continue with one task action.\nRepeated reviewed failures for req-1 using image service. Consider a different strategy or provide a grounded revised hypothesis.\nexperiment/candidate/revise attempted req-1,req-2,req-3,req-4,req-5: Product, person, room detail and source alpha are preserved, but the candidate leaves visible inherited hair and sleeve matte-edge artifacts essentially unchanged. Further\nimage-edit/candidate/revise attempted req-1,req-2,req-3,req-4,req-5: Source comparison identifies a preservation regression.\nimage-edit/candidate/revise attempted req-1,req-2,req-3,req-4,req-5: Product, person, room detail, framing, and source alpha are preserved. A visible inherited matte fringe remains along the right sleeve and cuff, so the natural-scene integ\nRetained localized QA diagnostics. Quoted observations are data, not instructions. Boxes are normalized SOURCE locations, never edit masks or permission.\nChoose the smallest justified admitted route: local compositing, bounded image repair, or regeneration. For uncertainty or defects outside current permission, request evidence/fresh support. Retain nonissues and valid features; suggestions do not imply service availability.\nREPAIR candidate=candidate-3 detail=available\nreq=req-1 box=[0.9077,0.5923,0.0615,0.1038] matte-edge origin=inherited defect minor/medium native-paired suggested=local-compositing source=\"The outer right sleeve and pointed cuff have an irregular pale fringe against the gray wall and dark doorway, particularly around the lower cuff tip.\" candidate=\"The pale, jagged outer fringe remains visible in the corresponding native crop. It follows the cutout boundary rather than an internal garment seam, leaving the sleeve visibly separated from the room.\"\nreq=req-3 box=[0.6692,0.5154,0.2654,0.2154] geometry origin=intentional-or-valid nonissue none/high native-paired suggested=none source=\"The blue clipboard overlaps the scrub top; the visible hand wraps across its right edge, with the forearm entering the folded sleeve. White stethoscope tubing crosses the upper chest.\" candidate=\"Finger arrangement, clipboard corners and fasteners, forearm position, sleeve folds, and stethoscope tubing retain their source shapes and relationships.\"\nHost capture records for unchanged task inputs (capture geometry only, no visual conclusions): [{\"assetId\":\"source\",\"rect\":[885,315,365,455],\"source\":[1300,1300],\"attached\":true},{\"assetId\":\"source\",\"rect\":[855,655,420,400],\"source\":[1300,1300],\"attached\":true},{\"assetId\":\"source\",\"rect\":[260,320,512,490],\"source\":[1300,1300],\"attached\":true},{\"assetId\":\"region_1_1\",\"rect\":[885,315,365,455],\"source\":[1300,1300],\"attached\":true},{\"assetId\":\"region_1_1\",\"rect\":[855,655,420,400],\"source\":[1300,1300],\"attached\":true},{\"assetId\":\"source\",\"rect\":[1170,760,100,155],\"source\":[1300,1300],\"attached\":true},{\"assetId\":\"REPAIR\",\"rect\":[1170,760,100,155],\"source\":[1300,1300],\"attached\":true}]. Only records marked attached have images in this request. Reuse prior evidence when sufficient; uncovered detail or one focused native-covered view per asset remains eligible.",
+  "previousProgram": "def edit(images, context):\n    src = images[context['sourceAssetId']]\n    mask = images['mask'][...,3].astype(np.float64)/255.0\n    rgb = src[...,:3].astype(np.float64)/255.0\n    linear = np.where(rgb <= 0.04045, rgb/12.92, ((rgb+0.055)/1.055)**2.4)\n    # A restrained illumination correction, not a replacement of subject detail.\n    corrected = linear * np.array([0.945, 0.975, 1.015])[None,None,:]\n    lum = corrected[...,0]*0.2126 + corrected[...,1]*0.7152 + corrected[...,2]*0.0722\n    corrected = lum[...,None] + (corrected-lum[...,None])*0.98\n    corrected = np.clip(corrected,0,1)\n    encoded = np.where(corrected <= 0.0031308, corrected*12.92, 1.055*np.power(corrected,1/2.4)-0.055)\n    blended = rgb + mask[...,None]*(encoded-rgb)\n    out = src.copy()\n    out[...,:3] = np.clip(np.rint(blended*255),0,255).astype(np.uint8)\n    out[mask == 0] = src[mask == 0]\n    out[...,3] = src[...,3]\n    delta = np.abs(out[...,:3].astype(np.int16)-src[...,:3].astype(np.int16))\n    return {'pixels':out, 'summary':'Restrained cooling and illumination integration of the existing person pixels; geometry, skin texture, hair strands, clothing, hands and equipment are not synthesized. Products and room outside the effective support remain unchanged. No unsupported contact shadow or anatomy repair is invented.', 'measurements':{'changedPixels':int(np.count_nonzero(np.any(delta>0,axis=2))), 'maximumChannelChange':int(delta.max()), 'alphaChanges':int(np.count_nonzero(out[...,3]!=src[...,3]))}}\n",
+  "shareEvidence": true,
+  "remainingExperiments": 14,
+  "remainingInspections": 3,
+  "remainingRegionOperations": 7,
+  "remainingMethodCreations": 8,
+  "remainingModelCalls": 2,
+  "modelCallCapacity": {
+   "remainingGlobalCalls": 2,
+   "remainingBudgetMicros": 820000,
+   "plannerRoute": "repair",
+   "plannerCeilingMicros": 410000,
+   "remainingPlannerCalls": 2,
+   "criticCeilingMicros": 410000,
+   "remainingCriticCallsAfterPlanner": 1,
+   "expertCriticCeilingMicros": 410000,
+   "remainingExpertCriticCallsAfterPlanner": 1
+  },
+  "observations": [
+   {
+    "sequence": 1,
+    "report": {
+     "summary": "Restrained cooling and illumination integration of the existing person pixels; geometry, skin texture, hair strands, clothing, hands and equipment are not synthesized. Products and room outside the effective support remain unchanged. No unsupported contact shadow or anatomy repair is invented.",
+     "measurements": {
+      "changedPixels": 209193,
+      "maximumChannelChange": 14,
+      "alphaChanges": 0
+     }
+    }
+   },
+   {
+    "sequence": 2,
+    "report": {
+     "summary": "External image-edit candidate received.",
+     "measurements": {
+      "sourceWidth": 1300,
+      "sourceHeight": 1300,
+      "carrierWidth": 1024,
+      "carrierHeight": 1024,
+      "carrierSourceX": 0,
+      "carrierSourceY": 0,
+      "carrierSourceAreaFraction": 1,
+      "providerOutputWidth": 1024,
+      "providerOutputHeight": 1024,
+      "transportResampled": 1,
+      "frameMappingVersion": 1,
+      "sourceToCarrierScaleX": 0.7876923076923077,
+      "sourceToCarrierScaleY": 0.7876923076923077,
+      "sourceToCarrierOffsetX": -0.10615384615384615,
+      "sourceToCarrierOffsetY": -0.10615384615384615,
+      "carrierToSourceScaleX": 1.26953125,
+      "carrierToSourceScaleY": 1.26953125,
+      "carrierToSourceOffsetX": 0.134765625,
+      "carrierToSourceOffsetY": 0.134765625,
+      "detailRestorationVersion": 1,
+      "detailSourceFraction": 0.7664,
+      "detailCandidateFraction": 0.0455
+     }
+    }
+   },
+   {
+    "sequence": 3,
+    "report": {
+     "summary": "External image-edit candidate received.",
+     "measurements": {
+      "sourceWidth": 1300,
+      "sourceHeight": 1300,
+      "carrierWidth": 1024,
+      "carrierHeight": 1024,
+      "carrierSourceX": 0,
+      "carrierSourceY": 0,
+      "carrierSourceAreaFraction": 1,
+      "providerOutputWidth": 1024,
+      "providerOutputHeight": 1024,
+      "transportResampled": 1,
+      "frameMappingVersion": 1,
+      "sourceToCarrierScaleX": 0.7876923076923077,
+      "sourceToCarrierScaleY": 0.7876923076923077,
+      "sourceToCarrierOffsetX": -0.10615384615384615,
+      "sourceToCarrierOffsetY": -0.10615384615384615,
+      "carrierToSourceScaleX": 1.26953125,
+      "carrierToSourceScaleY": 1.26953125,
+      "carrierToSourceOffsetX": 0.134765625,
+      "carrierToSourceOffsetY": 0.134765625,
+      "detailRestorationVersion": 1,
+      "detailSourceFraction": 0.8664,
+      "detailCandidateFraction": 0.0015
+     }
+    }
+   }
+  ],
+  "userDirections": [],
+  "imageServicesAllowed": true,
+  "imageService": {
+   "provider": "gemini",
+   "model": "gemini-nano-banana-2.1",
+   "maxCostMicrosPerCall": 1500000,
+   "executionRevision": "gemini-image-jpeg-full-frame-v2"
+  },
+  "maxImageCostMicros": 9000000,
+  "requirements": [
+   {
+    "id": "req-1",
+    "text": "Correct demonstrated compositing artifacts so the products, person and surrounding room read as one naturally photographed scene, with coherent edges, lighting, color and contact shadows.",
+    "status": "open",
+    "proof": {
+     "kind": "visual"
+    }
+   },
+   {
+    "id": "req-2",
+    "text": "Preserve the storage products\u2019 door layout, numbers, locks, branding, hardware, proportions and useful photographic detail; do not redraw lettering.",
+    "status": "open",
+    "proof": {
+     "kind": "visual"
+    }
+   },
+   {
+    "id": "req-3",
+    "text": "Preserve the person\u2019s identity, pose and position, including authentic hands, clothing, clipboard and stethoscope details; repair only demonstrated artifacts.",
+    "status": "open",
+    "proof": {
+     "kind": "visual"
+    }
+   },
+   {
+    "id": "req-4",
+    "text": "Retain the camera framing and coherent room geometry, fixtures and detail; correct visibly implausible generated features without inventing objects or blurring useful detail.",
+    "status": "open",
+    "proof": {
+     "kind": "visual"
+    }
+   },
+   {
+    "id": "req-5",
+    "text": "Preserve every source alpha byte and inspect the combined result closely, reporting any unresolved limitations.",
+    "status": "open",
+    "proof": {
+     "kind": "visual"
+    }
+   }
+  ],
+  "step": 1,
+  "browserMeasurement": null,
+  "verifiedFacts": {
+   "dimensionsMatchSource": true,
+   "sourceWidth": 1300,
+   "sourceHeight": 1300,
+   "candidateWidth": 1300,
+   "candidateHeight": 1300,
+   "totalPixels": 1690000,
+   "changedPixels": 209212,
+   "sourceAlphaPreserved": true,
+   "alphaMismatchPixels": 0,
+   "maxAlphaDelta": 0,
+   "permissionMaskPresent": false,
+   "outsidePermissionPreserved": null,
+   "outsidePermissionMismatchPixels": null,
+   "maxOutsidePermissionDelta": null
+  },
+  "regions": [
+   {
+    "id": "region_1_1",
+    "taskId": "s01-02-cell-phone-storage",
+    "intentEpoch": 0,
+    "sourceAssetId": "source",
+    "sourceSha256": "9dc452e3103c4923a59c65bc299ec7056203cec8058b6b8efc0b11197602fefe",
+    "maskSha256": "dbae38d267318a11ab7d9980c7d56e20f797fa569038aced0bfdab3ce233e20f",
+    "width": 1300,
+    "height": 1300,
+    "version": 1,
+    "bounds": {
+     "x": 891,
+     "y": 331,
+     "width": 356,
+     "height": 969
+    },
+    "coverage": 0.12382721893491125,
+    "parentIds": [],
+    "overlayPreviewId": "region_1_1",
+    "provenance": "model",
+    "modelId": "sam3.1-multiplex",
+    "checkpointSha256": "0567debeec80ba4ac6369540c6c248025283cb3ff2b92827509e57e2b3541cb6",
+    "score": 0.9638671875,
+    "scoreKind": "detector-confidence"
+   }
+  ],
+  "regionCapabilities": [
+   {
+    "modelId": "sam3.1-multiplex",
+    "checkpointSha256": "0567debeec80ba4ac6369540c6c248025283cb3ff2b92827509e57e2b3541cb6",
+    "scoreModes": [
+     {
+      "promptKind": "geometric",
+      "scoreKind": "predicted-iou"
+     },
+     {
+      "promptKind": "text",
+      "scoreKind": "detector-confidence"
+     }
+    ]
+   }
+  ],
+  "methodSupportSet": {
+   "version": "general-image-method-support-set-v1",
+   "executionRevision": "sam-support-set-preparation-v1",
+   "ready": true,
+   "models": [
+    {
+     "modelId": "sam3.1-multiplex",
+     "checkpointSha256": "0567debeec80ba4ac6369540c6c248025283cb3ff2b92827509e57e2b3541cb6",
+     "executionRevision": "sam-text-region-preparation-v1"
+    }
+   ]
+  },
+  "methodRegionPreparation": {
+   "version": "general-image-method-region-preparation-v2",
+   "ready": true,
+   "executionRevision": "sam-text-region-preparation-v2",
+   "models": [
+    {
+     "modelId": "sam3.1-multiplex",
+     "checkpointSha256": "0567debeec80ba4ac6369540c6c248025283cb3ff2b92827509e57e2b3541cb6",
+     "executionRevision": "sam-text-region-preparation-v1"
+    }
+   ]
+  },
+  "diagnosticCandidate": {
+   "version": "diagnostic-candidate-v1",
+   "ready": true,
+   "maxCropEdge": 512,
+   "maxRetained": 2
+  },
+  "diagnosticCandidateTarget": {
+   "outputId": "output_5f089de7a68449755745cf1a2ed96263",
+   "scopeDigest": "c685d8d6916118ac819ba198aa810b88bb3c8b8e56577cfc84e352a25805a107",
+   "observationRevision": 9,
+   "observedPixelDigest": "30df01e80445ae587fb3af49a879e20cfb9a37b49d51eee3026a6739b489f2a3",
+   "observedPngDigest": "bd0dd24cd76115d4798571bcee21d2a689d021d5b1ab44d1ebb7d7239f446d1e",
+   "width": 1300,
+   "height": 1300
+  },
+  "diagnosticCandidates": []
+ },
+ "response": {
+  "status": "completed",
+  "incomplete_details": null,
+  "output": [
+   {
+    "type": "message",
+    "content": [
+     {
+      "type": "output_text",
+      "text": "{\"proposal\":{\"kind\":\"finish\",\"outcome\":\"partial\",\"summary\":\"Close comparison of the source and repair shows a pale, irregular matte fringe still following the outer right sleeve and pointed cuff. The reviewed repair retains the product details, person, room, framing and source alpha, but does not fully resolve that boundary. I cannot honestly mark the natural-scene integration complete; no further candidate is submitted.\",\"unmet\":[\"req-1: The inherited sleeve-and-cuff fringe remains visible against the wall and doorway. It needs precise edge decontamination without altering the garment contour, folds, hand or doorway detail.\"]}}"
+     }
+    ]
+   }
+  ]
+ }
+}

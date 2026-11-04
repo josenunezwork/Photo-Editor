@@ -1,0 +1,237 @@
+{
+ "replay": {
+  "run": "wave15-001",
+  "task": "s05-01-apartment-mailboxes",
+  "call": 8,
+  "sourceHead": "024aa58ee351e196591cf666b9f44f75332505ce",
+  "covers": "critic accept, 4 views",
+  "expect": "admit"
+ },
+ "request": {
+  "version": "general-image-v13",
+  "taskId": "s05-01-apartment-mailboxes",
+  "intentEpoch": 0,
+  "role": "critic",
+  "qualityEvidence": {
+   "version": "general-image-localized-quality-v1",
+   "taskId": "s05-01-apartment-mailboxes",
+   "intentEpoch": 0,
+   "reviewUnitId": "candidate-1",
+   "sourceSha256": "a0a1e2cd3e7cefe539d789fcf1efd94eb01ae20ecfa720bcbb80ccdab383ac13",
+   "candidateSha256": "baab33c350b1330943b88367f66b837732e2113e8d4b86bc990dcba53e7416b2",
+   "sourceWidth": 517,
+   "sourceHeight": 517,
+   "detailAvailability": "available",
+   "views": [
+    {
+     "viewId": "quality-view-0",
+     "previewIndex": 0,
+     "assetId": "source",
+     "role": "source",
+     "kind": "individual-full",
+     "width": 512,
+     "height": 512,
+     "sourceRect": {
+      "x": 0,
+      "y": 0,
+      "width": 517,
+      "height": 517
+     },
+     "scale": "downsampled",
+     "previewSha256": "409d22903d0833de0f9270f6421ae2ae272d3de46674fa38c77362bee96fe586"
+    },
+    {
+     "viewId": "quality-view-1",
+     "previewIndex": 1,
+     "assetId": "candidate-1",
+     "role": "candidate",
+     "kind": "individual-full",
+     "width": 512,
+     "height": 512,
+     "sourceRect": {
+      "x": 0,
+      "y": 0,
+      "width": 517,
+      "height": 517
+     },
+     "scale": "downsampled",
+     "previewSha256": "11d391d16bd099782d07c172e45b2b3a011bde89d24ee7f2982bd3fb85feb054"
+    },
+    {
+     "viewId": "quality-view-2",
+     "previewIndex": 2,
+     "assetId": "source",
+     "role": "source",
+     "kind": "native-detail",
+     "width": 376,
+     "height": 363,
+     "sourceRect": {
+      "x": 141,
+      "y": 65,
+      "width": 376,
+      "height": 363
+     },
+     "scale": "native",
+     "previewSha256": "6eddfc01e98e18fae16ad6c9b1d727eda551d76e07d62672e091de5b1f00ebda"
+    },
+    {
+     "viewId": "quality-view-3",
+     "previewIndex": 3,
+     "assetId": "candidate-1",
+     "role": "candidate",
+     "kind": "native-detail",
+     "width": 376,
+     "height": 363,
+     "sourceRect": {
+      "x": 141,
+      "y": 65,
+      "width": 376,
+      "height": 363
+     },
+     "scale": "native",
+     "previewSha256": "fd77d61ae66d1a98454ca68228f1f16a99ae5072195c94f90a6e62785edf4538"
+    }
+   ],
+   "viewSetDigest": "d2f945ce1af8bfa33035abde4ed49289a82d51cf2b656a8eadc5dc4eec673dc0"
+  },
+  "routingPolicyId": "2d9348647aca419ad97ca8792c24aed6353aa408c4f093461ccd5ce25e84633e",
+  "routing": {
+   "route": "critic",
+   "reason": "critic"
+  },
+  "maxModelCostMicros": 9840000,
+  "planAllowed": false,
+  "goal": "Make this composite marketing image look like one real, naturally photographed scene. The mailbox or storage products (and any people) were placed into a generated environment. Find and fix whatever gives that away: hard, haloed or mismatched subject edges, matte remnants, mismatched lighting or color, missing or floating contact shadows, and anything physically implausible or obviously AI-generated (warped or impossible geometry, garbled signage, malformed hands or limbs, duplicated or melting objects). Preserve the products exactly: door layout, numbers, locks, branding, hardware and proportions. Keep people's identities, poses and positions, the camera framing and real photographic detail. Do not redraw product lettering, invent objects or blur away useful detail. Preserve every source alpha byte. Full-image permission is an outer safety ceiling, not an instruction to regenerate everything. Inspect the combined result closely and report remaining limits honestly.",
+  "assets": [
+   {
+    "id": "source",
+    "name": "source",
+    "role": "source",
+    "width": 517,
+    "height": 517
+   }
+  ],
+  "journal": [],
+  "previews": [
+   {
+    "assetId": "source",
+    "role": "source",
+    "width": 512,
+    "height": 512,
+    "dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+   },
+   {
+    "assetId": "candidate-1",
+    "role": "candidate",
+    "width": 512,
+    "height": 512,
+    "dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+   },
+   {
+    "assetId": "source",
+    "role": "source",
+    "width": 376,
+    "height": 363,
+    "dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "crop": {
+     "x": 141,
+     "y": 65,
+     "width": 376,
+     "height": 363,
+     "sourceWidth": 517,
+     "sourceHeight": 517
+    }
+   },
+   {
+    "assetId": "candidate-1",
+    "role": "candidate",
+    "width": 376,
+    "height": 363,
+    "dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "crop": {
+     "x": 141,
+     "y": 65,
+     "width": 376,
+     "height": 363,
+     "sourceWidth": 517,
+     "sourceHeight": 517
+    }
+   }
+  ],
+  "feedback": "general-image-inspection-final-v1",
+  "previousProgram": null,
+  "shareEvidence": true,
+  "remainingExperiments": 14,
+  "remainingInspections": 0,
+  "observations": [],
+  "userDirections": [],
+  "imageServicesAllowed": false,
+  "imageService": {
+   "provider": "gemini",
+   "model": "gemini-nano-banana-2.1",
+   "maxCostMicrosPerCall": 4520000,
+   "executionRevision": "gemini-image-jpeg-full-frame-v3-best-of-3-ranked-v1"
+  },
+  "maxImageCostMicros": 36160000,
+  "requirements": [
+   {
+    "id": "req-1",
+    "text": "Correct demonstrated compositing defects so the mailbox installation, wooden surround and hallway read as one naturally photographed scene, with coherent edges, lighting and contact shadows."
+   },
+   {
+    "id": "req-2",
+    "text": "Preserve the mailbox products: door layout, numbers, locks, branding, hardware, proportions and useful photographic detail; do not redraw lettering or invent objects."
+   },
+   {
+    "id": "req-3",
+    "text": "Preserve the hallway\u2019s unrelated architecture, doorway, trim and flooring, along with the camera framing. Make only justified local repairs to visible artificial defects."
+   },
+   {
+    "id": "req-4",
+    "text": "Preserve every source alpha byte and inspect the combined result closely, reporting any unresolved limitations."
+   }
+  ],
+  "step": 1,
+  "browserMeasurement": {
+   "changedPixels": 3395,
+   "totalPixels": 267289,
+   "meanAbsoluteDelta": 0.21107303330851626,
+   "maxOutsideMaskDelta": null,
+   "opaquePixels": 267289
+  },
+  "verifiedFacts": {
+   "dimensionsMatchSource": true,
+   "sourceWidth": 517,
+   "sourceHeight": 517,
+   "candidateWidth": 517,
+   "candidateHeight": 517,
+   "totalPixels": 267289,
+   "changedPixels": 3395,
+   "sourceAlphaPreserved": true,
+   "alphaMismatchPixels": 0,
+   "maxAlphaDelta": 0,
+   "permissionMaskPresent": false,
+   "outsidePermissionPreserved": null,
+   "outsidePermissionMismatchPixels": null,
+   "maxOutsidePermissionDelta": null,
+   "detailTilesMeasured": 27,
+   "detailRetainedPercent": 79,
+   "detailLossTiles": 2
+  }
+ },
+ "response": {
+  "status": "completed",
+  "incomplete_details": null,
+  "output": [
+   {
+    "type": "message",
+    "content": [
+     {
+      "type": "output_text",
+      "text": "{\n  \"proposal\": {\n    \"sourceComparison\": {\n      \"localizedEvidence\": {\n        \"version\": \"general-image-localized-quality-v1\",\n        \"viewSetDigest\": \"d2f945ce1af8bfa33035abde4ed49289a82d51cf2b656a8eadc5dc4eec673dc0\",\n        \"findings\": [\n          {\n            \"requirementId\": \"req-1\",\n            \"viewIds\": [\"quality-view-2\", \"quality-view-3\"],\n            \"bbox\": {\n              \"x\": 0.385,\n              \"y\": 0.685,\n              \"width\": 0.605,\n              \"height\": 0.095\n            },\n            \"category\": \"contact\",\n            \"sourceObservation\": \"The lower metal perimeter has a conspicuous pale, irregular edge immediately above the recessed wooden sill.\",\n            \"candidateObservation\": \"The lower perimeter is darker and better integrated with the recess. The metal edge and wooden sill remain distinct, without a broad halo or displaced contour.\",\n            \"origin\": \"intentional-or-valid\",\n            \"disposition\": \"nonissue\",\n            \"severity\": \"none\",\n            \"confidence\": \"high\",\n            \"suggestedIntervention\": \"none\"\n          },\n          {\n            \"requirementId\": \"req-2\",\n            \"viewIds\": [\"quality-view-0\", \"quality-view-1\"],\n            \"bbox\": {\n              \"x\": 0.385,\n              \"y\": 0.125,\n              \"width\": 0.615,\n              \"height\": 0.655\n            },\n            \"category\": \"geometry\",\n            \"sourceObservation\": \"The installation contains narrow numbered doors, larger parcel doors, circular locks, projecting slot lips, small branding plates, and slightly irregular reflective metal seams.\",\n            \"candidateObservation\": \"These parts retain their positions, shapes, numbering and visible surface detail. Existing small lettering remains soft rather than being replaced with invented text. The retained bright seams follow the same metal boundaries and are not clearly matte remnants.\",\n            \"origin\": \"intentional-or-valid\",\n            \"disposition\": \"nonissue\",\n            \"severity\": \"none\",\n            \"confidence\": \"high\",\n            \"suggestedIntervention\": \"none\"\n          }\n        ]\n      },\n      \"revision\": \"source-comparison-v2\",\n      \"reviewScope\": \"individual-item\",\n      \"edgeEvidence\": \"sufficient\",\n      \"requirements\": [\n        {\n          \"requirementId\": \"req-1\",\n          \"sourceObservation\": \"The mailbox bank sits within a wooden recess, with a pale irregular lower perimeter that weakens its contact with the surround.\",\n          \"candidateObservation\": \"Localized darkening strengthens the recessed contact, particularly along the bottom and left perimeter. Lighting remains compatible with the hallway, and the supplied full and detail views show no significant new halo, floating contact or implausible geometry.\",\n          \"result\": \"met\"\n        },\n        {\n          \"requirementId\": \"req-2\",\n          \"sourceObservation\": \"Visible product features include numbered small doors, parcel doors labeled with P suffixes, locks, slot lips, branding plates, panel divisions and reflective metal edging.\",\n          \"candidateObservation\": \"Door layout, proportions, hardware, numbers and branding-plate marks remain visibly consistent with the source. No invented objects, redrawn lettering or broad loss of useful product detail is apparent.\",\n          \"result\": \"met\"\n        },\n        {\n          \"requirementId\": \"req-3\",\n          \"sourceObservation\": \"The hallway includes cream walls, a blue-gray doorway at left, beige stone skirting, large tiled flooring and a wood-grain mailbox surround, all within a square composition.\",\n          \"candidateObservation\": \"The doorway, wall corners, trim, floor joints, wooden surround and framing remain aligned with the source. Changes are localized to the installation boundary rather than unrelated architecture.\",\n          \"result\": \"met\"\n        },\n        {\n          \"requirementId\": \"req-4\",\n          \"sourceObservation\": \"The original is 517 \u00d7 517 pixels with source alpha subject to exact preservation.\",\n          \"candidateObservation\": \"Verified measurements confirm unchanged dimensions and every source alpha byte preserved, with zero alpha mismatches. Paired full-image and native-detail views were compared. Small source lettering remains difficult to read, so its transcription is not independently certified.\",\n          \"result\": \"met\"\n        }\n      ],\n      \"preservation\": {\n        \"sourceLandmarks\": [\n          \"Silver mailbox bank with numbered horizontal doors, larger parcel doors, circular locks, projecting slot lips and small branding plates.\",\n          \"Repeated vertical panel divisions and irregular reflective metal perimeter seams.\",\n          \"Brown wood-grain surround with a recessed inner border and lower sill.\",\n          \"Cream hallway walls and left-side blue-gray doorway with a deep reveal.\",\n          \"Beige stone skirting and large pale floor tiles with diagonal perspective joints.\",\n          \"Square camera framing with the mailbox installation continuing beyond the right image edge; no people are visible.\"\n        ],\n        \"candidateDifferences\": [\n          \"The mailbox perimeter, especially its lower contact with the wooden recess, is subtly darker and less conspicuously pale.\",\n          \"Mailbox doors, locks, slot lips, number marks, branding plates and panel proportions remain in corresponding positions.\",\n          \"Wood grain, doorway geometry, wall boundaries, skirting and floor joints retain their source appearance.\",\n          \"No additional objects, people, signs or product copies are visible.\"\n        ],\n        \"result\": \"preserved\"\n      }\n    },\n    \"kind\": \"critique\",\n    \"verdict\": \"accept\",\n    \"uncertainReason\": null,\n    \"summary\": \"Accept the restrained integration repair. The darker recessed perimeter improves mailbox contact while preserving the product and hallway. No blocking visual regression is demonstrated; small original lettering remains resolution-limited.\",\n    \"issues\": [],\n    \"metRequirementIds\": [\"req-1\", \"req-2\", \"req-3\", \"req-4\"],\n    \"unmetRequirementIds\": []\n  }\n}"
+     }
+    ]
+   }
+  ]
+ }
+}

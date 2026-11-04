@@ -1,0 +1,301 @@
+{
+ "replay": {
+  "run": "wave15-001",
+  "task": "s03-05-new-construction",
+  "call": 9,
+  "sourceHead": "024aa58ee351e196591cf666b9f44f75332505ce",
+  "covers": "critic revise, 6 views",
+  "expect": "admit"
+ },
+ "request": {
+  "version": "general-image-v13",
+  "taskId": "s03-05-new-construction",
+  "intentEpoch": 0,
+  "role": "critic",
+  "qualityEvidence": {
+   "version": "general-image-localized-quality-v1",
+   "taskId": "s03-05-new-construction",
+   "intentEpoch": 0,
+   "reviewUnitId": "candidate-1",
+   "sourceSha256": "2e2cd45097a10232e7e0d77670f097a5a1823a61a61a49db24900bea50994f1b",
+   "candidateSha256": "bcf943679e3977001b63f76415dc9a6201b3ef51c38754ff1d98b29e44ce82cf",
+   "sourceWidth": 958,
+   "sourceHeight": 958,
+   "detailAvailability": "available",
+   "views": [
+    {
+     "viewId": "quality-view-0",
+     "previewIndex": 0,
+     "assetId": "source",
+     "role": "source",
+     "kind": "individual-full",
+     "width": 512,
+     "height": 512,
+     "sourceRect": {
+      "x": 0,
+      "y": 0,
+      "width": 958,
+      "height": 958
+     },
+     "scale": "downsampled",
+     "previewSha256": "5a88f68d69bca269aee170140726a4dd7a824a0dfcf18ce733a4f491d62eb1d8"
+    },
+    {
+     "viewId": "quality-view-1",
+     "previewIndex": 1,
+     "assetId": "candidate-1",
+     "role": "candidate",
+     "kind": "individual-full",
+     "width": 512,
+     "height": 512,
+     "sourceRect": {
+      "x": 0,
+      "y": 0,
+      "width": 958,
+      "height": 958
+     },
+     "scale": "downsampled",
+     "previewSha256": "953c4f434a9316c395ff31aeadb84b6465a5d858854ca7b4b5470bee43ffb944"
+    },
+    {
+     "viewId": "quality-view-2",
+     "previewIndex": 2,
+     "assetId": "source",
+     "role": "source",
+     "kind": "native-detail",
+     "width": 163,
+     "height": 213,
+     "sourceRect": {
+      "x": 30,
+      "y": 426,
+      "width": 163,
+      "height": 213
+     },
+     "scale": "native",
+     "previewSha256": "40a91f7687936259e3df6533b9edf83ccbbc8186b2c0a6f03f300f00d3d23792"
+    },
+    {
+     "viewId": "quality-view-3",
+     "previewIndex": 3,
+     "assetId": "candidate-1",
+     "role": "candidate",
+     "kind": "native-detail",
+     "width": 163,
+     "height": 213,
+     "sourceRect": {
+      "x": 30,
+      "y": 426,
+      "width": 163,
+      "height": 213
+     },
+     "scale": "native",
+     "previewSha256": "ad75ac74c87c21f9336e785bcc7bb53e14941b1e57cc5a131963974068ba045f"
+    },
+    {
+     "viewId": "quality-view-4",
+     "previewIndex": 4,
+     "assetId": "source",
+     "role": "source",
+     "kind": "native-detail",
+     "width": 300,
+     "height": 320,
+     "sourceRect": {
+      "x": 0,
+      "y": 390,
+      "width": 300,
+      "height": 320
+     },
+     "scale": "native",
+     "previewSha256": "66f578121ba45ac9842f6e08cebbd543374455fde7e1cb1f65dcc99b91d48a3f"
+    },
+    {
+     "viewId": "quality-view-5",
+     "previewIndex": 5,
+     "assetId": "candidate-1",
+     "role": "candidate",
+     "kind": "native-detail",
+     "width": 300,
+     "height": 320,
+     "sourceRect": {
+      "x": 0,
+      "y": 390,
+      "width": 300,
+      "height": 320
+     },
+     "scale": "native",
+     "previewSha256": "d993795227ba6ec51f0250a5e7363ef8b80e8a8a1203d41ab90f3af9e67e84dc"
+    }
+   ],
+   "viewSetDigest": "0e33fdee12810234cdf9d54907bf42e7add174aed5f6572c03ddf81a7634c3e5"
+  },
+  "routingPolicyId": "2d9348647aca419ad97ca8792c24aed6353aa408c4f093461ccd5ce25e84633e",
+  "routing": {
+   "route": "critic",
+   "reason": "critic"
+  },
+  "maxModelCostMicros": 9840000,
+  "planAllowed": false,
+  "goal": "Make this composite marketing image look like one real, naturally photographed scene. The mailbox or storage products (and any people) were placed into a generated environment. Find and fix whatever gives that away: hard, haloed or mismatched subject edges, matte remnants, mismatched lighting or color, missing or floating contact shadows, and anything physically implausible or obviously AI-generated (warped or impossible geometry, garbled signage, malformed hands or limbs, duplicated or melting objects). Preserve the products exactly: door layout, numbers, locks, branding, hardware and proportions. Keep people's identities, poses and positions, the camera framing and real photographic detail. Do not redraw product lettering, invent objects or blur away useful detail. Preserve every source alpha byte. Full-image permission is an outer safety ceiling, not an instruction to regenerate everything. Inspect the combined result closely and report remaining limits honestly.",
+  "assets": [
+   {
+    "id": "source",
+    "name": "source",
+    "role": "source",
+    "width": 958,
+    "height": 958
+   }
+  ],
+  "journal": [],
+  "previews": [
+   {
+    "assetId": "source",
+    "role": "source",
+    "width": 512,
+    "height": 512,
+    "dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+   },
+   {
+    "assetId": "candidate-1",
+    "role": "candidate",
+    "width": 512,
+    "height": 512,
+    "dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+   },
+   {
+    "assetId": "source",
+    "role": "source",
+    "width": 163,
+    "height": 213,
+    "dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "crop": {
+     "x": 30,
+     "y": 426,
+     "width": 163,
+     "height": 213,
+     "sourceWidth": 958,
+     "sourceHeight": 958
+    }
+   },
+   {
+    "assetId": "candidate-1",
+    "role": "candidate",
+    "width": 163,
+    "height": 213,
+    "dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "crop": {
+     "x": 30,
+     "y": 426,
+     "width": 163,
+     "height": 213,
+     "sourceWidth": 958,
+     "sourceHeight": 958
+    }
+   },
+   {
+    "assetId": "source",
+    "role": "source",
+    "width": 300,
+    "height": 320,
+    "dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "crop": {
+     "x": 0,
+     "y": 390,
+     "width": 300,
+     "height": 320,
+     "sourceWidth": 958,
+     "sourceHeight": 958
+    }
+   },
+   {
+    "assetId": "candidate-1",
+    "role": "candidate",
+    "width": 300,
+    "height": 320,
+    "dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "crop": {
+     "x": 0,
+     "y": 390,
+     "width": 300,
+     "height": 320,
+     "sourceWidth": 958,
+     "sourceHeight": 958
+    }
+   }
+  ],
+  "feedback": "general-image-inspection-final-v1",
+  "previousProgram": null,
+  "shareEvidence": true,
+  "remainingExperiments": 14,
+  "remainingInspections": 0,
+  "observations": [],
+  "userDirections": [],
+  "imageServicesAllowed": false,
+  "imageService": {
+   "provider": "gemini",
+   "model": "gemini-nano-banana-2.1",
+   "maxCostMicrosPerCall": 4520000,
+   "executionRevision": "gemini-image-jpeg-full-frame-v3-best-of-3-ranked-v1"
+  },
+  "maxImageCostMicros": 36160000,
+  "requirements": [
+   {
+    "id": "req-1",
+    "text": "Correct demonstrated compositing artifacts so product and person edges, lighting, color and ground contact read as one naturally photographed scene."
+   },
+   {
+    "id": "req-2",
+    "text": "Preserve all mailbox products, including their door layouts, numbers, locks, branding, hardware, supports and proportions; retain useful photographic detail without redrawing lettering."
+   },
+   {
+    "id": "req-3",
+    "text": "Preserve both workers\u2019 identities, poses and positions, the camera framing, and unrelated scene structures; correct only demonstrated implausible or generated-looking details."
+   },
+   {
+    "id": "req-4",
+    "text": "Preserve every source alpha byte and inspect the combined result closely, reporting any unresolved limitations honestly."
+   }
+  ],
+  "step": 1,
+  "browserMeasurement": {
+   "changedPixels": 5331,
+   "totalPixels": 917764,
+   "meanAbsoluteDelta": 0.13573424104671789,
+   "maxOutsideMaskDelta": null,
+   "opaquePixels": 917764
+  },
+  "verifiedFacts": {
+   "dimensionsMatchSource": true,
+   "sourceWidth": 958,
+   "sourceHeight": 958,
+   "candidateWidth": 958,
+   "candidateHeight": 958,
+   "totalPixels": 917764,
+   "changedPixels": 5331,
+   "sourceAlphaPreserved": true,
+   "alphaMismatchPixels": 0,
+   "maxAlphaDelta": 0,
+   "permissionMaskPresent": false,
+   "outsidePermissionPreserved": null,
+   "outsidePermissionMismatchPixels": null,
+   "maxOutsidePermissionDelta": null,
+   "detailTilesMeasured": 40,
+   "detailRetainedPercent": 63,
+   "detailLossTiles": 13
+  }
+ },
+ "response": {
+  "status": "completed",
+  "incomplete_details": null,
+  "output": [
+   {
+    "type": "message",
+    "content": [
+     {
+      "type": "output_text",
+      "text": "{\n  \"proposal\": {\n    \"sourceComparison\": {\n      \"localizedEvidence\": {\n        \"version\": \"general-image-localized-quality-v1\",\n        \"viewSetDigest\": \"0e33fdee12810234cdf9d54907bf42e7add174aed5f6572c03ddf81a7634c3e5\",\n        \"findings\": [\n          {\n            \"requirementId\": \"req-1\",\n            \"viewIds\": [\"quality-view-4\", \"quality-view-5\"],\n            \"bbox\": {\n              \"x\": 0.052,\n              \"y\": 0.453,\n              \"width\": 0.063,\n              \"height\": 0.126\n            },\n            \"category\": \"matte-edge\",\n            \"sourceObservation\": \"The standing worker\u2019s left shoulder and outer vest have a relatively distinct silhouette against the dark mailbox, with visible reflective-strip and fabric detail.\",\n            \"candidateObservation\": \"An olive-colored soft band spreads along the shoulder and outer vest boundary, while the nearby reflective strip and fabric become smeared. This substitutes a soft transition for the original edge rather than convincingly integrating it.\",\n            \"origin\": \"introduced\",\n            \"disposition\": \"defect\",\n            \"severity\": \"minor\",\n            \"confidence\": \"high\",\n            \"suggestedIntervention\": \"local-compositing\"\n          },\n          {\n            \"requirementId\": \"req-3\",\n            \"viewIds\": [\"quality-view-4\", \"quality-view-5\"],\n            \"bbox\": {\n              \"x\": 0.032,\n              \"y\": 0.455,\n              \"width\": 0.145,\n              \"height\": 0.249\n            },\n            \"category\": \"texture\",\n            \"sourceObservation\": \"The standing worker has visible vest creases, arm shading, denim texture, and distinct boot uppers and sole edges.\",\n            \"candidateObservation\": \"The pose and location remain, but smoothing reduces arm and vest detail and flattens the boots into softer tan patches, particularly around their soles and ground boundaries. This loses useful photographic detail without a demonstrated need to replace it.\",\n            \"origin\": \"introduced\",\n            \"disposition\": \"defect\",\n            \"severity\": \"minor\",\n            \"confidence\": \"high\",\n            \"suggestedIntervention\": \"local-compositing\"\n          }\n        ]\n      },\n      \"revision\": \"source-comparison-v2\",\n      \"reviewScope\": \"individual-item\",\n      \"edgeEvidence\": \"sufficient\",\n      \"requirements\": [\n        {\n          \"requirementId\": \"req-1\",\n          \"sourceObservation\": \"Mailbox banks and two workers occupy a concrete walkway with visible pedestal shadows and boot contact. The standing worker has conspicuously crisp boundaries against the cabinets.\",\n          \"candidateObservation\": \"The scene\u2019s lighting and existing pedestal shadows remain consistent, but soft olive smearing around the standing worker\u2019s shoulder and vest, together with softened boot boundaries, does not achieve clean photographic integration.\",\n          \"result\": \"unmet\"\n        },\n        {\n          \"requirementId\": \"req-2\",\n          \"sourceObservation\": \"Olive mailbox banks contain repeated numbered doors, small metallic locks, larger lower compartments, flat side panels, pedestal supports, bolted baseplates, and small existing labels.\",\n          \"candidateObservation\": \"The visible door arrangements, lettering patterns, locks, cabinet proportions, supports, baseplates, and side-panel details remain in corresponding positions. No product redraw, invented lettering, or duplicated cabinet is visible.\",\n          \"result\": \"met\"\n        },\n        {\n          \"requirementId\": \"req-3\",\n          \"sourceObservation\": \"A standing worker at left wears a hard hat, reflective vest, dark shirt, jeans and boots; a kneeling worker at right has a hard hat, vest, tool belt and drill. The background contains concrete apartment walls, metal balconies, windows, doors, gravel and paving.\",\n          \"candidateObservation\": \"Both workers retain their identities, poses and positions, and the framing and surrounding structures remain unchanged. However, the standing worker\u2019s vest, arms and footwear lose useful texture and edge detail through localized smoothing, contrary to the photographic-detail preservation direction.\",\n          \"result\": \"unmet\"\n        },\n        {\n          \"requirementId\": \"req-4\",\n          \"sourceObservation\": \"The original is a 958-by-958 image with source alpha bytes subject to exact preservation.\",\n          \"candidateObservation\": \"Verified measurements confirm unchanged dimensions and every source alpha byte preserved, with zero alpha mismatches. The supplied full views and matched native crops were compared; the remaining worker-edge and detail limitations are reported here. Native close-up coverage is concentrated on the standing worker, not the entire scene.\",\n          \"result\": \"met\"\n        }\n      ],\n      \"preservation\": {\n        \"sourceLandmarks\": [\n          \"Olive mailbox banks with numbered small doors, locks, larger lower doors, side panels, pedestal posts and bolted baseplates.\",\n          \"Small existing cabinet labels and metallic door hardware.\",\n          \"Standing worker\u2019s hard hat, reflective vest and stripes, dark shirt, extended arms, jeans and brown boots.\",\n          \"Kneeling worker\u2019s hard hat, reflective vest, bent legs, boots, tool belt and handheld drill.\",\n          \"Vertical spirit level beside the foreground cabinet.\",\n          \"Concrete apartment facade, mesh balcony railings, windows and dark ground-floor doors next to the concrete walkway, gravel and bare ground.\"\n        ],\n        \"candidateDifferences\": [\n          \"Mailbox layouts, hardware, lettering patterns, supports and proportions remain visibly aligned with the source.\",\n          \"Both workers retain their poses, locations and recognizable appearance; the kneeling worker and adjacent level show no evident alteration.\",\n          \"The standing worker\u2019s shoulder and vest boundary acquire a soft olive smear.\",\n          \"Standing-worker fabric, arm shading and boot details are softened, with reduced sole definition.\",\n          \"Camera framing, background structures and existing cabinet shadows remain unchanged.\"\n        ],\n        \"result\": \"regressed\"\n      }\n    },\n    \"kind\": \"critique\",\n    \"verdict\": \"revise\",\n    \"uncertainReason\": null,\n    \"summary\": \"Products, framing and alpha are preserved, but the standing-worker treatment introduces smeared edges and loses photographic detail. Restore that detail and use a more restrained boundary correction before keeping this result.\",\n    \"issues\": [\n      \"req-1: The standing worker\u2019s shoulder and vest show a soft olive edge smear rather than a clean, naturally integrated boundary.\",\n      \"req-3: Local smoothing reduces useful vest, arm and boot detail, including boot-to-ground definition.\"\n    ],\n    \"metRequirementIds\": [\"req-2\", \"req-4\"],\n    \"unmetRequirementIds\": [\"req-1\", \"req-3\"]\n  }\n}"
+     }
+    ]
+   }
+  ]
+ }
+}

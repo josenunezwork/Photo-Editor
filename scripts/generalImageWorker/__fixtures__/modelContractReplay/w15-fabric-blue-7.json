@@ -1,0 +1,308 @@
+{
+ "replay": {
+  "run": "wave15-001",
+  "task": "fabric-blue",
+  "call": 7,
+  "sourceHead": "024aa58ee351e196591cf666b9f44f75332505ce",
+  "covers": "expert-critic revise, 6 views",
+  "expect": "admit"
+ },
+ "request": {
+  "version": "general-image-v13",
+  "taskId": "fabric-blue",
+  "intentEpoch": 0,
+  "role": "critic",
+  "qualityEvidence": {
+   "version": "general-image-localized-quality-v1",
+   "taskId": "fabric-blue",
+   "intentEpoch": 0,
+   "reviewUnitId": "candidate-1",
+   "sourceSha256": "dc82d9074af0f8ab59ad84ad322e09084e1b5fed5feffe2b030f008b4c60d8cb",
+   "candidateSha256": "914229391e7747c3915499352ca4fd80e3e36fa7559d4512a9cc7329c28ddba4",
+   "sourceWidth": 1536,
+   "sourceHeight": 1024,
+   "detailAvailability": "available",
+   "views": [
+    {
+     "viewId": "quality-view-0",
+     "previewIndex": 0,
+     "assetId": "source",
+     "role": "source",
+     "kind": "individual-full",
+     "width": 512,
+     "height": 341,
+     "sourceRect": {
+      "x": 0,
+      "y": 0,
+      "width": 1536,
+      "height": 1024
+     },
+     "scale": "downsampled",
+     "previewSha256": "4ee24ed454b2af1e92ff05e4c13e99fa49925dcb3fcabbe3cf7a866f1e49241f"
+    },
+    {
+     "viewId": "quality-view-1",
+     "previewIndex": 1,
+     "assetId": "candidate-1",
+     "role": "candidate",
+     "kind": "individual-full",
+     "width": 512,
+     "height": 341,
+     "sourceRect": {
+      "x": 0,
+      "y": 0,
+      "width": 1536,
+      "height": 1024
+     },
+     "scale": "downsampled",
+     "previewSha256": "d0e7ca75d4fd535aa35cb9dec942a3b7d94a56ad6af00f45ac87f787fc5ba543"
+    },
+    {
+     "viewId": "quality-view-2",
+     "previewIndex": 2,
+     "assetId": "source",
+     "role": "source",
+     "kind": "native-detail",
+     "width": 96,
+     "height": 96,
+     "sourceRect": {
+      "x": 624,
+      "y": 490,
+      "width": 96,
+      "height": 96
+     },
+     "scale": "native",
+     "previewSha256": "3731033fc8854d2abf48116ae915eef8be7a100994f979be5bacacde2db2afc0"
+    },
+    {
+     "viewId": "quality-view-3",
+     "previewIndex": 3,
+     "assetId": "candidate-1",
+     "role": "candidate",
+     "kind": "native-detail",
+     "width": 96,
+     "height": 96,
+     "sourceRect": {
+      "x": 624,
+      "y": 490,
+      "width": 96,
+      "height": 96
+     },
+     "scale": "native",
+     "previewSha256": "87800cbffcf2c901a8543a36e32b9f436d179e43586b2e1c243bbcd955708fde"
+    },
+    {
+     "viewId": "quality-view-4",
+     "previewIndex": 4,
+     "assetId": "source",
+     "role": "source",
+     "kind": "native-detail",
+     "width": 210,
+     "height": 220,
+     "sourceRect": {
+      "x": 640,
+      "y": 430,
+      "width": 210,
+      "height": 220
+     },
+     "scale": "native",
+     "previewSha256": "da74139fe85fdf8fb0ba7e8d28728da24cb6c0cf40d8476c443de777962e81ef"
+    },
+    {
+     "viewId": "quality-view-5",
+     "previewIndex": 5,
+     "assetId": "candidate-1",
+     "role": "candidate",
+     "kind": "native-detail",
+     "width": 210,
+     "height": 220,
+     "sourceRect": {
+      "x": 640,
+      "y": 430,
+      "width": 210,
+      "height": 220
+     },
+     "scale": "native",
+     "previewSha256": "a094dd00b5835b70d333a177065dad19c652a4c4b72332118a118d83419d8252"
+    }
+   ],
+   "viewSetDigest": "9cb3966efa245bd23944d155dcf2c38d05f6daa9309839170cc5ad8748bf8086"
+  },
+  "routingPolicyId": "2d9348647aca419ad97ca8792c24aed6353aa408c4f093461ccd5ce25e84633e",
+  "routing": {
+   "route": "expert-critic",
+   "reason": "generative-review"
+  },
+  "maxModelCostMicros": 9840000,
+  "planAllowed": false,
+  "goal": "Please change the fabric on the single front-facing chair beneath the center window to a rich dark blue woven fabric, including the backrest, seat and both padded armrests. Keep the same chair shape, cushion shapes, seams and four backrest buttons in their original two-by-two positions. Keep the chair frame, the other chair and the rest of the room unchanged. Make the new material look natural in the existing light, with coherent fabric at the backrest\u2013seat junction.",
+  "assets": [
+   {
+    "id": "source",
+    "name": "source",
+    "role": "source",
+    "width": 1536,
+    "height": 1024
+   },
+   {
+    "id": "mask",
+    "name": "mask",
+    "role": "mask",
+    "width": 1536,
+    "height": 1024
+   }
+  ],
+  "journal": [],
+  "previews": [
+   {
+    "assetId": "source",
+    "role": "source",
+    "width": 512,
+    "height": 341,
+    "dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+   },
+   {
+    "assetId": "candidate-1",
+    "role": "candidate",
+    "width": 512,
+    "height": 341,
+    "dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+   },
+   {
+    "assetId": "source",
+    "role": "source",
+    "width": 96,
+    "height": 96,
+    "dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "crop": {
+     "x": 624,
+     "y": 490,
+     "width": 96,
+     "height": 96,
+     "sourceWidth": 1536,
+     "sourceHeight": 1024
+    }
+   },
+   {
+    "assetId": "candidate-1",
+    "role": "candidate",
+    "width": 96,
+    "height": 96,
+    "dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "crop": {
+     "x": 624,
+     "y": 490,
+     "width": 96,
+     "height": 96,
+     "sourceWidth": 1536,
+     "sourceHeight": 1024
+    }
+   },
+   {
+    "assetId": "source",
+    "role": "source",
+    "width": 210,
+    "height": 220,
+    "dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "crop": {
+     "x": 640,
+     "y": 430,
+     "width": 210,
+     "height": 220,
+     "sourceWidth": 1536,
+     "sourceHeight": 1024
+    }
+   },
+   {
+    "assetId": "candidate-1",
+    "role": "candidate",
+    "width": 210,
+    "height": 220,
+    "dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "crop": {
+     "x": 640,
+     "y": 430,
+     "width": 210,
+     "height": 220,
+     "sourceWidth": 1536,
+     "sourceHeight": 1024
+    }
+   }
+  ],
+  "feedback": "general-image-inspection-final-v1",
+  "previousProgram": null,
+  "shareEvidence": true,
+  "remainingExperiments": 16,
+  "remainingInspections": 0,
+  "observations": [],
+  "userDirections": [],
+  "imageServicesAllowed": false,
+  "imageService": {
+   "provider": "gemini",
+   "model": "gemini-nano-banana-2.1",
+   "maxCostMicrosPerCall": 4520000,
+   "executionRevision": "gemini-image-jpeg-full-frame-v3-best-of-3-ranked-v1"
+  },
+  "maxImageCostMicros": 36160000,
+  "requirements": [
+   {
+    "id": "req-1",
+    "text": "Change the front-facing chair beneath the center window to rich dark blue woven upholstery across its backrest, seat and both padded armrests."
+   },
+   {
+    "id": "req-2",
+    "text": "Preserve the chair and cushion shapes, seams, and all four backrest buttons in their original two-by-two positions."
+   },
+   {
+    "id": "req-3",
+    "text": "Make the fabric look natural under the existing lighting, with coherent material at the backrest\u2013seat junction."
+   },
+   {
+    "id": "req-4",
+    "text": "Keep the chair frame, the other chair and the rest of the room unchanged."
+   }
+  ],
+  "step": 1,
+  "browserMeasurement": {
+   "changedPixels": 28253,
+   "totalPixels": 1572864,
+   "meanAbsoluteDelta": 0.4378560384114583,
+   "maxOutsideMaskDelta": 0,
+   "opaquePixels": 1572864
+  },
+  "verifiedFacts": {
+   "dimensionsMatchSource": true,
+   "sourceWidth": 1536,
+   "sourceHeight": 1024,
+   "candidateWidth": 1536,
+   "candidateHeight": 1024,
+   "totalPixels": 1572864,
+   "changedPixels": 28253,
+   "sourceAlphaPreserved": true,
+   "alphaMismatchPixels": 0,
+   "maxAlphaDelta": 0,
+   "permissionMaskPresent": true,
+   "outsidePermissionPreserved": true,
+   "outsidePermissionMismatchPixels": 0,
+   "maxOutsidePermissionDelta": 0,
+   "detailTilesMeasured": 113,
+   "detailRetainedPercent": 26,
+   "detailLossTiles": 96
+  }
+ },
+ "response": {
+  "status": "completed",
+  "incomplete_details": null,
+  "output": [
+   {
+    "type": "message",
+    "content": [
+     {
+      "type": "output_text",
+      "text": "{\n  \"proposal\": {\n    \"sourceComparison\": {\n      \"localizedEvidence\": {\n        \"version\": \"general-image-localized-quality-v1\",\n        \"viewSetDigest\": \"9cb3966efa245bd23944d155dcf2c38d05f6daa9309839170cc5ad8748bf8086\",\n        \"findings\": [\n          {\n            \"requirementId\": \"req-3\",\n            \"viewIds\": [\"quality-view-4\", \"quality-view-5\"],\n            \"bbox\": {\n              \"x\": 0.435,\n              \"y\": 0.494,\n              \"width\": 0.055,\n              \"height\": 0.045\n            },\n            \"category\": \"lighting\",\n            \"sourceObservation\": \"The lower-left backrest has relatively even fabric shading leading into the horizontal backrest\u2013seat junction.\",\n            \"candidateObservation\": \"A conspicuous, sharply diagonal dark wedge crosses the lower-left backrest and meets the seat junction. Its abrupt shading makes this corner read as folded or patched rather than continuous upholstery under the room's soft light.\",\n            \"origin\": \"introduced\",\n            \"disposition\": \"defect\",\n            \"severity\": \"minor\",\n            \"confidence\": \"high\",\n            \"suggestedIntervention\": \"bounded-image-repair\"\n          }\n        ]\n      },\n      \"revision\": \"source-comparison-v2\",\n      \"reviewScope\": \"individual-item\",\n      \"edgeEvidence\": \"sufficient\",\n      \"requirements\": [\n        {\n          \"requirementId\": \"req-1\",\n          \"sourceObservation\": \"The front-facing chair beneath the center window has brown woven upholstery on its backrest, seat and two padded armrests.\",\n          \"candidateObservation\": \"All four requested upholstered areas are visibly dark blue, with fine fabric texture remaining visible.\",\n          \"result\": \"met\"\n        },\n        {\n          \"requirementId\": \"req-2\",\n          \"sourceObservation\": \"The chair has a rectangular back cushion, a broad seat cushion, narrow padded arms, visible cushion boundaries and four recessed backrest buttons in a two-by-two arrangement.\",\n          \"candidateObservation\": \"The cushion outlines, arm shapes, principal seams and four button positions remain aligned with the source. The dark diagonal junction shading is problematic aesthetically, but does not independently establish changed geometry.\",\n          \"result\": \"met\"\n        },\n        {\n          \"requirementId\": \"req-3\",\n          \"sourceObservation\": \"The original upholstery has softly varying illumination and an unobtrusive horizontal transition between the backrest and seat.\",\n          \"candidateObservation\": \"Most blue upholstery follows the existing lighting, but the lower-left backrest contains an abrupt dark triangular transition that disrupts the natural, coherent appearance of the backrest\u2013seat junction.\",\n          \"result\": \"unmet\"\n        },\n        {\n          \"requirementId\": \"req-4\",\n          \"sourceObservation\": \"The target chair has a brown exposed frame. The room includes another brown chair, a side table and lamp, windows and shutters, plants, a patterned rug, wood flooring, dining furniture and a distant fireplace and television.\",\n          \"candidateObservation\": \"These elements remain visibly unchanged, including the exposed target-chair frame. Verified measurements also confirm unchanged pixels outside the permission mask, unchanged dimensions and preserved source alpha.\",\n          \"result\": \"met\"\n        }\n      ],\n      \"preservation\": {\n        \"sourceLandmarks\": [\n          \"Brown woven front-facing chair beneath the center window, with rectangular back cushion, broad seat cushion and two padded armrests.\",\n          \"Four recessed backrest buttons in their original two-by-two arrangement and visible cushion seams.\",\n          \"Exposed brown chair frame, arm supports and legs.\",\n          \"Second angled brown upholstered chair beside a table and lamp.\",\n          \"White windows and shutters, foreground plant, patterned rug and wood floor.\",\n          \"Dining table and chairs, background plant, fireplace, clock and television; no prominent readable lettering.\"\n        ],\n        \"candidateDifferences\": [\n          \"The target upholstery changes from brown to dark blue across the backrest, seat and both arm pads, as requested.\",\n          \"The chair outlines, cushion boundaries and four backrest buttons retain their source locations.\",\n          \"An introduced dark diagonal wedge at the lower-left backrest disrupts local shading coherence; it is not sufficient evidence by itself of changed chair geometry.\",\n          \"The exposed frame, second chair, furnishings and room retain their source appearance.\"\n        ],\n        \"result\": \"preserved\"\n      }\n    },\n    \"kind\": \"critique\",\n    \"verdict\": \"revise\",\n    \"uncertainReason\": null,\n    \"summary\": \"The dark blue upholstery is applied to all requested parts, with the chair details and room preserved. Revise the abrupt dark triangular shading at the lower-left backrest\u2013seat junction to make the fabric read naturally and continuously.\",\n    \"issues\": [\n      \"req-3: The lower-left backrest has an introduced, sharply diagonal dark wedge that disrupts the requested natural lighting and coherent upholstery junction.\"\n    ],\n    \"metRequirementIds\": [\"req-1\", \"req-2\", \"req-4\"],\n    \"unmetRequirementIds\": [\"req-3\"]\n  }\n}"
+     }
+    ]
+   }
+  ]
+ }
+}

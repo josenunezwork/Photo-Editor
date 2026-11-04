@@ -1,0 +1,308 @@
+{
+ "replay": {
+  "run": "wave15-001",
+  "task": "fabric-blue",
+  "call": 5,
+  "sourceHead": "024aa58ee351e196591cf666b9f44f75332505ce",
+  "covers": "expert-critic inspect, 6 views",
+  "expect": "admit"
+ },
+ "request": {
+  "version": "general-image-v13",
+  "taskId": "fabric-blue",
+  "intentEpoch": 0,
+  "role": "critic",
+  "qualityEvidence": {
+   "version": "general-image-localized-quality-v1",
+   "taskId": "fabric-blue",
+   "intentEpoch": 0,
+   "reviewUnitId": "candidate-1",
+   "sourceSha256": "dc82d9074af0f8ab59ad84ad322e09084e1b5fed5feffe2b030f008b4c60d8cb",
+   "candidateSha256": "914229391e7747c3915499352ca4fd80e3e36fa7559d4512a9cc7329c28ddba4",
+   "sourceWidth": 1536,
+   "sourceHeight": 1024,
+   "detailAvailability": "available",
+   "views": [
+    {
+     "viewId": "quality-view-0",
+     "previewIndex": 0,
+     "assetId": "source",
+     "role": "source",
+     "kind": "individual-full",
+     "width": 512,
+     "height": 341,
+     "sourceRect": {
+      "x": 0,
+      "y": 0,
+      "width": 1536,
+      "height": 1024
+     },
+     "scale": "downsampled",
+     "previewSha256": "4ee24ed454b2af1e92ff05e4c13e99fa49925dcb3fcabbe3cf7a866f1e49241f"
+    },
+    {
+     "viewId": "quality-view-1",
+     "previewIndex": 1,
+     "assetId": "candidate-1",
+     "role": "candidate",
+     "kind": "individual-full",
+     "width": 512,
+     "height": 341,
+     "sourceRect": {
+      "x": 0,
+      "y": 0,
+      "width": 1536,
+      "height": 1024
+     },
+     "scale": "downsampled",
+     "previewSha256": "d0e7ca75d4fd535aa35cb9dec942a3b7d94a56ad6af00f45ac87f787fc5ba543"
+    },
+    {
+     "viewId": "quality-view-2",
+     "previewIndex": 2,
+     "assetId": "source",
+     "role": "source",
+     "kind": "native-detail",
+     "width": 96,
+     "height": 96,
+     "sourceRect": {
+      "x": 624,
+      "y": 490,
+      "width": 96,
+      "height": 96
+     },
+     "scale": "native",
+     "previewSha256": "3731033fc8854d2abf48116ae915eef8be7a100994f979be5bacacde2db2afc0"
+    },
+    {
+     "viewId": "quality-view-3",
+     "previewIndex": 3,
+     "assetId": "candidate-1",
+     "role": "candidate",
+     "kind": "native-detail",
+     "width": 96,
+     "height": 96,
+     "sourceRect": {
+      "x": 624,
+      "y": 490,
+      "width": 96,
+      "height": 96
+     },
+     "scale": "native",
+     "previewSha256": "87800cbffcf2c901a8543a36e32b9f436d179e43586b2e1c243bbcd955708fde"
+    },
+    {
+     "viewId": "quality-view-4",
+     "previewIndex": 4,
+     "assetId": "source",
+     "role": "source",
+     "kind": "native-detail",
+     "width": 210,
+     "height": 220,
+     "sourceRect": {
+      "x": 640,
+      "y": 430,
+      "width": 210,
+      "height": 220
+     },
+     "scale": "native",
+     "previewSha256": "da74139fe85fdf8fb0ba7e8d28728da24cb6c0cf40d8476c443de777962e81ef"
+    },
+    {
+     "viewId": "quality-view-5",
+     "previewIndex": 5,
+     "assetId": "candidate-1",
+     "role": "candidate",
+     "kind": "native-detail",
+     "width": 210,
+     "height": 220,
+     "sourceRect": {
+      "x": 640,
+      "y": 430,
+      "width": 210,
+      "height": 220
+     },
+     "scale": "native",
+     "previewSha256": "a094dd00b5835b70d333a177065dad19c652a4c4b72332118a118d83419d8252"
+    }
+   ],
+   "viewSetDigest": "9cb3966efa245bd23944d155dcf2c38d05f6daa9309839170cc5ad8748bf8086"
+  },
+  "routingPolicyId": "2d9348647aca419ad97ca8792c24aed6353aa408c4f093461ccd5ce25e84633e",
+  "routing": {
+   "route": "expert-critic",
+   "reason": "generative-review"
+  },
+  "maxModelCostMicros": 9840000,
+  "planAllowed": false,
+  "goal": "Please change the fabric on the single front-facing chair beneath the center window to a rich dark blue woven fabric, including the backrest, seat and both padded armrests. Keep the same chair shape, cushion shapes, seams and four backrest buttons in their original two-by-two positions. Keep the chair frame, the other chair and the rest of the room unchanged. Make the new material look natural in the existing light, with coherent fabric at the backrest\u2013seat junction.",
+  "assets": [
+   {
+    "id": "source",
+    "name": "source",
+    "role": "source",
+    "width": 1536,
+    "height": 1024
+   },
+   {
+    "id": "mask",
+    "name": "mask",
+    "role": "mask",
+    "width": 1536,
+    "height": 1024
+   }
+  ],
+  "journal": [],
+  "previews": [
+   {
+    "assetId": "source",
+    "role": "source",
+    "width": 512,
+    "height": 341,
+    "dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+   },
+   {
+    "assetId": "candidate-1",
+    "role": "candidate",
+    "width": 512,
+    "height": 341,
+    "dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+   },
+   {
+    "assetId": "source",
+    "role": "source",
+    "width": 96,
+    "height": 96,
+    "dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "crop": {
+     "x": 624,
+     "y": 490,
+     "width": 96,
+     "height": 96,
+     "sourceWidth": 1536,
+     "sourceHeight": 1024
+    }
+   },
+   {
+    "assetId": "candidate-1",
+    "role": "candidate",
+    "width": 96,
+    "height": 96,
+    "dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "crop": {
+     "x": 624,
+     "y": 490,
+     "width": 96,
+     "height": 96,
+     "sourceWidth": 1536,
+     "sourceHeight": 1024
+    }
+   },
+   {
+    "assetId": "source",
+    "role": "source",
+    "width": 210,
+    "height": 220,
+    "dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "crop": {
+     "x": 640,
+     "y": 430,
+     "width": 210,
+     "height": 220,
+     "sourceWidth": 1536,
+     "sourceHeight": 1024
+    }
+   },
+   {
+    "assetId": "candidate-1",
+    "role": "candidate",
+    "width": 210,
+    "height": 220,
+    "dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "crop": {
+     "x": 640,
+     "y": 430,
+     "width": 210,
+     "height": 220,
+     "sourceWidth": 1536,
+     "sourceHeight": 1024
+    }
+   }
+  ],
+  "feedback": "Browser-created candidate measurements: The browser measured 28253 changed pixels.\nAdvisory partial-application check: detected 1 unchanged/weakly-changed boundary fringe segment(s) (20 px total; top: partial-fringe-1(x=670,y=534,w=4,h=8) [20px]) where pixels stayed close to the source object color while neighboring pixels changed. Inspect the attached native close-up crops and address each surfaced finding in localizedEvidence.findings.",
+  "previousProgram": null,
+  "shareEvidence": true,
+  "remainingExperiments": 16,
+  "remainingInspections": 1,
+  "observations": [],
+  "userDirections": [],
+  "imageServicesAllowed": false,
+  "imageService": {
+   "provider": "gemini",
+   "model": "gemini-nano-banana-2.1",
+   "maxCostMicrosPerCall": 4520000,
+   "executionRevision": "gemini-image-jpeg-full-frame-v3-best-of-3-ranked-v1"
+  },
+  "maxImageCostMicros": 36160000,
+  "requirements": [
+   {
+    "id": "req-1",
+    "text": "Change the front-facing chair beneath the center window to rich dark blue woven upholstery across its backrest, seat and both padded armrests."
+   },
+   {
+    "id": "req-2",
+    "text": "Preserve the chair and cushion shapes, seams, and all four backrest buttons in their original two-by-two positions."
+   },
+   {
+    "id": "req-3",
+    "text": "Make the fabric look natural under the existing lighting, with coherent material at the backrest\u2013seat junction."
+   },
+   {
+    "id": "req-4",
+    "text": "Keep the chair frame, the other chair and the rest of the room unchanged."
+   }
+  ],
+  "step": 1,
+  "browserMeasurement": {
+   "changedPixels": 28253,
+   "totalPixels": 1572864,
+   "meanAbsoluteDelta": 0.4378560384114583,
+   "maxOutsideMaskDelta": 0,
+   "opaquePixels": 1572864
+  },
+  "verifiedFacts": {
+   "dimensionsMatchSource": true,
+   "sourceWidth": 1536,
+   "sourceHeight": 1024,
+   "candidateWidth": 1536,
+   "candidateHeight": 1024,
+   "totalPixels": 1572864,
+   "changedPixels": 28253,
+   "sourceAlphaPreserved": true,
+   "alphaMismatchPixels": 0,
+   "maxAlphaDelta": 0,
+   "permissionMaskPresent": true,
+   "outsidePermissionPreserved": true,
+   "outsidePermissionMismatchPixels": 0,
+   "maxOutsidePermissionDelta": 0,
+   "detailTilesMeasured": 113,
+   "detailRetainedPercent": 26,
+   "detailLossTiles": 96
+  }
+ },
+ "response": {
+  "status": "completed",
+  "incomplete_details": null,
+  "output": [
+   {
+    "type": "message",
+    "content": [
+     {
+      "type": "output_text",
+      "text": "{\n  \"proposal\": {\n    \"kind\": \"inspect\",\n    \"views\": [\n      {\n        \"assetId\": \"candidate-1\",\n        \"rect\": {\n          \"x\": 660,\n          \"y\": 500,\n          \"width\": 170,\n          \"height\": 120\n        }\n      }\n    ]\n  }\n}"
+     }
+    ]
+   }
+  ]
+ }
+}

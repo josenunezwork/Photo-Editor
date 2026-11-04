@@ -1,0 +1,369 @@
+{
+ "replay": {
+  "run": "wave15-001",
+  "task": "s01-02-cell-phone-storage",
+  "call": 11,
+  "sourceHead": "024aa58ee351e196591cf666b9f44f75332505ce",
+  "covers": "critic inspect, 8 views",
+  "expect": "admit"
+ },
+ "request": {
+  "version": "general-image-v13",
+  "taskId": "s01-02-cell-phone-storage",
+  "intentEpoch": 0,
+  "role": "critic",
+  "qualityEvidence": {
+   "version": "general-image-localized-quality-v1",
+   "taskId": "s01-02-cell-phone-storage",
+   "intentEpoch": 0,
+   "reviewUnitId": "candidate-1",
+   "sourceSha256": "9dc452e3103c4923a59c65bc299ec7056203cec8058b6b8efc0b11197602fefe",
+   "candidateSha256": "b62007ff662a5d733dc8e1737ef12e2d9362f54d21275989966752ffc00e1ec0",
+   "sourceWidth": 1300,
+   "sourceHeight": 1300,
+   "detailAvailability": "available",
+   "views": [
+    {
+     "viewId": "quality-view-0",
+     "previewIndex": 0,
+     "assetId": "source",
+     "role": "source",
+     "kind": "individual-full",
+     "width": 512,
+     "height": 512,
+     "sourceRect": {
+      "x": 0,
+      "y": 0,
+      "width": 1300,
+      "height": 1300
+     },
+     "scale": "downsampled",
+     "previewSha256": "da489cf4972254b76aeacbfe22344be1d213f8d421c9b794e40da528173125b2"
+    },
+    {
+     "viewId": "quality-view-1",
+     "previewIndex": 1,
+     "assetId": "candidate-1",
+     "role": "candidate",
+     "kind": "individual-full",
+     "width": 512,
+     "height": 512,
+     "sourceRect": {
+      "x": 0,
+      "y": 0,
+      "width": 1300,
+      "height": 1300
+     },
+     "scale": "downsampled",
+     "previewSha256": "37fa2e25513c928dafa23ca961434d257b53d45c06c58d2287131c5e4e4a243a"
+    },
+    {
+     "viewId": "quality-view-2",
+     "previewIndex": 2,
+     "assetId": "source",
+     "role": "source",
+     "kind": "native-detail",
+     "width": 130,
+     "height": 256,
+     "sourceRect": {
+      "x": 1144,
+      "y": 652,
+      "width": 130,
+      "height": 256
+     },
+     "scale": "native",
+     "previewSha256": "b992ab318b7cfbd2f959ffbd514a1371687a33fea22a8eb7d1a1ec5169b9fb7d"
+    },
+    {
+     "viewId": "quality-view-3",
+     "previewIndex": 3,
+     "assetId": "candidate-1",
+     "role": "candidate",
+     "kind": "native-detail",
+     "width": 130,
+     "height": 256,
+     "sourceRect": {
+      "x": 1144,
+      "y": 652,
+      "width": 130,
+      "height": 256
+     },
+     "scale": "native",
+     "previewSha256": "5ecc2f7f3add8e5fc9f9e2536f809595650312502780eec437e6127f433bcc28"
+    },
+    {
+     "viewId": "quality-view-4",
+     "previewIndex": 4,
+     "assetId": "source",
+     "role": "source",
+     "kind": "native-detail",
+     "width": 96,
+     "height": 138,
+     "sourceRect": {
+      "x": 1086,
+      "y": 340,
+      "width": 96,
+      "height": 138
+     },
+     "scale": "native",
+     "previewSha256": "094023708a1ac51aa27c22f59e0378a95b6309ebcf07cb70fc76a28417c97612"
+    },
+    {
+     "viewId": "quality-view-5",
+     "previewIndex": 5,
+     "assetId": "candidate-1",
+     "role": "candidate",
+     "kind": "native-detail",
+     "width": 96,
+     "height": 138,
+     "sourceRect": {
+      "x": 1086,
+      "y": 340,
+      "width": 96,
+      "height": 138
+     },
+     "scale": "native",
+     "previewSha256": "946137485ec6b73a23b7684de38e65171c3bdc97c0541314d3532997fb29717d"
+    },
+    {
+     "viewId": "quality-view-6",
+     "previewIndex": 6,
+     "assetId": "source",
+     "role": "source",
+     "kind": "native-detail",
+     "width": 410,
+     "height": 512,
+     "sourceRect": {
+      "x": 870,
+      "y": 788,
+      "width": 410,
+      "height": 512
+     },
+     "scale": "native",
+     "previewSha256": "67d77b7c9739ef8fb34621ccbbf968391b5a550da07913907adab101e9eb3d9f"
+    },
+    {
+     "viewId": "quality-view-7",
+     "previewIndex": 7,
+     "assetId": "candidate-1",
+     "role": "candidate",
+     "kind": "native-detail",
+     "width": 410,
+     "height": 512,
+     "sourceRect": {
+      "x": 870,
+      "y": 788,
+      "width": 410,
+      "height": 512
+     },
+     "scale": "native",
+     "previewSha256": "f5f4b9629127394ef06ac1ca0ab890ecef0af86867fa3d9c2ebe507d26c085e4"
+    }
+   ],
+   "viewSetDigest": "5ad4cf199d5ba070072f804cbd33db7c939cc02436e3ee5408cd73cc8128267f"
+  },
+  "routingPolicyId": "2d9348647aca419ad97ca8792c24aed6353aa408c4f093461ccd5ce25e84633e",
+  "routing": {
+   "route": "critic",
+   "reason": "critic"
+  },
+  "maxModelCostMicros": 9840000,
+  "planAllowed": false,
+  "goal": "Make this composite marketing image look like one real, naturally photographed scene. The mailbox or storage products (and any people) were placed into a generated environment. Find and fix whatever gives that away: hard, haloed or mismatched subject edges, matte remnants, mismatched lighting or color, missing or floating contact shadows, and anything physically implausible or obviously AI-generated (warped or impossible geometry, garbled signage, malformed hands or limbs, duplicated or melting objects). Preserve the products exactly: door layout, numbers, locks, branding, hardware and proportions. Keep people's identities, poses and positions, the camera framing and real photographic detail. Do not redraw product lettering, invent objects or blur away useful detail. Preserve every source alpha byte. Full-image permission is an outer safety ceiling, not an instruction to regenerate everything. Inspect the combined result closely and report remaining limits honestly.",
+  "assets": [
+   {
+    "id": "source",
+    "name": "source",
+    "role": "source",
+    "width": 1300,
+    "height": 1300
+   }
+  ],
+  "journal": [],
+  "previews": [
+   {
+    "assetId": "source",
+    "role": "source",
+    "width": 512,
+    "height": 512,
+    "dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+   },
+   {
+    "assetId": "candidate-1",
+    "role": "candidate",
+    "width": 512,
+    "height": 512,
+    "dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+   },
+   {
+    "assetId": "source",
+    "role": "source",
+    "width": 130,
+    "height": 256,
+    "dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "crop": {
+     "x": 1144,
+     "y": 652,
+     "width": 130,
+     "height": 256,
+     "sourceWidth": 1300,
+     "sourceHeight": 1300
+    }
+   },
+   {
+    "assetId": "candidate-1",
+    "role": "candidate",
+    "width": 130,
+    "height": 256,
+    "dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "crop": {
+     "x": 1144,
+     "y": 652,
+     "width": 130,
+     "height": 256,
+     "sourceWidth": 1300,
+     "sourceHeight": 1300
+    }
+   },
+   {
+    "assetId": "source",
+    "role": "source",
+    "width": 96,
+    "height": 138,
+    "dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "crop": {
+     "x": 1086,
+     "y": 340,
+     "width": 96,
+     "height": 138,
+     "sourceWidth": 1300,
+     "sourceHeight": 1300
+    }
+   },
+   {
+    "assetId": "candidate-1",
+    "role": "candidate",
+    "width": 96,
+    "height": 138,
+    "dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "crop": {
+     "x": 1086,
+     "y": 340,
+     "width": 96,
+     "height": 138,
+     "sourceWidth": 1300,
+     "sourceHeight": 1300
+    }
+   },
+   {
+    "assetId": "source",
+    "role": "source",
+    "width": 410,
+    "height": 512,
+    "dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "crop": {
+     "x": 870,
+     "y": 788,
+     "width": 410,
+     "height": 512,
+     "sourceWidth": 1300,
+     "sourceHeight": 1300
+    }
+   },
+   {
+    "assetId": "candidate-1",
+    "role": "candidate",
+    "width": 410,
+    "height": 512,
+    "dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "crop": {
+     "x": 870,
+     "y": 788,
+     "width": 410,
+     "height": 512,
+     "sourceWidth": 1300,
+     "sourceHeight": 1300
+    }
+   }
+  ],
+  "feedback": "Browser-created candidate measurements: The browser measured 13398 changed pixels.\nAdvisory partial-application check: detected 1 enclosed unchanged island(s) (88 px total; top: partial-island-1(x=1172,y=864,w=18,h=16) [88px]) and 49 unchanged/weakly-changed boundary fringe segment(s) (3712 px total; top: partial-fringe-1(x=1120,y=368,w=28,h=82) [256px], partial-fringe-2(x=1220,y=680,w=26,h=74) [220px]) where pixels stayed close to the source object color while neighboring pixels changed. Inspect the attached native close-up crops and address each surfaced finding in localizedEvidence.findings.",
+  "previousProgram": null,
+  "shareEvidence": true,
+  "remainingExperiments": 12,
+  "remainingInspections": 1,
+  "observations": [],
+  "userDirections": [],
+  "imageServicesAllowed": false,
+  "imageService": {
+   "provider": "gemini",
+   "model": "gemini-nano-banana-2.1",
+   "maxCostMicrosPerCall": 4520000,
+   "executionRevision": "gemini-image-jpeg-full-frame-v3-best-of-3-ranked-v1"
+  },
+  "maxImageCostMicros": 36160000,
+  "requirements": [
+   {
+    "id": "req-1",
+    "text": "Integrate the storage products and person into one natural photographic scene, correcting demonstrated edge, color, lighting and contact inconsistencies without indiscriminate regeneration."
+   },
+   {
+    "id": "req-2",
+    "text": "Preserve the storage products\u2019 layout, proportions, doors, numbers, locks, branding and hardware; retain useful photographic detail and do not redraw lettering."
+   },
+   {
+    "id": "req-3",
+    "text": "Preserve the person\u2019s identity, pose and position, including the clipboard, clothing and accessories; correct only demonstrated compositing or anatomical defects."
+   },
+   {
+    "id": "req-4",
+    "text": "Preserve the framing and unrelated architectural features; repair visibly implausible or AI-generated details only where supported by inspection, without inventing objects."
+   },
+   {
+    "id": "req-5",
+    "text": "Preserve every source alpha byte and inspect the combined result closely, reporting any unresolved limitations honestly."
+   }
+  ],
+  "step": 1,
+  "browserMeasurement": {
+   "changedPixels": 13398,
+   "totalPixels": 1690000,
+   "meanAbsoluteDelta": 0.10784408284023668,
+   "maxOutsideMaskDelta": null,
+   "opaquePixels": 1690000
+  },
+  "verifiedFacts": {
+   "dimensionsMatchSource": true,
+   "sourceWidth": 1300,
+   "sourceHeight": 1300,
+   "candidateWidth": 1300,
+   "candidateHeight": 1300,
+   "totalPixels": 1690000,
+   "changedPixels": 13398,
+   "sourceAlphaPreserved": true,
+   "alphaMismatchPixels": 0,
+   "maxAlphaDelta": 0,
+   "permissionMaskPresent": false,
+   "outsidePermissionPreserved": null,
+   "outsidePermissionMismatchPixels": null,
+   "maxOutsidePermissionDelta": null,
+   "detailTilesMeasured": 46,
+   "detailRetainedPercent": 71,
+   "detailLossTiles": 13
+  }
+ },
+ "response": {
+  "status": "completed",
+  "incomplete_details": null,
+  "output": [
+   {
+    "type": "message",
+    "content": [
+     {
+      "type": "output_text",
+      "text": "{\n  \"proposal\": {\n    \"kind\": \"inspect\",\n    \"views\": [\n      {\n        \"assetId\": \"source\",\n        \"rect\": {\n          \"x\": 970,\n          \"y\": 1030,\n          \"width\": 270,\n          \"height\": 270\n        }\n      },\n      {\n        \"assetId\": \"candidate-1\",\n        \"rect\": {\n          \"x\": 970,\n          \"y\": 1030,\n          \"width\": 270,\n          \"height\": 270\n        }\n      }\n    ]\n  }\n}"
+     }
+    ]
+   }
+  ]
+ }
+}

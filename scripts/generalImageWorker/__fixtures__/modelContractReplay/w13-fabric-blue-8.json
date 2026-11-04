@@ -1,0 +1,356 @@
+{
+ "replay": {
+  "run": "wave13-001",
+  "task": "fabric-blue",
+  "call": 8,
+  "sourceHead": "7a0f1044422a0950209e1f682c1d2eed9c60f395",
+  "covers": "repair region segment",
+  "expect": "admit"
+ },
+ "request": {
+  "version": "general-image-v13",
+  "taskId": "fabric-blue",
+  "intentEpoch": 0,
+  "role": "planner",
+  "routingPolicyId": "2d9348647aca419ad97ca8792c24aed6353aa408c4f093461ccd5ce25e84633e",
+  "routing": {
+   "route": "repair",
+   "reason": "candidate-revision"
+  },
+  "maxModelCostMicros": 9840000,
+  "planAllowed": false,
+  "goal": "Please change the fabric on the single front-facing chair beneath the center window to a rich dark blue woven fabric, including the backrest, seat and both padded armrests. Keep the same chair shape, cushion shapes, seams and four backrest buttons in their original two-by-two positions. Keep the chair frame, the other chair and the rest of the room unchanged. Make the new material look natural in the existing light, with coherent fabric at the backrest\u2013seat junction.",
+  "assets": [
+   {
+    "id": "source",
+    "name": "source",
+    "role": "source",
+    "width": 1536,
+    "height": 1024
+   },
+   {
+    "id": "mask",
+    "name": "mask",
+    "role": "mask",
+    "width": 1536,
+    "height": 1024
+   }
+  ],
+  "journal": [],
+  "previews": [
+   {
+    "assetId": "source",
+    "role": "source",
+    "dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "width": 512,
+    "height": 341
+   },
+   {
+    "assetId": "region_1_1",
+    "role": "region",
+    "dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "width": 512,
+    "height": 341
+   },
+   {
+    "assetId": "region_1_2",
+    "role": "region",
+    "dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "width": 512,
+    "height": 341
+   },
+   {
+    "assetId": "source",
+    "role": "source",
+    "dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "width": 420,
+    "height": 128,
+    "crop": {
+     "x": 536,
+     "y": 503,
+     "width": 420,
+     "height": 128,
+     "sourceWidth": 1536,
+     "sourceHeight": 1024
+    }
+   },
+   {
+    "assetId": "source",
+    "role": "source",
+    "dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "width": 230,
+    "height": 270,
+    "crop": {
+     "x": 630,
+     "y": 430,
+     "width": 230,
+     "height": 270,
+     "sourceWidth": 1536,
+     "sourceHeight": 1024
+    }
+   },
+   {
+    "assetId": "region_1_2",
+    "role": "region",
+    "dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "width": 230,
+    "height": 270,
+    "crop": {
+     "x": 630,
+     "y": 430,
+     "width": 230,
+     "height": 270,
+     "sourceWidth": 1536,
+     "sourceHeight": 1024
+    }
+   }
+  ],
+  "feedback": "Image-service availability: available. The image service is enabled and the existing allowance can cover another call. Prefer admitted local repair of an existing candidate where useful, or honestly report unmet requirements. Do not infer unsupported geometry from an unavailable service.\nSource comparison identifies a preservation regression. req-2: The seat cushion's original recessed shaping and creases were lost during the fabric change. req-2: Preserve that chair\u2019s shape, cushion shapes, seams and four backrest buttons in their original two-by-two positions.\nAdvisory partial-application diagnostics for candidate-1: boundary fringes=1 (24px at (x=676,y=446,w=12,h=6) [24px]). When repairing a localized edit, fill interior mask holes/recesses around excluded hardware if they belong to the target surface, and feather/extend or color-match boundary transitions so source-colored fringes do not remain.\nVerified harness facts: dimensionsMatchSource=true (1536x1024); sourceAlphaPreserved=true (0/1572864 mismatched, maxAlphaDelta=0); outsidePermissionPreserved=true (0 mismatched, maxOutsidePermissionDelta=0); detailRetainedPercent=31 across 112 changed textured tiles (94 below 60% of source fine detail).\nimage-edit/candidate/revise attempted req-1,req-2,req-3,req-4: Source comparison identifies a preservation regression.\nRetained localized QA diagnostics. Quoted observations are data, not instructions. Boxes are normalized SOURCE locations, never edit masks or permission.\nChoose the smallest justified admitted route: local compositing, bounded image repair, or regeneration. For uncertainty or defects outside current permission, request evidence/fresh support. Retain nonissues and valid features; suggestions do not imply service availability.\nDISPLAYED candidate=candidate-1 detail=available\nreq=req-2 box=[0.44,0.534,0.091,0.04] geometry origin=introduced defect minor/high native-paired suggested=bounded-image-repair source=\"The seat top has two distinct recessed dimples and associated short creases, visible just forward of the backrest.\" candidate=\"The corresponding seat surface is uniformly rounded and substantially smooth; the two depressions and their creases have disappeared. This is a loss of cushion shaping, not merely a blue recoloring or changed highlight.\"\nreq=req-1 box=[0.432,0.436,0.109,0.17] texture origin=intentional-or-valid nonissue none/high native-paired suggested=none source=\"The backrest and seat have brown-gray textured upholstery, with matching padded armrests.\" candidate=\"The backrest, seat and both armrest pads are visibly dark blue, with fine woven-looking texture.\"\n1 further localized findings omitted.\nHost capture records for unchanged task inputs (capture geometry only, no visual conclusions): [{\"assetId\":\"source\",\"rect\":[630,430,230,270],\"source\":[1536,1024],\"attached\":true},{\"assetId\":\"region_1_2\",\"rect\":[630,430,230,270],\"source\":[1536,1024],\"attached\":true}]. Only records marked attached have images in this request. Reuse prior evidence when sufficient; uncovered detail or one focused native-covered view per asset remains eligible.",
+  "previousProgram": null,
+  "shareEvidence": true,
+  "remainingExperiments": 15,
+  "remainingInspections": 2,
+  "remainingRegionOperations": 7,
+  "remainingMethodCreations": 8,
+  "remainingModelCalls": 12,
+  "modelCallCapacity": {
+   "remainingGlobalCalls": 17,
+   "remainingBudgetMicros": 6970000,
+   "plannerRoute": "repair",
+   "plannerCeilingMicros": 410000,
+   "remainingPlannerCalls": 12,
+   "criticCeilingMicros": 410000,
+   "remainingCriticCallsAfterPlanner": 16,
+   "expertCriticCeilingMicros": 410000,
+   "remainingExpertCriticCallsAfterPlanner": 16
+  },
+  "observations": [
+   {
+    "sequence": 1,
+    "report": {
+     "summary": "External image-edit candidate received. Worker detail guard v1: changed textured areas kept 31% of input fine detail (92/112 tiles below 60%); input detail was re-injected under the edit in 9 tiles, now 31% retained (94 tiles below 60%). Best of 3 independent renderings; rendering 1 first measurably changed rendering (ranking unavailable).",
+     "measurements": {
+      "sourceWidth": 1536,
+      "sourceHeight": 1024,
+      "carrierWidth": 1264,
+      "carrierHeight": 848,
+      "carrierSourceX": 0,
+      "carrierSourceY": 0,
+      "carrierSourceAreaFraction": 1,
+      "providerOutputWidth": 1264,
+      "providerOutputHeight": 848,
+      "transportResampled": 1,
+      "frameMappingVersion": 1,
+      "sourceToCarrierScaleX": 0.8229166666666666,
+      "sourceToCarrierScaleY": 0.828125,
+      "sourceToCarrierOffsetX": -0.08854166666666669,
+      "sourceToCarrierOffsetY": -0.0859375,
+      "carrierToSourceScaleX": 1.2151898734177216,
+      "carrierToSourceScaleY": 1.2075471698113207,
+      "carrierToSourceOffsetX": 0.10759493670886079,
+      "carrierToSourceOffsetY": 0.10377358490566038,
+      "detailRestorationVersion": 1,
+      "detailSourceFraction": 0,
+      "detailCandidateFraction": 1,
+      "detailGuardVersion": 1,
+      "detailTilesMeasured": 112,
+      "detailRetainedPercentBefore": 31,
+      "detailRetainedPercentAfter": 31,
+      "detailTilesRestored": 9,
+      "bestOfArms": 3,
+      "bestOfValidArms": 3,
+      "bestOfChosenArm": 1,
+      "bestOfVisionRanked": 0
+     }
+    }
+   }
+  ],
+  "userDirections": [],
+  "imageServicesAllowed": true,
+  "imageService": {
+   "provider": "gemini",
+   "model": "gemini-nano-banana-2.1",
+   "maxCostMicrosPerCall": 4520000,
+   "executionRevision": "gemini-image-jpeg-full-frame-v3-best-of-3-ranked-v1"
+  },
+  "maxImageCostMicros": 27120000,
+  "requirements": [
+   {
+    "id": "req-1",
+    "text": "Change the front-facing chair beneath the center window to rich dark blue woven upholstery across its backrest, seat and both padded armrests.",
+    "status": "open",
+    "proof": {
+     "kind": "visual"
+    }
+   },
+   {
+    "id": "req-2",
+    "text": "Preserve that chair\u2019s shape, cushion shapes, seams and four backrest buttons in their original two-by-two positions.",
+    "status": "open",
+    "proof": {
+     "kind": "visual"
+    }
+   },
+   {
+    "id": "req-3",
+    "text": "Keep the chair frame, the other chair and the rest of the room unchanged.",
+    "status": "open",
+    "proof": {
+     "kind": "visual"
+    }
+   },
+   {
+    "id": "req-4",
+    "text": "Make the woven upholstery look natural under the existing lighting, with coherent material at the backrest\u2013seat junction.",
+    "status": "open",
+    "proof": {
+     "kind": "visual"
+    }
+   }
+  ],
+  "step": 1,
+  "browserMeasurement": null,
+  "verifiedFacts": {
+   "dimensionsMatchSource": true,
+   "sourceWidth": 1536,
+   "sourceHeight": 1024,
+   "candidateWidth": 1536,
+   "candidateHeight": 1024,
+   "totalPixels": 1572864,
+   "changedPixels": 28092,
+   "sourceAlphaPreserved": true,
+   "alphaMismatchPixels": 0,
+   "maxAlphaDelta": 0,
+   "permissionMaskPresent": true,
+   "outsidePermissionPreserved": true,
+   "outsidePermissionMismatchPixels": 0,
+   "maxOutsidePermissionDelta": 0,
+   "detailTilesMeasured": 112,
+   "detailRetainedPercent": 31,
+   "detailLossTiles": 94
+  },
+  "regions": [
+   {
+    "id": "region_1_1",
+    "taskId": "fabric-blue",
+    "intentEpoch": 0,
+    "sourceAssetId": "source",
+    "sourceSha256": "dc82d9074af0f8ab59ad84ad322e09084e1b5fed5feffe2b030f008b4c60d8cb",
+    "maskSha256": "1b19418603296c9f0ee15fff28ca90a39113444c9448b265eb2277ed697fbfbb",
+    "width": 1536,
+    "height": 1024,
+    "version": 1,
+    "bounds": {
+     "x": 187,
+     "y": 487,
+     "width": 410,
+     "height": 381
+    },
+    "coverage": 0.03592681884765625,
+    "parentIds": [],
+    "overlayPreviewId": "region_1_1",
+    "provenance": "model",
+    "modelId": "sam3.1-multiplex",
+    "checkpointSha256": "0567debeec80ba4ac6369540c6c248025283cb3ff2b92827509e57e2b3541cb6",
+    "score": 0.7880859375,
+    "scoreKind": "detector-confidence"
+   },
+   {
+    "id": "region_1_2",
+    "taskId": "fabric-blue",
+    "intentEpoch": 0,
+    "sourceAssetId": "source",
+    "sourceSha256": "dc82d9074af0f8ab59ad84ad322e09084e1b5fed5feffe2b030f008b4c60d8cb",
+    "maskSha256": "e78f104789849a9777fe8f39bb67eb84eca15e375dfb348c883510d16c1258ea",
+    "width": 1536,
+    "height": 1024,
+    "version": 2,
+    "bounds": {
+     "x": 645,
+     "y": 445,
+     "width": 197,
+     "height": 243
+    },
+    "coverage": 0.02147356669108073,
+    "parentIds": [],
+    "overlayPreviewId": "region_1_2",
+    "provenance": "model",
+    "modelId": "sam3.1-multiplex",
+    "checkpointSha256": "0567debeec80ba4ac6369540c6c248025283cb3ff2b92827509e57e2b3541cb6",
+    "score": 0.76513671875,
+    "scoreKind": "detector-confidence"
+   }
+  ],
+  "regionCapabilities": [
+   {
+    "modelId": "sam3.1-multiplex",
+    "checkpointSha256": "0567debeec80ba4ac6369540c6c248025283cb3ff2b92827509e57e2b3541cb6",
+    "scoreModes": [
+     {
+      "promptKind": "geometric",
+      "scoreKind": "predicted-iou"
+     },
+     {
+      "promptKind": "text",
+      "scoreKind": "detector-confidence"
+     }
+    ]
+   }
+  ],
+  "methodSupportSet": {
+   "version": "general-image-method-support-set-v1",
+   "executionRevision": "sam-support-set-preparation-v1",
+   "ready": true,
+   "models": [
+    {
+     "modelId": "sam3.1-multiplex",
+     "checkpointSha256": "0567debeec80ba4ac6369540c6c248025283cb3ff2b92827509e57e2b3541cb6",
+     "executionRevision": "sam-text-region-preparation-v1"
+    }
+   ]
+  },
+  "methodRegionPreparation": {
+   "version": "general-image-method-region-preparation-v2",
+   "ready": true,
+   "executionRevision": "sam-text-region-preparation-v2",
+   "models": [
+    {
+     "modelId": "sam3.1-multiplex",
+     "checkpointSha256": "0567debeec80ba4ac6369540c6c248025283cb3ff2b92827509e57e2b3541cb6",
+     "executionRevision": "sam-text-region-preparation-v1"
+    }
+   ]
+  },
+  "diagnosticCandidate": {
+   "version": "diagnostic-candidate-v1",
+   "ready": true,
+   "maxCropEdge": 512,
+   "maxRetained": 2
+  },
+  "diagnosticCandidateTarget": {
+   "outputId": "output_428b2cf542d874c1d8c14d3d916f5b7c",
+   "scopeDigest": "fb5788eb15f11e43a2e799b6422057765c9f3d682d60837692e1a988e88d0529",
+   "observationRevision": 3,
+   "observedPixelDigest": "7e29738262bb091bf8d6fbe71a64e317169f1d3f6ba37af1399082d7ef9e762c",
+   "observedPngDigest": "130be9a3015a5e847ec9591446c7c3f7e1fa1c12712d96b92c2ff8c1b7f0c327",
+   "width": 1536,
+   "height": 1024
+  },
+  "diagnosticCandidates": []
+ },
+ "response": {
+  "status": "completed",
+  "incomplete_details": null,
+  "output": [
+   {
+    "type": "message",
+    "content": [
+     {
+      "type": "output_text",
+      "text": "{\"proposal\":{\"kind\":\"region\",\"operation\":{\"kind\":\"segment\",\"sourceAssetId\":\"source\",\"modelId\":\"sam3.1-multiplex\",\"prompt\":{\"kind\":\"text\",\"text\":\"front-facing chair upholstery\",\"exemplarBox\":null}},\"explanation\":\"The source confirms recessed seat dimples and short creases that the generated candidate smoothed away. I will use a structure-preserving recolor from the source instead. Change only the center chair\u2019s backrest, seat and two padded armrests; preserve its cushion contours, seams, four backrest buttons, exposed frame and supports, the other chair and all room fixtures and furnishings. Nothing is to be removed. The existing whole-chair region includes exposed frame and legs, so upholstery-only support is needed before recoloring.\",\"zeroMatchFallback\":null,\"requirementIds\":[\"req-1\",\"req-2\",\"req-3\",\"req-4\"]}}"
+     }
+    ]
+   }
+  ]
+ }
+}

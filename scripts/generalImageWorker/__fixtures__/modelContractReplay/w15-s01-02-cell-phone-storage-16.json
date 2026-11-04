@@ -1,0 +1,470 @@
+{
+ "replay": {
+  "run": "wave15-001",
+  "task": "s01-02-cell-phone-storage",
+  "call": 16,
+  "sourceHead": "024aa58ee351e196591cf666b9f44f75332505ce",
+  "covers": "repair image-edit on source",
+  "expect": "admit"
+ },
+ "request": {
+  "version": "general-image-v13",
+  "taskId": "s01-02-cell-phone-storage",
+  "intentEpoch": 0,
+  "role": "planner",
+  "routingPolicyId": "2d9348647aca419ad97ca8792c24aed6353aa408c4f093461ccd5ce25e84633e",
+  "routing": {
+   "route": "repair",
+   "reason": "candidate-revision"
+  },
+  "maxModelCostMicros": 9840000,
+  "planAllowed": false,
+  "goal": "Make this composite marketing image look like one real, naturally photographed scene. The mailbox or storage products (and any people) were placed into a generated environment. Find and fix whatever gives that away: hard, haloed or mismatched subject edges, matte remnants, mismatched lighting or color, missing or floating contact shadows, and anything physically implausible or obviously AI-generated (warped or impossible geometry, garbled signage, malformed hands or limbs, duplicated or melting objects). Preserve the products exactly: door layout, numbers, locks, branding, hardware and proportions. Keep people's identities, poses and positions, the camera framing and real photographic detail. Do not redraw product lettering, invent objects or blur away useful detail. Preserve every source alpha byte. Full-image permission is an outer safety ceiling, not an instruction to regenerate everything. Inspect the combined result closely and report remaining limits honestly.",
+  "assets": [
+   {
+    "id": "source",
+    "name": "source",
+    "role": "source",
+    "width": 1300,
+    "height": 1300
+   }
+  ],
+  "journal": [],
+  "previews": [
+   {
+    "assetId": "source",
+    "role": "source",
+    "dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "width": 512,
+    "height": 512
+   },
+   {
+    "assetId": "region_3",
+    "role": "region",
+    "dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "width": 512,
+    "height": 512
+   },
+   {
+    "assetId": "source",
+    "role": "source",
+    "dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "width": 128,
+    "height": 390,
+    "crop": {
+     "x": 999,
+     "y": 902,
+     "width": 128,
+     "height": 390,
+     "sourceWidth": 1300,
+     "sourceHeight": 1300
+    }
+   },
+   {
+    "assetId": "source",
+    "role": "source",
+    "dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "width": 326,
+    "height": 332,
+    "crop": {
+     "x": 934,
+     "y": 319,
+     "width": 326,
+     "height": 332,
+     "sourceWidth": 1300,
+     "sourceHeight": 1300
+    }
+   },
+   {
+    "assetId": "source",
+    "role": "source",
+    "dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "width": 392,
+    "height": 423,
+    "crop": {
+     "x": 869,
+     "y": 638,
+     "width": 392,
+     "height": 423,
+     "sourceWidth": 1300,
+     "sourceHeight": 1300
+    }
+   },
+   {
+    "assetId": "source",
+    "role": "source",
+    "dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "width": 510,
+    "height": 451,
+    "crop": {
+     "x": 266,
+     "y": 346,
+     "width": 510,
+     "height": 451,
+     "sourceWidth": 1300,
+     "sourceHeight": 1300
+    }
+   },
+   {
+    "assetId": "region_3",
+    "role": "region",
+    "dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "width": 392,
+    "height": 423,
+    "crop": {
+     "x": 869,
+     "y": 638,
+     "width": 392,
+     "height": 423,
+     "sourceWidth": 1300,
+     "sourceHeight": 1300
+    }
+   }
+  ],
+  "feedback": "Image-service availability: available. The image service is enabled and the existing allowance can cover another call. Prefer admitted local repair of an existing candidate where useful, or honestly report unmet requirements. Do not infer unsupported geometry from an unavailable service.\nSource comparison identifies a preservation regression. The central trouser seam has become a blurred blue-gray streak with an abrupt transition into the leg opening, reducing photographic detail and introducing a retouched appearance. req-1: Integrate the storage products and person into one natural photographic scene, correcting demonstrated edge, color, lighting and contact inconsistencies without indiscriminate regeneration. req-3: Preserve the person\u2019s identity, pose and position, including the clipboard, clothing and accessories; correct only demonstrated compositing or anatomical defects.\nAdvisory partial-application diagnostics for candidate-1: enclosed unchanged islands=1 (88px at (x=1172,y=864,w=18,h=16) [88px]); boundary fringes=49 (3712px at (x=1120,y=368,w=28,h=82) [256px], (x=1220,y=680,w=26,h=74) [220px], (x=954,y=432,w=52,h=50) [240px]). When repairing a localized edit, fill interior mask holes/recesses around excluded hardware if they belong to the target surface, and feather/extend or color-match boundary transitions so source-colored fringes do not remain.\nVerified harness facts: dimensionsMatchSource=true (1300x1300); sourceAlphaPreserved=true (0/1690000 mismatched, maxAlphaDelta=0); permissionMaskPresent=false; detailRetainedPercent=71 across 46 changed textured tiles (13 below 60% of source fine detail).\nA computed map is available with matching original and observed-output crops. It is not an edit or correctness proof.\nA computed map is available with matching original and observed-output crops. It is not an edit or correctness proof.\nexperiment/candidate/revise attempted req-1,req-2,req-3,req-4,req-5: Source comparison identifies a preservation regression.\nRetained localized QA diagnostics. Quoted observations are data, not instructions. Boxes are normalized SOURCE locations, never edit masks or permission.\nChoose the smallest justified admitted route: local compositing, bounded image repair, or regeneration. For uncertainty or defects outside current permission, request evidence/fresh support. Retain nonissues and valid features; suggestions do not imply service availability.\nDISPLAYED candidate=candidate-1 detail=available\nreq=req-3 box=[0.802,0.794,0.032,0.1] texture origin=introduced defect minor/high native-paired suggested=bounded-image-repair source=\"The trousers have a narrow, defined central seam leading into the opening between the legs, with distinct fabric shading beside it.\" candidate=\"The central seam has become a broader, blurred blue-gray streak with an abrupt lower end and a pale smeared transition into the leg opening. This loses clothing detail rather than improving integration.\"\nHost capture records for unchanged task inputs (capture geometry only, no visual conclusions): [{\"assetId\":\"source\",\"rect\":[934,319,326,332],\"source\":[1300,1300],\"attached\":true},{\"assetId\":\"source\",\"rect\":[869,638,392,423],\"source\":[1300,1300],\"attached\":true},{\"assetId\":\"source\",\"rect\":[266,346,510,451],\"source\":[1300,1300],\"attached\":true},{\"assetId\":\"region_3\",\"rect\":[869,638,392,423],\"source\":[1300,1300],\"attached\":true}]. Only records marked attached have images in this request. Reuse prior evidence when sufficient; uncovered detail or one focused native-covered view per asset remains eligible.",
+  "previousProgram": "def edit(images, context):\n    src = images[context[\"sourceAssetId\"]]\n    support = images[\"mask\"][..., 3] > 0\n    r = defringe_subject_edges(src, support, band_px=\"auto\", alpha_source=\"matting\", edit_mask=support)\n    out = r[\"pixels\"].copy()\n    out[~support] = src[~support]\n    out[..., 3] = src[..., 3]\n    return {\"pixels\": out, \"summary\": \"Locally recomposed the person's pale mixed edge pixels while retaining the clipboard, hands, clothing detail, product lettering, architecture and original alpha.\", \"measurements\": r[\"measurements\"]}",
+  "shareEvidence": true,
+  "remainingExperiments": 10,
+  "remainingInspections": 2,
+  "remainingRegionOperations": 5,
+  "remainingMethodCreations": 8,
+  "remainingModelCalls": 9,
+  "modelCallCapacity": {
+   "remainingGlobalCalls": 9,
+   "remainingBudgetMicros": 3690000,
+   "plannerRoute": "repair",
+   "plannerCeilingMicros": 410000,
+   "remainingPlannerCalls": 9,
+   "criticCeilingMicros": 410000,
+   "remainingCriticCallsAfterPlanner": 8,
+   "expertCriticCeilingMicros": 410000,
+   "remainingExpertCriticCallsAfterPlanner": 8
+  },
+  "observations": [
+   {
+    "sequence": 1,
+    "report": {
+     "summary": "Locally recomposed the person's pale mixed edge pixels while retaining the clipboard, hands, clothing detail, product lettering, architecture and original alpha. Worker detail guard v1: changed textured areas kept 68% of input fine detail (19/47 tiles below 60%); input detail was re-injected under the edit in 21 tiles, now 71% retained (13 tiles below 60%). Report detailGuardOptOut=1 only when smoothing is the intended edit.",
+     "measurements": {
+      "changedPixels": 13401,
+      "bandPixels": 13451,
+      "haloEnergyBefore": 108.42,
+      "haloEnergyAfter": 41.42,
+      "haloBiasBefore": -3.58,
+      "haloBiasAfter": -0.85,
+      "haloSegments": 167,
+      "residualSegmentCount": 38,
+      "haloInPxMedian": 0,
+      "haloInPxMax": 14,
+      "haloOutPxMax": 8,
+      "bandInPxMax": 14,
+      "steppedPixels": 1,
+      "speckleFlipped": 0,
+      "hardTiles": 5,
+      "worst1X0": 1180,
+      "worst1Y0": 852,
+      "worst1X1": 1219,
+      "worst1Y1": 898,
+      "worst1Energy": 2240.09,
+      "worst2X0": 1179,
+      "worst2Y0": 873,
+      "worst2X1": 1205,
+      "worst2Y1": 894,
+      "worst2Energy": 1158.17,
+      "detailGuardVersion": 1,
+      "detailTilesMeasured": 47,
+      "detailRetainedPercentBefore": 68,
+      "detailRetainedPercentAfter": 71,
+      "detailLossTilesBefore": 19,
+      "detailLossTilesAfter": 13,
+      "detailTilesRestored": 21
+     }
+    }
+   }
+  ],
+  "userDirections": [],
+  "imageServicesAllowed": true,
+  "imageService": {
+   "provider": "gemini",
+   "model": "gemini-nano-banana-2.1",
+   "maxCostMicrosPerCall": 4520000,
+   "executionRevision": "gemini-image-jpeg-full-frame-v3-best-of-3-ranked-v1"
+  },
+  "maxImageCostMicros": 36160000,
+  "requirements": [
+   {
+    "id": "req-1",
+    "text": "Integrate the storage products and person into one natural photographic scene, correcting demonstrated edge, color, lighting and contact inconsistencies without indiscriminate regeneration.",
+    "status": "open",
+    "proof": {
+     "kind": "visual"
+    }
+   },
+   {
+    "id": "req-2",
+    "text": "Preserve the storage products\u2019 layout, proportions, doors, numbers, locks, branding and hardware; retain useful photographic detail and do not redraw lettering.",
+    "status": "open",
+    "proof": {
+     "kind": "visual"
+    }
+   },
+   {
+    "id": "req-3",
+    "text": "Preserve the person\u2019s identity, pose and position, including the clipboard, clothing and accessories; correct only demonstrated compositing or anatomical defects.",
+    "status": "open",
+    "proof": {
+     "kind": "visual"
+    }
+   },
+   {
+    "id": "req-4",
+    "text": "Preserve the framing and unrelated architectural features; repair visibly implausible or AI-generated details only where supported by inspection, without inventing objects.",
+    "status": "open",
+    "proof": {
+     "kind": "visual"
+    }
+   },
+   {
+    "id": "req-5",
+    "text": "Preserve every source alpha byte and inspect the combined result closely, reporting any unresolved limitations honestly.",
+    "status": "open",
+    "proof": {
+     "kind": "visual"
+    }
+   }
+  ],
+  "step": 1,
+  "browserMeasurement": null,
+  "verifiedFacts": {
+   "dimensionsMatchSource": true,
+   "sourceWidth": 1300,
+   "sourceHeight": 1300,
+   "candidateWidth": 1300,
+   "candidateHeight": 1300,
+   "totalPixels": 1690000,
+   "changedPixels": 13398,
+   "sourceAlphaPreserved": true,
+   "alphaMismatchPixels": 0,
+   "maxAlphaDelta": 0,
+   "permissionMaskPresent": false,
+   "outsidePermissionPreserved": null,
+   "outsidePermissionMismatchPixels": null,
+   "maxOutsidePermissionDelta": null,
+   "detailTilesMeasured": 46,
+   "detailRetainedPercent": 71,
+   "detailLossTiles": 13
+  },
+  "regions": [
+   {
+    "id": "region_1_1",
+    "taskId": "s01-02-cell-phone-storage",
+    "intentEpoch": 0,
+    "sourceAssetId": "source",
+    "sourceSha256": "9dc452e3103c4923a59c65bc299ec7056203cec8058b6b8efc0b11197602fefe",
+    "maskSha256": "14edd5770fda2fb58c39adafa99232d6f633c44ba98785fea576502972d80ed0",
+    "width": 1300,
+    "height": 1300,
+    "version": 1,
+    "bounds": {
+     "x": 886,
+     "y": 331,
+     "width": 361,
+     "height": 969
+    },
+    "coverage": 0.12830532544378698,
+    "parentIds": [],
+    "overlayPreviewId": "region_1_1",
+    "provenance": "model",
+    "modelId": "sam3.1-multiplex",
+    "checkpointSha256": "0567debeec80ba4ac6369540c6c248025283cb3ff2b92827509e57e2b3541cb6",
+    "score": 0.97412109375,
+    "scoreKind": "detector-confidence"
+   },
+   {
+    "id": "region_2_1",
+    "taskId": "s01-02-cell-phone-storage",
+    "intentEpoch": 0,
+    "sourceAssetId": "source",
+    "sourceSha256": "9dc452e3103c4923a59c65bc299ec7056203cec8058b6b8efc0b11197602fefe",
+    "maskSha256": "01c8c8474502d6e74da4c0b9db5ea5665c7c1e9fa105f86daf4f87f2a279d54f",
+    "width": 1300,
+    "height": 1300,
+    "version": 2,
+    "bounds": {
+     "x": 877,
+     "y": 665,
+     "width": 211,
+     "height": 154
+    },
+    "coverage": 0.013553254437869823,
+    "parentIds": [],
+    "overlayPreviewId": "region_2_1",
+    "provenance": "model",
+    "modelId": "sam3.1-multiplex",
+    "checkpointSha256": "0567debeec80ba4ac6369540c6c248025283cb3ff2b92827509e57e2b3541cb6",
+    "score": 0.95361328125,
+    "scoreKind": "detector-confidence"
+   },
+   {
+    "id": "region_3",
+    "taskId": "s01-02-cell-phone-storage",
+    "intentEpoch": 0,
+    "sourceAssetId": "source",
+    "sourceSha256": "9dc452e3103c4923a59c65bc299ec7056203cec8058b6b8efc0b11197602fefe",
+    "maskSha256": "bd69eb1f2b3fe824242e91818a0dbe61b8306e5dbfdd578c8e33b8281df3dcb9",
+    "width": 1300,
+    "height": 1300,
+    "version": 3,
+    "bounds": {
+     "x": 877,
+     "y": 331,
+     "width": 370,
+     "height": 969
+    },
+    "coverage": 0.13776390532544378,
+    "parentIds": [
+     "region_1_1",
+     "region_2_1"
+    ],
+    "overlayPreviewId": "region_3",
+    "provenance": "derived",
+    "modelId": "derived",
+    "checkpointSha256": null,
+    "score": null,
+    "scoreKind": null
+   }
+  ],
+  "regionCapabilities": [
+   {
+    "modelId": "sam3.1-multiplex",
+    "checkpointSha256": "0567debeec80ba4ac6369540c6c248025283cb3ff2b92827509e57e2b3541cb6",
+    "scoreModes": [
+     {
+      "promptKind": "geometric",
+      "scoreKind": "predicted-iou"
+     },
+     {
+      "promptKind": "text",
+      "scoreKind": "detector-confidence"
+     }
+    ]
+   }
+  ],
+  "methodSupportSet": {
+   "version": "general-image-method-support-set-v1",
+   "executionRevision": "sam-support-set-preparation-v1",
+   "ready": true,
+   "models": [
+    {
+     "modelId": "sam3.1-multiplex",
+     "checkpointSha256": "0567debeec80ba4ac6369540c6c248025283cb3ff2b92827509e57e2b3541cb6",
+     "executionRevision": "sam-text-region-preparation-v1"
+    }
+   ]
+  },
+  "methodRegionPreparation": {
+   "version": "general-image-method-region-preparation-v2",
+   "ready": true,
+   "executionRevision": "sam-text-region-preparation-v2",
+   "models": [
+    {
+     "modelId": "sam3.1-multiplex",
+     "checkpointSha256": "0567debeec80ba4ac6369540c6c248025283cb3ff2b92827509e57e2b3541cb6",
+     "executionRevision": "sam-text-region-preparation-v1"
+    }
+   ]
+  },
+  "diagnosticCandidate": {
+   "version": "diagnostic-candidate-v1",
+   "ready": false,
+   "maxCropEdge": 512,
+   "maxRetained": 2
+  },
+  "diagnosticCandidateTarget": {
+   "outputId": "output_f683f32c92f60b840607e1dcb1b4e768",
+   "scopeDigest": "408a23c35a24fafbe051bd503d03818c0eaf7196be01c9fc46fdef68871cb7ec",
+   "observationRevision": 3,
+   "observedPixelDigest": "b62007ff662a5d733dc8e1737ef12e2d9362f54d21275989966752ffc00e1ec0",
+   "observedPngDigest": "1bc91a7e515ddf5e898eed1f7db258f9e8acf464e1b6c94792f3f104b5049d43",
+   "width": 1300,
+   "height": 1300
+  },
+  "diagnosticCandidates": [
+   {
+    "version": "diagnostic-candidate-v1",
+    "id": "diagnostic-map-2e43c4d2235f13af28d3db929f0b4e59",
+    "taskId": "s01-02-cell-phone-storage",
+    "intentEpoch": 0,
+    "sourceDigest": "9dc452e3103c4923a59c65bc299ec7056203cec8058b6b8efc0b11197602fefe",
+    "sourceWidth": 1300,
+    "sourceHeight": 1300,
+    "permissionDigest": null,
+    "basis": {
+     "kind": "original-output",
+     "basisId": "diagnostic-output-ba4b7da56f7642908d1543074c6494ba",
+     "outputId": "output_f683f32c92f60b840607e1dcb1b4e768",
+     "scopeDigest": "408a23c35a24fafbe051bd503d03818c0eaf7196be01c9fc46fdef68871cb7ec",
+     "observationRevision": 3,
+     "observedPixelDigest": "b62007ff662a5d733dc8e1737ef12e2d9362f54d21275989966752ffc00e1ec0",
+     "observedPngDigest": "1bc91a7e515ddf5e898eed1f7db258f9e8acf464e1b6c94792f3f104b5049d43"
+    },
+    "rect": {
+     "x": 1000,
+     "y": 990,
+     "width": 130,
+     "height": 300
+    },
+    "width": 130,
+    "height": 300,
+    "rasterDigest": "c97e8b973901d8fed9c8c7675da1bf55c265882076dd5f59464b21d1144c68fa",
+    "label": "Trouser seam preservation comparison",
+    "encoding": "Red intensity is four times the maximum absolute RGB byte difference from ORIGINAL, clipped at 255; black means unchanged. Compare the paired photographs for geometry and fabric detail."
+   },
+   {
+    "version": "diagnostic-candidate-v1",
+    "id": "diagnostic-map-9bf9163dd25e3de79e076d861f4078ce",
+    "taskId": "s01-02-cell-phone-storage",
+    "intentEpoch": 0,
+    "sourceDigest": "9dc452e3103c4923a59c65bc299ec7056203cec8058b6b8efc0b11197602fefe",
+    "sourceWidth": 1300,
+    "sourceHeight": 1300,
+    "permissionDigest": null,
+    "basis": {
+     "kind": "original-output",
+     "basisId": "diagnostic-output-ba4b7da56f7642908d1543074c6494ba",
+     "outputId": "output_f683f32c92f60b840607e1dcb1b4e768",
+     "scopeDigest": "408a23c35a24fafbe051bd503d03818c0eaf7196be01c9fc46fdef68871cb7ec",
+     "observationRevision": 3,
+     "observedPixelDigest": "b62007ff662a5d733dc8e1737ef12e2d9362f54d21275989966752ffc00e1ec0",
+     "observedPngDigest": "1bc91a7e515ddf5e898eed1f7db258f9e8acf464e1b6c94792f3f104b5049d43"
+    },
+    "rect": {
+     "x": 1000,
+     "y": 990,
+     "width": 130,
+     "height": 300
+    },
+    "width": 130,
+    "height": 300,
+    "rasterDigest": "c97e8b973901d8fed9c8c7675da1bf55c265882076dd5f59464b21d1144c68fa",
+    "label": "Paired trouser seam and leg-opening check",
+    "encoding": "Red is four times maximum absolute RGB difference from ORIGINAL, clipped at 255; black is unchanged. The paired photographs, not the difference map, establish seam geometry and retained fabric detail."
+   }
+  ]
+ },
+ "response": {
+  "status": "completed",
+  "incomplete_details": null,
+  "output": [
+   {
+    "type": "message",
+    "content": [
+     {
+      "type": "output_text",
+      "text": "{\"proposal\":{\"kind\":\"image-edit\",\"prompt\":\"Make a conservative photographic edge-integration correction to the woman in this ORIGINAL image. Work only on visibly pale matte rims or hard pasted-looking transitions at her outer hair, shoulders, sleeves and scrub silhouette. Match those thin transitions to the immediately adjacent existing scene, retaining real hair strands, fabric edges and fine texture. Leave her interior unchanged, especially the narrow dark central trouser seam and its natural transition into the opening between the legs: do not soften, broaden, repaint or blur this seam. Preserve exactly her face, identity, expression, pose, position, anatomy, hands, fingers, clipboard and its metal clip, stethoscope, clothing construction, seams, folds and photographic detail. Preserve all storage products, door layout, numbers, lettering, branding, locks and hardware, all architectural features and the camera framing. Do not add objects, fabricate shadows for feet outside the frame, relight the whole person, smooth skin or fabric, or regenerate the scene. Preserve every original alpha byte. If an edge is already authentic and consistent with its surroundings, leave it alone.\",\"sourceAssetId\":\"source\",\"maskAssetId\":null,\"explanation\":\"The inventory is: preserve the storage banks and all lettering/hardware, woman and her accessories, architecture and framing; change only demonstrated subject-edge compositing defects; remove only matte contamination, not authentic detail. The rejected defringe result blurred the trouser seam. This fresh, region-bounded attempt starts from ORIGINAL rather than copying spatially unverified candidate pixels, explicitly protecting that seam and all interior details. The existing subject-plus-clipboard region bounds the edit; it does not authorize redesign or treatment of every selected pixel.\",\"targetRegionId\":\"region_3\",\"requirementIds\":[\"req-1\",\"req-2\",\"req-3\",\"req-4\",\"req-5\"]}}"
+     }
+    ]
+   }
+  ]
+ }
+}

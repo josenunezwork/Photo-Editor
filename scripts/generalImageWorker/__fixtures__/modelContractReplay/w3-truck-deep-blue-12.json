@@ -1,0 +1,434 @@
+{
+ "replay": {
+  "run": "wave3-002",
+  "task": "truck-deep-blue",
+  "call": 12,
+  "sourceHead": "eed14510477d878e327c9cf2973dbed1745cc351",
+  "covers": "expert-critic critique rejected at its sourceHead, admitted at 024aa58ee",
+  "expect": "admit",
+  "rejectedAtSourceHead": "critic call 12 (expert-critic) invalid-proposal: localizedEvidence finding[2] (req-1) bbox [180.0,135.0,384.3x58.2] outside cited viewIds [quality-view-4,quality-view-5] sourceRect [180,97,384x96]"
+ },
+ "request": {
+  "version": "general-image-v13",
+  "taskId": "truck-deep-blue",
+  "intentEpoch": 0,
+  "role": "critic",
+  "qualityEvidence": {
+   "version": "general-image-localized-quality-v1",
+   "taskId": "truck-deep-blue",
+   "intentEpoch": 0,
+   "reviewUnitId": "candidate-1",
+   "sourceSha256": "5ef9c86d44798406ed9dd5d239ba537e9423ec8e63491b9d8b9a42f265b33eb0",
+   "candidateSha256": "70922951c3c6b907656edb00c748b66ea0229b5b80cb608b169dc7955ae34d17",
+   "sourceWidth": 900,
+   "sourceHeight": 600,
+   "detailAvailability": "available",
+   "views": [
+    {
+     "viewId": "quality-view-0",
+     "previewIndex": 0,
+     "assetId": "source",
+     "role": "source",
+     "kind": "individual-full",
+     "width": 512,
+     "height": 341,
+     "sourceRect": {
+      "x": 0,
+      "y": 0,
+      "width": 900,
+      "height": 600
+     },
+     "scale": "downsampled",
+     "previewSha256": "a9c0c3159e9c3030de907df8693bb3cf6878ed1a6a2a3702e29c6b40a83f9372"
+    },
+    {
+     "viewId": "quality-view-1",
+     "previewIndex": 1,
+     "assetId": "candidate-1",
+     "role": "candidate",
+     "kind": "individual-full",
+     "width": 512,
+     "height": 341,
+     "sourceRect": {
+      "x": 0,
+      "y": 0,
+      "width": 900,
+      "height": 600
+     },
+     "scale": "downsampled",
+     "previewSha256": "c1d31d37abdd359ef2e9ba24b8b4351c7912385c9845444e55620898a7b3d2af"
+    },
+    {
+     "viewId": "quality-view-2",
+     "previewIndex": 2,
+     "assetId": "source",
+     "role": "source",
+     "kind": "native-detail",
+     "width": 159,
+     "height": 122,
+     "sourceRect": {
+      "x": 300,
+      "y": 125,
+      "width": 159,
+      "height": 122
+     },
+     "scale": "native",
+     "previewSha256": "c427a0db645c01b8eff23a16dbb45416e95da60df28192fb590ca3ae67ea7972"
+    },
+    {
+     "viewId": "quality-view-3",
+     "previewIndex": 3,
+     "assetId": "candidate-1",
+     "role": "candidate",
+     "kind": "native-detail",
+     "width": 159,
+     "height": 122,
+     "sourceRect": {
+      "x": 300,
+      "y": 125,
+      "width": 159,
+      "height": 122
+     },
+     "scale": "native",
+     "previewSha256": "da1cb8653da8544d709c7440afd2982492eb41568bb1ec8ec4624d5a9f8a6513"
+    },
+    {
+     "viewId": "quality-view-4",
+     "previewIndex": 4,
+     "assetId": "source",
+     "role": "source",
+     "kind": "native-detail",
+     "width": 384,
+     "height": 96,
+     "sourceRect": {
+      "x": 180,
+      "y": 97,
+      "width": 384,
+      "height": 96
+     },
+     "scale": "native",
+     "previewSha256": "8c4ba33a768f128daecc73548aa681f0627055738cb6518ba710be87e1c19dbe"
+    },
+    {
+     "viewId": "quality-view-5",
+     "previewIndex": 5,
+     "assetId": "candidate-1",
+     "role": "candidate",
+     "kind": "native-detail",
+     "width": 384,
+     "height": 96,
+     "sourceRect": {
+      "x": 180,
+      "y": 97,
+      "width": 384,
+      "height": 96
+     },
+     "scale": "native",
+     "previewSha256": "86ecbd29950400761981060dd4b3f55250ac9b1e41eca3920c0dc0632e00bbc3"
+    },
+    {
+     "viewId": "quality-view-6",
+     "previewIndex": 6,
+     "assetId": "source",
+     "role": "source",
+     "kind": "native-detail",
+     "width": 490,
+     "height": 240,
+     "sourceRect": {
+      "x": 390,
+      "y": 190,
+      "width": 490,
+      "height": 240
+     },
+     "scale": "native",
+     "previewSha256": "180acd81e930e5faba6d9d989195a84a835e619c0e90efb91e4d8eaf8dd3c657"
+    },
+    {
+     "viewId": "quality-view-7",
+     "previewIndex": 7,
+     "assetId": "candidate-1",
+     "role": "candidate",
+     "kind": "native-detail",
+     "width": 490,
+     "height": 240,
+     "sourceRect": {
+      "x": 390,
+      "y": 190,
+      "width": 490,
+      "height": 240
+     },
+     "scale": "native",
+     "previewSha256": "a6bd87be14f4777c8aca89757cb21ba179f78b7e42f1ec55e987356469a374cb"
+    },
+    {
+     "viewId": "quality-view-8",
+     "previewIndex": 8,
+     "assetId": "source",
+     "role": "source",
+     "kind": "native-detail",
+     "width": 340,
+     "height": 190,
+     "sourceRect": {
+      "x": 55,
+      "y": 240,
+      "width": 340,
+      "height": 190
+     },
+     "scale": "native",
+     "previewSha256": "10cad8bec48aae644e66b09e1592975ab345936a93bcf6eee6da98b384451f20"
+    },
+    {
+     "viewId": "quality-view-9",
+     "previewIndex": 9,
+     "assetId": "candidate-1",
+     "role": "candidate",
+     "kind": "native-detail",
+     "width": 340,
+     "height": 190,
+     "sourceRect": {
+      "x": 55,
+      "y": 240,
+      "width": 340,
+      "height": 190
+     },
+     "scale": "native",
+     "previewSha256": "5e7d37bc00385f9d341e93b8a4dc7c30a9e53384ca31df71f219124c7ae35e70"
+    }
+   ],
+   "viewSetDigest": "002d76cf4f0588d0ecd791556d36988513b1a37f3537553c2d2237cd5596e65a"
+  },
+  "routingPolicyId": "122398cbaea64f9402d560c408bc9f6bc59675be5917e529527f732b87f3b4d7",
+  "routing": {
+   "route": "expert-critic",
+   "reason": "generative-review"
+  },
+  "maxModelCostMicros": 9840000,
+  "planAllowed": false,
+  "goal": "Recolor all painted body panels of this pickup truck, including the cab, hood, fenders, bed, door recesses around handles and the painted canopy, a convincing deep blue. Leave no unrecolored patches or pale fringes at panel edges, around handles, lamps or trim. Preserve paint material, shading, reflections, seams, glass, seals, mirrors, handles, lamps, wheels, tires, bumpers, trim and the whole background. Preserve every source alpha byte. Inspect edges and small recesses closely at full resolution and report remaining limits honestly.",
+  "assets": [
+   {
+    "id": "source",
+    "name": "source",
+    "role": "source",
+    "width": 900,
+    "height": 600
+   },
+   {
+    "id": "mask",
+    "name": "mask",
+    "role": "mask",
+    "width": 900,
+    "height": 600
+   }
+  ],
+  "journal": [],
+  "previews": [
+   {
+    "assetId": "source",
+    "role": "source",
+    "width": 512,
+    "height": 341,
+    "dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+   },
+   {
+    "assetId": "candidate-1",
+    "role": "candidate",
+    "width": 512,
+    "height": 341,
+    "dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+   },
+   {
+    "assetId": "source",
+    "role": "source",
+    "width": 159,
+    "height": 122,
+    "dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "crop": {
+     "x": 300,
+     "y": 125,
+     "width": 159,
+     "height": 122,
+     "sourceWidth": 900,
+     "sourceHeight": 600
+    }
+   },
+   {
+    "assetId": "candidate-1",
+    "role": "candidate",
+    "width": 159,
+    "height": 122,
+    "dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "crop": {
+     "x": 300,
+     "y": 125,
+     "width": 159,
+     "height": 122,
+     "sourceWidth": 900,
+     "sourceHeight": 600
+    }
+   },
+   {
+    "assetId": "source",
+    "role": "source",
+    "width": 384,
+    "height": 96,
+    "dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "crop": {
+     "x": 180,
+     "y": 97,
+     "width": 384,
+     "height": 96,
+     "sourceWidth": 900,
+     "sourceHeight": 600
+    }
+   },
+   {
+    "assetId": "candidate-1",
+    "role": "candidate",
+    "width": 384,
+    "height": 96,
+    "dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "crop": {
+     "x": 180,
+     "y": 97,
+     "width": 384,
+     "height": 96,
+     "sourceWidth": 900,
+     "sourceHeight": 600
+    }
+   },
+   {
+    "assetId": "source",
+    "role": "source",
+    "width": 490,
+    "height": 240,
+    "dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "crop": {
+     "x": 390,
+     "y": 190,
+     "width": 490,
+     "height": 240,
+     "sourceWidth": 900,
+     "sourceHeight": 600
+    }
+   },
+   {
+    "assetId": "candidate-1",
+    "role": "candidate",
+    "width": 490,
+    "height": 240,
+    "dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "crop": {
+     "x": 390,
+     "y": 190,
+     "width": 490,
+     "height": 240,
+     "sourceWidth": 900,
+     "sourceHeight": 600
+    }
+   },
+   {
+    "assetId": "source",
+    "role": "source",
+    "width": 340,
+    "height": 190,
+    "dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "crop": {
+     "x": 55,
+     "y": 240,
+     "width": 340,
+     "height": 190,
+     "sourceWidth": 900,
+     "sourceHeight": 600
+    }
+   },
+   {
+    "assetId": "candidate-1",
+    "role": "candidate",
+    "width": 340,
+    "height": 190,
+    "dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "crop": {
+     "x": 55,
+     "y": 240,
+     "width": 340,
+     "height": 190,
+     "sourceWidth": 900,
+     "sourceHeight": 600
+    }
+   }
+  ],
+  "feedback": "Browser-created candidate measurements: The browser measured 120820 changed pixels.\nVerified harness facts: dimensionsMatchSource=true (900x600); sourceAlphaPreserved=true (0/540000 mismatched, maxAlphaDelta=0); outsidePermissionPreserved=true (0 mismatched, maxOutsidePermissionDelta=0).\nAdvisory partial-application check: detected 14 enclosed unchanged island(s) (2782 px total; top: partial-island-1(x=328,y=153,w=103,h=66) [1137px], partial-island-2(x=81,y=277,w=28,h=38) [420px]) and 23 unchanged/weakly-changed boundary fringe segment(s) (1819 px total; top: partial-fringe-1(x=184,y=140,w=377,h=11) [472px], partial-fringe-2(x=87,y=150,w=98,h=51) [295px]) where pixels stayed close to the source object color while neighboring pixels changed. Inspect the attached native close-up crops and address each surfaced finding in localizedEvidence.findings.",
+  "previousProgram": null,
+  "shareEvidence": true,
+  "remainingExperiments": 10,
+  "remainingInspections": 0,
+  "observations": [],
+  "userDirections": [],
+  "imageServicesAllowed": false,
+  "imageService": {
+   "provider": "gemini",
+   "model": "gemini-nano-banana-2.1",
+   "maxCostMicrosPerCall": 1500000,
+   "executionRevision": "gemini-image-jpeg-full-frame-v2"
+  },
+  "maxImageCostMicros": 6000000,
+  "requirements": [
+   {
+    "id": "req-1",
+    "text": "Recolor every painted truck surface\u2014including cab, hood, fenders, bed, painted canopy and handle recesses\u2014a convincing deep blue, without unrecolored patches or pale edge fringes."
+   },
+   {
+    "id": "req-2",
+    "text": "Preserve paint material, shading, reflections, panel geometry and seams; preserve glass, seals, mirrors, handles, lamps, wheels, tires, bumpers, trim and any existing lettering."
+   },
+   {
+    "id": "req-3",
+    "text": "Preserve the entire background, every source alpha byte and all pixels outside the permitted edit area."
+   },
+   {
+    "id": "req-4",
+    "text": "Inspect panel edges and small recesses at full resolution, including boundaries around handles, lamps and trim, and honestly report any remaining coverage or quality limits."
+   }
+  ],
+  "step": 1,
+  "browserMeasurement": {
+   "changedPixels": 120820,
+   "totalPixels": 540000,
+   "meanAbsoluteDelta": 13.772564814814816,
+   "maxOutsideMaskDelta": 0,
+   "opaquePixels": 540000
+  },
+  "verifiedFacts": {
+   "dimensionsMatchSource": true,
+   "sourceWidth": 900,
+   "sourceHeight": 600,
+   "candidateWidth": 900,
+   "candidateHeight": 600,
+   "totalPixels": 540000,
+   "changedPixels": 120820,
+   "sourceAlphaPreserved": true,
+   "alphaMismatchPixels": 0,
+   "maxAlphaDelta": 0,
+   "permissionMaskPresent": true,
+   "outsidePermissionPreserved": true,
+   "outsidePermissionMismatchPixels": 0,
+   "maxOutsidePermissionDelta": 0
+  }
+ },
+ "response": {
+  "status": "completed",
+  "incomplete_details": null,
+  "output": [
+   {
+    "type": "message",
+    "content": [
+     {
+      "type": "output_text",
+      "text": "{\n  \"proposal\": {\n    \"sourceComparison\": {\n      \"localizedEvidence\": {\n        \"version\": \"general-image-localized-quality-v1\",\n        \"viewSetDigest\": \"002d76cf4f0588d0ecd791556d36988513b1a37f3537553c2d2237cd5596e65a\",\n        \"findings\": [\n          {\n            \"requirementId\": \"req-1\",\n            \"viewIds\": [\"quality-view-6\", \"quality-view-7\"],\n            \"bbox\": {\"x\": 0.463, \"y\": 0.375, \"width\": 0.108, \"height\": 0.077},\n            \"category\": \"texture\",\n            \"sourceObservation\": \"The dark door handle sits above a light painted recess, with a bright reflection along the handle.\",\n            \"candidateObservation\": \"The surrounding paint and recess are blue; the dark handle and its bright reflection remain distinct. No visible white painted island remains around the handle.\",\n            \"origin\": \"intentional-or-valid\",\n            \"disposition\": \"nonissue\",\n            \"severity\": \"none\",\n            \"confidence\": \"high\",\n            \"suggestedIntervention\": \"none\"\n          },\n          {\n            \"requirementId\": \"req-2\",\n            \"viewIds\": [\"quality-view-8\", \"quality-view-9\"],\n            \"bbox\": {\"x\": 0.12, \"y\": 0.433, \"width\": 0.25, \"height\": 0.267},\n            \"category\": \"geometry\",\n            \"sourceObservation\": \"The rear fender has a raised curved shoulder, a narrow bright wheel-opening edge, a dark wheel well, and a steel wheel with circular openings.\",\n            \"candidateObservation\": \"The shoulder and adjoining bed are blue while the wheel-opening contour, bright edging, wheel well, tire and wheel details retain their shapes and positions. The narrow bright edge corresponds to the source rather than a newly introduced fringe.\",\n            \"origin\": \"intentional-or-valid\",\n            \"disposition\": \"nonissue\",\n            \"severity\": \"none\",\n            \"confidence\": \"high\",\n            \"suggestedIntervention\": \"none\"\n          },\n          {\n            \"requirementId\": \"req-1\",\n            \"viewIds\": [\"quality-view-4\", \"quality-view-5\"],\n            \"bbox\": {\"x\": 0.2, \"y\": 0.225, \"width\": 0.427, \"height\": 0.097},\n            \"category\": \"matte-edge\",\n            \"sourceObservation\": \"The canopy and cab roof have bright upper highlights, dark window seals and narrow light window surrounds against the red wall.\",\n            \"candidateObservation\": \"The painted roof surfaces are blue up to their visible contours. Thin bright highlights and window surrounds remain aligned with source features, without a visible displaced halo or background-colored seam.\",\n            \"origin\": \"intentional-or-valid\",\n            \"disposition\": \"nonissue\",\n            \"severity\": \"none\",\n            \"confidence\": \"high\",\n            \"suggestedIntervention\": \"none\"\n          }\n        ]\n      },\n      \"revision\": \"source-comparison-v2\",\n      \"reviewScope\": \"individual-item\",\n      \"edgeEvidence\": \"sufficient\",\n      \"requirements\": [\n        {\n          \"requirementId\": \"req-1\",\n          \"sourceObservation\": \"The pickup has pale painted cab, hood, front and rear fenders, door, bed and canopy, including painted areas bordering the handle and lamps.\",\n          \"candidateObservation\": \"These visible painted surfaces now read as deep blue, including the canopy, lower door, bed and handle recess. The supplied native details show no definite unrecolored paint islands or pale matte fringes; retained bright edging follows source highlights or trim.\",\n          \"result\": \"met\"\n        },\n        {\n          \"requirementId\": \"req-2\",\n          \"sourceObservation\": \"The source contains glossy paint gradients and reflections, door and canopy seams, tinted windows with visible interior detail, seals, a mirror, dark handle, rear lamp, front bumper, steel wheels, tires, wheel-arch edging and small existing markings.\",\n          \"candidateObservation\": \"Panel contours, seams and reflection shapes remain aligned while their paint color changes. Glass, interior detail, seals, mirror, handle, lamps, bumpers, wheels, tires and visible markings retain their identities and placement. No invented lettering or duplicated parts are apparent.\",\n          \"result\": \"met\"\n        },\n        {\n          \"requirementId\": \"req-3\",\n          \"sourceObservation\": \"The truck is surrounded by a red wall, pale masonry and railing, a curb, pavement and existing cast shadows. Source dimensions are 900 by 600.\",\n          \"candidateObservation\": \"The background and scene shadows remain visually unchanged. Verified measurements establish unchanged dimensions, preservation of every source alpha byte, and zero changed pixels outside permission. The permission covers the full raster, so background preservation is also assessed visually rather than inferred from that outside-permission result.\",\n          \"result\": \"met\"\n        },\n        {\n          \"requirementId\": \"req-4\",\n          \"sourceObservation\": \"Critical small boundaries include canopy/window surrounds, roof edges, the handle recess, lamp borders, wheel arches and lower panel seams.\",\n          \"candidateObservation\": \"Matched native-resolution crops were examined at the canopy and roof, handle and front fender, and rear lamp and wheel arch. They support the edge assessment above. The evidence does not provide a whole-image native view, so this is not a claim that every source pixel was individually inspected; no remaining defect is demonstrated in the supplied views.\",\n          \"result\": \"met\"\n        }\n      ],\n      \"preservation\": {\n        \"sourceLandmarks\": [\n          \"Pale pickup cab, hood, door, front fender, rear bed and raised painted canopy.\",\n          \"Canopy side windows with dark glass, light surrounds, black seals and a horizontal lower joint.\",\n          \"Cab window with visible steering wheel and interior reflections, dark side mirror and dark door handle.\",\n          \"Door perimeter seam, lower sill, curved fender shoulders and narrow wheel-opening edging.\",\n          \"Red-and-clear rear lamp, dark front bumper, rear bumper hardware and small existing rear markings.\",\n          \"Two visible steel wheels with circular openings and center markings, black tires and dark wheel wells following the curb contact area and scene shadows, including the red wall, pale masonry, railing, curb and asphalt.\"\n        ],\n        \"candidateDifferences\": [\n          \"The pale body and canopy paint have been intentionally replaced with deep blue, with lighter blue highlights and dark blue shaded areas.\",\n          \"Door, hood, canopy and fender contours and seams remain in correspondence with the source; no reshaping is apparent.\",\n          \"Window glass, seals, surrounds, mirror, handle, lamps, bumpers, wheels and tires retain their visible parts and details.\",\n          \"Existing small markings remain present; no new text or logos are visible.\",\n          \"Background structures, pavement, curb and cast shadows remain aligned and visually unchanged.\"\n        ],\n        \"result\": \"preserved\"\n      }\n    },\n    \"kind\": \"critique\",\n    \"verdict\": \"accept\",\n    \"uncertainReason\": null,\n    \"summary\": \"The visible painted surfaces are convincingly deep blue, with source shading, details and panel geometry preserved. Matched native crops show clean relevant boundaries and a recolored handle recess. Alpha preservation is verified. Inspection coverage is substantial but not a whole-image native examination.\",\n    \"issues\": [],\n    \"metRequirementIds\": [\"req-1\", \"req-2\", \"req-3\", \"req-4\"],\n    \"unmetRequirementIds\": []\n  }\n}"
+     }
+    ]
+   }
+  ]
+ }
+}
