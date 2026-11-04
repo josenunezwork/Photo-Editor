@@ -68,7 +68,9 @@ describe('qualified Python helper model discovery', () => {
     const matte = { ...request(), feedback: 'REPAIR candidate=candidate-1\nreq=req-1 box=[0.8,0.4,0.1,0.3] matte-edge origin=inherited defect major/high native-paired suggested=local-compositing source="clean sleeve" candidate="pale fringe along the sleeve"' };
     bindGeneralImagePythonToolContext(matte, toolkit, () => true);
     const steered = prepareGeneralImageModelContract(matte);
-    expect(steered.instructions).toContain('Prefer pythonTools.defringeSubjectEdges in one ordinary experiment over a generative image edit');
+    expect(steered.instructions).not.toContain('Prefer pythonTools.defringeSubjectEdges in one ordinary experiment over a generative image edit');
+    expect(steered.instructions).toContain('Route them by the defect routing table; for the defringe step, call defringe_subject_edges');
+    expect(steered.instructions).toContain('thin edge halo or stair-step -> pythonTools.defringeSubjectEdges at most once per region');
     expect(steered.instructions).toContain('keep the default band_px="auto"');
     expect(steered.instructions).toContain('residualSegments (source-pixel bboxes worst first)');
     expect(JSON.parse(steered.metadata).pythonTools.defringeSubjectEdges.revision).toBe(GENERAL_IMAGE_DEFRINGE_HELPER_REVISION);
@@ -79,10 +81,11 @@ describe('qualified Python helper model discovery', () => {
 
     const unrelated = { ...request(), feedback: 'req=req-1 box=[0,0,1,1] lighting origin=introduced defect minor/high native-paired suggested=local-compositing' };
     bindGeneralImagePythonToolContext(unrelated, toolkit, () => true);
-    expect(prepareGeneralImageModelContract(unrelated).instructions).not.toContain('defringeSubjectEdges');
+    // The routing table names the helper whenever the toolkit is qualified; the matte-edge procedure stays feedback-gated.
+    expect(prepareGeneralImageModelContract(unrelated).instructions).not.toContain('for the defringe step');
     const exhausted = { ...matte, remainingExperiments: 0 };
     bindGeneralImagePythonToolContext(exhausted, toolkit, () => true);
-    expect(prepareGeneralImageModelContract(exhausted).instructions).not.toContain('Prefer pythonTools.defringeSubjectEdges');
+    expect(prepareGeneralImageModelContract(exhausted).instructions).not.toContain('for the defringe step');
     const mattingOnly = { ...matte };
     bindGeneralImagePythonToolContext(mattingOnly, tools, () => true);
     expect(prepareGeneralImageModelContract(mattingOnly).instructions).not.toContain('defringeSubjectEdges');
