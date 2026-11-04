@@ -86,6 +86,19 @@ describe('general image provider backend', () => {
     expect(JSON.stringify(init?.body)).not.toContain('input_image');
   });
 
+  it('bounds the model turn response fetch by the task deadline instead of a fixed 90s cap', async () => {
+    const timeoutSpy = vi.spyOn(AbortSignal, 'timeout');
+    try {
+      const fetcher = vi.fn<typeof fetch>(async () => proposalResponse({ kind: 'finish', outcome: 'partial', summary: 'Done.', unmet: [] }));
+      const deadlineAt = Date.now() + 240_000;
+      await provider(fetcher).propose(request, signal, deadlineAt);
+      const timeouts = timeoutSpy.mock.calls.map(([ms]) => ms);
+      expect(timeouts.some(ms => ms > 180_000 && ms <= 240_000)).toBe(true);
+    } finally {
+      timeoutSpy.mockRestore();
+    }
+  });
+
   it('normalizes the strict nullable target-region sentinel before proposal parsing', async () => {
     const fetcher = vi.fn<typeof fetch>(async () => proposalResponse({ kind: 'experiment', program: 'def edit(images, context): return {}', explanation: 'Measure the source.', targetRegionId: null, requirementIds: null }));
     await expect(provider(fetcher).propose(request, signal)).resolves.toMatchObject({ proposal: { kind: 'experiment' } });

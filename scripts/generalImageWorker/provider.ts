@@ -25,6 +25,7 @@ import { decodeGeneralImagePixels, encodeGeneralImagePixels, generalImageByteLen
 import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
 import { GENERAL_IMAGE_MAX_WIRE_BYTES } from '@/lib/automation/generalImage/protocol';
 import {
+  GENERAL_IMAGE_LIMITS,
   GENERAL_IMAGE_PROTOCOL,
   type GeneralImageModelRequest,
   type GeneralImageProposal,
@@ -323,7 +324,7 @@ export function createGeneralImageProviderBackend(options: GeneralImageProviderO
       if (reservedMicros > selected.maxCostMicrosPerCall || reservedMicros > request.maxModelCostMicros) throw new GeneralImageModelTurnError('provider-refused');
       active();
       const response = await fetcher(OPENAI_RESPONSES_ENDPOINT, {
-        method: 'POST', signal: AbortSignal.any([signal, AbortSignal.timeout(90_000)]), redirect: 'error', headers, body: JSON.stringify(body),
+        method: 'POST', signal: AbortSignal.any([signal, AbortSignal.timeout(Math.max(1, deadlineAt === undefined ? GENERAL_IMAGE_LIMITS.taskTimeoutMs : deadlineAt - Date.now()))]), redirect: 'error', headers, body: JSON.stringify(body),
       });
       if (!response.ok) {
         if (response.status === 400 || response.status === 404) {
@@ -421,7 +422,7 @@ export function createGeneralImageProviderBackend(options: GeneralImageProviderO
       const hold: GeneralImageModelReceipt = { taskId: request.taskId, intentEpoch: request.intentEpoch, policyId: policy.policyId, route: 'routine', model: selected.model, reservedMicros: selected.maxCostMicrosPerCall, usage: null };
       let payload: unknown;
       try {
-        const response = await fetcher(OPENAI_RESPONSES_ENDPOINT, { method: 'POST', signal: AbortSignal.any([signal, AbortSignal.timeout(Math.max(1, Math.min(90_000, deadlineAt === undefined ? 90_000 : deadlineAt - Date.now())))]), redirect: 'error', headers, body: JSON.stringify(body) });
+        const response = await fetcher(OPENAI_RESPONSES_ENDPOINT, { method: 'POST', signal: AbortSignal.any([signal, AbortSignal.timeout(Math.max(1, deadlineAt === undefined ? GENERAL_IMAGE_LIMITS.taskTimeoutMs : deadlineAt - Date.now()))]), redirect: 'error', headers, body: JSON.stringify(body) });
         if (!response.ok) { await response.body?.cancel(); throw new GeneralImageModelTurnError('provider-refused', hold); }
         payload = await boundedJson(response);
       } catch (error) {

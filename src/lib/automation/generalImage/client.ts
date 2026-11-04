@@ -39,18 +39,25 @@ export function parseGeneralImagePairing(value: string): Readonly<{ origin: stri
   } catch { return null; }
 }
 
+const SHORT_REQUEST_TIMEOUT_MS = 90_000;
+const LONG_REQUEST_TIMEOUT_MS = 15 * 60_000;
+
+function isShortControlPath(path: string, body: unknown): boolean {
+  return body === null || path === 'cancel' || path === 'status' || path.startsWith('status?') || path.endsWith('/retire') || path.endsWith('/stop');
+}
+
 function createTransport(pairingUri: string) {
   if (!(typeof __AGENTIC_PROVIDERS__ !== 'undefined' && __AGENTIC_PROVIDERS__)) throw new Error('The optional image worker requires the agentic build.');
   const pairing = parseGeneralImagePairing(pairingUri);
   if (!pairing) throw new Error('Enter the pairing address printed by the local image worker.');
-  async function request(path: string, body: unknown, signal: AbortSignal): Promise<unknown> {
+  async function request(path: string, body: unknown, signal: AbortSignal, timeoutMs = isShortControlPath(path, body) ? SHORT_REQUEST_TIMEOUT_MS : LONG_REQUEST_TIMEOUT_MS): Promise<unknown> {
     const payload = body === null ? null : JSON.stringify(body);
     if (payload && new TextEncoder().encode(payload).length > GENERAL_IMAGE_MAX_WIRE_BYTES) throw new Error('The image request exceeds the worker limit.');
     const response = await fetch(`${pairing!.origin}/v1/${path}`, {
       method: payload === null ? 'GET' : 'POST',
       headers: { Authorization: `Bearer ${pairing!.token}`, ...(payload === null ? {} : { 'Content-Type': 'application/json' }) },
       body: payload, credentials: 'omit', redirect: 'error', cache: 'no-store',
-      signal: AbortSignal.any([signal, AbortSignal.timeout(90_000)]),
+      signal: AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]),
     });
     const length = response.headers.get('Content-Length');
     if (length !== null && (!/^\d+$/.test(length) || Number(length) > GENERAL_IMAGE_MAX_WIRE_BYTES)) throw new Error('The image worker response exceeds the limit.');

@@ -1,4 +1,6 @@
 import { GENERAL_IMAGE_CURRENT_REGION_INPUT_SCHEMA } from './currentRegionInputTypes';
+import { GENERAL_IMAGE_DIAGNOSTIC_RASTER_SCHEMA } from './diagnosticRasterTypes';
+import { GENERAL_IMAGE_IMAGE_VARIANTS_SCHEMA } from './imageVariantTypes';
 import { GENERAL_IMAGE_LOCAL_REPAIR_INPUT_SCHEMA } from './localRepairInputTypes';
 import { GENERAL_IMAGE_CONTINUATION_REVIEW_SCHEMA } from './continuationReviewTypes';
 import { GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA } from './qualityEvidenceTypes';
@@ -10,7 +12,7 @@ import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest } from './types';
 const policy = { policyId: 'a'.repeat(64), plannerProvider: 'gemini' as const, plannerAdapterRevision: 'gemini-generate-content-v1' as const, routine: { model: 'configured', maxCostMicrosPerCall: 21000 }, repair: { model: 'repair', maxCostMicrosPerCall: 210000 }, critic: { model: 'critic', maxCostMicrosPerCall: 21000 }, 'expert-critic': { model: 'expert', maxCostMicrosPerCall: 210000 }, maxRepairCallsPerTask: 8, maxConcurrentModelCalls: 4, maxInputTokens: 64000, maxOutputTokens: 8192 };
 const token = 'a'.repeat(64);
 const uri = `http://127.0.0.1:48732#${token}`;
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 describe('paired image worker transport', () => {
   it('requires an update from the previous V12 peer', async () => {
     vi.stubGlobal('__AGENTIC_PROVIDERS__', true);
@@ -67,5 +69,23 @@ describe('paired image worker transport', () => {
     vi.stubGlobal('__AGENTIC_PROVIDERS__', true);
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ version, workerId: 'worker' }))));
     await expect(createGeneralImageWorkerClient(uri).status(new AbortController().signal)).rejects.toBeInstanceOf(GeneralImageWorkerUpdateRequiredError);
+  });
+  it('keeps a 90s bound on short control paths while allowing long operations beyond 90s under the caller signal', async () => {
+    vi.stubGlobal('__AGENTIC_PROVIDERS__', true);
+    const timeoutSpy = vi.spyOn(AbortSignal, 'timeout');
+    const receipt = { taskId: 'task-1', intentEpoch: 0, policyId: policy.policyId, route: 'routine' as const, model: 'configured', reservedMicros: 5000, usage: null };
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith('/v1/diagnostic-raster/retire')) return new Response(JSON.stringify({ version: GENERAL_IMAGE_DIAGNOSTIC_RASTER_SCHEMA, taskId: 'task-1', intentEpoch: 0, sourceDigest: 'a'.repeat(64), retired: true }));
+      if (url.endsWith('/v1/image-variants/revoke')) return new Response(JSON.stringify({ version: GENERAL_IMAGE_IMAGE_VARIANTS_SCHEMA, taskId: 'task-1', intentEpoch: 0, requestId: 'req-1', revoked: true, drained: true, generationAdmitted: false, imageReceipts: [], drainedAt: 1 }));
+      return new Response(JSON.stringify({ proposal: { kind: 'finish', outcome: 'partial', summary: 'Done.', unmet: [] }, receipt }));
+    }));
+    const client = createGeneralImageWorkerClient(uri);
+    await client.retireDiagnosticRasters!({ version: GENERAL_IMAGE_DIAGNOSTIC_RASTER_SCHEMA, taskId: 'task-1', intentEpoch: 0, sourceDigest: 'a'.repeat(64) }, new AbortController().signal);
+    expect(timeoutSpy).toHaveBeenLastCalledWith(90_000);
+    await client.propose({} as GeneralImageModelRequest, new AbortController().signal);
+    expect(timeoutSpy).toHaveBeenLastCalledWith(900_000);
+    await client.revokeImageVariants!({ version: GENERAL_IMAGE_IMAGE_VARIANTS_SCHEMA, taskId: 'task-1', intentEpoch: 0, requestId: 'req-1' }, new AbortController().signal);
+    expect(timeoutSpy).toHaveBeenLastCalledWith(900_000);
   });
 });

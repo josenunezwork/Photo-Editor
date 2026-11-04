@@ -450,7 +450,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
     let pendingCompositeReview:{grant:TaskGrant;hold:CompositeReviewHold}|null=null;
     let pendingWorkingReview:{registry:WorkingInputRegistry;token:WorkingInputReviewToken}|null=null;
     let workingPythonReference:{registry:WorkingInputRegistry;token:WorkingInputPythonReferenceToken}|null=null;
-    const requestDeadline = Date.now() + 90_000;
+    let requestDeadline = Date.now() + 90_000;
     const controller = new AbortController();
     const attachVariantRecord = (record: VariantRequestRecord): AbortSignal => {
       variantRecord = record;
@@ -465,7 +465,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
       return AbortSignal.any([controller.signal, record.controller.signal]);
     };
     const beforeDeadline = (grant?: TaskGrant): boolean => {
-      if (Date.now() >= requestDeadline || (grant && Date.now() >= grant.expires)) {
+      if (Date.now() >= (grant ? grant.expires : requestDeadline)) {
         if (grant) {
           retireGrant(grant);
           for (const pendingOperation of operations) if (pendingOperation.taskId === operation?.taskId) pendingOperation.controller.abort();
@@ -552,6 +552,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
         if(!parsed){send(response,400,{code:'invalid-request'},origin);return;}
         const grant=liveGrant(parsed.taskId),child=finiteChild(parsed.taskId);
         if(!grant||child||!ordinaryTaskIds.has(parsed.taskId)){send(response,409,{code:'image-variants-unavailable'},origin);return;}
+        armTaskDeadline(grant);
         const map=(grant.variantRequests??=new Map());
         let record=map.get(parsed.requestId)??null;
         if(record&&record.intentEpoch!==parsed.intentEpoch){send(response,409,{code:'image-variants-unavailable'},origin);return;}
@@ -1525,12 +1526,14 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
       if(consumedInput&&(working!==inputRegistry||grant.working!==inputRegistry||!workingOutput)){send(response,502,{code:'invalid-provider-result'},origin);return;}
       send(response, 200, { ...result, ...(receipt ? { method: receipt } : {}), ...(workingOutput?{workingOutput}:{}) }, origin);
       function armTaskDeadline(granted: TaskGrant): void {
+        requestDeadline = granted.expires;
         if (timer) clearTimeout(timer);
         timer = setTimeout(() => {
           retireGrant(granted);
+          controller.abort();
           for (const pendingOperation of operations) if (pendingOperation.taskId === operation?.taskId) pendingOperation.controller.abort();
           if (operation) void cleanup(operation).catch(() => undefined);
-        }, Math.max(1, Math.min(requestDeadline, granted.expires) - Date.now()));
+        }, Math.max(1, granted.expires - Date.now()));
       }
     } catch (error) {
       if(error instanceof GeneralImageSchedulerBusyError){send(response,429,{code:'busy'},origin);return;}
