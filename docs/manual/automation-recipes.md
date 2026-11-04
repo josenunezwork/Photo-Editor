@@ -181,6 +181,9 @@ the cost field has a separate description identifying the total allowance and pe
   the activity distinguishes queued directions from directions actually sent to the provider.
   From a result, a direction can start work immediately; its announcement distinguishes this
   from queuing. Neither announcement claims that the requested image change is complete.
+  A direction refused at the task deadline or after all model calls are used stays in the composer,
+  and its announcement names that reason. After expiry, **Continue Assignment** explicitly starts a
+  new bounded task with that draft and clears the refusal.
 - **Side by Side**, **Swipe**, **Toggle** and **Changes** compare the source with the selected
   candidate. **Protected Area** shows the admitted mask's protected pixels. These overlays
   show locations, not a judgment of image quality. **Inspect Full Resolution** supports Fit

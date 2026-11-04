@@ -61,6 +61,7 @@ organize related records and do not determine implementation status.
 | [`gia-fluid-workspace.md`](gia-fluid-workspace.md) | Fable-planned photo-led intake, truthful live status and fluid review workspace |
 | [`gia-stage-caption.md`](gia-stage-caption.md) | Fable-planned contextual image caption, review evidence and quieter task surface |
 | [`gia-direction-clarity.md`](gia-direction-clarity.md) | Fable-design-informed direction feedback and concise current review evidence |
+| [`gia-timely-steering.md`](gia-timely-steering.md) | General Image — truthful deadline/budget steering admission ahead of variants revocation, retained drafts and consolidated direction controls (2026-11-03) |
 | [`gia-sam21-selection.md`](gia-sam21-selection.md) | Fixed SAM 2.1 inference on this Mac and reviewed ordinary selections |
 | [`gia-autonomous-regions.md`](gia-autonomous-regions.md) | Task-bound SAM regions, masked native compositions and qualified model capabilities |
 | [`gia-sam-quality.md`](gia-sam-quality.md) | SAM-aware bounded repair, planning phases and independent composition evidence |
