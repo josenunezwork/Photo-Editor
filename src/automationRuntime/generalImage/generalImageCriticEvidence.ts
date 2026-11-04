@@ -26,10 +26,10 @@ export function generalImagePriorFindingRects(evidence: GeneralImageQualityEvide
   }
   return rects;
 }
-/** Prior-finding rects take the automatic slots before generic diagnostic rects they do not already contain. */
-export function generalImageAutoEvidenceRects(prior: readonly GeneralImageInspectionRect[], generic: readonly GeneralImageInspectionRect[], max: number): readonly GeneralImageInspectionRect[] {
+/** Prior-finding rects take the automatic slots before generic diagnostic rects, then measured change clusters, each skipped when already contained. */
+export function generalImageAutoEvidenceRects(prior: readonly GeneralImageInspectionRect[], generic: readonly GeneralImageInspectionRect[], max: number, changes: readonly GeneralImageInspectionRect[] = []): readonly GeneralImageInspectionRect[] {
   const rects: GeneralImageInspectionRect[] = [];
-  for (const rect of [...prior, ...generic]) if (rects.length < max && !rects.some(previous => generalImageRectContains(previous, rect))) rects.push(rect);
+  for (const rect of [...prior, ...generic, ...changes]) if (rects.length < max && !rects.some(previous => generalImageRectContains(previous, rect))) rects.push(rect);
   return rects;
 }
 

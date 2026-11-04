@@ -14,8 +14,10 @@ export interface GeneralImagePlannerEvidenceBinding {
 type CaptureRecord = Pick<GeneralImagePreview, 'assetId' | 'width' | 'height'> & { readonly crop: NonNullable<GeneralImagePreview['crop']> };
 const MAX_RECORDS = GENERAL_IMAGE_ORDINARY_TASK_INSPECTION_LIMIT * GENERAL_IMAGE_LIMITS.maxPlannerInspectionViews;
 const MAX_CROPS = GENERAL_IMAGE_LIMITS.maxInspections * GENERAL_IMAGE_LIMITS.maxInspectionViews;
+/** Host-attached crops (source/overlay pairs) fill only room model-requested crops leave. */
+const MAX_HOST_CROPS = 4;
 const sameRect = (left: GeneralImageInspectionRect, right: GeneralImageInspectionRect) => left.x === right.x && left.y === right.y && left.width === right.width && left.height === right.height;
-const sameScope = (left: GeneralImagePlannerEvidenceBinding, right: GeneralImagePlannerEvidenceBinding) => left.taskId === right.taskId && left.intentEpoch === right.intentEpoch && left.source === right.source && left.mask === right.mask && left.regions.length === right.regions.length && left.regions.every((region, index) => region === right.regions[index]);
+const sameScope = (left: GeneralImagePlannerEvidenceBinding, right: GeneralImagePlannerEvidenceBinding) => left.taskId === right.taskId && left.intentEpoch === right.intentEpoch && left.source === right.source && left.mask === right.mask;
 
 /** Rectangle strips establish complete native coverage without treating overlap as proof. */
 function covered(rect: GeneralImageInspectionRect, coverage: readonly GeneralImageInspectionRect[]): boolean {
@@ -31,19 +33,24 @@ function covered(rect: GeneralImageInspectionRect, coverage: readonly GeneralIma
   return edges.length > 1;
 }
 
-/** Captures belong to live task inputs; aliases never stand in for candidate pixel identity. */
+/**
+ * Captures belong to live task inputs; aliases never stand in for candidate pixel identity. Region overlays are assets with
+ * their own identity, so a removed or redrawn region drops only its own crops.
+ */
 export class GeneralImagePlannerEvidence {
   private binding: GeneralImagePlannerEvidenceBinding | null = null;
   private crops: readonly GeneralImagePreview[] = [];
+  private hostCrops: readonly GeneralImagePreview[] = [];
   private records: readonly CaptureRecord[] = [];
   private focused = new Set<string>();
-  reset(): void { this.binding = null; this.crops = []; this.records = []; this.focused.clear(); }
+  reset(): void { this.binding = null; this.crops = []; this.hostCrops = []; this.records = []; this.focused.clear(); }
   private sync(binding: GeneralImagePlannerEvidenceBinding): void {
     const previous = this.binding;
     if (!previous || !sameScope(previous, binding)) this.reset();
     else {
       const current = (id: string) => binding.assets.some(asset => asset.id === id && previous.assets.some(old => old.id === id && old.identity === asset.identity));
       this.crops = this.crops.filter(crop => current(crop.assetId));
+      this.hostCrops = this.hostCrops.filter(crop => current(crop.assetId));
       this.records = this.records.filter(record => current(record.assetId));
       this.focused = new Set([...this.focused].filter(current));
     }
@@ -54,7 +61,13 @@ export class GeneralImagePlannerEvidence {
   }
   read(binding: GeneralImagePlannerEvidenceBinding): readonly GeneralImagePreview[] {
     this.sync(binding);
-    return this.crops.slice(-MAX_CROPS);
+    const model = this.crops.slice(-MAX_CROPS);
+    return [...model, ...this.hostCrops.slice(Math.max(0, this.hostCrops.length - (MAX_CROPS - model.length)))];
+  }
+  /** A reused host crop becomes model evidence, so model-priority retention keeps the reattached image in the request. */
+  private promote(crop: GeneralImagePreview): void {
+    this.hostCrops = Object.freeze(this.hostCrops.filter(item => item !== crop));
+    this.crops = Object.freeze([...this.crops.filter(item => item !== crop), crop]);
   }
   feedback(binding: GeneralImagePlannerEvidenceBinding, previews: readonly GeneralImagePreview[]): string {
     this.sync(binding);
@@ -71,14 +84,14 @@ export class GeneralImagePlannerEvidence {
       if (!asset) return true;
       const captures = this.records.filter(record => record.assetId === assetId);
       if (captures.some(crop => sameRect(crop.crop, rect))) {
-        const reusable = this.crops.find(crop => crop.assetId === assetId && sameRect(crop.crop!, rect));
-        if (reusable) { this.crops = Object.freeze([...this.crops.filter(crop => crop !== reusable), reusable]); return false; }
+        const reusable = [...this.crops, ...this.hostCrops].find(crop => crop.assetId === assetId && sameRect(crop.crop!, rect));
+        if (reusable) { this.promote(reusable); return false; }
         const attached = request.previews.some(preview => preview.assetId === assetId && preview.crop && sameRect(preview.crop, rect));
         return !attached;
       }
       // A zoom inside a retained or attached native crop of the same asset shows no new pixels; reattach the container instead.
-      const container = this.crops.find(crop => crop.assetId === assetId && contains(crop.crop!, rect));
-      if (container) { this.crops = Object.freeze([...this.crops.filter(crop => crop !== container), container]); return false; }
+      const container = [...this.crops, ...this.hostCrops].find(crop => crop.assetId === assetId && contains(crop.crop!, rect));
+      if (container) { this.promote(container); return false; }
       if (request.previews.some(preview => preview.assetId === assetId && preview.crop && preview.crop.sourceWidth === asset.pixels.width && preview.crop.sourceHeight === asset.pixels.height && contains(preview.crop, rect))) return false;
       const native = request.previews.flatMap<GeneralImageInspectionRect>(preview => {
         if (preview.assetId !== assetId) return [];
@@ -99,10 +112,22 @@ export class GeneralImagePlannerEvidence {
     for (const capture of captures) {
       if (!capture.crop || !binding.assets.some(asset => asset.id === capture.assetId)) continue;
       if (!records.some(record => record.assetId === capture.assetId && sameRect(record.crop, capture.crop!))) records.push({ assetId: capture.assetId, crop: Object.freeze({ ...capture.crop }), width: capture.width, height: capture.height });
-      if (!retained.some(crop => crop.assetId === capture.assetId && sameRect(crop.crop!, capture.crop!))) retained.push(Object.freeze({ ...capture, crop: Object.freeze({ ...capture.crop }) }));
+      const host = this.hostCrops.find(crop => crop.assetId === capture.assetId && sameRect(crop.crop!, capture.crop!));
+      if (host) this.hostCrops = Object.freeze(this.hostCrops.filter(crop => crop !== host));
+      if (!retained.some(crop => crop.assetId === capture.assetId && sameRect(crop.crop!, capture.crop!))) retained.push(host ?? Object.freeze({ ...capture, crop: Object.freeze({ ...capture.crop }) }));
     }
     this.crops = Object.freeze(retained.slice(-MAX_CROPS));
     this.records = Object.freeze(records.slice(-MAX_RECORDS));
     focused.forEach(id => this.focused.add(id));
+  }
+  /** Host-attached crops spend no inspection, record no capture and never displace a model-requested crop. */
+  retainHost(binding: GeneralImagePlannerEvidenceBinding, captures: readonly GeneralImagePreview[]): void {
+    this.sync(binding);
+    const retained = [...this.hostCrops];
+    for (const capture of captures) {
+      if (!capture.crop || !binding.assets.some(asset => asset.id === capture.assetId)) continue;
+      if (![...this.crops, ...retained].some(crop => crop.assetId === capture.assetId && sameRect(crop.crop!, capture.crop!))) retained.push(Object.freeze({ ...capture, crop: Object.freeze({ ...capture.crop }) }));
+    }
+    this.hostCrops = Object.freeze(retained.slice(-MAX_HOST_CROPS));
   }
 }
