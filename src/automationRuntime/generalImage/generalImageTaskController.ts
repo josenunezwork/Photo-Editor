@@ -95,9 +95,7 @@ import {
   decodeGeneralImageBytes, decodeGeneralImagePixels,
   deriveGeneralImageOverlay,
   encodeGeneralImagePixels,
-  formatGeneralImageVerifiedFactsFeedback,
   measureGeneralImageCandidate,
-  measureGeneralImageVerifiedFacts,
 } from '@/lib/automation/generalImage/pixels';
 import { GeneralImageImageServiceError, GeneralImageModelTurnError, GeneralImageWorkerUpdateRequiredError, isRepairableGeneralImageModelTurnFailure } from '@/lib/automation/generalImage/errors';
 import { generalImageModelCallCapacity, parseGeneralImageModelReceipt, parseGeneralImageModelRoutingPolicy } from '@/lib/automation/generalImage/modelRouting';
@@ -726,10 +724,9 @@ export function createGeneralImageTaskController(
 
   const browserChecks = (candidate: GeneralImageCandidate) => {
     const base = `Browser-created candidate measurements: ${explanationForMeasurement(candidate.measurement)}`;
-    const factsText = candidate.verifiedFacts ? formatGeneralImageVerifiedFactsFeedback(candidate.verifiedFacts) : '';
     const partial = partialApplicationFor(candidate);
     const partialText = partial ? formatPartialApplicationCriticFeedback(partial) : '';
-    return [base, factsText, partialText].filter(Boolean).join('\n');
+    return partialText ? `${base}\n${partialText}` : base;
   };
 
   const plannerObservations = (): readonly GeneralImageObservation[] => Object.freeze(view.observations.filter(observation => 'diagnostic' in observation || input?.sharePreviews));
@@ -1033,9 +1030,7 @@ export function createGeneralImageTaskController(
     const partialRepairTarget = repair ?? (reference && (reference.review === 'revise' || reference.review === 'rejected') ? reference : null);
     const partialRepairDiag = input.sharePreviews && partialRepairTarget ? partialApplicationFor(partialRepairTarget) : null;
     const partialRepairText = partialRepairTarget && partialRepairDiag ? formatPartialApplicationPlannerFeedback(partialRepairDiag, partialRepairTarget.id) : '';
-    const verifiedFactsTarget = input.sharePreviews && partialRepairTarget?.verifiedFacts ? partialRepairTarget.verifiedFacts : null;
-    const verifiedFactsText = verifiedFactsTarget ? formatGeneralImageVerifiedFactsFeedback(verifiedFactsTarget) : '';
-    const parts = [generalImageServiceAvailabilityFeedback(serviceAvailability()), workingAvailable() ? WORKING_COPY.sharing : '', repair ? REPAIR_COPY.sharing : '', observedRead ? '' : referenceText, repairContext, plannerBrief(), partialRepairText, verifiedFactsText, plannerNote(), lastQuestion.length === 0 ? '' : `Previous clarification request: ${lastQuestion}`, feedback.slice(0, 6000), plannerAttemptFeedback(), plannerDirectionFeedback()].filter(Boolean);
+    const parts = [generalImageServiceAvailabilityFeedback(serviceAvailability()), workingAvailable() ? WORKING_COPY.sharing : '', repair ? REPAIR_COPY.sharing : '', observedRead ? '' : referenceText, repairContext, plannerBrief(), partialRepairText, plannerNote(), lastQuestion.length === 0 ? '' : `Previous clarification request: ${lastQuestion}`, feedback.slice(0, 6000), plannerAttemptFeedback(), plannerDirectionFeedback()].filter(Boolean);
     const directionFeedback = plannerDirectionFeedback();
     const ordinaryFeedback = qualityFeedback ? [directionFeedback, ...parts.filter(part => part !== directionFeedback)].filter(Boolean).join('\n') : parts.join('\n');
     const retainedCrops = evidenceBinding ? plannerEvidence.read(evidenceBinding) : [];
@@ -1080,7 +1075,6 @@ export function createGeneralImageTaskController(
       userDirections: directionsFor('planner'),
       requirements: Object.freeze(view.requirements.map(({ id, text, status, proof }) => ({ id, text, status, ...(proof ? { proof } : {}) }))),
       step: view.step,
-      ...(verifiedFactsTarget ? { verifiedFacts: verifiedFactsTarget } : {}),
       ...(input.sharePreviews ? { regions: regionState.references, regionCapabilities: status?.regionCapabilities ?? [] } : {}),
       ...(!input.intermediateAdmission && status?.methodRegionPreparation ? { methodRegionPreparation: status.methodRegionPreparation } : {}),
       ...(!input.intermediateAdmission && status && ordinaryGeneralImageSupportSetCapability(status, input.assets) ? { methodSupportSet: status.methodSupportSet } : {}),
@@ -1146,7 +1140,6 @@ export function createGeneralImageTaskController(
       requirements: Object.freeze(view.requirements.filter(requirement => !requirement.proof || requirement.proof.kind === 'visual').map(({ id, text }) => ({ id, text }))),
       step: view.step,
       browserMeasurement: candidate.measurement,
-      ...(candidate.verifiedFacts ? { verifiedFacts: candidate.verifiedFacts } : {}),
       ...(compositionEvidence ? { browserCompositionEvidence: compositionEvidence } : {}),
       ...(workingReview || regionEvidence === null ? {} : { browserRegionMeasurement: regionEvidence }),
       ...(input.sharePreviews && !workingReview ? { regions: regionState.references, regionCapabilities: status?.regionCapabilities ?? [] } : {}),
@@ -1278,8 +1271,7 @@ export function createGeneralImageTaskController(
   };
 
   const inspectionPreviews = async (run: number, revision: number, proposal: Extract<GeneralImageProposal, { kind: 'inspect' }>, candidate: GeneralImageCandidate | null, candidateAssetId = candidate?.id, allowDiagnostics = false): Promise<readonly GeneralImagePreview[] | null> => {
-    const maxViews = allowDiagnostics ? GENERAL_IMAGE_LIMITS.maxPlannerInspectionViews : GENERAL_IMAGE_LIMITS.maxInspectionViews;
-    if (input === null || !input.sharePreviews || proposal.views.length === 0 || proposal.views.length > maxViews || view.inspections >= generalImageTaskInspectionLimit(view)) return null;
+    if (input === null || !input.sharePreviews || proposal.views.length === 0 || proposal.views.length > GENERAL_IMAGE_LIMITS.maxInspectionViews || view.inspections >= generalImageTaskInspectionLimit(view)) return null;
     if (proposal.views.some(item => item.assetId.startsWith('diagnostic-output-') || item.assetId.startsWith('diagnostic-map-'))) return null;
     if (proposal.views.some(item => item.assetId.startsWith('diagnostic-'))) {
       const context = allowDiagnostics && diagnosticCapability() ? diagnosticContext(run, revision) : null;
@@ -1333,11 +1325,9 @@ export function createGeneralImageTaskController(
     routingReason = 'routine';
     const measurement = native?.measurement ?? measureGeneralImageCandidate(comparison?.baseline ?? source, detached, comparison ? comparison.mask : mask);
     if (measurement === null) return null;
-    const verifiedFacts = measureGeneralImageVerifiedFacts(source, detached, mask);
-    if (verifiedFacts === null) return null;
     placeholderRequirement = false;
     const candidate: GeneralImageCandidate = Object.freeze({
-      id: `candidate-${++candidateSequence}`, pixels: detached, summary: result.report.summary, measurement, verifiedFacts,
+      id: `candidate-${++candidateSequence}`, pixels: detached, summary: result.report.summary, measurement,
       hardChecks: measurement.maxOutsideMaskDelta === 0 || measurement.maxOutsideMaskDelta === null ? 'passed' : 'failed',
       review: measurement.maxOutsideMaskDelta === 0 || measurement.maxOutsideMaskDelta === null ? input?.sharePreviews ? 'pending' : 'unreviewed' : 'rejected',
       reviewSummary: measurement.maxOutsideMaskDelta !== null && measurement.maxOutsideMaskDelta > 0 ? explanationForMeasurement(measurement) : input?.sharePreviews ? 'The model is reviewing the shared evidence.' : 'No visual evidence was shared with the model.',

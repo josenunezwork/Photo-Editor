@@ -30,7 +30,7 @@ import type { GeneralImageRegionCapability, GeneralImageRegionOperation, General
 
 /** Inert task data crosses compute and model boundaries; only the canvas host publishes pixels. */
 export const GENERAL_IMAGE_PROTOCOL = 'general-image-v13' as const;
-export const GENERAL_IMAGE_LIMITS = Object.freeze({ maxPixels: 4_194_304, maxAssets: 8, maxTotalPixels: 8_388_608, maxProgramCharacters: 32_768, maxGoalCharacters: 4000, maxTurns: 16, maxExperiments: 16, maxModelCalls: 24, maxCandidates: 6, maxInspections: 4, maxInspectionViews: 2, maxPlannerInspectionViews: 4, maxModelRepairsPerTurn: 1, experimentTimeoutMs: 30_000, taskTimeoutMs: 600_000, maxHistory: 32, maxRequirements: 6, maxMethodRequirements: 2, maxLedgerRequirements: 8, maxRequirementCharacters: 300, maxAssignmentTasks: 8 });
+export const GENERAL_IMAGE_LIMITS = Object.freeze({ maxPixels: 4_194_304, maxAssets: 8, maxTotalPixels: 8_388_608, maxProgramCharacters: 32_768, maxGoalCharacters: 4000, maxTurns: 16, maxExperiments: 16, maxModelCalls: 24, maxCandidates: 6, maxInspections: 4, maxInspectionViews: 2, maxModelRepairsPerTurn: 1, experimentTimeoutMs: 30_000, taskTimeoutMs: 600_000, maxHistory: 32, maxRequirements: 6, maxMethodRequirements: 2, maxLedgerRequirements: 8, maxRequirementCharacters: 300, maxAssignmentTasks: 8 });
 export type GeneralImageAssetRole = 'source' | 'reference' | 'mask';
 export interface GeneralImagePixels { readonly width: number; readonly height: number; readonly rgbaBase64: string }
 export interface GeneralImageAsset extends GeneralImagePixels { readonly id: string; readonly name: string; readonly role: GeneralImageAssetRole }
@@ -39,23 +39,6 @@ export interface GeneralImageInspectionRect { readonly x: number; readonly y: nu
 export interface GeneralImagePreviewCrop extends GeneralImageInspectionRect { readonly sourceWidth: number; readonly sourceHeight: number }
 export interface GeneralImagePreview { readonly assetId: string; readonly role: 'source' | 'reference' | 'candidate' | 'region' | 'diagnostic' | 'diagnostic-output' | 'diagnostic-map'; readonly dataUrl: string; readonly width: number; readonly height: number; readonly crop?: GeneralImagePreviewCrop }
 export interface GeneralImageMeasurement { readonly changedPixels: number; readonly totalPixels: number; readonly meanAbsoluteDelta: number; readonly maxOutsideMaskDelta: number | null; readonly opaquePixels: number }
-/** Deterministic byte-level facts computed from native source, candidate, and permission-mask rasters. */
-export interface GeneralImageVerifiedFacts {
-  readonly dimensionsMatchSource: boolean;
-  readonly sourceWidth: number;
-  readonly sourceHeight: number;
-  readonly candidateWidth: number;
-  readonly candidateHeight: number;
-  readonly totalPixels: number;
-  readonly changedPixels: number;
-  readonly sourceAlphaPreserved: boolean;
-  readonly alphaMismatchPixels: number;
-  readonly maxAlphaDelta: number;
-  readonly permissionMaskPresent: boolean;
-  readonly outsidePermissionPreserved: boolean | null;
-  readonly outsidePermissionMismatchPixels: number | null;
-  readonly maxOutsidePermissionDelta: number | null;
-}
 /** Luma delta is alpha-weighted encoded-sRGB on a black reference, in the −255–255 range. */
 export interface GeneralImageRegionMeasurement { readonly regionId: string; readonly sourceSha256: string; readonly candidateSha256: string; readonly maskSha256: string; readonly protectionMaskSha256: string | null; readonly insidePixels: number; readonly changedInsidePixels: number; readonly maxOutsideRegionDelta: number; readonly meanInsideLumaDelta: number | null }
 export interface GeneralImageJournalEntry { readonly sequence: number; readonly stage: 'plan' | 'experiment' | 'review' | 'question' | 'failure' | 'publish'; readonly summary: string; readonly candidateId?: string; readonly measurement?: GeneralImageMeasurement }
@@ -206,8 +189,6 @@ export interface GeneralImageModelRequest {
   /** Critic-only local aggregate; it carries no author text, pixels, program, or lineage. */
   readonly browserMeasurement?: GeneralImageMeasurement | null;
   readonly browserRegionMeasurement?: GeneralImageRegionMeasurement | null;
-  /** Deterministic byte-level facts verified against native source, candidate, and permission mask. */
-  readonly verifiedFacts?: GeneralImageVerifiedFacts | null;
   /** Critic-only browser witness for a currently staged native composition. */
   readonly browserCompositionEvidence?: Readonly<{ kind: GeneralImageCompositionPlan['kind'] | 'native-adjustment-step'; sourceSha256: string; candidateSha256: string; editable: true }>;
   readonly methods?: readonly GeneralImageMethodMetadata[];
@@ -291,7 +272,7 @@ export interface GeneralImageAttempt {
   readonly verdict: GeneralImageCandidateReview | null;
   readonly note: string;
 }
-export interface GeneralImageCandidate { readonly qualityEvidence?: GeneralImageQualityEvidence; readonly qualityReviewContext?: GeneralImageQualityReviewContext; readonly verifiedFacts?: GeneralImageVerifiedFacts; readonly id: string; readonly pixels: GeneralImagePixels; readonly summary: string; readonly measurement: GeneralImageMeasurement; readonly hardChecks: 'passed' | 'failed'; readonly review: GeneralImageCandidateReview; readonly reviewSummary: string; readonly reviewRevision: number | null; readonly requirementIds: readonly string[]; readonly metRequirementIds: readonly string[]; readonly nativeAdjustmentStep?: GeneralImageNativeAdjustmentStep; readonly composition?: GeneralImageCompositionPlan; readonly stagedCompositionId?: string }
+export interface GeneralImageCandidate { readonly qualityEvidence?: GeneralImageQualityEvidence; readonly qualityReviewContext?: GeneralImageQualityReviewContext; readonly id: string; readonly pixels: GeneralImagePixels; readonly summary: string; readonly measurement: GeneralImageMeasurement; readonly hardChecks: 'passed' | 'failed'; readonly review: GeneralImageCandidateReview; readonly reviewSummary: string; readonly reviewRevision: number | null; readonly requirementIds: readonly string[]; readonly metRequirementIds: readonly string[]; readonly nativeAdjustmentStep?: GeneralImageNativeAdjustmentStep; readonly composition?: GeneralImageCompositionPlan; readonly stagedCompositionId?: string }
 export interface GeneralImageStep { readonly step: number; readonly taskId: string; readonly candidateId: string; readonly candidateDigest: string; readonly requirementIds: readonly string[]; readonly basis: 'model' | 'human'; readonly form: GeneralImagePublicationForm; readonly historyEntryId: string; readonly layerId: string; readonly binding: GeneralImageSourceBinding; readonly sourceKey: string | null; readonly changedPixels: number; readonly previewDataUrl: string | null }
 export interface GeneralImageTaskInput { readonly originalReferenceSharing?: GeneralImageOriginalReferenceAdmission; readonly intermediateAdmission?: GeneralImageIntermediateTaskAdmission; readonly goal: string; readonly assets: readonly GeneralImageAsset[]; readonly binding: GeneralImageSourceBinding | null; readonly sourceKey: string | null; readonly sharePreviews: boolean; readonly maxImageCostMicros: number; readonly maxModelCostMicros: number; readonly selectedMethods?: readonly GeneralImageMethodVersion[]; readonly selectedMethodLearning?: readonly GeneralImageSelectedMethodLearning[]; readonly selectedMethodEvidence?: readonly GeneralImageSelectedMethodEvidence[]; readonly requireInitialPlan?: boolean; readonly repairContext?: Readonly<{ visualRequirements: readonly Readonly<{ id: string; text: string }>[]; methodHint?: Readonly<{ methodId: string; contentDigest: string }>; failureReason: string | null }> }
 export type GeneralImageTaskPhase = 'idle' | 'planning' | 'experimenting' | 'reviewing' | 'needs-input' | 'ready' | 'partial' | 'unsupported' | 'expired' | 'stopped' | 'held' | 'failed' | 'publishing' | 'published';

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { decodeRgba8Png } from '@/lib/image/pngDecoder';
-import { countGeneralImageChangedPixels, createGeneralImageOverlayPreview, createGeneralImagePreview, createGeneralImagePreviewCrop, decodeGeneralImageBytes, decodeGeneralImagePixels, deriveGeneralImageChangeOverlay, deriveGeneralImageOverlay, deriveGeneralImageProtectedOverlay, encodeGeneralImagePixels, formatGeneralImageVerifiedFactsFeedback, measureGeneralImageCandidate, measureGeneralImageVerifiedFacts } from './pixels';
+import { countGeneralImageChangedPixels, createGeneralImageOverlayPreview, createGeneralImagePreview, createGeneralImagePreviewCrop, decodeGeneralImageBytes, decodeGeneralImagePixels, deriveGeneralImageChangeOverlay, deriveGeneralImageOverlay, deriveGeneralImageProtectedOverlay, encodeGeneralImagePixels, measureGeneralImageCandidate } from './pixels';
 
 describe('general image pixels', () => {
   it('round trips every alpha value and rejects dimensions and noncanonical wire bytes', () => {
@@ -64,36 +64,5 @@ describe('general image pixels', () => {
     expect(preview.dataUrl.startsWith('data:image/png;base64,iVBOR')).toBe(true);
     const encoded = Uint8Array.from(atob(preview.dataUrl.slice(preview.dataUrl.indexOf(',') + 1)), character => character.charCodeAt(0));
     expect(Array.from((await decodeRgba8Png(encoded)).data.slice(-4))).toEqual([250, 1, 2, 255]);
-  });
-  it('computes deterministic verified facts for dimensions, source alpha, and permission mask bytes', () => {
-    const source = encodeGeneralImagePixels(2, 1, new Uint8Array([30, 40, 50, 128, 60, 70, 80, 255]))!;
-    const preserved = encodeGeneralImagePixels(2, 1, new Uint8Array([30, 40, 50, 128, 90, 70, 80, 255]))!;
-    const alphaChanged = encodeGeneralImagePixels(2, 1, new Uint8Array([30, 40, 50, 128, 90, 70, 80, 250]))!;
-    const mask = encodeGeneralImagePixels(2, 1, new Uint8Array([0, 0, 0, 0, 0, 0, 0, 255]))!;
-    const facts = measureGeneralImageVerifiedFacts(source, preserved, mask)!;
-    expect(facts).toEqual({
-      dimensionsMatchSource: true,
-      sourceWidth: 2,
-      sourceHeight: 1,
-      candidateWidth: 2,
-      candidateHeight: 1,
-      totalPixels: 2,
-      changedPixels: 1,
-      sourceAlphaPreserved: true,
-      alphaMismatchPixels: 0,
-      maxAlphaDelta: 0,
-      permissionMaskPresent: true,
-      outsidePermissionPreserved: true,
-      outsidePermissionMismatchPixels: 0,
-      maxOutsidePermissionDelta: 0,
-    });
-    expect(formatGeneralImageVerifiedFactsFeedback(facts)).toContain('sourceAlphaPreserved=true');
-    expect(measureGeneralImageVerifiedFacts(source, alphaChanged, null)).toMatchObject({
-      sourceAlphaPreserved: false,
-      alphaMismatchPixels: 1,
-      maxAlphaDelta: 5,
-      permissionMaskPresent: false,
-      outsidePermissionPreserved: null,
-    });
   });
 });

@@ -53,7 +53,7 @@ export class GeneralImagePlannerEvidence {
   }
   read(binding: GeneralImagePlannerEvidenceBinding): readonly GeneralImagePreview[] {
     this.sync(binding);
-    return this.crops.slice(-MAX_CROPS);
+    return this.crops.slice(-GENERAL_IMAGE_LIMITS.maxInspectionViews);
   }
   feedback(binding: GeneralImagePlannerEvidenceBinding, previews: readonly GeneralImagePreview[]): string {
     this.sync(binding);
