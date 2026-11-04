@@ -34,9 +34,16 @@ describe('Gemini planner routing', () => {
   it('counts thinking and answer once and charges cached input at full standard input price', () => {
     const usage = { serviceTier: 'standard', promptTokenCount: 100, candidatesTokenCount: 10, thoughtsTokenCount: 20, totalTokenCount: 130, cachedContentTokenCount: 50 };
     expect(parseGeminiProviderUsage(usage, 'gemini-4-argon', 100, 30)).toEqual({ inputTokens: 100, outputTokens: 30, cachedInputTokens: 50, cacheWriteTokens: 0, estimatedCostMicros: 500 });
-    for (const patch of [{ thoughtsTokenCount: undefined }, { thoughtsTokenCount: 21 }, { totalTokenCount: 131 }, { serviceTier: 'priority' }, { toolUsePromptTokenCount: 1 }, { cachedContentTokenCount: 101 }]) {
+    for (const patch of [{ thoughtsTokenCount: undefined }, { thoughtsTokenCount: null }, { thoughtsTokenCount: 21 }, { totalTokenCount: 131 }, { serviceTier: 'priority' }, { toolUsePromptTokenCount: 1 }, { cachedContentTokenCount: 101 }]) {
       expect(parseGeminiProviderUsage({ ...usage, ...patch }, 'gemini-4-argon', 100, 30)).toBeNull();
     }
+  });
+  it('treats absent thinking as zero only when the reported total proves it', () => {
+    const usage = { serviceTier: 'standard', promptTokenCount: 100, candidatesTokenCount: 10 };
+    expect(parseGeminiProviderUsage({ ...usage, totalTokenCount: 130 }, 'gemini-4-argon', 100, 30)).toBeNull();
+    expect(parseGeminiProviderUsage({ ...usage, totalTokenCount: 110 }, 'gemini-4-argon', 100, 30)).toEqual({ inputTokens: 100, outputTokens: 10, cachedInputTokens: 0, cacheWriteTokens: 0, estimatedCostMicros: 300 });
+    const truck = { promptTokenCount: 5836, candidatesTokenCount: 54, totalTokenCount: 5890, promptTokensDetails: [{ modality: 'TEXT', tokenCount: 436 }, { modality: 'IMAGE', tokenCount: 5400 }], serviceTier: 'standard' };
+    expect(parseGeminiProviderUsage(truck, 'gemini-3.8-flash', 16_000, 2048)).toMatchObject({ inputTokens: 5836, outputTokens: 54, estimatedCostMicros: Math.ceil(5836 * 0.75 + 54 * 3.75) });
   });
   it('refuses an unpriced latest family, incomplete pagination, and missing token-count support', async () => {
     vi.useFakeTimers(); vi.setSystemTime(new Date('2026-11-01T18:00:00Z'));
