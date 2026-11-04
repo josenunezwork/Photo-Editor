@@ -1,6 +1,37 @@
 import { GENERAL_IMAGE_LIMITS, type GeneralImageAsset, type GeneralImagePixels, type GeneralImagePreview, type GeneralImageProposal, type GeneralImageModelRequest, type GeneralImageInspectionRect } from '@/lib/automation/generalImage/types';
 import { GENERAL_IMAGE_CONTINUATION_PARENT_ID } from '@/lib/automation/generalImage/continuationReviewTypes';
 import { generalImageTaskInspectionLimit, type GeneralImageOrdinaryInspectionLimit } from '@/lib/automation/generalImage/ordinaryTaskPolicy';
+import type { GeneralImageQualityEvidence } from '@/lib/automation/generalImage/qualityEvidenceTypes';
+
+/** Close-ups one critic review, or one planner turn after a critique, may request; repeated zooms otherwise starve candidate attempts. */
+export const GENERAL_IMAGE_CRITIC_REVIEW_INSPECTIONS = 2;
+export const GENERAL_IMAGE_POST_CRITIQUE_PLANNER_INSPECTIONS = 2;
+const FINDING_RANK = { critical: 3, major: 2, minor: 1, none: 0 } as const;
+const MIN_FINDING_CROP = 128; const MAX_FINDING_CROP = 512;
+/** Native crops are exact pixels, so a rect inside an already captured rect of the same asset adds nothing. */
+export const generalImageRectContains = (outer: GeneralImageInspectionRect, inner: GeneralImageInspectionRect): boolean => inner.x >= outer.x && inner.y >= outer.y && inner.x + inner.width <= outer.x + outer.width && inner.y + inner.height <= outer.y + outer.height;
+/** Open prior findings (most severe first) become padded native crop rects; rects inside an earlier one collapse into it. */
+export function generalImagePriorFindingRects(evidence: GeneralImageQualityEvidence | undefined, width: number, height: number, max: number): readonly GeneralImageInspectionRect[] {
+  if (!evidence || max <= 0 || width < 1 || height < 1) return [];
+  const open = evidence.findings.map((finding, index) => ({ finding, index })).filter(({ finding }) => finding.disposition !== 'nonissue' && finding.severity !== 'none')
+    .sort((left, right) => FINDING_RANK[right.finding.severity] - FINDING_RANK[left.finding.severity] || left.index - right.index);
+  const rects: GeneralImageInspectionRect[] = [];
+  for (const { finding: { bbox } } of open) {
+    const left = bbox.x * width, top = bbox.y * height, boxWidth = bbox.width * width, boxHeight = bbox.height * height;
+    const cropWidth = Math.min(width, MAX_FINDING_CROP, Math.max(MIN_FINDING_CROP, Math.ceil(boxWidth * 3))), cropHeight = Math.min(height, MAX_FINDING_CROP, Math.max(MIN_FINDING_CROP, Math.ceil(boxHeight * 3)));
+    const x = Math.max(0, Math.min(width - cropWidth, Math.round(left + boxWidth / 2 - cropWidth / 2))), y = Math.max(0, Math.min(height - cropHeight, Math.round(top + boxHeight / 2 - cropHeight / 2)));
+    const rect = { x, y, width: cropWidth, height: cropHeight };
+    if (!rects.some(previous => generalImageRectContains(previous, rect))) rects.push(rect);
+    if (rects.length >= max) break;
+  }
+  return rects;
+}
+/** Prior-finding rects take the automatic slots before generic diagnostic rects they do not already contain. */
+export function generalImageAutoEvidenceRects(prior: readonly GeneralImageInspectionRect[], generic: readonly GeneralImageInspectionRect[], max: number): readonly GeneralImageInspectionRect[] {
+  const rects: GeneralImageInspectionRect[] = [];
+  for (const rect of [...prior, ...generic]) if (rects.length < max && !rects.some(previous => generalImageRectContains(previous, rect))) rects.push(rect);
+  return rects;
+}
 
 const cropKey = (preview: GeneralImagePreview) => [preview.assetId, preview.role, preview.crop?.x, preview.crop?.y, preview.crop?.width, preview.crop?.height, preview.crop?.sourceWidth, preview.crop?.sourceHeight].join(':');
 const candidateCropCount = (crops: readonly GeneralImagePreview[], candidateId: string) => new Set(crops.filter(preview => preview.role === 'candidate' && preview.assetId === candidateId).map(cropKey)).size;
@@ -42,16 +73,18 @@ export class GeneralImageCriticEvidence {
   private crops: readonly GeneralImagePreview[] = Object.freeze([]);
   private focused = false;
   private corrected = false;
+  private inspected = 0;
   read(binding: EvidenceBinding): readonly GeneralImagePreview[] {
     const previous = this.binding;
-    if (!previous || previous.taskId !== binding.taskId || previous.intentEpoch !== binding.intentEpoch || previous.source !== binding.source || previous.candidateId !== binding.candidateId || previous.pixels !== binding.pixels || previous.parentOutputId !== binding.parentOutputId || previous.parent !== binding.parent) { this.binding = binding; this.crops = Object.freeze([]); this.focused = false; this.corrected = false; }
+    if (!previous || previous.taskId !== binding.taskId || previous.intentEpoch !== binding.intentEpoch || previous.source !== binding.source || previous.candidateId !== binding.candidateId || previous.pixels !== binding.pixels || previous.parentOutputId !== binding.parentOutputId || previous.parent !== binding.parent) { this.binding = binding; this.crops = Object.freeze([]); this.focused = false; this.corrected = false; this.inspected = 0; }
     return this.crops;
   }
   inspection(binding: EvidenceBinding, proposal: Inspection, request: InspectionRequest): InspectionAdmission {
     const retained = this.read(binding);
     const captureId = (assetId: string) => assetId === GENERAL_IMAGE_CONTINUATION_PARENT_ID ? binding.candidateId : assetId;
-    const duplicate = proposal.views.every(({ assetId, rect }) => retained.some(preview => preview.assetId === captureId(assetId) && preview.crop?.x === rect.x && preview.crop.y === rect.y && preview.crop.width === rect.width && preview.crop.height === rect.height));
-    if (duplicate) return 'redundant';
+    // Exact repeats and zooms inside a retained native crop of the same asset show no new pixels.
+    const contained = proposal.views.every(({ assetId, rect }) => retained.some(preview => preview.assetId === captureId(assetId) && preview.crop !== undefined && generalImageRectContains(preview.crop, rect)));
+    if (contained) return 'redundant';
     const gainsDetail = proposal.views.some(({ assetId, rect }) => {
       // Candidate crops also reveal native parent detail that the Node review adds separately.
       const coverage = binding.parent && (assetId === binding.candidateId || assetId === GENERAL_IMAGE_CONTINUATION_PARENT_ID)
@@ -63,17 +96,19 @@ export class GeneralImageCriticEvidence {
   }
   remainingInspections(binding: EvidenceBinding, request: InspectionRequest): number {
     this.read(binding);
-    if (binding.parent || request.regions?.length) return request.remainingInspections;
+    const remaining = Math.min(request.remainingInspections, Math.max(0, GENERAL_IMAGE_CRITIC_REVIEW_INSPECTIONS - this.inspected));
+    if (binding.parent || request.regions?.length) return remaining;
     const assets = [...request.assets.filter(asset => asset.role === 'source' || asset.role === 'reference'), { id: binding.candidateId, ...binding.pixels }];
     const allNative = assets.every(asset => covered({ x: 0, y: 0, width: asset.width, height: asset.height }, nativeCoverage(binding, request, asset.id)));
-    return allNative ? Math.min(request.remainingInspections, this.focused ? 0 : 1) : request.remainingInspections;
+    return allNative ? Math.min(remaining, this.focused ? 0 : 1) : remaining;
   }
   correctRedundantInspection(binding: EvidenceBinding): boolean {
     this.read(binding);
     if (this.corrected) return false;
     this.corrected = true; return true;
   }
-  retain(binding: EvidenceBinding, captures: readonly GeneralImagePreview[], focusOnly = false): readonly GeneralImagePreview[] | null {
+  /** Automatic (host-attached) crops pass `inspection = false` so they never spend the review's close-up allowance. */
+  retain(binding: EvidenceBinding, captures: readonly GeneralImagePreview[], focusOnly = false, inspection = true): readonly GeneralImagePreview[] | null {
     const retained = [...this.read(binding)];
     const previousCount = retained.length;
     for (const capture of captures) {
@@ -83,6 +118,7 @@ export class GeneralImageCriticEvidence {
     if (retained.length > GENERAL_IMAGE_LIMITS.maxInspections * GENERAL_IMAGE_LIMITS.maxInspectionViews || binding.parentOutputId !== undefined && candidateCropCount(retained, binding.candidateId) > GENERAL_IMAGE_LIMITS.maxInspections) return null;
     this.crops = Object.freeze(retained);
     if (retained.length > previousCount) this.corrected = false;
+    if (inspection) this.inspected += 1;
     this.focused ||= focusOnly; return this.crops;
   }
 }

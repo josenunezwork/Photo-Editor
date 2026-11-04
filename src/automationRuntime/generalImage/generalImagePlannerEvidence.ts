@@ -1,5 +1,6 @@
 import { GENERAL_IMAGE_LIMITS, type GeneralImageAsset, type GeneralImageInspectionRect, type GeneralImageModelRequest, type GeneralImagePixels, type GeneralImagePreview, type GeneralImageProposal } from '@/lib/automation/generalImage/types';
 import { GENERAL_IMAGE_ORDINARY_TASK_INSPECTION_LIMIT } from '@/lib/automation/generalImage/ordinaryTaskPolicy';
+import { generalImageRectContains as contains } from './generalImageCriticEvidence';
 
 type Inspection = Extract<GeneralImageProposal, { kind: 'inspect' }>;
 export interface GeneralImagePlannerEvidenceBinding {
@@ -75,6 +76,10 @@ export class GeneralImagePlannerEvidence {
         const attached = request.previews.some(preview => preview.assetId === assetId && preview.crop && sameRect(preview.crop, rect));
         return !attached;
       }
+      // A zoom inside a retained or attached native crop of the same asset shows no new pixels; reattach the container instead.
+      const container = this.crops.find(crop => crop.assetId === assetId && contains(crop.crop!, rect));
+      if (container) { this.crops = Object.freeze([...this.crops.filter(crop => crop !== container), container]); return false; }
+      if (request.previews.some(preview => preview.assetId === assetId && preview.crop && preview.crop.sourceWidth === asset.pixels.width && preview.crop.sourceHeight === asset.pixels.height && contains(preview.crop, rect))) return false;
       const native = request.previews.flatMap<GeneralImageInspectionRect>(preview => {
         if (preview.assetId !== assetId) return [];
         const crop = preview.crop;

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { GENERAL_IMAGE_LIMITS, type GeneralImageAsset, type GeneralImagePreview, type GeneralImageProposal } from '@/lib/automation/generalImage/types';
-import { GeneralImageCriticEvidence, generalImageCriticInspectionCapacity, generalImageCriticEvidenceCapacity, pairGeneralImageCriticInspection } from './generalImageCriticEvidence';
+import { GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, type GeneralImageQualityEvidence, type GeneralImageQualityFinding } from '@/lib/automation/generalImage/qualityEvidenceTypes';
+import { GENERAL_IMAGE_CRITIC_REVIEW_INSPECTIONS, GeneralImageCriticEvidence, generalImageAutoEvidenceRects, generalImageCriticInspectionCapacity, generalImageCriticEvidenceCapacity, generalImagePriorFindingRects, generalImageRectContains, pairGeneralImageCriticInspection } from './generalImageCriticEvidence';
 const source: GeneralImageAsset = { id: 'source', name: 'Original', role: 'source', width: 10, height: 10, rgbaBase64: '' };
 const pixels = { width: 10, height: 10, rgbaBase64: '' };
 const binding = { taskId: 'task', intentEpoch: 0, source, candidateId: 'candidate-1', pixels };
@@ -61,5 +62,41 @@ describe('usable critic inspection capacity', () => {
     expect(generalImageCriticInspectionCapacity({ ...budget, inspections: 4 })).toBe(0);
     expect(generalImageCriticInspectionCapacity({ ...budget, inspectionLimit: 8, inspections: 8 })).toBe(0);
     expect(generalImageCriticInspectionCapacity({ ...budget, ceiling: 0 })).toBe(0);
+  });
+});
+const finding = (bbox: GeneralImageQualityFinding['bbox'], severity: GeneralImageQualityFinding['severity'], disposition: GeneralImageQualityFinding['disposition'] = 'defect'): GeneralImageQualityFinding => ({ requirementId: 'req-1', viewIds: ['a', 'b'], bbox, category: 'matte-edge', sourceObservation: 'seen', candidateObservation: 'seen', origin: 'introduced', disposition, severity, confidence: 'high', suggestedIntervention: 'local-compositing' });
+const findings = (...items: GeneralImageQualityFinding[]): GeneralImageQualityEvidence => ({ version: GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, viewSetDigest: 'd'.repeat(64), findings: items });
+const inspect = (...views: [string, number, number, number, number][]): Extract<GeneralImageProposal, { kind: 'inspect' }> => ({ kind: 'inspect', views: views.map(([assetId, x, y, width, height]) => ({ assetId, rect: { x, y, width, height } })) });
+const wide = (assetId: string, x: number, y: number, width: number, height: number): GeneralImagePreview => ({ assetId, role: assetId === 'source' ? 'source' : 'candidate', width, height, dataUrl: 'data:image/png;base64,AA==', crop: { x, y, width, height, sourceWidth: 863, sourceHeight: 864 } });
+const big = { ...binding, source: { ...source, width: 863, height: 864 }, pixels: { width: 863, height: 864, rgbaBase64: '' } };
+const request = { assets: [big.source], previews: [], remainingInspections: 4 };
+describe('prior critique findings and bounded close-ups', () => {
+  it('pads the prior finding box so the planner zooms seen in paid runs fall inside it (s04 plinth sliver)', () => {
+    const [rect] = generalImagePriorFindingRects(findings(finding({ x: 0.175, y: 0.815, width: 0.055, height: 0.03 }, 'major')), 863, 864, 2);
+    expect(rect!.width).toBeGreaterThanOrEqual(128); expect(rect!.x + rect!.width).toBeLessThanOrEqual(863); expect(rect!.y + rect!.height).toBeLessThanOrEqual(864);
+    for (const zoom of [{ x: 150, y: 695, width: 80, height: 70 }, { x: 155, y: 700, width: 45, height: 40 }, { x: 158, y: 706, width: 40, height: 28 }]) expect(generalImageRectContains(rect!, zoom)).toBe(true);
+  });
+  it('orders open findings by severity, skips nonissues, collapses contained boxes and honours the slot bound', () => {
+    const rects = generalImagePriorFindingRects(findings(finding({ x: 0.05, y: 0.05, width: 0.02, height: 0.02 }, 'minor'), finding({ x: 0.5, y: 0.5, width: 0.4, height: 0.4 }, 'none', 'nonissue'), finding({ x: 0.06, y: 0.06, width: 0.01, height: 0.01 }, 'critical'), finding({ x: 0.8, y: 0.8, width: 0.05, height: 0.05 }, 'major')), 1000, 1000, 2);
+    expect(rects).toHaveLength(2); expect(generalImageRectContains(rects[0]!, { x: 60, y: 60, width: 10, height: 10 })).toBe(true); expect(generalImageRectContains(rects[1]!, { x: 800, y: 800, width: 50, height: 50 })).toBe(true);
+    expect(generalImagePriorFindingRects(undefined, 1000, 1000, 2)).toEqual([]); expect(generalImagePriorFindingRects(findings(finding({ x: 0, y: 0, width: 0.1, height: 0.1 }, 'major')), 1000, 1000, 0)).toEqual([]);
+  });
+  it('gives prior-finding crops the automatic slots before generic rects they do not already contain', () => {
+    const prior = [{ x: 0, y: 0, width: 128, height: 128 }]; const generic = [{ x: 10, y: 10, width: 20, height: 20 }, { x: 300, y: 300, width: 50, height: 50 }, { x: 600, y: 600, width: 50, height: 50 }];
+    expect(generalImageAutoEvidenceRects(prior, generic, 2)).toEqual([prior[0], generic[1]]); expect(generalImageAutoEvidenceRects([], generic, 1)).toEqual([generic[0]]);
+  });
+  it('treats a zoom wholly inside a retained crop of the same asset as redundant, but not one that extends past it', () => {
+    const state = new GeneralImageCriticEvidence(); state.retain(big, [wide('source', 90, 635, 240, 200), wide('candidate-1', 90, 635, 240, 200)]);
+    expect(state.inspection(big, inspect(['source', 130, 665, 160, 145], ['candidate-1', 130, 665, 160, 145]), request)).toBe('redundant');
+    expect(state.inspection(big, inspect(['candidate-1', 145, 695, 80, 65]), request)).toBe('redundant');
+    expect(state.inspection(big, inspect(['source', 130, 665, 160, 145], ['candidate-1', 75, 285, 300, 512]), request)).toBe('detail');
+    expect(state.inspection(big, inspect(['reference', 130, 665, 10, 10]), request)).toBe('detail');
+  });
+  it(`caps one review at ${GENERAL_IMAGE_CRITIC_REVIEW_INSPECTIONS} close-ups while host-attached crops spend none`, () => {
+    const state = new GeneralImageCriticEvidence(); state.retain(big, [wide('source', 0, 0, 10, 10), wide('candidate-1', 0, 0, 10, 10)], false, false);
+    expect(state.remainingInspections(big, request)).toBe(2);
+    state.retain(big, [wide('source', 20, 0, 10, 10)]); expect(state.remainingInspections(big, request)).toBe(1);
+    state.retain(big, [wide('source', 40, 0, 10, 10)]); expect(state.remainingInspections(big, request)).toBe(0);
+    expect(state.remainingInspections({ ...big, intentEpoch: 1 }, request)).toBe(2);
   });
 });
