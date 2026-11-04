@@ -57,9 +57,13 @@ describe('general image protocol', () => {
     expect(parseGeneralImageModelRequest({ ...request, role: 'critic', routingPolicyId: 'a'.repeat(64), routing: { route: 'critic', reason: 'critic' }, maxModelCostMicros: 5_000_000, planAllowed: false, previousProgram: 'x' })).toBeNull();
     expect(parseGeneralImageModelRequest({ ...request, previousProgram: 'x'.repeat(32769) })).toBeNull();
   });
-  it('requires no more than two valid inspection rectangles', () => {
+  it('requires no more than two valid inspection rectangles for critic and allows up to four for planner', () => {
     expect(parseGeneralImageProposal({ kind: 'inspect', views: [{ assetId: 'source', rect: { x: 0, y: 0, width: 512, height: 1 } }, { assetId: 'candidate-1', rect: { x: 1.5, y: 0, width: 1, height: 1 } }] })).toBeNull();
     expect(parseGeneralImageProposal({ kind: 'inspect', views: [{ assetId: 'source', rect: { x: 0, y: 0, width: 1, height: 1 } }, { assetId: 'reference', rect: { x: 2, y: 3, width: 4, height: 5 } }] })).toMatchObject({ kind: 'inspect' });
+    const fourViews = Array.from({ length: 4 }, (_, index) => ({ assetId: 'source', rect: { x: index, y: 0, width: 1, height: 1 } }));
+    expect(parseGeneralImageProposalForRole({ kind: 'inspect', views: fourViews }, 'planner')).toMatchObject({ kind: 'inspect', views: fourViews });
+    expect(parseGeneralImageProposalForRole({ kind: 'inspect', views: fourViews }, 'critic')).toBeNull();
+    expect(parseGeneralImageProposal({ kind: 'inspect', views: [...fourViews, { assetId: 'source', rect: { x: 4, y: 0, width: 1, height: 1 } }] })).toBeNull();
   });
   it('normalizes absent attribution and rejects status leakage or plan role confusion', () => {
     expect(parseGeneralImageProposal({ kind: 'experiment', program: 'x', explanation: 'Try this.' })).toMatchObject({ requirementIds: [] });
@@ -84,6 +88,15 @@ describe('general image protocol', () => {
     expect(parseGeneralImageModelRequest({ ...critic, loadedMethod: null })).toBeNull();
     expect(parseGeneralImageModelRequest({ ...critic, browserMeasurement: { ...measurement, meanAbsoluteDelta: Number.NaN } })).toBeNull();
     expect(parseGeneralImageModelRequest({ ...critic, browserMeasurement: { ...measurement, authorText: 'do not share' } })).toBeNull();
+    const verifiedFacts = { dimensionsMatchSource: true, sourceWidth: 1, sourceHeight: 1, candidateWidth: 1, candidateHeight: 1, totalPixels: 1, changedPixels: 1, sourceAlphaPreserved: true, alphaMismatchPixels: 0, maxAlphaDelta: 0, permissionMaskPresent: false, outsidePermissionPreserved: null, outsidePermissionMismatchPixels: null, maxOutsidePermissionDelta: null };
+    expect(parseGeneralImageModelRequest({ ...critic, verifiedFacts })?.verifiedFacts).toEqual(verifiedFacts);
+    expect(parseGeneralImageModelRequest({ ...base, verifiedFacts })?.verifiedFacts).toEqual(verifiedFacts);
+    // Facts are advisory: unshared, malformed, or asset-inconsistent facts are dropped and never refuse the turn.
+    for (const dropped of [{ ...base, shareEvidence: false, verifiedFacts }, { ...critic, verifiedFacts: { ...verifiedFacts, sourceAlphaPreserved: false } }, { ...critic, verifiedFacts: { ...verifiedFacts, sourceWidth: 2, totalPixels: 2, dimensionsMatchSource: false } }, { ...critic, verifiedFacts: { ...verifiedFacts, permissionMaskPresent: true, outsidePermissionPreserved: true, outsidePermissionMismatchPixels: 0, maxOutsidePermissionDelta: 0 } }, { ...critic, verifiedFacts: { authorText: 'x' } }]) {
+      const parsed = parseGeneralImageModelRequest(dropped);
+      expect(parsed).not.toBeNull();
+      expect(parsed).not.toHaveProperty('verifiedFacts');
+    }
   });
   it('accepts region evidence only for a shared critic and matching task region', () => {
     const region = { id: 'region-1', taskId: 'task-1', intentEpoch: 0, sourceAssetId: 'source', sourceSha256: 'a'.repeat(64), maskSha256: 'b'.repeat(64), width: 1, height: 1, version: 1, bounds: { x: 0, y: 0, width: 1, height: 1 }, coverage: 1, parentIds: ['original'], overlayPreviewId: null, provenance: 'derived', modelId: 'derived', checkpointSha256: null, score: null, scoreKind: null };
