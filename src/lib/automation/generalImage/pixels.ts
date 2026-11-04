@@ -1,5 +1,5 @@
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
-import { GENERAL_IMAGE_LIMITS, type GeneralImageInspectionRect, type GeneralImageMeasurement, type GeneralImagePixels, type GeneralImagePreview } from './types';
+import { GENERAL_IMAGE_LIMITS, type GeneralImageInspectionRect, type GeneralImageMeasurement, type GeneralImagePixels, type GeneralImagePreview, type GeneralImageVerifiedFacts } from './types';
 
 const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/;
 
@@ -174,4 +174,81 @@ export function measureGeneralImageCandidate(source: GeneralImagePixels, candida
     if (after[i + 3] === 255) opaquePixels += 1;
   }
   return { changedPixels, totalPixels: source.width * source.height, meanAbsoluteDelta: delta / before.length, maxOutsideMaskDelta: mask ? outside : null, opaquePixels };
+}
+
+/** Computes deterministic byte-level preservation facts across native source, candidate, and permission mask. */
+export function measureGeneralImageVerifiedFacts(source: GeneralImagePixels, candidate: GeneralImagePixels, mask: GeneralImagePixels | null): GeneralImageVerifiedFacts | null {
+  if (mask && (mask.width !== source.width || mask.height !== source.height)) return null;
+  const before = decodeGeneralImagePixels(source);
+  const after = decodeGeneralImagePixels(candidate);
+  const support = mask ? decodeGeneralImagePixels(mask) : null;
+  if (!before || !after || (mask && !support)) return null;
+  const totalPixels = source.width * source.height;
+  if (source.width !== candidate.width || source.height !== candidate.height) {
+    return Object.freeze({
+      dimensionsMatchSource: false,
+      sourceWidth: source.width,
+      sourceHeight: source.height,
+      candidateWidth: candidate.width,
+      candidateHeight: candidate.height,
+      totalPixels,
+      changedPixels: totalPixels,
+      sourceAlphaPreserved: false,
+      alphaMismatchPixels: totalPixels,
+      maxAlphaDelta: 255,
+      permissionMaskPresent: mask !== null,
+      outsidePermissionPreserved: mask ? false : null,
+      outsidePermissionMismatchPixels: mask ? totalPixels : null,
+      maxOutsidePermissionDelta: mask ? 255 : null,
+    });
+  }
+  let changedPixels = 0; let alphaMismatchPixels = 0; let maxAlphaDelta = 0; let outsideMismatchPixels = 0; let maxOutsideDelta = 0;
+  for (let i = 0; i < before.length; i += 4) {
+    let pixelMaxDelta = 0;
+    for (let c = 0; c < 4; c += 1) {
+      const difference = Math.abs(before[i + c]! - after[i + c]!);
+      if (difference > pixelMaxDelta) pixelMaxDelta = difference;
+    }
+    const alphaDelta = Math.abs(before[i + 3]! - after[i + 3]!);
+    if (alphaDelta > 0) {
+      alphaMismatchPixels += 1;
+      if (alphaDelta > maxAlphaDelta) maxAlphaDelta = alphaDelta;
+    }
+    if (pixelMaxDelta > 0) changedPixels += 1;
+    if (support && support[i + 3] === 0 && pixelMaxDelta > 0) {
+      outsideMismatchPixels += 1;
+      if (pixelMaxDelta > maxOutsideDelta) maxOutsideDelta = pixelMaxDelta;
+    }
+  }
+  return Object.freeze({
+    dimensionsMatchSource: true,
+    sourceWidth: source.width,
+    sourceHeight: source.height,
+    candidateWidth: candidate.width,
+    candidateHeight: candidate.height,
+    totalPixels,
+    changedPixels,
+    sourceAlphaPreserved: alphaMismatchPixels === 0 && maxAlphaDelta === 0,
+    alphaMismatchPixels,
+    maxAlphaDelta,
+    permissionMaskPresent: mask !== null,
+    outsidePermissionPreserved: mask ? outsideMismatchPixels === 0 && maxOutsideDelta === 0 : null,
+    outsidePermissionMismatchPixels: mask ? outsideMismatchPixels : null,
+    maxOutsidePermissionDelta: mask ? maxOutsideDelta : null,
+  });
+}
+
+export function formatGeneralImageVerifiedFactsFeedback(facts: GeneralImageVerifiedFacts): string {
+  const dims = facts.dimensionsMatchSource
+    ? `dimensionsMatchSource=true (${facts.candidateWidth}x${facts.candidateHeight})`
+    : `dimensionsMatchSource=false (${facts.candidateWidth}x${facts.candidateHeight} vs ${facts.sourceWidth}x${facts.sourceHeight})`;
+  const alpha = facts.sourceAlphaPreserved
+    ? `sourceAlphaPreserved=true (0/${facts.totalPixels} mismatched, maxAlphaDelta=0)`
+    : `sourceAlphaPreserved=false (${facts.alphaMismatchPixels}/${facts.totalPixels} mismatched, maxAlphaDelta=${facts.maxAlphaDelta})`;
+  const outside = !facts.permissionMaskPresent
+    ? 'permissionMaskPresent=false'
+    : facts.outsidePermissionPreserved
+      ? 'outsidePermissionPreserved=true (0 mismatched, maxOutsidePermissionDelta=0)'
+      : `outsidePermissionPreserved=false (${facts.outsidePermissionMismatchPixels} mismatched, maxOutsidePermissionDelta=${facts.maxOutsidePermissionDelta})`;
+  return `Verified harness facts: ${dims}; ${alpha}; ${outside}.`;
 }
