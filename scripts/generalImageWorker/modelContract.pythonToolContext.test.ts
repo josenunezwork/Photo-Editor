@@ -87,4 +87,15 @@ describe('qualified Python helper model discovery', () => {
     bindGeneralImagePythonToolContext(mattingOnly, tools, () => true);
     expect(prepareGeneralImageModelContract(mattingOnly).instructions).not.toContain('defringeSubjectEdges');
   });
+
+  it('leads planner metadata with per-route constants, then task identity, then per-turn state, without changing content', () => {
+    const input = { ...request(), regionCapabilities: [], feedback: 'The left edge has a pale halo.' };
+    bindGeneralImagePythonToolContext(input, tools, () => true);
+    const metadata = JSON.parse(prepareGeneralImageModelContract(input).metadata) as Record<string, unknown>;
+    const keys = Object.keys(metadata);
+    expect(keys.slice(0, 8)).toEqual(['role', 'pythonTools', 'regionCapabilities', 'experimentContract', 'taskId', 'goal', 'assets', 'requirements']);
+    for (const turn of ['step', 'feedback', 'remainingExperiments', 'observations', 'regions']) expect(keys.indexOf(turn)).toBeGreaterThan(keys.indexOf('requirements'));
+    const critic = JSON.parse(prepareGeneralImageModelContract({ ...input, role: 'critic', routing: { route: 'critic', reason: 'critic' }, planAllowed: false }).metadata) as Record<string, unknown>;
+    expect(Object.keys(critic).slice(0, 2)).toEqual(['taskId', 'role']);
+  });
 });
