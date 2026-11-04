@@ -1,6 +1,6 @@
 import { createGeneralImageStatusRequest } from './statusRequest';
 import { GENERAL_IMAGE_IMAGE_VARIANTS_SCHEMA } from './imageVariantTypes';
-import { parseGeneralImageImageVariantsRequest, parseGeneralImageImageVariantsResult, parseGeneralImageImageVariantsSelectRequest, parseGeneralImageImageVariantsSelectResult, parseGeneralImageImageVariantsFinishRequest, parseGeneralImageImageVariantsFinishResult } from './imageVariantProtocol';
+import { parseGeneralImageImageVariantsRequest, parseGeneralImageImageVariantsResult, parseGeneralImageImageVariantsSelectRequest, parseGeneralImageImageVariantsSelectResult, parseGeneralImageImageVariantsFinishRequest, parseGeneralImageImageVariantsFinishResult, parseGeneralImageImageVariantsRevokeRequest, parseGeneralImageImageVariantsRevokeResult } from './imageVariantProtocol';
 import { GENERAL_IMAGE_ORIGINAL_REFERENCE_SCHEMA } from './originalReferenceTypes';
 import { GENERAL_IMAGE_DIAGNOSTIC_CANDIDATE_SCHEMA } from './diagnosticCandidateTypes';
 import { createGeneralImageDiagnosticCandidateClient } from './diagnosticCandidateClient';
@@ -225,6 +225,13 @@ export function createGeneralImageWorkerClient(pairingUri: string): GeneralImage
       const result = admitted(parseGeneralImageImageVariantsFinishResult(await request('image-variants/finish', sent, signal)));
       signal.throwIfAborted();
       if (result.taskId !== sent.taskId || result.intentEpoch !== sent.intentEpoch || result.batchId !== sent.batchId) throw new Error('The image worker returned an invalid variant completion.');
+      return result;
+    },
+    async revokeImageVariants(input, signal) {
+      const sent = admitted(parseGeneralImageImageVariantsRevokeRequest(input));
+      const result = admitted(parseGeneralImageImageVariantsRevokeResult(await request('image-variants/revoke', sent, signal)));
+      signal.throwIfAborted();
+      if (result.taskId !== sent.taskId || result.intentEpoch !== sent.intentEpoch || result.requestId !== sent.requestId) throw new Error('The image worker returned an invalid variant revocation.');
       return result;
     },
     async imageEdit(input, signal) { const sent = input.reference === undefined ? input : admitted(parseGeneralImageServiceRequest(input)); const result = admitted(parseGeneralImageServiceResult(await request(`image-edit?features=${GENERAL_IMAGE_RESPONSE_DIAGNOSTIC_REVISION}${sent.reference ? `,${GENERAL_IMAGE_ORIGINAL_REFERENCE_SCHEMA}` : ''}`, sent, signal))); if (result.workingOutput && (input.method || input.collectionBinding || result.workingOutput.taskId !== input.taskId || result.workingOutput.intentEpoch !== input.intentEpoch)) throw new Error('The image worker returned an invalid output proof.'); return result; },
