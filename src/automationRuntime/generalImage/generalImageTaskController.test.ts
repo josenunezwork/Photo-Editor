@@ -1181,4 +1181,34 @@ describe('general image task controller', () => {
     expect(controller.getSnapshot().candidates[1]).toMatchObject({ review: 'unreviewed', reviewSummary: 'The visual critic was unavailable.' });
   });
 
+  it('batches up to four planner inspection views in one turn and retains all captured crops across subsequent turns', async () => {
+    const { controller, worker } = fixture();
+    const wideSource: GeneralImageAsset = {
+      id: 'source',
+      name: 'Wide',
+      role: 'source',
+      ...encodeGeneralImagePixels(4, 1, new Uint8Array([10, 20, 30, 255, 40, 50, 60, 255, 70, 80, 90, 255, 100, 110, 120, 255]))!,
+    };
+    const fourViews = [0, 1, 2, 3].map(x => ({ assetId: 'source', rect: { x, y: 0, width: 1, height: 1 } }));
+    vi.mocked(worker.propose)
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'inspect', views: fourViews }))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'experiment', program: 'edit', explanation: 'Edit after batched inspection.' }))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'critique', verdict: 'revise', summary: 'Refine tone.', issues: ['Slightly cool.'] }))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'finish', outcome: 'partial', summary: 'Stopped after repair check.', unmet: ['req-1'] }));
+    vi.mocked(worker.experiment).mockResolvedValueOnce({
+      kind: 'candidate',
+      pixels: encodeGeneralImagePixels(4, 1, new Uint8Array([15, 20, 30, 255, 40, 50, 60, 255, 70, 80, 90, 255, 100, 110, 120, 255]))!,
+      report: { summary: 'Adjusted.', measurements: {} },
+    });
+
+    await controller.start({ ...input(wideSource), sharePreviews: true });
+
+    const calls = vi.mocked(worker.propose).mock.calls.map(([req]) => req);
+    expect(calls[1]!.previews.filter(preview => preview.crop !== undefined)).toHaveLength(4);
+    expect(calls[2]!.verifiedFacts).toMatchObject({ dimensionsMatchSource: true, sourceAlphaPreserved: true, alphaMismatchPixels: 0, maxAlphaDelta: 0 });
+    expect(calls[3]!.verifiedFacts).toMatchObject({ dimensionsMatchSource: true, sourceAlphaPreserved: true, alphaMismatchPixels: 0, maxAlphaDelta: 0 });
+    expect(calls[3]!.feedback).toContain('Verified harness facts: dimensionsMatchSource=true (4x1); sourceAlphaPreserved=true (0/4 mismatched, maxAlphaDelta=0)');
+    expect(calls[3]!.previews.filter(preview => preview.crop !== undefined)).toHaveLength(4);
+  });
+
 });

@@ -3,7 +3,7 @@ import { createGeneralImagePreview, encodeGeneralImagePixels } from '@/lib/autom
 import { createGeneralImageQualityReviewContext } from '@/lib/automation/generalImage/qualityEvidenceClient';
 import { generalImageQualityCoverage } from '@/lib/automation/generalImage/qualityEvidenceProtocol';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest } from '@/lib/automation/generalImage/types';
-import { validateGeneralImageModelProposal } from './modelContract';
+import { prepareGeneralImageModelContract, validateGeneralImageModelProposal } from './modelContract';
 
 const request:GeneralImageModelRequest={version:GENERAL_IMAGE_PROTOCOL,taskId:'task',intentEpoch:0,role:'critic',routingPolicyId:'a'.repeat(64),routing:{route:'critic',reason:'critic'},maxModelCostMicros:1000,planAllowed:false,goal:'Replace the background while keeping the mailbox and correcting the old seam',assets:[{id:'source',name:'Source',role:'source',width:1,height:1}],journal:[],previews:[],feedback:'',previousProgram:null,shareEvidence:true,remainingExperiments:8,remainingInspections:2,observations:[],userDirections:[],imageServicesAllowed:false,maxImageCostMicros:0,requirements:[{id:'req-1',text:'Keep the mailbox intact'}],step:1};
 const difference='The background changes to the requested setting.';
@@ -42,5 +42,48 @@ describe('preservation regression issue projection',()=>{
  });
  it('does not rescue malformed canonical issues or unknown preservation states',()=>{
   expect(()=>validateGeneralImageModelProposal({proposal:{...critique,issues:null}},request)).toThrow();expect(()=>validateGeneralImageModelProposal({proposal:{...critique,sourceComparison:{...comparison,preservation:{...comparison.preservation,result:'probably-fine'}}}},request)).toThrow();
+ });
+ it('reconciles requirements blocked solely on unobservable alpha byte equality when verifiedFacts proves sourceAlphaPreserved',()=>{
+  const verifiedFacts={dimensionsMatchSource:true,sourceWidth:1,sourceHeight:1,candidateWidth:1,candidateHeight:1,totalPixels:1,changedPixels:1,sourceAlphaPreserved:true,alphaMismatchPixels:0,maxAlphaDelta:0,permissionMaskPresent:false,outsidePermissionPreserved:null,outsidePermissionMismatchPixels:null,maxOutsidePermissionDelta:null};
+  const multiReq={...request,verifiedFacts,requirements:[{id:'req-1',text:'Warm the subject lighting naturally.'},{id:'req-2',text:'Keep subject framing, identity, and every source alpha byte unchanged.'}]};
+  const contract=prepareGeneralImageModelContract(multiReq);
+  expect(JSON.parse(contract.metadata).verifiedFacts).toEqual(verifiedFacts);
+  const proposal={
+   kind:'critique',
+   verdict:'uncertain',
+   uncertainReason:'insufficient-evidence',
+   summary:'Lighting is warmed naturally; exact source alpha byte equality cannot be confirmed from the rendered preview alone.',
+   issues:['Every-source-alpha-byte preservation cannot be confirmed from the available visual evidence.'],
+   metRequirementIds:['req-1'],
+   unmetRequirementIds:[],
+   sourceComparison:{
+    revision:'source-comparison-v2',
+    reviewScope:'individual-item',
+    edgeEvidence:'sufficient',
+    requirements:[
+     {requirementId:'req-1',sourceObservation:'Neutral lighting on subject.',candidateObservation:'Subject lighting is warmed naturally.',result:'met'},
+     {requirementId:'req-2',sourceObservation:'Subject framing and identity are visible.',candidateObservation:'Subject framing and identity match the source with no visible change; exact every-source-alpha-byte equality is not directly verifiable from the visual previews alone.',result:'unclear'},
+    ],
+    preservation:{sourceLandmarks:['Subject face and framing'],candidateDifferences:['Warmed subject lighting'],result:'preserved'},
+   },
+  };
+  expect(validateGeneralImageModelProposal({proposal},multiReq)).toMatchObject({
+   kind:'critique',
+   verdict:'accept',
+    issues:[],
+   metRequirementIds:['req-1','req-2'],
+   unmetRequirementIds:[],
+  });
+ });
+ it('refuses to let the critic override a failed verifiedFact',()=>{
+  const failedFacts={dimensionsMatchSource:true,sourceWidth:1,sourceHeight:1,candidateWidth:1,candidateHeight:1,totalPixels:1,changedPixels:1,sourceAlphaPreserved:false,alphaMismatchPixels:1,maxAlphaDelta:12,permissionMaskPresent:false,outsidePermissionPreserved:null,outsidePermissionMismatchPixels:null,maxOutsidePermissionDelta:null};
+  const alphaReq={...request,verifiedFacts:failedFacts,requirements:[{id:'req-1',text:'Preserve every source alpha byte.'}]};
+  expect(validateGeneralImageModelProposal({proposal:critique},alphaReq)).toMatchObject({
+   kind:'critique',
+   verdict:'revise',
+   issues:['Verified harness fact failed: candidate modified source alpha bytes.'],
+   metRequirementIds:[],
+   unmetRequirementIds:['req-1'],
+  });
  });
 });
