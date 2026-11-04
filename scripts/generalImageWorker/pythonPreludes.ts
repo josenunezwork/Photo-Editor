@@ -10,7 +10,7 @@ import { GENERAL_IMAGE_LIMITS } from '@/lib/automation/generalImage/types';
  * that image already provides. A program that never names a helper is sent
  * byte-identical, so its diagnostics and line numbers are unchanged.
  */
-export const GENERAL_IMAGE_DEFRINGE_HELPER_REVISION = 'defringe-subject-edges-v3' as const;
+export const GENERAL_IMAGE_DEFRINGE_HELPER_REVISION = 'defringe-subject-edges-v4' as const;
 export const GENERAL_IMAGE_DEFRINGE_HELPER_NAME = 'defringe_subject_edges' as const;
 const DEFRINGE_SOURCE = resolve(import.meta.dirname, 'defringeSubjectEdges.py');
 const USES_DEFRINGE = new RegExp(`\\b${GENERAL_IMAGE_DEFRINGE_HELPER_NAME}\\b`);

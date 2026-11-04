@@ -14,7 +14,7 @@ import warnings as _dfr_warn
 import numpy as _dfr_np
 from scipy import ndimage as _dfr_ndi
 
-DEFRINGE_REVISION = "defringe-subject-edges-v3"
+DEFRINGE_REVISION = "defringe-subject-edges-v4"
 _dfr_TENT = _dfr_np.array([0.25, 0.5, 0.25], dtype=_dfr_np.float32)
 _dfr_SEG = 16  # contour segment cell, px
 _dfr_IN, _dfr_OUT = 22, 16  # profile depth sampled inside / outside the boundary
@@ -151,7 +151,8 @@ def defringe_subject_edges(image_rgba, subject_mask, *, band_px="auto", outer_px
       pixels the smooth curve moves or mixes (<= 3px from the outline) as an
       anti-aliased edge; off for an already soft float mask. A float 0..4 forces
       the sigma (0 = off). On matted tiles whose image edge is itself hard (the
-      matte follows the binary mask), the smooth curve replaces the matte.
+      matte follows the binary mask) and on step corners the smooth curve
+      moves, the smooth curve replaces the matte (matting re-traces steps).
     speckle_px: mask islands and enclosed holes smaller than this many pixels
       are dropped (islands repainted as scene, holes as subject); 0 keeps them.
     Returns dict: revision, uint8 RGBA pixels (source-sized), bandPixels,
@@ -346,7 +347,8 @@ def defringe_subject_edges(image_rgba, subject_mask, *, band_px="auto", outer_px
     # Pixels a smoothed outline moves or mixes outside the halo band: recomposed too,
     # against their own color as the clean side (a straight edge stays untouched).
     shift = _dfr_np.abs(_dfr_np.clip(0.5 + smooth / softness, 0, 1) - _dfr_np.clip(0.5 + signed / softness, 0, 1))
-    stepped = (_dfr_np.abs(signed) <= 3.0) & ~geom & callow & (shift > 0.04) if sigma > 0 else _dfr_np.zeros(cin.shape, bool)
+    corner = (_dfr_np.abs(signed) <= 3.0) & (shift > 0.04) if sigma > 0 else _dfr_np.zeros(cin.shape, bool)
+    stepped = corner & ~geom & callow
     band = (geom & callow) | stepped
     known_fg = cin & ~geom
     known_bg = ~cin & ~geom
@@ -372,7 +374,7 @@ def defringe_subject_edges(image_rgba, subject_mask, *, band_px="auto", outer_px
         # Matting solves mixture alpha only on the rim; deeper band pixels are fringe
         # to replace with clean color, not transparency (a wide unknown band mattes a
         # halo into a semi-transparent rim).
-        rim = band & ~cflip & (_dfr_np.minimum(_dfr_np.abs(signed), _dfr_np.abs(smooth)) <= 1.5 + 1.5 * softness)
+        rim = band & ~cflip & ~corner & (_dfr_np.minimum(_dfr_np.abs(signed), _dfr_np.abs(smooth)) <= 1.5 + 1.5 * softness)
         trimap = _dfr_np.where(rim, 0.5, _dfr_np.where(cin, 1.0, 0.0))
         deadline = _dfr_time.monotonic() + float(matting_seconds)
         ch, cw = trimap.shape

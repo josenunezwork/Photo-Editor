@@ -15,7 +15,8 @@ describe('planner image-edit preference guidance', () => {
     const text = instructions({});
     expect(text).toContain('Prefer image-edit for photographic changes');
     expect(text).toContain('relighting and light direction, cast and contact shadows');
-    expect(text).toContain('defringeSubjectEdges for thin matte-edge halos');
+    expect(text).toContain('defringeSubjectEdges for a first pass on thin matte-edge halos');
+    expect(text).toContain('make the next experiment an image-edit bounded to that box');
     expect(text).toContain('one image-edit costs one review, not one per rendering');
     expect(text).not.toContain('Use image editing only when enabled and necessary.');
   });
