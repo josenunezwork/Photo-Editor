@@ -1,4 +1,6 @@
-import { GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, type GeneralImageQualityReviewContext, type GeneralImageQualityFinding } from '@/lib/automation/generalImage/qualityEvidenceTypes';
+import { GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, type GeneralImageQualityReviewContext, type GeneralImageQualityFinding, type GeneralImageQualityEvidence } from '@/lib/automation/generalImage/qualityEvidenceTypes';
+import { validateGeneralImageQualityEvidence } from '@/lib/automation/generalImage/qualityEvidenceProtocol';
+import type { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
 import { bindVerifiedPartialApplicationReview, type RegisteredOutputPartialApplication } from './workingInputReview';
 import { nativeAdjustmentProposalAllowed } from './nativeAdjustmentPlanner';
 import { isRecord } from '@/lib/guards';
@@ -613,16 +615,52 @@ describe('negotiated localized critic evidence', () => {
     expect(validateGeneralImageModelProposal(qualityProposal([sheetFinding], sheet), { ...downRequest, qualityEvidence: sheet })).toMatchObject({ verdict: 'uncertain', qualityEvidence: { findings: [sheetFinding] } });
     const incidentalSheetFinding = { ...sheetFinding, viewIds: ['sheet-0', 'sheet-1'], confidence: 'low' as const };
     expect(validateGeneralImageModelProposal(qualityProposal([incidentalSheetFinding], withSheet), { ...qualityRequest, qualityEvidence: withSheet, previews: [...qualityPreviews, ...downRequest.previews] })).toMatchObject({ verdict: 'accept', metRequirementIds: ['req-1'], qualityEvidence: { findings: [incidentalSheetFinding] } });
-    expect(() => validateGeneralImageModelProposal(qualityProposal([seam], sheet), { ...downRequest, qualityEvidence: sheet })).toThrow();
+    // An advisory finding that overstates sheet-triage evidence is dropped; the review itself survives.
+    expect(validateGeneralImageModelProposal(qualityProposal([seam], sheet), { ...downRequest, qualityEvidence: sheet })).toMatchObject({ qualityEvidence: { findings: [] } });
   });
 
-  it('rejects substituted digests, unknown IDs and boxes outside admitted view coverage', () => {
-    for (const change of [{ viewIds: ['view-0', 'unknown'] }, { viewIds: ['view-0', 'view-0'] }, { requirementId: 'unknown' }, { bbox: { x: 0.9, y: 0, width: 0.2, height: 0.1 } }, { bbox: { x: NaN, y: 0, width: 0.1, height: 0.1 } }]) expect(() => validateGeneralImageModelProposal(qualityProposal([{ ...seam, ...change }]), qualityRequest)).toThrow();
+  it('keeps a billed critic verdict when a finding box slightly overshoots its cited native crops (wave5 s02/s03)', () => {
+    const side = 958, fullPreview = { width: 512, height: 512 };
+    const crops = [{ x: 20, y: 380, width: 220, height: 300 }, { x: 244, y: 205, width: 468, height: 440 }];
+    const previews = [...['source', 'candidate'].map(assetId => ({ assetId, role: assetId as 'source' | 'candidate', ...fullPreview, dataUrl: 'data:image/png;base64,cHJldmlldw==' })),
+      ...crops.flatMap(crop => ['source', 'candidate'].map(assetId => ({ assetId, role: assetId as 'source' | 'candidate', width: crop.width, height: crop.height, crop: { ...crop, sourceWidth: side, sourceHeight: side }, dataUrl: 'data:image/png;base64,cHJldmlldw==' })))];
+    const context: GeneralImageQualityReviewContext = { ...qualityContext, sourceWidth: side, sourceHeight: side, views: previews.map((preview, previewIndex) => ({ viewId: `view-${previewIndex}`, previewIndex, assetId: preview.assetId, role: preview.role, kind: previewIndex < 2 ? 'individual-full' : 'native-detail', width: preview.width, height: preview.height, sourceRect: previewIndex < 2 ? { x: 0, y: 0, width: side, height: side } : crops[(previewIndex - 2) >> 1]!, scale: previewIndex < 2 ? 'downsampled' : 'native', previewSha256: 'd'.repeat(64) })) };
+    const sideRequest: GeneralImageModelRequest = { ...qualityRequest, assets: [{ ...qualityRequest.assets[0]!, width: side, height: side }], previews, qualityEvidence: context };
+    // s03: three-decimal edges end 0.18 px below the crop, inside the 0.25 px cap but outside the four-decimal slack.
+    const roundedEdge = { ...seam, viewIds: ['view-2', 'view-3'], bbox: { x: 0.021, y: 0.397, width: 0.229, height: 0.313 }, origin: 'intentional-or-valid' as const, disposition: 'nonissue' as const, severity: 'none' as const, suggestedIntervention: 'none' as const };
+    // s02: the box starts 7 px above the cited crop.
+    const overshoot = { ...roundedEdge, viewIds: ['view-4', 'view-5'], bbox: { x: 0.4625, y: 0.2066, width: 0.2642, height: 0.4385 } };
+    const disjoint = { ...roundedEdge, viewIds: ['view-2', 'view-3'], bbox: { x: 0.8, y: 0.05, width: 0.1, height: 0.1 } };
+    const result = validateGeneralImageModelProposal(qualityProposal([roundedEdge, overshoot, disjoint], context), sideRequest);
+    expect(result).toMatchObject({ verdict: 'accept', metRequirementIds: ['req-1'] });
+    const evidence = (result as unknown as { qualityEvidence: GeneralImageQualityEvidence }).qualityEvidence, findings = evidence.findings;
+    expect(findings).toHaveLength(2);
+    expect(findings[0]!.bbox.y + findings[0]!.bbox.height).toBeCloseTo(680 / side, 9);
+    expect(findings[1]!.bbox).toMatchObject({ y: 205 / side, x: overshoot.bbox.x });
+    expect(validateGeneralImageQualityEvidence(evidence, context, sideRequest.requirements)).toBe(true);
+  });
+
+  it('names the failed structural check on a rejected critique without echoing provider text', () => {
+    const wrong = qualityProposal([seam]);
+    const reject = (value: unknown) => { try { validateGeneralImageModelProposal(value, qualityRequest); } catch (error) { return error as GeneralImageModelTurnError; } throw new Error('expected rejection'); };
+    expect(reject({ proposal: { ...wrong.proposal, sourceComparison: { ...wrong.proposal.sourceComparison, localizedEvidence: { ...wrong.proposal.sourceComparison.localizedEvidence, viewSetDigest: 'e'.repeat(64) } } } }).detail).toContain('localizedEvidence envelope');
+    expect(reject({ proposal: { ...wrong.proposal, sourceComparison: { ...wrong.proposal.sourceComparison, preservation: { ...wrong.proposal.sourceComparison.preservation, result: 'maybe' } } } }).detail).toContain('preservation');
+    expect(reject({ proposal: { ...wrong.proposal, summary: '' } }).detail).toContain('canonical critique');
+    expect(reject({ proposal: { ...wrong.proposal, summary: '' } }).detail).not.toContain(seam.candidateObservation);
+  });
+
+  it('rejects substituted digests and sanitizes unknown IDs and boxes outside admitted view coverage', () => {
+    for (const change of [{ viewIds: ['view-0', 'unknown'] }, { viewIds: ['view-0', 'view-0'] }, { requirementId: 'unknown' }, { bbox: { x: 0.9, y: 0, width: 0.2, height: 0.1 } }, { bbox: { x: NaN, y: 0, width: 0.1, height: 0.1 } }]) {
+      const valid = { ...seam, requirementId: 'req-1', bbox: { x: 0.5, y: 0.5, width: 0.1, height: 0.1 } };
+      expect(validateGeneralImageModelProposal(qualityProposal([{ ...seam, ...change }, valid]), qualityRequest)).toMatchObject({ verdict: 'accept', qualityEvidence: { findings: [valid] } });
+    }
     const wrong = qualityProposal([seam]);
     expect(() => validateGeneralImageModelProposal({ proposal: { ...wrong.proposal, sourceComparison: { ...wrong.proposal.sourceComparison, localizedEvidence: { ...wrong.proposal.sourceComparison.localizedEvidence, viewSetDigest: 'e'.repeat(64) } } } }, qualityRequest)).toThrow();
     const crop = { ...qualityContext, views: qualityContext.views.map(view => ({ ...view, kind: 'native-detail' as const, width: 10, height: 10, sourceRect: { x: 10, y: 10, width: 10, height: 10 } })) };
     const crops = qualityPreviews.map(preview => ({ ...preview, width: 10, height: 10, crop: { x: 10, y: 10, width: 10, height: 10, sourceWidth: 100, sourceHeight: 100 } }));
-    expect(() => validateGeneralImageModelProposal(qualityProposal([seam], crop), { ...qualityRequest, qualityEvidence: crop, previews: crops })).toThrow();
+    // A box overlapping the cited crop is clamped to it; a disjoint box is dropped. Neither discards the review (crop-only coverage stays uncertain).
+    expect(validateGeneralImageModelProposal(qualityProposal([seam], crop), { ...qualityRequest, qualityEvidence: crop, previews: crops })).toMatchObject({ kind: 'critique', verdict: 'uncertain', qualityEvidence: { findings: [{ ...seam, bbox: { x: 0.1, y: 0.1, width: 0.1, height: 0.1 } }] } });
+    expect(validateGeneralImageModelProposal(qualityProposal([{ ...seam, bbox: { x: 0.5, y: 0.5, width: 0.2, height: 0.2 } }], crop), { ...qualityRequest, qualityEvidence: crop, previews: crops })).toMatchObject({ kind: 'critique', verdict: 'uncertain', qualityEvidence: { findings: [] } });
     expect(() => prepareGeneralImageModelContract({ ...qualityRequest, qualityEvidence: { ...qualityContext, taskId: 'other-task' } })).toThrow();
   });
 
@@ -713,9 +751,9 @@ describe('negotiated localized critic evidence', () => {
     expect(contract.instructions).toContain('partialApplicationReview contains advisory worker-measured enclosed unchanged islands');
     expect(JSON.stringify(contract.schema)).toContain('"minItems":2');
 
-    // Omitting findings or addressing only 1 of the 2 surfaced findings is rejected
-    expect(() => validateGeneralImageModelProposal(qualityProposal([]), partialRequest)).toThrow();
-    expect(() => validateGeneralImageModelProposal(qualityProposal([seam]), partialRequest)).toThrow();
+    // An accept that omits findings or addresses only 1 of the 2 surfaced findings is not established
+    expect(validateGeneralImageModelProposal(qualityProposal([]), partialRequest)).toMatchObject({ verdict: 'uncertain', uncertainReason: 'insufficient-evidence', metRequirementIds: [] });
+    expect(validateGeneralImageModelProposal(qualityProposal([seam]), partialRequest)).toMatchObject({ verdict: 'uncertain', uncertainReason: 'insufficient-evidence', metRequirementIds: [] });
 
     // Addressing both surfaced locations as defects with revise is accepted
     const islandFinding: GeneralImageQualityFinding = {

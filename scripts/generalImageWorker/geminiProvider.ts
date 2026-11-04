@@ -135,7 +135,7 @@ export function createGeminiGeneralImageProviderBackend(options: GeminiGeneralIm
       let parsed: unknown;
       try { parsed = JSON.parse(texts.join('')) as unknown; } catch { throw new GeneralImageModelTurnError('invalid-json', receipt); }
       try { return { proposal: validateGeneralImageModelProposal(parsed, request), receipt }; }
-      catch (error) { if (error instanceof GeneralImageModelTurnError) throw new GeneralImageModelTurnError(error.reason, receipt); throw error; }
+      catch (error) { if (error instanceof GeneralImageModelTurnError) throw new GeneralImageModelTurnError(error.reason, receipt, error.detail); throw error; }
     },
     async selectRepresentative(request, signal, deadlineAt?: number) {
       const active = () => {

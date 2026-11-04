@@ -74,37 +74,86 @@ export function parseGeneralImageQualityEvidence(value: unknown): GeneralImageQu
 export function validateGeneralImageQualityEvidence(evidence: GeneralImageQualityEvidence, context: GeneralImageQualityReviewContext, requirements: readonly GeneralImageRequirementInfo[]): boolean {
   const parsed = parseGeneralImageQualityEvidence(evidence); const checked = parseGeneralImageQualityReviewContext(context);
   if (!parsed || !checked || parsed.viewSetDigest !== checked.viewSetDigest) return false;
-  const ids = new Set(requirements.filter(item => !item.proof || item.proof.kind === 'visual').map(item => item.id));
-  return parsed.findings.every(finding => {
-    if (!ids.has(finding.requirementId)) return false;
-    const views = finding.viewIds.map(viewId => checked.views.find(view => view.viewId === viewId));
-    if (views.some(view => !view) || !views.some(view => view?.role === 'source') || !views.some(view => view?.role === 'candidate')) return false;
-    if (views.some(view => !views.some(peer => peer?.role !== view?.role && JSON.stringify(peer?.sourceRect) === JSON.stringify(view?.sourceRect)))) return false;
-    if (views.some(view => view?.kind === 'sheet-triage') && (finding.disposition !== 'uncertain' || finding.suggestedIntervention !== 'request-evidence')) return false;
+  const ids = visualRequirementIds(requirements);
+  return parsed.findings.every(finding => qualityFindingProblem(finding, checked, ids) === null);
+}
+const visualRequirementIds = (requirements: readonly GeneralImageRequirementInfo[]) => new Set(requirements.filter(item => !item.proof || item.proof.kind === 'visual').map(item => item.id));
+/** Intersection of the cited crops in source pixels; null when a cited view is unknown or the crops are disjoint. */
+function citedRect(finding: GeneralImageQualityFinding, checked: GeneralImageQualityReviewContext): { left: number; top: number; right: number; bottom: number } | null {
+  let left = 0, top = 0, right = checked.sourceWidth, bottom = checked.sourceHeight;
+  for (const viewId of finding.viewIds) {
+    const view = checked.views.find(item => item.viewId === viewId);
+    if (!view) return null;
+    const rect = view.sourceRect;
+    if (!rect) continue;
+    left = Math.max(left, rect.x); top = Math.max(top, rect.y);
+    right = Math.min(right, rect.x + rect.width); bottom = Math.min(bottom, rect.y + rect.height);
+  }
+  return left < right && top < bottom ? { left, top, right, bottom } : null;
+}
+/** Structural reason a finding is not admissible against the checked context, or null when it is. Reasons carry ids and numbers only. */
+function qualityFindingProblem(finding: GeneralImageQualityFinding, checked: GeneralImageQualityReviewContext, ids: ReadonlySet<string>): string | null {
+  if (!ids.has(finding.requirementId)) return `unknown requirementId ${finding.requirementId}`;
+  const views = finding.viewIds.map(viewId => checked.views.find(view => view.viewId === viewId));
+  if (views.some(view => !view)) return `unknown viewIds [${finding.viewIds.join(',')}]`;
+  if (!views.some(view => view?.role === 'source') || !views.some(view => view?.role === 'candidate')) return `viewIds [${finding.viewIds.join(',')}] lack a source/candidate pair`;
+  if (views.some(view => !views.some(peer => peer?.role !== view?.role && JSON.stringify(peer?.sourceRect) === JSON.stringify(view?.sourceRect)))) return `viewIds [${finding.viewIds.join(',')}] have an unpaired sourceRect`;
+  if (views.some(view => view?.kind === 'sheet-triage') && (finding.disposition !== 'uncertain' || finding.suggestedIntervention !== 'request-evidence')) return 'sheet-triage finding is not uncertain/request-evidence';
+  const b = finding.bbox;
+  // Normalized rounding allowance: half a four-decimal unit for x/y, one for summed edges.
+  // The quarter-native-pixel cap can require finer coordinates on large images; boxes stay unchanged.
+  const endpoint = (value: number) => Math.round(value * 1_000_000_000);
+  const slack = (dimension: number, summed: boolean) => Math.floor(Math.min(summed ? 100_000 : 50_000, 0.25 / dimension * 1_000_000_000));
+  // A tolerance cannot bridge disjoint cited crops or supply their missing intersection.
+  const rect = citedRect(finding, checked);
+  if (!rect) return `viewIds [${finding.viewIds.join(',')}] have no common sourceRect`;
+  const { left, top, right, bottom } = rect;
+  const boxLeft = b.x * checked.sourceWidth, boxTop = b.y * checked.sourceHeight;
+  const boxRight = (b.x + b.width) * checked.sourceWidth, boxBottom = (b.y + b.height) * checked.sourceHeight;
+  const outside = () => `bbox [${boxLeft.toFixed(1)},${boxTop.toFixed(1)},${(boxRight - boxLeft).toFixed(1)}x${(boxBottom - boxTop).toFixed(1)}] outside cited viewIds [${finding.viewIds.join(',')}] sourceRect [${left},${top},${right - left}x${bottom - top}]`;
+  if (boxLeft >= right || boxTop >= bottom || boxRight <= left || boxBottom <= top) return outside();
+  // Enforce the native cap directly, including the integer-comparison rounding below.
+  if (left - boxLeft > 0.25 || top - boxTop > 0.25 || boxRight - right > 0.25 || boxBottom - bottom > 0.25) return outside();
+  const inside = endpoint(b.x) >= endpoint(left / checked.sourceWidth) - slack(checked.sourceWidth, false)
+    && endpoint(b.y) >= endpoint(top / checked.sourceHeight) - slack(checked.sourceHeight, false)
+    && endpoint(b.x + b.width) <= endpoint(right / checked.sourceWidth) + slack(checked.sourceWidth, true)
+    && endpoint(b.y + b.height) <= endpoint(bottom / checked.sourceHeight) + slack(checked.sourceHeight, true);
+  return inside ? null : outside();
+}
+export interface GeneralImageQualityEvidenceSanitization {
+  readonly evidence: GeneralImageQualityEvidence;
+  /** Findings kept with their bbox clamped to the cited crops' intersection. */
+  readonly clamped: readonly { readonly index: number; readonly problem: string }[];
+  /** Findings removed because no admissible box or citation could be recovered; `finding` is null when it did not parse. */
+  readonly dropped: readonly { readonly index: number; readonly problem: string; readonly finding: GeneralImageQualityFinding | null }[];
+}
+/**
+ * Findings are advisory diagnostics, so one malformed finding must not discard a usable review.
+ * Clamps a bbox that overlaps its cited crops to their intersection and drops findings that cannot be
+ * admitted; the envelope (version, view-set digest, finding count) stays strict. Every returned finding
+ * satisfies {@link validateGeneralImageQualityEvidence}.
+ */
+export function sanitizeGeneralImageQualityEvidence(value: unknown, context: GeneralImageQualityReviewContext, requirements: readonly GeneralImageRequirementInfo[]): GeneralImageQualityEvidenceSanitization | null {
+  const v = readExactDataRecord(value, { required: ['version', 'viewSetDigest', 'findings'] });
+  const raw = v ? readDenseDataArray(v.findings, LIMIT.findings) : null; const checked = parseGeneralImageQualityReviewContext(context);
+  if (!v || v.version !== VERSION || !hash(v.viewSetDigest) || !raw || !checked || v.viewSetDigest !== checked.viewSetDigest) return null;
+  const ids = visualRequirementIds(requirements);
+  const kept: GeneralImageQualityFinding[] = [], clamped: { index: number; problem: string }[] = [], dropped: { index: number; problem: string; finding: GeneralImageQualityFinding | null }[] = [];
+  raw.forEach((entry, index) => {
+    const finding = parseGeneralImageQualityFinding(entry);
+    if (!finding) { dropped.push({ index, problem: 'finding does not parse', finding: null }); return; }
+    const problem = qualityFindingProblem(finding, checked, ids);
+    if (problem === null) { kept.push(finding); return; }
+    const rect = citedRect(finding, checked);
     const b = finding.bbox;
-    // Normalized rounding allowance: half a four-decimal unit for x/y, one for summed edges.
-    // The quarter-native-pixel cap can require finer coordinates on large images; boxes stay unchanged.
-    const endpoint = (value: number) => Math.round(value * 1_000_000_000);
-    const slack = (dimension: number, summed: boolean) => Math.floor(Math.min(summed ? 100_000 : 50_000, 0.25 / dimension * 1_000_000_000));
-    let left = 0, top = 0, right = checked.sourceWidth, bottom = checked.sourceHeight;
-    for (const view of views) {
-      const rect = view?.sourceRect;
-      if (!rect) continue;
-      left = Math.max(left, rect.x); top = Math.max(top, rect.y);
-      right = Math.min(right, rect.x + rect.width); bottom = Math.min(bottom, rect.y + rect.height);
-    }
-    // A tolerance cannot bridge disjoint cited crops or supply their missing intersection.
-    if (left >= right || top >= bottom) return false;
-    const boxLeft = b.x * checked.sourceWidth, boxTop = b.y * checked.sourceHeight;
-    const boxRight = (b.x + b.width) * checked.sourceWidth, boxBottom = (b.y + b.height) * checked.sourceHeight;
-    if (boxLeft >= right || boxTop >= bottom || boxRight <= left || boxBottom <= top) return false;
-    // Enforce the native cap directly, including the integer-comparison rounding below.
-    if (left - boxLeft > 0.25 || top - boxTop > 0.25 || boxRight - right > 0.25 || boxBottom - bottom > 0.25) return false;
-    return endpoint(b.x) >= endpoint(left / checked.sourceWidth) - slack(checked.sourceWidth, false)
-      && endpoint(b.y) >= endpoint(top / checked.sourceHeight) - slack(checked.sourceHeight, false)
-      && endpoint(b.x + b.width) <= endpoint(right / checked.sourceWidth) + slack(checked.sourceWidth, true)
-      && endpoint(b.y + b.height) <= endpoint(bottom / checked.sourceHeight) + slack(checked.sourceHeight, true);
+    const x0 = rect ? Math.max(b.x, rect.left / checked.sourceWidth) : 0, y0 = rect ? Math.max(b.y, rect.top / checked.sourceHeight) : 0;
+    const x1 = rect ? Math.min(b.x + b.width, rect.right / checked.sourceWidth) : 0, y1 = rect ? Math.min(b.y + b.height, rect.bottom / checked.sourceHeight) : 0;
+    const bbox = rect && x1 > x0 && y1 > y0 ? box({ x: x0, y: y0, width: x1 - x0, height: y1 - y0 }, true) : null;
+    const repaired = bbox ? Object.freeze({ ...finding, bbox }) : null;
+    if (repaired && qualityFindingProblem(repaired, checked, ids) === null) { kept.push(repaired); clamped.push({ index, problem }); return; }
+    dropped.push({ index, problem, finding });
   });
+  return Object.freeze({ evidence: Object.freeze({ version: VERSION, viewSetDigest: checked.viewSetDigest, findings: Object.freeze(kept) }), clamped: Object.freeze(clamped), dropped: Object.freeze(dropped) });
 }
 /** Rechecks every digest against the exact attached previews; identities are supplied by the retained host/task binding. */
 export async function verifyGeneralImageQualityReviewContext(value: unknown, previews: readonly GeneralImagePreview[], identity: GeneralImageQualityReviewIdentity, isCurrent: () => boolean = () => true): Promise<GeneralImageQualityReviewContext | null> {

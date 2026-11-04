@@ -11,12 +11,15 @@ export function isRepairableGeneralImageModelTurnFailure(reason: GeneralImageMod
 export class GeneralImageModelTurnError extends Error {
   readonly reason: GeneralImageModelTurnFailureReason;
   readonly receipt: GeneralImageModelReceipt | null;
+  /** Operator diagnostic naming the failed structural check; never carries provider text. */
+  readonly detail: string | null;
 
-  constructor(reason: GeneralImageModelTurnFailureReason, receipt: GeneralImageModelReceipt | null = null) {
+  constructor(reason: GeneralImageModelTurnFailureReason, receipt: GeneralImageModelReceipt | null = null, detail: string | null = null) {
     super('The model response could not be used.');
     this.name = 'GeneralImageModelTurnError';
     this.reason = reason;
     this.receipt = receipt;
+    this.detail = detail;
   }
 }
 

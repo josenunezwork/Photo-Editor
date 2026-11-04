@@ -356,7 +356,7 @@ export function createGeneralImageProviderBackend(options: GeneralImageProviderO
       try { parsed = JSON.parse(outputText) as unknown; } catch { throw new GeneralImageModelTurnError('invalid-json', receipt); }
       let proposal: GeneralImageProposal;
       try { proposal = validateGeneralImageModelProposal(parsed, request); }
-      catch (error) { if (error instanceof GeneralImageModelTurnError) throw new GeneralImageModelTurnError(error.reason, receipt); throw error; }
+      catch (error) { if (error instanceof GeneralImageModelTurnError) throw new GeneralImageModelTurnError(error.reason, receipt, error.detail); throw error; }
       return { proposal, receipt };
     },
     async selectRepresentative(request, signal) {

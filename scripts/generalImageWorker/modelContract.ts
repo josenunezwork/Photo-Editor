@@ -16,7 +16,7 @@ import { parseGeneralImageLocalRepairInputPlanningContext } from '@/lib/automati
 import { GENERAL_IMAGE_REPAIR_PARENT_ASSET_ID, type GeneralImageLocalRepairInputPlanningContext } from '@/lib/automation/generalImage/localRepairInputTypes';
 import { GENERAL_IMAGE_CONTINUATION_PARENT_ID } from '@/lib/automation/generalImage/continuationReviewTypes';
 import { getVerifiedContinuationReview, getVerifiedMaskBoundaryReview, getVerifiedPartialApplicationReview, type VerifiedContinuationReview, type VerifiedPartialApplicationReview } from './workingInputReview';
-import { parseGeneralImageQualityReviewContext, parseGeneralImageQualityEvidence, validateGeneralImageQualityEvidence, generalImageQualityCoverage } from '@/lib/automation/generalImage/qualityEvidenceProtocol';
+import { parseGeneralImageQualityReviewContext, sanitizeGeneralImageQualityEvidence, validateGeneralImageQualityEvidence, generalImageQualityCoverage } from '@/lib/automation/generalImage/qualityEvidenceProtocol';
 import { GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, GENERAL_IMAGE_QUALITY_CATEGORIES, GENERAL_IMAGE_QUALITY_ORIGINS, GENERAL_IMAGE_QUALITY_DISPOSITIONS, GENERAL_IMAGE_QUALITY_SEVERITIES, GENERAL_IMAGE_QUALITY_CONFIDENCES, GENERAL_IMAGE_QUALITY_INTERVENTIONS, type GeneralImageQualityReviewContext } from '@/lib/automation/generalImage/qualityEvidenceTypes';
 import { nativeAdjustmentPlanning, nativeAdjustmentProposalAllowed, nativeAdjustmentSchemas, nativeAdjustmentMetadata, NATIVE_ADJUSTMENT_PLANNER_GUIDANCE, type NativeAdjustmentPlanning } from './nativeAdjustmentPlanner';
 import { parseGeneralImageMethodSupportSetCapability, matchesGeneralImageMethodSupportSetCapability, generalImageMethodSupportSetBounds } from '@/lib/automation/generalImage/methodSupportSetPreparationProtocol';
@@ -142,7 +142,7 @@ function qualityReviewContext(request: GeneralImageModelRequest): GeneralImageQu
     || !source || source.width !== context.sourceWidth || source.height !== context.sourceHeight || context.views.some(view => {
       const preview = request.previews[view.previewIndex];
       return view.assetId === GENERAL_IMAGE_CURRENT_ASSET_ID || view.assetId === GENERAL_IMAGE_REPAIR_ASSET_ID || view.assetId === GENERAL_IMAGE_REPAIR_PARENT_ASSET_ID || view.assetId === GENERAL_IMAGE_CONTINUATION_PARENT_ID || !preview || preview.assetId !== view.assetId || preview.role !== view.role || preview.width !== view.width || preview.height !== view.height;
-    })) throw new GeneralImageModelTurnError('invalid-proposal');
+    })) throw new GeneralImageModelTurnError('invalid-proposal', null, 'qualityEvidence context does not bind to this critic request');
   return context;
 }
 
@@ -355,22 +355,28 @@ function projectSourceComparison(value: unknown, request: GeneralImageModelReque
   const exact = (record: Record<string, unknown>, keys: readonly string[]) => Object.keys(record).length === keys.length && keys.every(key => Object.hasOwn(record, key));
   const text = (entry: unknown): entry is string => typeof entry === 'string' && entry.trim().length > 0 && entry.length <= 400;
   const texts = (entry: unknown): entry is string[] => Array.isArray(entry) && entry.length >= 1 && entry.length <= 6 && entry.every(text);
-  const fail = (): never => { throw new GeneralImageModelTurnError('invalid-proposal'); };
-  if (!isRecord(comparison) || !exact(comparison, ['revision', 'reviewScope', 'edgeEvidence', 'requirements', 'preservation', ...(qualityContext ? ['localizedEvidence'] : [])]) || comparison.revision !== 'source-comparison-v2' || typeof comparison.reviewScope !== 'string' || !['individual-item', 'sheet-triage', 'unclear'].includes(comparison.reviewScope) || typeof comparison.edgeEvidence !== 'string' || !['sufficient', 'insufficient', 'not-applicable'].includes(comparison.edgeEvidence) || !Array.isArray(comparison.requirements) || comparison.requirements.length !== request.requirements.filter(requirement => !requirement.proof || requirement.proof.kind === 'visual').length) return fail();
+  const fail = (detail: string): never => { throw new GeneralImageModelTurnError('invalid-proposal', null, `critique ${detail}`); };
+  if (!isRecord(comparison) || !exact(comparison, ['revision', 'reviewScope', 'edgeEvidence', 'requirements', 'preservation', ...(qualityContext ? ['localizedEvidence'] : [])]) || comparison.revision !== 'source-comparison-v2' || typeof comparison.reviewScope !== 'string' || !['individual-item', 'sheet-triage', 'unclear'].includes(comparison.reviewScope) || typeof comparison.edgeEvidence !== 'string' || !['sufficient', 'insufficient', 'not-applicable'].includes(comparison.edgeEvidence) || !Array.isArray(comparison.requirements) || comparison.requirements.length !== request.requirements.filter(requirement => !requirement.proof || requirement.proof.kind === 'visual').length) return fail('sourceComparison envelope is malformed');
   const visualRequirements = request.requirements.filter(requirement => !requirement.proof || requirement.proof.kind === 'visual');
   const expected = new Set(visualRequirements.map(requirement => requirement.id));
   const preservation = comparison.preservation;
-  if (!isRecord(preservation) || !exact(preservation, ['sourceLandmarks', 'candidateDifferences', 'result']) || !texts(preservation.sourceLandmarks) || !texts(preservation.candidateDifferences) || typeof preservation.result !== 'string' || !['preserved', 'regressed', 'unclear', 'not-applicable'].includes(preservation.result)) return fail();
-  const localized = qualityContext ? parseGeneralImageQualityEvidence(comparison.localizedEvidence) : null;
-  if (Object.hasOwn(raw, 'qualityEvidence') || qualityContext && (!localized || !validateGeneralImageQualityEvidence(localized, qualityContext, request.requirements))) return fail();
+  if (!isRecord(preservation) || !exact(preservation, ['sourceLandmarks', 'candidateDifferences', 'result']) || !texts(preservation.sourceLandmarks) || !texts(preservation.candidateDifferences) || typeof preservation.result !== 'string' || !['preserved', 'regressed', 'unclear', 'not-applicable'].includes(preservation.result)) return fail('sourceComparison.preservation is malformed');
+  if (Object.hasOwn(raw, 'qualityEvidence')) return fail('carries an unnegotiated qualityEvidence field');
+  // Findings are advisory: an inadmissible finding is clamped or dropped instead of discarding the review.
+  const sanitized = qualityContext ? sanitizeGeneralImageQualityEvidence(comparison.localizedEvidence, qualityContext, request.requirements) : null;
+  if (qualityContext && !sanitized) return fail('localizedEvidence envelope is malformed or names another view set');
+  const localized = sanitized?.evidence ?? null;
+  if (localized && !validateGeneralImageQualityEvidence(localized, qualityContext!, request.requirements)) return fail('localizedEvidence failed admission after sanitization');
+  // A dropped defect still blocks fact reconciliation for its requirement.
+  const blockingRequirementIds = new Set([...localized?.findings ?? [], ...(sanitized?.dropped ?? []).flatMap(entry => entry.finding ? [entry.finding] : [])].filter(finding => finding.disposition !== 'nonissue').map(finding => finding.requirementId));
   const partialReview: VerifiedPartialApplicationReview | null = qualityContext && request.role === 'critic' && request.shareEvidence ? getVerifiedPartialApplicationReview(request) : null;
-  if (partialReview && partialReview.surfacedFindings.length > 0) {
-    if (!localized) return fail();
+  let surfacedUnaddressed = false;
+  if (partialReview && partialReview.surfacedFindings.length > 0 && localized) {
     const overlaps = (left: { x: number; y: number; width: number; height: number }, right: { x: number; y: number; width: number; height: number }) => {
       const pad = 0.015;
       return left.x <= right.x + right.width + pad && left.x + left.width + pad >= right.x && left.y <= right.y + right.height + pad && left.y + left.height + pad >= right.y;
     };
-    if (partialReview.surfacedFindings.some(surfaced => !localized.findings.some(finding => overlaps(finding.bbox, surfaced.normalizedBbox)))) return fail();
+    surfacedUnaddressed = partialReview.surfacedFindings.some(surfaced => !localized.findings.some(finding => overlaps(finding.bbox, surfaced.normalizedBbox)));
   }
   const facts = request.shareEvidence ? request.verifiedFacts ?? null : null;
   const hardFactFailed = facts !== null && (!facts.dimensionsMatchSource || facts.outsidePermissionPreserved === false);
@@ -378,13 +384,13 @@ function projectSourceComparison(value: unknown, request: GeneralImageModelReque
   const rawMet: string[] = [], rawUnmet: string[] = [], met: string[] = [], unmet: string[] = [], reconciledIds = new Set<string>(), failedFactIds = new Set<string>();
   let unclear = false;
   for (const row of comparison.requirements) {
-    if (!isRecord(row) || !exact(row, ['requirementId', 'sourceObservation', 'candidateObservation', 'result']) || typeof row.requirementId !== 'string' || !expected.delete(row.requirementId) || !text(row.sourceObservation) || !text(row.candidateObservation) || typeof row.result !== 'string' || !['met', 'unmet', 'unclear'].includes(row.result)) return fail();
+    if (!isRecord(row) || !exact(row, ['requirementId', 'sourceObservation', 'candidateObservation', 'result']) || typeof row.requirementId !== 'string' || !expected.delete(row.requirementId) || !text(row.sourceObservation) || !text(row.candidateObservation) || typeof row.result !== 'string' || !['met', 'unmet', 'unclear'].includes(row.result)) return fail('a sourceComparison.requirements row is malformed, duplicated or unknown');
     if (row.result === 'met') rawMet.push(row.requirementId);
     else if (row.result === 'unmet') rawUnmet.push(row.requirementId);
     const reqInfo = visualRequirements.find(r => r.id === row.requirementId);
     const decided = facts && reqInfo ? deterministicRequirementFacts(reqInfo.text, facts) : null;
     if (facts && reqInfo && (decided !== null && !decided.every(Boolean) || requirementDependsOnFailedFact(reqInfo.text, facts))) failedFactIds.add(row.requirementId);
-    const hasBlockingFinding = localized?.findings.some(f => f.requirementId === row.requirementId && f.disposition !== 'nonissue') ?? false;
+    const hasBlockingFinding = blockingRequirementIds.has(row.requirementId);
     const reconciledByFact = !failedFactIds.has(row.requirementId) && !hasBlockingFinding && reqInfo !== undefined && (
       decided !== null && decided.every(Boolean)
       || factsPassed && (row.result === 'unclear' || row.result === 'unmet') && UNVERIFIED_DETERMINISTIC_FACT_RE.test(row.candidateObservation) && VISUAL_CLAUSE_AFFIRMED_RE.test(row.candidateObservation) && !VISUAL_DEFECT_MENTIONED_RE.test(row.candidateObservation)
@@ -398,11 +404,11 @@ function projectSourceComparison(value: unknown, request: GeneralImageModelReque
       unclear = true;
     }
   }
-  if (expected.size) return fail();
+  if (expected.size) return fail(`sourceComparison.requirements omits [${[...expected].join(',')}]`);
   const canonical = { ...Object.fromEntries(Object.entries(raw).filter(([key]) => key !== 'sourceComparison')), ...(localized ? { qualityEvidence: localized } : {}) };
   // Parse before projection so malformed canonical fields cannot be rescued by observations.
   const parsed = parseGeneralImageProposalForRole(canonical, 'critic');
-  if (!parsed || parsed.kind !== 'critique') return fail();
+  if (!parsed || parsed.kind !== 'critique') return fail('canonical critique fields do not parse');
   // A failed verified fact is final for every requirement it decides; the model cannot accept over it.
   if (facts && (hardFactFailed || failedFactIds.size > 0)) {
     const failedFactIssues: string[] = [];
@@ -418,6 +424,8 @@ function projectSourceComparison(value: unknown, request: GeneralImageModelReque
   const coverage = qualityContext ? generalImageQualityCoverage(qualityContext) : null;
   const limitedEvidence = comparison.reviewScope !== 'individual-item' || comparison.edgeEvidence === 'insufficient' || coverage !== null && (!coverage.individualFullView);
   if (limitedEvidence) return { ...value, proposal: { ...canonical, verdict: 'uncertain', uncertainReason: 'insufficient-evidence', summary: parsed.verdict === 'uncertain' && parsed.uncertainReason === 'insufficient-evidence' ? parsed.summary : 'Source comparison does not establish sufficient visual evidence.', issues: parsed.issues, metRequirementIds: [], unmetRequirementIds: unmet } };
+  // An accept that leaves a worker-surfaced partial-application finding unaddressed is not established.
+  if (surfacedUnaddressed && parsed.verdict === 'accept') return { ...value, proposal: { ...canonical, verdict: 'uncertain', uncertainReason: 'insufficient-evidence', summary: 'Localized evidence does not address every surfaced partial-application finding.', issues: parsed.issues, metRequirementIds: [], unmetRequirementIds: unmet } };
   if (preservation.result === 'regressed') return { ...value, proposal: { ...canonical, verdict: 'revise', uncertainReason: null, summary: 'Source comparison identifies a preservation regression.', issues: parsed.issues.length ? parsed.issues : ['Source comparison reports a preservation regression.'], metRequirementIds: [], unmetRequirementIds: unmet } };
   const idsMatch = (sameIds(parsed.metRequirementIds, met) && sameIds(parsed.unmetRequirementIds, unmet)) || (reconciledIds.size > 0 && sameIds(parsed.metRequirementIds, rawMet) && sameIds(parsed.unmetRequirementIds, rawUnmet));
   const effectiveIssues = reconciledIds.size > 0 ? parsed.issues.filter(issue => !UNVERIFIED_DETERMINISTIC_FACT_RE.test(issue)) : parsed.issues;
@@ -451,7 +459,7 @@ function modelProposal(value: unknown, role: GeneralImageModelRequest['role'], p
   const normalized = isRecord(raw) && (raw.kind === 'experiment' || raw.kind === 'image-edit') && raw.targetRegionId === null
     ? Object.fromEntries(Object.entries(raw).filter(([key]) => key !== 'targetRegionId'))
     : raw;
-  if (parseGeneralImageProposal(normalized, preparedReferenceCapability, supportSetCapability) === null || role === 'critic' && isRecord(normalized) && normalized.kind === 'inspect' && Array.isArray(normalized.views) && normalized.views.length > GENERAL_IMAGE_LIMITS.maxInspectionViews) throw new GeneralImageModelTurnError('invalid-proposal');
+  if (parseGeneralImageProposal(normalized, preparedReferenceCapability, supportSetCapability) === null || role === 'critic' && isRecord(normalized) && normalized.kind === 'inspect' && Array.isArray(normalized.views) && normalized.views.length > GENERAL_IMAGE_LIMITS.maxInspectionViews) throw new GeneralImageModelTurnError('invalid-proposal', null, `${typeof raw.kind === 'string' && /^[a-z-]{1,40}$/.test(raw.kind) ? raw.kind : 'unknown-kind'} proposal does not parse`);
   const proposal = parseGeneralImageProposalForRole(normalized, role, preparedReferenceCapability, supportSetCapability);
   if (proposal === null) throw new GeneralImageModelTurnError('wrong-role');
   return proposal;
@@ -498,83 +506,86 @@ export function prepareGeneralImageModelContract(request: GeneralImageModelReque
 }
 
 /** Semantic admission remains identical across model transports. Receipts belong to adapters. */
+/** Capability refusals name the proposal kind only; the failing check is in the source, never in provider text. */
+const notAllowed = (proposal: GeneralImageProposal) => new GeneralImageModelTurnError('invalid-proposal', null, `${proposal.kind} proposal is not allowed by this request's capabilities`);
+
 export function validateGeneralImageModelProposal(value: unknown, request: GeneralImageModelRequest): GeneralImageProposal {
   continuationReviewContext(request);
   const reviewed = request.role === 'critic' ? projectSourceComparison(value, request) : value;
   const proposal = modelProposal(reviewed, request.role, request.role === 'planner' ? request.methodPreparedReference : undefined, request.role === 'planner' ? request.methodSupportSet : undefined);
-  if (!originalReferenceProposalAllowed(request, proposal, workingInputAllowed(request), repairInputContext(request) !== null)) throw new GeneralImageModelTurnError('invalid-proposal');
-  if (!criteriaRevisionProposalAllowed(request, proposal)) throw new GeneralImageModelTurnError('invalid-proposal');
-  if (!diagnosticCandidateProposalAllowed(request, proposal) || !diagnosticRasterProposalAllowed(request, proposal)) throw new GeneralImageModelTurnError('invalid-proposal');
-  if (!intermediateTaskProposalAllowed(request, proposal) || request.intermediateTask && proposal.kind.startsWith('method-')) throw new GeneralImageModelTurnError('invalid-proposal');
-  if (proposal.kind === 'experiment' && proposal.input === 'repair-integration' && (!localRepairInputContext(request) || proposal.targetRegionId !== undefined)) throw new GeneralImageModelTurnError('invalid-proposal');
+  if (!originalReferenceProposalAllowed(request, proposal, workingInputAllowed(request), repairInputContext(request) !== null)) throw notAllowed(proposal);
+  if (!criteriaRevisionProposalAllowed(request, proposal)) throw notAllowed(proposal);
+  if (!diagnosticCandidateProposalAllowed(request, proposal) || !diagnosticRasterProposalAllowed(request, proposal)) throw notAllowed(proposal);
+  if (!intermediateTaskProposalAllowed(request, proposal) || request.intermediateTask && proposal.kind.startsWith('method-')) throw notAllowed(proposal);
+  if (proposal.kind === 'experiment' && proposal.input === 'repair-integration' && (!localRepairInputContext(request) || proposal.targetRegionId !== undefined)) throw notAllowed(proposal);
   const currentRegions = currentRegionInputContext(request);
   const currentTarget = (id: string | undefined) => id !== undefined && (request.regions ?? []).some(region => region.id === id && region.sourceAssetId === GENERAL_IMAGE_CURRENT_ASSET_ID);
-  if (proposal.kind === 'experiment' && proposal.input === GENERAL_IMAGE_CURRENT_ASSET_ID && !currentRegions?.some(region => region.id === proposal.targetRegionId)) throw new GeneralImageModelTurnError('invalid-proposal');
+  if (proposal.kind === 'experiment' && proposal.input === GENERAL_IMAGE_CURRENT_ASSET_ID && !currentRegions?.some(region => region.id === proposal.targetRegionId)) throw notAllowed(proposal);
   const targetRegionId = proposal.kind === 'experiment' || proposal.kind === 'image-edit' ? proposal.targetRegionId : proposal.kind === 'compose' ? proposal.plan.regionId : proposal.kind === 'method-create' || proposal.kind === 'method-use' ? proposal.invocation.targetRegionId : undefined;
-  if (currentTarget(targetRegionId) && !(proposal.kind === 'experiment' && proposal.input === GENERAL_IMAGE_CURRENT_ASSET_ID)) throw new GeneralImageModelTurnError('invalid-proposal');
-  if (proposal.kind === 'native-adjustment-step' && !nativeAdjustmentProposalAllowed(request, proposal)) throw new GeneralImageModelTurnError('invalid-proposal');
+  if (currentTarget(targetRegionId) && !(proposal.kind === 'experiment' && proposal.input === GENERAL_IMAGE_CURRENT_ASSET_ID)) throw notAllowed(proposal);
+  if (proposal.kind === 'native-adjustment-step' && !nativeAdjustmentProposalAllowed(request, proposal)) throw notAllowed(proposal);
   if (proposal.kind === 'image-edit-variants') {
     const capacity = imageVariantsPlanning(request);
     const source = request.assets.find(asset => asset.role === 'source');
     const mask = request.assets.find(asset => asset.role === 'mask');
     const count = proposal.variants.length;
     if (!capacity || !source || count !== 2 && count !== 3 || count > capacity.maxVariantsNow || proposal.maskAssetId !== (mask?.id ?? null)
-      || !imageVariantsFitBounds({ width: source.width, height: source.height, hasMask: mask !== undefined, variants: count, availableCandidateSlots: capacity.candidateSlots })) throw new GeneralImageModelTurnError('invalid-proposal');
+      || !imageVariantsFitBounds({ width: source.width, height: source.height, hasMask: mask !== undefined, variants: count, availableCandidateSlots: capacity.candidateSlots })) throw notAllowed(proposal);
     const visual = new Set(request.requirements.filter(requirement => !requirement.proof || requirement.proof.kind === 'visual').map(requirement => requirement.id));
-    if (proposal.requirementIds?.some(id => !visual.has(id))) throw new GeneralImageModelTurnError('invalid-proposal');
+    if (proposal.requirementIds?.some(id => !visual.has(id))) throw notAllowed(proposal);
   }
   if (proposal.kind === 'image-edit') {
     const source = request.assets.find(asset => asset.role === 'source'); const mask = request.assets.find(asset => asset.role === 'mask');
     if (proposal.sourceAssetId === GENERAL_IMAGE_CURRENT_ASSET_ID) {
-      if (!workingInputAllowed(request) || proposal.targetRegionId !== undefined || proposal.maskAssetId !== (mask?.id ?? null)) throw new GeneralImageModelTurnError('invalid-proposal');
+      if (!workingInputAllowed(request) || proposal.targetRegionId !== undefined || proposal.maskAssetId !== (mask?.id ?? null)) throw notAllowed(proposal);
     } else if (proposal.sourceAssetId === GENERAL_IMAGE_REPAIR_ASSET_ID) {
-      if (!repairInputContext(request) || proposal.targetRegionId !== undefined || proposal.maskAssetId !== (mask?.id ?? null)) throw new GeneralImageModelTurnError('invalid-proposal');
-    } else if (!source || proposal.sourceAssetId !== source.id) throw new GeneralImageModelTurnError('invalid-proposal');
+      if (!repairInputContext(request) || proposal.targetRegionId !== undefined || proposal.maskAssetId !== (mask?.id ?? null)) throw notAllowed(proposal);
+    } else if (!source || proposal.sourceAssetId !== source.id) throw notAllowed(proposal);
   }
-  if (proposal.kind === 'inspect' && proposal.views.some(view => !inspectionAssetIds(request).includes(view.assetId))) throw new GeneralImageModelTurnError('invalid-proposal');
-  if (request.remainingMethodCreations === 0 && proposal.kind === 'method-create') throw new GeneralImageModelTurnError('invalid-proposal');
+  if (proposal.kind === 'inspect' && proposal.views.some(view => !inspectionAssetIds(request).includes(view.assetId))) throw notAllowed(proposal);
+  if (request.remainingMethodCreations === 0 && proposal.kind === 'method-create') throw notAllowed(proposal);
   const regionProposal = proposal.kind === 'region' ? proposal : proposal.kind === 'plan' && proposal.initialAction?.kind === 'region' ? proposal.initialAction : null;
   if (regionProposal) {
     const operation = regionProposal.operation;
     if (operation.kind === 'segment') {
       const source = request.assets.find(asset => asset.role === 'source');
-      if (operation.sourceAssetId === GENERAL_IMAGE_CURRENT_ASSET_ID ? currentRegions === null || !request.regionCapabilities?.some(capability => capability.modelId === operation.modelId && capability.scoreModes.some(mode => mode.promptKind === operation.prompt.kind)) : operation.sourceAssetId !== source?.id) throw new GeneralImageModelTurnError('invalid-proposal');
+      if (operation.sourceAssetId === GENERAL_IMAGE_CURRENT_ASSET_ID ? currentRegions === null || !request.regionCapabilities?.some(capability => capability.modelId === operation.modelId && capability.scoreModes.some(mode => mode.promptKind === operation.prompt.kind)) : operation.sourceAssetId !== source?.id) throw notAllowed(proposal);
     } else {
       const ids = operation.kind === 'refine' ? [operation.regionId] : operation.regionIds;
       if (ids.some(currentTarget)) {
         const regions = ids.map(id => currentRegions?.find(region => region.id === id));
-        if (regions.some(region => !region) || new Set(regions.map(region => region?.sourceSha256)).size !== 1) throw new GeneralImageModelTurnError('invalid-proposal');
+        if (regions.some(region => !region) || new Set(regions.map(region => region?.sourceSha256)).size !== 1) throw notAllowed(proposal);
       }
     }
   }
-  if (request.remainingRegionOperations === 0 && regionProposal) throw new GeneralImageModelTurnError('invalid-proposal');
-  if (regionProposal?.zeroMatchFallback && !request.regionCapabilities?.some(capability => capability.modelId === regionProposal.zeroMatchFallback!.modelId && capability.scoreModes.some(mode => mode.promptKind === 'geometric'))) throw new GeneralImageModelTurnError('invalid-proposal');
-  if (request.planRequired && proposal.kind !== 'plan' && proposal.kind !== 'question' && !(proposal.kind === 'finish' && proposal.outcome === 'unsupported')) throw new GeneralImageModelTurnError('invalid-proposal');
-  if (proposal.kind === 'method-create' && proposal.definition.artifact.kind === 'image-service' && !request.imageServicesAllowed) throw new GeneralImageModelTurnError('invalid-proposal');
-  if (proposal.kind === 'method-create' && proposal.definition.schema !== 'general-image-method-v5' && proposal.definition.regionPreparation && (request.remainingRegionOperations === 0 || !(proposal.definition.schema === 'general-image-method-v4' ? request.shareEvidence && request.assets.filter(asset => asset.role === 'reference').length === 1 && matchesGeneralImageMethodPreparedReferenceCapability(proposal.definition, request.methodPreparedReference) : matchesGeneralImageMethodRegionPreparationCapability(proposal.definition, request.methodRegionPreparation)))) throw new GeneralImageModelTurnError('invalid-proposal');
+  if (request.remainingRegionOperations === 0 && regionProposal) throw notAllowed(proposal);
+  if (regionProposal?.zeroMatchFallback && !request.regionCapabilities?.some(capability => capability.modelId === regionProposal.zeroMatchFallback!.modelId && capability.scoreModes.some(mode => mode.promptKind === 'geometric'))) throw notAllowed(proposal);
+  if (request.planRequired && proposal.kind !== 'plan' && proposal.kind !== 'question' && !(proposal.kind === 'finish' && proposal.outcome === 'unsupported')) throw notAllowed(proposal);
+  if (proposal.kind === 'method-create' && proposal.definition.artifact.kind === 'image-service' && !request.imageServicesAllowed) throw notAllowed(proposal);
+  if (proposal.kind === 'method-create' && proposal.definition.schema !== 'general-image-method-v5' && proposal.definition.regionPreparation && (request.remainingRegionOperations === 0 || !(proposal.definition.schema === 'general-image-method-v4' ? request.shareEvidence && request.assets.filter(asset => asset.role === 'reference').length === 1 && matchesGeneralImageMethodPreparedReferenceCapability(proposal.definition, request.methodPreparedReference) : matchesGeneralImageMethodRegionPreparationCapability(proposal.definition, request.methodRegionPreparation)))) throw notAllowed(proposal);
   if (proposal.kind === 'method-create' && proposal.definition.schema === 'general-image-method-v5') {
-    if (!request.shareEvidence || request.assets.some(asset => asset.role === 'reference') || !matchesGeneralImageMethodSupportSetCapability(proposal.definition, request.methodSupportSet) || proposal.invocation.referenceBindings.length !== 0 || proposal.invocation.targetRegionId !== undefined || generalImageMethodSupportSetBounds(proposal.definition.regionPreparation).operations > (request.remainingRegionOperations ?? GENERAL_IMAGE_REGION_LIMITS.maxRegionOperations)) throw new GeneralImageModelTurnError('invalid-proposal');
+    if (!request.shareEvidence || request.assets.some(asset => asset.role === 'reference') || !matchesGeneralImageMethodSupportSetCapability(proposal.definition, request.methodSupportSet) || proposal.invocation.referenceBindings.length !== 0 || proposal.invocation.targetRegionId !== undefined || generalImageMethodSupportSetBounds(proposal.definition.regionPreparation).operations > (request.remainingRegionOperations ?? GENERAL_IMAGE_REGION_LIMITS.maxRegionOperations)) throw notAllowed(proposal);
   }
   if (proposal.kind === 'method-create' && proposal.definition.schema === 'general-image-method-v4') {
     const reference = request.assets.filter(asset => asset.role === 'reference');
     const binding = proposal.invocation.referenceBindings;
-    if (reference.length !== 1 || binding.length !== 1 || binding[0]?.assetId !== reference[0]?.id || binding[0]?.name !== proposal.definition.referenceSlots[0]?.name || proposal.invocation.targetRegionId !== undefined) throw new GeneralImageModelTurnError('invalid-proposal');
+    if (reference.length !== 1 || binding.length !== 1 || binding[0]?.assetId !== reference[0]?.id || binding[0]?.name !== proposal.definition.referenceSlots[0]?.name || proposal.invocation.targetRegionId !== undefined) throw notAllowed(proposal);
   }
   if (proposal.kind === 'method-use') {
     const metadata = request.methods?.find(method => method.methodId === proposal.methodId && method.contentDigest === proposal.contentDigest);
     const loaded = request.loadedMethod?.methodId === proposal.methodId && request.loadedMethod.contentDigest === proposal.contentDigest ? request.loadedMethod : undefined;
     if (metadata?.schema === 'general-image-method-v5' || loaded?.definition.schema === 'general-image-method-v5') {
       const prepared = loaded?.definition ?? metadata;
-      if (!request.shareEvidence || request.assets.some(asset => asset.role === 'reference') || !prepared || !matchesGeneralImageMethodSupportSetCapability(prepared, request.methodSupportSet) || proposal.invocation.referenceBindings.length !== 0 || proposal.invocation.targetRegionId !== undefined) throw new GeneralImageModelTurnError('invalid-proposal');
+      if (!request.shareEvidence || request.assets.some(asset => asset.role === 'reference') || !prepared || !matchesGeneralImageMethodSupportSetCapability(prepared, request.methodSupportSet) || proposal.invocation.referenceBindings.length !== 0 || proposal.invocation.targetRegionId !== undefined) throw notAllowed(proposal);
     }
     if (metadata?.schema === 'general-image-method-v4' || loaded?.definition.schema === 'general-image-method-v4') {
       const capability = parseGeneralImageMethodPreparedReferenceCapability(request.methodPreparedReference);
       const references = request.assets.filter(asset => asset.role === 'reference');
       const slot = loaded?.definition.referenceSlots[0] ?? metadata?.referenceSlots[0];
-      if (!request.shareEvidence || request.remainingRegionOperations === 0 || capability?.ready !== true || references.length !== 1 || proposal.invocation.referenceBindings.length !== 1 || proposal.invocation.referenceBindings[0]?.assetId !== references[0]?.id || proposal.invocation.referenceBindings[0]?.name !== slot?.name || proposal.invocation.targetRegionId !== undefined || loaded && !matchesGeneralImageMethodPreparedReferenceCapability(loaded.definition, request.methodPreparedReference)) throw new GeneralImageModelTurnError('invalid-proposal');
+      if (!request.shareEvidence || request.remainingRegionOperations === 0 || capability?.ready !== true || references.length !== 1 || proposal.invocation.referenceBindings.length !== 1 || proposal.invocation.referenceBindings[0]?.assetId !== references[0]?.id || proposal.invocation.referenceBindings[0]?.name !== slot?.name || proposal.invocation.targetRegionId !== undefined || loaded && !matchesGeneralImageMethodPreparedReferenceCapability(loaded.definition, request.methodPreparedReference)) throw notAllowed(proposal);
     }
   }
-  if (proposal.kind === 'method-create' && request.routing.route !== 'repair') throw new GeneralImageModelTurnError('invalid-proposal');
-  if (proposal.kind === 'plan' && !request.planAllowed) throw new GeneralImageModelTurnError('invalid-proposal');
+  if (proposal.kind === 'method-create' && request.routing.route !== 'repair') throw notAllowed(proposal);
+  if (proposal.kind === 'plan' && !request.planAllowed) throw notAllowed(proposal);
   return proposal;
 }
