@@ -107,9 +107,9 @@ describe('paired image worker transport', () => {
     expect(timeoutSpy).toHaveBeenCalledTimes(1);
     expect(fetcher.mock.calls.map(call => (call as unknown as [string, RequestInit])[1].body)).toEqual([JSON.stringify(request), JSON.stringify(request), JSON.stringify(request)]);
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ code: 'busy', extra: true }), { status: 429 })));
-    await expect(client.propose(request, new AbortController().signal)).rejects.toThrow('The local image worker refused the request.');
+    await expect(client.propose(request, new AbortController().signal)).rejects.toThrow('The local image worker refused the request');
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ code: 'busy' }), { status: 409 })));
-    await expect(client.propose(request, new AbortController().signal)).rejects.toThrow('The local image worker refused the request.');
+    await expect(client.propose(request, new AbortController().signal)).rejects.toThrow('The local image worker refused the request');
   });
   it('aborts promptly during 429 busy backoff without resending the request', async () => {
     vi.stubGlobal('__AGENTIC_PROVIDERS__', true);

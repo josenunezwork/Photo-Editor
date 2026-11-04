@@ -102,7 +102,8 @@ function createTransport(pairingUri: string) {
       const failure = parseGeneralImageImageServiceFailure(value);
       if (failure) throw new GeneralImageImageServiceError(failure.kind, failure.dispatch, failure.diagnostic);
       if (isExactDataRecord(value) && value.code === 'worker-update-required') throw new GeneralImageWorkerUpdateRequiredError();
-      throw new Error('The local image worker refused the request.');
+      const code = isExactDataRecord(value) && typeof value.code === 'string' && /^[a-z-]{1,64}$/.test(value.code) ? ` (${response.status} ${value.code})` : ` (${response.status})`;
+      throw new Error(`The local image worker refused the request${code}.`);
     }
   }
   function admitted<T>(value: T | null): T {
