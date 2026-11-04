@@ -468,6 +468,9 @@ export function createGeneralImageTaskController(
     const capacity = plannerCallBudget(repair);
     return { remainingModelCalls: capacity?.remainingPlannerCalls ?? 0, ...(capacity && status?.modelCallCapacity?.version === GENERAL_IMAGE_MODEL_CALL_CAPACITY_SCHEMA && status.modelCallCapacity.ready === true ? { modelCallCapacity: capacity } : {}) };
   };
+  /** Method authoring and its preparation tools are advertised only once the task involves methods; ordinary tasks plan without them. */
+  const methodSurface = () => pendingMethod !== null || methods.loadedMethod() !== null || methods.metadata().length > 0 || routingReason === 'method-development' || input?.repairContext !== undefined
+    || view.requirements.some(requirement => requirement.proof !== undefined && requirement.proof.kind !== 'visual');
   const hasWorkCapacity = () => view.experiments < GENERAL_IMAGE_LIMITS.maxExperiments || imageServiceCapacity();
   const currentIncumbent = () => {
     if (view.incumbentCandidateId === null || pendingDirection !== null) return null;
@@ -1088,7 +1091,7 @@ export function createGeneralImageTaskController(
     const observationBase = observedRead ? generalImageObservedPlannerPreviews(basePreviews.filter(preview => preview.assetId !== GENERAL_IMAGE_REPAIR_PARENT_ASSET_ID && (preview.assetId !== GENERAL_IMAGE_CURRENT_ASSET_ID || workingAvailable()) && preview.role !== 'diagnostic'), {
       retained: retainedCrops, findingPairs: Array.from({ length: findingCrops.length / 2 }, (_, index) => findingCrops.slice(index * 2, index * 2 + 2)), previous: shared.find(preview => preview.assetId === PREVIOUS_CANDIDATE_ID && !preview.crop) ?? null,
     }, observedRecords > 0 ? MAX_SHARED_BASE_PREVIEWS - 3 * observedRecords : MAX_PLANNER_REQUEST_PREVIEWS) : basePreviews;
-    const diagnosticTool = observedRead ? null : diagnosticCapability();
+    const diagnosticTool = observedRead || !methodSurface() ? null : diagnosticCapability();
     const diagnostic = diagnosticTool ? diagnosticContext(run, revision) : null;
     const diagnosticEvidence = diagnostic ? await diagnostics.evidence(diagnostic, observationBase, MAX_SHARED_BASE_PREVIEWS) : { previews: observationBase.filter(preview => preview.role !== 'diagnostic'), descriptors: [] };
     const observationEvidence = await candidateDiagnostics.evidence(diagnosticEvidence.previews, MAX_SHARED_BASE_PREVIEWS);
@@ -1121,16 +1124,16 @@ export function createGeneralImageTaskController(
       remainingInspections: Math.max(0, Math.min(GENERAL_IMAGE_LIMITS.maxInspections, generalImageTaskInspectionLimit(view) - view.inspections, plannerCritiqueInspections === null ? GENERAL_IMAGE_LIMITS.maxInspections : GENERAL_IMAGE_POST_CRITIQUE_PLANNER_INSPECTIONS - plannerCritiqueInspections)),
       ...plannerCallBudgetFields(routingReason !== 'routine'),
       remainingRegionOperations: worker.region === undefined ? 0 : Math.max(0, GENERAL_IMAGE_REGION_LIMITS.maxRegionOperations - regionState.operations),
-      remainingMethodCreations: input.intermediateAdmission ? 0 : methods.remainingCreations(),
+      remainingMethodCreations: input.intermediateAdmission || !methodSurface() ? 0 : methods.remainingCreations(),
       observations: plannerObservations(),
       userDirections: directionsFor('planner'),
       requirements: Object.freeze(view.requirements.map(({ id, text, status, proof }) => ({ id, text, status, ...(proof ? { proof } : {}) }))),
       step: view.step,
       ...(verifiedFactsTarget ? { verifiedFacts: verifiedFactsTarget } : {}),
       ...(input.sharePreviews ? { regions: regionState.references, regionCapabilities: status?.regionCapabilities ?? [] } : {}),
-      ...(!input.intermediateAdmission && status?.methodRegionPreparation ? { methodRegionPreparation: status.methodRegionPreparation } : {}),
-      ...(!input.intermediateAdmission && status && ordinaryGeneralImageSupportSetCapability(status, input.assets) ? { methodSupportSet: status.methodSupportSet } : {}),
-      ...(!input.intermediateAdmission && status && ordinaryGeneralImageReferenceCapability(status, input.assets) ? { methodPreparedReference: status.methodPreparedReference } : {}),
+      ...(!input.intermediateAdmission && methodSurface() && status?.methodRegionPreparation ? { methodRegionPreparation: status.methodRegionPreparation } : {}),
+      ...(!input.intermediateAdmission && methodSurface() && status && ordinaryGeneralImageSupportSetCapability(status, input.assets) ? { methodSupportSet: status.methodSupportSet } : {}),
+      ...(!input.intermediateAdmission && methodSurface() && status && ordinaryGeneralImageReferenceCapability(status, input.assets) ? { methodPreparedReference: status.methodPreparedReference } : {}),
       ...(methods.metadata().length ? { methods: methods.metadata(), methodLearning: methods.plannerLearning() } : {}),
       ...(methods.loadedMethod() ? { loadedMethod: methods.loadedMethod()! } : {}),
     };

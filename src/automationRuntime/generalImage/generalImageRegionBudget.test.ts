@@ -29,7 +29,8 @@ describe('task-owned region dispatch budget', () => {
     expect(worker.region).toHaveBeenCalledTimes(8);
     expect(controller.getSnapshot()).toMatchObject({ phase: 'partial', experiments: 8 });
     expect(vi.mocked(worker.propose).mock.calls.map(([request]) => request.remainingRegionOperations)).toEqual([8, 7, 6, 5, 4, 3, 2, 1, 0]);
-    expect(vi.mocked(worker.propose).mock.calls.every(([request]) => request.remainingMethodCreations === 8)).toBe(true);
+    // An ordinary task without method obligations is offered no method authoring.
+    expect(vi.mocked(worker.propose).mock.calls.every(([request]) => request.remainingMethodCreations === 0)).toBe(true);
   });
   it('does not dispatch when Stop fires at the region request notification', async () => {
     const { controller, worker } = fixture(() => segment);

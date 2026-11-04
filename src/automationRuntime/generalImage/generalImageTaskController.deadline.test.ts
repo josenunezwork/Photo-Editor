@@ -15,12 +15,12 @@ const revise = (request: GeneralImageModelRequest, severities: readonly GeneralI
 };
 const UNCERTAIN = 'The edge cannot be judged.';
 const uncertain = (request: GeneralImageModelRequest): GeneralImageProposal => ({ kind: 'critique', verdict: 'uncertain', uncertainReason: 'insufficient-evidence', summary: UNCERTAIN, issues: ['Edge evidence is insufficient.'], qualityEvidence: { version: GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, viewSetDigest: request.qualityEvidence!.viewSetDigest, findings: [] } });
-type Script = Readonly<{ pace?: GeneralImagePace; planner: (request: GeneralImageModelRequest, index: number) => GeneralImageProposal; critic: (request: GeneralImageModelRequest, index: number) => GeneralImageProposal; onEdit?: (index: number) => void; onCritic?: (index: number) => void }>;
+type Script = Readonly<{ pace?: GeneralImagePace; status?: Record<string, unknown>; planner: (request: GeneralImageModelRequest, index: number) => GeneralImageProposal; critic: (request: GeneralImageModelRequest, index: number) => GeneralImageProposal; onEdit?: (index: number) => void; onCritic?: (index: number) => void }>;
 
 async function run(script: Script, clock = { at: 0 }) {
   const planners: GeneralImageModelRequest[] = [], critics: GeneralImageModelRequest[] = []; let edits = 0;
   const worker: GeneralImageWorkerPort = {
-    status: vi.fn(async () => ({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready' as const, provider: 'openai', model: 'planner', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: { provider: 'image', model: 'generation', maxCostMicrosPerCall: 10, executionRevision: 'fixed' }, generativeReview: { version: 'general-image-generative-review-v1' as const, executionRevision: 'direct-expert-generative-review-v1' as const, ready: true }, qualityEvidence: { version: GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, ready: true } })),
+    status: vi.fn(async () => ({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready' as const, provider: 'openai', model: 'planner', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: { provider: 'image', model: 'generation', maxCostMicrosPerCall: 10, executionRevision: 'fixed' }, generativeReview: { version: 'general-image-generative-review-v1' as const, executionRevision: 'direct-expert-generative-review-v1' as const, ready: true }, qualityEvidence: { version: GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, ready: true }, ...script.status })),
     propose: vi.fn<GeneralImageWorkerPort['propose']>(async request => {
       if (request.role === 'planner') { planners.push(request); return generalImageTestTurn(request, script.planner(request, planners.length)); }
       critics.push(request); script.onCritic?.(critics.length); return generalImageTestTurn(request, script.critic(request, critics.length));
@@ -48,6 +48,24 @@ describe('uncertain verdicts in an autonomous task', () => {
     const f = await run({ pace: 'until-accepted', planner: () => edit, critic: uncertain });
     expect(f.planners).toHaveLength(1);
     expect(f.controller.getSnapshot()).toMatchObject({ phase: 'ready', selectedCandidateId: 'candidate-1' });
+    f.controller.dispose();
+  });
+});
+
+describe('ordinary task planner surface', () => {
+  const methodRegionPreparation = { version: 'general-image-method-region-preparation-v2', ready: true, executionRevision: 'sam-text-region-preparation-v2', models: [{ modelId: 'sam', checkpointSha256: 'a'.repeat(64), executionRevision: 'sam-revision' }] };
+  const finish: GeneralImageProposal = { kind: 'finish', outcome: 'partial', summary: 'Stopping.', unmet: [] };
+  it('advertises no method authoring or preparation to an ordinary task', async () => {
+    const f = await run({ status: { methodRegionPreparation }, planner: (_request, index) => index === 1 ? { kind: 'plan', requirements: ['Warmer tone'], summary: 'Warm it.', methodRequirements: [], initialAction: null } : finish, critic: uncertain });
+    expect(f.planners).toHaveLength(2);
+    for (const request of f.planners) { expect(request.remainingMethodCreations).toBe(0); expect(request).not.toHaveProperty('methodRegionPreparation'); }
+    f.controller.dispose();
+  });
+  it('restores the method surface once the plan carries a method obligation', async () => {
+    const f = await run({ status: { methodRegionPreparation }, planner: (_request, index) => index === 1 ? { kind: 'plan', requirements: ['Warmer tone'], summary: 'Warm it.', methodRequirements: [{ kind: 'method-tested', visualRequirementIndexes: [0] }], initialAction: null } : finish, critic: uncertain });
+    expect(f.planners[0]!.remainingMethodCreations).toBe(0);
+    expect(f.planners[1]!.remainingMethodCreations).toBeGreaterThan(0);
+    expect(f.planners[1]!.methodRegionPreparation).toEqual(methodRegionPreparation);
     f.controller.dispose();
   });
 });
