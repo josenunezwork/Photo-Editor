@@ -1,0 +1,209 @@
+/** Generative re-rendering softens detail it was never asked to edit; source detail returns wherever no structural change is measured. */
+export const GENERATIVE_DETAIL_RESTORATION_VERSION = 1;
+export interface GenerativeDetailRestoration {
+  readonly pixels: Uint8Array;
+  readonly measurements: Readonly<{ detailRestorationVersion: number; detailSourceFraction: number; detailCandidateFraction: number }>;
+}
+
+const MIN_ACTIVE_PIXELS = 1024;
+const NOISE = (3 / 255) ** 2;
+// OKLab distances: below TONE the low band is codec/model drift; above CHANGE it is a structural edit.
+const TONE_LOW = 0.01, TONE_HIGH = 0.025, CHANGE_LOW = 0.035, CHANGE_HIGH = 0.07;
+const toLinear = (value: number) => value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+const linear = Float64Array.from({ length: 256 }, (_, value) => toLinear(value / 255));
+function srgbByte(value: number): number {
+  const bounded = Math.max(0, Math.min(1, value));
+  return Math.round(255 * (bounded <= 0.0031308 ? bounded * 12.92 : 1.055 * bounded ** (1 / 2.4) - 0.055));
+}
+function smoothstep(low: number, high: number, value: number): number {
+  const t = Math.max(0, Math.min(1, (value - low) / (high - low)));
+  return t * t * (3 - 2 * t);
+}
+function oklab(values: Float64Array, from: number, out: Float64Array, at: number): void {
+  const r = toLinear(values[from]!), g = toLinear(values[from + 1]!), b = toLinear(values[from + 2]!);
+  const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b), m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b), s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+  out[at] = 0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s;
+  out[at + 1] = 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s;
+  out[at + 2] = 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s;
+}
+const fraction = (value: number) => Math.round(value * 10_000) / 10_000;
+function summary(source: number, candidate: number): GenerativeDetailRestoration['measurements'] {
+  return Object.freeze({ detailRestorationVersion: GENERATIVE_DETAIL_RESTORATION_VERSION, detailSourceFraction: fraction(source), detailCandidateFraction: fraction(candidate) });
+}
+/** Weighted 3x3 binomial smoothing; empty cells neither contribute nor receive invented values. */
+function smooth(values: Float64Array, weights: Float64Array, channels: number, gw: number, gh: number): Float64Array {
+  const output = new Float64Array(values.length), sum = new Float64Array(channels);
+  for (let y = 0; y < gh; y++) for (let x = 0; x < gw; x++) {
+    const index = y * gw + x;
+    if (weights[index] === 0) continue;
+    let total = 0; sum.fill(0);
+    for (let dy = -1; dy <= 1; dy++) {
+      const row = y + dy;
+      if (row < 0 || row >= gh) continue;
+      for (let dx = -1; dx <= 1; dx++) {
+        const column = x + dx, neighbor = row * gw + column;
+        if (column < 0 || column >= gw || weights[neighbor] === 0) continue;
+        const weight = (dx === 0 ? 2 : 1) * (dy === 0 ? 2 : 1) * weights[neighbor]!;
+        total += weight;
+        for (let channel = 0; channel < channels; channel++) sum[channel] += weight * values[neighbor * channels + channel]!;
+      }
+    }
+    for (let channel = 0; channel < channels; channel++) output[index * channels + channel] = sum[channel]! / total;
+  }
+  return output;
+}
+function separable(values: Float64Array, gw: number, gh: number, pass: (read: (offset: number) => number, length: number, at: number) => number): Float64Array {
+  const across = new Float64Array(values.length), output = new Float64Array(values.length);
+  for (let y = 0; y < gh; y++) for (let x = 0; x < gw; x++) across[y * gw + x] = pass(offset => values[y * gw + x + offset]!, gw, x);
+  for (let y = 0; y < gh; y++) for (let x = 0; x < gw; x++) output[y * gw + x] = pass(offset => across[(y + offset) * gw + x]!, gh, y);
+  return output;
+}
+function dilate(values: Float64Array, gw: number, gh: number, radius: number): Float64Array {
+  return separable(values, gw, gh, (read, length, at) => {
+    let peak = 0;
+    for (let offset = Math.max(-radius, -at); offset <= Math.min(radius, length - 1 - at); offset++) peak = Math.max(peak, read(offset));
+    return peak;
+  });
+}
+function feather(values: Float64Array, gw: number, gh: number): Float64Array {
+  return separable(values, gw, gh, (read, length, at) => (2 * read(0) + (at > 0 ? read(-1) : 0) + (at < length - 1 ? read(1) : 0)) / (2 + Number(at > 0) + Number(at < length - 1)));
+}
+/** Softening keeps candidate detail a damped, correlated copy of source detail; removal, invention and decorrelation are edits. */
+function bandChange(band: Float64Array, index: number): number {
+  const at = index * 4, count = band[at + 3]!;
+  if (count < 4) return 0;
+  const source = band[at]! / count, result = band[at + 1]! / count, shared = band[at + 2]! / count;
+  const residual = result - Math.max(0, shared) ** 2 / (source + NOISE);
+  let change = smoothstep(1, 2, residual / Math.max(source, 4 * NOISE));
+  if (source > 4 * NOISE) {
+    const correlation = shared / Math.sqrt(source * Math.max(result, NOISE / 4));
+    change = Math.max(change, smoothstep(4 * NOISE, 8 * NOISE, source) * Math.max(1 - smoothstep(1 / 32, 1 / 8, result / source), 1 - smoothstep(0.2, 0.45, correlation), smoothstep(1.4, 1.8, shared / source)));
+  }
+  return change;
+}
+/** A shared low-band shift counts as intended tone only when it explains most of the editable area. */
+function sharedShift(delta: Float64Array, valid: Int32Array, weights: Float64Array): readonly number[] {
+  const values = new Float64Array(valid.length);
+  const median = [0, 1, 2].map(channel => { valid.forEach((index, at) => { values[at] = delta[index * 3 + channel]!; }); values.sort(); return values[valid.length >> 1]!; });
+  let total = 0, explained = 0;
+  for (const index of valid) {
+    total += weights[index]!;
+    if (Math.hypot(delta[index * 3]! - median[0]!, delta[index * 3 + 1]! - median[1]!, delta[index * 3 + 2]! - median[2]!) < CHANGE_LOW) explained += weights[index]!;
+  }
+  return explained >= 0.8 * total ? median : [0, 0, 0];
+}
+
+/**
+ * Active pixels are source-opaque and inside nonzero mask permission; all others keep the candidate bytes,
+ * which the transport already restored to source. Low bands are compared in encoded sRGB, where codec and
+ * model softening preserve local means. Structurally unchanged areas take source detail plus the candidate's
+ * low-band tone, changed areas keep the candidate exactly, and the seam is feathered in linear light.
+ */
+export function restoreGenerativeDetail(source: Uint8Array, candidate: Uint8Array, mask: Uint8Array | null, width: number, height: number): GenerativeDetailRestoration {
+  if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width <= 0 || height <= 0 || source.length !== width * height * 4 || candidate.length !== source.length || mask !== null && mask.length !== source.length) throw new Error('Generative detail restoration dimensions are invalid.');
+  const output = new Uint8Array(candidate);
+  const cell = Math.max(4, Math.min(16, Math.round(Math.sqrt(width * height) / 240)));
+  const gw = Math.ceil(width / cell), gh = Math.ceil(height / cell), cells = gw * gh;
+  const columnCell = Int32Array.from({ length: width }, (_, x) => Math.floor(x / cell));
+  const isActive = (offset: number) => source[offset + 3] !== 0 && (mask === null || mask[offset + 3] !== 0);
+  const means = new Float64Array(cells * 6), weights = new Float64Array(cells);
+  let active = 0;
+  for (let y = 0; y < height; y++) {
+    const cellRow = Math.floor(y / cell) * gw;
+    for (let x = 0; x < width; x++) {
+      const offset = (y * width + x) * 4;
+      if (!isActive(offset)) continue;
+      const index = cellRow + columnCell[x]!, at = index * 6, alpha = source[offset + 3]! / 255;
+      active++; weights[index] += alpha;
+      for (let channel = 0; channel < 3; channel++) { means[at + channel] += alpha * source[offset + channel]!; means[at + 3 + channel] += alpha * candidate[offset + channel]!; }
+    }
+  }
+  if (active < MIN_ACTIVE_PIXELS || gw < 4 || gh < 4) return { pixels: output, measurements: summary(0, active ? 1 : 0) };
+  for (let index = 0; index < cells; index++) if (weights[index]! > 0) for (let channel = 0; channel < 6; channel++) means[index * 6 + channel] /= weights[index]! * 255;
+  const detection = smooth(smooth(means, weights, 6, gw, gh), weights, 6, gw, gh), tone = smooth(detection, weights, 6, gw, gh);
+  const reference = new Float64Array(cells * 2);
+  for (let index = 0; index < cells; index++) for (let side = 0; side < 2; side++) reference[index * 2 + side] = 0.2126 * detection[index * 6 + side * 3]! + 0.7152 * detection[index * 6 + side * 3 + 1]! + 0.0722 * detection[index * 6 + side * 3 + 2]!;
+
+  const gridX0 = new Int32Array(width), gridX1 = new Int32Array(width), gridFx = new Float64Array(width);
+  for (let x = 0; x < width; x++) { const g = Math.max(0, Math.min(gw - 1, (x + 0.5) / cell - 0.5)), x0 = Math.floor(g); gridX0[x] = x0; gridX1[x] = Math.min(gw - 1, x0 + 1); gridFx[x] = g - x0; }
+  const taps = new Int32Array(4), tapWeights = new Float64Array(4);
+  let y0 = 0, y1 = 0, fy = 0;
+  const row = (y: number) => { const g = Math.max(0, Math.min(gh - 1, (y + 0.5) / cell - 0.5)); y0 = Math.floor(g); y1 = Math.min(gh - 1, y0 + 1); fy = g - y0; };
+  const prepare = (x: number, own: number, supported: boolean) => {
+    const x0 = gridX0[x]!, x1 = gridX1[x]!, fx = gridFx[x]!;
+    taps[0] = y0 * gw + x0; taps[1] = y0 * gw + x1; taps[2] = y1 * gw + x0; taps[3] = y1 * gw + x1;
+    tapWeights[0] = (1 - fx) * (1 - fy); tapWeights[1] = fx * (1 - fy); tapWeights[2] = (1 - fx) * fy; tapWeights[3] = fx * fy;
+    if (!supported) return;
+    let total = 0;
+    for (let tap = 0; tap < 4; tap++) { if (weights[taps[tap]!] === 0) tapWeights[tap] = 0; total += tapWeights[tap]!; }
+    if (total > 1e-9) for (let tap = 0; tap < 4; tap++) tapWeights[tap] = tapWeights[tap]! / total;
+    else { taps.fill(own); tapWeights.fill(0); tapWeights[0] = 1; }
+  };
+  const sample = (values: Float64Array, stride: number, channel: number) => tapWeights[0]! * values[taps[0]! * stride + channel]! + tapWeights[1]! * values[taps[1]! * stride + channel]! + tapWeights[2]! * values[taps[2]! * stride + channel]! + tapWeights[3]! * values[taps[3]! * stride + channel]!;
+  const luma = (bytes: Uint8Array, offset: number) => (0.2126 * bytes[offset]! + 0.7152 * bytes[offset + 1]! + 0.0722 * bytes[offset + 2]!) / 255;
+
+  const band = new Float64Array(cells * 4);
+  for (let y = 0; y < height; y++) {
+    row(y);
+    const cellRow = Math.floor(y / cell) * gw;
+    for (let x = 0; x < width; x++) {
+      const offset = (y * width + x) * 4;
+      if (!isActive(offset)) continue;
+      const own = cellRow + columnCell[x]!;
+      prepare(x, own, true);
+      const sourceDetail = luma(source, offset) - sample(reference, 2, 0), candidateDetail = luma(candidate, offset) - sample(reference, 2, 1), at = own * 4;
+      band[at] += sourceDetail * sourceDetail; band[at + 1] += candidateDetail * candidateDetail; band[at + 2] += sourceDetail * candidateDetail; band[at + 3]++;
+    }
+  }
+
+  const delta = new Float64Array(cells * 3), magnitude = new Float64Array(cells), lab = new Float64Array(6);
+  const valid = Int32Array.from({ length: cells }, (_, index) => index).filter(index => weights[index]! > 0);
+  for (const index of valid) {
+    oklab(detection, index * 6, lab, 0); oklab(detection, index * 6 + 3, lab, 3);
+    for (let channel = 0; channel < 3; channel++) delta[index * 3 + channel] = lab[3 + channel]! - lab[channel]!;
+    magnitude[index] = Math.hypot(delta[index * 3]!, delta[index * 3 + 1]!, delta[index * 3 + 2]!);
+  }
+  const shift = sharedShift(delta, valid, weights);
+  const score = new Float64Array(cells), toneWeight = new Float64Array(cells), detail = new Float64Array(cells);
+  for (const index of valid) {
+    toneWeight[index] = smoothstep(TONE_LOW, TONE_HIGH, magnitude[index]!);
+    score[index] = smoothstep(CHANGE_LOW, CHANGE_HIGH, Math.hypot(delta[index * 3]! - shift[0]!, delta[index * 3 + 1]! - shift[1]!, delta[index * 3 + 2]! - shift[2]!));
+    detail[index] = bandChange(band, index);
+  }
+  // High-band evidence needs neighborhood consensus so isolated misregistration does not spread the candidate.
+  for (const index of valid) {
+    const x = index % gw, y = (index - x) / gw;
+    let total = 0, count = 0;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+      const column = x + dx, line = y + dy, neighbor = line * gw + column;
+      if (column < 0 || column >= gw || line < 0 || line >= gh || weights[neighbor] === 0) continue;
+      total += detail[neighbor]!; count++;
+    }
+    score[index] = Math.max(score[index]!, smoothstep(0.3, 0.6, total / count));
+  }
+  // Dilation exceeds the feather radius so every measured change keeps the exact candidate.
+  const blend = feather(feather(dilate(score, gw, gh, 3), gw, gh), gw, gh);
+
+  let restored = 0, generated = 0;
+  for (let y = 0; y < height; y++) {
+    row(y);
+    const cellRow = Math.floor(y / cell) * gw;
+    for (let x = 0; x < width; x++) {
+      const offset = (y * width + x) * 4;
+      if (!isActive(offset)) continue;
+      const own = cellRow + columnCell[x]!;
+      prepare(x, own, false);
+      const m = sample(blend, 1, 0);
+      if (m >= 0.999) { generated++; continue; }
+      prepare(x, own, true);
+      const k = sample(toneWeight, 1, 0), exact = m <= 0.001;
+      if (exact) restored++;
+      for (let channel = 0; channel < 3; channel++) {
+        const lift = k > 0.001 ? k * (sample(tone, 6, channel + 3) - sample(tone, 6, channel)) : 0;
+        const base = Math.max(0, Math.min(1, source[offset + channel]! / 255 + lift));
+        output[offset + channel] = exact ? Math.round(base * 255) : srgbByte(m * linear[candidate[offset + channel]!]! + (1 - m) * toLinear(base));
+      }
+    }
+  }
+  return { pixels: output, measurements: summary(restored / active, generated / active) };
+}
