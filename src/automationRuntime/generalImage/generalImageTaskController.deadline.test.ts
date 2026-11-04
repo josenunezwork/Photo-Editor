@@ -16,7 +16,7 @@ const revise = (request: GeneralImageModelRequest, severities: readonly GeneralI
 };
 const UNCERTAIN = 'The edge cannot be judged.';
 const uncertain = (request: GeneralImageModelRequest): GeneralImageProposal => ({ kind: 'critique', verdict: 'uncertain', uncertainReason: 'insufficient-evidence', summary: UNCERTAIN, issues: ['Edge evidence is insufficient.'], qualityEvidence: { version: GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, viewSetDigest: request.qualityEvidence!.viewSetDigest, findings: [] } });
-type Script = Readonly<{ pace?: GeneralImagePace; status?: Record<string, unknown>; regions?: boolean; planner: (request: GeneralImageModelRequest, index: number, signal: AbortSignal) => GeneralImageProposal | Promise<GeneralImageProposal>; critic: (request: GeneralImageModelRequest, index: number) => GeneralImageProposal; onEdit?: (index: number) => void; onCritic?: (index: number) => void }>;
+type Script = Readonly<{ maxImageCostMicros?: number; pace?: GeneralImagePace; status?: Record<string, unknown>; regions?: boolean; planner: (request: GeneralImageModelRequest, index: number, signal: AbortSignal) => GeneralImageProposal | Promise<GeneralImageProposal>; critic: (request: GeneralImageModelRequest, index: number) => GeneralImageProposal; onEdit?: (index: number) => void; onCritic?: (index: number) => void }>;
 
 function setup(script: Script, clock = { at: 0 }) {
   const planners: GeneralImageModelRequest[] = [], critics: GeneralImageModelRequest[] = []; let edits = 0;
@@ -29,13 +29,14 @@ function setup(script: Script, clock = { at: 0 }) {
     experiment: vi.fn(), cancel: vi.fn(async () => undefined), ...(script.regions ? { region: vi.fn() } : {}),
     imageEdit: vi.fn(async () => { edits += 1; script.onEdit?.(edits); return { pixels: encodeGeneralImagePixels(2, 1, new Uint8Array([60 + edits, 20, 30, 255, 40, 50, 60, 255]))!, summary: 'Edited', measurements: {}, chargedMicros: 10, costStatus: 'reported' as const }; }),
   };
-  const controller = createGeneralImageTaskController(worker, { capture: vi.fn(), publish: vi.fn() }, { now: () => clock.at });
+  const canvas = { capture: vi.fn(), publish: vi.fn(async () => ({ status: 'published' as const, historyEntryId: 'history-1', layerId: 'layer-1', form: 'replacement' as const, binding: { documentId: 'doc', revision: 2, generation: 1 }, sourceKey: null })) };
+  const controller = createGeneralImageTaskController(worker, canvas, { now: () => clock.at });
   if (script.pace) controller.setPace(script.pace);
   // Every stop the view reports names its cause.
   const unexplained: string[] = [];
   controller.subscribe(() => { const view = controller.getSnapshot(); if (['ready', 'partial', 'unsupported', 'failed', 'published', 'stopped', 'expired', 'needs-input'].includes(view.phase) ? !view.terminalReason : ['planning', 'experimenting', 'reviewing'].includes(view.phase) && view.terminalReason) unexplained.push(view.phase); });
-  const start = () => controller.start({ goal: 'Improve appearance', assets: [source], binding: { documentId: 'doc', revision: 1, generation: 1 }, sourceKey: null, sharePreviews: true, maxImageCostMicros: 100, maxModelCostMicros: 10_000_000 });
-  return { worker, controller, planners, critics, start, unexplained };
+  const start = () => controller.start({ goal: 'Improve appearance', assets: [source], binding: { documentId: 'doc', revision: 1, generation: 1 }, sourceKey: null, sharePreviews: true, maxImageCostMicros: script.maxImageCostMicros ?? 100, maxModelCostMicros: 10_000_000 });
+  return { worker, canvas, controller, planners, critics, start, unexplained };
 }
 async function run(script: Script, clock = { at: 0 }) {
   const f = setup(script, clock);
@@ -131,6 +132,54 @@ describe('delivering the best result near the deadline', () => {
       expect(f.controller.getSnapshot()).toMatchObject({ phase: 'partial', selectedCandidateId: 'candidate-1', canContinue: true, terminalReason: 'deadline-minor' }); expect(f.unexplained).toEqual([]);
       f.controller.dispose();
     } finally { vi.useRealTimers(); }
+  });
+  it('keeps the result delivered at the hard deadline, and only that result', async () => {
+    vi.useFakeTimers();
+    try {
+      const clock = { at: 0 };
+      const f = setup({ planner: (_request, index, signal) => index <= 2 ? edit : new Promise((_resolve, reject) => signal.addEventListener('abort', () => reject(new Error('aborted')), { once: true })), critic: (request, index) => revise(request, index === 1 ? ['minor'] : ['major']) }, clock);
+      const pending = f.start();
+      await vi.waitFor(() => expect(f.planners).toHaveLength(3));
+      await vi.advanceTimersByTimeAsync(GENERAL_IMAGE_LIMITS.taskTimeoutMs);
+      await pending;
+      clock.at = GENERAL_IMAGE_LIMITS.taskTimeoutMs + 60_000;
+      expect(f.controller.getSnapshot()).toMatchObject({ phase: 'partial', selectedCandidateId: 'candidate-1', terminalReason: 'deadline-minor' });
+      f.controller.selectCandidate('candidate-2');
+      await expect(f.controller.keep('human')).resolves.toEqual({ status: 'invalid' });
+      f.controller.selectCandidate('candidate-1');
+      await expect(f.controller.keep('human')).resolves.toMatchObject({ status: 'published' });
+      expect(f.canvas.publish).toHaveBeenCalledTimes(1);
+      expect(f.canvas.publish.mock.calls[0]![0].signal.aborted).toBe(false);
+      expect(f.controller.getSnapshot()).toMatchObject({ phase: 'published', terminalReason: 'deadline-minor' });
+      f.controller.dispose();
+    } finally { vi.useRealTimers(); }
+  });
+  it('leaves an accepted idle task exactly as it settled when the task time runs out', async () => {
+    const accept = (request: GeneralImageModelRequest): GeneralImageProposal => ({ kind: 'critique', verdict: 'accept', summary: 'Done', issues: [], qualityEvidence: { version: GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, viewSetDigest: request.qualityEvidence!.viewSetDigest, findings: [] } });
+    for (const pace of ['until-accepted', 'until-complete'] as const) {
+      vi.useFakeTimers();
+      try {
+        const f = setup({ pace, planner: () => edit, critic: accept });
+        await f.start();
+        const settled = f.controller.getSnapshot();
+        // An autonomous pace keeps working past the acceptance until its call budget settles the task.
+        expect(settled).toMatchObject(pace === 'until-accepted' ? { phase: 'ready', terminalReason: 'accepted' } : { phase: 'partial', terminalReason: 'model-call-limit', incumbentCandidateId: expect.any(String) });
+        await vi.advanceTimersByTimeAsync(GENERAL_IMAGE_LIMITS.taskTimeoutMs + 10);
+        expect(f.controller.getSnapshot()).toEqual(settled);
+        f.controller.dispose();
+      } finally { vi.useRealTimers(); }
+    }
+  });
+  it('expires, rather than delivers, a settled task whose late correction finds the time spent', async () => {
+    const accept = (request: GeneralImageModelRequest): GeneralImageProposal => ({ kind: 'critique', verdict: 'accept', summary: 'Done', issues: [], qualityEvidence: { version: GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, viewSetDigest: request.qualityEvidence!.viewSetDigest, findings: [] } });
+    const clock = { at: 0 };
+    const f = await run({ planner: () => edit, critic: accept }, clock);
+    expect(f.controller.getSnapshot()).toMatchObject({ phase: 'ready', terminalReason: 'accepted' });
+    clock.at = GENERAL_IMAGE_LIMITS.taskTimeoutMs;
+    await f.controller.correct('Make it warmer.');
+    expect(f.controller.getSnapshot()).toMatchObject({ phase: 'expired', terminalReason: 'expired' });
+    expect(f.planners).toHaveLength(1);
+    f.controller.dispose();
   });
   it('keeps the plain expiry when nothing reviewed can be delivered', async () => {
     vi.useFakeTimers();

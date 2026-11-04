@@ -406,6 +406,8 @@ export function createGeneralImageTaskController(
   let plannerCritiqueInspections: number | null = null;
   // An autonomous task may turn one uncertain verdict into a repair turn; a second uncertain verdict ends it.
   let uncertainRepairUsed = false;
+  // The candidate the deadline-delivery path handed over; Keep admits exactly it after the deadline.
+  let deadlineDelivery: Readonly<{ taskId: string; candidateId: string }> | null = null;
   // Wall time of this task's completed cycles, from the planner turn that issued a candidate to its settled review.
   let cycleSamples: readonly number[] = [];
   let cycleStartedAt: number | null = null;
@@ -647,6 +649,8 @@ export function createGeneralImageTaskController(
     }
   };
   const recordTask = (outcome: GeneralImageTaskPhase, keptStep: number | null = null) => {
+    // A settled run leaves no armed deadline behind to rewrite it later.
+    if (!running) endDeadline();
     if ((variantBatch.active && outcome !== 'stopped' && outcome !== 'expired') || view.taskId === null || view.startedAt === null) return;
     const previous = view.tasks.find(task => task.taskId === view.taskId);
     if ((previous?.keptStep !== undefined && previous.keptStep !== null)
@@ -889,7 +893,7 @@ export function createGeneralImageTaskController(
     if (pendingMethod) { methods.finish(pendingMethod.invocationId, 'unreviewed'); pendingMethod = null; syncMethods(); }
     intermediate.retire(); syncIntermediate(); clearVariantRevoke();
     // A reviewed deliverable outlives the hard deadline: the cut cycle is abandoned and the best result is delivered, never expired.
-    const deliverable = !variantBatch.active && (currentIncumbent() ?? generalImageMinorFindingDelivery(view.candidates, view.intentRevision)) !== null;
+    const deliverable = running && !variantBatch.active && (currentIncumbent() ?? generalImageMinorFindingDelivery(view.candidates, view.intentRevision)) !== null;
     releaseHeld(); abort?.abort(); abortWorker(); releaseStagedCompositions();
     if (deliverable) { journal('failure', 'The task time limit was reached.', undefined, undefined, 'expired'); deliverWithinDeadlineReserve(epoch); epoch += 1; endDeadline(); return; }
     epoch += 1; running = false; endDeadline();
@@ -1187,7 +1191,7 @@ export function createGeneralImageTaskController(
     if (pendingMethod && !generalImagePreparedReferenceReviewIsComplete(pendingMethod.execution.definition, pendingMethod.execution.invocation, shared, sourceAsset(input.assets)!.id, candidate.id)) {
       methods.finish(pendingMethod.invocationId, 'unreviewed'); pendingMethod = null; syncMethods();
       updateCandidate(candidate, 'unreviewed', GENERAL_IMAGE_PREPARED_REFERENCE_COPY.incompleteReview);
-      running = false; set({ phase: 'partial', terminalReason: 'quality-evidence-unavailable', summary: GENERAL_IMAGE_PREPARED_REFERENCE_COPY.incompleteReview });
+      running = false; endDeadline(); set({ phase: 'partial', terminalReason: 'quality-evidence-unavailable', summary: GENERAL_IMAGE_PREPARED_REFERENCE_COPY.incompleteReview });
       return null;
     }
     const region = candidateRegions.get(candidate.id);
@@ -1690,13 +1694,13 @@ export function createGeneralImageTaskController(
     continuationReviews.discardPending();
     const incumbent = currentIncumbent();
     if (incumbent) {
-      restoreIncumbent(); running = false;
+      restoreIncumbent(); running = false; endDeadline(); deadlineDelivery = view.taskId === null ? null : { taskId: view.taskId, candidateId: incumbent.id };
       set({ phase: 'ready', terminalReason: 'deadline-accepted', summary: GENERAL_IMAGE_DEADLINE_RESERVE_COPY.accepted, question: null, activeRequirementIds: [] });
       journal('review', GENERAL_IMAGE_DEADLINE_RESERVE_COPY.accepted, incumbent.id, incumbent.measurement); recordTask('ready'); return;
     }
     const minor = generalImageMinorFindingDelivery(view.candidates, view.intentRevision);
     const summary = minor ? GENERAL_IMAGE_DEADLINE_RESERVE_COPY.minor : GENERAL_IMAGE_DEADLINE_RESERVE_COPY.none;
-    intermediate.retire(); syncIntermediate(); releaseHeld(); running = false; endDeadline();
+    intermediate.retire(); syncIntermediate(); releaseHeld(); running = false; endDeadline(); deadlineDelivery = minor && view.taskId !== null ? { taskId: view.taskId, candidateId: minor.id } : null;
     set({ phase: 'partial', terminalReason: minor ? 'deadline-minor' : 'deadline-none', ...(minor ? { selectedCandidateId: minor.id } : {}), summary, unmet: Object.freeze([...view.unmet, summary]), question: null, activeRequirementIds: [] });
     journal('review', summary, minor?.id, minor?.measurement); recordTask('partial');
   };
@@ -2678,7 +2682,7 @@ export function createGeneralImageTaskController(
       if (!input!.sharePreviews) {
         if (pendingMethod) { methods.finish(pendingMethod.invocationId, 'unreviewed'); pendingMethod = null; syncMethods(); }
         if (pendingDirection !== null) { feedback = 'Direction changed. Re-plan before finishing.'; continue; }
-        set({ phase: 'ready', terminalReason: 'planner-complete', summary: candidate.reviewSummary, question: null }); recordTask('ready'); running = false; return;
+        running = false; set({ phase: 'ready', terminalReason: 'planner-complete', summary: candidate.reviewSummary, question: null }); recordTask('ready'); return;
       }
       const critiqueResult = await criticCandidate(runEpoch, candidate, undefined, (attemptKind === 'image-edit' || localSelection !== null || regionSelection?.imageDerived === true) && pendingMethod === null);
       if (!live(runEpoch) || critiqueResult === null) return;
@@ -2697,7 +2701,7 @@ export function createGeneralImageTaskController(
     if (taskRetired()) { running = false; set({ notice: retiredTaskNotice() }); return; }
     if (view.taskId !== null && now() >= deadline) { stopForDeadline(view.taskId); return; }
     if (!preserveBrief) setBrief(feedback, 'intent');
-    const runEpoch = ++epoch;
+    const runEpoch = ++epoch; deadlineDelivery = null;
     abort = new AbortController(); running = true;
     armDeadline(view.taskId!);
     set({ phase: 'planning', question: null });
@@ -2896,7 +2900,9 @@ export function createGeneralImageTaskController(
       set({ selectedCandidateId: id, requirements: candidateRequirements(candidate.review === 'accepted' && candidate.reviewRevision === view.intentRevision ? candidate.metRequirementIds : [], candidate.id) });
     },
     async keep(review): Promise<GeneralImagePublication> {
-      if (variantBatch.active || view.imageVariantsPending || criteriaReconciliation.hasPending() || disposed || modelReceiptInvalid || keeping || transition !== null || (running && view.phase !== 'held') || input === null || !['ready', 'partial', 'unsupported', 'held'].includes(view.phase) || view.selectedCandidateId === null || abort === null || abort.signal.aborted || now() >= deadline) return { status: 'invalid' };
+      // The result the deadline-delivery path handed over stays keepable after the deadline; Keep spends no paid call.
+      const delivered = deadlineDelivery !== null && !running && deadlineDelivery.taskId === view.taskId && deadlineDelivery.candidateId === view.selectedCandidateId && (view.terminalReason === 'deadline-accepted' || view.terminalReason === 'deadline-minor');
+      if (variantBatch.active || view.imageVariantsPending || criteriaReconciliation.hasPending() || disposed || modelReceiptInvalid || keeping || transition !== null || (running && view.phase !== 'held') || input === null || !['ready', 'partial', 'unsupported', 'held'].includes(view.phase) || view.selectedCandidateId === null || abort === null || !delivered && (abort.signal.aborted || now() >= deadline)) return { status: 'invalid' };
       const candidate = view.candidates.find((entry) => entry.id === view.selectedCandidateId);
       const acceptedByModel = candidate?.review === 'accepted' && candidate.reviewRevision === view.intentRevision && pendingDirection === null;
       const acceptedByHuman = review === 'human' && pendingDirection === null && candidate !== undefined && candidate.hardChecks === 'passed' && !acceptedByModel;
@@ -2906,6 +2912,7 @@ export function createGeneralImageTaskController(
       const structuralCutout = candidate.composition?.kind === 'source-cutout';
       if (changedPixels === null || (changedPixels === 0 && !structuralCutout)) { set({ summary: 'This candidate has no changes to keep.' }); return { status: 'invalid' }; }
       const preview = Promise.resolve().then(() => makePreview(candidate.pixels, candidate.id, 'candidate')).then(result => result.dataUrl, () => null);
+      if (delivered && abort.signal.aborted) abort = new AbortController();
       keeping = true; const keepEpoch = epoch; const signal = abort.signal; const publicationTaskId = view.taskId!; const publicationStep = view.step; transition = { epoch: keepEpoch, abort, kind: 'publish' }; set({ phase: 'publishing', transitionPending: true });
       let digest: string; let humanScope: string | undefined;
       try {
@@ -2921,9 +2928,9 @@ export function createGeneralImageTaskController(
         if (disposed || keepEpoch !== epoch || signal.aborted) { set({ transitionPending: false }); return { status: 'cancelled' }; }
         epoch += 1; releaseHeld(); set({ phase: 'failed', terminalReason: 'internal', error: 'The candidate could not be hashed before publication.', transitionPending: false }); return { status: 'failed' };
       }
-      if (disposed || keepEpoch !== epoch || signal.aborted || now() >= deadline) { keeping = false; transition = null; set({ transitionPending: false }); return { status: 'cancelled' }; }
+      if (disposed || keepEpoch !== epoch || signal.aborted || !delivered && now() >= deadline) { keeping = false; transition = null; set({ transitionPending: false }); return { status: 'cancelled' }; }
       const previewDataUrl = await preview;
-      if (disposed || keepEpoch !== epoch || signal.aborted || now() >= deadline) { keeping = false; transition = null; set({ transitionPending: false }); return { status: 'cancelled' }; }
+      if (disposed || keepEpoch !== epoch || signal.aborted || !delivered && now() >= deadline) { keeping = false; transition = null; set({ transitionPending: false }); return { status: 'cancelled' }; }
       const overlay = deriveGeneralImageOverlay(input.assets.find(asset => asset.role === 'source')!, candidate.pixels);
       const form: GeneralImagePublicationForm = overlay === null ? 'replacement' : 'overlay';
       try {
