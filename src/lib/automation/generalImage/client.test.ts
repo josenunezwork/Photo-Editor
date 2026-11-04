@@ -88,4 +88,38 @@ describe('paired image worker transport', () => {
     await client.revokeImageVariants!({ version: GENERAL_IMAGE_IMAGE_VARIANTS_SCHEMA, taskId: 'task-1', intentEpoch: 0, requestId: 'req-1' }, new AbortController().signal);
     expect(timeoutSpy).toHaveBeenLastCalledWith(900_000);
   });
+  it('retries 429 busy with the original payload and single timeout budget before succeeding', async () => {
+    vi.stubGlobal('__AGENTIC_PROVIDERS__', true);
+    const timeoutSpy = vi.spyOn(AbortSignal, 'timeout');
+    const receipt = { taskId: 'task-1', intentEpoch: 0, policyId: policy.policyId, route: 'routine' as const, model: 'configured', reservedMicros: 5000, usage: null };
+    let attempts = 0;
+    const fetcher = vi.fn(async () => {
+      attempts += 1;
+      if (attempts < 3) return new Response(JSON.stringify({ code: 'busy' }), { status: 429 });
+      return new Response(JSON.stringify({ proposal: { kind: 'finish', outcome: 'partial', summary: 'Done.', unmet: [] }, receipt }));
+    });
+    vi.stubGlobal('fetch', fetcher);
+    const client = createGeneralImageWorkerClient(uri);
+    const request = { taskId: 'task-1' } as GeneralImageModelRequest;
+    const result = await client.propose(request, new AbortController().signal);
+    expect(result.proposal.kind).toBe('finish');
+    expect(fetcher).toHaveBeenCalledTimes(3);
+    expect(timeoutSpy).toHaveBeenCalledTimes(1);
+    expect(fetcher.mock.calls.map(call => (call as unknown as [string, RequestInit])[1].body)).toEqual([JSON.stringify(request), JSON.stringify(request), JSON.stringify(request)]);
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ code: 'busy', extra: true }), { status: 429 })));
+    await expect(client.propose(request, new AbortController().signal)).rejects.toThrow('The local image worker refused the request.');
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ code: 'busy' }), { status: 409 })));
+    await expect(client.propose(request, new AbortController().signal)).rejects.toThrow('The local image worker refused the request.');
+  });
+  it('aborts promptly during 429 busy backoff without resending the request', async () => {
+    vi.stubGlobal('__AGENTIC_PROVIDERS__', true);
+    const controller = new AbortController();
+    const fetcher = vi.fn(async () => {
+      setTimeout(() => controller.abort(new DOMException('Stopped.', 'AbortError')), 20);
+      return new Response(JSON.stringify({ code: 'busy' }), { status: 429 });
+    });
+    vi.stubGlobal('fetch', fetcher);
+    await expect(createGeneralImageWorkerClient(uri).propose({} as GeneralImageModelRequest, controller.signal)).rejects.toThrow('Stopped.');
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
 });
