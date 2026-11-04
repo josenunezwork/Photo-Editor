@@ -1543,7 +1543,7 @@ export function createGeneralImageTaskController(
     if (verdict.verdict === 'uncertain') {
       if (repairCandidateId === candidate.id) selectRepairCandidate(null);
       const unreviewed = updateCandidate(candidate, 'unreviewed', verdict.summary, []);
-      if (view.pace === 'until-complete' && pendingDirection === null && pendingMethod === null && !uncertainRepairUsed && hasWorkCapacity() && !generalImageWithinDeadlineReserve(deadline, now())) {
+      if (view.pace === 'until-complete' && pendingDirection === null && pendingMethod === null && !uncertainRepairUsed && hasWorkCapacity() && view.modelCalls < GENERAL_IMAGE_LIMITS.maxModelCalls && !generalImageWithinDeadlineReserve(deadline, now())) {
         uncertainRepairUsed = true; plannerCritiqueInspections = 0;
         updateAttempt(unreviewed);
         setBrief(`${verdict.summary} ${verdict.issues.join(' ')}`.trim(), 'result', revision);
@@ -2354,6 +2354,7 @@ export function createGeneralImageTaskController(
         if (proposal.kind !== 'intermediate-compose' && !(await suspendAt(runEpoch, proposal.kind === 'intermediate-generate' ? 'before-image-edit' : 'before-critic', proposal.kind === 'intermediate-review' ? 'reviewing' : 'experimenting'))) return;
         set({ phase: proposal.kind === 'intermediate-review' ? 'reviewing' : 'experimenting' });
         if (!live(runEpoch) || requestRevision !== view.intentRevision || pendingDirection !== null) { feedback = 'Direction changed. Re-plan before private intermediate work.'; continue; }
+        if (proposal.kind === 'intermediate-generate' && deliveryDue()) { deliverWithinDeadlineReserve(runEpoch); return; }
         const previous = intermediate.snapshot().accounting;
         try { intermediate.reserve(proposal, imageCeiling, reviewCeiling); } catch { feedback = INTERMEDIATE_COPY.unavailable; continue; }
         applyIntermediateAccounting(previous);

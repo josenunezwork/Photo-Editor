@@ -55,6 +55,13 @@ describe('uncertain verdicts in an autonomous task', () => {
     expect(f.controller.getSnapshot().candidates.map(candidate => candidate.review)).toEqual(['revise', 'unreviewed', 'unreviewed']);
     f.controller.dispose();
   });
+  it('keeps the plain uncertain stop with the minor-only result when no model call is left for a repair turn', async () => {
+    const turns = GENERAL_IMAGE_LIMITS.maxModelCalls / 2;
+    const f = await run({ pace: 'until-complete', maxImageCostMicros: 10_000, planner: () => edit, critic: (request, index) => index === 1 ? revise(request, ['minor']) : index < turns ? revise(request, ['major']) : uncertain(request) });
+    expect(f.planners).toHaveLength(turns); expect(f.critics).toHaveLength(turns);
+    expect(f.controller.getSnapshot()).toMatchObject({ phase: 'partial', selectedCandidateId: 'candidate-1', summary: UNCERTAIN, terminalReason: 'uncertain-stopped', modelCalls: GENERAL_IMAGE_LIMITS.maxModelCalls });
+    f.controller.dispose();
+  });
   it('keeps the terminal uncertain stop when the pace reviews each candidate', async () => {
     const f = await run({ pace: 'until-accepted', planner: () => edit, critic: uncertain });
     expect(f.planners).toHaveLength(1);
