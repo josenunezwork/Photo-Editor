@@ -1571,7 +1571,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
       else if (operation) pending -= 1;
     }
   }
-  server.headersTimeout = 10_000; server.requestTimeout = 35_000; server.keepAliveTimeout = 5_000; server.maxConnections = 64;
+  server.headersTimeout = 10_000; server.requestTimeout = 35_000; server.keepAliveTimeout = 65_000; server.maxConnections = 64;
   return {
     pairUri: `http://${HOST}:${port}#${token}`, token,
     listen: () => new Promise((resolve, reject) => { server.once('error', reject); server.listen(port, HOST, () => { server.off('error', reject); void nativeReadiness.start().catch(error=>{if(error instanceof Sam2CleanupUncertainError){quarantine();}});resolve(); }); }),
