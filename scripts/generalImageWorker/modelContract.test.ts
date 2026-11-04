@@ -1,4 +1,5 @@
 import { GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, type GeneralImageQualityReviewContext, type GeneralImageQualityFinding } from '@/lib/automation/generalImage/qualityEvidenceTypes';
+import { bindVerifiedPartialApplicationReview, type RegisteredOutputPartialApplication } from './workingInputReview';
 import { nativeAdjustmentProposalAllowed } from './nativeAdjustmentPlanner';
 import { isRecord } from '@/lib/guards';
 import { createGeneralImageSupportSetFixture } from '@/test/generalImageSupportSetFixture';
@@ -636,5 +637,124 @@ describe('negotiated localized critic evidence', () => {
     const oldContract = prepareGeneralImageModelContract({ ...qualityRequest, qualityEvidence: undefined });
     expect(JSON.stringify(oldContract.schema)).not.toContain('localizedEvidence'); expect(JSON.parse(oldContract.metadata)).not.toHaveProperty('qualityEvidence');
     expect(() => prepareGeneralImageModelContract({ ...qualityRequest, role: 'planner' })).toThrow();
+  });
+
+  it('surfaces partialApplicationReview evidence and requires addressing each surfaced finding while keeping disposition advisory', () => {
+    const partialRequest: GeneralImageModelRequest = { ...qualityRequest };
+    const islandComponent = {
+      id: 'partial-island-1',
+      kind: 'enclosed-unchanged-island' as const,
+      pixelCount: 42,
+      bbox: { x: 12, y: 14, width: 10, height: 10 },
+      normalizedBbox: { x: 0.12, y: 0.14, width: 0.1, height: 0.1 },
+      cropRect: { x: 0, y: 0, width: 100, height: 100 },
+      meanCandidateDelta: 1.2,
+      meanSourceToRefDelta: 4.5,
+      meanCandidateToChangedDelta: 48.3,
+      maxDistanceFromChanged: 4,
+      insideEffectiveMaskPixels: 0,
+    };
+    const fringeComponent = {
+      id: 'partial-fringe-1',
+      kind: 'boundary-fringe' as const,
+      pixelCount: 55,
+      bbox: { x: 60, y: 10, width: 20, height: 4 },
+      normalizedBbox: { x: 0.6, y: 0.1, width: 0.2, height: 0.04 },
+      cropRect: { x: 0, y: 0, width: 100, height: 100 },
+      meanCandidateDelta: 2.1,
+      meanSourceToRefDelta: 5.2,
+      meanCandidateToChangedDelta: 44.0,
+      maxDistanceFromChanged: 2,
+      insideEffectiveMaskPixels: 11,
+    };
+    const registered: RegisteredOutputPartialApplication = {
+      taskId: qualityRequest.taskId,
+      intentEpoch: qualityRequest.intentEpoch,
+      outputId: 'output-1',
+      sourceSha256: qualityContext.sourceSha256,
+      candidatePixelDigest: qualityContext.candidateSha256,
+      protectionMaskSha256: null,
+      scopeDigest: 'e'.repeat(64),
+      effectiveMaskSha256: null,
+      diagnostics: {
+        schema: 'partial-application-diagnostics-v1',
+        advisoryOnly: true,
+        width: 100,
+        height: 100,
+        changedThreshold: 14,
+        unchangedThreshold: 6,
+        changedPixelCount: 1200,
+        filledHullPixelCount: 1242,
+        effectiveMaskActivePixels: 1200,
+        enclosedIslandCount: 1,
+        enclosedIslandPixels: 42,
+        boundaryFringeCount: 1,
+        boundaryFringePixels: 55,
+        enclosedIslands: [islandComponent],
+        boundaryFringes: [fringeComponent],
+        surfacedFindings: [islandComponent, fringeComponent],
+        recommendedCropRects: [{ x: 0, y: 0, width: 100, height: 100 }],
+      },
+    };
+    expect(bindVerifiedPartialApplicationReview(partialRequest, registered, () => true)).toBe(true);
+
+    const contract = prepareGeneralImageModelContract(partialRequest);
+    const metadata = JSON.parse(contract.metadata);
+    expect(metadata.partialApplicationReview).toMatchObject({
+      schema: 'partial-application-review-v1',
+      advisoryOnly: true,
+      enclosedIslandCount: 1,
+      boundaryFringeCount: 1,
+      surfacedFindings: [
+        expect.objectContaining({ findingId: 'partial-island-1', kind: 'enclosed-unchanged-island', recommendedViewIds: ['view-0', 'view-1'] }),
+        expect.objectContaining({ findingId: 'partial-fringe-1', kind: 'boundary-fringe', recommendedViewIds: ['view-0', 'view-1'] }),
+      ],
+    });
+    expect(contract.instructions).toContain('partialApplicationReview contains advisory worker-measured enclosed unchanged islands');
+    expect(JSON.stringify(contract.schema)).toContain('"minItems":2');
+
+    // Omitting findings or addressing only 1 of the 2 surfaced findings is rejected
+    expect(() => validateGeneralImageModelProposal(qualityProposal([]), partialRequest)).toThrow();
+    expect(() => validateGeneralImageModelProposal(qualityProposal([seam]), partialRequest)).toThrow();
+
+    // Addressing both surfaced locations as defects with revise is accepted
+    const islandFinding: GeneralImageQualityFinding = {
+      ...seam,
+      bbox: { x: 0.12, y: 0.14, width: 0.1, height: 0.1 },
+      category: 'incomplete-application',
+      sourceObservation: 'White paint surrounds the door handle recess.',
+      candidateObservation: 'The recess ring remains original white inside the teal door panel.',
+    };
+    const fringeFinding: GeneralImageQualityFinding = {
+      ...seam,
+      bbox: { x: 0.6, y: 0.1, width: 0.2, height: 0.04 },
+      category: 'matte-edge',
+      sourceObservation: 'The hood top edge is white paint against dark foliage.',
+      candidateObservation: 'A thin white fringe remains along the top edge of the hood.',
+    };
+    expect(validateGeneralImageModelProposal(qualityUnmetProposal([islandFinding, fringeFinding]), partialRequest)).toMatchObject({
+      verdict: 'revise',
+      qualityEvidence: { findings: [islandFinding, fringeFinding] },
+    });
+
+    // Advisory: addressing surfaced locations as nonissues when they are valid source features is also permitted
+    const validIsland: GeneralImageQualityFinding = {
+      ...islandFinding,
+      origin: 'intentional-or-valid',
+      disposition: 'nonissue',
+      severity: 'none',
+      suggestedIntervention: 'none',
+    };
+    const validFringe: GeneralImageQualityFinding = {
+      ...fringeFinding,
+      origin: 'intentional-or-valid',
+      disposition: 'nonissue',
+      severity: 'none',
+      suggestedIntervention: 'none',
+    };
+    expect(validateGeneralImageModelProposal(qualityProposal([validIsland, validFringe]), partialRequest)).toMatchObject({
+      verdict: 'accept',
+      qualityEvidence: { findings: [validIsland, validFringe] },
+    });
   });
 });

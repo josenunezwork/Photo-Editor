@@ -1,5 +1,6 @@
 import { generalImageQualityCoverage } from '@/lib/automation/generalImage/qualityEvidenceProtocol';
 import type { GeneralImageQualityCoverage } from '@/lib/automation/generalImage/qualityEvidenceTypes';
+import { measureGeneralImagePartialApplication } from '@/lib/automation/generalImage/partialApplicationDiagnostics';
 import { measureMaskCoverage } from './maskCoverageDiagnostics';
 import type { RegisteredOutputMaskCoverage } from './maskCoveragePlanning';
 import { GENERAL_IMAGE_COMPOSITE_OUTPUT_SCHEMA, type GeneralImageCompositeOutputBinding, type GeneralImageCompositeOutputOrigin } from '@/lib/automation/generalImage/compositeOutputTypes';
@@ -30,7 +31,7 @@ import { GENERAL_IMAGE_REPAIR_INPUT_SCHEMA, type GeneralImageRepairReviewReceipt
 import { GENERAL_IMAGE_WORKING_INPUT_SCHEMA, type GeneralImageWorkingAcceptedReview, type GeneralImageWorkingActivation, type GeneralImageWorkingActivationRequest, type GeneralImageWorkingOutputProof, type GeneralImageWorkingScope } from '@/lib/automation/generalImage/workingInputTypes';
 import { GENERAL_IMAGE_LIMITS, GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageExperimentRequest, type GeneralImageImageServiceDescriptor, type GeneralImageModelRequest, type GeneralImageModelRoutingPolicy, type GeneralImageModelTurnResult, type GeneralImagePixels, type GeneralImageServiceRequest } from '@/lib/automation/generalImage/types';
 import { prepareGeneralImageModelContract } from './modelContract';
-import { reconstructWorkingInputReview, getVerifiedContinuationReview, bindVerifiedMaskCoverageReview, type VerifiedWorkingInputParent } from './workingInputReview';
+import { reconstructWorkingInputReview, getVerifiedContinuationReview, bindVerifiedMaskCoverageReview, bindVerifiedPartialApplicationReview, type RegisteredOutputPartialApplication, type VerifiedWorkingInputParent } from './workingInputReview';
 import { verifyWorkingImagePreservation } from './workingImagePreservation';
 
 export interface WorkingInputRegistryOptions {
@@ -125,6 +126,7 @@ export class WorkingInputRegistry {
   #outputs = new Map<string, GeneralImageWorkingOutputProof>();
   #variantReservations = new Map<WorkingInputVariantReservation, { remaining: number; outputs: Set<string> }>();
   #maskCoverage = new WeakMap<GeneralImageWorkingOutputProof, RegisteredOutputMaskCoverage>();
+  #partialApplication = new WeakMap<GeneralImageWorkingOutputProof, RegisteredOutputPartialApplication>();
   #reviews = new Map<WorkingInputReviewToken, Review>();
   #accepted = new Map<string, Readonly<{ review: GeneralImageWorkingAcceptedReview; output: GeneralImageWorkingOutputProof; variantEvidence: VariantReviewEvidence | null }>>();
   #activations = new Map<string, GeneralImageWorkingActivation>();
@@ -167,7 +169,7 @@ export class WorkingInputRegistry {
   }
 
   revoke(): void { this.#revoked = true; this.#clear(); this.#source = Object.freeze({ ...this.#source, rgbaBase64: '' }); if (this.#mask) this.#mask = Object.freeze({ ...this.#mask, rgbaBase64: '' }); }
-  #clear(): void { this.#diagnosticCursor=null;this.#diagnosticRevision=-1; const reservation=this.#compositeRoot?.reservation;this.#compositeRoot=null;reservation?.releaseAfterClear(); this.#generation += 1; this.#outputs.clear(); this.#variantReservations.clear(); this.#maskCoverage = new WeakMap(); this.#reviews.clear(); this.#accepted.clear(); this.#activations.clear(); this.#latest = null; this.#activeHostSelection = null; this.#executions.clear(); this.#pythonReferences.clear(); this.#nativeBases.clear(); this.#selectedBase = null; this.#rasterSelectionId = null; this.#nativeSelectionRevision = -1; this.#imageSelectionRevision = -1; this.#selectionRevision = -1; this.#repairReviews.clear(); this.#repairDispositions.clear(); this.#repairActivations.clear(); this.#activeRepair = null; this.#repairSelectionRevision = -1; }
+  #clear(): void { this.#diagnosticCursor=null;this.#diagnosticRevision=-1; const reservation=this.#compositeRoot?.reservation;this.#compositeRoot=null;reservation?.releaseAfterClear(); this.#generation += 1; this.#outputs.clear(); this.#variantReservations.clear(); this.#maskCoverage = new WeakMap(); this.#partialApplication = new WeakMap(); this.#reviews.clear(); this.#accepted.clear(); this.#activations.clear(); this.#latest = null; this.#activeHostSelection = null; this.#executions.clear(); this.#pythonReferences.clear(); this.#nativeBases.clear(); this.#selectedBase = null; this.#rasterSelectionId = null; this.#nativeSelectionRevision = -1; this.#imageSelectionRevision = -1; this.#selectionRevision = -1; this.#repairReviews.clear(); this.#repairDispositions.clear(); this.#repairActivations.clear(); this.#activeRepair = null; this.#repairSelectionRevision = -1; }
   #live(epoch: number, generation = this.#generation, signal?: AbortSignal): boolean {
     if (this.#revoked || generation !== this.#generation || signal?.aborted || this.#intentEpoch >= 0 && epoch !== this.#intentEpoch) return false;
     let live = false;
@@ -253,6 +255,7 @@ export class WorkingInputRegistry {
       const proof:GeneralImageWorkingOutputProof=Object.freeze({version:GENERAL_IMAGE_WORKING_INPUT_SCHEMA,taskId:scope.taskId,intentEpoch:scope.intentEpoch,outputId:unique('output'),kind:'image-derived-composition',origin:binding,sourceSha256:scope.sourceSha256,protectionMaskSha256:scope.protectionMaskSha256,scopeDigest:digest,serviceContextDigest:scope.serviceContextDigest,width:pixels.width,height:pixels.height,candidatePixelDigest:identity.pixels,candidatePngDigest:identity.png,effectiveMaskSha256:scope.protectionMaskSha256});
       this.#lineage.set(proof,Object.freeze({parentOutputId:null,acceptedReviewId:null,selectionRevision:null,inputPixelDigest:scope.sourceSha256,requiresExpertReview:true,origin:binding}));
       this.#footprints.set(proof,Object.freeze(scope.protectionMaskSha256?{kind:'registered-effective-mask',maskSha256:scope.protectionMaskSha256}:{kind:'original-permission',maskSha256:null}));
+      this.#capturePartialApplication(proof, pixels, this.#mask);
       this.#outputs.set(proof.outputId,proof);this.#compositeRoot={proof,origin,pixels:Object.freeze(pixelData(pixels)),current:adopted.current,reservation};return proof;
     } catch { return null; }
   }
@@ -276,6 +279,15 @@ export class WorkingInputRegistry {
     } catch { /* Advisory allocation failure leaves an explicit unknown observation. */ }
     finally { support?.fill(0); permission?.fill(0); }
     this.#maskCoverage.set(output, Object.freeze({ taskId: output.taskId, intentEpoch: output.intentEpoch, outputId: output.outputId, sourceSha256: output.sourceSha256, candidatePixelDigest: output.candidatePixelDigest, protectionMaskSha256: output.protectionMaskSha256, scopeDigest: output.scopeDigest, effectiveMaskSha256: output.effectiveMaskSha256, measurement }));
+  }
+
+  #capturePartialApplication(output: GeneralImageWorkingOutputProof, candidate: GeneralImagePixels, effective: GeneralImagePixels | null): void {
+    try {
+      const diagnostics = measureGeneralImagePartialApplication({ source: this.#source, candidate, effectiveMask: effective, protectionMask: this.#mask });
+      if (diagnostics && (diagnostics.enclosedIslandCount > 0 || diagnostics.boundaryFringeCount > 0)) {
+        this.#partialApplication.set(output, Object.freeze({ taskId: output.taskId, intentEpoch: output.intentEpoch, outputId: output.outputId, sourceSha256: output.sourceSha256, candidatePixelDigest: output.candidatePixelDigest, protectionMaskSha256: output.protectionMaskSha256, scopeDigest: output.scopeDigest, effectiveMaskSha256: output.effectiveMaskSha256, diagnostics }));
+      }
+    } catch { /* Advisory partial-application measurement failure does not block output registration. */ }
   }
 
   #variantPinned(id: string): boolean { return [...this.#variantReservations.values()].some(reservation => reservation.outputs.has(id)); }
@@ -360,6 +372,7 @@ export class WorkingInputRegistry {
       this.#footprints.set(output, Object.freeze(maskIdentity ? { kind: 'registered-effective-mask', maskSha256: maskIdentity.pixels } : { kind: 'original-permission', maskSha256: null }));
       this.#lineage.set(output, Object.freeze({ ...(origin?{origin,requiresExpertReview:true}:{}), parentOutputId: consumed?.outputId ?? null, acceptedReviewId: consumed?.acceptedReviewId ?? null, selectionRevision: consumed?.selectionRevision ?? null, inputPixelDigest: inputIdentity.pixels, ...(consumed?.purpose === 'accepted-current-region' ? { purpose: consumed.purpose, requiresExpertReview: consumed.requiresExpertReview, regionId: consumed.regionId, effectiveMaskSha256: consumed.effectiveMaskSha256 } : {}), ...(consumed && consumed.purpose !== 'accepted-current' && consumed.purpose !== 'accepted-current-region' ? { purpose: consumed.purpose, reviseReviewId: consumed.reviseReviewId, reviewSequence: consumed.reviewSequence, effectiveMaskSha256: consumed.effectiveMaskSha256, ...(consumed.purpose === 'reviewed-local-integration' ? { integrationOutputId: consumed.integrationOutputId, integrationPixelDigest: consumed.integrationPixelDigest } : {}) } : {}), ...(reference ? { pythonReferenceOutputId: reference.output.outputId, pythonReferencePixelDigest: reference.output.candidatePixelDigest } : {}) }));
       this.#captureMaskCoverage(output, effective);
+      this.#capturePartialApplication(output, pixels, effective);
       this.#outputs.set(output.outputId, output); return output;
     } catch { return null; }
   }
@@ -398,6 +411,8 @@ export class WorkingInputRegistry {
       if (!canonical || Buffer.byteLength(JSON.stringify(canonical), 'utf8') > GENERAL_IMAGE_MAX_WIRE_BYTES || !this.#live(scope.intentEpoch, generation, signal)) return null;
       const coverage = this.#maskCoverage.get(output);
       if (coverage) bindVerifiedMaskCoverageReview(canonical, coverage, () => this.#live(scope.intentEpoch, generation, signal) && this.#scope === scope && this.#scopeDigest === scopeDigest && this.#output(output.outputId) === output && this.#maskCoverage.get(output) === coverage && (!output.origin || !!this.#origin(output)));
+      const partialApplication = this.#partialApplication.get(output);
+      if (partialApplication) bindVerifiedPartialApplicationReview(canonical, partialApplication, () => this.#live(scope.intentEpoch, generation, signal) && this.#scope === scope && this.#scopeDigest === scopeDigest && this.#output(output.outputId) === output && this.#partialApplication.get(output) === partialApplication && (!output.origin || !!this.#origin(output)));
       const continuation = getVerifiedContinuationReview(canonical);
       const contract = prepareGeneralImageModelContract(canonical);
       const inputDigest = await sha256Text(canonicalStableJson({ instructions: contract.instructions, metadata: contract.metadata, previews: contract.previews, schema: JSON.stringify(contract.schema), ...(canonical.qualityEvidence ? { qualityEvidence: canonical.qualityEvidence } : {}), ...(continuation ? { continuationReviewDigest: continuation.contextDigest } : {}), routingPolicyId: this.#policy.policyId, route: request.routing.route, model: this.#policy[request.routing.route].model }, jsonBudget), { domain: 'general-image-working-review-v1' });

@@ -1227,7 +1227,8 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
         if (backendRequest.role === 'planner' && backendRequest.shareEvidence && coverageRegistry) {
           const observations = (backendRequest.regions ?? []).slice(0, 6).flatMap(reference => {
             const live = coverageRegistry.reference(reference.id);
-            if (!live || JSON.stringify(live) !== JSON.stringify(reference)) return [];
+            const normalizedReference = reference.overlayPreviewId === reference.id ? { ...reference, overlayPreviewId: null } : reference;
+            if (!live || (JSON.stringify(live) !== JSON.stringify(reference) && JSON.stringify(live) !== JSON.stringify(normalizedReference))) return [];
             const observation = coverageRegistry.coverageObservation(reference.id);
             return observation ? [observation] : [];
           });

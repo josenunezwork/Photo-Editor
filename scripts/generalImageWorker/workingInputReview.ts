@@ -1,12 +1,18 @@
 import { isDeepStrictEqual } from 'node:util';
 import type { RegisteredOutputMaskCoverage } from './maskCoveragePlanning';
 import { measureMaskBoundaryDiagnostics, type MaskBoundaryDiagnostics } from './maskBoundaryDiagnostics';
+import {
+  GENERAL_IMAGE_PARTIAL_APPLICATION_SCHEMA,
+  type PartialApplicationDiagnostics,
+  type PartialApplicationFindingKind,
+  type PartialApplicationNormalizedBox,
+} from '@/lib/automation/generalImage/partialApplicationDiagnostics';
 import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
 import { sha256Text, sha256Bytes } from '@/lib/automation/core/digest';
 import { verifyGeneralImageQualityReviewContext } from '@/lib/automation/generalImage/qualityEvidenceProtocol';
 import type { GeneralImageQualityReviewContext } from '@/lib/automation/generalImage/qualityEvidenceTypes';
 import { createGeneralImagePreview, createGeneralImagePreviewCrop, measureGeneralImageCandidate, decodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
-import { GENERAL_IMAGE_LIMITS, type GeneralImageAsset, type GeneralImageModelRequest, type GeneralImagePixels, type GeneralImagePreview } from '@/lib/automation/generalImage/types';
+import { GENERAL_IMAGE_LIMITS, type GeneralImageAsset, type GeneralImageInspectionRect, type GeneralImageModelRequest, type GeneralImagePixels, type GeneralImagePreview } from '@/lib/automation/generalImage/types';
 
 export interface VerifiedContinuationReview { readonly kind: 'accepted-current' | 'reviewed-repair' | 'reviewed-local-integration' | 'accepted-current-region'; readonly assetId: 'working-parent'; readonly width: number; readonly height: number; readonly parentPixelDigest: string; readonly contextDigest: string }
 export interface VerifiedWorkingInputParent { readonly pixels: GeneralImagePixels; readonly binding: Readonly<{ taskId: string; intentEpoch: number; childOutputId: string; parentOutputId: string; kind: VerifiedContinuationReview['kind']; scopeDigest: string; sourceSha256: string; protectionMaskSha256: string | null; parentPixelDigest: string }> }
@@ -34,6 +40,165 @@ interface VerifiedCoverageRecord {
   readonly current: () => boolean;
 }
 const verifiedCoverage = new WeakMap<GeneralImageModelRequest, VerifiedCoverageRecord>();
+export interface RegisteredOutputPartialApplication {
+  readonly taskId: string;
+  readonly intentEpoch: number;
+  readonly outputId: string;
+  readonly sourceSha256: string;
+  readonly candidatePixelDigest: string;
+  readonly protectionMaskSha256: string | null;
+  readonly scopeDigest: string;
+  readonly effectiveMaskSha256: string | null;
+  readonly diagnostics: PartialApplicationDiagnostics;
+}
+export interface VerifiedPartialApplicationFinding {
+  readonly findingId: string;
+  readonly kind: PartialApplicationFindingKind;
+  readonly pixelCount: number;
+  readonly bbox: GeneralImageInspectionRect;
+  readonly normalizedBbox: PartialApplicationNormalizedBox;
+  readonly cropRect: GeneralImageInspectionRect;
+  readonly meanCandidateDelta: number;
+  readonly meanSourceToRefDelta: number;
+  readonly meanCandidateToChangedDelta: number;
+  readonly recommendedCategory: 'local-edit' | 'matte-edge';
+  readonly recommendedViewIds: readonly string[];
+}
+export interface VerifiedPartialApplicationReview {
+  readonly schema: 'partial-application-review-v1';
+  readonly advisoryOnly: true;
+  readonly taskId: string;
+  readonly intentEpoch: number;
+  readonly outputId: string | null;
+  readonly viewSetDigest: string;
+  readonly width: number;
+  readonly height: number;
+  readonly changedPixelCount: number;
+  readonly filledHullPixelCount: number;
+  readonly effectiveMaskActivePixels: number | null;
+  readonly enclosedIslandCount: number;
+  readonly enclosedIslandPixels: number;
+  readonly boundaryFringeCount: number;
+  readonly boundaryFringePixels: number;
+  readonly surfacedFindings: readonly VerifiedPartialApplicationFinding[];
+  readonly recommendedCropRects: readonly GeneralImageInspectionRect[];
+}
+interface VerifiedPartialApplicationRecord {
+  readonly context: VerifiedPartialApplicationReview;
+  readonly snapshot: ReadonlyMap<PropertyKey, ReviewProperty>;
+  readonly current: () => boolean;
+}
+const verifiedPartialApplications = new WeakMap<GeneralImageModelRequest, VerifiedPartialApplicationRecord>();
+
+function resolvePartialApplicationFindings(
+  diagnostics: PartialApplicationDiagnostics,
+  quality: GeneralImageQualityReviewContext,
+): readonly VerifiedPartialApplicationFinding[] {
+  const pairedViews = quality.views.filter(view =>
+    view.kind !== 'sheet-triage'
+    && quality.views.some(peer => peer.role !== view.role && peer.kind !== 'sheet-triage' && JSON.stringify(peer.sourceRect) === JSON.stringify(view.sourceRect)),
+  );
+  if (pairedViews.length === 0) return Object.freeze([]);
+  const fullSource = pairedViews.find(view => view.role === 'source' && view.kind === 'individual-full');
+  const fullCandidate = pairedViews.find(view => view.role === 'candidate' && view.kind === 'individual-full');
+  const detailSources = pairedViews.filter(view => view.role === 'source' && view.kind === 'native-detail' && view.sourceRect !== null);
+  const findings: VerifiedPartialApplicationFinding[] = [];
+  for (const item of diagnostics.surfacedFindings) {
+    let viewIds: readonly string[] | null = null;
+    for (const sourceDetail of detailSources) {
+      const rect = sourceDetail.sourceRect!;
+      const peer = pairedViews.find(view => view.role === 'candidate' && view.kind === 'native-detail' && JSON.stringify(view.sourceRect) === JSON.stringify(rect));
+      if (!peer) continue;
+      const boxLeft = item.normalizedBbox.x * quality.sourceWidth;
+      const boxTop = item.normalizedBbox.y * quality.sourceHeight;
+      const boxRight = (item.normalizedBbox.x + item.normalizedBbox.width) * quality.sourceWidth;
+      const boxBottom = (item.normalizedBbox.y + item.normalizedBbox.height) * quality.sourceHeight;
+      if (rect.x - boxLeft <= 0.25 && rect.y - boxTop <= 0.25 && boxRight - (rect.x + rect.width) <= 0.25 && boxBottom - (rect.y + rect.height) <= 0.25) {
+        viewIds = Object.freeze([sourceDetail.viewId, peer.viewId]);
+        break;
+      }
+    }
+    if (!viewIds && fullSource && fullCandidate) {
+      viewIds = Object.freeze([fullSource.viewId, fullCandidate.viewId]);
+    }
+    if (!viewIds) continue;
+    findings.push(Object.freeze({
+      findingId: item.id,
+      kind: item.kind,
+      pixelCount: item.pixelCount,
+      bbox: item.bbox,
+      normalizedBbox: item.normalizedBbox,
+      cropRect: item.cropRect,
+      meanCandidateDelta: item.meanCandidateDelta,
+      meanSourceToRefDelta: item.meanSourceToRefDelta,
+      meanCandidateToChangedDelta: item.meanCandidateToChangedDelta,
+      recommendedCategory: item.kind === 'enclosed-unchanged-island' ? 'local-edit' : 'matte-edge',
+      recommendedViewIds: viewIds,
+    }));
+  }
+  return Object.freeze(findings);
+}
+
+function buildPartialApplicationReviewContext(
+  request: GeneralImageModelRequest,
+  diagnostics: PartialApplicationDiagnostics,
+  outputId: string | null,
+): VerifiedPartialApplicationReview | null {
+  const quality = request.qualityEvidence;
+  if (!quality || diagnostics.schema !== GENERAL_IMAGE_PARTIAL_APPLICATION_SCHEMA || diagnostics.advisoryOnly !== true
+    || diagnostics.width !== quality.sourceWidth || diagnostics.height !== quality.sourceHeight) return null;
+  const surfacedFindings = resolvePartialApplicationFindings(diagnostics, quality);
+  return JSON.parse(canonicalStableJson({
+    schema: 'partial-application-review-v1',
+    advisoryOnly: true,
+    taskId: request.taskId,
+    intentEpoch: request.intentEpoch,
+    outputId,
+    viewSetDigest: quality.viewSetDigest,
+    width: diagnostics.width,
+    height: diagnostics.height,
+    changedPixelCount: diagnostics.changedPixelCount,
+    filledHullPixelCount: diagnostics.filledHullPixelCount,
+    effectiveMaskActivePixels: diagnostics.effectiveMaskActivePixels,
+    enclosedIslandCount: diagnostics.enclosedIslandCount,
+    enclosedIslandPixels: diagnostics.enclosedIslandPixels,
+    boundaryFringeCount: diagnostics.boundaryFringeCount,
+    boundaryFringePixels: diagnostics.boundaryFringePixels,
+    surfacedFindings,
+    recommendedCropRects: diagnostics.recommendedCropRects,
+  }, { maxDepth: 8, maxNodes: 1000, maxStringCodeUnits: 32_768, maxUtf8Bytes: 32_768 }));
+}
+
+export function bindVerifiedPartialApplicationReview(request: GeneralImageModelRequest, record: RegisteredOutputPartialApplication, isCurrent: () => boolean): boolean {
+  try {
+    const boundary = getVerifiedMaskBoundaryReview(request);
+    if (!isCurrent() || request.role !== 'critic' || !request.shareEvidence || !request.qualityEvidence
+      || record.taskId !== request.taskId || record.intentEpoch !== request.intentEpoch
+      || (boundary
+        ? boundary.viewSetDigest !== request.qualityEvidence.viewSetDigest
+          || record.sourceSha256 !== boundary.diagnostics.binding.sourceRgbaSha256
+          || record.candidatePixelDigest !== boundary.diagnostics.binding.candidateRgbaSha256
+          || record.protectionMaskSha256 !== boundary.diagnostics.binding.maskRgbaSha256
+        : record.sourceSha256 !== request.qualityEvidence.sourceSha256
+          || record.candidatePixelDigest !== request.qualityEvidence.candidateSha256)) return false;
+    const context = buildPartialApplicationReviewContext(request, record.diagnostics, record.outputId);
+    if (!context) return false;
+    freezeReviewGraph(context);
+    freezeReviewGraph(request);
+    const current = (): boolean => {
+      try { return isCurrent() && getVerifiedMaskBoundaryReview(request) === boundary; }
+      catch { return false; }
+    };
+    if (!current()) return false;
+    verifiedPartialApplications.set(request, { context, snapshot: reviewSnapshot(request), current });
+    return true;
+  } catch { return false; }
+}
+
+export function getVerifiedPartialApplicationReview(request: GeneralImageModelRequest): VerifiedPartialApplicationReview | null {
+  const record = verifiedPartialApplications.get(request);
+  return record && record.current() && matchesReviewSnapshot(request, record.snapshot, false) ? record.context : null;
+}
 /** Only retained output observations matching reconstructed native pixels enter critic metadata. */
 export function bindVerifiedMaskCoverageReview(request: GeneralImageModelRequest, record: RegisteredOutputMaskCoverage, isCurrent: () => boolean): boolean {
   try {
@@ -149,6 +314,11 @@ export function copyVerifiedContinuationReview(from: GeneralImageModelRequest, t
   if (coverage && getVerifiedMaskCoverageReview(from) && matchesReviewSnapshot(to, coverage.snapshot, true)) {
     freezeReviewGraph(to);
     verifiedCoverage.set(to, { context: coverage.context, snapshot: reviewSnapshot(to), current: coverage.current });
+  }
+  const partial = verifiedPartialApplications.get(from);
+  if (partial && getVerifiedPartialApplicationReview(from) && matchesReviewSnapshot(to, partial.snapshot, true)) {
+    freezeReviewGraph(to);
+    verifiedPartialApplications.set(to, { context: partial.context, snapshot: reviewSnapshot(to), current: partial.current });
   }
 }
 
