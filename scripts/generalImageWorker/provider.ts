@@ -65,6 +65,17 @@ export interface GeneralImageImageServiceConfiguration {
 
 export const OPENAI_IMAGE_EXECUTION_REVISION = 'openai-image-png-v4' as const;
 
+/** Off until a runner probe proves the Responses endpoint accepts prompt_cache_key; preflight counts and pricing never see it. */
+export const GENERAL_IMAGE_PROMPT_CACHE_KEY_ENABLED = false;
+/** One cache-routing key per task, role and route; the lean runner's shared-backend.mjs must produce the same string. */
+export function generalImagePromptCacheKey(role: string, route: string, taskId: string): string {
+  return `gi-${role}-${route}-${createHash('sha256').update(taskId).digest('hex').slice(0, 16)}`;
+}
+/** Spread into a dispatched Responses body only, never into the input-token-count body. */
+export function generalImagePromptCacheField(role: string, route: string, taskId: string, enabled = GENERAL_IMAGE_PROMPT_CACHE_KEY_ENABLED): { prompt_cache_key?: string } {
+  return enabled ? { prompt_cache_key: generalImagePromptCacheKey(role, route, taskId) } : {};
+}
+
 export interface GeneralImageProviderOptions {
   readonly environment: GeneralImageProviderEnvironment;
   readonly fetcher?: typeof fetch;
@@ -315,7 +326,7 @@ export function createGeneralImageProviderBackend(options: GeneralImageProviderO
       active();
       if (request.routingPolicyId !== modelRouting.policyId || (request.role === 'critic' ? !['critic', 'expert-critic'].includes(request.routing.route) : !['routine', 'repair'].includes(request.routing.route))) throw new GeneralImageModelTurnError('provider-refused');
       const selected = modelRouting[request.routing.route];
-      const body = { model: selected.model, instructions: contract.instructions, input: [{ role: 'user', content }], text: { format: { type: 'json_schema', name: 'general_image_proposal', strict: true, schema: contract.schema } }, max_output_tokens: modelRouting.maxOutputTokens, service_tier: 'default', store: false };
+      const body = { model: selected.model, instructions: contract.instructions, input: [{ role: 'user', content }], text: { format: { type: 'json_schema', name: 'general_image_proposal', strict: true, schema: contract.schema } }, max_output_tokens: modelRouting.maxOutputTokens, service_tier: 'default', store: false, ...generalImagePromptCacheField(request.role, request.routing.route, request.taskId) };
       const headers = { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' };
       let countValue: unknown;
       try {
@@ -372,7 +383,7 @@ export function createGeneralImageProviderBackend(options: GeneralImageProviderO
       const selected = policy.routine;
       if (request.routingPolicyId !== policy.policyId || request.model !== selected.model || request.modelCeilingMicros !== selected.maxCostMicrosPerCall) throw new GeneralImageModelTurnError('provider-refused');
       const content = [{ type: 'input_text', text: contract.metadata }, { type: 'input_text', text: contract.preview.metadata }, { type: 'input_image', image_url: contract.preview.dataUrl, detail: 'high' }];
-      const body = { model: selected.model, instructions: contract.instructions, input: [{ role: 'user', content }], text: { format: { type: 'json_schema', name: 'general_image_cohort_selection', strict: true, schema: contract.schema } }, max_output_tokens: policy.maxOutputTokens, service_tier: 'default', store: false };
+      const body = { model: selected.model, instructions: contract.instructions, input: [{ role: 'user', content }], text: { format: { type: 'json_schema', name: 'general_image_cohort_selection', strict: true, schema: contract.schema } }, max_output_tokens: policy.maxOutputTokens, service_tier: 'default', store: false, ...generalImagePromptCacheField('cohort-selection', 'routine', request.selectionId) };
       const headers = { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' };
       const count = await requestProviderPreflight({ operation: { kind: 'input-token-count', key, body: JSON.stringify({ model: body.model, instructions: body.instructions, input: body.input, text: body.text }) }, fetcher, signal, maximumResponseBytes: 65_536 });
       active();
@@ -416,7 +427,7 @@ export function createGeneralImageProviderBackend(options: GeneralImageProviderO
       if (request.routingPolicyId !== policy.policyId || request.model !== selected.model || request.modelCeilingMicros !== selected.maxCostMicrosPerCall) throw new GeneralImageModelTurnError('provider-refused');
       const content: Array<Record<string, string>> = [{ type: 'input_text', text: contract.metadata }];
       for (const preview of contract.previews) content.push({ type: 'input_text', text: preview.metadata }, { type: 'input_image', image_url: preview.dataUrl, detail: 'high' });
-      const body = { model: selected.model, instructions: contract.instructions, input: [{ role: 'user', content }], text: { format: { type: 'json_schema', name: 'general_image_collection_repair', strict: true, schema: contract.schema } }, max_output_tokens: policy.maxOutputTokens, service_tier: 'default', store: false };
+      const body = { model: selected.model, instructions: contract.instructions, input: [{ role: 'user', content }], text: { format: { type: 'json_schema', name: 'general_image_collection_repair', strict: true, schema: contract.schema } }, max_output_tokens: policy.maxOutputTokens, service_tier: 'default', store: false, ...generalImagePromptCacheField('collection-repair', 'routine', request.taskId) };
       const headers = { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' };
       const count = await requestProviderPreflight({ operation: { kind: 'input-token-count', key, body: JSON.stringify({ model: body.model, instructions: body.instructions, input: body.input, text: body.text }) }, fetcher, signal, deadlineAt, maximumResponseBytes: 65_536 });
       active();

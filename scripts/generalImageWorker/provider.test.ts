@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { Buffer } from 'node:buffer';
 
 import { describe, expect, it, vi } from 'vitest';
@@ -12,7 +13,7 @@ import { GENERAL_IMAGE_IMAGE_VARIANTS_SCHEMA } from '@/lib/automation/generalIma
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest, type GeneralImageServiceRequest } from '@/lib/automation/generalImage/types';
 
 import { digestImageVariantSelectionRequest } from './imageVariantSelectionModelContract';
-import { createGeneralImageProviderBackend } from './provider';
+import { createGeneralImageProviderBackend, generalImagePromptCacheField, generalImagePromptCacheKey, GENERAL_IMAGE_PROMPT_CACHE_KEY_ENABLED } from './provider';
 import { createRoutingPolicy } from './providerRouting';
 import { prepareGeneralImageModelContract } from './modelContract';
 const policy = createRoutingPolicy('gpt-6-luna', 'gpt-6.1-sol');
@@ -343,7 +344,11 @@ describe('general image provider backend', () => {
     await provider(fetcher).propose({ ...request, routing: { route: 'repair', reason: 'method-development' }, remainingMethodCreations: 0 }, signal);
     expect(metadata(fetcher).remainingMethodCreations).toBe(0);
     expect(JSON.stringify(outbound(fetcher).text.format.schema)).not.toContain('method-create');
-    expect(outbound(fetcher).instructions).toContain('When it is zero do not create another version');
+    // A one-off task with no creation left, no catalog and no method obligation gets no method-authoring text.
+    expect(outbound(fetcher).instructions).not.toContain('When it is zero do not create another version');
+    const obligated = vi.fn<typeof fetch>(async (_url, init) => new Response(JSON.stringify({ model: JSON.parse(String(init?.body)).model, status: 'completed', output_text: JSON.stringify({ proposal: { kind: 'finish', outcome: 'partial', summary: 'Done.', unmet: [] } }) })));
+    await provider(obligated).propose({ ...request, routing: { route: 'repair', reason: 'method-development' }, remainingMethodCreations: 0, requirements: [...request.requirements, { id: 'proof-1', text: 'Reuse a method.', proof: { kind: 'method-reused', visualRequirementIds: ['req-1'] } }] }, signal);
+    expect(outbound(obligated).instructions).toContain('When it is zero do not create another version');
   });
 
   it('does not send region capacity to the critic', async () => {
@@ -413,16 +418,15 @@ describe('general image provider backend', () => {
     const segment = region?.properties?.operation?.anyOf?.[0];
     const geometric = segment?.properties?.prompt?.anyOf?.[0];
     expect(geometric?.$ref).toBe('#/$defs/geometricRegionPrompt');
-    const allocations = schema.$defs?.geometricRegionPrompt?.anyOf ?? [];
+    const prompt = schema.$defs?.geometricRegionPrompt;
     expect(SAM2_MAX_PROMPTS).toBe(SAM31_MAX_PROMPTS);
-    expect(allocations).toHaveLength(SAM2_MAX_PROMPTS + 1);
-    expect((JSON.stringify(schema).match(/"foreground":/g) ?? [])).toHaveLength(SAM2_MAX_PROMPTS + 1);
+    expect(prompt?.anyOf).toBeUndefined();
+    expect(prompt?.properties?.foreground?.maxItems).toBe(SAM2_MAX_PROMPTS);
+    expect(prompt?.properties?.background?.maxItems).toBe(SAM2_MAX_PROMPTS);
+    expect(JSON.stringify(prompt)).toContain(`combined at most ${SAM2_MAX_PROMPTS}`);
+    expect((JSON.stringify(schema).match(/"foreground":/g) ?? [])).toHaveLength(1);
     expect(region?.properties?.operation?.anyOf?.[1]?.properties?.prompt?.$ref).toBe('#/$defs/geometricRegionPrompt');
     expect(JSON.stringify(schema)).toContain('"$ref":"#/$defs/geometricRegionPrompt"');
-    for (const [foregroundMax, choice] of allocations.entries()) {
-      expect(choice.properties?.foreground?.maxItems).toBe(foregroundMax);
-      expect(choice.properties?.background?.maxItems).toBe(SAM2_MAX_PROMPTS - foregroundMax);
-    }
     expect(outbound(fetcher).instructions).toContain('foreground and background together may contain at most 16 points');
     const textPrompt = segment?.properties?.prompt?.anyOf?.[1];
     expect(textPrompt?.properties?.exemplarBox).toEqual({ type: 'null' });
@@ -781,5 +785,26 @@ describe('closed representative selection', () => {
     const controller = new AbortController(); controller.abort();
     await expect(backend.selectRepresentative!(selectionRequest(), controller.signal)).rejects.toThrow();
     expect(fetcher).not.toHaveBeenCalled();
+  });
+});
+
+describe('prompt cache key', () => {
+  it('names one key per task, role and route and stays off the wire until a runner probe enables it', async () => {
+    const key = generalImagePromptCacheKey('critic', 'expert-critic', 'task-1');
+    expect(key).toBe(`gi-critic-expert-critic-${createHash('sha256').update('task-1').digest('hex').slice(0, 16)}`);
+    expect(generalImagePromptCacheKey('critic', 'expert-critic', 'task-2')).not.toBe(key);
+    expect(generalImagePromptCacheField('critic', 'expert-critic', 'task-1', true)).toEqual({ prompt_cache_key: key });
+    expect(GENERAL_IMAGE_PROMPT_CACHE_KEY_ENABLED).toBe(false);
+    const bodies: string[] = [];
+    const fetcher = vi.fn<typeof fetch>(async () => proposalResponse({ kind: 'finish', outcome: 'partial', summary: 'Done.', unmet: [] }));
+    const backend = createGeneralImageProviderBackend({ environment: { OPENAI_API_KEY: 'test-key' }, workerId: 'worker-1', model: 'gpt-6-luna', imageService: null, fetcher: async (url, init) => {
+      if (String(url).endsWith('/v1/models')) return new Response(JSON.stringify({ data: [{ id: 'gpt-6-luna' }, { id: 'gpt-6.1-terra' }, { id: 'gpt-6.1-sol' }] }));
+      bodies.push(String(init?.body));
+      if (String(url).endsWith('/input_tokens')) return new Response(JSON.stringify({ input_tokens: 100 }));
+      return fetcher(url, init);
+    } });
+    await backend.propose(request, signal);
+    expect(bodies).toHaveLength(2);
+    for (const body of bodies) expect(JSON.parse(body)).not.toHaveProperty('prompt_cache_key');
   });
 });

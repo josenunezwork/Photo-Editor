@@ -749,11 +749,13 @@ describe('negotiated localized critic evidence', () => {
       ],
     });
     expect(contract.instructions).toContain('partialApplicationReview contains advisory worker-measured enclosed unchanged islands');
-    expect(JSON.stringify(contract.schema)).toContain('"minItems":2');
+    // The count is a validator rule, not a per-capture schema value, so the critic schema stays cache-stable.
+    expect(JSON.stringify(contract.schema)).not.toContain('"minItems":2,"maxItems":12');
 
-    // An accept that omits findings or addresses only 1 of the 2 surfaced findings is not established
-    expect(validateGeneralImageModelProposal(qualityProposal([]), partialRequest)).toMatchObject({ verdict: 'uncertain', uncertainReason: 'insufficient-evidence', metRequirementIds: [] });
-    expect(validateGeneralImageModelProposal(qualityProposal([seam]), partialRequest)).toMatchObject({ verdict: 'uncertain', uncertainReason: 'insufficient-evidence', metRequirementIds: [] });
+    // Fewer findings than surfaced locations is a repairable invalid proposal; one finding that misses a surfaced box is not established
+    expect(() => validateGeneralImageModelProposal(qualityProposal([]), partialRequest)).toThrow(expect.objectContaining({ reason: 'invalid-proposal', detail: expect.stringContaining('2 surfaced partial-application findings') }));
+    expect(() => validateGeneralImageModelProposal(qualityProposal([seam]), partialRequest)).toThrow(expect.objectContaining({ reason: 'invalid-proposal' }));
+    expect(validateGeneralImageModelProposal(qualityProposal([seam, seam]), partialRequest)).toMatchObject({ verdict: 'uncertain', uncertainReason: 'insufficient-evidence', metRequirementIds: [] });
 
     // Addressing both surfaced locations as defects with revise is accepted
     const islandFinding: GeneralImageQualityFinding = {

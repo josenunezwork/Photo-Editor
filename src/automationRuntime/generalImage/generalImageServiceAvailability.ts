@@ -42,6 +42,8 @@ const SERVICE_CONTEXT: Readonly<Record<GeneralImageServiceAvailability, string>>
   'allowance-exhausted': 'The image service remains enabled, but the fixed assignment or current task allowance cannot cover another call. Do not ask to enable it again or increase the allowance.',
 };
 
-export function generalImageServiceAvailabilityFeedback(availability: GeneralImageServiceAvailability): string {
-  return `Image-service availability: ${availability}. ${SERVICE_CONTEXT[availability]} Prefer admitted local repair of an existing candidate where useful, or honestly report unmet requirements. Do not infer unsupported geometry from an unavailable service.`;
+/** With the service available and no repair input offered, a tool preference here would contradict the planner's routing table. */
+export function generalImageServiceAvailabilityFeedback(availability: GeneralImageServiceAvailability, repairInputOffered = false): string {
+  const fallback = availability !== 'available' || repairInputOffered ? ' Prefer admitted local repair of an existing candidate where useful, or honestly report unmet requirements.' : '';
+  return `Image-service availability: ${availability}. ${SERVICE_CONTEXT[availability]}${fallback} Do not infer unsupported geometry from an unavailable service.`;
 }

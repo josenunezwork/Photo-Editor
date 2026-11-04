@@ -50,4 +50,14 @@ describe('generalImageServiceAvailability', () => {
     expect(feedback).toContain('admitted local repair');
     expect(feedback).toContain('honestly report unmet requirements');
   });
+
+  it('names a tool preference only when the service is unavailable or a repair input is offered', () => {
+    const preference = 'Prefer admitted local repair of an existing candidate where useful';
+    expect(generalImageServiceAvailabilityFeedback('available')).not.toContain(preference);
+    expect(generalImageServiceAvailabilityFeedback('available')).toBe('Image-service availability: available. The image service is enabled and the existing allowance can cover another call. Do not infer unsupported geometry from an unavailable service.');
+    expect(generalImageServiceAvailabilityFeedback('available', true)).toContain(preference);
+    for (const availability of ['not-opted-in', 'runtime-unavailable', 'service-unavailable', 'provider-blocked', 'call-limit', 'allowance-exhausted'] as const) {
+      expect(generalImageServiceAvailabilityFeedback(availability)).toContain(preference);
+    }
+  });
 });
