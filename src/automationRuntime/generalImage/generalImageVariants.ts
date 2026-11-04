@@ -1,6 +1,6 @@
 import { GENERAL_IMAGE_LIMITS, type GeneralImageAsset, type GeneralImageCandidate, type GeneralImageModelRequest, type GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
 import { GENERAL_IMAGE_IMAGE_VARIANTS_SCHEMA, type GeneralImageImageVariantCount, type GeneralImageImageVariantsCapacity, type GeneralImageImageVariantsRequest, type GeneralImageImageVariantsResult, type GeneralImageImageVariantsSelectResult } from '@/lib/automation/generalImage/imageVariantTypes';
-import { parseGeneralImageImageVariantsResult, parseGeneralImageImageVariantsSelectResult } from '@/lib/automation/generalImage/imageVariantProtocol';
+import { parseGeneralImageImageVariantsResult, parseGeneralImageImageVariantsSelectResult, parseGeneralImageImageVariantsRevokeResult } from '@/lib/automation/generalImage/imageVariantProtocol';
 import { imageVariantsFitBounds } from '@/lib/automation/generalImage/imageVariantBounds';
 import { GENERAL_IMAGE_VARIANTS_COPY as COPY } from './generalImageVariantsCopy';
 
@@ -58,6 +58,30 @@ export function generalImageVariantsCapacity(input: Readonly<{
   return Object.freeze({ version: GENERAL_IMAGE_IMAGE_VARIANTS_SCHEMA, maxVariantsNow: fits(3) ? 3 : fits(2) ? 2 : 0, remainingImageCalls: Math.max(0, input.remainingImageCalls), imageCeilingMicros: Math.max(0, input.imageCeilingMicros), remainingImageMicros: Math.max(0, input.remainingImageMicros), expertReviewCeilingMicros: Math.max(0, input.expertReviewCeilingMicros), remainingReviewCalls: Math.max(0, input.remainingReviewCalls), remainingModelMicros: Math.max(0, input.remainingModelMicros), candidateSlots: Math.max(0, input.candidateSlots), selectorCalls: 1, selectorCeilingMicros: Math.max(0, input.selectorCeilingMicros) });
 }
 
+export type GeneralImageVariantsBatchIdentity = Readonly<{ requestId: string; taskId: string; intentEpoch: number }>;
+/** Mutable controller latches around one immutable generation request identity. */
+export interface GeneralImageVariantsBatchState { readonly identity: GeneralImageVariantsBatchIdentity; readonly count: number; readonly ceiling: number; revoked: boolean; imagesAccounted: boolean; acknowledged: boolean }
+export function createGeneralImageVariantsBatch(identity: GeneralImageVariantsBatchIdentity, count: number, ceiling: number): GeneralImageVariantsBatchState {
+  return { identity: Object.freeze({ requestId: identity.requestId, taskId: identity.taskId, intentEpoch: identity.intentEpoch }), count, ceiling, revoked: false, imagesAccounted: false, acknowledged: false };
+}
+/** One fresh control per send; the newest queued direction proceeds only after exact drain acknowledgment. */
+export interface GeneralImageVariantsRevocation { readonly state: GeneralImageVariantsBatchState; direction: Readonly<{ text: string; queuedAt: number }> | null; control: AbortController | null; readonly done: Promise<boolean>; readonly resolve: (acknowledged: boolean) => void; readonly resumeIdle: (text: string) => Promise<void> }
+export function createGeneralImageVariantsRevocation(state: GeneralImageVariantsBatchState, resumeIdle: (text: string) => Promise<void>): GeneralImageVariantsRevocation {
+  let resolve!: (acknowledged: boolean) => void;
+  const done = new Promise<boolean>(settle => { resolve = settle; });
+  return { state, direction: null, control: null, done, resolve, resumeIdle };
+}
+
+/** Exact drain acknowledgment releases only conclusively unsent own image reservations; null keeps the barrier. */
+export function generalImageVariantsRevokeRelease(batch: Pick<GeneralImageVariantsBatchState, 'identity' | 'count' | 'ceiling'>, value: unknown): Readonly<{ admitted: boolean; assignmentMicros: number; ceilingMicros: number; calls: number }> | null {
+  const ack = parseGeneralImageImageVariantsRevokeResult(value), { identity, count, ceiling } = batch;
+  if (!ack || ack.taskId !== identity.taskId || ack.intentEpoch !== identity.intentEpoch || ack.requestId !== identity.requestId) return null;
+  if (!ack.generationAdmitted) return ack.imageReceipts.length === 0 ? Object.freeze({ admitted: false, assignmentMicros: count * ceiling, ceilingMicros: count * ceiling, calls: count }) : null;
+  if (ack.imageReceipts.length !== count || ack.imageReceipts.some(receipt => receipt.reservedMicros !== ceiling || receipt.retainedMicros < 0 || receipt.retainedMicros > ceiling)) return null;
+  const unsent = ack.imageReceipts.filter(receipt => receipt.dispatch === 'notSent');
+  return Object.freeze({ admitted: true, assignmentMicros: unsent.reduce((sum, receipt) => sum + ceiling - receipt.retainedMicros, 0), ceilingMicros: unsent.length * ceiling, calls: unsent.length });
+}
+
 export type GeneralImageVariantsOperation = 'image-edit' | 'image-variants-select' | 'image-variants-finish';
 export interface GeneralImageVariantsRunPorts {
   readonly request: GeneralImageImageVariantsRequest;
@@ -65,6 +89,7 @@ export interface GeneralImageVariantsRunPorts {
   readonly signal: AbortSignal;
   readonly holds: GeneralImageImageVariantsReviewHolds;
   readonly current: () => boolean;
+  readonly revoked: () => boolean;
   readonly operation: <T>(kind: GeneralImageVariantsOperation, action: () => Promise<T>) => Promise<T>;
   readonly accountImages: (result: GeneralImageImageVariantsResult) => void;
   readonly add: (outcome: Extract<GeneralImageImageVariantsResult['outcomes'][number], { kind: 'candidate' }>) => Promise<GeneralImageCandidate | null>;
@@ -84,7 +109,7 @@ export async function runGeneralImageVariants(ports: GeneralImageVariantsRunPort
   const stale = (): GeneralImageVariantsRunOutcome => ({ kind: 'stale', summary: COPY.stale });
   let finishAttempted = false;
   const finishBatch = async (): Promise<boolean> => {
-    if (!result || signal.aborted || !worker.finishImageVariants) return false;
+    if (!result || signal.aborted || ports.revoked() || !worker.finishImageVariants) return false;
     finishAttempted = true;
     try {
       const finished = await ports.operation('image-variants-finish', () => worker.finishImageVariants!({ version: GENERAL_IMAGE_IMAGE_VARIANTS_SCHEMA, taskId: request.taskId, intentEpoch: request.intentEpoch, batchId: result!.batchId }, signal));
