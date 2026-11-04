@@ -3,6 +3,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageCanvasPort, type GeneralImagePixels, type GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
 import { GeneralImageImageServiceError, GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
 import { createGeneralImageTaskController } from './generalImageTaskController';
+import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import { parseGeneralImageModelRequest } from '@/lib/automation/generalImage/protocol';
 
 function pixels(bytes: readonly number[], width = 1, height = 1): GeneralImagePixels {
   return { width, height, rgbaBase64: btoa(String.fromCharCode(...bytes)) };
@@ -1179,6 +1181,43 @@ describe('general image task controller', () => {
     expect(controller.getSnapshot()).toMatchObject({ phase: 'ready', selectedCandidateId: 'candidate-1', incumbentCandidateId: 'candidate-1', canProceed: true });
     expect(controller.getSnapshot().requirements.map(requirement => requirement.status)).toEqual(['met', 'open']);
     expect(controller.getSnapshot().candidates[1]).toMatchObject({ review: 'unreviewed', reviewSummary: 'The visual critic was unavailable.' });
+  });
+
+  it('batches up to four planner inspection views in one turn and retains all captured crops across subsequent turns', async () => {
+    const { worker, canvas } = fixture();
+    // Downscaled whole-image previews, as in production, so single-pixel crops add detail rather than repeating native coverage.
+    const controller = createGeneralImageTaskController(worker, canvas, { createTaskId: () => 'task-batched', createPreview: async (image, assetId, role) => ({ assetId, role, width: Math.min(image.width, 512), height: image.height, dataUrl: 'data:image/png;base64,AA==' }) });
+    const wideSource: GeneralImageAsset = {
+      id: 'source',
+      name: 'Wide',
+      role: 'source',
+      // Wider than the 512-pixel preview so single-pixel crops add native detail instead of being native-covered.
+      ...encodeGeneralImagePixels(1024, 1, Uint8Array.from({ length: 4096 }, (_, index) => index % 4 === 3 ? 255 : index % 251))!,
+    };
+    const fourViews = [0, 256, 512, 768].map(x => ({ assetId: 'source', rect: { x, y: 0, width: 1, height: 1 } }));
+    vi.mocked(worker.propose)
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'inspect', views: fourViews }))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'experiment', program: 'edit', explanation: 'Edit after batched inspection.' }))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'critique', verdict: 'revise', summary: 'Refine tone.', issues: ['Slightly cool.'] }))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'finish', outcome: 'partial', summary: 'Stopped after repair check.', unmet: ['req-1'] }));
+    vi.mocked(worker.experiment).mockResolvedValueOnce({
+      kind: 'candidate',
+      pixels: encodeGeneralImagePixels(1024, 1, Uint8Array.from({ length: 4096 }, (_, index) => index % 4 === 3 ? 255 : index === 0 ? 15 : index % 251))!,
+      report: { summary: 'Adjusted.', measurements: {} },
+    });
+
+    await controller.start({ ...input(wideSource), sharePreviews: true });
+
+    const calls = vi.mocked(worker.propose).mock.calls.map(([req]) => req);
+    expect(calls[1]!.previews.filter(preview => preview.crop !== undefined)).toHaveLength(4);
+    expect(calls[2]!.role).toBe('critic');
+    expect(calls[2]!.verifiedFacts).toEqual({ dimensionsMatchSource: true, sourceWidth: 1024, sourceHeight: 1, candidateWidth: 1024, candidateHeight: 1, totalPixels: 1024, changedPixels: 1, sourceAlphaPreserved: true, alphaMismatchPixels: 0, maxAlphaDelta: 0, permissionMaskPresent: false, outsidePermissionPreserved: null, outsidePermissionMismatchPixels: null, maxOutsidePermissionDelta: null });
+    expect(calls[3]!.verifiedFacts).toEqual(calls[2]!.verifiedFacts);
+    expect(calls[3]!.feedback).toContain('Verified harness facts: dimensionsMatchSource=true (1024x1); sourceAlphaPreserved=true (0/1024 mismatched, maxAlphaDelta=0)');
+    expect(calls[3]!.previews.filter(preview => preview.crop !== undefined)).toHaveLength(4);
+    // Every request the controller emits stays admissible on the wire and keeps its facts.
+    for (const call of calls) expect(parseGeneralImageModelRequest(call)).not.toBeNull();
+    expect(parseGeneralImageModelRequest(calls[2]!)?.verifiedFacts).toEqual(calls[2]!.verifiedFacts);
   });
 
 });

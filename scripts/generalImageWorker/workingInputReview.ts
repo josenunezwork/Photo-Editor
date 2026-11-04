@@ -11,7 +11,7 @@ import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
 import { sha256Text, sha256Bytes } from '@/lib/automation/core/digest';
 import { verifyGeneralImageQualityReviewContext } from '@/lib/automation/generalImage/qualityEvidenceProtocol';
 import type { GeneralImageQualityReviewContext } from '@/lib/automation/generalImage/qualityEvidenceTypes';
-import { createGeneralImagePreview, createGeneralImagePreviewCrop, measureGeneralImageCandidate, decodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import { createGeneralImagePreview, createGeneralImagePreviewCrop, measureGeneralImageCandidate, measureGeneralImageVerifiedFacts, decodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { GENERAL_IMAGE_LIMITS, type GeneralImageAsset, type GeneralImageInspectionRect, type GeneralImageModelRequest, type GeneralImagePixels, type GeneralImagePreview } from '@/lib/automation/generalImage/types';
 
 export interface VerifiedContinuationReview { readonly kind: 'accepted-current' | 'reviewed-repair' | 'reviewed-local-integration' | 'accepted-current-region'; readonly assetId: 'working-parent'; readonly width: number; readonly height: number; readonly parentPixelDigest: string; readonly contextDigest: string }
@@ -346,8 +346,11 @@ export async function reconstructWorkingInputReview(request: GeneralImageModelRe
   if (request.qualityEvidence && !await verifyWorkerQualityReview({ ...request, previews }, source, candidate, current)) return null;
   const browserMeasurement = measureGeneralImageCandidate(source, candidate, mask);
   if (!browserMeasurement || browserMeasurement.maxOutsideMaskDelta !== null && browserMeasurement.maxOutsideMaskDelta !== 0) return null;
-  const { workingReview: _binding, continuationReview: _continuation, ...rest } = request;
-  const canonical = { ...rest, requirements: request.requirements.map(requirement => ({ id: requirement.id, text: requirement.text })), previews, browserMeasurement };
+  // Facts are measured here against the retained ORIGINAL source and task permission; submitted facts are advisory and
+  // replaced, so a browser disagreement can never refuse review. Failed facts reach the critic contract, not a refusal.
+  const verifiedFacts = measureGeneralImageVerifiedFacts(source, candidate, mask);
+  const { workingReview: _binding, continuationReview: _continuation, verifiedFacts: _advisoryFacts, ...rest } = request;
+  const canonical = { ...rest, requirements: request.requirements.map(requirement => ({ id: requirement.id, text: requirement.text })), previews, browserMeasurement, ...(verifiedFacts ? { verifiedFacts } : {}) };
   const boundaryReview = measureWorkingBoundaryReview(canonical, source, candidate, mask);
   if (!current()) return null;
   if (!parent) {

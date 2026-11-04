@@ -11,7 +11,7 @@ export interface GeneralImagePlannerEvidenceBinding {
   readonly regions: readonly object[];
 }
 type CaptureRecord = Pick<GeneralImagePreview, 'assetId' | 'width' | 'height'> & { readonly crop: NonNullable<GeneralImagePreview['crop']> };
-const MAX_RECORDS = GENERAL_IMAGE_ORDINARY_TASK_INSPECTION_LIMIT * GENERAL_IMAGE_LIMITS.maxInspectionViews;
+const MAX_RECORDS = GENERAL_IMAGE_ORDINARY_TASK_INSPECTION_LIMIT * GENERAL_IMAGE_LIMITS.maxPlannerInspectionViews;
 const MAX_CROPS = GENERAL_IMAGE_LIMITS.maxInspections * GENERAL_IMAGE_LIMITS.maxInspectionViews;
 const sameRect = (left: GeneralImageInspectionRect, right: GeneralImageInspectionRect) => left.x === right.x && left.y === right.y && left.width === right.width && left.height === right.height;
 const sameScope = (left: GeneralImagePlannerEvidenceBinding, right: GeneralImagePlannerEvidenceBinding) => left.taskId === right.taskId && left.intentEpoch === right.intentEpoch && left.source === right.source && left.mask === right.mask && left.regions.length === right.regions.length && left.regions.every((region, index) => region === right.regions[index]);
@@ -53,7 +53,7 @@ export class GeneralImagePlannerEvidence {
   }
   read(binding: GeneralImagePlannerEvidenceBinding): readonly GeneralImagePreview[] {
     this.sync(binding);
-    return this.crops.slice(-GENERAL_IMAGE_LIMITS.maxInspectionViews);
+    return this.crops.slice(-MAX_CROPS);
   }
   feedback(binding: GeneralImagePlannerEvidenceBinding, previews: readonly GeneralImagePreview[]): string {
     this.sync(binding);
