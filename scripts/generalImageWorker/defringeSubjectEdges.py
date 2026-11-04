@@ -6,19 +6,23 @@ only NumPy/SciPy from that image. Only pixels in a band around the subject
 boundary may change; interior, exterior and document alpha are kept. The band
 width is measured per contour segment from color profiles across the edge, so
 an uneven fringe gets an uneven band, and the halo left afterwards is reported.
+A hard (binary) mask's pixel-stepped outline is smoothed into an anti-aliased
+curve, and mask specks are dropped, so pasted cut-outs lose stair-stepped rims.
 """
 import time as _dfr_time
 import warnings as _dfr_warn
 import numpy as _dfr_np
 from scipy import ndimage as _dfr_ndi
 
-DEFRINGE_REVISION = "defringe-subject-edges-v2"
+DEFRINGE_REVISION = "defringe-subject-edges-v3"
 _dfr_TENT = _dfr_np.array([0.25, 0.5, 0.25], dtype=_dfr_np.float32)
 _dfr_SEG = 16  # contour segment cell, px
 _dfr_IN, _dfr_OUT = 22, 16  # profile depth sampled inside / outside the boundary
 _dfr_MAX_IN, _dfr_MAX_OUT = 16, 12  # auto band clamps
 _dfr_RESIDUAL = 24.0  # segment halo energy still worth a second pass
 _dfr_LUMA = _dfr_np.array([0.2126, 0.7152, 0.0722])
+_dfr_SMOOTH = 2.0  # auto outline smoothing sigma for hard masks, px
+_dfr_HARD = 0.15  # matted rim this close to the binary mask is a hard edge
 
 
 def _dfr_linear(srgb):
@@ -120,7 +124,8 @@ def _dfr_scan(strength):
 
 
 def defringe_subject_edges(image_rgba, subject_mask, *, band_px="auto", outer_px=None, alpha_source="matting",
-                           edit_mask=None, edge_softness=1.0, matting_seconds=14.0):
+                           edit_mask=None, edge_softness=1.0, matting_seconds=14.0,
+                           smooth_outline="auto", speckle_px=48):
     """Recompose the subject boundary from clean foreground and scene colors.
 
     image_rgba: uint8 straight-alpha sRGB HxWx4 (the current composite).
@@ -141,8 +146,17 @@ def defringe_subject_edges(image_rgba, subject_mask, *, band_px="auto", outer_px
       edges; falls back to mask coverage per tile) or "mask"
       (anti-aliased mask coverage only; crisp product edges).
     edit_mask: optional HxW bool; pixels outside it never change.
+    smooth_outline: "auto" (default) smooths a hard (binary) mask's pixel-stepped
+      outline with a 2px Gaussian of its signed distance and recomposes the
+      pixels the smooth curve moves or mixes (<= 3px from the outline) as an
+      anti-aliased edge; off for an already soft float mask. A float 0..4 forces
+      the sigma (0 = off). On matted tiles whose image edge is itself hard (the
+      matte follows the binary mask), the smooth curve replaces the matte.
+    speckle_px: mask islands and enclosed holes smaller than this many pixels
+      are dropped (islands repainted as scene, holes as subject); 0 keeps them.
     Returns dict: revision, uint8 RGBA pixels (source-sized), bandPixels,
-    changedPixels, mattedTiles, fallbackTiles, residualBefore, residualAfter,
+    changedPixels, mattedTiles, fallbackTiles, hardTiles, steppedPixels,
+    speckleFlipped, outlineShiftPxMax, residualBefore, residualAfter,
     maxChannelDelta, haloEnergyBefore/After (contour-weighted mean over segments
     of halo color distance above the local noise threshold summed over depth,
     8-bit units x px; same references both times), haloBiasBefore/
@@ -194,10 +208,35 @@ def defringe_subject_edges(image_rgba, subject_mask, *, band_px="auto", outer_px
     allowed = _dfr_np.ones((h, w), bool) if edit_mask is None else _dfr_np.asarray(edit_mask).astype(bool)
     if allowed.shape != (h, w):
         raise ValueError("edit_mask must be HxW on the image grid")
+    if isinstance(smooth_outline, str):
+        if smooth_outline != "auto":
+            raise ValueError("smooth_outline must be 'auto' or 0..4")
+        sigma = 0.0 if soft is not None else _dfr_SMOOTH
+    else:
+        sigma = float(smooth_outline)
+        if not 0.0 <= sigma <= 4.0:
+            raise ValueError("smooth_outline must be 'auto' or 0..4")
+    speckle = int(speckle_px)
+    if not 0 <= speckle <= 4096:
+        raise ValueError("speckle_px must be 0..4096")
+    original = inside
+    if speckle > 0:
+        lab, _ = _dfr_ndi.label(inside)
+        small = _dfr_np.bincount(lab.ravel()) < speckle
+        small[0] = False
+        cleaned = inside & ~small[lab]
+        lab, _ = _dfr_ndi.label(~cleaned)
+        small = _dfr_np.bincount(lab.ravel()) < speckle
+        small[0] = False
+        small[_dfr_np.unique(_dfr_np.concatenate([lab[0], lab[-1], lab[:, 0], lab[:, -1]]))] = False
+        cleaned = cleaned | small[lab]
+        if cleaned.any() and not cleaned.all():
+            inside = cleaned
+    flipped = (inside != original) & allowed
 
     reach = _dfr_IN + 2
     edge = inside ^ _dfr_ndi.binary_erosion(inside, iterations=1, border_value=1)
-    near = _dfr_ndi.binary_dilation(edge, iterations=reach)
+    near = _dfr_ndi.binary_dilation(edge, iterations=reach) | flipped
     ys, xs = _dfr_np.nonzero(near)
     pad = 48
     y0, y1 = max(0, ys.min() - pad), min(h, ys.max() + pad + 1)
@@ -299,7 +338,16 @@ def defringe_subject_edges(image_rgba, subject_mask, *, band_px="auto", outer_px
     win_map[ey, ex], wout_map[ey, ex] = w_in, w_out
     geom = _dfr_np.zeros(cin.shape, bool)
     geom[zy, zx] = _dfr_np.where(zin, d_in[zy, zx] <= win_map[ny, nx], d_out[zy, zx] <= wout_map[ny, nx])
-    band = geom & callow
+    cflip = flipped[y0:y1, x0:x1]
+    geom |= cflip
+    signed = _dfr_np.where(cin, d_in - 0.5, 0.5 - d_out)
+    softness = max(float(edge_softness), 0.25)
+    smooth = _dfr_ndi.gaussian_filter(signed, sigma) if sigma > 0 else signed
+    # Pixels a smoothed outline moves or mixes outside the halo band: recomposed too,
+    # against their own color as the clean side (a straight edge stays untouched).
+    shift = _dfr_np.abs(_dfr_np.clip(0.5 + smooth / softness, 0, 1) - _dfr_np.clip(0.5 + signed / softness, 0, 1))
+    stepped = (_dfr_np.abs(signed) <= 3.0) & ~geom & callow & (shift > 0.04) if sigma > 0 else _dfr_np.zeros(cin.shape, bool)
+    band = (geom & callow) | stepped
     known_fg = cin & ~geom
     known_bg = ~cin & ~geom
     if not known_fg.any() or not known_bg.any() or not band.any():
@@ -312,18 +360,19 @@ def defringe_subject_edges(image_rgba, subject_mask, *, band_px="auto", outer_px
     band_lin = lin[band].astype(_dfr_np.float64)
     del lin, known_fg, known_bg
 
-    signed = _dfr_np.where(cin, d_in - 0.5, 0.5 - d_out)
+    edge_crop = cedge & callow
+    outline_shift = float(_dfr_np.abs(smooth - signed)[edge_crop].max()) if edge_crop.any() else 0.0
     del d_in, d_out
-    softness = max(float(edge_softness), 0.25)
-    alpha = _dfr_np.clip(0.5 + signed / softness, 0.0, 1.0)
+    alpha = _dfr_np.clip(0.5 + smooth / softness, 0.0, 1.0)
     if soft is not None:
         alpha = soft[y0:y1, x0:x1].copy()
-    matted = fallback = 0
+        alpha[cflip] = cin[cflip]
+    matted = fallback = hard = 0
     if alpha_source == "matting":
         # Matting solves mixture alpha only on the rim; deeper band pixels are fringe
         # to replace with clean color, not transparency (a wide unknown band mattes a
         # halo into a semi-transparent rim).
-        rim = band & (_dfr_np.abs(signed) <= 1.5 + 1.5 * softness)
+        rim = band & ~cflip & (_dfr_np.minimum(_dfr_np.abs(signed), _dfr_np.abs(smooth)) <= 1.5 + 1.5 * softness)
         trimap = _dfr_np.where(rim, 0.5, _dfr_np.where(cin, 1.0, 0.0))
         deadline = _dfr_time.monotonic() + float(matting_seconds)
         ch, cw = trimap.shape
@@ -340,6 +389,9 @@ def defringe_subject_edges(image_rgba, subject_mask, *, band_px="auto", outer_px
                         res = matte_foreground(srgb[my0:my1, mx0:mx1], tri)
                         a = res["alpha"][ty0 - my0:ty1 - my0, tx0 - mx0:tx1 - mx0]
                         sub = rim[ty0:ty1, tx0:tx1]
+                        if sigma > 0 and _dfr_np.abs(a[sub] - cin[ty0:ty1, tx0:tx1][sub]).mean() < _dfr_HARD:
+                            hard += 1  # the image edge is as hard as the mask: keep the smooth curve
+                            continue
                         alpha[ty0:ty1, tx0:tx1][sub] = a[sub]
                         matted += 1
                         continue
@@ -414,8 +466,9 @@ def defringe_subject_edges(image_rgba, subject_mask, *, band_px="auto", outer_px
             "haloInPxMedian": widths_in[len(widths_in) // 2] if widths_in else 0,
             "haloInPxMax": widths_in[-1] if widths_in else 0,
             "haloOutPxMax": max((g["haloOutPx"] for g in segments), default=0),
-            "bandInPxMax": int(band_px if not auto_in else max((g["bandInPx"] for g in segments), default=0))}
-    for i, g in enumerate(residual_segments[:3], 1):
+            "bandInPxMax": int(band_px if not auto_in else max((g["bandInPx"] for g in segments), default=0)),
+            "steppedPixels": int(stepped.sum()), "speckleFlipped": int(flipped.sum()), "hardTiles": hard}
+    for i, g in enumerate(residual_segments[:2], 1):
         for name, value in zip(("X0", "Y0", "X1", "Y1"), g["bbox"]):
             flat[f"worst{i}{name}"] = value
         flat[f"worst{i}Energy"] = g["energyAfter"]
@@ -429,6 +482,11 @@ def defringe_subject_edges(image_rgba, subject_mask, *, band_px="auto", outer_px
         "changedPixels": int((delta > 0).sum()),
         "mattedTiles": matted,
         "fallbackTiles": fallback,
+        "hardTiles": hard,
+        "steppedPixels": int(stepped.sum()),
+        "speckleFlipped": int(flipped.sum()),
+        "outlineSmoothPx": sigma,
+        "outlineShiftPxMax": round(outline_shift, 2),
         "residualBefore": residual(band_lin),
         "residualAfter": residual(after_lin),
         "maxChannelDelta": int(delta.max()),

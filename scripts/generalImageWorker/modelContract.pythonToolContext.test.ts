@@ -73,6 +73,10 @@ describe('qualified Python helper model discovery', () => {
     expect(steered.instructions).toContain('residualSegments (source-pixel bboxes worst first)');
     expect(JSON.parse(steered.metadata).pythonTools.defringeSubjectEdges.revision).toBe(GENERAL_IMAGE_DEFRINGE_HELPER_REVISION);
 
+    const stepped = { ...request(), feedback: 'req=req-1 box=[0.5,0.5,0.2,0.2] edge origin=introduced defect minor/high native-paired suggested=local-compositing candidate="visible pale, stair-stepped edge along the trouser boundary"' };
+    bindGeneralImagePythonToolContext(stepped, toolkit, () => true);
+    expect(prepareGeneralImageModelContract(stepped).instructions).toContain('alpha_source="mask": the default smooth_outline="auto"');
+
     const unrelated = { ...request(), feedback: 'req=req-1 box=[0,0,1,1] lighting origin=introduced defect minor/high native-paired suggested=local-compositing' };
     bindGeneralImagePythonToolContext(unrelated, toolkit, () => true);
     expect(prepareGeneralImageModelContract(unrelated).instructions).not.toContain('defringeSubjectEdges');
