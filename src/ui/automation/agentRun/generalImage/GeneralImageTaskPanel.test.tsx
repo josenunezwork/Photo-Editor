@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageCandidate, type GeneralImagePreview, type GeneralImageTaskController, type GeneralImageTaskView, type GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
+import { GENERAL_IMAGE_LIMITS, GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageCandidate, type GeneralImagePreview, type GeneralImageTaskController, type GeneralImageTaskView, type GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 import { GeneralImageWorkerUpdateRequiredError } from '@/lib/automation/generalImage/errors';
 import { decodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import type { GeneralImageCollectionHandoff } from './generalImageCollectionHandoff';
@@ -771,6 +771,50 @@ describe('GeneralImageTaskPanel', () => {
     fireEvent.change(direction, { target: { value: 'Make the replacement smaller' } });
     fireEvent.submit(direction.closest('form')!);
     await waitFor(() => expect(task.controller.continueAssignment).toHaveBeenCalledWith('Make the replacement smaller'));
+  });
+
+  it('names an expired or exhausted refusal factually and keeps the draft', async () => {
+    const expiring = liveController({ ...idle, taskId: 'task-1', phase: 'planning' });
+    vi.mocked(expiring.controller.steer).mockImplementation(() => { expiring.setView({ ...expiring.controller.getSnapshot(), phase: 'expired', canContinue: true }); return 'refused'; });
+    await pairTask(expiring.controller);
+    const draft = screen.getByLabelText(ACTION_COPY.direction) as HTMLInputElement;
+    fireEvent.change(draft, { target: { value: 'Keep the lettering crisp' } });
+    fireEvent.submit(draft.closest('form')!);
+    await waitFor(() => expect(liveStatus().textContent).toContain(COPY.directionExpired));
+    expect((screen.getByLabelText(COPY.continuationDirection) as HTMLInputElement).value).toBe('Keep the lettering crisp');
+    expect(screen.getByRole('button', { name: COPY.continueAssignment })).toBeTruthy();
+    cleanup();
+
+    const exhausted = liveController({ ...idle, taskId: 'task-2', phase: 'partial', modelCalls: GENERAL_IMAGE_LIMITS.maxModelCalls });
+    await pairTask(exhausted.controller);
+    const direction = screen.getByLabelText(ACTION_COPY.direction) as HTMLInputElement;
+    fireEvent.change(direction, { target: { value: 'Keep the lettering crisp' } });
+    fireEvent.submit(direction.closest('form')!);
+    expect(exhausted.controller.steer).toHaveBeenCalledWith('Keep the lettering crisp');
+    await waitFor(() => expect(liveStatus().textContent).toContain(COPY.directionOutOfModelCalls));
+    expect(direction.value).toBe('Keep the lettering crisp');
+  });
+
+  it('clears a refused direction error before continuing without erasing a newer task error', async () => {
+    let resolveContinuation: (() => void) | undefined;
+    const task = liveController({ ...idle, taskId: 'task-1', phase: 'planning' });
+    vi.mocked(task.controller.continueAssignment).mockImplementation(() => new Promise<void>(resolve => { resolveContinuation = resolve; }));
+    await pairTask(task.controller);
+    const direction = screen.getByLabelText(ACTION_COPY.direction) as HTMLInputElement;
+    fireEvent.change(direction, { target: { value: 'Keep the original background' } });
+    fireEvent.submit(direction.closest('form')!);
+    expect(screen.getAllByText(COPY.directionRefused).length).toBeGreaterThan(0);
+    await act(async () => { task.setView({ ...task.controller.getSnapshot(), phase: 'expired', canContinue: true }); });
+    const continuation = screen.getByLabelText(COPY.continuationDirection) as HTMLInputElement;
+    fireEvent.submit(continuation.closest('form')!);
+    await waitFor(() => expect(task.controller.continueAssignment).toHaveBeenCalledWith('Keep the original background'));
+    expect(screen.queryByText(COPY.directionRefused)).toBeNull();
+    await act(async () => { task.setView({ ...task.controller.getSnapshot(), taskId: 'task-2', phase: 'planning', canContinue: false, error: 'New task error.' }); });
+    expect(liveStatus().textContent).toContain('New task error.');
+    await act(async () => { resolveContinuation?.(); });
+    expect(liveStatus().textContent).toContain('New task error.');
+    expect(screen.queryByText(COPY.directionRefused)).toBeNull();
+    expect(continuation.value).toBe('');
   });
 
   it('renders recovery notice guidance and routes recovery through the confirmation dialog', async () => {

@@ -65,6 +65,7 @@ const GeneralImageMethods = lazy(() => import('./GeneralImageMethods').then(modu
 const MAX_ASSETS = 7;
 const DEFAULT_MODEL_ALLOWANCE_MICROS = 5_000_000;
 const ACTIVE = new Set<GeneralImageTaskView['phase']>(['planning', 'experimenting', 'reviewing', 'publishing']);
+const CORRECTABLE = new Set<GeneralImageTaskView['phase']>(['ready', 'partial', 'unsupported', 'needs-input']);
 const LOCKED = new Set<GeneralImageTaskView['phase']>(['planning', 'experimenting', 'reviewing', 'needs-input', 'ready', 'partial', 'unsupported', 'held', 'publishing', 'published', 'stopped', 'expired', 'failed']);
 function selectedCandidate(view: GeneralImageTaskView | null): GeneralImageCandidate | null { return view?.selectedCandidateId ? view.candidates.find(candidate => candidate.id === view.selectedCandidateId) ?? null : null; }
 
@@ -462,7 +463,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
     }
     const outcome = controller.steer(text);
     if (outcome === 'refused') {
-      setError(COPY.directionRefused);
+      setError(directionRefusal(controller.getSnapshot()));
     } else {
       setError(null);
       setDirection('');
@@ -473,7 +474,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
     const controller = state.controller;
     if (!controller || state.view?.transitionPending) return;
     if (text && controller.steer(text) === 'refused') {
-      setError(COPY.directionRefused);
+      setError(directionRefusal(controller.getSnapshot()));
       return;
     }
     if (text) setDirection('');
@@ -498,6 +499,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
     if (!controller || !view || !view.canContinue || view.transitionPending
       || !['published', 'stopped', 'expired'].includes(view.phase) || (remainingOnly && text)) return;
     const taskId = view.taskId;
+    setError(null);
     const completion = controller.continueAssignment(remainingOnly ? null : (text || null));
     await completion;
     const nextId = controller.getSnapshot().taskId;
@@ -795,4 +797,10 @@ function semanticUpdate(view: GeneralImageTaskView | null, error: string | null)
     ? COPY.currentRequirements(selected.metRequirementIds.length) : null;
   const details = [view.notice?.text, view.error, view.pendingDirection ? COPY.directionQueuedNotice : null, view.question?.text, selectedOutcome];
   return [status, ...details].filter(Boolean).join(' ');
+}
+
+/** A refused direction names the controller-visible reason; the draft itself stays in the composer. */
+function directionRefusal(view: GeneralImageTaskView): string {
+  if (view.phase === 'expired' || view.deadlineAt !== null && Date.now() >= view.deadlineAt) return COPY.directionExpired;
+  return CORRECTABLE.has(view.phase) && view.modelCalls >= GENERAL_IMAGE_LIMITS.maxModelCalls ? COPY.directionOutOfModelCalls : COPY.directionRefused;
 }
