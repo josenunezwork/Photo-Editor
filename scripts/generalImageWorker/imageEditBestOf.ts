@@ -39,13 +39,142 @@ export const IMAGE_EDIT_BEST_OF_ARM_EMPHASES: readonly string[] = Object.freeze(
   ' Rendering emphasis for this variant: faithful material and texture. Keep the original fine detail, grain, edges, seams and highlights intact while applying the requested change completely and evenly.',
 ]);
 
-export interface ImageEditBestOfConfiguration {
+/** N same-model arms, every one under the `arm` descriptor (the original best-of shape). */
+export interface ImageEditBestOfUniformConfiguration {
   readonly arms: number;
   /** Zero disables ranking; the measurement screen then chooses. */
   readonly rankCeilingMicros: number;
 }
 
+/**
+ * Mixed-model best-of: `count` arms run under each group's own descriptor (its model, revision and hold). The bundle
+ * ceiling is the sum of every arm's hold plus the ranking ceiling. A mixed bundle screens valid arms with the collateral
+ * pre-filter before ranking and presents at most IMAGE_EDIT_BEST_OF_RANK_CAP of them.
+ */
+export interface ImageEditBestOfArmGroup { readonly arm: GeneralImageImageServiceDescriptor; readonly count: number }
+export const IMAGE_EDIT_BEST_OF_MAX_MIX_ARMS = 6;
+/** The ranker compares at most this many renderings (geminiVariantRanker.ts refuses more). */
+export const IMAGE_EDIT_BEST_OF_RANK_CAP = 3;
+export const IMAGE_EDIT_ROUTE_CLASSES = Object.freeze(['full-object', 'edge-defect', 'default'] as const);
+export type ImageEditRouteClass = typeof IMAGE_EDIT_ROUTE_CLASSES[number];
+/**
+ * Job routing (off unless a configuration carries it): each request is classified by routeImageEdit and runs that class's
+ * mix. The bundle ceiling covers the most expensive route, so the controller's single reservation stays the worst case.
+ */
+export interface ImageEditBestOfRouting {
+  readonly routes: Readonly<Record<ImageEditRouteClass, readonly ImageEditBestOfArmGroup[]>>;
+  /** Targets whose summed area is at most this share of the frame count as small. Defaults to IMAGE_EDIT_ROUTE_SMALL_TARGET_FRACTION. */
+  readonly smallTargetFraction?: number;
+}
+export interface ImageEditBestOfMixConfiguration {
+  /** Exactly one of `mix` and `routing`. */
+  readonly mix?: readonly ImageEditBestOfArmGroup[];
+  readonly routing?: ImageEditBestOfRouting;
+  readonly rankCeilingMicros: number;
+}
+export type ImageEditBestOfConfiguration = ImageEditBestOfUniformConfiguration | ImageEditBestOfMixConfiguration;
+export function isImageEditBestOfMix(configuration: ImageEditBestOfConfiguration): configuration is ImageEditBestOfMixConfiguration {
+  return isRecord(configuration) && (configuration.mix !== undefined || configuration.routing !== undefined);
+}
+
+/** Short model label for descriptor revisions: '21' (Nano Banana 2.1), 'lite' (Nano Banana 2 Lite), else a sanitized name. */
+export function imageEditArmModelTag(model: string): string {
+  if (model === 'gemini-nano-banana-2.1') return '21';
+  if (model === 'gemini-3.1-flash-lite-image') return 'lite';
+  return model.replace(/^gemini-/, '').replace(/[^A-Za-z0-9]/g, '').slice(0, 12) || 'model';
+}
+function validMixGroups(base: GeneralImageImageServiceDescriptor, groups: unknown, minimumArms = 2): groups is readonly ImageEditBestOfArmGroup[] {
+  if (!Array.isArray(groups) || groups.length < 1 || groups.length > 4) return false;
+  const models = new Set<string>(), tags = new Set<string>();
+  let total = 0;
+  for (const group of groups) {
+    if (!isRecord(group) || !isRecord(group.arm) || !Number.isSafeInteger(group.count) || (group.count as number) < 1) return false;
+    const arm = group.arm as unknown as GeneralImageImageServiceDescriptor;
+    if (arm.provider !== base.provider || typeof arm.model !== 'string' || !arm.model || typeof arm.executionRevision !== 'string' || !arm.executionRevision || arm.executionRevision.length > 80 || !Number.isSafeInteger(arm.maxCostMicrosPerCall) || arm.maxCostMicrosPerCall <= 0) return false;
+    const tag = imageEditArmModelTag(arm.model);
+    if (models.has(arm.model) || tags.has(tag)) return false;
+    models.add(arm.model); tags.add(tag); total += group.count as number;
+  }
+  return total >= minimumArms && total <= IMAGE_EDIT_BEST_OF_MAX_MIX_ARMS;
+}
+const mixHold = (groups: readonly ImageEditBestOfArmGroup[]) => groups.reduce((sum, group) => sum + group.count * group.arm.maxCostMicrosPerCall, 0);
+const mixLabel = (groups: readonly ImageEditBestOfArmGroup[]) => groups.map(group => `${group.count}x${imageEditArmModelTag(group.arm.model)}`).join('-');
+/** Eight hex digits identifying a routing table: every route's models, revisions, holds and counts, and the small-target share. */
+export function imageEditBestOfRoutingId(routing: ImageEditBestOfRouting): string {
+  const canonical = { routes: IMAGE_EDIT_ROUTE_CLASSES.map(name => [name, routing.routes[name].map(group => [group.arm.provider, group.arm.model, group.arm.executionRevision, group.arm.maxCostMicrosPerCall, group.count])]), small: routing.smallTargetFraction ?? IMAGE_EDIT_ROUTE_SMALL_TARGET_FRACTION };
+  return createHash('sha256').update(JSON.stringify(canonical)).digest('hex').slice(0, 8);
+}
+function mixDescriptor(base: GeneralImageImageServiceDescriptor, configuration: ImageEditBestOfMixConfiguration): GeneralImageImageServiceDescriptor {
+  const { mix, routing, rankCeilingMicros } = configuration;
+  const small = routing?.smallTargetFraction;
+  if (!Number.isSafeInteger(rankCeilingMicros) || rankCeilingMicros < 0 || !Number.isSafeInteger(base.maxCostMicrosPerCall) || base.maxCostMicrosPerCall <= 0 || (mix === undefined) === (routing === undefined)
+    || mix !== undefined && !validMixGroups(base, mix)
+    || routing !== undefined && (!isRecord(routing) || !isRecord(routing.routes) || Object.keys(routing.routes).length !== IMAGE_EDIT_ROUTE_CLASSES.length || !IMAGE_EDIT_ROUTE_CLASSES.every(name => validMixGroups(base, routing.routes[name])) || small !== undefined && !(typeof small === 'number' && small > 0 && small < 1))) throw new Error('Best-of image edit configuration is invalid.');
+  const ranked = rankCeilingMicros > 0 ? '-ranked' : '';
+  const executionRevision = mix ? `${base.executionRevision}-best-of-mix-${mixLabel(mix)}${ranked}-v1` : `${base.executionRevision}-best-of-routed-${imageEditBestOfRoutingId(routing!)}${ranked}-v1`;
+  const maxCostMicrosPerCall = (mix ? mixHold(mix) : Math.max(...IMAGE_EDIT_ROUTE_CLASSES.map(name => mixHold(routing!.routes[name])))) + rankCeilingMicros;
+  if (executionRevision.length > 80 || maxCostMicrosPerCall > 100_000_000) throw new Error('Best-of image edit descriptor exceeds protocol bounds.');
+  return Object.freeze({ provider: base.provider, model: base.model, maxCostMicrosPerCall, executionRevision });
+}
+
+export const IMAGE_EDIT_ROUTE_SMALL_TARGET_FRACTION = 0.08;
+/**
+ * Routing keywords, from the blind A/B (2026-11-04): 2.1 won full-object recolors and contact shadows; Lite won composite
+ * edge, halo and defect fixes with less collateral.
+ */
+export const IMAGE_EDIT_ROUTE_KEYWORDS: Readonly<Record<'full-object' | 'edge-defect', RegExp>> = Object.freeze({
+  'full-object': /\b(?:recolou?r\w*|colou?r[- ]change\w*|change\s+(?:the\s+|its\s+)?colou?r\w*|re-?paint\w*|paint\w*|fabric\w*|shadow\w*|ground\w*|contact|re-?light\w*)/g,
+  'edge-defect': /\b(?:edges?|halos?|haloes|haloing|fring\w*|mattes?|matting|rims?|stair\w*|smear\w*|blobs?|remov\w*|defects?|artifacts?|artefacts?)\b/g,
+});
+function keywordCounts(text: string): { full: number; edge: number } {
+  const lower = text.toLowerCase();
+  return { full: lower.match(IMAGE_EDIT_ROUTE_KEYWORDS['full-object'])?.length ?? 0, edge: lower.match(IMAGE_EDIT_ROUTE_KEYWORDS['edge-defect'])?.length ?? 0 };
+}
+/**
+ * Pure job classifier. The first sentence of the prompt (the instruction itself) decides when its keywords favour one
+ * class; otherwise the whole prompt does; a remaining tie goes to 'edge-defect' when the targets are small (a scoped
+ * repair) and to 'default' otherwise.
+ */
+export function classifyImageEditRoute(request: Pick<GeneralImageServiceRequest, 'prompt' | 'source' | 'mask'>, smallTargetFraction: number = IMAGE_EDIT_ROUTE_SMALL_TARGET_FRACTION): ImageEditRouteClass {
+  const prompt = typeof request.prompt === 'string' ? request.prompt : '';
+  const primary = keywordCounts(prompt.split(/(?<=[.!?])\s+/, 1)[0]!.slice(0, 400)), whole = keywordCounts(prompt);
+  const decided = (counts: { full: number; edge: number }) => counts.full > counts.edge ? 'full-object' as const : counts.edge > counts.full ? 'edge-defect' as const : null;
+  const verdict = decided(primary) ?? decided(whole);
+  if (verdict) return verdict;
+  const { width, height } = request.source, { rects } = imageEditBestOfTargets(request);
+  const area = rects.reduce((sum, rect) => sum + rect.width * rect.height, 0);
+  return area <= smallTargetFraction * width * height ? 'edge-defect' : 'default';
+}
+/** The mix a routed configuration runs for this request. */
+export function routeImageEdit(request: Pick<GeneralImageServiceRequest, 'prompt' | 'source' | 'mask'>, routing: ImageEditBestOfRouting): { readonly route: ImageEditRouteClass; readonly mix: readonly ImageEditBestOfArmGroup[] } {
+  const route = classifyImageEditRoute(request, routing.smallTargetFraction);
+  return { route, mix: routing.routes[route] };
+}
+export interface ImageEditBestOfReassignment { readonly from: string; readonly to: string | null; readonly removedArms: number; readonly addedArms: number }
+/**
+ * Drops groups whose model is unavailable (for example a model that hit its daily request limit) and gives their arms to
+ * the first remaining group, as many as fit in `armBudgetMicros` and never more than were removed. An empty mix means no
+ * model is left.
+ */
+export function imageEditBestOfEffectiveMix(groups: readonly ImageEditBestOfArmGroup[], unavailable: ReadonlySet<string> | readonly string[], armBudgetMicros: number): { readonly mix: readonly ImageEditBestOfArmGroup[]; readonly reassigned: readonly ImageEditBestOfReassignment[] } {
+  const blocked = new Set(unavailable);
+  if (!groups.some(group => blocked.has(group.arm.model))) return { mix: groups, reassigned: [] };
+  const kept = groups.filter(group => !blocked.has(group.arm.model)).map(group => ({ ...group }));
+  const reassigned: ImageEditBestOfReassignment[] = [];
+  for (const group of groups) {
+    if (!blocked.has(group.arm.model)) continue;
+    const target = kept[0];
+    if (!target) { reassigned.push({ from: group.arm.model, to: null, removedArms: group.count, addedArms: 0 }); continue; }
+    const room = Math.floor((armBudgetMicros - mixHold(kept)) / target.arm.maxCostMicrosPerCall);
+    const added = Math.max(0, Math.min(group.count, room, IMAGE_EDIT_BEST_OF_MAX_MIX_ARMS - kept.reduce((sum, entry) => sum + entry.count, 0)));
+    target.count += added;
+    reassigned.push({ from: group.arm.model, to: target.arm.model, removedArms: group.count, addedArms: added });
+  }
+  return { mix: kept.map(group => Object.freeze(group)), reassigned };
+}
+
 export function imageEditBestOfDescriptor(arm: GeneralImageImageServiceDescriptor, configuration: ImageEditBestOfConfiguration): GeneralImageImageServiceDescriptor {
+  if (isImageEditBestOfMix(configuration)) return mixDescriptor(arm, configuration);
   const { arms, rankCeilingMicros } = configuration;
   if (!Number.isSafeInteger(arms) || arms < 2 || arms > IMAGE_EDIT_BEST_OF_MAX_ARMS || !Number.isSafeInteger(rankCeilingMicros) || rankCeilingMicros < 0 || !Number.isSafeInteger(arm.maxCostMicrosPerCall) || arm.maxCostMicrosPerCall <= 0) throw new Error('Best-of image edit configuration is invalid.');
   const executionRevision = `${arm.executionRevision}-best-of-${arms}${rankCeilingMicros > 0 ? '-ranked' : ''}-v1`;
@@ -62,6 +191,16 @@ export function imageEditBestOfPrompts(prompt: string, arms: number, maxCharacte
     if (next.length <= maxCharacters) prompts.push(next);
   }
   return prompts;
+}
+
+/** Per-arm prompts for a mix: within each group the k-th arm takes emphasis k mod 3 (the bare prompt when it would not fit). */
+export function imageEditBestOfMixPrompts(prompt: string, groups: readonly ImageEditBestOfArmGroup[], maxCharacters: number = GENERAL_IMAGE_LIMITS.maxGoalCharacters): { readonly arm: GeneralImageImageServiceDescriptor; readonly prompt: string }[] {
+  const plan: { arm: GeneralImageImageServiceDescriptor; prompt: string }[] = [];
+  for (const group of groups) for (let index = 0; index < group.count; index++) {
+    const next = prompt + IMAGE_EDIT_BEST_OF_ARM_EMPHASES[index % IMAGE_EDIT_BEST_OF_ARM_EMPHASES.length];
+    plan.push({ arm: group.arm, prompt: next.length <= maxCharacters ? next : prompt });
+  }
+  return plan;
 }
 
 export interface ImageEditTargetRect { readonly x: number; readonly y: number; readonly width: number; readonly height: number }
@@ -141,6 +280,52 @@ export function imageEditArmStatus(measurement: ImageEditArmMeasurement, request
   return 'valid';
 }
 
+/**
+ * Built-in collateral pre-filter for mixed bundles: the largest-channel RGB delta is box-blurred (3x3) and thresholded,
+ * then counted over support pixels (mask alpha > 0, or the frame) farther than `reach` from every target. An arm fails
+ * when more than `maxFraction` of that area changed. With no area outside the targets every arm passes with score 0.
+ */
+export const IMAGE_EDIT_BEST_OF_COLLATERAL = Object.freeze({ threshold: 6, reach: 6, maxFraction: 0.02 });
+export interface ImageEditBestOfCollateralInput {
+  readonly source: GeneralImagePixels;
+  readonly mask: GeneralImagePixels | null;
+  readonly candidate: GeneralImagePixels;
+  readonly targets: readonly ImageEditTargetRect[];
+  /** True when the targets are the request's own rectangles. */
+  readonly requestedTargets: boolean;
+}
+export interface ImageEditBestOfCollateralScore { readonly score: number; readonly pass: boolean }
+/** Optional replacement scorer (for example the host collateral gate); a null return or a throw falls back to the built-in. */
+export type ImageEditBestOfCollateralFilter = (input: ImageEditBestOfCollateralInput) => ImageEditBestOfCollateralScore | null;
+export function imageEditArmCollateral(input: ImageEditBestOfCollateralInput, limits: typeof IMAGE_EDIT_BEST_OF_COLLATERAL = IMAGE_EDIT_BEST_OF_COLLATERAL): (ImageEditBestOfCollateralScore & { readonly outsidePixels: number; readonly changedOutside: number }) | null {
+  const { source, mask, candidate, targets } = input, { width, height } = source, pixels = width * height;
+  if (candidate.width !== width || candidate.height !== height || mask && (mask.width !== width || mask.height !== height)) return null;
+  const before = Buffer.from(source.rgbaBase64, 'base64'), after = Buffer.from(candidate.rgbaBase64, 'base64'), support = mask ? Buffer.from(mask.rgbaBase64, 'base64') : null;
+  if (before.length !== pixels * 4 || after.length !== pixels * 4 || support && support.length !== pixels * 4) return null;
+  const near = new Uint8Array(pixels);
+  for (const rect of targets) {
+    const left = Math.max(0, rect.x - limits.reach), top = Math.max(0, rect.y - limits.reach), right = Math.min(width, rect.x + rect.width + limits.reach), bottom = Math.min(height, rect.y + rect.height + limits.reach);
+    for (let y = top; y < bottom; y++) near.fill(1, y * width + left, y * width + Math.max(left, right));
+  }
+  const delta = new Uint8Array(pixels);
+  for (let pixel = 0, offset = 0; pixel < pixels; pixel++, offset += 4) delta[pixel] = Math.max(Math.abs(after[offset]! - before[offset]!), Math.abs(after[offset + 1]! - before[offset + 1]!), Math.abs(after[offset + 2]! - before[offset + 2]!));
+  let outsidePixels = 0, changedOutside = 0;
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    const pixel = y * width + x;
+    if (near[pixel] || support && support[pixel * 4 + 3] === 0) continue;
+    outsidePixels++;
+    let sum = 0, count = 0;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+      const nx = x + dx, ny = y + dy;
+      if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
+      sum += delta[ny * width + nx]!; count++;
+    }
+    if (sum / count > limits.threshold) changedOutside++;
+  }
+  const score = outsidePixels ? changedOutside / outsidePixels : 0;
+  return { score, pass: score <= limits.maxFraction, outsidePixels, changedOutside };
+}
+
 export interface ImageEditBestOfRankInput {
   readonly prompt: string;
   readonly source: GeneralImagePixels;
@@ -166,6 +351,8 @@ export interface ImageEditBestOfArmReport {
   readonly chargedMicros: number;
   readonly measurement: ImageEditArmMeasurement | null;
   readonly failure?: Readonly<{ kind: string; dispatch: string }>;
+  /** Mixed bundles only: the arm's model. */
+  readonly model?: string;
 }
 /**
  * `chosenArm` is -1 with selection 'none' when no arm returned a usable rendering, and with 'none-acceptable' when
@@ -182,6 +369,13 @@ export interface ImageEditBestOfReport {
   readonly rankingFailure: string | null;
   readonly presentedOrder?: readonly number[];
   readonly chargedMicros: number;
+  /** Mixed bundles only: the mix that ran, its route when routed, any model reassignment and the collateral screen. */
+  readonly mix?: readonly Readonly<{ model: string; count: number }>[];
+  readonly route?: ImageEditRouteClass;
+  readonly reassigned?: readonly ImageEditBestOfReassignment[];
+  readonly collateral?: readonly Readonly<{ arm: number; score: number; pass: boolean }>[];
+  /** Set when every valid arm failed the collateral screen: the least-collateral arm was kept anyway. */
+  readonly collateralFallbackArm?: number;
 }
 
 export interface ImageEditBestOfOptions {
@@ -202,6 +396,10 @@ export interface ImageEditBestOfOptions {
    * arm's eventual report (its own status and charge) once its request finishes; the caller must wait for it before closing.
    */
   readonly onDetach?: (arm: number, settled: Promise<ImageEditBestOfArmReport>) => void;
+  /** Mixed bundles only: models whose arms are reassigned to the remaining model (imageEditBestOfEffectiveMix). */
+  readonly unavailableModels?: ReadonlySet<string> | readonly string[];
+  /** Mixed bundles only: replaces the built-in collateral scorer (imageEditArmCollateral). */
+  readonly collateralFilter?: ImageEditBestOfCollateralFilter;
 }
 
 function failureCharge(error: unknown, ceiling: number): number {
@@ -238,21 +436,32 @@ export async function runImageEditBestOf(options: ImageEditBestOfOptions): Promi
   if (JSON.stringify(expected) !== JSON.stringify(bundle) || request.maxCostMicros !== bundle.maxCostMicrosPerCall || request.imageService && JSON.stringify(request.imageService) !== JSON.stringify(bundle)
     || ranker && (!Number.isSafeInteger(ranker.ceilingMicros) || ranker.ceilingMicros <= 0 || ranker.ceilingMicros > configuration.rankCeilingMicros)) throw new ImageServiceFailure('input', 'notSent', 'Best-of image edit request is not admitted.');
   if (signal.aborted) throw new DOMException('The operation was aborted.', 'AbortError');
-  const prompts = imageEditBestOfPrompts(request.prompt, configuration.arms);
-  const armRequests = prompts.map(prompt => ({ ...request, prompt, maxCostMicros: arm.maxCostMicrosPerCall, ...(request.imageService ? { imageService: arm } : {}) }));
+  const mixed = isImageEditBestOfMix(configuration) ? configuration : null;
+  let plan: { arm: GeneralImageImageServiceDescriptor; prompt: string }[];
+  let mixInfo: Pick<ImageEditBestOfReport, 'mix' | 'route' | 'reassigned'> = {};
+  if (mixed) {
+    const routed = mixed.routing ? routeImageEdit(request, mixed.routing) : null;
+    const { mix: effective, reassigned } = imageEditBestOfEffectiveMix(routed ? routed.mix : mixed.mix!, options.unavailableModels ?? [], expected.maxCostMicrosPerCall - configuration.rankCeilingMicros);
+    if (!effective.length) throw new ImageServiceFailure('model-unavailable', 'notSent', 'Every best-of image model is unavailable.');
+    plan = imageEditBestOfMixPrompts(request.prompt, effective);
+    mixInfo = { mix: effective.map(group => ({ model: group.arm.model, count: group.count })), ...(routed ? { route: routed.route } : {}), ...(reassigned.length ? { reassigned } : {}) };
+  } else plan = imageEditBestOfPrompts(request.prompt, (configuration as ImageEditBestOfUniformConfiguration).arms).map(prompt => ({ arm, prompt }));
+  const holds = plan.map(entry => entry.arm.maxCostMicrosPerCall);
+  const armRequests = plan.map(({ arm: armDescriptor, prompt }) => ({ ...request, prompt, maxCostMicros: armDescriptor.maxCostMicrosPerCall, ...(request.imageService ? { imageService: armDescriptor } : {}) }));
   const mask: GeneralImageAsset | null = request.mask;
   const targets = imageEditBestOfTargets(request);
+  const modelOf = (index: number) => mixed ? { model: plan[index]!.arm.model } : {};
   const assess = (index: number, outcome: ArmOutcome, cutOff = false): ArmAssessment => {
     if (outcome.status === 'rejected') {
-      const cost = failureCharge(outcome.reason, arm.maxCostMicrosPerCall);
+      const cost = failureCharge(outcome.reason, holds[index]!);
       const failure = cutOff ? { kind: 'straggler-cutoff', dispatch: 'unknown' } : { kind: isRecord(outcome.reason) ? String(outcome.reason.kind ?? 'unknown') : 'unknown', dispatch: isRecord(outcome.reason) ? String(outcome.reason.dispatch ?? 'unknown') : 'unknown' };
-      return { report: { arm: index, status: 'failed', chargedMicros: cost, measurement: null, failure }, result: null, returned: null, reason: outcome.reason };
+      return { report: { arm: index, status: 'failed', chargedMicros: cost, measurement: null, failure, ...modelOf(index) }, result: null, returned: null, reason: outcome.reason };
     }
     const result = outcome.value;
-    const cost = Number.isSafeInteger(result.chargedMicros) && result.chargedMicros >= 0 ? result.chargedMicros : arm.maxCostMicrosPerCall;
-    const measurement = cost <= arm.maxCostMicrosPerCall ? measureImageEditArm(request.source, mask, result.pixels, targets.rects) : null;
-    if (!measurement) return { report: { arm: index, status: 'invalid', chargedMicros: cost, measurement: null }, result: null, returned: result, reason: null };
-    return { report: { arm: index, status: imageEditArmStatus(measurement, targets.requested), chargedMicros: cost, measurement }, result, returned: result, reason: null };
+    const cost = Number.isSafeInteger(result.chargedMicros) && result.chargedMicros >= 0 ? result.chargedMicros : holds[index]!;
+    const measurement = cost <= holds[index]! ? measureImageEditArm(request.source, mask, result.pixels, targets.rects) : null;
+    if (!measurement) return { report: { arm: index, status: 'invalid', chargedMicros: cost, measurement: null, ...modelOf(index) }, result: null, returned: result, reason: null };
+    return { report: { arm: index, status: imageEditArmStatus(measurement, targets.requested), chargedMicros: cost, measurement, ...modelOf(index) }, result, returned: result, reason: null };
   };
   // Straggler cutoff: once two arms are valid, the rest race a deadline recomputed from the slowest valid return. At the
   // deadline each is aborted with the straggler reason and reported failed ('abort'), or left running and reported detached
@@ -282,7 +491,7 @@ export async function runImageEditBestOf(options: ImageEditBestOfOptions): Promi
   assessed.forEach((entry, index) => {
     if (entry) return;
     if (detach) {
-      assessed[index] = { report: { arm: index, status: 'detached', chargedMicros: arm.maxCostMicrosPerCall, measurement: null }, result: null, returned: null, reason: null };
+      assessed[index] = { report: { arm: index, status: 'detached', chargedMicros: holds[index]!, measurement: null, ...modelOf(index) }, result: null, returned: null, reason: null };
       const settled = outcomes[index]!.then(outcome => assess(index, outcome).report, () => assessed[index]!.report);
       try { options.onDetach?.(index, settled); } catch { /* A throwing observer must not strand the bundle. */ }
       return;
@@ -304,10 +513,28 @@ export async function runImageEditBestOf(options: ImageEditBestOfOptions): Promi
     if (report.status === 'valid') valid.push({ arm: report.arm, result });
   }
   if (returned === 0) {
-    options.onReport?.({ arms: reports, chosenArm: -1, selection: 'none', ranking: null, rankingFailure: null, chargedMicros: charged });
+    options.onReport?.({ arms: reports, chosenArm: -1, selection: 'none', ranking: null, rankingFailure: null, chargedMicros: charged, ...mixInfo });
     const failures = (assessed as ArmAssessment[]).flatMap(entry => entry.report.status === 'failed' ? [entry.reason] : []);
     if (failures.length === 0) throw new ImageServiceFailure('invalid', 'sent', 'No best-of image arm returned a usable result.');
     throw failures.reduce((worst, next) => severity(next) > severity(worst) ? next : worst);
+  }
+  const validCount = valid.length;
+  // Mixed bundles: drop valid arms that fail the collateral screen, keep the least-collateral one if all fail, and present
+  // at most IMAGE_EDIT_BEST_OF_RANK_CAP, least collateral first (which is also the measurement fallback's pick).
+  let collateralInfo: Pick<ImageEditBestOfReport, 'collateral' | 'collateralFallbackArm'> = {};
+  if (mixed && valid.length) {
+    const scored = valid.map(entry => {
+      const input: ImageEditBestOfCollateralInput = { source: request.source, mask, candidate: entry.result.pixels, targets: targets.rects, requestedTargets: targets.requested };
+      let outcome: ImageEditBestOfCollateralScore | null = null;
+      if (options.collateralFilter) try { const value = options.collateralFilter(input); if (value && typeof value.pass === 'boolean' && typeof value.score === 'number' && !Number.isNaN(value.score)) outcome = { score: value.score, pass: value.pass }; } catch { /* Fall back to the built-in scorer. */ }
+      const fallback = outcome ?? imageEditArmCollateral(input);
+      return { ...entry, score: fallback ? fallback.score : Number.POSITIVE_INFINITY, pass: fallback ? fallback.pass : false };
+    });
+    const byCollateral = (a: { score: number; arm: number }, b: { score: number; arm: number }) => a.score - b.score || a.arm - b.arm;
+    let survivors = scored.filter(entry => entry.pass).sort(byCollateral);
+    if (!survivors.length) { survivors = [[...scored].sort(byCollateral)[0]!]; collateralInfo = { collateralFallbackArm: survivors[0]!.arm }; }
+    collateralInfo = { collateral: scored.map(entry => ({ arm: entry.arm, score: entry.score, pass: entry.pass })), ...collateralInfo };
+    valid.splice(0, valid.length, ...survivors.slice(0, IMAGE_EDIT_BEST_OF_RANK_CAP).map(entry => ({ arm: entry.arm, result: entry.result })));
   }
   let chosen: { arm: number; result: GeneralImageServiceResult } | null = valid[0] ?? null;
   let selection: ImageEditBestOfReport['selection'] = valid.length === 1 ? 'only-valid-arm' : valid.length === 0 ? 'none-acceptable' : 'measurement-fallback';
@@ -337,9 +564,9 @@ export async function runImageEditBestOf(options: ImageEditBestOfOptions): Promi
     }
   }
   if (signal.aborted) throw new DOMException('The operation was aborted.', 'AbortError');
-  const report: ImageEditBestOfReport = { arms: reports, chosenArm: chosen ? chosen.arm : -1, selection, ranking, rankingFailure, ...(rankingFailure && presentedOrder ? { presentedOrder } : {}), chargedMicros: charged };
+  const report: ImageEditBestOfReport = { arms: reports, chosenArm: chosen ? chosen.arm : -1, selection, ranking, rankingFailure, ...(rankingFailure && presentedOrder ? { presentedOrder } : {}), chargedMicros: charged, ...mixInfo, ...collateralInfo };
   options.onReport?.(report);
-  const extra: Record<string, number> = { bestOfArms: reports.length, bestOfValidArms: valid.length, bestOfChosenArm: chosen ? chosen.arm + 1 : 0, bestOfVisionRanked: ranking ? 1 : 0 };
+  const extra: Record<string, number> = { bestOfArms: reports.length, bestOfValidArms: validCount, bestOfChosenArm: chosen ? chosen.arm + 1 : 0, bestOfVisionRanked: ranking ? 1 : 0, ...(mixed ? { bestOfCollateralSurvivors: valid.length } : {}) };
   const costStatus = upperBound ? 'upper-bound' as const : 'reported' as const;
   // No acceptable rendering: the input pixels come back exactly, as a normal charged result, never as a failure.
   if (!chosen) return { pixels: { width: request.source.width, height: request.source.height, rgbaBase64: request.source.rgbaBase64 }, measurements: extra, chargedMicros: charged, costStatus,

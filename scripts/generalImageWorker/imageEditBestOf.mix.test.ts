@@ -1,0 +1,196 @@
+import { Buffer } from 'node:buffer';
+import { describe, expect, it, vi } from 'vitest';
+import { GENERAL_IMAGE_PROTOCOL, type GeneralImageImageServiceDescriptor, type GeneralImagePixels, type GeneralImageServiceRequest, type GeneralImageServiceResult } from '@/lib/automation/generalImage/types';
+import { ImageServiceFailure } from './imageServiceFailure';
+import { IMAGE_EDIT_BEST_OF_ARM_EMPHASES, classifyImageEditRoute, imageEditArmCollateral, imageEditBestOfDescriptor, imageEditBestOfEffectiveMix, imageEditBestOfMixPrompts, imageEditBestOfRoutingId, routeImageEdit, runImageEditBestOf, type ImageEditBestOfArmGroup, type ImageEditBestOfRanker, type ImageEditBestOfReport, type ImageEditBestOfRouting } from './imageEditBestOf';
+
+const FULL: GeneralImageImageServiceDescriptor = { provider: 'gemini', model: 'gemini-nano-banana-2.1', maxCostMicrosPerCall: 1_500_000, executionRevision: 'gemini-image-jpeg-full-frame-v4' };
+const LITE: GeneralImageImageServiceDescriptor = { provider: 'gemini', model: 'gemini-3.1-flash-lite-image', maxCostMicrosPerCall: 300_000, executionRevision: 'gemini-image-jpeg-full-frame-v4-lite-v1' };
+const LITE_HEAVY: ImageEditBestOfArmGroup[] = [{ arm: FULL, count: 1 }, { arm: LITE, count: 4 }];
+const FULL_HEAVY: ImageEditBestOfArmGroup[] = [{ arm: FULL, count: 2 }, { arm: LITE, count: 1 }];
+const ROUTING: ImageEditBestOfRouting = { routes: { 'full-object': FULL_HEAVY, 'edge-defect': LITE_HEAVY, default: [{ arm: FULL, count: 3 }] } };
+const W = 32, H = 32;
+const TARGET = { x: 4, y: 4, width: 8, height: 8 };
+function image(paint: (x: number, y: number) => number): GeneralImagePixels {
+  const bytes = Buffer.alloc(W * H * 4);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const v = paint(x, y), o = (y * W + x) * 4; bytes[o] = bytes[o + 1] = bytes[o + 2] = v; bytes[o + 3] = 255; }
+  return { width: W, height: H, rgbaBase64: bytes.toString('base64') };
+}
+const inside = (x: number, y: number) => x >= TARGET.x && x < TARGET.x + TARGET.width && y >= TARGET.y && y < TARGET.y + TARGET.height;
+/** A valid edit inside the target, optionally with a repainted block well outside it (collateral, not drift). */
+const edited = (tone: number, collateral = 0) => image((x, y) => inside(x, y) ? tone : collateral && x >= 32 - collateral && y >= 32 - collateral ? 200 : 100);
+const source = { id: 'source', name: 'source', role: 'source' as const, ...image(() => 100) };
+const signal = new AbortController().signal;
+const result = (pixels: GeneralImagePixels, charged: number): GeneralImageServiceResult => ({ pixels, summary: 'External image-edit candidate received.', measurements: {}, chargedMicros: charged, costStatus: 'reported' });
+function requestFor(bundle: GeneralImageImageServiceDescriptor, prompt: string, targetRects?: object[]): GeneralImageServiceRequest {
+  return { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-1', intentEpoch: 0, prompt, source, mask: null, maxCostMicros: bundle.maxCostMicrosPerCall, imageService: bundle, ...(targetRects ? { targetRects } : {}) } as GeneralImageServiceRequest;
+}
+const ranker = (): ImageEditBestOfRanker & { rank: ReturnType<typeof vi.fn> } => ({ ceilingMicros: 20_000, rank: vi.fn(async input => ({ order: input.candidates.map((_: unknown, index: number) => index), chargedMicros: 5_000, costStatus: 'reported' as const })) });
+
+describe('mixed best-of descriptors', () => {
+  it('encodes the mix and sums each arm model hold plus ranking', () => {
+    expect(imageEditBestOfDescriptor(FULL, { mix: LITE_HEAVY, rankCeilingMicros: 20_000 })).toEqual({ provider: 'gemini', model: FULL.model, maxCostMicrosPerCall: 1_500_000 + 4 * 300_000 + 20_000, executionRevision: 'gemini-image-jpeg-full-frame-v4-best-of-mix-1x21-4xlite-ranked-v1' });
+    expect(imageEditBestOfDescriptor(FULL, { mix: FULL_HEAVY, rankCeilingMicros: 0 })).toEqual({ provider: 'gemini', model: FULL.model, maxCostMicrosPerCall: 3_300_000, executionRevision: 'gemini-image-jpeg-full-frame-v4-best-of-mix-2x21-1xlite-v1' });
+  });
+  it('leaves the uniform descriptor byte-identical', () => {
+    expect(JSON.stringify(imageEditBestOfDescriptor(FULL, { arms: 3, rankCeilingMicros: 20_000 }))).toBe('{"provider":"gemini","model":"gemini-nano-banana-2.1","maxCostMicrosPerCall":4520000,"executionRevision":"gemini-image-jpeg-full-frame-v4-best-of-3-ranked-v1"}');
+  });
+  it('refuses invalid mixes', () => {
+    for (const mix of [[{ arm: FULL, count: 1 }], [{ arm: FULL, count: 1 }, { arm: FULL, count: 1 }], [{ arm: FULL, count: 2 }, { arm: LITE, count: 5 }], [{ arm: { ...LITE, provider: 'openai' }, count: 2 }], [{ arm: LITE, count: 0 }, { arm: FULL, count: 2 }], []]) expect(() => imageEditBestOfDescriptor(FULL, { mix, rankCeilingMicros: 0 })).toThrow();
+    expect(() => imageEditBestOfDescriptor(FULL, { mix: LITE_HEAVY, routing: ROUTING, rankCeilingMicros: 0 })).toThrow();
+    expect(() => imageEditBestOfDescriptor(FULL, { routing: { routes: { 'full-object': FULL_HEAVY, 'edge-defect': LITE_HEAVY } } as unknown as ImageEditBestOfRouting, rankCeilingMicros: 0 })).toThrow();
+  });
+  it('bounds a routed bundle by its most expensive route and pins the table', () => {
+    const routed = imageEditBestOfDescriptor(FULL, { routing: ROUTING, rankCeilingMicros: 20_000 });
+    expect(routed.maxCostMicrosPerCall).toBe(3 * 1_500_000 + 20_000);
+    expect(routed.executionRevision).toBe(`gemini-image-jpeg-full-frame-v4-best-of-routed-${imageEditBestOfRoutingId(ROUTING)}-ranked-v1`);
+    expect(imageEditBestOfRoutingId(ROUTING)).toMatch(/^[a-f0-9]{8}$/);
+    expect(imageEditBestOfRoutingId({ ...ROUTING, routes: { ...ROUTING.routes, 'edge-defect': [{ arm: FULL, count: 1 }, { arm: LITE, count: 3 }] } })).not.toBe(imageEditBestOfRoutingId(ROUTING));
+    expect(imageEditBestOfRoutingId({ ...ROUTING, smallTargetFraction: 0.1 })).not.toBe(imageEditBestOfRoutingId(ROUTING));
+  });
+  it('differentiates prompts within each model group', () => {
+    const plan = imageEditBestOfMixPrompts('Fix the halo.', LITE_HEAVY);
+    expect(plan.map(entry => entry.arm.model)).toEqual([FULL.model, LITE.model, LITE.model, LITE.model, LITE.model]);
+    expect(plan.map(entry => entry.prompt)).toEqual(['Fix the halo.', 'Fix the halo.', 'Fix the halo.' + IMAGE_EDIT_BEST_OF_ARM_EMPHASES[1], 'Fix the halo.' + IMAGE_EDIT_BEST_OF_ARM_EMPHASES[2], 'Fix the halo.']);
+  });
+});
+
+describe('job routing classifier', () => {
+  const request = (prompt: string, targetRects?: object[]) => ({ prompt, source, mask: null, ...(targetRects ? { targetRects } : {}) }) as unknown as GeneralImageServiceRequest;
+  it.each([
+    ['Recolor all painted body panels of this pickup truck a convincing deep blue. Leave no pale fringes at panel edges or around trim.', 'full-object'],
+    ['Change the color of the sofa fabric to a dark blue weave.', 'full-object'],
+    ['Add a soft contact shadow where the boot meets the ground.', 'full-object'],
+    ['Relight the product to match the warm window light.', 'full-object'],
+    ['Remove the pale halo around the clerk.', 'edge-defect'],
+    ['Fix the stair-stepped matte edge and the smear along the rim of the box.', 'edge-defect'],
+    ['Clean up the blob artifact near the hem.', 'edge-defect'],
+    ['Make the product look natural in the scene.', 'default'],
+  ] as const)('%s -> %s', (prompt, expected) => expect(classifyImageEditRoute(request(prompt))).toBe(expected));
+  it('lets the instruction sentence outvote preservation boilerplate', () => {
+    expect(classifyImageEditRoute(request('Recolor the sofa dark blue. Keep the edges, rims and the matte trim free of halos and fringes.'))).toBe('full-object');
+    expect(classifyImageEditRoute(request('Make it consistent. Remove the halo and the fringe at the edge; keep the shadow.'))).toBe('edge-defect');
+  });
+  it('uses small targets only to break a keyword tie', () => {
+    expect(classifyImageEditRoute(request('Make the product look natural in the scene.', [{ x: 0, y: 0, width: 4, height: 4 }]))).toBe('edge-defect');
+    expect(classifyImageEditRoute(request('Make the product look natural in the scene.', [{ x: 0, y: 0, width: 16, height: 16 }]))).toBe('default');
+    expect(classifyImageEditRoute(request('Recolor the mug red.', [{ x: 0, y: 0, width: 4, height: 4 }]))).toBe('full-object');
+  });
+  it('returns the configured mix for the class', () => {
+    expect(routeImageEdit(request('Remove the halo.'), ROUTING)).toEqual({ route: 'edge-defect', mix: LITE_HEAVY });
+    expect(routeImageEdit(request('Repaint the truck.'), ROUTING)).toEqual({ route: 'full-object', mix: FULL_HEAVY });
+  });
+});
+
+describe('model reassignment', () => {
+  it('moves an unavailable model\'s arms to the other model within the arm budget', () => {
+    expect(imageEditBestOfEffectiveMix(LITE_HEAVY, ['gemini-3.1-flash-lite-image'], 4_500_000)).toEqual({ mix: [{ arm: FULL, count: 3 }], reassigned: [{ from: LITE.model, to: FULL.model, removedArms: 4, addedArms: 2 }] });
+    expect(imageEditBestOfEffectiveMix(FULL_HEAVY, new Set(['gemini-nano-banana-2.1']), 4_500_000)).toEqual({ mix: [{ arm: LITE, count: 3 }], reassigned: [{ from: FULL.model, to: LITE.model, removedArms: 2, addedArms: 2 }] });
+    expect(imageEditBestOfEffectiveMix(LITE_HEAVY, [], 2_700_000).mix).toBe(LITE_HEAVY);
+    expect(imageEditBestOfEffectiveMix(LITE_HEAVY, [FULL.model, LITE.model], 2_700_000).mix).toEqual([]);
+  });
+});
+
+describe('collateral pre-filter', () => {
+  it('scores blurred change outside the targets', () => {
+    const clean = imageEditArmCollateral({ source, mask: null, candidate: edited(160), targets: [TARGET], requestedTargets: true })!;
+    const dirty = imageEditArmCollateral({ source, mask: null, candidate: edited(160, 10), targets: [TARGET], requestedTargets: true })!;
+    expect(clean).toMatchObject({ score: 0, pass: true, outsidePixels: W * H - 18 * 18 });
+    expect(dirty.pass).toBe(false);
+    expect(dirty.changedOutside).toBeGreaterThanOrEqual(81);
+    expect(imageEditArmCollateral({ source, mask: null, candidate: edited(160, 10), targets: [{ x: 0, y: 0, width: W, height: H }], requestedTargets: false })).toMatchObject({ score: 0, pass: true, outsidePixels: 0 });
+  });
+});
+
+describe('mixed best-of run', () => {
+  const bundle = imageEditBestOfDescriptor(FULL, { mix: LITE_HEAVY, rankCeilingMicros: 20_000 });
+  const configuration = { mix: LITE_HEAVY, rankCeilingMicros: 20_000 };
+  it('sends each arm under its own model descriptor and hold', async () => {
+    const calls: GeneralImageServiceRequest[] = [];
+    let report: ImageEditBestOfReport | null = null;
+    const tones = [130, 140, 150, 160, 170];
+    await runImageEditBestOf({ request: requestFor(bundle, 'Remove the halo.', [TARGET]), bundle, arm: FULL, configuration, signal, ranker: ranker(), onReport: value => { report = value; },
+      armImageEdit: async (armRequest, _signal, index) => { calls.push(armRequest); return result(edited(tones[index]!), armRequest.maxCostMicros - 1); } });
+    expect(calls.map(call => [call.imageService?.model, call.maxCostMicros, call.imageService?.maxCostMicrosPerCall])).toEqual([[FULL.model, 1_500_000, 1_500_000], ...Array(4).fill([LITE.model, 300_000, 300_000])]);
+    expect(report!.mix).toEqual([{ model: FULL.model, count: 1 }, { model: LITE.model, count: 4 }]);
+    expect(report!.arms.map(entry => entry.model)).toEqual([FULL.model, LITE.model, LITE.model, LITE.model, LITE.model]);
+  });
+  it('charges a failed arm its own model hold', async () => {
+    let report: ImageEditBestOfReport | null = null;
+    await runImageEditBestOf({ request: requestFor(bundle, 'Remove the halo.', [TARGET]), bundle, arm: FULL, configuration, signal, ranker: null, onReport: value => { report = value; },
+      armImageEdit: async (armRequest, _signal, index) => { if (index === 0 || index === 1) throw new ImageServiceFailure('unknown', 'sent'); return result(edited(150 + index), armRequest.maxCostMicros); } });
+    expect(report!.arms.slice(0, 2).map(entry => [entry.status, entry.chargedMicros])).toEqual([['failed', 1_500_000], ['failed', 300_000]]);
+  });
+  it('drops collateral arms and ranks at most three survivors, least collateral first', async () => {
+    const rank = ranker();
+    let report: ImageEditBestOfReport | null = null;
+    const outputs = [edited(130, 10), edited(140), edited(150, 12), edited(160), edited(170)];
+    const out = await runImageEditBestOf({ request: requestFor(bundle, 'Remove the halo.', [TARGET]), bundle, arm: FULL, configuration, signal, ranker: rank, onReport: value => { report = value; },
+      armImageEdit: async (armRequest, _signal, index) => result(outputs[index]!, armRequest.maxCostMicros) });
+    expect(report!.collateral!.map(entry => [entry.arm, entry.pass])).toEqual([[0, false], [1, true], [2, false], [3, true], [4, true]]);
+    expect(rank.rank).toHaveBeenCalledTimes(1);
+    expect(rank.rank.mock.calls[0]![0].candidates).toHaveLength(3);
+    expect(new Set(report!.ranking!.order)).toEqual(new Set([1, 3, 4]));
+    expect(report!.collateralFallbackArm).toBeUndefined();
+    expect(out.measurements).toMatchObject({ bestOfArms: 5, bestOfValidArms: 5, bestOfCollateralSurvivors: 3 });
+  });
+  it('presents at most three clean arms to the ranker', async () => {
+    const rank = ranker();
+    let report: ImageEditBestOfReport | null = null;
+    await runImageEditBestOf({ request: requestFor(bundle, 'Remove the halo.', [TARGET]), bundle, arm: FULL, configuration, signal, ranker: rank, onReport: value => { report = value; },
+      armImageEdit: async (armRequest, _signal, index) => result(edited(130 + index * 10), armRequest.maxCostMicros) });
+    expect(report!.collateral!.every(entry => entry.pass)).toBe(true);
+    expect(rank.rank.mock.calls[0]![0].candidates).toHaveLength(3);
+    expect(new Set(report!.ranking!.order)).toEqual(new Set([0, 1, 2]));
+  });
+  it('keeps the least-collateral arm and marks it when every arm fails', async () => {
+    let report: ImageEditBestOfReport | null = null;
+    const outputs = [edited(130, 12), edited(140, 9), edited(150, 14), edited(160, 13), edited(170, 15)];
+    const out = await runImageEditBestOf({ request: requestFor(bundle, 'Remove the halo.', [TARGET]), bundle, arm: FULL, configuration, signal, ranker: ranker(), onReport: value => { report = value; },
+      armImageEdit: async (armRequest, _signal, index) => result(outputs[index]!, armRequest.maxCostMicros) });
+    expect(report!.collateralFallbackArm).toBe(1);
+    expect(report!.selection).toBe('only-valid-arm');
+    expect(report!.chosenArm).toBe(1);
+    expect(out.pixels.rgbaBase64).toBe(outputs[1]!.rgbaBase64);
+  });
+  it('uses a supplied collateral filter and falls back when it throws', async () => {
+    const reports: ImageEditBestOfReport[] = [];
+    const filter = vi.fn(input => ({ score: input.candidate === undefined ? 1 : 0.5, pass: false }));
+    await runImageEditBestOf({ request: requestFor(bundle, 'Remove the halo.', [TARGET]), bundle, arm: FULL, configuration, signal, ranker: null, collateralFilter: filter, onReport: value => { reports.push(value); },
+      armImageEdit: async (armRequest, _signal, index) => result(edited(130 + index * 10), armRequest.maxCostMicros) });
+    expect(filter).toHaveBeenCalledTimes(5);
+    expect(reports[0]!.collateralFallbackArm).toBe(0);
+    await runImageEditBestOf({ request: requestFor(bundle, 'Remove the halo.', [TARGET]), bundle, arm: FULL, configuration, signal, ranker: null, collateralFilter: () => { throw new Error('gate offline'); }, onReport: value => { reports.push(value); },
+      armImageEdit: async (armRequest, _signal, index) => result(edited(130 + index * 10), armRequest.maxCostMicros) });
+    expect(reports[1]!.collateral!.every(entry => entry.pass && entry.score === 0)).toBe(true);
+  });
+  it('routes per request and reassigns an unavailable model', async () => {
+    const routed = imageEditBestOfDescriptor(FULL, { routing: ROUTING, rankCeilingMicros: 20_000 });
+    const models: string[][] = [];
+    const reports: ImageEditBestOfReport[] = [];
+    for (const [prompt, unavailableModels] of [['Recolor the truck deep blue.', []], ['Remove the halo.', []], ['Remove the halo.', [LITE.model]]] as const) {
+      const seen: string[] = [];
+      await runImageEditBestOf({ request: requestFor(routed, prompt, [TARGET]), bundle: routed, arm: FULL, configuration: { routing: ROUTING, rankCeilingMicros: 20_000 }, signal, ranker: null, unavailableModels, onReport: value => { reports.push(value); },
+        armImageEdit: async (armRequest, _signal, index) => { seen.push(armRequest.imageService!.model); return result(edited(130 + index * 10), armRequest.maxCostMicros); } });
+      models.push(seen);
+    }
+    expect(models).toEqual([[FULL.model, FULL.model, LITE.model], [FULL.model, LITE.model, LITE.model, LITE.model, LITE.model], [FULL.model, FULL.model, FULL.model]]);
+    expect(reports.map(report => report.route)).toEqual(['full-object', 'edge-defect', 'edge-defect']);
+    expect(reports[2]!.reassigned).toEqual([{ from: LITE.model, to: FULL.model, removedArms: 4, addedArms: 2 }]);
+  });
+  it('refuses before dispatch when every model is unavailable', async () => {
+    const armImageEdit = vi.fn();
+    await expect(runImageEditBestOf({ request: requestFor(bundle, 'Remove the halo.'), bundle, arm: FULL, configuration, signal, ranker: null, unavailableModels: [FULL.model, LITE.model], armImageEdit })).rejects.toMatchObject({ kind: 'model-unavailable', dispatch: 'notSent' });
+    expect(armImageEdit).not.toHaveBeenCalled();
+  });
+  it('adds no mix fields to a uniform bundle report', async () => {
+    const uniform = imageEditBestOfDescriptor(FULL, { arms: 3, rankCeilingMicros: 0 });
+    let report: ImageEditBestOfReport | null = null;
+    const out = await runImageEditBestOf({ request: requestFor(uniform, 'Remove the halo.', [TARGET]), bundle: uniform, arm: FULL, configuration: { arms: 3, rankCeilingMicros: 0 }, signal, onReport: value => { report = value; },
+      armImageEdit: async (armRequest, _signal, index) => result(edited(130 + index * 10, index === 0 ? 10 : 0), armRequest.maxCostMicros) });
+    expect(Object.keys(report!).sort()).toEqual(['arms', 'chargedMicros', 'chosenArm', 'ranking', 'rankingFailure', 'selection']);
+    expect(report!.arms.every(entry => !('model' in entry))).toBe(true);
+    expect(report!.chosenArm).toBe(0);
+    expect(Object.keys(out.measurements).sort()).toEqual(['bestOfArms', 'bestOfChosenArm', 'bestOfValidArms', 'bestOfVisionRanked']);
+  });
+});
