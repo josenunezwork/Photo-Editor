@@ -20,7 +20,14 @@ export interface GeminiGeneralImageProviderOptions extends GeminiPlannerRoutingC
   readonly environment: Readonly<{ GEMINI_API_KEY?: string }>;
   readonly workerId: string;
   readonly fetcher?: typeof fetch;
+  /**
+   * Planner/critic response-schema dialect. 'as-is' (default, unchanged) sends the shared JSON Schema minus string constraints;
+   * 'inline-refs' also inlines every local $ref and drops $defs; 'openapi' additionally drops additionalProperties and turns
+   * ["T","null"] type unions into { type: T, nullable: true }. Host admission enforces the full shared schema in every mode.
+   */
+  readonly responseSchemaMode?: GeminiResponseSchemaMode;
 }
+export type GeminiResponseSchemaMode = 'as-is' | 'inline-refs' | 'openapi';
 
 /** Provider guidance omits unsupported string constraints; shared host admission still enforces every constraint. */
 export function geminiResponseSchema(value: unknown): unknown {
@@ -37,10 +44,46 @@ export function geminiResponseSchema(value: unknown): unknown {
   return result;
 }
 
+/** Applies a non-default dialect after geminiResponseSchema; bounded depth, local '#/$defs/' references only, no cycles. */
+export function geminiResponseSchemaFor(value: unknown, mode: GeminiResponseSchemaMode = 'as-is'): unknown {
+  const base = geminiResponseSchema(value);
+  if (mode === 'as-is') return base;
+  if (mode !== 'inline-refs' && mode !== 'openapi') throw new Error('Invalid Gemini response schema mode.');
+  const definitions = isRecord(base) && isRecord(base.$defs) ? base.$defs : {};
+  const visit = (node: unknown, depth: number, active: readonly string[]): unknown => {
+    if (depth > 64) throw new Error('Shared model schema is too deep.');
+    if (Array.isArray(node)) return node.map(item => visit(item, depth + 1, active));
+    if (!isRecord(node)) return node;
+    if (typeof node.$ref === 'string') {
+      const match = /^#\/\$defs\/([A-Za-z0-9_-]+)$/.exec(node.$ref), name = match?.[1];
+      if (!name || !isRecord(definitions[name]) || active.includes(name)) throw new Error('Unsupported shared model schema reference.');
+      const { $ref: _ref, ...siblings } = node;
+      return visit({ ...(definitions[name] as Record<string, unknown>), ...siblings }, depth + 1, [...active, name]);
+    }
+    const result: Record<string, unknown> = {};
+    for (const [key, child] of Object.entries(node)) {
+      if (key === '$defs' || (mode === 'openapi' && key === 'additionalProperties')) continue;
+      if (key === 'properties' && isRecord(child)) result[key] = Object.fromEntries(Object.entries(child).map(([name, schema]) => [name, visit(schema, depth + 1, active)]));
+      else result[key] = visit(child, depth + 1, active);
+    }
+    if (mode === 'openapi' && Array.isArray(result.type)) {
+      const types = result.type.filter(type => type !== 'null');
+      if (types.length !== 1 || typeof types[0] !== 'string') throw new Error('Unsupported shared model schema type union.');
+      const nullable = result.type.includes('null');
+      result.type = types[0];
+      if (nullable) result.nullable = true;
+    }
+    return result;
+  };
+  return visit(base, 0, []);
+}
+
 /** One fixed Gemini recipient serves every planner/critic route; image services remain separately composed. */
 export function createGeminiGeneralImageProviderBackend(options: GeminiGeneralImageProviderOptions): GeneralImageProviderBackend {
   const key = options.environment.GEMINI_API_KEY?.trim() ?? '';
   const fetcher = options.fetcher ?? fetch;
+  const responseSchemaMode = options.responseSchemaMode ?? 'as-is';
+  if (!['as-is', 'inline-refs', 'openapi'].includes(responseSchemaMode)) throw new Error('Invalid Gemini response schema mode.');
   const unavailable = createGeminiRoutingPolicy(options, false);
   let admitted: GeneralImageModelRoutingPolicy | null = null;
   // Concurrent catalog requests can admit a policy while routing awaits its own response.
@@ -87,7 +130,7 @@ export function createGeminiGeneralImageProviderBackend(options: GeminiGeneralIm
       const selected = policy[request.routing.route];
       const body = {
         contents: [{ role: 'user', parts }], systemInstruction: { parts: [{ text: contract.instructions }] },
-        generationConfig: { responseFormat: { text: { mimeType: 'APPLICATION_JSON', schema: geminiResponseSchema(contract.schema) } }, maxOutputTokens: policy.maxOutputTokens, thinkingConfig: { thinkingLevel: request.routing.route === 'routine' || request.routing.route === 'critic' ? 'LOW' : 'HIGH', includeThoughts: false } },
+        generationConfig: { responseFormat: { text: { mimeType: 'APPLICATION_JSON', schema: geminiResponseSchemaFor(contract.schema, responseSchemaMode) } }, maxOutputTokens: policy.maxOutputTokens, thinkingConfig: { thinkingLevel: request.routing.route === 'routine' || request.routing.route === 'critic' ? 'LOW' : 'HIGH', includeThoughts: false } },
         serviceTier: 'standard', store: false,
       };
       const serialized = JSON.stringify(body);
