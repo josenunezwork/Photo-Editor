@@ -24,7 +24,8 @@ import { sameGeneralImageCurrentRegionBase, generalImageTaskRegionCurrentInput, 
 import type { GeneralImageCurrentRegionSelection } from './generalImageWorkingInput';
 import { GENERAL_IMAGE_FINAL_INSPECTION_FEEDBACK, isGeneralImageCriticInspectionFeedback } from '@/lib/automation/generalImage/criticInspectionFeedback';
 import { GENERAL_IMAGE_CRITIC_INSPECTION_COPY } from './generalImageCriticInspectionCopy';
-import { GeneralImageCriticEvidence, pairGeneralImageCriticInspection, generalImageCriticInspectionCapacity, generalImageCriticEvidenceCapacity, generalImagePriorFindingRects, generalImageAutoEvidenceRects, generalImageCoveringRects, GENERAL_IMAGE_POST_CRITIQUE_PLANNER_INSPECTIONS, GENERAL_IMAGE_FRESH_AUTO_EVIDENCE_RECTS, GENERAL_IMAGE_CONTINUATION_AUTO_EVIDENCE_RECTS } from './generalImageCriticEvidence';
+import { GeneralImageCriticEvidence, pairGeneralImageCriticInspection, generalImageCriticInspectionCapacity, generalImageCriticEvidenceCapacity, generalImagePriorFindingRects, generalImageAutoEvidenceRects, generalImageCoveringRects, GENERAL_IMAGE_POST_CRITIQUE_PLANNER_INSPECTIONS, GENERAL_IMAGE_FRESH_AUTO_EVIDENCE_RECTS, GENERAL_IMAGE_CONTINUATION_AUTO_EVIDENCE_RECTS, generalImageUnaddressedCollateralBoxes, generalImageWithCollateralFindings } from './generalImageCriticEvidence';
+import { extractCollateralBoxes, formatGeneralImageCoverageBox as formatCoverageBox, generalImageCriticCoverage, generalImageCriticCoverageFeedback as criticCoverageFeedback, type GeneralImageCriticCoverage } from './generalImageChangeAtlas';
 import { GENERAL_IMAGE_BUDGET_DELIVERY_CALLS, GENERAL_IMAGE_BUDGET_DELIVERY_COPY, GENERAL_IMAGE_DEADLINE_RESERVE_COPY, generalImageCycleEstimate, generalImageCycleFits, generalImageMinorFindingDelivery, generalImageWithinDeadlineReserve } from './generalImageDeadlineReserve';
 import { parseGeneralImageExperimentRequest } from '@/lib/automation/generalImage/protocol';
 import { GENERAL_IMAGE_REPAIR_PARENT_ASSET_ID } from '@/lib/automation/generalImage/localRepairInputTypes';
@@ -136,6 +137,11 @@ export interface GeneralImageTaskControllerOptions {
   readonly createPreview?: typeof createGeneralImagePreview;
   /** Per-task model-call cap for experiments (safe integer 8..48); absent means GENERAL_IMAGE_LIMITS.maxModelCalls. */
   readonly maxModelCalls?: number;
+  /**
+   * 'atlas+rim' gives expert reviews of generative candidates a change atlas and a subject-rim sweep, forwards host collateral
+   * facts and withholds one accept per task while a strong collateral box has no finding; absent or 'off' leaves reviews as before.
+   */
+  readonly criticCoverage?: 'atlas+rim' | 'off';
 }
 
 const ACTIVE_PHASES = new Set<GeneralImageTaskPhase>(['planning', 'experimenting', 'reviewing', 'publishing']);
@@ -166,6 +172,12 @@ const findingScopeOf = (selection: unknown): FindingScope | undefined => (select
 // Model requests reserve room for inspection crops after source, candidate, and region evidence.
 const MAX_SHARED_BASE_PREVIEWS = GENERAL_IMAGE_LIMITS.maxAssets + 1;
 const MAX_PLANNER_REQUEST_PREVIEWS = MAX_SHARED_BASE_PREVIEWS + GENERAL_IMAGE_LIMITS.maxInspections * GENERAL_IMAGE_LIMITS.maxInspectionViews;
+// Critic coverage previews share the automatic native pair slots. A working-input review holds at most 10 own previews (two
+// whole images plus four pairs), so a fresh review gives coverage three pairs and keeps one critic inspection; a continuation
+// review keeps its two. A finding within the pad of a strong collateral box addresses it.
+const CRITIC_COVERAGE_FRESH_RECTS = GENERAL_IMAGE_FRESH_AUTO_EVIDENCE_RECTS - 1;
+const CRITIC_COVERAGE_CONTINUATION_RECTS = GENERAL_IMAGE_CONTINUATION_AUTO_EVIDENCE_RECTS;
+const CRITIC_COVERAGE_FINDING_PAD = 16;
 
 function createInitialView(): GeneralImageTaskView {
   return {
@@ -357,6 +369,10 @@ export function createGeneralImageTaskController(
   const makePreview = options.createPreview ?? createGeneralImagePreview;
   if (options.maxModelCalls !== undefined && !isGeneralImageModelCallCap(options.maxModelCalls)) throw new RangeError('General Image maxModelCalls must be a safe integer from 8 to 48.');
   const modelCallCap = generalImageModelCallCap(options.maxModelCalls);
+  const criticCoverageOn = options.criticCoverage === 'atlas+rim';
+  // Coverage feedback per reviewed candidate's pixels, and the task whose one coverage downgrade is spent.
+  const criticCoverageNotes = new WeakMap<GeneralImagePixels, string>();
+  let coverageDowngradeTask: string | null = null;
   // Requests carry the cap only when one was configured, so default tasks keep their exact wire shape.
   const modelCallCapField = options.maxModelCalls === undefined ? {} : { maxModelCalls: modelCallCap };
   const listeners = new Set<() => void>();
@@ -827,7 +843,8 @@ export function createGeneralImageTaskController(
     const base = `Browser-created candidate measurements: ${explanationForMeasurement(candidate.measurement)}`;
     const partial = partialApplicationFor(candidate);
     const partialText = partial ? formatPartialApplicationCriticFeedback(partial) : '';
-    return partialText ? `${base}\n${partialText}` : base;
+    const coverage = criticCoverageOn ? criticCoverageNotes.get(candidate.pixels) ?? '' : '';
+    return [base, partialText, coverage].filter(Boolean).join('\n');
   };
 
   const plannerObservations = (): readonly GeneralImageObservation[] => Object.freeze(view.observations.filter(observation => 'diagnostic' in observation || input?.sharePreviews));
@@ -1294,6 +1311,46 @@ export function createGeneralImageTaskController(
     const ceiling = status?.modelRouting['expert-critic'].maxCostMicrosPerCall;
     return scope !== null && methods.hasQualificationCapacity(trial.execution.contentDigest, view.taskId!, trial.invocationId) && ceiling !== undefined && view.modelCalls < modelCallCap && modelReserved + ceiling <= modelAllowance && taskModelReserved + ceiling <= input.maxModelCostMicros;
   };
+  /** Coverage pairs for a generative candidate's review; null when the source or candidate pixels cannot be read. */
+  const criticCoverageFor = (source: GeneralImageAsset, candidate: GeneralImageCandidate, views: readonly GeneralImageInspectionRect[], maxPairs: number): GeneralImageCriticCoverage | null => {
+    const sourceBytes = decodeGeneralImagePixels(source), candidateBytes = decodeGeneralImagePixels(candidate.pixels);
+    if (!sourceBytes || !candidateBytes || source.width !== candidate.pixels.width || source.height !== candidate.pixels.height) return null;
+    const { width, height } = source, N = width * height;
+    // The rim is the band around the union of the task's held subject regions; with none the atlas falls back to source edges.
+    let subject: Uint8Array | null = null;
+    for (const region of regionState.resources.values()) {
+      if (region.width !== width || region.height !== height) continue;
+      const alpha = decodeGeneralImageBytes(region.alpha8Base64, N);
+      if (!alpha) continue;
+      subject ??= new Uint8Array(N);
+      for (let i = 0; i < N; i++) if (alpha[i]) subject[i] = 1;
+    }
+    return generalImageCriticCoverage({ source: sourceBytes, candidate: candidateBytes, width, height, views, subject, maxPairs: Math.max(0, maxPairs) });
+  };
+  /** Another plan, attempt and review fits: the deadline reserve, the measured cycle, the image work and the model calls all allow it. */
+  const repairCycleAffordable = () => generalImageCycleFits(deadline, now(), cycleEstimate()) && hasWorkCapacity() && modelCallCap - view.modelCalls - modelHolds().heldModelCalls >= GENERAL_IMAGE_BUDGET_DELIVERY_CALLS;
+  /**
+   * With coverage on, a generative candidate's accept turns into revise once per task while a STRONG host collateral box from its
+   * summary has no finding within 16 px and another repair cycle is affordable; evidence-tier boxes never do. The planner receives the
+   * boxes as the revise issue. Either way each open box joins the retained review as an open minor finding, so a withheld accept
+   * stays deliverable as a minor-only result, and an accept kept because no cycle is left still records what was not checked.
+   */
+  const coverageVerdict = (candidate: GeneralImageCandidate, proposal: Extract<GeneralImageProposal, { kind: 'critique' }>, quality: GeneralImageRetainedQualityReview | null): Readonly<{ proposal: Extract<GeneralImageProposal, { kind: 'critique' }>; quality: GeneralImageRetainedQualityReview | null }> => {
+    if (!criticCoverageOn || proposal.verdict !== 'accept' || view.taskId === null || coverageDowngradeTask === view.taskId) return { proposal, quality };
+    const open = generalImageUnaddressedCollateralBoxes(extractCollateralBoxes(candidate.summary), (quality?.qualityEvidence ?? proposal.qualityEvidence)?.findings, candidate.pixels.width, candidate.pixels.height, CRITIC_COVERAGE_FINDING_PAD);
+    if (open.length === 0) return { proposal, quality };
+    const requirementId = view.requirements.find(requirement => !requirement.proof || requirement.proof.kind === 'visual')?.id;
+    const recorded = quality ? Object.freeze({ ...quality, qualityEvidence: generalImageWithCollateralFindings(quality.qualityEvidence, quality.qualityReviewContext, open, requirementId) }) : null;
+    const boxes = countNoun(open.length, 'flagged collateral box', 'flagged collateral boxes');
+    if (!repairCycleAffordable()) {
+      journal('review', `Accept kept: ${boxes} had no review finding, and no repair cycle is left.`, candidate.id);
+      return { proposal, quality: recorded };
+    }
+    coverageDowngradeTask = view.taskId;
+    const issue = `Host collateral check: the review gave no finding at the flagged ${open.map(formatCoverageBox).join('; ')}. Inspect source and candidate there and repair any damage before accepting.`;
+    journal('review', `Accept withheld once: ${boxes} had no review finding.`, candidate.id);
+    return { proposal: Object.freeze({ ...proposal, verdict: 'revise' as const, issues: Object.freeze([...proposal.issues, issue]) }), quality: recorded };
+  };
   const priorFindingCandidate = (excludeId: string): GeneralImageCandidate | null => [...view.candidates].reverse().find(entry => entry.id !== excludeId && entry.qualityEvidence !== undefined && entry.reviewRevision === view.intentRevision) ?? null;
   const criticCandidate = async (run: number, candidate: GeneralImageCandidate, nativeRevision?: number, oneOffImage = false): Promise<Readonly<{ proposal: GeneralImageProposal; revision: number; scopeDigest: string | null; expertReceipt: GeneralImageModelReceipt | null; reviewBasis: 'routine' | 'expert' | 'none'; quality?: GeneralImageRetainedQualityReview }> | 'stale' | null> => {
     if (input === null || !input.sharePreviews) return null;
@@ -1345,9 +1402,20 @@ export function createGeneralImageTaskController(
           // partial-application crops, then where the candidate actually changed, so even a first review with none of these starts with
           // native crops of the edit. A continuation review instead maps its close-ups onto the parent. None of them spends an inspection.
           const { width, height } = candidate.pixels;
-          const changes = parent ? [] : generalImageCandidateChangeRects(evidenceBinding.source, candidate.pixels, candidateEffectiveMask(candidate, maskAsset(input.assets)), maxAutoRects);
+          const coverageSlots = parent ? CRITIC_COVERAGE_CONTINUATION_RECTS : CRITIC_COVERAGE_FRESH_RECTS;
+          const coverage = criticCoverageOn && requiresGenerative && expert !== 'none';
           const targets = generalImageCoveringRects(candidateTargetRects.get(candidate.id) ?? [], width, height, maxAutoRects);
-          const autoRects = generalImageAutoEvidenceRects(generalImagePriorFindingRects(priorFindingCandidate(candidate.id)?.qualityEvidence, width, height, maxAutoRects), [...targets, ...partial?.recommendedCropRects ?? []], maxAutoRects, changes);
+          const prior = generalImagePriorFindingRects(priorFindingCandidate(candidate.id)?.qualityEvidence, width, height, maxAutoRects);
+          const generic = [...targets, ...partial?.recommendedCropRects ?? []];
+          // With coverage on, the change atlas and rim sweep take the measured-change slots, one fewer on a fresh review so the
+          // critic keeps an inspection for the listed tiles; every changed region outside the views is still named in feedback. When the
+          // pixels cannot be read for coverage, the review falls back to exactly the crops it gets with coverage off.
+          const coverageViews = coverage ? generalImageAutoEvidenceRects(prior, generic, coverageSlots) : null;
+          const covered = coverageViews ? criticCoverageFor(evidenceBinding.source, candidate, coverageViews, coverageSlots - coverageViews.length) : null;
+          const changes = parent || covered ? [] : generalImageCandidateChangeRects(evidenceBinding.source, candidate.pixels, candidateEffectiveMask(candidate, maskAsset(input.assets)), maxAutoRects);
+          const ordinary = covered && coverageViews ? coverageViews : generalImageAutoEvidenceRects(prior, generic, maxAutoRects, changes);
+          if (covered) criticCoverageNotes.set(candidate.pixels, criticCoverageFeedback(covered, candidate.summary));
+          const autoRects = covered ? generalImageAutoEvidenceRects(ordinary, [], coverageSlots, [...covered.atlasPairs, ...covered.sweepPairs]) : ordinary;
           if (autoRects.length > 0) {
             const autoCrops = await Promise.all(autoRects.flatMap(rect => [
               createGeneralImagePreviewCrop(evidenceBinding.source, evidenceBinding.source.id, 'source', rect),
@@ -1375,7 +1443,10 @@ export function createGeneralImageTaskController(
         if (proposal.kind === 'critique' && (request.qualityEvidence || proposal.qualityEvidence) && !quality) { fail(run, 'quality-evidence-unavailable', QUALITY_COPY.invalid, 'partial'); return null; }
         if (proposal.kind === 'critique' && proposal.verdict === 'uncertain' && proposal.uncertainReason === 'ambiguous-result' && expert === 'none') { expert = 'uncertain'; continue; }
         if (proposal.kind === 'critique' && intermediateCandidates.has(candidate.id) && currentReceipt !== previousReceipt && currentReceipt?.route === 'expert-critic' && currentReceipt.taskId === view.taskId && currentReceipt.intentEpoch === reviewRevision) intermediateReviewed.set(candidate.id, reviewRevision);
-        if (proposal.kind !== 'inspect') return Object.freeze({ ...(quality ? { quality } : {}), proposal, revision: reviewRevision, scopeDigest, reviewBasis: currentReceipt !== previousReceipt && currentReceipt?.taskId === view.taskId && currentReceipt.intentEpoch === reviewRevision ? currentReceipt.route === 'expert-critic' ? 'expert' : currentReceipt.route === 'critic' ? 'routine' : 'none' : 'none', expertReceipt: expert !== 'none' && currentReceipt !== previousReceipt && currentReceipt?.route === 'expert-critic' && currentReceipt.taskId === view.taskId && currentReceipt.intentEpoch === reviewRevision ? currentReceipt : null });
+        if (proposal.kind !== 'inspect') {
+          const settled = proposal.kind === 'critique' && requiresGenerative ? coverageVerdict(candidate, proposal, quality) : { proposal, quality };
+          return Object.freeze({ ...(settled.quality ? { quality: settled.quality } : {}), proposal: settled.proposal, revision: reviewRevision, scopeDigest, reviewBasis: currentReceipt !== previousReceipt && currentReceipt?.taskId === view.taskId && currentReceipt.intentEpoch === reviewRevision ? currentReceipt.route === 'expert-critic' ? 'expert' : currentReceipt.route === 'critic' ? 'routine' : 'none' : 'none', expertReceipt: expert !== 'none' && currentReceipt !== previousReceipt && currentReceipt?.route === 'expert-critic' && currentReceipt.taskId === view.taskId && currentReceipt.intentEpoch === reviewRevision ? currentReceipt : null });
+        }
         const paired = pairGeneralImageCriticInspection(proposal, evidenceBinding.source.id, candidate.id);
         const admission = evidence.inspection(evidenceBinding, paired, request);
         // A repeated close-up goes straight to the inspection-free verdict; a corrective re-ask mostly bought another inspect.
