@@ -54,7 +54,7 @@ describe('prompt-cache layout', () => {
     const critics = [critic('candidate-1', '1'.repeat(64)), { ...critic('candidate-2', '2'.repeat(64)), priorOpenFindings: [{ bbox: { x: 0.1, y: 0.1, width: 0.1, height: 0.1 }, severity: 'minor', category: 'matte-edge' }] } as GeneralImageModelRequest];
     const [one, two] = critics.map(request => prepareGeneralImageModelContract(request));
     expect(two!.instructions).toBe(one!.instructions);
-    expect(two!.turnGuidance).toContain('The prior review left these findings open');
+    expect(two!.turnGuidance).toContain('Earlier reviews left these findings open');
     expect(one!.instructions).not.toContain('Localized quality evidence is negotiated');
     expect(one!.turnGuidance).toContain('Localized quality evidence is negotiated');
   });
