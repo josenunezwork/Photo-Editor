@@ -1,9 +1,10 @@
+import { createHash } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import * as jpeg from 'jpeg-js';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { parseGeneralImageServiceResult } from '@/lib/automation/generalImage/protocol';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageInspectionRect, type GeneralImageServiceRequest } from '@/lib/automation/generalImage/types';
-import { capGeminiMeasurements, createExperimentalGeminiFullFrameImageService, createGeminiImageService, GEMINI_IMAGE_MIN_RESERVATION_MICROS as cap, type GeminiTaskRegions } from './geminiImageService';
+import { capGeminiMeasurements, composeGeminiCarrierResult, createExperimentalGeminiFullFrameImageService, createGeminiImageService, GEMINI_IMAGE_MIN_RESERVATION_MICROS as cap, GEMINI_PASTE_MODES, type GeminiTaskRegions } from './geminiImageService';
 import { createGeminiFrameMapping, cropGeminiFocusWindow, planGeminiFocusWindow, prepareGeminiFullFrame } from './geminiFrameMapping';
 import { parsePromptTargetBoxes, selectivePasteParameters } from './selectivePaste';
 
@@ -28,7 +29,7 @@ function reply(mask: Uint8Array, windowed: boolean): Buffer {
   const sent = window ? prepareGeminiFullFrame(cropGeminiFocusWindow(edited, window), window.mapping) : prepareGeminiFullFrame(edited, createGeminiFrameMapping(width, height, carrier, carrier)!);
   return jpeg.encode({ width: carrier, height: carrier, data: sent }, 100).data;
 }
-async function run(options: { pasteMode?: 'mask' | 'selective'; collateralGate?: 'off' | 'report'; focusWindow?: 'off' | 'auto'; taskRegions?: GeminiTaskRegions }, mask: Uint8Array, targetRects: readonly GeneralImageInspectionRect[] | undefined, replyBytes: Buffer, prompt = base.prompt) {
+async function run(options: { pasteMode?: 'mask' | 'selective' | 'protect'; collateralGate?: 'off' | 'report'; focusWindow?: 'off' | 'auto'; taskRegions?: GeminiTaskRegions }, mask: Uint8Array, targetRects: readonly GeneralImageInspectionRect[] | undefined, replyBytes: Buffer, prompt = base.prompt) {
   const sent: string[] = [];
   const fetcher = vi.fn<typeof fetch>(async (_url, init) => { if (init?.method !== 'POST') return catalog(); sent.push(String(init.body)); return output(replyBytes); });
   const adapter = createExperimentalGeminiFullFrameImageService({ apiKey: 'local-test-key', maxCostMicrosPerCall: cap, fetcher, ...options });
@@ -208,5 +209,156 @@ describe('prompt target boxes', () => {
     expect(parsePromptTargetBoxes(Array.from({ length: 7 }, (_, i) => `x=${i}-${i + 1}, y=0-1`).join('; '), 100, 100)).toEqual([]);
     expect(parsePromptTargetBoxes('Make the box 12-20, y wider; no coordinates here.', 100, 100)).toEqual([]);
     expect(parsePromptTargetBoxes(undefined, 100, 100)).toEqual([]);
+  });
+});
+
+describe("Gemini 'protect' paste (mask paste plus ramped interior restoration)", () => {
+  const same = (a: Uint8Array, b: Uint8Array, x: number, y: number) => { const o = (y * width + x) * 4; return Buffer.from(a.subarray(o, o + 4)).equals(Buffer.from(b.subarray(o, o + 4))); };
+  it('is admitted only on the full-frame factory and sends the same body', async () => {
+    expect(GEMINI_PASTE_MODES).toEqual(['mask', 'selective', 'protect']);
+    expect(() => createGeminiImageService({ apiKey: 'k', maxCostMicrosPerCall: cap, pasteMode: 'protect' })).toThrow('selective paste');
+    expect(() => createExperimentalGeminiFullFrameImageService({ apiKey: 'k', maxCostMicrosPerCall: cap, pasteMode: 'protect' })).not.toThrow();
+    const replyBytes = tintReply();
+    const mask = await run({}, largeMask, undefined, replyBytes, 'Clean the edges.'), protect = await run({ pasteMode: 'protect', taskRegions: regionsOf() }, largeMask, undefined, replyBytes, 'Clean the edges.');
+    expect(protect.raw).toBe(mask.raw);
+    expect(protect.identity.executionRevision).toBe(mask.identity.executionRevision);
+  }, 30000);
+  it('without taskRegions is byte-identical to the mask paste (full frame and focus window, with and without rects)', async () => {
+    for (const [m, windowed, rects] of [[largeMask, false, undefined], [largeMask, false, [box]], [stripMask, true, undefined]] as const) {
+      const replyBytes = reply(m, windowed);
+      const options = windowed ? { focusWindow: 'auto' as const } : {};
+      const mask = await run(options, m, rects, replyBytes), protect = await run({ ...options, pasteMode: 'protect' }, m, rects, replyBytes);
+      expect(Buffer.from(protect.pixels).equals(Buffer.from(mask.pixels))).toBe(true);
+      expect(protect.result.measurements.protectPixelsRestored).toBe(0);
+      for (const key of ['protectInstances', 'protectExempted']) expect(protect.result.measurements[key]).toBeUndefined();
+    }
+  }, 60000);
+  it('records the zero counts only when they say something, sparing the 32-key cap', async () => {
+    const replyBytes = tintReply();
+    // No regions and no prompt box: only the reserved restored-pixel count marks the mode.
+    const bare = await run({ pasteMode: 'protect' }, largeMask, undefined, replyBytes, 'Clean the edges.');
+    expect(bare.result.measurements.protectPixelsRestored).toBe(0);
+    for (const key of ['protectInstances', 'protectExempted', 'promptTargetBoxes']) expect(bare.result.measurements[key]).toBeUndefined();
+    // Regions loaded: the prompt-box count is kept (0) because the gate reads those regions.
+    const regioned = await run({ pasteMode: 'protect', taskRegions: regionsOf({ products: [] }) }, largeMask, undefined, replyBytes, 'Clean the edges.');
+    expect(regioned.result.measurements).toMatchObject({ promptTargetBoxes: 0, protectPixelsRestored: 0 });
+    expect(regioned.result.measurements.protectInstances).toBeUndefined();
+    // 'selective' keeps its zero prompt-box count unchanged.
+    const selective = await run({ pasteMode: 'selective' }, largeMask, undefined, replyBytes, 'Clean the edges.');
+    expect(selective.result.measurements.promptTargetBoxes).toBe(0);
+  }, 30000);
+  it('restores a re-graded product interior while the rim keeps the model pixels', async () => {
+    const replyBytes = tintReply();
+    const mask = await run({}, largeMask, undefined, replyBytes, 'Clean the edges.'), protect = await run({ pasteMode: 'protect', taskRegions: regionsOf() }, largeMask, undefined, replyBytes, 'Clean the edges.');
+    // Product x 120-219, y 320-459; erosion 6 gives the interior x 126-213, weight 1 from x 128.
+    let deep = 0;
+    for (let y = 328; y < 452; y++) for (let x = 128; x < 212; x++) { if (rgba[(y * width + x) * 4 + 3] === 0) continue; expect(same(protect.pixels, rgba, x, y)).toBe(true); deep++; }
+    expect(deep).toBeGreaterThan(9000);
+    let rimChanged = 0;
+    for (let y = 340; y < 440; y++) for (const x of [121, 122, 123, 124, 125]) { expect(same(protect.pixels, mask.pixels, x, y)).toBe(true); if (!same(mask.pixels, rgba, x, y)) rimChanged++; }
+    expect(rimChanged).toBeGreaterThan(400);
+    // Outside the product the output is the mask paste's.
+    expect(same(protect.pixels, mask.pixels, 300, 200)).toBe(true);
+    expect(protect.result.measurements).toMatchObject({ protectInstances: 1, protectExempted: 0, taskRegionsOracle: 1 });
+    expect(protect.result.measurements.protectPixelsRestored).toBeGreaterThan(9000);
+    expect(protect.result.measurements.selectiveSupportFraction).toBeUndefined();
+  }, 30000);
+  it('exempts a product a cited box mostly covers', async () => {
+    const replyBytes = tintReply(), rects = [{ x: 130, y: 340, width: 70, height: 100 }];
+    const mask = await run({}, largeMask, rects, replyBytes, 'Clean the edges.'), protect = await run({ pasteMode: 'protect', taskRegions: regionsOf() }, largeMask, rects, replyBytes, 'Clean the edges.');
+    expect(Buffer.from(protect.pixels).equals(Buffer.from(mask.pixels))).toBe(true);
+    expect(protect.result.measurements).toMatchObject({ protectInstances: 1, protectExempted: 1, protectPixelsRestored: 0 });
+  }, 30000);
+  it('protects nothing on a recolor task', async () => {
+    const replyBytes = tintReply();
+    const mask = await run({}, largeMask, undefined, replyBytes, 'Clean the edges.');
+    const recolor = await run({ pasteMode: 'protect', taskRegions: regionsOf({ recolor: true, people: [productMask], props: [productMask] }) }, largeMask, undefined, replyBytes, 'Clean the edges.');
+    expect(Buffer.from(recolor.pixels).equals(Buffer.from(mask.pixels))).toBe(true);
+    expect(recolor.result.measurements).toMatchObject({ protectPixelsRestored: 0 });
+    expect(recolor.result.measurements.protectInstances).toBeUndefined();
+  }, 30000);
+  it('restores a person at 10 px erosion', async () => {
+    const replyBytes = tintReply();
+    const mask = await run({}, largeMask, undefined, replyBytes, 'Clean the edges.');
+    const person = await run({ pasteMode: 'protect', taskRegions: regionsOf({ products: [], people: [productMask] }) }, largeMask, undefined, replyBytes, 'Clean the edges.');
+    // Erosion 10 gives the interior x 130-209: x 127-129 keep the model pixels (erosion 6 would ramp them), x 132+ the source.
+    for (let y = 360; y < 420; y++) {
+      for (const x of [127, 128, 129]) expect(same(person.pixels, mask.pixels, x, y)).toBe(true);
+      if (rgba[(y * width + 132) * 4 + 3]) expect(same(person.pixels, rgba, 132, y)).toBe(true);
+    }
+    expect(same(mask.pixels, rgba, 128, 400)).toBe(false);
+    expect(person.result.measurements).toMatchObject({ protectInstances: 1, protectExempted: 0 });
+  }, 30000);
+  it('never gates against the paste mask: with no rects, prompt boxes or regions the gate is skipped', async () => {
+    const skipped = await run({ pasteMode: 'protect', collateralGate: 'report' }, largeMask, undefined, reply(largeMask, false), 'Clean the edges.');
+    expect(skipped.result.measurements.collateralGateSkipped).toBe(1);
+    expect(Object.keys(skipped.result.measurements).some(key => key.startsWith('collateral_'))).toBe(false);
+  }, 30000);
+  it('keeps the reserved protect and smear-lens keys in a 40-key measurement set', () => {
+    const full: Record<string, number> = {};
+    for (let index = 0; index < 36; index++) full[`m${index}`] = index;
+    full.protectInstances = 1; full.protectPixelsRestored = 1234; full.collateral_s_smear = 0.5; full.collateral_g_edge_shift = 2.25;
+    expect(Object.keys(full)).toHaveLength(40);
+    const capped = capGeminiMeasurements(full);
+    expect(Object.keys(capped).length).toBeLessThanOrEqual(32);
+    expect(capped).toMatchObject({ protectPixelsRestored: 1234, collateral_s_smear: 0.5, collateral_g_edge_shift: 2.25 });
+    expect(Object.keys(capped)).toEqual(Object.keys(full).filter(key => key in capped));
+  });
+});
+
+describe("'mask' and 'selective' compositions are unchanged by the 'protect' mode", () => {
+  const W = 200, H = 150, N = W * H;
+  function scene(seed: number): Uint8Array {
+    const out = new Uint8Array(N * 4); let s = seed;
+    const r = () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 2 ** 32; };
+    for (let i = 0; i < N; i++) { const x = i % W, y = (i - x) / W; out.set([(40 + x + Math.floor(r() * 30)) & 255, (60 + y + Math.floor(r() * 30)) & 255, 100 + Math.floor(r() * 60), x === 7 ? 0 : y % 23 === 0 ? 170 : 255], i * 4); }
+    return out;
+  }
+  const source = scene(1);
+  const edited = (() => { const o = scene(2); for (let i = 0; i < N; i++) { o[i * 4] = (o[i * 4]! + 90) & 255; o[i * 4 + 3] = 255; } return o; })();
+  const rect = (x0: number, y0: number, x1: number, y1: number, rgbaMask = true) => { const m = new Uint8Array(rgbaMask ? N * 4 : N); for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) { if (rgbaMask) m[(y * W + x) * 4 + 3] = 255; else m[y * W + x] = 1; } return m; };
+  const mask = rect(10, 10, 190, 140);
+  const regions = (recolor: boolean): GeminiTaskRegions => ({ width: W, height: H, products: [rect(30, 30, 90, 100, false)], people: [rect(120, 20, 170, 120, false)], props: [rect(95, 105, 130, 135, false)], recolor, oracle: true });
+  type Composition = Parameters<typeof composeGeminiCarrierResult>[0];
+  const compose = (c: Partial<Composition>) => {
+    const m = c.mask === undefined ? mask : c.mask;
+    const r = composeGeminiCarrierResult({ frame: new Uint8Array(edited), source, mask: m, width: W, height: H, target: { source: new Uint8Array(source), mask: m ? new Uint8Array(m) : null, width: W, height: H }, focus: null, fullFrame: true, driftMode: 'measure', pasteMode: 'mask', gateMode: 'off', targetRects: null, ...c });
+    return `${createHash('sha256').update(r.pixels).digest('hex').slice(0, 16)} ${createHash('sha256').update(JSON.stringify(r.measurements) + r.facts).digest('hex').slice(0, 16)}`;
+  };
+  const cases: Record<string, Partial<Composition>> = {
+    maskPlain: { pasteMode: 'mask' },
+    maskNoMask: { pasteMode: 'mask', mask: null },
+    maskRegions: { pasteMode: 'mask', taskRegions: regions(false) },
+    maskGate: { pasteMode: 'mask', gateMode: 'report', targetRects: [{ x: 40, y: 40, width: 30, height: 30 }] },
+    maskGateRegions: { pasteMode: 'mask', gateMode: 'report', taskRegions: regions(false) },
+    maskGatePrompt: { pasteMode: 'mask', gateMode: 'report', prompt: 'fix x=40-70, y=40-70' },
+    selPlain: { pasteMode: 'selective' },
+    selRects: { pasteMode: 'selective', targetRects: [{ x: 40, y: 40, width: 30, height: 30 }] },
+    selRegions: { pasteMode: 'selective', taskRegions: regions(false) },
+    selRegionsRecolor: { pasteMode: 'selective', taskRegions: regions(true) },
+    selRegionsPrompt: { pasteMode: 'selective', taskRegions: regions(false), prompt: 'fix x=40-70, y=40-70', gateMode: 'report' },
+    selRegionsErode: { pasteMode: 'selective', taskRegions: regions(false), protectErode: { products: 3, props: 3, people: 3 } },
+  };
+  it('matches golden pixel and measurement hashes taken at 6f5da005e before any protect edit', () => {
+    const golden: Record<string, string> = {
+      maskPlain: '0a859e87e852e0dc 23d1938d8f57b3c2',
+      maskNoMask: 'b1fa0790bca091c9 cbbe0cb1e0ad56c8',
+      maskRegions: '0a859e87e852e0dc 0151c6bc4fa78e45',
+      maskGate: '0a859e87e852e0dc a289fa952f53a52d',
+      maskGateRegions: '0a859e87e852e0dc 379ff7f2208b5288',
+      maskGatePrompt: '0a859e87e852e0dc f1084a03bdc5c1b1',
+      selPlain: '167ea6b192852bdc 4664dc3497ae5f8b',
+      selRects: '390a0914743e6b06 daab6d64ccccc4bd',
+      selRegions: '8fbbda78655b1f41 255dfe0b53b8f91b',
+      selRegionsRecolor: 'a580c0bf64a763b5 c6625f55cb18c0d0',
+      selRegionsPrompt: '655c4539cb29bbee bb16aa1256035ba4',
+      selRegionsErode: '02d28ea49adf771e d348439938cfe02f',
+    };
+    for (const [name, c] of Object.entries(cases)) expect([name, compose(c)]).toEqual([name, golden[name]]);
+  });
+  it("'protect' without regions has the mask pixels; with them it differs only inside the eroded interiors", () => {
+    expect(compose({ pasteMode: 'protect' }).split(' ')[0]).toBe(compose({ pasteMode: 'mask' }).split(' ')[0]);
+    expect(compose({ pasteMode: 'protect', taskRegions: regions(true) }).split(' ')[0]).toBe(compose({ pasteMode: 'mask' }).split(' ')[0]);
+    expect(compose({ pasteMode: 'protect', taskRegions: regions(false) }).split(' ')[0]).not.toBe(compose({ pasteMode: 'mask' }).split(' ')[0]);
   });
 });

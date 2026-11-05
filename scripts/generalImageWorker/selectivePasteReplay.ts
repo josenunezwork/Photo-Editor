@@ -3,7 +3,7 @@
  *
  *   npx vite-node scripts/generalImageWorker/selectivePasteReplay.ts -- [--runs <dir>] [--out <dir>] [--waves 16-28]
  *     [--regions <manifest.json>] [--limit N] [--png-limit N] [--calls <list.json>]
- *     [--protect-erode products=6,people=10] [--prompt-boxes] [--gate]
+ *     [--protect-erode products=6,people=10] [--prompt-boxes] [--gate] [--paste-mode protect [--protect-ramp 3]]
  *
  * For every saved call (images/<task>/call-N with raw-carrier.jpg and runtime-auxiliary-binding.json) it decodes the raw
  * carrier, maps it back exactly as the service did (full frame or focus window), and runs the shared post-decode
@@ -22,6 +22,10 @@
  * per-variant product dE (CIE76 over the full pack product mask, its 0-E px rim band, the erosion-9 interior), the seam
  * excess on the eroded product boundary, the raw-change retention outside protected interiors, and the change outside
  * the dilated target boxes. --calls replays only the listed call directories (relative to --runs).
+ *
+ * --paste-mode protect adds a 'protect' variant: the exact 'mask' paste with the region pack's eroded interiors ramped
+ * back to the source by the service path (taskRegions with --protect-erode's erosion, else the default 6/10), exempting
+ * objects the cited or prompt boxes target. --protect-ramp overrides PROTECT_RAMP_PX for the sensitivity sweep.
  */
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync, appendFileSync } from 'node:fs';
@@ -51,6 +55,10 @@ const PROTECT_ERODE: GeminiTaskProtectErode | null = process.argv.includes('--pr
 })() : null;
 const PROMPT_BOXES = process.argv.includes('--prompt-boxes');
 const GATE = process.argv.includes('--gate');
+const PASTE_MODE = arg('paste-mode', '');
+if (PASTE_MODE && PASTE_MODE !== 'protect') throw new Error('--paste-mode takes protect (mask and selective always run)');
+const PROTECT_RAMP = process.argv.includes('--protect-ramp') ? Number(arg('protect-ramp', '')) : undefined;
+if (PROTECT_RAMP !== undefined && !(PROTECT_RAMP > 0)) throw new Error('--protect-ramp takes a positive number');
 const STRONG = 25;
 const INTERIOR_CHECK_ERODE = 9;
 const LIMIT = Number(arg('limit', '0'));
@@ -196,11 +204,11 @@ async function replayCall(wave: string, task: string, callDir: string, index: Ma
   const promptBox = promptMatch ? (() => { const [x0, x1, y0, y1] = promptMatch.slice(1).map(Number) as [number, number, number, number]; return [{ x: Math.min(x0, x1), y: Math.min(y0, y1), width: Math.abs(x1 - x0) + 1, height: Math.abs(y1 - y0) + 1 }]; })() : null;
   const bindingRects: GeneralImageInspectionRect[] | null = Array.isArray(binding.targetRects) && binding.targetRects.length ? binding.targetRects : null;
   const task0 = await taskRegions(task, width, height, binding.source?.rgbaSha256);
-  type Extra = { taskRegions?: GeminiTaskRegions | null; protectErode?: GeminiTaskProtectErode; prompt?: string; gateMode?: 'off' | 'report' };
+  type Extra = { taskRegions?: GeminiTaskRegions | null; protectErode?: GeminiTaskProtectErode; protectRampPx?: number; prompt?: string; gateMode?: 'off' | 'report' };
   const run = (pasteMode: GeminiPasteMode, targetRects: readonly GeneralImageInspectionRect[] | null, protect: SelectiveProtectMask[] | null | undefined, extra: Extra = {}) => {
     const frame = mapGeminiFullFrame(decoded, mapping);
     const target = focus ? { source: cropGeminiFocusWindow(source, focus), mask: cropGeminiFocusWindow(mask!, focus), width: focus.width, height: focus.height } : { source: new Uint8Array(source), mask: mask ? new Uint8Array(mask) : null, width, height };
-    return composeGeminiCarrierResult({ frame, source, mask, width, height, target, focus, fullFrame: true, driftMode: 'measure', pasteMode, gateMode: extra.gateMode ?? 'off', targetRects, protect, taskRegions: extra.taskRegions, protectErode: extra.protectErode, prompt: extra.prompt });
+    return composeGeminiCarrierResult({ frame, source, mask, width, height, target, focus, fullFrame: true, driftMode: 'measure', pasteMode, gateMode: extra.gateMode ?? 'off', targetRects, protect, taskRegions: extra.taskRegions, protectErode: extra.protectErode, protectRampPx: extra.protectRampPx, prompt: extra.prompt });
   };
   // The service path: regions as taskRegions (the service builds the protect list) and/or the prompt (the service parses it).
   const servicePath = PROTECT_ERODE !== null || PROMPT_BOXES;
@@ -211,6 +219,8 @@ async function replayCall(wave: string, task: string, callDir: string, index: Ma
     selective: run('selective', bindingRects, null),
     'selective-full': servicePath ? run('selective', serviceRects, PROTECT_ERODE ? undefined : task0?.protect ?? [], serviceExtra) : run('selective', bindingRects ?? promptBox, task0?.protect ?? []),
     ...(servicePath ? { 'selective-noprotect': run('selective', serviceRects, null, PROMPT_BOXES ? { prompt } : {}) } : {}),
+    // The service path as the runner would call it: binding rects, the prompt (parsed by the service), the region pack.
+    ...(PASTE_MODE === 'protect' ? { protect: run('protect', bindingRects, undefined, { taskRegions: task0?.service ?? null, ...(PROTECT_ERODE ? { protectErode: PROTECT_ERODE } : {}), ...(PROTECT_RAMP !== undefined ? { protectRampPx: PROTECT_RAMP } : {}), prompt }) } : {}),
   };
   let fidelity: 'identical' | 'differs' | 'no-candidate' = 'no-candidate', fidelityPixels = 0;
   if (existsSync(join(callDir, 'candidate.png'))) {
@@ -221,7 +231,7 @@ async function replayCall(wave: string, task: string, callDir: string, index: Ma
   const boxes = selectiveTargetBoxes(bindingRects ?? promptBox, width, height);
   const maskInBox = absDeltaIn(variants.mask.pixels, source, width, boxes);
   const parsedPromptBoxes = parsePromptTargetBoxes(prompt, width, height);
-  const record: Record<string, unknown> = { wave, task, call: callDir.split('/').slice(-2).join('/'), source: sourcePath, inputIsTaskSource: binding.inputSource?.rgbaSha256 === binding.source?.rgbaSha256, focusWindow: !!focus, targetRects: bindingRects, promptBox, parsedPromptBoxes, maskFraction: mask ? round(mask.filter((_, i) => i % 4 === 3 && mask[i]! > 0).length / (width * height)) : 1, fidelity, fidelityBytes: fidelityPixels, regionsLoaded: !!task0, protectErode: PROTECT_ERODE };
+  const record: Record<string, unknown> = { wave, task, call: callDir.split('/').slice(-2).join('/'), source: sourcePath, inputIsTaskSource: binding.inputSource?.rgbaSha256 === binding.source?.rgbaSha256, focusWindow: !!focus, targetRects: bindingRects, promptBox, parsedPromptBoxes, maskFraction: mask ? round(mask.filter((_, i) => i % 4 === 3 && mask[i]! > 0).length / (width * height)) : 1, fidelity, fidelityBytes: fidelityPixels, regionsLoaded: !!task0, protectErode: PROTECT_ERODE, ...(PASTE_MODE ? { pasteMode: PASTE_MODE, protectRampPx: PROTECT_RAMP ?? null } : {}) };
   // Lane metrics: product dE (full mask, rim band, erosion-9 interior), eroded-boundary seam, raw-change retention outside
   // the protected interiors, and change outside the dilated target boxes.
   const N = width * height, erodeBy = PROTECT_ERODE ?? GEMINI_TASK_PROTECT_ERODE;
@@ -232,12 +242,13 @@ async function replayCall(wave: string, task: string, callDir: string, index: Ma
   const interiors = new Uint8Array(N);
   if (task0) for (const [masks, radius] of [[task0.service.recolor ? [] : task0.service.products, erodeBy.products], [task0.service.props, erodeBy.props], [task0.service.people, erodeBy.people]] as const) { const u = union(masks, radius); for (let i = 0; i < N; i++) if (u[i]) interiors[i] = 1; }
   const raw = focus ? (() => { const placed = new Uint8Array(source), w = mapGeminiFullFrame(decoded, mapping); for (let row = 0; row < focus.height; row++) placed.set(w.subarray(row * focus.width * 4, (row + 1) * focus.width * 4), ((row + focus.y) * width + focus.x) * 4); return placed; })() : mapGeminiFullFrame(decoded, mapping);
-  const strongSet: number[] = [];
-  for (let i = 0; i < N; i++) if ((!mask || mask[i * 4 + 3]! > 0) && source[i * 4 + 3]! > 0 && !interiors[i] && strongAt(raw, source, i)) strongSet.push(i);
+  // strongSet excludes the protected interiors (what a protect paste must keep); strongAll includes them (what it removes).
+  const strongSet: number[] = [], strongAll: number[] = [];
+  for (let i = 0; i < N; i++) if ((!mask || mask[i * 4 + 3]! > 0) && source[i * 4 + 3]! > 0 && strongAt(raw, source, i)) { strongAll.push(i); if (!interiors[i]) strongSet.push(i); }
   const targetBoxes = selectiveTargetBoxes(bindingRects ?? (PROMPT_BOXES ? parsedPromptBoxes : promptBox), width, height);
   const nearBoxes = (() => { if (!targetBoxes.length) return null; const seeds = new Uint8Array(N); for (const b of targetBoxes) for (let y = b.y; y < b.y + b.height; y++) seeds.fill(1, y * width + b.x, y * width + b.x + b.width); const d = squaredDistanceTransform(seeds, width, height), limit = selectivePasteParameters(width, height).targetDilation ** 2; const out = new Uint8Array(N); for (let i = 0; i < N; i++) out[i] = d[i]! <= limit ? 1 : 0; return out; })();
   const laneMetrics = (out: Uint8Array) => {
-    const metrics: Record<string, unknown> = { strongRaw: strongSet.length, strongRetained: strongSet.length ? round(strongSet.filter(i => strongAt(out, source, i)).length / strongSet.length, 4) : null };
+    const metrics: Record<string, unknown> = { strongRaw: strongSet.length, strongRetained: strongSet.length ? round(strongSet.filter(i => strongAt(out, source, i)).length / strongSet.length, 4) : null, strongRawAll: strongAll.length, strongRetainedAll: strongAll.length ? round(strongAll.filter(i => strongAt(out, source, i)).length / strongAll.length, 4) : null };
     if (nearBoxes) { let outside = 0; for (let i = 0; i < N; i++) if (!nearBoxes[i] && (out[i * 4] !== source[i * 4] || out[i * 4 + 1] !== source[i * 4 + 1] || out[i * 4 + 2] !== source[i * 4 + 2])) outside++; metrics.changedOutsideBoxesFraction = round(outside / N); }
     if (products && productInterior && productCheck) {
       const full: number[] = [], rim: number[] = [], interior: number[] = [];
@@ -265,6 +276,7 @@ async function replayCall(wave: string, task: string, callDir: string, index: Ma
       ...laneMetrics(v.pixels),
       ...(name === 'mask' && GATE ? { serviceGateFacts: v.facts, serviceGate: Object.fromEntries(Object.entries(v.measurements).filter(([k]) => /^(collateral|taskRegions|promptTarget)/.test(k))) } : {}),
       ...(name === 'selective-full' && servicePath ? { serviceMeasurements: Object.fromEntries(Object.entries(v.measurements).filter(([k]) => /^(selective|taskRegions|promptTarget)/.test(k))) } : {}),
+      ...(name === 'protect' ? { serviceMeasurements: Object.fromEntries(Object.entries(v.measurements).filter(([k]) => /^(protect|taskRegions|promptTarget)/.test(k))) } : {}),
     };
   }
   const differs = variants.mask.pixels.some((value, i) => value !== variants['selective-full'].pixels[i]);
@@ -317,7 +329,7 @@ async function main() {
   summarize(resultsPath);
 }
 
-type VariantName = 'mask' | 'selective' | 'selective-full' | 'selective-noprotect';
+type VariantName = 'mask' | 'selective' | 'selective-full' | 'selective-noprotect' | 'protect';
 interface VariantRow { changedOutsideEFraction: number; seamGradientExcess: number; inBoxChangeRetained: number | null; gate: { flagged: boolean; d_meanshift_max: number; b_tile_max: number; b_face_mean_max: number } | null }
 type Row = Partial<Record<VariantName, VariantRow>> & { targetRects?: unknown; promptBox?: unknown; fidelity?: string; skipped?: string; error?: string };
 function summarize(resultsPath: string) {
@@ -341,7 +353,7 @@ function summarize(resultsPath: string) {
     generatedAt: new Date().toISOString(), runs: RUNS, waves: `${W0}-${W1}`, calls: rows.length, replayed: ok.length,
     skipped: rows.filter(r => r.skipped).length, errors: rows.filter(r => r.error).length,
     fidelity: { identical: ok.filter(r => r.fidelity === 'identical').length, differs: ok.filter(r => r.fidelity === 'differs').length, noCandidate: ok.filter(r => r.fidelity === 'no-candidate').length },
-    groups: Object.fromEntries(Object.entries(groups).map(([group, subset]) => [group, Object.fromEntries((['mask', 'selective', 'selective-full', 'selective-noprotect'] as const).filter(name => subset.every(r => r[name])).map(name => [name, variantSummary(name, subset)]))])),
+    groups: Object.fromEntries(Object.entries(groups).map(([group, subset]) => [group, Object.fromEntries((['mask', 'selective', 'selective-full', 'selective-noprotect', 'protect'] as const).filter(name => subset.every(r => r[name])).map(name => [name, variantSummary(name, subset)]))])),
   };
   writeFileSync(join(OUT, 'summary.json'), JSON.stringify(summary, null, 1));
   console.log(JSON.stringify(summary, null, 1));
