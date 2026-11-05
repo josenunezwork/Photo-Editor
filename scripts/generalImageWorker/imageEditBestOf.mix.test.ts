@@ -2,7 +2,7 @@ import { Buffer } from 'node:buffer';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageImageServiceDescriptor, type GeneralImagePixels, type GeneralImageServiceRequest, type GeneralImageServiceResult } from '@/lib/automation/generalImage/types';
 import { ImageServiceFailure } from './imageServiceFailure';
-import { IMAGE_EDIT_BEST_OF_ARM_EMPHASES, classifyImageEditRoute, imageEditArmCollateral, imageEditBestOfDescriptor, imageEditBestOfEffectiveMix, imageEditBestOfMixPrompts, imageEditBestOfRankSlate, IMAGE_EDIT_BEST_OF_STRAGGLER_REASON, imageEditBestOfRoutingId, routeImageEdit, runImageEditBestOf, type ImageEditBestOfArmGroup, type ImageEditBestOfRanker, type ImageEditBestOfReport, type ImageEditBestOfRouting } from './imageEditBestOf';
+import { IMAGE_EDIT_BEST_OF_ALL_FAIL_FACTOR, IMAGE_EDIT_BEST_OF_ARM_EMPHASES, IMAGE_EDIT_BEST_OF_COLLATERAL, classifyImageEditRoute, imageEditArmCollateral, imageEditBestOfDescriptor, imageEditBestOfEffectiveMix, imageEditBestOfMixPrompts, imageEditBestOfRankSlate, IMAGE_EDIT_BEST_OF_STRAGGLER_REASON, imageEditBestOfRoutingId, routeImageEdit, runImageEditBestOf, type ImageEditBestOfArmGroup, type ImageEditBestOfRanker, type ImageEditBestOfReport, type ImageEditBestOfRouting } from './imageEditBestOf';
 
 const FULL: GeneralImageImageServiceDescriptor = { provider: 'gemini', model: 'gemini-nano-banana-2.1', maxCostMicrosPerCall: 1_500_000, executionRevision: 'gemini-image-jpeg-full-frame-v4' };
 const LITE: GeneralImageImageServiceDescriptor = { provider: 'gemini', model: 'gemini-3.1-flash-lite-image', maxCostMicrosPerCall: 300_000, executionRevision: 'gemini-image-jpeg-full-frame-v4-lite-v1' };
@@ -182,15 +182,39 @@ describe('mixed best-of run', () => {
       armImageEdit: async (armRequest, _signal, index) => result(edited(130 + index * 10), armRequest.maxCostMicros) });
     expect(report!.collateralVacuous).toBe(true);
   });
-  it('keeps the least-collateral arm and marks it when every arm fails', async () => {
+  it('returns the input pixels as gate-all-fail when every arm fails over the all-fail limit', async () => {
     let report: ImageEditBestOfReport | null = null;
+    const rank = ranker();
     const outputs = [edited(130, 12), edited(140, 9), edited(150, 14), edited(160, 13), edited(170, 15)];
-    const out = await runImageEditBestOf({ request: requestFor(bundle, 'Remove the halo.', [TARGET]), bundle, arm: FULL, configuration, signal, ranker: ranker(), onReport: value => { report = value; },
+    const out = await runImageEditBestOf({ request: requestFor(bundle, 'Remove the halo.', [TARGET]), bundle, arm: FULL, configuration, signal, ranker: rank, onReport: value => { report = value; },
       armImageEdit: async (armRequest, _signal, index) => result(outputs[index]!, armRequest.maxCostMicros) });
+    expect(report!.collateral![1]!.score).toBeGreaterThan(IMAGE_EDIT_BEST_OF_ALL_FAIL_FACTOR * IMAGE_EDIT_BEST_OF_COLLATERAL.maxFraction);
     expect(report!.collateralFallbackArm).toBe(1);
-    expect(report!.selection).toBe('only-valid-arm');
-    expect(report!.chosenArm).toBe(1);
-    expect(out.pixels.rgbaBase64).toBe(outputs[1]!.rgbaBase64);
+    expect(report!).toMatchObject({ selection: 'gate-all-fail', chosenArm: -1, ranking: null });
+    expect(rank.rank).not.toHaveBeenCalled();
+    expect(out.pixels).toEqual({ width: W, height: H, rgbaBase64: source.rgbaBase64 });
+    expect(out.chargedMicros).toBe(1_500_000 + 4 * 300_000);
+    expect(out.summary).toContain('all 5 renderings failed the collateral screen');
+    expect(out.measurements).toMatchObject({ bestOfChosenArm: 0, bestOfCollateralSurvivors: 0 });
+  });
+  it('keeps the least-collateral arm at exactly the all-fail limit and returns the input just above it', async () => {
+    const limit = IMAGE_EDIT_BEST_OF_ALL_FAIL_FACTOR * IMAGE_EDIT_BEST_OF_COLLATERAL.maxFraction;
+    expect(limit).toBe(0.1);
+    const outputs = [130, 140, 150, 160, 170].map(tone => edited(tone));
+    const runWith = async (best: number) => {
+      let report: ImageEditBestOfReport | null = null;
+      const out = await runImageEditBestOf({ request: requestFor(bundle, 'Remove the halo.', [TARGET]), bundle, arm: FULL, configuration, signal, ranker: ranker(), onReport: value => { report = value; },
+        collateralFilter: input => ({ score: input.candidate === outputs[2] ? best : 0.5, pass: false }),
+        armImageEdit: async (armRequest, _signal, index) => result(outputs[index]!, armRequest.maxCostMicros) });
+      return { report: report!, out };
+    };
+    const kept = await runWith(0.1);
+    expect(kept.report).toMatchObject({ selection: 'gate-all-fail-kept', chosenArm: 2, collateralFallbackArm: 2, ranking: null });
+    expect(kept.out.pixels.rgbaBase64).toBe(outputs[2]!.rgbaBase64);
+    expect(kept.out.summary).toContain('All 5 renderings failed the collateral screen; rendering 3 was kept and changed 10.0% outside the target.');
+    const returned = await runWith(0.1 + 1e-9);
+    expect(returned.report).toMatchObject({ selection: 'gate-all-fail', chosenArm: -1, collateralFallbackArm: 2 });
+    expect(returned.out.pixels.rgbaBase64).toBe(source.rgbaBase64);
   });
   it('uses a supplied collateral filter and falls back when it throws', async () => {
     const reports: ImageEditBestOfReport[] = [];
@@ -231,6 +255,118 @@ describe('mixed best-of run', () => {
     expect(report!.arms.every(entry => !('model' in entry))).toBe(true);
     expect(report!.chosenArm).toBe(0);
     expect(Object.keys(out.measurements).sort()).toEqual(['bestOfArms', 'bestOfChosenArm', 'bestOfValidArms', 'bestOfVisionRanked']);
+  });
+});
+
+describe('best-of ranking passes and edge defects', () => {
+  const THREE: ImageEditBestOfArmGroup[] = [{ arm: FULL, count: 1 }, { arm: LITE, count: 2 }];
+  const configuration = { mix: THREE, rankCeilingMicros: 40_000 };
+  const bundle = imageEditBestOfDescriptor(FULL, configuration);
+  const ARMS = 1_500_000 + 2 * 300_000;
+  /** Fake rankers: one always ranks the first-shown candidate first; one always prefers the darker edit wherever it is shown. */
+  const firstShown = (flags: { edgeDefects?: (shown: number) => boolean } = {}) => ({ ceilingMicros: 20_000, rank: vi.fn(async (input: { candidates: readonly GeneralImagePixels[] }) => ({ order: input.candidates.map((_, index) => index), chargedMicros: 5_000, costStatus: 'reported' as const, ...(flags.edgeDefects ? { edgeDefects: input.candidates.map((_, index) => flags.edgeDefects!(index)) } : {}) })) });
+  const tone = (pixels: GeneralImagePixels) => Buffer.from(pixels.rgbaBase64, 'base64')[(TARGET.y * W + TARGET.x) * 4]!;
+  const darkest = () => ({ ceilingMicros: 20_000, rank: vi.fn(async (input: { candidates: readonly GeneralImagePixels[] }) => ({ order: input.candidates.map((candidate, index) => ({ index, value: tone(candidate) })).sort((a, b) => a.value - b.value).map(entry => entry.index), chargedMicros: 5_000, costStatus: 'reported' as const })) });
+  async function runRanked(outputs: readonly GeneralImagePixels[], options: { ranker: ImageEditBestOfRanker; rankOrders?: 1 | 2; scores?: readonly number[] }) {
+    let report: ImageEditBestOfReport | null = null;
+    const out = await runImageEditBestOf({ request: requestFor(bundle, 'Remove the halo.', [TARGET]), bundle, arm: FULL, configuration, signal, ranker: options.ranker, onReport: value => { report = value; },
+      ...(options.rankOrders ? { rankOrders: options.rankOrders } : {}),
+      ...(options.scores ? { collateralFilter: (input: { candidate: GeneralImagePixels }) => ({ score: options.scores![outputs.indexOf(input.candidate)]!, pass: true }) } : {}),
+      armImageEdit: async (armRequest, _signal, index) => result(outputs[index]!, armRequest.maxCostMicros) });
+    return { report: report!, out };
+  }
+  const permutations = [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]];
+  const LEVELS = [0.001, 0.005, 0.009];
+
+  // The presentation is a content-seeded shuffle, so over many slates the first-shown arm has the lower collateral score
+  // than the last-shown one about half the time; the finite sample here is reported, not tuned (expectation 0.5).
+  it('with a first-shown ranker, two passes break the tie by collateral and the first-shown arm wins about half the time', async () => {
+    const wins = { 1: 0, 2: 0 }, runs = { 1: 0, 2: 0 };
+    for (let base = 0; base < 30; base++) for (const permutation of permutations) {
+      const outputs = [0, 1, 2].map(index => edited(120 + base * 3 + index * 20));
+      const scores = permutation.map(rank => LEVELS[rank]!);
+      for (const rankOrders of [1, 2] as const) {
+        const ranker = firstShown();
+        const { report, out } = await runRanked(outputs, { ranker, rankOrders, scores });
+        const presented = report.ranking!.presentedOrder;
+        runs[rankOrders]++; if (report.chosenArm === presented[0]) wins[rankOrders]++;
+        expect(ranker.rank).toHaveBeenCalledTimes(rankOrders);
+        expect(out.chargedMicros).toBe(ARMS + rankOrders * 5_000);
+        expect(out.chargedMicros).toBeLessThanOrEqual(bundle.maxCostMicrosPerCall);
+        if (rankOrders === 1) { expect(report.ranking!.orders).toBeUndefined(); continue; }
+        // The second pass saw the presented order reversed; its first-shown arm is the first pass's last.
+        expect(ranker.rank.mock.calls[1]![0].candidates).toEqual([...ranker.rank.mock.calls[0]![0].candidates].reverse());
+        expect(report.ranking!.orders).toEqual([presented, [...presented].reverse()]);
+        expect(report.ranking!.tieBroken).toBe(true);
+        const [first, last] = [presented[0]!, presented[2]!];
+        expect(report.chosenArm).toBe(scores[first]! < scores[last]! ? first : last);
+        expect(report.ranking!.chargedMicros).toBe(10_000);
+      }
+    }
+    expect(runs[2]).toBe(180);
+    expect(wins[1] / runs[1]).toBe(1);
+    console.info(`first-shown win rate: rankOrders 1 ${wins[1]}/${runs[1]}, rankOrders 2 ${wins[2]}/${runs[2]}`);
+    expect(Math.abs(wins[2] / runs[2] - 0.5)).toBeLessThan(0.1);
+  });
+  it('picks the same arm whichever end of the slate a position-biased ranker favours', async () => {
+    const lastShown = () => ({ ceilingMicros: 20_000, rank: vi.fn(async (input: { candidates: readonly GeneralImagePixels[] }) => ({ order: input.candidates.map((_, index) => input.candidates.length - 1 - index), chargedMicros: 5_000, costStatus: 'reported' as const })) });
+    for (let base = 0; base < 6; base++) for (const permutation of permutations) {
+      const outputs = [0, 1, 2].map(index => edited(120 + base * 3 + index * 20)), scores = permutation.map(rank => LEVELS[rank]!);
+      const [first, last] = await Promise.all([runRanked(outputs, { ranker: firstShown(), rankOrders: 2, scores }), runRanked(outputs, { ranker: lastShown(), rankOrders: 2, scores })]);
+      expect(last.report.chosenArm).toBe(first.report.chosenArm);
+    }
+  });
+  it('agrees with itself when the ranker is order-consistent', async () => {
+    for (let base = 0; base < 6; base++) {
+      const outputs = [0, 1, 2].map(index => edited(170 - base * 3 - index * 20));
+      const { report } = await runRanked(outputs, { ranker: darkest(), rankOrders: 2, scores: [0.009, 0.005, 0.001] });
+      expect(report.chosenArm).toBe(2);
+      expect(report.ranking!.tieBroken).toBe(false);
+      expect(report.ranking!.order[0]).toBe(2);
+      expect(report.ranking!.orders![0]![0]).toBe(2);
+      expect(report.ranking!.orders![1]![0]).toBe(2);
+    }
+  });
+  it('falls back to the first pass when the second ranking call fails, charging both', async () => {
+    const outputs = [0, 1, 2].map(index => edited(130 + index * 20));
+    let calls = 0;
+    const ranker = { ceilingMicros: 20_000, rank: vi.fn(async (input: { candidates: readonly GeneralImagePixels[] }) => { if (++calls === 2) throw Object.assign(new Error('x'), { chargedMicros: 3_000, reason: 'http-429' }); return { order: input.candidates.map((_, index) => index), chargedMicros: 5_000, costStatus: 'reported' as const }; }) };
+    const { report, out } = await runRanked(outputs, { ranker, rankOrders: 2, scores: [0.001, 0.005, 0.009] });
+    expect(report).toMatchObject({ selection: 'vision-ranking', rankingFailure: 'second-order-failed' });
+    expect(report.chosenArm).toBe(report.ranking!.presentedOrder[0]);
+    expect(report.ranking!.orders).toBeUndefined();
+    expect(report.presentedOrder).toEqual(report.ranking!.presentedOrder);
+    expect(out.chargedMicros).toBe(ARMS + 5_000 + 3_000);
+    expect(out.costStatus).toBe('upper-bound');
+  });
+  it('refuses two passes the rank ceiling cannot cover, and any other pass count, before dispatch', async () => {
+    const armImageEdit = vi.fn();
+    const single = { mix: THREE, rankCeilingMicros: 20_000 }, singleBundle = imageEditBestOfDescriptor(FULL, single);
+    await expect(runImageEditBestOf({ request: requestFor(singleBundle, 'Remove the halo.', [TARGET]), bundle: singleBundle, arm: FULL, configuration: single, signal, ranker: firstShown(), rankOrders: 2, armImageEdit })).rejects.toMatchObject({ kind: 'input', dispatch: 'notSent' });
+    await expect(runImageEditBestOf({ request: requestFor(bundle, 'Remove the halo.', [TARGET]), bundle, arm: FULL, configuration, signal, ranker: firstShown(), rankOrders: 3 as unknown as 2, armImageEdit })).rejects.toMatchObject({ kind: 'input', dispatch: 'notSent' });
+    expect(armImageEdit).not.toHaveBeenCalled();
+  });
+  it('passes over an applied arm with edge defects while a clean applied arm remains, and keeps the top arm when all are defective', async () => {
+    const outputs = [0, 1, 2].map(index => edited(130 + index * 20));
+    const dirtyTop = await runRanked(outputs, { ranker: firstShown({ edgeDefects: shown => shown === 0 }) });
+    const presented = dirtyTop.report.ranking!.presentedOrder;
+    expect(dirtyTop.report.chosenArm).toBe(presented[1]);
+    expect(dirtyTop.report.ranking!.edgeDefectsDropped).toEqual([presented[0]]);
+    const allDirty = await runRanked(outputs, { ranker: firstShown({ edgeDefects: () => true }) });
+    expect(allDirty.report.chosenArm).toBe(allDirty.report.ranking!.presentedOrder[0]);
+    expect(allDirty.report.ranking!.edgeDefectsDropped).toBeUndefined();
+    // Two passes: an arm flagged in either pass is defective (here the reversed pass flags its first-shown arm).
+    const second = await runRanked(outputs, { ranker: firstShown({ edgeDefects: shown => shown === 0 }), rankOrders: 2, scores: [0.001, 0.005, 0.009] });
+    const shown = second.report.ranking!.presentedOrder;
+    expect(new Set(second.report.ranking!.edgeDefectsDropped)).toEqual(new Set([shown[0], shown[2]]));
+    expect(second.report.chosenArm).toBe(shown[1]);
+  });
+  it('never passes over an edge-defective arm for one the ranker judged not to apply the request', async () => {
+    const outputs = [0, 1, 2].map(index => edited(130 + index * 20));
+    const ranker = { ceilingMicros: 20_000, rank: vi.fn(async () => ({ order: [0, 1, 2], chargedMicros: 5_000, costStatus: 'reported' as const, edgeDefects: [true, false, false], appliedRequestedChange: [true, false, false] })) };
+    const { report } = await runRanked(outputs, { ranker });
+    expect(report.chosenArm).toBe(report.ranking!.presentedOrder[0]);
+    expect(report.ranking!.edgeDefectsDropped).toBeUndefined();
   });
 });
 

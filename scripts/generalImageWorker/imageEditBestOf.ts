@@ -290,6 +290,14 @@ export function imageEditArmStatus(measurement: ImageEditArmMeasurement, request
  * when more than `maxFraction` of that area changed. With no area outside the targets every arm passes with score 0.
  */
 export const IMAGE_EDIT_BEST_OF_COLLATERAL = Object.freeze({ threshold: 6, reach: 6, maxFraction: 0.02 });
+/**
+ * When every valid arm fails the collateral screen, the least-collateral arm is kept only while its score is at most this
+ * many times IMAGE_EDIT_BEST_OF_COLLATERAL.maxFraction ('gate-all-fail-kept'); above it the input pixels come back
+ * ('gate-all-fail'). Planned at 2; raised to 5 by the one check against blind labels: the wave-34 truck deliverable, a
+ * blind winner in 3 of 5 pairs, descends from an all-fail bundle whose kept arm scored 0.0917 (4.6 times the limit). At 5,
+ * 2 of the 8 wave-34 all-fail bundles (0.197, 0.202) return the input.
+ */
+export const IMAGE_EDIT_BEST_OF_ALL_FAIL_FACTOR = 5;
 export interface ImageEditBestOfCollateralInput {
   readonly source: GeneralImagePixels;
   readonly mask: GeneralImagePixels | null;
@@ -340,7 +348,8 @@ export interface ImageEditBestOfRankInput {
 }
 /**
  * `edgeDefects` and `appliedRequestedChange`, when present, have one flag per candidate in the order the candidates
- * were presented; a candidate flagged as not applying the requested change is never chosen.
+ * were presented; a candidate flagged as not applying the requested change is never chosen, and one flagged with edge
+ * defects is passed over while an applied candidate without them remains.
  */
 export interface ImageEditBestOfRanking { readonly order: readonly number[]; readonly chargedMicros: number; readonly costStatus: 'upper-bound' | 'reported'; readonly rationale?: string; readonly edgeDefects?: readonly boolean[]; readonly appliedRequestedChange?: readonly boolean[] }
 export interface ImageEditBestOfRanker {
@@ -359,17 +368,22 @@ export interface ImageEditBestOfArmReport {
   readonly model?: string;
 }
 /**
- * `chosenArm` is -1 with selection 'none' when no arm returned a usable rendering, and with 'none-acceptable' when
- * renderings returned but none both changed the target without drift and was judged to apply the request (the input
- * pixels are then returned unchanged). `presentedOrder` lists arm indices in the order the ranker saw them;
- * `edgeDefects[i]` and `appliedRequestedChange[i]` belong to arm `presentedOrder[i]`. A failed ranking records the
- * presented order at the top level.
+ * `chosenArm` is -1 with selection 'none' when no arm returned a usable rendering, with 'none-acceptable' when
+ * renderings returned but none both changed the target without drift and was judged to apply the request, and with
+ * 'gate-all-fail' when every valid arm of a mixed bundle failed the collateral screen by more than
+ * IMAGE_EDIT_BEST_OF_ALL_FAIL_FACTOR times its limit (the input pixels are then returned unchanged); 'gate-all-fail-kept'
+ * keeps the least-collateral arm of such a bundle while it is within that factor. `presentedOrder` lists arm indices in
+ * the order the ranker saw them; `edgeDefects[i]` and `appliedRequestedChange[i]` belong to arm `presentedOrder[i]`. A
+ * failed ranking records the presented order at the top level. With rankOrders 2, `order` is the combined (Borda) order,
+ * `orders` holds each pass's arm order (the second saw the presented order reversed), the flags are the first pass's, and
+ * `tieBroken` is true when the passes' top acceptable arms differed and the lower collateral score chose between them.
+ * `edgeDefectsDropped` lists acceptable arms passed over for edge defects.
  */
 export interface ImageEditBestOfReport {
   readonly arms: readonly ImageEditBestOfArmReport[];
   readonly chosenArm: number;
-  readonly selection: 'vision-ranking' | 'measurement-fallback' | 'only-valid-arm' | 'none-acceptable' | 'none';
-  readonly ranking: Readonly<{ order: readonly number[]; presentedOrder: readonly number[]; chargedMicros: number; rationale?: string; edgeDefects?: readonly boolean[]; appliedRequestedChange?: readonly boolean[] }> | null;
+  readonly selection: 'vision-ranking' | 'measurement-fallback' | 'only-valid-arm' | 'none-acceptable' | 'gate-all-fail' | 'gate-all-fail-kept' | 'none';
+  readonly ranking: Readonly<{ order: readonly number[]; presentedOrder: readonly number[]; chargedMicros: number; rationale?: string; edgeDefects?: readonly boolean[]; appliedRequestedChange?: readonly boolean[]; edgeDefectsDropped?: readonly number[]; orders?: readonly (readonly number[])[]; tieBroken?: boolean }> | null;
   readonly rankingFailure: string | null;
   readonly presentedOrder?: readonly number[];
   readonly chargedMicros: number;
@@ -378,7 +392,7 @@ export interface ImageEditBestOfReport {
   readonly route?: ImageEditRouteClass;
   readonly reassigned?: readonly ImageEditBestOfReassignment[];
   readonly collateral?: readonly Readonly<{ arm: number; score: number; pass: boolean }>[];
-  /** Set when every valid arm failed the collateral screen: the least-collateral arm was kept anyway. */
+  /** Set when every valid arm failed the collateral screen: the least-collateral arm ('gate-all-fail-kept' keeps it). */
   readonly collateralFallbackArm?: number;
   /**
    * Set when the collateral screen could not tell arms apart: the request named no target rectangles, or no support pixel
@@ -409,6 +423,11 @@ export interface ImageEditBestOfOptions {
   readonly unavailableModels?: ReadonlySet<string> | readonly string[];
   /** Mixed bundles only: replaces the built-in collateral scorer (imageEditArmCollateral). */
   readonly collateralFilter?: ImageEditBestOfCollateralFilter;
+  /**
+   * Ranking passes; defaults to 1. With 2 the ranker also sees the presented order reversed, both calls are charged, and
+   * the configuration's rankCeilingMicros must cover two ranker ceilings. Off by default: no measured blind effect yet.
+   */
+  readonly rankOrders?: 1 | 2;
 }
 
 function failureCharge(error: unknown, ceiling: number): number {
@@ -470,9 +489,11 @@ export async function runImageEditBestOf(options: ImageEditBestOfOptions): Promi
   try { expected = imageEditBestOfDescriptor(arm, configuration); }
   catch { throw new ImageServiceFailure('input', 'notSent', 'Best-of image edit configuration is not admitted.'); }
   const ranker = configuration.rankCeilingMicros > 0 ? options.ranker ?? null : null;
+  const rankOrders = options.rankOrders ?? 1;
   if (options.stragglers !== undefined && !IMAGE_EDIT_BEST_OF_STRAGGLER_MODES.includes(options.stragglers)) throw new ImageServiceFailure('input', 'notSent', 'Best-of image edit straggler mode is not admitted.');
+  if (rankOrders !== 1 && rankOrders !== 2) throw new ImageServiceFailure('input', 'notSent', 'Best-of image edit ranking passes are not admitted.');
   if (JSON.stringify(expected) !== JSON.stringify(bundle) || request.maxCostMicros !== bundle.maxCostMicrosPerCall || request.imageService && JSON.stringify(request.imageService) !== JSON.stringify(bundle)
-    || ranker && (!Number.isSafeInteger(ranker.ceilingMicros) || ranker.ceilingMicros <= 0 || ranker.ceilingMicros > configuration.rankCeilingMicros)) throw new ImageServiceFailure('input', 'notSent', 'Best-of image edit request is not admitted.');
+    || ranker && (!Number.isSafeInteger(ranker.ceilingMicros) || ranker.ceilingMicros <= 0 || rankOrders * ranker.ceilingMicros > configuration.rankCeilingMicros)) throw new ImageServiceFailure('input', 'notSent', 'Best-of image edit request is not admitted.');
   if (signal.aborted) throw new DOMException('The operation was aborted.', 'AbortError');
   const mixed = isImageEditBestOfMix(configuration) ? configuration : null;
   let plan: { arm: GeneralImageImageServiceDescriptor; prompt: string }[];
@@ -561,9 +582,12 @@ export async function runImageEditBestOf(options: ImageEditBestOfOptions): Promi
     throw failures.reduce((worst, next) => severity(next) > severity(worst) ? next : worst);
   }
   const validCount = valid.length;
-  // Mixed bundles: drop valid arms that fail the collateral screen, keep the least-collateral one if all fail, and present
-  // at most IMAGE_EDIT_BEST_OF_RANK_CAP (imageEditBestOfRankSlate), least collateral first (the measurement fallback's pick).
+  // Mixed bundles: drop valid arms that fail the collateral screen and present at most IMAGE_EDIT_BEST_OF_RANK_CAP
+  // (imageEditBestOfRankSlate), least collateral first (the measurement fallback's pick). When all fail, the least-collateral
+  // arm is kept only within IMAGE_EDIT_BEST_OF_ALL_FAIL_FACTOR times the limit; otherwise no arm survives.
   let collateralInfo: Pick<ImageEditBestOfReport, 'collateral' | 'collateralFallbackArm' | 'collateralVacuous'> = {};
+  const collateralScores = new Map<number, number>();
+  let allFail: { readonly arm: number; readonly score: number; readonly screened: number; readonly kept: boolean } | null = null;
   if (mixed && valid.length) {
     const scored = valid.map(entry => {
       const input: ImageEditBestOfCollateralInput = { source: request.source, mask, candidate: entry.result.pixels, targets: targets.rects, requestedTargets: targets.requested };
@@ -573,8 +597,14 @@ export async function runImageEditBestOf(options: ImageEditBestOfOptions): Promi
       return { ...entry, score: fallback ? fallback.score : Number.POSITIVE_INFINITY, pass: fallback ? fallback.pass : false };
     });
     const byCollateral = (a: { score: number; arm: number }, b: { score: number; arm: number }) => a.score - b.score || a.arm - b.arm;
+    for (const entry of scored) collateralScores.set(entry.arm, entry.score);
     let survivors = scored.filter(entry => entry.pass).sort(byCollateral);
-    if (!survivors.length) { survivors = [[...scored].sort(byCollateral)[0]!]; collateralInfo = { collateralFallbackArm: survivors[0]!.arm }; }
+    if (!survivors.length) {
+      const fallback = [...scored].sort(byCollateral)[0]!;
+      allFail = { arm: fallback.arm, score: fallback.score, screened: scored.length, kept: fallback.score <= IMAGE_EDIT_BEST_OF_ALL_FAIL_FACTOR * IMAGE_EDIT_BEST_OF_COLLATERAL.maxFraction };
+      survivors = allFail.kept ? [fallback] : [];
+      collateralInfo = { collateralFallbackArm: fallback.arm };
+    }
     // The outside area depends only on the frame, mask and targets, so scoring the source against itself measures it.
     const vacuous = !targets.requested || imageEditArmCollateral({ source: request.source, mask, candidate: request.source, targets: targets.rects, requestedTargets: true })?.outsidePixels === 0;
     collateralInfo = { collateral: scored.map(entry => ({ arm: entry.arm, score: entry.score, pass: entry.pass })), ...collateralInfo, ...(vacuous ? { collateralVacuous: true as const } : {}) };
@@ -582,30 +612,58 @@ export async function runImageEditBestOf(options: ImageEditBestOfOptions): Promi
     valid.splice(0, valid.length, ...slate.map(arm => survivors.find(entry => entry.arm === arm)!).map(entry => ({ arm: entry.arm, result: entry.result })));
   }
   let chosen: { arm: number; result: GeneralImageServiceResult } | null = valid[0] ?? null;
-  let selection: ImageEditBestOfReport['selection'] = valid.length === 1 ? 'only-valid-arm' : valid.length === 0 ? 'none-acceptable' : 'measurement-fallback';
+  let selection: ImageEditBestOfReport['selection'] = allFail ? allFail.kept ? 'gate-all-fail-kept' : 'gate-all-fail' : valid.length === 1 ? 'only-valid-arm' : valid.length === 0 ? 'none-acceptable' : 'measurement-fallback';
   let ranking: ImageEditBestOfReport['ranking'] = null, rankingFailure: string | null = null, presentedOrder: number[] | null = null;
   if (valid.length >= 2 && ranker && !signal.aborted) {
     const deadlineAt = Date.now() + Math.max(1, options.rankTimeoutMs ?? 60_000);
     const rankSignal = AbortSignal.any([signal, AbortSignal.timeout(Math.max(1, deadlineAt - Date.now()))]);
     const presented = imageEditBestOfPresentation(valid.map(entry => entry.result.pixels));
     presentedOrder = presented.map(index => valid[index]!.arm);
-    try {
-      const answer = await ranker.rank({ prompt: request.prompt, source: request.source, mask, candidates: presented.map(index => valid[index]!.result.pixels), ...(targets.requested ? { targets: targets.rects } : {}) }, rankSignal, deadlineAt);
-      const order = [...answer.order];
-      const cost = Number.isSafeInteger(answer.chargedMicros) && answer.chargedMicros >= 0 && answer.chargedMicros <= ranker.ceilingMicros ? answer.chargedMicros : ranker.ceilingMicros;
-      charged += cost; if (answer.costStatus !== 'reported' || cost !== answer.chargedMicros) upperBound = true;
-      if (order.length === valid.length && new Set(order).size === order.length && order.every(index => Number.isSafeInteger(index) && index >= 0 && index < valid.length)) {
+    // One ranking call over `shown` (indices into valid); its order and flags come back as valid indices, its charge is added.
+    type Pass = { readonly order: number[]; readonly edgeDefects: boolean[] | null; readonly applied: boolean[] | null; readonly cost: number; readonly rationale?: string };
+    const rankPass = async (shown: readonly number[]): Promise<Pass | string> => {
+      try {
+        const answer = await ranker.rank({ prompt: request.prompt, source: request.source, mask, candidates: shown.map(index => valid[index]!.result.pixels), ...(targets.requested ? { targets: targets.rects } : {}) }, rankSignal, deadlineAt);
+        const order = [...answer.order];
+        const cost = Number.isSafeInteger(answer.chargedMicros) && answer.chargedMicros >= 0 && answer.chargedMicros <= ranker.ceilingMicros ? answer.chargedMicros : ranker.ceilingMicros;
+        charged += cost; if (answer.costStatus !== 'reported' || cost !== answer.chargedMicros) upperBound = true;
+        if (!(order.length === valid.length && new Set(order).size === order.length && order.every(index => Number.isSafeInteger(index) && index >= 0 && index < valid.length))) return 'invalid-order';
         const flags = (value: unknown) => Array.isArray(value) && value.length === valid.length && value.every(flag => typeof flag === 'boolean') ? [...value as boolean[]] : null;
-        const edgeDefects = flags(answer.edgeDefects), applied = flags(answer.appliedRequestedChange);
-        const ranked = order.map(index => ({ ...valid[presented[index]!]!, applied: applied ? applied[index]! : true }));
-        const acceptable = ranked.filter(entry => entry.applied);
-        chosen = acceptable[0] ?? null; selection = chosen ? 'vision-ranking' : 'none-acceptable';
-        ranking = { order: ranked.map(entry => entry.arm), presentedOrder, chargedMicros: cost, ...(typeof answer.rationale === 'string' ? { rationale: answer.rationale.slice(0, 400) } : {}), ...(edgeDefects ? { edgeDefects } : {}), ...(applied ? { appliedRequestedChange: applied } : {}) };
-      } else rankingFailure = 'invalid-order';
-    } catch (error) {
-      const cost = isRecord(error) && Number.isSafeInteger(error.chargedMicros) && (error.chargedMicros as number) >= 0 && (error.chargedMicros as number) <= ranker.ceilingMicros ? error.chargedMicros as number : ranker.ceilingMicros;
-      charged += cost; if (cost > 0) upperBound = true;
-      rankingFailure = isRecord(error) && typeof error.reason === 'string' ? error.reason.slice(0, 80) : 'ranking-failed';
+        return { order: order.map(index => shown[index]!), edgeDefects: flags(answer.edgeDefects), applied: flags(answer.appliedRequestedChange), cost, ...(typeof answer.rationale === 'string' ? { rationale: answer.rationale.slice(0, 400) } : {}) };
+      } catch (error) {
+        const cost = isRecord(error) && Number.isSafeInteger(error.chargedMicros) && (error.chargedMicros as number) >= 0 && (error.chargedMicros as number) <= ranker.ceilingMicros ? error.chargedMicros as number : ranker.ceilingMicros;
+        charged += cost; if (cost > 0) upperBound = true;
+        return isRecord(error) && typeof error.reason === 'string' ? error.reason.slice(0, 80) : 'ranking-failed';
+      }
+    };
+    const first = await rankPass(presented);
+    if (typeof first === 'string') rankingFailure = first;
+    else {
+      const reversed = [...presented].reverse();
+      const second = rankOrders === 2 && !signal.aborted ? await rankPass(reversed) : null;
+      if (typeof second === 'string') rankingFailure = 'second-order-failed';
+      const passes = [{ shown: presented, pass: first }, ...(second && typeof second !== 'string' ? [{ shown: reversed, pass: second }] : [])];
+      // Flags arrive in each pass's presentation order; an arm applied only when every pass says so and is defective when any does.
+      const flagOf = (index: number, pick: (pass: Pass) => boolean[] | null, combine: 'every' | 'some') => passes[combine](({ shown, pass }) => { const values = pick(pass); return values ? values[shown.indexOf(index)]! : combine === 'every'; });
+      const collateralOf = (index: number) => {
+        const arm = valid[index]!.arm;
+        if (!collateralScores.has(arm)) collateralScores.set(arm, imageEditArmCollateral({ source: request.source, mask, candidate: valid[index]!.result.pixels, targets: targets.rects, requestedTargets: targets.requested })?.score ?? Number.POSITIVE_INFINITY);
+        return collateralScores.get(arm)!;
+      };
+      const borda = (index: number) => passes.reduce((sum, { pass }) => sum + valid.length - 1 - pass.order.indexOf(index), 0);
+      const order = passes.length === 1 ? first.order : [...first.order].sort((a, b) => borda(b) - borda(a) || collateralOf(a) - collateralOf(b) || first.order.indexOf(a) - first.order.indexOf(b));
+      let acceptable = order.filter(index => flagOf(index, pass => pass.applied, 'every'));
+      const clean = acceptable.filter(index => !flagOf(index, pass => pass.edgeDefects, 'some'));
+      const dropped = clean.length && clean.length < acceptable.length ? acceptable.filter(index => !clean.includes(index)) : [];
+      if (dropped.length) acceptable = clean;
+      // Two passes: their top acceptable arms agreeing is the pick; disagreeing is a tie the lower collateral score breaks.
+      const tops = passes.map(({ pass }) => pass.order.find(index => acceptable.includes(index)));
+      const tieBroken = passes.length === 2 && tops[0] !== undefined && tops[0] !== tops[1];
+      const pick = tieBroken ? [tops[0]!, tops[1]!].sort((a, b) => collateralOf(a) - collateralOf(b) || order.indexOf(a) - order.indexOf(b))[0] : acceptable[0];
+      chosen = pick === undefined ? null : valid[pick]!; selection = chosen ? 'vision-ranking' : 'none-acceptable';
+      const arms = (indices: readonly number[]) => indices.map(index => valid[index]!.arm);
+      ranking = { order: arms(order), presentedOrder, chargedMicros: passes.reduce((sum, { pass }) => sum + pass.cost, 0), ...(first.rationale !== undefined ? { rationale: first.rationale } : {}), ...(first.edgeDefects ? { edgeDefects: first.edgeDefects } : {}), ...(first.applied ? { appliedRequestedChange: first.applied } : {}),
+        ...(dropped.length ? { edgeDefectsDropped: arms(dropped) } : {}), ...(passes.length === 2 ? { orders: passes.map(({ pass }) => arms(pass.order)), tieBroken } : {}) };
     }
   }
   if (signal.aborted) throw new DOMException('The operation was aborted.', 'AbortError');
@@ -613,12 +671,18 @@ export async function runImageEditBestOf(options: ImageEditBestOfOptions): Promi
   options.onReport?.(report);
   const extra: Record<string, number> = { bestOfArms: reports.length, bestOfValidArms: validCount, bestOfChosenArm: chosen ? chosen.arm + 1 : 0, bestOfVisionRanked: ranking ? 1 : 0, ...(mixed ? { bestOfCollateralSurvivors: valid.length } : {}) };
   const costStatus = upperBound ? 'upper-bound' as const : 'reported' as const;
+  const percent = (score: number) => `${(score * 100).toFixed(1)}%`;
+  const screened = (count: number) => `${count}${count === reports.length ? '' : ' valid'} renderings`;
   // No acceptable rendering: the input pixels come back exactly, as a normal charged result, never as a failure.
   if (!chosen) return { pixels: { width: request.source.width, height: request.source.height, rgbaBase64: request.source.rgbaBase64 }, measurements: extra, chargedMicros: charged, costStatus,
-    summary: `Best of ${reports.length} independent renderings: no rendering applied the requested change inside the target without changing other areas, so the input pixels are returned unchanged.` };
+    summary: selection === 'gate-all-fail' && allFail
+      ? `Best of ${reports.length} independent renderings: all ${screened(allFail.screened)} failed the collateral screen and the least affected, rendering ${allFail.arm + 1}, changed ${percent(allFail.score)} outside the target (over ${percent(IMAGE_EDIT_BEST_OF_ALL_FAIL_FACTOR * IMAGE_EDIT_BEST_OF_COLLATERAL.maxFraction)}), so the input pixels are returned unchanged.`
+      : `Best of ${reports.length} independent renderings: no rendering applied the requested change inside the target without changing other areas, so the input pixels are returned unchanged.` };
   const measurements = Object.keys(chosen.result.measurements).length + Object.keys(extra).length <= 32 ? { ...chosen.result.measurements, ...extra } : chosen.result.measurements;
   const how = selection === 'vision-ranking' ? 'chosen by vision ranking' : selection === 'measurement-fallback' ? 'first measurably changed rendering (ranking unavailable)' : 'only measurably changed rendering';
-  const note = ` Best of ${reports.length} independent renderings; rendering ${chosen.arm + 1} ${how}.`;
+  const note = selection === 'gate-all-fail-kept' && allFail
+    ? ` Best of ${reports.length} independent renderings. All ${screened(allFail.screened)} failed the collateral screen; rendering ${chosen.arm + 1} was kept and changed ${percent(allFail.score)} outside the target.`
+    : ` Best of ${reports.length} independent renderings; rendering ${chosen.arm + 1} ${how}.`;
   const summary = chosen.result.summary.length + note.length <= 4000 ? chosen.result.summary + note : chosen.result.summary;
   return { ...chosen.result, summary, measurements, chargedMicros: charged, costStatus };
 }
