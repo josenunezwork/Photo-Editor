@@ -4,7 +4,7 @@ import { GENERAL_IMAGE_TEST_POLICY } from '@/test/generalImageModelFixture';
 import { bindGeneralImagePythonToolContext, GENERAL_IMAGE_MATTING_HELPER_REVISION, GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION, qualifiedGeneralImagePythonTools, type GeneralImageQualifiedPythonTools } from './pythonToolContext';
 import { prepareGeneralImageModelContract } from './modelContract';
 import { describeGeneralImagePythonToolOverview, describeGeneralImagePythonTools } from './pythonToolCatalog';
-import { GENERAL_IMAGE_DEFRINGE_HELPER_REVISION } from './pythonPreludes';
+import { GENERAL_IMAGE_CONTACT_SHADOW_HELPER_REVISION, GENERAL_IMAGE_DEFRINGE_HELPER_REVISION, GENERAL_IMAGE_HARMONIZE_HELPER_REVISION } from './pythonPreludes';
 
 const tools: GeneralImageQualifiedPythonTools = { imageId: 'sha256:b644249f0df0e800436fd6bfa6bba8af0ec9b5b9eafb6fce15fada4664da4e81', matteForeground: { revision: GENERAL_IMAGE_MATTING_HELPER_REVISION } };
 function request(): GeneralImageModelRequest {
@@ -89,6 +89,59 @@ describe('qualified Python helper model discovery', () => {
     const mattingOnly = { ...matte };
     bindGeneralImagePythonToolContext(mattingOnly, tools, () => true);
     expect(prepareGeneralImageModelContract(mattingOnly).instructions).not.toContain('defringeSubjectEdges');
+  });
+
+  it('advertises the harmonize and contact-shadow helpers with the toolkit and steers matching critiques to them', () => {
+    const toolkit = qualifiedGeneralImagePythonTools({ imageId: tools.imageId, revision: GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION });
+    const catalog = describeGeneralImagePythonTools(toolkit) as unknown as Record<string, Record<string, unknown>>;
+    expect(catalog.harmonizeSubjectToScene).toMatchObject({ revision: GENERAL_IMAGE_HARMONIZE_HELPER_REVISION });
+    expect(catalog.addContactShadow).toMatchObject({ revision: GENERAL_IMAGE_CONTACT_SHADOW_HELPER_REVISION });
+    expect(String(catalog.harmonizeSubjectToScene!.call)).toMatch(/^harmonize_subject_to_scene\(image_rgba, subject_mask, \*, strength=1\.0, band_px=24, edit_mask=None, match=/);
+    expect(String(catalog.addContactShadow!.call)).toMatch(/^add_contact_shadow\(image_rgba, subject_mask, \*, light_dir_deg=None, contact_strength=0\.45, cast_strength=0\.0,/);
+    expect(String(catalog.harmonizeSubjectToScene!.example)).toContain('"measurements": r["measurements"]');
+    expect(String(catalog.addContactShadow!.example)).toContain('"measurements": r["measurements"]');
+    expect(String(catalog.harmonizeSubjectToScene!.returns)).toContain('flat numeric dict of at most 20 keys');
+    expect(String(catalog.addContactShadow!.returns)).toContain('flat numeric dict of at most 16 keys');
+    expect(String(catalog.harmonizeSubjectToScene!.useWhen)).toMatch(/Prefer a bounded image-edit for relighting/);
+    expect(String(catalog.addContactShadow!.useWhen)).toMatch(/Prefer a bounded image-edit for complex shadows/);
+    const overview = describeGeneralImagePythonToolOverview(toolkit) as unknown as Record<string, Record<string, unknown>>;
+    for (const key of ['harmonizeSubjectToScene', 'addContactShadow']) {
+      expect(overview[key]).toMatchObject({ call: catalog[key]!.call, useWhen: catalog[key]!.useWhen });
+      expect(overview[key]).not.toHaveProperty('returns');
+      expect(overview[key]).not.toHaveProperty('handoff');
+    }
+    expect(describeGeneralImagePythonTools(tools)).not.toHaveProperty('harmonizeSubjectToScene');
+    expect(describeGeneralImagePythonTools(tools)).not.toHaveProperty('addContactShadow');
+
+    const steer = (feedback: string, base = request(), qualified = toolkit) => {
+      const input = { ...base, feedback };
+      bindGeneralImagePythonToolContext(input, qualified, () => true);
+      return prepareGeneralImageModelContract(input).instructions;
+    };
+    const harmonize = 'call harmonize_subject_to_scene on the current image';
+    const shadow = 'call add_contact_shadow on the current image';
+    for (const feedback of ['The nurse has a color mismatch with the corridor.', 'Subject tone does not match the warm scene.', 'white-balance inconsistent between subject and room', 'She looks pasted-on.', 'Harmonise the subject with the scene light.', 'exposure mismatch on the figure']) {
+      expect(steer(feedback)).toContain(harmonize);
+    }
+    for (const feedback of ['No contact shadow under the feet.', 'Missing cast shadows on the floor.', 'the person is floating above the floor', 'The product floats.', 'weak grounding at the base', 'drop shadow absent']) {
+      expect(steer(feedback)).toContain(shadow);
+    }
+    const unrelated = steer('req=req-1 box=[0,0,1,1] lighting origin=introduced defect minor/high native-paired suggested=local-compositing');
+    expect(unrelated).not.toContain(harmonize);
+    expect(unrelated).not.toContain(shadow);
+    const both = steer('Pasted-on look with no contact shadow.');
+    expect(both).toContain(harmonize);
+    expect(both).toContain(shadow);
+    expect(both).toContain('A bounded image-edit remains preferred for relighting');
+    expect(both).toContain('A bounded image-edit remains preferred for complex shadows');
+    // Same gates as the defringe procedure: planner, toolkit, experiments left.
+    expect(steer('Pasted-on look with no contact shadow.', { ...request(), remainingExperiments: 0 })).not.toContain(harmonize);
+    expect(steer('Pasted-on look with no contact shadow.', request(), tools)).not.toContain(shadow);
+    const critic = { ...request(), role: 'critic' as const, routing: { route: 'critic' as const, reason: 'critic' as const }, planAllowed: false, feedback: 'Pasted-on look with no contact shadow.' };
+    bindGeneralImagePythonToolContext(critic, toolkit, () => true);
+    expect(prepareGeneralImageModelContract(critic).instructions).not.toContain(shadow);
+    // Other guidance is unchanged by the new critiques: the defringe procedure stays matte-gated.
+    expect(both).not.toContain('for the defringe step');
   });
 
   it('leads planner metadata with per-route constants, then task identity, then per-turn state, without changing content', () => {

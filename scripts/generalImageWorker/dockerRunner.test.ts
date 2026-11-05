@@ -99,6 +99,16 @@ describe('isolated Docker lifecycle', () => {
     const plain = fakeDocker(); await new GeneralImageDockerRunner({ spawn: plain.spawn }).experiment(input, new AbortController().signal);
     expect((JSON.parse(plain.inputs.join('')) as { program: string }).program).toBe(input.program);
   });
+  it('ships every named helper and maps refusal lines back past all of their preludes', async () => {
+    const program = 'def edit(images, context):\n    m = images["source"][..., 3] > 0\n    r = harmonize_subject_to_scene(images["source"], m)\n    return add_contact_shadow(r["pixels"], m)';
+    const refusal = { kind: 'refused', diagnostic: { stage: 'execute', code: 'program-error', exceptionClass: 'ValueError', programLine: 5 } };
+    const fake = fakeDocker({ startOutput: JSON.stringify(refusal), startCode: 1 }); const runner = new GeneralImageDockerRunner({ spawn: fake.spawn });
+    await expect(runner.experiment({ ...input, program }, new AbortController().signal)).resolves.toEqual({ kind: 'refused', diagnostic: { ...refusal.diagnostic, programLine: 3 } });
+    const sent = (JSON.parse(fake.inputs.join('')) as { program: string }).program.split('\n');
+    expect(sent[0]).toContain("'<harmonize_subject_to_scene>'");
+    expect(sent[1]).toContain("'<add_contact_shadow>'");
+    expect(sent.slice(2).join('\n')).toBe(program);
+  });
   it('refuses candidate and observation payloads from nonzero worker exits', async () => {
     const candidate = { kind: 'candidate', pixels: { width: 1, height: 1, rgbaBase64: 'AAAAAA==' }, report: { summary: 'candidate', measurements: {} } };
     const candidateFake = fakeDocker({ startOutput: JSON.stringify(candidate), startCode: 137 });

@@ -1,8 +1,12 @@
 import { inflateSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import { GENERAL_IMAGE_LIMITS } from '@/lib/automation/generalImage/types';
-import { GENERAL_IMAGE_DEFRINGE_HELPER_REVISION, generalImageDefringeHelperSource, prepareGeneralImageProgram, programLineWithoutPrelude } from './pythonPreludes';
+import { GENERAL_IMAGE_CONTACT_SHADOW_HELPER_NAME, GENERAL_IMAGE_CONTACT_SHADOW_HELPER_REVISION, GENERAL_IMAGE_DEFRINGE_HELPER_NAME, GENERAL_IMAGE_DEFRINGE_HELPER_REVISION, GENERAL_IMAGE_HARMONIZE_HELPER_NAME, GENERAL_IMAGE_HARMONIZE_HELPER_REVISION, GENERAL_IMAGE_PYTHON_HELPER_NAMES, generalImageDefringeHelperSource, generalImagePythonHelperSource, prepareGeneralImageProgram, programLineWithoutPrelude } from './pythonPreludes';
 
+function shipped(prelude: string): { name: string; source: string } {
+  const packed = /b64decode\('([A-Za-z0-9+/=]+)'\)/.exec(prelude)![1]!;
+  return { name: /'<([a-z_]+)>'/.exec(prelude)![1]!, source: inflateSync(Buffer.from(packed, 'base64')).toString('utf8') };
+}
 const uses = 'def edit(images, context):\n    return defringe_subject_edges(images["source"], images["mask"][..., 3] > 0)\n';
 
 describe('host-shipped Python helper preludes', () => {
@@ -40,5 +44,59 @@ describe('host-shipped Python helper preludes', () => {
     expect(programLineWithoutPrelude(1, 1)).toBeNull();
     expect(programLineWithoutPrelude(null, 1)).toBeNull();
     expect(programLineWithoutPrelude(4, 0)).toBe(4);
+  });
+
+  it('ships each named helper once, in registry order, one line per helper', () => {
+    expect(GENERAL_IMAGE_PYTHON_HELPER_NAMES).toEqual([GENERAL_IMAGE_DEFRINGE_HELPER_NAME, GENERAL_IMAGE_HARMONIZE_HELPER_NAME, GENERAL_IMAGE_CONTACT_SHADOW_HELPER_NAME]);
+    const program = 'def edit(images, context):\n    m = images["mask"][..., 3] > 0\n    r = add_contact_shadow(images["source"], m)\n    r = harmonize_subject_to_scene(r["pixels"], m)\n    r = add_contact_shadow(r["pixels"], m)\n    return r\n';
+    const prepared = prepareGeneralImageProgram(program)!;
+    expect(prepared.lineOffset).toBe(2);
+    const lines = prepared.program.split('\n');
+    expect(lines.slice(2).join('\n')).toBe(program);
+    expect(lines.slice(0, 2).map(shipped)).toEqual([
+      { name: GENERAL_IMAGE_HARMONIZE_HELPER_NAME, source: generalImagePythonHelperSource(GENERAL_IMAGE_HARMONIZE_HELPER_NAME) },
+      { name: GENERAL_IMAGE_CONTACT_SHADOW_HELPER_NAME, source: generalImagePythonHelperSource(GENERAL_IMAGE_CONTACT_SHADOW_HELPER_NAME) },
+    ]);
+    const all = prepareGeneralImageProgram(`${uses}# ${GENERAL_IMAGE_HARMONIZE_HELPER_NAME} ${GENERAL_IMAGE_CONTACT_SHADOW_HELPER_NAME}\n`)!;
+    expect(all.lineOffset).toBe(3);
+    expect(all.program.split('\n').slice(0, 3).map(line => shipped(line).name)).toEqual([...GENERAL_IMAGE_PYTHON_HELPER_NAMES]);
+    // Every helper together still leaves the caller several thousand characters.
+    expect(GENERAL_IMAGE_LIMITS.maxProgramCharacters - all.program.length).toBeGreaterThan(5_000);
+  });
+
+  it('ships the new helpers only on a whole-word reference and pins their revisions to the Python sources', () => {
+    for (const name of [GENERAL_IMAGE_HARMONIZE_HELPER_NAME, GENERAL_IMAGE_CONTACT_SHADOW_HELPER_NAME]) {
+      const near = `def edit(images, context):\n    my_${name} = 1\n    ${name}_x = 2\n`;
+      expect(prepareGeneralImageProgram(near)).toEqual({ program: near, lineOffset: 0 });
+      const single = prepareGeneralImageProgram(`def edit(images, context):\n    return ${name}(images["source"], images["mask"][..., 3] > 0)\n`)!;
+      expect(single.lineOffset).toBe(1);
+      expect(shipped(single.program.split('\n')[0]!).name).toBe(name);
+    }
+    const harmonize = generalImagePythonHelperSource(GENERAL_IMAGE_HARMONIZE_HELPER_NAME);
+    expect(harmonize).toContain(`HARMONIZE_REVISION = "${GENERAL_IMAGE_HARMONIZE_HELPER_REVISION}"`);
+    expect(harmonize).toContain('def harmonize_subject_to_scene(image_rgba, subject_mask, *, strength=1.0, band_px=24, edit_mask=None,');
+    expect(harmonize).toContain('measurements (flat\n    numbers, <= 20 keys');
+    const shadow = generalImagePythonHelperSource(GENERAL_IMAGE_CONTACT_SHADOW_HELPER_NAME);
+    expect(shadow).toContain(`CONTACT_SHADOW_REVISION = "${GENERAL_IMAGE_CONTACT_SHADOW_HELPER_REVISION}"`);
+    expect(shadow).toContain('def add_contact_shadow(image_rgba, subject_mask, *, light_dir_deg=None, contact_strength=0.45, cast_strength=0.0,');
+    for (const source of [harmonize, shadow]) expect(source).not.toMatch(/^(?:import|from) (?!numpy|scipy|math)/m);
+  });
+
+  it('checks the combined length of every shipped prelude, not each one alone', () => {
+    const both = `${uses}# ${GENERAL_IMAGE_HARMONIZE_HELPER_NAME}\n`;
+    const preludes = prepareGeneralImageProgram(both)!.program.length - both.length;
+    const defringeOnly = prepareGeneralImageProgram(uses)!.program.length - uses.length;
+    expect(preludes).toBeGreaterThan(defringeOnly);
+    const padded = both + '#'.repeat(GENERAL_IMAGE_LIMITS.maxProgramCharacters - preludes - both.length);
+    expect(prepareGeneralImageProgram(padded)?.program.length).toBe(GENERAL_IMAGE_LIMITS.maxProgramCharacters);
+    expect(prepareGeneralImageProgram(padded + '#')).toBeNull();
+    // The same caller program fits with the defringe prelude alone.
+    expect(prepareGeneralImageProgram(padded.replace(`# ${GENERAL_IMAGE_HARMONIZE_HELPER_NAME}`, '#'))).not.toBeNull();
+  });
+
+  it('maps worker lines back past several preludes', () => {
+    expect(programLineWithoutPrelude(5, 3)).toBe(2);
+    expect(programLineWithoutPrelude(3, 3)).toBeNull();
+    expect(programLineWithoutPrelude(2, 2)).toBeNull();
   });
 });
