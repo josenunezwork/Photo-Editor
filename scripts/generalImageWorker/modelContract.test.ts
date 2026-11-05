@@ -295,7 +295,7 @@ describe('provider-private source comparison', () => {
     expect(validateGeneralImageModelProposal({ proposal: partial }, { ...critic, requirements: [...critic.requirements, { id: 'req-2', text: 'Preserve another visible detail.' }] })).toMatchObject({ verdict: 'accept', metRequirementIds: ['req-1'], unmetRequirementIds: ['req-2'] });
   });
   it('forces preservation regressions to revise without promoting unclassified observations', () => {
-    expect(review({ ...critique, sourceComparison: { ...comparison, preservation: { ...comparison.preservation, result: 'regressed', candidateDifferences: ['A source contour is displaced.'] } } })).toMatchObject({ verdict: 'revise', issues: ['Source comparison reports a preservation regression.'], metRequirementIds: [] });
+    expect(review({ ...critique, sourceComparison: { ...comparison, preservation: { ...comparison.preservation, result: 'regressed', candidateDifferences: ['A source contour is displaced.'] } } })).toMatchObject({ verdict: 'revise', issues: ['Source comparison reports a preservation regression.'], metRequirementIds: ['req-1'], unmetRequirementIds: [] });
   });
   it('keeps inspection unchanged and allows explained intentional geometry changes', () => {
     const inspect = { proposal: { kind: 'inspect', views: [{ assetId: 'source', rect: { x: 0, y: 0, width: 1, height: 1 } }] } };
@@ -796,5 +796,25 @@ describe('negotiated localized critic evidence', () => {
       verdict: 'accept',
       qualityEvidence: { findings: [validIsland, validFringe] },
     });
+  });
+});
+
+describe('REPAIR continuity and finding-scope guidance', () => {
+  const continuity = 'When REPAIR has fewer and less severe open findings than the other reviewed candidates, continue from REPAIR instead of restarting from ORIGINAL or SOURCE; address one defect class per image-edit; restart only when REPAIR has a major or critical introduced finding.';
+  const scope = 'A REPAIR image-edit changes only its open finding boxes (padded 12 px) plus a thin band (6-20 px) just outside the subject edge; a box outside that reach is refused before dispatch, so use CURRENT or SOURCE with a targetRegionId whose mask covers it.';
+  it('appears only with an admitted REPAIR input and carries the same reach numbers as the repair restrictions copy', () => {
+    const offered = prepareGeneralImageModelContract(repairRequest).instructions;
+    expect(offered).toContain(continuity);
+    expect(offered).toContain(scope);
+    expect(offered).toMatch(/padded 12 px\) plus a thin band \(6-20 px\)/);
+    for (const text of [prepareGeneralImageModelContract({ ...repairRequest, repairInput: undefined, previews: [] }).instructions, prepareGeneralImageModelContract(request).instructions]) {
+      expect(text).not.toContain(continuity);
+      expect(text).not.toContain(scope);
+    }
+  });
+  it('softens the planner role from a complete attempt to a focused step that keeps reviewed progress', () => {
+    const text = prepareGeneralImageModelContract(request).instructions;
+    expect(text).toContain('so make each candidate a focused step on the open findings that keeps progress already reviewed.');
+    expect(text).not.toContain('a complete attempt at the open findings');
   });
 });

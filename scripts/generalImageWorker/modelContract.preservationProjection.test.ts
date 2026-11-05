@@ -12,7 +12,7 @@ const critique={kind:'critique',verdict:'accept',uncertainReason:null,summary:'C
 
 describe('preservation regression issue projection',()=>{
  it('keeps the typed regression verdict without inventing blockers from neutral or positive observations',()=>{
-  const proposal=validateGeneralImageModelProposal({proposal:critique},request);expect(proposal).toMatchObject({kind:'critique',verdict:'revise',issues:['Source comparison reports a preservation regression.'],metRequirementIds:[]});expect(JSON.stringify(proposal)).not.toContain(difference);expect(JSON.stringify(proposal)).not.toContain('The mailbox flag remains intact.');
+  const proposal=validateGeneralImageModelProposal({proposal:critique},request);expect(proposal).toMatchObject({kind:'critique',verdict:'revise',issues:['Source comparison reports a preservation regression.'],metRequirementIds:['req-1'],unmetRequirementIds:[]});expect(JSON.stringify(proposal)).not.toContain(difference);expect(JSON.stringify(proposal)).not.toContain('The mailbox flag remains intact.');
  });
  it('retains explicit blocking issues separately from unclassified source-comparison differences',()=>{
   expect(validateGeneralImageModelProposal({proposal:{...critique,issues:['The source cap is missing from the result.']}},request)).toMatchObject({verdict:'revise',issues:['The source cap is missing from the result.']});
