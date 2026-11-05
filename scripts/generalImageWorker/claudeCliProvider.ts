@@ -132,9 +132,17 @@ export function createClaudeCliGeneralImageProviderBackend(options: ClaudeCliGen
         const projected = projectClaudeRequest(structuredClone(request));
         let admitted: VerifiedClaudeExecutable;
         try { admitted = await executable(signal, deadline - 5000); }
-        catch { verified = null; if (signal.aborted) throw aborted(); throw new GeneralImageModelTurnError('model-provider-unavailable'); }
+        catch {
+          if (signal.aborted) throw aborted();
+          // A turn whose deadline left no room for the digest is this turn's refusal, not a backend outage; keep any cached identity.
+          if (performance.now() >= deadline - 5000) throw new GeneralImageModelTurnError('provider-refused', null, 'claude-cli:verify-deadline');
+          verified = null; throw new GeneralImageModelTurnError('model-provider-unavailable');
+        }
         stage = 'process';
-        const result = await runClaudeCliProcess({ executable: admitted, model, effort, maxOutputTokens: policy.maxOutputTokens, maxBudgetUsd, system: projected.system, schemaText: projected.schemaText, input: projected.input, deadline, captureFailureDiagnostic: true, onStart, beforeDispatch }, signal);
+        let result: Awaited<ReturnType<typeof runClaudeCliProcess>>;
+        // Setup refusals before any spawn (deadline, argv bound, workspace) are this turn's refusal with no hold, never a plain Error.
+        try { result = await runClaudeCliProcess({ executable: admitted, model, effort, maxOutputTokens: policy.maxOutputTokens, maxBudgetUsd, system: projected.system, schemaText: projected.schemaText, input: projected.input, deadline, captureFailureDiagnostic: true, onStart, beforeDispatch }, signal); }
+        catch (error) { if (signal.aborted) throw aborted(); if (error instanceof GeneralImageModelTurnError) throw error; throw new GeneralImageModelTurnError('provider-refused', null, 'claude-cli:process:setup'); }
         process = result.receipt; failure = result.failureDiagnostic ?? null;
         if (!process.groupAbsent || !process.workspaceRemoved) halted = true;
         if (process.failure === 'spawn-error' && process.pid === null) verified = null;

@@ -143,6 +143,16 @@ describe('Claude CLI planner/critic backend with injected process results', () =
     expect(deadline - before).toBeLessThanOrEqual(30_100); expect(deadline - before).toBeGreaterThan(29_000);
     await expect(backend().propose(request, signal(), Date.now() - 1)).rejects.toMatchObject({ name: 'AbortError' });
   });
+  it('turns a setup failure before any spawn into a provider refusal without a hold, never a plain Error', async () => {
+    vi.mocked(runClaudeCliProcess).mockRejectedValueOnce(new Error('The planner arguments exceed the bound.'));
+    await expect(backend().propose(request, signal())).rejects.toMatchObject({ name: 'GeneralImageModelTurnError', reason: 'provider-refused', receipt: null });
+  });
+  it('refuses a turn whose deadline leaves no room for the digest without reporting the backend unavailable', async () => {
+    vi.mocked(verifyClaudeExecutable).mockRejectedValueOnce(new Error('The planner operation was cancelled.'));
+    await expect(backend().propose(request, signal(), Date.now() + 3_000)).rejects.toMatchObject({ reason: 'provider-refused' });
+    vi.mocked(verifyClaudeExecutable).mockRejectedValueOnce(new Error('profile'));
+    await expect(backend().propose(request, signal(), Date.now() + 60_000)).rejects.toMatchObject({ reason: 'model-provider-unavailable' });
+  });
   it('refuses image edits like the Gemini text backend', async () => {
     await expect(backend().imageEdit({} as never, signal())).rejects.toThrow('unavailable');
   });
