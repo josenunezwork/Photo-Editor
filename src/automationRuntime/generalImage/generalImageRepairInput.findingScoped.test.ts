@@ -1,0 +1,112 @@
+import { describe, expect, it, vi } from 'vitest';
+import { sha256Bytes } from '@/lib/automation/core/digest';
+import { deriveGeneralImageFindingScopedMask } from '@/lib/automation/generalImage/findingScopedFootprint';
+import { decodeGeneralImagePixels, encodeGeneralImagePixels, measureGeneralImageCandidate } from '@/lib/automation/generalImage/pixels';
+import type { GeneralImageQualityFinding } from '@/lib/automation/generalImage/qualityEvidenceTypes';
+import type { GeneralImageRegionResource } from '@/lib/automation/generalImage/regionTypes';
+import { GENERAL_IMAGE_REPAIR_INPUT_SCHEMA, type GeneralImageRepairActivationRequest, type GeneralImageRepairReviewReceipt } from '@/lib/automation/generalImage/repairInputTypes';
+import { digestGeneralImageWorkingScope } from '@/lib/automation/generalImage/workingInputProtocol';
+import type { GeneralImageWorkingOutputProof } from '@/lib/automation/generalImage/workingInputTypes';
+import type { GeneralImageAsset, GeneralImageCandidate, GeneralImageModelRequest, GeneralImageModelTurnResult, GeneralImagePixels, GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
+import { readGeneralImageRetainedNativeFootprint } from './generalImageNativeAdjustmentFootprint';
+import { activateGeneralImageRepairSelection, generalImageRepairBase } from './generalImageRepairInput';
+import { GeneralImageWorkingInputs, type GeneralImageWorkingContext } from './generalImageWorkingInput';
+
+const W = 80, H = 30;
+const image = (pixel: (x: number, y: number) => readonly number[]) => { const rgba = new Uint8Array(W * H * 4); for (let y = 0; y < H; y += 1) for (let x = 0; x < W; x += 1) rgba.set(pixel(x, y), (y * W + x) * 4); return encodeGeneralImagePixels(W, H, rgba)!; };
+const alphaOf = (pixels: GeneralImagePixels) => { const rgba = decodeGeneralImagePixels(pixels)!; return Array.from({ length: W * H }, (_, index) => rgba[index * 4 + 3]!); };
+const inBase = (x: number, y: number) => x >= 6 && x < 20 && y >= 4 && y < 26;
+const source: GeneralImageAsset = { id: 'source', name: 'Source', role: 'source', ...image((x, y) => [x, y, 9, 255]) };
+const permission: GeneralImageAsset = { id: 'permission', name: 'Permission', role: 'mask', ...image((x) => [0, 0, 0, x < 76 ? 255 : 0]) };
+const footprint = image((x, y) => [0, 0, 0, inBase(x, y) ? 255 : 0]);
+const parent = image((x, y) => inBase(x, y) ? [200, y, 9, 255] : [x, y, 9, 255]);
+const context: GeneralImageWorkingContext = { taskId: 'task', intentEpoch: 0, goal: 'Clean the edge', userDirections: [], requirements: [{ id: 'one', text: 'Clean the edge' }, { id: 'two', text: 'Preserve the rest' }], serviceContextDigest: 'a'.repeat(64), source, mask: permission };
+const finding = (bbox: GeneralImageQualityFinding['bbox'], patch: Partial<GeneralImageQualityFinding> = {}): GeneralImageQualityFinding => ({ requirementId: 'one', viewIds: ['a', 'b'], bbox, category: 'matte-edge', sourceObservation: 'Pale rim', candidateObservation: 'Pale rim remains', origin: 'inherited', disposition: 'defect', severity: 'minor', confidence: 'high', suggestedIntervention: 'bounded-image-repair', ...patch });
+const evidence = (findings: GeneralImageQualityFinding[]) => ({ version: 'general-image-localized-quality-v1' as const, viewSetDigest: 'e'.repeat(64), findings });
+// Just right of the base edge: x 21-23, y 9-11 in the 80x30 frame.
+const nearBox = { x: 21 / W, y: 9 / H, width: 3 / W, height: 3 / H };
+
+async function setup(findings: GeneralImageQualityFinding[] = [finding(nearBox)], held?: { kind: 'original-permission' }) {
+  const state = new GeneralImageWorkingInputs();
+  const sourceSha256 = await sha256Bytes(decodeGeneralImagePixels(source)!); const protectionMaskSha256 = await sha256Bytes(decodeGeneralImagePixels(permission)!);
+  const effectiveMaskSha256 = held ? protectionMaskSha256 : await sha256Bytes(decodeGeneralImagePixels(footprint)!);
+  const alpha = alphaOf(footprint);
+  const region = { id: 'held', taskId: 'task', intentEpoch: 0, sourceAssetId: 'source', sourceSha256, width: W, height: H, alpha8Base64: btoa(String.fromCharCode(...alpha)) } as GeneralImageRegionResource;
+  const candidate: GeneralImageCandidate = { id: 'candidate', pixels: parent, summary: 'Unaccepted edit', measurement: measureGeneralImageCandidate(source, parent, permission)!, hardChecks: 'passed', review: 'revise', reviewSummary: 'Rim remains', reviewRevision: 0, requirementIds: ['one', 'two'], metRequirementIds: [], qualityEvidence: evidence(findings) };
+  const scopeDigest = await digestGeneralImageWorkingScope({ ...context, width: W, height: H, sourceSha256, protectionMaskSha256 });
+  const proof = async (outputId: string, pixels: GeneralImagePixels, mask: string | null): Promise<GeneralImageWorkingOutputProof> => ({ version: 'general-image-working-input-v1', taskId: 'task', intentEpoch: 0, outputId, kind: 'image-service', sourceSha256, protectionMaskSha256, scopeDigest, serviceContextDigest: context.serviceContextDigest, width: W, height: H, candidatePixelDigest: await sha256Bytes(decodeGeneralImagePixels(pixels)!), candidatePngDigest: 'b'.repeat(64), effectiveMaskSha256: mask });
+  const output = await proof('output', parent, effectiveMaskSha256);
+  const heldFootprint = held ? { kind: 'original-permission' as const, permission, isCurrent: () => true } : { kind: 'region-resource' as const, region, permission, isCurrent: () => true };
+  expect(await state.retain(candidate, output, context, () => true, heldFootprint)).toBe(true);
+  const request = (target: GeneralImageCandidate) => ({ taskId: 'task', intentEpoch: 0, role: 'critic', shareEvidence: true, repairReviewVersion: GENERAL_IMAGE_REPAIR_INPUT_SCHEMA, routingPolicyId: 'c'.repeat(64), routing: { route: 'expert-critic', reason: 'generative-review' }, workingReview: state.reviewBinding(target, context) }) as GeneralImageModelRequest;
+  function settle(target: GeneralImageCandidate, targetOutput: GeneralImageWorkingOutputProof) {
+    const sent = request(target);
+    const review: GeneralImageRepairReviewReceipt = { version: GENERAL_IMAGE_REPAIR_INPUT_SCHEMA, purpose: 'reviewed-repair', verdict: 'revise', taskId: 'task', intentEpoch: 0, outputId: targetOutput.outputId, reviseReviewId: `revise-${targetOutput.outputId}`, reviewSequence: 1, scopeDigest, candidatePixelDigest: targetOutput.candidatePixelDigest, candidatePngDigest: targetOutput.candidatePngDigest, effectiveMaskSha256: targetOutput.effectiveMaskSha256, reviewInputDigest: 'd'.repeat(64), routingPolicyId: sent.routingPolicyId, route: 'expert-critic', model: 'expert', summary: 'Rim remains', issues: ['Pale rim'], metRequirementIds: ['two'], unmetRequirementIds: ['one'] };
+    const turn: GeneralImageModelTurnResult = { proposal: { kind: 'critique', verdict: 'revise', summary: review.summary, issues: review.issues, metRequirementIds: review.metRequirementIds, unmetRequirementIds: review.unmetRequirementIds }, receipt: { taskId: 'task', intentEpoch: 0, policyId: sent.routingPolicyId, route: 'expert-critic', model: 'expert', reservedMicros: 10, usage: null }, workingRepairReview: review };
+    state.beginRepairReview(sent); state.observeReview(sent, turn); state.selectRepair(target.id);
+  }
+  const activate = vi.fn(async (value: GeneralImageRepairActivationRequest) => ({ ...value, activationId: 'activation', candidatePixelDigest: value.outputId === output.outputId ? output.candidatePixelDigest : childDigest.value, candidatePngDigest: 'b'.repeat(64), expiresAt: 1000 }));
+  const childDigest = { value: '' };
+  const worker = { activateRepairInput: activate, activateLocalRepairInput: activate } as unknown as GeneralImageWorkerPort;
+  settle(candidate, output);
+  const select = (target = candidate) => state.activateRepair(target, context, worker, new AbortController().signal, () => true, () => 0);
+  return { state, candidate, output, proof, settle, select, worker, childDigest, heldFootprint };
+}
+
+describe('finding-scoped REPAIR selection', () => {
+  it('narrows an image-edit REPAIR to open localized findings and holds a footprint matching the worker recompute', async () => {
+    const f = await setup([finding(nearBox), finding({ x: 0.9, y: 0.9, width: 0.05, height: 0.05 }, { disposition: 'nonissue', severity: 'none' })]);
+    const selected = (await f.select())!;
+    expect(selected.input.footprint).toMatchObject({ kind: 'finding-scoped', base: { kind: 'retained-mask', pixels: { rgbaBase64: footprint.rgbaBase64 } }, boxes: [{ x: 21, y: 9, width: 3, height: 3 }], outwardPx: 6 });
+    expect(selected.findingScope).toMatchObject({ citedBoxes: [{ x: 21, y: 9, width: 3, height: 3 }], boxes: [{ x: 9, y: 0, width: 27, height: 24 }], outwardPx: 6, unreachable: [] });
+    const scoped = selected.input.footprint as Extract<typeof selected.input.footprint, { kind: 'finding-scoped' }>;
+    const recomputed = deriveGeneralImageFindingScopedMask({ base: footprint, permission, citedBoxes: scoped.boxes, outwardPx: scoped.outwardPx, width: W, height: H })!;
+    expect(selected.footprint?.rgbaBase64).toBe(recomputed.rgbaBase64);
+    expect(readGeneralImageRetainedNativeFootprint(selected.heldFootprint, permission)?.rgbaBase64).toBe(recomputed.rgbaBase64);
+    expect(generalImageRepairBase(selected.heldFootprint)).toBe(f.heldFootprint);
+    const a = alphaOf(selected.footprint!);
+    expect(a[10 * W + 22]).toBe(255); expect(a[10 * W + 7]).toBe(0); expect(a[28 * W + 10]).toBe(0);
+  });
+
+  it('keeps today’s payload without open localized findings and for local integration', async () => {
+    const f = await setup([finding(nearBox, { disposition: 'nonissue' }), finding(nearBox, { severity: 'none' }), finding({ ...nearBox, width: 0 })]);
+    const selected = (await f.select())!;
+    expect(selected.input.footprint.kind).toBe('retained-mask'); expect(selected.findingScope).toBeUndefined();
+    const g = await setup();
+    const record = { pixels: parent, output: g.output, footprint: g.heldFootprint };
+    const review = { reviseReviewId: 'revise-output', reviewSequence: 1 } as GeneralImageRepairReviewReceipt;
+    const local = (await activateGeneralImageRepairSelection({ origin: record, review, context, selectionRevision: 9, worker: g.worker, signal: new AbortController().signal, isCurrent: () => true, now: () => 0, localParent: { kind: 'original' }, findings: [finding(nearBox)] }))!;
+    expect(local.input.footprint.kind).toBe('retained-mask'); expect(local.findingScope).toBeUndefined();
+  });
+
+  it('uses a task-permission base when the parent used task permission', async () => {
+    const f = await setup([finding(nearBox)], { kind: 'original-permission' });
+    const selected = (await f.select())!;
+    expect(selected.input.footprint).toMatchObject({ kind: 'finding-scoped', base: { kind: 'task-permission' } });
+    expect(alphaOf(selected.footprint!).filter(Boolean).length).toBe(27 * 24); // the box padded by 12 and clipped at y=0
+  });
+
+  it('still returns a selection with an all-zero footprint when every box is unreachable', async () => {
+    const f = await setup([finding({ x: 70 / W, y: 26 / H, width: 2 / W, height: 2 / H })]);
+    const selected = (await f.select())!;
+    expect(selected.findingScope).toMatchObject({ unreachable: [0], bounds: null });
+    expect(alphaOf(selected.footprint!).every(value => value === 0)).toBe(true);
+  });
+
+  it('chains the next finding-scoped repair from the first base, not the narrowed mask', async () => {
+    const f = await setup();
+    const selected = (await f.select())!;
+    const childPixels = image((x, y) => alphaOf(selected.footprint!)[y * W + x] ? [1, 2, 3, 255] : inBase(x, y) ? [200, y, 9, 255] : [x, y, 9, 255]);
+    const childOutput = await f.proof('child', childPixels, await sha256Bytes(decodeGeneralImagePixels(selected.footprint!)!));
+    f.childDigest.value = childOutput.candidatePixelDigest;
+    // A later open finding inside the base but outside the narrowed mask.
+    const child: GeneralImageCandidate = { ...f.candidate, id: 'child', pixels: childPixels, qualityEvidence: evidence([finding({ x: 8 / W, y: 24 / H, width: 2 / W, height: 2 / H })]) };
+    expect(await f.state.retain(child, childOutput, context, () => true, selected.heldFootprint)).toBe(true);
+    f.settle(child, childOutput);
+    const next = (await f.select(child))!;
+    expect(next).not.toBeNull();
+    expect(next.input.footprint).toMatchObject({ kind: 'finding-scoped', base: { kind: 'retained-mask', pixels: { rgbaBase64: footprint.rgbaBase64 } }, boxes: [{ x: 8, y: 24, width: 2, height: 2 }] });
+    expect(next.findingScope?.unreachable).toEqual([]);
+    expect(generalImageRepairBase(next.heldFootprint)).toBe(f.heldFootprint);
+  });
+});

@@ -34,6 +34,33 @@ describe('separate canonically reviewed REPAIR wire contracts', () => {
     const { footprint: _footprint, ...missing } = input;
     for (const invalid of [missing, { ...input, footprint: undefined }, { ...input, footprint: null }, { ...input, footprint: { kind: 'task-permission', pixels } }, { ...input, footprint: { kind: 'retained-mask', pixels: { ...pixels, width: 4_194_305 } } }, { ...input, targetRegionId: 'new-mask' }]) expect(parseGeneralImageRepairServiceInput(invalid)).toBeNull();
   });
+  it('parses an exact finding-scoped payload and refuses out-of-frame boxes, too many boxes and an out-of-range outward radius', () => {
+    const frame = encodeGeneralImagePixels(40, 30, new Uint8Array(40 * 30 * 4).fill(255))!;
+    const mask = encodeGeneralImagePixels(40, 30, new Uint8Array(40 * 30 * 4))!;
+    const box = { x: 4, y: 5, width: 10, height: 6 };
+    const scoped = { kind: 'finding-scoped', base: { kind: 'task-permission' }, boxes: [box], outwardPx: 6 };
+    const input = { purpose: PURPOSE, activationId: 'repair-activation', selectionRevision: 2, scopeDigest: hash, pixels: frame, footprint: scoped };
+    expect(parseGeneralImageRepairServiceInput(input)).toEqual(input);
+    expect(parseGeneralImageRepairServiceInput({ ...input, footprint: { ...scoped, base: { kind: 'retained-mask', pixels: mask }, boxes: [box, { x: 30, y: 24, width: 10, height: 6 }], outwardPx: 20 } })).not.toBeNull();
+    expect(parseGeneralImageRepairServiceInput({ ...input, footprint: { ...scoped, outwardPx: 4 } })).not.toBeNull();
+    for (const footprint of [
+      { ...scoped, boxes: [{ x: 31, y: 5, width: 10, height: 6 }] },
+      { ...scoped, boxes: [{ x: 4, y: 25, width: 10, height: 6 }] },
+      { ...scoped, boxes: [{ x: -1, y: 5, width: 10, height: 6 }] },
+      { ...scoped, boxes: [{ x: 4, y: 5, width: 0, height: 6 }] },
+      { ...scoped, boxes: [{ x: 4.5, y: 5, width: 10, height: 6 }] },
+      { ...scoped, boxes: [] },
+      { ...scoped, boxes: Array(5).fill(box) },
+      { ...scoped, boxes: [{ ...box, normalized: true }] },
+      { ...scoped, outwardPx: 3 },
+      { ...scoped, outwardPx: 21 },
+      { ...scoped, outwardPx: 6.5 },
+      { ...scoped, base: { kind: 'retained-mask', pixels } },
+      { ...scoped, base: { kind: 'finding-scoped', base: { kind: 'task-permission' }, boxes: [box], outwardPx: 6 } },
+      { ...scoped, base: null },
+      { ...scoped, mask: pixels },
+    ]) expect(parseGeneralImageRepairServiceInput({ ...input, footprint })).toBeNull();
+  });
   it('exposes only a bounded advisory planner context and a distinct explicit capability', () => {
     const context = { version: SCHEMA, sourceAssetId: 'REPAIR', verdict: 'revise', summary: review.summary, issues: review.issues };
     expect(parseGeneralImageRepairInputPlanningContext(context)).toEqual(context);

@@ -5,19 +5,46 @@ import { parseGeneralImageRepairActivation, parseGeneralImageRepairReviewReceipt
 import { GENERAL_IMAGE_REPAIR_INPUT_SCHEMA, GENERAL_IMAGE_REPAIR_INPUT_PURPOSE, type GeneralImageRepairReviewReceipt, type GeneralImageRepairServiceInput } from '@/lib/automation/generalImage/repairInputTypes';
 import type { GeneralImageWorkingOutputProof } from '@/lib/automation/generalImage/workingInputTypes';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageModelRequest, type GeneralImageModelTurnResult, type GeneralImagePixels, type GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
-import type { GeneralImageRetainedNativeFootprint } from './generalImageNativeAdjustmentFootprint';
-import { generalImageWorkingScope, type GeneralImageWorkingContext } from './generalImageWorkingScope';
+import { readGeneralImageRetainedNativeFootprint, type GeneralImageRetainedNativeFootprint } from './generalImageNativeAdjustmentFootprint';
+import { GENERAL_IMAGE_FINDING_SCOPE_LIMITS, deriveGeneralImageFindingScopedMask, generalImageOpenFindingBoxes, resolveGeneralImageFindingScope, type GeneralImageFindingScope } from '@/lib/automation/generalImage/findingScopedFootprint';
+import type { GeneralImageQualityFinding } from '@/lib/automation/generalImage/qualityEvidenceTypes';
+import type { GeneralImageRegionResource } from '@/lib/automation/generalImage/regionTypes';
+import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import { generalImageWorkingPixelDigest, generalImageWorkingScope, type GeneralImageWorkingContext } from './generalImageWorkingScope';
 import { readGeneralImageRepairFootprint } from './generalImageRepairFootprint';
 import { preservesGeneralImageWorkingInput } from './generalImageWorkingScope';
 
 export interface GeneralImageRepairOrigin {
   readonly pixels: GeneralImagePixels; readonly output: GeneralImageWorkingOutputProof;
   readonly footprint?: GeneralImageRetainedNativeFootprint;
+  /** The first finding-scoped base in this output's repair chain; absent outside such a chain. */
+  readonly repairBase?: GeneralImageRetainedNativeFootprint;
 }
 export interface GeneralImageRepairSelection {
-  readonly input: GeneralImageRepairServiceInput; readonly footprint: GeneralImageAsset | null;
+  readonly input: GeneralImageRepairServiceInput;
+  /** The effective edit mask: the narrowed mask for a finding-scoped repair (all-zero when no box is reachable). */
+  readonly footprint: GeneralImageAsset | null;
   readonly heldFootprint: GeneralImageRetainedNativeFootprint; readonly output: GeneralImageWorkingOutputProof;
   readonly review: GeneralImageRepairReviewReceipt; readonly isCurrent: () => boolean;
+  /** Present when open localized findings narrowed the footprint; `unreachable` boxes must be refused before dispatch. */
+  readonly findingScope?: GeneralImageFindingScope;
+}
+// A narrowed footprint remembers the base it was derived from, so a chained repair derives from that base again.
+const scopedBases = new WeakMap<GeneralImageRetainedNativeFootprint, GeneralImageRetainedNativeFootprint>();
+export function generalImageRepairBase(held: GeneralImageRetainedNativeFootprint): GeneralImageRetainedNativeFootprint | undefined { return scopedBases.get(held); }
+
+/** The narrowed mask is held as a derived region resource whose effective bytes equal the worker's recomputed mask. */
+async function scopedHeldFootprint(mask: GeneralImagePixels, base: GeneralImageRetainedNativeFootprint, context: GeneralImageWorkingContext, output: GeneralImageWorkingOutputProof, scope: GeneralImageFindingScope): Promise<GeneralImageRetainedNativeFootprint | null> {
+  const rgba = decodeGeneralImagePixels(mask); if (!rgba) return null;
+  const alpha = new Uint8Array(mask.width * mask.height); let covered = 0;
+  try {
+    for (let index = 0; index < alpha.length; index += 1) { alpha[index] = rgba[index * 4 + 3]!; if (alpha[index]) covered += 1; }
+    let binary = ''; for (let index = 0; index < alpha.length; index += 8192) binary += String.fromCharCode(...alpha.subarray(index, index + 8192));
+    const maskSha256 = await generalImageWorkingPixelDigest(mask); if (!maskSha256) return null;
+    const region: GeneralImageRegionResource = Object.freeze({ id: 'finding-scope', taskId: context.taskId, intentEpoch: context.intentEpoch, sourceAssetId: 'source', sourceSha256: output.sourceSha256, maskSha256, width: mask.width, height: mask.height, version: 1, bounds: scope.bounds ?? { x: 0, y: 0, width: 0, height: 0 }, coverage: covered / alpha.length, parentIds: Object.freeze([]), overlayPreviewId: null, provenance: 'derived', modelId: 'derived', checkpointSha256: null, score: null, scoreKind: null, alpha8Base64: btoa(binary) });
+    const held: GeneralImageRetainedNativeFootprint = Object.freeze({ kind: 'region-resource', region, permission: context.mask, isCurrent: base.isCurrent });
+    scopedBases.set(held, base); return held;
+  } finally { rgba.fill(0); alpha.fill(0); }
 }
 export interface GeneralImageLocalRepairSelection extends Omit<GeneralImageRepairSelection, 'input'> { readonly input: GeneralImageLocalRepairInput }
 export function generalImageRepairReviewFor(request: GeneralImageModelRequest, result: GeneralImageModelTurnResult, origin: GeneralImageRepairOrigin): GeneralImageRepairReviewReceipt | null {
@@ -32,6 +59,8 @@ export function generalImageRepairReviewFor(request: GeneralImageModelRequest, r
 interface RepairActivationOptions {
   readonly origin: GeneralImageRepairOrigin; readonly review: GeneralImageRepairReviewReceipt; readonly context: GeneralImageWorkingContext;
   readonly selectionRevision: number; readonly worker: GeneralImageWorkerPort; readonly signal: AbortSignal; readonly isCurrent: () => boolean; readonly now: () => number;
+  /** The parent candidate's localized critic findings; open ones narrow an image-edit REPAIR footprint. */
+  readonly findings?: readonly GeneralImageQualityFinding[];
 }
 export function activateGeneralImageRepairSelection(input: RepairActivationOptions & { readonly localParent: GeneralImageLocalRepairInput['parent'] }): Promise<GeneralImageLocalRepairSelection | null>;
 export function activateGeneralImageRepairSelection(input: RepairActivationOptions): Promise<GeneralImageRepairSelection | null>;
@@ -42,7 +71,12 @@ export async function activateGeneralImageRepairSelection(input: RepairActivatio
   const scope = await generalImageWorkingScope(context); if (!scope || !current()) return null;
   const scopeDigest = await digestGeneralImageWorkingScope(scope); if (!current() || scopeDigest !== origin.output.scopeDigest) return null;
   const footprint = await readGeneralImageRepairFootprint({ context, output: origin.output, held: origin.footprint, isCurrent: current });
-  if (footprint === undefined || !current() || !preservesGeneralImageWorkingInput(context.source, context.source, origin.pixels, context.mask, footprint)) return null;
+  // A finding-scoped chain accumulates edits across narrowed masks; all of them lie in dilate(base, maxOutwardPx) within permission.
+  const chainBase = origin.repairBase ? readGeneralImageRetainedNativeFootprint(origin.repairBase, context.mask) : undefined;
+  if (origin.repairBase && chainBase === undefined) return null;
+  const chainMask = origin.repairBase ? deriveGeneralImageFindingScopedMask({ base: origin.repairBase.kind === 'original-permission' ? null : chainBase!, permission: context.mask, citedBoxes: [{ x: 0, y: 0, width: context.source.width, height: context.source.height }], outwardPx: GENERAL_IMAGE_FINDING_SCOPE_LIMITS.maxOutwardPx, width: context.source.width, height: context.source.height }) : null;
+  const chainSupport: GeneralImageAsset | null = chainMask ? Object.freeze({ id: 'finding-scope-chain', name: 'Finding-scoped repair chain', role: 'mask', ...chainMask }) : null;
+  if (footprint === undefined || !current() || !preservesGeneralImageWorkingInput(context.source, context.source, origin.pixels, context.mask, origin.repairBase ? chainSupport ?? footprint : footprint)) return null;
   const request = { ...scope, version: GENERAL_IMAGE_PROTOCOL, purpose: GENERAL_IMAGE_REPAIR_INPUT_PURPOSE, outputId: origin.output.outputId, reviseReviewId: review.reviseReviewId, reviewSequence: review.reviewSequence, selectionRevision: input.selectionRevision, scopeDigest, serviceContextDigest: context.serviceContextDigest, effectiveMaskSha256: origin.output.effectiveMaskSha256 };
   const activation = input.localParent
     ? parseGeneralImageLocalRepairActivation(await input.worker.activateLocalRepairInput!({ ...request, purpose: GENERAL_IMAGE_LOCAL_REPAIR_INPUT_PURPOSE }, input.signal))
@@ -51,8 +85,25 @@ export async function activateGeneralImageRepairSelection(input: RepairActivatio
   const activationScope = await digestGeneralImageWorkingScope(activation);
   if (!current() || activationScope !== scopeDigest || activation.taskId !== request.taskId || activation.intentEpoch !== request.intentEpoch || activation.outputId !== request.outputId || activation.reviseReviewId !== request.reviseReviewId || activation.reviewSequence !== request.reviewSequence || activation.selectionRevision !== request.selectionRevision || activation.scopeDigest !== scopeDigest || activation.effectiveMaskSha256 !== origin.output.effectiveMaskSha256 || activation.candidatePixelDigest !== origin.output.candidatePixelDigest || activation.candidatePngDigest !== origin.output.candidatePngDigest || activation.expiresAt <= input.now()) return null;
   if (origin.output.effectiveMaskSha256 !== origin.output.protectionMaskSha256 && footprint === null) return null;
-  const payload: GeneralImageRepairServiceInput['footprint'] = origin.output.effectiveMaskSha256 === origin.output.protectionMaskSha256 ? Object.freeze({ kind: 'task-permission' }) : Object.freeze({ kind: 'retained-mask', pixels: Object.freeze({ width: footprint!.width, height: footprint!.height, rgbaBase64: footprint!.rgbaBase64 }) });
+  let payload: GeneralImageRepairServiceInput['footprint'] = origin.output.effectiveMaskSha256 === origin.output.protectionMaskSha256 ? Object.freeze({ kind: 'task-permission' }) : Object.freeze({ kind: 'retained-mask', pixels: Object.freeze({ width: footprint!.width, height: footprint!.height, rgbaBase64: footprint!.rgbaBase64 }) });
+  let selected: Omit<GeneralImageRepairSelection, 'input'> = { footprint, heldFootprint: origin.footprint, output: origin.output, review, isCurrent: current };
+  // Local integration keeps its existing payloads; an image-edit REPAIR narrows to open localized findings.
+  const boxes = input.localParent ? [] : generalImageOpenFindingBoxes(input.findings, context.source.width, context.source.height);
+  if (boxes.length > 0) {
+    const baseHeld = origin.repairBase ?? origin.footprint;
+    const baseAsset = baseHeld === origin.footprint ? footprint : readGeneralImageRetainedNativeFootprint(baseHeld, context.mask);
+    if (baseAsset === undefined || !current()) return null;
+    const retained = baseHeld.kind !== 'original-permission' && baseAsset !== null;
+    const resolved = resolveGeneralImageFindingScope({ base: retained ? baseAsset : null, permission: context.mask, citedBoxes: boxes, width: context.source.width, height: context.source.height });
+    if (resolved) {
+      const { width, height } = context.source;
+      const mask = resolved.mask ?? encodeGeneralImagePixels(width, height, new Uint8Array(width * height * 4))!;
+      const held = await scopedHeldFootprint(mask, baseHeld, context, origin.output, resolved.scope);
+      if (!held || !current()) return null;
+      payload = Object.freeze({ kind: 'finding-scoped', base: retained ? Object.freeze({ kind: 'retained-mask', pixels: Object.freeze({ width: baseAsset!.width, height: baseAsset!.height, rgbaBase64: baseAsset!.rgbaBase64 }) }) : Object.freeze({ kind: 'task-permission' }), boxes: resolved.scope.citedBoxes, outwardPx: resolved.scope.outwardPx });
+      selected = { ...selected, footprint: Object.freeze({ id: 'finding-scoped-footprint', name: 'Finding-scoped repair footprint', role: 'mask', ...mask }), heldFootprint: held, findingScope: resolved.scope };
+    }
+  }
   const serviceInput: GeneralImageRepairServiceInput = Object.freeze({ purpose: GENERAL_IMAGE_REPAIR_INPUT_PURPOSE, activationId: activation.activationId, selectionRevision: input.selectionRevision, scopeDigest, pixels: origin.pixels, footprint: payload });
-  const selected = { footprint, heldFootprint: origin.footprint, output: origin.output, review, isCurrent: current };
   return input.localParent ? Object.freeze({ ...selected, input: Object.freeze({ ...serviceInput, purpose: GENERAL_IMAGE_LOCAL_REPAIR_INPUT_PURPOSE, parent: input.localParent }) }) : Object.freeze({ ...selected, input: serviceInput });
 }

@@ -1,4 +1,4 @@
-import type { GeneralImagePixels, GENERAL_IMAGE_PROTOCOL } from './types';
+import type { GeneralImageInspectionRect, GeneralImagePixels, GENERAL_IMAGE_PROTOCOL } from './types';
 import type { GeneralImageWorkingScope } from './workingInputTypes';
 
 export const GENERAL_IMAGE_REPAIR_INPUT_SCHEMA = 'general-image-repair-input-v1' as const;
@@ -52,9 +52,14 @@ export interface GeneralImageRepairActivation extends GeneralImageRepairActivati
   readonly candidatePngDigest: string;
   readonly expiresAt: number;
 }
+export type GeneralImageRepairFootprintBase = Readonly<{ kind: 'task-permission' }> | Readonly<{ kind: 'retained-mask'; pixels: GeneralImagePixels }>;
+/**
+ * `finding-scoped` names the parent's base footprint and 1-4 in-frame source-pixel finding boxes; the
+ * worker recomputes the narrowed mask itself (see findingScopedFootprint.ts) and never trusts client pixels for it.
+ */
 export type GeneralImageRepairFootprintPayload =
-  | Readonly<{ kind: 'task-permission' }>
-  | Readonly<{ kind: 'retained-mask'; pixels: GeneralImagePixels }>;
+  | GeneralImageRepairFootprintBase
+  | Readonly<{ kind: 'finding-scoped'; base: GeneralImageRepairFootprintBase; boxes: readonly GeneralImageInspectionRect[]; outwardPx: number }>;
 /** The task's source/mask stay immutable; these host-resolved pixels retain the exact parent footprint. */
 export interface GeneralImageRepairServiceInput {
   readonly purpose: typeof GENERAL_IMAGE_REPAIR_INPUT_PURPOSE;
