@@ -5,7 +5,7 @@ import { chmod, mkdtemp, open, realpath, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 import { isRecord } from '@/lib/guards';
-import { diagnoseClaudeFailureStream, type ClaudeCliFailureDiagnostic } from './claudeCliProtocol';
+import { CLAUDE_CLI_MAX_STRUCTURED_OUTPUT_ATTEMPTS, diagnoseClaudeFailureStream, type ClaudeCliFailureDiagnostic } from './claudeCliProtocol';
 
 export interface ClaudeCliExecutableProfile { readonly version: string; readonly bytes: number; readonly sha256: string }
 /** The installed CLI pin (2.1.314); a different binary is refused until its profile is reviewed. */
@@ -54,13 +54,15 @@ export async function recheckClaudeExecutable(value: VerifiedClaudeExecutable, s
 function groupAbsent(pid: number): boolean { try { process.kill(-pid, 0); return false; } catch (error) { return isRecord(error) && error.code === 'ESRCH'; } }
 function killGroup(pid: number, signal: NodeJS.Signals): void { try { process.kill(-pid, signal); } catch (error) { if (!isRecord(error) || error.code !== 'ESRCH') throw new Error('The planner process group could not be collected.'); } }
 /**
- * Allow-listed environment: no provider keys, no NODE_OPTIONS, no inherited CLI configuration overrides. Structured-output
- * retries stay at one: each retry is another model turn, which --max-turns 1 and the closed stream admission refuse (wave 36).
+ * Allow-listed environment: no provider keys, no NODE_OPTIONS, no inherited CLI configuration overrides.
+ * MAX_STRUCTURED_OUTPUT_RETRIES is the CLI's cap on failed StructuredOutput calls, so it equals the attempt cap: the pinned
+ * 2.1.314 ends error_max_structured_output_retries once failures reach it (at '1', after the first malformed answer). Wave 36
+ * lost 9 of 14 expert reviews to that first failure; with three attempts every replay was admitted in two or three.
  */
 function environment(maxOutputTokens: number): NodeJS.ProcessEnv {
   const value: NodeJS.ProcessEnv = {};
   for (const key of ['HOME', 'PATH', 'USER', 'LOGNAME', 'SHELL', 'LANG', 'LC_ALL', 'TMPDIR', 'SSL_CERT_FILE', 'NODE_EXTRA_CA_CERTS']) if (process.env[key] !== undefined) value[key] = process.env[key];
-  return { ...value, CLAUDE_CODE_MAX_RETRIES: '0', MAX_STRUCTURED_OUTPUT_RETRIES: '1', CLAUDE_CODE_MAX_OUTPUT_TOKENS: String(maxOutputTokens), CLAUDE_CODE_DISABLE_FAST_MODE: '1', DISABLE_AUTOUPDATER: '1' };
+  return { ...value, CLAUDE_CODE_MAX_RETRIES: '0', MAX_STRUCTURED_OUTPUT_RETRIES: String(CLAUDE_CLI_MAX_STRUCTURED_OUTPUT_ATTEMPTS), CLAUDE_CODE_MAX_OUTPUT_TOKENS: String(maxOutputTokens), CLAUDE_CODE_DISABLE_FAST_MODE: '1', DISABLE_AUTOUPDATER: '1' };
 }
 export interface ClaudeProcessReceipt {
   readonly pid: number | null;
@@ -91,11 +93,16 @@ export interface ClaudeProcessInput {
   readonly beforeDispatch?: () => void;
 }
 
-/** The fixed argument vector: no tools, no MCP servers, no slash commands, no session file, one serialized answer. */
+/**
+ * The fixed argument vector: no tools, no MCP servers, no slash commands, no session file, one serialized answer.
+ * --max-turns bounds model calls: after the n-th call is answered the pinned CLI makes call n + 1 only when n + 1 <= --max-turns,
+ * and a successful StructuredOutput ends the loop before that check (a first-try answer reports num_turns 2 under --max-turns 1).
+ * Three attempts therefore need --max-turns 3; the third reports num_turns 4.
+ */
 export function claudeCliArguments(input: Pick<ClaudeProcessInput, 'model' | 'effort' | 'maxBudgetUsd' | 'system' | 'schemaText'>): string[] {
   if (!/^claude-[a-z0-9-]{1,80}$/.test(input.model) || !CLAUDE_CLI_EFFORTS.includes(input.effort) || !Number.isFinite(input.maxBudgetUsd) || input.maxBudgetUsd <= 0 || input.maxBudgetUsd > 10) throw new Error('Invalid planner process configuration.');
   if (Buffer.byteLength(input.system) + Buffer.byteLength(input.schemaText) > MAX_ARGUMENT_BYTES) throw new Error('The planner arguments exceed their bound.');
-  return ['--safe-mode', '--print', '--system-prompt', input.system, '--tools', '', '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}', '--disable-slash-commands', '--no-session-persistence', '--no-chrome', '--prompt-suggestions', 'false', '--permission-mode', 'dontAsk', '--model', input.model, '--max-turns', '1', '--max-budget-usd', String(input.maxBudgetUsd), '--effort', input.effort, '--json-schema', input.schemaText, '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose'];
+  return ['--safe-mode', '--print', '--system-prompt', input.system, '--tools', '', '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}', '--disable-slash-commands', '--no-session-persistence', '--no-chrome', '--prompt-suggestions', 'false', '--permission-mode', 'dontAsk', '--model', input.model, '--max-turns', String(CLAUDE_CLI_MAX_STRUCTURED_OUTPUT_ATTEMPTS), '--max-budget-usd', String(input.maxBudgetUsd), '--effort', input.effort, '--json-schema', input.schemaText, '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose'];
 }
 
 /** Internal transport accepts only the fixed serialization flags; executable admission is caller-owned. */

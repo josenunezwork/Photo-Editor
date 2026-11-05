@@ -32,7 +32,8 @@ describe('owned Claude CLI process transport with local fake executables', () =>
     const result = await invoke(executable, new AbortController(), 6000, () => Promise.reject(new Error('fixture-observer')));
     const value = JSON.parse(Buffer.from(result.stdout).toString());
     expect(value.mode).toBe(0o700); expect(value.keys).toEqual([]); expect(value.fast).toBe('1'); expect(value.input).toBe('fixture-only\n');
-    expect(value.maxOutput).toBe('8192'); expect(value.structuredRetries).toBe('1');
+    expect(value.maxOutput).toBe('8192'); expect(value.structuredRetries).toBe('3');
+    expect(value.args.slice(value.args.indexOf('--max-turns'), value.args.indexOf('--max-turns') + 2)).toEqual(['--max-turns', '3']);
     expect(value.args).toEqual(claudeCliArguments({ ...turn, system: 'fixture', schemaText: '{}' }));
     expect(value.args.slice(value.args.indexOf('--model'), value.args.indexOf('--model') + 2)).toEqual(['--model', 'claude-opus-5-5']);
     expect(value.args.slice(value.args.indexOf('--effort'), value.args.indexOf('--effort') + 2)).toEqual(['--effort', 'low']);
