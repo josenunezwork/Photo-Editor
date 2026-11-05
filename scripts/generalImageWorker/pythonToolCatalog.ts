@@ -9,6 +9,11 @@ export function generalImageHelperFirstContract(): boolean {
   const flag = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env?.GENERAL_IMAGE_HELPER_FIRST_CONTRACT;
   return !/^(?:0|off|false)$/i.test(flag ?? '');
 }
+/** The first-plan composite-tell inventory pays off only while the controller tell ledger carries it, so it is opt-in: GENERAL_IMAGE_TELL_INVENTORY=on (the lean runner sets it with LEAN_TELL_LEDGER=carry|carry+continue). */
+export function generalImageTellInventoryContract(): boolean {
+  const flag = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env?.GENERAL_IMAGE_TELL_INVENTORY;
+  return /^(?:1|on|true)$/i.test(flag ?? '');
+}
 
 /** Describes already-qualified helpers; only pythonToolContext admits availability. */
 export function describeGeneralImagePythonTools(tools: GeneralImageQualifiedPythonTools) {

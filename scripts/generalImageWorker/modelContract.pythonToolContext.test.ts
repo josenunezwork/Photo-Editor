@@ -188,6 +188,11 @@ describe('helper-first shadow and harmonize routing, first-plan inventory and cr
   };
   const critic = (patch: Partial<GeneralImageModelRequest> = {}) => ({ ...request(), role: 'critic' as const, routing: { route: 'critic' as const, reason: 'critic' as const }, planAllowed: false, ...patch });
   const count = (text: string, needle: string) => text.split(needle).length - 1;
+  const withEnv = (patch: Record<string, string>, run: () => void) => {
+    const before = Object.fromEntries(Object.keys(patch).map(key => [key, process.env[key]]));
+    Object.assign(process.env, patch);
+    try { run(); } finally { for (const [key, value] of Object.entries(before)) if (value === undefined) delete process.env[key]; else process.env[key] = value; }
+  };
 
   it('routes the w34 s02 turn-1 shadow to add_contact_shadow first, with no image-edit shadow row and no "also fine"', () => {
     const text = modelText(contract(W34_S02_TURN_1));
@@ -198,7 +203,8 @@ describe('helper-first shadow and harmonize routing, first-plan inventory and cr
     // Turn 1 has no critique: the shared goal ("missing or floating contact shadows") and requirement ("Harmonize") steer neither helper.
     expect(text).not.toContain('call add_contact_shadow on the current image');
     expect(text).not.toContain('call harmonize_subject_to_scene on the current image');
-    expect(text).toContain(INVENTORY);
+    // The inventory rides with the controller tell ledger, which ships off: helper-first alone does not ask for it.
+    expect(text).not.toContain(INVENTORY);
     // With no Python experiments left the helpers cannot run, so the shadow stays on the image-edit row.
     const exhausted = modelText(contract({ ...W34_S02_TURN_1, remainingExperiments: 0 }));
     expect(exhausted).toContain(OLD_SHADOW_ROW);
@@ -219,13 +225,31 @@ describe('helper-first shadow and harmonize routing, first-plan inventory and cr
     expect(modelText(contract(request()))).not.toContain(shadow);
   });
 
-  it('asks for the composite-tell inventory only on a first plan turn with no candidate yet', () => {
+  it('asks for the composite-tell inventory only with GENERAL_IMAGE_TELL_INVENTORY=on, independent of the helper-first switch', () => {
+    expect(modelText(contract(request()))).not.toContain(INVENTORY);
+    expect(modelText(contract(W34_S02_TURN_1))).not.toContain(INVENTORY);
+    withEnv({ GENERAL_IMAGE_TELL_INVENTORY: 'on' }, () => expect(modelText(contract(W34_S02_TURN_1))).toContain(INVENTORY));
+    withEnv({ GENERAL_IMAGE_TELL_INVENTORY: 'off' }, () => expect(modelText(contract(request()))).not.toContain(INVENTORY));
+    withEnv({ GENERAL_IMAGE_TELL_INVENTORY: 'on', GENERAL_IMAGE_HELPER_FIRST_CONTRACT: 'off' }, () => expect(modelText(contract(request()))).toContain(INVENTORY));
+  });
+
+  it('asks for the composite-tell inventory only on a first plan turn with no candidate yet', () => withEnv({ GENERAL_IMAGE_TELL_INVENTORY: 'on' }, () => {
     expect(modelText(contract(request()))).toContain(INVENTORY);
     expect(modelText(contract(request())).match(/at most 8 items/g)).toHaveLength(1);
     expect(modelText(contract({ ...request(), planAllowed: false }))).not.toContain(INVENTORY);
     expect(modelText(contract({ ...request(), previews: [{ assetId: 'previous-candidate', role: 'candidate', width: 1, height: 1, dataUrl: PNG_1X1 }] }))).not.toContain(INVENTORY);
     expect(modelText(contract({ ...request(), observations: [{ kind: 'candidate', candidateId: 'candidate-1', summary: 'revise' }] } as unknown as GeneralImageModelRequest))).not.toContain(INVENTORY);
     expect(modelText(contract(critic(), null))).not.toContain(INVENTORY);
+  }));
+
+  it('does not steer the helpers from a goal or plan-inventory contact or lighting line, only from a review finding line', () => {
+    const shadow = 'call add_contact_shadow on the current image', harmonize = 'call harmonize_subject_to_scene on the current image';
+    const ledger = 'Open composite tells (plan inventory and earlier reviews; normalized source boxes): [x 0.400, y 0.800, w 0.200, h 0.100] major contact; [x 0.100, y 0.200, w 0.300, h 0.400] minor lighting. Address one tell class per step, name the boxes it fixes, and do not finish while one stays open and work remains.';
+    const inventoryOnly = modelText(contract({ ...W34_S02_TURN_1, feedback: `${W34_S02_TURN_1.feedback}\n${ledger}` }));
+    expect(inventoryOnly).not.toContain(shadow);
+    expect(inventoryOnly).not.toContain(harmonize);
+    const finding = modelText(contract({ ...W34_S02_TURN_1, feedback: `${W34_S02_TURN_1.feedback}\nreq=req-1 box=[0.4,0.8,0.2,0.1] contact origin=introduced defect minor/high native-paired suggested=bounded-image-repair candidate="the base meets the floor"` }));
+    expect(finding).toContain(shadow);
   });
 
   it('gives the critic the loss-pattern rules once, in its cached instructions, with the atlas and collateral rule conditional', () => {

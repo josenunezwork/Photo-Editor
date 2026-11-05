@@ -68,15 +68,15 @@ describe('prior open findings must be disposed before an accept', () => {
     }
     const baseline = prepareGeneralImageModelContract(critic);
     expect(prepareGeneralImageModelContract(withPrior([]))).toEqual(baseline);
-    expect(modelText(baseline)).not.toContain('The prior review left these findings open');
+    expect(modelText(baseline)).not.toContain('Earlier reviews left these findings open');
   });
 
   it('lists the prior boxes in critic instructions only when localized evidence is negotiated', () => {
     const text = modelText(prepareGeneralImageModelContract(withPrior()));
-    expect(text).toContain(' The prior review left these findings open (normalized source boxes): [x 0.2000, y 0.2000, w 0.1000, h 0.1000] minor matte-edge. Give each one a localized finding at that box, either still a defect or a nonissue when it is gone; an accept that leaves one without a finding is not established.');
+    expect(text).toContain(' Earlier reviews left these findings open (normalized source boxes): [x 0.2000, y 0.2000, w 0.1000, h 0.1000] minor matte-edge. Give each one a localized finding at that box, either still a defect or a nonissue when it is gone; an accept that leaves one without a finding is not established.');
     const { qualityEvidence: _quality, ...plain } = critic;
-    expect(modelText(prepareGeneralImageModelContract(withPrior(prior, plain as GeneralImageModelRequest)))).not.toContain('The prior review left');
+    expect(modelText(prepareGeneralImageModelContract(withPrior(prior, plain as GeneralImageModelRequest)))).not.toContain('Earlier reviews left');
     const planner = { ...plain, role: 'planner', planAllowed: true, routing: { route: 'routine', reason: 'routine' }, requirements: [{ id: 'req-1', text: 'Clean subject edges.', status: 'open' }] } as GeneralImageModelRequest;
-    expect(modelText(prepareGeneralImageModelContract(withPrior(prior, planner)))).not.toContain('The prior review left');
+    expect(modelText(prepareGeneralImageModelContract(withPrior(prior, planner)))).not.toContain('Earlier reviews left');
   });
 });
