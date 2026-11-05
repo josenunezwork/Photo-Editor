@@ -46,6 +46,19 @@ describe('Gemini planner transport', () => {
     expect(call?.[1]?.redirect).toBe('error');
     expect(String(call?.[0])).not.toContain('test-key');
   });
+  it('sends LOW thinking on routine, critic and repair and MEDIUM on expert-critic (HIGH filled the output on real argon turns)', async () => {
+    const bodies: Record<string, unknown>[] = [];
+    const fetcher = vi.fn<typeof fetch>(async (url, init) => {
+      if (String(url).includes('?pageSize=')) return new Response(JSON.stringify({ models: ['gemini-3.8-flash', 'gemini-4-argon'].map(id => ({ name: `models/${id}`, inputTokenLimit: 1_048_576, outputTokenLimit: 32_768, supportedGenerationMethods: ['generateContent', 'countTokens'] })) }));
+      if (String(url).endsWith(':countTokens')) return new Response(JSON.stringify({ totalTokens: 100 }));
+      bodies.push(JSON.parse(String(init?.body)));
+      return new Response(JSON.stringify(payload()));
+    });
+    const provider = createGeminiGeneralImageProviderBackend({ environment: { GEMINI_API_KEY: 'test-key' }, workerId: 'worker', fetcher });
+    const routes = [['planner', 'routine'], ['planner', 'repair'], ['critic', 'critic'], ['critic', 'expert-critic']] as const;
+    for (const [role, route] of routes) await provider.propose({ ...request, role, routing: { route, reason: route } } as unknown as GeneralImageModelRequest, signal).catch(() => null);
+    expect(bodies.map(body => (body.generationConfig as { thinkingConfig: unknown }).thinkingConfig)).toEqual(['LOW', 'LOW', 'LOW', 'MEDIUM'].map(thinkingLevel => ({ thinkingLevel, includeThoughts: false })));
+  });
   it('admits per-route overrides through the catalog and dispatches the critic route to its configured model', async () => {
     const argonPolicy = createGeminiRoutingPolicy({ criticModel: 'gemini-4-argon' });
     const result = payload({ modelVersion: 'gemini-4-argon' });

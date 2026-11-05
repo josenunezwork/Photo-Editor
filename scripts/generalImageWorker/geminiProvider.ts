@@ -30,6 +30,12 @@ export interface GeminiGeneralImageProviderOptions extends GeminiPlannerRoutingC
   readonly responseSchemaMode?: GeminiResponseSchemaMode;
 }
 export type GeminiResponseSchemaMode = 'as-is' | 'inline-refs' | 'openapi';
+/**
+ * Thinking per route. Wave 35b ran repair and expert-critic on gemini-4-argon at HIGH: thoughts filled the 8192-token output on
+ * 13 of 15 repair and 5 of 9 expert turns (finishReason MAX_TOKENS, empty answer). Replayed, the same repair requests answered
+ * at LOW and the truncated expert reviews at MEDIUM (MEDIUM still truncated every repair).
+ */
+export const GEMINI_ROUTE_THINKING = Object.freeze({ routine: 'LOW', critic: 'LOW', repair: 'LOW', 'expert-critic': 'MEDIUM' } as const);
 
 /** Provider guidance omits unsupported string constraints; shared host admission still enforces every constraint. */
 export function geminiResponseSchema(value: unknown): unknown {
@@ -134,7 +140,7 @@ export function createGeminiGeneralImageProviderBackend(options: GeminiGeneralIm
       const selected = policy[request.routing.route];
       const body = {
         contents: [{ role: 'user', parts }], systemInstruction: { parts: [{ text: contract.instructions }] },
-        generationConfig: { responseFormat: { text: { mimeType: 'APPLICATION_JSON', schema: geminiResponseSchemaFor(contract.schema, responseSchemaMode) } }, maxOutputTokens: policy.maxOutputTokens, thinkingConfig: { thinkingLevel: request.routing.route === 'routine' || request.routing.route === 'critic' ? 'LOW' : 'HIGH', includeThoughts: false } },
+        generationConfig: { responseFormat: { text: { mimeType: 'APPLICATION_JSON', schema: geminiResponseSchemaFor(contract.schema, responseSchemaMode) } }, maxOutputTokens: policy.maxOutputTokens, thinkingConfig: { thinkingLevel: GEMINI_ROUTE_THINKING[request.routing.route], includeThoughts: false } },
         serviceTier: 'standard', store: false,
       };
       const serialized = JSON.stringify(body);
