@@ -129,7 +129,9 @@ export function createClaudeCliGeneralImageProviderBackend(options: ClaudeCliGen
       inFlight += 1;
       let turnResult: { proposal: NonNullable<ReturnType<typeof admitClaudeStream>['proposal']>; receipt: GeneralImageModelReceipt };
       try {
-        const projected = projectClaudeRequest(structuredClone(request));
+        // The caller's own request object: verified review contexts (continuation, mask boundary and coverage, partial application)
+        // are keyed by it, so a copy loses them and every continuation review was refused (wave 37: 11 expert reviews).
+        const projected = projectClaudeRequest(request);
         let admitted: VerifiedClaudeExecutable;
         try { admitted = await executable(signal, deadline - 5000); }
         catch {

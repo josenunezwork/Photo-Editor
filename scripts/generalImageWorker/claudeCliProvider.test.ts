@@ -4,8 +4,10 @@ import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors
 import { parseGeneralImageModelReceipt, parseGeneralImageModelRoutingPolicy } from '@/lib/automation/generalImage/modelRouting';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest, type GeneralImageModelRoute } from '@/lib/automation/generalImage/types';
 import { createClaudeCliGeneralImageProviderBackend, createClaudeCliRoutingPolicy, type ClaudeCliGeneralImageProviderOptions, type ClaudeCliTurnDiagnostic } from './claudeCliProvider';
+import { projectClaudeRequest } from './claudeCliProtocol';
 import { runClaudeCliProcess, verifyClaudeExecutable, type ClaudeProcessResult, type VerifiedClaudeExecutable } from './claudeCliProcess';
 
+vi.mock('./claudeCliProtocol', async importOriginal => { const actual = await importOriginal<typeof import('./claudeCliProtocol')>(); return { ...actual, projectClaudeRequest: vi.fn(actual.projectClaudeRequest) }; });
 vi.mock('./claudeCliProcess', async importOriginal => ({ ...await importOriginal<typeof import('./claudeCliProcess')>(), verifyClaudeExecutable: vi.fn(), runClaudeCliProcess: vi.fn() }));
 
 const MODEL = 'claude-opus-5-5';
@@ -152,6 +154,10 @@ describe('Claude CLI planner/critic backend with injected process results', () =
     await expect(backend().propose(request, signal(), Date.now() + 3_000)).rejects.toMatchObject({ reason: 'provider-refused' });
     vi.mocked(verifyClaudeExecutable).mockRejectedValueOnce(new Error('profile'));
     await expect(backend().propose(request, signal(), Date.now() + 60_000)).rejects.toMatchObject({ reason: 'model-provider-unavailable' });
+  });
+  it('projects the caller\'s own request object, so verified review contexts keyed by it survive', async () => {
+    await backend().propose(request, signal());
+    expect(vi.mocked(projectClaudeRequest).mock.calls.at(-1)![0]).toBe(request);
   });
   it('refuses image edits like the Gemini text backend', async () => {
     await expect(backend().imageEdit({} as never, signal())).rejects.toThrow('unavailable');
