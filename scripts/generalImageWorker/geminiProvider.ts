@@ -8,7 +8,7 @@ import { GENERAL_IMAGE_COHORT_SELECTION_SCHEMA } from '@/lib/automation/generalI
 import { prepareGeneralImageCohortSelectionModelContract, validateGeneralImageCohortSelectionModelDecision } from './cohortSelectionModelContract';
 import type { GeneralImageProviderBackend } from './provider';
 import { ImageServiceFailure } from './imageServiceFailure';
-import { prepareGeneralImageModelContract, validateGeneralImageModelProposal } from './modelContract';
+import { generalImageModelInputParts, prepareGeneralImageModelContract, validateGeneralImageModelProposal } from './modelContract';
 import {
   boundedGeminiJson, createGeminiRoutingPolicy, geminiPlannerPricingReady, parseGeminiProviderUsage, resolveGeminiRoutingPolicy, upperGeminiModelCostMicros,
   type GeminiPlannerRoutingConfiguration,
@@ -78,12 +78,12 @@ export function createGeminiGeneralImageProviderBackend(options: GeminiGeneralIm
       active();
       if (request.routingPolicyId !== policy.policyId || (request.role === 'critic' ? !['critic', 'expert-critic'].includes(request.routing.route) : request.role !== 'planner' || !['routine', 'repair'].includes(request.routing.route))) throw new GeneralImageModelTurnError('provider-refused');
       const contract = prepareGeneralImageModelContract(request);
-      const parts: Record<string, unknown>[] = [{ text: contract.metadata }];
-      for (const preview of contract.previews) {
-        const match = /^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/]+={0,2})$/.exec(preview.dataUrl);
-        if (!match || preview.dataUrl.length > 8 * 1024 * 1024) throw new GeneralImageModelTurnError('invalid-proposal');
-        parts.push({ text: preview.metadata }, { inlineData: { mimeType: match[1], data: match[2] } });
-      }
+      const parts: Record<string, unknown>[] = generalImageModelInputParts(contract).map(part => {
+        if ('text' in part) return { text: part.text };
+        const match = /^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/]+={0,2})$/.exec(part.image);
+        if (!match || part.image.length > 8 * 1024 * 1024) throw new GeneralImageModelTurnError('invalid-proposal');
+        return { inlineData: { mimeType: match[1], data: match[2] } };
+      });
       const selected = policy[request.routing.route];
       const body = {
         contents: [{ role: 'user', parts }], systemInstruction: { parts: [{ text: contract.instructions }] },

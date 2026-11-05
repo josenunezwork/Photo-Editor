@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, type GeneralImageQualityFinding, type GeneralImageQualityReviewContext, type GeneralImageQualityView } from '@/lib/automation/generalImage/qualityEvidenceTypes';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest, type GeneralImagePreview } from '@/lib/automation/generalImage/types';
 import { prepareGeneralImageModelContract, validateGeneralImageModelProposal } from './modelContract';
+import { modelText } from './modelContractTestView';
 
 const full = { x: 0, y: 0, width: 100, height: 100 };
 const views: readonly GeneralImageQualityView[] = (['source', 'candidate'] as const).map((role, previewIndex) => ({ viewId: `quality-view-${previewIndex}`, previewIndex, assetId: role, role, kind: 'individual-full', width: 100, height: 100, sourceRect: full, scale: 'native', previewSha256: 'd'.repeat(64) }));
@@ -67,15 +68,15 @@ describe('prior open findings must be disposed before an accept', () => {
     }
     const baseline = prepareGeneralImageModelContract(critic);
     expect(prepareGeneralImageModelContract(withPrior([]))).toEqual(baseline);
-    expect(baseline.instructions).not.toContain('The prior review left these findings open');
+    expect(modelText(baseline)).not.toContain('The prior review left these findings open');
   });
 
   it('lists the prior boxes in critic instructions only when localized evidence is negotiated', () => {
-    const text = prepareGeneralImageModelContract(withPrior()).instructions;
+    const text = modelText(prepareGeneralImageModelContract(withPrior()));
     expect(text).toContain(' The prior review left these findings open (normalized source boxes): [x 0.2000, y 0.2000, w 0.1000, h 0.1000] minor matte-edge. Give each one a localized finding at that box, either still a defect or a nonissue when it is gone; an accept that leaves one without a finding is not established.');
     const { qualityEvidence: _quality, ...plain } = critic;
-    expect(prepareGeneralImageModelContract(withPrior(prior, plain as GeneralImageModelRequest)).instructions).not.toContain('The prior review left');
+    expect(modelText(prepareGeneralImageModelContract(withPrior(prior, plain as GeneralImageModelRequest)))).not.toContain('The prior review left');
     const planner = { ...plain, role: 'planner', planAllowed: true, routing: { route: 'routine', reason: 'routine' }, requirements: [{ id: 'req-1', text: 'Clean subject edges.', status: 'open' }] } as GeneralImageModelRequest;
-    expect(prepareGeneralImageModelContract(withPrior(prior, planner)).instructions).not.toContain('The prior review left');
+    expect(modelText(prepareGeneralImageModelContract(withPrior(prior, planner)))).not.toContain('The prior review left');
   });
 });

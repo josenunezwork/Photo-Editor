@@ -9,6 +9,7 @@ import type { GeneralImageWorkingOutputProof } from '@/lib/automation/generalIma
 import { prepareGeneralImageModelContract, validateGeneralImageModelProposal } from './modelContract';
 import { getVerifiedContinuationReview } from './workingInputReview';
 import { WorkingInputRegistry } from './workingInputRegistry';
+import { modelMetadata } from './modelContractTestView';
 const px=(values:number[])=>encodeGeneralImagePixels(3,1,new Uint8Array(values))!;
 const source:GeneralImageAsset={id:'source',name:'Original',role:'source',...px([10,20,30,255,40,50,60,255,70,80,90,255])};
 const mask:GeneralImageAsset={id:'mask',name:'Permission',role:'mask',...px([0,0,0,255,0,0,0,255,0,0,0,0])};
@@ -36,7 +37,7 @@ describe('controller continuation through actual worker review boundaries',()=>{
      expect(request.continuationReview).toMatchObject({parentOutputId:parentOutput.outputId,parent});
      expect(request.previews.some(preview=>preview.assetId==='working-parent')).toBe(false);
      expect(canonical.continuationReview).toBeUndefined();expect(getVerifiedContinuationReview(canonical)).toMatchObject({kind:'accepted-current',assetId:'working-parent'});expect(getVerifiedContinuationReview(request)).toBeNull();
-     expect(JSON.parse(contract.metadata).continuationReview).toMatchObject({assetId:'working-parent'});
+     expect(modelMetadata(contract).continuationReview).toMatchObject({assetId:'working-parent'});
      expect(canonical.qualityEvidence).toEqual(request.qualityEvidence);expect(canonical.qualityEvidence?.views.every(view=>view.role==='source'||view.role==='candidate')).toBe(true);expect(canonical.qualityEvidence?.views.some(view=>view.assetId==='working-parent')).toBe(false);
      if(!inspected){
       inspected=true;const proposal=validateGeneralImageModelProposal({proposal:{kind:'inspect',views:[{assetId:'working-parent',rect:{x:1,y:0,width:1,height:1}}]}},canonical);const turn=generalImageTestTurn(request,proposal);registry.settleReviewOutcome(pending!.token,turn,signal);return turn;
@@ -44,7 +45,7 @@ describe('controller continuation through actual worker review boundaries',()=>{
      const rect={x:1,y:0,width:1,height:1};
      expect(request.previews.find(preview=>preview.crop)).toEqual(await createGeneralImagePreviewCrop(child,'candidate-2','candidate',rect));
      expect(canonical.previews.find(preview=>preview.assetId==='working-parent'&&preview.crop)).toEqual(await createGeneralImagePreviewCrop(parent,'working-parent','reference',rect));
-     expect(JSON.stringify(contract.schema)).toContain('working-parent');
+     expect(modelMetadata(contract).inspectionAssetIds).toContain('working-parent');
     }
     const met=current?['req-1','req-2']:['req-1'];const unmet=current?[]:['req-2'];
     const turn=generalImageTestTurn(request,{kind:'critique',verdict:'accept',summary:current?'Both changes accepted':'First change accepted',issues:[],metRequirementIds:met,unmetRequirementIds:unmet,qualityEvidence:{version:GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA,viewSetDigest:request.qualityEvidence!.viewSetDigest,findings:[]}});

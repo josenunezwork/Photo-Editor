@@ -2,6 +2,7 @@ import Ajv from 'ajv';
 import { describe, expect, it } from 'vitest';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest } from '@/lib/automation/generalImage/types';
 import { prepareGeneralImageModelContract, validateGeneralImageModelProposal } from './modelContract';
+import { modelText } from './modelContractTestView';
 
 // Planner sizes for this fixture with sam2 regions, before -> after this change (w14 live: repair schema ~51 KB, routine ~28.6 KB):
 //   text.format.schema bytes: routine 24,716 -> 15,050 and repair 35,709 -> 26,043 (the 17-branch geometric prompt collapse);
@@ -31,18 +32,18 @@ describe('pruned planner contract', () => {
 
   it('shows method authoring text only while a method can be created, is loaded or catalogued, or is a requirement', () => {
     const ordinary = { ...planner, remainingMethodCreations: 0 };
-    expect(prepareGeneralImageModelContract(ordinary).instructions).not.toContain(METHOD_PARAGRAPH);
-    expect(prepareGeneralImageModelContract(ordinary).instructions).not.toContain('For native method artifacts');
-    expect(prepareGeneralImageModelContract(ordinary).instructions).toContain('use dictionary keys, never attribute access on context');
-    expect(prepareGeneralImageModelContract(ordinary).instructions).toContain('An ordinary one-off edit need not create a method.');
+    expect(modelText(prepareGeneralImageModelContract(ordinary))).not.toContain(METHOD_PARAGRAPH);
+    expect(modelText(prepareGeneralImageModelContract(ordinary))).not.toContain('For native method artifacts');
+    expect(modelText(prepareGeneralImageModelContract(ordinary))).toContain('use dictionary keys, never attribute access on context');
+    expect(modelText(prepareGeneralImageModelContract(ordinary))).toContain('An ordinary one-off edit need not create a method.');
     for (const shown of [planner, { ...ordinary, remainingMethodCreations: 2 }, { ...ordinary, requirements: [...ordinary.requirements, { id: 'proof-1', text: 'Test the method.', proof: { kind: 'method-tested' as const, visualRequirementIds: ['req-1'] } }] }]) {
-      expect(prepareGeneralImageModelContract(shown).instructions).toContain(METHOD_PARAGRAPH);
+      expect(modelText(prepareGeneralImageModelContract(shown))).toContain(METHOD_PARAGRAPH);
     }
-    expect(prepareGeneralImageModelContract({ ...ordinary, methods: [{ methodId: 'm' }] as unknown as GeneralImageModelRequest['methods'] }).instructions).toContain(METHOD_PARAGRAPH);
+    expect(modelText(prepareGeneralImageModelContract({ ...ordinary, methods: [{ methodId: 'm' }] as unknown as GeneralImageModelRequest['methods'] }))).toContain(METHOD_PARAGRAPH);
   });
 
   it('keeps the model-call capacity guidance to two advisory sentences', () => {
-    const text = prepareGeneralImageModelContract(planner).instructions;
+    const text = modelText(prepareGeneralImageModelContract(planner));
     expect(text).toContain('fields are advisory budgets, never reservations');
     expect(text).toContain('Independent review of any candidate needs model capacity after this call');
     expect(text).not.toContain('remainingCriticCallsAfterPlanner');

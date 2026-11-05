@@ -7,7 +7,7 @@ import { collectionRepairUsageOverage, prepareGeneralImageCollectionRepairModelC
 import { prepareGeneralImageCohortSelectionModelContract, validateGeneralImageCohortSelectionModelDecision } from './cohortSelectionModelContract';
 import type { GeneralImageCohortSelectionBackend } from '@/lib/automation/generalImage/cohortSelectionTypes';
 import { GENERAL_IMAGE_COHORT_SELECTION_SCHEMA } from '@/lib/automation/generalImage/cohortSelectionTypes';
-import { prepareGeneralImageModelContract, validateGeneralImageModelProposal } from './modelContract';
+import { prepareGeneralImageModelContract, validateGeneralImageModelProposal, generalImageModelInputParts } from './modelContract';
 import { restoreGenerativeDetail } from './generativeDetailRestoration';
 import { guardGenerativeDetail } from './localDetailGuard';
 import { ImageServiceFailure, imageFailureForStatus } from './imageServiceFailure';
@@ -315,11 +315,8 @@ export function createGeneralImageProviderBackend(options: GeneralImageProviderO
       active();
       if (!key) throw new Error('The configured model provider is unavailable.');
       const contract = prepareGeneralImageModelContract(request);
-      const content: Array<Record<string, string>> = [{ type: 'input_text', text: contract.metadata }];
-      for (const preview of contract.previews) {
-        content.push({ type: 'input_text', text: preview.metadata });
-        content.push({ type: 'input_image', image_url: preview.dataUrl, detail: 'high' });
-      }
+      // Cache-prefix order (stable metadata, previews, per-turn metadata, per-turn guidance) comes from the contract.
+      const content: Array<Record<string, string>> = generalImageModelInputParts(contract).map((part): Record<string, string> => 'text' in part ? { type: 'input_text', text: part.text } : { type: 'input_image', image_url: part.image, detail: 'high' });
       let modelRouting: GeneralImageModelRoutingPolicy;
       try { modelRouting = await routing(deadlineAt === undefined ? signal : AbortSignal.any([signal, AbortSignal.timeout(Math.max(1, Math.min(60_000, deadlineAt - Date.now())))])); }
       catch (error) { if (signal.aborted) throw error; active(); throw new GeneralImageModelTurnError('provider-refused'); }

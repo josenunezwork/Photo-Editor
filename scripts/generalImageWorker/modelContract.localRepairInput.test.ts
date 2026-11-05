@@ -6,6 +6,7 @@ import { GENERAL_IMAGE_LOCAL_REPAIR_INPUT_SCHEMA, GENERAL_IMAGE_REPAIR_PARENT_AS
 import { GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, type GeneralImageQualityReviewContext } from '@/lib/automation/generalImage/qualityEvidenceTypes';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest } from '@/lib/automation/generalImage/types';
 import { prepareGeneralImageModelContract, validateGeneralImageModelProposal } from './modelContract';
+import { modelMetadata, modelMetadataText, modelText } from './modelContractTestView';
 
 const source = { id: 'source', name: 'Source', role: 'source' as const, width: 800, height: 400 };
 const preview = { assetId: 'source', role: 'source' as const, width: 512, height: 256, dataUrl: 'data:image/png;base64,c291cmNl' };
@@ -34,7 +35,7 @@ function integrationSchemas(request: GeneralImageModelRequest): readonly unknown
 }
 
 function unavailable(request: GeneralImageModelRequest): void {
-  const contract = prepareGeneralImageModelContract(request), metadata = JSON.parse(contract.metadata);
+  const contract = prepareGeneralImageModelContract(request), metadata = modelMetadata(contract);
   expect(integrationSchemas(request)).toEqual([]);
   expect(metadata).not.toHaveProperty('localRepairInput');
   expect(contract.previews.map(item => JSON.parse(item.metadata).assetId)).not.toContain('REPAIR');
@@ -47,19 +48,19 @@ function unavailable(request: GeneralImageModelRequest): void {
 describe('reviewed local repair integration model contract', () => {
   it.each(['source', GENERAL_IMAGE_REPAIR_PARENT_ASSET_ID] as const)('describes actual %s parent arrays and admits only the closed experiment selector', parentAssetId => {
     const request = { ...ready, localRepairInput: { ...hint, parentAssetId }, previews: [...ready.previews, ...(parentAssetId === 'source' ? [] : [parentPreview])] };
-    const contract = prepareGeneralImageModelContract(request), metadata = JSON.parse(contract.metadata);
+    const contract = prepareGeneralImageModelContract(request), metadata = modelMetadata(contract);
     expect(metadata.localRepairInput).toEqual({ ...hint, parentAssetId, accepted: false, incumbent: false });
     expect(metadata.experimentContract.context.sourceAssetId).toBe('source');
     expect(metadata.goal).toBe(base.goal); expect(metadata.requirements).toEqual(base.requirements);
-    expect(contract.instructions).toContain('useful but unaccepted canonically reviewed REVISE proposal');
-    expect(contract.instructions).toContain('images["REPAIR"]');
-    expect(contract.instructions).toContain('images[context["sourceAssetId"]]');
-    expect(contract.instructions).toContain('images["REPAIR_PARENT"]');
-    expect(contract.instructions).toContain('no duplicate ORIGINAL array');
-    expect(contract.instructions).toContain('without a fixed repair recipe');
-    expect(contract.instructions).toContain('Do not invent masks');
-    expect(contract.instructions).toContain('fresh independent expert review and explicit Keep');
-    expect(contract.instructions).toContain('no image call or allowance');
+    expect(modelText(contract)).toContain('useful but unaccepted canonically reviewed REVISE proposal');
+    expect(modelText(contract)).toContain('images["REPAIR"]');
+    expect(modelText(contract)).toContain('images[context["sourceAssetId"]]');
+    expect(modelText(contract)).toContain('images["REPAIR_PARENT"]');
+    expect(modelText(contract)).toContain('no duplicate ORIGINAL array');
+    expect(modelText(contract)).toContain('without a fixed repair recipe');
+    expect(modelText(contract)).toContain('Do not invent masks');
+    expect(modelText(contract)).toContain('fresh independent expert review and explicit Keep');
+    expect(modelText(contract)).toContain('no image call or allowance');
     expect(validateGeneralImageModelProposal(integrate, request)).toMatchObject({ kind: 'experiment', input: 'repair-integration' });
     const schemas = integrationSchemas(request); expect(schemas).toHaveLength(1);
     expect(schemas[0]).toMatchObject({ additionalProperties: false, properties: { input: { type: 'string', enum: ['repair-integration'] }, targetRegionId: { type: 'null' } } });
@@ -112,7 +113,7 @@ describe('reviewed local repair integration model contract', () => {
     const observation = { methodId: method.methodId, contentDigest: method.contentDigest, outcome: 'failed-here' as const, reason: 'critic-rejected' as const, conditions: { artifactKind: 'python' as const, referenceCount: 0, targetMode: 'whole-image' as const, protectedArea: true }, reviewBasis: 'expert' as const };
     for (const methodLearning of [[], [observation]]) {
       const request = { ...ready, methods: [method], methodLearning };
-      const metadata = JSON.parse(prepareGeneralImageModelContract(request).metadata);
+      const metadata = modelMetadata(prepareGeneralImageModelContract(request));
       expect(metadata.methods).toEqual([method]);
       expect(metadata.methodLearning).toEqual(methodLearning);
       expect(integrationSchemas(request)).toHaveLength(1);
@@ -158,7 +159,7 @@ describe('reviewed local repair integration model contract', () => {
       views: previews.map((item, previewIndex) => ({ viewId: `view-${previewIndex}`, previewIndex, assetId: item.assetId, role: item.role, kind: 'individual-full', width: item.width, height: item.height, sourceRect: { x: 0, y: 0, width: source.width, height: source.height }, scale: 'downsampled', previewSha256: 'd'.repeat(64) })),
     };
     const critic = { ...base, role: 'critic' as const, previews, qualityEvidence: context };
-    expect(JSON.parse(prepareGeneralImageModelContract(critic).metadata).qualityEvidence.views.map((view: { assetId: string }) => view.assetId)).toEqual(['source', 'final']);
+    expect(modelMetadata(prepareGeneralImageModelContract(critic)).qualityEvidence.views.map((view: { assetId: string }) => view.assetId)).toEqual(['source', 'final']);
     for (const previewIndex of [0, 1]) {
       const request = { ...critic, previews: previews.map((item, index) => index === previewIndex ? { ...item, assetId: GENERAL_IMAGE_REPAIR_PARENT_ASSET_ID } : item), qualityEvidence: { ...context, views: context.views.map(view => view.previewIndex === previewIndex ? { ...view, assetId: GENERAL_IMAGE_REPAIR_PARENT_ASSET_ID } : view) } };
       expect(() => prepareGeneralImageModelContract(request)).toThrow();
@@ -168,8 +169,8 @@ describe('reviewed local repair integration model contract', () => {
   it('keeps prior verdict and proposal arrays private from independent critic metadata, previews and schema', () => {
     const critic = { ...ready, role: 'critic' as const, localRepairInput: { ...hint, parentAssetId: GENERAL_IMAGE_REPAIR_PARENT_ASSET_ID }, previews: [...ready.previews, parentPreview], feedback: 'private feedback', previousProgram: 'private program' };
     const contract = prepareGeneralImageModelContract(critic), baseline = prepareGeneralImageModelContract({ ...base, role: 'critic' });
-    expect(contract.metadata).toBe(baseline.metadata);
-    expect(contract.instructions).toBe(baseline.instructions);
+    expect(modelMetadataText(contract)).toBe(modelMetadataText(baseline));
+    expect(modelText(contract)).toBe(modelText(baseline));
     expect(contract.schema).toEqual(baseline.schema);
     expect(contract.previews).toEqual(baseline.previews);
     expect(JSON.stringify(contract)).not.toContain('private');

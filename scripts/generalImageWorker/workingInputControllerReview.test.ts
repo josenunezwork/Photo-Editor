@@ -11,6 +11,7 @@ import { WorkingInputRegistry } from './workingInputRegistry';
 import { reconstructWorkingInputReview } from './workingInputReview';
 import { prepareGeneralImageModelContract } from './modelContract';
 import { parseGeneralImageModelRequest } from '@/lib/automation/generalImage/protocol';
+import { modelMetadata } from './modelContractTestView';
 
 const px = (values: number[]) => encodeGeneralImagePixels(3, 1, new Uint8Array(values))!;
 const source: GeneralImageAsset = { id: 'source', name: 'Original', role: 'source', ...px([10,20,30,255, 40,50,60,255, 70,80,90,255]) };
@@ -103,7 +104,7 @@ describe('regional controller output through canonical Node review', () => {
     expect(result.sent?.workingReview).toBeDefined();
     expect(result.sent?.verifiedFacts).toEqual(expected);
     expect(result.reconstructed?.verifiedFacts).toEqual(expected);
-    expect(JSON.parse(prepareGeneralImageModelContract(result.reconstructed!).metadata).verifiedFacts).toEqual(expected);
+    expect(modelMetadata(prepareGeneralImageModelContract(result.reconstructed!)).verifiedFacts).toEqual(expected);
     expect(result.issuedAccepted).toBe(true);
     expect(result.snapshot.incumbentCandidateId).toBe('candidate-1');
   });
