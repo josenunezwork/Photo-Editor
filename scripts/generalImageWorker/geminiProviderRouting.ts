@@ -16,6 +16,10 @@ const PRICES: Readonly<Record<string, Readonly<{ input: number; output: number }
 });
 export interface GeminiPlannerRoutingConfiguration {
   readonly model?: string;
+  /** Optional per-route overrides; omitted routes keep the reviewed defaults (repair and expert-critic Argon, critic Flash). */
+  readonly repairModel?: string;
+  readonly criticModel?: string;
+  readonly expertCriticModel?: string;
   readonly maxRepairCallsPerTask?: number;
   readonly maxConcurrentModelCalls?: number;
 }
@@ -32,11 +36,15 @@ export function upperGeminiModelCostMicros(model: string, inputTokens: number, o
 }
 export function createGeminiRoutingPolicy(configuration: GeminiPlannerRoutingConfiguration = {}, available = true): GeneralImageModelRoutingPolicy {
   const routine = configuration.model?.trim() || 'gemini-3.8-flash';
-  if (available && !PRICES[routine]) throw new Error('Configured Gemini model price is unavailable.');
-  const route = (model: string) => ({ model: available ? model : 'unavailable', maxCostMicrosPerCall: Math.ceil(upperGeminiModelCostMicros(model, GEMINI_PLANNER_MAX_INPUT, GEMINI_PLANNER_MAX_OUTPUT) / 1000) * 1000 });
+  const repair = configuration.repairModel?.trim() || 'gemini-4-argon', critic = configuration.criticModel?.trim() || 'gemini-3.8-flash', expertCritic = configuration.expertCriticModel?.trim() || 'gemini-4-argon';
+  if (available && [routine, repair, critic, expertCritic].some(model => !PRICES[model])) throw new Error('Configured Gemini model price is unavailable.');
+  const route = (model: string, fallback: string) => {
+    const priced = available ? model : fallback;
+    return { model: available ? model : 'unavailable', maxCostMicrosPerCall: Math.ceil(upperGeminiModelCostMicros(priced, GEMINI_PLANNER_MAX_INPUT, GEMINI_PLANNER_MAX_OUTPUT) / 1000) * 1000 };
+  };
   return createPlannerRoutingPolicy({
     plannerProvider: 'gemini', plannerAdapterRevision: GEMINI_PLANNER_ADAPTER_REVISION,
-    routine: route(available ? routine : 'gemini-3.8-flash'), repair: route('gemini-4-argon'), critic: route('gemini-3.8-flash'), 'expert-critic': route('gemini-4-argon'),
+    routine: route(routine, 'gemini-3.8-flash'), repair: route(repair, 'gemini-4-argon'), critic: route(critic, 'gemini-3.8-flash'), 'expert-critic': route(expertCritic, 'gemini-4-argon'),
     maxInputTokens: GEMINI_PLANNER_MAX_INPUT, maxOutputTokens: GEMINI_PLANNER_MAX_OUTPUT,
     maxRepairCallsPerTask: option(configuration.maxRepairCallsPerTask, 24, 24), maxConcurrentModelCalls: option(configuration.maxConcurrentModelCalls, 4, 8),
   });

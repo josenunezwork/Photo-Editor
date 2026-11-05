@@ -24,6 +24,19 @@ describe('Gemini planner routing', () => {
     expect(policy.repair.maxCostMicrosPerCall).toBe(210_000);
     expect(Object.isFrozen(policy)).toBe(true);
   });
+  it('prices optional per-route overrides at their own ceilings and leaves the default policy identity unchanged', () => {
+    const defaults = createGeminiRoutingPolicy();
+    expect(createGeminiRoutingPolicy({ repairModel: 'gemini-4-argon', criticModel: 'gemini-3.8-flash', expertCriticModel: 'gemini-4-argon' }).policyId).toBe(defaults.policyId);
+    const argon = createGeminiRoutingPolicy({ model: 'gemini-4-argon', criticModel: 'gemini-4-argon' });
+    expect(argon.critic).toEqual({ model: 'gemini-4-argon', maxCostMicrosPerCall: 210_000 });
+    expect(argon.routine.maxCostMicrosPerCall).toBe(210_000);
+    expect(argon.policyId).not.toBe(defaults.policyId);
+    const flash = createGeminiRoutingPolicy({ repairModel: 'gemini-3.8-flash', expertCriticModel: 'gemini-3.8-flash' });
+    expect(flash.repair).toEqual({ model: 'gemini-3.8-flash', maxCostMicrosPerCall: 79_000 });
+    expect(flash['expert-critic']).toEqual({ model: 'gemini-3.8-flash', maxCostMicrosPerCall: 79_000 });
+    for (const override of [{ repairModel: 'gemini-9-unpriced' }, { criticModel: 'gpt-6.1-sol' }, { expertCriticModel: 'gemini-2-flash' }]) expect(() => createGeminiRoutingPolicy(override)).toThrow('price');
+    expect(createGeminiRoutingPolicy({ criticModel: 'gemini-9-unpriced' }, false)).toEqual(createGeminiRoutingPolicy({}, false));
+  });
   it('expires readiness before the first documented price change', () => {
     expect(geminiPlannerPricingReady(Date.parse('2026-11-30T23:59:59Z'))).toBe(true);
     expect(geminiPlannerPricingReady(Date.parse('2026-12-01T00:00:00Z'))).toBe(false);

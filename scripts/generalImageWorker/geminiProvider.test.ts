@@ -3,7 +3,8 @@ import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { GENERAL_IMAGE_LIMITS, GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest } from '@/lib/automation/generalImage/types';
 import type { GeneralImageCohortSelectionModelRequest } from '@/lib/automation/generalImage/cohortSelectionTypes';
-import { createGeminiGeneralImageProviderBackend, geminiResponseSchema } from './geminiProvider';
+import { createGeminiGeneralImageProviderBackend, geminiResponseSchema, geminiResponseSchemaFor } from './geminiProvider';
+import { prepareGeneralImageModelContract } from './modelContract';
 import { createGeminiRoutingPolicy } from './geminiProviderRouting';
 
 const policy = createGeminiRoutingPolicy();
@@ -44,6 +45,49 @@ describe('Gemini planner transport', () => {
     expect(body.contents[0].parts.at(-1).text.startsWith('Additional guidance for this turn:')).toBe(true);
     expect(call?.[1]?.redirect).toBe('error');
     expect(String(call?.[0])).not.toContain('test-key');
+  });
+  it('admits per-route overrides through the catalog and dispatches the critic route to its configured model', async () => {
+    const argonPolicy = createGeminiRoutingPolicy({ criticModel: 'gemini-4-argon' });
+    const result = payload({ modelVersion: 'gemini-4-argon' });
+    const fetcher = vi.fn<typeof fetch>(async url => {
+      if (String(url).includes('?pageSize=')) return new Response(JSON.stringify({ models: ['gemini-3.8-flash', 'gemini-4-argon'].map(id => ({ name: `models/${id}`, inputTokenLimit: 1_048_576, outputTokenLimit: 32_768, supportedGenerationMethods: ['generateContent', 'countTokens'] })) }));
+      if (String(url).endsWith(':countTokens')) return new Response(JSON.stringify({ totalTokens: 100 }));
+      return new Response(JSON.stringify(result));
+    });
+    const provider = createGeminiGeneralImageProviderBackend({ environment: { GEMINI_API_KEY: 'test-key' }, workerId: 'worker', fetcher, criticModel: 'gemini-4-argon' });
+    expect((await provider.status(signal)).modelRouting).toEqual(argonPolicy);
+    const critic = { ...request, role: 'critic', routingPolicyId: argonPolicy.policyId, routing: { route: 'critic', reason: 'routine' } } as unknown as GeneralImageModelRequest;
+    const outcome = await provider.propose(critic, signal).catch((error: unknown) => error);
+    expect(outcome).toMatchObject({ reason: 'wrong-role', receipt: { route: 'critic', model: 'gemini-4-argon', policyId: argonPolicy.policyId, reservedMicros: 210_000 } });
+    const urls = fetcher.mock.calls.map(([url]) => String(url));
+    expect(urls.some(url => url.endsWith('gemini-4-argon:generateContent'))).toBe(true);
+    expect(urls.some(url => url.includes('gemini-3.8-flash:'))).toBe(false);
+  });
+  it('offers opt-in planner schema dialects without changing the default body', async () => {
+    const schema = prepareGeneralImageModelContract(request).schema;
+    const text = (value: unknown) => JSON.stringify(value);
+    expect(geminiResponseSchemaFor(schema)).toEqual(geminiResponseSchema(schema));
+    expect(text(schema)).toContain('"$ref"');
+    const inline = geminiResponseSchemaFor(schema, 'inline-refs');
+    expect(text(inline)).not.toMatch(/"\$ref"|"\$defs"/);
+    expect(text(inline)).toContain('"additionalProperties"');
+    expect(text(inline)).toContain('"geometric"');
+    const openapi = geminiResponseSchemaFor(schema, 'openapi');
+    expect(text(openapi)).not.toMatch(/"\$ref"|"\$defs"|"additionalProperties"|"type":\[/);
+    expect(text(openapi)).toContain('"nullable":true');
+    expect(text(openapi)).not.toMatch(/"pattern"|"minLength"|"maxLength"/);
+    expect(() => geminiResponseSchemaFor({ $defs: { a: { $ref: '#/$defs/a' } }, properties: { x: { $ref: '#/$defs/a' } } }, 'inline-refs')).toThrow();
+    expect(() => geminiResponseSchemaFor({ properties: { x: { $ref: 'https://example.com/schema' } } }, 'inline-refs')).toThrow();
+    expect(() => geminiResponseSchemaFor(schema, 'bogus' as never)).toThrow();
+    const sent = async (mode?: 'openapi') => {
+      const { fetcher } = backend();
+      const provider = createGeminiGeneralImageProviderBackend({ environment: { GEMINI_API_KEY: 'test-key' }, workerId: 'worker', fetcher, ...(mode ? { responseSchemaMode: mode } : {}) });
+      await provider.propose(request, signal);
+      return JSON.parse(String(fetcher.mock.calls.find(([url]) => String(url).endsWith(':generateContent'))?.[1]?.body)).generationConfig.responseFormat.text.schema;
+    };
+    expect(await sent()).toEqual(geminiResponseSchema(schema));
+    expect(await sent('openapi')).toEqual(openapi);
+    expect(() => createGeminiGeneralImageProviderBackend({ environment: {}, workerId: 'worker', responseSchemaMode: 'bogus' as never })).toThrow();
   });
   it('bounds the model turn by the task deadline and falls back to taskTimeoutMs while keeping preflight at 60s', async () => {
     const timeoutSpy = vi.spyOn(AbortSignal, 'timeout');
