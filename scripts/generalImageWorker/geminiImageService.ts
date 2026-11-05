@@ -153,6 +153,21 @@ function taskRegionsFit(regions: GeminiTaskRegions, width: number, height: numbe
   return isRecord(regions) && regions.width === width && regions.height === height && [regions.products, regions.people, regions.props].every(masks => Array.isArray(masks) && fits(masks)) && fits(regions.targets) && fits(regions.backgroundTargets);
 }
 const MAX_MEASUREMENTS = 32;
+/**
+ * Measurements a capped record always keeps when present: the oracle-region provenance and the gate's verdict and strong
+ * tier. Base, frame-mapping, drift, detail and selective keys alone reach about 30 on real calls, so an end slice dropped
+ * every collateral_* metric.
+ */
+const RESERVED_MEASUREMENTS: readonly string[] = Object.freeze(['taskRegionsOracle', 'taskRegionsMismatch', 'collateralFlagged', 'collateralGateSkipped', 'collateralAllowedRegionsOnly', 'collateral_d_meanshift_max', 'collateral_a_task_comparea', 'collateral_c_halo_dL_max']);
+
+/** At most `max` measurements in their original order: the reserved keys present, then the others first come first kept. */
+export function capGeminiMeasurements(measurements: Readonly<Record<string, number>>, max = MAX_MEASUREMENTS): Record<string, number> {
+  const entries = Object.entries(measurements);
+  if (entries.length <= max) return Object.fromEntries(entries);
+  const reserved = new Set(RESERVED_MEASUREMENTS.filter(key => key in measurements).slice(0, max));
+  let room = max - reserved.size;
+  return Object.fromEntries(entries.filter(([key]) => reserved.has(key) || room-- > 0));
+}
 export interface GeminiImageService {
   status(signal: AbortSignal): Promise<Readonly<{ provider: 'gemini'; model: string; maxCostMicrosPerCall: number; executionRevision: string }>>;
   imageEdit(request: GeneralImageServiceRequest, signal: AbortSignal): Promise<GeneralImageServiceResult>;
@@ -542,12 +557,12 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, or
       const pixels = encodeGeneralImagePixels(width, height, output);
       if (!pixels) throw new ImageServiceFailure('invalid', 'sent', 'Gemini returned invalid pixel data.');
       // Carrier coverage describes the input transport, never proof that the model preserves registration.
-      // The result protocol admits 32 measurements (best-of then keeps its own only while they fit); the gate's metrics come
-      // last, so its evidence-tier ones drop first.
-      const measurements = Object.fromEntries(Object.entries({ sourceWidth: width, sourceHeight: height, carrierWidth: canvas.width, carrierHeight: canvas.height,
+      // The result protocol admits 32 measurements (best-of then keeps its own only while they fit); the provenance and the
+      // gate's verdict and strong tier are reserved, and the gate's other metrics come last, so its evidence-tier ones drop first.
+      const measurements = capGeminiMeasurements({ sourceWidth: width, sourceHeight: height, carrierWidth: canvas.width, carrierHeight: canvas.height,
         carrierSourceX: x, carrierSourceY: y, carrierSourceAreaFraction: width * height / (canvas.width * canvas.height),
         providerOutputWidth: canvas.width, providerOutputHeight: canvas.height, transportResampled: 0,
-        ...(focus ? geminiFocusWindowMeasurements(focus) : mapping ? geminiFrameMappingMeasurements(mapping) : {}), ...composed.measurements }).slice(0, MAX_MEASUREMENTS));
+        ...(focus ? geminiFocusWindowMeasurements(focus) : mapping ? geminiFrameMappingMeasurements(mapping) : {}), ...composed.measurements });
       return { pixels, summary: composed.facts ? `External image-edit candidate received. ${composed.facts}` : 'External image-edit candidate received.', measurements, chargedMicros: cap, costStatus: 'upper-bound' };
   }
   return Object.freeze({

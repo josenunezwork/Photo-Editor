@@ -3,7 +3,7 @@ import * as jpeg from 'jpeg-js';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { parseGeneralImageServiceResult } from '@/lib/automation/generalImage/protocol';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageInspectionRect, type GeneralImageServiceRequest } from '@/lib/automation/generalImage/types';
-import { createExperimentalGeminiFullFrameImageService, createGeminiImageService, GEMINI_IMAGE_MIN_RESERVATION_MICROS as cap, type GeminiTaskRegions } from './geminiImageService';
+import { capGeminiMeasurements, createExperimentalGeminiFullFrameImageService, createGeminiImageService, GEMINI_IMAGE_MIN_RESERVATION_MICROS as cap, type GeminiTaskRegions } from './geminiImageService';
 import { createGeminiFrameMapping, cropGeminiFocusWindow, planGeminiFocusWindow, prepareGeminiFullFrame } from './geminiFrameMapping';
 import { parsePromptTargetBoxes, selectivePasteParameters } from './selectivePaste';
 
@@ -154,6 +154,25 @@ describe('Gemini task regions (research-only protect paste and full-region gate)
     const regionsOnly = await run({ collateralGate: 'report', taskRegions: regionsOf() }, largeMask, undefined, tintReply(), 'Clean the edges.');
     expect(regionsOnly.result.measurements).toMatchObject({ collateralAllowedRegionsOnly: 1, collateralFlagged: 1 });
   }, 30000);
+  it('keeps the provenance and the gate verdict and strong tier when a real full key set exceeds the cap', () => {
+    // A focus-window call with drift, detail, selective, region and gate keys: 30 keys come before the gate's.
+    const leading = ['sourceWidth', 'sourceHeight', 'carrierWidth', 'carrierHeight', 'carrierSourceX', 'carrierSourceY', 'carrierSourceAreaFraction', 'providerOutputWidth', 'providerOutputHeight', 'transportResampled', 'frameMappingVersion', 'sourceToCarrierScaleX', 'sourceToCarrierScaleY', 'focusWindowVersion', 'focusWindowWidth', 'focusWindowHeight', 'driftDeltaEOutsideBefore', 'driftDeltaEOutsideAfter', 'driftCalibrationPixels', 'driftSkipCode', 'detailRestorationVersion', 'detailSourceFraction', 'detailCandidateFraction', 'detailGuardVersion', 'detailGuardRestoredFraction', 'selectivePasteVersion', 'selectiveSupportFraction', 'selectiveProtectedFraction', 'taskRegionsOracle', 'promptTargetBoxes'];
+    const gate = ['collateralFlagged', 'collateral_d_meanshift_max', 'collateral_a_task_comparea', 'collateral_c_halo_dL_max', 'collateral_b_tile_max', 'collateral_b_face_mean_max', 'collateral_p_prot_dC', 'collateral_p_metal_absdL', 'collateral_w_pale_area', 'collateral_f_far_p75', 'collateral_h_resid'];
+    const full = Object.fromEntries([...leading, ...gate].map((key, index) => [key, index]));
+    const capped = capGeminiMeasurements(full);
+    const keys = Object.keys(capped);
+    expect(keys).toHaveLength(32);
+    expect(keys).toEqual(expect.arrayContaining(['taskRegionsOracle', 'collateralFlagged', 'collateral_d_meanshift_max', 'collateral_a_task_comparea', 'collateral_c_halo_dL_max']));
+    expect(keys.filter(key => key.startsWith('collateral_')).sort()).toEqual(['collateral_a_task_comparea', 'collateral_c_halo_dL_max', 'collateral_d_meanshift_max']);
+    // Original order and values are kept; the reserved keys displace the latest unreserved ones.
+    expect(keys).toEqual(Object.keys(full).filter(key => keys.includes(key)));
+    for (const key of keys) expect(capped[key]).toBe(full[key]);
+    expect(keys).toEqual(expect.arrayContaining(leading.slice(0, 26)));
+    // Within the cap nothing changes.
+    const small = Object.fromEntries(leading.slice(0, 20).map((key, index) => [key, index]));
+    expect(capGeminiMeasurements(small)).toEqual(small);
+    expect(Object.keys(capGeminiMeasurements(small))).toEqual(Object.keys(small));
+  });
   it('skips the gate, never evaluating against the paste mask, when there are no rects, prompt boxes or regions', async () => {
     const replyBytes = reply(largeMask, false);
     const skipped = await run({ collateralGate: 'report' }, largeMask, undefined, replyBytes, 'Clean the edges.');
