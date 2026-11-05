@@ -277,6 +277,23 @@ class ContactShadowTest(unittest.TestCase):
             self.assertTrue((r["pixels"][mask] == img[mask]).all(), args)
             self.assertEqual(float(r["shadow"][mask].max()), 0.0)
 
+    def test_o_overlapping_cast_fields_never_stack_darker_than_one(self):
+        # Two adjacent parts (2 px apart) with cast only: their sheared casts overlap and must max-combine, not sum.
+        img = np.zeros((160, 200, 4), np.uint8)
+        img[..., :3] = (170, 165, 160)
+        img[..., 3] = 255
+        a = np.zeros((160, 200), bool)
+        a[40:121, 60:80] = True
+        b = np.zeros_like(a)
+        b[40:121, 82:102] = True
+        kw = dict(contact_strength=0.0, cast_strength=0.4, light_dir_deg=0.0)
+        alone = max(float(shadow(img, part, components="largest", **kw)["shadow"].max()) for part in (a, b))
+        both = shadow(img, a | b, **kw)
+        self.assertEqual(both["measurements"]["components"], 2)
+        self.assertGreater(float(both["shadow"].max()), 0.0)
+        self.assertLessEqual(float(both["shadow"].max()), alone + 1e-6)
+        self.assertLessEqual(float(both["shadow"].max()), 0.4)
+
 
 if __name__ == "__main__":
     unittest.main()
