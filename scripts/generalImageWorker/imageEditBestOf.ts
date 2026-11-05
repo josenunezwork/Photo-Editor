@@ -587,21 +587,21 @@ export async function runImageEditBestOf(options: ImageEditBestOfOptions): Promi
   // arm is kept only within IMAGE_EDIT_BEST_OF_ALL_FAIL_FACTOR times the limit; otherwise no arm survives.
   let collateralInfo: Pick<ImageEditBestOfReport, 'collateral' | 'collateralFallbackArm' | 'collateralVacuous'> = {};
   const collateralScores = new Map<number, number>();
-  let allFail: { readonly arm: number; readonly score: number; readonly screened: number; readonly kept: boolean } | null = null;
+  let allFail: { readonly arm: number; readonly score: number; readonly screened: number; readonly kept: boolean; readonly filtered: boolean } | null = null;
   if (mixed && valid.length) {
     const scored = valid.map(entry => {
       const input: ImageEditBestOfCollateralInput = { source: request.source, mask, candidate: entry.result.pixels, targets: targets.rects, requestedTargets: targets.requested };
       let outcome: ImageEditBestOfCollateralScore | null = null;
       if (options.collateralFilter) try { const value = options.collateralFilter(input); if (value && typeof value.pass === 'boolean' && typeof value.score === 'number' && !Number.isNaN(value.score)) outcome = { score: value.score, pass: value.pass }; } catch { /* Fall back to the built-in scorer. */ }
       const fallback = outcome ?? imageEditArmCollateral(input);
-      return { ...entry, score: fallback ? fallback.score : Number.POSITIVE_INFINITY, pass: fallback ? fallback.pass : false };
+      return { ...entry, score: fallback ? fallback.score : Number.POSITIVE_INFINITY, pass: fallback ? fallback.pass : false, filtered: outcome !== null };
     });
     const byCollateral = (a: { score: number; arm: number }, b: { score: number; arm: number }) => a.score - b.score || a.arm - b.arm;
     for (const entry of scored) collateralScores.set(entry.arm, entry.score);
     let survivors = scored.filter(entry => entry.pass).sort(byCollateral);
     if (!survivors.length) {
       const fallback = [...scored].sort(byCollateral)[0]!;
-      allFail = { arm: fallback.arm, score: fallback.score, screened: scored.length, kept: fallback.score <= IMAGE_EDIT_BEST_OF_ALL_FAIL_FACTOR * IMAGE_EDIT_BEST_OF_COLLATERAL.maxFraction };
+      allFail = { arm: fallback.arm, score: fallback.score, screened: scored.length, kept: fallback.score <= IMAGE_EDIT_BEST_OF_ALL_FAIL_FACTOR * IMAGE_EDIT_BEST_OF_COLLATERAL.maxFraction, filtered: fallback.filtered };
       survivors = allFail.kept ? [fallback] : [];
       collateralInfo = { collateralFallbackArm: fallback.arm };
     }
@@ -673,15 +673,18 @@ export async function runImageEditBestOf(options: ImageEditBestOfOptions): Promi
   const costStatus = upperBound ? 'upper-bound' as const : 'reported' as const;
   const percent = (score: number) => `${(score * 100).toFixed(1)}%`;
   const screened = (count: number) => `${count}${count === reports.length ? '' : ' valid'} renderings`;
+  const allFailLimit = IMAGE_EDIT_BEST_OF_ALL_FAIL_FACTOR * IMAGE_EDIT_BEST_OF_COLLATERAL.maxFraction;
+  // Only the built-in scorer's score is an area fraction; a collateralFilter's score has its own scale (e.g. a threshold multiple).
+  const collateralText = (fail: NonNullable<typeof allFail>, over: boolean) => fail.filtered ? `had collateral score ${Number(fail.score.toFixed(4))} (limit ${allFailLimit})` : `changed ${percent(fail.score)} outside the target${over ? ` (over ${percent(allFailLimit)})` : ''}`;
   // No acceptable rendering: the input pixels come back exactly, as a normal charged result, never as a failure.
   if (!chosen) return { pixels: { width: request.source.width, height: request.source.height, rgbaBase64: request.source.rgbaBase64 }, measurements: extra, chargedMicros: charged, costStatus,
     summary: selection === 'gate-all-fail' && allFail
-      ? `Best of ${reports.length} independent renderings: all ${screened(allFail.screened)} failed the collateral screen and the least affected, rendering ${allFail.arm + 1}, changed ${percent(allFail.score)} outside the target (over ${percent(IMAGE_EDIT_BEST_OF_ALL_FAIL_FACTOR * IMAGE_EDIT_BEST_OF_COLLATERAL.maxFraction)}), so the input pixels are returned unchanged.`
+      ? `Best of ${reports.length} independent renderings: all ${screened(allFail.screened)} failed the collateral screen and the least affected, rendering ${allFail.arm + 1}, ${collateralText(allFail, true)}, so the input pixels are returned unchanged.`
       : `Best of ${reports.length} independent renderings: no rendering applied the requested change inside the target without changing other areas, so the input pixels are returned unchanged.` };
   const measurements = Object.keys(chosen.result.measurements).length + Object.keys(extra).length <= 32 ? { ...chosen.result.measurements, ...extra } : chosen.result.measurements;
   const how = selection === 'vision-ranking' ? 'chosen by vision ranking' : selection === 'measurement-fallback' ? 'first measurably changed rendering (ranking unavailable)' : 'only measurably changed rendering';
   const note = selection === 'gate-all-fail-kept' && allFail
-    ? ` Best of ${reports.length} independent renderings. All ${screened(allFail.screened)} failed the collateral screen; rendering ${chosen.arm + 1} was kept and changed ${percent(allFail.score)} outside the target.`
+    ? ` Best of ${reports.length} independent renderings. All ${screened(allFail.screened)} failed the collateral screen; rendering ${chosen.arm + 1} was kept and ${collateralText(allFail, false)}.`
     : ` Best of ${reports.length} independent renderings; rendering ${chosen.arm + 1} ${how}.`;
   const summary = chosen.result.summary.length + note.length <= 4000 ? chosen.result.summary + note : chosen.result.summary;
   return { ...chosen.result, summary, measurements, chargedMicros: charged, costStatus };

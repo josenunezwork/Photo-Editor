@@ -195,6 +195,7 @@ describe('mixed best-of run', () => {
     expect(out.pixels).toEqual({ width: W, height: H, rgbaBase64: source.rgbaBase64 });
     expect(out.chargedMicros).toBe(1_500_000 + 4 * 300_000);
     expect(out.summary).toContain('all 5 renderings failed the collateral screen');
+    expect(out.summary).toContain(`rendering 2, changed ${(report!.collateral![1]!.score * 100).toFixed(1)}% outside the target (over 10.0%), so the input`);
     expect(out.measurements).toMatchObject({ bestOfChosenArm: 0, bestOfCollateralSurvivors: 0 });
   });
   it('keeps the least-collateral arm at exactly the all-fail limit and returns the input just above it', async () => {
@@ -211,10 +212,25 @@ describe('mixed best-of run', () => {
     const kept = await runWith(0.1);
     expect(kept.report).toMatchObject({ selection: 'gate-all-fail-kept', chosenArm: 2, collateralFallbackArm: 2, ranking: null });
     expect(kept.out.pixels.rgbaBase64).toBe(outputs[2]!.rgbaBase64);
-    expect(kept.out.summary).toContain('All 5 renderings failed the collateral screen; rendering 3 was kept and changed 10.0% outside the target.');
+    // A collateralFilter score is not an area fraction, so it is printed as a score against the limit.
+    expect(kept.out.summary).toContain('All 5 renderings failed the collateral screen; rendering 3 was kept and had collateral score 0.1 (limit 0.1).');
+    expect(kept.out.summary).not.toContain('outside the target');
     const returned = await runWith(0.1 + 1e-9);
     expect(returned.report).toMatchObject({ selection: 'gate-all-fail', chosenArm: -1, collateralFallbackArm: 2 });
     expect(returned.out.pixels.rgbaBase64).toBe(source.rgbaBase64);
+    expect(returned.out.summary).toContain('the least affected, rendering 3, had collateral score 0.1 (limit 0.1), so the input');
+    expect(returned.out.summary).not.toContain('outside the target');
+  });
+  it('prints the built-in scorer\'s kept all-fail score as the area changed outside the target', async () => {
+    let report: ImageEditBestOfReport | null = null;
+    const outputs = [130, 140, 150, 160, 170].map(tone => edited(tone, 4));
+    const out = await runImageEditBestOf({ request: requestFor(bundle, 'Remove the halo.', [TARGET]), bundle, arm: FULL, configuration, signal, ranker: ranker(), onReport: value => { report = value; },
+      armImageEdit: async (armRequest, _signal, index) => result(outputs[index]!, armRequest.maxCostMicros) });
+    const score = report!.collateral![0]!.score;
+    expect(score).toBeGreaterThan(IMAGE_EDIT_BEST_OF_COLLATERAL.maxFraction);
+    expect(score).toBeLessThanOrEqual(IMAGE_EDIT_BEST_OF_ALL_FAIL_FACTOR * IMAGE_EDIT_BEST_OF_COLLATERAL.maxFraction);
+    expect(report!).toMatchObject({ selection: 'gate-all-fail-kept', chosenArm: 0 });
+    expect(out.summary).toContain(`rendering 1 was kept and changed ${(score * 100).toFixed(1)}% outside the target.`);
   });
   it('uses a supplied collateral filter and falls back when it throws', async () => {
     const reports: ImageEditBestOfReport[] = [];
