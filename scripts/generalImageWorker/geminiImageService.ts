@@ -2,9 +2,11 @@ import { createHash, randomBytes } from 'node:crypto';
 import { GENERAL_IMAGE_ORIGINAL_REFERENCE_SCHEMA, GENERAL_IMAGE_ORIGINAL_REFERENCE_LIMITS, type GeneralImageOriginalReferenceCapability } from '@/lib/automation/generalImage/originalReferenceTypes';
 import { resolveOriginalReferenceCall, consumeOriginalReferenceSend, type OriginalReferenceCall } from './originalReferenceBinding';
 import { prepareGeminiSelectedReference, geminiSelectedReferenceParts, type GeminiSelectedReferenceContext, type PreparedGeminiSelectedReference } from './geminiSelectedReferenceContext';
-import { createGeminiFrameMapping, prepareGeminiFullFrame, prepareGeminiFullFrameMask, mapGeminiFullFrame, pasteGeminiFullFrame, geminiFrameMappingMeasurements, planGeminiFocusWindow, cropGeminiFocusWindow, pasteGeminiFocusWindow, geminiFocusWindowMeasurements } from './geminiFrameMapping';
+import { createGeminiFrameMapping, prepareGeminiFullFrame, prepareGeminiFullFrameMask, mapGeminiFullFrame, pasteGeminiFullFrame, geminiFrameMappingMeasurements, planGeminiFocusWindow, cropGeminiFocusWindow, pasteGeminiFocusWindow, geminiFocusWindowMeasurements, type GeminiFocusWindow } from './geminiFrameMapping';
 import { correctGenerativeDrift } from './generativeDriftCorrection';
 import { restoreGenerativeDetail } from './generativeDetailRestoration';
+import { enforceSelectiveSupport, pasteGeminiSelective, pasteGeminiSelectiveWindow, requestTargetRects, type GeminiPasteMode, type SelectivePasteResult, type SelectiveProtectMask } from './selectivePaste';
+import { allowedFromBoxes, collateralGateFact, evaluateCollateralGate, toBinary, type CollateralGateReport } from './collateralGate';
 import { guardGenerativeDetail } from './localDetailGuard';
 import { prepareGeminiOriginalDetail, geminiOriginalDetailParts, type GeminiOriginalDetailContext, type PreparedGeminiOriginalDetail } from './geminiImageContext';
 import { GENERAL_IMAGE_RESPONSE_DIAGNOSTIC_REVISION, type GeneralImageImageResponseDiagnostic } from '@/lib/automation/generalImage/errors';
@@ -15,7 +17,7 @@ import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { isRecord } from '@/lib/guards';
 import { decodeGeminiJpeg, readGeminiJpegGeometry, GeminiJpegDecodeFailure } from './geminiJpegDecode';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
-import { GENERAL_IMAGE_LIMITS, type GeneralImageServiceRequest, type GeneralImageServiceResult } from '@/lib/automation/generalImage/types';
+import { GENERAL_IMAGE_LIMITS, type GeneralImageInspectionRect, type GeneralImageServiceRequest, type GeneralImageServiceResult } from '@/lib/automation/generalImage/types';
 
 const CATALOG = 'https://generativelanguage.googleapis.com/v1beta/models';
 const INTERACTIONS = 'https://generativelanguage.googleapis.com/v1beta/interactions';
@@ -65,6 +67,15 @@ export interface GeminiImageServiceOptions {
    * v4 revision and sends a magnified window around a small edit mask (see planGeminiFocusWindow).
    */
   readonly focusWindow?: 'off' | 'auto';
+  /**
+   * Full-frame only. 'mask' (default) keeps today's feathered native-mask paste. 'selective' narrows accepted change to the
+   * cited target boxes (request.targetRects, else a finding-scoped repair footprint) dilated and intersected with the mask,
+   * blended multi-band; without a target it keeps the mask support with a multi-band feather. The outbound body and
+   * execution revision are unchanged: only the paste-back differs.
+   */
+  readonly pasteMode?: GeminiPasteMode;
+  /** Full-frame only. 'report' runs the deterministic collateral gate (change outside the cited boxes) on the result. */
+  readonly collateralGate?: 'off' | 'report';
 }
 export interface GeminiImageService {
   status(signal: AbortSignal): Promise<Readonly<{ provider: 'gemini'; model: string; maxCostMicrosPerCall: number; executionRevision: string }>>;
@@ -178,6 +189,64 @@ function imageBytes(payload: unknown, model: string, canvas: Canvas): Uint8Array
   return bytes;
 }
 
+export interface GeminiCarrierComposition {
+  /** The decoded carrier already mapped back to target geometry (the focus window, or the native frame); zeroed here. */
+  readonly frame: Uint8Array;
+  readonly source: Uint8Array;
+  readonly mask: Uint8Array | null;
+  readonly width: number;
+  readonly height: number;
+  readonly target: { readonly source: Uint8Array; readonly mask: Uint8Array | null; readonly width: number; readonly height: number };
+  readonly focus: GeminiFocusWindow | null;
+  /** True for the full-frame mapping; false for the padded carrier, whose paste is the binary crop. */
+  readonly fullFrame: boolean;
+  readonly driftMode: 'measure' | 'apply';
+  readonly pasteMode: GeminiPasteMode;
+  readonly gateMode: 'off' | 'report';
+  readonly targetRects: readonly GeneralImageInspectionRect[] | null;
+  /** Selective mode only: protect masks hard-restored unless targeted (not a request field yet; offline replay passes SAM masks). */
+  readonly protect?: readonly SelectiveProtectMask[] | null;
+  /** Called after the detail guard, before the native paste (abort and binding checks). */
+  readonly checkpoint?: () => void;
+}
+/**
+ * The post-decode pipeline shared by the service and offline replay: drift calibration, paste-back (mask or selective),
+ * detail restoration, the detail guard, the focus-window paste, the selective support clamp and the optional gate.
+ */
+export function composeGeminiCarrierResult(input: GeminiCarrierComposition): { pixels: Uint8Array; measurements: Record<string, number>; facts: string; selective: SelectivePasteResult | null; gate: CollateralGateReport | null } {
+  const { frame, source, mask, width, height, target, focus, fullFrame, driftMode, pasteMode, gateMode, targetRects } = input;
+  let drift: ReturnType<typeof correctGenerativeDrift> | null = null, restored: ReturnType<typeof restoreGenerativeDetail>;
+  let selective: SelectivePasteResult | null = null;
+  try {
+    drift = correctGenerativeDrift(target.source, frame, target.mask, target.width, target.height, { apply: driftMode === 'apply' });
+    // A focus window copies its crop unfeathered here; the one feathered paste happens back on the native frame.
+    if (fullFrame && pasteMode === 'selective' && !focus) selective = pasteGeminiSelective({ mapped: drift.pixels, source: target.source, width: target.width, height: target.height, mask: target.mask, targetRects, protect: input.protect ?? null });
+    restored = restoreGenerativeDetail(target.source, selective ? selective.pixels : fullFrame ? pasteGeminiFullFrame(drift.pixels, target.source, target.mask, target.width, target.height, focus ? 0 : undefined) : crop(drift.pixels, source, mask), target.mask, target.width, target.height);
+  } finally { frame.fill(0); drift?.pixels.fill(0); }
+  // Restoration keeps strongly de-textured areas as the edit; damped-but-correlated texture is softening and regains source detail.
+  const guarded = guardGenerativeDetail(target.source, restored.pixels, target.width, target.height);
+  input.checkpoint?.();
+  let output = guarded.pixels;
+  if (focus) {
+    if (pasteMode === 'selective') selective = pasteGeminiSelectiveWindow(guarded.pixels, source, mask, focus, width, height, targetRects, input.protect ?? null);
+    output = selective ? selective.pixels : pasteGeminiFocusWindow(guarded.pixels, source, mask!, focus);
+    guarded.pixels.fill(0); restored.pixels.fill(0); target.source.fill(0); target.mask!.fill(0);
+  }
+  // Detail restoration and the guard run after the paste; the selective support is re-imposed so nothing they touch
+  // outside it survives.
+  if (selective) { const enforced = enforceSelectiveSupport(output, source, selective.support); output.fill(0); output = enforced; }
+  let gate: CollateralGateReport | null = null, gateMeasurement: Record<string, number> = {};
+  if (gateMode === 'report') {
+    const allowed = targetRects?.length ? allowedFromBoxes(targetRects, width, height) : mask ? toBinary(mask, width * height) : null;
+    if (allowed) {
+      gate = evaluateCollateralGate(source, output, { width, height, allowed, protected: [], faces: [], subjects: null, band: 0 });
+      gateMeasurement = { collateralOutsideAreaFraction: Math.round(gate.metrics.a_task_comparea * 1e6) / 1e6 };
+    }
+  }
+  const facts = [guarded.fact, gate ? collateralGateFact(gate) : ''].filter(Boolean).join(' ');
+  return { pixels: output, measurements: { ...drift.measurements, ...restored.measurements, ...guarded.measurements, ...(selective ? selective.measurements : {}), ...gateMeasurement }, facts, selective, gate };
+}
+
 export function createGeminiImageService(options: GeminiImageServiceOptions): GeminiImageService {
   return createGeminiImageServiceInternal(options);
 }
@@ -195,7 +264,7 @@ export function createExperimentalGeminiFullFrameSelectedReferenceImageService(o
   let selectedReference: PreparedGeminiSelectedReference;
   try { selectedReference = prepareGeminiSelectedReference(options.selectedReference); }
   catch { throw new ImageServiceFailure('input', 'notSent', 'Gemini selected reference context is not admitted.'); }
-  return createGeminiImageServiceInternal({ apiKey: options.apiKey, imageSize: options.imageSize, maxCostMicrosPerCall: options.maxCostMicrosPerCall, fetcher: options.fetcher, driftCorrection: options.driftCorrection, focusWindow: options.focusWindow }, undefined, true, selectedReference);
+  return createGeminiImageServiceInternal({ apiKey: options.apiKey, imageSize: options.imageSize, maxCostMicrosPerCall: options.maxCostMicrosPerCall, fetcher: options.fetcher, driftCorrection: options.driftCorrection, focusWindow: options.focusWindow, pasteMode: options.pasteMode, collateralGate: options.collateralGate }, undefined, true, selectedReference);
 }
 export interface ExperimentalGeminiOriginalDetailImageServiceOptions extends GeminiImageServiceOptions { readonly imageSize?: '1K'; readonly originalDetail: GeminiOriginalDetailContext }
 /** Explicit experiment opt-in shares one reviewed ORIGINAL detail through the existing transport. */
@@ -214,6 +283,9 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, or
   const focusMode = options.focusWindow ?? 'off';
   // The padded, original-detail and reference carriers bind the whole target; only the plain full-frame mapping may crop.
   if (focusMode !== 'off' && (focusMode !== 'auto' || !fullFrame || selectedReference || originalDetail || originalReferenceEnabled)) throw new Error('Gemini focus window is not admitted.');
+  const pasteMode = options.pasteMode ?? 'mask', gateMode = options.collateralGate ?? 'off';
+  if (pasteMode !== 'mask' && (pasteMode !== 'selective' || !fullFrame)) throw new Error('Gemini selective paste is not admitted.');
+  if (gateMode !== 'off' && (gateMode !== 'report' || !fullFrame)) throw new Error('Gemini collateral gate is not admitted.');
   if (selectedReference && (!fullFrame || originalDetail)) throw new Error('Gemini selected reference transport is not admitted.');
   if (originalReferenceEnabled && (fullFrame || originalDetail || selectedReference)) throw new Error('Original reference carrier is not admitted.');
   const executionRevision = originalReferenceEnabled
@@ -349,29 +421,18 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, or
       // it only in 'apply' mode), then structurally unedited areas regain source detail.
       // A focus window runs drift, restoration and the detail guard inside the window, then pastes under (mask ∩ window).
       const frame = mapping ? mapGeminiFullFrame(decoded, mapping) : carrierWindow(decoded, width, height, canvas, x, y);
-      let drift: ReturnType<typeof correctGenerativeDrift> | null = null, restored: ReturnType<typeof restoreGenerativeDetail>;
-      try {
-        drift = correctGenerativeDrift(target.source, frame, target.mask, target.width, target.height, { apply: driftMode === 'apply' });
-        // A focus window copies its crop unfeathered here; the one feathered paste happens back on the native frame.
-        restored = restoreGenerativeDetail(target.source, mapping ? pasteGeminiFullFrame(drift.pixels, target.source, target.mask, target.width, target.height, focus ? 0 : undefined) : crop(drift.pixels, source, mask), target.mask, target.width, target.height);
-      } finally { frame.fill(0); drift?.pixels.fill(0); }
-      // Restoration keeps strongly de-textured areas as the edit; damped-but-correlated texture is softening and regains source detail.
-      const guarded = guardGenerativeDetail(target.source, restored.pixels, target.width, target.height);
-      abortIfNeeded(signal);
-      if (!stillBound()) throw new ImageServiceFailure('invalid', 'sent', fullFrame ? 'Gemini full-frame target binding changed.' : 'Gemini original detail target binding changed.');
-      let output = guarded.pixels;
-      if (focus) {
-        output = pasteGeminiFocusWindow(guarded.pixels, source, mask!, focus);
-        guarded.pixels.fill(0); restored.pixels.fill(0); target.source.fill(0); target.mask!.fill(0);
-      }
+      const targetRects = pasteMode === 'selective' || gateMode === 'report' ? requestTargetRects(request) : null;
+      const composed = composeGeminiCarrierResult({ frame, source, mask, width, height, target, focus, fullFrame: mapping !== null, driftMode, pasteMode, gateMode, targetRects,
+        checkpoint: () => { abortIfNeeded(signal); if (!stillBound()) throw new ImageServiceFailure('invalid', 'sent', fullFrame ? 'Gemini full-frame target binding changed.' : 'Gemini original detail target binding changed.'); } });
+      const output = composed.pixels;
       const pixels = encodeGeneralImagePixels(width, height, output);
       if (!pixels) throw new ImageServiceFailure('invalid', 'sent', 'Gemini returned invalid pixel data.');
       // Carrier coverage describes the input transport, never proof that the model preserves registration.
       const measurements = { sourceWidth: width, sourceHeight: height, carrierWidth: canvas.width, carrierHeight: canvas.height,
         carrierSourceX: x, carrierSourceY: y, carrierSourceAreaFraction: width * height / (canvas.width * canvas.height),
         providerOutputWidth: canvas.width, providerOutputHeight: canvas.height, transportResampled: 0,
-        ...(focus ? geminiFocusWindowMeasurements(focus) : mapping ? geminiFrameMappingMeasurements(mapping) : {}), ...drift.measurements, ...restored.measurements, ...guarded.measurements };
-      return { pixels, summary: guarded.fact ? `External image-edit candidate received. ${guarded.fact}` : 'External image-edit candidate received.', measurements, chargedMicros: cap, costStatus: 'upper-bound' };
+        ...(focus ? geminiFocusWindowMeasurements(focus) : mapping ? geminiFrameMappingMeasurements(mapping) : {}), ...composed.measurements };
+      return { pixels, summary: composed.facts ? `External image-edit candidate received. ${composed.facts}` : 'External image-edit candidate received.', measurements, chargedMicros: cap, costStatus: 'upper-bound' };
   }
   return Object.freeze({
     status,
