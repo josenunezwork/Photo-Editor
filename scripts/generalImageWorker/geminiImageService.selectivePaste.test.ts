@@ -345,13 +345,13 @@ describe("'mask' and 'selective' compositions are unchanged by the 'protect' mod
       maskNoMask: 'b1fa0790bca091c9 cbbe0cb1e0ad56c8',
       maskRegions: '0a859e87e852e0dc 0151c6bc4fa78e45',
       maskGate: '0a859e87e852e0dc 430b079e7a41ceb0', // gate 'report' now also measures collateral_s_smear and collateral_g_edge_shift (r2 smear lens); pixels and facts unchanged
-      maskGateRegions: '0a859e87e852e0dc 379ff7f2208b5288',
-      maskGatePrompt: '0a859e87e852e0dc f1084a03bdc5c1b1',
+      maskGateRegions: '0a859e87e852e0dc 8dcc5b3b61cfc820', // + smear-lens keys, as maskGate
+      maskGatePrompt: '0a859e87e852e0dc 71d2c7000459baa8', // + smear-lens keys, as maskGate
       selPlain: '167ea6b192852bdc 4664dc3497ae5f8b',
       selRects: '390a0914743e6b06 daab6d64ccccc4bd',
       selRegions: '8fbbda78655b1f41 255dfe0b53b8f91b',
       selRegionsRecolor: 'a580c0bf64a763b5 c6625f55cb18c0d0',
-      selRegionsPrompt: '655c4539cb29bbee bb16aa1256035ba4',
+      selRegionsPrompt: '655c4539cb29bbee 612e01f76ebad3f3', // + smear-lens keys, as maskGate
       selRegionsErode: '02d28ea49adf771e d348439938cfe02f',
     };
     for (const [name, c] of Object.entries(cases)) expect([name, compose(c)]).toEqual([name, golden[name]]);
