@@ -79,6 +79,9 @@ describe('host-shipped Python helper preludes', () => {
     const shadow = generalImagePythonHelperSource(GENERAL_IMAGE_CONTACT_SHADOW_HELPER_NAME);
     expect(shadow).toContain(`CONTACT_SHADOW_REVISION = "${GENERAL_IMAGE_CONTACT_SHADOW_HELPER_REVISION}"`);
     expect(shadow).toContain('def add_contact_shadow(image_rgba, subject_mask, *, light_dir_deg=None, contact_strength=0.45, cast_strength=0.0,');
+    expect(GENERAL_IMAGE_CONTACT_SHADOW_HELPER_REVISION).toBe('add-contact-shadow-v2');
+    expect(shadow).toContain('ground_mask=None, edit_mask=None, components="all"):');
+    expect(shadow).toContain('measurements (<= 18 keys');
     for (const source of [harmonize, shadow]) expect(source).not.toMatch(/^(?:import|from) (?!numpy|scipy|math)/m);
   });
 

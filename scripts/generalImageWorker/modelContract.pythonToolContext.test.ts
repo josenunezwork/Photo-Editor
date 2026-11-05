@@ -102,7 +102,8 @@ describe('qualified Python helper model discovery', () => {
     expect(String(catalog.harmonizeSubjectToScene!.example)).toContain('"measurements": r["measurements"]');
     expect(String(catalog.addContactShadow!.example)).toContain('"measurements": r["measurements"]');
     expect(String(catalog.harmonizeSubjectToScene!.returns)).toContain('flat numeric dict of at most 20 keys');
-    expect(String(catalog.addContactShadow!.returns)).toContain('flat numeric dict of at most 16 keys');
+    expect(String(catalog.addContactShadow!.returns)).toContain('flat numeric dict of at most 18 keys');
+    expect(GENERAL_IMAGE_CONTACT_SHADOW_HELPER_REVISION).toBe('add-contact-shadow-v2');
     expect(String(catalog.harmonizeSubjectToScene!.useWhen)).toMatch(/Prefer a bounded image-edit for relighting/);
     expect(String(catalog.addContactShadow!.useWhen)).toMatch(/Prefer a bounded image-edit for complex shadows/);
     const overview = describeGeneralImagePythonToolOverview(toolkit) as unknown as Record<string, Record<string, unknown>>;
@@ -128,6 +129,7 @@ describe('qualified Python helper model discovery', () => {
     expect(steer('Fix mismatched lighting or color on the products.')).not.toContain(harmonize);
     for (const feedback of ['No contact shadow under the feet.', 'Missing cast shadows on the floor.', 'the person is floating above the floor', 'The product floats.', 'weak grounding at the base', 'drop shadow absent']) {
       expect(steer(feedback)).toContain(shadow);
+      expect(steer(feedback)).toContain('Pass the union of all product masks (or all person masks) as subject_mask in one call, not one call per unit');
     }
     const unrelated = steer('req=req-1 box=[0,0,1,1] texture origin=introduced defect minor/high native-paired suggested=local-compositing');
     expect(unrelated).not.toContain(harmonize);

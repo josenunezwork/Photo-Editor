@@ -1,7 +1,8 @@
-"""Behaviour of add_contact_shadow v1 (with ringSharpness) on synthetic pasted subjects.
+"""Behaviour of add_contact_shadow v2 (per-part grounding, ringSharpness) on synthetic pasted subjects.
 
 Run with host python3 (NumPy/SciPy): python3 -I scripts/generalImageWorker/contactShadow_test.py
 """
+import hashlib
 import os
 import time
 import tracemalloc
@@ -25,6 +26,50 @@ def standing(bottom=150):
     inside[bottom - 100:bottom + 1, 85:115] = True
     img[inside, :3] = (60, 90, 160)
     return img, inside
+
+
+def pair_scene(h=220, w=260):
+    # Two units on one floor (s02-style multi-unit pedestals): the taller is the largest part.
+    img = np.zeros((h, w, 4), np.uint8)
+    img[..., :3] = (170, 165, 160)
+    img[..., 3] = 255
+    rng = np.random.default_rng(7)
+    img[..., :3] = np.clip(img[..., :3].astype(int) + rng.integers(-12, 13, (h, w, 1)), 0, 255).astype(np.uint8)
+    mask = np.zeros((h, w), bool)
+    mask[40:171, 40:90] = True     # largest unit, base row 170
+    mask[100:181, 150:220] = True  # second unit, base row 180
+    img[mask, :3] = (60, 90, 160)
+    return img, mask
+
+
+def golden_cases():
+    img, mask = pair_scene()
+    soft = mask.astype(np.float32)
+    soft[40:171, 39] = 0.4
+    ground = np.ones(mask.shape, np.float32)
+    ground[:120] = 0.0
+    edit = np.ones(mask.shape, bool)
+    edit[:, 230:] = False
+    return [
+        ("pair-default", img, mask, {}),
+        ("pair-cast", img, soft, dict(cast_strength=0.3, light_dir_deg=200.0)),
+        ("pair-masks", img, mask, dict(contact_strength=0.6, cast_strength=0.4, ground_mask=ground, edit_mask=edit, softness_px=9)),
+        ("pair-auto-light-cast", img, mask, dict(cast_strength=0.25, cast_length_px=50)),
+    ]
+
+
+# sha256(pixels bytes + float32 shadow bytes)[:24] of add-contact-shadow-v1 (largest part only) on golden_cases(),
+# taken before the per-part edit with NumPy 1.26.4 / SciPy 1.13.1, plus its 15 v1 measurements.
+V1_GOLDEN = {
+    "pair-default": ("cd80da4af940c69b39b6c2bb", {"shadowPixels": 639, "meanDarkening": 0.1565, "maxDarkening": 0.4362, "contactRowY": 170, "contactOffFrame": 0, "contactX0": 40, "contactX1": 90, "contactPixels": 639, "castPixels": 0, "lightDirDeg": 225.0, "castLengthPx": 0.0, "softnessPx": 4.0, "subjectHeightPx": 131, "maxChannelDelta": 41, "ringSharpness": 0.0}),
+    "pair-cast": ("696157534772f80efc47df76", {"shadowPixels": 2925, "meanDarkening": 0.0659, "maxDarkening": 0.525, "contactRowY": 170, "contactOffFrame": 0, "contactX0": 40, "contactX1": 90, "contactPixels": 775, "castPixels": 2876, "lightDirDeg": 200.0, "castLengthPx": 52.4, "softnessPx": 4.0, "subjectHeightPx": 131, "maxChannelDelta": 51, "ringSharpness": -1.73}),
+    "pair-masks": ("d1669ae9adfb7b5e5122603a", {"shadowPixels": 6864, "meanDarkening": 0.088, "maxDarkening": 0.6524, "contactRowY": 170, "contactOffFrame": 0, "contactX0": 40, "contactX1": 90, "contactPixels": 2722, "castPixels": 6864, "lightDirDeg": 225.0, "castLengthPx": 52.4, "softnessPx": 9.0, "subjectHeightPx": 131, "maxChannelDelta": 68, "ringSharpness": 3.37}),
+    "pair-auto-light-cast": ("7f0bbb43542fc9a9b3a414b5", {"shadowPixels": 2719, "meanDarkening": 0.0742, "maxDarkening": 0.5202, "contactRowY": 170, "contactOffFrame": 0, "contactX0": 40, "contactX1": 90, "contactPixels": 780, "castPixels": 2717, "lightDirDeg": 225.0, "castLengthPx": 50.0, "softnessPx": 4.0, "subjectHeightPx": 131, "maxChannelDelta": 50, "ringSharpness": -0.4}),
+}
+
+
+def digest(r):
+    return hashlib.sha256(r["pixels"].tobytes() + r["shadow"].astype(np.float32).tobytes()).hexdigest()[:24]
 
 
 class ContactShadowTest(unittest.TestCase):
@@ -78,7 +123,7 @@ class ContactShadowTest(unittest.TestCase):
     def test_e_measurements_fit_the_flat_budget(self):
         img, inside = standing()
         m = shadow(img, inside, cast_strength=0.3)["measurements"]
-        self.assertLessEqual(len(m), 16)
+        self.assertLessEqual(len(m), 18)
         self.assertTrue(all(isinstance(v, (int, float)) and np.isfinite(v) for v in m.values()))
         with self.assertRaises(ValueError):
             shadow(img, inside, contact_strength=1.5)
@@ -150,7 +195,7 @@ class ContactShadowTest(unittest.TestCase):
         self.assertIn("ringSharpness", m)
         self.assertGreater(m["ringSharpness"], 0.0)
         self.assertLess(m["ringSharpness"], 8.9)
-        self.assertLessEqual(len(m), 16)
+        self.assertLessEqual(len(m), 18)
 
     def test_i_ring_sharpness_flags_a_painted_outline(self):
         before = np.full((120, 240, 3), 170, np.uint8)
@@ -165,6 +210,89 @@ class ContactShadowTest(unittest.TestCase):
         soft[:, 40:200] = np.rint(170 * (1 - 0.24 * ramp))[:, None, None].astype(np.uint8)
         self.assertLess(ring(before, soft, (soft[..., 0] < 170).astype(np.float32)), 8.9)
         self.assertEqual(ring(before, before, np.zeros((120, 240), np.float32)), 0.0)
+
+    def test_j_every_part_of_a_union_mask_is_grounded(self):
+        img, mask = pair_scene()
+        r = shadow(img, mask)
+        m, dark = r["measurements"], img[..., 0].astype(int) - r["pixels"][..., 0].astype(int)
+        self.assertEqual((m["components"], m["componentsGrounded"], m["componentsOffFrame"]), (2, 2, 0))
+        self.assertGreater(dark[171:176, 45:85].mean(), 10, "dark under the largest unit's base")
+        self.assertGreater(dark[181:186, 155:215].mean(), 10, "dark under the second unit's base")
+        self.assertTrue((r["pixels"][mask] == img[mask]).all(), "subject pixels never change")
+        self.assertTrue((r["pixels"][..., 3] == img[..., 3]).all())
+        self.assertLessEqual(m["ringSharpness"], 3.5)
+        one = shadow(img, mask, components="largest")
+        self.assertEqual((one["measurements"]["components"], one["measurements"]["componentsGrounded"]), (2, 1))
+        self.assertTrue((one["pixels"][181:186, 155:215] == img[181:186, 155:215]).all(), "largest-only leaves the second base bare")
+        with self.assertRaises(ValueError):
+            shadow(img, mask, components="some")
+
+    def test_k_largest_is_byte_identical_to_v1(self):
+        for name, img, mask, args in golden_cases():
+            r = shadow(img, mask, components="largest", **args)
+            want_digest, want = V1_GOLDEN[name]
+            self.assertEqual(digest(r), want_digest, name)
+            self.assertEqual({k: r["measurements"][k] for k in want}, want, name)
+
+    def test_l_overlapping_parts_never_stack_darker_than_one(self):
+        # Two bases side by side whose contact ellipses overlap: max-combined, the overlap is no darker than one part alone.
+        img = np.zeros((160, 200, 4), np.uint8)
+        img[..., :3] = (170, 165, 160)
+        img[..., 3] = 255
+        a = np.zeros((160, 200), bool)
+        a[40:121, 60:96] = True
+        b = np.zeros_like(a)
+        b[40:121, 104:140] = True
+        alone = shadow(img, a, contact_strength=0.6, softness_px=10)["shadow"].max()
+        both = shadow(img, a | b, contact_strength=0.6, softness_px=10)
+        self.assertEqual(both["measurements"]["componentsGrounded"], 2)
+        self.assertLessEqual(float(both["shadow"].max()), float(alone) + 1e-6)
+        self.assertLessEqual(float(both["shadow"].max()), 0.6)
+        gap = both["shadow"][121:126, 96:104]
+        self.assertGreater(float(gap.max()), 0.0)
+        self.assertLessEqual(float(gap.max()), float(alone) + 1e-6)
+
+    def test_m_off_frame_part_is_counted_and_skipped_and_specks_are_ignored(self):
+        img, mask = pair_scene()
+        mask = mask.copy()
+        mask[150:220, 235:255] = True   # a third part cut by the bottom edge
+        img[mask, :3] = (60, 90, 160)
+        r = shadow(img, mask)
+        m = r["measurements"]
+        self.assertEqual((m["components"], m["componentsGrounded"], m["componentsOffFrame"]), (3, 2, 1))
+        self.assertTrue((r["pixels"][:, 232:] == img[:, 232:]).all(), "no contact shadow for an off-frame base")
+        speck = mask.copy()
+        speck[20:25, 200:205] = True     # 25 px < 2% of the largest part (6550 px)
+        img2 = img.copy()
+        img2[speck, :3] = (60, 90, 160)
+        r2 = shadow(img2, speck)
+        self.assertEqual(r2["measurements"]["components"], 3, "the speck is not a component")
+        self.assertTrue((r2["pixels"][24:40, 190:215] == img2[24:40, 190:215]).all(), "nothing under the speck")
+
+    def test_n_defaults_stay_soft_and_never_touch_people(self):
+        img, mask = pair_scene()
+        for args in ({}, dict(cast_strength=0.3)):
+            r = shadow(img, mask, **args)
+            self.assertLessEqual(r["measurements"]["ringSharpness"], 3.5, args)
+            self.assertTrue((r["pixels"][mask] == img[mask]).all(), args)
+            self.assertEqual(float(r["shadow"][mask].max()), 0.0)
+
+    def test_o_overlapping_cast_fields_never_stack_darker_than_one(self):
+        # Two adjacent parts (2 px apart) with cast only: their sheared casts overlap and must max-combine, not sum.
+        img = np.zeros((160, 200, 4), np.uint8)
+        img[..., :3] = (170, 165, 160)
+        img[..., 3] = 255
+        a = np.zeros((160, 200), bool)
+        a[40:121, 60:80] = True
+        b = np.zeros_like(a)
+        b[40:121, 82:102] = True
+        kw = dict(contact_strength=0.0, cast_strength=0.4, light_dir_deg=0.0)
+        alone = max(float(shadow(img, part, components="largest", **kw)["shadow"].max()) for part in (a, b))
+        both = shadow(img, a | b, **kw)
+        self.assertEqual(both["measurements"]["components"], 2)
+        self.assertGreater(float(both["shadow"].max()), 0.0)
+        self.assertLessEqual(float(both["shadow"].max()), alone + 1e-6)
+        self.assertLessEqual(float(both["shadow"].max()), 0.4)
 
 
 if __name__ == "__main__":
