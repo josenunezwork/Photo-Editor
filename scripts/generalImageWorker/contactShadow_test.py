@@ -3,6 +3,8 @@
 Run with host python3 (NumPy/SciPy): python3 -I scripts/generalImageWorker/contactShadow_test.py
 """
 import os
+import time
+import tracemalloc
 import unittest
 
 import numpy as np
@@ -80,6 +82,34 @@ class ContactShadowTest(unittest.TestCase):
         self.assertTrue(all(isinstance(v, (int, float)) and np.isfinite(v) for v in m.values()))
         with self.assertRaises(ValueError):
             shadow(img, inside, contact_strength=1.5)
+
+    def test_f_a_tall_subject_at_the_catalog_maximum_fits_the_sandbox(self):
+        # 2048 x 2048 (= maximumPixels), subject 88% of the height, cast 0.3: the
+        # full-frame float64 version peaked at ~650 MB traced and was OOM-killed
+        # under --memory 512m; the windowed float32 version must stay far below.
+        n = 2048
+        img = np.zeros((n, n, 4), np.uint8)
+        img[..., :3] = (170, 165, 160)
+        img[..., 3] = 255
+        inside = np.zeros((n, n), bool)
+        inside[82:1884, 819:1228] = True
+        inside[614:1024, 614:1433] = True
+        img[inside, :3] = (60, 90, 160)
+        tracemalloc.start()
+        started = time.perf_counter()
+        try:
+            r = shadow(img, inside, cast_strength=0.3)
+            peak = tracemalloc.get_traced_memory()[1]
+        finally:
+            tracemalloc.stop()
+        self.assertLess(time.perf_counter() - started, 10.0)
+        self.assertLess(peak, 256 * 1024 * 1024, f"traced peak {peak / 1e6:.0f} MB")
+        m = r["measurements"]
+        self.assertGreater(m["castPixels"], 100_000)
+        self.assertGreater(m["contactPixels"], 0)
+        self.assertTrue((r["pixels"][inside] == img[inside]).all())
+        self.assertTrue((r["pixels"][..., 3] == img[..., 3]).all())
+        self.assertEqual(r["shadow"].dtype, np.float32)
 
 
 if __name__ == "__main__":
