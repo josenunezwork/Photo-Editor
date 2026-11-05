@@ -248,7 +248,14 @@ describe('general image protocol', () => {
     for (const priorOpenFindings of [Array(13).fill(finding), [{ ...finding, severity: 'none' }], [{ ...finding, bbox: { ...finding.bbox, x: 0.6 } }], finding]) {
       expect(parseGeneralImageModelRequest({ ...planner, priorOpenFindings })).toBeNull();
     }
-    expect(parseGeneralImageModelRequest({ ...critic, role: 'selector', priorOpenFindings: [finding] })).toBeNull();
+    // Every other role is rejected. Each request differs from a planner or critic request that parses only by its role, so the role
+    // is the one reason it fails; the base parser admits only those two roles, and the prior-findings clause repeats the restriction.
+    for (const base of [planner, critic]) {
+      expect(parseGeneralImageModelRequest({ ...base, priorOpenFindings: [finding] })).not.toBeNull();
+      for (const role of ['selector', 'worker', 'judge', 'image', 'Planner', 'critic ', '', null, undefined]) {
+        expect(parseGeneralImageModelRequest({ ...base, role, priorOpenFindings: [finding] })).toBeNull();
+      }
+    }
     for (const priorOpenFindings of [Array(13).fill(finding), [{ ...finding, severity: 'none' }], [{ ...finding, category: 'halo' }], [{ ...finding, bbox: { ...finding.bbox, x: 0.6 } }], [{ ...finding, bbox: { ...finding.bbox, width: 0 } }], [{ ...finding, bbox: { ...finding.bbox, y: -0.1 } }], [{ ...finding, bbox: { ...finding.bbox, x: Number.NaN } }], [{ ...finding, origin: 'introduced' }], [{ bbox: finding.bbox, severity: 'minor' }], finding, null]) {
       expect(parseGeneralImageModelRequest({ ...critic, priorOpenFindings })).toBeNull();
     }

@@ -21,8 +21,16 @@ export const GENERAL_IMAGE_TELL_UNION_AREA_CAP = 1.5;
 const MAX_LEDGER_ITEMS = 64;
 
 const NUMBER = String.raw`(-?\d+(?:\.\d+)?)\s*(?:px)?`;
-const BRACKET_BOX = new RegExp(String.raw`\[\s*${NUMBER}\s*,\s*${NUMBER}\s*,\s*${NUMBER}\s*,\s*${NUMBER}\s*\]`);
-const NAMED_BOX = new RegExp(String.raw`\bx\s*[=:]\s*${NUMBER}\s*,?\s*y\s*[=:]\s*${NUMBER}\s*,?\s*(?:w|width)\s*[=:]\s*${NUMBER}\s*,?\s*(?:h|height)\s*[=:]\s*${NUMBER}`, 'i');
+const BRACKET_BOX = String.raw`\[\s*${NUMBER}\s*,\s*${NUMBER}\s*,\s*${NUMBER}\s*,\s*${NUMBER}\s*\]`;
+const NAMED_BOX = String.raw`\bx\s*[=:]\s*${NUMBER}\s*,?\s*y\s*[=:]\s*${NUMBER}\s*,?\s*(?:w|width)\s*[=:]\s*${NUMBER}\s*,?\s*(?:h|height)\s*[=:]\s*${NUMBER}`;
+/** Every box in a segment, either form: groups 1-4 are the bracket form, 5-8 the named form. */
+const ANY_BOX = () => new RegExp(`${BRACKET_BOX}|${NAMED_BOX}`, 'gi');
+/** The guidance asks for a "composite-tell inventory"; saved plans also open with a preservation "Inventory: preserve ..." clause. */
+const COMPOSITE_TELL_ANCHOR = /composite[- ]tell inventory\s*:/i;
+const ANY_INVENTORY_ANCHOR = /inventory\s*:/i;
+/** Leading separators, list markers ("(2)", "2.", "-") and joining words before an item label. */
+const LABEL_LEAD = /^(?:[\s,.:)\]-]|\(?\d+[).]|and\b|or\b)+/i;
+const PRESERVATION_LABEL = /^preserv/i;
 const SEVERITY_RANK: Readonly<Record<GeneralImageTellSeverity, number>> = Object.freeze({ critical: 3, major: 2, minor: 1 });
 
 /** Category from an inventory label, in the order the spec lists the classes. */
@@ -34,31 +42,41 @@ export function generalImageTellCategory(label: string): GeneralImageTellCategor
 }
 
 /**
- * Parses the "inventory:" clause of a plan summary into at most eight normalized boxes, in listed order. Items are separated by ';'
- * or a newline; each needs a source-pixel box '[x, y, width, height]' or 'x=.., y=.., w=.., h=..'. A box is clamped to the frame and
- * dropped when the clamped box is under 2 px on a side. 'inventory: none' and a summary without an inventory give [].
+ * Parses the composite-tell inventory of a plan summary into at most eight normalized boxes, in listed order. The clause is the one
+ * after "composite-tell inventory:"; a bare "inventory:" is read only when no composite-tell clause exists, and never when it opens
+ * with "preserve" (a preservation inventory). The clause ends at the next "inventory:". Items are separated by ';', a newline, or
+ * simply by their boxes: every source-pixel box '[x, y, width, height]' or 'x=.., y=.., w=.., h=..' is one item, labelled by the text
+ * since the previous box. An item labelled "preserve ..." is skipped. A box is clamped to the frame and dropped when the clamped box
+ * is under 2 px on a side. 'inventory: none' and a summary without an inventory give [].
  */
 export function parseCompositeTellInventory(summary: string, sourceWidth: number, sourceHeight: number): readonly GeneralImageTellItem[] {
   if (!(sourceWidth >= 1) || !(sourceHeight >= 1)) return [];
-  const start = /inventory\s*:/i.exec(summary);
+  const composite = COMPOSITE_TELL_ANCHOR.exec(summary);
+  const start = composite ?? ANY_INVENTORY_ANCHOR.exec(summary);
   if (!start) return [];
-  const clause = summary.slice(start.index + start[0].length);
-  if (/^\s*none\b/i.test(clause)) return [];
+  let clause = summary.slice(start.index + start[0].length);
+  const next = ANY_INVENTORY_ANCHOR.exec(clause);
+  if (next) clause = clause.slice(0, next.index);
+  if (/^\s*none\b/i.test(clause) || !composite && /^\s*preserv/i.test(clause)) return [];
   const items: GeneralImageTellItem[] = [];
   for (const segment of clause.split(/[;\n]/)) {
-    if (items.length >= GENERAL_IMAGE_TELL_INVENTORY_MAX_ITEMS) break;
-    const match = BRACKET_BOX.exec(segment) ?? NAMED_BOX.exec(segment);
-    if (!match) continue;
-    const [x, y, width, height] = match.slice(1, 5).map(Number) as [number, number, number, number];
-    if (![x, y, width, height].every(Number.isFinite) || width <= 0 || height <= 0) continue;
-    const left = Math.max(0, x), top = Math.max(0, y), right = Math.min(sourceWidth, x + width), bottom = Math.min(sourceHeight, y + height);
-    if (right - left < 2 || bottom - top < 2) continue;
-    const category = generalImageTellCategory(segment.slice(0, match.index));
-    items.push(Object.freeze({
-      bbox: unitBox(left / sourceWidth, top / sourceHeight, (right - left) / sourceWidth, (bottom - top) / sourceHeight),
-      severity: category === 'matte-edge' || category === 'contact' ? 'major' : 'minor',
-      category,
-    }));
+    let labelStart = 0;
+    for (const match of segment.matchAll(ANY_BOX())) {
+      if (items.length >= GENERAL_IMAGE_TELL_INVENTORY_MAX_ITEMS) break;
+      const label = segment.slice(labelStart, match.index).replace(LABEL_LEAD, '').trim();
+      labelStart = match.index + match[0].length;
+      if (PRESERVATION_LABEL.test(label)) continue;
+      const [x, y, width, height] = (match[1] === undefined ? match.slice(5, 9) : match.slice(1, 5)).map(Number) as [number, number, number, number];
+      if (![x, y, width, height].every(Number.isFinite) || width <= 0 || height <= 0) continue;
+      const left = Math.max(0, x), top = Math.max(0, y), right = Math.min(sourceWidth, x + width), bottom = Math.min(sourceHeight, y + height);
+      if (right - left < 2 || bottom - top < 2) continue;
+      const category = generalImageTellCategory(label);
+      items.push(Object.freeze({
+        bbox: unitBox(left / sourceWidth, top / sourceHeight, (right - left) / sourceWidth, (bottom - top) / sourceHeight),
+        severity: category === 'matte-edge' || category === 'contact' ? 'major' : 'minor',
+        category,
+      }));
+    }
   }
   return Object.freeze(items);
 }

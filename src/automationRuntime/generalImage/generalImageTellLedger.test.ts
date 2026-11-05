@@ -38,6 +38,21 @@ describe('parseCompositeTellInventory', () => {
     const severities = parseCompositeTellInventory('inventory: halo [0,0,10,10]; shadow [0,0,10,10]; tone [0,0,10,10]; logo [0,0,10,10]', 100, 100).map(entry => [entry.category, entry.severity]);
     expect(severities).toEqual([['matte-edge', 'major'], ['contact', 'major'], ['lighting', 'minor'], ['other', 'minor']]);
   });
+  it('takes every box in a segment, for comma-separated and numbered items', () => {
+    const comma = parseCompositeTellInventory('Composite-tell inventory: pale halo [10,20,30,40], missing contact shadow [100,200,50,20], edge stair-step [300,300,20,20]. Then repair.', 400, 400);
+    expect(comma.map(entry => entry.category)).toEqual(['matte-edge', 'contact', 'matte-edge']);
+    expect(comma.map(entry => entry.bbox.x)).toEqual([0.025, 0.25, 0.75]);
+    const numbered = parseCompositeTellInventory('composite tell inventory: (1) pale halo [10,20,30,40] (2) floating base, no contact shadow x=100, y=200, w=50, h=20', 400, 400);
+    expect(numbered.map(entry => [entry.category, entry.severity])).toEqual([['matte-edge', 'major'], ['contact', 'major']]);
+    const many = parseCompositeTellInventory(`inventory: ${Array.from({ length: 10 }, (_, index) => `fringe ${index} [${index * 10}, 0, 5, 5]`).join(', ')}`, 100, 100);
+    expect(many).toHaveLength(8);
+  });
+  it('reads the composite-tell clause, never a preservation inventory or a "preserve" item', () => {
+    const summary = 'Inventory: preserve the counter edge [0, 0, 50, 50], the mug [60, 60, 20, 20]. Composite-tell inventory: pale halo [10, 10, 20, 20]; preserve the rim [70, 70, 10, 10]. Inventory: preserve the label [80, 0, 10, 10].';
+    expect(parseCompositeTellInventory(summary, 100, 100)).toEqual([{ bbox: { x: 0.1, y: 0.1, width: 0.2, height: 0.2 }, severity: 'major', category: 'matte-edge' }]);
+    expect(parseCompositeTellInventory('Inventory: preserve the counter edge [0, 0, 50, 50]; keep the mug [60, 60, 20, 20].', 100, 100)).toEqual([]);
+    expect(parseCompositeTellInventory('Inventory: halo [0, 0, 50, 50]; preserve the counter edge [60, 60, 20, 20].', 100, 100).map(entry => entry.bbox.x)).toEqual([0]);
+  });
   it('round-trips the guidance wording within the frame, and never exceeds the unit square', () => {
     const items = parseCompositeTellInventory('inventory: pale halo along the right rim [1180, 0, 20, 800]', 1200, 800);
     expect(items[0]!.bbox.x + items[0]!.bbox.width).toBeLessThanOrEqual(1); expect(items[0]!.bbox.y + items[0]!.bbox.height).toBeLessThanOrEqual(1);
