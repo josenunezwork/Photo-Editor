@@ -5,8 +5,8 @@ import { prepareGeminiSelectedReference, geminiSelectedReferenceParts, type Gemi
 import { createGeminiFrameMapping, prepareGeminiFullFrame, prepareGeminiFullFrameMask, mapGeminiFullFrame, pasteGeminiFullFrame, geminiFrameMappingMeasurements, planGeminiFocusWindow, cropGeminiFocusWindow, pasteGeminiFocusWindow, geminiFocusWindowMeasurements, type GeminiFocusWindow } from './geminiFrameMapping';
 import { correctGenerativeDrift } from './generativeDriftCorrection';
 import { restoreGenerativeDetail } from './generativeDetailRestoration';
-import { enforceSelectiveSupport, pasteGeminiSelective, pasteGeminiSelectiveWindow, requestTargetRects, type GeminiPasteMode, type SelectivePasteResult, type SelectiveProtectMask } from './selectivePaste';
-import { allowedFromBoxes, collateralGateFact, evaluateCollateralGate, toBinary, type CollateralGateReport } from './collateralGate';
+import { enforceSelectiveSupport, parsePromptTargetBoxes, pasteGeminiSelective, pasteGeminiSelectiveWindow, requestTargetRects, selectiveTargetBoxes, type GeminiPasteMode, type SelectivePasteResult, type SelectiveProtectMask } from './selectivePaste';
+import { allowedFromBoxes, buildCollateralRegions, collateralGateFact, evaluateCollateralGate, type CollateralGateReport, type CollateralRegions } from './collateralGate';
 import { guardGenerativeDetail } from './localDetailGuard';
 import { prepareGeminiOriginalDetail, geminiOriginalDetailParts, type GeminiOriginalDetailContext, type PreparedGeminiOriginalDetail } from './geminiImageContext';
 import { GENERAL_IMAGE_RESPONSE_DIAGNOSTIC_REVISION, type GeneralImageImageResponseDiagnostic } from '@/lib/automation/generalImage/errors';
@@ -109,6 +109,64 @@ export interface GeminiImageServiceOptions {
   readonly pasteMode?: GeminiPasteMode;
   /** Full-frame only. 'report' runs the deterministic collateral gate (change outside the cited boxes) on the result. */
   readonly collateralGate?: 'off' | 'report';
+  /**
+   * Research-only, full-frame only: the task's object masks on the native frame. In 'selective' mode the interiors are
+   * hard-protected (products and props eroded 6 px, people 10 px; a recolor task protects only people and props), and
+   * the collateral gate evaluates the full task regions. A size mismatch is ignored and measured (taskRegionsMismatch).
+   */
+  readonly taskRegions?: GeminiTaskRegions | null;
+}
+/** Per-task object masks, one byte (or RGBA alpha) per native pixel, nonzero = inside. */
+export interface GeminiTaskRegions {
+  readonly width: number;
+  readonly height: number;
+  readonly products: readonly Uint8Array[];
+  readonly people: readonly Uint8Array[];
+  readonly props: readonly Uint8Array[];
+  readonly recolor: boolean;
+  /** Recolor targets and background-person targets: allowed area for the gate only, never protected. */
+  readonly targets?: readonly Uint8Array[];
+  readonly backgroundTargets?: readonly Uint8Array[];
+  /**
+   * True for hand-prompted calibration masks a live task would not have (measurement taskRegionsOracle=1), so a wave run
+   * with them is identifiable as an upper bound.
+   */
+  readonly oracle: boolean;
+}
+/** Protect erosion per object kind: the rim stays editable (edge cleanup, contact shadows), the interior is restored. */
+export const GEMINI_TASK_PROTECT_ERODE = Object.freeze({ products: 6, props: 6, people: 10 });
+export type GeminiTaskProtectErode = Readonly<Record<keyof typeof GEMINI_TASK_PROTECT_ERODE, number>>;
+/**
+ * The selective-paste protect list for a task; a recolor task edits its products, so only people and props are kept. An
+ * object is released only when a cited (or prompt) box puts most of the accepted change on it, never because the native
+ * mask happens to be drawn around it.
+ */
+export function geminiTaskProtect(regions: GeminiTaskRegions, erode: GeminiTaskProtectErode = GEMINI_TASK_PROTECT_ERODE): SelectiveProtectMask[] {
+  return [
+    ...(regions.recolor ? [] : regions.products.map(mask => ({ mask, erodePx: erode.products, release: 'target' as const }))),
+    ...regions.props.map(mask => ({ mask, erodePx: erode.props, release: 'target' as const })),
+    ...regions.people.map(mask => ({ mask, erodePx: erode.people, release: 'target' as const })),
+  ];
+}
+function taskRegionsFit(regions: GeminiTaskRegions, width: number, height: number): boolean {
+  const pixels = width * height, fits = (masks: unknown) => masks === undefined || Array.isArray(masks) && masks.every(mask => mask instanceof Uint8Array && (mask.length === pixels || mask.length === pixels * 4));
+  return isRecord(regions) && regions.width === width && regions.height === height && [regions.products, regions.people, regions.props].every(masks => Array.isArray(masks) && fits(masks)) && fits(regions.targets) && fits(regions.backgroundTargets);
+}
+const MAX_MEASUREMENTS = 32;
+/**
+ * Measurements a capped record always keeps when present: the oracle-region provenance and the gate's verdict and strong
+ * tier. Base, frame-mapping, drift, detail and selective keys alone reach about 30 on real calls, so an end slice dropped
+ * every collateral_* metric.
+ */
+const RESERVED_MEASUREMENTS: readonly string[] = Object.freeze(['taskRegionsOracle', 'taskRegionsMismatch', 'collateralFlagged', 'collateralGateSkipped', 'collateralAllowedRegionsOnly', 'collateral_d_meanshift_max', 'collateral_a_task_comparea', 'collateral_c_halo_dL_max']);
+
+/** At most `max` measurements in their original order: the reserved keys present, then the others first come first kept. */
+export function capGeminiMeasurements(measurements: Readonly<Record<string, number>>, max = MAX_MEASUREMENTS): Record<string, number> {
+  const entries = Object.entries(measurements);
+  if (entries.length <= max) return Object.fromEntries(entries);
+  const reserved = new Set(RESERVED_MEASUREMENTS.filter(key => key in measurements).slice(0, max));
+  let room = max - reserved.size;
+  return Object.fromEntries(entries.filter(([key]) => reserved.has(key) || room-- > 0));
 }
 export interface GeminiImageService {
   status(signal: AbortSignal): Promise<Readonly<{ provider: 'gemini'; model: string; maxCostMicrosPerCall: number; executionRevision: string }>>;
@@ -238,8 +296,14 @@ export interface GeminiCarrierComposition {
   readonly pasteMode: GeminiPasteMode;
   readonly gateMode: 'off' | 'report';
   readonly targetRects: readonly GeneralImageInspectionRect[] | null;
-  /** Selective mode only: protect masks hard-restored unless targeted (not a request field yet; offline replay passes SAM masks). */
+  /** Selective mode only: protect masks hard-restored unless targeted; when absent, built from taskRegions. */
   readonly protect?: readonly SelectiveProtectMask[] | null;
+  /** Native-frame task masks (see GeminiImageServiceOptions.taskRegions); offline replay passes the region pack. */
+  readonly taskRegions?: GeminiTaskRegions | null;
+  /** Erosion override for the taskRegions protect list (offline sensitivity sweeps); defaults to GEMINI_TASK_PROTECT_ERODE. */
+  readonly protectErode?: GeminiTaskProtectErode;
+  /** The request prompt: without targetRects, boxes cited in it become the selective target and the gate's allowed area. */
+  readonly prompt?: string;
   /** Called after the detail guard, before the native paste (abort and binding checks). */
   readonly checkpoint?: () => void;
 }
@@ -248,13 +312,23 @@ export interface GeminiCarrierComposition {
  * detail restoration, the detail guard, the focus-window paste, the selective support clamp and the optional gate.
  */
 export function composeGeminiCarrierResult(input: GeminiCarrierComposition): { pixels: Uint8Array; measurements: Record<string, number>; facts: string; selective: SelectivePasteResult | null; gate: CollateralGateReport | null } {
-  const { frame, source, mask, width, height, target, focus, fullFrame, driftMode, pasteMode, gateMode, targetRects } = input;
+  const { frame, source, mask, width, height, target, focus, fullFrame, driftMode, pasteMode, gateMode } = input;
+  const regions = fullFrame && input.taskRegions && taskRegionsFit(input.taskRegions, width, height) ? input.taskRegions : null;
+  const regionMeasurement: Record<string, number> = input.taskRegions ? (regions ? { taskRegionsOracle: regions.oracle ? 1 : 0 } : { taskRegionsMismatch: 1 }) : {};
+  // Without cited rects, boxes the prompt names (accepted only as a bounded set) stand in as the target.
+  let targetRects = input.targetRects;
+  if (!targetRects?.length && fullFrame && (pasteMode === 'selective' || gateMode === 'report') && typeof input.prompt === 'string') {
+    const parsed = parsePromptTargetBoxes(input.prompt, width, height);
+    regionMeasurement.promptTargetBoxes = parsed.length;
+    if (parsed.length) targetRects = parsed;
+  }
+  const protect = input.protect ?? (regions && pasteMode === 'selective' ? geminiTaskProtect(regions, input.protectErode) : null);
   let drift: ReturnType<typeof correctGenerativeDrift> | null = null, restored: ReturnType<typeof restoreGenerativeDetail>;
   let selective: SelectivePasteResult | null = null;
   try {
     drift = correctGenerativeDrift(target.source, frame, target.mask, target.width, target.height, { apply: driftMode === 'apply' });
     // A focus window copies its crop unfeathered here; the one feathered paste happens back on the native frame.
-    if (fullFrame && pasteMode === 'selective' && !focus) selective = pasteGeminiSelective({ mapped: drift.pixels, source: target.source, width: target.width, height: target.height, mask: target.mask, targetRects, protect: input.protect ?? null });
+    if (fullFrame && pasteMode === 'selective' && !focus) selective = pasteGeminiSelective({ mapped: drift.pixels, source: target.source, width: target.width, height: target.height, mask: target.mask, targetRects, protect });
     restored = restoreGenerativeDetail(target.source, selective ? selective.pixels : fullFrame ? pasteGeminiFullFrame(drift.pixels, target.source, target.mask, target.width, target.height, focus ? 0 : undefined) : crop(drift.pixels, source, mask), target.mask, target.width, target.height);
   } finally { frame.fill(0); drift?.pixels.fill(0); }
   // Restoration keeps strongly de-textured areas as the edit; damped-but-correlated texture is softening and regains source detail.
@@ -262,23 +336,36 @@ export function composeGeminiCarrierResult(input: GeminiCarrierComposition): { p
   input.checkpoint?.();
   let output = guarded.pixels;
   if (focus) {
-    if (pasteMode === 'selective') selective = pasteGeminiSelectiveWindow(guarded.pixels, source, mask, focus, width, height, targetRects, input.protect ?? null);
+    if (pasteMode === 'selective') selective = pasteGeminiSelectiveWindow(guarded.pixels, source, mask, focus, width, height, targetRects, protect);
     output = selective ? selective.pixels : pasteGeminiFocusWindow(guarded.pixels, source, mask!, focus);
     guarded.pixels.fill(0); restored.pixels.fill(0); target.source.fill(0); target.mask!.fill(0);
   }
   // Detail restoration and the guard run after the paste; the selective support is re-imposed so nothing they touch
   // outside it survives.
   if (selective) { const enforced = enforceSelectiveSupport(output, source, selective.support); output.fill(0); output = enforced; }
-  let gate: CollateralGateReport | null = null, gateMeasurement: Record<string, number> = {};
+  // The gate never uses the paste mask as its allowed region: the paste already restored everything outside it, so change
+  // outside it is zero by construction. Allowed = the cited (or prompt) boxes padded, joined with the task regions' edge
+  // band when they are present; with neither there is nothing to compare against and the gate is skipped.
+  let gate: CollateralGateReport | null = null;
+  const gateMeasurement: Record<string, number> = {};
   if (gateMode === 'report') {
-    const allowed = targetRects?.length ? allowedFromBoxes(targetRects, width, height) : mask ? toBinary(mask, width * height) : null;
-    if (allowed) {
-      gate = evaluateCollateralGate(source, output, { width, height, allowed, protected: [], faces: [], subjects: null, band: 0 });
-      gateMeasurement = { collateralOutsideAreaFraction: Math.round(gate.metrics.a_task_comparea * 1e6) / 1e6 };
+    const boxes = selectiveTargetBoxes(targetRects ?? null, width, height);
+    let gateRegions: CollateralRegions | null = null;
+    if (regions) {
+      gateRegions = buildCollateralRegions({ width, height, people: regions.people, products: regions.products, props: regions.props, targets: regions.targets, backgroundTargets: regions.backgroundTargets, recolor: regions.recolor, extraAllowed: boxes.length ? allowedFromBoxes(boxes, width, height) : null, targetBoxes: boxes });
+      if (!boxes.length) gateMeasurement.collateralAllowedRegionsOnly = 1;
+    } else if (boxes.length) gateRegions = { width, height, allowed: allowedFromBoxes(boxes, width, height), protected: [], faces: [], subjects: null, band: 0 };
+    else gateMeasurement.collateralGateSkipped = 1;
+    if (gateRegions) {
+      gate = evaluateCollateralGate(source, output, gateRegions);
+      gateMeasurement.collateralFlagged = gate.flagged ? 1 : 0;
+      // Every metric the report exposes, strong tier first so the 32-key cap trims evidence-tier metrics before them.
+      const order = ['d_meanshift_max', 'a_task_comparea', 'c_halo_dL_max', ...Object.keys(gate.metrics)];
+      for (const metric of new Set(order)) if (metric in gate.metrics) gateMeasurement[`collateral_${metric}`] = Math.round(gate.metrics[metric as keyof typeof gate.metrics] * 1e6) / 1e6;
     }
   }
   const facts = [guarded.fact, gate ? collateralGateFact(gate) : ''].filter(Boolean).join(' ');
-  return { pixels: output, measurements: { ...drift.measurements, ...restored.measurements, ...guarded.measurements, ...(selective ? selective.measurements : {}), ...gateMeasurement }, facts, selective, gate };
+  return { pixels: output, measurements: { ...drift.measurements, ...restored.measurements, ...guarded.measurements, ...(selective ? selective.measurements : {}), ...regionMeasurement, ...gateMeasurement }, facts, selective, gate };
 }
 
 export function createGeminiImageService(options: GeminiImageServiceOptions): GeminiImageService {
@@ -298,7 +385,7 @@ export function createExperimentalGeminiFullFrameSelectedReferenceImageService(o
   let selectedReference: PreparedGeminiSelectedReference;
   try { selectedReference = prepareGeminiSelectedReference(options.selectedReference); }
   catch { throw new ImageServiceFailure('input', 'notSent', 'Gemini selected reference context is not admitted.'); }
-  return createGeminiImageServiceInternal({ apiKey: options.apiKey, imageSize: options.imageSize, maxCostMicrosPerCall: options.maxCostMicrosPerCall, model: options.model, fetcher: options.fetcher, driftCorrection: options.driftCorrection, focusWindow: options.focusWindow, pasteMode: options.pasteMode, collateralGate: options.collateralGate }, undefined, true, selectedReference);
+  return createGeminiImageServiceInternal({ apiKey: options.apiKey, imageSize: options.imageSize, maxCostMicrosPerCall: options.maxCostMicrosPerCall, model: options.model, fetcher: options.fetcher, driftCorrection: options.driftCorrection, focusWindow: options.focusWindow, pasteMode: options.pasteMode, collateralGate: options.collateralGate, taskRegions: options.taskRegions }, undefined, true, selectedReference);
 }
 export interface ExperimentalGeminiOriginalDetailImageServiceOptions extends GeminiImageServiceOptions { readonly imageSize?: '1K'; readonly originalDetail: GeminiOriginalDetailContext }
 /** Explicit experiment opt-in shares one reviewed ORIGINAL detail through the existing transport. */
@@ -320,6 +407,8 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, or
   const pasteMode = options.pasteMode ?? 'mask', gateMode = options.collateralGate ?? 'off';
   if (pasteMode !== 'mask' && (pasteMode !== 'selective' || !fullFrame)) throw new Error('Gemini selective paste is not admitted.');
   if (gateMode !== 'off' && (gateMode !== 'report' || !fullFrame)) throw new Error('Gemini collateral gate is not admitted.');
+  const taskRegions = options.taskRegions ?? null;
+  if (taskRegions !== null && (!fullFrame || originalDetail || originalReferenceEnabled)) throw new Error('Gemini task regions are not admitted.');
   if (selectedReference && (!fullFrame || originalDetail)) throw new Error('Gemini selected reference transport is not admitted.');
   if (originalReferenceEnabled && (fullFrame || originalDetail || selectedReference)) throw new Error('Original reference carrier is not admitted.');
   const imageModel = options.model ?? REVIEWED_MODEL;
@@ -462,16 +551,18 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, or
       // A focus window runs drift, restoration and the detail guard inside the window, then pastes under (mask ∩ window).
       const frame = mapping ? mapGeminiFullFrame(decoded, mapping) : carrierWindow(decoded, width, height, canvas, x, y);
       const targetRects = pasteMode === 'selective' || gateMode === 'report' ? requestTargetRects(request) : null;
-      const composed = composeGeminiCarrierResult({ frame, source, mask, width, height, target, focus, fullFrame: mapping !== null, driftMode, pasteMode, gateMode, targetRects,
+      const composed = composeGeminiCarrierResult({ frame, source, mask, width, height, target, focus, fullFrame: mapping !== null, driftMode, pasteMode, gateMode, targetRects, taskRegions, prompt: request.prompt,
         checkpoint: () => { abortIfNeeded(signal); if (!stillBound()) throw new ImageServiceFailure('invalid', 'sent', fullFrame ? 'Gemini full-frame target binding changed.' : 'Gemini original detail target binding changed.'); } });
       const output = composed.pixels;
       const pixels = encodeGeneralImagePixels(width, height, output);
       if (!pixels) throw new ImageServiceFailure('invalid', 'sent', 'Gemini returned invalid pixel data.');
       // Carrier coverage describes the input transport, never proof that the model preserves registration.
-      const measurements = { sourceWidth: width, sourceHeight: height, carrierWidth: canvas.width, carrierHeight: canvas.height,
+      // The result protocol admits 32 measurements (best-of then keeps its own only while they fit); the provenance and the
+      // gate's verdict and strong tier are reserved, and the gate's other metrics come last, so its evidence-tier ones drop first.
+      const measurements = capGeminiMeasurements({ sourceWidth: width, sourceHeight: height, carrierWidth: canvas.width, carrierHeight: canvas.height,
         carrierSourceX: x, carrierSourceY: y, carrierSourceAreaFraction: width * height / (canvas.width * canvas.height),
         providerOutputWidth: canvas.width, providerOutputHeight: canvas.height, transportResampled: 0,
-        ...(focus ? geminiFocusWindowMeasurements(focus) : mapping ? geminiFrameMappingMeasurements(mapping) : {}), ...composed.measurements };
+        ...(focus ? geminiFocusWindowMeasurements(focus) : mapping ? geminiFrameMappingMeasurements(mapping) : {}), ...composed.measurements });
       return { pixels, summary: composed.facts ? `External image-edit candidate received. ${composed.facts}` : 'External image-edit candidate received.', measurements, chargedMicros: cap, costStatus: 'upper-bound' };
   }
   return Object.freeze({
