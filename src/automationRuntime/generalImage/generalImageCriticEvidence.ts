@@ -50,6 +50,15 @@ export function generalImagePriorFindingRects(evidence: GeneralImageQualityEvide
     .sort((left, right) => FINDING_RANK[right.finding.severity] - FINDING_RANK[left.finding.severity] || left.index - right.index);
   return generalImageCoveringRects(open.map(({ finding }) => findingPixelBox(finding.bbox, width, height)), width, height, max);
 }
+/**
+ * Host collateral boxes (source pixels) that no returned finding addresses: a finding of any disposition addresses a box when its
+ * source-pixel box intersects the box grown by `pad` px on every side.
+ */
+export function generalImageUnaddressedCollateralBoxes(boxes: readonly GeneralImageInspectionRect[], findings: GeneralImageQualityEvidence['findings'] | undefined, width: number, height: number, pad = 16): readonly GeneralImageInspectionRect[] {
+  if (width < 1 || height < 1) return [];
+  const cited = (findings ?? []).map(finding => findingPixelBox(finding.bbox, width, height));
+  return boxes.filter(box => !cited.some(found => found.x < box.x + box.width + pad && found.x + found.width > box.x - pad && found.y < box.y + box.height + pad && found.y + found.height > box.y - pad));
+}
 /** Prior-finding rects take the automatic slots before generic diagnostic rects, then measured change clusters, each skipped when already contained. */
 export function generalImageAutoEvidenceRects(prior: readonly GeneralImageInspectionRect[], generic: readonly GeneralImageInspectionRect[], max: number, changes: readonly GeneralImageInspectionRect[] = []): readonly GeneralImageInspectionRect[] {
   const rects: GeneralImageInspectionRect[] = [];

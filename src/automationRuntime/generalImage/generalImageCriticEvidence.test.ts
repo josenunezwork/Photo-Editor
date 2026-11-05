@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { GENERAL_IMAGE_LIMITS, type GeneralImageAsset, type GeneralImagePreview, type GeneralImageProposal } from '@/lib/automation/generalImage/types';
 import { GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, type GeneralImageQualityEvidence, type GeneralImageQualityFinding } from '@/lib/automation/generalImage/qualityEvidenceTypes';
-import { GENERAL_IMAGE_CRITIC_REVIEW_INSPECTIONS, GeneralImageCriticEvidence, generalImageAutoEvidenceRects, generalImageCriticInspectionCapacity, generalImageCriticEvidenceCapacity, generalImagePriorFindingRects, generalImageRectContains, generalImageCoveringRects, GENERAL_IMAGE_FRESH_AUTO_EVIDENCE_RECTS, GENERAL_IMAGE_CONTINUATION_AUTO_EVIDENCE_RECTS, pairGeneralImageCriticInspection } from './generalImageCriticEvidence';
+import { GENERAL_IMAGE_CRITIC_REVIEW_INSPECTIONS, GeneralImageCriticEvidence, generalImageAutoEvidenceRects, generalImageCriticInspectionCapacity, generalImageCriticEvidenceCapacity, generalImagePriorFindingRects, generalImageRectContains, generalImageCoveringRects, GENERAL_IMAGE_FRESH_AUTO_EVIDENCE_RECTS, GENERAL_IMAGE_CONTINUATION_AUTO_EVIDENCE_RECTS, generalImageUnaddressedCollateralBoxes, pairGeneralImageCriticInspection } from './generalImageCriticEvidence';
 const source: GeneralImageAsset = { id: 'source', name: 'Original', role: 'source', width: 10, height: 10, rgbaBase64: '' };
 const pixels = { width: 10, height: 10, rgbaBase64: '' };
 const binding = { taskId: 'task', intentEpoch: 0, source, candidateId: 'candidate-1', pixels };
@@ -122,5 +122,18 @@ describe('prior critique findings and bounded close-ups', () => {
     state.retain(big, [wide('source', 20, 0, 10, 10)]); expect(state.remainingInspections(big, request)).toBe(1);
     state.retain(big, [wide('source', 40, 0, 10, 10)]); expect(state.remainingInspections(big, request)).toBe(0);
     expect(state.remainingInspections({ ...big, intentEpoch: 1 }, request)).toBe(2);
+  });
+});
+describe('host collateral boxes the critic left unaddressed', () => {
+  const box = { x: 400, y: 300, width: 40, height: 20 };
+  it('counts a finding of any disposition that meets the box within a 16 px pad, and nothing farther', () => {
+    // 1000 px frame: 0.457 is 457 px, 17 px right of the box edge at 440; 0.455 sits 15 px away, inside the pad.
+    expect(generalImageUnaddressedCollateralBoxes([box], findings(finding({ x: 0.457, y: 0.3, width: 0.01, height: 0.01 }, 'minor')).findings, 1000, 1000)).toEqual([box]);
+    expect(generalImageUnaddressedCollateralBoxes([box], findings(finding({ x: 0.455, y: 0.3, width: 0.01, height: 0.01 }, 'none', 'nonissue')).findings, 1000, 1000)).toEqual([]);
+    expect(generalImageUnaddressedCollateralBoxes([box], findings(finding({ x: 0.41, y: 0.31, width: 0.01, height: 0.01 }, 'major')).findings, 1000, 1000)).toEqual([]);
+  });
+  it('returns every box when the critique carries no findings and nothing for no boxes', () => {
+    expect(generalImageUnaddressedCollateralBoxes([box, { ...box, x: 10 }], undefined, 1000, 1000)).toHaveLength(2);
+    expect(generalImageUnaddressedCollateralBoxes([], findings(finding({ x: 0, y: 0, width: 1, height: 1 }, 'major')).findings, 1000, 1000)).toEqual([]);
   });
 });
