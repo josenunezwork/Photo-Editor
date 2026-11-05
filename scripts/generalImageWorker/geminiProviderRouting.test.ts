@@ -51,6 +51,13 @@ describe('Gemini planner routing', () => {
       expect(parseGeminiProviderUsage({ ...usage, ...patch }, 'gemini-4-argon', 100, 30)).toBeNull();
     }
   });
+  it('accepts an absent serviceTier only for gemini-4-argon, and still only on an exact total', () => {
+    const argon = { promptTokenCount: 16309, candidatesTokenCount: 257, thoughtsTokenCount: 566, totalTokenCount: 17132 };
+    expect(parseGeminiProviderUsage(argon, 'gemini-4-argon', 20_000, 8192)).toMatchObject({ inputTokens: 16309, outputTokens: 823 });
+    expect(parseGeminiProviderUsage({ ...argon, totalTokenCount: 17133 }, 'gemini-4-argon', 20_000, 8192)).toBeNull();
+    expect(parseGeminiProviderUsage({ ...argon, serviceTier: 'priority' }, 'gemini-4-argon', 20_000, 8192)).toBeNull();
+    expect(parseGeminiProviderUsage(argon, 'gemini-3.8-flash', 20_000, 8192)).toBeNull();
+  });
   it('treats absent thinking as zero only when the reported total proves it', () => {
     const usage = { serviceTier: 'standard', promptTokenCount: 100, candidatesTokenCount: 10 };
     expect(parseGeminiProviderUsage({ ...usage, totalTokenCount: 130 }, 'gemini-4-argon', 100, 30)).toBeNull();

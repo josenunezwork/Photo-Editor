@@ -23,7 +23,9 @@ export interface GeminiGeneralImageProviderOptions extends GeminiPlannerRoutingC
   /**
    * Planner/critic response-schema dialect. 'as-is' (default, unchanged) sends the shared JSON Schema minus string constraints;
    * 'inline-refs' also inlines every local $ref and drops $defs; 'openapi' additionally drops additionalProperties and turns
-   * ["T","null"] type unions into { type: T, nullable: true }. Host admission enforces the full shared schema in every mode.
+   * ["T","null"] type unions into { type: T, nullable: true } and drops count/range bounds (minItems, maxItems, minimum,
+   * maximum, exclusive*): with them the planner schema exceeds Gemini's schema-complexity limit (HTTP 400 INVALID_ARGUMENT;
+   * flash fails on maxItems alone, argon on any one of them). Host admission enforces the full shared schema in every mode.
    */
   readonly responseSchemaMode?: GeminiResponseSchemaMode;
 }
@@ -44,6 +46,8 @@ export function geminiResponseSchema(value: unknown): unknown {
   return result;
 }
 
+const OPENAPI_DROPPED_KEYS = new Set(['additionalProperties', 'minItems', 'maxItems', 'minimum', 'maximum', 'exclusiveMinimum', 'exclusiveMaximum']);
+
 /** Applies a non-default dialect after geminiResponseSchema; bounded depth, local '#/$defs/' references only, no cycles. */
 export function geminiResponseSchemaFor(value: unknown, mode: GeminiResponseSchemaMode = 'as-is'): unknown {
   const base = geminiResponseSchema(value);
@@ -62,7 +66,7 @@ export function geminiResponseSchemaFor(value: unknown, mode: GeminiResponseSche
     }
     const result: Record<string, unknown> = {};
     for (const [key, child] of Object.entries(node)) {
-      if (key === '$defs' || (mode === 'openapi' && key === 'additionalProperties')) continue;
+      if (key === '$defs' || (mode === 'openapi' && OPENAPI_DROPPED_KEYS.has(key))) continue;
       if (key === 'properties' && isRecord(child)) result[key] = Object.fromEntries(Object.entries(child).map(([name, schema]) => [name, visit(schema, depth + 1, active)]));
       else result[key] = visit(child, depth + 1, active);
     }

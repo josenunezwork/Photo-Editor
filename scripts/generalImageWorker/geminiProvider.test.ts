@@ -73,7 +73,9 @@ describe('Gemini planner transport', () => {
     expect(text(inline)).toContain('"additionalProperties"');
     expect(text(inline)).toContain('"geometric"');
     const openapi = geminiResponseSchemaFor(schema, 'openapi');
-    expect(text(openapi)).not.toMatch(/"\$ref"|"\$defs"|"additionalProperties"|"type":\[/);
+    expect(text(openapi)).not.toMatch(/"\$ref"|"\$defs"|"additionalProperties"|"minItems"|"maxItems"|"minimum"|"maximum"|"type":\[/);
+    expect(text(inline)).toMatch(/"minItems"[\s\S]*"maxItems"|"maxItems"[\s\S]*"minItems"/);
+    expect(text(inline)).toContain('"maximum"');
     expect(text(openapi)).toContain('"nullable":true');
     expect(text(openapi)).not.toMatch(/"pattern"|"minLength"|"maxLength"/);
     expect(() => geminiResponseSchemaFor({ $defs: { a: { $ref: '#/$defs/a' } }, properties: { x: { $ref: '#/$defs/a' } } }, 'inline-refs')).toThrow();
