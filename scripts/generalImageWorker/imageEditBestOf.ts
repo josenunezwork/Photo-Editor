@@ -12,8 +12,19 @@ import { ImageServiceFailure } from './imageServiceFailure';
  * true worst case. Arms are distinct prompts dispatched once each; nothing is retried.
  */
 export const IMAGE_EDIT_BEST_OF_MAX_ARMS = 3;
-export const IMAGE_EDIT_BEST_OF_MIN_CHANGED_FRACTION = 0.0005;
 const CHANGE_THRESHOLD = 6;
+/**
+ * An arm applied the edit only when at least max(16, this share of the target ∩ support) pixels changed inside the
+ * targets dilated by TARGET_REACH; it drifted when the change outside the targets dilated by DRIFT_CLEARANCE exceeds
+ * DRIFT_RATIO times that target change. Calibrated offline on the saved wave-16/17 arms (s04, s06, s07).
+ */
+export const IMAGE_EDIT_BEST_OF_TARGET_FLOOR = Object.freeze({ minPixels: 16, fraction: 0.002 });
+export const IMAGE_EDIT_BEST_OF_DRIFT_RATIO = 2;
+const TARGET_REACH = 6, DRIFT_CLEARANCE = 24;
+/** The abort message on an arm signal cut off as a straggler; the runner keys on it, and the arm's hold stays charged. */
+export const IMAGE_EDIT_BEST_OF_STRAGGLER_REASON = 'best-of-straggler-cutoff';
+/** Once two arms are valid the rest get until dispatch + min(factor × slowest valid, slowest valid + maxExtraMs). */
+export const IMAGE_EDIT_BEST_OF_STRAGGLER_GRACE = Object.freeze({ factor: 1.5, maxExtraMs: 30_000 });
 
 export const IMAGE_EDIT_BEST_OF_ARM_EMPHASES: readonly string[] = Object.freeze([
   '',
@@ -46,28 +57,81 @@ export function imageEditBestOfPrompts(prompt: string, arms: number, maxCharacte
   return prompts;
 }
 
+export interface ImageEditTargetRect { readonly x: number; readonly y: number; readonly width: number; readonly height: number }
+export interface ImageEditBestOfTargets {
+  readonly rects: readonly ImageEditTargetRect[];
+  /** True when the rects are the request's own target rectangles, not the support bounds or the frame. */
+  readonly requested: boolean;
+}
+/** Request targets read defensively, clamped to the frame; otherwise the bounds of mask alpha > 0, else the whole frame. */
+export function imageEditBestOfTargets(request: Pick<GeneralImageServiceRequest, 'source' | 'mask'>): ImageEditBestOfTargets {
+  const { width, height } = request.source;
+  const raw = (request as { targetRects?: readonly { x: number; y: number; width: number; height: number }[] }).targetRects;
+  const rects: ImageEditTargetRect[] = [];
+  if (Array.isArray(raw)) for (const rect of raw.slice(0, 32)) {
+    if (!isRecord(rect) || ![rect.x, rect.y, rect.width, rect.height].every(value => typeof value === 'number' && Number.isFinite(value))) continue;
+    const { x, y, width: w, height: h } = rect as unknown as ImageEditTargetRect;
+    const left = Math.max(0, Math.floor(x)), top = Math.max(0, Math.floor(y)), right = Math.min(width, Math.ceil(x + w)), bottom = Math.min(height, Math.ceil(y + h));
+    if (right > left && bottom > top) rects.push({ x: left, y: top, width: right - left, height: bottom - top });
+  }
+  if (rects.length) return { rects, requested: true };
+  const mask = request.mask ? Buffer.from(request.mask.rgbaBase64, 'base64') : null;
+  if (mask && request.mask!.width === width && request.mask!.height === height && mask.length === width * height * 4) {
+    let minX = width, minY = height, maxX = -1, maxY = -1;
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) if (mask[(y * width + x) * 4 + 3]! > 0) { if (x < minX) minX = x; if (x > maxX) maxX = x; if (y < minY) minY = y; if (y > maxY) maxY = y; }
+    if (maxX >= 0) return { rects: [{ x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1 }], requested: false };
+  }
+  return { rects: [{ x: 0, y: 0, width, height }], requested: false };
+}
+
 export interface ImageEditArmMeasurement {
   readonly changedFraction: number;
   readonly meanAbsDelta: number;
   readonly supportPixels: number;
+  /** Support pixels inside the undilated targets. */
+  readonly targetPixels: number;
+  /** Changed support pixels inside the targets dilated by 6 px. */
+  readonly targetChanged: number;
+  /** Changed support pixels outside the targets dilated by 24 px. */
+  readonly outsideChanged: number;
 }
 
-/** Changed share and mean RGB delta inside the effective support (mask alpha > 0, or the whole frame). */
-export function measureImageEditArm(input: GeneralImagePixels, mask: GeneralImagePixels | null, output: GeneralImagePixels): ImageEditArmMeasurement | null {
+/**
+ * Changed share and mean RGB delta inside the effective support (mask alpha > 0, or the whole frame), plus the change
+ * near the targets and well away from them; a pixel changed when its largest channel delta exceeds 6.
+ */
+export function measureImageEditArm(input: GeneralImagePixels, mask: GeneralImagePixels | null, output: GeneralImagePixels, targets: readonly ImageEditTargetRect[] = [{ x: 0, y: 0, width: input.width, height: input.height }]): ImageEditArmMeasurement | null {
   if (output.width !== input.width || output.height !== input.height || mask && (mask.width !== input.width || mask.height !== input.height)) return null;
   const before = Buffer.from(input.rgbaBase64, 'base64'), after = Buffer.from(output.rgbaBase64, 'base64'), support = mask ? Buffer.from(mask.rgbaBase64, 'base64') : null;
-  const expected = input.width * input.height * 4;
+  const { width, height } = input, expected = width * height * 4;
   if (before.length !== expected || after.length !== expected || support && support.length !== expected) return null;
-  let supportPixels = 0, changed = 0, delta = 0;
-  for (let offset = 0; offset < expected; offset += 4) {
+  // Zone 3: inside a target; 2: within TARGET_REACH of one; 1: within DRIFT_CLEARANCE; 0: outside.
+  const zone = new Uint8Array(width * height);
+  for (const [grow, value] of [[DRIFT_CLEARANCE, 1], [TARGET_REACH, 2], [0, 3]] as const) for (const rect of targets) {
+    const left = Math.max(0, rect.x - grow), top = Math.max(0, rect.y - grow), right = Math.min(width, rect.x + rect.width + grow), bottom = Math.min(height, rect.y + rect.height + grow);
+    for (let y = top; y < bottom; y++) zone.fill(value, y * width + left, y * width + Math.max(left, right));
+  }
+  let supportPixels = 0, changed = 0, delta = 0, targetPixels = 0, targetChanged = 0, outsideChanged = 0;
+  for (let pixel = 0, offset = 0; offset < expected; pixel++, offset += 4) {
     if (support && support[offset + 3] === 0) continue;
     supportPixels++;
-    const pixel = Math.max(Math.abs(after[offset] - before[offset]), Math.abs(after[offset + 1] - before[offset + 1]), Math.abs(after[offset + 2] - before[offset + 2]));
-    delta += pixel;
-    if (pixel > CHANGE_THRESHOLD) changed++;
+    const place = zone[pixel]!;
+    if (place === 3) targetPixels++;
+    const difference = Math.max(Math.abs(after[offset]! - before[offset]!), Math.abs(after[offset + 1]! - before[offset + 1]!), Math.abs(after[offset + 2]! - before[offset + 2]!));
+    delta += difference;
+    if (difference <= CHANGE_THRESHOLD) continue;
+    changed++;
+    if (place >= 2) targetChanged++;
+    else if (place === 0) outsideChanged++;
   }
   if (supportPixels === 0) return null;
-  return { changedFraction: changed / supportPixels, meanAbsDelta: delta / supportPixels, supportPixels };
+  return { changedFraction: changed / supportPixels, meanAbsDelta: delta / supportPixels, supportPixels, targetPixels, targetChanged, outsideChanged };
+}
+/** 'no-visible-change' when too little changed at the targets; 'drift' when requested targets saw less change than elsewhere. */
+export function imageEditArmStatus(measurement: ImageEditArmMeasurement, requestedTargets: boolean): 'valid' | 'no-visible-change' | 'drift' {
+  if (measurement.targetChanged < Math.max(IMAGE_EDIT_BEST_OF_TARGET_FLOOR.minPixels, IMAGE_EDIT_BEST_OF_TARGET_FLOOR.fraction * measurement.targetPixels)) return 'no-visible-change';
+  if (requestedTargets && measurement.outsideChanged > IMAGE_EDIT_BEST_OF_DRIFT_RATIO * measurement.targetChanged) return 'drift';
+  return 'valid';
 }
 
 export interface ImageEditBestOfRankInput {
@@ -75,9 +139,14 @@ export interface ImageEditBestOfRankInput {
   readonly source: GeneralImagePixels;
   readonly mask: GeneralImagePixels | null;
   readonly candidates: readonly GeneralImagePixels[];
+  /** The request's own target rectangles in source pixels, when it named any. */
+  readonly targets?: readonly ImageEditTargetRect[];
 }
-/** `edgeDefects`, when present, has one flag per candidate in the order the candidates were presented. */
-export interface ImageEditBestOfRanking { readonly order: readonly number[]; readonly chargedMicros: number; readonly costStatus: 'upper-bound' | 'reported'; readonly rationale?: string; readonly edgeDefects?: readonly boolean[] }
+/**
+ * `edgeDefects` and `appliedRequestedChange`, when present, have one flag per candidate in the order the candidates
+ * were presented; a candidate flagged as not applying the requested change is never chosen.
+ */
+export interface ImageEditBestOfRanking { readonly order: readonly number[]; readonly chargedMicros: number; readonly costStatus: 'upper-bound' | 'reported'; readonly rationale?: string; readonly edgeDefects?: readonly boolean[]; readonly appliedRequestedChange?: readonly boolean[] }
 export interface ImageEditBestOfRanker {
   readonly ceilingMicros: number;
   rank(input: ImageEditBestOfRankInput, signal: AbortSignal, deadlineAt: number): Promise<ImageEditBestOfRanking>;
@@ -85,21 +154,23 @@ export interface ImageEditBestOfRanker {
 
 export interface ImageEditBestOfArmReport {
   readonly arm: number;
-  readonly status: 'valid' | 'no-visible-change' | 'invalid' | 'failed';
+  readonly status: 'valid' | 'no-visible-change' | 'drift' | 'invalid' | 'failed';
   readonly chargedMicros: number;
   readonly measurement: ImageEditArmMeasurement | null;
   readonly failure?: Readonly<{ kind: string; dispatch: string }>;
 }
 /**
- * `chosenArm` is -1 with selection 'none' when no arm returned a usable rendering. `presentedOrder` lists arm
- * indices in the order the ranker saw them; `edgeDefects[i]` belongs to arm `presentedOrder[i]`. A failed
- * ranking records the presented order at the top level.
+ * `chosenArm` is -1 with selection 'none' when no arm returned a usable rendering, and with 'none-acceptable' when
+ * renderings returned but none both changed the target without drift and was judged to apply the request (the input
+ * pixels are then returned unchanged). `presentedOrder` lists arm indices in the order the ranker saw them;
+ * `edgeDefects[i]` and `appliedRequestedChange[i]` belong to arm `presentedOrder[i]`. A failed ranking records the
+ * presented order at the top level.
  */
 export interface ImageEditBestOfReport {
   readonly arms: readonly ImageEditBestOfArmReport[];
   readonly chosenArm: number;
-  readonly selection: 'vision-ranking' | 'measurement-fallback' | 'only-valid-arm' | 'first-returned' | 'none';
-  readonly ranking: Readonly<{ order: readonly number[]; presentedOrder: readonly number[]; chargedMicros: number; rationale?: string; edgeDefects?: readonly boolean[] }> | null;
+  readonly selection: 'vision-ranking' | 'measurement-fallback' | 'only-valid-arm' | 'none-acceptable' | 'none';
+  readonly ranking: Readonly<{ order: readonly number[]; presentedOrder: readonly number[]; chargedMicros: number; rationale?: string; edgeDefects?: readonly boolean[]; appliedRequestedChange?: readonly boolean[] }> | null;
   readonly rankingFailure: string | null;
   readonly presentedOrder?: readonly number[];
   readonly chargedMicros: number;
@@ -113,7 +184,7 @@ export interface ImageEditBestOfOptions {
   armImageEdit(request: GeneralImageServiceRequest, signal: AbortSignal, arm: number): Promise<GeneralImageServiceResult>;
   readonly ranker?: ImageEditBestOfRanker | null;
   readonly signal: AbortSignal;
-  /** Wall-clock bound for the ranking call, measured from when the arms settle. */
+  /** Wall-clock bound for the ranking call, measured from when the arms settle or are cut off. */
   readonly rankTimeoutMs?: number;
   readonly onReport?: (report: ImageEditBestOfReport) => void;
 }
@@ -137,6 +208,10 @@ function severity(error: unknown): number {
   return error.dispatch === 'notSent' ? 0 : 1;
 }
 
+type ArmOutcome = { readonly status: 'fulfilled'; readonly value: GeneralImageServiceResult } | { readonly status: 'rejected'; readonly reason: unknown };
+/** `result` is set only for a measured rendering; `returned` is whatever the arm resolved with. */
+interface ArmAssessment { readonly report: ImageEditBestOfArmReport; readonly result: GeneralImageServiceResult | null; readonly returned: GeneralImageServiceResult | null; readonly reason: unknown }
+
 export async function runImageEditBestOf(options: ImageEditBestOfOptions): Promise<GeneralImageServiceResult> {
   const { request, bundle, arm, configuration, signal } = options;
   let expected: GeneralImageImageServiceDescriptor;
@@ -148,36 +223,68 @@ export async function runImageEditBestOf(options: ImageEditBestOfOptions): Promi
   if (signal.aborted) throw new DOMException('The operation was aborted.', 'AbortError');
   const prompts = imageEditBestOfPrompts(request.prompt, configuration.arms);
   const armRequests = prompts.map(prompt => ({ ...request, prompt, maxCostMicros: arm.maxCostMicrosPerCall, ...(request.imageService ? { imageService: arm } : {}) }));
-  const settled = await Promise.allSettled(armRequests.map((armRequest, index) => Promise.resolve().then(() => options.armImageEdit(armRequest, signal, index))));
-  const reports: ImageEditBestOfArmReport[] = [];
-  const valid: { arm: number; result: GeneralImageServiceResult }[] = [], returned: { arm: number; result: GeneralImageServiceResult }[] = [];
-  let charged = 0, upperBound = false;
   const mask: GeneralImageAsset | null = request.mask;
-  settled.forEach((outcome, index) => {
+  const targets = imageEditBestOfTargets(request);
+  const assess = (index: number, outcome: ArmOutcome, cutOff = false): ArmAssessment => {
     if (outcome.status === 'rejected') {
       const cost = failureCharge(outcome.reason, arm.maxCostMicrosPerCall);
-      charged += cost; if (cost > 0) upperBound = true;
-      reports.push({ arm: index, status: 'failed', chargedMicros: cost, measurement: null, failure: { kind: isRecord(outcome.reason) ? String(outcome.reason.kind ?? 'unknown') : 'unknown', dispatch: isRecord(outcome.reason) ? String(outcome.reason.dispatch ?? 'unknown') : 'unknown' } });
-      return;
+      const failure = cutOff ? { kind: 'straggler-cutoff', dispatch: 'unknown' } : { kind: isRecord(outcome.reason) ? String(outcome.reason.kind ?? 'unknown') : 'unknown', dispatch: isRecord(outcome.reason) ? String(outcome.reason.dispatch ?? 'unknown') : 'unknown' };
+      return { report: { arm: index, status: 'failed', chargedMicros: cost, measurement: null, failure }, result: null, returned: null, reason: outcome.reason };
     }
     const result = outcome.value;
     const cost = Number.isSafeInteger(result.chargedMicros) && result.chargedMicros >= 0 ? result.chargedMicros : arm.maxCostMicrosPerCall;
-    charged += cost; if (result.costStatus !== 'reported' || cost !== result.chargedMicros) upperBound = true;
-    const measurement = cost <= arm.maxCostMicrosPerCall ? measureImageEditArm(request.source, mask, result.pixels) : null;
-    if (!measurement) { reports.push({ arm: index, status: 'invalid', chargedMicros: cost, measurement: null }); return; }
-    returned.push({ arm: index, result });
-    const status = measurement.changedFraction >= IMAGE_EDIT_BEST_OF_MIN_CHANGED_FRACTION ? 'valid' : 'no-visible-change';
-    if (status === 'valid') valid.push({ arm: index, result });
-    reports.push({ arm: index, status, chargedMicros: cost, measurement });
+    const measurement = cost <= arm.maxCostMicrosPerCall ? measureImageEditArm(request.source, mask, result.pixels, targets.rects) : null;
+    if (!measurement) return { report: { arm: index, status: 'invalid', chargedMicros: cost, measurement: null }, result: null, returned: result, reason: null };
+    return { report: { arm: index, status: imageEditArmStatus(measurement, targets.requested), chargedMicros: cost, measurement }, result, returned: result, reason: null };
+  };
+  // Straggler cutoff: once two arms are valid, the rest race a deadline recomputed from the slowest valid return; at the
+  // deadline each is aborted with the straggler reason, reported failed and charged its hold, and any late result is ignored.
+  const assessed: (ArmAssessment | null)[] = armRequests.map(() => null);
+  const controllers = armRequests.map(() => new AbortController());
+  const dispatchAt = Date.now(), validElapsed: number[] = [];
+  let cut = false, timer: ReturnType<typeof setTimeout> | undefined, release: () => void = () => undefined;
+  const cutoff = new Promise<void>(resolve => { release = resolve; });
+  const arrive = (index: number, outcome: ArmOutcome) => {
+    if (cut) return;
+    const assessment = assess(index, outcome);
+    assessed[index] = assessment;
+    if (assessment.report.status !== 'valid') return;
+    validElapsed.push(Date.now() - dispatchAt);
+    if (validElapsed.length < 2) return;
+    const slowest = Math.max(...validElapsed);
+    clearTimeout(timer);
+    timer = setTimeout(release, Math.max(0, dispatchAt + Math.min(IMAGE_EDIT_BEST_OF_STRAGGLER_GRACE.factor * slowest, slowest + IMAGE_EDIT_BEST_OF_STRAGGLER_GRACE.maxExtraMs) - Date.now()));
+  };
+  const runs = armRequests.map((armRequest, index) => Promise.resolve().then(() => options.armImageEdit(armRequest, AbortSignal.any([signal, controllers[index]!.signal]), index))
+    .then(value => arrive(index, { status: 'fulfilled', value }), (reason: unknown) => arrive(index, { status: 'rejected', reason })));
+  try { await Promise.race([Promise.all(runs), cutoff]); }
+  finally { clearTimeout(timer); cut = true; }
+  assessed.forEach((entry, index) => {
+    if (entry) return;
+    const reason = new DOMException(IMAGE_EDIT_BEST_OF_STRAGGLER_REASON, 'AbortError');
+    controllers[index]!.abort(reason);
+    assessed[index] = assess(index, { status: 'rejected', reason }, true);
   });
-  if (returned.length === 0) {
+  const reports: ImageEditBestOfArmReport[] = [];
+  const valid: { arm: number; result: GeneralImageServiceResult }[] = [];
+  let charged = 0, upperBound = false, returned = 0;
+  for (const entry of assessed as ArmAssessment[]) {
+    const { report, result, returned: raw } = entry;
+    charged += report.chargedMicros;
+    if (raw ? raw.costStatus !== 'reported' || report.chargedMicros !== raw.chargedMicros : report.chargedMicros > 0) upperBound = true;
+    reports.push(report);
+    if (!result) continue;
+    returned++;
+    if (report.status === 'valid') valid.push({ arm: report.arm, result });
+  }
+  if (returned === 0) {
     options.onReport?.({ arms: reports, chosenArm: -1, selection: 'none', ranking: null, rankingFailure: null, chargedMicros: charged });
-    const failures = settled.flatMap(outcome => outcome.status === 'rejected' ? [outcome.reason] : []);
+    const failures = (assessed as ArmAssessment[]).flatMap(entry => entry.report.status === 'failed' ? [entry.reason] : []);
     if (failures.length === 0) throw new ImageServiceFailure('invalid', 'sent', 'No best-of image arm returned a usable result.');
     throw failures.reduce((worst, next) => severity(next) > severity(worst) ? next : worst);
   }
-  let chosen = (valid[0] ?? returned[0])!;
-  let selection: ImageEditBestOfReport['selection'] = valid.length === 1 ? 'only-valid-arm' : valid.length === 0 ? 'first-returned' : 'measurement-fallback';
+  let chosen: { arm: number; result: GeneralImageServiceResult } | null = valid[0] ?? null;
+  let selection: ImageEditBestOfReport['selection'] = valid.length === 1 ? 'only-valid-arm' : valid.length === 0 ? 'none-acceptable' : 'measurement-fallback';
   let ranking: ImageEditBestOfReport['ranking'] = null, rankingFailure: string | null = null, presentedOrder: number[] | null = null;
   if (valid.length >= 2 && ranker && !signal.aborted) {
     const deadlineAt = Date.now() + Math.max(1, options.rankTimeoutMs ?? 60_000);
@@ -185,15 +292,17 @@ export async function runImageEditBestOf(options: ImageEditBestOfOptions): Promi
     const presented = imageEditBestOfPresentation(valid.map(entry => entry.result.pixels));
     presentedOrder = presented.map(index => valid[index]!.arm);
     try {
-      const answer = await ranker.rank({ prompt: request.prompt, source: request.source, mask, candidates: presented.map(index => valid[index]!.result.pixels) }, rankSignal, deadlineAt);
+      const answer = await ranker.rank({ prompt: request.prompt, source: request.source, mask, candidates: presented.map(index => valid[index]!.result.pixels), ...(targets.requested ? { targets: targets.rects } : {}) }, rankSignal, deadlineAt);
       const order = [...answer.order];
       const cost = Number.isSafeInteger(answer.chargedMicros) && answer.chargedMicros >= 0 && answer.chargedMicros <= ranker.ceilingMicros ? answer.chargedMicros : ranker.ceilingMicros;
       charged += cost; if (answer.costStatus !== 'reported' || cost !== answer.chargedMicros) upperBound = true;
       if (order.length === valid.length && new Set(order).size === order.length && order.every(index => Number.isSafeInteger(index) && index >= 0 && index < valid.length)) {
-        const ranked = order.map(index => valid[presented[index]!]!);
-        chosen = ranked[0]!; selection = 'vision-ranking';
-        const edgeDefects = Array.isArray(answer.edgeDefects) && answer.edgeDefects.length === valid.length && answer.edgeDefects.every(flag => typeof flag === 'boolean') ? [...answer.edgeDefects] : null;
-        ranking = { order: ranked.map(entry => entry.arm), presentedOrder, chargedMicros: cost, ...(typeof answer.rationale === 'string' ? { rationale: answer.rationale.slice(0, 400) } : {}), ...(edgeDefects ? { edgeDefects } : {}) };
+        const flags = (value: unknown) => Array.isArray(value) && value.length === valid.length && value.every(flag => typeof flag === 'boolean') ? [...value as boolean[]] : null;
+        const edgeDefects = flags(answer.edgeDefects), applied = flags(answer.appliedRequestedChange);
+        const ranked = order.map(index => ({ ...valid[presented[index]!]!, applied: applied ? applied[index]! : true }));
+        const acceptable = ranked.filter(entry => entry.applied);
+        chosen = acceptable[0] ?? null; selection = chosen ? 'vision-ranking' : 'none-acceptable';
+        ranking = { order: ranked.map(entry => entry.arm), presentedOrder, chargedMicros: cost, ...(typeof answer.rationale === 'string' ? { rationale: answer.rationale.slice(0, 400) } : {}), ...(edgeDefects ? { edgeDefects } : {}), ...(applied ? { appliedRequestedChange: applied } : {}) };
       } else rankingFailure = 'invalid-order';
     } catch (error) {
       const cost = isRecord(error) && Number.isSafeInteger(error.chargedMicros) && (error.chargedMicros as number) >= 0 && (error.chargedMicros as number) <= ranker.ceilingMicros ? error.chargedMicros as number : ranker.ceilingMicros;
@@ -202,12 +311,16 @@ export async function runImageEditBestOf(options: ImageEditBestOfOptions): Promi
     }
   }
   if (signal.aborted) throw new DOMException('The operation was aborted.', 'AbortError');
-  const report: ImageEditBestOfReport = { arms: reports, chosenArm: chosen.arm, selection, ranking, rankingFailure, ...(rankingFailure && presentedOrder ? { presentedOrder } : {}), chargedMicros: charged };
+  const report: ImageEditBestOfReport = { arms: reports, chosenArm: chosen ? chosen.arm : -1, selection, ranking, rankingFailure, ...(rankingFailure && presentedOrder ? { presentedOrder } : {}), chargedMicros: charged };
   options.onReport?.(report);
-  const extra: Record<string, number> = { bestOfArms: reports.length, bestOfValidArms: valid.length, bestOfChosenArm: chosen.arm + 1, bestOfVisionRanked: selection === 'vision-ranking' ? 1 : 0 };
+  const extra: Record<string, number> = { bestOfArms: reports.length, bestOfValidArms: valid.length, bestOfChosenArm: chosen ? chosen.arm + 1 : 0, bestOfVisionRanked: ranking ? 1 : 0 };
+  const costStatus = upperBound ? 'upper-bound' as const : 'reported' as const;
+  // No acceptable rendering: the input pixels come back exactly, as a normal charged result, never as a failure.
+  if (!chosen) return { pixels: { width: request.source.width, height: request.source.height, rgbaBase64: request.source.rgbaBase64 }, measurements: extra, chargedMicros: charged, costStatus,
+    summary: `Best of ${reports.length} independent renderings: no rendering applied the requested change inside the target without changing other areas, so the input pixels are returned unchanged.` };
   const measurements = Object.keys(chosen.result.measurements).length + Object.keys(extra).length <= 32 ? { ...chosen.result.measurements, ...extra } : chosen.result.measurements;
-  const how = selection === 'vision-ranking' ? 'chosen by vision ranking' : selection === 'measurement-fallback' ? 'first measurably changed rendering (ranking unavailable)' : selection === 'only-valid-arm' ? 'only measurably changed rendering' : 'no rendering changed measurably';
+  const how = selection === 'vision-ranking' ? 'chosen by vision ranking' : selection === 'measurement-fallback' ? 'first measurably changed rendering (ranking unavailable)' : 'only measurably changed rendering';
   const note = ` Best of ${reports.length} independent renderings; rendering ${chosen.arm + 1} ${how}.`;
   const summary = chosen.result.summary.length + note.length <= 4000 ? chosen.result.summary + note : chosen.result.summary;
-  return { ...chosen.result, summary, measurements, chargedMicros: charged, costStatus: upperBound ? 'upper-bound' : 'reported' };
+  return { ...chosen.result, summary, measurements, chargedMicros: charged, costStatus };
 }

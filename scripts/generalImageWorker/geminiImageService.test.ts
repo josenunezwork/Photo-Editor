@@ -332,10 +332,10 @@ describe('Gemini drift correction on the paste-back', () => {
     const adapter = carrier === 'padded' ? createGeminiImageService(options) : createExperimentalGeminiFullFrameImageService(options);
     const identity = carrier === 'padded' ? undefined : await adapter.status(signal());
     const result = await adapter.imageEdit({ ...request, source: driftSource, mask: driftMask, imageService: identity }, signal());
-    // The pre-drift pipeline: masked paste of the decoded carrier, detail restoration, detail guard.
+    // The pre-drift pipeline: masked paste of the decoded carrier (binary on the padded carrier, feathered on the full frame), detail restoration, detail guard.
     const decoded = await jpegDecode.decodeGeminiJpeg(reply, canvasWidth, canvasHeight, signal(), '1K');
     const mapped = carrier === 'padded' ? Uint8Array.from({ length: size * size * 4 }, (_, index) => decoded[((Math.floor(index / 4 / size) + 392) * canvasWidth + Math.floor(index / 4) % size + 392) * 4 + index % 4]!) : mapGeminiFullFrame(decoded, createGeminiFrameMapping(size, size, canvasWidth, canvasHeight)!);
-    const unmodified = guardGenerativeDetail(rgba, restoreGenerativeDetail(rgba, pasteGeminiFullFrame(mapped, rgba, maskBytes), maskBytes, size, size).pixels, size, size).pixels;
+    const unmodified = guardGenerativeDetail(rgba, restoreGenerativeDetail(rgba, pasteGeminiFullFrame(mapped, rgba, maskBytes, size, size, carrier === 'padded' ? 0 : undefined), maskBytes, size, size).pixels, size, size).pixels;
     return { result, pixels: decodeGeneralImagePixels(result.pixels)!, unmodified };
   }
   it.each(['padded', 'full-frame'] as const)('measures drift on the %s carrier by default without changing the paste-back, within the measurement budget', async (carrier) => {

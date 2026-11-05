@@ -1,0 +1,44 @@
+{
+ "wave": "wave17-001",
+ "task": "s04-06-private-postal-center",
+ "bundle": 4,
+ "frame": {
+  "width": 863,
+  "height": 864
+ },
+ "crop": {
+  "x": 78,
+  "y": 213,
+  "width": 692,
+  "height": 609
+ },
+ "targets": [
+  {
+   "x": 164,
+   "y": 700,
+   "width": 24,
+   "height": 30
+  }
+ ],
+ "sourceRgbaSha256": "7af2e6f88e1b1387f975179b1c263e74eebadfbeb35fc4edfab31a8eccbd14d2",
+ "savedChosenArm": 1,
+ "savedSelection": "vision-ranking",
+ "savedRationale": "None of the candidates performed the requested edit to remove the white remnant along the trim, leaving the defect entirely unaltered across all versions.",
+ "arms": [
+  {
+   "arm": 0,
+   "candidatePngSha256": "9cbfb89627ee3f2e73128523f10eb9e3218433d6cb85bd9ea5d50a8adb517c99",
+   "changedPixels": 281
+  },
+  {
+   "arm": 1,
+   "candidatePngSha256": "6e79723f95257890e6d3ef412b763255c9fdd0cbdc5e75d284c1f9413030c9fb",
+   "changedPixels": 464
+  },
+  {
+   "arm": 2,
+   "candidatePngSha256": "357f757a0cbd15f1634c7b04271b2e3da4c37a2d9dc27ea5fa231cf40f1a71dd",
+   "changedPixels": 409
+  }
+ ]
+}

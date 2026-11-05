@@ -79,13 +79,53 @@ export function mapGeminiFullFrame(candidate: Uint8Array, mapping: GeminiFrameMa
   admitted(mapping);
   return resample(candidate, mapping.carrierWidth, mapping.carrierHeight, mapping.sourceWidth, mapping.sourceHeight);
 }
-/** The masked copy never expands native permission or replaces original alpha, including hidden RGB at alpha zero. */
-export function pasteGeminiFullFrame(mapped: Uint8Array, source: Uint8Array, mask: Uint8Array | null): Uint8Array {
-  if (mapped.length !== source.length || mask !== null && mask.length !== source.length) throw new Error('Gemini full-frame restoration dimensions are invalid.');
-  const output = new Uint8Array(source);
-  for (let offset = 0; offset < output.length; offset += 4) {
-    if (source[offset + 3] === 0 || mask !== null && mask[offset + 3] === 0) continue;
-    output[offset] = mapped[offset]!; output[offset + 1] = mapped[offset + 1]!; output[offset + 2] = mapped[offset + 2]!;
+/** Pixels of distance-transform feather inside the native mask; zero keeps the binary copy. */
+export const GEMINI_PASTE_FEATHER_PIXELS = 2;
+/**
+ * Paste weight per pixel: 0 where mask alpha is 0, otherwise min(1, d / (feather + 1)) for the Euclidean distance d to
+ * the nearest mask-zero pixel inside the frame, so the ramp lies wholly inside the mask and frame borders are not edges.
+ */
+export function geminiPasteWeights(mask: Uint8Array, width: number, height: number, feather: number = GEMINI_PASTE_FEATHER_PIXELS): Float32Array {
+  if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width <= 0 || height <= 0 || mask.length !== width * height * 4 || !Number.isSafeInteger(feather) || feather < 0) throw new Error('Gemini paste weight dimensions are invalid.');
+  const weights = new Float32Array(width * height);
+  for (let pixel = 0; pixel < weights.length; pixel++) if (mask[pixel * 4 + 3]! > 0) weights[pixel] = 1;
+  if (feather === 0) return weights;
+  const reach = feather + 1;
+  // The nearest zero of any inside pixel has an inside 8-neighbour, so stamping from those boundary zeros is exact.
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    if (weights[y * width + x]! > 0) continue;
+    let boundary = false;
+    for (let dy = -1; dy <= 1 && !boundary; dy++) for (let dx = -1; dx <= 1; dx++) {
+      const nx = x + dx, ny = y + dy;
+      if (nx >= 0 && ny >= 0 && nx < width && ny < height && mask[(ny * width + nx) * 4 + 3]! > 0) { boundary = true; break; }
+    }
+    if (!boundary) continue;
+    for (let dy = -feather; dy <= feather; dy++) for (let dx = -feather; dx <= feather; dx++) {
+      const nx = x + dx, ny = y + dy, distance = Math.hypot(dx, dy);
+      if (nx < 0 || ny < 0 || nx >= width || ny >= height || distance >= reach) continue;
+      const index = ny * width + nx, weight = distance / reach;
+      if (weights[index]! > weight) weights[index] = weight;
+    }
+  }
+  return weights;
+}
+function blend(output: Uint8Array, offset: number, edit: Uint8Array, from: number, weight: number): void {
+  for (let channel = 0; channel < 3; channel++) {
+    const base = output[offset + channel]!;
+    output[offset + channel] = weight >= 1 ? edit[from + channel]! : Math.round(base + weight * (edit[from + channel]! - base));
+  }
+}
+/**
+ * The masked copy never expands native permission or replaces original alpha, including hidden RGB at alpha zero; under
+ * the mask RGB moves toward the edit by the feathered weight, so a pixel at mask alpha zero never changes.
+ */
+export function pasteGeminiFullFrame(mapped: Uint8Array, source: Uint8Array, mask: Uint8Array | null, width: number, height: number, feather: number = GEMINI_PASTE_FEATHER_PIXELS): Uint8Array {
+  if (mapped.length !== source.length || source.length !== width * height * 4 || mask !== null && mask.length !== source.length) throw new Error('Gemini full-frame restoration dimensions are invalid.');
+  const output = new Uint8Array(source), weights = mask ? geminiPasteWeights(mask, width, height, feather) : null;
+  for (let pixel = 0, offset = 0; offset < output.length; pixel++, offset += 4) {
+    const weight = weights ? weights[pixel]! : 1;
+    if (source[offset + 3] === 0 || weight === 0) continue;
+    blend(output, offset, mapped, offset, weight);
   }
   return output;
 }
@@ -93,7 +133,7 @@ export function restoreGeminiFullFrame(candidate: Uint8Array, source: Uint8Array
   admitted(mapping);
   if (source.length !== mapping.sourceWidth * mapping.sourceHeight * 4 || mask !== null && mask.length !== source.length) throw new Error('Gemini full-frame restoration dimensions are invalid.');
   const mapped = mapGeminiFullFrame(candidate, mapping);
-  try { return pasteGeminiFullFrame(mapped, source, mask); }
+  try { return pasteGeminiFullFrame(mapped, source, mask, mapping.sourceWidth, mapping.sourceHeight); }
   finally { mapped.fill(0); }
 }
 export function geminiFrameMappingMeasurements(mapping: GeminiFrameMapping): Readonly<Record<string, number>> {
@@ -166,16 +206,19 @@ export function cropGeminiFocusWindow(frame: Uint8Array, window: GeminiFocusWind
   for (let row = 0; row < height; row++) output.set(frame.subarray(((row + y) * sourceWidth + x) * 4, ((row + y) * sourceWidth + x + width) * 4), row * width * 4);
   return output;
 }
-/** Copies window RGB back only under (native mask ∩ window) and visible source alpha; every other byte stays the source's. */
-export function pasteGeminiFocusWindow(windowPixels: Uint8Array, source: Uint8Array, mask: Uint8Array, window: GeminiFocusWindow): Uint8Array {
+/**
+ * Copies window RGB back only under (native mask ∩ window) and visible source alpha, feathered like the full-frame
+ * paste with distances measured on the whole native mask; every other byte stays the source's.
+ */
+export function pasteGeminiFocusWindow(windowPixels: Uint8Array, source: Uint8Array, mask: Uint8Array, window: GeminiFocusWindow, feather: number = GEMINI_PASTE_FEATHER_PIXELS): Uint8Array {
   admittedWindow(window);
   const { sourceWidth, sourceHeight, x, y, width, height } = window;
   if (windowPixels.length !== width * height * 4 || source.length !== sourceWidth * sourceHeight * 4 || mask.length !== source.length) throw new Error('Gemini focus window restoration dimensions are invalid.');
-  const output = new Uint8Array(source);
+  const output = new Uint8Array(source), weights = geminiPasteWeights(mask, sourceWidth, sourceHeight, feather);
   for (let row = 0; row < height; row++) for (let column = 0; column < width; column++) {
-    const offset = ((row + y) * sourceWidth + column + x) * 4, from = (row * width + column) * 4;
-    if (source[offset + 3] === 0 || mask[offset + 3] === 0) continue;
-    output[offset] = windowPixels[from]!; output[offset + 1] = windowPixels[from + 1]!; output[offset + 2] = windowPixels[from + 2]!;
+    const pixel = (row + y) * sourceWidth + column + x, offset = pixel * 4, from = (row * width + column) * 4;
+    if (source[offset + 3] === 0 || weights[pixel] === 0) continue;
+    blend(output, offset, windowPixels, from, weights[pixel]!);
   }
   return output;
 }

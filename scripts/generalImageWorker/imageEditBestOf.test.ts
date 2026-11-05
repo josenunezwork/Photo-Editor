@@ -1,8 +1,8 @@
 import { Buffer } from 'node:buffer';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageImageServiceDescriptor, type GeneralImagePixels, type GeneralImageServiceRequest, type GeneralImageServiceResult } from '@/lib/automation/generalImage/types';
 import { ImageServiceFailure } from './imageServiceFailure';
-import { imageEditBestOfDescriptor, imageEditBestOfPresentation, imageEditBestOfPrompts, measureImageEditArm, runImageEditBestOf, type ImageEditBestOfRanker, type ImageEditBestOfReport } from './imageEditBestOf';
+import { IMAGE_EDIT_BEST_OF_STRAGGLER_REASON, imageEditArmStatus, imageEditBestOfDescriptor, imageEditBestOfPresentation, imageEditBestOfPrompts, imageEditBestOfTargets, measureImageEditArm, runImageEditBestOf, type ImageEditBestOfRanker, type ImageEditBestOfReport } from './imageEditBestOf';
 
 const arm: GeneralImageImageServiceDescriptor = { provider: 'gemini', model: 'gemini-nano-banana-2.1', maxCostMicrosPerCall: 1_500_000, executionRevision: 'gemini-image-jpeg-full-frame-v3' };
 const configuration = { arms: 3, rankCeilingMicros: 20_000 };
@@ -34,7 +34,7 @@ describe('best-of image edit descriptor and prompts', () => {
   it('measures change only inside the effective support', () => {
     const mask = { width: 4, height: 4, rgbaBase64: Buffer.from(Array.from({ length: 64 }, (_, i) => i < 32 && i % 4 === 3 ? 255 : 0)).toString('base64') };
     const after = Buffer.alloc(64, 100); for (let i = 0; i < 32; i += 4) after[i] = 200;
-    expect(measureImageEditArm(source, mask, { width: 4, height: 4, rgbaBase64: after.toString('base64') })).toEqual({ changedFraction: 1, meanAbsDelta: 100, supportPixels: 8 });
+    expect(measureImageEditArm(source, mask, { width: 4, height: 4, rgbaBase64: after.toString('base64') })).toEqual({ changedFraction: 1, meanAbsDelta: 100, supportPixels: 8, targetPixels: 8, targetChanged: 8, outsideChanged: 0 });
     expect(measureImageEditArm(source, null, solid(100, 2, 2))).toBeNull();
   });
 });
@@ -139,3 +139,139 @@ describe('runImageEditBestOf', () => {
     expect(armImageEdit).not.toHaveBeenCalled();
   });
 });
+
+describe('best-of target change, drift and the applied flag', () => {
+  // A 40 x 40 frame; the target is the 8 x 8 box at (4, 4). Paint changes a pixel set to 200.
+  const frame = (paint: (x: number, y: number) => boolean): GeneralImagePixels => {
+    const bytes = Buffer.alloc(40 * 40 * 4, 100);
+    for (let y = 0; y < 40; y++) for (let x = 0; x < 40; x++) if (paint(x, y)) bytes.fill(200, (y * 40 + x) * 4, (y * 40 + x) * 4 + 3);
+    return { width: 40, height: 40, rgbaBase64: bytes.toString('base64') };
+  };
+  const input = { id: 'source', name: 'source', role: 'source' as const, ...frame(() => false) };
+  const targeted = { ...request, source: input, targetRects: [{ x: 4, y: 4, width: 8, height: 8 }] } as GeneralImageServiceRequest;
+  const atTarget = (x: number, y: number) => x >= 4 && x < 12 && y >= 4 && y < 12;
+  const farAway = (count: number) => (x: number, y: number) => y === 39 && x < count;
+  it('reads target rectangles defensively and falls back to the support bounds, then the frame', () => {
+    expect(imageEditBestOfTargets(targeted)).toEqual({ rects: [{ x: 4, y: 4, width: 8, height: 8 }], requested: true });
+    expect(imageEditBestOfTargets({ ...targeted, targetRects: [{ x: -3.5, y: 30, width: 50, height: 'tall' }, { x: 38.2, y: 38.2, width: 9, height: 9 }] } as unknown as GeneralImageServiceRequest)).toEqual({ rects: [{ x: 38, y: 38, width: 2, height: 2 }], requested: true });
+    const maskBytes = Buffer.alloc(40 * 40 * 4); for (let y = 20; y < 22; y++) for (let x = 10; x < 15; x++) maskBytes[(y * 40 + x) * 4 + 3] = 255;
+    const mask = { id: 'mask', name: 'mask', role: 'mask' as const, width: 40, height: 40, rgbaBase64: maskBytes.toString('base64') };
+    expect(imageEditBestOfTargets({ ...request, source: input, mask })).toEqual({ rects: [{ x: 10, y: 20, width: 5, height: 2 }], requested: false });
+    expect(imageEditBestOfTargets({ ...request, source: input })).toEqual({ rects: [{ x: 0, y: 0, width: 40, height: 40 }], requested: false });
+  });
+  it('counts change near the targets and well clear of them, and floors the target change at 16 pixels', () => {
+    const targets = imageEditBestOfTargets(targeted).rects;
+    const measured = measureImageEditArm(input, null, frame((x, y) => atTarget(x, y) || farAway(10)(x, y)), targets)!;
+    expect(measured).toMatchObject({ targetPixels: 64, targetChanged: 64, outsideChanged: 10 });
+    expect(imageEditArmStatus(measured, true)).toBe('valid');
+    const sparse = measureImageEditArm(input, null, frame((x, y) => y === 4 && x >= 4 && x < 19), targets)!;
+    expect(sparse.targetChanged).toBe(8 + 6);
+    expect(imageEditArmStatus(sparse, true)).toBe('no-visible-change');
+    expect(imageEditArmStatus({ ...sparse, targetChanged: 16 }, true)).toBe('valid');
+  });
+  it('marks an arm whose change away from the requested targets exceeds twice its target change as drift', () => {
+    const targets = imageEditBestOfTargets(targeted).rects;
+    const drifting = measureImageEditArm(input, null, frame((x, y) => (atTarget(x, y) && y < 6) || farAway(33)(x, y)), targets)!;
+    expect(drifting).toMatchObject({ targetChanged: 16, outsideChanged: 33 });
+    expect(imageEditArmStatus(drifting, true)).toBe('drift');
+    expect(imageEditArmStatus({ ...drifting, outsideChanged: 32 }, true)).toBe('valid');
+    // Without requested targets the support bounds stand in, so nothing is "away" and drift is never judged.
+    expect(imageEditArmStatus(drifting, false)).toBe('valid');
+  });
+  it('never chooses an arm the ranker flags as not applying the change, and returns the input when none did', async () => {
+    const arms = [frame(atTarget), frame((x, y) => atTarget(x, y) && x < 10), frame((x, y) => atTarget(x, y) && y < 10)];
+    const armImageEdit = async (_r: GeneralImageServiceRequest, _s: AbortSignal, index: number) => result(arms[index]!);
+    const flagged = (applied: boolean[]): ImageEditBestOfRanker => ({ ceilingMicros: 20_000, rank: vi.fn(async (input: { targets?: unknown }) => {
+      expect(input.targets).toEqual([{ x: 4, y: 4, width: 8, height: 8 }]);
+      return { order: [0, 1, 2], chargedMicros: 9_000, costStatus: 'reported' as const, appliedRequestedChange: applied };
+    }) });
+    let report: ImageEditBestOfReport | null = null;
+    const partly = await runImageEditBestOf({ request: targeted, bundle, arm, configuration, armImageEdit, ranker: flagged([false, true, false]), signal, onReport: value => { report = value; } });
+    expect(report!.selection).toBe('vision-ranking');
+    expect(report!.chosenArm).toBe(report!.ranking!.presentedOrder[1]);
+    expect(report!.ranking!.appliedRequestedChange).toEqual([false, true, false]);
+    expect(partly.pixels).toEqual(arms[report!.chosenArm]);
+    const none = await runImageEditBestOf({ request: targeted, bundle, arm, configuration, armImageEdit, ranker: flagged([false, false, false]), signal, onReport: value => { report = value; } });
+    expect(report).toMatchObject({ selection: 'none-acceptable', chosenArm: -1 });
+    expect(none.pixels).toEqual({ width: 40, height: 40, rgbaBase64: input.rgbaBase64 });
+    expect(none).toMatchObject({ chargedMicros: 3 * 1_500_000 + 9_000, costStatus: 'upper-bound', measurements: { bestOfArms: 3, bestOfValidArms: 3, bestOfChosenArm: 0, bestOfVisionRanked: 1 } });
+    expect(none.summary).toContain('no rendering applied the requested change inside the target');
+  });
+  it('returns the input pixels instead of throwing when every returned arm is a no-op', async () => {
+    let report: ImageEditBestOfReport | null = null;
+    const output = await runImageEditBestOf({ request: targeted, bundle, arm, configuration, signal, onReport: value => { report = value; }, armImageEdit: async (_r, _s, index) => {
+      if (index === 2) throw new ImageServiceFailure('rate', 'sent');
+      return result(frame((x, y) => x === 30 && y === 30));
+    } });
+    expect(report!.arms.map(entry => entry.status)).toEqual(['no-visible-change', 'no-visible-change', 'failed']);
+    expect(report).toMatchObject({ selection: 'none-acceptable', chosenArm: -1 });
+    expect(output.pixels.rgbaBase64).toBe(input.rgbaBase64);
+    expect(output.chargedMicros).toBe(4_500_000);
+  });
+});
+
+describe('best-of straggler cutoff', () => {
+  afterEach(() => vi.useRealTimers());
+  it('aborts an arm that never returns at 1.5x the slowest valid arm, reports it failed and keeps its hold', async () => {
+    vi.useFakeTimers();
+    const signals: AbortSignal[] = [];
+    const rank = ranker([1, 0]);
+    let report: ImageEditBestOfReport | null = null, settled = false;
+    const running = runImageEditBestOf({ request, bundle, arm, configuration, ranker: rank, signal, onReport: value => { report = value; }, armImageEdit: (_r, armSignal, index) => {
+      signals[index] = armSignal;
+      if (index === 2) return new Promise(() => undefined);
+      return new Promise(resolve => setTimeout(() => resolve(result(solid(110 + index * 10))), index === 0 ? 10_000 : 20_000));
+    } }).then(value => { settled = true; return value; });
+    await vi.advanceTimersByTimeAsync(29_999);
+    expect(settled).toBe(false);
+    expect(signals[2]!.aborted).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    const output = await running;
+    expect(signals[2]!.aborted).toBe(true);
+    expect(signals[2]!.reason).toBeInstanceOf(DOMException);
+    expect((signals[2]!.reason as DOMException).message).toBe(IMAGE_EDIT_BEST_OF_STRAGGLER_REASON);
+    expect((signals[2]!.reason as DOMException).name).toBe('AbortError');
+    expect(IMAGE_EDIT_BEST_OF_STRAGGLER_REASON).toBe('best-of-straggler-cutoff');
+    expect(signals[0]!.aborted).toBe(false);
+    expect(report!.arms[2]).toMatchObject({ status: 'failed', chargedMicros: 1_500_000, failure: { kind: 'straggler-cutoff' } });
+    expect(rank.rank).toHaveBeenCalledTimes(1);
+    expect(output.chargedMicros).toBe(3 * 1_500_000 + 9_000);
+    expect(output.costStatus).toBe('upper-bound');
+  });
+  it('caps the grace at 30 s past the slowest valid arm and ignores a non-cooperative arm that resolves late', async () => {
+    vi.useFakeTimers();
+    let lateResolved = false;
+    let report: ImageEditBestOfReport | null = null, settled = false;
+    const running = runImageEditBestOf({ request, bundle, arm, configuration, signal, onReport: value => { report = value; }, armImageEdit: (_r, _s, index) => new Promise(resolve => {
+      // Arm 2 ignores its abort signal and only resolves after five minutes.
+      setTimeout(() => { if (index === 2) lateResolved = true; resolve(result(solid(110 + index * 10))); }, index === 2 ? 300_000 : 80_000 + index * 20_000);
+    }) }).then(value => { settled = true; return value; });
+    await vi.advanceTimersByTimeAsync(100_000 + 29_999);
+    expect(settled).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    const output = await running;
+    expect(lateResolved).toBe(false);
+    expect(report!.arms.map(entry => entry.status)).toEqual(['valid', 'valid', 'failed']);
+    expect(report!.selection).toBe('measurement-fallback');
+    expect(output.pixels).toEqual(solid(110));
+    await vi.advanceTimersByTimeAsync(300_000);
+    expect(lateResolved).toBe(true);
+    expect(report!.arms[2]!.status).toBe('failed');
+  });
+  it('does not cut off while fewer than two arms are valid', async () => {
+    vi.useFakeTimers();
+    let settled = false;
+    const running = runImageEditBestOf({ request, bundle, arm, configuration, signal, armImageEdit: (_r, armSignal, index) => {
+      if (index === 0) return Promise.resolve(result(solid(150)));
+      if (index === 1) return new Promise(resolve => setTimeout(() => resolve(result(solid(100))), 1_000));
+      return new Promise((_resolve, reject) => setTimeout(() => reject(new ImageServiceFailure('rate', 'sent')), 600_000));
+    } }).then(value => { settled = true; return value; });
+    await vi.advanceTimersByTimeAsync(599_999);
+    expect(settled).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    const output = await running;
+    expect(output.pixels).toEqual(solid(150));
+    expect(output.chargedMicros).toBe(4_500_000);
+  });
+});
+

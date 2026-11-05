@@ -1,0 +1,44 @@
+{
+ "wave": "wave17-001",
+ "task": "s07-02-cell-phone-storage",
+ "bundle": 4,
+ "frame": {
+  "width": 1300,
+  "height": 1300
+ },
+ "crop": {
+  "x": 845,
+  "y": 299,
+  "width": 434,
+  "height": 1001
+ },
+ "targets": [
+  {
+   "x": 1194,
+   "y": 935,
+   "width": 29,
+   "height": 121
+  }
+ ],
+ "sourceRgbaSha256": "89df62d0ac7155ed50ab209b9b31d87b13e92a805866e7786e8e580f0d3d950e",
+ "savedChosenArm": 0,
+ "savedSelection": "vision-ranking",
+ "savedRationale": "Candidate 2 cleanest addresses the ragged fringe at the tunic edge with minimal edge distortion, while Candidate 1 leaves some lingering gray fringing and Candidate 3 retains a pronounced light edge halo.",
+ "arms": [
+  {
+   "arm": 0,
+   "candidatePngSha256": "67d9dd76d7af719310abbe92fb601ec5256ac6ac20168bc52e0ba8d6aaad5e86",
+   "changedPixels": 9675
+  },
+  {
+   "arm": 1,
+   "candidatePngSha256": "5c39451c7d9a07841556b3a46ada1efd0b94572297a91aebae7116fe84c3d687",
+   "changedPixels": 5265
+  },
+  {
+   "arm": 2,
+   "candidatePngSha256": "411ae243e91f6df8e1e2a3e321206c094388b72defb66be6ffe479a6ecfe2ecf",
+   "changedPixels": 6898
+  }
+ ]
+}

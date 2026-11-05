@@ -14,6 +14,10 @@ const PREVIEW_EDGE = 768;
 const TILE_EDGE = 256;
 const TILE_BAND = 6;
 const TILE_CELL = 16;
+/** A changed pixel for change tiles uses the best-of measurement threshold; clusters need this many per cell. */
+const CHANGE_DELTA = 6;
+const CHANGE_CELL_MIN = 4;
+const CHANGE_CLEARANCE = 24;
 const MAX_REQUEST_BYTES = 12 * 1024 * 1024;
 
 export function geminiVariantRankerCeilingMicros(model = GEMINI_VARIANT_RANKER_MODEL, maxInputTokens = GEMINI_VARIANT_RANKER_MAX_INPUT, maxOutputTokens = GEMINI_VARIANT_RANKER_MAX_OUTPUT): number {
@@ -24,8 +28,8 @@ export class GeminiVariantRankerError extends Error {
   constructor(readonly reason: string, readonly dispatch: 'notSent' | 'sent', readonly chargedMicros: number) { super(`Gemini variant ranking failed: ${reason}`); this.name = 'GeminiVariantRankerError'; }
 }
 
-const INSTRUCTIONS = 'You compare independent renderings of one requested photo edit. The SOURCE image is the unedited input; each CANDIDATE applies the same request. When an EDIT AREA view is supplied, white marks where editing was permitted. Rank every candidate from best to worst for: the requested change applied completely across the intended area; photographic realism of light, shadows, contact, reflections and color consistency with the scene; absence of artifacts such as smears, seams, halos, banding, warped geometry or invented text; and preservation of the subject identity, structure and detail the request did not ask to change. Judge only what is visible. The SOURCE TILE and CANDIDATE TILE views, when supplied, are native-resolution crops of one rectangle for judging edges, fringes, halos and texture. Return JSON with ranking as candidate numbers, best first, using each number exactly once, a one-sentence rationale, and edgeDefects with one boolean per candidate in candidate-number order, true when that candidate shows a visible halo, fringe or seam.';
-const SCHEMA = { type: 'object', properties: { ranking: { type: 'array', items: { type: 'integer' } }, rationale: { type: 'string' }, edgeDefects: { type: 'array', items: { type: 'boolean' } } }, required: ['ranking', 'rationale'] };
+const INSTRUCTIONS = 'You compare independent renderings of one requested photo edit. The SOURCE image is the unedited input; each CANDIDATE applies the same request. When an EDIT AREA view is supplied, white marks where editing was permitted. Rank every candidate from best to worst for: the requested change applied completely across the intended area; photographic realism of light, shadows, contact, reflections and color consistency with the scene; absence of artifacts such as smears, seams, halos, banding, warped geometry or invented text; and preservation of the subject identity, structure and detail the request did not ask to change. Judge only what is visible. The SOURCE TILE and CANDIDATE TILE views, when supplied, are native-resolution crops of one rectangle for judging edges, fringes, halos and texture. Return JSON with ranking as candidate numbers, best first, using each number exactly once, a one-sentence rationale, edgeDefects with one boolean per candidate in candidate-number order, true when that candidate shows a visible halo, fringe or seam, and appliedRequestedChange with one boolean per candidate in candidate-number order, true only when that candidate visibly applied the requested change inside the intended area (the listed target rectangles, in source pixels, when supplied) and false when the requested defect is still present or the change landed elsewhere. Some tiles sit where a candidate changed the most away from the intended area; judge them for damage the request did not ask for.';
+const SCHEMA = { type: 'object', properties: { ranking: { type: 'array', items: { type: 'integer' } }, rationale: { type: 'string' }, edgeDefects: { type: 'array', items: { type: 'boolean' } }, appliedRequestedChange: { type: 'array', items: { type: 'boolean' } } }, required: ['ranking', 'rationale', 'appliedRequestedChange'] };
 
 interface Crop { readonly x: number; readonly y: number; readonly width: number; readonly height: number }
 
@@ -125,12 +129,69 @@ export function rankerEdgeTiles(candidates: readonly GeneralImagePixels[], mask:
   return tiles;
 }
 
-export function parseGeminiVariantRanking(value: unknown, count: number): { order: number[]; rationale: string; edgeDefects?: boolean[] } | null {
+/** Flag arrays are kept only when they hold one boolean per candidate; an absent or malformed array is dropped. */
+/**
+ * One native tile per candidate over its largest cluster of changed 16 px cells, preferring cells clear of the targets
+ * (dilated by DRIFT_CLEARANCE) so drift far from the requested area is seen at full resolution; tiles never overlap
+ * each other or the `taken` tiles.
+ */
+export function rankerChangeTiles(source: GeneralImagePixels, candidates: readonly GeneralImagePixels[], mask: GeneralImagePixels | null, targets: readonly Crop[], taken: readonly Crop[] = [], edge = TILE_EDGE): Crop[] {
+  const { width, height } = source, pixels = width * height;
+  const before = Buffer.from(source.rgbaBase64, 'base64');
+  const alpha = mask && mask.width === width && mask.height === height ? Buffer.from(mask.rgbaBase64, 'base64') : null;
+  if (before.length !== pixels * 4 || alpha && alpha.length !== pixels * 4) return [];
+  const cellsX = Math.ceil(width / TILE_CELL), cellsY = Math.ceil(height / TILE_CELL);
+  const near = new Uint8Array(cellsX * cellsY);
+  for (const rect of targets) {
+    const x0 = Math.max(0, Math.floor((rect.x - CHANGE_CLEARANCE) / TILE_CELL)), x1 = Math.min(cellsX - 1, Math.floor((rect.x + rect.width + CHANGE_CLEARANCE - 1) / TILE_CELL));
+    const y0 = Math.max(0, Math.floor((rect.y - CHANGE_CLEARANCE) / TILE_CELL)), y1 = Math.min(cellsY - 1, Math.floor((rect.y + rect.height + CHANGE_CLEARANCE - 1) / TILE_CELL));
+    for (let y = y0; y <= y1; y++) near.fill(1, y * cellsX + x0, y * cellsX + x1 + 1);
+  }
+  const size = { width: Math.min(edge, width), height: Math.min(edge, height) }, tiles: Crop[] = [];
+  const disjoint = (tile: Crop) => [...taken, ...tiles].every(other => tile.x >= other.x + other.width || other.x >= tile.x + tile.width || tile.y >= other.y + other.height || other.y >= tile.y + tile.height);
+  for (const candidate of candidates) {
+    const after = Buffer.from(candidate.rgbaBase64, 'base64');
+    if (candidate.width !== width || candidate.height !== height || after.length !== pixels * 4) continue;
+    const counts = new Uint32Array(cellsX * cellsY);
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+      const offset = (y * width + x) * 4;
+      if (alpha && alpha[offset + 3] === 0) continue;
+      if (Math.max(Math.abs(after[offset]! - before[offset]!), Math.abs(after[offset + 1]! - before[offset + 1]!), Math.abs(after[offset + 2]! - before[offset + 2]!)) > CHANGE_DELTA) counts[Math.floor(y / TILE_CELL) * cellsX + Math.floor(x / TILE_CELL)]!++;
+    }
+    // Clusters are 8-connected cells holding at least CHANGE_CELL_MIN changed pixels; the far-from-target set wins if any.
+    const visited = new Uint8Array(counts.length);
+    let best: { total: number; far: boolean; x0: number; y0: number; x1: number; y1: number } | null = null;
+    for (let start = 0; start < counts.length; start++) {
+      if (visited[start] || counts[start]! < CHANGE_CELL_MIN) continue;
+      const stack = [start]; visited[start] = 1;
+      let total = 0, farTotal = 0, x0 = cellsX, y0 = cellsY, x1 = -1, y1 = -1;
+      while (stack.length) {
+        const cell = stack.pop()!, cx = cell % cellsX, cy = Math.floor(cell / cellsX);
+        total += counts[cell]!; if (!near[cell]) farTotal += counts[cell]!;
+        x0 = Math.min(x0, cx); x1 = Math.max(x1, cx); y0 = Math.min(y0, cy); y1 = Math.max(y1, cy);
+        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+          const nx = cx + dx, ny = cy + dy, next = ny * cellsX + nx;
+          if (nx >= 0 && ny >= 0 && nx < cellsX && ny < cellsY && !visited[next] && counts[next]! >= CHANGE_CELL_MIN) { visited[next] = 1; stack.push(next); }
+        }
+      }
+      const far = farTotal > 0, score = far ? farTotal : total;
+      if (!best || Number(far) > Number(best.far) || far === best.far && score > best.total) best = { total: score, far, x0, y0, x1, y1 };
+    }
+    if (!best) continue;
+    const cx = (best.x0 + best.x1 + 1) * TILE_CELL / 2, cy = (best.y0 + best.y1 + 1) * TILE_CELL / 2;
+    const tile = { x: Math.min(width - size.width, Math.max(0, Math.round(cx - size.width / 2))), y: Math.min(height - size.height, Math.max(0, Math.round(cy - size.height / 2))), ...size };
+    if (disjoint(tile)) tiles.push(tile);
+  }
+  return tiles;
+}
+
+export function parseGeminiVariantRanking(value: unknown, count: number): { order: number[]; rationale: string; edgeDefects?: boolean[]; appliedRequestedChange?: boolean[] } | null {
   if (!isRecord(value) || !Array.isArray(value.ranking) || value.ranking.length !== count || typeof value.rationale !== 'string') return null;
   const order = value.ranking.map(item => typeof item === 'number' && Number.isSafeInteger(item) ? item - 1 : -1);
   if (!order.every(index => index >= 0 && index < count) || new Set(order).size !== count) return null;
-  const edgeDefects = Array.isArray(value.edgeDefects) && value.edgeDefects.length === count && value.edgeDefects.every(item => typeof item === 'boolean') ? value.edgeDefects as boolean[] : undefined;
-  return { order, rationale: value.rationale.slice(0, 400), ...(edgeDefects ? { edgeDefects } : {}) };
+  const flags = (field: unknown) => Array.isArray(field) && field.length === count && field.every(item => typeof item === 'boolean') ? field as boolean[] : undefined;
+  const edgeDefects = flags(value.edgeDefects), appliedRequestedChange = flags(value.appliedRequestedChange);
+  return { order, rationale: value.rationale.slice(0, 400), ...(edgeDefects ? { edgeDefects } : {}), ...(appliedRequestedChange ? { appliedRequestedChange } : {}) };
 }
 
 export interface GeminiVariantRankerOptions {
@@ -143,7 +204,7 @@ export interface GeminiVariantRankerOptions {
 
 /**
  * countTokens bounds the input before the one paid generateContent; a failed or ambiguous answer never retries.
- * An over-bound count with edge tiles is counted once more without them (counting is free) before refusing.
+ * An over-bound count is recounted with fewer tiles (edge tiles only, then none; counting is free) before refusing.
  */
 export function createGeminiVariantRanker(options: GeminiVariantRankerOptions): ImageEditBestOfRanker {
   const key = options.apiKey.trim(), fetcher = options.fetcher ?? fetch, model = options.model ?? GEMINI_VARIANT_RANKER_MODEL;
@@ -158,9 +219,11 @@ export function createGeminiVariantRanker(options: GeminiVariantRankerOptions): 
       const crop = rankerViewCrop(input.source.width, input.source.height, input.mask);
       // Tiles add detail only when the crop view is downscaled; a native crop already shows every pixel.
       const native = Math.max(crop.width, crop.height) <= PREVIEW_EDGE;
-      const tiles = native ? [] : rankerEdgeTiles(input.candidates, input.mask);
+      const edgeTiles = native ? [] : rankerEdgeTiles(input.candidates, input.mask);
+      // With requested targets, each candidate's largest change cluster (away from them when it has one) gets a tile too.
+      const tiles = native ? [] : [...edgeTiles, ...input.targets?.length ? rankerChangeTiles(input.source, input.candidates, input.mask, input.targets, edgeTiles) : []];
       const build = (withTiles: readonly Crop[]) => {
-        const parts: Record<string, unknown>[] = [{ text: JSON.stringify({ request: input.prompt.slice(0, 2000), candidates: input.candidates.length, view: crop.width === input.source.width && crop.height === input.source.height ? 'whole frame' : 'edit area crop', crop, ...(withTiles.length ? { tiles: withTiles } : {}) }) }];
+        const parts: Record<string, unknown>[] = [{ text: JSON.stringify({ request: input.prompt.slice(0, 2000), candidates: input.candidates.length, view: crop.width === input.source.width && crop.height === input.source.height ? 'whole frame' : 'edit area crop', crop, ...(input.targets?.length ? { targets: input.targets.slice(0, 8) } : {}), ...(withTiles.length ? { tiles: withTiles } : {}) }) }];
         parts.push({ text: 'SOURCE' }, { inlineData: { mimeType: 'image/png', data: rankerPreviewPng(input.source, crop) } });
         if (input.mask) parts.push({ text: 'EDIT AREA' }, { inlineData: { mimeType: 'image/png', data: rankerPreviewPng(input.mask, crop, 384, true) } });
         input.candidates.forEach((candidate, index) => parts.push({ text: `CANDIDATE ${index + 1}` }, { inlineData: { mimeType: 'image/png', data: rankerPreviewPng(candidate, crop) } }));
@@ -186,13 +249,18 @@ export function createGeminiVariantRanker(options: GeminiVariantRankerOptions): 
         if (!isRecord(count) || !Number.isSafeInteger(count.totalTokens)) throw refuse('input-over-bound');
         return count.totalTokens as number;
       };
-      let tiled = tiles.length > 0, body = build(tiles), serialized = JSON.stringify(body);
-      if (tiled && Buffer.byteLength(serialized) > MAX_REQUEST_BYTES) { tiled = false; body = build([]); serialized = JSON.stringify(body); }
-      if (Buffer.byteLength(serialized) > MAX_REQUEST_BYTES) throw refuse('request-too-large');
-      let tokens = await counted(body);
-      if (tokens > maxInputTokens && tiled) {
-        if (signal.aborted || Date.now() >= deadlineAt) throw refuse('deadline');
-        body = build([]); serialized = JSON.stringify(body); tokens = await counted(body);
+      // Fall back in steps so change tiles never cost the edge tiles: all tiles, then edge tiles only, then none.
+      const steps = [tiles, edgeTiles, []].filter((step, index, all) => index === 0 || step.length < all[index - 1]!.length);
+      let body = build(steps[0]!), serialized = JSON.stringify(body), tokens = Number.POSITIVE_INFINITY;
+      for (const [index, step] of steps.entries()) {
+        if (index > 0) {
+          if (signal.aborted || Date.now() >= deadlineAt) throw refuse('deadline');
+          body = build(step); serialized = JSON.stringify(body);
+        }
+        const last = index === steps.length - 1;
+        if (Buffer.byteLength(serialized) > MAX_REQUEST_BYTES) { if (last) throw refuse('request-too-large'); continue; }
+        tokens = await counted(body);
+        if (tokens <= maxInputTokens || last) break;
       }
       if (tokens > maxInputTokens) throw refuse('input-over-bound');
       if (signal.aborted || Date.now() >= deadlineAt) throw refuse('deadline');
@@ -217,7 +285,7 @@ export function createGeminiVariantRanker(options: GeminiVariantRankerOptions): 
       try { parsed = JSON.parse(text) as unknown; } catch { throw fail('invalid-json'); }
       const ranking = parseGeminiVariantRanking(parsed, input.candidates.length);
       if (!ranking) throw fail('invalid-ranking');
-      return { order: ranking.order, rationale: ranking.rationale, chargedMicros: charged, costStatus: 'reported', ...(ranking.edgeDefects ? { edgeDefects: ranking.edgeDefects } : {}) };
+      return { order: ranking.order, rationale: ranking.rationale, chargedMicros: charged, costStatus: 'reported', ...(ranking.edgeDefects ? { edgeDefects: ranking.edgeDefects } : {}), ...(ranking.appliedRequestedChange ? { appliedRequestedChange: ranking.appliedRequestedChange } : {}) };
     },
   };
 }
