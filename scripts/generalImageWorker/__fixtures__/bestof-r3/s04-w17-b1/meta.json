@@ -1,0 +1,44 @@
+{
+ "wave": "wave17-001",
+ "task": "s04-06-private-postal-center",
+ "bundle": 1,
+ "frame": {
+  "width": 863,
+  "height": 864
+ },
+ "crop": {
+  "x": 78,
+  "y": 213,
+  "width": 692,
+  "height": 609
+ },
+ "targets": [
+  {
+   "x": 166,
+   "y": 713,
+   "width": 28,
+   "height": 20
+  }
+ ],
+ "sourceRgbaSha256": "8c990a5771e7918906731e0ea363a91f9d1fb1702a9e62c572aad0316c87e829",
+ "savedChosenArm": 0,
+ "savedSelection": "vision-ranking",
+ "savedRationale": "None of the candidates modified the target white fragment, leaving the images identical to the source.",
+ "arms": [
+  {
+   "arm": 0,
+   "candidatePngSha256": "af37eb5663a0231d28748600e200002f96d686eaf4f1cebb7488d62d689d7e7f",
+   "changedPixels": 1253
+  },
+  {
+   "arm": 1,
+   "candidatePngSha256": "6a37d15ff6ae27d43c03705cff4f74baba7b46b423c869283de9a3858c6c35fd",
+   "changedPixels": 1402
+  },
+  {
+   "arm": 2,
+   "candidatePngSha256": "c159ca12c9532b26d563e7a0fae8b2fda2c995db2cf5d0356f780bfce5986ca6",
+   "changedPixels": 607
+  }
+ ]
+}

@@ -1,7 +1,7 @@
 import { Buffer } from 'node:buffer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { GeneralImagePixels } from '@/lib/automation/generalImage/types';
-import { createGeminiVariantRanker, geminiVariantRankerCeilingMicros, parseGeminiVariantRanking, rankerEdgeTiles, rankerViewCrop } from './geminiVariantRanker';
+import { createGeminiVariantRanker, geminiVariantRankerCeilingMicros, parseGeminiVariantRanking, rankerChangeTiles, rankerEdgeTiles, rankerViewCrop } from './geminiVariantRanker';
 
 const solid = (value: number, width = 8, height = 8): GeneralImagePixels => ({ width, height, rgbaBase64: Buffer.alloc(width * height * 4, value).toString('base64') });
 const input = { prompt: 'Add a soft contact shadow under the vase.', source: solid(100), mask: null, candidates: [solid(110), solid(120), solid(130)] };
@@ -107,4 +107,50 @@ describe('Gemini variant ranker', () => {
     expect(rankerViewCrop(100, 100, { width: 100, height: 100, rgbaBase64: mask.toString('base64') })).toEqual({ x: 35, y: 5, width: 20, height: 20 });
     expect(rankerViewCrop(100, 100, null)).toEqual({ x: 0, y: 0, width: 100, height: 100 });
   });
+  it('keeps appliedRequestedChange when it has one boolean per candidate and tolerates its absence', () => {
+    expect(parseGeminiVariantRanking({ ranking: [2, 1], rationale: 'r', appliedRequestedChange: [false, true] }, 2)).toEqual({ order: [1, 0], rationale: 'r', appliedRequestedChange: [false, true] });
+    expect(parseGeminiVariantRanking({ ranking: [2, 1], rationale: 'r' }, 2)).toEqual({ order: [1, 0], rationale: 'r' });
+    expect(parseGeminiVariantRanking({ ranking: [2, 1], rationale: 'r', appliedRequestedChange: [true] }, 2)).toEqual({ order: [1, 0], rationale: 'r' });
+    expect(parseGeminiVariantRanking({ ranking: [2, 1], rationale: 'r', appliedRequestedChange: [true, 'yes'] }, 2)).toEqual({ order: [1, 0], rationale: 'r' });
+  });
+  it('asks for appliedRequestedChange, sends the targets, and returns the flags in presented order', async () => {
+    const applied = answer([2, 1, 3]);
+    (applied.candidates[0]!.content.parts[0] as { text: string }).text = JSON.stringify({ ranking: [2, 1, 3], rationale: 'r', appliedRequestedChange: [false, true, true] });
+    const { ranker, fetcher } = harness(applied);
+    const targets = [{ x: 1, y: 2, width: 3, height: 4 }];
+    await expect(ranker.rank({ ...input, targets }, signal, Date.now() + 60_000)).resolves.toMatchObject({ order: [1, 0, 2], appliedRequestedChange: [false, true, true] });
+    const body = JSON.parse(String(fetcher.mock.calls[1]![1]!.body));
+    expect(body.generationConfig.responseFormat.text.schema.properties.appliedRequestedChange).toEqual({ type: 'array', items: { type: 'boolean' } });
+    expect(body.systemInstruction.parts[0].text).toContain('appliedRequestedChange');
+    expect(JSON.parse(body.contents[0].parts[0].text).targets).toEqual(targets);
+    const legacy = harness(answer([2, 1, 3]));
+    const ranking = await legacy.ranker.rank(input, signal, Date.now() + 60_000);
+    expect(ranking).not.toHaveProperty('appliedRequestedChange');
+    expect(JSON.parse(JSON.parse(String(legacy.fetcher.mock.calls[1]![1]!.body)).contents[0].parts[0].text)).not.toHaveProperty('targets');
+  });
+  it('adds a native tile over each candidate\'s change cluster away from the targets, clear of the edge tiles', async () => {
+    const width = 1000, height = 800, base = Buffer.alloc(width * height * 4, 100);
+    const paint = (boxes: readonly [number, number, number, number][]) => {
+      const data = Buffer.from(base);
+      for (const [x0, y0, x1, y1] of boxes) for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) data.fill(180, (y * width + x) * 4, (y * width + x) * 4 + 3);
+      return { width, height, rgbaBase64: data.toString('base64') };
+    };
+    const source = { width, height, rgbaBase64: base.toString('base64') }, targets = [{ x: 800, y: 100, width: 40, height: 40 }];
+    // Every candidate repaints the target; candidate 1 also drifts at (100..140, 600..640), candidate 3 at (500..520, 300..330).
+    const candidates = [paint([[800, 100, 840, 140], [100, 600, 140, 640]]), paint([[800, 100, 840, 140]]), paint([[800, 100, 840, 140], [500, 300, 520, 330]])];
+    const tiles = rankerChangeTiles(source, candidates, null, targets);
+    expect(tiles).toHaveLength(3);
+    expect(tiles[0]).toEqual({ x: 0, y: 488, width: 256, height: 256 });
+    expect(tiles[1]!.x).toBeLessThanOrEqual(800); expect(tiles[1]!.x + 256).toBeGreaterThanOrEqual(840);
+    expect(tiles[2]!.x).toBeLessThanOrEqual(500); expect(tiles[2]!.y).toBeLessThanOrEqual(300); expect(tiles[2]!.y + 256).toBeGreaterThanOrEqual(330);
+    expect(rankerChangeTiles(source, candidates, null, targets, [tiles[0]!])).toHaveLength(2);
+    const { ranker, fetcher } = harness(answer([1, 2, 3]), 9000);
+    await ranker.rank({ prompt: 'Fix the box.', source, mask: null, candidates, targets }, signal, Date.now() + 60_000);
+    const sent = JSON.parse(String(fetcher.mock.calls[1]![1]!.body));
+    expect(JSON.parse(sent.contents[0].parts[0].text).tiles.length).toBeGreaterThan(2);
+    const untargeted = harness(answer([1, 2, 3]), 9000);
+    await untargeted.ranker.rank({ prompt: 'Fix the box.', source, mask: null, candidates }, signal, Date.now() + 60_000);
+    expect(JSON.parse(JSON.parse(String(untargeted.fetcher.mock.calls[1]![1]!.body)).contents[0].parts[0].text).tiles.length).toBeLessThanOrEqual(2);
+  });
 });
+
