@@ -17,7 +17,7 @@ import warnings as _dfr_warn
 import numpy as _dfr_np
 from scipy import ndimage as _dfr_ndi
 
-DEFRINGE_REVISION = "defringe-subject-edges-v5"
+DEFRINGE_REVISION = "defringe-subject-edges-v6"
 _dfr_TENT = _dfr_np.array([0.25, 0.5, 0.25], dtype=_dfr_np.float32)
 _dfr_SEG = 16  # contour segment cell, px
 _dfr_IN, _dfr_OUT = 22, 16  # profile depth sampled inside / outside the boundary
@@ -176,7 +176,7 @@ def _dfr_merge_boxes(boxes, pad, w, h, limit):
 
 def defringe_subject_edges(image_rgba, subject_mask, *, band_px="auto", outer_px=None, alpha_source="matting",
                            edit_mask=None, attached_mask=None, edge_softness=1.0, matting_seconds=14.0,
-                           smooth_outline="auto", speckle_px=48):
+                           smooth_outline="auto", speckle_px=48, hole_px=2048):
     """Recompose the subject boundary from clean foreground and scene colors.
 
     image_rgba: uint8 straight-alpha sRGB HxWx4 (the current composite).
@@ -214,6 +214,9 @@ def defringe_subject_edges(image_rgba, subject_mask, *, band_px="auto", outer_px
       moves, the smooth curve replaces the matte (matting re-traces steps).
     speckle_px: mask islands and enclosed holes smaller than this many pixels
       are dropped (islands repainted as scene, holes as subject); 0 keeps them.
+    hole_px: enclosed mask holes up to this size are filled where the boundary
+      is located (not flipped; edit_mask unchanged), so their contours are not
+      edges (holeContoursIgnored); larger gaps (arm-torso) keep theirs; 0 keeps all.
     A haloed segment whose energy stays >= 0.8x (from >= 24) or whose pale halo turns
     dark (biasAfter < -3) is restored (feathered into its neighbors; stepped and
     flipped pixels stay) and the halo is measured again on the returned pixels.
@@ -226,8 +229,9 @@ def defringe_subject_edges(image_rgba, subject_mask, *, band_px="auto", outer_px
     After (signed luma of the halo; + pale, - dark), matteRGB (matte color
     centers, 8-bit sRGB; empty without >= 5 thin segments), offMatteSegments,
     keptStructurePixels, contactEdgePixels, revertedSegments,
-    outerHaloBlockedPx/Segments (outer band pixels edit_mask forbade), segments
-    and residualSegments (dicts with source-pixel bbox [x0, y0, x1, y1],
+    outerHaloBlockedPx/Segments (outer band pixels edit_mask forbade),
+    holeContoursIgnored,
+    segments and residualSegments (dicts with source-pixel bbox [x0, y0, x1, y1],
     haloInPx, haloOutPx, bandInPx, bandOutPx, energyBefore, energyAfter, bias,
     biasAfter, offMatte, reverted; residual = energyAfter >= 24, worst first),
     residualBoxes (<= 4 normalized [x0, y0, x1, y1] of the worst segments:
@@ -296,6 +300,9 @@ def defringe_subject_edges(image_rgba, subject_mask, *, band_px="auto", outer_px
     speckle = int(speckle_px)
     if not 0 <= speckle <= 4096:
         raise ValueError("speckle_px must be 0..4096")
+    hole_cap = int(hole_px)
+    if not 0 <= hole_cap <= 65536:
+        raise ValueError("hole_px must be 0..65536")
     original = inside
     if speckle > 0:
         lab, _ = _dfr_ndi.label(inside)
@@ -310,6 +317,14 @@ def defringe_subject_edges(image_rgba, subject_mask, *, band_px="auto", outer_px
         if cleaned.any() and not cleaned.all():
             inside = cleaned
     flipped = (inside != original) & allowed & ~contact
+    # A fragmented mask's small hole contours are not paste edges; nothing is flipped.
+    holes_ignored = 0
+    if hole_cap > 0:
+        lab, _ = _dfr_ndi.label(_dfr_ndi.binary_fill_holes(inside) & ~inside)
+        small = _dfr_np.bincount(lab.ravel()) <= hole_cap
+        small[0] = False
+        holes_ignored = int(small.sum())
+        inside = inside | small[lab]
 
     reach = _dfr_IN + 2
     edge = inside ^ _dfr_ndi.binary_erosion(inside, iterations=1, border_value=1)
@@ -640,21 +655,23 @@ def defringe_subject_edges(image_rgba, subject_mask, *, band_px="auto", outer_px
         return round(sum(g[field] * g["_weight"] for g in rows) / wsum, 2) if wsum else 0.0
 
     biased = [g for g in segments if g["_hit"]]
+    halo_bias = (mean("bias", biased), mean("biasAfter", biased))
     widths_in = sorted(g["haloInPx"] for g in segments)
     flat = {"changedPixels": int((delta > 0).sum()),
             "haloEnergyBefore": mean("energyBefore", segments), "haloEnergyAfter": mean("energyAfter", segments),
-            "haloBiasBefore": mean("bias", biased), "haloBiasAfter": mean("biasAfter", biased),
             "haloSegments": len(segments), "residualSegmentCount": len(residual_segments),
-            "haloInPxMedian": widths_in[len(widths_in) // 2] if widths_in else 0,
             "haloInPxMax": widths_in[-1] if widths_in else 0,
             "haloOutPxMax": max((g["haloOutPx"] for g in segments), default=0),
             "bandInPxMax": int(band_px if not auto_in else max((g["bandInPx"] for g in segments), default=0)),
             "steppedPixels": int(stepped.sum()), "offMatteSegments": int(off_matte.sum()),
-            "keptStructurePixels": kept_structure, "contactEdgePixels": contact_edge}
+            "keptStructurePixels": kept_structure, "contactEdgePixels": contact_edge,
+            "revertedSegments": int(reverted.sum()), "outerHaloBlockedPx": int(blocked.sum()),
+            "outerHaloBlockedSegments": blocked_segments, "holeContoursIgnored": holes_ignored}
     for i, g in enumerate(worst[:2], 1):
         for name, value in zip(("X0", "Y0", "X1", "Y1"), g["bbox"]):
             flat[f"worst{i}{name}"] = value
-        flat[f"worst{i}Energy"] = g["energyAfter"]
+    if worst:
+        flat["worst1Energy"] = worst[0]["energyAfter"]
     for g in segments:
         del g["_weight"], g["_hit"]
     return {
@@ -675,8 +692,8 @@ def defringe_subject_edges(image_rgba, subject_mask, *, band_px="auto", outer_px
         "maxChannelDelta": int(delta.max()),
         "haloEnergyBefore": flat["haloEnergyBefore"],
         "haloEnergyAfter": flat["haloEnergyAfter"],
-        "haloBiasBefore": flat["haloBiasBefore"],
-        "haloBiasAfter": flat["haloBiasAfter"],
+        "haloBiasBefore": halo_bias[0],
+        "haloBiasAfter": halo_bias[1],
         "matteRGB": [[round(float(v), 1) for v in c] for c in mattes],
         "offMatteSegments": int(off_matte.sum()),
         "keptStructurePixels": kept_structure,
@@ -684,6 +701,7 @@ def defringe_subject_edges(image_rgba, subject_mask, *, band_px="auto", outer_px
         "revertedSegments": int(reverted.sum()),
         "outerHaloBlockedPx": int(blocked.sum()),
         "outerHaloBlockedSegments": blocked_segments,
+        "holeContoursIgnored": holes_ignored,
         "segments": segments,
         "residualSegments": residual_segments[:8],
         "residualBoxes": [norm(g["bbox"]) for g in worst[:4]],
