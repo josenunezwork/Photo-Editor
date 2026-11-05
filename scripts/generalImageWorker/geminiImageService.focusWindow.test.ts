@@ -5,7 +5,7 @@ import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automa
 import { parseGeneralImageServiceResult } from '@/lib/automation/generalImage/protocol';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageServiceRequest } from '@/lib/automation/generalImage/types';
 import { createExperimentalGeminiFullFrameImageService, createGeminiImageService, createGeminiOriginalReferenceImageService, GEMINI_IMAGE_MIN_RESERVATION_MICROS as cap } from './geminiImageService';
-import { createGeminiFrameMapping, cropGeminiFocusWindow, planGeminiFocusWindow, prepareGeminiFullFrame, prepareGeminiFullFrameMask } from './geminiFrameMapping';
+import { createGeminiFrameMapping, cropGeminiFocusWindow, geminiPasteWeights, planGeminiFocusWindow, prepareGeminiFullFrame, prepareGeminiFullFrameMask } from './geminiFrameMapping';
 
 const model = 'gemini-nano-banana-2.1';
 const signal = () => new AbortController().signal;
@@ -86,14 +86,20 @@ describe('Gemini focus window edits', () => {
   it('recolors a thin strip, keeps every byte outside the window and the mask, and preserves alpha', async () => {
     const window = planGeminiFocusWindow(stripMask, width, height, carrier, carrier)!;
     const { result, pixels } = await run('auto', stripMask, reply(true, stripMask));
+    const weights = geminiPasteWeights(stripMask, width, height);
     let red = 0, strip = 0;
     for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
       const offset = (y * width + x) * 4, insideWindow = x >= window.x && x < window.x + window.width && y >= window.y && y < window.y + window.height;
       expect(pixels[offset + 3]).toBe(rgba[offset + 3]);
       if (!insideWindow || !inStrip(x, y) || rgba[offset + 3] === 0) expect(Buffer.from(pixels.subarray(offset, offset + 4)).equals(Buffer.from(rgba.subarray(offset, offset + 4)))).toBe(true);
-      else { strip++; if (pixels[offset]! > 200 && pixels[offset + 1]! < 60 && pixels[offset + 2]! < 60) red++; }
+      else {
+        strip++;
+        const weight = weights[y * width + x]!, expected = [230, 20, 20].map((value, channel) => rgba[offset + channel]! + weight * (value - rgba[offset + channel]!));
+        if (expected.every((value, channel) => Math.abs(pixels[offset + channel]! - value) <= 12)) red++;
+      }
     }
-    // Every visible strip pixel lands red: registration through crop, carrier and back is exact enough for a 3-pixel strip.
+    // Every visible strip pixel moves to red by its feather weight (a 3-pixel strip is all ramp, at most 2/3): registration
+    // through crop, carrier and back is exact enough for a 3-pixel strip.
     expect(red).toBe(strip);
     expect(result.measurements).toMatchObject({ frameMappingVersion: 2, carrierSourceX: window.x, carrierSourceY: window.y, carrierSourceAreaFraction: window.width * window.height / (width * height), sourceToCarrierScaleX: carrier / window.width, carrierWidth: carrier, sourceWidth: width });
     expect(Object.keys(result.measurements).length).toBeLessThanOrEqual(28);

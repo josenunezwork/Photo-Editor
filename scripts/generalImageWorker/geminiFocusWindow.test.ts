@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createGeminiFrameMapping, cropGeminiFocusWindow, geminiFocusWindowMeasurements, mapGeminiFullFrame, pasteGeminiFocusWindow, planGeminiFocusWindow, prepareGeminiFullFrame, type GeminiFocusWindow } from './geminiFrameMapping';
+import { createGeminiFrameMapping, cropGeminiFocusWindow, geminiFocusWindowMeasurements, geminiPasteWeights, mapGeminiFullFrame, pasteGeminiFocusWindow, planGeminiFocusWindow, prepareGeminiFullFrame, type GeminiFocusWindow } from './geminiFrameMapping';
 
 function boxMask(width: number, height: number, x0: number, y0: number, x1: number, y1: number, alpha = 255): Uint8Array {
   const mask = new Uint8Array(width * height * 4);
@@ -78,14 +78,33 @@ describe('Gemini focus window transport', () => {
   it('pastes only under (mask ∩ window) and visible alpha, never moving alpha or bytes outside the window', () => {
     const edited = new Uint8Array(window.width * window.height * 4).fill(7);
     const result = pasteGeminiFocusWindow(edited, source, mask, window);
-    let pasted = 0;
+    const weights = geminiPasteWeights(mask, width, height);
+    let pasted = 0, ramped = 0;
     for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
       const offset = (y * width + x) * 4, inside = x >= window.x && x < window.x + window.width && y >= window.y && y < window.y + window.height;
       expect(result[offset + 3]).toBe(source[offset + 3]);
       if (!inside || mask[offset + 3] === 0 || source[offset + 3] === 0) expect(Buffer.from(result.subarray(offset, offset + 4)).equals(Buffer.from(source.subarray(offset, offset + 4)))).toBe(true);
-      else { expect(Array.from(result.subarray(offset, offset + 3))).toEqual([7, 7, 7]); pasted++; }
+      else {
+        const weight = weights[y * width + x]!;
+        expect(Array.from(result.subarray(offset, offset + 3))).toEqual([0, 1, 2].map(channel => weight >= 1 ? 7 : Math.round(source[offset + channel]! + weight * (7 - source[offset + channel]!))));
+        pasted++; if (weight < 1) ramped++;
+      }
     }
     expect(pasted).toBeGreaterThan(100);
+    expect(ramped).toBeGreaterThan(0);
+  });
+  it('feathers the window paste over 2 px inside the native mask edge, like the full-frame paste', () => {
+    const block = boxMask(width, height, 180, 140, 220, 200), blockWindow = planGeminiFocusWindow(block, width, height, 1024, 1024)!;
+    const edited = new Uint8Array(blockWindow.width * blockWindow.height * 4).fill(7);
+    const result = pasteGeminiFocusWindow(edited, source, block, blockWindow);
+    // Row 170 crosses the mask's left edge at x 180: x 180 and 181 ramp, x 182 is fully pasted, x 179 is the source's.
+    const at = (x: number) => Array.from(result.subarray((170 * width + x) * 4, (170 * width + x) * 4 + 4));
+    const src = (x: number) => Array.from(source.subarray((170 * width + x) * 4, (170 * width + x) * 4 + 4));
+    const toward = (x: number, weight: number) => src(x).map((value, channel) => channel === 3 ? value : Math.round(value + weight * (7 - value)));
+    expect(at(179)).toEqual(src(179));
+    expect(at(180)).toEqual(toward(180, 1 / 3));
+    expect(at(181)).toEqual(toward(181, 2 / 3));
+    expect(at(183)).toEqual([7, 7, 7, src(183)[3]]);
   });
   it('refuses windows outside the frame or with a mapping that is not the window geometry', () => {
     expect(() => cropGeminiFocusWindow(source, { ...window, x: width - window.width + 1 })).toThrow('not admitted');

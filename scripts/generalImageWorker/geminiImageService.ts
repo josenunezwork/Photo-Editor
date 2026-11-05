@@ -352,7 +352,8 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, or
       let drift: ReturnType<typeof correctGenerativeDrift> | null = null, restored: ReturnType<typeof restoreGenerativeDetail>;
       try {
         drift = correctGenerativeDrift(target.source, frame, target.mask, target.width, target.height, { apply: driftMode === 'apply' });
-        restored = restoreGenerativeDetail(target.source, mapping ? pasteGeminiFullFrame(drift.pixels, target.source, target.mask) : crop(drift.pixels, source, mask), target.mask, target.width, target.height);
+        // A focus window copies its crop unfeathered here; the one feathered paste happens back on the native frame.
+        restored = restoreGenerativeDetail(target.source, mapping ? pasteGeminiFullFrame(drift.pixels, target.source, target.mask, target.width, target.height, focus ? 0 : undefined) : crop(drift.pixels, source, mask), target.mask, target.width, target.height);
       } finally { frame.fill(0); drift?.pixels.fill(0); }
       // Restoration keeps strongly de-textured areas as the edit; damped-but-correlated texture is softening and regains source detail.
       const guarded = guardGenerativeDetail(target.source, restored.pixels, target.width, target.height);
