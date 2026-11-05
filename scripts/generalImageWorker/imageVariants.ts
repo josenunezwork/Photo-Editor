@@ -4,7 +4,7 @@ import { digestImageVariantSelectionRequest, validateImageVariantSelectionChoice
 import { readExactDataRecord } from '@/lib/automation/core/exactData';
 import { observedGeneralImageModelCost } from './modelObservedCost';
 import { GeneralImageModelTurnError, type GeneralImageImageServiceFailure } from '@/lib/automation/generalImage/errors';
-import { GENERAL_IMAGE_LIMITS, GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest, type GeneralImageModelReceipt, type GeneralImageModelRoutingPolicy, type GeneralImageServiceRequest, type GeneralImageServiceResult, type GeneralImagePixels } from '@/lib/automation/generalImage/types';
+import { GENERAL_IMAGE_LIMITS, GENERAL_IMAGE_PROTOCOL, generalImageModelCallCap, type GeneralImageModelRequest, type GeneralImageModelReceipt, type GeneralImageModelRoutingPolicy, type GeneralImageServiceRequest, type GeneralImageServiceResult, type GeneralImagePixels } from '@/lib/automation/generalImage/types';
 import { GENERAL_IMAGE_MAX_WIRE_BYTES, parseGeneralImageServiceResult } from '@/lib/automation/generalImage/protocol';
 import { createGeneralImagePreview, countGeneralImageChangedPixels } from '@/lib/automation/generalImage/pixels';
 import { parseGeneralImageModelReceipt } from '@/lib/automation/generalImage/modelRouting';
@@ -14,13 +14,13 @@ import type { GeneralImageWorkingOutputProof } from '@/lib/automation/generalIma
 import { ImageServiceFailure } from './imageServiceFailure';
 import { WorkingInputRegistry, type WorkingInputVariantReservation } from './workingInputRegistry';
 
-export interface ImageVariantsBudget { imageCalls: number; cost: number; calls: number; modelCost: number; heldModelCalls: number; heldModelMicros: number; imageBlocked: boolean; readonly maxCost: number; readonly maxModelCost: number }
+export interface ImageVariantsBudget { imageCalls: number; cost: number; calls: number; modelCost: number; heldModelCalls: number; heldModelMicros: number; imageBlocked: boolean; readonly maxCost: number; readonly maxModelCost: number; readonly maxModelCalls?: number }
 interface Arm { readonly id: string; readonly ordinal: number; readonly promptDigest: string; output: GeneralImageWorkingOutputProof | null; reviewHeld: boolean }
 const id = (prefix: string) => `${prefix}_${randomBytes(16).toString('hex')}`;
 const sha = (value: string) => createHash('sha256').update(value).digest('hex');
 export function imageVariantsCapacity(budget: ImageVariantsBudget, policy: GeneralImageModelRoutingPolicy, imageCeilingMicros: number, candidateSlots: number, width: number, height: number, hasMask: boolean): GeneralImageImageVariantsCapacity {
   const remainingImageCalls = Math.max(0, GENERAL_IMAGE_LIMITS.maxExperiments - budget.imageCalls), remainingImageMicros = Math.max(0, budget.maxCost - budget.cost);
-  const remainingReviewCalls = Math.max(0, GENERAL_IMAGE_LIMITS.maxModelCalls - budget.calls - budget.heldModelCalls), remainingModelMicros = Math.max(0, budget.maxModelCost - budget.modelCost - budget.heldModelMicros), ceiling = policy['expert-critic'].maxCostMicrosPerCall;
+  const remainingReviewCalls = Math.max(0, generalImageModelCallCap(budget.maxModelCalls) - budget.calls - budget.heldModelCalls), remainingModelMicros = Math.max(0, budget.maxModelCost - budget.modelCost - budget.heldModelMicros), ceiling = policy['expert-critic'].maxCostMicrosPerCall;
   const fits = (count: 2 | 3) => remainingImageCalls >= count && remainingImageMicros >= imageCeilingMicros * count && remainingReviewCalls >= count + 1 && remainingModelMicros >= ceiling * (count + 1) && imageVariantsFitBounds({ width, height, hasMask, variants: count, availableCandidateSlots: candidateSlots });
   return { version: VERSION, maxVariantsNow: fits(3) ? 3 : fits(2) ? 2 : 0, remainingImageCalls, imageCeilingMicros, remainingImageMicros, expertReviewCeilingMicros: ceiling, remainingReviewCalls, remainingModelMicros, candidateSlots, selectorCalls: 1, selectorCeilingMicros: ceiling };
 }

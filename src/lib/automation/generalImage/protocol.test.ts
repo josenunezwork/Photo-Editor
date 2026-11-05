@@ -57,6 +57,23 @@ describe('general image protocol', () => {
     expect(parseGeneralImageModelRequest({ ...request, role: 'critic', routingPolicyId: 'a'.repeat(64), routing: { route: 'critic', reason: 'critic' }, maxModelCostMicros: 5_000_000, planAllowed: false, previousProgram: 'x' })).toBeNull();
     expect(parseGeneralImageModelRequest({ ...request, previousProgram: 'x'.repeat(32769) })).toBeNull();
   });
+  it('admits an explicit per-task model-call cap and bounds remaining planner calls by it', () => {
+    const request = { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-1', intentEpoch: 0, role: 'planner' as const, routingPolicyId: 'a'.repeat(64), routing: { route: 'routine' as const, reason: 'routine' as const }, maxModelCostMicros: 50_000_000, planAllowed: true, goal: 'Repair', assets: [{ id: 'source', name: 'Photo', role: 'source' as const, width: 1, height: 1 }], journal: [], previews: [], feedback: '', previousProgram: null, shareEvidence: false, remainingExperiments: 8, remainingInspections: 4, observations: [], userDirections: [], imageServicesAllowed: false, maxImageCostMicros: 0, requirements: [{ id: 'req-1', text: 'Repair', status: 'open' as const }], step: 1 };
+    // Without a cap the product default (24) bounds the remaining calls, as before.
+    expect(parseGeneralImageModelRequest({ ...request, remainingModelCalls: 24 })?.remainingModelCalls).toBe(24);
+    expect(parseGeneralImageModelRequest({ ...request, remainingModelCalls: 25 })).toBeNull();
+    expect(parseGeneralImageModelRequest(request)).not.toHaveProperty('maxModelCalls');
+    // A cap of 32 admits up to 32 remaining calls and survives the parse.
+    expect(parseGeneralImageModelRequest({ ...request, maxModelCalls: 32, remainingModelCalls: 32 })).toMatchObject({ maxModelCalls: 32, remainingModelCalls: 32 });
+    expect(parseGeneralImageModelRequest({ ...request, maxModelCalls: 32, remainingModelCalls: 33 })).toBeNull();
+    expect(parseGeneralImageModelRequest({ ...request, maxModelCalls: 48, remainingModelCalls: 48 })?.remainingModelCalls).toBe(48);
+    for (const maxModelCalls of [7, 49, 24.5, '32', null]) expect(parseGeneralImageModelRequest({ ...request, maxModelCalls })).toBeNull();
+    // Planner capacity reports more than 24 global calls only under a matching cap.
+    const capacity = { remainingGlobalCalls: 30, remainingBudgetMicros: 50_000_000, plannerRoute: 'routine', plannerCeilingMicros: 1_000_000, remainingPlannerCalls: 30, criticCeilingMicros: 1_000_000, remainingCriticCallsAfterPlanner: 29, expertCriticCeilingMicros: 1_000_000, remainingExpertCriticCallsAfterPlanner: 29 };
+    expect(parseGeneralImageModelRequest({ ...request, maxModelCalls: 32, remainingModelCalls: 30, modelCallCapacity: capacity })?.modelCallCapacity?.remainingGlobalCalls).toBe(30);
+    expect(parseGeneralImageModelRequest({ ...request, remainingModelCalls: 30, modelCallCapacity: capacity })).toBeNull();
+    expect(parseGeneralImageModelRequest({ ...request, modelCallCapacity: capacity })).toBeNull();
+  });
   it('admits the remaining-time signal only as bounded planner integers', () => {
     const request = { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-1', intentEpoch: 0, role: 'planner' as const, routingPolicyId: 'a'.repeat(64), routing: { route: 'routine' as const, reason: 'routine' as const }, maxModelCostMicros: 5_000_000, planAllowed: true, goal: 'Repair', assets: [{ id: 'source', name: 'Photo', role: 'source' as const, width: 1, height: 1 }], journal: [], previews: [], feedback: '', previousProgram: null, shareEvidence: false, remainingExperiments: 8, remainingInspections: 4, observations: [], userDirections: [], imageServicesAllowed: false, maxImageCostMicros: 0, requirements: [{ id: 'req-1', text: 'Repair', status: 'open' as const }], step: 1 };
     expect(parseGeneralImageModelRequest({ ...request, remainingTaskMs: 412_000, cycleEstimateMs: 240_000 })).toMatchObject({ remainingTaskMs: 412_000, cycleEstimateMs: 240_000 });

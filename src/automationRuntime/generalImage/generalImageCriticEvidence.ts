@@ -158,12 +158,12 @@ export function pairGeneralImageCriticInspection(proposal: Extract<GeneralImageP
 }
 /** Capacity includes this call and reserves a final verdict plus any still-available malformed correction. */
 export function generalImageCriticInspectionCapacity(input: Readonly<{
-  inspections: number; modelCalls: number; inspectionLimit?: GeneralImageOrdinaryInspectionLimit; ceiling: number; correctionAvailable: boolean;
+  inspections: number; modelCalls: number; maxModelCalls?: number; inspectionLimit?: GeneralImageOrdinaryInspectionLimit; ceiling: number; correctionAvailable: boolean;
   assignmentReserved: number; assignmentAllowance: number; taskReserved: number; taskAllowance: number; evidenceCapacity?: number;
 }>): number {
   if (!Number.isSafeInteger(input.ceiling) || input.ceiling <= 0) return 0;
   const paid = Math.floor(Math.max(0, Math.min(input.assignmentAllowance - input.assignmentReserved, input.taskAllowance - input.taskReserved)) / input.ceiling);
-  const calls = Math.min(GENERAL_IMAGE_LIMITS.maxModelCalls - input.modelCalls, paid);
+  const calls = Math.min((input.maxModelCalls ?? GENERAL_IMAGE_LIMITS.maxModelCalls) - input.modelCalls, paid);
   const correction = input.correctionAvailable && calls >= 2 ? 1 : 0;
   return Math.max(0, Math.min(GENERAL_IMAGE_LIMITS.maxInspections, generalImageTaskInspectionLimit(input) - input.inspections, calls - 1 - correction, input.evidenceCapacity ?? GENERAL_IMAGE_LIMITS.maxInspections));
 }

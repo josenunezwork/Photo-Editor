@@ -31,6 +31,11 @@ import type { GeneralImageRegionCapability, GeneralImageRegionOperation, General
 /** Inert task data crosses compute and model boundaries; only the canvas host publishes pixels. */
 export const GENERAL_IMAGE_PROTOCOL = 'general-image-v13' as const;
 export const GENERAL_IMAGE_LIMITS = Object.freeze({ maxPixels: 4_194_304, maxAssets: 8, maxTotalPixels: 8_388_608, maxProgramCharacters: 32_768, maxGoalCharacters: 4000, maxTurns: 16, maxExperiments: 16, maxModelCalls: 24, maxCandidates: 6, maxInspections: 4, maxInspectionViews: 2, maxPlannerInspectionViews: 4, maxModelRepairsPerTurn: 1, experimentTimeoutMs: 30_000, taskTimeoutMs: 1_200_000, maxHistory: 32, maxRequirements: 6, maxMethodRequirements: 2, maxLedgerRequirements: 8, maxRequirementCharacters: 300, maxAssignmentTasks: 8 });
+/** Bounds for an explicit per-task model-call cap (experiments); a task without one uses GENERAL_IMAGE_LIMITS.maxModelCalls. */
+export const GENERAL_IMAGE_MODEL_CALL_CAP_BOUNDS = Object.freeze({ min: 8, max: 48 });
+export const isGeneralImageModelCallCap = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= GENERAL_IMAGE_MODEL_CALL_CAP_BOUNDS.min && value <= GENERAL_IMAGE_MODEL_CALL_CAP_BOUNDS.max;
+/** The effective per-task model-call cap: the explicit cap when present, otherwise the product default. */
+export const generalImageModelCallCap = (value: number | undefined): number => value ?? GENERAL_IMAGE_LIMITS.maxModelCalls;
 export type GeneralImageAssetRole = 'source' | 'reference' | 'mask';
 export interface GeneralImagePixels { readonly width: number; readonly height: number; readonly rgbaBase64: string }
 export interface GeneralImageAsset extends GeneralImagePixels { readonly id: string; readonly name: string; readonly role: GeneralImageAssetRole }
@@ -209,6 +214,8 @@ export interface GeneralImageModelRequest {
   readonly routingPolicyId: string;
   readonly routing: Readonly<{ route: GeneralImageModelRoute; reason: GeneralImageRoutingReason }>;
   readonly maxModelCostMicros: number;
+  /** Explicit per-task model-call cap (8..48); absent means GENERAL_IMAGE_LIMITS.maxModelCalls. Local broker field; provider payloads omit it. */
+  readonly maxModelCalls?: number;
   readonly planAllowed: boolean;
   readonly planRequired?: boolean;
   readonly goal: string;

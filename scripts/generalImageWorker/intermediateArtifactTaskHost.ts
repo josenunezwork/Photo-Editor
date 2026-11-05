@@ -4,7 +4,7 @@ import { createCompositeFinalIssuer, discardCompositeFinalAdoption, type Composi
 import { IntermediateResourceBudget, type IntermediateResourceReservation, type IntermediateRetainedFinalReservation } from './intermediateResourceBudget';
 /** Ordinary task-owned admission, accounting and cancellation; wire records never issue private authority. */
 import { createHash, randomBytes } from 'node:crypto';
-import { GENERAL_IMAGE_LIMITS, type GeneralImageAsset, type GeneralImageImageServiceDescriptor, type GeneralImageModelRequest, type GeneralImageModelReceipt, type GeneralImageModelRoutingPolicy, type GeneralImagePixels } from '@/lib/automation/generalImage/types';
+import { GENERAL_IMAGE_LIMITS, generalImageModelCallCap, type GeneralImageAsset, type GeneralImageImageServiceDescriptor, type GeneralImageModelRequest, type GeneralImageModelReceipt, type GeneralImageModelRoutingPolicy, type GeneralImagePixels } from '@/lib/automation/generalImage/types';
 import { decodeGeneralImagePixels, createGeneralImagePreview } from '@/lib/automation/generalImage/pixels';
 import { parseGeneralImageModelReceipt } from '@/lib/automation/generalImage/modelRouting';
 import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
@@ -21,6 +21,8 @@ import type { GeneralImageServiceScheduler } from './serviceScheduler';
 
 export interface IntermediateTaskBudget {
   readonly maxCost: number; readonly maxModelCost: number;
+  /** Explicit per-task model-call cap; absent means GENERAL_IMAGE_LIMITS.maxModelCalls. */
+  readonly maxModelCalls?: number;
   cost: number; imageCalls: number; calls: number; modelCost: number; experiments: number;
   heldModelMicros: number; heldModelCalls: number;
 }
@@ -96,7 +98,7 @@ export class IntermediateArtifactTaskHost {
       this.#registry = new IntermediateArtifactRegistry(admission);
     } finally { sourceBytes?.fill(0); auxiliary.fill(0); final.fill(0); }
     const ceiling = options.policy['expert-critic'].maxCostMicrosPerCall, budget = options.budget;
-    if (budget.calls + budget.heldModelCalls + 2 > GENERAL_IMAGE_LIMITS.maxModelCalls || budget.modelCost + budget.heldModelMicros + 2 * ceiling > budget.maxModelCost
+    if (budget.calls + budget.heldModelCalls + 2 > generalImageModelCallCap(budget.maxModelCalls) || budget.modelCost + budget.heldModelMicros + 2 * ceiling > budget.maxModelCost
       || budget.imageCalls >= GENERAL_IMAGE_LIMITS.maxExperiments || budget.cost + options.imageService.maxCostMicrosPerCall > budget.maxCost) { this.#registry.retire(); throw unavailable(); }
     budget.heldModelCalls += 1; budget.heldModelMicros += ceiling;
     try { this.#executor = new IntermediateArtifactExecution({ registry: this.#registry, runner: options.runner, scheduler: options.scheduler,
@@ -151,7 +153,7 @@ export class IntermediateArtifactTaskHost {
       if (b.imageCalls >= GENERAL_IMAGE_LIMITS.maxExperiments || b.cost + amount > b.maxCost) throw unavailable();
       b.imageCalls++; b.cost += amount;
     } else if (kind === 'use-review') {
-      if (b.calls + b.heldModelCalls >= GENERAL_IMAGE_LIMITS.maxModelCalls || b.modelCost + b.heldModelMicros + amount > b.maxModelCost) throw unavailable();
+      if (b.calls + b.heldModelCalls >= generalImageModelCallCap(b.maxModelCalls) || b.modelCost + b.heldModelMicros + amount > b.maxModelCost) throw unavailable();
       b.heldModelCalls++; b.heldModelMicros += amount;
     } else { if (amount !== 0 || b.experiments >= GENERAL_IMAGE_LIMITS.maxExperiments) throw unavailable(); b.experiments++; }
     const allocation: Allocation = { kind, amount, ceilingMicros: amount, state: 'held',
