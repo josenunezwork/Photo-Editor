@@ -30,7 +30,11 @@ export const IMAGE_EDIT_BEST_OF_STRAGGLER_REASON = 'best-of-straggler-cutoff';
  */
 export const IMAGE_EDIT_BEST_OF_STRAGGLER_MODES = Object.freeze(['abort', 'detach'] as const);
 export type ImageEditBestOfStragglerMode = typeof IMAGE_EDIT_BEST_OF_STRAGGLER_MODES[number];
-/** Once two arms are valid the rest get until dispatch + min(factor × slowest valid, slowest valid + maxExtraMs). */
+/**
+ * Once two arms are valid the rest get until dispatch + min(factor × slowest valid, slowest valid + maxExtraMs). A mixed
+ * bundle arms that deadline only after every model in its effective mix has returned at least once (valid or not), so a
+ * fast model's arms cannot cut off a slower model's arm that has not had a chance to arrive.
+ */
 export const IMAGE_EDIT_BEST_OF_STRAGGLER_GRACE = Object.freeze({ factor: 1.5, maxExtraMs: 30_000 });
 
 export const IMAGE_EDIT_BEST_OF_ARM_EMPHASES: readonly string[] = Object.freeze([
@@ -376,6 +380,11 @@ export interface ImageEditBestOfReport {
   readonly collateral?: readonly Readonly<{ arm: number; score: number; pass: boolean }>[];
   /** Set when every valid arm failed the collateral screen: the least-collateral arm was kept anyway. */
   readonly collateralFallbackArm?: number;
+  /**
+   * Set when the collateral screen could not tell arms apart: the request named no target rectangles, or no support pixel
+   * lies outside the targets' reach, so every score is 0 by construction.
+   */
+  readonly collateralVacuous?: true;
 }
 
 export interface ImageEditBestOfOptions {
@@ -421,6 +430,35 @@ function severity(error: unknown): number {
   return error.dispatch === 'notSent' ? 0 : 1;
 }
 
+export interface ImageEditBestOfSlateEntry { readonly arm: number; readonly score: number; readonly model: string; readonly pixels: GeneralImagePixels }
+/**
+ * Which collateral survivors a mixed bundle presents (at most IMAGE_EDIT_BEST_OF_RANK_CAP arm indices, in presentation-input
+ * order). Every model with a survivor gets a seat (its least-collateral arm; the models with the best such arms first when
+ * there are more models than seats); the remaining seats go by collateral score, then round-robin across models, then arm
+ * order. Within a model, arms of equal score are taken in a rotated order whose offset is seeded from the survivors'
+ * rendering digests, so ties (common: a request without target rectangles scores every arm 0) never structurally exclude
+ * the later arms of a group. The slate is returned sorted by score, then round-robin position, then arm.
+ */
+export function imageEditBestOfRankSlate(survivors: readonly ImageEditBestOfSlateEntry[], cap: number = IMAGE_EDIT_BEST_OF_RANK_CAP): number[] {
+  const digest = createHash('sha256');
+  for (const entry of [...survivors].sort((a, b) => a.arm - b.arm)) digest.update(createHash('sha256').update(entry.pixels.rgbaBase64).digest());
+  let seed = digest.digest().readBigUInt64BE(0);
+  const models = [...new Set([...survivors].sort((a, b) => a.arm - b.arm).map(entry => entry.model))];
+  const ranked = new Map<number, { arm: number; score: number; model: number; turn: number }>();
+  models.forEach((model, modelIndex) => {
+    const group = survivors.filter(entry => entry.model === model).sort((a, b) => a.arm - b.arm);
+    const offset = Number(seed % BigInt(group.length)); seed /= BigInt(group.length);
+    const rotation = new Map(group.map((entry, position) => [entry.arm, (position - offset + group.length) % group.length]));
+    [...group].sort((a, b) => a.score - b.score || rotation.get(a.arm)! - rotation.get(b.arm)!)
+      .forEach((entry, turn) => ranked.set(entry.arm, { arm: entry.arm, score: entry.score, model: modelIndex, turn }));
+  });
+  const order = (a: { score: number; turn: number; model: number; arm: number }, b: typeof a) => a.score - b.score || a.turn - b.turn || a.model - b.model || a.arm - b.arm;
+  const all = [...ranked.values()].sort(order);
+  const seats = all.filter(entry => entry.turn === 0).slice(0, cap);
+  for (const entry of all) if (seats.length < cap && !seats.includes(entry)) seats.push(entry);
+  return seats.sort(order).map(entry => entry.arm);
+}
+
 type ArmOutcome = { readonly status: 'fulfilled'; readonly value: GeneralImageServiceResult } | { readonly status: 'rejected'; readonly reason: unknown };
 /** `result` is set only for a measured rendering; `returned` is whatever the arm resolved with. */
 interface ArmAssessment { readonly report: ImageEditBestOfArmReport; readonly result: GeneralImageServiceResult | null; readonly returned: GeneralImageServiceResult | null; readonly reason: unknown }
@@ -451,6 +489,7 @@ export async function runImageEditBestOf(options: ImageEditBestOfOptions): Promi
   const mask: GeneralImageAsset | null = request.mask;
   const targets = imageEditBestOfTargets(request);
   const modelOf = (index: number) => mixed ? { model: plan[index]!.arm.model } : {};
+  const models = [...new Set(plan.map(entry => entry.arm.model))];
   const assess = (index: number, outcome: ArmOutcome, cutOff = false): ArmAssessment => {
     if (outcome.status === 'rejected') {
       const cost = failureCharge(outcome.reason, holds[index]!);
@@ -463,21 +502,24 @@ export async function runImageEditBestOf(options: ImageEditBestOfOptions): Promi
     if (!measurement) return { report: { arm: index, status: 'invalid', chargedMicros: cost, measurement: null, ...modelOf(index) }, result: null, returned: result, reason: null };
     return { report: { arm: index, status: imageEditArmStatus(measurement, targets.requested), chargedMicros: cost, measurement, ...modelOf(index) }, result, returned: result, reason: null };
   };
-  // Straggler cutoff: once two arms are valid, the rest race a deadline recomputed from the slowest valid return. At the
-  // deadline each is aborted with the straggler reason and reported failed ('abort'), or left running and reported detached
+  // Straggler cutoff: once two arms are valid (and, in a mixed bundle, every model has returned once), the rest race a
+  // deadline recomputed from the slowest valid return. At the deadline each is aborted with the straggler reason and reported failed ('abort'), or left running and reported detached
   // ('detach'); either way it is charged its hold here and any late result never reaches the ranking or the output.
   const assessed: (ArmAssessment | null)[] = armRequests.map(() => null);
   const controllers = armRequests.map(() => new AbortController());
-  const dispatchAt = Date.now(), validElapsed: number[] = [];
+  const dispatchAt = Date.now(), validElapsed: number[] = [], arrivedModels = new Set<string>();
   let cut = false, timer: ReturnType<typeof setTimeout> | undefined, release: () => void = () => undefined;
   const cutoff = new Promise<void>(resolve => { release = resolve; });
   const arrive = (index: number, outcome: ArmOutcome) => {
     if (cut) return;
     const assessment = assess(index, outcome);
     assessed[index] = assessment;
-    if (assessment.report.status !== 'valid') return;
-    validElapsed.push(Date.now() - dispatchAt);
-    if (validElapsed.length < 2) return;
+    const seen = arrivedModels.size;
+    arrivedModels.add(plan[index]!.arm.model);
+    // A non-valid arrival matters only when it is the last model to report; a uniform bundle is complete on its first arrival.
+    if (assessment.report.status === 'valid') validElapsed.push(Date.now() - dispatchAt);
+    else if (!(seen < models.length && arrivedModels.size === models.length)) return;
+    if (validElapsed.length < 2 || arrivedModels.size < models.length) return;
     const slowest = Math.max(...validElapsed);
     clearTimeout(timer);
     timer = setTimeout(release, Math.max(0, dispatchAt + Math.min(IMAGE_EDIT_BEST_OF_STRAGGLER_GRACE.factor * slowest, slowest + IMAGE_EDIT_BEST_OF_STRAGGLER_GRACE.maxExtraMs) - Date.now()));
@@ -520,8 +562,8 @@ export async function runImageEditBestOf(options: ImageEditBestOfOptions): Promi
   }
   const validCount = valid.length;
   // Mixed bundles: drop valid arms that fail the collateral screen, keep the least-collateral one if all fail, and present
-  // at most IMAGE_EDIT_BEST_OF_RANK_CAP, least collateral first (which is also the measurement fallback's pick).
-  let collateralInfo: Pick<ImageEditBestOfReport, 'collateral' | 'collateralFallbackArm'> = {};
+  // at most IMAGE_EDIT_BEST_OF_RANK_CAP (imageEditBestOfRankSlate), least collateral first (the measurement fallback's pick).
+  let collateralInfo: Pick<ImageEditBestOfReport, 'collateral' | 'collateralFallbackArm' | 'collateralVacuous'> = {};
   if (mixed && valid.length) {
     const scored = valid.map(entry => {
       const input: ImageEditBestOfCollateralInput = { source: request.source, mask, candidate: entry.result.pixels, targets: targets.rects, requestedTargets: targets.requested };
@@ -533,8 +575,11 @@ export async function runImageEditBestOf(options: ImageEditBestOfOptions): Promi
     const byCollateral = (a: { score: number; arm: number }, b: { score: number; arm: number }) => a.score - b.score || a.arm - b.arm;
     let survivors = scored.filter(entry => entry.pass).sort(byCollateral);
     if (!survivors.length) { survivors = [[...scored].sort(byCollateral)[0]!]; collateralInfo = { collateralFallbackArm: survivors[0]!.arm }; }
-    collateralInfo = { collateral: scored.map(entry => ({ arm: entry.arm, score: entry.score, pass: entry.pass })), ...collateralInfo };
-    valid.splice(0, valid.length, ...survivors.slice(0, IMAGE_EDIT_BEST_OF_RANK_CAP).map(entry => ({ arm: entry.arm, result: entry.result })));
+    // The outside area depends only on the frame, mask and targets, so scoring the source against itself measures it.
+    const vacuous = !targets.requested || imageEditArmCollateral({ source: request.source, mask, candidate: request.source, targets: targets.rects, requestedTargets: true })?.outsidePixels === 0;
+    collateralInfo = { collateral: scored.map(entry => ({ arm: entry.arm, score: entry.score, pass: entry.pass })), ...collateralInfo, ...(vacuous ? { collateralVacuous: true as const } : {}) };
+    const slate = imageEditBestOfRankSlate(survivors.map(entry => ({ arm: entry.arm, score: entry.score, model: plan[entry.arm]!.arm.model, pixels: entry.result.pixels })));
+    valid.splice(0, valid.length, ...slate.map(arm => survivors.find(entry => entry.arm === arm)!).map(entry => ({ arm: entry.arm, result: entry.result })));
   }
   let chosen: { arm: number; result: GeneralImageServiceResult } | null = valid[0] ?? null;
   let selection: ImageEditBestOfReport['selection'] = valid.length === 1 ? 'only-valid-arm' : valid.length === 0 ? 'none-acceptable' : 'measurement-fallback';
