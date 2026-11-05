@@ -71,7 +71,11 @@ describe('regional controller output through canonical Node review', () => {
     const result = await run(verdict);
     expect(result.sawPlannerOverlay).toBe(true);
     expect(result.request.workingReview).toBeDefined();
-    expect(result.request.previews.map(preview => preview.role)).toEqual(['source','candidate']);
+    // Full source/candidate views first; the host may front-load native crop pairs of the same two assets.
+    const previews = result.request.previews;
+    expect(previews.slice(0, 2).map(preview => [preview.role, preview.crop ?? null])).toEqual([['source', null], ['candidate', null]]);
+    expect(previews.slice(2).every((preview, i) => preview.crop && preview.role === (i % 2 === 0 ? 'source' : 'candidate') && preview.assetId === previews[i % 2].assetId)).toBe(true);
+    expect(previews.length % 2).toBe(0);
     expect(result.request.regions).toBeUndefined(); expect(result.request.regionCapabilities).toBeUndefined(); expect(result.request.browserRegionMeasurement).toBeUndefined();
     expect(result.issuedAccepted).toBe(verdict === 'accept'); expect(result.issuedRevise).toBe(verdict === 'revise');
     expect(result.emittedRepair).toBe(verdict === 'revise');
@@ -79,7 +83,8 @@ describe('regional controller output through canonical Node review', () => {
   });
   it('retains negotiated findings and exact context on the ordinary canonical candidate through the real Node seam', async () => {
     const result = await run('accept', true, true);
-    expect(result.request.qualityEvidence?.views.map(view => view.role)).toEqual(['source','candidate']);
+    expect(result.request.qualityEvidence?.views.slice(0, 2).map(view => view.role)).toEqual(['source','candidate']);
+    expect(result.request.qualityEvidence?.views.every(view => view.role === 'source' || view.role === 'candidate')).toBe(true);
     expect(result.snapshot.candidates[0]?.qualityEvidence?.findings[0]).toMatchObject({ origin: 'inherited', disposition: 'nonissue' });
     expect(result.snapshot.candidates[0]?.qualityReviewContext?.viewSetDigest).toBe(result.request.qualityEvidence?.viewSetDigest);
     expect(result.issuedAccepted).toBe(true);
