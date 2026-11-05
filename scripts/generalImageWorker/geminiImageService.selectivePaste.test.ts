@@ -229,9 +229,24 @@ describe("Gemini 'protect' paste (mask paste plus ramped interior restoration)",
       const options = windowed ? { focusWindow: 'auto' as const } : {};
       const mask = await run(options, m, rects, replyBytes), protect = await run({ ...options, pasteMode: 'protect' }, m, rects, replyBytes);
       expect(Buffer.from(protect.pixels).equals(Buffer.from(mask.pixels))).toBe(true);
-      expect(protect.result.measurements).toMatchObject({ protectInstances: 0, protectExempted: 0, protectPixelsRestored: 0 });
+      expect(protect.result.measurements.protectPixelsRestored).toBe(0);
+      for (const key of ['protectInstances', 'protectExempted']) expect(protect.result.measurements[key]).toBeUndefined();
     }
   }, 60000);
+  it('records the zero counts only when they say something, sparing the 32-key cap', async () => {
+    const replyBytes = tintReply();
+    // No regions and no prompt box: only the reserved restored-pixel count marks the mode.
+    const bare = await run({ pasteMode: 'protect' }, largeMask, undefined, replyBytes, 'Clean the edges.');
+    expect(bare.result.measurements.protectPixelsRestored).toBe(0);
+    for (const key of ['protectInstances', 'protectExempted', 'promptTargetBoxes']) expect(bare.result.measurements[key]).toBeUndefined();
+    // Regions loaded: the prompt-box count is kept (0) because the gate reads those regions.
+    const regioned = await run({ pasteMode: 'protect', taskRegions: regionsOf({ products: [] }) }, largeMask, undefined, replyBytes, 'Clean the edges.');
+    expect(regioned.result.measurements).toMatchObject({ promptTargetBoxes: 0, protectPixelsRestored: 0 });
+    expect(regioned.result.measurements.protectInstances).toBeUndefined();
+    // 'selective' keeps its zero prompt-box count unchanged.
+    const selective = await run({ pasteMode: 'selective' }, largeMask, undefined, replyBytes, 'Clean the edges.');
+    expect(selective.result.measurements.promptTargetBoxes).toBe(0);
+  }, 30000);
   it('restores a re-graded product interior while the rim keeps the model pixels', async () => {
     const replyBytes = tintReply();
     const mask = await run({}, largeMask, undefined, replyBytes, 'Clean the edges.'), protect = await run({ pasteMode: 'protect', taskRegions: regionsOf() }, largeMask, undefined, replyBytes, 'Clean the edges.');
@@ -259,7 +274,8 @@ describe("Gemini 'protect' paste (mask paste plus ramped interior restoration)",
     const mask = await run({}, largeMask, undefined, replyBytes, 'Clean the edges.');
     const recolor = await run({ pasteMode: 'protect', taskRegions: regionsOf({ recolor: true, people: [productMask], props: [productMask] }) }, largeMask, undefined, replyBytes, 'Clean the edges.');
     expect(Buffer.from(recolor.pixels).equals(Buffer.from(mask.pixels))).toBe(true);
-    expect(recolor.result.measurements).toMatchObject({ protectInstances: 0, protectPixelsRestored: 0 });
+    expect(recolor.result.measurements).toMatchObject({ protectPixelsRestored: 0 });
+    expect(recolor.result.measurements.protectInstances).toBeUndefined();
   }, 30000);
   it('restores a person at 10 px erosion', async () => {
     const replyBytes = tintReply();
@@ -278,14 +294,14 @@ describe("Gemini 'protect' paste (mask paste plus ramped interior restoration)",
     expect(skipped.result.measurements.collateralGateSkipped).toBe(1);
     expect(Object.keys(skipped.result.measurements).some(key => key.startsWith('collateral_'))).toBe(false);
   }, 30000);
-  it('keeps the reserved protect and smear keys in a 40-key measurement set', () => {
+  it('keeps the reserved protect and smear-lens keys in a 40-key measurement set', () => {
     const full: Record<string, number> = {};
-    for (let index = 0; index < 37; index++) full[`m${index}`] = index;
-    full.protectInstances = 1; full.protectPixelsRestored = 1234; full.collateral_s_smear = 0.5;
+    for (let index = 0; index < 36; index++) full[`m${index}`] = index;
+    full.protectInstances = 1; full.protectPixelsRestored = 1234; full.collateral_s_smear = 0.5; full.collateral_g_edge_shift = 2.25;
     expect(Object.keys(full)).toHaveLength(40);
     const capped = capGeminiMeasurements(full);
     expect(Object.keys(capped).length).toBeLessThanOrEqual(32);
-    expect(capped).toMatchObject({ protectPixelsRestored: 1234, collateral_s_smear: 0.5 });
+    expect(capped).toMatchObject({ protectPixelsRestored: 1234, collateral_s_smear: 0.5, collateral_g_edge_shift: 2.25 });
     expect(Object.keys(capped)).toEqual(Object.keys(full).filter(key => key in capped));
   });
 });

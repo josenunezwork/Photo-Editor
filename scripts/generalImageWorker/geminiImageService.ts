@@ -159,10 +159,10 @@ const MAX_MEASUREMENTS = 32;
 /**
  * Measurements a capped record always keeps when present: the oracle-region provenance and the gate's verdict and strong
  * tier. Base, frame-mapping, drift, detail and selective keys alone reach about 30 on real calls, so an end slice dropped
- * every collateral_* metric. The 'protect' paste's restored-pixel count and the smear detector's collateral_s_smear are
- * reserved too, so a new key is never silently cut.
+ * every collateral_* metric. The 'protect' paste's restored-pixel count and the smear lens's collateral_s_smear and
+ * collateral_g_edge_shift are reserved too, so a new key is never silently cut.
  */
-const RESERVED_MEASUREMENTS: readonly string[] = Object.freeze(['taskRegionsOracle', 'taskRegionsMismatch', 'collateralFlagged', 'collateralGateSkipped', 'collateralAllowedRegionsOnly', 'collateral_d_meanshift_max', 'collateral_a_task_comparea', 'collateral_c_halo_dL_max', 'protectPixelsRestored', 'collateral_s_smear']);
+const RESERVED_MEASUREMENTS: readonly string[] = Object.freeze(['taskRegionsOracle', 'taskRegionsMismatch', 'collateralFlagged', 'collateralGateSkipped', 'collateralAllowedRegionsOnly', 'collateral_d_meanshift_max', 'collateral_a_task_comparea', 'collateral_c_halo_dL_max', 'protectPixelsRestored', 'collateral_s_smear', 'collateral_g_edge_shift']);
 
 /** At most `max` measurements in their original order: the reserved keys present, then the others first come first kept. */
 export function capGeminiMeasurements(measurements: Readonly<Record<string, number>>, max = MAX_MEASUREMENTS): Record<string, number> {
@@ -326,7 +326,9 @@ export function composeGeminiCarrierResult(input: GeminiCarrierComposition): { p
   let targetRects = input.targetRects;
   if (!targetRects?.length && fullFrame && (pasteMode === 'selective' || pasteMode === 'protect' || gateMode === 'report') && typeof input.prompt === 'string') {
     const parsed = parsePromptTargetBoxes(input.prompt, width, height);
-    regionMeasurement.promptTargetBoxes = parsed.length;
+    // 'protect' records the count only when it says something (boxes found, or regions to gate against): the key is not
+    // reserved and would otherwise crowd collateral_* metrics out of the 32-key cap.
+    if (pasteMode !== 'protect' || parsed.length || regions) regionMeasurement.promptTargetBoxes = parsed.length;
     if (parsed.length) targetRects = parsed;
   }
   // 'protect' on a recolor task protects nothing: the products are the edit, and people and props stay with the mask paste.
@@ -354,6 +356,8 @@ export function composeGeminiCarrierResult(input: GeminiCarrierComposition): { p
   // 'protect': the finished 'mask' output, with the untargeted eroded interiors ramped back to the source on the native frame.
   let protectedResult: ProtectRestoreResult | null = null;
   if (fullFrame && pasteMode === 'protect') { protectedResult = restoreProtectedInteriors({ pixels: output, source, width, height, mask, targetRects, protect, rampPx: input.protectRampPx }); output.fill(0); output = protectedResult.pixels; }
+  // protectPixelsRestored (reserved) always marks the mode; the instance counts are recorded only when there were instances.
+  const protectMeasurement: Record<string, number> = !protectedResult ? {} : protectedResult.measurements.protectInstances > 0 ? { ...protectedResult.measurements } : { protectPixelsRestored: protectedResult.measurements.protectPixelsRestored };
   // The gate never uses the paste mask as its allowed region: the paste already restored everything outside it, so change
   // outside it is zero by construction. Allowed = the cited (or prompt) boxes padded, joined with the task regions' edge
   // band when they are present; with neither there is nothing to compare against and the gate is skipped.
@@ -376,7 +380,7 @@ export function composeGeminiCarrierResult(input: GeminiCarrierComposition): { p
     }
   }
   const facts = [guarded.fact, gate ? collateralGateFact(gate) : ''].filter(Boolean).join(' ');
-  return { pixels: output, measurements: { ...drift.measurements, ...restored.measurements, ...guarded.measurements, ...(selective ? selective.measurements : {}), ...(protectedResult ? protectedResult.measurements : {}), ...regionMeasurement, ...gateMeasurement }, facts, selective, protectRestore: protectedResult, gate };
+  return { pixels: output, measurements: { ...drift.measurements, ...restored.measurements, ...guarded.measurements, ...(selective ? selective.measurements : {}), ...protectMeasurement, ...regionMeasurement, ...gateMeasurement }, facts, selective, protectRestore: protectedResult, gate };
 }
 
 export { GEMINI_PASTE_MODES };
