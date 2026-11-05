@@ -12,6 +12,7 @@ import {
   type GeneralImageWorkerPort,
 } from '@/lib/automation/generalImage/types';
 import { generalImageServiceAvailabilityFeedback } from './generalImageServiceAvailability';
+import { GENERAL_IMAGE_BUDGET_DELIVERY_COPY } from './generalImageDeadlineReserve';
 import { createGeneralImageTaskController } from './generalImageTaskController';
 
 function pixels(bytes: readonly number[], width = 1, height = 1): GeneralImagePixels {
@@ -368,12 +369,13 @@ describe('general image requirement continuation boundaries', () => {
     const after = controller.getSnapshot();
     const plannerRequests = vi.mocked(worker.propose).mock.calls.map(([request]) => request).filter(request => request.role === 'planner');
     expect(worker.imageEdit).toHaveBeenCalledTimes(4);
-    expect(worker.experiment).toHaveBeenCalledTimes(GENERAL_IMAGE_LIMITS.maxExperiments);
-    expect(after).toMatchObject({ phase: 'partial', experiments: GENERAL_IMAGE_LIMITS.maxExperiments, imageCostMicros: 4, canProceed: false, deadlineAt: before.deadlineAt });
-    expect(after.modelCalls).toBe(GENERAL_IMAGE_LIMITS.maxModelCalls);
+    // With fewer model calls left than another cycle needs, the accepted incumbent is delivered before the last local experiment.
+    expect(worker.experiment).toHaveBeenCalledTimes(GENERAL_IMAGE_LIMITS.maxExperiments - 1);
+    expect(after).toMatchObject({ phase: 'ready', terminalReason: 'accepted', summary: GENERAL_IMAGE_BUDGET_DELIVERY_COPY.accepted, experiments: GENERAL_IMAGE_LIMITS.maxExperiments - 1, imageCostMicros: 4, canProceed: true, deadlineAt: before.deadlineAt });
+    expect(after.modelCalls).toBe(GENERAL_IMAGE_LIMITS.maxModelCalls - 2);
     expect(after.attempts).toHaveLength(GENERAL_IMAGE_VIEW_LIMITS.maxAttempts);
-    expect(after.attempts.map(attempt => attempt.sequence)).toEqual(Array.from({ length: GENERAL_IMAGE_VIEW_LIMITS.maxAttempts }, (_, index) => index + 5));
-    expect(plannerRequests.at(-1)).toMatchObject({ imageServicesAllowed: false, remainingExperiments: 0 });
+    expect(after.attempts.map(attempt => attempt.sequence)).toEqual(Array.from({ length: GENERAL_IMAGE_VIEW_LIMITS.maxAttempts }, (_, index) => index + 4));
+    expect(plannerRequests.at(-1)).toMatchObject({ imageServicesAllowed: false, remainingExperiments: 2 });
     expect(plannerRequests.filter(request => request.imageServicesAllowed).length).toBeGreaterThanOrEqual(4);
     expect(plannerRequests.at(-1)?.maxImageCostMicros).toBe(4);
     expect(plannerRequests.at(-1)?.feedback).toContain(generalImageServiceAvailabilityFeedback('allowance-exhausted'));
