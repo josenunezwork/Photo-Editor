@@ -207,4 +207,27 @@ describe('general image protocol', () => {
     expect(parseGeneralImageProposal({ kind: 'region', operation: inverse, explanation: 'Use the background around the protected subject.' })).toMatchObject({ kind: 'region', operation: inverse });
     expect(parseGeneralImageProposal({ kind: 'compose', explanation: 'Keep the hiker in front of the title.', plan: { kind: 'text-behind-subject', regionId: 'subject', text: 'ALPINE', color: '#ffffff', fontSize: 80, x: 0, y: 0, name: 'Headline' } })).toMatchObject({ kind: 'compose' });
   });
+  it('admits target rects only as one to four whole-pixel boxes inside the source', () => {
+    const wide = { ...encodeGeneralImagePixels(8, 4, new Uint8Array(8 * 4 * 4).fill(255))!, id: 'source', role: 'source', name: 'Photo' };
+    const request = { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task', intentEpoch: 0, prompt: 'Edit', source: wide, mask: null, maxCostMicros: 1500000 };
+    const box = { x: 1, y: 0, width: 7, height: 4 };
+    expect(parseGeneralImageServiceRequest(request)).not.toHaveProperty('targetRects');
+    expect(parseGeneralImageServiceRequest({ ...request, targetRects: [box] })?.targetRects).toEqual([box]);
+    expect(parseGeneralImageServiceRequest({ ...request, targetRects: [box, box, box, box] })?.targetRects).toHaveLength(4);
+    for (const targetRects of [[], [box, box, box, box, box], [{ ...box, x: 2 }], [{ ...box, height: 5 }], [{ ...box, width: 0 }], [{ ...box, x: -1 }], [{ ...box, x: 0.5 }], [{ ...box, extra: 1 }], [{ x: 0, y: 0, width: 1 }], box, null, ['1,0,7,4']]) {
+      expect(parseGeneralImageServiceRequest({ ...request, targetRects })).toBeNull();
+    }
+  });
+  it('admits prior open findings only on a critic request, at most twelve, with normalized boxes', () => {
+    const planner = { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-1', intentEpoch: 0, role: 'planner' as const, routingPolicyId: 'a'.repeat(64), routing: { route: 'routine' as const, reason: 'routine' as const }, maxModelCostMicros: 5_000_000, planAllowed: true, goal: 'Repair', assets: [{ id: 'source', name: 'Photo', role: 'source' as const, width: 1, height: 1 }], journal: [], previews: [], feedback: '', previousProgram: null, shareEvidence: false, remainingExperiments: 8, remainingInspections: 4, observations: [], userDirections: [], imageServicesAllowed: false, maxImageCostMicros: 0, requirements: [{ id: 'req-1', text: 'Repair', status: 'open' as const }], step: 1 };
+    const critic = { ...planner, role: 'critic' as const, routing: { route: 'critic' as const, reason: 'critic' as const }, planAllowed: false, requirements: [{ id: 'req-1', text: 'Repair' }] };
+    const finding = { bbox: { x: 0.5, y: 0.25, width: 0.5, height: 0.75 }, severity: 'minor', category: 'matte-edge' };
+    expect(parseGeneralImageModelRequest({ ...critic, priorOpenFindings: [finding] })?.priorOpenFindings).toEqual([finding]);
+    expect(parseGeneralImageModelRequest({ ...critic, priorOpenFindings: Array(12).fill(finding) })?.priorOpenFindings).toHaveLength(12);
+    expect(parseGeneralImageModelRequest(critic)).not.toHaveProperty('priorOpenFindings');
+    expect(parseGeneralImageModelRequest({ ...planner, priorOpenFindings: [finding] })).toBeNull();
+    for (const priorOpenFindings of [Array(13).fill(finding), [{ ...finding, severity: 'none' }], [{ ...finding, category: 'halo' }], [{ ...finding, bbox: { ...finding.bbox, x: 0.6 } }], [{ ...finding, bbox: { ...finding.bbox, width: 0 } }], [{ ...finding, bbox: { ...finding.bbox, y: -0.1 } }], [{ ...finding, bbox: { ...finding.bbox, x: Number.NaN } }], [{ ...finding, origin: 'introduced' }], [{ bbox: finding.bbox, severity: 'minor' }], finding, null]) {
+      expect(parseGeneralImageModelRequest({ ...critic, priorOpenFindings })).toBeNull();
+    }
+  });
 });

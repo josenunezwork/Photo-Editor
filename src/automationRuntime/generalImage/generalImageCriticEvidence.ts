@@ -10,21 +10,45 @@ const FINDING_RANK = { critical: 3, major: 2, minor: 1, none: 0 } as const;
 const MIN_FINDING_CROP = 128; const MAX_FINDING_CROP = 512;
 /** Native crops are exact pixels, so a rect inside an already captured rect of the same asset adds nothing. */
 export const generalImageRectContains = (outer: GeneralImageInspectionRect, inner: GeneralImageInspectionRect): boolean => inner.x >= outer.x && inner.y >= outer.y && inner.x + inner.width <= outer.x + outer.width && inner.y + inner.height <= outer.y + outer.height;
-/** Open prior findings (most severe first) become padded native crop rects; rects inside an earlier one collapse into it. */
+/** Host-attached native crop rects for a fresh review, and for a continuation review, which also carries parent views. */
+export const GENERAL_IMAGE_FRESH_AUTO_EVIDENCE_RECTS = 4;
+export const GENERAL_IMAGE_CONTINUATION_AUTO_EVIDENCE_RECTS = 2;
+const union = (left: GeneralImageInspectionRect, right: GeneralImageInspectionRect): GeneralImageInspectionRect => {
+  const x = Math.min(left.x, right.x), y = Math.min(left.y, right.y);
+  return { x, y, width: Math.max(left.x + left.width, right.x + right.width) - x, height: Math.max(left.y + left.height, right.y + right.height) - y };
+};
+/** A native crop centred on a source-pixel box: three times its size and 128–512 px per side, kept inside the image, so a box up to 512 px fits whole. */
+function paddedCropRect(box: GeneralImageInspectionRect, width: number, height: number): GeneralImageInspectionRect {
+  const cropWidth = Math.min(width, MAX_FINDING_CROP, Math.max(MIN_FINDING_CROP, Math.ceil(box.width * 3))), cropHeight = Math.min(height, MAX_FINDING_CROP, Math.max(MIN_FINDING_CROP, Math.ceil(box.height * 3)));
+  const x = Math.max(0, Math.min(width - cropWidth, Math.round(box.x + box.width / 2 - cropWidth / 2))), y = Math.max(0, Math.min(height - cropHeight, Math.round(box.y + box.height / 2 - cropHeight / 2)));
+  return { x, y, width: cropWidth, height: cropHeight };
+}
+/** A normalized finding box as whole source pixels covering it. */
+function findingPixelBox(bbox: GeneralImageQualityEvidence['findings'][number]['bbox'], width: number, height: number): GeneralImageInspectionRect {
+  const left = Math.max(0, Math.min(width - 1, Math.floor(bbox.x * width))), top = Math.max(0, Math.min(height - 1, Math.floor(bbox.y * height)));
+  return { x: left, y: top, width: Math.max(1, Math.min(width, Math.ceil((bbox.x + bbox.width) * width)) - left), height: Math.max(1, Math.min(height, Math.ceil((bbox.y + bbox.height) * height)) - top) };
+}
+/**
+ * Native crop rects for source-pixel boxes, in order: a box inside an earlier rect adds nothing, a box whose union with an earlier rect
+ * stays within 512 px per side widens that rect, and otherwise it takes a new padded rect while slots remain.
+ */
+export function generalImageCoveringRects(boxes: readonly GeneralImageInspectionRect[], width: number, height: number, max: number): readonly GeneralImageInspectionRect[] {
+  if (max <= 0 || width < 1 || height < 1) return [];
+  const rects: GeneralImageInspectionRect[] = [];
+  for (const box of boxes) {
+    if (rects.some(previous => generalImageRectContains(previous, box))) continue;
+    const merge = rects.findIndex(previous => { const joined = union(previous, box); return joined.width <= MAX_FINDING_CROP && joined.height <= MAX_FINDING_CROP; });
+    if (merge >= 0) rects[merge] = union(rects[merge]!, box);
+    else if (rects.length < max) rects.push(paddedCropRect(box, width, height));
+  }
+  return rects;
+}
+/** Open prior findings, most severe first, become native crop rects that each contain a finding box whenever slots and the 512 px side allow. */
 export function generalImagePriorFindingRects(evidence: GeneralImageQualityEvidence | undefined, width: number, height: number, max: number): readonly GeneralImageInspectionRect[] {
   if (!evidence || max <= 0 || width < 1 || height < 1) return [];
   const open = evidence.findings.map((finding, index) => ({ finding, index })).filter(({ finding }) => finding.disposition !== 'nonissue' && finding.severity !== 'none')
     .sort((left, right) => FINDING_RANK[right.finding.severity] - FINDING_RANK[left.finding.severity] || left.index - right.index);
-  const rects: GeneralImageInspectionRect[] = [];
-  for (const { finding: { bbox } } of open) {
-    const left = bbox.x * width, top = bbox.y * height, boxWidth = bbox.width * width, boxHeight = bbox.height * height;
-    const cropWidth = Math.min(width, MAX_FINDING_CROP, Math.max(MIN_FINDING_CROP, Math.ceil(boxWidth * 3))), cropHeight = Math.min(height, MAX_FINDING_CROP, Math.max(MIN_FINDING_CROP, Math.ceil(boxHeight * 3)));
-    const x = Math.max(0, Math.min(width - cropWidth, Math.round(left + boxWidth / 2 - cropWidth / 2))), y = Math.max(0, Math.min(height - cropHeight, Math.round(top + boxHeight / 2 - cropHeight / 2)));
-    const rect = { x, y, width: cropWidth, height: cropHeight };
-    if (!rects.some(previous => generalImageRectContains(previous, rect))) rects.push(rect);
-    if (rects.length >= max) break;
-  }
-  return rects;
+  return generalImageCoveringRects(open.map(({ finding }) => findingPixelBox(finding.bbox, width, height)), width, height, max);
 }
 /** Prior-finding rects take the automatic slots before generic diagnostic rects, then measured change clusters, each skipped when already contained. */
 export function generalImageAutoEvidenceRects(prior: readonly GeneralImageInspectionRect[], generic: readonly GeneralImageInspectionRect[], max: number, changes: readonly GeneralImageInspectionRect[] = []): readonly GeneralImageInspectionRect[] {

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { GENERAL_IMAGE_LIMITS, type GeneralImageAsset, type GeneralImagePreview, type GeneralImageProposal } from '@/lib/automation/generalImage/types';
 import { GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, type GeneralImageQualityEvidence, type GeneralImageQualityFinding } from '@/lib/automation/generalImage/qualityEvidenceTypes';
-import { GENERAL_IMAGE_CRITIC_REVIEW_INSPECTIONS, GeneralImageCriticEvidence, generalImageAutoEvidenceRects, generalImageCriticInspectionCapacity, generalImageCriticEvidenceCapacity, generalImagePriorFindingRects, generalImageRectContains, pairGeneralImageCriticInspection } from './generalImageCriticEvidence';
+import { GENERAL_IMAGE_CRITIC_REVIEW_INSPECTIONS, GeneralImageCriticEvidence, generalImageAutoEvidenceRects, generalImageCriticInspectionCapacity, generalImageCriticEvidenceCapacity, generalImagePriorFindingRects, generalImageRectContains, generalImageCoveringRects, GENERAL_IMAGE_FRESH_AUTO_EVIDENCE_RECTS, GENERAL_IMAGE_CONTINUATION_AUTO_EVIDENCE_RECTS, pairGeneralImageCriticInspection } from './generalImageCriticEvidence';
 const source: GeneralImageAsset = { id: 'source', name: 'Original', role: 'source', width: 10, height: 10, rgbaBase64: '' };
 const pixels = { width: 10, height: 10, rgbaBase64: '' };
 const binding = { taskId: 'task', intentEpoch: 0, source, candidateId: 'candidate-1', pixels };
@@ -80,6 +80,23 @@ describe('prior critique findings and bounded close-ups', () => {
     const rects = generalImagePriorFindingRects(findings(finding({ x: 0.05, y: 0.05, width: 0.02, height: 0.02 }, 'minor'), finding({ x: 0.5, y: 0.5, width: 0.4, height: 0.4 }, 'none', 'nonissue'), finding({ x: 0.06, y: 0.06, width: 0.01, height: 0.01 }, 'critical'), finding({ x: 0.8, y: 0.8, width: 0.05, height: 0.05 }, 'major')), 1000, 1000, 2);
     expect(rects).toHaveLength(2); expect(generalImageRectContains(rects[0]!, { x: 60, y: 60, width: 10, height: 10 })).toBe(true); expect(generalImageRectContains(rects[1]!, { x: 800, y: 800, width: 50, height: 50 })).toBe(true);
     expect(generalImagePriorFindingRects(undefined, 1000, 1000, 2)).toEqual([]); expect(generalImagePriorFindingRects(findings(finding({ x: 0, y: 0, width: 0.1, height: 0.1 }, 'major')), 1000, 1000, 0)).toEqual([]);
+  });
+  it('merges nearby open findings into union rects of at most 512 px so every box sits inside one, most severe first', () => {
+    const boxes = [{ x: 0.1, y: 0.1, width: 0.02, height: 0.02 }, { x: 0.3, y: 0.12, width: 0.03, height: 0.05 }, { x: 0.8, y: 0.8, width: 0.05, height: 0.05 }, { x: 0.12, y: 0.35, width: 0.02, height: 0.02 }, { x: 0.82, y: 0.6, width: 0.04, height: 0.02 }, { x: 0.5, y: 0.5, width: 0.01, height: 0.01 }];
+    const rects = generalImagePriorFindingRects(findings(...boxes.map((box, index) => finding(box, index === 2 ? 'critical' : 'minor'))), 1000, 1000, 2);
+    expect(rects.length).toBeLessThanOrEqual(2);
+    for (const rect of rects) { expect(rect.width).toBeLessThanOrEqual(512); expect(rect.height).toBeLessThanOrEqual(512); expect(rect.x + rect.width).toBeLessThanOrEqual(1000); }
+    // The critical box takes the first slot; each later box joins a rect it fits beside or takes a free slot, else stays uncovered.
+    expect(generalImageRectContains(rects[0]!, { x: 800, y: 800, width: 50, height: 50 })).toBe(true);
+    for (const box of boxes.slice(0, 2).concat(boxes.slice(3, 5))) expect(rects.some(rect => generalImageRectContains(rect, { x: box.x * 1000, y: box.y * 1000, width: box.width * 1000, height: box.height * 1000 }))).toBe(true);
+    expect(GENERAL_IMAGE_FRESH_AUTO_EVIDENCE_RECTS).toBe(4); expect(GENERAL_IMAGE_CONTINUATION_AUTO_EVIDENCE_RECTS).toBe(2);
+    expect(GENERAL_IMAGE_FRESH_AUTO_EVIDENCE_RECTS * GENERAL_IMAGE_LIMITS.maxInspectionViews).toBeLessThanOrEqual(GENERAL_IMAGE_LIMITS.maxInspections * GENERAL_IMAGE_LIMITS.maxInspectionViews);
+  });
+  it('covers source-pixel target boxes with padded native rects, capping a box wider than 512 px', () => {
+    const [small, large] = generalImageCoveringRects([{ x: 10, y: 20, width: 30, height: 30 }, { x: 0, y: 500, width: 900, height: 40 }], 1000, 1000, 4);
+    expect(small).toEqual({ x: 0, y: 0, width: 128, height: 128 });
+    expect(large).toMatchObject({ width: 512, height: 128 });
+    expect(generalImageCoveringRects([{ x: 10, y: 20, width: 30, height: 30 }], 1000, 1000, 0)).toEqual([]);
   });
   it('gives prior-finding crops the automatic slots before generic rects they do not already contain', () => {
     const prior = [{ x: 0, y: 0, width: 128, height: 128 }]; const generic = [{ x: 10, y: 10, width: 20, height: 20 }, { x: 300, y: 300, width: 50, height: 50 }, { x: 600, y: 600, width: 50, height: 50 }];

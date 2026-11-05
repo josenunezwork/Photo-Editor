@@ -4,7 +4,7 @@ import { GENERAL_IMAGE_LIMITS, GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, t
 import { GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, type GeneralImageQualityFinding } from '@/lib/automation/generalImage/qualityEvidenceTypes';
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { createGeneralImageTaskController, generalImageRegionCloseUpRects } from './generalImageTaskController';
-import { GENERAL_IMAGE_DEADLINE_RESERVE_COPY, GENERAL_IMAGE_DEADLINE_RESERVE_MS } from './generalImageDeadlineReserve';
+import { GENERAL_IMAGE_BUDGET_DELIVERY_COPY, GENERAL_IMAGE_DEADLINE_RESERVE_COPY, GENERAL_IMAGE_DEADLINE_RESERVE_MS } from './generalImageDeadlineReserve';
 
 const source: GeneralImageAsset = { id: 'source', name: 'Original', role: 'source', ...encodeGeneralImagePixels(2, 1, new Uint8Array([10, 20, 30, 255, 40, 50, 60, 255]))! };
 const edit: GeneralImageProposal = { kind: 'image-edit', prompt: 'Improve appearance', sourceAssetId: 'source', maskAssetId: null, explanation: 'One image result' };
@@ -55,17 +55,20 @@ describe('uncertain verdicts in an autonomous task', () => {
     expect(f.controller.getSnapshot().candidates.map(candidate => candidate.review)).toEqual(['revise', 'unreviewed', 'unreviewed']);
     f.controller.dispose();
   });
-  it('keeps the plain uncertain stop with the minor-only result when no model call is left for a repair turn', async () => {
+  // Before the budget-delivery clause this task reached its last critic call and stopped uncertain; now the minor-only result is
+  // delivered once fewer model calls remain than one more cycle needs (planner plus a two-call review).
+  it('delivers the minor-only result instead of a cycle the remaining model calls cannot review', async () => {
     const turns = GENERAL_IMAGE_LIMITS.maxModelCalls / 2;
     const f = await run({ pace: 'until-complete', maxImageCostMicros: 10_000, planner: () => edit, critic: (request, index) => index === 1 ? revise(request, ['minor']) : index < turns ? revise(request, ['major']) : uncertain(request) });
-    expect(f.planners).toHaveLength(turns); expect(f.critics).toHaveLength(turns);
-    expect(f.controller.getSnapshot()).toMatchObject({ phase: 'partial', selectedCandidateId: 'candidate-1', summary: UNCERTAIN, terminalReason: 'uncertain-stopped', modelCalls: GENERAL_IMAGE_LIMITS.maxModelCalls });
+    expect(f.planners).toHaveLength(turns - 1); expect(f.critics).toHaveLength(turns - 1);
+    expect(f.controller.getSnapshot()).toMatchObject({ phase: 'partial', selectedCandidateId: 'candidate-1', summary: GENERAL_IMAGE_BUDGET_DELIVERY_COPY.minor, terminalReason: 'budget-minor', modelCalls: GENERAL_IMAGE_LIMITS.maxModelCalls - 2 });
     f.controller.dispose();
   });
+  // An uncertain verdict with no open finding is now a deliverable result (it ranks after every minor-only revise), so the stop is partial.
   it('keeps the terminal uncertain stop when the pace reviews each candidate', async () => {
     const f = await run({ pace: 'until-accepted', planner: () => edit, critic: uncertain });
     expect(f.planners).toHaveLength(1);
-    expect(f.controller.getSnapshot()).toMatchObject({ phase: 'ready', selectedCandidateId: 'candidate-1' });
+    expect(f.controller.getSnapshot()).toMatchObject({ phase: 'partial', selectedCandidateId: 'candidate-1', terminalReason: 'uncertain-stopped' });
     f.controller.dispose();
   });
 });
@@ -95,7 +98,7 @@ describe('remaining-time signal', () => {
   it('tells the planner the time left and a measured cycle estimate', async () => {
     const clock = { at: 0 };
     const f = await run({ planner: (_request, index) => index < 3 ? edit : { kind: 'finish', outcome: 'partial', summary: 'Done.', unmet: [] }, critic: reviseWithoutFindings, onEdit: index => { clock.at += index * 50_000; } }, clock);
-    expect(f.planners.map(request => [request.remainingTaskMs, request.cycleEstimateMs])).toEqual([[GENERAL_IMAGE_LIMITS.taskTimeoutMs, 240_000], [GENERAL_IMAGE_LIMITS.taskTimeoutMs - 50_000, 240_000], [GENERAL_IMAGE_LIMITS.taskTimeoutMs - 150_000, 100_000]]);
+    expect(f.planners.map(request => [request.remainingTaskMs, request.cycleEstimateMs])).toEqual([[GENERAL_IMAGE_LIMITS.taskTimeoutMs, 240_000], [GENERAL_IMAGE_LIMITS.taskTimeoutMs - 50_000, 240_000], [GENERAL_IMAGE_LIMITS.taskTimeoutMs - 150_000, 75_000]]);
     f.controller.dispose();
   });
   it('narrows to polishing the reviewed result when another cycle cannot fit before the reserve', async () => {
@@ -169,8 +172,8 @@ describe('delivering the best result near the deadline', () => {
         const f = setup({ pace, planner: () => edit, critic: accept });
         await f.start();
         const settled = f.controller.getSnapshot();
-        // An autonomous pace keeps working past the acceptance until its call budget settles the task.
-        expect(settled).toMatchObject(pace === 'until-accepted' ? { phase: 'ready', terminalReason: 'accepted' } : { phase: 'partial', terminalReason: 'model-call-limit', incumbentCandidateId: expect.any(String) });
+        // An autonomous pace keeps working past the acceptance until too few model calls remain for another cycle, then delivers it.
+        expect(settled).toMatchObject(pace === 'until-accepted' ? { phase: 'ready', terminalReason: 'accepted' } : { phase: 'ready', terminalReason: 'accepted', summary: GENERAL_IMAGE_BUDGET_DELIVERY_COPY.accepted, incumbentCandidateId: expect.any(String) });
         await vi.advanceTimersByTimeAsync(GENERAL_IMAGE_LIMITS.taskTimeoutMs + 10);
         expect(f.controller.getSnapshot()).toEqual(settled);
         f.controller.dispose();
