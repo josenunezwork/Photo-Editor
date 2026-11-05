@@ -8,6 +8,9 @@ import { generalImageModelInputParts, prepareGeneralImageModelContract, validate
 
 export const CLAUDE_CLI_DEFAULT_MODEL = 'claude-opus-5-5';
 const ACKNOWLEDGEMENT = 'Structured output provided successfully';
+/** StructuredOutput calls one CLI turn may make: the process allows the same count (MAX_STRUCTURED_OUTPUT_RETRIES, --max-turns). */
+export const CLAUDE_CLI_MAX_STRUCTURED_OUTPUT_ATTEMPTS = 3;
+const MAX_VALIDATION_ERROR = 65_536;
 const MAX_INPUT = 12 * 1024 * 1024;
 const MAX_SCHEMA = 65_536;
 const MAX_IMAGE_URL = 8 * 1024 * 1024;
@@ -111,6 +114,17 @@ function supportedSerializerWireEcho(event: Record<string, unknown>): boolean {
   return echoed !== null && emitted !== null && echoed.text === emitted.text;
 }
 
+/**
+ * The CLI's answer to a StructuredOutput call whose input failed to parse or validate: a closed envelope that invites the next
+ * attempt. Its text is never retained; only the count of such attempts reaches diagnostics.
+ */
+function structuredOutputValidationError(event: Record<string, unknown>, block: Record<string, unknown>): boolean {
+  const text = block.content;
+  return block.is_error === true && typeof text === 'string' && text.length <= MAX_VALIDATION_ERROR
+    && text.startsWith('<tool_use_error>InputValidationError: ') && text.endsWith('</tool_use_error>')
+    && (!own(event, 'tool_use_result') || typeof event.tool_use_result === 'string' && event.tool_use_result.length <= MAX_VALIDATION_ERROR && event.tool_use_result.startsWith('InputValidationError: '));
+}
+
 /** Progress estimates are ignored; the closed shape cannot replace full stream admission. */
 function supportedThinkingProgress(event: Record<string, unknown>): boolean {
   const keys = Object.keys(event);
@@ -129,8 +143,10 @@ function supportedThinkingProgress(event: Record<string, unknown>): boolean {
 export function parseClaudeStream(raw: string, model: string) {
   let item: Record<string, unknown> | null = null;
   let eventCount = 0, terminalCount = 0, malformedEvents = 0, toolAttempts = 0, postTerminalMessages = 0, postAcknowledgementAssistantFrames = 0;
-  let serializationCalls = 0, acknowledgementCount = 0, userFrames = 0;
+  let serializationCalls = 0, acknowledgementCount = 0, userFrames = 0, failedAttempts = 0;
   const refusalDiagnostics = { version: 1, unsupportedEventMetadata: 0, unsupportedMessageMetadata: 0, unsupportedBlockMetadata: 0, wireEchoAccepted: 0, wireEchoRejected: 0, syntheticMetadataRejected: 0, otherToolMetadataRejected: 0, serializerCallRejected: 0, acknowledgementRejected: 0, parentToolReferenceRejected: 0 };
+  // The open StructuredOutput call: each attempt must be answered, under its own ID, before the next may start.
+  let pendingToolId: string | null = null;
   let toolId: string | null = null;
   let toolInput: Record<string, unknown> | null = null;
   let assistantFrames = 0, assistantModelMismatch = false;
@@ -220,19 +236,23 @@ export function parseClaudeStream(raw: string, model: string) {
           if (unsupportedMetadata(value)) { toolAttempts += 1; refusalDiagnostics.unsupportedBlockMetadata += 1; }
           if (value.type === 'tool_use') {
             serializationCalls += 1;
-            if (serializationCalls !== 1 || value.name !== 'StructuredOutput' || typeof value.id !== 'string' || value.id.length === 0 || value.id.length > 160 || !record(value.input)) {
+            if (serializationCalls > CLAUDE_CLI_MAX_STRUCTURED_OUTPUT_ATTEMPTS || pendingToolId !== null || acknowledgementCount !== 0 || value.name !== 'StructuredOutput' || typeof value.id !== 'string' || value.id.length === 0 || value.id.length > 160 || !record(value.input)) {
               toolAttempts += 1; refusalDiagnostics.serializerCallRejected += 1; continue;
             }
-            toolId = value.id;
+            // Only the last attempt's input can bind: an earlier one was answered by a validation error.
+            pendingToolId = toolId = value.id;
             toolInput = record(value.input);
           } else if (value.type !== 'text' && value.type !== 'thinking') { toolAttempts += 1; refusalDiagnostics.otherToolMetadataRejected += 1; }
         }
       } else {
         userFrames += 1;
         const block = message.content.length === 1 ? record(message.content[0]) : null;
-        if (!block || unsupportedMetadata(block) || userFrames !== 1 || serializationCalls !== 1 || toolId === null || acknowledgementCount !== 0 || block.type !== 'tool_result' || block.tool_use_id !== toolId || block.is_error !== undefined && block.is_error !== false || block.content !== ACKNOWLEDGEMENT || own(event, 'tool_use_result') && event.tool_use_result !== ACKNOWLEDGEMENT) {
+        if (!block || unsupportedMetadata(block) || userFrames !== serializationCalls || pendingToolId === null || acknowledgementCount !== 0 || block.type !== 'tool_result' || block.tool_use_id !== pendingToolId) {
           toolAttempts += 1; refusalDiagnostics.acknowledgementRejected += 1;
-        } else acknowledgementCount += 1;
+        } else if (structuredOutputValidationError(event, block)) { failedAttempts += 1; pendingToolId = null; }
+        else if (block.is_error !== undefined && block.is_error !== false || block.content !== ACKNOWLEDGEMENT || own(event, 'tool_use_result') && event.tool_use_result !== ACKNOWLEDGEMENT) {
+          toolAttempts += 1; refusalDiagnostics.acknowledgementRejected += 1;
+        } else { acknowledgementCount += 1; pendingToolId = null; }
       }
       continue;
     }
@@ -242,7 +262,7 @@ export function parseClaudeStream(raw: string, model: string) {
     if (terminalUsage.length < 4) terminalUsage.push(usageReceipt(event, model));
   }
   return { refusalDiagnostics, item, eventCount, terminalCount, malformedEvents, toolAttempts, postTerminalMessages, postAcknowledgementAssistantFrames,
-    serializationCalls, acknowledgementCount, userFrames, toolId, toolInput, assistantFrames, assistantModelMismatch, eventTypes, systemSubtypes, systemEventDiagnostics,
+    serializationCalls, failedAttempts, acknowledgementCount, userFrames, toolId, toolInput, assistantFrames, assistantModelMismatch, eventTypes, systemSubtypes, systemEventDiagnostics,
     rateLimitEvents, rateLimitEventsTruncated, assistantMetadata, assistantMetadataTruncated, terminalUsage, terminalUsageTruncated: terminalCount > 4 };
 }
 
@@ -312,6 +332,9 @@ export interface ClaudeCliStreamDiagnostic {
   readonly modelMatched: boolean;
   readonly reportedCostUsd: number | null;
   readonly modelTurns: number | null;
+  /** StructuredOutput calls seen, and how many of them the CLI answered with a validation error. */
+  readonly structuredOutputAttempts: number;
+  readonly failedStructuredOutputAttempts: number;
   readonly events: number;
   readonly thinkingEvents: number;
   readonly malformedEvents: number;
@@ -332,17 +355,19 @@ export type ClaudeCliAdmission = Readonly<{
 export function admitClaudeStream(bytes: Uint8Array, request: GeneralImageModelRequest, model: string): ClaudeCliAdmission {
   let stream: ReturnType<typeof parseClaudeStream>;
   try { stream = parseClaudeStream(new TextDecoder('utf-8', { fatal: true }).decode(bytes), model); }
-  catch { return Object.freeze({ proposal: null, error: new GeneralImageModelTurnError('invalid-json'), diagnostic: Object.freeze({ version: 1, admission: 'invalid-utf8', terminalSuccess: false, modelMatched: false, reportedCostUsd: null, modelTurns: null, events: 0, thinkingEvents: 0, malformedEvents: 0, postTerminalMessages: 0, postAcknowledgementAssistantFrames: 0, systemEventCounters: null, refusalCounters: null }), terminal: null }); }
+  catch { return Object.freeze({ proposal: null, error: new GeneralImageModelTurnError('invalid-json'), diagnostic: Object.freeze({ version: 1, admission: 'invalid-utf8', terminalSuccess: false, modelMatched: false, reportedCostUsd: null, modelTurns: null, structuredOutputAttempts: 0, failedStructuredOutputAttempts: 0, events: 0, thinkingEvents: 0, malformedEvents: 0, postTerminalMessages: 0, postAcknowledgementAssistantFrames: 0, systemEventCounters: null, refusalCounters: null }), terminal: null }); }
   const item = stream.item;
   const terminal = stream.terminalCount === 1 ? item : null;
   const usage = usageReceipt(item, model);
   const terminalSuccess = item?.type === 'result' && item.subtype === 'success' && item.is_error === false;
   const modelMatched = usage.modelUsageValid && stream.assistantFrames > 0 && !stream.assistantModelMismatch && (usage.model === 'missing' || usage.model === 'requested');
-  const detail = (admission: ClaudeCliStreamDiagnostic['admission']): ClaudeCliStreamDiagnostic => Object.freeze({ version: 1, admission, terminalSuccess, modelMatched, reportedCostUsd: usage.totalCostUsd, modelTurns: usage.numTurns, events: stream.eventCount, thinkingEvents: stream.systemSubtypes.thinkingTokens, malformedEvents: stream.malformedEvents, postTerminalMessages: stream.postTerminalMessages, postAcknowledgementAssistantFrames: stream.postAcknowledgementAssistantFrames, systemEventCounters: Object.freeze({ ...stream.systemEventDiagnostics }), refusalCounters: Object.freeze({ ...stream.refusalDiagnostics }) });
+  const detail = (admission: ClaudeCliStreamDiagnostic['admission']): ClaudeCliStreamDiagnostic => Object.freeze({ version: 1, admission, terminalSuccess, modelMatched, reportedCostUsd: usage.totalCostUsd, modelTurns: usage.numTurns, structuredOutputAttempts: stream.serializationCalls, failedStructuredOutputAttempts: stream.failedAttempts, events: stream.eventCount, thinkingEvents: stream.systemSubtypes.thinkingTokens, malformedEvents: stream.malformedEvents, postTerminalMessages: stream.postTerminalMessages, postAcknowledgementAssistantFrames: stream.postAcknowledgementAssistantFrames, systemEventCounters: Object.freeze({ ...stream.systemEventDiagnostics }), refusalCounters: Object.freeze({ ...stream.refusalDiagnostics }) });
   const refuse = (admission: ClaudeCliStreamDiagnostic['admission'], reason: GeneralImageModelTurnFailureReason = 'provider-refused'): ClaudeCliAdmission => Object.freeze({ proposal: null, error: new GeneralImageModelTurnError(reason, null, `claude-cli:${admission}`), diagnostic: detail(admission), terminal });
   if (!item || stream.terminalCount !== 1 || stream.malformedEvents > 0 || stream.postTerminalMessages > 0 || stream.postAcknowledgementAssistantFrames > 0) return refuse('stream-invalid');
-  if (stream.toolAttempts > 0 || stream.serializationCalls !== 1 || stream.acknowledgementCount !== 1 || stream.userFrames !== 1 || (usage.permissionDenials ?? 0) > 0 || (usage.subagentsSpawned ?? 0) > 0) return refuse('tool-refused');
-  if (!terminalSuccess || usage.numTurns !== 2 || item.stop_reason !== 'tool_use' || item.terminal_reason !== 'completed' || usage.permissionDenials !== 0) return refuse('terminal-refused', 'output-incomplete');
+  const attempts = stream.serializationCalls;
+  if (stream.toolAttempts > 0 || attempts < 1 || attempts > CLAUDE_CLI_MAX_STRUCTURED_OUTPUT_ATTEMPTS || stream.acknowledgementCount !== 1 || stream.userFrames !== attempts || (usage.permissionDenials ?? 0) > 0 || (usage.subagentsSpawned ?? 0) > 0) return refuse('tool-refused');
+  // The CLI counts one turn per answered attempt plus one: num_turns 2 for a first-try answer, 4 after two validation errors.
+  if (!terminalSuccess || usage.numTurns !== attempts + 1 || item.stop_reason !== 'tool_use' || item.terminal_reason !== 'completed' || usage.permissionDenials !== 0) return refuse('terminal-refused', 'output-incomplete');
   if (!modelMatched) return refuse('model-mismatch');
   const tool = stream.toolInput === null ? null : canonical(stream.toolInput);
   const answer = record(item.structured_output) ? canonical(item.structured_output) : null;

@@ -1,4 +1,5 @@
 import { Buffer } from 'node:buffer';
+import { readFileSync } from 'node:fs';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { describe, expect, it } from 'vitest';
 import { GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, type GeneralImageQualityReviewContext, type GeneralImageQualityView } from '@/lib/automation/generalImage/qualityEvidenceTypes';
@@ -21,6 +22,23 @@ function frames(): Record<string, unknown>[] {
   ];
 }
 const admit = (value: Record<string, unknown>[], model = MODEL) => admitClaudeStream(Buffer.from(value.map(v => JSON.stringify(v)).join('\n')), request, model);
+/** Prepends k - 1 attempts the CLI answered with a validation error; num_turns follows the pinned CLI's k + 1. */
+function retried(k: number, failedInput: Record<string, unknown> = { __unparsedToolInput: '{"proposal": {' }): Record<string, unknown>[] {
+  const f = frames(), failed: Record<string, unknown>[] = [];
+  for (let index = 0; index < k - 1; index += 1) {
+    const id = `failed-id-${index}`;
+    failed.push({ type: 'assistant', message: { role: 'assistant', model: MODEL, content: [{ type: 'tool_use', name: 'StructuredOutput', id, input: failedInput }] } },
+      { type: 'user', tool_use_result: 'InputValidationError: JSON parse failed (14 bytes)', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, is_error: true, content: '<tool_use_error>InputValidationError: StructuredOutput was called with input that could not be parsed as JSON.</tool_use_error>' }] } });
+  }
+  f.splice(1, 0, ...failed); f[f.length - 1].num_turns = k + 1;
+  return f;
+}
+/** Captured stream-json stdout of the pinned CLI 2.1.314 (expert-critic turns); no credentials or image bytes. */
+const captured = (name: string) => readFileSync(new URL(`./__fixtures__/claude-cli/${name}.jsonl`, import.meta.url), 'utf8').split('\n').filter(line => line.trim()).map(line => JSON.parse(line) as Record<string, unknown>);
+const content = (frame: Record<string, unknown>) => (frame.message as { content: Record<string, unknown>[] }).content;
+const isFailure = (frame: Record<string, unknown>) => frame.type === 'user' && content(frame)[0]?.is_error === true;
+const isAcknowledgement = (frame: Record<string, unknown>) => frame.type === 'user' && content(frame)[0]?.content === 'Structured output provided successfully';
+const toolFrames = (f: Record<string, unknown>[]) => f.filter(frame => frame.type === 'assistant' && content(frame).some(block => block.type === 'tool_use'));
 const png = 'data:image/png;base64,' + Buffer.from(encodeRgba8Png({ width: 1, height: 1, data: new Uint8Array(4) })).toString('base64');
 
 describe('closed Claude CLI proposal admission', () => {
@@ -53,6 +71,32 @@ describe('closed Claude CLI proposal admission', () => {
     ['terminal error', (f: Record<string, unknown>[]) => { f[3].is_error = true; }],
     ['a second tool call', (f: Record<string, unknown>[]) => { (f[1].message as { content: unknown[] }).content.push({ type: 'tool_use', name: 'Bash', id: 'x', input: {} }); }],
   ])('refuses %s', (_name, mutate) => { const f = frames(); mutate(f); expect(admit(f).proposal).toBeNull(); expect(admit(f).error).not.toBeNull(); });
+  it.each([2, 3])('admits %i StructuredOutput attempts and binds only the last attempt', k => {
+    const result = admit(retried(k));
+    expect(result.proposal).toEqual(proposal.proposal);
+    expect(result.diagnostic).toMatchObject({ admission: 'accepted', modelTurns: k + 1, structuredOutputAttempts: k, failedStructuredOutputAttempts: k - 1 });
+    // A schema-valid earlier answer that the CLI refused still cannot bind: the terminal must repeat the last attempt.
+    const earlier = { proposal: { ...proposal.proposal, summary: 'Earlier attempt.' } }, f = retried(k, earlier);
+    expect(admit(f).diagnostic.admission).toBe('accepted');
+    f[f.length - 1].structured_output = earlier;
+    expect(admit(f).diagnostic.admission).toBe('binding-refused');
+  });
+  it.each([
+    ['a fourth attempt', () => retried(4)],
+    ['a turn count that misses the retries', () => { const f = retried(2); f[f.length - 1].num_turns = 2; return f; }],
+    ['a validation error for another tool ID', () => { const f = retried(2); content(f[2])[0].tool_use_id = 'other-id'; return f; }],
+    ['an unanswered attempt before the next', () => { const f = retried(2); f.splice(2, 1); f[f.length - 1].num_turns = 2; return f; }],
+    ['a non-validation tool error', () => { const f = retried(2); content(f[2])[0].content = '<tool_use_error>Permission denied</tool_use_error>'; return f; }],
+    ['a validation error without the error flag', () => { const f = retried(2); delete content(f[2])[0].is_error; return f; }],
+    ['a validation error answering a non-serializer tool', () => { const f = retried(2); content(f[1])[0].name = 'Bash'; return f; }],
+    ['a failed attempt after the acknowledgement', () => { const f = retried(1), extra = retried(2); f.splice(3, 0, extra[1], extra[2]); f[f.length - 1].num_turns = 3; return f; }],
+    ['a final attempt answered by a validation error', () => { const f = retried(2); f.splice(4, 1, { ...f[2], message: { role: 'user', content: [{ ...content(f[2])[0], tool_use_id: 'fixture-id' }] } }); return f; }],
+  ])('refuses %s', (_name, build) => { const result = admit(build()); expect(result.proposal).toBeNull(); expect(result.error).not.toBeNull(); });
+  it.each([
+    ['a fourth attempt', () => retried(4)],
+    ['an attempt while another is open', () => { const f = retried(2); f.splice(2, 1); return f; }],
+    ['an attempt after the acknowledgement', () => { const f = retried(1), extra = retried(2); f.splice(3, 0, extra[1]); return f; }],
+  ])('counts %s as a refused serializer call', (_name, build) => { expect(admit(build()).diagnostic.refusalCounters?.serializerCallRejected).toBe(1); });
   it('rejects invalid UTF-8 before stream parsing', () => { expect(admitClaudeStream(Uint8Array.from([255]), request, MODEL).diagnostic.admission).toBe('invalid-utf8'); });
   it('retains only finite subtype and malformed counters for refused system frames', () => {
     const f = frames(); f.splice(1, 0, { type: 'system', subtype: 'fixture-private-category' });
@@ -136,5 +180,33 @@ describe('nonzero CLI stream telemetry', () => {
     const terminal = JSON.stringify({ type: 'result', subtype: 'error_max_turns', is_error: true });
     expect(diagnoseClaudeFailureStream(Buffer.from(terminal + '\n' + terminal), MODEL)).toMatchObject({ category: 'multiple-terminals', terminalSubtype: null, reportedCostUsd: null });
     expect(diagnoseClaudeFailureStream(new Uint8Array(1_048_577), MODEL).category).toBe('stream-refused');
+  });
+});
+
+describe('captured CLI 2.1.314 streams', () => {
+  const reached = (f: Record<string, unknown>[]) => { const result = admit(f); return result.diagnostic.admission === 'accepted' || result.diagnostic.admission === 'proposal-refused' && result.error?.reason === 'invalid-proposal' && !result.error.detail?.startsWith('claude-cli:'); };
+  it.each([['truck-critic', 1], ...[0, 1, 2, 3, 4].map(index => [`retry-s04-${index}`, 2] as const), ['retry-s04-5', 3]] as const)('passes %s (%i attempts) through stream admission to the shared proposal validator', (name, attempts) => {
+    const f = captured(name), result = admit(f);
+    expect(reached(f)).toBe(true); expect(result.terminal).not.toBeNull();
+    expect(result.diagnostic).toMatchObject({ modelTurns: attempts + 1, structuredOutputAttempts: attempts, failedStructuredOutputAttempts: attempts - 1, malformedEvents: 0 });
+    const { version, wireEchoAccepted, ...refusals } = result.diagnostic.refusalCounters!;
+    expect([version, wireEchoAccepted]).toEqual([1, 1]); expect(Object.values(refusals).every(value => value === 0)).toBe(true);
+  });
+  it('refuses the retries=1 capture that ended error_max_structured_output_retries', () => {
+    const result = admit(captured('raw-s04-0'));
+    expect(result.proposal).toBeNull(); expect(result.diagnostic).toMatchObject({ admission: 'stream-invalid', terminalSuccess: false, structuredOutputAttempts: 1, failedStructuredOutputAttempts: 1 });
+  });
+  it.each([
+    ['a fourth attempt', (f: Record<string, unknown>[]) => { const at = f.findIndex(isFailure); f.splice(at + 1, 0, toolFrames(f)[0], f[at]); f[f.length - 1].num_turns = 5; }],
+    ['a turn count of attempts', (f: Record<string, unknown>[]) => { f[f.length - 1].num_turns = 3; }],
+    ['a validation error for another tool ID', (f: Record<string, unknown>[]) => { content(f[f.findIndex(isFailure)])[0].tool_use_id = 'toolu_other'; }],
+    ['a non-serializer failed attempt', (f: Record<string, unknown>[]) => { content(toolFrames(f)[0]).find(block => block.type === 'tool_use')!.name = 'Read'; }],
+    ['a failed attempt after the acknowledgement', (f: Record<string, unknown>[]) => { const at = f.findIndex(isAcknowledgement); f.splice(at + 1, 0, toolFrames(f)[0], f[f.findIndex(isFailure)]); }],
+    ['a text frame after the acknowledgement', (f: Record<string, unknown>[]) => { f.splice(f.findIndex(isAcknowledgement) + 1, 0, { type: 'assistant', message: { role: 'assistant', model: MODEL, content: [{ type: 'text', text: 'Done.' }] } }); }],
+    ['a terminal bound to an earlier attempt', (f: Record<string, unknown>[]) => { f[f.length - 1].structured_output = content(toolFrames(f)[0]).find(block => block.type === 'tool_use')!.input; }],
+  ])('refuses the three-attempt capture with %s', (_name, mutate) => {
+    const f = captured('retry-s04-5'); expect(reached(f)).toBe(true);
+    mutate(f); const result = admit(f);
+    expect(result.proposal).toBeNull(); expect(result.diagnostic.admission).not.toBe('proposal-refused'); expect(result.diagnostic.admission).not.toBe('accepted');
   });
 });
