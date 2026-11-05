@@ -29,6 +29,19 @@ def _shd_srgb(linear):
     return _shd_np.where(linear <= 0.0031308, linear * 12.92, 1.055 * linear ** (1 / 2.4) - 0.055)
 
 
+def _shd_ring_sharpness(before, after, shadow):
+    # Detector k_dark_sharpness: mean added vertical Sobel |dL*| where L* fell > 10 (rings ~25, soft <9).
+    ys, xs = _shd_np.nonzero(shadow)
+    if ys.size < 31:
+        return 0.0
+    win = slice(max(0, ys.min() - 3), ys.max() + 4), slice(max(0, xs.min() - 3), xs.max() + 4)
+    ls, lc = [_shd_np.cbrt(sum(k * _shd_linear(_shd_ndi.gaussian_filter(a[win][..., c] / _shd_np.float32(255), 1.0))
+                               for c, k in enumerate((0.2126, 0.7152, 0.0722)))) * 116 for a in (before, after)]
+    dark = (ls - lc > 10) & (shadow[win] > 0)
+    gain = abs(_shd_ndi.sobel(lc, 0)) - abs(_shd_ndi.sobel(ls, 0))
+    return round(float(gain[dark].mean()), 2) if dark.sum() > 30 else 0.0
+
+
 def _shd_field(name, value, h, w):
     if value is None:
         return _shd_np.ones((h, w), _shd_np.float32)
@@ -71,7 +84,8 @@ def add_contact_shadow(image_rgba, subject_mask, *, light_dir_deg=None, contact_
     shadow (float32 HxW darkening 0..1) and measurements (flat numbers, <= 16 keys,
     ready to return: shadowPixels, meanDarkening, maxDarkening, contactRowY,
     contactOffFrame, contactX0, contactX1, contactPixels, castPixels,
-    lightDirDeg, castLengthPx, softnessPx, subjectHeightPx, maxChannelDelta).
+    lightDirDeg, castLengthPx, softnessPx, subjectHeightPx, maxChannelDelta,
+    ringSharpness).
     """
     img = _shd_np.asarray(image_rgba)
     if img.dtype != _shd_np.uint8 or img.ndim != 3 or img.shape[2] != 4:
@@ -220,5 +234,6 @@ def add_contact_shadow(image_rgba, subject_mask, *, light_dir_deg=None, contact_
             "contactPixels": int((changed & (contact * scene > 1e-3)).sum()),
             "castPixels": int((changed & (cast * scene > 1e-3)).sum()),
             "lightDirDeg": round(light, 1), "castLengthPx": round(length if cast_strength > 0 else 0.0, 1),
-            "softnessPx": round(soft, 1), "subjectHeightPx": height, "maxChannelDelta": max_delta}
+            "softnessPx": round(soft, 1), "subjectHeightPx": height, "maxChannelDelta": max_delta,
+            "ringSharpness": _shd_ring_sharpness(img[..., :3], result[..., :3], shadow)}
     return {"revision": CONTACT_SHADOW_REVISION, "pixels": result, "shadow": shadow, "measurements": flat}
