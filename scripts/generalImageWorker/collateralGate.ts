@@ -17,6 +17,12 @@
  * measures a smaller mean shift, chroma and lightness drift on neutral protected surfaces, new near-white blobs and
  * far-field frame drift, and holds the v1 face and tile metrics, which failed leave-one-task-out. Only the metrics that
  * passed the held-out acceptance raise evidence findings (see COLLATERAL_GATE_MEASUREMENT_ONLY); h_resid is measured only.
+ *
+ * The 2026-11-05 round-2 smear lens adds two local metrics, both measured only by default. s_smear is the texture lost
+ * inside one changed component (blur or smear, loss class F), where the round-1 whole-edit high-pass ratio diluted local
+ * smears to 0.552 pairwise accuracy. g_edge_shift is the Canny-edge chamfer distance in changed components on people or
+ * products (geometry redraw, class G). s_smear is an evidence metric that is still measurement-only (its pre-registered
+ * leave-one-task-out rule decides promotion; see COLLATERAL_GATE_MEASUREMENT_ONLY); g_edge_shift never raises a finding.
  */
 import type { GeneralImageInspectionRect } from '@/lib/automation/generalImage/types';
 import { squaredDistanceTransform } from './selectivePaste';
@@ -25,17 +31,20 @@ export const COLLATERAL_GATE_VERSION = 2;
 /** v1 thresholds, unchanged. a, d and c are the strong tier; b_tile and b_face now raise evidence findings only. */
 export const COLLATERAL_GATE_THRESHOLDS = Object.freeze({ d_meanshift_max: 1.4, a_task_comparea: 0.02, b_tile_max: 16, b_face_mean_max: 7, c_halo_dL_max: 26 });
 /** Evidence-tier thresholds from the detector lens, frozen at review and not refit (crops for the critic only). */
-export const COLLATERAL_GATE_EVIDENCE_THRESHOLDS = Object.freeze({ d_meanshift_max: 0.5, p_prot_dC: 2.0, p_metal_absdL: 1.0, w_pale_area: 2e-4, f_far_p75: 0.5 });
+export const COLLATERAL_GATE_EVIDENCE_THRESHOLDS = Object.freeze({ d_meanshift_max: 0.5, p_prot_dC: 2.0, p_metal_absdL: 1.0, w_pale_area: 2e-4, f_far_p75: 0.5, s_smear: 0.5 });
 export type CollateralV1Metric = keyof typeof COLLATERAL_GATE_THRESHOLDS;
 export type CollateralEvidenceMetric = keyof typeof COLLATERAL_GATE_EVIDENCE_THRESHOLDS;
-export type CollateralMetric = CollateralV1Metric | CollateralEvidenceMetric | 'h_resid';
+export type CollateralMetric = CollateralV1Metric | CollateralEvidenceMetric | 'h_resid' | 'g_edge_shift';
 /**
  * Evidence metrics that failed the held-out acceptance (eval/gate-labels.mjs over the 96 decided blind pairs, thresholds
  * frozen): each flagged a winner of a high-confidence pair on some held-out task (d 0.5 on s03 and s05, p_prot_dC and
  * p_metal_absdL on s05, f_far_p75 on s04). They are still measured and reported in `metrics`, but raise no finding.
- * d_meanshift_max here is its evidence tier only; its strong tier (over 1.4) is unaffected.
+ * d_meanshift_max here is its evidence tier only; its strong tier (over 1.4) is unaffected. s_smear (round 2) failed its
+ * pre-registered rule (refit leave-one-task-out over 77 pairs whose sides differ: accuracy 0.478 against the 0.62 bar,
+ * winner false alarms 57% against 5%; winning cleanups remove texture too), so it is measured without findings and its
+ * 0.5 is nominal.
  */
-export const COLLATERAL_GATE_MEASUREMENT_ONLY: readonly CollateralEvidenceMetric[] = Object.freeze(['d_meanshift_max', 'p_prot_dC', 'p_metal_absdL', 'f_far_p75']);
+export const COLLATERAL_GATE_MEASUREMENT_ONLY: readonly CollateralEvidenceMetric[] = Object.freeze(['d_meanshift_max', 'p_prot_dC', 'p_metal_absdL', 'f_far_p75', 's_smear']);
 export interface CollateralEvidenceOptions {
   readonly thresholds?: Readonly<Record<CollateralEvidenceMetric, number>>;
   /** Evidence metrics measured without findings; defaults to COLLATERAL_GATE_MEASUREMENT_ONLY. */
@@ -49,6 +58,22 @@ const CHANGED_DE = 5;
 const MIN_COMPONENT_FRACTION = 2e-4;
 const MIN_COMPONENT_PIXELS = 48;
 const HALO_CELL = 24;
+/** s_smear and g_edge_shift: changed means ΔE76 over 10 on the sigma-1 Lab, dilated 3 px; components of 0.1% of the frame. */
+const SMEAR_CHANGED_DE76 = 10;
+const SMEAR_DILATE = 3;
+const SMEAR_MIN_COMPONENT_FRACTION = 1e-3;
+/** Textured source pixels: unblurred L* Sobel magnitude above this frame percentile. */
+const SMEAR_TEXTURE_PERCENTILE = 60;
+/** A component's texture loss counts in full once it has this many textured source pixels. */
+const SMEAR_FULL_WEIGHT_PIXELS = 2000;
+/** Canny on unblurred L*: Gaussian sigma, hysteresis thresholds in L* per pixel (Sobel / 8), crop padding, distance cap. */
+const EDGE_SIGMA = 1.5;
+const EDGE_LOW = 1.5;
+const EDGE_HIGH = 3;
+const EDGE_PAD = 8;
+const EDGE_CAP = 20;
+/** A component crop over this many pixels is box-averaged by an integer factor first (sigma and distances scaled). */
+const EDGE_MAX_CROP_PIXELS = 100_000;
 
 export type CollateralInstanceKind = 'person' | 'product' | 'prop';
 /** One byte per pixel (nonzero = inside), or RGBA with alpha > 0. */
@@ -169,9 +194,14 @@ export function erode(mask: Uint8Array, width: number, height: number, radius: n
   return out;
 }
 interface Component { readonly pixels: number; readonly box: GeneralImageInspectionRect }
+interface LabelledComponent extends Component { readonly id: number }
 /** 8-connected components of at least `minPixels`. */
 export function components(mask: Uint8Array, width: number, height: number, minPixels: number): Component[] {
-  const label = new Int32Array(mask.length), stack: number[] = [], out: Component[] = [];
+  return labelComponents(mask, width, height, minPixels).parts.map(({ pixels, box }) => ({ pixels, box }));
+}
+/** 8-connected components of at least `minPixels`, largest first, with the label plane (ids from 1; smaller parts keep theirs). */
+function labelComponents(mask: Uint8Array, width: number, height: number, minPixels: number): { label: Int32Array; parts: LabelledComponent[] } {
+  const label = new Int32Array(mask.length), stack: number[] = [], out: LabelledComponent[] = [];
   let next = 0;
   for (let start = 0; start < mask.length; start++) {
     if (!mask[start] || label[start]) continue;
@@ -187,9 +217,9 @@ export function components(mask: Uint8Array, width: number, height: number, minP
         if (mask[j] && !label[j]) { label[j] = next; stack.push(j); }
       }
     }
-    if (count >= minPixels) out.push({ pixels: count, box: { x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1 } });
+    if (count >= minPixels) out.push({ id: next, pixels: count, box: { x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1 } });
   }
-  return out.sort((a, b) => b.pixels - a.pixels);
+  return { label, parts: out.sort((a, b) => b.pixels - a.pixels) };
 }
 function boundingBox(mask: Uint8Array, width: number): GeneralImageInspectionRect | null {
   let minX = Infinity, minY = Infinity, maxX = -1, maxY = -1;
@@ -317,6 +347,121 @@ function worstFarCell(dE: Float32Array, far: Uint8Array, width: number, height: 
   return best;
 }
 
+// ----------------------------------------------------------------------------- smear and edge-shift helpers
+const LINEAR_LUT = Float64Array.from({ length: 256 }, (_, v) => linearize(v / 255));
+/** Unblurred CIE L* (D65) of an RGBA image; the same L* as srgbToLab, from luminance alone. */
+export function lightnessPlane(rgba: Uint8Array, pixels: number): Float32Array {
+  const out = new Float32Array(pixels);
+  for (let i = 0; i < pixels; i++) out[i] = 116 * labF(0.212671 * LINEAR_LUT[rgba[i * 4]!]! + 0.715160 * LINEAR_LUT[rgba[i * 4 + 1]!]! + 0.072169 * LINEAR_LUT[rgba[i * 4 + 2]!]!) - 16;
+  return out;
+}
+/** Sobel gradient magnitude divided by 8 (a ramp of slope s gives s), reflected border; optional gx, gy outputs. */
+function sobel(plane: Float32Array, w: number, h: number, gx?: Float32Array, gy?: Float32Array): Float32Array {
+  const out = new Float32Array(w * h);
+  for (let y = 0; y < h; y++) {
+    const r0 = reflect(y - 1, h) * w, r1 = y * w, r2 = reflect(y + 1, h) * w;
+    for (let x = 0; x < w; x++) {
+      const xl = x > 0 ? x - 1 : reflect(x - 1, w), xr = x < w - 1 ? x + 1 : reflect(x + 1, w);
+      const a = plane[r0 + xl]!, b = plane[r0 + x]!, c = plane[r0 + xr]!, d = plane[r1 + xl]!, f = plane[r1 + xr]!, g = plane[r2 + xl]!, k = plane[r2 + x]!, m = plane[r2 + xr]!;
+      const sx = (c + 2 * f + m - a - 2 * d - g) / 8, sy = (g + 2 * k + m - a - 2 * b - c) / 8, i = r1 + x;
+      out[i] = Math.hypot(sx, sy);
+      if (gx) gx[i] = sx;
+      if (gy) gy[i] = sy;
+    }
+  }
+  return out;
+}
+/** sobel() at one pixel. */
+function sobelAt(plane: Float32Array, w: number, h: number, i: number): number {
+  const x = i % w, y = (i - x) / w, r0 = reflect(y - 1, h) * w, r1 = y * w, r2 = reflect(y + 1, h) * w, xl = reflect(x - 1, w), xr = reflect(x + 1, w);
+  const a = plane[r0 + xl]!, b = plane[r0 + x]!, c = plane[r0 + xr]!, d = plane[r1 + xl]!, f = plane[r1 + xr]!, g = plane[r2 + xl]!, k = plane[r2 + x]!, m = plane[r2 + xr]!;
+  return Math.hypot((c + 2 * f + m - a - 2 * d - g) / 8, (g + 2 * k + m - a - 2 * b - c) / 8);
+}
+/** numpy.percentile (linear interpolation) by selection, O(n) on a copy. */
+function selectPercentile(values: Float32Array, q: number): number {
+  const n = values.length;
+  if (!n) return 0;
+  const a = Float32Array.from(values), at = (q / 100) * (n - 1), k = Math.floor(at);
+  let lo = 0, hi = n - 1;
+  while (lo < hi) {
+    const pivot = a[(lo + hi) >> 1]!;
+    let i = lo, j = hi;
+    while (i <= j) { while (a[i]! < pivot) i++; while (a[j]! > pivot) j--; if (i <= j) { const t = a[i]!; a[i] = a[j]!; a[j] = t; i++; j--; } }
+    if (k <= j) hi = j; else if (k >= i) lo = i; else break;
+  }
+  const kth = a[k]!;
+  if (at === k) return kth;
+  let next = Infinity;
+  for (let i = k + 1; i < n; i++) if (a[i]! < next) next = a[i]!;
+  return kth + (next - kth) * (at - k);
+}
+/** gaussianPlane's filter (truncate 4, reflect), with the border taps reflected only near the edges. */
+function fastGaussian(plane: Float32Array, w: number, h: number, sigma: number): Float32Array {
+  const radius = Math.floor(4 * sigma + 0.5), size = 2 * radius + 1, kernel = new Float64Array(size);
+  let total = 0;
+  for (let i = -radius; i <= radius; i++) total += kernel[i + radius] = Math.exp(-0.5 * (i * i) / (sigma * sigma));
+  for (let i = 0; i < size; i++) kernel[i]! /= total;
+  const temp = new Float32Array(w * h), out = new Float32Array(w * h);
+  for (let y = 0; y < h; y++) {
+    const row = y * w;
+    for (let x = 0; x < w; x++) {
+      let s = 0;
+      if (x >= radius && x < w - radius) for (let i = 0, j = row + x - radius; i < size; i++, j++) s += kernel[i]! * plane[j]!;
+      else for (let i = -radius; i <= radius; i++) s += kernel[i + radius]! * plane[row + reflect(x + i, w)]!;
+      temp[row + x] = s;
+    }
+  }
+  for (let y = 0; y < h; y++) {
+    const inner = y >= radius && y < h - radius;
+    for (let x = 0; x < w; x++) {
+      let s = 0;
+      if (inner) for (let i = 0, j = (y - radius) * w + x; i < size; i++, j += w) s += kernel[i]! * temp[j]!;
+      else for (let i = -radius; i <= radius; i++) s += kernel[i + radius]! * temp[reflect(y + i, h) * w + x]!;
+      out[y * w + x] = s;
+    }
+  }
+  return out;
+}
+/** Canny edges (sigma-smoothed, Sobel / 8, four-direction non-maximum suppression, 8-connected hysteresis). */
+export function cannyEdges(plane: Float32Array, w: number, h: number, sigma = EDGE_SIGMA, low = EDGE_LOW, high = EDGE_HIGH): Uint8Array {
+  const smooth = fastGaussian(plane, w, h, sigma), gx = new Float32Array(w * h), gy = new Float32Array(w * h), mag = sobel(smooth, w, h, gx, gy);
+  const keep = new Uint8Array(w * h), out = new Uint8Array(w * h), stack: number[] = [];
+  const at = (x: number, y: number) => x < 0 || y < 0 || x >= w || y >= h ? 0 : mag[y * w + x]!;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = y * w + x, m = mag[i]!;
+    if (m < low) continue;
+    const ax = Math.abs(gx[i]!), ay = Math.abs(gy[i]!);
+    let n1: number, n2: number;
+    if (ay <= 0.4142 * ax) { n1 = at(x - 1, y); n2 = at(x + 1, y); }
+    else if (ax <= 0.4142 * ay) { n1 = at(x, y - 1); n2 = at(x, y + 1); }
+    else if (gx[i]! * gy[i]! > 0) { n1 = at(x - 1, y - 1); n2 = at(x + 1, y + 1); }
+    else { n1 = at(x + 1, y - 1); n2 = at(x - 1, y + 1); }
+    if (m >= n1 && m > n2) { keep[i] = 1; if (m >= high) { out[i] = 1; stack.push(i); } }
+  }
+  while (stack.length) {
+    const i = stack.pop()!, x = i % w, y = (i - x) / w;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+      const nx = x + dx, ny = y + dy;
+      if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+      const j = ny * w + nx;
+      if (keep[j] && !out[j]) { out[j] = 1; stack.push(j); }
+    }
+  }
+  return out;
+}
+/** Symmetric mean chamfer distance (each pixel's distance capped at `cap`) between two edge sets inside `inside`; 0 when neither has edges. */
+export function chamferDistance(a: Uint8Array, b: Uint8Array, inside: Uint8Array, w: number, h: number, cap = EDGE_CAP): number {
+  const da = squaredDistanceTransform(a, w, h), db = squaredDistanceTransform(b, w, h);
+  let sa = 0, na = 0, sb = 0, nb = 0;
+  for (let i = 0; i < w * h; i++) {
+    if (!inside[i]) continue;
+    if (a[i]) { sa += Math.min(cap, Math.sqrt(db[i]!)); na++; }
+    if (b[i]) { sb += Math.min(cap, Math.sqrt(da[i]!)); nb++; }
+  }
+  if (!na && !nb) return 0;
+  return 0.5 * ((na ? sa / na : 0) + (nb ? sb / nb : 0)) * (na && nb ? 1 : 2);
+}
+
 /** Evaluates the gate; metrics whose regions are absent are reported as 0 and left out of `evaluated`. */
 export function evaluateCollateralGate(source: Uint8Array, candidate: Uint8Array, regions: CollateralRegions, thresholds: Readonly<Record<CollateralV1Metric, number>> = COLLATERAL_GATE_THRESHOLDS, evidenceOptions: CollateralEvidenceOptions = {}): CollateralGateReport {
   const { width: W, height: H } = regions, N = W * H, md = Math.max(W, H);
@@ -331,7 +476,7 @@ export function evaluateCollateralGate(source: Uint8Array, candidate: Uint8Array
     dE[i] = ciede2000(srcLab[i * 3]!, srcLab[i * 3 + 1]!, srcLab[i * 3 + 2]!, candLab[i * 3]!, candLab[i * 3 + 1]!, candLab[i * 3 + 2]!);
     if (dE[i]! > CHANGED_DE) { changed[i] = 1; changedCount++; }
   }
-  const metrics: Record<CollateralMetric, number> = { d_meanshift_max: 0, a_task_comparea: 0, b_tile_max: 0, b_face_mean_max: 0, c_halo_dL_max: 0, p_prot_dC: 0, p_metal_absdL: 0, w_pale_area: 0, f_far_p75: 0, h_resid: 0 };
+  const metrics: Record<CollateralMetric, number> = { d_meanshift_max: 0, a_task_comparea: 0, b_tile_max: 0, b_face_mean_max: 0, c_halo_dL_max: 0, p_prot_dC: 0, p_metal_absdL: 0, w_pale_area: 0, f_far_p75: 0, h_resid: 0, s_smear: 0, g_edge_shift: 0 };
   const evaluated: CollateralMetric[] = [], findings: CollateralFinding[] = [];
   const over = (metric: CollateralV1Metric, value: number) => value > thresholds[metric];
   const chroma = (lab: Float32Array, i: number) => Math.hypot(lab[i * 3 + 1]!, lab[i * 3 + 2]!);
@@ -457,9 +602,62 @@ export function evaluateCollateralGate(source: Uint8Array, candidate: Uint8Array
     }
     metrics.h_resid = paleRim ? residue / paleRim : 0;
   }
+  // (s) texture loss inside each changed component (blur or smear), over source pixels textured above the frame's 60th
+  // percentile of unblurred L* Sobel magnitude, weighted by min(1, textured / 2000); (g) measurement only: Canny-edge
+  // chamfer distance in changed components that touch a person or product (every component when there are none).
+  evaluated.push('s_smear', 'g_edge_shift');
+  const smear = measureSmear(source, candidate, srcLab, candLab, regions, protectedInterior);
+  metrics.s_smear = smear.value; metrics.g_edge_shift = smear.edgeShift;
+  if (smear.box && evident('s_smear', smear.value)) findings.push({ metric: 's_smear', severity: 'evidence', value: smear.value, threshold: evidenceThresholds.s_smear, box: smear.box, reason: `textured detail was blurred or smeared (${(100 * smear.loss).toFixed(0)}% of the source texture gone over ${smear.textured} textured px)` });
   const strong = STRONG_METRICS.some(metric => evaluated.includes(metric) && over(metric, metrics[metric]));
   const ordered = [...findings.filter(f => f.severity === 'strong'), ...findings.filter(f => f.severity === 'evidence')];
   return Object.freeze({ version: COLLATERAL_GATE_VERSION, flagged: strong, strong, evidence: ordered.some(f => f.severity === 'evidence'), metrics: Object.freeze(metrics), evaluated: Object.freeze(evaluated), findings: Object.freeze(ordered), changedFraction: changedCount / N });
+}
+
+interface SmearMeasurement { readonly value: number; readonly loss: number; readonly textured: number; readonly box: GeneralImageInspectionRect | null; readonly edgeShift: number }
+function measureSmear(source: Uint8Array, candidate: Uint8Array, srcLab: Float32Array, candLab: Float32Array, regions: CollateralRegions, protectedInterior: Uint8Array): SmearMeasurement {
+  const { width: W, height: H } = regions, N = W * H, limit = SMEAR_CHANGED_DE76 * SMEAR_CHANGED_DE76;
+  const raw = new Uint8Array(N);
+  let any = false;
+  for (let i = 0; i < N; i++) {
+    const dL = candLab[i * 3]! - srcLab[i * 3]!, da = candLab[i * 3 + 1]! - srcLab[i * 3 + 1]!, db = candLab[i * 3 + 2]! - srcLab[i * 3 + 2]!;
+    if (dL * dL + da * da + db * db > limit) { raw[i] = 1; any = true; }
+  }
+  if (!any) return { value: 0, loss: 0, textured: 0, box: null, edgeShift: 0 };
+  const changed = dilate(raw, W, H, SMEAR_DILATE);
+  if (regions.protected.length) for (let i = 0; i < N; i++) if (protectedInterior[i]) changed[i] = 0;
+  const { label, parts } = labelComponents(changed, W, H, Math.max(1, Math.ceil(SMEAR_MIN_COMPONENT_FRACTION * N)));
+  if (!parts.length) return { value: 0, loss: 0, textured: 0, box: null, edgeShift: 0 };
+  const srcL = lightnessPlane(source, N), candL = lightnessPlane(candidate, N), srcGrad = sobel(srcL, W, H);
+  const textureFloor = selectPercentile(srcGrad, SMEAR_TEXTURE_PERCENTILE);
+  const slots = Math.max(...parts.map(part => part.id)) + 1, sumSrc = new Float64Array(slots), sumCand = new Float64Array(slots), textured = new Int32Array(slots);
+  for (let i = 0; i < N; i++) { const id = label[i]!; if (id && srcGrad[i]! > textureFloor) { sumSrc[id]! += srcGrad[i]!; sumCand[id]! += sobelAt(candL, W, H, i); textured[id]!++; } }
+  let best: SmearMeasurement = { value: 0, loss: 0, textured: 0, box: null, edgeShift: 0 };
+  for (const part of parts) {
+    if (!textured[part.id] || !(sumSrc[part.id]! > 0)) continue;
+    const loss = 1 - sumCand[part.id]! / sumSrc[part.id]!, value = Math.max(0, loss) * Math.min(1, textured[part.id]! / SMEAR_FULL_WEIGHT_PIXELS);
+    if (value > best.value) best = { value, loss, textured: textured[part.id]!, box: part.box, edgeShift: 0 };
+  }
+  // Edge shift over the components that touch a person or product mask (all of them when the task has none).
+  const subjects = regions.protected.filter(instance => instance.kind !== 'prop').map(instance => toBinary(instance.mask, N));
+  const touches = new Uint8Array(slots);
+  if (subjects.length) { for (let i = 0; i < N; i++) { const id = label[i]!; if (id && !touches[id] && subjects.some(mask => mask[i])) touches[id] = 1; } }
+  else touches.fill(1);
+  let edgeShift = 0;
+  for (const part of parts) {
+    if (!touches[part.id]) continue;
+    const box = pad(part.box, EDGE_PAD, W, H), f = Math.max(1, Math.ceil(Math.sqrt(box.width * box.height / EDGE_MAX_CROP_PIXELS)));
+    const cw = Math.floor(box.width / f), ch = Math.floor(box.height / f), cropSrc = new Float32Array(cw * ch), cropCand = new Float32Array(cw * ch), inside = new Uint8Array(cw * ch);
+    for (let y = 0; y < ch; y++) for (let x = 0; x < cw; x++) {
+      let s = 0, c = 0;
+      for (let dy = 0; dy < f; dy++) for (let dx = 0; dx < f; dx++) { const i = (box.y + y * f + dy) * W + box.x + x * f + dx; s += srcL[i]!; c += candL[i]!; }
+      const j = y * cw + x, centre = (box.y + y * f + (f >> 1)) * W + box.x + x * f + (f >> 1);
+      cropSrc[j] = s / (f * f); cropCand[j] = c / (f * f); inside[j] = label[centre] === part.id ? 1 : 0;
+    }
+    const shift = f * chamferDistance(cannyEdges(cropSrc, cw, ch, EDGE_SIGMA / f), cannyEdges(cropCand, cw, ch, EDGE_SIGMA / f), inside, cw, ch, EDGE_CAP / f);
+    if (shift > edgeShift) edgeShift = shift;
+  }
+  return { ...best, edgeShift };
 }
 
 /** Up to `limit` inspection crops (1-512 px a side, inside the frame) around findings, strong first, for critic evidence. */

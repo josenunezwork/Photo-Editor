@@ -43,7 +43,7 @@ describe('collateral gate', () => {
     expect(report.findings).toEqual([]);
     expect(Object.values(report.metrics).every(v => v === 0)).toBe(true);
     expect(report.evaluated.filter(m => m in COLLATERAL_GATE_THRESHOLDS)).toEqual(['a_task_comparea', 'd_meanshift_max', 'b_tile_max', 'b_face_mean_max', 'c_halo_dL_max']);
-    expect(report.evaluated.filter(m => !(m in COLLATERAL_GATE_THRESHOLDS))).toEqual(['p_prot_dC', 'p_metal_absdL', 'w_pale_area', 'f_far_p75', 'h_resid']);
+    expect(report.evaluated.filter(m => !(m in COLLATERAL_GATE_THRESHOLDS))).toEqual(['p_prot_dC', 'p_metal_absdL', 'w_pale_area', 'f_far_p75', 'h_resid', 's_smear', 'g_edge_shift']);
     expect(report.strong).toBe(false); expect(report.evidence).toBe(false);
   });
   it('flags a re-graded (darkened) product at the product', () => {
@@ -73,9 +73,9 @@ describe('collateral gate', () => {
     expect(report.metrics.c_halo_dL_max).toBeGreaterThan(COLLATERAL_GATE_THRESHOLDS.c_halo_dL_max);
     expect(report.flagged).toBe(true);
   });
-  it('skips metrics whose regions are absent', () => {
+  it('skips metrics whose regions are absent (the region-free smear and edge-shift measurements still run)', () => {
     const report = evaluateCollateralGate(source, edit((_x, _y, px, i) => { px[i] = 255; }), { width: W, height: H, allowed: null, protected: [], faces: [], subjects: null, band: 4 });
-    expect(report.evaluated).toEqual([]);
+    expect(report.evaluated).toEqual(['s_smear', 'g_edge_shift']);
     expect(report.flagged).toBe(false);
   });
   it('derives evidence crops inside the frame and a fact sentence', () => {
@@ -101,8 +101,8 @@ describe('collateral gate v2 tiers', () => {
   it('is version 2 with frozen evidence thresholds and keeps the v1 thresholds', () => {
     expect(COLLATERAL_GATE_VERSION).toBe(2);
     expect(COLLATERAL_GATE_THRESHOLDS).toEqual({ d_meanshift_max: 1.4, a_task_comparea: 0.02, b_tile_max: 16, b_face_mean_max: 7, c_halo_dL_max: 26 });
-    expect(COLLATERAL_GATE_EVIDENCE_THRESHOLDS).toEqual({ d_meanshift_max: 0.5, p_prot_dC: 2.0, p_metal_absdL: 1.0, w_pale_area: 2e-4, f_far_p75: 0.5 });
-    expect(COLLATERAL_GATE_MEASUREMENT_ONLY).toEqual(['d_meanshift_max', 'p_prot_dC', 'p_metal_absdL', 'f_far_p75']);
+    expect(COLLATERAL_GATE_EVIDENCE_THRESHOLDS).toEqual({ d_meanshift_max: 0.5, p_prot_dC: 2.0, p_metal_absdL: 1.0, w_pale_area: 2e-4, f_far_p75: 0.5, s_smear: 0.5 });
+    expect(COLLATERAL_GATE_MEASUREMENT_ONLY).toEqual(['d_meanshift_max', 'p_prot_dC', 'p_metal_absdL', 'f_far_p75', 's_smear']);
   });
   it('grades a product mean shift: 0.69 is evidence, 1.38 evidence, a darkened product strong', () => {
     const small = evaluateCollateralGate(neutralSource, shiftProduct(2), regions, undefined, allEvidence);
@@ -202,10 +202,110 @@ describe('collateral gate on saved runs (downsampled to 128 px)', () => {
     expect(winner.flagged).toBe(false); expect(winner.evidence).toBe(false);
     expect(winner.metrics.d_meanshift_max).toBeLessThan(0.5); expect(winner.metrics.p_prot_dC).toBeLessThan(1);
   });
+  it('keeps every pre-smear metric value bit-identical on the saved runs (golden from main before s_smear)', async () => {
+    const golden: Record<string, Record<string, number>> = {'s05/w28-loser': {'d_meanshift_max': 9.518746473176218, 'a_task_comparea': 0.22589111328125, 'b_tile_max': 21.03426411233578, 'b_face_mean_max': 0, 'c_halo_dL_max': 0, 'p_prot_dC': 6.471347733856175, 'p_metal_absdL': 8.928570071619855, 'w_pale_area': 0, 'f_far_p75': 0, 'h_resid': 0}, 's05/w34-winner': {'d_meanshift_max': 0.029452059137805374, 'a_task_comparea': 0, 'b_tile_max': 0.30859607311057863, 'b_face_mean_max': 0, 'c_halo_dL_max': 0, 'p_prot_dC': 0.007728251809344735, 'p_metal_absdL': 0.033875858368464414, 'w_pale_area': 0, 'f_far_p75': 0, 'h_resid': 0}, 's02/w23-loser': {'d_meanshift_max': 4.817513211304834, 'a_task_comparea': 0.078369140625, 'b_tile_max': 14.873257637023926, 'b_face_mean_max': 0, 'c_halo_dL_max': 0, 'p_prot_dC': 0, 'p_metal_absdL': 0, 'w_pale_area': 0, 'f_far_p75': 0, 'h_resid': 15.639858459754272}, 's02/w14-winner': {'d_meanshift_max': 2.664140986890208e-05, 'a_task_comparea': 0, 'b_tile_max': 0.00043662074969553306, 'b_face_mean_max': 0, 'c_halo_dL_max': 0.02474705021986523, 'p_prot_dC': 0, 'p_metal_absdL': 0, 'w_pale_area': 0, 'f_far_p75': 0.11894522607326508, 'h_resid': 16.69480644857399}};
+    for (const [name, sides] of [['s05', ['w28-loser', 'w34-winner']], ['s02', ['w23-loser', 'w14-winner']]] as const) {
+      const f = await fixture(name);
+      for (const side of sides) {
+        const { metrics } = evaluateCollateralGate(f.source, await f.side(side), f.regions), expected = golden[`${name}/${side}`]!;
+        for (const [metric, value] of Object.entries(expected)) expect(metrics[metric as keyof typeof metrics]).toBe(value);
+        expect(Object.keys(metrics)).toEqual([...Object.keys(expected), 's_smear', 'g_edge_shift']);
+      }
+    }
+  });
   it('s02 (held out from the s05-dominated product thresholds): the w23 loser is strong; the w14 winner is clean', async () => {
     const f = await fixture('s02');
     const loser = evaluateCollateralGate(f.source, await f.side('w23-loser'), f.regions), winner = evaluateCollateralGate(f.source, await f.side('w14-winner'), f.regions);
     expect(loser.flagged).toBe(true); expect(loser.findings.filter(f => f.metric === 'd_meanshift_max').every(f => f.severity === 'strong')).toBe(true);
     expect(winner.flagged).toBe(false); expect(winner.findings).toEqual([]);
+  });
+});
+
+/** Deterministic noise for the smear fixtures (mulberry32). */
+function noise(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+}
+/** Left half: 3-px cells of random grey 40-220 (texture). Right half: fine bright grain (192-211, under the texture floor). */
+function smearSource(w: number, h: number): Uint8Array {
+  const rand = noise(7), cells = Array.from({ length: Math.ceil(w / 3) * Math.ceil(h / 3) }, () => 40 + Math.floor(rand() * 181));
+  const out = new Uint8Array(w * h * 4);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const v = x < w / 2 ? cells[Math.floor(y / 3) * Math.ceil(w / 3) + Math.floor(x / 3)]! : 192 + Math.floor(rand() * 20);
+    out.set([v, v, v, 255], (y * w + x) * 4);
+  }
+  return out;
+}
+/** 9 x 9 box blur of the rect [x0, x1) x [y0, y1) in place (from the unmodified source). */
+function boxBlur(src: Uint8Array, w: number, x0: number, y0: number, x1: number, y1: number): Uint8Array {
+  const out = new Uint8Array(src), h = src.length / 4 / w;
+  for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) for (let c = 0; c < 3; c++) {
+    let total = 0, count = 0;
+    for (let dy = -4; dy <= 4; dy++) for (let dx = -4; dx <= 4; dx++) { const yy = y + dy, xx = x + dx; if (yy >= 0 && xx >= 0 && yy < h && xx < w) { total += src[(yy * w + xx) * 4 + c]!; count++; } }
+    out[(y * w + x) * 4 + c] = Math.round(total / count);
+  }
+  return out;
+}
+function shift(src: Uint8Array, w: number, x0: number, y0: number, x1: number, y1: number, by: number): Uint8Array {
+  const out = new Uint8Array(src);
+  for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) for (let c = 0; c < 3; c++) out[(y * w + x) * 4 + c] = Math.min(255, out[(y * w + x) * 4 + c]! + by);
+  return out;
+}
+const none = (w: number, h: number) => ({ width: w, height: h, allowed: null, protected: [], faces: [], subjects: null, band: 4 });
+
+describe('collateral gate s_smear (texture loss) and g_edge_shift (measurement only)', () => {
+  const smearSrc = smearSource(W, H), blurred = boxBlur(smearSrc, W, 20, 40, 80, 100);
+  it('scores a blurred textured patch over 0.5, boxes it, and raises a finding only when admitted', () => {
+    const shipped = evaluateCollateralGate(smearSrc, blurred, none(W, H));
+    expect(shipped.metrics.s_smear).toBeGreaterThan(0.5);
+    expect(shipped.findings.some(f => f.metric === 's_smear')).toBe(false);
+    const admitted = evaluateCollateralGate(smearSrc, blurred, none(W, H), undefined, allEvidence);
+    expect(admitted.metrics.s_smear).toBe(shipped.metrics.s_smear);
+    const finding = admitted.findings.find(f => f.metric === 's_smear')!;
+    expect(finding).toMatchObject({ severity: 'evidence', threshold: COLLATERAL_GATE_EVIDENCE_THRESHOLDS.s_smear, reason: expect.stringContaining('blurred or smeared') });
+    expect(finding.box.x).toBeLessThanOrEqual(20); expect(finding.box.y).toBeLessThanOrEqual(40);
+    expect(finding.box.x + finding.box.width).toBeGreaterThanOrEqual(80); expect(finding.box.y + finding.box.height).toBeGreaterThanOrEqual(100);
+    expect(finding.box.x + finding.box.width).toBeLessThanOrEqual(90);
+    expect(admitted.flagged).toBe(false); expect(admitted.strong).toBe(false);
+  });
+  it('gives an identical candidate 0 on both metrics', () => {
+    const report = evaluateCollateralGate(smearSrc, new Uint8Array(smearSrc), none(W, H));
+    expect(report.metrics.s_smear).toBe(0); expect(report.metrics.g_edge_shift).toBe(0);
+  });
+  it('keeps a brightness shift that keeps the texture under 0.1, and ignores untextured change (the texture mask)', () => {
+    // A brightened textured patch, and brightened fine grain that clips to white: the grain's gradients are all lost, but
+    // they sit under the frame's texture floor, so that component has no textured pixels and scores 0.
+    const brighter = shift(shift(smearSrc, W, 20, 40, 80, 100, 35), W, 105, 10, 195, 150, 80);
+    const report = evaluateCollateralGate(smearSrc, brighter, none(W, H));
+    expect(report.metrics.s_smear).toBeLessThan(0.1)
+  });
+  it('ignores a changed component below 0.1% of the frame and down-weights one with under 2000 textured pixels', () => {
+    // The same 10 x 10 smear: about 300 px once dilated, over the floor of a 200 x 160 frame (32 px) but under 1200 x 600's (720 px).
+    const small = evaluateCollateralGate(smearSrc, boxBlur(smearSrc, W, 20, 40, 30, 50), none(W, H)).metrics.s_smear;
+    expect(small).toBeGreaterThan(0); expect(small).toBeLessThan(0.2);
+    const big = 600, src = smearSource(big * 2, big);
+    const tiny = evaluateCollateralGate(src, boxBlur(src, big * 2, 100, 100, 110, 110), none(big * 2, big));
+    expect(tiny.metrics.s_smear).toBe(0);
+    expect(evaluateCollateralGate(src, boxBlur(src, big * 2, 100, 100, 160, 160), none(big * 2, big)).metrics.s_smear).toBeGreaterThan(0.5);
+  }, 30000);
+  it('excludes a protected interior', () => {
+    const covered = buildCollateralRegions({ width: W, height: H, products: [rect(8, 28, 92, 112)] });
+    expect(evaluateCollateralGate(smearSrc, blurred, covered).metrics.s_smear).toBe(0);
+  });
+  it('measures g_edge_shift: 0 for identical edges (recoloured inside), over 0 for a translated edge, never a finding', () => {
+    const flat = new Uint8Array(N * 4);
+    const bar = (x0: number, value: number) => { const out = new Uint8Array(N * 4); for (let i = 0; i < N; i++) { const x = i % W; const v = x >= x0 && x < x0 + 30 ? value : 180; out.set([v, v, v, 255], i * 4); } return out; };
+    flat.set(bar(60, 40));
+    expect(evaluateCollateralGate(flat, new Uint8Array(flat), none(W, H)).metrics.g_edge_shift).toBe(0);
+    // Recoloured with the edges in place: at most the sub-pixel jitter of non-maximum suppression on a new contrast.
+    const same = evaluateCollateralGate(flat, bar(60, 90), none(W, H), undefined, allEvidence);
+    expect(same.changedFraction).toBeGreaterThan(0);
+    expect(same.metrics.g_edge_shift).toBeLessThanOrEqual(0.5);
+    const moved = evaluateCollateralGate(flat, bar(66, 40), none(W, H), undefined, allEvidence);
+    expect(moved.metrics.g_edge_shift).toBeGreaterThan(2);
+    expect([...same.findings, ...moved.findings].some(f => f.metric === 'g_edge_shift')).toBe(false);
+    // With a person mask, only components touching it count.
+    const elsewhere = buildCollateralRegions({ width: W, height: H, people: [rect(150, 20, 190, 150)] });
+    expect(evaluateCollateralGate(flat, bar(66, 40), elsewhere).metrics.g_edge_shift).toBe(0);
   });
 });
