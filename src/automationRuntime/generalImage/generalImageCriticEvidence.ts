@@ -59,12 +59,15 @@ export function generalImageUnaddressedCollateralBoxes(boxes: readonly GeneralIm
   const cited = (findings ?? []).map(finding => findingPixelBox(finding.bbox, width, height));
   return boxes.filter(box => !cited.some(found => found.x < box.x + box.width + pad && found.x + found.width > box.x - pad && found.y < box.y + box.height + pad && found.y + found.height > box.y - pad));
 }
+/** What an added open minor finding says: its class and its two observations. */
+export type GeneralImageOpenFindingNote = Readonly<Pick<GeneralImageQualityFinding, 'category' | 'sourceObservation' | 'candidateObservation'>>;
+const COLLATERAL_NOTE: GeneralImageOpenFindingNote = Object.freeze({ category: 'other', sourceObservation: 'Host collateral check flagged changed pixels here.', candidateObservation: 'The review gave no finding at this flagged box.' });
 /**
- * Open minor findings for host collateral boxes no review finding addressed, cited on the full source and candidate views, so a
- * withheld or unaddressed box stays an open finding on the retained review; returns the evidence unchanged when the context has no
- * full-view pair, there is no requirement to cite, or the finding limit is already reached.
+ * Open minor findings for source-pixel boxes a host check left unresolved, cited on the full source and candidate views, so a withheld
+ * or kept accept still records them on the retained review; returns the evidence unchanged when the context has no full-view pair,
+ * there is no requirement to cite, or the finding limit is already reached.
  */
-export function generalImageWithCollateralFindings(evidence: GeneralImageQualityEvidence, context: GeneralImageQualityReviewContext, boxes: readonly GeneralImageInspectionRect[], requirementId: string | undefined): GeneralImageQualityEvidence {
+export function generalImageWithOpenMinorFindings(evidence: GeneralImageQualityEvidence, context: GeneralImageQualityReviewContext, boxes: readonly GeneralImageInspectionRect[], requirementId: string | undefined, note: GeneralImageOpenFindingNote): GeneralImageQualityEvidence {
   const source = context.views.find(view => view.role === 'source' && view.kind === 'individual-full');
   const candidate = source && context.views.find(view => view.role === 'candidate' && view.kind === 'individual-full' && JSON.stringify(view.sourceRect) === JSON.stringify(source.sourceRect));
   const sourceView = source?.viewId, candidateView = candidate?.viewId, { sourceWidth: width, sourceHeight: height } = context;
@@ -75,13 +78,15 @@ export function generalImageWithCollateralFindings(evidence: GeneralImageQuality
     const right = Math.max(x, Math.min(width, box.x + box.width)), bottom = Math.max(y, Math.min(height, box.y + box.height));
     if (right <= x || bottom <= y) return [];
     return [Object.freeze({
-      requirementId, viewIds: Object.freeze([sourceView, candidateView]), bbox: Object.freeze({ x: x / width, y: y / height, width: (right - x) / width, height: (bottom - y) / height }), category: 'other' as const,
-      sourceObservation: 'Host collateral check flagged changed pixels here.', candidateObservation: 'The review gave no finding at this flagged box.',
+      requirementId, viewIds: Object.freeze([sourceView, candidateView]), bbox: Object.freeze({ x: x / width, y: y / height, width: (right - x) / width, height: (bottom - y) / height }), ...note,
       origin: 'uncertain' as const, disposition: 'uncertain' as const, severity: 'minor' as const, confidence: 'low' as const, suggestedIntervention: 'request-evidence' as const,
     })];
   });
   return added.length === 0 ? evidence : Object.freeze({ ...evidence, findings: Object.freeze([...evidence.findings, ...added]) });
 }
+/** Open minor findings for host collateral boxes no review finding addressed (generalImageWithOpenMinorFindings with the collateral note). */
+export const generalImageWithCollateralFindings = (evidence: GeneralImageQualityEvidence, context: GeneralImageQualityReviewContext, boxes: readonly GeneralImageInspectionRect[], requirementId: string | undefined): GeneralImageQualityEvidence =>
+  generalImageWithOpenMinorFindings(evidence, context, boxes, requirementId, COLLATERAL_NOTE);
 /** Prior-finding rects take the automatic slots before generic diagnostic rects, then measured change clusters, each skipped when already contained. */
 export function generalImageAutoEvidenceRects(prior: readonly GeneralImageInspectionRect[], generic: readonly GeneralImageInspectionRect[], max: number, changes: readonly GeneralImageInspectionRect[] = []): readonly GeneralImageInspectionRect[] {
   const rects: GeneralImageInspectionRect[] = [];

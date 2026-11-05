@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { GENERAL_IMAGE_TEST_POLICY, generalImageTestTurn } from '@/test/generalImageModelFixture';
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { parseGeneralImageModelRequest } from '@/lib/automation/generalImage/protocol';
+import { validateGeneralImageQualityEvidence } from '@/lib/automation/generalImage/qualityEvidenceProtocol';
 import { GENERAL_IMAGE_LIMITS, GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageModelRequest, type GeneralImageProposal, type GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
 import { GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, type GeneralImageQualityBox, type GeneralImageQualityFinding } from '@/lib/automation/generalImage/qualityEvidenceTypes';
 import { createGeneralImageTaskController, type GeneralImageTaskControllerOptions } from './generalImageTaskController';
@@ -13,7 +14,6 @@ const source: GeneralImageAsset = { id: 'source', name: 'Original', role: 'sourc
 // The plan's inventory in the COMPOSITE_TELL_INVENTORY_GUIDANCE wording: a pale halo and a contact problem, in source pixels.
 const INVENTORY = 'Inventory: pale halo along the left rim [60, 40, 30, 120]; missing contact shadow under the base [300, 340, 180, 40]. Then fix them one at a time.';
 const HALO: GeneralImageQualityBox = { x: 0.1, y: 0.1, width: 0.05, height: 0.3 };
-const CONTACT: GeneralImageQualityBox = { x: 0.5, y: 0.85, width: 0.3, height: 0.1 };
 const A: GeneralImageQualityBox = { x: 0.02, y: 0.05, width: 0.05, height: 0.05 };
 const B: GeneralImageQualityBox = { x: 0.85, y: 0.6, width: 0.1, height: 0.1 };
 
@@ -47,20 +47,23 @@ async function run(reviews: readonly Review[], options: GeneralImageTaskControll
   return { controller, planners, critics, worker };
 }
 const boxesOf = (request: GeneralImageModelRequest | undefined) => (request?.priorOpenFindings ?? []).map(entry => entry.bbox);
-const close = (box: GeneralImageQualityBox) => ({ x: expect.closeTo(box.x, 6), y: expect.closeTo(box.y, 6), width: expect.closeTo(box.width, 6), height: expect.closeTo(box.height, 6) });
 
 describe("tell ledger ('carry')", () => {
-  it('carries a two-item plan inventory to the next planner request as priorOpenFindings and one feedback line', async () => {
+  it('carries a two-item plan inventory to the next planner as feedback text only, never as priorOpenFindings', async () => {
     const f = await run([{ verdict: 'revise', findings: [] }], { tellLedger: 'carry' });
     expect(f.planners[0]).not.toHaveProperty('priorOpenFindings');
     const second = f.planners[1]!;
-    expect(second.priorOpenFindings).toEqual([
-      { bbox: close(HALO), severity: 'major', category: 'matte-edge' },
-      { bbox: close(CONTACT), severity: 'major', category: 'contact' },
-    ]);
-    expect(second.feedback).toContain('Open composite tells (plan inventory and earlier reviews; normalized source boxes): [x 0.100, y 0.100, w 0.050, h 0.300] major matte-edge; [x 0.500, y 0.850, w 0.300, h 0.100] major contact. Address one tell class per step');
+    expect(second).not.toHaveProperty('priorOpenFindings'); expect(f.critics[0]).not.toHaveProperty('priorOpenFindings');
+    expect(second.feedback).toContain("Open composite tells (normalized source boxes). From the plan inventory (the plan's own guesses, no review has cited them): [x 0.100, y 0.100, w 0.050, h 0.300] major matte-edge; [x 0.500, y 0.850, w 0.300, h 0.100] major contact. Address one tell class per step");
+    f.controller.dispose();
+  });
+  it('gives planner and critic a review-cited item as priorOpenFindings, but a plan-inventory item only as planner text', async () => {
+    const f = await run([{ verdict: 'revise', findings: [{ bbox: A }] }, { verdict: 'accept', findings: [] }], { tellLedger: 'carry' });
+    const planner = f.planners[2]!, critic = f.critics[1]!;
+    expect(boxesOf(planner)).toEqual([A]); expect(boxesOf(critic)).toEqual([A]);
+    expect(planner.feedback).toContain("From the plan inventory (the plan's own guesses, no review has cited them): [x 0.100, y 0.100, w 0.050, h 0.300] major matte-edge; [x 0.500, y 0.850, w 0.300, h 0.100] major contact. Cited by earlier reviews: [x 0.020, y 0.050, w 0.050, h 0.050] major matte-edge.");
     // The worker admits a planner request that carries priorOpenFindings.
-    expect(parseGeneralImageModelRequest(JSON.parse(JSON.stringify(second)))?.priorOpenFindings).toHaveLength(2);
+    expect(parseGeneralImageModelRequest(JSON.parse(JSON.stringify(planner)))?.priorOpenFindings).toHaveLength(1);
     f.controller.dispose();
   });
   it('gives the third critic every open finding: A from candidate 1 as well as B from candidate 2', async () => {
@@ -117,6 +120,9 @@ describe("tell ledger 'carry+continue'", () => {
     const snapshot = f.controller.getSnapshot();
     expect(snapshot.candidates.map(candidate => candidate.review)).toEqual(['accepted']);
     expect(snapshot.journal.some(entry => entry.summary === 'Accept kept: an open composite tell is still a major defect, and no repair cycle is left.')).toBe(true);
+    // The kept accept records the unrepaired tell on the retained review as an open minor finding, as coverage does.
+    expect(snapshot.candidates[0]!.qualityEvidence?.findings).toEqual([expect.objectContaining({ severity: 'major', disposition: 'defect' }), expect.objectContaining({ severity: 'minor', disposition: 'uncertain', category: 'matte-edge', bbox: { x: 60 / W, y: 40 / H, width: 30 / W, height: 120 / H } })]);
+    expect(validateGeneralImageQualityEvidence(snapshot.candidates[0]!.qualityEvidence!, snapshot.candidates[0]!.qualityReviewContext!, snapshot.requirements)).toBe(true);
     f.controller.dispose();
   });
 });

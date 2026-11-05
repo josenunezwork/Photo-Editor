@@ -25,6 +25,7 @@
  * leave-one-task-out rule decides promotion; see COLLATERAL_GATE_MEASUREMENT_ONLY); g_edge_shift never raises a finding.
  */
 import type { GeneralImageInspectionRect } from '@/lib/automation/generalImage/types';
+import { formatGeneralImageCollateralFact } from '@/lib/automation/generalImage/collateralFacts';
 import { squaredDistanceTransform } from './selectivePaste';
 
 export const COLLATERAL_GATE_VERSION = 2;
@@ -676,16 +677,13 @@ export function collateralEvidenceCrops(report: CollateralGateReport, width: num
   }
   return crops;
 }
-const findingPlace = (f: CollateralFinding) => `${f.reason} at x ${f.box.x}-${f.box.x + f.box.width}, y ${f.box.y}-${f.box.y + f.box.height}`;
 /** One factual sentence for a summary or journal, strong findings only; empty when nothing is flagged. */
 export function collateralGateFact(report: CollateralGateReport, limit = 3): string {
   if (!report.flagged) return '';
-  const parts = report.findings.filter(f => f.severity !== 'evidence').slice(0, limit).map(findingPlace);
-  return `Host collateral check flagged possible damage outside the requested change: ${parts.join('; ')}. Compare source and candidate crops there before accepting.`;
+  return formatGeneralImageCollateralFact('strong', report.findings.filter(f => f.severity !== 'evidence').slice(0, limit));
 }
 /** Evidence-tier findings as one sentence for the critic only (never the summary); empty when there are none. */
 export function collateralEvidenceFact(report: CollateralGateReport, limit = 3): string {
-  const parts = report.findings.filter(f => f.severity === 'evidence').slice(0, limit).map(findingPlace);
-  if (!parts.length) return '';
-  return `Host collateral evidence (weak signals for inspection, not proof of damage): ${parts.join('; ')}. Look at source and candidate crops there and judge each on sight.`;
+  const places = report.findings.filter(f => f.severity === 'evidence').slice(0, limit);
+  return places.length ? formatGeneralImageCollateralFact('evidence', places) : '';
 }

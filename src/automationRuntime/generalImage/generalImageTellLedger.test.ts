@@ -86,6 +86,22 @@ describe('createTellLedger', () => {
     ledger.recordReview('c6', 'accepted', [finding(box, { disposition: 'nonissue', severity: 'none' }), finding(box, { severity: 'minor' })]);
     expect(ledger.open()).toEqual([item(box, 'minor')]);
   });
+  it('closes an item only on a nonissue of its own category', () => {
+    const box = { x: 0.4, y: 0.4, width: 0.1, height: 0.1 };
+    const ledger = createTellLedger();
+    ledger.addInventory([item(box)]);
+    ledger.recordReview('c1', 'accepted', [finding(box, { category: 'lighting', disposition: 'nonissue', severity: 'none' })]);
+    expect(ledger.open()).toEqual([item(box)]);
+    ledger.recordReview('c2', 'accepted', [finding(box, { disposition: 'nonissue', severity: 'none' })]);
+    expect(ledger.open()).toEqual([]);
+  });
+  it('filters open() by origin and tags openWithOrigin()', () => {
+    const ledger = createTellLedger(), guessed = { x: 0.1, y: 0.1, width: 0.1, height: 0.1 }, cited = { x: 0.6, y: 0.6, width: 0.1, height: 0.1 };
+    ledger.addInventory([item(guessed)]);
+    ledger.recordReview('c1', 'revise', [finding(cited)]);
+    expect(ledger.open('critic')).toEqual([item(cited)]); expect(ledger.open('inventory')).toEqual([item(guessed)]);
+    expect(ledger.openWithOrigin()).toEqual([{ ...item(guessed), origin: 'inventory' }, { ...item(cited), origin: 'critic' }]);
+  });
   it('ignores none-severity findings and adds uncertain-disposition ones', () => {
     const ledger = createTellLedger();
     ledger.recordReview('c1', 'revise', [finding({ x: 0.1, y: 0.1, width: 0.1, height: 0.1 }, { severity: 'none' }), finding({ x: 0.5, y: 0.5, width: 0.1, height: 0.1 }, { disposition: 'uncertain', severity: 'minor' })]);
@@ -113,9 +129,15 @@ describe('createTellLedger', () => {
 describe('formatGeneralImageTellLedgerFeedback', () => {
   it('stays within 700 characters and lists whole items only', () => {
     expect(formatGeneralImageTellLedgerFeedback([])).toBe('');
-    const many = Array.from({ length: 12 }, (_, index) => item({ x: index / 20, y: 0.5, width: 0.04, height: 0.1 }));
+    const many = Array.from({ length: 12 }, (_, index) => ({ ...item({ x: index / 20, y: 0.5, width: 0.04, height: 0.1 }), origin: index % 2 ? 'critic' as const : 'inventory' as const }));
     const text = formatGeneralImageTellLedgerFeedback(many);
     expect(text.length).toBeLessThanOrEqual(700);
     expect(text).toMatch(/^Open composite tells .*\] major matte-edge\. Address one tell class per step/);
+    expect(text.length + 64).toBeGreaterThan(700);
+  });
+  it('names plan-inventory guesses apart from what earlier reviews cited', () => {
+    const box = { x: 0.1, y: 0.2, width: 0.3, height: 0.4 };
+    expect(formatGeneralImageTellLedgerFeedback([{ ...item(box), origin: 'inventory' }, { ...item(box, 'minor', 'lighting'), origin: 'critic' }])).toBe("Open composite tells (normalized source boxes). From the plan inventory (the plan's own guesses, no review has cited them): [x 0.100, y 0.200, w 0.300, h 0.400] major matte-edge. Cited by earlier reviews: [x 0.100, y 0.200, w 0.300, h 0.400] minor lighting. Address one tell class per step, name the boxes it fixes, and do not finish while one stays open and work remains.");
+    expect(formatGeneralImageTellLedgerFeedback([{ ...item(box), origin: 'critic' }])).not.toContain('plan inventory');
   });
 });

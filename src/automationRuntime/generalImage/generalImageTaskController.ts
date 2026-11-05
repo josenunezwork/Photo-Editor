@@ -24,9 +24,9 @@ import { sameGeneralImageCurrentRegionBase, generalImageTaskRegionCurrentInput, 
 import type { GeneralImageCurrentRegionSelection } from './generalImageWorkingInput';
 import { GENERAL_IMAGE_FINAL_INSPECTION_FEEDBACK, isGeneralImageCriticInspectionFeedback } from '@/lib/automation/generalImage/criticInspectionFeedback';
 import { GENERAL_IMAGE_CRITIC_INSPECTION_COPY } from './generalImageCriticInspectionCopy';
-import { GeneralImageCriticEvidence, pairGeneralImageCriticInspection, generalImageCriticInspectionCapacity, generalImageCriticEvidenceCapacity, generalImagePriorFindingRects, generalImageAutoEvidenceRects, generalImageCoveringRects, GENERAL_IMAGE_POST_CRITIQUE_PLANNER_INSPECTIONS, GENERAL_IMAGE_FRESH_AUTO_EVIDENCE_RECTS, GENERAL_IMAGE_CONTINUATION_AUTO_EVIDENCE_RECTS, generalImageUnaddressedCollateralBoxes, generalImageWithCollateralFindings } from './generalImageCriticEvidence';
+import { GeneralImageCriticEvidence, pairGeneralImageCriticInspection, generalImageCriticInspectionCapacity, generalImageCriticEvidenceCapacity, generalImagePriorFindingRects, generalImageAutoEvidenceRects, generalImageCoveringRects, GENERAL_IMAGE_POST_CRITIQUE_PLANNER_INSPECTIONS, GENERAL_IMAGE_FRESH_AUTO_EVIDENCE_RECTS, GENERAL_IMAGE_CONTINUATION_AUTO_EVIDENCE_RECTS, generalImageUnaddressedCollateralBoxes, generalImageWithCollateralFindings, generalImageWithOpenMinorFindings } from './generalImageCriticEvidence';
 import { createTellLedger, formatGeneralImageTellLedgerFeedback, generalImageTellBoxesOverlap, parseCompositeTellInventory } from './generalImageTellLedger';
-import { extractCollateralBoxes, formatGeneralImageCoverageBox as formatCoverageBox, generalImageCriticCoverage, generalImageCriticCoverageFeedback as criticCoverageFeedback, type GeneralImageCriticCoverage } from './generalImageChangeAtlas';
+import { createGeneralImageSubjectMaskCache, extractCollateralBoxes, formatGeneralImageCoverageBox as formatCoverageBox, generalImageCriticCoverage, generalImageCriticCoverageFeedback as criticCoverageFeedback, type GeneralImageCriticCoverage } from './generalImageChangeAtlas';
 import { GENERAL_IMAGE_BUDGET_DELIVERY_CALLS, GENERAL_IMAGE_BUDGET_DELIVERY_COPY, GENERAL_IMAGE_DEADLINE_RESERVE_COPY, generalImageCycleEstimate, generalImageCycleFits, generalImageMinorFindingDelivery, generalImageWithinDeadlineReserve } from './generalImageDeadlineReserve';
 import { parseGeneralImageExperimentRequest } from '@/lib/automation/generalImage/protocol';
 import { GENERAL_IMAGE_REPAIR_PARENT_ASSET_ID } from '@/lib/automation/generalImage/localRepairInputTypes';
@@ -1175,7 +1175,9 @@ export function createGeneralImageTaskController(
     if (!live(run) || revision !== view.intentRevision) return null;
     const verifiedFactsTarget = input.sharePreviews && partialRepairTarget?.verifiedFacts ? partialRepairTarget.verifiedFacts : null;
     const verifiedFactsText = verifiedFactsTarget ? formatGeneralImageVerifiedFactsFeedback(verifiedFactsTarget) : '';
-    const openTells = tellLedgerMode !== 'off' && planAdmitted ? currentTellLedger().open() : [];
+    // Plan-inventory guesses reach the planner only as feedback text; priorOpenFindings carries review-cited items alone.
+    const openTells = tellLedgerMode !== 'off' && planAdmitted ? currentTellLedger().openWithOrigin() : [];
+    const criticTells = tellLedgerMode !== 'off' && planAdmitted ? currentTellLedger().open('critic') : [];
     const parts = [generalImageServiceAvailabilityFeedback(serviceAvailability(), repair !== null), refusalGuard.feedback(), workingAvailable() ? WORKING_COPY.sharing : '', repair ? REPAIR_COPY.sharing : '', referenceText, repairContext, plannerBrief(), partialRepairText, verifiedFactsText, plannerNote(), lastQuestion.length === 0 ? '' : `Previous clarification request: ${lastQuestion}`, autonomousQuestions === 0 ? '' : AUTONOMOUS_QUESTION_COPY.answer, formatGeneralImageTellLedgerFeedback(openTells), feedback.slice(0, 6000), plannerAttemptFeedback(), plannerDirectionFeedback()].filter(Boolean);
     const directionFeedback = plannerDirectionFeedback();
     const ordinaryFeedback = qualityFeedback ? [directionFeedback, ...parts.filter(part => part !== directionFeedback)].filter(Boolean).join('\n') : parts.join('\n');
@@ -1236,7 +1238,7 @@ export function createGeneralImageTaskController(
       requirements: Object.freeze(view.requirements.map(({ id, text, status, proof }) => ({ id, text, status, ...(proof ? { proof } : {}) }))),
       step: view.step,
       ...(verifiedFactsTarget ? { verifiedFacts: verifiedFactsTarget } : {}),
-      ...(openTells.length > 0 ? { priorOpenFindings: openTells } : {}),
+      ...(criticTells.length > 0 ? { priorOpenFindings: criticTells } : {}),
       ...(input.sharePreviews ? { regions: regionState.references, regionCapabilities: status?.regionCapabilities ?? [] } : {}),
       ...(!input.intermediateAdmission && methodPlanning && status?.methodRegionPreparation ? { methodRegionPreparation: status.methodRegionPreparation } : {}),
       ...(!input.intermediateAdmission && methodPlanning && status && ordinaryGeneralImageSupportSetCapability(status, input.assets) ? { methodSupportSet: status.methodSupportSet } : {}),
@@ -1289,8 +1291,8 @@ export function createGeneralImageTaskController(
     if (!qualityCurrent()) return null;
     if (qualityReady && !qualityEvidence) { fail(run, 'quality-evidence-unavailable', QUALITY_COPY.unavailable, 'partial'); return null; }
     const lastOpenFindings = Object.freeze((priorFindingCandidate(candidate.id)?.qualityEvidence?.findings ?? []).flatMap(({ bbox, severity, category, disposition }) => disposition === 'nonissue' || severity === 'none' ? [] : [Object.freeze({ bbox, severity, category })]).slice(0, GENERAL_IMAGE_QUALITY_EVIDENCE_LIMITS.findings));
-    // With the ledger on, earlier open tells the last review no longer cites follow the last review's own findings.
-    const priorOpenFindings = tellLedgerMode === 'off' ? lastOpenFindings : Object.freeze([...lastOpenFindings, ...currentTellLedger().open().filter(item => !lastOpenFindings.some(entry => entry.category === item.category && generalImageTellBoxesOverlap(entry.bbox, item.bbox)))].slice(0, GENERAL_IMAGE_QUALITY_EVIDENCE_LIMITS.findings));
+    // With the ledger on, earlier review-cited tells the last review no longer cites follow its own findings; plan guesses never do.
+    const priorOpenFindings = tellLedgerMode === 'off' ? lastOpenFindings : Object.freeze([...lastOpenFindings, ...currentTellLedger().open('critic').filter(item => !lastOpenFindings.some(entry => entry.category === item.category && generalImageTellBoxesOverlap(entry.bbox, item.bbox)))].slice(0, GENERAL_IMAGE_QUALITY_EVIDENCE_LIMITS.findings));
     const routing: GeneralImageModelRequest['routing'] = expert !== 'none' ? { route: 'expert-critic', reason: expert === 'qualification' ? 'method-qualification' : expert === 'generative' ? 'generative-review' : 'uncertain-review' } : { route: 'critic', reason: 'critic' };
     return {
       version: GENERAL_IMAGE_PROTOCOL, ...(input.intermediateAdmission ? { intermediateAdmission: input.intermediateAdmission } : {}), taskId: view.taskId!, intentEpoch: revision, role: 'critic', routingPolicyId: status!.modelRouting.policyId, routing, maxModelCostMicros: input.maxModelCostMicros, ...modelCallCapField, planAllowed: false, goal: view.goal,
@@ -1327,20 +1329,14 @@ export function createGeneralImageTaskController(
     const ceiling = status?.modelRouting['expert-critic'].maxCostMicrosPerCall;
     return scope !== null && methods.hasQualificationCapacity(trial.execution.contentDigest, view.taskId!, trial.invocationId) && ceiling !== undefined && view.modelCalls < modelCallCap && modelReserved + ceiling <= modelAllowance && taskModelReserved + ceiling <= input.maxModelCostMicros;
   };
+  const subjectMask = createGeneralImageSubjectMaskCache(decodeGeneralImageBytes);
   /** Coverage pairs for a generative candidate's review; null when the source or candidate pixels cannot be read. */
   const criticCoverageFor = (source: GeneralImageAsset, candidate: GeneralImageCandidate, views: readonly GeneralImageInspectionRect[], maxPairs: number): GeneralImageCriticCoverage | null => {
     const sourceBytes = decodeGeneralImagePixels(source), candidateBytes = decodeGeneralImagePixels(candidate.pixels);
     if (!sourceBytes || !candidateBytes || source.width !== candidate.pixels.width || source.height !== candidate.pixels.height) return null;
-    const { width, height } = source, N = width * height;
+    const { width, height } = source;
     // The rim is the band around the union of the task's held subject regions; with none the atlas falls back to source edges.
-    let subject: Uint8Array | null = null;
-    for (const region of regionState.resources.values()) {
-      if (region.width !== width || region.height !== height) continue;
-      const alpha = decodeGeneralImageBytes(region.alpha8Base64, N);
-      if (!alpha) continue;
-      subject ??= new Uint8Array(N);
-      for (let i = 0; i < N; i++) if (alpha[i]) subject[i] = 1;
-    }
+    const subject = subjectMask([...regionState.resources.values()], width, height);
     return generalImageCriticCoverage({ source: sourceBytes, candidate: candidateBytes, width, height, views, subject, maxPairs: Math.max(0, maxPairs) });
   };
   /** Another plan, attempt and review fits: the deadline reserve, the measured cycle, the image work and the model calls all allow it. */
@@ -1367,13 +1363,22 @@ export function createGeneralImageTaskController(
     journal('review', `Accept withheld once: ${boxes} had no review finding.`, candidate.id);
     return { proposal: Object.freeze({ ...proposal, verdict: 'revise' as const, issues: Object.freeze([...proposal.issues, issue]) }), quality: recorded };
   };
-  /** With 'carry+continue', an accept that still localizes an open ledger box as a major or critical defect turns into revise once per task (shared with coverage). */
+  /** With 'carry+continue', an accept that still localizes an open ledger box as a major or critical defect turns into revise once per task (shared with coverage); an accept kept for want of a cycle records the tell as an open minor finding. */
   const tellLedgerVerdict = (candidate: GeneralImageCandidate, proposal: Extract<GeneralImageProposal, { kind: 'critique' }>, quality: GeneralImageRetainedQualityReview | null): Readonly<{ proposal: Extract<GeneralImageProposal, { kind: 'critique' }>; quality: GeneralImageRetainedQualityReview | null }> => {
     if (tellLedgerMode !== 'carry+continue' || proposal.verdict !== 'accept' || view.taskId === null || coverageDowngradeTask === view.taskId) return { proposal, quality };
     const open = currentTellLedger().open();
     const hit = ((quality?.qualityEvidence ?? proposal.qualityEvidence)?.findings ?? []).find(finding => finding.disposition === 'defect' && (finding.severity === 'major' || finding.severity === 'critical') && open.some(item => generalImageTellBoxesOverlap(item.bbox, finding.bbox)));
     if (!hit) return { proposal, quality };
-    if (!repairCycleAffordable()) { journal('review', 'Accept kept: an open composite tell is still a major defect, and no repair cycle is left.', candidate.id); return { proposal, quality }; }
+    if (!repairCycleAffordable()) {
+      journal('review', 'Accept kept: an open composite tell is still a major defect, and no repair cycle is left.', candidate.id);
+      // As with coverage, the kept accept records the unrepaired tell on the retained review as an open minor finding.
+      if (!quality) return { proposal, quality };
+      // Outward to whole source pixels, past float noise (0.1 + 0.05 of 600 px is 90.00000000000001).
+      const { sourceWidth: width, sourceHeight: height } = quality.qualityReviewContext, x = Math.floor(hit.bbox.x * width + 1e-6), y = Math.floor(hit.bbox.y * height + 1e-6);
+      const box = { x, y, width: Math.ceil((hit.bbox.x + hit.bbox.width) * width - 1e-6) - x, height: Math.ceil((hit.bbox.y + hit.bbox.height) * height - 1e-6) - y };
+      const note = { category: hit.category, sourceObservation: 'Open-tell ledger: an earlier composite tell sits here.', candidateObservation: `The review still finds a ${hit.severity} defect here; no repair cycle was left.` };
+      return { proposal, quality: Object.freeze({ ...quality, qualityEvidence: generalImageWithOpenMinorFindings(quality.qualityEvidence, quality.qualityReviewContext, [box], hit.requirementId, note) }) };
+    }
     coverageDowngradeTask = view.taskId;
     const { x, y, width, height } = hit.bbox;
     const issue = `Open-tell ledger: the review still finds a ${hit.severity} ${hit.category} defect at the normalized source box [x ${x.toFixed(3)}, y ${y.toFixed(3)}, w ${width.toFixed(3)}, h ${height.toFixed(3)}]. Repair it before accepting.`;

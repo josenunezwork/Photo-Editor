@@ -1,4 +1,5 @@
 import type { GeneralImageInspectionRect } from '@/lib/automation/generalImage/types';
+import { generalImageCollateralSentence, parseGeneralImageCollateralBoxes } from '@/lib/automation/generalImage/collateralFacts';
 import { countNoun } from '@/lib/shell/copyFormat';
 
 /**
@@ -235,26 +236,35 @@ export function generalImageCriticCoverage(input: GeneralImageCriticCoverageInpu
   return Object.freeze({ tiles, atlasPairs: Object.freeze(atlasPairs.map(rect => Object.freeze(rect))), sweepPairs: Object.freeze(sweepPairs.map(rect => Object.freeze(rect))), atlasDroppedTiles, componentsInViews, rimCoverageBefore, rimCoverageAfter: coverageOf(rim, covered) });
 }
 
-// L4's collateral-gate sentences (scripts/generalImageWorker/collateralGate.ts collateralGateFact / collateralEvidenceFact),
-// byte-stable by contract; src cannot import the worker, so the prefixes are restated and the round trip is tested.
-const STRONG_PREFIX = 'Host collateral check flagged possible damage outside the requested change: ';
-const STRONG_SUFFIX = ' Compare source and candidate crops there before accepting.';
-const EVIDENCE_PREFIX = 'Host collateral evidence (weak signals for inspection, not proof of damage): ';
-const EVIDENCE_SUFFIX = ' Look at source and candidate crops there and judge each on sight.';
-const BOX = /at x (\d+)-(\d+), y (\d+)-(\d+)/g;
-const sentence = (summary: string, prefix: string, suffix: string): string => {
-  const start = summary.indexOf(prefix); if (start < 0) return '';
-  const end = summary.indexOf(suffix, start + prefix.length);
-  return end < 0 ? '' : summary.slice(start, end + suffix.length);
-};
 /** The strong collateral sentence and the evidence sentence found in a candidate summary, each '' when absent. */
 export function generalImageCollateralFacts(summary: string): Readonly<{ strong: string; evidence: string }> {
-  return { strong: sentence(summary, STRONG_PREFIX, STRONG_SUFFIX), evidence: sentence(summary, EVIDENCE_PREFIX, EVIDENCE_SUFFIX) };
+  return { strong: generalImageCollateralSentence(summary, 'strong'), evidence: generalImageCollateralSentence(summary, 'evidence') };
 }
 /** Source-pixel boxes of the STRONG collateral sentence ('at x A-B, y C-D'); [] when the sentence is absent. */
-export function extractCollateralBoxes(summary: string): GeneralImageInspectionRect[] {
-  const strong = generalImageCollateralFacts(summary).strong;
-  return [...strong.matchAll(BOX)].map(match => { const [x0, x1, y0, y1] = match.slice(1).map(Number) as [number, number, number, number]; return { x: x0, y: y0, width: Math.max(0, x1 - x0), height: Math.max(0, y1 - y0) }; });
+export const extractCollateralBoxes = (summary: string): GeneralImageInspectionRect[] => parseGeneralImageCollateralBoxes(summary, 'strong');
+
+/** A held subject region: its id, frame and base64 alpha8 bytes. */
+export type GeneralImageSubjectRegion = Readonly<{ id: string; width: number; height: number; alpha8Base64: string }>;
+/**
+ * The union mask of the held subject regions that match the frame, or null when none decodes. Cached: decoding every region per review
+ * is the cost, so the union is recomputed only when the frame size or the held region set (ids, count or region objects) changes.
+ */
+export function createGeneralImageSubjectMaskCache(decode: (base64: string, length: number) => Uint8Array | null) {
+  let key: Readonly<{ width: number; height: number; regions: readonly GeneralImageSubjectRegion[] }> | null = null, mask: Uint8Array | null = null;
+  return (regions: readonly GeneralImageSubjectRegion[], width: number, height: number): Uint8Array | null => {
+    if (key && key.width === width && key.height === height && key.regions.length === regions.length && key.regions.every((region, index) => region === regions[index] || region.id === regions[index]!.id && region.alpha8Base64 === regions[index]!.alpha8Base64)) return mask;
+    const N = width * height;
+    mask = null;
+    for (const region of regions) {
+      if (region.width !== width || region.height !== height) continue;
+      const alpha = decode(region.alpha8Base64, N);
+      if (!alpha) continue;
+      mask ??= new Uint8Array(N);
+      for (let i = 0; i < N; i++) if (alpha[i]) mask[i] = 1;
+    }
+    key = { width, height, regions: Object.freeze([...regions]) };
+    return mask;
+  };
 }
 
 const LISTED_TILES = 12;

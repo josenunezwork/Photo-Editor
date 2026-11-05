@@ -9,6 +9,9 @@ import type { GeneralImagePriorOpenFinding } from '@/lib/automation/generalImage
 export type GeneralImageTellCategory = GeneralImagePriorOpenFinding['category'];
 export type GeneralImageTellSeverity = GeneralImagePriorOpenFinding['severity'];
 export type GeneralImageTellItem = Readonly<{ bbox: GeneralImageQualityBox; severity: GeneralImageTellSeverity; category: GeneralImageTellCategory }>;
+/** 'inventory' items are the first plan's own guesses; 'critic' items were cited by a review. Only critic items are review findings. */
+export type GeneralImageTellOrigin = 'inventory' | 'critic';
+export type GeneralImageTellLedgerItem = GeneralImageTellItem & Readonly<{ origin: GeneralImageTellOrigin }>;
 /** 'uncertain' reviews add their open findings like a rejection: only an accepted or revise review can close an item. */
 export type GeneralImageTellReviewOutcome = 'accepted' | 'revise' | 'rejected' | 'uncertain';
 
@@ -92,19 +95,24 @@ const union = (left: GeneralImageQualityBox, right: GeneralImageQualityBox): Gen
   return unitBox(x, y, Math.max(left.x + left.width, right.x + right.width) - x, Math.max(left.y + left.height, right.y + right.height) - y);
 };
 
-type Entry = { bbox: GeneralImageQualityBox; severity: GeneralImageTellSeverity; category: GeneralImageTellCategory; origin: 'inventory' | 'critic'; order: number };
+type Entry = { bbox: GeneralImageQualityBox; severity: GeneralImageTellSeverity; category: GeneralImageTellCategory; origin: GeneralImageTellOrigin; order: number };
 
 export interface GeneralImageTellLedger {
   addInventory(items: readonly GeneralImageTellItem[]): void;
   recordReview(candidateId: string, outcome: GeneralImageTellReviewOutcome, findings: readonly GeneralImageQualityFinding[]): void;
-  /** Open items, critical > major > minor, inventory before critic-origin within a tier, at most twelve. */
-  open(): readonly GeneralImageTellItem[];
+  /** Open items (only `origin`'s when given), critical > major > minor, inventory before critic-origin within a tier, at most twelve. */
+  open(origin?: GeneralImageTellOrigin): readonly GeneralImageTellItem[];
+  /** open() with each item's origin, for the planner feedback text. */
+  openWithOrigin(): readonly GeneralImageTellLedgerItem[];
   reset(): void;
 }
 
 export function createTellLedger(): GeneralImageTellLedger {
   let entries: Entry[] = [];
   let order = 0;
+  const ranked = (origin?: GeneralImageTellOrigin) => entries.filter(entry => origin === undefined || entry.origin === origin)
+    .sort((left, right) => SEVERITY_RANK[right.severity] - SEVERITY_RANK[left.severity] || (left.origin === right.origin ? 0 : left.origin === 'inventory' ? -1 : 1) || left.order - right.order)
+    .slice(0, GENERAL_IMAGE_QUALITY_EVIDENCE_LIMITS.findings);
   const add = (item: GeneralImageTellItem, origin: Entry['origin']) => {
     // Same category, overlapping, and the union stays within 1.5x the larger box: merge; otherwise keep the item separate.
     const target = entries.find(entry => entry.category === item.category && generalImageTellBoxesOverlap(entry.bbox, item.bbox)
@@ -120,37 +128,38 @@ export function createTellLedger(): GeneralImageTellLedger {
   return {
     addInventory(items) { for (const item of items) add(item, 'inventory'); },
     recordReview(_candidateId, outcome, findings) {
-      // Close first, so a defect the same review places at the same box keeps (or reopens) the item.
+      // Close first, so a defect the same review places at the same box keeps (or reopens) the item; a nonissue closes only its own category.
       if (outcome === 'accepted' || outcome === 'revise') {
         const cleared = findings.filter(finding => finding.disposition === 'nonissue');
-        if (cleared.length > 0) entries = entries.filter(entry => !cleared.some(finding => generalImageTellBoxesOverlap(entry.bbox, finding.bbox)));
+        if (cleared.length > 0) entries = entries.filter(entry => !cleared.some(finding => finding.category === entry.category && generalImageTellBoxesOverlap(entry.bbox, finding.bbox)));
       }
       for (const finding of findings) {
         if (finding.disposition === 'nonissue' || finding.severity === 'none') continue;
         add({ bbox: finding.bbox, severity: finding.severity, category: finding.category }, 'critic');
       }
     },
-    open() {
-      return Object.freeze([...entries]
-        .sort((left, right) => SEVERITY_RANK[right.severity] - SEVERITY_RANK[left.severity] || (left.origin === right.origin ? 0 : left.origin === 'inventory' ? -1 : 1) || left.order - right.order)
-        .slice(0, GENERAL_IMAGE_QUALITY_EVIDENCE_LIMITS.findings)
-        .map(({ bbox, severity, category }) => Object.freeze({ bbox, severity, category })));
-    },
+    open(origin) { return Object.freeze(ranked(origin).map(({ bbox, severity, category }) => Object.freeze({ bbox, severity, category }))); },
+    openWithOrigin() { return Object.freeze(ranked().map(({ bbox, severity, category, origin }) => Object.freeze({ bbox, severity, category, origin }))); },
     reset() { entries = []; order = 0; },
   };
 }
 
-/** Planner feedback for open ledger items, at most 700 characters: the boxes, their classes and the one-class-per-step instruction. */
+/**
+ * Planner feedback for open ledger items, at most 700 characters: the boxes and classes, split into the plan inventory's own guesses
+ * and what earlier reviews cited, then the one-class-per-step instruction. Items are taken in the given order while they fit.
+ */
 export const GENERAL_IMAGE_TELL_FEEDBACK_MAX_CHARACTERS = 700;
-export function formatGeneralImageTellLedgerFeedback(items: readonly GeneralImageTellItem[]): string {
-  if (items.length === 0) return '';
-  const head = 'Open composite tells (plan inventory and earlier reviews; normalized source boxes): ';
-  const tail = '. Address one tell class per step, name the boxes it fixes, and do not finish while one stays open and work remains.';
-  const listed: string[] = [];
-  for (const { bbox, severity, category } of items) {
-    const entry = `[x ${bbox.x.toFixed(3)}, y ${bbox.y.toFixed(3)}, w ${bbox.width.toFixed(3)}, h ${bbox.height.toFixed(3)}] ${severity} ${category}`;
-    if (head.length + [...listed, entry].join('; ').length + tail.length > GENERAL_IMAGE_TELL_FEEDBACK_MAX_CHARACTERS) break;
-    listed.push(entry);
+export function formatGeneralImageTellLedgerFeedback(items: readonly GeneralImageTellLedgerItem[]): string {
+  const head = 'Open composite tells (normalized source boxes). ';
+  const tail = ' Address one tell class per step, name the boxes it fixes, and do not finish while one stays open and work remains.';
+  const listed: Record<GeneralImageTellOrigin, string[]> = { inventory: [], critic: [] };
+  const text = () => {
+    const groups = [listed.inventory.length ? `From the plan inventory (the plan's own guesses, no review has cited them): ${listed.inventory.join('; ')}.` : '', listed.critic.length ? `Cited by earlier reviews: ${listed.critic.join('; ')}.` : ''];
+    return `${head}${groups.filter(Boolean).join(' ')}${tail}`;
+  };
+  for (const { bbox, severity, category, origin } of items) {
+    listed[origin].push(`[x ${bbox.x.toFixed(3)}, y ${bbox.y.toFixed(3)}, w ${bbox.width.toFixed(3)}, h ${bbox.height.toFixed(3)}] ${severity} ${category}`);
+    if (text().length > GENERAL_IMAGE_TELL_FEEDBACK_MAX_CHARACTERS) { listed[origin].pop(); break; }
   }
-  return listed.length === 0 ? '' : `${head}${listed.join('; ')}${tail}`;
+  return listed.inventory.length + listed.critic.length === 0 ? '' : text();
 }
