@@ -121,9 +121,11 @@ describe('qualified Python helper model discovery', () => {
     };
     const harmonize = 'call harmonize_subject_to_scene on the current image';
     const shadow = 'call add_contact_shadow on the current image';
-    for (const feedback of ['The nurse has a color mismatch with the corridor.', 'Subject tone does not match the warm scene.', 'white-balance inconsistent between subject and room', 'She looks pasted-on.', 'Harmonise the subject with the scene light.', 'exposure mismatch on the figure', 'Fix mismatched lighting or color on the products.']) {
+    for (const feedback of ['The nurse has a color mismatch with the corridor.', 'Subject tone does not match the warm scene.', 'white-balance inconsistent between subject and room', 'She looks pasted-on.', 'Harmonise the subject with the scene light.', 'exposure mismatch on the figure']) {
       expect(steer(feedback)).toContain(harmonize);
     }
+    // The shared s01-s08 goal wording is not evidence of a mismatch.
+    expect(steer('Fix mismatched lighting or color on the products.')).not.toContain(harmonize);
     for (const feedback of ['No contact shadow under the feet.', 'Missing cast shadows on the floor.', 'the person is floating above the floor', 'The product floats.', 'weak grounding at the base', 'drop shadow absent']) {
       expect(steer(feedback)).toContain(shadow);
     }
@@ -170,7 +172,7 @@ describe('qualified Python helper model discovery', () => {
 /** wave34-001 s02-04-multi-unit-mailboxes model-request-1.json (the turn that chose a full-frame shadow image-edit), previews stripped. */
 const W34_S02_TURN_1 = {'version':'general-image-v13','taskId':'s02-04-multi-unit-mailboxes','intentEpoch':0,'role':'planner','routingPolicyId':'063607b37a71cdb8e383d8d514883eb1d91d97d9c6f0162a24fbc9b754303865','routing':{'route':'routine','reason':'routine'},'maxModelCostMicros':9840000,'maxModelCalls':24,'planAllowed':true,'planRequired':true,'goal':"Make this composite marketing image look like one real, naturally photographed scene. The mailbox or storage products (and any people) were placed into a generated environment. Find and fix whatever gives that away: hard, haloed or mismatched subject edges, matte remnants, mismatched lighting or color, missing or floating contact shadows, and anything physically implausible or obviously AI-generated (warped or impossible geometry, garbled signage, malformed hands or limbs, duplicated or melting objects). Preserve the products exactly: door layout, numbers, locks, branding, hardware and proportions. Keep people's identities, poses and positions, the camera framing and real photographic detail. Do not redraw product lettering, invent objects or blur away useful detail. Preserve every source alpha byte. Full-image permission is an outer safety ceiling, not an instruction to regenerate everything. Inspect the combined result closely and report remaining limits honestly.",'assets':[{'id':'source','name':'source','role':'source','width':760,'height':761}],'journal':[],'previews':[],'feedback':'Image-service availability: available. The image service is enabled and the existing allowance can cover another call. Do not infer unsupported geometry from an unavailable service.\nStart from the submitted goal.','previousProgram':null,'shareEvidence':true,'remainingExperiments':16,'remainingInspections':4,'remainingRegionOperations':8,'remainingMethodCreations':0,'remainingTaskMs':1199844,'cycleEstimateMs':240000,'remainingModelCalls':24,'modelCallCapacity':{'remainingGlobalCalls':24,'remainingBudgetMicros':9840000,'plannerRoute':'routine','plannerCeilingMicros':410000,'remainingPlannerCalls':24,'criticCeilingMicros':410000,'remainingCriticCallsAfterPlanner':23,'expertCriticCeilingMicros':410000,'remainingExpertCriticCallsAfterPlanner':23},'observations':[],'userDirections':[],'imageServicesAllowed':true,'imageService':{'provider':'gemini','model':'gemini-nano-banana-2.1','maxCostMicrosPerCall':4520000,'executionRevision':'gemini-image-jpeg-full-frame-v4-best-of-routed-26b1bc25-ranked-v1'},'maxImageCostMicros':36160000,'requirements':[{'id':'req-1','text':'Make this composite marketing image look like one real, naturally photographed scene. The mailbox or storage products (and any people) were placed into a generated environment. Find and fix whatever gives that away: hard, haloed or mismatched subject edges, matte remnants, mismatched lighting or col','status':'open'}],'step':1,'browserMeasurement':null,'regionCapabilities':[{'modelId':'sam3.1-multiplex','checkpointSha256':'0567debeec80ba4ac6369540c6c248025283cb3ff2b92827509e57e2b3541cb6','scoreModes':[{'promptKind':'geometric','scoreKind':'predicted-iou'},{'promptKind':'text','scoreKind':'detector-confidence'}]}]} as unknown as GeneralImageModelRequest;
 const PNG_1X1 = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
-const HELPER_ROW = 'contact or cast shadow under a product or person -> pythonTools add_contact_shadow with the SAM subject mask and a SAM floor region as ground_mask, first; a bounded image-edit for that shadow only after the helper candidate was reviewed and still failed; subject tone or color cast mismatch -> pythonTools harmonize_subject_to_scene first';
+const HELPER_ROW = 'contact or cast shadow under a product or person -> pythonTools add_contact_shadow with the SAM subject mask and a SAM floor region as ground_mask, first; a bounded image-edit for that shadow only after the helper candidate was reviewed and still failed; a review-cited subject tone or color cast mismatch -> pythonTools harmonize_subject_to_scene first, never on a subject the goal says to preserve exactly without that citation';
 const OLD_SHADOW_ROW = 'material or real-surface recolor, contact or cast shadow, relighting and light direction';
 const INVENTORY = 'open its summary with a composite-tell inventory';
 const CRITIC_RULES = ['A changed albedo, hue, lettering or metal color of a protected product is a defect, never lighting integration.', 'A dark outline, ring or dashed line under a base is a painted defect; a real contact shadow is a soft gradient with no outline.', 'Subject texture that was smoothed or softened is damage, not cleanup.', 'A candidate with no visible change at a cited box is not progress there, and restraint is not grounds to accept.', 'When the feedback lists change-atlas pairs or host collateral boxes, give one localized finding per listed box.'];
@@ -191,19 +193,23 @@ describe('helper-first shadow and harmonize routing, first-plan inventory and cr
     expect(text).not.toContain(OLD_SHADOW_ROW);
     expect(text).toContain('material or real-surface recolor, relighting and light direction, reflections, texture or finish harmonization');
     expect(text).not.toContain('also fine');
-    // Turn 1 has no critique: the goal ("missing or floating contact shadows") and requirement ("Harmonize") carry both helper steers.
-    expect(text).toContain('call add_contact_shadow on the current image');
-    expect(text).toContain('call harmonize_subject_to_scene on the current image');
+    // Turn 1 has no critique: the shared goal ("missing or floating contact shadows") and requirement ("Harmonize") steer neither helper.
+    expect(text).not.toContain('call add_contact_shadow on the current image');
+    expect(text).not.toContain('call harmonize_subject_to_scene on the current image');
     expect(text).toContain(INVENTORY);
+    // With no Python experiments left the helpers cannot run, so the shadow stays on the image-edit row.
+    const exhausted = modelText(contract({ ...W34_S02_TURN_1, remainingExperiments: 0 }));
+    expect(exhausted).toContain(OLD_SHADOW_ROW);
+    expect(exhausted).not.toContain(HELPER_ROW);
     // Without the qualified toolkit the helpers do not exist, so the shadow stays on the image-edit row.
     expect(modelText(contract(W34_S02_TURN_1, null))).toContain(OLD_SHADOW_ROW);
     expect(modelText(contract(W34_S02_TURN_1, tools))).not.toContain(HELPER_ROW);
   });
 
-  it('steers the helpers from the goal, a requirement or a prior open finding, not only from feedback', () => {
+  it('steers the helpers from feedback or a prior open finding, never from the goal or requirement text', () => {
     const shadow = 'call add_contact_shadow on the current image', harmonize = 'call harmonize_subject_to_scene on the current image';
-    expect(modelText(contract({ ...request(), goal: 'Add a soft contact shadow under the chair.', feedback: '' }))).toContain(shadow);
-    expect(modelText(contract({ ...request(), requirements: [{ id: 'req-1', text: 'The pasted nurse has a color mismatch with the corridor.' }] }))).toContain(harmonize);
+    expect(modelText(contract({ ...request(), goal: 'Add a soft contact shadow under the chair.', feedback: '' }))).not.toContain(shadow);
+    expect(modelText(contract({ ...request(), requirements: [{ id: 'req-1', text: 'The pasted nurse has a color mismatch with the corridor.' }] }))).not.toContain(harmonize);
     const prior = { ...request(), priorOpenFindings: [{ bbox: { x: 0.4, y: 0.8, width: 0.2, height: 0.1 }, severity: 'minor', category: 'contact' }] } as GeneralImageModelRequest;
     expect(modelText(contract(prior))).toContain(shadow);
     const texture = { ...request(), priorOpenFindings: [{ bbox: { x: 0.4, y: 0.8, width: 0.2, height: 0.1 }, severity: 'minor', category: 'texture' }] } as GeneralImageModelRequest;

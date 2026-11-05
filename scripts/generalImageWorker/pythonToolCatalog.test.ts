@@ -58,7 +58,8 @@ describe('add_contact_shadow and harmonize_subject_to_scene catalog entries', ()
     expect(catalog.addContactShadow!.useWhen).toMatch(/^First-line route when the goal, a requirement or a critique says a pasted product or person floats/);
     expect(catalog.addContactShadow!.useWhen).toContain('run it before any image-edit for that shadow');
     expect(catalog.addContactShadow!.useWhen).toContain("use one for a ground contact only after this helper's reviewed candidate still fails");
-    expect(catalog.harmonizeSubjectToScene!.useWhen).toMatch(/^First-line route when the goal, a requirement or a critique says a pasted subject's tone/);
+    expect(catalog.harmonizeSubjectToScene!.useWhen).toMatch(/^First-line route when a critique or an open finding says a pasted subject's tone/);
+    expect(catalog.harmonizeSubjectToScene!.useWhen).toContain('not on a subject the goal says to preserve exactly unless a critique cites the mismatch');
     expect(catalog.harmonizeSubjectToScene!.useWhen).toContain("only after this helper's reviewed candidate still shows it");
     for (const entry of [catalog.addContactShadow!, catalog.harmonizeSubjectToScene!]) expect(JSON.stringify(entry)).not.toContain('also fine');
   });
