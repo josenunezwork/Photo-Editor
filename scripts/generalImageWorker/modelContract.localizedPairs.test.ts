@@ -11,6 +11,7 @@ import { GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, type GeneralImageQualityEvidence
 import { validateGeneralImageQualityEvidence, verifyGeneralImageQualityReviewContext } from '@/lib/automation/generalImage/qualityEvidenceProtocol';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest, type GeneralImagePreview } from '@/lib/automation/generalImage/types';
 import { prepareGeneralImageModelContract, validateGeneralImageModelProposal } from './modelContract';
+import { modelMetadata } from './modelContractTestView';
 
 const full = { x: 0, y: 0, width: 100, height: 100 };
 const detail = { x: 10, y: 10, width: 30, height: 30 };
@@ -66,7 +67,7 @@ describe('localized finding schema pairs', () => {
     expect(findingViewIdItems(contract.schema)).toEqual([{ type: 'string', pattern: '^quality-view-[0-9]{1,2}$' }, { type: 'string', pattern: '^quality-view-[0-9]{1,2}$' }]);
     expect(contract.previews).toHaveLength(previews.length);
     expect(contract.previews.map(item => item.dataUrl)).toEqual(previews.map(item => item.dataUrl));
-    expect(JSON.parse(contract.metadata).qualityEvidence.views.map((view: { viewId: string }) => view.viewId)).toEqual(views.map(view => view.viewId));
+    expect(modelMetadata(contract).qualityEvidence.views.map((view: { viewId: string }) => view.viewId)).toEqual(views.map(view => view.viewId));
     expect(validateGeneralImageQualityEvidence(evidence(['quality-view-2', 'quality-view-3']), context, request.requirements)).toBe(true);
     expect(validateGeneralImageQualityEvidence(evidence(['quality-view-0', 'quality-view-1', 'quality-view-2', 'quality-view-3']), context, request.requirements)).toBe(true);
   });
@@ -105,7 +106,7 @@ describe('localized finding schema pairs', () => {
     expect(new Ajv().validateSchema(contract.schema)).toBe(true);
     expect(field(findingSchema, 'maxItems')).toBe(12);
     expect(contract.previews).toHaveLength(2);
-    expect(JSON.parse(contract.metadata).qualityEvidence.views).toHaveLength(2);
+    expect(modelMetadata(contract).qualityEvidence.views).toHaveLength(2);
     const empty = { version: GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, viewSetDigest: null, findings: [] };
     expect(validateGeneralImageQualityEvidence({ ...empty, viewSetDigest: qualityEvidence!.viewSetDigest }, qualityEvidence!, admitted!.requirements)).toBe(true);
     const proposal = { kind: 'critique', verdict: 'uncertain', uncertainReason: 'insufficient-evidence', summary: 'Unpaired evidence does not support a localized comparison.', issues: [], metRequirementIds: [], unmetRequirementIds: [], sourceComparison: { revision: 'source-comparison-v2', reviewScope: 'unclear', edgeEvidence: 'insufficient', requirements: [{ requirementId: 'req-1', sourceObservation: 'The source sheet is shown.', candidateObservation: 'The result full view is shown.', result: 'unclear' }], preservation: { sourceLandmarks: ['Source sheet content'], candidateDifferences: ['Comparison remains uncertain'], result: 'unclear' }, localizedEvidence: empty } };

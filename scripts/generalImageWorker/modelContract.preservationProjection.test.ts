@@ -4,6 +4,7 @@ import { createGeneralImageQualityReviewContext } from '@/lib/automation/general
 import { generalImageQualityCoverage } from '@/lib/automation/generalImage/qualityEvidenceProtocol';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest } from '@/lib/automation/generalImage/types';
 import { prepareGeneralImageModelContract, validateGeneralImageModelProposal } from './modelContract';
+import { modelMetadata } from './modelContractTestView';
 
 const request:GeneralImageModelRequest={version:GENERAL_IMAGE_PROTOCOL,taskId:'task',intentEpoch:0,role:'critic',routingPolicyId:'a'.repeat(64),routing:{route:'critic',reason:'critic'},maxModelCostMicros:1000,planAllowed:false,goal:'Replace the background while keeping the mailbox and correcting the old seam',assets:[{id:'source',name:'Source',role:'source',width:1,height:1}],journal:[],previews:[],feedback:'',previousProgram:null,shareEvidence:true,remainingExperiments:8,remainingInspections:2,observations:[],userDirections:[],imageServicesAllowed:false,maxImageCostMicros:0,requirements:[{id:'req-1',text:'Keep the mailbox intact'}],step:1};
 const difference='The background changes to the requested setting.';
@@ -47,7 +48,7 @@ describe('preservation regression issue projection',()=>{
   const verifiedFacts={dimensionsMatchSource:true,sourceWidth:1,sourceHeight:1,candidateWidth:1,candidateHeight:1,totalPixels:1,changedPixels:1,sourceAlphaPreserved:true,alphaMismatchPixels:0,maxAlphaDelta:0,permissionMaskPresent:false,outsidePermissionPreserved:null,outsidePermissionMismatchPixels:null,maxOutsidePermissionDelta:null};
   const multiReq={...request,verifiedFacts,requirements:[{id:'req-1',text:'Warm the subject lighting naturally.'},{id:'req-2',text:'Keep subject framing, identity, and every source alpha byte unchanged.'}]};
   const contract=prepareGeneralImageModelContract(multiReq);
-  expect(JSON.parse(contract.metadata).verifiedFacts).toEqual(verifiedFacts);
+  expect(modelMetadata(contract).verifiedFacts).toEqual(verifiedFacts);
   const proposal={
    kind:'critique',
    verdict:'uncertain',

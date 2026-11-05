@@ -15,7 +15,7 @@ import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest, type GeneralImag
 import { digestImageVariantSelectionRequest } from './imageVariantSelectionModelContract';
 import { createGeneralImageProviderBackend, generalImagePromptCacheField, generalImagePromptCacheKey, GENERAL_IMAGE_PROMPT_CACHE_KEY_ENABLED } from './provider';
 import { createRoutingPolicy } from './providerRouting';
-import { prepareGeneralImageModelContract } from './modelContract';
+import { GENERAL_IMAGE_TURN_GUIDANCE_HEADER, prepareGeneralImageModelContract } from './modelContract';
 const policy = createRoutingPolicy('gpt-6-luna', 'gpt-6.1-sol');
 
 const source = { id: 'source', name: 'source', role: 'source' as const, width: 1, height: 1, rgbaBase64: Buffer.from([10, 20, 30, 255]).toString('base64') };
@@ -49,10 +49,17 @@ function outbound(fetcher: ReturnType<typeof vi.fn<typeof fetch>>) {
   return JSON.parse(String(fetcher.mock.calls[0]?.[1]?.body)) as { instructions: string; store: boolean; max_output_tokens: number; text: { format: { strict: boolean; schema: SchemaNode & { properties: { proposal: SchemaNode & { anyOf: SchemaNode[] } } } } }; input: Array<{ content: Array<{ image_url?: string; text?: string; type: string }> }> };
 }
 
+/** Everything the request metadata tells the model: the task-stable first part merged with the per-turn part after the previews. */
 function metadata(fetcher: ReturnType<typeof vi.fn<typeof fetch>>): Record<string, unknown> {
-  const content = outbound(fetcher).input[0]?.content;
-  const text = content?.find(part => part.type === 'input_text')?.text;
-  return JSON.parse(text ?? '{}') as Record<string, unknown>;
+  const content = outbound(fetcher).input[0]?.content ?? [];
+  const turn = content[content.map(part => part.type).lastIndexOf('input_image') + 1 || 1]?.text;
+  return { ...JSON.parse(content[0]?.text ?? '{}') as Record<string, unknown>, ...JSON.parse(turn ?? '{}') as Record<string, unknown> };
+}
+
+/** Everything the request tells the model as guidance: the role-static instructions plus the per-turn guidance part, when present. */
+function told(fetcher: ReturnType<typeof vi.fn<typeof fetch>>): string {
+  const body = outbound(fetcher), last = body.input[0]?.content.at(-1)?.text;
+  return last?.startsWith(GENERAL_IMAGE_TURN_GUIDANCE_HEADER) ? `${body.instructions} ${last}` : body.instructions;
 }
 
 function outputPng(width: number, height: number, firstPixel: readonly number[], sourceWidth = 1, sourceHeight = 1): Uint8Array {
@@ -75,10 +82,14 @@ describe('general image provider backend', () => {
     const body = outbound(fetcher);
     expect(body.instructions).toBe(contract.instructions);
     expect(body.text.format.schema).toEqual(contract.schema);
+    // Cache-prefix order: task-stable metadata, previews, per-turn metadata, then the per-turn guidance last.
+    expect(contract.turnGuidance.startsWith(GENERAL_IMAGE_TURN_GUIDANCE_HEADER)).toBe(true);
     expect(body.input[0]?.content).toEqual([
       { type: 'input_text', text: contract.metadata },
       { type: 'input_text', text: contract.previews[0]?.metadata },
       { type: 'input_image', image_url: preview.dataUrl, detail: 'high' },
+      { type: 'input_text', text: contract.turnMetadata },
+      { type: 'input_text', text: contract.turnGuidance },
     ]);
   });
 
@@ -181,8 +192,8 @@ describe('general image provider backend', () => {
     const body = JSON.stringify(outbound(shared));
     expect(body).not.toContain('private-stage');
     expect(body).not.toContain('private-author-plan');
-    expect(outbound(shared).instructions).toContain('independent host witness that the current native composition is editable');
-    expect(outbound(shared).instructions).toContain('does not establish text visibility, legibility, occlusion, or visual quality');
+    expect(told(shared)).toContain('independent host witness that the current native composition is editable');
+    expect(told(shared)).toContain('does not establish text visibility, legibility, occlusion, or visual quality');
     const withheld = vi.fn<typeof fetch>(async () => reply());
     await provider(withheld).propose({ ...request, role: 'critic', routing: { route: 'critic', reason: 'critic' }, planAllowed: false, shareEvidence: false, browserCompositionEvidence: evidence }, signal);
     expect(metadata(withheld).browserCompositionEvidence).toBeNull();
@@ -194,7 +205,7 @@ describe('general image provider backend', () => {
   it('guides appearance preservation separately for planner and independent critic while allowing one-off edits', async () => {
     const planner = vi.fn<typeof fetch>(async () => proposalResponse({ kind: 'experiment', program: 'def edit(images, context): return {}', explanation: 'Recolor locally.', targetRegionId: null, requirementIds: null }));
     await expect(provider(planner).propose({ ...request, planAllowed: false, remainingMethodCreations: 0 }, signal)).resolves.toMatchObject({ proposal: { kind: 'experiment' } });
-    const guidance = outbound(planner).instructions;
+    const guidance = told(planner);
     expect(guidance).toContain('preserve object identity, topology, geometry, lettering, and parts unless the user explicitly requests their change');
     expect(guidance).toContain('whole-object mask limits spatial support; it does not authorize redesign inside that support');
     expect(guidance).toContain('Prefer an applicable existing masked hue-saturation or brightness-contrast adjustment, then bounded local Python where needed, and synthesis where necessary');
@@ -202,16 +213,16 @@ describe('general image provider backend', () => {
     expect(guidance).toContain('Never silently rewrite saved method prompts or programs');
     const critic = vi.fn<typeof fetch>(async () => proposalResponse({ kind: 'critique', verdict: 'revise', summary: 'Identity changed.', issues: [] }));
     await provider(critic).propose({ ...request, role: 'critic', routing: { route: 'critic', reason: 'critic' }, planAllowed: false }, signal);
-    expect(outbound(critic).instructions).toContain('independently compare identity, topology, geometry, lettering, and parts inside the edited region against the source');
-    expect(outbound(critic).instructions).toContain('Exact protection outside a mask does not establish preservation inside it');
-    expect(outbound(critic).instructions).not.toContain('Prefer an applicable existing masked');
+    expect(told(critic)).toContain('independently compare identity, topology, geometry, lettering, and parts inside the edited region against the source');
+    expect(told(critic)).toContain('Exact protection outside a mask does not establish preservation inside it');
+    expect(told(critic)).not.toContain('Prefer an applicable existing masked');
     expect(JSON.stringify(outbound(critic).text.format.schema)).not.toContain('masked-adjustment');
   });
 
   it('guides defect coverage and constituent repair without widening mask authority', async () => {
     const fetcher = vi.fn<typeof fetch>(async () => proposalResponse({ kind: 'finish', outcome: 'partial', summary: 'Coverage remains uncertain.', unmet: [] }));
     await provider(fetcher).propose(request, signal);
-    const guidance = outbound(fetcher).instructions;
+    const guidance = told(fetcher);
     expect(guidance).toContain('Semantic-class membership does not establish edit support');
     expect(guidance).toContain('sky mask can exclude a contrail');
     expect(guidance).toContain('source and final effective-region overlay at matching coordinates for each actual defect or missing part');
@@ -230,7 +241,7 @@ describe('general image provider backend', () => {
   it('asks the independent critic to check omissions beyond protected-pixel measurements', async () => {
     const fetcher = vi.fn<typeof fetch>(async () => proposalResponse({ kind: 'critique', verdict: 'revise', summary: 'A target part remains unchanged.', issues: [] }));
     await provider(fetcher).propose({ ...request, role: 'critic', routing: { route: 'critic', reason: 'critic' }, planAllowed: false }, signal);
-    const guidance = outbound(fetcher).instructions;
+    const guidance = told(fetcher);
     expect(guidance).toContain('Exact outside-mask preservation also does not establish mask completeness');
     expect(guidance).toContain('every requested defect and every constituent part against the source');
     expect(guidance).toContain('dark recesses, disconnected parts, residual marks, unchanged islands');
@@ -247,7 +258,7 @@ describe('general image provider backend', () => {
   it('describes the limits of the critic brightness aggregate', async () => {
     const fetcher = vi.fn<typeof fetch>(async () => proposalResponse({ kind: 'critique', verdict: 'revise', summary: 'Review the result.', issues: [] }));
     await provider(fetcher).propose({ ...request, role: 'critic', routing: { route: 'critic', reason: 'critic' }, planAllowed: false }, signal);
-    const guidance = outbound(fetcher).instructions;
+    const guidance = told(fetcher);
     expect(guidance).toContain('alpha-weighted encoded-sRGB on a black reference');
     expect(guidance).toContain('does not establish visible change on every background or prove the mask identifies the intended object');
   });
@@ -255,7 +266,7 @@ describe('general image provider backend', () => {
   it('guides object-excluding blur in linear light while retaining source alpha and protected bytes', async () => {
     const fetcher = vi.fn<typeof fetch>(async () => proposalResponse({ kind: 'finish', outcome: 'partial', summary: 'Done.', unmet: [] }));
     await provider(fetcher).propose(request, signal);
-    const guidance = outbound(fetcher).instructions;
+    const guidance = told(fetcher);
     expect(guidance).toContain('Convert source sRGB to linear RGB');
     expect(guidance).toContain('effective mask times source alpha');
     expect(guidance).toContain('divide by the blurred weight');
@@ -266,7 +277,7 @@ describe('general image provider backend', () => {
     const fetcher = vi.fn<typeof fetch>(async () => proposalResponse({ kind: 'finish', outcome: 'partial', summary: 'Done.', unmet: [] }));
     await provider(fetcher).propose(request, signal);
     expect(metadata(fetcher).experimentContract).toEqual({ context: { sourceAssetId: 'source' }, targetRegionMaskAssetId: 'mask', targetRegionMaskChannel: 3 });
-    const guidance = outbound(fetcher).instructions;
+    const guidance = told(fetcher);
     expect(guidance).toContain('images["mask"][..., 3] / 255.0');
     expect(guidance).toContain('context is a dictionary');
     expect(guidance).toContain('context["parameters"]');
@@ -286,10 +297,11 @@ describe('general image provider backend', () => {
     }, signal);
     const ids = ['source', 'previous-candidate', 'old-overlay'];
     expect(metadata(fetcher).inspectionAssetIds).toEqual(ids);
-    expect(outbound(fetcher).instructions).toContain('inspect its admitted overlay alongside the source at matching coordinates');
-    expect(outbound(fetcher).instructions).toContain('Avoid repeating substantially identical unchanged-source crops unless answering a new measurement question');
+    expect(told(fetcher)).toContain('inspect its admitted overlay alongside the source at matching coordinates');
+    expect(told(fetcher)).toContain('Avoid repeating substantially identical unchanged-source crops unless answering a new measurement question');
     const inspect = outbound(fetcher).text.format.schema.properties.proposal.anyOf.find(choice => choice.properties?.kind?.enum?.includes('inspect'));
-    expect(inspect?.properties?.views?.items?.properties?.assetId?.enum).toEqual(ids);
+    // The admitted set changes per turn, so text.format names only the id grammar (cache-stable); metadata lists it and admission refuses others.
+    expect(inspect?.properties?.views?.items?.properties?.assetId).toEqual({ type: 'string', pattern: '^[A-Za-z0-9_-]{1,80}$' });
   });
 
   it.each([{ shareEvidence: false, remainingInspections: 4 }, { shareEvidence: true, remainingInspections: 0 }])('removes inspection when unavailable: %j', async limits => {
@@ -327,8 +339,8 @@ describe('general image provider backend', () => {
     expect(metadata(exhausted).remainingRegionOperations).toBe(0);
     expect(outbound(exhausted).text.format.schema.$defs).toBeUndefined();
     expect(outbound(exhausted).text.format.schema.properties.proposal.anyOf.some(choice => choice.properties?.kind?.enum?.includes('region'))).toBe(false);
-    expect(outbound(exhausted).instructions).toContain('when it is zero do not request a region operation');
-    expect(outbound(exhausted).instructions).toContain('finish partially if no available approach can meet the goal');
+    expect(told(exhausted)).toContain('when it is zero do not request a region operation');
+    expect(told(exhausted)).toContain('finish partially if no available approach can meet the goal');
     const available = vi.fn<typeof fetch>(async () => finish());
     await provider(available).propose({ ...request, remainingRegionOperations: 1 }, signal);
     expect(metadata(available).remainingRegionOperations).toBe(1);
@@ -345,10 +357,10 @@ describe('general image provider backend', () => {
     expect(metadata(fetcher).remainingMethodCreations).toBe(0);
     expect(JSON.stringify(outbound(fetcher).text.format.schema)).not.toContain('method-create');
     // A one-off task with no creation left, no catalog and no method obligation gets no method-authoring text.
-    expect(outbound(fetcher).instructions).not.toContain('When it is zero do not create another version');
+    expect(told(fetcher)).not.toContain('When it is zero do not create another version');
     const obligated = vi.fn<typeof fetch>(async (_url, init) => new Response(JSON.stringify({ model: JSON.parse(String(init?.body)).model, status: 'completed', output_text: JSON.stringify({ proposal: { kind: 'finish', outcome: 'partial', summary: 'Done.', unmet: [] } }) })));
     await provider(obligated).propose({ ...request, routing: { route: 'repair', reason: 'method-development' }, remainingMethodCreations: 0, requirements: [...request.requirements, { id: 'proof-1', text: 'Reuse a method.', proof: { kind: 'method-reused', visualRequirementIds: ['req-1'] } }] }, signal);
-    expect(outbound(obligated).instructions).toContain('When it is zero do not create another version');
+    expect(told(obligated)).toContain('When it is zero do not create another version');
   });
 
   it('does not send region capacity to the critic', async () => {
@@ -409,9 +421,9 @@ describe('general image provider backend', () => {
     const composition = compose?.properties?.plan?.anyOf;
     expect(composition).toBeDefined();
     expect(composition!.every(choice => choice.additionalProperties === false && (choice.properties?.values === undefined || choice.properties.values.additionalProperties === false))).toBe(true);
-    expect(outbound(fetcher).instructions).toContain('current source already includes every kept step');
-    expect(outbound(fetcher).instructions).toContain('exemplarBox null');
-    expect(outbound(fetcher).instructions).toContain('Coordinates are source pixels, rotation is degrees, and scale is a multiplier');
+    expect(told(fetcher)).toContain('current source already includes every kept step');
+    expect(told(fetcher)).toContain('exemplarBox null');
+    expect(told(fetcher)).toContain('Coordinates are source pixels, rotation is degrees, and scale is a multiplier');
     expect(JSON.stringify(schema)).toContain('[master, red, yellow, green, cyan, blue, magenta]');
     expect(JSON.stringify(schema)).toContain('Gaussian standard deviation in source pixels');
     const region = schema.properties.proposal.anyOf.find(choice => choice.properties?.operation?.anyOf);
@@ -427,32 +439,32 @@ describe('general image provider backend', () => {
     expect((JSON.stringify(schema).match(/"foreground":/g) ?? [])).toHaveLength(1);
     expect(region?.properties?.operation?.anyOf?.[1]?.properties?.prompt?.$ref).toBe('#/$defs/geometricRegionPrompt');
     expect(JSON.stringify(schema)).toContain('"$ref":"#/$defs/geometricRegionPrompt"');
-    expect(outbound(fetcher).instructions).toContain('foreground and background together may contain at most 16 points');
+    expect(told(fetcher)).toContain('foreground and background together may contain at most 16 points');
     const textPrompt = segment?.properties?.prompt?.anyOf?.[1];
     expect(textPrompt?.properties?.exemplarBox).toEqual({ type: 'null' });
     expect(textPrompt?.properties?.text).toEqual({ type: 'string', minLength: 1, maxLength: GENERAL_IMAGE_REGION_MAX_TEXT_CHARACTERS });
     expect(GENERAL_IMAGE_REGION_MAX_TEXT_CHARACTERS).toBe(SAM31_MAX_TEXT_CHARACTERS);
-    expect(outbound(fetcher).instructions).toContain('concise visual noun phrase such as truck or car body');
-    expect(outbound(fetcher).instructions).toContain('not an include/exclude instruction paragraph');
-    expect(outbound(fetcher).instructions).toContain('existing protected mask for spatial constraints');
-    expect(outbound(fetcher).instructions).toContain('separate from process requirements');
-    expect(outbound(fetcher).instructions).toContain('bounded shared attempt feedback only as factual context');
-    expect(outbound(fetcher).instructions).toContain('do not resubmit a no-change or repeated candidate');
-    expect(outbound(fetcher).instructions).toContain('Raw historical verdicts and attempted requirement claims do not by themselves prove current satisfaction');
-    expect(outbound(fetcher).instructions).toContain('rejected output may reflect a hard check or another rejection');
-    expect(outbound(fetcher).instructions).toContain('never call every rejected state a model rejection');
-    expect(outbound(fetcher).instructions).toContain('distinct revised or rejected output to choose a different method, or request inspection or deterministic measurement');
-    expect(outbound(fetcher).instructions).toContain('pending or unreviewed candidate is unknown, not failed');
-    expect(outbound(fetcher).instructions).toContain('does not authorize more experiments, acceptance, automatic termination, or publication');
-    expect(outbound(fetcher).instructions).toContain('newest task intent and takes priority over earlier plans, programs, and candidate assumptions');
-    expect(outbound(fetcher).instructions).toContain('feedback identifies “previous-candidate” as an accepted working result');
-    expect(outbound(fetcher).instructions).toContain('preserve every requirement verified on that accepted working reference');
-    expect(outbound(fetcher).instructions).toContain('original source as the protected-pixel proof basis');
-    expect(outbound(fetcher).instructions).toContain('latest unaccepted or stale candidate, whose edits are unverified');
-    expect(outbound(fetcher).instructions).toContain('use an inspect request or deterministic measurement to resolve uncertainty before repair');
-    expect(outbound(fetcher).instructions).toContain('previousProgram field is debugging context that may not belong to the working result and does not establish chronology');
-    expect(outbound(fetcher).instructions).toContain('not an instruction to replay blindly');
-    expect(outbound(fetcher).instructions).toContain('An image-service output contains no generated Python program');
+    expect(told(fetcher)).toContain('concise visual noun phrase such as truck or car body');
+    expect(told(fetcher)).toContain('not an include/exclude instruction paragraph');
+    expect(told(fetcher)).toContain('existing protected mask for spatial constraints');
+    expect(told(fetcher)).toContain('separate from process requirements');
+    expect(told(fetcher)).toContain('bounded shared attempt feedback only as factual context');
+    expect(told(fetcher)).toContain('do not resubmit a no-change or repeated candidate');
+    expect(told(fetcher)).toContain('Raw historical verdicts and attempted requirement claims do not by themselves prove current satisfaction');
+    expect(told(fetcher)).toContain('rejected output may reflect a hard check or another rejection');
+    expect(told(fetcher)).toContain('never call every rejected state a model rejection');
+    expect(told(fetcher)).toContain('distinct revised or rejected output to choose a different method, or request inspection or deterministic measurement');
+    expect(told(fetcher)).toContain('pending or unreviewed candidate is unknown, not failed');
+    expect(told(fetcher)).toContain('does not authorize more experiments, acceptance, automatic termination, or publication');
+    expect(told(fetcher)).toContain('newest task intent and takes priority over earlier plans, programs, and candidate assumptions');
+    expect(told(fetcher)).toContain('feedback identifies “previous-candidate” as an accepted working result');
+    expect(told(fetcher)).toContain('preserve every requirement verified on that accepted working reference');
+    expect(told(fetcher)).toContain('original source as the protected-pixel proof basis');
+    expect(told(fetcher)).toContain('latest unaccepted or stale candidate, whose edits are unverified');
+    expect(told(fetcher)).toContain('use an inspect request or deterministic measurement to resolve uncertainty before repair');
+    expect(told(fetcher)).toContain('previousProgram field is debugging context that may not belong to the working result and does not establish chronology');
+    expect(told(fetcher)).toContain('not an instruction to replay blindly');
+    expect(told(fetcher)).toContain('An image-service output contains no generated Python program');
   });
 
   it('advertises method creation only on the expert authoring route', async () => {
@@ -522,8 +534,8 @@ describe('general image provider backend', () => {
     expect(metadata(fetcher).goal).toBe('Make the truck blue and test a reusable method.');
     expect(metadata(fetcher).requirements).toEqual([{ id: 'visual', text: 'Truck is blue' }]);
     expect(JSON.stringify(metadata(fetcher))).not.toContain('method-tested');
-    expect(outbound(fetcher).instructions).toContain('Never require code, execution history, trial records, or method proof from pixels');
-    expect(outbound(fetcher).instructions).toContain('omitted visual intent and visible regressions');
+    expect(told(fetcher)).toContain('Never require code, execution history, trial records, or method proof from pixels');
+    expect(told(fetcher)).toContain('omitted visual intent and visible regressions');
   });
 
   it('omits plan proposals after the task admits a plan', async () => {
@@ -541,9 +553,9 @@ describe('general image provider backend', () => {
     expect(choices).toHaveLength(2);
     expect(choices.some(choice => choice.required.includes('requirements'))).toBe(false);
     expect(choices.find(choice => choice.required.includes('metRequirementIds'))?.required).toEqual(['sourceComparison', 'kind', 'verdict', 'uncertainReason', 'summary', 'issues', 'metRequirementIds', 'unmetRequirementIds']);
-    expect(outbound(fetcher).instructions).toContain('it may be partial progress');
-    expect(outbound(fetcher).instructions).toContain('every met and unmet requirement ID, including any regression');
-    expect(outbound(fetcher).instructions).toContain('Never call the whole assignment complete until every requirement is met');
+    expect(told(fetcher)).toContain('it may be partial progress');
+    expect(told(fetcher)).toContain('every met and unmet requirement ID, including any regression');
+    expect(told(fetcher)).toContain('Never call the whole assignment complete until every requirement is met');
   });
 
   it('carries the planner ledger status and task step in provider metadata', async () => {

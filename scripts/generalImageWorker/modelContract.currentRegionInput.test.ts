@@ -9,6 +9,7 @@ import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest } from '@/lib/aut
 import { createGeneralImageSupportSetFixture } from '@/test/generalImageSupportSetFixture';
 import { generalImageMethodMetadata } from '@/lib/automation/generalImage/methodProtocol';
 import { prepareGeneralImageModelContract, validateGeneralImageModelProposal } from './modelContract';
+import { modelMetadata, modelText } from './modelContractTestView';
 
 const currentRegion: GeneralImageRegionReference = { id: 'current-object', taskId: 'task-current', intentEpoch: 0, sourceAssetId: 'CURRENT', sourceSha256: 'c'.repeat(64), maskSha256: 'b'.repeat(64), width: 20, height: 10, version: 1, bounds: { x: 0, y: 0, width: 10, height: 10 }, coverage: 0.5, parentIds: [], overlayPreviewId: null, provenance: 'model', modelId: 'sam3', checkpointSha256: 'd'.repeat(64), score: 0.9, scoreKind: 'predicted-iou' };
 const otherCurrent = { ...currentRegion, id: 'other-current' };
@@ -41,7 +42,7 @@ function currentExperiments(request: GeneralImageModelRequest): readonly Record<
 }
 function unavailable(changes: Partial<GeneralImageModelRequest>): void {
   const changed = { ...request, ...changes }, contract = prepareGeneralImageModelContract(changed);
-  expect(JSON.parse(contract.metadata)).not.toHaveProperty('currentRegionInput');
+  expect(modelMetadata(contract)).not.toHaveProperty('currentRegionInput');
   expect(segmentSources(changed)).not.toContain('CURRENT'); expect(currentExperiments(changed)).toEqual([]);
   expect(() => validateGeneralImageModelProposal(segment, changed)).toThrow();
   expect(() => validateGeneralImageModelProposal(experiment, changed)).toThrow();
@@ -49,15 +50,18 @@ function unavailable(changes: Partial<GeneralImageModelRequest>): void {
 
 describe('accepted CURRENT region model contract', () => {
   it('offers the existing segment source and regional Python selector only for the complete admitted path', () => {
-    const contract = prepareGeneralImageModelContract(request), metadata = JSON.parse(contract.metadata);
+    const contract = prepareGeneralImageModelContract(request), metadata = modelMetadata(contract);
     expect(segmentSources(request)).toEqual(['source', 'CURRENT']);
     expect(metadata.currentRegionInput).toMatchObject({ version: GENERAL_IMAGE_CURRENT_REGION_INPUT_SCHEMA, ready: true, sourceAssetId: 'CURRENT', originalProtectionPreserved: true });
     expect(metadata.experimentContract.context.sourceAssetId).toBe('source');
-    expect(contract.instructions).toContain('images[context["sourceAssetId"]] is CURRENT');
-    expect(contract.instructions).toContain('the worker retains ORIGINAL independently');
+    expect(modelText(contract)).toContain('images[context["sourceAssetId"]] is CURRENT');
+    expect(modelText(contract)).toContain('the worker retains ORIGINAL independently');
     expect(validateGeneralImageModelProposal(segment, request)).toMatchObject({ kind: 'region', operation: { sourceAssetId: 'CURRENT' } });
     expect(validateGeneralImageModelProposal(experiment, request)).toMatchObject({ kind: 'experiment', input: 'CURRENT', targetRegionId: currentRegion.id });
-    expect(currentExperiments(request)).toMatchObject([{ additionalProperties: false, properties: { targetRegionId: { type: 'string', enum: [currentRegion.id, otherCurrent.id] } } }]);
+    expect(currentExperiments(request)).toMatchObject([{ additionalProperties: false, properties: { targetRegionId: { type: 'string', pattern: '^[A-Za-z0-9_-]{1,80}$' } } }]);
+    // The handle set changes per turn, so text.format names only the id grammar (cache-stable); metadata lists the handles and admission refuses others.
+    expect(modelMetadata(contract).regions).toEqual(expect.arrayContaining([expect.objectContaining({ id: currentRegion.id }), expect.objectContaining({ id: otherCurrent.id })]));
+    expect(() => validateGeneralImageModelProposal({ proposal: { ...experiment.proposal, targetRegionId: 'unlisted-region' } }, request)).toThrow();
     expect(JSON.stringify(currentExperiments(request))).not.toMatch(/outputId|acceptedReviewId|selectionRevision|scopeDigest|pixels/);
   });
 
@@ -73,7 +77,7 @@ describe('accepted CURRENT region model contract', () => {
       if (!isRecord(schema.properties)) throw new Error('Missing segment properties.');
       expect(schema.properties.sourceAssetId).toEqual({ type: 'string', pattern: '^[A-Za-z0-9_-]{1,80}$' });
     }
-    expect(JSON.parse(contract.metadata)).not.toHaveProperty('currentRegionInput');
+    expect(modelMetadata(contract)).not.toHaveProperty('currentRegionInput');
     expect(() => validateGeneralImageModelProposal(segment, admitted!)).toThrow();
   });
 
@@ -87,7 +91,7 @@ describe('accepted CURRENT region model contract', () => {
     unavailable({ collectionBinding: { collectionId: 'collection', manifestDigest: 'a'.repeat(64), admissionId: 'admission', executionEpoch: 1, memberId: 'member', attemptId: 'attempt', candidatePixelDigest: 'b'.repeat(64) } });
     unavailable({ browserCompositionEvidence: { kind: 'source-cutout', sourceSha256: 'a'.repeat(64), candidateSha256: 'b'.repeat(64), editable: true } });
     const poisoned = { ...request, currentRegionInput: { ...request.currentRegionInput!, outputId: 'private-output' } };
-    expect(JSON.parse(prepareGeneralImageModelContract(poisoned).metadata)).not.toHaveProperty('currentRegionInput');
+    expect(modelMetadata(prepareGeneralImageModelContract(poisoned))).not.toHaveProperty('currentRegionInput');
     expect(() => validateGeneralImageModelProposal(segment, poisoned)).toThrow();
   });
 
@@ -99,7 +103,7 @@ describe('accepted CURRENT region model contract', () => {
     const { version } = await createGeneralImageSupportSetFixture();
     const method = generalImageMethodMetadata(version), learning = { methodId: method.methodId, contentDigest: method.contentDigest, outcome: 'failed-here' as const, reason: 'critic-rejected' as const, conditions: { artifactKind: 'python' as const, referenceCount: 0, targetMode: 'whole-image' as const, protectedArea: true }, reviewBasis: 'expert' as const };
     const inert = { ...request, methods: [method], methodLearning: [learning] };
-    expect(JSON.parse(prepareGeneralImageModelContract(inert).metadata).methodLearning).toEqual([learning]);
+    expect(modelMetadata(prepareGeneralImageModelContract(inert)).methodLearning).toEqual([learning]);
     expect(validateGeneralImageModelProposal(experiment, inert)).toMatchObject({ input: 'CURRENT' });
     for (const changes of [{ imageServicesAllowed: false, imageService: undefined, maxImageCostMicros: 0 }, { imageServicesAllowed: true, imageService: { provider: 'service', model: 'image', executionRevision: 'fixed', maxCostMicrosPerCall: 1000 }, maxImageCostMicros: 1 }]) expect(validateGeneralImageModelProposal(experiment, { ...request, ...changes })).toMatchObject({ input: 'CURRENT' });
   });
@@ -140,9 +144,9 @@ describe('accepted CURRENT region model contract', () => {
 
   it('keeps the current capability, extra preview and operation guidance out of independent critic projection', () => {
     const critic = prepareGeneralImageModelContract({ ...request, role: 'critic' });
-    expect(JSON.parse(critic.metadata)).not.toHaveProperty('currentRegionInput');
+    expect(modelMetadata(critic)).not.toHaveProperty('currentRegionInput');
     expect(critic.previews).toEqual([]);
-    expect(critic.instructions).not.toContain('currentRegionInput permits');
+    expect(modelText(critic)).not.toContain('currentRegionInput permits');
     expect(segmentSources({ ...request, role: 'critic' })).toEqual([]);
     expect(() => validateGeneralImageModelProposal(experiment, { ...request, role: 'critic' })).toThrow();
   });

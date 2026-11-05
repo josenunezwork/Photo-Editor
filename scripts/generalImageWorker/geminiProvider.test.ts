@@ -39,7 +39,9 @@ describe('Gemini planner transport', () => {
     expect(body.store).toBe(false); expect(body.serviceTier).toBe('standard');
     expect(body.tools).toBeUndefined(); expect(body.cachedContent).toBeUndefined(); expect(body.continuationToken).toBeUndefined();
     expect(body.generationConfig.maxOutputTokens).toBe(8192);
-    expect(body.contents[0].parts).toHaveLength(1);
+    // No previews: task-stable metadata, per-turn metadata, then per-turn guidance (the shared cache-prefix order).
+    expect(body.contents[0].parts).toHaveLength(3);
+    expect(body.contents[0].parts.at(-1).text.startsWith('Additional guidance for this turn:')).toBe(true);
     expect(call?.[1]?.redirect).toBe('error');
     expect(String(call?.[0])).not.toContain('test-key');
   });

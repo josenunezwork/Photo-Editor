@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest } from '@/lib/automation/generalImage/types';
 import { prepareGeneralImageModelContract } from './modelContract';
+import { modelText } from './modelContractTestView';
 
 const imageService = { provider: 'gemini', model: 'gemini-nano-banana-2.1', maxCostMicrosPerCall: 4_520_000, executionRevision: 'gemini-image-jpeg-full-frame-v3-best-of-3-ranked-v1' };
 const request: GeneralImageModelRequest = {
@@ -8,7 +9,7 @@ const request: GeneralImageModelRequest = {
   assets: [{ id: 'source', name: 'source', role: 'source', width: 1, height: 1 }], journal: [], previews: [], feedback: '', shareEvidence: true, remainingInspections: 4, observations: [], userDirections: [], previousProgram: null, remainingExperiments: 8,
   imageServicesAllowed: true, imageService, maxImageCostMicros: 27_120_000, requirements: [{ id: 'req-1', text: 'Relight the sofa.', status: 'open' }], step: 1,
 };
-const instructions = (patch: Partial<GeneralImageModelRequest>) => prepareGeneralImageModelContract({ ...request, ...patch } as GeneralImageModelRequest).instructions;
+const instructions = (patch: Partial<GeneralImageModelRequest>) => modelText(prepareGeneralImageModelContract({ ...request, ...patch } as GeneralImageModelRequest));
 
 describe('planner image-edit preference guidance', () => {
   it('steers planners toward admitted image edits for photographic changes and names the best-of contract', () => {
@@ -29,7 +30,9 @@ describe('planner image-edit preference guidance', () => {
   it('routes defect classes through one table whose image-edit rows follow admission, with the role statement first', () => {
     const admitted = instructions({});
     expect(admitted.startsWith('You are a planner for a bounded image-editing task. Return the required JSON envelope only.')).toBe(true);
-    expect(admitted.indexOf(' Defect routing: ')).toBeLessThan(admitted.indexOf('Before choosing source support'));
+    // Defect routing is per-turn guidance after the role-static instructions, so the cached instructions never vary with it.
+    expect(admitted.indexOf(' Defect routing: ')).toBeGreaterThan(admitted.indexOf('Before choosing source support'));
+    expect(prepareGeneralImageModelContract({ ...request } as GeneralImageModelRequest).instructions).not.toContain('Defect routing:');
     expect(admitted).toContain('uniform tonal or white-balance shift -> native adjustment or a Python color fit');
     expect(admitted).toContain('material or real-surface recolor, contact or cast shadow');
     expect(admitted).toContain('then an image-edit bounded by the task mask or a targetRegionId on its worst1/worst2 boxes');

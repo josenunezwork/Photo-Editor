@@ -3,6 +3,7 @@ import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest } from '@/lib/aut
 import { GENERAL_IMAGE_TEST_POLICY } from '@/test/generalImageModelFixture';
 import { bindGeneralImagePythonToolContext, GENERAL_IMAGE_MATTING_HELPER_REVISION, GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION, qualifiedGeneralImagePythonTools, type GeneralImageQualifiedPythonTools } from './pythonToolContext';
 import { prepareGeneralImageModelContract } from './modelContract';
+import { modelText } from './modelContractTestView';
 
 const imageId = 'sha256:b644249f0df0e800436fd6bfa6bba8af0ec9b5b9eafb6fce15fada4664da4e81';
 const toolkit = qualifiedGeneralImagePythonTools({ imageId, revision: GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION });
@@ -20,7 +21,7 @@ function planner(patch: Partial<GeneralImageModelRequest> = {}): GeneralImageMod
 }
 function instructions(request: GeneralImageModelRequest, tools: GeneralImageQualifiedPythonTools | null = toolkit): string {
   if (tools) bindGeneralImagePythonToolContext(request, tools, () => true);
-  return prepareGeneralImageModelContract(request).instructions;
+  return modelText(prepareGeneralImageModelContract(request));
 }
 
 const DEFRINGE_INPUTS = ' For defringe_subject_edges, an edit_mask equal to the subject mask blocks the outer halo band where pale rims sit (outerHaloBlockedPx > 0 shows it): pass edit_mask = a dilate of the subject region with radiusPx 6 intersected with task permission, or omit edit_mask. Segment held or touching objects (for example a clipboard) and pass them as attached_mask; do not cut rectangles out of edit_mask. SAM text prompts take plain nouns only (\'woman\', \'clipboard\'), with no counts or qualifiers: counted or qualified prompts matched nothing. erode shrinks a region inward and is not a boundary band; use dilate to reach rims.';
@@ -32,7 +33,12 @@ describe('defringe input, SAM prompt and shadow-target guidance', () => {
   it('routes defringe inputs with the toolkit, in both routing branches, and nowhere else', () => {
     const admitted = instructions(planner());
     expect(admitted).toContain(DEFRINGE_INPUTS);
-    expect(admitted.indexOf(DEFRINGE_INPUTS)).toBeLessThan(admitted.indexOf('Before choosing source support'));
+    // Defect routing is per-turn guidance after the role-static instructions, so the cached instructions never vary with it.
+    expect(admitted.indexOf(DEFRINGE_INPUTS)).toBeGreaterThan(admitted.indexOf('Before choosing source support'));
+    const bound = planner(); bindGeneralImagePythonToolContext(bound, toolkit, () => true);
+    const layout = prepareGeneralImageModelContract(bound);
+    expect(layout.instructions).not.toContain(DEFRINGE_INPUTS);
+    expect(layout.turnGuidance).toContain(DEFRINGE_INPUTS);
     expect(instructions(planner({ imageServicesAllowed: false }))).toContain(` Defect routing: thin edge halo or stair-step -> pythonTools.defringeSubjectEdges at most once per region; uniform tonal or white-balance shift -> native adjustment or a Python color fit; exact geometry, compositing, alpha and measurement -> Python.${DEFRINGE_INPUTS}`);
     for (const text of [instructions(planner(), null), instructions(planner(), mattingOnly), instructions(planner({ role: 'critic', planAllowed: false }))]) {
       expect(text).not.toContain('outerHaloBlockedPx');

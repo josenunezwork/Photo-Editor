@@ -11,6 +11,7 @@ import { describe, expect, it } from 'vitest';
 import { GENERAL_IMAGE_METHOD_REGION_PREPARATION_SCHEMA, GENERAL_IMAGE_METHOD_REGION_PREPARATION_REVISION } from '@/lib/automation/generalImage/methodRegionPreparationTypes';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest } from '@/lib/automation/generalImage/types';
 import { prepareGeneralImageModelContract, validateGeneralImageModelProposal } from './modelContract';
+import { modelMetadata, modelMetadataText, modelText } from './modelContractTestView';
 
 const request: GeneralImageModelRequest = {
   version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-1', intentEpoch: 0, role: 'planner', routingPolicyId: 'policy', routing: { route: 'routine', reason: 'routine' }, maxModelCostMicros: 5_000_000, planAllowed: true, goal: 'replace the old logo',
@@ -27,10 +28,10 @@ describe('provider-neutral admitted model contract', () => {
     const create = { proposal: { kind: 'method-create', definition: version.definition, invocation: { parameters: [], referenceBindings: [] }, parentDigest: null, requirementIds: ['req-1'] } };
     expect(validateGeneralImageModelProposal(create, ready).kind).toBe('method-create');
     expect(JSON.stringify(prepareGeneralImageModelContract(ready).schema)).toContain('general-image-method-v5');
-    expect(JSON.parse(prepareGeneralImageModelContract(ready).metadata).methodSupportSet).toEqual(capability);
+    expect(modelMetadata(prepareGeneralImageModelContract(ready)).methodSupportSet).toEqual(capability);
     for (const changes of [{ methodSupportSet: undefined }, { remainingRegionOperations: 0 }, { remainingRegionOperations: 1 }, { shareEvidence: false }, { assets: [...request.assets, { id: 'reference', name: 'reference', role: 'reference' as const, width: 1, height: 1 }] }]) expect(() => validateGeneralImageModelProposal(create, { ...ready, ...changes })).toThrow();
     const critic = prepareGeneralImageModelContract({ ...ready, role: 'critic' });
-    expect(JSON.parse(critic.metadata)).not.toHaveProperty('methodSupportSet');
+    expect(modelMetadata(critic)).not.toHaveProperty('methodSupportSet');
     expect(JSON.stringify(critic.schema)).not.toContain('general-image-method-v5');
   });
   it('keeps an existing V5 method-use grammatical at zero operations for a private memo check', async () => {
@@ -45,16 +46,16 @@ describe('provider-neutral admitted model contract', () => {
   it('offers only the closed CURRENT meaning when working input is admitted and keeps local review provenance private', () => {
     const working = { ...request, shareEvidence: true, imageServicesAllowed: true, imageService: { provider: 'service', model: 'image', maxCostMicrosPerCall: 10, executionRevision: 'fixed' }, workingInput: { version: 'general-image-working-input-v1' as const, ready: true } };
     const contract = prepareGeneralImageModelContract(working);
-    expect(JSON.parse(contract.metadata).imageEditInput).toEqual({ sourceAssetId: 'CURRENT', meaning: 'host-resolved accepted working result', usesOriginalTaskMask: true });
-    expect(contract.instructions).toContain('The trusted host chooses the actual current accepted pixels');
+    expect(modelMetadata(contract).imageEditInput).toEqual({ sourceAssetId: 'CURRENT', meaning: 'host-resolved accepted working result', usesOriginalTaskMask: true });
+    expect(modelText(contract)).toContain('The trusted host chooses the actual current accepted pixels');
     const proposal = { proposal: { kind: 'image-edit', prompt: 'Add the second edit while keeping the first', sourceAssetId: 'CURRENT', maskAssetId: null, explanation: 'Continue the accepted result', targetRegionId: null, requirementIds: null } };
     expect(validateGeneralImageModelProposal(proposal, working)).toMatchObject({ kind: 'image-edit', sourceAssetId: 'CURRENT' });
     for (const changed of [{ ...working, workingInput: undefined }, { ...working, shareEvidence: false }, { ...working, assets: [...working.assets, { id: 'ref', name: 'ref', role: 'reference' as const, width: 1, height: 1 }] }]) expect(() => validateGeneralImageModelProposal(proposal, changed)).toThrow();
     expect(() => validateGeneralImageModelProposal({ proposal: { ...proposal.proposal, sourceAssetId: 'candidate-123' } }, working)).toThrow();
     expect(() => validateGeneralImageModelProposal({ proposal: { ...proposal.proposal, targetRegionId: 'original-sam' } }, working)).toThrow();
     const critic = prepareGeneralImageModelContract({ ...working, role: 'critic', workingReview: { outputId: 'private-output', scopeDigest: 'a'.repeat(64), candidate: { width: 1, height: 1, rgbaBase64: 'cHJpdmF0ZQ==' } } });
-    expect(critic.metadata).not.toContain('private-output'); expect(critic.metadata).not.toContain('cHJpdmF0ZQ==');
-    expect(JSON.parse(critic.metadata)).not.toHaveProperty('imageEditInput');
+    expect(modelMetadataText(critic)).not.toContain('private-output'); expect(modelMetadataText(critic)).not.toContain('cHJpdmF0ZQ==');
+    expect(modelMetadata(critic)).not.toHaveProperty('imageEditInput');
   });
 
   it('keeps preview bytes separate and omits them entirely without sharing', () => {
@@ -64,7 +65,7 @@ describe('provider-neutral admitted model contract', () => {
     expect(JSON.stringify(hidden)).not.toContain(previews[0]!.dataUrl);
     const shared = prepareGeneralImageModelContract({ ...request, shareEvidence: true, previews });
     expect(shared.previews[0]?.dataUrl).toBe(previews[0]!.dataUrl);
-    expect(shared.metadata).not.toContain(previews[0]!.dataUrl);
+    expect(modelMetadataText(shared)).not.toContain(previews[0]!.dataUrl);
     expect(shared).not.toHaveProperty('input');
     expect(shared).not.toHaveProperty('text');
   });
@@ -73,22 +74,22 @@ describe('provider-neutral admitted model contract', () => {
     const method = { methodId: 'method-1', contentDigest: 'a'.repeat(64), version: 1, name: 'Tone', purpose: 'Adjust tone', appliesWhen: 'Tone requested', excludes: '', parameters: [], referenceSlots: [], artifactKind: 'python' as const };
     const observation = { methodId: method.methodId, contentDigest: method.contentDigest, outcome: 'failed-here' as const, reason: 'critic-rejected' as const, conditions: { artifactKind: 'python' as const, referenceCount: 0, targetMode: 'whole-image' as const, protectedArea: true }, reviewBasis: 'expert' as const };
     const planner = prepareGeneralImageModelContract({ ...request, methods: [method], methodLearning: [observation] });
-    expect(JSON.parse(planner.metadata).methodLearning).toEqual([observation]);
-    expect(planner.instructions).toContain('advisory host-derived structural observations');
+    expect(modelMetadata(planner).methodLearning).toEqual([observation]);
+    expect(modelText(planner)).toContain('advisory host-derived structural observations');
     const critic = prepareGeneralImageModelContract({ ...request, role: 'critic', methods: [method], methodLearning: [observation] });
-    expect(JSON.parse(critic.metadata)).not.toHaveProperty('methodLearning');
+    expect(modelMetadata(critic)).not.toHaveProperty('methodLearning');
     const poisoned = prepareGeneralImageModelContract({ ...request, methods: [method], methodLearning: [{ ...observation, summary: 'private summary', sourceDigest: 'private pixel digest' } as typeof observation] });
-    expect(JSON.parse(poisoned.metadata).methodLearning).toEqual([]);
-    expect(poisoned.metadata).not.toContain('private');
+    expect(modelMetadata(poisoned).methodLearning).toEqual([]);
+    expect(modelMetadataText(poisoned)).not.toContain('private');
   });
 
   it('projects critic context without planner history or programs', () => {
     const contract = prepareGeneralImageModelContract({ ...request, role: 'critic', shareEvidence: true, feedback: 'private feedback', previousProgram: 'private program' });
-    const metadata = JSON.parse(contract.metadata);
+    const metadata = modelMetadata(contract);
     expect(metadata.journal).toEqual([]);
     expect(metadata.observations).toEqual([]);
     expect(metadata.previousProgram).toBeNull();
-    expect(contract.metadata).not.toContain('private');
+    expect(modelMetadataText(contract)).not.toContain('private');
     expect(metadata).not.toHaveProperty('methods');
     expect(metadata.requirements).toEqual([{ id: 'req-1', text: 'Replace the old logo.' }]);
   });
@@ -106,21 +107,21 @@ describe('provider-neutral admitted model contract', () => {
   it('shares only planner preparation capability metadata and preserves independent critic privacy', () => {
     const methodRegionPreparation = { version: GENERAL_IMAGE_METHOD_REGION_PREPARATION_SCHEMA, ready: true, executionRevision: GENERAL_IMAGE_METHOD_REGION_PREPARATION_REVISION, models: [{ modelId: 'sam3', checkpointSha256: 'a'.repeat(64), executionRevision: 'sam3-native-v1' }] };
     const planner = prepareGeneralImageModelContract({ ...request, methodRegionPreparation });
-    expect(JSON.parse(planner.metadata).methodRegionPreparation).toEqual(methodRegionPreparation);
+    expect(modelMetadata(planner).methodRegionPreparation).toEqual(methodRegionPreparation);
     const critic = prepareGeneralImageModelContract({ ...request, role: 'critic', methodRegionPreparation });
-    expect(JSON.parse(critic.metadata)).not.toHaveProperty('methodRegionPreparation');
-    expect(critic.instructions).not.toContain('general-image-method-v3');
-    expect(planner.instructions).toContain('The host performs fresh preparation');
-    expect(planner.instructions).toContain('never permission to use the whole image');
-    expect(planner.instructions).toContain('ordinary one-off edits retain their existing fast path');
+    expect(modelMetadata(critic)).not.toHaveProperty('methodRegionPreparation');
+    expect(modelText(critic)).not.toContain('general-image-method-v3');
+    expect(modelText(planner)).toContain('The host performs fresh preparation');
+    expect(modelText(planner)).toContain('never permission to use the whole image');
+    expect(modelText(planner)).toContain('ordinary one-off edits retain their existing fast path');
   });
 
   it('omits detailed V3 guidance without a valid ready capability while retaining generic method choices', () => {
     const baseline = prepareGeneralImageModelContract(request);
     for (const methodRegionPreparation of [undefined, { version: GENERAL_IMAGE_METHOD_REGION_PREPARATION_SCHEMA, ready: false, executionRevision: GENERAL_IMAGE_METHOD_REGION_PREPARATION_REVISION, models: [] }, { version: GENERAL_IMAGE_METHOD_REGION_PREPARATION_SCHEMA, ready: true, executionRevision: GENERAL_IMAGE_METHOD_REGION_PREPARATION_REVISION, models: [] }]) {
       const contract = prepareGeneralImageModelContract({ ...request, methodRegionPreparation });
-      expect(contract.instructions).not.toContain('For repeatable object selection,');
-      expect(contract.instructions).toContain('Use method-request to ask for new method development');
+      expect(modelText(contract)).not.toContain('For repeatable object selection,');
+      expect(modelText(contract)).toContain('Use method-request to ask for new method development');
       expect(contract.schema).toEqual(baseline.schema);
     }
   });
@@ -133,11 +134,11 @@ describe('provider-neutral admitted model contract', () => {
     expect(version).not.toBeNull();
     const reuse = { ...request, shareEvidence: true, methodRegionPreparation: capability, methods: [generalImageMethodMetadata(version!)], loadedMethod: version!, remainingMethodCreations: 0 };
     const contract = prepareGeneralImageModelContract(reuse);
-    expect(contract.instructions).toContain('For repeatable object selection,');
-    expect(contract.instructions).toContain('The host performs fresh preparation');
+    expect(modelText(contract)).toContain('For repeatable object selection,');
+    expect(modelText(contract)).toContain('The host performs fresh preparation');
     expect(JSON.stringify(contract.schema)).not.toContain('method-create');
     expect(validateGeneralImageModelProposal({ proposal: { kind: 'method-use', methodId: version!.methodId, contentDigest: version!.contentDigest, invocation: { parameters: [], referenceBindings: [] }, requirementIds: ['req-1'] } }, reuse)).toMatchObject({ kind: 'method-use' });
-    expect(prepareGeneralImageModelContract({ ...reuse, role: 'critic' }).instructions).not.toContain('For repeatable object selection,');
+    expect(modelText(prepareGeneralImageModelContract({ ...reuse, role: 'critic' }))).not.toContain('For repeatable object selection,');
   });
 
   it('offers V3 authoring only for an advertised valid ready preparation capability', () => {
@@ -154,8 +155,8 @@ describe('provider-neutral admitted model contract', () => {
   });
 
   it('retains mask-completeness guidance independently of transport', () => {
-    expect(prepareGeneralImageModelContract(request).instructions).toContain('Semantic-class membership does not establish edit support');
-    expect(prepareGeneralImageModelContract({ ...request, role: 'critic' }).instructions).toContain('Exact outside-mask preservation also does not establish mask completeness');
+    expect(modelText(prepareGeneralImageModelContract(request))).toContain('Semantic-class membership does not establish edit support');
+    expect(modelText(prepareGeneralImageModelContract({ ...request, role: 'critic' }))).toContain('Exact outside-mask preservation also does not establish mask completeness');
   });
   it('offers bounded editable color balance for neutral recoloring without promising a target match', () => {
     const planner = prepareGeneralImageModelContract(request);
@@ -170,10 +171,10 @@ describe('provider-neutral admitted model contract', () => {
     expect(planner.schema).toMatchObject({ properties: { proposal: { anyOf: expect.arrayContaining([
       expect.objectContaining({ properties: expect.objectContaining({ kind: { type: 'string', enum: ['compose'] }, plan: { anyOf: expect.arrayContaining([colorBalance]) } }) }),
     ]) } } });
-    expect(planner.instructions).toContain('neutral or gray object that hue rotation cannot color well');
-    expect(planner.instructions).toContain('rather than matching a target color');
-    expect(planner.instructions).toContain('inspect the actual result');
-    expect(prepareGeneralImageModelContract({ ...request, role: 'critic' }).instructions).not.toContain('Saved native color-balance methods');
+    expect(modelText(planner)).toContain('neutral or gray object that hue rotation cannot color well');
+    expect(modelText(planner)).toContain('rather than matching a target color');
+    expect(modelText(planner)).toContain('inspect the actual result');
+    expect(modelText(prepareGeneralImageModelContract({ ...request, role: 'critic' }))).not.toContain('Saved native color-balance methods');
     const plan = { kind: 'masked-adjustment', regionId: 'region-1', adjustment: 'color-balance', values: { cyanRed: [0.5, 0.5, 0.5], magentaGreen: [0, 0, 0], yellowBlue: [0, 0, 0], preserveLuminosity: true }, name: 'Tint' };
     expect(validateGeneralImageModelProposal({ proposal: { kind: 'compose', plan, explanation: 'Tint the neutral object.', requirementIds: null } }, request)).toMatchObject({ kind: 'compose', plan });
     expect(() => validateGeneralImageModelProposal({ proposal: { kind: 'compose', plan: { ...plan, values: { ...plan.values, preserveLuminosity: false } }, explanation: 'Tint.', requirementIds: null } }, request)).toThrow();
@@ -204,14 +205,14 @@ describe('prepared-reference method provider admission', () => {
     const properties = variants[0]!.properties as Record<string, unknown>;
     expect(properties.referenceSlots).toMatchObject({ minItems: 1, maxItems: 1, items: { properties: { required: { enum: [true] } } } });
     expect(properties.artifact).toMatchObject({ properties: { kind: { enum: ['python'] } } });
-    expect(prepared().instructions).toContain('SAM segments only the source, never the reference');
-    expect(prepared().instructions).toContain('not prequalified');
+    expect(modelText(prepared())).toContain('SAM segments only the source, never the reference');
+    expect(modelText(prepared())).toContain('not prequalified');
   });
   it('requires sharing, one admitted reference, operations and ready capability', () => {
     for (const changes of [{ shareEvidence: false }, { assets: request.assets }, { assets: [...ready.assets, { ...reference, id: 'other' }] }, { remainingRegionOperations: 0 }, { methodPreparedReference: { ...capability, ready: false } }, { methodPreparedReference: { ...capability, models: [] } }, { role: 'critic' as const }]) {
       const contract = prepared(changes);
       expect(JSON.stringify(contract.schema)).not.toContain('general-image-method-v4');
-      expect(contract.instructions).not.toContain('general-image-method-v4');
+      expect(modelText(contract)).not.toContain('general-image-method-v4');
     }
   });
   it('refuses V4 use without current sharing, capability or exact reference binding', () => {
@@ -225,23 +226,23 @@ describe('prepared-reference method provider admission', () => {
   it('keeps legacy output byte-identical when the new capability is absent', () => {
     const baseline = prepareGeneralImageModelContract(request);
     expect(prepareGeneralImageModelContract({ ...request, methodPreparedReference: undefined })).toEqual(baseline);
-    expect(JSON.parse(baseline.metadata)).not.toHaveProperty('methodPreparedReference');
+    expect(modelMetadata(baseline)).not.toHaveProperty('methodPreparedReference');
     const critic = prepared({ role: 'critic' });
-    expect(JSON.parse(critic.metadata)).not.toHaveProperty('methodPreparedReference');
+    expect(modelMetadata(critic)).not.toHaveProperty('methodPreparedReference');
   });
 });
 
 
 describe('reference restoration correspondence guidance', () => {
   it('distinguishes aligned structure from identical dimensions and input identity', () => {
-    const planner = prepareGeneralImageModelContract(request).instructions;
+    const planner = modelText(prepareGeneralImageModelContract(request));
     expect(planner).toContain('verify that the current source and reference object boundaries correspond');
     expect(planner).toContain('equal dimensions and valid input identities alone do not establish spatial correspondence');
     expect(planner).toContain('structure-preserving appearance adjustment on the current candidate');
     expect(planner).toContain('Inspect boundary seams and preserved texture, trim and material details');
   });
   it('keeps exact protection distinct from semantic alignment and edge quality', () => {
-    const critic = prepareGeneralImageModelContract({ ...request, role: 'critic' }).instructions;
+    const critic = modelText(prepareGeneralImageModelContract({ ...request, role: 'critic' }));
     expect(critic).toContain('selected-byte reference equality do not establish semantic alignment or edge quality');
     expect(critic).toContain('Inspect boundary seams and preserved material details');
   });
@@ -283,10 +284,10 @@ describe('provider-private source comparison', () => {
   });
   it('requires source-first goal-relative inventory and applicable edge inspection guidance', () => {
     const contract = prepareGeneralImageModelContract(critic);
-    expect(contract.instructions).toContain('First inventory concrete source-visible elements relevant to the goal');
-    expect(contract.instructions).toContain('intentional removal, replacement or relocation is not itself a preservation failure');
-    expect(contract.instructions).toContain('Group/contact-sheet review is triage only');
-    expect(contract.instructions).toContain('not-applicable cannot excuse actual compositing edges');
+    expect(modelText(contract)).toContain('First inventory concrete source-visible elements relevant to the goal');
+    expect(modelText(contract)).toContain('intentional removal, replacement or relocation is not itself a preservation failure');
+    expect(modelText(contract)).toContain('Group/contact-sheet review is triage only');
+    expect(modelText(contract)).toContain('not-applicable cannot excuse actual compositing edges');
     expect(JSON.stringify(contract.schema)).toContain('source-comparison-v2');
     expect(JSON.stringify(prepareGeneralImageModelContract(request).schema)).not.toContain('source-comparison-v2');
   });
@@ -331,16 +332,16 @@ describe('native adjustment continuation planner boundary', () => {
 
   it('offers a local CURRENT step for an accepted-base hint independently of image-service activation', () => {
     const contract = prepareGeneralImageModelContract({ ...nativeRequest, nativeAdjustmentStep: { ...nativeContext, bases: ['CURRENT'] } });
-    const metadata = JSON.parse(contract.metadata);
+    const metadata = modelMetadata(contract);
     expect(metadata.nativeAdjustmentStep).toMatchObject({ bases: ['CURRENT'], compute: 'local browser native renderer', remainingOperations: 4,
       cost: { unit: 'local adjustment operation', slotsPerAdjustment: 1 }, additionalCalls: { sam: 0, imageService: 0 },
       output: { kind: 'staged editable adjustment layers', finalIndependentReview: true, publication: 'explicit Keep', subsequentCurrentImageInput: false } });
     expect(metadata).not.toHaveProperty('imageEditInput');
     expect(metadata.milestonePlanning).toMatchObject({ goal: 'visible outcome', inputs: 'admitted existing inputs', result: 'checked candidate then explicit Keep', recipes: 'optional guidance' });
     expect(validateGeneralImageModelProposal(nativeProposal('CURRENT', [currentTone]), nativeRequest)).toMatchObject({ kind: 'native-adjustment-step', base: 'CURRENT', operations: [currentTone] });
-    expect(contract.instructions).toContain('Recipes are optional guidance');
-    expect(contract.instructions).toContain('not SAM localization on CURRENT');
-    expect(contract.instructions).toContain('not worker-issued CURRENT input');
+    expect(modelText(contract)).toContain('Recipes are optional guidance');
+    expect(modelText(contract)).toContain('not SAM localization on CURRENT');
+    expect(modelText(contract)).toContain('not worker-issued CURRENT input');
   });
 
   it('uses only actual listed ORIGINAL regions and preserves one-to-four adjustment order', () => {
@@ -401,11 +402,11 @@ describe('native adjustment continuation planner boundary', () => {
 
   it('does not infer eligibility from previews or leak native attestations and footprint metadata to a critic', () => {
     const poisoned = { ...nativeRequest, nativeAdjustmentStep: { ...nativeContext, attestationId: 'private-attestation', footprintDigest: 'private-footprint' } };
-    const metadata = prepareGeneralImageModelContract(poisoned).metadata;
+    const metadata = modelMetadataText(prepareGeneralImageModelContract(poisoned));
     expect(metadata).not.toContain('private-attestation'); expect(metadata).not.toContain('private-footprint');
-    expect(JSON.parse(metadata)).not.toHaveProperty('nativeAdjustmentStep');
+    expect(modelMetadata(prepareGeneralImageModelContract(poisoned))).not.toHaveProperty('nativeAdjustmentStep');
     const critic = prepareGeneralImageModelContract({ ...nativeRequest, role: 'critic' });
-    expect(JSON.parse(critic.metadata)).not.toHaveProperty('nativeAdjustmentStep'); expect(JSON.parse(critic.metadata)).not.toHaveProperty('milestonePlanning');
+    expect(modelMetadata(critic)).not.toHaveProperty('nativeAdjustmentStep'); expect(modelMetadata(critic)).not.toHaveProperty('milestonePlanning');
     expect(proposalSchemas(critic.schema).some(isNativeSchema)).toBe(false);
     expect(() => validateGeneralImageModelProposal(nativeProposal('CURRENT', [currentTone]), { ...nativeRequest, role: 'critic' })).toThrow();
     const previews = [{ assetId: 'accepted-looking', role: 'candidate' as const, width: 1, height: 1, dataUrl: 'data:image/png;base64,cHJldmlldw==' }];
@@ -424,13 +425,13 @@ function isRepairSchema(value: unknown): boolean {
 describe('reviewed REPAIR planner input', () => {
   it('projects exact reviewed failure context without claiming acceptance or widening the original objective', () => {
     const contract = prepareGeneralImageModelContract(repairRequest);
-    const metadata = JSON.parse(contract.metadata);
+    const metadata = modelMetadata(contract);
     expect(metadata.repairInput).toEqual({ ...repairHint, meaning: 'host-selected reviewed unsuccessful candidate', accepted: false, incumbent: false, usesOriginalTaskMask: true, footprint: 'actual parent support intersected with original task permission', originalAlphaPreserved: true });
     expect(metadata.goal).toBe(request.goal); expect(metadata.requirements).toEqual(request.requirements); expect(metadata.userDirections).toEqual(request.userDirections);
     expect(contract.previews).toHaveLength(1); expect(JSON.parse(contract.previews[0]!.metadata)).toMatchObject({ assetId: 'REPAIR', role: 'candidate' });
-    expect(contract.instructions).toContain('not an accepted result, CURRENT or the incumbent');
-    expect(contract.instructions).toContain('null does not widen that footprint');
-    expect(contract.instructions).toContain('Each result needs fresh independent review and explicit Keep');
+    expect(modelText(contract)).toContain('not an accepted result, CURRENT or the incumbent');
+    expect(modelText(contract)).toContain('null does not widen that footprint');
+    expect(modelText(contract)).toContain('Each result needs fresh independent review and explicit Keep');
     expect(validateGeneralImageModelProposal(repairProposal, repairRequest)).toMatchObject({ kind: 'image-edit', sourceAssetId: 'REPAIR', requirementIds: ['req-1'] });
     const variants = proposalSchemas(contract.schema).filter(isRepairSchema);
     expect(variants).toHaveLength(1);
@@ -463,8 +464,8 @@ describe('reviewed REPAIR planner input', () => {
       const unavailable = { ...repairRequest, ...change };
       const contract = prepareGeneralImageModelContract(unavailable);
       expect(proposalSchemas(contract.schema).some(isRepairSchema)).toBe(false);
-      expect(JSON.parse(contract.metadata)).not.toHaveProperty('repairInput');
-      expect(JSON.parse(contract.metadata).inspectionAssetIds).not.toContain('REPAIR');
+      expect(modelMetadata(contract)).not.toHaveProperty('repairInput');
+      expect(modelMetadata(contract).inspectionAssetIds).not.toContain('REPAIR');
       expect(contract.previews).toEqual([]);
       expect(() => validateGeneralImageModelProposal(repairProposal, unavailable)).toThrow();
     }
@@ -474,7 +475,7 @@ describe('reviewed REPAIR planner input', () => {
     const { version } = await createGeneralImageSupportSetFixture();
     const loaded = { ...repairRequest, loadedMethod: version };
     expect(() => validateGeneralImageModelProposal(repairProposal, loaded)).toThrow();
-    expect(JSON.parse(prepareGeneralImageModelContract(loaded).metadata)).not.toHaveProperty('repairInput');
+    expect(modelMetadata(prepareGeneralImageModelContract(loaded))).not.toHaveProperty('repairInput');
     const collectionBinding = { collectionId: 'collection', manifestDigest: 'a'.repeat(64), admissionId: 'admission', executionEpoch: 1, memberId: 'member', attemptId: 'attempt', candidatePixelDigest: 'b'.repeat(64) };
     const collection = { ...repairRequest, collectionBinding };
     expect(() => validateGeneralImageModelProposal(repairProposal, collection)).toThrow();
@@ -488,13 +489,13 @@ describe('reviewed REPAIR planner input', () => {
     for (const change of [{ targetRegionId: 'original-sam' }, { candidateId: 'invented-candidate' }, { activationId: 'invented-proof' }]) expect(() => validateGeneralImageModelProposal({ proposal: { ...repairProposal.proposal, ...change } }, repairRequest)).toThrow();
     const poisoned = { ...repairRequest, repairInput: { ...repairHint, outputId: 'private-output', reviewId: 'private-review', scopeDigest: 'private-scope' } };
     const hidden = prepareGeneralImageModelContract(poisoned);
-    expect(hidden.metadata).not.toContain('private-'); expect(JSON.parse(hidden.metadata)).not.toHaveProperty('repairInput'); expect(hidden.previews).toEqual([]);
+    expect(modelMetadataText(hidden)).not.toContain('private-'); expect(modelMetadata(hidden)).not.toHaveProperty('repairInput'); expect(hidden.previews).toEqual([]);
     expect(() => validateGeneralImageModelProposal(repairProposal, poisoned)).toThrow();
   });
 
   it('keeps the reviewed candidate inspector inside the same eligible alias and existing inspection allowance', () => {
     const inspect = { proposal: { kind: 'inspect', views: [{ assetId: 'REPAIR', rect: { x: 0, y: 0, width: 1, height: 1 } }] } };
-    expect(JSON.parse(prepareGeneralImageModelContract(repairRequest).metadata).inspectionAssetIds).toContain('REPAIR');
+    expect(modelMetadata(prepareGeneralImageModelContract(repairRequest)).inspectionAssetIds).toContain('REPAIR');
     expect(validateGeneralImageModelProposal(inspect, repairRequest)).toMatchObject({ kind: 'inspect' });
     for (const unavailable of [{ ...repairRequest, repairInput: undefined }, { ...repairRequest, remainingInspections: 0 }]) expect(() => validateGeneralImageModelProposal(inspect, unavailable)).toThrow();
     expect(() => validateGeneralImageModelProposal({ proposal: { kind: 'inspect', views: [{ assetId: 'invented-candidate', rect: { x: 0, y: 0, width: 1, height: 1 } }] } }, repairRequest)).toThrow();
@@ -507,10 +508,10 @@ describe('reviewed REPAIR planner input', () => {
 
   it('withholds prior failed preview, hint and review protocol from independent critic requests', () => {
     const contract = prepareGeneralImageModelContract({ ...repairRequest, role: 'critic', repairReviewVersion: 'general-image-repair-input-v1' });
-    const metadata = JSON.parse(contract.metadata);
+    const metadata = modelMetadata(contract);
     expect(metadata).not.toHaveProperty('repairInput'); expect(metadata).not.toHaveProperty('repairReviewVersion');
     expect(metadata.requirements).toEqual([{ id: 'req-1', text: 'Replace the old logo.' }]);
-    expect(contract.metadata).not.toContain(repairHint.summary); expect(contract.metadata).not.toContain(repairHint.issues[0]);
+    expect(modelMetadataText(contract)).not.toContain(repairHint.summary); expect(modelMetadataText(contract)).not.toContain(repairHint.issues[0]);
     expect(contract.previews).toEqual([]); expect(metadata.inspectionAssetIds).not.toContain('REPAIR');
     expect(proposalSchemas(contract.schema).some(isRepairSchema)).toBe(false);
     expect(() => validateGeneralImageModelProposal(repairProposal, { ...repairRequest, role: 'critic' })).toThrow();
@@ -544,10 +545,10 @@ describe('negotiated localized critic evidence', () => {
     }
     expect(result).not.toHaveProperty('prompt');
     const contract = prepareGeneralImageModelContract(qualityRequest);
-    expect(JSON.parse(contract.metadata).qualityEvidence.coverage).toEqual({ individualFullView: true, nativeDetail: true, wholeNativeView: true, nativeDetailRects: [{ x: 0, y: 0, width: 100, height: 100 }], sheetTriage: false, detailUnavailable: false });
-    expect(JSON.parse(contract.metadata).qualityEvidence).not.toHaveProperty('reviewUnitId');
-    expect(contract.instructions).toContain('not a calibrated probability');
-    expect(contract.instructions).toContain('never a region, mask or permission');
+    expect(modelMetadata(contract).qualityEvidence.coverage).toEqual({ individualFullView: true, nativeDetail: true, wholeNativeView: true, nativeDetailRects: [{ x: 0, y: 0, width: 100, height: 100 }], sheetTriage: false, detailUnavailable: false });
+    expect(modelMetadata(contract).qualityEvidence).not.toHaveProperty('reviewUnitId');
+    expect(modelText(contract)).toContain('not a calibrated probability');
+    expect(modelText(contract)).toContain('never a region, mask or permission');
     expect(JSON.stringify(contract.schema)).toContain('localizedEvidence');
   });
 
@@ -557,7 +558,7 @@ describe('negotiated localized critic evidence', () => {
     const unclear = qualityProposal([nonissue]);
     expect(validateGeneralImageModelProposal({ proposal: { ...unclear.proposal, sourceComparison: { ...unclear.proposal.sourceComparison, preservation: { ...unclear.proposal.sourceComparison.preservation, result: 'unclear' } } } }, qualityRequest)).toMatchObject({ verdict: 'uncertain', qualityEvidence: { findings: [nonissue] } });
     expect(validateGeneralImageModelProposal({ proposal: { ...unclear.proposal, verdict: 'reject' } }, qualityRequest)).toMatchObject({ verdict: 'reject', qualityEvidence: { findings: [nonissue] } });
-    const guidance = prepareGeneralImageModelContract(qualityRequest).instructions;
+    const guidance = modelText(prepareGeneralImageModelContract(qualityRequest));
     expect(guidance).toContain('legitimate hardware, fasteners, crops, blur, reflections and normal shadows');
     expect(guidance).toContain('Intentional requested changes are not preservation failures');
     expect(guidance).toContain('do not invent engineering rules');
@@ -577,7 +578,7 @@ describe('negotiated localized critic evidence', () => {
       const finding = { ...seam, severity, bbox: severity === 'minor' ? { x: 0.1, y: 0.1, width: 0.001, height: 0.001 } : seam.bbox };
       expect(validateGeneralImageModelProposal(qualityUnmetProposal([finding]), qualityRequest)).toMatchObject({ verdict: 'revise', metRequirementIds: [], unmetRequirementIds: ['req-1'], qualityEvidence: { findings: [finding] } });
     }
-    const guidance = prepareGeneralImageModelContract(qualityRequest).instructions;
+    const guidance = modelText(prepareGeneralImageModelContract(qualityRequest));
     expect(guidance).toContain('Cosmetic or nonblocking uncertainty does not automatically fail the task');
     expect(guidance).toContain('A tiny explicitly requested defect can remain unmet regardless of severity');
     expect(guidance).toContain('Every cited view must cover the whole finding box');
@@ -597,13 +598,13 @@ describe('negotiated localized critic evidence', () => {
     const down = { ...qualityContext, detailAvailability: 'unavailable' as const, views: qualityContext.views.map(view => ({ ...view, width: 50, height: 50, scale: 'downsampled' as const })) };
     const downRequest = { ...qualityRequest, qualityEvidence: down, previews: qualityPreviews.map(preview => ({ ...preview, width: 50, height: 50 })) };
     expect(validateGeneralImageModelProposal(qualityProposal([], down), downRequest)).toMatchObject({ verdict: 'accept' });
-    expect(JSON.parse(prepareGeneralImageModelContract(downRequest).metadata).qualityEvidence.coverage).toMatchObject({ individualFullView: true, nativeDetail: false, wholeNativeView: false });
+    expect(modelMetadata(prepareGeneralImageModelContract(downRequest)).qualityEvidence.coverage).toMatchObject({ individualFullView: true, nativeDetail: false, wholeNativeView: false });
     const detailRect = { x: 0, y: 0, width: 10, height: 10 };
     const mixed = { ...down, detailAvailability: 'available' as const, views: [...down.views, ...qualityContext.views.map((view, index) => ({ ...view, viewId: `detail-${index}`, previewIndex: index + 2, kind: 'native-detail' as const, width: 10, height: 10, sourceRect: detailRect }))] };
     const mixedPreviews = [...downRequest.previews, ...qualityPreviews.map(preview => ({ ...preview, width: 10, height: 10, crop: { ...detailRect, sourceWidth: 100, sourceHeight: 100 } }))];
     const mixedRequest = { ...qualityRequest, qualityEvidence: mixed, previews: mixedPreviews };
     expect(validateGeneralImageModelProposal(qualityProposal([], mixed), mixedRequest)).toMatchObject({ verdict: 'accept' });
-    expect(JSON.parse(prepareGeneralImageModelContract(mixedRequest).metadata).qualityEvidence.coverage).toMatchObject({ nativeDetail: true, wholeNativeView: false, nativeDetailRects: [detailRect] });
+    expect(modelMetadata(prepareGeneralImageModelContract(mixedRequest)).qualityEvidence.coverage).toMatchObject({ nativeDetail: true, wholeNativeView: false, nativeDetailRects: [detailRect] });
     const insufficient = qualityProposal([], mixed);
     expect(validateGeneralImageModelProposal({ proposal: { ...insufficient.proposal, sourceComparison: { ...insufficient.proposal.sourceComparison, edgeEvidence: 'insufficient' } } }, mixedRequest)).toMatchObject({ verdict: 'uncertain' });
     const global = qualityProposal([], down);
@@ -673,7 +674,7 @@ describe('negotiated localized critic evidence', () => {
     expect(() => validateGeneralImageModelProposal(legacy, qualityRequest)).toThrow();
     expect(validateGeneralImageModelProposal(legacy, { ...qualityRequest, qualityEvidence: undefined })).not.toHaveProperty('qualityEvidence');
     const oldContract = prepareGeneralImageModelContract({ ...qualityRequest, qualityEvidence: undefined });
-    expect(JSON.stringify(oldContract.schema)).not.toContain('localizedEvidence'); expect(JSON.parse(oldContract.metadata)).not.toHaveProperty('qualityEvidence');
+    expect(JSON.stringify(oldContract.schema)).not.toContain('localizedEvidence'); expect(modelMetadata(oldContract)).not.toHaveProperty('qualityEvidence');
     expect(() => prepareGeneralImageModelContract({ ...qualityRequest, role: 'planner' })).toThrow();
   });
 
@@ -737,7 +738,7 @@ describe('negotiated localized critic evidence', () => {
     expect(bindVerifiedPartialApplicationReview(partialRequest, registered, () => true)).toBe(true);
 
     const contract = prepareGeneralImageModelContract(partialRequest);
-    const metadata = JSON.parse(contract.metadata);
+    const metadata = modelMetadata(contract);
     expect(metadata.partialApplicationReview).toMatchObject({
       schema: 'partial-application-review-v1',
       advisoryOnly: true,
@@ -748,7 +749,7 @@ describe('negotiated localized critic evidence', () => {
         expect.objectContaining({ findingId: 'partial-fringe-1', kind: 'boundary-fringe', recommendedViewIds: ['view-0', 'view-1'] }),
       ],
     });
-    expect(contract.instructions).toContain('partialApplicationReview contains advisory worker-measured enclosed unchanged islands');
+    expect(modelText(contract)).toContain('partialApplicationReview contains advisory worker-measured enclosed unchanged islands');
     // The count is a validator rule, not a per-capture schema value, so the critic schema stays cache-stable.
     expect(JSON.stringify(contract.schema)).not.toContain('"minItems":2,"maxItems":12');
 
@@ -803,17 +804,17 @@ describe('REPAIR continuity and finding-scope guidance', () => {
   const continuity = 'When REPAIR has fewer and less severe open findings than the other reviewed candidates, continue from REPAIR instead of restarting from ORIGINAL or SOURCE; address one defect class per image-edit; restart only when REPAIR has a major or critical introduced finding.';
   const scope = 'A REPAIR image-edit changes only its open finding boxes (padded 12 px) plus a thin band (6-20 px) just outside the subject edge; a box outside that reach is refused before dispatch, so use CURRENT or SOURCE with a targetRegionId whose mask covers it.';
   it('appears only with an admitted REPAIR input and carries the same reach numbers as the repair restrictions copy', () => {
-    const offered = prepareGeneralImageModelContract(repairRequest).instructions;
+    const offered = modelText(prepareGeneralImageModelContract(repairRequest));
     expect(offered).toContain(continuity);
     expect(offered).toContain(scope);
     expect(offered).toMatch(/padded 12 px\) plus a thin band \(6-20 px\)/);
-    for (const text of [prepareGeneralImageModelContract({ ...repairRequest, repairInput: undefined, previews: [] }).instructions, prepareGeneralImageModelContract(request).instructions]) {
+    for (const text of [prepareGeneralImageModelContract({ ...repairRequest, repairInput: undefined, previews: [] }).instructions, modelText(prepareGeneralImageModelContract(request))]) {
       expect(text).not.toContain(continuity);
       expect(text).not.toContain(scope);
     }
   });
   it('softens the planner role from a complete attempt to a focused step that keeps reviewed progress', () => {
-    const text = prepareGeneralImageModelContract(request).instructions;
+    const text = modelText(prepareGeneralImageModelContract(request));
     expect(text).toContain('so make each candidate a focused step on the open findings that keeps progress already reviewed.');
     expect(text).not.toContain('a complete attempt at the open findings');
   });

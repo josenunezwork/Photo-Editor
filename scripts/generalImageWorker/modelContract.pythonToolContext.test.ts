@@ -5,6 +5,7 @@ import { bindGeneralImagePythonToolContext, GENERAL_IMAGE_MATTING_HELPER_REVISIO
 import { prepareGeneralImageModelContract } from './modelContract';
 import { describeGeneralImagePythonToolOverview, describeGeneralImagePythonTools } from './pythonToolCatalog';
 import { GENERAL_IMAGE_CONTACT_SHADOW_HELPER_REVISION, GENERAL_IMAGE_DEFRINGE_HELPER_REVISION, GENERAL_IMAGE_HARMONIZE_HELPER_REVISION } from './pythonPreludes';
+import { modelMetadata, modelText } from './modelContractTestView';
 
 const tools: GeneralImageQualifiedPythonTools = { imageId: 'sha256:b644249f0df0e800436fd6bfa6bba8af0ec9b5b9eafb6fce15fada4664da4e81', matteForeground: { revision: GENERAL_IMAGE_MATTING_HELPER_REVISION } };
 function request(): GeneralImageModelRequest {
@@ -14,9 +15,9 @@ function request(): GeneralImageModelRequest {
 describe('qualified Python helper model discovery', () => {
   it('keeps the default contract unchanged for absent context, forged JSON claims and cloned planner objects', () => {
     const input = request(), baseline = prepareGeneralImageModelContract(input);
-    expect(JSON.parse(baseline.metadata)).not.toHaveProperty('pythonTools');
-    expect(baseline.instructions).toContain('Do not use other packages.');
-    expect(baseline.instructions).not.toContain('matte_foreground');
+    expect(modelMetadata(baseline)).not.toHaveProperty('pythonTools');
+    expect(modelText(baseline)).toContain('Do not use other packages.');
+    expect(modelText(baseline)).not.toContain('matte_foreground');
     const forged = { ...input, pythonTools: tools };
     expect(prepareGeneralImageModelContract(forged)).toEqual(baseline);
     bindGeneralImagePythonToolContext(input, tools, () => true);
@@ -27,29 +28,29 @@ describe('qualified Python helper model discovery', () => {
   it('projects the exact qualified runtime descriptor without changing schemas, inputs or execution allowances', () => {
     const input = request(), baseline = prepareGeneralImageModelContract(input);
     bindGeneralImagePythonToolContext(input, tools, () => true);
-    const qualified = prepareGeneralImageModelContract(input), metadata = JSON.parse(qualified.metadata);
+    const qualified = prepareGeneralImageModelContract(input), metadata = modelMetadata(qualified);
     expect(metadata.pythonTools).toEqual(describeGeneralImagePythonTools(tools));
     const { pythonTools: _tools, ...ordinary } = metadata;
-    expect(ordinary).toEqual(JSON.parse(baseline.metadata));
+    expect(ordinary).toEqual(modelMetadata(baseline));
     expect(qualified.schema).toEqual(baseline.schema);
     expect(qualified.previews).toEqual(baseline.previews);
     expect(metadata.pythonTools.matteForeground.call).toBe('matte_foreground(image_rgb, trimap) [global]');
-    expect(qualified.instructions).not.toContain('Do not use other packages.');
-    expect(qualified.instructions).toContain('do not import other packages');
+    expect(modelText(qualified)).not.toContain('Do not use other packages.');
+    expect(modelText(qualified)).toContain('do not import other packages');
   });
 
   it('removes discovery on currentness loss and never forwards a planner association into critic content', () => {
     const input = request(), baseline = prepareGeneralImageModelContract(input); let current = true;
     bindGeneralImagePythonToolContext(input, tools, () => current);
-    expect(JSON.parse(prepareGeneralImageModelContract(input).metadata).pythonTools).toEqual(describeGeneralImagePythonTools(tools));
+    expect(modelMetadata(prepareGeneralImageModelContract(input)).pythonTools).toEqual(describeGeneralImagePythonTools(tools));
     current = false;
     expect(prepareGeneralImageModelContract(input)).toEqual(baseline);
     current = true;
     Object.assign(input, { role: 'critic', planAllowed: false });
     const critic = prepareGeneralImageModelContract(input), unboundCritic = prepareGeneralImageModelContract({ ...input });
     expect(critic).toEqual(unboundCritic);
-    expect(critic.instructions).not.toContain('matte_foreground');
-    expect(JSON.parse(critic.metadata)).not.toHaveProperty('pythonTools');
+    expect(modelText(critic)).not.toContain('matte_foreground');
+    expect(modelMetadata(critic)).not.toHaveProperty('pythonTools');
   });
 
   it('advertises the one-call defringe helper with the toolkit and steers matte-edge critiques to it', () => {
@@ -68,27 +69,27 @@ describe('qualified Python helper model discovery', () => {
     const matte = { ...request(), feedback: 'REPAIR candidate=candidate-1\nreq=req-1 box=[0.8,0.4,0.1,0.3] matte-edge origin=inherited defect major/high native-paired suggested=local-compositing source="clean sleeve" candidate="pale fringe along the sleeve"' };
     bindGeneralImagePythonToolContext(matte, toolkit, () => true);
     const steered = prepareGeneralImageModelContract(matte);
-    expect(steered.instructions).not.toContain('Prefer pythonTools.defringeSubjectEdges in one ordinary experiment over a generative image edit');
-    expect(steered.instructions).toContain('Route them by the defect routing table; for the defringe step, call defringe_subject_edges');
-    expect(steered.instructions).toContain('thin edge halo or stair-step -> pythonTools.defringeSubjectEdges at most once per region');
-    expect(steered.instructions).toContain('keep the default band_px="auto"');
-    expect(steered.instructions).toContain('residualSegments (source-pixel bboxes worst first)');
-    expect(JSON.parse(steered.metadata).pythonTools.defringeSubjectEdges.revision).toBe(GENERAL_IMAGE_DEFRINGE_HELPER_REVISION);
+    expect(modelText(steered)).not.toContain('Prefer pythonTools.defringeSubjectEdges in one ordinary experiment over a generative image edit');
+    expect(modelText(steered)).toContain('Route them by the defect routing table; for the defringe step, call defringe_subject_edges');
+    expect(modelText(steered)).toContain('thin edge halo or stair-step -> pythonTools.defringeSubjectEdges at most once per region');
+    expect(modelText(steered)).toContain('keep the default band_px="auto"');
+    expect(modelText(steered)).toContain('residualSegments (source-pixel bboxes worst first)');
+    expect(modelMetadata(steered).pythonTools.defringeSubjectEdges.revision).toBe(GENERAL_IMAGE_DEFRINGE_HELPER_REVISION);
 
     const stepped = { ...request(), feedback: 'req=req-1 box=[0.5,0.5,0.2,0.2] edge origin=introduced defect minor/high native-paired suggested=local-compositing candidate="visible pale, stair-stepped edge along the trouser boundary"' };
     bindGeneralImagePythonToolContext(stepped, toolkit, () => true);
-    expect(prepareGeneralImageModelContract(stepped).instructions).toContain('alpha_source="mask": the default smooth_outline="auto"');
+    expect(modelText(prepareGeneralImageModelContract(stepped))).toContain('alpha_source="mask": the default smooth_outline="auto"');
 
     const unrelated = { ...request(), feedback: 'req=req-1 box=[0,0,1,1] lighting origin=introduced defect minor/high native-paired suggested=local-compositing' };
     bindGeneralImagePythonToolContext(unrelated, toolkit, () => true);
     // The routing table names the helper whenever the toolkit is qualified; the matte-edge procedure stays feedback-gated.
-    expect(prepareGeneralImageModelContract(unrelated).instructions).not.toContain('for the defringe step');
+    expect(modelText(prepareGeneralImageModelContract(unrelated))).not.toContain('for the defringe step');
     const exhausted = { ...matte, remainingExperiments: 0 };
     bindGeneralImagePythonToolContext(exhausted, toolkit, () => true);
-    expect(prepareGeneralImageModelContract(exhausted).instructions).not.toContain('for the defringe step');
+    expect(modelText(prepareGeneralImageModelContract(exhausted))).not.toContain('for the defringe step');
     const mattingOnly = { ...matte };
     bindGeneralImagePythonToolContext(mattingOnly, tools, () => true);
-    expect(prepareGeneralImageModelContract(mattingOnly).instructions).not.toContain('defringeSubjectEdges');
+    expect(modelText(prepareGeneralImageModelContract(mattingOnly))).not.toContain('defringeSubjectEdges');
   });
 
   it('advertises the harmonize and contact-shadow helpers with the toolkit and steers matching critiques to them', () => {
@@ -116,7 +117,7 @@ describe('qualified Python helper model discovery', () => {
     const steer = (feedback: string, base = request(), qualified = toolkit) => {
       const input = { ...base, feedback };
       bindGeneralImagePythonToolContext(input, qualified, () => true);
-      return prepareGeneralImageModelContract(input).instructions;
+      return modelText(prepareGeneralImageModelContract(input));
     };
     const harmonize = 'call harmonize_subject_to_scene on the current image';
     const shadow = 'call add_contact_shadow on the current image';
@@ -139,7 +140,7 @@ describe('qualified Python helper model discovery', () => {
     expect(steer('Pasted-on look with no contact shadow.', request(), tools)).not.toContain(shadow);
     const critic = { ...request(), role: 'critic' as const, routing: { route: 'critic' as const, reason: 'critic' as const }, planAllowed: false, feedback: 'Pasted-on look with no contact shadow.' };
     bindGeneralImagePythonToolContext(critic, toolkit, () => true);
-    expect(prepareGeneralImageModelContract(critic).instructions).not.toContain(shadow);
+    expect(modelText(prepareGeneralImageModelContract(critic))).not.toContain(shadow);
     // Other guidance is unchanged by the new critiques: the defringe procedure stays matte-gated.
     expect(both).not.toContain('for the defringe step');
   });
@@ -147,11 +148,13 @@ describe('qualified Python helper model discovery', () => {
   it('leads planner metadata with per-route constants, then task identity, then per-turn state, without changing content', () => {
     const input = { ...request(), regionCapabilities: [], feedback: 'The left edge has a pale halo.' };
     bindGeneralImagePythonToolContext(input, tools, () => true);
-    const metadata = JSON.parse(prepareGeneralImageModelContract(input).metadata) as Record<string, unknown>;
-    const keys = Object.keys(metadata);
-    expect(keys.slice(0, 8)).toEqual(['role', 'pythonTools', 'regionCapabilities', 'experimentContract', 'taskId', 'goal', 'assets', 'requirements']);
-    for (const turn of ['step', 'feedback', 'remainingExperiments', 'observations', 'regions']) expect(keys.indexOf(turn)).toBeGreaterThan(keys.indexOf('requirements'));
-    const critic = JSON.parse(prepareGeneralImageModelContract({ ...input, role: 'critic', routing: { route: 'critic', reason: 'critic' }, planAllowed: false }).metadata) as Record<string, unknown>;
-    expect(Object.keys(critic).slice(0, 2)).toEqual(['taskId', 'role']);
+    const contract = prepareGeneralImageModelContract(input);
+    // The task-stable part leads the input; per-turn state is a separate part after the previews.
+    expect(Object.keys(JSON.parse(contract.metadata) as Record<string, unknown>)).toEqual(['role', 'pythonTools', 'regionCapabilities', 'experimentContract', 'taskId', 'goal', 'assets', 'requirements']);
+    const turnKeys = Object.keys(JSON.parse(contract.turnMetadata) as Record<string, unknown>);
+    for (const turn of ['step', 'feedback', 'remainingExperiments', 'observations', 'regions']) expect(turnKeys).toContain(turn);
+    const critic = prepareGeneralImageModelContract({ ...input, role: 'critic', routing: { route: 'critic', reason: 'critic' }, planAllowed: false });
+    expect(Object.keys(JSON.parse(critic.metadata) as Record<string, unknown>)).toEqual(['role', 'regionCapabilities', 'taskId', 'goal', 'assets', 'requirements', 'journal', 'observations', 'previousProgram']);
+    expect(Object.keys(modelMetadata(critic))).toEqual(expect.arrayContaining(['step', 'remainingInspections', 'inspectionAssetIds']));
   });
 });
