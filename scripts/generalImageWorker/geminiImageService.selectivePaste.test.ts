@@ -344,7 +344,7 @@ describe("'mask' and 'selective' compositions are unchanged by the 'protect' mod
       maskPlain: '0a859e87e852e0dc 23d1938d8f57b3c2',
       maskNoMask: 'b1fa0790bca091c9 cbbe0cb1e0ad56c8',
       maskRegions: '0a859e87e852e0dc 0151c6bc4fa78e45',
-      maskGate: '0a859e87e852e0dc a289fa952f53a52d',
+      maskGate: '0a859e87e852e0dc 430b079e7a41ceb0', // gate 'report' now also measures collateral_s_smear and collateral_g_edge_shift (r2 smear lens); pixels and facts unchanged
       maskGateRegions: '0a859e87e852e0dc 379ff7f2208b5288',
       maskGatePrompt: '0a859e87e852e0dc f1084a03bdc5c1b1',
       selPlain: '167ea6b192852bdc 4664dc3497ae5f8b',
