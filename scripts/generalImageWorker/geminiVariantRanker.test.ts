@@ -152,5 +152,36 @@ describe('Gemini variant ranker', () => {
     await untargeted.ranker.rank({ prompt: 'Fix the box.', source, mask: null, candidates }, signal, Date.now() + 60_000);
     expect(JSON.parse(JSON.parse(String(untargeted.fetcher.mock.calls[1]![1]!.body)).contents[0].parts[0].text).tiles.length).toBeLessThanOrEqual(2);
   });
+  it('falls back from change tiles to the edge tiles alone before dropping every tile', async () => {
+    const width = 1000, height = 800, base = Buffer.alloc(width * height * 4, 100);
+    const paint = (boxes: readonly [number, number, number, number][]) => {
+      const data = Buffer.from(base);
+      for (const [x0, y0, x1, y1] of boxes) for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) data.fill(180, (y * width + x) * 4, (y * width + x) * 4 + 3);
+      return { width, height, rgbaBase64: data.toString('base64') };
+    };
+    const source = { width, height, rgbaBase64: base.toString('base64') }, targets = [{ x: 800, y: 100, width: 40, height: 40 }];
+    const candidates = [paint([[800, 100, 840, 140], [100, 600, 140, 640]]), paint([[800, 100, 840, 140]]), paint([[800, 100, 840, 140], [500, 300, 520, 330]])];
+    const edge = rankerEdgeTiles(candidates, null);
+    expect(edge.length).toBeGreaterThan(0);
+    const tilesOf = (body: string) => {
+      const parsed = JSON.parse(body) as { contents?: { parts: { text?: string }[] }[]; generateContentRequest?: { contents: { parts: { text?: string }[] }[] } };
+      const contents = parsed.generateContentRequest?.contents ?? parsed.contents!;
+      return (JSON.parse(contents[0]!.parts[0]!.text!) as { tiles?: unknown[] }).tiles ?? [];
+    };
+    const counts: number[] = [];
+    const fetcher = vi.fn<typeof fetch>(async (url, init) => {
+      if (!String(url).endsWith(':countTokens')) return new Response(JSON.stringify(answer([1, 2, 3])));
+      const n = tilesOf(String(init?.body)).length;
+      counts.push(n);
+      return new Response(JSON.stringify({ totalTokens: n > edge.length ? 19_000 : n > 0 ? 15_000 : 9000 }));
+    });
+    const ranker = createGeminiVariantRanker({ apiKey: 'test-key', fetcher });
+    await ranker.rank({ prompt: 'Fix the box.', source, mask: null, candidates, targets }, signal, Date.now() + 60_000);
+    expect(counts).toEqual([counts[0], edge.length]);
+    expect(counts[0]).toBeGreaterThan(edge.length);
+    const sent = String(fetcher.mock.calls[2]![1]!.body);
+    expect(tilesOf(sent)).toEqual(edge);
+    expect((JSON.parse(sent) as { contents: { parts: Record<string, unknown>[] }[] }).contents[0]!.parts.filter(part => part.inlineData)).toHaveLength(4 + 4 * edge.length);
+  });
 });
 

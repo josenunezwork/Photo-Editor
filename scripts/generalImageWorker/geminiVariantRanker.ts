@@ -204,7 +204,7 @@ export interface GeminiVariantRankerOptions {
 
 /**
  * countTokens bounds the input before the one paid generateContent; a failed or ambiguous answer never retries.
- * An over-bound count with edge tiles is counted once more without them (counting is free) before refusing.
+ * An over-bound count is recounted with fewer tiles (edge tiles only, then none; counting is free) before refusing.
  */
 export function createGeminiVariantRanker(options: GeminiVariantRankerOptions): ImageEditBestOfRanker {
   const key = options.apiKey.trim(), fetcher = options.fetcher ?? fetch, model = options.model ?? GEMINI_VARIANT_RANKER_MODEL;
@@ -249,13 +249,18 @@ export function createGeminiVariantRanker(options: GeminiVariantRankerOptions): 
         if (!isRecord(count) || !Number.isSafeInteger(count.totalTokens)) throw refuse('input-over-bound');
         return count.totalTokens as number;
       };
-      let tiled = tiles.length > 0, body = build(tiles), serialized = JSON.stringify(body);
-      if (tiled && Buffer.byteLength(serialized) > MAX_REQUEST_BYTES) { tiled = false; body = build([]); serialized = JSON.stringify(body); }
-      if (Buffer.byteLength(serialized) > MAX_REQUEST_BYTES) throw refuse('request-too-large');
-      let tokens = await counted(body);
-      if (tokens > maxInputTokens && tiled) {
-        if (signal.aborted || Date.now() >= deadlineAt) throw refuse('deadline');
-        body = build([]); serialized = JSON.stringify(body); tokens = await counted(body);
+      // Fall back in steps so change tiles never cost the edge tiles: all tiles, then edge tiles only, then none.
+      const steps = [tiles, edgeTiles, []].filter((step, index, all) => index === 0 || step.length < all[index - 1]!.length);
+      let body = build(steps[0]!), serialized = JSON.stringify(body), tokens = Number.POSITIVE_INFINITY;
+      for (const [index, step] of steps.entries()) {
+        if (index > 0) {
+          if (signal.aborted || Date.now() >= deadlineAt) throw refuse('deadline');
+          body = build(step); serialized = JSON.stringify(body);
+        }
+        const last = index === steps.length - 1;
+        if (Buffer.byteLength(serialized) > MAX_REQUEST_BYTES) { if (last) throw refuse('request-too-large'); continue; }
+        tokens = await counted(body);
+        if (tokens <= maxInputTokens || last) break;
       }
       if (tokens > maxInputTokens) throw refuse('input-over-bound');
       if (signal.aborted || Date.now() >= deadlineAt) throw refuse('deadline');
