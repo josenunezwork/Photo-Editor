@@ -235,14 +235,20 @@ describe('general image protocol', () => {
       expect(parseGeneralImageServiceRequest({ ...request, targetRects })).toBeNull();
     }
   });
-  it('admits prior open findings only on a critic request, at most twelve, with normalized boxes', () => {
+  it('admits prior open findings only on a planner or critic request, at most twelve, with normalized boxes', () => {
     const planner = { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-1', intentEpoch: 0, role: 'planner' as const, routingPolicyId: 'a'.repeat(64), routing: { route: 'routine' as const, reason: 'routine' as const }, maxModelCostMicros: 5_000_000, planAllowed: true, goal: 'Repair', assets: [{ id: 'source', name: 'Photo', role: 'source' as const, width: 1, height: 1 }], journal: [], previews: [], feedback: '', previousProgram: null, shareEvidence: false, remainingExperiments: 8, remainingInspections: 4, observations: [], userDirections: [], imageServicesAllowed: false, maxImageCostMicros: 0, requirements: [{ id: 'req-1', text: 'Repair', status: 'open' as const }], step: 1 };
     const critic = { ...planner, role: 'critic' as const, routing: { route: 'critic' as const, reason: 'critic' as const }, planAllowed: false, requirements: [{ id: 'req-1', text: 'Repair' }] };
     const finding = { bbox: { x: 0.5, y: 0.25, width: 0.5, height: 0.75 }, severity: 'minor', category: 'matte-edge' };
     expect(parseGeneralImageModelRequest({ ...critic, priorOpenFindings: [finding] })?.priorOpenFindings).toEqual([finding]);
     expect(parseGeneralImageModelRequest({ ...critic, priorOpenFindings: Array(12).fill(finding) })?.priorOpenFindings).toHaveLength(12);
     expect(parseGeneralImageModelRequest(critic)).not.toHaveProperty('priorOpenFindings');
-    expect(parseGeneralImageModelRequest({ ...planner, priorOpenFindings: [finding] })).toBeNull();
+    // The open-tell ledger also reaches planner requests, under the same validation.
+    expect(parseGeneralImageModelRequest({ ...planner, priorOpenFindings: [finding] })?.priorOpenFindings).toEqual([finding]);
+    expect(parseGeneralImageModelRequest(planner)).not.toHaveProperty('priorOpenFindings');
+    for (const priorOpenFindings of [Array(13).fill(finding), [{ ...finding, severity: 'none' }], [{ ...finding, bbox: { ...finding.bbox, x: 0.6 } }], finding]) {
+      expect(parseGeneralImageModelRequest({ ...planner, priorOpenFindings })).toBeNull();
+    }
+    expect(parseGeneralImageModelRequest({ ...critic, role: 'selector', priorOpenFindings: [finding] })).toBeNull();
     for (const priorOpenFindings of [Array(13).fill(finding), [{ ...finding, severity: 'none' }], [{ ...finding, category: 'halo' }], [{ ...finding, bbox: { ...finding.bbox, x: 0.6 } }], [{ ...finding, bbox: { ...finding.bbox, width: 0 } }], [{ ...finding, bbox: { ...finding.bbox, y: -0.1 } }], [{ ...finding, bbox: { ...finding.bbox, x: Number.NaN } }], [{ ...finding, origin: 'introduced' }], [{ bbox: finding.bbox, severity: 'minor' }], finding, null]) {
       expect(parseGeneralImageModelRequest({ ...critic, priorOpenFindings })).toBeNull();
     }

@@ -434,7 +434,7 @@ export function parseGeneralImageModelRequest(value: unknown): GeneralImageModel
   if (Object.hasOwn(v, 'remainingMethodCreations') && (v.role !== 'planner' || !count(v.remainingMethodCreations, GENERAL_IMAGE_METHOD_LIMITS.createdVersions))) return null;
   if (['remainingTaskMs', 'cycleEstimateMs'].some(key => Object.hasOwn(v, key) && (v.role !== 'planner' || !count(v[key], LIMIT.taskTimeoutMs)))) return null;
   const priorFindings = v.priorOpenFindings === undefined ? null : priorOpenFindings(v.priorOpenFindings);
-  if (v.priorOpenFindings !== undefined && (!priorFindings || v.role !== 'critic')) return null;
+  if (v.priorOpenFindings !== undefined && (!priorFindings || (v.role !== 'critic' && v.role !== 'planner'))) return null;
   if (Object.hasOwn(v, 'maxModelCalls') && !isGeneralImageModelCallCap(v.maxModelCalls)) return null;
   if (Object.hasOwn(v, 'remainingModelCalls') && (v.role !== 'planner' || !count(v.remainingModelCalls, generalImageModelCallCap(v.maxModelCalls as number | undefined)))) return null;
   const modelCallCapacity = v.modelCallCapacity === undefined ? null : parseGeneralImageModelCallCapacity(v.modelCallCapacity);
