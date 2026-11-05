@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { GeneralImageInspectionRect } from '@/lib/automation/generalImage/types';
-import { extractCollateralBoxes, generalImageChangeAtlas, generalImageCollateralFacts, generalImageCriticCoverage, generalImageCriticCoverageFeedback, generalImageRimSweep, generalImageSubjectRim, GENERAL_IMAGE_RIM_SWEEP_MAX_PAIRS } from './generalImageChangeAtlas';
+import { createGeneralImageSubjectMaskCache, extractCollateralBoxes, generalImageChangeAtlas, generalImageCollateralFacts, generalImageCriticCoverage, generalImageCriticCoverageFeedback, generalImageRimSweep, generalImageSubjectRim, GENERAL_IMAGE_RIM_SWEEP_MAX_PAIRS } from './generalImageChangeAtlas';
 
 const frame = (width: number, height: number, value = 120) => { const bytes = new Uint8Array(width * height * 4); for (let i = 0; i < bytes.length; i += 4) { bytes[i] = bytes[i + 1] = bytes[i + 2] = value; bytes[i + 3] = 255; } return bytes; };
 const paint = (bytes: Uint8Array, width: number, rect: GeneralImageInspectionRect, value: number) => { for (let y = rect.y; y < rect.y + rect.height; y++) for (let x = rect.x; x < rect.x + rect.width; x++) { const o = (y * width + x) * 4; bytes[o] = bytes[o + 1] = bytes[o + 2] = value; } };
@@ -99,5 +99,21 @@ describe('host collateral sentences', () => {
     expect(extractCollateralBoxes(evidence)).toEqual([]); expect(extractCollateralBoxes('External image-edit candidate received.')).toEqual([]);
     expect(extractCollateralBoxes(one.slice(0, -20))).toEqual([]);
     expect(generalImageCollateralFacts(evidence)).toEqual({ strong: '', evidence });
+  });
+});
+
+describe('subject mask cache', () => {
+  const region = (id: string, alpha: string) => ({ id, width: 2, height: 2, alpha8Base64: alpha });
+  it('decodes once while the held region set and frame are unchanged, and again when either changes', () => {
+    const decode = vi.fn((base64: string, length: number) => base64 === 'bad' ? null : Uint8Array.from({ length }, (_, i) => base64 === 'left' ? Number(i % 2 === 0) : Number(i === 3)));
+    const mask = createGeneralImageSubjectMaskCache(decode), held = [region('a', 'left')];
+    expect(mask(held, 2, 2)).toEqual(Uint8Array.from([1, 0, 1, 0]));
+    expect(mask([...held], 2, 2)).toEqual(Uint8Array.from([1, 0, 1, 0])); expect(decode).toHaveBeenCalledTimes(1);
+    const grown = [...held, region('b', 'corner')];
+    expect(mask(grown, 2, 2)).toEqual(Uint8Array.from([1, 0, 1, 1])); expect(decode).toHaveBeenCalledTimes(3);
+    expect(mask([region('a', 'left'), region('c', 'corner')], 2, 2)).toEqual(Uint8Array.from([1, 0, 1, 1])); expect(decode).toHaveBeenCalledTimes(5);
+    expect(mask([region('c', 'corner')], 2, 2)).toEqual(Uint8Array.from([0, 0, 0, 1])); expect(decode).toHaveBeenCalledTimes(6);
+    expect(mask([region('c', 'corner')], 4, 1)).toBeNull(); expect(decode).toHaveBeenCalledTimes(6);
+    expect(mask([region('d', 'bad')], 2, 2)).toBeNull(); expect(mask([region('d', 'bad')], 2, 2)).toBeNull(); expect(decode).toHaveBeenCalledTimes(7);
   });
 });

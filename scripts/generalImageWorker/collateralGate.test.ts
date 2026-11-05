@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { decodePngPixels } from '@/lib/image/pngDecoder';
+import { parseGeneralImageCollateralBoxes } from '@/lib/automation/generalImage/collateralFacts';
 import { allowedFromBoxes, buildCollateralRegions, ciede2000, collateralEvidenceCrops, collateralEvidenceFact, collateralGateFact, COLLATERAL_GATE_EVIDENCE_THRESHOLDS, COLLATERAL_GATE_MEASUREMENT_ONLY, COLLATERAL_GATE_THRESHOLDS, COLLATERAL_GATE_VERSION, evaluateCollateralGate, srgbToLab, type CollateralGateReport } from './collateralGate';
 
 const W = 200, H = 160, N = W * H;
@@ -183,6 +184,12 @@ describe('collateral gate v2 facts and crops', () => {
     const box = { x: 10, y: 10, width: 20, height: 20 }, far = { x: 150, y: 120, width: 20, height: 20 };
     const unordered: CollateralGateReport = { ...report, findings: [{ metric: 'w_pale_area', severity: 'evidence', value: 1, threshold: 0, box: far, reason: 'e' }, { metric: 'c_halo_dL_max', severity: 'strong', value: 30, threshold: 26, box, reason: 's' }] };
     expect(collateralEvidenceCrops(unordered, W, H)[0]).toEqual({ x: 0, y: 0, width: 46, height: 46 });
+  });
+  it('formats both facts through the shared sentence the critic coverage reader parses back', () => {
+    const box = { x: 10, y: 10, width: 20, height: 20 }, far = { x: 150, y: 120, width: 20, height: 20 };
+    const report: CollateralGateReport = { ...outside(), findings: [{ metric: 'c_halo_dL_max', severity: 'strong', value: 30, threshold: 26, box, reason: 's' }, { metric: 'w_pale_area', severity: 'evidence', value: 1, threshold: 0, box: far, reason: 'e' }, { metric: 'a_task_comparea', severity: 'strong', value: 9, threshold: 1, box: far, reason: 'a' }] };
+    expect(parseGeneralImageCollateralBoxes(`${collateralGateFact(report)} ${collateralEvidenceFact(report)}`, 'strong')).toEqual([box, far]);
+    expect(parseGeneralImageCollateralBoxes(`${collateralGateFact(report)} ${collateralEvidenceFact(report)}`, 'evidence')).toEqual([far]);
   });
 });
 
