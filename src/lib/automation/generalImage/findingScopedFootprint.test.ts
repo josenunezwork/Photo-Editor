@@ -1,0 +1,114 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { decodeGeneralImagePixels, encodeGeneralImagePixels } from './pixels';
+import { GENERAL_IMAGE_FINDING_SCOPE_LIMITS as LIMITS, deriveGeneralImageFindingScopedMask, generalImageFindingReach, generalImageMaskRing, generalImageOpenFindingBoxes, resolveGeneralImageFindingScope } from './findingScopedFootprint';
+import type { GeneralImageQualityFinding } from './qualityEvidenceTypes';
+import type { GeneralImageInspectionRect, GeneralImagePixels } from './types';
+
+const alphaMask = (width: number, height: number, inside: (x: number, y: number) => number): GeneralImagePixels => {
+  const rgba = new Uint8Array(width * height * 4);
+  for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) rgba[(y * width + x) * 4 + 3] = inside(x, y);
+  return encodeGeneralImagePixels(width, height, rgba)!;
+};
+const alpha = (pixels: GeneralImagePixels) => { const rgba = decodeGeneralImagePixels(pixels)!; return Array.from({ length: pixels.width * pixels.height }, (_, index) => rgba[index * 4 + 3]!); };
+const rgb = (pixels: GeneralImagePixels) => { const rgba = decodeGeneralImagePixels(pixels)!; return rgba.filter((_, index) => index % 4 !== 3); };
+const inBox = (x: number, y: number, box: GeneralImageInspectionRect, pad: number) => x >= box.x - pad && x < box.x + box.width + pad && y >= box.y - pad && y < box.y + box.height + pad;
+
+describe('finding-scoped repair footprint', () => {
+  it('builds a thin square-kernel ring outside and just inside the edge', () => {
+    const disk = new Uint8Array(15 * 15); for (let y = 5; y < 10; y += 1) for (let x = 5; x < 10; x += 1) disk[y * 15 + x] = 255;
+    const ring = generalImageMaskRing(disk, 15, 15, 2, 1);
+    expect(ring[7 * 15 + 7]).toBe(0); // interior beyond the inward radius
+    expect(ring[5 * 15 + 5]).toBe(255); // edge pixel
+    expect(ring[3 * 15 + 3]).toBe(255); // Chebyshev corner at distance 2
+    expect(ring[2 * 15 + 7]).toBe(0); // beyond the outward radius
+  });
+
+  it('is dilate(base) ∩ padded boxes ∩ permission, carries permission alpha and zero RGB', () => {
+    const W = 80, H = 60;
+    const base = alphaMask(W, H, (x, y) => x >= 20 && x < 40 && y >= 10 && y < 50 ? 255 : 0);
+    const permission = alphaMask(W, H, (x) => x < 70 ? (x % 2 ? 200 : 255) : 0);
+    const box = { x: 44, y: 20, width: 6, height: 6 };
+    const mask = deriveGeneralImageFindingScopedMask({ base, permission, citedBoxes: [box], outwardPx: 6, width: W, height: H })!;
+    const a = alpha(mask), p = alpha(permission);
+    for (let y = 0; y < H; y += 1) for (let x = 0; x < W; x += 1) {
+      const expected = inBox(x, y, box, LIMITS.boxPadPx) && x >= 14 && x < 46 && y >= 4 && y < 56 && p[y * W + x]! > 0 ? p[y * W + x] : 0;
+      expect(a[y * W + x], `${x},${y}`).toBe(expected);
+    }
+    expect(rgb(mask).every(value => value === 0)).toBe(true);
+    expect(deriveGeneralImageFindingScopedMask({ base, permission, citedBoxes: [{ x: 70, y: 0, width: 5, height: 5 }], outwardPx: 6, width: W, height: H })).toBeNull();
+    expect(deriveGeneralImageFindingScopedMask({ base: null, permission: null, citedBoxes: [box], outwardPx: 6, width: W, height: H })).not.toBeNull();
+    for (const outwardPx of [3, 21, 6.5]) expect(deriveGeneralImageFindingScopedMask({ base, permission, citedBoxes: [box], outwardPx, width: W, height: H })).toBeNull();
+    expect(deriveGeneralImageFindingScopedMask({ base, permission, citedBoxes: Array(5).fill(box), outwardPx: 6, width: W, height: H })).toBeNull();
+  });
+
+  it('grows the outward radius only as far as a reachable box needs and reports the rest unreachable', () => {
+    const W = 120, H = 60;
+    const base = alphaMask(W, H, (x) => x < 40 ? 255 : 0);
+    const near = { x: 44, y: 20, width: 4, height: 4 }, mid = { x: 52, y: 30, width: 4, height: 4 }, far = { x: 100, y: 20, width: 4, height: 4 };
+    const nearOnly = resolveGeneralImageFindingScope({ base, permission: null, citedBoxes: [near], width: W, height: H })!;
+    expect(nearOnly.scope.outwardPx).toBe(LIMITS.outwardPx);
+    const both = resolveGeneralImageFindingScope({ base, permission: null, citedBoxes: [near, mid, far], width: W, height: H })!;
+    expect(both.scope.unreachable).toEqual([2]);
+    expect(both.scope.reach[1]).toBeGreaterThanOrEqual(LIMITS.minReach);
+    expect(both.scope.outwardPx).toBeGreaterThan(LIMITS.outwardPx);
+    expect(both.scope.outwardPx).toBeLessThanOrEqual(LIMITS.maxOutwardPx);
+    const tighter = generalImageFindingReach(deriveGeneralImageFindingScopedMask({ base, permission: null, citedBoxes: [near, mid, far], outwardPx: both.scope.outwardPx - 1, width: W, height: H }), W, H, [mid]);
+    expect(tighter[0]).toBeLessThan(LIMITS.minReach);
+    expect(both.scope.boxes[0]).toEqual({ x: 32, y: 8, width: 28, height: 28 });
+    expect(both.scope.bounds).toEqual({ x: 32, y: 8, width: both.scope.outwardPx + 8, height: 38 });
+  });
+
+  it('turns open localized findings into at most four source-pixel boxes, most severe first', () => {
+    const finding = (severity: GeneralImageQualityFinding['severity'], x: number, disposition: GeneralImageQualityFinding['disposition'] = 'defect', width = 0.1): GeneralImageQualityFinding => ({ requirementId: 'r1', viewIds: ['a', 'b'], bbox: { x, y: 0.5, width, height: 0.1 }, category: 'matte-edge', sourceObservation: 's', candidateObservation: 'c', origin: 'inherited', disposition, severity, confidence: 'high', suggestedIntervention: 'bounded-image-repair' });
+    const boxes = generalImageOpenFindingBoxes([finding('minor', 0.0), finding('none', 0.1), finding('major', 0.2, 'nonissue'), finding('critical', 0.3), finding('minor', 0.4, 'uncertain'), finding('major', 0.5, 'defect', 0), finding('major', 0.6), finding('minor', 0.7), finding('minor', 0.8)], 200, 100);
+    expect(boxes).toEqual([{ x: 60, y: 50, width: 20, height: 10 }, { x: 120, y: 50, width: 20, height: 10 }, { x: 0, y: 50, width: 20, height: 10 }, { x: 80, y: 50, width: 20, height: 10 }]);
+  });
+
+  it('property: support stays inside padded boxes and permission, never above permission alpha (240 trials)', () => {
+    let seed = 7; const random = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
+    let admitted = 0;
+    for (let trial = 0; trial < 240; trial += 1) {
+      const W = 20 + Math.floor(random() * 40), H = 20 + Math.floor(random() * 40);
+      const cx = random() * W, cy = random() * H, r = 3 + random() * 12;
+      const base = random() < 0.2 ? null : alphaMask(W, H, (x, y) => Math.hypot(x - cx, y - cy) < r ? 255 : 0);
+      const permission = random() < 0.25 ? null : alphaMask(W, H, (x, y) => random() < 0.1 ? 0 : Math.floor(random() * 256) * ((x + y) % 7 === 0 ? 0 : 1));
+      const boxes = Array.from({ length: 1 + Math.floor(random() * 4) }, () => { const width = 1 + Math.floor(random() * 8), height = 1 + Math.floor(random() * 8); return { x: Math.floor(random() * (W - width)), y: Math.floor(random() * (H - height)), width, height }; });
+      const resolved = resolveGeneralImageFindingScope({ base, permission, citedBoxes: boxes, width: W, height: H })!;
+      if (!resolved.mask) continue;
+      admitted += 1;
+      const a = alpha(resolved.mask), p = permission ? alpha(permission) : null;
+      for (let y = 0; y < H; y += 1) for (let x = 0; x < W; x += 1) {
+        const value = a[y * W + x]!;
+        if (!value) continue;
+        expect(boxes.some(box => inBox(x, y, box, LIMITS.boxPadPx))).toBe(true);
+        expect(value).toBe(p ? p[y * W + x] : 255);
+      }
+      expect(rgb(resolved.mask).every(byte => byte === 0)).toBe(true);
+    }
+    expect(admitted).toBeGreaterThan(100);
+  });
+
+  it('s04 wave 17: the leg fragment box is unreachable from the retained region_5 footprint and reachable when finding-scoped', () => {
+    const fixture = JSON.parse(readFileSync(new URL('./__fixtures__/s04-wave17-region5-leg.json', import.meta.url), 'utf8')) as { frame: { width: number; height: number }; crop: GeneralImageInspectionRect; runs: number[]; findings: { bbox: GeneralImageInspectionRect }[] };
+    const { crop, frame } = fixture; const bits: number[] = [];
+    fixture.runs.forEach((run, index) => { for (let step = 0; step < run; step += 1) bits.push(index % 2); });
+    expect(bits).toHaveLength(crop.width * crop.height);
+    const retained = alphaMask(crop.width, crop.height, (x, y) => bits[y * crop.width + x] ? 255 : 0);
+    const results = fixture.findings.map(({ bbox }) => {
+      const [box] = generalImageOpenFindingBoxes([{ requirementId: 'r1', viewIds: ['a', 'b'], bbox, category: 'matte-edge', sourceObservation: 's', candidateObservation: 'c', origin: 'inherited', disposition: 'defect', severity: 'minor', confidence: 'high', suggestedIntervention: 'bounded-image-repair' }], frame.width, frame.height);
+      const local = { x: box!.x - crop.x, y: box!.y - crop.y, width: box!.width, height: box!.height };
+      const before = generalImageFindingReach(retained, crop.width, crop.height, [local])[0]!;
+      const scoped = resolveGeneralImageFindingScope({ base: retained, permission: null, citedBoxes: [local], width: crop.width, height: crop.height })!;
+      return { box, before, after: scoped.scope.reach[0]!, outwardPx: scoped.scope.outwardPx, unreachable: scoped.scope.unreachable };
+    });
+    for (const result of results) {
+      expect(result.before).toBeLessThan(LIMITS.minReach);
+      expect(result.after).toBeGreaterThanOrEqual(LIMITS.minReach);
+      expect(result.unreachable).toEqual([]);
+    }
+    // Final C5 finding: x 150-198, y 704-735 in the 863x864 frame.
+    expect(results[0]!.box).toEqual({ x: 150, y: 704, width: 48, height: 31 });
+    expect(results.map(result => [Number(result.before.toFixed(3)), Number(result.after.toFixed(3)), result.outwardPx])).toEqual([[0.281, 0.517, 12], [0.29, 0.502, 7], [0.241, 0.512, 9]]);
+  });
+});

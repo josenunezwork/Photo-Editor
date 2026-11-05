@@ -2,7 +2,7 @@ import type { GeneralImageCompositeOutputBinding } from '@/lib/automation/genera
 import { GENERAL_IMAGE_CURRENT_REGION_INPUT_PURPOSE, type GeneralImageCurrentRegionInput } from '@/lib/automation/generalImage/currentRegionInputTypes';
 import type { GeneralImageContinuationParent } from './generalImageContinuationReview';
 import { GENERAL_IMAGE_LOCAL_REPAIR_INPUT_SCHEMA, GENERAL_IMAGE_REPAIR_PARENT_ASSET_ID, type GeneralImageLocalRepairInputPlanningContext } from '@/lib/automation/generalImage/localRepairInputTypes';
-import { type GeneralImageLocalRepairSelection, activateGeneralImageRepairSelection, generalImageRepairReviewFor, type GeneralImageRepairSelection } from './generalImageRepairInput';
+import { type GeneralImageLocalRepairSelection, activateGeneralImageRepairSelection, generalImageRepairBase, generalImageRepairReviewFor, type GeneralImageRepairSelection } from './generalImageRepairInput';
 import { fitsGeneralImageRepairInput } from './generalImageRepairFootprint';
 import { GENERAL_IMAGE_REPAIR_INPUT_SCHEMA, GENERAL_IMAGE_REPAIR_ASSET_ID, type GeneralImageRepairReviewReceipt, type GeneralImageRepairInputPlanningContext } from '@/lib/automation/generalImage/repairInputTypes';
 import { generalImageWorkingContextKey as contextKey, generalImageWorkingPixelDigest as pixelDigest, generalImageWorkingScope as scopeFor, sameGeneralImageWorkingIds as sameIds, type GeneralImageWorkingContext } from './generalImageWorkingScope';
@@ -15,7 +15,7 @@ import { digestGeneralImageWorkingScope, parseGeneralImageWorkingAcceptedReview,
 import type { GeneralImageWorkingOutputProof, GeneralImageWorkingAcceptedReview, GeneralImageWorkingServiceInput } from '@/lib/automation/generalImage/workingInputTypes';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageCandidate, type GeneralImageModelRequest, type GeneralImageModelTurnResult, type GeneralImagePixels, type GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
 
-interface RecordEntry { readonly pixels: GeneralImagePixels; readonly output: GeneralImageWorkingOutputProof; readonly context: string; readonly source: GeneralImageAsset; readonly mask: GeneralImageAsset | null; fenced: boolean; readonly imageDerived: boolean; accepted: GeneralImageWorkingAcceptedReview | null; repair: GeneralImageRepairReviewReceipt | null; readonly footprint?: GeneralImageRetainedNativeFootprint; localParent?: GeneralImageContinuationParent }
+interface RecordEntry { readonly pixels: GeneralImagePixels; readonly output: GeneralImageWorkingOutputProof; readonly context: string; readonly source: GeneralImageAsset; readonly mask: GeneralImageAsset | null; fenced: boolean; readonly imageDerived: boolean; accepted: GeneralImageWorkingAcceptedReview | null; repair: GeneralImageRepairReviewReceipt | null; readonly footprint?: GeneralImageRetainedNativeFootprint; readonly repairBase?: GeneralImageRetainedNativeFootprint; localParent?: GeneralImageContinuationParent }
 export interface GeneralImageCurrentRegionSelection { readonly input: GeneralImageCurrentRegionInput; readonly source: GeneralImageAsset; readonly imageDerived: boolean; readonly isCurrent: () => boolean }
 export interface GeneralImageDiagnosticSelection {
   readonly selection: Readonly<{ outputId: string; scopeDigest: string; observationRevision: number; pixels: GeneralImagePixels }>;
@@ -65,7 +65,7 @@ export class GeneralImageWorkingInputs {
         if (mask !== undefined && (output.effectiveMaskSha256 === null ? held.kind === 'original-permission' : mask !== null && await pixelDigest(mask) === output.effectiveMaskSha256)) footprint = held;
         if (!current() || !held.isCurrent()) return false;
       }
-      this.records.set(candidate.id, { pixels: candidate.pixels, output, context: retainedContext, source: context.source, mask: context.mask, fenced: false, imageDerived: output.origin !== undefined || output.kind === 'image-service' || (imageDerived ?? localParent !== undefined), accepted: null, repair: null, ...(footprint ? { footprint } : {}), ...(localParent ? { localParent } : {}) }); return true;
+      this.records.set(candidate.id, { pixels: candidate.pixels, output, context: retainedContext, source: context.source, mask: context.mask, fenced: false, imageDerived: output.origin !== undefined || output.kind === 'image-service' || (imageDerived ?? localParent !== undefined), accepted: null, repair: null, ...(footprint ? { footprint } : {}), ...(footprint && generalImageRepairBase(footprint) ? { repairBase: generalImageRepairBase(footprint) } : {}), ...(localParent ? { localParent } : {}) }); return true;
     } finally { if (this.pendingRetentions.get(candidate.id) === retention) this.pendingRetentions.delete(candidate.id); }
   }
 
@@ -116,7 +116,7 @@ export class GeneralImageWorkingInputs {
     const record = this.records.get(candidate.id); const review = record?.repair; const revision = this.repairSelectionRevision;
     const current = () => isCurrent() && revision === this.repairSelectionRevision && this.records.get(candidate.id) === record && record?.repair === review && this.repairAvailable(candidate, context);
     if (!record || !review || !current()) return null;
-    return activateGeneralImageRepairSelection({ origin: record, review, context, selectionRevision: revision, worker, signal, isCurrent: current, now });
+    return activateGeneralImageRepairSelection({ origin: record, review, context, selectionRevision: revision, worker, signal, isCurrent: current, now, findings: candidate.qualityEvidence?.findings });
   }
   currentRegionInput(candidate: GeneralImageCandidate | null, context: GeneralImageWorkingContext): GeneralImageCurrentRegionInput | null {
     if (!candidate || !this.available(candidate, context)) return null;

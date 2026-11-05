@@ -1,8 +1,9 @@
 import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/exactData';
 import { decodeGeneralImagePixels } from './pixels';
-import { GENERAL_IMAGE_LIMITS, GENERAL_IMAGE_PROTOCOL, type GeneralImagePixels } from './types';
+import { GENERAL_IMAGE_FINDING_SCOPE_LIMITS, GENERAL_IMAGE_FINDING_SCOPE_MIN_OUTWARD_PX, validGeneralImageFindingBoxes } from './findingScopedFootprint';
+import { GENERAL_IMAGE_LIMITS, GENERAL_IMAGE_PROTOCOL, type GeneralImageInspectionRect, type GeneralImagePixels } from './types';
 import { parseGeneralImageWorkingScope } from './workingInputProtocol';
-import { GENERAL_IMAGE_REPAIR_INPUT_SCHEMA as SCHEMA, GENERAL_IMAGE_REPAIR_ASSET_ID, GENERAL_IMAGE_REPAIR_INPUT_PURPOSE as PURPOSE, type GeneralImageRepairInputCapability, type GeneralImageRepairInputPlanningContext, type GeneralImageRepairReviewReceipt, type GeneralImageRepairActivationRequest, type GeneralImageRepairActivation, type GeneralImageRepairServiceInput, type GeneralImageRepairFootprintPayload } from './repairInputTypes';
+import { GENERAL_IMAGE_REPAIR_INPUT_SCHEMA as SCHEMA, GENERAL_IMAGE_REPAIR_ASSET_ID, GENERAL_IMAGE_REPAIR_INPUT_PURPOSE as PURPOSE, type GeneralImageRepairInputCapability, type GeneralImageRepairInputPlanningContext, type GeneralImageRepairReviewReceipt, type GeneralImageRepairActivationRequest, type GeneralImageRepairActivation, type GeneralImageRepairServiceInput, type GeneralImageRepairFootprintPayload, type GeneralImageRepairFootprintBase } from './repairInputTypes';
 
 const hash = (value: unknown): value is string => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
 const nullableHash = (value: unknown): value is string | null => value === null || hash(value);
@@ -55,17 +56,37 @@ export function parseGeneralImageRepairActivation(value: unknown): GeneralImageR
   return v && request && id(v.activationId) && hash(v.candidatePixelDigest) && hash(v.candidatePngDigest) && count(v.expiresAt) && v.expiresAt > 0
     ? Object.freeze({ ...request, activationId: v.activationId, candidatePixelDigest: v.candidatePixelDigest, candidatePngDigest: v.candidatePngDigest, expiresAt: v.expiresAt }) : null;
 }
-export function parseGeneralImageRepairFootprintPayload(value: unknown): GeneralImageRepairFootprintPayload | null {
+function parseFootprintBase(value: unknown): GeneralImageRepairFootprintBase | null {
   const taskPermission = readExactDataRecord(value, { required: ['kind'] });
   if (taskPermission?.kind === 'task-permission') return Object.freeze({ kind: 'task-permission' });
   const retained = readExactDataRecord(value, { required: ['kind', 'pixels'] });
   const mask = retained ? parseGeneralImageRepairPixels(retained.pixels) : null;
   return retained?.kind === 'retained-mask' && mask ? Object.freeze({ kind: 'retained-mask', pixels: mask }) : null;
 }
+function parseFindingBoxes(value: unknown): readonly GeneralImageInspectionRect[] | null {
+  const items = readDenseDataArray(value, GENERAL_IMAGE_FINDING_SCOPE_LIMITS.maxBoxes);
+  const boxes = items?.map(item => readExactDataRecord(item, { required: ['x', 'y', 'width', 'height'] }));
+  if (!boxes || boxes.length < 1 || boxes.some(box => !box || ![box.x, box.y, box.width, box.height].every(count) || (box.width as number) < 1 || (box.height as number) < 1)) return null;
+  return Object.freeze(boxes.map(box => Object.freeze({ x: box!.x as number, y: box!.y as number, width: box!.width as number, height: box!.height as number })));
+}
+/** Frame checks need the parent's dimensions; `parseGeneralImageRepairServiceInput` applies them. */
+export function parseGeneralImageRepairFootprintPayload(value: unknown): GeneralImageRepairFootprintPayload | null {
+  const base = parseFootprintBase(value);
+  if (base) return base;
+  const scoped = readExactDataRecord(value, { required: ['kind', 'base', 'boxes', 'outwardPx'] });
+  const scopedBase = scoped ? parseFootprintBase(scoped.base) : null; const boxes = scoped ? parseFindingBoxes(scoped.boxes) : null;
+  return scoped?.kind === 'finding-scoped' && scopedBase && boxes && count(scoped.outwardPx) && scoped.outwardPx >= GENERAL_IMAGE_FINDING_SCOPE_MIN_OUTWARD_PX && scoped.outwardPx <= GENERAL_IMAGE_FINDING_SCOPE_LIMITS.maxOutwardPx
+    ? Object.freeze({ kind: 'finding-scoped', base: scopedBase, boxes, outwardPx: scoped.outwardPx }) : null;
+}
+function footprintFits(footprint: GeneralImageRepairFootprintPayload, parent: GeneralImagePixels): boolean {
+  if (footprint.kind === 'task-permission') return true;
+  if (footprint.kind === 'retained-mask') return footprint.pixels.width === parent.width && footprint.pixels.height === parent.height;
+  return footprintFits(footprint.base, parent) && validGeneralImageFindingBoxes(footprint.boxes, parent.width, parent.height);
+}
 export function parseGeneralImageRepairServiceInput(value: unknown): GeneralImageRepairServiceInput | null {
   const v = readExactDataRecord(value, { required: ['purpose', 'activationId', 'selectionRevision', 'scopeDigest', 'pixels', 'footprint'] });
   const parent = v ? parseGeneralImageRepairPixels(v.pixels) : null;
   const footprint = v ? parseGeneralImageRepairFootprintPayload(v.footprint) : null;
-  return v?.purpose === PURPOSE && id(v.activationId) && count(v.selectionRevision) && hash(v.scopeDigest) && parent && footprint && (footprint.kind !== 'retained-mask' || footprint.pixels.width === parent.width && footprint.pixels.height === parent.height)
+  return v?.purpose === PURPOSE && id(v.activationId) && count(v.selectionRevision) && hash(v.scopeDigest) && parent && footprint && footprintFits(footprint, parent)
     ? Object.freeze({ purpose: PURPOSE, activationId: v.activationId, selectionRevision: v.selectionRevision, scopeDigest: v.scopeDigest, pixels: parent, footprint }) : null;
 }
