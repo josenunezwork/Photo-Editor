@@ -32,11 +32,32 @@ describe('minor-finding delivery picks the best qualifying review, not the lates
   });
 });
 
+describe('an uncertain verdict with no open finding', () => {
+  const context = (intentEpoch: number) => ({ qualityReviewContext: { intentEpoch } as GeneralImageCandidate['qualityReviewContext'] });
+  it('qualifies after every minor-only revise verdict, and only when current, checked and finding-free (s03 c4)', () => {
+    const uncertain = candidate('uncertain', [], { review: 'unreviewed', reviewRevision: null, ...context(0) });
+    const minor = candidate('minor', [finding('introduced'), finding('introduced'), finding('introduced')]);
+    expect(generalImageMinorFindingDelivery([uncertain, minor], 0)).toBe(minor);
+    expect(generalImageMinorFindingDelivery([uncertain, candidate('major', [finding('inherited', 0.1, 'major')])], 0)).toBe(uncertain);
+    expect(generalImageMinorFindingDelivery([candidate('stale', [], { review: 'unreviewed', reviewRevision: null, ...context(1) })], 0)).toBeNull();
+    expect(generalImageMinorFindingDelivery([candidate('open', [finding()], { review: 'unreviewed', reviewRevision: null, ...context(0) })], 0)).toBeNull();
+    expect(generalImageMinorFindingDelivery([candidate('failed', [], { review: 'unreviewed', reviewRevision: null, hardChecks: 'failed', ...context(0) })], 0)).toBeNull();
+    expect(generalImageMinorFindingDelivery([{ ...uncertain, qualityEvidence: undefined }], 0)).toBeNull();
+  });
+});
+
 describe('deadline cycle helpers', () => {
-  it('estimates the p75 measured cycle and defaults before two samples', () => {
-    expect(generalImageCycleEstimate([400, 100, 300, 200])).toBe(300);
+  it('estimates the median of two to four cycles, p75 from five, and defaults before two samples', () => {
+    expect(generalImageCycleEstimate([400, 100, 300, 200])).toBe(250);
+    expect(generalImageCycleEstimate([101, 200])).toBe(151);
+    expect(generalImageCycleEstimate([500, 100, 400, 300, 200])).toBe(400);
     expect(generalImageCycleEstimate([90_000])).toBe(240_000);
     expect(generalImageCycleEstimate([])).toBe(240_000);
+  });
+  it('does not let one hung cycle pre-empt the rest of the task (s06 W17)', () => {
+    expect(generalImageCycleEstimate([126_000, 415_000, 134_000])).toBe(134_000);
+    const deadline = 1_200_000;
+    expect(generalImageCycleFits(deadline, deadline - 449_000, generalImageCycleEstimate([126_000, 415_000, 134_000]))).toBe(true);
   });
   it('admits a cycle only when it finishes before the delivery reserve', () => {
     expect(GENERAL_IMAGE_DEADLINE_RESERVE_MS).toBe(250_000);
