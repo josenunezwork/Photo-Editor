@@ -266,23 +266,6 @@ export function parseClaudeStream(raw: string, model: string) {
     rateLimitEvents, rateLimitEventsTruncated, assistantMetadata, assistantMetadataTruncated, terminalUsage, terminalUsageTruncated: terminalCount > 4 };
 }
 
-/** Keywords the CLI's own structured-output check need not enforce: host admission validates the full shared schema. */
-const CLI_RELAXED_KEYWORDS: ReadonlySet<string> = new Set(['pattern', 'minLength', 'maxLength', 'format', 'minItems', 'maxItems', 'minimum', 'maximum', 'exclusiveMinimum', 'exclusiveMaximum']);
-/**
- * The schema the CLI enforces: the shared schema minus string, count and range bounds (property names under properties and
- * $defs are kept). Wave 36 ended 9 of 14 expert reviews at the CLI's structured-output check; a bound the answer misses is
- * now the host's repairable invalid-proposal instead of a failed process.
- */
-export function claudeCliResponseSchema(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(claudeCliResponseSchema);
-  if (!isRecord(value)) return value;
-  const result: Record<string, unknown> = {};
-  for (const [key, child] of Object.entries(value)) {
-    if (CLI_RELAXED_KEYWORDS.has(key)) continue;
-    result[key] = (key === 'properties' || key === '$defs') && isRecord(child) ? Object.fromEntries(Object.entries(child).map(([name, schema]) => [name, claudeCliResponseSchema(schema)])) : claudeCliResponseSchema(child);
-  }
-  return result;
-}
 export interface ClaudeCliProjectedRequest { readonly system: string; readonly schemaText: string; readonly input: string; readonly imageCount: number }
 
 /**
@@ -292,7 +275,8 @@ export interface ClaudeCliProjectedRequest { readonly system: string; readonly s
 export function projectClaudeRequest(request: GeneralImageModelRequest): ClaudeCliProjectedRequest {
   const contract = prepareGeneralImageModelContract(request);
   const system = `${contract.instructions}\nReturn the required proposal through exactly one StructuredOutput serialization call. Do not use any other tool, file, browser, shell, or delegation.`;
-  const schemaText = JSON.stringify(claudeCliResponseSchema(contract.schema));
+  // The CLI enforces the full shared schema; a malformed or out-of-bound answer is retried inside the call (at most three attempts).
+  const schemaText = JSON.stringify(contract.schema);
   if (Buffer.byteLength(schemaText) > MAX_SCHEMA) throw new GeneralImageModelTurnError('provider-refused');
   const content: Record<string, unknown>[] = [];
   let imageCount = 0;
