@@ -29,7 +29,7 @@ import type { GeneralImageLocalRepairActivationRequest, GeneralImageLocalRepairA
 import { parseGeneralImageRepairActivationRequest, parseGeneralImageRepairServiceInput } from '@/lib/automation/generalImage/repairInputProtocol';
 import { GENERAL_IMAGE_REPAIR_INPUT_SCHEMA, type GeneralImageRepairReviewReceipt, type GeneralImageRepairActivationRequest, type GeneralImageRepairActivation } from '@/lib/automation/generalImage/repairInputTypes';
 import { GENERAL_IMAGE_WORKING_INPUT_SCHEMA, type GeneralImageWorkingAcceptedReview, type GeneralImageWorkingActivation, type GeneralImageWorkingActivationRequest, type GeneralImageWorkingOutputProof, type GeneralImageWorkingScope } from '@/lib/automation/generalImage/workingInputTypes';
-import { GENERAL_IMAGE_LIMITS, GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageExperimentRequest, type GeneralImageImageServiceDescriptor, type GeneralImageModelRequest, type GeneralImageModelRoutingPolicy, type GeneralImageModelTurnResult, type GeneralImagePixels, type GeneralImageServiceRequest } from '@/lib/automation/generalImage/types';
+import { GENERAL_IMAGE_LIMITS, GENERAL_IMAGE_PROTOCOL, generalImageModelCallCap, type GeneralImageAsset, type GeneralImageExperimentRequest, type GeneralImageImageServiceDescriptor, type GeneralImageModelRequest, type GeneralImageModelRoutingPolicy, type GeneralImageModelTurnResult, type GeneralImagePixels, type GeneralImageServiceRequest } from '@/lib/automation/generalImage/types';
 import { prepareGeneralImageModelContract } from './modelContract';
 import { reconstructWorkingInputReview, getVerifiedContinuationReview, bindVerifiedMaskCoverageReview, bindVerifiedPartialApplicationReview, type RegisteredOutputPartialApplication, type VerifiedWorkingInputParent } from './workingInputReview';
 import { verifyWorkingImagePreservation } from './workingImagePreservation';
@@ -37,6 +37,8 @@ import { deriveGeneralImageFindingScopedMask } from '@/lib/automation/generalIma
 
 export interface WorkingInputRegistryOptions {
   readonly compositeOwner?: object;
+  /** The task's effective model-call cap; absent means GENERAL_IMAGE_LIMITS.maxModelCalls. */
+  readonly maxModelCalls?: number;
   readonly taskId: string;
   readonly source: GeneralImageAsset;
   readonly mask: GeneralImageAsset | null;
@@ -149,6 +151,7 @@ export class WorkingInputRegistry {
   #rasterSelectionId: string | null = null;
   #selectionRevision = -1;
   #reviewCount = 0;
+  readonly #maxModelCalls: number;
   #reviewSequence = 0;
   #repairReviews = new Map<string, RepairReview>();
   #repairDispositions = new Map<string, RepairDisposition>();
@@ -160,6 +163,7 @@ export class WorkingInputRegistry {
 
   constructor(options: WorkingInputRegistryOptions) {
     this.#compositeOwner=options.compositeOwner;
+    this.#maxModelCalls = generalImageModelCallCap(options.maxModelCalls);
     const source = parseGeneralImageAsset(options.source), mask = options.mask === null ? null : parseGeneralImageAsset(options.mask);
     const policy = parseGeneralImageModelRoutingPolicy(options.policy);
     const service = options.imageService === null ? null : parseGeneralImageImageServiceDescriptor(options.imageService);
@@ -385,7 +389,7 @@ export class WorkingInputRegistry {
     const request = parseGeneralImageModelRequest(raw), scope = this.#scope, scopeDigest = this.#scopeDigest, generation = this.#generation;
     const binding = request?.workingReview ? parseGeneralImageWorkingReviewBinding(request.workingReview) : null;
     const output = binding ? this.#output(binding.outputId) : null;
-    if (!request || !binding || !output || !scope || !scopeDigest || request.taskId !== scope.taskId || request.intentEpoch !== scope.intentEpoch || request.routingPolicyId !== this.#policy.policyId || binding.scopeDigest !== scopeDigest || output.scopeDigest !== scopeDigest || request.routing.route !== 'critic' && request.routing.route !== 'expert-critic' || !this.#live(scope.intentEpoch, generation, signal) || this.#reviewCount >= GENERAL_IMAGE_LIMITS.maxModelCalls) return null;
+    if (!request || !binding || !output || !scope || !scopeDigest || request.taskId !== scope.taskId || request.intentEpoch !== scope.intentEpoch || request.routingPolicyId !== this.#policy.policyId || binding.scopeDigest !== scopeDigest || output.scopeDigest !== scopeDigest || request.routing.route !== 'critic' && request.routing.route !== 'expert-critic' || !this.#live(scope.intentEpoch, generation, signal) || this.#reviewCount >= this.#maxModelCalls) return null;
     if(output.origin&&(!this.#origin(output)||request.routing.route!=='expert-critic'||request.routing.reason!=='generative-review'))return null;
     const issuedLineage=this.#lineage.get(output);
     if (issuedLineage?.purpose === 'accepted-current-region' && (!request.continuationReview || issuedLineage.requiresExpertReview && (request.routing.route !== 'expert-critic' || request.routing.reason !== 'generative-review'))) return null;
@@ -421,7 +425,7 @@ export class WorkingInputRegistry {
       const contract = prepareGeneralImageModelContract(canonical);
       const inputDigest = await sha256Text(canonicalStableJson({ instructions: contract.instructions, metadata: contract.metadata, previews: contract.previews, turnMetadata: contract.turnMetadata, turnGuidance: contract.turnGuidance, schema: JSON.stringify(contract.schema), ...(canonical.qualityEvidence ? { qualityEvidence: canonical.qualityEvidence } : {}), ...(continuation ? { continuationReviewDigest: continuation.contextDigest } : {}), routingPolicyId: this.#policy.policyId, route: request.routing.route, model: this.#policy[request.routing.route].model }, jsonBudget), { domain: 'general-image-working-review-v1' });
       if (!this.#live(scope.intentEpoch, generation, signal)) return null;
-      if (this.#reviewCount >= GENERAL_IMAGE_LIMITS.maxModelCalls || this.#output(output.outputId) !== output) return null;
+      if (this.#reviewCount >= this.#maxModelCalls || this.#output(output.outputId) !== output) return null;
       const token = Object.freeze({ reviewId: unique('review') });
       this.#reviews.set(token, { variantEvidence: canonical.qualityEvidence && request.routing.route === 'expert-critic' && request.routing.reason === 'generative-review' ? Object.freeze({ coverage: generalImageQualityCoverage(canonical.qualityEvidence), detailAvailability: canonical.qualityEvidence.detailAvailability }) : null, sequence, output, scope, inputDigest, route: request.routing.route, model: this.#policy[request.routing.route].model }); this.#reviewCount += 1;
       return { request: canonical, token };
@@ -642,7 +646,7 @@ export class WorkingInputRegistry {
     const current=()=>this.#live(scope.intentEpoch,this.#generation,signal)&&getWorkingInputAcceptedRasterIdentity(resolved.witness)!==null;
     try {
       const parentIdentity=getWorkingInputAcceptedRasterIdentity(resolved.witness);
-      if(!parentIdentity||this.#reviewCount>=GENERAL_IMAGE_LIMITS.maxModelCalls) return false;
+      if(!parentIdentity||this.#reviewCount>=this.#maxModelCalls) return false;
       const route=resolved.requiresExpertReview?'expert-critic':'critic';
       const previews=await Promise.all([createGeneralImagePreview(this.#source,this.#source.id,'source'),createGeneralImagePreview(resolved.source,'regional-candidate','candidate')]);
       if(!current()) return false;
@@ -655,7 +659,7 @@ export class WorkingInputRegistry {
 
   async consumeCurrentRegion(request: GeneralImageExperimentRequest, regions: GeneralImageTaskRegionRegistry, signal: AbortSignal): Promise<ConsumedCurrentRegionInput | null> {
     const scope=this.#scope,generation=this.#generation;
-    if(!scope||!request.currentRegionInput||!request.targetRegionId||request.method||request.collectionBinding||request.localRepairInput||request.taskId!==scope.taskId||request.intentEpoch!==scope.intentEpoch||!same(request.assets,[this.#source,...(this.#mask?[this.#mask]:[])])||Buffer.byteLength(JSON.stringify(request),'utf8')>GENERAL_IMAGE_MAX_WIRE_BYTES||this.#executions.size>=GENERAL_IMAGE_LIMITS.maxExperiments||this.#reviewCount>=GENERAL_IMAGE_LIMITS.maxModelCalls||!this.#live(scope.intentEpoch,generation,signal)) return null;
+    if(!scope||!request.currentRegionInput||!request.targetRegionId||request.method||request.collectionBinding||request.localRepairInput||request.taskId!==scope.taskId||request.intentEpoch!==scope.intentEpoch||!same(request.assets,[this.#source,...(this.#mask?[this.#mask]:[])])||Buffer.byteLength(JSON.stringify(request),'utf8')>GENERAL_IMAGE_MAX_WIRE_BYTES||this.#executions.size>=GENERAL_IMAGE_LIMITS.maxExperiments||this.#reviewCount>=this.#maxModelCalls||!this.#live(scope.intentEpoch,generation,signal)) return null;
     const resolved=await this.resolveCurrentRegionInput(request.currentRegionInput,request.taskId,request.intentEpoch,signal);
     if(!resolved||!this.#live(scope.intentEpoch,generation,signal)) return null;
     const reference=regions.reference(request.targetRegionId,resolved.witness),effectiveMask=regions.effectiveMaskAsset(request.targetRegionId,resolved.witness);

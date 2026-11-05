@@ -1,5 +1,5 @@
 import { readExactDataRecord } from '@/lib/automation/core/exactData';
-import { GENERAL_IMAGE_LIMITS, GENERAL_IMAGE_MODEL_CALL_CAPACITY_SCHEMA } from './types';
+import { GENERAL_IMAGE_MODEL_CALL_CAP_BOUNDS, GENERAL_IMAGE_MODEL_CALL_CAPACITY_SCHEMA } from './types';
 import type { GeneralImageModelCallCapacityCapability, GeneralImageModelCallCapacity, GeneralImageModelReceipt, GeneralImageModelRoutingPolicy, GeneralImageRoutingReason, GeneralImageModelRoute } from './types';
 
 const digest = (value: unknown): value is string => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
@@ -58,7 +58,7 @@ export function generalImageModelCallCapacity(input: Parameters<typeof generalIm
 }>): GeneralImageModelCallCapacity | null {
   const values = [input.modelCalls, input.maxModelCalls, input.repairCalls, input.assignmentReserved, input.assignmentAllowance, input.taskReserved, input.taskAllowance];
   if (values.some(value => !Number.isSafeInteger(value) || value < 0)
-    || !integer(input.maxModelCalls, GENERAL_IMAGE_LIMITS.maxModelCalls)
+    || !integer(input.maxModelCalls, GENERAL_IMAGE_MODEL_CALL_CAP_BOUNDS.max)
     || !integer(input.assignmentAllowance, 100_000_000) || !integer(input.taskAllowance, 100_000_000)
     || [input.ceiling, input.criticCeiling, input.expertCriticCeiling].some(value => !integer(value, 100_000_000) || value === 0)
     || input.maxRepairCalls !== null && !integer(input.maxRepairCalls, 24)) return null;
@@ -76,12 +76,12 @@ export function generalImageModelCallCapacity(input: Parameters<typeof generalIm
 
 export function parseGeneralImageModelCallCapacity(value: unknown): GeneralImageModelCallCapacity | null {
   const v = readExactDataRecord(value, { required: ['remainingGlobalCalls', 'remainingBudgetMicros', 'plannerRoute', 'plannerCeilingMicros', 'remainingPlannerCalls', 'criticCeilingMicros', 'remainingCriticCallsAfterPlanner', 'expertCriticCeilingMicros', 'remainingExpertCriticCallsAfterPlanner'] });
-  if (!v || (v.plannerRoute !== 'routine' && v.plannerRoute !== 'repair') || !integer(v.remainingGlobalCalls, GENERAL_IMAGE_LIMITS.maxModelCalls)
-    || !integer(v.remainingBudgetMicros, 100_000_000) || !integer(v.remainingPlannerCalls, GENERAL_IMAGE_LIMITS.maxModelCalls)
+  if (!v || (v.plannerRoute !== 'routine' && v.plannerRoute !== 'repair') || !integer(v.remainingGlobalCalls, GENERAL_IMAGE_MODEL_CALL_CAP_BOUNDS.max)
+    || !integer(v.remainingBudgetMicros, 100_000_000) || !integer(v.remainingPlannerCalls, GENERAL_IMAGE_MODEL_CALL_CAP_BOUNDS.max)
     || !integer(v.plannerCeilingMicros, 100_000_000) || v.plannerCeilingMicros === 0
     || !integer(v.criticCeilingMicros, 100_000_000) || v.criticCeilingMicros === 0
     || !integer(v.expertCriticCeilingMicros, 100_000_000) || v.expertCriticCeilingMicros === 0
-    || !integer(v.remainingCriticCallsAfterPlanner, GENERAL_IMAGE_LIMITS.maxModelCalls) || !integer(v.remainingExpertCriticCallsAfterPlanner, GENERAL_IMAGE_LIMITS.maxModelCalls)) return null;
+    || !integer(v.remainingCriticCallsAfterPlanner, GENERAL_IMAGE_MODEL_CALL_CAP_BOUNDS.max) || !integer(v.remainingExpertCriticCallsAfterPlanner, GENERAL_IMAGE_MODEL_CALL_CAP_BOUNDS.max)) return null;
   const plannerBudgetCapacity = Math.min(v.remainingGlobalCalls, Math.floor(v.remainingBudgetMicros / v.plannerCeilingMicros));
   if (v.remainingPlannerCalls > plannerBudgetCapacity || v.plannerRoute === 'routine' && v.remainingPlannerCalls !== plannerBudgetCapacity) return null;
   const callsAfterPlanner = v.remainingPlannerCalls > 0 ? Math.max(0, v.remainingGlobalCalls - 1) : 0;

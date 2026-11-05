@@ -2,7 +2,7 @@ import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/e
 import { parseGeneralImageAsset, parseGeneralImagePixels, parseGeneralImageImageServiceDescriptor, parseGeneralImageServiceResult, GENERAL_IMAGE_MAX_WIRE_BYTES } from './protocol';
 import { parseGeneralImageModelReceipt } from './modelRouting';
 import { parseGeneralImageImageServiceFailure } from './errors';
-import { GENERAL_IMAGE_LIMITS, GENERAL_IMAGE_PROTOCOL, type GeneralImagePreview, type GeneralImageRequirementInfo } from './types';
+import { GENERAL_IMAGE_LIMITS, GENERAL_IMAGE_MODEL_CALL_CAP_BOUNDS, GENERAL_IMAGE_PROTOCOL, type GeneralImagePreview, type GeneralImageRequirementInfo } from './types';
 import type { GeneralImageQualityCoverage } from './qualityEvidenceTypes';
 import { imageVariantsFitBounds } from './imageVariantBounds';
 import { GENERAL_IMAGE_IMAGE_VARIANTS_SCHEMA as SCHEMA, GENERAL_IMAGE_IMAGE_VARIANTS_REVISION as REVISION, GENERAL_IMAGE_IMAGE_VARIANTS_SELECTION as SELECTION, GENERAL_IMAGE_IMAGE_VARIANTS_REVOCATION as REVOCATION, type GeneralImageImageVariantsRevokeRequest, type GeneralImageImageVariantsRevokeResult, type GeneralImageImageVariantsCapability, type GeneralImageImageVariantsCapacity, type GeneralImageImageVariantPrompt, type GeneralImageImageVariantsProposal, type GeneralImageImageVariantsRequest, type GeneralImageImageVariantReceipt, type GeneralImageImageVariantOutcome, type GeneralImageImageVariantsResult, type GeneralImageImageVariantsSelectRequest, type GeneralImageImageVariantsSelectResult, type GeneralImageImageVariantsFinishRequest, type GeneralImageImageVariantsFinishResult, type GeneralImageImageVariantSelectionRequest, type GeneralImageImageVariantSelectionChoice } from './imageVariantTypes';
@@ -31,7 +31,7 @@ export function parseGeneralImageImageVariantsCapacity(value: unknown): GeneralI
   const v = readExactDataRecord(value, { required: ['version', 'maxVariantsNow', 'remainingImageCalls', 'imageCeilingMicros', 'remainingImageMicros', 'expertReviewCeilingMicros', 'remainingReviewCalls', 'remainingModelMicros', 'candidateSlots', 'selectorCalls', 'selectorCeilingMicros'] });
   if (!v || v.version !== SCHEMA || v.maxVariantsNow !== 0 && v.maxVariantsNow !== 2 && v.maxVariantsNow !== 3 || v.selectorCalls !== 1
     || !count(v.remainingImageCalls, GENERAL_IMAGE_LIMITS.maxExperiments) || !ceiling(v.imageCeilingMicros) || !count(v.remainingImageMicros)
-    || !ceiling(v.expertReviewCeilingMicros) || !count(v.remainingReviewCalls, GENERAL_IMAGE_LIMITS.maxModelCalls) || !count(v.remainingModelMicros)
+    || !ceiling(v.expertReviewCeilingMicros) || !count(v.remainingReviewCalls, GENERAL_IMAGE_MODEL_CALL_CAP_BOUNDS.max) || !count(v.remainingModelMicros)
     || !count(v.candidateSlots, GENERAL_IMAGE_LIMITS.maxCandidates) || !ceiling(v.selectorCeilingMicros)) return null;
   if (v.maxVariantsNow > 0 && (v.remainingImageCalls < v.maxVariantsNow || v.remainingImageMicros < v.maxVariantsNow * v.imageCeilingMicros
     || v.remainingReviewCalls < v.maxVariantsNow + 1 || v.remainingModelMicros < v.maxVariantsNow * v.expertReviewCeilingMicros + v.selectorCeilingMicros || v.candidateSlots < v.maxVariantsNow)) return null;

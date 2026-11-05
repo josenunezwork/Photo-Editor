@@ -575,6 +575,19 @@ describe('paired worker HTTP boundary', () => {
   expect((await call('cancel',{taskId:'future'})).status).toBe(200);
   expect((await call('turn',{...payload,taskId:'future'})).status).toBe(409);
  });
+ it('enforces an explicit per-task model-call cap bound to the grant', async () => {
+  const {call,backend} = await fixture();
+  const capped = {...payload,maxModelCalls:32};
+  for(let i=0;i<32;i+=1) expect((await call('turn',capped)).status).toBe(200);
+  expect((await call('turn',capped)).status).toBe(409);
+  expect(backend.propose).toHaveBeenCalledTimes(32);
+  // The grant binds its cap: a later request may not drop or change it.
+  const other = {...payload,taskId:'other',maxModelCalls:32};
+  expect((await call('turn',other)).status).toBe(200);
+  expect((await call('turn',{...other,maxModelCalls:undefined})).status).toBe(409);
+  expect((await call('turn',{...other,maxModelCalls:48})).status).toBe(409);
+  expect(backend.propose).toHaveBeenCalledTimes(33);
+ });
  it('cancels only the requested task while independent model turns run', async () => {
   const {call,backend} = await fixture();
   let finishSecond!: () => void;
