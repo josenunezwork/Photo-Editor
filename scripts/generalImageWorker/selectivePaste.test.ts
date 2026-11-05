@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { pasteGeminiFullFrame } from './geminiFrameMapping';
-import { enforceSelectiveSupport, pasteGeminiSelective, pasteGeminiSelectiveWindow, requestTargetRects, selectivePasteParameters, selectiveTargetBoxes, squaredDistanceTransform } from './selectivePaste';
+import { enforceSelectiveSupport, GEMINI_PASTE_MODES, pasteGeminiSelective, pasteGeminiSelectiveWindow, PROTECT_RAMP_PX, requestTargetRects, restoreProtectedInteriors, selectivePasteParameters, selectiveTargetBoxes, squaredDistanceTransform } from './selectivePaste';
 
 const W = 160, H = 120, N = W * H;
 function scene(seed: number): Uint8Array {
@@ -164,6 +164,66 @@ describe('selective paste per-entry protect erosion', () => {
     expect(run(0).measurements.selectiveProtectedFraction).toBeCloseTo(80 * 100 / N, 6);
     const fallback = pasteGeminiSelective({ mapped, source, width: W, height: H, mask: null, targetRects: null, protect: [{ mask: rectMask(10, 10, 90, 110) }] });
     expect(hash(run(Number.NaN))).toBe(hash(fallback));
+  });
+});
+
+describe("'protect' paste: the mask paste with eroded interiors ramped back to the source", () => {
+  // The 'mask' output this step receives: today's feathered full-frame paste.
+  const base = pasteGeminiFullFrame(mapped, source, mask, W, H);
+  const product = rectMask(30, 30, 70, 90);
+  const inside = (x: number, y: number, x0: number, y0: number, x1: number, y1: number) => x >= x0 && y >= y0 && x < x1 && y < y1;
+  const restore = (overrides: Partial<Parameters<typeof restoreProtectedInteriors>[0]> = {}) => restoreProtectedInteriors({ pixels: base, source, width: W, height: H, mask, targetRects: null, protect: [{ mask: product, erodePx: 6, release: 'target' }], ...overrides });
+  it('lists the three modes and fixes the ramp a priori', () => {
+    expect(GEMINI_PASTE_MODES).toEqual(['mask', 'selective', 'protect']);
+    expect(PROTECT_RAMP_PX).toBe(3);
+  });
+  it('restores a repainted product interior inside erosion plus ramp, keeps the model pixels on the rim, and ramps monotonically', () => {
+    const result = restore();
+    // Erosion 6 leaves the interior x 36-63, y 36-83; the weight reaches 1 three pixels inside its boundary (d = 1 at x 36).
+    let rim = 0, rimModel = 0;
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const i = y * W + x;
+      expect(result.pixels[i * 4 + 3]).toBe(base[i * 4 + 3]);
+      if (inside(x, y, 38, 38, 62, 82)) { if (source[i * 4 + 3]) expect([0, 1, 2].every(c => result.pixels[i * 4 + c] === source[i * 4 + c])).toBe(true); }
+      else if (!inside(x, y, 36, 36, 64, 84)) { expect(same(result.pixels, base, i)).toBe(true); if (inside(x, y, 30, 30, 70, 90) && source[i * 4 + 3]) { rim++; if (result.pixels[i * 4] !== source[i * 4]) rimModel++; } }
+    }
+    expect(rim).toBeGreaterThan(400);
+    expect(rimModel / rim).toBeGreaterThan(0.95);
+    // The seam: the first interior pixel is a blend, strictly between the model's value and the source's.
+    const row = 60, at = (x: number) => result.pixels[(row * W + x) * 4]!;
+    const first = row * W + 36;
+    expect(at(36)).not.toBe(source[first * 4]);
+    expect(at(36)).not.toBe(base[first * 4]);
+    expect(Math.abs(at(36) - source[first * 4]!)).toBeLessThan(Math.abs(base[first * 4]! - source[first * 4]!));
+    // Monotonic: the distance to the source never grows from the rim into the interior.
+    let previous = Infinity;
+    for (let x = 32; x <= 45; x++) { const gap = Math.abs(at(x) - source[(row * W + x) * 4]!) / Math.max(1, Math.abs(base[(row * W + x) * 4]! - source[(row * W + x) * 4]!)); expect(gap).toBeLessThanOrEqual(previous + 1e-9); previous = gap; }
+    expect(result.weight[row * W + 35]).toBe(0);
+    expect(result.weight[row * W + 36]).toBeCloseTo(1 / 3, 6);
+    expect(result.weight[row * W + 37]).toBeCloseTo(2 / 3, 6);
+    expect(result.weight[row * W + 38]).toBe(1);
+    expect(result.measurements).toMatchObject({ protectInstances: 1, protectExempted: 0 });
+    expect(result.measurements.protectPixelsRestored).toBeGreaterThan(24 * 44);
+  });
+  it('widens or narrows the ramp only through the explicit override', () => {
+    expect(restore({ rampPx: 5 }).weight[60 * W + 38]).toBeCloseTo(3 / 5, 6);
+    expect(restore({ rampPx: 2 }).weight[60 * W + 37]).toBe(1);
+    expect(restore({ rampPx: Number.NaN }).weight[60 * W + 37]).toBeCloseTo(2 / 3, 6);
+  });
+  it('exempts a product a cited box overlaps by more than half, and leaves the mask output byte-identical', () => {
+    const exempt = restore({ targetRects: [{ x: 40, y: 45, width: 20, height: 30 }] });
+    expect(exempt.measurements).toMatchObject({ protectInstances: 1, protectExempted: 1, protectPixelsRestored: 0 });
+    expect(Buffer.from(exempt.pixels).equals(Buffer.from(base))).toBe(true);
+    // A box elsewhere does not release it; nor does a mask drawn around it ('target' release).
+    expect(restore({ targetRects: [{ x: 100, y: 20, width: 20, height: 20 }] }).measurements.protectExempted).toBe(0);
+    expect(restore({ mask: rectMask(28, 28, 72, 92) }).measurements.protectExempted).toBe(0);
+    expect(restore({ protect: [{ mask: product, erodePx: 6, targeted: true }] }).measurements.protectExempted).toBe(1);
+  });
+  it('is the identity with nothing to protect', () => {
+    const none = restore({ protect: [] });
+    expect(Buffer.from(none.pixels).equals(Buffer.from(base))).toBe(true);
+    expect(none.measurements).toEqual({ protectPixelsRestored: 0, protectInstances: 0, protectExempted: 0 });
+    expect(() => restore({ pixels: base.subarray(4) })).toThrow('Protect paste dimensions');
   });
 });
 

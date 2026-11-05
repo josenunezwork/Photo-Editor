@@ -10,8 +10,18 @@
 import type { GeneralImageInspectionRect } from '@/lib/automation/generalImage/types';
 
 export const SELECTIVE_PASTE_VERSION = 1;
-/** 'mask' is today's binary-mask paste (production default); 'selective' narrows it to the cited target. */
-export type GeminiPasteMode = 'mask' | 'selective';
+/**
+ * 'mask' is today's binary-mask paste (production default); 'selective' narrows it to the cited target; 'protect' keeps the
+ * exact 'mask' paste and then ramps the eroded interiors of untargeted protect masks back to the source.
+ */
+export const GEMINI_PASTE_MODES = ['mask', 'selective', 'protect'] as const;
+export type GeminiPasteMode = typeof GEMINI_PASTE_MODES[number];
+/**
+ * 'protect' blend ramp: the source weight rises from 0 at the eroded protect boundary to 1 this many pixels inside it.
+ * Fixed a priori (2 and 5 are reported offline as a sensitivity check, never selected), so the boundary keeps the model's
+ * pixels and the restored interior meets them without a hard step.
+ */
+export const PROTECT_RAMP_PX = 3;
 
 /**
  * A protect mask (alpha or one byte per pixel, nonzero = protected). `targeted` true exempts it, as does overlap with E
@@ -282,6 +292,86 @@ export function pasteGeminiSelectiveWindow(windowPixels: Uint8Array, source: Uin
   for (let row = 0; row < window.height; row++) placed.set(windowPixels.subarray(row * window.width * 4, (row + 1) * window.width * 4), ((row + window.y) * width + window.x) * 4);
   try { return pasteGeminiSelective({ mapped: placed, source, width, height, mask, targetRects, protect, window }); }
   finally { placed.fill(0); }
+}
+
+export interface ProtectRestoreInput {
+  /** The finished 'mask'-mode output on the native frame; not modified. */
+  readonly pixels: Uint8Array;
+  readonly source: Uint8Array;
+  readonly width: number;
+  readonly height: number;
+  /** Native permission mask (RGBA, alpha > 0 permits); null permits the whole frame. Used only for the exemption overlap. */
+  readonly mask: Uint8Array | null;
+  readonly targetRects?: readonly GeneralImageInspectionRect[] | null;
+  readonly protect?: readonly SelectiveProtectMask[] | null;
+  /** Ramp width override for offline sensitivity sweeps; defaults to PROTECT_RAMP_PX. */
+  readonly rampPx?: number;
+}
+export interface ProtectRestoreResult {
+  readonly pixels: Uint8Array;
+  /** Per-pixel source weight in [0, 1] (the maximum over restored instances). */
+  readonly weight: Float32Array;
+  readonly measurements: Readonly<{ protectPixelsRestored: number; protectInstances: number; protectExempted: number }>;
+}
+
+/**
+ * The 'protect' paste's second step: the 'mask' output is kept everywhere except the eroded interiors of untargeted protect
+ * masks, where source RGB is blended back with weight min(1, d / ramp), d the Euclidean distance to the nearest pixel
+ * outside the eroded interior. The rim between the object edge and the eroded boundary keeps the model's pixels (edge
+ * cleanup, contact shadows); no target-rect or prompt-box narrowing is applied to the paste itself. An instance is exempt
+ * exactly as in the selective paste: `targeted`, or at least PROTECT_TARGET_OVERLAP of the target area (cited boxes dilated
+ * by targetDilation, inside the native mask and visible source) lies in its eroded interior; `release: 'target'` instances
+ * are exempt only through cited boxes. Alpha bytes and pixels with source alpha 0 are left as the 'mask' output has them.
+ */
+export function restoreProtectedInteriors(input: ProtectRestoreInput): ProtectRestoreResult {
+  const { pixels: base, source, width, height } = input;
+  const pixels = width * height;
+  if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width <= 0 || height <= 0 || base.length !== pixels * 4 || source.length !== pixels * 4 || input.mask !== null && input.mask.length !== pixels * 4) throw new Error('Protect paste dimensions are invalid.');
+  const ramp = typeof input.rampPx === 'number' && Number.isFinite(input.rampPx) && input.rampPx > 0 ? input.rampPx : PROTECT_RAMP_PX;
+  const parameters = selectivePasteParameters(width, height);
+  const permit = input.mask ? binary(input.mask, pixels) : new Uint8Array(pixels).fill(1);
+  // The exemption area: the dilated cited boxes inside the permitted, visible frame; without boxes, the permitted area.
+  const boxes = selectiveTargetBoxes(input.targetRects ?? null, width, height);
+  const area = new Uint8Array(pixels);
+  let targetUsed = false;
+  if (boxes.length) {
+    const seeds = new Uint8Array(pixels);
+    for (const box of boxes) for (let y = box.y; y < box.y + box.height; y++) seeds.fill(1, y * width + box.x, y * width + box.x + box.width);
+    const reach = squaredDistanceTransform(seeds, width, height), limit = parameters.targetDilation ** 2;
+    for (let pixel = 0; pixel < pixels; pixel++) if (reach[pixel]! <= limit && permit[pixel] && source[pixel * 4 + 3]! > 0) { area[pixel] = 1; targetUsed = true; }
+  }
+  if (!targetUsed) for (let pixel = 0; pixel < pixels; pixel++) area[pixel] = permit[pixel]! && source[pixel * 4 + 3]! > 0 ? 1 : 0;
+  const weight = new Float32Array(pixels);
+  let instances = 0, exempted = 0;
+  for (const entry of input.protect ?? []) {
+    if (!entry || !(entry.mask instanceof Uint8Array)) continue;
+    const radius = typeof entry.erodePx === 'number' && Number.isFinite(entry.erodePx) ? Math.max(0, Math.min(MAX_PROTECT_ERODE, Math.round(entry.erodePx))) : parameters.protectErosion;
+    let interior: Uint8Array;
+    try { interior = erode(binary(entry.mask, pixels), width, height, radius); } catch { continue; }
+    instances++;
+    let inside = 0, total = 0;
+    for (let pixel = 0; pixel < pixels; pixel++) if (area[pixel]) { total++; if (interior[pixel]) inside++; }
+    if (entry.targeted === true || (entry.release !== 'target' || targetUsed) && total > 0 && inside / total >= PROTECT_TARGET_OVERLAP) { exempted++; continue; }
+    const outside = new Uint8Array(pixels);
+    let any = false;
+    for (let pixel = 0; pixel < pixels; pixel++) if (interior[pixel]) any = true; else outside[pixel] = 1;
+    if (!any) continue;
+    const distance = squaredDistanceTransform(outside, width, height);
+    for (let pixel = 0; pixel < pixels; pixel++) if (interior[pixel]) { const w = Math.min(1, Math.sqrt(distance[pixel]!) / ramp); if (w > weight[pixel]!) weight[pixel] = w; }
+  }
+  const output = new Uint8Array(base);
+  let restored = 0;
+  for (let pixel = 0, offset = 0; pixel < pixels; pixel++, offset += 4) {
+    const w = weight[pixel]!;
+    if (w <= 0 || source[offset + 3] === 0) continue;
+    let changed = false;
+    for (let channel = 0; channel < 3; channel++) {
+      const value = Math.round(base[offset + channel]! + w * (source[offset + channel]! - base[offset + channel]!));
+      if (value !== output[offset + channel]) { output[offset + channel] = value; changed = true; }
+    }
+    if (changed) restored++;
+  }
+  return Object.freeze({ pixels: output, weight, measurements: Object.freeze({ protectPixelsRestored: restored, protectInstances: instances, protectExempted: exempted }) });
 }
 
 /** Restores the source's RGB outside the support (and every alpha byte); a final clamp after later pipeline stages. */
