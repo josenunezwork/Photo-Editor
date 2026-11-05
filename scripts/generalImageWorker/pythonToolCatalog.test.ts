@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { generalImageDefringeHelperSource, GENERAL_IMAGE_DEFRINGE_HELPER_REVISION } from './pythonPreludes';
+import { generalImageDefringeHelperSource, generalImagePythonHelperSource, GENERAL_IMAGE_CONTACT_SHADOW_HELPER_NAME, GENERAL_IMAGE_DEFRINGE_HELPER_REVISION } from './pythonPreludes';
 import { describeGeneralImagePythonTools } from './pythonToolCatalog';
 import { GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION, qualifiedGeneralImagePythonTools } from './pythonToolContext';
 
@@ -48,5 +48,24 @@ describe('defringe_subject_edges catalog entry', () => {
     expect(defringe.tuning).not.toContain('Pass edit_mask to confine it to the cited box');
     // Every dilation radius in the entry is the 6 px that the planner guidance (modelContract) also states.
     expect([...JSON.stringify(defringe).matchAll(/dilat\w* (?:the region )?(?:by )?(\d+) px|iterations=(\d+)/g)].map(m => m[1] ?? m[2])).toEqual(['6', '6', '6']);
+  });
+});
+
+describe('add_contact_shadow and harmonize_subject_to_scene catalog entries', () => {
+  const catalog = describeGeneralImagePythonTools(qualifiedGeneralImagePythonTools({ imageId, revision: GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION })) as unknown as Record<string, Record<string, string>>;
+
+  it('describes both helpers as first-line routes with image-edit only after a reviewed helper candidate', () => {
+    expect(catalog.addContactShadow!.useWhen).toMatch(/^First-line route when the goal, a requirement or a critique says a pasted product or person floats/);
+    expect(catalog.addContactShadow!.useWhen).toContain('run it before any image-edit for that shadow');
+    expect(catalog.addContactShadow!.useWhen).toContain("use one for a ground contact only after this helper's reviewed candidate still fails");
+    expect(catalog.harmonizeSubjectToScene!.useWhen).toMatch(/^First-line route when the goal, a requirement or a critique says a pasted subject's tone/);
+    expect(catalog.harmonizeSubjectToScene!.useWhen).toContain("only after this helper's reviewed candidate still shows it");
+    for (const entry of [catalog.addContactShadow!, catalog.harmonizeSubjectToScene!]) expect(JSON.stringify(entry)).not.toContain('also fine');
+  });
+
+  it('lists the ringSharpness measurement the helper now returns', () => {
+    expect(catalog.addContactShadow!.returns).toContain('flat numeric dict of at most 16 keys');
+    expect(catalog.addContactShadow!.returns).toContain('ringSharpness (mean added vertical L* gradient on pixels darkened by more than 10 L*');
+    expect(generalImagePythonHelperSource(GENERAL_IMAGE_CONTACT_SHADOW_HELPER_NAME)).toContain('"ringSharpness": _shd_ring_sharpness(');
   });
 });

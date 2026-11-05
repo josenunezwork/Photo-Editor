@@ -1,4 +1,4 @@
-"""Behaviour of add_contact_shadow v1 on synthetic pasted subjects.
+"""Behaviour of add_contact_shadow v1 (with ringSharpness) on synthetic pasted subjects.
 
 Run with host python3 (NumPy/SciPy): python3 -I scripts/generalImageWorker/contactShadow_test.py
 """
@@ -110,6 +110,61 @@ class ContactShadowTest(unittest.TestCase):
         self.assertTrue((r["pixels"][inside] == img[inside]).all())
         self.assertTrue((r["pixels"][..., 3] == img[..., 3]).all())
         self.assertEqual(r["shadow"].dtype, np.float32)
+
+    def test_g_subject_interior_and_zero_ground_never_change(self):
+        img, inside = standing()
+        soft = inside.astype(np.float32)
+        soft[50:151, 84] = soft[50:151, 115] = 0.4  # a soft rim darkens only by its scene share
+        for mask in (inside, soft):
+            r = shadow(img, mask, cast_strength=0.4)
+            self.assertTrue((r["pixels"][mask >= 0.5] == img[mask >= 0.5]).all(), "subject interior is byte-identical")
+            self.assertTrue((r["shadow"][mask >= 0.5] == 0).all())
+        for ground in (np.zeros_like(inside), np.zeros(inside.shape, np.float32)):
+            r = shadow(img, inside, cast_strength=0.4, ground_mask=ground)
+            self.assertTrue((r["pixels"] == img).all(), "ground_mask 0 everywhere darkens nothing")
+            self.assertEqual(r["measurements"]["shadowPixels"], 0)
+        ground = np.ones(inside.shape, np.float32)
+        ground[:, :100] = 0.0
+        out = shadow(img, inside, cast_strength=0.4, ground_mask=ground)["pixels"]
+        self.assertTrue((out[:, :100] == img[:, :100]).all(), "no darkening where ground_mask is 0")
+        self.assertTrue((out[:, 100:] != img[:, 100:]).any())
+
+    def test_h_a_wide_base_gets_a_capped_monotone_soft_shadow(self):
+        # 200 px base: darkening stays at most contact_strength (0.45), luminance rises monotonically away
+        # from the contact row (no ring), and ringSharpness sits under the 8.9 measured on soft winners.
+        img = np.zeros((400, 400, 4), np.uint8)
+        img[..., :3] = (170, 165, 160)
+        img[..., 3] = 255
+        inside = np.zeros((400, 400), bool)
+        inside[100:301, 100:300] = True
+        img[inside, :3] = (60, 90, 160)
+        r = shadow(img, inside)
+        m = r["measurements"]
+        self.assertLessEqual(m["maxDarkening"], 0.45)
+        self.assertLessEqual(float(r["shadow"].max()), 0.45)
+        luma = r["pixels"][..., :3].astype(int).sum(-1)
+        for x in (100, 150, 200, 250, 299):
+            self.assertTrue((np.diff(luma[301:, x]) >= 0).all(), f"no local minimum below the base at x={x}")
+        for row in range(285, 330):
+            self.assertTrue((np.diff(luma[row, 300:]) >= 0).all() and (np.diff(luma[row, :100][::-1]) >= 0).all(), f"no ring beside the base at y={row}")
+        self.assertIn("ringSharpness", m)
+        self.assertGreater(m["ringSharpness"], 0.0)
+        self.assertLess(m["ringSharpness"], 8.9)
+        self.assertLessEqual(len(m), 16)
+
+    def test_i_ring_sharpness_flags_a_painted_outline(self):
+        before = np.full((120, 240, 3), 170, np.uint8)
+        hard = before.copy()
+        hard[60:63, 40:200] = 20  # a 3 px black line: what the w34 s02 image-edit painted under the bases
+        sharp = np.zeros((120, 240), np.float32)
+        sharp[60:63, 40:200] = 1.0
+        ring = NS["_shd_ring_sharpness"]
+        self.assertGreater(ring(before, hard, sharp), 25.0)
+        soft = before.copy()  # a Gaussian dip, sigma 12 px, 0.45 deep in linear light (about 0.24 in sRGB), no outline
+        ramp = np.exp(-0.5 * ((np.arange(120) - 60) / 12.0) ** 2)
+        soft[:, 40:200] = np.rint(170 * (1 - 0.24 * ramp))[:, None, None].astype(np.uint8)
+        self.assertLess(ring(before, soft, (soft[..., 0] < 170).astype(np.float32)), 8.9)
+        self.assertEqual(ring(before, before, np.zeros((120, 240), np.float32)), 0.0)
 
 
 if __name__ == "__main__":
