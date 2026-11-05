@@ -10,7 +10,7 @@ import { GENERAL_IMAGE_LIMITS } from '@/lib/automation/generalImage/types';
  * that image already provides. A program that never names a helper is sent
  * byte-identical, so its diagnostics and line numbers are unchanged.
  */
-export const GENERAL_IMAGE_DEFRINGE_HELPER_REVISION = 'defringe-subject-edges-v5' as const;
+export const GENERAL_IMAGE_DEFRINGE_HELPER_REVISION = 'defringe-subject-edges-v6' as const;
 export const GENERAL_IMAGE_DEFRINGE_HELPER_NAME = 'defringe_subject_edges' as const;
 export const GENERAL_IMAGE_HARMONIZE_HELPER_REVISION = 'harmonize-subject-to-scene-v1' as const;
 export const GENERAL_IMAGE_HARMONIZE_HELPER_NAME = 'harmonize_subject_to_scene' as const;

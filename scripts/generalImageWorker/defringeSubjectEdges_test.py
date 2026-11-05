@@ -1,4 +1,4 @@
-"""Behaviour of defringe_subject_edges v5 on synthetic pasted subjects.
+"""Behaviour of defringe_subject_edges v6 on synthetic pasted subjects.
 
 Run with host python3 (NumPy/SciPy): python3 -I scripts/generalImageWorker/defringeSubjectEdges_test.py
 matte_foreground lives only in the toolkit image, so every call passes alpha_source="mask".
@@ -44,7 +44,7 @@ def segment_with(result, x, y):
     return next(g for g in result["segments"] if g["bbox"][0] <= x < g["bbox"][2] and g["bbox"][1] <= y < g["bbox"][3])
 
 
-class DefringeV5Test(unittest.TestCase):
+class DefringeV6Test(unittest.TestCase):
     def test_a_matte_rim_removed_and_attached_finger_kept(self):
         img, inside, depth, angle = disk()
         finger = inside & (depth <= 12) & (angle >= 20) & (angle <= 70)
@@ -145,13 +145,99 @@ class DefringeV5Test(unittest.TestCase):
         img, inside, depth, angle = disk()
         rimmed(img, inside, depth)
         img[inside & (depth <= 12) & (angle >= 20) & (angle <= 70), :3] = SKIN
-        for kwargs in ({}, {"band_px": 4}, {"attached_mask": ~inside & (np.mgrid[:SIZE, :SIZE][1] > 150)}):
+        img[~inside & (ndi.distance_transform_edt(~inside) <= 2), :3] = MATTE  # outer rim: worst1 and worst2 both exist
+        widest = 0
+        for kwargs in ({}, {"band_px": 4}, {"attached_mask": ~inside & (np.mgrid[:SIZE, :SIZE][1] > 150)}, {"edit_mask": inside}):
             m = defringe(img, inside, alpha_source="mask", **kwargs)["measurements"]
             self.assertLessEqual(len(m), 25)
+            widest = max(widest, len(m))
+            for key in ("outerHaloBlockedPx", "outerHaloBlockedSegments", "revertedSegments", "holeContoursIgnored",
+                        "haloOutPxMax", "haloEnergyBefore", "haloEnergyAfter", "worst1X0", "worst1Energy", "worst2Y1"):
+                self.assertIn(key, m)
             for k, v in m.items():
                 self.assertTrue(isinstance(v, (int, float)) and not isinstance(v, bool), k)
                 self.assertTrue(math.isfinite(v), k)
-        self.assertEqual(NS["DEFRINGE_REVISION"], "defringe-subject-edges-v5")
+        self.assertEqual(widest, 25)
+        self.assertEqual(NS["DEFRINGE_REVISION"], "defringe-subject-edges-v6")
+
+    def test_h_edit_mask_equal_to_subject_reports_the_blocked_outer_halo(self):
+        img, inside, depth, angle = disk()
+        rimmed(img, inside, depth)
+        img[~inside & (ndi.distance_transform_edt(~inside) <= 2), :3] = MATTE  # the pale rim straddles the SAM edge
+        blocked = defringe(img, inside, alpha_source="mask", edit_mask=inside)
+        self.assertGreater(blocked["measurements"]["outerHaloBlockedPx"], 0)
+        self.assertGreater(blocked["measurements"]["outerHaloBlockedSegments"], 0)
+        self.assertTrue((blocked["pixels"][~inside] == img[~inside]).all())
+        dilated = defringe(img, inside, alpha_source="mask", edit_mask=ndi.binary_dilation(inside, iterations=6))
+        self.assertEqual(dilated["measurements"]["outerHaloBlockedPx"], 0)
+        self.assertLess(dilated["haloEnergyAfter"], 0.5 * blocked["haloEnergyAfter"])
+
+    def test_i_fragmented_mask_hole_contours_are_ignored(self):
+        # s06 W17 pattern: a SAM alternative full of holes inside hair and sleeves. Hole
+        # contours are not paste edges: nothing on them changes, and they are counted.
+        img, inside, depth, angle = disk()
+        rimmed(img, inside, depth)
+        yy, xx = np.mgrid[:SIZE, :SIZE]
+        holes = np.zeros((SIZE, SIZE), bool)
+        for cy, cx, rr in ((85, 85, 6), (112, 105, 11), (75, 118, 4)):
+            holes |= (yy - cy) ** 2 + (xx - cx) ** 2 <= rr * rr
+        img[ndi.binary_dilation(holes, iterations=2), :3] = (120, 135, 200)  # a paler highlight straddles each hole outline
+        mask = inside & ~holes
+        ring = ndi.binary_dilation(holes, iterations=4) & ~ndi.binary_erosion(holes, iterations=4)
+        r = defringe(img, mask, alpha_source="mask")
+        self.assertEqual(r["measurements"]["holeContoursIgnored"], 3)
+        self.assertEqual(r["holeContoursIgnored"], 3)
+        self.assertTrue((r["pixels"][ring] == img[ring]).all(), "no changed pixels on interior hole contours")
+        far = inside & (depth <= 2)
+        self.assertLess(np.abs(r["pixels"][far, :3].astype(int) - SUBJECT).mean(), 20.0)  # the outer rim is still treated
+        kept = defringe(img, mask, alpha_source="mask", hole_px=0)
+        self.assertEqual(kept["holeContoursIgnored"], 0)
+        self.assertGreater(int(((kept["pixels"] != img).any(-1) & ring).sum()), 0, "hole_px=0 measures hole contours")
+        with self.assertRaisesRegex(ValueError, "hole_px must be 0..65536"):
+            defringe(img, mask, alpha_source="mask", hole_px=-1)
+
+    def test_j_small_holes_are_filled_and_a_large_gap_keeps_its_contour(self):
+        # s01 pattern: 56-57 px mask notches where the hand meets the clipboard are filled,
+        # while an enclosed scene gap larger than hole_px (an arm-torso gap) is an edge.
+        img, inside, depth, angle = disk()
+        rimmed(img, inside, depth)
+        yy, xx = np.mgrid[:SIZE, :SIZE]
+        gap = (yy - 100) ** 2 / 26 ** 2 + (xx - 92) ** 2 / 36 ** 2 <= 1
+        img[gap, :3] = SCENE
+        mask = inside & ~gap
+        gap_rim = mask & (ndi.distance_transform_edt(~gap) <= 2)
+        img[gap_rim, :3] = MATTE
+        notches = np.zeros((SIZE, SIZE), bool)
+        notches[136:143, 120:128] = notches[60:67, 120:128] = True
+        mask &= ~notches
+        img[ndi.binary_dilation(notches, iterations=1), :3] = SKIN
+        self.assertGreater(int(gap.sum()), 2048)
+        r = defringe(img, mask, alpha_source="mask")
+        self.assertEqual(r["holeContoursIgnored"], 2)
+        near = ndi.binary_dilation(notches, iterations=3)
+        self.assertTrue((r["pixels"][near] == img[near]).all(), "filled notches are not recomposed")
+        self.assertLess(np.abs(r["pixels"][gap_rim, :3].astype(int) - SUBJECT).mean(), 20.0, "the large gap's pale rim is removed")
+        self.assertTrue(any(g["bbox"][0] < 92 < g["bbox"][2] and g["bbox"][1] < 75 < g["bbox"][3] for g in r["segments"]))
+
+    def test_k_hole_fill_keeps_alpha_and_edit_mask_byte_exact(self):
+        # A filled hole inside the outer band is subject for locating the edge, but an
+        # edit_mask that excludes it still forbids every one of its pixels.
+        img, inside, depth, angle = disk()
+        rimmed(img, inside, depth)
+        img[..., 3] = np.random.default_rng(11).integers(180, 256, (SIZE, SIZE), dtype=np.uint8)
+        yy, xx = np.mgrid[:SIZE, :SIZE]
+        hole = inside & (depth >= 3) & (depth <= 7) & (angle >= 170) & (angle <= 190)
+        img[hole, :3] = (120, 135, 200)
+        mask = inside & ~hole
+        self.assertGreater(int(hole.sum()), 48)
+        free = defringe(img, mask, alpha_source="mask", band_px=8)
+        self.assertEqual(free["holeContoursIgnored"], 1)
+        self.assertGreater(int((free["pixels"][hole] != img[hole]).any(-1).sum()), 0, "the outer band reaches the filled hole")
+        r = defringe(img, mask, alpha_source="mask", band_px=8, edit_mask=mask)
+        self.assertEqual(r["holeContoursIgnored"], 1)
+        self.assertTrue((r["pixels"][..., 3] == img[..., 3]).all())
+        self.assertTrue((r["pixels"][~mask] == img[~mask]).all(), "pixels outside edit_mask are byte-identical")
+        self.assertGreater(r["changedPixels"], 0)
 
 
 if __name__ == "__main__":
