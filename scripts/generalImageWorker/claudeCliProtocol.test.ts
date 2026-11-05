@@ -3,7 +3,7 @@ import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { describe, expect, it } from 'vitest';
 import { GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, type GeneralImageQualityReviewContext, type GeneralImageQualityView } from '@/lib/automation/generalImage/qualityEvidenceTypes';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest } from '@/lib/automation/generalImage/types';
-import { admitClaudeStream, CLAUDE_CLI_DEFAULT_MODEL, claudeCliModelUsage, diagnoseClaudeFailureStream, projectClaudeRequest } from './claudeCliProtocol';
+import { admitClaudeStream, CLAUDE_CLI_DEFAULT_MODEL, claudeCliModelUsage, diagnoseClaudeFailureStream, projectClaudeRequest, claudeCliResponseSchema } from './claudeCliProtocol';
 import { generalImageModelInputParts, prepareGeneralImageModelContract } from './modelContract';
 
 const MODEL = CLAUDE_CLI_DEFAULT_MODEL;
@@ -87,8 +87,10 @@ describe('shared-contract projection', () => {
   it('sends the shared instructions, the full shared schema and the cache-ordered parts', () => {
     const contract = prepareGeneralImageModelContract(request), projected = projectClaudeRequest(request);
     expect(projected.system.startsWith(contract.instructions)).toBe(true);
-    expect(projected.schemaText).toBe(JSON.stringify(contract.schema));
-    expect(projected.schemaText).toContain('"maxItems"');
+    expect(projected.schemaText).toBe(JSON.stringify(claudeCliResponseSchema(contract.schema)));
+    expect(projected.schemaText).not.toMatch(/"(?:pattern|minLength|maxLength|minItems|maxItems|minimum|maximum)"/);
+    expect(projected.schemaText).toContain('"required"'); expect(projected.schemaText).toContain('"enum"');
+    expect(claudeCliResponseSchema({ type: 'object', properties: { pattern: { type: 'string', pattern: 'x' } } })).toEqual({ type: 'object', properties: { pattern: { type: 'string' } } });
     const frame = JSON.parse(projected.input);
     expect(frame).toMatchObject({ type: 'user', parent_tool_use_id: null, message: { role: 'user' } });
     expect(frame.message.content).toEqual(generalImageModelInputParts(contract).map(part => ({ type: 'text', text: 'text' in part ? part.text : '' })));
