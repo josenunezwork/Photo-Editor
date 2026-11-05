@@ -1,0 +1,109 @@
+import { describe, expect, it, vi } from 'vitest';
+import * as jpeg from 'jpeg-js';
+import { decodePngPixels } from '@/lib/image/pngDecoder';
+import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import { parseGeneralImageServiceResult } from '@/lib/automation/generalImage/protocol';
+import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageServiceRequest } from '@/lib/automation/generalImage/types';
+import { createExperimentalGeminiFullFrameImageService, createGeminiImageService, createGeminiOriginalReferenceImageService, GEMINI_IMAGE_MIN_RESERVATION_MICROS as cap } from './geminiImageService';
+import { createGeminiFrameMapping, cropGeminiFocusWindow, planGeminiFocusWindow, prepareGeminiFullFrame, prepareGeminiFullFrameMask } from './geminiFrameMapping';
+
+const model = 'gemini-nano-banana-2.1';
+const signal = () => new AbortController().signal;
+const catalog = () => new Response(JSON.stringify({ models: [{ name: `models/${model}` }] }), { status: 200 });
+const output = (data: Buffer) => new Response(JSON.stringify({ status: 'completed', model, steps: [{ type: 'model_output', content: [{ type: 'image', mime_type: 'image/jpeg', data: data.toString('base64') }] }] }), { status: 200 });
+const width = 600, height = 600, carrier = 1024;
+// A smooth opaque scene with a transparent column and partial alpha; a thin 40 x 3 strip is the edit (the truck lamp case).
+const rgba = new Uint8Array(width * height * 4);
+for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) rgba.set([50 + Math.round(x / 8), 70 + Math.round(y / 8), 110, x === 300 ? 0 : y % 50 === 0 ? 180 : 255], (y * width + x) * 4);
+const inStrip = (x: number, y: number) => x >= 280 && x < 320 && y >= 300 && y < 303;
+const stripMask = new Uint8Array(rgba.length), largeMask = new Uint8Array(rgba.length);
+for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+  if (inStrip(x, y)) stripMask[(y * width + x) * 4 + 3] = 255;
+  if (x >= 100 && x < 500 && y >= 100 && y < 500) largeMask[(y * width + x) * 4 + 3] = 255;
+}
+const asset = (role: 'source' | 'mask', bytes: Uint8Array): GeneralImageAsset => ({ ...encodeGeneralImagePixels(width, height, bytes)!, id: role, name: role, role });
+const base: GeneralImageServiceRequest = { version: GENERAL_IMAGE_PROTOCOL, taskId: 'focus', intentEpoch: 0, prompt: 'Recolor the lamp strip red.', source: asset('source', rgba), mask: asset('mask', stripMask), maxCostMicros: cap };
+
+/** The model's ideal reply: the sent carrier with the masked region painted red, so registration errors show as missing red. */
+function reply(windowed: boolean, mask: Uint8Array): Buffer {
+  const window = windowed ? planGeminiFocusWindow(mask, width, height, carrier, carrier)! : null;
+  const edited = new Uint8Array(rgba);
+  for (let offset = 0; offset < edited.length; offset += 4) { edited[offset + 3] = 255; if (mask[offset + 3]) edited.set([230, 20, 20], offset); }
+  const sent = window ? prepareGeminiFullFrame(cropGeminiFocusWindow(edited, window), window.mapping) : prepareGeminiFullFrame(edited, createGeminiFrameMapping(width, height, carrier, carrier)!);
+  return jpeg.encode({ width: carrier, height: carrier, data: sent }, 100).data;
+}
+async function run(focusWindow: 'off' | 'auto' | undefined, mask: Uint8Array | null, replyBytes: Buffer) {
+  const sent: string[] = [];
+  const fetcher = vi.fn<typeof fetch>(async (_url, init) => {
+    if (init?.method !== 'POST') return catalog();
+    sent.push(String(init.body));
+    return output(replyBytes);
+  });
+  const adapter = createExperimentalGeminiFullFrameImageService({ apiKey: 'local-test-key', maxCostMicrosPerCall: cap, fetcher, focusWindow });
+  const identity = await adapter.status(signal());
+  const result = await adapter.imageEdit({ ...base, mask: mask ? asset('mask', mask) : null, imageService: identity }, signal());
+  expect(sent).toHaveLength(1);
+  return { identity, result, pixels: decodeGeneralImagePixels(result.pixels)!, body: JSON.parse(sent[0]!) as { input: Array<{ type: string; text?: string; data?: string }>; response_format: { aspect_ratio: string } }, raw: sent[0]! };
+}
+
+describe('Gemini focus window service option', () => {
+  it('defaults off with the pinned v3 identity and selects the v4 identity only when asked', async () => {
+    const statusOf = async (options: Partial<Parameters<typeof createExperimentalGeminiFullFrameImageService>[0]>) => (await createExperimentalGeminiFullFrameImageService({ ...options, apiKey: 'local-test-key', maxCostMicrosPerCall: cap, fetcher: vi.fn<typeof fetch>(async () => catalog()) }).status(signal())).executionRevision;
+    expect(await statusOf({})).toBe('gemini-image-jpeg-full-frame-v3');
+    expect(await statusOf({ focusWindow: 'off' })).toBe('gemini-image-jpeg-full-frame-v3');
+    expect(await statusOf({ focusWindow: 'auto' })).toBe('gemini-image-jpeg-full-frame-v4');
+    expect(await statusOf({ focusWindow: 'auto', imageSize: '2K' })).toBe('gemini-image-jpeg-full-frame-2k-v4');
+  });
+  it('refuses the focus window on carriers that bind the whole target, and unknown modes', () => {
+    const options = { apiKey: 'local-test-key', maxCostMicrosPerCall: cap, focusWindow: 'auto' as const };
+    expect(() => createGeminiImageService(options)).toThrow('focus window');
+    expect(() => createGeminiOriginalReferenceImageService(options)).toThrow('focus window');
+    expect(() => createExperimentalGeminiFullFrameImageService({ ...options, focusWindow: 'always' as 'auto' })).toThrow('focus window');
+  });
+});
+
+describe('Gemini focus window edits', () => {
+  it('sends only the magnified window on the same carrier with a crop disclosure, in one call', async () => {
+    const window = planGeminiFocusWindow(stripMask, width, height, carrier, carrier)!;
+    const { body } = await run('auto', stripMask, reply(true, stripMask));
+    expect(body.input.map(item => item.type)).toEqual(['text', 'image', 'text', 'image']);
+    expect(body.response_format.aspect_ratio).toBe('1:1');
+    expect(body.input[0]!.text).toContain('magnified crop of a larger photo');
+    expect(body.input[0]!.text).toContain('do not invent new framing');
+    expect(body.input[0]!.text).toContain('Return exactly 1024 by 1024 pixels. Recolor the lamp strip red.');
+    const sentSource = await decodePngPixels(Buffer.from(body.input[1]!.data!, 'base64'));
+    expect(Buffer.from(sentSource.data).equals(Buffer.from(prepareGeminiFullFrame(cropGeminiFocusWindow(rgba, window), window.mapping)))).toBe(true);
+    const sentGuide = await decodePngPixels(Buffer.from(body.input[3]!.data!, 'base64'));
+    expect(Buffer.from(sentGuide.data).equals(Buffer.from(prepareGeminiFullFrameMask(cropGeminiFocusWindow(stripMask, window), window.mapping)))).toBe(true);
+  });
+  it('sends the whole frame for the same small mask when the option is off', async () => {
+    const { body, identity } = await run('off', stripMask, reply(false, stripMask));
+    expect(identity.executionRevision).toBe('gemini-image-jpeg-full-frame-v3');
+    expect(body.input[0]!.text).toContain('not a crop or reference');
+    const sentSource = await decodePngPixels(Buffer.from(body.input[1]!.data!, 'base64'));
+    expect(Buffer.from(sentSource.data).equals(Buffer.from(prepareGeminiFullFrame(rgba, createGeminiFrameMapping(width, height, carrier, carrier)!)))).toBe(true);
+  });
+  it('recolors a thin strip, keeps every byte outside the window and the mask, and preserves alpha', async () => {
+    const window = planGeminiFocusWindow(stripMask, width, height, carrier, carrier)!;
+    const { result, pixels } = await run('auto', stripMask, reply(true, stripMask));
+    let red = 0, strip = 0;
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+      const offset = (y * width + x) * 4, insideWindow = x >= window.x && x < window.x + window.width && y >= window.y && y < window.y + window.height;
+      expect(pixels[offset + 3]).toBe(rgba[offset + 3]);
+      if (!insideWindow || !inStrip(x, y) || rgba[offset + 3] === 0) expect(Buffer.from(pixels.subarray(offset, offset + 4)).equals(Buffer.from(rgba.subarray(offset, offset + 4)))).toBe(true);
+      else { strip++; if (pixels[offset]! > 200 && pixels[offset + 1]! < 60 && pixels[offset + 2]! < 60) red++; }
+    }
+    // Every visible strip pixel lands red: registration through crop, carrier and back is exact enough for a 3-pixel strip.
+    expect(red).toBe(strip);
+    expect(result.measurements).toMatchObject({ frameMappingVersion: 2, carrierSourceX: window.x, carrierSourceY: window.y, carrierSourceAreaFraction: window.width * window.height / (width * height), sourceToCarrierScaleX: carrier / window.width, carrierWidth: carrier, sourceWidth: width });
+    expect(Object.keys(result.measurements).length).toBeLessThanOrEqual(28);
+    expect(parseGeneralImageServiceResult(JSON.parse(JSON.stringify(result)))).toEqual(result);
+  });
+  it.each([['a large mask', largeMask], ['no mask', null]] as const)('keeps the full-frame body and result byte-identical for %s', async (_label, mask) => {
+    const replyBytes = reply(false, mask ?? new Uint8Array(rgba.length).fill(255));
+    const off = await run('off', mask, replyBytes), auto = await run('auto', mask, replyBytes);
+    expect(auto.identity.executionRevision).toBe('gemini-image-jpeg-full-frame-v4');
+    expect(auto.raw).toBe(off.raw);
+    expect(auto.result).toEqual(off.result);
+  }, 20000);
+});

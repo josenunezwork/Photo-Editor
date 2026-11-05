@@ -2,7 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { GENERAL_IMAGE_ORIGINAL_REFERENCE_SCHEMA, GENERAL_IMAGE_ORIGINAL_REFERENCE_LIMITS, type GeneralImageOriginalReferenceCapability } from '@/lib/automation/generalImage/originalReferenceTypes';
 import { resolveOriginalReferenceCall, consumeOriginalReferenceSend, type OriginalReferenceCall } from './originalReferenceBinding';
 import { prepareGeminiSelectedReference, geminiSelectedReferenceParts, type GeminiSelectedReferenceContext, type PreparedGeminiSelectedReference } from './geminiSelectedReferenceContext';
-import { createGeminiFrameMapping, prepareGeminiFullFrame, prepareGeminiFullFrameMask, mapGeminiFullFrame, pasteGeminiFullFrame, geminiFrameMappingMeasurements } from './geminiFrameMapping';
+import { createGeminiFrameMapping, prepareGeminiFullFrame, prepareGeminiFullFrameMask, mapGeminiFullFrame, pasteGeminiFullFrame, geminiFrameMappingMeasurements, planGeminiFocusWindow, cropGeminiFocusWindow, pasteGeminiFocusWindow, geminiFocusWindowMeasurements } from './geminiFrameMapping';
 import { correctGenerativeDrift } from './generativeDriftCorrection';
 import { restoreGenerativeDetail } from './generativeDetailRestoration';
 import { guardGenerativeDetail } from './localDetailGuard';
@@ -25,6 +25,9 @@ export const GEMINI_IMAGE_ORIGINAL_DETAIL_EXECUTION_REVISION = 'gemini-image-jpe
 export const GEMINI_IMAGE_2K_EXECUTION_REVISION = 'gemini-image-jpeg-2k-v3';
 export const GEMINI_IMAGE_FULL_FRAME_EXECUTION_REVISION = 'gemini-image-jpeg-full-frame-v3';
 export const GEMINI_IMAGE_FULL_FRAME_2K_EXECUTION_REVISION = 'gemini-image-jpeg-full-frame-2k-v3';
+// v4 adds the automatic focus window: a small edit mask is sent as a magnified crop. Large masks keep the v3 body bytes.
+export const GEMINI_IMAGE_FULL_FRAME_FOCUS_EXECUTION_REVISION = 'gemini-image-jpeg-full-frame-v4';
+export const GEMINI_IMAGE_FULL_FRAME_FOCUS_2K_EXECUTION_REVISION = 'gemini-image-jpeg-full-frame-2k-v4';
 export const GEMINI_IMAGE_FULL_FRAME_REFERENCE_EXECUTION_REVISION = 'gemini-image-jpeg-full-frame-reference-v3';
 export const GEMINI_IMAGE_FULL_FRAME_REFERENCE_2K_EXECUTION_REVISION = 'gemini-image-jpeg-full-frame-reference-2k-v3';
 export const GEMINI_IMAGE_ORIGINAL_REFERENCE_EXECUTION_REVISION = 'gemini-image-jpeg-original-reference-v3';
@@ -57,6 +60,11 @@ export interface GeminiImageServiceOptions {
   readonly fetcher?: typeof fetch;
   /** 'measure' (default) reports outside-mask drift without changing pixels; 'apply' also inverts it under the mask. */
   readonly driftCorrection?: 'measure' | 'apply';
+  /**
+   * Full-frame only. 'off' (default) keeps the v3 transport whose outbound bytes the lean runner pins; 'auto' selects the
+   * v4 revision and sends a magnified window around a small edit mask (see planGeminiFocusWindow).
+   */
+  readonly focusWindow?: 'off' | 'auto';
 }
 export interface GeminiImageService {
   status(signal: AbortSignal): Promise<Readonly<{ provider: 'gemini'; model: string; maxCostMicrosPerCall: number; executionRevision: string }>>;
@@ -139,6 +147,12 @@ function crop(frame: Uint8Array, source: Uint8Array, mask: Uint8Array | null): U
   }
   return output;
 }
+/** The full-frame instruction; a focus window says it is a magnified crop so the model keeps, never invents, framing. */
+export function geminiFullFrameInstruction(carrierWidth: number, carrierHeight: number, focused: boolean, prompt: string): string {
+  return focused
+    ? `Edit the first image as requested while preserving its exact framing, object positions, scale and perspective. The entire first image is the edit target, with no padding to remove. It is a magnified crop of a larger photo that continues past every edge: do not invent new framing, scene edges, borders or vignettes, and do not reframe, zoom, crop or resize the returned image. Return exactly ${carrierWidth} by ${carrierHeight} pixels. ${prompt}`
+    : `Edit the first image as requested while preserving its exact framing, object positions, scale and perspective. The entire first image is the edit target, with no padding to remove. It is a fixed full-frame rendering of the source, not a crop or reference. Do not reframe, zoom, crop, add borders or resize the returned image. Return exactly ${carrierWidth} by ${carrierHeight} pixels. ${prompt}`;
+}
 function responseFailure(reason: Exclude<GeneralImageImageResponseDiagnostic['reason'], 'image-geometry'>): ImageServiceFailure {
   return new ImageServiceFailure('invalid', 'sent', 'Gemini did not return one admitted JPEG image.', { revision: GENERAL_IMAGE_RESPONSE_DIAGNOSTIC_REVISION, reason });
 }
@@ -181,7 +195,7 @@ export function createExperimentalGeminiFullFrameSelectedReferenceImageService(o
   let selectedReference: PreparedGeminiSelectedReference;
   try { selectedReference = prepareGeminiSelectedReference(options.selectedReference); }
   catch { throw new ImageServiceFailure('input', 'notSent', 'Gemini selected reference context is not admitted.'); }
-  return createGeminiImageServiceInternal({ apiKey: options.apiKey, imageSize: options.imageSize, maxCostMicrosPerCall: options.maxCostMicrosPerCall, fetcher: options.fetcher, driftCorrection: options.driftCorrection }, undefined, true, selectedReference);
+  return createGeminiImageServiceInternal({ apiKey: options.apiKey, imageSize: options.imageSize, maxCostMicrosPerCall: options.maxCostMicrosPerCall, fetcher: options.fetcher, driftCorrection: options.driftCorrection, focusWindow: options.focusWindow }, undefined, true, selectedReference);
 }
 export interface ExperimentalGeminiOriginalDetailImageServiceOptions extends GeminiImageServiceOptions { readonly imageSize?: '1K'; readonly originalDetail: GeminiOriginalDetailContext }
 /** Explicit experiment opt-in shares one reviewed ORIGINAL detail through the existing transport. */
@@ -190,19 +204,23 @@ export function createExperimentalGeminiOriginalDetailImageService(options: Expe
   let detail: PreparedGeminiOriginalDetail;
   try { detail = prepareGeminiOriginalDetail(options.originalDetail); }
   catch { throw new ImageServiceFailure('input', 'notSent', 'Gemini original detail context is not admitted.'); }
-  return createGeminiImageServiceInternal({ apiKey: options.apiKey, imageSize: '1K', maxCostMicrosPerCall: options.maxCostMicrosPerCall, fetcher: options.fetcher, driftCorrection: options.driftCorrection }, detail);
+  return createGeminiImageServiceInternal({ apiKey: options.apiKey, imageSize: '1K', maxCostMicrosPerCall: options.maxCostMicrosPerCall, fetcher: options.fetcher, driftCorrection: options.driftCorrection, focusWindow: options.focusWindow }, detail);
 }
 function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, originalDetail?: PreparedGeminiOriginalDetail, fullFrame = false, selectedReference?: PreparedGeminiSelectedReference, originalReferenceEnabled = false): GeminiImageService {
   const imageSize = options.imageSize ?? '1K';
   if (imageSize !== '1K' && imageSize !== '2K') throw new Error('Gemini image size is not admitted.');
   const driftMode = options.driftCorrection ?? 'measure';
   if (driftMode !== 'measure' && driftMode !== 'apply') throw new Error('Gemini drift correction mode is not admitted.');
+  const focusMode = options.focusWindow ?? 'off';
+  // The padded, original-detail and reference carriers bind the whole target; only the plain full-frame mapping may crop.
+  if (focusMode !== 'off' && (focusMode !== 'auto' || !fullFrame || selectedReference || originalDetail || originalReferenceEnabled)) throw new Error('Gemini focus window is not admitted.');
   if (selectedReference && (!fullFrame || originalDetail)) throw new Error('Gemini selected reference transport is not admitted.');
   if (originalReferenceEnabled && (fullFrame || originalDetail || selectedReference)) throw new Error('Original reference carrier is not admitted.');
   const executionRevision = originalReferenceEnabled
     ? (imageSize === '2K' ? GEMINI_IMAGE_ORIGINAL_REFERENCE_2K_EXECUTION_REVISION : GEMINI_IMAGE_ORIGINAL_REFERENCE_EXECUTION_REVISION)
     : selectedReference
     ? (imageSize === '2K' ? GEMINI_IMAGE_FULL_FRAME_REFERENCE_2K_EXECUTION_REVISION : GEMINI_IMAGE_FULL_FRAME_REFERENCE_EXECUTION_REVISION)
+    : fullFrame && focusMode === 'auto' ? (imageSize === '2K' ? GEMINI_IMAGE_FULL_FRAME_FOCUS_2K_EXECUTION_REVISION : GEMINI_IMAGE_FULL_FRAME_FOCUS_EXECUTION_REVISION)
     : fullFrame ? (imageSize === '2K' ? GEMINI_IMAGE_FULL_FRAME_2K_EXECUTION_REVISION : GEMINI_IMAGE_FULL_FRAME_EXECUTION_REVISION) : originalDetail ? GEMINI_IMAGE_ORIGINAL_DETAIL_EXECUTION_REVISION : imageSize === '2K' ? GEMINI_IMAGE_2K_EXECUTION_REVISION : GEMINI_IMAGE_EXECUTION_REVISION;
   const key = options.apiKey.trim();
   const cap = options.maxCostMicrosPerCall;
@@ -277,8 +295,12 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, or
       const { width, height } = request.source;
       const canvas = fullFrame ? fullFrameCanvasFor(width, height, imageSize) : canvasFor(width, height, imageSize);
       if (!source || !canvas || request.mask !== null && (!mask || request.mask.width !== width || request.mask.height !== height)) throw new ImageServiceFailure('input', 'notSent', 'Gemini image dimensions are unsupported.');
-      const mapping = fullFrame ? createGeminiFrameMapping(width, height, canvas.width, canvas.height) : null;
-      if (fullFrame && !mapping) throw new ImageServiceFailure('input', 'notSent', 'Gemini full-frame mapping is not admitted.');
+      const frameMapping = fullFrame ? createGeminiFrameMapping(width, height, canvas.width, canvas.height) : null;
+      if (fullFrame && !frameMapping) throw new ImageServiceFailure('input', 'notSent', 'Gemini full-frame mapping is not admitted.');
+      // A small mask is sent as a magnified window on the same carrier; everything outside it stays the source's bytes.
+      const focus = frameMapping && focusMode === 'auto' ? planGeminiFocusWindow(mask, width, height, canvas.width, canvas.height) : null;
+      const mapping = focus ? focus.mapping : frameMapping;
+      const target = focus ? { source: cropGeminiFocusWindow(source, focus), mask: cropGeminiFocusWindow(mask!, focus), width: focus.width, height: focus.height } : { source, mask, width, height };
       const binding = originalDetail || fullFrame || originalReferenceEnabled ? { taskId: request.taskId, intentEpoch: request.intentEpoch, prompt: request.prompt, maxCostMicros: request.maxCostMicros, referenceSource: request.reference?.source, width, height, rgbaBase64: request.source.rgbaBase64, maskWidth: request.mask?.width ?? null, maskHeight: request.mask?.height ?? null, maskRgbaBase64: request.mask?.rgbaBase64 ?? null } : null;
       const stillBound = () => !binding || request.imageService?.provider === 'gemini' && request.imageService.model === REVIEWED_MODEL && request.imageService.executionRevision === executionRevision && request.imageService.maxCostMicrosPerCall === cap && request.taskId === binding.taskId && request.intentEpoch === binding.intentEpoch && request.prompt === binding.prompt && request.maxCostMicros === binding.maxCostMicros && request.reference?.source === binding.referenceSource && request.source.width === binding.width && request.source.height === binding.height && request.source.rgbaBase64 === binding.rgbaBase64 && (request.mask?.width ?? null) === binding.maskWidth && (request.mask?.height ?? null) === binding.maskHeight && (request.mask?.rgbaBase64 ?? null) === binding.maskRgbaBase64;
       const x = mapping ? 0 : Math.floor((canvas.width - width) / 2), y = mapping ? 0 : Math.floor((canvas.height - height) / 2);
@@ -296,14 +318,14 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, or
       try { ({ model } = await status(signal)); }
       catch { throw new ImageServiceFailure('model-unavailable', 'notSent'); }
       if (!stillBound()) throw new ImageServiceFailure('input', 'notSent', fullFrame ? 'Gemini full-frame target binding changed.' : 'Gemini original detail target binding changed.');
-      const sourceImage = Buffer.from(encodeRgba8Png({ width: canvas.width, height: canvas.height, data: mapping ? prepareGeminiFullFrame(source, mapping) : pad(source, width, height, canvas, x, y) })).toString('base64');
+      const sourceImage = Buffer.from(encodeRgba8Png({ width: canvas.width, height: canvas.height, data: mapping ? prepareGeminiFullFrame(target.source, mapping) : pad(source, width, height, canvas, x, y) })).toString('base64');
       const input: { type: string; text?: string; mime_type?: string; data?: string }[] = [
         { type: 'text', text: mapping
-          ? `Edit the first image as requested while preserving its exact framing, object positions, scale and perspective. The entire first image is the edit target, with no padding to remove. It is a fixed full-frame rendering of the source, not a crop or reference. Do not reframe, zoom, crop, add borders or resize the returned image. Return exactly ${canvas.width} by ${canvas.height} pixels. ${request.prompt}`
+          ? geminiFullFrameInstruction(canvas.width, canvas.height, focus !== null, request.prompt)
           : `Edit the first image as requested while preserving its exact alignment. The image is centered on a transparent padded canvas. ${request.prompt}` },
         { type: 'image', mime_type: 'image/png', data: sourceImage },
       ];
-      if (mask) input.push({ type: 'text', text: 'The following image is an edit mask: white marks editable areas and black marks protected areas. It is not an image to add to the result.' }, { type: 'image', mime_type: 'image/png', data: Buffer.from(encodeRgba8Png({ width: canvas.width, height: canvas.height, data: mapping ? prepareGeminiFullFrameMask(mask, mapping) : maskGuide(mask, width, height, canvas, x, y) })).toString('base64') });
+      if (mask) input.push({ type: 'text', text: 'The following image is an edit mask: white marks editable areas and black marks protected areas. It is not an image to add to the result.' }, { type: 'image', mime_type: 'image/png', data: Buffer.from(encodeRgba8Png({ width: canvas.width, height: canvas.height, data: mapping ? prepareGeminiFullFrameMask(target.mask!, mapping) : maskGuide(mask, width, height, canvas, x, y) })).toString('base64') });
       input.push(...detailParts, ...selectedReferenceParts);
       abortIfNeeded(signal);
       const body = JSON.stringify({ model, input, store: false, tools: [], generation_config: { max_output_tokens: 4096, thinking_level: 'minimal', tool_choice: 'none' }, response_format: { type: 'image', mime_type: 'image/jpeg', aspect_ratio: canvas.ratio, image_size: imageSize } });
@@ -325,23 +347,29 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, or
       abortIfNeeded(signal);
       // Every carrier re-renders through the model and JPEG: colour drift is calibrated outside the mask (and removed under
       // it only in 'apply' mode), then structurally unedited areas regain source detail.
+      // A focus window runs drift, restoration and the detail guard inside the window, then pastes under (mask ∩ window).
       const frame = mapping ? mapGeminiFullFrame(decoded, mapping) : carrierWindow(decoded, width, height, canvas, x, y);
       let drift: ReturnType<typeof correctGenerativeDrift> | null = null, restored: ReturnType<typeof restoreGenerativeDetail>;
       try {
-        drift = correctGenerativeDrift(source, frame, mask, width, height, { apply: driftMode === 'apply' });
-        restored = restoreGenerativeDetail(source, mapping ? pasteGeminiFullFrame(drift.pixels, source, mask) : crop(drift.pixels, source, mask), mask, width, height);
+        drift = correctGenerativeDrift(target.source, frame, target.mask, target.width, target.height, { apply: driftMode === 'apply' });
+        restored = restoreGenerativeDetail(target.source, mapping ? pasteGeminiFullFrame(drift.pixels, target.source, target.mask) : crop(drift.pixels, source, mask), target.mask, target.width, target.height);
       } finally { frame.fill(0); drift?.pixels.fill(0); }
       // Restoration keeps strongly de-textured areas as the edit; damped-but-correlated texture is softening and regains source detail.
-      const guarded = guardGenerativeDetail(source, restored.pixels, width, height);
+      const guarded = guardGenerativeDetail(target.source, restored.pixels, target.width, target.height);
       abortIfNeeded(signal);
       if (!stillBound()) throw new ImageServiceFailure('invalid', 'sent', fullFrame ? 'Gemini full-frame target binding changed.' : 'Gemini original detail target binding changed.');
-      const pixels = encodeGeneralImagePixels(width, height, guarded.pixels);
+      let output = guarded.pixels;
+      if (focus) {
+        output = pasteGeminiFocusWindow(guarded.pixels, source, mask!, focus);
+        guarded.pixels.fill(0); restored.pixels.fill(0); target.source.fill(0); target.mask!.fill(0);
+      }
+      const pixels = encodeGeneralImagePixels(width, height, output);
       if (!pixels) throw new ImageServiceFailure('invalid', 'sent', 'Gemini returned invalid pixel data.');
       // Carrier coverage describes the input transport, never proof that the model preserves registration.
       const measurements = { sourceWidth: width, sourceHeight: height, carrierWidth: canvas.width, carrierHeight: canvas.height,
         carrierSourceX: x, carrierSourceY: y, carrierSourceAreaFraction: width * height / (canvas.width * canvas.height),
         providerOutputWidth: canvas.width, providerOutputHeight: canvas.height, transportResampled: 0,
-        ...(mapping ? geminiFrameMappingMeasurements(mapping) : {}), ...drift.measurements, ...restored.measurements, ...guarded.measurements };
+        ...(focus ? geminiFocusWindowMeasurements(focus) : mapping ? geminiFrameMappingMeasurements(mapping) : {}), ...drift.measurements, ...restored.measurements, ...guarded.measurements };
       return { pixels, summary: guarded.fact ? `External image-edit candidate received. ${guarded.fact}` : 'External image-edit candidate received.', measurements, chargedMicros: cap, costStatus: 'upper-bound' };
   }
   return Object.freeze({
