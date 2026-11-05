@@ -13,8 +13,14 @@ export const SELECTIVE_PASTE_VERSION = 1;
 /** 'mask' is today's binary-mask paste (production default); 'selective' narrows it to the cited target. */
 export type GeminiPasteMode = 'mask' | 'selective';
 
-/** A protect mask (alpha or one byte per pixel, nonzero = protected). `targeted` true exempts it, as does overlap with E. */
-export interface SelectiveProtectMask { readonly mask: Uint8Array; readonly targeted?: boolean }
+/**
+ * A protect mask (alpha or one byte per pixel, nonzero = protected). `targeted` true exempts it, as does overlap with E
+ * (at least half of E inside the eroded mask). `release: 'target'` counts that overlap only when E came from cited target
+ * boxes: without a target E is the whole native mask, and an oversized mask drawn around the object (an integration edit)
+ * says nothing about editing the object itself. `erodePx` (clamped to 0-32) replaces the resolution-scaled protectErosion
+ * for this entry, leaving an editable rim.
+ */
+export interface SelectiveProtectMask { readonly mask: Uint8Array; readonly targeted?: boolean; readonly erodePx?: number; readonly release?: 'overlap' | 'target' }
 export interface SelectivePasteInput {
   readonly mapped: Uint8Array;
   readonly source: Uint8Array;
@@ -32,7 +38,7 @@ export interface SelectivePasteResult {
   readonly pixels: Uint8Array;
   /** One byte per pixel: 1 inside E. Pixels outside it are byte-identical to the source. */
   readonly support: Uint8Array;
-  readonly measurements: Readonly<{ selectivePasteVersion: number; selectiveSupportFraction: number }>;
+  readonly measurements: Readonly<{ selectivePasteVersion: number; selectiveSupportFraction: number; selectiveProtectedFraction: number }>;
   readonly targetUsed: boolean;
   readonly fallback: 'none' | 'no-target' | 'target-outside-mask';
   readonly seamCast: readonly [number, number, number];
@@ -43,6 +49,7 @@ const SIGMAS = [1, 2, 4, 8] as const;
 const MIN_RING_PIXELS = 64;
 const MAX_SEAM_CAST = 16;
 const PROTECT_TARGET_OVERLAP = 0.5;
+const MAX_PROTECT_ERODE = 32;
 
 /** Resolution-scaled parameters: target dilation 6-12 px, feather 4-16 px, protect erosion 1-2 px. */
 export function selectivePasteParameters(width: number, height: number): SelectivePasteParameters {
@@ -176,16 +183,17 @@ export function pasteGeminiSelective(input: SelectivePasteInput): SelectivePaste
   for (const entry of input.protect ?? []) {
     if (!entry || !(entry.mask instanceof Uint8Array)) continue;
     let protect: Uint8Array;
-    try { protect = erode(binary(entry.mask, pixels), width, height, parameters.protectErosion); } catch { continue; }
+    const radius = typeof entry.erodePx === 'number' && Number.isFinite(entry.erodePx) ? Math.max(0, Math.min(MAX_PROTECT_ERODE, Math.round(entry.erodePx))) : parameters.protectErosion;
+    try { protect = erode(binary(entry.mask, pixels), width, height, radius); } catch { continue; }
     let inside = 0, total = 0;
     for (let pixel = 0; pixel < pixels; pixel++) if (support[pixel]) { total++; if (protect[pixel]) inside++; }
-    if (entry.targeted === true || total > 0 && inside / total >= PROTECT_TARGET_OVERLAP) continue;
+    if (entry.targeted === true || (entry.release !== 'target' || targetUsed) && total > 0 && inside / total >= PROTECT_TARGET_OVERLAP) continue;
     for (let pixel = 0; pixel < pixels; pixel++) if (protect[pixel]) protectedPixels[pixel] = 1;
   }
-  let supportCount = 0;
-  for (let pixel = 0; pixel < pixels; pixel++) { if (protectedPixels[pixel]) support[pixel] = 0; supportCount += support[pixel]!; }
+  let supportCount = 0, protectedCount = 0;
+  for (let pixel = 0; pixel < pixels; pixel++) { if (protectedPixels[pixel]) { support[pixel] = 0; protectedCount++; } supportCount += support[pixel]!; }
   const output = new Uint8Array(source);
-  const measurements = Object.freeze({ selectivePasteVersion: SELECTIVE_PASTE_VERSION, selectiveSupportFraction: Math.round(supportCount / pixels * 1e6) / 1e6 });
+  const measurements = Object.freeze({ selectivePasteVersion: SELECTIVE_PASTE_VERSION, selectiveSupportFraction: Math.round(supportCount / pixels * 1e6) / 1e6, selectiveProtectedFraction: Math.round(protectedCount / pixels * 1e6) / 1e6 });
   const seamCast: [number, number, number] = [0, 0, 0];
   const done = () => Object.freeze({ pixels: output, support, measurements, targetUsed, fallback, seamCast: Object.freeze(seamCast), parameters });
   if (supportCount === 0) return done();
@@ -285,6 +293,36 @@ export function enforceSelectiveSupport(pixels: Uint8Array, source: Uint8Array, 
     if (!support[pixel] || source[offset + 3] === 0) { output[offset] = source[offset]!; output[offset + 1] = source[offset + 1]!; output[offset + 2] = source[offset + 2]!; }
   }
   return output;
+}
+
+const PROMPT_RANGE_BOX = /(?<![A-Za-z])x\s*[=≈~]?\s*(\d+)\s*[–-]\s*(\d+)\s*,?\s*(?:and\s*)?y\s*[=≈~]?\s*(\d+)\s*[–-]\s*(\d+)/g;
+const PROMPT_TUPLE_BOX = /\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\)/g;
+const MAX_PROMPT_BOXES = 6;
+const MAX_PROMPT_BOX_UNION = 0.4;
+/**
+ * Source-pixel boxes cited in a prompt as `x=A-B, y=C-D` or `x A-B, y C-D` (inclusive ranges) or `(x,y,w,h)`. The set is
+ * accepted only whole: 1-6 distinct boxes, each inside the frame, whose union covers at most 40% of it; otherwise none.
+ */
+export function parsePromptTargetBoxes(prompt: unknown, width: number, height: number): GeneralImageInspectionRect[] {
+  if (typeof prompt !== 'string' || !Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width <= 0 || height <= 0) return [];
+  const boxes: GeneralImageInspectionRect[] = [];
+  let valid = true;
+  const add = (x0: number, y0: number, x1: number, y1: number) => {
+    if (!(x0 >= 0 && y0 >= 0 && x1 > x0 && y1 > y0 && x1 <= width && y1 <= height)) { valid = false; return; }
+    if (!boxes.some(b => b.x === x0 && b.y === y0 && b.width === x1 - x0 && b.height === y1 - y0)) boxes.push({ x: x0, y: y0, width: x1 - x0, height: y1 - y0 });
+  };
+  for (const m of prompt.matchAll(PROMPT_RANGE_BOX)) {
+    const [a, b, c, d] = m.slice(1).map(Number) as [number, number, number, number];
+    // An inclusive end may name the frame edge itself (x=0-1300 on a 1300-px frame).
+    add(Math.min(a, b), Math.min(c, d), Math.min(width, Math.max(a, b) + 1), Math.min(height, Math.max(c, d) + 1));
+    if (Math.max(a, b) > width || Math.max(c, d) > height) valid = false;
+  }
+  for (const m of prompt.matchAll(PROMPT_TUPLE_BOX)) { const [x, y, w, h] = m.slice(1).map(Number) as [number, number, number, number]; add(x, y, x + w, y + h); }
+  if (!valid || boxes.length < 1 || boxes.length > MAX_PROMPT_BOXES) return [];
+  const union = new Uint8Array(width * height);
+  let area = 0;
+  for (const box of boxes) for (let y = box.y; y < box.y + box.height; y++) for (let x = box.x; x < box.x + box.width; x++) if (!union[y * width + x]) { union[y * width + x] = 1; area++; }
+  return area <= MAX_PROMPT_BOX_UNION * width * height ? boxes : [];
 }
 
 /** Reads cited boxes from request.targetRects, else a finding-scoped repair footprint's boxes; never throws. */

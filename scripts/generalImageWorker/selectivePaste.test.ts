@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { pasteGeminiFullFrame } from './geminiFrameMapping';
 import { enforceSelectiveSupport, pasteGeminiSelective, pasteGeminiSelectiveWindow, requestTargetRects, selectivePasteParameters, selectiveTargetBoxes, squaredDistanceTransform } from './selectivePaste';
@@ -114,6 +115,55 @@ describe('selective paste guarantees', () => {
     const result = pasteGeminiSelective({ mapped, source, width: W, height: H, mask, targetRects: [box] });
     const enforced = enforceSelectiveSupport(mapped, source, result.support);
     for (let i = 0; i < N; i++) { expect(enforced[i * 4 + 3]).toBe(source[i * 4 + 3]); if (!result.support[i]) expect(same(enforced, source, i)).toBe(true); }
+  });
+});
+
+describe('selective paste per-entry protect erosion', () => {
+  const product = rectMask(30, 30, 70, 90);
+  const inside = (x: number, y: number, x0: number, y0: number, x1: number, y1: number) => x >= x0 && y >= y0 && x < x1 && y < y1;
+  it('without erodePx stays byte-identical to the pre-change paste (golden hashes taken at ed8b44db2 before any edit)', () => {
+    const a = pasteGeminiSelective({ mapped, source, width: W, height: H, mask, targetRects: null, protect: [{ mask: product }] });
+    const b = pasteGeminiSelective({ mapped, source, width: W, height: H, mask, targetRects: [box], protect: [{ mask: rectMask(55, 35, 85, 65) }, { mask: rectMask(100, 20, 140, 100) }] });
+    expect(createHash('sha256').update(a.pixels).update(a.support).digest('hex')).toBe('a6a66c8c141655ece60711d25af8664f672b808ef053774d2c1bc01b838f2b09');
+    expect(createHash('sha256').update(b.pixels).update(b.support).digest('hex')).toBe('7a3ea08f9617001a94661ac24e2cac44f222ca6c71785f2fb51a165e624eded8');
+  });
+  it('keeps the source exactly in an erodePx=6 interior while a 3-px rim band still takes the edit', () => {
+    const result = pasteGeminiSelective({ mapped, source, width: W, height: H, mask, targetRects: null, protect: [{ mask: product, erodePx: 6 }] });
+    let rim = 0, rimChanged = 0;
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const i = y * W + x;
+      if (inside(x, y, 37, 37, 63, 83)) { expect(same(result.pixels, source, i)).toBe(true); expect(result.support[i]).toBe(0); }
+      else if (inside(x, y, 30, 30, 70, 90) && !inside(x, y, 33, 33, 67, 87) && source[i * 4 + 3]) { rim++; if (result.pixels[i * 4] !== source[i * 4]) rimChanged++; }
+    }
+    expect(rim).toBeGreaterThan(400);
+    expect(rimChanged / rim).toBeGreaterThan(0.95);
+    expect(result.measurements.selectiveProtectedFraction).toBeCloseTo(28 * 48 / N, 6);
+  });
+  it('releases a product the edit targets (at least half of the support inside it): the recolour case', () => {
+    const result = pasteGeminiSelective({ mapped, source, width: W, height: H, mask, targetRects: [{ x: 40, y: 45, width: 20, height: 30 }], protect: [{ mask: product, erodePx: 6 }] });
+    expect(result.measurements.selectiveProtectedFraction).toBe(0);
+    expect(result.pixels[(60 * W + 50) * 4]).toBe(230);
+  });
+  it("with release 'target', a mask drawn around the object does not release it; a cited box on it does", () => {
+    const around = rectMask(28, 28, 72, 92);
+    const overlap = pasteGeminiSelective({ mapped, source, width: W, height: H, mask: around, targetRects: null, protect: [{ mask: product, erodePx: 2 }] });
+    expect(overlap.measurements.selectiveProtectedFraction).toBe(0);
+    const kept = pasteGeminiSelective({ mapped, source, width: W, height: H, mask: around, targetRects: null, protect: [{ mask: product, erodePx: 2, release: 'target' }] });
+    expect(kept.measurements.selectiveProtectedFraction).toBeCloseTo(36 * 56 / N, 6);
+    expect(same(kept.pixels, source, 60 * W + 50)).toBe(true);
+    expect(kept.pixels[(29 * W + 50) * 4]).not.toBe(source[(29 * W + 50) * 4]);
+    const cited = pasteGeminiSelective({ mapped, source, width: W, height: H, mask: around, targetRects: [{ x: 40, y: 45, width: 20, height: 30 }], protect: [{ mask: product, erodePx: 2, release: 'target' }] });
+    expect(cited.measurements.selectiveProtectedFraction).toBe(0);
+  });
+  it('clamps erodePx to 0-32 and ignores a non-finite value', () => {
+    const run = (erodePx: number) => pasteGeminiSelective({ mapped, source, width: W, height: H, mask: null, targetRects: null, protect: [{ mask: rectMask(10, 10, 90, 110), erodePx }] });
+    const hash = (r: ReturnType<typeof run>) => createHash('sha256').update(r.pixels).digest('hex');
+    expect(hash(run(500))).toBe(hash(run(32)));
+    expect(hash(run(-4))).toBe(hash(run(0)));
+    expect(run(32).measurements.selectiveProtectedFraction).toBeCloseTo(16 * 36 / N, 6);
+    expect(run(0).measurements.selectiveProtectedFraction).toBeCloseTo(80 * 100 / N, 6);
+    const fallback = pasteGeminiSelective({ mapped, source, width: W, height: H, mask: null, targetRects: null, protect: [{ mask: rectMask(10, 10, 90, 110) }] });
+    expect(hash(run(Number.NaN))).toBe(hash(fallback));
   });
 });
 

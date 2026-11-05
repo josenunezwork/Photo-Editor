@@ -2,7 +2,8 @@
  * Offline replay of the selective Gemini paste over saved lean-runner arms (CPU only; no network, no paid calls).
  *
  *   npx vite-node scripts/generalImageWorker/selectivePasteReplay.ts -- [--runs <dir>] [--out <dir>] [--waves 16-28]
- *     [--regions <manifest.json>] [--limit N] [--png-limit N]
+ *     [--regions <manifest.json>] [--limit N] [--png-limit N] [--calls <list.json>]
+ *     [--protect-erode products=6,people=10] [--prompt-boxes] [--gate]
  *
  * For every saved call (images/<task>/call-N with raw-carrier.jpg and runtime-auxiliary-binding.json) it decodes the raw
  * carrier, maps it back exactly as the service did (full frame or focus window), and runs the shared post-decode
@@ -12,24 +13,46 @@
  *   selective-full  target = targetRects, else the box cited in the prompt; plus SAM protect masks from --regions
  * and writes metrics (changed px outside E, protected-object dE via the collateral gate, seam gradient excess, in-box
  * change retained) to <out>/results.jsonl and <out>/summary.json, with before/after PNGs for calls whose result changed.
+ *
+ * The service path (task regions): --protect-erode makes selective-full pass the region pack as taskRegions (oracle) with
+ * that per-kind erosion, so the service builds the protect list itself; --prompt-boxes makes it pass the prompt, so the
+ * service parses the cited boxes (parsePromptTargetBoxes) instead of the replay's own regex. selective-noprotect is the
+ * same call without regions, isolating the protect effect. --gate also runs the mask variant with the collateral gate in
+ * 'report' mode on the same inputs (pixels unchanged) and records its facts and measurements. Each record then carries
+ * per-variant product dE (CIE76 over the full pack product mask, its 0-E px rim band, the erosion-9 interior), the seam
+ * excess on the eroded product boundary, the raw-change retention outside protected interiors, and the change outside
+ * the dilated target boxes. --calls replays only the listed call directories (relative to --runs).
  */
+import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync, appendFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import * as jpeg from 'jpeg-js';
 import { decodePngPixels } from '@/lib/image/pngDecoder';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import type { GeneralImageInspectionRect } from '@/lib/automation/generalImage/types';
 import { createGeminiFrameMapping, cropGeminiFocusWindow, mapGeminiFullFrame, type GeminiFocusWindow } from './geminiFrameMapping';
-import { composeGeminiCarrierResult } from './geminiImageService';
-import { selectiveTargetBoxes, type GeminiPasteMode, type SelectiveProtectMask } from './selectivePaste';
-import { buildCollateralRegions, evaluateCollateralGate, type CollateralRegions } from './collateralGate';
+import { composeGeminiCarrierResult, GEMINI_TASK_PROTECT_ERODE, type GeminiTaskProtectErode, type GeminiTaskRegions } from './geminiImageService';
+import { parsePromptTargetBoxes, selectivePasteParameters, selectiveTargetBoxes, squaredDistanceTransform, type GeminiPasteMode, type SelectiveProtectMask } from './selectivePaste';
+import { buildCollateralRegions, erode, evaluateCollateralGate, type CollateralRegions } from './collateralGate';
 
 const SCRATCH = '/private/tmp/claude-501/-Users-josenunez-Projects-Photo-Editor/a7d01ca6-0f1e-4b36-8eb4-a0f2fdaea3a9/scratchpad';
 function arg(name: string, fallback: string): string { const i = process.argv.indexOf(`--${name}`); return i >= 0 && process.argv[i + 1] ? process.argv[i + 1]! : fallback; }
 const RUNS = arg('runs', '/Users/josenunez/Projects/Photo Editor Research/20261103-lean/runs');
 const OUT = arg('out', `${SCRATCH}/paste-replay`);
-const REGIONS = arg('regions', `${SCRATCH}/paste-replay/regions/manifest.json`);
+const REGIONS = arg('regions', '/Users/josenunez/Projects/Photo Editor Research/20261103-lean/regions/manifest.json');
 const [W0, W1] = arg('waves', '16-28').split('-').map(Number) as [number, number];
+const CALLS = arg('calls', '');
+const PROTECT_ERODE: GeminiTaskProtectErode | null = process.argv.includes('--protect-erode') ? (() => {
+  const parts = Object.fromEntries(arg('protect-erode', '').split(',').map(part => part.split('=')).filter(([k, v]) => k && v !== undefined).map(([k, v]) => [k!.trim(), Number(v)]));
+  const out = { ...GEMINI_TASK_PROTECT_ERODE, ...parts };
+  if (!Number.isFinite(out.products) || !Number.isFinite(out.people) || !Number.isFinite(out.props)) throw new Error('--protect-erode takes products=N,people=N[,props=N]');
+  if (parts.products !== undefined && parts.props === undefined) out.props = out.products;
+  return Object.freeze(out);
+})() : null;
+const PROMPT_BOXES = process.argv.includes('--prompt-boxes');
+const GATE = process.argv.includes('--gate');
+const STRONG = 25;
+const INTERIOR_CHECK_ERODE = 9;
 const LIMIT = Number(arg('limit', '0'));
 const PNG_LIMIT = Number(arg('png-limit', '150'));
 const BOX = /x\s*[=≈~]?\s*(\d+)\s*[–-]\s*(\d+)\s*,?\s*(?:and\s*)?y\s*[=≈~]?\s*(\d+)\s*[–-]\s*(\d+)/;
@@ -61,22 +84,51 @@ function taskImageIndex(controller: string): Map<string, string> {
   return index;
 }
 
-const regionCache = new Map<string, { regions: CollateralRegions; protect: SelectiveProtectMask[] } | null>();
-async function taskRegions(task: string, width: number, height: number) {
-  const key = `${task}:${width}x${height}`;
+interface TaskPack { regions: CollateralRegions; protect: SelectiveProtectMask[]; service: GeminiTaskRegions }
+/** The same index over every wave's controller for the task: older waves did not log every effective mask they sent. */
+const allWaves = new Map<string, Map<string, string>>();
+function taskIndexAllWaves(task: string): Map<string, string> {
+  let index = allWaves.get(task);
+  if (index) return index;
+  index = new Map();
+  for (const wave of readdirSync(RUNS).filter(name => /^wave[\w-]+$/.test(name) && existsSync(join(RUNS, name, 'controllers', task))))
+    for (const [hash, path] of taskImageIndex(join(RUNS, wave, 'controllers', task))) if (!index.has(hash) && existsSync(path)) index.set(hash, path);
+  allWaves.set(task, index);
+  return index;
+}
+const regionCache = new Map<string, TaskPack | null>();
+async function taskRegions(task: string, width: number, height: number, sourceRgbaSha256: string | undefined) {
+  const key = `${task}:${width}x${height}:${sourceRgbaSha256}`;
   if (regionCache.has(key)) return regionCache.get(key)!;
-  let value: { regions: CollateralRegions; protect: SelectiveProtectMask[] } | null = null;
+  let value: TaskPack | null = null;
   try {
-    const entry = json(REGIONS)[task];
-    if (entry && entry.width === width && entry.height === height) {
-      const load = async (k: string) => Promise.all((entry.masks[k] ?? []).map(async (p: string) => { const m = await png(p); const out = new Uint8Array(width * height); for (let i = 0; i < out.length; i++) out[i] = m.data[i * 4]! > 127 ? 1 : 0; return out; }));
-      const people = await load('people'), products = await load('products'), props = await load('props');
-      const regions = buildCollateralRegions({ width, height, people, products, props, targets: await load('targets'), backgroundTargets: await load('bgtargets'), recolor: entry.recolor });
-      value = { regions, protect: [...people, ...products, ...props].map(mask => ({ mask })) };
+    const pack = json(REGIONS), entry = (pack.tasks ?? pack)[task];
+    // A pack entry that records its source sha must match the call's task source (as the runner's regions-pack.mjs checks).
+    if (entry && entry.width === width && entry.height === height && (!entry.sourceRgbaSha256 || entry.sourceRgbaSha256 === sourceRgbaSha256)) {
+      // Pack paths are relative to the manifest (absolute ones still resolve).
+      const load = async (k: string) => Promise.all((entry.masks[k] ?? []).map(async (p: string) => { const m = await png(resolve(dirname(REGIONS), p)); const out = new Uint8Array(width * height); for (let i = 0; i < out.length; i++) out[i] = m.data[i * 4]! > 127 ? 1 : 0; return out; }));
+      const people = await load('people'), products = await load('products'), props = await load('props'), targets = await load('targets'), backgroundTargets = await load('bgtargets');
+      const regions = buildCollateralRegions({ width, height, people, products, props, targets, backgroundTargets, recolor: entry.recolor });
+      value = { regions, protect: [...people, ...products, ...props].map(mask => ({ mask })), service: { width, height, people, products, props, targets, backgroundTargets, recolor: !!entry.recolor, oracle: true } };
     }
   } catch { value = null; }
   regionCache.set(key, value); return value;
 }
+
+/** product_de.py's Lab (sRGB, D65 white 0.9505/1/1.089), for CIE76 dE. */
+function lab(rgba: Uint8Array, i: number): [number, number, number] {
+  const c = [0, 1, 2].map(k => { const v = rgba[i * 4 + k]! / 255; return v > 0.04045 ? ((v + 0.055) / 1.055) ** 2.4 : v / 12.92; }) as [number, number, number];
+  const x = (0.4124 * c[0] + 0.3576 * c[1] + 0.1805 * c[2]) / 0.9505, y = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2], z = (0.0193 * c[0] + 0.1192 * c[1] + 0.9505 * c[2]) / 1.089;
+  const f = (t: number) => t > 0.008856 ? Math.cbrt(t) : 7.787 * t + 16 / 116;
+  return [116 * f(y) - 16, 500 * (f(x) - f(y)), 200 * (f(y) - f(z))];
+}
+function cie76(a: Uint8Array, b: Uint8Array, i: number): number { const p = lab(a, i), q = lab(b, i); return Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]); }
+function stats(values: number[]) {
+  if (!values.length) return null;
+  const v = [...values].sort((x, y) => x - y), at = (q: number) => v[Math.min(v.length - 1, Math.floor(q * v.length))]!;
+  return { n: v.length, mean: round(v.reduce((x, y) => x + y, 0) / v.length, 3), p50: round(at(0.5), 3), p90: round(at(0.9), 3), max: round(v[v.length - 1]!, 3) };
+}
+const strongAt = (a: Uint8Array, b: Uint8Array, i: number) => Math.max(Math.abs(a[i * 4]! - b[i * 4]!), Math.abs(a[i * 4 + 1]! - b[i * 4 + 1]!), Math.abs(a[i * 4 + 2]! - b[i * 4 + 2]!)) > STRONG;
 
 function luma(rgba: Uint8Array, i: number): number { return 0.299 * rgba[i * 4]! + 0.587 * rgba[i * 4 + 1]! + 0.114 * rgba[i * 4 + 2]!; }
 function grad(rgba: Uint8Array, w: number, h: number, i: number): number { const x = i % w, y = (i - x) / w; const l = luma(rgba, i); return (x + 1 < w ? Math.abs(luma(rgba, i + 1) - l) : 0) + (y + 1 < h ? Math.abs(luma(rgba, i + w) - l) : 0); }
@@ -104,13 +156,32 @@ const round = (v: number, d = 5) => Math.round(v * 10 ** d) / 10 ** d;
 
 async function replayCall(wave: string, task: string, callDir: string, index: Map<string, string>, pngBudget: { left: number }) {
   const binding = json(join(callDir, 'runtime-auxiliary-binding.json'));
-  const sourcePath = index.get(binding.inputSource?.rgbaSha256);
-  const maskPath = binding.effectiveMask ? index.get(binding.effectiveMask.rgbaSha256) : null;
-  if (!sourcePath || !existsSync(sourcePath) || binding.effectiveMask && (!maskPath || !existsSync(maskPath))) return { wave, task, call: callDir, skipped: 'source or mask not recoverable' };
-  const sourceImage = await png(sourcePath);
+  let sourcePath = index.get(binding.inputSource?.rgbaSha256) ?? taskIndexAllWaves(task).get(binding.inputSource?.rgbaSha256) ?? null;
+  const maskPath = binding.effectiveMask ? index.get(binding.effectiveMask.rgbaSha256) ?? taskIndexAllWaves(task).get(binding.effectiveMask.rgbaSha256) : null;
+  let sourceImage: Image | null = sourcePath && existsSync(sourcePath) ? await png(sourcePath) : null;
+  let mask: Uint8Array | null = maskPath && existsSync(maskPath) ? (await png(maskPath)).data : null;
+  // Older waves did not log every input: fall back to the pixels saved in the call's own request, checked by sha256.
+  if (!sourceImage || binding.effectiveMask && !mask) {
+    try {
+      const request = json(join(callDir, 'actual-image-request.json'));
+      const pixels = (asset: { width?: number; rgbaBase64?: string } | null | undefined, pin: { width: number; height: number; rgbaSha256: string } | undefined) => {
+        if (!asset?.rgbaBase64 || !pin) return null;
+        const bytes = new Uint8Array(Buffer.from(asset.rgbaBase64, 'base64'));
+        return bytes.length === pin.width * pin.height * 4 && createHash('sha256').update(bytes).digest('hex') === pin.rgbaSha256 ? bytes : null;
+      };
+      if (!sourceImage) { const data = pixels(request.source, binding.inputSource); if (data) { sourceImage = { width: binding.inputSource.width, height: binding.inputSource.height, data }; sourcePath = 'actual-image-request.json'; } }
+      if (binding.effectiveMask && !mask) mask = pixels(request.mask, binding.effectiveMask);
+    } catch { /* absent */ }
+  }
+  // A whole-task permission mask is white RGB over the source's alpha; rebuilt only when its sha256 matches the binding.
+  if (sourceImage && binding.effectiveMask && !mask && binding.effectiveMask.width === sourceImage.width && binding.effectiveMask.height === sourceImage.height) {
+    const rebuilt = new Uint8Array(sourceImage.data.length);
+    for (let i = 0; i < rebuilt.length; i += 4) { rebuilt[i] = rebuilt[i + 1] = rebuilt[i + 2] = 255; rebuilt[i + 3] = sourceImage.data[i + 3]!; }
+    if (createHash('sha256').update(rebuilt).digest('hex') === binding.effectiveMask.rgbaSha256) mask = rebuilt;
+  }
+  if (!sourceImage || binding.effectiveMask && !mask) return { wave, task, call: callDir, skipped: 'source or mask not recoverable' };
   const { width, height } = sourceImage;
   const source = sourceImage.data;
-  const mask = maskPath ? (await png(maskPath)).data : null;
   if (mask && mask.length !== source.length) return { wave, task, call: callDir, skipped: 'mask geometry' };
   const carrier = jpeg.decode(readFileSync(join(callDir, 'raw-carrier.jpg')), { useTArray: true, formatAsRGBA: true, maxResolutionInMP: 8, maxMemoryUsageInMB: 512 });
   const decoded = new Uint8Array(carrier.data);
@@ -124,16 +195,22 @@ async function replayCall(wave: string, task: string, callDir: string, index: Ma
   const promptMatch = BOX.exec(prompt);
   const promptBox = promptMatch ? (() => { const [x0, x1, y0, y1] = promptMatch.slice(1).map(Number) as [number, number, number, number]; return [{ x: Math.min(x0, x1), y: Math.min(y0, y1), width: Math.abs(x1 - x0) + 1, height: Math.abs(y1 - y0) + 1 }]; })() : null;
   const bindingRects: GeneralImageInspectionRect[] | null = Array.isArray(binding.targetRects) && binding.targetRects.length ? binding.targetRects : null;
-  const task0 = await taskRegions(task, width, height);
-  const run = (pasteMode: GeminiPasteMode, targetRects: readonly GeneralImageInspectionRect[] | null, protect: SelectiveProtectMask[] | null) => {
+  const task0 = await taskRegions(task, width, height, binding.source?.rgbaSha256);
+  type Extra = { taskRegions?: GeminiTaskRegions | null; protectErode?: GeminiTaskProtectErode; prompt?: string; gateMode?: 'off' | 'report' };
+  const run = (pasteMode: GeminiPasteMode, targetRects: readonly GeneralImageInspectionRect[] | null, protect: SelectiveProtectMask[] | null | undefined, extra: Extra = {}) => {
     const frame = mapGeminiFullFrame(decoded, mapping);
     const target = focus ? { source: cropGeminiFocusWindow(source, focus), mask: cropGeminiFocusWindow(mask!, focus), width: focus.width, height: focus.height } : { source: new Uint8Array(source), mask: mask ? new Uint8Array(mask) : null, width, height };
-    return composeGeminiCarrierResult({ frame, source, mask, width, height, target, focus, fullFrame: true, driftMode: 'measure', pasteMode, gateMode: 'off', targetRects, protect });
+    return composeGeminiCarrierResult({ frame, source, mask, width, height, target, focus, fullFrame: true, driftMode: 'measure', pasteMode, gateMode: extra.gateMode ?? 'off', targetRects, protect, taskRegions: extra.taskRegions, protectErode: extra.protectErode, prompt: extra.prompt });
   };
-  const variants = {
-    mask: run('mask', null, null),
+  // The service path: regions as taskRegions (the service builds the protect list) and/or the prompt (the service parses it).
+  const servicePath = PROTECT_ERODE !== null || PROMPT_BOXES;
+  const serviceRects = PROMPT_BOXES ? bindingRects : bindingRects ?? promptBox;
+  const serviceExtra: Extra = { ...(PROTECT_ERODE && task0 ? { taskRegions: task0.service, protectErode: PROTECT_ERODE } : {}), ...(PROMPT_BOXES ? { prompt } : {}) };
+  const variants: Record<string, ReturnType<typeof run>> = {
+    mask: GATE ? run('mask', bindingRects, null, { gateMode: 'report', taskRegions: task0?.service ?? null, ...(PROMPT_BOXES ? { prompt } : {}) }) : run('mask', null, null),
     selective: run('selective', bindingRects, null),
-    'selective-full': run('selective', bindingRects ?? promptBox, task0?.protect ?? []),
+    'selective-full': servicePath ? run('selective', serviceRects, PROTECT_ERODE ? undefined : task0?.protect ?? [], serviceExtra) : run('selective', bindingRects ?? promptBox, task0?.protect ?? []),
+    ...(servicePath ? { 'selective-noprotect': run('selective', serviceRects, null, PROMPT_BOXES ? { prompt } : {}) } : {}),
   };
   let fidelity: 'identical' | 'differs' | 'no-candidate' = 'no-candidate', fidelityPixels = 0;
   if (existsSync(join(callDir, 'candidate.png'))) {
@@ -143,7 +220,33 @@ async function replayCall(wave: string, task: string, callDir: string, index: Ma
   const reference = variants.selective.selective!.support;
   const boxes = selectiveTargetBoxes(bindingRects ?? promptBox, width, height);
   const maskInBox = absDeltaIn(variants.mask.pixels, source, width, boxes);
-  const record: Record<string, unknown> = { wave, task, call: callDir.split('/').pop(), source: sourcePath, focusWindow: !!focus, targetRects: bindingRects, promptBox, maskFraction: mask ? round(mask.filter((_, i) => i % 4 === 3 && mask[i]! > 0).length / (width * height)) : 1, fidelity, fidelityBytes: fidelityPixels };
+  const parsedPromptBoxes = parsePromptTargetBoxes(prompt, width, height);
+  const record: Record<string, unknown> = { wave, task, call: callDir.split('/').slice(-2).join('/'), source: sourcePath, inputIsTaskSource: binding.inputSource?.rgbaSha256 === binding.source?.rgbaSha256, focusWindow: !!focus, targetRects: bindingRects, promptBox, parsedPromptBoxes, maskFraction: mask ? round(mask.filter((_, i) => i % 4 === 3 && mask[i]! > 0).length / (width * height)) : 1, fidelity, fidelityBytes: fidelityPixels, regionsLoaded: !!task0, protectErode: PROTECT_ERODE };
+  // Lane metrics: product dE (full mask, rim band, erosion-9 interior), eroded-boundary seam, raw-change retention outside
+  // the protected interiors, and change outside the dilated target boxes.
+  const N = width * height, erodeBy = PROTECT_ERODE ?? GEMINI_TASK_PROTECT_ERODE;
+  const union = (masks: readonly Uint8Array[], radius: number) => { const out = new Uint8Array(N); for (const m of masks) { const e = erode(m, width, height, radius); for (let i = 0; i < N; i++) if (e[i]) out[i] = 1; } return out; };
+  const products = task0 ? union(task0.service.products, 0) : null;
+  const productInterior = task0 ? union(task0.service.products, erodeBy.products) : null;
+  const productCheck = task0 ? union(task0.service.products, INTERIOR_CHECK_ERODE) : null;
+  const interiors = new Uint8Array(N);
+  if (task0) for (const [masks, radius] of [[task0.service.recolor ? [] : task0.service.products, erodeBy.products], [task0.service.props, erodeBy.props], [task0.service.people, erodeBy.people]] as const) { const u = union(masks, radius); for (let i = 0; i < N; i++) if (u[i]) interiors[i] = 1; }
+  const raw = focus ? (() => { const placed = new Uint8Array(source), w = mapGeminiFullFrame(decoded, mapping); for (let row = 0; row < focus.height; row++) placed.set(w.subarray(row * focus.width * 4, (row + 1) * focus.width * 4), ((row + focus.y) * width + focus.x) * 4); return placed; })() : mapGeminiFullFrame(decoded, mapping);
+  const strongSet: number[] = [];
+  for (let i = 0; i < N; i++) if ((!mask || mask[i * 4 + 3]! > 0) && source[i * 4 + 3]! > 0 && !interiors[i] && strongAt(raw, source, i)) strongSet.push(i);
+  const targetBoxes = selectiveTargetBoxes(bindingRects ?? (PROMPT_BOXES ? parsedPromptBoxes : promptBox), width, height);
+  const nearBoxes = (() => { if (!targetBoxes.length) return null; const seeds = new Uint8Array(N); for (const b of targetBoxes) for (let y = b.y; y < b.y + b.height; y++) seeds.fill(1, y * width + b.x, y * width + b.x + b.width); const d = squaredDistanceTransform(seeds, width, height), limit = selectivePasteParameters(width, height).targetDilation ** 2; const out = new Uint8Array(N); for (let i = 0; i < N; i++) out[i] = d[i]! <= limit ? 1 : 0; return out; })();
+  const laneMetrics = (out: Uint8Array) => {
+    const metrics: Record<string, unknown> = { strongRaw: strongSet.length, strongRetained: strongSet.length ? round(strongSet.filter(i => strongAt(out, source, i)).length / strongSet.length, 4) : null };
+    if (nearBoxes) { let outside = 0; for (let i = 0; i < N; i++) if (!nearBoxes[i] && (out[i * 4] !== source[i * 4] || out[i * 4 + 1] !== source[i * 4 + 1] || out[i * 4 + 2] !== source[i * 4 + 2])) outside++; metrics.changedOutsideBoxesFraction = round(outside / N); }
+    if (products && productInterior && productCheck) {
+      const full: number[] = [], rim: number[] = [], interior: number[] = [];
+      for (let i = 0; i < N; i++) { if (!products[i]) continue; const d = cie76(out, source, i); full.push(d); if (productCheck[i]) interior.push(d); if (!productInterior[i]) rim.push(d); }
+      metrics.productDE = stats(full); metrics.productRimDE = stats(rim); metrics.productInterior9DE = stats(interior);
+      metrics.productSeamExcess = round(seamExcess(out, source, productInterior, width, height), 3);
+    }
+    return metrics;
+  };
   for (const [name, v] of Object.entries(variants)) {
     let outsideE = 0, changed = 0;
     for (let i = 0; i < width * height; i++) {
@@ -159,13 +262,16 @@ async function replayCall(wave: string, task: string, callDir: string, index: Ma
       inBoxChangeRetained: boxes.length && maskInBox ? round(absDeltaIn(v.pixels, source, width, boxes) / maskInBox, 4) : null,
       fallback: v.selective?.fallback ?? null, supportFraction: v.selective ? v.selective.measurements.selectiveSupportFraction : null,
       gate: gate ? { flagged: gate.flagged, ...Object.fromEntries(Object.entries(gate.metrics).map(([k, m]) => [k, round(m, 3)])), findings: gate.findings.slice(0, 4).map(f => ({ metric: f.metric, box: f.box })) } : null,
+      ...laneMetrics(v.pixels),
+      ...(name === 'mask' && GATE ? { serviceGateFacts: v.facts, serviceGate: Object.fromEntries(Object.entries(v.measurements).filter(([k]) => /^(collateral|taskRegions|promptTarget)/.test(k))) } : {}),
+      ...(name === 'selective-full' && servicePath ? { serviceMeasurements: Object.fromEntries(Object.entries(v.measurements).filter(([k]) => /^(selective|taskRegions|promptTarget)/.test(k))) } : {}),
     };
   }
   const differs = variants.mask.pixels.some((value, i) => value !== variants['selective-full'].pixels[i]);
   if (differs && pngBudget.left > 0) {
     pngBudget.left--;
     const dir = join(OUT, 'png', wave, task); mkdirSync(dir, { recursive: true });
-    const name = String(record.call);
+    const name = String(record.call).replace('/', '-');
     writeFileSync(join(dir, `${name}-before-mask.png`), encodeRgba8Png({ width, height, data: variants.mask.pixels }));
     writeFileSync(join(dir, `${name}-after-selective.png`), encodeRgba8Png({ width, height, data: variants.selective.pixels }));
     writeFileSync(join(dir, `${name}-after-selective-full.png`), encodeRgba8Png({ width, height, data: variants['selective-full'].pixels }));
@@ -181,29 +287,37 @@ async function main() {
   const pngBudget = { left: PNG_LIMIT };
   let count = 0;
   const started = Date.now();
-  for (let w = W0; w <= W1; w++) {
+  // Call directories: --calls (relative to --runs: <wave>/images/<task>/[arm/]call-N), else every call in the wave range,
+  // including the per-model arm folders (images/<task>/<arm>/call-N) of the routed waves.
+  const jobs: { wave: string; task: string; dir: string }[] = [];
+  if (CALLS) for (const rel of json(CALLS) as string[]) { const parts = rel.split('/'); jobs.push({ wave: parts[0]!, task: parts[2]!, dir: join(RUNS, rel) }); }
+  else for (let w = W0; w <= W1; w++) {
     const wave = `wave${w}-001`, waveDir = join(RUNS, wave);
     if (!existsSync(join(waveDir, 'images'))) continue;
     for (const task of readdirSync(join(waveDir, 'images')).sort()) {
-      const index = taskImageIndex(join(waveDir, 'controllers', task));
-      const calls = readdirSync(join(waveDir, 'images', task)).filter(name => /^call-\d+$/.test(name)).sort((a, b) => Number(a.slice(5)) - Number(b.slice(5)));
-      for (const call of calls) {
-        const dir = join(waveDir, 'images', task, call);
-        if (!existsSync(join(dir, 'raw-carrier.jpg')) || !existsSync(join(dir, 'runtime-auxiliary-binding.json'))) continue;
-        if (LIMIT && count >= LIMIT) break;
-        let record: unknown;
-        try { record = await replayCall(wave, task, dir, index, pngBudget); }
-        catch (error) { record = { wave, task, call, error: String(error instanceof Error ? error.message : error) }; }
-        appendFileSync(resultsPath, JSON.stringify(record) + '\n');
-        count++;
-        if (count % 20 === 0) console.log(`${count} calls, ${Math.round((Date.now() - started) / 1000)} s`);
-      }
+      const taskDir = join(waveDir, 'images', task), byNumber = (a: string, b: string) => Number(a.slice(5)) - Number(b.slice(5));
+      for (const call of readdirSync(taskDir).filter(name => /^call-\d+$/.test(name)).sort(byNumber)) jobs.push({ wave, task, dir: join(taskDir, call) });
+      for (const arm of readdirSync(taskDir).filter(name => !/^call-\d+$/.test(name) && existsSync(join(taskDir, name)) && !name.includes('.')).sort())
+        try { for (const call of readdirSync(join(taskDir, arm)).filter(name => /^call-\d+$/.test(name)).sort(byNumber)) jobs.push({ wave, task, dir: join(taskDir, arm, call) }); } catch { /* not a directory */ }
     }
+  }
+  const indexes = new Map<string, Map<string, string>>();
+  for (const { wave, task, dir } of jobs) {
+    if (!existsSync(join(dir, 'raw-carrier.jpg')) || !existsSync(join(dir, 'runtime-auxiliary-binding.json'))) continue;
+    if (LIMIT && count >= LIMIT) break;
+    const key = `${wave}/${task}`;
+    if (!indexes.has(key)) indexes.set(key, taskImageIndex(join(RUNS, wave, 'controllers', task)));
+    let record: unknown;
+    try { record = await replayCall(wave, task, dir, indexes.get(key)!, pngBudget); }
+    catch (error) { record = { wave, task, call: dir.split('/').slice(-2).join('/'), error: String(error instanceof Error ? error.message : error) }; }
+    appendFileSync(resultsPath, JSON.stringify(record) + '\n');
+    count++;
+    if (count % 20 === 0) console.log(`${count} calls, ${Math.round((Date.now() - started) / 1000)} s`);
   }
   summarize(resultsPath);
 }
 
-type VariantName = 'mask' | 'selective' | 'selective-full';
+type VariantName = 'mask' | 'selective' | 'selective-full' | 'selective-noprotect';
 interface VariantRow { changedOutsideEFraction: number; seamGradientExcess: number; inBoxChangeRetained: number | null; gate: { flagged: boolean; d_meanshift_max: number; b_tile_max: number; b_face_mean_max: number } | null }
 type Row = Partial<Record<VariantName, VariantRow>> & { targetRects?: unknown; promptBox?: unknown; fidelity?: string; skipped?: string; error?: string };
 function summarize(resultsPath: string) {
@@ -227,7 +341,7 @@ function summarize(resultsPath: string) {
     generatedAt: new Date().toISOString(), runs: RUNS, waves: `${W0}-${W1}`, calls: rows.length, replayed: ok.length,
     skipped: rows.filter(r => r.skipped).length, errors: rows.filter(r => r.error).length,
     fidelity: { identical: ok.filter(r => r.fidelity === 'identical').length, differs: ok.filter(r => r.fidelity === 'differs').length, noCandidate: ok.filter(r => r.fidelity === 'no-candidate').length },
-    groups: Object.fromEntries(Object.entries(groups).map(([group, subset]) => [group, Object.fromEntries((['mask', 'selective', 'selective-full'] as const).map(name => [name, variantSummary(name, subset)]))])),
+    groups: Object.fromEntries(Object.entries(groups).map(([group, subset]) => [group, Object.fromEntries((['mask', 'selective', 'selective-full', 'selective-noprotect'] as const).filter(name => subset.every(r => r[name])).map(name => [name, variantSummary(name, subset)]))])),
   };
   writeFileSync(join(OUT, 'summary.json'), JSON.stringify(summary, null, 1));
   console.log(JSON.stringify(summary, null, 1));
