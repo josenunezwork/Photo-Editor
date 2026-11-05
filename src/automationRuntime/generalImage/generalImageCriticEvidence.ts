@@ -1,7 +1,7 @@
 import { GENERAL_IMAGE_LIMITS, type GeneralImageAsset, type GeneralImagePixels, type GeneralImagePreview, type GeneralImageProposal, type GeneralImageModelRequest, type GeneralImageInspectionRect } from '@/lib/automation/generalImage/types';
 import { GENERAL_IMAGE_CONTINUATION_PARENT_ID } from '@/lib/automation/generalImage/continuationReviewTypes';
 import { generalImageTaskInspectionLimit, type GeneralImageOrdinaryInspectionLimit } from '@/lib/automation/generalImage/ordinaryTaskPolicy';
-import type { GeneralImageQualityEvidence } from '@/lib/automation/generalImage/qualityEvidenceTypes';
+import { GENERAL_IMAGE_QUALITY_EVIDENCE_LIMITS, type GeneralImageQualityEvidence, type GeneralImageQualityFinding, type GeneralImageQualityReviewContext } from '@/lib/automation/generalImage/qualityEvidenceTypes';
 
 /** Close-ups one critic review, or one planner turn after a critique, may request; repeated zooms otherwise starve candidate attempts. */
 export const GENERAL_IMAGE_CRITIC_REVIEW_INSPECTIONS = 2;
@@ -58,6 +58,29 @@ export function generalImageUnaddressedCollateralBoxes(boxes: readonly GeneralIm
   if (width < 1 || height < 1) return [];
   const cited = (findings ?? []).map(finding => findingPixelBox(finding.bbox, width, height));
   return boxes.filter(box => !cited.some(found => found.x < box.x + box.width + pad && found.x + found.width > box.x - pad && found.y < box.y + box.height + pad && found.y + found.height > box.y - pad));
+}
+/**
+ * Open minor findings for host collateral boxes no review finding addressed, cited on the full source and candidate views, so a
+ * withheld or unaddressed box stays an open finding on the retained review; returns the evidence unchanged when the context has no
+ * full-view pair, there is no requirement to cite, or the finding limit is already reached.
+ */
+export function generalImageWithCollateralFindings(evidence: GeneralImageQualityEvidence, context: GeneralImageQualityReviewContext, boxes: readonly GeneralImageInspectionRect[], requirementId: string | undefined): GeneralImageQualityEvidence {
+  const source = context.views.find(view => view.role === 'source' && view.kind === 'individual-full');
+  const candidate = source && context.views.find(view => view.role === 'candidate' && view.kind === 'individual-full' && JSON.stringify(view.sourceRect) === JSON.stringify(source.sourceRect));
+  const sourceView = source?.viewId, candidateView = candidate?.viewId, { sourceWidth: width, sourceHeight: height } = context;
+  const room = GENERAL_IMAGE_QUALITY_EVIDENCE_LIMITS.findings - evidence.findings.length;
+  if (!sourceView || !candidateView || requirementId === undefined || room <= 0 || width < 1 || height < 1) return evidence;
+  const added = boxes.slice(0, room).flatMap((box): GeneralImageQualityFinding[] => {
+    const x = Math.max(0, Math.min(width, box.x)), y = Math.max(0, Math.min(height, box.y));
+    const right = Math.max(x, Math.min(width, box.x + box.width)), bottom = Math.max(y, Math.min(height, box.y + box.height));
+    if (right <= x || bottom <= y) return [];
+    return [Object.freeze({
+      requirementId, viewIds: Object.freeze([sourceView, candidateView]), bbox: Object.freeze({ x: x / width, y: y / height, width: (right - x) / width, height: (bottom - y) / height }), category: 'other' as const,
+      sourceObservation: 'Host collateral check flagged changed pixels here.', candidateObservation: 'The review gave no finding at this flagged box.',
+      origin: 'uncertain' as const, disposition: 'uncertain' as const, severity: 'minor' as const, confidence: 'low' as const, suggestedIntervention: 'request-evidence' as const,
+    })];
+  });
+  return added.length === 0 ? evidence : Object.freeze({ ...evidence, findings: Object.freeze([...evidence.findings, ...added]) });
 }
 /** Prior-finding rects take the automatic slots before generic diagnostic rects, then measured change clusters, each skipped when already contained. */
 export function generalImageAutoEvidenceRects(prior: readonly GeneralImageInspectionRect[], generic: readonly GeneralImageInspectionRect[], max: number, changes: readonly GeneralImageInspectionRect[] = []): readonly GeneralImageInspectionRect[] {
