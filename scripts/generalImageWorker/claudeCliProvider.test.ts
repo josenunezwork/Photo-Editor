@@ -1,0 +1,149 @@
+import { Buffer } from 'node:buffer';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
+import { parseGeneralImageModelReceipt, parseGeneralImageModelRoutingPolicy } from '@/lib/automation/generalImage/modelRouting';
+import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest, type GeneralImageModelRoute } from '@/lib/automation/generalImage/types';
+import { createClaudeCliGeneralImageProviderBackend, createClaudeCliRoutingPolicy, type ClaudeCliGeneralImageProviderOptions, type ClaudeCliTurnDiagnostic } from './claudeCliProvider';
+import { runClaudeCliProcess, verifyClaudeExecutable, type ClaudeProcessResult, type VerifiedClaudeExecutable } from './claudeCliProcess';
+
+vi.mock('./claudeCliProcess', async importOriginal => ({ ...await importOriginal<typeof import('./claudeCliProcess')>(), verifyClaudeExecutable: vi.fn(), runClaudeCliProcess: vi.fn() }));
+
+const MODEL = 'claude-opus-5-5';
+const policy = createClaudeCliRoutingPolicy();
+const identity: VerifiedClaudeExecutable = { path: '/fixture/claude', requestedPath: '/fixture/claude', identity: 'fixture' };
+const request: GeneralImageModelRequest = {
+  version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-1', intentEpoch: 0, role: 'planner', routingPolicyId: policy.policyId, routing: { route: 'routine', reason: 'routine' }, maxModelCostMicros: 210_000, planAllowed: true,
+  goal: 'Recolor the chair', assets: [{ id: 'source', name: 'source', role: 'source', width: 1, height: 1 }], journal: [], previews: [], feedback: '', shareEvidence: false, remainingInspections: 4, observations: [], userDirections: [], previousProgram: null, remainingExperiments: 8, imageServicesAllowed: false, maxImageCostMicros: 0, requirements: [{ id: 'req-1', text: 'Recolor the chair.', status: 'open' }], step: 1,
+};
+const finish = { proposal: { kind: 'finish', outcome: 'partial', summary: 'Need more evidence.', unmet: ['chair detail'] } };
+function stream(answer: unknown = finish, model = MODEL, usage: Record<string, number> = { inputTokens: 20, outputTokens: 10, cacheReadInputTokens: 300, cacheCreationInputTokens: 40 }): Uint8Array {
+  return Buffer.from([
+    { type: 'system', subtype: 'init' },
+    { type: 'assistant', message: { role: 'assistant', model, content: [{ type: 'tool_use', name: 'StructuredOutput', id: 'fixture-id', input: answer }] }, wire_tool_inputs: { 'fixture-id': answer } },
+    { type: 'user', tool_use_result: 'Structured output provided successfully', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'fixture-id', content: 'Structured output provided successfully' }] } },
+    { type: 'result', subtype: 'success', is_error: false, num_turns: 2, stop_reason: 'tool_use', terminal_reason: 'completed', permission_denials: [], subagent_stats: { spawned: 0 }, modelUsage: { [model]: usage }, total_cost_usd: 0.0375, structured_output: answer },
+  ].map(frame => JSON.stringify(frame)).join('\n'));
+}
+const processReceipt = { pid: 7, exitCode: 0, seconds: 1, stdoutBytes: 1, stderrBytes: 0, signalFailures: 0, groupAbsent: true, workspaceRemoved: true, retainedWorkspace: null, failure: null } as const;
+const success = (stdout: Uint8Array = stream()): ClaudeProcessResult => ({ stdout, receipt: processReceipt });
+function deferred<T>() { let resolve!: (value: T) => void; const promise = new Promise<T>(done => { resolve = done; }); return { promise, resolve }; }
+const backend = (options: Partial<ClaudeCliGeneralImageProviderOptions> = {}) => createClaudeCliGeneralImageProviderBackend({ executablePath: '/fixture/claude', workerId: 'worker', ...options });
+const turn = (role: 'planner' | 'critic', route: GeneralImageModelRoute, value: GeneralImageModelRequest = request) => ({ ...value, role, routing: { route, reason: route } }) as unknown as GeneralImageModelRequest;
+const signal = () => new AbortController().signal;
+beforeEach(() => { vi.mocked(verifyClaudeExecutable).mockResolvedValue(identity); vi.mocked(runClaudeCliProcess).mockResolvedValue(success()); });
+afterEach(() => { vi.resetAllMocks(); });
+
+describe('Claude CLI routing policy', () => {
+  it('is admitted by the shared policy parser with Opus on every route and nominal ceilings', () => {
+    expect(parseGeneralImageModelRoutingPolicy(policy)).toEqual(policy);
+    expect(policy).toMatchObject({ plannerProvider: 'claude-cli', plannerAdapterRevision: 'claude-cli-stream-json-v1', maxInputTokens: 64_000, maxOutputTokens: 8192 });
+    for (const route of ['routine', 'repair', 'critic', 'expert-critic'] as const) expect(policy[route]).toEqual({ model: MODEL, maxCostMicrosPerCall: 1000 });
+    expect(parseGeneralImageModelRoutingPolicy({ ...policy, plannerAdapterRevision: 'gemini-generate-content-v1' })).toBeNull();
+  });
+  it('binds per-route model overrides into the policy identity and refuses unreviewed configuration', () => {
+    const custom = createClaudeCliRoutingPolicy({ routes: { critic: { model: 'claude-fixture-critic' } } });
+    expect(custom.critic.model).toBe('claude-fixture-critic'); expect(custom.policyId).not.toBe(policy.policyId);
+    expect(() => createClaudeCliRoutingPolicy({ routes: { routine: { model: 'gpt-5' } } })).toThrow();
+    expect(() => createClaudeCliRoutingPolicy({ routes: { routine: { effort: 'max' as never } } })).toThrow();
+    expect(() => backend({ executablePath: 'claude' })).toThrow('absolute');
+  });
+});
+
+describe('Claude CLI planner/critic backend with injected process results', () => {
+  it('reports the claude-cli provider and its policy once the pinned executable verifies', async () => {
+    const status = await backend().status(signal());
+    expect(status).toMatchObject({ runtime: 'ready', provider: 'claude-cli', model: MODEL, providerReady: true, imageService: null, modelRouting: policy });
+    vi.mocked(verifyClaudeExecutable).mockRejectedValueOnce(new Error('profile'));
+    expect((await backend().status(signal())).providerReady).toBe(false);
+  });
+  it('returns the shared-validated proposal with a $0 receipt the shared parser admits and records the CLI cost as telemetry', async () => {
+    const observer = vi.fn<(value: ClaudeCliTurnDiagnostic) => void>();
+    const result = await backend({ onDiagnostic: observer }).propose(request, signal());
+    expect(result.proposal).toEqual(finish.proposal);
+    expect(result.receipt).toEqual({ taskId: 'task-1', intentEpoch: 0, policyId: policy.policyId, route: 'routine', model: MODEL, reservedMicros: 1000, usage: { inputTokens: 360, outputTokens: 10, cachedInputTokens: 300, cacheWriteTokens: 40, estimatedCostMicros: 0 } });
+    expect(parseGeneralImageModelReceipt(result.receipt)).toEqual(result.receipt);
+    expect(observer.mock.calls[0]![0]).toMatchObject({ stage: 'validated', delivery: 'pending', route: 'routine', effort: 'low', reportedCostUsd: 0.0375, chargedMicros: 0 });
+    expect(Object.isFrozen(observer.mock.calls[0]![0])).toBe(true);
+    const call = vi.mocked(runClaudeCliProcess).mock.calls[0]![0];
+    expect(call).toMatchObject({ model: MODEL, effort: 'low', maxOutputTokens: 8192, maxBudgetUsd: 2, executable: identity, captureFailureDiagnostic: true });
+  });
+  it('defaults planner routes to low effort and critic routes to medium, and honours per-route overrides', async () => {
+    const provider = backend();
+    await provider.propose(turn('planner', 'routine'), signal()).catch(() => null);
+    await provider.propose(turn('planner', 'repair'), signal()).catch(() => null);
+    await provider.propose(turn('critic', 'critic'), signal()).catch(() => null);
+    await provider.propose(turn('critic', 'expert-critic'), signal()).catch(() => null);
+    expect(vi.mocked(runClaudeCliProcess).mock.calls.map(([input]) => [input.model, input.effort])).toEqual([[MODEL, 'low'], [MODEL, 'low'], [MODEL, 'medium'], [MODEL, 'medium']]);
+    vi.mocked(runClaudeCliProcess).mockClear();
+    const routes = { 'expert-critic': { model: 'claude-fixture-expert', effort: 'high' } } as const;
+    const custom = createClaudeCliRoutingPolicy({ routes });
+    vi.mocked(runClaudeCliProcess).mockResolvedValueOnce(success(stream(finish, 'claude-fixture-expert')));
+    const result = await backend({ routes }).propose(turn('critic', 'expert-critic', { ...request, routingPolicyId: custom.policyId }), signal()).catch((error: unknown) => error);
+    expect(vi.mocked(runClaudeCliProcess).mock.calls[0]![0]).toMatchObject({ model: 'claude-fixture-expert', effort: 'high' });
+    // A planner-shaped answer on a critic route is the shared validator's repairable wrong-role, still carrying the turn receipt.
+    expect(result).toBeInstanceOf(GeneralImageModelTurnError); expect((result as GeneralImageModelTurnError).reason).toBe('wrong-role');
+    expect((result as GeneralImageModelTurnError).receipt).toMatchObject({ route: 'expert-critic', model: 'claude-fixture-expert', usage: { estimatedCostMicros: 0 } });
+  });
+  it.each([
+    ['another policy', { ...request, routingPolicyId: 'f'.repeat(64) }],
+    ['a planner on a critic route', turn('planner', 'critic')],
+    ['a critic on a planner route', turn('critic', 'routine')],
+    ['a budget below the route ceiling', { ...request, maxModelCostMicros: 999 }],
+  ])('refuses %s before any process starts', async (_name, value) => {
+    await expect(backend().propose(value as GeneralImageModelRequest, signal())).rejects.toMatchObject({ reason: 'provider-refused' });
+    expect(runClaudeCliProcess).not.toHaveBeenCalled();
+  });
+  it('digests the executable once and leaves the per-dispatch identity recheck to the process owner', async () => {
+    const provider = backend();
+    await provider.status(signal()); await provider.propose(request, signal()); await provider.propose(request, signal());
+    expect(verifyClaudeExecutable).toHaveBeenCalledTimes(1); expect(runClaudeCliProcess).toHaveBeenCalledTimes(2);
+  });
+  it('returns a repairable shared-validator refusal with the turn receipt', async () => {
+    vi.mocked(runClaudeCliProcess).mockResolvedValueOnce(success(stream({ proposal: { ...finish.proposal, summary: '' } })));
+    const error = await backend().propose(request, signal()).catch((value: unknown) => value) as GeneralImageModelTurnError;
+    expect(error.reason).toBe('invalid-proposal'); expect(error.receipt?.usage?.inputTokens).toBe(360); expect(parseGeneralImageModelReceipt(error.receipt)).not.toBeNull();
+  });
+  it('refuses a turn whose reported usage exceeds the policy token limits', async () => {
+    vi.mocked(runClaudeCliProcess).mockResolvedValueOnce(success(stream(finish, MODEL, { inputTokens: 64_001, outputTokens: 1 })));
+    await expect(backend().propose(request, signal())).rejects.toMatchObject({ reason: 'provider-refused', receipt: { usage: null } });
+  });
+  it('maps a nonzero exit to a provider refusal and keeps the CLI cost in telemetry', async () => {
+    const observer = vi.fn();
+    vi.mocked(runClaudeCliProcess).mockResolvedValueOnce({ stdout: new Uint8Array(), receipt: { ...processReceipt, exitCode: 1 }, failureDiagnostic: { version: 1, category: 'single-terminal', terminalSubtype: 'error_max_budget_usd', isError: true, modelTurns: 1, terminalModel: 'requested', usageModel: 'requested-only', aggregateUsage: null, reportedCostUsd: 2.1, inputTokens: 1, outputTokens: 1, cacheReadInputTokens: null, cacheCreationInputTokens: null } });
+    await expect(backend({ onDiagnostic: observer }).propose(request, signal())).rejects.toMatchObject({ reason: 'provider-refused', receipt: { usage: null } });
+    expect(observer.mock.calls[0]![0]).toMatchObject({ stage: 'process', delivery: 'refused', reportedCostUsd: 2.1, chargedMicros: 0, failure: { terminalSubtype: 'error_max_budget_usd' } });
+  });
+  it('latches uncertain cleanup and refuses later proposals or readiness', async () => {
+    vi.mocked(runClaudeCliProcess).mockResolvedValueOnce({ ...success(), receipt: { ...processReceipt, failure: 'cleanup-uncertain', workspaceRemoved: false, retainedWorkspace: '/fixture/owned' } });
+    const provider = backend();
+    await expect(provider.propose(request, signal())).rejects.toThrow();
+    await expect(provider.propose(request, signal())).rejects.toMatchObject({ reason: 'model-provider-unavailable' });
+    expect((await provider.status(signal())).providerReady).toBe(false);
+    expect(runClaudeCliProcess).toHaveBeenCalledTimes(1);
+  });
+  it('honours Stop from the observer before the caller receives a proposal', async () => {
+    const controller = new AbortController();
+    await expect(backend({ onDiagnostic: () => controller.abort() }).propose(request, controller.signal)).rejects.toMatchObject({ name: 'AbortError' });
+  });
+  it('isolates observer rejection', async () => {
+    await expect(backend({ onDiagnostic: () => Promise.reject(new Error('fixture-observer')) }).propose(request, signal())).resolves.toMatchObject({ proposal: { kind: 'finish' } });
+  });
+  it('refuses calls beyond the policy concurrency without starting another process', async () => {
+    const operation = deferred<ClaudeProcessResult>(); vi.mocked(runClaudeCliProcess).mockReturnValueOnce(operation.promise);
+    const provider = backend({ maxConcurrentModelCalls: 1 }), single = createClaudeCliRoutingPolicy({ maxConcurrentModelCalls: 1 });
+    const first = provider.propose({ ...request, routingPolicyId: single.policyId }, signal());
+    await vi.waitFor(() => expect(runClaudeCliProcess).toHaveBeenCalledTimes(1));
+    await expect(provider.propose({ ...request, routingPolicyId: single.policyId }, signal())).rejects.toMatchObject({ reason: 'provider-refused' });
+    operation.resolve(success()); await first; expect(runClaudeCliProcess).toHaveBeenCalledTimes(1);
+  });
+  it('caps the process deadline by the caller deadline and refuses an expired one', async () => {
+    const before = performance.now();
+    await backend().propose(request, signal(), Date.now() + 30_000);
+    const deadline = vi.mocked(runClaudeCliProcess).mock.calls[0]![0].deadline;
+    expect(deadline - before).toBeLessThanOrEqual(30_100); expect(deadline - before).toBeGreaterThan(29_000);
+    await expect(backend().propose(request, signal(), Date.now() - 1)).rejects.toMatchObject({ name: 'AbortError' });
+  });
+  it('refuses image edits like the Gemini text backend', async () => {
+    await expect(backend().imageEdit({} as never, signal())).rejects.toThrow('unavailable');
+  });
+});

@@ -1,0 +1,165 @@
+/** Owns one closed Claude CLI invocation and collects its process group before returning bytes. */
+import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { chmod, mkdtemp, open, realpath, rm, stat } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { isAbsolute, join } from 'node:path';
+import { isRecord } from '@/lib/guards';
+import { diagnoseClaudeFailureStream, type ClaudeCliFailureDiagnostic } from './claudeCliProtocol';
+
+export interface ClaudeCliExecutableProfile { readonly version: string; readonly bytes: number; readonly sha256: string }
+/** The installed CLI pin (2.1.314); a different binary is refused until its profile is reviewed. */
+export const CLAUDE_CLI_PROFILE: ClaudeCliExecutableProfile = Object.freeze({ version: '2.1.314', bytes: 278_848_096, sha256: '21d6e7b9a6f07b4cfcb7df13760b3b72aa25e084e13a5354413382987ba832ed' });
+export const CLAUDE_CLI_EFFORTS = Object.freeze(['low', 'medium', 'high'] as const);
+export type ClaudeCliEffort = typeof CLAUDE_CLI_EFFORTS[number];
+const MAX_STDOUT = 1_048_576;
+const MAX_STDERR = 65_536;
+/** argv carries the system prompt and schema; macOS ARG_MAX is 1 MiB including the environment. */
+const MAX_ARGUMENT_BYTES = 262_144;
+const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
+function active(signal: AbortSignal, deadline: number): void { if (signal.aborted || performance.now() >= deadline) throw new Error('The planner operation was cancelled.'); }
+function identity(value: Awaited<ReturnType<typeof stat>>): string { if (value === undefined) throw new Error('The planner executable identity is unavailable.'); return [value.dev, value.ino, value.size, value.mtimeMs, value.ctimeMs, value.mode].join(':'); }
+export interface VerifiedClaudeExecutable { readonly path: string; readonly requestedPath: string; readonly identity: string }
+
+/** Pathname revalidation detects ordinary replacement; it cannot defeat a malicious same-account race. */
+export async function verifyClaudeExecutable(path: string, signal: AbortSignal, deadline: number, profile: ClaudeCliExecutableProfile = CLAUDE_CLI_PROFILE): Promise<VerifiedClaudeExecutable> {
+  if (!isAbsolute(path)) throw new Error('The planner executable path must be absolute.');
+  active(signal, deadline);
+  const target = await realpath(path);
+  const file = await open(target, 'r');
+  try {
+    const before = await file.stat();
+    if (!before.isFile() || before.size !== profile.bytes || (before.mode & 0o111) === 0) throw new Error('The planner executable is not an approved profile.');
+    const digest = createHash('sha256'), buffer = Buffer.allocUnsafe(65536);
+    let bytes = 0;
+    for (;;) {
+      active(signal, deadline);
+      const next = await file.read(buffer, 0, buffer.length, null);
+      active(signal, deadline);
+      if (!next.bytesRead) break;
+      bytes += next.bytesRead;
+      if (bytes > profile.bytes) throw new Error('The planner executable changed.');
+      digest.update(buffer.subarray(0, next.bytesRead));
+    }
+    const after = await file.stat();
+    if (bytes !== profile.bytes || digest.digest('hex') !== profile.sha256 || identity(before) !== identity(after)) throw new Error('The planner executable differs from its approved profile.');
+    return Object.freeze({ path: target, requestedPath: path, identity: identity(after) });
+  } finally { await file.close(); }
+}
+export async function recheckClaudeExecutable(value: VerifiedClaudeExecutable, signal: AbortSignal, deadline: number): Promise<void> {
+  active(signal, deadline);
+  if (await realpath(value.requestedPath) !== value.path || identity(await stat(value.path)) !== value.identity) throw new Error('The planner executable changed before dispatch.');
+  active(signal, deadline);
+}
+function groupAbsent(pid: number): boolean { try { process.kill(-pid, 0); return false; } catch (error) { return isRecord(error) && error.code === 'ESRCH'; } }
+function killGroup(pid: number, signal: NodeJS.Signals): void { try { process.kill(-pid, signal); } catch (error) { if (!isRecord(error) || error.code !== 'ESRCH') throw new Error('The planner process group could not be collected.'); } }
+/** Allow-listed environment: no provider keys, no NODE_OPTIONS, no inherited CLI configuration overrides. */
+function environment(maxOutputTokens: number): NodeJS.ProcessEnv {
+  const value: NodeJS.ProcessEnv = {};
+  for (const key of ['HOME', 'PATH', 'USER', 'LOGNAME', 'SHELL', 'LANG', 'LC_ALL', 'TMPDIR', 'SSL_CERT_FILE', 'NODE_EXTRA_CA_CERTS']) if (process.env[key] !== undefined) value[key] = process.env[key];
+  return { ...value, CLAUDE_CODE_MAX_RETRIES: '0', MAX_STRUCTURED_OUTPUT_RETRIES: '1', CLAUDE_CODE_MAX_OUTPUT_TOKENS: String(maxOutputTokens), CLAUDE_CODE_DISABLE_FAST_MODE: '1', DISABLE_AUTOUPDATER: '1' };
+}
+export interface ClaudeProcessReceipt {
+  readonly pid: number | null;
+  readonly exitCode: number | null;
+  readonly seconds: number;
+  readonly stdoutBytes: number;
+  readonly stderrBytes: number;
+  readonly signalFailures: number;
+  readonly groupAbsent: boolean;
+  readonly workspaceRemoved: boolean;
+  readonly retainedWorkspace: string | null;
+  readonly failure: 'spawn-error' | 'stdin-error' | 'output-limit' | 'aborted' | 'deadline' | 'cleanup-uncertain' | null;
+}
+export interface ClaudeProcessResult { readonly stdout: Uint8Array; readonly receipt: ClaudeProcessReceipt; readonly failureDiagnostic?: ClaudeCliFailureDiagnostic }
+export interface ClaudeProcessInput {
+  readonly executable: VerifiedClaudeExecutable;
+  readonly model: string;
+  readonly effort: ClaudeCliEffort;
+  readonly maxOutputTokens: number;
+  readonly maxBudgetUsd: number;
+  readonly system: string;
+  readonly schemaText: string;
+  readonly input: string;
+  /** performance.now() clock; work stops 4 s early so TERM/KILL collection and workspace removal fit inside it. */
+  readonly deadline: number;
+  readonly captureFailureDiagnostic?: boolean;
+  readonly onStart?: (pid: number) => unknown;
+  readonly beforeDispatch?: () => void;
+}
+
+/** The fixed argument vector: no tools, no MCP servers, no slash commands, no session file, one serialized answer. */
+export function claudeCliArguments(input: Pick<ClaudeProcessInput, 'model' | 'effort' | 'maxBudgetUsd' | 'system' | 'schemaText'>): string[] {
+  if (!/^claude-[a-z0-9-]{1,80}$/.test(input.model) || !CLAUDE_CLI_EFFORTS.includes(input.effort) || !Number.isFinite(input.maxBudgetUsd) || input.maxBudgetUsd <= 0 || input.maxBudgetUsd > 10) throw new Error('Invalid planner process configuration.');
+  if (Buffer.byteLength(input.system) + Buffer.byteLength(input.schemaText) > MAX_ARGUMENT_BYTES) throw new Error('The planner arguments exceed their bound.');
+  return ['--safe-mode', '--print', '--system-prompt', input.system, '--tools', '', '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}', '--disable-slash-commands', '--no-session-persistence', '--no-chrome', '--prompt-suggestions', 'false', '--permission-mode', 'dontAsk', '--model', input.model, '--max-turns', '1', '--max-budget-usd', String(input.maxBudgetUsd), '--effort', input.effort, '--json-schema', input.schemaText, '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose'];
+}
+
+/** Internal transport accepts only the fixed serialization flags; executable admission is caller-owned. */
+export async function runClaudeCliProcess(input: ClaudeProcessInput, signal: AbortSignal): Promise<ClaudeProcessResult> {
+  active(signal, input.deadline);
+  const args = claudeCliArguments(input);
+  if (!Number.isSafeInteger(input.maxOutputTokens) || input.maxOutputTokens < 1 || input.maxOutputTokens > 32_000) throw new Error('Invalid planner process configuration.');
+  const start = performance.now();
+  const workspace = await mkdtemp(join(await realpath(tmpdir()), 'gia-claude-'));
+  let child: ReturnType<typeof spawn> | null = null;
+  let pid: number | null = null, exitCode: number | null = null;
+  let closed = false, absent = true, removed = false, stdoutBytes = 0, stderrBytes = 0, signalFailures = 0;
+  let failure: ClaudeProcessReceipt['failure'] = null;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const chunks: Buffer[] = [];
+  const stop = (reason: NonNullable<ClaudeProcessReceipt['failure']>) => {
+    failure ??= reason;
+    if (pid !== null) try { killGroup(pid, 'SIGTERM'); } catch { signalFailures += 1; }
+  };
+  const abort = () => stop('aborted');
+  const workEnd = input.deadline - 4000;
+  try {
+    await chmod(workspace, 0o700);
+    await recheckClaudeExecutable(input.executable, signal, workEnd);
+    input.beforeDispatch?.();
+    active(signal, workEnd);
+    child = spawn(input.executable.path, args, { cwd: workspace, env: environment(input.maxOutputTokens), detached: true, stdio: 'pipe' });
+    pid = child.pid ?? null; absent = false;
+    if (pid !== null) try { void Promise.resolve(input.onStart?.(pid)).catch(() => undefined); } catch { /* Observers do not control the child. */ }
+    child.once('close', code => { exitCode = code; closed = true; });
+    child.once('error', () => stop('spawn-error'));
+    child.stdin!.on('error', () => stop('stdin-error'));
+    child.stdout!.on('data', (chunk: Buffer) => { stdoutBytes += chunk.length; if (stdoutBytes > MAX_STDOUT) stop('output-limit'); else chunks.push(Buffer.from(chunk)); });
+    child.stderr!.on('data', (chunk: Buffer) => { stderrBytes += chunk.length; if (stderrBytes > MAX_STDERR) stop('output-limit'); });
+    signal.addEventListener('abort', abort, { once: true });
+    timer = setTimeout(() => stop('deadline'), Math.max(0, workEnd - performance.now()));
+    if (signal.aborted) abort(); else child.stdin!.end(input.input);
+    while (!closed && failure === null && performance.now() < workEnd) await sleep(10);
+    if (!closed && failure === null) stop('deadline');
+  } catch { failure ??= signal.aborted ? 'aborted' : performance.now() >= workEnd ? 'deadline' : 'spawn-error'; }
+  finally {
+    if (timer) clearTimeout(timer);
+    signal.removeEventListener('abort', abort);
+    if (child) {
+      if (pid !== null && !groupAbsent(pid)) {
+        try { killGroup(pid, 'SIGTERM'); } catch { signalFailures += 1; }
+        const termEnd = Math.min(performance.now() + 3000, input.deadline - 500);
+        while ((!closed || !groupAbsent(pid)) && performance.now() < termEnd) await sleep(10);
+        if (!groupAbsent(pid)) try { killGroup(pid, 'SIGKILL'); } catch { signalFailures += 1; }
+      }
+      const collectEnd = Math.min(performance.now() + 500, input.deadline);
+      while ((!closed || pid !== null && !groupAbsent(pid)) && performance.now() < collectEnd) await sleep(10);
+      absent = closed && (pid === null || groupAbsent(pid));
+    }
+    if (absent) {
+      const remaining = Math.max(0, input.deadline - performance.now());
+      let cleanupTimer: ReturnType<typeof setTimeout> | undefined;
+      try { removed = await Promise.race([rm(workspace, { recursive: true, force: false }).then(() => true, () => false), new Promise<boolean>(resolve => { cleanupTimer = setTimeout(() => resolve(false), remaining); })]); }
+      finally { if (cleanupTimer !== undefined) clearTimeout(cleanupTimer); }
+    }
+    if (!absent || !removed) failure = 'cleanup-uncertain';
+    else if (signal.aborted) failure = 'aborted';
+    else if (performance.now() >= input.deadline) failure ??= 'deadline';
+  }
+  const receipt: ClaudeProcessReceipt = Object.freeze({ pid, exitCode, seconds: (performance.now() - start) / 1000, stdoutBytes, stderrBytes, signalFailures, groupAbsent: absent, workspaceRemoved: removed, retainedWorkspace: removed ? null : workspace, failure });
+  const failureDiagnostic = input.captureFailureDiagnostic === true && failure === null && exitCode !== null && exitCode !== 0
+    ? diagnoseClaudeFailureStream(Buffer.concat(chunks), input.model) : undefined;
+  return Object.freeze({ stdout: failure === null && exitCode === 0 ? Buffer.concat(chunks) : new Uint8Array(), receipt,
+    ...(failureDiagnostic === undefined ? {} : { failureDiagnostic }) });
+}

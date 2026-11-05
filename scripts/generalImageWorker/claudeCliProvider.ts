@@ -1,0 +1,171 @@
+/**
+ * Pinned Claude CLI planner/critic backend: the same status/propose surface as the Gemini backend, served by the local
+ * subscription CLI. Turns cost the OpenAI/Gemini ledgers nothing; receipts carry exact tokens and a $0 estimate.
+ */
+import { isAbsolute } from 'node:path';
+import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
+import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelReceipt, type GeneralImageModelRoute, type GeneralImageModelRoutingPolicy, type GeneralImageModelUsage } from '@/lib/automation/generalImage/types';
+import type { GeneralImageProviderBackend } from './provider';
+import { ImageServiceFailure } from './imageServiceFailure';
+import { createPlannerRoutingPolicy } from './policyIdentity';
+import { admitClaudeStream, CLAUDE_CLI_DEFAULT_MODEL, claudeCliModelUsage, projectClaudeRequest, type ClaudeCliFailureDiagnostic, type ClaudeCliStreamDiagnostic } from './claudeCliProtocol';
+import {
+  CLAUDE_CLI_EFFORTS, CLAUDE_CLI_PROFILE, runClaudeCliProcess, verifyClaudeExecutable,
+  type ClaudeCliEffort, type ClaudeCliExecutableProfile, type ClaudeProcessReceipt, type VerifiedClaudeExecutable,
+} from './claudeCliProcess';
+
+export const CLAUDE_CLI_PLANNER_PROVIDER = 'claude-cli' as const;
+export const CLAUDE_CLI_PLANNER_ADAPTER_REVISION = 'claude-cli-stream-json-v1' as const;
+export const CLAUDE_CLI_PLANNER_MAX_INPUT = 64_000;
+export const CLAUDE_CLI_PLANNER_MAX_OUTPUT = 8192;
+/** Subscription turns reserve a nominal ceiling only so shared receipt admission (reservedMicros > 0) holds; nothing is charged. */
+export const CLAUDE_CLI_NOMINAL_CEILING_MICROS = 1000;
+const ROUTES: readonly GeneralImageModelRoute[] = ['routine', 'repair', 'critic', 'expert-critic'];
+/** Planner routes think little; critic routes get medium effort. Every route defaults to Opus 5.5. */
+export const CLAUDE_CLI_ROUTE_DEFAULTS: Readonly<Record<GeneralImageModelRoute, Readonly<{ model: string; effort: ClaudeCliEffort }>>> = Object.freeze({
+  routine: Object.freeze({ model: CLAUDE_CLI_DEFAULT_MODEL, effort: 'low' }),
+  repair: Object.freeze({ model: CLAUDE_CLI_DEFAULT_MODEL, effort: 'low' }),
+  critic: Object.freeze({ model: CLAUDE_CLI_DEFAULT_MODEL, effort: 'medium' }),
+  'expert-critic': Object.freeze({ model: CLAUDE_CLI_DEFAULT_MODEL, effort: 'medium' }),
+});
+export type ClaudeCliRouteConfiguration = Readonly<Partial<Record<GeneralImageModelRoute, Readonly<{ model?: string; effort?: ClaudeCliEffort }>>>>;
+
+export interface ClaudeCliTurnDiagnostic {
+  readonly version: 1;
+  readonly taskId: string;
+  readonly route: GeneralImageModelRoute;
+  readonly model: string;
+  readonly effort: ClaudeCliEffort;
+  readonly stage: 'configuration' | 'process' | 'admission' | 'validated';
+  readonly process: ClaudeProcessReceipt | null;
+  readonly stream: ClaudeCliStreamDiagnostic | null;
+  readonly failure: ClaudeCliFailureDiagnostic | null;
+  readonly usage: GeneralImageModelUsage | null;
+  /** The CLI's own total_cost_usd: API-equivalent telemetry, never a ledger charge. */
+  readonly reportedCostUsd: number | null;
+  readonly chargedMicros: 0;
+  readonly delivery: 'refused' | 'pending';
+}
+export interface ClaudeCliGeneralImageProviderOptions {
+  /** Absolute path to the CLI; its realpath must match executableProfile (default: the 2.1.314 pin). */
+  readonly executablePath: string;
+  readonly workerId: string;
+  readonly routes?: ClaudeCliRouteConfiguration;
+  readonly maxRepairCallsPerTask?: number;
+  readonly maxConcurrentModelCalls?: number;
+  /** Per-route nominal reservation in micros (default 1000); receipts settle at 0. */
+  readonly nominalCeilingMicros?: number;
+  /** Upper bound on one CLI turn, further capped by the caller's deadlineAt (default 240 s). */
+  readonly turnTimeoutMs?: number;
+  /** The CLI's own --max-budget-usd guard per turn (default 2). */
+  readonly maxBudgetUsdPerTurn?: number;
+  readonly executableProfile?: ClaudeCliExecutableProfile;
+  readonly onDiagnostic?: (value: ClaudeCliTurnDiagnostic) => unknown;
+  readonly onProcessStart?: (pid: number) => unknown;
+  readonly beforeDispatch?: () => void;
+}
+
+function bounded(value: number | undefined, fallback: number, min: number, max: number): number {
+  if (value === undefined) return fallback;
+  if (!Number.isSafeInteger(value) || value < min || value > max) throw new Error('Invalid Claude CLI routing configuration.');
+  return value;
+}
+export function resolveClaudeCliRoutes(routes: ClaudeCliRouteConfiguration = {}): Readonly<Record<GeneralImageModelRoute, Readonly<{ model: string; effort: ClaudeCliEffort }>>> {
+  return Object.freeze(Object.fromEntries(ROUTES.map(route => {
+    const model = routes[route]?.model?.trim() || CLAUDE_CLI_ROUTE_DEFAULTS[route].model, effort = routes[route]?.effort ?? CLAUDE_CLI_ROUTE_DEFAULTS[route].effort;
+    if (!/^claude-[a-z0-9-]{1,80}$/.test(model) || !CLAUDE_CLI_EFFORTS.includes(effort)) throw new Error('Invalid Claude CLI routing configuration.');
+    return [route, Object.freeze({ model, effort })];
+  }))) as Readonly<Record<GeneralImageModelRoute, Readonly<{ model: string; effort: ClaudeCliEffort }>>>;
+}
+/** Effort is a transport setting, not part of the shared policy identity; diagnostics record it per turn. */
+export function createClaudeCliRoutingPolicy(options: Pick<ClaudeCliGeneralImageProviderOptions, 'routes' | 'maxRepairCallsPerTask' | 'maxConcurrentModelCalls' | 'nominalCeilingMicros'> = {}): GeneralImageModelRoutingPolicy {
+  const routes = resolveClaudeCliRoutes(options.routes), ceiling = bounded(options.nominalCeilingMicros, CLAUDE_CLI_NOMINAL_CEILING_MICROS, 1, 100_000_000);
+  const route = (name: GeneralImageModelRoute) => ({ model: routes[name].model, maxCostMicrosPerCall: ceiling });
+  return createPlannerRoutingPolicy({
+    plannerProvider: CLAUDE_CLI_PLANNER_PROVIDER, plannerAdapterRevision: CLAUDE_CLI_PLANNER_ADAPTER_REVISION,
+    routine: route('routine'), repair: route('repair'), critic: route('critic'), 'expert-critic': route('expert-critic'),
+    maxInputTokens: CLAUDE_CLI_PLANNER_MAX_INPUT, maxOutputTokens: CLAUDE_CLI_PLANNER_MAX_OUTPUT,
+    maxRepairCallsPerTask: bounded(options.maxRepairCallsPerTask, 24, 1, 24), maxConcurrentModelCalls: bounded(options.maxConcurrentModelCalls, 4, 1, 8),
+  });
+}
+
+const aborted = () => new DOMException('The operation was aborted.', 'AbortError');
+
+/** One verified executable serves every planner/critic route; image services remain separately composed. */
+export function createClaudeCliGeneralImageProviderBackend(options: ClaudeCliGeneralImageProviderOptions): GeneralImageProviderBackend {
+  if (!isAbsolute(options.executablePath)) throw new Error('The planner executable path must be absolute.');
+  const path = options.executablePath, profile = options.executableProfile ?? CLAUDE_CLI_PROFILE;
+  const routes = resolveClaudeCliRoutes(options.routes), policy = createClaudeCliRoutingPolicy(options);
+  const turnTimeoutMs = bounded(options.turnTimeoutMs, 240_000, 10_000, 900_000);
+  const maxBudgetUsd = options.maxBudgetUsdPerTurn ?? 2;
+  if (!Number.isFinite(maxBudgetUsd) || maxBudgetUsd <= 0 || maxBudgetUsd > 10) throw new Error('Invalid Claude CLI routing configuration.');
+  const { onDiagnostic: observer, onProcessStart: onStart, beforeDispatch } = options;
+  let inFlight = 0, halted = false;
+  let verified: VerifiedClaudeExecutable | null = null;
+  // The full digest runs once; every dispatch still rechecks pathname and inode identity immediately before spawn.
+  const executable = async (signal: AbortSignal, deadline: number) => verified ??= await verifyClaudeExecutable(path, signal, deadline, profile);
+  return {
+    async status(signal) {
+      if (signal.aborted) throw aborted();
+      let providerReady = false;
+      if (!halted) try { await executable(signal, performance.now() + 15_000); providerReady = !halted; } catch { verified = null; /* Readiness does not probe subscription or authentication. */ }
+      if (signal.aborted) throw aborted();
+      return { version: GENERAL_IMAGE_PROTOCOL, workerId: options.workerId, runtime: 'ready', provider: CLAUDE_CLI_PLANNER_PROVIDER, model: policy.routine.model, modelRouting: policy, providerReady, imageService: null };
+    },
+    async propose(request, signal, deadlineAt) {
+      if (signal.aborted || (deadlineAt !== undefined && Date.now() >= deadlineAt)) throw aborted();
+      if (halted) throw new GeneralImageModelTurnError('model-provider-unavailable');
+      const route = request.routing.route;
+      if (request.routingPolicyId !== policy.policyId || (request.role === 'critic' ? !['critic', 'expert-critic'].includes(route) : request.role !== 'planner' || !['routine', 'repair'].includes(route))) throw new GeneralImageModelTurnError('provider-refused');
+      const selected = policy[route], { model, effort } = routes[route];
+      const reservedMicros = selected.maxCostMicrosPerCall;
+      if (!Number.isSafeInteger(request.maxModelCostMicros) || request.maxModelCostMicros < reservedMicros) throw new GeneralImageModelTurnError('provider-refused');
+      if (inFlight >= policy.maxConcurrentModelCalls) throw new GeneralImageModelTurnError('provider-refused');
+      const deadline = performance.now() + Math.min(turnTimeoutMs, deadlineAt === undefined ? turnTimeoutMs : deadlineAt - Date.now());
+      const hold: GeneralImageModelReceipt = { taskId: request.taskId, intentEpoch: request.intentEpoch, policyId: policy.policyId, route, model, reservedMicros, usage: null };
+      let process: ClaudeProcessReceipt | null = null, stream: ClaudeCliStreamDiagnostic | null = null, failure: ClaudeCliFailureDiagnostic | null = null;
+      let usage: GeneralImageModelUsage | null = null, reportedCostUsd: number | null = null;
+      let stage: ClaudeCliTurnDiagnostic['stage'] = 'configuration', delivered = false;
+      inFlight += 1;
+      let turnResult: { proposal: NonNullable<ReturnType<typeof admitClaudeStream>['proposal']>; receipt: GeneralImageModelReceipt };
+      try {
+        const projected = projectClaudeRequest(structuredClone(request));
+        let admitted: VerifiedClaudeExecutable;
+        try { admitted = await executable(signal, deadline - 5000); }
+        catch { verified = null; if (signal.aborted) throw aborted(); throw new GeneralImageModelTurnError('model-provider-unavailable'); }
+        stage = 'process';
+        const result = await runClaudeCliProcess({ executable: admitted, model, effort, maxOutputTokens: policy.maxOutputTokens, maxBudgetUsd, system: projected.system, schemaText: projected.schemaText, input: projected.input, deadline, captureFailureDiagnostic: true, onStart, beforeDispatch }, signal);
+        process = result.receipt; failure = result.failureDiagnostic ?? null;
+        if (!process.groupAbsent || !process.workspaceRemoved) halted = true;
+        if (process.failure === 'spawn-error' && process.pid === null) verified = null;
+        if (signal.aborted) throw aborted();
+        if (process.failure !== null || process.exitCode !== 0) {
+          reportedCostUsd = failure?.reportedCostUsd ?? null;
+          throw new GeneralImageModelTurnError('provider-refused', process.pid === null ? null : hold, `claude-cli:process:${process.failure ?? 'exit'}`);
+        }
+        stage = 'admission';
+        const admission = admitClaudeStream(result.stdout, request, model);
+        stream = admission.diagnostic; reportedCostUsd = admission.diagnostic.reportedCostUsd;
+        usage = admission.terminal === null ? null : claudeCliModelUsage(admission.terminal, model, policy.maxInputTokens, policy.maxOutputTokens);
+        const receipt: GeneralImageModelReceipt = { ...hold, usage };
+        if (admission.error || admission.proposal === null) {
+          const error = admission.error ?? new GeneralImageModelTurnError('invalid-proposal');
+          throw new GeneralImageModelTurnError(error.reason, receipt, error.detail);
+        }
+        if (usage === null) throw new GeneralImageModelTurnError('provider-refused', receipt, 'claude-cli:usage');
+        if (signal.aborted) throw aborted();
+        if (performance.now() >= deadline) throw new GeneralImageModelTurnError('provider-refused', receipt, 'claude-cli:deadline');
+        delivered = true; stage = 'validated';
+        turnResult = { proposal: admission.proposal, receipt };
+      } finally {
+        inFlight -= 1;
+        const diagnostic: ClaudeCliTurnDiagnostic = Object.freeze({ version: 1, taskId: request.taskId, route, model, effort, stage, process, stream, failure, usage, reportedCostUsd, chargedMicros: 0, delivery: delivered ? 'pending' : 'refused' });
+        try { void Promise.resolve(observer?.(diagnostic)).catch(() => undefined); } catch { /* Observation cannot grant a call or alter a proposal. */ }
+      }
+      // A Stop observed while the diagnostic was published still wins over delivery.
+      if (signal.aborted) throw aborted();
+      return turnResult;
+    },
+    async imageEdit() { throw new ImageServiceFailure('auth', 'notSent', 'The optional image service is unavailable.'); },
+  };
+}
