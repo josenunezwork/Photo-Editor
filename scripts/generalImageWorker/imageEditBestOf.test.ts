@@ -2,7 +2,7 @@ import { Buffer } from 'node:buffer';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageImageServiceDescriptor, type GeneralImagePixels, type GeneralImageServiceRequest, type GeneralImageServiceResult } from '@/lib/automation/generalImage/types';
 import { ImageServiceFailure } from './imageServiceFailure';
-import { IMAGE_EDIT_BEST_OF_STRAGGLER_REASON, imageEditArmStatus, imageEditBestOfDescriptor, imageEditBestOfPresentation, imageEditBestOfPrompts, imageEditBestOfTargets, measureImageEditArm, runImageEditBestOf, type ImageEditBestOfRanker, type ImageEditBestOfReport } from './imageEditBestOf';
+import { IMAGE_EDIT_BEST_OF_STRAGGLER_REASON, type ImageEditBestOfArmReport, imageEditArmStatus, imageEditBestOfDescriptor, imageEditBestOfPresentation, imageEditBestOfPrompts, imageEditBestOfTargets, measureImageEditArm, runImageEditBestOf, type ImageEditBestOfRanker, type ImageEditBestOfReport } from './imageEditBestOf';
 
 const arm: GeneralImageImageServiceDescriptor = { provider: 'gemini', model: 'gemini-nano-banana-2.1', maxCostMicrosPerCall: 1_500_000, executionRevision: 'gemini-image-jpeg-full-frame-v3' };
 const configuration = { arms: 3, rankCeilingMicros: 20_000 };
@@ -275,3 +275,85 @@ describe('best-of straggler cutoff', () => {
   });
 });
 
+describe('best-of straggler detach', () => {
+  afterEach(() => vi.useRealTimers());
+  const slowTwo = (index: number) => new Promise<GeneralImageServiceResult>(resolve => setTimeout(() => resolve(result(solid(110 + index * 10))), index === 0 ? 10_000 : 20_000));
+  it('returns at the cutoff without aborting a never-resolving arm, reports it detached and hands it to onDetach', async () => {
+    vi.useFakeTimers();
+    const signals: AbortSignal[] = [], detached: [number, Promise<ImageEditBestOfArmReport>][] = [];
+    const rank = ranker([1, 0]);
+    let report: ImageEditBestOfReport | null = null, settled = false;
+    const running = runImageEditBestOf({ request, bundle, arm, configuration, ranker: rank, signal, stragglers: 'detach', onDetach: (index, done) => { detached.push([index, done]); }, onReport: value => { report = value; }, armImageEdit: (_r, armSignal, index) => {
+      signals[index] = armSignal;
+      return index === 2 ? new Promise(() => undefined) : slowTwo(index);
+    } }).then(value => { settled = true; return value; });
+    await vi.advanceTimersByTimeAsync(29_999);
+    expect(settled).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    const output = await running;
+    expect(signals[2]!.aborted).toBe(false);
+    expect(report!.arms[2]).toEqual({ arm: 2, status: 'detached', chargedMicros: 1_500_000, measurement: null });
+    expect(detached.map(([index]) => index)).toEqual([2]);
+    expect(rank.rank.mock.calls[0]![0].candidates).toHaveLength(2);
+    expect(output.chargedMicros).toBe(3 * 1_500_000 + 9_000);
+    expect(output.costStatus).toBe('upper-bound');
+  });
+  it('lets an owner abort after the bundle returned still abort the detached arm, whose settlement then reports it failed', async () => {
+    vi.useFakeTimers();
+    const owner = new AbortController(), signals: AbortSignal[] = [];
+    let settled: Promise<ImageEditBestOfArmReport> | null = null;
+    const running = runImageEditBestOf({ request, bundle, arm, configuration, signal: owner.signal, stragglers: 'detach', onDetach: (_index, done) => { settled = done; }, armImageEdit: (_r, armSignal, index) => {
+      signals[index] = armSignal;
+      if (index !== 2) return slowTwo(index);
+      return new Promise((_resolve, reject) => armSignal.addEventListener('abort', () => reject(new ImageServiceFailure('unknown', 'unknown')), { once: true }));
+    } });
+    await vi.advanceTimersByTimeAsync(30_000);
+    await running;
+    expect(signals[2]!.aborted).toBe(false);
+    owner.abort(new DOMException('owner', 'AbortError'));
+    expect(signals[2]!.aborted).toBe(true);
+    expect((signals[2]!.reason as DOMException).message).toBe('owner');
+    await expect(settled!).resolves.toMatchObject({ arm: 2, status: 'failed', chargedMicros: 1_500_000, failure: { kind: 'unknown', dispatch: 'unknown' } });
+  });
+  it('settles a late arm at its own reported charge without ranking or returning its pixels', async () => {
+    vi.useFakeTimers();
+    let settled: Promise<ImageEditBestOfArmReport> | null = null, drained = false;
+    const rank = ranker([0, 1]);
+    const output = runImageEditBestOf({ request, bundle, arm, configuration, ranker: rank, signal, stragglers: 'detach', onDetach: (_index, done) => { settled = done; void done.then(() => { drained = true; }); }, armImageEdit: (_r, _s, index) => {
+      if (index !== 2) return slowTwo(index);
+      return new Promise(resolve => setTimeout(() => resolve({ ...result(solid(200)), chargedMicros: 80_000, costStatus: 'reported' }), 300_000));
+    } });
+    await vi.advanceTimersByTimeAsync(30_000);
+    const returned = await output;
+    expect(drained).toBe(false);
+    await vi.advanceTimersByTimeAsync(270_000);
+    expect(drained).toBe(true);
+    const late = await settled!;
+    expect(late).toMatchObject({ arm: 2, status: 'valid', chargedMicros: 80_000 });
+    expect(rank.rank).toHaveBeenCalledTimes(1);
+    expect(rank.rank.mock.calls[0]![0].candidates).not.toContainEqual(solid(200));
+    expect(returned.pixels).not.toEqual(solid(200));
+  });
+  it('leaves no unhandled rejection when a detached or aborted arm rejects late', async () => {
+    vi.useFakeTimers();
+    const unhandled: unknown[] = [], listener = (reason: unknown) => { unhandled.push(reason); };
+    process.on('unhandledRejection', listener);
+    try {
+      for (const stragglers of ['detach', 'abort'] as const) {
+        const running = runImageEditBestOf({ request, bundle, arm, configuration, signal, stragglers, armImageEdit: (_r, _s, index) => index !== 2 ? slowTwo(index)
+          : new Promise((_resolve, reject) => setTimeout(() => reject(new ImageServiceFailure('rate', 'sent')), 120_000)) });
+        await vi.advanceTimersByTimeAsync(30_000);
+        await running;
+        await vi.advanceTimersByTimeAsync(90_000);
+      }
+      vi.useRealTimers();
+      await new Promise(resolve => setTimeout(resolve, 20));
+      expect(unhandled).toEqual([]);
+    } finally { process.off('unhandledRejection', listener); }
+  });
+  it('refuses an unknown straggler mode before any dispatch', async () => {
+    const armImageEdit = vi.fn();
+    await expect(runImageEditBestOf({ request, bundle, arm, configuration, signal, armImageEdit, stragglers: 'ignore' as never })).rejects.toMatchObject({ kind: 'input', dispatch: 'notSent' });
+    expect(armImageEdit).not.toHaveBeenCalled();
+  });
+});

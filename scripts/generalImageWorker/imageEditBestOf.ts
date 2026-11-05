@@ -23,6 +23,13 @@ export const IMAGE_EDIT_BEST_OF_DRIFT_RATIO = 2;
 const TARGET_REACH = 6, DRIFT_CLEARANCE = 24;
 /** The abort message on an arm signal cut off as a straggler; the runner keys on it, and the arm's hold stays charged. */
 export const IMAGE_EDIT_BEST_OF_STRAGGLER_REASON = 'best-of-straggler-cutoff';
+/**
+ * What happens to an arm still running at the straggler cutoff. 'abort' (the default) aborts its signal with the straggler
+ * reason. 'detach' stops waiting but leaves its request running so its own response can settle its billing; its pixels are
+ * discarded, never ranked or returned, and the caller drains it through `onDetach`. Owner aborts still reach a detached arm.
+ */
+export const IMAGE_EDIT_BEST_OF_STRAGGLER_MODES = Object.freeze(['abort', 'detach'] as const);
+export type ImageEditBestOfStragglerMode = typeof IMAGE_EDIT_BEST_OF_STRAGGLER_MODES[number];
 /** Once two arms are valid the rest get until dispatch + min(factor × slowest valid, slowest valid + maxExtraMs). */
 export const IMAGE_EDIT_BEST_OF_STRAGGLER_GRACE = Object.freeze({ factor: 1.5, maxExtraMs: 30_000 });
 
@@ -154,7 +161,8 @@ export interface ImageEditBestOfRanker {
 
 export interface ImageEditBestOfArmReport {
   readonly arm: number;
-  readonly status: 'valid' | 'no-visible-change' | 'drift' | 'invalid' | 'failed';
+  /** 'detached': still running at the cutoff in 'detach' mode; charged its hold here because its cost is not yet known. */
+  readonly status: 'valid' | 'no-visible-change' | 'drift' | 'invalid' | 'failed' | 'detached';
   readonly chargedMicros: number;
   readonly measurement: ImageEditArmMeasurement | null;
   readonly failure?: Readonly<{ kind: string; dispatch: string }>;
@@ -187,6 +195,13 @@ export interface ImageEditBestOfOptions {
   /** Wall-clock bound for the ranking call, measured from when the arms settle or are cut off. */
   readonly rankTimeoutMs?: number;
   readonly onReport?: (report: ImageEditBestOfReport) => void;
+  /** Defaults to 'abort'. */
+  readonly stragglers?: ImageEditBestOfStragglerMode;
+  /**
+   * Called once per detached arm at the cutoff, before the bundle returns. `settled` never rejects: it resolves with the
+   * arm's eventual report (its own status and charge) once its request finishes; the caller must wait for it before closing.
+   */
+  readonly onDetach?: (arm: number, settled: Promise<ImageEditBestOfArmReport>) => void;
 }
 
 function failureCharge(error: unknown, ceiling: number): number {
@@ -214,10 +229,12 @@ interface ArmAssessment { readonly report: ImageEditBestOfArmReport; readonly re
 
 export async function runImageEditBestOf(options: ImageEditBestOfOptions): Promise<GeneralImageServiceResult> {
   const { request, bundle, arm, configuration, signal } = options;
+  const detach = options.stragglers === 'detach';
   let expected: GeneralImageImageServiceDescriptor;
   try { expected = imageEditBestOfDescriptor(arm, configuration); }
   catch { throw new ImageServiceFailure('input', 'notSent', 'Best-of image edit configuration is not admitted.'); }
   const ranker = configuration.rankCeilingMicros > 0 ? options.ranker ?? null : null;
+  if (options.stragglers !== undefined && !IMAGE_EDIT_BEST_OF_STRAGGLER_MODES.includes(options.stragglers)) throw new ImageServiceFailure('input', 'notSent', 'Best-of image edit straggler mode is not admitted.');
   if (JSON.stringify(expected) !== JSON.stringify(bundle) || request.maxCostMicros !== bundle.maxCostMicrosPerCall || request.imageService && JSON.stringify(request.imageService) !== JSON.stringify(bundle)
     || ranker && (!Number.isSafeInteger(ranker.ceilingMicros) || ranker.ceilingMicros <= 0 || ranker.ceilingMicros > configuration.rankCeilingMicros)) throw new ImageServiceFailure('input', 'notSent', 'Best-of image edit request is not admitted.');
   if (signal.aborted) throw new DOMException('The operation was aborted.', 'AbortError');
@@ -237,8 +254,9 @@ export async function runImageEditBestOf(options: ImageEditBestOfOptions): Promi
     if (!measurement) return { report: { arm: index, status: 'invalid', chargedMicros: cost, measurement: null }, result: null, returned: result, reason: null };
     return { report: { arm: index, status: imageEditArmStatus(measurement, targets.requested), chargedMicros: cost, measurement }, result, returned: result, reason: null };
   };
-  // Straggler cutoff: once two arms are valid, the rest race a deadline recomputed from the slowest valid return; at the
-  // deadline each is aborted with the straggler reason, reported failed and charged its hold, and any late result is ignored.
+  // Straggler cutoff: once two arms are valid, the rest race a deadline recomputed from the slowest valid return. At the
+  // deadline each is aborted with the straggler reason and reported failed ('abort'), or left running and reported detached
+  // ('detach'); either way it is charged its hold here and any late result never reaches the ranking or the output.
   const assessed: (ArmAssessment | null)[] = armRequests.map(() => null);
   const controllers = armRequests.map(() => new AbortController());
   const dispatchAt = Date.now(), validElapsed: number[] = [];
@@ -255,12 +273,20 @@ export async function runImageEditBestOf(options: ImageEditBestOfOptions): Promi
     clearTimeout(timer);
     timer = setTimeout(release, Math.max(0, dispatchAt + Math.min(IMAGE_EDIT_BEST_OF_STRAGGLER_GRACE.factor * slowest, slowest + IMAGE_EDIT_BEST_OF_STRAGGLER_GRACE.maxExtraMs) - Date.now()));
   };
-  const runs = armRequests.map((armRequest, index) => Promise.resolve().then(() => options.armImageEdit(armRequest, AbortSignal.any([signal, controllers[index]!.signal]), index))
-    .then(value => arrive(index, { status: 'fulfilled', value }), (reason: unknown) => arrive(index, { status: 'rejected', reason })));
+  // Every arm promise is consumed here, so a late rejection is never unhandled.
+  const outcomes = armRequests.map((armRequest, index) => Promise.resolve().then(() => options.armImageEdit(armRequest, AbortSignal.any([signal, controllers[index]!.signal]), index))
+    .then((value): ArmOutcome => ({ status: 'fulfilled', value }), (reason: unknown): ArmOutcome => ({ status: 'rejected', reason })));
+  const runs = outcomes.map((outcome, index) => outcome.then(value => arrive(index, value)));
   try { await Promise.race([Promise.all(runs), cutoff]); }
   finally { clearTimeout(timer); cut = true; }
   assessed.forEach((entry, index) => {
     if (entry) return;
+    if (detach) {
+      assessed[index] = { report: { arm: index, status: 'detached', chargedMicros: arm.maxCostMicrosPerCall, measurement: null }, result: null, returned: null, reason: null };
+      const settled = outcomes[index]!.then(outcome => assess(index, outcome).report, () => assessed[index]!.report);
+      try { options.onDetach?.(index, settled); } catch { /* A throwing observer must not strand the bundle. */ }
+      return;
+    }
     const reason = new DOMException(IMAGE_EDIT_BEST_OF_STRAGGLER_REASON, 'AbortError');
     controllers[index]!.abort(reason);
     assessed[index] = assess(index, { status: 'rejected', reason }, true);
