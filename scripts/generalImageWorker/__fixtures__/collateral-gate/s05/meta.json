@@ -1,0 +1,9 @@
+{
+ "task": "s05-01-apartment-mailboxes",
+ "side": 128,
+ "sides": {
+  "w28-loser": "wave28-001/controllers/s05-01-apartment-mailboxes/candidate-1.png",
+  "w34-winner": "wave34-001/controllers/s05-01-apartment-mailboxes/candidate-1.png"
+ },
+ "products": "products.png: 8-bit gray, instance i at value 40*(i+1)"
+}

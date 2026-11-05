@@ -1,0 +1,9 @@
+{
+ "task": "s02-04-multi-unit-mailboxes",
+ "side": 128,
+ "sides": {
+  "w23-loser": "wave23-001/controllers/s02-04-multi-unit-mailboxes/candidate-1.png",
+  "w14-winner": "wave14-001/controllers/s02-04-multi-unit-mailboxes/candidate-1.png"
+ },
+ "products": "products.png: 8-bit gray, instance i at value 40*(i+1)"
+}
