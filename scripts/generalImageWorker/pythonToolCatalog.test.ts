@@ -65,7 +65,10 @@ describe('add_contact_shadow and harmonize_subject_to_scene catalog entries', ()
   });
 
   it('lists the ringSharpness measurement the helper now returns', () => {
-    expect(catalog.addContactShadow!.returns).toContain('flat numeric dict of at most 16 keys');
+    expect(catalog.addContactShadow!.returns).toContain('flat numeric dict of at most 18 keys');
+    expect(catalog.addContactShadow!.returns).toContain('componentsGrounded (parts given a contact shadow)');
+    expect(catalog.addContactShadow!.call).toContain('components="all")');
+    expect(catalog.addContactShadow!.inputs).toContain('pass the union of every product or person mask in one call');
     expect(catalog.addContactShadow!.returns).toContain('ringSharpness (mean added vertical L* gradient on pixels darkened by more than 10 L*');
     expect(generalImagePythonHelperSource(GENERAL_IMAGE_CONTACT_SHADOW_HELPER_NAME)).toContain('"ringSharpness": _shd_ring_sharpness(');
   });
