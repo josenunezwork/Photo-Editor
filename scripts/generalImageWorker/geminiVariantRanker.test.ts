@@ -1,7 +1,7 @@
 import { Buffer } from 'node:buffer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { GeneralImagePixels } from '@/lib/automation/generalImage/types';
-import { createGeminiVariantRanker, geminiVariantRankerCeilingMicros, parseGeminiVariantRanking, rankerChangeTiles, rankerEdgeTiles, rankerViewCrop } from './geminiVariantRanker';
+import { createGeminiVariantRanker, geminiVariantRankerCeilingMicros, parseGeminiVariantRanking, rankerChangeTiles, rankerEdgeTiles, rankerPreviewPng, rankerViewCrop } from './geminiVariantRanker';
 
 const solid = (value: number, width = 8, height = 8): GeneralImagePixels => ({ width, height, rgbaBase64: Buffer.alloc(width * height * 4, value).toString('base64') });
 const input = { prompt: 'Add a soft contact shadow under the vase.', source: solid(100), mask: null, candidates: [solid(110), solid(120), solid(130)] };
@@ -97,6 +97,28 @@ describe('Gemini variant ranker', () => {
     expect(anywhere[0]!.x).toBeLessThanOrEqual(280); expect(anywhere[0]!.x + 256).toBeGreaterThanOrEqual(320);
     expect(rankerEdgeTiles([solid(1, 40, 30), solid(1, 40, 30)], null)).toEqual([]);
     expect(rankerEdgeTiles([solid(1, 40, 30), solid(9, 40, 30)], null)).toEqual([{ x: 0, y: 0, width: 40, height: 30 }]);
+  });
+  it('treats candidate order as arbitrary: a permuted slate gets the same images under new numbers and maps the ranking back', async () => {
+    // A position-free fake model: it reads which image sits under each CANDIDATE label and always prefers 130, then 110, then 120.
+    const preference = [130, 110, 120];
+    const fetcher = vi.fn<typeof fetch>(async (url, init) => {
+      if (String(url).endsWith(':countTokens')) return new Response(JSON.stringify({ totalTokens: 4000 }));
+      const parts = JSON.parse(String(init?.body)).contents[0].parts as Record<string, unknown>[];
+      const shown = parts.flatMap((part, index) => typeof part.text === 'string' && /^CANDIDATE \d+$/.test(part.text) ? [parts[index + 1]!.inlineData as { data: string }] : []);
+      const values = shown.map(image => preference.find(value => image.data === rankerPreviewPng(solid(value), { x: 0, y: 0, width: 8, height: 8 }))!);
+      return new Response(JSON.stringify(answer(preference.map(value => values.indexOf(value) + 1))));
+    });
+    const ranker = createGeminiVariantRanker({ apiKey: 'test-key', fetcher });
+    const picks: number[][] = [], texts: string[] = [];
+    for (const order of [[0, 1, 2], [2, 0, 1], [1, 2, 0]]) {
+      const candidates = order.map(index => input.candidates[index]!);
+      const result = await ranker.rank({ ...input, candidates }, signal, Date.now() + 60_000);
+      picks.push(result.order.map(index => Buffer.from(candidates[index]!.rgbaBase64, 'base64')[0]!));
+      const body = JSON.parse(String(fetcher.mock.calls.at(-1)![1]!.body));
+      texts.push(JSON.stringify([body.systemInstruction ?? null, body.contents[0].parts.filter((part: Record<string, unknown>) => typeof part.text === 'string')]));
+    }
+    expect(picks).toEqual([preference, preference, preference]);
+    expect(new Set(texts).size).toBe(1);
   });
   it('validates one-based permutations and crops local edit areas', () => {
     expect(parseGeminiVariantRanking({ ranking: [3, 1, 2], rationale: 'r' }, 3)?.order).toEqual([2, 0, 1]);

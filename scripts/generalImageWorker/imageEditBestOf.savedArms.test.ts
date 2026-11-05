@@ -1,4 +1,5 @@
 import { Buffer } from 'node:buffer';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
@@ -33,10 +34,11 @@ async function load(name: string) {
   const request = { version: GENERAL_IMAGE_PROTOCOL, taskId: name, intentEpoch: 0, prompt: 'Saved wave-17 repair prompt.', source, mask, maxCostMicros: bundle.maxCostMicrosPerCall, imageService: bundle, targetRects } as GeneralImageServiceRequest;
   return { meta, request, arms };
 }
-async function run(name: string, ranker?: ImageEditBestOfRanker) {
-  const { meta, request, arms } = await load(name);
+async function run(name: string, ranker?: ImageEditBestOfRanker, untargeted = false, extra: { rankOrders?: 1 | 2 } = {}) {
+  const loaded = await load(name), { meta, arms } = loaded;
+  const request = untargeted ? { ...loaded.request, targetRects: undefined } as GeneralImageServiceRequest : loaded.request;
   let report: ImageEditBestOfReport | null = null;
-  const output = await runImageEditBestOf({ request, bundle, arm, configuration, ranker, signal: new AbortController().signal, onReport: value => { report = value; },
+  const output = await runImageEditBestOf({ request, bundle, arm, configuration, ranker, signal: new AbortController().signal, onReport: value => { report = value; }, ...extra,
     armImageEdit: async (_request, _signal, index) => ({ pixels: arms[index]!, summary: 'External image-edit candidate received.', measurements: {}, chargedMicros: 1_500_000, costStatus: 'upper-bound' }) });
   return { meta, request, output, report: report! };
 }
@@ -64,5 +66,20 @@ describe('best-of on saved wave-17 arms', () => {
     expect(report.arms.map(entry => [entry.status, entry.measurement?.targetChanged, entry.measurement?.outsideChanged])).toEqual([['drift', 1168, 7719], ['drift', 1152, 3199], ['drift', 681, 5671]]);
     expect(report.chosenArm).not.toBe(0);
     expect(output.pixels.rgbaBase64).toBe(request.source.rgbaBase64);
+  });
+  // Without its target rectangles every s07 arm counts as valid, so the saved arms reach the ranker. The digest pins the
+  // report and the output as the code produced them before rankOrders existed (one ranking call, presented order kept).
+  it('s07-w17-b4 untargeted: rankOrders absent or 1 ranks once and leaves report, pixels and charge byte-identical', async () => {
+    const ranker = () => ({ ceilingMicros: 20_000, rank: vi.fn(async (input: { candidates: readonly unknown[] }) => ({ order: input.candidates.map((_, index) => index), chargedMicros: 4_030, costStatus: 'reported' as const, rationale: 'First shown.', edgeDefects: input.candidates.map(() => false), appliedRequestedChange: input.candidates.map(() => true) })) });
+    const digests: string[] = [];
+    for (const extra of [{}, { rankOrders: 1 as const }]) {
+      const rank = ranker();
+      const { report, output } = await run('s07-w17-b4', rank, true, extra);
+      expect(rank.rank).toHaveBeenCalledTimes(1);
+      expect(output.chargedMicros).toBe(3 * 1_500_000 + 4_030);
+      digests.push(createHash('sha256').update(JSON.stringify({ report, output })).digest('hex'));
+    }
+    expect(digests[0]).toBe(digests[1]);
+    expect(digests[0]).toBe('1dbe3c40b4ebb4641e6fc0de1981b425a5e017b7d72c4b1ee8eb9c124abbdf92');
   });
 });

@@ -71,8 +71,10 @@ describe('runImageEditBestOf', () => {
       expect(presented).toEqual(imageEditBestOfPresentation([0, 1, 2].map(index => solid(110 + base + index * 20))));
       expect(report!.ranking!.order).toEqual(presented);
       expect(report!.ranking!.edgeDefects).toEqual([true, false, false]);
-      expect(report!.chosenArm).toBe(presented[0]);
-      expect(output.pixels).toEqual(solid(110 + base + presented[0]! * 20));
+      // The top-ranked arm has edge defects and a clean applied arm remains, so the next one is chosen.
+      expect(report!.ranking!.edgeDefectsDropped).toEqual([presented[0]]);
+      expect(report!.chosenArm).toBe(presented[1]);
+      expect(output.pixels).toEqual(solid(110 + base + presented[1]! * 20));
       chosen.add(report!.chosenArm);
     }
     expect(chosen.size).toBeGreaterThan(1);
