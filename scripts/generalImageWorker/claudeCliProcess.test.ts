@@ -28,11 +28,11 @@ const invoke = (executable: VerifiedClaudeExecutable, controller = new AbortCont
 describe('owned Claude CLI process transport with local fake executables', () => {
   it('uses closed arguments, a private directory and a key-free environment, then removes ownership', async () => {
     vi.stubEnv('GEMINI_API_KEY', 'dummy-test-value'); vi.stubEnv('ANTHROPIC_API_KEY', 'dummy-test-value'); vi.stubEnv('NODE_OPTIONS', '--inspect=0'); vi.stubEnv('OPENAI_API_KEY', 'dummy-test-value');
-    const executable = await fixture("const fs=require('node:fs');let input='';process.stdin.on('data',x=>input+=x);process.stdin.on('end',()=>console.log(JSON.stringify({args:process.argv.slice(2),mode:fs.statSync(process.cwd()).mode&511,cwd:process.cwd(),input,keys:['GEMINI_API_KEY','ANTHROPIC_API_KEY','OPENAI_API_KEY','NODE_OPTIONS'].filter(k=>process.env[k]),fast:process.env.CLAUDE_CODE_DISABLE_FAST_MODE,maxOutput:process.env.CLAUDE_CODE_MAX_OUTPUT_TOKENS}))); ");
+    const executable = await fixture("const fs=require('node:fs');let input='';process.stdin.on('data',x=>input+=x);process.stdin.on('end',()=>console.log(JSON.stringify({args:process.argv.slice(2),mode:fs.statSync(process.cwd()).mode&511,cwd:process.cwd(),input,keys:['GEMINI_API_KEY','ANTHROPIC_API_KEY','OPENAI_API_KEY','NODE_OPTIONS'].filter(k=>process.env[k]),fast:process.env.CLAUDE_CODE_DISABLE_FAST_MODE,maxOutput:process.env.CLAUDE_CODE_MAX_OUTPUT_TOKENS,structuredRetries:process.env.MAX_STRUCTURED_OUTPUT_RETRIES}))); ");
     const result = await invoke(executable, new AbortController(), 6000, () => Promise.reject(new Error('fixture-observer')));
     const value = JSON.parse(Buffer.from(result.stdout).toString());
     expect(value.mode).toBe(0o700); expect(value.keys).toEqual([]); expect(value.fast).toBe('1'); expect(value.input).toBe('fixture-only\n');
-    expect(value.maxOutput).toBe('8192');
+    expect(value.maxOutput).toBe('8192'); expect(value.structuredRetries).toBe('3');
     expect(value.args).toEqual(claudeCliArguments({ ...turn, system: 'fixture', schemaText: '{}' }));
     expect(value.args.slice(value.args.indexOf('--model'), value.args.indexOf('--model') + 2)).toEqual(['--model', 'claude-opus-5-5']);
     expect(value.args.slice(value.args.indexOf('--effort'), value.args.indexOf('--effort') + 2)).toEqual(['--effort', 'low']);

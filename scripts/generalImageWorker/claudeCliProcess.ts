@@ -53,11 +53,14 @@ export async function recheckClaudeExecutable(value: VerifiedClaudeExecutable, s
 }
 function groupAbsent(pid: number): boolean { try { process.kill(-pid, 0); return false; } catch (error) { return isRecord(error) && error.code === 'ESRCH'; } }
 function killGroup(pid: number, signal: NodeJS.Signals): void { try { process.kill(-pid, signal); } catch (error) { if (!isRecord(error) || error.code !== 'ESRCH') throw new Error('The planner process group could not be collected.'); } }
-/** Allow-listed environment: no provider keys, no NODE_OPTIONS, no inherited CLI configuration overrides. */
+/**
+ * Allow-listed environment: no provider keys, no NODE_OPTIONS, no inherited CLI configuration overrides. Structured output may
+ * retry three times inside the one call: the first live smoke's expert critic ended error_max_structured_output_retries at one.
+ */
 function environment(maxOutputTokens: number): NodeJS.ProcessEnv {
   const value: NodeJS.ProcessEnv = {};
   for (const key of ['HOME', 'PATH', 'USER', 'LOGNAME', 'SHELL', 'LANG', 'LC_ALL', 'TMPDIR', 'SSL_CERT_FILE', 'NODE_EXTRA_CA_CERTS']) if (process.env[key] !== undefined) value[key] = process.env[key];
-  return { ...value, CLAUDE_CODE_MAX_RETRIES: '0', MAX_STRUCTURED_OUTPUT_RETRIES: '1', CLAUDE_CODE_MAX_OUTPUT_TOKENS: String(maxOutputTokens), CLAUDE_CODE_DISABLE_FAST_MODE: '1', DISABLE_AUTOUPDATER: '1' };
+  return { ...value, CLAUDE_CODE_MAX_RETRIES: '0', MAX_STRUCTURED_OUTPUT_RETRIES: '3', CLAUDE_CODE_MAX_OUTPUT_TOKENS: String(maxOutputTokens), CLAUDE_CODE_DISABLE_FAST_MODE: '1', DISABLE_AUTOUPDATER: '1' };
 }
 export interface ClaudeProcessReceipt {
   readonly pid: number | null;
