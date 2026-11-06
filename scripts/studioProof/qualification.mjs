@@ -2,14 +2,14 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { copyFile, cp, mkdir, mkdtemp, readFile, readdir, writeFile } from 'node:fs/promises';
+import { copyFile, cp, lstat, mkdir, mkdtemp, readFile, readdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { chromium } from '@playwright/test';
 import { COPY } from './copy.ts';
 
-const [evidenceArg, inputsArg] = process.argv.slice(2);
-assert.ok(evidenceArg && inputsArg, 'Usage: node scripts/studioProof/qualification.mjs EXTERNAL_EVIDENCE_DIR INDEPENDENT_INPUTS_ROOT');
+const [evidenceArg, inputsArg, baselineArg] = process.argv.slice(2);
+assert.ok(evidenceArg && inputsArg && baselineArg, 'Usage: node scripts/studioProof/qualification.mjs EXTERNAL_EVIDENCE_DIR INDEPENDENT_INPUTS_ROOT FROZEN_V1_PROOF_ROOT');
 const evidence = resolve(evidenceArg), inputs = resolve(inputsArg);
 assert.ok(!evidence.startsWith(process.cwd() + '/'), 'Evidence must be outside the checkout');
 const root = await mkdtemp(join(evidence, 'browser-'));
@@ -17,6 +17,20 @@ const originals = join(inputs, 'logo', 'photos'), proof = join(root, 'proof-real
 const expected = JSON.parse(await readFile(join(inputs, 'review', 'expected-decisions.json'), 'utf8')).records;
 const receipts = [], requests = [], errors = [];
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
+async function diskInventory(directory, prefix = '') {
+  const entries = [];
+  for (const name of (await readdir(directory)).sort()) {
+    const path = join(directory, name), info = await lstat(path);
+    assert.ok(!info.isSymbolicLink());
+    if (info.isDirectory()) entries.push(...await diskInventory(path, prefix + name + '/'));
+    else entries.push({ path: prefix + name, bytes: info.size, allocatedBytes: info.blocks * 512, sha256: hash(await readFile(path)) });
+  }
+  return entries;
+}
+const baseline = resolve(baselineArg);
+const beforeInventory = await diskInventory(baseline);
+const beforeRecords = JSON.parse(await readFile(join(baseline, 'private-records.json'), 'utf8'));
+assert.equal(beforeRecords.schemaVersion, 1);
 async function command(name, args, expectedExit = 0, pattern) {
   const startedAt = new Date().toISOString(), start = performance.now();
   const result = spawnSync(process.execPath, [resolve('node_modules/vite-node/vite-node.mjs'), '--script', resolve('scripts/studioProof/cli.ts'), ...args],
@@ -31,13 +45,41 @@ async function command(name, args, expectedExit = 0, pattern) {
 await command('prepare-real-24', ['prepare', '--input', originals, '--out', proof]);
 const records = JSON.parse(await readFile(join(proof, 'private-records.json'), 'utf8'));
 assert.equal(records.items.length, 24);
+assert.equal(records.schemaVersion, 2);
+assert.deepEqual(records.items, beforeRecords.items, 'Every source and encoded lossless proxy must retain its exact identity');
+assert.deepEqual(await readdir(join(proof, 'client')), ['index.html']);
+const html = await readFile(join(proof, 'client', 'index.html'), 'utf8');
+assert.ok(!html.includes(originals) && !html.includes(proof) && !html.includes('file:///'));
+assert.ok(html.includes('img-src data:; connect-src &#39;none&#39;'));
+const embedded = [...html.matchAll(/data:image\/png;base64,([A-Za-z0-9+/=]+)/gu)];
+assert.equal(embedded.length, 24);
 for (const item of records.items) {
   assert.equal(item.sourceSha256, hash(await readFile(join(originals, item.name))));
   assert.ok(item.previewWidth < item.width && item.previewHeight < item.height);
+  const oldPreview = await readFile(join(baseline, 'client', 'previews', item.id + '.png'));
+  const newPreview = await readFile(join(proof, 'private-previews', item.id + '.png'));
+  assert.deepEqual(newPreview, oldPreview);
+  assert.deepEqual(Buffer.from(embedded[records.items.indexOf(item)][1], 'base64'), oldPreview);
+  assert.ok(!html.includes(item.sourceSha256));
 }
-const browser = await chromium.launch({ channel: 'chrome', headless: true });
-const context = await browser.newContext({ acceptDownloads: true, offline: true, viewport: { width: 1440, height: 1000 } });
-context.on('request', request => { if (/^https?:/u.test(request.url())) requests.push(request.url()); });
+const afterInventory = await diskInventory(proof);
+const total = entries => entries.reduce((sum, entry) => sum + entry.bytes, 0);
+const beforeShared = beforeInventory.filter(entry => entry.path.startsWith('client/'));
+const afterShared = afterInventory.filter(entry => entry.path.startsWith('client/'));
+const sizeReceipt = { inputBytes: records.items.reduce((sum, item) => sum + item.sourceBytes, 0),
+  beforeSharedBytes: total(beforeShared), afterSharedBytes: total(afterShared), savedSharedBytes: total(beforeShared) - total(afterShared),
+  beforeProofBytes: total(beforeInventory), afterProofBytes: total(afterInventory), beforeInventory, afterInventory,
+  exactInputAndProxyByteParity: true, proxyCount: 24, privateEvidenceRetained: true };
+await writeFile(join(root, 'size-and-byte-parity.json'), JSON.stringify(sizeReceipt, null, 2));
+await command('verify-compact-proof', ['verify', '--proof', proof, '--input', originals]);
+await command('frozen-v1-explicitly-refused', ['verify', '--proof', baseline, '--input', originals], 1, /unsupported-pre-release-proof-format/u);
+const pin = JSON.parse(await readFile(resolve('node_modules/playwright-core/browsers.json'), 'utf8')).browsers.find(row => row.name === 'chromium');
+const browser = await chromium.launch({ channel: 'chromium', headless: true });
+assert.equal(browser.version(), pin.browserVersion);
+const browserIdentity = { version: browser.version(), revision: pin.revision, executable: chromium.executablePath(), channel: 'chromium' };
+const context = await browser.newContext({ acceptDownloads: true, viewport: { width: 1440, height: 1000 } });
+context.on('request', request => { if (!/^(file:|data:|blob:)/u.test(request.url())) requests.push(request.url()); });
+await context.route(/^(https?|wss?):/u, route => route.abort());
 let page = await context.newPage();
 page.on('pageerror', error => errors.push(error.message));
 const proofUrl = pathToFileURL(join(proof, 'client', 'index.html')).href;
@@ -45,6 +87,16 @@ await page.goto(proofUrl);
 await page.locator('article').last().waitFor();
 assert.equal(await page.locator('article').count(), 24);
 assert.equal(await page.locator('input[value="undecided"]:checked').count(), 24);
+await page.locator('article img').first().evaluate(image => image.decode());
+const initialLoadedPreviews = await page.locator('article img').evaluateAll(images => images.filter(image => image.complete && image.naturalWidth > 0).length);
+assert.ok(initialLoadedPreviews > 0 && initialLoadedPreviews < 24, 'Offscreen previews must remain lazy at normal entry');
+for (const [index, item] of records.items.entries()) {
+  const image = page.locator('article img').nth(index);
+  await image.scrollIntoViewIfNeeded();
+  await image.evaluate(element => element.decode());
+  assert.deepEqual(await image.evaluate(element => [element.naturalWidth, element.naturalHeight]), [item.previewWidth, item.previewHeight]);
+}
+await page.evaluate(() => window.scrollTo(0, 0));
 await page.screenshot({ path: join(root, 'desktop-initial.png'), fullPage: true });
 await page.getByLabel(COPY.filter, { exact: true }).selectOption('undecided');
 const firstCard = page.locator('article').first();
@@ -125,6 +177,16 @@ await page.getByLabel(COPY.load, { exact: true }).setInputFiles(wrongReturn);
 await page.locator('#save-status').filter({ hasText: COPY.invalid }).waitFor();
 assert.equal(await page.locator('input[value="approve"]:checked').count(), 6);
 await page.screenshot({ path: join(root, 'wrong-return-held.png') });
+const imageBindings = (await page.locator('article img').evaluateAll(images => images.map(image => image.getAttribute('src')))).map(hash);
+for (const key of ['image', 'src', 'path', 'previewPath', '__proto__']) {
+  const poisoned = structuredClone(returned), path = join(root, 'poisoned-' + key + '.json');
+  Object.defineProperty(poisoned.items[0], key, { value: 'file:///private/secret.png', enumerable: true });
+  await writeFile(path, JSON.stringify(poisoned));
+  await page.getByLabel(COPY.load, { exact: true }).setInputFiles(path);
+  await page.locator('#save-status').filter({ hasText: COPY.invalid }).waitFor();
+  assert.equal(await page.locator('input[value="approve"]:checked').count(), 6);
+  assert.deepEqual((await page.locator('article img').evaluateAll(images => images.map(image => image.getAttribute('src')))).map(hash), imageBindings);
+}
 await command('collect-downloaded-return', ['collect', '--proof', proof, '--decisions', returnPath, '--input', originals, '--out', collection]);
 await command('verify-collected-originals', ['verify', '--proof', proof, '--input', originals, '--collection', collection]);
 const report = JSON.parse(await readFile(join(collection, 'operator-report.json'), 'utf8'));
@@ -135,6 +197,39 @@ for (const row of report.items) {
   assert.equal(row.note, fixture.comment);
   if (row.approvedFile) assert.equal(hash(await readFile(join(collection, row.approvedFile))), row.sourceSha256);
 }
+await command('frozen-v1-collect-explicitly-refused', ['collect', '--proof', baseline, '--decisions', returnPath, '--input', originals, '--out', join(root, 'legacy-out')], 1, /unsupported-pre-release-proof-format/u);
+
+// Copy only the public HTML: private previews and the original proof location are unavailable here.
+const portable = join(root, 'portable-share'); await mkdir(portable);
+await copyFile(join(proof, 'client', 'index.html'), join(portable, 'index.html'));
+const offlineContext = await browser.newContext({ acceptDownloads: true, offline: true, viewport: { width: 1440, height: 1000 } });
+offlineContext.on('request', request => { if (!/^(file:|data:|blob:)/u.test(request.url())) requests.push(request.url()); });
+const portablePage = await offlineContext.newPage(); portablePage.on('pageerror', error => errors.push(error.message));
+await portablePage.goto(pathToFileURL(join(portable, 'index.html')).href);
+await portablePage.locator('article').last().waitFor();
+await portablePage.getByLabel(COPY.load, { exact: true }).setInputFiles(returnPath);
+await portablePage.locator('#save-status').filter({ hasText: COPY.loaded }).waitFor();
+for (const [index, item] of records.items.entries()) {
+  const card = portablePage.locator('article').nth(index);
+  await card.getByRole('radio', { name: COPY.approve, exact: true }).check();
+  await card.locator('img').evaluate(image => image.decode());
+  assert.deepEqual(await card.locator('img').evaluate(image => [image.naturalWidth, image.naturalHeight]), [item.previewWidth, item.previewHeight]);
+}
+const allDownloadPromise = portablePage.waitForEvent('download');
+await portablePage.getByRole('button', { name: COPY.download, exact: true }).click();
+const allReturnPath = join(root, 'all-approved-return.json');
+await (await allDownloadPromise).saveAs(allReturnPath);
+const allReturn = JSON.parse(await readFile(allReturnPath, 'utf8'));
+assert.equal(allReturn.items.filter(item => item.decision === 'approve').length, 24);
+assert.deepEqual(allReturn.items.map(item => item.note), returned.items.map(item => item.note));
+await portablePage.screenshot({ path: join(root, 'portable-all-approved.png') });
+await offlineContext.close();
+const allCollection = join(root, 'all-approved-collection');
+await command('collect-all-24-downloaded', ['collect', '--proof', proof, '--decisions', allReturnPath, '--input', originals, '--out', allCollection]);
+await command('verify-all-24-originals', ['verify', '--proof', proof, '--input', originals, '--collection', allCollection]);
+const allReport = JSON.parse(await readFile(join(allCollection, 'operator-report.json'), 'utf8'));
+assert.equal((await readdir(join(allCollection, 'approved'))).length, 24);
+for (const row of allReport.items) assert.deepEqual(await readFile(join(allCollection, row.approvedFile)), await readFile(join(originals, row.sourceName)));
 await command('wrong-edition-refused', ['collect', '--proof', proof, '--decisions', wrongReturn, '--input', originals, '--out', join(root, 'wrong-edition-out')], 1, /edition/u);
 const wrongSource = join(root, 'wrong-source'); await mkdir(wrongSource);
 await copyFile(join(originals, 'sku-001.jpg'), join(wrongSource, 'sku-001.jpg'));
@@ -176,9 +271,14 @@ await command('stale-return-refused', ['collect', '--proof', staleProof, '--deci
 const badCopy = join(root, 'tampered-collection'); await cp(collection, badCopy, { recursive: true });
 await writeFile(join(badCopy, 'approved', (await readdir(join(badCopy, 'approved')))[0]), 'tampered');
 await command('tampered-original-refused', ['verify', '--proof', proof, '--input', originals, '--collection', badCopy], 1, /approved-original/u);
+for (const item of records.items) assert.equal(hash(await readFile(join(originals, item.name))), item.sourceSha256);
+assert.deepEqual(await diskInventory(baseline), beforeInventory, 'Frozen private proof must remain untouched');
+assert.deepEqual(await diskInventory(proof), afterInventory, 'Qualification must leave the compact sealed proof untouched');
 assert.deepEqual(requests, []); assert.deepEqual(errors, []);
 await browser.close();
 await writeFile(join(root, 'browser-receipt.json'), JSON.stringify({ status: 'passed', corpusPhotos: 24,
+  browser: browserIdentity, normalFileEntry: true, portableHtmlOnlyOffline: true, initialLoadedPreviews,
+  all24OriginalsByteIdentical: true, returnImageAuthorityRefused: true, sizeReceipt: 'size-and-byte-parity.json',
   decisions: report.counts, networkRequests: requests, pageErrors: errors, downloadedReturn: returnPath,
   screenshots: (await readdir(root)).filter(name => name.endsWith('.png')), simulatedClient: true,
   note: 'Independent fixture decisions exercised by Playwright; not actual client approval.' }, null, 2));

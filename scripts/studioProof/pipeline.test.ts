@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { copyFile, link, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -6,7 +6,10 @@ import jpeg from 'jpeg-js';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { sha256 } from '../graphicsPack/contract';
 import { crc32 } from '../graphicsPack/decode';
-import { itemId, json, originalName, parseDecisions, parseJson, previewName, PROOF_LIMITS, type Decisions, type Proof } from './contract';
+import { htmlByteLimit, itemId, json, originalName, parseDecisions, parseJson, previewName, PRIVATE_PREVIEWS, PROOF_LIMITS, type Decisions, type Proof } from './contract';
+import { hashBoundedFile, hashChunks, writeChunksExclusive } from './io';
+import * as proofIo from './io';
+import { createOutput } from '../graphicsPack/files';
 import { collect, prepare, verify } from './pipeline';
 import { main, USAGE } from './main';
 
@@ -20,7 +23,7 @@ beforeEach(async () => {
   await writeFile(join(input, 'one.png'), png);
   await writeFile(join(input, 'two.jpg'), jpeg.encode({ width: 24, height: 16, data: Buffer.from(pixels) }, 90).data);
 });
-afterEach(async () => { await rm(root, { recursive: true, force: true }); });
+afterEach(async () => { vi.restoreAllMocks(); await rm(root, { recursive: true, force: true }); });
 function decisions(proof: Proof): Decisions {
   return { schemaVersion: 1, kind: 'studio-decisions', edition: proof.edition,
     items: proof.items.map((item, index) => ({ id: item.id, previewSha256: item.previewSha256,
@@ -31,12 +34,22 @@ async function returned(proof: Proof): Promise<string> {
 }
 
 describe('local client proof identity and inventory', () => {
-  it('prepares only HTML/previews and collects exact PNG originals with literal notes', async () => {
+  it('shares only self-contained HTML, retains private previews and collects exact PNG originals with literal notes', async () => {
     const proof = await prepare(input, proofRoot), before = sha256(await readFile(join(input, 'one.png')));
-    expect(await readdir(join(proofRoot, 'client'))).toEqual(['index.html', 'previews']);
+    expect(await readdir(join(proofRoot, 'client'))).toEqual(['index.html']);
     const html = await readFile(join(proofRoot, 'client', 'index.html'), 'utf8');
     expect(html).not.toContain(input); expect(html).not.toContain(proof.items[0]!.sourceSha256);
     expect(html).not.toContain(Buffer.from(png).toString('base64'));
+    expect(Buffer.byteLength(html)).toBeLessThan(htmlByteLimit(proof));
+    expect(html).toContain('img-src data:');
+    expect(html).not.toContain('file:');
+    const embedded = [...html.matchAll(/data:image\/png;base64,([A-Za-z0-9+/=]+)/gu)];
+    expect(embedded).toHaveLength(proof.items.length);
+    for (const [index, item] of proof.items.entries()) {
+      const bytes = await readFile(join(proofRoot, PRIVATE_PREVIEWS, previewName(item)));
+      expect(Buffer.from(embedded[index]![1]!, 'base64')).toEqual(bytes);
+      expect(sha256(bytes)).toBe(item.previewSha256);
+    }
     expect(proof.items.every(item => item.previewWidth < item.width && item.previewHeight < item.height)).toBe(true);
     const out = join(root, 'collected');
     await collect(proofRoot, await returned(proof), input, out);
@@ -127,12 +140,50 @@ describe('local client proof identity and inventory', () => {
   });
   it.each(['preview', 'html', 'private', 'extra', 'missing-complete'])('refuses %s proof tampering', async change => {
     const proof = await prepare(input, proofRoot);
-    if (change === 'preview') await writeFile(join(proofRoot, 'client', 'previews', previewName(proof.items[0]!)), 'altered');
+    if (change === 'preview') await writeFile(join(proofRoot, PRIVATE_PREVIEWS, previewName(proof.items[0]!)), 'altered');
     if (change === 'html') await writeFile(join(proofRoot, 'client', 'index.html'), '<h1>different</h1>');
     if (change === 'private') await writeFile(join(proofRoot, 'private-records.json'), json({ ...proof, edition: '0'.repeat(64) }));
     if (change === 'extra') await writeFile(join(proofRoot, 'client', 'private.txt'), input);
     if (change === 'missing-complete') await rm(join(proofRoot, 'COMPLETE.json'));
     await expect(verify(proofRoot, input)).rejects.toThrow();
+  });
+  it.each([1, 3, 0, '2'])('explicitly refuses unsupported pre-release proof version %s before looking for its layout', async schemaVersion => {
+    const proof = await prepare(input, proofRoot);
+    const path = await returned(proof);
+    await writeFile(join(proofRoot, 'private-records.json'), json({ ...proof, schemaVersion }));
+    await rm(join(proofRoot, PRIVATE_PREVIEWS), { recursive: true });
+    await expect(verify(proofRoot, input)).rejects.toThrow('unsupported-pre-release-proof-format');
+    await expect(collect(proofRoot, path, input, join(root, 'unsupported'))).rejects.toThrow('unsupported-pre-release-proof-format');
+    await expect(readdir(join(root, 'unsupported'))).rejects.toThrow();
+  });
+  it('refuses returned URL/path/authority fields and cannot replace the trusted image binding', async () => {
+    const proof = await prepare(input, proofRoot), value = decisions(proof);
+    for (const key of ['image', 'src', 'path', 'previewPath', '__proto__']) {
+      const poisoned = JSON.parse(json(value));
+      Object.defineProperty(poisoned.items[0], key, { value: 'file:///private/secret.png', enumerable: true });
+      expect(() => parseDecisions(poisoned, proof)).toThrow();
+    }
+  });
+  it('detects private-record replacement immediately after the authoritative read', async () => {
+    const proof = await prepare(input, proofRoot), read = proofIo.readJson;
+    vi.spyOn(proofIo, 'readJson').mockImplementation(async path => {
+      const result = await read(path);
+      if (path === join(proofRoot, 'private-records.json')) await writeFile(path, json({ ...proof, edition: '0'.repeat(64) }));
+      return result;
+    });
+    await expect(verify(proofRoot, input)).rejects.toThrow('source-tree-changed');
+  });
+  it('streams exact UTF-8 bytes under a closed size bound and refuses excess files or chunks', async () => {
+    async function* chunks(): AsyncGenerator<string> { yield 'café'; yield '界\n'; }
+    const text = 'café界\n', bytes = Buffer.byteLength(text);
+    const folder = await createOutput(join(root, 'streams'), bytes);
+    await writeChunksExclusive(folder, 'exact.html', chunks(), bytes);
+    expect(await hashBoundedFile(join(folder.path, 'exact.html'), bytes)).toEqual({ bytes, sha256: sha256(text) });
+    expect(await hashChunks(chunks(), bytes)).toEqual({ bytes, sha256: sha256(text) });
+    await expect(writeChunksExclusive(folder, 'exact.html', chunks(), bytes)).rejects.toThrow();
+    await expect(hashChunks(chunks(), bytes - 1)).rejects.toThrow('html-byte-limit');
+    await expect(hashBoundedFile(join(folder.path, 'exact.html'), bytes - 1)).rejects.toThrow('html-byte-limit');
+    await expect(writeChunksExclusive(folder, 'too-large.html', chunks(), bytes - 1)).rejects.toThrow('html-byte-limit');
   });
   it('refuses collection changes and inclusion of nonapproved originals', async () => {
     const proof = await prepare(input, proofRoot), out = join(root, 'collected');

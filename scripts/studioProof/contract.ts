@@ -3,7 +3,7 @@ import { exactKeys, sha256 } from '../graphicsPack/contract';
 export const PROOF_LIMITS = {
   items: 200, totalBytes: 512 * 1024 ** 2, totalPixels: 240_000_000,
   previewSide: 960, previewTotalBytes: 96 * 1024 ** 2,
-  jsonBytes: 4_194_304, htmlBytes: 140 * 1024 ** 2, noteLength: 2000,
+  jsonBytes: 4_194_304, htmlOverheadBytes: 1024 ** 2, htmlBytes: 129 * 1024 ** 2, noteLength: 2000,
 } as const;
 export const STATES = ['undecided', 'approve', 'revise', 'reject'] as const;
 export type Decision = typeof STATES[number];
@@ -12,11 +12,15 @@ export interface ProofItem {
   format: 'png' | 'jpeg'; width: number; height: number;
   previewSha256: string; previewBytes: number; previewWidth: number; previewHeight: number;
 }
-export interface Proof { schemaVersion: 1; kind: 'studio-proof'; edition: string; items: ProofItem[] }
+export interface Proof { schemaVersion: 2; kind: 'studio-proof'; edition: string; items: ProofItem[] }
 export interface ReturnItem { id: string; previewSha256: string; decision: Decision; note: string }
 export interface Decisions { schemaVersion: 1; kind: 'studio-decisions'; edition: string; items: ReturnItem[] }
 export const json = (value: unknown): string => JSON.stringify(value, null, 2) + '\n';
 export const previewName = (item: ProofItem): string => item.id + '.png';
+export const PRIVATE_PREVIEWS = 'private-previews';
+export const previewByteLimit = (width: number, height: number): number => 5 * width * height + 65536;
+export const htmlByteLimit = (proof: Proof): number => Math.min(PROOF_LIMITS.htmlBytes,
+  proof.items.reduce((sum, item) => sum + 4 * Math.ceil(item.previewBytes / 3), 0) + PROOF_LIMITS.htmlOverheadBytes);
 export const originalName = (item: ProofItem): string => item.id + (item.format === 'png' ? '.png' : '.jpg');
 export function itemId(name: string, sourceSha256: string): string { return 'photo-' + sha256(JSON.stringify([name, sourceSha256])); }
 export function digest(value: unknown): asserts value is string {
@@ -56,17 +60,19 @@ export function parseJson(text: string): unknown {
 
 export function parseProof(value: unknown): Proof {
   exactKeys(value, ['schemaVersion', 'kind', 'edition', 'items']);
+  if (value.schemaVersion !== 2) throw new Error('unsupported-pre-release-proof-format: use the exact frozen implementation that prepared this edition');
   digest(value.edition);
-  if (value.schemaVersion !== 1 || value.kind !== 'studio-proof' || !Array.isArray(value.items)
+  if (value.kind !== 'studio-proof' || !Array.isArray(value.items)
     || value.items.length < 1 || value.items.length > PROOF_LIMITS.items) throw new Error('invalid-proof');
   const names = new Set<string>(), ids = new Set<string>();
   const items = value.items.map((row): ProofItem => {
     exactKeys(row, ['id', 'name', 'sourceSha256', 'sourceBytes', 'format', 'width', 'height',
       'previewSha256', 'previewBytes', 'previewWidth', 'previewHeight']);
     filename(row.name); digest(row.sourceSha256); digest(row.previewSha256);
-    integer(row.sourceBytes, 32 * 1024 ** 2); integer(row.previewBytes, 5 * 960 ** 2 + 65536);
+    integer(row.sourceBytes, 32 * 1024 ** 2);
     integer(row.width, 8192); integer(row.height, 8192);
     integer(row.previewWidth, 960); integer(row.previewHeight, 960);
+    integer(row.previewBytes, previewByteLimit(row.previewWidth, row.previewHeight));
     if (row.width * row.height > 16_000_000 || row.previewWidth > row.width || row.previewHeight > row.height
       || (row.format !== 'png' && row.format !== 'jpeg') || row.id !== itemId(row.name, row.sourceSha256)) throw new Error('invalid-proof-item');
     const nameKey = row.name.normalize('NFKC').toLowerCase();
@@ -79,7 +85,7 @@ export function parseProof(value: unknown): Proof {
   if (items.reduce((n, x) => n + x.sourceBytes, 0) > PROOF_LIMITS.totalBytes
     || items.reduce((n, x) => n + x.width * x.height, 0) > PROOF_LIMITS.totalPixels
     || items.reduce((n, x) => n + x.previewBytes, 0) > PROOF_LIMITS.previewTotalBytes) throw new Error('proof-total-limit');
-  return { schemaVersion: 1, kind: 'studio-proof', edition: value.edition, items };
+  return { schemaVersion: 2, kind: 'studio-proof', edition: value.edition, items };
 }
 
 export function parseDecisions(value: unknown, proof: Proof): Decisions {
