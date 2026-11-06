@@ -18,10 +18,13 @@ export async function checked(root: string, kind: 'plan' | 'release', approved?:
   await assertJson(join(root, 'private', 'source.json'), provenance);
   const plan = parsePlan(await readJson(join(root, 'private', 'plan.json')), provenance);
   await assertJson(join(root, 'private', 'plan.json'), plan);
-  const approval = seal(plan, provenance);
+  const html = await read(join(root, 'proof.html'), CAPS.json);
+  // Reconstruct both fixed templates: sealed v1 roots retain their exact proof and approval bytes.
+  const proofVersion = ([1, 2] as const).find(version => html.equals(Buffer.from(proof(plan, provenance, version))));
+  requireThat(proofVersion !== undefined, 'reviewed-proof-mismatch');
+  const approval = seal(plan, provenance, proofVersion);
   if (approved !== undefined) requireThat(hash(approved) === approval.approval, 'approval-digest-mismatch');
   await assertJson(join(root, 'private', 'approval.json'), approval);
-  requireThat((await read(join(root, 'proof.html'), CAPS.json)).toString('utf8') === proof(plan, provenance), 'reviewed-proof-mismatch');
   await exactPublic(join(root, 'public'), plan.files.map(f => f.path));
   for (const file of plan.files) checkArtifact(await read(join(root, 'public', file.path), file.kind === 'channel' ? CAPS.png : CAPS.pdf), file, plan.pages.length);
   if (kind === 'plan') { if (completed) await assertJson(join(root, 'COMPLETE.json'), completion(approval.approval)); }

@@ -11,7 +11,7 @@ import { prepare, publish } from './workflow';
 import { reviewPlan, verifyRelease } from './verified';
 import { producers, type LayoutModule, type SheetModule } from './producers';
 import { SIZES, digest, json, parsePlan, sha256, type Plan, type Request, type SourceRecord } from './contract';
-import { proof, seal } from './proof';
+import { completion, proof, seal } from './proof';
 import { nativeLinkName, promotionLinkName } from './copy';
 import { checkPdf } from './pdf';
 import * as archive from './archive';
@@ -167,6 +167,68 @@ describe('reviewed campaign publication', () => {
   });
 });
 
+describe('fixed proof templates', () => {
+  it('prepares the improved proof and publishes a sealed legacy proof without changing any art', async () => {
+    const f = await ready(), { plan, source } = f.checked;
+    const html = await readFile(join(f.plan, 'proof.html'), 'utf8');
+    expect(html).toBe(proof(plan, source, 2));
+    expect(html.match(/class="preview"/gu)).toHaveLength(3);
+    expect(html).toContain('.preview{display:block}');
+    const current = await publish(f.plan, f.checked.approval, f.release);
+    const legacy = seal(plan, source, 1), legacyHtml = proof(plan, source, 1);
+    expect(legacyHtml).toBe(html.replaceAll(' class="preview"', '').replace('.preview{display:block}', ''));
+    expect(legacy.approval).not.toBe(f.checked.approval);
+    await writeFile(join(f.plan, 'proof.html'), legacyHtml);
+    await writeFile(join(f.plan, 'private', 'approval.json'), json(legacy));
+    await writeFile(join(f.plan, 'COMPLETE.json'), json(completion(legacy.approval)));
+    expect((await reviewPlan(f.plan)).approval).toBe(legacy.approval);
+    const out = join(f.root, 'legacy-release'), released = await publish(f.plan, legacy.approval, out);
+    expect(await verifyRelease(out)).toEqual(released);
+    expect(released.files).toEqual(current.files);
+    expect(await readFile(join(out, 'client.zip'))).toEqual(await readFile(join(f.release, 'client.zip')));
+    for (const name of ['proof.html', 'private/source.json', 'private/plan.json', 'private/approval.json']) {
+      expect(await readFile(join(out, name))).toEqual(await readFile(join(f.plan, name)));
+    }
+    expect(f.render).toHaveBeenCalledTimes(3); expect(f.sheet).toHaveBeenCalledOnce();
+  });
+  it.each([1, 2] as const)('binds approval to exact template %s and rejects even resealed arbitrary HTML', async version => {
+    const f = await ready(), { plan, source } = f.checked, approved = seal(plan, source, version);
+    await writeFile(join(f.plan, 'proof.html'), proof(plan, source, version));
+    await writeFile(join(f.plan, 'private', 'approval.json'), json(approved));
+    await writeFile(join(f.plan, 'COMPLETE.json'), json(completion(approved.approval)));
+    await reviewPlan(f.plan);
+    const other = version === 1 ? 2 : 1;
+    await writeFile(join(f.plan, 'proof.html'), proof(plan, source, other));
+    await expect(publish(f.plan, approved.approval, f.release)).rejects.toThrow('approval-digest-mismatch');
+    await writeFile(join(f.plan, 'private', 'approval.json'), json(seal(plan, source, other)));
+    await expect(publish(f.plan, approved.approval, f.release)).rejects.toThrow('approval-digest-mismatch');
+    for (const html of [proof(plan, source, version) + ' ', proof(plan, source, version).replace('outline:3px', 'outline:0px')]) {
+      const binding = { planSha256: digest(plan), sourceSha256: digest(source), proofSha256: digest(html) };
+      const forged = { version: 1, approval: digest(binding), ...binding };
+      await writeFile(join(f.plan, 'proof.html'), html);
+      await writeFile(join(f.plan, 'private', 'approval.json'), json(forged));
+      await writeFile(join(f.plan, 'COMPLETE.json'), json(completion(forged.approval)));
+      await expect(reviewPlan(f.plan)).rejects.toThrow('reviewed-proof-mismatch');
+      await expect(publish(f.plan, forged.approval, f.release)).rejects.toThrow('reviewed-proof-mismatch');
+    }
+    await expect(readdir(f.release)).rejects.toThrow();
+  });
+  it.each([1, 2] as const)('keeps every record canonical for template %s', async version => {
+    const f = await ready(), approved = seal(f.checked.plan, f.checked.source, version);
+    await writeFile(join(f.plan, 'proof.html'), proof(f.checked.plan, f.checked.source, version));
+    await writeFile(join(f.plan, 'private', 'approval.json'), json(approved));
+    await writeFile(join(f.plan, 'COMPLETE.json'), json(completion(approved.approval)));
+    await publish(f.plan, approved.approval, f.release);
+    for (const name of ['private/source.json', 'private/plan.json', 'private/approval.json', 'manifest.json', 'COMPLETE.json']) {
+      const path = join(f.release, name), bytes = await readFile(path);
+      await writeFile(path, Buffer.concat([bytes, Buffer.from(' ')]));
+      await expect(verifyRelease(f.release)).rejects.toThrow();
+      await writeFile(path, bytes);
+    }
+    await verifyRelease(f.release);
+  });
+});
+
 describe('closed release verification', () => {
   it('rejects extra files, private-record omission, byte tamper and rewritten manifest', async () => {
     const f = await ready(); await publish(f.plan, f.checked.approval, f.release);
@@ -244,7 +306,7 @@ describe('closed release verification', () => {
     const html = await readFile(join(f.plan, 'proof.html'), 'utf8');
     for (const row of checked.plan.rows) {
       for (const channel of ['square', 'story', 'banner'] as const) {
-        const links = [...html.matchAll(/<a href="([^"]+)" aria-label="([^"]+)">/gu)]
+        const links = [...html.matchAll(/<a href="([^"]+)" aria-label="([^"]+)"(?: class="preview")?>/gu)]
           .filter(match => match[1] === `public/${channel}/${row.id}.png`);
         if (row.cells.find(cell => cell.target === channel)!.status === 'held') expect(links).toHaveLength(0);
         else {
