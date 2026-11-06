@@ -2,13 +2,13 @@ import { join } from 'node:path';
 import { localPath } from '../../graphicsIntake/paths';
 import { exactKeys } from '../../graphicsPack/contract';
 import { CAPS, digest, hash, parsePlan, release, requireThat, source, type Plan, type SourceRecord } from './contract';
-import { assertJson, exactFiles, exactPublic, fence, read, readJson, tree } from './io';
+import { assertJson, exactFiles, exactPublic, fence, fenceCompleted, read, readJson, tree } from './io';
 import { completion, proof, seal } from './proof';
 import { checkArtifact } from './artifacts';
 import { verifyZip } from './archive';
 import type { EditionRelease } from '../types';
 
-export interface CheckedPlan { plan: Plan; source: SourceRecord; approval: string; unchanged: () => Promise<void> }
+export interface CheckedPlan { plan: Plan; source: SourceRecord; approval: string; unchanged: () => Promise<void>; unchangedAfterCompletion: () => Promise<void> }
 /** No saved path or module name is used to load source assets or executable code. */
 export async function checked(root: string, kind: 'plan' | 'release', approved?: string, completed = true): Promise<CheckedPlan> {
   const before = await tree(root, CAPS.publicBytes * 2 + 32 * CAPS.json);
@@ -31,7 +31,8 @@ export async function checked(root: string, kind: 'plan' | 'release', approved?:
     if (completed) await assertJson(join(root, 'COMPLETE.json'), { version: 1, kind: 'campaign-release', approval: approval.approval, zip });
   }
   await fence(root, before);
-  return { plan, source: provenance, approval: approval.approval, unchanged: () => fence(root, before) };
+  return { plan, source: provenance, approval: approval.approval, unchanged: () => fence(root, before),
+    unchangedAfterCompletion: () => fenceCompleted(root, before) };
 }
 export async function reviewPlan(dir: string): Promise<CheckedPlan> { return checked(localPath(dir), 'plan'); }
 export async function verifyRelease(dir: string): Promise<EditionRelease> {

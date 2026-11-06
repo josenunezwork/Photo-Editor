@@ -12,8 +12,10 @@ import { reviewPlan, verifyRelease } from './verified';
 import { producers, type LayoutModule, type SheetModule } from './producers';
 import { SIZES, digest, json, parsePlan, sha256, type Plan, type Request, type SourceRecord } from './contract';
 import { proof, seal } from './proof';
+import { nativeLinkName, promotionLinkName } from './copy';
 import { checkPdf } from './pdf';
 import * as archive from './archive';
+import * as io from './io';
 import type { ChannelId } from '../types';
 
 // Isolate catalog reconstruction and drawing; source reads, seals, PNG/PDF checks and ZIP I/O are real.
@@ -145,6 +147,24 @@ describe('reviewed campaign publication', () => {
     await expect(publish(f.plan, f.checked.approval, f.release)).rejects.toThrow('source-tree-changed');
     await expect(readFile(join(f.release, 'COMPLETE.json'))).rejects.toThrow();
   });
+  it.each(['prepare', 'publish'] as const)('retracts completion after late source or output changes in %s', async operation => {
+    for (const target of ['catalog', 'output', 'reviewed'] as const) {
+      if (operation === 'prepare' && target === 'reviewed') continue;
+      const f = await fixture(), checked = operation === 'publish' ? await prepare(f.request, f.plan) : null;
+      const finish = io.complete;
+      const interception = vi.spyOn(io, 'complete').mockImplementation(async (root, marker, validate) => finish(root, marker, async () => {
+        const path = target === 'catalog' ? join(f.catalog, 'evidence', 'batch', 'font.ttf')
+          : join(target === 'reviewed' ? f.plan : root.path, 'proof.html');
+        await writeFile(path, 'changed-after-marker');
+        return validate();
+      }));
+      await expect(operation === 'prepare' ? prepare(f.request, f.plan) : publish(f.plan, checked!.approval, f.release)).rejects.toThrow();
+      interception.mockRestore();
+      const out = operation === 'prepare' ? f.plan : f.release;
+      await expect(readFile(join(out, 'COMPLETE.json'))).rejects.toThrow();
+      await expect(operation === 'prepare' ? reviewPlan(out) : verifyRelease(out)).rejects.toThrow();
+    }
+  });
 });
 
 describe('closed release verification', () => {
@@ -213,6 +233,34 @@ describe('closed release verification', () => {
     expect(gallery.match(/<img /gu)).toHaveLength(105); expect(gallery.match(/loading="lazy"/gu)).toHaveLength(105);
     expect(gallery).toContain('href="#promotion-35"'); expect(gallery).toContain('public/buyer-line-sheet.pdf');
     expect(gallery).not.toContain(source.catalog);
+  });
+  it('distinguishes repeated-SKU native image, text and PDF links and names target holds', async () => {
+    const f = await fixture(2), render = f.render.getMockImplementation()!;
+    f.render.mockImplementation(async (channel, p, photo) => {
+      if (p.id === 'R002' && channel === 'story') throw new LayoutHold('photo-too-small');
+      return render(channel, p, photo);
+    });
+    const checked = await prepare({ ...f.request, allowHeld: true }, f.plan);
+    const html = await readFile(join(f.plan, 'proof.html'), 'utf8');
+    for (const row of checked.plan.rows) {
+      for (const channel of ['square', 'story', 'banner'] as const) {
+        const links = [...html.matchAll(/<a href="([^"]+)" aria-label="([^"]+)">/gu)]
+          .filter(match => match[1] === `public/${channel}/${row.id}.png`);
+        if (row.cells.find(cell => cell.target === channel)!.status === 'held') expect(links).toHaveLength(0);
+        else {
+          expect(links.map(match => match[2])).toEqual([nativeLinkName(row, `${channel} PNG`), nativeLinkName(row, `${channel} PNG`)]);
+          expect(html).toContain(`alt="${nativeLinkName(row, `${channel} PNG`)}"`);
+        }
+      }
+      expect(html).toContain(`aria-label="${nativeLinkName(row, 'line-sheet PDF page 1')}"`);
+      expect(html).toContain(`href="#promotion-${row.row}" aria-label="${promotionLinkName(row)}"`);
+    }
+    const [first, second] = checked.plan.rows;
+    expect(first!.sku).toBe(second!.sku); expect(first!.price).not.toBe(second!.price);
+    expect(nativeLinkName(first!, 'square PNG')).not.toBe(nativeLinkName(second!, 'square PNG'));
+    expect(promotionLinkName(second!)).toContain(second!.reasons[0]);
+    expect(JSON.parse(await readFile(join(f.plan, 'private', 'approval.json'), 'utf8')).proofSha256).toBe(digest(html));
+    await publish(f.plan, checked.approval, f.release); await verifyRelease(f.release);
   });
   it('rejects unknown/repeated CLI flags and does not treat verification as approval', async () => {
     expect(await main(['publish', '--plan', '/x', '--out', '/y'], () => {})).toBe(1);

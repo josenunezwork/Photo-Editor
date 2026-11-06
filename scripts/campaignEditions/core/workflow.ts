@@ -3,7 +3,7 @@ import { localPath } from '../../graphicsIntake/paths';
 import { CAPS, CHANNELS, TARGETS, SIZES, boxes, channelPath, digest, hash, json, parsePlan, rect, release, request, requireThat, sha256, status,
   type ChannelEvidence, type Plan, type Request, type SourceRow } from './contract';
 import { captureCatalog, assertCatalog } from './catalog';
-import { child, fresh, read, writeExclusive, writePublic } from './io';
+import { child, complete, fresh, read, writeExclusive, writePublic } from './io';
 import { completion, proof, seal } from './proof';
 import { checkArtifact } from './artifacts';
 import { producers } from './producers';
@@ -94,8 +94,12 @@ export async function prepare(input: Request, destination: string): Promise<Chec
   await writeExclusive(root, 'proof.html', proof(validated, captured.source));
   const check = await checked(root.path, 'plan', undefined, false);
   await captured.unchanged(); await check.unchanged();
-  await writeExclusive(root, 'COMPLETE.json', json(completion(check.approval)));
-  return checked(root.path, 'plan', check.approval);
+  return complete(root, completion(check.approval), async () => {
+    await check.unchangedAfterCompletion();
+    const completed = await checked(root.path, 'plan', check.approval);
+    await captured.unchanged(); await completed.unchanged();
+    return completed;
+  });
 }
 
 export async function publish(planDirectory: string, approval: string, destination: string): Promise<EditionRelease> {
@@ -117,6 +121,10 @@ export async function publish(planDirectory: string, approval: string, destinati
   const zip = await createZip(root, result.files);
   const final = await checked(root.path, 'release', approval, false);
   await unchangedCatalog(); await reviewed.unchanged(); await final.unchanged();
-  await writeExclusive(root, 'COMPLETE.json', json({ version: 1, kind: 'campaign-release', approval, zip }));
-  return result;
+  return complete(root, { version: 1, kind: 'campaign-release', approval, zip }, async () => {
+    await final.unchangedAfterCompletion();
+    const completed = await checked(root.path, 'release', approval);
+    await unchangedCatalog(); await reviewed.unchanged(); await completed.unchanged();
+    return result;
+  });
 }

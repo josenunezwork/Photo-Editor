@@ -45,7 +45,11 @@ export function checkPdf(bytes: Buffer, expectedPages: number): void {
   }
   objects.forEach(checkReferences); checkReferences(trailerData);
   for (const [id, stream] of streams) {
-    const length = resolve(dictionary(object(id)).entries.get('Length'));
+    const entries = dictionary(object(id)).entries, filter = resolve(entries.get('Filter'));
+    requireThat(!entries.has('F') && !entries.has('FFilter') && !entries.has('FDecodeParms'), 'external-pdf-stream-refused');
+    requireThat(filter === undefined || (filter && typeof filter === 'object' && filter.kind === 'name'
+      && (filter.value === 'FlateDecode' || filter.value === 'DCTDecode')), 'unsupported-pdf-stream-filter');
+    const length = resolve(entries.get('Length'));
     requireThat(typeof length === 'number' && Number.isSafeInteger(length) && length >= 0 && length <= bytes.length
       && /^\r?\n?endstream\s+endobj\s*$/u.test(stream.raw.slice(stream.start + length)), 'pdf-stream-length-or-closure');
   }

@@ -1,4 +1,5 @@
-import { lstat } from 'node:fs/promises';
+import { constants } from 'node:fs';
+import { lstat, open, unlink } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { createOutput, checkedOutput, writeExclusive, type OutputFolder } from '../../graphicsPack/files';
 import { read, exactFiles } from '../../catalogCards/io';
@@ -39,6 +40,45 @@ export async function tree(root: string, cap = CAPS.sourceBytes): Promise<Tree> 
 }
 export async function fence(root: string, before: Tree): Promise<void> {
   for (const dir of before.directories) await unchanged(join(root, dir.path), dir.state);
+}
+/** Only the completion entry and its parent's entry-count metadata may differ from the checked tree. */
+export async function fenceCompleted(root: string, before: Tree): Promise<void> {
+  for (const dir of before.directories) {
+    if (dir.path) { await unchanged(join(root, dir.path), dir.state); continue; }
+    const after = await snapshot(root), entries = after.entries.filter(entry => entry.name !== 'COMPLETE.json');
+    const originalIdentity = dir.state.rootIdentity.split(':'), currentIdentity = after.rootIdentity.split(':');
+    // APFS counts the added regular entry in directory nlink; other filesystems leave it unchanged.
+    const addedLinks = BigInt(currentIdentity[3]!) - BigInt(originalIdentity[3]!);
+    requireThat(after.entries.length === entries.length + 1
+      && currentIdentity.slice(0, 3).join(':') === originalIdentity.slice(0, 3).join(':')
+      && (addedLinks === 0n || addedLinks === 1n)
+      && JSON.stringify(entries) === JSON.stringify(dir.state.entries), 'completion-tree-changed');
+  }
+}
+/** A failed final fence retracts only the marker opened by this operation. */
+export async function complete<T>(root: OutputFolder, marker: unknown, validate: () => Promise<T>): Promise<T> {
+  const path = await checkedOutput(root, 'COMPLETE.json');
+  const file = await open(path, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
+  const owned = await file.stat({ bigint: true });
+  async function sameMarker(): Promise<boolean> {
+    await checkedOutput(root, 'COMPLETE.json');
+    const current = await lstat(path, { bigint: true }).catch(error => { if (error.code === 'ENOENT') return null; throw error; });
+    return !!current && current.isFile() && current.dev === owned.dev && current.ino === owned.ino;
+  }
+  try {
+    await file.writeFile(json(marker)); await file.sync();
+    const sealed = await file.stat({ bigint: true });
+    requireThat(await sameMarker(), 'completion-marker-replaced');
+    const result = await validate();
+    requireThat(await sameMarker(), 'completion-marker-replaced');
+    const current = await lstat(path, { bigint: true });
+    requireThat(current.nlink === 1n && current.mode === sealed.mode && current.size === sealed.size
+      && current.mtimeNs === sealed.mtimeNs && current.ctimeNs === sealed.ctimeNs, 'completion-marker-changed');
+    return result;
+  } catch (error) {
+    if (await sameMarker().catch(() => false)) await unlink(path);
+    throw error;
+  } finally { await file.close(); }
 }
 export async function exactPublic(root: string, paths: string[]): Promise<void> {
   const folders = ['square', 'story', 'banner'].filter(c => paths.some(p => p.startsWith(c + '/')));

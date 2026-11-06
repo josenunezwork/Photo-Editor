@@ -1,3 +1,13 @@
+import type { EditionRelease } from '../types';
+
+type ReviewRow = EditionRelease['rows'][number];
+export const promotionName = (row: ReviewRow): string =>
+  `Promotion ${row.id}, row ${row.row} · ${row.product} · SKU ${row.sku} · Price ${row.price}`;
+export const promotionLinkName = (row: ReviewRow): string =>
+  `${promotionName(row)}${row.reasons.length ? ` · Held: ${row.reasons.join('; ')}` : ''}`;
+export const nativeLinkName = (row: ReviewRow, target: string): string =>
+  `Inspect native ${target} · ${promotionName(row)}`;
+
 export const COPY = {
   title: 'Campaign Editions Approval Review',
   intro: 'Inspect every promotion in all three layouts, then open every page of the buyer PDF. Compare the visible product, price and SKU with the literal fields below. The approval covers these exact bytes.',
