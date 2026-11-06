@@ -772,3 +772,9 @@ Single investigations and repairs that did not belong to a numbered series.
 | Spec | Title |
 |---|---|
 | [dg2-browser-hard-checks.md](dg2-browser-hard-checks.md) | Worker identity-gate capability so product best-effort delivery is hard-checked in the browser |
+
+## Bulk production
+
+| Spec | Scope |
+|---|---|
+| [bulk-data-merge.md](bulk-data-merge.md) | Frozen CSV production design and local qualification. |
