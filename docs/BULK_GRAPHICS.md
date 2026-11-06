@@ -6,6 +6,7 @@ Choose the starting point for your job.
 - **A folder of approved campaign or product images.** Start with [one approved image folder](#one-approved-image-folder) below. Enter the canvas sizes once for the entire folder.
 - **Different product photos and prices.** Use [Local Catalog Cards](CATALOG_CARDS.md) to pair each promotion with its SKU photo. Then use [verified catalog cards](#verified-catalog-cards-into-several-sizes) below to carry each promotion, SKU, approved card and upstream hold into the size plan in one invocation.
 - **Social posts, stories, banners and a buyer line sheet from one catalog.** Follow [Campaign Editions](CAMPAIGN_EDITIONS.md) to review each format at its native size, publish the client files together and deliver changes when prices or products change.
+- **Shelf prices and internal SKU barcodes.** Use [Retail Shelf Tickets](RETAIL_TICKETS.md) to prepare fifteen cut cards per US Letter sheet and review the exact PDF before publication.
 - **Transparent artwork or branded photo sets.** Use [Studio Assets](STUDIO_ASSETS.md) to trim and pad artwork or apply a supplied logo to a photo folder. When both light and dark artwork are approved, [choose a visible logo per photo](STUDIO_MARK_VISIBILITY.md) using the symbol or lettering the designer identifies.
 - **Choose final photographs with a client.** Use [Client Selects](CLIENT_SELECTS.md) to share a preview gallery and collect the originals from the returned decisions.
 

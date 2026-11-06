@@ -15,6 +15,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 ## [Unreleased]
 
 ### Added
+- Retail shelf tickets turn an approved price list into printable US Letter sheets with Code 128 barcodes for internal SKUs.
 - Local catalog cards compose exact SKU product photos into audited CSV masters, with a complete offline contact sheet, explicit partial holds and reconstruction verification. Checked cards feed the existing bulk graphics workflow. See [Catalog Cards](docs/CATALOG_CARDS.md).
 - Campaign Editions builds three product graphics and a multi-product buyer line sheet from a verified catalog. Review the outputs offline, publish a client ZIP, and send changed files with removal instructions when an offer changes. See [Campaign Editions](docs/CAMPAIGN_EDITIONS.md).
 - [Studio Assets](docs/STUDIO_ASSETS.md) trims and pads transparent PNGs and applies a supplied logo to photo sets. [Client Selects](docs/CLIENT_SELECTS.md) creates an offline gallery and collects the originals a client approves.

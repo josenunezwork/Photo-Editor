@@ -63,6 +63,14 @@ remainder is tracked elsewhere or was superseded — the entry's *Status note* s
 
 ## Open work
 
+**Retail shelf tickets (2026-11-06).** The [retail ticket workflow](docs/RETAIL_TICKETS.md)
+produces US Letter sheets with 15 cut cards per page. It preserves each product,
+price and internal SKU literally and encodes the SKU as ordinary Code 128.
+A 69-row price list yielded 60 tickets and nine explicit holds. A separate
+16-ticket list exercised a partly filled last page. An independent digital
+reader decoded all 76 tickets at both 300 and 600 dpi after rasterizing the
+published PDFs. Physical printer, scanner and point-of-sale testing remains open.
+
 **Campaign editions and client revisions (2026-11-06).** The [campaign edition workflow](docs/CAMPAIGN_EDITIONS.md)
 produced 180 square, story and banner graphics and a ten-page buyer line sheet from
 60 eligible promotions in a 64-row catalog. A revision produced 183 graphics and
