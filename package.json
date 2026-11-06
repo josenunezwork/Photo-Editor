@@ -68,6 +68,7 @@
     "automation:image-worker": "vite-node scripts/general-image-worker.ts",
     "automation:image-worker:qualify": "vite-node scripts/generalImageWorker/qualifyDocker.ts",
     "automation:image-worker:qualify-task": "VITE_AGENTIC_BUILD=true vite-node scripts/generalImageWorker/qualifyTask.ts",
+    "data:merge": "node scripts/dataMerge/cli.mjs",
     "marketplace:batch": "vite-node scripts/marketplace-batch.ts",
     "graphics:pack": "vite-node scripts/graphics-pack.ts",
     "automation:agent-companion": "GIMPSHOP_LOCAL_AI=1 GIMPSHOP_AGENT_RUNS=1 vite --host 127.0.0.1",
