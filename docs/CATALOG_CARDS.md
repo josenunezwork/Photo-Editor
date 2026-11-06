@@ -53,8 +53,10 @@ refuses the run; it never silently delivers from changed references.
 
 Only a successful verification establishes a delivery. `catalog-run/deliverables/`
 is flat and contains **checked card PNGs only**. Holds never receive a PNG or blank
-placeholder. `proof.html` links all ready cards and lists all held results;
-`report.json` contains the complete reconstructed row set. Before writing
+placeholder. Only after every ready PNG is published, checked against the
+authoritative bytes, and staging is drained does run write `report.json` and
+`proof.html`. The proof links all ready cards and lists all held results;
+the report contains the complete reconstructed row set. Before writing
 `COMPLETE.json`, run checks staged hashes against reconstructed rows, reconstructs
 and checks the complete delivered set again, rechecks original references, and
 fences the evidence/delivery snapshots. A failed check never earns a success marker. Approval evidence,
@@ -180,6 +182,9 @@ all input roots; names and case aliases cannot overwrite existing content.
 Publication writes files exclusively. `READY.json` is the final prepare marker;
 `COMPLETE.json` is the final run marker. An interrupted directory, `cards.pending/`,
 or a deliverables directory without a valid completion marker **is not a delivery**.
+Interruption during card publication leaves any published PNGs and remaining
+staging files in place, with no final `report.json`, final `proof.html` or
+`COMPLETE.json`. The approval proof inside `evidence/` is not a delivery proof.
 Run verify before distribution; use a fresh output directory after any failure.
 Never delete an old output to make a retry pass.
 

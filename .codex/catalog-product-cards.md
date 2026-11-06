@@ -45,6 +45,9 @@ execution authority or browser-bundle authority is added.
   folder. Each staged file is checked against a reconstructed hash and removed
   after copying; the disk bound includes one additional card. The entire final
   set is reconstructed and fenced before completion, never inferred from PNG presence.
+  Final report/proof publication follows the checked card drain. An interruption
+  during that drain leaves published PNGs and pending files protected, but no
+  final report, final proof or COMPLETE; a retry requires a fresh folder.
 - The SHA digest is unsigned. Verification cannot detect coherent total rewriting
   of evidence plus approval without an externally retained original digest.
 - All input trees must stay quiescent. Descriptor/path checks and snapshots catch
@@ -183,3 +186,23 @@ Independent normal preparation also held a native 128 × 128 one-black-pixel
 control (1 of 16,384 qualifying, one nonwhite, maximum deficit 255) and constant
 `#fefefe` (zero qualifying, 16,384 nonwhite, maximum deficit 1). The effectively
 zero-alpha control is covered by the focused unit tests.
+
+## Final publication-order correction
+
+Owner-authorized scoped follow-up to `840471f62`: move only the two final
+report/proof writes after checked PNG publication and removal of `cards.pending`.
+Report format, image bytes, size intake, reconstruction, original-source fences,
+exclusive writes and COMPLETE-last remain unchanged. No recovery or resume path
+is added; interrupted output remains protected and requires a fresh destination.
+
+`npx vitest run scripts/catalogCards/compose.test.ts scripts/catalogCards/workflow.test.ts`
+passed **19/19**. The existing filesystem-hook style observes one delivered PNG
+and two pending PNGs with no final report/proof/COMPLETE, then interrupts and
+checks verification/reuse refusal and preservation. Complete and allowed-partial
+successes retain exact report/proof bytes and counts. Staged/delivered mutation,
+publication collision and the five existing late-evidence fence cases pass.
+These tests use real filesystem operations with mocked reconstruction; the
+owner's frozen SIGINT evidence and independent real-user campaign are separate.
+Scoped ESLint on `workflow.ts` and `workflow.test.ts`, plus `git diff --check`,
+passed. No full gates, central PLAN edits, subagents or push; the owner authorizes
+this follow-up's local scoped commit.
