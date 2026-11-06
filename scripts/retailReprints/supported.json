@@ -1,0 +1,14 @@
+{
+  "scripts/retailTickets/cli.mjs": "58ff310ee426ffcd752fd159cc0715cbac4ae8765b06616800e84bab727215d1",
+  "scripts/retailTickets/code128.mjs": "cf04f98069c8cad82faa512ad69d2acba264c9be0f724cd186ecc5e14b112403",
+  "scripts/retailTickets/csv.mjs": "dea01a11e32f231bcac996a0be140aa62535d400d60a23ce84c207a96a143b2a",
+  "scripts/retailTickets/pdf.mjs": "278aaf66623fb75a956b6bcf26fb69fa27e2c4307bc8f14f4ab5b5eb3dabbc95",
+  "scripts/retailTickets/pdfSyntax.mjs": "8baf0d902d41cfc97a0e4da0370f8633eb25bf29a2f97228d2ce5abd19a268a8",
+  "scripts/retailTickets/LICENSE-JSBARCODE.txt": "636e31528d9409e080917cc4b0c6bc8d6f6f46c07c75c52808709cd81747365c",
+  "scripts/dataMerge/core.mjs": "579d999a361b20a4a2813154aa6672d787f896d5ab4131fa6a2101f679bcd50d",
+  "scripts/dataMerge/font.mjs": "5f52451ad66a84e8be92ff54e1cb267201d9c54c7491d7d4470db6363381e20d",
+  "scripts/dataMerge/shaping.mjs": "1a673043a20a73206207e13085bf3b31d9776b52b895286a3385132f7bf6b418",
+  "scripts/dataMerge/render.mjs": "c76a68362f7588c7c7ee6ce7804657cdaefee6b465262fd7c600d4f004802018",
+  "scripts/dataMerge/files.mjs": "7b2d1addd931e11c177dcfad2f0d710a036b4485ceb0256d9501cdd548d894d8",
+  "package-lock.json": "079733b20261b4ae4915ef13b60af9a2c7a9f5ecc09ae70dc788430c7196727a"
+}
