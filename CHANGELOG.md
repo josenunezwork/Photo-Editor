@@ -72,6 +72,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - The optional agentic build can use a paired local SAM 2.1 worker to preview point- or rectangle-prompted object masks and apply an ordinary selection with Undo. Inference runs on the Mac GPU; the existing offline selection model remains available.
 
 ### Fixed
+- Replacement shelf-ticket reports now require manual review when new held or ambiguous SKU groups suppress all prints and removals, instead of describing that work as no change.
 - Catalog cards publish the final report and proof only after every ready PNG is checked on disk and staging is drained, so interrupted publication cannot advertise missing cards.
 - Catalog card evidence excludes unrelated photo-folder bytes, and nearly blank compositions are held using measured delivery-well pixels.
 - Source-only implementation: General Image steering no longer reports a direction as started when the task has expired or used all of its model calls; the refusal names that reason, the draft stays in the composer, and Continue Assignment clears the stale refusal. Late directions are refused before any queue or image-variant revocation side effect. Unit and browser coverage is written but not yet run.

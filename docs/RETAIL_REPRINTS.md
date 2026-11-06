@@ -35,7 +35,7 @@ The physical identity of a card is its exact `(SKU, product, literal price)` tup
 - A previously held row has no issued old card to remove. An unambiguous repaired current row can require an addition. An unambiguous missing previously ready item can require a withdrawal.
 - A price or product change on an unambiguous unchanged SKU pairs old and new quantities as replacements. Additional and withdrawn copies are counted separately from replacements and ambiguity groups.
 
-A no-change job produces a meaningful report, retains visibility of unchanged holds, produces no ticket PDF, and proposes no removals. A removal-only job likewise produces no ticket PDF but can contain reviewed removal proposals.
+A no-change job has zero printable copies, zero proposed removals and zero newly changed manual-review groups. It retains visibility of unchanged holds and produces no ticket PDF. When prints and removals are both zero but one or more manual groups are newly actionable, the summary instead says “Manual review required” and explains that automatic floor actions are withheld. The private operator report preserves the literal previous/current names and hold reasons, including both groups of a stable-ID SKU rename. Standing holds alone do not trigger this message. Mixed print/manual work and removal-only work retain the floor-action review message; removal-only work produces no ticket PDF.
 
 ## Files and privacy
 
@@ -54,6 +54,8 @@ The companion checks both sources with the existing normal verifier before consu
 Inputs, rows, file sizes, directories, child output and execution time are bounded. Commands are fixed local operations, with no user-supplied executable or shell. Public and marker states require exact inventories, regular files, SHA256 closure and identity checks. Extra or hidden files, symlinks, stale inputs, altered proofs, wrong approvals and marker mutations are refused.
 
 Every preparation and publication needs a fresh output directory. If interrupted, retain the failed directory as provenance and start again elsewhere; do not resume, overwrite, or repair an old stage into a purported completion. A completion marker is written last and validated. The independently retained digest is the trust anchor: replacing a delivery and its supposed approval together is outside a hash's guarantee.
+
+Implementation changes invalidate prepared plans, including changes to the scope-report module. Prepare and review a fresh job to obtain corrected wording. Completed deliveries remain verifiable against their original retained approval: verification checks the approved bytes, not whether historical wording matches today's report generator. An older review-only delivery can therefore retain the old no-change sentence. Do not edit or rehash that delivery to claim it was corrected under its old approval. The report/manifest version remains 1; the supported normal `retail:tickets` source fingerprints and existing releases are unchanged.
 
 ## Focused verification
 

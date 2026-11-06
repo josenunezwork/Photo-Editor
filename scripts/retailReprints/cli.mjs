@@ -4,18 +4,17 @@ import path from 'node:path';
 import { lstat } from 'node:fs/promises';
 import { createRenderer } from '../dataMerge/render.mjs';
 import { checkPdf } from '../retailTickets/pdf.mjs';
-import { physicalDelta } from './delta.mjs';
+import { scopeReport } from './report.mjs';
 import { sha, requireThat, safeDirectory, publish, publishJson, json, eq, identity, get, readJson, inventory, shapeOf, tickets, holdIdentities, marker } from './io.mjs';
 const ROOT = path.resolve(import.meta.dirname, '../..');
 const SOURCE_NAMES = ['tickets.pdf', 'report.json', 'proof.json', 'review.html', 'manifest.json', 'completed.json'];
 const SOURCE_SHAPE = shapeOf(SOURCE_NAMES);
 const GEOMETRY = { page: [612, 792], margin: 36, cell: [180, 144], columns: 3, rows: 5, xDimension: 0.96, quietModules: 10, barHeight: 36, barY: 84 };
-const OWN = ['cli.mjs', 'io.mjs', 'delta.mjs', 'supported.json'].map(name => `scripts/retailReprints/${name}`);
+const OWN = ['cli.mjs', 'io.mjs', 'delta.mjs', 'report.mjs', 'supported.json'].map(name => `scripts/retailReprints/${name}`);
 const unsupported = 'Differing or unsupported design, font, encoder or runtime. Use a qualified full reprint.';
 const digest = value => sha(json(value));
 const validSha = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
 const esc = value => String(value).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
-const minimal = row => ({ row: row.row, fields: row.fields, holds: row.holds });
 const pdfNames = prints => ['report.json', 'removals.html', ...(prints ? ['tickets.pdf'] : [])];
 const privateShape = prints => ({ 'report.json': null, 'review.html': null, ...(prints ? {
   'subset.csv': null, 'subset-work': { 'plan.json': null, public: shapeOf(SOURCE_NAMES.filter(x => x !== 'completed.json')) }, 'subset-release': SOURCE_SHAPE,
@@ -67,18 +66,7 @@ async function release(dir, approval, implementation) {
   requireThat(eq(snapshot, await inventory(dir, SOURCE_SHAPE)), 'Source release changed during verification');
   return { dir, approval, snapshot, manifest, report, proof };
 }
-function scopeReport(old, current, catalog) {
-  const delta = physicalDelta(old.report.rows, current.report.rows);
-  const noWork = delta.demanded.length === 0 && delta.removals.length === 0;
-  const summary = {
-    version: 1, catalog, sameCatalogConfirmed: true,
-    previousReady: old.report.admitted, currentReady: current.report.admitted, previousHeld: old.report.held, currentHeld: current.report.held,
-    ...delta.counts, printCopies: delta.demanded.length, updatePages: Math.ceil(delta.demanded.length / 15), fullCurrentPages: current.report.pages,
-    message: noWork ? 'No ticket changes. No PDF produced. Reordering alone does not change physical tickets. Existing held rows remain visible as unchanged holds. Review any unresolved groups separately.' : 'Review the demanded cards and separate old-label removal proposals before approval. Held and ambiguous goods have no automatic floor action.',
-    previousApproval: old.approval, currentApproval: current.approval,
-  };
-  return { summary, demanded: delta.demanded.map(minimal), removals: delta.removals, reviews: delta.reviews.map(r => ({ ...r, previous: r.previous.map(minimal), current: r.current.map(minimal) })), previous: old.report.rows.map(minimal), current: current.report.rows.map(minimal) };
-}
+
 const style = '<style>body{font:15px system-ui;max-width:1200px;margin:32px auto;padding:0 24px;color:#111;background:white}table{border-collapse:collapse;width:100%;margin:16px 0}th,td{border:1px solid #777;padding:8px;text-align:left;vertical-align:top;white-space:pre-wrap;overflow-wrap:anywhere}th{background:#eee}object{width:100%;height:850px}p{line-height:1.5}@media print{body{margin:0;font-size:11pt}tr{break-inside:avoid}thead{display:table-header-group}.screen{display:none}}@page{size:Letter;margin:0.6in}</style>';
 const documentHtml = (title, body) => Buffer.from(`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title>${style}<body><h1>${esc(title)}</h1>${body}</body></html>`);
 function removalsHtml(report) {
