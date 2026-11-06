@@ -97,6 +97,7 @@ describe('marketplace batch exit codes', () => {
       expect(await main(['--in', inDir, '--out', join(root, 'x'), '--profile', 'walmart'])).toBe(2);
       expect(await main(['--in', inDir, '--out', join(root, 'x'), '--profile', 'nope'])).toBe(2);
       expect(await main(['--in', inDir, '--out', join(root, 'x'), '--profile', 'ebay', '--shadow', 'spotlight'])).toBe(2);
+      expect(await main(['--in', inDir, '--out', join(root, 'x'), '--profile', 'walmart', '--walmart-min', '1500', '--shadow', 'contact-soft'])).toBe(2);
       expect(await main(['--in', join(root, 'missing'), '--out', join(root, 'x'), '--profile', 'ebay'])).toBe(2);
     } finally {
       out.mockRestore(); err.mockRestore();

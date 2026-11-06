@@ -7,7 +7,7 @@ import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { basename, extname, join, resolve } from 'node:path';
 
 import {
-  alphaBoundingBox, canonicalPresetHash, canonicalPresetJson, checkMarketplaceImage, isShadowPresetId, MARKETPLACE_REPORT_SCHEMA,
+  alphaExtent, canonicalPresetHash, canonicalPresetJson, checkMarketplaceImage, isShadowPresetId, MARKETPLACE_REPORT_SCHEMA,
   MarketplaceProfileError, planLayout, resampleComposite, resampleSourceOpaque, resolveProfile, resolveShadowArgs, SHADOW_PRESETS,
   shadowFootprintFromDarkening, summarizeReportImages, summarizeSet, validateMarketplaceReport,
   type LayoutMode, type MarketplaceBatchReportV1, type MarketplaceImageMetrics, type MarketplaceProfile, type MarketplaceReportImage,
@@ -179,6 +179,11 @@ export async function runMarketplaceBatch(args: BatchArgs, deps: BatchDependenci
   if (!isShadowPresetId(args.shadow)) throw new UsageError('--shadow must be one of ' + Object.keys(SHADOW_PRESETS).join(', ') + '.');
   const preset: ShadowPreset = SHADOW_PRESETS[args.shadow];
   const profiles = await resolveProfiles(args);
+  for (const profile of profiles) {
+    // Fail the run up front rather than erroring every image: lane A refuses canvases above the
+    // shadow helper's bound (spec DEVIATION "Walmart with a shadow", open for the round owner).
+    try { resolveShadowArgs(preset, profile.exportCanvas); } catch (error) { throw new UsageError((error instanceof Error ? error.message : String(error)) + ' (profile ' + profile.id + '; use --shadow none or drop the profile)'); }
+  }
   const layoutMode: LayoutMode = 'centre';
   const outDir = resolve(args.outDir);
   const files = await listInputs(args.inDir, args.limit);
@@ -323,7 +328,8 @@ async function processImage(input: ProcessInput): Promise<ImageWork> {
     if (foregroundRgb.byteLength !== pixels * 3) throw new Error('foregroundRgbBase64 has the wrong length');
     const foreground = new Uint8Array(pixels * 4);
     for (let i = 0; i < pixels; i++) { foreground[i * 4] = foregroundRgb[i * 3]!; foreground[i * 4 + 1] = foregroundRgb[i * 3 + 1]!; foreground[i * 4 + 2] = foregroundRgb[i * 3 + 2]!; foreground[i * 4 + 3] = 255; }
-    const bbox = alphaBoundingBox(alpha, source);
+    // Lane A plans the layout from the sub-pixel 0.5 crossing (alphaExtent), not the integer bbox.
+    const bbox = alphaExtent(alpha, source);
     if (!bbox) throw new Error('empty-matte: the cutout found no product pixels (alpha >= 0.5)');
 
     const outputs: OutputWork[] = [];
@@ -340,7 +346,7 @@ interface RenderInput extends ProcessInput {
   readonly sourceSize: { readonly width: number; readonly height: number };
   readonly foreground: Uint8Array;
   readonly alpha: Float32Array;
-  readonly bbox: NonNullable<ReturnType<typeof alphaBoundingBox>>;
+  readonly bbox: NonNullable<ReturnType<typeof alphaExtent>>;
   readonly timings: Record<string, number>;
 }
 
