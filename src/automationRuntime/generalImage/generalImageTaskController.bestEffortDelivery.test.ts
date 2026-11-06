@@ -148,11 +148,18 @@ describe('opt-in relaxed accept', () => {
     expect(f.controller.getSnapshot().terminalReason).not.toBe('relaxed-accepted');
     f.controller.dispose();
   });
-  it('off is byte-identical to the default on the accept path', async () => {
+  it('an explicit relaxedAccept false is byte-identical to the default on the accept path', async () => {
     const accept = (request: GeneralImageModelRequest, index: number) => review(request, index === 1 ? 'revise' : 'accept', index === 1 ? ['minor'] : []);
     const snapshot = async (options?: GeneralImageTaskControllerOptions) => { const f = await run({ pixel: bright, critic: accept, ...(options ? { options } : {}) }); const json = JSON.stringify(f.controller.getSnapshot()); f.controller.dispose(); return json; };
     const baseline = await snapshot();
     expect(await snapshot({ deliveryPolicy: { relaxedAccept: false } })).toBe(baseline);
     expect(JSON.parse(baseline)).toMatchObject({ phase: 'ready', terminalReason: 'accepted', selectedCandidateId: 'candidate-2', delivery: { candidateId: 'candidate-2', basis: 'accepted', stopReason: null } });
+  });
+  it('relaxedAccept on leaves a run whose first review accepts byte-identical to the default', async () => {
+    const acceptFirst = (request: GeneralImageModelRequest) => review(request, 'accept', []);
+    const snapshot = async (options?: GeneralImageTaskControllerOptions) => { const f = await run({ pixel: bright, critic: acceptFirst, ...(options ? { options } : {}) }); const json = JSON.stringify(f.controller.getSnapshot()); f.controller.dispose(); return json; };
+    const baseline = await snapshot();
+    expect(await snapshot({ deliveryPolicy: { relaxedAccept: true } })).toBe(baseline);
+    expect(JSON.parse(baseline)).toMatchObject({ phase: 'ready', terminalReason: 'accepted', selectedCandidateId: 'candidate-1', delivery: { candidateId: 'candidate-1', basis: 'accepted' } });
   });
 });

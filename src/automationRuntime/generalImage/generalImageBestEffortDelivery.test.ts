@@ -78,6 +78,11 @@ describe('best-effort eligibility', () => {
   it('excludes failed hard checks', () => { expect(pickId([candidate(1, { review: 'accepted', findings: [], hard: 'failed' }), rejected(2)])).toBe('candidate-2'); });
   it.each(['critical', 'major'] as const)('excludes an introduced %s finding (a visible new artifact)', severity => {
     expect(pickId([candidate(1, { findings: [finding(severity, 'introduced')] }), rejected(2)])).toBe('candidate-2');
+    // rejected(2) alone cannot prove exclusion: an inherited critical finding already loses to it on rank.
+    // The candidate itself must be ineligible, and must lose to a pick it would otherwise outrank.
+    expect(generalImageDeliveryRank(candidate(1, { findings: [finding(severity, 'introduced')] }), 1)).toBeNull();
+    expect(generalImageDeliveryRank(candidate(1, { findings: [finding(severity)] }), 1)).not.toBeNull();
+    expect(pickId([candidate(1, { findings: [finding(severity, 'introduced')] }), candidate(2, { review: 'rejected', findings: [finding('critical'), finding('critical')] })])).toBe('candidate-2');
   });
   it('excludes a gate fail and a gate throw, and runs the gate only on candidates past the static checks', () => {
     const gate = vi.fn((entry: GeneralImageCandidate): GeneralImageDeliveryGateResult => entry.id === 'candidate-1' ? FAIL : { pass: true, failures: [], measured: ['de_p95'] });
