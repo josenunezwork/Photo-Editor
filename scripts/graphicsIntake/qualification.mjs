@@ -141,9 +141,21 @@ const heldReview = await readFile(join(root, 'held-intake/review.txt'), 'utf8');
 assert.match(heldReview, /2 completed; 1 held; 0 unfinished/); assert.match(heldReview, /blank-required/);
 const heldManifest = JSON.parse(await readFile(join(root, 'held-intake/manifest.json'), 'utf8'));
 assert.equal(heldManifest.assets.length, 2);
-await copyFile(join(root, 'campaign/background.png'), join(root, 'campaign/proof.png'));
-await command('orphan-proof-refused', intake('batch', join(root, 'campaign'), 'orphan', ['--allow-held']), 1, /orphan files/);
-await rm(join(root, 'campaign/proof.png'));
+const proofPath = join(root, 'campaign/proof.png'), savedProof = await readFile(proofPath);
+const orphanPath = join(root, 'campaign/foreign-proof.png');
+await assert.rejects(readFile(orphanPath), { code: 'ENOENT' });
+await copyFile(join(root, 'campaign/background.png'), orphanPath);
+try {
+  await command('orphan-proof-refused', intake('batch', join(root, 'campaign'), 'orphan', ['--allow-held']), 1, /1 orphan files.*foreign-proof\.png/);
+} finally { await rm(orphanPath); }
+assert.deepEqual(await readFile(proofPath), savedProof);
+await copyFile(join(root, 'campaign/background.png'), proofPath);
+try {
+  assert.notEqual(hash(await readFile(proofPath)), hash(savedProof));
+  await command('tampered-frozen-proof-refused', intake('batch', join(root, 'campaign'), 'tamper-frozen-proof', ['--allow-held']), 1, /Frozen design or reviewed proof changed/);
+} finally { await writeFile(proofPath, savedProof); }
+assert.deepEqual(await readFile(proofPath), savedProof);
+await command('restored-proof-upstream-audit', merge('audit', '--out', join(root, 'campaign')));
 for (const [name, mutate, pattern] of [
   ['run.json', record => { record.sourceSha256 = '0'.repeat(64); }, /Stale or edited run proof/],
   ['receipt-0001.json', record => { record.filename = '../../outside.png'; }, /content binding changed/],
