@@ -8,6 +8,7 @@
   },
   "scripts": {
     "graphics:prepare": "vite-node scripts/graphicsIntake/cli.ts",
+    "catalog:cards": "vite-node scripts/catalogCards/cli.ts",
     "clean": "node scripts/clean.mjs",
     "dev": "vite",
     "build": "tsc -b && vite build",

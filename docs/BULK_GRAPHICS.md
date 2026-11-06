@@ -2,6 +2,10 @@
 
 Choose the starting point for your job.
 
+To place exact SKU product photos into audited retail masters before sizing, use
+[Local Catalog Cards](CATALOG_CARDS.md). Its checked `deliverables/` folder feeds
+the approved-folder workflow below directly.
+
 - **One design, many prices, offers or locations.** Follow [CSV Data Merge](DATA_MERGE.md) to prepare a sample using your artwork and font. Review the proof, approve it and render one master PNG per passing row. Then use [the audited batch workflow](#spreadsheet-campaign-into-several-sizes) below to produce all delivery sizes.
 - **A folder of approved campaign or product images.** Start with [one approved image folder](#one-approved-image-folder) below. Enter the canvas sizes once for the entire folder.
 

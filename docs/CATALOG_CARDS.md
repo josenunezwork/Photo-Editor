@@ -1,0 +1,207 @@
+# Local Catalog Cards
+
+Place exact product photos into an empty white well on strictly audited CSV
+retail or promotional masters. Everything runs locally in the development
+checkout: the existing `data:merge` audit uses its installed Chromium renderer;
+photo inspection, decoding, fitting and composition use the shipped graphics
+pack code. No service, provider, browser editor, upload or agent authority is added.
+
+## Prepare, review and deliver
+
+First finish and audit the [CSV master batch](DATA_MERGE.md). Prepare a flat
+folder containing the approved product originals. Choose an integer rectangle
+`X,Y,W,H` in the original template's pixel coordinates. The **entire** rectangle
+must be opaque white in the original template and in every actual completed
+master, on canvas, and disjoint from every text-slot and protected rectangle.
+It is not sufficient that just the fitted photo area is white.
+
+```sh
+npm run catalog:cards -- prepare --batch '/work/retail-run' \
+  --photos '/work/product-photos' --box 600,200,480,400 \
+  --out '/work/catalog-plan' --approved-srgb-white
+```
+
+The flag asserts that you have reviewed the originals' semantic product identity,
+that their pixels represent sRGB, and that opaque white composition is acceptable.
+These are operator decisions. Filename matching, successful decoding and technical
+checks never recognize the product or approve its commercial identity. No color
+conversion or metadata stripping is used to admit an incompatible photo.
+
+Read `catalog-plan/proof.html`. It includes actual full-resolution compositions
+for the first three ready rows (or every ready row if fewer), and **all** literal
+row fields, IDs, SKUs, exact photo/master filenames and hashes, reasons for holds,
+fitted placement and expected output hashes. Inspect the sample images at native
+size. Approve the printed digest only after reviewing the samples and all row
+bindings:
+
+```sh
+npm run catalog:cards -- run --plan '/work/catalog-plan' \
+  --approve PRINTED_APPROVAL_DIGEST --out '/work/catalog-run'
+npm run catalog:cards -- verify --out '/work/catalog-run'
+```
+
+The approval binds the exact config, partial allowance, all frozen batch/photo
+files, literal row identities, fitted geometry, expected composed bytes, sample
+bytes and exact proof HTML. Source and dependency hashes bind the composer version.
+`run` reconstructs the approved plan, copies its evidence into the new run, and
+rechecks the current original batch and entire photo folder against the frozen
+file inventory and original directory/file device-and-inode identities before
+and after production. Byte-identical reference replacement also refuses; in-place
+byte restoration preserves identity. Any replacement, addition or removal
+refuses the run; it never silently delivers from changed references.
+
+Only a successful verification establishes a delivery. `catalog-run/deliverables/`
+is flat and contains **checked card PNGs only**. Holds never receive a PNG or blank
+placeholder. `proof.html` links all ready cards and lists all held results;
+`report.json` contains the complete reconstructed row set. Before writing
+`COMPLETE.json`, run checks staged hashes against reconstructed rows, reconstructs
+and checks the complete delivered set again, rechecks original references, and
+fences the evidence/delivery snapshots. A failed check never earns a success marker. Approval evidence,
+originals and sample previews are in `evidence/`, outside deliverables.
+
+## Exact SKU binding and partial delivery
+
+By default each photo stem must equal the exact audited `row.id`: row ID `ABC-01`
+uses `ABC-01.png`, `ABC-01.jpg` or `ABC-01.jpeg`. It does not use the master filename,
+CSV row number or position. `abc-01.png` does not match `ABC-01`. No normalization,
+fuzzy matching, case fallback, paths in cells or nearest-name fallback exists.
+
+For a visible SKU column, add `--sku-field sku`. The field must be a real named
+text slot in the audited template and its CSV. An unknown column or hidden metadata
+field refuses the job. Repeated SKU values are allowed: distinct audited row IDs
+share the exact photo, while retaining their own master text and output filename.
+SKUs use 1–48 ASCII letters, digits, `_` or `-`, beginning with a letter or digit;
+Windows device names are excluded. Empty and invalid SKUs remain explicit holds.
+
+Supported extensions are PNG, JPG and JPEG, with the pack's strict container,
+metadata, JPEG-table and decoding admission. Same-stem JPG and PNG files are
+ambiguous and hold all matching rows. Missing, unsupported, corrupt, empty-white
+and upscale-requiring photos hold only affected rows. Fully transparent photos
+and photos whose fitted white composite has no non-white pixels are held. A
+matching unsupported extension is reported separately from a missing stem.
+Unused originals remain in the approved frozen inventory; they never become
+implicit matches. Upstream held reasons remain distinct from photo/SKU reasons.
+
+Default preparation refuses any held row. To deliberately deliver the good
+subset, prepare with `--allow-held`. The allowance is part of the approval;
+there is no run-time bypass flag:
+
+```sh
+status=0
+npm run catalog:cards -- prepare --batch '/work/retail-run' \
+  --photos '/work/product-photos' --box 600,200,480,400 \
+  --sku-field sku --allow-held --out '/work/catalog-partial-plan' \
+  --approved-srgb-white || status=$?
+case "$status" in
+  0|2) cat '/work/catalog-partial-plan/READY.json' ;;
+  *) exit "$status" ;;
+esac
+```
+
+Inspect the proof before using the digest. Prepare, run and verify return **2**
+for an explicitly allowed partial set, **0** for a complete set, and **1** for
+refusal or incomplete evidence. Handle intentional partial exits separately;
+joining the workflow with `&&` stops at exit 2. A zero-ready-row plan refuses.
+Unfinished upstream work, orphan outputs, tampered audits, unsafe files and
+resource-limit failures cannot be allowed by `--allow-held`.
+
+## Forward the checked cards
+
+After successful catalog verification and visual review, use the directory
+without copying, manually selecting or renaming cards:
+
+```sh
+npm run graphics:prepare -- folder '/work/catalog-run/deliverables' \
+  --size square=600x600 --size wide=900x500 \
+  --out '/work/card-sizes' --approved-srgb-white
+npm run graphics:pack -- --manifest '/work/card-sizes/manifest.json' \
+  --out '/work/card-delivery'
+npm run graphics:pack -- --verify '/work/card-delivery'
+```
+
+Choose sizes that do not upscale the cards; the example sizes are illustrative.
+`graphics:pack` consumes the generated manifest whose sources point directly
+into `deliverables/`. No per-card manifest editing is needed. A partial catalog's
+held rows stay in its own report: downstream folder mode sees only its checked
+cards and does not independently claim CSV completeness. See [bulk graphics](BULK_GRAPHICS.md).
+
+## Verification, limits and recovery
+
+Verification requires the same checkout/dependencies and upstream rendering
+environment used to prepare the evidence. It does **not** require the current
+originals: it audits the frozen batch using the shipped strict audit, replans
+CSV rows, re-inspects/decodes frozen photos, checks the original and master wells,
+reconstructs all exact PNG bytes, and compares the complete expected file set,
+report, proof, approval and every preview. Original persistent identities are
+validated as closed data; they are distinct from the copied evidence’s filesystem
+identities and do not require original files during verification. Changing a report hash does not bless
+changed pixels, cross-row swaps, deleted rows or a changed row/SKU binding.
+
+The full frame is fitted with `planFit` and the existing linear-light separable
+resampler, without crop, upscale or fallback. Only fitted pixels inside the
+requested well are copied; every outside pixel is checked against the mastered
+card byte-for-byte. PNG files use the pack-compatible opaque RGBA encoding;
+master metadata is not propagated into new card files.
+
+| Bound | Maximum |
+| --- | --- |
+| Audited CSV rows | 200, including holds |
+| Entries per flat batch or photo directory | 1024 |
+| Bytes per file / combined frozen evidence | 32 MiB / 512 MiB |
+| Card canvas | Existing data-merge bounds: 2400 px per side, 4 million pixels |
+| Aggregate card pixels | 200 million |
+| Photo dimensions | Existing pack bounds: 8192 px per side, 16 million pixels |
+| Fit work and scratch memory | Existing pack bounds: 100 million units per fit, 2 billion total; 512 MiB scratch |
+| Plan, proof or report | 4 MiB each |
+| Prepared preview count | First 3 ready rows |
+| Aggregate deliverables (separate from evidence) | 1 GiB, consistently admitted and checked |
+| Conservative output disk bound | 2 GiB; output creation reserves that free space plus 64 MiB |
+
+Files are processed sequentially; image memory does not grow with row count.
+Checked staging files are removed one at a time after exclusive copying; the
+conservative disk estimate includes the peak additional card copy.
+Work/disk admission happens before photo rendering and upstream audit. Evidence
+copying is separately bounded before capture. Flat directories reject subfolders,
+symlinks, hardlinks, special files and case/compatibility-Unicode collisions.
+Frozen names use safe ASCII letters, digits, dots, `_` and `-`; all source paths
+are exact local paths without traversal. Plan JSON is untrusted: only its closed,
+validated configuration is used to reconstruct all derived values.
+
+Output parents must already exist. Output directories must be new and outside
+all input roots; names and case aliases cannot overwrite existing content.
+Publication writes files exclusively. `READY.json` is the final prepare marker;
+`COMPLETE.json` is the final run marker. An interrupted directory, `cards.pending/`,
+or a deliverables directory without a valid completion marker **is not a delivery**.
+Run verify before distribution; use a fresh output directory after any failure.
+Never delete an old output to make a retry pass.
+
+File-descriptor/path identities and nanosecond timestamps surround reads;
+directory snapshots surround capture, audit and reconstruction. Standalone verify
+fences the root, deliverables, evidence, batch, photos and previews directories
+through the final report/proof checks, so a late child-file edit cannot hide
+behind unchanged ancestor-directory metadata. Originals are
+rehashed at run boundaries. Keep sources and outputs quiescent: portable Node
+filesystem calls cannot lock the entire directory tree against a hostile active
+writer or prevent changes after the last check. Private output permissions reduce
+accidental concurrent changes. Approval is an operator-supplied digest, not a
+signature or remote attestation; a party rewriting an entire coherent evidence
+bundle and its approval can create a new internally consistent bundle. Retain the
+original approval digest separately when that threat matters.
+
+## Focused qualification
+
+```sh
+node scripts/catalogCards/qualification.mjs \
+  '/existing/private/evidence-directory' '/licensed/local/static-font.ttf'
+npx vitest run scripts/catalogCards/compose.test.ts scripts/catalogCards/workflow.test.ts
+npx eslint scripts/catalogCards
+```
+
+The qualifier makes its own small cards/photos, uses the normal npm CLI entries,
+retains commands and outputs under a unique evidence directory, and exercises
+real Chromium-backed strict audit, complete and partial runs, duplicate SKUs,
+mutation/refusal/restoration, identical-byte file/directory replacement, staged
+and delivered card substitution during real publication, collision preservation,
+exact pixels, bounds and downstream handoff. It
+never reads or changes independent qualification fixtures. See the
+[implementation record](../.codex/catalog-product-cards.md) for actual results.
