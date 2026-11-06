@@ -1,5 +1,5 @@
 import { dimensionText } from '@/lib/shell/copyFormat';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { downloadBlob } from '@/lib/export/encode';
 import { MARKETPLACE_PROFILES, resolveProfile } from '@/lib/marketplace/profiles';
 import { SHADOW_PRESETS, type ShadowPresetId } from '@/lib/marketplace/shadowPresets';
@@ -8,7 +8,7 @@ import { useLibraryStore } from '@/state/libraryStore';
 import { Dialog } from '@/ui/primitives/Dialog';
 import { COPY, SHADOW_LABELS, SKIP_LABELS } from './marketplaceBatchCopy';
 import { exportPlan, resultCards, ruleReasons } from './marketplaceBatchModel';
-import { classifyMarketplaceInput, marketplaceInputSize, downloadableMarketplaceReport, runMarketplaceBatchInBrowser, type MarketplaceInputItem, type MarketplaceInputRoute, type MarketplaceRunResult } from './marketplaceRun';
+import { prepareMarketplaceInput, downloadableMarketplaceReport, runMarketplaceBatchInBrowser, type MarketplaceInputItem, type MarketplaceInputRoute, type MarketplaceRunResult } from './marketplaceRun';
 import { projectDocumentItems } from './projectSource';
 
 type Listed = { item: MarketplaceInputItem; route: MarketplaceInputRoute; size?: string };
@@ -26,6 +26,12 @@ export function MarketplaceBatchDialog({ onClose }: { onClose(): void }) {
   const mounted = useRef(true);
   const [progress, setProgress] = useState(''), [result, setResult] = useState<MarketplaceRunResult | null>(null), [error, setError] = useState('');
   const [urls, setUrls] = useState<Record<string, string>>({});
+  const stop = useRef<HTMLButtonElement>(null), results = useRef<HTMLHeadingElement>(null);
+  const finishingFocus = useRef<Element | null>(null);
+  useLayoutEffect(() => {
+    if (result && finishingFocus.current && (document.activeElement === finishingFocus.current || document.activeElement === document.body)) results.current?.focus();
+    finishingFocus.current = null;
+  }, [result]);
   const abort = useRef(new AbortController());
   const intake = useRef(new AbortController());
   useEffect(() => { mounted.current = true; intake.current = new AbortController(); return () => { mounted.current = false; abort.current.abort(); intake.current.abort(); }; }, []);
@@ -40,11 +46,8 @@ export function MarketplaceBatchDialog({ onClose }: { onClose(): void }) {
       await new Promise<void>(resolve => setTimeout(resolve, 0));
       try {
         if (signal.aborted) break;
-        const loaded = await original.load(signal);
-        const item = { ...original, load: async () => loaded };
-        const route = await classifyMarketplaceInput(loaded, false);
-        const dimensions = await marketplaceInputSize(loaded);
-        listed.push({ item, route, size: dimensions ? dimensionText(dimensions.width, dimensions.height) : undefined });
+        const prepared = await prepareMarketplaceInput(original, signal);
+        listed.push({ ...prepared, size: prepared.size ? dimensionText(prepared.size.width, prepared.size.height) : undefined });
       } catch { listed.push({ item: original, route: { route: 'skip', reason: 'unavailable' } }); }
     }
     if (mounted.current && !signal.aborted) { setItems(old => [...old, ...listed]); setPending(false); }
@@ -56,7 +59,7 @@ export function MarketplaceBatchDialog({ onClose }: { onClose(): void }) {
       const dir = await pickDirectory();
       if (dir && !signal.aborted) {
         const found = await listOpenableFilesInDirectory(dir, name => /\.(png|jpe?g)$/i.test(name));
-        if (!signal.aborted) await add(found.map(entry => fileItem(entry.file, 'folder', entry.path)));
+        if (!signal.aborted) await add(found.map(({ handle, path, file: { name } }) => ({ id: `file-${nextId++}`, name, path, origin: 'folder', async load() { return { kind: 'bytes', bytes: new Uint8Array(await (await handle.getFile()).arrayBuffer()) }; } })));
       }
     } catch (e) { if (mounted.current) setError(e instanceof Error ? e.message : String(e)); }
     finally { if (mounted.current) setPending(false); }
@@ -71,13 +74,13 @@ export function MarketplaceBatchDialog({ onClose }: { onClose(): void }) {
   if (!profiles.includes('walmart')) minimum = null;
   async function run() {
     abort.current = new AbortController(); setState('running'); setResult(null); setError('');
-    try { const next = await runMarketplaceBatchInBrowser(items.map(entry => entry.item), { profileIds: profiles, walmartMin: minimum, shadow }, {}, { signal: abort.current.signal, progress: (done, total, current) => setProgress(COPY.progress(done, total, current)) }); setResult(next); setState(next.stopped ? 'stopped' : 'done'); }
+    try { const next = await runMarketplaceBatchInBrowser(items.map(entry => entry.item), { profileIds: profiles, walmartMin: minimum, shadow }, {}, { signal: abort.current.signal, progress: (done, total, current) => setProgress(COPY.progress(done, total, current)) }); finishingFocus.current = document.activeElement === stop.current ? stop.current : null; setResult(next); setState(next.stopped ? 'stopped' : 'done'); }
     catch (e) { setError(e instanceof Error ? e.message : String(e)); setState('idle'); }
   }
   const downloads = result ? exportPlan(result, includeWarnings) : [];
   const cards = result ? resultCards(result) : [];
   return <Dialog open onOpenChange={open => { if (!open) { abort.current.abort(); intake.current.abort(); onClose(); } }} title={COPY.title} surfaceWidthClass="w-[min(760px,calc(100vw-24px))]">
-    <div className="max-h-[75vh] space-y-4 overflow-y-auto p-1 text-primary" data-marketplace-run-state={state}>
+    <div className="space-y-4 p-1 text-primary" data-marketplace-run-state={state}>
       <section className="space-y-2"><h3 className="font-semibold">{COPY.images}</h3>
         <div className="flex flex-wrap gap-2"><label className={button + ' focus-within:ring-2 focus-within:ring-accent'}>{COPY.addFiles}<input className="sr-only" type="file" accept="image/png,image/jpeg" multiple disabled={locked} onChange={event => { const files = Array.from(event.target.files ?? []); event.target.value = ''; void add(files.map(file => fileItem(file, 'file'))); }} /></label>
           {supportsDirectoryPicker() && <button className={button} disabled={locked} onClick={() => void folder()}>{COPY.addFolder}</button>}
@@ -91,9 +94,9 @@ export function MarketplaceBatchDialog({ onClose }: { onClose(): void }) {
       <fieldset disabled={locked} className="space-y-1"><legend className="font-semibold">{COPY.shadow}</legend>{Object.values(SHADOW_PRESETS).map(preset => <label className="mr-3 inline-flex items-center [@media(pointer:coarse)]:min-h-[44px]" key={preset.id}><input type="radio" name="shadow" checked={shadow === preset.id} disabled={preset.id !== 'none'} onChange={() => setShadow(preset.id)} /> {SHADOW_LABELS[preset.id]}</label>)}<p>{COPY.shadowRefusal}</p></fieldset>
       <p>{COPY.worker}</p>
       {invalid && <p>{invalid}</p>}{error && <p role="alert">{error}</p>}
-      {running ? <><p role="status">{progress}</p><button className={button} onClick={() => abort.current.abort()}>{COPY.stop}</button></> : <button className={button + ' border-action-border bg-action text-white hover:bg-action-hover'} disabled={!!invalid} onClick={() => void run()}>{COPY.run(items.length)}</button>}
-      {state === 'stopped' && <p role="status">{COPY.stopped}</p>}
-      {result && <section className="space-y-2"><h3 className="font-semibold">{COPY.results}</h3><p>{COPY.summary(result.report.summary.checked, result.report.summary.passed, result.report.summary.warned, result.report.summary.failed)}</p>
+      <p role="status" aria-atomic="true">{running ? progress : result ? `${result.stopped ? COPY.stopped + ' ' : result.completion.state === 'result-limit' ? COPY.resultLimit + ' ' : ''}${COPY.results}: ${COPY.summary(result.report.summary.checked, result.report.summary.passed, result.report.summary.warned, result.report.summary.failed)}${result.completion.unfinished ? ' ' + COPY.unfinished(result.completion.unfinished) : ''}` : ''}</p>
+      {running ? <button ref={stop} className={button} onClick={() => abort.current.abort()}>{COPY.stop}</button> : <button className={button + ' border-action-border bg-action text-white hover:bg-action-hover'} disabled={!!invalid} onClick={() => void run()}>{COPY.run(items.length)}</button>}
+      {result && <section className="space-y-2"><h3 ref={results} tabIndex={-1} className="focus-ring font-semibold">{COPY.results}</h3>
         {Object.entries(result.report.set).map(([id, set]) => <p key={id}>{id}: {COPY.set(set.outliers.length, set.presetHashIdentical, set.layoutHashIdentical)}</p>)}
         <div role="list" className="grid gap-2 sm:grid-cols-2">{cards.map((card, index) => <article role="listitem" className={'min-w-0 rounded border p-2 ' + verdictBorder[card.verdict]} key={`${card.name}-${index}`}>{card.output && urls[card.output.path] && <img className="h-28 max-w-full object-contain" src={urls[card.output.path]} alt="" />}<p className="break-all">{card.name} {card.output?.profileId}</p><strong>{COPY[card.verdict]}</strong>{card.image.error && <p>{card.image.error}</p>}{card.output && <ul>{ruleReasons(card.output.verdict).map(reason => <li key={reason.rule}>{reason.label}: {reason.value} — {reason.limit}</li>)}</ul>}</article>)}</div>
         {result.skipped.map(({ item, reason }, index) => <p key={`${item.id}-${index}`}>{item.name}: {SKIP_LABELS[reason]}</p>)}<p>{COPY.notChecked}</p>

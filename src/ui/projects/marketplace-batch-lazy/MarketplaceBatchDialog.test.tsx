@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup } from '@testing-library/react';
 import { COPY, RULE_LABELS, SKIP_LABELS } from './marketplaceBatchCopy';
@@ -36,7 +36,7 @@ function stubResult(stopped = false): MarketplaceRunResult {
     outputs: [{ profileId: 'amazon-main', path: 'images/amazon-main/' + name + '.png', verdict: { overall, driftOverride: false,
       rules: overall === 'fail' ? [{ rule: 'enlargement', verdict: 'fail', value: 70, limit: 'layout scale <= 4' }] : [] } }] });
   return { report: { images: [image('good', 'pass'), image('bad', 'fail')], summary: { checked: 2, passed: 1, warned: 0, failed: 1 }, set: {} },
-    files: new Map(), skipped: [{ item: { id: 'skip', name: 'opaque.png', path: 'opaque.png' }, reason: 'opaque' }], stopped } as unknown as MarketplaceRunResult;
+    files: new Map(), skipped: [{ item: { id: 'skip', name: 'opaque.png', path: 'opaque.png' }, reason: 'opaque' }], stopped, completion: { state: stopped ? 'stopped' : 'complete', planned: 3, completed: 2, skipped: 1, unfinished: 0 } } as unknown as MarketplaceRunResult;
 }
 async function addFile(name = 'sample.png') {
   fireEvent.change(document.querySelector('input[type=file]')!, { target: { files: [new File(['invalid'], name, { type: 'image/png' })] } });
@@ -63,11 +63,55 @@ it('can add another input after Stop and identifies partial results', async () =
   await addFile();
   fireEvent.click(screen.getByRole('button', { name: COPY.run(1) }));
   fireEvent.click(await screen.findByRole('button', { name: COPY.stop }));
-  await screen.findByText(COPY.stopped);
+  await waitFor(() => expect(screen.getByRole('status').textContent).toContain(COPY.stopped));
   await addFile('next.png');
   expect((screen.getByRole('button', { name: COPY.run(2) }) as HTMLButtonElement).disabled).toBe(false);
   vi.mocked(runMarketplaceBatchInBrowser).mockResolvedValue(stubResult());
   fireEvent.click(screen.getByRole('button', { name: COPY.run(2) }));
   await waitFor(() => expect(document.querySelector('[data-marketplace-run-state]')?.getAttribute('data-marketplace-run-state')).toBe('done'));
   expect(runMarketplaceBatchInBrowser).toHaveBeenCalledTimes(2);
+});
+
+it.each([false, true])('announces completion once and restores focused Stop to Results (stopped=%s)', async stopped => {
+  let complete!: (result: MarketplaceRunResult) => void;
+  vi.mocked(runMarketplaceBatchInBrowser).mockImplementation(() => new Promise(resolve => { complete = resolve; }));
+  render(<MarketplaceBatchDialog onClose={() => {}} />);
+  const status = screen.getByRole('status');
+  await addFile();
+  fireEvent.click(screen.getByRole('button', { name: COPY.run(1) }));
+  const stop = await screen.findByRole('button', { name: COPY.stop });
+  stop.focus();
+  if (stopped) fireEvent.click(stop);
+  await act(async () => complete(stubResult(stopped)));
+  expect(screen.getAllByRole('status')).toEqual([status]);
+  expect(status.getAttribute('aria-atomic')).toBe('true');
+  expect(status.textContent).toBe(`${stopped ? COPY.stopped + ' ' : ''}${COPY.results}: ${COPY.summary(2, 1, 0, 1)}`);
+  expect(document.activeElement).toBe(screen.getByRole('heading', { name: COPY.results }));
+  expect(screen.queryByRole('button', { name: COPY.stop })).toBeNull();
+});
+it.each([false, true])('preserves deliberate focus away from Stop (stopped=%s)', async stopped => {
+  let complete!: (result: MarketplaceRunResult) => void;
+  vi.mocked(runMarketplaceBatchInBrowser).mockImplementation(() => new Promise(resolve => { complete = resolve; }));
+  render(<MarketplaceBatchDialog onClose={() => {}} />);
+  await addFile();
+  fireEvent.click(screen.getByRole('button', { name: COPY.run(1) }));
+  const stop = await screen.findByRole('button', { name: COPY.stop });
+  stop.focus();
+  if (stopped) fireEvent.click(stop);
+  const heading = screen.getByRole('heading', { name: COPY.images });
+  heading.tabIndex = -1; heading.focus();
+  await act(async () => complete(stubResult(stopped)));
+  expect(document.activeElement).toBe(heading);
+});
+it('announces the result limit and unfinished count in the single status', async () => {
+  const result = stubResult();
+  result.completion = { state: 'result-limit', planned: 10, completed: 2, skipped: 1, unfinished: 7 };
+  vi.mocked(runMarketplaceBatchInBrowser).mockResolvedValue(result);
+  render(<MarketplaceBatchDialog onClose={() => {}} />);
+  await addFile();
+  fireEvent.click(screen.getByRole('button', { name: COPY.run(1) }));
+  await screen.findByRole('heading', { name: COPY.results });
+  expect(screen.getAllByRole('status')).toHaveLength(1);
+  expect(screen.getByRole('status').textContent).toContain(COPY.resultLimit);
+  expect(screen.getByRole('status').textContent).toContain(COPY.unfinished(7));
 });

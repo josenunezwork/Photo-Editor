@@ -994,3 +994,82 @@ fixture verdicts then. Phase 1 has no direct CLI/worker/automation-file overlap 
 DG2 or MKT1b. Registration files and the two documentation sections may require serial
 integration if another lane or main changed them. Preserve the leaf's bounded routing and
 the narrow bundle headroom; do not absorb Phase 2 until its dependencies are accepted.
+
+## Phase 1 frozen-review response — 2026-11-06
+
+Follow-up baseline: `1d7d738285489a7ee23a81b609409bf5ca91ac75`, clean `astra/mkt2`.
+The owner assigned the four frozen review findings below to the same sole writer.
+Ownership remains the marketplace UI/tests, focused browser spec, only earned improvements
+in the five marketplace census rows, and this receipt. No Phase 2, provider/worker authority,
+paid call, push, merge, rebase, unrelated change, or budget increase is included.
+
+1. The dialog keeps one mounted atomic `role=status` through idle, running, completion and
+   Stop. It reuses Results/count copy and adds the existing stopped sentence only there.
+   A layout effect moves an actively focused Stop to the Results heading after completion;
+   a deliberate focus move elsewhere wins. The former duplicate stopped status is removed.
+2. The shared Dialog body owns vertical scrolling. The nested 75vh scroller is removed;
+   actions/results remain in normal document order. Browser geometry/census proof is pending
+   the owner's exclusive-slot marker at this initial implementation checkpoint.
+3. Intake retains the original file/project loader or directory handle, route, dimensions
+   and a SHA-256 content identity, never a loader closure over decoded/loaded buffers. The
+   inspection WeakMap is removed. Every load transfers a fresh temporary container whose
+   byte-view reference is cleared in `finally`; processing rereads, reclassifies and hashes
+   serially, refusing changed content/dimensions or inaccessible sources. Underlying bytes
+   are not zeroed or modified. The production loaders already return fresh containers.
+   Existing `documentByteAdmission`/`documentTabs` limits account for document/GPU/history
+   state, while `imageCohortSchema` quotas account for durable Library storage. Neither is
+   an appropriate reusable admission seam for this ephemeral download set; no broad import
+   or persistent store was added. A local **64 MiB** aggregate covers encoded PNG bytes
+   plus full RGBA preview footprints, including pending profiles before atomic publication.
+   Canvas footprints are checked before rendering (including a large Walmart minimum),
+   then actual encoded bytes are checked before retention. Completed images remain manually
+   downloadable; reaching the bound discards the unfinished image and explains how to
+   download and continue with a smaller batch. Transient working arrays for one admitted
+   input/output remain additional to that retained-results bound; this is not a browser-RSS
+   ceiling. The existing 40-million-input-pixel cap is unchanged.
+4. Download JSON keeps every v1 required field and adds `completion` with `state`
+   (`complete`, `stopped`, or `result-limit`), `planned`, `completed`, `skipped`, and
+   `unfinished` input counts. Completed includes terminal per-image error outcomes;
+   skipped counts are separate, and unfinished = planned − completed − skipped.
+   The shared v1 validator admits complete, stopped and memory-limited downloads without
+   changing its implementation or claiming it validates the additive fields.
+
+### Initial follow-up verification commands
+
+- `npx vitest run src/ui/projects/marketplace-batch-lazy/MarketplaceBatchDialog.test.tsx src/ui/projects/marketplace-batch-lazy/marketplaceRun.test.ts`
+  — 15 passed, 2 files; `/tmp/mkt2-fix-unit-initial.log`.
+- `npx vitest run src/ui/projects/marketplace-batch-lazy`
+  — final focused run **29 passed, 5 files**, 4.30 s; `/tmp/mkt2-fix-units-final.log`.
+  The preceding run had 27 passes before the two review-discovered regressions were added.
+  Instrumented 200-input byte and pixel batches prove release before each next load and
+  metadata-only intake without GC timing or multi-GB allocations. Tests also cover changed
+  content/dimensions/access, uncached reclassification, 1/2-profile atomic admission, output
+  preflight, render abort/error cleanup, later digest failure, and stopped ten-input/three-
+  completed JSON accepted by the shared validator. Dialog assertions cover normal/Stop
+  focused completion, deliberate focus preservation, one persistent status, and limit copy.
+- `npx eslint src/ui/projects/marketplace-batch-lazy/*.ts src/ui/projects/marketplace-batch-lazy/*.tsx tests/e2e/marketplace-batch.home-library.spec.ts`
+  — passed; `/tmp/mkt2-fix-lint-final.log`.
+- `npm run verify:quick` — stops at the same **37** app TypeScript diagnostics, with zero
+  added/removed diagnostic lines against the existing `/tmp/mkt2-baseline-typecheck.log`;
+  `/tmp/mkt2-fix-verify-quick.log`. Chained stages did not run. No baseline-red broad suite
+  was rerun; focused lint/tests above were run independently.
+- `npx vite build` — passed, 22.78 s; `/tmp/mkt2-fix-vite.log`.
+- `npx vite-node scripts/check-bundle-budget.ts` — passed; `/tmp/mkt2-fix-budget.log`.
+  Preliminary non-Agent total **509.26 kB**, leaving **0.74 kB**; no fence/routing edit.
+- `npx vite-node /tmp/mkt2-fix-graph.ts` — passed; `/tmp/mkt2-fix-graph.log` and
+  `/tmp/mkt2-fix-graph.json`. Uses the prior receipt's static-import graph audit, with a new
+  output file; zero Agent-lazy dependencies in the marketplace closure, zero precached
+  edges into its root, zero marketplace core sources under assets, unchanged numerical leaf.
+- `git diff --check` — passed.
+
+Read-only specialist review found an oversized-output preflight gap and a source-hash
+exception-isolation gap during implementation. The sole writer fixed both and added focused
+regressions. Re-review found no remaining material source issue. Specialist review ran no
+browser/server and changed no files. Model routes were resolved once from the current catalog:
+Luna latest (`gpt-6-luna`) for source discovery, Sol latest (`gpt-6.1-sol`) for review.
+
+The focused E2E is extended for real focused Stop completion, single accessible status,
+normal keyboard scrolling to near-bottom export at 375 × 812, actual downloaded completion
+JSON, and a positive scrolled results screenshot. It has **not yet run** at this checkpoint.
+No Playwright/server/census starts until
+`/Users/josenunez/Projects/Photo Editor Research/astra-lanes/out/mkt2-fix-browser.ready` exists.

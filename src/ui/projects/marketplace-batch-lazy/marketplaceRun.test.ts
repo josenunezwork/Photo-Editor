@@ -5,7 +5,7 @@ import { validateMarketplaceReport } from '@/lib/marketplace/report';
 import { classifyMarketplaceInput, downloadableMarketplaceReport, runMarketplaceBatchInBrowser, type MarketplaceInputItem } from './marketplaceRun';
 
 function pixels(width: number, height: number, disk: boolean) { const rgba = new Uint8Array(width * height * 4); for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) { const i = (y * width + x) * 4, r = Math.hypot(x + .5 - width / 2, y + .5 - height / 2); const alpha = disk ? Math.max(0, Math.min(1, 450.5 - r)) : Number(x >= width / 2 - 6 && x < width / 2 + 6 && y >= height / 2 - 6 && y < height / 2 + 6); const shade = disk ? 1 - .35 * (r / 450) ** 2 : 1; rgba[i] = disk ? Math.round(200 * shade) : 50; rgba[i+1] = disk ? Math.round(40 * shade) : 50; rgba[i+2] = rgba[i+1]!; rgba[i+3] = Math.round(alpha * 255); } return { kind: 'pixels' as const, width, height, rgba }; }
-function item(name: string, value: ReturnType<typeof pixels>): MarketplaceInputItem { return { id: name, name, path: name, origin: 'file', load: async () => value }; }
+function item(name: string, value: ReturnType<typeof pixels>): MarketplaceInputItem { return { id: name, name, path: name, origin: 'file', load: async () => ({ ...value }) }; }
 const options = { profileIds: ['amazon-main'], walmartMin: null, shadow: 'none' as const };
 const control = () => ({ signal: new AbortController().signal, progress: () => {} });
 describe('marketplace browser run', () => {
@@ -51,7 +51,7 @@ describe('marketplace browser run', () => {
   }, 120000);
   it('stops atomically and refuses unsupported shadows', async () => {
     const controller = new AbortController(); const p = pixels(400,400,false);
-    let secondLoaded = false; const second = { ...item('b.png', p), load: async () => { secondLoaded = true; return p; } };
+    let secondLoaded = false; const second = { ...item('b.png', p), load: async () => { secondLoaded = true; return { ...p }; } };
     const result = await runMarketplaceBatchInBrowser([item('a.png', p), second], options, {}, { signal: controller.signal, progress: done => { if (done === 1) controller.abort(); } });
     expect(result.stopped).toBe(true); expect(result.report.images).toHaveLength(1); expect(secondLoaded).toBe(false);
     await expect(runMarketplaceBatchInBrowser([], { ...options, shadow: 'contact-soft' }, {}, control())).rejects.toThrow('local image worker');
