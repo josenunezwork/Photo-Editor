@@ -15,6 +15,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 ## [Unreleased]
 
 ### Added
+- [Client Retouch Requests](docs/CLIENT_RETOUCH.md) lets clients mark a photo and describe each requested change in the offline proof. The studio receives numbered previews, instructions and matching coordinates on each original.
 - Retail shelf tickets turn an approved price list into printable US Letter sheets with Code 128 barcodes for internal SKUs.
 - Local catalog cards compose exact SKU product photos into audited CSV masters, with a complete offline contact sheet, explicit partial holds and reconstruction verification. Checked cards feed the existing bulk graphics workflow. See [Catalog Cards](docs/CATALOG_CARDS.md).
 - Campaign Editions builds three product graphics and a multi-product buyer line sheet from a verified catalog. Review the outputs offline, publish a client ZIP, and send changed files with removal instructions when an offer changes. See [Campaign Editions](docs/CAMPAIGN_EDITIONS.md).

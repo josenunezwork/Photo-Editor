@@ -98,6 +98,13 @@ offline proof. The collector copied the six approved originals byte-for-byte and
 preserved the notes. Its standalone share file is 12.49 MB, down from 21.85 MB
 of shareable files with the same lossless photo previews.
 
+The optional [retouch proof](docs/CLIENT_RETOUCH.md) returned eight photos for
+revision from a 24-photo trial. The client marked 12 specific regions and wrote
+eight whole-photo notes. The private worklist ties each instruction to its source
+photo and maps the marked regions to original pixels. The collector also returned
+the six approved originals byte-for-byte. The trial used offline Chromium on
+desktop and at a phone viewport with touch emulation.
+
 **Bulk product catalogs (2026-11-06).** The [catalog workflow](docs/CATALOG_CARDS.md)
 places an approved SKU photo into each promotion’s audited master. Operators see a
 contact sheet of all eligible cards and the reasons for any holds before approval.

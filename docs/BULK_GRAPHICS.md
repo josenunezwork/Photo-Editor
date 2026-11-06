@@ -8,7 +8,7 @@ Choose the starting point for your job.
 - **Social posts, stories, banners and a buyer line sheet from one catalog.** Follow [Campaign Editions](CAMPAIGN_EDITIONS.md) to review each format at its native size, publish the client files together and deliver changes when prices or products change.
 - **Shelf prices and internal SKU barcodes.** Use [Retail Shelf Tickets](RETAIL_TICKETS.md) to prepare fifteen cut cards per US Letter sheet and review the exact PDF before publication.
 - **Transparent artwork or branded photo sets.** Use [Studio Assets](STUDIO_ASSETS.md) to trim and pad artwork or apply a supplied logo to a photo folder. When both light and dark artwork are approved, [choose a visible logo per photo](STUDIO_MARK_VISIBILITY.md) using the symbol or lettering the designer identifies.
-- **Choose final photographs with a client.** Use [Client Selects](CLIENT_SELECTS.md) to share a preview gallery and collect the originals from the returned decisions.
+- **Choose final photographs with a client.** Use [Client Selects](CLIENT_SELECTS.md) to share a preview gallery and collect the originals from the returned decisions. Choose [Client Retouch Requests](CLIENT_RETOUCH.md) when the client needs to mark a specific reflection, blemish or edge. Each marked area and its instruction appears in a private worklist with coordinates on the original photo.
 
 These workflows run locally. `graphics:prepare` records exact sources and sizes in a new directory. `graphics:pack` renders the files and writes a proof page. Original files stay in place. Auditing a CSV batch requires the Chromium version and platform used to create the masters.
 
