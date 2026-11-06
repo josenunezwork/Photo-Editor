@@ -4,7 +4,7 @@ import { checkedOutput, createOutput, outputIdentity, writeExclusive, type Outpu
 import { outputPath } from '../graphicsIntake/paths';
 import { BOUNDS, deadline, json, parseOptions, type Options } from './contract';
 import { digest, inventory, readFile, type Digest } from './io';
-import { buildPlan, sourceFence } from './plan';
+import { buildPlan, sourceFence, validatePlanArtwork } from './plan';
 import { produce, type Report } from './produce';
 import { proofHtml } from './proof';
 
@@ -24,6 +24,7 @@ export async function runAssets(raw: Options): Promise<Report> {
     throw new Error(`delivery-refused: 0 delivered; ${candidates} not rendered; ${held.length} held; ${skipped} skipped; scan-time holds: `
       + JSON.stringify(held.map(({ name, reason }) => ({ name, reason }))) + '; --allow-held permits an explicit subset');
   }
+  await validatePlanArtwork(plan);
   await outputPath(options.out, options.input);
   const folder = await createOutput(options.out, plan.diskBound);
   const deliverables = await createOutput(await checkedOutput(folder, 'deliverables'), 0);
@@ -63,11 +64,12 @@ export async function verifyAssets(out: string): Promise<Report> {
   if (sha256(receiptBytes) !== marker.receiptSha256) throw new Error('receipt-digest-mismatch');
   const savedPlanBytes = await read('plan.json');
   const saved: unknown = JSON.parse(savedPlanBytes.toString('utf8'));
-  exactKeys(saved, ['schemaVersion', 'method', 'options', 'snapshot', 'sources', 'logo', 'totalSourceBytes', 'totalSourcePixels', 'workBound', 'diskBound']);
+  exactKeys(saved, ['schemaVersion', 'method', 'options', 'snapshot', 'sources', 'logo', 'totalSourceBytes', 'totalSourcePixels', 'workBound', 'diskBound'], ['lightLogo']);
   const options = parseOptions(saved.options);
   if (options.out !== folder.path) throw new Error('output-location-mismatch');
   const plan = await buildPlan(options, started);
   if (json(plan) !== savedPlanBytes.toString('utf8')) throw new Error('original-input-or-plan-changed');
+  await validatePlanArtwork(plan);
   const files: Digest[] = [];
   const check = async (name: string, bytes: Uint8Array | string): Promise<void> => {
     deadline(started);

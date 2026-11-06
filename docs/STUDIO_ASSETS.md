@@ -17,6 +17,11 @@ npm run studio:assets -- verify --out NEW
 npm run studio:assets -- --verify --out NEW
 ```
 
+For opt-in selection between two designer-supplied dark/light variants using explicit
+native critical regions and a requested minimum ratio, see
+[Supplied Mark Visibility](STUDIO_MARK_VISIBILITY.md). Single-logo commands retain
+their existing pixel and sealed-record behavior.
+
 Append `--assume-srgb` only when you approve treating all selected untagged images
 and the supplied logo as sRGB. PNGs with an explicit sRGB chunk need no assumption;
 untagged PNGs and supported JPEGs do. This flag never overrides incompatible
@@ -173,7 +178,7 @@ basename collisions and CLI validation. Pixel-contract tests are owned by the
 independent pixel lane. Run:
 
 ```sh
-npx vitest run scripts/studioAssets/main.test.ts scripts/studioAssets/pixels/index.test.ts --no-file-parallelism
+npx vitest run scripts/studioAssets --no-file-parallelism
 npx eslint scripts/studioAssets
 ```
 
