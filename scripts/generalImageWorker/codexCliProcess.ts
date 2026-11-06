@@ -1,0 +1,153 @@
+/** Owns one pinned Codex CLI process group and removes its private workspace before returning. */
+import { spawn } from 'node:child_process';
+import { chmod, mkdtemp, open, realpath, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { isAbsolute, join, relative, resolve } from 'node:path';
+import { isRecord } from '@/lib/guards';
+import { verifyClaudeExecutable, recheckClaudeExecutable, type VerifiedClaudeExecutable } from './claudeCliProcess';
+export type { VerifiedClaudeExecutable } from './claudeCliProcess';
+export interface CodexCliExecutableProfile { readonly version: string; readonly versionLine: string; readonly bytes: number; readonly sha256: string }
+export const CODEX_CLI_PROFILE: CodexCliExecutableProfile = Object.freeze({ version: '0.162.1', versionLine: 'codex-cli 0.162.1', bytes: 246_642_624, sha256: '74c6a6d263f40d65f99c27a815275f5b4ed0bcc2baecc396b4cf3255498bdfc0' });
+export const CODEX_CLI_DEFAULT_EXECUTABLE = '/opt/homebrew/lib/node_modules/@openai/codex/node_modules/@openai/codex-darwin-arm64/vendor/aarch64-apple-darwin/bin/codex';
+export const CODEX_CLI_EFFORTS = Object.freeze(['low', 'medium', 'high'] as const);
+export type CodexCliEffort = typeof CODEX_CLI_EFFORTS[number];
+export const CODEX_CLI_DISABLED_FEATURES: readonly string[] = Object.freeze(['shell_tool', 'unified_exec', 'view_image', 'apps', 'enable_mcp_apps', 'plugins', 'remote_plugin', 'browser_use', 'browser_use_external', 'computer_use', 'code_mode', 'code_mode_only', 'image_generation', 'artifact', 'memories', 'chronicle', 'multi_agent', 'hooks', 'standalone_web_search', 'fast_mode', 'ultrafast_mode', 'skill_search', 'tool_suggest', 'sleep_tool', 'goals', 'request_permissions_tool', 'default_mode_request_user_input', 'in_app_browser']);
+const MAX_STDOUT = 4 * 1024 * 1024, MAX_STDERR = 256 * 1024;
+const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
+function active(signal: AbortSignal, deadline: number): void { if (signal.aborted || performance.now() >= deadline) throw new Error('The planner operation was cancelled.'); }
+function groupAbsent(pid: number): boolean { try { process.kill(-pid, 0); return false; } catch (error) { return isRecord(error) && error.code === 'ESRCH'; } }
+function killGroup(pid: number, signal: NodeJS.Signals): void { try { process.kill(-pid, signal); } catch (error) { if (!isRecord(error) || error.code !== 'ESRCH') throw new Error('The planner process group could not be collected.'); } }
+function environment(): NodeJS.ProcessEnv {
+  const value: NodeJS.ProcessEnv = {};
+  for (const key of ['HOME', 'PATH', 'USER', 'LOGNAME', 'SHELL', 'LANG', 'LC_ALL', 'TMPDIR', 'SSL_CERT_FILE', 'NODE_EXTRA_CA_CERTS', 'CODEX_HOME']) if (process.env[key] !== undefined) value[key] = process.env[key];
+  return { ...value, NO_COLOR: '1' };
+}
+export class CodexCliCleanupUncertainError extends Error {
+  constructor() { super('The planner version process could not be collected.'); this.name = 'CodexCliCleanupUncertainError'; }
+}
+export async function verifyCodexExecutable(path: string, signal: AbortSignal, deadline: number, profile: CodexCliExecutableProfile = CODEX_CLI_PROFILE): Promise<VerifiedClaudeExecutable> {
+  const verified = await verifyClaudeExecutable(path, signal, deadline, profile);
+  await recheckClaudeExecutable(verified, signal, deadline);
+  const now = performance.now(), probeDeadline = Math.min(deadline, now + 5000), remaining = probeDeadline - now;
+  if (signal.aborted || remaining < 100) throw new Error('The planner operation was cancelled.');
+  const workEnd = Math.min(now + 4500, probeDeadline - Math.min(500, remaining / 2));
+  const child = spawn(verified.path, ['--version'], { env: environment(), detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
+  let output = '', size = 0, closed = false, code: number | null = null, failed = false;
+  child.stdout.on('data', (chunk: Buffer) => { size += chunk.length; if (size <= 1024) output += chunk.toString('utf8'); else failed = true; });
+  child.stderr.on('data', (chunk: Buffer) => { size += chunk.length; if (size > 1024) failed = true; });
+  child.on('error', () => { failed = true; }); child.on('close', value => { closed = true; code = value; });
+  while (!closed && !failed && !signal.aborted && performance.now() < workEnd) await sleep(10);
+  const pid = child.pid ?? null;
+  if (pid !== null && !groupAbsent(pid)) {
+    try { killGroup(pid, 'SIGTERM'); } catch { failed = true; }
+    const termEnd = Math.min(probeDeadline - 50, performance.now() + Math.min(250, Math.max(0, (probeDeadline - performance.now()) / 2)));
+    while ((!closed || !groupAbsent(pid)) && performance.now() < termEnd) await sleep(10);
+    if (!groupAbsent(pid)) try { killGroup(pid, 'SIGKILL'); } catch { failed = true; }
+  }
+  while ((!closed || pid !== null && !groupAbsent(pid)) && performance.now() < probeDeadline) await sleep(10);
+  if (!closed || pid !== null && !groupAbsent(pid)) throw new CodexCliCleanupUncertainError();
+  if (failed || signal.aborted || performance.now() >= workEnd || code !== 0 || output !== profile.versionLine + '\n') throw new Error('The planner executable version is not approved.');
+  return verified;
+}
+export function codexCliArguments(input: { model: string; effort: CodexCliEffort; workspace: string; schemaPath: string; lastMessagePath: string; imagePaths: readonly string[] }): string[] {
+  if (!/^gpt-[a-z0-9.-]{1,80}$/.test(input.model) || !CODEX_CLI_EFFORTS.includes(input.effort) || input.imagePaths.length > 16 || !isAbsolute(input.workspace) || resolve(input.workspace) !== input.workspace) throw new Error('Invalid planner process configuration.');
+  for (const path of [input.schemaPath, input.lastMessagePath, ...input.imagePaths]) {
+    const rel = relative(input.workspace, path);
+    if (!isAbsolute(path) || resolve(path) !== path || !rel || rel === '..' || rel.startsWith('../') || isAbsolute(rel)) throw new Error('Invalid planner workspace path.');
+  }
+  const fixed = ['exec', '--ignore-user-config', '--ignore-rules', '--strict-config', '--ephemeral', '--skip-git-repo-check', '--json', '--color', 'never', '--sandbox', 'read-only', '--cd', input.workspace, '-m', input.model, '-c', `model_reasoning_effort="${input.effort}"`, '-c', 'service_tier="default"', '-c', 'approval_policy="never"', '-c', 'web_search="disabled"'];
+  for (const feature of CODEX_CLI_DISABLED_FEATURES) fixed.push('--disable', feature);
+  const exempt = new Set([12]);
+  for (let index = 0; index < fixed.length; index += 1) {
+    if (exempt.has(index)) continue;
+    if (/fast|flex|priority/i.test(fixed[index]) && !(fixed[index - 1] === '--disable' && (fixed[index] === 'fast_mode' || fixed[index] === 'ultrafast_mode'))) throw new Error('Invalid planner speed.');
+  }
+  return [...fixed, '--output-schema', input.schemaPath, '-o', input.lastMessagePath, ...input.imagePaths.flatMap(path => ['--image', path])];
+}
+export interface CodexProcessReceipt { readonly pid: number | null; readonly exitCode: number | null; readonly seconds: number; readonly stdoutBytes: number; readonly stderrBytes: number; readonly lastMessageBytes: number; readonly signalFailures: number; readonly groupAbsent: boolean; readonly workspaceRemoved: boolean; readonly retainedWorkspace: string | null; readonly failure: 'spawn-error' | 'stdin-error' | 'output-limit' | 'last-message-limit' | 'aborted' | 'deadline' | 'cleanup-uncertain' | null }
+export interface CodexProcessResult { readonly stdout: Uint8Array; readonly lastMessage: Uint8Array; readonly receipt: CodexProcessReceipt }
+export interface CodexProcessInput { readonly executable: VerifiedClaudeExecutable; readonly model: string; readonly effort: CodexCliEffort; readonly prompt: string; readonly schemaText: string; readonly images: readonly { name: string; bytes: Uint8Array }[]; readonly deadline: number; readonly onStart?: (pid: number) => unknown; readonly beforeDispatch?: () => void }
+export async function runCodexCliProcess(input: CodexProcessInput, signal: AbortSignal): Promise<CodexProcessResult> {
+  active(signal, input.deadline);
+  const start = performance.now();
+  const workspace = await mkdtemp(join(await realpath(tmpdir()), 'gia-codex-'));
+  let child: ReturnType<typeof spawn> | null = null;
+  let pid: number | null = null, exitCode: number | null = null;
+  let closed = false, absent = true, removed = false, stdoutBytes = 0, stderrBytes = 0, signalFailures = 0;
+  let failure: CodexProcessReceipt['failure'] = null;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const chunks: Buffer[] = [];
+  let lastMessage = Buffer.alloc(0), lastMessageBytes = 0;
+  const stop = (reason: NonNullable<CodexProcessReceipt['failure']>) => {
+    failure ??= reason;
+    if (pid !== null) try { killGroup(pid, 'SIGTERM'); } catch { signalFailures += 1; }
+  };
+  const abort = () => stop('aborted');
+  const workEnd = input.deadline - 4000;
+  try {
+    await chmod(workspace, 0o700);
+    const schemaPath = join(workspace, 'schema.json'), lastMessagePath = join(workspace, 'last-message.json');
+    await writeFile(schemaPath, input.schemaText, { mode: 0o600, flag: 'wx' });
+    await writeFile(lastMessagePath, '', { mode: 0o600, flag: 'wx' });
+    const imagePaths: string[] = [];
+    for (const image of input.images) {
+      if (!/^image-\d{2}\.(png|jpg|webp)$/.test(image.name)) throw new Error('Invalid image name.');
+      const imagePath = join(workspace, image.name);
+      await writeFile(imagePath, image.bytes, { mode: 0o600, flag: 'wx' });
+      imagePaths.push(imagePath);
+    }
+    const args = codexCliArguments({ model: input.model, effort: input.effort, workspace, schemaPath, lastMessagePath, imagePaths });
+    await recheckClaudeExecutable(input.executable, signal, workEnd);
+    input.beforeDispatch?.();
+    active(signal, workEnd);
+    child = spawn(input.executable.path, args, { cwd: workspace, env: environment(), detached: true, stdio: 'pipe' });
+    pid = child.pid ?? null; absent = false;
+    if (pid !== null) try { void Promise.resolve(input.onStart?.(pid)).catch(() => undefined); } catch { /* Observers do not control the child. */ }
+    child.once('close', code => { exitCode = code; closed = true; });
+    child.once('error', () => stop('spawn-error'));
+    child.stdin!.on('error', () => stop('stdin-error'));
+    child.stdout!.on('data', (chunk: Buffer) => { stdoutBytes += chunk.length; if (stdoutBytes > MAX_STDOUT) stop('output-limit'); else chunks.push(Buffer.from(chunk)); });
+    child.stderr!.on('data', (chunk: Buffer) => { stderrBytes += chunk.length; if (stderrBytes > MAX_STDERR) stop('output-limit'); });
+    signal.addEventListener('abort', abort, { once: true });
+    timer = setTimeout(() => stop('deadline'), Math.max(0, workEnd - performance.now()));
+    if (signal.aborted) abort(); else child.stdin!.end(input.prompt);
+    while (!closed && failure === null && performance.now() < workEnd) await sleep(10);
+    if (!closed && failure === null) stop('deadline');
+  } catch { failure ??= signal.aborted ? 'aborted' : performance.now() >= workEnd ? 'deadline' : 'spawn-error'; }
+  finally {
+    if (timer) clearTimeout(timer);
+    signal.removeEventListener('abort', abort);
+    if (child) {
+      if (pid !== null && !groupAbsent(pid)) {
+        try { killGroup(pid, 'SIGTERM'); } catch { signalFailures += 1; }
+        const termEnd = Math.min(performance.now() + 3000, input.deadline - 500);
+        while ((!closed || !groupAbsent(pid)) && performance.now() < termEnd) await sleep(10);
+        if (!groupAbsent(pid)) try { killGroup(pid, 'SIGKILL'); } catch { signalFailures += 1; }
+      }
+      const collectEnd = Math.min(performance.now() + 500, input.deadline);
+      while ((!closed || pid !== null && !groupAbsent(pid)) && performance.now() < collectEnd) await sleep(10);
+      absent = closed && (pid === null || groupAbsent(pid));
+    }
+    if (absent && failure === null && exitCode === 0) {
+      try {
+        const file = await open(join(workspace, 'last-message.json'), 'r');
+        try {
+          const info = await file.stat(); lastMessageBytes = info.size;
+          if (!info.isFile() || info.size > 262_144) failure = 'last-message-limit';
+          else { const buffer = Buffer.alloc(262_145); const read = await file.read(buffer, 0, buffer.length, 0); lastMessageBytes = read.bytesRead; if (read.bytesRead > 262_144) failure = 'last-message-limit'; else lastMessage = buffer.subarray(0, read.bytesRead); }
+        } finally { await file.close(); }
+      } catch { failure = 'spawn-error'; }
+    }
+    if (absent) {
+      const remaining = Math.max(0, input.deadline - performance.now());
+      let cleanupTimer: ReturnType<typeof setTimeout> | undefined;
+      try { removed = await Promise.race([rm(workspace, { recursive: true, force: false }).then(() => true, () => false), new Promise<boolean>(resolve => { cleanupTimer = setTimeout(() => resolve(false), remaining); })]); }
+      finally { if (cleanupTimer !== undefined) clearTimeout(cleanupTimer); }
+    }
+    if (!absent || !removed) failure = 'cleanup-uncertain';
+    else if (signal.aborted) failure = 'aborted';
+    else if (performance.now() >= input.deadline) failure ??= 'deadline';
+  }
+  const receipt: CodexProcessReceipt = Object.freeze({ pid, exitCode, seconds: (performance.now() - start) / 1000, stdoutBytes, stderrBytes, lastMessageBytes, signalFailures, groupAbsent: absent, workspaceRemoved: removed, retainedWorkspace: removed ? null : workspace, failure });
+  return Object.freeze({ stdout: failure === null && exitCode === 0 ? Buffer.concat(chunks) : new Uint8Array(), lastMessage: failure === null && exitCode === 0 ? lastMessage : new Uint8Array(), receipt });
+}

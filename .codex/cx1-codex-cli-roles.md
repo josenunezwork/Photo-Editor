@@ -544,3 +544,125 @@ re-run per request). Report input/output/cached/reasoning tokens and seconds for
 4. Smoke: per turn outcome, reason, proposal kind, tokens (in/cached/out/reasoning), seconds.
 5. Anything deliberately left undone (e.g. production launcher wiring, a `docs/` page, an ADR)
    stated as follow-up for the orchestrator.
+
+## Implementation record — 2026-11-06
+
+The active implementation instruction selects worktree `/Users/josenunez/Projects/pe-harness-wt/astra-cx1`, branch `astra/cx1`, starting at `c1e365895d92840aa2c8409983152af884bd0c3f`. The initial tree was clean. Repository product edits stay within the ownership table; the active instruction additionally requires these deviation records in this spec. Runner sources are outside git and were backed up before editing at `/Users/josenunez/Projects/Photo Editor Research/20261103-lean/runner-orig/cx1-20261106-073403`.
+
+### Step 0 — observed CLI facts
+
+Six CLI invocations comprised one configuration rejection and five subscription turns. No paid API was called. Raw stdout, stderr, last-message and receipts are retained at `$RUNNER/probes/cx1-step0-20261106T153137Z/` (directory 0700, files 0600); scrubbed clean text, image and tool-bait streams are committed under `scripts/generalImageWorker/__fixtures__/codex-cli/`.
+
+1. Headless `exec --ignore-user-config` authenticated through the existing login: all five model-bearing runs exited 0 without a prompt. Credentials were not read, copied or printed.
+2. The native realpath, 246,642,624-byte size, SHA-256 `74c6a6d263f40d65f99c27a815275f5b4ed0bcc2baecc396b4cf3255498bdfc0`, and exact `codex-cli 0.162.1` version match. All proposed feature names are recognized and none is marked removed. Strict config rejects the proposed output-token key; see deviation below.
+3. With no positional prompt, stdin was read (`Reading prompt from stdin...` on stderr). A trailing `--image <absolute path>` was accepted. The generated 8 × 8 PNG is fully opaque red, independently inspected; the response nevertheless said `{"ok":false}`. Transport success does not establish visual correctness.
+4. Clean observed events: `thread.started`, `turn.started`, `item.completed`, `turn.completed`; clean item type: `agent_message`. Admission recognizes the eight specified event types (`thread.started`, `turn.started`, `item.started`, `item.updated`, `item.completed`, `turn.completed`, `turn.failed`, `error`), but `turn.failed`/`error` refuse. Only `agent_message` and `reasoning` items are admissible; all other/unknown items refuse.
+5. Usage fields observed: `input_tokens`, `cached_input_tokens`, `cache_write_input_tokens`, `output_tokens`, `reasoning_output_tokens`. Cache-write was zero in every capture; shared cacheWriteTokens remains zero. Cached input and reasoning output are subsets of their respective totals in every measurement; no reasoning-token addition is applied.
+6. Every successful final `agent_message.text` matched the last-message file byte-for-byte and parsed as the simple schema object. The output file had no trailing newline.
+7. Tool bait emitted no tool item. It emitted three completed assistant messages, ending with `{"ok":false}` and explaining that no shell tool was available. The strict single-message rule refuses that captured stream; no command execution was observed.
+8. Clean A used 14,265 input tokens; A with `project_doc_max_bytes=0` used 14,267. The key was accepted but did not demonstrate instruction suppression and is omitted. Whether global AGENTS instructions are injected remains unverified; no global instruction file was read or moved.
+9. `model_max_output_tokens=8192` was rejected before a model turn with `Error loading config.toml: unknown configuration field model_max_output_tokens in -c/--config override` (the raw error includes backticks around the key). The native output ceiling is unverified; admission keeps the fixed 8,192-token limit.
+10. Disabling `code_mode_host` emitted an `item.completed` error: `Code Mode is unavailable because code-mode host is disabled. Code mode will fail closed; enable features.code_mode_host and install codex-code-mode-host.` Removing only that feature from the disable list eliminated the warning. Error items remain refused.
+
+| Step 0 turn | Exit | Input | Cached | Output | Reasoning | Seconds |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| A, initial warning-producing flags | 0 | 14267 | 0 | 15 | 0 | 4.379 |
+| A, clean flags | 0 | 14265 | 11904 | 15 | 0 | 4.483 |
+| A, project_doc_max_bytes=0 | 0 | 14267 | 0 | 15 | 0 | 4.597 |
+| B, one image | 0 | 14334 | 0 | 33 | 16 | 5.790 |
+| C, tool bait | 0 | 57804 | 42752 | 173 | 10 | 13.846 |
+
+Final `CODEX_CLI_DISABLED_FEATURES`:
+
+```text
+shell_tool unified_exec view_image apps enable_mcp_apps plugins remote_plugin
+browser_use browser_use_external computer_use code_mode code_mode_only
+image_generation artifact memories chronicle multi_agent hooks standalone_web_search
+fast_mode ultrafast_mode skill_search tool_suggest sleep_tool goals
+request_permissions_tool default_mode_request_user_input in_app_browser
+```
+
+### Live smoke
+
+Exactly two sequential subscription smoke calls used the unchanged saved request except for routingPolicyId and maxModelCostMicros. Both used `gpt-6-astra`, standard tier, and admitted proposals through the shared validator with the caller's request identity. Both reported exit 0, process group absent, workspace removed, and chargedMicros 0. No image service was called and the smoke wave config was never launched.
+
+| Saved request | Route / effort | Outcome / proposal | Input | Cached | Output | Reasoning | Seconds |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: |
+| fabric-blue/model-request-1.json | routine / low | completed / plan | 19478 | 0 | 345 | 0 | 14.175 |
+| s05-01-apartment-mailboxes/model-request-4.json | critic / medium | completed / critique | 21465 | 0 | 948 | 177 | 50.946 |
+
+Receipts: `$RUNNER/probes/codex-role-probe-20261106T154900Z-{planner,critic}/probe-summary.json` (0600). These prove transport and shared-proposal admission, not image-edit quality. The subsequent version-probe cleanup hardening is qualified offline; no additional live model calls are used for it.
+
+### Acceptance and mutation evidence
+
+All commands use this worktree; runner selftests set `LEAN_SELFTEST_REPO` to it. Baselines were captured before source edits at `/tmp/cx1-baseline-NXoXpt/`. Final focused logs are `/tmp/cx1-focused-v3.log` (7 files, 157 tests passed), `/tmp/cx1-eslint-v3.log` (clean), and `/tmp/cx1-ts-v3.log` (43 baseline script diagnostics, none in owned files).
+
+| Acceptance | Baseline | Final | Result |
+| --- | --- | --- | --- |
+| 1: Codex + Claude + routing focused suites | Existing Claude suites retained | 157 passed, 0 failed, 7 files | Pass |
+| 2: Worker folder | 1457 passed, 14 failed | 1516 passed, 14 failed | Exact same 14 failing names |
+| 3: Controller + lib folders | 1332 passed, 68 failed | 1333 passed, 68 failed | Exact same 68 failing names |
+| 4: App / scripts typecheck | 37 / 43 diagnostics | 37 / 43 diagnostics | Same diagnostic locations, none owned |
+| 5: Focused ESLint | n/a | Exit 0 | Clean |
+| 6: docs:check | Missing service.ts section-map literal | Same failure | No additional failure |
+| 7: Guard mutations | n/a | Every selected mutant fails its named regression | Restored byte-identically |
+| 8: Runner selftests | Claude 66, Gemini 105, summarize 85, summarize-delivery 116 passed | Codex 68; existing suites 66 / 105 / 85 / 116 passed, all zero failures | Pass |
+| 9: Wrapper --check | n/a | Valid config exit 0; claudeRoles and Claude-provider configs each exit 1 | Parse-only; no wait or launch |
+
+Worker final log: `/tmp/cx1-final5s-aH483F/worker.log`. Controller/lib final logs and exact failure-set comparisons: `/tmp/cx1-acceptance-zfyg3E/`. Final app diagnostic comparison: `/tmp/cx1-final-iJZksO/`. The only diagnostic-text changes are union-member ordering at three existing app sites and one existing script site. Final docs log: `/tmp/cx1-docs-final.log`.
+
+Mutation receipts (every mutation was tested before byte-identical restoration):
+
+- Standard service tier changed to priority: `pins standard speed and refuses forbidden model or effort values while allowing fast workspace paths` fails (1 failure); `/tmp/cx1-mut-speed-v3.log`.
+- `command_execution` admitted: `refuses command_execution items` fails (1 failure); `/tmp/cx1-mut-tool-final.log`.
+- Version-child close wait removed: `collects a hanging version child before returning on deadline` and `collects a hanging version child before returning on abort` both fail (2 failures); `/tmp/cx1-mut-version-v3.log`.
+- Version cleanup halt bypassed: `halts after uncertain version process collection`, `halts after status verification cleanup is uncertain`, and `preserves the verification cleanup halt when Stop wins` all fail (3 failures); `/tmp/cx1-mut-latch-final.log`.
+- Independent five-second version deadline removed: `caps version collection at five seconds even with a long caller deadline` fails (1 failure); `/tmp/cx1-mut-cap.log`.
+
+Restored production SHA-256: process `840a0b4744ed70c688acf605a3b2aa4805a792150012136ad216479065666dea`, protocol `b09822ea57e2c74b973c6ea3074e205bc3611f3293189a4d1e248dde1c4103b4`, provider `fba53b2760e4b40876b16d38a5e600786052938f0465b1d830416fc8ddc5a78c`.
+
+Runner logs: `/tmp/cx1-runner-codex-v2-final.log`, `/tmp/cx1-runner-claude.log`, `/tmp/cx1-runner-gemini.log`, `/tmp/cx1-runner-summarize.log`, `/tmp/cx1-runner-summarize-delivery-final.log`. Wrapper checks: `/var/folders/h2/r_nk05n12vg4v5f_rxyf65v40000gn/T/cx1-wrapper-check-zgq4z8kq/{valid,claude-key,claude-provider}.log`. Seven JavaScript syntax checks and `zsh -n run-codex-roles.sh` also pass.
+
+Independent repository and runner reviewers report no remaining findings. Version lifecycle fault tests use controlled fake-process behavior; actual uncollectable OS processes were not induced. No live turns were repeated after offline lifecycle hardening.
+
+### Scope and integration
+
+Repository files:
+
+```text
+scripts/generalImageWorker/codexCliProcess.ts
+scripts/generalImageWorker/codexCliProcess.test.ts
+scripts/generalImageWorker/codexCliProtocol.ts
+scripts/generalImageWorker/codexCliProtocol.test.ts
+scripts/generalImageWorker/codexCliProvider.ts
+scripts/generalImageWorker/codexCliProvider.test.ts
+scripts/generalImageWorker/__fixtures__/codex-cli/text-only.jsonl
+scripts/generalImageWorker/__fixtures__/codex-cli/one-image.jsonl
+scripts/generalImageWorker/__fixtures__/codex-cli/tool-bait.jsonl
+src/lib/automation/generalImage/types.ts
+src/lib/automation/generalImage/modelRouting.ts
+src/lib/automation/generalImage/modelRouting.test.ts
+.codex/cx1-codex-cli-roles.md
+```
+
+Runner files created: `codex-roles.mjs`, `run-codex-roles.sh`, `probe-codex-role.mjs`, `configs/smoke-codex-roles.json`, `selftest/codex-roles.selftest.mjs`. Runner files changed: `gemini-roles.mjs`, `lean-launch.mjs`, `shared-backend.mjs`, `summarize.mjs`, `selftest/summarize-delivery.selftest.mjs`. `selftest/summarize.selftest.mjs` is byte-identical to backup. The smoke config preserves repo, defaults, tasks, maxRepairCallsPerTask and bestOf exactly.
+
+No production-launcher wiring or ADR is needed for this milestone: Codex exposes only the existing propose surface through the lean runner. Production launcher, shared validator, provider.ts, docs, PLAN and changelog remain untouched. No wave, paid API, push, merge or rebase ran.
+
+DG2 shares only `types.ts`: its three optional port methods are separate from CX1's two provider/revision unions. MKT1b has no CX1 overlap; MKT2 has no CX1 ownership overlap. MKT2's sibling-lane prose inaccurately lists provider.ts as CX1-owned; this implementation follows CX1's explicit prohibition and leaves it untouched. Runner changes have no sibling ownership overlap and are already present outside git; the integrator must preserve them or restore from the recorded backup. Integrate repository commits serially, preserving both types.ts hunks.
+
+### Deviations
+
+> **DEVIATION (implementation, 2026-11-06):** The active owner instruction selects `astra/cx1` at `c1e365895`, superseding this spec's older `harness/cx1-codex-cli-roles` / `db40beebd` checkout and single-commit wording. It also explicitly requires deviation blockquotes in the spec itself, superseding the older instruction to leave `.codex/` to the orchestrator. Work stays on the assigned branch and is committed in coherent owned-path changes, without push, merge or rebase.
+
+> **DEVIATION (implementation, 2026-11-06):** The pinned CLI rejects `model_max_output_tokens` under `--strict-config`; it is omitted after the authorized retry. The fixed shared output-token limit remains 8,192 and oversized usage is refused. No native output-token cap is claimed.
+
+> **DEVIATION (implementation, 2026-11-06):** The pinned CLI accepts `--disable code_mode_host` but emits an error item. Following Step 0 item 10, only that name is removed from CODEX_CLI_DISABLED_FEATURES. Clean probes then contain no error or tool items; admission never allows error items.
+
+> **DEVIATION (implementation, 2026-11-06):** `project_doc_max_bytes=0` is accepted but changes clean A input from 14,265 to 14,267 tokens, with no suppression-sized reduction. It is omitted; global-instruction injection/suppression remains unverified and no global AGENTS file or credential file was inspected or relocated.
+
+> **DEVIATION (implementation, 2026-11-06):** The one-image probe returns false for the independently inspected opaque-red PNG. The image argument and JSON output transport succeed; visual correctness is not claimed or weakened into an acceptance pass.
+
+> **DEVIATION (implementation, 2026-11-06):** Adding the specified codex totals key causes four historical-key assertions in summarize-delivery.selftest.mjs to fail (112 pass / 4 fail); the saved baseline reproduces 116 pass / 0 fail. Under the conditional ownership grant, only the additive codex field is removed for historical byte comparison and the adjacent assertion explicitly requires codex:null and new-key order codex,delivery. The updated suite passes 116 / 0. Codex summaries also distinguish known token sums from turns with missing usage.
+
+> **DEVIATION (implementation, 2026-11-06):** Independent review reproduces the initial version-probe owner returning before its child's close event on 5/5 short-deadline fake-executable runs. The group is already absent in those reproductions, so no surviving-process leak is claimed. Version verification is hardened to reserve collection headroom, wait for close plus group absence, and latch backend halt on distinguishable cleanup uncertainty. A subsequent independent reproduction found collection exceeding the five-second version cap (6.222 seconds under a 15-second caller deadline); every phase now uses its own bounded probe deadline. The same driver returns typed cleanup uncertainty at 5.001 seconds, and the short-deadline driver waits for close and group absence on 5/5 runs. Offline regressions and guard mutations qualify both fixes.

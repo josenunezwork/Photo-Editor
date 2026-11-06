@@ -1,0 +1,172 @@
+/**
+ * Pinned Codex CLI planner/critic backend: the same status/propose surface as the Gemini backend, served by the local
+ * subscription CLI. Turns cost the OpenAI/Gemini ledgers nothing; receipts carry exact tokens and a $0 estimate.
+ */
+import { isAbsolute } from 'node:path';
+import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
+import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelReceipt, type GeneralImageModelRoute, type GeneralImageModelRoutingPolicy, type GeneralImageModelUsage } from '@/lib/automation/generalImage/types';
+import type { GeneralImageProviderBackend } from './provider';
+import { ImageServiceFailure } from './imageServiceFailure';
+import { createPlannerRoutingPolicy } from './policyIdentity';
+import { admitCodexStream, CODEX_CLI_DEFAULT_MODEL, projectCodexRequest, type CodexCliStreamDiagnostic } from './codexCliProtocol';
+import {
+  CodexCliCleanupUncertainError, CODEX_CLI_DEFAULT_EXECUTABLE, CODEX_CLI_EFFORTS, CODEX_CLI_PROFILE, runCodexCliProcess, verifyCodexExecutable,
+  type CodexCliEffort, type CodexCliExecutableProfile, type CodexProcessReceipt, type VerifiedClaudeExecutable,
+} from './codexCliProcess';
+
+export const CODEX_CLI_PLANNER_PROVIDER = 'codex-cli' as const;
+export const CODEX_CLI_PLANNER_ADAPTER_REVISION = 'codex-cli-exec-json-v1' as const;
+export const CODEX_CLI_PLANNER_MAX_INPUT = 64_000;
+export const CODEX_CLI_PLANNER_MAX_OUTPUT = 8192;
+/** Subscription turns reserve a nominal ceiling only so shared receipt admission (reservedMicros > 0) holds; nothing is charged. */
+export const CODEX_CLI_NOMINAL_CEILING_MICROS = 1000;
+const ROUTES: readonly GeneralImageModelRoute[] = ['routine', 'repair', 'critic', 'expert-critic'];
+/** Planner routes think little; critic routes get medium effort. Every route defaults to the configured Codex model. */
+export const CODEX_CLI_ROUTE_DEFAULTS: Readonly<Record<GeneralImageModelRoute, Readonly<{ model: string; effort: CodexCliEffort }>>> = Object.freeze({
+  routine: Object.freeze({ model: CODEX_CLI_DEFAULT_MODEL, effort: 'low' }),
+  repair: Object.freeze({ model: CODEX_CLI_DEFAULT_MODEL, effort: 'low' }),
+  critic: Object.freeze({ model: CODEX_CLI_DEFAULT_MODEL, effort: 'medium' }),
+  'expert-critic': Object.freeze({ model: CODEX_CLI_DEFAULT_MODEL, effort: 'medium' }),
+});
+export type CodexCliRouteConfiguration = Readonly<Partial<Record<GeneralImageModelRoute, Readonly<{ model?: string; effort?: CodexCliEffort }>>>>;
+
+export interface CodexCliTurnDiagnostic {
+  readonly version: 1;
+  readonly taskId: string;
+  readonly route: GeneralImageModelRoute;
+  readonly model: string;
+  readonly effort: CodexCliEffort;
+  readonly stage: 'configuration' | 'process' | 'admission' | 'validated';
+  readonly process: CodexProcessReceipt | null;
+  readonly stream: CodexCliStreamDiagnostic | null;
+  readonly usage: GeneralImageModelUsage | null;
+  readonly chargedMicros: 0;
+  readonly delivery: 'refused' | 'pending';
+}
+export interface CodexCliGeneralImageProviderOptions {
+  /** Absolute path to the CLI; its realpath must match executableProfile (default: CODEX_CLI_PROFILE). */
+  readonly executablePath?: string;
+  readonly workerId: string;
+  readonly routes?: CodexCliRouteConfiguration;
+  readonly maxRepairCallsPerTask?: number;
+  readonly maxConcurrentModelCalls?: number;
+  /** Per-route nominal reservation in micros (default 1000); receipts settle at 0. */
+  readonly nominalCeilingMicros?: number;
+  /** Upper bound on one CLI turn, further capped by the caller's deadlineAt (default 300 s). */
+  readonly turnTimeoutMs?: number;
+  readonly executableProfile?: CodexCliExecutableProfile;
+  readonly onDiagnostic?: (value: CodexCliTurnDiagnostic) => unknown;
+  readonly onProcessStart?: (pid: number) => unknown;
+  readonly beforeDispatch?: () => void;
+}
+
+function bounded(value: number | undefined, fallback: number, min: number, max: number): number {
+  if (value === undefined) return fallback;
+  if (!Number.isSafeInteger(value) || value < min || value > max) throw new Error('Invalid Codex CLI routing configuration.');
+  return value;
+}
+export function resolveCodexCliRoutes(routes: CodexCliRouteConfiguration = {}): Readonly<Record<GeneralImageModelRoute, Readonly<{ model: string; effort: CodexCliEffort }>>> {
+  return Object.freeze(Object.fromEntries(ROUTES.map(route => {
+    const model = routes[route]?.model?.trim() || CODEX_CLI_ROUTE_DEFAULTS[route].model, effort = routes[route]?.effort ?? CODEX_CLI_ROUTE_DEFAULTS[route].effort;
+    if (!/^gpt-[a-z0-9.-]{1,80}$/.test(model) || !CODEX_CLI_EFFORTS.includes(effort)) throw new Error('Invalid Codex CLI routing configuration.');
+    return [route, Object.freeze({ model, effort })];
+  }))) as Readonly<Record<GeneralImageModelRoute, Readonly<{ model: string; effort: CodexCliEffort }>>>;
+}
+/** Effort is a transport setting, not part of the shared policy identity; diagnostics record it per turn. */
+export function createCodexCliRoutingPolicy(options: Pick<CodexCliGeneralImageProviderOptions, 'routes' | 'maxRepairCallsPerTask' | 'maxConcurrentModelCalls' | 'nominalCeilingMicros'> = {}): GeneralImageModelRoutingPolicy {
+  const routes = resolveCodexCliRoutes(options.routes), ceiling = bounded(options.nominalCeilingMicros, CODEX_CLI_NOMINAL_CEILING_MICROS, 1, 100_000_000);
+  const route = (name: GeneralImageModelRoute) => ({ model: routes[name].model, maxCostMicrosPerCall: ceiling });
+  return createPlannerRoutingPolicy({
+    plannerProvider: CODEX_CLI_PLANNER_PROVIDER, plannerAdapterRevision: CODEX_CLI_PLANNER_ADAPTER_REVISION,
+    routine: route('routine'), repair: route('repair'), critic: route('critic'), 'expert-critic': route('expert-critic'),
+    maxInputTokens: CODEX_CLI_PLANNER_MAX_INPUT, maxOutputTokens: CODEX_CLI_PLANNER_MAX_OUTPUT,
+    maxRepairCallsPerTask: bounded(options.maxRepairCallsPerTask, 24, 1, 24), maxConcurrentModelCalls: bounded(options.maxConcurrentModelCalls, 2, 1, 8),
+  });
+}
+
+const aborted = () => new DOMException('The operation was aborted.', 'AbortError');
+
+/** One verified executable serves every planner/critic route; image services remain separately composed. */
+export function createCodexCliGeneralImageProviderBackend(options: CodexCliGeneralImageProviderOptions): GeneralImageProviderBackend {
+  if (!isAbsolute(options.executablePath ?? CODEX_CLI_DEFAULT_EXECUTABLE)) throw new Error('The planner executable path must be absolute.');
+  const path = options.executablePath ?? CODEX_CLI_DEFAULT_EXECUTABLE, profile = options.executableProfile ?? CODEX_CLI_PROFILE;
+  const routes = resolveCodexCliRoutes(options.routes), policy = createCodexCliRoutingPolicy(options);
+  const turnTimeoutMs = bounded(options.turnTimeoutMs, 300_000, 10_000, 900_000);
+  const { onDiagnostic: observer, onProcessStart: onStart, beforeDispatch } = options;
+  let inFlight = 0, halted = false;
+  let verified: VerifiedClaudeExecutable | null = null;
+  // The full digest runs once; every dispatch still rechecks pathname and inode identity immediately before spawn.
+  const executable = async (signal: AbortSignal, deadline: number) => verified ??= await verifyCodexExecutable(path, signal, deadline, profile);
+  return {
+    async status(signal) {
+      if (signal.aborted) throw aborted();
+      let providerReady = false;
+      if (!halted) try { await executable(signal, performance.now() + 15_000); providerReady = !halted; } catch (error) { if (error instanceof CodexCliCleanupUncertainError) halted = true; verified = null; /* Readiness does not probe subscription or authentication. */ }
+      if (signal.aborted) throw aborted();
+      return { version: GENERAL_IMAGE_PROTOCOL, workerId: options.workerId, runtime: 'ready', provider: CODEX_CLI_PLANNER_PROVIDER, model: policy.routine.model, modelRouting: policy, providerReady, imageService: null };
+    },
+    async propose(request, signal, deadlineAt) {
+      if (signal.aborted || (deadlineAt !== undefined && Date.now() >= deadlineAt)) throw aborted();
+      if (halted) throw new GeneralImageModelTurnError('model-provider-unavailable');
+      const route = request.routing.route;
+      if (request.routingPolicyId !== policy.policyId || (request.role === 'critic' ? !['critic', 'expert-critic'].includes(route) : request.role !== 'planner' || !['routine', 'repair'].includes(route))) throw new GeneralImageModelTurnError('provider-refused');
+      const selected = policy[route], { model, effort } = routes[route];
+      const reservedMicros = selected.maxCostMicrosPerCall;
+      if (!Number.isSafeInteger(request.maxModelCostMicros) || request.maxModelCostMicros < reservedMicros) throw new GeneralImageModelTurnError('provider-refused');
+      if (inFlight >= policy.maxConcurrentModelCalls) throw new GeneralImageModelTurnError('provider-refused');
+      const deadline = performance.now() + Math.min(turnTimeoutMs, deadlineAt === undefined ? turnTimeoutMs : deadlineAt - Date.now());
+      const hold: GeneralImageModelReceipt = { taskId: request.taskId, intentEpoch: request.intentEpoch, policyId: policy.policyId, route, model, reservedMicros, usage: null };
+      let process: CodexProcessReceipt | null = null, stream: CodexCliStreamDiagnostic | null = null;
+      let usage: GeneralImageModelUsage | null = null;
+      let stage: CodexCliTurnDiagnostic['stage'] = 'configuration', delivered = false;
+      inFlight += 1;
+      let turnResult: { proposal: NonNullable<ReturnType<typeof admitCodexStream>['proposal']>; receipt: GeneralImageModelReceipt };
+      try {
+        // Verified review contexts are keyed by the caller's request identity.
+        const projected = projectCodexRequest(request);
+        let admitted: VerifiedClaudeExecutable;
+        try { admitted = await executable(signal, deadline - 5000); }
+        catch (error) {
+          if (error instanceof CodexCliCleanupUncertainError) halted = true;
+          if (signal.aborted) throw aborted();
+          // A turn whose deadline left no room for the digest is this turn's refusal, not a backend outage; keep any cached identity.
+          if (performance.now() >= deadline - 5000) throw new GeneralImageModelTurnError('provider-refused', null, 'codex-cli:verify-deadline');
+          verified = null; throw new GeneralImageModelTurnError('model-provider-unavailable');
+        }
+        stage = 'process';
+        let result: Awaited<ReturnType<typeof runCodexCliProcess>>;
+        // Setup refusals before any spawn (deadline, argv bound, workspace) are this turn's refusal with no hold, never a plain Error.
+        try { result = await runCodexCliProcess({ executable: admitted, model, effort, prompt: projected.prompt, schemaText: projected.schemaText, images: projected.images, deadline, onStart, beforeDispatch }, signal); }
+        catch (error) { if (signal.aborted) throw aborted(); if (error instanceof GeneralImageModelTurnError) throw error; throw new GeneralImageModelTurnError('provider-refused', null, 'codex-cli:process:setup'); }
+        process = result.receipt;
+        if (!process.groupAbsent || !process.workspaceRemoved) halted = true;
+        if (process.failure === 'spawn-error' && process.pid === null) verified = null;
+        if (signal.aborted) throw aborted();
+        if (process.failure !== null || process.exitCode !== 0) {
+          throw new GeneralImageModelTurnError('provider-refused', process.pid === null ? null : hold, `codex-cli:process:${process.failure ?? 'exit'}`);
+        }
+        stage = 'admission';
+        const admission = admitCodexStream(result.stdout, result.lastMessage, request);
+        stream = admission.diagnostic; usage = admission.usage;
+        const receipt: GeneralImageModelReceipt = { ...hold, usage };
+        if (admission.error || admission.proposal === null) {
+          const error = admission.error ?? new GeneralImageModelTurnError('invalid-proposal');
+          throw new GeneralImageModelTurnError(error.reason, receipt, error.detail);
+        }
+        if (usage === null) throw new GeneralImageModelTurnError('provider-refused', receipt, 'codex-cli:usage');
+        if (signal.aborted) throw aborted();
+        if (performance.now() >= deadline) throw new GeneralImageModelTurnError('provider-refused', receipt, 'codex-cli:deadline');
+        delivered = true; stage = 'validated';
+        turnResult = { proposal: admission.proposal, receipt };
+      } finally {
+        inFlight -= 1;
+        const diagnostic: CodexCliTurnDiagnostic = Object.freeze({ version: 1, taskId: request.taskId, route, model, effort, stage, process, stream, usage, chargedMicros: 0, delivery: delivered ? 'pending' : 'refused' });
+        try { void Promise.resolve(observer?.(diagnostic)).catch(() => undefined); } catch { /* Observation cannot grant a call or alter a proposal. */ }
+      }
+      // A Stop observed while the diagnostic was published still wins over delivery.
+      if (signal.aborted) throw aborted();
+      return turnResult;
+    },
+    async imageEdit() { throw new ImageServiceFailure('auth', 'notSent', 'The optional image service is unavailable.'); },
+  };
+}

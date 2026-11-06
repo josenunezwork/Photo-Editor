@@ -139,8 +139,8 @@ export type GeneralImageModelRoute = 'routine' | 'repair' | 'critic' | 'expert-c
 export type GeneralImageRoutingReason = 'routine' | 'method-development' | 'execution-failure' | 'candidate-revision' | 'no-progress' | 'critic' | 'uncertain-review' | 'method-qualification' | 'cohort-canary' | 'collection-canary' | 'generative-review';
 export interface GeneralImageModelRoutingPolicy {
   readonly policyId: string;
-  readonly plannerProvider: 'openai' | 'gemini' | 'claude-cli';
-  readonly plannerAdapterRevision: 'openai-responses-v1' | 'gemini-generate-content-v1' | 'claude-cli-stream-json-v1';
+  readonly plannerProvider: 'openai' | 'gemini' | 'claude-cli' | 'codex-cli';
+  readonly plannerAdapterRevision: 'openai-responses-v1' | 'gemini-generate-content-v1' | 'claude-cli-stream-json-v1' | 'codex-cli-exec-json-v1';
   readonly routine: Readonly<{ model: string; maxCostMicrosPerCall: number }>;
   readonly repair: Readonly<{ model: string; maxCostMicrosPerCall: number }>;
   readonly critic: Readonly<{ model: string; maxCostMicrosPerCall: number }>;

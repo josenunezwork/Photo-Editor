@@ -41,6 +41,12 @@ describe('model routing wire contracts', () => {
     expect(parseGeneralImageWorkerStatus(status)?.provider).toBe('openai');
     expect(parseGeneralImageWorkerStatus({ ...status, provider: 'gemini' })).toBeNull();
   });
+  it('admits only the matched Codex CLI adapter pair', () => {
+    const codex = { ...policy, plannerProvider: 'codex-cli', plannerAdapterRevision: 'codex-cli-exec-json-v1' };
+    expect(parseGeneralImageModelRoutingPolicy(codex)).toEqual(codex);
+    expect(parseGeneralImageModelRoutingPolicy({ ...codex, plannerAdapterRevision: 'claude-cli-stream-json-v1' })).toBeNull();
+    expect(parseGeneralImageModelRoutingPolicy({ ...codex, plannerProvider: 'claude-cli' })).toBeNull();
+  });
   it('rejects malformed receipts and extra authority in a model turn', () => {
     expect(parseGeneralImageModelReceipt(receipt)).toEqual(receipt);
     expect(parseGeneralImageModelReceipt({ ...receipt, usage: { ...receipt.usage, cachedInputTokens: 40 } })).toBeNull();
