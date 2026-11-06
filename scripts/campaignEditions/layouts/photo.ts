@@ -29,7 +29,7 @@ export function planPhoto(bytes: Buffer, expectedSha: string, well: Box) {
     throw error;
   }
 }
-const PHOTO_RULES = Object.freeze({ background: 'white' as const, detailDelta: 8, detailPixels: 9, detailFraction: 0.0001,
+export const PHOTO_RULES = Object.freeze({ background: 'white' as const, detailDelta: 8, detailPixels: 9, detailFraction: 0.0001,
   sampling: 'linear-light-triangle-centre-rgba8' });
 export interface PhotoCacheLimits { entries?: number; bytes?: number }
 export interface PhotoCacheStats {
@@ -44,7 +44,7 @@ function privateCopy(bytes: Buffer): Buffer {
   return copy;
 }
 
-function checkDetail(pixels: Uint8Array, plan: ReturnType<typeof planPhoto>): void {
+export function checkDetail(pixels: Uint8Array, plan: ReturnType<typeof planPhoto>): void {
   let discernible = 0;
   for (let i = 0; i < pixels.length; i += 4) {
     if (Math.max(255 - pixels[i]!, 255 - pixels[i + 1]!, 255 - pixels[i + 2]!) >= PHOTO_RULES.detailDelta) discernible++;
@@ -83,7 +83,9 @@ export function openPhotos(limits: PhotoCacheLimits = {}) {
       const entry = cache.get(key), sourceBytes = entry ? undefined : privateCopy(bytes);
       let painted = false;
       return {
-        work: plan.work,
+        work: plan.work, plan,
+        photoBox: { x: well.x + plan.transform.placedBox.left, y: well.y + plan.transform.placedBox.top,
+          width: plan.transform.placedBox.right - plan.transform.placedBox.left, height: plan.transform.placedBox.bottom - plan.transform.placedBox.top },
         async paint(output: Buffer, width: number): Promise<Box> {
           invariant(!closed && !painted, 'photo session closed or already painted'); painted = true;
           const target = { id: 'photo', width: well.width, height: well.height, background: PHOTO_RULES.background };

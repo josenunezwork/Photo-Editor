@@ -1,6 +1,7 @@
+import { stopped } from './producerRuntime';
 import { constants } from 'node:fs';
 import { lstat, open, unlink } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { createOutput, checkedOutput, writeExclusive, type OutputFolder } from '../../graphicsPack/files';
 import { read, exactFiles } from '../../catalogCards/io';
 import { snapshot, unchanged, outputPath, localPath, type Snapshot } from '../../graphicsIntake/paths';
@@ -10,6 +11,7 @@ export { read, exactFiles, writeExclusive };
 export async function child(root: OutputFolder, name: string): Promise<OutputFolder> { return createOutput(await checkedOutput(root, name), 0); }
 export async function fresh(destination: string, sources: string[]): Promise<OutputFolder> {
   const path = localPath(destination);
+  requireThat(!basename(path).startsWith('.'), 'hidden-output-refused');
   for (const source of sources) await outputPath(path, source);
   for (let parent = dirname(path);;) {
     const git = await lstat(join(parent, '.git')).catch(error => { if (error.code === 'ENOENT') return null; throw error; });
@@ -74,7 +76,7 @@ export async function complete<T>(root: OutputFolder, marker: unknown, validate:
     const current = await lstat(path, { bigint: true });
     requireThat(current.nlink === 1n && current.mode === sealed.mode && current.size === sealed.size
       && current.mtimeNs === sealed.mtimeNs && current.ctimeNs === sealed.ctimeNs, 'completion-marker-changed');
-    return result;
+    stopped(); return result;
   } catch (error) {
     if (await sameMarker().catch(() => false)) await unlink(path);
     throw error;

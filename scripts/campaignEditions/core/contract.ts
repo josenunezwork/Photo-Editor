@@ -1,3 +1,4 @@
+import { renderRecord, type RenderRecord } from './renderIdentity';
 import { isRecord } from '@/lib/guards';
 import { exactKeys, sha256 } from '../../graphicsPack/contract';
 import { json, requireThat, safeSku } from '../../catalogCards/contract';
@@ -18,10 +19,10 @@ export interface SourceRecord {
   productField: string; priceField: string; rows: SourceRow[];
 }
 export interface ChannelEvidence extends ReleaseFile { kind: 'channel'; channel: ChannelId; rowId: string; photoBox: Rect; textBoxes: Record<string, Rect> }
-export interface Plan {
-  version: 1; request: Request; sourceSha256: string; rows: EditionRelease['rows'];
+interface PlanBase { request: Request; sourceSha256: string; rows: EditionRelease['rows'];
   files: (ChannelEvidence | ReleaseFile)[]; pages: { page: number; rowIds: string[] }[];
 }
+export type Plan = PlanBase & ({ version: 1 } | { version: 2; render: RenderRecord });
 export function digest(value: unknown): string { return sha256(json(value)); }
 export function hash(value: unknown): string {
   requireThat(typeof value === 'string' && /^[a-f0-9]{64}$/u.test(value), 'invalid-sha256'); return value;
@@ -99,9 +100,10 @@ export function boxes(value: unknown, width: number, height: number): Record<str
   return Object.fromEntries(Object.entries(value).map(([key, v]) => [key, rect(v, width, height)]));
 }
 export function parsePlan(value: unknown, provenance: SourceRecord): Plan {
-  exactKeys(value, ['version', 'request', 'sourceSha256', 'rows', 'files', 'pages']);
+  requireThat(isRecord(value), 'invalid-plan');
+  exactKeys(value, ['version', 'request', 'sourceSha256', 'rows', 'files', 'pages', ...(value.version === 2 ? ['render'] : [])]);
   const req = request(value.request);
-  requireThat(value.version === 1 && value.sourceSha256 === digest(provenance) && req.catalog === provenance.catalog
+  requireThat((value.version === 1 || value.version === 2) && value.sourceSha256 === digest(provenance) && req.catalog === provenance.catalog
     && req.productField === provenance.productField && req.priceField === provenance.priceField, 'plan-source-binding-mismatch');
   const rows = array(value.rows, CAPS.rows).map((row, i) => {
     exactKeys(row, ['row', 'id', 'sku', 'product', 'price', 'status', 'reasons', 'cells']);
@@ -149,5 +151,6 @@ export function parsePlan(value: unknown, provenance: SourceRecord): Plan {
     return { page: i + 1, rowIds };
   });
   requireThat(pages.length === Math.ceil(sheetRows.length / 6), 'sheet-pagination-mismatch');
-  return { version: 1, request: req, sourceSha256: digest(provenance), rows, files, pages };
+  const base: Plan = { version: 1, request: req, sourceSha256: digest(provenance), rows, files, pages };
+  return value.version === 2 ? { ...base, version: 2, render: renderRecord(value.render, base, provenance) } : base;
 }

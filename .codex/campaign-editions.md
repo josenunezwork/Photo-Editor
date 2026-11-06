@@ -65,3 +65,50 @@ Independent fresh real integration uses a recorded external source copy with rea
 The separate real-photo PDF probe is an actual Chromium 149 PDF with inert `/Title (See /JS guide)`, ten Letter pages, and 60 photo placements from 24 distinct unchanged catalog originals (repeated deliberately; not 60 unique originals). Current `checkPdf` and `checkArtifact` both pass. `pdfinfo` reports no JavaScript/encryption/forms; qpdf reports no syntax or stream-encoding errors. The 7,475,119-byte PDF SHA-256 is `be9a33f80180a472f3fce917822c6e3e2b04eb8087b02fb3d9ca034ad9c11d6e`; original hashes and placement mapping are in `pdf-baseline/real-60-photos-inert-title.receipt.json`. QDF inspection confirms 24 image XObjects and 60 image draw invocations. No PDF/image fixture is committed.
 
 The completed real release also verifies with renderer modules removed from the external source copy. Its ZIP has 84 members and is 30,093,998 bytes. Chromium keyboard proof confirms Tab from a repeated-offer square image link to its native text link, visible focus, and distinct accessible names for the $11.50 and $31.00 offers. Browser receipts, screenshots, commands and source hashes remain under `current-run/`; root inspected the repeated-offer screenshot. This covers accessibility semantics and local output consistency, not an operator approval of every artwork or remote publication.
+
+## Optional trusted cross-edition PNG reuse
+
+Owned implementation lives under `scripts/campaignEditions/**`; the additive fixed loader is
+`run.mjs`. The ordinary public release/changes format is unchanged. Private Plan v2 and proof
+3 seal a closed producer fingerprint plus current per-cell input/key/outcome evidence. Both
+actual historical proof templates remain exact. One complete previous release and an explicit
+operator-pinned approval are required together. Legacy or unqualified producers supply zero
+hits; invalid lineage refuses. Current catalog audit, native text preflight, caps, opaque PNG
+and source-sample checks, new PDF, exclusive staging, completion fences, and new approval remain.
+
+The fixed loader strips ambient runtime configuration and disables editor Vite/dotenv/tsconfig
+loading. Actual source/import closure, installed dependency trees, both Chromium distributions,
+Node bytes/full versions, system build and architecture are bound once. A separate checked-in
+installation hash admits this one local compatibility domain; no recorded JSON chooses code or
+paths. Unknown installations render cold. Standalone verification never reopens the predecessor.
+
+The implementation pilot is **below the performance release gate and stays off main**:
+116.019 s cold revision versus 108.853 s reuse, 6.18% improvement against the 15% minimum / 25%
+target. Actual social PNG work drops from 183 paints/encodes to 12, with 171 exact copies.
+Current audit remains about 31 s; prior verification adds 5.191 s; checked reuse costs 25.779 s;
+PDF remains about 22 s. Reuse repeats bounded PNG admission and current-source oracle work;
+those costs consume most of the avoided rendering time. Do not delete checks to improve the
+number. A further implementation/identity change needs fresh baseline provenance and new
+matched controls; this pilot is not independent final qualification.
+
+All 183 revised PNG bytes, RGBA and geometry match cold controls. Every one of the 11 rebuilt
+Letter PDF pages has identical text and a 150-dpi raster; strict existing PDF normalization
+finds only permitted Info-date differences. New release publication/verify and ordinary changes
+create/verify succeed (13 included files, three removals). Actual SIGINT after first copy leaves
+no COMPLETE, preserves the previous root, refuses same-folder retry and permits a fresh retry.
+Both deliberate private mutations (photo-key omission and hit-budget bypass) fail the guard
+tests before restoration. Actual proof templates 1 and 2 verify; an earlier pre-hardening core
+fixture is refused identically by the pre-feature verifier and this implementation.
+
+The final independent verifier owns the final matched benchmark. Durable baseline, pinned
+approval, command grammar, UTC-stamped preliminary receipts and audited output paths are in:
+`/Users/josenunez/Projects/Photo Editor Research/campaign-reuse-20261106/qualification/implementation/HANDOFF.md`.
+No original proof/source/release was modified; no provider/network call, full gate, merge or push.
+Global indexes/changelog are outside this user's ownership grant. Quick verification retains
+exactly the pre-existing 37 app and 43 scripts TypeScript diagnostic lines; no new campaign
+diagnostic is present. Focused test/lint evidence is retained with the external handoff.
+
+Final reuse checks: 158 focused tests pass, including six real native renderer cases.
+Two existing fixture-gated changes integration tests are skipped; full normal changes
+CLI create/verify was exercised separately. Owned ESLint and diff whitespace pass.
+The frozen producer fingerprint remains unchanged after final tests.

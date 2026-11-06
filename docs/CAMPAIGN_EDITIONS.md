@@ -87,6 +87,51 @@ This is an integrity and consistency check. It is **not authentication against w
 
 Create a new catalog run, prepare and visually approve a new edition, then publish to a fresh release directory. The separate additive `campaign:changes` CLI consumes verified completed releases and creates the delta package; consult `npm run campaign:changes -- --help` for its lane's command grammar. It calls `verifyRelease` from this core and may rehash the checked files before packaging. It never edits either release. Do not use an incomplete directory or a bare manifest for a revision.
 
+## Optional exact PNG reuse
+
+A single previously completed release can supply unchanged PNGs. Full rendering remains the default. Use the fixed local launcher for reusable provenance; it does not load the editor Vite config, dotenv files, npm settings, or Git/HEAD. Select an already installed Node executable explicitly:
+
+```sh
+NODE=/absolute/path/to/node
+"$NODE" scripts/campaignEditions/run.mjs prepare \
+  --catalog "/research/catalog/revision" \
+  --brand "Studio Goods" --accent "#28544c" --price-label "Price" \
+  --allow-held \
+  --reuse-release "/research/campaign/previous-release" \
+  --reuse-approval PREVIOUS_APPROVAL_SHA256 \
+  --out "/research/campaign/new-plan"
+"$NODE" scripts/campaignEditions/run.mjs review --plan "/research/campaign/new-plan"
+"$NODE" scripts/campaignEditions/run.mjs publish \
+  --plan "/research/campaign/new-plan" --approve NEW_APPROVAL_SHA256 \
+  --out "/research/campaign/new-release"
+```
+
+The two reuse options must appear together, exactly once. Retain the previous approval separately: a path alone cannot authorize previous bytes. The previous release must be disjoint from both current catalog and output, have a valid completion, and pass the entire pinned private/public/proof/manifest/ZIP verification. A bad pin, missing output, malformed record, symlink, or changed previous file refuses preparation. It does not become a cache miss. A valid old held cell or absent promotion is a miss. There is no SKU index, directory search, second predecessor, hard-link copy, or shared writable backing.
+
+First build a fresh baseline **without** reuse options using the fixed launcher, review it, and publish it normally. Only that generation can supply reusable identity. Original private Plan v1 releases still verify/review/publish using either exact historical proof template (1 or 2), but never supply hits. New private Plan v2 uses proof template 3. The public manifest remains version 1; the ordinary `campaign:changes` create/verify interface is unchanged. No old plan, source, approval, or release is migrated or re-signed. A published new release remains self-contained when its predecessor goes offline.
+
+The existing npm commands continue to render, review, publish, verify, and create changes. Preparation through the ambient editor loader records `fixed-loader-required` and zero reusable identity. Reuse requested there still verifies the pinned previous release, then renders cold. This deliberately prevents an arbitrary editable loader environment from claiming trusted provenance.
+
+### Identity and current checks
+
+`private/plan.json` seals one `render` record: a versioned producer descriptor, optional previous approval and manifest digest, and one ordered result per source row/channel. Every ready qualified cell carries its canonical current input and key. The key binds the stable promotion ID and channel, exact normalized request/literal display strings, current original-photo SHA-256 and admitted dimensions/format, full resolved design and fit, font SHA-256, encoding, text configuration, quality/resource policies, and the producer. Order, row ordinal, upstream card hash, catalog digest and source paths are excluded from the pixel key. They remain in the full **new** source audit and approval. Reordering can reuse images while changing the sheet. Repeated-SKU promotions remain separate even if their PNGs happen to be equal.
+
+The fixed producer captures actual source bytes and installed dependency trees, Node executable plus all `process.versions` (including zlib, ICU and Unicode), both registered Chromium distributions, OS build/system version and architecture. It observes the actual native text renderer/flags/behavior after startup. `core/installation.mjs` defines the bounded manifest; `installation.contract.test.ts` checks its static and fixed dynamic runtime import closure and installed dependency coverage. The launcher supplies a string `tsconfigRaw` to bypass Vite's ambient tsconfig discovery. Native system-library compatibility is limited to the same macOS build and platform; this is not portable cross-runtime reuse or protection against a privileged operating-system attacker.
+
+`core/installation-lock.json` admits one explicitly qualified installation fingerprint. The implementation baseline is Node 24.19.0, Darwin arm64, Chromium 149.0.7827.55 on the recorded system build. A changed source/helper/package/Node/browser/OS fingerprint renders cold with `unqualified-installation`; a missing required runtime can fail normally. An incomplete native identity never authorizes reuse. There is no automatic pin refresh or trust-override flag. Changing the supported fingerprint requires deliberate code review, new full-render provenance and the same qualification gates. A lock cannot select a module, executable or input path.
+
+The inventory hashes each listed file once with a 1 MiB buffer (1 GiB aggregate, 768 MiB/file, 12,000 entries, depth 16); later fences compare file identities and directory membership. Browser-distribution internal symlinks are recorded and must resolve inside that distribution. Input/previous/output trees keep their stricter no-symlink/no-hardlink rules. No installation inventory or decoded output bank is retained between commands.
+
+Current catalog/upstream audits always run. Every eligible cell performs current literal/font/fit admission and charges the same attempt and projected photo-work budgets. A one-use private planned cell either renders or consumes an exact previous PNG. Hits recheck its declared SHA/length, bounded PNG inflate/CRC/opacity, current text/photo geometry and nonoverlap, photo padding/detail and the same nine current-source oracle samples. Both paths charge the same output-byte cap and use normal exclusive staging and reread verification. The earlier tree, current source and producer files are fenced through final completion. Stop or failed final checks retract only the operation's own completion marker; an interrupted or existing destination is never reused. Hidden output directories are refused.
+
+The PDF is always rebuilt from current eligible rows in current order, then reviewed and published as exact approved bytes. Previous approval authorizes no new publication: the new plan requires its own ordinary approval digest.
+
+### Results and qualification
+
+CLI JSON reports `preparation.reuse` (hits, fresh renders, held cells and explicit reason counts), actual `counters` (attempts, charged work/bytes, photo paints, PNG encodes and reused cells), and milliseconds for current audit, previous audit, renderer startup, preflight, rendering, checked copy, staging, PDF, and final audits. `identityMs` is included in `totalMs`; process startup/loader cost is measured by an external command timer. Counts describe completed plans; refused/interrupted commands are not successful results.
+
+Qualification compares new cold and reused revisions under the same final producer: every PNG byte and geometry, all source/row/hold decisions, rebuilt PDF physical pages and text (only validated creation/modification dates may differ), exact publication/ZIP, source immutability, tamper/Stop behavior, and the normal changes CLI. Measure whole-command time and process-tree memory, including current and previous verification overhead. Target at least 25% prepare improvement; below 15% stays off main. A no-flag cold regression above 5% requires matched repeats/investigation. Do not weaken checks to meet timing targets. Implementation pilots and independent final qualification are separate evidence.
+
 ## Bounds and integration checks
 
 The core admits up to 128 promotions: at most 384 channel renders and 22 sheet pages. It keeps one original photo at a time, delegates bounded image/text work to the renderer, limits sheet retries to 1,024 attempted rows, caps each PNG at 16 MiB and PDF at 64 MiB, and caps public bytes at 768 MiB. ZIP reads and writes are incremental, with no untrusted decompression or image bank. Private JSON and gallery files are each capped at 4 MiB. The source tree is bounded to 2 GiB, 2,048 entries, and 32 MiB per source file. Renderer-specific limits can refuse an otherwise core-admissible job.

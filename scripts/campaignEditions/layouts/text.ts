@@ -5,7 +5,7 @@ import { CAPS, LayoutHold, invariant, union, type Box } from './policy';
 interface Slot extends Box { field: string; fontSize: number; color: string; padding: number }
 interface Proof { x: number; y: number; ink: Box; text: string; [key: string]: unknown }
 interface FieldResult { mask: PNG; proof: Proof }
-interface Renderer { field(text: string, slot: Slot): Promise<FieldResult>; close(): Promise<void> }
+interface Renderer { identity: unknown; field(text: string, slot: Slot): Promise<FieldResult>; close(): Promise<void> }
 interface RenderApi {
   createRenderer(font: Buffer): Promise<Renderer>;
   composeField(output: Buffer, width: number, height: number, slot: Slot, mask: PNG, proof: Proof): unknown;
@@ -71,6 +71,7 @@ export async function openText(font: Buffer) {
     throw new LayoutHold(`${region.field}: cannot fit whole literal at minimum ${region.sizes.at(-1)} px`);
   };
   return {
+    get identity(): unknown { return structuredClone(renderer.identity); },
     begin: () => { calls = 0; }, fit,
     paint(output: Buffer, width: number, height: number, layers: TextLayer[]): Box {
       try { for (const { slot, result } of layers) api.composeField(output, width, height, slot, result.mask, result.proof); }
