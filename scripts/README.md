@@ -248,6 +248,7 @@ which project, on which port, is tabulated in `docs/agents/e2e-discipline.md`.
 | `catalogCards/cli.ts` | `catalog:cards` | Local prepare/run/verify for exact product photos in audited CSV masters; see [Catalog Cards](../docs/CATALOG_CARDS.md). |
 | `campaignEditions/cli.ts` · `campaignEditions/changes/cli.ts` | `campaign:editions` · `campaign:changes` | Prepare, review, publish and verify a local campaign edition, then deliver its revisions. See [Campaign Editions](../docs/CAMPAIGN_EDITIONS.md). |
 | `retailTickets/cli.mjs` | `retail:tickets` | Prepare, review, publish and verify [shelf price tickets](../docs/RETAIL_TICKETS.md) with internal SKU barcodes. |
+| `campaignLocations/cli.ts` | `campaign:locations` | Review and verify assigned offers, then package approved artwork per store. See [Campaign Packets by Location](../docs/CAMPAIGN_LOCATIONS.md). |
 | `retailReprints/cli.mjs` | `retail:reprints` | Prepare, review, publish and verify [replacement shelf tickets](../docs/RETAIL_REPRINTS.md) and the separate list of old cards to pull. |
 | `cameraIntake/cli.ts` | `studio:camera` | [Prepare JPEGs for studio work](../docs/CAMERA_INTAKE.md), inspect eligible appearances locally and collect the approved PNGs. |
 | `studioAssets/cli.ts` · `studioProof/cli.ts` | `studio:assets` · `studio:proof` | [Trim and watermark artwork](../docs/STUDIO_ASSETS.md) or [collect approved original photos](../docs/CLIENT_SELECTS.md) and [marked retouch requests](../docs/CLIENT_RETOUCH.md). |

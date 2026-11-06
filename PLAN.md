@@ -89,6 +89,13 @@ withdrawals. It omitted 171 identical images and reduced a 59.22 MB ZIP to 4.88 
 In the isolated 180-image render, verified photo reuse reduced wall time from
 77.0 to 42.7 seconds with identical PNG bytes.
 
+The [store packet workflow](docs/CAMPAIGN_LOCATIONS.md) routed 180 approved PNG assignments
+to six sample outlets in about 37 seconds across prepare, review, publish and verify,
+excluding operator time. The six ZIPs contained 165 distinct images across stores.
+Nine held channel assignments stayed in the private review. A second routing exercise
+kept ready graphics available for offers with a held story. An independent check
+compared every delivered PNG, price and proof link across both exercises.
+
 **Studio batch production (2026-11-06).** [Studio Assets](docs/STUDIO_ASSETS.md)
 trimmed and padded 15 transparent originals while preserving faint alpha and hidden
 RGB inside retained crops. A second job applied supplied artwork to 24 photos.

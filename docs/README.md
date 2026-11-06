@@ -14,6 +14,7 @@ for current work. The tables below identify each document's purpose and audience
 | [DATA_MERGE.md](DATA_MERGE.md) | Local checked CSV graphics production | Designers and operators | When producing literal text variants from a frozen PNG design |
 | [CATALOG_CARDS.md](CATALOG_CARDS.md) | Local audited product-photo composition into CSV master cards | Designers and operators | When binding exact product SKUs to white-well retail cards |
 | [CAMPAIGN_EDITIONS.md](CAMPAIGN_EDITIONS.md) | Channel-specific product graphics, a buyer line sheet and revision delivery | Designers and catalog operators | When publishing a verified catalog or sending a campaign update |
+| [CAMPAIGN_LOCATIONS.md](CAMPAIGN_LOCATIONS.md) | Store-specific proofs and ZIPs from approved channel graphics | Designers and retail operators | When stores carry different offers or prices from one campaign |
 | [RETAIL_TICKETS.md](RETAIL_TICKETS.md) | Printable shelf tickets with literal prices and Code 128 internal SKUs | Retail operators | When reprinting prices or labelling inventory from an approved CSV |
 | [RETAIL_REPRINTS.md](RETAIL_REPRINTS.md) | Replacement cards and a separate list of old cards to pull | Store managers and print operators | When a price or assortment changes between two approved editions |
 | [CAMERA_INTAKE.md](CAMERA_INTAKE.md) | Exact JPEG orientation or reviewed native sRGB appearance capture | Photographers and operators | When a camera JPEG needs local preparation before marking, proofing or delivery |
