@@ -6,10 +6,10 @@ import { exactKeys, LIMITS, sha256, type Target } from '../graphicsPack/contract
 import { decodeSource, inspectSource } from '../graphicsPack/decode';
 import { checkedOutput, createOutput, readBounded, writeExclusive, type OutputFolder } from '../graphicsPack/files';
 import { checkPixels, planFit, render } from '../graphicsPack/render';
-import { digest, itemId, json, originalName, parseDecisions, parseProof, previewName, PROOF_LIMITS, STATES,
+import { digest, htmlByteLimit, itemId, json, originalName, parseDecisions, parseProof, previewByteLimit, previewName, PRIVATE_PREVIEWS, PROOF_LIMITS, STATES,
   type Decisions, type Proof, type ProofItem } from './contract';
 import { proofHtml } from './html';
-import { inventory, readJson, readSource, sourceSnapshot, unchangedSources, type SourceSnapshot } from './io';
+import { hashBoundedFile, hashChunks, inventory, readJson, readSource, sourceSnapshot, unchangedSources, writeChunksExclusive, type SourceSnapshot } from './io';
 
 const RECORDS = 'private-records.json';
 const COMPLETE = 'COMPLETE.json';
@@ -57,36 +57,40 @@ async function validateSources(input: string, proof: Proof): Promise<SourceSnaps
   return snapshot;
 }
 interface Verified { proof: Proof; recordSha256: string; htmlSha256: string }
+async function readPreview(root: string, item: ProofItem): Promise<Buffer> {
+  const bytes = await readBounded(join(root, PRIVATE_PREVIEWS, previewName(item)), item.previewBytes);
+  if (bytes.length !== item.previewBytes || sha256(bytes) !== item.previewSha256) throw new Error('preview-sha256-mismatch');
+  return bytes;
+}
 async function verifyProofContents(root: string, input: string, completed: boolean): Promise<Verified> {
-  const roots = [root, join(root, 'client'), join(root, 'client', 'previews')];
-  const before = await Promise.all(roots.map(path => snapshot(path)));
-  await inventory(root, completed ? [RECORDS, COMPLETE] : [RECORDS], ['client']);
+  const rootBefore = await snapshot(root);
   const recordBytes = await readBounded(join(root, RECORDS), PROOF_LIMITS.jsonBytes);
   const proof = parseProof(await readJson(join(root, RECORDS)));
+  const roots = [root, join(root, 'client'), join(root, PRIVATE_PREVIEWS)];
+  const before = [rootBefore, ...await Promise.all(roots.slice(1).map(path => snapshot(path)))];
+  await inventory(root, completed ? [RECORDS, COMPLETE] : [RECORDS], ['client', PRIVATE_PREVIEWS]);
   if (recordBytes.toString('utf8') !== json(proof)) throw new Error('noncanonical-private-records');
   const inputSnapshot = await validateSources(input, proof);
-  await inventory(join(root, 'client'), ['index.html'], ['previews']);
-  await inventory(join(root, 'client', 'previews'), proof.items.map(previewName));
-  const previews: Buffer[] = [];
+  await inventory(join(root, 'client'), ['index.html']);
+  await inventory(join(root, PRIVATE_PREVIEWS), proof.items.map(previewName));
   let totalWork = 0;
   for (const item of proof.items) {
-    const bytes = await readBounded(join(root, 'client', 'previews', previewName(item)), item.previewBytes);
-    if (bytes.length !== item.previewBytes || sha256(bytes) !== item.previewSha256) throw new Error('preview-sha256-mismatch');
+    const bytes = await readPreview(root, item);
     const source = await readSource(input, item.name, item.sourceSha256), info = inspectSource(source);
     if (info.format !== item.format || info.width !== item.width || info.height !== item.height) throw new Error('source-info-mismatch');
     totalWork += planFit(info, target(info.width, info.height)).work;
     if (totalWork > LIMITS.totalWork) throw new Error('proof-work-total-limit');
     const regenerated = await preview(source);
     if (regenerated.width !== item.previewWidth || regenerated.height !== item.previewHeight || !bytes.equals(regenerated.bytes)) throw new Error('preview-not-from-bound-source');
-    previews.push(bytes);
   }
-  const html = await readBounded(join(root, 'client', 'index.html'), PROOF_LIMITS.htmlBytes);
-  if (html.toString('utf8') !== proofHtml(proof, previews)) throw new Error('reviewer-html-mismatch');
-  const recordSha256 = sha256(recordBytes), htmlSha256 = sha256(html);
+  const html = await hashBoundedFile(join(root, 'client', 'index.html'), htmlByteLimit(proof));
+  const expectedHtml = await hashChunks(proofHtml(proof, item => readPreview(root, item)), htmlByteLimit(proof));
+  if (html.bytes !== expectedHtml.bytes || html.sha256 !== expectedHtml.sha256) throw new Error('reviewer-html-mismatch');
+  const recordSha256 = sha256(recordBytes), htmlSha256 = html.sha256;
   if (completed) {
     const marker = await readJson(join(root, COMPLETE));
     exactKeys(marker, ['schemaVersion', 'kind', 'edition', 'recordSha256', 'htmlSha256']);
-    if (marker.schemaVersion !== 1 || marker.kind !== 'studio-proof-complete' || marker.edition !== proof.edition
+    if (marker.schemaVersion !== 2 || marker.kind !== 'studio-proof-complete' || marker.edition !== proof.edition
       || marker.recordSha256 !== recordSha256 || marker.htmlSha256 !== htmlSha256) throw new Error('proof-completion-mismatch');
   }
   await unchangedSources(input, inputSnapshot);
@@ -97,11 +101,15 @@ async function verifyProofContents(root: string, input: string, completed: boole
 export async function prepare(inputArg: string, outArg: string): Promise<Proof> {
   const input = localPath(inputArg), out = await outputPath(outArg, input);
   const admitted = await inspectInputs(input);
-  const reserve = admitted.items.length * (PROOF_LIMITS.previewSide ** 2 * 5 + 65536) * 3;
+  const previewReserve = Math.min(PROOF_LIMITS.previewTotalBytes, admitted.items.reduce((sum, item) => {
+    const size = target(item.width, item.height);
+    return sum + previewByteLimit(size.width, size.height);
+  }, 0));
+  const reserve = previewReserve + 4 * Math.ceil(previewReserve / 3) + 4 * admitted.items.length
+    + PROOF_LIMITS.htmlOverheadBytes + PROOF_LIMITS.jsonBytes;
   const root = await createOutput(out, reserve), client = await subfolder(root, 'client', reserve);
-  const previewsFolder = await subfolder(client, 'previews', reserve);
-  const proof: Proof = { schemaVersion: 1, kind: 'studio-proof', edition: randomBytes(32).toString('hex'), items: admitted.items };
-  const previews: Buffer[] = [];
+  const previewsFolder = await subfolder(root, PRIVATE_PREVIEWS, reserve);
+  const proof: Proof = { schemaVersion: 2, kind: 'studio-proof', edition: randomBytes(32).toString('hex'), items: admitted.items };
   let previewBytes = 0;
   for (const item of proof.items) {
     const rendered = await preview(await readSource(input, item.name, item.sourceSha256));
@@ -109,17 +117,16 @@ export async function prepare(inputArg: string, outArg: string): Promise<Proof> 
     Object.assign(item, { previewSha256: sha256(rendered.bytes), previewBytes: rendered.bytes.length,
       previewWidth: rendered.width, previewHeight: rendered.height });
     await writeExclusive(previewsFolder, previewName(item), rendered.bytes);
-    previews.push(rendered.bytes);
   }
   parseProof(proof);
-  const records = json(proof), html = proofHtml(proof, previews);
-  if (Buffer.byteLength(records) > PROOF_LIMITS.jsonBytes || Buffer.byteLength(html) > PROOF_LIMITS.htmlBytes) throw new Error('proof-output-byte-limit');
+  const records = json(proof);
+  if (Buffer.byteLength(records) > PROOF_LIMITS.jsonBytes) throw new Error('proof-output-byte-limit');
   await writeExclusive(root, RECORDS, records);
-  await writeExclusive(client, 'index.html', html);
+  await writeChunksExclusive(client, 'index.html', proofHtml(proof, item => readPreview(out, item)), htmlByteLimit(proof));
   await unchangedSources(input, admitted.snapshot);
   const verified = await verifyProofContents(out, input, false);
   await unchangedSources(input, admitted.snapshot);
-  await writeExclusive(root, COMPLETE, json({ schemaVersion: 1, kind: 'studio-proof-complete', edition: proof.edition,
+  await writeExclusive(root, COMPLETE, json({ schemaVersion: 2, kind: 'studio-proof-complete', edition: proof.edition,
     recordSha256: verified.recordSha256, htmlSha256: verified.htmlSha256 }));
   return proof;
 }
@@ -161,9 +168,10 @@ async function verifyCollectionContents(root: string, verified: Verified, comple
 export async function collect(proofArg: string, decisionsArg: string, inputArg: string, outArg: string): Promise<Decisions> {
   const rootPath = localPath(proofArg), input = localPath(inputArg), returnPath = localPath(decisionsArg);
   const out = await outputPath(await outputPath(outArg, input), rootPath);
-  const proofPaths = [rootPath, join(rootPath, 'client'), join(rootPath, 'client', 'previews')];
-  const proofBefore = await Promise.all(proofPaths.map(path => snapshot(path)));
+  const proofRootBefore = await snapshot(rootPath);
   const proof = parseProof(await readJson(join(rootPath, RECORDS)));
+  const proofPaths = [rootPath, join(rootPath, 'client'), join(rootPath, PRIVATE_PREVIEWS)];
+  const proofBefore = [proofRootBefore, ...await Promise.all(proofPaths.slice(1).map(path => snapshot(path)))];
   const returned = await readBounded(returnPath, PROOF_LIMITS.jsonBytes);
   const decisions = parseDecisions(await readJson(returnPath), proof);
   if (!(await readBounded(returnPath, PROOF_LIMITS.jsonBytes)).equals(returned)) throw new Error('return-changed-during-read');

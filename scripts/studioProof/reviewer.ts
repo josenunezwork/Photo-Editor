@@ -60,11 +60,12 @@ for (const [index, item] of data.items.entries()) {
   zoomButton.type = 'button';
   zoomButton.setAttribute('aria-label', c.zoom + ': ' + item.name);
   const img = document.createElement('img');
-  img.src = item.image;
   img.alt = item.name;
   img.width = item.width;
   img.height = item.height;
   img.loading = 'lazy';
+  img.decoding = 'async';
+  img.src = item.image;
   zoomButton.append(img, text('span', c.zoom));
   zoomButton.addEventListener('click', () => {
     zoomOpener = zoomButton;
