@@ -187,3 +187,38 @@ frozen integration replay must include the new JPEG dependency and the complete
 coherent data-merge source set; do not transplant individual changed files into
 the qualified candidate or reuse its old source-bound batch receipts. No intake
 API adaptation was inferred from these moving, uncommitted snapshots.
+
+## Output-parent follow-up — 2026-11-06
+
+Frozen review `integration-20261106/bulk-intake-ddafeda84-claude.txt` identified
+that output-parent enumeration also inherited the source's 4096-entry cap.
+`outputPath` now streams the parent with `opendir`, retaining no list or set and
+throwing at the first NFKC/case-folded match; async-iterator exit closes the
+directory. Source enumeration and its cap, directory identity/ancestry checks,
+non-symlink checks and exclusive publication are unchanged. The normal guide's
+commands and output paths remain unchanged.
+
+Two added regressions exercise actual filesystem preparation beside 4097 other
+parent entries; exact, case, NFKC and dangling-symlink collisions still refuse
+and existing bytes remain intact. Exactly 4096 source entries are admitted by
+enumeration; 4097 refuse before publication. Existing source-collision,
+201-image cap, symlink, hardlink and directory-alias tests also remain green.
+
+Evidence:
+`/Users/josenunez/Projects/Photo Editor Research/bulk-production-20261106/intake/output-parent-followup-ugq9tpmi`.
+The private scratch tree `/private/tmp/bulk-intake-output-parent-rtzv6rxz` uses
+an archive of `ddafeda842b8df97b32720557b351baa3eb4cd81` and the previously
+qualified producer snapshot; `context.json` records copied source hashes.
+The new large-parent test fails on the original implementation with
+`directory-entry-limit`. The restored final suite passes **9/9** (1.53 s command
+wall time); focused intake TypeScript (0.45 s) and ESLint (0.40 s) pass. Removing
+output-name folding or the source cap independently makes the corresponding
+regression fail; each mutation is restored byte-identically before the final run.
+See `commands.json`, `mutation-receipt.json` and the accompanying logs.
+
+`verify:quick` remains **not green**: the lane and baseline/fixed scratch runs
+all stop at the same 37 application TypeScript diagnostics; the baseline and
+fixed output is identical (`baseline-comparison.json`). No unrelated failures
+were changed. No producer API changes, integrated CLI replay, paid/model calls,
+pushes or merges occurred. Final-producer workflow replay remains with the
+integration owner as requested.

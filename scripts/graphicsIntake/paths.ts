@@ -77,8 +77,11 @@ export async function outputPath(input: string, root: string): Promise<string> {
     if (next === parent) break;
     parent = next;
   }
-  if ((await namesIn(dirname(output), false)).some(name => fold(name) === fold(basename(output)))) {
-    throw new Error('output-exists-or-case-collides');
+  const outputName = fold(basename(output));
+  // Destination parents are unbounded; stream names and close on the first collision.
+  const directory = await opendir(dirname(output));
+  for await (const entry of directory) {
+    if (fold(entry.name) === outputName) throw new Error('output-exists-or-case-collides');
   }
   return output;
 }
