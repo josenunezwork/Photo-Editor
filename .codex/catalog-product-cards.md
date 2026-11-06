@@ -128,3 +128,58 @@ The parent closes this lane with a scoped local commit; no push or merge.
 Independent root-owned fixtures and central PLAN remain untouched. Remaining limits are the documented
 unsigned approval, same-renderer requirement, bounded resource caps, and absence
 of whole-tree locking against a malicious concurrent filesystem writer.
+
+
+## Follow-up proof and evidence qualification
+
+The follow-up preserves the Plan and row schema while rebuilding every ready-row
+thumbnail from its composed card and verifying the thumbnail and proof bytes.
+Selected photo evidence contains only supported candidates for referenced valid
+SKUs. The delivery-scale visibility hold records its measured counts. Native
+output samples and the exported verification and seal interfaces remain intact.
+
+The independent 35-row browser inspection exercised desktop and mobile proof and
+final pages: 28 ready images, 35 row anchors, 29 collapsed details, no visible
+raw JSON, no overflow, no held images, full-resolution final links, and no browser
+errors or network requests. Its receipt is under the off-repository qualification
+`followup-root/proof-browser.json`. The archived data-merge audit passed with its
+expected partial-result exit status. Baseline comparison found the same 37 app
+and 43 script type diagnostics before and after this change, outside this slice.
+
+Focused follow-up verification passed 13 Vitest cases, catalog ESLint, and 64
+real CLI checks including thumbnail tampering, missing/orphan thumbnails and a
+new supported SKU conflict. The CLI receipt is under the off-repository
+`qualification/followup-implementation/catalog-xHQr0m/commands.json`.
+
+The proof reserves each thumbnail’s exact generated dimensions so the lazy-loaded
+contact sheet does not shift as images arrive.
+
+The latest normal 35-row prepare, run and verify produced 28 ready cards and
+7 holds under `qualification/followup-root/plan-reviewed` and `run-reviewed`.
+All 28 native PNG hashes matched the prior pilot. The latest-source browser
+receipt `followup-root/proof-browser.json` and cold-load receipt
+`followup-root/ux-cold-load.json` cover desktop and mobile, including a simulated
+200 ms load: no layout shifts or geometry changes were observed.
+
+The independent latest-source `mutations/tamper-receipt.json` records refusal of
+swapped, altered, missing and orphan thumbnails and altered proof, followed by
+successful restoration. Selected-photo changes, new supported conflicts and
+newly present missing photos were refused. An unknown text-only SKU was held as
+missing; unrelated notes, same-stem text and an unused PNG were excluded from
+normal plan and run evidence. The 400 × 400 single-speck case held after fitting
+to 128 × 128: 0 of 16,384 pixels met the contrast threshold, four were nonwhite,
+and maximum deficit was 5. The genuine ABO adapter had 9,475 pixels meeting
+the threshold and maximum deficit 253; all 24 real catalog photos remained ready.
+An independent diagnostic that downsamples their delivered 400 × 400 wells to
+128 × 128 with Lanczos found a minimum of 914 qualifying pixels; those diagnostic
+counts are separate from the producer's measurements at the native delivery well.
+
+The checked engine digest was
+`81712fb1671a84bd51f936bc7be4ecbc86e922dd0d8e30707bbd44cb4ed8282b`.
+Plan and Row shapes and version remain unchanged, `verify(run)` returns the
+checked Plan, and `seal(plan).digest` retains its interface. Thumbnails use the
+existing `previews/` directory; the parallel size adapter needs no schema change.
+Independent normal preparation also held a native 128 × 128 one-black-pixel
+control (1 of 16,384 qualifying, one nonwhite, maximum deficit 255) and constant
+`#fefefe` (zero qualifying, 16,384 nonwhite, maximum deficit 1). The effectively
+zero-alpha control is covered by the focused unit tests.

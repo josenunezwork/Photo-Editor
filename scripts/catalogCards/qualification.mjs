@@ -45,6 +45,9 @@ const cleanCsv = 'id,sku,price\nrowA,AAA,$2\nrowB,AAA,$3\nrowC,BBB,$4\n';
 await writeFile(join(source, 'clean.csv'), cleanCsv);
 const good = png(image(144, 120, (x, y) => [30 + x, 40 + y, 75, x < 8 ? 0 : 255]));
 await writeFile(join(photos, 'AAA.png'), good);
+await writeFile(join(photos, 'unrelated-notes.txt'), 'private sentinel');
+await writeFile(join(photos, 'AAA.txt'), 'same stem sentinel');
+await writeFile(join(photos, 'UNUSED.png'), good);
 await writeFile(join(photos, 'BBB.jpg'), jpeg.encode(image(144, 120, (x, y) => [70, 80 + x, 20 + y, 255]), 95).data);
 const design = join(root, 'design');
 const prepared = JSON.parse(await command('merge-prepare', 'data:merge', ['prepare', '--template', join(source, 'template.json'), '--sample', join(source, 'clean.csv'), '--out', design]));
@@ -63,6 +66,8 @@ const runArgs = (name, plan = cleanPlan, digest = approval) => ['run', '--plan',
 const verifyArgs = name => ['verify', '--out', join(root, name)];
 await cli('run-clean', runArgs('run-clean')); await cli('verify-clean', verifyArgs('run-clean'));
 const plan = JSON.parse(await readFile(join(cleanPlan, 'plan.json'), 'utf8'));
+assert.deepEqual((await readdir(join(cleanPlan, 'photos'))).sort(), ['AAA.png', 'BBB.jpg']);
+assert.deepEqual((await readdir(join(root, 'run-clean/evidence/photos'))).sort(), ['AAA.png', 'BBB.jpg']);
 assert.equal(plan.rows[0].photos[0].name, 'AAA.png'); assert.equal(plan.rows[1].photos[0].name, 'AAA.png');
 assert.equal(plan.rows[2].photos[0].name, 'BBB.jpg');
 assert.equal(plan.rows[0].fit.transform.scale, 2 / 3);
@@ -80,6 +85,20 @@ for (const row of plan.rows) {
   }
   assert.ok(changed > 1000);
 }
+const thumbPath = join(cleanPlan, 'previews', `thumb-${plan.rows[0].output}`);
+const thumbBytes = await readFile(thumbPath);
+await writeFile(thumbPath, Buffer.from('altered'));
+await cli('thumbnail-tamper-refused', runArgs('thumbnail-tamper'), 1, /reconstructed-bytes/);
+await writeFile(thumbPath, thumbBytes);
+await rename(thumbPath, thumbPath + '.away');
+await cli('missing-thumbnail-refused', runArgs('missing-thumbnail'), 1);
+await rename(thumbPath + '.away', thumbPath);
+await writeFile(join(cleanPlan, 'previews', 'orphan.png'), thumbBytes);
+await cli('orphan-thumbnail-refused', runArgs('orphan-thumbnail'), 1, /unexpected-or-missing/);
+await rm(join(cleanPlan, 'previews', 'orphan.png'));
+await copyFile(join(photos, 'BBB.jpg'), join(photos, 'AAA.jpg'));
+await cli('new-supported-conflict-refused', runArgs('new-conflict'), 1, /identity/);
+await rm(join(photos, 'AAA.jpg'));
 await cli('collision-preserves-run', runArgs('run-clean'), 1, /output-exists/);
 await cli('verify-after-collision', verifyArgs('run-clean'));
 await cli('approval-refused', runArgs('bad-approval', cleanPlan, '0'.repeat(64)), 1, /approval/);
@@ -193,12 +212,17 @@ const partialDigest = JSON.parse(await cli('partial-with-allowance', prepare('pa
 await cli('partial-run', runArgs('partial-run', partialPlan, partialDigest), 2);
 await cli('partial-verify', verifyArgs('partial-run'), 2);
 const partialRecord = JSON.parse(await readFile(join(partialPlan, 'plan.json'), 'utf8'));
+const planProof = await readFile(join(partialPlan, 'proof.html'), 'utf8');
+assert.equal((planProof.match(/<img /g) || []).length, partialRecord.rows.filter(r => r.output).length);
+assert.ok(planProof.includes('href="#exceptions"') && planProof.includes('href="#cards"'));
+assert.ok(!/<details\s+open/u.test(planProof));
 assert.equal(partialRecord.rows.length, 14); assert.equal(partialRecord.rows.filter(r => r.status === 'ready').length, 3);
 assert.equal((await readdir(join(root, 'partial-run/deliverables'))).length, 3);
 const holds = partialRecord.rows.filter(r => r.status === 'held');
 assert.ok(holds.every(r => r.output === null && r.preview === null));
-for (const code of ['ambiguous-photo-stem', 'missing-photo', 'invalid-photo:', 'upscale-required', 'empty-white-composited-photo', 'unsupported-photo-extension', 'invalid-sku', 'missing-sku', 'upstream-held:']) assert.ok(holds.some(r => r.reasons.some(s => s.startsWith(code))), code);
+for (const code of ['ambiguous-photo-stem', 'missing-photo', 'invalid-photo:', 'upscale-required', 'no-discernible-content:', 'invalid-sku', 'missing-sku', 'upstream-held:']) assert.ok(holds.some(r => r.reasons.some(s => s.startsWith(code))), code);
 const finalProof = await readFile(join(root, 'partial-run/proof.html'), 'utf8');
+for (const row of partialRecord.rows.filter(r => r.output)) assert.ok(finalProof.includes(`href="deliverables/${row.output}"`));
 for (const row of partialRecord.rows) assert.ok(finalProof.includes(`id="row-${row.row}"`));
 const partialBytes = await readFile(join(partialPlan, 'plan.json'));
 partialRecord.config.allowHeld = false; await writeFile(join(partialPlan, 'plan.json'), json(partialRecord));

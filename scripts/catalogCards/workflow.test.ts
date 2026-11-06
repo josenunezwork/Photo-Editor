@@ -8,6 +8,7 @@ import { encode } from './compose';
 import { build } from './engine';
 import * as io from './io';
 import { proof, report, seal } from './proof';
+import { thumbnail } from './compose';
 import { verify } from './workflow';
 
 // Isolate the post-reconstruction read boundary; filesystem reads and fences remain real.
@@ -37,7 +38,7 @@ async function fixture(): Promise<{ root: string; plan: Plan }> {
       output: 'card-0001-a.png', preview: 'card-0001-a.png', outputSha256: sha256(card), pixelSha256: sha256(pixels) }] };
   const files: [string, string | Buffer][] = [
     ['evidence/batch/rows.csv', csv], ['evidence/photos/product.png', photo],
-    ['evidence/previews/card-0001-a.png', card], ['deliverables/card-0001-a.png', card],
+    ['evidence/previews/card-0001-a.png', card], ['evidence/previews/thumb-card-0001-a.png', thumbnail(card)], ['deliverables/card-0001-a.png', card],
     ['evidence/plan.json', json(plan)], ['evidence/proof.html', proof(plan, false)],
     ['evidence/READY.json', json(seal(plan))], ['report.json', json(report(plan))],
     ['proof.html', proof(plan, true)], ['COMPLETE.json', json({ version: 1, approval: seal(plan).digest })],
@@ -53,7 +54,24 @@ async function fixture(): Promise<{ root: string; plan: Plan }> {
 }
 
 describe('standalone verification evidence fences', () => {
-  it.each(['batch/rows.csv', 'photos/product.png', 'previews/card-0001-a.png', 'plan.json'])(
+  it('shows every ready row and held exception in a 35-row proof', async () => {
+    const { plan } = await fixture();
+    const base = plan.rows[0]!;
+    plan.rows = Array.from({ length: 35 }, (_, i) => i < 28
+      ? { ...base, row: i + 1, id: `offer-${i}`, fields: { sku: 'product', price: `$${i}` }, output: `card-${i}.png`, preview: i < 3 ? `card-${i}.png` : null }
+      : { ...base, row: i + 1, id: `offer-${i}`, status: 'held' as const, reasons: ['missing-photo'], output: null, preview: null });
+    plan.width = 640; plan.height = 320;
+    for (const final of [false, true]) {
+      const html = proof(plan, final);
+      expect(html.match(/<img /g)).toHaveLength(28);
+      expect(html.match(/width="320" height="160"/g)).toHaveLength(28);
+      expect(html.match(/id="row-/g)).toHaveLength(35);
+      expect(html).toContain('href="#exceptions"'); expect(html).toContain('href="#cards"');
+      expect(html).not.toMatch(/<details\s+open/u);
+      if (final) for (const row of plan.rows.filter(r => r.output)) expect(html).toContain(`href="deliverables/${row.output}"`);
+    }
+  });
+  it.each(['batch/rows.csv', 'photos/product.png', 'previews/card-0001-a.png', 'previews/thumb-card-0001-a.png', 'plan.json'])(
     'rejects late in-place evidence mutation in %s and accepts restoration without originals', async name => {
       const { root, plan } = await fixture();
       await expect(verify(root)).resolves.toEqual(plan);

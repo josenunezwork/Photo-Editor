@@ -37,14 +37,15 @@ export async function flat(root: string, aggregateCap: number = CAPS.evidenceByt
   checkFlatBudget(state, aggregateCap);
   return state;
 }
-export async function originalIdentity(root: string): Promise<RootIdentity> {
+export async function originalIdentity(root: string, names?: string[]): Promise<RootIdentity> {
   const state = await flat(root);
   const stable = (identity: string): string => identity.split(':').slice(0, 2).join(':');
-  return { root: stable(state.rootIdentity), files: state.entries.map(e => ({ name: e.name, identity: stable(e.identity) })) };
+  return { root: stable(state.rootIdentity), files: state.entries.filter(e => !names || names.includes(e.name)).map(e => ({ name: e.name, identity: stable(e.identity) })) };
 }
-export async function inventory(root: string, copy?: OutputFolder): Promise<FileRecord[]> {
+export async function inventory(root: string, copy?: OutputFolder, names?: string[]): Promise<FileRecord[]> {
   const before = await flat(root), files: FileRecord[] = [];
   for (const entry of before.entries) {
+    if (names && !names.includes(entry.name)) continue;
     const bytes = await read(join(root, entry.name));
     files.push({ name: entry.name, bytes: bytes.length, sha256: sha256(bytes) });
     if (copy) {
