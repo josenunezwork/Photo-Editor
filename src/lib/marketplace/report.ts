@@ -16,7 +16,12 @@ import type { Verdict } from './types';
 
 export const MARKETPLACE_REPORT_SCHEMA = 'marketplace-batch-report-v1';
 
-export type SegmentationRoute = 'white' | 'sam31-text' | 'sam2-box' | 'alpha-input' | 'mask-dir';
+/**
+ * `border-flood` and `border-difference` are the model-free routes the batch
+ * CLI takes when SAM is off or found nothing: a flood fill from a uniform
+ * border colour, and the largest region differing from it.
+ */
+export type SegmentationRoute = 'white' | 'sam31-text' | 'sam2-box' | 'alpha-input' | 'mask-dir' | 'border-flood' | 'border-difference';
 
 export interface MarketplaceReportOutput {
   readonly profileId: string;
@@ -38,7 +43,12 @@ export interface MarketplaceReportImage {
     /** EXIF orientation applied on decode (1 = none). */
     readonly orientation: number;
   };
-  readonly segmentation: { readonly route: SegmentationRoute } | null;
+  readonly segmentation: {
+    readonly route: SegmentationRoute;
+    /** `uncertain` when no mask candidate passed the polarity test; the checker then fails the image. */
+    readonly status?: 'ok' | 'uncertain';
+    readonly reason?: string | null;
+  } | null;
   readonly outputs: readonly MarketplaceReportOutput[];
   /** Set when the image could not be processed; `outputs` is then empty. */
   readonly error: string | null;
@@ -79,7 +89,7 @@ export interface MarketplaceBatchReportV1 {
 export type ReportValidation = { readonly ok: true } | { readonly ok: false; readonly errors: readonly string[] };
 
 const VERDICTS: readonly Verdict[] = ['pass', 'warn', 'fail'];
-const ROUTES: readonly SegmentationRoute[] = ['white', 'sam31-text', 'sam2-box', 'alpha-input', 'mask-dir'];
+const ROUTES: readonly SegmentationRoute[] = ['white', 'sam31-text', 'sam2-box', 'alpha-input', 'mask-dir', 'border-flood', 'border-difference'];
 const SHA256 = /^[0-9a-f]{64}$/;
 
 function isCount(value: unknown): value is number {
@@ -167,6 +177,7 @@ export function validateMarketplaceReport(value: unknown): ReportValidation {
         errors.push(`${path}.source needs path, sha256, width, height and orientation`);
       }
       if (image.segmentation !== null && !(isRecord(image.segmentation) && ROUTES.includes(image.segmentation.route as SegmentationRoute))) errors.push(`${path}.segmentation.route is not a known route`);
+      if (isRecord(image.segmentation) && image.segmentation.status !== undefined && image.segmentation.status !== 'ok' && image.segmentation.status !== 'uncertain') errors.push(`${path}.segmentation.status must be ok or uncertain`);
       if (image.error !== null && typeof image.error !== 'string') errors.push(`${path}.error must be a string or null`);
       if (!isRecord(image.timingsMs) || Object.values(image.timingsMs).some((ms) => !isFiniteNumber(ms))) errors.push(`${path}.timingsMs must map steps to numbers`);
       if (!Array.isArray(image.outputs)) { errors.push(`${path}.outputs must be an array`); return; }

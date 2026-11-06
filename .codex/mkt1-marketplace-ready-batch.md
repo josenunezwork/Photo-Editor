@@ -367,3 +367,55 @@ and why, and every deviation from this spec.
 > to SAM were boots whose floor shadow reaches the border (fraction 0.90–0.95). The known
 > white-route hard case is polished flatware: wide near-white reflections that reach the outline
 > are still cut as background, so these images need SAM.
+
+> **DEVIATION (integration, 2026-11-06): subject presence, polarity and the review fixes.** The
+> integration run (`marketplace-bench/runs/20261106T010354`) passed blank white squares, inverted
+> products and background-only photos. Background, fill, size, centre and shadow pass by
+> construction once the layout has run, so no rule could notice an absent product. These changes
+> were made at integration and land on top of the merged A, B and C lanes:
+> (1) **Polarity test** (`src/lib/marketplace/subject.ts`, `maskSanity`). A mask is not a product
+> when it touches more than 0.2 of the source's outermost pixel ring, covers more than 0.85 of the
+> frame, or covers less than 0.002 of it. Calibration: ABO white-flood masks touch at most 0.102
+> of the ring, and the largest covers 0.816 of its frame. The bad SAM masks touched 0.25 to 0.77,
+> and the whole-photo white-path mask covered 0.894. The CLI applies the test to every model
+> candidate. The candidates are each SAM 3.1 detection for each noun, and each SAM 2.1 multimask
+> output together with its complement. If none passes, the CLI retries SAM 2.1 with a point at the
+> saliency centroid inside the tight saliency box. Among the candidates that pass, a scored rule
+> picks one: saliency IoU, plus 0.5 × largest-component share, plus 0.25 × model score, minus
+> 2 × border contact. If no candidate passes, the best one is kept and segmentation is marked
+> `uncertain` with a reason. The final matte of the white, border-flood and border-difference
+> routes takes the same test. A failed white flood moves on to SAM, and a failed border flood moves
+> on to the border-difference mask. Supplied masks (`--mask-dir`) and alpha inputs are the owner's
+> and are not overridden, but the checker still judges them.
+> (2) **White fast path.** The CLI now computes `whiteBorderFraction` exactly as the cutout child
+> does: the 2 px ring, ΔE2000 ≤ 3 from the ring median, and the median within ΔE2000 10 of white.
+> The old CLI test (2 % ring, channels ≥ 240) disagreed with the child. Both thresholds drop from
+> 0.97 to 0.85. Of the 14 ABO pack shots that went to SAM, 13 were sent by the CLI's own test,
+> which scored them 0.86 to 0.97, although the child scored them 0.898 to 1.0 (11 of them at least
+> 0.98). The child refused the fourteenth, a boot standing on the frame edge, at 0.955. Across the
+> 49 ABO images, the child's fraction ranges from 0.898 to 1.0. On these white backgrounds, SAM's box
+> prompt returned the backdrop for 10 of the 14.
+> (3) **SAM 3.1 prompts.** The CLI tries `--text-prompt`, then the per-image nouns from the new
+> `--prompt-map stems.json`, then the fixed nouns `object` and `item`. A mask is accepted only if
+> it passes the polarity test.
+> (4) **Checker rules that cannot pass by construction.** `subjectArea` fails when the opaque
+> product is less than 0.01 of the fill-target square. `subjectVisible` fails when less than 0.2
+> of the opaque product is more than 8 levels below 255, which means the matte holds the white
+> backdrop. The calibration run replays the integration run's own SAM masks through `--mask-dir`.
+> In it, the 10 backdrop mattes show at most 0.079 visible product, and the whitest real products
+> show at least 0.471. `sourceFrame` judges source-ring contact: it warns above 0.02 and fails above 0.2, and
+> it does not apply to alpha inputs. `enlargement` judges the layout scale: it warns above 2 and
+> fails above 4. `segmentation` fails when status is `uncertain`, and the reason is included. All
+> thresholds live in the profile (`subject`), and a custom profile must state them. If the caller
+> supplies no source evidence, the source rules warn as not measured and never pass.
+> (5) **Drift coverage** (review fix A1). An empty eroded core fails drift and overrides the
+> verdict, because nothing was compared. A core covering less than 0.5 of the opaque product warns
+> that drift was not measured (`drift.minCoreCoverage`). The metrics report `coreCoverage`.
+> (6) **Walmart with a shadow** (resolves the open issue above). `resolveShadowArgs` no longer
+> refuses a canvas larger than 2048 × 2048. The child already solves the darkening field on an
+> s × s reduced grid at or under the helper limit and upsamples it bilinearly. The full-resolution
+> gate no longer multiplies by `(1 − cover)` a second time (review item B3).
+> (7) **Report.** The `border-flood` and `border-difference` routes are now in the schema enum,
+> so they are no longer reported as `white`. `segmentation.status` and `segmentation.reason` were
+> added, report.json is validated before it is written, and the mask-cache sidecar records the SAM
+> mode, the prompt list and a segmentation revision. A cache entry that does not match is ignored.

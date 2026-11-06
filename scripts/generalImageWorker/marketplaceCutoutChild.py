@@ -155,7 +155,9 @@ def scaled_shadow(ns, rgba, cover, kwargs):
     xs = (np.arange(w) + 0.5) / s - 0.5
     gy, gx = np.meshgrid(ys, xs, indexing="ij")
     darkening = ndi.map_coordinates(field, [gy, gx], order=1, mode="nearest").astype(np.float32)
-    darkening *= (cover < 0.5) * (1.0 - cover) * (rgba[..., 3] > 0)
+    # The reduced-grid field is already scene-weighted by add_contact_shadow; only gate it to scene pixels
+    # here (multiplying by (1 - cover) again would attenuate the matte band twice).
+    darkening *= (cover < 0.5) * (rgba[..., 3] > 0)
     np.clip(darkening, 0.0, 1.0, out=darkening)
     darkening[darkening < 1e-3] = 0.0
     out = rgba.copy()

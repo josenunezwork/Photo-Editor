@@ -1,18 +1,28 @@
-// Coarse-mask routing for the marketplace batch CLI (MKT1 lane C).
+// Coarse-mask routing for the marketplace batch CLI (MKT1 lane C, polarity fixes at integration).
 // Order: supplied mask (--mask-dir) → PNG alpha → white fast path (the cutout child flood-fills
-// from the border) → SAM 3.1 text → SAM 2.1 box from a border-difference bbox → border flood
-// (SAM disabled). SAM masks are not bit-exact across MPS runs, so they are cached per source
-// digest under <out>/masks/<sha256>.png and reused on the next run.
+// from the border) → SAM 3.1 text (each candidate noun) → SAM 2.1 box (every multimask output and
+// its complement) → SAM 2.1 point at the saliency centroid inside the saliency box → border flood
+// (SAM disabled). Every model mask passes the polarity test (`maskSanity` from @/lib/marketplace:
+// low border contact, not the whole frame, not specks) before it can be chosen; among the sane
+// candidates a scored rule picks one; with none sane the best-scoring candidate is kept and the
+// segmentation is marked 'uncertain', which the checker fails. SAM masks are not bit-exact across
+// MPS runs, so the chosen mask is cached per source digest under <out>/masks/<sha256>.png with a
+// sidecar recording the SAM mode, prompts and revision; a sidecar that does not match is a miss.
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { PNG } from 'pngjs';
 
+import { deltaE2000Srgb8 } from '@/lib/automation/agent/agentColorDifference';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
+import { labelComponents, maskSanity, type MaskSanity, type SegmentationStatus } from '@/lib/marketplace';
 import { SAM2_MAX_DIMENSION, SAM2_MAX_PIXELS, SAM2_VERSION, type Sam2Request, type Sam2Response } from '@/lib/segmentation/sam2Protocol';
 import { SAM31_VERSION, type Sam31Request, type Sam31Response } from '@/lib/segmentation/sam31Protocol';
 
 export type SegmentationRoute = 'mask-dir' | 'alpha-input' | 'white-fast-path' | 'sam31-text' | 'sam2-box' | 'border-flood' | 'border-difference' | 'mask-cache';
+
+/** Bumped whenever candidate choice changes, so cached masks from an older rule are not reused. */
+export const SEGMENTATION_REVISION = 'mkt-segmentation-v2-polarity';
 
 export interface SegmenterPorts {
   readonly sam31?: { segment(value: Sam31Request, signal: AbortSignal): Promise<Sam31Response> };
@@ -27,29 +37,57 @@ export interface CoarseMask {
   readonly mask: Uint8Array | null;
   readonly bbox?: Readonly<{ x: number; y: number; width: number; height: number }>;
   readonly samScore?: number;
+  /** 'uncertain' when no model candidate passed the polarity test (the checker fails such an image). */
+  readonly status: SegmentationStatus;
+  readonly reason: string | null;
+  /** Which candidate was chosen, e.g. 'sam2-box#1' or 'sam2-box#0-complement'. */
+  readonly candidate?: string;
   readonly notes: readonly string[];
 }
 
 export interface Raster { readonly width: number; readonly height: number; readonly rgba: Uint8Array }
 
-/** Fraction of the outer ring (2 % of the short side, at least 2 px) that is near white. */
-export function nearWhiteBorderFraction(source: Raster): number {
-  const ring = Math.max(2, Math.round(Math.min(source.width, source.height) * 0.02));
-  let total = 0; let white = 0;
-  for (let y = 0; y < source.height; y++) {
-    const edgeRow = y < ring || y >= source.height - ring;
-    for (let x = 0; x < source.width; x++) {
-      if (!edgeRow && x >= ring && x < source.width - ring) { x = source.width - ring - 1; continue; }
-      const i = (y * source.width + x) * 4;
-      const r = source.rgba[i]!; const g = source.rgba[i + 1]!; const b = source.rgba[i + 2]!;
-      total += 1;
-      if (Math.min(r, g, b) >= 240 && Math.max(r, g, b) - Math.min(r, g, b) <= 12) white += 1;
+/** Mirrors the cutout child: ring width, flood ΔE and the near-white limit (marketplaceCutout.py). */
+const WHITE_RING_PX = 2;
+const WHITE_FLOOD_DE = 3;
+const NEAR_WHITE_DE = 10;
+
+/**
+ * The cutout child's `whiteBorderFraction`, computed the same way so the CLI and the child agree on
+ * the fast path: the 2 px outer ring's per-channel median colour must be within ΔE2000 10 of white,
+ * and the result is the share of ring pixels within ΔE2000 3 of that median (else 0).
+ */
+export function whiteBorderFraction(source: Raster): number {
+  const { width, height, rgba } = source;
+  const ring = Math.min(WHITE_RING_PX, Math.floor(Math.min(width, height) / 2));
+  const indices: number[] = [];
+  for (let y = 0; y < height; y++) {
+    const edgeRow = y < ring || y >= height - ring;
+    for (let x = 0; x < width; x++) {
+      if (!edgeRow && x >= ring && x < width - ring) { x = width - ring - 1; continue; }
+      indices.push(y * width + x);
     }
   }
-  return total === 0 ? 0 : white / total;
+  if (indices.length === 0) return 0;
+  const median = [0, 1, 2].map(c => { const values = indices.map(i => rgba[i * 4 + c]!).sort((a, b) => a - b); const mid = values.length >> 1; return Math.round(values.length % 2 ? values[mid]! : (values[mid - 1]! + values[mid]!) / 2); }) as [number, number, number];
+  if (deltaE2000Srgb8(median[0], median[1], median[2], 255, 255, 255) > NEAR_WHITE_DE) return 0;
+  const cache = new Map<number, boolean>();
+  let near = 0;
+  for (const i of indices) {
+    const r = rgba[i * 4]!, g = rgba[i * 4 + 1]!, b = rgba[i * 4 + 2]!, key = (r << 16) | (g << 8) | b;
+    let hit = cache.get(key);
+    if (hit === undefined) { hit = deltaE2000Srgb8(r, g, b, median[0], median[1], median[2]) <= WHITE_FLOOD_DE; cache.set(key, hit); }
+    if (hit) near += 1;
+  }
+  return near / indices.length;
 }
 
-export const WHITE_FAST_PATH_BORDER_FRACTION = 0.97;
+/**
+ * The cutout child's `_mkc_WHITE_SKIP`. Calibrated 2026-11-06 on the 49 ABO pack shots (0.898..1.0;
+ * a product standing on the frame edge takes up to 10 % of the ring); the old 0.97 sent 14 of them to
+ * SAM, which on white backgrounds often returned the backdrop. The flood result is polarity-checked.
+ */
+export const WHITE_FAST_PATH_BORDER_FRACTION = 0.85;
 
 /**
  * Bounding box of pixels that differ from the median border colour (max channel difference > 40),
@@ -198,17 +236,92 @@ export function samBox(box: { x: number; y: number; width: number; height: numbe
 
 function sha256(bytes: Uint8Array): string { return createHash('sha256').update(bytes).digest('hex'); }
 
-function bestSam2(response: Sam2Response): { alpha: Uint8Array; score: number } | null {
-  const best = [...response.masks].sort((a, b) => b.confidence - a.confidence)[0];
-  return best ? { alpha: new Uint8Array(Buffer.from(best.alpha8Base64, 'base64')), score: best.confidence } : null;
+/** Fixed SAM 3.1 nouns tried after the caller's prompts; generic on purpose ('product' alone found a usable mask on 11 of 95 photos). */
+export const SAM31_FALLBACK_NOUNS: readonly string[] = ['object', 'item'];
+
+/** A model mask, binarised to alpha8 0/255 on the SAM input grid. */
+export interface MaskCandidate {
+  readonly label: string;
+  readonly route: 'sam31-text' | 'sam2-box';
+  readonly mask: Uint8Array;
+  readonly modelScore: number;
 }
 
-function bestSam31(response: Sam31Response): { alpha: Uint8Array; score: number } | null {
-  const best = [...response.masks].sort((a, b) => b.score - a.score)[0];
-  return best ? { alpha: new Uint8Array(Buffer.from(best.alpha8Base64, 'base64')), score: best.score } : null;
+export interface ScoredCandidate extends MaskCandidate {
+  readonly sanity: MaskSanity;
+  /** Share of the mask in its largest 8-connected component (1 = one compact piece). */
+  readonly largestShare: number;
+  /** Intersection over union with the model-free saliency mask (0 when there is none). */
+  readonly saliencyIoU: number;
+  readonly score: number;
 }
 
-function coverage(mask: Uint8Array): number { let n = 0; for (const v of mask) if (v >= 128) n += 1; return n / Math.max(1, mask.length); }
+function binarise(alpha8: Uint8Array): Uint8Array {
+  const out = new Uint8Array(alpha8.length);
+  for (let i = 0; i < alpha8.length; i++) out[i] = alpha8[i]! >= 128 ? 255 : 0;
+  return out;
+}
+
+export function complementMask(mask: Uint8Array): Uint8Array {
+  const out = new Uint8Array(mask.length);
+  for (let i = 0; i < mask.length; i++) out[i] = mask[i]! >= 128 ? 0 : 255;
+  return out;
+}
+
+/**
+ * The scored rule among candidates: saliency agreement, compactness and the model's own score,
+ * minus border contact. Only candidates that pass `maskSanity` are eligible (see `chooseCandidate`).
+ */
+export function scoreCandidate(candidate: MaskCandidate, size: { width: number; height: number }, saliency: Uint8Array | null): ScoredCandidate {
+  const sanity = maskSanity(candidate.mask, size);
+  const on = new Uint8Array(candidate.mask.length);
+  let total = 0, both = 0, either = 0;
+  for (let i = 0; i < on.length; i++) {
+    const a = candidate.mask[i]! >= 128; const b = saliency ? saliency[i]! >= 128 : false;
+    if (a) { on[i] = 1; total += 1; }
+    if (a && b) both += 1;
+    if (a || b) either += 1;
+  }
+  let largest = 0;
+  if (total > 0) for (const part of labelComponents(on, size.width, size.height, 8).components) largest = Math.max(largest, part.pixels);
+  const largestShare = total ? largest / total : 0;
+  const saliencyIoU = saliency && either ? both / either : 0;
+  const score = saliencyIoU + 0.5 * largestShare + 0.25 * candidate.modelScore - 2 * sanity.borderContact;
+  return { ...candidate, sanity, largestShare, saliencyIoU, score };
+}
+
+/** Best sane candidate by score; with none sane, the best overall and status 'uncertain'. */
+export function chooseCandidate(scored: readonly ScoredCandidate[]): { best: ScoredCandidate; status: SegmentationStatus; reason: string | null } | null {
+  if (scored.length === 0) return null;
+  const sane = scored.filter(entry => entry.sanity.sane);
+  const pool = sane.length ? sane : scored;
+  let best = pool[0]!;
+  for (const entry of pool) if (entry.score > best.score) best = entry;
+  return sane.length
+    ? { best, status: 'ok', reason: null }
+    : { best, status: 'uncertain', reason: 'no mask candidate passed the polarity test (' + scored.length.toString() + ' tried); best ' + best.label + ': ' + String(best.sanity.reason) };
+}
+
+/** Centroid (snapped onto the mask) and tight bbox of the saliency mask, for the SAM 2.1 point retry. */
+export function saliencyPrompt(saliency: Uint8Array, width: number, height: number): { point: readonly [number, number]; box: { x: number; y: number; width: number; height: number } } | null {
+  let n = 0, sx = 0, sy = 0, x0 = width, y0 = height, x1 = -1, y1 = -1;
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    if (saliency[y * width + x]! < 128) continue;
+    n += 1; sx += x; sy += y;
+    if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+  }
+  if (n === 0) return null;
+  let cx = Math.round(sx / n), cy = Math.round(sy / n);
+  if (saliency[cy * width + cx]! < 128) {
+    let bestD = Infinity;
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+      if (saliency[y * width + x]! < 128) continue;
+      const d = (x - cx) ** 2 + (y - cy) ** 2;
+      if (d < bestD) { bestD = d; cx = x; cy = y; }
+    }
+  }
+  return { point: [(cx + 0.5) / width, (cy + 0.5) / height], box: { x: x0, y: y0, width: x1 - x0 + 1, height: y1 - y0 + 1 } };
+}
 
 export interface SegmentInput {
   readonly source: Raster;
@@ -220,11 +333,42 @@ export interface SegmentInput {
   readonly cacheDir: string;
   readonly sam: 'none' | 'sam2' | 'sam31';
   readonly textPrompt: string;
+  /** Per-image SAM 3.1 nouns (from --prompt-map), tried after `textPrompt` and before the fixed list. */
+  readonly extraPrompts?: readonly string[];
   readonly ports: SegmenterPorts;
   /** Serialises SAM calls: each runner accepts one request at a time. */
   readonly samLock: <T>(work: () => Promise<T>) => Promise<T>;
-  /** Skip the white fast path (the cutout child's own border estimate rejected it). */
+  /** Skip the white fast path (the cutout child refused it, or its flood failed the polarity test). */
   readonly skipWhite?: boolean;
+}
+
+/** The SAM 3.1 prompts in the order they are tried. */
+export function samPrompts(input: Pick<SegmentInput, 'textPrompt' | 'extraPrompts'>): string[] {
+  const out: string[] = [];
+  for (const prompt of [input.textPrompt, ...(input.extraPrompts ?? []), ...SAM31_FALLBACK_NOUNS]) {
+    const text = prompt.trim();
+    if (text && !out.includes(text)) out.push(text);
+  }
+  return out;
+}
+
+interface CacheSidecar {
+  readonly revision: string;
+  readonly sam: string;
+  readonly prompts: readonly string[];
+  readonly route: SegmentationRoute;
+  readonly score: number;
+  readonly status: SegmentationStatus;
+  readonly reason: string | null;
+  readonly candidate: string;
+}
+
+async function readSidecar(path: string): Promise<CacheSidecar | null> {
+  try {
+    const raw = JSON.parse(await readFile(path, 'utf8')) as Partial<CacheSidecar>;
+    if (typeof raw.revision !== 'string' || typeof raw.sam !== 'string' || !Array.isArray(raw.prompts) || (raw.route !== 'sam31-text' && raw.route !== 'sam2-box')) return null;
+    return raw as CacheSidecar;
+  } catch { return null; }
 }
 
 export async function segmentSource(input: SegmentInput): Promise<CoarseMask> {
@@ -233,46 +377,76 @@ export async function segmentSource(input: SegmentInput): Promise<CoarseMask> {
   if (input.maskDir) {
     for (const name of [input.sourceDigest + '.png', input.stem + '.png']) {
       const mask = await readMaskPng(join(input.maskDir, name), source.width, source.height);
-      if (mask) return { route: 'mask-dir', mask, notes: ['mask ' + name] };
+      if (mask) return { route: 'mask-dir', mask, status: 'ok', reason: null, notes: ['mask ' + name] };
     }
   }
-  if (input.alphaMask) return { route: 'alpha-input', mask: input.alphaMask, notes };
-  const whiteFraction = nearWhiteBorderFraction(source);
-  if (!input.skipWhite && whiteFraction >= WHITE_FAST_PATH_BORDER_FRACTION) return { route: 'white-fast-path', mask: null, notes: ['near-white border ' + whiteFraction.toFixed(4)] };
-  notes.push('near-white border ' + whiteFraction.toFixed(4));
-  if (input.sam === 'none') return { route: 'border-flood', mask: null, notes: [...notes, 'SAM disabled: the cutout child derives the mask from the border colour'] };
+  if (input.alphaMask) return { route: 'alpha-input', mask: input.alphaMask, status: 'ok', reason: null, notes };
+  const whiteFraction = whiteBorderFraction(source);
+  if (!input.skipWhite && whiteFraction >= WHITE_FAST_PATH_BORDER_FRACTION) return { route: 'white-fast-path', mask: null, status: 'ok', reason: null, notes: ['white border ' + whiteFraction.toFixed(4)] };
+  notes.push('white border ' + whiteFraction.toFixed(4));
+  if (input.sam === 'none') return { route: 'border-flood', mask: null, status: 'ok', reason: null, notes: [...notes, 'SAM disabled: the cutout child derives the mask from the border colour'] };
 
+  const prompts = input.sam === 'sam31' ? samPrompts(input) : [];
   const cachePath = join(input.cacheDir, input.sourceDigest + '.png');
-  const cached = await readMaskPng(cachePath, source.width, source.height);
-  if (cached) {
-    let cachedRoute: SegmentationRoute | undefined;
-    try { const sidecar = JSON.parse(await readFile(join(input.cacheDir, input.sourceDigest + '.json'), 'utf8')) as { route?: unknown }; if (sidecar.route === 'sam31-text' || sidecar.route === 'sam2-box') cachedRoute = sidecar.route; } catch { /* a mask without its sidecar is still a valid supplied mask */ }
-    return { route: 'mask-cache', ...(cachedRoute ? { cachedRoute } : {}), mask: cached, notes: [...notes, 'cached ' + input.sourceDigest + '.png'] };
+  const sidecarPath = join(input.cacheDir, input.sourceDigest + '.json');
+  const sidecar = await readSidecar(sidecarPath);
+  if (sidecar && sidecar.revision === SEGMENTATION_REVISION && sidecar.sam === input.sam && JSON.stringify(sidecar.prompts) === JSON.stringify(prompts)) {
+    const cached = await readMaskPng(cachePath, source.width, source.height);
+    if (cached) return { route: 'mask-cache', cachedRoute: sidecar.route, mask: cached, samScore: sidecar.score, status: sidecar.status, reason: sidecar.reason, candidate: sidecar.candidate, notes: [...notes, 'cached ' + input.sourceDigest + '.png (' + sidecar.candidate + ')'] };
+  } else if (sidecar) {
+    notes.push('mask cache ignored: it was made with a different SAM mode, prompt list or revision');
   }
 
   const { raster, scale } = downscaleForSam(source);
+  const size = { width: raster.width, height: raster.height };
   const rgbaBase64 = Buffer.from(raster.rgba).toString('base64');
   const samSource = { width: raster.width, height: raster.height, rgbaBase64, sha256: sha256(raster.rgba) };
   if (scale < 1) notes.push('SAM input downscaled ×' + scale.toFixed(4));
-  let result: { route: SegmentationRoute; alpha: Uint8Array; score: number; bbox?: CoarseMask['bbox'] } | null = null;
+  const saliency = borderDifferenceMask(raster);
+  const scored: ScoredCandidate[] = [];
+  const add = (candidate: MaskCandidate) => { scored.push(scoreCandidate(candidate, size, saliency)); };
+  const anySane = () => scored.some(entry => entry.sanity.sane);
+  const requestId = 'mkt-' + input.sourceDigest.slice(0, 16);
+  let samBbox: CoarseMask['bbox'] | undefined;
+
   if (input.sam === 'sam31' && input.ports.sam31) {
-    const response = await input.samLock(() => input.ports.sam31!.segment({ version: SAM31_VERSION, requestId: 'mkt-' + input.sourceDigest.slice(0, 16), source: samSource, mode: 'text', text: input.textPrompt }, AbortSignal.timeout(120_000)));
-    const best = bestSam31(response);
-    if (best && coverage(best.alpha) > 0.001 && coverage(best.alpha) < 0.995) result = { route: 'sam31-text', ...best };
-    else notes.push('SAM 3.1 text "' + input.textPrompt + '" returned no usable mask');
+    for (const text of prompts) {
+      const response = await input.samLock(() => input.ports.sam31!.segment({ version: SAM31_VERSION, requestId, source: samSource, mode: 'text', text }, AbortSignal.timeout(120_000)));
+      response.masks.forEach((entry, index) => add({ label: 'sam31-text "' + text + '"#' + index.toString(), route: 'sam31-text', mask: binarise(new Uint8Array(Buffer.from(entry.alpha8Base64, 'base64'))), modelScore: entry.score }));
+      if (anySane()) break;
+      notes.push('SAM 3.1 text "' + text + '": ' + (response.masks.length ? 'no mask passed the polarity test' : 'no mask'));
+    }
   }
-  if (!result && input.ports.sam2) {
+  if (!anySane() && input.ports.sam2) {
     const box = borderDifferenceBbox(raster);
-    const response = await input.samLock(() => input.ports.sam2!.segment({ version: SAM2_VERSION, requestId: 'mkt-' + input.sourceDigest.slice(0, 16), source: samSource, prompts: { foreground: [], background: [], box: samBox(box, raster) } }, AbortSignal.timeout(120_000)));
-    const best = bestSam2(response);
-    const full = { x: Math.round(box.x / scale), y: Math.round(box.y / scale), width: Math.round(box.width / scale), height: Math.round(box.height / scale) };
-    if (best && coverage(best.alpha) > 0.001) result = { route: 'sam2-box', ...best, bbox: full };
-    else notes.push('SAM 2.1 box returned no usable mask');
+    samBbox = { x: Math.round(box.x / scale), y: Math.round(box.y / scale), width: Math.round(box.width / scale), height: Math.round(box.height / scale) };
+    const response = await input.samLock(() => input.ports.sam2!.segment({ version: SAM2_VERSION, requestId, source: samSource, prompts: { foreground: [], background: [], box: samBox(box, raster) } }, AbortSignal.timeout(120_000)));
+    response.masks.forEach((entry, index) => {
+      const mask = binarise(new Uint8Array(Buffer.from(entry.alpha8Base64, 'base64')));
+      add({ label: 'sam2-box#' + index.toString(), route: 'sam2-box', mask, modelScore: entry.confidence });
+      add({ label: 'sam2-box#' + index.toString() + '-complement', route: 'sam2-box', mask: complementMask(mask), modelScore: 0 });
+    });
+    if (!anySane()) {
+      notes.push('SAM 2.1 box: no mask or complement passed the polarity test');
+      const prompt = saliency ? saliencyPrompt(saliency, raster.width, raster.height) : null;
+      if (prompt) {
+        const retry = await input.samLock(() => input.ports.sam2!.segment({ version: SAM2_VERSION, requestId, source: samSource, prompts: { foreground: [prompt.point], background: [], box: samBox(prompt.box, raster) } }, AbortSignal.timeout(120_000)));
+        retry.masks.forEach((entry, index) => {
+          const mask = binarise(new Uint8Array(Buffer.from(entry.alpha8Base64, 'base64')));
+          add({ label: 'sam2-point#' + index.toString(), route: 'sam2-box', mask, modelScore: entry.confidence });
+          add({ label: 'sam2-point#' + index.toString() + '-complement', route: 'sam2-box', mask: complementMask(mask), modelScore: 0 });
+        });
+      }
+    }
   }
-  if (!result) return { route: 'border-flood', mask: null, notes: [...notes, 'no SAM mask: the cutout child derives the mask from the border colour'] };
-  const mask = upscaleMask(result.alpha, raster.width, raster.height, source.width, source.height);
+  const choice = chooseCandidate(scored);
+  if (!choice) return { route: 'border-flood', mask: null, status: 'ok', reason: null, notes: [...notes, 'no SAM mask: the cutout child derives the mask from the border colour'] };
+  const { best, status, reason } = choice;
+  notes.push('chose ' + best.label + ' (score ' + best.score.toFixed(3) + ', border ' + best.sanity.borderContact.toFixed(3) + ', coverage ' + best.sanity.coverage.toFixed(3) + ') of ' + scored.length.toString() + ' candidates');
+  const mask = upscaleMask(best.mask, raster.width, raster.height, source.width, source.height);
   await mkdir(input.cacheDir, { recursive: true });
   await writeFile(cachePath, encodeMaskPng(mask, source.width, source.height));
-  await writeFile(join(input.cacheDir, input.sourceDigest + '.json'), JSON.stringify({ route: result.route, score: result.score }) + '\n');
-  return { route: result.route, mask, samScore: result.score, ...(result.bbox ? { bbox: result.bbox } : {}), notes };
+  const record: CacheSidecar = { revision: SEGMENTATION_REVISION, sam: input.sam, prompts, route: best.route, score: best.modelScore, status, reason, candidate: best.label };
+  await writeFile(sidecarPath, JSON.stringify(record) + '\n');
+  return { route: best.route, mask, samScore: best.modelScore, status, reason, candidate: best.label, ...(best.route === 'sam2-box' && samBbox ? { bbox: samBbox } : {}), notes };
 }

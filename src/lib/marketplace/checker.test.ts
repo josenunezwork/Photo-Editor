@@ -1,10 +1,11 @@
 import * as jpeg from 'jpeg-js';
 import { describe, expect, it } from 'vitest';
 
-import { checkMarketplaceImage, measureMarketplaceImage, NOT_CHECKED, shadowFootprintFromDarkening } from './checker';
+import { checkMarketplaceImage, judgeProfile, measureMarketplaceImage, NOT_CHECKED, shadowFootprintFromDarkening } from './checker';
 import { squaredDistanceTransform } from './morphology';
 import { MARKETPLACE_PROFILES, resolveProfile } from './profiles';
 import { resampleComposite, resampleSourceOpaque } from './resample';
+import { measureSourceSubject, type SourceSubjectEvidence } from './subject';
 import { render, scene, type Rendered } from './testFixtures';
 
 const AMAZON = MARKETPLACE_PROFILES['amazon-main'];
@@ -57,16 +58,20 @@ describe('marketplace checker detects defects', () => {
     const rendered = redDisk();
     const half = Uint8Array.from(rendered.alpha, (a) => (a >= 0.5 ? 1 : 0));
     const distance = squaredDistanceTransform(half, 300, 300);
-    const haloed = Uint8Array.from(rendered.output.data);
-    for (let i = 0; i < distance.length; i += 1) {
-      if (distance[i]! >= 4 && distance[i]! <= 16) haloed.fill(205, i * 4, i * 4 + 3);
-    }
+    const ring = (grey: number) => {
+      const out = Uint8Array.from(rendered.output.data);
+      for (let i = 0; i < distance.length; i += 1) if (distance[i]! >= 1 && distance[i]! <= 9 && rendered.alpha[i]! < 0.5) out.fill(grey, i * 4, i * 4 + 3);
+      return out;
+    };
+    // Lane D's injected halo: grey 160, 1–3 px outside the matte. It must fail; a fainter grey-205 ring warns.
+    const haloed = ring(160);
     const clean = measure(rendered), dirty = measure(rendered, haloed);
-    expect(dirty.haloOuter.residualP95).toBeGreaterThan(10);
+    expect(dirty.haloOuter.residualP95).toBeGreaterThan(16);
     expect(dirty.haloOuter.darkeningMean).toBeGreaterThan(clean.haloOuter.darkeningMean + 5);
     // The ring sits inside the background exclusion band, so exact-255 cannot see it; the halo metric must.
     expect(dirty.bgExact255Fraction).toBe(1);
     expect(verdictOf(rendered, haloed, 'halo')).toBe('fail');
+    expect(verdictOf(rendered, ring(205), 'halo')).toBe('warn');
     expect(verdictOf(rendered, rendered.output.data, 'halo')).toBe('pass');
   });
 
@@ -175,3 +180,128 @@ describe('marketplace checker detects defects', () => {
 
 /** Measured once from jpeg-js; a change means the encoder or the background rule changed. */
 const JPEG_Q90_EXACT255 = 0.974478;
+
+const EVIDENCE: SourceSubjectEvidence = { borderContact: 0, coverage: 0.25, subjectLongestPx: 80, enlargement: 1.5, segmentation: { status: 'ok', reason: null } };
+
+function check(rendered: Rendered, subject: SourceSubjectEvidence | null = EVIDENCE, output = rendered.output.data) {
+  return checkMarketplaceImage({ output: { ...rendered.output, data: output }, alpha: rendered.alpha, resampledSource: rendered.resampledSource, profiles: [AMAZON], subject }).verdicts[0]!;
+}
+
+function ruleOf(verdict: ReturnType<typeof check>, id: string) {
+  return verdict.rules.find((entry) => entry.rule === id)!;
+}
+
+function failing(verdict: ReturnType<typeof check>): string[] {
+  return verdict.rules.filter((entry) => entry.verdict === 'fail').map((entry) => entry.rule);
+}
+
+describe('marketplace checker subject presence', () => {
+  it('passes every presence rule on a real product with confident source evidence', () => {
+    const verdict = check(redDisk());
+    for (const id of ['subjectArea', 'subjectVisible', 'sourceFrame', 'enlargement', 'segmentation', 'drift']) expect(ruleOf(verdict, id).verdict).toBe('pass');
+  });
+
+  it('fails a matte that holds the white backdrop instead of the product (subjectVisible)', () => {
+    // The matte is right-sized and centred, so fill, size and centre pass by construction.
+    const blank = render(scene(140, 140, [{ cx: 70, cy: 70, radius: 40 }], [252, 252, 251]), AMAZON, SMALL);
+    const verdict = check(blank);
+    expect(ruleOf(verdict, 'fill').verdict).toBe('pass');
+    expect(ruleOf(verdict, 'subjectVisible')).toMatchObject({ verdict: 'fail', value: 0 });
+    // (The 300 px test canvas also fails Amazon's size rule; every other rule passes.)
+    expect(failing(verdict)).toEqual(['size', 'subjectVisible']);
+    // A white product with ordinary shading is still visible.
+    const shaded = render(scene(140, 140, [{ cx: 70, cy: 70, radius: 40 }], [236, 236, 233]), AMAZON, SMALL);
+    expect(ruleOf(check(shaded), 'subjectVisible').verdict).toBe('pass');
+  });
+
+  it('fails specks spread over the frame (subjectArea)', () => {
+    const specks = render(scene(140, 140, [{ cx: 6, cy: 6, radius: 3 }, { cx: 134, cy: 134, radius: 3 }], [30, 30, 30]), AMAZON, SMALL);
+    const verdict = check(specks);
+    expect(ruleOf(verdict, 'fill').verdict).toBe('pass');
+    expect(failing(verdict)).toEqual(['size', 'subjectArea']);
+    expect(ruleOf(verdict, 'subjectArea').value!).toBeLessThan(0.01);
+    expect(ruleOf(check(redDisk()), 'subjectArea').value!).toBeGreaterThan(0.7);
+  });
+
+  it('judges source border contact, enlargement and segmentation status from the evidence, at their boundaries', () => {
+    const rendered = redDisk();
+    const at = (overrides: Partial<SourceSubjectEvidence>) => check(rendered, { ...EVIDENCE, ...overrides });
+    expect(ruleOf(at({ borderContact: 0.02 }), 'sourceFrame').verdict).toBe('pass');
+    expect(ruleOf(at({ borderContact: 0.021 }), 'sourceFrame').verdict).toBe('warn');
+    expect(ruleOf(at({ borderContact: 0.2 }), 'sourceFrame').verdict).toBe('warn');
+    expect(ruleOf(at({ borderContact: 0.201 }), 'sourceFrame').verdict).toBe('fail');
+    expect(ruleOf(at({ borderContact: null }), 'sourceFrame')).toMatchObject({ verdict: 'pass', limit: expect.stringMatching(/alpha cutout/) as unknown });
+    expect(ruleOf(at({ enlargement: 2 }), 'enlargement').verdict).toBe('pass');
+    expect(ruleOf(at({ enlargement: 2.01 }), 'enlargement').verdict).toBe('warn');
+    expect(ruleOf(at({ enlargement: 4 }), 'enlargement').verdict).toBe('warn');
+    expect(ruleOf(at({ enlargement: 4.01 }), 'enlargement').verdict).toBe('fail');
+    const uncertain = at({ segmentation: { status: 'uncertain', reason: 'mask touches 0.770 of the frame border' } });
+    expect(ruleOf(uncertain, 'segmentation')).toMatchObject({ verdict: 'fail', limit: 'segmentation uncertain: mask touches 0.770 of the frame border' });
+    expect(failing(uncertain)).toEqual(['size', 'segmentation']);
+  });
+
+  it('makes the enlargement limits profile-configurable', () => {
+    const lenient = { ...AMAZON, subject: { ...AMAZON.subject, enlargementWarn: 5, enlargementFail: 10 } };
+    const m = measureMarketplaceImage({ output: redDisk().output, alpha: redDisk().alpha, resampledSource: redDisk().resampledSource, subject: { ...EVIDENCE, enlargement: 4.5 } });
+    expect(judgeProfile(m, AMAZON).rules.find((entry) => entry.rule === 'enlargement')!.verdict).toBe('fail');
+    expect(judgeProfile(m, lenient).rules.find((entry) => entry.rule === 'enlargement')!.verdict).toBe('pass');
+  });
+
+  it('warns, never passes, when the caller supplied no source evidence', () => {
+    const verdict = check(redDisk(), null);
+    for (const id of ['sourceFrame', 'enlargement', 'segmentation']) expect(ruleOf(verdict, id)).toMatchObject({ verdict: 'warn', value: null });
+    expect(verdict.rules.filter((entry) => entry.verdict === 'warn').map((entry) => entry.rule)).toEqual(['sourceFrame', 'enlargement', 'segmentation']);
+  });
+
+  it('measures source border contact, coverage and subject size on the source grid', () => {
+    const alpha = new Float32Array(10 * 8);
+    for (let y = 2; y < 8; y += 1) for (let x = 3; x < 7; x += 1) alpha[y * 10 + x] = 1; // touches the bottom row on 4 of 32 ring pixels
+    const evidence = measureSourceSubject(alpha, { width: 10, height: 8 }, 3, { status: 'ok', reason: null });
+    expect(evidence).toMatchObject({ borderContact: 4 / 32, coverage: 24 / 80, subjectLongestPx: 6, enlargement: 3 });
+  });
+});
+
+describe('marketplace checker drift coverage', () => {
+  it('fails drift, and overrides the verdict, when the core is empty (a matte that never reaches 1)', () => {
+    const base = scene(140, 140, [{ cx: 70, cy: 70, radius: 40 }], [190, 30, 40]);
+    const soft = Float32Array.from(base.alpha, (a) => a * 0.99);
+    const rendered = render({ ...base, alpha: soft }, AMAZON, SMALL);
+    // Recolour the whole product: nothing measures it, so drift must not pass.
+    const recoloured = Uint8Array.from(rendered.output.data);
+    for (let i = 0; i < rendered.alpha.length; i += 1) if (rendered.alpha[i]! >= 0.5) recoloured.set([20, 200, 20], i * 4);
+    const m = measure(rendered, recoloured);
+    expect(m.drift).toMatchObject({ corePixels: 0, changedPixels: 0, max: 0 });
+    const verdict = check(rendered, EVIDENCE, recoloured);
+    expect(ruleOf(verdict, 'drift')).toMatchObject({ verdict: 'fail', limit: expect.stringMatching(/core is empty/) as unknown });
+    expect(verdict).toMatchObject({ overall: 'fail', driftOverride: true });
+  });
+
+  it('warns that drift was not measured when the core covers under half of the product', () => {
+    const base = scene(140, 140, [{ cx: 70, cy: 70, radius: 40 }], [190, 30, 40]);
+    // Only an inner disk of radius 20 is fully opaque: about a quarter of the product.
+    const partial = Float32Array.from(base.alpha, (a, i) => (Math.hypot((i % 140) + 0.5 - 70, Math.floor(i / 140) + 0.5 - 70) <= 20 ? a : a * 0.99));
+    const rendered = render({ ...base, alpha: partial }, AMAZON, SMALL);
+    const m = measure(rendered);
+    expect(m.drift.coreCoverage).toBeGreaterThan(0);
+    expect(m.drift.coreCoverage).toBeLessThan(0.5);
+    const verdict = check(rendered);
+    expect(ruleOf(verdict, 'drift')).toMatchObject({ verdict: 'warn', limit: expect.stringMatching(/not measured: the core covers/) as unknown });
+    expect(verdict.driftOverride).toBe(false);
+    expect(m.drift.coreCoverage).toBeLessThan(1);
+    expect(measure(redDisk()).drift.coreCoverage).toBeGreaterThan(0.9);
+  });
+});
+
+describe('marketplace checker exact-255 boundary', () => {
+  it('counts 254 as not white: exact-255 drops, the minimum is 254 and the Amazon background rule fails', () => {
+    const rendered = redDisk();
+    const grey = Uint8Array.from(rendered.output.data);
+    for (let i = 0; i < rendered.alpha.length; i += 1) if (rendered.alpha[i] === 0) grey.fill(254, i * 4, i * 4 + 3);
+    const m = measure(rendered, grey);
+    expect(m.bgExact255Fraction).toBe(0);
+    expect(m.bgMinChannel).toBe(254);
+    expect(m.bgNon255Count).toBe(m.bgCheckedPixels);
+    expect(ruleOf(check(rendered, EVIDENCE, grey), 'background').verdict).toBe('fail');
+    expect(ruleOf(check(rendered), 'background').verdict).toBe('pass');
+  });
+});

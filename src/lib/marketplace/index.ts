@@ -12,4 +12,5 @@ export * from './report';
 export * from './resample';
 export * from './setSummary';
 export * from './shadowPresets';
+export * from './subject';
 export * from './types';

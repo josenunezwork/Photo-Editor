@@ -25,7 +25,11 @@ from scipy import ndimage as _mkc_ndi
 
 MARKETPLACE_CUTOUT_REVISION = "marketplace-cutout-v1"
 _mkc_DE_FLOOD = 3.0  # CIEDE2000 radius of the white-background flood fill
-_mkc_WHITE_SKIP = 0.97  # whiteBorderFraction at which the caller may skip SAM
+# whiteBorderFraction at which the caller may skip SAM. Calibrated 2026-11-06 on the 49 ABO pack shots:
+# their 2 px ring is 0.898..1.0 uniform (a product standing on the frame edge takes up to 10 %), and 14 of
+# them were sent to SAM by the old 0.97, which on white backgrounds often returned the backdrop. The flood
+# result is still polarity-checked by the caller (scripts/marketplaceBatch/segmentation.ts).
+_mkc_WHITE_SKIP = 0.85
 _mkc_NEAR_WHITE = 10.0  # border estimate within this CIEDE2000 of 255 counts as a white background
 _mkc_RING = 2  # border ring width sampled for the background estimate, px
 _mkc_EPS = 1e-4  # guided filter regulariser (intensities in [0, 1])
@@ -182,7 +186,7 @@ def marketplace_cutout(image_rgba, coarse_mask=None, *, bg_hint="auto", band_px=
 
     image_rgba: uint8 HxWx4 straight-alpha sRGB (alpha is ignored).
     coarse_mask: HxW bool or float in [0, 1] (>= 0.5 is product), or None for the white fast path.
-    bg_hint: "auto" (white border colour when whiteBorderFraction >= 0.97, else local estimate),
+    bg_hint: "auto" (white border colour when whiteBorderFraction >= 0.85, else local estimate),
       "white" (force the border colour as B, and the flood fill when no mask is given) or "local".
     band_px: "auto" (clamp(round(0.006 x bbox longest side), 3, 12)) or an int 1..32: half-width of
       the trimap unknown band around the coarse mask boundary.

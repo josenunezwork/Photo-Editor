@@ -86,7 +86,7 @@ class MarketplaceCutoutTest(unittest.TestCase):
         r = cutout(img, None)
         m = r["measurements"]
         self.assertEqual(m["route"], "white-flood")
-        self.assertGreaterEqual(m["whiteBorderFraction"], 0.97)
+        self.assertGreaterEqual(m["whiteBorderFraction"], NS["_mkc_WHITE_SKIP"])
         self.assertTrue(m["skipSegmentation"])
         mask = r["alpha"] >= 0.5
         iou = (mask & obj).sum() / (mask | obj).sum()
@@ -212,6 +212,24 @@ class MarketplaceCutoutTest(unittest.TestCase):
         changed = (out[..., :3] != canvas[..., :3]).any(-1)
         self.assertGreater(int(changed.sum()), 0)
         self.assertGreaterEqual(int(np.nonzero(changed.any(1))[0].min()), 1700, "shadow sits at the base")
+
+    def test_i_white_fast_path_takes_a_product_standing_on_the_frame(self):
+        # ABO pack shots often have the product touching the frame edge (up to 10 % of the 2 px ring);
+        # the white flood still separates them, so the fast path must not refuse them.
+        img = np.full((S, S, 4), 255, np.uint8)
+        obj = (YY >= 120) & (np.abs(XX - 160) <= 55)  # reaches the bottom edge: about 9 % of the 2 px ring
+        img[obj, :3] = (60, 50, 40)
+        r = cutout(img, None)
+        m = r["measurements"]
+        self.assertLess(m["whiteBorderFraction"], 0.97)
+        self.assertGreaterEqual(m["whiteBorderFraction"], 0.85)
+        self.assertEqual(m["route"], "white-flood")
+        self.assertTrue(np.array_equal(r["coarseMask"], obj))
+        # Below the calibrated fraction the stage still asks for a mask.
+        busy = img.copy()
+        busy[:, :40, :3] = (90, 90, 90)
+        with self.assertRaisesRegex(ValueError, "coarse_mask required"):
+            cutout(busy, None)
 
     def test_h_rejects_bad_inputs(self):
         img = white_on_white()[0]

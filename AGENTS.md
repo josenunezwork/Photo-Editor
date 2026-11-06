@@ -205,6 +205,7 @@ src/
     image/           # browser image decoding and color-profile inspection
     layer/           # layer align/merge/delete/transform, quads, masks, names, style metadata
     library/         # local Project Hub and Library persistence
+    marketplace/     # marketplace main-image batch core: profiles, layout, composite, checker, report schema
     pixelOps/        # lazy whole-image and whole-layer pixel algorithms
     platform/        # browser APIs, preferences, diagnostics, storage, and recovery plumbing
     project/         # native and interchange project codecs

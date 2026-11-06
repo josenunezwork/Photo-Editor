@@ -35,7 +35,14 @@ export const SHADOW_PRESETS: Readonly<Record<ShadowPresetId, ShadowPreset>> = Ob
   'drop-soft': Object.freeze({ id: 'drop-soft', kind: 'drop', contactStrength: 0.3, castStrength: 0.25, softnessFraction: 0.02, castLengthFraction: 0.08, lightDirDeg: 225 }),
 });
 
-/** `add_contact_shadow` rejects images above 2048 × 2048 pixels. */
+/**
+ * `add_contact_shadow` rejects images above 2048 × 2048 pixels. Larger
+ * canvases (Walmart exports at 2200 px or more) are not refused: the cutout
+ * child solves the smooth darkening field on an s × s box-reduced grid at or
+ * under this size, with the pixel arguments divided by s, upsamples the field
+ * bilinearly and applies it at full resolution (`scaled_shadow` in
+ * `marketplaceCutoutChild.py`). The arguments here stay in canvas pixels.
+ */
 export const SHADOW_HELPER_MAX_PIXELS = 4_194_304;
 /** `add_contact_shadow` accepts `softness_px` in 1..128. */
 const SOFTNESS_RANGE = [1, 128] as const;
@@ -53,12 +60,14 @@ export function isShadowPresetId(value: string): value is ShadowPresetId {
   return Object.hasOwn(SHADOW_PRESETS, value);
 }
 
-/** Resolves a preset for one canvas; `null` for `none`. Throws when the helper cannot take the canvas. */
+/**
+ * Resolves a preset for one canvas, in canvas pixels; `null` for `none`.
+ * Canvases above `SHADOW_HELPER_MAX_PIXELS` are solved on a reduced grid by
+ * the caller's child process (see the constant).
+ */
 export function resolveShadowArgs(preset: ShadowPreset, canvas: Size): ContactShadowArgs | null {
   if (preset.kind === 'none') return null;
-  if (canvas.width * canvas.height > SHADOW_HELPER_MAX_PIXELS) {
-    throw new RangeError(`Shadow preset ${preset.id} cannot run on a ${canvas.width.toString()}×${canvas.height.toString()} canvas: add_contact_shadow accepts at most 2048×2048 pixels.`);
-  }
+  if (!(canvas.width >= 1 && canvas.height >= 1)) throw new RangeError('Shadow canvas must be at least 1×1.');
   const longest = Math.max(canvas.width, canvas.height);
   const softness = Math.round(preset.softnessFraction * longest * 100) / 100;
   return {

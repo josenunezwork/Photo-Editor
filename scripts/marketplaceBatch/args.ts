@@ -4,7 +4,7 @@
 export const USAGE = `Usage: npm run marketplace:batch -- --in <dir> --out <dir> --profile amazon-main[,shopify,ebay,walmart,<custom.json>]
   [--shadow none|contact-soft|contact-firm|drop-soft] [--format png|jpeg] [--walmart-min N] [--mask-dir <dir>]
   [--sam none|sam2|sam31] [--sam-python P --sam-checkpoint C --sam-code-root R]
-  [--sam31-python P --sam31-checkpoint C --sam31-code-root R] [--text-prompt "product"]
+  [--sam31-python P --sam31-checkpoint C --sam31-code-root R] [--text-prompt "product"] [--prompt-map stems.json]
   [--concurrency 2] [--limit N]`;
 
 export class UsageError extends Error {
@@ -27,11 +27,13 @@ export interface BatchArgs {
   readonly sam2: SamRuntimeArgs | null;
   readonly sam31: SamRuntimeArgs | null;
   readonly textPrompt: string;
+  /** JSON file mapping input stems to extra SAM 3.1 nouns; null when not given. */
+  readonly promptMap: string | null;
   readonly concurrency: number;
   readonly limit: number | null;
 }
 
-const VALUE_FLAGS = new Set(['--in', '--out', '--profile', '--shadow', '--format', '--walmart-min', '--mask-dir', '--sam', '--sam-python', '--sam-checkpoint', '--sam-code-root', '--sam31-python', '--sam31-checkpoint', '--sam31-code-root', '--text-prompt', '--concurrency', '--limit']);
+const VALUE_FLAGS = new Set(['--in', '--out', '--profile', '--shadow', '--format', '--walmart-min', '--mask-dir', '--sam', '--sam-python', '--sam-checkpoint', '--sam-code-root', '--sam31-python', '--sam31-checkpoint', '--sam31-code-root', '--text-prompt', '--prompt-map', '--concurrency', '--limit']);
 
 function positiveInteger(flag: string, value: string, maximum: number): number {
   const number = Number(value);
@@ -88,6 +90,7 @@ export function parseBatchArgs(argv: readonly string[]): BatchArgs {
     sam2,
     sam31,
     textPrompt,
+    promptMap: values.get('--prompt-map') ?? null,
     concurrency: positiveInteger('--concurrency', values.get('--concurrency') ?? '2', 16),
     limit: values.has('--limit') ? positiveInteger('--limit', values.get('--limit')!, 1_000_000) : null,
   };

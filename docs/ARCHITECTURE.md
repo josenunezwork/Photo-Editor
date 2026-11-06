@@ -1128,6 +1128,26 @@ and WebP ICC payloads share the bounded profile limit. Before project/interchang
 document canvas, canonical layer sources, masks, and selection are checked against the active GPU's maximum texture
 size. These checks prevent an otherwise valid archive header from forcing unbounded CPU or GPU allocation.
 
+### Marketplace main-image batch
+
+`src/lib/marketplace/` is the pure-TypeScript core of `npm run marketplace:batch` (spec
+`.codex/mkt1-marketplace-ready-batch.md`): marketplace profiles (Amazon main, Shopify, eBay, Walmart, or
+an owner-supplied JSON profile), the fit-centre-pad layout, the single resample and white composite, shadow
+presets, set consistency, the `marketplace-batch-report-v1` schema and the per-image checker. It has no DOM,
+GL or file I/O and is not imported by the editor bundle. The batch CLI (`scripts/marketplaceBatch/`) does
+decode, segmentation routing, export and reporting, and runs the Python cutout and shadow stage
+(`scripts/generalImageWorker/marketplaceCutout.py` and its child, `marketplaceCutoutChild.py`) as one long-lived child process.
+
+The checker measures the exported file after re-decoding it. Background, fill, size, aspect, centre and
+shadow follow from the layout, so on their own they cannot show that the product is there. The
+subject-presence rules can: `subjectArea` (opaque product share of the fill-target square), `subjectVisible`
+(share of the opaque product that is not white), `sourceFrame` (how much of the source frame ring the matte
+touches), `enlargement` (layout scale, profile-configurable) and `segmentation` (an `uncertain` mask fails).
+The same polarity test (`maskSanity` in `subject.ts`) also chooses between SAM candidates and their
+complements in the CLI. Drift compares every eroded-core pixel with the independently resampled source. An
+empty core fails, and a core under half of the product warns that drift was not measured.
+`subject.ts` and `profiles.ts` record the calibration of each threshold.
+
 ## UI Layout
 
 **The seven largest files are deliberately large.** `AgentRunWorkspace.tsx`, `CanvasView.tsx`,

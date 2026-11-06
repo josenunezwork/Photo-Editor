@@ -8,9 +8,9 @@ import { basename, extname, join, resolve } from 'node:path';
 
 import {
   alphaExtent, canonicalPresetHash, canonicalPresetJson, checkMarketplaceImage, isShadowPresetId, MARKETPLACE_REPORT_SCHEMA,
-  MarketplaceProfileError, planLayout, resampleComposite, resampleSourceOpaque, resolveProfile, resolveShadowArgs, SHADOW_PRESETS,
+  judgeMaskSanity, MarketplaceProfileError, measureSourceSubject, planLayout, resampleComposite, resampleSourceOpaque, resolveProfile, resolveShadowArgs, SHADOW_PRESETS,
   shadowFootprintFromDarkening, summarizeReportImages, summarizeSet, validateMarketplaceReport,
-  type LayoutMode, type MarketplaceBatchReportV1, type MarketplaceImageMetrics, type MarketplaceProfile, type MarketplaceReportImage,
+  type LayoutMode, type SourceSubjectEvidence, type MarketplaceBatchReportV1, type MarketplaceImageMetrics, type MarketplaceProfile, type MarketplaceReportImage,
   type MarketplaceReportOutput, type MarketplaceSetSummary, type ProfileVerdict, type ShadowPreset,
 } from '@/lib/marketplace';
 
@@ -51,6 +51,10 @@ export interface BatchSegmentation {
   readonly method: CoarseMask['route'];
   readonly notes: readonly string[];
   readonly samScore?: number;
+  /** 'uncertain' when no mask (model candidate or final matte) passed the polarity test; the checker fails it. */
+  readonly status: 'ok' | 'uncertain';
+  readonly reason: string | null;
+  readonly candidate?: string;
   readonly cutout?: Readonly<Record<string, unknown>>;
 }
 
@@ -110,6 +114,12 @@ function heatInset(width: number, height: number, value: (index: number) => numb
   return { width: w, height: h, rgba };
 }
 
+/** Polarity test on a final matte (alpha >= 0.5 is product). */
+function judgeMatte(alpha: Float32Array, size: { width: number; height: number }) {
+  const subject = measureSourceSubject(alpha, size, 1, { status: 'ok', reason: null });
+  return judgeMaskSanity(subject.borderContact ?? 0, subject.coverage);
+}
+
 function worstRuleText(verdict: ProfileVerdict): string {
   const rule = verdict.rules.find(entry => entry.rule === 'drift' && entry.verdict === 'fail') ?? verdict.rules.find(entry => entry.verdict === verdict.overall && entry.verdict !== 'pass');
   if (!rule) return verdict.profileId + ' pass';
@@ -157,6 +167,20 @@ async function resolveProfiles(args: BatchArgs): Promise<MarketplaceProfile[]> {
   return profiles;
 }
 
+/** `--prompt-map`: a JSON object mapping input stems to SAM 3.1 nouns (for example from a manifest's categories). */
+async function loadPromptMap(path: string | null): Promise<Map<string, readonly string[]>> {
+  const out = new Map<string, readonly string[]>();
+  if (path === null) return out;
+  let raw: unknown;
+  try { raw = JSON.parse(await readFile(path, 'utf8')); } catch (error) { throw new UsageError('cannot read --prompt-map ' + path + ': ' + (error instanceof Error ? error.message : String(error))); }
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new UsageError('--prompt-map must be a JSON object of stem -> noun list.');
+  for (const [stem, nouns] of Object.entries(raw as Record<string, unknown>)) {
+    if (!Array.isArray(nouns) || nouns.some(noun => typeof noun !== 'string' || noun.length === 0 || noun.length > 120)) throw new UsageError('--prompt-map entry ' + JSON.stringify(stem) + ' must be a list of 1..120 character nouns.');
+    out.set(stem, nouns as string[]);
+  }
+  return out;
+}
+
 async function pool<T>(items: readonly T[], concurrency: number, work: (item: T, index: number) => Promise<void>): Promise<void> {
   let next = 0;
   const runners = Array.from({ length: Math.min(concurrency, items.length) }, async () => {
@@ -179,12 +203,11 @@ export async function runMarketplaceBatch(args: BatchArgs, deps: BatchDependenci
   if (!isShadowPresetId(args.shadow)) throw new UsageError('--shadow must be one of ' + Object.keys(SHADOW_PRESETS).join(', ') + '.');
   const preset: ShadowPreset = SHADOW_PRESETS[args.shadow];
   const profiles = await resolveProfiles(args);
-  for (const profile of profiles) {
-    // Fail the run up front rather than erroring every image: lane A refuses canvases above the
-    // shadow helper's bound (spec DEVIATION "Walmart with a shadow", open for the round owner).
-    try { resolveShadowArgs(preset, profile.exportCanvas); } catch (error) { throw new UsageError((error instanceof Error ? error.message : String(error)) + ' (profile ' + profile.id + '; use --shadow none or drop the profile)'); }
-  }
+  // Canvases above the shadow helper's 2048 × 2048 bound (Walmart) are shadowed on a reduced grid by
+  // the cutout child (spec DEVIATION "Walmart with a shadow", resolved at integration).
+  for (const profile of profiles) resolveShadowArgs(preset, profile.exportCanvas);
   const layoutMode: LayoutMode = 'centre';
+  const promptMap = await loadPromptMap(args.promptMap);
   const outDir = resolve(args.outDir);
   const files = await listInputs(args.inDir, args.limit);
   const stems = uniqueStems(files);
@@ -214,7 +237,7 @@ export async function runMarketplaceBatch(args: BatchArgs, deps: BatchDependenci
     await pool(files, args.concurrency, async (file, index) => {
       const stem = stems.get(file)!;
       const started = performance.now();
-      works[index] = await processImage({ args, deps, file, stem, outDir, cacheDir, profiles, preset, presetHash, layoutMode, child, samPorts, samLock });
+      works[index] = await processImage({ args, deps, file, stem, outDir, cacheDir, profiles, preset, presetHash, layoutMode, child, samPorts, samLock, promptMap });
       log('[' + (index + 1).toString() + '/' + files.length.toString() + '] ' + stem + ' ' + (works[index]!.image.error ? 'error: ' + works[index]!.image.error : works[index]!.outputs.map(entry => entry.output.profileId + '=' + entry.output.verdict.overall).join(' ')) + ' (' + Math.round(performance.now() - started).toString() + ' ms)');
     });
   } finally {
@@ -240,9 +263,10 @@ export async function runMarketplaceBatch(args: BatchArgs, deps: BatchDependenci
     summary: summarizeReportImages(images),
   };
   const reportPath = join(outDir, 'report.json');
-  await writeFile(reportPath, JSON.stringify(report, null, 2) + '\n');
+  // Validate before writing: an invalid report must not be left on disk by a run that exits 2.
   const validation = validateMarketplaceReport(report);
   if (!validation.ok) throw new Error('report.json failed the marketplace-batch-report-v1 validator: ' + validation.errors.slice(0, 5).join('; '));
+  await writeFile(reportPath, JSON.stringify(report, null, 2) + '\n');
   await writeFile(join(outDir, 'report.csv'), buildCsv(report, profiles.map(profile => profile.id)));
 
   const cells: SheetCell[] = works.map(work => sheetCell(work!));
@@ -271,14 +295,14 @@ interface ProcessInput {
   readonly args: BatchArgs; readonly deps: BatchDependencies; readonly file: string; readonly stem: string; readonly outDir: string; readonly cacheDir: string;
   readonly profiles: readonly MarketplaceProfile[]; readonly preset: ShadowPreset; readonly presetHash: string; readonly layoutMode: LayoutMode;
   readonly child: CutoutChild; readonly samPorts: SegmenterPorts; readonly samLock: <T>(work: () => Promise<T>) => Promise<T>;
+  /** Per-stem SAM 3.1 nouns from --prompt-map. */
+  readonly promptMap: ReadonlyMap<string, readonly string[]>;
 }
 
 const A_ROUTE: Record<CoarseMask['route'], BatchSegmentation['route']> = {
   'mask-dir': 'mask-dir', 'alpha-input': 'alpha-input', 'white-fast-path': 'white', 'sam31-text': 'sam31-text', 'sam2-box': 'sam2-box',
-  // The border flood is the cutout stage's flood fill from the border colour (A's 'white' route with bgHint 'white').
-  'border-flood': 'white',
-  // No lane A route names a model-free saliency mask; 'white' (model-free) is the nearest, and `method` says which.
-  'border-difference': 'white',
+  'border-flood': 'border-flood',
+  'border-difference': 'border-difference',
   // A cached mask reports the model route that produced it; an unlabelled cache entry counts as a supplied mask.
   'mask-cache': 'mask-dir',
 };
@@ -303,26 +327,40 @@ async function processImage(input: ProcessInput): Promise<ImageWork> {
   const raster = { width: source.width, height: source.height, rgba };
   let segmentation: BatchSegmentation | null = null;
   try {
-    let coarse = await time('segment', () => segmentSource({ source: raster, alphaMask: source.alphaInput ? maskFromAlpha(source) : null, stem, sourceDigest: digest, maskDir: args.maskDir, cacheDir: input.cacheDir, sam: args.sam, textPrompt: args.textPrompt, ports: input.samPorts, samLock: input.samLock }));
+    const pixels = source.width * source.height;
+    const segmentArgs = { source: raster, stem, sourceDigest: digest, cacheDir: input.cacheDir, sam: args.sam, textPrompt: args.textPrompt, extraPrompts: input.promptMap.get(stem) ?? [], ports: input.samPorts, samLock: input.samLock };
+    let coarse = await time('segment', () => segmentSource({ ...segmentArgs, alphaMask: source.alphaInput ? maskFromAlpha(source) : null, maskDir: args.maskDir }));
     const cutoutRequest = (mask: CoarseMask) => child.request({ width: source.width, height: source.height, rgbaBase64: b64(rgba), maskBase64: mask.mask ? b64(mask.mask) : null, options: { bgHint: mask.route === 'border-flood' ? 'white' : 'auto' } });
+    // The polarity test on the final matte: a flood or a mask that kept the backdrop is not a product.
+    const matteSanity = (response: Awaited<ReturnType<typeof cutoutRequest>>) => (response.ok ? judgeMatte(float32(response.alphaF32Base64, pixels, 'alphaF32Base64'), source) : null);
     let cut = await time('cutout', () => cutoutRequest(coarse));
-    if (!cut.ok && coarse.route === 'white-fast-path' && /coarse_mask required/.test(cut.error ?? '')) {
-      // The child's own border estimate disagreed with the CLI's near-white test: take the next route.
-      coarse = await time('segment', () => segmentSource({ source: raster, alphaMask: null, stem, sourceDigest: digest, maskDir: null, cacheDir: input.cacheDir, sam: args.sam, textPrompt: args.textPrompt, ports: input.samPorts, samLock: input.samLock, skipWhite: true }));
+    let sanity = matteSanity(cut);
+    if (coarse.route === 'white-fast-path' && ((!cut.ok && /coarse_mask required/.test(cut.error ?? '')) || sanity?.sane === false)) {
+      // The child refused the fast path, or its flood kept the backdrop: take the next route.
+      const why = cut.ok ? 'white flood failed the polarity test (' + String(sanity?.reason) + ')' : 'cutout child refused the white fast path';
+      coarse = await time('segment', () => segmentSource({ ...segmentArgs, alphaMask: null, maskDir: null, skipWhite: true }));
+      coarse = { ...coarse, notes: [why, ...coarse.notes] };
       cut = await time('cutout', () => cutoutRequest(coarse));
+      sanity = matteSanity(cut);
     }
-    if (!cut.ok && coarse.route === 'border-flood') {
-      // The border-colour flood found no clean background (cluttered scene, SAM off): fall back to
-      // the border-difference saliency mask so the image is still produced and judged.
+    if (coarse.route === 'border-flood' && (!cut.ok || sanity?.sane === false)) {
+      // The border-colour flood found no clean background or kept the backdrop (cluttered scene,
+      // SAM off or empty): fall back to the border-difference saliency mask so the image is still
+      // produced and judged.
       const mask = borderDifferenceMask(raster);
       if (mask) {
-        coarse = { route: 'border-difference', mask, notes: [...coarse.notes, 'border flood failed (' + String(cut.error) + '); border-difference saliency mask'] };
+        const why = cut.ok ? 'border flood failed the polarity test (' + String(sanity?.reason) + ')' : 'border flood failed (' + String(cut.error) + ')';
+        coarse = { route: 'border-difference', mask, status: 'ok', reason: null, notes: [...coarse.notes, why + '; border-difference saliency mask'] };
         cut = await time('cutout', () => cutoutRequest(coarse));
+        sanity = matteSanity(cut);
       }
     }
-    segmentation = { route: coarse.route === 'mask-cache' && coarse.cachedRoute ? A_ROUTE[coarse.cachedRoute] : A_ROUTE[coarse.route], method: coarse.route, notes: coarse.notes, ...(coarse.samScore === undefined ? {} : { samScore: coarse.samScore }), ...(cut.measurements && typeof cut.measurements === 'object' ? { cutout: cut.measurements as Record<string, unknown> } : {}) };
+    // Supplied masks and alpha inputs are the owner's; every derived matte must pass the polarity test.
+    const finalSanity = coarse.route === 'alpha-input' || coarse.route === 'mask-dir' ? null : sanity;
+    const status: 'ok' | 'uncertain' = coarse.status === 'uncertain' || finalSanity?.sane === false ? 'uncertain' : 'ok';
+    const reason = coarse.status === 'uncertain' ? coarse.reason : finalSanity?.sane === false ? 'final matte: ' + String(finalSanity.reason) : null;
+    segmentation = { route: coarse.route === 'mask-cache' && coarse.cachedRoute ? A_ROUTE[coarse.cachedRoute] : A_ROUTE[coarse.route], method: coarse.route, status, reason, notes: coarse.notes, ...(coarse.candidate === undefined ? {} : { candidate: coarse.candidate }), ...(coarse.samScore === undefined ? {} : { samScore: coarse.samScore }), ...(cut.measurements && typeof cut.measurements === 'object' ? { cutout: cut.measurements as Record<string, unknown> } : {}) };
     if (!cut.ok) throw new Error('cutout failed: ' + String(cut.error));
-    const pixels = source.width * source.height;
     const alpha = float32(cut.alphaF32Base64, pixels, 'alphaF32Base64');
     const foregroundRgb = fromB64(cut.foregroundRgbBase64, 'foregroundRgbBase64');
     if (foregroundRgb.byteLength !== pixels * 3) throw new Error('foregroundRgbBase64 has the wrong length');
@@ -332,8 +370,11 @@ async function processImage(input: ProcessInput): Promise<ImageWork> {
     const bbox = alphaExtent(alpha, source);
     if (!bbox) throw new Error('empty-matte: the cutout found no product pixels (alpha >= 0.5)');
 
+    // Source-grid subject evidence for the checker; an alpha input's frame is not a photograph's edge.
+    const subject = measureSourceSubject(alpha, source, 1, { status, reason });
+    const subjectBase: SourceSubjectEvidence = coarse.route === 'alpha-input' ? { ...subject, borderContact: null } : subject;
     const outputs: OutputWork[] = [];
-    for (const profile of input.profiles) outputs.push(await renderProfile({ ...input, profile, sourceRgba: rgba, sourceSize: source, foreground, alpha, bbox, timings }));
+    for (const profile of input.profiles) outputs.push(await renderProfile({ ...input, profile, sourceRgba: rgba, sourceSize: source, foreground, alpha, bbox, subject: subjectBase, timings }));
     return { image: { stem, source: sourceRecord(source.width, source.height, source.orientation), segmentation, outputs: outputs.map(entry => entry.output), error: null, timingsMs: timings }, outputs };
   } catch (error) {
     return fail(error, segmentation);
@@ -347,6 +388,8 @@ interface RenderInput extends ProcessInput {
   readonly foreground: Uint8Array;
   readonly alpha: Float32Array;
   readonly bbox: NonNullable<ReturnType<typeof alphaExtent>>;
+  /** Source-grid evidence; `enlargement` is set per profile from the layout scale. */
+  readonly subject: SourceSubjectEvidence;
   readonly timings: Record<string, number>;
 }
 
@@ -383,7 +426,7 @@ async function renderProfile(input: RenderInput): Promise<OutputWork> {
   t0 = performance.now();
   // Constraint 3: the checker reads the bytes that were written, never the in-memory canvas.
   const checked = redecode(exported);
-  const result = checkMarketplaceImage({ output: { width: checked.width, height: checked.height, data: checked.rgba }, alpha: composite.alpha, resampledSource, shadowFootprint: footprint, shadowPresetId: input.preset.id, profiles: [profile], layoutMode: input.layoutMode });
+  const result = checkMarketplaceImage({ output: { width: checked.width, height: checked.height, data: checked.rgba }, alpha: composite.alpha, resampledSource, shadowFootprint: footprint, shadowPresetId: input.preset.id, profiles: [profile], layoutMode: input.layoutMode, subject: { ...input.subject, enlargement: transform.scale } });
   step('check', t0);
   const verdict = result.verdicts[0]!;
   const metrics: MarketplaceImageMetrics = result.metrics;

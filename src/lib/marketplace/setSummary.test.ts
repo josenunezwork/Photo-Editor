@@ -56,8 +56,10 @@ describe('marketplace shadow presets', () => {
     });
   });
 
-  it('refuses a canvas the shadow helper cannot take', () => {
-    expect(() => resolveShadowArgs(SHADOW_PRESETS['contact-soft'], { width: 2200, height: 2200 })).toThrow(/2048/);
+  it('resolves a canvas above the helper bound in canvas pixels (the child solves it on a reduced grid)', () => {
+    expect(resolveShadowArgs(SHADOW_PRESETS['contact-soft'], { width: 2200, height: 2200 })).toEqual({
+      light_dir_deg: 270, contact_strength: 0.35, cast_strength: 0, cast_length_px: 0, softness_px: 26.4, components: 'all',
+    });
   });
 
   it('hashes the canonical preset JSON stably and distinguishes presets and canvases', async () => {

@@ -18,6 +18,7 @@ import { encodeLinear, percentileSorted, SRGB8_TO_LINEAR } from './color';
 import { alphaBoundingBox, type LayoutMode } from './layout';
 import { dilate, erode, labelComponents, nearestSiteIndex, squaredDistanceTransform } from './morphology';
 import type { MarketplaceProfile } from './profiles';
+import type { SourceSubjectEvidence } from './subject';
 import { SHADOW_PRESETS, type ShadowPresetId } from './shadowPresets';
 import { assertPlane, assertRgba, type Rect, type RgbaImage, type Verdict, worstVerdict } from './types';
 
@@ -36,12 +37,22 @@ export const COMPONENT_MIN_BBOX_FRACTION = 0.005;
 export const FRINGE_MIN_ALPHA = 0.25;
 /** A shadow darkening field above this counts as footprint. */
 export const SHADOW_FOOTPRINT_THRESHOLD = 0.005;
+/**
+ * An opaque product pixel counts as visible when its darkest channel is more
+ * than this below 255: about ΔE2000 3 on white, the just-noticeable step.
+ */
+export const VISIBLE_DELTA = 8;
 const NEAREST_CORE_STEPS = 16;
 const MIN_BACKGROUND_SAMPLES = 64;
 
 export const NOT_CHECKED = Object.freeze(['text', 'props', 'packaging-claims'] as const);
 
-export type RuleId = 'background' | 'fill' | 'size' | 'aspect' | 'centre' | 'halo' | 'fringe' | 'holes' | 'components' | 'shadow' | 'drift';
+export type RuleId =
+  | 'background' | 'fill' | 'size' | 'aspect' | 'centre' | 'halo' | 'fringe' | 'holes' | 'components' | 'shadow' | 'drift'
+  | 'subjectArea' | 'subjectVisible' | 'sourceFrame' | 'enlargement' | 'segmentation';
+
+/** `empty`: no core pixel to compare (fails). `notMeasured`: the core is too small a part of the product (warns). */
+export type DriftStatus = 'measured' | 'notMeasured' | 'empty';
 
 export interface RuleResult {
   readonly rule: RuleId;
@@ -92,7 +103,27 @@ export interface MarketplaceImageMetrics {
     /** The source background estimate; `null` when too few source background pixels were visible. */
     readonly sourceBackground: readonly [number, number, number] | null;
   };
-  readonly drift: { readonly corePixels: number; readonly changedPixels: number; readonly p99: number; readonly max: number };
+  readonly drift: {
+    readonly corePixels: number;
+    readonly changedPixels: number;
+    readonly p99: number;
+    readonly max: number;
+    /** Opaque (`alpha >= 0.5`) canvas pixels inside the source. */
+    readonly productPixels: number;
+    /** `corePixels / productPixels` (0 when there is no product). */
+    readonly coreCoverage: number;
+  };
+  /** Subject presence on the canvas: what the product actually looks like, not where the layout put it. */
+  readonly subject: {
+    /** Canvas pixels with `alpha >= 0.5`. */
+    readonly opaquePixels: number;
+    /** `opaquePixels` over the canvas area. */
+    readonly opaqueShare: number;
+    /** Share of the opaque pixels whose darkest channel is more than `VISIBLE_DELTA` below 255. */
+    readonly visibleFraction: number;
+  };
+  /** Source-grid evidence the caller supplied; `null` when none was (every rule built on it then warns). */
+  readonly source: SourceSubjectEvidence | null;
   readonly components: number;
   readonly shadow: { readonly footprintPixels: number; readonly footprintFraction: number; readonly maxDarkening: number };
 }
@@ -117,6 +148,8 @@ export interface MarketplaceCheckInput {
   readonly layoutMode?: LayoutMode;
   /** Overrides the source background estimate used for suspected filled holes. */
   readonly sourceBackground?: readonly [number, number, number] | null;
+  /** Source-grid subject evidence (`measureSourceSubject`). Without it the source rules warn as not measured. */
+  readonly subject?: SourceSubjectEvidence | null;
 }
 
 /** Shadow footprint from the helper's darkening field. */
@@ -271,6 +304,16 @@ export function measureMarketplaceImage(input: Omit<MarketplaceCheckInput, 'prof
   const minPart = COMPONENT_MIN_BBOX_FRACTION * bboxArea;
   const components = bbox ? labelComponents(half, W, H, 8).components.filter((part) => part.pixels >= minPart).length : 0;
 
+  // Subject presence: opaque pixels, and how many of them are visibly not the white canvas.
+  let opaquePixels = 0, visiblePixels = 0, productPixels = 0;
+  for (let i = 0; i < N; i += 1) {
+    if (!half[i]) continue;
+    opaquePixels += 1;
+    if (source[i * 4 + 3] !== 0) productPixels += 1;
+    const p = i * 4;
+    if (255 - Math.min(out[p]!, out[p + 1]!, out[p + 2]!) > VISIBLE_DELTA) visiblePixels += 1;
+  }
+
   // Drift over the eroded core.
   const core = erode(opaque, W, H, DRIFT_ERODE_PX);
   let corePixels = 0, changed = 0;
@@ -310,7 +353,12 @@ export function measureMarketplaceImage(input: Omit<MarketplaceCheckInput, 'prof
     fringeInner: { bandPixels: fringes.length, mean: fringe.mean, p95: fringe.p95 },
     enclosedBackgroundComponents: { count: enclosedCount, area: enclosedArea },
     suspectedFilledHoles: { count: suspectedCount, area: suspectedArea, sourceBackground },
-    drift: { corePixels, changedPixels: changed, p99: driftAt(0.99), max: nonZero.length ? nonZero[nonZero.length - 1]! : 0 },
+    drift: {
+      corePixels, changedPixels: changed, p99: driftAt(0.99), max: nonZero.length ? nonZero[nonZero.length - 1]! : 0,
+      productPixels, coreCoverage: productPixels ? corePixels / productPixels : 0,
+    },
+    subject: { opaquePixels, opaqueShare: opaquePixels / N, visibleFraction: opaquePixels ? visiblePixels / opaquePixels : 0 },
+    source: input.subject ?? null,
     components,
     shadow: { footprintPixels, footprintFraction: footprintPixels / N, maxDarkening },
   };
@@ -357,8 +405,9 @@ export function judgeProfile(
   rules.push(rule('centre', m.bbox && offset <= profile.centreTolerance ? 'pass' : 'warn', offset,
     `bbox centre within ${profile.centreTolerance.toString()} of the canvas centre${context.layoutMode === 'groundline' ? ' (horizontal only)' : ''}`));
 
-  rules.push(rule('halo', m.haloOuter.residualP95 <= profile.edge.haloP95Max ? 'pass' : profile.edge.haloSeverity, m.haloOuter.residualP95,
-    `outer-ring residual p95 <= ${profile.edge.haloP95Max.toString()} dE2000`));
+  const halo = m.haloOuter.residualP95, edge = profile.edge;
+  rules.push(rule('halo', halo > edge.haloP95Max ? edge.haloSeverity : halo > edge.haloWarnP95 ? 'warn' : 'pass', halo,
+    `outer-ring residual p95 <= ${edge.haloWarnP95.toString()} (warn above), <= ${edge.haloP95Max.toString()} (${edge.haloSeverity} above) dE2000`));
   rules.push(rule('fringe', m.fringeInner.mean <= profile.edge.fringeMeanMax ? 'pass' : 'warn', m.fringeInner.mean,
     `inner-band mean <= ${profile.edge.fringeMeanMax.toString()} dE2000`));
   rules.push(rule('holes', m.suspectedFilledHoles.count === 0 ? 'pass' : 'warn', m.suspectedFilledHoles.count, 'no suspected filled holes'));
@@ -370,9 +419,15 @@ export function judgeProfile(
   else if (profile.shadowPolicy === 'contact-only' && m.shadow.footprintPixels > 0 && kind !== 'contact') shadowVerdict = 'fail';
   rules.push(rule('shadow', shadowVerdict, m.shadow.footprintFraction, `policy ${profile.shadowPolicy}`));
 
-  const driftFailed = m.drift.p99 > profile.drift.p99Max || m.drift.max > profile.drift.maxMax;
-  rules.push(rule('drift', driftFailed ? 'fail' : 'pass', m.drift.max,
-    `p99 <= ${profile.drift.p99Max.toString()} and max <= ${profile.drift.maxMax.toString()} dE2000 over the eroded core`));
+  const driftStatus = driftStatusOf(m, profile);
+  const driftFailed = driftStatus === 'empty' || m.drift.p99 > profile.drift.p99Max || m.drift.max > profile.drift.maxMax;
+  const driftLimit = `p99 <= ${profile.drift.p99Max.toString()} and max <= ${profile.drift.maxMax.toString()} dE2000 over the eroded core`;
+  rules.push(rule('drift', driftFailed ? 'fail' : driftStatus === 'notMeasured' ? 'warn' : 'pass', m.drift.max,
+    driftStatus === 'empty' ? `${driftLimit}; not measured: the core is empty, so no product pixel was compared`
+      : driftStatus === 'notMeasured' ? `${driftLimit}; not measured: the core covers ${m.drift.coreCoverage.toFixed(3)} of the product (< ${profile.drift.minCoreCoverage.toString()})`
+        : driftLimit));
+
+  judgeSubject(m, profile, rules);
 
   return {
     profileId: profile.id,
@@ -381,6 +436,39 @@ export function judgeProfile(
     rules,
     notChecked: NOT_CHECKED,
   };
+}
+
+/** Whether drift was measured over enough of the product to mean anything. */
+export function driftStatusOf(m: MarketplaceImageMetrics, profile: Pick<MarketplaceProfile, 'drift'>): DriftStatus {
+  if (m.drift.corePixels === 0) return 'empty';
+  return m.drift.coreCoverage < profile.drift.minCoreCoverage ? 'notMeasured' : 'measured';
+}
+
+function judgeSubject(m: MarketplaceImageMetrics, profile: MarketplaceProfile, rules: RuleResult[]): void {
+  const s = profile.subject;
+  const target = profile.fill.layoutTarget ** 2;
+  const areaRatio = m.subject.opaqueShare / target;
+  rules.push(rule('subjectArea', areaRatio >= s.minOpaqueShareOfTarget ? 'pass' : 'fail', areaRatio,
+    `opaque product >= ${s.minOpaqueShareOfTarget.toString()} of the fill-target square`));
+  rules.push(rule('subjectVisible', m.subject.opaquePixels > 0 && m.subject.visibleFraction >= s.minVisibleFraction ? 'pass' : 'fail', m.subject.visibleFraction,
+    `>= ${s.minVisibleFraction.toString()} of the opaque product visibly differs from white`));
+
+  const src = m.source;
+  if (!src) {
+    const missing = 'not measured: no source-grid subject evidence was supplied';
+    rules.push(rule('sourceFrame', 'warn', null, missing));
+    rules.push(rule('enlargement', 'warn', null, missing));
+    rules.push(rule('segmentation', 'warn', null, missing));
+    return;
+  }
+  const contact = src.borderContact;
+  rules.push(rule('sourceFrame', contact === null ? 'pass' : contact > s.borderContactFail ? 'fail' : contact > s.borderContactWarn ? 'warn' : 'pass', contact,
+    contact === null ? 'not applicable: the source is an alpha cutout, so its frame is not a photograph edge'
+      : `matte touches <= ${s.borderContactWarn.toString()} (warn above), <= ${s.borderContactFail.toString()} (fail above) of the source frame ring`));
+  rules.push(rule('enlargement', src.enlargement > s.enlargementFail ? 'fail' : src.enlargement > s.enlargementWarn ? 'warn' : 'pass', src.enlargement,
+    `layout scale <= ${s.enlargementWarn.toString()} (warn above), <= ${s.enlargementFail.toString()} (fail above); subject ${Math.round(src.subjectLongestPx).toString()} px in the source`));
+  rules.push(rule('segmentation', src.segmentation.status === 'ok' ? 'pass' : 'fail', null,
+    src.segmentation.status === 'ok' ? 'segmentation confident' : `segmentation uncertain: ${src.segmentation.reason ?? 'no reason given'}`));
 }
 
 export function checkMarketplaceImage(input: MarketplaceCheckInput): MarketplaceImageCheck {

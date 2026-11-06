@@ -13,7 +13,9 @@ function metrics(overrides: Partial<MarketplaceImageMetrics> = {}): MarketplaceI
     fringeInner: { bandPixels: 500, mean: 2, p95: 4 },
     enclosedBackgroundComponents: { count: 0, area: 0 },
     suspectedFilledHoles: { count: 0, area: 0, sourceBackground: [250, 250, 250] },
-    drift: { corePixels: 1_000_000, changedPixels: 0, p99: 0, max: 0 },
+    drift: { corePixels: 1_000_000, changedPixels: 0, p99: 0, max: 0, productPixels: 1_200_000, coreCoverage: 1_000_000 / 1_200_000 },
+    subject: { opaquePixels: 1_200_000, opaqueShare: 0.3, visibleFraction: 0.9 },
+    source: { borderContact: 0, coverage: 0.3, subjectLongestPx: 1750, enlargement: 1, segmentation: { status: 'ok', reason: null } },
     components: 1,
     shadow: { footprintPixels: 0, footprintFraction: 0, maxDarkening: 0 },
     ...overrides,
@@ -77,8 +79,23 @@ describe('marketplace profiles', () => {
     expect(at({ fillLongest: 0.95 })).toEqual({
       'amazon-main': 'warn fill:warn', shopify: 'fail fill:warn size:fail', ebay: 'warn fill:warn', walmart: 'warn fill:warn',
     });
-    expect(at({ haloOuter: { ringPixels: 1000, residualMean: 4, residualP95: 9, darkeningMean: 9, darkeningP95: 20 } })).toEqual({
+    expect(at({ haloOuter: { ringPixels: 1000, residualMean: 4, residualP95: 17, darkeningMean: 9, darkeningP95: 20 } })).toEqual({
       'amazon-main': 'fail halo:fail', shopify: 'fail size:fail halo:fail', ebay: 'warn halo:warn', walmart: 'fail halo:fail',
+    });
+    // Between the clean pack-shot body (p95 <= 9.46) and the fail limit, halo warns everywhere.
+    expect(at({ haloOuter: { ringPixels: 1000, residualMean: 4, residualP95: 12, darkeningMean: 9, darkeningP95: 20 } })).toEqual({
+      'amazon-main': 'warn halo:warn', shopify: 'fail size:fail halo:warn', ebay: 'warn halo:warn', walmart: 'warn halo:warn',
+    });
+    expect(at({ haloOuter: { ringPixels: 1000, residualMean: 4, residualP95: 9.46, darkeningMean: 9, darkeningP95: 20 } })['amazon-main']).toBe('pass');
+    // Subject presence and segmentation fail every profile; no layout can pass them by construction.
+    expect(at({ subject: { opaquePixels: 1_200_000, opaqueShare: 0.3, visibleFraction: 0.02 } })).toEqual({
+      'amazon-main': 'fail subjectVisible:fail', shopify: 'fail size:fail subjectVisible:fail', ebay: 'fail subjectVisible:fail', walmart: 'fail subjectVisible:fail',
+    });
+    expect(at({ source: { borderContact: 0.5, coverage: 0.6, subjectLongestPx: 1750, enlargement: 1, segmentation: { status: 'uncertain', reason: 'r' } } })).toEqual({
+      'amazon-main': 'fail sourceFrame:fail segmentation:fail',
+      shopify: 'fail size:fail sourceFrame:fail segmentation:fail',
+      ebay: 'fail sourceFrame:fail segmentation:fail',
+      walmart: 'fail sourceFrame:fail segmentation:fail',
     });
     expect(at({ centreOffset: { x: 0.03, y: 0 }, components: 2, suspectedFilledHoles: { count: 1, area: 900, sourceBackground: [250, 250, 250] } })).toEqual({
       'amazon-main': 'warn centre:warn holes:warn components:warn',
@@ -97,12 +114,12 @@ describe('marketplace profiles', () => {
   });
 
   it('lets drift override every profile, even one that otherwise passes', () => {
-    const drifted = metrics({ width: 2048, height: 2048, longestSide: 2048, drift: { corePixels: 100, changedPixels: 2, p99: 0.6, max: 1 } });
+    const drifted = metrics({ width: 2048, height: 2048, longestSide: 2048, drift: { corePixels: 100, changedPixels: 2, p99: 0.6, max: 1, productPixels: 100, coreCoverage: 1 } });
     for (const id of IDS) {
       const verdict = judgeProfile(drifted, resolveProfile(id, { walmartMin: 1500 }));
       expect(verdict).toMatchObject({ overall: 'fail', driftOverride: true });
     }
-    expect(judgeProfile(metrics({ drift: { corePixels: 100, changedPixels: 1, p99: 0.5, max: 2 } }), MARKETPLACE_PROFILES['amazon-main']).driftOverride).toBe(false);
+    expect(judgeProfile(metrics({ drift: { corePixels: 100, changedPixels: 1, p99: 0.5, max: 2, productPixels: 100, coreCoverage: 1 } }), MARKETPLACE_PROFILES['amazon-main']).driftOverride).toBe(false);
   });
 
   it('parses a complete custom profile and rejects incomplete or colliding ones', () => {
@@ -112,6 +129,11 @@ describe('marketplace profiles', () => {
     expect(resolveProfile('custom', { customJson: JSON.parse(JSON.stringify(custom)) }).id).toBe('my-shop');
     expect(() => parseCustomProfile({ ...custom, id: 'shopify' })).toThrow(/collides/);
     expect(() => parseCustomProfile({ ...custom, drift: undefined })).toThrow(/drift/);
+    expect(() => parseCustomProfile({ ...custom, subject: undefined })).toThrow(/subject/);
+    expect(() => parseCustomProfile({ ...custom, drift: { p99Max: 0.5, maxMax: 2 } })).toThrow(/minCoreCoverage/);
+    expect(() => parseCustomProfile({ ...custom, subject: { ...custom.subject, enlargementWarn: 5, enlargementFail: 4 } })).toThrow(/enlargementWarn/);
+    expect(() => parseCustomProfile({ ...custom, edge: { ...custom.edge, haloWarnP95: 20 } })).toThrow(/haloWarnP95/);
+    expect(parseCustomProfile(JSON.parse(JSON.stringify({ ...custom, subject: { ...custom.subject, enlargementWarn: 3, enlargementFail: 6 } }))).subject).toMatchObject({ enlargementWarn: 3, enlargementFail: 6 });
     expect(() => parseCustomProfile({ ...custom, fill: { ...custom.fill, targetMin: 0.95 } })).toThrow(/targetMin/);
   });
 });

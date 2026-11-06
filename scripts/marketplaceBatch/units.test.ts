@@ -16,7 +16,7 @@ import { join } from 'node:path';
 import { parseSam2Request, SAM2_CHECKPOINT_SHA256, SAM2_MODEL_ID, SAM2_VERSION, type Sam2Request, type Sam2Response } from '@/lib/segmentation/sam2Protocol';
 import { parseSam31Request, SAM31_CHECKPOINT_SHA256, SAM31_MODEL_ID, SAM31_VERSION, type Sam31Request, type Sam31Response } from '@/lib/segmentation/sam31Protocol';
 
-import { borderDifferenceBbox, nearWhiteBorderFraction, segmentSource } from './segmentation';
+import { borderDifferenceBbox, segmentSource, whiteBorderFraction } from './segmentation';
 
 function solid(width: number, height: number, rgb: readonly [number, number, number]): Uint8Array {
   const data = new Uint8Array(width * height * 4);
@@ -85,7 +85,7 @@ describe('marketplace batch segmentation helpers', () => {
   it('measures a white border and finds the bbox of a dark square on a flat background', () => {
     const rgba = solid(100, 80, [250, 250, 250]);
     for (let y = 30; y < 50; y++) for (let x = 40; x < 70; x++) rgba.set([20, 30, 40, 255], (y * 100 + x) * 4);
-    expect(nearWhiteBorderFraction({ width: 100, height: 80, rgba })).toBe(1);
+    expect(whiteBorderFraction({ width: 100, height: 80, rgba })).toBe(1);
     expect(borderDifferenceBbox({ width: 100, height: 80, rgba })).toEqual({ x: 38, y: 28, width: 34, height: 24 });
   });
 });
@@ -142,13 +142,14 @@ describe('marketplace SAM routing', () => {
       } };
       const input = { source: { width, height, rgba }, alphaMask: null, stem: 's', sourceDigest: 'a'.repeat(64), maskDir: null, cacheDir, sam: 'sam31' as const, textPrompt: 'product', ports: { sam2, sam31 }, samLock: <T>(work: () => Promise<T>) => work() };
       const first = await segmentSource(input);
-      expect(first.route).toBe('sam2-box');
-      expect(seen[0]).toBe('sam31:product');
-      expect(JSON.parse(seen[1]!.slice(5))).toEqual([[19 / 64, 9 / 48], [45 / 64, 31 / 48]]); // 1 px pad (2 % of 64) around x 20..43, y 10..29
+      expect([first.route, first.status, first.candidate]).toEqual(['sam2-box', 'ok', 'sam2-box#0']);
+      // The caller's prompt first, then the fixed nouns, then SAM 2.1.
+      expect(seen.slice(0, 3)).toEqual(['sam31:product', 'sam31:object', 'sam31:item']);
+      expect(JSON.parse(seen[3]!.slice(5))).toEqual([[19 / 64, 9 / 48], [45 / 64, 31 / 48]]); // 1 px pad (2 % of 64) around x 20..43, y 10..29
       const second = await segmentSource(input);
       expect([second.route, second.cachedRoute]).toEqual(['mask-cache', 'sam2-box']);
       expect(Array.from(second.mask!)).toEqual(Array.from(first.mask!));
-      expect(seen).toHaveLength(2);
+      expect(seen).toHaveLength(4);
     } finally {
       await rm(cacheDir, { recursive: true, force: true });
     }

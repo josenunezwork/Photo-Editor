@@ -27,6 +27,28 @@ export interface MarketplaceExportFormat {
   readonly subsampling: '4:4:4';
 }
 
+export interface SubjectRules {
+  /**
+   * Opaque product pixels (`alpha >= 0.5`) as a share of the canvas, divided
+   * by `fill.layoutTarget²` (the square a subject at the fill target spans).
+   * Below this the product is specks or a sliver: fail.
+   */
+  readonly minOpaqueShareOfTarget: number;
+  /**
+   * Share of the opaque product pixels that differ visibly from the white
+   * canvas. Below this the "product" is the white backdrop: fail.
+   */
+  readonly minVisibleFraction: number;
+  /** Fraction of the source frame ring the matte touches above which the product may be cropped (warn) … */
+  readonly borderContactWarn: number;
+  /** … or is the backdrop or inverted (fail). */
+  readonly borderContactFail: number;
+  /** Layout scale (canvas px per source px) above which the image warns … */
+  readonly enlargementWarn: number;
+  /** … and fails: the product is too small in the source for this canvas. */
+  readonly enlargementFail: number;
+}
+
 export interface MarketplaceProfile {
   readonly id: string;
   readonly label: string;
@@ -60,6 +82,8 @@ export interface MarketplaceProfile {
   /** Bbox centre offset (fraction of the canvas side) above which the image warns. */
   readonly centreTolerance: number;
   readonly edge: {
+    /** p95 halo residual ΔE2000 in the outer ring above which the image warns. */
+    readonly haloWarnP95: number;
     /** p95 halo residual ΔE2000 in the outer ring above which `haloSeverity` applies. */
     readonly haloP95Max: number;
     readonly haloSeverity: RuleSeverity;
@@ -69,14 +93,55 @@ export interface MarketplaceProfile {
   readonly drift: {
     readonly p99Max: number;
     readonly maxMax: number;
+    /**
+     * The eroded drift core must cover at least this fraction of the opaque
+     * (`alpha >= 0.5`) product, or drift is reported as not measured (warn).
+     * An empty core always fails: nothing was compared.
+     */
+    readonly minCoreCoverage: number;
   };
+  /** Subject-presence rules: they look at the product itself, so no layout can pass them by construction. */
+  readonly subject: SubjectRules;
   /** Present only on the unresolved Walmart template; the checker refuses such a profile. */
   readonly unresolvedOption?: 'walmartMin';
 }
 
 const PNG: MarketplaceExportFormat = Object.freeze({ kind: 'png', quality: 95, subsampling: '4:4:4' });
-const DRIFT = Object.freeze({ p99Max: 0.5, maxMax: 2 });
-const STRICT_EDGE = Object.freeze({ haloP95Max: 6, haloSeverity: 'fail' as const, fringeMeanMax: 12 });
+const DRIFT = Object.freeze({ p99Max: 0.5, maxMax: 2, minCoreCoverage: 0.5 });
+/**
+ * Halo limits, recalibrated 2026-11-06 on the 49 ABO pack shots run through
+ * the real white-route cutout, against a grey ring injected 1–3 px outside the
+ * same mattes (spec DEVIATION "halo recalibration"). Clean pack shots reach
+ * p95 9.46, except one whose saturated red edges carry JPEG chroma bleed from
+ * the source (15.19). A ring at grey 160 measures at least 21.6, and a ring at
+ * grey 205 measures 9.5 to 13.8. The old single limit of 6 failed 10 clean
+ * pack shots. Warning sits above the clean body, and failing sits between the
+ * chroma-bleed outlier and the weakest grey-160 ring.
+ */
+export const HALO_WARN_P95 = 10;
+export const HALO_P95_MAX = 16;
+const STRICT_EDGE = Object.freeze({ haloWarnP95: HALO_WARN_P95, haloP95Max: HALO_P95_MAX, haloSeverity: 'fail' as const, fringeMeanMax: 12 });
+/**
+ * Subject-presence defaults, calibrated 2026-11-06 on run 20261106T-mktfix-oldmasks: the
+ * integration run's own SAM masks replayed through `--mask-dir`, so the known-bad mattes meet the
+ * new checker unchanged.
+ * - `minVisibleFraction` 0.2: the 10 backdrop-for-product mattes show at most 0.079 visible product.
+ *   The whitest real products show at least 0.471: a white cup on white, at 0.477, and a headphone
+ *   at 0.471.
+ * - `minOpaqueShareOfTarget` 0.01: the thinnest real product, a fine necklace, is 0.033.
+ * - `borderContact*`: see `MASK_BORDER_CONTACT_MAX` in `subject.ts`. Warn at 0.02, the point where
+ *   a product clearly stands on the frame edge (ABO boots touch at most 0.102). Fail at 0.2.
+ * - `enlargement*` 2 and 4: a source subject below 1/4 of the canvas subject is visibly soft. The
+ *   40 px soap dispenser that passed before was enlarged 25 times.
+ */
+export const DEFAULT_SUBJECT_RULES: SubjectRules = Object.freeze({
+  minOpaqueShareOfTarget: 0.01,
+  minVisibleFraction: 0.2,
+  borderContactWarn: 0.02,
+  borderContactFail: 0.2,
+  enlargementWarn: 2,
+  enlargementFail: 4,
+});
 
 function freezeProfile(profile: MarketplaceProfile): MarketplaceProfile {
   for (const value of Object.values(profile)) if (value && typeof value === 'object') Object.freeze(value);
@@ -97,6 +162,7 @@ const AMAZON_MAIN = freezeProfile({
   centreTolerance: 0.02,
   edge: STRICT_EDGE,
   drift: DRIFT,
+  subject: DEFAULT_SUBJECT_RULES,
 });
 
 const SHOPIFY = freezeProfile({
@@ -113,6 +179,7 @@ const SHOPIFY = freezeProfile({
   centreTolerance: 0.02,
   edge: STRICT_EDGE,
   drift: DRIFT,
+  subject: DEFAULT_SUBJECT_RULES,
 });
 
 const EBAY = freezeProfile({
@@ -127,8 +194,9 @@ const EBAY = freezeProfile({
   exportFormat: PNG,
   shadowPolicy: 'any',
   centreTolerance: 0.02,
-  edge: { haloP95Max: 6, haloSeverity: 'warn', fringeMeanMax: 12 },
+  edge: { haloWarnP95: HALO_WARN_P95, haloP95Max: HALO_P95_MAX, haloSeverity: 'warn', fringeMeanMax: 12 },
   drift: DRIFT,
+  subject: DEFAULT_SUBJECT_RULES,
 });
 
 /** Walmart template: `size.minLongest` and `exportCanvas` are filled by `resolveProfile`. */
@@ -146,6 +214,7 @@ const WALMART_TEMPLATE = freezeProfile({
   centreTolerance: 0.02,
   edge: STRICT_EDGE,
   drift: DRIFT,
+  subject: DEFAULT_SUBJECT_RULES,
   unresolvedOption: 'walmartMin',
 });
 
@@ -254,6 +323,7 @@ export function parseCustomProfile(json: unknown): MarketplaceProfile {
   const format = record(raw.exportFormat, 'exportFormat');
   const edge = record(raw.edge, 'edge');
   const drift = record(raw.drift, 'drift');
+  const subject = record(raw.subject, 'subject');
   const parsedFill = {
     min: fill.min === null ? null : num(fill.min, 'fill.min', 0, 1),
     targetMin: num(fill.targetMin, 'fill.targetMin', 0, 1),
@@ -261,6 +331,7 @@ export function parseCustomProfile(json: unknown): MarketplaceProfile {
     layoutTarget: num(fill.layoutTarget, 'fill.layoutTarget', 0.05, 1),
   };
   if (parsedFill.targetMin > parsedFill.targetMax) throw new MarketplaceProfileError('fill.targetMin must not exceed fill.targetMax.');
+  if (typeof edge.haloWarnP95 === 'number' && typeof edge.haloP95Max === 'number' && edge.haloWarnP95 > edge.haloP95Max) throw new MarketplaceProfileError('edge.haloWarnP95 must not exceed edge.haloP95Max.');
   const quality = num(format.quality, 'exportFormat.quality', 1, 100);
   if (!Number.isInteger(quality)) throw new MarketplaceProfileError('exportFormat.quality must be an integer.');
   if (format.subsampling !== '4:4:4') throw new MarketplaceProfileError('exportFormat.subsampling must be "4:4:4".');
@@ -281,10 +352,30 @@ export function parseCustomProfile(json: unknown): MarketplaceProfile {
     shadowPolicy: oneOf(raw.shadowPolicy, 'shadowPolicy', ['none', 'contact-only', 'any']),
     centreTolerance: num(raw.centreTolerance, 'centreTolerance', 0, 0.5),
     edge: {
+      haloWarnP95: num(edge.haloWarnP95, 'edge.haloWarnP95', 0, 100),
       haloP95Max: num(edge.haloP95Max, 'edge.haloP95Max', 0, 100),
       haloSeverity: oneOf(edge.haloSeverity, 'edge.haloSeverity', ['warn', 'fail']),
       fringeMeanMax: num(edge.fringeMeanMax, 'edge.fringeMeanMax', 0, 100),
     },
-    drift: { p99Max: num(drift.p99Max, 'drift.p99Max', 0, 100), maxMax: num(drift.maxMax, 'drift.maxMax', 0, 100) },
+    drift: {
+      p99Max: num(drift.p99Max, 'drift.p99Max', 0, 100),
+      maxMax: num(drift.maxMax, 'drift.maxMax', 0, 100),
+      minCoreCoverage: num(drift.minCoreCoverage, 'drift.minCoreCoverage', 0, 1),
+    },
+    subject: parseSubjectRules(subject),
   });
+}
+
+function parseSubjectRules(subject: Record<string, unknown>): SubjectRules {
+  const rules = {
+    minOpaqueShareOfTarget: num(subject.minOpaqueShareOfTarget, 'subject.minOpaqueShareOfTarget', 0, 1),
+    minVisibleFraction: num(subject.minVisibleFraction, 'subject.minVisibleFraction', 0, 1),
+    borderContactWarn: num(subject.borderContactWarn, 'subject.borderContactWarn', 0, 1),
+    borderContactFail: num(subject.borderContactFail, 'subject.borderContactFail', 0, 1),
+    enlargementWarn: num(subject.enlargementWarn, 'subject.enlargementWarn', 0.01, 1000),
+    enlargementFail: num(subject.enlargementFail, 'subject.enlargementFail', 0.01, 1000),
+  };
+  if (rules.borderContactWarn > rules.borderContactFail) throw new MarketplaceProfileError('subject.borderContactWarn must not exceed subject.borderContactFail.');
+  if (rules.enlargementWarn > rules.enlargementFail) throw new MarketplaceProfileError('subject.enlargementWarn must not exceed subject.enlargementFail.');
+  return rules;
 }
