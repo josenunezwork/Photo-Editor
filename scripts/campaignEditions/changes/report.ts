@@ -1,0 +1,22 @@
+import { COPY } from './copy';
+import { json, type ChangesReport } from './contract';
+
+const escape = (value: unknown): string => String(value).replace(/[&<>"']/gu, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character]!);
+const cell = (value: unknown): string => `<td>${escape(value)}</td>`;
+const table = (headers: string[], rows: string[]): string => {
+  const body = rows.map(row => {
+    let column = 0;
+    return row.replace(/<td>/gu, () => `<td data-label="${escape(headers[column++])}">`);
+  }).join('');
+  return `<table><thead><tr>${headers.map(value => `<th scope="col">${escape(value)}</th>`).join('')}</tr></thead><tbody>${body}</tbody></table>`;
+};
+
+export function publicReports(report: ChangesReport): Map<string, Buffer> {
+  const affected = report.rows.filter(row => row.kind !== 'unchanged');
+  const files = table(['File', 'Action', 'Previous SHA-256', 'Current SHA-256'], report.artifacts.filter(file => file.status !== 'unchanged').map(file =>
+    `<tr>${cell(file.path)}${cell(file.status)}${cell(file.previousSha256 ?? '—')}${cell(file.currentSha256 ?? '—')}</tr>`));
+  const rows = table(['Promotion', 'Change', 'Fields', 'Targets'], affected.map(row => `<tr>${cell(row.id)}${cell(row.kind)}${cell(row.fields.map(field => `${field.field}: ${field.previous} → ${field.current}`).join('; ') || '—')}${cell(row.targets.filter(target => target.previous !== target.current).map(target => `${target.target}: ${target.previous} → ${target.current}`).join('; ') || '—')}</tr>`));
+  const brand = report.brandChanges.map(field => `<li>${escape(field.field)}: ${escape(field.previous)} → ${escape(field.current)}</li>`).join('');
+  const html = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src 'self'"><title>${COPY.title}</title><style>body{font:16px/1.5 system-ui,sans-serif;max-width:1200px;margin:40px auto;padding:0 24px;color:#20232a;background:#fafafa}h1{font-size:32px}h2{margin-top:32px}table{width:100%;table-layout:fixed;border-collapse:collapse;background:white}th:first-child{width:16%}th:nth-child(2){width:12%}th,td{padding:12px;text-align:left;border:1px solid #cdd1d6;vertical-align:top;overflow-wrap:anywhere}th{background:#e8edf4}td:nth-child(3),td:nth-child(4){font-size:13px}a{color:#15539b}li{margin:8px 0}.notice{padding:20px;border-left:5px solid #245fc7;background:#e8edf4}code{overflow-wrap:anywhere}@media(max-width:700px){body{padding:0 12px}table,tbody,tr{display:block}thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}tr{margin:12px 0;border:1px solid #cdd1d6}td,td:nth-child(3),td:nth-child(4){display:grid;grid-template-columns:110px minmax(0,1fr);gap:12px;font-size:14px;border:0;border-bottom:1px solid #e8edf4}td::before{content:attr(data-label);font-weight:600}td:last-child{border-bottom:0}}</style><h1>${COPY.title}</h1><p class="notice">${report.noOp ? COPY.noOp : COPY.instructions}</p><p>Included artwork: ${report.included.length} · Removals: ${report.removals.length} · Promotion changes: ${affected.length}</p><h2>Included Files</h2>${report.included.length ? `<ul>${report.included.map(path => `<li><a href="${escape(path)}">${escape(path)}</a></li>`).join('')}</ul>` : `<p>${COPY.noArtifacts}</p>`}<h2>Removal List</h2><ul>${report.removals.map(path => `<li>${escape(path)}</li>`).join('') || '<li>None</li>'}</ul><h2>Promotion Changes</h2>${rows}${brand ? `<h2>Brand Changes</h2><ul>${brand}</ul>` : ''}${report.order.changed ? `<h2>Buyer Sheet Order</h2><p>Previous: ${escape(report.order.previous.join(', '))}</p><p>Current: ${escape(report.order.current.join(', '))}</p>` : ''}<h2>File Proof</h2>${files}${report.artifacts.some(file => file.status === 'metadata-only') ? `<p>${COPY.dates}</p>` : ''}<details><summary>Release lineage and unchanged files</summary><p>${COPY.proof}</p><p>Previous release: <code>${report.previous.releaseSha256}</code></p><p>Current release: <code>${report.current.releaseSha256}</code></p><ul>${report.artifacts.filter(file => file.status === 'unchanged').map(file => `<li>${escape(file.path)} — <code>${file.currentSha256}</code></li>`).join('')}</ul></details></html>\n`;
+  return new Map([['revision.json', json(report)], ['removals.json', json({ version: 1, action: 'remove-from-previous-delivery', paths: report.removals })], ['revision-report.html', Buffer.from(html)]]);
+}
