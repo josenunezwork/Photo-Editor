@@ -123,8 +123,6 @@ export async function run(source: string, approval: string, destination: string)
   requireThat(json(plan) === json(rebuilt), 'plan-changed-during-run');
   await checkOriginals(plan);
   await unchanged(plan.config.batch, b); await unchanged(plan.config.photos, p);
-  await writeExclusive(root, 'report.json', json(report(plan)));
-  await writeExclusive(root, 'proof.html', proof(plan, true));
   // mkdir and exclusive file creation refuse even an empty colliding directory. COMPLETE
   // is required because directory rename cannot offer portable no-replace semantics.
   const deliverables = await child(root, 'deliverables');
@@ -137,6 +135,8 @@ export async function run(source: string, approval: string, destination: string)
     await unlink(await checkedOutput(pending, row.output));
   }
   await rmdir(await checkedOutput(root, 'cards.pending'));
+  await writeExclusive(root, 'report.json', json(report(plan)));
+  await writeExclusive(root, 'proof.html', proof(plan, true));
   const fences = await resultFences(out);
   const final = await checkResult(out, approval, false);
   requireThat(json(final) === json(plan), 'evidence-changed-during-publication');
