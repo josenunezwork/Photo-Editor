@@ -281,3 +281,35 @@ Interface pins, which let lanes run in parallel:
 The pass rates per set and profile, the drift summary, the five mutation results, segmentation
 route counts (white, SAM 3.1 text, SAM 2.1 box, alpha input), timings, the hard cases that fail
 and why, and every deviation from this spec.
+
+> **DEVIATION (implementation, lane B, 2026-11-06): cutout stage and child protocol.**
+> (1) `bg_hint` is `"auto" | "white" | "local"`. The flood-fill distance is CIEDE2000 ≤ 3 from the
+> median of the outer 2 px ring, 4-connected. `whiteBorderFraction` is the fraction of ring pixels
+> within that distance, reported as 0 when the ring median is more than CIEDE2000 10 from RGB 255.
+> With no mask and a fraction below 0.97, the stage raises `coarse_mask required` unless
+> `bg_hint="white"` forces the flood fill; the caller falls back to SAM.
+> (2) On the white route only, gaps narrower than 2 × 1 % of the subject's longest side are closed
+> (`closedBayPixels`). Without it, a near-white facet or label on the outline (ABO gemstone, glass)
+> joined the background through a narrow gap. Enclosed near-white regions are already product.
+> (3) `band_px="auto"` is clamp(round(0.006 × bbox longest), 3, 12). The guided-filter radius is
+> clamp(round(0.004 × longest), 2, 12), with ε 1e-4. Alpha within 0.02 of 0 or 1 snaps. The local
+> background B is the nearest clear-background pixel, 3 × 3 averaged, and not a wide Gaussian.
+> On blocky clutter, the Gaussian made decontamination no better than the input. Below alpha 0.25,
+> the decontaminated colour blends toward the nearest core colour.
+> (4) Defringe runs on the over-white linear-light composite with `edit_mask` set to the soft band.
+> The band foreground is then recovered by un-compositing. Defringe never changes an alpha = 1
+> pixel, which is stricter than Constraint 1 allows. Windows above the helper's 4.19 MP limit run
+> as 1536 px tiles with 64 px context. Each tile reads the same pre-defringe composite.
+> (5) The child adds `{op: "hello", id}` → `{revision, helpers}` and emits no unsolicited ready
+> line. `maskBase64` is HxW uint8 coverage, and ≥ 128 is product. The shadow op accepts the matte as
+> `alphaF32Base64` (preferred) or `maskBase64`. `args` is a whitelist of `add_contact_shadow`
+> keywords in snake_case or camelCase. Above 4.19 MP, for example a 2200 px Walmart canvas, the
+> darkening field is solved on an s × s reduced grid, with pixel arguments divided by s. It is
+> bilinearly upsampled and applied at full resolution with the helper's own transfer functions.
+> `measurements.shadowScale` reports s. Responses carry no timings, so they stay byte-identical;
+> lane C times the calls itself.
+> (6) Bench smoke on `downloads/abo-white`: 46 of 49 images took the white route, all 46 had
+> verbatim core bytes, and the mean was 4.1 s per image (1–2.6 MP sources). The 3 that fell back
+> to SAM were boots whose floor shadow reaches the border (fraction 0.90–0.95). The known
+> white-route hard case is polished flatware: wide near-white reflections that reach the outline
+> are still cut as background, so these images need SAM.
