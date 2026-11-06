@@ -8,8 +8,9 @@ the approved-folder workflow below directly.
 
 - **One design, many prices, offers or locations.** Follow [CSV Data Merge](DATA_MERGE.md) to prepare a sample using your artwork and font. Review the proof, approve it and render one master PNG per passing row. Then use [the audited batch workflow](#spreadsheet-campaign-into-several-sizes) below to produce all delivery sizes.
 - **A folder of approved campaign or product images.** Start with [one approved image folder](#one-approved-image-folder) below. Enter the canvas sizes once for the entire folder.
+- **A completed catalog card run.** Use [verified catalog cards](#verified-catalog-cards-into-several-sizes) below to carry each promotion, SKU, approved card and upstream hold into the size plan in one invocation.
 
-Both workflows run locally. `graphics:prepare` records exact sources and sizes in a new directory. `graphics:pack` renders the files and writes a proof page. Original files stay in place. Auditing a CSV batch requires the Chromium version and platform used to create the masters.
+These workflows run locally. `graphics:prepare` records exact sources and sizes in a new directory. `graphics:pack` renders the files and writes a proof page. Original files stay in place. Auditing a CSV batch requires the Chromium version and platform used to create the masters.
 
 ## One approved image folder
 
@@ -176,10 +177,70 @@ failed run by copying selected PNGs into a folder and treating them as audited.
 Folder mode has no upstream exception knowledge; it is a separate explicit
 operator assertion over already approved originals.
 
+## Verified catalog cards into several sizes
+
+After reviewing a completed `catalog:cards` run, pass the **run root** to catalog
+intake. Verification, row selection and checksum binding happen together:
+
+```bash
+npm run graphics:prepare -- catalog '/work/catalog-run' \
+  --size square=600x600 --size wide=900x500 \
+  --out '/work/catalog-sizes' --approved-srgb-white
+npm run graphics:pack -- --manifest '/work/catalog-sizes/manifest.json' \
+  --out '/work/catalog-delivery'
+npm run graphics:pack -- --verify '/work/catalog-delivery'
+```
+
+Choose sizes that fit the full card without upscaling. The required approval
+flag remains your assertion about visual approval, sRGB and white output.
+Catalog mode calls the fixed sibling `catalogCards/workflow.verify()` in process.
+That verifier reconstructs every row and card from the run's frozen evidence,
+matches its approval, and accounts for the complete run. Intake selects every
+ready row from that returned plan; masters, samples and unused photos never
+enter the pack manifest. Repeated SKUs remain separate promotions.
+
+Every selected asset uses the exact promotion ID and verified final card SHA.
+Its manifest `attribution` records the row, SKU, source photo name/hash, master
+name/hash, final card name/hash, catalog approval and plan hash. This provenance
+also appears in the pack proof. `review.txt` binds the manifest hash to all
+reconstructed row evidence, including literal fields and upstream holds, and
+references the exact verified plan and report hashes. No manual filename matching
+or manual integrity judgment between verification and intake is needed.
+
+Without `--allow-held`, either an upstream held row or a refused size fit stops
+preparation. With that flag, all ready cards and requested sizes remain selected,
+upstream held rows stay excluded, and new size holds are listed separately.
+Intake returns **2** for either kind of partial result; use the explicit exit
+handling shown in [the mixed-folder example](#a-mixed-folder-with-some-smaller-images).
+An upstream partial approval does not imply this new opt-in. Pack can return
+**0** if every selected card fits, even when intake returned **2** for upstream
+holds: retain the intake review with the delivery to preserve that accounting.
+
+Incomplete, tampered or stale runs, extra deliverables, wrong approvals and
+unsafe paths/files always refuse. Intake snapshots the run, deliverables and all
+nested evidence before verification, checks them after verification and card
+reads, and checks them again immediately before manifest publication. The exact
+bytes inspected for sizing must hash to the independently reconstructed card
+SHA. A different valid PNG substituted before intake therefore refuses without
+a manifest; changing a card afterward causes the unchanged pack to withhold its
+affected sizes. The remaining eligible peers stay accounted for.
+
+Keep the run quiescent through intake and packing. Portable filesystem checks
+cannot lock out a hostile writer after the last check. The pack consumes pinned
+card bytes; it does not re-audit catalog evidence after intake. Approval digests
+are not signatures, and a deliberately rewritten coherent evidence bundle and
+approval are outside this boundary. Semantic product identity remains an
+operator decision.
+
+Generic `folder` mode intentionally accepts the image bytes you explicitly
+approve and has no catalog row evidence. Handing it a changed but mechanically
+valid card can produce a new source hash; that is its existing contract. Use
+`catalog RUN` to preserve the proven row → SKU → card relationship.
+
 ## Limits, names and recovery
 
 Run `npm run graphics:prepare -- --help` for the command summary. The small
-interface has two modes and four options: repeated `--size`, `--out`, required
+interface has three modes and four options: repeated `--size`, `--out`, required
 `--approved-srgb-white`, and deliberate partial preparation with `--allow-held`.
 
 | Bound | Maximum |

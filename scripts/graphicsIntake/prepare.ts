@@ -6,9 +6,10 @@ import { createOutput, readBounded, writeExclusive } from '../graphicsPack/files
 import { planFit } from '../graphicsPack/render';
 import { ASSERTION, TECHNICAL, plannedSummary, summary, withheldSummary } from './copy';
 import { fold, localPath, MAX_TOTAL_BYTES, outputPath, safeName, snapshot, unchanged } from './paths';
+import type { selectCatalog } from './catalog';
 
 export interface Options {
-  mode: 'folder' | 'batch'; root: string; out: string; sizes: string[];
+  mode: 'folder' | 'batch' | 'catalog'; root: string; out: string; sizes: string[];
   approvedSrgbWhite: boolean; allowHeld: boolean;
 }
 export interface PredictedHold { source: string; target: string; output: string; reason: string }
@@ -72,13 +73,17 @@ export async function prepare(options: Options): Promise<{
   out: string; planned: number; eligible: number; predictedWithheld: number; withheld: PredictedHold[];
   sources: number; held: number; manifestSha256: string;
   csv: { completed: number; held: number; unfinished: number } | null;
+  catalog: { completed: number; held: number; approval: string } | null;
 }> {
   if (!options.approvedSrgbWhite) throw new Error('explicit-approval-required: --approved-srgb-white');
-  if (options.mode !== 'folder' && options.mode !== 'batch') throw new Error('unknown-source-mode');
+  if (!['folder', 'batch', 'catalog'].includes(options.mode)) throw new Error('unknown-source-mode');
   const targets = targetsFrom(options.sizes);
   if (!targets.length || targets.length > LIMITS.targets) throw new Error('target-count-limit');
   const root = localPath(options.root), out = await outputPath(options.out, root);
-  const before = await snapshot(root);
+  let catalog: Awaited<ReturnType<typeof selectCatalog>> | null = null;
+  if (options.mode === 'catalog') catalog = await (await import('./catalog')).selectCatalog(root, options.allowHeld);
+  const sourceRoot = catalog?.root ?? root;
+  const before = catalog?.before ?? await snapshot(root);
   let audit: Audit | null = null;
   if (options.mode === 'batch') {
     if (before.entries.some(entry => entry.directory)) throw new Error('batch-subdirectory-refused');
@@ -88,7 +93,7 @@ export async function prepare(options: Options): Promise<{
       throw new Error(`${counts} Batch refused: ${audit.orphans.length} orphan files; held subset requires --allow-held. ${JSON.stringify(audit.orphans)}`);
     }
   }
-  const selected = audit ? audit.verifiedFiles : before.entries
+  const selected = catalog ? catalog.selected : audit ? audit.verifiedFiles : before.entries
     .filter(entry => !entry.directory && /\.(png|jpe?g)$/iu.test(entry.name)).map(entry => entry.name);
   if (!selected.length || selected.length > LIMITS.assets || selected.length * targets.length > LIMITS.rows) {
     throw new Error('source-or-planned-count-limit');
@@ -105,15 +110,15 @@ export async function prepare(options: Options): Promise<{
     if (!entry || entry.directory || (audit && extname(name).toLowerCase() !== '.png')) throw new Error('audited-file-outside-selected-root');
     totalBytes += entry.size;
     if (totalBytes > MAX_TOTAL_BYTES) throw new Error('aggregate-source-byte-limit');
-    const path = join(root, name);
+    const path = join(sourceRoot, name);
     let bytes: Buffer;
-    try { bytes = await readBounded(path, LIMITS.sourceBytes); }
+    try { bytes = catalog ? await catalog.readCard(name) : await readBounded(path, LIMITS.sourceBytes); }
     catch (error) { throw new Error(`${JSON.stringify(name)}: ${reason(error)}`); }
-    const asset: Asset = { id: name, path, sha256: sha256(bytes), approved: true, colorSpace: 'srgb' };
+    const asset: Asset = { id: name, ...catalog?.assetIdentity(name), path, sha256: sha256(bytes), approved: true, colorSpace: 'srgb' };
     let info: ReturnType<typeof inspectSource> | undefined, sourceHold: string | undefined;
     try { info = inspectSource(bytes); }
     catch (error) {
-      if (!options.allowHeld || !(error instanceof Error) || !METADATA_HOLDS.has(error.message)) {
+      if (catalog || !options.allowHeld || !(error instanceof Error) || !METADATA_HOLDS.has(error.message)) {
         throw new Error(`${JSON.stringify(name)}: ${reason(error)}`);
       }
       sourceHold = error.message;
@@ -138,6 +143,7 @@ export async function prepare(options: Options): Promise<{
       work.push(`${name} → ${target.id} → ${output}; ${hold ? `predicted withheld: ${hold}` : 'eligible'}`);
     }
   }
+  if (catalog) await catalog.assertUnchanged();
   if (totalWork > LIMITS.totalWork) throw new Error('batch-work-limit');
   const manifest = parseManifest({ schemaVersion: 1, assets, targets });
   const manifestText = JSON.stringify(manifest, null, 2) + '\n';
@@ -159,18 +165,21 @@ export async function prepare(options: Options): Promise<{
     ...(audit ? [summary(audit.completed, audit.held, audit.unfinished),
       `Checked subset opt-in: ${options.allowHeld}; upstream exceptions: ${audit.exceptions.length}; orphans: ${audit.orphans.length}.`,
       'Upstream exceptions: ' + JSON.stringify(audit.exceptions)] : []),
+    ...(catalog ? catalog.review : []),
     '', 'SOURCES', ...sourceReview, '', 'TARGETS',
     ...targets.map(target => `${target.id}: ${target.width} × ${target.height} px; opaque white; full frame; no crop or upscale`),
     '', `SKIPPED (${skipped.length})`, ...skipped,
     '', `PREDICTED WITHHELD (${withheld.length})`, ...withheld.map(withheldSummary), '', 'PLANNED WORK', ...work,
     '', 'Pass manifest.json to graphics:pack, then inspect its proof and final output images.',
   ].join('\n') + '\n';
-  await unchanged(root, before);
+  if (catalog) await catalog.assertUnchanged(); else await unchanged(root, before);
   await outputPath(out, root);
   const folder = await createOutput(out, Buffer.byteLength(manifestText) + Buffer.byteLength(review));
   await writeExclusive(folder, 'review.txt', review);
+  if (catalog) await catalog.assertUnchanged();
   await writeExclusive(folder, 'manifest.json', manifestText);
   return { out, planned: work.length, eligible, predictedWithheld: withheld.length, withheld,
-    sources: assets.length, held: audit?.held ?? 0, manifestSha256,
-    csv: audit ? { completed: audit.completed, held: audit.held, unfinished: audit.unfinished } : null };
+    sources: assets.length, held: catalog?.held ?? audit?.held ?? 0, manifestSha256,
+    csv: audit ? { completed: audit.completed, held: audit.held, unfinished: audit.unfinished } : null,
+    catalog: catalog ? { completed: catalog.completed, held: catalog.held, approval: catalog.approval } : null };
 }
