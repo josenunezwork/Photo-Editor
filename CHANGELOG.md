@@ -15,7 +15,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 ## [Unreleased]
 
 ### Added
-- Local catalog cards compose exact SKU product photos into audited CSV masters, with reviewed samples, explicit partial holds and reconstruction verification. Checked cards feed the existing bulk graphics workflow. See [Catalog Cards](docs/CATALOG_CARDS.md).
+- Local catalog cards compose exact SKU product photos into audited CSV masters, with a complete offline contact sheet, explicit partial holds and reconstruction verification. Checked cards feed the existing bulk graphics workflow. See [Catalog Cards](docs/CATALOG_CARDS.md).
 - Local production tools can turn a CSV of offers, prices and locations into campaign graphics using a reviewed design and font. Operators can export verified graphics or a folder of approved originals at several named sizes, with a proof page and reasons for withheld outputs. See the [operator guide](docs/BULK_GRAPHICS.md).
 - Project Hub’s **Make Marketplace-Ready Images** checks already-cut-out transparent sRGB PNGs against selected marketplace profiles, shows failures first, and exports passing PNGs and a report. Stopped batches report how many outputs remain unfinished.
 - With a capable paired local image worker, automated image deliveries now check detected product colour, lettering and person identity before offering a result. If the worker’s capability status is inconclusive, the editor asks the user to retry pairing.
@@ -69,6 +69,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - The optional agentic build can use a paired local SAM 2.1 worker to preview point- or rectangle-prompted object masks and apply an ordinary selection with Undo. Inference runs on the Mac GPU; the existing offline selection model remains available.
 
 ### Fixed
+- Catalog card evidence excludes unrelated photo-folder bytes, and nearly blank compositions are held using measured delivery-well pixels.
 - Source-only implementation: General Image steering no longer reports a direction as started when the task has expired or used all of its model calls; the refusal names that reason, the draft stays in the composer, and Continue Assignment clears the stale refusal. Late directions are refused before any queue or image-variant revocation side effect. Unit and browser coverage is written but not yet run.
 - Source-only implementation: OpenAI model-catalog and input-token-count preflights can retry transient failures up to three total attempts within one bounded operation deadline. Valid Retry-After delays are honored in full or the retry is refused. Paid generation remains single-dispatch; provider reliability remains unmeasured.
 - Source-only implementation: localized critic response schemas encode the validator’s existing finding combinations, keeping nonissues free of severity/intervention and sheet citations limited to uncertain evidence requests. Invalid responses remain invalid; live provider compatibility and quality effects remain unverified.

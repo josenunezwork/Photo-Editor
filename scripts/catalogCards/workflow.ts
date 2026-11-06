@@ -6,7 +6,8 @@ import { createOutput, checkedOutput, writeExclusive, type OutputFolder } from '
 import { localPath, outputPath, snapshot, unchanged } from '../graphicsIntake/paths';
 import { CAPS, json, parseConfig, parseOriginals, requireThat, type Config, type Plan, type Row } from './contract';
 import { flat, inventory, read, assertBytes, exactFiles, originalIdentity } from './io';
-import { build } from './engine';
+import { build, selectedPhotos } from './engine';
+import { thumbnail, thumbnailName } from './compose';
 import { preflight } from './upstream';
 import { proof, report, seal } from './proof';
 
@@ -24,10 +25,12 @@ async function compareInventory(root: string, expected: Plan['batch']): Promise<
   requireThat(json(await inventory(root)) === json(expected), 'original-source-substitution: ' + root);
 }
 async function checkOriginals(plan: Plan): Promise<void> {
-  for (const key of ['batch', 'photos'] as const) {
-    requireThat(json(await originalIdentity(plan.config[key])) === json(plan.originals[key]), 'original-filesystem-identity-changed: ' + key);
-    await compareInventory(plan.config[key], plan[key]);
-  }
+  requireThat(json(await originalIdentity(plan.config.batch)) === json(plan.originals.batch), 'original-filesystem-identity-changed: batch');
+  await compareInventory(plan.config.batch, plan.batch);
+  const state = await flat(plan.config.photos);
+  const names = selectedPhotos(state.entries.map(e => e.name), plan.rows.map(r => r.sku));
+  requireThat(json(await originalIdentity(plan.config.photos, names)) === json(plan.originals.photos), 'original-filesystem-identity-changed: photos');
+  requireThat(json(await inventory(plan.config.photos, undefined, names)) === json(plan.photos), 'original-source-substitution: photos');
 }
 function checkCard(bytes: Buffer, row: Row, plan: Plan): void {
   requireThat(sha256(bytes) === row.outputSha256, 'approved-card-bytes-mismatch');
@@ -49,14 +52,17 @@ async function unchangedResult(fences: Awaited<ReturnType<typeof resultFences>>)
 export async function prepare(config: Config, destination: string): Promise<Plan> {
   const out = localPath(destination);
   const b = await flat(config.batch), p = await flat(config.photos);
-  const originals = { batch: await originalIdentity(config.batch), photos: await originalIdentity(config.photos) };
+  const { rows } = await preflight(config.batch);
+  const names = selectedPhotos(p.entries.map(e => e.name), rows.map(r => config.skuField === null ? r.id : r.fields[config.skuField] ?? ''));
+  const originals = { batch: await originalIdentity(config.batch), photos: await originalIdentity(config.photos, names) };
   requireThat([...b.entries, ...p.entries].reduce((n, f) => n + f.size, 0) <= CAPS.evidenceBytes, 'combined-evidence-byte-cap');
   await preflight(config.batch);
   const root = await newRoot(out, [config.batch, config.photos]);
   const batch = await child(root, 'batch'), photos = await child(root, 'photos'), previews = await child(root, 'previews');
-  await copied(config.batch, batch); await copied(config.photos, photos);
+  await copied(config.batch, batch); await inventory(config.photos, photos, names);
   const plan = await build(config, batch.path, photos.path, originals, async (row, png) => {
     if (row.preview) await writeExclusive(previews, row.preview, png);
+    await writeExclusive(previews, thumbnailName(row.output!), thumbnail(png));
   });
   await checkOriginals(plan);
   await unchanged(config.batch, b); await unchanged(config.photos, p);
@@ -80,12 +86,13 @@ export async function checkedPlan(root: string, approval?: string,
   if (approval !== undefined) requireThat(ready.digest === approval, 'approval-digest-mismatch');
   const plan = await build(config, join(root, 'batch'), join(root, 'photos'), originals, async (row, png) => {
     if (row.preview) await assertBytes(join(root, 'previews', row.preview), png);
+    await assertBytes(join(root, 'previews', thumbnailName(row.output!)), thumbnail(png));
     if (sink) await sink(row, png);
   });
   requireThat(raw.equals(Buffer.from(json(plan))), 'plan-does-not-match-reconstructed-evidence');
   await assertBytes(join(root, 'READY.json'), json(seal(plan)));
   await assertBytes(join(root, 'proof.html'), proof(plan, false));
-  await exactFiles(join(root, 'previews'), plan.rows.flatMap(r => r.preview ? [r.preview] : []));
+  await exactFiles(join(root, 'previews'), plan.rows.flatMap(r => r.output ? [thumbnailName(r.output), ...(r.preview ? [r.preview] : [])] : []));
   await unchanged(root, before);
   return plan;
 }

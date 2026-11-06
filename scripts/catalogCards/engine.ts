@@ -18,15 +18,21 @@ export async function engineDigest(): Promise<string> {
   for (const file of files) hashes.push(sha256(await read(fileURLToPath(new URL(file, import.meta.url)), 1024 ** 2)));
   return sha256(json(hashes));
 }
+export function selectedPhotos(names: string[], skus: string[]): string[] {
+  const valid = new Set(skus.filter(safeSku));
+  return names.filter(name => /\.(png|jpe?g)$/iu.test(name) && valid.has(name.slice(0, -extname(name).length))).sort();
+}
 export async function build(config: Config, batchRoot: string, photoRoot: string, originals: Originals,
   sink: (row: Row, png: Buffer) => Promise<void> = async () => {}): Promise<Plan> {
   const batchState = await flat(batchRoot), photoState = await flat(photoRoot);
+  const { template, rows } = await preflight(batchRoot), { box } = config;
+  const names = selectedPhotos(photoState.entries.map(e => e.name), rows.map(r => config.skuField === null ? r.id : r.fields[config.skuField] ?? ''));
+  requireThat(json(names) === json(photoState.entries.map(e => e.name)), 'unexpected-photo-evidence');
   const batch = await inventory(batchRoot), photos = await inventory(photoRoot);
   for (const [files, identities] of [[batch, originals.batch.files], [photos, originals.photos.files]] as const) {
     requireThat(json(files.map(f => f.name)) === json(identities.map(f => f.name)), 'original-identity-file-set-mismatch');
   }
   requireThat([...batch, ...photos].reduce((n, f) => n + f.bytes, 0) <= CAPS.evidenceBytes, 'combined-evidence-byte-cap');
-  const { template, rows } = await preflight(batchRoot), { box } = config;
   requireThat(box.x + box.width <= template.width && box.y + box.height <= template.height, 'box-outside-template');
   const intersects = (r: typeof box): boolean => box.x < r.x + r.width && r.x < box.x + box.width && box.y < r.y + r.height && r.y < box.y + box.height;
   requireThat(![...template.slots, ...template.prohibited].some(intersects), 'box-overlaps-text-or-protected-region');
@@ -34,7 +40,7 @@ export async function build(config: Config, batchRoot: string, photoRoot: string
   const { files } = await dependencies();
   whiteWell(files.decodePng(await read(join(batchRoot, 'background.png'))), box);
   const disk = [...batch, ...photos].reduce((n, f) => n + f.bytes, 0)
-    + (rows.length + CAPS.samples + 1) * (5 * template.width * template.height + 1024 ** 2) + 16 * CAPS.jsonBytes;
+    + (rows.length + CAPS.samples + 1) * (5 * template.width * template.height + 1024 ** 2) + rows.length * (320 * 320 * 5 + 1024) + 16 * CAPS.jsonBytes;
   requireThat(disk <= CAPS.diskBytes, 'catalog-disk-cap');
   requireThat(rows.length * (5 * template.width * template.height + 1024) <= CAPS.deliveryBytes, 'catalog-delivery-byte-cap');
 
@@ -51,7 +57,6 @@ export async function build(config: Config, batchRoot: string, photoRoot: string
     else if (!safeSku(sku)) row.reasons.push('invalid-sku');
     else if (!matches.length) row.reasons.push('missing-photo');
     else if (matches.length > 1) row.reasons.push('ambiguous-photo-stem');
-    else if (!/\.(png|jpe?g)$/iu.test(matches[0]!.name)) row.reasons.push('unsupported-photo-extension');
     else {
       let info;
       const bytes = await read(join(photoRoot, matches[0]!.name));
@@ -80,11 +85,11 @@ export async function build(config: Config, batchRoot: string, photoRoot: string
       const master = files.decodePng(await read(join(batchRoot, row.master)));
       whiteWell(master, box);
       if (!row.reasons.length && row.fit) {
-        let pixels;
+        let pixels, visibility = { discernible: 0, nonWhite: 0, maxDeficit: 0, total: 0 };
         const bytes = await read(join(photoRoot, row.photos[0]!.name));
-        try { pixels = await fittedPhoto(bytes, row.fit); }
+        try { pixels = await fittedPhoto(bytes, row.fit, value => { visibility = value; }); }
         catch (error) { row.reasons.push('invalid-photo-decode: ' + reason(error)); }
-        if (pixels === null) row.reasons.push('empty-white-composited-photo');
+        if (pixels === null) row.reasons.push(`no-discernible-content: ${visibility.discernible}/${visibility.total} pixels at deficit >= 8; ${visibility.nonWhite} nonwhite; max deficit ${visibility.maxDeficit}`);
         if (pixels) {
           const result = compose(master, pixels, box, row.fit);
           row.status = 'ready'; row.output = `card-${String(row.row).padStart(4, '0')}-${row.id}.png`;

@@ -27,12 +27,13 @@ These are operator decisions. Filename matching, successful decoding and technic
 checks never recognize the product or approve its commercial identity. No color
 conversion or metadata stripping is used to admit an incompatible photo.
 
-Read `catalog-plan/proof.html`. It includes actual full-resolution compositions
-for the first three ready rows (or every ready row if fewer), and **all** literal
-row fields, IDs, SKUs, exact photo/master filenames and hashes, reasons for holds,
-fitted placement and expected output hashes. Inspect the sample images at native
-size. Approve the printed digest only after reviewing the samples and all row
-bindings:
+Read `catalog-plan/proof.html`. Exceptions and reasons appear first, followed by
+an offline contact sheet of every ready composition, including repeated SKUs with
+different row fields. Each thumbnail is derived from its actual composed card;
+the first three ready cards also have native-size samples. Inspect the contact
+sheet and native samples before approving the printed digest. Image dimensions are
+reserved in the page to keep the grid stable while previews load. Technical provenance
+is available in collapsed details.
 
 ```sh
 npm run catalog:cards -- run --plan '/work/catalog-plan' \
@@ -42,12 +43,12 @@ npm run catalog:cards -- verify --out '/work/catalog-run'
 
 The approval binds the exact config, partial allowance, all frozen batch/photo
 files, literal row identities, fitted geometry, expected composed bytes, sample
-bytes and exact proof HTML. Source and dependency hashes bind the composer version.
+bytes, every regenerated thumbnail and exact proof HTML. Source and dependency hashes bind the composer version.
 `run` reconstructs the approved plan, copies its evidence into the new run, and
-rechecks the current original batch and entire photo folder against the frozen
+rechecks the current original batch and referenced supported photo candidates against the frozen
 file inventory and original directory/file device-and-inode identities before
 and after production. Byte-identical reference replacement also refuses; in-place
-byte restoration preserves identity. Any replacement, addition or removal
+byte restoration preserves identity. A selected replacement, or a newly added or removed matching supported image,
 refuses the run; it never silently delivers from changed references.
 
 Only a successful verification establishes a delivery. `catalog-run/deliverables/`
@@ -75,12 +76,13 @@ Windows device names are excluded. Empty and invalid SKUs remain explicit holds.
 
 Supported extensions are PNG, JPG and JPEG, with the pack's strict container,
 metadata, JPEG-table and decoding admission. Same-stem JPG and PNG files are
-ambiguous and hold all matching rows. Missing, unsupported, corrupt, empty-white
-and upscale-requiring photos hold only affected rows. Fully transparent photos
-and photos whose fitted white composite has no non-white pixels are held. A
-matching unsupported extension is reported separately from a missing stem.
-Unused originals remain in the approved frozen inventory; they never become
-implicit matches. Upstream held reasons remain distinct from photo/SKU reasons.
+ambiguous and hold all matching rows. Missing, corrupt, nearly blank and upscale-requiring photos hold only affected rows.
+At delivery well scale, fewer than nine pixels with an RGB channel at least 8
+levels below white triggers a hold. The reason records that count, total pixels,
+nonwhite pixels and maximum deficit. This detects clear absence, not semantic
+product quality; a tiny real icon can also be held. Unsupported extensions count
+as missing. Only supported candidates for valid referenced SKUs are copied; unused
+images and unrelated files are excluded from evidence. Upstream held reasons remain distinct from photo/SKU reasons.
 
 Default preparation refuses any held row. To deliberately deliver the good
 subset, prepare with `--allow-held`. The allowance is part of the approval;
@@ -153,13 +155,19 @@ master metadata is not propagated into new card files.
 | Photo dimensions | Existing pack bounds: 8192 px per side, 16 million pixels |
 | Fit work and scratch memory | Existing pack bounds: 100 million units per fit, 2 billion total; 512 MiB scratch |
 | Plan, proof or report | 4 MiB each |
-| Prepared preview count | First 3 ready rows |
+| Prepared previews | One at most 320 px thumbnail per ready row, plus first 3 native samples |
 | Aggregate deliverables (separate from evidence) | 1 GiB, consistently admitted and checked |
 | Conservative output disk bound | 2 GiB; output creation reserves that free space plus 64 MiB |
 
 Files are processed sequentially; image memory does not grow with row count.
 Checked staging files are removed one at a time after exclusive copying; the
-conservative disk estimate includes the peak additional card copy.
+conservative disk estimate includes the peak additional card copy and bounded thumbnails.
+Thumbnail generation averages display-encoded composed pixels for preview only;
+native output pixels do not change. It scans at most the existing 200 million
+aggregate card pixels, emits at most 320 × 320 pixels per row, and adds
+`rows × (320 × 320 × 5 + 1024)` bytes to the conservative disk bound (about
+98 MiB at 200 rows). Per-row decode scratch includes up to four million RGBA
+pixels (16 MB), plus PNG decoder, encoder and thumbnail buffers.
 Work/disk admission happens before photo rendering and upstream audit. Evidence
 copying is separately bounded before capture. Flat directories reject subfolders,
 symlinks, hardlinks, special files and case/compatibility-Unicode collisions.
