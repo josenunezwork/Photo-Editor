@@ -26,6 +26,11 @@ or share them. Use Node 24 and npm from this checkout.
 
 Append `--allow-held` to permit a partial delivery with named held rows. Without
 it, any hold refuses completion. Zero delivered images always refuses completion.
+Known scan-time holds refuse strict intake before any image decoding, rendering
+or output directory creation. The error lists every known held name and reason,
+with zero delivered and separate counts for candidates not rendered and skipped
+entries. Holds discovered during pixel processing still leave incomplete output
+for diagnosis.
 Unknown, duplicate and missing arguments fail. All four corner anchors are
 supported. Insets and padding are nonnegative integers; opacity is a percentage
 from 1 through 100, including fractional values. Output parents must already exist.
@@ -140,10 +145,20 @@ verify the original folder before distributing its deliverables.
 
 At most 256 flat entries; each admitted input is at most 32 MiB, 8192 pixels per
 side and 16 million pixels. Logo pixels are additionally capped at one million.
-Aggregate selected source bytes are capped at 512 MiB, admitted source/logo pixels
+Aggregate selected source bytes are capped at 512 MiB, eligible source/logo pixels
 at 400 million, estimated work at 1.6 billion pixel visits and reserved/written
 output at 4 GiB. Work reserves source scans, native output/roundtrip and bounded
-proof images. Photos are processed sequentially; no folder-wide decoded pixel
+proof images. Scan-held rows, including JPEGs in trim mode, retain their reasons
+and identities and count against directory and selected-source byte limits, but
+reserve no decoded pixels, render work or per-image output storage. Per-source
+byte and dimension safety checks still apply. Explicit partial delivery processes
+eligible PNGs and includes the held rows in its proof and receipt.
+
+Older mixed trim deliveries that reserved render budgets for held JPEGs fail
+current verification's exact plan comparison; regenerate them in a fresh output
+directory with this version. Image transforms and proof layout are unchanged.
+
+Photos are processed sequentially; no folder-wide decoded pixel
 cache exists. A 15-minute deadline is checked between bounded operations, not a
 preemptive timer inside a synchronous codec. A 1.5 GiB process-RSS guard is
 checked at those same boundaries; it is not an operating-system hard memory
