@@ -112,6 +112,16 @@ photo and maps the marked regions to original pixels. The collector also returne
 the six approved originals byte-for-byte. The trial used offline Chromium on
 desktop and at a phone viewport with touch emulation.
 
+**Local camera intake (2026-11-06).** The [camera workflow](docs/CAMERA_INTAKE.md)
+normalizes supported JPEGs and offers selective native-resolution appearance
+review. Of 132 catalog and studio sources, 54 passed, including two previously
+held originals. Seven of nine additional photographs also passed. Across these
+61 candidates an independent Pillow and LittleCMS reference matched 60 exactly
+and one within a single RGB level. Simulated QA decisions exercised the full
+corpus. Separate local operator review published the nine newly eligible photos.
+On the 11-candidate review the initial page requested zero full-size PNGs, down
+from 22 files totaling 53.95 MB. Opening a photo fetched its two native views.
+
 **Bulk product catalogs (2026-11-06).** The [catalog workflow](docs/CATALOG_CARDS.md)
 places an approved SKU photo into each promotion’s audited master. Operators see a
 contact sheet of all eligible cards and the reasons for any holds before approval.

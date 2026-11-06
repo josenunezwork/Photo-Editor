@@ -15,6 +15,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 ## [Unreleased]
 
 ### Added
+- [Local Camera Intake](docs/CAMERA_INTAKE.md) prepares supported JPEGs at native resolution. A photographer can inspect eligible progressive or color-profiled files one at a time and publish selected appearances as sRGB PNGs.
 - [Client Retouch Requests](docs/CLIENT_RETOUCH.md) lets clients mark a photo and describe each requested change in the offline proof. The studio receives numbered previews, instructions and matching coordinates on each original.
 - Retail shelf tickets turn an approved price list into printable US Letter sheets with Code 128 barcodes for internal SKUs. [Replacement Shelf Tickets](docs/RETAIL_REPRINTS.md) compares two approved editions, prints the cards that changed and lists old cards to pull. Ambiguous SKUs go to manual review.
 - Local catalog cards compose exact SKU product photos into audited CSV masters, with a complete offline contact sheet, explicit partial holds and reconstruction verification. Checked cards feed the existing bulk graphics workflow. See [Catalog Cards](docs/CATALOG_CARDS.md).
