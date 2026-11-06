@@ -2,19 +2,21 @@ import { PNG } from 'pngjs';
 import type { ChannelId, EditionContext, Promotion, RenderedChannel } from '../types';
 import { designFor } from './design';
 import { openText } from './text';
-import { encode, paintPhoto, planPhoto } from './photo';
+import { encode, openPhotos, type PhotoCacheLimits, type PhotoCacheStats } from './photo';
 import { CAPS, invariant, literal, overlaps, type Box } from './policy';
 export { LayoutHold } from './policy';
 
 /** Offline campaign artboards. Callers supply verified bytes; no paths or publication authority enter here. */
-export async function openLayouts(context: EditionContext): Promise<{
+export async function openLayouts(context: EditionContext, options: { photoCache?: PhotoCacheLimits } = {}): Promise<{
   render(channel: ChannelId, promotion: Promotion, photo: Buffer): Promise<RenderedChannel>;
+  photoCacheStats(): PhotoCacheStats;
   close(): Promise<void>;
 }> {
   const brand = { ...context.brand };
   literal(brand.name, 'brand'); literal(brand.priceLabel, 'priceLabel');
   invariant(/^#[a-fA-F0-9]{6}$/u.test(brand.accent), 'brand accent must be opaque hex');
   invariant(Buffer.isBuffer(context.font) && context.font.length > 0 && context.font.length <= CAPS.fontBytes, 'font byte cap');
+  const photos = openPhotos(options.photoCache);
   const text = await openText(Buffer.from(context.font));
   let busy = false, closed = false, attempts = 0, work = 0, outputBytes = 0;
   return {
@@ -26,10 +28,8 @@ export async function openLayouts(context: EditionContext): Promise<{
         const row = { ...promotion };
         literal(row.product, 'product'); literal(row.price, 'price'); literal(row.sku, 'sku');
         const design = designFor(channel, brand.accent), { width, height } = design;
-        const plan = planPhoto(photo, row.photoSha256, design.photo);
+        const plan = photos.prepare(photo, row.photoSha256, design.photo);
         invariant(work + plan.work <= CAPS.work, 'session photo work cap'); work += plan.work;
-        // Snapshot before the first await so mutations of caller buffers cannot alter this render.
-        const source = Buffer.from(photo);
         text.begin();
         const values = { brand: brand.name, product: row.product, price: row.price, priceLabel: brand.priceLabel, sku: row.sku };
         const fields = [];
@@ -42,7 +42,7 @@ export async function openLayouts(context: EditionContext): Promise<{
             output[p] = rgb[0]!; output[p + 1] = rgb[1]!; output[p + 2] = rgb[2]!;
           }
         }
-        const photoBox = await paintPhoto(output, width, source, design.photo, plan);
+        const photoBox = await plan.paint(output, width);
         const textBoxes: Record<string, Box> = {};
         for (const { field, layers } of fields) textBoxes[field] = text.paint(output, width, height, layers);
         const boxes = [photoBox, ...Object.values(textBoxes)];
@@ -55,10 +55,11 @@ export async function openLayouts(context: EditionContext): Promise<{
         return { bytes, width, height, photoBox, textBoxes };
       } finally { busy = false; }
     },
+    photoCacheStats: () => photos.stats(),
     async close() {
       invariant(!busy, 'cannot close during render');
       if (closed) return;
-      closed = true; await text.close();
+      closed = true; photos.close(); await text.close();
     },
   };
 }
