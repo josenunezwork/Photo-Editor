@@ -1,0 +1,90 @@
+import { mkdtemp, mkdir, readFile, readdir, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { encodeRgba8Png } from '@/lib/export/pngWriter';
+import { main } from './cli';
+import { sha256, type Asset, type Manifest } from './contract';
+import { runPack } from './pipeline';
+import { verifyPack } from './verify';
+
+let root: string;
+beforeEach(async () => { root = await realpath(await mkdtemp(join(tmpdir(), 'graphics-pack-'))); });
+afterEach(async () => { await rm(root, { recursive: true, force: true }); });
+
+async function setup(): Promise<{ manifest: Manifest; path: string; sources: Buffer[] }> {
+  const assets: Asset[] = [], sources: Buffer[] = [];
+  for (let i = 0; i < 3; i++) {
+    await mkdir(join(root, `source-${i}`));
+    const width = i === 2 ? 2 : 12, height = i === 2 ? 2 : 8;
+    const data = new Uint8Array(width * height * 4);
+    for (let p = 0; p < data.length; p += 4) data.set([20 + i * 50, 80, 180, 255], p);
+    const bytes = Buffer.from(encodeRgba8Png({ width, height, data })); sources.push(bytes);
+    const path = `source-${i}/same.png`; await writeFile(join(root, path), bytes);
+    assets.push({ id: ['../CON:<script>\\evil?', '..\\CON|script/evil*', 'too-small'][i]!, path, sha256: sha256(bytes), approved: true, colorSpace: 'srgb' });
+  }
+  const manifest: Manifest = { schemaVersion: 1, assets, targets: [
+    { id: 'site / square?', width: 6, height: 6, background: 'white' },
+    { id: 'Native:landscape', width: 12, height: 8, background: 'white' },
+  ] };
+  const path = join(root, 'pack.json'); await writeFile(path, JSON.stringify(manifest));
+  return { manifest, path, sources };
+}
+
+describe('disk publication and independent receipts', () => {
+  it('produces a truthful partial pack, safe colliding names and navigable proof', async () => {
+    const { path, manifest, sources } = await setup();
+    const output = join(root, 'delivery'); const report = await runPack(path, output);
+    expect(report).toMatchObject({ planned: 6, completed: 4, withheld: 2, status: 'partial' });
+    expect(report.rows.slice(4).map(row => row.reason)).toEqual(['upscale-required', 'upscale-required']);
+    const names = report.rows.flatMap(row => row.output ? [row.output] : []);
+    expect(new Set(names).size).toBe(4);
+    expect(names.every(name => /^[a-z0-9.-]+\.png$/u.test(name))).toBe(true);
+    expect(await verifyPack(output)).toMatchObject({ status: 'partial', checkedOutputs: 4 });
+    expect(await main(['--verify', output], () => undefined)).toBe(2);
+    const proof = await readFile(join(output, 'proof.html'), 'utf8');
+    expect(proof).toContain('4 / 6'); expect(proof).toContain('WITHHELD'); expect(proof).not.toContain('<script>');
+    for (let i = 0; i < manifest.assets.length; i++) expect(await readFile(join(root, manifest.assets[i]!.path))).toEqual(sources[i]);
+    expect((await readdir(output)).some(name => name.endsWith('.pending'))).toBe(false);
+  });
+  it('returns zero only for complete, verified output and protects repeated runs', async () => {
+    const { path, manifest } = await setup(); manifest.assets.pop(); await writeFile(path, JSON.stringify(manifest));
+    const output = join(root, 'delivery');
+    expect(await main(['--manifest', path, '--out', output], () => undefined)).toBe(0);
+    const before = await readFile(join(output, 'verification.json'));
+    expect(await main(['--manifest', path, '--out', output], () => undefined)).toBe(1);
+    expect(await readFile(join(output, 'verification.json'))).toEqual(before);
+    const saved = JSON.parse(await readFile(join(output, 'manifest.json'), 'utf8')) as Manifest;
+    expect(saved.assets[0]!.path).toBe(join(root, manifest.assets[0]!.path));
+    expect(await main(['--manifest', join(output, 'manifest.json'), '--out', join(root, 'retry')], () => undefined)).toBe(0);
+    expect(await main(['--verify', output], () => undefined)).toBe(0);
+  });
+  it('withholds hash mismatches and rejects existing files and symlink parents', async () => {
+    const { path, manifest } = await setup();
+    await writeFile(join(root, manifest.assets[0]!.path), 'changed');
+    const report = await runPack(path, join(root, 'partial'));
+    expect(report.rows[0]?.reason).toBe('source-sha256-mismatch');
+    await symlink(root, join(root, 'alias'));
+    expect(await main(['--manifest', path, '--out', join(root, 'alias', 'output')], () => undefined)).toBe(1);
+    expect(await main(['--manifest', path, '--out', path], () => undefined)).toBe(1);
+    await symlink(join(root, manifest.assets[1]!.path), join(root, 'alias.png'));
+    manifest.assets = [{ ...manifest.assets[1]!, path: 'alias.png' }]; await writeFile(path, JSON.stringify(manifest));
+    const linkReport = await runPack(path, join(root, 'source-link'));
+    expect(linkReport.completed).toBe(0); expect(linkReport.rows[0]?.reason).toContain('symlink-refused');
+  });
+  it('refuses interrupted output, extra files, tampering and output symlinks', async () => {
+    const { path } = await setup(); const output = join(root, 'delivery');
+    const report = await runPack(path, output);
+    await writeFile(join(output, 'extra.png'), 'stray');
+    await expect(verifyPack(output)).rejects.toThrow(/file-set/u);
+    await rm(join(output, 'extra.png'));
+    const name = report.rows[0]!.output!; const saved = await readFile(join(output, name));
+    await writeFile(join(output, name), saved.subarray(0, -1));
+    await expect(verifyPack(output)).rejects.toThrow(/digest/u);
+    await rm(join(output, name)); await symlink(join(root, 'source-0/same.png'), join(output, name));
+    await expect(verifyPack(output)).rejects.toThrow(/symlink/u);
+    await rm(join(output, name)); await writeFile(join(output, name), saved);
+    await rm(join(output, 'COMPLETE.json'));
+    expect(await main(['--verify', output], () => undefined)).toBe(1);
+  });
+});
