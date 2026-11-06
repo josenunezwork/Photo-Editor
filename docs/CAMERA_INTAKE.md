@@ -162,17 +162,147 @@ camera JPEGs now work.
 | `real-014`, `real-015` | Embedded ICC |
 | `real-016`, `real-017` | Unsupported APP metadata and embedded ICC |
 | `real-018`–`real-026` | Delivered; already eligible plain baseline sources |
-+
-+The synthetic holds cover duplicate/conflicting EXIF, malformed TIFF offsets and
-+headers, five ICC assembly/conflict variants, Adobe colour conflict, CMYK and
-+truncated entropy. A complete embedded profile named sRGB stays held.
-+
-+The same-decoder independent Pillow-transpose oracle checked all 70,646,954
-+delivered pixels across 17 files with zero differences and all eight orientations.
-+Pillow's own JPEG decoder and macOS ImageIO separately checked dimensions and
-+appearance; decoder-to-decoder JPEG rounding is not claimed byte-identical.
-+Actual normalized originals passed ordinary downstream proof preparation,
-+verification and approved-original collection; all 17 collected PNGs retained
-+byte identity. Original rights records and private reference/hold previews are
-+retained with the external research evidence.
-*** End Patch
+
+The synthetic holds cover duplicate/conflicting EXIF, malformed TIFF offsets and
+headers, five ICC assembly/conflict variants, Adobe colour conflict, CMYK and
+truncated entropy. A complete embedded profile named sRGB stays held.
+
+The same-decoder independent Pillow-transpose oracle checked all 70,646,954
+delivered pixels across 17 files with zero differences and all eight orientations.
+Pillow's own JPEG decoder and macOS ImageIO separately checked dimensions and
+appearance; decoder-to-decoder JPEG rounding is not claimed byte-identical.
+Actual normalized originals passed ordinary downstream proof preparation,
+verification and approved-original collection; all 17 collected PNGs retained
+byte identity. Original rights records and private reference/hold previews are
+retained with the external research evidence.
+
+Unsafe input names (including commas and `#`) or case/Unicode-equivalent names
+abort the entire folder, including in partial mode. The error is categorical;
+source metadata and filesystem paths are not printed. Verification requires the
+original physical input and output locations; moving a sealed folder invalidates
+that local verification binding.
+
+## Opt-in Appearance Review
+
+`normalize` and `verify` above retain their exact behavior. A separate route
+prepares a native-size opaque capture of the original JPEG's **displayed SDR sRGB
+appearance in the pinned local Chromium renderer**. It does not claim source-byte
+exact managed conversion or a guaranteed hardware display match. It never crops,
+resizes, enhances, or re-encodes to JPEG. Canvas is used only as an opaque native
+sRGB capture surface, not as a layer compositor or alpha-preserving image pipeline.
+
+```sh
+npm run --silent studio:camera -- appearance-prepare --input /approved/camera --out /new/prepared --assume-srgb --allow-held
+npm run --silent studio:camera -- appearance-publish --prepared /new/prepared --approval /operator/appearance-decisions.json --out /new/published
+npm run --silent studio:camera -- appearance-verify --out /new/published
+```
+
+The sequence is explicit:
+
+1. Preparation preflights the complete container, profile and entropy before
+   Chromium receives bytes. Without `--allow-held`, any preflight hold refuses
+   the folder. Partial preparation reports every hold and requires a candidate.
+2. Open `review.html` locally. Inspect original-decoded display versus candidate
+   and their native dimensions. Both files represent the same captured raster;
+   this is a capture/encoding comparison, not an independent color oracle.
+   Fit-to-window presentation is labeled; the native links open the full PNGs.
+3. Check only appearances you approve and use **Save Appearance Decisions**.
+   Every checkbox begins unchecked. The saved JSON binds every candidate to its
+   source/profile hashes, dimensions, renderer, transformation, pixel hash and
+   PNG hash, plus the whole prepared report. Keep the decisions file outside
+   the prepared directory. An unedited all-hold template cannot publish.
+4. Publish consumes those exact decisions, freshly verifies the preparation
+   against unchanged sources, and copies only approved PNGs byte-identically
+   into an exclusively created empty folder. Verification may repeat the
+   capture; publication copies the approved bytes, never substitutes new pixels.
+5. Run `appearance-verify`, then use `published/deliverables` with the ordinary
+   `studio:proof` and `studio:assets mark` commands above.
+
+Preparation is **not publication**. Its `deliverables` directory contains only
+review candidates; the prepared marker does not authorize their release.
+Publication has a separate `published` marker and approval-bound inventory.
+Failure leaves no valid completion marker; failures after folder creation receive
+`failure.json`. A zero-candidate or zero-approval job cannot complete.
+
+Shareable files use opaque photo IDs. `operator.json` alone retains source names,
+absolute paths and local file identities; keep it private with the original
+license/attribution records. No source JPEG, EXIF value, ICC description, personal
+metadata or source path is copied into the gallery, report or PNG. Profile and
+source hashes remain useful joins to private rights records. Moving source,
+prepared, approval or published files invalidates local verification bindings.
+
+### Demonstrated appearance subset
+
+- Complete 8-bit three-component YCbCr SOF0 or ordered SOF2 JPEG, component IDs
+  1/2/3, chroma sampling 1×1 and luma 1×1, 1×2, 2×1 or 2×2. Baseline remains one
+  interleaved scan. Progressive DC/AC initialization and each refinement must be
+  ordered and complete through bit plane zero. Unused selectors must be zero.
+- Every expected MCU/block, Huffman code, magnitude bit, refinement bit and EOB
+  run is consumed. Stuffing, spectral runs, final all-one padding, immediate
+  marker boundaries, tables and final coefficient coverage are validated.
+  Missing scans, coarse-only streams, truncated entropy with a restored EOI,
+  extra entropy, arithmetic/hierarchical/restart streams and other sampling hold.
+- One bounded EXIF graph supplies main-image orientation. A different thumbnail
+  orientation is ignored only for a distinct IFD1 with JPEG compression, a
+  disjoint offset/length extent and a fully validated inert JPEG. Aliases,
+  conflicting primary evidence and incompatible/duplicate structures hold.
+  Unknown TIFF tags—including private IFD0 tags—remain holds.
+- JFIF or the precise existing EXIF YCbCr envelope establishes the storage model;
+  a single fully bounded Adobe version-100 transform-1 marker with zero flags is
+  also understood. Contradictory Adobe markers hold. Unknown APP/IPTC/XMP data
+  remains held; software names do not confer authority.
+- ICC chunks must be complete, unique, ordered and consistently numbered.
+  The supported profile subset is monitor/scanner RGB with XYZ PCS, v2/v4,
+  D50 header illuminant, bounded nondegenerate matrix colorants summing to D50,
+  and D50 media white (or the documented v2 native-D65 convention). Channel TRCs
+  support bounded `curv` identity/gamma/monotone tables and validated `para`
+  functions 0/3/4 with endpoints and continuity. Descriptive fields are bounded
+  and never used to recognize a color space. Exact shared tag payloads are allowed;
+  duplicate tags, partial overlaps, unsupported/private tags, adaptation matrices,
+  LUTs, CMYK, malformed and truncated profiles hold. Other white conventions hold.
+- EXIF sRGB alongside ICC must agree numerically with the supported sRGB matrix
+  and transfer curve. Uncalibrated EXIF requires a supported ICC; contradictory
+  R98 interoperability evidence holds. `--assume-srgb` applies only when no
+  embedded evidence supplies or contradicts color interpretation.
+
+This is intentionally narrower than all JPEGs Chromium can display. The frozen
+negative corpus demonstrates that successful browser decoding cannot bypass it.
+
+### Runtime and artifact bounds
+
+Use the existing pinned npm/Playwright installation and its installed native
+Chromium. macOS and Linux process-group teardown are prerequisites; Windows
+refuses until equivalent descendant cleanup is qualified. No native decoder,
+new dependency, service, socket listener, provider or network access is added.
+The worker receives only bounded bytes and dimensions over local IPC. Its blank
+page is offline, blocks all network requests and service workers, has a restrictive
+CSP, and has no filesystem binding. Browser startup uses a sanitized environment,
+fixed flags and the public pipe launcher. Local executable and worker hashes,
+Playwright version, browser version, platform, architecture and flags are recorded.
+
+The existing folder/source/pixel/output bounds still apply. Appearance adds a
+1 MiB metadata cap, 256 KiB ICC cap, eight ICC chunks, 32 ICC tags, 4,096 TRC
+samples, 64 scans, 600 million counted entropy operations and 30 seconds per
+entropy pass. Aggregate scan-weighted work is bounded at 1.6 billion operations.
+Each capture has a 768 MiB Node heap cap, a 40-second independent worker deadline,
+a 45-second parent deadline and a five-second termination check. The parent
+registers the browser's spawned PID and confirms it through CDP before decode;
+it owns both process groups. IPC disconnection independently stops the worker.
+No completed capture is accepted before browser closure and worker exit.
+
+Final PNG encoding uses the existing canonical RGBA writer and native reader.
+Alpha must be 255 everywhere, dimensions must match native oriented dimensions,
+and the PNG must pass the unchanged downstream admission. Output contains only
+IHDR/IDAT/IEND. The actual pre-existing strict decoder supplies the report's
+`actualStrictConsumer` classification; synthetic and derivative inputs never count
+as newly released real photos in the qualification report.
+For prepared candidates this is the actual decoder result; held/skipped rows use
+`null` because that baseline decode was not attempted. The separate census command
+tests the baseline for every bounded original without rendering appearance output.
+
+The frozen real corpus demonstrates nine newly admitted candidates: two of the
+initial 26, none of the remaining 106, and seven of the separate nine progressive
+photos. All nine have independent native Pillow/LittleCMS comparison, inspected
+visual pairs, and ordinary proof/mark compatibility. Preparation and qualification
+do not confer approval: the current local release remains pending the operator's
+appearance decision, with zero real photos published by this opt-in route.

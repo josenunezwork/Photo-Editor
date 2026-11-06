@@ -1,6 +1,7 @@
 import { BOUNDS, refuse, type Orientation } from './contract';
 
 export interface Exif { orientation: Orientation; srgb: boolean; ycbcrEnvelope: boolean }
+export interface AppearanceExif extends Exif { uncalibrated: boolean }
 type Directory = 'image' | 'exif' | 'gps' | 'interop' | 'thumbnail';
 const SIZES = [0, 1, 1, 2, 4, 8, 1, 1, 2, 4, 8, 4, 8];
 const COLOUR = new Set([0x012d, 0x013e, 0x013f, 0x0211, 0x0214, 0x8773, 0xa500]);
@@ -23,6 +24,15 @@ const UNDEFINED = new Set([0x8828, 0x9000, 0x9101, 0x927c, 0x9286, 0xa000, 0xa20
 
 /** TIFF offsets are relative to this APP1 only. Private values are bounded but never returned. */
 export function readExif(payload: Buffer): Exif {
+  const { uncalibrated: _uncalibrated, ...result } = parseExif(payload);
+  return result;
+}
+
+export function readAppearanceExif(payload: Buffer, thumbnail: (bytes: Buffer) => void): AppearanceExif {
+  return parseExif(payload, thumbnail);
+}
+
+function parseExif(payload: Buffer, thumbnail?: (bytes: Buffer) => void): AppearanceExif {
   if (payload.length < 14 || !payload.subarray(0, 6).equals(Buffer.from('Exif\0\0'))) refuse('malformed-exif');
   const tiff = payload.subarray(6), endian = tiff.toString('latin1', 0, 2);
   if (endian !== 'II' && endian !== 'MM') refuse('malformed-exif');
@@ -35,7 +45,7 @@ export function readExif(payload: Buffer): Exif {
   const u32 = (offset: number): number => { span(offset, 4); return little ? tiff.readUInt32LE(offset) : tiff.readUInt32BE(offset); };
   if (u16(2) !== 42 || u32(4) < 8) refuse('malformed-exif');
   const visited = new Set<number>(), ranges: { start: number; end: number; structure: boolean }[] = [{ start: 0, end: 8, structure: true }];
-  let entries = 0, orientation: Orientation = 1, srgb = false, version = '', components = false, interop = false, interopVersion = false, positioning = false;
+  let entries = 0, orientation: Orientation = 1, srgb = false, uncalibrated = false, version = '', components = false, interop = false, interopVersion = false, positioning = false;
   const add = (start: number, size: number, structure: boolean): void => {
     span(start, size);
     if (ranges.some(r => start < r.end && start + size > r.start && (structure || r.structure))) refuse('malformed-exif-overlap');
@@ -49,7 +59,7 @@ export function readExif(payload: Buffer): Exif {
     if (entries > BOUNDS.tags) refuse('exif-tag-limit');
     add(offset, 2 + count * 12 + 4, true);
     const seen = new Set<number>(), children: { offset: number; kind: Directory }[] = [];
-    let thumbOffset: number | null = null, thumbLength: number | null = null;
+    let thumbOffset: number | null = null, thumbLength: number | null = null, thumbOrientation: number | null = null, thumbCompression = false;
     for (let i = 0; i < count; i++) {
       const entry = offset + 2 + i * 12, tag = u16(entry), type = u16(entry + 2), n = u32(entry + 4);
       if (seen.has(tag) || !SIZES[type] || !n) refuse('malformed-exif-tag');
@@ -97,10 +107,12 @@ export function readExif(payload: Buffer): Exif {
         if (kind !== 'image' && kind !== 'thumbnail') refuse('ambiguous-exif-orientation');
         if (value < 1 || value > 8) refuse('malformed-exif-orientation');
         if (kind === 'image') orientation = value as Orientation;
+        else if (thumbnail) thumbOrientation = value;
         else if (value !== orientation) refuse('conflicting-exif-orientation');
       } else if (tag === 0xa001) {
-        if (kind !== 'exif' || scalar(3) !== 1) refuse('exif-colour-evidence-unsupported');
-        srgb = true;
+        const value = scalar(3);
+        if (kind !== 'exif' || (value !== 1 && !(thumbnail && value === 65535))) refuse('exif-colour-evidence-unsupported');
+        srgb = value === 1; uncalibrated = value === 65535;
       } else if (tag === 0x8769 || tag === 0x8825 || tag === 0xa005) {
         if ((tag === 0xa005 ? kind !== 'exif' : kind !== 'image')) refuse('malformed-exif-graph');
         const child = scalar(4);
@@ -126,6 +138,7 @@ export function readExif(payload: Buffer): Exif {
         if (kind === 'image') positioning = true;
       } else if (tag === 0x0103) {
         if (scalar(3) !== 6) refuse('exif-compression-unsupported');
+        if (kind === 'thumbnail') thumbCompression = true;
       } else if (tag === 0x0201 || tag === 0x0202) {
         if (kind !== 'thumbnail') refuse('exif-thumbnail-unsupported');
         if (tag === 0x0201) thumbOffset = scalar(4); else thumbLength = scalar(4);
@@ -133,8 +146,15 @@ export function readExif(payload: Buffer): Exif {
     }
     if (thumbOffset !== null || thumbLength !== null) {
       if (thumbOffset === null || thumbLength === null || !thumbLength) refuse('malformed-exif-thumbnail');
+      if (thumbnail && ranges.some(r => thumbOffset! < r.end && thumbOffset! + thumbLength! > r.start)) refuse('malformed-exif-thumbnail');
       add(thumbOffset, thumbLength, false);
+      if (thumbnail) {
+        if (!thumbCompression) refuse('malformed-exif-thumbnail');
+        thumbnail(tiff.subarray(thumbOffset, thumbOffset + thumbLength));
+      }
     }
+    if (thumbnail && kind === 'thumbnail' && (thumbOffset === null || thumbLength === null || !thumbCompression)
+      && thumbOrientation !== null) refuse('ambiguous-exif-thumbnail-orientation');
     for (const child of children) walk(child.offset, child.kind);
     const next = u32(offset + 2 + count * 12);
     if (next) {
@@ -143,5 +163,6 @@ export function readExif(payload: Buffer): Exif {
     }
   };
   walk(u32(4), 'image');
-  return { orientation, srgb, ycbcrEnvelope: version === '0220' && srgb && components && interop && interopVersion && positioning };
+  if (thumbnail && interop && !srgb) refuse('exif-interop-colour-conflict');
+  return { orientation, srgb, uncalibrated, ycbcrEnvelope: version === '0220' && srgb && components && interop && interopVersion && positioning };
 }
