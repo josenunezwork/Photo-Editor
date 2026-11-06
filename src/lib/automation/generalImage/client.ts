@@ -1,4 +1,5 @@
 import { createGeneralImageStatusRequest } from './statusRequest';
+import { GeneralImageWorkerHttpError } from './errors';
 import { GENERAL_IMAGE_IMAGE_VARIANTS_SCHEMA } from './imageVariantTypes';
 import { parseGeneralImageImageVariantsRequest, parseGeneralImageImageVariantsResult, parseGeneralImageImageVariantsSelectRequest, parseGeneralImageImageVariantsSelectResult, parseGeneralImageImageVariantsFinishRequest, parseGeneralImageImageVariantsFinishResult, parseGeneralImageImageVariantsRevokeRequest, parseGeneralImageImageVariantsRevokeResult } from './imageVariantProtocol';
 import { GENERAL_IMAGE_ORIGINAL_REFERENCE_SCHEMA } from './originalReferenceTypes';
@@ -16,6 +17,7 @@ import { GENERAL_IMAGE_CONTINUATION_REVIEW_SCHEMA } from './continuationReviewTy
 import { GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA } from './qualityEvidenceTypes';
 import { generalImageQualityCoverage, validateGeneralImageQualityEvidence, verifyGeneralImageQualityReviewContext } from './qualityEvidenceProtocol';
 import { createGeneralImageRepairInputClient } from './repairInputClient';
+import { createGeneralImageDeliveryGateClient } from './deliveryGateClient';
 import { GENERAL_IMAGE_REPAIR_INPUT_SCHEMA } from './repairInputTypes';
 import { createGeneralImageNativeAdjustmentClient } from './nativeAdjustmentStepClient';
 import { parseGeneralImageWorkingActivation, parseGeneralImageWorkingActivationRequest } from './workingInputProtocol';
@@ -94,6 +96,11 @@ function createTransport(pairingUri: string) {
         await wait(Math.round(base * (0.75 + Math.random() * 0.25)), requestSignal);
         continue;
       }
+      if (path === 'delivery-gate/status') {
+        const refusal = readExactDataRecord(value, { required: ['code'] });
+        const code = typeof refusal?.code === 'string' && /^[a-z-]{1,64}$/.test(refusal.code) ? refusal.code : null;
+        throw new GeneralImageWorkerHttpError(response.status, code);
+      }
       if (isExactDataRecord(value) && value.code === 'model-turn-refused' && typeof value.reason === 'string' && ['output-incomplete', 'invalid-json', 'invalid-proposal', 'wrong-role', 'provider-refused'].includes(value.reason)) {
         const receipt = parseGeneralImageModelReceipt(value.receipt);
         if (value.receipt !== undefined && value.receipt !== null && receipt === null) throw new GeneralImageModelTurnError('invalid-model-receipt');
@@ -124,6 +131,7 @@ export function createGeneralImageWorkerClient(pairingUri: string): GeneralImage
     ...createGeneralImageDiagnosticCandidateClient(request),
     ...createGeneralImageNativeAdjustmentClient(request),
     ...createGeneralImageRepairInputClient(request),
+    ...createGeneralImageDeliveryGateClient(request),
     async status(signal) {
       const session = statusRequest(signal);
       try {

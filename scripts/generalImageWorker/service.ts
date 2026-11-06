@@ -1,3 +1,4 @@
+import { GeneralImageDeliveryGateCache, deliveryGateStatus, parseDeliveryGateOperation } from './deliveryGate';
 import { ImageVariantsBatch, imageVariantsCapacity } from './imageVariants';
 import { GENERAL_IMAGE_IMAGE_VARIANTS_SCHEMA, GENERAL_IMAGE_IMAGE_VARIANTS_REVISION, GENERAL_IMAGE_IMAGE_VARIANTS_SELECTION, GENERAL_IMAGE_IMAGE_VARIANTS_REVOCATION, type GeneralImageImageVariantsCapability, type GeneralImageImageVariantSelectionBackend, type GeneralImageImageVariantsRevokeResult } from '@/lib/automation/generalImage/imageVariantTypes';
 import { parseGeneralImageImageVariantsRequest, parseGeneralImageImageVariantsSelectRequest, parseGeneralImageImageVariantsFinishRequest, parseGeneralImageImageVariantsRevokeRequest, parseGeneralImageImageVariantsRevokeResult } from '@/lib/automation/generalImage/imageVariantProtocol';
@@ -107,7 +108,7 @@ const HOST = '127.0.0.1'; const PORT = 48732; const MAX_TASKS = 128; const MAX_P
 interface CompositeReviewHold { readonly ceiling: number; readonly intentEpoch: number; outputId: string | null; candidatePixelDigest: string | null }
 interface VariantRequestRecord { readonly taskId: string; readonly intentEpoch: number; readonly requestId: string; readonly controller: AbortController; readonly pending: Set<Promise<void>>; generationAttached: boolean; generationAdmitted: boolean; batch: ImageVariantsBatch | null; revoked: boolean; failedCleanup: boolean; drain: Promise<GeneralImageImageVariantsRevokeResult | null> | null; result: GeneralImageImageVariantsRevokeResult | null }
 interface TaskGrant extends IntermediateTaskBudget { variants?: ImageVariantsBatch; variantRequests?: Map<string, VariantRequestRecord>; readonly originalReferenceAdmission?:GeneralImageOriginalReferenceAdmission; diagnosticCandidate?:DiagnosticCandidateRegistry; diagnosticCandidateThrough?:number; diagnosticCandidateEnded?:boolean; diagnosticCandidateBlocked?:boolean; diagnosticBudget?:DiagnosticMapBudget; diagnosticRasters?:DiagnosticRasterRegistry; diagnosticRetired?:boolean; diagnosticBlocked?:boolean; compositeNegotiated?: boolean; compositeReviewHold?: CompositeReviewHold; readonly intermediateAdmission?: GeneralImageIntermediateTaskAdmission; intermediateHost?: IntermediateArtifactTaskHost; intermediateAttempted?: boolean; intermediateRetirement?: Promise<void>; readonly expires: number; readonly maxCost: number; readonly identity: string; readonly maxModelCost: number; readonly modelPolicy: string; readonly sharing: boolean; readonly assets: GeneralImageModelRequest['assets']; readonly images: boolean; imageBlocked: boolean; readonly imageService: GeneralImageWorkerStatus['imageService']; calls: number; repairCalls: number; modelCost: number; experiments: number; imageCalls: number; regionCalls: number; reservedRegionCalls: number; cost: number; intentEpoch: number | null; revoked: boolean; readonly preparations: GeneralImageMethodRegionPreparations; regions: GeneralImageTaskRegionRegistry | null; working: WorkingInputRegistry | null; workingContext: GeneralImageModelRequest | null }
-interface Operation { diagnosticCandidateRevision?:number; diagnosticCandidate?:boolean; diagnosticRetirement?:boolean; diagnosticRaster?:boolean; taskId: string | null; collectionParentKey:string|null; collectionEpochKey:string|null; readonly controller: AbortController; readonly settled: Promise<void>; settle(): void; cleanup: Promise<void> | null; computeStarted: boolean }
+interface Operation { requestLocalCancellation?: boolean; diagnosticCandidateRevision?:number; diagnosticCandidate?:boolean; diagnosticRetirement?:boolean; diagnosticRaster?:boolean; taskId: string | null; collectionParentKey:string|null; collectionEpochKey:string|null; readonly controller: AbortController; readonly settled: Promise<void>; settle(): void; cleanup: Promise<void> | null; computeStarted: boolean }
 function allowedOrigin(origin: string): boolean {
   try { const u = new URL(origin); return u.origin === origin && !u.username && !u.password && (u.protocol === 'https:' || (u.protocol === 'http:' && u.hostname === HOST)); }
   catch { return false; }
@@ -212,6 +213,7 @@ function sam31Capabilities(status: Sam31Status | null): readonly GeneralImageReg
 
 /** Pairing grants access to this local broker; each task has independently spent, non-renewable limits. */
 export function createGeneralImageWorkerService(options: GeneralImageWorkerServiceOptions): GeneralImageWorkerService {
+  const deliveryGateCache = options.sam31 ? new GeneralImageDeliveryGateCache({ segmenter: options.sam31 }) : null;
   const port = options.port ?? PORT; const origin = options.origin ?? 'http://127.0.0.1:5173'; const token = options.token ?? randomBytes(32).toString('hex');
   if (!/^[a-f0-9]{64}$/.test(token) || !allowedOrigin(origin) || !Number.isInteger(port) || port < 1 || port > 65535) throw new TypeError('Invalid local worker pairing configuration.');
   const taskRetirementIdentities=new WeakMap<TaskGrant,object>();
@@ -279,7 +281,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
   const cleanup = (operation: Operation): Promise<void> => {
     if (!operation.cleanup) operation.cleanup = (async () => {
       const grant = operation.taskId ? grants.get(operation.taskId) : null;
-      if (grant?.intermediateHost && operation.controller.signal.aborted && (!operation.diagnosticRetirement || grant.revoked)) {
+      if (grant?.intermediateHost && operation.controller.signal.aborted && (!(operation.diagnosticRetirement || operation.requestLocalCancellation) || grant.revoked)) {
         grant.intermediateRetirement ??= grant.intermediateHost.retire();
         await grant.intermediateRetirement;grant.working?.revoke();releaseCompositeReviewHold(grant);
       }
@@ -486,7 +488,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
     const disconnect = () => {
       if (response.writableEnded) return;
       controller.abort();
-      if (operation?.taskId) {
+      if (operation?.taskId && !operation.requestLocalCancellation) {
         void cancel(operation.taskId).catch(() => undefined);
       }
     };
@@ -511,8 +513,8 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
       const requestsContinuationStatus=validFeatures&&requestedFeatures.includes(GENERAL_IMAGE_CONTINUATION_REVIEW_SCHEMA);
       const requestsRepairStatus=validFeatures&&requestedFeatures.includes(GENERAL_IMAGE_REPAIR_INPUT_SCHEMA),requestsQualityStatus=validFeatures&&requestedFeatures.includes(GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA);
       // Parent Stop shares the cancel controls so queued parent work cannot exhaust its admission slots.
-      const isControl = (request.method === 'GET' && ['/v1/status', '/v1/sam/status'].includes(path)) || (request.method === 'POST' && (path === '/v1/cancel'||path==='/v1/image-variants/revoke'||path==='/v1/collection/stop'||(path==='/v1/diagnostic-raster/retire'||path==='/v1/diagnostic-candidate/retire')));
-      const isOperation = request.method === 'POST' && ['/v1/image-variants','/v1/image-variants/select','/v1/image-variants/finish','/v1/diagnostic-candidate','/v1/diagnostic-raster', '/v1/intermediate/generate', '/v1/intermediate/review', '/v1/intermediate/compose', '/v1/repair-input/local-activate', '/v1/repair-input/activate', '/v1/native-adjustment/attest-base', '/v1/native-adjustment/consume-base', '/v1/working-input/activate', '/v1/turn', '/v1/experiment', '/v1/image-edit', '/v1/region', '/v1/method/region-prepare', '/v1/sam/segment', '/v1/cohort/admit', '/v1/cohort/select-representative', '/v1/cohort/item', '/v1/cohort/continue', '/v1/cohort/stop', '/v1/collection/admit','/v1/collection/resume','/v1/collection/item','/v1/collection/continue','/v1/collection/stop','/v1/collection/result','/v1/collection/retire','/v1/collection/execute-item','/v1/collection/register-reference','/v1/collection/select-trial','/v1/collection/repair/propose','/v1/collection/repair/execute'].includes(path);
+      const isControl = (request.method === 'GET' && ['/v1/status', '/v1/sam/status', '/v1/delivery-gate/status'].includes(path)) || (request.method === 'POST' && (path === '/v1/cancel'||path==='/v1/image-variants/revoke'||path==='/v1/collection/stop'||(path==='/v1/diagnostic-raster/retire'||path==='/v1/diagnostic-candidate/retire')));
+      const isOperation = request.method === 'POST' && ['/v1/image-variants','/v1/image-variants/select','/v1/image-variants/finish','/v1/diagnostic-candidate','/v1/diagnostic-raster', '/v1/intermediate/generate', '/v1/intermediate/review', '/v1/intermediate/compose', '/v1/repair-input/local-activate', '/v1/repair-input/activate', '/v1/native-adjustment/attest-base', '/v1/native-adjustment/consume-base', '/v1/working-input/activate', '/v1/turn', '/v1/experiment', '/v1/image-edit', '/v1/region', '/v1/method/region-prepare', '/v1/sam/segment', '/v1/cohort/admit', '/v1/cohort/select-representative', '/v1/cohort/item', '/v1/cohort/continue', '/v1/cohort/stop', '/v1/collection/admit','/v1/collection/resume','/v1/collection/item','/v1/collection/continue','/v1/collection/stop','/v1/collection/result','/v1/collection/retire','/v1/collection/execute-item','/v1/collection/register-reference','/v1/collection/select-trial','/v1/collection/repair/propose','/v1/collection/repair/execute', '/v1/delivery-gate/prepare', '/v1/delivery-gate/evaluate'].includes(path);
       if (!isControl && !isOperation) { send(response, 404, { code: 'not-found' }, origin); return; }
       if (isControl) {
         control = path === '/v1/cancel'||path==='/v1/image-variants/revoke'||path==='/v1/collection/stop'||(path==='/v1/diagnostic-raster/retire'||path==='/v1/diagnostic-candidate/retire') ? 'cancel' : 'status';
@@ -546,8 +548,29 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
         }
         return;
       }
+      if (path === '/v1/delivery-gate/status') {
+        if (beforeDeadline()) send(response, 200, deliveryGateStatus(options.sam31), origin);
+        return;
+      }
       let value = await readBody(request, isControl ? (path==='/v1/collection/stop'?2048:(path==='/v1/diagnostic-raster/retire'||path==='/v1/diagnostic-candidate/retire')?1024:path==='/v1/image-variants/revoke'?512:256) : GENERAL_IMAGE_MAX_WIRE_BYTES, controller.signal);
       if (!beforeDeadline()) throw new Error('cancelled');
+      if (path === '/v1/delivery-gate/prepare' || path === '/v1/delivery-gate/evaluate') {
+        const parsed = parseDeliveryGateOperation(path, value);
+        if (!parsed) { send(response, 400, { code: 'invalid-request' }, origin); return; }
+        // Disconnect only cancels this check; taskId still binds explicit Stop to the operation.
+        operation.requestLocalCancellation = true;
+        operation.taskId = parsed.taskId;
+        if (!deliveryGateCache) { send(response, 503, { code: 'delivery-gate-unavailable' }, origin); return; }
+        releaseSlot = await scheduler.acquireNative(controller.signal);
+        if (!beforeDeadline()) throw new Error('cancelled');
+        try {
+          const result = await parsed.run(deliveryGateCache, controller.signal);
+          if (beforeDeadline()) send(response, result === 'unprepared' ? 409 : 200, result === 'unprepared' ? { code: 'delivery-gate-unprepared' } : result, origin);
+        } catch {
+          if (beforeDeadline()) send(response, 503, { code: 'delivery-gate-unavailable' }, origin);
+        }
+        return;
+      }
       if (isExactDataRecord(value) && (value.version === 'general-image-v1' || value.version === 'general-image-v2' || value.version === 'general-image-v3' || value.version === 'general-image-v4' || value.version === 'general-image-v5' || value.version === 'general-image-v6' || value.version === 'general-image-v7' || value.version === 'general-image-v8' || value.version === 'general-image-v9' || value.version === 'general-image-v10' || value.version === 'general-image-v11' || value.version === 'general-image-v12')) { send(response, 426, { code: 'worker-update-required' }, origin); return; }
       const preparedReferenceCap=requestsPreparedReference(value)?preparedReferenceCapability(options.sam31?await options.sam31.status(controller.signal):null):undefined;
       const supportSetCap=requestsSupportSet(value)?supportSetCapability(options.sam31?await options.sam31.status(controller.signal):null):undefined;

@@ -1,0 +1,114 @@
+import { createHash } from 'node:crypto';
+import { describe, expect, it, vi } from 'vitest';
+import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import { parseGeneralImageDeliveryGateEvaluateResult } from '@/lib/automation/generalImage/deliveryGateProtocol';
+import { GENERAL_IMAGE_DELIVERY_GATE_SCHEMA as version, GENERAL_IMAGE_DELIVERY_GATE_DEFAULT_PRODUCT_PROMPTS as defaults, type GeneralImageDeliveryGatePrepareResult, type GeneralImageDeliveryGateEvaluateResult } from '@/lib/automation/generalImage/deliveryGateTypes';
+import { SAM31_VERSION, SAM31_MODEL_ID, SAM31_CHECKPOINT_SHA256, type Sam31Request, type Sam31Response, type Sam31Mask } from '@/lib/segmentation/sam31Protocol';
+import { DeliveryGateUnavailableError, GeneralImageDeliveryGateCache } from './deliveryGate';
+
+const width = 64, height = 64, signal = new AbortController().signal;
+const square = (size = 24, x = 16, y = 16) => {
+  const out = new Uint8Array(width * height);
+  for (let row = y; row < y + size; row++) out.fill(255, row * width + x, row * width + x + size);
+  return out;
+};
+const mask = (bytes = square(), score = 0.9): Sam31Mask => ({ alpha8Base64: Buffer.from(bytes).toString('base64'), score, scoreKind: 'detector-confidence' });
+const pixels = (color = [200, 40, 30], support: Uint8Array | null = null) => {
+  const bytes = new Uint8Array(width * height * 4);
+  for (let i = 0; i < width * height; i++) bytes.set([...(!support || support[i] ? color : [200, 40, 30]), 255], i * 4);
+  return encodeGeneralImagePixels(width, height, bytes)!;
+};
+const source = pixels();
+const request = (overrides = {}) => ({ version, taskId: 'task', source, productPrompts: [] as string[], ...overrides });
+function response(input: Sam31Request, masks: readonly Sam31Mask[]): Sam31Response {
+  return { version: SAM31_VERSION, requestId: input.requestId, sourceSha256: input.source.sha256, width: input.source.width, height: input.source.height, modelId: SAM31_MODEL_ID, checkpointSha256: SAM31_CHECKPOINT_SHA256, backend: 'mps', mode: input.mode, masks, detectedCount: masks.length, hasMore: false, elapsedMs: { encode: 1, decode: 1 } };
+}
+function fixture(getMasks: (text: string) => readonly Sam31Mask[] = text => text === 'mailbox' ? [mask()] : [], maxCacheBytes?: number) {
+  const segment = vi.fn(async (input: Sam31Request) => response(input, getMasks(input.mode === 'text' ? input.text : '')));
+  const cache = new GeneralImageDeliveryGateCache({ segmenter: { segment }, ...(maxCacheBytes === undefined ? {} : { maxCacheBytes }) });
+  const evaluate = (prepared: GeneralImageDeliveryGatePrepareResult, candidate = pixels([20, 180, 40], square()), targetAlpha8Base64: string | null = null) => cache.evaluate({ version, taskId: 'task', sourceSha256: prepared.sourceSha256, promptsSha256: prepared.promptsSha256, candidate, targetAlpha8Base64 });
+  return { cache, segment, evaluate };
+}
+const measured = (value: GeneralImageDeliveryGateEvaluateResult | 'unprepared') => { expect(value).not.toBe('unprepared'); if (value === 'unprepared') throw Error('unprepared'); return value; };
+
+describe('worker delivery identity gate', () => {
+  it('admits score and area bounds, binarizes at 127, and retains the smaller duplicate per kind', async () => {
+    const lowBytes = new Uint8Array(width * height).fill(127); lowBytes.set(square().map(v => v ? 128 : 127));
+    const f = fixture(text => text === 'mailbox' ? [mask(square(25)), mask(lowBytes), mask(square(), 0.79), mask(square(1))] : text === 'locker' ? [mask(new Uint8Array(width * height).fill(255))] : text === 'person' ? [mask(square())] : []);
+    const p = await f.cache.prepare(request(), signal);
+    expect(p.instances).toEqual([{ id: 'product-0', kind: 'product', areaFraction: 576 / 4096, score: 0.9 }, { id: 'person-0', kind: 'person', areaFraction: 576 / 4096, score: 0.9 }]);
+  });
+  it('fails product hue drift inside the mask and passes a change outside every mask', async () => {
+    const f = fixture(), p = await f.cache.prepare(request(), signal);
+    expect(measured(f.evaluate(p))).toMatchObject({ pass: false, failures: ['product-hue'], measured: ['product-hue'] });
+    expect(measured(f.evaluate(p, pixels([20, 180, 40], square(8, 0, 0))))).toMatchObject({ pass: true, failures: [] });
+  });
+  it('marks a half-covered instance as target, with alpha greater than zero, and protects below half', async () => {
+    const f = fixture(), p = await f.cache.prepare(request(), signal), target = square();
+    for (let y = 16; y < 40; y++) for (let x = 16; x < 40; x++) target[y * width + x] = x < 28 ? 1 : 0;
+    expect(measured(f.evaluate(p, undefined, Buffer.from(target).toString('base64')))).toMatchObject({ pass: true, targetInstanceIds: ['product-0'] });
+    target[16 * width + 16] = 0;
+    expect(measured(f.evaluate(p, undefined, Buffer.from(target).toString('base64')))).toMatchObject({ pass: false, targetInstanceIds: [] });
+  });
+  it('fails an obvious changed person', async () => {
+    const f = fixture(text => text === 'person' ? [mask()] : []), p = await f.cache.prepare(request(), signal);
+    expect(measured(f.evaluate(p))).toMatchObject({ pass: false, failures: ['person-identity'] });
+  });
+  it('passes unmeasured when no masks are admitted and never returns a collateral key', async () => {
+    const f = fixture(() => []), p = await f.cache.prepare(request(), signal), r = measured(f.evaluate(p));
+    expect(r).toMatchObject({ pass: true, measured: [] }); expect(r.unmeasured).not.toHaveProperty('collateral-strong');
+    expect(parseGeneralImageDeliveryGateEvaluateResult(r)).toEqual(r);
+  });
+  it('returns unprepared before prepare and after least-recently-used eviction', async () => {
+    const f = fixture(undefined, 2 * (source.width * source.height * 5));
+    const unknown = { version, sourceSha256: 'a'.repeat(64), promptsSha256: 'b'.repeat(64), instances: [] };
+    expect(f.evaluate(unknown)).toBe('unprepared');
+    const a = await f.cache.prepare(request(), signal), b = await f.cache.prepare(request({ source: pixels([100, 20, 40]) }), signal);
+    f.evaluate(a, source);
+    await f.cache.prepare(request({ source: pixels([60, 20, 40]) }), signal);
+    expect(f.evaluate(b)).toBe('unprepared'); expect(f.evaluate(a, source)).not.toBe('unprepared');
+  });
+  it('retains an oversized entry alone and counts decoded source bytes even without masks', async () => {
+    const f = fixture(() => [], 1), a = await f.cache.prepare(request(), signal);
+    expect(f.evaluate(a)).not.toBe('unprepared');
+    const b = await f.cache.prepare(request({ source: pixels([90, 20, 40]) }), signal);
+    expect(f.evaluate(a)).toBe('unprepared'); expect(f.evaluate(b)).not.toBe('unprepared');
+  });
+  it('unions defaults with extras, always requests person and binds the sorted prompt digest', async () => {
+    const f = fixture(), p = await f.cache.prepare(request({ productPrompts: ['hat', 'mailbox'] }), signal);
+    const products = [...defaults, 'hat'].sort();
+    expect(f.segment.mock.calls.map(([r]) => r.mode === 'text' ? r.text : '')).toEqual([...products, 'person']);
+    expect(p.promptsSha256).toBe(createHash('sha256').update(JSON.stringify({ products, people: ['person'] })).digest('hex'));
+  });
+  it('coalesces same-key prepares and never overlaps SAM calls, even for different keys', async () => {
+    const f = fixture(); let active = 0, maximum = 0;
+    f.segment.mockImplementation(async input => { active++; maximum = Math.max(maximum, active); await Promise.resolve(); active--; return response(input, []); });
+    const a = f.cache.prepare(request(), signal), b = f.cache.prepare(request(), signal);
+    expect(a).toBe(b); await Promise.all([a, b]); expect(f.segment).toHaveBeenCalledTimes(9);
+    await Promise.all([f.cache.prepare(request({ source: pixels([1, 2, 3]) }), signal), f.cache.prepare(request({ source: pixels([4, 5, 6]) }), signal)]);
+    expect(maximum).toBe(1);
+  });
+  it('retries rejected and aborted preparations instead of caching failure', async () => {
+    const f = fixture(); f.segment.mockRejectedValueOnce(new Error('unavailable'));
+    await expect(f.cache.prepare(request(), signal)).rejects.toBeInstanceOf(DeliveryGateUnavailableError);
+    await f.cache.prepare(request(), signal); expect(f.segment).toHaveBeenCalledTimes(10);
+    const abort = new AbortController(), other = request({ source: pixels([1, 2, 3]) });
+    f.segment.mockImplementationOnce(async input => { abort.abort(); return response(input, []); });
+    await expect(f.cache.prepare(other, abort.signal)).rejects.toBeInstanceOf(DeliveryGateUnavailableError);
+    await expect(f.cache.prepare(other, signal)).resolves.toHaveProperty('instances');
+  });
+  it.each(['sourceSha256', 'width', 'height', 'modelId', 'checkpointSha256', 'requestId', 'version', 'mode'])('refuses a SAM %s identity mismatch', async key => {
+    const f = fixture(); f.segment.mockImplementationOnce(async input => ({ ...response(input, []), [key]: key === 'width' || key === 'height' ? 1 : 'substituted' } as Sam31Response));
+    await expect(f.cache.prepare(request(), signal)).rejects.toBeInstanceOf(DeliveryGateUnavailableError);
+  });
+  it('refuses malformed mask bytes and non-finite scores', async () => {
+    for (const m of [{ ...mask(), alpha8Base64: 'AA==' }, { ...mask(), score: NaN }]) {
+      const f = fixture(() => [m]); await expect(f.cache.prepare(request(), signal)).rejects.toBeInstanceOf(DeliveryGateUnavailableError);
+    }
+  });
+  it('refuses equal-area grid substitution in prepare and evaluate', async () => {
+    const f = fixture(), p = await f.cache.prepare(request(), signal), reshaped = { ...source, width: 128, height: 32 };
+    await expect(f.cache.prepare(request({ source: reshaped }), signal)).rejects.toBeInstanceOf(DeliveryGateUnavailableError);
+    expect(measured(f.evaluate(p, reshaped))).toMatchObject({ pass: false, failures: ['dimensions'] });
+  });
+});

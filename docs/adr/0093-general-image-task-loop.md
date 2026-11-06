@@ -653,3 +653,51 @@ publication authority. Implementation status and deferred source/runtime/browser
 Stop/drain and inspected-image qualification belong in PLAN.md and its bounded
 implementation spec. Earlier custom parallel-image experiments do not qualify
 this ordinary-task path.
+
+
+## Delivery identity gate (DG2)
+
+The paired product host probes `GET /v1/delivery-gate/status` independently of the
+ordered worker-status feature negotiation. Its `general-image-delivery-gate-v1`
+response carries `ready`, `segmentation` (`sam3.1-multiplex` or `null`), and
+`gateVersion`. Readiness means the native segment method is installed, not that
+warmup has finished. An authenticated older worker answers an exact
+`404 {code: "not-found"}` refusal; that response and a strictly valid `ready:false`
+status preserve the existing ungated behavior. Malformed status, server errors,
+disconnects and timeouts refuse pairing before a controller is created, with a
+retryable identity-check reason. Retrying pairing performs a fresh capability
+check. Caller aborts propagate instead of selecting compatibility behavior.
+
+`POST /v1/delivery-gate/prepare` sends only the source and additive product prompts.
+The worker always includes the frozen product prompts and `person`, admits masks
+with fixed score/area/deduplication rules, and retains source bytes and masks in a
+bounded least-recently-used cache. `POST /v1/delivery-gate/evaluate` sends only the
+candidate, opaque source/prompt digests and at most one alpha8 target. At least
+half of an instance must overlap the target to exempt its hue/identity check.
+The wire carries no thresholds or rule switches. These host-only operations use
+the native scheduler and never spend planner region operations or register model
+region handles. They may run without a live task grant; task cancellation still
+aborts in-flight work and revokes the grant. An unintentional gate-fetch
+disconnect or client timeout cancels only that request, preserving the live task
+grant and its intermediate resources while releasing the native scheduler slot.
+Other routes retain their existing disconnect behavior.
+
+Transport, timeout, abort, invalid result and unavailable preparation fail closed.
+An unsettled result also fails a delivery decision. A successful segmentation
+with no admitted masks is different: the checks are unmeasured and pass. Product
+lettering remains measurement-only, and collateral regions are not evaluated.
+
+The product host sets `deliveryPolicy.gateVetoesAccept` when the capability is
+ready. It awaits the gate before settling reviews, downgrades failing accepts to
+ordinary revise outcomes, filters minor delivery, and records the actual gate in
+delivery receipts. Best effort and relaxed accept use the same result. Pending
+reviews recheck intent after the await; disposal aborts the browser gate lifetime.
+The controller retains each raster's result for its lifetime, so a transient
+worker failure fails that raster for the remainder of the task. Human Keep of an
+explicitly selected candidate remains a separate action.
+
+The flag defaults off and the research runner does not set it. Its delivery and
+offline replay semantics and the shared deterministic gate modules are unchanged.
+Products outside the frozen prompt domain that no supplied prompt detects remain
+unmeasured. An unmarked whole-frame product recolor can be vetoed deliberately;
+this gate favors preserving detected identity over delivering such a result.
