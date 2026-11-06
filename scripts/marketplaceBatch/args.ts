@@ -1,0 +1,94 @@
+// Command-line parsing for `npm run marketplace:batch` (MKT1 lane C). Unknown flags, missing
+// values and inconsistent SAM flag groups are usage errors (exit 2) before any file is touched.
+
+export const USAGE = `Usage: npm run marketplace:batch -- --in <dir> --out <dir> --profile amazon-main[,shopify,ebay,walmart,<custom.json>]
+  [--shadow none|contact-soft|contact-firm|drop-soft] [--format png|jpeg] [--walmart-min N] [--mask-dir <dir>]
+  [--sam none|sam2|sam31] [--sam-python P --sam-checkpoint C --sam-code-root R]
+  [--sam31-python P --sam31-checkpoint C --sam31-code-root R] [--text-prompt "product"]
+  [--concurrency 2] [--limit N]`;
+
+export class UsageError extends Error {
+  constructor(message: string) { super(message); this.name = 'UsageError'; }
+}
+
+export interface SamRuntimeArgs { readonly python: string; readonly checkpoint: string; readonly codeRoot: string }
+
+export interface BatchArgs {
+  readonly inDir: string;
+  readonly outDir: string;
+  /** Profile ids, or paths ending in `.json` for custom profiles, in the order given. */
+  readonly profiles: readonly string[];
+  readonly shadow: string;
+  /** null = each profile's own export format. */
+  readonly format: 'png' | 'jpeg' | null;
+  readonly walmartMin: number | null;
+  readonly maskDir: string | null;
+  readonly sam: 'none' | 'sam2' | 'sam31';
+  readonly sam2: SamRuntimeArgs | null;
+  readonly sam31: SamRuntimeArgs | null;
+  readonly textPrompt: string;
+  readonly concurrency: number;
+  readonly limit: number | null;
+}
+
+const VALUE_FLAGS = new Set(['--in', '--out', '--profile', '--shadow', '--format', '--walmart-min', '--mask-dir', '--sam', '--sam-python', '--sam-checkpoint', '--sam-code-root', '--sam31-python', '--sam31-checkpoint', '--sam31-code-root', '--text-prompt', '--concurrency', '--limit']);
+
+function positiveInteger(flag: string, value: string, maximum: number): number {
+  const number = Number(value);
+  if (!/^\d+$/.test(value) || !Number.isSafeInteger(number) || number < 1 || number > maximum) throw new UsageError(flag + ' must be an integer from 1 to ' + maximum + '.');
+  return number;
+}
+
+function samGroup(values: Map<string, string>, prefix: '--sam' | '--sam31', label: string): SamRuntimeArgs | null {
+  const python = values.get(prefix + '-python'); const checkpoint = values.get(prefix + '-checkpoint'); const codeRoot = values.get(prefix + '-code-root');
+  if (python === undefined && checkpoint === undefined && codeRoot === undefined) return null;
+  if (!(python && checkpoint && codeRoot)) throw new UsageError(label + ' requires ' + prefix + '-python, ' + prefix + '-checkpoint, and ' + prefix + '-code-root together.');
+  return { python, checkpoint, codeRoot };
+}
+
+export function parseBatchArgs(argv: readonly string[]): BatchArgs {
+  const values = new Map<string, string>();
+  for (let index = 0; index < argv.length; index++) {
+    const flag = argv[index]!;
+    if (flag === '--') continue;
+    if (!VALUE_FLAGS.has(flag)) throw new UsageError('Unknown argument ' + JSON.stringify(flag) + '.');
+    const value = argv[index + 1];
+    if (value === undefined || (value.startsWith('--') && VALUE_FLAGS.has(value))) throw new UsageError(flag + ' needs a value.');
+    if (values.has(flag)) throw new UsageError(flag + ' was given twice.');
+    values.set(flag, value);
+    index += 1;
+  }
+  const inDir = values.get('--in'); const outDir = values.get('--out'); const profileList = values.get('--profile');
+  if (!inDir) throw new UsageError('--in is required.');
+  if (!outDir) throw new UsageError('--out is required.');
+  if (!profileList) throw new UsageError('--profile is required.');
+  const profiles = profileList.split(',').map(entry => entry.trim()).filter(Boolean);
+  if (profiles.length === 0) throw new UsageError('--profile needs at least one profile.');
+  if (new Set(profiles).size !== profiles.length) throw new UsageError('--profile lists a profile twice.');
+  const format = values.get('--format') ?? null;
+  if (format !== null && format !== 'png' && format !== 'jpeg') throw new UsageError('--format must be png or jpeg.');
+  const walmartMinText = values.get('--walmart-min');
+  const walmartMin = walmartMinText === undefined ? null : positiveInteger('--walmart-min', walmartMinText, 10000);
+  if (profiles.includes('walmart') && walmartMin === null) throw new UsageError('The walmart profile needs --walmart-min: published minimum sizes disagree, so there is no default.');
+  const sam = values.get('--sam') ?? 'none';
+  if (sam !== 'none' && sam !== 'sam2' && sam !== 'sam31') throw new UsageError('--sam must be none, sam2, or sam31.');
+  const sam2 = samGroup(values, '--sam', 'SAM 2.1');
+  const sam31 = samGroup(values, '--sam31', 'SAM 3.1');
+  if (sam === 'sam2' && !sam2) throw new UsageError('--sam sam2 requires --sam-python, --sam-checkpoint, and --sam-code-root.');
+  if (sam === 'sam31' && !sam31) throw new UsageError('--sam sam31 requires --sam31-python, --sam31-checkpoint, and --sam31-code-root.');
+  const textPrompt = values.get('--text-prompt') ?? 'product';
+  if (textPrompt.length > 120) throw new UsageError('--text-prompt is limited to 120 characters.');
+  return {
+    inDir, outDir, profiles,
+    shadow: values.get('--shadow') ?? 'none',
+    format,
+    walmartMin,
+    maskDir: values.get('--mask-dir') ?? null,
+    sam,
+    sam2,
+    sam31,
+    textPrompt,
+    concurrency: positiveInteger('--concurrency', values.get('--concurrency') ?? '2', 16),
+    limit: values.has('--limit') ? positiveInteger('--limit', values.get('--limit')!, 1_000_000) : null,
+  };
+}
