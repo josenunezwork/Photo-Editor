@@ -1,5 +1,5 @@
 import { reason } from '../graphicsPack/contract';
-import { HELP, summary } from './copy';
+import { HELP, plannedSummary, summary, withheldSummary } from './copy';
 import { prepare, type Options } from './prepare';
 
 export function parseArgs(args: string[]): Options {
@@ -23,7 +23,7 @@ export async function main(args: string[], log: (text: string) => void = console
   if (!args.length || (args.length === 1 && args[0] === '--help')) { log(HELP); return 0; }
   try {
     const result = await prepare(parseArgs(args));
-    log(`Prepared ${result.planned} outputs from ${result.sources} sources.\n${result.csv ? summary(result.csv.completed, result.csv.held, result.csv.unfinished) + '\n' : ''}Review: ${result.out}/review.txt\nManifest: ${result.out}/manifest.json\nManifest SHA-256: ${result.manifestSha256}`);
-    return result.held ? 2 : 0;
+    log(`${plannedSummary(result.planned, result.eligible, result.predictedWithheld)}\n${result.withheld.map(withheldSummary).join('\n')}${result.withheld.length ? '\n' : ''}${result.csv ? summary(result.csv.completed, result.csv.held, result.csv.unfinished) + '\n' : ''}Review: ${result.out}/review.txt\nManifest: ${result.out}/manifest.json\nManifest SHA-256: ${result.manifestSha256}`);
+    return result.held || result.predictedWithheld ? 2 : 0;
   } catch (error) { log('Graphics preparation refused: ' + reason(error)); return 1; }
 }

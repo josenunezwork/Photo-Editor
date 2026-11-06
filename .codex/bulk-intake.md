@@ -222,3 +222,110 @@ fixed output is identical (`baseline-comparison.json`). No unrelated failures
 were changed. No producer API changes, integrated CLI replay, paid/model calls,
 pushes or merges occurred. Final-producer workflow replay remains with the
 integration owner as requested.
+
+## Mixed-folder partial preparation — 2026-11-06
+
+Base: `60721ee6c`, clean; preserve the streamed output-parent repair. Ownership
+remains the intake scripts, guide and this spec. Producer worktrees and central
+integration files remain outside this lane. One local commit, no push or merge.
+
+Strict preparation remains the default. Deliberate `--allow-held` also works in
+folder mode, retaining every selected asset and target in the Cartesian manifest.
+Only exact ordinary fit refusals (`upscale-required`,
+`projected-frame-below-one-pixel`) and bounded PNG metadata refusals may become
+predicted withheld rows. PNG metadata is considered only after the producer has
+validated the IHDR dimensions and the intake has read and hashed bounded bytes.
+JPEG early metadata refusals can precede dimension validation and remain fatal.
+Unclassified surfaced errors, all resource limits, file/identity/path
+failures and upstream audit failures remain fatal. Batch unfinished/orphan/tamper
+failures remain fatal even with the flag. No rendering or metadata repair is added.
+Inspection stops at the first recognized metadata refusal, so later chunks and
+decoded pixels remain unexamined, including any later defects. This is a bounded
+prediction of withholding for every target, never complete-container validation.
+
+Preparation reports total planned, eligible and predicted withheld counts plus
+each withheld source, target, output and exact reason. It returns exit 2 if any
+upstream hold or predicted withheld pair exists. Eligibility is a preparation
+prediction, never creative approval or proof that a rendered output passes.
+Pack keeps its full-row reports, hash rechecks and image verification unchanged.
+
+Acceptance: normal `npm run graphics:prepare` and `npm run graphics:pack` commands
+over two control PNGs (64 × 64 and 300 × 300) and 32 × 32 / 128 × 128 targets;
+four persisted rows, three emitted PNGs, one explicit no-upscale hold and no PNG
+at the withheld name. Verify the pack, original hashes, strict default and hard
+errors under the opt-in. Exercise metadata withholding and hash replacement.
+Use a private integration snapshot with complete compatible actual producer
+sources and record their commit IDs/hashes. Update focused tests and the normal
+qualification harness; run the focused suite, lint, TypeScript and verify:quick.
+
+### Mixed-folder implementation and qualification receipt
+
+Implemented additive `--allow-held` for folder mode and for downstream pairs in
+an audited completed batch subset. The manifest schema is unchanged: every
+selected asset, its original-byte SHA and every target remain present. Both
+stdout and `review.txt` separate total planned, eligible and predicted withheld
+counts; every hold identifies source, target, output name and exact reason.
+Exit 2 covers either predicted pair holds or upstream held CSV rows. Strict
+default, all independent safety/resource gates and `paths.ts` remain unchanged.
+
+> **Review clarification (2026-11-06):** The producer's PNG inspector stops at
+> recognized metadata before scanning the remaining container. The initial
+> wording that all invalid containers remain fatal was too broad. The final
+> contract above and guide explicitly say later chunks/pixels are unexamined;
+> every such source/target stays withheld with the full original hash. A test
+> covers an absent PNG tail. No new parser or metadata stripping was introduced.
+> Independent Sol review closed this documentation finding with no remaining
+> findings after checking the tests and the mandatory independent hard gates.
+
+Private integration staging:
+`/Users/josenunez/Projects/Photo Editor Research/bulk-production-20261106/intake/staging`.
+It contains this lane plus coherent **committed** producer snapshots:
+pack `1a3bbf36d41d20b37465cd81fc17d6de30d5e238` and data-merge
+`3b587d2288da1a7572d6df639bb8ce4ef796a538`. Their exact normal package commands
+were added only to staging. `STAGING-BASELINE.md` and
+`producer-copies.sha256.txt` beside staging record the setup and 23 copied file
+hashes. Both live sibling worktrees also had uncommitted changes; none were
+modified or mixed into these coherent committed snapshots. The named
+`bulk-production-integration` worktree remained at `acda64a60` without producer
+commands, so this private staging supplies the compatible CLI evidence.
+
+Evidence directory (outside Git):
+`/Users/josenunez/Projects/Photo Editor Research/bulk-production-20261106/intake/evidence`.
+
+| Check | Result |
+| --- | --- |
+| Final `npx vitest run scripts/graphicsIntake/main.test.ts` | 26 passed; 2.08 s after restoration |
+| Pack files/images/pipeline suites against committed producer | 32 passed |
+| Data-merge core/production suites with the approved local font | 18 passed |
+| Focused intake ESLint and complete intake TypeScript import graph | Passed |
+| Updated `qualification.mjs` using normal npm commands | 33 asserted commands passed |
+| Fit-refusal allowlist deliberately made permissive in staging | Both hard-error regressions failed as required; restored byte-identically |
+| `npm run verify:quick` in lane and staged candidate | Not green: same 37 app TypeScript diagnostics as baseline |
+
+`flows-22ezgS/commands.json` records every real command, exit and elapsed time;
+`RESULT.json` records qualification completion. The normal mixed-folder flow
+used two nonuniform control PNGs (64 × 64 and 300 × 300) and targets 32 × 32 /
+128 × 128. Strict preparation returned 1. Opted-in preparation returned 2
+(0.464 s), pack returned 2 (0.557 s), and independent pack verification returned
+2 (0.468 s). The persisted report is **4 planned, 3 passed, 1 withheld**; the
+64 × 64 → 128 × 128 pair is `upscale-required`, its output is null, its planned
+PNG does not exist, and verification checks exactly three delivery outputs.
+Both originals remain byte-identical, including after the deliberate source
+replacement test was restored. Mixed report SHA-256:
+`27b0d0347b2e0c5a696d33f42f1c3a74b8737a217019973c97bd2e75e508868f`.
+
+The real metadata flow preserves four planned rows, emits two eligible outputs
+and withholds both targets for a gamma-tagged original. Its manifest retains
+the original metadata bytes' SHA. Other command evidence covers source hash
+replacement, symlink/output collision, orphan, unfinished, tampered receipt,
+tampered run and tampered deliverable refusal with the opt-in. Focused tests
+also retain byte/dimension/name/source-tree/output-parent boundaries with and
+without the opt-in and keep work/memory/unknown fit errors, read failures and all-held
+Cartesian row/disk limits fatal. Preparation and synthetic qualification confer
+no creative approval; the operator/producer still owns actual image approval.
+
+The broader fast gate remains blocked by the unchanged application baseline;
+its diagnostic set is identical, and the intake import graph is independently
+green. Actual combined-tree replay and the full landing gate remain with the
+integration owner, including qualification of the siblings' newer changes.
+No producer edits, geometry/pixel changes, uploads, provider calls, push or merge.

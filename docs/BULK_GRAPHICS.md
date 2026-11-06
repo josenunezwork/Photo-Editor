@@ -31,14 +31,15 @@ needs this assertion, including an invocation on an audited spreadsheet batch.
 
 Only top-level PNG, JPG and JPEG files are selected, in deterministic filename
 order. Other regular files and subfolders are listed as skipped in `review.txt`;
-subfolders are not searched. A file with a supported extension but incompatible
-bytes refuses the entire preparation. Source-container inspection and fit
+subfolders are not searched. By default, a file with a supported extension but
+incompatible bytes or any refused source/target fit stops preparation. Source-container inspection and fit
 planning reuse the pack producer's code. Decode/render/output verification stays
 with `graphics:pack`; preparation is not a completed-delivery claim.
 
 Read `campaign-intake-01/review.txt`. It lists each selected file's exact local
 path, bytes, dimensions and SHA, every named white canvas, skipped entries, the
-planned count and exact output names. It binds the work to the SHA-256 of the
+total planned, eligible and predicted withheld counts and exact output names.
+Every predicted hold names its source, target and reason. It binds the work to the SHA-256 of the
 generated manifest. For example, two sources and three sizes plan six outputs.
 The manifest uses absolute source paths; keep the originals at those paths.
 
@@ -56,6 +57,62 @@ crop or upscale, and checks source hashes again. Replacing a source after intake
 causes that source's outputs to be withheld; it cannot silently substitute a new
 original. A partial pack has a nonzero exit code and needs review. Details and
 format restrictions are in [Graphics Delivery Pack](GRAPHICS_PACK.md).
+
+## A mixed folder with some smaller images
+
+Keep the approved originals together. Add `--allow-held` when you deliberately
+want eligible pairs prepared even if other pairs cannot fit. For example,
+64 × 64 and 300 × 300 originals with these two sizes plan **4 outputs: 3 eligible,
+1 predicted withheld**. The smaller original still gets its 32 × 32 output; only
+its 128 × 128 pair is withheld with `upscale-required`.
+
+```bash
+prepare_status=0
+npm run graphics:prepare -- folder '/work/Mixed Approved Campaign' \
+  --size small=32x32 --size large=128x128 \
+  --out '/work/mixed-intake-01' --approved-srgb-white --allow-held || prepare_status=$?
+case "$prepare_status" in
+  0|2) cat '/work/mixed-intake-01/review.txt' ;;
+  *) exit "$prepare_status" ;;
+esac
+```
+
+Exit **2** means the manifest and review were written with explicit holds; it is
+not complete success. Exit **1** stops this workflow. The status handling above
+also works in a shell using `set -e`. Read the counts and individual reasons,
+then run the normal producer commands separately:
+
+```bash
+npm run graphics:pack -- --manifest '/work/mixed-intake-01/manifest.json' \
+  --out '/work/mixed-delivery-01'
+npm run graphics:pack -- --verify '/work/mixed-delivery-01'
+```
+
+For this example, both pack commands return **2** for a verified partial pack.
+The pack's `report.json` retains all four rows: three passed outputs and one
+withheld row, with no output PNG for the refused pair. Source previews in the
+pack are separate from delivery outputs. Review `proof.html` and the three final
+images. Do not join these commands with `&&`, which would stop on the intentional
+partial exit. No per-image JSON, SHA entry or manual folder split is needed.
+
+The opt-in permits only `upscale-required`, `projected-frame-below-one-pixel`,
+and the pack's explicit PNG metadata refusal for `iCCP`, `gAMA`, `cHRM`, `cICP`,
+`mDCV`, `cLLI` or `eXIf`. PNG inspection checks bounded IHDR dimensions before
+those metadata refusals; all targets for such a source are predicted withheld.
+Its exact bytes and SHA remain in the manifest. Metadata is neither removed nor
+interpreted, and the source is never marked compatible. Early JPEG metadata
+refusals can precede dimension validation and remain blocking. Inspection stops
+at the first recognized PNG metadata refusal: later chunks and decoded pixels
+are unexamined, even if they contain another defect. Every target for that
+source stays withheld. Any unclassified error the inspector surfaces, including
+malformed-container errors and other unsupported formats, still stops preparation.
+
+Every selected original and every target remains in the manifest, including
+sources with no eligible targets. Pack rechecks each source hash and applies
+its own inspection, rendering and verification. Preparation eligibility is a
+prediction, not a passed image or creative approval. Read/path/identity errors,
+symlinks, source races, collisions, byte/work/memory/disk and global count limits
+still stop preparation even with `--allow-held`.
 
 ## Spreadsheet campaign into several sizes
 
@@ -107,6 +164,10 @@ fresh `--out` directory. This produces only the audited completed subset and
 returns exit **2**, while keeping all upstream held counts and reasons visible.
 It never releases a held row. There is no option to allow unfinished rows or
 orphans, and a batch with zero completed deliverables refuses.
+The same flag also retains ordinary downstream fit/PNG metadata holds within
+that audited completed subset. CSV row counts remain separate from the planned,
+eligible and predicted withheld source/target counts. Tampered audits always
+refuse; the flag never bypasses the producer's audit.
 
 `background.png` is an audited design asset, so it is listed as skipped, along
 with the CSV, font, metadata and receipts. Keep design proof images in their
@@ -120,7 +181,7 @@ operator assertion over already approved originals.
 
 Run `npm run graphics:prepare -- --help` for the command summary. The small
 interface has two modes and four options: repeated `--size`, `--out`, required
-`--approved-srgb-white`, and batch-only `--allow-held`.
+`--approved-srgb-white`, and deliberate partial preparation with `--allow-held`.
 
 | Bound | Maximum |
 | --- | --- |
@@ -136,7 +197,8 @@ The pack's output-disk, work and memory caps also apply. Downsize canvases or
 split approved folders if a bound refuses the plan. Data-merge's own CSV and
 rendering bounds still apply; intake can select at most 200 completed outputs
 from one audited run. Split larger campaigns upstream, preserving their audit
-trail. A target requiring upscale of any selected source refuses preparation.
+trail. A target requiring upscale of any selected source refuses preparation
+unless `--allow-held` explicitly retains that pair as predicted withheld.
 
 Target names use an ASCII letter followed by up to 35 letters, digits, `_` or
 `-`. Names are unique ignoring case. File names may contain Unicode letters,
@@ -155,8 +217,8 @@ The manifest is written last. Originals are never moved, renamed or deleted.
 
 | Exit | Meaning |
 | --- | --- |
-| 0 | Help, or complete manifest/review preparation |
-| 2 | Manifest/review prepared for explicitly approved checked subset; upstream holds remain |
+| 0 | Help, or manifest/review prepared with no upstream or predicted holds |
+| 2 | Manifest/review prepared with explicit predicted pair holds and/or upstream holds |
 | 1 | Refused, invalid, missing dependency, changed source, incomplete audit or I/O error |
 
 Technical checks establish identity, compatibility and bounded work. Visual

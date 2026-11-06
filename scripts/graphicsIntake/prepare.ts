@@ -4,13 +4,21 @@ import { caseName, exactKeys, LIMITS, parseManifest, reason, sha256, type Asset,
 import { inspectSource } from '../graphicsPack/decode';
 import { createOutput, readBounded, writeExclusive } from '../graphicsPack/files';
 import { planFit } from '../graphicsPack/render';
-import { ASSERTION, TECHNICAL, summary } from './copy';
+import { ASSERTION, TECHNICAL, plannedSummary, summary, withheldSummary } from './copy';
 import { fold, localPath, MAX_TOTAL_BYTES, outputPath, safeName, snapshot, unchanged } from './paths';
 
 export interface Options {
   mode: 'folder' | 'batch'; root: string; out: string; sizes: string[];
   approvedSrgbWhite: boolean; allowHeld: boolean;
 }
+export interface PredictedHold { source: string; target: string; output: string; reason: string }
+
+// inspectSource validates PNG IHDR dimensions before these metadata refusals.
+// The remaining chunks and pixels are unexamined; every target stays withheld.
+// Early JPEG refusals cannot establish the same bounds.
+const METADATA_HOLDS = new Set(['iCCP', 'gAMA', 'cHRM', 'cICP', 'mDCV', 'cLLI', 'eXIf']
+  .map(chunk => 'png-colour-orientation-animation-unsupported: ' + chunk));
+const FIT_HOLDS = new Set(['upscale-required', 'projected-frame-below-one-pixel']);
 interface Audit {
   completed: number; held: number; unfinished: number;
   exceptions: { row: number; id: string; reasons: { field: string; code: string }[] }[];
@@ -61,12 +69,12 @@ export function targetsFrom(sizes: string[]): Target[] {
 }
 
 export async function prepare(options: Options): Promise<{
-  out: string; planned: number; sources: number; held: number; manifestSha256: string;
+  out: string; planned: number; eligible: number; predictedWithheld: number; withheld: PredictedHold[];
+  sources: number; held: number; manifestSha256: string;
   csv: { completed: number; held: number; unfinished: number } | null;
 }> {
   if (!options.approvedSrgbWhite) throw new Error('explicit-approval-required: --approved-srgb-white');
   if (options.mode !== 'folder' && options.mode !== 'batch') throw new Error('unknown-source-mode');
-  if (options.allowHeld && options.mode !== 'batch') throw new Error('allow-held-requires-batch');
   const targets = targetsFrom(options.sizes);
   if (!targets.length || targets.length > LIMITS.targets) throw new Error('target-count-limit');
   const root = localPath(options.root), out = await outputPath(options.out, root);
@@ -87,6 +95,7 @@ export async function prepare(options: Options): Promise<{
   }
   const seen = new Set<string>();
   const assets: Asset[] = [], sourceReview: string[] = [], work: string[] = [];
+  const withheld: PredictedHold[] = [];
   let totalBytes = 0, totalWork = 0;
   for (const name of selected) {
     safeName(name);
@@ -97,19 +106,36 @@ export async function prepare(options: Options): Promise<{
     totalBytes += entry.size;
     if (totalBytes > MAX_TOTAL_BYTES) throw new Error('aggregate-source-byte-limit');
     const path = join(root, name);
-    let bytes: Buffer, info: ReturnType<typeof inspectSource>;
-    try { bytes = await readBounded(path, LIMITS.sourceBytes); info = inspectSource(bytes); }
+    let bytes: Buffer;
+    try { bytes = await readBounded(path, LIMITS.sourceBytes); }
     catch (error) { throw new Error(`${JSON.stringify(name)}: ${reason(error)}`); }
     const asset: Asset = { id: name, path, sha256: sha256(bytes), approved: true, colorSpace: 'srgb' };
+    let info: ReturnType<typeof inspectSource> | undefined, sourceHold: string | undefined;
+    try { info = inspectSource(bytes); }
+    catch (error) {
+      if (!options.allowHeld || !(error instanceof Error) || !METADATA_HOLDS.has(error.message)) {
+        throw new Error(`${JSON.stringify(name)}: ${reason(error)}`);
+      }
+      sourceHold = error.message;
+    }
     assets.push(asset);
-    sourceReview.push(`${name}\n  ${path}\n  SHA-256 ${asset.sha256}\n  ${bytes.length} bytes; ${info.width} × ${info.height} px; ${info.format}`);
+    sourceReview.push(`${name}\n  ${path}\n  SHA-256 ${asset.sha256}\n  ${bytes.length} bytes; ${info ? `${info.width} × ${info.height} px; ${info.format}` : `inspection withheld: ${sourceHold}`}`);
     for (let ti = 0; ti < targets.length; ti++) {
       const target = targets[ti]!;
-      try { totalWork += planFit(info, target).work; }
-      catch (error) { throw new Error(`${JSON.stringify(name)} → ${target.id}: ${reason(error)}`); }
+      let hold = sourceHold;
+      if (info) {
+        try { totalWork += planFit(info, target).work; }
+        catch (error) {
+          if (!options.allowHeld || !(error instanceof Error) || !FIT_HOLDS.has(error.message)) {
+            throw new Error(`${JSON.stringify(name)} → ${target.id}: ${reason(error)}`);
+          }
+          hold = error.message;
+        }
+      }
       const output = caseName(asset, target, assets.length - 1, ti);
       safeName(output);
-      work.push(`${name} → ${target.id} → ${output}`);
+      if (hold) withheld.push({ source: name, target: target.id, output, reason: hold });
+      work.push(`${name} → ${target.id} → ${output}; ${hold ? `predicted withheld: ${hold}` : 'eligible'}`);
     }
   }
   if (totalWork > LIMITS.totalWork) throw new Error('batch-work-limit');
@@ -117,6 +143,7 @@ export async function prepare(options: Options): Promise<{
   const manifestText = JSON.stringify(manifest, null, 2) + '\n';
   if (Buffer.byteLength(manifestText) > LIMITS.manifestBytes) throw new Error('manifest-byte-limit');
   const manifestSha256 = sha256(manifestText);
+  const eligible = work.length - withheld.length;
   const outputNames = assets.flatMap((asset, ai) => targets.map((target, ti) => fold(caseName(asset, target, ai, ti))));
   if (new Set(outputNames).size !== outputNames.length) throw new Error('planned-output-name-collision');
   const selectedNames = new Set(selected);
@@ -127,13 +154,15 @@ export async function prepare(options: Options): Promise<{
     `Mode: ${options.mode}; selected root: ${root}`, `Manifest SHA-256: ${manifestSha256}`,
     ASSERTION, TECHNICAL, 'No cloud/provider calls or spending.',
     `${assets.length} sources × ${targets.length} named sizes = ${work.length} planned outputs.`,
+    plannedSummary(work.length, eligible, withheld.length),
     `${totalBytes} source bytes; ${totalWork} estimated pack work units.`,
     ...(audit ? [summary(audit.completed, audit.held, audit.unfinished),
       `Checked subset opt-in: ${options.allowHeld}; upstream exceptions: ${audit.exceptions.length}; orphans: ${audit.orphans.length}.`,
       'Upstream exceptions: ' + JSON.stringify(audit.exceptions)] : []),
     '', 'SOURCES', ...sourceReview, '', 'TARGETS',
     ...targets.map(target => `${target.id}: ${target.width} × ${target.height} px; opaque white; full frame; no crop or upscale`),
-    '', `SKIPPED (${skipped.length})`, ...skipped, '', 'PLANNED WORK', ...work,
+    '', `SKIPPED (${skipped.length})`, ...skipped,
+    '', `PREDICTED WITHHELD (${withheld.length})`, ...withheld.map(withheldSummary), '', 'PLANNED WORK', ...work,
     '', 'Pass manifest.json to graphics:pack, then inspect its proof and final output images.',
   ].join('\n') + '\n';
   await unchanged(root, before);
@@ -141,6 +170,7 @@ export async function prepare(options: Options): Promise<{
   const folder = await createOutput(out, Buffer.byteLength(manifestText) + Buffer.byteLength(review));
   await writeExclusive(folder, 'review.txt', review);
   await writeExclusive(folder, 'manifest.json', manifestText);
-  return { out, planned: work.length, sources: assets.length, held: audit?.held ?? 0, manifestSha256,
+  return { out, planned: work.length, eligible, predictedWithheld: withheld.length, withheld,
+    sources: assets.length, held: audit?.held ?? 0, manifestSha256,
     csv: audit ? { completed: audit.completed, held: audit.held, unfinished: audit.unfinished } : null };
 }
