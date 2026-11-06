@@ -37,3 +37,30 @@ describe('accept with open issues', () => {
     }
   });
 });
+
+type Row = 'met' | 'unmet' | 'unclear';
+function critique(verdict: 'accept' | 'revise' | 'reject', rows: readonly [Row, Row], ids: { met: string[]; unmet: string[] }, preservation: 'preserved' | 'unclear' = 'preserved') {
+  return { proposal: { kind: 'critique', verdict, uncertainReason: null, summary: 'The body recolor is incomplete.', issues: verdict === 'accept' ? [] : ['The body still shows white panels.'], metRequirementIds: ids.met, unmetRequirementIds: ids.unmet, sourceComparison: {
+    revision: 'source-comparison-v2', reviewScope: 'individual-item', edgeEvidence: 'sufficient',
+    requirements: rows.map((result, index) => ({ requirementId: `req-${index + 1}`, sourceObservation: 'Source area is visible.', candidateObservation: 'Candidate area is visible.', result })),
+    preservation: { sourceLandmarks: ['Rear lamp'], candidateDifferences: ['Body color'], result: preservation },
+    localizedEvidence: { version: GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, findings: [] },
+  } } };
+}
+
+// wave40: Claude critics named a definitely unmet requirement beside unclear rows and the host coerced the whole critique to uncertain, stopping the task.
+describe('revise or reject with an unmet requirement beside unclear rows', () => {
+  it('keeps the critic verdict and keeps unclear requirements out of met', () => {
+    expect(validateGeneralImageModelProposal(critique('revise', ['unmet', 'unclear'], { met: [], unmet: ['req-1'] }), critic)).toMatchObject({ verdict: 'revise', summary: 'The body recolor is incomplete.', metRequirementIds: [], unmetRequirementIds: ['req-1'] });
+    expect(validateGeneralImageModelProposal(critique('reject', ['unmet', 'unclear'], { met: [], unmet: ['req-1'] }), critic)).toMatchObject({ verdict: 'reject', metRequirementIds: [], unmetRequirementIds: ['req-1'] });
+    expect(validateGeneralImageModelProposal(critique('revise', ['unmet', 'met'], { met: ['req-2'], unmet: ['req-1'] }, 'unclear'), critic)).toMatchObject({ verdict: 'revise', metRequirementIds: [], unmetRequirementIds: ['req-1'] });
+  });
+
+  it('still coerces accept with unclear rows, revise without an unmet row and mismatched ID lists to uncertain', () => {
+    const uncertain = { verdict: 'uncertain', uncertainReason: 'insufficient-evidence', summary: 'Source comparison does not establish a consistent visual outcome.' };
+    expect(validateGeneralImageModelProposal(critique('accept', ['met', 'unclear'], { met: ['req-1'], unmet: [] }), critic)).toMatchObject(uncertain);
+    expect(validateGeneralImageModelProposal(critique('revise', ['unclear', 'unclear'], { met: [], unmet: [] }), critic)).toMatchObject(uncertain);
+    expect(validateGeneralImageModelProposal(critique('revise', ['unmet', 'unclear'], { met: [], unmet: ['req-1', 'req-2'] }), critic)).toMatchObject(uncertain);
+    expect(validateGeneralImageModelProposal(critique('revise', ['unmet', 'unclear'], { met: ['req-2'], unmet: ['req-1'] }), critic)).toMatchObject(uncertain);
+  });
+});
