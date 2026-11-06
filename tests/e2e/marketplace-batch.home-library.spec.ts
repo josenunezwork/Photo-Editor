@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import { PNG } from 'pngjs';
 import { validateMarketplaceReport } from '@/lib/marketplace/report';
-import { COPY, RULE_LABELS, SKIP_LABELS } from '@/ui/projects/marketplace-batch-lazy/marketplaceBatchCopy';
+import { COPY, RULE_LABELS, SHADOW_LABELS, SKIP_LABELS } from '@/ui/projects/marketplace-batch-lazy/marketplaceBatchCopy';
 import { collectBrowserErrors, expectProjectHub } from './helpers';
 
 function fixture(kind: 'disk' | 'tiny' | 'opaque'): Buffer {
@@ -41,8 +41,11 @@ test('runs cutout images offline and reviews failures before downloading passing
   ]);
   await expect(dialog.getByText(COPY.runsHere, { exact: true })).toHaveCount(2);
   await expect(dialog.getByText(`${COPY.skipped}: ${SKIP_LABELS.opaque}`, { exact: true })).toHaveCount(1);
-  await dialog.getByRole('button', { name: COPY.run(3), exact: true }).click();
-  await dialog.getByRole('button', { name: COPY.stop, exact: true }).focus();
+  await dialog.getByRole('radio', { name: SHADOW_LABELS.none, exact: true }).focus();
+  await page.keyboard.press('Tab');
+  await expect(dialog.getByRole('button', { name: COPY.run(3), exact: true })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(dialog.getByRole('button', { name: COPY.stop, exact: true })).toBeFocused();
   await expect(dialog.locator('[data-marketplace-run-state]')).toHaveAttribute('data-marketplace-run-state', 'done');
   await expect(dialog.getByRole('heading', { name: COPY.results, exact: true })).toBeFocused();
   await expect(dialog.getByRole('status')).toHaveCount(1);
@@ -82,7 +85,10 @@ test('runs cutout images offline and reviews failures before downloading passing
   await page.keyboard.press('Enter');
   const reportFile = await reportDownload;
   expect(reportFile.suggestedFilename()).toBe('marketplace-report.json');
-  const report = JSON.parse(await readFile((await reportFile.path())!, 'utf8'));
+  const reportPath = testInfo.outputPath('marketplace-complete-report.json');
+  await reportFile.saveAs(reportPath);
+  await testInfo.attach('Complete downloaded report', { path: reportPath, contentType: 'application/json' });
+  const report = JSON.parse(await readFile(reportPath, 'utf8'));
   expect(report.schema).toBe('marketplace-batch-report-v1');
   expect(report.summary.checked).toBe(2);
   expect(report.completion).toEqual({ state: 'complete', planned: 3, completed: 2, skipped: 1, unfinished: 0 });
@@ -96,13 +102,16 @@ test('runs cutout images offline and reviews failures before downloading passing
   await dialog.getByRole('button', { name: COPY.download(1), exact: true }).click();
   const imageFile = await imageDownload;
   expect(imageFile.suggestedFilename()).toBe('cutout-disk-amazon-main.png');
-  expect((await readFile((await imageFile.path())!)).subarray(0, 8)).toEqual(Buffer.from([137,80,78,71,13,10,26,10]));
+  const imagePath = testInfo.outputPath(imageFile.suggestedFilename());
+  await imageFile.saveAs(imagePath);
+  await testInfo.attach('Passing downloaded image', { path: imagePath, contentType: 'image/png' });
+  expect((await readFile(imagePath)).subarray(0, 8)).toEqual(Buffer.from([137,80,78,71,13,10,26,10]));
   expect(downloaded).toEqual(['cutout-disk-amazon-main.png']);
   expect(external).toEqual([]);
   errors.assertClean();
 });
 
-test('stops with focused Stop, announces partial completion and downloads its planned counts', async ({ page }) => {
+test('stops with focused Stop, announces partial completion and downloads its planned counts', async ({ page }, testInfo) => {
   const errors = collectBrowserErrors(page);
   await page.setViewportSize({ width: 375, height: 812 });
   await page.addInitScript(() => window.localStorage.clear());
@@ -118,17 +127,23 @@ test('stops with focused Stop, announces partial completion and downloads its pl
     const observer = new MutationObserver(() => {
       const status = element.querySelector('[role="status"]');
       const stop = [...element.querySelectorAll('button')].find(button => button.textContent === copy.stop);
-      if (stop && status?.textContent === copy.progress) {
-        stop.focus(); stop.click(); observer.disconnect();
+      if (stop && document.activeElement === stop && status?.textContent === copy.progress) {
+        stop.click(); observer.disconnect();
       }
     });
     observer.observe(element, { subtree: true, childList: true, characterData: true });
   }, { stop: COPY.stop, progress: COPY.progress(3, 10, null) });
-  await dialog.getByRole('button', { name: COPY.run(10), exact: true }).click();
+  await dialog.getByRole('radio', { name: SHADOW_LABELS.none, exact: true }).focus();
+  await page.keyboard.press('Tab');
+  await expect(dialog.getByRole('button', { name: COPY.run(10), exact: true })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(dialog.getByRole('button', { name: COPY.stop, exact: true })).toBeFocused();
   await expect(dialog.locator('[data-marketplace-run-state]')).toHaveAttribute('data-marketplace-run-state', 'stopped');
   await expect(dialog.getByRole('heading', { name: COPY.results })).toBeFocused();
   await expect(dialog.getByRole('status')).toHaveCount(1);
   await expect(dialog.getByRole('status')).toHaveText(`${COPY.stopped} ${COPY.results}: ${COPY.summary(3, 0, 0, 3)} ${COPY.unfinished(7)}`);
+  await page.screenshot({ path: testInfo.outputPath('marketplace-stopped-results.png') });
+  await testInfo.attach('Stopped results with retained focus', { path: testInfo.outputPath('marketplace-stopped-results.png'), contentType: 'image/png' });
   await page.keyboard.press('Tab');
   await expect(dialog.getByRole('checkbox', { name: COPY.includeWarnings })).toBeFocused();
   await page.keyboard.press('Tab');
@@ -136,7 +151,12 @@ test('stops with focused Stop, announces partial completion and downloads its pl
   await expect(dialog.getByRole('button', { name: COPY.report })).toBeInViewport({ ratio: 1 });
   const download = page.waitForEvent('download');
   await page.keyboard.press('Enter');
-  const report = JSON.parse(await readFile((await (await download).path())!, 'utf8'));
+  const reportFile = await download;
+  expect(reportFile.suggestedFilename()).toBe('marketplace-report.json');
+  const reportPath = testInfo.outputPath('marketplace-stopped-report.json');
+  await reportFile.saveAs(reportPath);
+  await testInfo.attach('Stopped downloaded report', { path: reportPath, contentType: 'application/json' });
+  const report = JSON.parse(await readFile(reportPath, 'utf8'));
   expect(report.completion).toEqual({ state: 'stopped', planned: 10, completed: 3, skipped: 0, unfinished: 7 });
   expect(report.images).toHaveLength(3);
   expect(validateMarketplaceReport(report).ok).toBe(true);

@@ -1,5 +1,12 @@
 # MKT2 — Marketplace-ready batch inside the editor: pick, run, review failures first, export (2026-11-06)
 
+**Current integration status (2026-11-06):** the two focused Phase 1 browser cases and the
+five-context census pass on the approved CX1/DG2 + MKT2 combined source at `fe2ce813e`.
+The final combined receipt at the end of this file supersedes the earlier pending-browser
+statements. MKT1b's rejected candidate and Phase 2 remain excluded. This follow-up changes
+only the focused test, one earned marketplace census counter, and this receipt; product
+source is unchanged.
+
 **READ FIRST:** `AGENTS.md` (Directory layout, Session hygiene, Guardrails), then `PLAN.md`. Then
 `.codex/mkt1-marketplace-ready-batch.md` in full, **including every DEVIATION block at the end**:
 the code no longer matches MKT1's "Suggested design" in several places, and the deviations are the
@@ -876,7 +883,8 @@ Implemented within the Phase 1 ownership table plus the bounded numerical-leaf a
 
 - `render.ts` and its six tests: codec-injected rendering, exact flattening, encoded-byte
   checking, deterministic exports, shadow/JPEG refusals and the explicit CLI-sequence oracle.
-- `marketplace-batch-lazy/`: file/folder/project intake, cached classification and decode,
+- `marketplace-batch-lazy/`: file/folder/project intake (the frozen-review follow-up below
+  replaces cached decode with reloadable sources and content identity),
   four profiles with Walmart validation, local alpha rendering, atomic Stop, isolated image
   errors, failures-first cards with limits, set summary, image/report downloads and URL cleanup.
   The worker port has fake-port coverage only. No browser worker client exists in Phase 1.
@@ -1008,8 +1016,8 @@ paid call, push, merge, rebase, unrelated change, or budget increase is included
    A layout effect moves an actively focused Stop to the Results heading after completion;
    a deliberate focus move elsewhere wins. The former duplicate stopped status is removed.
 2. The shared Dialog body owns vertical scrolling. The nested 75vh scroller is removed;
-   actions/results remain in normal document order. Browser geometry/census proof is pending
-   the owner's exclusive-slot marker at this initial implementation checkpoint.
+   actions/results remain in normal document order. Browser geometry/census proof was pending
+   at this initial implementation checkpoint; the final combined receipt below closes it.
 3. Intake retains the original file/project loader or directory handle, route, dimensions
    and a SHA-256 content identity, never a loader closure over decoded/loaded buffers. The
    inspection WeakMap is removed. Every load transfers a fresh temporary container whose
@@ -1069,9 +1077,10 @@ Luna latest (`gpt-6-luna`) for source discovery, Sol latest (`gpt-6.1-sol`) for 
 
 The focused E2E is extended for real focused Stop completion, single accessible status,
 normal keyboard scrolling to near-bottom export at 375 × 812, actual downloaded completion
-JSON, and a positive scrolled results screenshot. It has **not yet run** at this checkpoint.
-No Playwright/server/census starts until
-`/Users/josenunez/Projects/Photo Editor Research/astra-lanes/out/mkt2-fix-browser.ready` exists.
+JSON, and a positive scrolled results screenshot. It was **not yet run** at this historical
+checkpoint, which waited for
+`/Users/josenunez/Projects/Photo Editor Research/astra-lanes/out/mkt2-fix-browser.ready`.
+The final integration follow-up received the exclusive browser slot explicitly at launch.
 
 ### Frozen implementation and bundle receipt
 
@@ -1110,5 +1119,120 @@ route marketplace code into Agent buckets.
   SHA-256 values, runtime, root sizes and budget line. Graph data is
   `/tmp/mkt2-fix-graph.json`.
 
-Browser qualification and five-context census remain pending the explicit ready marker.
-No positive results screenshot or browser/census success is claimed by this frozen receipt.
+This frozen source/bundle receipt did not claim browser/census success. The combined browser
+and census qualification, including positive results screenshots, is recorded below.
+
+## Final combined Phase 1 browser and census receipt — 2026-11-06
+
+Checkout: `/Users/josenunez/Projects/pe-harness-wt/mkt2-takeover-integration`.
+Branch: `codex/marketplace-ui-integration-20261106`. The clean starting/product source is
+`fe2ce813e0047e15c4a238004d503f128406214a`, combining approved CX1/DG2 and MKT2
+`fb3048bef` (implementation `1828d1d18`). The owner explicitly granted the exclusive heavy
+browser slot at launch. Node `26.12.1`, npm `11.20.0`, macOS; one browser worker throughout.
+No MKT1b candidate, Phase 2, provider/API call, other-checkout edit, merge, rebase or push.
+
+All final proof is retained outside Git at:
+
+`/Users/josenunez/Projects/Photo Editor Research/astra-lanes/integration-20261106/mkt2-phase1-browser-final/`
+
+Its `README.md` indexes the evidence; `commands.jsonl` records exact commands, environment,
+timestamps and exit codes. `identity.json` records the starting checkout/runtime, and
+`final-identity.json` records the resulting commit, clean status and changed-file hashes.
+The census reports identify the product-source parent HEAD; the test/baseline edits are
+pinned separately by that final manifest. The nested initial/final artifact directories
+retain traces and screenshots; the final archive also retains the downloaded files.
+The convenient top-level copies are final outputs.
+
+### Browser proof and narrowly necessary test correction
+
+Both initial cases passed unchanged: **2 passed, 14.6 s**, after collection reported exactly
+**2 tests in 1 file**, both in `chromium-desktop`. There was no observed product failure.
+Read-only review identified a coverage gap: the tests programmatically focused Stop, which
+could hide a focus-preservation regression. The sole writer corrected the owned test:
+
+- Starting from No shadow, real Tab reaches Run; real Enter starts the batch; both cases
+  assert that Stop retains focus. Completion moves that focus to Results.
+- The exact-three-completed observer requires Stop to already hold focus and never assigns
+  it. Its Stop activation remains a deterministic DOM click at the real progress signal;
+  this is not evidence of keyboard activation of Stop itself. Export traversal and report
+  activation use real Tab/Enter.
+- The actual complete/stopped downloaded JSON and passing PNG are saved and attached, and
+  stopped results receive a positive screenshot. No verdict, count, ordering, status,
+  scrolling, download, off-origin or error expectation was weakened.
+
+Final commands (the same file, project, port band and worker count as the initial run):
+
+```bash
+E2E_PORT_BASE=5300 npx playwright test tests/e2e/marketplace-batch.home-library.spec.ts --project=chromium-desktop --workers=1 --list
+E2E_PORT_BASE=5300 npx playwright test tests/e2e/marketplace-batch.home-library.spec.ts --project=chromium-desktop --workers=1 --trace=on
+```
+
+Final collection: **2 tests in 1 file**; final execution: **2 passed, 14.1 s** (10.8 s and
+2.2 s). Logs: `e2e-collection-final.log`, `e2e-final.log`. Servers use private ports
+5300/5308 and private Vite caches; they close before census starts.
+
+The successful run checks failures-first ordering, a passing shaded disk, skipped opaque
+PNG, one atomic status, one vertical scroller at **375 × 812**, reachable keyboard exports,
+zero browser errors, and zero off-origin requests. The downloaded complete report records
+`complete / planned 3 / completed 2 / skipped 1 / unfinished 0`, with 1 pass and 1 fail.
+The stopped run records exactly `stopped / planned 10 / completed 3 / skipped 0 /
+unfinished 7`, three report images, and zero browser errors. Both reports pass the existing
+v1 validator; additive completion fields are asserted separately, not claimed as validator
+coverage. Exact files: `marketplace-complete-report.json`, `marketplace-stopped-report.json`,
+and `cutout-disk-amazon-main.png`.
+
+Visually inspected final `marketplace-results.png`, `marketplace-phone-export.png` and
+`marketplace-stopped-results.png`: real result cards are present, the passing disk and
+failed tiny square are distinct, the narrow export controls are visible, and the stopped
+Results heading has its focus ring. The downloaded PNG was also inspected. Final disk
+stages are layout **215.9 ms**, export **286.7 ms**, check **803.0 ms**: **1305.6 ms** total,
+excluding intake and UI work; this is not an end-to-end responsiveness measurement.
+
+### Five-context census and preserved baseline
+
+Both full serial tours pass. Commands use separate free port **5320**, after Playwright exits:
+
+```bash
+node scripts/ui-census.mjs --port 5320 --concurrency 1 --out '/Users/josenunez/Projects/Photo Editor Research/astra-lanes/integration-20261106/mkt2-phase1-browser-final/census-initial'
+node scripts/ui-census.mjs --port 5320 --concurrency 1 --out '/Users/josenunez/Projects/Photo Editor Research/astra-lanes/integration-20261106/mkt2-phase1-browser-final/census-final'
+```
+
+The initial tour measures `tablet1024touch / hub.marketplace / clipped` falling **1 → 0**
+after the integrated single-scroller fix. Only that permitted marketplace counter is
+lowered. The final tour passes against the restricted baseline: all ten gated marketplace
+counters are **zero** in all five contexts, with no new clipped controls, errors or horizontal
+overflow. `baseline-audit.json` proves that every other limit and the original provenance
+remain unchanged. Reports and all screenshots are under `census-{initial,final}/`;
+command logs are `census-{initial,final}.log`.
+
+Unrelated improvements remain unbanked. Existing non-gated menu-height warnings remain
+visible: Select **530 → 558**, Window **263 → 319** in the four wider contexts, identically
+in the initial and final tours. No baseline value is raised or refreshed to admit them.
+
+### Scope and remaining limits
+
+Final focused ESLint passes: `npx eslint tests/e2e/marketplace-batch.home-library.spec.ts`
+(`focused-eslint.log`). `git diff --check` also passes. `npm run verify:quick` remains red
+at app typecheck with **37 diagnostics**; chained script typecheck/lint/unit stages do not
+run. Compared with the archived original MKT2 baseline, all file/code/message identities
+match; one controller diagnostic moves from line **1140 to 1144** after approved DG2
+integration, so the raw diagnostic lines are not byte-identical. No diagnostic names a
+changed file. Evidence: `verify-quick.log`, `historical-typecheck-baseline.log`, and
+`typecheck-comparison.json`. `npm run docs:check` stops at the same existing
+`scripts/generalImageWorker/service.ts` missing `// SECTION MAP` header (`docs-check.log`).
+Neither baseline failure is changed or waived; this is focused browser/census qualification,
+not a green repository-wide gate.
+
+Read-only Sol-latest (`gpt-6.1-sol`, resolved from the current catalog) review found no
+remaining material issue in the test/baseline diff or the owned source paths; its evidence
+is `review-receipt.txt`. All edits were made by the sole writer. No product source changed,
+so this follow-up does **not** require product-bundle requalification by the integrator.
+It makes no new Node 24 bundle claim; the earlier bundle measurements above remain their
+own receipts. No full corpus, full browser suite, bundle build or `npm run gate` ran here.
+
+Native folder selection, populated Library-project intake, populated touch-device results,
+physical devices and assistive-technology use remain unqualified by this browser lane.
+Folder/source-retention behavior is unchanged from the reviewed implementation and its prior
+unit receipt. The populated narrow result proof uses a resized desktop browser; the census
+separately covers the idle marketplace surface in touch/mobile contexts. Worker/SAM,
+CLI/browser byte parity, live-provider behavior and Phase 2 remain outside this acceptance.

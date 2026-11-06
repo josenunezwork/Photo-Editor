@@ -601,7 +601,7 @@
           "status": "ok",
           "tightInputs": 0,
           "truncated": 0,
-          "clipped": 1,
+          "clipped": 0,
           "unspaced": 0,
           "lowContrast": 0,
           "unnamed": 0,
