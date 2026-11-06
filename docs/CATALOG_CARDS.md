@@ -43,7 +43,7 @@ npm run catalog:cards -- verify --out '/work/catalog-run'
 
 The approval binds the exact config, partial allowance, all frozen batch/photo
 files, literal row identities, fitted geometry, expected composed bytes, sample
-bytes, every regenerated thumbnail and exact proof HTML. Source and dependency hashes bind the composer version.
+bytes, every regenerated thumbnail and exact proof HTML. Hashes of the composer and selected processing modules bind the source version. The upstream audit and exact pixel replay check the rendered result.
 `run` reconstructs the approved plan, copies its evidence into the new run, and
 rechecks the current original batch and referenced supported photo candidates against the frozen
 file inventory and original directory/file device-and-inode identities before
@@ -109,11 +109,12 @@ resource-limit failures cannot be allowed by `--allow-held`.
 
 ## Forward the checked cards
 
-After successful catalog verification and visual review, use the directory
-without copying, manually selecting or renaming cards:
+After reviewing the catalog, give size preparation the **run root**. It verifies
+the catalog, selects the eligible promotions and binds the exact card checksums
+while building the size plan. A separate verification command is optional here.
 
 ```sh
-npm run graphics:prepare -- folder '/work/catalog-run/deliverables' \
+npm run graphics:prepare -- catalog '/work/catalog-run' \
   --size square=600x600 --size wide=900x500 \
   --out '/work/card-sizes' --approved-srgb-white
 npm run graphics:pack -- --manifest '/work/card-sizes/manifest.json' \
@@ -121,11 +122,12 @@ npm run graphics:pack -- --manifest '/work/card-sizes/manifest.json' \
 npm run graphics:pack -- --verify '/work/card-delivery'
 ```
 
-Choose sizes that do not upscale the cards; the example sizes are illustrative.
-`graphics:pack` consumes the generated manifest whose sources point directly
-into `deliverables/`. No per-card manifest editing is needed. A partial catalog's
-held rows stay in its own report: downstream folder mode sees only its checked
-cards and does not independently claim CSV completeness. See [bulk graphics](BULK_GRAPHICS.md).
+Choose sizes that fit the full card without upscaling. To export the completed
+rows of a partial catalog, review the exceptions and add `--allow-held` to
+`graphics:prepare`. Its exit code 2 records the partial selection in the review.
+Pack rechecks the approved card hashes when it renders each size. The
+[verified catalog workflow](BULK_GRAPHICS.md#verified-catalog-cards-into-several-sizes)
+explains how to read the size plan and handle partial results.
 
 ## Verification, limits and recovery
 

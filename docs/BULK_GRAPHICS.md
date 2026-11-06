@@ -2,13 +2,9 @@
 
 Choose the starting point for your job.
 
-To place exact SKU product photos into audited retail masters before sizing, use
-[Local Catalog Cards](CATALOG_CARDS.md). Its checked `deliverables/` folder feeds
-the approved-folder workflow below directly.
-
 - **One design, many prices, offers or locations.** Follow [CSV Data Merge](DATA_MERGE.md) to prepare a sample using your artwork and font. Review the proof, approve it and render one master PNG per passing row. Then use [the audited batch workflow](#spreadsheet-campaign-into-several-sizes) below to produce all delivery sizes.
 - **A folder of approved campaign or product images.** Start with [one approved image folder](#one-approved-image-folder) below. Enter the canvas sizes once for the entire folder.
-- **A completed catalog card run.** Use [verified catalog cards](#verified-catalog-cards-into-several-sizes) below to carry each promotion, SKU, approved card and upstream hold into the size plan in one invocation.
+- **Different product photos and prices.** Use [Local Catalog Cards](CATALOG_CARDS.md) to pair each promotion with its SKU photo. Then use [verified catalog cards](#verified-catalog-cards-into-several-sizes) below to carry each promotion, SKU, approved card and upstream hold into the size plan in one invocation.
 
 These workflows run locally. `graphics:prepare` records exact sources and sizes in a new directory. `graphics:pack` renders the files and writes a proof page. Original files stay in place. Auditing a CSV batch requires the Chromium version and platform used to create the masters.
 
