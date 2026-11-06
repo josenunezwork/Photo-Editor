@@ -1,3 +1,5 @@
+import { basename } from 'node:path';
+import { chooseMark, type VisibilityEvidence } from './pixels/visibility';
 import { decodeSource } from '../graphicsPack/decode';
 import { deadline } from './contract';
 import { alphaEvidence, crop, cropBox, encoded, overview } from './images';
@@ -5,6 +7,7 @@ import { boundLogo, boundSource, type Plan } from './plan';
 import { AssetHold, markPhoto, trimAsset, type Box } from './pixels/index';
 
 export interface Row {
+  visibility?: VisibilityEvidence;
   index: number; name: string; status: 'delivered' | 'held' | 'skipped'; reason: string | null;
   sourceSha256: string | null; output: string | null;
   sourceSize: { width: number; height: number } | null;
@@ -21,7 +24,10 @@ export type Emit = (name: string, bytes: Uint8Array | string) => Promise<void>;
 
 export async function produce(plan: Plan, emit: Emit, started: number): Promise<Report> {
   const job = plan.options.job;
+  if (job.mode === 'mark' && job.visibility && (!plan.logo || !plan.lightLogo)
+    || plan.lightLogo && (job.mode !== 'mark' || !job.visibility)) throw new Error('visibility-artwork-binding-required');
   const logo = plan.logo ? await decodeSource(await boundLogo(plan.logo)) : null;
+  const lightLogo = plan.lightLogo ? await decodeSource(await boundLogo(plan.lightLogo)) : null;
   const logoAlpha = logo ? alphaEvidence(logo) : null;
   if (logo && logoAlpha && (!logoAlpha.nonzeroAlphaPixels || !logoAlpha.transparentPixels && !logoAlpha.partialAlphaPixels)) throw new Error('supplied-logo-requires-visible-transparency');
   const rows: Row[] = [];
@@ -38,9 +44,18 @@ export async function produce(plan: Plan, emit: Emit, started: number): Promise<
       const decoded = await decodeSource(bytes);
       if (decoded) {
         if (plan.logo) await boundLogo(plan.logo);
+        if (plan.lightLogo) await boundLogo(plan.lightLogo);
         let result: ReturnType<typeof trimAsset> | ReturnType<typeof markPhoto> | null = null;
         try {
-          result = job.mode === 'trim' ? trimAsset(decoded, job) : markPhoto(decoded, logo!, job);
+          if (job.mode === 'mark' && job.visibility && logo && lightLogo && plan.logo && plan.lightLogo) {
+            row.visibility = chooseMark(decoded, logo, lightLogo, job, job.visibility, [
+              { variant: 'dark', name: basename(plan.logo.path), sha256: plan.logo.sha256 },
+              { variant: 'light', name: basename(plan.lightLogo.path), sha256: plan.lightLogo.sha256 },
+            ]);
+            row.placement = row.visibility.placement;
+            if (row.visibility.selectedArtwork) result = markPhoto(decoded, row.visibility.selectedArtwork.variant === 'dark' ? logo : lightLogo, job);
+            else row.reason = row.visibility.reason;
+          } else result = job.mode === 'trim' ? trimAsset(decoded, job) : markPhoto(decoded, logo!, job);
         } catch (error) {
           if (!(error instanceof AssetHold)) throw error;
           row.reason = error.code;

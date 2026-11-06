@@ -1,3 +1,4 @@
+import { VISIBILITY_COPY, visibilityRuleText, visibilityCandidateText, visibilityRegionText, selectedArtworkText } from './copy';
 import { alphaText, assumptionText, boxText, COPY, dimensionsText, discardedText, inspectionText, logoText, operationText, placementText, summaryText } from './copy';
 import type { Plan } from './plan';
 import type { Report, Row } from './produce';
@@ -22,6 +23,13 @@ function rowHtml(row: Row, mode: string): string {
       <details open><summary>${COPY.crops}</summary><div class="pair native">${figure(`proof/${id}-crop-before.png`, COPY.before, box.width)}${figure(`proof/${id}-crop-after.png`, COPY.after, box.width)}</div></details>
       <details><summary>${COPY.magnify}</summary><div class="pair zoom">${figure(`proof/${id}-crop-before.png`, COPY.before, box.width * 2)}${figure(`proof/${id}-crop-after.png`, COPY.after, box.width * 2)}</div></details>`;
     } else content += `<p>${escape(discardedText(row))}</p><details><summary>${COPY.nativeArtwork}</summary>${figure(row.output, COPY.after, row.outputSize.width)}</details>`;
+  }
+  if (row.visibility) {
+    const evidence = row.visibility;
+    content += `<section aria-label="${VISIBILITY_COPY.title}"><h3>${VISIBILITY_COPY.title}</h3><p>${escape(visibilityRuleText(evidence.minRatio))}</p>
+      <p>${escape(VISIBILITY_COPY.reasons[evidence.reason] ?? evidence.reason)}</p><p class="identity">${escape(selectedArtworkText(evidence.selectedArtwork))}</p>
+      ${evidence.candidates.map(candidate => `<p class="identity">${escape(visibilityCandidateText(candidate))}</p><ul>${candidate.regions.map(region => `<li>${escape(visibilityRegionText(region))}</li>`).join('')}</ul>`).join('')}
+      <p>${VISIBILITY_COPY.domain}</p></section>`;
   }
   return `<article id="row-${id}"><h2>${id}. ${escape(row.name)} <span>${row.status}</span></h2>${content}
     ${row.sourceSha256 ? `<details><summary>${COPY.sourceHash}</summary><code>${row.sourceSha256}</code></details>` : ''}</article>`;

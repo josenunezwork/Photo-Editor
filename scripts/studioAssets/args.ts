@@ -7,7 +7,7 @@ export function args(argv: string[]): { verify: string } | { run: Options } | { 
   const flags = new Map<string, string | true>();
   const booleans = new Set(['--assume-srgb', '--allow-held']);
   const allowed = mode === 'trim' ? ['--input', '--out', '--padding', '--canvas', ...booleans]
-    : mode === 'mark' ? ['--input', '--out', '--logo', '--anchor', '--inset', '--opacity', ...booleans] : ['--out'];
+    : mode === 'mark' ? ['--input', '--out', '--logo', '--anchor', '--inset', '--opacity', '--light-logo', '--critical-regions', '--min-visibility', ...booleans] : ['--out'];
   for (let i = 0; i < rest.length; i++) {
     const key = rest[i]!;
     if (!allowed.includes(key) || flags.has(key)) throw new Error('unknown-or-duplicate-option: ' + key);
@@ -35,7 +35,9 @@ export function args(argv: string[]): { verify: string } | { run: Options } | { 
     if (!match) throw new Error('canvas-must-be-WIDTHxHEIGHT');
     canvas = { width: Number(match[1]), height: Number(match[2]) };
   }
+  const visibility = ['--light-logo', '--critical-regions', '--min-visibility'].some(key => flags.has(key))
+    ? { lightLogo: text('--light-logo'), minRatio: numeric('--min-visibility'), regions: JSON.parse(text('--critical-regions')) as unknown } : undefined;
   return { run: parseOptions({ input: text('--input'), out: text('--out'), assumeSrgb: flags.has('--assume-srgb'), allowHeld: flags.has('--allow-held'),
     job: mode === 'trim' ? { mode, padding: numeric('--padding'), ...(canvas ? { canvas } : {}) }
-      : { mode, logo: text('--logo'), anchor: text('--anchor'), inset: numeric('--inset'), opacity: numeric('--opacity') } }) };
+      : { mode, logo: text('--logo'), anchor: text('--anchor'), inset: numeric('--inset'), opacity: numeric('--opacity'), ...(visibility ? { visibility } : {}) } }) };
 }

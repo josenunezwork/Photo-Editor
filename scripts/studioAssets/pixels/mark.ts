@@ -5,6 +5,20 @@ export type MarkResult = { image: Raster; placement: Box; visibleChangedPixels: 
 
 const linearBytes = Float64Array.from({ length: 256 }, (_, byte) => srgbToLinearChannel(byte / 255));
 
+export function compositeByte(before: number, mark: number, alpha: number): number {
+  const linear = linearBytes[mark]! * alpha + linearBytes[before]! * (1 - alpha);
+  return Math.round(255 * linearToSrgbChannel(linear));
+}
+
+export function markPlacement(source: Raster, mark: Raster, options: MarkOptions): Box {
+  const x = options.anchor.endsWith('left') ? options.inset : source.width - mark.width - options.inset;
+  const y = options.anchor.startsWith('top') ? options.inset : source.height - mark.height - options.inset;
+  if (x < 0 || y < 0 || x + mark.width > source.width || y + mark.height > source.height) {
+    throw new AssetHold('placement-out-of-bounds');
+  }
+  return { x, y, width: mark.width, height: mark.height };
+}
+
 /** Native source-over on opaque photos; zero-alpha logo pixels never enter color math. */
 export function markPhoto(source: Raster, mark: Raster, options: MarkOptions): MarkResult {
   markOptions(options);
@@ -15,12 +29,8 @@ export function markPhoto(source: Raster, mark: Raster, options: MarkOptions): M
   let coveredPixels = 0;
   for (let i = 3; i < mark.data.length; i += 4) if (mark.data[i] !== 0) coveredPixels++;
   if (coveredPixels === 0) throw new AssetHold('empty-mark');
-  const x = options.anchor.endsWith('left') ? options.inset : source.width - mark.width - options.inset;
-  const y = options.anchor.startsWith('top') ? options.inset : source.height - mark.height - options.inset;
-  if (x < 0 || y < 0 || x + mark.width > source.width || y + mark.height > source.height) {
-    throw new AssetHold('placement-out-of-bounds');
-  }
-  const placement = { x, y, width: mark.width, height: mark.height };
+  const placement = markPlacement(source, mark, options);
+  const { x, y } = placement;
   // Uint8Array construction copies even when the caller supplies a Node Buffer view.
   const data = new Uint8Array(source.data);
   const opacity = options.opacity / 100;
@@ -34,8 +44,7 @@ export function markPhoto(source: Raster, mark: Raster, options: MarkOptions): M
       let delta = 0;
       for (let c = 0; c < 3; c++) {
         const before = source.data[si + c]!;
-        const linear = linearBytes[mark.data[mi + c]!]! * alpha + linearBytes[before]! * (1 - alpha);
-        const after = Math.round(255 * linearToSrgbChannel(linear));
+        const after = compositeByte(before, mark.data[mi + c]!, alpha);
         data[si + c] = after;
         delta = Math.max(delta, Math.abs(after - before));
       }
