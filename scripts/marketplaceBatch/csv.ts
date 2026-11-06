@@ -6,9 +6,9 @@ import type { MarketplaceBatchReportV1 } from '@/lib/marketplace';
 export const CSV_COLUMNS = [
   'stem', 'profile', 'verdict', 'driftOverride', 'failedRules', 'warnedRules', 'route', 'width', 'height',
   'bgExact255Fraction', 'bgMinChannel', 'bgNon255Count', 'fillLongest', 'fillArea', 'centreOffsetX', 'centreOffsetY',
-  'haloResidualP95', 'haloDarkeningP95', 'fringeInnerMean', 'enclosedHoles', 'suspectedFilledHoles',
+  'haloResidualP95', 'haloDarkeningP95', 'fringeInnerMean', 'enclosedHoles', 'suspectedFilledHoles', 'backdropLeaks', 'specks',
   'driftP99', 'driftMax', 'driftCoreCoverage', 'components', 'shadowFootprintFraction', 'shadowMaxDarkening',
-  'segmentationStatus', 'opaqueShare', 'visibleFraction', 'sourceBorderContact', 'enlargement', 'path', 'error',
+  'segmentationStatus', 'opaqueShare', 'visibleFraction', 'sourceBorderContact', 'enlargement', 'subjectContrast', 'canvasReason', 'path', 'error',
 ] as const;
 
 function cell(value: unknown): string {
@@ -37,10 +37,12 @@ export function buildCsv(report: MarketplaceBatchReportV1, profileIds: readonly 
         fillLongest: m.fillLongest, fillArea: m.fillArea, centreOffsetX: m.centreOffset.x, centreOffsetY: m.centreOffset.y,
         haloResidualP95: m.haloOuter.residualP95, haloDarkeningP95: m.haloOuter.darkeningP95, fringeInnerMean: m.fringeInner.mean,
         enclosedHoles: m.enclosedBackgroundComponents.count, suspectedFilledHoles: m.suspectedFilledHoles.count,
+        backdropLeaks: m.backdropLeaks.count, specks: m.specks.count,
         driftP99: m.drift.p99, driftMax: m.drift.max, driftCoreCoverage: m.drift.coreCoverage, components: m.components,
         shadowFootprintFraction: m.shadow.footprintFraction, shadowMaxDarkening: m.shadow.maxDarkening,
         segmentationStatus: image.segmentation?.status ?? '', opaqueShare: m.subject.opaqueShare, visibleFraction: m.subject.visibleFraction,
         sourceBorderContact: m.source?.borderContact, enlargement: m.source?.enlargement,
+        subjectContrast: m.source?.contrast?.measured ? m.source.contrast.edgeRatio : null, canvasReason: output.canvasChoice?.reason,
         path: output.path, error: null,
       };
       lines.push(CSV_COLUMNS.map(column => cell(row[column])).join(','));

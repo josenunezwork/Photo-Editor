@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 
 import { measureMarketplaceImage } from './checker';
 import { encodeLinear, SRGB8_TO_LINEAR } from './color';
-import { alphaBoundingBox, planLayout } from './layout';
-import { MARKETPLACE_PROFILES } from './profiles';
+import { alphaBoundingBox, chooseExportCanvas, planLayout } from './layout';
+import { MARKETPLACE_PROFILES, resolveProfile } from './profiles';
 import { resampleComposite, resampleSourceOpaque } from './resample';
 import { render, scene } from './testFixtures';
 
@@ -37,6 +37,35 @@ describe('marketplace layout', () => {
     expect(Math.abs(metrics.centreOffset.x)).toBeLessThanOrEqual(1 / 400);
     expect(Math.abs(metrics.centreOffset.y)).toBeLessThanOrEqual(1 / 400);
     expect(metrics.bbox).toEqual({ x: 25, y: 25, width: 350, height: 350 });
+  });
+});
+
+describe('marketplace export canvas choice', () => {
+  it('keeps the full canvas when the product needs at most 2x enlargement', () => {
+    const choice = chooseExportCanvas({ x: 0, y: 0, width: 1000, height: 600 }, AMAZON);
+    expect(choice).toMatchObject({ canvas: { width: 2000, height: 2000 }, reason: 'full' });
+    expect(choice.scale).toBeCloseTo(1.75, 12);
+  });
+
+  it('shrinks the canvas so a 600 px product is enlarged at most 2x, and reports the full-canvas scale', () => {
+    const choice = chooseExportCanvas({ x: 0, y: 0, width: 600, height: 400 }, AMAZON);
+    // 2 x 600 / 0.875 = 1371.4 -> 1371, rounded down so the scale stays within the limit.
+    expect(choice).toMatchObject({ canvas: { width: 1371, height: 1371 }, reason: 'reduced' });
+    expect(choice.fullScale).toBeCloseTo(0.875 * 2000 / 600, 12);
+    expect(choice.scale).toBeLessThanOrEqual(2);
+    expect(choice.scale).toBeGreaterThan(1.998);
+  });
+
+  it('never goes below the marketplace minimum: a tiny product gets the minimum canvas', () => {
+    const choice = chooseExportCanvas({ x: 0, y: 0, width: 100, height: 80 }, AMAZON);
+    expect(choice).toMatchObject({ canvas: { width: 1000, height: 1000 }, reason: 'minimum' });
+    expect(choice.scale).toBeCloseTo(8.75, 12);
+    expect(chooseExportCanvas({ x: 0, y: 0, width: 100, height: 80 }, MARKETPLACE_PROFILES.ebay).canvas).toEqual({ width: 500, height: 500 });
+    expect(chooseExportCanvas({ x: 0, y: 0, width: 100, height: 80 }, resolveProfile('walmart', { walmartMin: 1500 })).canvas).toEqual({ width: 1500, height: 1500 });
+  });
+
+  it('keeps an exact-size profile fixed whatever the enlargement', () => {
+    expect(chooseExportCanvas({ x: 0, y: 0, width: 100, height: 80 }, MARKETPLACE_PROFILES.shopify)).toMatchObject({ canvas: { width: 2048, height: 2048 }, reason: 'fixed' });
   });
 });
 

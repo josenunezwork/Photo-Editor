@@ -47,6 +47,22 @@ export interface SubjectRules {
   readonly enlargementWarn: number;
   /** … and fails: the product is too small in the source for this canvas. */
   readonly enlargementFail: number;
+  /**
+   * Subject contrast (`SubjectContrast.edgeRatio`): the outline's edge strength
+   * over the surrounding texture's. Below `edgeRatioFail` the outline is no
+   * stronger than the texture around it, so the "product" is a piece cut out of
+   * texture (fail); below `edgeRatioWarn` it is only weakly stronger (warn).
+   */
+  readonly edgeRatioFail: number;
+  readonly edgeRatioWarn: number;
+  /**
+   * Warn when the subject's colours overlap its surroundings' by at least this
+   * (Bhattacharyya coefficient) while the surroundings are textured (ring
+   * gradient at least `texturedRingGradient`): a piece of a pile of the same
+   * stuff. On a flat backdrop a matching colour is a white-on-white product.
+   */
+  readonly colourOverlapWarn: number;
+  readonly texturedRingGradient: number;
 }
 
 export interface MarketplaceProfile {
@@ -77,6 +93,12 @@ export interface MarketplaceProfile {
   };
   readonly square: SquareRule;
   readonly exportCanvas: Size;
+  /**
+   * When true, `chooseExportCanvas` may export a smaller canvas than
+   * `exportCanvas` (never below `size.minLongest`) so a small source is not
+   * enlarged beyond `subject.enlargementWarn`. Ignored when `size.exact` is set.
+   */
+  readonly adaptiveCanvas: boolean;
   readonly exportFormat: MarketplaceExportFormat;
   readonly shadowPolicy: ShadowPolicy;
   /** Bbox centre offset (fraction of the canvas side) above which the image warns. */
@@ -122,6 +144,30 @@ export const HALO_WARN_P95 = 10;
 export const HALO_P95_MAX = 16;
 const STRICT_EDGE = Object.freeze({ haloWarnP95: HALO_WARN_P95, haloP95Max: HALO_P95_MAX, haloSeverity: 'fail' as const, fringeMeanMax: 12 });
 /**
+ * Subject-contrast defaults (2026-11-06). The limits are round, meaningful values, not fitted ones:
+ * an outline no stronger than the texture around it (edge ratio 1), at most twice as strong (2), and
+ * 90 % colour overlap with textured surroundings (ring gradient at least 2; white ABO sweeps measure
+ * at most 0.7). They were checked against the bench using only the image kind as the label: 106 ABO
+ * and Openverse product photos against 26 background-only photos, with the mattes of run
+ * 20261106T104636-audit. The check left out one category at a time (39 categories: 15 ABO, 7
+ * Openverse product, 17 background kinds) and refitted the limits on the rest: the 2 % and 10 %
+ * quantiles of product edge ratio, and the 97 % quantile of product overlap over textured rings.
+ * - The refitted limits ranged over 0.98–1.28, 1.63–2.20 and 0.896–0.917, which brackets the round
+ *   values.
+ * - Held out, the refitted rule failed 8 of 26 backgrounds, warned on 11 and passed 7. It failed 3 of
+ *   106 products and no ABO image.
+ * - The round rule fails 7 backgrounds and warns on 13. It fails 2 products, a pile of whisk debris
+ *   and a hat's backdrop, and both are broken cutouts. It also warns on 14 Openverse products and on
+ *   no ABO image.
+ */
+export const SUBJECT_CONTRAST_RULES = Object.freeze({
+  edgeRatioFail: 1,
+  edgeRatioWarn: 2,
+  colourOverlapWarn: 0.9,
+  texturedRingGradient: 2,
+});
+
+/**
  * Subject-presence defaults, calibrated 2026-11-06 on run 20261106T-mktfix-oldmasks: the
  * integration run's own SAM masks replayed through `--mask-dir`, so the known-bad mattes meet the
  * new checker unchanged.
@@ -141,6 +187,7 @@ export const DEFAULT_SUBJECT_RULES: SubjectRules = Object.freeze({
   borderContactFail: 0.2,
   enlargementWarn: 2,
   enlargementFail: 4,
+  ...SUBJECT_CONTRAST_RULES,
 });
 
 function freezeProfile(profile: MarketplaceProfile): MarketplaceProfile {
@@ -157,6 +204,7 @@ const AMAZON_MAIN = freezeProfile({
   size: { minLongest: 1000, recommendedLongest: 2000, exact: null },
   square: 'warn',
   exportCanvas: { width: 2000, height: 2000 },
+  adaptiveCanvas: true,
   exportFormat: PNG,
   shadowPolicy: 'contact-only',
   centreTolerance: 0.02,
@@ -174,6 +222,7 @@ const SHOPIFY = freezeProfile({
   size: { minLongest: null, recommendedLongest: null, exact: { width: 2048, height: 2048 } },
   square: 'fail',
   exportCanvas: { width: 2048, height: 2048 },
+  adaptiveCanvas: false,
   exportFormat: PNG,
   shadowPolicy: 'any',
   centreTolerance: 0.02,
@@ -191,6 +240,7 @@ const EBAY = freezeProfile({
   size: { minLongest: 500, recommendedLongest: 1600, exact: null },
   square: 'none',
   exportCanvas: { width: 1600, height: 1600 },
+  adaptiveCanvas: true,
   exportFormat: PNG,
   shadowPolicy: 'any',
   centreTolerance: 0.02,
@@ -209,6 +259,7 @@ const WALMART_TEMPLATE = freezeProfile({
   size: { minLongest: null, recommendedLongest: null, exact: null },
   square: 'fail',
   exportCanvas: { width: 2200, height: 2200 },
+  adaptiveCanvas: true,
   exportFormat: PNG,
   shadowPolicy: 'contact-only',
   centreTolerance: 0.02,
@@ -292,6 +343,11 @@ function num(value: unknown, path: string, min: number, max: number): number {
   return value;
 }
 
+function bool(value: unknown, path: string): boolean {
+  if (typeof value !== 'boolean') throw new MarketplaceProfileError(`${path} must be a boolean.`);
+  return value;
+}
+
 function nullableInt(value: unknown, path: string): number | null {
   if (value === null) return null;
   const n = num(value, path, 1, 20_000);
@@ -348,6 +404,8 @@ export function parseCustomProfile(json: unknown): MarketplaceProfile {
     },
     square: oneOf(raw.square, 'square', ['fail', 'warn', 'none']),
     exportCanvas: size(raw.exportCanvas, 'exportCanvas'),
+    // Optional for profiles written before it existed; absent means a fixed canvas, and the report records the choice.
+    adaptiveCanvas: raw.adaptiveCanvas === undefined ? false : bool(raw.adaptiveCanvas, 'adaptiveCanvas'),
     exportFormat: { kind: oneOf(format.kind, 'exportFormat.kind', ['png', 'jpeg']), quality, subsampling: '4:4:4' },
     shadowPolicy: oneOf(raw.shadowPolicy, 'shadowPolicy', ['none', 'contact-only', 'any']),
     centreTolerance: num(raw.centreTolerance, 'centreTolerance', 0, 0.5),
@@ -374,7 +432,12 @@ function parseSubjectRules(subject: Record<string, unknown>): SubjectRules {
     borderContactFail: num(subject.borderContactFail, 'subject.borderContactFail', 0, 1),
     enlargementWarn: num(subject.enlargementWarn, 'subject.enlargementWarn', 0.01, 1000),
     enlargementFail: num(subject.enlargementFail, 'subject.enlargementFail', 0.01, 1000),
+    edgeRatioFail: num(subject.edgeRatioFail, 'subject.edgeRatioFail', 0, 1000),
+    edgeRatioWarn: num(subject.edgeRatioWarn, 'subject.edgeRatioWarn', 0, 1000),
+    colourOverlapWarn: num(subject.colourOverlapWarn, 'subject.colourOverlapWarn', 0, 1),
+    texturedRingGradient: num(subject.texturedRingGradient, 'subject.texturedRingGradient', 0, 1000),
   };
+  if (rules.edgeRatioFail > rules.edgeRatioWarn) throw new MarketplaceProfileError('subject.edgeRatioFail must not exceed subject.edgeRatioWarn.');
   if (rules.borderContactWarn > rules.borderContactFail) throw new MarketplaceProfileError('subject.borderContactWarn must not exceed subject.borderContactFail.');
   if (rules.enlargementWarn > rules.enlargementFail) throw new MarketplaceProfileError('subject.enlargementWarn must not exceed subject.enlargementFail.');
   return rules;

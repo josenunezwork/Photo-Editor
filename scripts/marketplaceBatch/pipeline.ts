@@ -7,7 +7,7 @@ import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { basename, extname, join, resolve } from 'node:path';
 
 import {
-  alphaExtent, canonicalPresetHash, canonicalPresetJson, checkMarketplaceImage, isShadowPresetId, MARKETPLACE_REPORT_SCHEMA,
+  alphaExtent, canonicalPresetHash, chooseExportCanvas, canonicalPresetJson, checkMarketplaceImage, isShadowPresetId, MARKETPLACE_REPORT_SCHEMA,
   judgeMaskSanity, MarketplaceProfileError, measureSourceSubject, planLayout, resampleComposite, resampleSourceOpaque, resolveProfile, resolveShadowArgs, SHADOW_PRESETS,
   shadowFootprintFromDarkening, summarizeReportImages, summarizeSet, validateMarketplaceReport,
   type LayoutMode, type SourceSubjectEvidence, type MarketplaceBatchReportV1, type MarketplaceImageMetrics, type MarketplaceProfile, type MarketplaceReportImage,
@@ -371,7 +371,7 @@ async function processImage(input: ProcessInput): Promise<ImageWork> {
     if (!bbox) throw new Error('empty-matte: the cutout found no product pixels (alpha >= 0.5)');
 
     // Source-grid subject evidence for the checker; an alpha input's frame is not a photograph's edge.
-    const subject = measureSourceSubject(alpha, source, 1, { status, reason });
+    const subject = measureSourceSubject(alpha, source, 1, { status, reason }, rgba);
     const subjectBase: SourceSubjectEvidence = coarse.route === 'alpha-input' ? { ...subject, borderContact: null } : subject;
     const outputs: OutputWork[] = [];
     for (const profile of input.profiles) outputs.push(await renderProfile({ ...input, profile, sourceRgba: rgba, sourceSize: source, foreground, alpha, bbox, subject: subjectBase, timings }));
@@ -397,7 +397,10 @@ async function renderProfile(input: RenderInput): Promise<OutputWork> {
   const { profile, timings } = input;
   const step = (name: string, t0: number) => { timings[profile.id + '.' + name] = Math.round((performance.now() - t0) * 10) / 10; };
   let t0 = performance.now();
-  const layoutOptions = { mode: input.layoutMode } as const;
+  // Per-image canvas between the profile's minimum and export size, so a small source is not
+  // enlarged beyond the profile's enlargement limit where the minimum allows (reported per output).
+  const choice = chooseExportCanvas(input.bbox, profile);
+  const layoutOptions = { mode: input.layoutMode, canvas: choice.canvas } as const;
   const transform = planLayout(input.bbox, input.sourceSize, profile, layoutOptions);
   const composite = resampleComposite({ foreground: { width: input.sourceSize.width, height: input.sourceSize.height, data: input.foreground }, alpha: input.alpha, transform });
   const resampledSource = resampleSourceOpaque({ width: input.sourceSize.width, height: input.sourceSize.height, data: input.sourceRgba }, transform);
@@ -430,7 +433,8 @@ async function renderProfile(input: RenderInput): Promise<OutputWork> {
   step('check', t0);
   const verdict = result.verdicts[0]!;
   const metrics: MarketplaceImageMetrics = result.metrics;
-  const output: MarketplaceReportOutput = { profileId: profile.id, path: relativePath, format: exported.format, presetHash: input.presetHash, metrics, verdict };
+  const canvasChoice = { width: canvas.width, height: canvas.height, reason: choice.reason, fullScale: choice.fullScale, scale: transform.scale };
+  const output: MarketplaceReportOutput = { profileId: profile.id, path: relativePath, format: exported.format, presetHash: input.presetHash, canvasChoice, metrics, verdict };
   const thumb = thumbnail({ width: checked.width, height: checked.height, rgba: checked.rgba }, CELL_IMAGE_BOX);
   let haloInset: SheetRaster | null = null; let driftInset: SheetRaster | null = null;
   if (verdict.overall === 'fail') {
@@ -439,5 +443,8 @@ async function renderProfile(input: RenderInput): Promise<OutputWork> {
     haloInset = heatInset(checked.width, checked.height, i => (alpha[i]! < 0.5 && !(footprint?.[i]) ? (255 - Math.min(out[i * 4]!, out[i * 4 + 1]!, out[i * 4 + 2]!)) * 8 / 255 : 0));
     driftInset = heatInset(checked.width, checked.height, i => (alpha[i] === 1 ? Math.max(Math.abs(out[i * 4]! - source[i * 4]!), Math.abs(out[i * 4 + 1]! - source[i * 4 + 1]!), Math.abs(out[i * 4 + 2]! - source[i * 4 + 2]!)) * 32 / 255 : 0));
   }
-  return { output, thumb, haloInset, driftInset, layoutHash: sha256Hex(JSON.stringify({ mode: input.layoutMode, fill: profile.fill.layoutTarget, canvas })) };
+  // The layout hash covers the layout policy every image shares (mode, fill and the canvas rule), not
+  // the per-image canvas the rule chose; the chosen canvas is reported in `canvasChoice`.
+  const canvasPolicy = { full: profile.exportCanvas, adaptive: profile.adaptiveCanvas && !profile.size.exact, minLongest: profile.size.minLongest, maxEnlargement: profile.subject.enlargementWarn };
+  return { output, thumb, haloInset, driftInset, layoutHash: sha256Hex(JSON.stringify({ mode: input.layoutMode, fill: profile.fill.layoutTarget, canvasPolicy })) };
 }

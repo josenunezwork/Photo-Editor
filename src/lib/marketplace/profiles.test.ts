@@ -2,6 +2,9 @@ import { describe, expect, it } from 'vitest';
 
 import { judgeProfile, type MarketplaceImageMetrics } from './checker';
 import { MARKETPLACE_PROFILES, MarketplaceProfileError, parseCustomProfile, resolveProfile } from './profiles';
+import type { SubjectContrast } from './subject';
+
+const CLEAR_OUTLINE: SubjectContrast = { measured: true, edgeRatio: 40, boundaryGradient: 40, ringGradient: 0, colourOverlap: 0.1 };
 
 function metrics(overrides: Partial<MarketplaceImageMetrics> = {}): MarketplaceImageMetrics {
   return {
@@ -12,10 +15,12 @@ function metrics(overrides: Partial<MarketplaceImageMetrics> = {}): MarketplaceI
     haloOuter: { ringPixels: 1000, residualMean: 0.5, residualP95: 1, darkeningMean: 3, darkeningP95: 8 },
     fringeInner: { bandPixels: 500, mean: 2, p95: 4 },
     enclosedBackgroundComponents: { count: 0, area: 0 },
-    suspectedFilledHoles: { count: 0, area: 0, sourceBackground: [250, 250, 250] },
+    suspectedFilledHoles: { count: 0, area: 0, backdropVisible: false, sourceBackground: [250, 250, 250] },
+    backdropLeaks: { count: 0, area: 0, maxEnclosure: 0, widestPx: 0 },
+    specks: { count: 0, area: 0 },
     drift: { corePixels: 1_000_000, changedPixels: 0, p99: 0, max: 0, productPixels: 1_200_000, coreCoverage: 1_000_000 / 1_200_000 },
     subject: { opaquePixels: 1_200_000, opaqueShare: 0.3, visibleFraction: 0.9 },
-    source: { borderContact: 0, coverage: 0.3, subjectLongestPx: 1750, enlargement: 1, segmentation: { status: 'ok', reason: null } },
+    source: { borderContact: 0, coverage: 0.3, subjectLongestPx: 1750, enlargement: 1, segmentation: { status: 'ok', reason: null }, contrast: CLEAR_OUTLINE },
     components: 1,
     shadow: { footprintPixels: 0, footprintFraction: 0, maxDarkening: 0 },
     ...overrides,
@@ -91,18 +96,23 @@ describe('marketplace profiles', () => {
     expect(at({ subject: { opaquePixels: 1_200_000, opaqueShare: 0.3, visibleFraction: 0.02 } })).toEqual({
       'amazon-main': 'fail subjectVisible:fail', shopify: 'fail size:fail subjectVisible:fail', ebay: 'fail subjectVisible:fail', walmart: 'fail subjectVisible:fail',
     });
-    expect(at({ source: { borderContact: 0.5, coverage: 0.6, subjectLongestPx: 1750, enlargement: 1, segmentation: { status: 'uncertain', reason: 'r' } } })).toEqual({
+    expect(at({ source: { borderContact: 0.5, coverage: 0.6, subjectLongestPx: 1750, enlargement: 1, segmentation: { status: 'uncertain', reason: 'r' }, contrast: CLEAR_OUTLINE } })).toEqual({
       'amazon-main': 'fail sourceFrame:fail segmentation:fail',
       shopify: 'fail size:fail sourceFrame:fail segmentation:fail',
       ebay: 'fail sourceFrame:fail segmentation:fail',
       walmart: 'fail sourceFrame:fail segmentation:fail',
     });
-    expect(at({ centreOffset: { x: 0.03, y: 0 }, components: 2, suspectedFilledHoles: { count: 1, area: 900, sourceBackground: [250, 250, 250] } })).toEqual({
-      'amazon-main': 'warn centre:warn holes:warn components:warn',
-      shopify: 'fail size:fail centre:warn holes:warn components:warn',
-      ebay: 'warn centre:warn holes:warn components:warn',
-      walmart: 'warn centre:warn holes:warn components:warn',
+    expect(at({
+      centreOffset: { x: 0.03, y: 0 }, components: 2, suspectedFilledHoles: { count: 1, area: 900, backdropVisible: true, sourceBackground: [128, 128, 128] },
+      backdropLeaks: { count: 1, area: 300, maxEnclosure: 0.9, widestPx: 3 }, specks: { count: 2, area: 200 },
+    })).toEqual({
+      'amazon-main': 'warn centre:warn holes:warn backdropLeak:warn specks:warn components:warn',
+      shopify: 'fail size:fail centre:warn holes:warn backdropLeak:warn specks:warn components:warn',
+      ebay: 'warn centre:warn holes:warn backdropLeak:warn specks:warn components:warn',
+      walmart: 'warn centre:warn holes:warn backdropLeak:warn specks:warn components:warn',
     });
+    // A filled hole on a near-white backdrop renders white (it reads as a white product panel): a metric, not a warning.
+    expect(at({ suspectedFilledHoles: { count: 3, area: 900, backdropVisible: false, sourceBackground: [255, 255, 255] } })['amazon-main']).toBe('pass');
   });
 
   it('judges shadows by policy and the preset kind', () => {

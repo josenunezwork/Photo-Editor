@@ -43,13 +43,59 @@ export const SHADOW_FOOTPRINT_THRESHOLD = 0.005;
  */
 export const VISIBLE_DELTA = 8;
 const NEAREST_CORE_STEPS = 16;
+/**
+ * A backdrop whose colour is within this ΔE2000 of the white canvas renders as
+ * white wherever the matte keeps it, so a hole the mask closed on it cannot be
+ * seen; the same limit decides the white fast path (`NEAR_WHITE_DE` in the CLI).
+ */
+export const NEAR_WHITE_BACKDROP_DE = 10;
+/**
+ * Backdrop leak: a backdrop-coloured region inside the matte that opens onto
+ * the outline is counted when this share of its 4-neighbours outside it are
+ * opaque product (a gap between fringe strands scores about 0.8, a strip of
+ * product along the outline that merely resembles the backdrop about 0.5) …
+ */
+export const BACKDROP_LEAK_ENCLOSURE_MIN = 0.7;
+/**
+ * … and when it is thin: its widest point (twice its largest inscribed radius)
+ * is at most this share of the subject's longest side. A gap between strands
+ * is thin; dark shading inside a cup that happens to match a dark backdrop is not.
+ */
+export const BACKDROP_LEAK_MAX_WIDTH_FRACTION = 0.02;
+/**
+ * … and when it meets the product around it at a sharp colour change: ΔE2000
+ * between its mean source colour and the mean of the product within
+ * `BACKDROP_LEAK_RIM_PX` around it. A gap between red strands on black measured
+ * 22; shading that fades into a mug or a pot, 1 to 12. Set 2026-11-06 on run
+ * 20261106T104636-audit (57 Openverse product photos): without it the rule
+ * flagged 40 of them; with it 3 (the scarf fringe, a glass bottle showing the
+ * dark backdrop through it, and dark reflections in a silver teapot). Only the
+ * scarf is a confirmed leak, so this limit was fitted with that case in view.
+ */
+export const BACKDROP_LEAK_EDGE_CONTRAST_MIN = 20;
+const BACKDROP_LEAK_RIM_PX = 4;
+/** How far (8-connected canvas steps) the local backdrop colour is looked up; beyond it the global estimate is used. */
+const BACKDROP_LOCAL_STEPS = 64;
+/** A product pixel whose source differs from the backdrop by more than this in any channel cannot be within ΔE2000 6 of it. */
+const BACKDROP_CHANNEL_PREFILTER = 48;
+/** Alpha at which a detached part still renders as visible ink on white. */
+export const SPECK_MIN_ALPHA = 0.25;
+/**
+ * A detached part with visible ink whose area is between these shares of the
+ * canvas is a stray speck: 0.00002 to 0.0002 of a 2000 px canvas is 80 to 800
+ * pixels, a dot about 10 to 32 px across. Smaller is not visible at listing
+ * size; larger parts are objects (coffee beans beside a press) and count
+ * towards `components` once they reach `COMPONENT_MIN_BBOX_FRACTION`.
+ */
+export const SPECK_MIN_CANVAS_FRACTION = 0.00002;
+export const SPECK_MAX_CANVAS_FRACTION = 0.0002;
 const MIN_BACKGROUND_SAMPLES = 64;
 
 export const NOT_CHECKED = Object.freeze(['text', 'props', 'packaging-claims'] as const);
 
 export type RuleId =
   | 'background' | 'fill' | 'size' | 'aspect' | 'centre' | 'halo' | 'fringe' | 'holes' | 'components' | 'shadow' | 'drift'
-  | 'subjectArea' | 'subjectVisible' | 'sourceFrame' | 'enlargement' | 'segmentation';
+  | 'subjectArea' | 'subjectVisible' | 'sourceFrame' | 'enlargement' | 'segmentation' | 'specks' | 'subjectContrast' | 'backdropLeak';
 
 /** `empty`: no core pixel to compare (fails). `notMeasured`: the core is too small a part of the product (warns). */
 export type DriftStatus = 'measured' | 'notMeasured' | 'empty';
@@ -100,9 +146,27 @@ export interface MarketplaceImageMetrics {
   readonly suspectedFilledHoles: {
     readonly count: number;
     readonly area: number;
+    /**
+     * Whether the source background is visibly not white (ΔE2000 from white
+     * above `NEAR_WHITE_BACKDROP_DE`). On a near-white backdrop a filled hole
+     * renders white, indistinguishable from a white product panel, so the
+     * holes rule does not warn about it.
+     */
+    readonly backdropVisible: boolean;
     /** The source background estimate; `null` when too few source background pixels were visible. */
     readonly sourceBackground: readonly [number, number, number] | null;
   };
+  /**
+   * Backdrop left in thin structures: regions inside the matte (`alpha >= 0.5`)
+   * that open onto the outline, whose source colour is within ΔE2000 6 of the
+   * backdrop beside them (not a near-white backdrop), that show visible ink on
+   * the white canvas, that are mostly bordered by product
+   * (`BACKDROP_LEAK_ENCLOSURE_MIN`) and thin (`BACKDROP_LEAK_MAX_WIDTH_FRACTION`):
+   * backdrop between fringe strands, spokes or tines.
+   */
+  readonly backdropLeaks: { readonly count: number; readonly area: number; readonly maxEnclosure: number; /** Widest counted leak (twice its inscribed radius), canvas pixels. */ readonly widestPx: number };
+  /** Detached parts with visible ink, smaller than a prop-like component: stray specks. */
+  readonly specks: { readonly count: number; readonly area: number };
   readonly drift: {
     readonly corePixels: number;
     readonly changedPixels: number;
@@ -300,9 +364,31 @@ export function measureMarketplaceImage(input: Omit<MarketplaceCheckInput, 'prof
     }
   }
 
+  const backdropLeaks = measureBackdropLeaks(input, half, near, sourceBackground, bbox);
+  const backdropVisible = sourceBackground !== null
+    && deltaE2000Srgb8(sourceBackground[0], sourceBackground[1], sourceBackground[2], 255, 255, 255) > NEAR_WHITE_BACKDROP_DE;
+
   // Prop-like separate parts.
   const minPart = COMPONENT_MIN_BBOX_FRACTION * bboxArea;
   const components = bbox ? labelComponents(half, W, H, 8).components.filter((part) => part.pixels >= minPart).length : 0;
+
+  // Stray specks: detached inked parts below the prop-like size.
+  let speckCount = 0, speckArea = 0;
+  if (bbox) {
+    const ink = new Uint8Array(N);
+    for (let i = 0; i < N; i += 1) ink[i] = alpha[i]! >= SPECK_MIN_ALPHA ? 1 : 0;
+    const { labels, components: parts } = labelComponents(ink, W, H, 8);
+    const visible = new Uint8Array(parts.length + 1);
+    for (let i = 0; i < N; i += 1) {
+      if (!labels[i] || visible[labels[i]!]) continue;
+      if (255 - Math.min(out[i * 4]!, out[i * 4 + 1]!, out[i * 4 + 2]!) > VISIBLE_DELTA) visible[labels[i]!] = 1;
+    }
+    const minSpeck = SPECK_MIN_CANVAS_FRACTION * N, maxSpeck = SPECK_MAX_CANVAS_FRACTION * N;
+    for (const part of parts) {
+      if (part.pixels >= minPart || part.pixels < minSpeck || part.pixels > maxSpeck || !visible[part.id]) continue;
+      speckCount += 1; speckArea += part.pixels;
+    }
+  }
 
   // Subject presence: opaque pixels, and how many of them are visibly not the white canvas.
   let opaquePixels = 0, visiblePixels = 0, productPixels = 0;
@@ -352,7 +438,9 @@ export function measureMarketplaceImage(input: Omit<MarketplaceCheckInput, 'prof
     haloOuter: { ringPixels: darkenings.length, residualMean: halo.mean, residualP95: halo.p95, darkeningMean: dark.mean, darkeningP95: dark.p95 },
     fringeInner: { bandPixels: fringes.length, mean: fringe.mean, p95: fringe.p95 },
     enclosedBackgroundComponents: { count: enclosedCount, area: enclosedArea },
-    suspectedFilledHoles: { count: suspectedCount, area: suspectedArea, sourceBackground },
+    suspectedFilledHoles: { count: suspectedCount, area: suspectedArea, backdropVisible, sourceBackground },
+    backdropLeaks,
+    specks: { count: speckCount, area: speckArea },
     drift: {
       corePixels, changedPixels: changed, p99: driftAt(0.99), max: nonZero.length ? nonZero[nonZero.length - 1]! : 0,
       productPixels, coreCoverage: productPixels ? corePixels / productPixels : 0,
@@ -362,6 +450,105 @@ export function measureMarketplaceImage(input: Omit<MarketplaceCheckInput, 'prof
     components,
     shadow: { footprintPixels, footprintFraction: footprintPixels / N, maxDarkening },
   };
+}
+
+/**
+ * Backdrop left in thin structures (see `MarketplaceImageMetrics.backdropLeaks`).
+ * The backdrop colour is the source colour of the nearest clear background
+ * pixel (outside the 2 px exclusion), so a cluttered or graded backdrop is
+ * compared locally; pixels farther than `BACKDROP_LOCAL_STEPS` use the global
+ * estimate. Fully enclosed regions are left to `suspectedFilledHoles`.
+ */
+function measureBackdropLeaks(
+  input: Omit<MarketplaceCheckInput, 'profiles'>,
+  half: Uint8Array,
+  near: Uint8Array,
+  globalBackground: readonly [number, number, number] | null,
+  bbox: Rect | null,
+): MarketplaceImageMetrics['backdropLeaks'] {
+  const none = { count: 0, area: 0, maxEnclosure: 0, widestPx: 0 };
+  if (!bbox) return none;
+  const { output, resampledSource: source } = input;
+  const { width: W, height: H } = output, N = W * H, out = output.data;
+  const clear = new Uint8Array(N);
+  for (let i = 0; i < N; i += 1) clear[i] = !near[i] && source[i * 4 + 3] !== 0 ? 1 : 0;
+  const nearestClear = nearestSiteIndex(clear, W, H, BACKDROP_LOCAL_STEPS);
+  const candidate = new Uint8Array(N);
+  const like = new Map<number, boolean>(), whiteish = new Map<number, boolean>();
+  for (let i = 0; i < N; i += 1) {
+    const p = i * 4;
+    if (!half[i] || source[p + 3] === 0) continue;
+    if (255 - Math.min(out[p]!, out[p + 1]!, out[p + 2]!) <= VISIBLE_DELTA) continue;
+    const n = nearestClear[i]!;
+    let br: number, bg: number, bb: number;
+    if (n >= 0) { br = source[n * 4]!; bg = source[n * 4 + 1]!; bb = source[n * 4 + 2]!; }
+    else if (globalBackground) [br, bg, bb] = globalBackground;
+    else continue;
+    const r = source[p]!, g = source[p + 1]!, b = source[p + 2]!;
+    if (Math.max(Math.abs(r - br), Math.abs(g - bg), Math.abs(b - bb)) > BACKDROP_CHANNEL_PREFILTER) continue;
+    const backdrop = (br << 16) | (bg << 8) | bb;
+    let white = whiteish.get(backdrop);
+    if (white === undefined) { white = deltaE2000Srgb8(br, bg, bb, 255, 255, 255) <= NEAR_WHITE_BACKDROP_DE; whiteish.set(backdrop, white); }
+    if (white) continue;
+    const key = ((r << 16) | (g << 8) | b) * 16777216 + backdrop;
+    let match = like.get(key);
+    if (match === undefined) { match = deltaE2000Srgb8(r, g, b, br, bg, bb) <= FILLED_HOLE_DELTA_E; like.set(key, match); }
+    if (match) candidate[i] = 1;
+  }
+  const { labels, components } = labelComponents(candidate, W, H, 8);
+  if (components.length === 0) return none;
+  const productSide = new Float64Array(components.length + 1), allSides = new Float64Array(components.length + 1);
+  const opensOut = new Uint8Array(components.length + 1), radius2 = new Float64Array(components.length + 1);
+  const notCandidate = new Uint8Array(N);
+  for (let i = 0; i < N; i += 1) notCandidate[i] = candidate[i] ? 0 : 1;
+  const inscribed = squaredDistanceTransform(notCandidate, W, H);
+  for (let i = 0; i < N; i += 1) {
+    const id = labels[i]!;
+    if (!id) continue;
+    if (inscribed[i]! > radius2[id]!) radius2[id] = inscribed[i]!;
+    const x = i % W, y = (i - x) / W;
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+      const nx = x + dx, ny = y + dy;
+      const inside = nx >= 0 && ny >= 0 && nx < W && ny < H;
+      const j = ny * W + nx;
+      if (inside && labels[j] === id) continue;
+      allSides[id] += 1;
+      if (inside && half[j]) productSide[id] += 1;
+      else opensOut[id] = 1;
+    }
+  }
+  // Edge contrast: mean source colour of each region against the product pixels within
+  // BACKDROP_LEAK_RIM_PX around it. A gap between strands meets the strands at a sharp edge;
+  // shading that happens to match a dark backdrop fades into the product around it.
+  const rim = nearestSiteIndex(candidate, W, H, BACKDROP_LEAK_RIM_PX);
+  const sums = new Float64Array((components.length + 1) * 8);
+  for (let i = 0; i < N; i += 1) {
+    const p = i * 4;
+    if (labels[i]) { const o = labels[i]! * 8; sums[o] += source[p]!; sums[o + 1] += source[p + 1]!; sums[o + 2] += source[p + 2]!; sums[o + 3] += 1; continue; }
+    const n = rim[i]!;
+    if (n < 0 || !half[i] || source[p + 3] === 0) continue;
+    const o = labels[n]! * 8; sums[o + 4] += source[p]!; sums[o + 5] += source[p + 1]!; sums[o + 6] += source[p + 2]!; sums[o + 7] += 1;
+  }
+  const edgeContrast = (id: number): number => {
+    const o = id * 8;
+    if (!sums[o + 3] || !sums[o + 7]) return 0;
+    const c = (k: number, n: number): number => Math.round(sums[o + k]! / sums[o + n]!);
+    return deltaE2000Srgb8(c(0, 3), c(1, 3), c(2, 3), c(4, 7), c(5, 7), c(6, 7));
+  };
+  const minArea = FILLED_HOLE_MIN_BBOX_FRACTION * bbox.width * bbox.height;
+  const maxWidth = BACKDROP_LEAK_MAX_WIDTH_FRACTION * Math.max(bbox.width, bbox.height);
+  let count = 0, area = 0, maxEnclosure = 0, widestPx = 0;
+  for (const part of components) {
+    if (!opensOut[part.id] || part.pixels < minArea) continue;
+    const width = 2 * Math.sqrt(radius2[part.id]!);
+    if (width > maxWidth) continue;
+    const enclosure = productSide[part.id]! / allSides[part.id]!;
+    if (enclosure < BACKDROP_LEAK_ENCLOSURE_MIN) continue;
+    const contrast = edgeContrast(part.id);
+    if (contrast < BACKDROP_LEAK_EDGE_CONTRAST_MIN) continue;
+    count += 1; area += part.pixels; maxEnclosure = Math.max(maxEnclosure, enclosure); widestPx = Math.max(widestPx, width);
+  }
+  return { count, area, maxEnclosure, widestPx };
 }
 
 function rule(ruleId: RuleId, verdict: Verdict, value: number | null, limit: string): RuleResult {
@@ -410,7 +597,14 @@ export function judgeProfile(
     `outer-ring residual p95 <= ${edge.haloWarnP95.toString()} (warn above), <= ${edge.haloP95Max.toString()} (${edge.haloSeverity} above) dE2000`));
   rules.push(rule('fringe', m.fringeInner.mean <= profile.edge.fringeMeanMax ? 'pass' : 'warn', m.fringeInner.mean,
     `inner-band mean <= ${profile.edge.fringeMeanMax.toString()} dE2000`));
-  rules.push(rule('holes', m.suspectedFilledHoles.count === 0 ? 'pass' : 'warn', m.suspectedFilledHoles.count, 'no suspected filled holes'));
+  // A filled hole on a near-white backdrop renders white and cannot be told from a white product
+  // panel, so it stays a metric; on a visibly non-white backdrop it shows and warns.
+  const holes = m.suspectedFilledHoles.backdropVisible ? m.suspectedFilledHoles.count : 0;
+  rules.push(rule('holes', holes === 0 ? 'pass' : 'warn', holes,
+    `no suspected filled holes on a backdrop visibly not white (dE2000 > ${NEAR_WHITE_BACKDROP_DE.toString()})`));
+  rules.push(rule('backdropLeak', m.backdropLeaks.count === 0 ? 'pass' : 'warn', m.backdropLeaks.count,
+    'no backdrop left in thin gaps opening onto the outline'));
+  rules.push(rule('specks', m.specks.count === 0 ? 'pass' : 'warn', m.specks.count, 'no detached visible specks'));
   rules.push(rule('components', m.components <= 1 ? 'pass' : 'warn', m.components, 'one subject component'));
 
   const kind = context.shadowPresetId ? SHADOW_PRESETS[context.shadowPresetId].kind : 'none';
@@ -458,6 +652,7 @@ function judgeSubject(m: MarketplaceImageMetrics, profile: MarketplaceProfile, r
     const missing = 'not measured: no source-grid subject evidence was supplied';
     rules.push(rule('sourceFrame', 'warn', null, missing));
     rules.push(rule('enlargement', 'warn', null, missing));
+    rules.push(rule('subjectContrast', 'warn', null, missing));
     rules.push(rule('segmentation', 'warn', null, missing));
     return;
   }
@@ -467,6 +662,18 @@ function judgeSubject(m: MarketplaceImageMetrics, profile: MarketplaceProfile, r
       : `matte touches <= ${s.borderContactWarn.toString()} (warn above), <= ${s.borderContactFail.toString()} (fail above) of the source frame ring`));
   rules.push(rule('enlargement', src.enlargement > s.enlargementFail ? 'fail' : src.enlargement > s.enlargementWarn ? 'warn' : 'pass', src.enlargement,
     `layout scale <= ${s.enlargementWarn.toString()} (warn above), <= ${s.enlargementFail.toString()} (fail above); subject ${Math.round(src.subjectLongestPx).toString()} px in the source`));
+  const contrast = src.contrast ?? null;
+  if (!contrast || !contrast.measured) {
+    rules.push(rule('subjectContrast', 'warn', null, contrast
+      ? 'not measured: the matte is too small or too close to the frame to compare its outline with its surroundings'
+      : 'not measured: the caller supplied no source pixels'));
+  } else {
+    const ratio = contrast.edgeRatio;
+    const pile = contrast.colourOverlap >= s.colourOverlapWarn && contrast.ringGradient >= s.texturedRingGradient;
+    rules.push(rule('subjectContrast', ratio < s.edgeRatioFail ? 'fail' : ratio < s.edgeRatioWarn || pile ? 'warn' : 'pass', ratio,
+      `outline edge ratio >= ${s.edgeRatioWarn.toString()} (warn below), >= ${s.edgeRatioFail.toString()} (fail below: a piece cut from texture); `
+      + `colour overlap with textured surroundings < ${s.colourOverlapWarn.toString()} (warn at or above; overlap ${contrast.colourOverlap.toFixed(3)})`));
+  }
   rules.push(rule('segmentation', src.segmentation.status === 'ok' ? 'pass' : 'fail', null,
     src.segmentation.status === 'ok' ? 'segmentation confident' : `segmentation uncertain: ${src.segmentation.reason ?? 'no reason given'}`));
 }

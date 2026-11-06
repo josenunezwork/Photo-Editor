@@ -67,8 +67,9 @@ describe('marketplace batch over generated images (--sam none)', () => {
       const ranks = run.sheetOrder.map(cell => RANK[cell.verdict]);
       expect(ranks).toEqual([...ranks].sort((a, b) => a - b));
     }
-    // The JPEG run mixes failures and passes, so the ordering is exercised, not vacuous.
-    expect(new Set(jpegRun.sheetOrder.map(cell => cell.verdict)).size).toBeGreaterThan(1);
+    // Since the canvas adapts to the source size, each of these runs is uniform (PNG warns on the
+    // reduced canvas size, JPEG fails drift), so mixed ordering is pinned by the orderCells unit test.
+    expect(new Set([...png.sheetOrder, ...jpegRun.sheetOrder].map(cell => cell.verdict)).size).toBeGreaterThan(1);
     expect(jpegRun.sheetOrder[0]!.verdict).toBe('fail');
   });
 
@@ -172,6 +173,11 @@ describe('marketplace batch subject evidence', () => {
     for (const output of white.outputs) {
       expect(output.metrics.source).toMatchObject({ borderContact: 0, segmentation: { status: 'ok' } });
       expect(output.metrics.source!.enlargement).toBeGreaterThan(1);
+      // The ~480 px product would need ~3.6x on the full canvas; the adaptive canvas keeps it at <= 2x.
+      expect(output.canvasChoice).toMatchObject({ reason: 'reduced', width: output.metrics.width, height: output.metrics.height });
+      expect(output.canvasChoice!.fullScale).toBeGreaterThan(2);
+      expect(output.metrics.source!.enlargement).toBeLessThanOrEqual(2);
+      expect(output.verdict.rules.find(rule => rule.rule === 'enlargement')!.verdict).toBe('pass');
       expect(output.verdict.rules.find(rule => rule.rule === 'segmentation')!.verdict).toBe('pass');
     }
     // An alpha input's frame is not a photograph edge: border contact is not applicable.
@@ -181,10 +187,12 @@ describe('marketplace batch subject evidence', () => {
 
 describe('marketplace batch Walmart with a shadow', () => {
   it('shadows a 2200 px Walmart canvas on the reduced grid instead of refusing it', async () => {
-    const run = await runMarketplaceBatch(parseBatchArgs(['--in', inDir, '--out', join(root, 'walmart'), '--profile', 'walmart', '--walmart-min', '1500', '--shadow', 'contact-soft', '--sam', 'none', '--limit', '1']));
+    // --walmart-min 2200: the marketplace minimum binds the adaptive canvas at 2200 px.
+    const run = await runMarketplaceBatch(parseBatchArgs(['--in', inDir, '--out', join(root, 'walmart'), '--profile', 'walmart', '--walmart-min', '2200', '--shadow', 'contact-soft', '--sam', 'none', '--limit', '1']));
     const output = run.report.images[0]!.outputs[0]!;
     expect(run.report.images[0]!.error).toBeNull();
     expect([output.metrics.width, output.metrics.height]).toEqual([2200, 2200]);
+    expect(output.canvasChoice?.reason).toBe('minimum');
     expect(output.metrics.shadow.footprintPixels).toBeGreaterThan(0);
     expect(output.verdict.rules.find(rule => rule.rule === 'shadow')!.verdict).toBe('pass');
   }, 120_000);

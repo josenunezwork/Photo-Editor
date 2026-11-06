@@ -113,3 +113,56 @@ export function planLayout(bbox: Rect, sourceSize: Size, profile: Pick<Marketpla
   if (placedBox.top < 0) throw new RangeError('Groundline places the subject above the canvas top; lower the fill or the groundline.');
   return { scale, translateX, translateY, canvas, placedBox, mode };
 }
+
+/** Why `chooseExportCanvas` picked its canvas. */
+export type CanvasChoiceReason = 'fixed' | 'full' | 'reduced' | 'minimum';
+
+export interface CanvasChoice {
+  readonly canvas: Size;
+  /** The layout scale the profile's full export canvas would need. */
+  readonly fullScale: number;
+  /** The layout scale on the chosen canvas. */
+  readonly scale: number;
+  /**
+   * `fixed`: the profile does not adapt its canvas (an exact size, such as Shopify's 2048 × 2048).
+   * `full`: the full export canvas already keeps the enlargement within the limit.
+   * `reduced`: a smaller canvas, at or above the marketplace minimum, keeps the enlargement at the limit.
+   * `minimum`: even the marketplace minimum needs more enlargement than the limit; the minimum binds.
+   */
+  readonly reason: CanvasChoiceReason;
+}
+
+/**
+ * Picks the export canvas for one image, between the profile's minimum and its
+ * export (recommended) size, so the product is enlarged by at most
+ * `profile.subject.enlargementWarn` where the marketplace minimum allows.
+ *
+ * A small source (a 1024 px photo whose product spans 600 px) would otherwise
+ * be blown up 3x to fill a 2000 px canvas. Enlarging cannot add detail, so a
+ * smaller canvas is the honest image: the size rule then reports it against
+ * the recommended size, and the enlargement rule stays quiet. The marketplace
+ * minimum (`size.minLongest`) always binds. The canvas keeps the profile's
+ * aspect ratio and is rounded down, so the chosen scale never exceeds the
+ * limit unless the minimum forces it.
+ */
+export function chooseExportCanvas(
+  bbox: Rect,
+  profile: Pick<MarketplaceProfile, 'fill' | 'exportCanvas' | 'size' | 'subject' | 'adaptiveCanvas'>,
+  options: Pick<LayoutOptions, 'targetFill'> = {},
+): CanvasChoice {
+  const full = profile.exportCanvas;
+  const targetFill = options.targetFill ?? profile.fill.layoutTarget;
+  const scaleFor = (canvas: Size): number => targetFill * Math.min(canvas.width / bbox.width, canvas.height / bbox.height);
+  const fullScale = scaleFor(full);
+  const limit = profile.subject.enlargementWarn;
+  if (!profile.adaptiveCanvas || profile.size.exact) return { canvas: full, fullScale, scale: fullScale, reason: 'fixed' };
+  if (fullScale <= limit) return { canvas: full, fullScale, scale: fullScale, reason: 'full' };
+  const fullLongest = Math.max(full.width, full.height);
+  const minLongest = Math.min(fullLongest, profile.size.minLongest ?? 1);
+  let factor = limit / fullScale;
+  let reason: CanvasChoiceReason = 'reduced';
+  if (Math.floor(fullLongest * factor) < minLongest) { factor = minLongest / fullLongest; reason = 'minimum'; }
+  const round = reason === 'minimum' ? Math.ceil : Math.floor;
+  const canvas = { width: Math.max(1, round(full.width * factor)), height: Math.max(1, round(full.height * factor)) };
+  return { canvas, fullScale, scale: scaleFor(canvas), reason };
+}

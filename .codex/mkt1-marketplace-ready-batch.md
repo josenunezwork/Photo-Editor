@@ -419,3 +419,57 @@ and why, and every deviation from this spec.
 > so they are no longer reported as `white`. `segmentation.status` and `segmentation.reason` were
 > added, report.json is validated before it is written, and the mask-cache sidecar records the SAM
 > mode, the prompt list and a segmentation revision. A cache entry that does not match is ignored.
+
+> **DEVIATION (integration round 2, 2026-11-06): holes visibility, adaptive canvas, subject contrast,
+> backdrop leaks and specks.** The audit of run `20261106T104636-audit` found five remaining
+> issues. These changes fix the first four. All numbers below come from the same 132 images and
+> the audit's cached SAM masks (run `marketplace-bench/runs/20261106T-mkt2-final`, amazon-main).
+> (1) **Holes.** `suspectedFilledHoles` still measures every enclosed, backdrop-coloured region,
+> and now also reports `backdropVisible`. The `holes` rule warns only when the source background is
+> more than ΔE2000 10 from white (`NEAR_WHITE_BACKDROP_DE`, the white-path limit). On a near-white
+> backdrop, a filled hole renders white and cannot be told from a white product panel. The ABO
+> `holes` warnings fell from 35 to 0. The amazon-main ABO pass count rose from 5 to 23 of 49. Two of
+> the new passes are images the audit called justified non-passes: a slatted cast shadow and a floor
+> blotch kept as product, which is issue (5), not fixed. Openverse `holes` warnings are unchanged in
+> kind (28 of 57).
+> (2) **Adaptive export canvas.** `chooseExportCanvas` picks each image's canvas so that the layout
+> scale is at most `subject.enlargementWarn` (2). The canvas stays between the profile's
+> `size.minLongest` and `exportCanvas`, and the minimum always binds. The new profile field
+> `adaptiveCanvas` is true for Amazon, eBay and Walmart. Shopify's exact 2048 is fixed. Each output
+> reports `canvasChoice` (width, height, reason `fixed | full | reduced | minimum`, and both scales).
+> The layout hash now covers the canvas policy instead of the per-image canvas. On amazon-main,
+> Openverse product photos chose `full` 19 times, `reduced` 21 times and `minimum` (1000 px) 17
+> times. Enlargement failures fell from 17 to 8, and `size` now warns (< 2000 px) instead. Three
+> background-only photos that had failed only on enlargement now warn.
+> (3) **Subject contrast** (`subjectContrast`, `measureSubjectContrast` in `subject.ts`). The rule
+> is measured on the source reduced to a long side of 512 px. It takes the outline's mean L* Sobel
+> gradient over (1 + the gradient in a ring 3 px to max(6, 10 % of the subject) outside it). The
+> rule fails below 1 and warns below 2. It also warns when the colour histograms inside and in the
+> ring overlap by at least 0.9 (Bhattacharyya) and the ring is textured (gradient at least 2).
+> Calibration used only the image-kind labels: 106 product photos against 26 background-only
+> photos. A leave-one-category-out check (39 categories) refitted the limits as quantiles on the
+> product images. The refitted limits fell in 0.98–1.28, 1.63–2.20 and 0.896–0.917. Held out,
+> they failed 8 of 26 backgrounds and 3 of 106 products, and no ABO image. The round limits fail 7
+> backgrounds and 2 products, both broken cutouts (whisk debris and a hat's backdrop). They warn on
+> 14 Openverse products. The audit's false pass `ov_white-paper_dfd978cd` now warns on overlap
+> (0.95 over a ring gradient of 12). Its edge ratio is 8.5, so no gradient rule can fail it. The
+> overlap limit was chosen with this image in view. On amazon-main, background-only photos still
+> pass 0 of 26: 12 fail and 14 warn. The contrast rule fails 7 of them, but 4 of those already
+> failed on other rules.
+> (4) **Backdrop leaks and specks.** `backdropLeaks` and the `backdropLeak` rule (warn) count
+> regions inside the matte that meet all of these conditions:
+> - they open onto the outline;
+> - their source colour is within ΔE2000 6 of the nearest clear backdrop pixel, and that backdrop
+>   is not near-white;
+> - they show visible ink;
+> - at least 0.7 of their border is product;
+> - they are at most 2 % of the subject's long side wide;
+> - their mean colour differs from the product within 4 px around them by at least ΔE2000 20.
+>
+> The last condition was set on this bench with the scarf in view. Without it, 40 of 57 Openverse
+> products were flagged. With it, 3 are: the scarf fringe (confirmed), a glass bottle showing the
+> dark backdrop through it, and dark reflections in a silver teapot. `specks` (warn) counts detached
+> parts with alpha ≥ 0.25 and visible ink, covering 0.00002 to 0.0002 of the canvas (80 to 800 px at
+> 2000 px). Larger detached parts, such as coffee beans beside a press, are objects. The perfume
+> speck is now flagged. 3 ABO images warn on faint reflection or packaging fragments.
+> (5) Floor shadows and reflections baked into sources are still kept as product (not addressed).

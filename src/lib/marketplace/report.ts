@@ -9,7 +9,7 @@
 import { isRecord } from '@/lib/guards';
 
 import type { MarketplaceImageMetrics, ProfileVerdict } from './checker';
-import type { LayoutMode } from './layout';
+import type { CanvasChoiceReason, LayoutMode } from './layout';
 import type { MarketplaceSetSummary } from './setSummary';
 import type { ShadowPresetId } from './shadowPresets';
 import type { Verdict } from './types';
@@ -29,6 +29,18 @@ export interface MarketplaceReportOutput {
   readonly path: string;
   readonly format: 'png' | 'jpeg';
   readonly presetHash: string;
+  /**
+   * The export canvas `chooseExportCanvas` picked for this image and why, with
+   * the layout scale the full canvas would have needed. Absent in reports
+   * written before the canvas became adaptive.
+   */
+  readonly canvasChoice?: {
+    readonly width: number;
+    readonly height: number;
+    readonly reason: CanvasChoiceReason;
+    readonly fullScale: number;
+    readonly scale: number;
+  };
   readonly metrics: MarketplaceImageMetrics;
   readonly verdict: ProfileVerdict;
 }
@@ -122,6 +134,9 @@ function validateOutput(output: unknown, path: string, errors: string[]): void {
   if (typeof output.path !== 'string' || output.path.length === 0) errors.push(`${path}.path must be a non-empty string`);
   if (output.format !== 'png' && output.format !== 'jpeg') errors.push(`${path}.format must be png or jpeg`);
   if (typeof output.presetHash !== 'string' || !SHA256.test(output.presetHash)) errors.push(`${path}.presetHash must be a SHA-256 hex digest`);
+  const choice = output.canvasChoice;
+  if (choice !== undefined && !(isRecord(choice) && isCount(choice.width) && isCount(choice.height) && isFiniteNumber(choice.fullScale) && isFiniteNumber(choice.scale)
+    && ['fixed', 'full', 'reduced', 'minimum'].includes(choice.reason as string))) errors.push(`${path}.canvasChoice needs width, height, reason, fullScale and scale`);
   const metrics = output.metrics;
   if (!isRecord(metrics)) errors.push(`${path}.metrics must be an object`);
   else {

@@ -5,7 +5,7 @@ import { checkMarketplaceImage, judgeProfile, measureMarketplaceImage, NOT_CHECK
 import { squaredDistanceTransform } from './morphology';
 import { MARKETPLACE_PROFILES, resolveProfile } from './profiles';
 import { resampleComposite, resampleSourceOpaque } from './resample';
-import { measureSourceSubject, type SourceSubjectEvidence } from './subject';
+import { measureSourceSubject, measureSubjectContrast, type SourceSubjectEvidence, type SubjectContrast } from './subject';
 import { render, scene, type Rendered } from './testFixtures';
 
 const AMAZON = MARKETPLACE_PROFILES['amazon-main'];
@@ -39,6 +39,8 @@ describe('marketplace checker on a clean composite', () => {
     expect(m.components).toBe(1);
     expect(m.enclosedBackgroundComponents.count).toBe(0);
     expect(m.suspectedFilledHoles.count).toBe(0);
+    expect(m.backdropLeaks.count).toBe(0);
+    expect(m.specks.count).toBe(0);
     expect(m.haloOuter.residualP95).toBeLessThan(2);
     expect(m.fringeInner.mean).toBeLessThan(2);
     expect(m.shadow.footprintPixels).toBe(0);
@@ -128,6 +130,7 @@ describe('marketplace checker detects defects', () => {
     const m = measure(rendered);
     expect(m.suspectedFilledHoles.sourceBackground).toEqual([128, 128, 128]);
     expect(m.suspectedFilledHoles.count).toBe(1);
+    expect(m.suspectedFilledHoles.backdropVisible).toBe(true);
     expect(m.enclosedBackgroundComponents.count).toBe(0);
     expect(verdictOf(rendered, rendered.output.data, 'holes')).toBe('warn');
 
@@ -135,6 +138,73 @@ describe('marketplace checker detects defects', () => {
     const h = measure(honest);
     expect(h.suspectedFilledHoles.count).toBe(0);
     expect(h.enclosedBackgroundComponents.count).toBe(1);
+  });
+
+  it('does not warn on a filled region that matches a white backdrop: it renders white and cannot be seen', () => {
+    // A white-on-white product whose matte covers a white source region (a white panel or a real hole
+    // in a white backdrop): the output there is the source white, indistinguishable from the canvas.
+    const ring = scene(140, 140, [{ cx: 70, cy: 70, radius: 45, hole: 15 }], [90, 90, 90], [255, 255, 255]);
+    const filledAlpha = Float32Array.from(scene(140, 140, [{ cx: 70, cy: 70, radius: 45 }], [0, 0, 0]).alpha);
+    const rendered = render({ ...ring, foreground: ring.source, alpha: filledAlpha }, AMAZON, SMALL);
+    const m = measure(rendered);
+    expect(m.suspectedFilledHoles.count).toBe(1);
+    expect(m.suspectedFilledHoles.backdropVisible).toBe(false);
+    expect(verdictOf(rendered, rendered.output.data, 'holes')).toBe('pass');
+  });
+
+  it('warns on dark backdrop left in a thin gap opening onto the outline, not in a wide bay', () => {
+    // A red block on a black backdrop whose matte also covers a notch of backdrop cut into its bottom
+    // edge (bordered by product on three sides). A 2 px notch is a gap between strands; a 40 px one is
+    // a bay of the silhouette, which a matte may well include (dark shading inside a cup).
+    const notched = (notchWidth: number, backdrop: readonly [number, number, number] = [15, 15, 15], red: readonly [number, number, number] = [170, 30, 40], notchBottom = 220) => {
+      const width = 240, height = 240;
+      const data = new Uint8Array(width * height * 4), alpha = new Float32Array(width * height);
+      const x0 = 120 - Math.floor(notchWidth / 2);
+      for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
+        const i = y * width + x, inBlock = x >= 20 && x < 220 && y >= 20 && y < 220, inNotch = x >= x0 && x < x0 + notchWidth && y >= 120 && y < notchBottom;
+        data.set([...(inBlock && !inNotch ? red : backdrop), 255], i * 4);
+        alpha[i] = inBlock ? 1 : 0;
+      }
+      const source = { width, height, data };
+      return { source, alpha, data, backdrop };
+    };
+    const thin = notched(2);
+    const leaky = render({ source: thin.source, foreground: thin.source, alpha: thin.alpha }, AMAZON, SMALL);
+    const m = measure(leaky);
+    expect(m.suspectedFilledHoles.count).toBe(0); // the notch opens onto the outline, so it is not enclosed
+    expect(m.backdropLeaks.count).toBe(1);
+    expect(m.backdropLeaks.maxEnclosure).toBeGreaterThan(0.9);
+    expect(verdictOf(leaky, leaky.output.data, 'backdropLeak')).toBe('warn');
+
+    // The honest matte leaves the notch out: nothing inside the product matches the backdrop.
+    const honestAlpha = Float32Array.from(thin.alpha, (a, i) => (thin.data[i * 4] === thin.backdrop[0] ? 0 : a));
+    expect(measure(render({ source: thin.source, foreground: thin.source, alpha: honestAlpha }, AMAZON, SMALL)).backdropLeaks.count).toBe(0);
+
+    const leaksOf = (scene: ReturnType<typeof notched>) => measure(render({ source: scene.source, foreground: scene.source, alpha: scene.alpha }, AMAZON, SMALL)).backdropLeaks.count;
+    expect(leaksOf(notched(40))).toBe(0); // a wide bay, not a gap
+    expect(leaksOf(notched(2, [15, 15, 15], [45, 45, 45]))).toBe(0); // dark grey into black: no sharp colour edge (shading)
+    expect(leaksOf(notched(2, [232, 232, 232]))).toBe(0); // a near-white backdrop renders as white product
+    expect(leaksOf(notched(2, [15, 15, 15], [170, 30, 40], 200))).toBe(0); // a closed slot is a hole, left to the holes rule
+    // A backdrop-coloured strip along the outline (bordered by product on one side only) is not a gap.
+    const strip = notched(0);
+    for (let y = 60; y < 180; y += 1) for (let x = 20; x < 22; x += 1) strip.data.set([15, 15, 15, 255], (y * 240 + x) * 4);
+    expect(leaksOf(strip)).toBe(0);
+  });
+
+  it('warns on a stray speck detached from the product, without counting it as a component', () => {
+    // On the 300 px canvas a speck must cover 2 to 18 pixels (0.00002 to 0.0002 of the canvas).
+    const specked = render(scene(160, 160, [{ cx: 70, cy: 80, radius: 45 }, { cx: 140.5, cy: 30.5, radius: 0.8 }], [40, 40, 40]), AMAZON, SMALL);
+    const m = measure(specked);
+    expect(m.specks.count).toBe(1);
+    expect(m.specks.area).toBeGreaterThanOrEqual(2);
+    expect(m.specks.area).toBeLessThanOrEqual(18);
+    expect(m.components).toBe(1);
+    expect(verdictOf(specked, specked.output.data, 'specks')).toBe('warn');
+    expect(measure(redDisk()).specks.count).toBe(0);
+    // A detached part above the speck size (a coffee bean beside the press) is an object, not a speck.
+    const bean = measure(render(scene(160, 160, [{ cx: 70, cy: 80, radius: 45 }, { cx: 140.5, cy: 30.5, radius: 3 }], [40, 40, 40]), AMAZON, SMALL));
+    expect(bean.components).toBe(1);
+    expect(bean.specks.count).toBe(0);
   });
 
   it('counts separate parts as components and warns', () => {
@@ -181,7 +251,8 @@ describe('marketplace checker detects defects', () => {
 /** Measured once from jpeg-js; a change means the encoder or the background rule changed. */
 const JPEG_Q90_EXACT255 = 0.974478;
 
-const EVIDENCE: SourceSubjectEvidence = { borderContact: 0, coverage: 0.25, subjectLongestPx: 80, enlargement: 1.5, segmentation: { status: 'ok', reason: null } };
+const CLEAR_OUTLINE: SubjectContrast = { measured: true, edgeRatio: 40, boundaryGradient: 40, ringGradient: 0, colourOverlap: 0.1 };
+const EVIDENCE: SourceSubjectEvidence = { borderContact: 0, coverage: 0.25, subjectLongestPx: 80, enlargement: 1.5, segmentation: { status: 'ok', reason: null }, contrast: CLEAR_OUTLINE };
 
 function check(rendered: Rendered, subject: SourceSubjectEvidence | null = EVIDENCE, output = rendered.output.data) {
   return checkMarketplaceImage({ output: { ...rendered.output, data: output }, alpha: rendered.alpha, resampledSource: rendered.resampledSource, profiles: [AMAZON], subject }).verdicts[0]!;
@@ -249,8 +320,10 @@ describe('marketplace checker subject presence', () => {
 
   it('warns, never passes, when the caller supplied no source evidence', () => {
     const verdict = check(redDisk(), null);
-    for (const id of ['sourceFrame', 'enlargement', 'segmentation']) expect(ruleOf(verdict, id)).toMatchObject({ verdict: 'warn', value: null });
-    expect(verdict.rules.filter((entry) => entry.verdict === 'warn').map((entry) => entry.rule)).toEqual(['sourceFrame', 'enlargement', 'segmentation']);
+    for (const id of ['sourceFrame', 'enlargement', 'subjectContrast', 'segmentation']) expect(ruleOf(verdict, id)).toMatchObject({ verdict: 'warn', value: null });
+    expect(verdict.rules.filter((entry) => entry.verdict === 'warn').map((entry) => entry.rule)).toEqual(['sourceFrame', 'enlargement', 'subjectContrast', 'segmentation']);
+    // Evidence without source pixels: the contrast alone is not measured.
+    expect(ruleOf(check(redDisk(), { ...EVIDENCE, contrast: null }), 'subjectContrast')).toMatchObject({ verdict: 'warn', value: null });
   });
 
   it('measures source border contact, coverage and subject size on the source grid', () => {
@@ -258,6 +331,55 @@ describe('marketplace checker subject presence', () => {
     for (let y = 2; y < 8; y += 1) for (let x = 3; x < 7; x += 1) alpha[y * 10 + x] = 1; // touches the bottom row on 4 of 32 ring pixels
     const evidence = measureSourceSubject(alpha, { width: 10, height: 8 }, 3, { status: 'ok', reason: null });
     expect(evidence).toMatchObject({ borderContact: 4 / 32, coverage: 24 / 80, subjectLongestPx: 6, enlargement: 3 });
+  });
+});
+
+/** Deterministic wood-grain-like soft stripes with a little noise: the texture a background-only photo is made of. */
+function stripes(width: number, height: number, period: number, seed = 7): Uint8Array {
+  const rgba = new Uint8Array(width * height * 4);
+  let state = seed;
+  for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
+    state = (state * 1103515245 + 12345) >>> 0;
+    const value = Math.round(150 + 30 * Math.sin((2 * Math.PI * (x + 0.3 * y)) / period)) + ((state >>> 16) % 9);
+    rgba.set([value, Math.round(value * 0.75), Math.round(value * 0.5), 255], (y * width + x) * 4);
+  }
+  return rgba;
+}
+
+describe('marketplace checker subject contrast', () => {
+  const size = { width: 240, height: 200 };
+  const disk = (x: number, y: number): boolean => Math.hypot(x + 0.5 - 120, y + 0.5 - 100) <= 50;
+  const matte = Float32Array.from({ length: size.width * size.height }, (_, i) => (disk(i % size.width, Math.floor(i / size.width)) ? 1 : 0));
+
+  it('passes a product whose outline is a stronger edge than the texture around it', () => {
+    const rgba = stripes(size.width, size.height, 16);
+    for (let i = 0; i < matte.length; i += 1) if (matte[i]) rgba.set([30, 70, 160, 255], i * 4);
+    const contrast = measureSubjectContrast(rgba, matte, size);
+    expect(contrast.measured).toBe(true);
+    expect(contrast.edgeRatio).toBeGreaterThan(2);
+    expect(contrast.colourOverlap).toBeLessThan(0.1);
+    expect(ruleOf(check(redDisk(), { ...EVIDENCE, contrast }), 'subjectContrast').verdict).toBe('pass');
+  });
+
+  it('fails a disk cut out of the texture itself: its outline is no stronger than the grain', () => {
+    const contrast = measureSubjectContrast(stripes(size.width, size.height, 16), matte, size);
+    expect(contrast.measured).toBe(true);
+    expect(contrast.edgeRatio).toBeLessThan(1);
+    expect(contrast.colourOverlap).toBeGreaterThan(0.9);
+    expect(ruleOf(check(redDisk(), { ...EVIDENCE, contrast }), 'subjectContrast')).toMatchObject({ verdict: 'fail' });
+  });
+
+  it('warns between the limits, and on a same-coloured piece of textured surroundings, but not on a flat backdrop', () => {
+    const at = (contrast: Partial<SubjectContrast>) => ruleOf(check(redDisk(), { ...EVIDENCE, contrast: { ...CLEAR_OUTLINE, ...contrast } }), 'subjectContrast').verdict;
+    expect(at({ edgeRatio: 0.999 })).toBe('fail');
+    expect(at({ edgeRatio: 1 })).toBe('warn');
+    expect(at({ edgeRatio: 1.999 })).toBe('warn');
+    expect(at({ edgeRatio: 2 })).toBe('pass');
+    expect(at({ colourOverlap: 0.9, ringGradient: 2 })).toBe('warn');
+    expect(at({ colourOverlap: 0.9, ringGradient: 1.9 })).toBe('pass'); // a white product on a white sweep
+    expect(at({ colourOverlap: 0.899, ringGradient: 20 })).toBe('pass');
+    expect(ruleOf(check(redDisk(), { ...EVIDENCE, contrast: { measured: false, edgeRatio: 0, boundaryGradient: 0, ringGradient: 0, colourOverlap: 0 } }), 'subjectContrast'))
+      .toMatchObject({ verdict: 'warn', value: null });
   });
 });
 
