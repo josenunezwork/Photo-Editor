@@ -1056,10 +1056,9 @@ paid call, push, merge, rebase, unrelated change, or budget increase is included
 - `npx vite build` — passed, 22.78 s; `/tmp/mkt2-fix-vite.log`.
 - `npx vite-node scripts/check-bundle-budget.ts` — passed; `/tmp/mkt2-fix-budget.log`.
   Preliminary non-Agent total **509.26 kB**, leaving **0.74 kB**; no fence/routing edit.
-- `npx vite-node /tmp/mkt2-fix-graph.ts` — passed; `/tmp/mkt2-fix-graph.log` and
-  `/tmp/mkt2-fix-graph.json`. Uses the prior receipt's static-import graph audit, with a new
-  output file; zero Agent-lazy dependencies in the marketplace closure, zero precached
-  edges into its root, zero marketplace core sources under assets, unchanged numerical leaf.
+- `npx vite-node /tmp/mkt2-fix-graph.ts` — did not run the audit: Vite's /tmp to
+  /private/tmp resolution failed with ERR_MODULE_NOT_FOUND; `/tmp/mkt2-fix-graph.log`.
+  Corrected invocation on the frozen source uses Node's built-in TypeScript stripping below.
 - `git diff --check` — passed.
 
 Read-only specialist review found an oversized-output preflight gap and a source-hash
@@ -1073,3 +1072,43 @@ normal keyboard scrolling to near-bottom export at 375 × 812, actual downloaded
 JSON, and a positive scrolled results screenshot. It has **not yet run** at this checkpoint.
 No Playwright/server/census starts until
 `/Users/josenunez/Projects/Photo Editor Research/astra-lanes/out/mkt2-fix-browser.ready` exists.
+
+### Frozen implementation and bundle receipt
+
+Implementation/source commit: `1828d1d18f07d863caf2a801c6c6f82324fd0977`.
+The following measurement is built from that clean committed source; later receipt-only
+edits do not constitute a new bundle build. Runtime: Node 26.12.1; Node 24 CI remains unqualified.
+
+- `npx vite build > /tmp/mkt2-fix-frozen-vite.log 2>&1` — passed, **22.22 s**.
+- `npx vite-node scripts/check-bundle-budget.ts > /tmp/mkt2-fix-frozen-budget.log 2>&1`
+  — passed. Gate line:
+
+```text
+Bundle-size budget OK: entry index-37UtAm9P.js 270.78 kB, boot 635.17 kB, install-precached 1442.32 kB, on-demand Agent Run 732.10 kB [agent-lazy 667.85 kB, agent-brief-lazy 5.09 kB, agent-review-lazy 5.25 kB, agent-project-lazy 34.72 kB, agent-learn-lazy 10.44 kB, agent-look-lazy 8.74 kB], non-Agent on-demand 509.25 kB gzip (budgets: entry <= 340.00 kB, boot <= 700.00 kB, install-precached <= 1460.00 kB, on-demand Agent Run <= 735.00 kB, non-Agent on-demand <= 510.00 kB gzip); shape guard clean.
+```
+
+| Budget | Frozen Phase 1 kB | Follow-up source kB | Delta kB |
+| --- | ---: | ---: | ---: |
+| Entry | 270.77 | 270.78 | +0.01 |
+| Boot | 635.14 | 635.17 | +0.03 |
+| Install precache | 1442.22 | 1442.32 | +0.10 |
+| Agent on-demand | 732.08 | 732.10 | +0.02 |
+| Non-Agent on-demand | 508.74 | 509.25 | +0.51 |
+
+Non-Agent headroom is **0.75 kB**. No fence, chunk pin, source routing or Agent source
+changed. Small other-bucket deltas include emitted build-identity/hash churn; they do not
+route marketplace code into Agent buckets.
+
+- `node /tmp/mkt2-fix-graph.ts > /tmp/mkt2-fix-frozen-graph.log 2>&1` — passed with the
+  existing static-import audit method. The marketplace main chunk is `marketplace-batch-lazy/marketplace-batch-VYdwUaqm.js`
+  (21333 gzip bytes); numerical leaf `marketplace-batch-lazy/marketplace-color-difference-CxJhfjeS.js`
+  (922 gzip bytes). The static closure has 14 chunks,
+  zero Agent-lazy chunks, zero precached edges into the marketplace root, and zero marketplace
+  core sources emitted under assets. The numerical leaf contains only the unchanged
+  `agentColorDifference.ts`. All 107 install-precache URLs exclude the marketplace root.
+- `/tmp/mkt2-fix-frozen-receipt.json` records the exact source commit, individual changed-file
+  SHA-256 values, runtime, root sizes and budget line. Graph data is
+  `/tmp/mkt2-fix-graph.json`.
+
+Browser qualification and five-context census remain pending the explicit ready marker.
+No positive results screenshot or browser/census success is claimed by this frozen receipt.
