@@ -16,6 +16,7 @@ import { GENERAL_IMAGE_CONTINUATION_REVIEW_SCHEMA } from './continuationReviewTy
 import { GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA } from './qualityEvidenceTypes';
 import { generalImageQualityCoverage, validateGeneralImageQualityEvidence, verifyGeneralImageQualityReviewContext } from './qualityEvidenceProtocol';
 import { createGeneralImageRepairInputClient } from './repairInputClient';
+import { createGeneralImageDeliveryGateClient } from './deliveryGateClient';
 import { GENERAL_IMAGE_REPAIR_INPUT_SCHEMA } from './repairInputTypes';
 import { createGeneralImageNativeAdjustmentClient } from './nativeAdjustmentStepClient';
 import { parseGeneralImageWorkingActivation, parseGeneralImageWorkingActivationRequest } from './workingInputProtocol';
@@ -124,6 +125,7 @@ export function createGeneralImageWorkerClient(pairingUri: string): GeneralImage
     ...createGeneralImageDiagnosticCandidateClient(request),
     ...createGeneralImageNativeAdjustmentClient(request),
     ...createGeneralImageRepairInputClient(request),
+    ...createGeneralImageDeliveryGateClient(request),
     async status(signal) {
       const session = statusRequest(signal);
       try {

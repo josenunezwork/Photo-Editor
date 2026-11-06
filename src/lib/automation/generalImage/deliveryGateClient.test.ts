@@ -1,0 +1,45 @@
+import { describe, expect, it, vi } from 'vitest';
+import { createGeneralImageDeliveryGateClient } from './deliveryGateClient';
+import { GENERAL_IMAGE_DELIVERY_GATE_SCHEMA as version, type GeneralImageDeliveryGatePrepareRequest, type GeneralImageDeliveryGateEvaluateRequest } from './deliveryGateTypes';
+
+const source = { width: 1, height: 1, rgbaBase64: 'AQID/w==' };
+const hashes = { sourceSha256: 'a'.repeat(64), promptsSha256: 'b'.repeat(64) };
+const prep = { version, taskId: 'task', source, productPrompts: [] };
+const evaluation = { version, taskId: 'task', ...hashes, candidate: source, targetAlpha8Base64: null };
+const prepared = { version, ...hashes, instances: [] };
+const result = { version, gateVersion: 1, pass: true, failures: [], measured: [], unmeasured: {}, targetInstanceIds: [], products: null, people: null };
+const signal = new AbortController().signal;
+
+describe('delivery gate client', () => {
+  it('uses an independent metadata GET and returns unavailable on every probe failure', async () => {
+    const request = vi.fn(async () => ({ version, ready: true, segmentation: 'sam3.1-multiplex', gateVersion: 1 }));
+    const client = createGeneralImageDeliveryGateClient(request);
+    expect(await client.deliveryGateStatus(signal)).toMatchObject({ ready: true });
+    expect(request).toHaveBeenCalledWith('delivery-gate/status', null, signal);
+    for (const error of [new Error('(404 not-found)'), new Error('network'), new DOMException('aborted', 'AbortError')]) {
+      request.mockRejectedValueOnce(error); expect(await client.deliveryGateStatus(signal)).toBeNull();
+    }
+    expect(await createGeneralImageDeliveryGateClient(async () => ({ ready: true })).deliveryGateStatus(signal)).toBeNull();
+  });
+  it('sends source and candidate in separate strictly parsed calls', async () => {
+    const request = vi.fn(async (path: string) => path.endsWith('prepare') ? prepared : result);
+    const client = createGeneralImageDeliveryGateClient(request);
+    expect(await client.prepareDeliveryGate(prep, signal)).toEqual(prepared);
+    expect(await client.evaluateDeliveryGate(evaluation, signal)).toEqual(result);
+    expect(request).toHaveBeenNthCalledWith(1, 'delivery-gate/prepare', prep, signal);
+    expect(request).toHaveBeenNthCalledWith(2, 'delivery-gate/evaluate', evaluation, signal);
+    await expect(client.prepareDeliveryGate({ ...prep, thresholds: {} } as GeneralImageDeliveryGatePrepareRequest, signal)).rejects.toThrow('Invalid');
+    await expect(client.evaluateDeliveryGate({ ...evaluation, source } as GeneralImageDeliveryGateEvaluateRequest, signal)).rejects.toThrow('Invalid');
+    expect(request).toHaveBeenCalledTimes(2);
+  });
+  it('rejects malformed responses, propagates transport errors, and observes aborts', async () => {
+    const request = vi.fn(async () => ({})); const client = createGeneralImageDeliveryGateClient(request);
+    await expect(client.prepareDeliveryGate(prep, signal)).rejects.toThrow('invalid');
+    await expect(client.evaluateDeliveryGate(evaluation, signal)).rejects.toThrow('invalid');
+    request.mockRejectedValueOnce(new Error('(409 delivery-gate-unprepared)'));
+    await expect(client.evaluateDeliveryGate(evaluation, signal)).rejects.toThrow('(409 delivery-gate-unprepared)');
+    const abort = new AbortController(); abort.abort();
+    await expect(client.prepareDeliveryGate(prep, abort.signal)).rejects.toThrow();
+    expect(await client.deliveryGateStatus(abort.signal)).toBeNull(); expect(request).toHaveBeenCalledTimes(3);
+  });
+});

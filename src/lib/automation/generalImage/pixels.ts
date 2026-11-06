@@ -13,7 +13,7 @@ export function generalImageByteLength(width: number, height: number): number | 
 type NativeBase64 = { fromBase64?: (value: string, options: { lastChunkHandling: 'strict' }) => Uint8Array };
 const nativeFromBase64 = () => (Uint8Array as unknown as NativeBase64).fromBase64;
 
-function bytesToBase64(bytes: Uint8Array): string {
+export function bytesToBase64(bytes: Uint8Array): string {
   const native = (bytes as Uint8Array & { toBase64?: () => string }).toBase64;
   if (typeof native === 'function') return native.call(bytes);
   const parts: string[] = [];

@@ -1,0 +1,150 @@
+import { createHash } from 'node:crypto';
+import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/exactData';
+import { decodeGeneralImageBytes, decodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import { parseGeneralImageDeliveryGatePrepareRequest, parseGeneralImageDeliveryGateEvaluateRequest, parseGeneralImageDeliveryGateEvaluateResult } from '@/lib/automation/generalImage/deliveryGateProtocol';
+import { GENERAL_IMAGE_DELIVERY_GATE_SCHEMA as SCHEMA, GENERAL_IMAGE_DELIVERY_GATE_DEFAULT_PRODUCT_PROMPTS as DEFAULT_PROMPTS, GENERAL_IMAGE_DELIVERY_GATE_LIMITS, type GeneralImageDeliveryGateStatus, type GeneralImageDeliveryGatePrepareRequest, type GeneralImageDeliveryGatePrepareResult, type GeneralImageDeliveryGateEvaluateRequest, type GeneralImageDeliveryGateEvaluateResult, type GeneralImageDeliveryGateInstance, type GeneralImageDeliveryGateCheck } from '@/lib/automation/generalImage/deliveryGateTypes';
+import { SAM31_VERSION, SAM31_MODEL_ID, SAM31_CHECKPOINT_SHA256, SAM31_MAX_CANDIDATES, type Sam31Request, type Sam31Response } from '@/lib/segmentation/sam31Protocol';
+import { IDENTITY_GATE_VERSION, evaluateIdentityGate, type IdentityInstance } from './identityGate';
+
+export interface DeliveryGateSegmenter { segment(request: Sam31Request, signal: AbortSignal): Promise<Sam31Response> }
+export const DELIVERY_GATE_ADMISSION = Object.freeze({ minScore: 0.8, minArea: 5e-4, maxArea: 0.6, dedupeIou: 0.85, maxPerKind: Object.freeze({ product: 12, person: 4 }) });
+export class DeliveryGateUnavailableError extends Error {
+  constructor() { super('The local identity check is unavailable.'); this.name = 'DeliveryGateUnavailableError'; }
+}
+interface Mask { readonly mask: Uint8Array; readonly area: number; readonly score: number }
+interface Instance extends Mask { readonly id: string; readonly kind: 'product' | 'person' }
+interface Entry {
+  readonly width: number; readonly height: number; readonly source: Uint8Array;
+  readonly instances: readonly Instance[]; readonly result: GeneralImageDeliveryGatePrepareResult; readonly bytes: number;
+}
+const sha256 = (bytes: Uint8Array | string) => createHash('sha256').update(bytes).digest('hex');
+const keyOf = (value: { sourceSha256: string; promptsSha256: string }) => `${value.sourceSha256}:${value.promptsSha256}`;
+function iou(a: Uint8Array, b: Uint8Array): number {
+  let intersection = 0, union = 0;
+  for (let i = 0; i < a.length; i++) { if (a[i] && b[i]) intersection++; if (a[i] || b[i]) union++; }
+  return union ? intersection / union : 0;
+}
+
+/** Source masks stay private to the service; failed preparations never become reusable entries. */
+export class GeneralImageDeliveryGateCache {
+  private readonly entries = new Map<string, Entry>();
+  private readonly pending = new Map<string, { width: number; height: number; promise: Promise<GeneralImageDeliveryGatePrepareResult> }>();
+  private readonly maxCacheBytes: number;
+  private cacheBytes = 0;
+  private sequence = 0;
+  private serial: Promise<unknown> = Promise.resolve();
+  constructor(private readonly options: { segmenter: DeliveryGateSegmenter; maxCacheBytes?: number }) {
+    this.maxCacheBytes = options.maxCacheBytes ?? 128 * 1024 * 1024;
+    if (!Number.isSafeInteger(this.maxCacheBytes) || this.maxCacheBytes < 0) throw new RangeError('Invalid identity check cache budget.');
+  }
+
+  prepare(request: GeneralImageDeliveryGatePrepareRequest, signal: AbortSignal): Promise<GeneralImageDeliveryGatePrepareResult> {
+    if (signal.aborted) return Promise.reject(new DeliveryGateUnavailableError());
+    const source = decodeGeneralImagePixels(request.source);
+    if (!source) return Promise.reject(new DeliveryGateUnavailableError());
+    const products = [...new Set([...DEFAULT_PROMPTS, ...request.productPrompts])].sort();
+    const sourceSha256 = sha256(source), promptsSha256 = sha256(JSON.stringify({ products, people: ['person'] }));
+    const key = keyOf({ sourceSha256, promptsSha256 });
+    const known = this.entries.get(key) ?? this.pending.get(key);
+    if (known && (known.width !== request.source.width || known.height !== request.source.height)) return Promise.reject(new DeliveryGateUnavailableError());
+    const entry = this.entries.get(key);
+    if (entry) { this.touch(key, entry); return Promise.resolve(entry.result); }
+    const pending = this.pending.get(key);
+    if (pending) return pending.promise;
+    // Serial preparation also protects the single-request SAM child when different source keys arrive together.
+    const promise = this.serial.then(async () => {
+      try {
+        const instances: Instance[] = [];
+        const { width, height, rgbaBase64 } = request.source;
+        for (const kind of ['product', 'person'] as const) {
+          const admitted: Mask[] = [];
+          for (const text of kind === 'product' ? products : ['person']) {
+            signal.throwIfAborted();
+            const requestId = `delivery-gate-${++this.sequence}`;
+            const response = await this.options.segmenter.segment({ version: SAM31_VERSION, requestId, source: { width, height, rgbaBase64, sha256: sourceSha256 }, mode: 'text', text }, signal);
+            signal.throwIfAborted();
+            if (response.version !== SAM31_VERSION || response.requestId !== requestId || response.mode !== 'text' || response.sourceSha256 !== sourceSha256 || response.width !== width || response.height !== height || response.modelId !== SAM31_MODEL_ID || response.checkpointSha256 !== SAM31_CHECKPOINT_SHA256) throw new DeliveryGateUnavailableError();
+            const masks = readDenseDataArray(response.masks, SAM31_MAX_CANDIDATES);
+            if (!masks) throw new DeliveryGateUnavailableError();
+            for (const raw of masks) {
+              const m = readExactDataRecord(raw, { required: ['alpha8Base64', 'score', 'scoreKind'] });
+              if (!m || typeof m.alpha8Base64 !== 'string' || typeof m.score !== 'number' || !Number.isFinite(m.score) || m.score < 0 || m.score > 1 || m.scoreKind !== 'detector-confidence') throw new DeliveryGateUnavailableError();
+              const mask = decodeGeneralImageBytes(m.alpha8Base64, width * height);
+              if (!mask) throw new DeliveryGateUnavailableError();
+              let area = 0;
+              for (let i = 0; i < mask.length; i++) { mask[i] = mask[i]! > 127 ? 1 : 0; area += mask[i]!; }
+              if (m.score < DELIVERY_GATE_ADMISSION.minScore || area < DELIVERY_GATE_ADMISSION.minArea * mask.length || area > DELIVERY_GATE_ADMISSION.maxArea * mask.length) continue;
+              admitted.push({ mask, area, score: m.score });
+            }
+          }
+          const kept: Mask[] = [];
+          for (const mask of admitted.sort((a, b) => a.area - b.area)) {
+            if (kept.some(prior => iou(mask.mask, prior.mask) > DELIVERY_GATE_ADMISSION.dedupeIou)) continue;
+            kept.push(mask);
+            if (kept.length === DELIVERY_GATE_ADMISSION.maxPerKind[kind]) break;
+          }
+          instances.push(...kept.map((mask, index) => ({ ...mask, kind, id: `${kind}-${index}` })));
+        }
+        signal.throwIfAborted();
+        const metadata: readonly GeneralImageDeliveryGateInstance[] = Object.freeze(instances.map(i => Object.freeze({ id: i.id, kind: i.kind, areaFraction: i.area / (width * height), score: i.score })));
+        const result = Object.freeze({ version: SCHEMA, sourceSha256, promptsSha256, instances: metadata });
+        const entry: Entry = { width, height, source, instances, result, bytes: source.byteLength + instances.reduce((total, i) => total + i.mask.byteLength, 0) };
+        this.entries.set(key, entry); this.cacheBytes += entry.bytes;
+        while (this.cacheBytes > this.maxCacheBytes && this.entries.size > 1) {
+          const oldest = this.entries.keys().next().value!;
+          this.cacheBytes -= this.entries.get(oldest)!.bytes; this.entries.delete(oldest);
+        }
+        return result;
+      } catch { throw new DeliveryGateUnavailableError(); }
+      finally { this.pending.delete(key); }
+    });
+    this.pending.set(key, { width: request.source.width, height: request.source.height, promise });
+    this.serial = promise.catch(() => undefined);
+    return promise;
+  }
+
+  evaluate(request: GeneralImageDeliveryGateEvaluateRequest): GeneralImageDeliveryGateEvaluateResult | 'unprepared' {
+    const key = keyOf(request), entry = this.entries.get(key);
+    if (!entry) return 'unprepared';
+    this.touch(key, entry);
+    const candidate = decodeGeneralImagePixels(request.candidate);
+    if (!candidate) throw new DeliveryGateUnavailableError();
+    const dimensionsMatch = request.candidate.width === entry.width && request.candidate.height === entry.height;
+    const target = request.targetAlpha8Base64 === null ? null : decodeGeneralImageBytes(request.targetAlpha8Base64, request.candidate.width * request.candidate.height);
+    if (request.targetAlpha8Base64 !== null && !target) throw new DeliveryGateUnavailableError();
+    const instances: IdentityInstance[] = entry.instances.map(instance => {
+      let overlap = 0;
+      if (dimensionsMatch && target) for (let i = 0; i < instance.mask.length; i++) if (instance.mask[i] && target[i]! > 0) overlap++;
+      return { id: instance.id, kind: instance.kind, mask: instance.mask, role: overlap >= instance.area * 0.5 ? 'target' : 'protected' };
+    });
+    // Equal byte counts do not prove equal grids; the core accepts only buffers and needs a size refusal here.
+    const result = evaluateIdentityGate({ source: entry.source, candidate: dimensionsMatch ? candidate : new Uint8Array(), width: entry.width, height: entry.height, instances });
+    const unmeasured: Partial<Record<GeneralImageDeliveryGateCheck, string>> = {};
+    for (const check of ['product-hue', 'product-lettering', 'person-identity'] as const) {
+      const reason = result.metrics.unmeasured[check];
+      if (reason !== undefined) unmeasured[check] = reason.slice(0, GENERAL_IMAGE_DELIVERY_GATE_LIMITS.maxUnmeasuredCharacters);
+    }
+    const parsed = parseGeneralImageDeliveryGateEvaluateResult({ version: SCHEMA, gateVersion: IDENTITY_GATE_VERSION, pass: result.pass, failures: result.failures, measured: result.measured, unmeasured,
+      targetInstanceIds: instances.filter(i => i.role === 'target').map(i => i.id!),
+      products: result.metrics.products ? { dePixelP95: result.metrics.products.de_p95, ssim: result.metrics.products.ssim, edgeF1: result.metrics.lettering?.edge_f1 ?? null } : null,
+      people: result.metrics.people ? { dePixelP95: result.metrics.people.de_p95, ssim: result.metrics.people.ssim } : null });
+    if (!parsed) throw new DeliveryGateUnavailableError();
+    return parsed;
+  }
+
+  private touch(key: string, entry: Entry): void { this.entries.delete(key); this.entries.set(key, entry); }
+}
+
+export function deliveryGateStatus(segmenter: DeliveryGateSegmenter | undefined): GeneralImageDeliveryGateStatus {
+  const ready = typeof segmenter?.segment === 'function';
+  return Object.freeze({ version: SCHEMA, ready, segmentation: ready ? SAM31_MODEL_ID : null, gateVersion: IDENTITY_GATE_VERSION });
+}
+/** Parsing precedes scheduling, so malformed requests never consume a native slot or register a task. */
+export function parseDeliveryGateOperation(path: string, value: unknown) {
+  if (path === '/v1/delivery-gate/prepare') {
+    const input = parseGeneralImageDeliveryGatePrepareRequest(value);
+    return input ? { taskId: input.taskId, run: (cache: GeneralImageDeliveryGateCache, signal: AbortSignal) => cache.prepare(input, signal) } : null;
+  }
+  const input = parseGeneralImageDeliveryGateEvaluateRequest(value);
+  return input ? { taskId: input.taskId, run: (cache: GeneralImageDeliveryGateCache, _signal: AbortSignal) => cache.evaluate(input) } : null;
+}
