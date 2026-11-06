@@ -1,5 +1,6 @@
 /** Static TrueType coverage. Reject shaping scripts outside the documented Latin repertoire. */
-import { requireThat } from './core.mjs';
+import { requireThat, requireContent } from './core.mjs';
+import { substitutionGuard } from './shaping.mjs';
 
 export function inspectFont(bytes) {
   const b = Buffer.from(bytes);
@@ -10,7 +11,7 @@ export function inspectFont(bytes) {
     const p = 12 + i * 16, tag = b.toString('ascii', p, p + 4), offset = b.readUInt32BE(p + 8), length = b.readUInt32BE(p + 12);
     requireThat(offset + length <= b.length && !tables.has(tag), 'Invalid font table'); tables.set(tag, b.subarray(offset, offset + length));
   }
-  for (const tag of ['fvar', 'SVG ', 'COLR', 'CBDT', 'sbix']) requireThat(!tables.has(tag), `Unsupported font table ${tag}`);
+  for (const tag of ['fvar', 'SVG ', 'COLR', 'CBDT', 'sbix', 'morx', 'mort']) requireThat(!tables.has(tag), `Unsupported font table ${tag}`);
   for (const tag of ['cmap', 'head', 'maxp', 'loca', 'glyf', 'hhea', 'hmtx']) requireThat(tables.has(tag), `Missing font table ${tag}`);
   const cmap = tables.get('cmap'), head = tables.get('head'), maxp = tables.get('maxp'), loca = tables.get('loca'), glyf = tables.get('glyf');
   requireThat(head.length >= 54 && maxp.length >= 6 && cmap.length >= 4, 'Truncated font');
@@ -53,16 +54,18 @@ export function inspectFont(bytes) {
     }
     return 0;
   };
+  const checkShaping = substitutionGuard(tables.get('GSUB'), glyphCount);
   return { coverage(text) {
     const glyphs = [];
     for (const ch of text) {
       const cp = ch.codePointAt(0);
-      requireThat(/^[\u0020-\u007e\u00a1-\u017f\u2013\u2014\u2018\u2019\u201c\u201d\u20ac]$/u.test(ch) && cp !== 0xad, `unsupported-character U+${cp.toString(16).toUpperCase()}`);
+      requireContent(/^[\u0020-\u007e\u00a1-\u017f\u2013\u2014\u2018\u2019\u201c\u201d\u20ac]$/u.test(ch) && cp !== 0xad, `unsupported-character U+${cp.toString(16).toUpperCase()}`);
       const g = glyphFor(cp);
-      requireThat(g > 0 && g < glyphCount, `missing-glyph U+${cp.toString(16).toUpperCase()}`);
-      requireThat(cp === 32 || (offsets[g + 1] - offsets[g] >= 10 && glyf.readInt16BE(offsets[g]) !== 0), `empty-glyph U+${cp.toString(16).toUpperCase()}`);
+      requireContent(g > 0 && g < glyphCount, `missing-glyph U+${cp.toString(16).toUpperCase()}`);
+      requireContent(cp === 32 || (offsets[g + 1] - offsets[g] >= 10 && glyf.readInt16BE(offsets[g]) !== 0), `empty-glyph U+${cp.toString(16).toUpperCase()}`);
       glyphs.push(g);
     }
+    checkShaping(glyphs);
     return glyphs;
   } };
 }

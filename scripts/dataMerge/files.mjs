@@ -3,6 +3,7 @@ import { open, lstat, mkdir, link, unlink, readFile, readdir } from 'node:fs/pro
 import path from 'node:path';
 import { constants } from 'node:fs';
 import { PNG } from 'pngjs';
+import CrcCalculator from 'pngjs/lib/crc.js';
 import { LIMITS, requireThat } from './core.mjs';
 
 export async function readBounded(file, cap) {
@@ -40,11 +41,12 @@ export function decodePng(bytes) {
   const width = bytes.readUInt32BE(16), height = bytes.readUInt32BE(20);
   requireThat(width > 0 && height > 0 && width <= LIMITS.side && height <= LIMITS.side && width * height <= LIMITS.pixels, 'PNG dimensions exceed limits');
   requireThat(bytes[24] === 8 && [2,6].includes(bytes[25]) && bytes[28] === 0, 'PNG must be noninterlaced 8-bit RGB/RGBA');
-  let at = 8, ended = false, sawData = false, dataEnded = false; const seen = new Set();
+  let at = 8, ended = false, sawData = false, dataEnded = false; const seen = new Set(), metadata = [];
   const allowed = new Set(['IHDR', 'IDAT', 'IEND', 'sRGB', 'gAMA', 'pHYs']);
   while (at + 12 <= bytes.length) {
     const len = bytes.readUInt32BE(at), type = bytes.toString('ascii', at + 4, at + 8);
     requireThat(at + 12 + len <= bytes.length && allowed.has(type), `Unsupported PNG chunk ${type}; export a plain sRGB PNG`);
+    requireThat((CrcCalculator.crc32(bytes.subarray(at + 4, at + 8 + len)) >>> 0) === bytes.readUInt32BE(at + 8 + len), 'Invalid PNG chunk CRC');
     requireThat(at === 8 ? type === 'IHDR' && len === 13 : type !== 'IHDR', 'PNG must have exactly one initial IHDR');
     if (type === 'IDAT') { requireThat(!dataEnded, 'PNG IDAT chunks must be contiguous'); sawData = true; }
     else { if (sawData) dataEnded = true; requireThat(!seen.has(type), 'Duplicate PNG metadata'); seen.add(type); }
@@ -52,14 +54,19 @@ export function decodePng(bytes) {
     if (type === 'gAMA') requireThat(!sawData, 'PNG gamma must precede pixels');
     if (type === 'IEND') requireThat(sawData && len === 0, 'Invalid PNG end');
     if (type === 'gAMA') requireThat(len === 4 && bytes.readUInt32BE(at + 8) === 45455, 'Only sRGB gamma accepted');
+    if (type === 'pHYs') requireThat(!sawData && len === 9 && bytes[at + 16] <= 1, 'Invalid PNG physical dimensions');
+    if (['sRGB', 'gAMA', 'pHYs'].includes(type)) metadata.push(Buffer.from(bytes.subarray(at, at + len + 12)));
     at += len + 12;
     if (type === 'IEND') { ended = true; break; }
   }
   requireThat(ended && at === bytes.length, 'Invalid PNG structure');
   const decoded = PNG.sync.read(bytes, { checkCRC: true });
   requireThat(decoded.width === width && decoded.height === height, 'Decoded dimensions changed');
-  return decoded;
+  return { ...decoded, metadata };
 }
-export function encodePng(width, height, data) { return PNG.sync.write({ width, height, data }, { colorType: 6, inputColorType: 6, bitDepth: 8 }); }
+export function encodePng(width, height, data, metadata = []) {
+  const png = PNG.sync.write({ width, height, data }, { colorType: 6, inputColorType: 6, bitDepth: 8 });
+  return Buffer.concat([png.subarray(0, 33), ...metadata, png.subarray(33)]);
+}
 export function opaque(image) { for (let p = 3; p < image.data.length; p += 4) requireThat(image.data[p] === 255, 'Background must be opaque'); }
 export const io = { readFile, readdir };

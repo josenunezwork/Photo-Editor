@@ -57,14 +57,14 @@ try {
     for (const slot of template.slots) {
       const oracle = await page.evaluate(({ text,slot }) => {
         const canvas = document.createElement('canvas'); canvas.width = 2400; canvas.height = 512;
-        const ctx = canvas.getContext('2d',{willReadFrequently:true}); ctx.font = `${slot.fontSize}px IndependentOracle`; ctx.fontKerning = 'none'; ctx.textBaseline = 'alphabetic'; ctx.fillStyle = 'black';
-        let pen = 0, left = 0, ascent = 0;
-        for (const ch of text) { const m = ctx.measureText(ch); left = Math.min(left,pen - m.actualBoundingBoxLeft); ascent = Math.max(ascent,m.fontBoundingBoxAscent,m.actualBoundingBoxAscent); pen += m.width; }
-        pen = slot.x + slot.padding - Math.floor(left) + 2;
-        const baseline = slot.y + slot.padding + Math.ceil(ascent) + 2;
-        // Render on a large global-coordinate plane; no reuse of producer scratch cropping or proof bounds.
-        canvas.height = 1000; const draw = canvas.getContext('2d',{willReadFrequently:true}); draw.font = `${slot.fontSize}px IndependentOracle`; draw.fontKerning = 'none'; draw.textBaseline = 'alphabetic'; draw.fillStyle = 'black';
-        for (const ch of text) { draw.fillText(ch,pen,baseline); pen += draw.measureText(ch).width; }
+        const ctx = canvas.getContext('2d',{willReadFrequently:true}); ctx.font = `${slot.fontSize}px IndependentOracle`; ctx.fontKerning = 'normal'; ctx.textBaseline = 'alphabetic'; ctx.fillStyle = 'black';
+        document.documentElement.lang = 'en'; canvas.lang = 'en'; ctx.fontKerning = 'normal';
+        const m = ctx.measureText(text);
+        const pen = slot.x + slot.padding - Math.floor(Math.min(0,-m.actualBoundingBoxLeft)) + 2;
+        const baseline = slot.y + slot.padding + Math.ceil(Math.max(m.fontBoundingBoxAscent,m.actualBoundingBoxAscent)) + 2;
+        // Draw one native shaped string on a global plane independent of producer scratch geometry.
+        canvas.height = 1000; const draw = canvas.getContext('2d',{willReadFrequently:true}); draw.font = `${slot.fontSize}px IndependentOracle`; draw.fontKerning = 'normal'; draw.textBaseline = 'alphabetic'; draw.fillStyle = 'black';
+        draw.fillText(text,pen,baseline);
         return canvas.toDataURL('image/png').split(',')[1];
       },{text:rows[index][slot.field],slot});
       const mask = PNG.sync.read(Buffer.from(oracle,'base64')), rgb = [1,3,5].map(i => parseInt(slot.color.slice(i,i + 2),16));
@@ -73,7 +73,11 @@ try {
         const alpha = mask.data[(y * mask.width + x) * 4 + 3]; if (!alpha) continue;
         assert.ok(x >= slot.x + slot.padding && x < slot.x + slot.width - slot.padding && y >= slot.y + slot.padding && y < slot.y + slot.height - slot.padding);
         const at = (y * actual.width + x) * 4;
-        for (let c = 0; c < 3; c++) expected[at + c] = Math.round((rgb[c] * alpha + expected[at + c] * (255 - alpha)) / 255);
+        for (let c = 0; c < 3; c++) {
+          const linear = v => v / 255 <= 0.04045 ? v / 255 / 12.92 : Math.pow((v / 255 + 0.055) / 1.055,2.4);
+          const mixed = linear(rgb[c]) * alpha / 255 + linear(expected[at + c]) * (255 - alpha) / 255;
+          expected[at + c] = Math.round(255 * (mixed <= 0.003130804954 ? 12.92 * mixed : 1.055 * Math.pow(mixed,1 / 2.4) - 0.055));
+        }
         changed++;
       }
       assert.ok(changed > 0);

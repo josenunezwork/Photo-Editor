@@ -78,3 +78,52 @@ test('PNG duplicate header cannot bypass predecode dimension limits', () => {
   const bypass = Buffer.concat([first.subarray(0,33),second.subarray(8)]);
   assert.throws(() => decodePng(bypass), /initial IHDR/);
 });
+test('trailing blank terminators are ignored but real blank records remain', () => {
+  assert.deepEqual(parseCsv(Buffer.from('id,price\r\n1,$1\r\n\r\n\n')), [['id','price'],['1','$1']]);
+  assert.deepEqual(parseCsv(Buffer.from('id,price\n1,$1\n\n2,$2\n')), [['id','price'],['1','$1'],[''],['2','$2']]);
+  assert.equal(parseCsv(Buffer.from('id,price\n1,$1\n""\n')).length,3);
+  assert.equal(parseCsv(Buffer.from('id,price\n1,$1\n,\n')).length,3);
+});
+test('half-covered white composes in linear light to sRGB 188', () => {
+  const t = template(), s = { ...t.slots[0], color:'#ffffff' }, pixels = Buffer.alloc(200 * 100 * 4);
+  for (let p = 3; p < pixels.length; p += 4) pixels[p] = 255;
+  composeField(pixels,200,100,s,{width:1,height:1,data:Buffer.from([0,0,0,128])},{x:20,y:20});
+  assert.deepEqual([...pixels.subarray((20 * 200 + 20) * 4,(20 * 200 + 20) * 4 + 4)],[188,188,188,255]);
+});
+test('uniform contrast gate catches invisible fields and single hidden digit patches', () => {
+  const t = template(), s = { ...t.slots[0],color:'#000000' }, white = Buffer.alloc(200 * 100 * 4,255), mask = {width:2,height:1,data:Buffer.from([0,0,0,255,0,0,0,255])};
+  const invisible = Buffer.from(white); for (let p = 0; p < invisible.length; p += 4) invisible.fill(0,p,p + 3);
+  assert.throws(() => composeField(invisible,200,100,s,mask,{x:20,y:20}),/contrast/);
+  const patched = Buffer.from(white); patched.fill(0,(20 * 200 + 21) * 4,(20 * 200 + 21) * 4 + 3);
+  assert.throws(() => composeField(patched,200,100,s,mask,{x:20,y:20}),/uniform/);
+  const unrelated = Buffer.from(white); unrelated.fill(0,0,3);
+  assert.doesNotThrow(() => composeField(unrelated,200,100,s,mask,{x:20,y:20}));
+  assert.throws(() => composeField(Buffer.from(white),200,100,{...s,color:'#aaaaaa'},mask,{x:20,y:20}),/contrast/);
+  assert.doesNotThrow(() => composeField(Buffer.from(white),200,100,{...s,color:'#666666'},mask,{x:20,y:20}));
+});
+test('accepted sRGB gamma and physical metadata survive encoding and require valid CRC', async () => {
+  const { default: crc } = await import('pngjs/lib/crc.js');
+  const chunk = (type,data) => { const out = Buffer.alloc(data.length + 12); out.writeUInt32BE(data.length); out.write(type,4); data.copy(out,8); out.writeUInt32BE(crc.crc32(out.subarray(4,-4)) >>> 0,out.length - 4); return out; };
+  const phys = Buffer.alloc(9); phys.writeUInt32BE(11811,0); phys.writeUInt32BE(11811,4); phys[8] = 1;
+  const gamma = Buffer.alloc(4); gamma.writeUInt32BE(45455);
+  const metadata = [chunk('sRGB',Buffer.from([0])),chunk('gAMA',gamma),chunk('pHYs',phys)];
+  const original = encodePng(2,2,Buffer.alloc(16,255),metadata), decoded = decodePng(original);
+  assert.deepEqual(decoded.metadata,metadata);
+  const roundtrip = decodePng(encodePng(2,2,decoded.data,decoded.metadata)); assert.deepEqual(roundtrip.metadata,metadata); assert.deepEqual(roundtrip.data,decoded.data);
+  const bad = Buffer.from(original); bad[45] ^= 1; assert.throws(() => decodePng(bad),/CRC/);
+});
+test('Latin and both default script tags refuse possible contextual substitution', async () => {
+  const { substitutionGuard } = await import('./shaping.mjs');
+  for (const tag of ['latn','DFLT','dflt']) {
+    const b = Buffer.alloc(70), u = (p,v) => b.writeUInt16BE(v,p);
+    b.writeUInt32BE(0x10000); u(4,10); u(6,30); u(8,44);
+    u(10,1); b.write(tag,12); u(16,8); u(18,4); u(20,0);
+    u(22,0); u(24,0xffff); u(26,1); u(28,0);
+    u(30,1); b.write('calt',32); u(36,8); u(38,0); u(40,1); u(42,0);
+    u(44,1); u(46,4); u(48,1); u(50,0); u(52,1); u(54,8);
+    u(56,2); u(58,8); u(60,1); u(62,1); u(64,1); u(66,1); u(68,2);
+    const check = substitutionGuard(b,5);
+    assert.doesNotThrow(() => check([3,4])); assert.throws(() => check([2,3,4]),/unsupported-font-shaping/);
+    u(68,99); assert.throws(() => substitutionGuard(b,5)([2,3,4]),/coverage glyphs/);
+  }
+});

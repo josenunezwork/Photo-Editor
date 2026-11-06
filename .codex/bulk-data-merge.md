@@ -168,3 +168,142 @@ or hidden quality tradeoff is used to increase completion counts. Human design
 approval and visual hierarchy review remain necessary. Strong process kill can
 leave an orphan; audit never counts it as delivered and reruns use new folders.
 The root source, pixels and history are not accessed by this standalone path.
+
+## Renderer repair and superseding qualification — 2026-11-06
+
+The first implementation/qualification above is historical. Root withheld its
+acceptance after independent renderer counterexamples. This repair supersedes
+its isolated-character typography, perceptual antialias composition and v1
+approval claims; it does not retroactively qualify the earlier outputs.
+
+Work remains on `codex/bulk-data-merge-20261106`, starting clean at `3b587d228`.
+Root is the sole product writer. Read-only Sol font review and Luna verification
+used the current catalog's latest family routes. No rebase, merge, push, provider
+call, font/image Git asset, editor/UI/bundle change or sibling graphics-pack/
+manifest-intake work occurred. The owner restricted verification to focused
+checks; combined app gates remain integration-owner work.
+
+### Repair contract and frozen-review disposition
+
+- Native `measureText` and a single `fillText` now render complete supported
+  strings with normal kerning and English/LTR language. No isolated-character
+  reconstruction or kerning-off approximation remains. CDP reports the actual
+  custom platform face for each complete field and each distinct nonspace
+  character. Raster probes require real nonspace ink, not merely nonzero metrics.
+- Conflicting Unicode maps remain refused. A bounded GSUB admission parser
+  proves no Latin/default substitution can apply to the actual glyph set; a
+  potentially applicable substitution is explicitly unsupported. Independent
+  review constructed a custom-font contextual Euro-to-space counterexample and
+  a lowercase `dflt` variant. The latter exposed a real parser gap during this
+  repair; both are now held. `morx`/`mort` are conservatively unsupported, without
+  claiming that an AAT bypass was reproduced on this Chromium build.
+- RGB antialias composition uses the canonical GIMP/babl sRGB transfer functions.
+  The direct 128/255 white-over-black check requires byte 188. Variable slots
+  require uniform opaque backing and foreground contrast at least 4.5:1, at all
+  admitted sizes. Hidden single-digit patches, invisible fields and low contrast
+  refuse; unrelated varying/muted art outside slots is accepted and protected.
+  Mechanical coverage/fit/contrast remains separate from creative approval.
+- Design v2 binds template/art/font, exact reviewed proof PNG and sample JSON,
+  named-module source digests, browser, OS release, architecture, launch flags and
+  a renderer behavior fingerprint. Run/audit replay the actual sample before
+  admitting outputs. A different valid PNG, edited sample, changed source or
+  renderer environment fails closed. Old packages instruct the operator to
+  re-prepare and review; there is no silent approval migration.
+- Frozen Claude finding 1 is fixed: only typed `DataHold` errors become content
+  holds. Browser/transport/JS failures stop production with unfinished rows.
+  Actual browser death on Node24 also exposed a pending CDP promise; disconnect
+  and bounded-operation races now preserve the summary and healthy audit.
+- Frozen Claude finding 2 is fixed by v2 binding/replay. Finding 3 is fixed by
+  ignoring trailing physically empty lines while preserving interior, quoted
+  empty and comma-only records. Finding 4 is fixed by CRC-checking/preserving
+  accepted `sRGB`, `gAMA` and `pHYs` metadata; its slot-art concern is covered by
+  the narrow uniform-slot rule. The earlier padded-slot fringe failure is fixed
+  by checking actual ink against the approved outer padded slot.
+
+### Final evidence
+
+All repair receipts live below the NEW external folder:
+`/Users/josenunez/Projects/Photo Editor Research/bulk-production-20261106/data-merge/repair-20261106`.
+Production source digest:
+`941db75fd4ea60c86831ab6278cf99d90f73703e198cdf478a2da028c6a2e0bf`.
+Environment: Node 24.22.1, Playwright Chromium 149.0.7827.55, macOS arm64.
+
+- `final-restored-focused.log`: **32/32 passed, no skips**, serial focused Node
+  core/production/renderer checks with licensed local Arial Bold and four private
+  adversarial font paths. Includes native whole-string comparison, valid proof
+  PNG replacement, stale sample/environment/source, true Chromium process death,
+  SIGTERM, partial publication/recovery, bounds, no overwrite, literal text,
+  metadata/CRC and slot legibility. Node26 exploratory passes and the failing
+  Node24 disconnect attempt are retained separately; neither is final evidence.
+- `mutations/receipt.json`: **10/10 mutations caught; all source bytes restored**.
+  Mutations cover linear composition, contrast, uniform backing, native kerning,
+  invisible glyphs, lowercase default substitution, infrastructure classification,
+  proof PNG binding, source binding and metadata preservation. Individual failing
+  logs and before/mutated SHA256 values are retained.
+- `final-font-review-ZfJRxe/final-font-review.json`: independent final review on
+  unchanged production source; nine actual CLI commands, positive Latin rows,
+  CJK refusal and all four font counterexamples. Actual custom `Arial-BoldMT`
+  evidence is retained. At 48 px, AVATAR native advance is 185.7421875 versus
+  isolated 199.9921875; 3,823 alpha pixels differ, and producer mask/advance equal
+  the independent native whole-string render exactly. Reviewer visually inspected
+  final AVATAR and Euro price PNGs. A bounded synthetic GSUB expansion test refuses
+  over four billion potential repeated entries in 16.3 ms; its valid control passes.
+- `qualification-vQWEKw/qualification.json`: the original starter's separate
+  100-row corpus rerun with the corrected whole-string/linear oracle: **90 complete,
+  10 intentionally held**, all 90 native pixel comparisons and Pillow decodes
+  pass, all 100 bindings checked, repeated output bytes identical. Producer times
+  6.571 and 6.623 s, about 0.0730 s/output. These counts belong to the starter
+  corpus, not the independent retail corpus's required 92/8 expectation.
+
+The final independent retail receipt, measured normal CLI cost and handoff are
+recorded below after its full independent image audit completes.
+
+- `independent-review/retail-oracle-receipt.json`: the owner's frozen
+  `independent/data-merge/runner-input` corpus completed through normal
+  `npm run data:merge -- prepare|run|audit`: **92 legitimate outputs, all 8
+  intentionally bad rows held, zero unfinished and zero audit orphans**. All
+  100 exact IDs and literal field sets match frozen expectations. All 92 full
+  PNG rasters / 460 fields equal an independently implemented native whole-string
+  Chromium/linear-light oracle. Pillow independently verifies every delivery and
+  110,326,952 protected pixels. The first verifier attempt failed in its own
+  ArrayBuffer serialization after successful CLI production/audit; it is retained
+  as `execution.stderr.txt`. The corrected oracle uses PNG data URLs and fresh
+  output folders; no product source or fixture was changed to pass.
+- Final retail command: **9.909 s external npm wall**, **9.687 s producer wall**,
+  **7,377,284 output bytes**, **0.1053 s/output** producer time. Normal CLI audit
+  took 10.375 s. `/usr/bin/time -l` reports 454,934,528 maximum resident bytes for
+  the complete independent orchestrator/oracle workflow; this is an observation,
+  not a universal or summed multi-process memory bound. Provider calls/spend:
+  **0 / $0**. The separate Node24 focused checks took 13.377 s.
+- Root inspected the retail proof, accented row 89 and final literal-formula row
+  99 at native size. Complete glyphs, accents, currency, fixed art and literal
+  formula-like content are present, with no observed clipping. This is bounded
+  visual inspection, not blanket creative approval of every output.
+- Scoped ESLint, Node syntax and `git diff --check` passed. No broad app suite,
+  Vite build, bundle gate, paid service or deployment was run.
+
+### Required integration notes and remaining limits
+
+Keep this commit with its new `shaping.mjs` module and focused checks. It has no
+app, bundle, dependency, package-lock or central-plan change and no overlap with
+sibling pack/intake code. All v1 design approvals are intentionally incompatible;
+operators must prepare and inspect new proofs. Future production-source or
+renderer-environment changes likewise require re-preparation. Preserve the
+qualified source/runtime alongside archived outputs for audit.
+
+Potential GSUB substitutions/ligatures and competing Unicode map formats are
+explicitly unsupported even when visually valid. Mixed slot backgrounds are
+unsupported; the narrow contract is uniform opaque backing plus 4.5:1 contrast.
+Unsupported scripts, arbitrary custom glyph artwork semantics, rich editor
+styles, print color certification and cross-platform pixel identity remain
+outside this qualification. Exact file authority, literal CSV content,
+no-overwrite behavior and interrupted-run recovery remain intact. Fonts and
+research images stay in external evidence storage with source hashes/credits.
+The integration owner still owns combined landing gates, acceptance, PLAN and
+CHANGELOG updates; no merge or publication is implied by this local commit.
+
+The v2 run directory now retains `proof.png` and `proof.json` alongside its
+frozen design. Pack/manifest intake owners must consume only completed
+receipt-backed row PNGs as deliveries; the sample proof is not an extra output.
+`run.json` remains version 1, while `design.json` is version 2 and row proofs gain
+font/visibility/contrast evidence. No sibling intake behavior was changed here.

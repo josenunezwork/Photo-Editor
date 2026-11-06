@@ -242,6 +242,6 @@ which project, on which port, is tabulated in `docs/agents/e2e-discipline.md`.
 | Script | Alias | Purpose |
 |---|---|---|
 | `dataMerge/cli.mjs` | `data:merge` | Supported local example, prepare, run and audit commands; see [Data Merge](../docs/DATA_MERGE.md). |
-| `dataMerge/core.mjs`, `dataMerge/font.mjs`, `dataMerge/files.mjs`, `dataMerge/render.mjs`, `dataMerge/producer.mjs`, `dataMerge/example.mjs` | *(imported)* | Bounded CSV/template admission, exact local font coverage, immutable serial PNG production and original starter artwork. |
-| `dataMerge/core.checks.mjs`, `dataMerge/production.checks.mjs` | `node --test <file>` | Dedicated focused Node checks; production checks require the documented evidence-root and local-font environment variables. |
+| `dataMerge/core.mjs`, `dataMerge/font.mjs`, `dataMerge/shaping.mjs`, `dataMerge/files.mjs`, `dataMerge/render.mjs`, `dataMerge/producer.mjs`, `dataMerge/example.mjs` | *(imported)* | Bounded CSV/template admission, exact local font coverage, immutable serial PNG production and original starter artwork. |
+| `dataMerge/core.checks.mjs`, `dataMerge/production.checks.mjs`, `dataMerge/render.checks.mjs` | `node --test <file>` | Dedicated focused Node checks; production checks require the documented evidence-root and local-font environment variables. |
 | `dataMerge/qualify.mjs` | `node scripts/dataMerge/qualify.mjs` | Focused 100-row CLI run, independent full text raster oracle, Pillow decode, repeatability and review report proof; uses the same evidence-root/font variables. |

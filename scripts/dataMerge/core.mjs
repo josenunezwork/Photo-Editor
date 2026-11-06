@@ -4,6 +4,8 @@ import { createHash } from 'node:crypto';
 export const LIMITS = Object.freeze({ rows: 1000, fields: 8, csvBytes: 1024 * 1024, fieldChars: 256, pixels: 4_000_000, side: 2400, fileBytes: 20 * 1024 * 1024, fontBytes: 8 * 1024 * 1024 });
 export const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 export function requireThat(value, message) { if (!value) throw new Error(message); }
+export class DataHold extends Error {}
+export function requireContent(value, message) { if (!value) throw new DataHold(message); }
 export function exactKeys(value, keys, label) {
   requireThat(value && typeof value === 'object' && !Array.isArray(value) && Object.keys(value).sort().join(',') === [...keys].sort().join(','), `${label}: unexpected or missing keys`);
 }
@@ -11,11 +13,16 @@ export function parseCsv(bytes) {
   requireThat(bytes.length <= LIMITS.csvBytes, 'CSV exceeds 1 MiB');
   let input = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
   if (input.startsWith('\ufeff')) input = input.slice(1);
-  const rows = []; let row = [], value = '', quoted = false, closed = false;
+  const rows = []; let row = [], value = '', quoted = false, closed = false, touched = false, blankLines = 0;
   const cell = () => { requireThat(value.length <= LIMITS.fieldChars, 'CSV field exceeds 256 characters'); row.push(value); requireThat(row.length <= LIMITS.fields + 1, 'Too many CSV columns'); value = ''; closed = false; };
-  const line = () => { cell(); rows.push(row); row = []; requireThat(rows.length <= LIMITS.rows + 1, 'CSV exceeds 1000 rows'); };
+  const line = () => {
+    if (!touched) { blankLines++; return; }
+    while (blankLines > 0) { rows.push(['']); blankLines--; requireThat(rows.length <= LIMITS.rows + 1, 'CSV exceeds 1000 rows'); }
+    cell(); rows.push(row); row = []; touched = false; requireThat(rows.length <= LIMITS.rows + 1, 'CSV exceeds 1000 rows');
+  };
   for (let i = 0; i < input.length; i++) {
     const ch = input[i];
+    if (quoted || (ch !== '\n' && ch !== '\r')) touched = true;
     if (quoted) {
       if (ch === '"') { if (input[i + 1] === '"') { value += '"'; i++; } else { quoted = false; closed = true; } }
       else value += ch;
