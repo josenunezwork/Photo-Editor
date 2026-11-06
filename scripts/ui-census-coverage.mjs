@@ -1,10 +1,10 @@
 /** Required measurements are independent of the counter baseline, which may not exist yet. */
 export const REQUIRED_CENSUS_SURFACES = {
-  desk1440: ['hub.landing', 'hub.Projects', 'hub.Recents', 'hub.Start', 'hub.Review', 'hub.ask', 'editor.essentials', 'editor.ask', 'editor.pro', 'editor.palette', 'panel.layers', 'panel.inspector', 'panel.history', 'panel.color'],
-  desk1280: ['hub.landing', 'hub.Projects', 'hub.Recents', 'hub.Start', 'hub.Review', 'hub.ask', 'editor.essentials', 'editor.ask', 'editor.pro', 'editor.palette', 'panel.layers', 'panel.inspector', 'panel.history', 'panel.color'],
-  tablet1024touch: ['hub.landing', 'hub.Projects', 'hub.Recents', 'hub.Start', 'hub.Review', 'hub.ask', 'editor.essentials', 'editor.ask', 'editor.pro', 'editor.palette', 'panel.layers', 'panel.inspector', 'panel.history', 'panel.color'],
-  phone375: ['hub.landing', 'hub.Projects', 'hub.Recents', 'hub.Start', 'hub.Review', 'hub.ask', 'editor.essentials', 'editor.ask', 'panel.layers', 'panel.inspector', 'panel.history', 'panel.color'],
-  short1280x560: ['hub.landing', 'hub.Projects', 'hub.Recents', 'hub.Start', 'hub.Review', 'hub.ask', 'editor.essentials', 'editor.ask', 'editor.pro', 'editor.palette', 'panel.layers', 'panel.inspector', 'panel.history', 'panel.color'],
+  desk1440: ['hub.landing', 'hub.Projects', 'hub.Recents', 'hub.Start', 'hub.Review', 'hub.ask', 'hub.marketplace', 'editor.essentials', 'editor.ask', 'editor.pro', 'editor.palette', 'panel.layers', 'panel.inspector', 'panel.history', 'panel.color'],
+  desk1280: ['hub.landing', 'hub.Projects', 'hub.Recents', 'hub.Start', 'hub.Review', 'hub.ask', 'hub.marketplace', 'editor.essentials', 'editor.ask', 'editor.pro', 'editor.palette', 'panel.layers', 'panel.inspector', 'panel.history', 'panel.color'],
+  tablet1024touch: ['hub.landing', 'hub.Projects', 'hub.Recents', 'hub.Start', 'hub.Review', 'hub.ask', 'hub.marketplace', 'editor.essentials', 'editor.ask', 'editor.pro', 'editor.palette', 'panel.layers', 'panel.inspector', 'panel.history', 'panel.color'],
+  phone375: ['hub.landing', 'hub.Projects', 'hub.Recents', 'hub.Start', 'hub.Review', 'hub.ask', 'hub.marketplace', 'editor.essentials', 'editor.ask', 'panel.layers', 'panel.inspector', 'panel.history', 'panel.color'],
+  short1280x560: ['hub.landing', 'hub.Projects', 'hub.Recents', 'hub.Start', 'hub.Review', 'hub.ask', 'hub.marketplace', 'editor.essentials', 'editor.ask', 'editor.pro', 'editor.palette', 'panel.layers', 'panel.inspector', 'panel.history', 'panel.color'],
 };
 
 const REQUIRED_PROBE_ARRAYS = ['tightInputs', 'truncated', 'clipped', 'small', 'lowContrast', 'unnamed', 'titleOnly', 'errors', 'collisions'];
@@ -28,7 +28,7 @@ function measuredProbe(value) {
 
 function attemptedSurfaces(context) {
   return [
-    ...['landing', 'Projects', 'Recents', 'Start', 'Review', 'ask']
+    ...['landing', 'Projects', 'Recents', 'Start', 'Review', 'ask', 'marketplace']
       .filter((name) => context.hub?.[name] !== undefined).map((name) => `hub.${name}`),
     ...['essentials', 'pro', 'ask', 'palette']
       .filter((name) => context.editor?.[name] !== undefined).map((name) => `editor.${name}`),

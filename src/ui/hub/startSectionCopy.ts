@@ -1,5 +1,6 @@
 /** Copy for the Project Hub's first-screen start path. */
 export const START_SECTION_COPY = Object.freeze({
+  marketplace: 'Make Marketplace-Ready Images',
   heading: 'Start Creating',
   body: 'Open a file from this device or make a new canvas.',
   quickCanvas: 'Quick Canvas',

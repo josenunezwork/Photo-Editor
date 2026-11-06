@@ -44,6 +44,7 @@ import {
   layerStyleSelectionOnDemandChunkRoot,
   paletteExtractionOnDemandChunkRoot,
   cullPreviewOnDemandChunkRoot,
+  marketplaceBatchOnDemandChunkRoot,
   documentCloseReviewOnDemandChunkRoot,
   layerPhotographicMergeOnDemandChunkRoot,
   effectSettingsReuseOnDemandChunkRoot,
@@ -260,6 +261,7 @@ function hostedArtifactPostBuild() {
         layerStyleSelection: emittedFiles(resolve(dist, 'layer-style-selection-lazy')),
         paletteExtraction: emittedFiles(resolve(dist, 'palette-extraction-lazy')),
         cullPreview: emittedFiles(resolve(dist, 'cull-preview-lazy')),
+        marketplaceBatch: emittedFiles(resolve(dist, 'marketplace-batch-lazy')),
         documentCloseReview: emittedFiles(resolve(dist, 'document-close-review-lazy')),
         layerPhotographicMerge: emittedFiles(resolve(dist, 'layer-photographic-merge-lazy')),
         effectSettingsReuse: emittedFiles(resolve(dist, 'effect-settings-reuse-lazy')),
@@ -547,6 +549,8 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'layer-style-selection', match: 'prefix', path: 'src/ui/panels/layer-style-selection-lazy/' },
   { chunk: 'palette-extraction', match: 'prefix', path: 'src/ui/panels/palette-extraction-lazy/' },
   { chunk: 'cull-preview', match: 'prefix', path: 'src/lib/library/cull-preview-lazy/' },
+  { chunk: 'marketplace-batch', match: 'prefix', path: 'src/ui/projects/marketplace-batch-lazy/' },
+  { chunk: 'marketplace-batch', match: 'prefix', path: 'src/lib/marketplace/' },
   { chunk: 'document-close-review', match: 'prefix', path: 'src/ui/canvas/document-close-review-lazy/' },
   { chunk: 'layer-photographic-merge', match: 'prefix', path: 'src/ui/panels/layer-photographic-merge-lazy/' },
   { chunk: 'effect-settings-reuse', match: 'prefix', path: 'src/ui/panels/effect-settings-reuse-lazy/' },
@@ -852,7 +856,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'agent-image-task', match: 'prefix', path: 'src/automationRuntime/generalImage/' },
   { chunk: 'agent-image-task', match: 'prefix', path: 'src/ui/canvas/agent/generalImage/' },
   { chunk: 'agent-run', match: 'prefix', path: 'src/ui/automation/agentRun/' },
-  { chunk: 'agent-run', match: 'prefix', path: 'src/lib/automation/agent/agentColorDifference' },
+  { chunk: 'marketplace-color-difference', match: 'prefix', path: 'src/lib/automation/agent/agentColorDifference' },
   { chunk: 'agent-run', match: 'prefix', path: 'src/ui/canvas/agent/agentSelectionCoverageCompute' },
   { chunk: 'agent-run', match: 'prefix', path: 'src/ui/canvas/agent/agentImageInspectionSample' },
   // CR7c — the inverted inspection twin. cr7's first lane landed the module with
@@ -1048,6 +1052,8 @@ export function emittedChunkFileName(chunkName: string): string {
   if (layerStyleSelectionRoot) return `${layerStyleSelectionRoot}/[name]-[hash].js`;
   const cullPreviewRoot = cullPreviewOnDemandChunkRoot(chunkName);
   if (cullPreviewRoot) return `${cullPreviewRoot}/[name]-[hash].js`;
+  const marketplaceBatchRoot = marketplaceBatchOnDemandChunkRoot(chunkName);
+  if (marketplaceBatchRoot) return `${marketplaceBatchRoot}/[name]-[hash].js`;
   const documentCloseReviewRoot = documentCloseReviewOnDemandChunkRoot(chunkName);
   if (documentCloseReviewRoot) return `${documentCloseReviewRoot}/[name]-[hash].js`;
   const layerPhotographicMergeRoot = layerPhotographicMergeOnDemandChunkRoot(chunkName);

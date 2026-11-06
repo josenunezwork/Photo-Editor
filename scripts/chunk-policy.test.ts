@@ -675,3 +675,15 @@ describe('reviewed workflow on-demand families', () => {
     expect(new Set(all).size).toBe(all.length);
   });
 });
+
+
+describe('marketplace shared numerical leaf', () => {
+  it('routes only the two reviewed chunks to one non-Agent root', () => {
+    expect([...chunkPolicy.MARKETPLACE_BATCH_ON_DEMAND_CHUNK_NAMES]).toEqual(['marketplace-batch', 'marketplace-color-difference']);
+    for (const name of ['marketplace-batch', 'marketplace-color-difference']) {
+      expect(chunkPolicy.marketplaceBatchOnDemandChunkRoot(name)).toBe('marketplace-batch-lazy');
+      expect(chunkPolicy.marketplaceBatchOnDemandChunkRoot(name + '-extra')).toBeNull();
+    }
+    expect(chunkPolicy.marketplaceBatchOnDemandChunkRoot('agent-run')).toBeNull();
+  });
+});
