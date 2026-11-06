@@ -77,8 +77,13 @@ In the isolated 180-image render, verified photo reuse reduced wall time from
 **Studio batch production (2026-11-06).** [Studio Assets](docs/STUDIO_ASSETS.md)
 trimmed and padded 15 transparent originals while preserving faint alpha and hidden
 RGB inside retained crops. A second job applied supplied artwork to 24 photos.
-The dark logo on one dark product was difficult to read. An operator-supplied light
-version improved wordmark contrast at the same position and opacity. The
+With the [regional visibility option](docs/STUDIO_MARK_VISIBILITY.md), the operator
+supplied both logo variants and identified the symbol and lettering once. The
+engine kept the dark mark on 23 photos and chose the light mark on the dark
+product. On that photo, the lower regional contrast score rose from 1.68 to
+10.99 at the same size, position and opacity. All 24 saved images matched an
+independent pixel calculation. In separate controls a disappearing wordmark
+changed the choice, and weak or effectively tied options were held for review. The
 [client selects workflow](docs/CLIENT_SELECTS.md) let a reviewer return six
 approvals, six revisions, six rejections and six undecided photos from a 24-photo
 offline proof. The collector copied the six approved originals byte-for-byte and
