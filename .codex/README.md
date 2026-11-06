@@ -763,3 +763,7 @@ Single investigations and repairs that did not belong to a numbered series.
 | Spec | Title |
 |---|---|
 | [mkt1-marketplace-ready-batch.md](mkt1-marketplace-ready-batch.md) | Deterministic white-background cutouts, spec profiles, checker and batch CLI |
+| [mkt1b-marketplace-quality-fixes.md](mkt1b-marketplace-quality-fixes.md) | Baked shadow/reflection separation, junk and logo rejection, holes on non-white backdrops |
+| [mkt2-marketplace-editor-ui.md](mkt2-marketplace-editor-ui.md) | In-editor "Make marketplace-ready" flow over the MKT1 pipeline |
+| [cx1-codex-cli-roles.md](cx1-codex-cli-roles.md) | Codex CLI (gpt-6-astra, standard tier) as general-image planner/critic provider and runner role |
+| [dg2-browser-hard-checks.md](dg2-browser-hard-checks.md) | Worker identity-gate capability so product best-effort delivery is hard-checked in the browser |

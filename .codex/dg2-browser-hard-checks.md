@@ -1,0 +1,641 @@
+# DG2 — Delivery-first hard checks in the browser product (2026-11-06)
+
+**READ FIRST:** `AGENTS.md`, then `PLAN.md`. This change touches `src/lib/automation`, so also read
+`docs/agents/automation-contracts.md` and `docs/agents/spec-authoring.md` (spec-then-falsify: every
+claim below is a hypothesis; record falsifications as dated `> **DEVIATION (implementation, …)**`
+blockquotes in this file). Checkout: your own git worktree, branched from `main` at `db40beebd`.
+Branch name `dg2-browser-hard-checks`. One writer. Do not push. No paid API calls: every test uses fakes.
+
+Copy this file into the worktree as `.codex/dg2-browser-hard-checks.md` and index it in
+`.codex/README.md` under a new section `## DG — delivery-first hard checks` (one table row, same
+format as the `## MKT — marketplace-ready batch` section at `.codex/README.md:761-765`).
+
+---
+
+## 1. Why this exists (evidence)
+
+- The deterministic identity gate exists only in worker code: `scripts/generalImageWorker/identityGate.ts`
+  exports `evaluateIdentityGate(input, options)` (`:290`), thresholds `IDENTITY_GATE_THRESHOLDS`
+  (`:46`, product hue ΔE p95 ≥ 5, person SSIM < 0.6 or ΔE p95 ≥ 15) and hard rules
+  `IDENTITY_GATE_HARD_RULES` (`:49`, lettering is measured only). It is pure CPU and needs
+  per-instance masks (`IdentityInstance`, `:55-62`: `kind` 'product' | 'person', `mask`, `role`
+  'protected' | 'target'). Unmeasured checks never fail (`:300-339`).
+- Only the research runner runs it. `Photo Editor Research/20261103-lean/runner-delivery.mjs:330`
+  `createTaskDeliveryGate` loads pre-computed SAM 3.1 pool masks (`:281 poolMasksFor`,
+  `:293 maskAlpha8` = red > 127) and wraps the gate (`:308 makeIdentityGate`; target ids are exempt).
+  `run-task.mjs:185` passes it to the controller as `deliveryPolicy.gate`. The masks came from
+  `eval/pool/sam-masks.mjs:20-21`: a frozen prompt set (products: `mailbox`, `mailboxes`,
+  `mailbox units`, `locker`, `storage lockers`, `wall of lockers`, `wall-mounted mailboxes`,
+  `computer monitor`; people: `person`) and admission rule score ≥ 0.8,
+  5e-4 ≤ area fraction ≤ 0.6, IoU > 0.85 duplicates dropped keeping the smaller (area-sorted),
+  mask bytes > 127 = inside (`sam-masks.mjs:60-77`).
+- The product passes no gate. `src/ui/automation/agentRun/generalImage/GeneralImageTaskHost.tsx:70-76`
+  calls `createGeneralImageTaskController(worker, actions.generalImage)` with no options, so
+  `deliveryPolicy` is undefined. Best effort defaults on
+  (`generalImageTaskController.ts:395`), and `gateOf` returns `GENERAL_IMAGE_DELIVERY_NO_GATE`
+  (`:1696`). The result: a candidate that recoloured the product is delivered as best effort.
+- Even with a gate, the controller's seam covers only best effort and relaxed accept.
+  `deliveryPolicy` (`:162`) is read at `:395-397`. The gate is cached per pixels raster
+  (`:1691-1707`), consulted by `bestEffortNow` (`:1725-1730`) and `relaxedAcceptable` (`:1789`),
+  and awaited only for relaxed accept (`relaxedGateSettled`, `:1779-1784`, called at
+  `:2558, :2650, :2721, :3030`). A critic **accept** (`settleCritique`, `:1849`; variant reviews
+  `recordVariantReview`, `:1905-1915`, called at `:2144`) and a **minor-only** delivery
+  (`generalImageMinorFindingDelivery`, called at `:971, :972, :1611, :1646, :1682, :1831, :1985, :2002`)
+  are never gated. The runner closes that gap outside the controller (`runner-delivery.mjs:356
+  resolveDelivery` vetoes a claimed accept that fails the gate). The browser has no equivalent.
+- Verified at `db40beebd`: the only writers of `review: 'accepted'` in the controller are
+  `settleCritique` (`:1849`) and `recordVariantReview` (`:1911`). Every other `'accepted'` match in
+  the file (`:580, :923, :1634, :1663, :1681, :1721, :1999, :2180, :2290, :3081, :3237, :3244, :3297`)
+  reads a review someone already wrote, or is a `terminalReason` string. The variant batch only
+  selects a candidate whose review is `'accepted'` (`generalImageVariants.ts:161`), and incumbents
+  (`currentIncumbent`, `:580`) require `'accepted'` too. So vetoing at the two writers, plus the
+  minor filter, covers every controller delivery path.
+
+## 2. Goal
+
+In the browser product, a candidate that fails the identity gate (product hue drift or a changed
+person) is **never delivered**, whatever the path: accepted, minor, best effort, or relaxed accept.
+The gate is evaluated by the local worker, because the masks need SAM 3.1, a native Python child that
+the editor must not load. The editor stays offline-first and gets no native dependency. Research
+runner behaviour and offline replay of saved runs stay byte-identical.
+
+## 3. Constraints (each one is easy to break without noticing)
+
+1. **Fail closed.** A transport error, a non-2xx status, an invalid response, a timeout, or an abort
+   makes the gate fail. Use the existing `generalImageDeliveryGateError`
+   (`generalImageBestEffortDelivery.ts:30`). A gate result that is still pending when a delivery is
+   decided counts as a fail (the existing `GATE_PENDING`, `:1692`).
+2. **Unmeasured never fails.** This keeps the gate's own semantics: no admitted mask for a kind means
+   that check is unmeasured. If segmentation finds nothing, the gate passes with `measured: []`,
+   the same as the runner with no pool masks (`runner-delivery.mjs:300-306` doc). If the
+   segmentation **runtime** is unavailable, that is different: the worker does not advertise the
+   capability (`ready: false`) or refuses `prepare`, and a refused `prepare` is a fail (rule 1).
+   Do **not** treat `sam31.status().state !== 'ready'` as unavailable: `Sam31Runner.status()`
+   (`sam31Runner.ts` `snapshot`) reports `'unavailable'` until warmup finishes, while `segment()`
+   initialises the child itself (`available()`). A status pre-check would fail-close every gate
+   while the worker warms up, and the controller caches that fail per raster for the whole task.
+3. **The browser cannot weaken the gate.** Thresholds, hard rules and the admission rule are worker
+   constants. The wire carries no thresholds, rule switches or scores. The only inputs the browser
+   supplies are the source, the candidate, an optional *target* alpha (which instances are the
+   edit's intended subject), and an optional product prompt list. Prompts may only **add** product
+   coverage; `person` is always segmented.
+4. **`identityGate.ts`, `collateralGate.ts` and `generalImageBestEffortDelivery.ts` stay
+   byte-identical.** The research runner and `delivery-replay.mjs` import them. Product wiring goes
+   in new files and in the controller.
+5. **Research runner and replay behaviour stay unchanged.** The runner passes `deliveryPolicy.gate`
+   without the new veto flag (`run-task.mjs:185`). Every new controller behaviour is behind
+   `deliveryPolicy.gateVetoesAccept === true`, which defaults to false. With the flag off, the
+   existing suites `generalImageTaskController.bestEffortDelivery.test.ts` (including the
+   "byte-identical" cases at `:151` and `:158`) and `generalImageTaskController.minorDelivery.test.ts`
+   must pass unchanged. A second, optional `context` argument to the gate is allowed because the
+   runner's gate ignores extra arguments.
+6. **Do not touch the status features ladder.** `client.ts:127-171` and `service.ts:499-501` form
+   an ordered, 13-rung negotiation. Capability advertisement for this feature goes through its own
+   control route, `GET /v1/delivery-gate/status`. An older worker answers 404
+   (`service.ts:516`), and the client maps any error to "unavailable". Do not bump
+   `GENERAL_IMAGE_PROTOCOL`. The only edits allowed in `service.ts:495-560` are: one new element
+   in the `isControl` GET array (`:514`), two new elements in the `isOperation` array (`:515`), a
+   new sibling `if (path === '/v1/delivery-gate/status') { … return; }` block placed **after** the
+   closing `return; }` of the existing `/v1/status` / `/v1/sam/status` block (`:527-547`, do not
+   edit inside it), and the early dispatch block of §4.2. **Merge note:** the parallel MKT2 lane
+   (`mkt2-marketplace-editor-ui.md`) also adds elements to the same two array lines `:514` and
+   `:515`. Add your elements at the **end** of each array, change nothing else on those lines, and
+   do not reformat them, so the integration owner resolves the textual conflict by keeping both
+   sets of elements.
+7. **Strict parsing on both sides**, using the existing helpers
+   (`readExactDataRecord`, `readDenseDataArray` from `@/lib/automation/core/exactData`,
+   `parseGeneralImagePixels` at `protocol.ts:124`). Unknown keys are rejected. Requests are bounded
+   under `GENERAL_IMAGE_MAX_WIRE_BYTES` (48 MiB, `protocol.ts:43`). One 4 MP RGBA raster is about
+   22.4 MB as base64, so **prepare** carries the source only and **evaluate** carries the candidate
+   plus at most one alpha8 target (about 5.6 MB). Never send source and candidate in one body.
+8. **No `src/` import from `scripts/`.** Types and parsers live in `src/lib/automation/generalImage/`.
+   The worker implementation lives in `scripts/generalImageWorker/` and may import from `src/`
+   (as `collateralGate.ts:27-28` does).
+9. **The gate never blocks the planner's region budget.** The delivery gate's segmentation calls
+   `options.sam31.segment` directly. It must not go through `region()` (`service.ts:376`) and must
+   not touch `grant.regionCalls` or the task region registry.
+10. **Copy.** Any new user-visible summary string is sentence case and ends with a period (repo copy
+    rules). No new UI elements, so `ui:census` must not change.
+11. **Comment conventions (`npm run comments:check`, part of `verify`).** Code comments must not
+    cite `file.ts:NNN` / `file.mjs:NNN` (rule 1: name the file and the symbol instead), must not
+    contain `/tmp/` or `/private/tmp/` paths (rule 2), must not be a bare round tag such as
+    `// DG2` (rule 4), and must state what is true now rather than narrate a fixed defect
+    (rule 5). The `file:NNN` citations in this spec are for you, not for code comments.
+
+## 4. Design (suggested; deviate with a recorded justification)
+
+### 4.1 Wire contract — `general-image-delivery-gate-v1`
+
+New file `src/lib/automation/generalImage/deliveryGateTypes.ts`:
+
+```ts
+export const GENERAL_IMAGE_DELIVERY_GATE_SCHEMA = 'general-image-delivery-gate-v1' as const;
+/** The frozen 2026-11-05 X5 pool prompt set (the PROMPTS.products constant of the research repo's eval/pool/sam-masks.mjs); people are always segmented. */
+export const GENERAL_IMAGE_DELIVERY_GATE_DEFAULT_PRODUCT_PROMPTS = Object.freeze(['mailbox', 'mailboxes', 'mailbox units', 'locker', 'storage lockers', 'wall of lockers', 'wall-mounted mailboxes', 'computer monitor'] as const);
+export const GENERAL_IMAGE_DELIVERY_GATE_LIMITS = Object.freeze({ maxProductPrompts: 12, maxPromptCharacters: 120, maxInstances: 16, maxUnmeasuredCharacters: 200 });
+export interface GeneralImageDeliveryGateStatus { readonly version: typeof GENERAL_IMAGE_DELIVERY_GATE_SCHEMA; readonly ready: boolean; readonly segmentation: 'sam3.1-multiplex' | null; readonly gateVersion: number }
+export interface GeneralImageDeliveryGatePrepareRequest { readonly version: …; readonly taskId: string; readonly source: GeneralImagePixels; readonly productPrompts: readonly string[] }
+export interface GeneralImageDeliveryGateInstance { readonly id: string /* ^(product|person)-\d{1,2}$ */; readonly kind: 'product' | 'person'; readonly areaFraction: number; readonly score: number }
+export interface GeneralImageDeliveryGatePrepareResult { readonly version: …; readonly sourceSha256: string /* 64 hex */; readonly promptsSha256: string /* 64 hex */; readonly instances: readonly GeneralImageDeliveryGateInstance[] }
+export interface GeneralImageDeliveryGateEvaluateRequest { readonly version: …; readonly taskId: string; readonly sourceSha256: string; readonly promptsSha256: string; readonly candidate: GeneralImagePixels; readonly targetAlpha8Base64: string | null }
+export type GeneralImageDeliveryGateFailure = 'product-hue' | 'product-lettering' | 'person-identity' | 'dimensions';
+export type GeneralImageDeliveryGateCheck = 'product-hue' | 'product-lettering' | 'person-identity';
+export interface GeneralImageDeliveryGateEvaluateResult {
+  readonly version: …; readonly gateVersion: number; readonly pass: boolean;
+  readonly failures: readonly GeneralImageDeliveryGateFailure[]; readonly measured: readonly GeneralImageDeliveryGateCheck[];
+  readonly unmeasured: Readonly<Partial<Record<GeneralImageDeliveryGateCheck, string>>>;
+  readonly targetInstanceIds: readonly string[];
+  readonly products: Readonly<{ dePixelP95: number; ssim: number; edgeF1: number | null }> | null;
+  readonly people: Readonly<{ dePixelP95: number; ssim: number }> | null;
+}
+```
+
+New file `src/lib/automation/generalImage/deliveryGateProtocol.ts` holds the strict parsers for all
+five shapes: `parseGeneralImageDeliveryGateStatus`, `...PrepareRequest`, `...PrepareResult`,
+`...EvaluateRequest` and `...EvaluateResult`. The rules:
+
+- `taskId` must match `/^[a-zA-Z0-9_-]{1,80}$/` (as at `service.ts:863`).
+- `productPrompts` is a dense array of 0..12 strings, each trimmed, 1..120 characters, unique.
+- `targetAlpha8Base64` is `null` or base64 that decodes to exactly `candidate.width * candidate.height` bytes.
+- `failures` and `measured` contain known values only, with no duplicates.
+- `pass === (failures.length === 0)`.
+- Numbers are finite.
+- `instances` holds at most 16 entries with unique ids, `areaFraction` in (0, 1] and `score` in [0, 1].
+- `collateral-strong` is **not** in the wire failure set. The worker passes no collateral regions,
+  so the gate's own result never contains it. The parser rejects it.
+
+`promptsSha256` is the SHA-256 of the UTF-8 JSON
+`{"products":[…sorted unique prompts…],"people":["person"]}`. The worker computes it. The client
+treats it as opaque.
+
+### 4.2 Worker routes (`scripts/generalImageWorker/service.ts`)
+
+- `GET /v1/delivery-gate/status` is a control route. Add it to the `isControl` GET list at `:514`
+  with the `status` control counter, and answer before the readBody step, the same way
+  `/v1/sam/status` is answered at `:527-546`. Reply with
+  `{ version, ready, segmentation, gateVersion: IDENTITY_GATE_VERSION }`.
+  `ready = typeof options.sam31?.segment === 'function'`. Status-time readiness does not await
+  warmup.
+- `POST /v1/delivery-gate/prepare` and `POST /v1/delivery-gate/evaluate` are operations. Add them
+  to `isOperation` at `:515`.
+  - Handle both in **one early block placed after the body is read (`:549-551`) and before the
+    `taskId` block at `:862`**. Set `operation.taskId` from the parsed request so `/v1/cancel`
+    aborts them.
+  - Neither route requires a live task grant. The best-effort pick can run after a stop.
+  - Acquire `scheduler.acquireNative(controller.signal)`, as `:1117` does for native work, and
+    release it in the existing `finally` path.
+  - The responses:
+    - 400 `{code:'invalid-request'}` when parsing fails;
+    - 409 `{code:'delivery-gate-unprepared'}` when evaluate names an uncached
+      `(sourceSha256, promptsSha256)`;
+    - 503 `{code:'delivery-gate-unavailable'}` when `options.sam31` is absent, when segmentation
+      throws, or when a SAM response fails the identity check (constraint 2: no status pre-check);
+    - otherwise 200 with the parsed result.
+  - The block must stay small and call a new module. Do not grow `service.ts` logic inline.
+  - Construct **one** `GeneralImageDeliveryGateCache` per service inside
+    `createGeneralImageWorkerService`, only when `options.sam31` is present
+    (`segmenter: options.sam31`).
+  - Without a task grant the operation deadline stays the default 90 s (`requestDeadline`, `:462`).
+    Check `beforeDeadline()` after `prepare`/`evaluate` and before `send`, as the other routes do.
+    The X5 pool run measured 1.3–2.3 s for all nine prompts per image, so 90 s is ample.
+
+New module `scripts/generalImageWorker/deliveryGate.ts`:
+
+```ts
+export interface DeliveryGateSegmenter { segment(request: Sam31Request, signal: AbortSignal): Promise<Sam31Response> }
+export class GeneralImageDeliveryGateCache {
+  constructor(options: { segmenter: DeliveryGateSegmenter; maxCacheBytes?: number /* default 128 MiB: mask bytes + the decoded source RGBA of every entry */ });
+  prepare(request: GeneralImageDeliveryGatePrepareRequest, signal: AbortSignal): Promise<GeneralImageDeliveryGatePrepareResult>; // throws DeliveryGateUnavailableError
+  evaluate(request: GeneralImageDeliveryGateEvaluateRequest): GeneralImageDeliveryGateEvaluateResult | 'unprepared';
+}
+export const DELIVERY_GATE_ADMISSION = Object.freeze({ minScore: 0.8, minArea: 5e-4, maxArea: 0.6, dedupeIou: 0.85, maxPerKind: { product: 12, person: 4 } });
+```
+
+`prepare`:
+
+- Decode the source with `decodeGeneralImagePixels` and compute the RGBA sha256 (reuse the
+  `sourceDigest` helper that `service.ts` already uses, or the same `createHash` pattern).
+- Prompts = the request's `productPrompts` **union** the default set (constraint 3), plus
+  `person`.
+- For each prompt, **sequentially** (await one before starting the next; `Sam31Runner.segment`
+  throws `sam31-unavailable` while another request is pending), call
+  `segmenter.segment({ version: SAM31_VERSION, requestId: 'delivery-gate-<n>', source: { width, height, rgbaBase64, sha256 }, mode: 'text', text }, signal)`.
+  Verify `sourceSha256`, width, height, `modelId` and `checkpointSha256`, as `service.ts:418` does.
+  The `sha256` here is the RGBA digest (`sourceDigest`, `service.ts:190`); `Sam31Runner.segment`
+  recomputes it from `rgbaBase64` and rejects a mismatch.
+- Admit masks with `DELIVERY_GATE_ADMISSION`, in the same order and with the same rule as
+  `sam-masks.mjs:60-77`, **separately per kind** (products pooled across all product prompts;
+  people from `person`):
+  - binarise at > 127;
+  - apply the score and area filters;
+  - sort by area ascending, then drop any mask with IoU > 0.85 against a kept mask of the same kind;
+  - cap the count per kind.
+- Ids are `product-0…` and `person-0…`.
+- Cache the masks under the key `sourceSha256:promptsSha256`. Evict least recently used entries so
+  the total cached bytes (masks plus decoded source RGBA) stay at or under `maxCacheBytes`; an entry
+  larger than the budget on its own is still cached alone.
+- Concurrent `prepare` calls for the same key share one promise. A prepare promise that rejects
+  (abort, timeout, segmentation error) is **removed** from the cache, so a later prepare retries
+  instead of replaying the failure.
+
+`evaluate`:
+
+- Look up the cache entry, or return `'unprepared'`.
+- Decode the candidate. When `targetAlpha8Base64` is present, an instance is `role: 'target'` if at
+  least 50% of its inside pixels have target alpha > 0. Otherwise every instance is `'protected'`.
+- Call `evaluateIdentityGate({ source, candidate, width, height, instances })` with **no options**,
+  so the module defaults apply, and map the result:
+  - `failures` and `measured` unchanged (with no collateral regions passed they never contain
+    `collateral-strong`);
+  - `unmeasured` with each reason truncated to 200 characters, and the `collateral-strong` key
+    **dropped**: `evaluateIdentityGate` always sets `unmeasured['collateral-strong'] = 'no collateral
+    regions'` when no regions are passed, and the strict wire parser rejects that key;
+  - `products` comes from `metrics.products` (`de_p95`, `ssim`) and `metrics.lettering.edge_f1`;
+  - `people` comes from `metrics.people`.
+- The worker keeps the decoded source RGBA in the cache entry, so evaluate does not re-decode it.
+
+### 4.3 Client (`src/lib/automation/generalImage/`)
+
+- New `deliveryGateClient.ts` exports
+  `createGeneralImageDeliveryGateClient(request: (path, body, signal, timeoutMs?) => Promise<unknown>)`.
+  Follow the `repairInputClient.ts:8` pattern. It returns:
+  - `deliveryGateStatus(signal)`: GET `delivery-gate/status`, `request(path, null, signal)`. It
+    returns the parsed status, or `null` on **any** error or invalid shape (an old worker answers
+    404).
+  - `prepareDeliveryGate(input, signal)`: parse the request first, then POST
+    `delivery-gate/prepare` and return the result through the strict parser (throw on null). It
+    checks that the returned `sourceSha256` and `promptsSha256` are 64-hex strings.
+  - `evaluateDeliveryGate(input, signal)`: the same pattern for `delivery-gate/evaluate`.
+- Spread these into `createGeneralImageWorkerClient` next to
+  `...createGeneralImageRepairInputClient(request)` (`client.ts:125-126`).
+- Extend `GeneralImageWorkerPort` (`types.ts:306-323`) with the three **optional** methods.
+- `request` maps the 409 `delivery-gate-unprepared` to a generic `Error` whose message contains
+  `(409 delivery-gate-unprepared)` (`client.ts:104-105`). The gate factory recognises that message.
+  No new error class is needed. Adding a typed error is also fine; record which you chose.
+
+### 4.4 Gate factory (`src/automationRuntime/generalImage/generalImageWorkerDeliveryGate.ts`, new)
+
+```ts
+export interface GeneralImageDeliveryGateContext { readonly taskId: string; readonly intentEpoch: number; readonly source: GeneralImageAsset; readonly target: GeneralImageAsset | null; readonly signal: AbortSignal }
+export const GENERAL_IMAGE_DELIVERY_GATE_TIMEOUT_MS = 60_000;
+export function createGeneralImageWorkerDeliveryGate(worker: Pick<GeneralImageWorkerPort, 'prepareDeliveryGate' | 'evaluateDeliveryGate'>, options?: { productPrompts?: readonly string[]; timeoutMs?: number }): (candidate: GeneralImageCandidate, context?: GeneralImageDeliveryGateContext) => Promise<GeneralImageDeliveryGateResult>;
+```
+
+- With no `context`, or with the worker methods missing, the gate rejects. The controller then
+  records a fail.
+- `prepare` results are cached per `context.source` object (a `WeakMap`, holding the promise).
+- Evaluate runs with `AbortSignal.any([context.signal, AbortSignal.timeout(timeoutMs)])`. On the
+  `delivery-gate-unprepared` error, drop the cache entry, prepare again, and retry evaluate once.
+- `target` (an RGBA mask asset, alpha > 0 = editable) becomes `targetAlpha8Base64` by taking its
+  alpha channel and encoding it in base64. `@/lib/automation/generalImage/pixels` has the encoder
+  `bytesToBase64` (`pixels.ts:16`) but does **not** export it: add the `export` keyword to that one
+  function (owned, §5) and use it; do not copy it. The parser and the worker decode the alpha with
+  the already exported `decodeGeneralImageBytes(value, width * height)` (`pixels.ts:26`).
+  A target whose width or height differs from the candidate's sends `null` (all instances
+  protected — the safe direction).
+- Prepare also runs under `AbortSignal.any([context.signal, AbortSignal.timeout(timeoutMs)])`. A
+  prepare promise that rejects is removed from the `WeakMap`, so the next candidate retries.
+- Return **exactly** `Object.freeze({ pass, failures: Object.freeze([...]), measured: Object.freeze([...]) })`,
+  with no extra keys (`types.ts:108`). The delivery record stores it, and the persisted snapshot
+  shape must not change.
+
+### 4.5 Controller (`src/automationRuntime/generalImage/generalImageTaskController.ts`)
+
+1. **Option type (`:162`).** Widen it to
+   `deliveryPolicy?: Readonly<{ bestEffort?; relaxedAccept?; gateVetoesAccept?: boolean; gate?: (candidate, context?: GeneralImageDeliveryGateContext) => Result | Promise<Result> }>`,
+   and document `gateVetoesAccept` in the doc comment at `:156-161`. Read
+   `const gateVetoesAccept = options.deliveryPolicy?.gateVetoesAccept === true && deliveryGate !== undefined;`
+   next to `:395-397`.
+2. **Gate context.** In `gateOf` (`:1695`), call `deliveryGate(candidate, context)`. Build the
+   context from:
+   - `view.taskId` and `view.intentRevision`;
+   - `sourceAsset(input.assets)`;
+   - `target = candidateEffectiveMask(candidate, maskAsset(input.assets))` (`:502-505`). This is the
+     candidate's target region ∩ user selection, the user selection alone, or null;
+   - a controller-lifetime `AbortSignal` that aborts **only** on dispose: create one new
+     `const gateAbort = new AbortController()` and call `gateAbort.abort()` inside `dispose()`
+     (`:3355`). Do **not** reuse the per-run `abort` (`:422`) or `transition.abort`: those abort on
+     every stop or continue, and because `gateResults` caches a result per raster for the life of
+     the controller, an aborted evaluate would become a permanent fail for that raster and remove
+     it from the best-effort pick after a stop.
+
+   When `input` or `view.taskId` is null, return `generalImageDeliveryGateError('no task')`.
+   Caching per raster stays as it is.
+3. **Await before every review settles (flag on).** Rename `relaxedGateSettled` to
+   `deliveryGateSettled` and change its guard to
+   `if (!deliveryGate || candidate.hardChecks !== 'passed' || !(relaxedAcceptOn || gateVetoesAccept)) return true;`.
+   At the four call sites (`:2558, :2650, :2721, :3030`), change `relaxedAcceptOn && !(await …)`
+   to `(relaxedAcceptOn || gateVetoesAccept) && !(await deliveryGateSettled(...))`. With the flag
+   off and relaxed accept off, behaviour is byte-identical.
+4. **Accept veto in `settleCritique` (`:1809`).** As the **first statement** of `settleCritique`
+   (before the `if (verdict.verdict === 'accept') { retireDiagnostics(); … }` line at `:1810`, the
+   candidate rebuild, and the tell-ledger record at `:1813`), when
+   `gateVetoesAccept && verdict.verdict === 'accept'` and `settledGate(candidate).pass !== true`
+   (a fail or a pending result; the gate cache is keyed by `candidate.pixels`, which the rebuild
+   keeps), replace `verdict` with
+   `{ ...verdict, verdict: 'revise', summary: GENERAL_IMAGE_DELIVERY_GATE_VETO_COPY, issues: [...verdict.issues, \`Host identity check: ${failures.join(', ')}.\`], metRequirementIds: [] }`.
+   Keep `unmetRequirementIds` through the spread (the field is optional in the critique type at
+   `types.ts:299`; do not add an explicit `undefined` key). The rest of `settleCritique` then follows the ordinary
+   revise path: repair routing, `modelRejectedCandidates`, the `methods.review(..., accepted=false, ...)`
+   accounting, the relaxed-accept check (which reads the same failing gate and so does not fire), and
+   the brief text that tells the planner what drifted. The existing `journal('review', verdict.summary, …)`
+   at `:1814` then records the veto copy; do **not** add a second journal entry. Export the copy
+   from the new factory module:
+   `GENERAL_IMAGE_DELIVERY_GATE_VETO_COPY = 'The host identity check found the product or a person changed from the original, so this result was not accepted.'`
+5. **Accept veto for variant reviews (`recordVariantReview`, `:1905`).** In the `review` callback at
+   `:2141-2145`, when the flag is on, `await deliveryGateSettled(runEpoch, candidate)` after the
+   critic call and **re-check `eligible()` after that await** (return `false` if either fails),
+   then call `recordVariantReview`. Inside it, apply the same downgrade to `'revise'` (verdict
+   summary = the veto copy, `review: 'revise'`, `metRequirementIds: []`, and add the candidate to
+   `modelRejectedCandidates`).
+6. **Minor delivery filter.** Add
+   `const minorDelivery = () => generalImageMinorFindingDelivery(gateVetoesAccept ? view.candidates.filter(candidate => candidate.hardChecks !== 'passed' || !candidate.qualityEvidence || settledGate(candidate).pass) : view.candidates, view.intentRevision);`
+   and replace all eight call sites listed in §1. The predicate keeps candidates that
+   `generalImageMinorFindingDelivery` (`generalImageDeadlineReserve.ts:50-54`) skips anyway, so the
+   gate is never started on a candidate the minor rule cannot pick. With the flag off this is the
+   identical call.
+7. **Last-line invariant (flag on).** In `deliveryOf` (`:1715`), record the real settled gate
+   (`settledGate(candidate)`) instead of `GENERAL_IMAGE_DELIVERY_NO_GATE` when `pick` is absent. If
+   that gate does not pass and the basis is `'accepted'` or `'minor'`, this is a bug: steps 4-6 make
+   it unreachable. Do not throw. Let the invariant test (§6.3) catch it.
+8. **Best effort and relaxed accept** already use the gate. No change is needed beyond the context
+   argument.
+
+### 4.6 Product wiring (`GeneralImageTaskHost.tsx:70-76`)
+
+```tsx
+const worker = createGeneralImageWorkerClient(pairingAddress);
+const status = await worker.status(signal);
+const gateStatus = await worker.deliveryGateStatus?.(signal).catch(() => null) ?? null;
+const deliveryPolicy = gateStatus?.ready === true ? { gate: createGeneralImageWorkerDeliveryGate(worker), gateVetoesAccept: true } : null;
+return { controller: createGeneralImageTaskController(worker, actions.generalImage, deliveryPolicy ? { deliveryPolicy } : {}), status };
+```
+
+A failed gate-status probe never fails pairing. A worker without the capability keeps today's
+behaviour. Record this limitation in the report. Besides the `pairWorker` body you may add the one
+`import { createGeneralImageWorkerDeliveryGate } from '@/automationRuntime/generalImage/generalImageWorkerDeliveryGate';`
+line next to the existing controller import (`GeneralImageTaskHost.tsx:8`).
+
+### 4.7 Docs
+
+- Append a section `## Delivery identity gate (DG2)` to `docs/adr/0093-general-image-task-loop.md`,
+  next to the REPAIR status paragraph at `:452-459`. Cover:
+  - the three routes, the status shape and that an old worker answers 404;
+  - fail-closed versus unmeasured;
+  - that the wire carries no thresholds;
+  - the `gateVetoesAccept` flag;
+  - that product hosts set it and the runner does not.
+- Add one row to the table in `docs/agents/general-image-tool-discovery.md:8-14`, stating that the
+  delivery gate is **host-only**: it is never offered to the model as an action.
+- Run `npm run automation:check`. Touch `docs/CAPABILITY_MATRIX.md` or `docs/GLOSSARY.md` only if
+  that check or `docs:check` demands it.
+
+## 5. File ownership
+
+**Owned (create or edit):**
+
+- `src/lib/automation/generalImage/deliveryGateTypes.ts` (new)
+- `src/lib/automation/generalImage/deliveryGateProtocol.ts` (new) and `deliveryGateProtocol.test.ts` (new)
+- `src/lib/automation/generalImage/deliveryGateClient.ts` (new) and `deliveryGateClient.test.ts` (new)
+- `src/lib/automation/generalImage/client.ts`: the spread line only
+- `src/lib/automation/generalImage/types.ts`: the three optional port methods only (the CX1 lane
+  edits `types.ts:142-143`; stay inside `GeneralImageWorkerPort`)
+- `src/lib/automation/generalImage/pixels.ts`: the `export` keyword on `bytesToBase64` only
+- `src/automationRuntime/generalImage/generalImageWorkerDeliveryGate.ts` (new) and its `.test.ts` (new)
+- `src/automationRuntime/generalImage/generalImageTaskController.ts`: only the §4.5 edits
+- `src/automationRuntime/generalImage/generalImageTaskController.deliveryGateVeto.test.ts` (new)
+- `src/ui/automation/agentRun/generalImage/GeneralImageTaskHost.tsx`: the `pairWorker` body and
+  one import line only
+- `scripts/generalImageWorker/deliveryGate.ts` (new) and `deliveryGate.test.ts` (new)
+- `scripts/generalImageWorker/service.ts`: exactly the edits listed in constraint 6 (array
+  elements at the end of `:514`/`:515`, the sibling status block, the early dispatch block) plus
+  one import line and the one cache construction. MKT2 edits the same file and the same two array
+  lines; see the merge note in constraint 6.
+- `scripts/generalImageWorker/service.deliveryGate.process.test.ts` (new)
+- `docs/adr/0093-general-image-task-loop.md`, `docs/agents/general-image-tool-discovery.md`,
+  `.codex/dg2-browser-hard-checks.md`, `.codex/README.md` (append the new `## DG` section at the
+  end of the file; the MKT1b lane adds a row to the MKT table just above, so the integration owner
+  expects an adjacent-hunk conflict and keeps both)
+
+**Do NOT touch:**
+
+- `identityGate.ts`, `collateralGate.ts`, `generalImageBestEffortDelivery.ts` and
+  `generalImageDeadlineReserve.ts` (byte-identical)
+- the status ladder in `client.ts` `status()`, `featureOrder` and the existing
+  `/v1/status` / `/v1/sam/status` block in `service.ts:499-547`, beyond the constraint 6 edits
+- `scripts/generalImageWorker/sam31Runner.ts`, `scripts/marketplaceBatch/**`,
+  `scripts/general-image-worker.ts` (MKT1b and MKT2 own these)
+- `GENERAL_IMAGE_PROTOCOL`
+- the collection, cohort and methods controllers
+- `PLAN.md`, `CHANGELOG`
+- `package.json` and the lockfile (no new dependencies)
+- any other UI component
+- anything under `/Users/josenunez/Projects/Photo Editor Research/` (read-only; replay output goes
+  to a temp dir)
+- existing tests, except to add new ones
+
+Do not delete any `eslint-disable` comment.
+
+## 6. Tests (focused; all fakes, $0)
+
+### 6.1 Protocol (`deliveryGateProtocol.test.ts`)
+
+- Each parser accepts a valid shape.
+- Each parser rejects:
+  - unknown keys;
+  - a wrong version;
+  - a bad taskId;
+  - more than 12 prompts, an empty prompt or a duplicate prompt;
+  - a target alpha of the wrong length;
+  - `pass` inconsistent with `failures`;
+  - an unknown failure, and `collateral-strong` specifically;
+  - more than 16 instances or duplicate ids;
+  - non-finite metrics.
+
+### 6.2 Worker
+
+`deliveryGate.test.ts` uses a fake segmenter that returns fixed alpha8 masks on a small frame (for
+example 64×64). The fake echoes `request.source.sha256`, width and height and returns
+`SAM31_MODEL_ID` / `SAM31_CHECKPOINT_SHA256` (`@/lib/segmentation/sam31Protocol`), or the identity
+check rejects it. Make product masks large enough to survive erosion (radius 2 at 64×64, for example a
+24×24 square). Cover:
+
+- (a) Admission: the score, minimum area, maximum area and IoU dedupe drop the expected masks, and
+  the smaller of two duplicates is kept.
+- (b) A candidate that shifts hue **inside** a product mask (ΔE p95 ≥ 5) fails with `product-hue`.
+- (c) The same shift **outside** every mask passes.
+- (d) A target alpha covering the product makes it `target`, the same drift passes, and
+  `targetInstanceIds` lists it.
+- (e) No admitted masks gives pass with `measured: []`.
+- (f) Evaluate before prepare returns `'unprepared'`.
+- (g) LRU eviction under a small `maxCacheBytes`.
+- (h) Request prompts are unioned with the defaults and `person` is always requested. Assert the
+  fake's received texts.
+- (i) Concurrent prepare of the same key calls the segmenter once per prompt, and never has two
+  `segment` calls in flight at once (assert with an in-flight counter in the fake).
+- (j) A prepare whose segmenter rejects is not cached: the next prepare calls the segmenter again.
+- (k) The evaluate result never carries a `collateral-strong` key in `unmeasured`, and it parses
+  with `parseGeneralImageDeliveryGateEvaluateResult`.
+
+`service.deliveryGate.process.test.ts` follows the process-test pattern of
+`service.process.test.ts:46-53` (`freePort`, `createGeneralImageWorkerService({ backend, runner, sam2, port, origin, token, …, sam31 })`,
+`service.listen()`), with a fake `sam31` runner (`Sam31WorkerRunner`, `service.ts:100`). Give the
+fake no `warmup` method so `NativeReadiness` does not touch it. Cover:
+
+- status returns `ready: true` with `sam31` present and `ready: false` without it;
+- the prepare → evaluate round trip over HTTP with bearer auth;
+- 409 `delivery-gate-unprepared`;
+- 503 when the fake `segment` throws (and when `sam31` is absent);
+- prepare succeeds even when the fake `status()` reports `state: 'unavailable'` (constraint 2);
+- 400 on an invalid body;
+- that a gate request consumes no task region budget: a following `/v1/region` call in the same
+  task still succeeds, if that is cheap to set up. Otherwise assert that the registry is untouched
+  and record the choice.
+
+### 6.3 Controller (`generalImageTaskController.deliveryGateVeto.test.ts`)
+
+Reuse the harness shape of `generalImageTaskController.bestEffortDelivery.test.ts:30-56`, with a
+2×1 source and a scripted critic. The gate is a stub keyed by candidate pixel colour that records
+its `context` argument. Use `deliveryPolicy: { gate, gateVetoesAccept: true }`. Cover:
+
+1. The critic **accepts** candidate 1, which fails the gate. The task does not deliver candidate 1.
+   Its review is `revise`, the journal contains the veto copy, and planning continues. Candidate 2
+   passes and is accepted and delivered with `delivery.gate.pass === true`.
+2. The critic accepts a drifted candidate and the budget then stops the task. The delivery is
+   `null`, or best effort on a passing candidate, never the drifted one.
+3. Minor path: a minor-only revise candidate that fails the gate is not delivered as `minor`.
+4. Best-effort path: a failing candidate is excluded (this already holds; assert it with the flag
+   on).
+5. A gate that rejects, never settles before the delivery decision (a promise you resolve only
+   after the stop), or returns an invalid shape fails the candidate. The real timeout lives in the
+   factory and is tested there.
+6. Async gate: the accept waits for the gate (assert ordering) and a pending result is never
+   treated as a pass.
+7. Context: the gate receives `taskId`, the source asset, and `target === null` without a mask.
+   With a user mask asset (the harness's `mask: true`), `target` is non-null and has the mask's
+   width and height. `context.signal` is not aborted after a stop, and is aborted after `dispose()`.
+8. **Invariant property:** subscribe to snapshots across tests 1-6 and assert that for every
+   snapshot with `delivery !== null`, the stub returned pass for that candidate's pixels.
+9. Flag off: the same script as test 1 with `gateVetoesAccept` unset delivers candidate 1 as
+   accepted (today's runner semantics are preserved).
+10. A variant batch (if the harness can drive `recordVariantReview` cheaply): a drifted accepted
+    variant is recorded as `revise`. If the harness cannot drive it cheaply, record that and cover
+    the downgrade helper directly.
+
+`generalImageWorkerDeliveryGate.test.ts` covers:
+
+- prepare caching per source, and a rejected prepare is retried by the next call;
+- an `unprepared` error causes one re-prepare and a retry, and a second `unprepared` fails;
+- the timeout fails the gate. Use real timers with `timeoutMs: 20` and a worker stub that settles
+  only when its signal aborts: Vitest fake timers do not drive `AbortSignal.timeout`;
+- the output has exactly three keys and is frozen;
+- the target alpha is extracted from the mask alpha channel.
+
+### 6.4 Mutation receipts (required)
+
+These audit the new guards. Apply each mutation, show that the named test fails, then restore the
+file byte-identically and show `git diff --stat` is clean for it:
+
+- (M1) Make step 4.5.4 a no-op. Controller test 1 or test 8 must fail.
+- (M2) In `deliveryGate.ts`, drop product instances before `evaluateIdentityGate`. Worker test (b)
+  must fail.
+- (M3) Make the factory return `pass: true` on a transport error. Factory or controller test 5 must
+  fail.
+
+## 7. Acceptance (run in the worktree; record outputs)
+
+**Baselines.** Before editing, capture the failure lists so "no new failures" is checkable. The
+known counts are worker folder 14 failures, controller+lib 68, typecheck 37 app / 43 scripts, and
+`docs:check` red on `service.ts: missing literal // SECTION MAP` (pre-existing, from
+`scripts/check-section-maps.ts`). Capture:
+
+```bash
+npx vitest run scripts/generalImageWorker 2>&1 | tee /tmp/dg2-base-worker.txt | tail -5
+npx vitest run src/automationRuntime/generalImage src/lib/automation/generalImage 2>&1 | tee /tmp/dg2-base-ctl.txt | tail -5
+npm run -s typecheck 2>&1 | grep -c 'error TS'          # expect 37
+npm run -s typecheck:scripts 2>&1 | grep -c 'error TS'  # expect 43
+npm run -s docs:check 2>&1 | grep -v '^    at ' | head  # expect only the service.ts SECTION MAP error
+npm run -s comments:check 2>&1 | tee /tmp/dg2-base-comments.txt | tail -3  # expect red, 4 violations: geminiProviderRouting.ts, geminiVariantRanker.ts, modelContract.ts, pixels.ts (rule 3, pre-existing)
+```
+
+**After.** Every check must hold:
+
+1. The new suites are green:
+   `npx vitest run src/lib/automation/generalImage/deliveryGate* src/automationRuntime/generalImage/generalImageWorkerDeliveryGate.test.ts src/automationRuntime/generalImage/generalImageTaskController.deliveryGateVeto.test.ts scripts/generalImageWorker/deliveryGate.test.ts scripts/generalImageWorker/service.deliveryGate.process.test.ts`.
+2. The unchanged suites are green and unchanged:
+   `npx vitest run src/automationRuntime/generalImage/generalImageTaskController.bestEffortDelivery.test.ts src/automationRuntime/generalImage/generalImageTaskController.minorDelivery.test.ts src/automationRuntime/generalImage/generalImageBestEffortDelivery.test.ts scripts/generalImageWorker/identityGate.test.ts`.
+3. The worker folder and the controller+lib folders show the **same failure set** as the baseline:
+   14 and 68 failures. Diff the failing test names, not only the counts.
+4. `typecheck` stays at ≤ 37 errors and `typecheck:scripts` at ≤ 43. No error may be in an owned
+   file. Diff the error lines.
+5. `npx eslint <every owned file>` is clean. `npm run -s comments:check` shows exactly the four
+   baseline violations and none in a file you created or a line you wrote (do not fix the
+   pre-existing `pixels.ts` one; it is not yours).
+6. `npm run -s docs:check` shows the same single pre-existing error and nothing new.
+   `npm run automation:check` passes, or fails identically to the baseline (record which).
+7. `git diff main --stat -- scripts/generalImageWorker/identityGate.ts scripts/generalImageWorker/collateralGate.ts src/automationRuntime/generalImage/generalImageBestEffortDelivery.ts src/automationRuntime/generalImage/generalImageDeadlineReserve.ts`
+   is empty.
+8. **Replay unchanged ($0, local).** The runner imports the repo modules by path. Run the replay
+   with `--repo` pointing first at the main checkout, then at the worktree, and compare:
+
+   ```bash
+   cd "/Users/josenunez/Projects/Photo Editor Research/20261103-lean"
+   node delivery-replay.mjs runs/pool-dev12-delivery-001 --repo "/Users/josenunez/Projects/Photo Editor" --out /tmp/dg2-replay-main
+   node delivery-replay.mjs runs/pool-dev12-delivery-001 --repo "<worktree>" --out /tmp/dg2-replay-dg2
+   diff <(jq -S 'del(..|.generatedAt?, .elapsedMs?)' /tmp/dg2-replay-main/*.json) <(jq -S 'del(..|.generatedAt?, .elapsedMs?)' /tmp/dg2-replay-dg2/*.json)
+   ```
+
+   The expected result is no diff, apart from timing or path fields. Name any field you excluded.
+   If the replay fails on main as well, record that and skip this check rather than fixing it.
+9. Do not run `npm run gate`. The integration owner runs it on the combined tree.
+
+## 8. Stop conditions (stop, write the report, do not improvise)
+
+- Making the worker gate work would need a change to `identityGate.ts` or its thresholds.
+- More than two **writers** of `review: 'accepted'` or delivery paths exist beyond those enumerated
+  in §1 or §4.5. Check with `grep -n "'accepted'" src/automationRuntime/generalImage/generalImageTaskController.ts`
+  and the `deliveryOf(` sites, and compare against the reader list in §1 (the reader matches are
+  expected and are not new paths). Cover up to two extra writers yourself and record them; stop if
+  there are more.
+- An existing controller test changes outcome with `gateVetoesAccept` off, or the replay diff is
+  non-empty.
+- The feature appears to need the status ladder, a `GENERAL_IMAGE_PROTOCOL` bump, a new
+  dependency, a native module in `src/`, or any paid or network call.
+- The accept downgrade breaks a worker-side accept binding (a 409 from `/v1/turn` for working or
+  repair input in the existing process tests). Report it with the failing test; do not weaken the
+  worker.
+- A 4 MP evaluate takes more than 10 s on this Mac in a quick local timing. This does not block the
+  report, but record the number. Moving the gate into a `worker_threads` worker is a follow-up, not
+  part of this lane.
+
+## 9. Known limits (state them in the report; do not fix them here)
+
+- Products are found by the frozen mailbox-domain prompt set plus host-supplied prompts. A product
+  that no prompt detects is unmeasured and passes.
+- A whole-frame generative recolour of the product, with no target region and no selection, is
+  vetoed (the runner's `case.hardCheck.targets` has no product equivalent yet). Such a task ends
+  without delivery instead of delivering drift. This is the intended delivery-first trade.
+- A worker without the capability (older build, SAM 3.1 not installed) runs ungated, as today.
+- `collateral-strong` is not evaluated in product. The worker passes no collateral regions.
+- The controller caches a gate result per raster for the life of the controller (`gateResults`).
+  A transient worker failure (busy past retries, worker restart, timeout) therefore fails that
+  raster for the rest of the task. This is fail-closed by design.
+- `/v1/cancel` for the task (a user Stop) aborts in-flight gate requests, because their
+  `operation.taskId` is set; those rasters then fail closed. Rasters gated before the Stop keep
+  their result.
+- A human publish of a candidate the user selected is a user action, not a delivery, and is not
+  gated.
+
+## 10. Report (final message of the lane)
+
+The report must include:
+
+- the commits (hashes and subjects);
+- the files changed;
+- the baseline-vs-after failure sets for the worker, the controller+lib folders, typecheck and
+  `docs:check`;
+- the M1-M3 mutation receipts (the failing test name and output line, then the restore check);
+- the replay diff result;
+- the 4 MP evaluate timing;
+- every DEVIATION recorded in the spec;
+- the §9 limits confirmed or corrected.
