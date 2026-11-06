@@ -1,0 +1,199 @@
+// End-to-end batch tests over three generated images (white JPEG, cluttered JPEG, PNG with alpha)
+// with `--sam none`, using the real host `python3 -I` cutout child.
+import { spawn } from 'node:child_process';
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import jpeg from 'jpeg-js';
+import { PNG } from 'pngjs';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+
+import { validateMarketplaceReport } from '@/lib/marketplace';
+
+import { parseBatchArgs } from './args';
+import { main } from './cli';
+import { CSV_COLUMNS } from './csv';
+import { writeFixtureFolder } from './fixtures';
+import { runMarketplaceBatch, type BatchResult } from './pipeline';
+
+const RANK = { error: 0, fail: 1, warn: 2, pass: 3 } as const;
+let root = '';
+let inDir = '';
+let stems: string[] = [];
+let png: BatchResult;
+let jpegRun: BatchResult;
+
+beforeAll(async () => {
+  root = await mkdtemp(join(tmpdir(), 'mkt-batch-'));
+  inDir = join(root, 'in');
+  await (await import('node:fs/promises')).mkdir(inDir);
+  stems = await writeFixtureFolder(inDir);
+  png = await runMarketplaceBatch(parseBatchArgs(['--in', inDir, '--out', join(root, 'png'), '--profile', 'amazon-main,ebay', '--sam', 'none', '--concurrency', '3']));
+  jpegRun = await runMarketplaceBatch(parseBatchArgs(['--in', inDir, '--out', join(root, 'jpeg'), '--profile', 'amazon-main,ebay', '--format', 'jpeg', '--sam', 'none', '--concurrency', '3']));
+}, 180_000);
+
+afterAll(async () => { if (root) await rm(root, { recursive: true, force: true }); });
+
+describe('marketplace batch over generated images (--sam none)', () => {
+  it('writes every output image, report.json, report.csv and a contact sheet', async () => {
+    for (const stem of stems) for (const profile of ['amazon-main', 'ebay']) expect((await stat(join(root, 'png', 'images', profile, stem + '.png'))).size).toBeGreaterThan(0);
+    for (const stem of stems) expect((await stat(join(root, 'jpeg', 'images', 'amazon-main', stem + '.jpg'))).size).toBeGreaterThan(0);
+    expect(png.contactSheets).toHaveLength(1);
+    const sheet = PNG.sync.read(await readFile(png.contactSheets[0]!));
+    expect(sheet.width).toBeGreaterThan(0);
+    expect(png.report.images.map(image => image.error)).toEqual([null, null, null]);
+    expect(png.report.images.map(image => (image.segmentation as { method?: string } | null)?.method)).toEqual(['white-fast-path', 'border-difference', 'alpha-input']);
+  });
+
+  it('writes a report.json that lane A\'s validator accepts, with one preset hash for every output', async () => {
+    for (const run of [png, jpegRun]) {
+      const onDisk: unknown = JSON.parse(await readFile(run.reportPath, 'utf8'));
+      expect(validateMarketplaceReport(onDisk)).toEqual({ ok: true });
+      const hashes = new Set(run.report.images.flatMap(image => image.outputs.map(output => output.presetHash)));
+      expect([...hashes]).toEqual([run.report.preset.sha256]);
+      expect(run.report.summary.checked).toBe(stems.length * 2);
+    }
+  });
+
+  it('writes report.csv with one row per image × profile', async () => {
+    const lines = (await readFile(join(root, 'png', 'report.csv'), 'utf8')).trimEnd().split('\n');
+    expect(lines[0]).toBe(CSV_COLUMNS.join(','));
+    expect(lines.length - 1).toBe(stems.length * 2);
+    expect(lines.slice(1).map(line => line.split(',').slice(0, 2).join(':'))).toEqual(stems.flatMap(stem => [stem + ':amazon-main', stem + ':ebay']));
+  });
+
+  it('orders the contact sheet failures first, then warnings, then passes', () => {
+    for (const run of [png, jpegRun]) {
+      const ranks = run.sheetOrder.map(cell => RANK[cell.verdict]);
+      expect(ranks).toEqual([...ranks].sort((a, b) => a - b));
+    }
+    // Since the canvas adapts to the source size, each of these runs is uniform (PNG warns on the
+    // reduced canvas size, JPEG fails drift), so mixed ordering is pinned by the orderCells unit test.
+    expect(new Set([...png.sheetOrder, ...jpegRun.sheetOrder].map(cell => cell.verdict)).size).toBeGreaterThan(1);
+    expect(jpegRun.sheetOrder[0]!.verdict).toBe('fail');
+  });
+
+  it('checks the re-decoded export: JPEG damage reaches the exact-255 metric, PNG stays exact', () => {
+    // With no shadow the composite background is exactly 255, so any non-255 checked background
+    // pixel in the JPEG run can only come from reading back the encoded file.
+    const white = (run: BatchResult) => run.report.images.find(image => image.stem === 'a-white')!.outputs;
+    for (const output of white(png)) expect(output.metrics.bgNon255Count).toBe(0);
+    for (const image of jpegRun.report.images) for (const output of image.outputs) expect(output.metrics.bgNon255Count).toBeGreaterThan(0);
+  });
+
+  it('is byte-deterministic for the same input and options', async () => {
+    const again = await runMarketplaceBatch(parseBatchArgs(['--in', inDir, '--out', join(root, 'png-again'), '--profile', 'amazon-main', '--sam', 'none', '--limit', '1']));
+    expect(again.report.images).toHaveLength(1);
+    const first = await readFile(join(root, 'png', 'images', 'amazon-main', 'a-white.png'));
+    const second = await readFile(join(root, 'png-again', 'images', 'amazon-main', 'a-white.png'));
+    expect(second.equals(first)).toBe(true);
+  }, 60_000);
+});
+
+describe('marketplace batch exit codes', () => {
+  it('exits 0 on a completed run with failing verdicts and 2 on usage or runtime errors', async () => {
+    const out = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+    const err = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+    try {
+      expect(await main(['--in', inDir, '--out', join(root, 'exit0'), '--profile', 'amazon-main', '--format', 'jpeg', '--limit', '1'])).toBe(0);
+      expect(await main(['--in', inDir, '--profile', 'amazon-main'])).toBe(2);
+      expect(await main(['--in', inDir, '--out', join(root, 'x'), '--profile', 'walmart'])).toBe(2);
+      expect(await main(['--in', inDir, '--out', join(root, 'x'), '--profile', 'nope'])).toBe(2);
+      expect(await main(['--in', inDir, '--out', join(root, 'x'), '--profile', 'ebay', '--shadow', 'spotlight'])).toBe(2);
+      expect(await main(['--in', join(root, 'missing'), '--out', join(root, 'x'), '--profile', 'ebay'])).toBe(2);
+    } finally {
+      out.mockRestore(); err.mockRestore();
+    }
+  }, 60_000);
+});
+
+/**
+ * A cutout child that changes one core (alpha = 1) foreground pixel on the way out: the product
+ * pixel the checker must catch. It proxies the real python child line by line.
+ */
+const CORE_EDIT_PROXY = `
+const { spawn } = require('node:child_process');
+const readline = require('node:readline');
+const [command, ...args] = process.argv.slice(1);
+const child = spawn(command, args, { stdio: ['pipe', 'pipe', 'inherit'] });
+process.stdin.pipe(child.stdin);
+readline.createInterface({ input: child.stdout }).on('line', (line) => {
+  const r = JSON.parse(line);
+  if (r.ok && typeof r.foregroundRgbBase64 === 'string' && typeof r.alphaF32Base64 === 'string') {
+    const a = Buffer.from(r.alphaF32Base64, 'base64'); const alpha = new Float32Array(a.buffer, a.byteOffset, a.byteLength / 4);
+    let n = 0, sx = 0;
+    for (let i = 0; i < alpha.length; i++) if (alpha[i] === 1) { n += 1; sx += i; }
+    let k = Math.round(sx / n); while (alpha[k] !== 1) k += 1;
+    const fg = Buffer.from(r.foregroundRgbBase64, 'base64');
+    fg[k * 3] = 255 - fg[k * 3]; fg[k * 3 + 1] = 255 - fg[k * 3 + 1];
+    r.foregroundRgbBase64 = fg.toString('base64');
+  }
+  process.stdout.write(JSON.stringify(r) + '\\n');
+});
+child.on('close', (code) => process.exit(code ?? 1));
+`;
+
+describe('marketplace batch drift reference', () => {
+  it('measures drift against the independently resampled source, so a changed core pixel fails', async () => {
+    const run = await runMarketplaceBatch(parseBatchArgs(['--in', inDir, '--out', join(root, 'core-edit'), '--profile', 'amazon-main', '--sam', 'none', '--limit', '1']), {
+      spawnChild: (command, args) => spawn(process.execPath, ['-e', CORE_EDIT_PROXY, command, ...args], { stdio: ['pipe', 'pipe', 'pipe'] }),
+    });
+    const output = run.report.images[0]!.outputs[0]!;
+    expect(output.metrics.drift.changedPixels).toBeGreaterThan(0);
+    expect(output.verdict).toMatchObject({ overall: 'fail', driftOverride: true });
+    expect(run.report.summary.driftFailures).toBeGreaterThanOrEqual(1);
+    // The unedited run of the same image does not drift.
+    const clean = png.report.images.find(image => image.stem === 'a-white')!.outputs.find(entry => entry.profileId === 'amazon-main')!;
+    expect(clean.metrics.drift.changedPixels).toBe(0);
+  }, 60_000);
+});
+
+describe('marketplace batch subject evidence', () => {
+  it('fails a background-only photo whose every mask fails the polarity test, with the reason in the report', async () => {
+    // A blocky texture with no product: the border flood and the border-difference mask both keep the frame.
+    const dir = join(root, 'texture-in');
+    await mkdir(dir);
+    const width = 480; const height = 360; const rgba = new Uint8Array(width * height * 4);
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+      const k = Math.floor(x / 12) * 7919 + Math.floor(y / 12) * 104_729;
+      rgba.set([60 + (k % 151), 50 + ((k >> 3) % 163), 40 + ((k >> 5) % 171), 255], (y * width + x) * 4);
+    }
+    await writeFile(join(dir, 'texture.jpg'), jpeg.encode({ width, height, data: rgba }, 95).data);
+    const run = await runMarketplaceBatch(parseBatchArgs(['--in', dir, '--out', join(root, 'texture-out'), '--profile', 'amazon-main', '--sam', 'none']));
+    const image = run.report.images[0]!;
+    expect(image.segmentation).toMatchObject({ status: 'uncertain', reason: expect.stringMatching(/final matte: mask/) as unknown });
+    const output = image.outputs[0]!;
+    expect(output.verdict.overall).toBe('fail');
+    expect(output.verdict.rules.find(rule => rule.rule === 'segmentation')).toMatchObject({ verdict: 'fail', limit: expect.stringMatching(/^segmentation uncertain: final matte/) as unknown });
+  }, 60_000);
+
+  it('reports source evidence for confident mattes, and no frame contact for an alpha input', () => {
+    const white = png.report.images.find(image => image.stem === 'a-white')!;
+    expect(white.segmentation).toMatchObject({ status: 'ok', reason: null });
+    for (const output of white.outputs) {
+      expect(output.metrics.source).toMatchObject({ borderContact: 0, segmentation: { status: 'ok' } });
+      expect(output.metrics.source!.enlargement).toBeGreaterThan(1);
+      // The ~480 px product would need ~3.6x on the full canvas; the adaptive canvas keeps it at <= 2x.
+      expect(output.canvasChoice).toMatchObject({ reason: 'reduced', width: output.metrics.width, height: output.metrics.height });
+      expect(output.canvasChoice!.fullScale).toBeGreaterThan(2);
+      expect(output.metrics.source!.enlargement).toBeLessThanOrEqual(2);
+      expect(output.verdict.rules.find(rule => rule.rule === 'enlargement')!.verdict).toBe('pass');
+      expect(output.verdict.rules.find(rule => rule.rule === 'segmentation')!.verdict).toBe('pass');
+    }
+    // An alpha input's frame is not a photograph edge: border contact is not applicable.
+    for (const output of png.report.images.find(image => image.stem === 'c-alpha')!.outputs) expect(output.metrics.source!.borderContact).toBeNull();
+  });
+});
+
+describe('marketplace batch Walmart with a shadow', () => {
+  it('shadows a 2200 px Walmart canvas on the reduced grid instead of refusing it', async () => {
+    // --walmart-min 2200: the marketplace minimum binds the adaptive canvas at 2200 px.
+    const run = await runMarketplaceBatch(parseBatchArgs(['--in', inDir, '--out', join(root, 'walmart'), '--profile', 'walmart', '--walmart-min', '2200', '--shadow', 'contact-soft', '--sam', 'none', '--limit', '1']));
+    const output = run.report.images[0]!.outputs[0]!;
+    expect(run.report.images[0]!.error).toBeNull();
+    expect([output.metrics.width, output.metrics.height]).toEqual([2200, 2200]);
+    expect(output.canvasChoice?.reason).toBe('minimum');
+    expect(output.metrics.shadow.footprintPixels).toBeGreaterThan(0);
+    expect(output.verdict.rules.find(rule => rule.rule === 'shadow')!.verdict).toBe('pass');
+  }, 120_000);
+});
