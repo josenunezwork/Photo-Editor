@@ -114,6 +114,20 @@ describe('full-frame delivery geometry and pixel proof', () => {
       expect(spy).not.toHaveBeenCalled();
     } finally { spy.mockRestore(); }
   });
+  it('refuses surplus scanlines, broken zlib checksums and compressed tails before pngjs', () => {
+    const raw = Buffer.from([0, 12, 34, 56, 255]);
+    const valid = deflateSync(raw), badChecksum = Buffer.from(valid);
+    badChecksum[badChecksum.length - 1] = badChecksum[badChecksum.length - 1]! ^ 1;
+    const payloads = [deflateSync(Buffer.concat([raw, Buffer.alloc(200)])), badChecksum, Buffer.concat([valid, Buffer.of(1, 2, 3)])];
+    const spy = vi.spyOn(PNG.sync, 'read');
+    try {
+      for (const payload of payloads) {
+        const malformed = Buffer.concat([png(raster(1, 1)).subarray(0, 33), chunk('IDAT', payload), chunk('IEND', Buffer.alloc(0))]);
+        expect(() => decodedOutput(malformed, target(1, 1))).toThrow();
+      }
+      expect(spy).not.toHaveBeenCalled();
+    } finally { spy.mockRestore(); }
+  });
 });
 
 describe('explicit bounded manifest', () => {
@@ -127,3 +141,4 @@ describe('explicit bounded manifest', () => {
     expect(() => parseManifest({ ...base(), targets: [target(12, 8), target(12, 8)] })).toThrow(/duplicate/u);
   });
 });
+import { deflateSync } from 'node:zlib';

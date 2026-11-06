@@ -2,7 +2,7 @@ import { readdir } from 'node:fs/promises';
 import { isRecord } from '@/lib/guards';
 import { caseName, exactKeys, LIMITS, parseManifest, sha256 } from './contract';
 import { checkedOutput, outputIdentity, readBounded, type OutputFolder } from './files';
-import { decodedOutput, planFit } from './render';
+import { checkDiskPixels, decodedOutput, planFit } from './render';
 import type { Report } from './report';
 
 export interface Digest { file: string; bytes: number; sha256: string }
@@ -44,6 +44,11 @@ export async function verifyRows(folder: OutputFolder): Promise<{ checkedOutputs
     if (bytes.length !== row.bytes || sha256(bytes) !== row.outputSha256) throw new Error('output-file-digest-mismatch');
     const pixels = decodedOutput(bytes, target);
     if (sha256(pixels) !== row.checks.pixelSha256) throw new Error('output-pixel-digest-mismatch');
+    const counts = checkDiskPixels(pixels, target, expectedPlan);
+    const checks = row.checks;
+    if (Object.entries(counts).some(([key, value]) => checks[key] !== value)
+      || checks.oracleSamples !== 9 || typeof checks.oracleMaxError !== 'number' || !Number.isInteger(checks.oracleMaxError)
+      || checks.oracleMaxError < 0 || checks.oracleMaxError > 1) throw new Error('output-check-evidence-mismatch');
     checkedOutputs++; outputBytes += bytes.length;
   }
   if (reportValue.planned !== reportValue.rows.length || reportValue.completed !== checkedOutputs

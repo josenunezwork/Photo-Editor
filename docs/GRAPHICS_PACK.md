@@ -116,7 +116,14 @@ The exact PNG writer bypasses canvas premultiplication and low-alpha rounding.
   require exactly one leading native JFIF declaration (optional for gray).
   EXIF/XMP/ICC/Adobe and unknown APP metadata, CMYK, progressive,
   multi-scan, unsupported markers, malformed frames/scans and trailing data are
-  refused. The decoder uses strict decoding and a memory cap. Orientation is
+  refused. Before decoding, every compound quantization/Huffman definition is
+  checked for exact length, baseline precision/class/identifier and value ranges;
+  quantization elements must be 1–255. Every frame/scan table reference must resolve
+  to an admitted definition before the scan. Valid combined multi-table segments
+  are supported; table definitions after the scan are refused. These constraints
+  follow [ITU T.81 Annex B, Tables B.4 and B.5](https://www.w3.org/Graphics/JPEG/itu-t81.pdf).
+  A successful permissive decode is insufficient for admission. The decoder
+  additionally uses strict decoding and a memory cap. Orientation is
   never silently ignored: files with EXIF are refused even when orientation is 1.
 - If a master is refused, use the approved editor workflow to create a reviewed
   native sRGB master, then update the manifest/hash. Such a normalization is a
@@ -124,7 +131,7 @@ The exact PNG writer bypasses canvas premultiplication and low-alpha rounding.
 
 | Bound | Limit |
 | --- | --- |
-| Manifest | 1 MiB; 200 assets; 32 targets; 1,000 planned rows |
+| Manifest | 1 MiB input and saved absolute-path form; 200 assets; 32 targets; 1,000 planned rows |
 | Source file | 32 MiB; side ≤ 8,192 px; ≤ 16 million pixels |
 | Target | side ≤ 4,096 px; ≤ 8 million pixels |
 | Estimated sampler weights / scratch | 96 MiB / 512 MiB per row |
@@ -148,7 +155,9 @@ into a **new** folder; there is deliberately no overwrite or resume option.
 
 `RUNNING.json` records the initial plan. It remains as provenance after success.
 The saved manifest resolves asset paths to absolute local paths, so it can also
-be used to retry into a new folder on the same machine.
+be used to retry into a new folder on the same machine. Its serialized byte count
+and schema are checked before source preflight or output creation, including the
+4,096-character path limit after resolution.
 Only a valid `COMPLETE.json` plus successful `--verify` establishes a finished
 pack. An interrupted run may contain `.pending` files or verified-looking PNGs;
 without completion evidence it is not a delivery pack. Setup/global bounds fail
@@ -161,15 +170,23 @@ output hash/bytes, decoded pixel hash, white-padding count, opaque/nonwhite pixe
 counts and independent pixel samples. Every delivered PNG is reopened from disk,
 decoded with pngjs, compared byte-for-byte with the intended pixels and checked
 against a separate two-dimensional linear-light oracle (nine samples, tolerance
-one code value). Blank/white artwork is valid; the report exposes content counts
+one code value). Before pngjs, bounded inflation checks the exact scanline length,
+zlib checksum and complete compressed-stream consumption; surplus decoded data,
+broken checksums and trailing compressed bytes are refused. Blank/white artwork is valid; the report exposes content counts
 without pretending that a technical check recognizes subjects or lettering.
 
 `verification.json` independently recomputes file digests and checks every output
 again from disk. `COMPLETE.json` binds that receipt; `SHA256SUMS` binds the primary
 files. `--verify` checks the exact file set, hashes, decoded pixels, dimensions,
-opaque alpha, row bindings, transforms and totals without opening the original
-masters. Retain the manifest and originals for future source audit. These hashes
-detect changes; they are not signed provenance or creative approval.
+opaque alpha, row bindings, transforms and totals. It recomputes white padding
+and opaque/nonwhite pixel counts from disk, and requires the recorded render-time
+oracle evidence to declare nine samples with maximum error zero or one. It does
+not reopen original masters or rerun source-dependent oracle samples; source
+changes after delivery require a separate source audit or a fresh pack run.
+Retain the manifest and originals for that audit. These hashes detect changes;
+they are not signed provenance or creative approval. A coordinated rewrite of
+content and its unsigned receipts cannot establish that content came from the
+approved source.
 
 CLI JSON reports total wall seconds including final verification. The row report
 records elapsed processing seconds through rendering and row checks, before final

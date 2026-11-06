@@ -49,11 +49,13 @@ export async function runPack(manifestPath: string, outputPath: string): Promise
   const input = await readBounded(manifestPath, LIMITS.manifestBytes);
   const parsed = parseManifest(JSON.parse(input.toString('utf8')) as unknown);
   const manifest: Manifest = { ...parsed, assets: parsed.assets.map(asset => ({ ...asset, path: sourcePath(manifestPath, asset.path) })) };
+  const manifestText = json(manifest), manifestSha256 = sha256(manifestText);
+  if (Buffer.byteLength(manifestText) > LIMITS.manifestBytes) throw new Error('saved-manifest-byte-limit');
+  parseManifest(manifest);
   const sources = await preflight(manifest, manifestPath, outputPath);
   const reserve = manifest.assets.length * manifest.targets.reduce((n, t) => n + 5 * t.width * t.height + 1_048_576, 0);
   const folder = await createOutput(outputPath, reserve);
   const files = ['RUNNING.json', 'manifest.json'];
-  const manifestText = json(manifest), manifestSha256 = sha256(manifestText);
   await writeExclusive(folder, 'RUNNING.json', json({ schemaVersion: 1, planned: manifest.assets.length * manifest.targets.length,
     manifestSha256, startedAt: new Date().toISOString(), note: 'Incomplete unless COMPLETE.json and verification validate. Never resume into this folder.' }));
   await writeExclusive(folder, 'manifest.json', manifestText);

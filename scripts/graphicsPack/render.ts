@@ -1,4 +1,6 @@
+import { inflateSync } from 'node:zlib';
 import { PNG } from 'pngjs';
+import { isRecord } from '@/lib/guards';
 import { resampleComposite } from '@/lib/marketplace/resample';
 import type { LayoutTransform } from '@/lib/marketplace/layout';
 import { dimensions, LIMITS, sha256, type Target } from './contract';
@@ -67,6 +69,22 @@ export function decodedOutput(bytes: Buffer, target: Target): Buffer {
   if (bytes.length < 33 || bytes[24] !== 8 || bytes[25] !== 6) throw new Error('output-format-mismatch');
   const header = inspectSource(bytes);
   if (header.format !== 'png' || header.width !== target.width || header.height !== target.height) throw new Error('output-dimension-mismatch');
+  // pngjs stops inflating at the expected size. Check the complete bounded
+  // stream first so surplus scanlines and unchecked zlib trailers cannot pass.
+  const payload = Buffer.allocUnsafe(bytes.length);
+  let compressedLength = 0;
+  for (let offset = 8; offset < bytes.length;) {
+    const length = bytes.readUInt32BE(offset);
+    if (bytes.toString('ascii', offset + 4, offset + 8) === 'IDAT') {
+      bytes.copy(payload, compressedLength, offset + 8, offset + 8 + length);
+      compressedLength += length;
+    }
+    offset += length + 12;
+  }
+  const compressed = payload.subarray(0, compressedLength), expected = target.height * (target.width * 4 + 1);
+  const inflated: unknown = inflateSync(compressed, { maxOutputLength: expected, info: true });
+  if (!isRecord(inflated) || !Buffer.isBuffer(inflated.buffer) || inflated.buffer.length !== expected
+    || !isRecord(inflated.engine) || inflated.engine.bytesWritten !== compressed.length) throw new Error('output-inflate-length-mismatch');
   const decoded = PNG.sync.read(bytes, { checkCRC: true });
   if (decoded.width !== target.width || decoded.height !== target.height) throw new Error('output-dimension-mismatch');
   for (let i = 3; i < decoded.data.length; i += 4) if (decoded.data[i] !== 255) throw new Error('output-alpha-mismatch');
@@ -76,7 +94,23 @@ export function decodedOutput(bytes: Buffer, target: Target): Buffer {
 export function checkPixels(bytes: Buffer, expected: Uint8Array, source: Raster, target: Target, plan: FitPlan): PixelCheck {
   const pixels = decodedOutput(bytes, target);
   if (!pixels.equals(Buffer.from(expected.buffer, expected.byteOffset, expected.byteLength))) throw new Error('encoded-pixel-mismatch');
-  let paddingPixels = 0, nonWhitePixels = 0, oracleMaxError = 0, oracleSamples = 0;
+  const counts = checkDiskPixels(pixels, target, plan);
+  let oracleMaxError = 0, oracleSamples = 0;
+  const { placedBox: box } = plan.transform;
+  const xs = [Math.ceil(box.left), Math.floor((box.left + box.right) / 2), Math.max(0, Math.ceil(box.right - 0.5) - 1)];
+  const ys = [Math.ceil(box.top), Math.floor((box.top + box.bottom) / 2), Math.max(0, Math.ceil(box.bottom - 0.5) - 1)];
+  for (const y of ys) for (const x of xs) {
+    const expectedPixel = oraclePixel(source, plan.transform, x, y), i = (y * target.width + x) * 4;
+    for (let c = 0; c < 3; c++) oracleMaxError = Math.max(oracleMaxError, Math.abs(pixels[i + c]! - expectedPixel[c]!));
+    oracleSamples++;
+  }
+  if (oracleMaxError > 1) throw new Error('independent-content-sample-mismatch');
+  return { ...counts, oracleSamples, oracleMaxError };
+}
+
+/** Recomputable disk evidence; source-dependent oracle samples remain render-time checks. */
+export function checkDiskPixels(pixels: Uint8Array, target: Target, plan: FitPlan): Omit<PixelCheck, 'oracleSamples' | 'oracleMaxError'> {
+  let paddingPixels = 0, nonWhitePixels = 0;
   const { placedBox: box } = plan.transform;
   for (let y = 0; y < target.height; y++) for (let x = 0; x < target.width; x++) {
     const i = (y * target.width + x) * 4;
@@ -87,13 +121,5 @@ export function checkPixels(bytes: Buffer, expected: Uint8Array, source: Raster,
       if (!white) throw new Error('padding-pixel-mismatch');
     }
   }
-  const xs = [Math.ceil(box.left), Math.floor((box.left + box.right) / 2), Math.max(0, Math.ceil(box.right - 0.5) - 1)];
-  const ys = [Math.ceil(box.top), Math.floor((box.top + box.bottom) / 2), Math.max(0, Math.ceil(box.bottom - 0.5) - 1)];
-  for (const y of ys) for (const x of xs) {
-    const expectedPixel = oraclePixel(source, plan.transform, x, y), i = (y * target.width + x) * 4;
-    for (let c = 0; c < 3; c++) oracleMaxError = Math.max(oracleMaxError, Math.abs(pixels[i + c]! - expectedPixel[c]!));
-    oracleSamples++;
-  }
-  if (oracleMaxError > 1) throw new Error('independent-content-sample-mismatch');
-  return { pixelSha256: sha256(pixels), opaquePixels: target.width * target.height, paddingPixels, nonWhitePixels, oracleSamples, oracleMaxError };
+  return { pixelSha256: sha256(pixels), opaquePixels: target.width * target.height, paddingPixels, nonWhitePixels };
 }

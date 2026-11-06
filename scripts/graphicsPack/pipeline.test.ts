@@ -4,9 +4,11 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { main } from './cli';
-import { sha256, type Asset, type Manifest } from './contract';
+import { LIMITS, sha256, type Asset, type Manifest } from './contract';
 import { runPack } from './pipeline';
-import { verifyPack } from './verify';
+import { outputIdentity } from './files';
+import { verifyPack, verifyRows } from './verify';
+import type { Report } from './report';
 
 let root: string;
 beforeEach(async () => { root = await realpath(await mkdtemp(join(tmpdir(), 'graphics-pack-'))); });
@@ -32,6 +34,25 @@ async function setup(): Promise<{ manifest: Manifest; path: string; sources: Buf
 }
 
 describe('disk publication and independent receipts', () => {
+  it('refuses saved manifest expansion before creating output or reading sources', async () => {
+    const { path, manifest } = await setup();
+    manifest.assets = Array.from({ length: 200 }, (_, i) => ({
+      ...manifest.assets[0]!, id: String(i), path: 'x'.repeat(3000), attribution: 'a'.repeat(2000),
+    }));
+    manifest.targets = [manifest.targets[0]!];
+    const input = JSON.stringify(manifest);
+    expect(Buffer.byteLength(input)).toBeLessThanOrEqual(LIMITS.manifestBytes);
+    await writeFile(path, input);
+    await expect(runPack(path, join(root, 'oversize-manifest'))).rejects.toThrow('saved-manifest-byte-limit');
+    expect(await readdir(root)).not.toContain('oversize-manifest');
+  });
+  it('refuses absolute source paths that cannot be replayed within the manifest schema', async () => {
+    const { path, manifest } = await setup();
+    manifest.assets = [{ ...manifest.assets[0]!, path: 'x'.repeat(4096) }];
+    await writeFile(path, JSON.stringify(manifest));
+    await expect(runPack(path, join(root, 'oversize-path'))).rejects.toThrow('schema: invalid text');
+    expect(await readdir(root)).not.toContain('oversize-path');
+  });
   it('produces a truthful partial pack, safe colliding names and navigable proof', async () => {
     const { path, manifest, sources } = await setup();
     const output = join(root, 'delivery'); const report = await runPack(path, output);
@@ -86,5 +107,37 @@ describe('disk publication and independent receipts', () => {
     await rm(join(output, name)); await writeFile(join(output, name), saved);
     await rm(join(output, 'COMPLETE.json'));
     expect(await main(['--verify', output], () => undefined)).toBe(1);
+  });
+  it('consumes recomputable disk checks and bounded historical oracle evidence', async () => {
+    const { path } = await setup(), output = join(root, 'evidence');
+    const original = await runPack(path, output), folder = await outputIdentity(output);
+    for (const [key, value] of [['paddingPixels', -1], ['nonWhitePixels', -1], ['opaquePixels', 0], ['oracleSamples', 0], ['oracleMaxError', 2]] as const) {
+      const report: Report = structuredClone(original);
+      report.rows[0]!.checks![key] = value;
+      await writeFile(join(output, 'report.json'), JSON.stringify(report));
+      await expect(verifyRows(folder)).rejects.toThrow('output-check-evidence-mismatch');
+    }
+    await writeFile(join(output, 'report.json'), JSON.stringify(original));
+    await expect(verifyRows(folder)).resolves.toMatchObject({ checkedOutputs: 4 });
+  });
+  it('rechecks white padding even when encoded and pixel hashes are recomputed', async () => {
+    const { path } = await setup(), output = join(root, 'padding-tamper');
+    const report = await runPack(path, output), row = report.rows[0]!, target = { width: 6, height: 6 };
+    const pixels = new Uint8Array(6 * 6 * 4).fill(255);
+    pixels.set([12, 34, 56, 255], 0);
+    const encoded = encodeRgba8Png({ ...target, data: pixels });
+    await writeFile(join(output, row.output!), encoded);
+    row.outputSha256 = sha256(encoded); row.bytes = encoded.length; row.checks!.pixelSha256 = sha256(pixels);
+    await writeFile(join(output, 'report.json'), JSON.stringify(report));
+    await expect(verifyRows(await outputIdentity(output))).rejects.toThrow('padding-pixel-mismatch');
+  });
+  it('detects saved manifest tamper and documents source-independent disk verification', async () => {
+    const { path, manifest } = await setup(), output = join(root, 'manifest-tamper');
+    await runPack(path, output);
+    await writeFile(join(root, manifest.assets[0]!.path), 'source changed after delivery');
+    await expect(verifyPack(output)).resolves.toMatchObject({ checkedOutputs: 4 });
+    const saved = await readFile(join(output, 'manifest.json'));
+    await writeFile(join(output, 'manifest.json'), Buffer.concat([saved, Buffer.from(' ')]));
+    await expect(verifyPack(output)).rejects.toThrow('file-digest-mismatch: manifest.json');
   });
 });

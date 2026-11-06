@@ -217,3 +217,181 @@ landing gate, browser editor or any hosted/provider behavior. Full integration
 gate and central documentation indexing remain with the integrator. Transparent
 delivery, progressive/metadata-rich inputs, cropping and archives remain explicit
 feature gaps. No designer time-saving estimate or ad-policy certification is made.
+
+
+## Qualification hold and repair — 2026-11-06
+
+The first receipt above is historical. Integration held qualification after a
+zero DQT element in the exact adversarial JPEG passed the full CLI and received
+a verified PNG. The unmodified image decoded at pixel (0, 0) as [0, 39, 118];
+changing that quantization element to zero changed it to [87, 126, 205]. A
+successful decoder return did not establish valid ingress.
+
+This continuation starts from clean `codex/bulk-delivery-pack-20261106` at
+`1a3bbf36d41d20b37465cd81fc17d6de30d5e238`. Root remains this lane's owner;
+Terra implemented only the bounded JPEG parser/tests, Sol reviewed read-only,
+and Luna independently qualified external artifacts. Current exposed/catalog
+routes are Terra `gpt-6.1-terra`, Sol `gpt-6.1-sol`, Luna `gpt-6-luna`.
+All changes stay in `scripts/graphicsPack/**`, this spec and the guide. No
+merge/rebase/push, data-merge/intake or central-file edit, dependency change,
+paid call or source download occurred.
+
+### Material findings and repairs
+
+The complete frozen review was read:
+`Photo Editor Research/astra-lanes/integration-20261106/bulk-delivery-pack-1a3bbf36d-claude.txt`.
+Its source-only “mergeable” verdict did not qualify decoder behavior. The new
+review and executable controls establish these changes:
+
+1. `jpegAdmission.ts` validates every complete compound DQT definition against
+   ITU T.81 Annex B Table B.4: baseline precision zero, destinations 0–3 and
+   all 64 elements 1–255. Invalid precision, zero values anywhere, missing or
+   extra elements and invalid/unresolved frame references fail before decode.
+2. Compound DHT definitions now check baseline class/destination, lengths,
+   code counts, valid DC/AC symbols and required scan references. Strict
+   jpeg-js otherwise silently interprets class 2 as AC. Post-scan definitions
+   are refused. Marker/scan walks remain bounded by the admitted 32 MiB input
+   and 4,096 marker segments; compound loops consume bounded segment lengths.
+   Valid multi-table definitions, JFIF/COM and existing supported metadata remain.
+3. The absolute-path, pretty-printed saved manifest is schema/byte checked
+   before source work or output creation. Expansion past 1 MiB or a resolved
+   path beyond 4,096 characters fails early, fixing the frozen review's
+   concrete late-failure finding without raising the cap.
+4. pngjs alone accepts excess scanline data, broken Adler checksums and
+   trailing compressed bytes. `decodedOutput` now validates a strict bounded
+   zlib stream before pngjs: exact decoded length, checksum and complete
+   compressed-byte consumption. IDAT collection uses a single input-sized
+   buffer, without retaining one object per chunk.
+5. `verifyRows` consumes recomputable pixel evidence: actual white padding,
+   nonwhite/opaque counts and digest. Recorded oracle evidence must contain
+   nine samples and integer maximum error 0–1. Rewriting output/pixel hashes
+   alone cannot bypass the padding check. Full-frame geometry, linear-light
+   compositing, no-upscale and native-color checks are unchanged.
+
+The other frozen-review item is an explicit scope limit: `--verify` does not
+reopen masters, and unsigned hashes cannot authenticate a coordinated rewrite.
+Tests now prove both simple saved-manifest tamper rejection and the intentional
+source-independent behavior after original bytes change. Original-dependent
+oracle samples remain render-time evidence, not independently rerun proof.
+
+### New evidence only
+
+Let `R` denote:
+`/Users/josenunez/Projects/Photo Editor Research/bulk-production-20261106/delivery-pack/repair-20261106T173639Z`.
+All new images, manifests, scripts, logs and receipts are under `R`. Original
+prior-run evidence is untouched, and negative attempts are retained separately.
+
+### Final CLI and independent image evidence
+
+Final source snapshots are the `before`/`after` maps in each `R/*-002-receipt.json`;
+all are stable. The commands recorded there use the actual npm entry, not an
+alternate renderer. The evidence wrapper's own exit is separate from the npm
+subprocess `exitCode`.
+
+| Normal CLI pack | Planned / delivered / withheld | npm exit | Independent result |
+| --- | --- | --- | --- |
+| `frozen-dqt-002` | 2 / 1 / 1 | 2 | Exact original delivered; exact zero-DQT asset withheld, no corresponding file |
+| `frozen-geometry-002` | 6 / 6 / 0 | 0 | Same-basename red/blue native, half-size and wrong-aspect: every pixel delta 0; native exact |
+| `frozen-controls-002` | 4 / 4 / 0 | 0 | Native libjpeg RGB, gray, valid combined two-table DQT, native quality-1 Q=255 all pass |
+| `frozen-real-002` | 72 / 70 / 2 | 2 | All 70 outputs and 24 source previews decode; 2 original upscale refusals retained |
+| `frozen-probes-002` | 15 / 9 / 6 | 2 | All 9 outputs pass; too-small and subpixel panorama refusals retained |
+
+The exact mixed command uses the original
+`review/adversarial-pack/fixtures/manifest-dqt.json` and writes only to the new
+`R/frozen-dqt-002`. `permissive-native-decoder-001.json` reproduces [0,39,118]
+versus [87,126,205] with strict jpeg-js alone. Production ingress withholds the
+mutant as `jpeg-invalid-quantization-table`; `output`, `outputSha256`, `checks`
+and `source` are null and bytes zero. `frozen002-independent-check.json` checks
+both this refusal and all six collision/geometry deliveries. The original's
+native PNG differs from Pillow by max 2 / mean 0.541667, within the unchanged
+JPEG max 12 / mean 4 contract.
+
+`jpeg-admission-independent-001.json` records the independent positive controls:
+RGB and compound max 3 / mean 0.541504; grayscale max 1 / mean 0.065430; native
+Q=255 max 2 / mean 0.465902. Compound and separate tables produce identical PNG
+pixels and output SHA-256. Legal table ranges were not narrowed.
+
+`frozen-real-independent-002.json`: 24 distinct licensed originals and 72 planned
+rows, 70 delivered, 19,585,668 delivery bytes, 55,609,344 opaque pixels and
+19,066,432 verified white-padding pixels. Across 1,890 sampled channels, max
+error 1 / mean 0.055 / p95 1. Full npm process wall is 25.1819 s; CLI wall
+24.703 s. `native-full-pixel-002.json` rechecks every RGB value of the real
+1600 × 1200 native table: 5,760,000 comparisons, max 3 / mean 0.106388.
+No threshold changes. Source licenses and content match the original corpus.
+`normal-verify-002.json` records separate final `npm run graphics:pack -- --verify`
+runs: mixed JPEG 2, geometry 0, real 2, constructed probes 2 and positive controls
+0. Source hashes stay stable through each run; partial status never becomes complete.
+
+`frozen-probes-independent-002.json`: 243 sampled channels, all delta 0;
+36,556 delivery bytes. Full-pixel native lettering, low-alpha white compositing
+and checker each compare 589,824 RGB values, all exactly equal. The unchanged
+source/target/color binding and geometry checks run independently through
+Pillow/NumPy; none imports the production TypeScript. `frozen-output-parity-002.json`
+also shows all 94 real PNGs, 12 constructed-probe PNGs and 8 geometry PNGs byte-identical
+to earlier outputs. That is parity evidence, not a substitute for quality checks.
+
+Root viewed the final real contact sheet, actual native table, actual worst-aspect
+cup and constructed lettering contact sheet. The complete product silhouettes,
+straight edges, neutral/color separation and intended padding are preserved.
+The reduced cup's main label is readable; fine print is not universally legible.
+`root-visual-001.json` and `root-visual-probes-002.json` separate these sampled
+quality observations from technical validation and make no creative/channel
+approval claim.
+
+### Extra stress control retained as a diagnostic
+
+A table-only rewrite setting every Q to 255 while retaining quality-89 entropy
+produced a large Pillow disagreement (max 255 / mean 112.786), despite valid
+table syntax. The failed comparison remains in
+`q255-synthetic-stress-negative-002.json`; it is not relabeled a positive
+Pillow quality pass. An independent direct floating cosine IDCT, rounding and
+clamping agrees with the product's RGB at max 2 / mean 0.003499. Mathematical
+preclamp samples span roughly -9,004 to 9,654. Official libjpeg range-limit code
+documents masked wraparound for such extreme inputs:
+https://raw.githubusercontent.com/libjpeg-turbo/libjpeg-turbo/main/src/jdmaster.c.
+
+`jpeg-q255-idct-diagnostic-001.cjs/.json` and `final-review-addendum-002.txt`
+retain the diagnostic and source references. The experiment reuses jpeg-js's
+coefficient parsing, so it isolates IDCT behavior rather than independently
+validating all entropy semantics. No product color defect was established by
+this stress result. The normally encoded Q=255 control passes Pillow; no range
+restriction or pass-threshold relaxation was added.
+
+### Checks, mutations and remaining gaps
+
+- 110 focused/reused tests passed in eight files (47 owned plus 63 PNG writer,
+  decoder, marketplace layout/render checks), `focused-restored-003.log`.
+  After the IDAT memory change, all 47 owned tests pass again in
+  `focused-final-004.log`; independent Sol review also reran all 47.
+- Four source mutations fail targeted tests: zero-DQT guard, invalid unused DHT
+  class, strict output inflation and consumption of disk evidence. Every file
+  was restored byte-identically, with before/restored SHA-256 in
+  `mutations-002.json`. JPEG guard mutations match the final source. The inflate
+  mutation predates only the buffer-memory optimization; final tests exercise
+  the retained guard. The first DHT mutation survived because the fixture also
+  failed missing-reference checks; a valid referenced set plus malformed unused
+  definition now isolates and kills the class mutation. Both attempts are kept.
+- Owned TypeScript and ESLint and repository import checks pass. Final Sol
+  review has no material finding; the first source-review receipt and the
+  revision-2 addendum are separate and source-hashed.
+- `verify:quick` is still not green: 37 app TypeScript errors; standard script
+  typecheck has 43 errors. Both exact commands were rerun at detached baseline
+  `1a3bbf36d`; every diagnostic is identical. Baseline checkout was removed.
+  `exact-baseline-reproduction.json` and `guard-baseline-attribution.json`
+  contain counts, commands, timing and unchanged-file hashes. No lane diagnostic
+  or unrelated repair is hidden.
+- Docs check stops at the unchanged missing SECTION MAP in
+  `scripts/generalImageWorker/service.ts`; comments check retains the same four
+  violations in unrelated files. Central indexes/changelog/PLAN remain reserved
+  for integration. No combined landing gate, browser editor, hosted or provider
+  qualification is claimed.
+- Admission remains bounded structural/table validation plus the strict capped
+  decoder, not a full JPEG entropy-semantic conformance validator. Unsigned
+  coordinated receipt rewrites, source-dependent re-audit and active same-user
+  directory races retain the documented limits. Unsupported metadata-rich or
+  progressive inputs, transparent delivery, cropping and archives remain gaps.
+
+The original zero-DQT qualification hold is repaired and reproduced through the
+normal mixed entry. Integration still owns the combined repository gate and
+release decision. The positive controls and real-image quality evidence above
+do not widen that claim.

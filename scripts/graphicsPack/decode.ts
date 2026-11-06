@@ -1,6 +1,7 @@
 import jpeg from 'jpeg-js';
 import { decodePngPixels } from '@/lib/image/pngDecoder';
 import { dimensions, LIMITS } from './contract';
+import { JpegTables } from './jpegAdmission';
 
 export interface SourceInfo { format: 'png' | 'jpeg'; width: number; height: number }
 export interface Raster extends SourceInfo { data: Uint8Array }
@@ -74,10 +75,10 @@ function pngInfo(bytes: Buffer): SourceInfo {
 function jpegInfo(bytes: Buffer): SourceInfo {
   let offset = 2, width = 0, height = 0, components = 0, scans = 0, segments = 0, ended = false;
   let jfif = false;
-  const ids = new Set<number>();
+  const ids = new Set<number>(), quantization = new Set<number>(), tables = new JpegTables();
   while (offset < bytes.length) {
     if (++segments > 4096 || bytes[offset++] !== 255) throw new Error('jpeg-invalid-marker');
-    while (bytes[offset] === 255) offset++;
+    while (offset < bytes.length && bytes[offset] === 255) offset++;
     const marker = bytes[offset++];
     if (marker === 0xd9) {
       if (offset !== bytes.length || !scans) throw new Error('jpeg-trailing-or-empty');
@@ -104,7 +105,7 @@ function jpegInfo(bytes: Buffer): SourceInfo {
         if (ids.has(id) || (sampling >> 4) < 1 || (sampling >> 4) > 4 || (sampling & 15) < 1 || (sampling & 15) > 4 || table > 3) {
           throw new Error('jpeg-invalid-components');
         }
-        ids.add(id);
+        ids.add(id); quantization.add(table);
       }
       if (components === 3 && [...ids].join(',') !== '1,2,3') throw new Error('jpeg-colour-model-ambiguous');
       if (components === 3 && !jfif) throw new Error('jpeg-jfif-required-for-colour');
@@ -113,11 +114,13 @@ function jpegInfo(bytes: Buffer): SourceInfo {
         || chunk[chunk.length - 3] !== 0 || chunk[chunk.length - 2] !== 63 || chunk[chunk.length - 1] !== 0) {
         throw new Error('jpeg-invalid-scan');
       }
+      for (const table of quantization) tables.requireQuantization(table);
       const scanIds = new Set<number>();
       for (let i = 0; i < chunk[0]!; i++) {
         const id = chunk[1 + i * 2]!;
         const table = chunk[2 + i * 2]!;
-        if (!ids.has(id) || scanIds.has(id) || (table >> 4) > 3 || (table & 15) > 3) throw new Error('jpeg-invalid-scan-component');
+        if (!ids.has(id) || scanIds.has(id)) throw new Error('jpeg-invalid-scan-component');
+        tables.requireHuffman(table);
         scanIds.add(id);
       }
       scans++; offset = next;
@@ -128,7 +131,11 @@ function jpegInfo(bytes: Buffer): SourceInfo {
         break;
       }
       continue;
-    } else if (![0xdb, 0xc4, 0xdd, 0xfe].includes(marker)) {
+    } else if (marker === 0xdb || marker === 0xc4) {
+      if (scans) throw new Error('jpeg-table-after-scan');
+      if (marker === 0xdb) tables.defineQuantization(chunk);
+      else tables.defineHuffman(chunk);
+    } else if (![0xdd, 0xfe].includes(marker)) {
       throw new Error('jpeg-unsupported-marker');
     } else if (marker === 0xdd && length !== 4) throw new Error('jpeg-invalid-restart-interval');
     offset = next;
