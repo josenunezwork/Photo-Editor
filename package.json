@@ -7,6 +7,8 @@
     "node": ">=20"
   },
   "scripts": {
+    "studio:assets": "vite-node scripts/studioAssets/cli.ts",
+    "studio:proof": "vite-node scripts/studioProof/cli.ts",
     "graphics:prepare": "vite-node scripts/graphicsIntake/cli.ts",
     "catalog:cards": "vite-node scripts/catalogCards/cli.ts",
     "campaign:editions": "vite-node scripts/campaignEditions/cli.ts",

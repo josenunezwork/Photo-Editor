@@ -1,0 +1,163 @@
+import { mkdtemp, mkdir, readFile, writeFile, rm, readdir, link, symlink, rename, realpath } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import jpeg from 'jpeg-js';
+import { afterEach, describe, expect, it } from 'vitest';
+import { encodeRgba8Png } from '@/lib/export/pngWriter';
+import { decodeRgba8Png } from '@/lib/image/pngDecoder';
+import { sha256 } from '../graphicsPack/contract';
+import { crc32 } from '../graphicsPack/decode';
+import { args } from './args';
+import { json, type Options } from './contract';
+import { runAssets, verifyAssets } from './main';
+import { buildPlan, boundSource, sourceFence } from './plan';
+
+const roots: string[] = [];
+afterEach(async () => { for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true }); });
+async function fixture(): Promise<Options> {
+  const root = await mkdtemp(join(await realpath(tmpdir()), 'studio-assets-')); roots.push(root);
+  const input = join(root, 'approved'); await mkdir(input);
+  const data = new Uint8Array(7 * 6 * 4);
+  data.set([193, 72, 21, 1], (1 * 7 + 2) * 4);
+  data.set([11, 22, 33, 0], (2 * 7 + 3) * 4);
+  data.set([41, 81, 151, 255], (3 * 7 + 4) * 4);
+  await writeFile(join(input, 'art.png'), encodeRgba8Png({ width: 7, height: 6, data }));
+  return { input, out: join(root, 'delivery'), assumeSrgb: true, allowHeld: false, job: { mode: 'trim', padding: 2 } };
+}
+async function markerExists(out: string): Promise<boolean> { return (await readdir(out).catch((): string[] => [])).includes('COMPLETE.json'); }
+
+describe('studio assets', () => {
+  it('delivers exact alpha-1 extent and retained hidden RGB, with private files only accounted for', async () => {
+    const options = await fixture();
+    await writeFile(join(options.input, 'private.txt'), 'DO NOT COPY THIS PRIVATE CONTENT');
+    await mkdir(join(options.input, 'private-subfolder'));
+    const report = await runAssets(options);
+    expect(report).toMatchObject({ status: 'complete', delivered: 1, skipped: 2 });
+    expect(report.rows[0]).toMatchObject({ sourceBox: { x: 2, y: 1, width: 3, height: 3 }, outputSize: { width: 7, height: 7 } });
+    const image = await decodeRgba8Png(await readFile(join(options.out, report.rows[0]!.output!)));
+    expect(Array.from(image.data.slice((3 * 7 + 3) * 4, (3 * 7 + 3) * 4 + 4))).toEqual([11, 22, 33, 0]);
+    expect(await verifyAssets(options.out)).toEqual(report);
+    expect(await readdir(join(options.out, 'deliverables'))).toEqual(['001-trim.png']);
+    expect(await readFile(join(options.out, 'proof.html'), 'utf8')).not.toContain('DO NOT COPY');
+  });
+
+  it('uses a real JPEG and supplied transparent logo at native scale and records placement', async () => {
+    const options = await fixture(); await rm(join(options.input, 'art.png'));
+    const photo = new Uint8Array(20 * 16 * 4); photo.fill(255);
+    await writeFile(join(options.input, 'photo.jpg'), jpeg.encode({ width: 20, height: 16, data: photo }, 90).data);
+    const logo = join(roots.at(-1)!, 'logo.png');
+    await writeFile(logo, encodeRgba8Png({ width: 2, height: 2, data: new Uint8Array([255, 0, 0, 255, 0, 255, 0, 128, 9, 8, 7, 0, 0, 0, 255, 255]) }));
+    options.job = { mode: 'mark', logo, anchor: 'bottom-right', inset: 1, opacity: 75 };
+    const report = await runAssets(options);
+    expect(report.rows[0]).toMatchObject({ placement: { x: 17, y: 13, width: 2, height: 2 }, outputSize: { width: 20, height: 16 }, visibleChangedPixels: 3 });
+    expect(await verifyAssets(options.out)).toEqual(report);
+    await writeFile(logo, encodeRgba8Png({ width: 2, height: 2, data: new Uint8Array(16) }));
+    await expect(verifyAssets(options.out)).rejects.toThrow();
+  });
+
+  it('strict holds have no completion; explicit partial lists held and skipped entries', async () => {
+    const options = await fixture();
+    await writeFile(join(options.input, 'empty.png'), encodeRgba8Png({ width: 2, height: 2, data: new Uint8Array(16) }));
+    await expect(runAssets(options)).rejects.toThrow('delivery-refused');
+    expect(await markerExists(options.out)).toBe(false);
+    options.out += '-partial'; options.allowHeld = true;
+    const report = await runAssets(options);
+    expect(report).toMatchObject({ status: 'partial', delivered: 1, held: 1 });
+    expect(report.rows[1]).toMatchObject({ status: 'held', reason: 'empty-asset', output: null });
+    expect(await verifyAssets(options.out)).toEqual(report);
+  });
+
+  it('requires an explicit assumption for untagged colour and never completes an empty subset', async () => {
+    const options = await fixture(); options.assumeSrgb = false; options.allowHeld = true;
+    await expect(runAssets(options)).rejects.toThrow('delivery-refused');
+    expect(await markerExists(options.out)).toBe(false);
+    expect(await readFile(join(options.out, 'receipt.json'), 'utf8')).toContain('srgb-assumption-required');
+  });
+
+  it('keeps decoder corruption and source resource limits fatal even with partial opt-in', async () => {
+    const options = await fixture(); options.allowHeld = true;
+    const valid = await readFile(join(options.input, 'art.png'));
+    const corrupt = Buffer.from(valid);
+    for (let offset = 8; offset < corrupt.length; offset += corrupt.readUInt32BE(offset) + 12) {
+      const length = corrupt.readUInt32BE(offset);
+      if (corrupt.toString('ascii', offset + 4, offset + 8) === 'IDAT') {
+        corrupt[offset + 8] = 0;
+        corrupt.writeUInt32BE(crc32(corrupt.subarray(offset + 4, offset + length + 8)), offset + length + 8);
+      }
+    }
+    await writeFile(join(options.input, 'broken.png'), corrupt);
+    await expect(runAssets(options)).rejects.toThrow();
+    expect(await markerExists(options.out)).toBe(false);
+    const huge = Buffer.from(valid); huge.writeUInt32BE(8193, 16);
+    huge.writeUInt32BE(crc32(huge.subarray(12, 29)), 29);
+    await writeFile(join(options.input, 'broken.png'), huge); options.out += '-size';
+    await expect(runAssets(options)).rejects.toThrow('source-dimensions-limit');
+    expect(await markerExists(options.out)).toBe(false);
+  });
+
+  it('skips an in-folder supplied logo by file identity, including filesystem case aliases', async () => {
+    const options = await fixture();
+    const alias = join(options.input, 'ART.PNG');
+    const logo = await readFile(alias).then(() => alias).catch(() => join(options.input, 'art.png'));
+    await writeFile(join(options.input, 'photo.png'), encodeRgba8Png({ width: 1, height: 1, data: new Uint8Array([255, 255, 255, 255]) }));
+    options.job = { mode: 'mark', logo, anchor: 'top-left', inset: 0, opacity: 75 };
+    const plan = await buildPlan(options, performance.now());
+    expect(plan.sources[0]).toMatchObject({ status: 'skipped', reason: 'supplied-logo-not-a-photo' });
+  });
+
+  it('bounds the entire flat directory, including skipped entries', async () => {
+    const options = await fixture();
+    for (let i = 0; i < 256; i++) await writeFile(join(options.input, `private-${i}.txt`), 'x');
+    await expect(runAssets(options)).rejects.toThrow('entry-count-limit');
+    expect(await markerExists(options.out)).toBe(false);
+  });
+
+  it.each(['output', 'receipt', 'proof', 'extra', 'missing', 'source', 'extra-source', 'wrong-pixels-rehashed'])('rejects %s tampering', async kind => {
+    const options = await fixture(), report = await runAssets(options);
+    const output = join(options.out, report.rows[0]!.output!);
+    if (kind === 'output') await writeFile(output, Buffer.from('wrong'));
+    if (kind === 'receipt') await writeFile(join(options.out, 'receipt.json'), '{}');
+    if (kind === 'proof') await writeFile(join(options.out, 'proof.html'), '<p>forged</p>');
+    if (kind === 'extra') await writeFile(join(options.out, 'deliverables', 'private.txt'), 'extra');
+    if (kind === 'missing') await rm(output);
+    if (kind === 'source') await writeFile(join(options.input, 'art.png'), encodeRgba8Png({ width: 2, height: 2, data: new Uint8Array(16) }));
+    if (kind === 'extra-source') await writeFile(join(options.input, 'extra.txt'), 'changed set');
+    if (kind === 'wrong-pixels-rehashed') {
+      const image = await decodeRgba8Png(await readFile(output)); image.data[0] = 200;
+      const bytes = encodeRgba8Png(image); await writeFile(output, bytes);
+      const receipt = JSON.parse(await readFile(join(options.out, 'receipt.json'), 'utf8')) as { files: { file: string; bytes: number; sha256: string }[] };
+      const file = receipt.files.find(item => item.file === report.rows[0]!.output)!;
+      file.bytes = bytes.length; file.sha256 = sha256(bytes);
+      const receiptText = json(receipt); await writeFile(join(options.out, 'receipt.json'), receiptText);
+      await writeFile(join(options.out, 'COMPLETE.json'), json({ schemaVersion: 1, status: 'complete', receiptSha256: sha256(receiptText) }));
+    }
+    await expect(verifyAssets(options.out)).rejects.toThrow();
+  });
+
+  it.each(['basename', 'symlink', 'hardlink', 'dirty', 'nested-out'])('refuses %s before publishing', async kind => {
+    const options = await fixture(), art = join(options.input, 'art.png');
+    if (kind === 'basename') await writeFile(join(options.input, 'art.jpg'), await readFile(art));
+    if (kind === 'symlink') await symlink(art, join(options.input, 'linked.png'));
+    if (kind === 'hardlink') await link(art, join(options.input, 'linked.png'));
+    if (kind === 'dirty') await mkdir(options.out);
+    if (kind === 'nested-out') options.out = join(options.input, 'out');
+    await expect(runAssets(options)).rejects.toThrow(); expect(await markerExists(options.out)).toBe(false);
+  });
+
+  it('refuses a source changed after planning even when replacement has the same bytes', async () => {
+    const options = await fixture(), plan = await buildPlan(options, performance.now()), path = join(options.input, 'art.png');
+    await rename(path, join(roots.at(-1)!, 'retained.png'));
+    await writeFile(path, await readFile(join(roots.at(-1)!, 'retained.png')));
+    await expect(boundSource(plan, plan.sources[0]!)).rejects.toThrow('identity');
+    await expect(sourceFence(plan)).rejects.toThrow();
+  });
+
+  it('parses both verify spellings and rejects duplicate, unknown and nonfinite inputs', () => {
+    expect(args(['verify', '--out', 'delivery'])).toEqual({ verify: 'delivery' });
+    expect(args(['--verify', '--out', 'delivery'])).toEqual({ verify: 'delivery' });
+    for (const argv of [['verify', '--out', 'a', '--out', 'b'], ['verify', '--input', 'x'],
+      ['trim', '--input', 'a', '--out', 'b', '--padding', 'Infinity'], ['trim', '--input', 'a', '--out', 'b', '--padding', '1', '--canvas', '0x0']]) {
+      expect(() => args(argv)).toThrow();
+    }
+  });
+});
