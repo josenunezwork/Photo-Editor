@@ -8,6 +8,7 @@ export const CAPS = {
   fontBytes: 8 * 1024 ** 2, photoBytes: 32 * 1024 ** 2,
   attempts: 600, work: 12_000_000_000, outputBytes: 512 * 1024 ** 2,
   textCalls: 240, cacheEntries: 96, cacheBytes: 16 * 1024 ** 2,
+  photoCacheEntries: 96, photoCacheBytes: 32 * 1024 ** 2,
   textLength: { brand: 80, product: 256, price: 64, priceLabel: 48, sku: 48 },
 } as const;
 

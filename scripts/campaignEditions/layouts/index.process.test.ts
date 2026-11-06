@@ -10,6 +10,7 @@ import { openLayouts, LayoutHold } from './index';
 import { designFor } from './design';
 import { encode, planPhoto } from './photo';
 import { openText } from './text';
+import { CAPS } from './policy';
 
 const catalogRoot = process.env.CAMPAIGN_LAYOUT_CATALOG;
 const fontPath = process.env.CAMPAIGN_LAYOUT_FONT;
@@ -87,6 +88,58 @@ describe.skipIf(!catalogRoot || !fontPath)('campaign layouts with local Chromium
     const bytes = await readFile(join(catalogRoot!, 'evidence/photos', row.photos[0]!.name));
     for (const channel of channels) await expect(engine.render(channel, { ...promotion, photoSha256: row.photos[0]!.sha256 }, bytes)).resolves.toHaveProperty('bytes');
   });
+
+  it('matches cold native PNG bytes for adjacent and reordered repeated offers in every channel, including alpha', async () => {
+    const cold = await openLayouts({ brand, font }, { photoCache: { entries: 0 } });
+    const warm = await openLayouts({ brand, font });
+    const alphaPixels = Buffer.alloc(1200 * 900 * 4, 255);
+    for (let i = 0; i < alphaPixels.length; i += 4) {
+      alphaPixels[i] = 35; alphaPixels[i + 1] = 110; alphaPixels[i + 3] = (i / 4) % 256;
+    }
+    const alpha = encode(1200, 900, alphaPixels);
+    try {
+      const sequence = [
+        { bytes: photo, price: '$12.30', sku: 'sku-001', product: promotion.product },
+        { bytes: photo, price: '$99.00', sku: 'offer-002', product: 'Second promotion' },
+        { bytes: alpha, price: '001,230.00', sku: 'alpha-gyp', product: 'Translucent product' },
+        { bytes: photo, price: '$12.30', sku: 'sku-001', product: promotion.product },
+        { bytes: alpha, price: '$19.00', sku: 'alpha-gyp', product: 'Translucent product' },
+      ];
+      for (const [i, item] of sequence.entries()) for (const channel of [...channels].reverse()) {
+        const row = { ...promotion, id: `repeat-${i}`, price: item.price, sku: item.sku,
+          product: item.product, photoSha256: sha256(item.bytes) };
+        const cached = await warm.render(channel, row, item.bytes), expected = await cold.render(channel, row, item.bytes);
+        expect(cached.bytes.equals(expected.bytes)).toBe(true);
+        expect(cached.photoBox).toEqual(expected.photoBox); expect(cached.textBoxes).toEqual(expected.textBoxes);
+        cached.bytes.fill(0); cached.photoBox.x = 12345;
+      }
+      expect(warm.photoCacheStats()).toMatchObject({ hits: 9, misses: 6, entries: 6 });
+      expect(cold.photoCacheStats()).toMatchObject({ hits: 0, misses: 15, entries: 0 });
+      const poisoned = Buffer.from(photo); poisoned[100] ^= 1;
+      await expect(warm.render('square', promotion, poisoned)).rejects.toThrow('SHA-256 mismatch');
+      await expect(warm.render('square', { ...promotion, product: 'W'.repeat(256) }, photo)).rejects.toBeInstanceOf(LayoutHold);
+    } finally { await warm.close(); await cold.close(); }
+    expect(warm.photoCacheStats()).toMatchObject({ entries: 0, bytes: 0 });
+    const reopened = await openLayouts({ brand, font });
+    try { await reopened.render('banner', promotion, photo); expect(reopened.photoCacheStats().hits).toBe(0); }
+    finally { await reopened.close(); }
+  }, 60_000);
+
+  it('charges attempt, logical photo work and returned byte limits on cache hits', async () => {
+    const caps = CAPS as { attempts: number; work: number; outputBytes: number };
+    const original = { attempts: caps.attempts, work: caps.work, outputBytes: caps.outputBytes };
+    const plan = planPhoto(photo, promotion.photoSha256, designFor('banner', brand.accent).photo);
+    for (const cap of ['attempts', 'work', 'outputBytes'] as const) {
+      const bounded = await openLayouts({ brand, font });
+      try {
+        const result = await bounded.render('banner', promotion, photo);
+        caps[cap] = cap === 'attempts' ? 2 : cap === 'work' ? plan.work * 2 : result.bytes.length * 2;
+        await bounded.render('banner', promotion, photo);
+        expect(bounded.photoCacheStats().hits).toBe(1);
+        await expect(bounded.render('banner', promotion, photo)).rejects.not.toBeInstanceOf(LayoutHold);
+      } finally { Object.assign(caps, original); await bounded.close(); }
+    }
+  }, 30_000);
 
   it('fits realistic long text while holding unfit maximum literals and unsupported glyphs', async () => {
     const long = 'Porcelain dining bowls with matching plates and polished stainless steel cutlery, set of twelve';
