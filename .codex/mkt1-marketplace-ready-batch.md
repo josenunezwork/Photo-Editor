@@ -281,3 +281,57 @@ Interface pins, which let lanes run in parallel:
 The pass rates per set and profile, the drift summary, the five mutation results, segmentation
 route counts (white, SAM 3.1 text, SAM 2.1 box, alpha input), timings, the hard cases that fail
 and why, and every deviation from this spec.
+
+## Deviations
+
+> **DEVIATION (implementation, 2026-11-06): resample kernel.** `resampleComposite` uses a separable
+> tent (triangle) filter with radius `max(1, 1 / scale)` — bilinear when enlarging, area-like when
+> reducing — rather than Lanczos-3. It has no negative lobes, so premultiplied colour stays within
+> [0, alpha], nothing rings across the edge into the background, and a pixel whose whole support is
+> transparent is exactly 255. `resampleSourceOpaque` runs the same arithmetic on an all-opaque
+> source, so an `a = 1` pixel equals the drift reference byte for byte.
+
+> **DEVIATION (implementation, 2026-11-06): layout extent.** `planLayout` is fed the sub-pixel
+> `alphaExtent` (where the interpolated matte crosses 0.5), not the integer `alpha ≥ 0.5` bbox. The
+> integer bbox overshoots by about one source pixel, which is 1.5 % of fill when enlarging a small
+> source. With the extent, the measured canvas fill and centre land within one canvas pixel.
+
+> **DEVIATION (implementation, 2026-11-06): halo and fringe metrics.** `haloOuter` is judged by the
+> ΔE2000 between each ring pixel and the colour the matte predicts from the nearest core pixel
+> (`a·core + (1 − a)·white` in linear light). The raw `(100 − L*) + C*ab` darkening is also
+> reported, but a plain darkening term flags every legitimate anti-aliased edge of a dark or
+> saturated product. `fringeInner` unmixes the exported band pixel only where `a ≥ 0.25`, because
+> lower alpha amplifies encoding noise too much. The 1–6 px ring falls mostly inside the 2 px
+> background exclusion, so the halo metric, not exact-255, is what catches a grey ring.
+
+> **DEVIATION (implementation, 2026-11-06): thresholds the table left open.** These values live in
+> each profile. Halo residual p95 ≤ 6 ΔE2000 fails on amazon-main, shopify and walmart and warns on
+> ebay. Fringe mean ≤ 12 warns. Centre tolerance 0.02 warns. Suspected filled holes and more than
+> one component warn. Drift p99 ≤ 0.5 and max ≤ 2 sits in every profile and overrides the verdict.
+> Walmart's fill is a target of 0.85–0.90 with no hard minimum (layout 0.875). eBay's
+> exact-255 rule is a warning.
+
+> **DEVIATION (implementation, 2026-11-06): preset hash and light direction.** `canonicalPresetHash(preset,
+> canvas?)` is async: it reuses `digestCanonicalJson` (WebCrypto) instead of a second SHA-256.
+> Given a canvas, the hash also covers the resolved `add_contact_shadow` arguments. Every preset
+> fixes `light_dir_deg` (270 for contact, 225 for drop-soft), because an unset value makes the
+> helper choose 225 or 315 for each image and that breaks preset identity.
+
+> **DEVIATION (implementation, 2026-11-06): open issue for integration — Walmart with a shadow.**
+> `add_contact_shadow` rejects images larger than 2048 × 2048, but the Walmart export is
+> `max(min, 2200)`. `resolveShadowArgs` throws a clear `RangeError` for such a canvas. Test plan
+> step 3 (`--walmart-min 1500 --shadow contact-soft`) will therefore fail for Walmart until the
+> round owner decides between three fixes: apply the shadow before upscaling, raise the helper
+> bound, or cap Walmart at 2048.
+
+> **DEVIATION (implementation, 2026-11-06): measured JPEG behaviour.** A jpeg-js quality 90
+> round trip of a 300 px hard-edged red disk lowers exact-255 from 1.0 to 0.974478 (pinned in
+> `checker.test.ts`). At 2000 px and quality 95, a flat red disk shows core drift max 2.63 ΔE2000
+> (p99 0) and fails the drift rule. `--format jpeg` runs should expect drift failures on large flat
+> colour areas. This is the checker reporting real encoder loss, as constraint 3 requires.
+
+> **DEVIATION (implementation, 2026-11-06): documentation registration left to integration.**
+> `npm run docs:check` reports that `src/lib/marketplace` is missing from the AGENTS.md
+> **Directory layout** tree. AGENTS.md and `docs/ARCHITECTURE.md` are outside lane A's files, so
+> the integration owner adds the entry. On this base, `docs:check` is already red for an unrelated
+> reason: the `scripts/generalImageWorker/service.ts` section map.
