@@ -9,7 +9,14 @@ import { orderCells, renderContactSheets, type SheetCell } from './contactSheet'
 import { applyOrientation, decodeSource, jpegFrameInfo } from './decode';
 import { encodeOutput, jpegSamplingFactors, redecode } from './exportImage';
 import { CutoutChild, CutoutChildError } from './pythonChild';
-import { borderDifferenceBbox, nearWhiteBorderFraction } from './segmentation';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { parseSam2Request, SAM2_CHECKPOINT_SHA256, SAM2_MODEL_ID, SAM2_VERSION, type Sam2Request, type Sam2Response } from '@/lib/segmentation/sam2Protocol';
+import { parseSam31Request, SAM31_CHECKPOINT_SHA256, SAM31_MODEL_ID, SAM31_VERSION, type Sam31Request, type Sam31Response } from '@/lib/segmentation/sam31Protocol';
+
+import { borderDifferenceBbox, nearWhiteBorderFraction, segmentSource } from './segmentation';
 
 function solid(width: number, height: number, rgb: readonly [number, number, number]): Uint8Array {
   const data = new Uint8Array(width * height * 4);
@@ -110,5 +117,40 @@ describe('marketplace cutout child client', () => {
     const [a, b] = await Promise.all([child.request({ value: 1 }), child.request({ value: 2 })]);
     expect([a.echo, b.echo, child.revision]).toEqual([1, 2, 'fake-v1']);
     await expect(child.request({ op: 'bad' })).rejects.toThrow(/non-JSON line/);
+  });
+});
+
+describe('marketplace SAM routing', () => {
+  it('sends protocol-valid SAM 3.1 text and SAM 2.1 box requests, falls back from an empty text result, and caches the mask', async () => {
+    const cacheDir = await mkdtemp(join(tmpdir(), 'mkt-sam-'));
+    try {
+      const width = 64; const height = 48;
+      const rgba = solid(width, height, [90, 140, 60]);
+      for (let y = 10; y < 30; y++) for (let x = 20; x < 44; x++) rgba.set([200, 30, 30, 255], (y * width + x) * 4);
+      const seen: string[] = [];
+      const sam31 = { segment: async (request: Sam31Request): Promise<Sam31Response> => {
+        expect(parseSam31Request(request)).not.toBeNull();
+        seen.push('sam31:' + (request.mode === 'text' ? request.text : 'interactive'));
+        return { version: SAM31_VERSION, requestId: request.requestId, sourceSha256: request.source.sha256, width, height, modelId: SAM31_MODEL_ID, checkpointSha256: SAM31_CHECKPOINT_SHA256, backend: 'mps', mode: 'text', masks: [], detectedCount: 0, hasMore: false, elapsedMs: { encode: 0, decode: 0 } };
+      } };
+      const sam2 = { segment: async (request: Sam2Request): Promise<Sam2Response> => {
+        expect(parseSam2Request(request)).not.toBeNull();
+        seen.push('sam2:' + JSON.stringify(request.prompts.box));
+        const alpha = new Uint8Array(width * height);
+        for (let y = 10; y < 30; y++) for (let x = 20; x < 44; x++) alpha[y * width + x] = 255;
+        return { version: SAM2_VERSION, requestId: request.requestId, sourceSha256: request.source.sha256, width, height, modelId: SAM2_MODEL_ID, checkpointSha256: SAM2_CHECKPOINT_SHA256, backend: 'mps', masks: [{ alpha8Base64: Buffer.from(alpha).toString('base64'), confidence: 0.9 }], elapsedMs: { encode: 0, decode: 0 } };
+      } };
+      const input = { source: { width, height, rgba }, alphaMask: null, stem: 's', sourceDigest: 'a'.repeat(64), maskDir: null, cacheDir, sam: 'sam31' as const, textPrompt: 'product', ports: { sam2, sam31 }, samLock: <T>(work: () => Promise<T>) => work() };
+      const first = await segmentSource(input);
+      expect(first.route).toBe('sam2-box');
+      expect(seen[0]).toBe('sam31:product');
+      expect(JSON.parse(seen[1]!.slice(5))).toEqual([[19 / 64, 9 / 48], [45 / 64, 31 / 48]]); // 1 px pad (2 % of 64) around x 20..43, y 10..29
+      const second = await segmentSource(input);
+      expect([second.route, second.cachedRoute]).toEqual(['mask-cache', 'sam2-box']);
+      expect(Array.from(second.mask!)).toEqual(Array.from(first.mask!));
+      expect(seen).toHaveLength(2);
+    } finally {
+      await rm(cacheDir, { recursive: true, force: true });
+    }
   });
 });

@@ -191,6 +191,11 @@ export async function readMaskPng(path: string, width: number, height: number): 
   return out;
 }
 
+/** SAM prompt coordinates are normalised to [0, 1] of the (downscaled) SAM input; the box spans pixel edges. */
+export function samBox(box: { x: number; y: number; width: number; height: number }, raster: { width: number; height: number }): readonly [readonly [number, number], readonly [number, number]] {
+  return [[box.x / raster.width, box.y / raster.height], [(box.x + box.width) / raster.width, (box.y + box.height) / raster.height]];
+}
+
 function sha256(bytes: Uint8Array): string { return createHash('sha256').update(bytes).digest('hex'); }
 
 function bestSam2(response: Sam2Response): { alpha: Uint8Array; score: number } | null {
@@ -258,7 +263,7 @@ export async function segmentSource(input: SegmentInput): Promise<CoarseMask> {
   }
   if (!result && input.ports.sam2) {
     const box = borderDifferenceBbox(raster);
-    const response = await input.samLock(() => input.ports.sam2!.segment({ version: SAM2_VERSION, requestId: 'mkt-' + input.sourceDigest.slice(0, 16), source: samSource, prompts: { foreground: [], background: [], box: [[box.x, box.y], [box.x + box.width - 1, box.y + box.height - 1]] } }, AbortSignal.timeout(120_000)));
+    const response = await input.samLock(() => input.ports.sam2!.segment({ version: SAM2_VERSION, requestId: 'mkt-' + input.sourceDigest.slice(0, 16), source: samSource, prompts: { foreground: [], background: [], box: samBox(box, raster) } }, AbortSignal.timeout(120_000)));
     const best = bestSam2(response);
     const full = { x: Math.round(box.x / scale), y: Math.round(box.y / scale), width: Math.round(box.width / scale), height: Math.round(box.height / scale) };
     if (best && coverage(best.alpha) > 0.001) result = { route: 'sam2-box', ...best, bbox: full };
