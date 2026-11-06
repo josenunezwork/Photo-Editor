@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { chromium } from 'playwright';
 import path from 'node:path';
+import { opendir, open, link, unlink, lstat } from 'node:fs/promises';
 import { sha, requireThat, DataHold } from '../dataMerge/core.mjs';
 import { readBounded, safeDirectory, publish, publishJson } from '../dataMerge/files.mjs';
 import { createRenderer } from '../dataMerge/render.mjs';
@@ -9,6 +10,57 @@ import { checkPdf } from './pdf.mjs';
 import { parseCsv } from './csv.mjs';
 const root = path.resolve(import.meta.dirname, '../..');
 const names = ['tickets.pdf', 'report.json', 'proof.json', 'review.html'];
+const publicNames = [...names, 'manifest.json'];
+const sameFile = (a, b) => a.dev === b.dev && a.ino === b.ino;
+async function checkInventory(dir, completed = false) {
+    await safeDirectory(dir);
+    const expected = new Set(completed ? [...publicNames, 'completed.json'] : publicNames);
+    const entries = await opendir(dir, { bufferSize: 4 });
+    let count = 0;
+    for await (const entry of entries) {
+        count++;
+        requireThat(count <= expected.size && expected.has(entry.name), 'Unexpected directory inventory');
+        const stat = await lstat(path.join(dir, entry.name));
+        requireThat(stat.isFile() && !stat.isSymbolicLink(), 'Invalid directory inventory');
+    }
+    requireThat(count === expected.size, 'Missing directory inventory');
+}
+async function publishMarker(dir, approval) {
+    const directory = await lstat(dir), temp = path.join(dir, '.completed.json.pending'), marker = path.join(dir, 'completed.json');
+    const handle = await open(temp, 'wx', 0o600);
+    let owned, linked = false, pending = true;
+    try {
+        owned = await handle.stat();
+        await handle.writeFile(json({ version: 1, approval }));
+        await handle.sync();
+        await link(temp, marker);
+        linked = true;
+        const currentDir = await lstat(dir), currentTemp = await lstat(temp);
+        requireThat(currentDir.isDirectory() && sameFile(directory, currentDir) && sameFile(owned, currentTemp), 'Publication directory changed');
+        await unlink(temp);
+        pending = false;
+        await checkCompleted(dir, approval);
+        await handle.close();
+    } catch (error) {
+        if (linked) {
+            try {
+                const currentDir = await lstat(dir), currentMarker = await lstat(marker);
+                if (currentDir.isDirectory() && sameFile(directory, currentDir) && currentMarker.isFile() && sameFile(owned, currentMarker))
+                    await unlink(marker);
+            } catch { /* A missing or replaced marker is not ours to withdraw. */ }
+        }
+        throw error;
+    } finally {
+        if (pending) {
+            try {
+                const currentDir = await lstat(dir), currentTemp = await lstat(temp);
+                if (owned && currentDir.isDirectory() && sameFile(directory, currentDir) && sameFile(owned, currentTemp)) await unlink(temp);
+            } catch { /* The temporary link may already be gone. */ }
+        }
+        // Keep the inode live until cleanup so a replacement cannot reuse its identity.
+        try { await handle.close(); } catch { /* The checked close or earlier failure is already reported. */ }
+    }
+}
 const json = x => Buffer.from(JSON.stringify(x, null, 2) + '\n');
 const esc = x => x.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
 const get = async (file, cap = 32 * 1024 * 1024) => { await safeDirectory(path.dirname(path.resolve(file))); return readBounded(file, cap); };
@@ -170,16 +222,19 @@ async function prepare(o) {
         const manifest = { version: 1, hashes, sourceCsvSha256: sha(csv), fontSha256: sha(font), implementation: source, node: process.version };
         const approval = proofHash(manifest);
         await publishJson(pub, 'manifest.json', manifest);
+        await checkInventory(pub);
         const plan = { version: 1, csvPath, fontPath, approval, manifest };
         await publishJson(out, 'plan.json', plan);
         requireThat(eq(source, await sourceDigests()) && sha(await get(csvPath, 1024 * 1024)) === sha(csv) && sha(await get(fontPath, 8 * 1024 * 1024)) === sha(font), 'Source changed during preparation; discard this preparation');
+        await checkInventory(pub);
         console.log(`Review ${path.join(pub, 'review.html')} and ${path.join(pub, 'report.json')}\nApproval SHA256: ${approval}\nPlan: ${path.join(out, 'plan.json')}`);
     }
     finally {
         await renderer.close();
     }
 }
-async function checkPublic(dir, approval) {
+async function checkPublic(dir, approval, completed = false) {
+    await checkInventory(dir, completed);
     requireThat(/^[a-f0-9]{64}$/.test(approval), 'A SHA256 approval is required');
     const manifest = await readJson(path.join(dir, 'manifest.json'));
     requireThat(proofHash(manifest) === approval, 'Approval does not match manifest');
@@ -188,7 +243,14 @@ async function checkPublic(dir, approval) {
         requireThat(sha(await get(path.join(dir, n))) === manifest.hashes[n], `${n} does not match approved bytes`);
     const report = await readJson(path.join(dir, 'report.json'));
     checkPdf(await get(path.join(dir, 'tickets.pdf')), report.pages);
+    await checkInventory(dir, completed);
     return manifest;
+}
+async function checkCompleted(dir, approval) {
+    await checkPublic(dir, approval, true);
+    const done = await readJson(path.join(dir, 'completed.json'));
+    requireThat(done.version === 1 && done.approval === approval, 'Missing or incorrect completion marker');
+    await checkInventory(dir, true);
 }
 async function checkPlan(file, approval) {
     const plan = await readJson(file);
@@ -197,6 +259,7 @@ async function checkPlan(file, approval) {
     requireThat(eq(manifest, plan.manifest), 'Plan and public manifest differ');
     requireThat(process.version === manifest.node && eq(await sourceDigests(), manifest.implementation), 'Implementation or Node version changed');
     requireThat(sha(await get(plan.csvPath, 1024 * 1024)) === manifest.sourceCsvSha256 && sha(await get(plan.fontPath, 8 * 1024 * 1024)) === manifest.fontSha256, 'Original CSV or font changed');
+    await checkInventory(path.join(path.dirname(file), 'public'));
     return plan;
 }
 async function main() {
@@ -216,20 +279,18 @@ async function main() {
         await checkPlan(planPath, approval);
         const out = await safeDirectory(o['--out'], true);
         const source = path.join(path.dirname(planPath), 'public');
-        for (const n of [...names, 'manifest.json'])
+        for (const n of publicNames)
             await publish(out, n, await get(path.join(source, n)));
         await checkPlan(planPath, approval);
         await checkPublic(out, approval);
-        await publishJson(out, 'completed.json', { version: 1, approval });
+        await publishMarker(out, approval);
         console.log(`Published approved bytes to ${out}`);
         return;
     }
     if (cmd === 'verify') {
         const o = argumentsFor(args, ['--out', '--approve']);
         const dir = await safeDirectory(o['--out']);
-        await checkPublic(dir, o['--approve']);
-        const done = await readJson(path.join(dir, 'completed.json'));
-        requireThat(done.version === 1 && done.approval === o['--approve'], 'Missing or incorrect completion marker');
+        await checkCompleted(dir, o['--approve']);
         console.log('Approved PDF and report bytes verified; no barcode scanner was run.');
         return;
     }
