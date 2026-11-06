@@ -63,6 +63,19 @@ remainder is tracked elsewhere or was superseded — the entry's *Status note* s
 
 ## Open work
 
+**Image harness and marketplace follow-up (2026-11-06).** The subscription Codex planner
+and critic delivered 9 of 12 development cases for $1.22 in Gemini charges. The earlier
+Claude run delivered 11 of the same 12 for $5.37. Two Codex cases reached the deadline
+while still choosing regions. A third candidate was vetoed for product colour drift.
+The corrected research report counts published files and excludes that draft. Replay
+the two timed-out cases offline before spending on another comparison.
+
+The Project Hub batch flow is browser-qualified for transparent sRGB PNG inputs.
+Worker-assisted photos and shadows remain on hold with marketplace cutout quality.
+The 132-image benchmark exposed real shadows and reflections in outputs marked pass.
+Preserve the reviewed examples when evaluating the next change. See the
+[marketplace batch UI scope and browser evidence](.codex/mkt2-marketplace-editor-ui.md).
+
 **Current closeout status (2026-10-04):** UX255–UX269 is qualified together at
 `ff13e0f54730652f8ac01c52f06336196aa401ef`. The [final receipt](.codex/ux269-closeout.md#passing-frozen-tree-receipt-2026-10-04)
 records the green shared gate, 20,552 passing unit tests, 539 passing browser cases,
