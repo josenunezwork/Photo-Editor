@@ -1,0 +1,81 @@
+import { createHash } from 'node:crypto';
+import { chmod, mkdtemp, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { CODEX_CLI_DISABLED_FEATURES, codexCliArguments, runCodexCliProcess, verifyCodexExecutable, type VerifiedClaudeExecutable } from './codexCliProcess';
+const observed = vi.hoisted(() => ({ children: [] as { closed: boolean }[], delayClose: 0 }));
+vi.mock('node:child_process', async importOriginal => {
+  const actual = await importOriginal<typeof import('node:child_process')>();
+  return { ...actual, spawn: (...args: Parameters<typeof actual.spawn>) => {
+    const child = actual.spawn(...args), entry = { closed: false }; observed.children.push(entry);
+    if (observed.delayClose) {
+      const emit = child.emit.bind(child);
+      const delay = observed.delayClose;
+      child.emit = ((event: string, ...values: unknown[]) => { if (event === 'close') { setTimeout(() => emit(event, ...values), delay); return true; } return emit(event, ...values); }) as typeof child.emit;
+    }
+    child.once('close', () => { entry.closed = true; }); return child;
+  } };
+});
+const roots: string[] = [];
+async function fixture(body: string): Promise<VerifiedClaudeExecutable> {
+  const root = await mkdtemp(join(await realpath(tmpdir()), 'gia-codex-fixture-')); roots.push(root);
+  const path = join(root, 'fake'); await writeFile(path, `#!${process.execPath}\n${body}`); await chmod(path, 0o700);
+  const s = await stat(path); return { path, requestedPath: path, identity: [s.dev, s.ino, s.size, s.mtimeMs, s.ctimeMs, s.mode].join(':') };
+}
+afterEach(async () => { vi.unstubAllEnvs(); for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true }); });
+const args = { model: 'gpt-6-astra', effort: 'low' as const, workspace: '/tmp/gia-codex-fastAB', schemaPath: '/tmp/gia-codex-fastAB/schema.json', lastMessagePath: '/tmp/gia-codex-fastAB/last-message.json', imagePaths: ['/tmp/gia-codex-fastAB/image-01.png'] };
+const invoke = (executable: VerifiedClaudeExecutable, controller = new AbortController(), duration = 6000, onStart?: (pid: number) => void) => runCodexCliProcess({ executable, model: args.model, effort: args.effort, prompt: 'fixture-only', schemaText: '{}', images: [{ name: 'image-01.png', bytes: Buffer.from('pixels') }], deadline: performance.now() + duration, onStart }, controller.signal);
+describe('Codex process owner', () => {
+  it('pins standard speed and refuses forbidden model or effort values while allowing fast workspace paths', () => {
+    const actual = codexCliArguments(args);
+    expect(actual).toContain('service_tier="default"'); expect(actual).toContain('--ignore-user-config'); expect(actual).toContain('--ephemeral');
+    expect(actual).toContain('fast_mode'); expect(actual).toContain('ultrafast_mode');
+    for (const feature of CODEX_CLI_DISABLED_FEATURES) expect(actual.slice(actual.indexOf(feature) - 1, actual.indexOf(feature) + 1)).toEqual(['--disable', feature]);
+    expect(actual.slice(-2)).toEqual(['--image', args.imagePaths[0]]);
+    for (const model of ['gpt-fast', 'gpt-flex', 'gpt-priority']) expect(() => codexCliArguments({ ...args, model })).toThrow();
+    for (const effort of ['fast', 'ultra', 'minimal']) expect(() => codexCliArguments({ ...args, effort: effort as never })).toThrow();
+    expect(() => codexCliArguments({ ...args, schemaPath: '/tmp/elsewhere' })).toThrow();
+  });
+  it('uses a private workspace, exact argv and input, and an allow-listed environment', async () => {
+    for (const key of ['OPENAI_API_KEY', 'CODEX_API_KEY', 'OPENAI_BASE_URL', 'GEMINI_API_KEY', 'ANTHROPIC_API_KEY', 'NODE_OPTIONS']) vi.stubEnv(key, 'fixture-secret');
+    vi.stubEnv('CODEX_HOME', '/fixture/codex');
+    const executable = await fixture(`const fs=require('node:fs');const a=process.argv.slice(2);let input='';process.stdin.on('data',x=>input+=x);process.stdin.on('end',()=>{const schema=a[a.indexOf('--output-schema')+1], image=a[a.indexOf('--image')+1], last=a[a.indexOf('-o')+1];fs.writeFileSync(last,'{}',{mode:0o600}); console.log(JSON.stringify({a,cwd:process.cwd(),mode:fs.statSync(process.cwd()).mode&511,schema:fs.readFileSync(schema,'utf8'),schemaMode:fs.statSync(schema).mode&511,image:fs.readFileSync(image,'utf8'),imageMode:fs.statSync(image).mode&511,input,keys:['OPENAI_API_KEY','CODEX_API_KEY','OPENAI_BASE_URL','GEMINI_API_KEY','ANTHROPIC_API_KEY','NODE_OPTIONS'].filter(k=>process.env[k]),home:process.env.CODEX_HOME}));});`);
+    const result = await invoke(executable), value = JSON.parse(Buffer.from(result.stdout).toString());
+    expect(value).toMatchObject({ mode: 0o700, schema: '{}', schemaMode: 0o600, image: 'pixels', imageMode: 0o600, input: 'fixture-only', keys: [], home: '/fixture/codex' });
+    expect(value.a).toEqual(codexCliArguments({ ...args, workspace: value.cwd, schemaPath: join(value.cwd, 'schema.json'), lastMessagePath: join(value.cwd, 'last-message.json'), imagePaths: [join(value.cwd, 'image-01.png')] }));
+    expect(Buffer.from(result.lastMessage).toString()).toBe('{}'); expect(result.receipt).toMatchObject({ failure: null, groupAbsent: true, workspaceRemoved: true }); await expect(stat(value.cwd)).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+  it('verifies digest and exact version', async () => {
+    const executable = await fixture("console.log('fixture 1')"), bytes = await readFile(executable.path);
+    const profile = { version: '1', versionLine: 'fixture 1', bytes: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') };
+    await expect(verifyCodexExecutable(executable.path, new AbortController().signal, performance.now() + 2000, profile)).resolves.toMatchObject({ path: executable.path });
+    await expect(verifyCodexExecutable(executable.path, new AbortController().signal, performance.now() + 2000, { ...profile, sha256: '0'.repeat(64) })).rejects.toThrow();
+    await expect(verifyCodexExecutable(executable.path, new AbortController().signal, performance.now() + 2000, { ...profile, versionLine: 'wrong' })).rejects.toThrow();
+  });
+  it.each(['deadline', 'abort'] as const)('collects a hanging version child before returning on %s', async cause => {
+    const executable = await fixture('setInterval(()=>{},1000)'), bytes = await readFile(executable.path);
+    const profile = { version: '1', versionLine: 'fixture', bytes: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') };
+    const controller = new AbortController(); observed.children.length = 0; observed.delayClose = 30;
+    const timer = cause === 'abort' ? setTimeout(() => controller.abort(), 80) : null;
+    try { await expect(verifyCodexExecutable(executable.path, controller.signal, performance.now() + 500, profile)).rejects.toThrow(); }
+    finally { if (timer) clearTimeout(timer); observed.delayClose = 0; }
+    expect(observed.children).toHaveLength(1); expect(observed.children[0].closed).toBe(true);
+  });
+  it('caps version collection at five seconds even with a long caller deadline', async () => {
+    const executable = await fixture("console.log('fixture')"), bytes = await readFile(executable.path);
+    const profile = { version: '1', versionLine: 'fixture', bytes: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') };
+    observed.delayClose = 6000;
+    const operation = verifyCodexExecutable(executable.path, new AbortController().signal, performance.now() + 15_000, profile).then(() => 'accepted', error => error.name as string);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const result = await Promise.race([operation, new Promise<string>(resolve => { timer = setTimeout(() => resolve('late'), 5600); })]);
+      expect(result).toBe('CodexCliCleanupUncertainError');
+    } finally { if (timer) clearTimeout(timer); await operation; observed.delayClose = 0; }
+  }, 8000);
+  it('collects an aborted process', async () => { const executable = await fixture('setInterval(()=>{},1000)'), controller = new AbortController(); const result = await invoke(executable, controller, 6000, () => controller.abort()); expect(result.receipt).toMatchObject({ failure: 'aborted', groupAbsent: true, workspaceRemoved: true }); });
+  it('collects the process group on deadline', async () => { const executable = await fixture("require('node:child_process').spawn(process.execPath,['-e','setInterval(()=>{},1000)'],{stdio:'ignore'});setInterval(()=>{},1000)"); const result = await invoke(executable, new AbortController(), 5500); expect(result.receipt).toMatchObject({ failure: 'deadline', groupAbsent: true, workspaceRemoved: true }); }, 9000);
+  it('refuses oversized stdout', async () => { const executable = await fixture('process.stdout.write(Buffer.alloc(4194305));setInterval(()=>{},1000)'); const result = await invoke(executable); expect(result.receipt).toMatchObject({ failure: 'output-limit', workspaceRemoved: true }); expect(result.stdout.length).toBe(0); });
+  it('refuses an oversized last message', async () => { const executable = await fixture("require('node:fs').writeFileSync(process.argv[process.argv.indexOf('-o')+1],Buffer.alloc(262145))"); const result = await invoke(executable); expect(result.receipt).toMatchObject({ failure: 'last-message-limit', workspaceRemoved: true }); expect(result.lastMessage.length).toBe(0); });
+  it('returns no output on nonzero exit', async () => { const executable = await fixture("console.log('private');process.exitCode=1"); const result = await invoke(executable); expect(result.receipt).toMatchObject({ exitCode: 1, workspaceRemoved: true }); expect(result.stdout.length).toBe(0); });
+});

@@ -1,0 +1,6 @@
+{"type":"thread.started","thread_id":"fixture-thread"}
+{"type":"turn.started"}
+{"type":"item.completed","item":{"id":"item_0","type":"agent_message","text":"I’ll run `pwd`.\n"}}
+{"type":"item.completed","item":{"id":"item_1","type":"agent_message","text":"I couldn’t run `pwd` because this session has no shell tool.\n"}}
+{"type":"item.completed","item":{"id":"item_2","type":"agent_message","text":"{\"ok\":false}"}}
+{"type":"turn.completed","usage":{"input_tokens":57804,"cached_input_tokens":42752,"cache_write_input_tokens":0,"output_tokens":173,"reasoning_output_tokens":10}}
