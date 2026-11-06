@@ -61,6 +61,29 @@ describe('local client proof identity and inventory', () => {
     expect(report.items[0].note).toBe(decisions(proof).items[0]!.note);
     expect(report.counts).toEqual({ approve: 1, undecided: 1, revise: 0, reject: 0 });
   });
+  it('collects bounded retouch regions and regenerates the private worklist', async () => {
+    const proof = await prepare(input, proofRoot, true);
+    const rows = proof.items.map((item, index) => ({ id: item.id, previewSha256: item.previewSha256,
+      decision: index ? 'approve' : 'revise', note: '<literal>', regions: index ? [] : [{
+        id: 'a'.repeat(32), left: 1000, top: 2000, right: 4000, bottom: 5000, instruction: 'Clean <dust> & keep detail',
+      }] }));
+    const result = { schemaVersion: 2, kind: 'studio-decisions', edition: proof.edition, items: rows };
+    const path = join(root, 'return.json'); await writeFile(path, json(result));
+    const out = join(root, 'collected'); await collect(proofRoot, path, input, out); await verify(proofRoot, input, out);
+    const html = await readFile(join(out, 'retouch-worklist.html'), 'utf8');
+    expect(html).toContain('Clean &lt;dust&gt; &amp; keep detail');
+    expect(html).toContain('2, 4, 8, 10');
+    expect(await readdir(join(out, 'approved'))).toEqual([originalName(proof.items[1]!)]);
+    for (const mutate of [
+      (v: typeof result) => { v.items[0]!.regions[0]!.right = 999999; },
+      (v: typeof result) => { v.items[0]!.decision = 'approve'; },
+      (v: typeof result) => { v.items[0]!.regions[0]!.instruction = ''; },
+      (v: typeof result) => { Object.assign(v.items[0]!.regions[0]!, { path: '/tmp/a' }); },
+      (v: typeof result) => { v.items[0]!.regions.push({ ...v.items[0]!.regions[0]! }); },
+    ]) { const copy = structuredClone(result); mutate(copy); expect(() => parseDecisions(copy, proof)).toThrow(); }
+    await writeFile(join(out, 'retouch-worklist.html'), html + 'tamper');
+    await expect(verify(proofRoot, input, out)).rejects.toThrow('retouch-worklist-mismatch');
+  });
   it('binds duplicate-content filenames separately and escapes hostile labels', async () => {
     const hostile = '“café” <img onerror=alert(1)>.png';
     await copyFile(join(input, 'one.png'), join(input, hostile));
@@ -147,7 +170,7 @@ describe('local client proof identity and inventory', () => {
     if (change === 'missing-complete') await rm(join(proofRoot, 'COMPLETE.json'));
     await expect(verify(proofRoot, input)).rejects.toThrow();
   });
-  it.each([1, 3, 0, '2'])('explicitly refuses unsupported pre-release proof version %s before looking for its layout', async schemaVersion => {
+  it.each([1, 4, 0, '2'])('explicitly refuses unsupported pre-release proof version %s before looking for its layout', async schemaVersion => {
     const proof = await prepare(input, proofRoot);
     const path = await returned(proof);
     await writeFile(join(proofRoot, 'private-records.json'), json({ ...proof, schemaVersion }));

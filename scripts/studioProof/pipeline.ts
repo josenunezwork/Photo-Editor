@@ -9,6 +9,7 @@ import { checkPixels, planFit, render } from '../graphicsPack/render';
 import { digest, htmlByteLimit, itemId, json, originalName, parseDecisions, parseProof, previewByteLimit, previewName, PRIVATE_PREVIEWS, PROOF_LIMITS, STATES,
   type Decisions, type Proof, type ProofItem } from './contract';
 import { proofHtml } from './html';
+import { RETOUCH_WORKLIST_COPY as WORKLIST_COPY } from './retouchCopy';
 import { hashBoundedFile, hashChunks, inventory, readJson, readSource, sourceSnapshot, unchangedSources, writeChunksExclusive, type SourceSnapshot } from './io';
 
 const RECORDS = 'private-records.json';
@@ -56,7 +57,7 @@ async function validateSources(input: string, proof: Proof): Promise<SourceSnaps
   await unchangedSources(input, snapshot);
   return snapshot;
 }
-interface Verified { proof: Proof; recordSha256: string; htmlSha256: string }
+interface Verified { root: string; proof: Proof; recordSha256: string; htmlSha256: string }
 async function readPreview(root: string, item: ProofItem): Promise<Buffer> {
   const bytes = await readBounded(join(root, PRIVATE_PREVIEWS, previewName(item)), item.previewBytes);
   if (bytes.length !== item.previewBytes || sha256(bytes) !== item.previewSha256) throw new Error('preview-sha256-mismatch');
@@ -90,15 +91,15 @@ async function verifyProofContents(root: string, input: string, completed: boole
   if (completed) {
     const marker = await readJson(join(root, COMPLETE));
     exactKeys(marker, ['schemaVersion', 'kind', 'edition', 'recordSha256', 'htmlSha256']);
-    if (marker.schemaVersion !== 2 || marker.kind !== 'studio-proof-complete' || marker.edition !== proof.edition
+    if (marker.schemaVersion !== proof.schemaVersion || marker.kind !== 'studio-proof-complete' || marker.edition !== proof.edition
       || marker.recordSha256 !== recordSha256 || marker.htmlSha256 !== htmlSha256) throw new Error('proof-completion-mismatch');
   }
   await unchangedSources(input, inputSnapshot);
   for (const [index, path] of roots.entries()) await unchanged(path, before[index]!);
-  return { proof, recordSha256, htmlSha256 };
+  return { root, proof, recordSha256, htmlSha256 };
 }
 
-export async function prepare(inputArg: string, outArg: string): Promise<Proof> {
+export async function prepare(inputArg: string, outArg: string, retouch = false): Promise<Proof> {
   const input = localPath(inputArg), out = await outputPath(outArg, input);
   const admitted = await inspectInputs(input);
   const previewReserve = Math.min(PROOF_LIMITS.previewTotalBytes, admitted.items.reduce((sum, item) => {
@@ -109,7 +110,7 @@ export async function prepare(inputArg: string, outArg: string): Promise<Proof> 
     + PROOF_LIMITS.htmlOverheadBytes + PROOF_LIMITS.jsonBytes;
   const root = await createOutput(out, reserve), client = await subfolder(root, 'client', reserve);
   const previewsFolder = await subfolder(root, PRIVATE_PREVIEWS, reserve);
-  const proof: Proof = { schemaVersion: 2, kind: 'studio-proof', edition: randomBytes(32).toString('hex'), items: admitted.items };
+  const proof: Proof = { schemaVersion: retouch ? 3 : 2, kind: 'studio-proof', edition: randomBytes(32).toString('hex'), items: admitted.items };
   let previewBytes = 0;
   for (const item of proof.items) {
     const rendered = await preview(await readSource(input, item.name, item.sourceSha256));
@@ -126,9 +127,40 @@ export async function prepare(inputArg: string, outArg: string): Promise<Proof> 
   await unchangedSources(input, admitted.snapshot);
   const verified = await verifyProofContents(out, input, false);
   await unchangedSources(input, admitted.snapshot);
-  await writeExclusive(root, COMPLETE, json({ schemaVersion: 2, kind: 'studio-proof-complete', edition: proof.edition,
+  await writeExclusive(root, COMPLETE, json({ schemaVersion: proof.schemaVersion, kind: 'studio-proof-complete', edition: proof.edition,
     recordSha256: verified.recordSha256, htmlSha256: verified.htmlSha256 }));
   return proof;
+}
+
+
+const escapeHtml = (value: string): string => value.replace(/[&<>"']/gu, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]!);
+function nativeBox(item: ProofItem, region: import('./contract').Region): number[] {
+  const horizontal = item.previewWidth * item.height <= item.previewHeight * item.width;
+  const numerator = horizontal ? item.previewWidth : item.previewHeight;
+  const denominator = horizontal ? item.width : item.height;
+  const scale = numerator / denominator;
+  const tx = Math.floor(Math.max(0, (item.previewWidth - item.width * scale) / 2));
+  const ty = Math.floor(Math.max(0, (item.previewHeight - item.height * scale) / 2));
+  const map = (v: number, translate: number, max: number, upper: boolean): number => Math.max(0, Math.min(max,
+    (upper ? Math.ceil : Math.floor)((v - translate * 1000) * denominator / (1000 * numerator))));
+  return [map(region.left, tx, item.width, false), map(region.top, ty, item.height, false),
+    map(region.right, tx, item.width, true), map(region.bottom, ty, item.height, true)];
+}
+async function* worklist(root: string, proof: Proof, decisions: Decisions): AsyncGenerator<string> {
+  yield '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src &#39;none&#39;; img-src data:; style-src &#39;unsafe-inline&#39;; base-uri &#39;none&#39;; form-action &#39;none&#39;"><title>' + WORKLIST_COPY.title + '</title><style>body{font:16px/1.5 system-ui;max-width:960px;margin:auto;padding:20px}section{border-top:2px solid #333;padding:20px 0}p{overflow-wrap:anywhere}pre{white-space:pre-wrap;overflow-wrap:anywhere}svg{width:100%;height:auto;max-width:700px}rect{fill:none;stroke:red;stroke-width:3}</style><h1>' + WORKLIST_COPY.title + '</h1><p>' + WORKLIST_COPY.introduction + '</p>';
+  for (const [index, item] of proof.items.entries()) {
+    const row = decisions.items[index]!; if (row.decision !== 'revise') continue;
+    yield '<section><h2>' + escapeHtml(item.name) + '</h2><p>' + WORKLIST_COPY.photoId + item.id + '</p><p>' + WORKLIST_COPY.wholeNote + '</p><pre>' + escapeHtml(row.note) + '</pre>';
+    if (row.regions?.length) {
+      yield '<svg role="img" aria-label="' + WORKLIST_COPY.markedPreview + escapeHtml(item.name) + '" viewBox="0 0 ' + item.previewWidth + ' ' + item.previewHeight + '"><image width="' + item.previewWidth + '" height="' + item.previewHeight + '" href="data:image/png;base64,' + (await readPreview(root, item)).toString('base64') + '"/>';
+      for (const [number, r] of row.regions.entries()) yield '<rect x="' + r.left / 1000 + '" y="' + r.top / 1000 + '" width="' + (r.right-r.left) / 1000 + '" height="' + (r.bottom-r.top) / 1000 + '"/><text x="' + Math.min(item.previewWidth - item.previewWidth * 0.035, r.left / 1000) + '" y="' + Math.min(item.previewHeight, Math.max(item.previewWidth * 0.035, r.top / 1000)) + '" font-size="' + item.previewWidth * 0.035 + '" fill="red" stroke="white" stroke-width="2" paint-order="stroke">' + (number + 1) + '</text>';
+      yield '</svg><ol>';
+      for (const r of row.regions) yield '<li><p>' + WORKLIST_COPY.nativeBox + nativeBox(item, r).join(', ') + '</p><pre>' + escapeHtml(r.instruction) + '</pre></li>';
+      yield '</ol>';
+    }
+    yield '</section>';
+  }
+  yield '</html>\n';
 }
 
 function operatorReport(proof: Proof, decisions: Decisions): object {
@@ -142,12 +174,17 @@ async function verifyCollectionContents(root: string, verified: Verified, comple
   const { proof } = verified;
   const roots = [root, join(root, 'approved')];
   const before = await Promise.all(roots.map(path => snapshot(path)));
-  await inventory(root, ['decisions.json', 'operator-report.json', ...(completed ? [COMPLETE] : [])], ['approved']);
+  await inventory(root, ['decisions.json', 'operator-report.json', ...(proof.schemaVersion === 3 ? ['retouch-worklist.html'] : []), ...(completed ? [COMPLETE] : [])], ['approved']);
   const decisionBytes = await readBounded(join(root, 'decisions.json'), PROOF_LIMITS.jsonBytes);
   const decisions = parseDecisions(await readJson(join(root, 'decisions.json')), proof);
   if (decisionBytes.toString('utf8') !== json(decisions)) throw new Error('noncanonical-collected-decisions');
   const report = await readBounded(join(root, 'operator-report.json'), PROOF_LIMITS.jsonBytes);
   if (report.toString('utf8') !== json(operatorReport(proof, decisions))) throw new Error('operator-report-mismatch');
+  if (proof.schemaVersion === 3) {
+    const actual = await hashBoundedFile(join(root, 'retouch-worklist.html'), PROOF_LIMITS.htmlBytes);
+    const expected = await hashChunks(worklist(verified.root, proof, decisions), PROOF_LIMITS.htmlBytes);
+    if (actual.bytes !== expected.bytes || actual.sha256 !== expected.sha256) throw new Error('retouch-worklist-mismatch');
+  }
   const approved = proof.items.filter((_, index) => decisions.items[index]!.decision === 'approve');
   await inventory(join(root, 'approved'), approved.map(originalName));
   for (const item of approved) {
@@ -179,13 +216,14 @@ export async function collect(proofArg: string, decisionsArg: string, inputArg: 
   if (json(verified.proof) !== json(proof)) throw new Error('proof-changed-during-collection');
   const inputSnapshot = await validateSources(input, proof);
   const approved = proof.items.filter((_, index) => decisions.items[index]!.decision === 'approve');
-  const reserve = approved.reduce((n, item) => n + item.sourceBytes, 0) + 2 * PROOF_LIMITS.jsonBytes;
+  const reserve = approved.reduce((n, item) => n + item.sourceBytes, 0) + 2 * PROOF_LIMITS.jsonBytes + (proof.schemaVersion === 3 ? htmlByteLimit(proof) : 0);
   const root = await createOutput(out, reserve), copies = await subfolder(root, 'approved', reserve);
   for (const item of approved) await writeExclusive(copies, originalName(item), await readSource(input, item.name, item.sourceSha256));
   const decisionText = json(decisions), reportText = json(operatorReport(proof, decisions));
   if (Buffer.byteLength(decisionText) > PROOF_LIMITS.jsonBytes || Buffer.byteLength(reportText) > PROOF_LIMITS.jsonBytes) throw new Error('collection-report-byte-limit');
   await writeExclusive(root, 'decisions.json', decisionText);
   await writeExclusive(root, 'operator-report.json', reportText);
+  if (proof.schemaVersion === 3) await writeChunksExclusive(root, 'retouch-worklist.html', worklist(rootPath, proof, decisions), PROOF_LIMITS.htmlBytes);
   await verifyCollectionContents(out, verified, false);
   await unchangedSources(input, inputSnapshot);
   await validateSources(input, proof);

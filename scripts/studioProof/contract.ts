@@ -12,9 +12,10 @@ export interface ProofItem {
   format: 'png' | 'jpeg'; width: number; height: number;
   previewSha256: string; previewBytes: number; previewWidth: number; previewHeight: number;
 }
-export interface Proof { schemaVersion: 2; kind: 'studio-proof'; edition: string; items: ProofItem[] }
-export interface ReturnItem { id: string; previewSha256: string; decision: Decision; note: string }
-export interface Decisions { schemaVersion: 1; kind: 'studio-decisions'; edition: string; items: ReturnItem[] }
+export interface Proof { schemaVersion: 2 | 3; kind: 'studio-proof'; edition: string; items: ProofItem[] }
+export interface Region { id: string; left: number; top: number; right: number; bottom: number; instruction: string }
+export interface ReturnItem { id: string; previewSha256: string; decision: Decision; note: string; regions?: Region[] }
+export interface Decisions { schemaVersion: 1 | 2; kind: 'studio-decisions'; edition: string; items: ReturnItem[] }
 export const json = (value: unknown): string => JSON.stringify(value, null, 2) + '\n';
 export const previewName = (item: ProofItem): string => item.id + '.png';
 export const PRIVATE_PREVIEWS = 'private-previews';
@@ -60,7 +61,7 @@ export function parseJson(text: string): unknown {
 
 export function parseProof(value: unknown): Proof {
   exactKeys(value, ['schemaVersion', 'kind', 'edition', 'items']);
-  if (value.schemaVersion !== 2) throw new Error('unsupported-pre-release-proof-format: use the exact frozen implementation that prepared this edition');
+  if (value.schemaVersion !== 2 && value.schemaVersion !== 3) throw new Error('unsupported-pre-release-proof-format: use the exact frozen implementation that prepared this edition');
   digest(value.edition);
   if (value.kind !== 'studio-proof' || !Array.isArray(value.items)
     || value.items.length < 1 || value.items.length > PROOF_LIMITS.items) throw new Error('invalid-proof');
@@ -85,24 +86,51 @@ export function parseProof(value: unknown): Proof {
   if (items.reduce((n, x) => n + x.sourceBytes, 0) > PROOF_LIMITS.totalBytes
     || items.reduce((n, x) => n + x.width * x.height, 0) > PROOF_LIMITS.totalPixels
     || items.reduce((n, x) => n + x.previewBytes, 0) > PROOF_LIMITS.previewTotalBytes) throw new Error('proof-total-limit');
-  return { schemaVersion: 2, kind: 'studio-proof', edition: value.edition, items };
+  return { schemaVersion: value.schemaVersion, kind: 'studio-proof', edition: value.edition, items };
 }
 
 export function parseDecisions(value: unknown, proof: Proof): Decisions {
   exactKeys(value, ['schemaVersion', 'kind', 'edition', 'items']);
-  if (value.schemaVersion !== 1 || value.kind !== 'studio-decisions' || value.edition !== proof.edition
+  if (value.schemaVersion !== (proof.schemaVersion === 3 ? 2 : 1) || value.kind !== 'studio-decisions' || value.edition !== proof.edition
     || !Array.isArray(value.items) || value.items.length !== proof.items.length) throw new Error('return-edition-or-item-count-mismatch');
   const expected = new Map(proof.items.map(item => [item.id, item])), seen = new Set<string>();
+  let regionCount = 0;
   const items = value.items.map((row): ReturnItem => {
-    exactKeys(row, ['id', 'previewSha256', 'decision', 'note']);
+    exactKeys(row, proof.schemaVersion === 3 ? ['id', 'previewSha256', 'decision', 'note', 'regions'] : ['id', 'previewSha256', 'decision', 'note']);
     if (typeof row.id !== 'string' || !expected.has(row.id) || seen.has(row.id)) throw new Error('return-unknown-or-duplicate-item');
     if (row.previewSha256 !== expected.get(row.id)!.previewSha256) throw new Error('return-preview-mismatch');
     if (typeof row.decision !== 'string' || !STATES.includes(row.decision as Decision)) throw new Error('return-invalid-decision');
     if (typeof row.note !== 'string' || row.note.length > PROOF_LIMITS.noteLength
       || /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/u.test(row.note)) throw new Error('return-invalid-note');
     seen.add(row.id);
-    return { id: row.id, previewSha256: row.previewSha256 as string, decision: row.decision as Decision, note: row.note };
+    const base = { id: row.id, previewSha256: row.previewSha256 as string, decision: row.decision as Decision, note: row.note };
+    if (proof.schemaVersion === 2) return base;
+    const item = expected.get(row.id)!;
+    if (!Array.isArray(row.regions) || row.regions.length > 4 || (row.decision !== 'revise' && row.regions.length)) throw new Error('return-invalid-regions');
+    regionCount += row.regions.length;
+    if (regionCount > 128) throw new Error('return-region-total-limit');
+    const scale = Math.min(item.previewWidth / item.width, item.previewHeight / item.height);
+    const tx = Math.floor(Math.max(0, (item.previewWidth - item.width * scale) / 2));
+    const ty = Math.floor(Math.max(0, (item.previewHeight - item.height * scale) / 2));
+    const ids = new Set<string>();
+    const regions = row.regions.map((region): Region => {
+      exactKeys(region, ['id', 'left', 'top', 'right', 'bottom', 'instruction']);
+      if (typeof region.id !== 'string' || !/^[a-f0-9]{32}$/u.test(region.id) || ids.has(region.id)) throw new Error('return-invalid-region-id');
+      ids.add(region.id);
+      const { left, top, right, bottom, instruction } = region;
+      if (![left, top, right, bottom].every(n => typeof n === 'number' && Number.isSafeInteger(n))
+        || (left as number) < 0 || (top as number) < 0
+        || (right as number) > item.previewWidth * 1000 || (bottom as number) > item.previewHeight * 1000
+        || (right as number) <= tx * 1000 || (bottom as number) <= ty * 1000
+        || (left as number) >= (tx + item.width * scale) * 1000 || (top as number) >= (ty + item.height * scale) * 1000
+        || (left as number) >= (right as number) || (top as number) >= (bottom as number)) throw new Error('return-invalid-region-bounds');
+      if (typeof instruction !== 'string' || !instruction.trim() || instruction.length > 500 || Buffer.byteLength(instruction) > 2000
+        || /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/u.test(instruction)) throw new Error('return-invalid-instruction');
+      return { id: region.id, left: left as number, top: top as number, right: right as number, bottom: bottom as number, instruction };
+    });
+    return { ...base, regions };
+
   });
-  return { schemaVersion: 1, kind: 'studio-decisions', edition: proof.edition,
+  return { schemaVersion: proof.schemaVersion === 3 ? 2 : 1, kind: 'studio-decisions', edition: proof.edition,
     items: proof.items.map(item => items.find(row => row.id === item.id)!) };
 }

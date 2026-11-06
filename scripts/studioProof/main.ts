@@ -6,7 +6,10 @@ export { USAGE } from './copy';
 export async function main(args: string[], log: (message: string) => void = console.log): Promise<number> {
   try {
     if (args.length === 1 && args[0] === '--help') { log(USAGE); return 0; }
-    const [command, ...rest] = args;
+    const [command, ...rawRest] = args;
+    const retouch = command === 'prepare' && rawRest.includes('--retouch');
+    if (rawRest.filter(value => value === '--retouch').length > 1) throw new Error('duplicate-retouch-option');
+    const rest = retouch ? rawRest.filter(value => value !== '--retouch') : rawRest;
     const required = command === 'prepare' ? ['input', 'out'] : command === 'collect' ? ['proof', 'decisions', 'input', 'out']
       : command === 'verify' ? ['proof', 'input'] : null;
     if (!required || rest.length % 2) throw new Error('invalid-command-or-options');
@@ -18,7 +21,7 @@ export async function main(args: string[], log: (message: string) => void = cons
     }
     if (required.some(key => !options.has(key))) throw new Error('missing-required-option');
     if (command === 'prepare') {
-      const proof = await prepare(options.get('input')!, options.get('out')!);
+      const proof = await prepare(options.get('input')!, options.get('out')!, retouch);
       log(CLI_COPY.prepared(proof.items.length, proof.edition));
     } else if (command === 'collect') {
       const decisions = await collect(options.get('proof')!, options.get('decisions')!, options.get('input')!, options.get('out')!);

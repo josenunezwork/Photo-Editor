@@ -24,7 +24,7 @@ export function countNoun(count: number, singular: string, plural = singular + '
 }
 export function dimensionText(width: number, height: number): string { return `${width} × ${height} px`; }
 
-export const USAGE = `studio:proof prepare --input APPROVED_FOLDER --out NEW_PROOF_ROOT
+export const USAGE = `studio:proof prepare [--retouch] --input APPROVED_FOLDER --out NEW_PROOF_ROOT
 studio:proof collect --proof PROOF_ROOT --decisions RETURNED.json --input ORIGINALS --out NEW_COLLECTION_ROOT
 studio:proof verify --proof PROOF_ROOT --input ORIGINALS [--collection COLLECTION_ROOT]
 Send only PROOF_ROOT/client/. Open client/index.html offline. Return the downloaded decisions-<edition>.json.

@@ -1,5 +1,7 @@
 # Client photo selections
 
+For location-specific revision requests, see [Client retouch requests](CLIENT_RETOUCH.md).
+
 Prepare a local proof, send its **`client/` folder only**, and collect the exact originals
 that the client explicitly approves. The client reviews an offline contact sheet in a
 browser and returns a JSON decision file. Nothing is uploaded, published, sent to a
