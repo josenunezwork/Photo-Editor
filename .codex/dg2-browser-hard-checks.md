@@ -10,6 +10,16 @@ Copy this file into the worktree as `.codex/dg2-browser-hard-checks.md` and inde
 `.codex/README.md` under a new section `## DG — delivery-first hard checks` (one table row, same
 format as the `## MKT — marketplace-ready batch` section at `.codex/README.md:761-765`).
 
+> **DEVIATION (implementation, 2026-11-06): Checkout and index.** The owner supplied `astra/dg2` at `c1e365895`, overriding the older base/branch in this header. The spec was already committed and indexed in the MKT section; its existing row moves to the requested DG section. One root writer owns this checkout; specialists perform read-only audits and verification.
+
+> **DEVIATION (implementation, 2026-11-06): Necessary client import.** The owned `client.ts` spread needs its factory import as well. Only that import and spread are added; the status ladder stays byte-identical. The port types use inline type imports inside the three owned method declarations.
+
+> **DEVIATION (implementation, 2026-11-06): Invalid gate results.** `generalImageTaskController.ts`'s existing `checkedGate` accepts any boolean `pass`, including `{pass:true}` or contradictory failures. With `gateVetoesAccept` only, it now validates the exact three-key persisted result, bounded dense unique string arrays, and pass/failure consistency. Flag-off parsing remains unchanged.
+
+> **DEVIATION (implementation, 2026-11-06): Intent changes during gate evaluation.** `advanceIntent` changes `intentRevision` without changing the run epoch. Each of the four ordinary review paths now repeats its stale-revision branch after the gate await when the veto flag is on; the variant callback rechecks `eligible()` as specified. This prevents an older critique being accepted under a direction submitted while the gate waited.
+
+> **DEVIATION (implementation, 2026-11-06): Raster grids and SAM serialization.** RGBA SHA-256 does not encode dimensions, and `evaluateIdentityGate` only receives source dimensions and byte arrays. The cache refuses prepares reusing a digest with another grid and fails evaluate as `dimensions` for any grid mismatch, including equal-area grids. Different-key preparations serialize too, preserving the single-request SAM child contract for direct cache callers.
+
 ---
 
 ## 1. Why this exists (evidence)
@@ -639,3 +649,136 @@ The report must include:
 - the 4 MP evaluate timing;
 - every DEVIATION recorded in the spec;
 - the §9 limits confirmed or corrected.
+
+
+> **DEVIATION (implementation, 2026-11-06): Existing diagnostics inside owned files.** Exact baseline `c1e365895` lint already reports `service.ts`'s unused catch binding and the controller's unused `remainingPlannerCalls` and `let active` prefer-const error. Baseline app typecheck already reports the controller's `Pick<GeneralImageCandidate, "id" | "pixels">` mismatch; baseline scripts typecheck already reports service implicit-any and narrowing errors. Therefore the literal “no error in an owned file” and “every owned file clean” acceptance clauses cannot hold without editing outside the assigned sections. Preserve those baseline diagnostics and require no new diagnostics, comparing their normalized locations as well as counts. The three lint violations were reproduced with exact baseline contents through ESLint stdin.
+
+
+## Implementation receipts — 2026-11-06
+
+Implementation commits:
+
+- `70899eef3` — `feat(dg2): add paired worker identity gate contract and cache`.
+- `039a03a17` — `feat(dg2): veto identity drift across browser delivery paths`.
+
+The new six suites passed **78/78** tests. The four unchanged delivery/identity
+suites passed **53/53** tests. A combined run after all mutation restorations passed
+**131/131**, 10/10 files (`/tmp/dg2-restored-focused.txt`). No existing test file
+was edited. `verify:quick` stops at the same **37** pre-existing application
+TypeScript errors; its lint/test stages do not execute, so their focused checks
+are reported separately. All new TypeScript files pass ESLint.
+
+The process suite uses bearer-authenticated loopback HTTP with a fake SAM runner.
+After a nine-prompt gate prepare on a live task, all eight region calls succeed
+and the ninth is refused. Cancellation aborts a pending prepare and a subsequent
+prepare succeeds. No region-budget fallback or static-only substitute was needed.
+The variant test exercises the real controller batch path, including working
+proofs, independent reviews, selection, finish and delivery; no private helper
+was exposed. The generic existing `(409 delivery-gate-unprepared)` transport
+error is recognized for one reprepare/retry; no new transport error class is used.
+
+### Acceptance against the captured baseline
+
+| Check | Before | After | Comparison |
+| --- | --- | --- | --- |
+| Worker folder | 1,457 passed / 14 failed | 1,483 passed / 14 failed | Exact failed file/test-name set unchanged; 0 added, 0 removed |
+| Controller and library folders | 1,332 passed / 68 failed | 1,384 passed / 68 failed | Exact failed file/test-name set unchanged; 0 added, 0 removed |
+| App typecheck | 37 errors | 37 errors | Same diagnostics after location normalization and union-member display ordering |
+| Scripts typecheck | 43 errors | 43 errors | Same diagnostics after location normalization and union-member display ordering |
+| Changed TypeScript ESLint | 3 existing errors | 3 existing errors | Same service unused catch binding and controller unused/prefer-const findings; no new findings across 17 files |
+| docs:check | 1 error | 1 error | Same service.ts missing literal SECTION MAP |
+| comments:check | 4 violations | 4 violations | Same rule-3 findings in geminiProviderRouting.ts, geminiVariantRanker.ts, modelContract.ts and pixels.ts |
+| automation:check | Pass | Pass | Manifest contract valid |
+
+The after folder runs cover 107 worker files (99 passed, 8 failed) and 156
+controller/library files (130 passed, 26 failed). JSON comparisons use sorted
+`[relative file path, full test name]` pairs. SHA-256 of their compact JSON is
+identical before/after: worker
+`fe0413053b6ea2445205d7bb3aff188734073c12749ad17e4f1a66490aa82fdf`;
+controller/library
+`c46a25dd7b0897a9ef2abc242ee9a6e1979fc8d36e357f0c8dc80904c24cf8d1`.
+The baseline and after JSON/text reports are `/tmp/dg2-{base,after}-{worker,ctl}.{json,txt}`.
+Other after logs are `/tmp/dg2-after-{typecheck,typecheck-scripts,eslint,docs,comments,automation}.txt`.
+
+TypeScript moves existing source locations as lines are inserted. Beyond those
+location changes, three app diagnostic messages and one scripts message differ
+only in union-member display order. The baseline controller TS2345 is now at
+line 1144 instead of 1140; existing service TS7006/narrowing diagnostics likewise
+move. The flag-off runner-semantics test passes in the full controller run.
+
+Both required replay commands exited 0. Excluding `generatedAt`, `elapsedMs`,
+`repo` and `repoHead` produces an empty JSON diff. The last two fields identify
+the different checkout path and commit; no result field is excluded. Both
+reports contain **0/12 deliveries and 12 tasks with no candidates**, so this
+fixture does not supply candidate-bearing delivery proof. Reports are
+`/tmp/dg2-replay-main/replay-pool-dev12-delivery-001.json` and
+`/tmp/dg2-replay-dg2/replay-pool-dev12-delivery-001.json`.
+
+The diff against main for all four frozen modules is empty: `identityGate.ts`,
+`collateralGate.ts`, `generalImageBestEffortDelivery.ts` and
+`generalImageDeadlineReserve.ts`. The independent read-only reviewer reported
+no unresolved material correctness issue. `npm run gate` was not run, as
+required; the integrator owns the combined-tree gate.
+
+### Guard mutations
+
+Each mutation ran independently, exited **1**, and was restored in `finally`
+from its exact pre-mutation bytes. SHA-256 before and after matched, and
+`git diff --stat -- <file>` against the staged intended source was empty after
+every restoration. The final combined focused run was green. Raw output is in
+`/tmp/dg2-mutation-M1.txt` through `M12.txt`; structured receipts are in
+`/tmp/dg2-mutation-receipts.json`.
+
+| Mutation | Deliberate break | Failing test | First failure line |
+| --- | --- | --- | --- |
+| M1 | Disable ordinary accept veto | vetoes a drifted accept before accounting and delivers the next passing candidate | `AssertionError: expected { id: 'candidate-1', …(12) } to match object { review: 'revise', …(2) }` |
+| M2 | Drop product instances before the identity core | fails product hue drift inside the mask and passes a change outside every mask | `AssertionError: expected { …(9) } to match object { pass: false, …(2) }` |
+| M3 | Return pass on transport error | fails closed on transport errors and invalid responses | `AssertionError: expected { pass: true, failures: [], …(1) } to match object { pass: false, …(1) }` |
+| M4 | Bypass strict injected-result validation | fails closed for a invalid gate | `AssertionError: expected { candidateId: 'candidate-1', …(5) } to be null` |
+| M5 | Remove post-await intent recheck | does not accept an old-direction review when steering occurs during the gate wait | `AssertionError: expected 'accepted' not to be 'accepted' // Object.is equality` |
+| M6 | Bypass minor gate filter | filters failing minor-only candidates and still delivers a passing minor candidate | `AssertionError: expected { candidateId: 'candidate-2', …(5) } to be null` |
+| M7 | Disable variant accept veto | vetoes a drifted accepted variant and delivers the passing variant | `AssertionError: expected { id: 'candidate-1', …(12) } to match object { review: 'revise', …(2) }` |
+| M8 | Admit an unknown prepare key | prepare accepts a valid shape and rejects unknown keys, versions, accessors and missing fields | `AssertionError: expected { …(4) } to be null` |
+| M9 | Ignore SAM source digest mismatch | refuses a SAM sourceSha256 identity mismatch | `AssertionError: promise resolved "{ …(4) }" instead of rejecting` |
+| M10 | Drop mandatory product prompts | unions defaults with extras, always requests person and binds the sorted prompt digest | `AssertionError: expected [ 'hat', 'mailbox', 'person' ] to deeply equal [ 'computer monitor', 'hat', …(8) ]` |
+| M11 | Exempt an instance on any target overlap | marks a half-covered instance as target, with alpha greater than zero, and protects below half | `AssertionError: expected { …(9) } to match object { pass: false, targetInstanceIds: [] }` |
+| M12 | Accept equal-area grid substitution | refuses equal-area grid substitution in prepare and evaluate | `AssertionError: expected { …(9) } to match object { pass: false, …(1) }` |
+
+Restoration SHA-256 values (same before/after):
+
+- Controller, M1/M4–M7: `73d5b3c843641ec8cbe97ec4dba68995b03eb9fb9c49c54e3bd9ca05faa067e1`.
+- Worker cache, M2/M9–M12: `fb71ca3f77961cf4ce220e55a3d64f83df3930a9e3cb6d539a7ba4fd82f208ee`.
+- Factory, M3: `9fead31ed9b2424146cc092c8804aac92a3456160b52ac92c20c6a342815feb5`.
+- Wire parser, M8: `b3e587cce30207f963c7294839a0ec1d8d922567d723a9238ef19912648ab1ff`.
+
+### 4 MP timing and qualification boundary
+
+A local fake-segmenter run of `GeneralImageDeliveryGateCache.evaluate` on a
+2048 × 2048 source/candidate with an 800 × 800 product/person mask took
+**3,886.4 ms** and returned `product-hue` and `person-identity` failures. This is
+below the 10-second follow-up threshold. RSS rose from approximately 314 MB to
+1.007 GB; the core still allocates large transient CPU buffers. Preparation and
+native SAM inference are excluded from this timing. No worker-thread move is
+made in this lane.
+
+All tests use fakes; there were no paid APIs, provider calls, subscription CLI
+turns, native SAM inference runs, or research-source edits. The full integration
+gate, browser UI qualification and live image-quality validation are unclaimed.
+The host JSX structure is unchanged and no UI element is added.
+
+### Integration notes and retained limits
+
+Keep both lanes' additions at the ends of `service.ts`'s two route arrays when
+merging MKT2. Its nearby dispatch additions may also overlap textually; preserve
+the separate delivery gate status and early native operation block. CX1 edits
+`types.ts` elsewhere; retain the three optional methods inside
+`GeneralImageWorkerPort`. The DG index section is appended after MKT, so preserve
+MKT1b/MKT2 rows in adjacent `.codex/README.md` conflicts. There is no PLAN or
+CHANGELOG edit; the integrator owns them. No push, merge or rebase is performed.
+
+All §9 limits stand: prompt-missed products are unmeasured; unmarked whole-frame
+product recolors may end without delivery; older/SAM-less workers remain ungated;
+collateral-strong is not evaluated; raster failures remain cached for the
+controller lifetime; task cancellation aborts in-flight checks while already
+settled results survive; explicit human publication is separate and ungated.
+Product lettering remains measurement-only under the unchanged identity core.
