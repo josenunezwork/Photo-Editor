@@ -1,4 +1,5 @@
 import { createGeneralImageStatusRequest } from './statusRequest';
+import { GeneralImageWorkerHttpError } from './errors';
 import { GENERAL_IMAGE_IMAGE_VARIANTS_SCHEMA } from './imageVariantTypes';
 import { parseGeneralImageImageVariantsRequest, parseGeneralImageImageVariantsResult, parseGeneralImageImageVariantsSelectRequest, parseGeneralImageImageVariantsSelectResult, parseGeneralImageImageVariantsFinishRequest, parseGeneralImageImageVariantsFinishResult, parseGeneralImageImageVariantsRevokeRequest, parseGeneralImageImageVariantsRevokeResult } from './imageVariantProtocol';
 import { GENERAL_IMAGE_ORIGINAL_REFERENCE_SCHEMA } from './originalReferenceTypes';
@@ -94,6 +95,11 @@ function createTransport(pairingUri: string) {
         const base = Math.min(4_000, 250 * 2 ** Math.min(attempt, 4));
         await wait(Math.round(base * (0.75 + Math.random() * 0.25)), requestSignal);
         continue;
+      }
+      if (path === 'delivery-gate/status') {
+        const refusal = readExactDataRecord(value, { required: ['code'] });
+        const code = typeof refusal?.code === 'string' && /^[a-z-]{1,64}$/.test(refusal.code) ? refusal.code : null;
+        throw new GeneralImageWorkerHttpError(response.status, code);
       }
       if (isExactDataRecord(value) && value.code === 'model-turn-refused' && typeof value.reason === 'string' && ['output-incomplete', 'invalid-json', 'invalid-proposal', 'wrong-role', 'provider-refused'].includes(value.reason)) {
         const receipt = parseGeneralImageModelReceipt(value.receipt);

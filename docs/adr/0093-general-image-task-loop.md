@@ -661,8 +661,12 @@ The paired product host probes `GET /v1/delivery-gate/status` independently of t
 ordered worker-status feature negotiation. Its `general-image-delivery-gate-v1`
 response carries `ready`, `segmentation` (`sam3.1-multiplex` or `null`), and
 `gateVersion`. Readiness means the native segment method is installed, not that
-warmup has finished. An older worker answers 404; an unavailable or invalid probe
-leaves pairing usable with the existing ungated behavior.
+warmup has finished. An authenticated older worker answers an exact
+`404 {code: "not-found"}` refusal; that response and a strictly valid `ready:false`
+status preserve the existing ungated behavior. Malformed status, server errors,
+disconnects and timeouts refuse pairing before a controller is created, with a
+retryable identity-check reason. Retrying pairing performs a fresh capability
+check. Caller aborts propagate instead of selecting compatibility behavior.
 
 `POST /v1/delivery-gate/prepare` sends only the source and additive product prompts.
 The worker always includes the frozen product prompts and `person`, admits masks
@@ -673,7 +677,10 @@ half of an instance must overlap the target to exempt its hue/identity check.
 The wire carries no thresholds or rule switches. These host-only operations use
 the native scheduler and never spend planner region operations or register model
 region handles. They may run without a live task grant; task cancellation still
-aborts in-flight work.
+aborts in-flight work and revokes the grant. An unintentional gate-fetch
+disconnect or client timeout cancels only that request, preserving the live task
+grant and its intermediate resources while releasing the native scheduler slot.
+Other routes retain their existing disconnect behavior.
 
 Transport, timeout, abort, invalid result and unavailable preparation fail closed.
 An unsettled result also fails a delivery decision. A successful segmentation

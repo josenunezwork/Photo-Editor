@@ -102,7 +102,7 @@ runner behaviour and offline replay of saved runs stay byte-identical.
 6. **Do not touch the status features ladder.** `client.ts:127-171` and `service.ts:499-501` form
    an ordered, 13-rung negotiation. Capability advertisement for this feature goes through its own
    control route, `GET /v1/delivery-gate/status`. An older worker answers 404
-   (`service.ts:516`), and the client maps any error to "unavailable". Do not bump
+   (`service.ts:516`); only an authenticated 404 with the exact `not-found` refusal maps to unsupported. Indeterminate probes refuse pairing with a retryable reason, and caller aborts propagate. Do not bump
    `GENERAL_IMAGE_PROTOCOL`. The only edits allowed in `service.ts:495-560` are: one new element
    in the `isControl` GET array (`:514`), two new elements in the `isOperation` array (`:515`), a
    new sibling `if (path === '/v1/delivery-gate/status') { … return; }` block placed **after** the
@@ -190,7 +190,10 @@ treats it as opaque.
   to `isOperation` at `:515`.
   - Handle both in **one early block placed after the body is read (`:549-551`) and before the
     `taskId` block at `:862`**. Set `operation.taskId` from the parsed request so `/v1/cancel`
-    aborts them.
+    aborts them. Mark gate operations for request-local cancellation: an unintentional
+    disconnect or client timeout aborts only the request and releases its scheduler slot, without
+    revoking the grant or retiring its intermediate resources. Explicit Stop retains task-wide
+    cancellation and cleanup. Other routes retain their previous semantics.
   - Neither route requires a live task grant. The best-effort pick can run after a stop.
   - Acquire `scheduler.acquireNative(controller.signal)`, as `:1117` does for native work, and
     release it in the existing `finally` path.
@@ -270,8 +273,9 @@ export const DELIVERY_GATE_ADMISSION = Object.freeze({ minScore: 0.8, minArea: 5
   `createGeneralImageDeliveryGateClient(request: (path, body, signal, timeoutMs?) => Promise<unknown>)`.
   Follow the `repairInputClient.ts:8` pattern. It returns:
   - `deliveryGateStatus(signal)`: GET `delivery-gate/status`, `request(path, null, signal)`. It
-    returns the parsed status, or `null` on **any** error or invalid shape (an old worker answers
-    404).
+    returns the strictly parsed status, or `null` only for an authenticated legacy HTTP 404
+    with exact `{code: "not-found"}`. Invalid shape/JSON, HTTP failures, transport failures and
+    timeout throw a typed retryable capability error; caller aborts retain their original reason.
   - `prepareDeliveryGate(input, signal)`: parse the request first, then POST
     `delivery-gate/prepare` and return the result through the strict parser (throw on null). It
     checks that the returned `sourceSha256` and `promptsSha256` are 64-hex strings.
@@ -281,7 +285,9 @@ export const DELIVERY_GATE_ADMISSION = Object.freeze({ minScore: 0.8, minArea: 5
 - Extend `GeneralImageWorkerPort` (`types.ts:306-323`) with the three **optional** methods.
 - `request` maps the 409 `delivery-gate-unprepared` to a generic `Error` whose message contains
   `(409 delivery-gate-unprepared)` (`client.ts:104-105`). The gate factory recognises that message.
-  No new error class is needed. Adding a typed error is also fine; record which you chose.
+  That evaluate retry remains unchanged. Status refusals instead carry typed HTTP status/code
+  through `GeneralImageWorkerHttpError`; inconclusive probes use
+  `GeneralImageDeliveryGateStatusError` and never parse a message for compatibility.
 
 ### 4.4 Gate factory (`src/automationRuntime/generalImage/generalImageWorkerDeliveryGate.ts`, new)
 
@@ -376,13 +382,18 @@ export function createGeneralImageWorkerDeliveryGate(worker: Pick<GeneralImageWo
 ```tsx
 const worker = createGeneralImageWorkerClient(pairingAddress);
 const status = await worker.status(signal);
-const gateStatus = await worker.deliveryGateStatus?.(signal).catch(() => null) ?? null;
+const gateStatus = await worker.deliveryGateStatus?.(signal);
+signal.throwIfAborted();
+if (gateStatus === undefined) throw new GeneralImageDeliveryGateStatusError('invalid-response');
 const deliveryPolicy = gateStatus?.ready === true ? { gate: createGeneralImageWorkerDeliveryGate(worker), gateVetoesAccept: true } : null;
 return { controller: createGeneralImageTaskController(worker, actions.generalImage, deliveryPolicy ? { deliveryPolicy } : {}), status };
 ```
 
-A failed gate-status probe never fails pairing. A worker without the capability keeps today's
-behaviour. Record this limitation in the report. Besides the `pairWorker` body you may add the one
+The planner ruling supersedes the original catch-all fallback: an indeterminate probe refuses
+pairing before controller construction, with a visible identity-check retry reason. Retrying pairing
+performs a fresh capability check. Only a positively identified legacy worker or strictly valid
+`ready: false` status keeps previous ungated compatibility; valid `ready: true` installs the gate.
+Aborts remain aborts. Besides the `pairWorker` body you may add the one
 `import { createGeneralImageWorkerDeliveryGate } from '@/automationRuntime/generalImage/generalImageWorkerDeliveryGate';`
 line next to the existing controller import (`GeneralImageTaskHost.tsx:8`).
 
@@ -625,7 +636,8 @@ npm run -s comments:check 2>&1 | tee /tmp/dg2-base-comments.txt | tail -3  # exp
 - A whole-frame generative recolour of the product, with no target region and no selection, is
   vetoed (the runner's `case.hardCheck.targets` has no product equivalent yet). Such a task ends
   without delivery instead of delivering drift. This is the intended delivery-first trade.
-- A worker without the capability (older build, SAM 3.1 not installed) runs ungated, as today.
+- A positively identified legacy worker (authenticated exact 404 refusal) or a strictly valid
+  `ready:false` worker runs ungated for compatibility. Indeterminate status refuses pairing.
 - `collateral-strong` is not evaluated in product. The worker passes no collateral regions.
 - The controller caches a gate result per raster for the life of the controller (`gateResults`).
   A transient worker failure (busy past retries, worker restart, timeout) therefore fails that
@@ -782,3 +794,103 @@ collateral-strong is not evaluated; raster failures remain cached for the
 controller lifetime; task cancellation aborts in-flight checks while already
 settled results survive; explicit human publication is separate and ungated.
 Product lettering remains measurement-only under the unchanged identity core.
+
+
+## Follow-up — capability uncertainty and request-local cancellation (2026-11-06)
+
+> **DEVIATION (implementation, 2026-11-06): Planner capability ruling.** The owner superseded §4.6 and the related §3.6/§4.3 catch-all fallback. On clean `astra/dg2` at `e8ba39a96`, the product host and client both converted all probe errors to unsupported. Only authenticated legacy `404 {code:'not-found'}` and a valid `ready:false` now preserve compatibility; invalid or inconclusive status prevents controller creation until a fresh successful pairing check. The transport exposes typed HTTP status/code for this route only. Caller aborts propagate. `GeneralImageTaskPanel` needed a narrowly scoped typed-error copy mapping because its existing catch hid the specific retry reason. The status feature ladder and all other transport routes remain unchanged.
+
+> **DEVIATION (implementation, 2026-11-06): Gate cancellation scope.** A client disconnect during a gate request called global `cancel(taskId)`, revoking the active task. Avoiding that call alone is insufficient: `cleanup(operation)` also retired a task's intermediate host on any aborted operation. Gate operations now carry a request-local cancellation marker used by both paths. Their `operation.taskId` remains intact for explicit Stop, grant expiry and service shutdown; the existing native scheduler and finalizer own release and settlement. No grant, identity threshold, admission or controller delivery rule changes.
+
+> **DEVIATION (implementation, 2026-11-06): Follow-up verification scope.** The owner requires focused one-worker tests, one restored mutation per fix, no broad suite while the MKT2 browser-slot marker is active, and a local commit only. This follow-up compares app/scripts diagnostics and documentation/lint checks against a fresh `e8ba39a96` baseline; historical full-folder failure sets above are not rerun or claimed as current. The integrator continues to own PLAN/CHANGELOG and the combined landing gate.
+
+
+### Follow-up verification receipts
+
+All commands ran with local fakes and no paid/provider calls. Test commands use
+`npx vitest run --maxWorkers=1 --no-file-parallelism`. The browser-slot ready/done
+markers were absent at the opening and final checks; no broad suite or landing
+gate ran. The root wrote all changes; the Sol reviewer was read-only.
+
+- Fresh starting baseline `e8ba39a96`: the existing client, host and delivery-gate
+  service suites passed **12/12** in **1.81 s**.
+- Exact baseline reproduction: substituting that commit's `client.ts`,
+  `deliveryGateClient.ts`, `GeneralImageTaskHost.tsx` and `service.ts` reproduced
+  both selected regressions: malformed capability status resolved to an ungated
+  controller; the next ordinary turn after gate-fetch abort returned **409**.
+  Both selected tests pass after restoring the intended source bytes, with the
+  second turn returning **200**. All four restoration hashes match.
+- The final restored focused run passed **153/153 across 13 files in 4.69 s**:
+  `deliveryGateProtocol.test.ts`, `deliveryGateClient.test.ts`,
+  `generalImageWorkerDeliveryGate.test.ts`,
+  `generalImageTaskController.deliveryGateVeto.test.ts`, `deliveryGate.test.ts`,
+  `service.deliveryGate.process.test.ts`, the four unchanged delivery/identity
+  suites from §7.2, `GeneralImageTaskHost.test.tsx`, and the new
+  `GeneralImageTaskHost.deliveryGate.test.tsx` and
+  `GeneralImageTaskPanel.deliveryGate.test.tsx`.
+- Three existing service cancellation/slot tests passed (**3 passed, 100
+  deselected**, 0.942 s), selected with `-t 'cancels only the requested task while
+  independent model turns run|serializes local compute across tasks and
+  cancellation releases the next task|keeps cancel available while a status
+  probe waits'`. Two existing transport busy/backoff-abort tests passed
+  (**2 passed, 19 deselected**, 0.989 s), selected with
+  `-t 'retries 429 busy|aborts promptly during 429'`.
+- The 13 host composition cases use the real worker client and controller
+  factory through the product `pairWorker` callback, with controlled HTTP
+  responses. They cover authenticated legacy 404, valid `ready:false`,
+  `ready:true` with actual prepare/evaluate transport, malformed shape/JSON,
+  HTTP 503/403/unidentified or malformed 404, disconnect, timeout (including
+  the transport deadline), caller abort, and fresh-probe recovery. The panel
+  case verifies the specific retry copy and disabled Start.
+- The 11 service cases use authenticated real loopback HTTP, fake SAM and a fake
+  image backend. The new abort and actual factory-timeout cases run the real
+  browser worker transport, redirected only to an ephemeral test port with the
+  required Origin header. They admit live tasks through `/turn`; the resource
+  variants also generate a real intermediate artifact and require strict
+  parsed `ready` evidence before gate cancellation. Subsequent ordinary turns
+  return 200, no intermediate retirement occurs, and gate preparation can use
+  the native slot again. Explicit `/cancel` aborts the gate, retires the
+  intermediate host, and makes the subsequent turn return 409. No live SAM,
+  Docker execution or image service is used.
+
+| Check | Fresh baseline | Follow-up | Comparison |
+| --- | --- | --- | --- |
+| App TypeScript / verify:quick first stage | 37 errors | 37 errors | Same file/code multiset; four messages vary only in union display ordering; no new diagnostic |
+| Scripts TypeScript | 43 errors | 43 errors | Same file/code multiset; one message varies only in union display ordering; service locations shift by two lines |
+| Owned-file ESLint | 1 error | 1 error | Same pre-existing service unused catch binding; location 965 moves to 967; all other owned files clean |
+| docs:check | 1 error | 1 error | Exact same service SECTION MAP failure |
+| comments:check | 4 violations | 4 violations | Exact same existing violations |
+| automation:check | Previously recorded pass | Pass | Manifest valid |
+
+`verify:quick` exits at its unchanged TypeScript baseline, so its subsequent
+lint/test stages remain unexecuted; the independent focused checks above supply
+that evidence. Full-folder failure lists, browser execution, live-provider
+qualification, the old replay and 4 MP benchmark were not rerun for this narrow
+follow-up. The controller and the four frozen identity/delivery modules have
+an empty diff against `e8ba39a96`.
+
+| Mutation | Selected regression | Observed failure | Restore |
+| --- | --- | --- | --- |
+| F1: restore host catch-all fallback | `refuses bad shape` | Promise resolved with a controller instead of rejecting | Byte-identical; SHA-256 `e16bf72f09aed5c1bf7db9faf0c8d096984e27bea2db2d344e82e359acb9c14f` |
+| F2: restore global cancel on gate disconnect | `keeps.*false, timeout: false` | Expected 200, received 409 on the subsequent turn | Byte-identical; service SHA-256 below |
+| F3: restore intermediate retirement on local gate abort | `keeps.*true, timeout: false` | Expected `retire` not called; observed one call | Byte-identical; service SHA-256 below |
+
+Every mutation exited 1 and restored in `finally`. The service SHA-256 before
+and after both F2/F3 is
+`839d9b48f1e08038b64bca308ed758b8389045d18f64643537cabd47bb6b6ded`.
+The full focused green run followed all three restores. Exact baseline
+substitution/restoration then repeated the two reported failure-path checks.
+
+Raw receipts: `/tmp/dg2-followup-{base-focused,exact-baseline-repro,exact-restored,restored-focused,existing-cancel,existing-transport}.txt`,
+`/tmp/dg2-followup-{exact-comparison,mutations,baseline-comparison}.json`,
+`/tmp/dg2-followup-mutation-F{1,2,3}.txt`, and
+`/tmp/dg2-followup-{base,after}-{scripts,docs,comments,lint}.txt`.
+The app baseline is `base-types.txt`; the after `verify:quick` log is
+`after-quick.txt`, under the same `/tmp/dg2-followup-` prefix.
+
+The read-only reviewer inspected the restored diff and receipts and reported
+no remaining finding. Existing §9 semantic limits remain, with the compatibility
+rule narrowed above. In particular, a gate failure still fails and caches that
+raster for the controller lifetime; preserving the task grant does not turn the
+failed raster into an automatic pass. This is local qualification only. No push,
+merge, rebase, paid API or live image generation was performed.

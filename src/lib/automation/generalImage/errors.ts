@@ -1,8 +1,25 @@
 import { readExactDataRecord } from '@/lib/automation/core/exactData';
+import { GENERAL_IMAGE_DELIVERY_GATE_STATUS_RETRY_COPY } from './deliveryGateCopy';
 import type { GeneralImageModelReceipt } from './types';
 import type { GeneralImageRegionRefusalReason } from './regionTypes';
 export type GeneralImageModelTurnFailureReason = 'output-incomplete' | 'invalid-json' | 'invalid-proposal' | 'wrong-role' | 'provider-refused' | 'model-budget-exhausted' | 'model-repair-limit-reached' | 'routing-policy-changed' | 'model-provider-unavailable' | 'invalid-model-receipt';
 export type GeneralImageModelTurnErrorReason = GeneralImageModelTurnFailureReason;
+
+/** HTTP identity stays separate from display text so compatibility cannot be inferred from a message. */
+export class GeneralImageWorkerHttpError extends Error {
+  constructor(readonly status: number, readonly code: string | null) {
+    super(`The local image worker refused the request (${status}${code ? ` ${code}` : ''}).`);
+    this.name = 'GeneralImageWorkerHttpError';
+  }
+}
+
+/** An indeterminate capability refuses pairing; a fresh probe may recover it. */
+export class GeneralImageDeliveryGateStatusError extends Error {
+  constructor(readonly reason: 'invalid-response' | 'http' | 'transport' | 'timeout', options?: ErrorOptions) {
+    super(GENERAL_IMAGE_DELIVERY_GATE_STATUS_RETRY_COPY, options);
+    this.name = 'GeneralImageDeliveryGateStatusError';
+  }
+}
 
 export function isRepairableGeneralImageModelTurnFailure(reason: GeneralImageModelTurnFailureReason): boolean {
   return reason === 'output-incomplete' || reason === 'invalid-json' || reason === 'invalid-proposal' || reason === 'wrong-role';

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createGeneralImageDeliveryGateClient } from './deliveryGateClient';
+import { GeneralImageDeliveryGateStatusError, GeneralImageWorkerHttpError } from './errors';
 import { GENERAL_IMAGE_DELIVERY_GATE_SCHEMA as version, type GeneralImageDeliveryGatePrepareRequest, type GeneralImageDeliveryGateEvaluateRequest } from './deliveryGateTypes';
 
 const source = { width: 1, height: 1, rgbaBase64: 'AQID/w==' };
@@ -11,15 +12,19 @@ const result = { version, gateVersion: 1, pass: true, failures: [], measured: []
 const signal = new AbortController().signal;
 
 describe('delivery gate client', () => {
-  it('uses an independent metadata GET and returns unavailable on every probe failure', async () => {
+  it('uses an independent metadata GET and recognizes only an explicit legacy refusal', async () => {
     const request = vi.fn(async () => ({ version, ready: true, segmentation: 'sam3.1-multiplex', gateVersion: 1 }));
     const client = createGeneralImageDeliveryGateClient(request);
     expect(await client.deliveryGateStatus(signal)).toMatchObject({ ready: true });
     expect(request).toHaveBeenCalledWith('delivery-gate/status', null, signal);
-    for (const error of [new Error('(404 not-found)'), new Error('network'), new DOMException('aborted', 'AbortError')]) {
-      request.mockRejectedValueOnce(error); expect(await client.deliveryGateStatus(signal)).toBeNull();
+    request.mockRejectedValueOnce(new GeneralImageWorkerHttpError(404, 'not-found'));
+    expect(await client.deliveryGateStatus(signal)).toBeNull();
+    for (const error of [new Error('(404 not-found)'), new Error('network'), new GeneralImageWorkerHttpError(503, 'worker-failed')]) {
+      request.mockRejectedValueOnce(error); await expect(client.deliveryGateStatus(signal)).rejects.toBeInstanceOf(GeneralImageDeliveryGateStatusError);
     }
-    expect(await createGeneralImageDeliveryGateClient(async () => ({ ready: true })).deliveryGateStatus(signal)).toBeNull();
+    const aborted = new DOMException('aborted', 'AbortError');
+    request.mockRejectedValueOnce(aborted); await expect(client.deliveryGateStatus(signal)).rejects.toBe(aborted);
+    await expect(createGeneralImageDeliveryGateClient(async () => ({ ready: true })).deliveryGateStatus(signal)).rejects.toMatchObject({ reason: 'invalid-response' });
   });
   it('sends source and candidate in separate strictly parsed calls', async () => {
     const request = vi.fn(async (path: string) => path.endsWith('prepare') ? prepared : result);
@@ -40,6 +45,6 @@ describe('delivery gate client', () => {
     await expect(client.evaluateDeliveryGate(evaluation, signal)).rejects.toThrow('(409 delivery-gate-unprepared)');
     const abort = new AbortController(); abort.abort();
     await expect(client.prepareDeliveryGate(prep, abort.signal)).rejects.toThrow();
-    expect(await client.deliveryGateStatus(abort.signal)).toBeNull(); expect(request).toHaveBeenCalledTimes(3);
+    await expect(client.deliveryGateStatus(abort.signal)).rejects.toBe(abort.signal.reason); expect(request).toHaveBeenCalledTimes(3);
   });
 });

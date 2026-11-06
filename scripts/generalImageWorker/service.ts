@@ -108,7 +108,7 @@ const HOST = '127.0.0.1'; const PORT = 48732; const MAX_TASKS = 128; const MAX_P
 interface CompositeReviewHold { readonly ceiling: number; readonly intentEpoch: number; outputId: string | null; candidatePixelDigest: string | null }
 interface VariantRequestRecord { readonly taskId: string; readonly intentEpoch: number; readonly requestId: string; readonly controller: AbortController; readonly pending: Set<Promise<void>>; generationAttached: boolean; generationAdmitted: boolean; batch: ImageVariantsBatch | null; revoked: boolean; failedCleanup: boolean; drain: Promise<GeneralImageImageVariantsRevokeResult | null> | null; result: GeneralImageImageVariantsRevokeResult | null }
 interface TaskGrant extends IntermediateTaskBudget { variants?: ImageVariantsBatch; variantRequests?: Map<string, VariantRequestRecord>; readonly originalReferenceAdmission?:GeneralImageOriginalReferenceAdmission; diagnosticCandidate?:DiagnosticCandidateRegistry; diagnosticCandidateThrough?:number; diagnosticCandidateEnded?:boolean; diagnosticCandidateBlocked?:boolean; diagnosticBudget?:DiagnosticMapBudget; diagnosticRasters?:DiagnosticRasterRegistry; diagnosticRetired?:boolean; diagnosticBlocked?:boolean; compositeNegotiated?: boolean; compositeReviewHold?: CompositeReviewHold; readonly intermediateAdmission?: GeneralImageIntermediateTaskAdmission; intermediateHost?: IntermediateArtifactTaskHost; intermediateAttempted?: boolean; intermediateRetirement?: Promise<void>; readonly expires: number; readonly maxCost: number; readonly identity: string; readonly maxModelCost: number; readonly modelPolicy: string; readonly sharing: boolean; readonly assets: GeneralImageModelRequest['assets']; readonly images: boolean; imageBlocked: boolean; readonly imageService: GeneralImageWorkerStatus['imageService']; calls: number; repairCalls: number; modelCost: number; experiments: number; imageCalls: number; regionCalls: number; reservedRegionCalls: number; cost: number; intentEpoch: number | null; revoked: boolean; readonly preparations: GeneralImageMethodRegionPreparations; regions: GeneralImageTaskRegionRegistry | null; working: WorkingInputRegistry | null; workingContext: GeneralImageModelRequest | null }
-interface Operation { diagnosticCandidateRevision?:number; diagnosticCandidate?:boolean; diagnosticRetirement?:boolean; diagnosticRaster?:boolean; taskId: string | null; collectionParentKey:string|null; collectionEpochKey:string|null; readonly controller: AbortController; readonly settled: Promise<void>; settle(): void; cleanup: Promise<void> | null; computeStarted: boolean }
+interface Operation { requestLocalCancellation?: boolean; diagnosticCandidateRevision?:number; diagnosticCandidate?:boolean; diagnosticRetirement?:boolean; diagnosticRaster?:boolean; taskId: string | null; collectionParentKey:string|null; collectionEpochKey:string|null; readonly controller: AbortController; readonly settled: Promise<void>; settle(): void; cleanup: Promise<void> | null; computeStarted: boolean }
 function allowedOrigin(origin: string): boolean {
   try { const u = new URL(origin); return u.origin === origin && !u.username && !u.password && (u.protocol === 'https:' || (u.protocol === 'http:' && u.hostname === HOST)); }
   catch { return false; }
@@ -281,7 +281,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
   const cleanup = (operation: Operation): Promise<void> => {
     if (!operation.cleanup) operation.cleanup = (async () => {
       const grant = operation.taskId ? grants.get(operation.taskId) : null;
-      if (grant?.intermediateHost && operation.controller.signal.aborted && (!operation.diagnosticRetirement || grant.revoked)) {
+      if (grant?.intermediateHost && operation.controller.signal.aborted && (!(operation.diagnosticRetirement || operation.requestLocalCancellation) || grant.revoked)) {
         grant.intermediateRetirement ??= grant.intermediateHost.retire();
         await grant.intermediateRetirement;grant.working?.revoke();releaseCompositeReviewHold(grant);
       }
@@ -488,7 +488,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
     const disconnect = () => {
       if (response.writableEnded) return;
       controller.abort();
-      if (operation?.taskId) {
+      if (operation?.taskId && !operation.requestLocalCancellation) {
         void cancel(operation.taskId).catch(() => undefined);
       }
     };
@@ -557,6 +557,8 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
       if (path === '/v1/delivery-gate/prepare' || path === '/v1/delivery-gate/evaluate') {
         const parsed = parseDeliveryGateOperation(path, value);
         if (!parsed) { send(response, 400, { code: 'invalid-request' }, origin); return; }
+        // Disconnect only cancels this check; taskId still binds explicit Stop to the operation.
+        operation.requestLocalCancellation = true;
         operation.taskId = parsed.taskId;
         if (!deliveryGateCache) { send(response, 503, { code: 'delivery-gate-unavailable' }, origin); return; }
         releaseSlot = await scheduler.acquireNative(controller.signal);

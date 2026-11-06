@@ -8,7 +8,8 @@ import type { GeneralImageMethodVersion, GeneralImageSelectedMethodEvidence, Gen
 import type { ChangeEvent } from 'react';
 import { GENERAL_IMAGE_LIMITS, type GeneralImageAsset, type GeneralImageAssetRole, type GeneralImageCandidate, type GeneralImageCapture, type GeneralImagePace, type GeneralImageTaskController, type GeneralImageTaskInput, type GeneralImageTaskView, type GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
-import { GeneralImageWorkerUpdateRequiredError } from '@/lib/automation/generalImage/errors';
+import { GeneralImageDeliveryGateStatusError, GeneralImageWorkerUpdateRequiredError } from '@/lib/automation/generalImage/errors';
+import { GENERAL_IMAGE_DELIVERY_GATE_STATUS_RETRY_COPY } from '@/lib/automation/generalImage/deliveryGateCopy';
 import { Dialog } from '@/ui/primitives/Dialog';
 import { useFocusHandoffs } from '@/ui/automation/agentRun/workspace/focusHandoff';
 import { ASK_CONTROL_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
@@ -349,7 +350,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
         error: paired.status.runtime === 'ready' && paired.status.providerReady ? null : COPY.unavailable });
     } catch (error) {
       if (!request.signal.aborted && mounted.current) {
-        setError(error instanceof GeneralImageWorkerUpdateRequiredError ? COPY.workerUpdateRequired : COPY.unavailable);
+        setError(error instanceof GeneralImageDeliveryGateStatusError ? GENERAL_IMAGE_DELIVERY_GATE_STATUS_RETRY_COPY : error instanceof GeneralImageWorkerUpdateRequiredError ? COPY.workerUpdateRequired : COPY.unavailable);
       }
     } finally {
       if (pairingRequest.current === request && mounted.current) setPairing(false);
