@@ -113,7 +113,10 @@ describe('native composition review settlement', () => {
     else { clock = GENERAL_IMAGE_LIMITS.taskTimeoutMs; await vi.advanceTimersByTimeAsync(GENERAL_IMAGE_LIMITS.taskTimeoutMs); }
     resolveCritic(review('accept', ['req-1']));
     await started;
-    expect(controller.getSnapshot().phase).toBe(mode === 'stop' ? 'stopped' : 'expired');
+    // Best-effort delivery (default on): at the deadline the checked, still-unreviewed candidate is handed over ('partial',
+    // 'deadline-none', basis 'best-effort') instead of expiring with nothing; the late accept still does not rewrite the terminal.
+    expect(controller.getSnapshot().phase).toBe(mode === 'stop' ? 'stopped' : 'partial');
+    if (mode === 'deadline') expect(controller.getSnapshot()).toMatchObject({ terminalReason: 'deadline-none', delivery: { basis: 'best-effort' } });
     expect(canvas.releaseComposition).toHaveBeenCalledWith('stage-1');
   });
   it('retains the better incumbent and keeps unmet requirements open in until-complete pace', async () => {

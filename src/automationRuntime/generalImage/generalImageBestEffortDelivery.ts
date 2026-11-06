@@ -1,0 +1,219 @@
+import type { GeneralImageCandidate, GeneralImageDeliveryGateResult, GeneralImageInspectionRect, GeneralImagePixels, GeneralImageVerifiedFacts } from '@/lib/automation/generalImage/types';
+import type { GeneralImageQualityFinding } from '@/lib/automation/generalImage/qualityEvidenceTypes';
+import { decodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import { parseGeneralImageCollateralBoxes } from '@/lib/automation/generalImage/collateralFacts';
+
+/**
+ * Always-deliver selection. When a task stops before an accepted or minor-only result, the controller still hands over the best
+ * candidate that shows no obvious failure: hard checks passed, every verified fact held, the injected gate (product identity and
+ * lettering drift) passed, and no visible new artifact (an introduced critical or major finding). Pure and deterministic: the same
+ * candidates in any order give the same pick. The runner and the offline replay import this module, so it stays free of controller state.
+ */
+
+/** Stop causes a best-effort delivery names; the controller maps its terminal points onto these. */
+export type GeneralImageBestEffortCause = 'uncertain-stopped' | 'deadline' | 'budget' | 'repair-limit' | 'model-call-limit' | 'model-allowance' | 'inspection-limit' | 'planner-complete';
+/** Summary copy for a best-effort delivery, one line per stop cause; the runner and summarize mirror these strings byte for byte. */
+export const GENERAL_IMAGE_BEST_EFFORT_COPY: Readonly<Record<GeneralImageBestEffortCause, string>> = Object.freeze({
+  'uncertain-stopped': 'Best effort: the critic could not reach a verdict, so the best result that passed the host checks is delivered without an accepted review.',
+  deadline: 'Best effort: little task time remains, so the best result that passed the host checks is delivered without an accepted review.',
+  budget: 'Best effort: the task model-call budget is nearly spent, so the best result that passed the host checks is delivered without an accepted review.',
+  'repair-limit': 'Best effort: the repair-route call limit was reached, so the best result that passed the host checks is delivered without an accepted review.',
+  'model-call-limit': 'Best effort: the task model-call limit was reached, so the best result that passed the host checks is delivered without an accepted review.',
+  'model-allowance': 'Best effort: the model cost allowance ran out, so the best result that passed the host checks is delivered without an accepted review.',
+  'inspection-limit': 'Best effort: the close-up allowance ran out, so the best result that passed the host checks is delivered without an accepted review.',
+  'planner-complete': 'Best effort: the planner ended the task before an accepted result, so the best result that passed the host checks is delivered without an accepted review.',
+});
+
+/** The gate result recorded when no gate is configured. */
+export const GENERAL_IMAGE_DELIVERY_NO_GATE: GeneralImageDeliveryGateResult = Object.freeze({ pass: true, failures: Object.freeze([]), measured: Object.freeze([]) });
+/** A gate that throws or rejects fails the candidate; it never passes one. */
+export const generalImageDeliveryGateError = (error: unknown): GeneralImageDeliveryGateResult => Object.freeze({ pass: false, failures: Object.freeze([`gate-error: ${error instanceof Error ? error.message : String(error)}`]), measured: Object.freeze([]) });
+
+/** Lexicographic key; smaller is better. */
+export type GeneralImageDeliveryRank = readonly number[];
+/** A gate is either a result already measured or a synchronous check; a throw counts as a fail. */
+export type GeneralImageDeliveryGate = GeneralImageDeliveryGateResult | ((candidate: GeneralImageCandidate) => GeneralImageDeliveryGateResult);
+
+const openFindings = (candidate: GeneralImageCandidate): readonly GeneralImageQualityFinding[] =>
+  candidate.qualityEvidence?.findings.filter(finding => finding.disposition !== 'nonissue' && finding.severity !== 'none') ?? [];
+const severe = (finding: GeneralImageQualityFinding) => finding.severity === 'critical' || finding.severity === 'major';
+
+/** Verified facts are read defensively: a candidate recorded before a fact existed simply passes it. */
+function failedFact(candidate: GeneralImageCandidate): boolean {
+  const facts = candidate.verifiedFacts as Partial<GeneralImageVerifiedFacts> | undefined;
+  return facts?.dimensionsMatchSource === false || facts?.sourceAlphaPreserved === false || facts?.outsidePermissionPreserved === false;
+}
+function regressedFromParent(candidate: GeneralImageCandidate): boolean {
+  const loose = candidate as { readonly preservation?: unknown; readonly regressedFromParent?: unknown };
+  const preservation = typeof loose.preservation === 'object' && loose.preservation !== null ? (loose.preservation as { result?: unknown }).result : loose.preservation;
+  return preservation === 'regressed' || loose.regressedFromParent === true;
+}
+/** Review order from the controller's `candidate-N` ids, so the tie-break does not depend on array order. */
+const reviewOrder = (candidate: GeneralImageCandidate): number => { const match = /(\d+)$/.exec(candidate.id); return match ? Number(match[1]) : 0; };
+
+/** Why a candidate cannot be delivered before any gate runs, or null when the gate is the only check left. */
+export function generalImageDeliveryStaticIneligibility(candidate: GeneralImageCandidate): 'hard-checks' | 'verified-fact' | 'introduced-artifact' | null {
+  if (candidate.hardChecks !== 'passed') return 'hard-checks';
+  if (failedFact(candidate)) return 'verified-fact';
+  if (openFindings(candidate).some(finding => finding.origin === 'introduced' && severe(finding))) return 'introduced-artifact';
+  return null;
+}
+/** Evaluates a gate; a missing gate passes and a throwing gate fails. */
+export function generalImageDeliveryGateResult(candidate: GeneralImageCandidate, gate: GeneralImageDeliveryGate | null | undefined): GeneralImageDeliveryGateResult {
+  if (gate === null || gate === undefined) return GENERAL_IMAGE_DELIVERY_NO_GATE;
+  if (typeof gate !== 'function') return gate;
+  try {
+    const result = gate(candidate);
+    return result && typeof result.pass === 'boolean' ? result : generalImageDeliveryGateError('invalid gate result');
+  } catch (error) { return generalImageDeliveryGateError(error); }
+}
+
+/**
+ * 0 accepted; 1 revise whose open findings are all minor; 2 uncertain (kept as `unreviewed` with this intent's review context) and no
+ * open finding; 3 revise with a major finding and no critical one, or a revise that localized nothing; 4 everything else (reject,
+ * a critical finding, a stale intent, or no review at all).
+ */
+function verdictTier(candidate: GeneralImageCandidate, intentRevision: number, open: readonly GeneralImageQualityFinding[]): number {
+  const current = candidate.reviewRevision === intentRevision;
+  if (candidate.review === 'accepted' && current) return 0;
+  if (candidate.review === 'revise' && current) {
+    if (open.some(finding => finding.severity === 'critical')) return 4;
+    if (open.length > 0 && open.every(finding => finding.severity === 'minor')) return 1;
+    return 3;
+  }
+  if (candidate.review === 'unreviewed' && candidate.qualityReviewContext?.intentEpoch === intentRevision && open.length === 0) return 2;
+  return 4;
+}
+
+/**
+ * The delivery key, or null when the candidate is ineligible. The gate runs only once the static checks pass.
+ * Key: [verdictTier, critical, major, introduced, regressed, strong collateral boxes, open findings, finding area, -review order].
+ */
+export function generalImageDeliveryRank(candidate: GeneralImageCandidate, intentRevision: number, gate?: GeneralImageDeliveryGate | null): GeneralImageDeliveryRank | null {
+  if (generalImageDeliveryStaticIneligibility(candidate) !== null) return null;
+  if (!generalImageDeliveryGateResult(candidate, gate).pass) return null;
+  const open = openFindings(candidate);
+  const count = (predicate: (finding: GeneralImageQualityFinding) => boolean) => open.filter(predicate).length;
+  const area = open.reduce((sum, { bbox }) => sum + (Number.isFinite(bbox.width * bbox.height) ? bbox.width * bbox.height : 1), 0);
+  return Object.freeze([
+    verdictTier(candidate, intentRevision, open),
+    count(finding => finding.severity === 'critical'),
+    count(finding => finding.severity === 'major'),
+    count(finding => finding.origin === 'introduced'),
+    regressedFromParent(candidate) ? 1 : 0,
+    parseGeneralImageCollateralBoxes(candidate.summary, 'strong').length,
+    open.length,
+    area,
+    -reviewOrder(candidate),
+  ]);
+}
+const compareRanks = (left: GeneralImageDeliveryRank, right: GeneralImageDeliveryRank): number => {
+  for (let index = 0; index < Math.max(left.length, right.length); index += 1) {
+    const difference = (left[index] ?? 0) - (right[index] ?? 0);
+    if (difference !== 0) return difference;
+  }
+  return 0;
+};
+
+export type GeneralImageBestEffortPick = Readonly<{ candidate: GeneralImageCandidate; rank: GeneralImageDeliveryRank; gate: GeneralImageDeliveryGateResult }>;
+/** The minimum-key eligible candidate with its key and gate result; a full tie falls to the smaller id, so input order never matters. */
+export function generalImageBestEffortPick(candidates: readonly GeneralImageCandidate[], intentRevision: number, options: Readonly<{ gate?: GeneralImageDeliveryGate | null }> = {}): GeneralImageBestEffortPick | null {
+  let best: GeneralImageBestEffortPick | null = null;
+  for (const candidate of candidates) {
+    if (generalImageDeliveryStaticIneligibility(candidate) !== null) continue;
+    const gate = generalImageDeliveryGateResult(candidate, options.gate);
+    const rank = generalImageDeliveryRank(candidate, intentRevision, gate);
+    if (rank === null) continue;
+    const order = best === null ? -1 : compareRanks(rank, best.rank);
+    if (best === null || order < 0 || order === 0 && candidate.id < best.candidate.id) best = Object.freeze({ candidate, rank, gate });
+  }
+  return best;
+}
+/** The best deliverable candidate, or null only when every candidate is ineligible. */
+export function generalImageBestEffortDelivery(candidates: readonly GeneralImageCandidate[], intentRevision: number, options: Readonly<{ gate?: GeneralImageDeliveryGate | null }> = {}): GeneralImageCandidate | null {
+  return generalImageBestEffortPick(candidates, intentRevision, options)?.candidate ?? null;
+}
+
+// ── Relaxed accept ──────────────────────────────────────────────────
+/** Mean ΔE76 at or above this inside the cited area counts as a change. */
+export const GENERAL_IMAGE_RELAXED_MEAN_DELTA_E = 2;
+/** Or at least this share of cited pixels moving by more than GENERAL_IMAGE_RELAXED_PIXEL_DELTA_E. */
+export const GENERAL_IMAGE_RELAXED_CHANGED_SHARE = 0.05;
+export const GENERAL_IMAGE_RELAXED_PIXEL_DELTA_E = 5;
+
+let linearTable: Float64Array | null = null;
+const linear = (): Float64Array => {
+  if (linearTable) return linearTable;
+  linearTable = new Float64Array(256);
+  for (let value = 0; value < 256; value += 1) { const c = value / 255; linearTable[value] = c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; }
+  return linearTable;
+};
+const labF = (t: number) => t > 216 / 24389 ? Math.cbrt(t) : (24389 / 27 * t + 16) / 116;
+/** sRGB bytes to CIE Lab (D65), written into `out` at `at`. */
+function lab(rgba: Uint8Array, index: number, out: Float64Array, at: number): void {
+  const table = linear();
+  const r = table[rgba[index]!]!, g = table[rgba[index + 1]!]!, b = table[rgba[index + 2]!]!;
+  const x = labF((0.4124564 * r + 0.3575761 * g + 0.1804375 * b) / 0.95047);
+  const y = labF(0.2126729 * r + 0.7151522 * g + 0.072175 * b);
+  const z = labF((0.0193339 * r + 0.119192 * g + 0.9503041 * b) / 1.08883);
+  out[at] = 116 * y - 16; out[at + 1] = 500 * (x - y); out[at + 2] = 200 * (y - z);
+}
+
+/** The bounding box of a mask's permitted (non-transparent) pixels, or null when none is permitted or the mask does not decode. */
+export function generalImageMaskBounds(mask: GeneralImagePixels): GeneralImageInspectionRect | null {
+  const bytes = decodeGeneralImagePixels(mask);
+  if (!bytes) return null;
+  let x0 = mask.width, y0 = mask.height, x1 = -1, y1 = -1;
+  for (let y = 0; y < mask.height; y += 1) for (let x = 0; x < mask.width; x += 1) {
+    if (bytes[(y * mask.width + x) * 4 + 3] === 0) continue;
+    if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+  }
+  return x1 < 0 ? null : Object.freeze({ x: x0, y: y0, width: x1 - x0 + 1, height: y1 - y0 + 1 });
+}
+
+export type GeneralImageCitedAreaChange = Readonly<{ pixels: number; meanDeltaE: number; changedShare: number; changed: boolean }>;
+/**
+ * ΔE76 between parent and candidate inside the union of `boxes` (clamped to the frame); an empty or off-frame union measures the
+ * whole frame. Changed means mean ΔE76 >= 2 or at least 5% of the area moved by more than ΔE76 5. Null when the rasters differ in size
+ * or do not decode.
+ */
+export function generalImageCitedAreaChange(parent: GeneralImagePixels, candidate: GeneralImagePixels, boxes: readonly GeneralImageInspectionRect[]): GeneralImageCitedAreaChange | null {
+  if (parent.width !== candidate.width || parent.height !== candidate.height) return null;
+  const before = decodeGeneralImagePixels(parent), after = decodeGeneralImagePixels(candidate);
+  if (!before || !after) return null;
+  const { width, height } = parent;
+  const inside = new Uint8Array(width * height);
+  let marked = 0;
+  for (const box of boxes) {
+    const left = Math.max(0, Math.floor(box.x)), top = Math.max(0, Math.floor(box.y));
+    const right = Math.min(width, Math.ceil(box.x + box.width)), bottom = Math.min(height, Math.ceil(box.y + box.height));
+    for (let y = top; y < bottom; y += 1) for (let x = left; x < right; x += 1) { const at = y * width + x; if (inside[at] === 0) { inside[at] = 1; marked += 1; } }
+  }
+  if (marked === 0) { inside.fill(1); marked = width * height; }
+  if (marked === 0) return Object.freeze({ pixels: 0, meanDeltaE: 0, changedShare: 0, changed: false });
+  const scratch = new Float64Array(6);
+  let total = 0, moved = 0;
+  for (let at = 0; at < inside.length; at += 1) {
+    if (inside[at] === 0) continue;
+    const index = at * 4;
+    if (before[index] === after[index] && before[index + 1] === after[index + 1] && before[index + 2] === after[index + 2]) continue;
+    lab(before, index, scratch, 0); lab(after, index, scratch, 3);
+    const delta = Math.hypot(scratch[0]! - scratch[3]!, scratch[1]! - scratch[4]!, scratch[2]! - scratch[5]!);
+    total += delta;
+    if (delta > GENERAL_IMAGE_RELAXED_PIXEL_DELTA_E) moved += 1;
+  }
+  const meanDeltaE = total / marked, changedShare = moved / marked;
+  return Object.freeze({ pixels: marked, meanDeltaE, changedShare, changed: meanDeltaE >= GENERAL_IMAGE_RELAXED_MEAN_DELTA_E || changedShare >= GENERAL_IMAGE_RELAXED_CHANGED_SHARE });
+}
+
+/**
+ * Opt-in relaxed accept: a current-intent revise (or reject) verdict with no open critical or major finding, deliverable under the
+ * best-effort checks, that visibly CHANGED the cited area against its parent (or the source for a first candidate). The cited area is
+ * the previous review's finding boxes, else the permission or target region, else the frame (an empty `citedBoxes`).
+ */
+export function generalImageRelaxedAccept(candidate: GeneralImageCandidate, parent: GeneralImagePixels, citedBoxes: readonly GeneralImageInspectionRect[], intentRevision: number, gate?: GeneralImageDeliveryGate | null): boolean {
+  if ((candidate.review !== 'revise' && candidate.review !== 'rejected') || candidate.reviewRevision !== intentRevision) return false;
+  if (openFindings(candidate).some(severe)) return false;
+  if (generalImageDeliveryRank(candidate, intentRevision, gate) === null) return false;
+  return generalImageCitedAreaChange(parent, candidate.pixels, citedBoxes)?.changed === true;
+}

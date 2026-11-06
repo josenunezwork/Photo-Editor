@@ -1,0 +1,165 @@
+import { describe, expect, it, vi } from 'vitest';
+import { GENERAL_IMAGE_TEST_POLICY, generalImageTestTurn } from '@/test/generalImageModelFixture';
+import { GENERAL_IMAGE_LIMITS, GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageCandidate, type GeneralImageDeliveryGateResult, type GeneralImageModelRequest, type GeneralImageProposal, type GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
+import { GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, type GeneralImageQualityFinding } from '@/lib/automation/generalImage/qualityEvidenceTypes';
+import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import { createGeneralImageTaskController, type GeneralImageTaskControllerOptions } from './generalImageTaskController';
+import { GENERAL_IMAGE_DEADLINE_RESERVE_MS } from './generalImageDeadlineReserve';
+import { GENERAL_IMAGE_BEST_EFFORT_COPY } from './generalImageBestEffortDelivery';
+
+const source: GeneralImageAsset = { id: 'source', name: 'Original', role: 'source', ...encodeGeneralImagePixels(2, 1, new Uint8Array([10, 20, 30, 255, 40, 50, 60, 255]))! };
+/** Pixel 0 is protected (alpha 0): an edit that changes it fails the hard checks. */
+const protectPixel0: GeneralImageAsset = { id: 'mask', name: 'Mask', role: 'mask', ...encodeGeneralImagePixels(2, 1, new Uint8Array([0, 0, 0, 0, 255, 255, 255, 255]))! };
+const edit: GeneralImageProposal = { kind: 'image-edit', prompt: 'Improve appearance', sourceAssetId: 'source', maskAssetId: null, explanation: 'One image result' };
+const finish: GeneralImageProposal = { kind: 'finish', outcome: 'partial', summary: 'Stopping here.', unmet: [] };
+const finding = (severity: GeneralImageQualityFinding['severity'], views: readonly string[], origin: GeneralImageQualityFinding['origin'] = 'inherited'): GeneralImageQualityFinding => ({
+  requirementId: 'req-1', viewIds: views.slice(0, 2), bbox: { x: 0, y: 0, width: 1, height: 1 }, category: 'matte-edge', sourceObservation: 'Clean edge.', candidateObservation: 'Rough edge.', origin, disposition: 'defect', severity, confidence: 'high', suggestedIntervention: 'local-compositing',
+});
+type Verdict = 'accept' | 'revise' | 'uncertain';
+/** A critic verdict with localized findings bound to the request's quality views. */
+const review = (request: GeneralImageModelRequest, verdict: Verdict, severities: readonly GeneralImageQualityFinding['severity'][] = [], origin?: GeneralImageQualityFinding['origin']): GeneralImageProposal => {
+  const views = request.qualityEvidence!.views.filter(view => view.kind === 'individual-full').map(view => view.viewId);
+  return {
+    kind: 'critique', verdict, ...(verdict === 'uncertain' ? { uncertainReason: 'ambiguous-result' as const } : {}), summary: verdict === 'accept' ? 'Checked' : verdict === 'revise' ? 'Edge remains' : 'Cannot tell', issues: verdict === 'accept' ? [] : ['Edge remains'],
+    qualityEvidence: { version: GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, viewSetDigest: request.qualityEvidence!.viewSetDigest, findings: severities.map(severity => finding(severity, views, origin)) },
+  };
+};
+type Script = Readonly<{
+  planner?: (request: GeneralImageModelRequest, index: number) => GeneralImageProposal;
+  critic: (request: GeneralImageModelRequest, index: number) => GeneralImageProposal;
+  onEdit?: (index: number) => void; mask?: boolean; repairCalls?: number; options?: GeneralImageTaskControllerOptions;
+  pixel?: (index: number) => readonly [number, number, number];
+}>;
+async function run(script: Script, clock = { at: 0 }) {
+  const planners: GeneralImageModelRequest[] = [], critics: GeneralImageModelRequest[] = []; let edits = 0;
+  const policy = { ...GENERAL_IMAGE_TEST_POLICY, maxRepairCallsPerTask: script.repairCalls ?? GENERAL_IMAGE_TEST_POLICY.maxRepairCallsPerTask };
+  const worker: GeneralImageWorkerPort = {
+    status: vi.fn(async () => ({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready' as const, provider: 'openai', model: 'planner', providerReady: true, modelRouting: policy, imageService: { provider: 'image', model: 'generation', maxCostMicrosPerCall: 10, executionRevision: 'fixed' }, generativeReview: { version: 'general-image-generative-review-v1' as const, executionRevision: 'direct-expert-generative-review-v1' as const, ready: true }, qualityEvidence: { version: GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, ready: true } })),
+    propose: vi.fn<GeneralImageWorkerPort['propose']>(async request => {
+      if (request.role === 'planner') { planners.push(request); return generalImageTestTurn(request, (script.planner ?? (() => edit))(request, planners.length)); }
+      critics.push(request); return generalImageTestTurn(request, script.critic(request, critics.length));
+    }),
+    experiment: vi.fn(),
+    imageEdit: vi.fn(async () => {
+      edits += 1; script.onEdit?.(edits);
+      const [r, g, b] = script.pixel?.(edits) ?? [20 + edits, 20, 30];
+      return { pixels: encodeGeneralImagePixels(2, 1, new Uint8Array([r, g, b, 255, 40, 50, 60, 255]))!, summary: 'Edited', measurements: {}, chargedMicros: 10, costStatus: 'reported' as const };
+    }),
+    cancel: vi.fn(async () => undefined),
+  };
+  const controller = createGeneralImageTaskController(worker, { capture: vi.fn(), publish: vi.fn() }, { now: () => clock.at, createTaskId: () => 'task-1', ...script.options });
+  await controller.start({ goal: 'Improve appearance', assets: script.mask ? [source, protectPixel0] : [source], binding: { documentId: 'doc', revision: 1, generation: 1 }, sourceKey: null, sharePreviews: true, maxImageCostMicros: 100, maxModelCostMicros: 10_000_000 });
+  return { worker, controller, planners, critics };
+}
+const reviewOf = (candidates: readonly GeneralImageCandidate[], id: string | null) => candidates.find(candidate => candidate.id === id)?.review;
+const PASS: GeneralImageDeliveryGateResult = { pass: true, failures: [], measured: ['de_p95'] };
+const FAIL: GeneralImageDeliveryGateResult = { pass: false, failures: ['product hue drift'], measured: ['de_p95'] };
+/** Critic 1 cites a major (inherited) defect; every later review is uncertain with a minor finding, so no minor-only result exists. */
+const majorThenUncertain = (request: GeneralImageModelRequest, index: number) => index === 1 ? review(request, 'revise', ['major']) : review(request, 'uncertain', ['minor']);
+
+describe('best-effort delivery at an uncertain stop', () => {
+  it('delivers the clean revise-major candidate with basis best-effort and the Best effort summary', async () => {
+    const f = await run({ critic: majorThenUncertain });
+    const view = f.controller.getSnapshot();
+    expect(view).toMatchObject({ phase: 'partial', terminalReason: 'uncertain-stopped', selectedCandidateId: 'candidate-1', summary: GENERAL_IMAGE_BEST_EFFORT_COPY['uncertain-stopped'], delivery: { candidateId: 'candidate-1', basis: 'best-effort', source: 'controller', stopReason: 'uncertain-stopped', gate: { pass: true } } });
+    expect(view.summary.startsWith('Best effort:')).toBe(true);
+    expect(view.delivery!.rank[0]).toBe(3);
+    expect(view.tasks.at(-1)).toMatchObject({ outcome: 'partial', delivery: { candidateId: 'candidate-1', basis: 'best-effort' } });
+    f.controller.dispose();
+  });
+  it('with best effort off keeps the old stop: ready, no delivery, the selection untouched', async () => {
+    const f = await run({ critic: majorThenUncertain, options: { deliveryPolicy: { bestEffort: false } } });
+    expect(f.controller.getSnapshot()).toMatchObject({ phase: 'ready', terminalReason: 'uncertain-stopped', summary: 'Cannot tell', delivery: null });
+    f.controller.dispose();
+  });
+  it('gives phase partial, no selection and delivery null when every candidate fails the gate, and a throwing gate fails too', async () => {
+    for (const gate of [vi.fn(() => FAIL), vi.fn((): GeneralImageDeliveryGateResult => { throw new Error('gate down'); })]) {
+      const f = await run({ critic: majorThenUncertain, options: { deliveryPolicy: { gate } } });
+      expect(f.controller.getSnapshot()).toMatchObject({ phase: 'partial', terminalReason: 'uncertain-stopped', selectedCandidateId: null, delivery: null, summary: 'Cannot tell' });
+      expect(gate).toHaveBeenCalled();
+      f.controller.dispose();
+    }
+  });
+  it('waits for an asynchronous gate and records its result', async () => {
+    const gate = vi.fn(async (candidate: GeneralImageCandidate) => candidate.id === 'candidate-1' ? PASS : FAIL);
+    const f = await run({ critic: majorThenUncertain, options: { deliveryPolicy: { gate } } });
+    await vi.waitFor(() => expect(f.controller.getSnapshot().delivery).toMatchObject({ candidateId: 'candidate-1', basis: 'best-effort', gate: PASS }));
+    f.controller.dispose();
+  });
+  it('gives phase partial, no selection and delivery null when every candidate fails the hard checks', async () => {
+    const f = await run({ mask: true, planner: (_request, index) => index === 1 ? edit : finish, critic: () => { throw new Error('a hard-check failure is never reviewed'); } });
+    const view = f.controller.getSnapshot();
+    expect(view.candidates.every(candidate => candidate.hardChecks === 'failed')).toBe(true);
+    expect(view).toMatchObject({ phase: 'partial', terminalReason: 'planner-complete', selectedCandidateId: null, delivery: null });
+    f.controller.dispose();
+  });
+});
+
+describe('best-effort delivery at failure stops', () => {
+  it('delivers best effort at the repair limit', async () => {
+    const f = await run({ repairCalls: 1, critic: request => review(request, 'revise', ['major']) });
+    expect(f.controller.getSnapshot()).toMatchObject({ phase: 'partial', terminalReason: 'repair-limit', summary: GENERAL_IMAGE_BEST_EFFORT_COPY['repair-limit'], delivery: { basis: 'best-effort', stopReason: 'repair-limit' } });
+    expect(f.controller.getSnapshot().selectedCandidateId).toBe(f.controller.getSnapshot().delivery!.candidateId);
+    f.controller.dispose();
+  });
+  it('delivers best effort inside the deadline reserve', async () => {
+    const clock = { at: 0 };
+    const f = await run({ critic: request => review(request, 'revise', ['major']), onEdit: () => { clock.at = GENERAL_IMAGE_LIMITS.taskTimeoutMs - GENERAL_IMAGE_DEADLINE_RESERVE_MS + 1; } }, clock);
+    expect(f.critics).toHaveLength(1);
+    expect(f.controller.getSnapshot()).toMatchObject({ phase: 'partial', terminalReason: 'deadline-none', selectedCandidateId: 'candidate-1', summary: GENERAL_IMAGE_BEST_EFFORT_COPY.deadline, delivery: { candidateId: 'candidate-1', basis: 'best-effort', stopReason: 'deadline-none' } });
+    f.controller.dispose();
+  });
+  it('still prefers the minor-only result, recorded with basis minor', async () => {
+    const f = await run({ repairCalls: 1, critic: (request, index) => review(request, 'revise', index === 1 ? ['minor'] : ['major']) });
+    expect(f.controller.getSnapshot()).toMatchObject({ phase: 'partial', terminalReason: 'budget-minor', selectedCandidateId: 'candidate-1', delivery: { candidateId: 'candidate-1', basis: 'minor', stopReason: 'repair-limit' } });
+    f.controller.dispose();
+  });
+  it('excludes a visible new artifact (an introduced major finding)', async () => {
+    const f = await run({ critic: (request, index) => review(request, index === 1 ? 'revise' : 'uncertain', ['major'], 'introduced') });
+    expect(f.controller.getSnapshot().candidates.length).toBeGreaterThan(1);
+    expect(f.controller.getSnapshot()).toMatchObject({ phase: 'partial', selectedCandidateId: null, delivery: null });
+    f.controller.dispose();
+  });
+});
+
+describe('opt-in relaxed accept', () => {
+  // Each edit differs, so no later result is an exact repeat of a reviewed one.
+  const bright = (index: number) => [190 + index, 20, 30] as const;
+  it('ends the task ready with relaxed-accepted and leaves the review as revise', async () => {
+    const f = await run({ pixel: bright, critic: request => review(request, 'revise', ['minor']), options: { deliveryPolicy: { relaxedAccept: true } } });
+    const view = f.controller.getSnapshot();
+    expect(f.critics).toHaveLength(1);
+    expect(view).toMatchObject({ phase: 'ready', terminalReason: 'relaxed-accepted', selectedCandidateId: 'candidate-1', delivery: { candidateId: 'candidate-1', basis: 'relaxed-accept', stopReason: null } });
+    expect(reviewOf(view.candidates, 'candidate-1')).toBe('revise');
+    f.controller.dispose();
+  });
+  it('does not relax a major finding, an unchanged cited area, or a gate fail', async () => {
+    const major = await run({ pixel: bright, repairCalls: 1, critic: request => review(request, 'revise', ['major']), options: { deliveryPolicy: { relaxedAccept: true } } });
+    expect(major.controller.getSnapshot().terminalReason).toBe('repair-limit'); major.controller.dispose();
+    // A one-level nudge of one pixel stays below ΔE76 2 mean and the 5% share above ΔE76 5 on the whole 2-pixel frame.
+    const nudged = await run({ pixel: () => [11, 20, 30], repairCalls: 1, critic: request => review(request, 'revise', ['minor']), options: { deliveryPolicy: { relaxedAccept: true } } });
+    expect(nudged.controller.getSnapshot().terminalReason).not.toBe('relaxed-accepted'); nudged.controller.dispose();
+    const gated = await run({ pixel: bright, repairCalls: 1, critic: request => review(request, 'revise', ['minor']), options: { deliveryPolicy: { relaxedAccept: true, gate: () => FAIL } } });
+    expect(gated.controller.getSnapshot().terminalReason).not.toBe('relaxed-accepted'); gated.controller.dispose();
+  });
+  it('off (the default) keeps repairing after the same revise verdict', async () => {
+    const f = await run({ pixel: bright, repairCalls: 1, critic: request => review(request, 'revise', ['minor']) });
+    expect(f.planners.map(request => request.routing.route)).toEqual(['routine', 'repair']);
+    expect(f.controller.getSnapshot().terminalReason).not.toBe('relaxed-accepted');
+    f.controller.dispose();
+  });
+  it('an explicit relaxedAccept false is byte-identical to the default on the accept path', async () => {
+    const accept = (request: GeneralImageModelRequest, index: number) => review(request, index === 1 ? 'revise' : 'accept', index === 1 ? ['minor'] : []);
+    const snapshot = async (options?: GeneralImageTaskControllerOptions) => { const f = await run({ pixel: bright, critic: accept, ...(options ? { options } : {}) }); const json = JSON.stringify(f.controller.getSnapshot()); f.controller.dispose(); return json; };
+    const baseline = await snapshot();
+    expect(await snapshot({ deliveryPolicy: { relaxedAccept: false } })).toBe(baseline);
+    expect(JSON.parse(baseline)).toMatchObject({ phase: 'ready', terminalReason: 'accepted', selectedCandidateId: 'candidate-2', delivery: { candidateId: 'candidate-2', basis: 'accepted', stopReason: null } });
+  });
+  it('relaxedAccept on leaves a run whose first review accepts byte-identical to the default', async () => {
+    const acceptFirst = (request: GeneralImageModelRequest) => review(request, 'accept', []);
+    const snapshot = async (options?: GeneralImageTaskControllerOptions) => { const f = await run({ pixel: bright, critic: acceptFirst, ...(options ? { options } : {}) }); const json = JSON.stringify(f.controller.getSnapshot()); f.controller.dispose(); return json; };
+    const baseline = await snapshot();
+    expect(await snapshot({ deliveryPolicy: { relaxedAccept: true } })).toBe(baseline);
+    expect(JSON.parse(baseline)).toMatchObject({ phase: 'ready', terminalReason: 'accepted', selectedCandidateId: 'candidate-1', delivery: { candidateId: 'candidate-1', basis: 'accepted' } });
+  });
+});
