@@ -63,6 +63,16 @@ remainder is tracked elsewhere or was superseded — the entry's *Status note* s
 
 ## Open work
 
+**Bulk product catalogs (2026-11-06).** The [catalog workflow](docs/CATALOG_CARDS.md)
+places an approved SKU photo into each promotion’s audited master. Operators see a
+contact sheet of all eligible cards and the reasons for any holds before approval.
+The 35-promotion qualification produced 28 cards using 24 licensed photos, two
+image controls and two repeat-SKU offers. All seven planned exceptions were held.
+Verified size intake and export delivered all 56 square and mobile variants. The
+five commands took 88.0 seconds from existing audited text masters, excluding
+operator review and independent QA. The scope is one full-frame photo on an opaque
+white rectangle and exact SKU binding to operator-approved originals.
+
 **Bulk campaign production (2026-11-06).** The [local operator workflow](docs/BULK_GRAPHICS.md)
 turns approved designs and CSV rows into named deliveries. The combined run produced 92
 retail cards from 100 rows, withheld the eight planned exceptions and exported all 276
