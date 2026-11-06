@@ -11,9 +11,16 @@ import { APPEARANCE_COPY as COPY } from './appearanceCopy';
 import { appearancePlan, appearanceFence, type AppearancePlan } from './appearancePlan';
 import { produceAppearance, type AppearanceReport } from './appearanceProduce';
 import { appearanceProof, decisionTemplate } from './appearanceProof';
+import { appearanceOperatorProof } from './appearanceOperatorProof';
 import type { Emit } from './produce';
 
-const reviewCode = () => readCode(new URL('./appearanceReview.js', import.meta.url));
+type ReviewVersion = 'on-demand' | 'v1';
+const reviewCode = (version: ReviewVersion) => readCode(new URL(version === 'v1' ? './appearanceReviewV1.js' : './appearanceReview.js', import.meta.url));
+async function reviewVersion(folder: OutputFolder): Promise<ReviewVersion> {
+  const actual = await readFile(join(folder.path, 'review.js'), BOUNDS.receiptBytes);
+  for (const version of ['on-demand', 'v1'] as const) if (actual.equals(await reviewCode(version))) return version;
+  return refuse('appearance-review-version-unsupported');
+}
 const readJson = async (path: string) => parseJson((await readFile(path, BOUNDS.receiptBytes)).toString('utf8'));
 function candidateCheck(report: AppearanceReport, allowHeld: boolean): void {
   if (!report.candidates || report.held && !allowHeld) refuse('appearance-empty-or-held');
@@ -35,10 +42,12 @@ async function finish(folder: OutputFolder, files: Digest[], status: string, fen
   await fence(); await inventory(folder, files); await fence();
   await write(folder, 'COMPLETE.json', json({ schemaVersion: 1, status, receiptSha256: sha256(receipt) }));
 }
-async function prepareArtifacts(plan: AppearancePlan, emit: Emit, started: number): Promise<AppearanceReport> {
+async function prepareArtifacts(plan: AppearancePlan, emit: Emit, started: number, version: ReviewVersion = 'on-demand'): Promise<AppearanceReport> {
   await emit('RUNNING.json', json({ note: COPY.incomplete })); await emit('operator.json', json(plan));
   const report = await produceAppearance(plan, emit, started);
-  await emit('report.json', json(report)); await emit('review.html', appearanceProof(report)); await emit('review.js', await reviewCode());
+  await emit('report.json', json(report));
+  await emit('review.html', version === 'v1' ? appearanceProof(report) : appearanceOperatorProof(report));
+  await emit('review.js', await reviewCode(version));
   await emit('decisions-template.json', json(decisionTemplate(report)));
   candidateCheck(report, plan.options.allowHeld);
   return report;
@@ -87,8 +96,10 @@ export async function verifyPreparedAppearance(path: string): Promise<{ report: 
   if (options.out !== folder.path) refuse('appearance-prepared-location-changed');
   const plan = await appearancePlan(options, started);
   if (json(saved) !== json(plan)) refuse('appearance-source-or-plan-changed');
+  // The script selects a closed canonical pair; checkArtifacts still regenerates its exact HTML and full inventory.
+  const version = await reviewVersion(folder);
   let report: AppearanceReport | undefined;
-  const files = await checkArtifacts(folder, async check => { report = await prepareArtifacts(plan, check, started); }, 'prepared');
+  const files = await checkArtifacts(folder, async check => { report = await prepareArtifacts(plan, check, started, version); }, 'prepared');
   await appearanceFence(plan); deadline(started);
   return { report: report!, plan, folder, files };
 }

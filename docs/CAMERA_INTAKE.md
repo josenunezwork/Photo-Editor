@@ -202,12 +202,19 @@ The sequence is explicit:
 1. Preparation preflights the complete container, profile and entropy before
    Chromium receives bytes. Without `--allow-held`, any preflight hold refuses
    the folder. Partial preparation reports every hold and requires a candidate.
-2. Open `review.html` locally. Inspect original-decoded display versus candidate
-   and their native dimensions. Both files represent the same captured raster;
+2. Open `review.html` locally. Every candidate, held source and skipped entry stays
+   in the overview. Open a photo’s **Review** section to load just that native
+   source/candidate pair; unopened pairs request no PNG bytes, even when scrolled
+   into view. Use Tab and Enter or Space to open a section. Inspect
+   original-decoded display versus candidate and their native dimensions.
+   Both files represent the same captured raster;
    this is a capture/encoding comparison, not an independent color oracle.
    Fit-to-window presentation is labeled; the native links open the full PNGs.
 3. Check only appearances you approve and use **Save Appearance Decisions**.
-   Every checkbox begins unchecked. The saved JSON binds every candidate to its
+   Every checkbox begins unchecked and unavailable until its pair loads. Loading
+   is not approval or proof that a human inspected the image. A failed or unopened
+   pair stays held when saving. Each checkbox and native link names its generated
+   photo ID and purpose; it reveals no original filename. The saved JSON binds every candidate to its
    source/profile hashes, dimensions, renderer, transformation, pixel hash and
    PNG hash, plus the whole prepared report. Keep the decisions file outside
    the prepared directory. An unedited all-hold template cannot publish.
@@ -223,6 +230,24 @@ review candidates; the prepared marker does not authorize their release.
 Publication has a separate `published` marker and approval-bound inventory.
 Failure leaves no valid completion marker; failures after folder creation receive
 `failure.json`. A zero-candidate or zero-approval job cannot complete.
+
+### Review presentation compatibility
+
+Fresh preparation uses the on-demand review. Verification also retains the exact
+frozen `770f245ca` HTML/script pair used by the valid appearance-release
+qualification. It recognizes an exact script version, then regenerates that
+version’s HTML and every other artifact through the same byte, receipt and
+inventory checks. Mixed versions, edited HTML/scripts and unknown versions are
+refused, including when someone recomputes their unsigned receipt hashes.
+No prior proof, approval, source, renderer identity or PNG is rewritten or resealed.
+
+Earlier pre-release prepared folders whose HTML predates that frozen canonical
+pair remain refused. In particular, the original `initial-prepared-1` operator
+pilot is historical evidence, not a current publishable preparation. Prepare to
+a new folder and inspect the new proof; do not patch or re-sign the old gallery.
+The exact strict `normalize`/`verify` outputs and the frozen canonical appearance
+publications retain their verification behavior. This compatibility changes only
+review presentation, not capture, admission, image quality or decision bindings.
 
 Shareable files use opaque photo IDs. `operator.json` alone retains source names,
 absolute paths and local file identities; keep it private with the original

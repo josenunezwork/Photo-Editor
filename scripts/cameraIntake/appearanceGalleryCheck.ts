@@ -28,15 +28,25 @@ try {
   if (mode === 'mark') await page.locator('details').evaluateAll(details => details.forEach(d => { (d as HTMLDetailsElement).open = true; }));
   // Inspect each native-size image in view; a bulk offscreen decode can exhaust Chromium's decoded-image budget.
   const decoded = [];
-  for (const item of await page.locator(mode === 'proof' ? 'article img' : 'img').all()) {
-    await item.evaluate(image => image.parentElement!.scrollIntoView({ block: 'center' }));
-    await page.waitForFunction(image => image instanceof HTMLImageElement && image.complete && image.naturalWidth > 0, await item.elementHandle(), { timeout: 10_000 });
-    decoded.push(await item.evaluate(async image => {
-      const img = image as HTMLImageElement;
-      try { await img.decode(); return { src: img.getAttribute('src'), ok: true, width: img.naturalWidth, height: img.naturalHeight }; }
-      catch { return { src: img.getAttribute('src'), ok: false, width: img.naturalWidth, height: img.naturalHeight }; }
-    }));
+  for (const article of await page.locator('article').all()) {
+    const disclosure = article.locator('details[data-photo]');
+    if (await disclosure.count()) {
+      await disclosure.locator('summary').click();
+      await page.waitForFunction(control => control instanceof HTMLInputElement && !control.disabled, await article.locator('input').elementHandle());
+    }
+    for (const item of await article.locator('img').all()) {
+      await item.evaluate(image => image.parentElement!.scrollIntoView({ block: 'center' }));
+      await page.waitForFunction(image => image instanceof HTMLImageElement && image.complete && image.naturalWidth > 0, await item.elementHandle(), { timeout: 10_000 });
+      decoded.push(await item.evaluate(async image => {
+        const img = image as HTMLImageElement;
+        try { await img.decode(); return { src: img.getAttribute('src'), ok: true, width: img.naturalWidth, height: img.naturalHeight }; }
+        catch { return { src: img.getAttribute('src'), ok: false, width: img.naturalWidth, height: img.naturalHeight }; }
+      }));
+    }
+    if (await disclosure.count()) await disclosure.locator('summary').click();
   }
+  const firstPair = page.locator('details[data-photo]').first();
+  if (await firstPair.count()) await firstPair.locator('summary').click();
   if (decoded.some(image => !image.ok)) {
     await page.screenshot({ path: join(out, 'failure.png') });
     await writeFile(join(out, 'failure.json'), JSON.stringify({ decoded, failures, errors, network }, null, 2)); throw new Error('gallery-images-refused');

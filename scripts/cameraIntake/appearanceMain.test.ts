@@ -3,10 +3,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { decodeSource } from '../graphicsPack/decode';
+import { sha256 } from '../graphicsPack/contract';
 import * as capture from './appearanceCapture';
 import { prepareAppearance, publishAppearance, verifyAppearance, verifyPreparedAppearance } from './appearanceMain';
 import { appearanceCommand } from './appearanceArgs';
-import { decisionTemplate } from './appearanceProof';
+import { appearanceProof, decisionTemplate } from './appearanceProof';
 import { json } from './contract';
 import { photo } from './fixtures.test-support';
 import { normalize } from './main';
@@ -24,7 +25,42 @@ async function prepared() {
   const template = decisionTemplate(report);
   return { root, input, out, approval, report, template, publish: { prepared: out, approval, out: join(root, 'published') } };
 }
+// Adversarial fixtures rewrite unsigned seals to prove canonical regeneration, not a stale digest, rejects them.
+async function replaceReview(out: string, html: string, script: Buffer): Promise<void> {
+  await writeFile(join(out, 'review.html'), html); await writeFile(join(out, 'review.js'), script);
+  const receipt = JSON.parse(await readFile(join(out, 'receipt.json'), 'utf8')) as { schemaVersion: number; files: { file: string; bytes: number; sha256: string }[] };
+  for (const item of receipt.files) if (item.file === 'review.html' || item.file === 'review.js') {
+    const bytes = await readFile(join(out, item.file)); item.bytes = bytes.length; item.sha256 = sha256(bytes);
+  }
+  await writeFile(join(out, 'receipt.json'), json(receipt));
+  await writeFile(join(out, 'COMPLETE.json'), json({ schemaVersion: 1, status: 'prepared', receiptSha256: sha256(json(receipt)) }));
+}
 describe('exact local appearance decisions and publication', () => {
+  it('retains exact canonical v1 publication replay without accepting mixed or resealed mutated reviews', async () => {
+    const p = await prepared(), currentHtml = await readFile(join(p.out, 'review.html'), 'utf8');
+    const currentScript = await readFile(join(p.out, 'review.js'));
+    const legacyHtml = appearanceProof(p.report), legacyScript = await readFile(new URL('./appearanceReviewV1.js', import.meta.url));
+    expect(currentHtml).not.toBe(legacyHtml);
+    expect(sha256(legacyScript)).toBe('98c9ce4a02130816e1abce14ff55d05c1655ce8a119db2ae2597250dfe10f8fd');
+    expect((await verifyPreparedAppearance(p.out)).report).toEqual(p.report);
+    await replaceReview(p.out, legacyHtml, legacyScript);
+    expect((await verifyPreparedAppearance(p.out)).report).toEqual(p.report);
+    p.template.decisions[0]!.decision = 'approve'; await writeFile(p.approval, json(p.template));
+    const published = await publishAppearance(p.publish);
+    expect(await verifyAppearance(p.publish.out)).toEqual(published);
+    for (const [html, script] of [
+      [currentHtml, legacyScript], [legacyHtml, currentScript],
+      [currentHtml.replace('<title>', '<titLe>'), currentScript], [legacyHtml.replace('<title>', '<titLe>'), legacyScript],
+      [currentHtml, Buffer.concat([currentScript, Buffer.from('\n')])],
+      [legacyHtml, Buffer.concat([legacyScript, Buffer.from('\n')])],
+    ] as const) {
+      await replaceReview(p.out, html, script);
+      await expect(verifyPreparedAppearance(p.out)).rejects.toThrow(/appearance-(artifact-changed|review-version-unsupported)|file-size-type-or-identity-refused/u);
+      await expect(verifyAppearance(p.publish.out)).rejects.toThrow(/appearance-(artifact-changed|review-version-unsupported)|file-size-type-or-identity-refused/u);
+    }
+    await replaceReview(p.out, legacyHtml, legacyScript);
+    expect(await verifyAppearance(p.publish.out)).toEqual(published);
+  });
   it('prepares without authority, publishes only explicit exact subset by byte copy, and verifies', async () => {
     const p = await prepared();
     expect(p.report.status).toBe('prepared');
