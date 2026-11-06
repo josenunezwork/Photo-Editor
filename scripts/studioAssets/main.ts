@@ -17,6 +17,13 @@ export async function runAssets(raw: Options): Promise<Report> {
   const started = performance.now(), options = parseOptions(raw);
   await outputPath(options.out, options.input);
   const plan = await buildPlan(options, started);
+  const held = plan.sources.filter(source => source.status === 'held');
+  if (held.length && !options.allowHeld) {
+    const candidates = plan.sources.filter(source => source.status === 'candidate').length;
+    const skipped = plan.sources.length - candidates - held.length;
+    throw new Error(`delivery-refused: 0 delivered; ${candidates} not rendered; ${held.length} held; ${skipped} skipped; scan-time holds: `
+      + JSON.stringify(held.map(({ name, reason }) => ({ name, reason }))) + '; --allow-held permits an explicit subset');
+  }
   await outputPath(options.out, options.input);
   const folder = await createOutput(options.out, plan.diskBound);
   const deliverables = await createOutput(await checkedOutput(folder, 'deliverables'), 0);

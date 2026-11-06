@@ -73,7 +73,7 @@ export async function buildPlan(raw: Options, started: number): Promise<Plan> {
         if (error instanceof TypeError || error instanceof RangeError || reason(error) === 'source-dimensions-limit') throw error;
         source.status = 'held'; source.reason = reason(error);
       }
-      if (source.info) {
+      if (source.status === 'candidate' && source.info) {
         const pixels = source.info.width * source.info.height;
         totalSourcePixels += pixels;
         const outputPixels = options.job.mode === 'trim'
