@@ -5,7 +5,7 @@ export type PdfValue = number | boolean | null | { kind: 'name'; value: string }
 export interface PdfDictionary { kind: 'dict'; entries: Map<string, PdfValue> }
 const WHITE = /[\x00\t\n\f\r ]/u;
 const DELIMITER = /[\x00\t\n\f\r ()<>[\]{}/%]/u;
-const FORBIDDEN = new Set(['JavaScript', 'JS', 'Launch', 'EmbeddedFile', 'Filespec', 'OpenAction', 'AA', 'Action', 'RichMedia',
+const FORBIDDEN = new Set(['JavaScript', 'JS', 'Launch', 'EmbeddedFile', 'EmbeddedFiles', 'Filespec', 'EF', 'AF', 'OpenAction', 'AA', 'Action', 'RichMedia',
   'Rendition', 'GoToR', 'SubmitForm', 'ImportData', 'URI', 'Annots', 'ObjStm', 'XRef', 'Encrypt', 'Prev', 'XRefStm']);
 
 /** A bounded tokenizer for the non-stream objects emitted by local Chromium's PDF printer. */
