@@ -1,0 +1,74 @@
+import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/exactData';
+import { bytesToBase64, decodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import { parseGeneralImageDeliveryGatePrepareResult, parseGeneralImageDeliveryGateEvaluateResult } from '@/lib/automation/generalImage/deliveryGateProtocol';
+import { GENERAL_IMAGE_DELIVERY_GATE_SCHEMA, type GeneralImageDeliveryGatePrepareResult } from '@/lib/automation/generalImage/deliveryGateTypes';
+import type { GeneralImageAsset, GeneralImageCandidate, GeneralImageDeliveryGateResult, GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
+import { generalImageDeliveryGateError } from './generalImageBestEffortDelivery';
+
+export interface GeneralImageDeliveryGateContext {
+  readonly taskId: string;
+  readonly intentEpoch: number;
+  readonly source: GeneralImageAsset;
+  readonly target: GeneralImageAsset | null;
+  readonly signal: AbortSignal;
+}
+export const GENERAL_IMAGE_DELIVERY_GATE_TIMEOUT_MS = 60_000;
+export const GENERAL_IMAGE_DELIVERY_GATE_VETO_COPY = 'The host identity check found the product or a person changed from the original, so this result was not accepted.';
+
+/** The opt-in veto admits only the existing persisted three-key result shape. */
+export function checkedGeneralImageDeliveryGateResult(value: unknown): GeneralImageDeliveryGateResult {
+  const v = readExactDataRecord(value, { required: ['pass', 'failures', 'measured'] });
+  const failures = v ? readDenseDataArray(v.failures, 16) : null;
+  const measured = v ? readDenseDataArray(v.measured, 16) : null;
+  const strings = (items: readonly unknown[] | null): items is readonly string[] => items !== null && items.every(item => typeof item === 'string' && item.length > 0 && item.length <= 2000) && new Set(items).size === items.length;
+  return v && typeof v.pass === 'boolean' && strings(failures) && strings(measured) && v.pass === (failures.length === 0)
+    ? Object.freeze({ pass: v.pass, failures: Object.freeze([...failures]), measured: Object.freeze([...measured]) }) : generalImageDeliveryGateError('invalid gate result');
+}
+
+export function createGeneralImageWorkerDeliveryGate(worker: Pick<GeneralImageWorkerPort, 'prepareDeliveryGate' | 'evaluateDeliveryGate'>, options: { productPrompts?: readonly string[]; timeoutMs?: number } = {}): (candidate: GeneralImageCandidate, context?: GeneralImageDeliveryGateContext) => Promise<GeneralImageDeliveryGateResult> {
+  const prepared = new WeakMap<GeneralImageAsset, Promise<GeneralImageDeliveryGatePrepareResult>>();
+  const productPrompts = Object.freeze([...(options.productPrompts ?? [])]);
+  return async (candidate, context) => {
+    if (!context || !worker.prepareDeliveryGate || !worker.evaluateDeliveryGate) throw new Error('The worker identity check is unavailable.');
+    try {
+      const signal = AbortSignal.any([context.signal, AbortSignal.timeout(options.timeoutMs ?? GENERAL_IMAGE_DELIVERY_GATE_TIMEOUT_MS)]);
+      signal.throwIfAborted();
+      const prepare = () => {
+        const known = prepared.get(context.source);
+        if (known) return known;
+        const { width, height, rgbaBase64 } = context.source;
+        const promise = Promise.resolve().then(() => worker.prepareDeliveryGate!({ version: GENERAL_IMAGE_DELIVERY_GATE_SCHEMA, taskId: context.taskId, source: { width, height, rgbaBase64 }, productPrompts }, signal)).then(value => {
+          signal.throwIfAborted();
+          const result = parseGeneralImageDeliveryGatePrepareResult(value);
+          if (!result) throw new Error('Invalid identity check preparation.');
+          return result;
+        });
+        prepared.set(context.source, promise);
+        void promise.catch(() => { if (prepared.get(context.source) === promise) prepared.delete(context.source); });
+        return promise;
+      };
+      let targetAlpha8Base64: string | null = null;
+      if (context.target && context.target.width === candidate.pixels.width && context.target.height === candidate.pixels.height) {
+        const rgba = decodeGeneralImagePixels(context.target);
+        if (!rgba) throw new Error('Invalid identity check target.');
+        const alpha = new Uint8Array(rgba.length / 4);
+        for (let i = 0; i < alpha.length; i++) alpha[i] = rgba[i * 4 + 3]!;
+        targetAlpha8Base64 = bytesToBase64(alpha);
+      }
+      for (let attempt = 0; ; attempt++) {
+        const preparation = await prepare();
+        signal.throwIfAborted();
+        try {
+          const value = await worker.evaluateDeliveryGate({ version: GENERAL_IMAGE_DELIVERY_GATE_SCHEMA, taskId: context.taskId, sourceSha256: preparation.sourceSha256, promptsSha256: preparation.promptsSha256, candidate: candidate.pixels, targetAlpha8Base64 }, signal);
+          signal.throwIfAborted();
+          const result = parseGeneralImageDeliveryGateEvaluateResult(value);
+          if (!result) throw new Error('Invalid identity check result.');
+          return Object.freeze({ pass: result.pass, failures: Object.freeze([...result.failures]), measured: Object.freeze([...result.measured]) });
+        } catch (error) {
+          if (attempt !== 0 || signal.aborted || !(error instanceof Error) || !error.message.includes('(409 delivery-gate-unprepared)')) throw error;
+          prepared.delete(context.source);
+        }
+      }
+    } catch (error) { return generalImageDeliveryGateError(error); }
+  };
+}

@@ -5,6 +5,7 @@ import type { OpenGeneralImageRepairSourceResult } from '@/lib/automation/genera
 import type { GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { createGeneralImageWorkerClient } from '@/lib/automation/generalImage/client';
+import { createGeneralImageWorkerDeliveryGate } from '@/automationRuntime/generalImage/generalImageWorkerDeliveryGate';
 import { createGeneralImageTaskController } from '@/automationRuntime/generalImage/generalImageTaskController';
 import { GeneralImageTaskPanel } from './GeneralImageTaskPanel';
 import { readGeneralImageAsset } from './generalImageAsset';
@@ -72,6 +73,8 @@ export function GeneralImageTaskHost({ initialGoal, actions, projectId, projects
       if (!actions?.generalImage) return null;
       const worker = createGeneralImageWorkerClient(pairingAddress);
       const status = await worker.status(signal);
-      return { controller: createGeneralImageTaskController(worker, actions.generalImage), status };
+      const gateStatus = await worker.deliveryGateStatus?.(signal).catch(() => null) ?? null;
+      const deliveryPolicy = gateStatus?.ready === true ? { gate: createGeneralImageWorkerDeliveryGate(worker), gateVetoesAccept: true } : null;
+      return { controller: createGeneralImageTaskController(worker, actions.generalImage, deliveryPolicy ? { deliveryPolicy } : {}), status };
     }} /> : null}</div>;
 }

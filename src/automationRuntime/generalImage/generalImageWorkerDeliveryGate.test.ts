@@ -1,0 +1,73 @@
+import { describe, expect, it, vi } from 'vitest';
+import { GENERAL_IMAGE_DELIVERY_GATE_SCHEMA as version, type GeneralImageDeliveryGateEvaluateResult } from '@/lib/automation/generalImage/deliveryGateTypes';
+import type { GeneralImageAsset, GeneralImageCandidate, GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
+import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import { checkedGeneralImageDeliveryGateResult, createGeneralImageWorkerDeliveryGate, type GeneralImageDeliveryGateContext } from './generalImageWorkerDeliveryGate';
+
+const source: GeneralImageAsset = { id: 'source', name: 'Original', role: 'source', ...encodeGeneralImagePixels(2, 1, new Uint8Array([10, 20, 30, 255, 40, 50, 60, 255]))! };
+const candidate = { id: 'candidate-1', pixels: { width: source.width, height: source.height, rgbaBase64: source.rgbaBase64 } } as GeneralImageCandidate;
+const preparation = { version, sourceSha256: 'a'.repeat(64), promptsSha256: 'b'.repeat(64), instances: [] };
+const result: GeneralImageDeliveryGateEvaluateResult = { version, gateVersion: 1, pass: true, failures: [], measured: [], unmeasured: {}, targetInstanceIds: [], products: null, people: null };
+const context = (): GeneralImageDeliveryGateContext => ({ taskId: 'task', intentEpoch: 0, source, target: null, signal: new AbortController().signal });
+function fixture() {
+  const worker = { prepareDeliveryGate: vi.fn<NonNullable<GeneralImageWorkerPort['prepareDeliveryGate']>>(async () => preparation), evaluateDeliveryGate: vi.fn<NonNullable<GeneralImageWorkerPort['evaluateDeliveryGate']>>(async () => result) };
+  return { worker, gate: createGeneralImageWorkerDeliveryGate(worker) };
+}
+
+describe('browser worker delivery gate', () => {
+  it('caches preparation per source object and returns exactly three frozen keys', async () => {
+    const f = fixture(), ctx = context(), first = await f.gate(candidate, ctx);
+    expect(Object.keys(first).sort()).toEqual(['failures', 'measured', 'pass']);
+    expect([first, first.failures, first.measured].every(Object.isFrozen)).toBe(true);
+    await f.gate(candidate, ctx); expect(f.worker.prepareDeliveryGate).toHaveBeenCalledTimes(1);
+    await f.gate(candidate, { ...ctx, source: { ...source } }); expect(f.worker.prepareDeliveryGate).toHaveBeenCalledTimes(2);
+    expect(f.worker.prepareDeliveryGate.mock.calls[0]![0].source).toEqual(candidate.pixels);
+  });
+  it('removes rejected preparation so the next candidate retries', async () => {
+    const f = fixture(); f.worker.prepareDeliveryGate.mockRejectedValueOnce(new Error('SAM unavailable'));
+    expect((await f.gate(candidate, context())).pass).toBe(false);
+    expect((await f.gate(candidate, context())).pass).toBe(true);
+    expect(f.worker.prepareDeliveryGate).toHaveBeenCalledTimes(2);
+  });
+  it('reprepares and retries exactly once for an evicted worker entry', async () => {
+    const f = fixture(); f.worker.evaluateDeliveryGate.mockRejectedValueOnce(new Error('refused (409 delivery-gate-unprepared).'));
+    expect((await f.gate(candidate, context())).pass).toBe(true);
+    expect(f.worker.prepareDeliveryGate).toHaveBeenCalledTimes(2); expect(f.worker.evaluateDeliveryGate).toHaveBeenCalledTimes(2);
+    const g = fixture(); g.worker.evaluateDeliveryGate.mockRejectedValue(new Error('(409 delivery-gate-unprepared)'));
+    expect((await g.gate(candidate, context())).pass).toBe(false);
+    expect(g.worker.prepareDeliveryGate).toHaveBeenCalledTimes(2); expect(g.worker.evaluateDeliveryGate).toHaveBeenCalledTimes(2);
+  });
+  it('fails closed on transport errors and invalid responses', async () => {
+    const f = fixture(); f.worker.evaluateDeliveryGate.mockRejectedValue(new Error('connection reset'));
+    expect(await f.gate(candidate, context())).toMatchObject({ pass: false, failures: ['gate-error: connection reset'] });
+    const g = fixture(); g.worker.evaluateDeliveryGate.mockResolvedValue({ ...result, unexpected: true } as GeneralImageDeliveryGateEvaluateResult);
+    expect((await g.gate(candidate, context())).pass).toBe(false);
+    const h = fixture(); h.worker.prepareDeliveryGate.mockResolvedValue({ ...preparation, sourceSha256: 'bad' });
+    expect((await h.gate(candidate, context())).pass).toBe(false); expect(h.worker.evaluateDeliveryGate).not.toHaveBeenCalled();
+  });
+  it.each(['prepareDeliveryGate', 'evaluateDeliveryGate'] as const)('fails on the real timeout while awaiting %s', async method => {
+    const f = fixture();
+    const hang = (_input: unknown, signal: AbortSignal) => new Promise<never>((_resolve, reject) => { signal.addEventListener('abort', () => reject(signal.reason), { once: true }); if (signal.aborted) reject(signal.reason); });
+    f.worker[method].mockImplementation(hang);
+    const gate = createGeneralImageWorkerDeliveryGate(f.worker, { timeoutMs: 20 });
+    expect((await gate(candidate, context())).pass).toBe(false);
+    expect(f.worker[method].mock.calls[0]![1].aborted).toBe(true);
+  });
+  it('extracts the target alpha channel and protects all instances on target-grid mismatch', async () => {
+    const f = fixture(), target: GeneralImageAsset = { ...source, id: 'mask', role: 'mask', ...encodeGeneralImagePixels(2, 1, new Uint8Array([255, 255, 255, 0, 0, 0, 0, 7]))! };
+    await f.gate(candidate, { ...context(), target });
+    expect(f.worker.evaluateDeliveryGate.mock.calls[0]![0].targetAlpha8Base64).toBe('AAc=');
+    await f.gate(candidate, { ...context(), target: { ...target, width: 1, height: 2 } });
+    expect(f.worker.evaluateDeliveryGate.mock.calls[1]![0].targetAlpha8Base64).toBeNull();
+  });
+  it('rejects missing context or worker methods and fails closed on dispose cancellation', async () => {
+    await expect(fixture().gate(candidate)).rejects.toThrow('unavailable');
+    await expect(createGeneralImageWorkerDeliveryGate({})(candidate, context())).rejects.toThrow('unavailable');
+    const f = fixture(), abort = new AbortController(); abort.abort();
+    expect((await f.gate(candidate, { ...context(), signal: abort.signal })).pass).toBe(false);
+    expect(f.worker.prepareDeliveryGate).not.toHaveBeenCalled();
+  });
+  it.each([{ pass: true }, { pass: true, failures: ['drift'], measured: [] }, { pass: true, failures: [], measured: [], extra: true }, { pass: true, failures: [], measured: new Array(1) }])('rejects malformed injected gate result %j', value => {
+    expect(checkedGeneralImageDeliveryGateResult(value).pass).toBe(false);
+  });
+});
