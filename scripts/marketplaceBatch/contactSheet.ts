@@ -24,7 +24,7 @@ export const CELLS_PER_SHEET = SHEET_COLUMNS * SHEET_ROWS;
 const CELL = 300;
 const LABEL = 44;
 const GAP = 8;
-const INSET = 120;
+const INSET = 96;
 
 const VERDICT_RANK: Record<SheetVerdict, number> = { error: 0, fail: 1, warn: 2, pass: 3 };
 const VERDICT_COLOR: Record<SheetVerdict, readonly [number, number, number]> = { error: [120, 0, 160], fail: [210, 30, 30], warn: [225, 150, 0], pass: [30, 150, 60] };
@@ -119,7 +119,7 @@ function blitFit(canvas: Canvas, image: SheetRaster, x: number, y: number, box: 
 
 /** Cell thumbnail box in pixels; build thumbnails with `thumbnail(image, CELL_IMAGE_BOX)` so a large batch never keeps full canvases. */
 export const CELL_IMAGE_BOX = 292;
-export const CELL_INSET_BOX = 120;
+export const CELL_INSET_BOX = 96;
 
 function frame(canvas: Canvas, x: number, y: number, w: number, h: number, color: readonly [number, number, number], thickness: number): void {
   fill(canvas, x, y, w, thickness, color); fill(canvas, x, y + h - thickness, w, thickness, color);
