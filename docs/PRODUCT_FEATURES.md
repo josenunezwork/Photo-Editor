@@ -1,0 +1,104 @@
+# Product feature graphics
+
+`npm run studio:features` creates secondary product gallery cards from one approved local photograph, one literal product title and exactly two designer-marked visible features. The fixed targets are landscape **1600 × 1200 px** and square **1200 × 1200 px**. Landscape uses a right detail rail; square uses a two-column footer. The complete original photo is uniformly fitted without cropping, rotation, retouching, recolouring or background removal. These are not marketplace main images.
+
+The producer reuses `graphicsPack` strict image admission and linear-light resampling, the existing offline Chromium/TrueType text renderer, and the checked filesystem readers. There are no provider calls, new dependencies or editor-bundle changes. All photos, font bytes, source annotations and review records remain on this machine.
+
+## Commands
+
+Use local Node 24 and the repository's installed dependencies and Chromium. Generated work must stay outside Git. Every destination directory must be new and its parent must already exist. Quote paths containing spaces.
+
+```sh
+npm run studio:features -- prepare --job /local/designer/job.json --out /local/work
+npm run studio:features -- verify --work /local/work
+npm run studio:features -- review --work /local/work \
+  --digest EXACT_REVIEW_SHA256 --select C01:landscape,C01:square --out /local/approval
+npm run studio:features -- publish --work /local/work \
+  --approval /local/approval/approval.json --digest EXACT_APPROVAL_SHA256 --out /local/stage
+npm run studio:features -- verify --work /local/work \
+  --approval /local/approval/approval.json --digest EXACT_APPROVAL_SHA256 --published /local/stage
+```
+
+Open `work/proof.html` before review. Each ready target has a clickable native PNG, a 400 px display check, an annotated source and exact crop bounds, transforms and real text metrics. Both target outcomes are independent. Review requires the exact digest displayed in the proof and prints the separate approval digest required by publish; it binds the complete review and the selected subset. It never implies that the operator actually looked at the images. The operator must perform visual review.
+
+For an intentionally partial job, add `--partial` to **prepare**. If any target is held, **review** also requires `--ack-holds`. All holds remain visible in the proof and bound to the review digest. Without both acknowledgements no subset can be approved from a job containing holds. Held targets cannot be selected.
+
+`stage/client/` and `stage/client.zip` contain only selected full PNGs. Source images, font, job, feature evidence, private proof and plans are excluded. The stage-level `COMPLETE.json` is an operational hash receipt, outside the client package. Deliver the `client/` directory or ZIP, not the private work directory.
+
+## Closed designer job
+
+Paths are local absolute paths or safe paths relative to the job file; parent traversal is refused. Photos are filenames in one flat directory. Use the actual lowercase SHA-256 of each photo and font. Unknown fields are refused. Literal strings are never shortened or rewritten; wrapping preserves the original substrings. Each row needs a unique ASCII id (case-insensitive).
+
+```json
+{
+  "version": 1,
+  "photoRoot": "/local/photos",
+  "font": {
+    "path": "/local/fonts/approved.ttf",
+    "sha256": "REPLACE_WITH_64_LOWERCASE_HEX_DIGITS",
+    "licensed": true,
+    "license": "Designer-supplied licensed font for raster output; no font redistribution"
+  },
+  "designer": {
+    "name": "Designer name or reviewed-fixture reference",
+    "attestation": "literal-visible-features-only",
+    "approved": true
+  },
+  "typography": "editorial-v1",
+  "rows": [{
+    "id": "C01",
+    "photo": "shoe.jpg",
+    "sha256": "REPLACE_WITH_64_LOWERCASE_HEX_DIGITS",
+    "title": "Low-top shoe",
+    "approved": true,
+    "features": [
+      { "label": "Round eyelets", "verified": true,
+        "anchor": { "x": 1036, "y": 1400 },
+        "region": { "left": 960, "top": 1325, "right": 1120, "bottom": 1475 } },
+      { "label": "Heel panel", "verified": true,
+        "anchor": { "x": 1610, "y": 1530 },
+        "region": { "left": 1510, "top": 1455, "right": 1720, "bottom": 1655 } }
+    ]
+  }]
+}
+```
+
+The example coordinates require their original photo and are illustrative elsewhere. Coordinates use encoded source pixels, origin top left, half-open rectangles `[left, top, right, bottom)`. Each anchor must be inside its evidence rectangle. Regions must be disjoint, at least 24 px on each axis and at most 20% of the source area. Overlapping evidence, coincident anchors and insufficient projected marker separation are held. Only strict opaque PNG and baseline JFIF JPEG input admitted by `graphicsPack` is accepted; orientation metadata, unsupported colour interpretation and transparency are held.
+
+Instead of `rows`, the manifest can supply `rowsCsv` and `rowsCsvSha256`. The CSV has exactly these seven columns in order:
+
+```text
+id,photo,sha256,title,approved,feature1,feature2
+```
+
+`approved` is the literal `true`; each feature cell is a JSON object with `label`, `verified`, `anchor` and `region` as above, escaped using ordinary CSV doubled quotes. CSV cells are bounded to 256 characters by the shared parser. Malformed CSV, unknown columns, duplicate/case-colliding ids, unsafe names and paths are refused before output creation.
+
+`editorial-v1` explicitly selects the fixed typography: supplied font at 72 px landscape / 64 px square for titles, 56 px / 42 px for feature names, dark ink on a quiet neutral background. No fallback font, automatic shrinking or inferred title is accepted. Labels may wrap onto two lines in landscape; square labels use one line. Text that cannot fit at these sizes holds only that target. At 400 px display width feature type is 14 px in both formats. This is a geometric type-size statement, not an automatic human readability guarantee.
+
+## Source detail and review boundaries
+
+Each detail crop starts from its approved evidence rectangle, expands to include context and fits a reserved rail/footer frame. It keeps the complete evidence box visible and never upscales source pixels. Its scale must exceed the hero's by at least 1.35×, and its area cannot exceed 35% of the source. The plan exposes original integer crop bounds and the uniform original-to-output transform (`x' = scale × x + translateX`, likewise for y). Hero scale is uniform and at most 1. Numbered badges are offset from evidence with short outlined leaders; crossing leaders or interference with the other evidence are refused.
+
+The designer supplies the facts and source markings. The program validates the instruction structure, geometry, literal text, font coverage, image format and deterministic pixel output. It cannot authenticate gemstones, establish materials, verify certifications or infer performance. A conservative list of non-visual/promotional terms is held, including “Certified diamond”; that list is not a universal semantic classifier. Never treat a syntactically accepted attestation as independent factual verification.
+
+Inspect the title, both labels, all pointers and crops at native and 400 px widths. Inspect low-contrast paper products, lettering, tall objects and busy backgrounds. The original photograph may contain blank headroom or reflections; preserving the full photo preserves those limitations. A revised approved source is needed if its hero lacks sufficient presence. The **240 × 180 px** stress fixture is deliberately unsupported; the CLI has no arbitrary target-size option. Earlier research fixture goals remain prospective QC.
+
+## Integrity and limits
+
+Prepare reads each admitted row's source once, reuses that decode for both targets and records the actual source decode count. Text rendering, PNG round-trip checks and regeneration have separate costs. The measured prepare wall time is exploratory when other local work shares resources; it is not a claimed labour saving. Human photo inspection, literal copy approval and marking precede generation.
+
+The job is bounded to 100 rows / 200 targets, 1 MiB manifest/CSV, 32 MiB per photo, 8 MiB font, 512 MiB aggregate flat photo directory, 2 GiB generated work, and 256 MiB selected PNGs for staging/ZIP. Image dimensions, decoder memory, per-target sampling work and cumulative sampling work have additional bounds. Jobs exceeding a ceiling fail rather than quietly dropping rows. A smaller reviewed batch is required.
+
+Symlinks, hardlinked input files, special files, path traversal, case/Unicode filename collisions, existing outputs and output-under-input directories are refused. File descriptor and pathname identities fence reads; directory snapshots surround each pass. Source/font/manifest hashes and producer fingerprints are checked again. Verification, review and publish regenerate every candidate and compare the full pixels, encoded PNG bytes, geometry, text metrics, annotated evidence and proof. A saved plan's claimed hashes are never sufficient by themselves. Changed sources, changed producers, extra files, forged plans, tampered outputs and altered approvals require a new preparation/review.
+
+SIGINT/SIGTERM stops between bounded operations, closes the private renderer and leaves no valid completion for the unfinished operation. There is no in-place resume or overwrite option. Restart into a new output directory; incomplete folders cannot be reviewed or published. Keep the failed folder for diagnosis. A completed run is verified against current inputs before reuse.
+
+Scoped checks:
+
+```sh
+node node_modules/typescript/bin/tsc -p scripts/productFeatures/tsconfig.json
+node node_modules/eslint/bin/eslint.js scripts/productFeatures
+PRODUCT_FEATURES_FONT=/absolute/licensed-font.ttf node node_modules/vitest/vitest.mjs run scripts/productFeatures/contract.test.ts scripts/productFeatures/workflow.process.test.ts
+```
+
+Repository index, central plan and changelog integration remain owned by the coordinating root; this feature owns only `scripts/productFeatures/`, this document and the dedicated package script.
