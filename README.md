@@ -514,6 +514,8 @@ separate evidence.
 | `npm run dev` | Vite dev server with HMR |
 | `npm run data:merge` | Produce local campaign graphics from CSV rows and a reviewed design. See the [data merge guide](docs/DATA_MERGE.md). |
 | `npm run catalog:cards` | Pair each promotion with its approved SKU photo and review all product cards before export. See [catalog cards](docs/CATALOG_CARDS.md). |
+| `npm run campaign:editions` · `npm run campaign:changes` | Publish square, story and banner graphics and a buyer line sheet from a verified catalog. Send only changed files on the next revision. See [Campaign Editions](docs/CAMPAIGN_EDITIONS.md). |
+| `npm run studio:assets` · `npm run studio:proof` | Trim and pad transparent artwork, watermark photo sets or collect the original files a client approved. See [Studio Assets](docs/STUDIO_ASSETS.md) and [Client Selects](docs/CLIENT_SELECTS.md). |
 | `npm run graphics:prepare` and `npm run graphics:pack` | Export an approved folder, checked CSV batch or verified catalog run to named PNG sizes. See [bulk graphics](docs/BULK_GRAPHICS.md). |
 | `npm run build` | Type-check (`tsc -b`) + production build to `dist/` |
 | `npm run verify:quick` | The per-commit fast tier: `typecheck`, cached `lint`, and `test:fast` (the unit tests attributed to your uncommitted changes). Run after each coherent change; it proves your change only |

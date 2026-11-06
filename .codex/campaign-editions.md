@@ -31,7 +31,7 @@ The user explicitly reserved central indexes and the final end-to-end matrix to 
 ## Evidence and closeout
 
 All binaries, screenshots, font/image fixtures, PDFs and receipts are outside Git under:
-`/Users/josenunez/Projects/Photo Editor Research/campaign-editions-20261106/core/`.
+`<research-root>/campaign-editions-20261106/core/`.
 Actual command grammar was written early to the sibling `briefs/cli.txt`.
 
 Focused tests exercise real file I/O, PNG/PDF checks, approval binding and ZIP publication, with upstream catalog reconstruction and drawing isolated at explicit mocks. Cases cover partial consent, independent holds, systemic aborts, literal prices/duplicate SKU, source loss/substitution, late source mutation, interrupted output/collision, private omissions/extras, tampered outputs/manifest, ZIP framing/content, PDF structural defects, 65-row accounting and a 35-row lazy gallery. Real three-promotion source/renderer integration separately exercises distinct prices and story-only holds while square/banner/PDF survive.
@@ -58,7 +58,7 @@ Final-marker probes confirm late catalog/output changes on the frozen core. Comp
 
 The available combined Claude review is `astra-lanes/integration-20261106/campaign-core-df1bd91e4-claude.txt`. Its retry-cap arithmetic does not establish a defect in the actual sheet renderer, which aggregates held rows by phase. Its held/ready duplicate-ID concern cannot occur through the real audited source path: all duplicate-ID members are held upstream. Neither concern changes product behavior or weakens existing caps.
 
-External hardening evidence is retained at `/Users/josenunez/Projects/Photo Editor Research/campaign-editions-20261106/qualification/hardening/`. `COMMANDS.txt` indexes the exact commands and retained initial failures. Focused Node 24.19.0 suites pass 48/48; an independent reviewer reruns the same 48 successfully. Eight external post-marker probes pass. Owned-core ESLint and `git diff --check` pass. Frozen/current app TypeScript outputs are byte-identical with 37 errors; frozen/current scripts TypeScript outputs are byte-identical with 43 errors, none in Campaign Editions. `verify:quick` stops at that app baseline.
+External hardening evidence is retained at `<research-root>/campaign-editions-20261106/qualification/hardening/`. `COMMANDS.txt` indexes the exact commands and retained initial failures. Focused Node 24.19.0 suites pass 48/48; an independent reviewer reruns the same 48 successfully. Eight external post-marker probes pass. Owned-core ESLint and `git diff --check` pass. Frozen/current app TypeScript outputs are byte-identical with 37 errors; frozen/current scripts TypeScript outputs are byte-identical with 43 errors, none in Campaign Editions. `verify:quick` stops at that app baseline.
 
 Independent fresh real integration uses a recorded external source copy with real sibling renderers. Prepare/review/publish/verify complete with explicit partial exit code 2: 35 promotions, 27 included, one partial, seven upstream-held, 83 native PNGs and one five-page PDF. Chromium 149 observes all 83 images loaded, distinct names for repeated-SKU offers with different prices, 28 per-row PDF links, held-reason navigation, and no horizontal overflow at 1440 or 390 px. The client ZIP remains the exact public set. This is local qualification; no provider calls, billing, full gate, or publication to a remote service.
 

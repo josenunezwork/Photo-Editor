@@ -16,6 +16,8 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ### Added
 - Local catalog cards compose exact SKU product photos into audited CSV masters, with a complete offline contact sheet, explicit partial holds and reconstruction verification. Checked cards feed the existing bulk graphics workflow. See [Catalog Cards](docs/CATALOG_CARDS.md).
+- Campaign Editions builds three product graphics and a multi-product buyer line sheet from a verified catalog. Review the outputs offline, publish a client ZIP, and send changed files with removal instructions when an offer changes. See [Campaign Editions](docs/CAMPAIGN_EDITIONS.md).
+- [Studio Assets](docs/STUDIO_ASSETS.md) trims and pads transparent PNGs and applies a supplied logo to photo sets. [Client Selects](docs/CLIENT_SELECTS.md) creates an offline gallery and collects the originals a client approves.
 - Local production tools can turn a CSV of offers, prices and locations into campaign graphics using a reviewed design and font. Operators can export verified graphics or a folder of approved originals at several named sizes, with a proof page and reasons for withheld outputs. See the [operator guide](docs/BULK_GRAPHICS.md).
 - Project Hub’s **Make Marketplace-Ready Images** checks already-cut-out transparent sRGB PNGs against selected marketplace profiles, shows failures first, and exports passing PNGs and a report. Stopped batches report how many outputs remain unfinished.
 - With a capable paired local image worker, automated image deliveries now check detected product colour, lettering and person identity before offering a result. If the worker’s capability status is inconclusive, the editor asks the user to retry pairing.

@@ -778,6 +778,8 @@ Single investigations and repairs that did not belong to a numbered series.
 | Spec | Scope |
 |---|---|
 | [catalog-product-cards.md](catalog-product-cards.md) | Exact SKU/photo composition into audited CSV masters, frozen proof and reconstruction qualification. |
+| [campaign-editions.md](campaign-editions.md) | Native channel layouts, buyer line sheets, approved publication and changes-only delivery. |
+| [studio-bulk.md](studio-bulk.md) | Transparent asset preparation, photographic watermarking and offline client selections. |
 | [bulk-data-merge.md](bulk-data-merge.md) | Frozen CSV production design and local qualification. |
 | [bulk-delivery-pack.md](bulk-delivery-pack.md) | Exact-size rendering, source admission and on-disk verification. |
 | [bulk-intake.md](bulk-intake.md) | Folder and CSV-batch intake, partial delivery and output safety. |

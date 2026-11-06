@@ -5,6 +5,9 @@ Choose the starting point for your job.
 - **One design, many prices, offers or locations.** Follow [CSV Data Merge](DATA_MERGE.md) to prepare a sample using your artwork and font. Review the proof, approve it and render one master PNG per passing row. Then use [the audited batch workflow](#spreadsheet-campaign-into-several-sizes) below to produce all delivery sizes.
 - **A folder of approved campaign or product images.** Start with [one approved image folder](#one-approved-image-folder) below. Enter the canvas sizes once for the entire folder.
 - **Different product photos and prices.** Use [Local Catalog Cards](CATALOG_CARDS.md) to pair each promotion with its SKU photo. Then use [verified catalog cards](#verified-catalog-cards-into-several-sizes) below to carry each promotion, SKU, approved card and upstream hold into the size plan in one invocation.
+- **Social posts, stories, banners and a buyer line sheet from one catalog.** Follow [Campaign Editions](CAMPAIGN_EDITIONS.md) to review each format at its native size, publish the client files together and deliver changes when prices or products change.
+- **Transparent artwork or branded photo sets.** Use [Studio Assets](STUDIO_ASSETS.md) to trim and pad artwork or apply a supplied logo to a photo folder.
+- **Choose final photographs with a client.** Use [Client Selects](CLIENT_SELECTS.md) to share a preview gallery and collect the originals from the returned decisions.
 
 These workflows run locally. `graphics:prepare` records exact sources and sizes in a new directory. `graphics:pack` renders the files and writes a proof page. Original files stay in place. Auditing a CSV batch requires the Chromium version and platform used to create the masters.
 

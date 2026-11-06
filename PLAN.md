@@ -63,6 +63,28 @@ remainder is tracked elsewhere or was superseded — the entry's *Status note* s
 
 ## Open work
 
+**Campaign editions and client revisions (2026-11-06).** The [campaign edition workflow](docs/CAMPAIGN_EDITIONS.md)
+produced 180 square, story and banner graphics and a ten-page buyer line sheet from
+60 eligible promotions in a 64-row catalog. A revision produced 183 graphics and
+eleven pages from 61 eligible rows. Each edition took about 178 seconds of local
+command time before operator review time. Independently checked images matched the
+approved photos and their reviewed output bytes across both deliveries. The
+[revision delivery](docs/CAMPAIGN_CHANGES.md) included 13 artifacts and listed three
+withdrawals. It omitted 171 identical images and reduced a 59.22 MB ZIP to 4.88 MB.
+In the isolated 180-image render, verified photo reuse reduced wall time from
+77.0 to 42.7 seconds with identical PNG bytes.
+
+**Studio batch production (2026-11-06).** [Studio Assets](docs/STUDIO_ASSETS.md)
+trimmed and padded 15 transparent originals while preserving faint alpha and hidden
+RGB inside retained crops. A second job applied supplied artwork to 24 photos.
+The dark logo on one dark product was difficult to read. An operator-supplied light
+version improved wordmark contrast at the same position and opacity. The
+[client selects workflow](docs/CLIENT_SELECTS.md) let a reviewer return six
+approvals, six revisions, six rejections and six undecided photos from a 24-photo
+offline proof. The collector copied the six approved originals byte-for-byte and
+preserved the notes. Its standalone share file is 12.49 MB, down from 21.85 MB
+of shareable files with the same lossless photo previews.
+
 **Bulk product catalogs (2026-11-06).** The [catalog workflow](docs/CATALOG_CARDS.md)
 places an approved SKU photo into each promotion’s audited master. Operators see a
 contact sheet of all eligible cards and the reasons for any holds before approval.

@@ -70,7 +70,7 @@ lane for `studio:proof`. The two npm commands are registered exactly as requeste
   and no page overflow at 390 CSS pixels. Samples remain outside Git.
 
 Evidence directory:
-`/Users/josenunez/Projects/Photo Editor Research/studio-bulk-20261106/qualification/batch/`.
+`<research-root>/studio-bulk-20261106/qualification/batch/`.
 Use `mark-final/` and `trim-final/`; earlier folders are provisional outputs from
 before proof-layout changes. The external records contain timing/RSS, frozen
 oracle comparisons, mutation logs, browser screenshots and focused test logs.

@@ -12,8 +12,8 @@ files in a flat folder. Keep the originals intact through collection and verific
 The output's parent must already exist; every output root must be new.
 
 ```sh
-node_modules/.bin/vite-node --script scripts/studioProof/cli.ts prepare --input "/work/approved-photos" --out "/work/proof-edition-01"
-node_modules/.bin/vite-node --script scripts/studioProof/cli.ts verify --proof "/work/proof-edition-01" --input "/work/approved-photos"
+npm run studio:proof -- prepare --input "/work/approved-photos" --out "/work/proof-edition-01"
+npm run studio:proof -- verify --proof "/work/proof-edition-01" --input "/work/approved-photos"
 ```
 
 After successful preparation and verification, send **only
@@ -111,8 +111,8 @@ Keep the complete private proof root. Save the returned JSON outside its `client
 folder, then run:
 
 ```sh
-node_modules/.bin/vite-node --script scripts/studioProof/cli.ts collect --proof "/work/proof-edition-01" --decisions "/work/returns/decisions-EDITION.json" --input "/work/approved-photos" --out "/work/client-selection-01"
-node_modules/.bin/vite-node --script scripts/studioProof/cli.ts verify --proof "/work/proof-edition-01" --input "/work/approved-photos" --collection "/work/client-selection-01"
+npm run studio:proof -- collect --proof "/work/proof-edition-01" --decisions "/work/returns/decisions-EDITION.json" --input "/work/approved-photos" --out "/work/client-selection-01"
+npm run studio:proof -- verify --proof "/work/proof-edition-01" --input "/work/approved-photos" --collection "/work/client-selection-01"
 ```
 
 `--proof` takes the **private proof root**, not `client/`. `--input` must contain the exact
@@ -193,14 +193,13 @@ command runs. These checks provide integrity and edition matching, not a digital
 signature or authentication: a person able to author a correctly bound decision JSON
 can assert a decision. Use your normal trusted return channel.
 
-## Lane entry and focused qualification
+## Command help and qualification
 
-The commands above work directly in this checkout. The integration owner may register
-`studio:proof` separately; this lane does not edit package metadata or central indexes:
+Run the following commands from the repository checkout.
 
 ```sh
-node_modules/.bin/vite-node --script scripts/studioProof/cli.ts --help
-node_modules/.bin/vite-node --script scripts/studioProof/cli.ts prepare --input APPROVED_FOLDER --out NEW_PROOF_ROOT
+npm run studio:proof -- --help
+npm run studio:proof -- prepare --input APPROVED_FOLDER --out NEW_PROOF_ROOT
 ```
 
 Focused unit coverage is `scripts/studioProof/pipeline.test.ts`. Set
@@ -232,7 +231,7 @@ client approved any photo.
 ## Retained compact-client qualification — 2026-11-06
 
 All retained outputs are outside Git under
-`/Users/josenunez/Projects/Photo Editor Research/studio-bulk-20261106/qualification/compact-client/`.
+`<research-root>/studio-bulk-20261106/qualification/compact-client/`.
 The scoped run is `run-3H4TyRt7/`; its final browser run is `browser-SBMKOP/`.
 The frozen schema-1 baseline `before-proof/` was freshly prepared and verified with
 commit `006069167bffb38da3eabc9925c0f18f711aa8f5` before implementation changed.
