@@ -1,0 +1,283 @@
+# MKT1 — Marketplace-ready batch: deterministic white-background cutouts with a machine-checkable spec (2026-11-05)
+
+**READ FIRST:** `AGENTS.md`, then `PLAN.md`. Then `.codex/gia-container-matting.md` (matting
+confinement), `.codex/gia-sam21-selection.md` (local SAM runtime), and the helper contracts in
+`scripts/generalImageWorker/pythonToolCatalog.ts`. This is a multi-lane round, so it has this
+spec. Draft status grants no new agent authority (see § Authority).
+
+## Why this round exists
+
+The outsourced-editing research (session scratchpad `delivery/outsourced.json`, ecommerce lens,
+roadmap ranks 1–3 and 5) shows that the largest and most commoditised paid retouching job is
+background removal to pure white with automatic QA, followed by shadow presets and set
+consistency. Vendors charge $0.25–$2.50 per image with 24 h turnaround, and the bar is near-zero
+rejects across a whole order. The research also names the largest risk: **generative drift**.
+A marketplace image that changes the product (logo, stitching, colour, shape) is a reject.
+
+The repository already has most of the parts. They are just not connected into one
+deterministic, checkable job:
+
+- segmentation: `scripts/generalImageWorker/sam2Runner.ts` (SAM 2.1, box and point prompts) and
+  `sam31Runner.ts` (SAM 3.1, interactive and **text** prompts, MPS only). Both spawn a native
+  Python child that speaks JSON lines on stdin and stdout;
+- edge work: `defringeSubjectEdges.py` (`alpha_source="mask"` runs on host NumPy/SciPy; the
+  `"matting"` source needs `matte_foreground`, which exists only inside the
+  `gimpshop/general-image-worker:1` container because `pymatting` is not installed on the host);
+- shadow: `contactShadow.py` (`add_contact_shadow`, deterministic, darkens scene pixels only);
+- metrics: `collateralGate.ts` (`dilate`, `erode`, `components`, `srgbToLab`, `ciede2000`),
+  `identityGate.ts` (product hue ΔE p95, lettering edge F1), and
+  `src/lib/automation/agent/agentColorDifference.ts` (`deltaE2000Srgb8`);
+- output: `src/lib/export/pngWriter.ts` (`encodeRgba8Png`), `jpeg-js` and `pngjs` (already
+  dependencies, pure JS), and the 12-cell `src/lib/automation/generalImage/contactSheet.ts`.
+
+## Goal
+
+From a folder of product photos, produce marketplace main images and a report that a machine can
+check, with **no generative step**:
+
+```
+decode → segment → refine matte → defringe → composite on exact RGB 255
+       → fit / centre / pad to the profile canvas → optional shadow preset → export
+       → re-decode the exported bytes → check → batch report + contact sheet (failures first)
+```
+
+The aim is that at least 90 % of the already-white catalogue set and at least 70 % of the
+cluttered set pass the Amazon main-image profile with zero product drift. If the honest numbers
+are lower, report the numbers you actually reach. Do not tune thresholds to make the bench pass.
+
+## Constraints
+
+1. **Product pixels are never edited inside the mask.** Every output pixel whose final alpha is
+   1 must equal the source pixel after the same single geometric resample. The only exceptions
+   are the matte band (`0 < alpha < 1`) and pixels the defringe helper reports changing. The
+   checker measures drift (ΔE2000 p99 and max over the eroded core) and fails the image on drift,
+   whatever any other metric says.
+2. **Deterministic.** The same input, options and runtime give byte-identical output. No seeds,
+   no provider calls, no network. SAM inference on MPS is the one non-bit-exact step, so the mask
+   is cached per source digest and a cached mask can be supplied with `--mask-dir`.
+3. **The checker reads the exported file, not the in-memory buffer.** JPEG ringing near the edge
+   and chroma subsampling can break exact 255. That must show in the report, not be hidden.
+4. **No generative fill or relighting.** Hole filling, ghost mannequin and recolouring are out of
+   scope.
+5. **Editor boundaries hold.** Nothing here runs in the default editor bundle. No backend, no
+   native dependency in the editor, and no new automation command (see § Editor integration). The
+   CLI is a separate local Node process, like `scripts/general-image-worker.ts`. Its Python steps
+   run on host `python3 -I` with NumPy, SciPy and Pillow (this Mac: Anaconda NumPy 1.26.4, SciPy
+   1.13.1, Pillow 11.0.0), using only the repository's own helper files. The process ingests no
+   model-authored code, so the container sandbox that confines model programs does not apply.
+   Record that reasoning in the CLI's header comment.
+6. **Marketplace rules are data.** Every numeric rule lives in a profile object, with a
+   `sourceStatus` field (`'third-party-guide-unverified'` until someone checks a marketplace's
+   official page). Walmart's minimum size is a required option because published sources
+   disagree. Text and props are **not machine-checked**. The report says `notChecked`, never
+   `pass`.
+7. **Shadows are reported separately.** A shadow preset deliberately darkens background pixels,
+   so the exact-255 fraction is measured over the background minus the declared shadow
+   footprint. The footprint fraction and its maximum darkening are reported separately, and each
+   profile decides whether a shadow is allowed (`shadowPolicy: 'none' | 'contact-only' | 'any'`).
+8. **Preset identity across a batch.** One run applies exactly one resolved shadow preset and one
+   layout to every image. The report records the preset's canonical JSON and its SHA-256, and the
+   set-consistency section fails if any image deviates.
+
+## Suggested design
+
+*Suggested. Deviate with justification, and record the deviation in this file as a dated
+`> **DEVIATION (implementation, YYYY-MM-DD): …**` blockquote.*
+
+### Spec profiles (`src/lib/marketplace/profiles.ts`)
+
+| id | bg | fill (bbox longest side ÷ canvas) | size | aspect | shadow |
+|---|---|---|---|---|---|
+| `amazon-main` | exact 255 on ≥ 99.5 % of the checked background | min 0.85, target 0.85–0.90 | longest ≥ 1000 (fail), < 2000 (warn); export 2000 | square preferred (warn) | `contact-only` |
+| `shopify` | exact 255 (configurable) | target 0.80–0.90 | 2048 × 2048 | square (fail) | `any` |
+| `ebay` | white recommended (warn) | target 0.80–0.90 | longest ≥ 500 (fail), < 1600 (warn); export 1600 | any | `any` |
+| `walmart` | exact 255 | target 0.85 | `--walmart-min` required (no default); export = max(min, 2200) | square | `contact-only` |
+
+Each profile is a frozen object: thresholds, the export canvas, the export format (PNG or JPEG
+with quality and `subsampling: '4:4:4'`), and `sourceStatus`. A `custom` profile is accepted as
+JSON with the same schema.
+
+### Per-image checker (`src/lib/marketplace/checker.ts`, pure TypeScript)
+
+Inputs: the exported RGBA, the final matte (alpha on the output grid), the source RGBA resampled
+through the same transform, the shadow footprint, and the profile. Outputs:
+
+- `bgExact255Fraction`: background = output minus `dilate(alpha > 0, 2 px)` minus shadow
+  footprint, plus `bgMinChannel` and `bgNon255Count`;
+- `fillLongest` (bbox longest side ÷ canvas side) and `fillArea` (alpha mass ÷ canvas area);
+- `width`, `height`, `aspect`, `longestSide`;
+- `centreOffset`: bbox centre minus canvas centre, divided by canvas side, as x and y;
+- `haloOuter`: in the ring 1–6 px outside `alpha ≥ 0.5`, excluding the shadow footprint, the mean
+  and p95 of `255 − L*`-equivalent darkening plus a chroma term, together with
+  `fringeInner`: in the band `0 < alpha < 1`, the mean ΔE2000 between the edge colour and the
+  colour of the nearest core pixel;
+- holes: `enclosedBackgroundComponents` (alpha < 0.5 regions not touching the canvas edge, with
+  count and area), plus `suspectedFilledHoles`: enclosed regions inside `alpha ≥ 0.5` whose
+  *source* colour is within ΔE2000 6 of the source background estimate and whose area exceeds
+  0.05 % of the bbox. Those are likely holes the mask closed;
+- `drift`: ΔE2000 p99 and max between the output and the resampled source over
+  `erode(alpha == 1, 2 px)`. Pass requires p99 ≤ 0.5 and max ≤ 2;
+- `components`: count of `alpha ≥ 0.5` components above 0.5 % of bbox area (a hint for props;
+  more than one gives a warning, not a failure);
+- `verdicts`: for each profile, `pass | warn | fail` per rule, an overall verdict, and
+  `notChecked: ['text', 'props', 'packaging-claims']`.
+
+Reuse `dilate`, `erode` and `components` from `collateralGate.ts` and `deltaE2000Srgb8` from
+`agentColorDifference.ts`. If importing a worker module into `src/lib` breaks the static-import
+guard, move the needed morphology into `src/lib/marketplace/morphology.ts` with a test, and do
+**not** edit `collateralGate.ts` (another lane's tree reads it).
+
+### Layout (`src/lib/marketplace/layout.ts`, pure TypeScript)
+
+`planLayout(bbox, sourceSize, profile, options)` returns one affine transform (a uniform scale
+and a translation) that puts the bbox longest side at `targetFill × canvas` and centres the bbox.
+An optional `groundline` mode aligns bbox bottoms across a set at a fixed fraction. The
+`resampleRgbaAlpha(source, alpha, transform, canvas)` function uses premultiplied
+Lanczos-3 or area resampling (decide which, and record why), applies one kernel to RGB and
+alpha together, and composites `out = a·fg + (1 − a)·255` in **linear light**. A pixel with
+`a = 1` then equals the resampled source exactly, and a pixel with `a = 0` is exactly 255.
+
+### Cutout stage (`scripts/generalImageWorker/marketplaceCutout.py`)
+
+`marketplace_cutout(image_rgba, coarse_mask, *, bg_hint="auto", band_px="auto", matting="guided")`
+returns `{revision, alpha float32 HxW, foreground uint8 HxWx3, measurements}`:
+
+- **white-background fast path:** a flood fill from the border over pixels within ΔE 3 of the
+  estimated border colour gives the background, and the complement is the coarse mask. SAM is
+  skipped when the border is ≥ 97 % near-white;
+- **matte refinement:** a guided filter (He et al., radius from bbox size, ε about 1e-4) on a
+  trimap band around the coarse mask gives soft alpha. It is pure NumPy, deterministic, and has
+  no `pymatting` dependency;
+- **colour decontamination in the band only:** `fg = (I − (1 − a)·B) / a`, clamped, where `B`
+  is the locally estimated background colour. Then call `defringe_subject_edges(…,
+  alpha_source="mask")` from the existing helper file, loaded the same way
+  `defringeSubjectEdges_test.py` loads it;
+- core pixels (alpha = 1) are copied verbatim from the input, and the stage asserts this before it
+  returns.
+
+### Shadow presets (`src/lib/marketplace/shadowPresets.ts` and the CLI)
+
+These are named presets (`none`, `contact-soft`, `contact-firm`, `drop-soft`) that map to fixed
+`add_contact_shadow` arguments, scaled by **canvas** size and not subject size. A batch therefore
+shares the same absolute softness and strength. The shadow is applied after layout, on the
+composited canvas, with the matte as `subject_mask`. The returned darkening field is the
+checker's shadow footprint (darkening > 0.5 %).
+
+### Batch CLI (`scripts/marketplace-batch.ts`, run with `vite-node`, npm script `marketplace:batch`)
+
+```
+npm run marketplace:batch -- --in <dir> --out <dir> --profile amazon-main[,shopify,…]
+  [--shadow contact-soft] [--format png|jpeg] [--walmart-min N] [--mask-dir <dir>]
+  [--sam none|sam2|sam31] [--sam-python … --sam-checkpoint … --sam-code-root …]
+  [--sam31-python … --sam31-checkpoint … --sam31-code-root …] [--text-prompt "product"]
+  [--concurrency 2] [--limit N]
+```
+
+- Decode with `jpeg-js` and `pngjs` (EXIF orientation applied and recorded; CMYK and 16-bit
+  rejected with a reason). PNG alpha input skips segmentation and uses the alpha as the coarse
+  mask.
+- Segment with the white fast path, then SAM 3.1 text (if configured), then SAM 2.1 with a box
+  from a saliency or border-difference bbox. Reuse `Sam2Runner` and `Sam31Runner` as they are.
+  Cache masks under `<out>/masks/<sha256>.png`.
+- Run the cutout through one long-lived `python3 -I` child that speaks JSON lines (base64 RGBA in,
+  alpha and foreground out), following the `sam2Native.py` pattern. The child receives the helper
+  directory as an argument, never from the cwd.
+- Then layout, shadow, export, and **re-decode the exported file**, then check.
+- Write `<out>/images/<stem>.<ext>`, `<out>/report.json` (schema `marketplace-batch-report-v1`:
+  run options, preset hash, tool revisions, and per-image metrics and verdicts),
+  `<out>/report.csv` (one row per image and profile), and `<out>/contact-sheet-NN.png`. The
+  contact sheets are paged, **failures first** and then warnings, each cell labelled with stem,
+  verdict and the worst metric, and the failing cells show a halo and drift heat inset.
+- Set consistency goes in `report.json` → `set`: the median and MAD of `fillLongest`, the
+  centre offset and the groundline; outliers beyond 3 MAD; the preset hash identical for every
+  image; and the background identical (exact-255 fraction ≥ threshold) for every image.
+- The process exits 0 when the run completes, whatever the verdicts, and 2 on usage or runtime
+  errors. `report.json` → `summary.failed` carries the verdict count.
+
+## Editor integration — deferred (decision)
+
+Editor integration is **not built in this round**. A new automation command must go through the
+closed `AUTOMATION_COMMAND_MANIFEST` (six derived surfaces), get an agent-parity tier
+(`agent:parity:check`), and get a Capability Matrix row. Its execution needs SAM and host Python,
+which only the separate worker process has. The Batch Treatment journey
+(`src/ui/automation/shared/BatchTreatmentJourney.tsx`) is presentation-only over Jobs authority,
+and the cohort and collection brokers are built around provider-generated candidates and their
+budgets. A deterministic local job does not fit either broker without a new route and its own
+consent and receipt contract. That is a separate spec (`mkt2`), which can start once MKT1's
+pipeline and report schema have been qualified on the bench. The likely shape is a worker route
+`/v1/marketplace/batch` that runs this CLI's pipeline module, plus a read-only report viewer.
+
+## Authority
+
+None added. The CLI is an owner-run local tool over owner-supplied files. It does not touch
+provider routing, the method library, cohort or collection journals, or any agent tool list.
+`docs/CAPABILITY_MATRIX.md` is not changed in this round.
+
+## Lanes and file ownership
+
+Lanes run in separate worktrees off `main` at this spec's commit and do not edit each other's
+files. Integration is serial: **A → B → C**. Lane D lives outside git.
+
+| Lane | Owns |
+|---|---|
+| A — core (TypeScript) | `src/lib/marketplace/**` (profiles, checker, layout, resample and composite, shadow presets, report schema and types, morphology if needed) and its `*.test.ts` |
+| B — cutout stage (Python) | `scripts/generalImageWorker/marketplaceCutout.py`, `marketplaceCutout_test.py`, `marketplaceCutoutChild.py` (the JSON-lines child) |
+| C — batch CLI | `scripts/marketplace-batch.ts`, `scripts/marketplaceBatch/**` (decode, segmentation orchestration, Python child client, export, report and CSV writer, contact sheet) and its tests; the `marketplace:batch` npm script line in `package.json`; any `typecheck:scripts` or lint registration the new files need |
+| D — bench (outside git) | `/Users/josenunez/Projects/Photo Editor Research/marketplace-bench/` except `downloads/` (which the data phase owns) |
+
+Interface pins, which let lanes run in parallel:
+
+- A exports `MarketplaceProfile`, `MARKETPLACE_PROFILES`, `resolveProfile(id, options)`,
+  `planLayout`, `resampleComposite`, `checkMarketplaceImage(input): MarketplaceImageCheck`,
+  `summarizeSet(checks): MarketplaceSetSummary`, `SHADOW_PRESETS`,
+  `canonicalPresetHash(preset)`, and `MARKETPLACE_REPORT_SCHEMA = 'marketplace-batch-report-v1'`.
+  RGBA is `Uint8Array` (straight alpha, sRGB) and alpha is `Float32Array` in [0, 1].
+- B's child protocol is one JSON object per line. The request is
+  `{id, width, height, rgbaBase64, maskBase64 | null, options}` and the response is
+  `{id, ok, revision, alphaF32Base64, foregroundRgbBase64, measurements, error?}`. The child also
+  runs `add_contact_shadow` on request (`{op: "shadow", …}`), so C has one Python child.
+- C builds against these pins with local stubs until A and B land, then rebases. C must not
+  reimplement checker metrics.
+
+## Acceptance
+
+- Lane A: unit tests on synthetic fixtures — a disk on 255 gives exact-255 = 1.0, zero drift and
+  a known fill. A grey halo ring is detected. A one-pixel change in the core fails drift. A JPEG
+  round trip of a hard edge lowers exact-255 by a measured amount. Layout pins the exact
+  fill and centre. Each profile verdict is pinned. Run `npm run verify:quick`.
+- Lane B: `python3 -I scripts/generalImageWorker/marketplaceCutout_test.py` covers the white fast
+  path on a synthetic white-on-white object with a 2 % shadow, the guided matte on a soft-edged
+  disk over clutter, verbatim core pixels, determinism (two runs byte-identical), and the child
+  round trip.
+- Lane C: vitest over a temp folder of three generated images (white, cluttered, PNG with
+  alpha) with `--sam none` checks that every output is written, `report.json` validates against
+  the schema, the CSV row count equals images × profiles, the contact sheet orders failures
+  first, and the exit code follows the error rules. Then run a manual pass over the downloaded
+  bench (§ Test plan) and attach the `report.json` summary. Run `npm run verify:quick`.
+- Integration (owner of the round): `npm run gate` once on the combined tree, then
+  `npm run docs:check`.
+
+## Test plan (bench)
+
+1. Data: `marketplace-bench/downloads/abo-white/` (about 40 Amazon Berkeley Objects originals,
+   CC BY 4.0) and `downloads/openverse-*/` (about 60 CC0 or PDM product photos on real
+   backgrounds, including hard cases: hair or fur, glass or transparent, chrome or mirror,
+   white-on-white, thin parts or holes), each folder with a `LICENSES.json`.
+2. Synthetic ground truth (lane D): ABO objects are already on white, so a flood fill gives a
+   near-exact alpha. Composite them over CC0 background photos (Openverse textures and rooms)
+   with known placement to create `synthetic-gt/` with exact masks. Compute the mask IoU, the
+   boundary F-score at 2 px, and the checker's halo energy against the true alpha.
+3. Run the CLI once over all sets with `--profile amazon-main,shopify,ebay,walmart
+   --walmart-min 1500 --shadow contact-soft`, then once with `--shadow none --format jpeg`.
+4. Score: the pass rate per set and profile, drift failures (must be 0 everywhere), the hard-case
+   failure taxonomy, ms per image, and a human spot check of 20 contact-sheet cells against the
+   checker's verdicts (agreement rate).
+5. Falsify: for a sample of 5 images, inject a 1-pixel product edit, a grey halo, a 2-pixel
+   off-centre shift, a 1-in-255 background error, and a filled hole. Each mutation must flip
+   the corresponding metric.
+
+## Report
+
+The pass rates per set and profile, the drift summary, the five mutation results, segmentation
+route counts (white, SAM 3.1 text, SAM 2.1 box, alpha input), timings, the hard cases that fail
+and why, and every deviation from this spec.

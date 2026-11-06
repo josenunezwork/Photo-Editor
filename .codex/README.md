@@ -757,3 +757,9 @@ Single investigations and repairs that did not belong to a numbered series.
 | Spec | Title |
 |---|---|
 | [gia-plain-psd-text.md](gia-plain-psd-text.md) | Bounded editable point text in PSD interchange |
+
+## MKT — marketplace-ready batch
+
+| Spec | Title |
+|---|---|
+| [mkt1-marketplace-ready-batch.md](mkt1-marketplace-ready-batch.md) | Deterministic white-background cutouts, spec profiles, checker and batch CLI |
