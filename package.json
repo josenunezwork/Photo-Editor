@@ -9,6 +9,8 @@
   "scripts": {
     "graphics:prepare": "vite-node scripts/graphicsIntake/cli.ts",
     "catalog:cards": "vite-node scripts/catalogCards/cli.ts",
+    "campaign:editions": "vite-node scripts/campaignEditions/cli.ts",
+    "campaign:changes": "vite-node scripts/campaignEditions/changes/cli.ts",
     "clean": "node scripts/clean.mjs",
     "dev": "vite",
     "build": "tsc -b && vite build",
