@@ -1,0 +1,15 @@
+export const COPY = {
+  title: 'Campaign Editions Approval Review',
+  intro: 'Inspect every promotion in all three layouts, then open every page of the buyer PDF. Compare the visible product, price and SKU with the literal fields below. The approval covers these exact bytes.',
+  holds: 'Held cells have no deliverable. Correct the catalog, choose shorter approved wording or a larger original photo as the reason requires, then prepare a new edition. Qualified sibling cells are included only when partial publication was explicitly allowed.',
+  frozen: 'Verification checks recorded provenance and reviewed bytes. It does not recognize product identity or authenticate a wholesale replacement of all local evidence.',
+  approve: 'After visual inspection, run review to obtain the approval digest; supply that exact digest to publish. Publish copies this PDF without rendering it again.',
+  local: 'Local processing only. Provider calls: 0. Provider billing: 0.',
+  none: 'No held cells.',
+  skip: 'Skip to exceptions',
+  exceptions: 'Exceptions First',
+  gallery: 'All Promotions',
+  sheet: 'Buyer Line Sheet',
+  top: 'Back to navigation',
+  literal: 'Intended literal fields',
+} as const;
