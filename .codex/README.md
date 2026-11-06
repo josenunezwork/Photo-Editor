@@ -778,3 +778,5 @@ Single investigations and repairs that did not belong to a numbered series.
 | Spec | Scope |
 |---|---|
 | [bulk-data-merge.md](bulk-data-merge.md) | Frozen CSV production design and local qualification. |
+| [bulk-delivery-pack.md](bulk-delivery-pack.md) | Exact-size rendering, source admission and on-disk verification. |
+| [bulk-intake.md](bulk-intake.md) | Folder and CSV-batch intake, partial delivery and output safety. |

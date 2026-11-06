@@ -512,6 +512,8 @@ separate evidence.
 | Script | Purpose |
 |---|---|
 | `npm run dev` | Vite dev server with HMR |
+| `npm run data:merge` | Produce local campaign graphics from CSV rows and a reviewed design. See the [data merge guide](docs/DATA_MERGE.md). |
+| `npm run graphics:prepare` and `npm run graphics:pack` | Prepare an approved folder or checked CSV batch, then export named exact-size PNGs and a visual proof. See [bulk graphics](docs/BULK_GRAPHICS.md). |
 | `npm run build` | Type-check (`tsc -b`) + production build to `dist/` |
 | `npm run verify:quick` | The per-commit fast tier: `typecheck`, cached `lint`, and `test:fast` (the unit tests attributed to your uncommitted changes). Run after each coherent change; it proves your change only |
 | `npm run test:fast` | Run only the unit tests Vitest attributes to the uncommitted changes |

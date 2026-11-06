@@ -1,16 +1,11 @@
 # Prepare Bulk Graphics
 
-Use `graphics:prepare` to turn approved local originals into a strict
-`graphics:pack` manifest. You supply one folder and named canvas sizes; the tool
-selects exact sources, computes SHA-256 values and writes a source/target review.
-It preserves originals and writes only `manifest.json` and `review.txt` in a new
-directory. No cloud, model calls, provider spending or new service is involved.
+Choose the starting point for your job.
 
-This workflow requires the integrated `graphics:pack` and `data:merge` producer
-sources. The intake lane is staged after both producer commits. It has no
-fallback to a neighbouring worktree, alternate schema or unchecked receipt.
-Batch auditing also requires the original local Chromium version and platform
-used by `data:merge`; see [Data Merge](DATA_MERGE.md).
+- **One design, many prices, offers or locations.** Follow [CSV Data Merge](DATA_MERGE.md) to prepare a sample using your artwork and font. Review the proof, approve it and render one master PNG per passing row. Then use [the audited batch workflow](#spreadsheet-campaign-into-several-sizes) below to produce all delivery sizes.
+- **A folder of approved campaign or product images.** Start with [one approved image folder](#one-approved-image-folder) below. Enter the canvas sizes once for the entire folder.
+
+Both workflows run locally. `graphics:prepare` records exact sources and sizes in a new directory. `graphics:pack` renders the files and writes a proof page. Original files stay in place. Auditing a CSV batch requires the Chromium version and platform used to create the masters.
 
 ## One approved image folder
 

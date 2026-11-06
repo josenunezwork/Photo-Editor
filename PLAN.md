@@ -63,6 +63,16 @@ remainder is tracked elsewhere or was superseded — the entry's *Status note* s
 
 ## Open work
 
+**Bulk campaign production (2026-11-06).** The [local operator workflow](docs/BULK_GRAPHICS.md)
+turns approved designs and CSV rows into named deliveries. The combined run produced 92
+retail cards from 100 rows, withheld the eight planned exceptions and exported all 276
+size variants. Independent OCR read all 552 prices and offer codes exactly at delivery
+resolution. The five local commands took 80.2 seconds in total on the qualification
+Mac, excluding operator review and independent QA. A separate 24-photo run delivered all
+72 requested sizes. Current scope is single-line supported Latin text on a checked backing
+with a pinned static font, and full-frame, opaque white PNG size packs. Browser/Ask
+dispatch, subject-aware cropping and transparent delivery canvases remain open.
+
 **Image harness and marketplace follow-up (2026-11-06).** The subscription Codex planner
 and critic delivered 9 of 12 development cases for $1.22 in Gemini charges. The earlier
 Claude run delivered 11 of the same 12 for $5.37. Two Codex cases reached the deadline

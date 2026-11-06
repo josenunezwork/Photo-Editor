@@ -15,6 +15,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 ## [Unreleased]
 
 ### Added
+- Local production tools can turn a CSV of offers, prices and locations into campaign graphics using a reviewed design and font. Operators can export verified graphics or a folder of approved originals at several named sizes, with a proof page and reasons for withheld outputs. See the [operator guide](docs/BULK_GRAPHICS.md).
 - Project Hub’s **Make Marketplace-Ready Images** checks already-cut-out transparent sRGB PNGs against selected marketplace profiles, shows failures first, and exports passing PNGs and a report. Stopped batches report how many outputs remain unfinished.
 - With a capable paired local image worker, automated image deliveries now check detected product colour, lettering and person identity before offering a result. If the worker’s capability status is inconclusive, the editor asks the user to retry pairing.
 - Source-only implementation: Collection Editions can repair an exact selected version through a fresh ordinary task, prepare a reviewed repair subset, and merge selected checked replacements into a complete new draft while preserving frozen editions. Explicit per-version delivery releases retained pixel space only after file verification; complete frozen-edition export has its own folder grant and checked delivery ledger. Runtime, browser, export and full 500-image qualification remain outstanding.
