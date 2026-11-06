@@ -63,9 +63,12 @@ import {
   GENERAL_IMAGE_MODEL_CALL_CAPACITY_SCHEMA,
   GENERAL_IMAGE_VIEW_LIMITS,
   GENERAL_IMAGE_PROTOCOL,
+  GENERAL_IMAGE_TASK_TERMINAL_REASONS,
   type GeneralImageAsset,
   type GeneralImageCandidate,
   type GeneralImageCanvasPort,
+  type GeneralImageDelivery,
+  type GeneralImageDeliveryGateResult,
   type GeneralImageExperimentDiagnostic,
   type GeneralImageExperimentOutcome,
   type GeneralImageInspectionRect,
@@ -96,6 +99,7 @@ import {
   isGeneralImageModelCallCap,
 } from '@/lib/automation/generalImage/types';
 import type { GeneralImageCompositionPlan } from '@/lib/automation/generalImage/compositionTypes';
+import { GENERAL_IMAGE_BEST_EFFORT_COPY, GENERAL_IMAGE_DELIVERY_NO_GATE, generalImageBestEffortPick, generalImageDeliveryGateError, generalImageDeliveryRank, generalImageDeliveryStaticIneligibility, generalImageMaskBounds, generalImageRelaxedAccept, type GeneralImageBestEffortCause } from './generalImageBestEffortDelivery';
 import { GENERAL_IMAGE_REGION_LIMITS, type GeneralImageRegionOutcome, type GeneralImageRegionRefusalReason, type GeneralImageRegionResource } from '@/lib/automation/generalImage/regionTypes';
 import {
   createGeneralImagePreviewCrop,
@@ -149,6 +153,13 @@ export interface GeneralImageTaskControllerOptions {
    * localizes a ledger box as a major defect while a repair cycle is affordable. Absent or 'off' leaves requests as before.
    */
   readonly tellLedger?: 'off' | 'carry' | 'carry+continue';
+  /**
+   * Delivery when a task stops without an accepted result. `bestEffort` (default on) hands over the best candidate that passed the hard
+   * checks, the verified facts and `gate`, with no introduced critical or major finding, where a stop used to deliver minor-or-nothing.
+   * `relaxedAccept` (default off) ends the task on a current-intent revise verdict with no critical or major finding that changed the
+   * cited area; the candidate's review stays 'revise'. `gate` runs only on candidates a selection considers; a throw or rejection fails.
+   */
+  readonly deliveryPolicy?: Readonly<{ bestEffort?: boolean; relaxedAccept?: boolean; gate?: (candidate: GeneralImageCandidate) => GeneralImageDeliveryGateResult | Promise<GeneralImageDeliveryGateResult> }>;
 }
 
 const ACTIVE_PHASES = new Set<GeneralImageTaskPhase>(['planning', 'experimenting', 'reviewing', 'publishing']);
@@ -160,12 +171,12 @@ const REGION_REFUSAL_FEEDBACK: Readonly<Record<GeneralImageRegionRefusalReason |
   unspecified: 'The worker refused the region request. Use a different region or operation, an admitted local method, ask a question, or finish.',
 });
 const MAX_MODEL_FEEDBACK_CHARACTERS = 16_000;
-/** Terminal reasons after which a task that ends before an accepted result still delivers its best minor-only reviewed result. */
 /** An until-complete run has no user to answer a clarification: the first question gets this host answer, a second ends the task. */
 const AUTONOMOUS_QUESTION_COPY = Object.freeze({
   answer: 'Host answer: No user is available during this autonomous run. Decide from the goal text and the source image: choose the option most consistent with the stated goal (when unsure, prefer the option that completes the requested change), state that assumption in your summary, and continue.',
   stopped: 'The planner asked a second clarification during an autonomous run; the task ended with its best reviewed result.',
 });
+/** Terminal reasons after which a task that ends before an accepted result still delivers its best minor-only reviewed result, else its best-effort pick. */
 const MINOR_DELIVERY_FAILURES: ReadonlySet<GeneralImageTaskTerminalReason> = new Set(['model-call-limit', 'model-allowance', 'repair-limit', 'inspection-limit']);
 const IMAGE_EDIT_NO_CHANGE_FEEDBACK = 'The image edit returned no visible change inside its target; change the prompt, the target or the tool.';
 const formatSourceRect = (rect: GeneralImageInspectionRect) => `x ${rect.x}, y ${rect.y}, ${rect.width}×${rect.height} px`;
@@ -190,7 +201,7 @@ function createInitialView(): GeneralImageTaskView {
   return {
     taskId: null, assignmentId: null, step: 0, criteriaRevisions: Object.freeze([]), requirements: [], steps: [], source: null, canContinue: false, canProceed: false, transitionPending: false, phase: 'idle', goal: '', journal: [], candidates: [], selectedCandidateId: null, incumbentCandidateId: null, attempts: [], noProgressStreak: 0,
     pace: 'until-accepted', holdRequested: false, holdPoint: null, pendingDirection: null, activeRequest: null, startedAt: null, deadlineAt: null, tasks: [], notice: null, activeRequirementIds: [], intentRevision: 0,
-    question: null, summary: '', unmet: [], terminalReason: null, experiments: 0, modelCalls: 0, imageCostMicros: 0, modelCostMicros: 0, modelAllowanceMicros: 0, modelReceipts: [], observations: [], inspections: 0, error: null,
+    question: null, summary: '', unmet: [], terminalReason: null, delivery: null, experiments: 0, modelCalls: 0, imageCostMicros: 0, modelCostMicros: 0, modelAllowanceMicros: 0, modelReceipts: [], observations: [], inspections: 0, error: null,
   };
 }
 
@@ -381,6 +392,9 @@ export function createGeneralImageTaskController(
   const criticCoverageNotes = new WeakMap<GeneralImagePixels, string>();
   let coverageDowngradeTask: string | null = null;
   const tellLedgerMode = options.tellLedger ?? 'off';
+  const bestEffortOn = options.deliveryPolicy?.bestEffort !== false;
+  const relaxedAcceptOn = options.deliveryPolicy?.relaxedAccept === true;
+  const deliveryGate = options.deliveryPolicy?.gate;
   const tellLedger = createTellLedger();
   let tellLedgerKey = '';
   /** The open-tell ledger of the current task and intent revision; a change of either starts it empty. */
@@ -715,7 +729,7 @@ export function createGeneralImageTaskController(
     const previous = view.tasks.find(task => task.taskId === view.taskId);
     if ((previous?.keptStep !== undefined && previous.keptStep !== null)
       || (keptStep === null && (previous?.outcome === 'stopped' || previous?.outcome === 'expired'))) return;
-    const summary = Object.freeze({ criteriaRevisions: Object.freeze((view.criteriaRevisions ?? []).filter(revision => revision.taskId === view.taskId)), taskId: view.taskId, step: view.step, outcome, terminalReason: view.terminalReason ?? null, startedAt: view.startedAt, endedAt: now(), modelCalls: view.modelCalls, experiments: view.experiments, inspections: view.inspections, candidates: view.candidates.length, keptStep, lateResultsIgnored: previous?.lateResultsIgnored ?? 0 });
+    const summary = Object.freeze({ criteriaRevisions: Object.freeze((view.criteriaRevisions ?? []).filter(revision => revision.taskId === view.taskId)), taskId: view.taskId, step: view.step, outcome, terminalReason: view.terminalReason ?? null, delivery: view.delivery ?? null, startedAt: view.startedAt, endedAt: now(), modelCalls: view.modelCalls, experiments: view.experiments, inspections: view.inspections, candidates: view.candidates.length, keptStep, lateResultsIgnored: previous?.lateResultsIgnored ?? 0 });
     set({ tasks: Object.freeze([...view.tasks.filter(task => task.taskId !== summary.taskId), summary].slice(-GENERAL_IMAGE_VIEW_LIMITS.maxTaskSummaries)) });
   };
 
@@ -954,7 +968,8 @@ export function createGeneralImageTaskController(
     if (pendingMethod) { methods.finish(pendingMethod.invocationId, 'unreviewed'); pendingMethod = null; syncMethods(); }
     intermediate.retire(); syncIntermediate(); clearVariantRevoke();
     // A reviewed deliverable outlives the hard deadline: the cut cycle is abandoned and the best result is delivered, never expired.
-    const deliverable = running && !variantBatch.active && (currentIncumbent() ?? generalImageMinorFindingDelivery(view.candidates, view.intentRevision)) !== null;
+    const effort = running && !variantBatch.active && currentIncumbent() === null && generalImageMinorFindingDelivery(view.candidates, view.intentRevision) === null ? bestEffortNow() : null;
+    const deliverable = running && !variantBatch.active && ((currentIncumbent() ?? generalImageMinorFindingDelivery(view.candidates, view.intentRevision)) !== null || effort !== null && (effort.pick !== null || effort.pending.length > 0));
     releaseHeld(); abort?.abort(); abortWorker(); releaseStagedCompositions();
     if (deliverable) { journal('failure', 'The task time limit was reached.', undefined, undefined, 'expired'); deliverWithinDeadlineReserve(epoch, 'deadline'); epoch += 1; endDeadline(); return; }
     epoch += 1; running = false; endDeadline();
@@ -1660,13 +1675,112 @@ export function createGeneralImageTaskController(
    * latest candidate. Runs after restoreIncumbent, which leaves the selection alone when there is no incumbent.
    */
   const settleWithMinorDelivery = (cause: string): boolean => {
-    if (variantBatch.active || currentIncumbent() !== null || view.taskId === null) return false;
+    if (variantBatch.active || view.taskId === null) return false;
+    const stopReason = view.terminalReason ?? null;
+    const incumbent = currentIncumbent();
+    if (incumbent !== null) { set({ delivery: deliveryOf(incumbent, 'accepted', stopReason) }); return false; }
     const minor = generalImageMinorFindingDelivery(view.candidates, view.intentRevision);
-    if (minor === null) return false;
+    if (minor === null) return settleBestEffort(bestEffortCause(stopReason), stopReason, cause);
     deadlineDelivery = { taskId: view.taskId, candidateId: minor.id };
-    set({ selectedCandidateId: minor.id, terminalReason: 'budget-minor', summary: GENERAL_IMAGE_BUDGET_DELIVERY_COPY.minor, unmet: Object.freeze(view.unmet.includes(cause) ? view.unmet : [...view.unmet, cause]) });
+    set({ selectedCandidateId: minor.id, terminalReason: 'budget-minor', summary: GENERAL_IMAGE_BUDGET_DELIVERY_COPY.minor, unmet: Object.freeze(view.unmet.includes(cause) ? view.unmet : [...view.unmet, cause]), delivery: deliveryOf(minor, 'minor', stopReason) });
     journal('review', GENERAL_IMAGE_BUDGET_DELIVERY_COPY.minor, minor.id, minor.measurement);
     return true;
+  };
+
+  // Delivery records, the delivery gate and the best-effort pick.
+  const gateResults = new WeakMap<GeneralImagePixels, GeneralImageDeliveryGateResult | Promise<GeneralImageDeliveryGateResult>>();
+  const GATE_PENDING: GeneralImageDeliveryGateResult = Object.freeze({ pass: false, failures: Object.freeze(['gate-pending']), measured: Object.freeze([]) });
+  const checkedGate = (value: unknown): GeneralImageDeliveryGateResult => value !== null && typeof value === 'object' && typeof (value as { pass?: unknown }).pass === 'boolean' ? value as GeneralImageDeliveryGateResult : generalImageDeliveryGateError('invalid gate result');
+  /** The gate's result for a candidate's pixels, run at most once per raster; an unsettled asynchronous result comes back as its promise. */
+  const gateOf = (candidate: GeneralImageCandidate): GeneralImageDeliveryGateResult | Promise<GeneralImageDeliveryGateResult> => {
+    if (!deliveryGate) return GENERAL_IMAGE_DELIVERY_NO_GATE;
+    const known = gateResults.get(candidate.pixels);
+    if (known !== undefined) return known;
+    let value: GeneralImageDeliveryGateResult | Promise<GeneralImageDeliveryGateResult>;
+    try {
+      const result: unknown = deliveryGate(candidate);
+      value = typeof (result as { then?: unknown } | null)?.then === 'function' ? Promise.resolve(result).then(checkedGate, generalImageDeliveryGateError) : checkedGate(result);
+    } catch (error) { value = generalImageDeliveryGateError(error); }
+    gateResults.set(candidate.pixels, value);
+    if (value instanceof Promise) { const pending = value; void pending.then(result => { if (gateResults.get(candidate.pixels) === pending) gateResults.set(candidate.pixels, result); }); }
+    return value;
+  };
+  /** Starts the gate on a candidate a selection could consider, so an asynchronous gate has usually settled before a stop needs it. */
+  const warmGate = (candidate: GeneralImageCandidate) => { if (deliveryGate && generalImageDeliveryStaticIneligibility(candidate) === null) void gateOf(candidate); };
+  const settledGate = (candidate: GeneralImageCandidate, pending?: Promise<unknown>[]): GeneralImageDeliveryGateResult => {
+    const result = gateOf(candidate);
+    if (!(result instanceof Promise)) return result;
+    pending?.push(result); return GATE_PENDING;
+  };
+  const deliveryOf = (candidate: GeneralImageCandidate, basis: GeneralImageDelivery['basis'], stopReason: string | null, pick?: Readonly<{ rank: readonly number[]; gate: GeneralImageDeliveryGateResult }>): GeneralImageDelivery => Object.freeze({
+    candidateId: candidate.id, basis, source: 'controller' as const, stopReason, gate: pick?.gate ?? GENERAL_IMAGE_DELIVERY_NO_GATE,
+    rank: Object.freeze([...(pick?.rank ?? generalImageDeliveryRank(candidate, view.intentRevision) ?? [])]),
+  });
+  const acceptedDelivery = (stopReason: string | null = null): GeneralImageDelivery | null => {
+    const selected = view.candidates.find(candidate => candidate.id === view.selectedCandidateId);
+    return selected?.review === 'accepted' && selected.reviewRevision === view.intentRevision ? deliveryOf(selected, 'accepted', stopReason) : null;
+  };
+  const bestEffortCause = (reason: string | null): GeneralImageBestEffortCause => reason !== null && Object.hasOwn(GENERAL_IMAGE_BEST_EFFORT_COPY, reason) ? reason as GeneralImageBestEffortCause : 'planner-complete';
+  /** The best-effort pick now, with the gate promises still unsettled; null when best effort is off or a best-of batch owns the outcome. */
+  const bestEffortNow = () => {
+    if (!bestEffortOn || variantBatch.active) return null;
+    const pending: Promise<unknown>[] = [];
+    const pick = generalImageBestEffortPick(view.candidates, view.intentRevision, { gate: deliveryGate ? candidate => settledGate(candidate, pending) : null });
+    return { pick, pending };
+  };
+  const bestEffortFields = (pick: ReturnType<typeof generalImageBestEffortPick>, cause: GeneralImageBestEffortCause, stopReason: string | null) => pick
+    ? { selectedCandidateId: pick.candidate.id, summary: GENERAL_IMAGE_BEST_EFFORT_COPY[cause], delivery: deliveryOf(pick.candidate, 'best-effort', stopReason, pick) }
+    : { selectedCandidateId: null, delivery: null };
+  /**
+   * A gate still pending at a stop counted as a fail; once it settles, a task still resting in that stop (same run, same delivery,
+   * same selection) takes the refined pick.
+   */
+  const followPendingGates = (pending: readonly Promise<unknown>[], cause: GeneralImageBestEffortCause, stopReason: string | null) => {
+    if (pending.length === 0) return;
+    const run = epoch, task = view.taskId, delivered = view.delivery ?? null;
+    void Promise.allSettled(pending).then(() => {
+      if (disposed || running || keeping || epoch !== run || view.taskId !== task || (view.delivery ?? null) !== delivered || view.selectedCandidateId !== (delivered?.candidateId ?? null)) return;
+      const effort = bestEffortNow();
+      if (!effort?.pick || effort.pick.candidate.id === delivered?.candidateId) return;
+      const fields = bestEffortFields(effort.pick, cause, stopReason);
+      deadlineDelivery = view.taskId === null ? null : { taskId: view.taskId, candidateId: effort.pick.candidate.id };
+      set({ ...fields, unmet: Object.freeze(view.unmet.includes(fields.summary!) ? view.unmet : [...view.unmet, fields.summary!]) });
+      journal('review', fields.summary!, effort.pick.candidate.id, effort.pick.candidate.measurement); recordTask(view.phase);
+      followPendingGates(effort.pending, cause, stopReason);
+    });
+  };
+  /** At a failure stop with nothing accepted or minor-only, hands over the best-effort pick; with none, the selection is cleared. */
+  const settleBestEffort = (cause: GeneralImageBestEffortCause, stopReason: string | null, unmetCause: string): boolean => {
+    const effort = bestEffortNow();
+    if (effort === null || view.taskId === null) return false;
+    const fields = bestEffortFields(effort.pick, cause, stopReason);
+    deadlineDelivery = effort.pick ? { taskId: view.taskId, candidateId: effort.pick.candidate.id } : null;
+    set({ ...fields, ...(effort.pick ? { unmet: Object.freeze(view.unmet.includes(unmetCause) ? view.unmet : [...view.unmet, unmetCause]) } : {}) });
+    if (effort.pick) journal('review', fields.summary!, effort.pick.candidate.id, effort.pick.candidate.measurement);
+    followPendingGates(effort.pending, cause, stopReason);
+    return effort.pick !== null;
+  };
+  /**
+   * The opt-in relaxed accept for a just-reviewed candidate. The cited area is the previous review's open finding boxes (against that
+   * candidate's pixels); for a first candidate the edit's target boxes, else its permission region, else the frame (against the source).
+   */
+  const relaxedAcceptable = (candidate: GeneralImageCandidate, revision: number): boolean => {
+    if (!relaxedAcceptOn || revision !== view.intentRevision || pendingDirection !== null || currentIncumbent() !== null || variantBatch.active || input === null) return false;
+    const source = sourceAsset(input.assets);
+    if (!source) return false;
+    const prior = priorFindingCandidate(candidate.id);
+    const priorBoxes = (prior?.qualityEvidence?.findings ?? []).filter(finding => finding.disposition !== 'nonissue' && finding.severity !== 'none').map(finding => finding.bbox);
+    const permission = candidateEffectiveMasks.has(candidate.id) ? candidateEffectiveMasks.get(candidate.id) ?? null : maskAsset(input.assets);
+    const permissionBounds = permission ? generalImageMaskBounds(permission) : null;
+    const boxes = priorBoxes.length > 0 ? priorBoxes : candidateTargetRects.get(candidate.id) ?? (permissionBounds ? [permissionBounds] : []);
+    return generalImageRelaxedAccept(candidate, prior?.pixels ?? source, boxes, view.intentRevision, settledGate(candidate));
+  };
+  /** Relaxed accept reads the gate synchronously, so an asynchronous gate is awaited first; false when the run went stale meanwhile. */
+  const relaxedGateSettled = async (run: number, candidate: GeneralImageCandidate): Promise<boolean> => {
+    if (!relaxedAcceptOn || !deliveryGate || candidate.hardChecks !== 'passed') return true;
+    const result = gateOf(candidate);
+    if (result instanceof Promise) await result;
+    return live(run);
   };
 
   const rejectLocalCandidate = (candidate: GeneralImageCandidate, revision: number, native: boolean, repeated?: GeneralImageCandidate, attemptKind: 'experiment' | 'image-edit' = 'experiment', claimed: readonly string[] = []): boolean => {
@@ -1716,7 +1830,17 @@ export function createGeneralImageTaskController(
       // An earlier reviewed result outlives the uncertain one: the accepted incumbent, else the best minor-only revise.
       const minor = currentIncumbent() === null ? generalImageMinorFindingDelivery(view.candidates, view.intentRevision) : null;
       restoreIncumbent();
-      running = false; set({ phase: minor ? 'partial' : 'ready', terminalReason: 'uncertain-stopped', ...(minor ? { selectedCandidateId: minor.id, unmet: Object.freeze([...view.unmet, verdict.summary]) } : {}), summary: verdict.summary, question: null }); recordTask(minor ? 'partial' : 'ready');
+      warmGate(unreviewed);
+      // Best effort (default on): with neither an incumbent nor a minor-only result the stop still hands over the best checked
+      // candidate, so the phase is 'partial' and the selection is the delivery (cleared when no candidate is eligible).
+      const effort = minor === null && currentIncumbent() === null ? bestEffortNow() : null;
+      if (effort !== null) {
+        running = false; set({ phase: 'partial', terminalReason: 'uncertain-stopped', ...bestEffortFields(effort.pick, 'uncertain-stopped', 'uncertain-stopped'), unmet: Object.freeze([...view.unmet, verdict.summary]), ...(effort.pick ? {} : { summary: verdict.summary }), question: null });
+        if (effort.pick) { deadlineDelivery = view.taskId === null ? null : { taskId: view.taskId, candidateId: effort.pick.candidate.id }; journal('review', GENERAL_IMAGE_BEST_EFFORT_COPY['uncertain-stopped'], effort.pick.candidate.id, effort.pick.candidate.measurement); }
+        recordTask('partial'); followPendingGates(effort.pending, 'uncertain-stopped', 'uncertain-stopped');
+        return 'ready';
+      }
+      running = false; set({ phase: minor ? 'partial' : 'ready', terminalReason: 'uncertain-stopped', ...(minor ? { selectedCandidateId: minor.id, unmet: Object.freeze([...view.unmet, verdict.summary]) } : {}), summary: verdict.summary, question: null, delivery: minor ? deliveryOf(minor, 'minor', 'uncertain-stopped') : acceptedDelivery('uncertain-stopped') }); recordTask(minor ? 'partial' : 'ready');
       return 'ready';
     }
     plannerCritiqueInspections = 0;
@@ -1740,7 +1864,17 @@ export function createGeneralImageTaskController(
     const family = candidateFamilies.get(candidate.id);
     const visualUnmet = view.requirements.filter(item => unmet.includes(item.id) && (!item.proof || item.proof.kind === 'visual')).map(({ id, text }) => ({ id, text }));
     if (family) progress.record(view.goal, userDirections, family, visualUnmet);
+    if (verdict.verdict !== 'accept' && relaxedAcceptable(revisioned, revision)) {
+      // The review stays 'revise' (or 'rejected'): only the task ends, so worker review-bound accept accounting stays honest.
+      const relaxed = view.candidates.find(entry => entry.id === revisioned.id) ?? revisioned;
+      const gate = settledGate(relaxed);
+      deadlineDelivery = view.taskId === null ? null : { taskId: view.taskId, candidateId: relaxed.id };
+      running = false; set({ selectedCandidateId: relaxed.id, phase: 'ready', terminalReason: 'relaxed-accepted', summary: verdict.summary, question: null, delivery: deliveryOf(relaxed, 'relaxed-accept', null, { gate, rank: generalImageDeliveryRank(relaxed, view.intentRevision, gate) ?? [] }) });
+      journal('review', GENERAL_IMAGE_TASK_TERMINAL_REASONS['relaxed-accepted'], relaxed.id, relaxed.measurement); recordTask('ready');
+      return 'ready';
+    }
     if (verdict.verdict !== 'accept') {
+      warmGate(view.candidates.find(entry => entry.id === revisioned.id) ?? revisioned);
       routingReason = 'candidate-revision';
       if (native) releaseCandidateComposition(candidate.id);
       restoreIncumbent();
@@ -1765,7 +1899,7 @@ export function createGeneralImageTaskController(
       set({ phase: 'planning', summary: verdict.summary, question: null });
       return 'continue';
     }
-    running = false; set({ phase: 'ready', terminalReason: 'accepted', summary: verdict.summary, question: null }); recordTask('ready');
+    running = false; set({ phase: 'ready', terminalReason: 'accepted', summary: verdict.summary, question: null, delivery: acceptedDelivery() }); recordTask('ready');
     return 'ready';
   };
 
@@ -1862,14 +1996,20 @@ export function createGeneralImageTaskController(
     const incumbent = currentIncumbent();
     if (incumbent) {
       restoreIncumbent(); running = false; endDeadline(); deadlineDelivery = view.taskId === null ? null : { taskId: view.taskId, candidateId: incumbent.id };
-      set({ phase: 'ready', terminalReason: cause === 'budget' ? 'accepted' : 'deadline-accepted', summary: copy.accepted, question: null, activeRequirementIds: [] });
+      set({ phase: 'ready', terminalReason: cause === 'budget' ? 'accepted' : 'deadline-accepted', summary: copy.accepted, question: null, activeRequirementIds: [], delivery: deliveryOf(incumbent, 'accepted', cause === 'budget' ? 'accepted' : 'deadline-accepted') });
       journal('review', copy.accepted, incumbent.id, incumbent.measurement); recordTask('ready'); return;
     }
     const minor = generalImageMinorFindingDelivery(view.candidates, view.intentRevision);
-    const summary = minor ? copy.minor : GENERAL_IMAGE_DEADLINE_RESERVE_COPY.none;
-    intermediate.retire(); syncIntermediate(); releaseHeld(); running = false; endDeadline(); deadlineDelivery = minor && view.taskId !== null ? { taskId: view.taskId, candidateId: minor.id } : null;
-    set({ phase: 'partial', terminalReason: minor ? cause === 'budget' ? 'budget-minor' : 'deadline-minor' : 'deadline-none', ...(minor ? { selectedCandidateId: minor.id } : {}), summary, unmet: Object.freeze([...view.unmet, summary]), question: null, activeRequirementIds: [] });
-    journal('review', summary, minor?.id, minor?.measurement); recordTask('partial');
+    // Best effort keeps the 'deadline-none' reason (no reviewed result was ready) but hands over the best checked candidate.
+    const effort = minor === null ? bestEffortNow() : null;
+    const best = effort?.pick ?? null;
+    const reason = minor ? cause === 'budget' ? 'budget-minor' : 'deadline-minor' : 'deadline-none';
+    const summary = minor ? copy.minor : best ? GENERAL_IMAGE_BEST_EFFORT_COPY[cause] : GENERAL_IMAGE_DEADLINE_RESERVE_COPY.none;
+    const delivered = minor ?? best?.candidate ?? null;
+    intermediate.retire(); syncIntermediate(); releaseHeld(); running = false; endDeadline(); deadlineDelivery = delivered && view.taskId !== null ? { taskId: view.taskId, candidateId: delivered.id } : null;
+    set({ phase: 'partial', terminalReason: reason, ...(minor ? { selectedCandidateId: minor.id, delivery: deliveryOf(minor, 'minor', reason) } : effort ? bestEffortFields(best, cause, reason) : {}), summary, unmet: Object.freeze([...view.unmet, summary]), question: null, activeRequirementIds: [] });
+    journal('review', summary, delivered?.id, delivered?.measurement); recordTask('partial');
+    if (effort) followPendingGates(effort.pending, cause, reason);
   };
 
   // ── 5. Ordered task execution ─────────────────────────────────────────
@@ -2037,7 +2177,7 @@ export function createGeneralImageTaskController(
         lastCandidate = accepted; selectRepairCandidate(null); setBrief(displayed.reviewSummary, 'result', requestRevision);
         const incomplete = candidateRequirements(accepted.metRequirementIds, accepted.id).some(requirement => requirement.status !== 'met');
         if (view.pace === 'until-complete' && incomplete && hasWorkCapacity() && view.modelCalls < modelCallCap) { set({ phase: 'planning', summary: displayed.reviewSummary, question: null }); feedback = 'Accepted result retained; open requirements remain. Take one task action.'; continue; }
-        running = false; set({ phase: 'ready', terminalReason: 'accepted', summary: displayed.reviewSummary, question: null }); recordTask('ready'); return;
+        running = false; set({ phase: 'ready', terminalReason: 'accepted', summary: displayed.reviewSummary, question: null, delivery: acceptedDelivery() }); recordTask('ready'); return;
       }
       if (proposal.kind === 'diagnostic-candidate') {
         const read = await offerCandidateDiagnostic(runEpoch, requestRevision);
@@ -2415,6 +2555,7 @@ export function createGeneralImageTaskController(
           if (critique.revision !== view.intentRevision) { releaseCandidateComposition(candidate.id); feedback = NATIVE_COPY.stale; continue; }
           const invalid = criticError(critique.proposal);
           if (invalid || critique.proposal.kind !== 'critique') { releaseCandidateComposition(candidate.id); fail(runEpoch, 'internal', invalid ?? NATIVE_COPY.failed); return; }
+          if (relaxedAcceptOn && !(await relaxedGateSettled(runEpoch, candidate))) return;
           const settlement = settleCritique(candidate, critique.proposal, critique.revision, true, critique.scopeDigest, critique.expertReceipt, critique.reviewBasis, critique.quality);
           if (settlement === 'ready') return;
           feedback = ''; continue;
@@ -2506,6 +2647,7 @@ export function createGeneralImageTaskController(
           const critiqueInvalid = criticError(critique.proposal);
           if (critiqueInvalid !== null) { releaseCandidateStage(); fail(runEpoch, 'internal', critiqueInvalid); return; }
           if (critique.proposal.kind !== 'critique') { releaseCandidateStage(); fail(runEpoch, 'internal', 'The critic returned a planner response.'); return; }
+          if (relaxedAcceptOn && !(await relaxedGateSettled(runEpoch, candidate))) return;
           const settlement = settleCritique(candidate, critique.proposal, critique.revision, true, critique.scopeDigest, critique.expertReceipt, critique.reviewBasis, critique.quality);
           if (settlement === 'ready') return;
           feedback = settlement === 'continue' ? 'Accepted result retained; open requirements remain. Take one task action.' : '';
@@ -2576,6 +2718,7 @@ export function createGeneralImageTaskController(
         if (!live(runEpoch) || critique === null) return;
         if (critique === 'stale' || critique.revision !== view.intentRevision) { feedback = 'Review predates the current direction. Re-plan before dispatching work.'; continue; }
         if (critique.proposal.kind !== 'critique' || critique.reviewBasis !== 'expert') { fail(runEpoch, 'internal', INTERMEDIATE_COPY.invalid, 'partial'); return; }
+        if (relaxedAcceptOn && !(await relaxedGateSettled(runEpoch, candidate))) return;
         const settlement = settleCritique(candidate, critique.proposal, critique.revision, false, critique.scopeDigest, critique.expertReceipt, critique.reviewBasis, critique.quality);
         if (settlement === 'ready') return;
         feedback = settlement === 'continue' ? 'The reviewed final result is retained; open requirements remain.' : '';
@@ -2884,6 +3027,7 @@ export function createGeneralImageTaskController(
       const critiqueInvalid = criticError(critique);
       if (critiqueInvalid !== null) { fail(runEpoch, 'internal', critiqueInvalid); return; }
       if (critique.kind !== 'critique') { fail(runEpoch, 'internal', 'The critic returned a planner response.'); return; }
+      if (relaxedAcceptOn && !(await relaxedGateSettled(runEpoch, candidate))) return;
       const settlement = settleCritique(candidate, critique, critiqueResult.revision, false, critiqueResult.scopeDigest, critiqueResult.expertReceipt, critiqueResult.reviewBasis, critiqueResult.quality);
       if (settlement === 'ready') return;
       feedback = settlement === 'continue' ? 'Accepted result retained; open requirements remain. Take one task action.' : '';
@@ -2897,7 +3041,7 @@ export function createGeneralImageTaskController(
     const runEpoch = ++epoch; deadlineDelivery = null;
     abort = new AbortController(); running = true;
     armDeadline(view.taskId!);
-    set({ phase: 'planning', question: null });
+    set({ phase: 'planning', question: null, delivery: null });
     try {
       const active = beginRequest('worker-status');
       let checkedStatus: GeneralImageWorkerStatus;
@@ -3094,7 +3238,7 @@ export function createGeneralImageTaskController(
     },
     async keep(review): Promise<GeneralImagePublication> {
       // The result the deadline-delivery path handed over stays keepable after the deadline; Keep spends no paid call.
-      const delivered = deadlineDelivery !== null && !running && deadlineDelivery.taskId === view.taskId && deadlineDelivery.candidateId === view.selectedCandidateId && (view.terminalReason === 'deadline-accepted' || view.terminalReason === 'deadline-minor' || view.terminalReason === 'budget-minor');
+      const delivered = deadlineDelivery !== null && !running && deadlineDelivery.taskId === view.taskId && deadlineDelivery.candidateId === view.selectedCandidateId && (view.terminalReason === 'deadline-accepted' || view.terminalReason === 'deadline-minor' || view.terminalReason === 'budget-minor' || view.delivery?.candidateId === deadlineDelivery.candidateId);
       if (variantBatch.active || view.imageVariantsPending || criteriaReconciliation.hasPending() || disposed || modelReceiptInvalid || keeping || transition !== null || (running && view.phase !== 'held') || input === null || !['ready', 'partial', 'unsupported', 'held'].includes(view.phase) || view.selectedCandidateId === null || abort === null || !delivered && (abort.signal.aborted || now() >= deadline)) return { status: 'invalid' };
       const candidate = view.candidates.find((entry) => entry.id === view.selectedCandidateId);
       const acceptedByModel = candidate?.review === 'accepted' && candidate.reviewRevision === view.intentRevision && pendingDirection === null;

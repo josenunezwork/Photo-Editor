@@ -455,7 +455,9 @@ describe('method controller integration', () => {
     const { controller, worker } = fixture([create, uncertain, uncertain]);
     await controller.start(input);
     expect(vi.mocked(worker.propose).mock.calls.map(call => call[0].routing.route)).toEqual(['routine', 'repair', 'expert-critic']);
-    expect(controller.getSnapshot()).toMatchObject({ phase: 'ready', methods: [{ status: 'unreviewed' }] });
+    // Best-effort delivery (default on): an uncertain stop with no accepted or minor-only result ends 'partial' and hands over the
+    // checked candidate; the method itself stays unreviewed.
+    expect(controller.getSnapshot()).toMatchObject({ phase: 'partial', terminalReason: 'uncertain-stopped', delivery: { basis: 'best-effort' }, methods: [{ status: 'unreviewed' }] });
     const view = controller.getSnapshot().methods![0]!;
     expect(await controller.exportMethod!(view.methodId, view.contentDigest)).toBeNull();
   });

@@ -4,7 +4,8 @@ import { GENERAL_IMAGE_LIMITS, GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, t
 import { GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, type GeneralImageQualityFinding } from '@/lib/automation/generalImage/qualityEvidenceTypes';
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { createGeneralImageTaskController } from './generalImageTaskController';
-import { GENERAL_IMAGE_DEADLINE_RESERVE_COPY, GENERAL_IMAGE_DEADLINE_RESERVE_MS, generalImageMinorFindingDelivery } from './generalImageDeadlineReserve';
+import { GENERAL_IMAGE_DEADLINE_RESERVE_MS, generalImageMinorFindingDelivery } from './generalImageDeadlineReserve';
+import { GENERAL_IMAGE_BEST_EFFORT_COPY } from './generalImageBestEffortDelivery';
 const source: GeneralImageAsset = { id: 'source', name: 'Original', role: 'source', ...encodeGeneralImagePixels(2, 1, new Uint8Array([10,20,30,255,40,50,60,255]))! };
 const result = encodeGeneralImagePixels(2, 1, new Uint8Array([20,20,30,255,40,50,60,255]))!;
 const look = (x: number): GeneralImageProposal => ({ kind: 'inspect', views: [{ assetId: 'source', rect: { x, y: 0, width: 1, height: 1 } }] });
@@ -60,7 +61,9 @@ describe('deadline reserve', () => {
     const f = await run({ planner: () => edit, critic: () => critique('revise'), onEdit: () => { clock.at = GENERAL_IMAGE_LIMITS.taskTimeoutMs - GENERAL_IMAGE_DEADLINE_RESERVE_MS + 1; } }, clock);
     expect(f.critics).toHaveLength(1); expect(f.critics[0]!.remainingInspections).toBe(0);
     expect(f.worker.imageEdit).toHaveBeenCalledOnce(); expect(f.planners).toHaveLength(1);
-    expect(f.controller.getSnapshot()).toMatchObject({ phase: 'partial', summary: GENERAL_IMAGE_DEADLINE_RESERVE_COPY.none }); f.controller.dispose();
+    // Best-effort delivery (default on): the revise verdict localized nothing, so no minor-only result exists, but the checked
+    // candidate is still handed over inside the reserve under the 'deadline-none' reason.
+    expect(f.controller.getSnapshot()).toMatchObject({ phase: 'partial', terminalReason: 'deadline-none', summary: GENERAL_IMAGE_BEST_EFFORT_COPY.deadline, delivery: { basis: 'best-effort' } }); f.controller.dispose();
   });
   it('keeps planning outside the reserve', async () => {
     const f = await run({ planner: () => edit, critic: (_request, index) => critique(index === 1 ? 'revise' : 'accept') });

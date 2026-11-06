@@ -6,6 +6,7 @@ import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { GENERAL_IMAGE_FINAL_INSPECTION_FEEDBACK } from '@/lib/automation/generalImage/criticInspectionFeedback';
 import { createGeneralImageTaskController } from './generalImageTaskController';
 import { GENERAL_IMAGE_CRITIC_INSPECTION_COPY } from './generalImageCriticInspectionCopy';
+import { GENERAL_IMAGE_BEST_EFFORT_COPY } from './generalImageBestEffortDelivery';
 const source: GeneralImageAsset = { id: 'source', name: 'Original', role: 'source', ...encodeGeneralImagePixels(2, 1, new Uint8Array([10,20,30,255,40,50,60,255]))! };
 const result = encodeGeneralImagePixels(2, 1, new Uint8Array([20,20,30,255,40,50,60,255]))!;
 async function fixture(slots: number, malformed = false, inspectCorrection = false) {
@@ -71,6 +72,8 @@ describe('repeated critic close-ups', () => {
   it('leaves the candidate unreviewed when the final verdict call still asks for a close-up', async () => {
     const f = await repeating(true);
     expect(f.critics).toHaveLength(3); expect(f.critics.at(-1)).toMatchObject({ remainingInspections: 0, feedback: GENERAL_IMAGE_FINAL_INSPECTION_FEEDBACK });
-    expect(f.controller.getSnapshot()).toMatchObject({ phase: 'partial', summary: GENERAL_IMAGE_CRITIC_INSPECTION_COPY.repeated, inspections: 1, modelCalls: 4 }); f.controller.dispose();
+    // Best-effort delivery (default on): the inspection-limit stop still hands over the checked, unreviewed candidate, so the summary
+    // is the best-effort copy and the close-up refusal stays in the unmet list.
+    expect(f.controller.getSnapshot()).toMatchObject({ phase: 'partial', terminalReason: 'inspection-limit', summary: GENERAL_IMAGE_BEST_EFFORT_COPY['inspection-limit'], unmet: expect.arrayContaining([GENERAL_IMAGE_CRITIC_INSPECTION_COPY.repeated]), delivery: { basis: 'best-effort' }, inspections: 1, modelCalls: 4 }); f.controller.dispose();
   });
 });
