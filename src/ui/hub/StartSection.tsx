@@ -1,3 +1,4 @@
+import { lazy, Suspense, useState } from 'react';
 import { ClipboardPaste, Code2, FilePlus2, FolderInput, FolderOpen, Layers3, Sparkles, Type } from 'lucide-react';
 
 import { DOCUMENT_SIZE_PRESETS, type DocumentSizePreset } from '@/lib/document/documentPresets';
@@ -18,6 +19,9 @@ import { Tooltip } from '@/ui/primitives';
 import type { NewDocumentRequest } from '@/ui/canvas/CanvasActionsContext';
 import { showStartProjectsCta } from './hubModel';
 import { START_SECTION_COPY } from './startSectionCopy';
+
+const MarketplaceBatchDialog = lazy(() => import('@/ui/projects/marketplace-batch-lazy/MarketplaceBatchDialog')
+  .then(m => ({ default: m.MarketplaceBatchDialog })));
 
 const sampleTourIcons: Record<EmptyCanvasSampleTourId, typeof Type> = {
   'editable-type': Type,
@@ -109,6 +113,7 @@ export function StartSection({
   onOpenSampleTour,
   onOpenProjects,
 }: StartSectionProps) {
+  const [marketplaceOpen, setMarketplaceOpen] = useState(false);
   const folderMeta = folderImportMeta(supportsDirectoryPicker());
 
   return (
@@ -190,6 +195,17 @@ export function StartSection({
               </span>
             </button>
         </div>
+
+        <button
+          className="focus-ring mt-3 min-h-11 w-full rounded border border-border bg-panel-raised px-3 py-3 text-left text-[12px] font-medium text-primary hover:bg-hover"
+          onClick={() => setMarketplaceOpen(true)}
+          type="button"
+        >
+          <span>{START_SECTION_COPY.marketplace}</span>
+        </button>
+        <Suspense fallback={null}>
+          {marketplaceOpen ? <MarketplaceBatchDialog onClose={() => setMarketplaceOpen(false)} /> : null}
+        </Suspense>
 
         {experienceMode === 'essentials' ? (
           <button

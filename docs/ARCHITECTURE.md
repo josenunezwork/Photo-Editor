@@ -1134,7 +1134,15 @@ size. These checks prevent an otherwise valid archive header from forcing unboun
 `.codex/mkt1-marketplace-ready-batch.md`): marketplace profiles (Amazon main, Shopify, eBay, Walmart, or
 an owner-supplied JSON profile), the fit-centre-pad layout, the single resample and white composite, shadow
 presets, set consistency, the `marketplace-batch-report-v1` schema and the per-image checker. It has no DOM,
-GL or file I/O and is not imported by the editor bundle. The batch CLI (`scripts/marketplaceBatch/`) does
+GL or file I/O. The editor imports it only through the click-opened `marketplace-batch-lazy`
+on-demand root. `render.ts` owns the dialog's codec-injected render-and-check sequence; the CLI
+still carries its own copy until the Phase 2 glue. The Hub's Marketplace-Ready Images dialog
+accepts files, folders and local project sources. Untagged cutout PNGs render offline with no
+shadow; unsupported inputs are skipped with reasons. Results put failures first and export passing
+PNGs and a validated report, including skipped inputs. Library snapshots retain straight-alpha
+bytes; the browser uses alpha directly without the CLI's matte refinement. The shared colour-difference
+numerical leaf occupies the same on-demand root without pulling the Agent Run workspace.
+The batch CLI (`scripts/marketplaceBatch/`) does
 decode, segmentation routing, export and reporting, and runs the Python cutout and shadow stage
 (`scripts/generalImageWorker/marketplaceCutout.py` and its child, `marketplaceCutoutChild.py`) as one long-lived child process.
 

@@ -11,6 +11,11 @@ import { StartSection, type StartSectionProps } from './StartSection';
 import { folderImportMeta } from './StartSection';
 import { START_SECTION_COPY } from './startSectionCopy';
 
+vi.mock('@/ui/projects/marketplace-batch-lazy/MarketplaceBatchDialog', () => ({
+  MarketplaceBatchDialog: ({ onClose }: { onClose(): void }) => createElement('div', { role: 'dialog', 'aria-label': START_SECTION_COPY.marketplace },
+    createElement('button', { onClick: onClose }, START_SECTION_COPY.marketplace)),
+}));
+
 afterEach(cleanup);
 
 /** Title Case: every word of a card label starts with a capital. */
@@ -158,4 +163,15 @@ describe('StartSection', () => {
     await userEvent.setup().click(preset);
     expect(input.onCreateNewDocument).toHaveBeenCalledWith({ width: 2550, height: 3300, dpi: 300, fill: 'transparent' });
   });
+});
+
+
+it('opens the marketplace dialog only after its seventh Start action is clicked', async () => {
+  renderStart();
+  expect(screen.queryByRole('dialog', { name: START_SECTION_COPY.marketplace })).toBeNull();
+  const button = screen.getByRole('button', { name: START_SECTION_COPY.marketplace });
+  expect(screen.getAllByRole('button').indexOf(button)).toBe(6);
+  expect(visibleLabel(button)).toMatch(TITLE_CASE_LABEL);
+  await userEvent.setup().click(button);
+  expect(await screen.findByRole('dialog', { name: START_SECTION_COPY.marketplace })).toBeTruthy();
 });

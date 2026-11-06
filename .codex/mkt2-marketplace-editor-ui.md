@@ -810,3 +810,305 @@ done.
 > hard-code names. (7) The disk fixture is shaded and must not fail. (8) Registration line numbers
 > corrected (`vite.config.ts:46,1049-1050`; `sw-build.ts:126,435,547-550`). (9) The capability
 > entry now goes under "Gated Or Partial".
+
+
+> **DEVIATION (implementation, 2026-11-06): baseline and Step 0.** The assigned base is
+> `c1e365895`, not the design snapshot `db40beebd`; ownership comparisons use the assigned
+> base. Normal `npm run build` stops in `tsc -b` with the same 37 error identities as
+> `/tmp/mkt2-baseline-build.log`. Following the integrator direction, direct `npx vite build`
+> proves the emitted bundle separately; it does not qualify type checking. The initial stub
+> (`marketplace-batch-DvtaIJek.js`, gzip 10,173 bytes) statically imports
+> `../agent-lazy/agent-run-CSkdDUSB.js` (640,501),
+> `../agent-review-lazy/agent-review-BfDG_buf.js` (5,245),
+> `../agent-learn-lazy/agent-learn-DIERh0nk.js` (10,438),
+> `../agent-lazy/agent-run-contracts-DuEABnyC.js` (664),
+> `../agent-provider-lazy/agent-provider-DYloTwP6.js` (11,660),
+> `../agent-lazy/interactiveRunCheckpoint-ByFEPbYp.js` (3,690),
+> `../agent-brief-lazy/agent-brief-DEYTHAaO.js` (5,042), and
+> `../agent-project-lazy/agent-project-Bp6xd4ue.js` (34,607). These gzip byte counts use
+> Python gzip; the gate uses Node 26.12.1 and reports entry 270.71 kB, boot 635.02 kB,
+> install 1441.62 kB, Agent 732.64 kB, non-Agent 497.02 kB, all passing.
+
+> **PLANNER AMENDMENT (integrator ruling, 2026-11-06): bounded shared numerical leaf.**
+> The observed Step 0 Agent imports activate the owner's conditional ruling: change only
+> the existing `agentColorDifference` chunk assignment to `marketplace-color-difference`.
+> Preserve its path, match, numerical code, callers and import strings. Emit this leaf and
+> `marketplace-batch` under `marketplace-batch-lazy`, charged once to the non-Agent aggregate.
+> Before broad feature implementation, prove the marketplace static transitive closure
+> contains zero Agent-lazy chunks, the leaf source map contains only `agentColorDifference.ts`,
+> no precached static edge reaches the leaf, and all fences and <=2 kB boot/install deltas hold.
+> No broader restructuring is authorized. Browser work waits for the external ready file;
+> Phase 2 additionally waits for completed/accepted MKT1b and DG2 plus explicit rebase coordination.
+
+> **DEVIATION (implementation, 2026-11-06): additional clean-base failures.** Independently
+> measured clean `c1e365895` also fails one registration test and six UI contract checks.
+> `scripts/vite.config.chunk-policy.test.ts` / `the ordered source-pin collision contract` /
+> `keeps every filesystem collision and its winner/shadowed order explicit` sees 175 collisions
+> against its 164-entry oracle. Its Expected/Received diff is identical on this candidate.
+> The four registration files change from 237 passed / 1 failed to 240 passed / 1 failed.
+> UI contract violations are unchanged in `diagnosticCandidateProtocol.ts:97`,
+> `diagnosticRasterProtocol.ts:76`, `pixels.ts:280-281`, `qualityEvidenceProtocol.ts:113`, and
+> `marketplace/checker.ts:585`. These sibling-owned files and the unrelated collision oracle
+> remain untouched. Clean evidence: `/tmp/mkt2-clean-registration.log`,
+> `/tmp/mkt2-clean-ui-contract.log`; candidate evidence: `/tmp/mkt2-registration-exact-final.log`
+> and `/tmp/mkt2-ui-contract.log`. No threshold or test expectation was weakened.
+
+> **DEVIATION (implementation, 2026-11-06): census provenance.** The full five-context updater
+> also copied unrelated menu-height drift and lower existing counters into its generated
+> baseline. Following `docs/agents/ui-census.md` (preserve existing limits and their original
+> provenance), retain only its five new `hub.marketplace` entries: 75 added lines, no deleted
+> lines, and no changed existing limit or provenance. The measured report is
+> `/tmp/mkt2-census-update-report.json`, generated from the Phase 1 working tree on
+> `c1e365895`; the renderer was subsequently committed as `68478b705`. The final full tour
+> passes against this restricted baseline. The tablet's one new clipped control is Run in
+> the dialog's scrolling body (`scrollable: true`); all other new counters are zero.
+
+> **DEVIATION (implementation, 2026-11-06): Phase 2 dependency stop.** `git fetch origin`
+> succeeded. Local `main` is `334e336f7` (CX1 integrated); both required files,
+> `src/lib/marketplace/subjectQuality.ts` and `scripts/generalImageWorker/deliveryGate.ts`,
+> are absent from `main`. Phase 2 is blocked: MKT1b/DG2 are not on main, and no coordinated
+> rebase is authorized. No CLI glue, worker route, pairing client, runner edit, or live call
+> was attempted. The CLI renderer copy still exists; B2/A3 CLI byte identity is not measured.
+
+## Phase 1 implementation receipt — 2026-11-06
+
+Implemented within the Phase 1 ownership table plus the bounded numerical-leaf amendment:
+
+- `render.ts` and its six tests: codec-injected rendering, exact flattening, encoded-byte
+  checking, deterministic exports, shadow/JPEG refusals and the explicit CLI-sequence oracle.
+- `marketplace-batch-lazy/`: file/folder/project intake, cached classification and decode,
+  four profiles with Walmart validation, local alpha rendering, atomic Stop, isolated image
+  errors, failures-first cards with limits, set summary, image/report downloads and URL cleanup.
+  The worker port has fake-port coverage only. No browser worker client exists in Phase 1.
+- The three owned Hub files add the seventh action and conditionally mount the lazy dialog.
+  Chunk registries, service-worker exclusion, source/boot fences and their tests reserve the
+  new root and charge the numerical leaf exactly once to the non-Agent aggregate.
+- The single focused E2E, census tour/coverage/baseline and the two owned documentation
+  sections describe the implemented boundary. Existing marketplace modules, automation
+  modules, CLI/worker folders, PLAN, AGENTS, and runner files remain unchanged.
+
+### Step 0 ruling proof before broad UI implementation
+
+After the leaf repin, direct Vite output passed all fences: entry 270.82 kB, boot 635.20 kB,
+install-precache 1442.27 kB, Agent 732.11 kB and non-Agent 497.36 kB. Boot/install growth was
+0.31/0.60 kB against the supplied same-runtime baseline. The stub main chunk was 9,570 gzip
+bytes and the numerical leaf 922 bytes. Emitted static transitive closure had zero Agent-lazy
+chunks; no precached static edge reached the leaf; its source map contained only
+`src/lib/automation/agent/agentColorDifference.ts`. Numerical source, callers and import
+strings stayed unchanged. Evidence: `/tmp/mkt2-step0-leaf-{vite,budget}.log`.
+
+### Acceptance results
+
+| Check | Result |
+| --- | --- |
+| A1 `npm run verify:quick` | Stops at app typecheck: 37 errors, byte-identical diagnostic lines to the clean baseline. Chained lint/tests do not run inside this command. |
+| Separate `npm run typecheck:scripts` | 43 errors, identical diagnostic identities to independently measured clean base. |
+| A2 focused marketplace/UI/Hub Vitest | 12 files, 93 passed, zero failed; 4.23 s. |
+| A3 Phase 1 ownership | CLI, worker, automation and existing marketplace sources untouched; marketplace changes are only `render.ts` and `render.test.ts`. |
+| A4 four registration test files | 240 passed, 1 unchanged baseline failure; 241 total, 4 files. Existing numerical tests separately pass 30/30. |
+| A5 normal `npm run build` | Red in `tsc -b`: the same 37 errors, no new identities. |
+| A5 direct `npx vite build` | Passed, 20.66 s; emitted graph and budgets below. |
+| A6 UI contract | Same six violations on clean base and candidate; zero new violations. |
+| A6 import / Agent parity / automation checks | All passed. Parity unchanged: 435 decisions (198 agent-run, 149 reviewed-local, 88 manual-only), 198 rows, 9 registries, 3 excused. |
+| Focused ESLint on all changed TS/TSX files | Passed, zero errors or warnings. |
+| A7 docs | Only the existing `service.ts` SECTION MAP failure; reproduced on clean base. |
+| A8 collection and focused browser | Collected by `chromium-desktop`; 1 passed, 1 worker, 11.5 s total, zero browser errors and zero off-origin requests. |
+| A9 full census | `UI census: PASS`; all five `hub.marketplace` measurements present. Only five new baseline entries retained. |
+| A10 dev boot and Hub dialog | Proved by the focused E2E's private Vite server and the census tour. |
+| A11 mutation audit | 13 unit mutation cases and the browser ordering mutation all detected; every source restored byte-identically. |
+
+Worker-folder 14 and controller/library 68 failing tests are supplied baseline counts, not
+remeasured in this lane. No full corpus or `npm run gate` was run. No paid API, provider or
+subscription CLI call was made.
+
+Browser work began only after the integrator's ready file appeared (2026-11-06 15:54:20 UTC).
+The focused browser used `E2E_PORT_BASE=5300 --workers=1`; census used
+`--port 5320 --concurrency 1`. Heavy suites ran serially with source frozen. E2E collection
+is recorded in `/tmp/mkt2-e2e-collection.log`; run output is `/tmp/mkt2-e2e-final.log`.
+Census update/final output is `/tmp/mkt2-census-{update,final}.log`.
+
+The 1,200 px shaded-disk fixture passes Amazon main with no failing rules; the 400 px fixture
+with a 12 × 12 opaque square fails only `enlargement`; opaque PNG is skipped. Browser disk
+timings for the 2,000 px output are layout 219.0 ms, export 286.0 ms and check 776.2 ms:
+**1,281.2 ms** total measured render stages. This excludes intake and is not an end-to-end
+wall-time or frame-responsiveness measurement. It is below the approximately 1.5 s follow-up
+threshold in this run; no Web Worker was added.
+
+### Final emitted bundle
+
+Measured under Node 26.12.1 / zlib 1.2.12, matching the supplied clean-base runtime:
+
+```text
+Bundle-size budget OK: entry index-w7qm0nA5.js 270.77 kB, boot 635.14 kB, install-precached 1442.22 kB, on-demand Agent Run 732.08 kB [agent-lazy 667.84 kB, agent-brief-lazy 5.09 kB, agent-review-lazy 5.25 kB, agent-project-lazy 34.72 kB, agent-learn-lazy 10.44 kB, agent-look-lazy 8.74 kB], non-Agent on-demand 508.74 kB gzip (budgets: entry <= 340.00 kB, boot <= 700.00 kB, install-precached <= 1460.00 kB, on-demand Agent Run <= 735.00 kB, non-Agent on-demand <= 510.00 kB gzip); shape guard clean.
+```
+
+| Fence | Clean c1e365895 kB | Candidate kB | Delta kB |
+| --- | ---: | ---: | ---: |
+| Entry | 270.57 | 270.77 | +0.20 |
+| Boot | 634.89 | 635.14 | +0.25 |
+| Install precache | 1441.67 | 1442.22 | +0.55 |
+| Agent on-demand | 732.63 | 732.08 | -0.55 |
+| Non-Agent on-demand | 486.95 | 508.74 | +21.79 |
+
+`marketplace-batch-Donf8E8S.js` is 20,799 gzip bytes;
+`marketplace-color-difference-CxJhfjeS.js` is 922 gzip bytes. Both reside in
+`dist/marketplace-batch-lazy/`. The 14-chunk static closure contains zero Agent-lazy chunks.
+The numerical source map contains only `agentColorDifference.ts`; no precached static edge
+reaches it; no marketplace source is emitted under `assets/`. All 107 install-precache URLs
+exclude this root. Existing Agent callers compile and the numerical unit suite passes.
+The unchanged non-Agent fence has only 1.26 kB headroom. Evidence:
+`/tmp/mkt2-{vite,budget,graph}-final.log`; graph traversal uses the budget checker's exact
+static-import parser. Node 24 CI performance/budget is not qualified by this Node 26 run.
+
+### Mutation receipts and remaining evidence limits
+
+Every mutation below exited 1 because the intended assertion failed, then restored the
+original bytes (SHA-256 equality), not because of collection or compile failure:
+
+| Mutation | Detecting test / receipt |
+| --- | --- |
+| Checker receives composite instead of decoded bytes | `render.test.ts`, decoded-byte assertion; `/tmp/mkt2-mutation-decoded-bytes.log` |
+| Results rank reversed | Model and dialog tests fail; focused E2E fails first-card `tiny-dot.png` assertion; `/tmp/mkt2-mutation-{failures-first,e2e-order}.log` |
+| Opaque PNG routes local | Classification assertion; `/tmp/mkt2-mutation-opaque-refusal.log` |
+| JPEG / 16-bit / colour metadata / pixel cap guards disabled | Classification assertions; `/tmp/mkt2-mutation-{jpeg-refusal,bit-depth-refusal,colour-refusal,pixel-cap}.log` |
+| Next image starts after Stop | Second-load assertion; `/tmp/mkt2-mutation-stop-before-next-image.log` |
+| Run permits local shadow | Refusal assertion; `/tmp/mkt2-mutation-shadow-refusal.log` |
+| Intake reuses stopped run signal | Add-after-Stop assertion; `/tmp/mkt2-mutation-stop-recovery.log` |
+| Marketplace precache exclusion disabled | Service-worker asset assertion; `/tmp/mkt2-mutation-precache-exclusion.log` |
+| Renderer shadow/JPEG clear refusals disabled | Error-message/type assertions; `/tmp/mkt2-mutation-renderer-{shadow,jpeg}-refusal.log` |
+
+Restored render digest: `92d1890a904b2dd364a10e88c1d5726f1d7aa914b7ff05e0894976f417f7535a`.
+Restored model digest: `98c30e836cfedbf17408eeefed2b64bd4964290cf45489fb3fd91a5766971767`.
+Restored run digest: `829a521c4666a35060821ab2df5c55e05f071a9c30ffe393ef2d7ea43b4445cb`.
+Machine-readable receipts: `/tmp/mkt2-mutation-receipts.json`,
+`/tmp/mkt2-mutation-render-guards.json`, `/tmp/mkt2-mutation-e2e-order.json`.
+
+Source review and screenshots found no material new defect. Real native folder selection,
+populated project intake, populated phone results and assistive-technology interaction were
+not manually exercised; helper/model/component tests cover those data and state boundaries.
+Phase 2 worker behavior, SAM, CLI output hash parity and live-provider behavior remain unverified.
+
+Integration notes: merge Phase 1 independently. The exhaustive `Record<RuleId, string>` copy
+map intentionally requires labels/tests for new MKT1b rules after its merge; requalify the
+fixture verdicts then. Phase 1 has no direct CLI/worker/automation-file overlap with CX1,
+DG2 or MKT1b. Registration files and the two documentation sections may require serial
+integration if another lane or main changed them. Preserve the leaf's bounded routing and
+the narrow bundle headroom; do not absorb Phase 2 until its dependencies are accepted.
+
+## Phase 1 frozen-review response — 2026-11-06
+
+Follow-up baseline: `1d7d738285489a7ee23a81b609409bf5ca91ac75`, clean `astra/mkt2`.
+The owner assigned the four frozen review findings below to the same sole writer.
+Ownership remains the marketplace UI/tests, focused browser spec, only earned improvements
+in the five marketplace census rows, and this receipt. No Phase 2, provider/worker authority,
+paid call, push, merge, rebase, unrelated change, or budget increase is included.
+
+1. The dialog keeps one mounted atomic `role=status` through idle, running, completion and
+   Stop. It reuses Results/count copy and adds the existing stopped sentence only there.
+   A layout effect moves an actively focused Stop to the Results heading after completion;
+   a deliberate focus move elsewhere wins. The former duplicate stopped status is removed.
+2. The shared Dialog body owns vertical scrolling. The nested 75vh scroller is removed;
+   actions/results remain in normal document order. Browser geometry/census proof is pending
+   the owner's exclusive-slot marker at this initial implementation checkpoint.
+3. Intake retains the original file/project loader or directory handle, route, dimensions
+   and a SHA-256 content identity, never a loader closure over decoded/loaded buffers. The
+   inspection WeakMap is removed. Every load transfers a fresh temporary container whose
+   byte-view reference is cleared in `finally`; processing rereads, reclassifies and hashes
+   serially, refusing changed content/dimensions or inaccessible sources. Underlying bytes
+   are not zeroed or modified. The production loaders already return fresh containers.
+   Existing `documentByteAdmission`/`documentTabs` limits account for document/GPU/history
+   state, while `imageCohortSchema` quotas account for durable Library storage. Neither is
+   an appropriate reusable admission seam for this ephemeral download set; no broad import
+   or persistent store was added. A local **64 MiB** aggregate covers encoded PNG bytes
+   plus full RGBA preview footprints, including pending profiles before atomic publication.
+   Canvas footprints are checked before rendering (including a large Walmart minimum),
+   then actual encoded bytes are checked before retention. Completed images remain manually
+   downloadable; reaching the bound discards the unfinished image and explains how to
+   download and continue with a smaller batch. Transient working arrays for one admitted
+   input/output remain additional to that retained-results bound; this is not a browser-RSS
+   ceiling. The existing 40-million-input-pixel cap is unchanged.
+4. Download JSON keeps every v1 required field and adds `completion` with `state`
+   (`complete`, `stopped`, or `result-limit`), `planned`, `completed`, `skipped`, and
+   `unfinished` input counts. Completed includes terminal per-image error outcomes;
+   skipped counts are separate, and unfinished = planned − completed − skipped.
+   The shared v1 validator admits complete, stopped and memory-limited downloads without
+   changing its implementation or claiming it validates the additive fields.
+
+### Initial follow-up verification commands
+
+- `npx vitest run src/ui/projects/marketplace-batch-lazy/MarketplaceBatchDialog.test.tsx src/ui/projects/marketplace-batch-lazy/marketplaceRun.test.ts`
+  — 15 passed, 2 files; `/tmp/mkt2-fix-unit-initial.log`.
+- `npx vitest run src/ui/projects/marketplace-batch-lazy`
+  — final focused run **29 passed, 5 files**, 4.30 s; `/tmp/mkt2-fix-units-final.log`.
+  The preceding run had 27 passes before the two review-discovered regressions were added.
+  Instrumented 200-input byte and pixel batches prove release before each next load and
+  metadata-only intake without GC timing or multi-GB allocations. Tests also cover changed
+  content/dimensions/access, uncached reclassification, 1/2-profile atomic admission, output
+  preflight, render abort/error cleanup, later digest failure, and stopped ten-input/three-
+  completed JSON accepted by the shared validator. Dialog assertions cover normal/Stop
+  focused completion, deliberate focus preservation, one persistent status, and limit copy.
+- `npx eslint src/ui/projects/marketplace-batch-lazy/*.ts src/ui/projects/marketplace-batch-lazy/*.tsx tests/e2e/marketplace-batch.home-library.spec.ts`
+  — passed; `/tmp/mkt2-fix-lint-final.log`.
+- `npm run verify:quick` — stops at the same **37** app TypeScript diagnostics, with zero
+  added/removed diagnostic lines against the existing `/tmp/mkt2-baseline-typecheck.log`;
+  `/tmp/mkt2-fix-verify-quick.log`. Chained stages did not run. No baseline-red broad suite
+  was rerun; focused lint/tests above were run independently.
+- `npx vite build` — passed, 22.78 s; `/tmp/mkt2-fix-vite.log`.
+- `npx vite-node scripts/check-bundle-budget.ts` — passed; `/tmp/mkt2-fix-budget.log`.
+  Preliminary non-Agent total **509.26 kB**, leaving **0.74 kB**; no fence/routing edit.
+- `npx vite-node /tmp/mkt2-fix-graph.ts` — did not run the audit: Vite's /tmp to
+  /private/tmp resolution failed with ERR_MODULE_NOT_FOUND; `/tmp/mkt2-fix-graph.log`.
+  Corrected invocation on the frozen source uses Node's built-in TypeScript stripping below.
+- `git diff --check` — passed.
+
+Read-only specialist review found an oversized-output preflight gap and a source-hash
+exception-isolation gap during implementation. The sole writer fixed both and added focused
+regressions. Re-review found no remaining material source issue. Specialist review ran no
+browser/server and changed no files. Model routes were resolved once from the current catalog:
+Luna latest (`gpt-6-luna`) for source discovery, Sol latest (`gpt-6.1-sol`) for review.
+
+The focused E2E is extended for real focused Stop completion, single accessible status,
+normal keyboard scrolling to near-bottom export at 375 × 812, actual downloaded completion
+JSON, and a positive scrolled results screenshot. It has **not yet run** at this checkpoint.
+No Playwright/server/census starts until
+`/Users/josenunez/Projects/Photo Editor Research/astra-lanes/out/mkt2-fix-browser.ready` exists.
+
+### Frozen implementation and bundle receipt
+
+Implementation/source commit: `1828d1d18f07d863caf2a801c6c6f82324fd0977`.
+The following measurement is built from that clean committed source; later receipt-only
+edits do not constitute a new bundle build. Runtime: Node 26.12.1; Node 24 CI remains unqualified.
+
+- `npx vite build > /tmp/mkt2-fix-frozen-vite.log 2>&1` — passed, **22.22 s**.
+- `npx vite-node scripts/check-bundle-budget.ts > /tmp/mkt2-fix-frozen-budget.log 2>&1`
+  — passed. Gate line:
+
+```text
+Bundle-size budget OK: entry index-37UtAm9P.js 270.78 kB, boot 635.17 kB, install-precached 1442.32 kB, on-demand Agent Run 732.10 kB [agent-lazy 667.85 kB, agent-brief-lazy 5.09 kB, agent-review-lazy 5.25 kB, agent-project-lazy 34.72 kB, agent-learn-lazy 10.44 kB, agent-look-lazy 8.74 kB], non-Agent on-demand 509.25 kB gzip (budgets: entry <= 340.00 kB, boot <= 700.00 kB, install-precached <= 1460.00 kB, on-demand Agent Run <= 735.00 kB, non-Agent on-demand <= 510.00 kB gzip); shape guard clean.
+```
+
+| Budget | Frozen Phase 1 kB | Follow-up source kB | Delta kB |
+| --- | ---: | ---: | ---: |
+| Entry | 270.77 | 270.78 | +0.01 |
+| Boot | 635.14 | 635.17 | +0.03 |
+| Install precache | 1442.22 | 1442.32 | +0.10 |
+| Agent on-demand | 732.08 | 732.10 | +0.02 |
+| Non-Agent on-demand | 508.74 | 509.25 | +0.51 |
+
+Non-Agent headroom is **0.75 kB**. No fence, chunk pin, source routing or Agent source
+changed. Small other-bucket deltas include emitted build-identity/hash churn; they do not
+route marketplace code into Agent buckets.
+
+- `node /tmp/mkt2-fix-graph.ts > /tmp/mkt2-fix-frozen-graph.log 2>&1` — passed with the
+  existing static-import audit method. The marketplace main chunk is `marketplace-batch-lazy/marketplace-batch-VYdwUaqm.js`
+  (21333 gzip bytes); numerical leaf `marketplace-batch-lazy/marketplace-color-difference-CxJhfjeS.js`
+  (922 gzip bytes). The static closure has 14 chunks,
+  zero Agent-lazy chunks, zero precached edges into the marketplace root, and zero marketplace
+  core sources emitted under assets. The numerical leaf contains only the unchanged
+  `agentColorDifference.ts`. All 107 install-precache URLs exclude the marketplace root.
+- `/tmp/mkt2-fix-frozen-receipt.json` records the exact source commit, individual changed-file
+  SHA-256 values, runtime, root sizes and budget line. Graph data is
+  `/tmp/mkt2-fix-graph.json`.
+
+Browser qualification and five-context census remain pending the explicit ready marker.
+No positive results screenshot or browser/census success is claimed by this frozen receipt.

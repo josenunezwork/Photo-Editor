@@ -340,6 +340,7 @@ export const VECTOR_ANCHOR_GEOMETRY_ON_DEMAND_CHUNK_NAMES = Object.freeze(['vect
 export const SHAPE_SELECTION_ON_DEMAND_CHUNK_NAMES = Object.freeze(['shape-selection'] as const);
 export const LAYER_STYLE_SELECTION_ON_DEMAND_CHUNK_NAMES = Object.freeze(['layer-style-selection'] as const);
 export const CULL_PREVIEW_ON_DEMAND_CHUNK_NAMES = Object.freeze(['cull-preview'] as const);
+export const MARKETPLACE_BATCH_ON_DEMAND_CHUNK_NAMES = Object.freeze(['marketplace-batch', 'marketplace-color-difference'] as const);
 export const DOCUMENT_CLOSE_REVIEW_ON_DEMAND_CHUNK_NAMES = Object.freeze(['document-close-review'] as const);
 export const LAYER_PHOTOGRAPHIC_MERGE_ON_DEMAND_CHUNK_NAMES = Object.freeze(['layer-photographic-merge'] as const);
 export const EFFECT_SETTINGS_REUSE_ON_DEMAND_CHUNK_NAMES = Object.freeze(['effect-settings-reuse'] as const);
@@ -832,6 +833,9 @@ export function historyReturnOnDemandChunkRoot(name: string): string | null {
 
 export function cullPreviewOnDemandChunkRoot(name: string): string | null {
   return (CULL_PREVIEW_ON_DEMAND_CHUNK_NAMES as readonly string[]).includes(name) ? `${name}-lazy` : null;
+}
+export function marketplaceBatchOnDemandChunkRoot(name: string): string | null {
+  return (MARKETPLACE_BATCH_ON_DEMAND_CHUNK_NAMES as readonly string[]).includes(name) ? 'marketplace-batch-lazy' : null;
 }
 export function paletteExtractionOnDemandChunkRoot(name: string): string | null {
   return (PALETTE_EXTRACTION_ON_DEMAND_CHUNK_NAMES as readonly string[]).includes(name) ? `${name}-lazy` : null;

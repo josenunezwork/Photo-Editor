@@ -1015,6 +1015,21 @@ people. A disabled command is not deferred work.
 
 ## Gated Or Partial
 
+### Marketplace-Ready Images
+
+**Status:** partial
+
+**What works:** Hub → Start → Make Marketplace-Ready Images accepts files, folders and local
+project images. Already-cut-out, untagged sRGB PNGs render and check in the browser against Amazon
+main, Shopify, eBay and Walmart profiles, with no shadow. Results show failures first and per-rule
+reasons, and export passing PNGs and the v1 JSON report. Computation is offline; a cold first open
+needs the optional UI downloaded once before it is available offline.
+
+**Boundary:** Photos with a background and shadow presets need the local image worker; pairing
+and worker execution are deferred to Phase 2. Rules are third-party guidance, and text, props and
+packaging claims are not machine-checked. The editor exports PNG only and uses source alpha as
+the matte without the CLI's matte refinement. The CLI retains its renderer copy until Phase 2.
+
 ### Editable Snapshot Fallback
 
 **Status:** gated: editable-capture budget refusal plus explicit confirmation

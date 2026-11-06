@@ -535,3 +535,14 @@ describe('standalonePrecachePaths', () => {
     expect(list).toContain('./assets/app.js');
   });
 });
+
+
+describe('marketplace first-use assets', () => {
+  it('never precaches the batch or the shared numerical leaf', () => {
+    const paths = ['marketplace-batch-lazy/marketplace-batch-a.js', 'marketplace-batch-lazy/marketplace-color-difference-b.js'];
+    const manifest = JSON.parse(buildPrecacheManifest(['assets/index-a.js', ...paths])) as string[];
+    expect(manifest).toContain('./assets/index-a.js');
+    for (const path of paths) expect(manifest).not.toContain('./' + path);
+    expect(JSON.parse(standalonePrecachePaths(['index-a.js'], [], [], { marketplaceBatch: ['marketplace-batch-a.js', 'marketplace-color-difference-b.js'] }))).toEqual(manifest);
+  });
+});

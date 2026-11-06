@@ -718,6 +718,14 @@ async function runContext(browser, key, config, report) {
   }
   await page.locator('#project-hub').getByRole('button', { name: 'Start', exact: true }).first().click();
   await settle(page);
+  await page.getByRole('button', { name: 'Make Marketplace-Ready Images', exact: true }).click();
+  const marketplaceDialog = page.getByRole('dialog', { name: 'Make Marketplace-Ready Images', exact: true });
+  await marketplaceDialog.waitFor({ state: 'visible' });
+  await settle(page);
+  R.hub.marketplace = await probe('hub-marketplace');
+  await marketplaceDialog.getByRole('button', { name: 'Close Make Marketplace-Ready Images dialog', exact: true }).click();
+  if (await marketplaceDialog.isVisible()) await page.keyboard.press('Escape');
+  await marketplaceDialog.waitFor({ state: 'hidden' });
   R.openSampleMs = await openSampleAndWaitForEditor(page, settle);
   await page.waitForTimeout(600);
   R.editor.essentials = await probe('editor-essentials', true);
@@ -984,7 +992,7 @@ const count = (value) => (Array.isArray(value) ? value.length : typeof value ===
 /** The surfaces the baseline holds, in the order round 7's diff printed them. */
 function surfacesOf(contextReport) {
   const out = [];
-  for (const name of ['landing', 'Projects', 'Recents', 'Start', 'Review', 'ask']) {
+  for (const name of ['landing', 'Projects', 'Recents', 'Start', 'Review', 'ask', 'marketplace']) {
     if (contextReport.hub[name] !== undefined) out.push([`hub.${name}`, contextReport.hub[name]]);
   }
   for (const name of ['essentials', 'pro', 'ask', 'palette']) {

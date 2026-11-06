@@ -98,6 +98,7 @@ const REVIEWED_WORKFLOW_CHUNK_NAMES = [
   'layer-style-selection',
   'palette-extraction',
   'cull-preview',
+  'marketplace-batch',
   'document-close-review',
   'layer-photographic-merge',
   'effect-settings-reuse',
@@ -111,6 +112,7 @@ const REVIEWED_WORKFLOW_CHUNK_NAMES = [
 ] as const;
 
 const RESERVED_CHUNK_NAMES: readonly string[] = [
+  'marketplace-color-difference',
   ...AGENT_RUN_ON_DEMAND_CHUNK_NAMES,
   ...LUT_PICKER_ON_DEMAND_CHUNK_NAMES,
   ...PIXEL_PROVENANCE_ON_DEMAND_CHUNK_NAMES,
@@ -509,7 +511,7 @@ describe('the reserved roots agree across all four registration files', () => {
 
   it('bans every reserved root from the boot preload list', () => {
     for (const chunkName of RESERVED_CHUNK_NAMES) {
-      if ((REVIEWED_WORKFLOW_CHUNK_NAMES as readonly string[]).includes(chunkName)) {
+      if (chunkName === 'marketplace-color-difference' || (REVIEWED_WORKFLOW_CHUNK_NAMES as readonly string[]).includes(chunkName)) {
         // The boot guard reads emitted basenames, so these pins name the
         // chunk stem rather than its containing on-demand directory.
         expect(BOOT_FORBIDDEN_CHUNK_NAME_PREFIXES).toContain(`${chunkName}-`);
@@ -888,6 +890,8 @@ const REVIEWED_WORKFLOW_SOURCE_PINS = [
   { chunk: 'layer-style-selection', match: 'prefix', path: 'src/ui/panels/layer-style-selection-lazy/' },
   { chunk: 'palette-extraction', match: 'prefix', path: 'src/ui/panels/palette-extraction-lazy/' },
   { chunk: 'cull-preview', match: 'prefix', path: 'src/lib/library/cull-preview-lazy/' },
+  { chunk: 'marketplace-batch', match: 'prefix', path: 'src/ui/projects/marketplace-batch-lazy/' },
+  { chunk: 'marketplace-batch', match: 'prefix', path: 'src/lib/marketplace/' },
   { chunk: 'document-close-review', match: 'prefix', path: 'src/ui/canvas/document-close-review-lazy/' },
   { chunk: 'layer-photographic-merge', match: 'prefix', path: 'src/ui/panels/layer-photographic-merge-lazy/' },
   { chunk: 'effect-settings-reuse', match: 'prefix', path: 'src/ui/panels/effect-settings-reuse-lazy/' },
@@ -1195,3 +1199,14 @@ interface ViteConfigFactory {
     } } };
   };
 }
+
+
+it('routes the unchanged shared numerical source into the marketplace root', () => {
+  for (const mode of ['standalone', 'hosted', 'agentic'] as const) {
+    expect(manualChunkForPinnedSource('/repo/src/lib/automation/agent/agentColorDifference.ts', mode)).toBe('marketplace-color-difference');
+  }
+  expect(emittedChunkFileName('marketplace-color-difference')).toBe('marketplace-batch-lazy/[name]-[hash].js');
+  expect(emittedChunkFileName('marketplace-color-difference-extra')).toBe('assets/[name]-[hash].js');
+  expect(NON_AGENT_ON_DEMAND_JS_ROOTS.filter(root => root === 'marketplace-batch-lazy')).toHaveLength(1);
+  expect(AGENT_ON_DEMAND_JS_ROOTS).not.toContain('marketplace-batch-lazy');
+});
