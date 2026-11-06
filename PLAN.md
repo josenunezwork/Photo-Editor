@@ -71,6 +71,13 @@ A 69-row price list yielded 60 tickets and nine explicit holds. A separate
 reader decoded all 76 tickets at both 300 and 600 dpi after rasterizing the
 published PDFs. Physical printer, scanner and point-of-sale testing remains open.
 
+The [replacement ticket workflow](docs/RETAIL_REPRINTS.md) compared 60 previously
+approved cards with a revised 61-card assortment. Four cards fit on one sheet,
+compared with five sheets for the full revised assortment. Two old cards went on
+the separate withdrawal list. A conflicting SKU required manual review. A pure
+reorder produced zero cards or withdrawals. An internal SKU rename also produced
+zero cards or withdrawals and explicitly requested a manager’s review.
+
 **Campaign editions and client revisions (2026-11-06).** The [campaign edition workflow](docs/CAMPAIGN_EDITIONS.md)
 produced 180 square, story and banner graphics and a ten-page buyer line sheet from
 60 eligible promotions in a 64-row catalog. A revision produced 183 graphics and

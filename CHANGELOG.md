@@ -16,7 +16,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ### Added
 - [Client Retouch Requests](docs/CLIENT_RETOUCH.md) lets clients mark a photo and describe each requested change in the offline proof. The studio receives numbered previews, instructions and matching coordinates on each original.
-- Retail shelf tickets turn an approved price list into printable US Letter sheets with Code 128 barcodes for internal SKUs.
+- Retail shelf tickets turn an approved price list into printable US Letter sheets with Code 128 barcodes for internal SKUs. [Replacement Shelf Tickets](docs/RETAIL_REPRINTS.md) compares two approved editions, prints the cards that changed and lists old cards to pull. Ambiguous SKUs go to manual review.
 - Local catalog cards compose exact SKU product photos into audited CSV masters, with a complete offline contact sheet, explicit partial holds and reconstruction verification. Checked cards feed the existing bulk graphics workflow. See [Catalog Cards](docs/CATALOG_CARDS.md).
 - Campaign Editions builds three product graphics and a multi-product buyer line sheet from a verified catalog. Review the outputs offline, publish a client ZIP, and send changed files with removal instructions when an offer changes. See [Campaign Editions](docs/CAMPAIGN_EDITIONS.md).
 - [Studio Assets](docs/STUDIO_ASSETS.md) trims and pads transparent PNGs and applies a supplied logo to photo sets. [Client Selects](docs/CLIENT_SELECTS.md) creates an offline gallery and collects the originals a client approves.
@@ -73,7 +73,6 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - The optional agentic build can use a paired local SAM 2.1 worker to preview point- or rectangle-prompted object masks and apply an ordinary selection with Undo. Inference runs on the Mac GPU; the existing offline selection model remains available.
 
 ### Fixed
-- Replacement shelf-ticket reports now require manual review when new held or ambiguous SKU groups suppress all prints and removals, instead of describing that work as no change.
 - Catalog cards publish the final report and proof only after every ready PNG is checked on disk and staging is drained, so interrupted publication cannot advertise missing cards.
 - Catalog card evidence excludes unrelated photo-folder bytes, and nearly blank compositions are held using measured delivery-well pixels.
 - Source-only implementation: General Image steering no longer reports a direction as started when the task has expired or used all of its model calls; the refusal names that reason, the draft stays in the composer, and Continue Assignment clears the stale refusal. Late directions are refused before any queue or image-variant revocation side effect. Unit and browser coverage is written but not yet run.

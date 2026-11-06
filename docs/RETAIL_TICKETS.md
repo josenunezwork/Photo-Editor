@@ -2,6 +2,8 @@
 
 This local job makes ordinary Code 128 B internal SKU tickets from a UTF-8 CSV and one supplied static TrueType font. It does not assign identifiers or infer a product identifier from digits. The operator is responsible for the accuracy and permitted use of every source value.
 
+For a later price or assortment change, use [Replacement Shelf Tickets](RETAIL_REPRINTS.md) to compare the two approved editions and review the cards to replace or pull.
+
 Use Node 24 and the installed, pinned Chromium. CSV headers must be exactly `id,sku,product,price`, in that order. Values are literal strings, including currency marks and leading zeroes. IDs must be unique safe ASCII identifiers. SKUs contain 1–10 printable ASCII characters, with no slash or leading/trailing space. Identical SKU, product and price on distinct IDs make separate cards. Conflicting product or price for the same SKU holds every related row. Unrenderable, empty, unsupported or oversized values are held; the job never shortens or narrows text. Malformed CSV and unsupported fonts stop the job. The limits are 1 MiB of CSV, 8 MiB of font, 300 rows, 20 pages and 10 minutes per invocation. A field over 256 characters is held. No network service is contacted.
 
 ```sh
