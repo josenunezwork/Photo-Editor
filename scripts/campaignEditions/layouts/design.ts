@@ -10,7 +10,9 @@ const rect = (x: number, y: number, width: number, height: number): Box => ({ x,
 const field = (name: Field, box: Box, sizes: readonly number[], lines = 1, color = INK): TextRegion =>
   ({ ...box, field: name, sizes, lines, color });
 
-/** Three independent artboards; photographs always meet an opaque white well. */
+/** Three independent artboards; photographs always meet an opaque white well.
+ * SKU/label sizes prefer 36 px for small screens; legacy tails preserve long-literal fit.
+ */
 export function designFor(channel: ChannelId, accent: string): Design {
   let design: Design;
   switch (channel) {
@@ -27,8 +29,8 @@ export function designFor(channel: ChannelId, accent: string): Design {
       fields: [
         field('brand', rect(56, 42, 968, 80), [40, 36, 32]),
         field('product', rect(56, 768, 636, 176), [52, 44, 36, 30], 3),
-        field('sku', rect(56, 957, 636, 72), [36, 32, 30], 1, MUTED),
-        field('priceLabel', rect(741, 783, 283, 76), [36, 32, 30], 2, MUTED),
+        field('sku', rect(56, 957, 636, 72), [36, 32, 30, 28, 24], 1, MUTED),
+        field('priceLabel', rect(741, 783, 284, 76), [36, 32, 30, 26, 24], 2, MUTED),
         field('price', rect(740, 870, 284, 126), [72, 60, 48, 36], 2),
       ],
     }; break;
@@ -45,9 +47,9 @@ export function designFor(channel: ChannelId, accent: string): Design {
       fields: [
         field('brand', rect(80, 142, 920, 88), [46, 40, 34]),
         field('product', rect(80, 272, 920, 246), [72, 60, 48, 40], 3),
-        field('priceLabel', rect(81, 1545, 919, 64), [36, 32, 30], 1, WHITE),
+        field('priceLabel', rect(81, 1545, 920, 64), [36, 32, 30, 28], 1, WHITE),
         field('price', rect(80, 1620, 920, 136), [96, 80, 64, 48], 1, WHITE),
-        field('sku', rect(80, 1764, 920, 72), [36, 32, 30], 1, WHITE),
+        field('sku', rect(80, 1764, 920, 72), [36, 32, 30, 28], 1, WHITE),
       ],
     }; break;
     case 'banner': design = {
@@ -61,9 +63,9 @@ export function designFor(channel: ChannelId, accent: string): Design {
       fields: [
         field('brand', rect(644, 36, 516, 72), [32, 28, 26]),
         field('product', rect(644, 148, 516, 202), [48, 40, 34, 28], 4),
-        field('priceLabel', rect(645, 360, 515, 64), [36, 32, 30], 1, MUTED),
+        field('priceLabel', rect(645, 360, 516, 64), [36, 32, 30, 26, 22], 1, MUTED),
         field('price', rect(644, 430, 516, 104), [64, 56, 48, 36]),
-        field('sku', rect(644, 537, 516, 66), [36, 32, 30], 1, MUTED),
+        field('sku', rect(644, 537, 516, 66), [36, 32, 30, 24, 22], 1, MUTED),
       ],
     }; break;
     default: throw new Error('campaign-layout: unknown channel');
