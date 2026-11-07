@@ -85,8 +85,8 @@ export class EntropyGuard {
       const id = chunk[1 + i * 2]!, table = chunk[2 + i * 2]!, c = this.components.find(c => c.id === id);
       if (!c || seen.has(id) || (table >> 4) > 3 || (table & 15) > 3 || !this.quant.has(c.q)) refuse('jpeg-scan-components-invalid');
       seen.add(id);
-      if (frame.progressive && ((ss === 0 && (table & 15) !== 0) || ((ss > 0 || ah > 0) && (table >> 4) !== 0)
-        || (ss > 0 && c.planes[0] === -1))) refuse('jpeg-scan-selectors-invalid');
+      // T.81 B.2.3/G.1 uses Td for DC-first, Ta for AC, and neither for DC refinement; unused nibbles still obey 0–3.
+      if (frame.progressive && ss > 0 && c.planes[0] === -1) refuse('jpeg-scan-selectors-invalid');
       for (let k = ss; k <= se; k++) if (ah === 0 ? c.planes[k] !== -1 : c.planes[k] !== ah) refuse('jpeg-scan-refinement-invalid');
       selected.push({ c, dc: table >> 4, ac: 16 | (table & 15) });
     }
