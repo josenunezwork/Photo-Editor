@@ -11,7 +11,7 @@
     "studio:proof": "vite-node scripts/studioProof/cli.ts",
     "graphics:prepare": "vite-node scripts/graphicsIntake/cli.ts",
     "catalog:cards": "vite-node scripts/catalogCards/cli.ts",
-    "campaign:editions": "vite-node scripts/campaignEditions/cli.ts",
+    "campaign:editions": "node scripts/campaignEditions/run.mjs",
     "campaign:changes": "vite-node scripts/campaignEditions/changes/cli.ts",
     "clean": "node scripts/clean.mjs",
     "dev": "vite",

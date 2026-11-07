@@ -34,6 +34,7 @@ export const PHOTO_RULES = Object.freeze({ background: 'white' as const, detailD
 export interface PhotoCacheLimits { entries?: number; bytes?: number }
 export interface PhotoCacheStats {
   hits: number; misses: number; evictions: number; bypasses: number;
+  sourceDecodes: number;
   entries: number; bytes: number; peakEntries: number; peakBytes: number;
 }
 
@@ -72,7 +73,7 @@ export function openPhotos(limits: PhotoCacheLimits = {}) {
   invariant(Number.isSafeInteger(maxEntries) && maxEntries >= 0 && maxEntries <= CAPS.photoCacheEntries
     && Number.isSafeInteger(maxBytes) && maxBytes >= 0 && maxBytes <= CAPS.photoCacheBytes, 'photo cache limits');
   const cache = new Map<string, { png: Buffer; pixelSha256: string }>();
-  const stats: PhotoCacheStats = { hits: 0, misses: 0, evictions: 0, bypasses: 0, entries: 0, bytes: 0, peakEntries: 0, peakBytes: 0 };
+  const stats: PhotoCacheStats = { hits: 0, misses: 0, evictions: 0, bypasses: 0, sourceDecodes: 0, entries: 0, bytes: 0, peakEntries: 0, peakBytes: 0 };
   let closed = false;
   return {
     prepare(bytes: Buffer, expectedSha: string, inputWell: Box) {
@@ -97,7 +98,7 @@ export function openPhotos(limits: PhotoCacheLimits = {}) {
             stats.hits++; cache.delete(key); cache.set(key, entry);
           } else {
             stats.misses++;
-            const source = await decodeSource(sourceBytes!);
+            stats.sourceDecodes++; const source = await decodeSource(sourceBytes!);
             pixels = render(source, plan);
             const png = encode(well.width, well.height, pixels);
             const proof = checkPixels(png, pixels, source, target, plan);

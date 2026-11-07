@@ -8,7 +8,7 @@ import { CAPS, CHANNELS, TARGETS, SIZES, boxes, channelPath, digest, hash, json,
 import { captureCatalog, assertCatalog } from './catalog';
 import { child, complete, fresh, read, writeExclusive, writePublic } from './io';
 import { completion, proof, seal } from './proof';
-import { checkArtifact } from './artifacts';
+import { checkArtifact, type ArtifactCapsule } from './artifacts';
 import { producers } from './producers';
 import { checked, type CheckedPlan } from './verified';
 import { createZip } from './archive';
@@ -41,10 +41,10 @@ export async function prepare(input: Request, destination: string, reuse?: Reuse
       cells: TARGETS.map(target => reason ? { target, status: 'held', reason } : { target, status: 'ready' }) };
   });
   let plan: Plan = { version: 1, request: req, sourceSha256: digest(captured.source), rows, files: [], pages: [] };
-  let totalBytes = 0;
-  async function stage(file: Plan['files'][number], bytes: Buffer, pages: number): Promise<void> {
+  let totalBytes = 0, adjacentPngDecodes = 0, adjacentPngProofReuses = 0;
+  async function stage(file: Plan['files'][number], bytes: Buffer, pages: number, capsule?: ArtifactCapsule): Promise<void> {
     stopped(); totalBytes += bytes.length; requireThat(totalBytes <= CAPS.publicBytes, 'public-byte-cap');
-    checkArtifact(bytes, file, pages);
+    if (capsule) { capsule.verify(bytes, file); adjacentPngProofReuses++; } else checkArtifact(bytes, file, pages);
     if (file.kind === 'channel' && !folders.has(file.channel!)) folders.set(file.channel!, await child(publicRoot, file.channel!));
     await writePublic(folders, file.path, bytes); plan.files.push(file);
   }
@@ -64,31 +64,37 @@ export async function prepare(input: Request, destination: string, reuse?: Reuse
       const photo = await captured.photo(selected);
       for (let c = 0; c < CHANNELS.length; c++) {
         const channel = CHANNELS[c]!, size = SIZES[channel];
+        let capsule: ArtifactCapsule | undefined;
         try {
           since = performance.now();
           const planned = session.planCell ? await session.planCell(channel, promotion(selected), photo) : undefined;
+          capsule = planned?.capsule;
           timings.preflightMs += performance.now() - since;
           const input = planned?.input;
           const selection = input && previous ? previous.find(input, producer?.producer ?? null)
             : { reason: producer?.producer ? 'cold' as const : 'current-producer-unqualified' as const };
           const record = render?.cells[i * 3 + c];
           if (record && input && producer?.producer) { record.input = input; record.key = cellKey(producer.producer, input); }
+          requireThat(!selection.file || (planned && capsule), 'reuse-capsule-required');
           since = performance.now();
           stopped();
-          const rendered = selection.file && planned ? await planned.reuse(await previous!.bytes(selection.file), selection.file)
+          const prior = selection.file && planned && capsule ? await previous!.bytes(selection.file, capsule) : undefined;
+          if (prior) adjacentPngDecodes++;
+          const rendered = selection.file && planned && prior ? await planned.reuse(prior, selection.file, selection.file)
               : planned ? await planned.render() : await session.render(channel, promotion(selected), photo);
+          if (prior) adjacentPngProofReuses++;
           timings[selection.file ? 'reuseMs' : 'renderMs']! += performance.now() - since;
           if (record) { record.outcome = selection.file ? 'reused' : 'rendered'; record.reason = selection.reason;
             record.previousSha256 = selection.file?.sha256 ?? null; }
           requireThat(Buffer.isBuffer(rendered.bytes) && rendered.bytes.length <= CAPS.png && rendered.width === size.width && rendered.height === size.height, 'invalid-channel-render');
           const file: ChannelEvidence = { path: channelPath(channel, row.id), sha256: sha256(rendered.bytes), bytes: rendered.bytes.length, kind: 'channel', channel, rowId: row.id,
             photoBox: rect(rendered.photoBox, size.width, size.height), textBoxes: boxes(rendered.textBoxes, size.width, size.height) };
-          since = performance.now(); await stage(file, rendered.bytes, 0); timings.stageMs += performance.now() - since;
+          since = performance.now(); await stage(file, rendered.bytes, 0, prior ? capsule : undefined); timings.stageMs += performance.now() - since;
         } catch (error) {
           if (!(error instanceof layouts.LayoutHold)) throw error;
           row.cells[c] = { target: channel, status: 'held', reason: heldReason(error) };
           const record = render?.cells[i * 3 + c]; if (record) { record.outcome = 'held'; record.reason = 'current-held'; record.previousSha256 = null; }
-        }
+        } finally { capsule?.close(); }
       }
     }
   } finally { await session.close(); }
@@ -136,7 +142,8 @@ export async function prepare(input: Request, destination: string, reuse?: Reuse
   });
   timings.finalAuditMs = performance.now() - since;
   timings.totalMs = performance.now() - start + (producer?.identityMs ?? 0);
-  completedPlan.preparation = { timings, identityMs: producer?.identityMs ?? 0, ...(render ? { reuse: reuseSummary(render) } : {}), counters: session.counters?.() ?? null };
+  completedPlan.preparation = { timings, identityMs: producer?.identityMs ?? 0, ...(render ? { reuse: reuseSummary(render) } : {}),
+    counters: { ...session.counters?.(), adjacentPngDecodes, adjacentPngProofReuses } };
   return completedPlan;
 }
 

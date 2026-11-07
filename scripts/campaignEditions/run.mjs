@@ -2,10 +2,19 @@
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
 import { captureInstallation } from './core/installation.mjs';
+import { spawnSync } from 'node:child_process';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
-if (process.execArgv.length || process.env.NODE_OPTIONS || process.env.NODE_PATH || Object.keys(process.env).some(k => k.startsWith('DYLD_'))) {
-  throw new Error('campaign-fixed-loader: injected runtime options refused');
+const legacyFlags = process.argv[2]?.startsWith('-') && process.argv[2] !== '--help';
+if (legacyFlags || process.execArgv.length || process.env.NODE_OPTIONS || process.env.NODE_PATH || Object.keys(process.env).some(k => k.startsWith('DYLD_'))) {
+  if (process.argv.some(arg => arg === '--reuse-release' || arg.startsWith('--reuse-release='))) {
+    throw new Error('campaign-fixed-loader: injected runtime options refused');
+  }
+  const args = process.argv.slice(2);
+  const legacy = spawnSync(process.execPath, [...process.execArgv, resolve(root, 'node_modules/vite-node/vite-node.mjs'),
+    resolve(root, 'scripts/campaignEditions/cli.ts'), ...args], { stdio: 'inherit', env: process.env });
+  if (legacy.error) throw legacy.error;
+  process.exit(legacy.status ?? 1);
 }
 const home = process.env.HOME, temporary = process.env.TMPDIR;
 process.env = { HOME: home, ...(temporary ? { TMPDIR: temporary } : {}), PATH: '/usr/bin:/bin', LANG: 'en_US.UTF-8', LC_ALL: 'en_US.UTF-8', TZ: 'UTC', NODE_ENV: 'production' };

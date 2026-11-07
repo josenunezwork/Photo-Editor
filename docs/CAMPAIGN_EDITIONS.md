@@ -89,28 +89,30 @@ Create a new catalog run, prepare and visually approve a new edition, then publi
 
 ## Optional exact PNG reuse
 
-A single previously completed release can supply unchanged PNGs. Full rendering remains the default. Use the fixed local launcher for reusable provenance; it does not load the editor Vite config, dotenv files, npm settings, or Git/HEAD. Select an already installed Node executable explicitly:
+A single previously completed release can supply unchanged PNGs. Full rendering remains the default. The normal `npm run campaign:editions -- …` entry uses the fixed local loader for reusable provenance. It does not load the editor Vite config, dotenv files, or ambient tsconfig. Put the qualified installed Node on `PATH` so npm and its child process use the same executable:
 
 ```sh
-NODE=/absolute/path/to/node
-"$NODE" scripts/campaignEditions/run.mjs prepare \
+export PATH="/absolute/path/to/qualified-node/bin:$PATH"
+node --version
+npm run campaign:editions -- prepare \
   --catalog "/research/catalog/revision" \
   --brand "Studio Goods" --accent "#28544c" --price-label "Price" \
   --allow-held \
   --reuse-release "/research/campaign/previous-release" \
   --reuse-approval PREVIOUS_APPROVAL_SHA256 \
   --out "/research/campaign/new-plan"
-"$NODE" scripts/campaignEditions/run.mjs review --plan "/research/campaign/new-plan"
-"$NODE" scripts/campaignEditions/run.mjs publish \
+npm run campaign:editions -- review --plan "/research/campaign/new-plan"
+npm run campaign:editions -- publish \
   --plan "/research/campaign/new-plan" --approve NEW_APPROVAL_SHA256 \
   --out "/research/campaign/new-release"
+npm run campaign:editions -- verify --out "/research/campaign/new-release"
 ```
 
 The two reuse options must appear together, exactly once. Retain the previous approval separately: a path alone cannot authorize previous bytes. The previous release must be disjoint from both current catalog and output, have a valid completion, and pass the entire pinned private/public/proof/manifest/ZIP verification. A bad pin, missing output, malformed record, symlink, or changed previous file refuses preparation. It does not become a cache miss. A valid old held cell or absent promotion is a miss. There is no SKU index, directory search, second predecessor, hard-link copy, or shared writable backing.
 
-First build a fresh baseline **without** reuse options using the fixed launcher, review it, and publish it normally. Only that generation can supply reusable identity. Original private Plan v1 releases still verify/review/publish using either exact historical proof template (1 or 2), but never supply hits. New private Plan v2 uses proof template 3. The public manifest remains version 1; the ordinary `campaign:changes` create/verify interface is unchanged. No old plan, source, approval, or release is migrated or re-signed. A published new release remains self-contained when its predecessor goes offline.
+First build a fresh baseline **without** reuse options through that same npm entry, review it, and publish it normally. Only that generation can supply reusable identity. Original private Plan v1 releases still verify/review/publish using either exact historical proof template (1 or 2), but never supply hits. New private Plan v2 uses proof template 3. The public manifest remains version 1; the ordinary `campaign:changes` create/verify interface is unchanged. No old plan, source, approval, or release is migrated or re-signed. A published new release remains self-contained when its predecessor goes offline.
 
-The existing npm commands continue to render, review, publish, verify, and create changes. Preparation through the ambient editor loader records `fixed-loader-required` and zero reusable identity. Reuse requested there still verifies the pinned previous release, then renders cold. This deliberately prevents an arbitrary editable loader environment from claiming trusted provenance.
+Ordinary callers with Node runtime options (`NODE_OPTIONS`, `NODE_PATH`, executable flags, or `DYLD_*`) or a leading legacy Vite-node flag use the existing Vite-node entry with their original arguments and environment. That compatibility path supplies no reusable identity. Combining those settings with `--reuse-release` is refused before preparation. A plain command uses the fixed loader; a different installed Node or producer fingerprint renders cold with `unqualified-installation`. Direct ambient Vite-node preparation remains unqualified. No saved record or legacy flag can opt an ambient configuration into qualified hits. Argument order remains the old npm order: forwarded `--script` or `-h` is not a supported command form; use `npm run campaign:editions -- --help`. The compatibility dispatch preserves previously valid callers rather than adding Vite-node flags to the campaign grammar.
 
 ### Identity and current checks
 
@@ -124,13 +126,19 @@ The inventory hashes each listed file once with a 1 MiB buffer (1 GiB aggregate,
 
 Current catalog/upstream audits always run. Every eligible cell performs current literal/font/fit admission and charges the same attempt and projected photo-work budgets. A one-use private planned cell either renders or consumes an exact previous PNG. Hits recheck its declared SHA/length, bounded PNG inflate/CRC/opacity, current text/photo geometry and nonoverlap, photo padding/detail and the same nine current-source oracle samples. Both paths charge the same output-byte cap and use normal exclusive staging and reread verification. The earlier tree, current source and producer files are fenced through final completion. Stop or failed final checks retract only the operation's own completion marker; an interrupted or existing destination is never reused. Hidden output directories are refused.
 
+For the current-source oracle, one private session entry retains validated straight RGBA only when it fits within 32 MiB. Every requested cell still hashes its current bytes and performs source admission. The key includes that live SHA, admitted format/dimensions and raster limits within the session's fixed decoder/runtime. Source changes, failed source/reuse checks, normal painting and close clear the entry; oversized images decode normally without retention or an added hold. The pixels never leave the checker.
+
+Each planned cell separately owns one frozen PNG capsule for its adjacent prior-read, semantic-check and staging steps. Admission runs the full PNG format, metadata, CRC, bounded complete-deflate, dimensions and opacity validator. Subsequent uses rehash the actual bytes and bind length, channel, path and promotion ID. A cropped well is copied out; the full decoded backing remains private. Staging, the next cell, discard and session close release the capsule permanently. There is no decoded image bank or structural-proof memo across disk boundaries: initial previous-release verification and both final on-disk checks still run the full validators.
+
 The PDF is always rebuilt from current eligible rows in current order, then reviewed and published as exact approved bytes. Previous approval authorizes no new publication: the new plan requires its own ordinary approval digest.
 
 ### Results and qualification
 
-CLI JSON reports `preparation.reuse` (hits, fresh renders, held cells and explicit reason counts), actual `counters` (attempts, charged work/bytes, photo paints, PNG encodes and reused cells), and milliseconds for current audit, previous audit, renderer startup, preflight, rendering, checked copy, staging, PDF, and final audits. `identityMs` is included in `totalMs`; process startup/loader cost is measured by an external command timer. Counts describe completed plans; refused/interrupted commands are not successful results.
+CLI JSON reports `preparation.reuse` (hits, fresh renders, held cells and explicit reason counts), actual `counters` (attempts, charged work/bytes, photo paints, PNG encodes, reused cells, `photoSourceDecodes`, `oracleSourceDecodes`, `validatedSourceMemoReuses`, current/peak source-memo bytes and entries, `adjacentPngDecodes`, and `adjacentPngProofReuses`), and milliseconds for current audit, previous audit, renderer startup, preflight, rendering, checked copy, staging, PDF, and final audits. `identityMs` is included in `totalMs`; process startup/loader cost is measured by an external command timer. The adjacent PNG counters cover the selected-copy path only; independent prior/final validation decodes are additional required work. The oracle counters describe actual source decodes and validated memo uses, separate from cold photo rendering. Counts describe completed plans; refused/interrupted commands are not successful results.
 
-Qualification compares new cold and reused revisions under the same final producer: every PNG byte and geometry, all source/row/hold decisions, rebuilt PDF physical pages and text (only validated creation/modification dates may differ), exact publication/ZIP, source immutability, tamper/Stop behavior, and the normal changes CLI. Measure whole-command time and process-tree memory, including current and previous verification overhead. Target at least 25% prepare improvement; below 15% stays off main. A no-flag cold regression above 5% requires matched repeats/investigation. Do not weaken checks to meet timing targets. Implementation pilots and independent final qualification are separate evidence.
+Qualification compares new cold and reused revisions under the same final producer: every PNG byte and geometry, all source/row/hold decisions, rebuilt PDF physical pages and text (only validated creation/modification dates may differ), exact publication/ZIP, source immutability, tamper/Stop behavior, and the normal changes CLI. Measure whole-command time and process-tree memory, including current and previous verification overhead. Target at least 25% prepare improvement; below 15% stays off main. A no-flag cold regression above 5% fails the gate; investigate with matched controls before reconsidering. Do not weaken checks to meet timing targets. Implementation pilots and independent final qualification are separate evidence.
+
+The bounded decode repair's independent 64-row qualification records 123.943 s for matched pre-feature cold preparation, 124.879 s for current cold and 94.544 s for current reuse: 0.755% cold regression and 24.292% reuse benefit. It passes both minimum gates and falls short of the 25% target. This is one serial triplet on the qualified Node 24.19.0 installation under recorded background load, not a portable speed guarantee. All 183 PNGs and all 11 PDF pages pass independent physical parity checks; the fresh baseline approval, operation counters, normal npm lifecycle, compatibility, Stop and immutable-source receipts are retained under `campaign-reuse-20261106/qualification/verified-reuse-fix/` in the research folder. The earlier frozen candidate's 6.18% pilot remains failed evidence; these results belong to the new producer and baseline.
 
 ## Bounds and integration checks
 

@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { openArtifactCapsule } from './artifacts';
 import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -70,7 +71,7 @@ async function fixture() {
       const input: CellInput = { version: 1, id: p.id, channel, values: { brand: context.brand.name, product: p.product, price: p.price, priceLabel: context.brand.priceLabel, sku: p.sku },
         fontSha256: sha256(context.font), photoSha256: p.photoSha256, recipe: json({ ...JSON.parse(recipe), design: { accent: context.brand.accent } }) };
       const result = (data: Buffer): RenderedChannel => ({ bytes: data, ...SIZES[channel], photoBox: box, textBoxes });
-      return { input, discard: () => {}, render: async () => { rendered(channel, p); return result(png(channel)); },
+      return { input, capsule: openArtifactCapsule(), discard: () => {}, render: async () => { rendered(channel, p); return result(png(channel)); },
         reuse: async bytes => { reused(channel, p); return result(bytes); } };
     },
   }) }, sheets: { SheetHold: class extends Error { rowIds: string[] = []; }, buildLineSheet: sheet } });
@@ -182,7 +183,7 @@ describe('one pinned previous campaign edition', () => {
       if (fault === 'oversize') await writeFile(path, Buffer.alloc(16 * 1024 ** 2 + 1));
       if (fault === 'replace') await writeFile(path, Buffer.alloc(selected.bytes, 0));
       if (fault === 'link') { await rm(path); await symlink(join(f.plan, 'public', selected.path), path); }
-      await expect(previous.bytes(selected)).rejects.toThrow();
+      await expect(previous.bytes(selected, openArtifactCapsule())).rejects.toThrow();
     }
   });
   it('treats an earlier held target as a miss, and refuses hidden outputs', async () => {

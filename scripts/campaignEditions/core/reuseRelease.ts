@@ -3,7 +3,7 @@ import { localPath } from '../../graphicsIntake/paths';
 import { noSymlinks } from '../../graphicsPack/files';
 import { CAPS, digest, hash, release, requireThat, type ChannelEvidence } from './contract';
 import { checked } from './verified';
-import { checkArtifact } from './artifacts';
+import type { ArtifactCapsule } from './artifacts';
 import { read } from './io';
 import { cellKey, type CellInput, type ProducerIdentity, type ReuseReason } from './renderIdentity';
 
@@ -36,10 +36,10 @@ export async function openPrevious(options: ReuseOptions, catalog: string, desti
       if (cell.key !== cellKey(producer, input)) return { reason: 'input-mismatch' };
       return { reason: 'exact-match', file };
     },
-    async bytes(file: ChannelEvidence): Promise<Buffer> {
+    async bytes(file: ChannelEvidence, capsule: ArtifactCapsule): Promise<Buffer> {
       requireThat(index.get(file.path) === file, 'unselected-previous-cell');
       const bytes = await read(join(root, 'public', file.path), CAPS.png);
-      checkArtifact(bytes, file, 0); return bytes;
+      capsule.admit(bytes, file); return bytes;
     },
   };
 }

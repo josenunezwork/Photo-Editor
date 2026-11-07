@@ -6,6 +6,7 @@ import { CAPS } from './policy';
 import { sha256 } from '../../graphicsPack/contract';
 import { cellKey, type ProducerIdentity } from '../core/renderIdentity';
 import type { EditionContext, Promotion, RenderedChannel } from '../types';
+import type { ChannelEvidence } from '../core/contract';
 
 const catalog = process.env.CAMPAIGN_REUSE_CATALOG;
 describe.skipIf(!catalog)('real native planned cells', () => {
@@ -71,4 +72,38 @@ describe.skipIf(!catalog)('real native planned cells', () => {
       await expect(session.planCell('square', { ...row, price: 'P'.repeat(100) }, photo)).rejects.toThrow('literal');
     } finally { await session.close(); }
   });
+  it('retains only the latest validated source within each session and clears it on error and close', async () => {
+    const report = JSON.parse(await readFile(join(catalog!, 'report.json'), 'utf8')) as { rows: { status: string; photos: { name: string }[] }[] };
+    const another = report.rows.find(r => r.status === 'ready' && r.photos[0]!.name !== report.rows.find(x => x.status === 'ready')!.photos[0]!.name)!;
+    const secondPhoto = await readFile(join(catalog!, 'evidence/photos', another.photos[0]!.name));
+    const secondRow = { ...row, photoSha256: sha256(secondPhoto) };
+    const source = await openLayouts(context), session = await openLayouts(context), other = await openLayouts(context, { sourceMemoBytes: 1 });
+    try {
+      const secondOutput = await source.render('square', secondRow, secondPhoto);
+      for (const [bytes, current, result] of [[photo, row, original], [photo, row, original], [secondPhoto, secondRow, secondOutput], [photo, row, original]] as const) {
+        await (await session.planCell('square', current, bytes)).reuse(result.bytes, result);
+      }
+      expect(session.counters()).toMatchObject({ oracleSourceDecodes: 3, validatedSourceMemoReuses: 1, sourceMemoEntries: 1 });
+      expect(session.counters().peakSourceMemoBytes).toBeLessThanOrEqual(32 * 1024 ** 2);
+      await (await other.planCell('square', row, photo)).reuse(original.bytes, original);
+      await (await other.planCell('square', row, photo)).reuse(original.bytes, original);
+      expect(other.counters()).toMatchObject({ oracleSourceDecodes: 2, validatedSourceMemoReuses: 0, sourceMemoEntries: 0 });
+      const changed = Buffer.from(photo); changed[50] ^= 1;
+      await expect(session.planCell('square', row, changed)).rejects.toThrow('SHA-256');
+      expect(session.counters()).toMatchObject({ sourceMemoEntries: 0, sourceMemoBytes: 0 });
+    } finally { await source.close(); await session.close(); await other.close(); }
+    expect(session.counters()).toMatchObject({ sourceMemoEntries: 0, sourceMemoBytes: 0 });
+  }, 30000);
+  it('uses only its own validated capsule for an exact current cell', async () => {
+    const a = await openLayouts(context), b = await openLayouts(context);
+    const file: ChannelEvidence = { kind: 'channel', channel: 'square', path: `square/${row.id}.png`, rowId: row.id,
+      sha256: sha256(original.bytes), bytes: original.bytes.length, photoBox: original.photoBox, textBoxes: original.textBoxes };
+    try {
+      const first = await a.planCell('square', row, photo), second = await b.planCell('square', row, photo);
+      first.capsule.admit(original.bytes, file);
+      await expect(second.reuse(original.bytes, original, file)).rejects.toThrow('capsule');
+      await expect(first.reuse(original.bytes, original, { ...file, rowId: 'foreign' })).rejects.toThrow('cell mismatch');
+      first.capsule.close();
+    } finally { await a.close(); await b.close(); }
+  }, 30000);
 });
