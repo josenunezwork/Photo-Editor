@@ -317,15 +317,15 @@ describe('editorStore.updateVectorContent', () => {
     expect(layerById(layerId).vector?.shapes[0]?.fill.color).toBe('#0000ff');
     expect(layerById(layerId).vector?.shapes[0]?.path.subpaths[0]?.anchors).toHaveLength(4);
     expect(historyLabels()).toEqual(['Add shape layer', 'Change shape fill']);
-    expect(rendered).toEqual([layerId, expect.stringMatching(/^vector-after-/)]);
+    expect(rendered).toEqual([layerId, layerId]);
 
     useEditorStore.getState().undo();
     expect(layerById(layerId).vector?.shapes[0]?.fill.color).toBe('#ff0000');
-    expect(rendered).toEqual([layerId, expect.stringMatching(/^vector-after-/)]);
+    expect(rendered).toEqual([layerId, layerId]);
 
     useEditorStore.getState().redo();
     expect(layerById(layerId).vector?.shapes[0]?.fill.color).toBe('#0000ff');
-    expect(rendered).toEqual([layerId, expect.stringMatching(/^vector-after-/)]);
+    expect(rendered).toEqual([layerId, layerId, layerId]);
   });
 
   it('passes only the straight-sRGB byte view to checked staging and restores retained history sources', () => {
@@ -348,14 +348,15 @@ describe('editorStore.updateVectorContent', () => {
     useEditorStore.getState().undo();
     useEditorStore.getState().redo();
 
-    expect(replace).toHaveBeenCalledOnce();
-    expect(restore).toHaveBeenCalledTimes(3);
+    expect(replace).toHaveBeenCalledTimes(2);
+    expect(restore).toHaveBeenCalledOnce();
     for (const args of replace.mock.calls) {
-      expect(args[0].id).toMatch(/^vector-after-/);
+      expect(args[0].id).toBe(layerId);
       expect(args.slice(1, 3)).toEqual([80, 60]);
       expect(args[3]).toBeInstanceOf(Uint8Array);
-      expect(args[3].buffer).toBe(backing.buffer);
-      expect(args[3].byteOffset).toBe(8);
+      expect(args[3].buffer).not.toBe(backing.buffer);
+      expect(args[3].byteOffset).toBe(0);
+      expect(args[3].buffer.byteLength).toBe(pixels.byteLength);
       expect(args[3].byteLength).toBe(80 * 60 * 4);
       expect([...args[3]]).toEqual([...pixels]);
     }
@@ -402,14 +403,14 @@ describe('editorStore.updateVectorContent', () => {
     const beforePixels = resident;
     refuse = true;
 
-    expect(phase === 'edit' ? edit : () => useEditorStore.getState()[phase]()).toThrow(phase === 'edit' ? 'Vector pixels could not be installed atomically.' : 'Vector source could not be restored exactly.');
+    expect(phase === 'edit' ? edit : () => useEditorStore.getState()[phase]()).toThrow(phase === 'undo' ? 'Vector source could not be restored exactly.' : 'Vector pixels could not be installed atomically.');
 
     expect(useEditorStore.getState().document).toBe(before.document);
     expect(useEditorStore.getState().history).toBe(before.history);
     expect(useEditorStore.getState().dirty).toBe(before.dirty);
     expect(useEditorStore.getState().vectorSelection).toBe(before.vectorSelection);
     expect(resident).toBe(beforePixels);
-    expect(install).toHaveBeenCalledTimes(phase === 'edit' ? 1 : 0);
+    expect(install).not.toHaveBeenCalled();
     expect(clearLayer).not.toHaveBeenCalled();
     expect(applyImage).not.toHaveBeenCalled();
   });
@@ -432,7 +433,7 @@ describe('editorStore.updateVectorContent', () => {
     expect(useEditorStore.getState().document).toBe(before.document);
     expect(useEditorStore.getState().history).toBe(before.history);
     expect(replace).not.toHaveBeenCalled();
-    expect(dispose).toHaveBeenCalledTimes(failure === 'missing' ? 0 : 2);
+    expect(dispose).toHaveBeenCalledTimes(failure === 'missing' ? 0 : 1);
   });
 
   it('refuses a mounted legacy bridge without clearing its committed source', () => {
@@ -445,7 +446,7 @@ describe('editorStore.updateVectorContent', () => {
     const before = useEditorStore.getState();
     expect(() => useEditorStore.getState().updateVectorContent(layerId,
       shapeContent(shapePathFromRect('rect', { x: 2, y: 2, w: 6, h: 6 })), 'Move shape'))
-      .toThrow('Vector pixels could not be installed atomically.');
+      .toThrow('Vector history requires checked source copies and installation.');
     expect(useEditorStore.getState().document).toBe(before.document);
     expect(useEditorStore.getState().history).toBe(before.history);
     expect(clearLayer).not.toHaveBeenCalled();
