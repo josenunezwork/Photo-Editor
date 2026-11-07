@@ -240,6 +240,7 @@ describe('Photoshop PSD import', () => {
     expect(result.layerAssets[adjustment!.id]).toBeUndefined();
     expect(result.warnings.filter((warning) => warning.code === 'fill-opacity-not-imported').map((warning) => warning.layerName)).toEqual([group?.name, base?.name]);
     expect(warningCodes(result.warnings)).not.toContain('adjustment-without-preview-omitted');
+    expect(warningCodes(result.warnings)).not.toContain('adjustment-omitted-composite-fallback');
   });
 
   it.each([false, true])('refuses clipped encoded Levels with preview %s', (withPreview) => {
@@ -459,6 +460,63 @@ describe('Photoshop PSD import', () => {
     expect(parsed.document.layers[0]).toMatchObject({ name: 'Flattened composite', type: 'raster' });
     expect(parsed.layerAssets[parsed.document.layers[0]?.id ?? '']).toBe(parsed.compositeAsset);
     expect(warningCodes(parsed.warnings)).toContain('composite-fallback');
+  });
+
+  it('omits editable Levels when only the merged composite can be retained', () => {
+    const identity = { shadowInput: 0, highlightInput: 255, shadowOutput: 0, highlightOutput: 255, midtoneInput: 1 };
+    const composite = psdPixels(2, 2, 5);
+    const bytes = writePsdUint8Array({
+      children: [{
+        id: 100,
+        name: 'Only Levels',
+        adjustment: { type: 'levels', rgb: { ...identity, midtoneInput: 2 }, red: identity, green: identity, blue: identity },
+      }],
+      height: 2,
+      imageData: composite,
+      imageResources: { layerSelectionIds: [100] },
+      width: 2,
+    }, { noBackground: true });
+    const parsed = parsePhotoshopBuffer(bytes);
+    expect(parsed.document.layers.map((layer) => layer.name)).toEqual(['Flattened composite']);
+    const flattened = parsed.document.layers[0]!;
+    expect(parsed.document.activeLayerId).toBe(flattened.id);
+    expect(Array.from(parsed.layerAssets[flattened.id]!.data)).toEqual(Array.from(composite.data));
+    expect(parsed.warnings).toContainEqual(expect.objectContaining({
+      code: 'adjustment-omitted-composite-fallback',
+      layerName: 'Only Levels',
+      severity: 'lossy',
+    }));
+  });
+
+  it('omits hidden Levels inside a retained group when falling back to the merged composite', () => {
+    const identity = { shadowInput: 0, highlightInput: 255, shadowOutput: 0, highlightOutput: 255, midtoneInput: 1 };
+    const composite = psdPixels(2, 2, 23);
+    const bytes = writePsdUint8Array({
+      children: [{
+        name: 'Group',
+        children: [{
+          id: 101,
+          name: 'Hidden Levels',
+          hidden: true,
+          adjustment: { type: 'levels', rgb: { ...identity, midtoneInput: 2 }, red: identity, green: identity, blue: identity },
+        }],
+      }],
+      height: 2,
+      imageData: composite,
+      imageResources: { layerSelectionIds: [101] },
+      width: 2,
+    }, { noBackground: true });
+    const parsed = parsePhotoshopBuffer(bytes);
+    expect(parsed.document.layers.map((layer) => layer.name)).toEqual(['Group', 'Flattened composite']);
+    expect(parsed.document.layers[0]).toMatchObject({ type: 'group', clipToBelow: false });
+    const flattened = parsed.document.layers[1]!;
+    expect(parsed.document.activeLayerId).toBe(flattened.id);
+    expect(Array.from(parsed.layerAssets[flattened.id]!.data)).toEqual(Array.from(composite.data));
+    expect(parsed.warnings).toContainEqual(expect.objectContaining({
+      code: 'adjustment-omitted-composite-fallback',
+      layerName: 'Hidden Levels',
+      severity: 'lossy',
+    }));
   });
 
   it('retains an ordinary layer with no image data as a bounded transparent placeholder', () => {

@@ -423,6 +423,18 @@ export function parsePhotoshopBuffer(
       throw new Error('PSD contains no importable raster layer or composite image.');
     }
 
+    let retainedCount = 0;
+    for (const layer of layers) {
+      if (layer.type === 'adjustment') {
+        addWarning(warnings, 'adjustment-omitted-composite-fallback',
+          'The editable adjustment was omitted when the PSD composite was imported as a flattened layer.', 'lossy', layer);
+      } else {
+        layers[retainedCount] = layer;
+        retainedCount += 1;
+      }
+    }
+    layers.length = retainedCount;
+
     const flattened = createRasterLayer({
       id: nextImportedId(context, 'flattened'),
       name: 'Flattened composite',
@@ -2305,7 +2317,7 @@ function activeImportedLayerId(psd: Psd, layers: readonly Layer[], idMap: Map<nu
   for (const id of psd.imageResources?.layerSelectionIds ?? []) {
     const mapped = idMap.get(id);
 
-    if (mapped) {
+    if (mapped && layers.some((layer) => layer.id === mapped)) {
       return mapped;
     }
   }

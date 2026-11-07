@@ -174,3 +174,27 @@ with and without previews against e94. Retained structure, clipping flags and
 raster hashes matched the baseline. The additional warning identifies the refused
 Levels layer. Source review approves a private browser trial. Pixel, native editing
 and save/reopen qualification remain pending.
+
+## Composite-only fallback correction
+
+Independent Sol Codex CLI review of combined source f42488acb found a retained
+Levels adjustment below the document-wide flattened composite when every source
+raster is unavailable. Its controls have no useful effect, while moving it above
+the already-adjusted composite would apply the effect twice. The original review
+remains recorded under psd-track-20261107/qualification/integration-cli-review-01.
+
+In the existing no-raster composite fallback only, omit the admitted adjustment
+layers and report each omission with its layer identity. Preserve the exact
+merged pixels, existing unsupported-layer/group fallback behavior and ordinary
+editable Levels import when real raster layers exist. Keep active-layer and
+clipping metadata valid. No new approximation or raster synthesis is introduced.
+
+The builder additionally owns src/lib/project/photoshop.ts and its existing test
+file for this bounded correction. Demonstrate the new composite-only Levels
+regression against the original source before fixing it. Cover grouped and
+hidden adjustments as appropriate, an ordinary raster-backed positive control,
+and explicit warning contents. Run codec/notification regressions, type gates
+and changed-source lint, followed by independent review. A fresh real UI
+composite-only negative fixture must expose the warning and retain the merged
+image through native save, close and reopen. The other nine declared Levels
+cases and their original acceptance thresholds remain required.
