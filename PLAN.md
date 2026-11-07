@@ -1665,3 +1665,8 @@ implementation status remains separate from its published ADR-first authority.
 ### Product feature graphics (2026-11-06)
 
 [Product Feature Graphics](docs/PRODUCT_FEATURES.md) turns eight real catalog photos and sixteen designer-marked details into sixteen secondary listing cards. The designer can approve an exact-white margin crop and protect original packaging text from callouts. In the bottle trial, both layouts preserved every one of the 82,228 sampled pixels in the two protected regions. The fourteen other card files matched the previous framed edition byte for byte. Each delivery includes only the selected full-size PNGs.
+
+
+### Mark product details directly on source photos (2026-11-06)
+
+[Feature Annotation](docs/FEATURE_ANNOTATION.md) lets a designer mark two visible details on each photo, save a partial draft and collect the finished job. An eight-photo trial used mouse, touch and keyboard input, with all 96 native coordinate values matching independent calculations from the recorded inputs. The finished job produced sixteen listing cards. On desktop and phone the entire source photo and shoe reflection were visible on entry.

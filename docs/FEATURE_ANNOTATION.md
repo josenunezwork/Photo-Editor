@@ -186,9 +186,7 @@ Collection writes only:
 The job, drafts, source photos, font, annotation proof and overlay remain private. Inspect the
 handoff overlay, then use the ordinary producer's prepare, native/400 px proof review, exact target
 selection, publication and verification. Only its selected final PNG package is deliverable. No
-producer `approval.json`, output capability, review digest or client ZIP is minted here. Optional
-`heroFrame` preservation is deferred: the reviewed producer at `71ef7f87d` does not accept that
-field. This authoring tool adds no frame policy or drawing controls.
+producer `approval.json`, output capability, review digest or client ZIP is minted here. This edition collects feature boxes and anchors. To specify an exact-white hero frame or protect lettering from callouts, use the separate optional fields in the [Product Feature Graphics job](PRODUCT_FEATURES.md).
 
 ## Bounds, costs and qualification
 
