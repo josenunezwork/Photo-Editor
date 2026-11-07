@@ -523,6 +523,42 @@ describe('Photoshop PSD import', () => {
     }));
   });
 
+  it('reports distinct grouped adjustments in order when their names match', () => {
+    const identity = { shadowInput: 0, highlightInput: 255, shadowOutput: 0, highlightOutput: 255, midtoneInput: 1 };
+    const adjustment = { type: 'levels' as const, rgb: { ...identity, midtoneInput: 2 }, red: identity, green: identity, blue: identity };
+    const bytes = writePsdUint8Array({
+      children: [{
+        name: 'Group',
+        children: [
+          { name: 'Same Levels', adjustment },
+          { name: 'Same Levels', adjustment, hidden: true },
+        ],
+      }],
+      height: 2,
+      imageData: psdPixels(2, 2),
+      width: 2,
+    }, { noBackground: true });
+    const parsed = parsePhotoshopBuffer(bytes);
+    const omissions = parsed.warnings.filter((warning) => warning.code === 'adjustment-omitted-composite-fallback');
+    expect(omissions).toEqual([
+      {
+        code: 'adjustment-omitted-composite-fallback',
+        layerId: 'psd-layer-2',
+        layerName: 'Same Levels',
+        message: 'The editable adjustment was omitted when the PSD composite was imported as a flattened layer.',
+        severity: 'lossy',
+      },
+      {
+        code: 'adjustment-omitted-composite-fallback',
+        layerId: 'psd-layer-3',
+        layerName: 'Same Levels',
+        message: 'The editable adjustment was omitted when the PSD composite was imported as a flattened layer.',
+        severity: 'lossy',
+      },
+    ]);
+    expect(parsed.document.layers.map((layer) => layer.name)).toEqual(['Group', 'Flattened composite']);
+  });
+
   it('retains an ordinary layer with no image data as a bounded transparent placeholder', () => {
     const bytes = writePsdUint8Array({
       children: [
