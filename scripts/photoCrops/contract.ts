@@ -1,6 +1,8 @@
 import { exactKeys, dimensions, sha256 } from '../graphicsPack/contract';
 import { parseJson, json } from '../studioProof/contract';
 import { validMarks, type Marks, type Box, type Point } from './geometry';
+import { descriptionIssue } from './authoring';
+import { COPY } from './copy';
 export { json, sha256, exactKeys };
 export const CAPS = { photos: 64, targets: 16, pairs: 512, bytes: 512 * 1024 ** 2, pixels: 240_000_000,
   file: 32 * 1024 ** 2, json: 4 * 1024 ** 2, output: 4 * 1024 ** 3, work: 2_000_000_000, rss: 1.5 * 1024 ** 3, seconds: 900 } as const;
@@ -31,7 +33,9 @@ export function framing(value: unknown, job: string, photos: Photo[]): Framing {
     exactKeys(v, ['id', 'sourceSha256', 'width', 'height', 'orientation', 'regions', 'focus', 'margin', 'grant', 'scope']);
     const p = photos[i]!;
     demand(v.id === p.id && v.sourceSha256 === p.sha256 && v.width === p.width && v.height === p.height && v.orientation === 1, 'wrong-or-reordered-framing-photo');
-    demand(typeof v.grant === 'boolean' && typeof v.scope === 'string' && v.scope.length <= 500 && !/[\x00-\x1f\x7f]/u.test(v.scope), 'invalid-framing-authority');
+    demand(typeof v.grant === 'boolean', 'invalid-framing-authority');
+    const issue = descriptionIssue(v.scope, v.grant);
+    demand(!issue, `${p.id}: ${COPY.scope}: ${issue ? COPY[issue] : ''}`);
     demand(Array.isArray(v.regions) && v.regions.length <= 4, 'region-limit');
     const regions = v.regions.map((r): Box => {
       exactKeys(r, ['left', 'top', 'right', 'bottom']);
@@ -42,8 +46,8 @@ export function framing(value: unknown, job: string, photos: Photo[]): Framing {
     demand(typeof v.margin === 'number', 'numeric-margin-required');
     const marks = { regions, focus: v.focus as Point | null, margin: v.margin };
     demand(validMarks(p, marks, true), 'invalid-native-protection');
-    demand(!v.grant || (p.status === 'admitted' && regions.length > 0 && v.scope.trim()), 'incomplete-crop-grant');
-    return { id: p.id, sourceSha256: p.sha256, width: p.width, height: p.height, orientation: 1, ...marks, grant: v.grant, scope: v.scope };
+    demand(!v.grant || (p.status === 'admitted' && regions.length > 0), 'incomplete-crop-grant');
+    return { id: p.id, sourceSha256: p.sha256, width: p.width, height: p.height, orientation: 1, ...marks, grant: v.grant, scope: v.scope as string };
   });
   return { version: 1, kind: 'photo-crop-framing', job, photos: rows };
 }
@@ -58,11 +62,12 @@ export function selection(value: unknown, render: string, rows: Row[], partial =
   const choices = value.rows.map((v, i): Choice => {
     exactKeys(v, ['id', 'sha256', 'decision', 'fit', 'native', 'note']); const r = rows[i]!;
     demand(v.id === r.id && v.sha256 === r.sha256, 'wrong-or-reordered-selection-row');
-    demand(typeof v.fit === 'boolean' && typeof v.native === 'boolean' && typeof v.note === 'string' && v.note.length <= 500, 'invalid-selection-review');
+    demand(typeof v.fit === 'boolean' && typeof v.native === 'boolean', 'invalid-selection-review');
+    const issue = descriptionIssue(v.note, v.decision === 'rejected');
+    demand(!issue, `${r.id}: ${COPY.reason}: ${issue ? COPY[issue] : ''}`);
     demand(r.status === 'held' ? v.decision === 'held' && !v.fit && !v.native
       : ['selected', 'rejected', ...(partial ? ['undecided'] : [])].includes(String(v.decision)), 'incomplete-or-invalid-selection');
     demand(v.decision !== 'selected' || (v.fit && v.native), 'selected-output-needs-fit-and-native-review');
-    demand(v.decision !== 'rejected' || v.note.trim(), 'rejection-reason-required');
     return v as unknown as Choice;
   });
   return { version: 1, kind: 'photo-crop-selection', render, rows: choices };

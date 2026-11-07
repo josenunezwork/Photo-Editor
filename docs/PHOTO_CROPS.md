@@ -38,6 +38,33 @@ is a blind centered comparison. The target selector previews each requested
 ratio. **Adjust** exposes region selection, edge/move controls and touch arrows.
 With the photo focused, arrow keys move the selected region by 1 native pixel;
 Shift uses 10 pixels. These are original-pixel coordinates, regardless of zoom.
+For a drawn rectangle, the optional **Exact Coordinates** disclosure starts
+closed. Select the rectangle in **Adjust**, enter Left, Top, Right and Bottom,
+then use the single **Apply Rectangle** action (also reachable by Tab and Enter).
+These fields require integer native coordinates: left/top may be zero and
+right/bottom may equal the original width/height. Right must exceed left and
+bottom must exceed top. Focus and breathing room remain separate controls.
+Entering any coordinate immediately revokes the crop grant. Invalid values stay
+visible with a field-specific error and leave applied geometry unchanged.
+Apply or explicitly **Discard Coordinate Edits** before switching photo,
+rectangle or drawing tool, importing, saving or downloading. Neither action
+restores a grant. Review the marks and deliberately authorize again. Invalid
+breathing-room input likewise stays visible and blocks continuation until fixed;
+it never silently resets to the previous authorized value.
+
+Protected content and review notes accept up to 500 UTF-16 code units, including
+short multiline descriptions. LF and CRLF line breaks are preserved in the
+version 1 return; other C0/C1 controls (including tabs and bare CR) and Unicode
+format characters are refused with a field-specific message. Nothing is silently
+stripped or normalized by validation. Text stays inert when displayed and scope
+line breaks/spacing remain visible. A browser textarea displays CRLF as LF and
+uses LF when edited, while an untouched imported string stays exact in the
+return. Grants and rejection reasons require visible content, not whitespace or
+combining marks alone. The same rules apply before granting, saving/loading a
+partial, downloading and CLI consumption, including optional notes. Refused
+imports leave the current draft intact. Text edits require a deliberate regrant;
+loading a return never invents missing authorization or repairs malformed data.
+
 Fit shows the whole image; Native shows one image pixel per CSS pixel and allows
 scrolling. The scope can expressly permit cropping peripheral scene content;
 protecting lettering alone does not promise retention of its whole package.
@@ -47,6 +74,8 @@ job and photo bindings. **Download Framing** exports the explicit request. Keep
 all downloaded returns outside the prepared/rendered folders. Photos without
 an authorized completed mark stay held when rendering; they never auto-pass.
 Client retouch requests are a different schema and are refused here.
+The page asks before leaving unsaved work where the browser supports departure
+prompts; it has no automatic persistence. Download a partial before closing.
 
 ```sh
 npm run studio:crops -- render --job /work/crop-job \
@@ -167,3 +196,11 @@ and `subject-crops-20261106/briefs/cli.txt`. The initial bank's 10/24 mathematic
 opportunities are distinct from strict source eligibility and creative selection.
 The eight raw JPEG originals remain intake negatives. Local operator QA is not
 customer approval or a claim of platform, advertising or universal face compliance.
+
+The bounded authoring correction is qualified separately under the external
+`subject-crops-20261106/qualification/framing-precision/POLICY.md`. It preserves
+the original independent attempts, uses fresh blank-page gestures and genuine
+downloaded returns, and compares grouped coordinate entry with the previously
+recorded 64 one-pixel edge nudges. That action count is not a measurement of
+human time. Qualification records distinguish native pixel fidelity, exact
+subset publication and local operator inspection from customer approval.
