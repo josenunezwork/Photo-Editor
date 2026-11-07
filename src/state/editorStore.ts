@@ -42,7 +42,7 @@ import { createLayerAlignmentSlice, type LayerAlignmentSlice } from './slices/la
 import { createLayerStyleSelectionSlice, type LayerStyleSelectionSlice } from './slices/layerStyleSelectionSlice';
 import { createViewportSlice, fitViewport, hasMeasuredCanvas, type ViewportSlice } from './slices/viewportSlice';
 import { createLayerThumbnailSlice, type LayerThumbnail, type LayerThumbnailSlice } from './slices/layerThumbnailSlice';
-import type { DocumentSaveDestination } from '@/lib/document/documentTabs';
+import { estimateDocumentRetainedBytes, type DocumentSaveDestination } from '@/lib/document/documentTabs';
 import { billRetainedSelectionMask } from './selectionMemoryBilling';
 import {
   colorSamplerContext,
@@ -166,6 +166,7 @@ import {
   combineSelections,
   createFullSelection,
   createSelectionFromMask,
+  documentPairSelectionBuffers,
   featherSelection,
   growSelection,
   invertSelection as invertSelectionMask,
@@ -176,7 +177,7 @@ import {
 } from '@/model/Selection';
 import type { DrawableKind } from '@/engine/Compositor';
 import type { ColorSamplerDocumentContext } from '@/lib/color/colorSamplers';
-import { admitDocumentByteGrowth } from '@/lib/document/documentByteAdmission';
+import { admitDocumentByteGrowth, admitPredictedDocumentByteGrowth } from '@/lib/document/documentByteAdmission';
 import type { DocumentGeometryOperation } from '@/lib/document/documentGeometry';
 
 import {
@@ -598,10 +599,9 @@ export interface DocumentMutationOptions {
    * Model-only coalescing may retain an earlier document for the merged undo.
    * Resource-backed edits that retain snapshots must leave this absent because
    * those snapshots are retired when a prior command is replaced.
-   * `updateVectorContent` is the vetted exception: it is resource-backed (it
-   * re-rasterizes) but retains no snapshots — do and undo both re-derive the
-   * pixels from the document's vector sidecar, so a coalesced anchor-nudge run
-   * can safely undo to a retained pre-run document.
+   * `updateVectorContent` is the vetted exception: it copies the retained
+   * pre-run source into the successor command before coalescing retires the
+   * predecessor's snapshots.
    */
   readonly undoDocument?: Document;
   /**
@@ -1574,6 +1574,8 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     readonly mode: 'strict' | 'permissive';
     phase: 'running' | 'releasing' | 'quarantined';
     readonly ownedDocuments: Set<Document>;
+    /** The disposable branch does not replace the source's retained history bytes. */
+    readonly sourceHistory: HistoryState;
   } | null = null;
 
   const savedSelectionRetentionSources = () => {
@@ -1734,6 +1736,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         mode: 'strict',
         phase: 'quarantined',
         ownedDocuments: new Set(),
+        sourceHistory: quarantineHistory ?? get().history,
       };
     }
 
@@ -2016,10 +2019,9 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     if (bridge.installLayerPixelsChecked?.(layer, sourceSize.w, sourceSize.h, pixels) === true) return;
     throw new Error('Text pixels could not be installed atomically.');
   };
-  // Rasterize-on-every-edit is the correctness anchor for vector layers: the
-  // sidecar and the layer texture may never disagree in a committed document,
-  // so every action that writes `layer.vector` re-runs this in its resource do
-  // *and* undo phase (mirrors renderTextLayerPixels).
+  // Authored vector sources can predate the current rasterizer/backend. History
+  // retains native sources; only new content is rasterized through this helper.
+  const vectorUndoSources = new WeakMap<Layer, string>();
   const renderVectorLayerPixels = (layer: Layer): void => {
     if (!layer.vector) {
       return;
@@ -2032,16 +2034,13 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     }
 
     const sourceSize = layerSourceSize(layer);
-    const pixels = renderVectorToPixels(layer.vector, sourceSize.w, sourceSize.h);
-    bridge.clearLayer(layer.id);
-    bridge.applyImage(
-      layer.id,
-      'layer',
-      sourceSize.w,
-      sourceSize.h,
-      new Uint8Array(pixels.buffer, pixels.byteOffset, pixels.byteLength),
-      1,
-    );
+    const rendered = renderVectorToPixels(layer.vector, sourceSize.w, sourceSize.h);
+    const pixels = new Uint8Array(rendered.buffer, rendered.byteOffset, rendered.byteLength);
+    // Vector rasterization supplies straight sRGB bytes. Checked installation
+    // converts them into source storage before replacing the live, masked layer.
+    if (bridge.replaceLayerPixelsChecked?.(layer, sourceSize.w, sourceSize.h, pixels) === true) return;
+    if (bridge.installLayerPixelsChecked?.(layer, sourceSize.w, sourceSize.h, pixels) === true) return;
+    throw new Error('Vector pixels could not be installed atomically.');
   };
 
   const commandWithFreshCanvasLifecycle = (
@@ -2156,6 +2155,53 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         message: verdict.refusal.message,
       },
     });
+    return false;
+  };
+
+  const admitVectorHistoryOrWarn = (
+    layer: Layer,
+    additionalCommandHistoryBytes: number,
+    workingBytesPerPixel: number,
+    undoDocument?: Document,
+  ): boolean => {
+    const state = get();
+    if (!state.document) return false;
+    const size = layerSourceSize(layer);
+    // Reserve cumulative pixel allocations within the operation, including
+    // readbacks that may await GC, not only the largest live phase. No credit
+    // is taken for history retired only after successful publication.
+    const workingBytes = [size.w, size.h].every(value => Number.isSafeInteger(value) && value > 0)
+      ? size.w * size.h * workingBytesPerPixel : Number.NaN;
+    const sources = savedSelectionRetentionSources();
+    const histories = new Set([...sources.histories, ...(activeDocumentIsolation ? [activeDocumentIsolation.sourceHistory] : [])]);
+    const commands = new Set(sources.commands);
+    let untrackedBytes = 0;
+    for (const history of histories) {
+      for (const command of [...history.undoStack, ...history.redoStack]) commands.add(command);
+      untrackedBytes += Number.isSafeInteger(history.estimatedMemoryBytes) && history.estimatedMemoryBytes >= 0
+        ? Math.max(0, history.estimatedMemoryBytes - estimateRetainedMemory(history.undoStack, history.redoStack)) : Number.NaN;
+    }
+    const documents = new Map([[state.document.id, estimateDocumentRetainedBytes(state.document)]]);
+    const tabs = useDocumentTabsStore.getState();
+    for (const document of [...tabs.tabs.filter(tab => tab.id !== tabs.activeTabId).map(tab => tab.session?.document),
+      activeDocumentTransition?.rollbackSession.document]) {
+      if (document) documents.set(document.id, Math.max(documents.get(document.id) ?? 0, estimateDocumentRetainedBytes(document)));
+    }
+    const existingHistoryBytes = estimateRetainedMemory([...commands], []);
+    const expectedHistoryBytes = additionalCommandHistoryBytes === 0 ? existingHistoryBytes : estimateRetainedMemory([
+      ...commands,
+      { label: '', do: () => {}, undo: () => {}, memoryBytes: additionalCommandHistoryBytes,
+        retainedSelectionBuffers: documentPairSelectionBuffers(undoDocument ?? state.document, state.document) },
+    ], []);
+    const verdict = admitPredictedDocumentByteGrowth({
+      beforeDocument: state.document,
+      predictedAfterRetainedBytes: [...documents.values()].reduce((sum, bytes) => sum + bytes, workingBytes),
+      historyBytes: existingHistoryBytes + untrackedBytes,
+      additionalCommandHistoryBytes: expectedHistoryBytes - existingHistoryBytes,
+    });
+    if (verdict.admitted) return true;
+    nextDocumentByteAdmissionWarningId += 1;
+    set({ documentByteAdmissionWarning: { id: nextDocumentByteAdmissionWarningId, message: verdict.refusal.message } });
     return false;
   };
 
@@ -3208,6 +3254,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         mode: options.mode ?? 'strict',
         phase: 'running',
         ownedDocuments: new Set([document]),
+        sourceHistory: get().history,
       };
 
       try {
@@ -6074,28 +6121,106 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         return;
       }
 
+      const previousLayer = findLayerById((options?.undoDocument ?? document).layers, layerId);
+      if (!previousLayer?.vector) return;
+      const size = layerSourceSize(layer);
+      const memoryBytes = get().resourceBridge ? size.w * size.h * 12 : undefined;
+      // Copy verification: 8 B/px GPU rollback + 32 B/px native CPU readbacks.
+      // Rasterization: main/scratch canvases + returned/copied bytes, <=20 B/px.
+      // Checked replacement: stage/upload/readback texture and bytes, <=20 B/px.
+      // Install-only bridges additionally perform a checked native restore.
+      const initialWorkingBytesPerPixel = get().resourceBridge?.replaceLayerPixelsChecked ? 80 : 120;
+      if (memoryBytes !== undefined && !admitVectorHistoryOrWarn(layer, memoryBytes, initialWorkingBytesPerPixel, options?.undoDocument)) return;
+      const beforeId = createId('vector-before');
+      let afterPixels: Uint8Array | null = null;
+      let retained = false;
+      const restoreBefore = (): void => {
+        const bridge = get().resourceBridge;
+        if (!bridge) return;
+        if (!admitVectorHistoryOrWarn(layer, 0, 40)) throw new Error(get().documentByteAdmissionWarning!.message);
+        if (!retained || bridge.restoreLayerChecked?.(beforeId, layerId) !== true) {
+          throw new Error('Vector source could not be restored exactly.');
+        }
+      };
+      const installAfter = (nextLayer: Layer, pixels: Uint8Array): void => {
+        const bridge = get().resourceBridge;
+        if (!bridge) return;
+        // Replacement stages once and keeps the live mask. A checked refusal
+        // is final: installation cannot safely target that occupied source.
+        if (bridge.replaceLayerPixelsChecked) {
+          if (bridge.replaceLayerPixelsChecked(nextLayer, size.w, size.h, pixels) !== true) {
+            throw new Error('Vector pixels could not be installed atomically.');
+          }
+          return;
+        }
+        // Older checked bridges only install fresh IDs. Never try replacement
+        // on this absent stage; it would upload a full raster before refusing.
+        const stageId = createId('vector-stage');
+        try {
+          if (bridge.installLayerPixelsChecked?.({ ...nextLayer, id: stageId }, size.w, size.h, pixels) !== true) {
+            throw new Error('Vector pixels could not be installed atomically.');
+          }
+          if (bridge.restoreLayerChecked?.(stageId, layerId) !== true) {
+            throw new Error('Vector source could not be restored exactly.');
+          }
+        } finally {
+          try { bridge.disposeBackup(stageId); } catch {
+            publishHistoryCleanupWarning();
+          }
+        }
+      };
+      const replayOptions = {
+        ...options,
+        onRetire: () => {
+          afterPixels = null;
+          if (vectorUndoSources.get(previousLayer) === beforeId) vectorUndoSources.delete(previousLayer);
+        },
+      };
       runDocumentCommand(
         label.trim() || 'Edit vector shape',
         (currentDocument) => updateLayer(currentDocument, layerId, (current) => (
           current.vector && !current.locked ? { ...current, vector: next } : current
         )),
         (_before, after) => {
+          const bridge = get().resourceBridge;
+          if (!bridge) return;
           const nextLayer = findLayerById(after.layers, layerId);
-          if (nextLayer?.vector) {
-            renderVectorLayerPixels(nextLayer);
+          if (!nextLayer?.vector) return;
+          if (retained) {
+            if (!admitVectorHistoryOrWarn(layer, 0, bridge.replaceLayerPixelsChecked ? 24 : 64)) {
+              throw new Error(get().documentByteAdmissionWarning!.message);
+            }
+            if (!afterPixels) throw new Error('Vector history pixels have been retired.');
+            installAfter(nextLayer, afterPixels);
+            return;
           }
-        },
-        (beforeDoc) => {
-          const previousLayer = findLayerById(beforeDoc.layers, layerId);
-          if (previousLayer?.vector) {
-            renderVectorLayerPixels(previousLayer);
+          // Copy the exact pre-run native source before the previous coalesced
+          // command is retired. Redo retains only the new immutable sRGB bytes;
+          // it never re-rasterizes an archived sidecar on a different backend.
+          const sourceId = options?.undoDocument && options.undoDocument !== document
+            ? vectorUndoSources.get(previousLayer) : layerId;
+          if (!sourceId || !bridge.copyLayerChecked || !bridge.restoreLayerChecked
+            || (!bridge.replaceLayerPixelsChecked && !bridge.installLayerPixelsChecked)) {
+            throw new Error('Vector history requires checked source copies and installation.');
           }
+          try {
+            if (bridge.copyLayerChecked(sourceId, beforeId) !== true) throw new Error('Vector source could not be retained exactly.');
+            const rendered = renderVectorToPixels(nextLayer.vector, size.w, size.h);
+            const pixels = new Uint8Array(rendered.buffer, rendered.byteOffset, rendered.byteLength);
+            afterPixels = pixels.byteLength === pixels.buffer.byteLength ? pixels : pixels.slice();
+            installAfter(nextLayer, afterPixels);
+          } catch (error) {
+            afterPixels = null;
+            bridge.disposeBackup(beforeId);
+            throw error;
+          }
+          retained = true;
+          vectorUndoSources.set(previousLayer, beforeId);
         },
-        undefined,
-        undefined,
-        // Nudge coalescing only (see DocumentMutationOptions.undoDocument for
-        // why this command may carry a retained undo document at all).
-        options,
+        restoreBefore,
+        [beforeId],
+        memoryBytes,
+        replayOptions,
       );
 
       // Structural edits (delete anchor) shift the positional indices; clamp
