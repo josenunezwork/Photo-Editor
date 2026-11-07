@@ -78,6 +78,8 @@ the separate withdrawal list. A conflicting SKU required manual review. A pure
 reorder produced zero cards or withdrawals. An internal SKU rename also produced
 zero cards or withdrawals and explicitly requested a manager’s review.
 
+**Reviewing a revised campaign.** The offline comparison shows new or changed images, price changes, holds and buyer-sheet moves before the operator approves the new edition. [Campaign Review Changes](docs/CAMPAIGN_REVIEW_CHANGES.md).
+
 **Campaign editions and client revisions (2026-11-06).** The [campaign edition workflow](docs/CAMPAIGN_EDITIONS.md)
 produced 180 square, story and banner graphics and a ten-page buyer line sheet from
 60 eligible promotions in a 64-row catalog. A revision produced 183 graphics and
