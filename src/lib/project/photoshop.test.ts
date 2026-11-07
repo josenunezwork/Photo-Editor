@@ -488,11 +488,15 @@ describe('Photoshop PSD import', () => {
     }));
   });
 
-  it('omits hidden Levels inside a retained group when falling back to the merged composite', () => {
+  it.each([
+    [[101], 'Flattened composite'],
+    [[101, 1000], 'Group'],
+  ])('omits hidden Levels and resolves surviving selection %j', (selectedIds, activeName) => {
     const identity = { shadowInput: 0, highlightInput: 255, shadowOutput: 0, highlightOutput: 255, midtoneInput: 1 };
     const composite = psdPixels(2, 2, 23);
     const bytes = writePsdUint8Array({
       children: [{
+        id: 1000,
         name: 'Group',
         children: [{
           id: 101,
@@ -503,14 +507,14 @@ describe('Photoshop PSD import', () => {
       }],
       height: 2,
       imageData: composite,
-      imageResources: { layerSelectionIds: [101] },
+      imageResources: { layerSelectionIds: selectedIds as number[] },
       width: 2,
     }, { noBackground: true });
     const parsed = parsePhotoshopBuffer(bytes);
     expect(parsed.document.layers.map((layer) => layer.name)).toEqual(['Group', 'Flattened composite']);
     expect(parsed.document.layers[0]).toMatchObject({ type: 'group', clipToBelow: false });
     const flattened = parsed.document.layers[1]!;
-    expect(parsed.document.activeLayerId).toBe(flattened.id);
+    expect(parsed.document.activeLayerId).toBe(parsed.document.layers.find((layer) => layer.name === activeName)?.id);
     expect(Array.from(parsed.layerAssets[flattened.id]!.data)).toEqual(Array.from(composite.data));
     expect(parsed.warnings).toContainEqual(expect.objectContaining({
       code: 'adjustment-omitted-composite-fallback',

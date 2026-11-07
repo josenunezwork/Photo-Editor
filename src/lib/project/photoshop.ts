@@ -2314,10 +2314,11 @@ function exportPixelData(
 }
 
 function activeImportedLayerId(psd: Psd, layers: readonly Layer[], idMap: Map<number, string>): string | null {
+  const survivingLayerIds = new Set(layers.map((layer) => layer.id));
   for (const id of psd.imageResources?.layerSelectionIds ?? []) {
     const mapped = idMap.get(id);
 
-    if (mapped && layers.some((layer) => layer.id === mapped)) {
+    if (mapped && survivingLayerIds.has(mapped)) {
       return mapped;
     }
   }
