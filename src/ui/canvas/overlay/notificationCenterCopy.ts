@@ -8,6 +8,7 @@
  * the label.
  */
 export const NOTIFICATION_CENTER_COPY = {
+  details: 'Details',
   diagnosticsCopied: 'Diagnostic details copied.',
   diagnosticsDownloaded: 'Diagnostic details downloaded.',
   diagnosticsUnavailable: 'Diagnostic details could not be exported.',

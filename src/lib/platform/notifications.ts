@@ -5,12 +5,25 @@ export interface NotificationAction {
   run: () => void;
 }
 
+export interface NotificationDetail {
+  readonly layerName?: string;
+  readonly message: string;
+}
+
 export interface EditorNotification {
   action?: NotificationAction;
+  details?: readonly NotificationDetail[];
   createdAt: number;
   id: number;
   message: string;
   tone: NotificationTone;
+}
+
+export function snapshotNotificationDetails(details: readonly NotificationDetail[]): readonly NotificationDetail[] {
+  return Object.freeze(details.map(({ layerName, message }) => Object.freeze({
+    ...(layerName === undefined ? {} : { layerName }),
+    message,
+  })));
 }
 
 export const MAX_NOTIFICATION_HISTORY = 24;

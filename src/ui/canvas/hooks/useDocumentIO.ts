@@ -11,6 +11,7 @@ import {
   cleanupRecoveryCheckpoint,
 } from '@/lib/platform/sessionRecovery';
 import { errorMessage } from '@/lib/platform/errors';
+import { snapshotNotificationDetails, type NotificationDetail } from '@/lib/platform/notifications';
 import {
   ensureReadPermission,
   ensureReadWritePermission,
@@ -335,7 +336,7 @@ export interface DocumentLifecyclePorts {
     sourceLayerIdByRuntimeId: ReadonlyMap<string, string>;
   };
   readonly setCloseDocumentRequest: (request: CloseDocumentRequest | null) => void;
-  readonly showToast: (message: string, tone?: ToastTone, action?: ToastAction) => void;
+  readonly showToast: (message: string, tone?: ToastTone, action?: ToastAction, details?: readonly NotificationDetail[]) => void;
   readonly sourceDocumentDraftIsActive: () => boolean;
   readonly sourceDocumentEditIsActive: () => boolean;
   readonly strokeRef: MutableRefObject<StrokeSession | null>;
@@ -987,15 +988,17 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         throw error;
       }
       const warningSummary = photoshop.photoshopWarningSummary(project.warnings);
+      const warningDetails = snapshotNotificationDetails(project.warnings);
       deferOpenPublication(options, () => {
         if (options.recordRecent !== false) {
           rememberRecentFile(file.name, 'project');
           captureRecentAssetRef.current(file.name, 'project', options.recentCaptureToken);
         }
-        showToast(
-          warningSummary ? `Opened ${file.name} · ${warningSummary}` : `Opened ${file.name}`,
-          warningSummary ? 'info' : 'success',
-        );
+        if (warningSummary) {
+          showToast(`Opened ${file.name} · ${warningSummary}`, 'info', undefined, warningDetails);
+        } else {
+          showToast(`Opened ${file.name}`, 'success');
+        }
       });
     },
     [captureRecentAssetRef, compositorRef, confirmDiscardIfNeeded, isPhotoshopFileCandidate, remapImportedProjectIds, rememberRecentFile, setLoadedDocument, showToast, tabTransitionRef],

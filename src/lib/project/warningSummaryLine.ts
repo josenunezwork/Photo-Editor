@@ -4,8 +4,7 @@
  * The toast leads with the most consequential warning's own sentence and keeps
  * the count as the tail. A pure count ('2 fidelity warnings · 1 compatibility
  * warning') tells the user what the warnings were counted as and never what any
- * of them said. The full list is retained verbatim in Recent notifications,
- * which is where a user goes to re-read it.
+ * of them said. Callers may retain the full list in notification details.
  *
  * Which warning leads, and how it is phrased, is per format:
  * `photoshopWarningSummary` and `openRasterWarningSummary` rank severity and
