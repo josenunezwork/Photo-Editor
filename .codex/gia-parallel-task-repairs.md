@@ -698,3 +698,19 @@ retry-success lookup without changing cache expectations, but was not run. No
 tests, product imports, compiler, lint, build, browser or API calls ran for this
 source/docs receipt. Runtime/provider reliability remains unqualified; the
 separate same-task variant implementation is not certified by this change.
+
+## Current worker capacity test alignment
+
+At `c1a01978f0425206bcff18258cedf8d41da55516`, ordinary HTTP operations have
+32 pending slots, the image pool has four active slots, and each resource pool
+retains its eight-waiter bound. These current limits supersede the historical
+pending-cap value in the earlier four-image source followup above. The earlier
+receipts remain evidence for their recorded source revisions.
+
+The test-only followup exercises cancellation and shutdown with four occupied
+image slots and a fifth queued request. It also exercises the ordinary pending
+cap with 32 controlled operations, the explicit 429 response for the next
+request, the separate cancellation control, and a replacement after a slot is
+released. The controller, worker and provider implementations retain their
+current behavior. Qualification of this test-only followup is recorded with its
+commit and focused test output.

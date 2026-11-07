@@ -559,7 +559,7 @@ describe('negotiated localized critic evidence', () => {
     expect(validateGeneralImageModelProposal({ proposal: { ...unclear.proposal, sourceComparison: { ...unclear.proposal.sourceComparison, preservation: { ...unclear.proposal.sourceComparison.preservation, result: 'unclear' } } } }, qualityRequest)).toMatchObject({ verdict: 'uncertain', qualityEvidence: { findings: [nonissue] } });
     expect(validateGeneralImageModelProposal({ proposal: { ...unclear.proposal, verdict: 'reject' } }, qualityRequest)).toMatchObject({ verdict: 'reject', qualityEvidence: { findings: [nonissue] } });
     const guidance = modelText(prepareGeneralImageModelContract(qualityRequest));
-    expect(guidance).toContain('legitimate hardware, fasteners, crops, blur, reflections and normal shadows');
+    expect(guidance).toContain('authentic edges, hardware, reflections and shadows can remain valid');
     expect(guidance).toContain('Intentional requested changes are not preservation failures');
     expect(guidance).toContain('do not invent engineering rules');
   });

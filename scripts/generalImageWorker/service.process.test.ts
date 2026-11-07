@@ -317,27 +317,34 @@ describe('paired worker HTTP boundary', () => {
   await Promise.resolve();expect(closed).toBe(false);release();await cancelled;await closing;
   expect(closed).toBe(true);expect(events.some(event=>event.kind==='terminal')).toBe(true);expect(events.some(event=>event.kind==='retire')).toBe(true);
  });
- it('runs two image edits independently of local compute and cancels a third queued edit', async () => {
+ it('runs four image edits independently of local compute and cancels a fifth queued edit', async () => {
   const {call,backend,runner,sam2}=await fixture();
-  for (const taskId of ['image-a','image-b','image-c','local']) expect((await call('turn',{...payload,taskId})).status).toBe(200);
+  const activeIds=['image-a','image-b','image-c','image-d'];
+  for (const taskId of [...activeIds,'image-e','local']) expect((await call('turn',{...payload,taskId})).status).toBe(200);
   const source={id:'source',name:'Photo',role:'source',width:1,height:1,rgbaBase64:'AAAAAA=='};
   const image=(taskId:string)=>({version:GENERAL_IMAGE_PROTOCOL,taskId,intentEpoch:0,prompt:'Change',source,mask:null,maxCostMicros:250000,imageService:payload.imageService});
-  const releases:Array<()=>void>=[]; let bothStarted!:()=>void; const started=new Promise<void>(resolve=>{bothStarted=resolve;});
+  const releases:Array<()=>void>=[];
   vi.mocked(backend.imageEdit).mockImplementation(async (request,signal)=>new Promise((resolve,reject)=>{
    releases.push(()=>resolve({pixels:{width:request.source.width,height:request.source.height,rgbaBase64:request.source.rgbaBase64},summary:'done',measurements:{},chargedMicros:250000,costStatus:'upper-bound'}));
-   if(releases.length===2) bothStarted(); signal.addEventListener('abort',()=>reject(new Error('cancelled')),{once:true});
+   signal.addEventListener('abort',()=>reject(new Error('cancelled')),{once:true});
   }));
-  const first=call('image-edit',image('image-a')); const second=call('image-edit',image('image-b')); await started;
-  let queued!:()=>void; const entered=new Promise<void>(resolve=>{queued=resolve;}); const acquire=GeneralImageServiceScheduler.prototype.acquireImage;
-  const spy=vi.spyOn(GeneralImageServiceScheduler.prototype,'acquireImage').mockImplementation(function(this:GeneralImageServiceScheduler,signal){queued(); return acquire.call(this,signal);});
-  const third=call('image-edit',image('image-c')).catch(()=>null); await entered; spy.mockRestore();
-  const local={version:GENERAL_IMAGE_PROTOCOL,taskId:'local',intentEpoch:0,program:'def edit(images, context): pass',assets:[source]};
-  expect((await call('experiment',local)).status).toBe(200); expect(runner.experiment).toHaveBeenCalledTimes(1);
-  const sam={version:SAM2_VERSION,requestId:'sam_1',source:{width:1,height:1,rgbaBase64:'AAAAAA==',sha256:'a'.repeat(64)},prompts:{foreground:[[0.5,0.5]],background:[],box:null}};
-  expect((await call('sam/segment',sam)).status).toBe(200); expect(sam2.segment).toHaveBeenCalledTimes(1);
-  expect((await call('cancel',{taskId:'image-c'})).status).toBe(200); await third;
-  expect(backend.imageEdit).toHaveBeenCalledTimes(2);
-  releases.forEach(release=>release()); expect((await first).status).toBe(200); expect((await second).status).toBe(200);
+  const active=activeIds.map(taskId=>call('image-edit',image(taskId)).catch(()=>null));
+  try {
+   await vi.waitFor(()=>expect(backend.imageEdit).toHaveBeenCalledTimes(4));
+   let queued!:()=>void; const entered=new Promise<void>(resolve=>{queued=resolve;}); const acquire=GeneralImageServiceScheduler.prototype.acquireImage;
+   const spy=vi.spyOn(GeneralImageServiceScheduler.prototype,'acquireImage').mockImplementation(function(this:GeneralImageServiceScheduler,signal){queued(); return acquire.call(this,signal);});
+   const fifth=call('image-edit',image('image-e')).catch(()=>null);
+   try { await entered; } finally { spy.mockRestore(); }
+   expect(backend.imageEdit).toHaveBeenCalledTimes(4);
+   const local={version:GENERAL_IMAGE_PROTOCOL,taskId:'local',intentEpoch:0,program:'def edit(images, context): pass',assets:[source]};
+   expect((await call('experiment',local)).status).toBe(200); expect(runner.experiment).toHaveBeenCalledTimes(1);
+   const sam={version:SAM2_VERSION,requestId:'sam_1',source:{width:1,height:1,rgbaBase64:'AAAAAA==',sha256:'a'.repeat(64)},prompts:{foreground:[[0.5,0.5]],background:[],box:null}};
+   expect((await call('sam/segment',sam)).status).toBe(200); expect(sam2.segment).toHaveBeenCalledTimes(1);
+   expect((await call('cancel',{taskId:'image-e'})).status).toBe(200);
+   const cancelled=await fifth; expect(cancelled?.status).toBe(409); expect(await cancelled?.json()).toEqual({code:'task-cancelled'});
+   expect(backend.imageEdit).toHaveBeenCalledTimes(4);
+  } finally { releases.forEach(release=>release()); }
+  expect((await Promise.all(active)).map(response=>response?.status)).toEqual([200,200,200,200]);
  });
  it('serializes same-task image edits while a different task uses the second image slot', async () => {
   const {call,backend}=await fixture();
@@ -375,19 +382,25 @@ describe('paired worker HTTP boundary', () => {
   expect(imageAborted).toBe(true); expect(localAborted).toBe(false); expect(runner.cancel).not.toHaveBeenCalled(); expect(backend.imageEdit).toHaveBeenCalledTimes(1);
   releaseLocal(); expect((await local).status).toBe(200);
  });
- it('drains active and queued image edits when the worker shuts down', async () => {
+ it('drains four active image edits and a fifth queued edit when the worker shuts down', async () => {
   const {call,backend}=await fixture();
-  for(const taskId of ['a','b','c']) expect((await call('turn',{...payload,taskId})).status).toBe(200);
+  const activeIds=['a','b','c','d'];
+  for(const taskId of [...activeIds,'e']) expect((await call('turn',{...payload,taskId})).status).toBe(200);
   const source={id:'source',name:'Photo',role:'source',width:1,height:1,rgbaBase64:'AAAAAA=='};
   const image=(taskId:string)=>({version:GENERAL_IMAGE_PROTOCOL,taskId,intentEpoch:0,prompt:'Change',source,mask:null,maxCostMicros:250000,imageService:payload.imageService});
-  let both!:()=>void; const started=new Promise<void>(resolve=>{both=resolve;}); let count=0, aborted=0;
-  vi.mocked(backend.imageEdit).mockImplementation(async (_request,signal)=>new Promise((_resolve,reject)=>{count++; if(count===2) both(); signal.addEventListener('abort',()=>{aborted++; reject(new Error('cancelled'));},{once:true});}));
-  const first=call('image-edit',image('a')).catch(()=>null); const second=call('image-edit',image('b')).catch(()=>null); await started;
+  let aborted=0;
+  vi.mocked(backend.imageEdit).mockImplementation(async (_request,signal)=>new Promise((_resolve,reject)=>{
+   signal.addEventListener('abort',()=>{aborted++; reject(new Error('cancelled'));},{once:true});
+  }));
+  const active=activeIds.map(taskId=>call('image-edit',image(taskId)).catch(()=>null));
+  await vi.waitFor(()=>expect(backend.imageEdit).toHaveBeenCalledTimes(4));
   let queued!:()=>void; const entered=new Promise<void>(resolve=>{queued=resolve;}); const acquire=GeneralImageServiceScheduler.prototype.acquireImage;
   const spy=vi.spyOn(GeneralImageServiceScheduler.prototype,'acquireImage').mockImplementation(function(this:GeneralImageServiceScheduler,signal){queued(); return acquire.call(this,signal);});
-  const third=call('image-edit',image('c')).catch(()=>null); await entered; spy.mockRestore();
-  await service!.close(); service=null; await Promise.all([first,second,third]);
-  expect(aborted).toBe(2); expect(backend.imageEdit).toHaveBeenCalledTimes(2);
+  const fifth=call('image-edit',image('e')).catch(()=>null);
+  try { await entered; } finally { spy.mockRestore(); }
+  expect(backend.imageEdit).toHaveBeenCalledTimes(4);
+  await service!.close(); service=null; await Promise.all([...active,fifth]);
+  expect(aborted).toBe(4); expect(backend.imageEdit).toHaveBeenCalledTimes(4);
  });
  it('enforces a worker-produced canary and exact cohort grant over HTTP', async () => {
   const events: CohortJournalEvent[] = []; let failRevoke = false; let releaseRevoke!:()=>void;
@@ -858,30 +871,53 @@ describe('paired worker HTTP boundary', () => {
   for(const done of finish.values())done();
   expect((await Promise.all(running)).every(response=>response.status===200)).toBe(true);
  });
- it('bounds pending operations while leaving cancellation controls available', async () => {
+ it('bounds 32 pending operations while leaving cancellation controls available', async () => {
   const {call,backend}=await fixture();
-  const finish=new Map<string,()=>void>();
+  let activeStarted!:()=>void;
+  const activeEntered=new Promise<void>(resolve=>{activeStarted=resolve;});
   backend.propose=vi.fn<GeneralImageWorkerBackend['propose']>(async (request,signal)=>{
-   await new Promise<void>(resolve=>{finish.set(request.taskId,resolve);signal.addEventListener('abort',()=>resolve(),{once:true});});
+   if(request.taskId==='pending-active') {
+    activeStarted();
+    await new Promise<void>(resolve=>signal.addEventListener('abort',()=>resolve(),{once:true}));
+   }
    return turnResult(request,{kind:'question',question:'Result',options:[]});
   });
-  const turns=Array.from({length:4},(_,index)=>call('turn',{...payload,taskId:`bounded-${index}`}));
-  await vi.waitFor(()=>expect(backend.propose).toHaveBeenCalledTimes(4));
-  turns.push(...Array.from({length:4},(_,index)=>call('turn',{...payload,taskId:`bounded-${index+4}`})));
-  await vi.waitFor(()=>expect(vi.mocked(backend.status).mock.calls.length).toBeGreaterThanOrEqual(12));
-  expect(backend.propose).toHaveBeenCalledTimes(4);
-  const denied=await call('turn',{...payload,taskId:'over-cap'});
-  expect(denied.status).toBe(429);
-  expect((await call('cancel',{taskId:'bounded-0'})).status).toBe(200);
-  await vi.waitFor(()=>expect(backend.propose).toHaveBeenCalledTimes(5));
-  while (finish.size < 8) {
-   const previous = finish.size;
-   for (const done of finish.values()) done();
-   await vi.waitFor(()=>expect(finish.size).toBeGreaterThan(previous));
-  }
-  for (const done of finish.values()) done();
-  const statuses=(await Promise.all(turns)).map(response=>response.status);
-  expect(statuses[0]).toBe(409);expect(statuses.slice(1).every(status=>status===200)).toBe(true);
+  const active=call('turn',{...payload,taskId:'pending-active'}).catch(()=>null);
+  await activeEntered;
+  const waiters=new Map<string,()=>void>();
+  const acquire=GeneralImageServiceScheduler.prototype.acquireTask;
+  const spy=vi.spyOn(GeneralImageServiceScheduler.prototype,'acquireTask').mockImplementation(function(this:GeneralImageServiceScheduler,id,signal){
+   if(!id.startsWith('pending-padding-')) return acquire.call(this,id,signal);
+   return new Promise((resolve,reject)=>{
+    const aborted=()=>{waiters.delete(id);signal.removeEventListener('abort',aborted);reject(new DOMException('The operation was aborted.','AbortError'));};
+    const release=()=>{
+     waiters.delete(id);
+     signal.removeEventListener('abort',aborted);
+     void acquire.call(this,id,signal).then(resolve,reject);
+    };
+    waiters.set(id,release);
+    signal.addEventListener('abort',aborted,{once:true});
+    if(signal.aborted) aborted();
+   });
+  });
+  const padding=Array.from({length:31},(_,index)=>({id:`pending-padding-${index}`,response:call('turn',{...payload,taskId:`pending-padding-${index}`}).catch(()=>null)}));
+  try {
+   await vi.waitFor(()=>expect(waiters.size).toBe(31));
+   expect(backend.propose).toHaveBeenCalledTimes(1);
+   const denied=await call('turn',{...payload,taskId:'pending-over-cap'});
+   expect(denied.status).toBe(429); expect(await denied.json()).toEqual({code:'busy'});
+   expect(backend.propose).toHaveBeenCalledTimes(1);
+   expect((await call('cancel',{taskId:'pending-active'})).status).toBe(200);
+   expect((await active)?.status).toBe(409);
+   expect((await call('turn',{...payload,taskId:'pending-replacement'})).status).toBe(200);
+   expect(backend.propose).toHaveBeenCalledTimes(2);
+   for(const item of padding) {
+    waiters.get(item.id)!();
+    expect((await item.response)?.status).toBe(200);
+   }
+   expect(waiters.size).toBe(0);
+   expect(backend.propose).toHaveBeenCalledTimes(33);
+  } finally { spy.mockRestore(); }
  });
  it('exposes unavailable model providers explicitly without dispatch', async () => {
   const {call,backend}=await fixture();
