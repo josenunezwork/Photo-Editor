@@ -1,6 +1,6 @@
 # Product feature graphics
 
-`npm run studio:features` creates secondary product gallery cards from one approved local photograph, one literal product title and exactly two designer-marked visible features. The fixed targets are landscape **1600 × 1200 px** and square **1200 × 1200 px**. Landscape uses a right detail rail; square uses a two-column footer. The complete original photo is uniformly fitted without cropping, rotation, retouching, recolouring or background removal. These are not marketplace main images.
+`npm run studio:features` creates secondary product gallery cards from one approved local photograph, one literal product title and exactly two designer-marked visible features. The fixed targets are landscape **1600 × 1200 px** and square **1200 × 1200 px**. Landscape uses a right detail rail; square uses a two-column footer. By default the complete original photo is uniformly fitted. An optional designer-approved hero frame can exclude only proven, exactly opaque RGB white margins; rotation, retouching, recolouring and background removal remain unavailable. These are not marketplace main images.
 
 The producer reuses `graphicsPack` strict image admission and linear-light resampling, the existing offline Chromium/TrueType text renderer, and the checked filesystem readers. There are no provider calls, new dependencies or editor-bundle changes. All photos, font bytes, source annotations and review records remain on this machine.
 
@@ -65,6 +65,26 @@ Paths are local absolute paths or safe paths relative to the job file; parent tr
 
 The example coordinates require their original photo and are illustrative elsewhere. Coordinates use encoded source pixels, origin top left, half-open rectangles `[left, top, right, bottom)`. Each anchor must be inside its evidence rectangle. Regions must be disjoint, at least 24 px on each axis and at most 20% of the source area. Overlapping evidence, coincident anchors and insufficient projected marker separation are held. Only strict opaque PNG and baseline JFIF JPEG input admitted by `graphicsPack` is accepted; orientation metadata, unsupported colour interpretation and transparency are held.
 
+### Optional explicit hero frame
+
+A JSON row may add this single optional field. The designer chooses the rectangle in **original native pixels**, with half-open edges `[left, top, right, bottom)`. This example is authorized only for the exact C01 shoe hash shown:
+
+```json
+"heroFrame": {
+  "sourceSha256": "0057a732e17b6abaa652e3c83c258c743929e663f6fe96a92ca810d4d7efa106",
+  "approved": true,
+  "bounds": { "left": 0, "top": 1200, "right": 1969, "bottom": 2560 }
+}
+```
+
+The frame's hash must equal the row's verified original-file hash, and its explicit approval joins the row and designer approvals. All four edges must be safe integers, in bounds, with positive width and height. Both complete evidence rectangles and their anchors must remain inside. Null, malformed, mismatched, unapproved and evidence-cutting frames hold both targets; an absent field retains the full-photo behavior. Unknown frame fields, paths, thresholds or background options are refused.
+
+Before rendering each hero, the admitted decoder's full-resolution raster is scanned outside the requested box. **Every discarded pixel must be exactly `[255,255,255,255]`**, matching the fixed white hero well. A single channel of 254, faint reflection, shadow, transparent pixel or uncertain boundary refuses that frame. No threshold, inferred subject boundary, automatic rectangle, source rewrite or broader edit authority exists. A frame that cannot meet the existing no-upscale, detail-enlargement, marker, sampling or memory limits holds the affected target. The source dimension/decode caps still apply to the complete original; framing cannot admit a larger source. The scan counts toward cumulative work and memory admission includes the retained original raster.
+
+Only the hero uses the window. Its uniform mapping is recomputed as `output = wellOrigin + fitTranslation + (originalPoint - frameOrigin) × scale`. Original feature coordinates, detail crop calculations, literal copy and downloaded-source provenance remain unchanged. The proof shows the frame and exhaustive discarded-pixel count, source hash and exact RGBA condition; the full-source annotation adds a purple dashed frame. The manifest hash, regenerated plan, review digest and selected approval bind the frame and its proof. Changing a frame requires fresh prepare, visual review and approval. `ready` still requires the operator to inspect the larger hero and pointers at native size and 400 px.
+
+The CSV format remains unchanged and has no framing column. Use a newly approved JSON job for explicit framing.
+
 Instead of `rows`, the manifest can supply `rowsCsv` and `rowsCsvSha256`. The CSV has exactly these seven columns in order:
 
 ```text
@@ -81,7 +101,7 @@ Each detail crop starts from its approved evidence rectangle, expands to include
 
 The designer supplies the facts and source markings. The program validates the instruction structure, geometry, literal text, font coverage, image format and deterministic pixel output. It cannot authenticate gemstones, establish materials, verify certifications or infer performance. A conservative list of non-visual/promotional terms is held, including “Certified diamond”; that list is not a universal semantic classifier. Never treat a syntactically accepted attestation as independent factual verification.
 
-Inspect the title, both labels, all pointers and crops at native and 400 px widths. Inspect low-contrast paper products, lettering, tall objects and busy backgrounds. The original photograph may contain blank headroom or reflections; preserving the full photo preserves those limitations. A revised approved source is needed if its hero lacks sufficient presence. The **240 × 180 px** stress fixture is deliberately unsupported; the CLI has no arbitrary target-size option. Earlier research fixture goals remain prospective QC.
+Inspect the title, both labels, all pointers and crops at native and 400 px widths. Inspect low-contrast paper products, lettering, tall objects and busy backgrounds. The original photograph may contain blank headroom or reflections. An explicitly approved hero frame may remove only exactly opaque white margins under the checks above; all product, reflection and other nonwhite pixels remain. More variable framing and autonomous subject trimming are outside this producer. The **240 × 180 px** stress fixture is deliberately unsupported; the CLI has no arbitrary target-size option. Earlier research fixture goals remain prospective QC.
 
 ## Integrity and limits
 
@@ -89,7 +109,7 @@ Prepare reads each admitted row's source once, reuses that decode for both targe
 
 The job is bounded to 100 rows / 200 targets, 1 MiB manifest/CSV, 32 MiB per photo, 8 MiB font, 512 MiB aggregate flat photo directory, 2 GiB generated work, and 256 MiB selected PNGs for staging/ZIP. Image dimensions, decoder memory, per-target sampling work and cumulative sampling work have additional bounds. Jobs exceeding a ceiling fail rather than quietly dropping rows. A smaller reviewed batch is required.
 
-Symlinks, hardlinked input files, special files, path traversal, case/Unicode filename collisions, existing outputs and output-under-input directories are refused. File descriptor and pathname identities fence reads; directory snapshots surround each pass. Source/font/manifest hashes and producer fingerprints are checked again. Verification, review and publish regenerate every candidate and compare the full pixels, encoded PNG bytes, geometry, text metrics, annotated evidence and proof. A saved plan's claimed hashes are never sufficient by themselves. Changed sources, changed producers, extra files, forged plans, tampered outputs and altered approvals require a new preparation/review.
+Symlinks, hardlinked input files, special files, path traversal, case/Unicode filename collisions, existing outputs and output-under-input directories are refused. File descriptor and pathname identities fence reads; directory snapshots surround each pass. Source/font/manifest hashes and producer fingerprints are checked again. Verification, review and publish regenerate every candidate and compare the full pixels, encoded PNG bytes, geometry, text metrics, annotated evidence and proof. A saved plan's claimed hashes are never sufficient by themselves. Changed sources, changed producers, extra files, forged plans, tampered outputs and altered approvals require a new preparation/review. Earlier sealed work is verified with its exact original reviewed producer and original inputs. Keep that producer available (the initial release is `71ef7f87d`); the new producer deliberately refuses its old fingerprint. Never rewrite an old plan, completion or approval to make it look newly signed. A fresh unframed preparation preserves the default card pixels, but has its own producer binding and review digest.
 
 SIGINT/SIGTERM stops between bounded operations, closes the private renderer and leaves no valid completion for the unfinished operation. There is no in-place resume or overwrite option. Restart into a new output directory; incomplete folders cannot be reviewed or published. Keep the failed folder for diagnosis. A completed run is verified against current inputs before reuse.
 

@@ -44,6 +44,57 @@ describe.skipIf(!fontPath)('real local Chromium feature workflow and publication
     await expect(publish(work, a.approval, a.approvalDigest, join(root, 'tampered-approval'))).rejects.toThrow(/digest/);
   }, 60_000);
 
+  it('binds explicit framing to original pixels, proof, review and source identity', async () => {
+    const pixels = Buffer.alloc(1600 * 1600 * 4, 255);
+    for (let y = 300; y < 1500; y++) for (let x = 100; x < 1500; x++) {
+      const p = (y * 1600 + x) * 4; pixels[p] = x % 256; pixels[p + 1] = y % 256;
+    }
+    const bytes = encode(1600, 1600, pixels), r = structuredClone(job.rows[0]) as Row;
+    r.photo = 'framed.png'; r.sha256 = sha256(bytes);
+    r.features[0].region = { left: 375, top: 375, right: 525, bottom: 525 };
+    r.features[1].region = { left: 1025, top: 1025, right: 1175, bottom: 1175 };
+    r.heroFrame = { sourceSha256: r.sha256, approved: true, bounds: { left: 100, top: 300, right: 1500, bottom: 1500 } };
+    await writeFile(join(root, 'photos/framed.png'), bytes);
+    const manifest = join(root, 'framed-job.json'), out = join(root, 'framed-work');
+    await writeFile(manifest, json({ ...job, rows: [r] }));
+    const prepared = await prepare(manifest, out, { partial: false });
+    expect(prepared.ready, await readFile(join(out, 'plan.json'), 'utf8')).toBe(2);
+    const v = await verify(out);
+    for (const o of v.plan.outcomes) {
+      const { transform: t, well, frame } = o.plan!.hero;
+      const scale = Math.min(well.width / 1400, well.height / 1200);
+      expect(frame).toMatchObject({ ...r.heroFrame, discardedPixels: 880_000 });
+      expect(t).toEqual({ scale, translateX: well.x + Math.floor(Math.max(0, (well.width - 1400 * scale) / 2)) - 100 * scale,
+        translateY: well.y + Math.floor(Math.max(0, (well.height - 1200 * scale) / 2)) - 300 * scale });
+      r.features.forEach((f, index) => expect(o.plan!.markers[index]!.anchor).toEqual({
+        x: f.anchor.x * scale + t.translateX, y: f.anchor.y * scale + t.translateY }));
+    }
+    expect(await readFile(join(out, 'proof.html'), 'utf8')).toContain('every-discarded-native-pixel');
+    const a = await review(out, join(root, 'framed-approval'), ['A:square'], false, prepared.reviewDigest);
+    const stage = await publish(out, a.approval, a.approvalDigest, join(root, 'framed-stage'));
+    await expect(verifyPublished(out, a.approval, a.approvalDigest, stage.published)).resolves.toHaveProperty('files', 1);
+    const savedPlan = await readFile(join(out, 'plan.json')), fake = JSON.parse(savedPlan.toString());
+    fake.outcomes[0].plan.hero.frame.discardedPixels--;
+    await writeFile(join(out, 'plan.json'), json(fake));
+    await expect(verify(out)).rejects.toThrow(/plan mismatch/); await writeFile(join(out, 'plan.json'), savedPlan);
+    r.heroFrame.bounds.top--;
+    await writeFile(manifest, json({ ...job, rows: [r] }));
+    await expect(publish(out, a.approval, a.approvalDigest, join(root, 'changed-frame-stage'))).rejects.toThrow(/binding changed/);
+    expect(existsSync(join(root, 'changed-frame-stage'))).toBe(false);
+    const negative = structuredClone(r); negative.heroFrame!.sourceSha256 = '0'.repeat(64);
+    const badJob = join(root, 'wrong-frame-source.json'); await writeFile(badJob, json({ ...job, rows: [negative] }));
+    const held = await prepare(badJob, join(root, 'wrong-frame-work'), { partial: false }); expect(held.holds).toBe(2);
+    await expect(review(join(root, 'wrong-frame-work'), join(root, 'wrong-frame-approval'), ['A:square'], false, held.reviewDigest)).rejects.toThrow(/holds/);
+    pixels[(1599 * 1600 + 1599) * 4] = 254;
+    const faint = encode(1600, 1600, pixels); await writeFile(join(root, 'photos/framed.png'), faint);
+    r.sha256 = sha256(faint); r.heroFrame.sourceSha256 = r.sha256;
+    await writeFile(manifest, json({ ...job, rows: [r] }));
+    const refused = await prepare(manifest, join(root, 'faint-frame-work'), { partial: false });
+    expect(refused.ready).toBe(0); expect(refused.holds).toBe(2);
+    const holdPlan = JSON.parse(await readFile(join(root, 'faint-frame-work/plan.json'), 'utf8'));
+    expect(holdPlan.outcomes.every((o: { reason: string }) => o.reason.includes('not exactly opaque RGB white'))).toBe(true);
+  }, 60_000);
+
   it('refuses a counterfeit PNG even when its saved record hash is rewritten', async () => {
     const path = join(work, 'A-landscape.png'), original = await readFile(path), planPath = join(work, 'plan.json'), originalPlan = await readFile(planPath);
     try {

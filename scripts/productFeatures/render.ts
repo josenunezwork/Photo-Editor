@@ -2,6 +2,7 @@ import { openText } from '../campaignEditions/layouts/text';
 import { LayoutHold } from '../campaignEditions/layouts/policy';
 import { encode } from '../campaignEditions/layouts/photo';
 import { planFit, render, checkPixels } from '../graphicsPack/render';
+import { LIMITS } from '../graphicsPack/contract';
 import type { Raster } from '../graphicsPack/decode';
 import { SIZES, Hold, content, sha256, type Row, type Target } from './contract';
 import { design, cropFor, markerFor, type Box, type Crop, type Marker } from './design';
@@ -14,11 +15,26 @@ function fill(out: Buffer, width: number, box: Box, rgb: number[]): void {
 function place(out: Buffer, width: number, pixels: Uint8Array, box: Box): void {
   for (let y = 0; y < box.height; y++) out.set(pixels.subarray(y * box.width * 4, (y + 1) * box.width * 4), ((y + box.y) * width + box.x) * 4);
 }
-function cropped(source: Raster, crop: Crop): Raster {
+function cropped(source: Raster, crop: Pick<Crop, 'bounds'>): Raster {
   const b = crop.bounds, width = b.right - b.left, height = b.bottom - b.top, data = new Uint8Array(width * height * 4);
   for (let y = 0; y < height; y++) data.set(source.data.subarray(((b.top + y) * source.width + b.left) * 4,
     ((b.top + y) * source.width + b.right) * 4), y * width * 4);
   return { format: 'png', width, height, data };
+}
+/** Only explicit, source-bound framing can discard pixels, all exactly the opaque white hero well. */
+export function heroFrameProof(row: Row, source: Raster) {
+  if (!row.heroFrame) return undefined;
+  const { bounds: b, sourceSha256 } = row.heroFrame;
+  let discardedPixels = 0;
+  for (let y = 0; y < source.height; y++) for (let x = 0; x < source.width; x++) {
+    if (x >= b.left && x < b.right && y >= b.top && y < b.bottom) continue;
+    const p = (y * source.width + x) * 4;
+    content(source.data[p] === 255 && source.data[p + 1] === 255 && source.data[p + 2] === 255 && source.data[p + 3] === 255,
+      'hero frame discards a pixel that is not exactly opaque RGB white');
+    discardedPixels++;
+  }
+  return { bounds: b, sourceSha256, approved: true as const, discardedPixels, discardedRgba: [255, 255, 255, 255] as const,
+    check: 'every-discarded-native-pixel' as const };
 }
 function drawLeader(out: Buffer, width: number, height: number, marker: Marker): void {
   const [a, b] = marker.leader, vx = b.x - a.x, vy = b.y - a.y, vv = vx * vx + vy * vy;
@@ -41,14 +57,19 @@ export async function openRenderer(font: Buffer) {
         fill(out, width, { x: 0, y: 0, width, height }, [245, 244, 240]);
         fill(out, width, { x: d.title.x, y: 142, width: width - d.title.x * 2, height: 2 }, [201, 201, 192]);
         const heroTarget = { id: 'hero', width: d.hero.width, height: d.hero.height, background: 'white' as const };
-        const hero = planFit(source, heroTarget), heroPixels = render(source, hero);
-        const heroCheck = checkPixels(encode(d.hero.width, d.hero.height, heroPixels), heroPixels, source, heroTarget, hero);
+        const frame = heroFrameProof(row, source), heroSource = frame ? cropped(source, frame) : source;
+        const hero = planFit(heroSource, heroTarget);
+        content(!frame || hero.scratchBytes + source.data.byteLength <= LIMITS.scratchBytes, 'hero frame memory limit');
+        const heroPixels = render(heroSource, hero);
+        const heroCheck = checkPixels(encode(d.hero.width, d.hero.height, heroPixels), heroPixels, heroSource, heroTarget, hero);
         place(out, width, heroPixels, d.hero);
-        const transform = { scale: hero.transform.scale, translateX: hero.transform.translateX + d.hero.x, translateY: hero.transform.translateY + d.hero.y };
+        const transform = { scale: hero.transform.scale,
+          translateX: hero.transform.translateX + d.hero.x - (frame?.bounds.left ?? 0) * hero.transform.scale,
+          translateY: hero.transform.translateY + d.hero.y - (frame?.bounds.top ?? 0) * hero.transform.scale };
         content(Math.hypot(row.features[0].anchor.x - row.features[1].anchor.x,
           row.features[0].anchor.y - row.features[1].anchor.y) * transform.scale >= d.marker * 0.7, 'projected anchors are ambiguous');
         const crops: Crop[] = [], checks = [], markers: Marker[] = [];
-        let work = hero.work;
+        let work = hero.work + (frame ? source.width * source.height : 0);
         for (const [i, f] of row.features.entries()) {
           const well = d.details[i]!, crop = cropFor(f, source.width, source.height, well);
           content(crop.scale / transform.scale >= 1.35, 'crop does not enlarge detail enough relative to hero');
@@ -88,7 +109,7 @@ export async function openRenderer(font: Buffer) {
         }
         const bytes = encode(width, height, out);
         return { bytes, plan: { target, width, height, source: { width: source.width, height: source.height, sha256: row.sha256 },
-          hero: { well: d.hero, transform, check: heroCheck }, crops, markers, fields, checks, work, pixelSha256: sha256(out) } };
+          hero: { well: d.hero, transform, check: heroCheck, ...(frame ? { frame } : {}) }, crops, markers, fields, checks, work, pixelSha256: sha256(out) } };
       } catch (e) {
         if (e instanceof LayoutHold || (e instanceof Error && ['upscale-required', 'projected-frame-below-one-pixel',
           'resample-work-or-memory-limit'].includes(e.message))) throw new Hold(e.message);
