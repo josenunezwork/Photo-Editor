@@ -796,3 +796,9 @@ Single investigations and repairs that did not belong to a numbered series.
 | Spec | Scope |
 |---|---|
 | [type-gate-recovery.md](type-gate-recovery.md) | Explicit service attachment ownership, image witness guards and accurate byte and preview types. |
+
+## GIA variant review reservations
+
+| Spec | Scope |
+|---|---|
+| [gia-variant-review-holds.md](gia-variant-review-holds.md) | Host-bound review reservations for distinct accepted image variants and repair-support regression coverage. |

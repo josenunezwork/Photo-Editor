@@ -1726,3 +1726,24 @@ The combined browser-source closure contains 2,934 files and 70,406,642 bytes. F
 Both application and scripts type checks now pass, as does the import-boundary check. The final focused integration suites passed 187 tests. All three ordinary builds pass. Standalone and hosted bundle checks pass with the measured lazy non-Agent allocation. Agentic's non-Agent family also fits, while its inherited Agent-family aggregate remains 105,160 gzip bytes above its separate limit. Seven inherited lint errors, the service section-map check, six inherited UI-contract findings and the prior collision-list test failure remain open. Focused image production and delivery qualification is recorded separately from these repository-wide gates.
 
 Fresh read-only reviews, failed harness attempts, source-preservation records, output comparisons and root visual inspection are retained under `image-size-pack-20261106/qualification/integrated-release` and `editable-bulk-20261106/independent/combined-final` in Photo Editor Research. Publication follows the qualified source through a documentation and test-comment-only release commit.
+
+
+### Image variant review reservations (2026-11-07)
+
+The host retains the validated working-review binding for reservation accounting
+while the provider receives sanitized evidence. An authenticated fake-provider
+trial now accepts two distinct candidates and reaches the exact selected output
+within its prefunded review and selector holds. All 51 independent service and
+registry tests pass, along with both TypeScript gates. The repair fixture also
+checks illegal support registration and escape against a valid activation.
+
+The frozen runtime0a2447993af1c64063a9e66277b76087256866b5 passed fresh paired
+native preparation, pristine verification and ordinary Save As/reopen/export.
+All29 native resource witnesses and saved layer members match prior controls.
+Four full exported PNGs have zero changed pixels. Browser source, dependencies
+and lifecycle identity support retaining the earlier full edit/history/cancel
+proof. Current Chrome bytes are pinned, while historical binary hashes were
+unavailable. Fresh read-only Claude source review approved the implementation.
+These tests establish reservation, execution and native persistence behavior.
+Actual finished-image quality and model routing remain separate qualification
+tracks. Private receipts are under variant-review-holds-20261106.

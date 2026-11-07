@@ -84,6 +84,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - The optional agentic build can use a paired local SAM 2.1 worker to preview point- or rectangle-prompted object masks and apply an ordinary selection with Undo. Inference runs on the Mac GPU; the existing offline selection model remains available.
 
 ### Fixed
+- Distinct generated image variants can consume their reserved expert reviews and reach the selector under the existing task budget.
 - Local Camera Intake supports additional progressive JPEG scan selectors and bounded ICC v2 metadata during appearance review. Two previously held product photos passed full-resolution comparison against independent sRGB decodes. [Supported Camera Inputs](docs/CAMERA_INTAKE.md).
 - Editing a vector marker keeps its authored color. Undo restores the original edge pixels, including those in projects opened on a different graphics backend. The editor checks available memory before allocating the edit and its history.
 - Catalog cards publish the final report and proof only after every ready PNG is checked on disk and staging is drained, so interrupted publication cannot advertise missing cards.
