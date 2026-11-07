@@ -1670,3 +1670,8 @@ implementation status remains separate from its published ADR-first authority.
 ### Reuse approved artwork in campaign revisions (2026-11-06)
 
 A 64-row catalog revision took 117.3 seconds to prepare with a full render and 89.4 seconds with the approved previous edition on the qualified local installation. The engine reused 171 PNGs and rendered 12. Independent comparison found identical bytes for all 183 PNGs and identical text and rendered pixels on all eleven buyer-sheet pages. Nine channel outputs remained held. These timings cover preparation on this machine. Review and publication take additional time. [Workflow and runtime requirements](docs/CAMPAIGN_EDITIONS.md#optional-exact-png-reuse).
+
+
+### Mark product details directly on source photos (2026-11-06)
+
+[Feature Annotation](docs/FEATURE_ANNOTATION.md) lets a designer mark two visible details on each photo, save a partial draft and collect the finished job. An eight-photo trial used mouse, touch and keyboard input, with all 96 native coordinate values matching independent calculations from the recorded inputs. The finished job produced sixteen listing cards. On desktop and phone the entire source photo and shoe reflection were visible on entry.

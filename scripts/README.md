@@ -248,6 +248,7 @@ which project, on which port, is tabulated in `docs/agents/e2e-discipline.md`.
 | `catalogCards/cli.ts` | `catalog:cards` | Local prepare/run/verify for exact product photos in audited CSV masters; see [Catalog Cards](../docs/CATALOG_CARDS.md). |
 | `campaignEditions/cli.ts` · `campaignEditions/changes/cli.ts` | `campaign:editions` · `campaign:changes` | Prepare, review, publish and verify a local campaign edition, then deliver its revisions. See [Campaign Editions](../docs/CAMPAIGN_EDITIONS.md). |
 | `retailTickets/cli.mjs` | `retail:tickets` | Prepare, review, publish and verify [shelf price tickets](../docs/RETAIL_TICKETS.md) with internal SKU barcodes. |
+| `featureAnnotate/cli.ts` | `studio:annotate` | Prepare a private [feature annotation proof](../docs/FEATURE_ANNOTATION.md) and collect the designer’s marked details for listing cards. |
 | `productFeatures/cli.ts` | `studio:features` | Prepare, review and deliver selected [product feature graphics](../docs/PRODUCT_FEATURES.md) with native detail crops. |
 | `campaignLocations/cli.ts` | `campaign:locations` | Review and verify assigned offers, then package approved artwork per store. See [Campaign Packets by Location](../docs/CAMPAIGN_LOCATIONS.md). |
 | `retailReprints/cli.mjs` | `retail:reprints` | Prepare, review, publish and verify [replacement shelf tickets](../docs/RETAIL_REPRINTS.md) and the separate list of old cards to pull. |
