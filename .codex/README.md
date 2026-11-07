@@ -784,3 +784,9 @@ Single investigations and repairs that did not belong to a numbered series.
 | [bulk-data-merge.md](bulk-data-merge.md) | Frozen CSV production design and local qualification. |
 | [bulk-delivery-pack.md](bulk-delivery-pack.md) | Exact-size rendering, source admission and on-disk verification. |
 | [bulk-intake.md](bulk-intake.md) | Folder and CSV-batch intake, partial delivery and output safety. |
+
+## Image Size Pack
+
+| Spec | Title |
+|---|---|
+| [`isp1-browser-image-size-pack.md`](isp1-browser-image-size-pack.md) | ISP1 — local browser Image Size Pack, prospective scope and qualification |

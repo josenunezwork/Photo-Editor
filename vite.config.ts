@@ -261,6 +261,7 @@ function hostedArtifactPostBuild() {
         layerStyleSelection: emittedFiles(resolve(dist, 'layer-style-selection-lazy')),
         paletteExtraction: emittedFiles(resolve(dist, 'palette-extraction-lazy')),
         cullPreview: emittedFiles(resolve(dist, 'cull-preview-lazy')),
+        imageSizePack: emittedFiles(resolve(dist, 'image-size-pack-lazy')),
         marketplaceBatch: emittedFiles(resolve(dist, 'marketplace-batch-lazy')),
         documentCloseReview: emittedFiles(resolve(dist, 'document-close-review-lazy')),
         layerPhotographicMerge: emittedFiles(resolve(dist, 'layer-photographic-merge-lazy')),
@@ -549,6 +550,8 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'layer-style-selection', match: 'prefix', path: 'src/ui/panels/layer-style-selection-lazy/' },
   { chunk: 'palette-extraction', match: 'prefix', path: 'src/ui/panels/palette-extraction-lazy/' },
   { chunk: 'cull-preview', match: 'prefix', path: 'src/lib/library/cull-preview-lazy/' },
+  { chunk: 'image-size-pack', match: 'prefix', path: 'src/ui/projects/image-size-pack-lazy/' },
+  { chunk: 'image-size-pack', match: 'prefix', path: 'src/lib/export/pngSizePack/' },
   { chunk: 'marketplace-batch', match: 'prefix', path: 'src/ui/projects/marketplace-batch-lazy/' },
   { chunk: 'marketplace-batch', match: 'prefix', path: 'src/lib/marketplace/' },
   { chunk: 'document-close-review', match: 'prefix', path: 'src/ui/canvas/document-close-review-lazy/' },
@@ -1052,6 +1055,7 @@ export function emittedChunkFileName(chunkName: string): string {
   if (layerStyleSelectionRoot) return `${layerStyleSelectionRoot}/[name]-[hash].js`;
   const cullPreviewRoot = cullPreviewOnDemandChunkRoot(chunkName);
   if (cullPreviewRoot) return `${cullPreviewRoot}/[name]-[hash].js`;
+  if (chunkName === 'image-size-pack') return 'image-size-pack-lazy/[name]-[hash].js';
   const marketplaceBatchRoot = marketplaceBatchOnDemandChunkRoot(chunkName);
   if (marketplaceBatchRoot) return `${marketplaceBatchRoot}/[name]-[hash].js`;
   const documentCloseReviewRoot = documentCloseReviewOnDemandChunkRoot(chunkName);

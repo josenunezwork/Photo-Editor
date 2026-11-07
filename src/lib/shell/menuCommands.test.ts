@@ -34,7 +34,7 @@ describe('isHubFileMenuCommandTitle', () => {
     for (const title of HUB_FILE_MENU_COMMAND_TITLES) {
       expect(isHubFileMenuCommandTitle(title)).toBe(true);
     }
-    expect(HUB_FILE_MENU_COMMAND_TITLES).toEqual(['New', 'Open', 'Open Recent', 'Open Folder']);
+    expect(HUB_FILE_MENU_COMMAND_TITLES).toEqual(['New', 'Open', 'Open Recent', 'Open Folder', 'Prepare Image Sizes']);
   });
 
   it('rejects every document-scoped File command', () => {

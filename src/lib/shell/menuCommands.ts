@@ -21,7 +21,7 @@ export function stripMenuCommandTitle(label: string): string {
  * on the PM-first landing surface, so only the rendered menu is filtered — every
  * command stays registered in the palette/bridge.
  */
-export const HUB_FILE_MENU_COMMAND_TITLES: readonly string[] = ['New', 'Open', 'Open Recent', 'Open Folder'];
+export const HUB_FILE_MENU_COMMAND_TITLES: readonly string[] = ['New', 'Open', 'Open Recent', 'Open Folder', 'Prepare Image Sizes'];
 export const HUB_VIEW_MENU_COMMAND_TITLES: readonly string[] = ['Use Essentials Workspace', 'Use Pro Workspace'];
 export const HUB_WINDOW_MENU_COMMAND_TITLES: readonly string[] = ['Project Hub', 'Open Documents'];
 

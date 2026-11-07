@@ -74,6 +74,7 @@ const HISTORY_RECORDER_CHUNK_NAME = 'history-recipe-recorder';
 
 /** Literal inventory: a removed production registry cannot remove a routing probe. */
 const REVIEWED_WORKFLOW_CHUNK_NAMES = [
+  'image-size-pack',
   'text-format',
   'color-comparison',
   'library-organization',
@@ -890,6 +891,8 @@ const REVIEWED_WORKFLOW_SOURCE_PINS = [
   { chunk: 'layer-style-selection', match: 'prefix', path: 'src/ui/panels/layer-style-selection-lazy/' },
   { chunk: 'palette-extraction', match: 'prefix', path: 'src/ui/panels/palette-extraction-lazy/' },
   { chunk: 'cull-preview', match: 'prefix', path: 'src/lib/library/cull-preview-lazy/' },
+  { chunk: 'image-size-pack', match: 'prefix', path: 'src/ui/projects/image-size-pack-lazy/' },
+  { chunk: 'image-size-pack', match: 'prefix', path: 'src/lib/export/pngSizePack/' },
   { chunk: 'marketplace-batch', match: 'prefix', path: 'src/ui/projects/marketplace-batch-lazy/' },
   { chunk: 'marketplace-batch', match: 'prefix', path: 'src/lib/marketplace/' },
   { chunk: 'document-close-review', match: 'prefix', path: 'src/ui/canvas/document-close-review-lazy/' },
