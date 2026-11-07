@@ -600,19 +600,24 @@ describe('Photoshop PSD import', () => {
       expect(parsed.document.dpi).toBeCloseTo(254);
       expect(parsed.document.guides).toHaveLength(1);
       expect(parsed.document.layers.some((layer) => layer.name === 'Adjustment without preview')).toBe(false);
-      expect(parsed.document.layers.find((layer) => layer.name === 'Rich text')?.text).toMatchObject({
-        align: 'right',
-        color: '#ffffff',
-        content: '',
-        fontFamily: 'Arial, sans-serif',
-        fontWeight: 400,
-      });
-      expect(parsed.document.layers.find((layer) => layer.name === 'Float text color')?.text).toMatchObject({
-        align: 'center',
-        bold: true,
-        color: '#4080bf',
-        italic: true,
-      });
+      for (const [name, loss] of [
+        ['Rich text', 'text geometry'],
+        ['Float text color', 'paragraph layout'],
+        ['Default text color', 'paragraph layout'],
+      ]) {
+        const layer = parsed.document.layers.find((candidate) => candidate.name === name);
+        expect(layer).toMatchObject({ type: 'raster', name });
+        expect(layer?.text).toBeUndefined();
+        expect(parsed.layerAssets[layer!.id]).toMatchObject({ width: 1, height: 1 });
+        expect(Array.from(parsed.layerAssets[layer!.id]!.data)).toEqual([0, 0, 0, 255]);
+        expect(parsed.warnings).toContainEqual(expect.objectContaining({
+          code: 'text-retained-as-raster',
+          layerId: layer!.id,
+          layerName: name,
+          message: expect.stringContaining(loss),
+          severity: 'lossy',
+        }));
+      }
       expect(parsed.document.layers.find((layer) => layer.name === 'Gray text color')?.text?.color).toBe('#2a2a2a');
       expect(codes).toEqual(expect.arrayContaining([
         'advanced-blending-not-imported',
@@ -634,20 +639,17 @@ describe('Photoshop PSD import', () => {
         'linked-files-ignored',
         'mask-properties-not-editable',
         'mask-without-pixels-omitted',
-        'mixed-text-styles-approximated',
         'non-square-resolution',
         'opacity-clamped',
         'precision-converted',
         'secondary-mask-omitted',
         'smart-object-preview-only',
         'smart-object-without-preview-omitted',
-        'text-color-approximated',
+        'text-retained-as-raster',
         'unsupported-blend-mode',
         'vector-mask-not-editable',
         'vector-mask-rasterized',
         'vector-preview-only',
-        'vertical-text-approximated',
-        'warped-text-not-editable',
       ]));
 
       mockedPsd = {
@@ -743,13 +745,19 @@ describe('Photoshop PSD import', () => {
 
     try {
       const result = module.parsePhotoshopBuffer(bytes);
-      const text = result.document.layers[0]?.text;
+      const layer = result.document.layers[0];
 
-      // Nothing mappable differs, so there is no run to author — but the
-      // difference was real and the import is genuinely lossy.
-      expect(text?.runs).toBeUndefined();
-      expect(text).toMatchObject({ color: '#000000', fontFamily: 'Inter, sans-serif', fontSize: 20 });
-      expect(warningCodes(result.warnings)).toContain('mixed-text-styles-approximated');
+      expect(layer).toMatchObject({ type: 'raster', name: 'Mixed headline' });
+      expect(layer?.text).toBeUndefined();
+      expect(result.layerAssets[layer!.id]).toMatchObject({ width: 4, height: 3 });
+      expect(Array.from(result.layerAssets[layer!.id]!.data)).toEqual(Array(48).fill(200));
+      expect(result.warnings).toContainEqual(expect.objectContaining({
+        code: 'text-retained-as-raster',
+        layerId: layer!.id,
+        layerName: 'Mixed headline',
+        message: expect.stringContaining('character styling'),
+        severity: 'lossy',
+      }));
     } finally {
       restoreAgPsdModule();
     }
@@ -1206,7 +1214,7 @@ describe('Photoshop adapter discovery and capability contract', () => {
   it('publishes the same immutable, honest capability report from the function and constant', () => {
     expect(photoshopCapabilityReport()).toBe(PHOTOSHOP_CAPABILITY_REPORT);
     expect(PHOTOSHOP_CAPABILITY_REPORT).toMatchObject({ format: 'PSD', library: 'ag-psd', psb: false });
-    expect(PHOTOSHOP_CAPABILITY_REPORT.entries.find((entry) => entry.area === 'Text')).toMatchObject({ import: 'partial', export: 'none' });
+    expect(PHOTOSHOP_CAPABILITY_REPORT.entries.find((entry) => entry.area === 'Text')).toMatchObject({ import: 'partial', export: 'partial' });
     expect(PHOTOSHOP_CAPABILITY_REPORT.entries.find((entry) => entry.area === 'PSB and unsupported color modes')).toMatchObject({ import: 'none', export: 'none' });
     expect(photoshopWarningSummary([])).toBeNull();
   });

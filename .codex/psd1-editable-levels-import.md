@@ -123,3 +123,20 @@ changed-file lint and diff checks pass. Independent review gives scoped approval
 for browser qualification. Evidence is private at
 psd-track-20261107/qualification/levels-source-final. Actual pixel rendering,
 editing, native round trips and unseen PSDs remain the next prospective gates.
+
+## Existing Photoshop test alignment
+
+Independent source/history review confirmed three pre-existing test expectations
+contradicted the deliberate conservative text-import fallback and partial text
+export contract. The test-only patch requires exact retained raster preview bytes,
+absent editable text, layer-bound loss warnings and the supported Gray text control.
+Root passed53Photoshop/Levels tests and11clipping tests. Independent review passed
+all64and changed-test lint. Earlier three failures remain in their original receipts.
+The first root command included an unmatched old clipping-test path; its receipt
+correctly contains53tests. The separately retained correct path run adds11tests.
+
+Production sources remain at the reviewed7294505de behavior. The original13-case
+browser trial remains held. Corrected standard Levels fixtures and independent
+renderer controls are separately retained. Krita positive controls show unadjusted
+pixels even with valid Levels metadata, so they cannot adjudicate Photoshop Levels
+fidelity. Fresh native tests of the valid fixtures remain required.
