@@ -1,4 +1,110 @@
-# Editable feature projects — bounded local qualification
+# Editable feature projects — local working sets
+
+Choose one to four exact approved feature-card targets and prepare their individually
+editable native `.gimpshop` working files in one local command. The version 3 working-set
+path uses the corrected bounded native editor from the qualified combined source. It
+starts its own dedicated loopback server and closes it before completion. No editor
+revision or manually started dev server is needed for this path.
+
+Use Node 24, the existing qualified npm installation and installed Playwright Chromium.
+The retained approval digest comes from the independent source review; computing a new
+digest does not approve replacement work. Use a new destination outside Git with an
+existing parent. The command supports a single target with the same grammar.
+
+```sh
+node scripts/featureProjects/workingSet/cli.mjs prepare \
+  --work WORK --approval APPROVAL.json --digest RETAINED_APPROVAL_SHA256 \
+  --select C08:square,C01:landscape --out NEW_WORKING_SET
+node scripts/featureProjects/workingSet/cli.mjs verify \
+  --work WORK --approval APPROVAL.json --digest RETAINED_APPROVAL_SHA256 \
+  --select C08:square,C01:landscape --project NEW_WORKING_SET
+```
+
+The new directory contains one archive and one private inventory per selected target,
+plus a version 3 `PREPARED.json` envelope binding the exact subset. Its status is
+`native-review-required`. Construction and verification never approve native editability
+or publish projects. Root's independent ordinary-editor replay remains necessary. Deliver
+only reviewed working archives; keep source photographs, approval, font, environment,
+private inventories and QA variants private. `verify` reconstructs pristine files; it is
+not a verifier for subsequently edited designer files.
+
+Each phase verifies the complete upstream job once, then constructs and calibrates only
+the selected files sequentially. One native Chromium process serves fresh disposable
+browser contexts, each closed before the next target. This isolates document state,
+history, local storage and transient fonts. Source, approval, output and code fences run
+before completion. The command closes its private profile, server, page contexts and
+optimizer cache on success or failure; interrupted directories are incomplete and require
+a new destination. A preparation error after output creation leaves `HOLD.json`; early refusals create no
+output. Verification never rewrites an existing working set.
+
+The server uses a private, read-only copy of a fixed SHA-bound local source set, including
+all production editor sources, configuration and lock. It also hashes actual installed
+runtime dependency files, rather than trusting package metadata or a self-reported Git
+revision. Original and served source plus dependencies are checked before/after work.
+The local dependency artifact is intentionally exact: an unqualified installation refuses
+and needs fresh qualification. No automatic installation or dependency update occurs.
+Only the same-device, CDP-confirmed Metal path and calibrated installed Arial Bold are
+admitted. Network requests are restricted to the owned loopback origin; service workers
+and external editor modes are disabled. SwiftShader remains held.
+
+Limits are four distinct exact targets, at most 16 layers and 17 archive members per
+file, 128 MiB compressed/expanded per archive, 8 MiB per expanded member, 1 MiB native
+manifest, 4 MiB inventory and 512 MiB aggregate archives. Original producer input and
+work caps remain. Duplicate, ambiguous, unapproved, missing or nonunique selections,
+unsupported keep-clear heroes, changed source/geometry/font/backend, tampered native
+members and partial outputs refuse. Every archive member, native sidecar, placement,
+pixel resource and receipt is checked; no flattened substitute or fake sidecar is used.
+
+C08 square retains 14 layers and C01 landscape 15, including separately editable
+“Round ” and “eyelets” text. The prior strict native history and flat/native distinctions
+below remain in force. Complete native export equality is never inferred from flat PNG
+equality or a store-only hash. Qualification results and measured command efficiency are
+retained privately under `editable-bulk-20261106/qualification/working-set`; the frozen
+CLI grammar is `editable-bulk-20261106/briefs/working-set-cli.txt`.
+
+## Measured working-set result
+
+The retained matched local sequence took 70.037 seconds for C08 and C01 prepared in
+separate invocations, versus 39.162 seconds for both in one invocation: a 44.1% elapsed
+reduction, exceeding the prospective 20% target. Both paths owned their server and used
+the same exact input, source, dependencies and measured environment. Full producer
+reconstructions, native Chromium launches and owned servers each decreased from two to
+one. Selected construction/calibration remained two. Final two-file verification took
+38.570 seconds. These are one sequence's measured wall times, not statistical throughput
+or human labour estimates; the historical manually started server is excluded.
+
+All native PNG members and logical structure matched both new single-file runs and the
+original pilot archives. Only archive saved timestamps differ. The final set retains C08's
+14 layers and C01's 15. Raw commands, source hashes, measured counts and per-member
+comparisons are in the private qualification directory. Peak sampled process RSS was
+similar for prepare; no peak-memory saving is claimed. Samples sum shared pages and are
+not physical RAM or an editor memory-policy measurement.
+
+The writer replayed both final archives through the ordinary corrected editor. All 29
+layer resources retained exact native texture bytes and sRGB bytes through the checked
+text, detail-position and vector-anchor histories. C08's title and label were exercised;
+C01's existing lettering was resized and restored. Save As and normal reopen preserved
+content, and full native PNG exports after Undo/reopen matched exactly. These are writer
+checks, not root's independent review or permission to publish. The pristine outputs
+remain pixel-identical to the pilot's native outputs, with its separately disclosed
+flat/native differences unchanged.
+
+Terminal SIGINT/SIGTERM reach a small Node supervisor. Its detached worker receives a
+checked cancellation message, keeping library signal handlers from exiting before
+cleanup. A real post-first-file cancellation regression checks that no completion
+appears and that the native profile and server cache are removed. Earlier failed
+cancellation trials remain in private evidence.
+
+## Historical single-target qualification
+
+The original `npm run studio:feature-projects` grammar and executable modules remain
+unchanged. Version 2 envelopes retain their original producer/editor qualification; they
+are not silently upgraded or re-signed as version 3. Replay sealed historical files from
+the original qualified checkout (`6234b6f44`) with its original source work, retained
+approval, dependency installation and frozen `e5c23…` editor. The newly rebound producer
+cannot reconstruct older producer receipts. The historical manual-server commands,
+measurements and holds below describe that original qualification only; they are not
+performance baselines for the new automatic-server path.
 
 This opt-in companion builds genuine native `.gimpshop` working files from one
 explicitly selected, retained, reviewed `studio:features` target. The local
@@ -14,7 +120,7 @@ companion checks the served editor-store source SHA before and after work. It
 never implements or compensates for the vector fix. The exact source SHA is
 `146c87e5939a952ae2cc1199bf48326b08f72822d7e0a03f558a65e835413a8c`.
 
-## Actual commands
+### Actual commands
 
 Use Node 24, existing npm dependencies and installed Playwright Chromium.
 Every destination must be new, outside Git, with an existing parent. Quote paths.
@@ -47,7 +153,7 @@ geometry, environment and receipts. It is not a verifier for subsequent user edi
 After a successful ordinary editor replay, distribute only the selected working
 archive; keep inventories, source photos, font, proofs and QA variants private.
 
-## Editable contents and geometry
+### Editable contents and geometry
 
 C08 has 14 native layers: three separate photo plates, seven text layers including
 badge numbers, and four vector layers for background, rule and markers. C01 has
@@ -71,7 +177,7 @@ Other ready targets can be prepared only within these two template grammars and
 still require their own native UI and visual review. Two measured products are
 not evidence for arbitrary products or an unattended designer batch.
 
-## Font, backend and fidelity boundaries
+### Font, backend and fidelity boundaries
 
 The constructor uses the ordinary target Chromium channel with persistent private
 profiles, device scale 1, and explicit WebGL flags. CDP must report the requested
@@ -129,7 +235,7 @@ HOLD**, not a qualified delivery backend. The historical headless-SwiftShader
 pilot and its hardware replay's 1,258 partial-RGB text-pixel HOLD remain preserved.
 No text-history fix or general cross-backend equivalence is claimed.
 
-## Integrity, limits and checks
+### Integrity, limits and checks
 
 The companion delegates source/font/job/review/approval verification to the
 unchanged protected producer. Its separate fingerprint binds executable companion
