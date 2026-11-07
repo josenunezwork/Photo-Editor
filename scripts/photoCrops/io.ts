@@ -55,7 +55,7 @@ export async function stopped(root: string): Promise<void> {
 }
 export class Pass {
   private readonly start = performance.now();
-  readonly metrics = { decodeCount: 0, decodeSeconds: 0, renderCount: 0, renderSeconds: 0, sourceBytes: 0, outputBytes: 0, wallSeconds: 0 };
+  readonly metrics = { decodeCount: 0, decodeSeconds: 0, renderCount: 0, renderSeconds: 0, sourceBytes: 0, outputBytes: 0, wallSeconds: 0, historicalValidationCount: 0, historicalValidationSeconds: 0, historicalValidationBytes: 0 };
   readonly roots: string[] = [];
   private abort = false;
   private readonly onSignal = (): void => { this.abort = true; };
@@ -98,6 +98,7 @@ export async function openArtifact(path: string): Promise<{ root: OutputFolder; 
     return d as unknown as Digest;
   });
   demand(new Set(files.map(f => f.file)).size === files.length, 'duplicate-inventory');
+  demand(files.reduce((sum, f) => sum + f.bytes, 0) <= CAPS.output, 'inventory-byte-limit');
   await inventory(root, files, true);
   const plan = parse(await readFile(join(root.path, 'plan.json'), CAPS.json));
   demand(hash(plan) === marker.plan, 'plan-seal-mismatch'); return { root, plan, files };

@@ -124,3 +124,34 @@ it('preserves multiline review notes and inert exact scope while refusing invali
     expect(await page.locator('#message').textContent()).toContain(COPY.invalid); expect(await page.locator('#note').inputValue()).toBe('Bad\tcontrol');
   } finally { await context.close(); }
 });
+it('shows seeded marks unapproved, preserves later edits and refuses delayed or foreign partials', async () => {
+  const original: Framing = { version: 1, kind: 'photo-crop-framing', job: view.binding, photos: view.photos.map(p => ({ id: p.id, sourceSha256: p.sha256,
+    width: p.width, height: p.height, orientation: 1, grant: false, scope: '  Supplied\r\n<script>words</script>  ', regions: [{ left: 5.125, top: 2, right: 70, bottom: 60 }], focus: { x: 40.125, y: 30 }, margin: 3 })) };
+  const seeded: View = { ...view, draft: { version: 1, kind: 'photo-crop-draft-seed', renderPath: '/test/render', framingPath: '/test/framing', priorJobPath: '/test/job',
+    priorJob: 'a'.repeat(64), priorRender: 'b'.repeat(64), priorImplementation: 'c'.repeat(64), framingSha256: 'd'.repeat(64), priorJobSchema: 1, priorRenderSchema: 1,
+    priorFramingSchema: 1, absentPriorPhotos: [], rows: original.photos.map(frame => ({ id: frame.id, reason: 'matched-unapproved', frame })) } };
+  await writeFile(join(root, 'seeded.html'), html(seeded)); const context = await browser.newContext({ offline: true, acceptDownloads: true }), page = await context.newPage();
+  try {
+    await page.goto(pathToFileURL(join(root, 'seeded.html')).href); await page.waitForFunction(() => document.querySelector<HTMLImageElement>('#photo')!.style.width);
+    expect(await page.locator('#draftSummary').textContent()).toContain(COPY.draftSummary);
+    expect(await page.locator('#draftState').textContent()).toBe(COPY.draftReasons['matched-unapproved']);
+    expect(await page.locator('#grant').isChecked()).toBe(false);
+    expect(framing(await download(page, '#download'), view.binding, view.photos)).toEqual(original);
+    await page.locator('#grant').check(); const granted = framing(await download(page, '#save'), view.binding, view.photos); expect(granted.photos[0]!.grant).toBe(true);
+    await load(page, granted); expect(await page.locator('#grant').isChecked()).toBe(true);
+    await page.locator('#coordinates summary').click(); await page.locator('#coordinate-left').fill('9');
+    await load(page, original); expect(await page.locator('#message').textContent()).toBe(COPY.pending); expect(await page.locator('#coordinate-left').inputValue()).toBe('9');
+    await page.locator('#discardRectangle').click();
+    await page.evaluate(() => {
+      const read = File.prototype.text;
+      File.prototype.text = function () { return new Promise<string>(resolve => { Object.assign(window, { finishTestRead: async () => resolve(await read.call(this)) }); }); };
+    });
+    await page.locator('#loadFile').setInputFiles({ name: 'partial.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(granted)) });
+    await page.waitForFunction(() => 'finishTestRead' in window);
+    await page.locator('#scope').fill('Subsequent edit');
+    await page.evaluate(() => (window as unknown as { finishTestRead: () => Promise<void> }).finishTestRead());
+    await page.waitForFunction(() => !document.querySelector<HTMLInputElement>('#loadFile')!.value);
+    expect(await page.locator('#message').textContent()).toBe(COPY.importInterrupted);
+    expect(await page.locator('#scope').inputValue()).toBe('Subsequent edit'); expect(await page.locator('#grant').isChecked()).toBe(false);
+  } finally { await context.close(); }
+});
