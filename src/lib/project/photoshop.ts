@@ -426,8 +426,14 @@ export function parsePhotoshopBuffer(
     let retainedCount = 0;
     for (const layer of layers) {
       if (layer.type === 'adjustment') {
-        addWarning(warnings, 'adjustment-omitted-composite-fallback',
-          'The editable adjustment was omitted when the PSD composite was imported as a flattened layer.', 'lossy', layer);
+        // Each imported layer has a unique ID, and this omission is emitted once here.
+        warnings.push({
+          code: 'adjustment-omitted-composite-fallback',
+          layerId: layer.id,
+          layerName: layer.name,
+          message: 'The editable adjustment was omitted when the PSD composite was imported as a flattened layer.',
+          severity: 'lossy',
+        });
       } else {
         layers[retainedCount] = layer;
         retainedCount += 1;
