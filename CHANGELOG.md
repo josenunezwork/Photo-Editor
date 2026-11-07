@@ -16,6 +16,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ### Added
 - Photo crop jobs can reuse exact protected areas, focal points and margins from a completed earlier job when the source photos match. The imported markings become drafts for fresh review at the new sizes. [Reuse Framing](docs/PHOTO_CROPS.md).
+- Selected product feature cards can become editable native working files in batches of up to four on the qualified local runtime. Each file contains separate text, photo and vector layers for further editing. [Editable Feature Projects](docs/FEATURE_PROJECTS.md).
 - Local Web Delivery prepares native-size JPEGs within chosen byte caps and retains eligible lossless artwork as exact PNGs. An offline comparison supports individual output decisions, and delivery includes only the accepted files. [Web Delivery](docs/WEB_DELIVERY.md).
 - Protected Photo Crops creates several requested sizes from each photo while retaining marked content and margins. Designers can correct rectangle coordinates, save framing drafts, and select the exact finished crops. [Photo Crop Workflow](docs/PHOTO_CROPS.md).
 - A private campaign comparison puts changed graphics, prices and buyer-sheet positions together before the next edition is approved. [Campaign Review Changes](docs/CAMPAIGN_REVIEW_CHANGES.md).

@@ -28,11 +28,11 @@ routes refuse. The original `studio:feature-projects` alias is unchanged.
 
 The new directory contains one archive and one private inventory per selected target,
 plus a version 3 `PREPARED.json` envelope binding the exact subset. Its status is
-`native-review-required`. Construction and verification never approve native editability
-or publish projects. Root's independent ordinary-editor replay remains necessary. Deliver
-only reviewed working archives; keep source photographs, approval, font, environment,
-private inventories and QA variants private. `verify` reconstructs pristine files; it is
-not a verifier for subsequently edited designer files.
+`native-review-required`. Open each finished file and review its editable text, photos
+and vector markers before delivery. Share the reviewed working archives and keep source
+photographs, approval, font, environment, private inventories and QA variants private.
+`verify` reconstructs the pristine prepared files. Review subsequently edited designer
+files through the ordinary editor and its save/reopen workflow.
 
 Each phase verifies the complete upstream job once, then constructs and calibrates only
 the selected files sequentially. One native Chromium process serves fresh disposable
@@ -78,29 +78,39 @@ results remain under `qualification/working-set`.
 
 ## Current npm entry qualification
 
-The normal npm entry is qualified on integrated source `01d6cfd012b47e23938f9928ef4c323209ef04ff`
-plus this bounded entry implementation. Every editor `src` file, renderer/config/index,
-lock and actual installed dependency pin remains unchanged from the `6f0bfb992` working-set
-qualification. Three already released camera-admission/fixture script pins are explicitly
-refreshed to that integrated base; no camera or native editor code is changed by this work.
-Ordered non-script package metadata is identical to the earlier source. The new npm route,
-fixed renderer environment and scoped package identity receive fresh qualification.
+The cleanup-qualified implementation is `df9ab0caa3b209af40f34742af38f445997cadfc`.
+Its source and dependency manifests bind the exact local renderer and installed runtime.
+The qualification covers C01 landscape and C08 square, with 15 and 14 editable layers.
+Each normal command reconstructs the eight-source upstream job once, owns one native
+Chromium process and server, and closes two isolated target contexts.
 
-The final fresh two-target `npm run studio:working-files -- prepare` took 44.070 seconds;
-pristine `verify` took 42.736 seconds. Both used one complete eight-source upstream
-reconstruction, one owned server, one native Chromium launch and two isolated target
-contexts, with both contexts closed. Two native constructions and two software text
-sessions remained. These are current command wall times and resource counts, not a new
-matched speedup claim: no current single-target controls were run.
+Independent ordinary-editor testing on the normal-entry implementation exercised text
+edits, detail movement, vector-anchor editing, coalesced keyboard movement, Undo/Redo,
+Save As and normal reopen. All 29 native floating-point and sRGB layer resource records
+returned exactly, and complete exported PNGs after Undo/reopen had zero changed pixels.
+The cleanup correction produced the same archive members and logical models, apart from
+saved timestamps. Its actual native imports and full exports match those independent
+controls exactly. The separately measured flat/native text and marker differences are
+retained in the historical fidelity section below.
 
-The final C01/C08 files retain 15/14 layers. Every PNG archive member and logical native
-model matches the `6f` final pair and its individual controls, except `savedAt`; new entry,
-source and environment provenance is recorded separately. Both actual files passed writer
-ordinary-editor text/detail/vector history, Save As and reopen checks on the fully pinned
-source, with exact native texture and sRGB hashes for all 29 layers and zero changed
-pixels in complete exports after Undo/reopen. Existing flat/native differences remain
-unchanged. This is local writer qualification; root's independent final-source replay and
-review remain required.
+Early native-acquisition cancellation exposed a dependency-optimizer shutdown race.
+The corrected lifecycle drains its scan, request crawl and discovered processing work
+before removing the invocation directory. Three fresh independent runs used the original
+native-acquisition signal trigger. Each exited with HOLD, and the owned process, profile
+and run directory were absent throughout the additional five-second observation window.
+The original failed residual and all preceding evidence remain preserved. All 40 focused
+working-set tests passed with genuine retained inputs.
+
+A fresh corrected pair took 44.003 seconds to prepare and 42.013 seconds to verify in the
+recorded local run. These timings include owned resource cleanup and cover one sequence
+on the qualified machine. The earlier matched two-single versus one-pair experiment is
+recorded below. Concurrent resource ownership was checked separately. Simultaneous
+native output throughput still requires qualification because the retained parallel
+attempt encountered an existing fixed WebSocket-port collision.
+
+Private evidence is retained under `editable-bulk-20261106/independent/normal-entry-final`,
+`qualification/early-cancel-cleanup` and `independent/cleanup-final`. These records identify
+source, approval, installed dependencies, renderer, font, output hashes and scope.
 
 ## Historical working-set measurements
 

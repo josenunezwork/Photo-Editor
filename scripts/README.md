@@ -255,6 +255,8 @@ which project, on which port, is tabulated in `docs/agents/e2e-discipline.md`.
 | `retailReprints/cli.mjs` | `retail:reprints` | Prepare, review, publish and verify [replacement shelf tickets](../docs/RETAIL_REPRINTS.md) and the separate list of old cards to pull. |
 | `cameraIntake/cli.ts` | `studio:camera` | [Prepare JPEGs for studio work](../docs/CAMERA_INTAKE.md), inspect eligible appearances locally and collect the approved PNGs. |
 | `webDelivery/cli.ts` | `web:delivery` | Prepare native-size web derivatives, compare them offline and verify the selected delivery. [Web Delivery](../docs/WEB_DELIVERY.md). |
+| `featureProjects/workingSet/cli.mjs` | `studio:working-files` | Prepare and verify up to four selected editable native projects through the supervised local runtime. [Editable Feature Projects](../docs/FEATURE_PROJECTS.md). |
+| `featureProjects/cli.ts` | `studio:feature-projects` | Historical single-target native project route with its original qualified editor binding. [Historical qualification](../docs/FEATURE_PROJECTS.md#historical-single-target-qualification). |
 | `photoCrops/cli.ts` | `studio:crops` | [Prepare multiple photo crops](../docs/PHOTO_CROPS.md) from explicit protected areas, with native-coordinate corrections and per-image review. |
 | `photoCrops/draftReuse.ts` | *(imported)* | Validate historical crop artifacts and seed fresh framing drafts for uniquely matched source photos. |
 | `studioAssets/cli.ts` · `studioProof/cli.ts` | `studio:assets` · `studio:proof` | [Trim and watermark artwork](../docs/STUDIO_ASSETS.md) or [collect approved original photos](../docs/CLIENT_SELECTS.md) and [marked retouch requests](../docs/CLIENT_RETOUCH.md). |
