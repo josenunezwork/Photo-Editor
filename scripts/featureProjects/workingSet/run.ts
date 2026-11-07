@@ -6,7 +6,7 @@ import { fresh, read, writeExclusive, exactFiles, snapshot, unchanged } from '..
 import { sha256, digest, json, demand } from '../../productFeatures/contract';
 import { admit, finish } from './admission';
 import { openEditor } from './editor';
-import { workingSetIdentity } from './source';
+import { workingSetIdentity, checkSource, dependencies } from './source';
 import { compareArchive } from './archive';
 import type { Options } from './options';
 
@@ -19,6 +19,7 @@ export async function execute(options: Options, checkStop: () => void = () => {}
   if (options.command === 'verify') await exactFiles(options.out, files);
   const before = options.command === 'verify' ? await snapshot(options.out) : undefined;
   const companion = await companionIdentity(), implementation = await workingSetIdentity();
+  await checkSource(); await dependencies(); checkStop();
   const v = await admit(options, checkStop), admittedMs = Math.round(performance.now() - start);
   const folder = options.command === 'prepare' ? await fresh(options.out, v.inputs, [v.folder.path, options.approval]) : null;
   let editor: Awaited<ReturnType<typeof openEditor>> | undefined;

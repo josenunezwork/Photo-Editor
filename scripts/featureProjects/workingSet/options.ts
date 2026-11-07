@@ -1,8 +1,11 @@
 import { demand } from '../../productFeatures/contract';
 
-export const HELP = `node scripts/featureProjects/workingSet/cli.mjs prepare --work WORK --approval APPROVAL.json --digest RETAINED_APPROVAL_SHA256 --select C08:square,C01:landscape --out NEW_DIRECTORY
-node scripts/featureProjects/workingSet/cli.mjs verify --work WORK --approval APPROVAL.json --digest RETAINED_APPROVAL_SHA256 --select C08:square,C01:landscape --project DIRECTORY
+export const HELP = `npm run studio:working-files -- --help
+npm run studio:working-files -- prepare --work WORK --approval APPROVAL.json --digest RETAINED_APPROVAL_SHA256 --select C08:square,C01:landscape --out NEW_DIRECTORY
+npm run studio:working-files -- verify --work WORK --approval APPROVAL.json --digest RETAINED_APPROVAL_SHA256 --select C08:square,C01:landscape --project DIRECTORY
 One to four distinct approved targets. Own qualified local editor, Arial Bold and Metal.
+Direct supervised route: node scripts/featureProjects/workingSet/cli.mjs (same arguments).
+Direct cli.ts/vite-node and arbitrary npm lifecycle routes are unsupported.
 New outside-Git destinations only. Preparation requires native review; it never publishes.`;
 
 export interface Options {

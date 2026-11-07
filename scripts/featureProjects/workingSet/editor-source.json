@@ -1,6 +1,6 @@
 {
-  "version": 1,
-  "qualifiedBase": "7a5ddd5363be66ca6cc4ff6261c75e0598725bdd",
+  "version": 2,
+  "qualifiedBase": "01d6cfd012b47e23938f9928ef4c323209ef04ff",
   "editorRevision": "1196a1c7ceadf9596e49333d96f3543f9227679a",
   "files": [
     {
@@ -15,8 +15,9 @@
     },
     {
       "path": "package.json",
-      "sha256": "1de5a7c119568ac6b00a2b6060e8ed5d0576feb3d5a37fb208e440b6991b5f42",
-      "bytes": 10904
+      "sha256": "21aed6041c6049127dd7afc7e72722de1590bf084c9ab4720b09f18a4067ac89",
+      "bytes": 1429,
+      "projection": "ordered-non-scripts-v1"
     },
     {
       "path": "postcss.config.js",
@@ -205,13 +206,13 @@
     },
     {
       "path": "scripts/cameraIntake/appearanceEntropy.ts",
-      "sha256": "10420e97574418e8a993ae5501fcf6ecff2794c2bd9850326793f6b5df6e0b12",
-      "bytes": 9120
+      "sha256": "32dbdac86d5962f9ab4d511f84b265bc5450ed26f4863fc329ed0aa83c09c5e4",
+      "bytes": 9147
     },
     {
       "path": "scripts/cameraIntake/appearanceFixtures.test-support.ts",
-      "sha256": "0ecb9c1457f477114cfebdd1a3077083355139b9ec9ae036e2bee34b19871aa5",
-      "bytes": 3646
+      "sha256": "98b18c84675d76b43716971a8a76f7a793620ecb5ee28097b6991257351e7974",
+      "bytes": 5170
     },
     {
       "path": "scripts/cameraIntake/appearanceGalleryCheck.ts",
@@ -220,8 +221,8 @@
     },
     {
       "path": "scripts/cameraIntake/appearanceIcc.ts",
-      "sha256": "2b256edcfbf2b5de92e6fe57cafb11f6b2fa97ecac336b3b5754f6c04bf2d7b6",
-      "bytes": 7603
+      "sha256": "afd53db216af91bdaa903c4f620dfb1d40a7a70fc7266e17f309b60091648a8c",
+      "bytes": 9653
     },
     {
       "path": "scripts/cameraIntake/appearanceMain.ts",

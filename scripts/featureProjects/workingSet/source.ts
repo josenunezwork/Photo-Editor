@@ -5,6 +5,7 @@ import { createServer as createHttpServer, type Server } from 'node:http';
 import { createServer, type ViteDevServer } from 'vite';
 import sourcePin from './editor-source.json';
 import dependencyPin from './dependencies.json';
+import { rendererPackage, checkDispatch } from './package.mjs';
 import { read } from '../../productFeatures/io';
 import { demand, sha256 } from '../../productFeatures/contract';
 
@@ -37,12 +38,19 @@ export async function dependencies(root = join(repo, 'node_modules')) {
   return result;
 }
 
+async function sourceBytes(root: string, file: typeof sourcePin.files[number], served = false) {
+  let bytes = await read(join(root, file.path), 32 * 1024 ** 2);
+  if (file.path === 'package.json') {
+    if (!served) checkDispatch(bytes);
+    bytes = rendererPackage(bytes);
+  }
+  demand(bytes.length === file.bytes && sha256(bytes) === file.sha256, `qualified editor source mismatch: ${file.path}`);
+  return bytes;
+}
+
 export async function checkSource(root = repo) {
   demand(sourcePin.files.length <= 4096 && sourcePin.files.reduce((n, f) => n + f.bytes, 0) <= 128 * 1024 ** 2, 'editor source closure cap');
-  for (const f of sourcePin.files) {
-    const bytes = await read(join(root, f.path), 32 * 1024 ** 2);
-    demand(bytes.length === f.bytes && sha256(bytes) === f.sha256, `qualified editor source mismatch: ${f.path}`);
-  }
+  for (const f of sourcePin.files) await sourceBytes(root, f);
 }
 
 /** A private immutable source copy owns its server, optimizer cache and lifecycle. */
@@ -64,8 +72,7 @@ export async function openServer(checkStop: () => void) {
   };
   try {
     for (const f of sourcePin.files) {
-      checkStop(); const bytes = await read(join(repo, f.path), 32 * 1024 ** 2);
-      demand(sha256(bytes) === f.sha256, 'source changed while snapshotting');
+      checkStop(); const bytes = await sourceBytes(repo, f);
       const path = join(source, f.path); await mkdir(dirname(path), { recursive: true });
       await writeFile(path, bytes, { flag: 'wx', mode: 0o400 });
     }
@@ -80,10 +87,11 @@ export async function openServer(checkStop: () => void) {
     http = createHttpServer(server.middlewares);
     await new Promise<void>((done, reject) => { http!.once('error', reject); http!.listen(0, '127.0.0.1', done); }); checkStop();
     const address = http.address(); demand(address && typeof address !== 'string' && address.address === '127.0.0.1', 'owned loopback server required');
-    const verify = async () => { await checkSource(); await checkSource(source); await dependencies(); checkStop(); };
+    const verify = async () => { await checkSource(); for (const f of sourcePin.files) await sourceBytes(source, f, true); await dependencies(); checkStop(); };
     return { url: `http://127.0.0.1:${address.port}`, close, verify,
       identity: { sourceDigest, dependencyDigest: runtime.sha256, lockSha256: sourcePin.files.find(f => f.path === 'package-lock.json')!.sha256,
-        qualifiedBase: sourcePin.qualifiedBase, editorRevision: sourcePin.editorRevision, sourceFiles: sourcePin.files.length, sourceBytes: sourcePin.files.reduce((n, f) => n + f.bytes, 0) } };
+        entry: process.env.FEATURE_WORKING_SET_ENTRY ? JSON.parse(process.env.FEATURE_WORKING_SET_ENTRY) as Record<string, unknown> : null,
+        rendererPackageVersion: process.env.npm_package_version ?? null, qualifiedBase: sourcePin.qualifiedBase, editorRevision: sourcePin.editorRevision, sourceFiles: sourcePin.files.length, sourceBytes: sourcePin.files.reduce((n, f) => n + f.bytes, 0) } };
   } catch (error) { await close(); throw error; }
 }
 

@@ -12,21 +12,21 @@ describe.skipIf(!work || !approval || !digest)('working-set cancellation ownersh
     const profiles = async () => (await readdir(temporary)).filter(n => n.startsWith('feature-working-set-')).sort();
     const caches = async () => (await readdir(join(repo, 'scripts/featureProjects/workingSet/.cache')).catch(() => [])).sort();
     const beforeProfiles = await profiles(), beforeCaches = await caches();
-    const child = spawn(process.execPath, ['scripts/featureProjects/workingSet/cli.mjs', 'prepare', '--work', work!,
+    const child = spawn('npm', ['run', 'studio:working-files', '--', 'prepare', '--work', work!,
       '--approval', approval!, '--digest', digest!, '--select', 'C01:landscape,C08:square', '--out', join(root, 'partial')],
-    { cwd: repo, stdio: ['ignore', 'pipe', 'pipe'] });
+    { cwd: repo, detached: true, stdio: ['ignore', 'pipe', 'pipe'], env: { HOME: process.env.HOME, PATH: process.env.PATH, TMPDIR: process.env.TMPDIR } });
     let stopped = false, output = '';
     child.stdout.on('data', bytes => { output += String(bytes); });
     child.stderr.on('data', bytes => {
       output += String(bytes);
-      if (!stopped && output.includes('"target":"C01:landscape"')) { stopped = true; child.kill('SIGINT'); }
+      if (!stopped && output.includes('"target":"C01:landscape"')) { stopped = true; process.kill(-child.pid!, 'SIGINT'); }
     });
     try {
       const code = await new Promise<number | null>((done, reject) => { child.once('error', reject); child.once('close', done); });
-      expect(stopped).toBe(true); expect(code).toBe(130); expect(output).toContain('interrupted');
+      expect(stopped, output).toBe(true); expect(code).toBe(130); expect(output).toContain('interrupted');
       const files = await readdir(join(root, 'partial'));
       expect(files).toContain('HOLD.json'); expect(files).not.toContain('PREPARED.json');
       expect(await profiles()).toEqual(beforeProfiles); expect(await caches()).toEqual(beforeCaches);
-    } finally { if (child.exitCode === null) child.kill('SIGTERM'); await rm(root, { recursive: true, force: true }); }
+    } finally { if (child.exitCode === null) process.kill(-child.pid!, 'SIGTERM'); await rm(root, { recursive: true, force: true }); }
   }, 90000);
 });
