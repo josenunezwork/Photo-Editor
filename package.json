@@ -9,8 +9,10 @@
   "scripts": {
     "studio:working-files": "node scripts/featureProjects/workingSet/cli.mjs",
     "studio:feature-projects": "vite-node scripts/featureProjects/cli.ts",
+    "studio:crops": "vite-node scripts/photoCrops/cli.ts",
     "studio:camera": "vite-node scripts/cameraIntake/cli.ts",
     "studio:assets": "vite-node scripts/studioAssets/cli.ts",
+    "web:delivery": "vite-node scripts/webDelivery/cli.ts",
     "studio:features": "vite-node scripts/productFeatures/cli.ts",
     "studio:annotate": "vite-node scripts/featureAnnotate/cli.ts",
     "studio:proof": "vite-node scripts/studioProof/cli.ts",

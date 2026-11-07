@@ -78,6 +78,8 @@ the separate withdrawal list. A conflicting SKU required manual review. A pure
 reorder produced zero cards or withdrawals. An internal SKU rename also produced
 zero cards or withdrawals and explicitly requested a manager’s review.
 
+**Protected photo crops.** The local crop workflow uses marked areas, an optional focal point and an explicit margin to produce requested image sizes. Native-coordinate corrections apply together. Each finished crop receives a separate visual decision. [Operator guide](docs/PHOTO_CROPS.md).
+
 **Reviewing a revised campaign.** The offline comparison shows new or changed images, price changes, holds and buyer-sheet moves before the operator approves the new edition. [Campaign Review Changes](docs/CAMPAIGN_REVIEW_CHANGES.md).
 
 **Campaign editions and client revisions (2026-11-06).** The [campaign edition workflow](docs/CAMPAIGN_EDITIONS.md)
@@ -1677,3 +1679,10 @@ A 64-row catalog revision took 117.3 seconds to prepare with a full render and 8
 ### Mark product details directly on source photos (2026-11-06)
 
 [Feature Annotation](docs/FEATURE_ANNOTATION.md) lets a designer mark two visible details on each photo, save a partial draft and collect the finished job. An eight-photo trial used mouse, touch and keyboard input, with all 96 native coordinate values matching independent calculations from the recorded inputs. The finished job produced sixteen listing cards. On desktop and phone the entire source photo and shoe reflection were visible on entry.
+
+
+### Native-size web delivery (2026-11-06)
+
+[Local Web Delivery](docs/WEB_DELIVERY.md) prepares bounded JPEG trials for designated photos and retains eligible PNG artwork exactly. It checks actual file size, full-image and local detail measures, protected regions and native dimensions before individual visual decisions. A 24-photo marked batch produced sixteen ready choices and eight explicit holds. The owner accepted the designated shoe, sandal and toaster comparisons. Their selected files total 955,204 bytes against 2,102,579 source bytes. Local QA inspection records retain their original examiner.
+
+Stopping after the highest passing quality avoided 29 lower-ranked encodes and 7,508,355 diagnostic bytes. Reusing input admission within a single preparation operation reduced one matched local run from 90.74 to 71.80 seconds. Independent comparison found all 155 generated files byte-identical, including every selected output and quality measurement. Standalone verification performs fresh admission. These timings cover one fixed-order pair on the qualified local runtime. The experiment records memory separately. Human labor savings remain unmeasured.
