@@ -1,0 +1,106 @@
+# PSD1 editable Levels import
+
+Read AGENTS.md, CLAUDE.md, PLAN.md and the existing PSD interchange specs. Root
+owns this spec, its index, public qualification notes and integration. The private
+source corpus and licenses stay in the external testing workspace.
+
+## Observed baseline
+
+Source e94c150c2 is preserved in the psd-baseline-20261107 worktree. The ordinary
+UI baseline opened the GraphicBurger hoodie, PhotoshopSupply retro composition
+and GraphicBurger bag, saved native projects, actually closed their documents
+and reopened those exact files. All three full PNGs, 26 raster resources and
+33 native layer structures survived that round trip after normal identifier
+remapping. The untouched CMYK corporate flyer received an explicit refusal with
+its prior control document and pixels preserved. Its replacement epoch advanced.
+
+The hoodie lost two adjustments and became nearly white against its saved
+charcoal reference. The retro composition lost important lettering and outlined
+shape treatments. Independent image review confirms material appearance losses.
+Krita and psd-tools recompositions also disagree with the saved appearances.
+Their outputs remain limited comparison evidence. The private baseline is
+psd-track-20261107/trials/import-baseline-01, with sealed artifacts and amendments.
+
+The hoodie has an omitted RGB-composite Levels adjustment with input0/214,
+gamma1.23 and output0/255, identity individual color channels, clipping enabled
+and an implicit full-white zero-bound mask. The existing native Levels node
+already supports this perceptual operation. Source Fill opacity is discarded
+without a dedicated warning on its Shadow and Color Dodge layers.
+
+## Bounded implementation
+
+Worktree terra-psd-levels-import-20261107 branches from e94c150c2. One builder
+owns new src/lib/project/photoshopAdjustmentImport.ts and its tests, narrow
+photoshop.ts/photoshop.test.ts changes, and a small copy module if required.
+Use existing createAdjustmentLayer/defaultLevelsMap/node creation and existing
+warning plumbing. Keep helper logic beside the lazy Photoshop codec.
+
+Admit only RGB8 composite Levels with normal blending, finite ordinary opacity,
+identity individual R/G/B controls, valid supported input/output/gamma ranges,
+full Fill, and no advanced blending/effects/other special-layer combination.
+Accept absent masks or a demonstrably implicit full-white mask with zero bounds,
+without unsupported density/feather/vector/real-mask behavior. Refuse doubtful
+variants into the current explicit fallback with a meaningful reason.
+
+Represent admitted Levels as one editable native adjustment with perceptual
+space, normalized composite values and identity R/G/B/alpha maps. Explicitly
+ignore the current document selection. Preserve source order, parent, name,
+visibility, lock metadata, opacity and exact same-parent clipping scope. Use the
+existing normalization path for invalid/dangling clipping relationships.
+
+Supported adjustments receive no fake raster or transparent pixel asset. Apply
+the semantic import before the current special-layer preview omission. Preserve
+all existing source-memory bounds, raster assets and other warning paths.
+
+Report every discarded non-default Fill setting for retained layers and groups
+through existing warning records, with layer identity and source setting. The
+current model requires a separate future Fill-compatibility study. Do not fold
+Fill into layer opacity, switch blend families globally or change shaders to fit
+this file. New user-facing copy follows the existing copy conventions and tests
+use its constants/functions or stable warning codes.
+
+The imported Levels layer is an incremental editable capability. Overall hoodie
+appearance remains subject to the separate Photo Filter, Fill and mask losses.
+The existing photo-filter shader normalizes neutral tint and cannot implement
+the omitted dark Photo Filter by a direct parameter mapping. Its semantics need
+a controlled oracle before implementation. Keep unsupported Photo Filter and
+smart-object contents, masks, text, precision and profile limitations explicit.
+
+## Prospective acceptance
+
+Synthetic actual PSD imports must exercise supported Levels without a preview,
+exact normalized values/domain/selection behavior, clipping and parent ordering,
+visibility and opacity, identity channel defaults and zero-bound white masks.
+Test nonidentity channels, non-normal blending, pixel/vector/real masks, density
+and feather, malformed or out-of-range parameters, effects, non-default Fill and
+unsupported modes/depth. Existing PSD/text/style regressions remain required.
+
+A real browser trial must render small RGB ramps against the existing Levels
+formula with endpoint/gamma/clipping/alpha checks and an unrelated active
+selection. Test a clipped Levels layer with a protected sibling/background.
+The hoodie should retain its six imported raster resources plus group and gain
+one editable Levels layer. Its remaining omission and Fill records must be
+inspectable in the parse result. Original source and protected raster hashes
+remain exact. Preserve honest appearance failure if it persists.
+
+Demonstrate actual native Levels parameter editing, Undo and Redo, Save As,
+close and reopen. Check parameters/resources and full PNGs independently. Re-test
+the bag and retro, then import additional wedding and pouch PSDs that were absent
+from the initial editor trial. Keep source-specific observations separate from
+the synthetic analytic Levels gate. CMYK refusal and control preservation remain
+a separate regression. Supported PSD export/reopen receives its own trial and
+report because native Levels export is outside this first import slice.
+
+Run focused Photoshop and related normalization tests, both ordinary type gates
+and changed-source lint. Root performs browser, build/bundle, native-source
+closure and independent review after the implementation freezes. Integrate only
+qualified behavior. No provider spending, upload, generic execution authority,
+new packages, engine math, model/codec-version or unrelated folder changes.
+
+## Evidence and report
+
+All downloaded assets, licenses, source copies, full images and detailed model
+trials remain private under Photo Editor Research/psd-track-20261107. Commit only
+generic implementation and synthetic regression data. Report exact files,
+commands/results, supported subset, rejected variants, useful editability and
+remaining visual/reference/model-directed limitations.
