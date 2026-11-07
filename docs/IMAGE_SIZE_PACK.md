@@ -25,7 +25,10 @@ more room for the results. Omitted counts
 include held outcomes and ready outputs you have left out.
 
 Inspection is optional. **View Results** takes you to the results; open an output
-with its preview button. **Fit** shows the whole image; **Native** shows one image
+with its preview button. **Fit** sizes the whole image to the actual remaining
+results viewport, including when Selected Delivery is expanded or the window
+resizes. Explicit inspection reveals the preview after layout settles; it does
+not collapse your selection list. **Native** shows one image
 pixel per CSS pixel in a scrollable view. The visit labels record actual image
 loads in each mode. They do not indicate visual approval, and switching modes
 preserves selection. Use Up/Down between preview buttons, or Tab and Space to
@@ -64,13 +67,30 @@ request stops future writes and keeps the receipt visible until the in-flight
 operation settles; close again after reviewing it. Files already created remain.
 No file handle or delivery permission is saved in the Library.
 
-## Initial source scope and limits
+## Supported sources and limits
 
-Use opaque, noninterlaced 8-bit RGBA PNGs containing only IHDR, IDAT and IEND.
-CRC, chunk order, exact end, bounded complete compressed data and every alpha
-sample are checked before rendering. JPEG, metadata/profile chunks, other PNG
-formats, transparency and malformed inputs are held. The sRGB checkbox is your
-interpretation of metadata-free samples; it is not an inferred color profile.
+Use opaque, noninterlaced 8-bit RGB or RGBA PNGs containing only IHDR, IDAT
+and IEND. CRC, chunk order, exact end, bounded complete compressed data and
+every alpha sample are checked before rendering. RGB samples gain alpha 255.
+Tagged PNGs, transparency, palettes, grayscale, interlacing, 16-bit samples,
+metadata/extra chunks and malformed inputs remain held.
+
+Baseline JFIF JPEG is also supported when the complete container, tables,
+single baseline scan and exact end pass the frozen graphicsPack admission
+contract. EXIF, ICC, Adobe and unknown APP markers remain held, as do
+progressive JPEG, conflicting/trailing containers and invalid image data. The
+pack additionally requires JFIF for grayscale JPEG; the CLI's unlabelled
+grayscale exception is outside this scope. Filename extensions and MIME types
+never override the bytes. The two genuine box-sticker-label and cosmetic-products
+progressive+ICC JPEG originals remain held; their existing managed canonical
+PNGs are separate valid inputs. The oriented real-001 and EXIF/12.98 MP real-002
+controls retain their holds. This workflow adds no ICC, EXIF or progressive
+interpretation. The existing camera native/LittleCMS qualification remains separate.
+
+The sRGB checkbox is your explicit interpretation of these samples; it does
+not infer or convert a color profile. Sources retain their native dimensions.
+There is no ordinary document-open, GPU upload or optional import fitting in
+this worker path.
 
 A run admits up to 24 sources and eight distinct named sizes, or 192 outcomes.
 Sources are at most 32 MiB encoded, 8 million pixels and 8192 px per side. Targets
@@ -85,8 +105,20 @@ Reservation failures leave later pair outcomes visible. This is **not a whole
 process memory claim**:
 
 - One dedicated worker decodes a source serially. Its input can occupy 32 MiB;
-  exact decoder scanlines and RGBA can each approach 32 MiB. Decoder chunks and
-  hashing/native decompression have additional runtime overhead.
+  exact PNG decoder scanlines and RGBA can each approach 32 MiB; RGB expansion
+  also has a three-byte-per-pixel intermediate. Decoder chunks and hashing/native
+  decompression have additional runtime overhead.
+- JPEG uses only the pinned jpeg-js 0.4.4 decoder subpath with typed arrays,
+  strict decoding, RGBA output, 8 MP resolution and the CLI-equivalent
+  **256 MiB decoder allocation bound**. Full admission precedes that call.
+  Its separate conservative reservation is `256 MiB + 2 × encoded bytes +
+  4 × source pixels` (at most about **350.52 MiB** under the source limits).
+  This counts the admitted encoded array, jpeg-js's input copy and returned
+  RGBA separately from the decoder bound. It does not consume or enlarge the
+  64 MiB retained-output/preview budget. jpeg-js's counter bounds its tracked
+  allocations, not JavaScript objects, garbage-collector timing or whole-process
+  RSS. Only one source decodes at a time, inside the terminable worker. Allocation
+  refusal produces explicit held outcomes; no UI-thread or host fallback runs.
 - The unchanged scalar fit formula bounds resampling scratch to 256 MiB, weight
   tables to 96 MiB and each pair to 100 million work units. A run stops admitting
   work above 400 million units. These limits are tighter than the CLI's maxima.
@@ -122,10 +154,23 @@ phases, lifetimes and cancellation; preparation and ZIP assembly stay off the UI
 thread. Nine retained real-photo outputs still match the frozen CLI PNG bytes,
 and downloaded selected ZIPs reopen with the exact membership and bytes.
 
-On Node24.20.0 the complete non-Agent on-demand aggregate falls from 531,706 to
-529,066 gzip bytes. It remains 19,066 bytes above the unchanged 510,000-byte cap;
-root's measured allocation and independent qualification are still required.
-The worker UI and entry remain absent from startup, preload and install precache.
-The exact raw measurements, failed attempts and cancellation boundaries are in
-ISP1's worker-packaging receipt. External user-chosen folder persistence remains
-unqualified; the directory test uses an explicitly substituted OPFS destination.
+The worker-packaging receipt retains its historical Node24.20.0 before/after
+measurements. The common-input follow-up measures all five budget families
+separately for standalone, hosted and agentic builds against the same frozen
+base/runtime. Root owns the measured allocation and combined integration; this
+lane changes no byte allowance or registration. The decoder and size-pack
+artifacts remain first-use, outside startup, preload and install precache.
+
+The common-input qualification fixes the complete 43-photo baseline JPEG cohort
+before measurement, rehashes every original, compares actual worker decoded RGBA
+with the frozen graphicsPack decoder, and compares 129 exact PNG outputs with
+ordinary CLI output at square, landscape and portrait sizes. The fixed 22/21-source
+batches run one shape at a time to respect the unchanged 400-million-work cap.
+The retained mixed normal-UI subset includes genuine JPEG, equivalent RGB/RGBA
+PNG, managed canonical PNG and held originals; it exercises keyboard selection,
+exact-subset ZIP reopen, optional inspection and real OPFS readback with a
+substituted picker. Phone/desktop expanded/collapsed portrait/landscape and dynamic
+resize receipts measure full Fit visibility. External user-chosen folder
+persistence remains unqualified. Fresh Claude review and independent UI/pixel
+qualification follow this local freeze; technical parity does not confer
+independent or visual approval.

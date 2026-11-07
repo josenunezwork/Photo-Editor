@@ -28,7 +28,7 @@ describe('canonical browser admission', () => {
     const bad = new Uint8Array(png); bad[29] ^= 1;
     expect(() => canonicalHeader(bad)).toThrow('invalid-crc');
     expect(() => canonicalHeader(concat(png.subarray(0, 33), chunk('tEXt', new Uint8Array([1])), png.subarray(33)))).toThrow('metadata-unsupported');
-    expect(() => canonicalHeader(new Uint8Array([255, 216]))).toThrow('jpeg-unsupported');
+    expect(() => canonicalHeader(new Uint8Array([255, 216]))).toThrow('invalid-png');
     expect(() => canonicalHeader(concat(png, new Uint8Array([0])))).toThrow('invalid-png');
     const p = pixels(); p.data[3] = 254;
     await expect(decodeCanonical(encodeRgba8Png(p))).rejects.toThrow('alpha-unsupported');
@@ -63,7 +63,7 @@ describe('scalar CLI parity and resource bounds', () => {
     const rows = replies.flatMap(r => 'outcome' in r ? [r.outcome] : []);
     expect(rows).toHaveLength(6); expect(rows.filter(r => r.state === 'ready')).toHaveLength(2);
     expect(rows[2]!.duplicateOf).toBe(0); expect(rows[0]!.filename).not.toBe(rows[2]!.filename);
-    expect(rows[4]!.reason).toBe('jpeg-unsupported');
+    expect(rows[4]!.reason).toBe('jpeg-missing-end-or-frame');
     expect(filenameFor(pendingOutcomes(files, [target])[0]!, 'a'.repeat(64))).toMatch(/^[a-z0-9-]+\.png$/);
   });
 });

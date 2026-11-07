@@ -405,3 +405,84 @@ The path-inventory source-reader sweep additionally reports **197 passed and the
 same one collision-list failure**. `collision-parity.stdout.log` reproduces the
 existing collision predicate against the frozen Git tree and current filesystem:
 **175 → 175, exact mapping equality**, with the pin configuration byte-unchanged.
+
+
+## Prospective common-input and Fit amendment — 2026-11-06
+
+Private single-writer branch `codex/image-size-pack-common-inputs-20261106`
+starts at `f5c1f14a255e891faa41fc4d3a1ace5d2df19e82`. Own only
+`src/lib/export/pngSizePack/**`, the specified ImageSizePack component/copy/tests,
+necessary decoder subpath declarations, this spec and the guide. Root owns
+changelog/PLAN, byte allowances, integration and later independent review.
+Preserve all producers, native pins and earlier failed trials. No main merge,
+publication, dependency, provider, paid-service or WASM change is authorized.
+
+Add only metadata-free RGB8/noninterlaced PNG to the existing strict PNG
+container gate and browser-safe baseline JPEG admission mirrored from frozen
+`graphicsPack/decode.ts:jpegInfo` and `jpegAdmission.ts:JpegTables`. Full marker,
+table, scan/end and source-bound checks precede decoder allocation. JPEG uses
+only the pinned 0.4.4 decoder subpath with typed arrays, RGBA, strict decoding,
+8 MP and the CLI-equivalent 256 MiB decoder bound, inside the terminable worker.
+An explicit separate JPEG reservation accounts for the decoder, encoded copies
+and output; it does not consume or raise the 64 MiB retained-result reservation
+or the existing resampler/encoder limits. EXIF, ICC, Adobe, unknown APP,
+progressive, malformed and trailing JPEGs remain held. Bytes override filename
+and MIME. Existing linear-light scalar placement, exact encoding and delivery
+membership remain unchanged.
+
+Fit sizes its stage from the actual setup/results scroll viewport, including
+footer expansion and viewport resizing. Explicit inspection may scroll the
+stage into view after layout; completion never moves focus. Preserve Native
+1:1 scrolling, exact filenames, optional real visits and selection.
+
+Read-only cohort `qualification/common-inputs/cohort/cohort.json` SHA-256
+`80766ef34a553f9e45bead0bed434edc87155367db769e385b6d39e78e47ee14`
+fixes all 43 sources in 22/21 batches and row fingerprint
+`bb8a268b4aa4c9c0e3838020312bafa174dfde39123c429927112722c891d288`.
+Rehash before/after; qualify actual workers, CLI decoded bytes and deterministic
+PNG bytes at square/landscape/portrait dimensions with exact padding. Retain
+progressive+ICC and real-001/002 holds, separate canonical PNG controls and
+native/LittleCMS receipts. New evidence is append-only under
+`qualification/common-inputs/writer-20261106` in Photo Editor Research.
+
+Run pack/session/worker/delivery/selection, malformed/parity/allocation and
+worker-only/Stop JPEG regressions; original nine-photo parity and selected ZIP;
+normal UI mixed inputs, keyboard deselection, ZIP reopen and real OPFS with
+substituted picker (external-folder persistence remains unqualified). Cover
+phone portrait/landscape expanded/collapsed, desktop and dynamic resizing.
+Compare Node24.20.0 base/candidate type/lint diagnostics and full bundle families,
+residency/preload/precache/source attribution without changing limits or routing.
+Freeze a clean local commit and exact pins for subsequent Claude and independent
+UI/pixel qualification. A failed gate remains a reported limit.
+
+
+The amendment supersedes only the input part of contract 1. The CLI adapter
+retains semantic parity on its shared baseline JFIF domain, with the browser's
+8 MP bound and an additional explicit JFIF requirement for grayscale (the CLI
+also admits unlabelled grayscale). The separate JPEG reservation is
+`256 MiB + 2 × encoded bytes + 4 × source pixels`, at most 350.52 MiB under the
+existing source caps. The decoder counter is not a whole-process memory bound;
+JS object/GC overhead and the existing resampler/encoder/preview/ZIP accounting
+remain explicit in the guide. PNG processing avoids a redundant full CRC pass.
+
+## Common-input local qualification and freeze
+
+Raw evidence is in `qualification/common-inputs/writer-20261106`, never the
+root/architect-owned cohort directory. `freeze.json` and `HANDOFF.md` there bind
+the final clean local commit, exact input/source/output pins, commands, results,
+failed attempts and remaining limits. The final emitted artifacts are measured
+again after this source freeze; root owns allowance and integration. No cap,
+registration, producer/native pin, dependency, provider or main edit is included.
+
+The local qualification includes all 43 sources' decoded RGBA and 129 ordinary
+CLI PNG comparisons through real workers; the original nine-photo UI and exact
+ZIPs; a mixed 15-ready/12-held normal-UI run with 14-file ZIP/OPFS readback; and
+full phone/desktop Fit geometry in both orientations with expanded/collapsed
+selection. Completion preserves current focus, Native retains 1:1 CSS pixels,
+and optional inspection never implies approval. The real JPEG Stop proof uses a
+qualification-only debugger statement inside the pinned decoder to pause a
+worker deterministically before activating the ordinary UI Stop control; it is
+separate from uninstrumented production-worker parity. External-folder
+persistence, fresh Claude review and independent UI/pixel acceptance remain
+outside this local freeze. Earlier native/LittleCMS receipts and all failures
+remain untouched.

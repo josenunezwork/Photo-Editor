@@ -1,6 +1,6 @@
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { resampleComposite } from '@/lib/marketplace/resample';
-import { decodeCanonical } from './admission';
+import { decodeSource } from './admission';
 import { filenameFor, hashBytes, LIMITS, pendingOutcomes, targetReason, type RunRequest, type WorkerReply } from './contract';
 import { planFit } from './plan';
 
@@ -15,14 +15,14 @@ export async function processPack(request: RunRequest, send: (reply: WorkerReply
   for (let sourceIndex = 0; sourceIndex < files.length; sourceIndex++) {
     const file = files[sourceIndex]!;
     let sourceHash: string | undefined, duplicateOf: number | undefined;
-    let source: Awaited<ReturnType<typeof decodeCanonical>> | undefined, failure: string | undefined;
+    let source: Awaited<ReturnType<typeof decodeSource>> | undefined, failure: string | undefined;
     try {
       if (file.size > LIMITS.sourceBytes) throw new Error('source-bytes-limit');
       const bytes = new Uint8Array(await file.arrayBuffer());
       sourceHash = await hashBytes(bytes);
       duplicateOf = seen.get(sourceHash);
       if (duplicateOf === undefined) seen.set(sourceHash, sourceIndex);
-      source = await decodeCanonical(bytes);
+      source = await decodeSource(bytes);
     } catch (e) { failure = e instanceof Error ? e.message : 'invalid-png'; }
     for (const row of rows.filter(r => r.sourceIndex === sourceIndex)) {
       try {

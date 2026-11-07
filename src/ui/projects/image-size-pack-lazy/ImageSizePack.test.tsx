@@ -199,3 +199,30 @@ it('terminates ZIP on Stop and refuses its late completion', async () => {
   await act(async () => zip.onmessage?.call(zip as unknown as Worker, { data: { id, zip: new Uint8Array([1]) } } as MessageEvent));
   expect(zip.terminate).toHaveBeenCalled(); expect(click).not.toHaveBeenCalled();
 });
+it('fits the measured remaining viewport on resize while preserving selection and Native dimensions', async () => {
+  let height = 244;
+  let resize!: () => void;
+  const scroll = vi.fn();
+  vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(() => height);
+  vi.stubGlobal('ResizeObserver', class {
+    constructor(callback: () => void) { resize = callback; }
+    observe() {} disconnect() {}
+  });
+  Element.prototype.scrollIntoView = scroll;
+  mount(); start();
+  const focused = screen.getByRole('button', { name: COPY.close }); focused.focus();
+  await ready();
+  const stage = document.querySelector('div[role=region]') as HTMLDivElement;
+  expect(stage.style.height).toBe('244px');
+  expect(screen.getByRole('img').style.width).toBe('600px');
+  expect(screen.getByRole('img').style.height).toBe('600px');
+  expect(scroll).toHaveBeenCalledWith({ block: 'nearest' });
+  fireEvent.click(screen.getByRole('button', { name: COPY.fit }));
+  expect(screen.getByRole('img').style.width).toBe('auto');
+  act(() => { height = 180; resize(); });
+  expect(stage.style.height).toBe('180px');
+  expect((screen.getByLabelText(COPY.selectOutput('s01-source.png')) as HTMLInputElement).checked).toBe(true);
+  expect(screen.getByText(COPY.delivery, { selector: 'summary' }).parentElement?.hasAttribute('open')).toBe(true);
+  expect(document.activeElement).toBe(focused);
+  Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
+});

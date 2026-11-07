@@ -1,5 +1,7 @@
-import { decodeRgba8Png } from '@/lib/image/pngDecoder';
+import { decodePngPixels } from '@/lib/image/pngDecoder';
 import { dimensions, LIMITS } from './contract';
+import { jpegInfo } from './baselineJpeg';
+import { decodeJpeg } from './jpegDecode';
 
 const signature = [137, 80, 78, 71, 13, 10, 26, 10];
 const crcTable = Uint32Array.from({ length: 256 }, (_, i) => {
@@ -9,7 +11,7 @@ const crcTable = Uint32Array.from({ length: 256 }, (_, i) => {
 });
 export function canonicalHeader(bytes: Uint8Array): { width: number; height: number } {
   if (bytes.length > LIMITS.sourceBytes) throw new Error('source-bytes-limit');
-  if (bytes[0] === 255 && bytes[1] === 216) throw new Error('jpeg-unsupported');
+  if (bytes[0] === 255 && bytes[1] === 216) throw new Error('invalid-png');
   if (bytes.length < 57 || !signature.every((b, i) => bytes[i] === b)) throw new Error('invalid-png');
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   let data = false, end = false;
@@ -23,7 +25,7 @@ export function canonicalHeader(bytes: Uint8Array): { width: number; height: num
     if (((crc ^ 0xffffffff) >>> 0) !== view.getUint32(next - 4)) throw new Error('invalid-crc');
     if (offset === 8) {
       if (type !== 'IHDR' || length !== 13) throw new Error('invalid-png');
-      if (bytes[24] !== 8 || bytes[25] !== 6 || bytes[26] !== 0 || bytes[27] !== 0 || bytes[28] !== 0) throw new Error('png-format');
+      if (bytes[24] !== 8 || ![2, 6].includes(bytes[25]!) || bytes[26] !== 0 || bytes[27] !== 0 || bytes[28] !== 0) throw new Error('png-format');
     } else if (type === 'IDAT' && !end) data = true;
     else if (type === 'IEND' && data && length === 0 && next === bytes.length) end = true;
     else if (type === 'IHDR' || type === 'IEND') throw new Error('invalid-png');
@@ -36,11 +38,32 @@ export function canonicalHeader(bytes: Uint8Array): { width: number; height: num
   return { width, height };
 }
 export async function decodeCanonical(bytes: Uint8Array) {
-  canonicalHeader(bytes);
+  const info = canonicalHeader(bytes);
   // DecompressionStream in pngDecoder checks the Adler checksum, complete stream
   // and exact bounded scanline length before exposing pixels to the resampler.
   let pixels;
-  try { pixels = await decodeRgba8Png(bytes); } catch { throw new Error('invalid-stream'); }
+  try { pixels = await decodePngPixels(bytes); } catch { throw new Error('invalid-stream'); }
+  if (pixels.width !== info.width || pixels.height !== info.height || pixels.data.length !== info.width * info.height * 4) {
+    throw new Error('decoder-dimension-mismatch');
+  }
+  for (let i = 3; i < pixels.data.length; i += 4) if (pixels.data[i] !== 255) throw new Error('alpha-unsupported');
+  return pixels;
+}
+
+/** Byte signatures choose the gate; picker MIME and extensions grant no decode authority. */
+export function inspectSource(bytes: Uint8Array) {
+  if (bytes.length > LIMITS.sourceBytes) throw new Error('source-bytes-limit');
+  if (bytes[0] === 255 && bytes[1] === 216) return jpegInfo(bytes);
+  return { format: 'png' as const, ...canonicalHeader(bytes) };
+}
+
+export async function decodeSource(bytes: Uint8Array) {
+  if (bytes[0] !== 255 || bytes[1] !== 216) return decodeCanonical(bytes);
+  const info = inspectSource(bytes);
+  const pixels = decodeJpeg(bytes, info);
+  if (pixels.width !== info.width || pixels.height !== info.height || pixels.data.length !== info.width * info.height * 4) {
+    throw new Error('decoder-dimension-mismatch');
+  }
   for (let i = 3; i < pixels.data.length; i += 4) if (pixels.data[i] !== 255) throw new Error('alpha-unsupported');
   return pixels;
 }

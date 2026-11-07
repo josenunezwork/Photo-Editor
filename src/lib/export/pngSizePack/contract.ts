@@ -40,5 +40,5 @@ export async function hashText(value: string): Promise<string> { return hashByte
 export function filenameFor(row: Outcome, sourceHash: string): string {
   const slug = (s: string) => s.normalize('NFKD').toLowerCase().replace(/[^a-z0-9]+/gu, '-').replace(/^-+|-+$/gu, '').slice(0, 32) || 'image';
   const filenameDimensions = [row.target.width, row.target.height].join('x');
-  return `s${String(row.sourceIndex + 1).padStart(2, '0')}-${slug(row.sourceName.replace(/\.png$/iu, ''))}--t${row.targetIndex + 1}-${slug(row.target.name)}-${filenameDimensions}--${sourceHash.slice(0, 12)}.png`;
+  return `s${String(row.sourceIndex + 1).padStart(2, '0')}-${slug(row.sourceName.replace(/\.(?:png|jpe?g)$/iu, ''))}--t${row.targetIndex + 1}-${slug(row.target.name)}-${filenameDimensions}--${sourceHash.slice(0, 12)}.png`;
 }

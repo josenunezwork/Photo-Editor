@@ -1,7 +1,7 @@
 import { countNoun, dimensionText } from '@/lib/shell/copyFormat';
 export const COPY = {
   intro: 'Prepare exact sizes locally with white padding. Your files stay on this device.',
-  scope: 'Opaque 8-bit RGBA PNG only, with no metadata or interlacing. JPEG, transparency and tagged PNG files are held without conversion.',
+  scope: 'Opaque 8-bit RGB or RGBA PNG without metadata or interlacing, and baseline JFIF JPEG without EXIF, ICC, Adobe or other APP metadata. Progressive JPEG, transparency and tagged PNG files are held without conversion.',
   choose: 'Choose Files…', replace: 'Replace Files…', targets: 'Named Sizes', add: 'Add Size', remove: 'Remove',
   name: 'Name', width: 'Width (px)', height: 'Height (px)', srgb: 'Treat these metadata-free files as sRGB.',
   prepare: 'Prepare Sizes', stop: 'Stop', close: 'Close', fit: 'Fit', native: 'Native', preview: 'Output preview',
@@ -38,8 +38,12 @@ export const COPY = {
   deliveryError: (reason: string) => `Delivery stopped: ${reason}. Check the per-file results below; existing files were not removed.`,
 } as const;
 const reasons: Record<string, string> = {
-  'jpeg-unsupported': 'JPEG is not supported in this workflow.', 'metadata-unsupported': 'PNG metadata or extra chunks are not supported.',
-  'alpha-unsupported': 'This PNG contains transparent or translucent pixels.', 'png-format': 'Use noninterlaced 8-bit RGBA PNG.',
+  'metadata-unsupported': 'PNG metadata or extra chunks are not supported.',
+  'alpha-unsupported': 'This PNG contains transparent or translucent pixels.', 'png-format': 'Use noninterlaced 8-bit RGB or RGBA PNG.',
+  'jpeg-memory-limit': 'This JPEG exceeds the separate decoder memory reservation.',
+  'jpeg-invalid-data': 'JPEG image data is invalid or incomplete.',
+  'jpeg-worker-required': 'JPEG decoding requires the dedicated image worker.',
+  'decoder-dimension-mismatch': 'Decoded dimensions do not match the admitted source.',
   'invalid-png': 'The file is not a complete canonical PNG.', 'invalid-crc': 'A PNG chunk checksum is invalid.',
   'invalid-stream': 'PNG image data is invalid, incomplete or exceeds its declared dimensions.',
   'upscale-required': 'This size would enlarge the source.', 'projected-frame-below-one-pixel': 'The source would become thinner than one pixel.',
@@ -50,4 +54,7 @@ const reasons: Record<string, string> = {
   'batch-work-limit': 'This pair exceeds the total processing work limit.', 'stopped': COPY.stopped,
   'worker-failed': 'The image worker stopped unexpectedly. Prepare the sizes again.', 'processing-failed': COPY.unexpected,
 };
-export const heldReason = (reason?: string) => reasons[reason ?? ''] ?? COPY.unexpected;
+const jpegMetadata = 'This JPEG contains unsupported metadata. Use baseline JFIF without EXIF, ICC, Adobe or other APP metadata.';
+const jpegContainer = 'Use a complete baseline JFIF JPEG with valid markers, tables and image data. Progressive JPEG is held.';
+export const heldReason = (reason?: string) => reasons[reason ?? '']
+  ?? (reason === 'jpeg-metadata-unsupported' ? jpegMetadata : reason?.startsWith('jpeg-') ? jpegContainer : COPY.unexpected);

@@ -20,6 +20,10 @@ export function ImageSizePack({ onClose, registerClose }: ImageSizePackSurfacePr
   const [state, setState] = useState<PackState>({ generation: '', running: false, outcomes: [] });
   const [notice, setNotice] = useState('');
   const [activeId, setActiveId] = useState<string | null>(null);
+  const [inspection, setInspection] = useState(0);
+  const [previewHeight, setPreviewHeight] = useState(2);
+  const resultsViewport = useRef<HTMLDivElement>(null);
+  const previewStage = useRef<HTMLDivElement>(null);
   const [mode, setMode] = useState<'fit' | 'native'>('fit');
   const [visits, setVisits] = useState<Record<string, { fit?: true; native?: true }>>({});
   const [selected, setSelected] = useState<Selection | null>(null);
@@ -58,6 +62,21 @@ export function ImageSizePack({ onClose, registerClose }: ImageSizePackSurfacePr
     setPreview({ bytes: active.bytes, url: next });
     return () => URL.revokeObjectURL(next);
   }, [active?.bytes]);
+  useLayoutEffect(() => {
+    const viewport = resultsViewport.current, section = results.current;
+    if (!viewport || !section) return;
+    // The footer and setup/results layout own the available space, including on resize.
+    const measure = () => setPreviewHeight(Math.max(2, Math.floor(Math.min(viewport.clientHeight, section.clientHeight))));
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(viewport); observer.observe(section);
+    return () => observer.disconnect();
+  }, []);
+  useLayoutEffect(() => {
+    // Only an explicit inspection mounts this stage; preparation never moves focus or scroll.
+    previewStage.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [inspection, preview, previewHeight, mode]);
   const requestClose = () => {
     revoke();
     if (delivery.current) { setNotice(COPY.closedDelivery); return; }
@@ -142,11 +161,11 @@ export function ImageSizePack({ onClose, registerClose }: ImageSizePackSurfacePr
   const done = state.outcomes.filter(row => row.state !== 'pending').length;
   return <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-hidden text-xs text-primary">
     <p className="shrink-0 text-secondary">{COPY.intro}</p>
-    <div className="grid min-h-0 flex-1 gap-4 overflow-y-auto md:overflow-hidden md:grid-cols-[290px_minmax(0,1fr)]">
+    <div ref={resultsViewport} className="grid min-h-0 flex-1 gap-4 overflow-y-auto md:overflow-hidden md:grid-cols-[290px_minmax(0,1fr)]">
       <section className="min-w-0 space-y-3 md:overflow-y-auto md:pr-2" aria-label={COPY.targets}>
         <fieldset disabled={locked} className="min-w-0 space-y-3">
           <button className={button} type="button" onClick={() => fileInput.current?.click()}>{files.length ? COPY.replace : COPY.choose}</button>
-          <input hidden disabled={locked} tabIndex={-1} aria-label={COPY.choose} ref={fileInput} type="file" multiple onChange={event => {
+          <input hidden disabled={locked} tabIndex={-1} aria-label={COPY.choose} ref={fileInput} type="file" accept="image/png,image/jpeg,.png,.jpg,.jpeg" multiple onChange={event => {
             const next = Array.from(event.target.files ?? []); event.target.value = ''; if (!next.length) return;
             revoke(); setSrgb(false); setFiles(next);
             if (next.length > LIMITS.sources) setNotice(COPY.countLimit);
@@ -183,7 +202,7 @@ export function ImageSizePack({ onClose, registerClose }: ImageSizePackSurfacePr
                   const buttons = Array.from(event.currentTarget.closest('ul')!.querySelectorAll('button'));
                   const index = buttons.indexOf(event.currentTarget);
                   buttons[(index + (event.key === 'ArrowDown' ? 1 : buttons.length - 1)) % buttons.length]?.focus();
-                }} onClick={() => { setActiveId(row.id); setMode('fit'); }}>{COPY.preview}</button>
+                }} onClick={() => { setActiveId(row.id); setMode('fit'); setInspection(n => n + 1); }}>{COPY.preview}</button>
               <p className="w-full text-secondary">{COPY.visits(!!visits[reviewKey(row)]?.fit, !!visits[reviewKey(row)]?.native)}</p>
             </div> : null}
             {row.reason ? <p className="mt-1 text-secondary">{heldReason(row.reason)}</p> : null}
@@ -192,14 +211,14 @@ export function ImageSizePack({ onClose, registerClose }: ImageSizePackSurfacePr
         </ul> : null}
         {active && preview && preview.bytes === active.bytes ? <>
           <div className="flex flex-wrap gap-2">
-            <button className={`${button} aria-pressed:border-accent aria-pressed:bg-active`} type="button" aria-pressed={mode === 'fit'} onClick={() => setMode('fit')}>{COPY.fit}</button>
-            <button className={`${button} aria-pressed:border-accent aria-pressed:bg-active`} type="button" aria-pressed={mode === 'native'} onClick={() => setMode('native')}>{COPY.native}</button>
+            <button className={`${button} aria-pressed:border-accent aria-pressed:bg-active`} type="button" aria-pressed={mode === 'fit'} onClick={() => { setMode('fit'); setInspection(n => n + 1); }}>{COPY.fit}</button>
+            <button className={`${button} aria-pressed:border-accent aria-pressed:bg-active`} type="button" aria-pressed={mode === 'native'} onClick={() => { setMode('native'); setInspection(n => n + 1); }}>{COPY.native}</button>
           </div>
           <p className="break-all text-secondary">{active.filename}</p>
-          <div tabIndex={0} role="region" aria-label={COPY.preview} className={`focus-ring h-72 overflow-auto rounded border border-border bg-canvas md:h-[360px] ${mode === 'fit' ? 'flex items-center justify-center' : ''}`}>
+          <div ref={previewStage} style={{ height: previewHeight }} tabIndex={0} role="region" aria-label={COPY.preview} className={`focus-ring overflow-auto rounded border border-border bg-canvas ${mode === 'fit' ? 'flex items-center justify-center' : ''}`}>
             <img key={`${reviewKey(active)}:${mode}`} src={preview.url} alt={`${COPY.source(active.sourceIndex, active.sourceName)} · ${active.target.name}`} width={active.target.width} height={active.target.height}
-              className={mode === 'fit' ? 'max-h-full max-w-full object-contain' : 'max-w-none'}
-              style={mode === 'native' ? { width: active.target.width, height: active.target.height } : undefined}
+              className={mode === 'fit' ? 'max-h-full max-w-full shrink-0 object-contain' : 'max-w-none'}
+              style={mode === 'native' ? { width: active.target.width, height: active.target.height } : { width: 'auto', height: 'auto' }}
               onLoad={event => {
                 if (!event.currentTarget.isConnected || session.current?.state.generation !== state.generation || current.current.generation !== state.generation || current.current.activeId !== active.id || current.current.mode !== mode) return;
                 const key = reviewKey(active); setVisits(previous => ({ ...previous, [key]: { ...previous[key], [mode]: true } }));

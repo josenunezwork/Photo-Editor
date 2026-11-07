@@ -62,3 +62,17 @@ it('terminates and holds pending results when the processing worker errors', () 
   current.onerror?.({} as ErrorEvent);
   expect(current.terminate).toHaveBeenCalledOnce(); expect(session.state.outcomes[0]).toMatchObject({ state: 'held', reason: 'worker-failed' });
 });
+it('terminates an in-flight JPEG worker synchronously and refuses its late decoded result', () => {
+  const current = worker(), session = new PackSession(vi.fn(), () => current);
+  session.run([new File([new Uint8Array([255, 216])], 'camera.jpg', { type: 'image/jpeg' })], [{ name: 'size', width: 4, height: 4 }]);
+  const generation = session.state.generation, row = session.state.outcomes[0]!;
+  session.revoke('stopped', false);
+  expect(current.terminate).toHaveBeenCalledOnce();
+  expect(session.state.generation).not.toBe(generation);
+  const revoked = session.state;
+  current.onmessage?.({ data: { generation, outcome: { ...row, state: 'ready', bytes: new Uint8Array([1]),
+    filename: 'late.png', sourceHash: 'a'.repeat(64), hash: 'b'.repeat(64) } } } as MessageEvent<WorkerReply>);
+  current.onmessage?.({ data: { generation, done: true } } as MessageEvent<WorkerReply>);
+  expect(session.state).toBe(revoked);
+  expect(session.state.outcomes[0]).toMatchObject({ state: 'held', reason: 'stopped', bytes: undefined });
+});
