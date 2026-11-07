@@ -1170,12 +1170,13 @@ interface EditorState extends AlphaSelectionSlice, AnnotationSlice, BrushTipLibr
 
 // ── 6. Publication identity registries ───────────────────────────────────────
 
-// Only completed-document commands have an exact immutable document witness.
-// This lets undo/redo recover the narrow Zustand subscriber-throw case without
-// broadly swallowing command/resource failures.
+// Commands with exact before/after document identities can recover the narrow
+// Zustand subscriber-throw case without swallowing resource failures.
 interface CompletedDocumentCommandWitness {
   readonly before: Document;
   readonly after: Document;
+  readonly requiresNativeReplayPublication?: boolean;
+  nativeReplayPublication?: 'undo' | 'redo' | null;
   /**
    * `pushCompletedCommand` bumps the already-completed model independently of
    * the command's later Redo target. Capture that exact first postimage before
@@ -2006,6 +2007,12 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         && get().document === document) {
         attempt.publishedDocument = document;
       }
+      const replay = activeHistoryReplay;
+      const witness = replay && completedDocumentCommandWitnesses.get(replay.command);
+      if (replay && witness?.requiresNativeReplayPublication && get().document === document
+        && (replay.direction === 'undo' ? witness.before === document : witness.after === document)) {
+        witness.nativeReplayPublication = replay.direction;
+      }
     }
   };
   const renderTextLayerPixels = (layer: Layer): void => {
@@ -2342,6 +2349,8 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     assertHistoryTransactionIdle();
     assertDocumentMutationAllowed(options?.isolationToken);
     const contextualCommand = commandWithFreshCanvasLifecycle(command, options).command;
+    const nativeWitness = completedDocumentCommandWitnesses.get(command);
+    if (nativeWitness) completedDocumentCommandWitnesses.set(contextualCommand, nativeWitness);
     const source = get();
     const publicationAttempt: CommandDocumentPublicationAttempt = {
       command: contextualCommand,
@@ -2863,6 +2872,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       after: Document,
       beforeSelectedLayerIds: readonly string[],
     ) => readonly string[],
+    retainReplayWitness = false,
   ) => {
     const beforeState = get();
     const before = beforeState.document;
@@ -2891,22 +2901,27 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     const afterEditTarget = setDocumentForLayerMutation(after, beforeState, afterSelectedLayerIds).activeEditTarget;
     const beforeEditTarget = beforeState.activeEditTarget;
 
-    executeCommand(
-      {
-        label,
-        do: () => {
-          resourceDo?.(before, after);
-          setDocumentFromCommand(after, options?.isolationToken, afterSelectedLayerIds, afterEditTarget);
-        },
-        undo: () => {
-          resourceUndo?.(undoDocument, after);
-          setDocumentFromCommand(undoDocument, options?.isolationToken, undoSelectedLayerIds, beforeEditTarget);
-        },
-        memoryBytes,
-        dispose: disposeCompletedDocumentResourceCommandRetainedData(backupIds, options),
+    const nativeReplayWitness: CompletedDocumentCommandWitness | null = retainReplayWitness ? {
+      before: undoDocument, after, initialPublishedAfter: null, resourceReplayPublication: null,
+      requiresNativeReplayPublication: true, nativeReplayPublication: null,
+    } : null;
+    const command: Command = {
+      label,
+      do: () => {
+        if (nativeReplayWitness) nativeReplayWitness.nativeReplayPublication = null;
+        resourceDo?.(before, after);
+        setDocumentFromCommand(after, options?.isolationToken, afterSelectedLayerIds, afterEditTarget);
       },
-      options,
-    );
+      undo: () => {
+        if (nativeReplayWitness) nativeReplayWitness.nativeReplayPublication = null;
+        resourceUndo?.(undoDocument, after);
+        setDocumentFromCommand(undoDocument, options?.isolationToken, undoSelectedLayerIds, beforeEditTarget);
+      },
+      memoryBytes,
+      dispose: disposeCompletedDocumentResourceCommandRetainedData(backupIds, options),
+    };
+    if (nativeReplayWitness) completedDocumentCommandWitnesses.set(command, nativeReplayWitness);
+    executeCommand(command, options);
   };
 
   const runTextDocumentCommand = (
@@ -2949,7 +2964,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         return currentText && nextText && textContentEquivalent(currentText, nextText) ? document : next;
       }, resources.redo, resources.undo,
         source.resourceBridge ? [beforeId] : undefined, resources.memoryBytes,
-        historyOptions);
+        historyOptions, undefined, true);
       return true;
     } catch (error) {
       if (resources.isAdmissionError(error)) return false;
@@ -4348,7 +4363,8 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
           // A subscriber can throw after publication and may synchronously add
           // a follow-up command. The inverse is already applied: move this
           // command out of every live undo stack without replaying it.
-          const expectedDocument = witness?.before ?? resourceWitness?.undoDocument;
+          const expectedDocument = witness?.requiresNativeReplayPublication && witness.nativeReplayPublication !== 'undo'
+            ? null : witness?.before ?? resourceWitness?.undoDocument;
           const current = get().history;
           // Absence of a resource-only witness is not evidence of publication.
           const resourcePublicationObserved = resourceWitness !== undefined && resourceWitness.undoDocument !== null;
@@ -4498,7 +4514,8 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
           result.command.do();
         } catch (error) {
           if (activeHistoryReplay?.terminalFailure) throw error;
-          const expectedDocument = witness?.after ?? resourceWitness?.redoDocument;
+          const expectedDocument = witness?.requiresNativeReplayPublication && witness.nativeReplayPublication !== 'redo'
+            ? null : witness?.after ?? resourceWitness?.redoDocument;
           const current = get().history;
           // Completed document commands use their separate model witness.
           const resourcePublicationObserved = resourceWitness !== undefined && resourceWitness.redoDocument !== null;

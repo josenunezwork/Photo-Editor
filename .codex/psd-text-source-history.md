@@ -89,3 +89,21 @@ and stopped on seven diagnostics in files unchanged from the `c1` base. Its
 missing section-map marker in `scripts/generalImageWorker/service.ts`.
 Full shared-store corpus, final-source GPU repeat, review, combined build/bundle
 and landing gates remain root-coordinated qualification work.
+
+## Replay publication follow-up
+
+Independent review reproduced a cursor defect on commit `4b58692b7`: a subscriber
+throwing after an Undo or Redo model publication left the model and native pixels
+at their destination while the history cursor remained at its source. Two focused
+regressions failed on that commit; the private `replay-baseline-01` receipt retains
+the output.
+
+The initial witness-only repair reconciled those notification failures but also
+incorrectly accepted a resource callback that directly substituted the destination
+document and threw before the native publisher ran. A per-direction witness now
+requires the exact native document publisher to have completed that publication.
+It is reset before each resource mutation. Undo/Redo still propagate resource
+failures and retain their source cursor when that publication has not occurred.
+Post-publication native pixel verification against arbitrary subscriber resource
+mutation is not established by this document identity witness and remains a
+separate resource-replay qualification boundary.

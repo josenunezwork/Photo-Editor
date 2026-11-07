@@ -221,6 +221,78 @@ describe('native text source history', () => {
     }
   });
 
+  it('reconciles Undo when a subscriber throws after the native source and model are published', () => {
+    const { document, layer, sources, source, restore } = setup();
+    actions['text content'](layer.id);
+    const after = useEditorStore.getState().document;
+    let notified = false;
+    const unsubscribe = useEditorStore.subscribe((state) => {
+      if (!notified && state.document === document) {
+        notified = true;
+        throw new Error('Undo subscriber failed after publication');
+      }
+    });
+    try {
+      expect(() => useEditorStore.getState().undo()).not.toThrow();
+      expect(useEditorStore.getState().document).toBe(document);
+      expect(sources.get(layer.id)).toEqual(source);
+      expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+      expect(useEditorStore.getState().history.redoStack).toHaveLength(1);
+      useEditorStore.getState().undo();
+      expect(restore).toHaveBeenCalledTimes(1);
+      useEditorStore.getState().redo();
+      expect(useEditorStore.getState().document).toBe(after);
+    } finally {
+      unsubscribe();
+    }
+  });
+
+  it('reconciles Redo when a subscriber throws after the native source and model are published', () => {
+    const { document, layer, sources, source, replace } = setup();
+    actions['text content'](layer.id);
+    const after = useEditorStore.getState().document;
+    const edited = sources.get(layer.id)!.slice();
+    useEditorStore.getState().undo();
+    let notified = false;
+    const unsubscribe = useEditorStore.subscribe((state) => {
+      if (!notified && state.document === after) {
+        notified = true;
+        throw new Error('Redo subscriber failed after publication');
+      }
+    });
+    try {
+      expect(() => useEditorStore.getState().redo()).not.toThrow();
+      expect(useEditorStore.getState().document).toBe(after);
+      expect(sources.get(layer.id)).toEqual(edited);
+      expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+      expect(useEditorStore.getState().history.redoStack).toHaveLength(0);
+      useEditorStore.getState().redo();
+      expect(replace).toHaveBeenCalledTimes(2);
+      useEditorStore.getState().undo();
+      expect(useEditorStore.getState().document).toBe(document);
+      expect(sources.get(layer.id)).toEqual(source);
+    } finally {
+      unsubscribe();
+    }
+  });
+
+  it.each(['undo', 'redo'] as const)('does not treat direct document substitution during %s resource failure as publication', (direction) => {
+    const { document, layer, restore, replace } = setup();
+    actions['text content'](layer.id);
+    const after = useEditorStore.getState().document!;
+    if (direction === 'redo') useEditorStore.getState().undo();
+    const target = direction === 'undo' ? document : after;
+    const history = useEditorStore.getState().history;
+    const substitute = () => {
+      useEditorStore.setState({ document: target });
+      throw new Error('resource callback failed before native publication');
+    };
+    if (direction === 'undo') restore.mockImplementationOnce(substitute);
+    else replace.mockImplementationOnce(substitute);
+    expect(() => useEditorStore.getState()[direction]()).toThrow('resource callback failed before native publication');
+    expect(useEditorStore.getState().history).toBe(history);
+  });
+
   it('keeps Undo in place on a refused restore and permits a later retry', () => {
     const { source, layer, sources, restore } = setup();
     actions['text content'](layer.id);
