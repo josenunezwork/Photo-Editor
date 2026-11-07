@@ -7,6 +7,7 @@
     "node": ">=20"
   },
   "scripts": {
+    "studio:annotate": "vite-node scripts/featureAnnotate/cli.ts",
     "studio:features": "vite-node scripts/productFeatures/cli.ts",
     "studio:assets": "vite-node scripts/studioAssets/cli.ts",
     "studio:proof": "vite-node scripts/studioProof/cli.ts",
