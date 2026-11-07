@@ -2,11 +2,11 @@ import { fork } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { dirname } from 'node:path';
-import { LIMIT, exactKeys, need, parseJson, json, type Result, type Row } from './contract';
+import { LIMIT, exactKeys, need, parseJson, json, policyFor, type Policy, type Result, type Row } from './contract';
 import { running } from './io';
 export const measurements: unknown[] = [];
 const require = createRequire(import.meta.url);
-export async function executeRow(row: Row, folder: string, mode: 'prepare' | 'verify', roots: string[]): Promise<Result> {
+export async function executeRow(row: Row, folder: string, mode: 'prepare' | 'verify', roots: string[], policy: Policy = policyFor('first-passing')): Promise<Result> {
   const started = performance.now(); await running(roots);
   return new Promise<Result>((resolve, reject) => {
     const child = fork(require.resolve('vite-node/vite-node.mjs'), [fileURLToPath(new URL('./worker.ts', import.meta.url))], {
@@ -40,6 +40,6 @@ export async function executeRow(row: Row, folder: string, mode: 'prepare' | 've
       } catch (e) { reject(e); }
     };
     child.on('error', e => { error = e; finish(null); }); child.on('exit', finish);
-    child.send({ row, folder, mode });
+    child.send({ row, folder, mode, policy });
   });
 }

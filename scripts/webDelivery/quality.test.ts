@@ -1,10 +1,25 @@
 import { describe, expect, it } from 'vitest';
 import { accuracy } from './quality';
-import { geometry, LIMIT, parseManifest, parseJson, POLICY, scoreNumber, type Row } from './contract';
+import { geometry, LIMIT, parseManifest, parseJson, POLICY, parsePolicy, policyFor, profileMode, profilesFor, scoreNumber, type Row } from './contract';
 import type { Raster } from '../graphicsPack/decode';
 const image = (width: number, height: number): Raster => ({ format: 'png', width, height, data: new Uint8Array(width * height * 4).fill(255) });
 const row: Row = { id: 'photo', name: 'photo', path: '/tmp/photo.png', sha256: 'a'.repeat(64), colorSpace: 'srgb', role: 'photo', maxBytes: 1000, rois: [] };
 describe('frozen quality and closed input', () => {
+  it('binds unchanged QC and explicit search modes while retaining exact exhaustive v1 identity', () => {
+    expect(profilesFor(parsePolicy(POLICY))).toBe('all');
+    for (const mode of ['first-passing', 'all'] as const) {
+      const policy = policyFor(mode);
+      expect(parsePolicy(JSON.parse(JSON.stringify(policy)))).toEqual(policy);
+      expect(profilesFor(policy)).toBe(mode);
+      for (const [key, value] of Object.entries(POLICY)) if (key !== 'version') expect(Reflect.get(policy, key)).toEqual(value);
+      for (const patch of [{ whole: 37 }, { qualities: [95, 92, 88] }, { profiles: 'skip-large' }, { version: 'web-delivery-v3' }, { extra: true }]) {
+        expect(() => parsePolicy({ ...policy, ...patch })).toThrow('unsupported');
+      }
+    }
+    expect(() => profileMode('')).toThrow('unknown-profile-mode');
+    expect(() => geometry(8192, 976)).not.toThrow();
+    expect(() => geometry(8191, 977)).toThrow('working-set');
+  });
   it('serializes equality and empty edges without nonfinite JSON numbers', () => {
     const a = image(1, 1), result = accuracy(a, a, []);
     expect(result.whole).toBe('Infinity'); expect(result.edge).toBe('Infinity'); expect(result.failures).toEqual([]);

@@ -1,5 +1,5 @@
 import { HELP } from './copy';
-import { LIMIT, digest, integer, json, need, safe } from './contract';
+import { LIMIT, digest, integer, json, need, safe, profileMode } from './contract';
 import { runtime } from './source';
 import { intake, prepare } from './prepare';
 import { reviewSubset } from './review';
@@ -15,9 +15,10 @@ export async function main(args: string[]): Promise<unknown> {
     publish: ['review', 'scope-pin', 'review-pin', 'decisions', 'out'], verify: ['delivery', 'delivery-pin'],
   };
   need(command && required[command], 'unknown-command'); const options: Record<string, string> = {};
+  const allowed = [...required[command]!, ...(command === 'prepare' ? ['profiles'] : [])];
   for (let i = 0; i < rest.length; i += 2) {
     const key = rest[i]?.slice(2), value = rest[i + 1];
-    need(rest[i]?.startsWith('--') && key && required[command]!.includes(key) && !(key in options)
+    need(rest[i]?.startsWith('--') && key && allowed.includes(key) && !(key in options)
       && value && !value.startsWith('--'), 'unknown-duplicate-or-missing-option'); options[key] = value;
   }
   need(required[command]!.every(k => k in options), 'missing-required-option');
@@ -27,7 +28,7 @@ export async function main(args: string[]): Promise<unknown> {
       need(/^[1-9][0-9]*$/u.test(options['max-bytes']!), 'invalid-byte-cap');
       const cap = Number(options['max-bytes']); integer(cap, 1, LIMIT.image); return intake(options.studio!, cap, options.out!);
     }
-    case 'prepare': return prepare(options.manifest!, options['input-pin']!, options.out!);
+    case 'prepare': return prepare(options.manifest!, options['input-pin']!, options.out!, profileMode(options.profiles ?? 'first-passing'));
     case 'review-subset': {
       const ids = options.ids!.split(','); ids.forEach(safe); return reviewSubset(options.prepared!, options['scope-pin']!, ids, options.out!);
     }

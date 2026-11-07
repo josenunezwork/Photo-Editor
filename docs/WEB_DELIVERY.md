@@ -29,6 +29,10 @@ npm run web:delivery -- prepare \
   --out /absolute/job-prepared
 ```
 
+Preparation defaults to **first-passing**: it attempts qualities 98, 95, 92, 88 in that order and stops only after a candidate passes every quality check and its actual byte cap. Every higher eligible rank must be evaluated. Lower ranks after that winner are explicitly **not attempted**, with no file or test status. A held photo still gets all four eligible trials. Errors abort without a completion seal.
+
+For complete diagnostic comparisons, use the same command with `--profiles all`. `--profiles first-passing` explicitly selects the default. These modes select identical outputs under the same quality rule; all-profiles retains extra lower-ranked diagnostics. Neither mode skips a rank based on an earlier candidate's size. The printed result reports the mode, actual JPEG encode count and lower ranks not attempted; source retention and source/role holds produce no JPEG encodes.
+
 Keep the returned `scopePin` outside the prepared folder. `index.html` lists ready candidates and explicit holds. It initially loads zero images. Each trial has its own private blind A/B page with fitted, native 1:1, named-region and worst-tile views. Reveal identifies source/candidate, exact hashes, actual byte count, cap, quality measurements and rejection reasons. Native views are one image pixel per CSS pixel at browser zoom 100%; operating-system display scaling is a separate concern. Links, disclosure controls and scrollable native views work by keyboard, at mobile widths, and offline.
 
 ```sh
@@ -85,7 +89,7 @@ The existing strict `graphicsPack` admission checks full PNG structure and CRCs:
 
 ## Frozen quality rule
 
-Trials run at qualities **98, 95, 92, 88**, at most four true encodes and trial decodes per row. All actual sizes are measured; no monotonicity assumption or early size-based exit is used. The highest numeric quality satisfying every bound wins. Verification decodes saved bytes again; it never re-encodes or chooses a different output. When the original PNG fits, there is no redundant encode.
+Trials run at qualities **98, 95, 92, 88**, at most four true encodes and trial decodes per row. The normal mode evaluates the complete prefix through the first passing choice; `--profiles all` evaluates all eligible profiles. All attempted sizes are measured; no monotonicity assumption or early size-based exit is used. The highest numeric quality satisfying every bound wins. Verification decodes saved bytes again; it never re-encodes or chooses a different output. When the original PNG fits, there is no redundant encode.
 
 The reference is the approved native PNG's original straight decoded pixels. RGB PSNR is `10 log10(255² / MSE)` over stored sRGB RGB sample values, with no gamma linearization or alpha weighting. Equality is the JSON string `"Infinity"`, never a nonfinite numeric value.
 
@@ -101,6 +105,10 @@ The reference is the approved native PNG's original straight decoded pixels. RGB
 
 A source edge pixel has an absolute RGB sample difference of at least 32 from any four-connected neighbor. The edge score pools only those source pixels; an empty set scores equality. Tiles start at `(0,0)` and exhaustively cover the image. The report includes the worst RGB tile and worst channel tile. This catches local damage diluted by white backgrounds; it does not certify image quality. Chroma edges, ringing, gradients, fine textures, skin, dark detail, text and marks still require visual review.
 
+New scopes bind `web-delivery-v2`, the exact numeric QC values, stored-sRGB straight-RGBA reference, exact hidden-RGB ROI rule, native geometry, 4:4:4 sampling, actual-byte cap check and search mode in their policy identity. Verification dispatches only complete recognized identities and regenerates the attempted prefix from saved bytes; missing higher trials, extra lower files or false skip records refuse. No tolerance or admission bound changes between modes.
+
+Previously sealed `web-delivery-v1` scopes retain exhaustive replay and byte-identical proof generation. The current verifier supports their original scope, review and delivery pins without rewriting or re-signing artifacts. Review and decision schemas remain version 1. Use the ordinary `verify --delivery OLD_DIR --delivery-pin RETAINED_OLD_PIN`; never derive replacement approval from a new mode or reuse an old review pin for a new scope. The original producer at `46249775e` also remains in Git for historical verification.
+
 The prospective qualification policy lives outside the repository in the experiment's `qualification/implementation/POLICY.md`. Its thresholds are not tuned after seeing failures. Different byte caps are different input scopes requiring a fresh reviewed manifest and prepare run.
 
 ## Bounds and refusal behavior
@@ -108,7 +116,7 @@ The prospective qualification policy lives outside the repository in the experim
 | Resource | Limit |
 | --- | --- |
 | Rows / named ROIs per row | 32 / 4 |
-| Native dimensions / pixels | 8192 per side / 8 million per image |
+| Native dimensions / pixels | 8192 per side / 8,000,000 pixel ceiling; both resource checks apply |
 | Aggregate native source pixels | 240 million |
 | Source or encoded image buffer | 32 MiB |
 | Aggregate source / private generated image bytes / client bytes | 512 MiB / 1 GiB / 512 MiB |
@@ -117,6 +125,8 @@ The prospective qualification policy lives outside the repository in the experim
 | JSON / child response / child log buffers | 4 MiB (30,000 tokens; depth 8) / 256 KiB / 64 KiB |
 | Row deadline / command deadline | 180 seconds / 30 minutes |
 
+The effective per-photo maximum under **both** pixel and planned-working-set checks is **7,995,392 pixels**: `(2 GiB − 96 MiB) / 256`. The 8,000,000-pixel ceiling is independently unchanged; it does not override the tighter working-set check. No cap is raised. Passing admission does not guarantee that a pathological image completes within runtime limits.
+
 A fresh disposable Node process handles each row; only one runs at a time. It does not retain a decoded bank. The working-set estimate is a separate admission ceiling, not an OS memory reservation; V8 has its own allocation cap and RSS is checked between synchronous codec phases. A worker failure, cap violation or timeout fails closed and cannot seal a deliverable.
 
 Ordinary unsupported image/metadata/quality/byte-cap cases become explicit per-row holds while ready siblings remain available. Identity, structure, duplicate decoded JSON keys, unknown fields, case collisions, path escapes, symlinks, hardlinks, stale pins, counterfeit bytes/records, missing/extra files and incomplete outputs refuse. Approved source file identity and source-directory snapshots are retained; even rewriting identical source bytes invalidates the prepared scope. Original inputs are never rewritten.
@@ -124,3 +134,11 @@ Ordinary unsupported image/metadata/quality/byte-cap cases become explicit per-r
 A file named `STOP` in an input source directory, studio root, prepared/review/output root, or SIGINT/SIGTERM stops the command. Workers check between trials and the parent polls during synchronous encoding. `COMPLETE.json` is written last with source and finished-tree fences; failure retracts only the marker owned by that operation. A leftover folder is diagnostic evidence, never resumable. Use a fresh output after resolving the cause.
 
 Pins are integrity bindings under the operator's separately retained scope, not identity signatures. Someone who replaces both the artifacts and all independently retained pins is outside this local trust boundary. A local QA decision must be labelled as such; it is not a customer's approval.
+
+## Early-stop technical qualification
+
+The local evidence is retained at `<research-root>/web-delivery-20261106/qualification/early-stop/`, separately as prospective `POLICY.md`, exact `commands.jsonl` and `pins.json`, `parity/` with independent digests and Pillow metrics, machine `.time` logs, and `visual/` with screenshots and local model QA decisions. `REPORT.md` records the measured outcome and limits. Original implementation evidence and the designated undecided human proof at `qualification/implementation/studio-review-02/` remain preserved.
+
+On the frozen 24-photo, 400,000-byte-cap marked batch, normal prepare performs 63 encodes versus 92 with `--profiles all`. All 16 choices, native dimensions and bytes match, as do complete metrics and bytes for every common attempted file; eight photos remain held. The omitted 29 lower-ranked diagnostics account for 7,508,355 JPEG bytes and 29 comparison pages. In one serial matched pair, all-profiles took 108.17 seconds and first-passing took 100.18 seconds (7.39% less wall time), below the prospective 15% target. Combined user/system CPU fell by 8.01 seconds. This supports the measured count and disk reduction, not a general 15% speed promise or human-labor estimate. Fixed upstream/source verification, row workers and exhaustive held-row checks remain in place.
+
+This is an off-main technical pilot. Local model QA decisions are not human creative acceptance or client approval. The existing genuine human review remains open; production release is a separate owner decision.

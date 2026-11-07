@@ -6,6 +6,22 @@ export const POLICY = {
   version: 'web-delivery-v1', codec: 'jpeg-js-0.4.4', qualities: [98, 95, 92, 88],
   whole: 38, roi: 35, tile: 30, channelTile: 27, edge: 32, maxError: 64, tileSide: 16, edgeDifference: 32,
 } as const;
+export type ProfileMode = 'first-passing' | 'all';
+const POLICY_V2 = {
+  ...POLICY, version: 'web-delivery-v2', reference: 'stored-srgb-straight-rgba',
+  exactRoi: 'rgba-including-hidden-rgb', dimensions: 'native', sampling: '4:4:4', byteCheck: 'actual-bytes-lte-row-cap',
+} as const;
+export function profileMode(value: unknown): ProfileMode {
+  need(value === 'first-passing' || value === 'all', 'unknown-profile-mode'); return value;
+}
+export function policyFor(profiles: ProfileMode) { return { ...POLICY_V2, profiles: profileMode(profiles) }; }
+export type Policy = typeof POLICY | ReturnType<typeof policyFor>;
+/** Exact policy dispatch retains the exhaustive v1 proof ABI and refuses unknown or weakened rules. */
+export function parsePolicy(value: unknown): Policy {
+  for (const policy of [POLICY, policyFor('first-passing'), policyFor('all')]) if (json(value) === json(policy)) return policy;
+  throw new Error('unsupported-quality-or-profile-policy');
+}
+export const profilesFor = (policy: Policy): ProfileMode => policy.version === 'web-delivery-v1' ? 'all' : policy.profiles;
 export const LIMIT = {
   rows: 32, rois: 4, side: 8192, pixels: 8_000_000, totalPixels: 240_000_000,
   image: 32 * 1024 ** 2, source: 512 * 1024 ** 2, private: 1024 ** 3, public: 512 * 1024 ** 2,
@@ -68,9 +84,10 @@ export interface Accuracy {
 }
 export interface Trial { file: string; sha256: string; bytes: number; quality: number | null; sampling: '4:4:4' | 'original'; accuracy: Accuracy; failures: string[] }
 export interface Result { id: string; sourceBytes: number; width: number | null; height: number | null; pixelSha256: string | null;
-  opaque: boolean | null; status: 'ready' | 'held'; reason: string | null; selected: string | null; trials: Trial[] }
+  opaque: boolean | null; status: 'ready' | 'held'; reason: string | null; selected: string | null; trials: Trial[];
+  notAttempted?: { quality: number; reason: 'higher-passing-choice'; selected: string }[] }
 export interface Scope { version: 1; kind: 'web-delivery-prepared'; manifestPath: string; inputPin: string; manifest: Manifest;
-  identities: { path: string; identity: string }[]; sourceTrees: { root: string; state: Snapshot }[]; policy: typeof POLICY; results: Result[] }
+  identities: { path: string; identity: string }[]; sourceTrees: { root: string; state: Snapshot }[]; policy: Policy; results: Result[] }
 export interface Review { version: 1; kind: 'web-delivery-review'; prepared: string; scopePin: string; ids: string[] }
 export interface Decision { id: string; candidateSha256: string | null; decision: 'accept' | 'reject' | 'hold'; fitted: boolean; native: boolean; rois: boolean; note: string }
 export interface Decisions { version: 1; kind: 'web-delivery-decisions'; scopePin: string; reviewPin: string; examiner: string; acceptance: 'local-qa' | 'operator'; items: Decision[] }

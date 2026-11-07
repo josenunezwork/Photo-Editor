@@ -1,14 +1,15 @@
 import { mkdtemp, mkdir, writeFile, readFile, readdir, rm, symlink, link, open, stat, realpath } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import jpeg from 'jpeg-js';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { crc32 } from '../graphicsPack/decode';
 import { runAssets } from '../studioAssets/main';
 import { prepare, checkPrepared, intake } from './prepare';
 import { reviewSubset, parseDecisions } from './review';
 import { publish, verify } from './delivery';
-import { json, sha256, LIMIT, type Row, type Scope } from './contract';
+import { json, sha256, LIMIT, policyFor, type Row, type Scope } from './contract';
 import { runRow } from './row';
 import { inputs } from './source';
 const roots: string[] = [];
@@ -29,8 +30,72 @@ async function fixture() {
   await writeFile(manifest, bytes); return { root, source, png, alpha, rows, manifest, inputPin: sha256(bytes), prepared: join(root, 'prepared') };
 }
 describe('sealed local workflow', () => {
-  it('runs four real 4:4:4 trials, retains alpha bytes, publishes exact subset and verifies the strict ZIP', async () => {
+  it('matches exhaustive bytes and metrics at every winner rank and keeps every held trial', async () => {
+    const f = await fixture(), row = f.rows[0]!;
+    const exhaustive = join(f.root, 'all'); await mkdir(exhaustive);
+    const all = await runRow({ ...row, maxBytes: 1 }, exhaustive, 'prepare', policyFor('all'));
+    expect(all.trials.map(t => t.quality)).toEqual([98, 95, 92, 88]);
+    expect(all.trials.every(t => !t.accuracy.failures.length)).toBe(true);
+    expect(all.notAttempted).toEqual([]);
+    for (const [rank, winner] of all.trials.entries()) {
+      const folder = join(f.root, 'rank-' + rank); await mkdir(folder);
+      const input = { ...row, maxBytes: winner.bytes };
+      const prefix = await runRow(input, folder, 'prepare');
+      expect(prefix.selected).toBe(winner.file);
+      expect(prefix.trials.map(t => t.file)).toEqual(all.trials.slice(0, rank + 1).map(t => t.file));
+      expect(prefix.notAttempted).toEqual(all.trials.slice(rank + 1).map(t => ({ quality: t.quality, reason: 'higher-passing-choice', selected: winner.file })));
+      for (const trial of prefix.trials) {
+        const original = all.trials.find(t => t.file === trial.file)!;
+        expect(trial).toEqual({ ...original, failures: [...(trial.bytes > input.maxBytes ? ['actual-bytes-exceed-cap'] : []), ...original.accuracy.failures] });
+        expect(await readFile(join(folder, trial.file))).toEqual(await readFile(join(exhaustive, trial.file)));
+      }
+      expect(await runRow(input, folder, 'verify')).toEqual(prefix);
+      expect((await readdir(folder)).sort()).toEqual(['source.png', ...prefix.trials.map(t => t.file)].sort());
+    }
+    const held = join(f.root, 'held'); await mkdir(held);
+    expect(await runRow({ ...row, maxBytes: 1 }, held, 'prepare')).toEqual(all);
+  });
+  it('refuses omitted higher profiles and unknown policy identities even with newly computed scope pins', async () => {
     const f = await fixture(), p = await prepare(f.manifest, f.inputPin, f.prepared);
+    const path = join(f.prepared, 'scope.json'), raw = JSON.parse(await readFile(path, 'utf8')) as Scope;
+    const changed = { ...raw, policy: { ...raw.policy, whole: 0 } }, bytes = json(changed);
+    await writeFile(path, bytes);
+    await expect(checkPrepared(f.prepared, sha256(bytes))).rejects.toThrow('unsupported-quality-or-profile-policy');
+    for (const patch of [{ trials: raw.results[0]!.trials.slice(1) }, { selected: 'q88.jpg' }, { notAttempted: [] }]) {
+      const forged = json({ ...raw, results: [{ ...raw.results[0], ...patch }, ...raw.results.slice(1)] });
+      await writeFile(path, forged);
+      await expect(checkPrepared(f.prepared, sha256(forged))).rejects.toThrow('prepared-scope-or-source-changed');
+    }
+    await writeFile(path, json(raw));
+    await rm(join(f.prepared, 'items', 'photo', 'q98.jpg'));
+    await expect(checkPrepared(f.prepared, p.scopePin)).rejects.toThrow();
+  });
+  it('evaluates all profiles after quality-only failures and never tests a lower rank after a passing choice', async () => {
+    const f = await fixture(), row = f.rows[0]!, held = join(f.root, 'quality-held'); await mkdir(held);
+    const result = await runRow({ ...row, rois: [{ name: 'Exact texture', kind: 'exact', x: 0, y: 0, width: 64, height: 64 }] }, held, 'prepare');
+    expect(result.selected).toBeNull(); expect(result.trials).toHaveLength(4); expect(result.notAttempted).toEqual([]);
+    expect(result.trials.every(t => t.bytes <= row.maxBytes && t.failures.includes('roi-exact: Exact texture'))).toBe(true);
+    const scope: Scope = { version: 1, kind: 'web-delivery-prepared', manifestPath: f.manifest, inputPin: f.inputPin,
+      manifest: { version: 1, kind: 'web-delivery-input', studio: null, rows: [row] }, identities: [], sourceTrees: [], policy: policyFor('first-passing'), results: [result] };
+    const pin = sha256(json(scope)), review = { version: 1 as const, kind: 'web-delivery-review' as const, prepared: held, scopePin: pin, ids: [row.id] };
+    expect(() => parseDecisions({ version: 1, kind: 'web-delivery-decisions', scopePin: pin, reviewPin: pin, examiner: 'Test only', acceptance: 'local-qa',
+      items: [{ id: row.id, candidateSha256: null, decision: 'accept', fitted: true, native: true, rois: true, note: 'Test attempted promotion of an inexact hold.' }] }, review, pin, scope)).toThrow('acceptance-requires-selected-candidate-and-inspection');
+    const originalEncode = jpeg.encode;
+    const encode = vi.spyOn(jpeg, 'encode').mockImplementation((image, quality) => {
+      if (quality !== 98) throw new Error('injected-lower-profile-error');
+      return originalEncode(image, quality);
+    });
+    try {
+      const prefix = join(f.root, 'prefix'); await mkdir(prefix);
+      const selected = await runRow(row, prefix, 'prepare');
+      expect(selected.selected).toBe('q98.jpg'); expect(encode).toHaveBeenCalledTimes(1);
+      expect(selected.notAttempted?.map(t => t.quality)).toEqual([95, 92, 88]);
+      const all = join(f.root, 'all-error'); await mkdir(all);
+      await expect(runRow(row, all, 'prepare', policyFor('all'))).rejects.toThrow('injected-lower-profile-error');
+    } finally { encode.mockRestore(); }
+  });
+  it('runs four real 4:4:4 trials, retains alpha bytes, publishes exact subset and verifies the strict ZIP', async () => {
+    const f = await fixture(), p = await prepare(f.manifest, f.inputPin, f.prepared, 'all');
     expect(p.ready).toBe(2); const scope = await checkPrepared(f.prepared, p.scopePin);
     expect(scope.results[0]!.trials).toHaveLength(4); expect(scope.results[0]!.trials.every(t => t.sampling === '4:4:4')).toBe(true);
     expect(scope.results[1]!.trials).toHaveLength(1); expect(scope.results[1]!.selected).toBe('source.png');

@@ -3,7 +3,7 @@ import { pathToFileURL } from 'node:url';
 import { lstat } from 'node:fs/promises';
 import { outputIdentity } from '../graphicsPack/files';
 import { tree, fence, fenceCompleted, complete } from '../campaignEditions/core/io';
-import { LIMIT, POLICY, need, exactKeys, digest, text, json, sha256, type Scope, type Result } from './contract';
+import { LIMIT, policyFor, parsePolicy, need, exactKeys, digest, text, json, sha256, type ProfileMode, type Scope, type Result } from './contract';
 import { readFile, readJson, fresh, child, writeExclusive, inventory, assertJson, running } from './io';
 import { inputs, studioInput, fenceScope, fenceIntake } from './source';
 import { executeRow } from './workerClient';
@@ -31,12 +31,13 @@ export async function checkPrepared(rootPath: string, scopePin: string, complete
   const raw = await readJson(join(rootPath, 'scope.json'));
   exactKeys(raw, ['version', 'kind', 'manifestPath', 'inputPin', 'manifest', 'identities', 'sourceTrees', 'policy', 'results']);
   text(raw.manifestPath, 4096); digest(raw.inputPin);
+  const policy = parsePolicy(raw.policy);
   const source = await inputs(raw.manifestPath, raw.inputPin), results: Result[] = [];
   await inventory(join(rootPath, 'items'), [], source.manifest.rows.map(r => r.id));
   let generated = 0;
   for (const row of source.manifest.rows) {
     await running([rootPath, ...source.roots, dirname(source.path)]);
-    if (replay) results.push(await executeRow(row, join(rootPath, 'items', row.id), 'verify', [rootPath, ...source.roots, dirname(source.path)]));
+    if (replay) results.push(await executeRow(row, join(rootPath, 'items', row.id), 'verify', [rootPath, ...source.roots, dirname(source.path)], policy));
     else {
       need(Array.isArray(raw.results), 'invalid-results');
       const result = raw.results.find(r => typeof r === 'object' && r !== null && 'id' in r && r.id === row.id);
@@ -56,7 +57,7 @@ export async function checkPrepared(rootPath: string, scopePin: string, complete
     need(generated <= LIMIT.private, 'private-image-byte-ceiling');
   }
   const scope: Scope = { version: 1, kind: 'web-delivery-prepared', manifestPath: source.path, inputPin: raw.inputPin,
-    manifest: source.manifest, identities: source.identities, sourceTrees: source.sourceTrees, policy: POLICY, results };
+    manifest: source.manifest, identities: source.identities, sourceTrees: source.sourceTrees, policy, results };
   need(bytes.equals(Buffer.from(json(scope))), 'prepared-scope-or-source-changed');
   const pages = ['RUNNING.json', 'scope.json', 'index.html', ...(completed ? ['COMPLETE.json'] : [])];
   for (const row of source.manifest.rows) for (const trial of results.find(r => r.id === row.id)!.trials) {
@@ -70,19 +71,20 @@ export async function checkPrepared(rootPath: string, scopePin: string, complete
   verifiedFences.set(scope, async () => { await fenceScope(scope); await fence(rootPath, before); await running([rootPath]); });
   await source.fence(); await preparedFence(scope); return scope;
 }
-export async function prepare(manifestPath: string, inputPin: string, out: string) {
+export async function prepare(manifestPath: string, inputPin: string, out: string, profiles: ProfileMode = 'first-passing') {
+  const policy = policyFor(profiles);
   const source = await inputs(manifestPath, inputPin);
   const root = await fresh(out, [source.path, ...source.roots], Math.min(LIMIT.private, source.sourceBytes * 5));
   const items = await child(root, 'items'); await writeExclusive(root, 'RUNNING.json', json(RUNNING));
   const results: Result[] = []; let generated = 0;
   for (const row of source.manifest.rows) {
     await running([root.path, ...source.roots, dirname(source.path)]); const item = await child(items, row.id);
-    const result = await executeRow(row, item.path, 'prepare', [root.path, ...source.roots, dirname(source.path)]); results.push(result);
+    const result = await executeRow(row, item.path, 'prepare', [root.path, ...source.roots, dirname(source.path)], policy); results.push(result);
     generated += (result.width === null ? 0 : result.sourceBytes) + result.trials.filter(t => t.file !== 'source.png').reduce((n, t) => n + t.bytes, 0);
     need(generated <= LIMIT.private, 'private-image-byte-ceiling');
   }
   const scope: Scope = { version: 1, kind: 'web-delivery-prepared', manifestPath: source.path, inputPin,
-    manifest: source.manifest, identities: source.identities, sourceTrees: source.sourceTrees, policy: POLICY, results };
+    manifest: source.manifest, identities: source.identities, sourceTrees: source.sourceTrees, policy, results };
   const bytes = json(scope), scopePin = sha256(bytes); need(Buffer.byteLength(bytes) <= LIMIT.json, 'scope-json-cap');
   await writeExclusive(root, 'scope.json', bytes); await writeExclusive(root, 'index.html', indexHtml(scope));
   for (const row of source.manifest.rows) for (const trial of results.find(r => r.id === row.id)!.trials) {
@@ -91,7 +93,9 @@ export async function prepare(manifestPath: string, inputPin: string, out: strin
   // Preparation already decodes every trial; the completion pass checks sealed content without adding encode/decode trials.
   await checkPrepared(root.path, scopePin, false, false); await source.fence(); const before = await tree(root.path, LIMIT.private + 32 * LIMIT.json);
   await complete(root, marker(scopePin), async () => { await source.fence(); await fenceCompleted(root.path, before); await running([root.path]); });
-  return { scopePin, ready: results.filter(r => r.status === 'ready').length, held: results.filter(r => r.status === 'held').length,
+  return { scopePin, profiles, jpegEncodes: results.reduce((n, r) => n + r.trials.filter(t => t.quality !== null).length, 0),
+    notAttempted: results.reduce((n, r) => n + (r.notAttempted?.length ?? 0), 0),
+    ready: results.filter(r => r.status === 'ready').length, held: results.filter(r => r.status === 'held').length,
     sourceBytes: source.sourceBytes, selectedBytes: results.reduce((n, r) => n + (r.trials.find(t => t.file === r.selected)?.bytes ?? 0), 0),
     proof: pathToFileURL(join(root.path, 'index.html')).href, results: results.map(({ id, status, reason, selected }) => ({ id, status, reason, selected })) };
 }

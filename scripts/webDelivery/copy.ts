@@ -1,4 +1,5 @@
 import { countNoun, dimensionText } from '@/lib/shell/copyFormat';
+import type { ProfileMode } from './contract';
 
 export const COPY = {
   title: 'Private Web Delivery Review',
@@ -26,7 +27,7 @@ export const PROOF_COPY = {
 
 export const HELP = `Local Web Delivery — Node 24, private offline inspection, native dimensions.
 intake --studio DIR --max-bytes N --out NEW_DIR
-prepare --manifest FILE --input-pin SHA256 --out NEW_DIR
+prepare --manifest FILE --input-pin SHA256 --out NEW_DIR [--profiles first-passing|all]
 review-subset --prepared DIR --scope-pin SHA256 --ids ID,ID --out NEW_DIR
 publish --review DIR --scope-pin SHA256 --review-pin SHA256 --decisions FILE --out NEW_DIR
 verify --delivery DIR --delivery-pin SHA256
@@ -34,6 +35,8 @@ verify --delivery DIR --delivery-pin SHA256
 Read docs/WEB_DELIVERY.md. Input pin authorizes only the exact listed source scope.
 Retain pins separately. Technical pass is not visual acceptance or client approval.
 PNG retention or opaque photo JPEG 4:4:4 only. All caps preserve native dimensions.
+Prepare defaults to first-passing: evaluate every higher rank, stop after the first complete pass.
+Use --profiles all for all eligible comparison trials. Quality and byte checks are identical.
 STOP in an input/prepared/review/output root or SIGINT/SIGTERM aborts. Never reuse incomplete outputs.
 `;
 
@@ -44,3 +47,8 @@ export const sourceSummary = (bytes: number, cap: number, role: string, width: n
 export const trialSummary = (bytes: number, sampling: string, quality: number | null): string =>
   `${countNoun(bytes, 'actual byte')}; ${sampling}; ${quality === null ? PROOF_COPY.retained : 'JPEG profile ' + quality}.`;
 export const blindMapping = (reverse: boolean): string => reverse ? 'A = candidate; B = approved source' : 'A = approved source; B = candidate';
+export const profileSummary = (profiles: ProfileMode): string => profiles === 'all'
+  ? 'All profiles: every eligible JPEG profile is attempted for comparison; the highest complete pass is selected.'
+  : 'First passing profile: every higher rank is attempted; lower ranks after a complete pass are not attempted.';
+export const notAttemptedSummary = (quality: number, selected: string): string =>
+  `JPEG ${quality} — not attempted because the higher passing choice is ${selected}. No test result or file exists for this profile.`;

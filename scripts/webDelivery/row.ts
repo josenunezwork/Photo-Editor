@@ -2,7 +2,7 @@ import jpeg from 'jpeg-js';
 import { decodeSource, inspectSource, type Raster } from '../graphicsPack/decode';
 import { outputIdentity } from '../graphicsPack/files';
 import { accuracy } from './quality';
-import { LIMIT, POLICY, geometry, need, sha256, type Result, type Row, type Trial } from './contract';
+import { LIMIT, POLICY, policyFor, profilesFor, geometry, need, sha256, type Policy, type Result, type Row, type Trial } from './contract';
 import { readFile, inventory, writeExclusive, running } from './io';
 import { join, dirname } from 'node:path';
 
@@ -19,12 +19,13 @@ export function sampling444(bytes: Buffer): '4:4:4' {
   throw new Error('jpeg-frame-missing');
 }
 function memory(): void { need(process.memoryUsage().rss <= LIMIT.working, 'worker-working-set-ceiling'); }
-export async function runRow(row: Row, folder: string, mode: 'prepare' | 'verify'): Promise<Result> {
+export async function runRow(row: Row, folder: string, mode: 'prepare' | 'verify', policy: Policy = policyFor('first-passing')): Promise<Result> {
   await running([dirname(row.path), folder]);
   const input = await readFile(row.path, LIMIT.image);
   need(sha256(input) === row.sha256, 'approved-source-sha256-changed');
   const result: Result = { id: row.id, sourceBytes: input.length, width: null, height: null, pixelSha256: null,
     opaque: null, status: 'held', reason: null, selected: null, trials: [] };
+  if (policy.version !== 'web-delivery-v1') result.notAttempted = [];
   let source: Raster;
   try {
     const info = inspectSource(input); need(info.format === 'png', 'source-extension-format-mismatch');
@@ -70,6 +71,10 @@ export async function runRow(row: Row, folder: string, mode: 'prepare' | 'verify
       result.trials.push(trial);
       if (mode === 'prepare') await writeExclusive(out, file, bytes);
       if (!failures.length && result.selected === null) result.selected = file;
+      if (result.selected && profilesFor(policy) === 'first-passing') {
+        result.notAttempted = POLICY.qualities.filter(q => q < quality).map(q => ({ quality: q, reason: 'higher-passing-choice', selected: file }));
+        break;
+      }
     }
     result.status = result.selected ? 'ready' : 'held'; result.reason = result.selected ? null : 'no-profile-meets-byte-and-quality-floors';
   }
