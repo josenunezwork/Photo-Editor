@@ -65,3 +65,153 @@ Independent fresh real integration uses a recorded external source copy with rea
 The separate real-photo PDF probe is an actual Chromium 149 PDF with inert `/Title (See /JS guide)`, ten Letter pages, and 60 photo placements from 24 distinct unchanged catalog originals (repeated deliberately; not 60 unique originals). Current `checkPdf` and `checkArtifact` both pass. `pdfinfo` reports no JavaScript/encryption/forms; qpdf reports no syntax or stream-encoding errors. The 7,475,119-byte PDF SHA-256 is `be9a33f80180a472f3fce917822c6e3e2b04eb8087b02fb3d9ca034ad9c11d6e`; original hashes and placement mapping are in `pdf-baseline/real-60-photos-inert-title.receipt.json`. QDF inspection confirms 24 image XObjects and 60 image draw invocations. No PDF/image fixture is committed.
 
 The completed real release also verifies with renderer modules removed from the external source copy. Its ZIP has 84 members and is 30,093,998 bytes. Chromium keyboard proof confirms Tab from a repeated-offer square image link to its native text link, visible focus, and distinct accessible names for the $11.50 and $31.00 offers. Browser receipts, screenshots, commands and source hashes remain under `current-run/`; root inspected the repeated-offer screenshot. This covers accessibility semantics and local output consistency, not an operator approval of every artwork or remote publication.
+
+## Optional trusted cross-edition PNG reuse
+
+Owned implementation lives under `scripts/campaignEditions/**`; the additive fixed loader is
+`run.mjs`. The ordinary public release/changes format is unchanged. Private Plan v2 and proof
+3 seal a closed producer fingerprint plus current per-cell input/key/outcome evidence. Both
+actual historical proof templates remain exact. One complete previous release and an explicit
+operator-pinned approval are required together. Legacy or unqualified producers supply zero
+hits; invalid lineage refuses. Current catalog audit, native text preflight, caps, opaque PNG
+and source-sample checks, new PDF, exclusive staging, completion fences, and new approval remain.
+
+The fixed loader strips ambient runtime configuration and disables editor Vite/dotenv/tsconfig
+loading. Actual source/import closure, installed dependency trees, both Chromium distributions,
+Node bytes/full versions, system build and architecture are bound once. A separate checked-in
+installation hash admits this one local compatibility domain; no recorded JSON chooses code or
+paths. Unknown installations render cold. Standalone verification never reopens the predecessor.
+
+The original frozen implementation pilot was **below the performance release gate**:
+116.019 s cold revision versus 108.853 s reuse, 6.18% improvement against the 15% minimum / 25%
+target. Actual social PNG work drops from 183 paints/encodes to 12, with 171 exact copies.
+Current audit remains about 31 s; prior verification adds 5.191 s; checked reuse costs 25.779 s;
+PDF remains about 22 s. Reuse repeats bounded PNG admission and current-source oracle work;
+those costs consume most of the avoided rendering time. Do not delete checks to improve the
+number. A further implementation/identity change needs fresh baseline provenance and new
+matched controls; this pilot is not independent final qualification.
+
+All 183 revised PNG bytes, RGBA and geometry match cold controls. Every one of the 11 rebuilt
+Letter PDF pages has identical text and a 150-dpi raster; strict existing PDF normalization
+finds only permitted Info-date differences. New release publication/verify and ordinary changes
+create/verify succeed (13 included files, three removals). Actual SIGINT after first copy leaves
+no COMPLETE, preserves the previous root, refuses same-folder retry and permits a fresh retry.
+Both deliberate private mutations (photo-key omission and hit-budget bypass) fail the guard
+tests before restoration. Actual proof templates 1 and 2 verify; an earlier pre-hardening core
+fixture is refused identically by the pre-feature verifier and this implementation.
+
+The original implementation pilot handoff records its durable baseline, pinned
+approval, command grammar, UTC-stamped preliminary receipts and audited output paths are in:
+`/Users/josenunez/Projects/Photo Editor Research/campaign-reuse-20261106/qualification/implementation/HANDOFF.md`.
+No original proof/source/release was modified; no provider/network call, full gate, merge or push.
+Global indexes/changelog are outside this user's ownership grant. Quick verification retains
+exactly the pre-existing 37 app and 43 scripts TypeScript diagnostic lines; no new campaign
+diagnostic is present. Focused test/lint evidence is retained with the external handoff.
+
+Original frozen candidate checks: 158 focused tests pass, including six real native renderer cases.
+Two existing fixture-gated changes integration tests are skipped; full normal changes
+CLI create/verify was exercised separately. Owned ESLint and diff whitespace pass.
+The frozen producer fingerprint remains unchanged after final tests.
+
+
+## Bounded decode-reuse performance repair
+
+Follow-up starts from frozen `9b4185dbe` on `codex/campaign-cell-reuse-20261106`.
+The only newly authorized central edit changes the existing `campaign:editions` npm entry
+to `node scripts/campaignEditions/run.mjs`. Other package scripts, dependencies, global
+indexes, editor code and public artifact formats remain outside this lane.
+
+The independent measurements in `campaign-reuse-20261106/independent/performance/` identify
+repeated original-JPEG and same-PNG decoding, not crop-copy, as the repair target. The
+source memo belongs to one layout session, holds only its latest validated RGBA source,
+and is capped at 32 MiB. Fresh live SHA and source admission remain mandatory for each
+cell; decoder/runtime identity is fixed within the session. A source change, failed
+source/reuse check, normal paint or close clears it. Larger sources take the ordinary
+uncached decoder path. Existing source reads, source/previous/producer fences, fit,
+opacity, geometry, detail and nine current-source samples remain.
+
+Each planned cell owns a frozen capsule for its immediately adjacent prior read, reuse
+check and stage. The full PNG validator mints the private decoded backing once; every
+use rehashes exact bytes and checks size/channel/path/ID. No caller receives that backing.
+The next cell, discard, staging cleanup and session close permanently close the capsule.
+The full initial previous audit and both final disk checks remain independent; no
+structural-proof memo spans those boundaries. Normal cold rendering keeps its checked
+PNG path. Counts distinguish cold source decodes, oracle source decodes, validated memo
+uses, retained/peak memo bytes and adjacent PNG decodes/proof uses.
+
+The ordinary npm entry now reaches qualified provenance without a hidden invocation.
+Existing ordinary runtime-option and leading legacy-flag callers dispatch to the original
+Vite-node entry, remaining unqualified. Opted-in reuse with those settings is refused.
+A changed Node/browser/OS/source installation is unqualified and renders cold. Historical
+sealed proof templates and approvals are not rewritten.
+
+Frozen original Claude review: `astra-lanes/integration-20261106/campaign-cell-reuse-9b4185dbe-claude.txt`.
+It reports no proven correctness defect, calls out the failed performance gate and requests
+cold-regression evidence. The hidden-output refusal is a documented existing rule; stale
+hit refusal and pinned text/surface provenance are intentional existing trust boundaries.
+
+The small real SKU005 two-channel benchmark uses Node 24.19.0 and records 472–563 ms for
+the old adjacent sequence versus 234–272 ms for the repair, one actual oracle source
+decode, one validated memo reuse and 26,214,400 retained bytes. This is component evidence
+only. A new producer requires a fresh A release and separately pinned approval; the old
+release cannot supply qualified hits merely because its PNG bytes match.
+
+New evidence and the exclusive heavy-run schedule live under:
+`/Users/josenunez/Projects/Photo Editor Research/campaign-reuse-20261106/qualification/verified-reuse-fix/`.
+The required gate uses whole npm-command prepare time, including all audit/loader/PDF and
+completion overhead, at least 15% benefit (25% target) and at most 5% cold regression
+against a freshly measured pre-feature control. No full gate, dependency installation,
+remote publication, merge or push is authorized.
+
+Independent final qualification passes the minimum gates on the frozen producer
+`25e626f7016a69901f2ae53fcfce798985b7dc057a58c88e2d862e99f567717a`.
+The actual runtime is Node 24.19.0 and npm 11.20.0. Fresh A is prepared, reviewed,
+published locally and verified through `npm run campaign:editions -- ...`; its separately
+pinned approval is `b2a9f9b8ea43107bf9fe84bcba6dad60089c9cf6c227c04a9259f5413d464468`.
+The declared serial B order is pre-feature cold, current reuse, then current cold:
+
+| Whole npm prepare command | Seconds |
+| --- | ---: |
+| Matched pre-feature B cold (`13459e961`) | 123.943 |
+| Current B cold | 124.879 |
+| Current B reuse | 94.544 |
+
+Cold regression is **0.755%** (maximum 5%); reuse benefit is **24.292%** (minimum 15%).
+The **25% target is not met**. This is one independent serial triplet under substantial
+background load, with comparable recorded background CPU distributions. No time is
+excluded, averaged away or normalized by background load. Historical timing is not the
+cold-regression denominator. Sampled process-tree peak RSS is 1,885,175,808 bytes for
+pre-feature cold, 1,771,454,464 for current cold and 1,763,753,984 for reuse.
+
+Both B plans charge identical work/output budgets. Cold performs 183 paints/encodes;
+reuse performs 12 and copies 171 cells, with nine held channel cells. Reuse records
+12 photo-source decodes, 57 oracle-source decodes, 114 validated source-memo uses,
+171 adjacent full PNG decodes and 342 adjacent proof uses. The memo peaks at
+29,606,000 bytes and retains zero entries/bytes after close. These counters do not
+exclude the separate initial/final full audit decodes from the command's time.
+
+Independent artifact comparison finds all 183 PNGs byte-, RGBA- and geometry-identical
+between cold/reuse and between pre-feature/current cold. Source, row order, holds,
+page assignments and cell inputs match. All 11 Letter PDF pages match text and
+2x raster output; only strictly validated creation/modification dates differ. Every
+ZIP member matches its public artifact, and the PDF is the only differing ZIP member.
+Both B editions complete normal npm review, local publication and standalone verify.
+
+Actual SIGINT after the first copied PNG exits 130 without COMPLETE and leaves the
+predecessor unchanged; same-folder retry refuses and fresh focused retry succeeds.
+The frozen suite passes 162 tests with 20 fixture-gated skips; reviewer probes add
+an actual 36,000,000-byte oversized source, private-copy mutation, foreign capsule
+and close/preflight cases. Existing source/previous/final tamper guards still pass.
+Owned ESLint and whitespace checks pass. Quick verification remains blocked by the
+exact pre-existing 37 app and 43 scripts TypeScript diagnostic lines; none is a new
+campaign diagnostic. This is not a full-repository gate.
+
+Normal no-flag focused preparation succeeds on default Node 26.12.1; a Node 24.20.0
+caller with benign NODE_OPTIONS succeeds via compatibility dispatch. Both remain
+cold/unqualified. Actual historical proof 1 verifies on Node 24.8.0, proof 2 and sealed
+baseline/revision releases verify on 24.20.0, and historical review/publish/verify
+preserves the original approval. The known pre-hardening proof fixture is refused
+identically by the pre-feature verifier. Ordinary changes create/verify succeeds.
+Node 20/22 were unavailable locally and were not installed or qualified. Exact commands,
+raw receipts, review, parity, immutable-tree comparisons and limits are retained in
+the external `verified-reuse-fix/` handoff. No dependency, full gate, merge or push.

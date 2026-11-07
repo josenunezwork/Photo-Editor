@@ -1,3 +1,6 @@
+import { cellKey, reuseSummary, type RenderRecord } from './renderIdentity';
+import { producerIdentity, stopped } from './producerRuntime';
+import { openPrevious, type ReuseOptions } from './reuseRelease';
 import { join } from 'node:path';
 import { localPath } from '../../graphicsIntake/paths';
 import { CAPS, CHANNELS, TARGETS, SIZES, boxes, channelPath, digest, hash, json, parsePlan, rect, release, request, requireThat, sha256, status,
@@ -5,7 +8,7 @@ import { CAPS, CHANNELS, TARGETS, SIZES, boxes, channelPath, digest, hash, json,
 import { captureCatalog, assertCatalog } from './catalog';
 import { child, complete, fresh, read, writeExclusive, writePublic } from './io';
 import { completion, proof, seal } from './proof';
-import { checkArtifact } from './artifacts';
+import { checkArtifact, type ArtifactCapsule } from './artifacts';
 import { producers } from './producers';
 import { checked, type CheckedPlan } from './verified';
 import { createZip } from './archive';
@@ -21,48 +24,84 @@ function refresh(row: EditionRelease['rows'][number]): void {
   row.status = status(row.cells); row.reasons = row.cells.flatMap(c => c.status === 'held' ? [`${c.target}: ${c.reason}`] : []);
 }
 
-export async function prepare(input: Request, destination: string): Promise<CheckedPlan> {
-  const req = request(input), captured = await captureCatalog(req);
+export async function prepare(input: Request, destination: string, reuse?: ReuseOptions): Promise<CheckedPlan> {
+  const start = performance.now(), timings: Record<string, number> = {};
+  const req = request(input); stopped();
+  const captured = await captureCatalog(req); timings.currentAuditMs = performance.now() - start;
+  let since = performance.now();
+  const previous = reuse ? await openPrevious(reuse, req.catalog, destination) : undefined;
+  timings.previousAuditMs = performance.now() - since; stopped();
   requireThat(req.allowHeld || captured.source.rows.every(r => !r.upstreamReasons.length), 'held-cells-require-allow-held');
   const { layouts, sheets } = await producers(), context = { brand: { ...req.brand }, font: Buffer.from(captured.font) };
-  const root = await fresh(destination, [req.catalog]), privateRoot = await child(root, 'private'), publicRoot = await child(root, 'public');
+  const root = await fresh(destination, [req.catalog, ...(reuse ? [localPath(reuse.release)] : [])]), privateRoot = await child(root, 'private'), publicRoot = await child(root, 'public');
   const folders = new Map<string, OutputFolder>([['', publicRoot]]);
   const rows: Plan['rows'] = captured.source.rows.map(r => {
     const reason = r.upstreamReasons.join('; '); requireThat(reason.length <= 1024, 'upstream-reason-byte-cap');
     return { row: r.row, id: r.id, sku: r.sku, product: r.product, price: r.price, status: reason ? 'held' : 'included', reasons: [],
       cells: TARGETS.map(target => reason ? { target, status: 'held', reason } : { target, status: 'ready' }) };
   });
-  const plan: Plan = { version: 1, request: req, sourceSha256: digest(captured.source), rows, files: [], pages: [] };
-  let totalBytes = 0;
-  async function stage(file: Plan['files'][number], bytes: Buffer, pages: number): Promise<void> {
-    totalBytes += bytes.length; requireThat(totalBytes <= CAPS.publicBytes, 'public-byte-cap');
-    checkArtifact(bytes, file, pages);
+  let plan: Plan = { version: 1, request: req, sourceSha256: digest(captured.source), rows, files: [], pages: [] };
+  let totalBytes = 0, adjacentPngDecodes = 0, adjacentPngProofReuses = 0;
+  async function stage(file: Plan['files'][number], bytes: Buffer, pages: number, capsule?: ArtifactCapsule): Promise<void> {
+    stopped(); totalBytes += bytes.length; requireThat(totalBytes <= CAPS.publicBytes, 'public-byte-cap');
+    if (capsule) { capsule.verify(bytes, file); adjacentPngProofReuses++; } else checkArtifact(bytes, file, pages);
     if (file.kind === 'channel' && !folders.has(file.channel!)) folders.set(file.channel!, await child(publicRoot, file.channel!));
     await writePublic(folders, file.path, bytes); plan.files.push(file);
   }
+  since = performance.now();
   const session = await layouts.openLayouts(context);
+  timings.rendererStartupMs = performance.now() - since;
+  const producer = session.planCell ? producerIdentity(session.identity, captured.font) : undefined;
+  const render: RenderRecord | undefined = producer ? { version: 1, producer: producer.producer, unavailable: producer.unavailable,
+    previous: previous?.evidence ?? null, cells: rows.flatMap(r => CHANNELS.map(channel => ({ row: r.row, id: r.id, channel,
+      input: null, key: null, outcome: 'held' as const, reason: 'current-held' as const, previousSha256: null }))) } : undefined;
+  if (render) plan = { ...plan, version: 2, render };
+  timings.preflightMs = 0; timings.renderMs = 0; timings.reuseMs = 0; timings.stageMs = 0;
   try {
     for (let i = 0; i < rows.length; i++) {
-      const row = rows[i]!, selected = captured.source.rows[i]!;
+      stopped(); const row = rows[i]!, selected = captured.source.rows[i]!;
       if (selected.upstreamReasons.length) continue;
       const photo = await captured.photo(selected);
       for (let c = 0; c < CHANNELS.length; c++) {
         const channel = CHANNELS[c]!, size = SIZES[channel];
+        let capsule: ArtifactCapsule | undefined;
         try {
-          const rendered = await session.render(channel, promotion(selected), photo);
+          since = performance.now();
+          const planned = session.planCell ? await session.planCell(channel, promotion(selected), photo) : undefined;
+          capsule = planned?.capsule;
+          timings.preflightMs += performance.now() - since;
+          const input = planned?.input;
+          const selection = input && previous ? previous.find(input, producer?.producer ?? null)
+            : { reason: producer?.producer ? 'cold' as const : 'current-producer-unqualified' as const };
+          const record = render?.cells[i * 3 + c];
+          if (record && input && producer?.producer) { record.input = input; record.key = cellKey(producer.producer, input); }
+          requireThat(!selection.file || (planned && capsule), 'reuse-capsule-required');
+          since = performance.now();
+          stopped();
+          const prior = selection.file && planned && capsule ? await previous!.bytes(selection.file, capsule) : undefined;
+          if (prior) adjacentPngDecodes++;
+          const rendered = selection.file && planned && prior ? await planned.reuse(prior, selection.file, selection.file)
+              : planned ? await planned.render() : await session.render(channel, promotion(selected), photo);
+          if (prior) adjacentPngProofReuses++;
+          timings[selection.file ? 'reuseMs' : 'renderMs']! += performance.now() - since;
+          if (record) { record.outcome = selection.file ? 'reused' : 'rendered'; record.reason = selection.reason;
+            record.previousSha256 = selection.file?.sha256 ?? null; }
           requireThat(Buffer.isBuffer(rendered.bytes) && rendered.bytes.length <= CAPS.png && rendered.width === size.width && rendered.height === size.height, 'invalid-channel-render');
           const file: ChannelEvidence = { path: channelPath(channel, row.id), sha256: sha256(rendered.bytes), bytes: rendered.bytes.length, kind: 'channel', channel, rowId: row.id,
             photoBox: rect(rendered.photoBox, size.width, size.height), textBoxes: boxes(rendered.textBoxes, size.width, size.height) };
-          await stage(file, rendered.bytes, 0);
+          since = performance.now(); await stage(file, rendered.bytes, 0, prior ? capsule : undefined); timings.stageMs += performance.now() - since;
         } catch (error) {
           if (!(error instanceof layouts.LayoutHold)) throw error;
           row.cells[c] = { target: channel, status: 'held', reason: heldReason(error) };
-        }
+          const record = render?.cells[i * 3 + c]; if (record) { record.outcome = 'held'; record.reason = 'current-held'; record.previousSha256 = null; }
+        } finally { capsule?.close(); }
       }
     }
   } finally { await session.close(); }
+  since = performance.now();
   let eligible = captured.source.rows.filter(r => !r.upstreamReasons.length), triedRows = 0;
   while (eligible.length) {
+    stopped();
     triedRows += eligible.length; requireThat(triedRows <= CAPS.sheetTriedRows, 'sheet-retry-work-cap');
     try {
       const sheet = await sheets.buildLineSheet(context, eligible.map(promotion), async p => {
@@ -86,6 +125,7 @@ export async function prepare(input: Request, destination: string): Promise<Chec
       eligible = eligible.filter(r => !error.rowIds.includes(r.id));
     }
   }
+  timings.sheetMs = performance.now() - since; since = performance.now();
   rows.forEach(refresh);
   const validated = parsePlan(plan, captured.source);
   for (const [name, value] of [['source.json', captured.source], ['plan.json', validated], ['approval.json', seal(validated, captured.source)]] as const) {
@@ -93,17 +133,22 @@ export async function prepare(input: Request, destination: string): Promise<Chec
   }
   await writeExclusive(root, 'proof.html', proof(validated, captured.source));
   const check = await checked(root.path, 'plan', undefined, false);
-  await captured.unchanged(); await check.unchanged();
-  return complete(root, completion(check.approval), async () => {
+  await captured.unchanged(); await previous?.unchanged(); await producer?.unchanged(); stopped(); await check.unchanged();
+  const completedPlan = await complete(root, completion(check.approval), async () => {
     await check.unchangedAfterCompletion();
     const completed = await checked(root.path, 'plan', check.approval);
-    await captured.unchanged(); await completed.unchanged();
+    await captured.unchanged(); await previous?.unchanged(); await producer?.unchanged(); stopped(); await completed.unchanged();
     return completed;
   });
+  timings.finalAuditMs = performance.now() - since;
+  timings.totalMs = performance.now() - start + (producer?.identityMs ?? 0);
+  completedPlan.preparation = { timings, identityMs: producer?.identityMs ?? 0, ...(render ? { reuse: reuseSummary(render) } : {}),
+    counters: { ...session.counters?.(), adjacentPngDecodes, adjacentPngProofReuses } };
+  return completedPlan;
 }
 
 export async function publish(planDirectory: string, approval: string, destination: string): Promise<EditionRelease> {
-  hash(approval);
+  stopped(); hash(approval);
   const sourceRoot = localPath(planDirectory), reviewed = await checked(sourceRoot, 'plan', approval);
   const unchangedCatalog = await assertCatalog(reviewed.plan.request, reviewed.source);
   const root = await fresh(destination, [sourceRoot, reviewed.source.catalog]);
@@ -111,6 +156,7 @@ export async function publish(planDirectory: string, approval: string, destinati
   const folders = new Map<string, OutputFolder>([['', publicRoot]]);
   for (const channel of CHANNELS) if (reviewed.plan.files.some(f => f.channel === channel)) folders.set(channel, await child(publicRoot, channel));
   for (const file of reviewed.plan.files) {
+    stopped();
     const bytes = await read(join(sourceRoot, 'public', file.path), file.kind === 'channel' ? CAPS.png : CAPS.pdf);
     checkArtifact(bytes, file, reviewed.plan.pages.length); await writePublic(folders, file.path, bytes);
   }
@@ -124,7 +170,7 @@ export async function publish(planDirectory: string, approval: string, destinati
   return complete(root, { version: 1, kind: 'campaign-release', approval, zip }, async () => {
     await final.unchangedAfterCompletion();
     const completed = await checked(root.path, 'release', approval);
-    await unchangedCatalog(); await reviewed.unchanged(); await completed.unchanged();
+    await unchangedCatalog(); await reviewed.unchanged(); stopped(); await completed.unchanged();
     return result;
   });
 }
