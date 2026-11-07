@@ -11,6 +11,7 @@ import {
   cleanupRecoveryCheckpoint,
 } from '@/lib/platform/sessionRecovery';
 import { errorMessage } from '@/lib/platform/errors';
+import { snapshotNotificationDetails, type NotificationDetail } from '@/lib/platform/notifications';
 import {
   ensureReadPermission,
   ensureReadWritePermission,
@@ -335,7 +336,7 @@ export interface DocumentLifecyclePorts {
     sourceLayerIdByRuntimeId: ReadonlyMap<string, string>;
   };
   readonly setCloseDocumentRequest: (request: CloseDocumentRequest | null) => void;
-  readonly showToast: (message: string, tone?: ToastTone, action?: ToastAction) => void;
+  readonly showToast: (message: string, tone?: ToastTone, action?: ToastAction, details?: readonly NotificationDetail[]) => void;
   readonly sourceDocumentDraftIsActive: () => boolean;
   readonly sourceDocumentEditIsActive: () => boolean;
   readonly strokeRef: MutableRefObject<StrokeSession | null>;
@@ -747,7 +748,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
           }
 
           if (loadedLayer.mask) {
-            compositor.resources.uploadMaskData(
+            compositor.resources.uploadMaskDataTopDown(
               loadedLayer.layer.id,
               loadedLayer.mask.width,
               loadedLayer.mask.height,
@@ -975,7 +976,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
           const mask = sourceLayerId ? project.maskAssets[sourceLayerId] : undefined;
 
           if (mask) {
-            compositor.resources.uploadMaskData(layer.id, mask.width, mask.height, mask.data);
+            compositor.resources.uploadMaskDataTopDown(layer.id, mask.width, mask.height, mask.data);
           }
         }
 
@@ -987,15 +988,17 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         throw error;
       }
       const warningSummary = photoshop.photoshopWarningSummary(project.warnings);
+      const warningDetails = snapshotNotificationDetails(project.warnings);
       deferOpenPublication(options, () => {
         if (options.recordRecent !== false) {
           rememberRecentFile(file.name, 'project');
           captureRecentAssetRef.current(file.name, 'project', options.recentCaptureToken);
         }
-        showToast(
-          warningSummary ? `Opened ${file.name} · ${warningSummary}` : `Opened ${file.name}`,
-          warningSummary ? 'info' : 'success',
-        );
+        if (warningSummary) {
+          showToast(`Opened ${file.name} · ${warningSummary}`, 'info', undefined, warningDetails);
+        } else {
+          showToast(`Opened ${file.name}`, 'success');
+        }
       });
     },
     [captureRecentAssetRef, compositorRef, confirmDiscardIfNeeded, isPhotoshopFileCandidate, remapImportedProjectIds, rememberRecentFile, setLoadedDocument, showToast, tabTransitionRef],
@@ -3470,7 +3473,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
             throw new Error(`Library snapshot is corrupt: layer mask for “${layer.name}” is unavailable.`);
           }
           assertSnapshotResourcePixels(mask, sourceSize.w, sourceSize.h, `mask for “${layer.name}”`);
-          compositor.resources.uploadMaskData(layer.id, mask.width, mask.height, snapshotRgbaToMask(mask.data, mask.width, mask.height));
+          compositor.resources.uploadMaskDataTopDown(layer.id, mask.width, mask.height, snapshotRgbaToMask(mask.data, mask.width, mask.height));
         }
 
         if (runtimeDocument.selection) {

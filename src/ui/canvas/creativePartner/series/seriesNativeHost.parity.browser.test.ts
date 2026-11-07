@@ -132,7 +132,11 @@ describe('detached series native parity', () => {
             const originalModel = JSON.stringify(source);
             const pixels = Uint8Array.from({ length: width * height * 4 }, (_, index) => index % 4 === 3 ? 255 : 60 + (Math.floor(index / 4) + index % 4 * 13) % 80);
             const upper = Uint8Array.from(pixels, (value, index) => index % 4 === 3 ? 160 : value + 8);
-            const mask = Uint8Array.from({ length: pixels.length }, (_, index) => index % 4 === 3 ? 255 : Math.floor(index / 4) % 2 ? 64 : 192);
+            const mask = Uint8Array.from({ length: pixels.length }, (_, index) => {
+              if (index % 4 === 3) return 255;
+              const pixel = Math.floor(index / 4);
+              return Math.floor(pixel / width) < height / 2 ? (pixel % 2 ? 64 : 192) : (pixel % 2 ? 224 : 32);
+            });
             const resources = new Map([['base-resource', pixels], ['upper-resource', upper], ['mask-resource', mask]]);
             const project: import('@/lib/library/types').LibraryProject = { id: 'project-1', name: 'Photos', createdAt: 1, updatedAt: 2,
               documents: [{ id: 'target-1', title: 'Photo', width, height, layerCount: source.layers.length, thumbnail: null,
@@ -163,7 +167,7 @@ describe('detached series native parity', () => {
                       if (!renderer.captureLayerResourceWitness(layer.id, width, height)) throw new Error('Oracle source upload failed');
                     }
                     const storedMask = snapshot.readMaskPixels?.(layer);
-                    if (storedMask) renderer.resources.uploadMaskData(layer.id, width, height, Float32Array.from({ length: width * height }, (_, index) => storedMask.data[index * 4]! / 255));
+                    if (storedMask) renderer.resources.uploadMaskDataTopDown(layer.id, width, height, Float32Array.from({ length: width * height }, (_, index) => storedMask.data[index * 4]! / 255));
                   }
                   const raw = renderer.captureCreativeNativeSnapshot(snapshot.document);
                   if (!raw) throw new Error('Oracle native frame unavailable');

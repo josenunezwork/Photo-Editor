@@ -78,6 +78,27 @@ results remain under `qualification/working-set`.
 
 ## Current npm entry qualification
 
+The PSD integration at `1887d2297fdac2f12df0a8dc4cd0829db706541e` refreshes the
+reviewed source closure to 2,935 files and 70,417,645 bytes. Fresh ordinary npm
+preparation and verification passed in 42.707 and 41.542 seconds on the pinned
+local runtime. The new pair retains all 29 native layer resources and the prior
+pristine images exactly.
+
+Both files passed 23 ordinary-editor gates in a fresh replay, including text,
+detail and vector edits, Undo/Redo, Save As, actual Close Document and distinct-ID
+reopen, and a second text revision. Complete exported images and saved resources
+return exactly. Root inspected the full-size pristine and edited designs. The
+historical flat/native text and marker differences below remain separately measured.
+
+The first replay harness accidentally counted console warnings as runtime errors.
+Its failure remains retained. An independently reviewed severity correction keeps
+every warning separately and restores the historical runtime-error classification.
+The wholly fresh pair records zero page or console errors. Canvas font-stretch
+percentage and Apple metadata warnings remain documented product findings. The
+original-trigger cancellation smoke exits 130 with HOLD and has 34 clean post-exit
+observations. Private evidence is under psd-track-20261107/qualification/integrated-native-01
+and integrated-native-02. These timings describe one local sequence.
+
 The cleanup-qualified implementation is `df9ab0caa3b209af40f34742af38f445997cadfc`.
 Its source and dependency manifests bind the exact local renderer and installed runtime.
 The qualification covers C01 landscape and C08 square, with 15 and 14 editable layers.

@@ -79,7 +79,7 @@ const defaults: SeriesNativeHostDepsV1 = {
       installMask(layer, pixels) {
         const mask = new Float32Array(pixels.width * pixels.height);
         for (let index = 0; index < mask.length; index++) mask[index] = pixels.data[index * 4]! / 255;
-        renderer.resources.uploadMaskData(layer.id, pixels.width, pixels.height, mask);
+        renderer.resources.uploadMaskDataTopDown(layer.id, pixels.width, pixels.height, mask);
         return capture(layer, pixels);
       },
       raw: (value, layerId) => { renderer.invalidate(); return renderer.captureCreativeNativeSnapshot(value, layerId); },

@@ -757,6 +757,8 @@ Single investigations and repairs that did not belong to a numbered series.
 | Spec | Title |
 |---|---|
 | [gia-plain-psd-text.md](gia-plain-psd-text.md) | Bounded editable point text in PSD interchange |
+| [psd1-editable-levels-import.md](psd1-editable-levels-import.md) | Non-clipped RGB8 composite Levels imports and explicit Fill-opacity loss records |
+| [psd4-import-warning-details.md](psd4-import-warning-details.md) | Retained layer-bound import warnings in session notification history |
 
 ## MKT — marketplace-ready batch
 
@@ -802,3 +804,10 @@ Single investigations and repairs that did not belong to a numbered series.
 | Spec | Scope |
 |---|---|
 | [gia-variant-review-holds.md](gia-variant-review-holds.md) | Host-bound review reservations for distinct accepted image variants and repair-support regression coverage. |
+
+## PSD mask hydration
+
+| Spec | Scope |
+|---|---|
+| [psd2-canonical-mask-hydration.md](psd2-canonical-mask-hydration.md) | Canonical persisted-mask upload, source orientation and native save/reopen preservation. |
+| [psd3-explicit-sampler-bindings.md](psd3-explicit-sampler-bindings.md) | Deterministic optional sampler bindings for nested compositor and layer-style draws. |

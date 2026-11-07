@@ -1,3 +1,4 @@
+import { importPhotoshopLevels, photoshopAdjustmentImportCopy } from './photoshopAdjustmentImport';
 import { photoshopTextImportLosses } from './photoshopTextImportFidelity';
 import { exportPhotoshopPointText, importPhotoshopPointTextAnchor, photoshopPointTextFontFamily } from './photoshopTextExport';
 import { warningSummaryLine } from '@/lib/project/warningSummaryLine';
@@ -27,6 +28,7 @@ import { clampNumber } from '@/lib/mathUtils';
 import { createDocument, type Document } from '@/model/Document';
 import type { Guide } from '@/model/Guide';
 import {
+  createAdjustmentLayer,
   createGroupLayer,
   createRasterLayer,
   createSmartObjectContent,
@@ -170,7 +172,7 @@ const PHOTOSHOP_CAPABILITY_ENTRIES = [
   { area: 'Clipping', import: 'full', export: 'full', note: 'Same-parent clipping runs are preserved and invalid runs are normalized by the document model.' },
   { area: 'Bitmap masks', import: 'partial', export: 'partial', note: 'Mask pixels and enabled state are preserved; feather, density, vector editability, and independent mask transforms are not.' },
   { area: 'Text', import: 'partial', export: 'partial', note: 'Character style runs import as editable runs over one layer-level default, but only for family, size, colour, weight, italic, stretch, and tracking. Original unsupported character styling, text geometry, paragraph layout, or per-run leading keeps the supplied raster preview without editable text; unsupported text without a preview is rejected. Mapped mixed character runs remain editable. Plain single-line point text in supported standard font faces exports editable metadata with its raster preview. Rich, boxed, transformed, or unsupported text stays raster-only; external font substitution and redraw can change layout.' },
-  { area: 'Adjustment, vector, and smart layers', import: 'partial', export: 'none', note: 'Available raster previews import as ordinary raster layers; source semantics are not reconstructed.' },
+  { area: 'Adjustment, vector, and smart layers', import: 'partial', export: 'none', note: 'Non-clipped RGB 8-bit composite Levels with identity color channels, Normal blending, full Fill and no unsupported masks or special features import as editable perceptual adjustments. Other special layers use available raster previews; their source semantics are not reconstructed.' },
   { area: 'Layer effects', import: 'partial', export: 'partial', note: 'Drop shadow, inner shadow, outer/inner glow, bevel, stroke, colour overlay, and gradient overlay import onto raster layers as editable layer styles, in Photoshop\'s paint order, with each effect\'s angle converted to this renderer\'s own convention. Effects on a GROUP are refused rather than attached, because layer styles render on raster layers only. Satin and Pattern Overlay have no counterpart. Per-effect blend modes, contours, spread/choke, noise, technique, gradients beyond two stops, and non-colour stroke fills are reported, not approximated. On export the same eight styles are written back as real Photoshop effects, reproducing what this renderer drew rather than Photoshop\'s authoring conventions: styles composite src-over here, so they are written Normal where Photoshop would customarily use Multiply or Screen, and that divergence is reported. Photoshop keeps one slot each for outer glow, inner glow, and bevel, so a second instance of those is dropped with a warning; disabled styles are omitted.' },
   { area: 'Blend If', import: 'partial', export: 'partial', note: 'The four-stop This Layer / Underlying Layer bands round-trip. Photoshop keeps a composite-gray band AND an independent band per channel and multiplies all of them; this model carries one selector, so exactly one non-default band is reconstructed and any additional band is reported lossy. Gray is Rec.709 luma on encoded values, matching the in-app histogram rather than Photoshop\'s composite gray, so stops round-trip exactly while a saturated-colour result can differ.' },
   { area: 'Color profiles and precision', import: 'partial', export: 'partial', note: 'Bitmap/Grayscale/RGB PSDs import into sRGB; 16/32-bit data converts to 8-bit sRGB and embedded ICC bytes are not exposed by ag-psd.' },
@@ -187,6 +189,7 @@ export const PHOTOSHOP_CAPABILITY_REPORT: PhotoshopCapabilityReport = Object.fre
 interface ImportContext {
   /** Resolved once up front so layer-effect `UnitsValue` measurements in physical units can convert. */
   dpi: number;
+  header: PhotoshopHeader;
   idByPsdId: Map<number, string>;
   /**
    * Style ids come from their own counter. `nextLayerId` doubles as the fallback name index in
@@ -376,6 +379,7 @@ export function parsePhotoshopBuffer(
   const dpi = readResolution(psd, warnings);
   const context: ImportContext = {
     dpi,
+    header,
     idByPsdId: new Map(),
     nextStyleId: 1,
     layerAssets: {},
@@ -418,6 +422,24 @@ export function parsePhotoshopBuffer(
     if (!compositeAsset) {
       throw new Error('PSD contains no importable raster layer or composite image.');
     }
+
+    let retainedCount = 0;
+    for (const layer of layers) {
+      if (layer.type === 'adjustment') {
+        // Each imported layer has a unique ID, and this omission is emitted once here.
+        warnings.push({
+          code: 'adjustment-omitted-composite-fallback',
+          layerId: layer.id,
+          layerName: layer.name,
+          message: 'The editable adjustment was omitted when the PSD composite was imported as a flattened layer.',
+          severity: 'lossy',
+        });
+      } else {
+        layers[retainedCount] = layer;
+        retainedCount += 1;
+      }
+    }
+    layers.length = retainedCount;
 
     const flattened = createRasterLayer({
       id: nextImportedId(context, 'flattened'),
@@ -733,6 +755,26 @@ function appendImportedSiblings(
       output.push(group);
       appendImportedSiblings(source.children, group.id, documentWidth, documentHeight, context, output, `${layerPath}.children`);
       continue;
+    }
+
+    if (source.adjustment?.type === 'levels') {
+      const result = importPhotoshopLevels(source, context.header.colorMode, context.header.bitsPerChannel);
+      if (result.node) {
+        const adjustment = createAdjustmentLayer({
+          id, name, width: documentWidth, height: documentHeight,
+          effects: [result.node], parentId,
+          clipToBelow: false,
+          adjustmentScope: 'backdrop',
+          adjustmentSelection: 'ignore',
+          colorLabel: importLayerColor(source.layerColor),
+          locked: importLocked(source, context.warnings, { id, name }),
+          opacity: clampOpacity(source.opacity, context.warnings, { id, name }),
+          visible: source.hidden !== true,
+        });
+        output.push(adjustment);
+        continue;
+      }
+      addWarning(context.warnings, 'levels-editable-import-refused', photoshopAdjustmentImportCopy.rejected(result.reason), 'lossy', { id, name });
     }
 
     const specialKind = photoshopSpecialLayerKind(source);
@@ -2020,6 +2062,10 @@ function noteUnsupportedLayerMetadata(
   layer: Pick<Layer, 'id' | 'name'>,
   group: boolean,
 ): void {
+  if (source.fillOpacity !== undefined && source.fillOpacity !== 1) {
+    addWarning(warnings, 'fill-opacity-not-imported', photoshopAdjustmentImportCopy.fillDiscarded(source.fillOpacity), 'lossy', layer);
+  }
+
   if (source.effects && group) {
     // `Compositor.hasActiveStyles` requires `layer.type === 'raster'`, so styles attached to a group
     // would inspect and save correctly while rendering nothing at all. Refusing them loudly beats
@@ -2274,10 +2320,11 @@ function exportPixelData(
 }
 
 function activeImportedLayerId(psd: Psd, layers: readonly Layer[], idMap: Map<number, string>): string | null {
+  const survivingLayerIds = new Set(layers.map((layer) => layer.id));
   for (const id of psd.imageResources?.layerSelectionIds ?? []) {
     const mapped = idMap.get(id);
 
-    if (mapped) {
+    if (mapped && survivingLayerIds.has(mapped)) {
       return mapped;
     }
   }

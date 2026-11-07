@@ -234,6 +234,18 @@ export function NotificationCenter({ active, history, onClearHistory, onDismiss 
                     {toneIcon(notification.tone)}
                     <div className="min-w-0 flex-1">
                       <div className="break-words text-[11px] leading-4 text-secondary">{notification.message}</div>
+                      {notification.details?.length ? (
+                        <details className="mt-1 text-[11px] leading-4 text-secondary">
+                          <summary className="focus-ring cursor-pointer rounded text-primary">{NOTIFICATION_CENTER_COPY.details}</summary>
+                          <ul className="mt-1 space-y-1">
+                            {notification.details.map((detail, index) => (
+                              <li className="break-words [overflow-wrap:anywhere]" key={index}>
+                                {detail.layerName ? <span>“{detail.layerName}” — </span> : null}{detail.message}
+                              </li>
+                            ))}
+                          </ul>
+                        </details>
+                      ) : null}
                       <div className="mt-0.5 text-[10px] text-secondary">{notificationAgeLabel(notification.createdAt)}</div>
                     </div>
                     {notification.action ? (

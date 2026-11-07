@@ -4,6 +4,7 @@ import {
   appendNotificationHistory,
   notificationAgeLabel,
   notificationAutoDismissDelay,
+  snapshotNotificationDetails,
   type EditorNotification,
 } from './notifications';
 
@@ -19,6 +20,26 @@ describe('notificationAutoDismissDelay', () => {
   it('lets success and informational feedback clear after a readable interval', () => {
     expect(notificationAutoDismissDelay('success')).toBeGreaterThanOrEqual(4_000);
     expect(notificationAutoDismissDelay('info')).toBeGreaterThan(notificationAutoDismissDelay('success') ?? 0);
+  });
+});
+
+describe('snapshotNotificationDetails', () => {
+  it('copies and freezes ordered details without applying the history event limit', () => {
+    const source = Array.from({ length: 30 }, (_, index) => ({
+      layerName: 'Repeated layer',
+      message: `Warning ${index.toString()}`,
+    }));
+    const details = snapshotNotificationDetails(source);
+    const history = appendNotificationHistory([], { ...notice(1), details });
+
+    source[0]!.message = 'Changed later';
+    source.reverse();
+    expect(history).toHaveLength(1);
+    expect(history[0]?.details).toHaveLength(30);
+    expect(history[0]?.details?.[0]).toEqual({ layerName: 'Repeated layer', message: 'Warning 0' });
+    expect(history[0]?.details?.[29]?.message).toBe('Warning 29');
+    expect(Object.isFrozen(details)).toBe(true);
+    expect(Object.isFrozen(details[0])).toBe(true);
   });
 });
 

@@ -15,6 +15,8 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 ## [Unreleased]
 
 ### Added
+- Eligible non-clipped RGB8 composite Levels layers in Photoshop files import as editable native adjustments. Import warnings identify unsupported settings, discarded Fill opacity and adjustments omitted when only a flattened composite is available.
+- Recent notifications retains the complete layer-specific PSD import warning list behind **Details**, including after the brief notification is dismissed. **Clear History** removes those session records.
 - **Prepare Image Sizes…** creates named white-background PNG sizes from supported local JPEG and PNG files, including Full HD landscape and portrait. Select ready outputs together, inspect them at Fit or Native size and deliver an exact subset as a ZIP or folder. Available from File and the Project Hub. [Prepare Image Sizes](docs/IMAGE_SIZE_PACK.md).
 - Photo crop jobs can reuse exact protected areas, focal points and margins from a completed earlier job when the source photos match. The imported markings become drafts for fresh review at the new sizes. [Reuse Framing](docs/PHOTO_CROPS.md).
 - Selected product feature cards can become editable native working files in batches of up to four on the qualified local runtime. Each file contains separate text, photo and vector layers for further editing. [Editable Feature Projects](docs/FEATURE_PROJECTS.md).
@@ -84,6 +86,8 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - The optional agentic build can use a paired local SAM 2.1 worker to preview point- or rectangle-prompted object masks and apply an ordinary selection with Undo. Inference runs on the Mac GPU; the existing offline selection model remains available.
 
 ### Fixed
+- Persisted bitmap masks retain their saved orientation when opening PSDs, native projects, Library snapshots and recovered documents.
+- Complex nested layer compositions render and export without the stale optional-sampler feedback error reproduced on a layered branding design.
 - Distinct generated image variants can consume their reserved expert reviews and reach the selector under the existing task budget.
 - Local Camera Intake supports additional progressive JPEG scan selectors and bounded ICC v2 metadata during appearance review. Two previously held product photos passed full-resolution comparison against independent sRGB decodes. [Supported Camera Inputs](docs/CAMERA_INTAKE.md).
 - Editing a vector marker keeps its authored color. Undo restores the original edge pixels, including those in projects opened on a different graphics backend. The editor checks available memory before allocating the edit and its history.

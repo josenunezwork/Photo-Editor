@@ -183,7 +183,9 @@ import { estimateAgentCanvasCapability } from '@/lib/automation/agent/execution/
 import {
   appendNotificationHistory,
   notificationAutoDismissDelay,
+  snapshotNotificationDetails,
   type EditorNotification,
+  type NotificationDetail,
 } from '@/lib/platform/notifications';
 import { recordDiagnostic } from '@/lib/platform/errorLog';
 import { brushCursorMetrics } from '@/lib/shell/brushCursor';
@@ -4687,10 +4689,13 @@ export function CanvasView() {
     zoomReadoutTimeoutRef.current = window.setTimeout(() => setZoomReadout(null), 700);
   }, []);
 
-  const showToast = useCallback((message: string, tone: ToastTone = 'info', action?: ToastAction) => {
+  const showToast = useCallback((message: string, tone: ToastTone = 'info', action?: ToastAction, details?: readonly NotificationDetail[]) => {
     toastIdRef.current += 1;
     const id = toastIdRef.current;
     const notification: EditorNotification = { action, createdAt: Date.now(), id, message, tone };
+    const historyNotification: EditorNotification = details?.length
+      ? { ...notification, details: snapshotNotificationDetails(details) }
+      : notification;
     // Mirror error-tone toasts into the local diagnostic ring buffer so an
     // exported bug report counts surfaced failures as well as uncaught throws.
     // Display text can name private files; only a fixed code enters diagnostics.
@@ -4699,7 +4704,7 @@ export function CanvasView() {
       recordDiagnostic({ kind: 'notification', code: 'editor-notification', message: 'editor-notification-error' });
     }
     setToasts((current) => [...current, notification]);
-    setNotificationHistory((current) => appendNotificationHistory(current, notification));
+    setNotificationHistory((current) => appendNotificationHistory(current, historyNotification));
     const delay = notificationAutoDismissDelay(tone);
 
     if (delay !== null) {
@@ -5342,7 +5347,7 @@ export function CanvasView() {
           }
 
           if (loaded.mask) {
-            compositor.resources.uploadMaskData(
+            compositor.resources.uploadMaskDataTopDown(
               loaded.layer.id,
               sourceSize.w,
               sourceSize.h,

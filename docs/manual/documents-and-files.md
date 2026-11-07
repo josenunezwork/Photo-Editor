@@ -494,7 +494,8 @@ Open a `.psd` like any other document. Decoding uses the `ag-psd` library.
 | Clipping | full | full | Same-parent clipping runs preserved; invalid runs normalized |
 | Bitmap masks | partial | partial | Mask pixels and enabled state survive; feather, density, vector editability, independent mask transforms do not |
 | Text | partial | partial | Supported character runs import editable with a raster preview; unsupported original semantics retain raster only, or reject import if no preview exists; a bounded plain point-text subset exports editable metadata |
-| Adjustment and vector layers | partial | none | Raster previews import as ordinary raster layers; source semantics are not reconstructed |
+| Adjustment layers | partial | none | Eligible non-clipped RGB8 composite Levels import editable; other adjustments use available raster previews or explicit omission warnings |
+| Vector layers | partial | none | Raster previews import as ordinary raster layers |
 | Smart objects | partial | none | Import with the Smart Object marker set and Photoshop's rendered preview as their pixels; the embedded PSB source is not read (see [Smart Objects](layers.md#smart-objects)) |
 | Layer effects | partial | partial | Eight effects round-trip as editable Layer Styles (details below); everything else is reported, not silently approximated |
 | Blend If | partial | partial | One channel selector round-trips; a file carrying a gray band *and* per-channel bands reports the extra bands as lossy |
@@ -506,6 +507,19 @@ embedded smart-object file references (no PSD path is ever dereferenced), flatte
 metadata, colour-mode conversion, precision conversion, the assumed sRGB profile, omitted group
 masks, secondary masks, non-editable vector masks, and — when no editable raster layers were
 available — a single flattened composite layer.
+
+Open **Recent notifications** and expand **Details** to read every PSD import warning
+with its layer name. The list survives dismissal of the brief notification and
+closing or switching documents during the session. **Clear History** removes it.
+
+Editable Levels admission requires an RGB8 document, composite-channel controls,
+identity individual RGB channels, Normal blending, full Fill and supported mask
+and layer settings. Clipped Levels, pixel masks, advanced blending and unsupported
+parameters receive explicit warnings. An admitted adjustment retains its source
+order, parent, visibility and opacity, and can be edited in the Inspector. Native
+project saves preserve it. PSD export reports the loss of native adjustment effects.
+When only the document-wide flattened composite can be imported, its merged pixels
+are retained and each omitted adjustment is identified in the warning details.
 
 Text warnings distinguish editable layout approximation from unsupported text
 retained only as rendered pixels. Unsupported text without a rendered preview
