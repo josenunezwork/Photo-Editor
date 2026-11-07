@@ -82,3 +82,29 @@ exact absent and restored-zero-coverage pixels, sampler units, Has flags and
 NO_ERROR. A separate unmodified-source checkout will receive only the two new
 test files to demonstrate the failures. Actual counts and failure causes must
 be recorded. Source review alone does not close runtime qualification.
+
+## Runtime qualification
+
+All sixteen targeted GPU cases fail against the unmodified production source.
+Fourteen expose GL feedback errors under framebuffer reuse, and two normal nested
+compositions fail before texture copy. Candidate 425c861dd passes all sixteen,
+plus thirty-four existing adjustment-mask, native-series and regional-history GPU
+cases. The combined integration independently passes the same fifty GPU cases.
+
+Normal UI import now renders the full 2800 × 2500 Branding composition with all
+87 imported layers and 63 raster resources. Its independently pinned mask, ordinary
+mask Undo/Redo and two actual native save-close-open cycles pass. The pouch control
+retains its prior complete PNG exactly. An additional Water Bottle PSD renders at
+4500 × 3375 and completes two native cycles. All three designs retain exact full
+PNGs, supported resources and normalized structure through their six cycles.
+
+Independent visual inspection remains partial against creator-saved appearances.
+Branding has different background color, disc texture and shading. Both device
+artworks are present and legible. Water Bottle has label tone and reflection
+differences, with its source group mask still unsupported. The pouch retains known
+print and reflection differences. These results support the repaired rendering
+mechanism and native round trips while documenting the remaining import losses.
+
+Private records are under psd-track-20261107/qualification/sampler-regression-01,
+trials/sampler-render-01 and analysis/branding-visual-review-01. Source files,
+dependencies and protected prior artifacts pass their preservation checks.

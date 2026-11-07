@@ -106,3 +106,24 @@ masked-pixel holdout remain open. This checkpoint authorizes private runtime tes
 The shared dimension-changing replacement path temporarily retains both the old
 and staged mask. Allocation/upload failure preserves the previous resource and
 generation. Valid legacy upload row order and raw resource snapshots are preserved.
+
+## Runtime qualification
+
+The six-case mask-hydration trial passed on 3cbec3843. Fresh pouch import, the
+retained legacy archive and four asymmetric synthetic mask cases completed twelve
+actual save, close and reopen cycles. Full exported PNGs, mask coverage, raster
+resources and normalized layer structure returned exactly. Ordinary mask toggling
+and Undo/Redo preserved the same state. Library and dirty-recovery entry checks
+also retained exact masks and full images. Independent archive inspection checked
+all fourteen saved mask members. Earlier reversed-mask outputs remain retained.
+
+The subsequent sampler trial on 425c861dd added the real Branding and Water Bottle
+PSDs alongside the pouch. Their six native cycles retained all 162 saved raster
+member instances and eight supported mask instances exactly. The bottle's Reflection
+group mask remains unsupported. The pouch's printed tones and reflections still
+differ from its creator-saved reference. This qualification covers canonical
+hydration and native persistence, with appearance fidelity recorded separately.
+
+Private evidence is under psd-track-20261107/trials/mask-hydration-01 and
+trials/sampler-render-01, including full-size images, independent byte audits,
+source preservation and ordinary UI lifecycle receipts.

@@ -829,6 +829,15 @@ can show banding on aggressive tone moves.
 
 ## Saving and interchange
 
+PSD import can reconstruct eligible non-clipped Levels layers as native editable
+adjustments. This subset requires RGB8, composite-channel controls with identity
+individual RGB channels, Normal blending, full Fill and supported layer settings.
+Masks must be absent or implicit full-white masks with zero bounds and supported
+metadata. The imported node uses perceptual Levels and ignores the current selection.
+Edit its controls in the Inspector and save a native project to retain editability.
+Clipped Levels and unsupported variants produce layer-specific warnings. A
+composite-only fallback retains the merged image and records omitted adjustments.
+
 | Format | Adjustment nodes |
 | --- | --- |
 | `.gimpshop` (Save Project) | Preserved, editable, with parameters, enabled state, and per-node opacity. Document-owned 3D LUT payloads are carried as bounded local archive assets. |
@@ -844,9 +853,10 @@ layers as editable Layer Styles. Effects on groups are refused; Satin and Patter
 dropped; and unsupported blend modes, colour spaces, units, measurements, parameters, or excessive
 effect counts produce granular per-layer loss records. PSD export writes the same eight Layer Style
 types as real Photoshop effects, while recording losses such as Normal-blend normalization, extra
-single-slot effects, and omitted disabled styles. The open/export toast summarizes warning counts
-rather than displaying each granular loss record. Full Photoshop compatibility remains explicitly
-unpromised (`docs/CAPABILITY_MATRIX.md`).
+single-slot effects, and omitted disabled styles. The brief open/export notification
+summarizes warning counts. PSD import records also expose every layer-specific warning
+through **Recent notifications → Details** for the session. **Clear History** removes
+those records. The full format limits are documented in `docs/CAPABILITY_MATRIX.md`.
 
 When loading a `.gimpshop` project, a malformed node is skipped rather than aborting the whole load —
 losing one adjustment is preferable to losing the document. A node whose `type` this build does not
