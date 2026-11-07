@@ -25,19 +25,39 @@ export async function intake(studio: string, maxBytes: number, out: string) {
   });
   return { inputPin, rows: manifest.rows.length, manifest: join(root.path, 'input.json'), proof: pathToFileURL(join(root.path, 'index.html')).href, consent: 'none' };
 }
-export async function checkPrepared(rootPath: string, scopePin: string, completed = true, replay = true): Promise<Scope> {
+export async function checkPrepared(rootPath: string, scopePin: string): Promise<Scope> {
+  return checkPreparedContents(rootPath, scopePin);
+}
+// Only prepare can supply its live admission; public checking always admits inputs and replays quality.
+async function checkPreparedContents(rootPath: string, scopePin: string,
+  admission?: Readonly<{ source: Awaited<ReturnType<typeof inputs>>; inputPin: string }>): Promise<Scope> {
+  const completed = !admission;
   await running([rootPath]); digest(scopePin); const before = await tree(rootPath, LIMIT.private + 32 * LIMIT.json);
   const bytes = await readFile(join(rootPath, 'scope.json'), LIMIT.json); need(sha256(bytes) === scopePin, 'scope-pin-mismatch');
   const raw = await readJson(join(rootPath, 'scope.json'));
   exactKeys(raw, ['version', 'kind', 'manifestPath', 'inputPin', 'manifest', 'identities', 'sourceTrees', 'policy', 'results']);
   text(raw.manifestPath, 4096); digest(raw.inputPin);
   const policy = parsePolicy(raw.policy);
-  const source = await inputs(raw.manifestPath, raw.inputPin), results: Result[] = [];
+  const source = admission?.source ?? await inputs(raw.manifestPath, raw.inputPin), results: Result[] = [];
+  if (admission) {
+    need(raw.manifestPath === source.path && raw.inputPin === admission.inputPin, 'prepared-input-context-mismatch');
+    await source.fence();
+    const manifestIdentity = source.identities.find(item => item.path === source.path);
+    need(manifestIdentity, 'missing-admitted-manifest-identity');
+    const manifestBytes = await readFile(source.path, LIMIT.json, manifestIdentity.identity);
+    need(sha256(manifestBytes) === admission.inputPin, 'input-pin-mismatch');
+    for (const row of source.manifest.rows) {
+      await running([rootPath, ...source.roots, dirname(source.path)]);
+      const identity = source.identities.find(item => item.path === row.path);
+      need(identity, 'missing-admitted-source-identity');
+      need(sha256(await readFile(row.path, LIMIT.image, identity.identity)) === row.sha256, 'approved-source-sha256-changed');
+    }
+  }
   await inventory(join(rootPath, 'items'), [], source.manifest.rows.map(r => r.id));
   let generated = 0;
   for (const row of source.manifest.rows) {
     await running([rootPath, ...source.roots, dirname(source.path)]);
-    if (replay) results.push(await executeRow(row, join(rootPath, 'items', row.id), 'verify', [rootPath, ...source.roots, dirname(source.path)], policy));
+    if (!admission) results.push(await executeRow(row, join(rootPath, 'items', row.id), 'verify', [rootPath, ...source.roots, dirname(source.path)], policy));
     else {
       need(Array.isArray(raw.results), 'invalid-results');
       const result = raw.results.find(r => typeof r === 'object' && r !== null && 'id' in r && r.id === row.id);
@@ -74,6 +94,7 @@ export async function checkPrepared(rootPath: string, scopePin: string, complete
 export async function prepare(manifestPath: string, inputPin: string, out: string, profiles: ProfileMode = 'first-passing') {
   const policy = policyFor(profiles);
   const source = await inputs(manifestPath, inputPin);
+  const admission = Object.freeze({ source, inputPin });
   const root = await fresh(out, [source.path, ...source.roots], Math.min(LIMIT.private, source.sourceBytes * 5));
   const items = await child(root, 'items'); await writeExclusive(root, 'RUNNING.json', json(RUNNING));
   const results: Result[] = []; let generated = 0;
@@ -91,7 +112,7 @@ export async function prepare(manifestPath: string, inputPin: string, out: strin
     await writeExclusive(root, pageName(row, trial), comparison(row, results.find(r => r.id === row.id)!, trial));
   }
   // Preparation already decodes every trial; the completion pass checks sealed content without adding encode/decode trials.
-  await checkPrepared(root.path, scopePin, false, false); await source.fence(); const before = await tree(root.path, LIMIT.private + 32 * LIMIT.json);
+  await checkPreparedContents(root.path, scopePin, admission); await source.fence(); const before = await tree(root.path, LIMIT.private + 32 * LIMIT.json);
   await complete(root, marker(scopePin), async () => { await source.fence(); await fenceCompleted(root.path, before); await running([root.path]); });
   return { scopePin, profiles, jpegEncodes: results.reduce((n, r) => n + r.trials.filter(t => t.quality !== null).length, 0),
     notAttempted: results.reduce((n, r) => n + (r.notAttempted?.length ?? 0), 0),

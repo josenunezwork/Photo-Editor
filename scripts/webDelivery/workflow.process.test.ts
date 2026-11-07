@@ -6,12 +6,14 @@ import jpeg from 'jpeg-js';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { crc32 } from '../graphicsPack/decode';
 import { runAssets } from '../studioAssets/main';
+import * as studioAssets from '../studioAssets/main';
 import { prepare, checkPrepared, intake } from './prepare';
 import { reviewSubset, parseDecisions } from './review';
 import { publish, verify } from './delivery';
 import { json, sha256, LIMIT, policyFor, type Row, type Scope } from './contract';
 import { runRow } from './row';
 import { inputs } from './source';
+import * as workers from './workerClient';
 const roots: string[] = [];
 afterEach(async () => { for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true }); });
 async function fixture() {
@@ -191,7 +193,17 @@ describe('sealed local workflow', () => {
     const m = JSON.parse(await readFile(result.manifest, 'utf8'));
     expect(m.rows[0].sha256).toBe(sha256(await readFile(join(studio, 'deliverables', '001-mark.png'))));
     expect(m.studio.receiptSha256).toBe(sha256(await readFile(join(studio, 'receipt.json'))));
+    const upstream = vi.spyOn(studioAssets, 'verifyAssets');
+    try {
+      const p = await prepare(result.manifest, result.inputPin, f.prepared);
+      expect(upstream).toHaveBeenCalledTimes(1);
+      await checkPrepared(f.prepared, p.scopePin); expect(upstream).toHaveBeenCalledTimes(2);
+      await reviewSubset(f.prepared, p.scopePin, ['001-mark'], join(f.root, 'review'));
+      expect(upstream).toHaveBeenCalledTimes(3);
+    } finally { upstream.mockRestore(); }
     await writeFile(join(studio, 'deliverables', '001-mark.png'), f.png);
+    await expect(prepare(result.manifest, result.inputPin, join(f.root, 'bad-prepare'))).rejects.toThrow();
+    await expect(stat(join(f.root, 'bad-prepare'))).rejects.toThrow();
     await expect(intake(studio, 4000, join(f.root, 'bad-intake'))).rejects.toThrow();
   }, 30000);
 
@@ -204,7 +216,13 @@ describe('sealed local workflow', () => {
       job: { mode: 'mark', logo, anchor: 'bottom-right', inset: 1, opacity: 100 } });
     const intakeResult = await intake(studio, 4000, join(f.root, 'intake'));
     const bound = await inputs(intakeResult.manifest, intakeResult.inputPin); await bound.fence();
-    await writeFile(original, f.png);
+    const execute = workers.executeRow;
+    const worker = vi.spyOn(workers, 'executeRow').mockImplementation(async (...args) => {
+      const result = await execute(...args); await writeFile(original, f.png); return result;
+    });
+    try { await expect(prepare(intakeResult.manifest, intakeResult.inputPin, f.prepared)).rejects.toThrow(); }
+    finally { worker.mockRestore(); }
+    await expect(stat(join(f.prepared, 'COMPLETE.json'))).rejects.toThrow();
     await expect(bound.fence()).rejects.toThrow();
   }, 30000);
 
