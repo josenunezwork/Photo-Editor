@@ -293,7 +293,8 @@ prepared, approval or published files invalidates local verification bindings.
   exact fixed size where applicable, zero reserved fields and valid tagged span.
   Viewing and measurement XYZ values must be nonnegative, with positive viewing
   illuminant/luminance Y. Known illuminants are 1–8, measurement observers 1–2,
-  geometry 0–2 and flare 0–100%. Technology is limited to the standard display
+  geometry 0–2 and flare 0–100%. The standard Unknown value 0 for observers
+  and illuminants remains held under this known-values-only support policy. Technology is limited to the standard display
   signatures `CRT `, `PMD `, `AMD `, `vidm` and `pjtv`. Viewing descriptions
   support terminated ASCII with optional Roman ScriptCode and no Unicode field.
   These are deliberately narrower support choices under the
