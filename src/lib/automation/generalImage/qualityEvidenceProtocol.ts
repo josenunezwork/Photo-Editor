@@ -1,4 +1,5 @@
 import { probeAiExampleEncodedDimensions } from '@/lib/image/encodedDimensions';
+import { dimensionText } from '@/lib/shell/copyFormat';
 import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/exactData';
 import { digestCanonicalJson, sha256Text } from '@/lib/automation/core/digest';
 import { GENERAL_IMAGE_LIMITS, type GeneralImagePreview, type GeneralImageRequirementInfo } from './types';
@@ -110,7 +111,7 @@ function qualityFindingProblem(finding: GeneralImageQualityFinding, checked: Gen
   const { left, top, right, bottom } = rect;
   const boxLeft = b.x * checked.sourceWidth, boxTop = b.y * checked.sourceHeight;
   const boxRight = (b.x + b.width) * checked.sourceWidth, boxBottom = (b.y + b.height) * checked.sourceHeight;
-  const outside = () => `bbox [${boxLeft.toFixed(1)},${boxTop.toFixed(1)},${(boxRight - boxLeft).toFixed(1)}x${(boxBottom - boxTop).toFixed(1)}] outside cited viewIds [${finding.viewIds.join(',')}] sourceRect [${left},${top},${right - left}x${bottom - top}]`;
+  const outside = () => `bbox [${boxLeft.toFixed(1)},${boxTop.toFixed(1)},${dimensionText((boxRight - boxLeft).toFixed(1), (boxBottom - boxTop).toFixed(1), '')}] outside cited viewIds [${finding.viewIds.join(',')}] sourceRect [${left},${top},${dimensionText(right - left, bottom - top, '')}]`;
   if (boxLeft >= right || boxTop >= bottom || boxRight <= left || boxBottom <= top) return outside();
   // Enforce the native cap directly, including the integer-comparison rounding below.
   if (left - boxLeft > 0.25 || top - boxTop > 0.25 || boxRight - right > 0.25 || boxBottom - bottom > 0.25) return outside();

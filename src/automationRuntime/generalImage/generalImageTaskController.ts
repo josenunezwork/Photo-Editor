@@ -569,7 +569,6 @@ export function createGeneralImageTaskController(
     const held = modelHolds();
     return generalImageModelCallCapacity({ criticCeiling: status?.modelRouting.critic.maxCostMicrosPerCall ?? 0, expertCriticCeiling: status?.modelRouting['expert-critic'].maxCostMicrosPerCall ?? 0, modelCalls: view.modelCalls + held.heldModelCalls, maxModelCalls: modelCallCap, repairCalls: repairModelCalls, maxRepairCalls: repair ? status?.modelRouting.maxRepairCallsPerTask ?? 0 : null, ceiling: status?.modelRouting[repair ? 'repair' : 'routine'].maxCostMicrosPerCall ?? 0, assignmentReserved: modelReserved + held.heldModelMicros, assignmentAllowance: modelAllowance, taskReserved: taskModelReserved + held.heldModelMicros, taskAllowance: input?.maxModelCostMicros ?? 0 });
   };
-  const remainingPlannerCalls = (repair: boolean) => plannerCallBudget(repair)?.remainingPlannerCalls ?? 0;
   const plannerCallBudgetFields = (repair: boolean) => {
     const capacity = plannerCallBudget(repair);
     return { remainingModelCalls: capacity?.remainingPlannerCalls ?? 0, ...(capacity && status?.modelCallCapacity?.version === GENERAL_IMAGE_MODEL_CALL_CAPACITY_SCHEMA && status.modelCallCapacity.ready === true ? { modelCallCapacity: capacity } : {}) };
@@ -950,7 +949,6 @@ export function createGeneralImageTaskController(
     const previous = retirements.get(id);
     if (previous) return previous.promise;
     const settled: { result: boolean | null } = { result: null };
-    let active: ReturnType<typeof beginRequest>;
     let settle!: (result: boolean) => void;
     const promise = new Promise<boolean>(resolve => {
       settle = result => {
@@ -960,7 +958,7 @@ export function createGeneralImageTaskController(
       };
     });
     retirements.set(id, { promise, settled });
-    active = beginRequest('retire');
+    const active = beginRequest('retire');
     try { void worker.cancel(id).then(() => settle(true), () => settle(false)); } catch { settle(false); }
     return promise;
   };

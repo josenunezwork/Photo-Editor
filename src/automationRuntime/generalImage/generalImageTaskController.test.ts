@@ -1,3 +1,4 @@
+import { dimensionText } from '@/lib/shell/copyFormat';
 import { GENERAL_IMAGE_TEST_POLICY, generalImageTestTurn, generalImageTestImplementation } from '@/test/generalImageModelFixture';
 import { describe, expect, it, vi } from 'vitest';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageCanvasPort, type GeneralImagePixels, type GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
@@ -1233,7 +1234,7 @@ describe('general image task controller', () => {
     expect(calls[2]!.role).toBe('critic');
     expect(calls[2]!.verifiedFacts).toEqual({ dimensionsMatchSource: true, sourceWidth: 1024, sourceHeight: 1, candidateWidth: 1024, candidateHeight: 1, totalPixels: 1024, changedPixels: 1, sourceAlphaPreserved: true, alphaMismatchPixels: 0, maxAlphaDelta: 0, permissionMaskPresent: false, outsidePermissionPreserved: null, outsidePermissionMismatchPixels: null, maxOutsidePermissionDelta: null });
     expect(calls[3]!.verifiedFacts).toEqual(calls[2]!.verifiedFacts);
-    expect(calls[3]!.feedback).toContain('Verified harness facts: dimensionsMatchSource=true (1024x1); sourceAlphaPreserved=true (0/1024 mismatched, maxAlphaDelta=0)');
+    expect(calls[3]!.feedback).toContain(`Verified harness facts: dimensionsMatchSource=true (${dimensionText(1024, 1, '')}); sourceAlphaPreserved=true (0/1024 mismatched, maxAlphaDelta=0)`);
     expect(calls[3]!.previews.filter(preview => preview.crop !== undefined)).toHaveLength(4);
     // Every request the controller emits stays admissible on the wire and keeps its facts.
     for (const call of calls) expect(parseGeneralImageModelRequest(call)).not.toBeNull();

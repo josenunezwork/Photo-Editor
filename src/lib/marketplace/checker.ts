@@ -13,6 +13,7 @@
  * listed under `notChecked`, never reported as passing.
  */
 import { deltaE2000Srgb8, srgb8ToLab } from '@/lib/automation/agent/agentColorDifference';
+import { dimensionText } from '@/lib/shell/copyFormat';
 
 import { encodeLinear, percentileSorted, SRGB8_TO_LINEAR } from './color';
 import { alphaBoundingBox, type LayoutMode } from './layout';
@@ -582,7 +583,7 @@ export function judgeProfile(
   else if (size.minLongest !== null && m.longestSide < size.minLongest) sizeVerdict = 'fail';
   else if (size.recommendedLongest !== null && m.longestSide < size.recommendedLongest) sizeVerdict = 'warn';
   rules.push(rule('size', sizeVerdict, m.longestSide, size.exact
-    ? `exactly ${size.exact.width.toString()}x${size.exact.height.toString()}`
+    ? `exactly ${dimensionText(size.exact.width, size.exact.height, '')}`
     : `longest >= ${String(size.minLongest ?? 'any')} (fail), >= ${String(size.recommendedLongest ?? 'any')} (warn)`));
 
   rules.push(rule('aspect', profile.square !== 'none' && m.width !== m.height ? profile.square : 'pass', m.aspect,

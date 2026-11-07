@@ -747,6 +747,12 @@ Single investigations and repairs that did not belong to a numbered series.
 |---|---|
 | [`autopilot1-one-prompt-mode.md`](autopilot1-one-prompt-mode.md) | AUTOPILOT1 — one prompt to an editable result |
 
+## Browser static-gate recovery
+
+| Spec | Title |
+|---|---|
+| [browser-static-gate-recovery.md](browser-static-gate-recovery.md) | Diagnostic digest parity and presentation static gates |
+
 ## GIA container matting
 
 | Spec | Title |

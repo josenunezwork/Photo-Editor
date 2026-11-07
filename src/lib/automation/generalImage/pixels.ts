@@ -1,4 +1,5 @@
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
+import { dimensionText } from '@/lib/shell/copyFormat';
 import { measureGeneralImageDetailRetention } from './detailRetention';
 import { GENERAL_IMAGE_LIMITS, type GeneralImageInspectionRect, type GeneralImageMeasurement, type GeneralImagePixels, type GeneralImagePreview, type GeneralImageVerifiedFacts } from './types';
 
@@ -145,12 +146,12 @@ export async function createGeneralImageOverlayPreview(overlay: GeneralImagePixe
   return { assetId, role: 'candidate', width, height, dataUrl: `data:image/png;base64,${bytesToBase64(png)}` };
 }
 
-/** Inspection crops retain source coordinates so a model cannot mistake a close-up for a new asset. */
 /** Repeated review crops of one immutable pixels object reuse their PNG; at most 16 per object, oldest evicted first. */
 const PREVIEW_CROP_MEMO_LIMIT = 16;
 const previewCropMemo = new WeakMap<GeneralImagePixels, Map<string, GeneralImagePreview>>();
 const copyPreviewCrop = (preview: GeneralImagePreview): GeneralImagePreview => ({ ...preview, crop: { ...preview.crop! } });
 
+/** Inspection crops retain source coordinates so a model cannot mistake a close-up for a new asset. */
 export async function createGeneralImagePreviewCrop(pixels: GeneralImagePixels, assetId: string, role: GeneralImagePreview['role'], rect: GeneralImageInspectionRect): Promise<GeneralImagePreview> {
   const key = `${assetId}|${role}|${rect.x},${rect.y},${rect.width},${rect.height}`;
   const memo = previewCropMemo.get(pixels);
@@ -277,8 +278,8 @@ export function measureGeneralImageVerifiedFacts(source: GeneralImagePixels, can
 
 export function formatGeneralImageVerifiedFactsFeedback(facts: GeneralImageVerifiedFacts): string {
   const dims = facts.dimensionsMatchSource
-    ? `dimensionsMatchSource=true (${facts.candidateWidth}x${facts.candidateHeight})`
-    : `dimensionsMatchSource=false (${facts.candidateWidth}x${facts.candidateHeight} vs ${facts.sourceWidth}x${facts.sourceHeight})`;
+    ? `dimensionsMatchSource=true (${dimensionText(facts.candidateWidth, facts.candidateHeight, '')})`
+    : `dimensionsMatchSource=false (${dimensionText(facts.candidateWidth, facts.candidateHeight, '')} vs ${dimensionText(facts.sourceWidth, facts.sourceHeight, '')})`;
   const alpha = facts.sourceAlphaPreserved
     ? `sourceAlphaPreserved=true (0/${facts.totalPixels} mismatched, maxAlphaDelta=0)`
     : `sourceAlphaPreserved=false (${facts.alphaMismatchPixels}/${facts.totalPixels} mismatched, maxAlphaDelta=${facts.maxAlphaDelta})`;

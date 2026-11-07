@@ -192,8 +192,8 @@ function clampFindingToCrop(
 
   let left = clamp(rawBbox.x, minLeft, Math.max(minLeft, maxRight - minSpanX));
   let top = clamp(rawBbox.y, minTop, Math.max(minTop, maxBottom - minSpanY));
-  let right = clamp(rawBbox.x + rawBbox.width, left + minSpanX, maxRight);
-  let bottom = clamp(rawBbox.y + rawBbox.height, top + minSpanY, maxBottom);
+  const right = clamp(rawBbox.x + rawBbox.width, left + minSpanX, maxRight);
+  const bottom = clamp(rawBbox.y + rawBbox.height, top + minSpanY, maxBottom);
   if (right - left < minSpanX) left = Math.max(minLeft, right - minSpanX);
   if (bottom - top < minSpanY) top = Math.max(minTop, bottom - minSpanY);
 

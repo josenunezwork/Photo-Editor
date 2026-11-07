@@ -1,5 +1,5 @@
 import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/exactData';
-import { sha256Bytes } from '@/lib/automation/core/digest';
+import { digestDiagnosticRaster } from './diagnosticRasterDigest';
 import { decodeGeneralImagePixels } from './pixels';
 import { parseGeneralImageAsset, parseGeneralImageExperimentDiagnostic, parseGeneralImageProgramReport } from './protocol';
 import { GENERAL_IMAGE_LIMITS, type GeneralImageInspectionRect, type GeneralImagePixels } from './types';
@@ -66,17 +66,8 @@ export function parseGeneralImageDiagnosticRasterResult(value: unknown): General
   const diagnostic = refusal ? parseGeneralImageExperimentDiagnostic(refusal.diagnostic) : null;
   return refusal?.kind === 'refused' && diagnostic ? Object.freeze({ kind: 'refused', diagnostic: Object.freeze(diagnostic) }) : null;
 }
-/** Dimension text and straight RGBA bytes are hashed under the shared NUL-delimited domain. */
-export async function digestGeneralImageDiagnosticRaster(pixels: GeneralImagePixels): Promise<string> {
-  if (!count(pixels.width) || !count(pixels.height) || pixels.width < 1 || pixels.height < 1 || pixels.width > LIMITS.maxCropEdge || pixels.height > LIMITS.maxCropEdge) throw new Error('Invalid diagnostic raster dimensions.');
-  const bytes = decodeGeneralImagePixels(pixels);
-  if (!bytes) throw new Error('Invalid diagnostic raster pixels.');
-  try {
-    for (let index = 3; index < bytes.length; index += 4) if (bytes[index] !== 255) throw new Error('Diagnostic rasters must be opaque.');
-    const prefix = new TextEncoder().encode(`${pixels.width}x${pixels.height}\n`), payload = new Uint8Array(prefix.length + bytes.length);
-    payload.set(prefix); payload.set(bytes, prefix.length);
-    try { return await sha256Bytes(payload, { domain: GENERAL_IMAGE_DIAGNOSTIC_RASTER_DIGEST_DOMAIN }); } finally { payload.fill(0); }
-  } finally { bytes.fill(0); }
+export function digestGeneralImageDiagnosticRaster(pixels: GeneralImagePixels): Promise<string> {
+  return digestDiagnosticRaster(pixels, LIMITS.maxCropEdge, GENERAL_IMAGE_DIAGNOSTIC_RASTER_DIGEST_DOMAIN);
 }
 
 export function parseGeneralImageDiagnosticRasterRetireRequest(value: unknown): GeneralImageDiagnosticRasterRetireRequest | null {
