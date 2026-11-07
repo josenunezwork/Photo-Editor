@@ -4,6 +4,10 @@
 
 The producer reuses `graphicsPack` strict image admission and linear-light resampling, the existing offline Chromium/TrueType text renderer, and the checked filesystem readers. There are no provider calls, new dependencies or editor-bundle changes. All photos, font bytes, source annotations and review records remain on this machine.
 
+The [offline Feature Annotation UI](FEATURE_ANNOTATION.md#optional-hero-layout) can author explicit
+hero frames and protected areas from the original photo without typing JSON or source hashes.
+Its separate scope approvals remain subject to every producer check and output review below.
+
 ## Commands
 
 Use local Node 24 and the repository's installed dependencies and Chromium. Generated work must stay outside Git. Every destination directory must be new and its parent must already exist. Quote paths containing spaces.

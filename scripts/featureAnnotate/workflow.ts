@@ -122,13 +122,15 @@ export async function collect(proof: string, draftPath: string, out: string, che
   const v = await verifyContents(root, true, check), m = v.manifest, ctx = context(m);
   const draftBytes = await read(input, LIMITS.draft), draft = api.parse(parseJson(utf8(draftBytes)), ctx, true);
   const rows = draft.rows.map((r, n) => parseRow({ id: r.id, photo: m.items[n]!.photo, sha256: r.sourceSha256, title: r.title,
-    approved: true, features: r.features.map(f => ({ label: f.label, verified: true, anchor: f.anchor, region: f.region })) }, m.items[n]!.width, m.items[n]!.height));
+    approved: true, features: r.features.map(f => ({ label: f.label, verified: true, anchor: f.anchor, region: f.region })),
+    ...api.layoutFields(r) }, m.items[n]!.width, m.items[n]!.height));
   const job = parseJob({ version: 1, photoRoot: m.request.photos,
     font: { path: m.request.font, sha256: m.font.sha256, licensed: true, license: m.request.fontLicense },
     designer: { name: m.request.designer, attestation: 'literal-visible-features-only', approved: true }, typography: 'editorial-v1', rows });
   const page = overlay(ctx, draft, v.images), receipt = {
     version: 1, kind: 'feature-annotation-handoff', edition: m.edition, manifestDigest: digest(m), draftSha256: sha256(draftBytes), implementation: m.implementation,
-    products: rows.length, designer: m.request.designer, geometry: rows.map(r => ({ id: r.id, features: r.features })),
+    products: rows.length, designer: m.request.designer, geometry: rows.map(r => ({ id: r.id, sourceSha256: r.sha256, features: r.features,
+      ...(r.heroFrame ? { heroFrame: r.heroFrame } : {}), ...(r.heroKeepClear ? { heroKeepClear: r.heroKeepClear } : {}) })),
     authority: 'Designer fact assertions only. Operator-editable data; no authentication or proof of physical inspection. No producer output selection, approval or customer decision.',
   };
   const files = [{ name: 'job.json', bytes: Buffer.from(json(job)) }, { name: 'overlay.html', bytes: Buffer.from(page) },
