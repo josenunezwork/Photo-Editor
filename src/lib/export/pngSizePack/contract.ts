@@ -2,7 +2,7 @@ import type { LayoutTransform } from '@/lib/marketplace/layout';
 
 export const LIMITS = {
   sources: 24, targets: 8, sourceBytes: 32 * 1024 ** 2,
-  sourceSide: 8192, sourcePixels: 8_000_000, targetSide: 4096, targetPixels: 2_000_000,
+  sourceSide: 8192, sourcePixels: 8_000_000, targetSide: 4096, targetPixels: 2_073_600,
   scratchBytes: 256 * 1024 ** 2, weightBytes: 96 * 1024 ** 2,
   rowWork: 100_000_000, totalWork: 400_000_000, retainedBytes: 64 * 1024 ** 2,
 } as const;
