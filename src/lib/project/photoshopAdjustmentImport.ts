@@ -25,6 +25,7 @@ export function importPhotoshopLevels(source: PsdLayer, colorMode: number, bitDe
   const adjustment = source.adjustment;
   if (!adjustment || adjustment.type !== 'levels') return { reason: 'the adjustment is not Levels' };
   if (colorMode !== 3 || bitDepth !== 8) return { reason: 'only RGB 8-bit documents are supported' };
+  if (source.clipping === true) return { reason: 'clipped Levels require additional compatibility support' };
   if (source.blendMode !== undefined && source.blendMode !== 'normal') return { reason: 'the blend mode is not Normal' };
   if (source.opacity !== undefined && (!Number.isFinite(source.opacity) || source.opacity < 0 || source.opacity > 1)) {
     return { reason: 'the layer opacity is invalid' };

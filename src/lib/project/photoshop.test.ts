@@ -221,13 +221,13 @@ describe('Photoshop PSD import', () => {
     },
   );
 
-  it('imports encoded no-preview composite Levels as an editable clipped group adjustment', () => {
+  it('imports encoded no-preview composite Levels as an editable group adjustment', () => {
     const identity = { shadowInput: 0, highlightInput: 255, shadowOutput: 0, highlightOutput: 255, midtoneInput: 1 };
     const bytes = writePsdUint8Array({
       width: 2, height: 2, imageData: psdPixels(2, 2),
       children: [{ name: 'Group', fillOpacity: 0.5, children: [
         { name: 'Base', imageData: psdPixels(2, 2), fillOpacity: 0.75 },
-        { name: 'Levels', clipping: true, hidden: true, opacity: 0.5,
+        { name: 'Levels', hidden: true, opacity: 0.5,
           mask: { defaultColor: 255, top: 0, left: 0, bottom: 0, right: 0 },
           adjustment: { type: 'levels', rgb: { ...identity, highlightInput: 214, midtoneInput: 1.23 }, red: identity, green: identity, blue: identity } },
       ] }],
@@ -235,11 +235,62 @@ describe('Photoshop PSD import', () => {
     const result = parsePhotoshopBuffer(bytes);
     const [group, base, adjustment] = result.document.layers;
     expect(result.document.layers.map((layer) => layer.name)).toEqual(['Group', 'Base', 'Levels']);
-    expect(adjustment).toMatchObject({ type: 'adjustment', parentId: group?.id, clipToBelow: true, adjustmentScope: 'clipping-base', adjustmentSelection: 'ignore', visible: false, opacity: 128 / 255 });
+    expect(adjustment).toMatchObject({ type: 'adjustment', parentId: group?.id, clipToBelow: false, adjustmentScope: 'backdrop', adjustmentSelection: 'ignore', visible: false, opacity: 128 / 255 });
     expect(adjustment?.effects[0]).toMatchObject({ type: 'levels', params: { space: 'perceptual', levels: { value: { highInput: 214 / 255, gamma: 1.23 } } } });
     expect(result.layerAssets[adjustment!.id]).toBeUndefined();
     expect(result.warnings.filter((warning) => warning.code === 'fill-opacity-not-imported').map((warning) => warning.layerName)).toEqual([group?.name, base?.name]);
     expect(warningCodes(result.warnings)).not.toContain('adjustment-without-preview-omitted');
+  });
+
+  it.each([false, true])('refuses clipped encoded Levels with preview %s', (withPreview) => {
+    const identity = {
+      shadowInput: 0,
+      highlightInput: 255,
+      shadowOutput: 0,
+      highlightOutput: 255,
+      midtoneInput: 1,
+    };
+    const preview = psdPixels(2, 2, 80);
+    const bytes = writePsdUint8Array({
+      width: 2,
+      height: 2,
+      imageData: psdPixels(2, 2),
+      children: [
+        { name: 'Base', imageData: psdPixels(2, 2) },
+        {
+          name: 'Clipped Levels',
+          clipping: true,
+          ...(withPreview ? { imageData: preview } : {}),
+          adjustment: {
+            type: 'levels',
+            rgb: { ...identity, midtoneInput: 2 },
+            red: identity,
+            green: identity,
+            blue: identity,
+          },
+        },
+      ],
+    }, { noBackground: true });
+
+    const result = parsePhotoshopBuffer(bytes);
+    const layer = result.document.layers.find((candidate) => candidate.name === 'Clipped Levels');
+    const refusal = result.warnings.find((warning) => warning.code === 'levels-editable-import-refused');
+    expect(refusal).toMatchObject({ layerName: 'Clipped Levels', severity: 'lossy' });
+    expect(refusal?.message).toContain('clipped Levels require additional compatibility support');
+    expect(result.document.layers.some((candidate) => candidate.type === 'adjustment')).toBe(false);
+    if (withPreview) {
+      expect(layer).toMatchObject({ type: 'raster', clipToBelow: true });
+      expect(result.layerAssets[layer!.id]).toMatchObject({ width: 2, height: 2 });
+      expect(Array.from(result.layerAssets[layer!.id]!.data)).toEqual(Array.from(preview.data));
+      expect(result.warnings).toContainEqual(expect.objectContaining({
+        code: 'adjustment-preview-only', layerName: 'Clipped Levels', layerId: layer!.id,
+      }));
+    } else {
+      expect(layer).toBeUndefined();
+      expect(result.warnings).toContainEqual(expect.objectContaining({
+        code: 'adjustment-without-preview-omitted', layerName: 'Clipped Levels', layerId: refusal?.layerId,
+      }));
+    }
   });
 
   it.each([[1, 8], [3, 16]])('uses the original header for Levels eligibility in mode %i at %i bits', async (mode, depth) => {

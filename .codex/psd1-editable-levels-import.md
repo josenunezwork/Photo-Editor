@@ -140,3 +140,37 @@ browser trial remains held. Corrected standard Levels fixtures and independent
 renderer controls are separately retained. Krita positive controls show unadjusted
 pixels even with valid Levels metadata, so they cannot adjudicate Photoshop Levels
 fidelity. Fresh native tests of the valid fixtures remain required.
+
+## Prospective clipping admission restriction
+
+The first releasable increment admits non-clipped composite Levels only. The native
+clipping equation is fixed by the project contract, while PSD partial-alpha clipping
+appearance remains unqualified. The independent application failed its positive
+Levels controls even after fixture metadata was corrected. Preserve the original
+failed clipped-alpha criterion and every earlier candidate output.
+
+Independent source parsing finds20960fractional-alpha pixels in the actual hoodie
+clipping base,1527by1752pixels. Its source alpha digest is
+329cbee029f8e6a03dd9cc7863253370af942aa08e14011697152bd781189c33.
+The source base is Hoodie beneath clippedPhotoFilter and clippedLevels.
+
+The admission helper must explicitly refuse source.clipping=true, retaining the
+layer-bound Levels loss warning and existing exact raster-preview or omission
+fallback. Accepted adjustments use backdrop scope and no clipping flag. Keep
+Fill-loss warnings independent. Add encoded clipped-with-preview and no-preview
+negative regressions alongside non-clipped parameter/visibility/opacity/group cases.
+No alpha scan, binary-clipping expansion or compositor math change enters this slice.
+
+Before fresh UI results, the corrected seven-fixture matrix is redefined as six
+non-clipped positives plus the clipped explicit-refusal negative. Run parameter
+editing and Undo/Redo on an eligible gamma fixture. Re-test the actual hoodie as a
+negative and a separate real eligible source when available. Original metrics and
+failed gates remain retained. The fixture PNG manifest hashes decoded RGBA bytes,
+not encoded PNG file bytes; the independent audit verified all seven originals.
+
+The narrowed candidate passed 67 focused tests, both type gates and changed-file
+lint. Independent review also passed 67 tests and compared encoded clipped stacks
+with and without previews against e94. Retained structure, clipping flags and
+raster hashes matched the baseline. The additional warning identifies the refused
+Levels layer. Source review approves a private browser trial. Pixel, native editing
+and save/reopen qualification remain pending.

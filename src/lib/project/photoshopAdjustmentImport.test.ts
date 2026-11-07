@@ -15,6 +15,12 @@ describe('Photoshop editable Levels admission', () => {
     expect(result.node?.params).toEqual({ space: 'perceptual', levels: { ...defaultLevelsMap(), value: { ...defaultLevelsMap().value, highInput: 214 / 255, gamma: 1.23 } } });
   });
 
+  it('refuses clipped Levels with an explicit compatibility reason', () => {
+    expect(importPhotoshopLevels({ ...levelsLayer(), clipping: true }, 3, 8)).toEqual({
+      reason: 'clipped Levels require additional compatibility support',
+    });
+  });
+
   it.each([
     ['mode', {}, 1, 8], ['depth', {}, 3, 16],
     ['blend', { blendMode: 'multiply' }, 3, 8], ['opacity', { opacity: NaN }, 3, 8],
