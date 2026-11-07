@@ -17,7 +17,7 @@ export const COPY = {
   counts: (ready: number, held: number, selected: number, omitted: number) => `${countNoun(ready, 'ready output')} · ${countNoun(held, 'held output')} · ${countNoun(selected, 'selected output')} · ${countNoun(omitted, 'omitted output')}`,
   visits: (fit: boolean, native: boolean) => `Fit: ${fit ? 'visited' : 'not visited'} · Native: ${native ? 'visited' : 'not visited'}`,
   invalidTargets: 'Correct the highlighted size fields before preparing.',
-  targetErrors: { name: 'Enter a name of 1–80 characters without control characters.', 'duplicate-name': 'Use a distinct name for each size (ignoring case and outer spaces).', dimension: 'Enter whole pixels from 1 to 4096; width × height must be at most 2,073,600.', 'duplicate-dimensions': 'Use distinct width and height dimensions for each size.' },
+  targetErrors: { name: 'Enter a name of 1–80 characters without control characters.', 'duplicate-name': 'Use a distinct name for each size (ignoring case and outer spaces).', dimension: 'Enter whole pixels from 1 to 4096. Width × height must be at most 2,073,600.', 'duplicate-dimensions': 'Use distinct width and height dimensions for each size.' },
   delivery: 'Selected Delivery', directory: 'Choose Destination…', zip: 'Download Selected ZIP',
   zipFact: 'ZIP delivery requests a browser download. It cannot verify that files were saved.',
   none: 'Select ready outputs to deliver.', stopped: 'Stopped. Previous results and selections have been cleared.',

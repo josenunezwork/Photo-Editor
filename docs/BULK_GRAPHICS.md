@@ -2,6 +2,8 @@
 
 Choose the starting point for your job.
 
+- **Prepare several image sizes directly in the editor.** Open **File → Prepare Image Sizes…**, or start from the Project Hub. Choose supported JPEG or PNG files, enter your sizes and select the finished PNGs for a ZIP or folder delivery. [Prepare Image Sizes](IMAGE_SIZE_PACK.md).
+
 - **One design, many prices, offers or locations.** Follow [CSV Data Merge](DATA_MERGE.md) to prepare a sample using your artwork and font. Review the proof, approve it and render one master PNG per passing row. Then use [the audited batch workflow](#spreadsheet-campaign-into-several-sizes) below to produce all delivery sizes.
 - **A folder of approved campaign or product images.** Start with [one approved image folder](#one-approved-image-folder) below. Enter the canvas sizes once for the entire folder.
 - **Different product photos and prices.** Use [Local Catalog Cards](CATALOG_CARDS.md) to pair each promotion with its SKU photo. Then use [verified catalog cards](#verified-catalog-cards-into-several-sizes) below to carry each promotion, SKU, approved card and upstream hold into the size plan in one invocation.

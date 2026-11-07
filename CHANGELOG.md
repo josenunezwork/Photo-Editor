@@ -15,6 +15,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 ## [Unreleased]
 
 ### Added
+- **Prepare Image Sizes…** creates named white-background PNG sizes from supported local JPEG and PNG files, including Full HD landscape and portrait. Select ready outputs together, inspect them at Fit or Native size and deliver an exact subset as a ZIP or folder. Available from File and the Project Hub. [Prepare Image Sizes](docs/IMAGE_SIZE_PACK.md).
 - Photo crop jobs can reuse exact protected areas, focal points and margins from a completed earlier job when the source photos match. The imported markings become drafts for fresh review at the new sizes. [Reuse Framing](docs/PHOTO_CROPS.md).
 - Selected product feature cards can become editable native working files in batches of up to four on the qualified local runtime. Each file contains separate text, photo and vector layers for further editing. [Editable Feature Projects](docs/FEATURE_PROJECTS.md).
 - Local Web Delivery prepares native-size JPEGs within chosen byte caps and retains eligible lossless artwork as exact PNGs. An offline comparison supports individual output decisions, and delivery includes only the accepted files. [Web Delivery](docs/WEB_DELIVERY.md).

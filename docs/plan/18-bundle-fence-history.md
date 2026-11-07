@@ -1251,3 +1251,47 @@ commands, runtime, source hashes and measurements are retained under
 `/private/tmp/gia-current-region-qualification-20261102/`. Focused source and
 artifact qualification remain separate from actual SAM/provider chaining and
 visual success.
+
+
+## 19. Browser image size packs — 2026-11-06
+
+The requested local bulk workflow adds named white-contain image sizes, exact
+subset ZIP or directory delivery, baseline JFIF JPEG and RGB/RGBA PNG admission,
+and Full HD landscape and portrait targets. Its UI and shared processing/ZIP
+worker load on first use. Consolidating the two worker entry artifacts saved
+2,895 gzip bytes in the same-runtime packaging trial before JPEG support.
+
+Independent measurements compare published `a913dd5ccb61fb265aba7dacc78bfb06709a6bdd`
+with combined `d5a1c59d6e1d602689bf30596348fb3eb408e9f1`. Both use Node 24.20.0,
+zlib 1.3.2.1-motley-42c2f19 and the same installed dependencies. All three combined
+ordinary `npm run build` commands passed. The original checkers report only the
+numeric overages recorded below. Source-shape, startup, worker routing, WASM and
+applicable install-precache checks pass. Hosted emits its cache-clearing service
+worker and has an assets-family measurement separate from install precache.
+
+| Mode | Published non-Agent | Combined non-Agent | Increase | Allocated ceiling | Headroom |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| standalone | 509,576 | 535,677 | 26,101 | 543,000 | 7,323 |
+| hosted | 512,956 | 539,101 | 26,145 | 543,000 | 3,899 |
+| agentic | 519,184 | 545,222 | 26,038 | 549,000 | 3,778 |
+
+All numbers are gzip bytes. The integration assigns the finite allowance for the
+new first-use workflow and emitted-reference variation. The common standalone /
+hosted ceiling follows the larger hosted measurement. Published hosted and
+agentic non-Agent artifacts already exceeded their earlier limits by 2,956 and
+8,184 bytes respectively, which are included explicitly in this allocation.
+The size-pack worker measures 17,231 bytes across all modes and the UI measures
+8,881 / 8,882 / 8,881 bytes. Their source maps bind the JPEG decoder-only module.
+
+The separate agentic Agent family measures 1,110,105 bytes against its 1,005,000
+ceiling. Its published baseline is 1,110,115 bytes. That inherited 105,105-byte
+failure stays open for targeted dependency and necessity review. This allocation
+changes only the non-Agent ceilings. Every other byte and source boundary retains
+its current check.
+
+Raw ordinary build logs, original checker failures, runtime details, complete
+artifacts/maps and per-file SHA records are retained locally in
+`Photo Editor Research/image-size-pack-20261106/qualification/integration-baseline`
+and `qualification/combined-measurement`. The latter includes all five families
+and actual artifact-mode classification. These measurements precede the policy
+commit and final browser/native publication qualification.

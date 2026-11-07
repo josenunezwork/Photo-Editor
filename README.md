@@ -507,6 +507,10 @@ emits only `{ "status", "digest" }`, never an artifact path. Live-provider
 canaries remain separate commands; provider and deployment claims require
 separate evidence.
 
+For local image batches, **File → Prepare Image Sizes…** and the Project Hub
+open the same workflow for supported JPEG and PNG sources, named dimensions and
+selected PNG delivery. [Prepare Image Sizes](docs/IMAGE_SIZE_PACK.md).
+
 ### Useful scripts
 
 | Script | Purpose |

@@ -189,17 +189,13 @@ export const AGENTIC_ON_DEMAND_JS_GZIP_BUDGET_BYTES = 1005 * KB;
 //     aggregate and shrinks nothing (bundle-audit § 3), and re-routing agent-provider-lazy
 //     into the Agent family is the fetcher argument this file already answers above.
 //
-// So the headroom stands at 4.77 kB and the reprice justification is the owner's to take, not
-// this constant's to absorb.
-// Current measured workflow allowance: docs/plan/18-bundle-fence-history.md § 6.
-export const NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES = 510 * KB;
-// A169's unchanged Agentic baseline measured 353.56 kB, already above the
-// common 351 kB fence. RF1 snapshot 085f72fb measured 354.24 kB (+0.68 kB).
-// The same owner-authorized reprice uses ceil(354.24 + 2.5) = 357, preserving
-// the established churn margin. Standalone and hosted are 356 kB since 2026-09-16; the
-// Agentic aggregate was not re-measured for that reprice and keeps 357 — the next lane that
-// measures it above 354.5 kB reprices it by the same rule rather than leaning on this one.
-export const AGENTIC_NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES = 511 * KB;
+// Image size preparation and its shared processing/ZIP worker pay this
+// first-use aggregate. Mode measurements and finite reference-churn headroom
+// are recorded in docs/plan/18-bundle-fence-history.md section 19.
+export const NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES = 543 * KB;
+// Agentic optional surfaces use their separately measured aggregate while
+// retaining every source-shape, startup, worker and privacy fence.
+export const AGENTIC_NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES = 549 * KB;
 // WASM is measured separately from JavaScript so a binary cannot hide outside
 // every gate. The current standalone baseline is the only two LiteRT binaries
 // reachable by loadLiteRt(path): 18,702,115 bytes raw / 5,677,239 bytes gzip.

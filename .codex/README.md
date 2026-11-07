@@ -790,3 +790,9 @@ Single investigations and repairs that did not belong to a numbered series.
 | Spec | Title |
 |---|---|
 | [`isp1-browser-image-size-pack.md`](isp1-browser-image-size-pack.md) | ISP1 — local browser Image Size Pack, prospective scope and qualification |
+
+## Type gate recovery
+
+| Spec | Scope |
+|---|---|
+| [type-gate-recovery.md](type-gate-recovery.md) | Explicit service attachment ownership, image witness guards and accurate byte and preview types. |
