@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "24067644618e09f63f13bbe1124c65fb26169f17",
-  "editorRevision": "24067644618e09f63f13bbe1124c65fb26169f17",
+  "qualifiedBase": "ccb336c7f3d5906a5fd7ad411451875b0d9b8de1",
+  "editorRevision": "ccb336c7f3d5906a5fd7ad411451875b0d9b8de1",
   "files": [
     {
       "path": "index.html",
@@ -3111,8 +3111,8 @@
     },
     {
       "path": "src/engine/Compositor.ts",
-      "sha256": "0f70ee6087a2a7f2b988510dd7dadaae1b808417076e130b1e88ea97227fb86e",
-      "bytes": 145401
+      "sha256": "64aba9b06d8d4dcc472fdbf0a51518b4396603a8260ea199e5c51cffbcce2f02",
+      "bytes": 145842
     },
     {
       "path": "src/engine/CompositorReadback.ts",
@@ -3121,13 +3121,13 @@
     },
     {
       "path": "src/engine/LayerStyleRenderer.ts",
-      "sha256": "4a535e818288cc57592bf66a791fb71cc79bb9b51c277a89fb3b12069dd16c80",
-      "bytes": 22777
+      "sha256": "32eb809b3d32c8c90c320229445c475dcced587e4eef7743c062678effc42778",
+      "bytes": 23048
     },
     {
       "path": "src/engine/ResourceManager.ts",
-      "sha256": "a93d899b6d69ad8c0db8ab14cf76359d57cfb15609d9264bd52278d0b40c7fde",
-      "bytes": 39261
+      "sha256": "c5e9826e09ca75488424a01f22e539683afcce8fe0d3eefffffcbb1051681cfc",
+      "bytes": 40777
     },
     {
       "path": "src/engine/agentDocumentGeometryResourceCodec.ts",
@@ -7676,8 +7676,8 @@
     },
     {
       "path": "src/lib/platform/notifications.ts",
-      "sha256": "b9c0a6ff806089e2edf1cb5ca55fdfeb6d31cb071d943dbd6e10775ed74af0f7",
-      "bytes": 1264
+      "sha256": "7f06bb77ffaa3b71d245b5bc18e90d7d3048124b38fbe74b60767171f99e8846",
+      "bytes": 1682
     },
     {
       "path": "src/lib/platform/perfStats.ts",
@@ -7736,8 +7736,13 @@
     },
     {
       "path": "src/lib/project/photoshop.ts",
-      "sha256": "260a1c4701cf1ce16c463e8184a2fcfcdee37835bddd56a98d086512ebade9f6",
-      "bytes": 105106
+      "sha256": "3391e24950fdc8ebce95088c5457252d3c0d55d403832db71583672bc13e163c",
+      "bytes": 107322
+    },
+    {
+      "path": "src/lib/project/photoshopAdjustmentImport.ts",
+      "sha256": "e339be54d49d4a3cf8d731fa9f773ef6a9eb7344bd4a88fdc51125b6bfd2fdb2",
+      "bytes": 4605
     },
     {
       "path": "src/lib/project/photoshopTextExport.ts",
@@ -7776,8 +7781,8 @@
     },
     {
       "path": "src/lib/project/warningSummaryLine.ts",
-      "sha256": "3dcf1078b3f82b7be2ae81c88afb46fa805935b7b260a524e810224f897c058d",
-      "bytes": 1108
+      "sha256": "334b8a401bedb7b536185f552fe1fc6c8a31cfcebea99d55f8cb5979c7bb7a51",
+      "bytes": 1061
     },
     {
       "path": "src/lib/recent/recent.ts",
@@ -11276,8 +11281,8 @@
     },
     {
       "path": "src/ui/canvas/CanvasView.tsx",
-      "sha256": "02dee4e4005d91f22213e93c8de35621a47a5eabe6fa5bbd8abeacbcdfdde243",
-      "bytes": 512495
+      "sha256": "9090009f210933513c324c2ee035224ddb118f5fd2d3752a946e404798a93936",
+      "bytes": 512773
     },
     {
       "path": "src/ui/canvas/OpenDocumentCloseReviewHost.tsx",
@@ -11456,8 +11461,8 @@
     },
     {
       "path": "src/ui/canvas/creativePartner/series/seriesNativeHost.ts",
-      "sha256": "531c10ac09a9b56aff004a3b860332fc3a583d44fac179aace93bd400d6c4051",
-      "bytes": 27463
+      "sha256": "61a600c8707870e50efb76d6694b41636b6363626c6b715f5da1eff2dcb25a8f",
+      "bytes": 27470
     },
     {
       "path": "src/ui/canvas/creativeStudio/creativeStudioCanvasArtifactHost.ts",
@@ -11646,8 +11651,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/useDocumentIO.ts",
-      "sha256": "86f4f0631a321450ae93408006b0492e5683a5b84c60566a87a4b41fa96f5303",
-      "bytes": 176957
+      "sha256": "2fc5c2e601b0d693e7fe3763b81296e629dc1ac7c4e6e0a5b696ad72b8faf6e7",
+      "bytes": 177236
     },
     {
       "path": "src/ui/canvas/hooks/useDrawableTarget.ts",
@@ -11746,8 +11751,8 @@
     },
     {
       "path": "src/ui/canvas/overlay/NotificationCenter.tsx",
-      "sha256": "cd7c81562833cf909d648d3857a1a4582b070d3e673d02d8d8814fbf5a568a0c",
-      "bytes": 14650
+      "sha256": "22f846bf1f7dd6353bcb5961b3a3baad6b8d074f07455fa4aa7b7905bd463713",
+      "bytes": 15448
     },
     {
       "path": "src/ui/canvas/overlay/PerfHud.tsx",
@@ -11801,8 +11806,8 @@
     },
     {
       "path": "src/ui/canvas/overlay/notificationCenterCopy.ts",
-      "sha256": "35071b1dce2ebe6523b6da0ff1b93b6e779a0dd104cf56bfe2901b0d4a7b60a6",
-      "bytes": 718
+      "sha256": "d27cdfeb9561f506a2f6798b9777ac1ad6bc4d0a325971ba7075e23ef3a6167a",
+      "bytes": 740
     },
     {
       "path": "src/ui/canvas/overlay/notificationCenterMount.ts",
