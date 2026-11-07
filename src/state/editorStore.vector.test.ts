@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Layer } from '@/model/Layer';
+import * as vectorRasterizer from '@/lib/vector/vector';
 import {
   createVectorFill,
   createVectorStroke,
@@ -20,11 +21,14 @@ function resourceBridgeMock(overrides: Partial<LayerResourceBridge> = {}): Layer
     applyCoverageRegion: () => {},
     applyDisplacementWarp: () => {},
     applyImage: () => {},
+    replaceLayerPixelsChecked: () => true,
     applyMask: () => {},
     captureCompositeSample: () => null,
     captureHistogram: () => null,
     clearLayer: () => {},
     copyLayer: () => {},
+    copyLayerChecked: () => true,
+    restoreLayerChecked: () => true,
     copyMask: () => {},
     createLayer: () => {},
     createMask: () => {},
@@ -136,7 +140,10 @@ beforeEach(() => {
   installCanvasStub();
 });
 
-afterEach(removeCanvasStub);
+afterEach(() => {
+  removeCanvasStub();
+  vi.restoreAllMocks();
+});
 
 describe('editorStore.addShapeLayer', () => {
   it('adds a document-sized raster layer carrying the shape sidecar under one history command', () => {
@@ -161,7 +168,7 @@ describe('editorStore.addShapeLayer', () => {
     const rendered: string[] = [];
     const disposed: string[] = [];
     useEditorStore.getState().setResourceBridge(resourceBridgeMock({
-      applyImage: (layerId) => rendered.push(layerId),
+      replaceLayerPixelsChecked: (layer) => { rendered.push(layer.id); return true; },
       createLayer: (layer) => created.push(layer.id),
       disposeLayer: (layerId) => disposed.push(layerId),
     }));
@@ -187,7 +194,7 @@ describe('editorStore.addShapeLayer', () => {
     const disposeLayer = vi.fn();
     const before = useEditorStore.getState().document;
     useEditorStore.getState().setResourceBridge(resourceBridgeMock({
-      applyImage: () => { throw error; },
+      replaceLayerPixelsChecked: () => { throw error; },
       disposeLayer,
     }));
 
@@ -301,7 +308,7 @@ describe('editorStore.updateVectorContent', () => {
 
   it('writes the sidecar, re-rasterizes, and round-trips through undo and redo', () => {
     const rendered: string[] = [];
-    useEditorStore.getState().setResourceBridge(resourceBridgeMock({ applyImage: (layerId) => rendered.push(layerId) }));
+    useEditorStore.getState().setResourceBridge(resourceBridgeMock({ replaceLayerPixelsChecked: (layer) => { rendered.push(layer.id); return true; } }));
     const layerId = addedShapeLayerId();
     const next = shapeContent(shapePathFromRect('ellipse', { x: 0, y: 0, w: 40, h: 40 }), '#0000ff');
 
@@ -310,15 +317,139 @@ describe('editorStore.updateVectorContent', () => {
     expect(layerById(layerId).vector?.shapes[0]?.fill.color).toBe('#0000ff');
     expect(layerById(layerId).vector?.shapes[0]?.path.subpaths[0]?.anchors).toHaveLength(4);
     expect(historyLabels()).toEqual(['Add shape layer', 'Change shape fill']);
-    expect(rendered).toEqual([layerId, layerId]);
+    expect(rendered).toEqual([layerId, expect.stringMatching(/^vector-after-/)]);
 
     useEditorStore.getState().undo();
     expect(layerById(layerId).vector?.shapes[0]?.fill.color).toBe('#ff0000');
-    expect(rendered).toEqual([layerId, layerId, layerId]);
+    expect(rendered).toEqual([layerId, expect.stringMatching(/^vector-after-/)]);
 
     useEditorStore.getState().redo();
     expect(layerById(layerId).vector?.shapes[0]?.fill.color).toBe('#0000ff');
-    expect(rendered).toEqual([layerId, layerId, layerId, layerId]);
+    expect(rendered).toEqual([layerId, expect.stringMatching(/^vector-after-/)]);
+  });
+
+  it('passes only the straight-sRGB byte view to checked staging and restores retained history sources', () => {
+    const layerId = addedShapeLayerId();
+    const backing = new Uint8ClampedArray(80 * 60 * 4 + 24).fill(203);
+    const pixels = backing.subarray(8, backing.length - 16);
+    pixels.set([38, 38, 38, 255, 35, 43, 41, 2, 128, 128, 128, 127]);
+    vi.spyOn(vectorRasterizer, 'renderVectorToPixels').mockReturnValue(pixels);
+    const replace = vi.fn((_layer: Layer, _width: number, _height: number, _pixels: Uint8Array) => true);
+    const restore = vi.fn(() => true);
+    const install = vi.fn(() => true);
+    const clearLayer = vi.fn();
+    const applyImage = vi.fn();
+    useEditorStore.getState().setResourceBridge(resourceBridgeMock({
+      replaceLayerPixelsChecked: replace, installLayerPixelsChecked: install, restoreLayerChecked: restore, clearLayer, applyImage,
+    }));
+    const next = shapeContent(shapePathFromRect('rect', { x: 2, y: 2, w: 6, h: 6 }), '#262626');
+
+    useEditorStore.getState().updateVectorContent(layerId, next, 'Recolor shape');
+    useEditorStore.getState().undo();
+    useEditorStore.getState().redo();
+
+    expect(replace).toHaveBeenCalledOnce();
+    expect(restore).toHaveBeenCalledTimes(3);
+    for (const args of replace.mock.calls) {
+      expect(args[0].id).toMatch(/^vector-after-/);
+      expect(args.slice(1, 3)).toEqual([80, 60]);
+      expect(args[3]).toBeInstanceOf(Uint8Array);
+      expect(args[3].buffer).toBe(backing.buffer);
+      expect(args[3].byteOffset).toBe(8);
+      expect(args[3].byteLength).toBe(80 * 60 * 4);
+      expect([...args[3]]).toEqual([...pixels]);
+    }
+    expect(install).not.toHaveBeenCalled();
+    expect(clearLayer).not.toHaveBeenCalled();
+    expect(applyImage).not.toHaveBeenCalled();
+  });
+
+  it('supports a checked install substitute without using the paint bridge', () => {
+    const layerId = addedShapeLayerId();
+    const install = vi.fn(() => true);
+    const applyImage = vi.fn();
+    useEditorStore.getState().setResourceBridge(resourceBridgeMock({
+      replaceLayerPixelsChecked: undefined, installLayerPixelsChecked: install, applyImage,
+    }));
+    useEditorStore.getState().updateVectorContent(layerId,
+      shapeContent(shapePathFromRect('rect', { x: 2, y: 2, w: 6, h: 6 })), 'Move shape');
+    expect(install).toHaveBeenCalledOnce();
+    expect(applyImage).not.toHaveBeenCalled();
+    expect(historyLabels()).toEqual(['Add shape layer', 'Move shape']);
+  });
+
+  it.each(['edit', 'undo', 'redo'] as const)('preserves document, history and pixels when checked %s installation fails', (phase) => {
+    const layerId = addedShapeLayerId();
+    let resident = layerById(layerId).vector;
+    let refuse = false;
+    const replace = vi.fn((layer: Layer) => {
+      if (refuse) return false;
+      resident = layer.vector;
+      return true;
+    });
+    const install = vi.fn(() => false);
+    const clearLayer = vi.fn();
+    const applyImage = vi.fn();
+    useEditorStore.getState().setResourceBridge(resourceBridgeMock({
+      replaceLayerPixelsChecked: replace, installLayerPixelsChecked: install,
+      restoreLayerChecked: () => !refuse, clearLayer, applyImage,
+    }));
+    const edit = () => useEditorStore.getState().updateVectorContent(layerId,
+      shapeContent(shapePathFromRect('rect', { x: 2, y: 2, w: 6, h: 6 })), 'Move shape');
+    if (phase !== 'edit') edit();
+    if (phase === 'redo') useEditorStore.getState().undo();
+    const before = useEditorStore.getState();
+    const beforePixels = resident;
+    refuse = true;
+
+    expect(phase === 'edit' ? edit : () => useEditorStore.getState()[phase]()).toThrow(phase === 'edit' ? 'Vector pixels could not be installed atomically.' : 'Vector source could not be restored exactly.');
+
+    expect(useEditorStore.getState().document).toBe(before.document);
+    expect(useEditorStore.getState().history).toBe(before.history);
+    expect(useEditorStore.getState().dirty).toBe(before.dirty);
+    expect(useEditorStore.getState().vectorSelection).toBe(before.vectorSelection);
+    expect(resident).toBe(beforePixels);
+    expect(install).toHaveBeenCalledTimes(phase === 'edit' ? 1 : 0);
+    expect(clearLayer).not.toHaveBeenCalled();
+    expect(applyImage).not.toHaveBeenCalled();
+  });
+
+  it.each(['missing', 'refused', 'threw'] as const)('does not stage or publish when the checked source copy is %s', (failure) => {
+    const layerId = addedShapeLayerId();
+    const replace = vi.fn(() => true);
+    const dispose = vi.fn();
+    useEditorStore.getState().setResourceBridge(resourceBridgeMock({
+      replaceLayerPixelsChecked: replace,
+      disposeBackup: dispose,
+      copyLayerChecked: failure === 'missing' ? undefined : () => {
+        if (failure === 'threw') throw new Error('copy failure');
+        return false;
+      },
+    }));
+    const before = useEditorStore.getState();
+    expect(() => useEditorStore.getState().updateVectorContent(layerId,
+      shapeContent(shapePathFromRect('rect', { x: 2, y: 2, w: 6, h: 6 })), 'Move shape')).toThrow();
+    expect(useEditorStore.getState().document).toBe(before.document);
+    expect(useEditorStore.getState().history).toBe(before.history);
+    expect(replace).not.toHaveBeenCalled();
+    expect(dispose).toHaveBeenCalledTimes(failure === 'missing' ? 0 : 2);
+  });
+
+  it('refuses a mounted legacy bridge without clearing its committed source', () => {
+    const layerId = addedShapeLayerId();
+    const clearLayer = vi.fn();
+    const applyImage = vi.fn();
+    useEditorStore.getState().setResourceBridge(resourceBridgeMock({
+      replaceLayerPixelsChecked: undefined, clearLayer, applyImage,
+    }));
+    const before = useEditorStore.getState();
+    expect(() => useEditorStore.getState().updateVectorContent(layerId,
+      shapeContent(shapePathFromRect('rect', { x: 2, y: 2, w: 6, h: 6 })), 'Move shape'))
+      .toThrow('Vector pixels could not be installed atomically.');
+    expect(useEditorStore.getState().document).toBe(before.document);
+    expect(useEditorStore.getState().history).toBe(before.history);
+    expect(clearLayer).not.toHaveBeenCalled();
+    expect(applyImage).not.toHaveBeenCalled();
   });
 
   it('stores a validated copy, not the caller object', () => {
@@ -407,7 +538,7 @@ describe('editorStore.rasterizeVectorLayer', () => {
     const rendered: string[] = [];
     const cleared: string[] = [];
     useEditorStore.getState().setResourceBridge(resourceBridgeMock({
-      applyImage: (layerId) => rendered.push(layerId),
+      replaceLayerPixelsChecked: (layer) => { rendered.push(layer.id); return true; },
       clearLayer: (layerId) => cleared.push(layerId),
     }));
     useEditorStore.getState().addShapeLayer('rect', { x: 0, y: 0, w: 20, h: 20 }, { fill: FILL, stroke: STROKE });

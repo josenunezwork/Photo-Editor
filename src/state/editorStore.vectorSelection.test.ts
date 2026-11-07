@@ -9,8 +9,8 @@
  *  2. A run of anchor nudges committed with one `coalesceKey` and a retained
  *     `undoDocument` is ONE History entry whose undo restores the exact
  *     pre-run document — the vetted `updateVectorContent` exception to the
- *     "resource-backed edits leave undoDocument absent" rule (it retains no
- *     snapshots; both do and undo re-derive pixels from the sidecar).
+ *     "resource-backed edits leave undoDocument absent" rule. Native resource
+ *     retention across coalescing is covered by editorStore.vectorPixels.browser.
  *  3. Coalescing only merges into an adjacent same-key entry, so an
  *     interleaved command splits the run instead of being swallowed by it.
  */

@@ -598,10 +598,9 @@ export interface DocumentMutationOptions {
    * Model-only coalescing may retain an earlier document for the merged undo.
    * Resource-backed edits that retain snapshots must leave this absent because
    * those snapshots are retired when a prior command is replaced.
-   * `updateVectorContent` is the vetted exception: it is resource-backed (it
-   * re-rasterizes) but retains no snapshots — do and undo both re-derive the
-   * pixels from the document's vector sidecar, so a coalesced anchor-nudge run
-   * can safely undo to a retained pre-run document.
+   * `updateVectorContent` is the vetted exception: it copies the retained
+   * pre-run source into the successor command before coalescing retires the
+   * predecessor's snapshots.
    */
   readonly undoDocument?: Document;
   /**
@@ -2016,10 +2015,9 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     if (bridge.installLayerPixelsChecked?.(layer, sourceSize.w, sourceSize.h, pixels) === true) return;
     throw new Error('Text pixels could not be installed atomically.');
   };
-  // Rasterize-on-every-edit is the correctness anchor for vector layers: the
-  // sidecar and the layer texture may never disagree in a committed document,
-  // so every action that writes `layer.vector` re-runs this in its resource do
-  // *and* undo phase (mirrors renderTextLayerPixels).
+  // Authored vector sources can predate the current rasterizer/backend. History
+  // retains native sources; only new content is rasterized through this helper.
+  const vectorUndoSources = new WeakMap<Layer, string>();
   const renderVectorLayerPixels = (layer: Layer): void => {
     if (!layer.vector) {
       return;
@@ -2032,16 +2030,13 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     }
 
     const sourceSize = layerSourceSize(layer);
-    const pixels = renderVectorToPixels(layer.vector, sourceSize.w, sourceSize.h);
-    bridge.clearLayer(layer.id);
-    bridge.applyImage(
-      layer.id,
-      'layer',
-      sourceSize.w,
-      sourceSize.h,
-      new Uint8Array(pixels.buffer, pixels.byteOffset, pixels.byteLength),
-      1,
-    );
+    const rendered = renderVectorToPixels(layer.vector, sourceSize.w, sourceSize.h);
+    const pixels = new Uint8Array(rendered.buffer, rendered.byteOffset, rendered.byteLength);
+    // Vector rasterization supplies straight sRGB bytes. Checked installation
+    // converts them into source storage before replacing the live, masked layer.
+    if (bridge.replaceLayerPixelsChecked?.(layer, sourceSize.w, sourceSize.h, pixels) === true) return;
+    if (bridge.installLayerPixelsChecked?.(layer, sourceSize.w, sourceSize.h, pixels) === true) return;
+    throw new Error('Vector pixels could not be installed atomically.');
   };
 
   const commandWithFreshCanvasLifecycle = (
@@ -6074,28 +6069,57 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         return;
       }
 
+      const previousLayer = findLayerById((options?.undoDocument ?? document).layers, layerId);
+      if (!previousLayer?.vector) return;
+      const beforeId = createId('vector-before');
+      const afterId = createId('vector-after');
+      let retained = false;
+      const restore = (sourceId: string): void => {
+        const bridge = get().resourceBridge;
+        if (!bridge) return;
+        if (!retained || bridge.restoreLayerChecked?.(sourceId, layerId) !== true) {
+          throw new Error('Vector source could not be restored exactly.');
+        }
+      };
+      const replayOptions = {
+        ...options,
+        onRetire: () => {
+          if (vectorUndoSources.get(previousLayer) === beforeId) vectorUndoSources.delete(previousLayer);
+        },
+      };
       runDocumentCommand(
         label.trim() || 'Edit vector shape',
         (currentDocument) => updateLayer(currentDocument, layerId, (current) => (
           current.vector && !current.locked ? { ...current, vector: next } : current
         )),
         (_before, after) => {
+          const bridge = get().resourceBridge;
+          if (!bridge) return;
+          if (retained) { restore(afterId); return; }
           const nextLayer = findLayerById(after.layers, layerId);
-          if (nextLayer?.vector) {
-            renderVectorLayerPixels(nextLayer);
+          if (!nextLayer?.vector) return;
+          // A coalesced nudge copies its original source while the predecessor
+          // still owns it. Retirement can then free that predecessor safely.
+          const sourceId = options?.undoDocument && options.undoDocument !== document
+            ? vectorUndoSources.get(previousLayer) : layerId;
+          if (!sourceId || !bridge.copyLayerChecked || !bridge.restoreLayerChecked) {
+            throw new Error('Vector history requires checked source copies.');
           }
-        },
-        (beforeDoc) => {
-          const previousLayer = findLayerById(beforeDoc.layers, layerId);
-          if (previousLayer?.vector) {
-            renderVectorLayerPixels(previousLayer);
+          try {
+            if (bridge.copyLayerChecked(sourceId, beforeId) !== true) throw new Error('Vector source could not be retained exactly.');
+            renderVectorLayerPixels({ ...nextLayer, id: afterId });
+            if (bridge.restoreLayerChecked(afterId, layerId) !== true) throw new Error('Vector source could not be restored exactly.');
+          } catch (error) {
+            try { bridge.disposeBackup(beforeId); } finally { bridge.disposeBackup(afterId); }
+            throw error;
           }
+          retained = true;
+          vectorUndoSources.set(previousLayer, beforeId);
         },
-        undefined,
-        undefined,
-        // Nudge coalescing only (see DocumentMutationOptions.undoDocument for
-        // why this command may carry a retained undo document at all).
-        options,
+        () => restore(beforeId),
+        [beforeId, afterId],
+        get().resourceBridge ? layerSourceSize(layer).w * layerSourceSize(layer).h * 8 * 2 : undefined,
+        replayOptions,
       );
 
       // Structural edits (delete anchor) shift the positional indices; clamp
