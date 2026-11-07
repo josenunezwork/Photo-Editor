@@ -1840,3 +1840,20 @@ is held for compatibility work. Four actual PSD export/native reopen trials reta
 identical full-image pixels but expose silent Smart Object preview-marker loss in
 PSD exports. A bounded export-warning repair is underway. Detailed sources,
 licenses, images and receipts stay private under psd-track-20261107.
+
+**Qualification update.** The complete combined unit run on bed7f5bb0 passes
+25,422 tests with 100 failures and 105 skips across 2,082 files. An exact matched
+46-file cohort on clean c1 reproduces 96 failure headers. Four candidate-only
+failures identify the refreshed source closure, the intentional model-facing
+dimension format, and two text-UI fixtures. Reviewed fixture repairs now use
+checked source resources and a real intervening formatting change. The request
+snapshot changes exactly four dimension strings and passes its nine tests.
+
+The reviewed export fix adds one lossy warning per Smart Object preview without
+changing PSD image construction. Its 167 codec tests, both typechecks and
+changed-file lint pass. The integrated source-closure proposal contains 2,938
+files and 70,425,990 bytes, with 15 changed and three added source files. Root
+adopts that independently checked proposal for the pending native working-file
+replay. The candidate cohort, ordinary real-PSD export reports, native working
+files and remaining landing gates remain pending. These local results leave
+the published main revision at c1a01978f.
