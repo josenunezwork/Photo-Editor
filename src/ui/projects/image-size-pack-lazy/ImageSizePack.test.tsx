@@ -161,3 +161,41 @@ it('revokes a queued target change before a pending delivery can receive its des
   expect(screen.queryByRole('img')).toBeNull();
   expect(screen.queryByLabelText(COPY.selectOutput('s01-source.png'))).toBeNull();
 });
+
+it('binds ZIP completion to its intent and ignores valid replies for another intent', async () => {
+  mount(); start(); await ready();
+  const zip = { onmessage: null as Worker['onmessage'], onerror: null, postMessage: vi.fn(), terminate: vi.fn() };
+  vi.mocked(createZipWorker).mockReturnValue(zip as unknown as Worker);
+  const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+  fireEvent.click(screen.getByRole('button', { name: COPY.zip }));
+  await waitFor(() => expect(zip.postMessage).toHaveBeenCalledOnce());
+  const intent = zip.postMessage.mock.calls[0]![0]; expect(intent.task).toBe('zip'); expect(intent.files).toHaveLength(1);
+  act(() => zip.onmessage?.call(zip as unknown as Worker, { data: { id: 'other', zip: new Uint8Array([1]) } } as MessageEvent));
+  expect(click).not.toHaveBeenCalled();
+  await act(async () => zip.onmessage?.call(zip as unknown as Worker, { data: { id: intent.id, zip: new Uint8Array([1]) } } as MessageEvent));
+  expect(click).toHaveBeenCalledOnce(); expect(zip.terminate).toHaveBeenCalled();
+});
+it.each([null, {}, { id: 'current', zip: 'bad' }, { generation: 'wrong-phase', done: true }])('refuses malformed ZIP replies without download: %j', async data => {
+  mount(); start(); await ready();
+  const zip = { onmessage: null as Worker['onmessage'], onerror: null, postMessage: vi.fn(), terminate: vi.fn() };
+  vi.mocked(createZipWorker).mockReturnValue(zip as unknown as Worker);
+  const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+  fireEvent.click(screen.getByRole('button', { name: COPY.zip }));
+  await waitFor(() => expect(zip.postMessage).toHaveBeenCalledOnce());
+  const reply = data && 'id' in data ? { ...data, id: zip.postMessage.mock.calls[0]![0].id } : data;
+  await act(async () => zip.onmessage?.call(zip as unknown as Worker, { data: reply } as MessageEvent));
+  expect(click).not.toHaveBeenCalled(); expect(zip.terminate).toHaveBeenCalled();
+  expect(screen.getByText(COPY.deliveryStartError)).toBeTruthy();
+});
+it('terminates ZIP on Stop and refuses its late completion', async () => {
+  mount(); start(); await ready();
+  const zip = { onmessage: null as Worker['onmessage'], onerror: null, postMessage: vi.fn(), terminate: vi.fn() };
+  vi.mocked(createZipWorker).mockReturnValue(zip as unknown as Worker);
+  const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+  fireEvent.click(screen.getByRole('button', { name: COPY.zip }));
+  await waitFor(() => expect(zip.postMessage).toHaveBeenCalledOnce());
+  const id = zip.postMessage.mock.calls[0]![0].id;
+  fireEvent.click(screen.getByRole('button', { name: COPY.stop }));
+  await act(async () => zip.onmessage?.call(zip as unknown as Worker, { data: { id, zip: new Uint8Array([1]) } } as MessageEvent));
+  expect(zip.terminate).toHaveBeenCalled(); expect(click).not.toHaveBeenCalled();
+});

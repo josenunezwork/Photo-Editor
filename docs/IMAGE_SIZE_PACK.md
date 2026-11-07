@@ -115,3 +115,17 @@ human or client approval. The later bulk-selection amendment qualifies selection
 without inspection and exact-subset ZIP and OPFS delivery. The OPFS destination
 picker is substituted in that test: persistence in a user-chosen external folder
 remains unqualified. Earlier qualification receipts remain historical evidence.
+
+The later worker-packaging qualification shares one emitted worker artifact
+between fresh processing and ZIP instances. The instances keep separate fixed
+phases, lifetimes and cancellation; preparation and ZIP assembly stay off the UI
+thread. Nine retained real-photo outputs still match the frozen CLI PNG bytes,
+and downloaded selected ZIPs reopen with the exact membership and bytes.
+
+On Node24.20.0 the complete non-Agent on-demand aggregate falls from 531,706 to
+529,066 gzip bytes. It remains 19,066 bytes above the unchanged 510,000-byte cap;
+root's measured allocation and independent qualification are still required.
+The worker UI and entry remain absent from startup, preload and install precache.
+The exact raw measurements, failed attempts and cancellation boundaries are in
+ISP1's worker-packaging receipt. External user-chosen folder persistence remains
+unqualified; the directory test uses an explicitly substituted OPFS destination.

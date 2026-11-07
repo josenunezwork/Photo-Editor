@@ -318,3 +318,90 @@ unchanged. Root's private server is stopped. The final clean local commit/source
 pins are bound in external `freeze.json` and `FINAL-HANDOFF.md`; this is local
 qualification, with the bundle and external-folder limitations above, not
 publication or independent integration-owner acceptance.
+
+## Prospective worker-packaging consolidation — 2026-11-06
+
+Owner authorizes only worker packaging/session loading, the ZIP request boundary,
+focused tests and this guide/spec note on frozen bulk-selection base
+`5949d4369116945faae7cee7f9e48a6c07c089c9`, private branch
+`codex/image-size-pack-worker-packaging-20261106`. Core PNG admission, processing,
+resampling, hashing, ZIP storage algorithm and delivery membership remain intact.
+One entry artifact serves explicit closed `process` / `zip` messages; factories
+create distinct, named, single-operation workers with separate termination and
+phase checks. Malformed current messages fail closed; stale generation/intent
+messages cannot publish. No pooling, UI-thread processing or new authority.
+
+Qualify baseline/candidate on Node24.20.0 with the same installed dependencies;
+retain npm-build/typecheck failures separately from direct Vite emission. Record
+all five budget families, startup residency, worker source attribution, preload
+and install-precache membership without changing caps/routing. Repeat nine-photo
+normal-UI exact CLI byte parity, real selected ZIP download/reopen, cancellation
+and focused hostile-message tests. Fresh append-only receipts live under
+`Photo Editor Research/image-size-pack-20261106/qualification/worker-packaging`.
+Root owns budget allocation, integration and independent qualification; the
+launcher owns the subsequent fresh Claude read-only review. External chosen-folder
+write/readback remains unqualified unless actually completed.
+
+## Worker-packaging local qualification — 2026-11-06
+
+Private Sol CLI branch above; source-tree baseline is the final bulk-selection
+commit, not the earlier diagnostic on `dd753ec05`. Fresh raw commands, failures,
+source hashes, emitted artifacts and receipts are under the prospective evidence
+root above; `HANDOFF.md` and `freeze.json` there identify the local frozen commit.
+No integration, publication or independent acceptance is implied.
+
+- Both factories now construct the same `sizePack.worker.ts` URL with different
+  fixed names. Each request explicitly declares `process` or `zip`; the worker
+  refuses the other phase and a second operation. Instance ownership, synchronous
+  termination, generation and delivery-intent binding remain separate. The only
+  UI edits are at the ZIP message boundary: its task tag and malformed-reply
+  refusal. Core `process.ts`, admission, limits, pixel math, codecs, hash helpers,
+  ZIP level-zero storage and directory delivery are byte-unchanged.
+- Focused worker/session/model/UI/delivery tests: **66 passed**. They cover fresh
+  instances/one URL, processing identity/transfers, malformed and wrong-phase
+  requests/replies, source/target identity, premature/duplicate results, Stop,
+  stale generation/intent, exact subset membership and hash tamper. Removing the
+  request phase check fails the focused test; restoration is byte-exact.
+- `ui-attempt01/qualify-01.json` runs the emitted production artifact through the
+  ordinary Hub/File UI, actual chooser and workers in native Chromium. All nine
+  retained real-photo PNGs equal the frozen CLI bank byte-for-byte: **1,748,672 B**.
+  Actual nine-file and eight-file selected ZIPs download and reopen with exact
+  membership/bytes. The eight-file subset totals **1,485,652 B**. OPFS destination
+  substitution additionally writes/reads back that subset; **external user-chosen
+  folder persistence remains unqualified**. Mobile/desktop screenshots and real
+  optional inspection are retained without a human-approval claim.
+- `cancel-ui-attempt03/receipt.json`: two fresh processing workers terminate before
+  any reply. Two real ZIP results are held at the browser callback boundary,
+  delivery is stopped and those exact late replies replay without any download.
+  This proves pending-delivery revocation, not timing inside synchronous ZIP
+  compression. Each instance terminates and every instance uses the same URL.
+  Failed cancellation attempt01 used an incorrect plural in its status locator;
+  it and all earlier diagnostic attempts remain unchanged.
+- Node **24.20.0**, zlib **1.3.2.1-motley-42c2f19**, identical installed packages:
+  baseline workers **9,187 + 4,670 = 13,857 B gzip** become one **10,962 B** entry,
+  saving **2,895 B** at the worker artifacts. UI chunk **8,153 → 8,443 B** includes
+  the explicit transport checks. Full emitted non-Agent aggregate falls
+  **531,706 → 529,066 B**, a measured **2,640 B** saving, including reference/hash
+  churn. The earlier Node26 diagnostic saving is not the qualification result.
+- Other budget families, baseline → candidate gzip bytes: entry
+  **272,052 → 272,065**; boot **637,960 → 637,973**; install precache
+  **1,445,963 → 1,445,965**; Agent **733,022 → 733,023**. Startup inventory is
+  **1,030,487 → 1,030,498 B**, 42 chunks in both; no size-pack UI/worker is in
+  startup residency, preload or install precache. Source maps attribute one
+  shared `fflate`/hashing worker graph; all routing and caps remain unchanged.
+- The existing bundle checker still fails only the non-Agent **510,000 B** cap:
+  remaining overage **19,066 B**. **Root allocation/integration hold remains.**
+  Residency/source guard sweep: **213 passed, one existing collision-list
+  failure** (175 actual versus 164 expected, outside the owned files).
+- Baseline `npm run build` fails before emission. Direct Vite builds of both
+  baseline and candidate pass; this is not a passing npm build/full gate.
+  `verify:quick` stops at the identical **37** baseline app diagnostics; scripts
+  typecheck retains the identical **43** diagnostics. Changed-source ESLint and
+  import guard pass. Docs retains the unchanged General Image section-map
+  failure; UI contract retains six findings in unchanged sources. No unrelated
+  cleanup, cap change, provider call, dependency change or main integration.
+
+The path-inventory source-reader sweep additionally reports **197 passed and the
+same one collision-list failure**. `collision-parity.stdout.log` reproduces the
+existing collision predicate against the frozen Git tree and current filesystem:
+**175 → 175, exact mapping equality**, with the pin configuration byte-unchanged.

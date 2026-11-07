@@ -3,6 +3,7 @@ import { LIMITS, type Outcome } from '@/lib/export/pngSizePack/contract';
 import { PackSession, createPackWorker, createZipWorker, type PackState } from '@/lib/export/pngSizePack/session';
 import { deliverDirectory, makeIntent, type DeliveryReceipt } from '@/lib/export/pngSizePack/delivery';
 import { browserDirectory } from '@/lib/export/pngSizePack/browserDirectory';
+import { isZipReply } from '@/lib/export/pngSizePack/workerProtocol';
 import type { ImageSizePackSurfaceProps } from '@/ui/projects/ImageSizePackOwner';
 import { COPY, heldReason } from './copy';
 import { outputKey, readyRows, resultBinding, selectedOutputs, targetErrors, toTargets, type Selection, type TargetDraft, type TargetField } from './model';
@@ -113,11 +114,12 @@ export function ImageSizePack({ onClose, registerClose }: ImageSizePackSurfacePr
           const zip = await new Promise<Uint8Array<ArrayBuffer>>((resolve, reject) => {
             cancelZip.current = () => reject(new Error('stopped'));
             worker.onmessage = (event: MessageEvent<{ id: string; zip: Uint8Array<ArrayBuffer> } | { id: string; failed: true }>) => {
+              if (!isZipReply(event.data)) { reject(new Error('zip-failed')); return; }
               if (event.data.id !== intent.id) return;
               if ('failed' in event.data) reject(new Error('zip-failed')); else resolve(event.data.zip);
             };
             worker.onerror = () => reject(new Error('zip-failed'));
-            worker.postMessage(intent);
+            worker.postMessage({ ...intent, task: 'zip' });
           });
           worker.terminate(); zipWorker.current = null; cancelZip.current = null;
           if (!live()) return;
