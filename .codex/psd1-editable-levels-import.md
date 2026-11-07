@@ -198,3 +198,34 @@ and changed-source lint, followed by independent review. A fresh real UI
 composite-only negative fixture must expose the warning and retain the merged
 image through native save, close and reopen. The other nine declared Levels
 cases and their original acceptance thresholds remain required.
+
+## Qualified bounded import and native editing
+
+Final importer 6911b8b5a passes the corrected ten-case ordinary browser trial.
+Six non-clipped synthetic positives match the existing analytical Levels reference
+within one RGB code value with exact alpha. The Gamma control changes 1.23 to 1.50
+through the ordinary Inspector, and Undo/Redo restores exact resources and full
+images. The actual retro PSD retains one editable Levels layer among 22 imported
+layers. Clipped synthetic Levels, the hoodie and the new composite-only fixture
+exercise three explicit negative outcomes. All ten native save-close-open cycles
+preserve normalized structure, resources and complete exported images exactly.
+
+The hoodie retains seven baseline layers and exposes all ten warnings through the
+ordinary notification disclosure. The composite-only fixture retains its exact
+merged pixels as one raster layer, with separate layer-bound adjustment omission
+and flattened-composite warnings. Independent source review covers grouped and
+hidden adjustments, duplicate layer names and selected IDs of removed layers.
+Surviving-ID lookup and guaranteed-unique omission reporting perform linear work.
+
+The runner completed its ten case checks, then failed final bookkeeping because
+two duplicate support paths were relative to the old working directory. Its
+nonzero exit and original artifacts remain preserved. Separate verifier and root
+audits checked the pinned source, dependencies, inputs, scripts and support files
+afterward without mismatches. The original invalid-layout trial also remains held.
+
+Independent visual inspection still finds major hoodie appearance loss and partial
+retro fidelity, including flat gray display lettering and filled triangle shapes.
+The creator-saved composite is retained as a reference. Photoshop-equivalent
+rendering, clipped Levels, broader smart-object editing and model-directed task
+success require separate qualification. Evidence is private under
+psd-track-20261107/trials/levels-standard-ui-02 and qualification/integration-02.

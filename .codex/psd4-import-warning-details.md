@@ -68,3 +68,20 @@ No browser, GPU, Vite or broad build runs begin without the root's runtime slot.
 Retain the original failures and identify the exact candidate and harness used
 for the fresh qualification. Universal PSD appearance fidelity remains a
 separate, partial track.
+
+## Ordinary UI qualification
+
+The corrected ten-case trial on 6911b8b5a opens a normal styled editor and uses
+keyboard input to dismiss the hoodie toast, open Recent notifications and expand
+Details. The list exposes exactly ten rows. It includes Shadow Fill 74.90%, the
+contrast layer's Fill 34.90%, the clipped Levels refusal and its separate preview
+omission. Closing/reopening the disclosure and panel retains the rows. Clear
+History removes them. Independent visual review confirms readable layer context
+and a visible focus ring, with scrolling for the lower rows and long names.
+
+The composite-only negative also exposes its adjustment omission and flattened
+composite warnings alongside the single raster layer. Gamma editing and native
+save-close-open pass in the same trial. The final relative-path bookkeeping
+failure and the separate successful preservation audits are recorded in PSD1.
+These records qualify the session warning lifecycle. Whole-document appearance
+and application-restart persistence remain separate concerns.

@@ -1747,3 +1747,65 @@ unavailable. Fresh read-only Claude source review approved the implementation.
 These tests establish reservation, execution and native persistence behavior.
 Actual finished-image quality and model routing remain separate qualification
 tracks. Private receipts are under variant-review-holds-20261106.
+
+
+### Layered PSD import and native persistence (2026-11-07)
+
+The bounded source at `1887d2297fdac2f12df0a8dc4cd0829db706541e` adds editable
+non-clipped RGB8 composite Levels, complete layer-specific import warnings in
+Recent notifications, canonical persisted-mask hydration and deterministic
+optional compositor sampler bindings. Composite-only import retains its merged
+pixels and identifies omitted adjustments. Supported native projects keep their
+layer structure and ordinary editing/history controls.
+
+The pouch baseline changed 536,901 composite pixels after reopening because its
+mask reversed vertically. The corrected six-case mask trial completes twelve
+exact native cycles, including a legacy archive. Library and recovery checks also
+pass. The Branding PSD's black-canvas feedback failure is reproduced on the old
+source and corrected. Branding, pouch and an additional bottle design now render
+at full size and complete six exact native cycles. All 162 saved raster-member
+instances and eight supported mask instances pass independent byte inspection.
+Their appearance fidelity remains partial, including background, disc texture,
+label and reflection differences from creator-saved references.
+
+The corrected Levels trial covers six analytical positives, one real eligible
+design and three explicit negatives. Ordinary Gamma editing, Undo/Redo and ten
+save-close-open cycles pass. The hoodie still has major appearance loss, and the
+retro design retains material text-effect and shape differences. Their complete
+warning lists are inspectable. These are prescribed editor trials. The separate
+three-case Terra CLI understanding study supports inspection only. Model-directed
+editing, smart-object replacement and a default-model promotion remain open.
+
+Root's final combined focused suites pass 166 tests and both TypeScript gates.
+The combined GPU run passes 50 cases. Fresh native working-set preparation and
+verification take 42.707 and 41.542 seconds. The two feature cards pass 23 ordinary
+UI gates each and retain all 29 native layer resources, saved members and full
+exported pixels exactly. Root inspected the full-size pristine and edited cards.
+The original-trigger cancellation smoke exits 130 with HOLD and retains 34 clean
+post-exit observations. The refreshed source closure contains 2,935 files and
+70,417,645 bytes.
+
+All three builds and their mode inspectors pass. Standalone and hosted bundle
+checks pass. Agentic's Agent Run aggregate exceeds its budget by 105.15 kB gzip.
+Seven lint errors, one documentation section-map failure, six UI-contract findings
+and four comment findings match the e94 baseline exactly, with zero new findings.
+Changed-file lint, import boundaries, agent parity and automation checks pass.
+The native replay records existing Canvas font-stretch percentage and Apple
+metadata warnings separately from its zero page/console errors.
+
+Failed fixture, UI-layout and runner attempts remain preserved. The ten-case
+Levels runner failed final relative-path bookkeeping after its completed case
+checks. Separate verifier/root identity audits pass. The first integrated native
+runner accidentally classified warnings as errors. Its failure remains retained,
+and an independently reviewed severity-only correction precedes the wholly fresh
+passing pair. Source files, source PSDs, licenses and detailed artifacts remain
+private under psd-track-20261107 in Photo Editor Research.
+
+Whole-job folder candidate 6b9c45b86 remains private. Its 72-output OPFS and disk
+adapter trials match the CLI, with corrected phone controls. A real external-folder
+trial is held at the Chrome extension file-upload permission, before source
+selection. This source slice excludes that candidate. The next authorized round
+targets marketplace image quality, bounded task admission, ordinary correction
+and return to the same batch, and exact selected export. Image generation may use
+OpenAI as a fallback for Gemini limits under existing authority and capacity.
+Planning, reasoning and harness control continue through Codex CLI.
