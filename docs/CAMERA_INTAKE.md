@@ -261,7 +261,10 @@ prepared, approval or published files invalidates local verification bindings.
 - Complete 8-bit three-component YCbCr SOF0 or ordered SOF2 JPEG, component IDs
   1/2/3, chroma sampling 1×1 and luma 1×1, 1×2, 2×1 or 2×2. Baseline remains one
   interleaved scan. Progressive DC/AC initialization and each refinement must be
-  ordered and complete through bit plane zero. Unused selectors must be zero.
+  ordered and complete through bit plane zero. Both selector nibbles stay within
+  0–3. DC-first scans use the DC selector; AC scans use the AC selector; DC
+  refinement uses neither. Unused selectors do not require a table or a zero
+  value ([T.81, B.2.3 and Annex G](https://www.w3.org/Graphics/JPEG/itu-t81.pdf)).
 - Every expected MCU/block, Huffman code, magnitude bit, refinement bit and EOB
   run is consumed. Stuffing, spectral runs, final all-one padding, immediate
   marker boundaries, tables and final coefficient coverage are validated.
@@ -285,6 +288,21 @@ prepared, approval or published files invalidates local verification bindings.
   and never used to recognize a color space. Exact shared tag payloads are allowed;
   duplicate tags, partial overlaps, unsupported/private tags, adaptation matrices,
   LUTs, CMYK, malformed and truncated profiles hold. Other white conventions hold.
+- V2 monitor profiles additionally support bounded optional `vued`, `view`,
+  `lumi`, `meas` and `tech` metadata. Each tag must have its prescribed type,
+  exact fixed size where applicable, zero reserved fields and valid tagged span.
+  Viewing and measurement XYZ values must be nonnegative, with positive viewing
+  illuminant/luminance Y. Known illuminants are 1–8, measurement observers 1–2,
+  geometry 0–2 and flare 0–100%. The standard Unknown value 0 for observers
+  and illuminants remains held under this known-values-only support policy. Technology is limited to the standard display
+  signatures `CRT `, `PMD `, `AMD `, `vidm` and `pjtv`. Viewing descriptions
+  support terminated ASCII with optional Roman ScriptCode and no Unicode field.
+  These are deliberately narrower support choices under the
+  [ICC v2 definitions](https://www.color.org/ICC-1_1998-09.PDF).
+  The same optional signatures in v4/scanner profiles, other technologies and
+  description encodings remain held. V4 luminance/viewing-condition rules are
+  not applied to v2. All original profile bytes reach the pinned renderer;
+  metadata never substitutes for matrix/TRC validation or appearance review.
 - EXIF sRGB alongside ICC must agree numerically with the supported sRGB matrix
   and transfer curve. Uncalibrated EXIF requires a supported ICC; contradictory
   R98 interoperability evidence holds. `--assume-srgb` applies only when no
@@ -325,9 +343,12 @@ For prepared candidates this is the actual decoder result; held/skipped rows use
 `null` because that baseline decode was not attempted. The separate census command
 tests the baseline for every bounded original without rendering appearance output.
 
-The frozen real corpus demonstrates nine newly admitted candidates: two of the
-initial 26, none of the remaining 106, and seven of the separate nine progressive
-photos. All nine have independent native Pillow/LittleCMS comparison, inspected
-visual pairs, and ordinary proof/mark compatibility. Preparation and qualification
-do not confer approval: the current local release remains pending the operator's
-appearance decision, with zero real photos published by this opt-in route.
+The original frozen qualification demonstrates nine newly admitted candidates:
+two of the initial 26, none of the remaining 106, and seven of the separate nine
+progressive photos. Those nine have independent native Pillow/LittleCMS
+comparison, inspected visual pairs, and ordinary proof/mark compatibility.
+The optional v2 metadata and unused-selector extension is qualified separately
+against unchanged originals and full-resolution appearance references.
+Automated technical qualification and an agent exercising the local review and
+publication controls do not establish human inspection or customer consent.
+An operator must still approve the exact appearance for an actual delivery.

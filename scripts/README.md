@@ -247,6 +247,7 @@ which project, on which port, is tabulated in `docs/agents/e2e-discipline.md`.
 | `dataMerge/qualify.mjs` | `node scripts/dataMerge/qualify.mjs` | Focused 100-row CLI run, independent full text raster oracle, Pillow decode, repeatability and review report proof; uses the same evidence-root/font variables. |
 | `catalogCards/cli.ts` | `catalog:cards` | Local prepare/run/verify for exact product photos in audited CSV masters; see [Catalog Cards](../docs/CATALOG_CARDS.md). |
 | `campaignEditions/cli.ts` · `campaignEditions/changes/cli.ts` | `campaign:editions` · `campaign:changes` | Prepare, review, publish and verify a local campaign edition, then deliver its revisions. See [Campaign Editions](../docs/CAMPAIGN_EDITIONS.md). |
+| `campaignReviewChanges/run.mjs` | `campaign:compare` | Compare a completed release with a prepared revision and verify the offline proof. [Campaign Review Changes](../docs/CAMPAIGN_REVIEW_CHANGES.md). |
 | `retailTickets/cli.mjs` | `retail:tickets` | Prepare, review, publish and verify [shelf price tickets](../docs/RETAIL_TICKETS.md) with internal SKU barcodes. |
 | `featureAnnotate/cli.ts` | `studio:annotate` | Prepare a private [feature annotation proof](../docs/FEATURE_ANNOTATION.md) and collect the designer’s marked details for listing cards. |
 | `productFeatures/cli.ts` | `studio:features` | Prepare, review and deliver selected [product feature graphics](../docs/PRODUCT_FEATURES.md) with native detail crops. |

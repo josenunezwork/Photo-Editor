@@ -2,18 +2,43 @@ import { describe, expect, it } from 'vitest';
 import { admitAppearance } from './appearanceAdmission';
 import { validateProfile } from './appearanceIcc';
 import { admitJpeg } from './jpeg';
+import { inspectSource } from '../graphicsPack/decode';
 import { exif, photo, prepend, segment, srgbExif } from './fixtures.test-support';
-import { icc, matrixProfile, progressive, thumbnailExif } from './appearanceFixtures.test-support';
+import { icc, matrixProfile, monitorMetadata, progressive, thumbnailExif, viewingDescription } from './appearanceFixtures.test-support';
 
 describe('complete bounded appearance admission', () => {
   it('keeps exact default progressive and ICC decisions and qualifies distinct appearance policy', () => {
     const p = progressive(), baseline = prepend(photo(), icc(matrixProfile()));
+    expect(admitJpeg(photo(), true).alreadyEligible).toBe(true);
+    expect(inspectSource(photo()).format).toBe('jpeg');
     expect(() => admitJpeg(p, true)).toThrow('progressive-jpeg-unsupported');
     expect(() => admitJpeg(baseline, true)).toThrow('embedded-icc-or-app2-unsupported');
     expect(admitAppearance(p, true)).toMatchObject({ progressive: true, scans: 8, strictConsumerEligible: false });
     expect(admitAppearance(baseline, false).profile?.model).toBe('rgb-matrix-trc');
     expect(() => admitAppearance(p, false)).toThrow('operator-srgb-assertion-required');
   });
+  it.each([0, 1, 2, 3])('admits unused progressive selector %i without requiring that table', unused => {
+    // T.81 B.2.3/G.1: DC-first uses Td, AC uses Ta, DC refinement uses neither; only table 0 exists.
+    const ac = unused << 4;
+    const p = progressive(undefined, [unused, ac, ac, ac, ac | unused, ac, ac, ac]);
+    expect(admitAppearance(p, true)).toMatchObject({ progressive: true, scans: 8, strictConsumerEligible: false });
+    expect(() => admitJpeg(p, true)).toThrow('progressive-jpeg-unsupported');
+    expect(() => inspectSource(p)).toThrow();
+  });
+  it.each([['DC-first', 0, 0x10], ['AC-first', 1, 0x01], ['AC-refinement', 5, 0x01]] as const)(
+    'refuses a missing used table in %s', (_name, scan, selector) => {
+      const selectors = Array<number>(8).fill(0); selectors[scan] = selector;
+      expect(() => admitAppearance(progressive(undefined, selectors), true)).toThrow('jpeg-huffman-missing');
+    },
+  );
+  it.each([['DC-first', 0], ['AC-first', 1], ['DC-refinement', 4], ['AC-refinement', 5]] as const)(
+    'bounds both selector nibbles in %s even when unused', (_name, scan) => {
+      for (const selector of [0x04, 0x40, 0x0f, 0xf0]) {
+        const selectors = Array<number>(8).fill(0); selectors[scan] = selector;
+        expect(() => admitAppearance(progressive(undefined, selectors), true), `selector ${selector}`).toThrow('jpeg-scan-components-invalid');
+      }
+    },
+  );
   it('rejects incomplete, reordered, duplicate, extra and malformed progressive entropy before any capture', () => {
     const p = progressive(), sos = p.indexOf(Buffer.from([255, 218]));
     const firstEnd = sos + 2 + p.readUInt16BE(sos + 2) + 1;
@@ -90,5 +115,102 @@ describe('complete bounded appearance admission', () => {
     const table = Buffer.alloc(20); table.write('curv'); table.writeUInt32BE(4, 8);
     [0, 10000, 30000, 65535].forEach((v, i) => table.writeUInt16BE(v, 12 + 2 * i));
     expect(validateProfile(matrixProfile(table)).model).toBe('rgb-matrix-trc');
+  });
+});
+
+describe('bounded v2 monitor metadata regressions', () => {
+  const reject = (sig: string, data: Buffer): void => {
+    expect(() => validateProfile(matrixProfile(undefined, [[sig, data]]))).toThrow('icc-profile-unsupported-or-malformed');
+  };
+  const edited = (data: Buffer, edit: (b: Buffer) => void): Buffer => { const copy = Buffer.from(data); edit(copy); return copy; };
+
+  it.each(monitorMetadata())('admits %s only with its bounded type, size, reserved bytes and v2 monitor header', (sig, data) => {
+    const profile = matrixProfile(undefined, [[sig, data]]);
+    expect(validateProfile(profile)).toMatchObject({ version: 2, model: 'rgb-matrix-trc', agreesWithSrgb: false });
+    reject('zzzz', data);
+    reject(sig, edited(data, b => { b.write('zzzz'); }));
+    reject(sig, edited(data, b => { b.writeUInt32BE(1, 4); }));
+    reject(sig, data.subarray(0, -1));
+    reject(sig, Buffer.concat([data, Buffer.alloc(4)]));
+    for (const changed of [edited(profile, b => { b[8] = 4; }), edited(profile, b => { b.write('scnr', 12); })]) {
+      expect(() => validateProfile(changed)).toThrow('icc-profile-unsupported-or-malformed');
+    }
+    const malformed = matrixProfile(undefined, [[sig, edited(data, b => { b.writeUInt32BE(1, 4); })]]);
+    expect(() => admitAppearance(prepend(photo(), icc(malformed)), false)).toThrow('icc-profile-unsupported-or-malformed');
+  });
+
+  it('admits all five tags through appearance admission while strict consumers still refuse ICC', () => {
+    // v2 absolute XYZ permits nonzero luminance X/Z and different viewing/luminance Y values.
+    const p = prepend(photo(), icc(matrixProfile(undefined, monitorMetadata())));
+    expect(admitAppearance(p, false)).toMatchObject({ colourBasis: 'validated-rgb-icc', strictConsumerEligible: false,
+      profile: { version: 2, model: 'rgb-matrix-trc', agreesWithSrgb: false } });
+    expect(() => admitJpeg(p, true)).toThrow('embedded-icc-or-app2-unsupported');
+    expect(() => inspectSource(p)).toThrow('jpeg-metadata-unsupported');
+  });
+
+  it('retains optional-tag span, duplicate and transformation holds', () => {
+    const tags = monitorMetadata(), profile = matrixProfile(undefined, tags), row = 132 + 7 * 12;
+    for (const offset of [132, profile.readUInt32BE(row + 4) + 1, profile.length]) {
+      expect(() => validateProfile(edited(profile, b => { b.writeUInt32BE(offset, row + 4); })), `offset ${offset}`)
+        .toThrow('icc-profile-unsupported-or-malformed');
+    }
+    // Both payloads validate separately; embedding XYZ inside view makes the overlap itself the only refusal.
+    const view = Buffer.from(tags[1]![1]); view.write('XYZ ', 16); view.writeUInt32BE(0, 20);
+    const disjoint = matrixProfile(undefined, [['view', view], ['lumi', view.subarray(16)]]);
+    expect(validateProfile(disjoint).model).toBe('rgb-matrix-trc');
+    const overlap = edited(disjoint, b => { b.writeUInt32BE(b.readUInt32BE(row + 4) + 16, row + 12 + 4); });
+    expect(() => validateProfile(overlap)).toThrow('icc-profile-unsupported-or-malformed');
+    expect(() => validateProfile(matrixProfile(undefined, [...tags, tags[0]!]))).toThrow('icc-profile-unsupported-or-malformed');
+    for (const sig of ['chad', 'A2B0', 'vcgt']) reject(sig, tags[1]![1]);
+  });
+
+  it.each(monitorMetadata().filter(([sig]) => sig === 'view' || sig === 'lumi' || sig === 'meas'))(
+    'keeps %s physical values and enum boundaries within the qualified subset', (sig, data) => {
+      const xyzOffsets = sig === 'view' ? [8, 12, 16, 20, 24, 28] : sig === 'lumi' ? [8, 12, 16] : [12, 16, 20];
+      for (const at of xyzOffsets) reject(sig, edited(data, b => { b.writeInt32BE(-1, at); }));
+      if (sig !== 'meas') reject(sig, edited(data, b => { b.writeInt32BE(0, 12); }));
+      const fields: [number, number[], number[]][] = sig === 'lumi' ? [] : [[32, [1, 8], [0, 9]]];
+      if (sig === 'meas') fields.push([8, [1, 2], [0, 3]], [24, [0, 1, 2], [3]], [28, [0, 65536], [65537, 0xffffffff]]);
+      for (const [at, valid, invalid] of fields) {
+        for (const value of valid) {
+          expect(validateProfile(matrixProfile(undefined, [[sig, edited(data, b => { b.writeUInt32BE(value, at); })]])).model).toBe('rgb-matrix-trc');
+        }
+        for (const value of invalid) reject(sig, edited(data, b => { b.writeUInt32BE(value, at); }));
+      }
+    },
+  );
+
+  it('admits the five display technologies and holds other standard or unknown technologies', () => {
+    const data = monitorMetadata().find(([sig]) => sig === 'tech')![1];
+    for (const technology of ['CRT ', 'PMD ', 'AMD ', 'vidm', 'pjtv']) {
+      expect(validateProfile(matrixProfile(undefined, [['tech', edited(data, b => { b.write(technology, 8); })]])).model).toBe('rgb-matrix-trc');
+    }
+    for (const technology of ['dcam', 'ijet', 'zzzz']) reject('tech', edited(data, b => { b.write(technology, 8); }));
+  });
+
+  it('bounds vued ASCII, Unicode fields and optional Roman ScriptCode independently of wording', () => {
+    for (const data of [viewingDescription('Daylight'), viewingDescription('Proof', 'Room'), viewingDescription('Display', 'R'.repeat(66))]) {
+      expect(validateProfile(matrixProfile(undefined, [['vued', data]])).model).toBe('rgb-matrix-trc');
+    }
+    for (const text of ['', 'A\0B', '\u0080']) reject('vued', viewingDescription(text));
+    reject('vued', Buffer.from('text\0\0\0\0View\0', 'latin1'));
+    const data = viewingDescription('View', 'Room'), end = 12 + 5, tail = end + 8;
+    const edits: [string, (b: Buffer) => void][] = [
+      ['ASCII terminator', b => { b[end - 1] = 65; }],
+      ['Unicode language', b => { b.writeUInt32BE(1, end); }],
+      ['non-Roman ScriptCode', b => { b.writeUInt16BE(1, tail); }],
+      ['ScriptCode count', b => { b[tail + 2] = 68; }],
+      ['ScriptCode terminator', b => { b[tail + 3 + 4] = 65; }],
+      ['ScriptCode high bit', b => { b[tail + 3] = 128; }],
+      ['ScriptCode embedded NUL', b => { b[tail + 3] = 0; }],
+      ['unused ScriptCode tail', b => { b[b.length - 1] = 1; }],
+    ];
+    for (const [name, edit] of edits) {
+      expect(() => validateProfile(matrixProfile(undefined, [['vued', edited(data, edit)]])), name).toThrow('icc-profile-unsupported-or-malformed');
+    }
+    // Include a structurally complete UTF-16 string so refusal tests the held encoding, not a length mismatch.
+    const unicode = Buffer.concat([data.subarray(0, tail), Buffer.from([0, 65, 0, 0]), data.subarray(tail)]);
+    unicode.writeUInt32BE(2, end + 4); reject('vued', unicode);
+    reject('vued', edited(viewingDescription('View'), b => { b[b.length - 1] = 1; }));
   });
 });

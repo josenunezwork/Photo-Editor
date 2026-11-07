@@ -2,6 +2,8 @@
 
 Campaign Editions turns a **verified Catalog Cards run root** into three separately designed graphics per eligible promotion, a paginated buyer PDF, and a clean client ZIP. It runs locally with the existing Node 24, Chromium, image admission, linear-white fitting, and checked font tools. There is no editor bundle change, server, new dependency, provider request, or provider billing.
 
+A designer revising a previous release can compare the prepared edition with the approved one, inspect changed artwork at full size and check page movements before publication. [Campaign Review Changes](CAMPAIGN_REVIEW_CHANGES.md).
+
 ## Prepare, inspect, publish
 
 Use the installed Node 24 on `PATH`. All output directories must be new, outside Git, and outside their source directories. The parent directory must already exist.

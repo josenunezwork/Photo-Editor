@@ -29,6 +29,8 @@ export function validateProfile(b: Buffer): ProfileEvidence {
   if (n < 7 || n > 32 || start > b.length) fail();
   const tags = new Map<string, Buffer>(), spans: { at: number; end: number; type: string }[] = [];
   const allowed = new Set(['rXYZ', 'gXYZ', 'bXYZ', 'rTRC', 'gTRC', 'bTRC', 'wtpt', 'bkpt', 'chad', 'desc', 'cprt', 'dmnd', 'dmdd']);
+  // ICC v2 monitor metadata has different luminance/description semantics from v4; other shapes remain unqualified.
+  if (b[8] === 2 && b.toString('latin1', 12, 16) === 'mntr') for (const sig of ['vued', 'view', 'lumi', 'meas', 'tech']) allowed.add(sig);
   for (let i = 0; i < n; i++) {
     const row = 132 + i * 12, sig = b.toString('latin1', row, row + 4), at = b.readUInt32BE(row + 4), size = b.readUInt32BE(row + 8);
     if (!allowed.has(sig) || tags.has(sig) || at % 4 || at < start || size < 8 || at + size > b.length) fail();
@@ -56,6 +58,31 @@ export function validateProfile(b: Buffer): ProfileEvidence {
     // Separate adaptation matrices need their own qualification; header/PCS checks do not establish their meaning.
     fail();
   }
+  const physicalXyz = (values: number[]): void => {
+    if (values.some(v => !Number.isFinite(v) || v < 0)) fail();
+  };
+  const optional = (sig: string, type: string, size: number): Buffer | undefined => {
+    const t = tags.get(sig);
+    if (t && (t.length !== size || t.toString('latin1', 0, 4) !== type)) fail();
+    return t;
+  };
+  if (tags.has('lumi')) {
+    const luminance = xyz('lumi'); physicalXyz(luminance);
+    if (luminance[1]! <= 0) fail();
+  }
+  const view = optional('view', 'view', 36);
+  if (view) {
+    physicalXyz([8, 12, 16, 20, 24, 28].map(at => view.readInt32BE(at) / 65536));
+    if (view.readInt32BE(12) <= 0 || view.readUInt32BE(32) < 1 || view.readUInt32BE(32) > 8) fail();
+  }
+  const meas = optional('meas', 'meas', 36);
+  if (meas) {
+    physicalXyz([12, 16, 20].map(at => meas.readInt32BE(at) / 65536));
+    if (![1, 2].includes(meas.readUInt32BE(8)) || meas.readUInt32BE(24) > 2 || meas.readUInt32BE(28) > 65536
+      || meas.readUInt32BE(32) < 1 || meas.readUInt32BE(32) > 8) fail();
+  }
+  const tech = optional('tech', 'sig ', 12);
+  if (tech && !['CRT ', 'PMD ', 'AMD ', 'vidm', 'pjtv'].includes(tech.toString('latin1', 8, 12))) fail();
   const curves = ['rTRC', 'gTRC', 'bTRC'].map(sig => {
     const t = tags.get(sig); if (!t) return fail();
     const type = t.toString('latin1', 0, 4);
@@ -97,9 +124,10 @@ export function validateProfile(b: Buffer): ProfileEvidence {
     if (Math.abs(curve(0)) > 0.0001 || Math.abs(curve(1) - 1) > 0.001) return fail();
     return curve;
   });
-  for (const sig of ['desc', 'cprt', 'dmnd', 'dmdd']) {
+  for (const sig of ['desc', 'cprt', 'dmnd', 'dmdd', 'vued']) {
     const t = tags.get(sig); if (!t) continue;
     const type = t.toString('latin1', 0, 4);
+    if (sig === 'vued' && type !== 'desc') fail();
     if (type === 'text') { if (t.length < 9 || t.at(-1) !== 0) fail(); }
     else if (type === 'desc') {
       if (t.length < 12) fail();
@@ -107,6 +135,13 @@ export function validateProfile(b: Buffer): ProfileEvidence {
       if (!len || end + 8 > t.length || t[end - 1] !== 0) fail();
       const unicode = t.readUInt32BE(end + 4), tail = end + 8 + 2 * unicode;
       if (tail + 70 !== t.length || t[tail + 2]! > 67) fail();
+      if (sig === 'vued') {
+        // The supported v2 description subset is ASCII plus optional Roman ScriptCode; Unicode variants stay held.
+        const ascii = t.subarray(12, end - 1), count = t[tail + 2]!, script = tail + 3;
+        if (!ascii.length || ascii.some(v => v === 0 || v > 127) || t.readUInt32BE(end) || unicode || t.readUInt16BE(tail)
+          || (count > 0 && (t[script + count - 1] !== 0 || t.subarray(script, script + count - 1).some(v => v === 0 || v > 127)))
+          || t.subarray(script + count).some(v => v !== 0)) fail();
+      }
     } else if (type === 'mluc') {
       if (t.length < 16 || t.readUInt32BE(12) !== 12) fail();
       const count = t.readUInt32BE(8), end = 16 + count * 12;

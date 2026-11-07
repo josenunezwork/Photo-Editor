@@ -15,6 +15,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 ## [Unreleased]
 
 ### Added
+- A private campaign comparison puts changed graphics, prices and buyer-sheet positions together before the next edition is approved. [Campaign Review Changes](docs/CAMPAIGN_REVIEW_CHANGES.md).
 - Designers can draw the two details for each listing photo in an offline browser proof, save unfinished work, and use the finished markings in Product Feature Graphics. [Feature Annotation](docs/FEATURE_ANNOTATION.md).
 - Designers can create square and landscape product gallery cards from an approved photo and two marked details. The layout can keep callouts clear of specified packaging text. [Product Feature Graphics](docs/PRODUCT_FEATURES.md).
 - [Campaign Packets by Location](docs/CAMPAIGN_LOCATIONS.md) lets a designer assign promotions to stores and publish a separate ZIP and offline proof for each. Each store sees its own offers, prices and available artwork.
@@ -78,6 +79,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - The optional agentic build can use a paired local SAM 2.1 worker to preview point- or rectangle-prompted object masks and apply an ordinary selection with Undo. Inference runs on the Mac GPU; the existing offline selection model remains available.
 
 ### Fixed
+- Local Camera Intake supports additional progressive JPEG scan selectors and bounded ICC v2 metadata during appearance review. Two previously held product photos passed full-resolution comparison against independent sRGB decodes. [Supported Camera Inputs](docs/CAMERA_INTAKE.md).
 - Editing a vector marker keeps its authored color. Undo restores the original edge pixels, including those in projects opened on a different graphics backend. The editor checks available memory before allocating the edit and its history.
 - Catalog cards publish the final report and proof only after every ready PNG is checked on disk and staging is drained, so interrupted publication cannot advertise missing cards.
 - Catalog card evidence excludes unrelated photo-folder bytes, and nearly blank compositions are held using measured delivery-well pixels.
