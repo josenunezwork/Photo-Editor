@@ -6,19 +6,25 @@ path uses the corrected bounded native editor from the qualified combined source
 starts its own dedicated loopback server and closes it before completion. No editor
 revision or manually started dev server is needed for this path.
 
-Use Node 24, the existing qualified npm installation and installed Playwright Chromium.
+Use the qualified Node 24.20.0 and npm 11.20.0 installation and installed Playwright Chromium.
 The retained approval digest comes from the independent source review; computing a new
 digest does not approve replacement work. Use a new destination outside Git with an
 existing parent. The command supports a single target with the same grammar.
 
 ```sh
-node scripts/featureProjects/workingSet/cli.mjs prepare \
+npm run studio:working-files -- --help
+npm run studio:working-files -- prepare \
   --work WORK --approval APPROVAL.json --digest RETAINED_APPROVAL_SHA256 \
   --select C08:square,C01:landscape --out NEW_WORKING_SET
-node scripts/featureProjects/workingSet/cli.mjs verify \
+npm run studio:working-files -- verify \
   --work WORK --approval APPROVAL.json --digest RETAINED_APPROVAL_SHA256 \
   --select C08:square,C01:landscape --project NEW_WORKING_SET
 ```
+
+The direct supervised route remains `node scripts/featureProjects/workingSet/cli.mjs`
+with the same arguments. Prepare and verify through the same entry route: its provenance
+is bound in the receipt. Direct `cli.ts`/`vite-node` calls and arbitrary npm lifecycle
+routes refuse. The original `studio:feature-projects` alias is unchanged.
 
 The new directory contains one archive and one private inventory per selected target,
 plus a version 3 `PREPARED.json` envelope binding the exact subset. Its status is
@@ -38,8 +44,15 @@ a new destination. A preparation error after output creation leaves `HOLD.json`;
 output. Verification never rewrites an existing working set.
 
 The server uses a private, read-only copy of a fixed SHA-bound local source set, including
-all production editor sources, configuration and lock. It also hashes actual installed
-runtime dependency files, rather than trusting package metadata or a self-reported Git
+all production editor sources, configuration and lock. Package identity preserves every
+non-script field and property order, including resolution maps. Only unrelated npm scripts
+may vary; the `studio:working-files` command must be exact and its pre/post hooks absent.
+The private renderer package retains that ordered metadata with an empty scripts object.
+The supervisor records the checked package version (`0.0.0` in this qualification) and
+passes it explicitly to Vite in both supported routes. It refuses injected Node/dynamic
+loader options, unsupported npm settings, dotenv files and nearer executable package
+scopes. Its worker uses the checked absolute `vite-node.mjs` with the same Node binary.
+The command also hashes actual installed runtime dependency files, rather than trusting package metadata or a self-reported Git
 revision. Original and served source plus dependencies are checked before/after work.
 The local dependency artifact is intentionally exact: an unqualified installation refuses
 and needs fresh qualification. No automatic installation or dependency update occurs.
@@ -59,19 +72,49 @@ C08 square retains 14 layers and C01 landscape 15, including separately editable
 “Round ” and “eyelets” text. The prior strict native history and flat/native distinctions
 below remain in force. Complete native export equality is never inferred from flat PNG
 equality or a store-only hash. Qualification results and measured command efficiency are
-retained privately under `editable-bulk-20261106/qualification/working-set`; the frozen
-CLI grammar is `editable-bulk-20261106/briefs/working-set-cli.txt`.
+retained privately under `editable-bulk-20261106/qualification/normal-entry`; the normal
+CLI grammar is `editable-bulk-20261106/briefs/normal-entry-cli.txt`. Earlier source-qualified
+results remain under `qualification/working-set`.
 
-## Measured working-set result
+## Current npm entry qualification
 
-The retained matched local sequence took 70.037 seconds for C08 and C01 prepared in
-separate invocations, versus 39.162 seconds for both in one invocation: a 44.1% elapsed
+The normal npm entry is qualified on integrated source `01d6cfd012b47e23938f9928ef4c323209ef04ff`
+plus this bounded entry implementation. Every editor `src` file, renderer/config/index,
+lock and actual installed dependency pin remains unchanged from the `6f0bfb992` working-set
+qualification. Three already released camera-admission/fixture script pins are explicitly
+refreshed to that integrated base; no camera or native editor code is changed by this work.
+Ordered non-script package metadata is identical to the earlier source. The new npm route,
+fixed renderer environment and scoped package identity receive fresh qualification.
+
+The final fresh two-target `npm run studio:working-files -- prepare` took 44.070 seconds;
+pristine `verify` took 42.736 seconds. Both used one complete eight-source upstream
+reconstruction, one owned server, one native Chromium launch and two isolated target
+contexts, with both contexts closed. Two native constructions and two software text
+sessions remained. These are current command wall times and resource counts, not a new
+matched speedup claim: no current single-target controls were run.
+
+The final C01/C08 files retain 15/14 layers. Every PNG archive member and logical native
+model matches the `6f` final pair and its individual controls, except `savedAt`; new entry,
+source and environment provenance is recorded separately. Both actual files passed writer
+ordinary-editor text/detail/vector history, Save As and reopen checks on the fully pinned
+source, with exact native texture and sRGB hashes for all 29 layers and zero changed
+pixels in complete exports after Undo/reopen. Existing flat/native differences remain
+unchanged. This is local writer qualification; root's independent final-source replay and
+review remain required.
+
+## Historical working-set measurements
+
+On source `6f0bfb9922b295e5017b6000a9651eb14fcfda62`, the retained matched local sequence
+took 70.037 seconds for C08 and C01 prepared in separate invocations, versus 39.162 seconds for both in one invocation: a 44.1% elapsed
 reduction, exceeding the prospective 20% target. Both paths owned their server and used
 the same exact input, source, dependencies and measured environment. Full producer
 reconstructions, native Chromium launches and owned servers each decreased from two to
 one. Selected construction/calibration remained two. Final two-file verification took
 38.570 seconds. These are one sequence's measured wall times, not statistical throughput
 or human labour estimates; the historical manually started server is excluded.
+The preceding pre-supervisor sequence was 40.196 seconds for the pair versus 72.123 seconds
+for two singles. Both sequences remain historical source-labeled evidence; neither is a
+matched control for the current npm entry.
 
 All native PNG members and logical structure matched both new single-file runs and the
 original pilot archives. Only archive saved timestamps differ. The final set retains C08's

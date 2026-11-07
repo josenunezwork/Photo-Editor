@@ -3,7 +3,7 @@ import { execute } from './run';
 import { demand } from '../../productFeatures/contract';
 
 async function main() {
-  demand(process.env.FEATURE_WORKING_SET_WORKER === '1', 'use node scripts/featureProjects/workingSet/cli.mjs for owned cancellation');
+  demand(process.connected && process.env.FEATURE_WORKING_SET_WORKER === '1' && process.env.FEATURE_WORKING_SET_ENTRY, 'use npm run studio:working-files -- or node scripts/featureProjects/workingSet/cli.mjs for owned cancellation');
   if (!process.argv[2] || process.argv[2] === '--help') { console.log(HELP); return; }
   const options = parseArgs(process.argv.slice(2));
   let stopped = false;
