@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { createTextSourceHistory } from './textSourceHistory';
 import { projectLayerUngroup } from '@/lib/layer/layerUngroup';
 import { planLayerGrouping, projectLayerGrouping } from '@/lib/layer/layerGrouping';
 import { conflictEffectDraft, effectDraftWitness, ownsEffectDraft, type ActiveEffectDraft, type EffectDraft, type EffectDraftBeginResult, type EffectDraftKind, type EffectDraftResult, type EffectDraftToken } from './effectDraft';
@@ -286,7 +287,8 @@ export type TextSpliceCommitStatus =
   | 'target-unavailable'
   | 'content-stale'
   | TextSpliceFailureReason
-  | 'final-content-mismatch';
+  | 'final-content-mismatch'
+  | 'publication-unconfirmed';
 
 function sameTextStyleFields(left: object, right: object): boolean {
   const leftEntries = Object.entries(left);
@@ -2158,7 +2160,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     return false;
   };
 
-  const admitVectorHistoryOrWarn = (
+  const admitSourceHistoryOrWarn = (
     layer: Layer,
     additionalCommandHistoryBytes: number,
     workingBytesPerPixel: number,
@@ -2907,6 +2909,54 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     );
   };
 
+  const runTextDocumentCommand = (
+    label: string,
+    layerId: string,
+    buildNext: (document: Document) => Document,
+    options?: DocumentMutationOptions,
+    onResourceEntry?: () => void,
+  ) => {
+    const source = get();
+    const layer = findLayerById(source.document?.layers, layerId);
+    if (!source.document) return false;
+    if (!layer?.text) {
+      runDocumentCommand(label, buildNext, undefined, undefined, undefined, undefined, options);
+      return true;
+    }
+    if (options?.undoDocument && options.undoDocument !== source.document) {
+      throw new Error('Text source history cannot use an earlier undo document.');
+    }
+    if (source.resourceBridge && options?.coalesceKey) {
+      throw new Error('Text source history cannot coalesce resource-backed commands.');
+    }
+    const beforeId = createId('text-before');
+    const resources = createTextSourceHistory({
+      layer,
+      beforeId,
+      getState: get,
+      render: (next, width, height) => renderTextToPixels(next.text!, width, height),
+      renderCurrent: renderTextLayerPixels,
+      admit: (retainedBytes, workingBytes) => admitSourceHistoryOrWarn(layer, retainedBytes, workingBytes),
+      onResourceEntry,
+      onCleanupFailure: publishHistoryCleanupWarning,
+    });
+    const historyOptions = { ...options, onRetire: resources.retire };
+    try {
+      runDocumentCommand(label, (document) => {
+        const next = buildNext(document);
+        const currentText = findLayerById(document.layers, layerId)?.text;
+        const nextText = findLayerById(next.layers, layerId)?.text;
+        return currentText && nextText && textContentEquivalent(currentText, nextText) ? document : next;
+      }, resources.redo, resources.undo,
+        source.resourceBridge ? [beforeId] : undefined, resources.memoryBytes,
+        historyOptions);
+      return true;
+    } catch (error) {
+      if (resources.isAdmissionError(error)) return false;
+      throw error;
+    }
+  };
+
   const runOperatorDocumentCommand = (
     label: string,
     before: Document,
@@ -3045,25 +3095,17 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
   };
 
   const applyTextStylePresetDefinition = (preset: TextStylePreset, options?: DocumentMutationOptions) => {
-    const renderTextLayer = (document: Document) => {
-      const layer = activeLayerOf(document);
-      if (layer?.text) renderTextLayerPixels(layer);
-    };
-    runDocumentCommand(
-      'Apply ' + preset.label + ' text style',
-      (document) => {
-        const layer = activeLayerOf(document);
-        if (!layer?.text) return document;
-        return updateLayer(document, layer.id, (current) => current.text
-          ? (() => { const sourceSize = layerSourceSize(current); return { ...current, text: normalizeTextUpdate(current.text, preset.patch, sourceSize.w, sourceSize.h) }; })()
-          : current);
-      },
-      (_before, after) => renderTextLayer(after),
-      (before) => renderTextLayer(before),
-      undefined,
-      undefined,
-      options,
-    );
+    const targetId = get().document?.activeLayerId;
+    if (!targetId) return;
+    runTextDocumentCommand('Apply ' + preset.label + ' text style', targetId, (document) => {
+      const layer = findLayerById(document.layers, targetId);
+      if (!layer?.text) return document;
+      return updateLayer(document, targetId, (current) => {
+        if (!current.text) return current;
+        const sourceSize = layerSourceSize(current);
+        return { ...current, text: normalizeTextUpdate(current.text, preset.patch, sourceSize.w, sourceSize.h) };
+      });
+    }, options);
   };
   const state: Partial<EditorState> = {
     automationDocumentIsolationActive: false,
@@ -5748,25 +5790,13 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
 
       const patch = centeredTextPosition(layer.text, document.width, document.height, selection.bounds, axis);
 
-      runDocumentCommand(
-        TEXT_CENTER_LABELS[axis],
+      runTextDocumentCommand(
+        TEXT_CENTER_LABELS[axis], targetId,
         (currentDocument) => updateLayer(currentDocument, targetId, (current) => (
           current.text && !current.locked
             ? { ...current, text: normalizeTextUpdate(current.text, patch, currentDocument.width, currentDocument.height) }
             : current
         )),
-        (_before, after) => {
-          const nextLayer = findLayerById(after.layers, targetId);
-          if (nextLayer?.text) {
-            renderTextLayerPixels(nextLayer);
-          }
-        },
-        (beforeDoc) => {
-          const previousLayer = findLayerById(beforeDoc.layers, targetId);
-          if (previousLayer?.text) {
-            renderTextLayerPixels(previousLayer);
-          }
-        },
       );
     },
     fitTextLayerToWidth: (layerId, target = 'canvas') => {
@@ -5806,25 +5836,13 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         fontSize,
       };
 
-      runDocumentCommand(
-        TEXT_FIT_LABELS[target],
+      runTextDocumentCommand(
+        TEXT_FIT_LABELS[target], targetId,
         (currentDocument) => updateLayer(currentDocument, targetId, (current) => (
           current.text && !current.locked
             ? { ...current, text: normalizeTextUpdate(current.text, patch, currentDocument.width, currentDocument.height) }
             : current
         )),
-        (_before, after) => {
-          const nextLayer = findLayerById(after.layers, targetId);
-          if (nextLayer?.text) {
-            renderTextLayerPixels(nextLayer);
-          }
-        },
-        (beforeDoc) => {
-          const previousLayer = findLayerById(beforeDoc.layers, targetId);
-          if (previousLayer?.text) {
-            renderTextLayerPixels(previousLayer);
-          }
-        },
       );
     },
     fitTextLayerToBounds: (layerId, target = 'canvas') => {
@@ -5868,30 +5886,18 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         fontSize,
       };
 
-      runDocumentCommand(
-        TEXT_BOX_FIT_LABELS[target],
+      runTextDocumentCommand(
+        TEXT_BOX_FIT_LABELS[target], targetId,
         (currentDocument) => updateLayer(currentDocument, targetId, (current) => (
           current.text && !current.locked
             ? { ...current, text: normalizeTextUpdate(current.text, patch, currentDocument.width, currentDocument.height) }
             : current
         )),
-        (_before, after) => {
-          const nextLayer = findLayerById(after.layers, targetId);
-          if (nextLayer?.text) {
-            renderTextLayerPixels(nextLayer);
-          }
-        },
-        (beforeDoc) => {
-          const previousLayer = findLayerById(beforeDoc.layers, targetId);
-          if (previousLayer?.text) {
-            renderTextLayerPixels(previousLayer);
-          }
-        },
       );
     },
     setTextContent: (layerId, partial) => {
-      runDocumentCommand(
-        'Edit text',
+      runTextDocumentCommand(
+        'Edit text', layerId,
         (document) => updateLayer(document, layerId, (current) => {
           if (!current.text) {
             return current;
@@ -5900,18 +5906,6 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
           const sourceSize = layerSourceSize(current);
           return { ...current, text: normalizeTextUpdate(current.text, partial, sourceSize.w, sourceSize.h) };
         }),
-        (_before, after) => {
-          const layer = findLayerById(after.layers, layerId);
-          if (layer?.text) {
-            renderTextLayerPixels(layer);
-          }
-        },
-        (beforeDoc) => {
-          const layer = findLayerById(beforeDoc.layers, layerId);
-          if (layer?.text) {
-            renderTextLayerPixels(layer);
-          }
-        },
       );
     },
     commitTextRunStyle: (layerId, request) => {
@@ -5919,54 +5913,9 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       const result: { status: TextRunStyleCommitStatus; after: Document | null; resourceEntered: boolean } = {
         status: 'document-stale', after: null, resourceEntered: false,
       };
-      let initialOwner: typeof source | null = source;
-      const install = (expected: Document, target: Document): void => {
-        const invocation = get();
-        const document = invocation.document;
-        const layer = findLayerById(document?.layers, layerId);
-        const expectedLayer = findLayerById(expected.layers, layerId);
-        const targetLayer = findLayerById(target.layers, layerId);
-        const bridge = invocation.resourceBridge;
-        if (!document || document.id !== target.id || !layer?.text || layer.locked
-          || layer.text !== expectedLayer?.text || !targetLayer?.text || !bridge
-          || (!bridge.replaceLayerPixelsChecked && !bridge.installLayerPixelsChecked)) {
-          throw new Error('Text formatting installation is unavailable.');
-        }
-        if (initialOwner && (document !== initialOwner.document
-          || invocation.documentReplacementEpoch !== initialOwner.documentReplacementEpoch
-          || invocation.history !== initialOwner.history || invocation.resourceBridge !== initialOwner.resourceBridge
-          || invocation.activeLayerId !== initialOwner.activeLayerId
-          || invocation.selectedLayerIds !== initialOwner.selectedLayerIds
-          || invocation.activeEditTarget !== initialOwner.activeEditTarget)) {
-          throw new Error('Text formatting lost its admitted owner.');
-        }
-        const revision = document.revision;
-        const text = layer.text;
-        const replace = bridge.replaceLayerPixelsChecked;
-        const installChecked = bridge.installLayerPixelsChecked;
-        // Replay binds to its own invocation; only initial Apply checks the
-        // admitted owner. A bridge callback cannot replace this native owner.
-        const assertOwner = (): void => {
-          const current = get();
-          const currentLayer = findLayerById(current.document?.layers, layerId);
-          if (current.document !== document || current.document?.revision !== revision
-            || current.documentReplacementEpoch !== invocation.documentReplacementEpoch
-            || current.history !== invocation.history || currentLayer !== layer || currentLayer?.text !== text || currentLayer?.locked
-            || current.activeLayerId !== invocation.activeLayerId
-            || current.selectedLayerIds !== invocation.selectedLayerIds || current.activeEditTarget !== invocation.activeEditTarget
-            || current.resourceBridge !== bridge || bridge.replaceLayerPixelsChecked !== replace
-            || bridge.installLayerPixelsChecked !== installChecked) {
-            throw new Error('Text formatting lost its installation owner.');
-          }
-        };
-        assertOwner();
-        result.resourceEntered = true;
-        renderTextLayerPixels(targetLayer);
-        assertOwner();
-      };
       try {
-        runDocumentCommand(
-          'Format selected text',
+        const ran = runTextDocumentCommand(
+          'Format selected text', layerId,
           (document) => {
             if (document !== request.expectedDocument || document.revision !== request.revision
               || source.documentReplacementEpoch !== request.replacementEpoch) return document;
@@ -5978,23 +5927,23 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
             const formatted = formatTextRuns(layer.text, request, request.change);
             if (!formatted.ok) { result.status = formatted.reason; return document; }
             if (!formatted.changed) { result.status = 'unchanged'; return document; }
-            if (!source.resourceBridge || (!source.resourceBridge.replaceLayerPixelsChecked && !source.resourceBridge.installLayerPixelsChecked)) {
+            if (!source.resourceBridge?.copyLayerChecked || !source.resourceBridge.restoreLayerChecked
+              || (!source.resourceBridge.replaceLayerPixelsChecked && !source.resourceBridge.installLayerPixelsChecked)) {
               result.status = 'resource-unavailable';
               return document;
             }
             result.after = updateLayer(document, layerId, current => ({ ...current, text: formatted.text }));
             return result.after;
           },
-          (before, after) => install(before, after),
-          (before, after) => install(after, before),
+          undefined,
+          () => { result.resourceEntered = true; },
         );
+        if (!ran && result.after) return 'mutation-refused';
       } catch {
         // Resource entry can precede model publication; neither a thrown bridge
         // nor a later notification failure proves that the pixels stayed intact.
         return result.resourceEntered || get().document !== source.document || get().history !== source.history
           ? 'publication-unconfirmed' : 'mutation-refused';
-      } finally {
-        initialOwner = null;
       }
       if (!result.after) return result.status;
       const state = get();
@@ -6004,72 +5953,71 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         ? 'committed' : 'publication-unconfirmed';
     },
     commitTextSplices: (layerId, request) => {
-      let status: TextSpliceCommitStatus = 'document-stale';
+      const source = get();
+      const result: { status: TextSpliceCommitStatus; resourceEntered: boolean; after: Document | null } = {
+        status: 'document-stale', resourceEntered: false, after: null,
+      };
 
       try {
-        runDocumentCommand(
-          'Edit text',
+        const ran = runTextDocumentCommand(
+          'Edit text', layerId,
           (document) => {
             // The caller's visible buffer is tied to this exact document. A
             // same-id replacement must not receive an old edit intent.
             if (document !== request.expectedDocument
               || document.id !== request.documentId
               || document.revision !== request.baseRevision) {
-              status = 'document-stale';
+              result.status = 'document-stale';
               return document;
             }
 
             const layer = findLayerById(document.layers, layerId);
             if (!layer?.text || layer.locked) {
-              status = 'target-unavailable';
+              result.status = 'target-unavailable';
               return document;
             }
 
             // Replay against CURRENT sidecars only after proving that the
             // current text still is the input surface's exact base string.
             if (layer.text.content !== request.baseContent) {
-              status = 'content-stale';
+              result.status = 'content-stale';
               return document;
             }
 
             const replayed = applyTextSplices(layer.text, request.splices);
             if (!replayed.ok) {
-              status = replayed.reason;
+              result.status = replayed.reason;
               return document;
             }
             if (replayed.text.content !== request.finalContent) {
-              status = 'final-content-mismatch';
+              result.status = 'final-content-mismatch';
               return document;
             }
             if (textContentEquivalent(replayed.text, layer.text)) {
-              status = 'unchanged';
+              result.status = 'unchanged';
               return document;
             }
 
-            status = 'committed';
-            return updateLayer(document, layerId, (current) => (
+            result.status = 'committed';
+            result.after = updateLayer(document, layerId, (current) => (
               current.text && !current.locked ? { ...current, text: replayed.text } : current
             ));
+            return result.after;
           },
-          (_before, after) => {
-            const layer = findLayerById(after.layers, layerId);
-            if (!layer?.text || layer.locked) {
-              throw new Error('Text edit target became unavailable before rasterization.');
-            }
-            renderTextLayerPixels(layer);
-          },
-          (before) => {
-            const layer = findLayerById(before.layers, layerId);
-            if (layer?.text) renderTextLayerPixels(layer);
-          },
+          undefined,
+          () => { result.resourceEntered = true; },
         );
+        if (!ran && result.after) return 'target-unavailable';
       } catch {
-        // Checked installation publishes only a fully verified replacement, so
-        // a resource refusal leaves the prior document/history/source intact.
-        return 'target-unavailable';
+        return result.resourceEntered || get().document !== source.document || get().history !== source.history
+          ? 'publication-unconfirmed' : 'target-unavailable';
       }
-
-      return status;
+      if (result.status !== 'committed' || !result.after) return result.status;
+      const state = get();
+      const command = publishedCommandsByDocument.get(result.after);
+      return state.document === result.after && command !== undefined
+        && state.history.undoStack[state.history.undoStack.length - 1] === command
+        ? 'committed' : 'publication-unconfirmed';
     },
     setLayoutFrames: (frames) => {
       runDocumentCommand('Update layout frames', (document) => bumpRevision({
@@ -6130,14 +6078,14 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       // Checked replacement: stage/upload/readback texture and bytes, <=20 B/px.
       // Install-only bridges additionally perform a checked native restore.
       const initialWorkingBytesPerPixel = get().resourceBridge?.replaceLayerPixelsChecked ? 80 : 120;
-      if (memoryBytes !== undefined && !admitVectorHistoryOrWarn(layer, memoryBytes, initialWorkingBytesPerPixel, options?.undoDocument)) return;
+      if (memoryBytes !== undefined && !admitSourceHistoryOrWarn(layer, memoryBytes, initialWorkingBytesPerPixel, options?.undoDocument)) return;
       const beforeId = createId('vector-before');
       let afterPixels: Uint8Array | null = null;
       let retained = false;
       const restoreBefore = (): void => {
         const bridge = get().resourceBridge;
         if (!bridge) return;
-        if (!admitVectorHistoryOrWarn(layer, 0, 40)) throw new Error(get().documentByteAdmissionWarning!.message);
+        if (!admitSourceHistoryOrWarn(layer, 0, 40)) throw new Error(get().documentByteAdmissionWarning!.message);
         if (!retained || bridge.restoreLayerChecked?.(beforeId, layerId) !== true) {
           throw new Error('Vector source could not be restored exactly.');
         }
@@ -6187,7 +6135,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
           const nextLayer = findLayerById(after.layers, layerId);
           if (!nextLayer?.vector) return;
           if (retained) {
-            if (!admitVectorHistoryOrWarn(layer, 0, bridge.replaceLayerPixelsChecked ? 24 : 64)) {
+            if (!admitSourceHistoryOrWarn(layer, 0, bridge.replaceLayerPixelsChecked ? 24 : 64)) {
               throw new Error(get().documentByteAdmissionWarning!.message);
             }
             if (!afterPixels) throw new Error('Vector history pixels have been retired.');

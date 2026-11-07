@@ -141,6 +141,8 @@ describe('editorStore.commitTextSplices', () => {
         captureHistogram: () => null,
         clearLayer,
         copyLayer: () => {},
+        copyLayerChecked: () => true,
+        restoreLayerChecked: () => true,
         copyMask: () => {},
         createLayer: () => {},
         createMask: () => {},
@@ -172,7 +174,7 @@ describe('editorStore.commitTextSplices', () => {
         baseContent: 'Old',
         splices: [{ start: 0, end: 3, insert: 'New' }],
         finalContent: 'New',
-      })).toBe('target-unavailable');
+      })).toBe('publication-unconfirmed');
       expect(clearLayer).not.toHaveBeenCalled();
       expect(applyImage).not.toHaveBeenCalled();
       expect(useEditorStore.getState().document).toBe(document);
@@ -184,6 +186,7 @@ describe('editorStore.commitTextSplices', () => {
     withCanvasDocumentStub(() => {
       const { document, layer } = installTextDocument();
       const installedContents: string[] = [];
+      const restoredSources: string[] = [];
       const replaceLayerPixelsChecked = vi.fn<CheckedReplacement>((candidate) => {
         installedContents.push(candidate.text?.content ?? '');
         return true;
@@ -192,6 +195,7 @@ describe('editorStore.commitTextSplices', () => {
         applyCoverage: () => {}, applyCoverageRegion: () => {}, applyDisplacementWarp: () => {}, applyImage: () => {}, applyMask: () => {},
         captureCompositeSample: () => null, captureHistogram: () => null, clearLayer: () => {}, copyLayer: () => {}, copyMask: () => {}, createLayer: () => {},
         createMask: () => {}, deleteMask: () => {}, disposeBackup: () => {}, disposeLayer: () => {}, duplicateLayer: () => {}, flipLayer: () => {},
+        copyLayerChecked: () => true, restoreLayerChecked: (source) => { restoredSources.push(source); return true; },
         getPerfStats: () => null, invalidateEffectCache: () => {}, invalidateEffectCaches: () => {},
         installLayerPixelsChecked: () => false, replaceLayer: () => {}, replaceLayerPixelsChecked, replaceMask: () => {}, resampleDrawable: () => {},
         restoreLayer: () => {}, restoreMask: () => {}, rotateLayer: () => {}, runBenchmark: () => null, uploadMask: () => {},
@@ -208,7 +212,8 @@ describe('editorStore.commitTextSplices', () => {
       useEditorStore.getState().undo();
       useEditorStore.getState().redo();
 
-      expect(installedContents).toEqual(['New', 'Old', 'New']);
+      expect(installedContents).toEqual(['New', 'New']);
+      expect(restoredSources).toHaveLength(1);
       expect(useEditorStore.getState().document?.layers[0]?.text?.content).toBe('New');
       expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
     });

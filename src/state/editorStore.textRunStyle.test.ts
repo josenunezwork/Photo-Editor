@@ -20,6 +20,7 @@ function bridge(replaceLayerPixelsChecked: NonNullable<LayerResourceBridge['repl
     createLayer: () => {}, createMask: () => {}, deleteMask: () => {}, disposeBackup: () => {},
     disposeLayer: () => {}, duplicateLayer: () => {}, flipLayer: () => {}, getPerfStats: () => null,
     invalidateEffectCache: () => {}, invalidateEffectCaches: () => {}, replaceLayerPixelsChecked,
+    copyLayerChecked: () => true, restoreLayerChecked: () => true,
     replaceLayer: () => {}, replaceMask: () => {}, resampleDrawable: () => {}, restoreLayer: () => {},
     restoreMask: () => {}, rotateLayer: () => {}, runBenchmark: () => null, uploadMask: () => {},
   };
@@ -41,7 +42,7 @@ beforeEach(() => {
 afterEach(() => useEditorStore.getState().setResourceBridge(null));
 
 describe('native selected-text formatting ownership', () => {
-  it('installs the selected runs once and repeats checked installation for Undo and Redo', () => {
+  it('renders the selected runs once and replays the retained native sources', () => {
     const install = vi.fn(() => true);
     useEditorStore.getState().setResourceBridge(bridge(install));
     const captured = request();
@@ -56,13 +57,11 @@ describe('native selected-text formatting ownership', () => {
     expect(install).toHaveBeenCalledTimes(1);
     useEditorStore.getState().undo();
     expect(useEditorStore.getState().document).toBe(captured.expectedDocument);
-    expect(install).toHaveBeenCalledTimes(2);
+    expect(install).toHaveBeenCalledTimes(1);
     useEditorStore.getState().redo();
     expect(useEditorStore.getState().document).toBe(after);
-    expect(install).toHaveBeenCalledTimes(3);
-    expect(vi.mocked(renderTextToPixels).mock.calls.map(call => call[0])).toEqual([
-      after.layers[0]!.text, captured.expectedText, after.layers[0]!.text,
-    ]);
+    expect(install).toHaveBeenCalledTimes(2);
+    expect(vi.mocked(renderTextToPixels).mock.calls.map(call => call[0])).toEqual([after.layers[0]!.text]);
   });
 
   it.each(['document', 'epoch', 'text', 'range', 'resource', 'unchanged'] as const)('refuses %s drift or no-op before raster entry', kind => {

@@ -8,6 +8,7 @@ export function textInputRefusalMessage(reason: TextInputRejectionReason): strin
 }
 
 export function textCommitRefusalMessage(status: Exclude<TextSpliceCommitStatus, 'committed' | 'unchanged'>): string {
+  if (status === 'publication-unconfirmed') return 'The text edit could not be confirmed. The draft is still open.';
   if (status === 'run-cap-exceeded' || status === 'paragraph-cap-exceeded') return 'This edit would exceed the text layer style limit. The draft is still open.';
   if (status === 'document-stale' || status === 'content-stale') return 'The text changed while you were editing. Review the draft and try again.';
   return 'The text edit could not be applied. The draft is still open.';
