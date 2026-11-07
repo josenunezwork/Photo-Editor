@@ -188,6 +188,73 @@ describe('fit-first workspace', () => {
 });
 
 describe('layout gestures and resumable optional scope', () => {
+  it('uses the current disclosure state to cancel pointer previews and preserves only an open layout mode', async () => {
+    const context = await browser.newContext({ offline: true, viewport: { width: 1440, height: 900 } });
+    const page = await context.newPage(); await page.goto(url);
+    await page.locator('#layout > summary').click(); await page.locator('#add-frame').click(); await page.locator('#confirm-frame').check();
+    await page.locator('#add-area').click(); await page.locator('#layout-center').click(); await page.locator('#confirm-protection').check();
+    for (const open of [true, false]) for (const kind of ['frame', 'protection', 'box']) {
+      if (!await page.locator('#layout').evaluate(e => (e as HTMLDetailsElement).open)) {
+        await page.locator('#layout').evaluate(e => new Promise<void>(resolve => {
+          e.addEventListener('toggle', () => resolve(), { once: true }); (e as HTMLDetailsElement).open = true;
+        }));
+      }
+      await page.locator('#layout-target').selectOption(kind === 'frame' ? 'frame' : 'area-1');
+      await page.locator('#layout-edge').selectOption('top');
+      if (kind === 'box') await page.locator('#tool-box').click();
+      const stable = await downloaded(page); await reveal(page, 1000, 1400);
+      const a = await point(page, 900, 1300), b = await point(page, 1050, 1450);
+      await page.mouse.move(a.x, a.y); await page.mouse.down(); await page.mouse.move(b.x, b.y);
+      if (kind !== 'frame') expect(await page.locator('.draft-region').count()).toBe(1);
+      else expect(await page.locator('.hero-frame').getAttribute('y')).not.toBe('0');
+      if (open) {
+        // A stale event payload must not override the actual open disclosure state.
+        await page.locator('#layout').dispatchEvent('toggle', { oldState: 'open', newState: 'closed' });
+      } else await page.locator('#layout').evaluate(e => new Promise<void>(resolve => {
+        e.addEventListener('toggle', () => resolve(), { once: true }); (e as HTMLDetailsElement).open = false;
+      }));
+      expect(await page.locator('.draft-region').count()).toBe(0);
+      expect(await page.locator('.hero-frame').getAttribute('y')).toBe('0');
+      expect(await page.locator('#layout-edit').getAttribute('aria-pressed')).toBe(String(open && kind !== 'box'));
+      expect(await page.locator('#layout-state').textContent()).toBe(open && kind !== 'box' ? COPY.layoutActive : COPY.layoutInactive);
+      await page.mouse.up(); expect(await downloaded(page)).toEqual(stable);
+    }
+    await context.close();
+  });
+  for (const touch of [false, true]) it(`preserves a newer layout selection across the queued opening toggle (${touch ? 'phone' : 'desktop'})`, async () => {
+    const context = await browser.newContext({ offline: true, viewport: touch ? { width: 390, height: 844 } : { width: 1440, height: 900 },
+      hasTouch: touch, isMobile: touch, deviceScaleFactor: touch ? 2 : 1 });
+    const page = await context.newPage(); await page.goto(url);
+    await page.locator('#details > summary').click();
+    for (const [key, value] of Object.entries({ left: 960, top: 1325, right: 1120, bottom: 1475, x: 1036, y: 1400 })) await page.locator('#' + key).fill(String(value));
+    await page.locator('#apply').click(); await page.locator('#confirm-feature').check();
+    await page.locator('#layout > summary').click(); await page.locator('#add-frame').click();
+    await page.locator('#layout-top').fill('1200'); await page.locator('#layout-apply').click(); await page.locator('#confirm-frame').check();
+    const approved = await downloaded(page);
+    await page.locator('#layout').evaluate(e => new Promise<void>(resolve => {
+      e.addEventListener('toggle', () => resolve(), { once: true }); (e as HTMLDetailsElement).open = false;
+    }));
+    // Synchronous selection dispatch forces the native queued toggle to run after both changes.
+    const afterOpen = await page.locator('#layout').evaluate(e => new Promise(resolve => {
+      e.addEventListener('toggle', event => resolve({ trusted: event.isTrusted,
+        active: document.getElementById('layout-edit')!.getAttribute('aria-pressed'), focus: document.activeElement?.id }), { once: true });
+      (e as HTMLDetailsElement).open = true;
+      const edge = document.getElementById('layout-edge') as HTMLSelectElement; edge.focus();
+      for (const value of ['bottom', 'top']) { edge.value = value; edge.dispatchEvent(new Event('change', { bubbles: true })); }
+    }));
+    expect(afterOpen).toEqual({ trusted: true, active: 'true', focus: 'layout-edge' });
+    expect(await page.locator('#layout-state').textContent()).toBe(COPY.layoutActive);
+    expect(await downloaded(page)).toEqual(approved);
+    await page.locator('#surface').focus(); await page.keyboard.press('ArrowRight'); expect(await downloaded(page)).toEqual(approved);
+    await page.locator('#layout-top').fill('unfinished'); const pending = await downloaded(page);
+    await page.locator('#surface').focus(); await page.keyboard.press('ArrowRight'); expect(await downloaded(page)).toEqual(pending);
+    await page.locator('#layout-reset').click(); await page.locator('#confirm-frame').check();
+    await page.locator('#layout-edit').click(); await page.keyboard.press('ArrowDown'); const changed = await downloaded(page);
+    expect(changed.rows[0]!.heroFrame!.bounds).toEqual({ ...approved.rows[0]!.heroFrame!.bounds, top: 1201 });
+    expect(changed.rows[0]!.features).toEqual(approved.rows[0]!.features);
+    expect(changed.rows[0]!.heroFrame!.confirmation).toBeNull();
+    await context.close();
+  });
   for (const touch of [false, true]) it(`routes the visible layout edge to the photo keyboard without moving a confirmed feature (${touch ? 'phone' : 'desktop'})`, async () => {
     const context = await browser.newContext({ offline: true, viewport: touch ? { width: 390, height: 844 } : { width: 1440, height: 900 },
       hasTouch: touch, isMobile: touch, deviceScaleFactor: touch ? 2 : 1 });
