@@ -6,11 +6,13 @@ import type { ReadbackPixels } from '@/engine/Compositor';
 import { createDocument } from '@/model/Document';
 import { createDocumentColorSettings } from '@/lib/image/colorProfile';
 import { textLayerCss } from '@/lib/text/textCss';
+import { photoshopExportCopy } from './photoshopCopy';
 import {
   createAdjustmentLayer,
   createGroupLayer,
   createLayerStyle,
   createRasterLayer,
+  createSmartObjectContent,
   createTextContent,
 } from '@/model/Layer';
 import {
@@ -1001,6 +1003,80 @@ describe('Photoshop PSD import', () => {
 });
 
 describe('Photoshop PSD common-subset export', () => {
+  it('reports each Smart Object preview exported as a raster while preserving layer pixels and hierarchy', () => {
+    const group = createGroupLayer({ id: 'group', name: 'Packaging', width: 2, height: 1 });
+    const first = createRasterLayer({ id: 'first', name: 'Front artwork', hasMask: true, width: 2, height: 1 });
+    first.smartObject = createSmartObjectContent('front.psb');
+    const second = createRasterLayer({ id: 'second', name: 'Side artwork', parentId: group.id, visible: false, width: 2, height: 1 });
+    second.smartObject = createSmartObjectContent('side.psb');
+    const plain = createRasterLayer({ id: 'plain', name: 'Background', parentId: group.id, width: 2, height: 1 });
+    const document = createDocument({ width: 2, height: 1, layers: [first, group, second, plain], name: 'Smart Object export' });
+    const documentBefore = structuredClone(document);
+    const firstPixels = { width: 2, height: 1, data: Uint8Array.from([80, 110, 140, 255, 84, 114, 144, 128]) };
+    const secondPixels = { width: 2, height: 1, data: Uint8Array.from([25, 50, 75, 255, 40, 80, 120, 255]) };
+    const plainPixels = { width: 2, height: 1, data: Uint8Array.from([15, 30, 45, 255, 20, 40, 60, 255]) };
+    const maskPixels = { width: 2, height: 1, data: Uint8Array.from([0, 0, 0, 255, 255, 255, 255, 255]) };
+    const maskBefore = Uint8Array.from(maskPixels.data);
+    const images = { first: firstPixels, second: secondPixels, plain: plainPixels };
+    const sourceBytes = Object.fromEntries(Object.entries(images).map(([id, image]) => [id, Uint8Array.from(image.data)]));
+
+    const result = createPhotoshopDocument({
+      document,
+      readLayerPixels: layer => images[layer.id as keyof typeof images] ?? null,
+      readMaskPixels: layer => layer.id === first.id ? maskPixels : null,
+      readMergedPixels: () => firstPixels,
+    });
+    const psd = readPsd(result.data, { skipThumbnail: true, useImageData: true });
+    const warnings = result.warnings.filter(warning => warning.code === 'smart-object-rasterized-on-export');
+
+    expect(result.fidelity).toBe('lossy');
+    expect(warnings).toEqual([
+      expect.objectContaining({ layerId: 'first', layerName: 'Front artwork', message: photoshopExportCopy.smartObjectRasterized, severity: 'lossy' }),
+      expect.objectContaining({ layerId: 'second', layerName: 'Side artwork', message: photoshopExportCopy.smartObjectRasterized, severity: 'lossy' }),
+    ]);
+    expect(psd.children?.map(layer => layer.name)).toEqual(['Front artwork', 'Packaging']);
+    expect(psd.children?.[1]?.children?.map(layer => layer.name)).toEqual(['Side artwork', 'Background']);
+    expect(psd.children?.[1]?.children?.[0]?.hidden).toBe(true);
+    expect(Array.from(psd.children![0]!.imageData!.data)).toEqual(Array.from(firstPixels.data));
+    expect(Array.from(psd.children![1]!.children![0]!.imageData!.data)).toEqual(Array.from(secondPixels.data));
+    expect(Array.from(psd.children![1]!.children![1]!.imageData!.data)).toEqual(Array.from(plainPixels.data));
+    expect(psd.children?.[0]?.mask?.imageData).toMatchObject({ width: 2, height: 1 });
+    expect(Array.from(psd.children![0]!.mask!.imageData!.data)).toEqual(Array.from(maskPixels.data));
+    expect(maskPixels.data).toEqual(maskBefore);
+    expect(psd.children?.[0]?.placedLayer).toBeUndefined();
+    expect(psd.children?.[1]?.children?.[0]?.placedLayer).toBeUndefined();
+    expect(psd.linkedFiles ?? []).toEqual([]);
+    const reopened = parsePhotoshopBuffer(result.data);
+    expect(reopened.document.layers.map(layer => layer.name)).toEqual(['Front artwork', 'Packaging', 'Side artwork', 'Background']);
+    expect(reopened.document.layers.filter(layer => layer.smartObject)).toHaveLength(0);
+    const reopenedFirst = reopened.document.layers.find(layer => layer.name === 'Front artwork')!;
+    expect(Array.from(reopened.layerAssets[reopenedFirst.id]!.data)).toEqual(Array.from(firstPixels.data));
+    expect(Array.from(reopened.maskAssets[reopenedFirst.id]!.data)).toEqual([0, 1]);
+    expect(document).toEqual(documentBefore);
+    for (const [id, image] of Object.entries(images)) expect(image.data).toEqual(sourceBytes[id]);
+  });
+
+  it('retains separate Smart Object warnings when two layers share a name', () => {
+    const first = createRasterLayer({ id: 'one', name: 'Artwork', width: 1, height: 1 });
+    const second = createRasterLayer({ id: 'two', name: 'Artwork', width: 1, height: 1 });
+    first.smartObject = createSmartObjectContent('first.psb');
+    second.smartObject = createSmartObjectContent('second.psb');
+    const document = createDocument({ width: 1, height: 1, layers: [first, second], name: 'Duplicate names' });
+    const result = createPhotoshopDocument({ document, readLayerPixels: () => pixels(1, 1), readMergedPixels: () => pixels(1, 1) });
+
+    expect(result.warnings.filter(warning => warning.code === 'smart-object-rasterized-on-export').map(warning => warning.layerId))
+      .toEqual(['one', 'two']);
+  });
+
+  it('keeps a plain raster export free of Smart Object warnings', () => {
+    const layer = createRasterLayer({ id: 'plain', name: 'Plain', width: 1, height: 1 });
+    const document = createDocument({ width: 1, height: 1, layers: [layer], name: 'Plain raster' });
+    const result = createPhotoshopDocument({ document, readLayerPixels: () => pixels(1, 1), readMergedPixels: () => pixels(1, 1) });
+
+    expect(result.fidelity).toBe('full');
+    expect(warningCodes(result.warnings)).not.toContain('smart-object-rasterized-on-export');
+  });
+
   it('exports Color Erase as Normal with an explicit lossy warning', () => {
     const layer = createRasterLayer({ blendMode: 'color-erase', height: 1, id: 'color-erase', name: 'Color Erase', width: 1 });
     const document = createDocument({ height: 1, layers: [layer], name: 'Color Erase fallback', width: 1 });

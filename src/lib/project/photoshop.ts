@@ -1,4 +1,5 @@
 import { importPhotoshopLevels, photoshopAdjustmentImportCopy } from './photoshopAdjustmentImport';
+import { photoshopExportCopy } from './photoshopCopy';
 import { photoshopTextImportLosses } from './photoshopTextImportFidelity';
 import { exportPhotoshopPointText, importPhotoshopPointTextAnchor, photoshopPointTextFontFamily } from './photoshopTextExport';
 import { warningSummaryLine } from '@/lib/project/warningSummaryLine';
@@ -34,6 +35,7 @@ import {
   createSmartObjectContent,
   isDefaultBlendIf,
   isOpenBlendIfRange,
+  isSmartObjectLayer,
   layerSourceSize,
   normalizeBlendIf,
   normalizeBlendIfRange,
@@ -2237,6 +2239,10 @@ function exportSiblings(parentId: string | null, context: ExportContext): PsdLay
     const left = exportedCoordinate(layer.offset.x, 'left', context.warnings, layer);
     const top = exportedCoordinate(layer.offset.y, 'top', context.warnings, layer);
     const exported: PsdLayer = { ...common, imageData, left, top };
+
+    if (isSmartObjectLayer(layer)) {
+      addWarning(context.warnings, 'smart-object-rasterized-on-export', photoshopExportCopy.smartObjectRasterized, 'lossy', layer);
+    }
 
     if (layer.hasMask) {
       const maskPixels = context.readMaskPixels?.(layer) ?? null;
