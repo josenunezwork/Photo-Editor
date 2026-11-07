@@ -134,9 +134,12 @@ flat/native differences unchanged.
 
 Terminal SIGINT/SIGTERM reach a small Node supervisor. Its detached worker receives a
 checked cancellation message, keeping library signal handlers from exiting before
-cleanup. A real post-first-file cancellation regression checks that no completion
-appears and that the native profile and server cache are removed. Earlier failed
-cancellation trials remain in private evidence.
+cleanup. Shutdown drains the owned server’s dependency scan, request crawl and
+discovered optimizer batches before closing Vite and removing its private source/cache
+directory. A failed drain or close retains that directory and reports the cleanup error.
+Cancellation never removes another invocation’s directory. Real early-acquisition and
+post-first-file cancellation checks require HOLD without completion and no owned native
+profile or server cache. Earlier failed cancellation trials remain in private evidence.
 
 ## Historical single-target qualification
 

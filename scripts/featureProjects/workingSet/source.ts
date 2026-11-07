@@ -6,6 +6,7 @@ import { createServer, type ViteDevServer } from 'vite';
 import sourcePin from './editor-source.json';
 import dependencyPin from './dependencies.json';
 import { rendererPackage, checkDispatch } from './package.mjs';
+import { closeServer } from './serverLifecycle';
 import { read } from '../../productFeatures/io';
 import { demand, sha256 } from '../../productFeatures/contract';
 
@@ -62,14 +63,13 @@ export async function openServer(checkStop: () => void) {
   const temporary = await mkdtemp(join(parent, 'run-')), source = join(temporary, 'source');
   let server: ViteDevServer | undefined;
   let http: Server | undefined;
-  const close = async () => {
-    try {
-      if (http?.listening) {
-        http.closeAllConnections();
-        await new Promise<void>((done, reject) => http!.close(error => error ? reject(error) : done()));
-      }
-    } finally { try { await server?.close(); } finally { await rm(temporary, { recursive: true, force: true }); } }
-  };
+  let closing: Promise<void> | undefined;
+  const close = () => closing ??= closeServer(server, () => rm(temporary, { recursive: true, force: true }), async () => {
+    if (http?.listening) {
+      http.closeAllConnections();
+      await new Promise<void>((done, reject) => http!.close(error => error ? reject(error) : done()));
+    }
+  });
   try {
     for (const f of sourcePin.files) {
       checkStop(); const bytes = await sourceBytes(repo, f);
