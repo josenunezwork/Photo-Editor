@@ -280,17 +280,35 @@ export class ResourceManager {
   }
 
   uploadMaskData(layerId: string, width: number, height: number, data: Float32Array): Texture {
+    return this.uploadMaskRows(layerId, width, height, data, false);
+  }
+
+  /** Uploads upper-left-origin coverage from persisted image pixels. */
+  uploadMaskDataTopDown(layerId: string, width: number, height: number, data: Float32Array): Texture {
+    return this.uploadMaskRows(layerId, width, height, data, true);
+  }
+
+  private uploadMaskRows(layerId: string, width: number, height: number, data: Float32Array, topDown: boolean): Texture {
     const resource = this.resources.get(layerId);
 
     if (!resource) {
       throw new Error('Cannot upload mask for missing layer resource "' + layerId + '".');
     }
 
-    this.bumpMaskGeneration(layerId);
+    if (topDown && (
+      !Number.isSafeInteger(width) || width <= 0
+      || !Number.isSafeInteger(height) || height <= 0
+      || !Number.isSafeInteger(width * height)
+      || width !== resource.texture.width || height !== resource.texture.height
+      || !(data instanceof Float32Array) || data.length !== width * height
+    )) {
+      throw new Error('Persisted mask dimensions do not match its layer resource.');
+    }
+
+    const pixels = maskToRgba8(data, topDown ? width : undefined);
 
     if (!resource.mask || resource.mask.width !== width || resource.mask.height !== height) {
-      resource.mask?.destroy();
-      resource.mask = new Texture(this.gl, {
+      const mask = new Texture(this.gl, {
         width,
         height,
         internalFormat: this.gl.RGBA8,
@@ -299,9 +317,20 @@ export class ResourceManager {
         filter: this.gl.NEAREST,
         wrap: this.gl.CLAMP_TO_EDGE,
       });
+      try {
+        mask.uploadPixels(pixels, this.gl.RGBA, this.gl.UNSIGNED_BYTE);
+        this.bumpMaskGeneration(layerId);
+      } catch (error) {
+        mask.destroy();
+        throw error;
+      }
+      resource.mask?.destroy();
+      resource.mask = mask;
+      return mask;
     }
 
-    resource.mask.uploadPixels(maskToRgba8(data), this.gl.RGBA, this.gl.UNSIGNED_BYTE);
+    this.bumpMaskGeneration(layerId);
+    resource.mask.uploadPixels(pixels, this.gl.RGBA, this.gl.UNSIGNED_BYTE);
     return resource.mask;
   }
 
@@ -985,15 +1014,21 @@ function maskToR8(data: Float32Array): Uint8Array {
   return pixels;
 }
 
-function maskToRgba8(data: Float32Array): Uint8Array {
+function maskToRgba8(data: Float32Array, topDownWidth?: number): Uint8Array {
   const pixels = new Uint8Array(data.length * 4);
-  for (let index = 0; index < data.length; index += 1) {
-    const value = Math.round(Math.min(1, Math.max(0, data[index] ?? 0)) * 255);
-    const offset = index * 4;
-    pixels[offset] = value;
-    pixels[offset + 1] = value;
-    pixels[offset + 2] = value;
-    pixels[offset + 3] = 255;
+  const width = topDownWidth ?? data.length;
+  const height = topDownWidth ? data.length / topDownWidth : 1;
+  for (let row = 0; row < height; row += 1) {
+    const sourceOffset = (topDownWidth ? height - row - 1 : row) * width;
+    const targetOffset = row * width;
+    for (let column = 0; column < width; column += 1) {
+      const value = Math.round(Math.min(1, Math.max(0, data[sourceOffset + column] ?? 0)) * 255);
+      const offset = (targetOffset + column) * 4;
+      pixels[offset] = value;
+      pixels[offset + 1] = value;
+      pixels[offset + 2] = value;
+      pixels[offset + 3] = 255;
+    }
   }
   return pixels;
 }

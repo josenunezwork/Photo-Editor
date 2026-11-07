@@ -5342,7 +5342,7 @@ export function CanvasView() {
           }
 
           if (loaded.mask) {
-            compositor.resources.uploadMaskData(
+            compositor.resources.uploadMaskDataTopDown(
               loaded.layer.id,
               sourceSize.w,
               sourceSize.h,

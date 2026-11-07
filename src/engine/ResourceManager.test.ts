@@ -8,6 +8,7 @@ import {
 } from './ResourceManager';
 import { Compositor } from './Compositor';
 import type { GLTextureFormats } from './gl/context';
+import { Texture } from './gl/texture';
 import { createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import { transformAgentDocumentGeometryResourceBundle, type AgentDocumentGeometryResourcePlanEntry } from './agentDocumentGeometryResources';
@@ -228,6 +229,82 @@ describe('ResourceManager raw recovery snapshots', () => {
     expect(manager.getMask('layer')).toBe(mask);
     expect(manager.getMaskGeneration('layer')).toBeGreaterThan(maskGeneration);
 
+  });
+
+  it('hydrates upper-left mask pixels while preserving the native-row upload contract', () => {
+    const harness = fakeGlHarness();
+    const manager = new ResourceManager(harness.gl, floatFormats(harness.gl));
+    const coverage = Float32Array.from([0, 64 / 255, 1, 192 / 255, 32 / 255, 128 / 255]);
+    const original = coverage.slice();
+    manager.createLayerTexture('persisted', 3, 2);
+    manager.createLayerTexture('native', 3, 2);
+
+    manager.uploadMaskDataTopDown('persisted', 3, 2, coverage);
+    manager.uploadMaskData('native', 3, 2, coverage);
+
+    const persisted = manager.captureLayerResourceSnapshot('persisted', 4096);
+    const native = manager.captureLayerResourceSnapshot('native', 4096);
+    expect(Array.from(persisted!.mask!.data).filter((_, index) => index % 4 === 0))
+      .toEqual([192, 32, 128, 0, 64, 255]);
+    expect(Array.from(native!.mask!.data).filter((_, index) => index % 4 === 0))
+      .toEqual([0, 64, 255, 192, 32, 128]);
+    expect(coverage).toEqual(original);
+
+    const generation = manager.getMaskGeneration('persisted');
+    manager.uploadMaskDataTopDown('persisted', 3, 2, new Float32Array(6));
+    expect(manager.getMaskGeneration('persisted')).toBeGreaterThan(generation);
+    manager.restoreLayerResourceSnapshot(persisted!, 4096);
+    expect(manager.captureLayerResourceSnapshot('persisted', 4096)!.mask!.data).toEqual(persisted!.mask!.data);
+  });
+
+  it('refuses invalid canonical mask dimensions before changing resources or generation', () => {
+    const harness = fakeGlHarness();
+    const manager = new ResourceManager(harness.gl, floatFormats(harness.gl));
+    manager.createLayerTexture('layer', 3, 2);
+    const existing = manager.uploadMaskDataTopDown('layer', 3, 2, new Float32Array(6));
+    const generation = manager.getMaskGeneration('layer');
+    const creates = harness.createTexture.mock.calls.length;
+
+    for (const [width, height, length] of [[3, 2, 5], [2, 3, 6], [0, 2, 0], [3, 1.5, 6]]) {
+      expect(() => manager.uploadMaskDataTopDown('layer', width!, height!, new Float32Array(length!))).toThrow();
+      expect(manager.getMask('layer')).toBe(existing);
+      expect(manager.getMaskGeneration('layer')).toBe(generation);
+      expect(harness.createTexture).toHaveBeenCalledTimes(creates);
+    }
+    expect(() => manager.uploadMaskDataTopDown('missing', 3, 2, new Float32Array(6))).toThrow();
+  });
+
+  it('keeps the previous mask and generation when a replacement allocation fails', () => {
+    const harness = fakeGlHarness();
+    const manager = new ResourceManager(harness.gl, floatFormats(harness.gl));
+    manager.createLayerTexture('layer', 3, 2);
+    const previous = manager.uploadMaskData('layer', 1, 1, new Float32Array([1]));
+    const generation = manager.getMaskGeneration('layer');
+    harness.createTexture.mockReturnValueOnce(null);
+
+    expect(() => manager.uploadMaskDataTopDown('layer', 3, 2, new Float32Array(6))).toThrow('Unable to create WebGL texture');
+    expect(manager.getMask('layer')).toBe(previous);
+    expect(manager.getMaskGeneration('layer')).toBe(generation);
+  });
+
+  it('cleans up a failed staged mask upload before replacing the old resource', () => {
+    const harness = fakeGlHarness();
+    const manager = new ResourceManager(harness.gl, floatFormats(harness.gl));
+    manager.createLayerTexture('layer', 3, 2);
+    const previous = manager.uploadMaskData('layer', 1, 1, new Float32Array([1]));
+    const generation = manager.getMaskGeneration('layer');
+    const upload = vi.spyOn(Texture.prototype, 'uploadPixels').mockImplementationOnce(() => {
+      throw new Error('Injected upload failure');
+    });
+
+    try {
+      expect(() => manager.uploadMaskDataTopDown('layer', 3, 2, new Float32Array(6))).toThrow('Injected upload failure');
+      expect(manager.getMask('layer')).toBe(previous);
+      expect(manager.getMaskGeneration('layer')).toBe(generation);
+      expect(harness.gl.deleteTexture).toHaveBeenCalledTimes(1);
+    } finally {
+      upload.mockRestore();
+    }
   });
 
   it('invalidates real layer and document witnesses after direct public texture uploads', () => {

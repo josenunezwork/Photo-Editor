@@ -93,3 +93,16 @@ age, layer name, filename or mask shape. Old files opened through this correctio
 should match their saved appearance. Raw history snapshots remain native storage.
 Rollback reverts the explicit hydration method and its five call-site changes.
 There is no archive rewrite, backfill or database migration.
+
+## Source qualification checkpoint
+
+The explicit uploader and five hydration routes passed independent source review.
+Root ran109focused tests across12files and158agent/Creative region regressions
+across12files. Both type gates and changed-file lint passed. The reviewer separately
+ran31tests and found no actionable source regression. Real WebGL, ordinary UI
+pouch and legacy archive cycles, Library/recovery, and the new Branding Vol4
+masked-pixel holdout remain open. This checkpoint authorizes private runtime testing.
+
+The shared dimension-changing replacement path temporarily retains both the old
+and staged mask. Allocation/upload failure preserves the previous resource and
+generation. Valid legacy upload row order and raw resource snapshots are preserved.
