@@ -71,11 +71,77 @@ header. Save, Load, Finish and the single current save-state readout are in the 
 the photo on desktop and below it on phone. Long instructions, source dimensions, keyboard nudge
 targets and numeric corrections are under the keyboard-accessible **Details** disclosure.
 
-Start in **Pan**. Choose a product and active feature, choose **Mark Box**, and drag around the visible detail. Choose **Place Anchor** and click or tap inside that
-box. The numbered mark stays on the photo; a detail preview appears only after its box exists.
+Start in **Pan**. Choose a product and active feature, choose **Mark Box**, and drag around the visible detail. A valid new box immediately enters **Place Anchor**;
+click or tap inside that box. The visible mode and pressed tool identify this next step. Pan or
+Escape cancels marking. The numbered mark stays on the photo; a detail preview appears only after its box exists.
 Native coordinates are available in **Details · Help and Pixel Corrections**.
 Repeat for the second feature. Confirm each label individually, then confirm the product title,
 photo identity and both literal facts. The final named attestation is a separate affirmative step.
+Successful feature confirmation returns to Pan and shows the next-feature/product guidance.
+Creating a box or anchor never confirms a fact.
+
+### Optional Hero Layout
+
+Open **Hero Layout · Optional** immediately below the photo. The full original, source boundary,
+feature evidence and anchors remain displayed. The expanded controls scroll independently and
+Fit makes room for them; closing the section restores the original Fit size. Opening, closing,
+selecting a layout area or selecting an edge creates no approval and changes no geometry.
+Opening cancels a pending pointer gesture while preserving an active layout selection, including
+one chosen before the browser delivers the opening notification. Closing cancels the gesture
+and returns to Pan; the saved area, edge and pending pixel fields remain available.
+
+**Add White-Margin Frame** starts an unapproved frame at the full original bounds. Select its
+left, top, right or bottom edge to activate layout editing, then drag from inside the photo.
+Alternatively, focus the photo and use arrow keys: one native pixel, or ten with Shift.
+Selecting a layout area also activates it; switching from protected-area movement to a frame
+selects its Top edge. Selection keeps focus on the control, so its own arrow keys still operate
+the selector. Tab to the photo to adjust geometry. **Edit Selected Area** resumes the retained
+selection and focuses the photo. The pressed button, layout status and direction below the photo
+identify the active target. An arrow
+perpendicular to the selected edge is a no-op. The discarded source portion is tinted purple;
+the source itself is never cropped in this preview. Layout Pixel fields and **Apply Layout Pixels**
+provide precise native corrections. Both complete feature boxes and every complete protected area
+must stay inside the frame. Invalid changes retain the last valid geometry and show a local error.
+
+**Add Protected Area** separately starts one unfinished rectangle and enters drawing mode. Drag
+from inside the source, or use **Place Centered Area**, then adjust its edges or move it with arrows.
+Up to eight areas are allowed. Areas may overlap and may be as small as one native pixel or as broad
+as the source: the feature-box 24 px minimum, 20% maximum and disjointness rules do **not** apply.
+The producer may still hold a structurally valid but impossible protection, including one covering
+an anchor. No area is clipped or shrunk to manufacture a successful output. **Remove Selected Area**
+removes just that rectangle; an empty protection request still blocks Finish until another area is
+completed or **Remove All Protections** explicitly removes the request.
+
+Frame and protection approvals are separate, unchecked controls. The frame checkbox displays its
+exact half-open native bounds. The protection checkbox displays the **complete current list** of
+area identities and bounds. Each approval binds the edition, row, original file SHA and exact scope.
+Source identity and help are in **Source Binding and Layout Help**; the program computes the hashes.
+Stable internal `area-N` identities are local bookkeeping, not inferred text labels. Their names
+do not imply that the program recognizes lettering or a fact. Protection preserves existing artwork
+without copying packaging claims into feature labels.
+
+The browser always displays **pending** proof: only the ordinary producer scans every discarded
+original pixel for exact opaque `[255,255,255,255]`, and checks labels, the entire solid badges and
+complete leader footprints against protected regions. A white preview cannot establish original
+margin whiteness. The preview does not establish factual truth, customer authorization or rendered
+output approval.
+
+An enabled frame or started protection must be completed and explicitly approved, or removed,
+before the row, named attestation or Finish can succeed. Editing geometry or pending fields clears
+that scope's approval and the row/author confirmations; it preserves unrelated feature confirmations.
+Selecting an edge or a perpendicular no-op arrow changes neither pending fields nor approvals.
+Pan, Escape, view changes, opening/closing Hero Layout, successful scope approval and importing a
+draft leave layout editing inactive. The layout status says so; select an area/edge or choose
+**Edit Selected Area** to resume. In Pan, photo arrows retain the feature **Keyboard nudge target**
+behavior. Choosing a feature nudge target also switches back to Pan.
+Save Draft retains unfinished areas,
+all pending fields, selected product/feature/layout area and edge. Invalid plain pending strings
+(for example `1e++` or `unfinished`) are bounded to 64 characters and are not executed or interpreted
+as geometry. Apply requires exact native integers; approval and Finish require applied canonical
+fields. **Reset Pending Corrections** restores the last geometry without approving it. Imports still
+require the separate replacement decision. Absent optional scopes stay absent in drafts and jobs.
+
+### Save, Resume and Finish
 
 **Save Draft** works before completion, including a box awaiting an anchor, unchecked
 confirmations, unfinished text, pending numeric corrections and selected product/feature. It
@@ -185,8 +251,8 @@ Collection writes only:
 
 The job, drafts, source photos, font, annotation proof and overlay remain private. Inspect the
 handoff overlay, then use the ordinary producer's prepare, native/400 px proof review, exact target
-selection, publication and verification. Only its selected final PNG package is deliverable. No
-producer `approval.json`, output capability, review digest or client ZIP is minted here. This edition collects feature boxes and anchors. To specify an exact-white hero frame or protect lettering from callouts, use the separate optional fields in the [Product Feature Graphics job](PRODUCT_FEATURES.md).
+selection, publication and verification. Only its selected final PNG package is deliverable. The collector includes each separately approved hero frame or packaging area in the job and records it in the private overlay and receipt. The producer checks the original pixels, reports any layouts it must hold and verifies the exact selection for publication. Use the producer version recorded in the proof. [Product Feature Graphics](PRODUCT_FEATURES.md).
+
 
 ## Bounds, costs and qualification
 
@@ -240,3 +306,37 @@ marking, unfinished reload/import, and a fresh completed eight-row return. `geom
 `QUALIFICATION.md` in that directory records the final commands, downstream exact selection and
 legacy workflow evidence. These are local machine-driven browser checks, not a human timing study
 or release approval. Root owns publication and the central indexes.
+
+The Hero Layout qualification is in `qualification/layout-authoring/`. Its final fresh proof is
+`proof-04/index.html`; `browser-04/` contains actual mouse/touch returns, a saved unfinished frame
+and its explicit reload, and 1440 × 900 / 390 × 844 viewport screenshots. Closing layout restores
+the same initial Fit geometry recorded above; native zoom, 2× preview and actual touch pan preserve
+scope. The ordinary eight-row flow measures **89 logical actions versus 105** in the independent
+Fit baseline: sixteen Place Anchor selections are removed, with all sixteen feature confirmations,
+eight product confirmations and the named attestation still explicit. This excludes optional layout
+work and QA navigation; no human time saving was measured.
+
+`PARITY-04.json` compares the real collected return with both the frozen production job and the
+separately authored combined job: **16/16 full PNGs and 32/32 detail crops are byte-exact**.
+The absent-scope return also reproduces all sixteen earlier full-original PNGs. C01 uses its
+separately approved `[0, 1200, 1969, 2560)` frame over original SHA
+`0057a732e17b6abaa652e3c83c258c743929e663f6fe96a92ca810d4d7efa106`.
+C07 uses `[770, 905, 1230, 1180)` and `[770, 1470, 1230, 1710)` over original SHA
+`fa9e84b3b23f0809e662926b4b1f193482f3bef160ac719a4f71f7996b017e78`.
+The UI's `area-1` / `area-2` map explicitly to canonical `C07-text-upper` / `C07-text-lower` in
+comparison receipts; ID labels are not inferred artwork descriptions.
+
+`VISUAL-REVIEW-04.json` records native and actual 400 CSS px inspection. The ordinary producer
+then selects, locally publishes and verifies only C01 and C07 in both aspects under `stage-04/`.
+`NEGATIVE-PRODUCER-04.json` and `ONE-PIXEL-RESULT.json` retain unapproved/stale/incomplete refusal,
+unsafe original margin, exactly one changed source channel at 254, impossible protection and a
+square-only hold with its landscape sibling ready. No held target is selected. Matching old Fit
+and initial producer CLIs still verify their original sealed records; the new generator refuses
+their old fingerprints. No draft or old approval is re-signed.
+
+The focused annotation suite passes 64 cases, and the unchanged producer suite passes 122,
+including hostile/duplicate-key, filesystem and selected-only ZIP controls. Scoped TypeScript,
+ESLint and diff whitespace checks pass. No full repository gate was run. `GRAMMAR.md`, `FREEZE.json`,
+`RESOURCES.json`, command receipts and `HANDOFF.md` retain exact source/dependency bindings and
+machine costs. A separate campaign dependency integration changes executable producer identity;
+root must repeat qualification on that integrated producer before adopting these receipts there.

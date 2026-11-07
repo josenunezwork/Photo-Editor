@@ -1688,6 +1688,13 @@ A 64-row catalog revision took 117.3 seconds to prepare with a full render and 8
 Stopping after the highest passing quality avoided 29 lower-ranked encodes and 7,508,355 diagnostic bytes. Reusing input admission within a single preparation operation reduced one matched local run from 90.74 to 71.80 seconds. Independent comparison found all 155 generated files byte-identical, including every selected output and quality measurement. Standalone verification performs fresh admission. These timings cover one fixed-order pair on the qualified local runtime. The experiment records memory separately. Human labor savings remain unmeasured.
 
 
+### Protect packaging and adjust the hero frame during marking (2026-11-06)
+
+[Feature Annotation](docs/FEATURE_ANNOTATION.md) now includes an optional hero frame and protected packaging areas in the same offline marking workflow. Saved partial drafts retain pending corrections. The source-bound return carries reviewed native geometry into Product Feature Graphics.
+
+The eight-photo trial produced sixteen cards. Independent checks found all sixteen PNGs and thirty-two detail assets equal to the canonical outputs, with zero changes across 82,228 protected packaging pixels. A delayed disclosure event exposed a keyboard targeting defect during qualification. The corrected handler passed sixteen independent trusted-input repetitions across desktop and phone, including seven occurrences of the original event ordering. Closing the disclosure also cancelled an active pointer gesture safely. The integrated focused suites passed 201 tests.
+
+
 ### Reuse protected framing for new crop sizes (2026-11-06)
 
 [Protected Photo Crops](docs/PHOTO_CROPS.md) can seed a new job from validated historical framing when source hashes, native dimensions and orientation match uniquely. Imported marks begin as drafts. Fresh source grants and output decisions bind the new sizes. Reordered photos retain their matching marks, while new, changed or ambiguous photos stay unseeded. Historical version-1 jobs are the supported starting point.
