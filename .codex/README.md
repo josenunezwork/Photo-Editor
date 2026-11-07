@@ -802,3 +802,9 @@ Single investigations and repairs that did not belong to a numbered series.
 | Spec | Scope |
 |---|---|
 | [gia-variant-review-holds.md](gia-variant-review-holds.md) | Host-bound review reservations for distinct accepted image variants and repair-support regression coverage. |
+
+## PSD mask hydration
+
+| Spec | Scope |
+|---|---|
+| [psd2-canonical-mask-hydration.md](psd2-canonical-mask-hydration.md) | Canonical persisted-mask upload, source orientation and native save/reopen preservation. |
