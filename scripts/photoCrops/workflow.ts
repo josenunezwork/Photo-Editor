@@ -12,8 +12,9 @@ import { Artifact, Pass, fresh, snapshot, unchanged, sourceFence, readFile, writ
 import { admit, renderCrop } from './pixels';
 import { geometry } from './geometry';
 import { html, script, type View } from './presentation';
-export interface Job { version: 1; kind: 'photo-crop-job'; nonce: string; implementation: string; input: string; snapshot: Snapshot;
-  approvedSrgb: true; grantCrop: true; targets: Target[]; photos: Photo[] }
+import { readHistorical, seedDraft, checkDraft, type DraftRequest, type DraftSeed } from './draftReuse';
+export interface Job { version: 1 | 2; kind: 'photo-crop-job'; nonce: string; implementation: string; input: string; snapshot: Snapshot;
+  approvedSrgb: true; grantCrop: true; targets: Target[]; photos: Photo[]; draft?: DraftSeed }
 export interface Render { version: 1; kind: 'photo-crop-render'; implementation: string; jobPath: string; job: string;
   framingPath: string; framingSha256: string; framing: Framing; rows: Row[] }
 interface Delivery { version: 1; kind: 'photo-crop-delivery'; implementation: string; renderPath: string; render: string;
@@ -57,27 +58,31 @@ async function folders(folder: OutputFolder): Promise<void> {
   await mkdir(join(folder.path, 'proof'), { mode: 0o700 }); await mkdir(join(folder.path, 'deliverables'), { mode: 0o700 });
 }
 async function fenceJob(job: Job, pass: Pass): Promise<void> {
+  if (job.version === 2) await checkDraft(job.draft, job.photos, pass);
   await pass.check(); await sourceFence(job.input, job.snapshot, job.photos); demand(await implementation() === job.implementation, 'implementation-changed');
 }
-export async function prepare(inputPath: string, ts: Target[], out: string) {
+export async function prepare(inputPath: string, ts: Target[], out: string, draftRequest?: DraftRequest) {
   const pass = new Pass();
   try {
     const input = localPath(inputPath), state = await snapshot(input), targetList = targets(ts);
-    const folder = await fresh(out, [input], [], reserve(state, targetList)), artifact = new Artifact(folder, pass); await folders(folder);
+    const prior = draftRequest ? await readHistorical(draftRequest, pass) : null;
+    const folder = await fresh(out, [input, ...(prior ? [prior.job.input, prior.render.jobPath, prior.renderPath] : [])], prior ? [prior.framingPath] : [], reserve(state, targetList)), artifact = new Artifact(folder, pass); await folders(folder);
     await artifact.write('RUNNING.json', json({ kind: 'photo-crop-job' }));
     const producer = await implementation();
     const photos = await scan(input, state, pass, async (p, bytes) => { if (p.preview) await artifact.write(p.preview, bytes); });
-    const job: Job = { version: 1, kind: 'photo-crop-job', nonce: randomBytes(16).toString('hex'), implementation: producer,
-      input, snapshot: state, approvedSrgb: true, grantCrop: true, targets: targetList, photos };
-    await artifact.write('plan.json', json(job)); await review({ mode: 'prepare', binding: hash(job), photos, targets: targetList }, artifact.write.bind(artifact));
+    const draft = prior ? seedDraft(prior, photos) : undefined;
+    const job: Job = { version: draft ? 2 : 1, kind: 'photo-crop-job', nonce: randomBytes(16).toString('hex'), implementation: producer,
+      input, snapshot: state, approvedSrgb: true, grantCrop: true, targets: targetList, photos, ...(draft ? { draft } : {}) };
+    await artifact.write('plan.json', json(job)); await review({ mode: 'prepare', binding: hash(job), photos, targets: targetList, ...(draft ? { draft } : {}) }, artifact.write.bind(artifact));
     await fenceJob(job, pass); await artifact.write('accounting.json', json(pass.finish())); await artifact.seal(job);
-    return { status: status(photos), job: hash(job), photos: photos.length, admitted: photos.filter(p => p.status === 'admitted').length, ...pass.finish() };
+    return { status: status(photos), job: hash(job), photos: photos.length, admitted: photos.filter(p => p.status === 'admitted').length, ...(draft ? { draftMatches: draft.rows.filter(r => r.frame).length, draftUnseeded: draft.rows.filter(r => !r.frame).length } : {}), ...pass.finish() };
   } finally { pass.close(); }
 }
 async function loadJob(path: string, pass: Pass): Promise<Job> {
   const { root, plan } = await openArtifact(path); pass.roots.push(root.path);
-  exactKeys(plan, ['version', 'kind', 'nonce', 'implementation', 'input', 'snapshot', 'approvedSrgb', 'grantCrop', 'targets', 'photos']);
-  demand(plan.version === 1 && plan.kind === 'photo-crop-job' && plan.approvedSrgb === true && plan.grantCrop === true
+  exactKeys(plan, ['version', 'kind', 'nonce', 'implementation', 'input', 'snapshot', 'approvedSrgb', 'grantCrop', 'targets', 'photos'], ['draft']);
+  demand(plan.version === 1 ? !('draft' in plan) : plan.version === 2 && 'draft' in plan, 'invalid-job-draft-schema');
+  demand((plan.version === 1 || plan.version === 2) && plan.kind === 'photo-crop-job' && plan.approvedSrgb === true && plan.grantCrop === true
     && typeof plan.nonce === 'string' && /^[a-f0-9]{32}$/u.test(plan.nonce) && typeof plan.input === 'string' && plan.input === localPath(plan.input), 'invalid-prepared-job');
   targets(plan.targets); demand(plan.implementation === await implementation(), 'implementation-changed');
   const state = await snapshot(plan.input); demand(json(state) === json(plan.snapshot), 'source-snapshot-changed');
@@ -148,7 +153,7 @@ async function verifyJob(path: string, pass: Pass): Promise<Job> {
   await write('RUNNING.json', json({ kind: job.kind }));
   const photos = await scan(job.input, job.snapshot, pass, async (p, bytes) => { if (p.preview) await write(p.preview, bytes); });
   demand(json(photos) === json(job.photos), 'source-admission-changed');
-  await write('plan.json', json(job)); await review({ mode: 'prepare', binding: hash(job), photos, targets: job.targets }, write);
+  await write('plan.json', json(job)); await review({ mode: 'prepare', binding: hash(job), photos, targets: job.targets, ...(job.draft ? { draft: job.draft } : {}) }, write);
   await exactInventory(path, expected); await fenceJob(job, pass); return job;
 }
 async function verifyRender(path: string, pass: Pass): Promise<{ plan: Render; job: Job }> {

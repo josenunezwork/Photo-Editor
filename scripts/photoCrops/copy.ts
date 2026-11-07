@@ -1,4 +1,16 @@
 export const COPY = {
+  draftSummary: 'Imported Starting Draft — Unapproved. All crop grants start off.',
+  draftMatched: 'photos matched. Review each photo and grant cropping again; new outputs need individual Fit and Native review.',
+  draftReview: 'These are prior marks and supplied words, not prior approval. Review every protected region, focus and margin before granting this photo. Earlier output reviews do not carry forward.',
+  draftReasons: {
+    'matched-unapproved': 'Imported starting draft: exact source match. Fresh crop grant required.',
+    'current-source-held': 'No draft imported: this source is currently unsupported or held.',
+    'duplicate-current-source': 'No draft imported: this source appears more than once in the new job.',
+    'duplicate-prior-source': 'No draft imported: more than one previous photo has this exact source key; its marks are ambiguous.',
+    'no-exact-prior-source': 'No draft imported: no previous source matches the full checksum, native dimensions and orientation.',
+    'prior-source-held': 'No draft imported: the matching previous source was held.',
+    'prior-marks-empty': 'No draft imported: the matching previous photo has no protected regions.',
+  },
   title: 'GIMPshop Web · Photo Crops', prepare: 'Protect Once, Review Each Crop', review: 'Review Actual Crops',
   local: 'Offline · Original files stay unchanged · No provider', previous: 'Previous', next: 'Next',
   save: 'Save Partial', load: 'Load Partial', framing: 'Download Framing', selection: 'Download Selection',

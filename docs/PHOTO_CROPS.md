@@ -204,3 +204,85 @@ downloaded returns, and compares grouped coordinate entry with the previously
 recorded 64 one-pixel edge nudges. That action count is not a measurement of
 human time. Qualification records distinguish native pixel fidelity, exact
 subset publication and local operator inspection from customer approval.
+
+## Previous framing as an unapproved draft
+
+For repeated sizes of the same originals, prepare a fresh folder with both
+optional history arguments. The previous render must be complete, and the
+framing file must contain the exact bytes used by that render:
+
+```sh
+npm run studio:crops -- prepare --input /work/approved-photos \
+  --size square360=360x360 --size portrait400=320x400 \
+  --out /work/new-crop-job --approved-srgb --grant-crop \
+  --draft-render /work/previous-crop-render \
+  --draft-framing /work/previous-framing.json
+```
+
+This route supports only **version 1** `photo-crop-job`, `photo-crop-render` and
+`photo-crop-framing` history. It validates their exact grammar, completed job and
+render inventories/checksums, source snapshots, explicit framing digest, row
+bindings and recorded geometry. It does not run old scripts, replace their
+producer identity, or certify old pixels against the current implementation.
+Ordinary `verify` continues to require the exact producer. Unsupported historical
+schemas, missing files, changed historical sources and tampering refuse preparation.
+A byte-identical framing copy may be supplied explicitly; the historical
+framing path is not treated as authority.
+
+Matching uses the full source SHA-256, native width/height and orientation, with
+admission required both previously and now. Names, order and photo IDs do not
+match sources. A source key must occur exactly once in each job: all duplicate
+current or previous keys remain unseeded, including identical duplicates.
+Changed/new/unsupported files remain blank. Each current row records and displays
+its match or refusal reason; the private draft record also lists absent prior
+photos. Previous files need not be in the new folder but must remain available
+at their original historical paths for validation.
+
+The new version-2 prepared job contains a version-1 `photo-crop-draft-seed` record
+with the prior job/render/schema/producer and framing digest. Only exact
+rectangles, focus, margin and plain supplied description become editable marks.
+Every grant starts **false**. Supplied words, including any agent/customer labels,
+carry no authority. The initial page explains the imported unapproved state and
+per-photo matches/holds before any fresh grant. Review all marks against each
+new aspect and deliberately grant each source again. Impossible aspects remain
+held under the existing solver. All rendered selections start undecided and all
+Fit/Native review flags start false; earlier selections cannot bind a new render.
+
+Seeding occurs once at preparation, before the page can have edits. It adds no
+browser import action, persistence or reusable authorization. **Load Partial**
+retains its exact same-job semantics, including saved grants, refusal of old-job
+returns, pending-coordinate guards and interruption when an asynchronous read
+would overwrite newer edits. A seeded version-2 job is deliberately not accepted
+as historical input by this bounded version-1 adapter.
+
+Preparation and later render/publication/verification passes revalidate the
+history as well as current source and producer fences. Accounting reports
+`historicalValidationCount`, `historicalValidationSeconds` and
+`historicalValidationBytes` (summed inventoried payload, source and explicit
+framing bytes per validation; not total operating-system I/O). CLI wall time
+includes this overhead. New source decoding and rendering metrics remain separate.
+The existing geometry, linear-light sampler and pixel verification are unchanged.
+
+The prospective contract, exact sizes and expected crop outcomes are frozen in
+the external `subject-crops-20261106/qualification/draft-reuse/POLICY.md` and
+`expected.json`. Qualification uses the genuine three-camera framing and the
+corrected three-product framing, preserves their original receipts, and counts
+real UI drawing/edit events separately from fresh grants and image reviews.
+It does not reuse the earlier 64 one-pixel correction clicks as ongoing savings
+or translate action counts into designer hours. This lane supplies local QA;
+independent acceptance remains a separate root responsibility.
+
+The final local receipts live in `qualification/draft-reuse/final/` beneath that
+external study. On the real camera set, the ordinary direct authoring path used
+11 drawing/edit actions (three rectangles, two focus placements, three margins
+and three descriptions) plus five tool-mode clicks; reuse used zero of those,
+with three fresh grants in both paths. All nine ready camera outputs and three
+ready product outputs received fresh individual Fit/Native reviews and selections.
+Three new banner aspects and six whole-product aspects stayed held. Independent
+geometry enumeration and a separate full-pixel oracle found zero channel
+error across 1,621,200 pixels. Cold and seeded camera renders were byte-identical.
+These are local automated QA action counts and inspected results, not designer
+hours, customer authorization or independent root acceptance. The focused 48-test
+suite, crop typecheck and crop lint passed. The broader `verify:quick` stopped on
+unchanged General Image app type errors; `final/audit.json` records their exact
+baseline identity and the separate validation scope.
