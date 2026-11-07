@@ -164,6 +164,106 @@ function restoreAgPsdModule(): void {
 }
 
 describe('Photoshop PSD import', () => {
+  it.each([
+    ['pass through', 'pass-through'],
+    ['normal', 'normal'],
+  ] as const)(
+    'retains backdrop scope for non-clipped Levels inside a %s group',
+    (blendMode, expectedBlendMode) => {
+      const identity = {
+        shadowInput: 0,
+        highlightInput: 255,
+        shadowOutput: 0,
+        highlightOutput: 255,
+        midtoneInput: 1,
+      };
+      const bytes = writePsdUint8Array({
+        width: 2,
+        height: 2,
+        imageData: psdPixels(2, 2),
+        children: [
+          { name: 'Backdrop', imageData: psdPixels(2, 2, 80) },
+          {
+            name: 'Group',
+            blendMode,
+            children: [{
+              name: 'Levels',
+              adjustment: {
+                type: 'levels',
+                rgb: { ...identity, midtoneInput: 2 },
+                red: identity,
+                green: identity,
+                blue: identity,
+              },
+            }],
+          },
+        ],
+      }, { noBackground: true });
+
+      const result = parsePhotoshopBuffer(bytes);
+      const [backdrop, group, adjustment] = result.document.layers;
+      expect(result.document.layers.map((layer) => layer.name)).toEqual(['Backdrop', 'Group', 'Levels']);
+      expect(group).toMatchObject({ type: 'group', blendMode: expectedBlendMode });
+      expect(adjustment).toMatchObject({
+        type: 'adjustment',
+        parentId: group?.id,
+        clipToBelow: false,
+        adjustmentScope: 'backdrop',
+        adjustmentSelection: 'ignore',
+      });
+      expect(adjustment?.effects[0]).toMatchObject({
+        type: 'levels',
+        params: { levels: { value: { gamma: 2 } } },
+      });
+      expect(result.layerAssets[backdrop!.id]).toBeDefined();
+      expect(result.layerAssets[adjustment!.id]).toBeUndefined();
+      expect(warningCodes(result.warnings)).not.toContain('levels-editable-import-refused');
+    },
+  );
+
+  it('imports encoded no-preview composite Levels as an editable clipped group adjustment', () => {
+    const identity = { shadowInput: 0, highlightInput: 255, shadowOutput: 0, highlightOutput: 255, midtoneInput: 1 };
+    const bytes = writePsdUint8Array({
+      width: 2, height: 2, imageData: psdPixels(2, 2),
+      children: [{ name: 'Group', fillOpacity: 0.5, children: [
+        { name: 'Base', imageData: psdPixels(2, 2), fillOpacity: 0.75 },
+        { name: 'Levels', clipping: true, hidden: true, opacity: 0.5,
+          mask: { defaultColor: 255, top: 0, left: 0, bottom: 0, right: 0 },
+          adjustment: { type: 'levels', rgb: { ...identity, highlightInput: 214, midtoneInput: 1.23 }, red: identity, green: identity, blue: identity } },
+      ] }],
+    }, { noBackground: true });
+    const result = parsePhotoshopBuffer(bytes);
+    const [group, base, adjustment] = result.document.layers;
+    expect(result.document.layers.map((layer) => layer.name)).toEqual(['Group', 'Base', 'Levels']);
+    expect(adjustment).toMatchObject({ type: 'adjustment', parentId: group?.id, clipToBelow: true, adjustmentScope: 'clipping-base', adjustmentSelection: 'ignore', visible: false, opacity: 128 / 255 });
+    expect(adjustment?.effects[0]).toMatchObject({ type: 'levels', params: { space: 'perceptual', levels: { value: { highInput: 214 / 255, gamma: 1.23 } } } });
+    expect(result.layerAssets[adjustment!.id]).toBeUndefined();
+    expect(result.warnings.filter((warning) => warning.code === 'fill-opacity-not-imported').map((warning) => warning.layerName)).toEqual([group?.name, base?.name]);
+    expect(warningCodes(result.warnings)).not.toContain('adjustment-without-preview-omitted');
+  });
+
+  it.each([[1, 8], [3, 16]])('uses the original header for Levels eligibility in mode %i at %i bits', async (mode, depth) => {
+    const identity = { shadowInput: 0, highlightInput: 255, shadowOutput: 0, highlightOutput: 255, midtoneInput: 1 };
+    const bytes = sourcePsd();
+    const header = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    header.setUint16(22, depth);
+    header.setUint16(24, mode);
+    const module = await importPhotoshopWithAgPsd({ readPsd: () => ({
+      width: 2, height: 2, imageData: psdPixels(2, 2), children: [
+        { name: 'Base', imageData: psdPixels(2, 2) },
+        { name: 'Levels', adjustment: { type: 'levels', rgb: identity, red: identity, green: identity, blue: identity } },
+      ],
+    }) });
+    try {
+      const parsed = module.parsePhotoshopBuffer(bytes);
+      expect(parsed.document.layers.some((layer) => layer.type === 'adjustment')).toBe(false);
+      expect(warningCodes(parsed.warnings)).toContain('levels-editable-import-refused');
+      expect(warningCodes(parsed.warnings)).toContain('adjustment-without-preview-omitted');
+    } finally {
+      restoreAgPsdModule();
+    }
+  });
+
   it('validates the real header and preserves bottom-first nested PSD layers', () => {
     const bytes = sourcePsd();
     const header = readPhotoshopHeader(bytes);

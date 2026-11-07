@@ -104,3 +104,22 @@ trials remain private under Photo Editor Research/psd-track-20261107. Commit onl
 generic implementation and synthetic regression data. Report exact files,
 commands/results, supported subset, rejected variants, useful editability and
 remaining visual/reference/model-directed limitations.
+
+
+## Source review freeze
+
+The bounded importer now creates a native perceptual Levels adjustment before
+the preview fallback and emits layer-specific discarded Fill warnings. Independent
+review found that assigning group scope to every nested adjustment forced Pass
+Through groups into isolation. The correction gives non-clipped adjustments
+backdrop scope and relies on existing parent group blend behavior for isolation.
+Clipped adjustments retain clipping-base scope. Encoded Pass Through and Normal
+group regressions cover this distinction alongside the clipped fixture.
+
+Root and independent reviewer both observed61passing focused cases and3failures.
+The same3failures reproduce on untouched e94 baseline and concern two existing
+text expectations and the Text export capability expectation. Both type gates,
+changed-file lint and diff checks pass. Independent review gives scoped approval
+for browser qualification. Evidence is private at
+psd-track-20261107/qualification/levels-source-final. Actual pixel rendering,
+editing, native round trips and unseen PSDs remain the next prospective gates.
