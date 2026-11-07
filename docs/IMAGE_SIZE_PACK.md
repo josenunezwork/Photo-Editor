@@ -14,11 +14,33 @@ source. Held outcomes explain why that source or size could not be produced.
 Sources with identical names have distinct source numbers and output filenames;
 identical source bytes are reported and remain separate inputs.
 
-Open a ready output. **Fit** shows the whole image; **Native** shows one image
-pixel per CSS pixel in a scrollable view. View both before selecting that output.
-Use Up/Down to move between outcome buttons, Enter to open one, and Tab to reach
-the review and selection controls. Select only the outputs you want. The delivery
-list shows every selected filename, dimension, count and byte total.
+Selection starts empty. When preparation finishes, choose **Select All Ready**
+(the button shows the ready count), clear the selection, or toggle individual
+outputs directly in the results list. Held and unfinished outcomes cannot be
+selected. Bulk selection captures the current results only; later results do not
+join an earlier selection. The delivery footer shows ready, held, selected and
+omitted counts, plus the selected byte total. **Selected Delivery** beside the delivery buttons starts expanded; scroll its
+list to read every exact filename and dimension, or collapse it when you want
+more room for the results. Omitted counts
+include held outcomes and ready outputs you have left out.
+
+Inspection is optional. **View Results** takes you to the results; open an output
+with its preview button. **Fit** shows the whole image; **Native** shows one image
+pixel per CSS pixel in a scrollable view. The visit labels record actual image
+loads in each mode. They do not indicate visual approval, and switching modes
+preserves selection. Use Up/Down between preview buttons, or Tab and Space to
+toggle outputs and operate bulk selection.
+
+Prepare, progress/Stop, selection totals and delivery remain in the same dialog's
+footer while setup and results scroll, including on a phone. Source lists and
+format details can be expanded when needed. Completion announces its status
+without moving focus or scrolling; use **View Results** when you are ready.
+All setup changes are disabled during processing or delivery. Use **Stop** before
+changing setup. Size validation keeps your typed values visible, explains invalid
+names, duplicate names/dimensions and dimension limits, and focuses the first
+invalid field when you choose **Prepare Sizes**. Correct that field with the
+keyboard and prepare again. Source-specific and aspect-specific holds appear in
+the results after preparation.
 
 **Choose Destination…** asks for a folder in browsers supporting File System
 Access. Every attempt creates a fresh `image-sizes-<unique ID>` child directory.
@@ -88,5 +110,8 @@ The implementation spec and its frozen receipt are
 [ISP1](../.codex/isp1-browser-image-size-pack.md). Qualification uses three frozen
 real camera masters with square, landscape and portrait targets. Browser output
 is compared with newly generated ordinary graphics CLI outputs, with independent
-pixel, placement and direct sample checks. Scripted review visits establish the
-mechanics of Fit/Native selection; they do not claim human or client approval.
+pixel, placement and direct sample checks. Scripted visits establish Fit/Native inspection mechanics; they do not claim
+human or client approval. The later bulk-selection amendment qualifies selection
+without inspection and exact-subset ZIP and OPFS delivery. The OPFS destination
+picker is substituted in that test: persistence in a user-chosen external folder
+remains unqualified. Earlier qualification receipts remain historical evidence.

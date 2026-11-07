@@ -33,30 +33,53 @@ async function ready() {
       target: request.targets[0]!, state: 'ready', bytes, hash, sourceHash: hash, filename: 's01-source.png' } } } as MessageEvent<WorkerReply>);
     worker.onmessage?.({ data: { generation: request.generation, done: true } } as MessageEvent<WorkerReply>);
   });
-  fireEvent.click(screen.getByRole('button', { name: /same.png.*Ready/u }));
+  fireEvent.click(screen.getByRole('button', { name: COPY.inspect('s01-source.png') }));
   fireEvent.load(await screen.findByRole('img'));
-  expect((screen.getByLabelText(COPY.select) as HTMLInputElement).disabled).toBe(true);
+  expect((screen.getByLabelText(COPY.selectOutput('s01-source.png')) as HTMLInputElement).disabled).toBe(false);
   fireEvent.click(screen.getByRole('button', { name: COPY.native })); fireEvent.load(screen.getByRole('img'));
-  fireEvent.click(screen.getByLabelText(COPY.select));
+  fireEvent.click(screen.getByLabelText(COPY.selectOutput('s01-source.png')));
 }
+it.each([true, false])('gives settled delivery primary styling with directory support %s', async directorySupported => {
+  if (directorySupported) window.showDirectoryPicker = vi.fn();
+  mount();
+  expect(screen.getByRole('button', { name: COPY.prepare }).classList.contains('bg-action')).toBe(true);
+  start();
+  expect(screen.getByText(COPY.selectionHint)).toBeTruthy();
+  await ready();
+  expect(screen.getByText(COPY.selectionReadyHint)).toBeTruthy();
+  expect(screen.queryByText(COPY.selectionHint)).toBeNull();
+  expect(screen.getByRole('button', { name: COPY.prepare }).classList.contains('bg-action')).toBe(false);
+  const zip = screen.getByRole('button', { name: COPY.zip });
+  expect(zip.classList.contains('bg-action')).toBe(!directorySupported);
+  expect((zip as HTMLButtonElement).disabled).toBe(false);
+  if (directorySupported) {
+    const destination = screen.getByRole('button', { name: COPY.directory });
+    expect(destination.classList.contains('bg-action')).toBe(true);
+    expect((destination as HTMLButtonElement).disabled).toBe(false);
+  } else expect(screen.queryByRole('button', { name: COPY.directory })).toBeNull();
+  fireEvent.change(screen.getByLabelText(`${COPY.width} 1`), { target: { value: '500' } });
+  expect(screen.getByRole('button', { name: COPY.prepare }).classList.contains('bg-action')).toBe(true);
+  expect(screen.queryByText(COPY.selectionReadyHint)).toBeNull();
+});
 it('works in StrictMode and invalidates reviewed selection and URLs on replacement', async () => {
   mount(); start(); await ready(); expect((screen.getByRole('button', { name: COPY.zip }) as HTMLButtonElement).disabled).toBe(false);
   fireEvent.change(screen.getByLabelText(`${COPY.width} 1`), { target: { value: '500' } });
   expect(screen.queryByRole('img')).toBeNull(); expect(URL.revokeObjectURL).toHaveBeenCalled();
-  expect((screen.getByRole('button', { name: COPY.zip }) as HTMLButtonElement).disabled).toBe(true);
+  expect(screen.queryByRole('button', { name: COPY.zip })).toBeNull();
 });
 it('preserves planned stopped rows and disposes a worker at unmount', () => {
   const view = mount(); start(); fireEvent.click(screen.getByRole('button', { name: COPY.stop }));
   expect(screen.getByText(COPY.progress(1, 1))).toBeTruthy(); expect(worker.terminate).toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: COPY.prepare })); view.unmount(); expect(worker.terminate).toHaveBeenCalledTimes(2);
 });
-it('single-flights a pending directory picker and rejects stale delivery after an edit', async () => {
+it('single-flights a pending directory picker and rejects stale delivery after Stop', async () => {
   let resolve!: (value: FileSystemDirectoryHandle) => void;
   window.showDirectoryPicker = vi.fn(() => new Promise<FileSystemDirectoryHandle>(r => { resolve = r; }));
   mount(); start(); await ready();
   const destination = screen.getByRole('button', { name: COPY.directory });
   fireEvent.click(destination); fireEvent.click(destination); expect(window.showDirectoryPicker).toHaveBeenCalledTimes(1);
-  fireEvent.change(screen.getByLabelText(`${COPY.width} 1`), { target: { value: '500' } });
+  expect((screen.getByLabelText(`${COPY.width} 1`) as HTMLInputElement).matches(':disabled')).toBe(true);
+  fireEvent.click(screen.getByRole('button', { name: COPY.stop }));
   const getDirectoryHandle = vi.fn(); await act(async () => resolve({ getDirectoryHandle } as unknown as FileSystemDirectoryHandle));
   expect(getDirectoryHandle).not.toHaveBeenCalled();
 });
@@ -74,6 +97,67 @@ it('settles ZIP cancellation and retains the shell when close interrupts deliver
   fireEvent.click(screen.getByRole('button', { name: COPY.zip }));
   await waitFor(() => expect(zip.postMessage).toHaveBeenCalled());
   act(() => view.close()); expect(view.onClose).not.toHaveBeenCalled();
-  await waitFor(() => expect((screen.getByRole('button', { name: COPY.prepare }) as HTMLButtonElement).disabled).toBe(false));
+  await screen.findByRole('button', { name: COPY.prepare });
   expect(zip.terminate).toHaveBeenCalled(); act(() => view.close()); expect(view.onClose).toHaveBeenCalledOnce();
+});
+
+it('selects settled ready outputs without inspection and preserves selection across preview modes', async () => {
+  mount(); start();
+  const bytes = new Uint8Array([4]); const hash = await hashBytes(bytes);
+  act(() => worker.onmessage?.({ data: { generation: request.generation, outcome: { id: '0:0', sourceIndex: 0, targetIndex: 0, sourceName: 'same.png', target: request.targets[0]!, state: 'ready', bytes, hash, filename: 'one.png' } } } as MessageEvent<WorkerReply>));
+  expect((screen.getByLabelText(COPY.selectOutput('one.png')) as HTMLInputElement).disabled).toBe(true);
+  act(() => worker.onmessage?.({ data: { generation: request.generation, done: true } } as MessageEvent<WorkerReply>));
+  expect(screen.queryByRole('img')).toBeNull();
+  expect(screen.getByText(COPY.visits(false, false))).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: COPY.allReady(1) }));
+  expect((screen.getByLabelText(COPY.selectOutput('one.png')) as HTMLInputElement).checked).toBe(true);
+  fireEvent.click(screen.getByRole('button', { name: COPY.inspect('one.png') }));
+  fireEvent.load(await screen.findByRole('img'));
+  fireEvent.click(screen.getByRole('button', { name: COPY.native }));
+  fireEvent.load(screen.getByRole('img'));
+  expect((screen.getByLabelText(COPY.selectOutput('one.png')) as HTMLInputElement).checked).toBe(true);
+  fireEvent.click(screen.getByRole('button', { name: COPY.clearSelection }));
+  expect((screen.getByLabelText(COPY.selectOutput('one.png')) as HTMLInputElement).checked).toBe(false);
+});
+it('preserves invalid typed values and focuses the first invalid field only on Prepare', () => {
+  mount();
+  fireEvent.change(document.querySelector('input[type=file]')!, { target: { files: [new File(['x'], 'same.png')] } });
+  fireEvent.click(screen.getByLabelText(COPY.srgb));
+  const width = screen.getByLabelText(`${COPY.width} 1`);
+  fireEvent.change(width, { target: { value: '-1.5' } });
+  expect((width as HTMLInputElement).value).toBe('-1.5');
+  fireEvent.click(screen.getByRole('button', { name: COPY.prepare }));
+  expect(document.activeElement).toBe(width);
+  expect(worker.postMessage).not.toHaveBeenCalled();
+  fireEvent.change(width, { target: { value: '500' } });
+  fireEvent.click(screen.getByRole('button', { name: COPY.prepare }));
+  expect(worker.postMessage).toHaveBeenCalledOnce();
+});
+it('never moves focus on completion, background signals, dismissal or late replies', async () => {
+  const view = mount(); start();
+  const close = screen.getByRole('button', { name: COPY.close }); close.focus();
+  document.dispatchEvent(new Event('visibilitychange'));
+  const late = worker.onmessage;
+  act(() => worker.onmessage?.({ data: { generation: request.generation, done: true } } as MessageEvent<WorkerReply>));
+  expect(document.activeElement).toBe(close);
+  act(() => view.close()); view.unmount();
+  const outside = document.createElement('button'); document.body.append(outside); outside.focus();
+  act(() => late?.({ data: { generation: request.generation, done: true } } as MessageEvent<WorkerReply>));
+  expect(document.activeElement).toBe(outside); outside.remove();
+});
+
+it('revokes a queued target change before a pending delivery can receive its destination', async () => {
+  let resolve!: (value: FileSystemDirectoryHandle) => void;
+  window.showDirectoryPicker = vi.fn(() => new Promise<FileSystemDirectoryHandle>(r => { resolve = r; }));
+  mount(); start(); await ready();
+  fireEvent.click(screen.getByRole('button', { name: COPY.directory }));
+  const width = screen.getByLabelText(`${COPY.width} 1`);
+  expect((width as HTMLInputElement).matches(':disabled')).toBe(true);
+  // Synthetic dispatch represents an already queued setup handler crossing the lock.
+  fireEvent.change(width, { target: { value: '500' } });
+  const getDirectoryHandle = vi.fn();
+  await act(async () => resolve({ getDirectoryHandle } as unknown as FileSystemDirectoryHandle));
+  expect(getDirectoryHandle).not.toHaveBeenCalled();
+  expect(screen.queryByRole('img')).toBeNull();
+  expect(screen.queryByLabelText(COPY.selectOutput('s01-source.png'))).toBeNull();
 });
