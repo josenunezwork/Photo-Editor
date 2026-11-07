@@ -747,7 +747,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
           }
 
           if (loadedLayer.mask) {
-            compositor.resources.uploadMaskData(
+            compositor.resources.uploadMaskDataTopDown(
               loadedLayer.layer.id,
               loadedLayer.mask.width,
               loadedLayer.mask.height,
@@ -975,7 +975,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
           const mask = sourceLayerId ? project.maskAssets[sourceLayerId] : undefined;
 
           if (mask) {
-            compositor.resources.uploadMaskData(layer.id, mask.width, mask.height, mask.data);
+            compositor.resources.uploadMaskDataTopDown(layer.id, mask.width, mask.height, mask.data);
           }
         }
 
@@ -3470,7 +3470,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
             throw new Error(`Library snapshot is corrupt: layer mask for “${layer.name}” is unavailable.`);
           }
           assertSnapshotResourcePixels(mask, sourceSize.w, sourceSize.h, `mask for “${layer.name}”`);
-          compositor.resources.uploadMaskData(layer.id, mask.width, mask.height, snapshotRgbaToMask(mask.data, mask.width, mask.height));
+          compositor.resources.uploadMaskDataTopDown(layer.id, mask.width, mask.height, snapshotRgbaToMask(mask.data, mask.width, mask.height));
         }
 
         if (runtimeDocument.selection) {
