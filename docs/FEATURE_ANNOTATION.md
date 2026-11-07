@@ -63,9 +63,17 @@ The font is not embedded in the proof or redistributed.
 ## Browser workflow
 
 Open the printed `file:` URL directly. The page contains checked PNG previews and a fixed inline
-runtime, so it works offline. Start in **Pan**. Choose a product and active feature, choose **Mark
-Box**, and drag around the visible detail. Choose **Place Anchor** and click or tap inside that
-box. The numbered mark, native coordinates and two detail previews remain visible for inspection.
+runtime, so it works offline. The initial workspace puts the full framed photo in **Fit** on both
+desktop and phone, including source whitespace and reflections. Fit uses the available width and
+height, with no horizontal or vertical stage scrolling. Product, feature, marking tools and zoom
+controls sit immediately above it; the next action appears below it. Progress stays in the compact
+header. Save, Load, Finish and the single current save-state readout are in the facts panel beside
+the photo on desktop and below it on phone. Long instructions, source dimensions, keyboard nudge
+targets and numeric corrections are under the keyboard-accessible **Details** disclosure.
+
+Start in **Pan**. Choose a product and active feature, choose **Mark Box**, and drag around the visible detail. Choose **Place Anchor** and click or tap inside that
+box. The numbered mark stays on the photo; a detail preview appears only after its box exists.
+Native coordinates are available in **Details · Help and Pixel Corrections**.
 Repeat for the second feature. Confirm each label individually, then confirm the product title,
 photo identity and both literal facts. The final named attestation is a separate affirmative step.
 
@@ -76,8 +84,10 @@ the replacement prompt, and explicitly replace the tab's current work. A malform
 wrongly bound import leaves current work intact. An asynchronous file read cannot silently
 replace edits: replacement always requires a separate decision after validation. There is no
 localStorage, autosave or File System Access dependency. “Download requested” does not certify
-that the browser persisted a file; check Downloads before closing. The unsaved-change prompt is
-only a reminder.
+that the browser persisted a file; check Downloads before closing. The readout changes to
+**Unsaved changes** after edits, **Download requested** after a download,
+and **Draft loaded** after explicit import. It never claims disk persistence. The unsaved-change
+prompt is only a reminder.
 
 **Finish Marking** requires every product, every feature and the named attestation. It downloads
 the same draft schema with its finished state. Save an ordinary draft when work is incomplete;
@@ -88,10 +98,17 @@ provides a keyboard starting point. Choose a nudge target and focus the photo: a
 box and anchor, resize its right/bottom edges, or move the anchor. Shift changes the step from one
 to ten native pixels. **Native Pixel Corrections** offers labelled fields and an explicit Apply
 button as a fallback. Invalid edits retain the last valid geometry and explain the refusal.
+Failed fact/product/final checkboxes stay unchecked; their single live feedback region moves beside the attempted control,
+receives focus and scrolls into view if needed. Finish and import errors use the same nearby
+feedback. No confirmation is inferred from valid geometry or a checkbox attempt.
 Typing does not rebuild the focused field. Pending corrections are preserved but must be applied
 or reset before confirmation. **Reset This Feature** clears its marks and confirmation.
 
 Fit, native zoom, 2× preview zoom, scroll and orientation changes preserve stored geometry.
+**Native Pixels** displays one original pixel per CSS pixel; **Zoom Preview 2×** displays two CSS
+pixels per preview pixel. Both retain scroll/pan. Returning to Fit clears both stage scroll offsets.
+A resize cancels any pending gesture and returns the tool to Pan before fitting the new viewport;
+choose Mark Box or Place Anchor again to resume drawing.
 Touch scroll/pinch remains available in Pan. Only active marking sets `touch-action:none`.
 Secondary pointers are ignored. Box and anchor gestures commit on pointer-up; pointer cancellation,
 lost capture, page/viewport scroll or resize cancel a pending gesture. Escape cancels and returns
@@ -135,10 +152,28 @@ The manifest binds a random edition, exact original CSV bytes/hash and rows, sou
 native dimensions, preview hashes/lengths/dimensions/placement, font identity/licence, designer, and
 fixed authoring/consumer dependency identities. Verification and collection reconstruct the
 manifest, previews and HTML, check an exact inventory, and re-read sources/font/CSV around the
-operation. A changed implementation requires re-preparation. Duplicate JSON keys, extra keys,
+operation. A changed implementation requires a fresh edition for new work; it does not authorize
+rewriting an existing draft’s edition, digest or confirmations. Duplicate JSON keys, extra keys,
 wrong editions/rows/sources/previews, changed dimensions/transforms, forged confirmation flags,
 unsafe text/paths, missing anchors and incomplete finished states fail closed. These are local
 integrity bindings, not a signature against an attacker replacing every trusted input and seal.
+
+### Existing editions and the matching generator
+
+An existing saved draft remains usable with its **original generated HTML proof and matching
+generator**, with the original source/font/CSV files intact. The standalone HTML already embeds
+its runtime. Do not replace its HTML with a freshly generated page or edit its manifest. New Fit
+proofs refuse an old-edition import with an explanation and preserve current work; the CLI refuses
+a proof whose implementation fingerprint differs. There is no automatic migration or re-signing.
+
+The initial `qualification/implementation/proof-v1` and its `browser-v1` drafts were generated by
+commit `f21aeb6b850154387c0d2a374de3d05c17ffc152`. To finish that work, reopen that proof, Load Draft,
+then collect using an isolated checkout of that exact commit with its matching dependencies and
+Node 24. The original `astra-feature-annotate` worktree was used to verify and collect the untouched
+old finished draft during Fit qualification. Its edition and assertions were preserved. For another
+proof, retain its actual generator revision and dependency set; this commit is not a universal
+legacy reader. A stale-proof CLI refusal’s “re-prepare” instruction means fresh authoring in a new
+edition, not rebinding an older draft. Use the matching generator when continuing existing work.
 
 Collection writes only:
 
@@ -193,3 +228,17 @@ producer subset review, and customer decisions (none). Native reference geometry
 before replay; no coordinates or photo hashes are typed into the authoring controls. Exact gesture
 counts and machine elapsed times belong in those receipts. No human completion time is measured.
 Central README/script indexes and release notes remain the integrating root's responsibility.
+
+The Fit follow-up evidence is in `qualification/fit-first/` under that same research root.
+`proof-02/index.html` is the new eight-photo demonstration; `viewport-02/` contains plain current
+viewport screenshots (1440 × 900 and DPR2 390 × 844), all-eight frame/overflow measurements and
+nearby invalid-product feedback. Desktop C01 begins at y=175.98 px and ends at y=798.98 px; phone
+C01 begins at y=221.19 px and ends at y=589.19 px. Headers measure 40.80 px and 38 px. Both show
+the whole shoe and reflection, with zero stage overflow. The PNG bytes, native dimensions and
+source placement match the prior proof for all eight products. No source was cropped or altered.
+`browser-02/` retains actual exported drafts, genuine C01 mouse and C04 touch plus keyboard
+marking, unfinished reload/import, and a fresh completed eight-row return. `geometry-02/` records
+30 rational-oracle cases across Fit/native/2×, letterboxing, phone and landscape phone.
+`QUALIFICATION.md` in that directory records the final commands, downstream exact selection and
+legacy workflow evidence. These are local machine-driven browser checks, not a human timing study
+or release approval. Root owns publication and the central indexes.

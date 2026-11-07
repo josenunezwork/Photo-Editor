@@ -57,7 +57,7 @@ describe('offline browser geometry and state', () => {
     const a = await point(page, -100, 1400), b = await point(page, 100, 1450);
     await page.mouse.move(a.x, a.y); await page.mouse.down(); await page.mouse.move(b.x, b.y); await page.mouse.up();
     expect(await downloaded(page)).toEqual(before);
-    expect(await page.locator('#message').textContent()).toBe(COPY.download);
+    expect(await page.locator('#save-status').textContent()).toBe(COPY.download);
     await page.locator('#tool-box').click(); const c = await point(page, 99.65, 1449.65), d = await point(page, -100, 1325.35);
     await page.mouse.move(c.x, c.y); await page.mouse.down(); await page.mouse.move(d.x, d.y); await page.mouse.up();
     expect((await downloaded(page)).rows[0]!.features[0].region).toEqual({ left: 0, top: 1325, right: 100, bottom: 1450 });
@@ -70,8 +70,12 @@ describe('offline browser geometry and state', () => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.locator('#tool-anchor').click(); await reveal(page, 1036, 1400); const p = await point(page, 1036.5, 1400.5);
     await page.touchscreen.tap(p.x, p.y); expect((await downloaded(page)).rows[0]!.features[0].anchor).toEqual({ x: 1036, y: 1400 });
+    await page.locator('#details > summary').click();
     await page.locator('#nudge').selectOption('anchor'); await page.locator('#surface').focus(); await page.locator('#surface').press('ArrowRight'); await page.locator('#surface').press('Shift+ArrowDown');
     expect((await downloaded(page)).rows[0]!.features[0].anchor).toEqual({ x: 1037, y: 1410 });
+    await page.locator('#confirm-feature').check(); await page.locator('#tool-pan').click();
+    expect(await page.locator('#active').textContent()).toContain(COPY.direction('pan', true, true, true));
+    expect(await page.locator('#message').isVisible()).toBe(false);
     const stable = await downloaded(page);
     await page.locator('#tool-anchor').click(); await reveal(page, 1040, 1420); const q = await point(page, 1040, 1420);
     const session = await context.newCDPSession(page); await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [q] });
@@ -92,7 +96,7 @@ describe('offline browser geometry and state', () => {
   });
   it('keeps caret and pending work; refuses invalid imports; requires explicit replacement after async reads', async () => {
     const context = await browser.newContext({ offline: true, viewport: { width: 1440, height: 1100 } });
-    const page = await context.newPage(); await page.goto(url); await page.locator('#centered').click();
+    const page = await context.newPage(); await page.goto(url); await page.locator('#details > summary').click(); await page.locator('#centered').click();
     await page.locator('#title').fill('Partial '); await page.locator('#title').press('End'); await page.locator('#title').press('X');
     expect(await page.locator('#title').evaluate(e => (e as HTMLInputElement).selectionStart)).toBe(9);
     const baseline = await downloaded(page); const p = join(root, 'import.json'); await writeFile(p, JSON.stringify(baseline));
@@ -118,6 +122,62 @@ describe('offline browser geometry and state', () => {
     await page.evaluate(() => (window as unknown as { releaseAnnotationRead(): void }).releaseAnnotationRead());
     await page.locator('#replace-dialog').waitFor(); expect(await page.locator('#replace-dialog').getAttribute('data-edits-during-read')).toBe('true');
     await page.locator('#keep').click(); expect(await page.locator('#title').inputValue()).toBe('Changed during read');
+    await context.close();
+  });
+});
+
+describe('fit-first workspace', () => {
+  for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
+    it(`fits the entire painted frame and exposes local refusals at ${viewport.width}`, async () => {
+      const context = await browser.newContext({ offline: true, viewport }), page = await context.newPage();
+      await page.goto(url);
+      async function bounds() {
+        return page.evaluate(() => {
+          const stage = document.getElementById('viewport')!, surface = document.getElementById('surface')!, frame = document.getElementById('boundary')!.getBoundingClientRect();
+          const painted = surface.getBoundingClientRect(), b = stage.getBoundingClientRect();
+          return { top: painted.top, bottom: painted.bottom, frameInside: frame.left >= b.left && frame.right <= b.right && frame.top >= b.top && frame.bottom <= b.bottom,
+            horizontal: stage.scrollWidth - stage.clientWidth, vertical: stage.scrollHeight - stage.clientHeight, body: document.body.scrollWidth,
+            scroll: [stage.scrollLeft, stage.scrollTop], header: document.querySelector('header')!.getBoundingClientRect().height };
+        });
+      }
+      const initial = await bounds();
+      expect(initial.top).toBeLessThanOrEqual(viewport.width === 390 ? 235 : 200);
+      expect(initial.bottom).toBeLessThan(viewport.height); expect(initial.frameInside).toBe(true);
+      expect(initial.horizontal).toBe(0); expect(initial.vertical).toBe(0); expect(initial.body).toBe(viewport.width); expect(initial.header).toBeLessThan(50);
+      expect(await page.locator('.detail:visible').count()).toBe(0);
+      expect(await page.locator('#save-status').textContent()).toBe(COPY.initial);
+      await page.locator('#native').click();
+      await page.locator('#viewport').evaluate(e => { e.scrollLeft = e.scrollWidth; e.scrollTop = e.scrollHeight; });
+      await page.locator('#fit').click(); expect(await bounds()).toEqual(initial);
+      for (const id of ['confirm-feature', 'confirm-product', 'attest', 'finish']) {
+        await page.locator('#' + id).click();
+        const feedback = await page.locator('#message').evaluate(e => ({ top: e.getBoundingClientRect().top, bottom: e.getBoundingClientRect().bottom,
+          focused: document.activeElement === e, live: e.getAttribute('aria-live'), text: e.textContent }));
+        expect(feedback.focused).toBe(true); expect(feedback.live).toBe('polite'); expect(feedback.text).toBeTruthy();
+        expect(feedback.top).toBeGreaterThanOrEqual(0); expect(feedback.bottom).toBeLessThanOrEqual(viewport.height);
+        expect(await page.locator('input[type=checkbox]:checked').count()).toBe(0);
+      }
+      await context.close();
+    });
+  }
+  it('tracks save state once, preserves matching imports, and disarms drawing after resize', async () => {
+    const context = await browser.newContext({ offline: true, viewport: { width: 1440, height: 900 } }), page = await context.newPage();
+    await page.goto(url); await box(page);
+    await page.locator('#title').fill('Edited object'); expect(await page.locator('#save-status').textContent()).toBe(COPY.unsaved);
+    const stable = await downloaded(page); expect(await page.locator('#save-status').textContent()).toBe(COPY.download);
+    await page.locator('#tool-box').click(); const start = await point(page, 900, 1300);
+    await page.mouse.move(start.x, start.y); await page.mouse.down();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.waitForFunction(() => document.getElementById('tool-pan')!.getAttribute('aria-pressed') === 'true');
+    await page.mouse.up(); expect(await downloaded(page)).toEqual(stable);
+    expect(await page.locator('#surface').evaluate(e => getComputedStyle(e).touchAction)).toBe('auto');
+    const importPath = join(root, 'fit-import.json'); await writeFile(importPath, JSON.stringify(stable));
+    await page.reload(); await page.locator('#load').setInputFiles(importPath); await page.locator('#replace').click();
+    expect(await page.locator('#save-status').textContent()).toBe(COPY.loaded); expect(await downloaded(page)).toEqual(stable);
+    await writeFile(importPath, JSON.stringify({ ...stable, edition: '0'.repeat(64) })); await page.locator('#load').setInputFiles(importPath);
+    await page.waitForFunction(text => document.getElementById('message')!.textContent === text, COPY.invalid + COPY.stale);
+    expect(await downloaded(page)).toEqual(stable);
+    await page.locator('#title').fill('Further edit'); expect(await page.locator('#save-status').textContent()).toBe(COPY.unsaved);
     await context.close();
   });
 });
