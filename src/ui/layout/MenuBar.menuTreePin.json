@@ -51,6 +51,12 @@
             "opensDialog": true
           },
           {
+            "label": "Prepare Image Sizes…",
+            "commandId": "editor.file.prepare-image-sizes",
+            "sideEffect": "external",
+            "opensDialog": true
+          },
+          {
             "label": "Open Folder…",
             "commandId": "editor.file.open-folder",
             "sideEffect": "external",
@@ -2383,6 +2389,12 @@
             "opensDialog": true
           },
           {
+            "label": "Prepare Image Sizes…",
+            "commandId": "editor.file.prepare-image-sizes",
+            "sideEffect": "external",
+            "opensDialog": true
+          },
+          {
             "label": "Open Folder…",
             "commandId": "editor.file.open-folder",
             "sideEffect": "external",
@@ -4707,6 +4719,12 @@
             "opensDialog": true
           },
           {
+            "label": "Prepare Image Sizes…",
+            "commandId": "editor.file.prepare-image-sizes",
+            "sideEffect": "external",
+            "opensDialog": true
+          },
+          {
             "label": "Open Folder…",
             "commandId": "editor.file.open-folder",
             "sideEffect": "external",
@@ -6956,6 +6974,12 @@
           },
           {
             "label": "Open Recent…",
+            "sideEffect": "external",
+            "opensDialog": true
+          },
+          {
+            "label": "Prepare Image Sizes…",
+            "commandId": "editor.file.prepare-image-sizes",
             "sideEffect": "external",
             "opensDialog": true
           },

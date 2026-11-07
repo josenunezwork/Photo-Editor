@@ -1,3 +1,4 @@
+import { ImageSizePackOwner } from '@/ui/projects/ImageSizePackOwner';
 import { lazy, Suspense, useState } from 'react';
 import { ClipboardPaste, Code2, FilePlus2, FolderInput, FolderOpen, Layers3, Sparkles, Type } from 'lucide-react';
 
@@ -114,6 +115,7 @@ export function StartSection({
   onOpenProjects,
 }: StartSectionProps) {
   const [marketplaceOpen, setMarketplaceOpen] = useState(false);
+  const [imageSizePackOpen, setImageSizePackOpen] = useState(false);
   const folderMeta = folderImportMeta(supportsDirectoryPicker());
 
   return (
@@ -203,6 +205,9 @@ export function StartSection({
         >
           <span>{START_SECTION_COPY.marketplace}</span>
         </button>
+        <button type="button" className="focus-ring mt-3 min-h-11 w-full rounded border border-border bg-panel-raised px-4 text-sm text-primary hover:bg-hover"
+          onClick={() => setImageSizePackOpen(true)}>{START_SECTION_COPY.imageSizes}</button>
+        {imageSizePackOpen ? <ImageSizePackOwner onClose={() => setImageSizePackOpen(false)} /> : null}
         <Suspense fallback={null}>
           {marketplaceOpen ? <MarketplaceBatchDialog onClose={() => setMarketplaceOpen(false)} /> : null}
         </Suspense>
