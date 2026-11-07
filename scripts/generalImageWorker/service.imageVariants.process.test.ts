@@ -36,7 +36,8 @@ function result(request: GeneralImageModelRequest): GeneralImageModelTurnResult 
   const proposal: GeneralImageProposal = request.role === 'critic' ? { kind: 'critique', verdict: 'accept', summary: 'Tint checked', issues: [], metRequirementIds: ['req-1'], unmetRequirementIds: [], qualityEvidence: { version: GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, viewSetDigest: request.qualityEvidence!.viewSetDigest, findings: [] } } : { kind: 'question', question: 'Which tint?', options: [] };
   return { proposal, receipt: receipt(request.routing, request.taskId, request.intentEpoch) };
 }
-async function fixture(duplicateOutputs = false) {
+async function fixture(duplicateOutputs = false, tight = false) {
+  const taskContext = tight ? { ...context, maxModelCostMicros: 70, maxModelCalls: 8 } : context;
   const port = await new Promise<number>((resolve, reject) => { const server = createServer(); server.once('error', reject); server.listen(0, '127.0.0.1', () => { const address = server.address(); if (!address || typeof address === 'string') return reject(new Error('port-unavailable')); server.close(() => resolve(address.port)); }); });
   const backend: GeneralImageWorkerBackend = {
     status: vi.fn(async () => ({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready' as const, provider: 'openai', model: 'routine', providerReady: true, modelRouting: policy, imageService: descriptor })),
@@ -47,25 +48,58 @@ async function fixture(duplicateOutputs = false) {
   const runner: GeneralImageComputeRunner = { available: vi.fn(async () => true), experiment: vi.fn(async () => ({ kind: 'candidate' as const, pixels: px(90), report: { summary: 'Local tint', measurements: {} } })), cancel: vi.fn(async () => undefined) };
   service = createGeneralImageWorkerService({ backend, runner, origin, token, port }); await service.listen();
   const call = (path: string, body: unknown = null) => fetch(`http://127.0.0.1:${port}/v1/${path}`, { method: body === null ? 'GET' : 'POST', headers: { Origin: origin, Authorization: `Bearer ${token}`, ...(body === null ? {} : { 'Content-Type': 'application/json' }) }, body: body === null ? null : JSON.stringify(body) });
-  expect((await call('turn', context)).status).toBe(200);
+  expect((await call('turn', taskContext)).status).toBe(200);
   const generate = async () => {
     const response = await call('image-variants', request);
     expect(response.status, await response.clone().text()).toBe(200);
     const batch = parseGeneralImageImageVariantsResult(await response.json()); expect(batch).not.toBeNull(); return batch!;
   };
-  const review = async (batch: GeneralImageImageVariantsResult, index: number) => {
+  const review = async (batch: GeneralImageImageVariantsResult, index: number, scopeDigest?: string) => {
     const arm = batch.outcomes[index]!; if (arm.kind !== 'candidate' || !arm.result.workingOutput) throw new Error('candidate-required');
     const candidate: GeneralImagePixels = arm.result.pixels, output = arm.result.workingOutput;
     const previews = [await createGeneralImagePreview(source, 'source', 'source'), await createGeneralImagePreview(candidate, 'candidate', 'candidate')];
     const qualityEvidence = await createGeneralImageQualityReviewContext({ taskId: 'task', intentEpoch: 0, reviewUnitId: 'candidate', sourceSha256: await digestGeneralImagePixels(source), candidateSha256: await digestGeneralImagePixels(candidate), sourceWidth: 3, sourceHeight: 1 }, previews, [{ viewId: 'source-full', previewIndex: 0, kind: 'individual-full' }, { viewId: 'candidate-full', previewIndex: 1, kind: 'individual-full' }]);
     expect(qualityEvidence).not.toBeNull();
-    return call('turn', { ...context, role: 'critic', routing: { route: 'expert-critic', reason: 'generative-review' }, planAllowed: false, requirements: [{ id: 'req-1', text: 'Tint the subject' }], previews, qualityEvidence, workingReview: { outputId: output.outputId, scopeDigest: output.scopeDigest, candidate } });
+    return call('turn', { ...taskContext, role: 'critic', routing: { route: 'expert-critic', reason: 'generative-review' }, planAllowed: false, requirements: [{ id: 'req-1', text: 'Tint the subject' }], previews, qualityEvidence, workingReview: { outputId: output.outputId, scopeDigest: scopeDigest ?? output.scopeDigest, candidate } });
   };
   const selection = (batch: GeneralImageImageVariantsResult) => ({ version, taskId: 'task', intentEpoch: 0, batchId: batch.batchId, candidates: batch.outcomes.flatMap(arm => arm.kind === 'candidate' ? [{ variantId: arm.receipt.variantId, pixels: arm.result.pixels }] : []) });
   return { backend, runner, call, generate, review, selection };
 }
 
 describe('image variant attachment lifetime over authenticated loopback', () => {
+  it('uses prefunded holds to independently review and select distinct outputs', async () => {
+    const f = await fixture(false, true), generate = ImageVariantsBatch.prototype.generate;
+    const admitted: ImageVariantsBatch[] = [];
+    vi.spyOn(ImageVariantsBatch.prototype, 'generate').mockImplementation(function (this: ImageVariantsBatch, options) { admitted.push(this); return generate.call(this, options); });
+    const batch = await f.generate();
+    const candidates = batch.outcomes.flatMap(arm => arm.kind === 'candidate' ? [arm] : []);
+    expect(candidates).toHaveLength(2);
+    expect(await digestGeneralImagePixels(candidates[0]!.result.pixels)).not.toBe(await digestGeneralImagePixels(candidates[1]!.result.pixels));
+    expect(admitted[0]!.budget.heldModelCalls).toBe(3);
+    expect((await f.review(batch, 0, '0'.repeat(64))).status).toBe(409);
+    expect(admitted[0]!.budget.heldModelCalls).toBe(3);
+    for (let index = 0; index < 2; index++) {
+      const reviewed = await f.review(batch, index);
+      expect(reviewed.status, await reviewed.clone().text()).toBe(200);
+      expect((await reviewed.json()).workingAcceptedReview).toBeTruthy();
+      expect(admitted[0]!.budget.heldModelCalls).toBe(2 - index);
+    }
+    const selected = await f.call('image-variants/select', f.selection(batch));
+    expect(selected.status, await selected.clone().text()).toBe(200);
+    const selection = await selected.json();
+    const selectorRequest = vi.mocked(f.backend.selectImageVariant!).mock.calls[0]![0];
+    const chosenPreview = selectorRequest.candidates[0]!.preview;
+    // Compare the selected preview through the same encoder used by the selector.
+    const expected = (await Promise.all(candidates.map(async arm => ({ arm, preview: await createGeneralImagePreview(arm.result.pixels, chosenPreview.assetId, 'candidate') })))).find(item => item.preview.dataUrl === chosenPreview.dataUrl);
+    expect(expected).toBeDefined();
+    expect(selection).toMatchObject({ outcome: 'selected', selectedVariantId: expected!.arm.receipt.variantId });
+    expect(admitted[0]!.budget).toMatchObject({ heldModelCalls: 0, heldModelMicros: 0, calls: 4, modelCost: 70 });
+    expect(f.backend.propose).toHaveBeenCalledTimes(3);
+    expect(vi.mocked(f.backend.propose).mock.calls.map(([sent]) => sent.role)).toEqual(['planner', 'critic', 'critic']);
+    expect(f.backend.selectImageVariant).toHaveBeenCalledOnce();
+    expect(vi.mocked(f.backend.propose).mock.calls.every(([sent]) => sent.workingReview === undefined)).toBe(true);
+  });
+
   it('generates, reviews, selects and finishes a batch with duplicate provider outputs and releases its holds', async () => {
     const f = await fixture(true), generate = ImageVariantsBatch.prototype.generate;
     const admitted: ImageVariantsBatch[] = [];

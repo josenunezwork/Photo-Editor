@@ -1168,6 +1168,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
         if (grant.modelPolicy !== JSON.stringify(admittedPolicy)) { if(grant.intermediateHost)retireGrant(grant);send(response, 409, { code: 'routing-policy-changed' }, origin); return; }
         if (parsed.routing.route === 'repair' && grant.repairCalls >= admittedPolicy.maxRepairCallsPerTask) { send(response, 409, { code: 'model-repair-limit-reached' }, origin); return; }
         let workingReview: WorkingInputReviewToken | null = null;
+        let variantReviewRequest: GeneralImageModelRequest | null = null;
         const {originalReferenceAdmission:_submittedReferenceAdmission,intermediateTask:_submittedIntermediateTask,...withoutSubmittedIntermediate}=parsed;
         let providerRequest: GeneralImageModelRequest={...withoutSubmittedIntermediate,...(parsed.role==='planner'&&grant.intermediateAdmission?{intermediateTask:intermediateSummary(grant,parsed.taskId)}:{})};
         if (!child) {
@@ -1179,6 +1180,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
             if (variantRecord?.revoked) { send(response,409,{code:'image-variants-unavailable'},origin); return; }
             if (!checked || !beforeDeadline(grant) || liveGrant(parsed.taskId)!==grant) { send(response,409,{code:'working-input-unavailable'},origin); return; }
             workingReview=checked.token;providerRequest=checked.request;
+            variantReviewRequest={...checked.request,workingReview:parsed.workingReview};
           }
         } else if (parsed.workingReview) { send(response,409,{code:'working-input-unavailable'},origin); return; }
         if(parsed.continuationReview&&(!workingReview||!getVerifiedContinuationReview(providerRequest))){send(response,409,{code:'working-input-unavailable'},origin);return;}
@@ -1272,7 +1274,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
         const finalHold = !child && grant.intermediateHost ? await grant.intermediateHost.verifyFinalReview(providerRequest,()=>beforeDeadline(grant)&&liveGrant(parsed.taskId)===grant) : false;
         if (!beforeDeadline(grant) || liveGrant(parsed.taskId)!==grant) return;
         if (variantRecord && (variantRecord.revoked || !variantRecord.batch?.active || grant.variants !== variantRecord.batch || !variantRecord.batch.allowsReview(parsed.workingReview?.outputId))) { send(response, 409, { code: 'image-variants-unavailable' }, origin); return; }
-        const variantHold=!!workingReview&&!!grant.variants?.reviewHold(providerRequest,ceiling);
+        const variantHold=!!workingReview&&!!variantReviewRequest&&!!grant.variants?.reviewHold(variantReviewRequest,ceiling);
         const correction=grant.compositeReviewHold;
         const correctionHold=!!correction&&!!workingReview&&correction.intentEpoch===parsed.intentEpoch&&parsed.role==='critic'&&parsed.routing.route==='expert-critic'&&parsed.routing.reason==='generative-review'&&parsed.workingReview?.outputId===correction.outputId&&providerRequest.qualityEvidence?.candidateSha256===correction.candidatePixelDigest;
         if(correction&&parsed.role==='critic'&&!correctionHold){send(response,409,{code:'composite-final-review-required'},origin);return;}
@@ -1282,7 +1284,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
         if (child && (!reservation || !beforeDeadline(grant) || !child.current())) { send(response, 409, { code: 'model-budget-exhausted' }, origin); return; }
         if(!candidateCurrent()||!diagnosticCurrent()){send(response,409,{code:'diagnostic-raster-unavailable'},origin);return;}
         if (finalHold) { if (!grant.intermediateHost?.consumeFinalHold()) { send(response,409,{code:'intermediate-unavailable'},origin);return; } }
-        else if(variantHold){if(!grant.variants?.consumeReview(providerRequest,ceiling)){send(response,409,{code:'image-variants-unavailable'},origin);return;}grant.calls++;grant.modelCost+=ceiling;}
+        else if(variantHold){if(!grant.variants?.consumeReview(variantReviewRequest!,ceiling)){send(response,409,{code:'image-variants-unavailable'},origin);return;}grant.calls++;grant.modelCost+=ceiling;}
         else if(correctionHold){releaseCompositeReviewHold(grant,correction);grant.calls++;grant.modelCost+=ceiling;}
         else { grant.calls += 1; grant.modelCost += ceiling; }
         grant.repairCalls += Number(parsed.routing.route === 'repair');
