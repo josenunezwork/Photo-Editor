@@ -86,6 +86,31 @@ Only the hero uses the window. Its uniform mapping is recomputed as `output = we
 
 The CSV format remains unchanged and has no framing column. Use a newly approved JSON job for explicit framing.
 
+### Optional explicit hero keep-clear regions
+
+A JSON row may separately request `heroKeepClear`. This restricts intentional hero overlays; it does not authorize input-image edits, infer artwork, create feature claims or choose a hero frame. The following bounds apply only to the independently approved 2000 × 2000 px source SHA shown. Any admitted photo can supply its own approved native rectangles.
+
+```json
+"heroKeepClear": {
+  "sourceSha256": "fa9e84b3b23f0809e662926b4b1f193482f3bef160ac719a4f71f7996b017e78",
+  "approved": true,
+  "regions": [
+    { "id": "C07-text-upper", "bounds": { "left": 770, "top": 905, "right": 1230, "bottom": 1180 } },
+    { "id": "C07-text-lower", "bounds": { "left": 770, "top": 1470, "right": 1230, "bottom": 1710 } }
+  ]
+}
+```
+
+Each request needs its own exact source SHA and explicit `approved: true`, in addition to the row and designer approvals. It contains one to eight regions, each with a unique case-insensitive ASCII id (1–48 letters, digits, `_` or `-`, starting with a letter or digit) and positive, safe-integer half-open native bounds. Every rectangle must fit the verified original source and, when present, the separately approved hero frame. Missing, false, malformed, out-of-bounds, stale or unknown-field instructions hold that row's targets. Contradictory JSON keys, including escaped equivalents, are refused before output creation. A full-frame or anchor-covering protection can be structurally valid but impossible to render; it holds the target instead of clipping a protection or suppressing a feature. CSV retains its exact seven-column grammar; use JSON for this optional scope.
+
+The original features, anchors, evidence and detail crops remain fixed. Protected rectangles and anchors use the same original-to-output mapping after optional framing and uniform fitting. The protection path tries at most 12 positions per marker (four corners and four side positions at each of two offsets) and 144 pairs. Badge centres must remain within four badge widths of their anchor. Farther alternatives, routing detours, text shrinking, feature removal and forced movement of other rows are unavailable. A candidate must clear all supplied rectangles, other feature evidence, the other badge and leader. Both leaders' full strokes must remain separated. Every target has its own result; failure to find a usable local pair produces a private hold.
+
+Checks cover the actual integer-rounded **square badge**, including its border, white fill and contained number glyph, plus the complete 4 px leader halo and external text ink bounds. A conservative half-output-pixel guard accounts for raster centres and rounding; even boundary grazing is refused. The final raster also compares every output pixel centre mapping into each protected native box against the pristine source-placed hero before any intentional overlay. All four RGBA bytes must match exactly; no tolerance or white-overlay exception is used. This equality is relative to the existing admitted linear-light resampling, not a promise that scaled pixels equal unscaled JPEG samples. Protected-pixel comparisons count toward the existing work cap.
+
+The private source preview adds magenta dashed protection boxes. The private proof records the exact requested scope even for held rows. Ready plans additionally record source dimensions/SHA, projected boxes, checked pixel spans, clearance/search limits and exact pixel-equality counts. The manifest, implementation fingerprint, regenerated geometry/proof, fresh review digest and selected approval bind this scope. Changing even one native coordinate requires a fresh preparation and approval; old approvals do not apply. Public packages still contain only the exact selected final PNGs.
+
+**Omitting `heroKeepClear` uses the original renderer and marker placement.** Existing PNG pixels and native detail crops remain unchanged. This does not allow a new producer to verify an old sealed delivery: preserve the original producer, plan and approval and verify them together without re-signing. The C01 frame and C07 protections may be on different rows, as in the eight-photo qualification. There is no OCR, automatic text recognition or external-service call. The bounded supplied rectangles protect the entire artwork regions regardless of their contents; they do not turn existing packaging words into new product facts.
+
 Instead of `rows`, the manifest can supply `rowsCsv` and `rowsCsvSha256`. The CSV has exactly these seven columns in order:
 
 ```text
@@ -105,6 +130,8 @@ Each detail crop starts from its approved evidence rectangle, expands to include
 The designer supplies the facts and source markings. The program validates the instruction structure, geometry, literal text, font coverage, image format and deterministic pixel output. It cannot authenticate gemstones, establish materials, verify certifications or infer performance. A conservative list of non-visual/promotional terms is held, including “Certified diamond”; that list is not a universal semantic classifier. Never treat a syntactically accepted attestation as independent factual verification.
 
 Inspect the title, both labels, all pointers and crops at native and 400 px widths. Inspect low-contrast paper products, lettering, tall objects and busy backgrounds. The original photograph may contain blank headroom or reflections. An explicitly approved hero frame may remove only exactly opaque white margins under the checks above; all product, reflection and other nonwhite pixels remain. More variable framing and autonomous subject trimming are outside this producer. The **240 × 180 px** stress fixture is deliberately unsupported; the CLI has no arbitrary target-size option. Earlier research fixture goals remain prospective QC.
+
+Local keep-clear qualification lives under `product-callouts-20261106/qualification/keep-clear/` outside Git. The eight-photo job combines the separately approved C01 frame with C07's two frozen rectangles. Only the two C07 full PNGs differ from framed e86; all other 14 PNGs and every native detail crop are byte-exact. The separate no-protection preparation reproduces all 16 framed e86 PNGs and target plans exactly. The independent C07 scalar oracle reports zero channel error on all 82,228 protected output pixels. Both C07 aspects were inspected at native size and in actual 400 CSS px Chromium views; packaging words are uncovered, while the smallest source lettering retains its existing scale. The selected local release contains only C01 and C07 in both formats. This is local producer qualification, not a full repository gate or independent human product authentication. See the external `HANDOFF.md`, `PIXEL-PARITY.json`, `INDEPENDENT-C07-PIXELS.json` and command receipts for the exact producer, selected digests and machine limits.
 
 ## Integrity and limits
 
@@ -150,7 +177,7 @@ Scoped checks:
 ```sh
 node node_modules/typescript/bin/tsc -p scripts/productFeatures/tsconfig.json
 node node_modules/eslint/bin/eslint.js scripts/productFeatures
-PRODUCT_FEATURES_FONT=/absolute/licensed-font.ttf node node_modules/vitest/vitest.mjs run scripts/productFeatures/contract.test.ts scripts/productFeatures/io.test.ts scripts/productFeatures/workflow.process.test.ts
+PRODUCT_FEATURES_FONT=/absolute/licensed-font.ttf node node_modules/vitest/vitest.mjs run scripts/productFeatures/contract.test.ts scripts/productFeatures/io.test.ts scripts/productFeatures/keepClear.test.ts scripts/productFeatures/workflow.process.test.ts
 ```
 
 Repository index, central plan and changelog integration remain owned by the coordinating root; this feature owns only `scripts/productFeatures/`, this document and the dedicated package script.

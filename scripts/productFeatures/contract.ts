@@ -11,7 +11,9 @@ export interface Point { x: number; y: number }
 export interface Region { left: number; top: number; right: number; bottom: number }
 export interface Feature { label: string; verified: true; anchor: Point; region: Region }
 export interface HeroFrame { sourceSha256: string; approved: true; bounds: Region }
-export interface Row { id: string; photo: string; sha256: string; title: string; approved: true; features: [Feature, Feature]; heroFrame?: HeroFrame }
+export interface HeroKeepClear { sourceSha256: string; approved: true; regions: { id: string; bounds: Region }[] }
+export const KEEP_CLEAR_MAX_REGIONS = 8;
+export interface Row { id: string; photo: string; sha256: string; title: string; approved: true; features: [Feature, Feature]; heroFrame?: HeroFrame; heroKeepClear?: HeroKeepClear }
 export interface Job { version: 1; photoRoot: string; font: { path: string; sha256: string; licensed: true; license: string };
   designer: { name: string; attestation: 'literal-visible-features-only'; approved: true };
   typography: 'editorial-v1'; rows: unknown[] }
@@ -39,7 +41,7 @@ export function parseJob(v: unknown): Job {
   demand(Array.isArray(v.rows) && v.rows.length > 0 && v.rows.length <= CAPS.rows, 'row count cap');
   const ids = new Set<string>();
   for (const row of v.rows) {
-    exactKeys(row, ['id', 'photo', 'sha256', 'title', 'approved', 'features'], ['heroFrame']);
+    exactKeys(row, ['id', 'photo', 'sha256', 'title', 'approved', 'features'], ['heroFrame', 'heroKeepClear']);
     demand(typeof row.id === 'string' && /^[A-Za-z0-9][A-Za-z0-9_-]{0,47}$/u.test(row.id), 'unsafe row id');
     demand(!ids.has(fold(row.id)), 'case-colliding row ids'); ids.add(fold(row.id));
     demand(typeof row.photo === 'string', 'photo filename required'); safeName(row.photo);
@@ -48,7 +50,7 @@ export function parseJob(v: unknown): Job {
   return v as unknown as Job;
 }
 export function parseRow(v: unknown, width: number, height: number): Row {
-  exactKeys(v, ['id', 'photo', 'sha256', 'title', 'approved', 'features'], ['heroFrame']);
+  exactKeys(v, ['id', 'photo', 'sha256', 'title', 'approved', 'features'], ['heroFrame', 'heroKeepClear']);
   content(v.approved === true, 'title and features need designer approval'); literal(v.title, 100);
   content(Array.isArray(v.features) && v.features.length === 2, 'exactly two features required');
   for (const f of v.features) {
@@ -80,6 +82,32 @@ export function parseRow(v: unknown, width: number, height: number): Row {
       && r.right > r.left && r.bottom > r.top, 'hero frame out of bounds');
     content(row.features.every(f => r.left <= f.region.left && r.top <= f.region.top
       && r.right >= f.region.right && r.bottom >= f.region.bottom), 'hero frame excludes approved evidence');
+  }
+  if (Object.hasOwn(v, 'heroKeepClear')) {
+    try {
+      exactKeys(v.heroKeepClear, ['sourceSha256', 'approved', 'regions']);
+      content(v.heroKeepClear.approved === true && hash(v.heroKeepClear.sourceSha256)
+        && v.heroKeepClear.sourceSha256 === v.sha256, 'hero keep-clear requires approval for this exact source SHA-256');
+      const regions = v.heroKeepClear.regions;
+      content(Array.isArray(regions) && regions.length > 0 && regions.length <= KEEP_CLEAR_MAX_REGIONS, 'hero keep-clear region count');
+      const ids = new Set<string>();
+      for (const region of regions) {
+        exactKeys(region, ['id', 'bounds']); exactKeys(region.bounds, ['left', 'top', 'right', 'bottom']);
+        content(typeof region.id === 'string' && /^[A-Za-z0-9][A-Za-z0-9_-]{0,47}$/u.test(region.id)
+          && !ids.has(fold(region.id)), 'hero keep-clear region identity');
+        ids.add(fold(region.id));
+        const r = region.bounds as unknown as Region;
+        content(Object.values(r).every(Number.isSafeInteger), 'integer hero keep-clear coordinates required');
+        content(r.left >= 0 && r.top >= 0 && r.right <= width && r.bottom <= height
+          && r.right > r.left && r.bottom > r.top, 'hero keep-clear region out of bounds');
+        const frame = row.heroFrame?.bounds;
+        content(!frame || (r.left >= frame.left && r.top >= frame.top && r.right <= frame.right && r.bottom <= frame.bottom),
+          'hero frame excludes a requested keep-clear region');
+      }
+    } catch (e) {
+      if (e instanceof Hold) throw e;
+      throw new Hold('hero keep-clear schema: unexpected or missing fields');
+    }
   }
   return row;
 }

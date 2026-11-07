@@ -28,6 +28,7 @@ async function build(i: Inputs, options: RunOptions, write: Writer): Promise<Pla
     for (const input of i.job.rows) {
       options.checkStop?.();
       const supplied = input as Row, plans: RenderPlan[] = [];
+      const scope = Object.hasOwn(supplied, 'heroKeepClear') ? { requestedHeroKeepClear: supplied.heroKeepClear } : {};
       let source, row: Row;
       try {
         if (!i.photoState.entries.some(e => e.name === supplied.photo)) throw new Hold('photo missing');
@@ -53,7 +54,7 @@ async function build(i: Inputs, options: RunOptions, write: Writer): Promise<Pla
         }
       } catch (error) {
         if (!(error instanceof Hold)) throw error;
-        for (const target of TARGETS) outcomes.push({ key: `${supplied.id}:${target}`, id: supplied.id, target, status: 'hold', reason: error.message });
+        for (const target of TARGETS) outcomes.push({ key: `${supplied.id}:${target}`, id: supplied.id, target, status: 'hold', reason: error.message, ...scope });
         continue;
       }
       for (const target of TARGETS) {
@@ -69,10 +70,10 @@ async function build(i: Inputs, options: RunOptions, write: Writer): Promise<Pla
           for (const f of annotatedCrops(row, result.bytes, result.plan)) {
             await boundedWrite(f.name, f.bytes); evidence.push({ name: f.name, bytes: f.bytes.length, sha256: sha256(f.bytes) });
           }
-          outcomes.push({ key, id: row.id, target, status: 'ready', file, bytes: result.bytes.length, sha256: sha256(result.bytes), plan: result.plan });
+          outcomes.push({ key, id: row.id, target, status: 'ready', ...scope, file, bytes: result.bytes.length, sha256: sha256(result.bytes), plan: result.plan });
         } catch (error) {
           if (!(error instanceof Hold)) throw error;
-          outcomes.push({ key, id: row.id, target, status: 'hold', reason: error.message });
+          outcomes.push({ key, id: row.id, target, status: 'hold', reason: error.message, ...scope });
         }
       }
       // The annotated image is deliberately private and contains only a bounded local preview.

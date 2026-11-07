@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { unzipSync } from 'fflate';
+import { PNG } from 'pngjs';
 import { encode } from '../campaignEditions/layouts/photo';
 import { sha256, json, type Job, type Row } from './contract';
 import { prepare, verify, review, publish, verifyPublished } from './workflow';
@@ -93,6 +94,65 @@ describe.skipIf(!fontPath)('real local Chromium feature workflow and publication
     expect(refused.ready).toBe(0); expect(refused.holds).toBe(2);
     const holdPlan = JSON.parse(await readFile(join(root, 'faint-frame-work/plan.json'), 'utf8'));
     expect(holdPlan.outcomes.every((o: { reason: string }) => o.reason.includes('not exactly opaque RGB white'))).toBe(true);
+  }, 60_000);
+
+  it('preserves protected hero pixels, holds impossible scopes and binds fresh selected approval', async () => {
+    const r = structuredClone(job.rows[0]) as Row;
+    r.heroKeepClear = { sourceSha256: r.sha256, approved: true, regions: [
+      { id: 'artwork', bounds: { left: 570, top: 180, right: 850, bottom: 370 } },
+    ] };
+    const full = structuredClone(r); full.id = 'full';
+    full.heroKeepClear!.regions[0]!.bounds = { left: 0, top: 0, right: 1600, bottom: 1600 };
+    const centre = structuredClone(r); centre.id = 'centre';
+    centre.heroKeepClear!.regions[0]!.bounds = { left: 440, top: 440, right: 460, bottom: 460 };
+    const manifest = join(root, 'protected.json'), out = join(root, 'protected-work');
+    await writeFile(manifest, json({ ...job, rows: [r, full, centre] }));
+    const prepared = await prepare(manifest, out, { partial: true });
+    expect(prepared.ready).toBe(2); expect(prepared.holds).toBe(4);
+    const v = await verify(out);
+    for (const o of v.plan.outcomes) {
+      expect(o.requestedHeroKeepClear).toBeDefined();
+      if (o.status === 'hold') { expect(o.reason).toMatch(/no local marker pair/); continue; }
+      const p = o.plan!, base = JSON.parse(await readFile(join(work, 'plan.json'), 'utf8')).outcomes.find((b: { key: string }) => b.key === o.key).plan;
+      expect(p.crops).toEqual(base.crops); expect(p.fields).toEqual(base.fields);
+      expect(p.hero.transform).toEqual(base.hero.transform); expect(p.markers.map(m => m.anchor)).toEqual(base.markers.map((m: { anchor: unknown }) => m.anchor));
+      const actual = PNG.sync.read(await readFile(join(out, o.file!))), before = PNG.sync.read(await readFile(join(work, o.file!)));
+      for (const [i, crop] of p.crops.entries()) {
+        const well = i === 0 ? (o.target === 'square' ? { x: 42, y: 838, width: 538, height: 250 } : { x: 1100, y: 176, width: 452, height: 300 })
+          : (o.target === 'square' ? { x: 620, y: 838, width: 538, height: 250 } : { x: 1100, y: 706, width: 452, height: 300 });
+        expect(crop).toEqual(base.crops[i]);
+        for (let y = well.y; y < well.y + well.height; y++) {
+          const start = (y * actual.width + well.x) * 4, end = start + well.width * 4;
+          expect(actual.data.subarray(start, end).equals(before.data.subarray(start, end))).toBe(true);
+        }
+      }
+      expect(p.hero.keepClear).toMatchObject({ sourceSha256: r.sha256, approved: true, scope: 'hero-overlays-only',
+        regions: [{ id: 'artwork', changedPixels: 0, check: 'exact-pristine-hero-rgba' }] });
+    }
+    expect(await readFile(join(out, 'source-A.svg'), 'utf8')).toContain('#b41453');
+    expect((await readdir(out)).filter(n => n.endsWith('.png')).sort()).toEqual(['A-landscape.png', 'A-square.png']);
+    await expect(review(out, join(root, 'protected-no-ack'), ['A:square'], false, prepared.reviewDigest)).rejects.toThrow(/acknowledgement/);
+    await expect(review(out, join(root, 'protected-held-select'), ['full:square'], true, prepared.reviewDigest)).rejects.toThrow(/ready target/);
+    const a = await review(out, join(root, 'protected-approval'), ['A:square'], true, prepared.reviewDigest);
+    const release = await publish(out, a.approval, a.approvalDigest, join(root, 'protected-stage'));
+    expect(Object.keys(unzipSync(await readFile(release.zip)))).toEqual(['A-square.png']);
+    await expect(verifyPublished(out, a.approval, a.approvalDigest, release.published)).resolves.toHaveProperty('files', 1);
+    const original = await readFile(manifest);
+    r.heroKeepClear.regions[0]!.bounds.left++;
+    await writeFile(manifest, json({ ...job, rows: [r, full, centre] }));
+    await expect(publish(out, a.approval, a.approvalDigest, join(root, 'protected-stale'))).rejects.toThrow(/binding changed/);
+    expect(existsSync(join(root, 'protected-stale'))).toBe(false);
+    await writeFile(manifest, original);
+    const saved = await readFile(join(out, 'plan.json')), forged = JSON.parse(saved.toString());
+    forged.outcomes[0].plan.hero.keepClear.regions[0].bounds.left++;
+    await writeFile(join(out, 'plan.json'), json(forged));
+    await expect(verify(out)).rejects.toThrow(/plan mismatch/);
+    await writeFile(join(out, 'plan.json'), saved);
+    const raw = JSON.stringify({ ...job, rows: [r] }).replace('"approved":true,"regions"', '"approved":false,"approved":true,"regions"');
+    await writeFile(join(root, 'contradictory-protection.json'), raw);
+    const duplicateOut = join(root, 'duplicate-protection-work');
+    await expect(prepare(join(root, 'contradictory-protection.json'), duplicateOut, { partial: true })).rejects.toThrow(/duplicate-json-key/);
+    expect(existsSync(duplicateOut)).toBe(false);
   }, 60_000);
 
   it('rejects contradictory plan, completion and exact-digest approval bytes', async () => {
