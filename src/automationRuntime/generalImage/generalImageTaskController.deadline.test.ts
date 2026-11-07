@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { GENERAL_IMAGE_TEST_POLICY, generalImageTestTurn } from '@/test/generalImageModelFixture';
-import { GENERAL_IMAGE_LIMITS, GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageModelRequest, type GeneralImagePace, type GeneralImageProposal, type GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
+import { GENERAL_IMAGE_LIMITS, GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageCanvasPort, type GeneralImageModelRequest, type GeneralImagePace, type GeneralImageProposal, type GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
 import { GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, type GeneralImageQualityFinding } from '@/lib/automation/generalImage/qualityEvidenceTypes';
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { createGeneralImageTaskController, generalImageRegionCloseUpRects } from './generalImageTaskController';
@@ -29,7 +29,7 @@ function setup(script: Script, clock = { at: 0 }) {
     experiment: vi.fn(), cancel: vi.fn(async () => undefined), ...(script.regions ? { region: vi.fn() } : {}),
     imageEdit: vi.fn(async () => { edits += 1; script.onEdit?.(edits); return { pixels: encodeGeneralImagePixels(2, 1, new Uint8Array([60 + edits, 20, 30, 255, 40, 50, 60, 255]))!, summary: 'Edited', measurements: {}, chargedMicros: 10, costStatus: 'reported' as const }; }),
   };
-  const canvas = { capture: vi.fn(), publish: vi.fn(async () => ({ status: 'published' as const, historyEntryId: 'history-1', layerId: 'layer-1', form: 'replacement' as const, binding: { documentId: 'doc', revision: 2, generation: 1 }, sourceKey: null })) };
+  const canvas = { capture: vi.fn(), publish: vi.fn<GeneralImageCanvasPort['publish']>(async () => ({ status: 'published' as const, historyEntryId: 'history-1', layerId: 'layer-1', form: 'replacement' as const, binding: { documentId: 'doc', revision: 2, generation: 1 }, sourceKey: null })) };
   const controller = createGeneralImageTaskController(worker, canvas, { now: () => clock.at });
   if (script.pace) controller.setPace(script.pace);
   // Every stop the view reports names its cause.

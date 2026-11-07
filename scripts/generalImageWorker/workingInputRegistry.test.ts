@@ -8,7 +8,7 @@ import { reconstructWorkingInputReview } from './workingInputReview';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { createGeneralImageQualityReviewContext } from '@/lib/automation/generalImage/qualityEvidenceClient';
 import { verifyWorkerQualityReview } from './workingInputReview';
-import { WorkingInputRegistry } from './workingInputRegistry';
+import { WorkingInputRegistry, getWorkingImageExecutionIdentity, getDiagnosticOutputReadIdentity } from './workingInputRegistry';
 
 const policy = createRoutingPolicy('gpt-6.1-terra', 'gpt-6.1-sol');
 const service = { provider: 'openai', model: 'test-image', executionRevision: 'openai-image-png-v2', maxCostMicrosPerCall: 1000 };
@@ -213,5 +213,55 @@ describe('canonical worker quality binding', () => {
     let checks = 0;
     expect(await verifyWorkerQualityReview(request, f.source, f.candidate, () => ++checks < 3)).toBeNull();
     const pending = f.registry.prepareReview(request, signal); f.stop(); expect(await pending).toBeNull();
+  });
+});
+
+
+describe('image execution witness and diagnostic cursor preservation', () => {
+  it('binds a CURRENT witness to its exact token, service scope and live intent', async () => {
+    const f = await fixture(), output = (await f.register())!;
+    const accepted = (await f.review(output, f.candidate)).accepted!;
+    const activation = (await f.activation(output, accepted))!;
+    const consumed = (await f.registry.consume(f.imageRequest(activation.activationId, f.candidate, output.scopeDigest), signal))!;
+    const witness = f.registry.referenceImageExecution(consumed.token)!;
+    expect(witness).not.toBeNull();
+    expect(getWorkingImageExecutionIdentity(witness)).toMatchObject({ purpose: 'accepted-current', outputId: output.outputId, serviceContextDigest: output.serviceContextDigest, targetPixelDigest: output.candidatePixelDigest });
+    expect(f.registry.referenceImageExecution({ ...consumed.token })).toBeNull();
+    expect(getWorkingImageExecutionIdentity({ ...witness })).toBeNull();
+    f.registry.discardInput(consumed.token);
+    expect(getWorkingImageExecutionIdentity(witness)).toBeNull();
+    expect(f.registry.referenceImageExecution(consumed.token)).toBeNull();
+    const next = (await f.activation(output, accepted, 2))!;
+    const second = (await f.registry.consume(f.imageRequest(next.activationId, f.candidate, output.scopeDigest, 2), signal))!;
+    const live = f.registry.referenceImageExecution(second.token)!;
+    f.advance();
+    expect(getWorkingImageExecutionIdentity(live)).toBeNull();
+    expect(f.registry.referenceImageExecution(second.token)).toBeNull();
+    f.registry.revoke();
+    expect(f.registry.referenceImageExecution(second.token)).toBeNull();
+  });
+
+  it('admits a first diagnostic revision without a cursor, reuses an equal exact cursor and rejects stale selections', async () => {
+    const f = await fixture(), output = (await f.register())!;
+    const selection = { outputId: output.outputId, scopeDigest: output.scopeDigest, observationRevision: 0, pixels: f.candidate };
+    const first = (await f.registry.resolveDiagnosticOutput(selection, 'task', 0, signal))!;
+    expect(first).not.toBeNull();
+    const equal = (await f.registry.resolveDiagnosticOutput(selection, 'task', 0, signal))!;
+    expect(equal.witness).toBe(first.witness);
+    const otherPixels = pixels([120,20,30,255,40,50,60,255,80,90,100,1]);
+    const other = (await f.register(otherPixels))!;
+    const different = { ...selection, outputId: other.outputId, pixels: otherPixels };
+    expect(await f.registry.resolveDiagnosticOutput(different, 'task', 0, signal)).toBeNull();
+    expect(await f.registry.resolveDiagnosticOutput({ ...selection, scopeDigest: 'f'.repeat(64) }, 'task', 0, signal)).toBeNull();
+    const newer = (await f.registry.resolveDiagnosticOutput({ ...different, observationRevision: 1 }, 'task', 0, signal))!;
+    expect(newer).not.toBeNull();
+    expect(getDiagnosticOutputReadIdentity(first.witness)).toBeNull();
+    expect(getDiagnosticOutputReadIdentity(newer.witness)).toMatchObject({ outputId: other.outputId, observationRevision: 1 });
+    expect(await f.registry.resolveDiagnosticOutput(selection, 'task', 0, signal)).toBeNull();
+    const pending = f.registry.resolveDiagnosticOutput({ ...different, observationRevision: 2 }, 'task', 0, signal);
+    f.registry.revoke();
+    expect(await pending).toBeNull();
+    expect(getDiagnosticOutputReadIdentity(newer.witness)).toBeNull();
+    expect(await f.registry.resolveDiagnosticOutput(selection, 'task', 0, signal)).toBeNull();
   });
 });

@@ -113,7 +113,7 @@ function createDelivery(ports: CollectionEditionDeliveryPorts, artifactOnly: boo
       if (!await sourceCurrent() || !live()) throw new Error('edition-artifact-stale');
       await stream.close(); stream = undefined;
     } catch {
-      try { await stream?.abort(); } catch { /* The durable intent retains uncertainty when abort fails. */ }
+      try { await stream?.abort?.(); } catch { /* The durable intent retains uncertainty when abort fails. */ }
       return uncertain(edition, persisted);
     }
     return observe(edition, destination, persisted, live);

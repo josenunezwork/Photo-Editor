@@ -1136,7 +1136,7 @@ export function createGeneralImageTaskController(
   const plannerEvidenceBinding = (): GeneralImagePlannerEvidenceBinding | null => {
     if (!input || !view.taskId || !input.sharePreviews) return null;
     const assets: GeneralImagePlannerEvidenceBinding['assets'][number][] = input.assets.filter(asset => asset.role === 'source' || asset.role === 'reference').map(asset => ({ id: asset.id, identity: asset, pixels: asset }));
-    const add = (id: string, candidate: GeneralImageCandidate | null) => { if (candidate) assets.push({ id, identity: candidate.pixels, pixels: candidate.pixels }); };
+    const add = (id: string, candidate: Pick<GeneralImageCandidate, 'pixels'> | null) => { if (candidate) assets.push({ id, identity: candidate.pixels, pixels: candidate.pixels }); };
     add(PREVIOUS_CANDIDATE_ID, referenceCandidate());
     add(GENERAL_IMAGE_CURRENT_ASSET_ID, currentRegionCandidate());
     add(GENERAL_IMAGE_REPAIR_ASSET_ID, repairAvailable() || localRepairParent() ? repairCandidate() : null);

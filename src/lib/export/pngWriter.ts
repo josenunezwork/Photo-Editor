@@ -194,7 +194,7 @@ export interface PngWriterOptions {
  * Encodes straight-alpha RGBA8 pixels to PNG bytes with no colour conversion,
  * no premultiplication, and no canvas anywhere on the path.
  */
-export function encodeRgba8Png(pixels: Rgba8Pixels, options: PngWriterOptions = {}): Uint8Array {
+export function encodeRgba8Png(pixels: Rgba8Pixels, options: PngWriterOptions = {}): Uint8Array<ArrayBuffer> {
   const expectedLength = checkedRgba8BufferByteLength(pixels.width, pixels.height, 'PNG image');
 
   if (pixels.data.byteLength !== expectedLength) {

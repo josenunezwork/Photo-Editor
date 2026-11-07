@@ -23,7 +23,7 @@ const optionalFile = async (read: () => Promise<File>): Promise<File | null> => 
 
 /** Both encoded identity and straight RGBA identity are required; equivalent re-encodings are refused. */
 export async function checkCollectionRevisionPng(blob: Blob, identity: CollectionArtifactIdentity, current: () => Promise<boolean>): Promise<Blob | null> {
-  let bytes: Uint8Array | null = null, pixels: Uint8Array | null = null;
+  let bytes: Uint8Array<ArrayBuffer> | null = null, pixels: Uint8Array | null = null;
   try {
     if (!(blob instanceof Blob) || blob.size !== identity.pngBytes || blob.size > 32 * 1024 * 1024 || !await current()) return null;
     bytes = new Uint8Array(await blob.arrayBuffer());

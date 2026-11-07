@@ -158,7 +158,7 @@ export function bindGeneralImageCollectionRevisionSource(opened: object, source:
           || !sameCollectionArtifactIdentity(slot.artifact.identity, source.artifact) || !publicationCurrent()) return null;
         const bytes = decodeGeneralImagePixels(candidate.pixels);
         if (!bytes) return null;
-        let encoded: Uint8Array;
+        let encoded: Uint8Array<ArrayBuffer>;
         try { encoded = encodeRgba8Png({ width: candidate.pixels.width, height: candidate.pixels.height, data: bytes }); } finally { bytes.fill(0); }
         let pngDigest: string;
         let png: Blob;

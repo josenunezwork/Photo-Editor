@@ -608,7 +608,10 @@ export class WorkingInputRegistry {
     const scope=this.#scope,generation=this.#generation,digest=this.#scopeDigest;
     if(!input||!scope||!digest||taskId!==scope.taskId||intentEpoch!==scope.intentEpoch||input.scopeDigest!==digest||typeof input.outputId!=='string'||!Number.isSafeInteger(input.observationRevision)||Number(input.observationRevision)<0||!this.#live(intentEpoch,generation,signal))return null;
     const revision=Number(input.observationRevision),output=this.#output(input.outputId),pixels=parseGeneralImagePixels(input.pixels);
-    const matches=()=>revision>this.#diagnosticRevision||revision===this.#diagnosticRevision&&this.#diagnosticCursor?.output===output&&this.#diagnosticCursor.scopeDigest===digest;
+    const matches=()=>{
+      const cursor=this.#diagnosticCursor;
+      return revision>this.#diagnosticRevision||revision===this.#diagnosticRevision&&cursor!==null&&cursor.output===output&&cursor.scopeDigest===digest;
+    };
     const current=()=>this.#live(intentEpoch,generation,signal)&&this.#scope===scope&&this.#scopeDigest===digest&&!!output&&this.#output(output.outputId)===output&&(!output.origin||!!this.#origin(output));
     if(!output||!pixels||!matches()||!current()||!this.#footprints.has(output)||!this.#lineage.has(output)||output.scopeDigest!==digest||output.sourceSha256!==scope.sourceSha256||output.protectionMaskSha256!==scope.protectionMaskSha256||pixels.width!==scope.width||pixels.height!==scope.height||!verifyWorkingImagePreservation(this.#source,pixels,pixels,this.#mask,this.#mask))return null;
     const identity=await identities(pixels);
@@ -730,12 +733,13 @@ export class WorkingInputRegistry {
 
   referenceImageExecution(token:WorkingInputExecutionToken):WorkingImageExecutionWitness|null {
     const execution=this.#executions.get(token),scope=this.#scope,generation=this.#generation;
-    if(!execution||!scope||!execution.outputId||(execution.purpose!=='accepted-current'&&execution.purpose!=='reviewed-repair')||execution.scopeDigest!==this.#scopeDigest||!this.#live(scope.intentEpoch,generation))return null;
+    if(!execution||!scope||!this.#imageService||!scope.serviceContextDigest||!execution.outputId||(execution.purpose!=='accepted-current'&&execution.purpose!=='reviewed-repair')||execution.scopeDigest!==this.#scopeDigest||!this.#live(scope.intentEpoch,generation))return null;
+    const serviceContextDigest=scope.serviceContextDigest;
     const output=this.#output(execution.outputId);
     const current=()=>this.#live(scope.intentEpoch,generation)&&this.#scope===scope&&this.#executions.get(token)===execution&&!!output&&this.#output(output.outputId)===output&&(!output.origin||!!this.#origin(output));
     if(!output||!current()||output.candidatePixelDigest!==execution.digest)return null;
     const witness=Object.freeze({executionWitnessId:unique('image_execution')});
-    imageExecutionWitnesses.set(witness,{identity:Object.freeze({sourceSha256:scope.sourceSha256,protectionMaskSha256:scope.protectionMaskSha256,serviceContextDigest:scope.serviceContextDigest,taskId:scope.taskId,intentEpoch:scope.intentEpoch,outputId:output.outputId,scopeDigest:execution.scopeDigest,targetPixelDigest:execution.digest,effectiveMaskSha256:execution.purpose==='reviewed-repair'?execution.effectiveMaskSha256:scope.protectionMaskSha256,selectionRevision:execution.selectionRevision,reviewId:execution.purpose==='reviewed-repair'?execution.reviseReviewId:execution.acceptedReviewId,purpose:execution.purpose}),current});return witness;
+    imageExecutionWitnesses.set(witness,{identity:Object.freeze({sourceSha256:scope.sourceSha256,protectionMaskSha256:scope.protectionMaskSha256,serviceContextDigest,taskId:scope.taskId,intentEpoch:scope.intentEpoch,outputId:output.outputId,scopeDigest:execution.scopeDigest,targetPixelDigest:execution.digest,effectiveMaskSha256:execution.purpose==='reviewed-repair'?execution.effectiveMaskSha256:scope.protectionMaskSha256,selectionRevision:execution.selectionRevision,reviewId:execution.purpose==='reviewed-repair'?execution.reviseReviewId:execution.acceptedReviewId,purpose:execution.purpose}),current});return witness;
   }
 
   discardInput(token: WorkingInputExecutionToken): void { this.#executions.delete(token); }

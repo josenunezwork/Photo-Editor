@@ -1,6 +1,6 @@
 import { GeneralImageDeliveryGateCache, deliveryGateStatus, parseDeliveryGateOperation } from './deliveryGate';
 import { ImageVariantsBatch, imageVariantsCapacity } from './imageVariants';
-import { GENERAL_IMAGE_IMAGE_VARIANTS_SCHEMA, GENERAL_IMAGE_IMAGE_VARIANTS_REVISION, GENERAL_IMAGE_IMAGE_VARIANTS_SELECTION, GENERAL_IMAGE_IMAGE_VARIANTS_REVOCATION, type GeneralImageImageVariantsCapability, type GeneralImageImageVariantSelectionBackend, type GeneralImageImageVariantsRevokeResult } from '@/lib/automation/generalImage/imageVariantTypes';
+import { GENERAL_IMAGE_IMAGE_VARIANTS_SCHEMA, GENERAL_IMAGE_IMAGE_VARIANTS_REVISION, GENERAL_IMAGE_IMAGE_VARIANTS_SELECTION, GENERAL_IMAGE_IMAGE_VARIANTS_REVOCATION, type GeneralImageImageVariantsCapability, type GeneralImageImageVariantSelectionBackend, type GeneralImageImageVariantsRevokeResult, type GeneralImageImageVariantReceipt } from '@/lib/automation/generalImage/imageVariantTypes';
 import { parseGeneralImageImageVariantsRequest, parseGeneralImageImageVariantsSelectRequest, parseGeneralImageImageVariantsFinishRequest, parseGeneralImageImageVariantsRevokeRequest, parseGeneralImageImageVariantsRevokeResult } from '@/lib/automation/generalImage/imageVariantProtocol';
 import { imageVariantsFitBounds } from '@/lib/automation/generalImage/imageVariantBounds';
 import { bindVerifiedMaskCoveragePlanning } from './maskCoveragePlanning';
@@ -463,17 +463,16 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
     let workingPythonReference:{registry:WorkingInputRegistry;token:WorkingInputPythonReferenceToken}|null=null;
     let requestDeadline = Date.now() + 90_000;
     const controller = new AbortController();
-    const attachVariantRecord = (record: VariantRequestRecord): AbortSignal => {
-      variantRecord = record;
+    const attachVariantRecord = (record: VariantRequestRecord) => {
       let done!: () => void;
       const pendingOp = new Promise<void>(resolve => { done = resolve; });
       record.pending.add(pendingOp);
-      releaseVariantPending = () => {
+      const releasePending = () => {
         record.pending.delete(pendingOp);
         if (!record.revoked && !record.generationAdmitted && record.pending.size === 0) grants.get(record.taskId)?.variantRequests?.delete(record.requestId);
         done();
       };
-      return AbortSignal.any([controller.signal, record.controller.signal]);
+      return { record, signal: AbortSignal.any([controller.signal, record.controller.signal]), releasePending };
     };
     const beforeDeadline = (grant?: TaskGrant): boolean => {
       if (Date.now() >= (grant ? grant.expires : requestDeadline)) {
@@ -604,7 +603,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
           record!.batch?.finish();
           if(closing||record!.failedCleanup||liveGrant(parsed.taskId)!==grant)return null;
           if(record!.generationAdmitted&&(!record!.batch||record!.batch.imageReceipts.length!==record!.batch.request.variants.length))return null;
-          const imageReceipts=record!.generationAdmitted?record!.batch!.imageReceipts:Object.freeze([] as const);
+          const imageReceipts: readonly GeneralImageImageVariantReceipt[]=record!.generationAdmitted?record!.batch!.imageReceipts:Object.freeze([] as const);
           const drainedAt=Math.max(Date.now(),...imageReceipts.map(receipt=>receipt.settledAt));
           const built=parseGeneralImageImageVariantsRevokeResult({version:GENERAL_IMAGE_IMAGE_VARIANTS_SCHEMA,taskId:parsed.taskId,intentEpoch:parsed.intentEpoch,requestId:parsed.requestId,revoked:true,drained:true,generationAdmitted:record!.generationAdmitted,imageReceipts,drainedAt});
           if(built)record!.result=built;
@@ -897,14 +896,14 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
           if (prior || map.size >= GENERAL_IMAGE_LIMITS.maxExperiments) { send(response, 409, { code: 'image-variants-unavailable' }, origin); return; }
           const record: VariantRequestRecord = { taskId: generated.taskId, intentEpoch: generated.intentEpoch, requestId: generated.requestId, controller: new AbortController(), pending: new Set(), generationAttached: true, generationAdmitted: false, batch: null, revoked: false, failedCleanup: false, drain: null, result: null };
           map.set(generated.requestId, record);
-          opSignal = attachVariantRecord(record);
+          ({ record: variantRecord, signal: opSignal, releasePending: releaseVariantPending } = attachVariantRecord(record));
         } else if (path === '/v1/image-variants/select' || path === '/v1/image-variants/finish') {
           const selection = path === '/v1/image-variants/select' ? parseGeneralImageImageVariantsSelectRequest(value) : null;
           const finished = path === '/v1/image-variants/finish' ? parseGeneralImageImageVariantsFinishRequest(value) : null;
           const target = selection ?? finished, grant = target ? liveGrant(target.taskId) : null;
           const record = target && grant ? [...(grant.variantRequests?.values() ?? [])].find(entry => entry.intentEpoch === target.intentEpoch && entry.batch?.batchId === target.batchId) ?? null : null;
           if (!target || !grant || finiteChild(target.taskId) || !ordinaryTaskIds.has(target.taskId) || grant.intentEpoch !== target.intentEpoch || !record || record.revoked || (selection && (!record.batch?.active || grant.variants !== record.batch)) || (finished && !grant.variants?.matches(finished.taskId, finished.intentEpoch, finished.batchId))) { send(response, 409, { code: 'image-variants-unavailable' }, origin); return; }
-          opSignal = attachVariantRecord(record);
+          ({ record: variantRecord, signal: opSignal, releasePending: releaseVariantPending } = attachVariantRecord(record));
         } else if (path === '/v1/turn') {
           const previewTurn = parseGeneralImageModelRequest(value);
           if (!previewTurn) { send(response, 400, { code: 'invalid-request' }, origin); return; }
@@ -912,7 +911,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
           const record = outputId && existing ? [...(existing.variantRequests?.values() ?? [])].find(entry => entry.batch?.ownsOutput(outputId)) ?? null : null;
           if (record) {
             if (record.revoked || existing?.intentEpoch !== record.intentEpoch || previewTurn.intentEpoch !== record.intentEpoch || previewTurn.role !== 'critic' || existing?.variants !== record.batch || !record.batch?.allowsReview(outputId)) { send(response, 409, { code: 'image-variants-unavailable' }, origin); return; }
-            opSignal = attachVariantRecord(record);
+            ({ record: variantRecord, signal: opSignal, releasePending: releaseVariantPending } = attachVariantRecord(record));
           }
         }
         releaseTask = await scheduler.acquireTask(value.taskId, opSignal);
@@ -1051,22 +1050,23 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
           send(response,200,result,origin);return;
         }
         if(!generated||!variantRecord||variantRecord.revoked||grant.variants?.active||!variantsScopeNegotiable(grant)){send(response,409,{code:'image-variants-unavailable'},origin);return;}
+        const admittedRecord = variantRecord;
         const regions=taskRegions(grant,generated.taskId,[generated.source,...(generated.mask?[generated.mask]:[])]);
         const policy=parseGeneralImageModelRoutingPolicy(JSON.parse(grant.modelPolicy));
         if(!regions||!policy||JSON.stringify(generated.imageService)!==imageIdentity||generated.maxCostMicrosPerCall!==grant.imageService?.maxCostMicrosPerCall||generated.reviewCeilingMicros!==policy['expert-critic'].maxCostMicrosPerCall||generated.selectorCeilingMicros!==policy['expert-critic'].maxCostMicrosPerCall){send(response,409,{code:'image-variants-unavailable'},origin);return;}
         const working=await outputRegistry(grant,generated.taskId,generated.source,generated.mask);
-        if(!working||!current()||variantRecord.revoked){send(response,409,{code:'image-variants-unavailable'},origin);return;}
+        if(!working||!current()||admittedRecord.revoked){send(response,409,{code:'image-variants-unavailable'},origin);return;}
         const count=generated.variants.length;
         const capacity=imageVariantsCapacity(grant,policy,generated.maxCostMicrosPerCall,working.variantCandidateSlots(),generated.source.width,generated.source.height,generated.mask!==null);
         if((count!==2&&count!==3)||capacity.maxVariantsNow<count||!imageVariantsFitBounds({width:generated.source.width,height:generated.source.height,hasMask:generated.mask!==null,variants:count,availableCandidateSlots:capacity.candidateSlots})){send(response,409,{code:'image-variants-unavailable'},origin);return;}
         const pins=working.reserveVariantOutputs(count);
         if(!pins){send(response,409,{code:'image-variants-unavailable'},origin);return;}
-        const batchCurrent=()=>!closing&&liveGrant(input.taskId)===grant&&grant.intentEpoch===epoch&&grant.modelPolicy===policyIdentity&&JSON.stringify(grant.imageService)===imageIdentity&&grant.working===working&&!variantRecord.revoked;
-        const batch=new ImageVariantsBatch(generated,working,grant,policy,batchCurrent,pins,variantRecord.controller);
-        variantRecord.batch=batch;variantRecord.generationAdmitted=true;grant.variants=batch;
+        const batchCurrent=()=>!closing&&liveGrant(input.taskId)===grant&&grant.intentEpoch===epoch&&grant.modelPolicy===policyIdentity&&JSON.stringify(grant.imageService)===imageIdentity&&grant.working===working&&!admittedRecord.revoked;
+        const batch=new ImageVariantsBatch(generated,working,grant,policy,batchCurrent,pins,admittedRecord.controller);
+        admittedRecord.batch=batch;admittedRecord.generationAdmitted=true;grant.variants=batch;
         try {
           const result=await batch.generate({imageEdit:(request,signal)=>options.backend.imageEdit(request,signal),acquireImage:signal=>scheduler.acquireImage(signal),verifyCurrent,signal:opSignal});
-          if(variantRecord.revoked||!await verifyCurrent(opSignal)||!current()||grant.variants!==batch){batch.finish();if(!controller.signal.aborted)send(response,409,{code:'image-variants-unavailable'},origin);return;}
+          if(admittedRecord.revoked||!await verifyCurrent(opSignal)||!current()||grant.variants!==batch){batch.finish();if(!controller.signal.aborted)send(response,409,{code:'image-variants-unavailable'},origin);return;}
           send(response,200,result,origin);
         }catch(error){if(grant.variants===batch)grant.variants=undefined;batch.finish();throw error;}
         return;
