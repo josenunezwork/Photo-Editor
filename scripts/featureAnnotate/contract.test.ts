@@ -86,3 +86,62 @@ describe('independent rational native-coordinate expectations', () => {
     expect(api.box({ x: 1120.1, y: 1475.2 }, { x: 960.9, y: 1325.8 })).toEqual({ left: 960, top: 1325, right: 1121, bottom: 1476 });
   });
 });
+
+describe('optional source-bound layout drafts', () => {
+  function layoutDraft() {
+    const d = finished(), r = d.rows[0]!;
+    const bounds = { left: 0, top: 1200, right: item.width, bottom: item.height };
+    r.heroFrame = { sourceSha256: item.sourceSha256, bounds, numbers: api.boundsNumbers(bounds), confirmation: null };
+    r.heroKeepClear = { sourceSha256: item.sourceSha256, nextId: 3, regions: [1, 2].map(n => ({ id: `area-${n}`, bounds, numbers: api.boundsNumbers(bounds) })), confirmation: null };
+    r.layoutSelection = 'area-2'; r.confirmation = null; d.attestation = null; d.finished = false;
+    return d;
+  }
+  function approve(d: Draft) {
+    const r = d.rows[0]!;
+    r.heroFrame!.confirmation = api.scope(context, r, 'frame'); r.heroKeepClear!.confirmation = api.scope(context, r, 'protection');
+    r.confirmation = api.product(context, r); d.attestation = api.author(context, d); d.finished = true;
+    return d;
+  }
+  it('preserves absence and accepts producer-shaped layout without feature size or disjointness limits', () => {
+    expect(api.sameBounds({ left: 1, top: 2, right: 3, bottom: 4 }, { bottom: 4, right: 3, top: 2, left: 1 })).toBe(true);
+    expect(api.layoutFields(finished().rows[0]!)).toEqual({});
+    const d = approve(layoutDraft()), r = api.parse(d, context, true).rows[0]!;
+    const row = { id: r.id, photo: item.photo, sha256: r.sourceSha256, title: r.title, approved: true,
+      features: r.features.map(f => ({ label: f.label, verified: true, anchor: f.anchor, region: f.region })), ...api.layoutFields(r) };
+    expect(parseRow(row, item.width, item.height).heroKeepClear!.regions).toHaveLength(2);
+    const small = layoutDraft(); small.rows[0]!.heroKeepClear!.regions[0]!.bounds = { left: 1, top: 1200, right: 2, bottom: 1201 };
+    small.rows[0]!.heroKeepClear!.regions[0]!.numbers = api.boundsNumbers(small.rows[0]!.heroKeepClear!.regions[0]!.bounds);
+    expect(() => api.parse(approve(small), context, true)).not.toThrow();
+  });
+  it('saves genuine incomplete scope, selection and invalid plain pending strings verbatim', () => {
+    const d = layoutDraft(), r = d.rows[0]!; r.heroKeepClear!.regions[1]!.bounds = null;
+    r.heroKeepClear!.regions[1]!.numbers = { left: '1e3', top: 'oops', right: '.', bottom: ' - ' };
+    r.features[0].confirmation = null; r.features[0].numbers.x = 'not a number'; r.heroFrame!.numbers.top = '1,200';
+    expect(api.parse(parseJson(JSON.stringify(d)), context)).toEqual(d);
+    expect(() => api.parse(d, context, true)).toThrow();
+    r.heroKeepClear!.regions = []; delete r.layoutSelection;
+    expect(api.parse(d, context)).toEqual(d); expect(() => api.readyScope(r, item, 'protection')).toThrow();
+  });
+  const cases: [string, (d: Draft) => void][] = [
+    ['frame approval absent', d => { d.rows[0]!.heroFrame!.confirmation = null; }],
+    ['guard approval absent', d => { d.rows[0]!.heroKeepClear!.confirmation = null; }],
+    ['stale frame hash', d => { d.rows[0]!.heroFrame!.sourceSha256 = 'e'.repeat(64); }],
+    ['stale guard hash', d => { d.rows[0]!.heroKeepClear!.sourceSha256 = 'e'.repeat(64); }],
+    ['frame excludes evidence edge', d => { d.rows[0]!.heroFrame!.bounds.top = 1326; }],
+    ['frame excludes protection', d => { d.rows[0]!.heroKeepClear!.regions[0]!.bounds!.top = 1199; }],
+    ['changed full list', d => { d.rows[0]!.heroKeepClear!.regions.pop(); }],
+    ['changed one protection edge', d => { d.rows[0]!.heroKeepClear!.regions[0]!.bounds!.left++; }],
+    ['empty complete guard', d => { d.rows[0]!.heroKeepClear!.regions = []; }],
+    ['duplicate id', d => { d.rows[0]!.heroKeepClear!.regions[1]!.id = 'area-1'; }],
+    ['unsafe id', d => { d.rows[0]!.heroKeepClear!.regions[0]!.id = '../x'; }],
+    ['null guard', d => { Object.assign(d.rows[0]!, { heroKeepClear: null }); }],
+    ['unknown frame authority', d => { Object.assign(d.rows[0]!.heroFrame!, { approved: true }); }],
+    ['unknown guard authority', d => { Object.assign(d.rows[0]!.heroKeepClear!, { approved: true }); }],
+    ['bad selection', d => { d.rows[0]!.layoutSelection = 'unknown'; }],
+    ['oversized pending', d => { d.rows[0]!.heroFrame!.numbers.top = 'x'.repeat(65); }],
+    ['fractional guard', d => { d.rows[0]!.heroKeepClear!.regions[0]!.bounds!.top = 1200.1; }],
+    ['empty guard rectangle', d => { d.rows[0]!.heroKeepClear!.regions[0]!.bounds!.right = 0; }],
+    ['too many guards', d => { const g = d.rows[0]!.heroKeepClear!; g.regions = Array.from({ length: 9 }, (_, i) => ({ ...g.regions[0]!, id: `area-${i + 1}` })); g.nextId = 10; }],
+  ];
+  for (const [name, edit] of cases) it(`refuses ${name}`, () => { const d = approve(layoutDraft()); edit(d); expect(() => api.parse(d, context, true)).toThrow(); });
+});

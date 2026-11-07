@@ -14,7 +14,8 @@ const item: Item = { id: 'A', photo: 'photo.jpg', title: 'Test object', labels: 
 const ctx: Context = { edition: 'c'.repeat(64), manifestDigest: 'd'.repeat(64), designer: 'QA only', license: 'Supplied', items: [item] };
 let browser: Browser, root: string, url: string, serial = 0;
 async function downloaded(page: Page): Promise<Draft> {
-  const promise = page.waitForEvent('download'); await page.locator('#save').click(); const download = await promise;
+  const promise = page.waitForEvent('download'); await page.locator('#save').click();
+  const download = await promise.catch(async () => { throw new Error(await page.locator('#message').textContent() ?? 'Missing download'); });
   const p = join(root, `download-${serial++}.json`); await download.saveAs(p); return JSON.parse(await readFile(p, 'utf8')) as Draft;
 }
 async function point(page: Page, x: number, y: number) {
@@ -178,6 +179,78 @@ describe('fit-first workspace', () => {
     await page.waitForFunction(text => document.getElementById('message')!.textContent === text, COPY.invalid + COPY.stale);
     expect(await downloaded(page)).toEqual(stable);
     await page.locator('#title').fill('Further edit'); expect(await page.locator('#save-status').textContent()).toBe(COPY.unsaved);
+    await context.close();
+  });
+});
+
+describe('layout gestures and resumable optional scope', () => {
+  for (const touch of [false, true]) it(`keeps the whole source with ${touch ? 'touch' : 'mouse'} frame and protection controls`, async () => {
+    const context = await browser.newContext({ offline: true, viewport: touch ? { width: 390, height: 844 } : { width: 1440, height: 900 },
+      hasTouch: touch, isMobile: touch, deviceScaleFactor: touch ? 2 : 1 });
+    const page = await context.newPage(); page.setDefaultTimeout(4000); await page.goto(url);
+    const errors: string[] = []; page.on('pageerror', e => errors.push(e.message));
+    await box(page, touch);
+    expect(await page.locator('#tool-anchor').getAttribute('aria-pressed')).toBe('true');
+    await reveal(page, 1036, 1400); const a = await point(page, 1036.5, 1400.5);
+    if (touch) await page.touchscreen.tap(a.x, a.y); else await page.mouse.click(a.x, a.y);
+    await page.locator('#confirm-feature').check(); const fact = (await downloaded(page)).rows[0]!.features[0].confirmation;
+    expect(await page.locator('#tool-pan').getAttribute('aria-pressed')).toBe('true');
+    expect(await page.locator('#active').textContent()).toContain(COPY.direction('pan', true, true, true));
+    await page.locator('#layout > summary').click(); await page.locator('#add-frame').click();
+    await reveal(page, 1000, 1200); const from = await point(page, 1000, 300), to = await point(page, 1000, 1200.5);
+    if (touch) {
+      const session = await context.newCDPSession(page);
+      await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [from] });
+      await session.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [to] });
+      await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); await session.detach();
+    } else { await page.mouse.move(from.x, from.y); await page.mouse.down(); await page.mouse.move(to.x, to.y); await page.mouse.up(); }
+    expect((await downloaded(page)).rows[0]!.heroFrame!.bounds.top).toBe(1200);
+    expect(await page.locator('.discarded').count()).toBe(1);
+    await page.locator('#confirm-frame').check();
+    await page.locator('#layout-edit').click(); await page.locator('#surface').press('ArrowRight');
+    expect(await page.locator('#confirm-frame').isChecked()).toBe(true); expect(await page.locator('#confirm-feature').isChecked()).toBe(true);
+    await page.locator('#layout-edit').click(); await page.locator('#surface').press('ArrowDown');
+    expect(await page.locator('#confirm-frame').isChecked()).toBe(false);
+    await page.locator('#layout-top').fill('oops'); await page.locator('#layout-apply').click();
+    expect(await page.locator('#message').textContent()).toContain(COPY.unsafe);
+    await page.locator('#layout-edge').selectOption('bottom');
+    const partial = await downloaded(page); expect(partial.rows[0]!.heroFrame!.numbers.top).toBe('oops');
+    expect(partial.rows[0]!.features[0].confirmation).toBe(fact);
+    const file = join(root, `layout-partial-${touch}.json`); await writeFile(file, JSON.stringify(partial));
+    await page.reload(); await page.locator('#load').setInputFiles(file); await page.locator('#keep').click();
+    expect(await page.locator('#frame-review').isVisible()).toBe(false);
+    await page.locator('#load').setInputFiles(file); await page.locator('#replace').click();
+    expect(await downloaded(page)).toEqual(partial); await page.locator('#layout > summary').click();
+    expect(await page.locator('#layout-edge').inputValue()).toBe('bottom');
+    expect(await page.locator('#layout-top').inputValue()).toBe('oops'); await page.locator('#layout-reset').click();
+    await page.locator('#add-area').click();
+    const unfinished = await downloaded(page); expect(unfinished.rows[0]!.heroKeepClear!.regions[0]!.bounds).toBeNull();
+    await page.locator('#confirm-protection').click(); expect(await page.locator('#confirm-protection').isChecked()).toBe(false);
+    await page.locator('#layout-center').click();
+    for (const [k, v] of Object.entries({ left: 10, top: 1300, right: 11, bottom: 1301 })) await page.locator('#layout-' + k).fill(String(v));
+    await page.locator('#layout-apply').click(); await page.locator('#confirm-protection').check();
+    expect(await page.locator('#protection-approval').textContent()).toContain('[10, 1300, 11, 1301)');
+    for (let n = 1; n < 8; n++) await page.locator('#add-area').click();
+    expect(await page.locator('#add-area').isDisabled()).toBe(true);
+    expect((await downloaded(page)).rows[0]!.heroKeepClear!.confirmation).toBeNull();
+    await page.locator('#layout-remove').click(); await page.locator('#add-area').click();
+    expect((await downloaded(page)).rows[0]!.heroKeepClear!.regions.at(-1)!.id).toBe('area-9');
+    await page.locator('#remove-protection').click(); await page.locator('#layout-remove').click();
+    const absent = await downloaded(page); expect(absent.rows[0]!.heroFrame).toBeUndefined(); expect(absent.rows[0]!.heroKeepClear).toBeUndefined();
+    expect(absent.rows[0]!.features[0].confirmation).toBe(fact);
+    await page.locator('#layout > summary').click(); await page.locator('#fit').click(); await page.evaluate(() => window.scrollTo(0, 0));
+    expect(await page.locator('#surface').evaluate(e => e.getBoundingClientRect().bottom < window.innerHeight)).toBe(true);
+    expect(errors).toEqual([]); await context.close();
+  });
+  it('preserves a confirmed feature on a perpendicular no-op arrow and saves invalid feature correction text', async () => {
+    const context = await browser.newContext({ offline: true }), page = await context.newPage(); await page.goto(url);
+    await page.locator('#details > summary').click(); await page.locator('#centered').click(); await page.locator('#confirm-feature').check();
+    const before = await downloaded(page);
+    await page.locator('#nudge').selectOption('right'); await page.locator('#surface').press('ArrowDown');
+    expect(await downloaded(page)).toEqual(before);
+    await page.locator('#x').fill('1e++'); await page.locator('#apply').click();
+    const pending = await downloaded(page); expect(pending.rows[0]!.features[0].numbers.x).toBe('1e++');
+    expect(pending.rows[0]!.features[0].region).toEqual(before.rows[0]!.features[0].region);
     await context.close();
   });
 });

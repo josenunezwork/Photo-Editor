@@ -1,5 +1,6 @@
 import type { Context, Contract, Draft, Mark, NativePoint } from './contract';
 import type { Copy } from './copy';
+import type { Region } from '../productFeatures/contract';
 export interface BrowserData { context: Context; images: string[] }
 
 /** The generated page receives data and closed pure functions, never paths or executable returns. */
@@ -16,8 +17,9 @@ export function start(data: BrowserData, api: Contract, copy: Copy, parseJson: (
   const dialog = get<HTMLDialogElement>('replace-dialog');
   const ns = 'http://www.w3.org/2000/svg';
   let draft = api.initial(data.context), revision = 0, dirty = false, pending: Draft | null = null, loadToken = 0;
-  let mode: 'pan' | 'box' | 'anchor' = 'pan';
-  let gesture: { id: number; kind: 'box' | 'anchor'; start: NativePoint; end: NativePoint; clipped: boolean } | null = null;
+  type Tool = 'pan' | 'box' | 'anchor' | 'frame' | 'protection';
+  let mode: Tool = 'pan';
+  let gesture: { id: number; kind: Exclude<Tool, 'pan'>; start: NativePoint; end: NativePoint; clipped: boolean } | null = null;
   const index = () => data.context.items.findIndex(i => i.id === draft.selected);
   const item = () => data.context.items[index()]!;
   const row = () => draft.rows[index()]!;
@@ -33,6 +35,9 @@ export function start(data: BrowserData, api: Contract, copy: Copy, parseJson: (
   const importIssue = (error: unknown) => issue(error) === 'Wrong or stale proof edition.' ? copy.stale : issue(error);
   const issue = (error: unknown) => error instanceof Error ? error.message : String(error);
   const numbers = ['left', 'top', 'right', 'bottom', 'x', 'y'] as const;
+  const edges = ['left', 'top', 'right', 'bottom'] as const;
+  const layoutArea = () => row().layoutSelection === 'frame' ? row().heroFrame : row().heroKeepClear?.regions.find(r => r.id === row().layoutSelection);
+  const layoutKind = () => row().layoutSelection === 'frame' ? 'frame' as const : 'protection' as const;
   const setText = (id: string, text: string) => { get(id).textContent = text; };
   function invalidate(feature = true) {
     if (feature) mark().confirmation = null;
@@ -47,6 +52,16 @@ export function start(data: BrowserData, api: Contract, copy: Copy, parseJson: (
     overlay.replaceChildren();
     const i = item(), p = i.placement;
     const x = (v: number) => p.translateX + v * p.scale, y = (v: number) => p.translateY + v * p.scale;
+    const rect = (r: Region, cls: string) => element('rect', { x: x(r.left), y: y(r.top), width: (r.right - r.left) * p.scale,
+      height: (r.bottom - r.top) * p.scale, class: cls }, overlay);
+    const frame = gesture?.kind === 'frame' ? frameAt(gesture.end) : row().heroFrame?.bounds;
+    if (frame) {
+      for (const r of [{ left: 0, top: 0, right: i.width, bottom: frame.top }, { left: 0, top: frame.bottom, right: i.width, bottom: i.height },
+        { left: 0, top: frame.top, right: frame.left, bottom: frame.bottom }, { left: frame.right, top: frame.top, right: i.width, bottom: frame.bottom }])
+        if (r.right > r.left && r.bottom > r.top) rect(r, 'discarded');
+      rect(frame, `hero-frame ${row().layoutSelection === 'frame' ? 'layout-selected' : ''}`);
+    }
+    for (const area of row().heroKeepClear?.regions ?? []) if (area.bounds) rect(area.bounds, `protected-area ${area.id === row().layoutSelection ? 'layout-selected' : ''}`);
     for (const [n, f] of row().features.entries()) {
       if (f.region) {
         const r = f.region;
@@ -66,7 +81,7 @@ export function start(data: BrowserData, api: Contract, copy: Copy, parseJson: (
       }
       setText(`detail-label-${n}`, copy.featureOption(n + 1, f.label));
     }
-    if (gesture?.kind === 'box') {
+    if (gesture?.kind === 'box' || gesture?.kind === 'protection') {
       const r = api.box(gesture.start, gesture.end);
       element('rect', { x: x(r.left), y: y(r.top), width: (r.right - r.left) * p.scale, height: (r.bottom - r.top) * p.scale, class: 'draft-region' }, overlay);
     }
@@ -81,7 +96,10 @@ export function start(data: BrowserData, api: Contract, copy: Copy, parseJson: (
     get<HTMLInputElement>('confirm-product').checked = Boolean(row().confirmation);
     get<HTMLInputElement>('attest').checked = Boolean(draft.attestation);
     setText('fact-label', copy.fact(mark().label));
-    setText('active', copy.active(mode === 'pan' ? copy.pan : mode === 'box' ? copy.mark : copy.anchor, draft.feature + 1, mark().label) + ' · ' + copy.direction(mode, Boolean(mark().region), Boolean(mark().anchor), Boolean(mark().confirmation)));
+    setText('active', mode === 'frame' || mode === 'protection'
+      ? copy.layoutDrawing(mode === 'frame' ? copy.layoutFrameTool : copy.layoutAreaTool, mode === 'frame' ? get<HTMLSelectElement>('layout-edge').selectedOptions[0]!.text : copy.area(row().layoutSelection ?? ''))
+      : copy.active(mode === 'pan' ? copy.pan : mode === 'box' ? copy.mark : copy.anchor, draft.feature + 1, mark().label) + ' · ' + copy.direction(mode, Boolean(mark().region), Boolean(mark().anchor), Boolean(mark().confirmation)));
+    layoutProgress();
   }
   function syncNumbers() { for (const key of numbers) get<HTMLInputElement>(key).value = mark().numbers[key]; }
   function modeTo(next: typeof mode) {
@@ -97,7 +115,8 @@ export function start(data: BrowserData, api: Contract, copy: Copy, parseJson: (
   function sizeView() {
     // Fit measures the available stage, leaving space for the adjacent direction and controls.
     const top = viewport.getBoundingClientRect().top + window.scrollY;
-    const available = Math.max(44, window.innerHeight - top - 100);
+    const reserve = get<HTMLDetailsElement>('layout').open ? get('layout-body').offsetHeight + Math.max(0, get('photo-feedback').offsetHeight - 48) + 12 : 0;
+    const available = Math.max(100, window.innerHeight - top - 100 - reserve);
     const side = Math.max(1, Math.floor(Math.min(viewport.clientWidth - 4, available - 4)));
     viewport.style.height = `${side + 6}px`;
     const painted = view === 'fit' ? side : view === 'native' ? item().side / item().placement.scale : item().side * 2;
@@ -119,13 +138,141 @@ export function start(data: BrowserData, api: Contract, copy: Copy, parseJson: (
     get<HTMLInputElement>('title').value = row().title; get<HTMLInputElement>('label').value = mark().label;
     get<HTMLSelectElement>('products').value = draft.selected; get<HTMLSelectElement>('features').value = String(draft.feature);
     setText('source', `${i.id} · ${i.photo} · ${format.dimensionText(i.width, i.height)}`);
-    syncNumbers(); progress(); paint();
+    syncNumbers(); syncLayout(); progress(); paint();
   }
   function changeGeometry(next: Pick<Mark, 'region' | 'anchor'>) {
     const candidate = structuredClone(row()); Object.assign(candidate.features[draft.feature]!, next);
-    api.pair(candidate, item()); Object.assign(mark(), next); mark().numbers = api.numbers(mark());
+    api.pair(candidate, item());
+    const anchor = mark().anchor;
+    if (api.sameBounds(mark().region, next.region) && (anchor === null || next.anchor === null ? anchor === next.anchor : anchor.x === next.anchor.x && anchor.y === next.anchor.y)
+      && numbers.every(k => mark().numbers[k] === api.numbers(next)[k])) return;
+    Object.assign(mark(), next); mark().numbers = api.numbers(mark());
     invalidate(); syncNumbers(); paint(); progress(); say(copy.applied);
   }
+  function layoutProgress() {
+    const r = row();
+    get('frame-review').hidden = !r.heroFrame; get('protection-review').hidden = !r.heroKeepClear;
+    get<HTMLInputElement>('confirm-frame').checked = Boolean(r.heroFrame?.confirmation);
+    get<HTMLInputElement>('confirm-protection').checked = Boolean(r.heroKeepClear?.confirmation);
+    setText('frame-approval', copy.frameApproval(copy.layoutBounds(r.heroFrame?.bounds ?? null)));
+    setText('protection-approval', copy.protectionApproval(r.heroKeepClear?.regions.map(a => `${copy.area(a.id)} ${copy.layoutBounds(a.bounds)}`).join('; ') || copy.layoutEmptyProtection));
+    setText('layout-source', r.heroFrame || r.heroKeepClear ? copy.layoutSource(r.id, r.sourceSha256) : '');
+    setText('layout-empty', !r.heroFrame && !r.heroKeepClear ? copy.layoutNone : r.heroKeepClear?.regions.length === 0 ? copy.layoutEmptyProtection
+      : r.heroKeepClear?.regions.length === 8 ? copy.layoutLimit : '');
+    get<HTMLButtonElement>('add-frame').disabled = Boolean(r.heroFrame);
+    get<HTMLButtonElement>('add-area').disabled = (r.heroKeepClear?.regions.length ?? 0) >= 8;
+  }
+  function syncLayout() {
+    const select = get<HTMLSelectElement>('layout-target'); select.replaceChildren();
+    const options = [...(row().heroFrame ? [{ id: 'frame', name: copy.frame }] : []),
+      ...(row().heroKeepClear?.regions.map(r => ({ id: r.id, name: copy.area(r.id) })) ?? [])];
+    for (const o of options) { const e = document.createElement('option'); e.value = o.id; e.textContent = o.name; select.append(e); }
+    select.value = row().layoutSelection ?? '';
+    get<HTMLSelectElement>('layout-edge').value = row().layoutEdge ?? 'top';
+    const area = layoutArea(); get('layout-editor').hidden = !area;
+    get<HTMLButtonElement>('layout-center').hidden = layoutKind() === 'frame';
+    for (const k of edges) get<HTMLInputElement>('layout-' + k).value = area?.numbers[k] ?? '';
+    layoutProgress();
+  }
+  function invalidateLayout(kind: 'frame' | 'protection') {
+    const scope = kind === 'frame' ? row().heroFrame : row().heroKeepClear;
+    if (scope) scope.confirmation = null;
+    invalidate(false);
+  }
+  function selectRemaining() {
+    const selection = row().heroFrame ? 'frame' : row().heroKeepClear?.regions[0]?.id;
+    if (selection) row().layoutSelection = selection; else delete row().layoutSelection;
+    if (!row().heroFrame && !row().heroKeepClear) delete row().layoutEdge;
+    modeTo('pan'); syncLayout(); paint();
+  }
+  function changeLayout(bounds: Region) {
+    const current = layoutArea(); api.need(current, copy.layoutSelect);
+    const candidate = structuredClone(row());
+    const next = layoutKind() === 'frame' ? candidate.heroFrame : candidate.heroKeepClear?.regions.find(r => r.id === candidate.layoutSelection);
+    api.need(next, copy.layoutSelect); next.bounds = bounds; api.layoutGeometry(candidate, item());
+    if (api.sameBounds(current.bounds, bounds) && api.sameNumbers(current.numbers, api.boundsNumbers(bounds))) return;
+    current.bounds = bounds; current.numbers = api.boundsNumbers(bounds); invalidateLayout(layoutKind());
+    syncLayout(); paint(); progress(); get('message').hidden = true;
+  }
+  function frameAt(p: NativePoint): Region {
+    const frame = row().heroFrame; api.need(frame, copy.layoutSelect);
+    const edge = get<HTMLSelectElement>('layout-edge').value;
+    api.need(edge !== 'move', copy.layoutFrameMove);
+    return { ...frame.bounds, [edge]: edge === 'left' ? p.floorX : edge === 'right' ? p.ceilX : edge === 'top' ? p.floorY : p.ceilY };
+  }
+  function editLayout() {
+    try {
+      api.need(layoutArea(), copy.layoutSelect);
+      if (layoutKind() === 'frame') api.need(get<HTMLSelectElement>('layout-edge').value !== 'move', copy.layoutFrameMove);
+      modeTo(layoutKind()); svg.focus({ preventScroll: true });
+    } catch (error) { say(issue(error), get('layout-edit')); }
+  }
+  button('add-frame', () => {
+    if (row().heroFrame) return;
+    const bounds = { left: 0, top: 0, right: item().width, bottom: item().height };
+    row().heroFrame = { sourceSha256: row().sourceSha256, bounds, numbers: api.boundsNumbers(bounds), confirmation: null };
+    row().layoutSelection = 'frame'; row().layoutEdge = 'top'; invalidateLayout('frame'); syncLayout(); editLayout(); paint();
+  });
+  button('add-area', () => {
+    try {
+      api.need((row().heroKeepClear?.regions.length ?? 0) < 8, copy.layoutLimit);
+      const g = row().heroKeepClear ?? { sourceSha256: row().sourceSha256, regions: [], nextId: 1, confirmation: null };
+      api.need(g.nextId < 1000000, copy.layoutLimit);
+      const id = `area-${g.nextId++}`; g.regions.push({ id, bounds: null, numbers: api.boundsNumbers(null) });
+      row().heroKeepClear = g; row().layoutSelection = id; invalidateLayout('protection'); syncLayout(); modeTo('protection'); paint();
+    } catch (error) { say(issue(error), get('add-area')); }
+  });
+  button('layout-remove', () => {
+    if (!layoutArea()) return;
+    const kind = layoutKind();
+    if (kind === 'frame') delete row().heroFrame;
+    else row().heroKeepClear!.regions = row().heroKeepClear!.regions.filter(r => r.id !== row().layoutSelection);
+    invalidateLayout(kind); selectRemaining(); progress();
+  });
+  button('remove-protection', () => {
+    if (!row().heroKeepClear) return;
+    delete row().heroKeepClear; invalidate(false); selectRemaining(); progress();
+  });
+  button('layout-edit', editLayout);
+  button('layout-center', () => {
+    if (layoutKind() === 'frame' || !layoutArea()) return;
+    const f = row().heroFrame?.bounds ?? { left: 0, top: 0, right: item().width, bottom: item().height };
+    const w = Math.max(1, Math.floor((f.right - f.left) / 10)), h = Math.max(1, Math.floor((f.bottom - f.top) / 10));
+    const left = Math.floor((f.left + f.right - w) / 2), top = Math.floor((f.top + f.bottom - h) / 2);
+    try { changeLayout({ left, top, right: left + w, bottom: top + h }); editLayout(); }
+    catch (error) { say(issue(error), get('layout-center')); }
+  });
+  get<HTMLSelectElement>('layout-target').addEventListener('change', () => {
+    row().layoutSelection = get<HTMLSelectElement>('layout-target').value; revision++; dirty = true; saveState();
+    modeTo('pan'); syncLayout(); paint();
+  });
+  get<HTMLSelectElement>('layout-edge').addEventListener('change', () => {
+    if (!layoutArea()) return;
+    row().layoutEdge = get<HTMLSelectElement>('layout-edge').value as keyof Region | 'move'; revision++; dirty = true; saveState(); modeTo('pan');
+  });
+  for (const k of edges) get<HTMLInputElement>('layout-' + k).addEventListener('input', () => {
+    const area = layoutArea(); if (!area) return;
+    area.numbers[k] = get<HTMLInputElement>('layout-' + k).value; invalidateLayout(layoutKind()); progress();
+  });
+  button('layout-apply', () => {
+    try {
+      const n = layoutArea()?.numbers; api.need(n && edges.every(k => /^\d+$/u.test(n[k]) && Number.isSafeInteger(Number(n[k]))), copy.layoutFour);
+      changeLayout({ left: +n.left, top: +n.top, right: +n.right, bottom: +n.bottom });
+    } catch (error) { say(copy.unsafe + issue(error), get('layout-apply')); }
+  });
+  button('layout-reset', () => {
+    const area = layoutArea(); if (!area || api.sameNumbers(area.numbers, api.boundsNumbers(area.bounds))) return;
+    area.numbers = api.boundsNumbers(area.bounds); invalidateLayout(layoutKind()); syncLayout(); progress();
+  });
+  for (const kind of ['frame', 'protection'] as const) get<HTMLInputElement>('confirm-' + kind).addEventListener('change', e => {
+    const s = kind === 'frame' ? row().heroFrame : row().heroKeepClear;
+    if (!s) { (e.target as HTMLInputElement).checked = false; return; }
+    invalidateLayout(kind);
+    try { if ((e.target as HTMLInputElement).checked) { api.readyScope(row(), item(), kind); s.confirmation = api.scope(data.context, row(), kind); } }
+    catch (error) { say(issue(error), e.target as HTMLElement); }
+    if (s.confirmation) modeTo('pan'); else progress();
+  });
+  get('layout').addEventListener('toggle', () => { modeTo('pan'); sizeView(); });
   function pointer(e: PointerEvent, clip: boolean) {
     const matrix = svg.getScreenCTM(); if (!matrix) return null;
     return api.fromClient(item(), e.clientX, e.clientY, matrix, clip);
@@ -152,8 +299,11 @@ export function start(data: BrowserData, api: Contract, copy: Copy, parseJson: (
       if (g.kind === 'anchor') {
         const inside = pointer(e, false); api.need(inside, copy.padding);
         changeGeometry({ region: mark().region, anchor: { x: inside.floorX, y: inside.floorY } });
-      } else {
+      } else if (g.kind === 'frame') changeLayout(frameAt(end));
+      else if (g.kind === 'protection') changeLayout(api.box(g.start, end));
+      else {
         changeGeometry({ region: api.box(g.start, end), anchor: null });
+        modeTo('anchor');
         if (g.clipped || !pointer(e, false)) say(copy.clipped);
       }
     } catch (error) { paint(); say(issue(error)); }
@@ -165,6 +315,17 @@ export function start(data: BrowserData, api: Contract, copy: Copy, parseJson: (
     if (e.key === 'Escape') { cancelGesture(); modeTo('pan'); return; }
     const vectors: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
     const vector = vectors[e.key]; if (!vector) return; e.preventDefault();
+    if (mode === 'frame' || mode === 'protection') {
+      try {
+        const r = layoutArea()?.bounds; api.need(r, copy.layoutSelect);
+        const edge = get<HTMLSelectElement>('layout-edge').value, dx = vector[0] * (e.shiftKey ? 10 : 1), dy = vector[1] * (e.shiftKey ? 10 : 1);
+        if (edge === 'move') {
+          api.need(mode !== 'frame', copy.layoutFrameMove);
+          changeLayout({ left: r.left + dx, top: r.top + dy, right: r.right + dx, bottom: r.bottom + dy });
+        } else changeLayout({ ...r, [edge]: r[edge as keyof Region] + (edge === 'left' || edge === 'right' ? dx : dy) });
+      } catch (error) { say(copy.unsafe + issue(error)); }
+      return;
+    }
     const r = mark().region, a = mark().anchor; if (!r) { say(copy.noBox); return; }
     const [dx, dy] = vector.map(v => v * (e.shiftKey ? 10 : 1)) as [number, number];
     const target = get<HTMLSelectElement>('nudge').value;
@@ -209,7 +370,7 @@ export function start(data: BrowserData, api: Contract, copy: Copy, parseJson: (
     get('message').hidden = true; invalidate();
     try { if ((e.target as HTMLInputElement).checked) { api.pair(row(), item()); api.readyFeature(mark()); mark().confirmation = api.fact(data.context, row(), mark()); } }
     catch (error) { say(issue(error), e.target as HTMLElement); }
-    progress();
+    if (mark().confirmation) modeTo('pan'); else progress();
   });
   get<HTMLInputElement>('confirm-product').addEventListener('change', e => {
     get('message').hidden = true; invalidate(false);
@@ -270,6 +431,9 @@ export function start(data: BrowserData, api: Contract, copy: Copy, parseJson: (
     const width = get('photo-feedback').clientWidth;
     if (width !== columnWidth) { columnWidth = width; resized(); }
   }).observe(get('photo-feedback'));
+  new ResizeObserver(() => {
+    if (get<HTMLDetailsElement>('layout').open) { cancelGesture(); sizeView(); }
+  }).observe(get('layout-body'));
   window.addEventListener('scroll', () => { if (gesture) { cancelGesture(); say(copy.cancelled); } });
   get('viewport').addEventListener('scroll', () => { if (gesture) { cancelGesture(); say(copy.cancelled); } });
   for (const i of data.context.items) {
