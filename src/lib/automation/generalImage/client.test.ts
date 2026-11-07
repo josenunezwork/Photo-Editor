@@ -1,5 +1,9 @@
 import { GENERAL_IMAGE_CURRENT_REGION_INPUT_SCHEMA } from './currentRegionInputTypes';
 import { GENERAL_IMAGE_DIAGNOSTIC_RASTER_SCHEMA } from './diagnosticRasterTypes';
+import { GENERAL_IMAGE_DIAGNOSTIC_CANDIDATE_SCHEMA } from './diagnosticCandidateTypes';
+import { GENERAL_IMAGE_ORIGINAL_REFERENCE_LIMITS, GENERAL_IMAGE_ORIGINAL_REFERENCE_SCHEMA } from './originalReferenceTypes';
+import { GENERAL_IMAGE_COMPOSITE_OUTPUT_SCHEMA } from './compositeOutputTypes';
+import { GENERAL_IMAGE_INTERMEDIATE_TASK_SCHEMA } from './intermediateTaskTypes';
 import { GENERAL_IMAGE_IMAGE_VARIANTS_SCHEMA } from './imageVariantTypes';
 import { GENERAL_IMAGE_LOCAL_REPAIR_INPUT_SCHEMA } from './localRepairInputTypes';
 import { GENERAL_IMAGE_CONTINUATION_REVIEW_SCHEMA } from './continuationReviewTypes';
@@ -8,7 +12,7 @@ import { GENERAL_IMAGE_REPAIR_INPUT_SCHEMA } from './repairInputTypes';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createGeneralImageWorkerClient, parseGeneralImagePairing } from './client';
 import { GeneralImageWorkerUpdateRequiredError } from './errors';
-import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest } from './types';
+import { GENERAL_IMAGE_MODEL_CALL_CAPACITY_SCHEMA, GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest } from './types';
 const policy = { policyId: 'a'.repeat(64), plannerProvider: 'gemini' as const, plannerAdapterRevision: 'gemini-generate-content-v1' as const, routine: { model: 'configured', maxCostMicrosPerCall: 21000 }, repair: { model: 'repair', maxCostMicrosPerCall: 210000 }, critic: { model: 'critic', maxCostMicrosPerCall: 21000 }, 'expert-critic': { model: 'expert', maxCostMicrosPerCall: 210000 }, maxRepairCallsPerTask: 8, maxConcurrentModelCalls: 4, maxInputTokens: 64000, maxOutputTokens: 8192 };
 const token = 'a'.repeat(64);
 const uri = `http://127.0.0.1:48732#${token}`;
@@ -23,17 +27,41 @@ describe('paired image worker transport', () => {
     expect(parseGeneralImagePairing(uri)?.token).toBe(token);
     for (const bad of [`https://remote.example/#${token}`, `http://localhost:48732#${token}`, `http://127.0.0.1:48732/path#${token}`, `http://user@127.0.0.1:48732#${token}`, `http://127.0.0.1:48732?token=${token}`]) expect(parseGeneralImagePairing(bad)).toBeNull();
   });
-  it('does no request at construction and authenticates a metadata-only status request', async () => {
+  it('does no request at construction and authenticates metadata-only status with the older-variants fallback', async () => {
     vi.stubGlobal('__AGENTIC_PROVIDERS__', true);
-    const fetcher = vi.fn(async () => new Response(JSON.stringify({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'unavailable', provider: 'gemini', model: 'configured', providerReady: false, modelRouting: policy, imageService: null })));
+    const imageService = { provider: 'gemini', model: 'configured-image', executionRevision: 'fixture-v1', maxCostMicrosPerCall: 10 };
+    const base = { version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'unavailable', provider: 'gemini', model: 'configured', providerReady: false, modelRouting: policy, imageService };
+    const originalReference = { version: GENERAL_IMAGE_ORIGINAL_REFERENCE_SCHEMA, ready: false, executionRevision: 'fixture-v1', recipientDigest: token, ...GENERAL_IMAGE_ORIGINAL_REFERENCE_LIMITS };
+    const modelCallCapacity = { version: GENERAL_IMAGE_MODEL_CALL_CAPACITY_SCHEMA, ready: true };
+    let requests = 0;
+    const fetcher = vi.fn(async (_input: RequestInfo | URL, _options?: RequestInit) => {
+      requests += 1;
+      return new Response(JSON.stringify(requests === 1 ? base : { ...base, originalReference, modelCallCapacity }));
+    });
     vi.stubGlobal('fetch', fetcher);
     const client = createGeneralImageWorkerClient(uri);
     expect(fetcher).not.toHaveBeenCalled();
-    expect((await client.status(new AbortController().signal)).runtime).toBe('unavailable');
-    const [url, options] = fetcher.mock.calls[0] as unknown as [string, RequestInit];
-    expect(url).toBe(`http://127.0.0.1:48732/v1/status?features=${GENERAL_IMAGE_REPAIR_INPUT_SCHEMA},${GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA},${GENERAL_IMAGE_CONTINUATION_REVIEW_SCHEMA},${GENERAL_IMAGE_LOCAL_REPAIR_INPUT_SCHEMA},${GENERAL_IMAGE_CURRENT_REGION_INPUT_SCHEMA}`);
-    expect(options.body).toBeNull(); expect(options.redirect).toBe('error'); expect(options.credentials).toBe('omit');
-    expect(options.headers).toEqual({ Authorization: `Bearer ${token}` });
+    expect(await client.status(new AbortController().signal)).toMatchObject({ runtime: 'unavailable', providerReady: false, originalReference, modelCallCapacity });
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    const sharedFeatures = [GENERAL_IMAGE_REPAIR_INPUT_SCHEMA, GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, GENERAL_IMAGE_CONTINUATION_REVIEW_SCHEMA, GENERAL_IMAGE_LOCAL_REPAIR_INPUT_SCHEMA, GENERAL_IMAGE_CURRENT_REGION_INPUT_SCHEMA, GENERAL_IMAGE_INTERMEDIATE_TASK_SCHEMA, GENERAL_IMAGE_COMPOSITE_OUTPUT_SCHEMA, GENERAL_IMAGE_DIAGNOSTIC_RASTER_SCHEMA, GENERAL_IMAGE_DIAGNOSTIC_CANDIDATE_SCHEMA, GENERAL_IMAGE_ORIGINAL_REFERENCE_SCHEMA];
+    const expectedFeatures = [
+      [...sharedFeatures, GENERAL_IMAGE_IMAGE_VARIANTS_SCHEMA, GENERAL_IMAGE_MODEL_CALL_CAPACITY_SCHEMA],
+      [...sharedFeatures, GENERAL_IMAGE_MODEL_CALL_CAPACITY_SCHEMA],
+    ];
+    for (const [index, [url, options]] of fetcher.mock.calls.entries()) {
+      expect(url).toBe(`http://127.0.0.1:48732/v1/status?features=${expectedFeatures[index]!.join(',')}`);
+      expect(options?.method).toBe('GET'); expect(options?.body).toBeNull();
+      expect(options?.redirect).toBe('error'); expect(options?.credentials).toBe('omit');
+      expect(options?.headers).toEqual({ Authorization: `Bearer ${token}` });
+    }
+  });
+  it('requires model-call capacity on the older-variants fallback response', async () => {
+    vi.stubGlobal('__AGENTIC_PROVIDERS__', true);
+    const base = { version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'unavailable', provider: 'gemini', model: 'configured', providerReady: false, modelRouting: policy, imageService: null };
+    const fetcher = vi.fn(async () => new Response(JSON.stringify(base)));
+    vi.stubGlobal('fetch', fetcher);
+    await expect(createGeneralImageWorkerClient(uri).status(new AbortController().signal)).rejects.toBeInstanceOf(GeneralImageWorkerUpdateRequiredError);
+    expect(fetcher).toHaveBeenCalledTimes(2);
   });
   it('rejects malformed wire responses before returning to the controller', async () => {
     vi.stubGlobal('__AGENTIC_PROVIDERS__', true);
