@@ -258,7 +258,12 @@ describe('Inspector text quick actions', () => {
     fireEvent(input, new InputEvent('beforeinput', { bubbles: true, cancelable: true, data: '!', inputType: 'insertText' }));
     input.value = 'Headline!';
     fireEvent.input(input, { bubbles: true, inputType: 'insertText' });
-    useEditorStore.getState().setTextContent(layerId, { bold: true });
+    const beforeExternalEdit = useEditorStore.getState().document!;
+    expect(beforeExternalEdit.layers.find((layer) => layer.id === layerId)?.text?.bold).toBe(true);
+    useEditorStore.getState().setTextContent(layerId, { bold: false });
+    expect(useEditorStore.getState().document).not.toBe(beforeExternalEdit);
+    expect(useEditorStore.getState().document?.revision).toBe(beforeExternalEdit.revision + 1);
+    expect(useEditorStore.getState().document?.layers.find((layer) => layer.id === layerId)?.text?.bold).toBe(false);
     await Promise.resolve();
     fireEvent.blur(input);
     await Promise.resolve();
@@ -276,9 +281,17 @@ describe('Inspector text quick actions', () => {
     fireEvent(input, new InputEvent('beforeinput', { bubbles: true, cancelable: true, data: '!', inputType: 'insertText' }));
     input.value = 'Headline!';
     fireEvent.input(input, { bubbles: true, inputType: 'insertText' });
-    useEditorStore.getState().setTextContent(layerId, { bold: true });
+    const beforeExternalEdit = useEditorStore.getState().document!;
+    expect(beforeExternalEdit.layers.find((layer) => layer.id === layerId)?.text?.bold).toBe(true);
+    useEditorStore.getState().setTextContent(layerId, { bold: false });
+    expect(useEditorStore.getState().document).not.toBe(beforeExternalEdit);
+    expect(useEditorStore.getState().document?.revision).toBe(beforeExternalEdit.revision + 1);
+    expect(useEditorStore.getState().document?.layers.find((layer) => layer.id === layerId)?.text?.bold).toBe(false);
     await Promise.resolve();
     fireEvent.blur(input);
+    await Promise.resolve();
+    expect(input.value).toBe('Headline!');
+    expect(useEditorStore.getState().document?.layers.find((layer) => layer.id === layerId)?.text?.content).toBe('Headline');
     const replacementLayer = createRasterLayer({ id: layerId, name: 'Replacement', width: 120, height: 60 });
     replacementLayer.text = { ...createTextContent(120, 60), content: 'Replacement' };
     await act(async () => {
