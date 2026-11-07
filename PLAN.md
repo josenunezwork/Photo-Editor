@@ -78,6 +78,8 @@ the separate withdrawal list. A conflicting SKU required manual review. A pure
 reorder produced zero cards or withdrawals. An internal SKU rename also produced
 zero cards or withdrawals and explicitly requested a manager’s review.
 
+**Protected photo crops.** The local crop workflow uses marked areas, an optional focal point and an explicit margin to produce requested image sizes. Native-coordinate corrections apply together. Each finished crop receives a separate visual decision. [Operator guide](docs/PHOTO_CROPS.md).
+
 **Reviewing a revised campaign.** The offline comparison shows new or changed images, price changes, holds and buyer-sheet moves before the operator approves the new edition. [Campaign Review Changes](docs/CAMPAIGN_REVIEW_CHANGES.md).
 
 **Campaign editions and client revisions (2026-11-06).** The [campaign edition workflow](docs/CAMPAIGN_EDITIONS.md)
