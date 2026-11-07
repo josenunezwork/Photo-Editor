@@ -9,6 +9,7 @@ The producer reuses `graphicsPack` strict image admission and linear-light resam
 Use local Node 24 and the repository's installed dependencies and Chromium. Generated work must stay outside Git. Every destination directory must be new and its parent must already exist. Quote paths containing spaces.
 
 ```sh
+npm run studio:features -- --help
 npm run studio:features -- prepare --job /local/designer/job.json --out /local/work
 npm run studio:features -- verify --work /local/work
 npm run studio:features -- review --work /local/work \
@@ -91,7 +92,9 @@ Instead of `rows`, the manifest can supply `rowsCsv` and `rowsCsvSha256`. The CS
 id,photo,sha256,title,approved,feature1,feature2
 ```
 
-`approved` is the literal `true`; each feature cell is a JSON object with `label`, `verified`, `anchor` and `region` as above, escaped using ordinary CSV doubled quotes. CSV cells are bounded to 256 characters by the shared parser. Malformed CSV, unknown columns, duplicate/case-colliding ids, unsafe names and paths are refused before output creation.
+`approved` accepts exactly the lowercase literal `true` or `false`. Explicit `false` keeps that row on hold; blanks, other spellings and surrounding whitespace are refused. Each feature cell is a JSON object with `label`, `verified`, `anchor` and `region` as above, escaped using ordinary CSV doubled quotes. A feature's explicit `verified: false` also holds that row. CSV cells are bounded to 256 characters by the shared parser. Headers must be seven separate fields in the exact order above; a quoted comma cannot combine two headers. Malformed CSV, unknown columns, duplicate/case-colliding ids, unsafe names and paths are refused before output creation.
+
+JSON input must have unique decoded keys in every object. Contradictory or repeated `approved`, `verified`, coordinates or other fields are refused, including Unicode-escaped spellings of the same key. The same rule applies inside either CSV feature cell. A later `true` never overrides an earlier `false`. Ordinary whitespace and unique escaped keys remain valid. Jobs and feature cells use the existing strict `studioProof` parser with its 30,000-token and eight-level nesting limits, in addition to the existing byte/row/cell limits. Duplicate input is refused before any output directory is created, including for partial jobs.
 
 `editorial-v1` explicitly selects the fixed typography: supplied font at 72 px landscape / 64 px square for titles, 56 px / 42 px for feature names, dark ink on a quiet neutral background. No fallback font, automatic shrinking or inferred title is accepted. Labels may wrap onto two lines in landscape; square labels use one line. Text that cannot fit at these sizes holds only that target. At 400 px display width feature type is 14 px in both formats. This is a geometric type-size statement, not an automatic human readability guarantee.
 
@@ -111,6 +114,23 @@ The job is bounded to 100 rows / 200 targets, 1 MiB manifest/CSV, 32 MiB per pho
 
 Symlinks, hardlinked input files, special files, path traversal, case/Unicode filename collisions, existing outputs and output-under-input directories are refused. File descriptor and pathname identities fence reads; directory snapshots surround each pass. Source/font/manifest hashes and producer fingerprints are checked again. Verification, review and publish regenerate every candidate and compare the full pixels, encoded PNG bytes, geometry, text metrics, annotated evidence and proof. A saved plan's claimed hashes are never sufficient by themselves. Changed sources, changed producers, extra files, forged plans, tampered outputs and altered approvals require a new preparation/review. Earlier sealed work is verified with its exact original reviewed producer and original inputs. Keep that producer available (the initial release is `71ef7f87d`); the new producer deliberately refuses its old fingerprint. Never rewrite an old plan, completion or approval to make it look newly signed. A fresh unframed preparation preserves the default card pixels, but has its own producer binding and review digest.
 
+The implementation fingerprint includes the strict parser's actual `scripts/studioProof/contract.ts` bytes as well as the existing broad renderer and dependency identity. Preparation completion and approval JSON use that strict parser and fatal UTF-8 decoding. Generated plans are deeper and larger than authored jobs: they retain the existing 16 MiB read limit and must match the producer's exact canonical JSON bytes **before any saved field is used**. Duplicate keys, alternate escaped spellings and noncanonical bytes fail this check; the full reconstruction check still follows. Publication completion remains an exact byte comparison against the reconstructed receipt. No receipt can choose executable code or bypass regeneration.
+
+### Verify a prior completed delivery
+
+Keep the original work folder, original approval and published stage, unchanged source/font/manifest files at their bound paths, and a clean checkout of the matching reviewed producer with its locked dependencies and local Chromium. The saved implementation digest is a content fingerprint, not a Git SHA and not a producer selector. Use the recorded producer SHA from the delivery's qualification/handoff to choose the checkout. Do not copy new producer modules into it or rewrite old pins. With Node 24 on `PATH`, run only verification from that checkout:
+
+```sh
+cd /local/checkouts/matching-producer
+npm run studio:features -- verify --work /local/prior/work \
+  --approval /local/prior/approval/approval.json \
+  --digest ORIGINAL_APPROVAL_SHA256 --published /local/prior/stage
+```
+
+For the sealed initial delivery, the matching producer is `71ef7f87dc376b975bc31e57f52c948b2f15288a`; the original approval digest is `08933db6c7be9cb4ea198b77518b3694f897818acc059e766b4e39ea2c8ae11a`. Its `final-work`, `final-approval/approval.json` and `final-stage` are under `/Users/josenunez/Projects/Photo Editor Research/product-callouts-20261106/qualification/implementation/`. The framed delivery uses producer `e86fed10e3c5570b4ef3f43852111e1d6e8f2630` and its separate original records under `qualification/framing/`. Preserve both histories. Verification does not issue a new approval or retrospectively repair ambiguous creator inputs.
+
+A producer change requires fresh prepare, inspection, exact-digest review and selected publication before claiming a new delivery. Integrating a newer campaign renderer can change this fingerprint even if the same PNG pixels result. Such integration needs fresh product-feature QA and the campaign producer's own compatibility checks; an old approval cannot authorize a new producer. Local input-repair qualification receipts live under `product-callouts-20261106/qualification/input-repair/` outside Git.
+
 SIGINT/SIGTERM stops between bounded operations, closes the private renderer and leaves no valid completion for the unfinished operation. There is no in-place resume or overwrite option. Restart into a new output directory; incomplete folders cannot be reviewed or published. Keep the failed folder for diagnosis. A completed run is verified against current inputs before reuse.
 
 Scoped checks:
@@ -118,7 +138,7 @@ Scoped checks:
 ```sh
 node node_modules/typescript/bin/tsc -p scripts/productFeatures/tsconfig.json
 node node_modules/eslint/bin/eslint.js scripts/productFeatures
-PRODUCT_FEATURES_FONT=/absolute/licensed-font.ttf node node_modules/vitest/vitest.mjs run scripts/productFeatures/contract.test.ts scripts/productFeatures/workflow.process.test.ts
+PRODUCT_FEATURES_FONT=/absolute/licensed-font.ttf node node_modules/vitest/vitest.mjs run scripts/productFeatures/contract.test.ts scripts/productFeatures/io.test.ts scripts/productFeatures/workflow.process.test.ts
 ```
 
 Repository index, central plan and changelog integration remain owned by the coordinating root; this feature owns only `scripts/productFeatures/`, this document and the dedicated package script.

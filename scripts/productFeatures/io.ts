@@ -4,7 +4,10 @@ import { fileURLToPath } from 'node:url';
 import { read, exactFiles } from '../catalogCards/io';
 import { snapshot, unchanged, localPath, outputPath, type Snapshot } from '../graphicsIntake/paths';
 import { createOutput, assertOutsideOutput, writeExclusive, type OutputFolder } from '../graphicsPack/files';
-import { CAPS, demand, sha256, digest, parseJob, type Job } from './contract';
+import { exactKeys } from '../graphicsPack/contract';
+import { parseJson } from '../studioProof/contract';
+import { isRecord } from '@/lib/guards';
+import { CAPS, demand, sha256, digest, json, parseJob, type Job } from './contract';
 export { read, exactFiles, writeExclusive, snapshot, unchanged };
 export interface Inputs { job: Job; manifest: string; manifestSha256: string; font: Buffer; fontPath: string;
   photoRoot: string; photoState: Snapshot; csv?: { path: string; sha256: string }; implementation: string }
@@ -12,7 +15,7 @@ const repo = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const dependencies = ['package-lock.json', 'src/lib/marketplace/resample.ts', 'src/lib/marketplace/layout.ts',
   'src/lib/marketplace/color.ts', 'src/lib/marketplace/types.ts', 'src/lib/guards.ts', 'src/lib/image/pngDecoder.ts',
   'src/lib/dimensions.ts', 'src/lib/shell/copyFormat.ts',
-  'scripts/campaignEditions/core/io.ts', 'scripts/campaignEditions/core/contract.ts'];
+  'scripts/campaignEditions/core/io.ts', 'scripts/campaignEditions/core/contract.ts', 'scripts/studioProof/contract.ts'];
 /** Saved plans never choose executable code. Bind the fixed renderer and read fences as well as this producer. */
 export async function implementation(): Promise<string> {
   const paths: string[] = [];
@@ -28,19 +31,23 @@ export async function implementation(): Promise<string> {
 }
 export async function load(path: string): Promise<Inputs> {
   const manifest = localPath(path), bytes = await read(manifest, CAPS.json);
-  const raw = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+  const raw = parseJsonBytes(bytes);
   let csv: Inputs['csv'];
-  if (raw && Object.hasOwn(raw, 'rowsCsv')) {
-    demand(!Object.hasOwn(raw, 'rows') && typeof raw.rowsCsv === 'string' && /^[a-f0-9]{64}$/u.test(raw.rowsCsvSha256), 'CSV binding required');
+  if (isRecord(raw) && Object.hasOwn(raw, 'rowsCsv')) {
+    exactKeys(raw, ['version', 'photoRoot', 'font', 'designer', 'typography', 'rowsCsv', 'rowsCsvSha256']);
+    demand(typeof raw.rowsCsv === 'string' && typeof raw.rowsCsvSha256 === 'string' && /^[a-f0-9]{64}$/u.test(raw.rowsCsvSha256), 'CSV binding required');
     const csvPath = localPath(resolve(dirname(manifest), localRelative(raw.rowsCsv))), csvBytes = await read(csvPath, CAPS.json);
     demand(sha256(csvBytes) === raw.rowsCsvSha256, 'CSV hash mismatch');
     const modulePath = '../dataMerge/core.mjs';
     const api = await import(modulePath) as { parseCsv(bytes: Buffer): string[][] };
     const [header, ...rows] = api.parseCsv(csvBytes);
-    demand(header?.join(',') === 'id,photo,sha256,title,approved,feature1,feature2', 'exact CSV headers required');
+    const fields = ['id', 'photo', 'sha256', 'title', 'approved', 'feature1', 'feature2'];
+    demand(header?.length === fields.length && header.every((field, index) => field === fields[index]), 'exact CSV headers required');
+    demand(rows.length > 0 && rows.length <= CAPS.rows, 'row count cap');
     raw.rows = rows.map(c => {
-      demand(c.length === 7, 'CSV column count');
-      return { id: c[0], photo: c[1], sha256: c[2], title: c[3], approved: c[4] === 'true', features: [JSON.parse(c[5]!), JSON.parse(c[6]!)] };
+      demand(c.length === fields.length, 'CSV column count');
+      demand(c[4] === 'true' || c[4] === 'false', 'CSV approved must be exactly true or false');
+      return { id: c[0], photo: c[1], sha256: c[2], title: c[3], approved: c[4] === 'true', features: [parseJson(c[5]!), parseJson(c[6]!)] };
     });
     csv = { path: csvPath, sha256: raw.rowsCsvSha256 }; delete raw.rowsCsv; delete raw.rowsCsvSha256;
   }
@@ -51,6 +58,15 @@ export async function load(path: string): Promise<Inputs> {
   demand(photoState.entries.length <= 4096 && photoState.entries.every(e => !e.directory && e.size <= CAPS.photo)
     && photoState.entries.reduce((sum, e) => sum + e.size, 0) <= CAPS.input, 'flat photo directory byte or entry cap');
   return { job, manifest, manifestSha256: sha256(bytes), font, fontPath, photoRoot, photoState, csv, implementation: await implementation() };
+}
+export function parseJsonBytes(bytes: Buffer): unknown {
+  return parseJson(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+}
+/** Generated plans exceed the shared parser's depth/token caps; canonical bytes reject duplicate intent before use. */
+export function parseSavedPlan(bytes: Buffer): unknown {
+  const value: unknown = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+  demand(bytes.equals(Buffer.from(json(value))), 'noncanonical saved plan');
+  return value;
 }
 function localRelative(value: string): string { localPath(value); return value; }
 export async function fence(i: Inputs): Promise<void> {

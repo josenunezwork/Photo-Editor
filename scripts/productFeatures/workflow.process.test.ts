@@ -95,6 +95,52 @@ describe.skipIf(!fontPath)('real local Chromium feature workflow and publication
     expect(holdPlan.outcomes.every((o: { reason: string }) => o.reason.includes('not exactly opaque RGB white'))).toBe(true);
   }, 60_000);
 
+  it('rejects contradictory plan, completion and exact-digest approval bytes', async () => {
+    for (const [name, from, replacements] of [
+      ['plan.json', '"partial": false', ['"partial": true, "partial": false', String.raw`"partial": true, "p\u0061rtial": false`]],
+      ['COMPLETE.json', '"version": 1', ['"version": 0, "version": 1', String.raw`"version": 0, "ver\u0073ion": 1`]],
+    ] as const) {
+      const path = join(work, name), original = await readFile(path, 'utf8');
+      try {
+        for (const replacement of replacements) {
+          await writeFile(path, original.replace(from, replacement));
+          await expect(verify(work)).rejects.toThrow(/noncanonical saved plan|duplicate-json-key/);
+        }
+      } finally { await writeFile(path, original); }
+    }
+    const v = await verify(work), a = await review(work, join(root, 'duplicate-approval'), ['A:square'], false, v.reviewDigest);
+    const original = await readFile(a.approval, 'utf8');
+    for (const key of ['acknowledgeHolds', String.raw`acknowledge\u0048olds`]) {
+      const raw = original.replace('"acknowledgeHolds": false', `"acknowledgeHolds": true, "${key}": false`);
+      await writeFile(a.approval, raw);
+      const out = join(root, 'duplicate-stage');
+      await expect(publish(work, a.approval, sha256(raw), out)).rejects.toThrow('duplicate-json-key');
+      expect(existsSync(out)).toBe(false);
+    }
+  }, 30_000);
+
+  it('preserves explicit CSV holds through partial review and selected publication', async () => {
+    const row = job.rows[0] as Row;
+    const rows = [row, { ...row, id: 'B', approved: false }, { ...row, id: 'C',
+      features: [{ ...row.features[0], verified: false }, row.features[1]] }];
+    const cells = rows.map(r => [r.id, r.photo, r.sha256, r.title, String(r.approved), ...r.features.map(f => JSON.stringify(f))]);
+    const csv = [['id', 'photo', 'sha256', 'title', 'approved', 'feature1', 'feature2'], ...cells]
+      .map(c => c.map(v => `"${v.replaceAll('"', '""')}"`).join(',')).join('\n') + '\n';
+    await writeFile(join(root, 'held.csv'), csv);
+    const { rows: _rows, ...base } = job;
+    const manifest = join(root, 'csv-job.json'), out = join(root, 'csv-work');
+    await writeFile(manifest, json({ ...base, rowsCsv: 'held.csv', rowsCsvSha256: sha256(csv) }));
+    const p = await prepare(manifest, out, { partial: true });
+    expect(p).toMatchObject({ ready: 2, holds: 4, sourceDecodes: 1 });
+    expect(await readFile(join(out, 'A-square.png'))).toEqual(await readFile(join(work, 'A-square.png')));
+    await expect(review(out, join(root, 'csv-no-ack'), ['A:square'], false, p.reviewDigest)).rejects.toThrow(/acknowledgement/);
+    await expect(review(out, join(root, 'csv-held'), ['B:square'], true, p.reviewDigest)).rejects.toThrow(/ready target/);
+    const a = await review(out, join(root, 'csv-approval'), ['A:square'], true, p.reviewDigest);
+    const stage = await publish(out, a.approval, a.approvalDigest, join(root, 'csv-stage'));
+    expect(await readdir(stage.client)).toEqual(['A-square.png']);
+    await expect(verifyPublished(out, a.approval, a.approvalDigest, stage.published)).resolves.toHaveProperty('files', 1);
+  }, 60_000);
+
   it('refuses a counterfeit PNG even when its saved record hash is rewritten', async () => {
     const path = join(work, 'A-landscape.png'), original = await readFile(path), planPath = join(work, 'plan.json'), originalPlan = await readFile(planPath);
     try {

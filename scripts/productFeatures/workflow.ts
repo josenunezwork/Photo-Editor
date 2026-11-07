@@ -7,7 +7,7 @@ import { exactKeys } from '../graphicsPack/contract';
 import { complete } from '../campaignEditions/core/io';
 import { localPath } from '../graphicsIntake/paths';
 import { CAPS, TARGETS, SIZES, Hold, demand, parseRow, digest, sha256, json, type Row } from './contract';
-import { load, read, fresh, fence, snapshot, unchanged, exactFiles, writeExclusive, type Inputs } from './io';
+import { load, read, fresh, fence, snapshot, unchanged, exactFiles, writeExclusive, parseJsonBytes, parseSavedPlan, type Inputs } from './io';
 import { openRenderer, type RenderPlan } from './render';
 import { annotated, annotatedCrops, proof, type Outcome } from './proof';
 export interface RunOptions { partial: boolean; checkStop?: () => void }
@@ -111,7 +111,7 @@ export async function verify(work: string, checkStop?: () => void) {
   const folder = await outputIdentity(localPath(work)), before = await snapshot(folder.path);
   demand(before.entries.every(e => !e.directory && e.size <= 32 * CAPS.json)
     && before.entries.reduce((sum, e) => sum + e.size, 0) <= CAPS.output, 'work byte or shape cap');
-  const saved: unknown = JSON.parse((await read(join(folder.path, 'plan.json'), 16 * CAPS.json)).toString('utf8'));
+  const saved = parseSavedPlan(await read(join(folder.path, 'plan.json'), 16 * CAPS.json));
   exactKeys(saved, ['version', 'manifest', 'manifestSha256', 'fontSha256', 'implementation', 'designer', 'typography', 'partial', 'outcomes', 'evidence', 'sourceDecodes', 'renderWork']);
   demand(saved.version === 1 && typeof saved.manifest === 'string' && typeof saved.partial === 'boolean', 'invalid saved plan');
   const i = await load(saved.manifest);
@@ -124,7 +124,7 @@ export async function verify(work: string, checkStop?: () => void) {
   demand((await read(join(folder.path, 'plan.json'), 16 * CAPS.json)).equals(Buffer.from(json(plan))), 'reconstructed plan mismatch');
   const reviewDigest = digest(plan), page = proof(plan.outcomes, reviewDigest, plan.partial);
   demand((await read(join(folder.path, 'proof.html'), 16 * CAPS.json)).equals(Buffer.from(page)), 'proof page mismatch');
-  const receipt: unknown = JSON.parse((await read(join(folder.path, 'COMPLETE.json'), CAPS.json)).toString('utf8'));
+  const receipt = parseJsonBytes(await read(join(folder.path, 'COMPLETE.json'), CAPS.json));
   exactKeys(receipt, ['version', 'reviewDigest', 'proofSha256', 'sourceDecodes', 'elapsedMs']);
   demand(receipt.version === 1 && receipt.reviewDigest === reviewDigest && receipt.proofSha256 === sha256(page)
     && receipt.sourceDecodes === plan.sourceDecodes && typeof receipt.elapsedMs === 'number' && Number.isSafeInteger(receipt.elapsedMs) && receipt.elapsedMs >= 0, 'completion mismatch');
@@ -154,7 +154,7 @@ async function approved(work: string, approvalPath: string, expectedDigest: stri
   approvalPath = localPath(approvalPath);
   const bytes = await read(approvalPath, CAPS.json);
   demand(/^[a-f0-9]{64}$/u.test(expectedDigest) && sha256(bytes) === expectedDigest, 'exact approval digest mismatch');
-  const v: unknown = JSON.parse(bytes.toString('utf8'));
+  const v = parseJsonBytes(bytes);
   exactKeys(v, ['version', 'reviewDigest', 'selected', 'acknowledgeHolds']);
   demand(v.version === 1 && Array.isArray(v.selected) && v.selected.every(s => typeof s === 'string') && typeof v.acknowledgeHolds === 'boolean', 'invalid approval');
   const verified = await verify(work, checkStop);
