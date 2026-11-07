@@ -86,6 +86,8 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - The optional agentic build can use a paired local SAM 2.1 worker to preview point- or rectangle-prompted object masks and apply an ordinary selection with Undo. Inference runs on the Mac GPU; the existing offline selection model remains available.
 
 ### Fixed
+- Edits to existing text retain the original native pixels for Undo and the first edited raster for Redo. Content, formatting, presets, centering and fitting use the same resource-backed history, including cursor recovery after a completed publication triggers a subscriber error. Text keeps its existing source dimensions.
+- Image diagnostic and marketplace size messages use the shared dimension formatter.
 - Persisted bitmap masks retain their saved orientation when opening PSDs, native projects, Library snapshots and recovered documents.
 - Complex nested layer compositions render and export without the stale optional-sampler feedback error reproduced on a layered branding design.
 - Distinct generated image variants can consume their reserved expert reviews and reach the selector under the existing task budget.

@@ -1809,3 +1809,34 @@ targets marketplace image quality, bounded task admission, ordinary correction
 and return to the same batch, and exact selected export. Image generation may use
 OpenAI as a fallback for Gemini limits under existing authority and capacity.
 Planning, reasoning and harness control continue through Codex CLI.
+
+### 🔵 PSD text history and qualification recovery (2026-11-07)
+
+The isolated quality coordinator combines the reviewed exact-source text history
+repair with worker cleanup and browser diagnostic refactors. Existing text edits
+retain native before pixels and the first rendered after pixels through Undo and
+Redo. The seven ordinary edit paths share checked resource lifecycle, memory
+admission and history retirement. Independent review found a replay-cursor defect
+after subscriber errors and confirmed its repair using actual native publication
+witnesses and direct-substitution negative controls.
+
+Frozen text source d80f67538 passes 363 focused tests and a native GPU trial with
+an imported synthetic PSD, low-alpha pixels, native float values and a live mask.
+The trial takes 1.895 seconds and closes its owned browser/server. Downloaded PSD
+text, font rendering and cropped-source growth require separate qualification.
+
+The coordinator's first verify:quick passes both typechecks and lint. Its
+changed-file test selection discovers zero tests because the uncommitted changes
+are documentation. Worker cleanup regressions pass on baseline and candidate,
+and diagnostic digest parity includes independent fixed hashes and a maximum-size
+raster. The UI contract, comments and import checks pass. Eight missing existing
+documentation index entries are restored, and docs:check passes. Complete combined
+unit, browser, build and fixed-budget gates remain pending. Main stays at c1a01978f.
+
+PSD Normal compositing remains a separate local candidate. Blinded review prefers
+its social-post detail and finds ties on the Branding and Wedding controls. The
+new import mode also narrows existing automation eligibility, so global adoption
+is held for compatibility work. Four actual PSD export/native reopen trials retain
+identical full-image pixels but expose silent Smart Object preview-marker loss in
+PSD exports. A bounded export-warning repair is underway. Detailed sources,
+licenses, images and receipts stay private under psd-track-20261107.

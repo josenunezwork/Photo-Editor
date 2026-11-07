@@ -107,3 +107,19 @@ failures and retain their source cursor when that publication has not occurred.
 Post-publication native pixel verification against arbitrary subscriber resource
 mutation is not established by this document identity witness and remains a
 separate resource-replay qualification boundary.
+
+## Frozen repair qualification
+
+At `d80f67538fbce729fc1dc07a563ee9efc2594476`, the focused text suites pass
+363 tests and both typechecks. Independent review reran the 25 source-history
+cases and approved the bounded replay repair. Native GPU attempt 03 passes on
+that exact source in 1.895 seconds, including the synthetic PSD, native float,
+low-alpha and live-mask checks. Source hashes match before and after, and the
+owned browser and server close. The private receipt is
+`qualification/text-history-01/gpu-attempt-03.receipt.json` under the PSD track.
+
+The combined quality worktree includes the separately reviewed worker and browser
+static-check fixes. Its first `verify:quick` passes both typechecks and lint.
+The changed-file test selection contains only documentation at this point, so it
+discovers zero tests. Complete combined unit and browser qualification remains
+pending. Downloaded PSD text and font compatibility require separate evidence.
