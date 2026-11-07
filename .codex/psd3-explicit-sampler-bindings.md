@@ -66,3 +66,19 @@ PSD qualification axes. A successful GL draw alone cannot qualify them. Root
 owns build/source-closure checks and integration after the evidence supports the
 change. No model, provider, purchase, deployment or global setting change belongs
 to this repair.
+
+## Source freeze
+
+The repair contains seven absent-input sampler assignments across the main and
+adjustment compositors and all three style compositors. Each aliases the base
+texture on unit 0. Present bindings and flags retain their established behavior.
+Root passed 66 source tests, both type gates and changed-file lint. The final GPU
+fixture correction also passed typecheck and lint. Independent review approves
+the production logic and the complete present/absent/present regression matrix.
+
+The prepared tests comprise five unit cases, fourteen targeted GPU cases across
+two formats, and two normal nested-group compositor cases. GPU tests require
+exact absent and restored-zero-coverage pixels, sampler units, Has flags and
+NO_ERROR. A separate unmodified-source checkout will receive only the two new
+test files to demonstrate the failures. Actual counts and failure causes must
+be recorded. Source review alone does not close runtime qualification.

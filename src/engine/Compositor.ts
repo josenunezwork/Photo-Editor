@@ -3012,6 +3012,7 @@ export class Compositor {
       this.adjustmentMixProgram.setUniform('uClipBase', { kind: 'sampler2D', value: 2 });
       this.adjustmentMixProgram.setUniform('uHasClipBase', { kind: 'int', value: 1 });
     } else {
+      this.adjustmentMixProgram.setUniform('uClipBase', { kind: 'sampler2D', value: 0 });
       this.adjustmentMixProgram.setUniform('uHasClipBase', { kind: 'int', value: 0 });
     }
 
@@ -3020,6 +3021,7 @@ export class Compositor {
       this.adjustmentMixProgram.setUniform('uMask', { kind: 'sampler2D', value: 3 });
       this.adjustmentMixProgram.setUniform('uHasMask', { kind: 'int', value: 1 });
     } else {
+      this.adjustmentMixProgram.setUniform('uMask', { kind: 'sampler2D', value: 0 });
       this.adjustmentMixProgram.setUniform('uHasMask', { kind: 'int', value: 0 });
     }
 
@@ -3125,6 +3127,8 @@ export class Compositor {
       this.compositeProgram.setUniform('uMask', { kind: 'sampler2D', value: 2 });
       this.compositeProgram.setUniform('uHasMask', { kind: 'int', value: 1 });
     } else {
+      // Active samplers still participate in feedback validation when their branch is disabled.
+      this.compositeProgram.setUniform('uMask', { kind: 'sampler2D', value: 0 });
       this.compositeProgram.setUniform('uHasMask', { kind: 'int', value: 0 });
     }
 
@@ -3133,6 +3137,7 @@ export class Compositor {
       this.compositeProgram.setUniform('uClipBase', { kind: 'sampler2D', value: 3 });
       this.compositeProgram.setUniform('uHasClipBase', { kind: 'int', value: 1 });
     } else {
+      this.compositeProgram.setUniform('uClipBase', { kind: 'sampler2D', value: 0 });
       this.compositeProgram.setUniform('uHasClipBase', { kind: 'int', value: 0 });
     }
 

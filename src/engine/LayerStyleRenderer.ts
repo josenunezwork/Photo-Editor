@@ -393,6 +393,7 @@ export class LayerStyleRenderer {
       this.styleGradientOverProgram.setUniform('uClipBase', { kind: 'sampler2D', value: 2 });
       this.styleGradientOverProgram.setUniform('uHasClipBase', { kind: 'int', value: 1 });
     } else {
+      this.styleGradientOverProgram.setUniform('uClipBase', { kind: 'sampler2D', value: 0 });
       this.styleGradientOverProgram.setUniform('uHasClipBase', { kind: 'int', value: 0 });
     }
 
@@ -423,6 +424,7 @@ export class LayerStyleRenderer {
       this.styleBevelOverProgram.setUniform('uClipBase', { kind: 'sampler2D', value: 2 });
       this.styleBevelOverProgram.setUniform('uHasClipBase', { kind: 'int', value: 1 });
     } else {
+      this.styleBevelOverProgram.setUniform('uClipBase', { kind: 'sampler2D', value: 0 });
       this.styleBevelOverProgram.setUniform('uHasClipBase', { kind: 'int', value: 0 });
     }
 
@@ -451,6 +453,7 @@ export class LayerStyleRenderer {
       this.styleOverProgram.setUniform('uClipBase', { kind: 'sampler2D', value: 2 });
       this.styleOverProgram.setUniform('uHasClipBase', { kind: 'int', value: 1 });
     } else {
+      this.styleOverProgram.setUniform('uClipBase', { kind: 'sampler2D', value: 0 });
       this.styleOverProgram.setUniform('uHasClipBase', { kind: 'int', value: 0 });
     }
 

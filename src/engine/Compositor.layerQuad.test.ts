@@ -91,7 +91,7 @@ describe('Compositor.drawTextureLayer without a quad', () => {
     expect(uniform(compositor, 'uLayerRotation')).toBe(0);
   });
 
-  it('adds exactly one uniform to the pre-quad sequence and nothing else', () => {
+  it('keeps the quad-free uniform sequence explicit, including inactive sampler bindings', () => {
     const compositor = drawHarness();
     draw(compositor, createRasterLayer({ name: 'Plain', width: 200, height: 80 }), texture(200, 80));
 
@@ -99,7 +99,7 @@ describe('Compositor.drawTextureLayer without a quad', () => {
       'uBase', 'uLayer', 'uDocumentSize', 'uLayerOffset', 'uLayerSize', 'uLayerRotation',
       'uUseHomography',
       'uOpacity', 'uLayerIsDocument', 'uFIndex', 'uBlendSpace', 'uCompositeAtop',
-      'uLegacyComposite', 'uClampBlend', 'uHasBlendIf', 'uHasMask', 'uHasClipBase',
+      'uLegacyComposite', 'uClampBlend', 'uHasBlendIf', 'uMask', 'uHasMask', 'uClipBase', 'uHasClipBase',
     ]);
   });
 
