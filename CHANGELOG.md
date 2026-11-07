@@ -15,6 +15,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 ## [Unreleased]
 
 ### Added
+- Protected Photo Crops creates several requested sizes from each photo while retaining marked content and margins. Designers can correct rectangle coordinates, save framing drafts, and select the exact finished crops. [Photo Crop Workflow](docs/PHOTO_CROPS.md).
 - A private campaign comparison puts changed graphics, prices and buyer-sheet positions together before the next edition is approved. [Campaign Review Changes](docs/CAMPAIGN_REVIEW_CHANGES.md).
 - Designers can draw listing details, crop approved white margins and mark packaging areas to keep clear of callouts in an offline browser proof. Drafts preserve unfinished work. The next anchor step opens automatically after drawing each detail. [Feature Annotation](docs/FEATURE_ANNOTATION.md).
 - Designers can create square and landscape product gallery cards from an approved photo and two marked details. The layout can keep callouts clear of specified packaging text. [Product Feature Graphics](docs/PRODUCT_FEATURES.md).
