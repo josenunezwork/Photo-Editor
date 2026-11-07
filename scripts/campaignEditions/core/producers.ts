@@ -1,5 +1,9 @@
+import type { PlannedCell, PixelPromotion } from '../layouts/index';
 import type { ChannelId, EditionContext, Promotion, RenderedChannel } from '../types';
-export interface LayoutSession { render(channel: ChannelId, promotion: Promotion, photo: Buffer): Promise<RenderedChannel>; close(): Promise<void> }
+export interface LayoutSession { identity?: unknown;
+  planCell?(channel: ChannelId, promotion: PixelPromotion, photo: Buffer): Promise<PlannedCell>;
+  counters?(): { attempts: number; work: number; outputBytes: number; paints: number; encodes: number; reused: number };
+  render(channel: ChannelId, promotion: Promotion, photo: Buffer): Promise<RenderedChannel>; close(): Promise<void> }
 export interface LayoutModule { openLayouts(context: EditionContext): Promise<LayoutSession>; LayoutHold: new (message: string) => Error }
 export interface SheetModule { buildLineSheet(context: EditionContext, promotions: readonly Promotion[], getPhoto: (p: Promotion) => Promise<Buffer>): Promise<{ bytes: Buffer; pages: { page: number; rowIds: string[] }[] }>;
   SheetHold: new (message: string, rowIds: readonly string[]) => Error & { readonly rowIds: readonly string[] } }

@@ -9,6 +9,8 @@ export const nativeLinkName = (row: ReviewRow, target: string): string =>
   `Inspect native ${target} · ${promotionName(row)}`;
 
 export const COPY = {
+  reuseTitle: 'Exact PNG Reuse',
+  reuseIntro: 'Current sources and fit were checked for every eligible cell. Reused PNGs retain exact previous bytes. The buyer PDF is rebuilt. Review every output before granting a new approval.',
   title: 'Campaign Editions Approval Review',
   intro: 'Inspect every promotion in all three layouts, then open every page of the buyer PDF. Compare the visible product, price and SKU with the literal fields below. The approval covers these exact bytes.',
   holds: 'Held cells have no deliverable. Correct the catalog, choose shorter approved wording or a larger original photo as the reason requires, then prepare a new edition. Qualified sibling cells are included only when partial publication was explicitly allowed.',

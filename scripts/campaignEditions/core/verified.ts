@@ -8,7 +8,7 @@ import { checkArtifact } from './artifacts';
 import { verifyZip } from './archive';
 import type { EditionRelease } from '../types';
 
-export interface CheckedPlan { plan: Plan; source: SourceRecord; approval: string; unchanged: () => Promise<void>; unchangedAfterCompletion: () => Promise<void> }
+export interface CheckedPlan { plan: Plan; source: SourceRecord; approval: string; unchanged: () => Promise<void>; unchangedAfterCompletion: () => Promise<void>; preparation?: Record<string, unknown> }
 /** No saved path or module name is used to load source assets or executable code. */
 export async function checked(root: string, kind: 'plan' | 'release', approved?: string, completed = true): Promise<CheckedPlan> {
   const before = await tree(root, CAPS.publicBytes * 2 + 32 * CAPS.json);
@@ -20,7 +20,7 @@ export async function checked(root: string, kind: 'plan' | 'release', approved?:
   await assertJson(join(root, 'private', 'plan.json'), plan);
   const html = await read(join(root, 'proof.html'), CAPS.json);
   // Reconstruct both fixed templates: sealed v1 roots retain their exact proof and approval bytes.
-  const proofVersion = ([1, 2] as const).find(version => html.equals(Buffer.from(proof(plan, provenance, version))));
+  const proofVersion = (plan.version === 2 ? [3] as const : [1, 2] as const).find(version => html.equals(Buffer.from(proof(plan, provenance, version))));
   requireThat(proofVersion !== undefined, 'reviewed-proof-mismatch');
   const approval = seal(plan, provenance, proofVersion);
   if (approved !== undefined) requireThat(hash(approved) === approval.approval, 'approval-digest-mismatch');
