@@ -276,7 +276,12 @@ export function start(data: BrowserData, api: Contract, copy: Copy, parseJson: (
     catch (error) { say(issue(error), e.target as HTMLElement); }
     if (s.confirmation) modeTo('pan'); else progress();
   });
-  get('layout').addEventListener('toggle', () => { modeTo('pan'); sizeView(); });
+  get<HTMLDetailsElement>('layout').addEventListener('toggle', () => {
+    // An opening toggle can arrive after an explicit layout selection; cancel only its pointer preview.
+    if (get<HTMLDetailsElement>('layout').open && (mode === 'frame' || mode === 'protection')) cancelGesture();
+    else modeTo('pan');
+    sizeView();
+  });
   function pointer(e: PointerEvent, clip: boolean) {
     const matrix = svg.getScreenCTM(); if (!matrix) return null;
     return api.fromClient(item(), e.clientX, e.clientY, matrix, clip);

@@ -86,6 +86,9 @@ Open **Hero Layout · Optional** immediately below the photo. The full original,
 feature evidence and anchors remain displayed. The expanded controls scroll independently and
 Fit makes room for them; closing the section restores the original Fit size. Opening, closing,
 selecting a layout area or selecting an edge creates no approval and changes no geometry.
+Opening cancels a pending pointer gesture while preserving an active layout selection, including
+one chosen before the browser delivers the opening notification. Closing cancels the gesture
+and returns to Pan; the saved area, edge and pending pixel fields remain available.
 
 **Add White-Margin Frame** starts an unapproved frame at the full original bounds. Select its
 left, top, right or bottom edge to activate layout editing, then drag from inside the photo.
