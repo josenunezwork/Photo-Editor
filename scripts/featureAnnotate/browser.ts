@@ -97,7 +97,7 @@ export function start(data: BrowserData, api: Contract, copy: Copy, parseJson: (
     get<HTMLInputElement>('attest').checked = Boolean(draft.attestation);
     setText('fact-label', copy.fact(mark().label));
     setText('active', mode === 'frame' || mode === 'protection'
-      ? copy.layoutDrawing(mode === 'frame' ? copy.layoutFrameTool : copy.layoutAreaTool, mode === 'frame' ? get<HTMLSelectElement>('layout-edge').selectedOptions[0]!.text : copy.area(row().layoutSelection ?? ''))
+      ? copy.layoutDrawing(mode === 'frame' ? copy.layoutFrameTool : copy.layoutAreaTool, (mode === 'frame' ? copy.frame : copy.area(row().layoutSelection ?? '')) + ' · ' + get<HTMLSelectElement>('layout-edge').selectedOptions[0]!.text)
       : copy.active(mode === 'pan' ? copy.pan : mode === 'box' ? copy.mark : copy.anchor, draft.feature + 1, mark().label) + ' · ' + copy.direction(mode, Boolean(mark().region), Boolean(mark().anchor), Boolean(mark().confirmation)));
     layoutProgress();
   }
@@ -105,6 +105,7 @@ export function start(data: BrowserData, api: Contract, copy: Copy, parseJson: (
   function modeTo(next: typeof mode) {
     cancelGesture(); get('message').hidden = true; mode = next; svg.classList.toggle('marking', mode !== 'pan');
     for (const tool of ['pan', 'box', 'anchor']) get(`tool-${tool}`).setAttribute('aria-pressed', String(tool === mode));
+    get('layout-edit').setAttribute('aria-pressed', String(mode === 'frame' || mode === 'protection'));
     progress();
   }
   function cancelGesture() {
@@ -151,6 +152,7 @@ export function start(data: BrowserData, api: Contract, copy: Copy, parseJson: (
   }
   function layoutProgress() {
     const r = row();
+    setText('layout-state', mode === 'frame' || mode === 'protection' ? copy.layoutActive : copy.layoutInactive);
     get('frame-review').hidden = !r.heroFrame; get('protection-review').hidden = !r.heroKeepClear;
     get<HTMLInputElement>('confirm-frame').checked = Boolean(r.heroFrame?.confirmation);
     get<HTMLInputElement>('confirm-protection').checked = Boolean(r.heroKeepClear?.confirmation);
@@ -169,6 +171,7 @@ export function start(data: BrowserData, api: Contract, copy: Copy, parseJson: (
     for (const o of options) { const e = document.createElement('option'); e.value = o.id; e.textContent = o.name; select.append(e); }
     select.value = row().layoutSelection ?? '';
     get<HTMLSelectElement>('layout-edge').value = row().layoutEdge ?? 'top';
+    get<HTMLSelectElement>('layout-edge').querySelector<HTMLOptionElement>('[value="move"]')!.disabled = layoutKind() === 'frame';
     const area = layoutArea(); get('layout-editor').hidden = !area;
     get<HTMLButtonElement>('layout-center').hidden = layoutKind() === 'frame';
     for (const k of edges) get<HTMLInputElement>('layout-' + k).value = area?.numbers[k] ?? '';
@@ -200,11 +203,11 @@ export function start(data: BrowserData, api: Contract, copy: Copy, parseJson: (
     api.need(edge !== 'move', copy.layoutFrameMove);
     return { ...frame.bounds, [edge]: edge === 'left' ? p.floorX : edge === 'right' ? p.ceilX : edge === 'top' ? p.floorY : p.ceilY };
   }
-  function editLayout() {
+  function editLayout(focus = true) {
     try {
       api.need(layoutArea(), copy.layoutSelect);
       if (layoutKind() === 'frame') api.need(get<HTMLSelectElement>('layout-edge').value !== 'move', copy.layoutFrameMove);
-      modeTo(layoutKind()); svg.focus({ preventScroll: true });
+      modeTo(layoutKind()); if (focus) svg.focus({ preventScroll: true });
     } catch (error) { say(issue(error), get('layout-edit')); }
   }
   button('add-frame', () => {
@@ -244,11 +247,12 @@ export function start(data: BrowserData, api: Contract, copy: Copy, parseJson: (
   });
   get<HTMLSelectElement>('layout-target').addEventListener('change', () => {
     row().layoutSelection = get<HTMLSelectElement>('layout-target').value; revision++; dirty = true; saveState();
-    modeTo('pan'); syncLayout(); paint();
+    if (layoutKind() === 'frame' && row().layoutEdge === 'move') row().layoutEdge = 'top';
+    syncLayout(); editLayout(false); paint();
   });
   get<HTMLSelectElement>('layout-edge').addEventListener('change', () => {
     if (!layoutArea()) return;
-    row().layoutEdge = get<HTMLSelectElement>('layout-edge').value as keyof Region | 'move'; revision++; dirty = true; saveState(); modeTo('pan');
+    row().layoutEdge = get<HTMLSelectElement>('layout-edge').value as keyof Region | 'move'; revision++; dirty = true; saveState(); editLayout(false);
   });
   for (const k of edges) get<HTMLInputElement>('layout-' + k).addEventListener('input', () => {
     const area = layoutArea(); if (!area) return;
@@ -322,7 +326,10 @@ export function start(data: BrowserData, api: Contract, copy: Copy, parseJson: (
         if (edge === 'move') {
           api.need(mode !== 'frame', copy.layoutFrameMove);
           changeLayout({ left: r.left + dx, top: r.top + dy, right: r.right + dx, bottom: r.bottom + dy });
-        } else changeLayout({ ...r, [edge]: r[edge as keyof Region] + (edge === 'left' || edge === 'right' ? dx : dy) });
+        } else {
+          const delta = edge === 'left' || edge === 'right' ? dx : dy;
+          if (delta !== 0) changeLayout({ ...r, [edge]: r[edge as keyof Region] + delta });
+        }
       } catch (error) { say(copy.unsafe + issue(error)); }
       return;
     }
@@ -337,6 +344,7 @@ export function start(data: BrowserData, api: Contract, copy: Copy, parseJson: (
     } catch (error) { say(copy.unsafe + issue(error)); }
   });
   button('tool-pan', () => modeTo('pan')); button('tool-box', () => modeTo('box')); button('tool-anchor', () => modeTo('anchor'));
+  get('nudge').addEventListener('change', () => modeTo('pan'));
   button('fit', () => viewTo('fit')); button('native', () => viewTo('native')); button('zoom', () => viewTo('zoom'));
   button('centered', () => {
     const i = item(), w = Math.max(24, Math.floor(i.width / 10)), h = Math.max(24, Math.floor(i.height / 10));

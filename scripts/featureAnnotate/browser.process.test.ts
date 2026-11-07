@@ -4,6 +4,7 @@ import { mkdtemp, realpath, writeFile, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { setTimeout as delay } from 'node:timers/promises';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import type { Context, Draft, Item } from './contract';
 import { html } from './html';
@@ -13,8 +14,11 @@ const item: Item = { id: 'A', photo: 'photo.jpg', title: 'Test object', labels: 
   placement: { scale: 3 / 8, translateX: 110, translateY: 0, left: 110, top: 0, right: 848.375, bottom: 960 } };
 const ctx: Context = { edition: 'c'.repeat(64), manifestDigest: 'd'.repeat(64), designer: 'QA only', license: 'Supplied', items: [item] };
 let browser: Browser, root: string, url: string, serial = 0;
+let nextDownload = 0;
 async function downloaded(page: Page): Promise<Draft> {
-  const promise = page.waitForEvent('download'); await page.locator('#save').click();
+  // Chromium limits automatic downloads to ten per second; pace snapshots, not editor input.
+  await delay(Math.max(0, nextDownload - performance.now())); nextDownload = performance.now() + 150;
+  const promise = page.waitForEvent('download', { timeout: 5000 }); await page.locator('#save').click();
   const download = await promise.catch(async () => { throw new Error(await page.locator('#message').textContent() ?? 'Missing download'); });
   const p = join(root, `download-${serial++}.json`); await download.saveAs(p); return JSON.parse(await readFile(p, 'utf8')) as Draft;
 }
@@ -184,6 +188,90 @@ describe('fit-first workspace', () => {
 });
 
 describe('layout gestures and resumable optional scope', () => {
+  for (const touch of [false, true]) it(`routes the visible layout edge to the photo keyboard without moving a confirmed feature (${touch ? 'phone' : 'desktop'})`, async () => {
+    const context = await browser.newContext({ offline: true, viewport: touch ? { width: 390, height: 844 } : { width: 1440, height: 900 },
+      hasTouch: touch, isMobile: touch, deviceScaleFactor: touch ? 2 : 1 });
+    const page = await context.newPage(); await page.goto(url);
+    await page.locator('#details > summary').click();
+    for (const [n, values] of [
+      { left: 960, top: 1325, right: 1120, bottom: 1475, x: 1036, y: 1400 },
+      { left: 1600, top: 1450, right: 1750, bottom: 1600, x: 1675, y: 1525 },
+    ].entries()) {
+      await page.locator('#features').selectOption(String(n));
+      for (const [key, value] of Object.entries(values)) await page.locator('#' + key).fill(String(value));
+      await page.locator('#apply').click(); await page.locator('#confirm-feature').check();
+    }
+    await page.locator('#features').selectOption('0'); await page.locator('#details > summary').click();
+    await page.locator('#layout > summary').click(); await page.locator('#add-frame').click();
+    await page.locator('#layout-top').fill('1200'); await page.locator('#layout-apply').click(); await page.locator('#confirm-frame').check();
+    await page.locator('#confirm-product').check(); await page.locator('#attest').check();
+    const finish = page.waitForEvent('download'); await page.locator('#finish').click(); await finish;
+    const approved = await downloaded(page);
+    await page.locator('#layout-body details > summary').click();
+    expect(await page.locator('#layout-body').textContent()).toContain(COPY.layoutHelp);
+    await page.locator('#layout-edge').focus();
+    await page.locator('#layout-edge').selectOption('bottom'); await page.locator('#layout-edge').selectOption('top');
+    expect(await page.locator('#layout-edge').evaluate(e => document.activeElement === e)).toBe(true);
+    expect(await downloaded(page)).toEqual(approved);
+    await page.locator('#zoom').focus(); await page.keyboard.press('Tab');
+    expect(await page.locator('#surface').evaluate(e => document.activeElement === e)).toBe(true);
+    await page.keyboard.press('ArrowDown'); const changed = await downloaded(page);
+    expect(changed.rows[0]!.heroFrame!.bounds.top).toBe(1201);
+    expect(changed.rows[0]!.features).toEqual(approved.rows[0]!.features);
+    expect(changed.rows[0]!.heroFrame!.confirmation).toBeNull(); expect(changed.rows[0]!.confirmation).toBeNull();
+    expect(changed.attestation).toBeNull(); expect(changed.finished).toBe(false);
+    expect(await page.locator('#layout-edit').getAttribute('aria-pressed')).toBe('true');
+    expect(await page.locator('#layout-state').textContent()).toBe(COPY.layoutActive);
+    await page.locator('#confirm-frame').check(); await page.locator('#confirm-product').check(); await page.locator('#attest').check();
+    const stable = await downloaded(page);
+    await page.locator('#layout-edge').selectOption('top'); await page.locator('#surface').focus(); await page.keyboard.press('ArrowRight');
+    expect(await downloaded(page)).toEqual(stable);
+    await page.locator('#layout-top').fill('unfinished'); await page.locator('#surface').focus(); await page.keyboard.press('ArrowRight');
+    const pending = await downloaded(page); expect(pending.rows[0]!.heroFrame!.numbers.top).toBe('unfinished');
+    const file = join(root, `keyboard-partial-${touch}.json`); await writeFile(file, JSON.stringify(pending));
+    await page.reload(); await page.locator('#load').setInputFiles(file); await page.locator('#replace').click();
+    expect(await downloaded(page)).toEqual(pending); await page.locator('#layout > summary').click();
+    expect(await page.locator('#layout-edge').inputValue()).toBe('top'); expect(await page.locator('#layout-target').inputValue()).toBe('frame');
+    expect(await page.locator('#layout-edit').getAttribute('aria-pressed')).toBe('false');
+    expect(await page.locator('#layout-state').textContent()).toBe(COPY.layoutInactive);
+    await page.locator('#layout-top').focus(); await page.keyboard.press('ArrowDown');
+    await page.locator('#add-area').focus(); await page.keyboard.press('ArrowDown'); expect(await downloaded(page)).toEqual(pending);
+    await page.locator('#layout-reset').click(); await page.locator('#layout-edit').click(); await page.keyboard.press('ArrowDown');
+    const resumed = await downloaded(page); expect(resumed.rows[0]!.heroFrame!.bounds.top).toBe(1202);
+    await page.locator('#tool-pan').click(); await page.locator('#surface').focus(); await page.keyboard.press('ArrowDown');
+    const feature = await downloaded(page); expect(feature.rows[0]!.features[0].region!.top).toBe(1326);
+    expect(feature.rows[0]!.features[0].anchor!.y).toBe(1401); expect(feature.rows[0]!.heroFrame).toEqual(resumed.rows[0]!.heroFrame);
+    await page.locator('#layout-edit').click(); await page.locator('#details > summary').click(); await page.locator('#nudge').selectOption('anchor');
+    await page.locator('#surface').focus(); await page.keyboard.press('ArrowRight'); const anchor = await downloaded(page);
+    expect(anchor.rows[0]!.features[0].anchor!.x).toBe(1037); expect(anchor.rows[0]!.features[0].region).toEqual(feature.rows[0]!.features[0].region);
+    expect(anchor.rows[0]!.heroFrame).toEqual(resumed.rows[0]!.heroFrame);
+    await page.locator('#layout-edge').selectOption('top'); await page.locator('#surface').focus(); await page.keyboard.press('ArrowUp');
+    const back = await downloaded(page); expect(back.rows[0]!.heroFrame!.bounds.top).toBe(1201); expect(back.rows[0]!.features).toEqual(anchor.rows[0]!.features);
+    await context.close();
+  });
+  it('arms the selected protected area, keeps an unfinished selection, and returns from movement to a frame edge', async () => {
+    const context = await browser.newContext({ offline: true }), page = await context.newPage(); await page.goto(url);
+    await page.locator('#details > summary').click(); await page.locator('#centered').click(); await page.locator('#confirm-feature').check();
+    await page.locator('#layout > summary').click(); await page.locator('#add-frame').click(); await page.locator('#confirm-frame').check();
+    for (let n = 0; n < 2; n++) { await page.locator('#add-area').click(); await page.locator('#layout-center').click(); }
+    await page.locator('#confirm-protection').check(); const approved = await downloaded(page);
+    await page.locator('#layout-target').selectOption('area-1'); await page.locator('#layout-edge').selectOption('move');
+    await page.locator('#surface').focus(); await page.keyboard.press('Shift+ArrowRight'); const moved = await downloaded(page);
+    expect(moved.rows[0]!.heroKeepClear!.regions[0]!.bounds!.left).toBe(approved.rows[0]!.heroKeepClear!.regions[0]!.bounds!.left + 10);
+    expect(moved.rows[0]!.heroKeepClear!.regions[1]).toEqual(approved.rows[0]!.heroKeepClear!.regions[1]);
+    expect(moved.rows[0]!.features).toEqual(approved.rows[0]!.features); expect(moved.rows[0]!.heroFrame).toEqual(approved.rows[0]!.heroFrame);
+    await page.locator('#layout-target').selectOption('frame'); expect(await page.locator('#layout-edge').inputValue()).toBe('top');
+    await page.locator('#surface').focus(); await page.keyboard.press('ArrowDown'); const framed = await downloaded(page);
+    expect(framed.rows[0]!.heroFrame!.bounds.top).toBe(1); expect(framed.rows[0]!.heroKeepClear).toEqual(moved.rows[0]!.heroKeepClear);
+    await page.locator('#add-area').click(); await page.locator('#layout-left').fill('1e++');
+    const partial = await downloaded(page), file = join(root, 'keyboard-unfinished.json'); await writeFile(file, JSON.stringify(partial));
+    await page.reload(); await page.locator('#load').setInputFiles(file); await page.locator('#replace').click(); await page.locator('#layout > summary').click();
+    expect(await downloaded(page)).toEqual(partial); expect(await page.locator('#layout-target').inputValue()).toBe('area-3');
+    await page.locator('#layout-edge').selectOption('bottom'); await page.locator('#surface').focus(); await page.keyboard.press('ArrowDown');
+    const refused = await downloaded(page); expect(refused.rows[0]!.heroKeepClear).toEqual(partial.rows[0]!.heroKeepClear);
+    expect(refused.rows[0]!.features).toEqual(partial.rows[0]!.features); expect(refused.rows[0]!.heroFrame).toEqual(partial.rows[0]!.heroFrame);
+    await context.close();
+  });
   for (const touch of [false, true]) it(`keeps the whole source with ${touch ? 'touch' : 'mouse'} frame and protection controls`, async () => {
     const context = await browser.newContext({ offline: true, viewport: touch ? { width: 390, height: 844 } : { width: 1440, height: 900 },
       hasTouch: touch, isMobile: touch, deviceScaleFactor: touch ? 2 : 1 });

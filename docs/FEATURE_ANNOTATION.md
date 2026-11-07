@@ -88,8 +88,13 @@ Fit makes room for them; closing the section restores the original Fit size. Ope
 selecting a layout area or selecting an edge creates no approval and changes no geometry.
 
 **Add White-Margin Frame** starts an unapproved frame at the full original bounds. Select its
-left, top, right or bottom edge and use **Edit Selected Area**, then drag from inside the photo.
-Alternatively, focus the photo and use arrow keys: one native pixel, or ten with Shift. An arrow
+left, top, right or bottom edge to activate layout editing, then drag from inside the photo.
+Alternatively, focus the photo and use arrow keys: one native pixel, or ten with Shift.
+Selecting a layout area also activates it; switching from protected-area movement to a frame
+selects its Top edge. Selection keeps focus on the control, so its own arrow keys still operate
+the selector. Tab to the photo to adjust geometry. **Edit Selected Area** resumes the retained
+selection and focuses the photo. The pressed button, layout status and direction below the photo
+identify the active target. An arrow
 perpendicular to the selected edge is a no-op. The discarded source portion is tinted purple;
 the source itself is never cropped in this preview. Layout Pixel fields and **Apply Layout Pixels**
 provide precise native corrections. Both complete feature boxes and every complete protected area
@@ -121,7 +126,12 @@ output approval.
 An enabled frame or started protection must be completed and explicitly approved, or removed,
 before the row, named attestation or Finish can succeed. Editing geometry or pending fields clears
 that scope's approval and the row/author confirmations; it preserves unrelated feature confirmations.
-Selecting an edge or a no-op arrow does not revoke an approval. Save Draft retains unfinished areas,
+Selecting an edge or a perpendicular no-op arrow changes neither pending fields nor approvals.
+Pan, Escape, view changes, opening/closing Hero Layout, successful scope approval and importing a
+draft leave layout editing inactive. The layout status says so; select an area/edge or choose
+**Edit Selected Area** to resume. In Pan, photo arrows retain the feature **Keyboard nudge target**
+behavior. Choosing a feature nudge target also switches back to Pan.
+Save Draft retains unfinished areas,
 all pending fields, selected product/feature/layout area and edge. Invalid plain pending strings
 (for example `1e++` or `unfinished`) are bounded to 64 characters and are not executed or interpreted
 as geometry. Apply requires exact native integers; approval and Finish require applied canonical
