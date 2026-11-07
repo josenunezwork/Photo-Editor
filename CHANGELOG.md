@@ -15,6 +15,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 ## [Unreleased]
 
 ### Added
+- Designers can create square and landscape product gallery cards from an approved photo and two marked details. The layout can keep callouts clear of specified packaging text. [Product Feature Graphics](docs/PRODUCT_FEATURES.md).
 - [Campaign Packets by Location](docs/CAMPAIGN_LOCATIONS.md) lets a designer assign promotions to stores and publish a separate ZIP and offline proof for each. Each store sees its own offers, prices and available artwork.
 - [Local Camera Intake](docs/CAMERA_INTAKE.md) prepares supported JPEGs at native resolution. A photographer can inspect eligible progressive or color-profiled files one at a time and publish selected appearances as sRGB PNGs.
 - [Client Retouch Requests](docs/CLIENT_RETOUCH.md) lets clients mark a photo and describe each requested change in the offline proof. The studio receives numbered previews, instructions and matching coordinates on each original.
