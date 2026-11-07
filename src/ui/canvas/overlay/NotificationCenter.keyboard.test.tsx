@@ -9,6 +9,7 @@ import type { EditorNotification } from '@/lib/platform/notifications';
 import { TooltipProvider } from '@/ui/primitives';
 
 import { NotificationCenter } from './NotificationCenter';
+import { NOTIFICATION_CENTER_COPY } from './notificationCenterCopy';
 
 beforeEach(() => {
   // JSDOM has no layout observer; Radix's tooltip sizing is independent of
@@ -46,6 +47,56 @@ function center(history: readonly EditorNotification[]) {
 }
 
 describe('Notification Center keyboard access and export', () => {
+  it('keeps ordered import details after dismissal, history reopening and document changes', async () => {
+    const user = userEvent.setup();
+    const details = Array.from({ length: 30 }, (_, index) => ({
+      layerName: 'Same layer',
+      message: `Private detail ${index.toString()}`,
+    }));
+    const notice: EditorNotification = {
+      id: 1, createdAt: Date.now(), message: 'Opened design.psd · warning · +29 more', tone: 'info', details,
+    };
+    function Fixture() {
+      const [active, setActive] = useState<readonly EditorNotification[]>([notice]);
+      const [history, setHistory] = useState<readonly EditorNotification[]>([notice]);
+      const [documentName, setDocumentName] = useState('First document');
+      return (
+        <TooltipProvider>
+          <div id="canvas-workspace" tabIndex={-1}>
+            <button onClick={() => setDocumentName('Second document')} type="button">{documentName}</button>
+            <NotificationCenter
+              active={active}
+              history={history}
+              onClearHistory={() => setHistory([])}
+              onDismiss={() => setActive([])}
+            />
+          </div>
+        </TooltipProvider>
+      );
+    }
+    render(<Fixture />);
+    expect(screen.queryByText('Private detail 0')).toBeNull();
+    await user.click(screen.getByRole('button', { name: `Dismiss notification: ${notice.message}` }));
+    await user.click(screen.getByRole('button', { name: 'First document' }));
+    const bell = screen.getByRole('button', { name: 'Recent notifications, 1 total' });
+    await user.click(bell);
+    const disclosure = screen.getByText(NOTIFICATION_CENTER_COPY.details);
+    disclosure.focus();
+    await user.keyboard('{Enter}');
+    const list = screen.getByRole('list');
+    const rows = within(list).getAllByRole('listitem');
+    expect(rows).toHaveLength(30);
+    expect(rows[0]?.textContent).toBe('“Same layer” — Private detail 0');
+    expect(rows[29]?.textContent).toBe('“Same layer” — Private detail 29');
+    await user.click(screen.getByRole('button', { name: 'Close recent notifications' }));
+    await user.click(bell);
+    await user.click(screen.getByText(NOTIFICATION_CENTER_COPY.details));
+    expect(screen.getByText('Private detail 29', { exact: false })).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Clear notification history' }));
+    expect(screen.queryByText('Private detail 29', { exact: false })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Recent notifications, 1 total' })).toBeNull();
+  });
+
   it('leaves Escape to a recovery dialog after its action moves focus outside history', async () => {
     const user = userEvent.setup();
     render(
@@ -132,7 +183,10 @@ describe('Notification Center keyboard access and export', () => {
   it('keeps useful private display text local while exporting sanitized JSON', async () => {
     const user = userEvent.setup();
     const clipboard = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
-    const notice = notification();
+    const notice = {
+      ...notification(),
+      details: [{ layerName: 'private-layer-SENTINEL', message: 'private-detail-SENTINEL' }],
+    };
     recordDiagnostic({ kind: 'notification', message: notice.message, stack: 'private-stack-SENTINEL' });
     render(center([notice]));
 

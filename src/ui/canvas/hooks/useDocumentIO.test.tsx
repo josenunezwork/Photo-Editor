@@ -114,6 +114,54 @@ function resetTabAndEditorStores(): void {
 }
 
 describe('useDocumentIO', () => {
+  it('captures all PSD import warnings before deferred publication', async () => {
+    const source = createBlankDocument(8, 8, 'Source');
+    const opened = { ...createBlankDocument(8, 8, 'Opened'), layers: [], activeLayerId: null };
+    const warnings = Array.from({ length: 30 }, (_, index) => ({
+      code: `fixture-${index.toString()}`,
+      layerName: 'Same layer',
+      message: `Warning ${index.toString()}`,
+      severity: 'lossy' as const,
+    }));
+    const photoshop = await import('@/lib/project/photoshop');
+    const parse = vi.spyOn(photoshop, 'parsePhotoshopBuffer').mockReturnValue({
+      document: opened, layerAssets: {}, maskAssets: {}, warnings,
+    } as never);
+    const showToast = vi.fn();
+    const ports = {
+      ...lifecyclePorts(source, showToast),
+      isPhotoshop: () => true,
+      compositorRef: { current: { caps: { maxTextureSize: 4096 }, resources: { disposeAll: vi.fn() } } as never },
+    };
+    const deferred: Array<() => void> = [];
+    const file = new File(['psd'], 'design.psd', { type: 'image/vnd.adobe.photoshop' });
+    Object.defineProperty(file, 'arrayBuffer', { value: async () => new Uint8Array([1, 2, 3]).buffer });
+    const { result } = renderHook(() => useDocumentLifecycle(ports));
+    try {
+      await result.current.openPhotoshop(file, {
+        recordRecent: false,
+        deferPublication: (effect) => deferred.push(effect),
+      });
+      expect(showToast).not.toHaveBeenCalled();
+      expect(deferred).toHaveLength(1);
+      warnings[0]!.message = 'Changed later';
+      warnings.reverse();
+      deferred[0]!();
+      expect(showToast).toHaveBeenCalledOnce();
+      const [summary, tone, action, details] = showToast.mock.calls[0]!;
+      expect(summary).toContain('Opened design.psd');
+      expect(tone).toBe('info');
+      expect(action).toBeUndefined();
+      expect(details).toHaveLength(30);
+      expect(details[0]).toEqual({ layerName: 'Same layer', message: 'Warning 0' });
+      expect(details[29]).toEqual({ layerName: 'Same layer', message: 'Warning 29' });
+      expect(Object.isFrozen(details)).toBe(true);
+      expect(Object.isFrozen(details[0])).toBe(true);
+    } finally {
+      parse.mockRestore();
+    }
+  });
+
   it('keeps a mixed drop as an open gesture and reports its omitted file once', async () => {
     const openImage = vi.fn().mockResolvedValue(undefined);
     const showToast = vi.fn();
