@@ -1230,10 +1230,8 @@ describe('evaluatePrecacheManifest', () => {
     // move — no precache eviction ever buys boot a byte. The full argument,
     // including the honest cold-offline cost and the five rejected
     // alternatives, is written on the constant itself.
-    // Repriced 351 -> 356 kB on 2026-09-16 (owner decision, FIX1): measured 346.23 with 4.77 kB
-    // of headroom and no provable reduction left in the aggregate; 356 restores the working
-    // room the 2026-09-05 reprice had. The argument is on the constant; docs/plan/18 § 4 holds
-    // every superseded one.
+    // The current non-Agent allowances cover the lazy size-pack UI and decoder worker.
+    // See docs/plan/18-bundle-fence-history.md for the measured allocation.
     expect(NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES).toBe(543 * KB);
     expect(AGENTIC_NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES).toBe(549 * KB);
     expect([...PRECACHE_ON_DEMAND_EXTENSIONS]).toEqual(['.tflite']);

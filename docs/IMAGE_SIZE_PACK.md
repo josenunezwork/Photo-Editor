@@ -148,47 +148,48 @@ close the dialog, save any open work, and use **Reload App** before trying again
 
 ## Qualification boundary
 
-The implementation spec and its frozen receipt are
-[ISP1](../.codex/isp1-browser-image-size-pack.md). Qualification uses three frozen
-real camera masters with square, landscape and portrait targets. Browser output
-is compared with newly generated ordinary graphics CLI outputs, with independent
-pixel, placement and direct sample checks. Scripted visits establish Fit/Native inspection mechanics; they do not claim
-human or client approval. The later bulk-selection amendment qualifies selection
-without inspection and exact-subset ZIP and OPFS delivery. The OPFS destination
-picker is substituted in that test: persistence in a user-chosen external folder
-remains unqualified. Earlier qualification receipts remain historical evidence.
+The implementation and amendments are recorded in
+[ISP1](../.codex/isp1-browser-image-size-pack.md). The final combined source
+`31228344f085541867d3b98a49b4905bb4e3e969` passed independent production-worker,
+ordinary browser and editable-project qualification on the pinned local Node
+24.20.0 environment. All three ordinary builds passed. Standalone and hosted
+bundle checks passed. Agentic retains its separately recorded Agent-family
+bundle overage.
 
-The later worker-packaging qualification shares one emitted worker artifact
-between fresh processing and ZIP instances. The instances keep separate fixed
-phases, lifetimes and cancellation; preparation and ZIP assembly stay off the UI
-thread. Nine retained real-photo outputs still match the frozen CLI PNG bytes,
-and downloaded selected ZIPs reopen with the exact membership and bytes.
+The 43-photo baseline JPEG cohort produced 129 exact PNG matches against the
+ordinary graphics CLI at three small sizes. Its fixed 22/21-source batches ran
+one shape at a time within the 400-million-work allowance. A separate frozen
+six-source trial used 1080 × 1080, 1600 × 900, 1080 × 1350, 1920 × 1080 and
+1080 × 1920 px. All 30 full-size outputs matched fresh ordinary CLI files
+byte for byte, totaling 14,580,015 bytes. All six 1921 × 1080 px controls were
+held. Full decoded JPEG hashes also matched the retained CLI decoder reference.
+The selected nine-file worker ZIP reopened with exact names and bytes.
 
-The worker-packaging receipt retains its historical Node24.20.0 before/after
-measurements. The common-input follow-up measures all five budget families
-separately for standalone, hosted and agentic builds against the same frozen
-base/runtime. Root owns the measured allocation and combined integration; this
-lane changes no byte allowance or registration. The decoder and size-pack
-artifacts remain first-use, outside startup, preload and install precache.
+Independent ordinary browser tests at 1440 × 900 and 390 × 844 used nine mixed
+JPEG and PNG inputs. Each run produced 15 ready and 12 held outcomes. Selection
+preceded inspection, and all 15 visit records were initially empty. The chosen
+14-file ZIP contained exactly the expected PNGs, totaling 3,555,285 image bytes.
+Hub and File entry, invalid-field focus, processing Stop, completion focus,
+keyboard selection and source/target revocation passed. Eight expanded/collapsed
+portrait/landscape Fit cases and ten dynamic-resize observations showed the
+complete image within the visible area. Native size used one CSS pixel per image
+pixel. A phone follow-up observed reachable Stop during real ZIP computation and
+enabled delivery controls after it settled.
 
-The common-input qualification fixes the complete 43-photo baseline JPEG cohort
-before measurement, rehashes every original, compares actual worker decoded RGBA
-with the frozen graphicsPack decoder, and compares 129 exact PNG outputs with
-ordinary CLI output at square, landscape and portrait sizes. The fixed 22/21-source
-batches run one shape at a time to respect the unchanged 400-million-work cap.
-The retained mixed normal-UI subset includes genuine JPEG, equivalent RGB/RGBA
-PNG, managed canonical PNG and held originals; it exercises keyboard selection,
-exact-subset ZIP reopen, optional inspection and real OPFS readback with a
-substituted picker. Phone/desktop expanded/collapsed portrait/landscape and dynamic
-resize receipts measure full Fit visibility. External user-chosen folder
-persistence remains unqualified. Fresh Claude review and independent UI/pixel
-qualification follow this local freeze; technical parity does not confer
-independent or visual approval.
+Earlier directory tests used real Chromium OPFS writes and readback through a
+substituted destination picker. Persistence in a user-chosen external folder
+remains unqualified. The final browser run exercised real ZIP downloads. Agent
+inspection and technical equality are recorded separately from human or client
+visual approval.
 
-The Full HD follow-up qualifies one already-admitted real JPEG at both exact
-orientations through the emitted production worker against fresh ordinary CLI
-PNG bytes. Focused tests cover the pixel boundary and preserved resource refusals.
-Evidence and the local freeze are under `qualification/full-hd` in the same
-external research directory. The independent six-source real-size cohort and
-fresh Claude review follow the local freeze; earlier cohort, delivery and folder
-qualification boundaries remain as recorded above.
+The optional UI and single shared worker artifact load on first use, outside
+startup, preload and applicable install precache. Processing and ZIP operations
+use separate worker instances with their own cancellation and fixed phases.
+The final build, independent real-size, browser, and integration receipts live
+under `image-size-pack-20261106` in the external Photo Editor Research directory.
+Failed harness attempts and their narrowly corrected locators are retained there.
+
+Both application and script type checks and the import-boundary check passed on
+the combined source. The broader repository still reports seven inherited lint
+errors, a missing service section map, six existing UI-contract findings and the
+separate Agentic Agent-family budget failure. These remain recorded open work.

@@ -550,3 +550,47 @@ external. Direct Vite emission succeeds. The existing non-Agent bundle overage
 remains a root integration hold; no budget is increased. Local qualification
 does not establish publication, fresh Claude acceptance, the independent
 six-source cohort or user-chosen external-folder persistence.
+
+
+## Combined integration qualification — 2026-11-06
+
+Frozen runtime source `31228344f085541867d3b98a49b4905bb4e3e969` includes the
+browser workflow, bulk selection, shared worker, strict common inputs, Full HD
+and bounded type-gate repair. Root independently inspected retained images and
+rehash-compared all 30 full-size worker/CLI PNG pairs plus the selected nine-file
+ZIP. These files use 14,580,015 ready-image bytes. Six above-cap rows held exactly.
+The independent run follows the prospectively frozen six-source amendment.
+
+The final ordinary desktop and phone runs each produced 15 ready and 12 held
+outcomes and delivered 14 selected files with exact names and bytes. All eight
+fixed Fit cases and ten resize observations were fully visible. The phone ZIP
+phase addendum observed an enabled visible Stop and settled enabled controls.
+The initial dim-looking selected controls were a captured 150 ms opacity
+transition. Semantic enabled states and subsequent normal keyboard use passed.
+External user-chosen folder persistence remains unqualified.
+
+The refreshed native source manifest binds 2,934 files, 70,406,642 bytes and source
+digest `b1c2c8a2ae0c33d7357c328c5e935e98270c0488c950c0c75ab5ac5922703d13`.
+Actual npm prepare/verify, both complete ordinary editor round trips, all 29
+F16/RGBA records, full exported PNG equality, original-trigger cancellation and
+25 focused units pass. The selected native package requires designer inspection.
+The original failure residual and all earlier evidence remain preserved.
+
+App/scripts type checks and import boundaries pass. Final integration focused
+suites pass 187 tests, and all three ordinary builds pass. Standalone and hosted
+bundle checkers pass. The Agentic non-Agent aggregate fits its allocation. The
+inherited Agentic Agent-family aggregate remains 105,160 gzip bytes over its
+1,005,000-byte limit. Seven inherited lint errors, missing service section map,
+six UI-contract findings and the historical collision-list failure remain open.
+
+External evidence roots are `qualification/final-build`,
+`independent/common-inputs-real-size/hd-run-01`, `independent/combined-final-ui`
+and `qualification/integrated-release` under `image-size-pack-20261106`.
+Native evidence is `editable-bulk-20261106/independent/combined-final`.
+The final UI manifest SHA is
+`7500875072f1d0068ac01267427a95237a50201a0c492e3678a89e3123eb6b14`.
+Its preservation seal SHA is
+`96ea22fc4979f20ffbb67584f7a78ef528834f3b762b59c25a0ec92659d90e73`.
+The native machine-readable verdict SHA is
+`7f0ac5aa2d5e69dd73cc95754c6f7c90a2b5e4248ddd729fb1cf94ffcec1166d`.
+The root release receipt binds these records to the published commit.
