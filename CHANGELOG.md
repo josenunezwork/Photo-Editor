@@ -16,7 +16,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ### Added
 - A private campaign comparison puts changed graphics, prices and buyer-sheet positions together before the next edition is approved. [Campaign Review Changes](docs/CAMPAIGN_REVIEW_CHANGES.md).
-- Designers can draw the two details for each listing photo in an offline browser proof, save unfinished work, and use the finished markings in Product Feature Graphics. [Feature Annotation](docs/FEATURE_ANNOTATION.md).
+- Designers can draw listing details, crop approved white margins and mark packaging areas to keep clear of callouts in an offline browser proof. Drafts preserve unfinished work. The next anchor step opens automatically after drawing each detail. [Feature Annotation](docs/FEATURE_ANNOTATION.md).
 - Designers can create square and landscape product gallery cards from an approved photo and two marked details. The layout can keep callouts clear of specified packaging text. [Product Feature Graphics](docs/PRODUCT_FEATURES.md).
 - [Campaign Packets by Location](docs/CAMPAIGN_LOCATIONS.md) lets a designer assign promotions to stores and publish a separate ZIP and offline proof for each. Each store sees its own offers, prices and available artwork.
 - [Local Camera Intake](docs/CAMERA_INTAKE.md) prepares supported JPEGs at native resolution. A photographer can inspect eligible progressive or color-profiled files one at a time and publish selected appearances as sRGB PNGs.
