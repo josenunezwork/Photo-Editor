@@ -1660,3 +1660,8 @@ No tests, imports, compiler, lint, build, browser or provider execution ran for 
 source/docs slice; no runtime reliability improvement is established. Product
 changes do not update previously frozen research wrappers automatically. Variants
 implementation status remains separate from its published ADR-first authority.
+
+
+### Product feature graphics (2026-11-06)
+
+[Product Feature Graphics](docs/PRODUCT_FEATURES.md) turns eight real catalog photos and sixteen designer-marked details into sixteen secondary listing cards. The designer can approve an exact-white margin crop and protect original packaging text from callouts. In the bottle trial, both layouts preserved every one of the 82,228 sampled pixels in the two protected regions. The fourteen other card files matched the previous framed edition byte for byte. Each delivery includes only the selected full-size PNGs.
