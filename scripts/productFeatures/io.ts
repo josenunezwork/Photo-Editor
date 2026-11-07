@@ -12,21 +12,53 @@ export { read, exactFiles, writeExclusive, snapshot, unchanged };
 export interface Inputs { job: Job; manifest: string; manifestSha256: string; font: Buffer; fontPath: string;
   photoRoot: string; photoState: Snapshot; csv?: { path: string; sha256: string }; implementation: string }
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
-const dependencies = ['package-lock.json', 'src/lib/marketplace/resample.ts', 'src/lib/marketplace/layout.ts',
-  'src/lib/marketplace/color.ts', 'src/lib/marketplace/types.ts', 'src/lib/guards.ts', 'src/lib/image/pngDecoder.ts',
-  'src/lib/dimensions.ts', 'src/lib/shell/copyFormat.ts',
-  'scripts/campaignEditions/core/io.ts', 'scripts/campaignEditions/core/contract.ts', 'scripts/studioProof/contract.ts'];
+/** Runtime source closure of cli.ts, including fixed dynamic text/CSV imports; checked by implementation.process.test.ts.
+ * Keep commands, tests and installation tooling outside this domain unless execution actually imports them.
+ */
+export const IMPLEMENTATION_SOURCES = [
+  'scripts/campaignEditions/core/contract.ts',
+  'scripts/campaignEditions/core/io.ts',
+  'scripts/campaignEditions/core/producerRuntime.ts',
+  'scripts/campaignEditions/core/renderIdentity.ts',
+  'scripts/campaignEditions/layouts/photo.ts',
+  'scripts/campaignEditions/layouts/policy.ts',
+  'scripts/campaignEditions/layouts/text.ts',
+  'scripts/catalogCards/contract.ts',
+  'scripts/catalogCards/io.ts',
+  'scripts/dataMerge/core.mjs',
+  'scripts/dataMerge/font.mjs',
+  'scripts/dataMerge/render.mjs',
+  'scripts/dataMerge/shaping.mjs',
+  'scripts/graphicsIntake/paths.ts',
+  'scripts/graphicsPack/contract.ts',
+  'scripts/graphicsPack/decode.ts',
+  'scripts/graphicsPack/files.ts',
+  'scripts/graphicsPack/jpegAdmission.ts',
+  'scripts/graphicsPack/render.ts',
+  'scripts/productFeatures/cli.ts',
+  'scripts/productFeatures/contract.ts',
+  'scripts/productFeatures/copy.ts',
+  'scripts/productFeatures/design.ts',
+  'scripts/productFeatures/io.ts',
+  'scripts/productFeatures/keepClear.ts',
+  'scripts/productFeatures/proof.ts',
+  'scripts/productFeatures/render.ts',
+  'scripts/productFeatures/workflow.ts',
+  'scripts/studioProof/contract.ts',
+  'src/lib/dimensions.ts',
+  'src/lib/guards.ts',
+  'src/lib/image/pngDecoder.ts',
+  'src/lib/marketplace/color.ts',
+  'src/lib/marketplace/resample.ts',
+  'src/lib/marketplace/types.ts',
+  'src/lib/shell/copyFormat.ts',
+] as const;
 /** Saved plans never choose executable code. Bind the fixed renderer and read fences as well as this producer. */
 export async function implementation(): Promise<string> {
-  const paths: string[] = [];
-  for (const folder of ['scripts/productFeatures', 'scripts/graphicsPack', 'scripts/graphicsIntake', 'scripts/catalogCards',
-    'scripts/campaignEditions/layouts', 'scripts/dataMerge']) {
-    const state = await snapshot(join(repo, folder));
-    for (const e of state.entries) if (!e.directory && /\.(ts|mjs)$/u.test(e.name) && !/\.test\.|prototype|qualification|board/u.test(e.name)) paths.push(`${folder}/${e.name}`);
-  }
-  paths.push(...dependencies);
   const hashes = [];
-  for (const path of paths.sort()) hashes.push({ path, sha256: sha256(await read(join(repo, path), 4 * CAPS.json)) });
+  for (const path of ['package-lock.json', ...IMPLEMENTATION_SOURCES].sort()) {
+    hashes.push({ path, sha256: sha256(await read(join(repo, path), 4 * CAPS.json)) });
+  }
   return digest(hashes);
 }
 export async function load(path: string): Promise<Inputs> {
