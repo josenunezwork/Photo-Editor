@@ -86,3 +86,25 @@ The qualified patch SHA-256 is
 Independent receipts live under `variant-review-holds-20261106/independent` in
 the private Photo Editor Research workspace. Native source-closure qualification
 and release integration follow this source freeze.
+
+## Native qualification and release
+
+Frozen runtime0a2447993af1c64063a9e66277b76087256866b5 passed fresh paired
+preparation in48.250seconds, pristine verification in47.027seconds and ordinary
+Save As/reopen/export in37.039seconds. All29 native F16/RGBA witnesses, saved
+layer PNGs and semantic structures match prior combined controls. Four full
+PNG exports have zero changed pixels. Root rehashed all44 evidence artifacts.
+
+The source closure changes one of2,934rows, the Node worker service, by199bytes.
+Browser source, dependencies and lifecycle modules are byte-identical to the
+prior qualification. The complete earlier edit/history/cancellation evidence is
+retained by this scoped comparison. Current Chrome bytes are pinned. Historical
+Chrome binary hashes were absent, while CDP identity and Metal settings match.
+
+Fresh read-only Claude review approved the implementation. No provider or paid
+image call was made. The native package carries native-review-required for final
+designer inspection. Repository-wide inherited lint, docs/UI-contract and Agent
+bundle findings remain separately recorded in the preceding combined round.
+Evidence lives under variant-review-holds-20261106/native-qualification in the
+private research workspace. The sealed verdict SHA-256 is
+`b2b1989482a536df19305d4f13ebd732a634ec01b4bf203b8a4d014e59d67c0f`.

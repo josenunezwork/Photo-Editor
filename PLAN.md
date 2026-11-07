@@ -1737,6 +1737,13 @@ within its prefunded review and selector holds. All 51 independent service and
 registry tests pass, along with both TypeScript gates. The repair fixture also
 checks illegal support registration and escape against a valid activation.
 
-This bounded change is frozen for native source-closure qualification and fresh
-read-only review. Its tests establish reservation and execution behavior. Actual
-finished-image quality and model routing remain separate qualification tracks.
+The frozen runtime0a2447993af1c64063a9e66277b76087256866b5 passed fresh paired
+native preparation, pristine verification and ordinary Save As/reopen/export.
+All29 native resource witnesses and saved layer members match prior controls.
+Four full exported PNGs have zero changed pixels. Browser source, dependencies
+and lifecycle identity support retaining the earlier full edit/history/cancel
+proof. Current Chrome bytes are pinned, while historical binary hashes were
+unavailable. Fresh read-only Claude source review approved the implementation.
+These tests establish reservation, execution and native persistence behavior.
+Actual finished-image quality and model routing remain separate qualification
+tracks. Private receipts are under variant-review-holds-20261106.
