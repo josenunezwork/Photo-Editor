@@ -1,3 +1,4 @@
+import type { createGeneralImagePreview } from '@/lib/automation/generalImage/pixels';
 import { GENERAL_IMAGE_TEST_POLICY, generalImageTestTurn, generalImageTestImplementation } from '@/test/generalImageModelFixture';
 import { describe, expect, it, vi } from 'vitest';
 import {
@@ -30,7 +31,7 @@ function deferred<T>() {
 
 function fixture(options: {
   now?: () => number;
-  createPreview?: (image: GeneralImagePixels, assetId: string, role: 'source' | 'reference' | 'candidate' | 'region') => Promise<{ assetId: string; role: 'source' | 'reference' | 'candidate' | 'region'; width: number; height: number; dataUrl: string }>;
+  createPreview?: typeof createGeneralImagePreview;
 } = {}) {
   const source = asset('source', 'source');
   const worker: GeneralImageWorkerPort = {
@@ -489,8 +490,8 @@ describe('general image steering runtime', () => {
   });
 
   it('does not dispatch a stale critic after direction arrives during candidate preview preparation', async () => {
-    const candidatePreview = deferred<{ assetId: string; role: 'source' | 'reference' | 'candidate' | 'region'; width: number; height: number; dataUrl: string }>();
-    const createPreview = vi.fn(async (image: GeneralImagePixels, assetId: string, role: 'source' | 'reference' | 'candidate' | 'region') => {
+    const candidatePreview = deferred<Awaited<ReturnType<typeof createGeneralImagePreview>>>();
+    const createPreview = vi.fn<typeof createGeneralImagePreview>(async (image, assetId, role) => {
       if (role === 'candidate') return candidatePreview.promise;
       return { assetId, role, width: image.width, height: image.height, dataUrl: 'data:image/png;base64,AA==' };
     });

@@ -762,7 +762,7 @@ describe('negotiated localized critic evidence', () => {
     const islandFinding: GeneralImageQualityFinding = {
       ...seam,
       bbox: { x: 0.12, y: 0.14, width: 0.1, height: 0.1 },
-      category: 'incomplete-application',
+      category: 'other',
       sourceObservation: 'White paint surrounds the door handle recess.',
       candidateObservation: 'The recess ring remains original white inside the teal door panel.',
     };

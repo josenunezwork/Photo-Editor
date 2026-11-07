@@ -22,7 +22,7 @@ function id(v: unknown): v is string { return typeof v === 'string' && /^[A-Za-z
 function digest(v: unknown): v is string { return typeof v === 'string' && /^[a-f0-9]{64}$/.test(v); }
 function integer(v: unknown, max = Number.MAX_SAFE_INTEGER, min = 0): v is number { return typeof v === 'number' && Number.isSafeInteger(v) && v >= min && v <= max; }
 function bit(v: unknown): v is 0 | 1 { return v === 0 || v === 1; }
-function text(v: unknown, max = GENERAL_IMAGE_LIMITS.maxGoalCharacters, min = 1): v is string { return typeof v === 'string' && v.length <= max && v.trim().length >= min; }
+function text(v: unknown, max: number = GENERAL_IMAGE_LIMITS.maxGoalCharacters, min = 1): v is string { return typeof v === 'string' && v.length <= max && v.trim().length >= min; }
 function ids(value: unknown): readonly string[] | null {
   const items = readDenseDataArray(value, GENERAL_IMAGE_LIMITS.maxRequirements);
   return items && items.every(id) && new Set(items).size === items.length ? Object.freeze(items as string[]) : null;

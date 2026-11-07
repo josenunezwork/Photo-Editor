@@ -6,14 +6,14 @@ import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import type { GeneralImageMethodRegionPreparationResult } from '@/lib/automation/generalImage/methodRegionPreparationTypes';
 import { describe, expect, it, vi } from 'vitest';
-import { GENERAL_IMAGE_PROTOCOL, type GeneralImagePixels } from '@/lib/automation/generalImage/types';
+import { GENERAL_IMAGE_PROTOCOL, type GeneralImagePixels, type GeneralImagePreview } from '@/lib/automation/generalImage/types';
 import { GENERAL_IMAGE_METHOD_SCHEMA, GENERAL_IMAGE_METHOD_SCHEMA_V2, type GeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodTypes';
 import { digestGeneralImageMethodDefinition, digestGeneralImageMethodInvocation } from '@/lib/automation/generalImage/methodProtocol';
 import { digestGeneralImageCohortManifest, digestGeneralImageCohortVisualRequirements } from '@/lib/automation/generalImage/cohortProtocol';
 import { digestGeneralImageImageServiceContext } from '@/lib/automation/generalImage/imageServiceContext';
 import { GeneralImageImageServiceError } from '@/lib/automation/generalImage/errors';
 import { digestGeneralImagePixels } from '@/lib/automation/generalImage/pixelDigest';
-import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import { createGeneralImagePreviewCrop, decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import type { GeneralImageCohortWorkerPort } from '@/lib/automation/generalImage/cohortTypes';
 import { generalImageTestTurn, GENERAL_IMAGE_TEST_POLICY } from '@/test/generalImageModelFixture';
 import { runGeneralImageMethodItem } from './generalImageMethodItemRunner';
@@ -31,7 +31,7 @@ async function fixture(canary = true, prepared = false) {
   const receipt = { cohortId: 'cohort-1', manifestDigest, admissionId: 'admission-1' };
   const worker: GeneralImageCohortWorkerPort = { status: vi.fn(), admitCohort: vi.fn(), admitItem: vi.fn().mockResolvedValue({ ...receipt, itemId: item.itemId, taskId: 'task-1', sourcePixelDigest: item.sourcePixelDigest, methodContentDigest: manifest.method.contentDigest, invocationDigest: item.invocationDigest, visualRequirementsDigest: await digestGeneralImageCohortVisualRequirements(manifest.visualRequirements), budgets: manifest.budgets }), continueCohort: vi.fn(), stopCohort: vi.fn(), experiment: vi.fn().mockResolvedValue({ kind: 'candidate', pixels: encodeGeneralImagePixels(1, 1, new Uint8Array([90, 40, 50, 1]))!, report: { summary: 'Tint', measurements: {} } }), imageEdit: vi.fn(), cancel: vi.fn(), propose: vi.fn().mockImplementation(async request => generalImageTestTurn(request, { kind: 'critique', verdict: 'accept', summary: 'Tint visible.', issues: [], metRequirementIds: ['req-1'], unmetRequirementIds: [] })) };
   const controller = new AbortController();
-  const input = { manifest, manifestDigest, receipt, item, taskId: 'task-1', source, signal: controller.signal, budget: { reserve: vi.fn().mockResolvedValue({ dispatched: vi.fn(), releaseNotSent: vi.fn() }) }, preview: async (pixels: GeneralImagePixels, assetId: string, role: 'source' | 'reference' | 'candidate' | 'region') => ({ assetId, role, width: pixels.width, height: pixels.height, dataUrl: 'data:image/png;base64,AA==' }) };
+  const input = { manifest, manifestDigest, receipt, item, taskId: 'task-1', source, signal: controller.signal, budget: { reserve: vi.fn().mockResolvedValue({ dispatched: vi.fn(), releaseNotSent: vi.fn() }) }, preview: async (pixels: GeneralImagePixels, assetId: string, role: GeneralImagePreview['role']) => ({ assetId, role, width: pixels.width, height: pixels.height, dataUrl: 'data:image/png;base64,AA==' }) };
   return { worker, input, controller };
 }
 async function configurePreparation(f: Awaited<ReturnType<typeof fixture>>) {
@@ -70,7 +70,7 @@ describe('compute-only cohort item', () => {
     vi.mocked(f.worker.propose).mockImplementation(async request => generalImageTestTurn(request, request.previews.some(preview => preview.role === 'region')
       ? { kind: 'critique', verdict: 'accept', summary: 'Support checked.', issues: [], metRequirementIds: ['req-1'], unmetRequirementIds: [] }
       : { kind: 'inspect', views: [{ assetId: 'prepared-support', rect: { x: 0, y: 0, width: 1, height: 1 } }] }));
-    const crop = vi.fn(async (pixels: GeneralImagePixels, assetId: string, role: 'source' | 'reference' | 'candidate' | 'region', rect: { x: number; y: number; width: number; height: number }) => ({ assetId, role, width: rect.width, height: rect.height, dataUrl: 'data:image/png;base64,AA==', crop: { ...rect, sourceWidth: pixels.width, sourceHeight: pixels.height } }));
+    const crop = vi.fn<typeof createGeneralImagePreviewCrop>(async (pixels, assetId, role, rect) => ({ assetId, role, width: rect.width, height: rect.height, dataUrl: 'data:image/png;base64,AA==', crop: { ...rect, sourceWidth: pixels.width, sourceHeight: pixels.height } }));
     expect(await runGeneralImageMethodItem(f.worker, { ...f.input, previewCrop: crop })).toMatchObject({ status: 'ready' });
     expect(crop).toHaveBeenCalledWith(expect.anything(), 'prepared-support', 'region', { x: 0, y: 0, width: 1, height: 1 });
     const followup = vi.mocked(f.worker.propose).mock.calls[1]![0];

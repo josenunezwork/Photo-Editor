@@ -5,7 +5,7 @@ import { GENERAL_IMAGE_REPAIR_INPUT_SCHEMA, type GeneralImageRepairActivation, t
 import type { GeneralImageWorkingAcceptedReview, GeneralImageWorkingOutputProof } from '@/lib/automation/generalImage/workingInputTypes';
 import { prepareGeneralImageModelContract } from './modelContract';
 import { createRoutingPolicy } from './providerRouting';
-import { WorkingInputRegistry } from './workingInputRegistry';
+import { WorkingInputRegistry, getWorkingImageExecutionIdentity } from './workingInputRegistry';
 
 const policy=createRoutingPolicy('gpt-6.1-terra','gpt-6.1-sol');
 const service={provider:'openai',model:'test-image',executionRevision:'openai-image-png-v2',maxCostMicrosPerCall:1000};
@@ -36,7 +36,9 @@ describe('private canonical REVISE repair input',()=>{
     const f=await fixture();const reviewed=await f.review();expect(reviewed.workingAcceptedReview).toBeNull();const receipt=reviewed.workingRepairReview!;expect(receipt).toMatchObject({verdict:'revise',outputId:f.output.outputId,summary:'The first part needs another adjustment',issues:['Preserve the visible edge']});
     const activation=(await f.registry.activateRepair(f.activationRequest(receipt),signal))!;expect(activation).not.toBeNull();expect('acceptedReviewId' in activation).toBe(false);
     const request=f.imageRequest(activation);const calls=await Promise.all([f.registry.consumeRepair(request,signal),f.registry.consumeRepair(request,signal)]);const consumed=calls.find(Boolean)!;expect(calls.filter(Boolean)).toHaveLength(1);expect(consumed.pixels).toEqual(f.candidate);expect(consumed.effectiveMask).toEqual(f.footprint);
-    const childPixels=px([120,20,30,255,40,50,60,255,80,90,100,1]);const child=await f.registry.registerOutput({kind:'image-service',pixels:childPixels,input:consumed.pixels,inputToken:consumed.token,effectiveMask:consumed.effectiveMask},signal);expect(child).not.toBeNull();expect(f.registry.outputLineage(child!)).toMatchObject({purpose:'reviewed-repair',parentOutputId:f.output.outputId,acceptedReviewId:null,reviseReviewId:receipt.reviseReviewId,reviewSequence:receipt.reviewSequence,effectiveMaskSha256:f.output.effectiveMaskSha256});
+    const witness=f.registry.referenceImageExecution(consumed.token)!;expect(witness).not.toBeNull();expect(getWorkingImageExecutionIdentity(witness)).toMatchObject({purpose:'reviewed-repair',outputId:f.output.outputId,serviceContextDigest:f.output.serviceContextDigest,reviewId:receipt.reviseReviewId});
+    expect(f.registry.referenceImageExecution({...consumed.token})).toBeNull();
+    const childPixels=px([120,20,30,255,40,50,60,255,80,90,100,1]);const child=await f.registry.registerOutput({kind:'image-service',pixels:childPixels,input:consumed.pixels,inputToken:consumed.token,effectiveMask:consumed.effectiveMask},signal);expect(child).not.toBeNull();expect(getWorkingImageExecutionIdentity(witness)).toBeNull();expect(f.registry.outputLineage(child!)).toMatchObject({purpose:'reviewed-repair',parentOutputId:f.output.outputId,acceptedReviewId:null,reviseReviewId:receipt.reviseReviewId,reviewSequence:receipt.reviewSequence,effectiveMaskSha256:f.output.effectiveMaskSha256});
     expect(await f.registry.registerOutput({kind:'image-service',pixels:childPixels,input:consumed.pixels,inputToken:consumed.token,effectiveMask:consumed.effectiveMask},signal)).toBeNull();expect(await f.registry.activateRepair(f.activationRequest(receipt),signal)).toBeNull();
   });
   it('refuses unreviewed, ACCEPT, REJECT, UNCERTAIN, incomplete coverage and forged canonical evidence',async()=>{

@@ -236,7 +236,7 @@ export class IntermediateArtifactTaskHost {
     finally { signal.removeEventListener('abort', abort); }
   }
   generate(prompt: string, synthesis: Uint8Array, signal: AbortSignal): Promise<GeneralImageIntermediateGenerateResult> {
-    return this.#run('image',signal, async () => {
+    return this.#run('image',signal, async (): Promise<GeneralImageIntermediateGenerateResult> => {
       const rgba = new Uint8Array(synthesis.length * 4); for (let i = 0; i < synthesis.length; i++) rgba[i * 4 + 3] = synthesis[i]!;
       try {
         const generated = await this.#executor.generate({ prompt, synthesisMask: { width: this.#options.source.width, height: this.#options.source.height, rgba } });
@@ -244,7 +244,7 @@ export class IntermediateArtifactTaskHost {
         if (!this.#generated) throw unavailable();
         const preview = await createGeneralImagePreview(this.#generated, generated.artifact.artifactId, 'reference');
         this.#generated = null;
-        return { ...this.#resultBinding(), ...generated, preview };
+        return { ...this.#resultBinding(), ...generated, preview: { assetId: preview.assetId, role: 'reference', width: preview.width, height: preview.height, dataUrl: preview.dataUrl } };
       } finally { rgba.fill(0); synthesis.fill(0); this.#generated = null; }
     });
   }

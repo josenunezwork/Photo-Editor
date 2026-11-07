@@ -89,7 +89,11 @@ describe('private accepted CURRENT region registry',()=>{
   const regional=await f.working.consumeCurrentRegion(f.request(binding,'new-planter'),f.regions,signal);expect(regional).not.toBeNull();expect(regional!.effectiveMask).not.toEqual(wallOnly);
  });
  it('keeps local accepted Python usable without any image service while recording mandatory parent evidence',async()=>{
-  const f=await fixture(false);expect(f.resolved.requiresExpertReview).toBe(false);expect(await f.working.consumeCurrentRegion(f.request(),f.regions,signal)).not.toBeNull();
+  const f=await fixture(false);expect(f.resolved.requiresExpertReview).toBe(false);
+  const consumed=(await f.working.consumeCurrentRegion(f.request(),f.regions,signal))!;expect(consumed).not.toBeNull();
+  expect(f.working.referenceImageExecution(consumed.token)).toBeNull();
+  const output=await f.working.registerOutput({kind:'python',pixels:final,input:consumed.pixels,effectiveMask:consumed.effectiveMask,inputToken:consumed.token},signal);
+  expect(output).not.toBeNull();expect(output!.serviceContextDigest).toBeNull();
  });
  it('rejects protected pixels, parent context loss, alpha drift and tokens invalidated after consumption',async()=>{
   for(const bad of [px([11,20,30,255,110,50,60,255,180,30,30,255,70,80,90,0]),px([10,20,30,255,40,50,60,255,180,30,30,255,70,80,90,0]),px([10,20,30,255,110,50,60,255,180,30,30,254,70,80,90,0])]){const f=await fixture(),consumed=(await f.working.consumeCurrentRegion(f.request(),f.regions,signal))!;expect(await f.working.registerOutput({kind:'python',pixels:bad,input:consumed.pixels,effectiveMask:consumed.effectiveMask,inputToken:consumed.token},signal)).toBeNull();f.working.discardInput(consumed.token);}
