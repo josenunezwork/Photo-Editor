@@ -113,6 +113,7 @@ organize related records and do not determine implementation status.
 | [`gia-gemini-2k-image-option.md`](gia-gemini-2k-image-option.md) | Trusted opt-in 2K image carrier with unchanged task limits and 1K default |
 | [`gia-experimental-original-detail-image.md`](gia-experimental-original-detail-image.md) | Explicit Node-only Gemini native ORIGINAL detail reference experiment with unchanged default transport |
 | [`gia-jpeg-runner-qualification.md`](gia-jpeg-runner-qualification.md) | Exact-lock worker execution qualification with a retained baseline coverage refusal |
+| [`gia-worker-static-gates.md`](gia-worker-static-gates.md) | Worker cleanup semantics and inherited static-check recovery |
 | [`north-star-outcome-editor.md`](north-star-outcome-editor.md) | North star — the Outcome Editor |
 | [`north-star-one-agent-surface.md`](north-star-one-agent-surface.md) | North star — One Agent Surface (OAS): the ladder moves into the grant; one intake, four consent rungs, pauses inside the run (2026-09-16) |
 | [`north-star-ux-agent-improvements.md`](north-star-ux-agent-improvements.md) | North star — the UX and agent improvement sweep (2026-08-24) |

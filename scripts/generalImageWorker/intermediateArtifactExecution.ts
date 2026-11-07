@@ -144,18 +144,20 @@ export class IntermediateArtifactExecution {
     this.pendingStages.add(settled);
     let releaseTask: (() => void) | null = null;
     let releaseResource: (() => void) | null = null;
+    let outcome: { ok: true; value: T } | { ok: false; error: unknown };
     try {
       releaseTask = await scheduler.acquireTask(registry.grant.taskId, signal);
       this.current(signal);
       releaseResource = await (kind === 'image' ? scheduler.acquireImage(signal) : kind === 'model' ? scheduler.acquireModel(signal) : scheduler.acquireSandbox(signal));
       this.current(signal);
-      return await action(signal);
-    } finally {
-      try {
-        try { releaseResource?.(); } finally { releaseTask?.(); }
-      } catch (error) { this.releaseFailed = true; throw error; }
-      finally { this.pendingStages.delete(settled); settle(); }
-    }
+      outcome = { ok: true, value: await action(signal) };
+    } catch (error) { outcome = { ok: false, error }; }
+    try {
+      try { releaseResource?.(); } finally { releaseTask?.(); }
+    } catch (error) { this.releaseFailed = true; throw error; }
+    finally { this.pendingStages.delete(settled); settle(); }
+    if (!outcome.ok) throw outcome.error;
+    return outcome.value;
   }
 
   async generate(input: Readonly<{ prompt: string; synthesisMask: IntermediateRaster }>): Promise<Readonly<{ artifact: GeneralImageIntermediateArtifact; chargedMicros: number; costStatus: 'upper-bound' | 'reported' }>> {
@@ -253,15 +255,15 @@ export class IntermediateArtifactExecution {
         if (!request) throw new IntermediateArtifactExecutionError('invalid-input');
         this.current(signal);
         invoked = true; allocation.dispatched(); this.computeStarted = true;
-        let raw: unknown;
-        try { raw = await runner.experiment(request, signal); }
-        finally {
-          try { await runner.cancel(registry.grant.taskId); }
-          catch { this.releaseFailed = true; registry.retire(); throw new IntermediateArtifactExecutionError('cleanup-uncertain'); }
-          finally { this.computeStarted = false; }
-        }
+        let outcome: { ok: true; value: unknown } | { ok: false; error: unknown };
+        try { outcome = { ok: true, value: await runner.experiment(request, signal) }; }
+        catch (error) { outcome = { ok: false, error }; }
+        try { await runner.cancel(registry.grant.taskId); }
+        catch { this.releaseFailed = true; registry.retire(); throw new IntermediateArtifactExecutionError('cleanup-uncertain'); }
+        finally { this.computeStarted = false; }
+        if (!outcome.ok) throw outcome.error;
         this.current(signal);
-        const result = parseGeneralImageExperimentOutcome(raw);
+        const result = parseGeneralImageExperimentOutcome(outcome.value);
         if (!result || result.kind !== 'candidate' || result.workingOutput) throw new IntermediateArtifactExecutionError('invalid-result');
         decoded = raster(result.pixels);
         const lineage = registry.finishConsume(lease.token, decoded, this.options.runtimeDigest);

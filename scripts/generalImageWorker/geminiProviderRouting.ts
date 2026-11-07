@@ -87,13 +87,13 @@ export async function resolveGeminiRoutingPolicy(fetcher: typeof fetch, key: str
   if (signal.aborted || !geminiPlannerPricingReady()) throw new Error('Gemini model admission expired.');
   return policy;
 }
+/** gemini-4-argon responses omit serviceTier; for it alone an absent tier is standard, and the exact-total check below still binds. */
+const OMITS_SERVICE_TIER: ReadonlySet<string> = new Set(['gemini-4-argon']);
+
 /**
  * Missing or inconsistent usage retains the entire reservation, including billed thinking. Gemini omits
  * thoughtsTokenCount when no thinking was billed; the exact total check still binds that absence to zero.
  */
-/** gemini-4-argon responses omit serviceTier; for it alone an absent tier is standard, and the exact-total check below still binds. */
-const OMITS_SERVICE_TIER: ReadonlySet<string> = new Set(['gemini-4-argon']);
-
 export function parseGeminiProviderUsage(value: unknown, model: string, inputLimit: number, outputLimit: number): GeneralImageModelUsage | null {
   if (!PRICES[model] || !isRecord(value) || !(value.serviceTier === 'standard' || value.serviceTier === undefined && OMITS_SERVICE_TIER.has(model))) return null;
   const input = value.promptTokenCount, answer = value.candidatesTokenCount, thoughts = value.thoughtsTokenCount === undefined ? 0 : value.thoughtsTokenCount, total = value.totalTokenCount;

@@ -729,10 +729,10 @@ export function prepareGeneralImageModelContract(request: GeneralImageModelReque
   };
 }
 
-/** Semantic admission remains identical across model transports. Receipts belong to adapters. */
 /** Capability refusals name the proposal kind only; the failing check is in the source, never in provider text. */
 const notAllowed = (proposal: GeneralImageProposal) => new GeneralImageModelTurnError('invalid-proposal', null, `${proposal.kind} proposal is not allowed by this request's capabilities`);
 
+/** Semantic admission remains identical across model transports. Receipts belong to adapters. */
 export function validateGeneralImageModelProposal(value: unknown, request: GeneralImageModelRequest): GeneralImageProposal {
   continuationReviewContext(request);
   const reviewed = request.role === 'critic' ? projectSourceComparison(value, request) : value;

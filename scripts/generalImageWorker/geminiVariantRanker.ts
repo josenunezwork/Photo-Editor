@@ -129,7 +129,6 @@ export function rankerEdgeTiles(candidates: readonly GeneralImagePixels[], mask:
   return tiles;
 }
 
-/** Flag arrays are kept only when they hold one boolean per candidate; an absent or malformed array is dropped. */
 /**
  * One native tile per candidate over its largest cluster of changed 16 px cells, preferring cells clear of the targets
  * (dilated by DRIFT_CLEARANCE) so drift far from the requested area is seen at full resolution; tiles never overlap
@@ -189,6 +188,7 @@ export function parseGeminiVariantRanking(value: unknown, count: number): { orde
   if (!isRecord(value) || !Array.isArray(value.ranking) || value.ranking.length !== count || typeof value.rationale !== 'string') return null;
   const order = value.ranking.map(item => typeof item === 'number' && Number.isSafeInteger(item) ? item - 1 : -1);
   if (!order.every(index => index >= 0 && index < count) || new Set(order).size !== count) return null;
+  /** Flag arrays are kept only when they hold one boolean per candidate; an absent or malformed array is dropped. */
   const flags = (field: unknown) => Array.isArray(field) && field.length === count && field.every(item => typeof item === 'boolean') ? field as boolean[] : undefined;
   const edgeDefects = flags(value.edgeDefects), appliedRequestedChange = flags(value.appliedRequestedChange);
   return { order, rationale: value.rationale.slice(0, 400), ...(edgeDefects ? { edgeDefects } : {}), ...(appliedRequestedChange ? { appliedRequestedChange } : {}) };

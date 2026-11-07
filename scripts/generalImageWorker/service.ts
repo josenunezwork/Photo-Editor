@@ -1,3 +1,10 @@
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+// 1. Contracts and request helpers — worker interfaces and bounded input helpers
+// 2. Service state and lifecycle — task ownership and operation preparation
+// 3. HTTP request handling — authenticated routing and cleanup
+// 4. Listener lifecycle — startup and shutdown
+// Search for "── N." to jump. Readers that parse this file as text: none.
+
 import { GeneralImageDeliveryGateCache, deliveryGateStatus, parseDeliveryGateOperation } from './deliveryGate';
 import { ImageVariantsBatch, imageVariantsCapacity } from './imageVariants';
 import { GENERAL_IMAGE_IMAGE_VARIANTS_SCHEMA, GENERAL_IMAGE_IMAGE_VARIANTS_REVISION, GENERAL_IMAGE_IMAGE_VARIANTS_SELECTION, GENERAL_IMAGE_IMAGE_VARIANTS_REVOCATION, type GeneralImageImageVariantsCapability, type GeneralImageImageVariantSelectionBackend, type GeneralImageImageVariantsRevokeResult, type GeneralImageImageVariantReceipt } from '@/lib/automation/generalImage/imageVariantTypes';
@@ -83,6 +90,8 @@ import { parseGeneralImageModelReceipt, parseGeneralImageModelRoutingPolicy } fr
 import type { GeneralImageRegionCapability, GeneralImageRegionOutcome, GeneralImageRegionRefusalReason, GeneralImageRegionResource, GeneralImageRegionResult } from '@/lib/automation/generalImage/regionTypes';
 import { SAM2_CHECKPOINT_SHA256, SAM2_MODEL_ID, SAM2_VERSION, parseSam2Request, type Sam2Request, type Sam2Response, type Sam2Status } from '@/lib/segmentation/sam2Protocol';
 import { SAM31_CHECKPOINT_SHA256, SAM31_MODEL_ID, SAM31_VERSION, type Sam31Request, type Sam31Response, type Sam31Status } from '@/lib/segmentation/sam31Protocol';
+
+// ── 1. Contracts and request helpers ───────────────────────────────────────
 
 export interface GeneralImageWorkerBackend extends Partial<GeneralImageImageVariantSelectionBackend>, Partial<GeneralImageCohortSelectionBackend>, Partial<GeneralImageCollectionRepairBackend>, Partial<OrdinaryIntermediateReviewBackend> {
   status(signal: AbortSignal): Promise<GeneralImageWorkerStatus>;
@@ -210,6 +219,8 @@ function sam2Capabilities(status: Sam2Status | null): readonly GeneralImageRegio
 function sam31Capabilities(status: Sam31Status | null): readonly GeneralImageRegionCapability[] {
   return status?.state === 'ready' ? [{ modelId: status.modelId, checkpointSha256: status.checkpointSha256, scoreModes: [{ promptKind: 'geometric', scoreKind: 'predicted-iou' }, { promptKind: 'text', scoreKind: 'detector-confidence' }] }] : [];
 }
+
+// ── 2. Service state and lifecycle ──────────────────────────────────────────
 
 /** Pairing grants access to this local broker; each task has independently spent, non-renewable limits. */
 export function createGeneralImageWorkerService(options: GeneralImageWorkerServiceOptions): GeneralImageWorkerService {
@@ -445,6 +456,8 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
   const server = createServer((request, response) => {
     void handle(request, response).catch(() => send(response, 500, { code: 'worker-failed' }, origin));
   });
+  // ── 3. HTTP request handling ────────────────────────────────────────────────
+
   async function handle(request: IncomingMessage, response: ServerResponse): Promise<void> {
     sweepExpired();
     const exactOrigin = local(request.socket.remoteAddress) && request.headers.host === `${HOST}:${port}` && request.headers.origin === origin;
@@ -963,7 +976,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
         try {
           const result=await registry.run(reserved,options.runner,controller.signal);
           if(current()&&grant.diagnosticRasters===registry)send(response,200,result,origin);
-        } catch(error) {
+        } catch {
           try{await options.runner.cancel(parsed.taskId);}catch(cleanupError){quarantine();throw cleanupError;}
           if(current())send(response,200,{kind:'refused',diagnostic:{stage:'runtime',code:'runtime-unavailable',exceptionClass:null,programLine:null}},origin);
         }
@@ -1608,6 +1621,8 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
       else if (operation) pending -= 1;
     }
   }
+  // ── 4. Listener lifecycle ───────────────────────────────────────────────────
+
   server.headersTimeout = 10_000; server.requestTimeout = 35_000; server.keepAliveTimeout = 65_000; server.maxConnections = 64;
   return {
     pairUri: `http://${HOST}:${port}#${token}`, token,
