@@ -115,8 +115,28 @@ describe('PropertiesPanel effect edit safety', () => {
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
     useEditorStore.getState().setHubOpen(false);
     useEditorStore.getState().focusPanel('properties');
-    const install = vi.fn(() => true);
-    useEditorStore.getState().setResourceBridge({ replaceLayerPixelsChecked: install, captureHistogram: () => null } as unknown as LayerResourceBridge);
+    const original = new Uint8Array(80 * 40 * 4).fill(117);
+    const sources = new Map<string, Uint8Array>([[layer.id, original.slice()]]);
+    const copy = vi.fn((sourceId: string, targetId: string) => {
+      const source = sources.get(sourceId);
+      if (!source) return false;
+      sources.set(targetId, source.slice());
+      return true;
+    });
+    const restore = vi.fn((sourceId: string, targetId: string) => {
+      const source = sources.get(sourceId);
+      if (!source) return false;
+      sources.set(targetId, source.slice());
+      return true;
+    });
+    const install = vi.fn<NonNullable<LayerResourceBridge['replaceLayerPixelsChecked']>>((target, _width, _height, pixels) => {
+      sources.set(target.id, pixels.slice());
+      return true;
+    });
+    useEditorStore.getState().setResourceBridge({
+      copyLayerChecked: copy, restoreLayerChecked: restore, replaceLayerPixelsChecked: install,
+      disposeBackup: (id: string) => { sources.delete(id); }, captureHistogram: () => null,
+    } as unknown as LayerResourceBridge);
     useEditorStore.getState().clearHistory();
     render(<CanvasActionsProvider><TooltipProvider><PropertiesPanel /></TooltipProvider></CanvasActionsProvider>);
     const input = screen.getByRole('textbox', { name: 'Text layer content' }) as HTMLTextAreaElement;
@@ -133,10 +153,20 @@ describe('PropertiesPanel effect edit safety', () => {
       { start: 5, end: 11, style: { color: '#ff0000' } },
     ]);
     expect(history()).toHaveLength(1);
+    expect(copy).toHaveBeenCalledOnce();
+    const edited = sources.get(layer.id)!.slice();
+    expect(edited).not.toEqual(original);
     act(() => useEditorStore.getState().undo());
     expect(text().runs).toEqual([{ start: 0, end: 11, style: { color: '#ff0000' } }]);
+    expect(sources.get(layer.id)).toEqual(original);
+    expect(history()).toHaveLength(0);
+    expect(useEditorStore.getState().history.redoStack).toHaveLength(1);
     act(() => useEditorStore.getState().redo());
     expect(text().runs?.[0]?.style.fontWeight).toBe(700);
-    expect(install).toHaveBeenCalledTimes(3);
+    expect(sources.get(layer.id)).toEqual(edited);
+    expect(history()).toHaveLength(1);
+    expect(useEditorStore.getState().history.redoStack).toHaveLength(0);
+    expect(install).toHaveBeenCalledTimes(2);
+    expect(restore).toHaveBeenCalledOnce();
   });
 });
