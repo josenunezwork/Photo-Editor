@@ -94,7 +94,8 @@ this worker path.
 
 A run admits up to 24 sources and eight distinct named sizes, or 192 outcomes.
 Sources are at most 32 MiB encoded, 8 million pixels and 8192 px per side. Targets
-are at most 2 million pixels and 4096 px per side. Extreme thin-frame projections,
+are at most 2,073,600 pixels and 4096 px per side, including 1920 × 1080 px
+landscape and 1080 × 1920 px portrait. Extreme thin-frame projections,
 upscaling, excessive resampling work and memory reservations are held individually.
 The smaller browser pixel and scratch limits preserve headroom for the editor.
 
@@ -132,6 +133,15 @@ process memory claim**:
   output/Blob can each use approximately the selected encoded total plus ZIP
   headers. Only one download URL is retained and it is revoked on replacement,
   Stop, another download or closure.
+
+At Full HD, each output reserves 10,433,536 bytes and the preview reserves
+8,294,400 bytes. Five maximum-size outputs plus preview reserve 60,462,080 bytes;
+six require 70,895,616 bytes and exceed 64 MiB, so the sixth is held. Two sources
+with 1920 × 1080, 1080 × 1920 and 1080 × 1080 px targets reserve 61,823,616 bytes
+including preview. That combination fits the retained budget, but every pair must
+still pass no-upscale, scratch, weight and work checks. Larger batches are not
+promised merely because their source and target counts are legal. The target cap
+does not change source dimensions, linear-light resampling or PNG encoding.
 
 The feature is loaded only on demand. If first use fails offline, reconnect and
 close the dialog, save any open work, and use **Reload App** before trying again. The source files and inputs are never sent to a service.
@@ -174,3 +184,11 @@ resize receipts measure full Fit visibility. External user-chosen folder
 persistence remains unqualified. Fresh Claude review and independent UI/pixel
 qualification follow this local freeze; technical parity does not confer
 independent or visual approval.
+
+The Full HD follow-up qualifies one already-admitted real JPEG at both exact
+orientations through the emitted production worker against fresh ordinary CLI
+PNG bytes. Focused tests cover the pixel boundary and preserved resource refusals.
+Evidence and the local freeze are under `qualification/full-hd` in the same
+external research directory. The independent six-source real-size cohort and
+fresh Claude review follow the local freeze; earlier cohort, delivery and folder
+qualification boundaries remain as recorded above.

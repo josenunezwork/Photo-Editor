@@ -4,7 +4,7 @@ import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { planFit as cliPlan } from '@/../scripts/graphicsPack/render';
 import { canonicalHeader, decodeCanonical } from './admission';
 import { planFit } from './plan';
-import { filenameFor, LIMITS, pendingOutcomes, targetReason } from './contract';
+import { dimensions, filenameFor, LIMITS, pendingOutcomes, targetReason, type Outcome } from './contract';
 import { processPack } from './process';
 
 const target = { name: 'square', width: 6, height: 6 };
@@ -42,10 +42,94 @@ describe('canonical browser admission', () => {
   });
 });
 describe('scalar CLI parity and resource bounds', () => {
-  it.each([[1022,1536,600,600], [1536,864,800,600], [1024,1536,600,800], [5,3,4,4], [12,8,6,6]])('matches exact scalar plan %s %s %s %s', (sw, sh, w, h) => {
+  it.each([[1022,1536,600,600], [1536,864,800,600], [1024,1536,600,800], [5,3,4,4], [12,8,6,6], [2800,2800,1920,1080], [2800,2800,1080,1920]])('matches exact scalar plan %s %s %s %s', (sw, sh, w, h) => {
     const source = { width: sw, height: sh, format: 'png' as const, hasAlpha: false, colorSpace: 'srgb' as const };
     const t = { name: 'size', width: w, height: h };
     expect(planFit(source, t)).toEqual(cliPlan(source, { id: 'size', width: w, height: h, background: 'white' }));
+  });
+  it('admits Full HD and legacy dimensions while preserving every other limit', () => {
+    expect(LIMITS).toEqual({ sources: 24, targets: 8, sourceBytes: 32 * 1024 ** 2,
+      sourceSide: 8192, sourcePixels: 8_000_000, targetSide: 4096, targetPixels: 2_073_600,
+      scratchBytes: 256 * 1024 ** 2, weightBytes: 96 * 1024 ** 2,
+      rowWork: 100_000_000, totalWork: 400_000_000, retainedBytes: 64 * 1024 ** 2 });
+    for (const [width, height] of [[1920,1080], [1080,1920], [2000,1000], [600,800], [4096,1], [1,4096]]) {
+      expect(() => dimensions(width, height, 'target')).not.toThrow();
+      const t = { name: 'size', width, height };
+      expect(targetReason(t, [t])).toBeUndefined();
+    }
+    for (const [width, height] of [[1921,1080], [1080,1921], [4097,1], [1,4097], [0,1], [-1,1], [1.5,1], [NaN,1], [Infinity,1]]) {
+      expect(() => dimensions(width, height, 'target')).toThrow('target-dimensions-limit');
+    }
+    expect(() => dimensions(2000, 4000, 'source')).not.toThrow();
+    expect(() => dimensions(8192, 1, 'source')).not.toThrow();
+    expect(() => dimensions(2001, 4000, 'source')).toThrow('source-dimensions-limit');
+    expect(() => dimensions(8193, 1, 'source')).toThrow('source-dimensions-limit');
+    for (const name of ['', ' ', 'a'.repeat(81), 'a\u0001', 'a\u007f']) {
+      expect(targetReason({ ...target, name }, [])).toBe('target-name');
+    }
+    expect(targetReason(target, [target, { ...target, name: ' SQUARE ', width: 5 }])).toBe('duplicate-target');
+    expect(targetReason(target, [target, { ...target, name: 'other' }])).toBe('duplicate-target');
+  });
+  it.each([[1920,1080], [1080,1920]])('keeps no-upscale and dimension-derived allocations at %s × %s', (width, height) => {
+    const t = { name: 'Full HD', width, height };
+    expect(() => planFit({ width: width / 2, height: height / 2 }, t)).toThrow('upscale-required');
+    const plan = planFit({ width: 2800, height: 2800 }, t);
+    expect(plan.transform.scale).toBe(1080 / 2800);
+    expect(plan.scratchBytes).toBe(204_000 + 32 * 2800 + 2800 * 2800 * 12 + 2_073_600 * 40 + 32 * 1024 ** 2);
+    expect(plan.scratchBytes).toBeLessThan(LIMITS.scratchBytes);
+    expect(plan.work).toBe(width === 1920 ? 29_361_801 : 29_381_401);
+    expect(plan.work).toBeLessThan(LIMITS.rowWork);
+  });
+  it('retains work and memory refusals for legal target dimensions', () => {
+    for (const [width, height] of [[2,4096], [1,2300], [1,4096]]) {
+      expect(() => dimensions(width, height, 'target')).not.toThrow();
+      expect(() => planFit({ width: 2800, height: 2800 }, { name: 'thin', width, height })).toThrow('resample-work-or-memory-limit');
+    }
+  });
+  it('preserves source and target counts and the 192-outcome cross product', async () => {
+    const files = Array.from({ length: 24 }, () => file(new Uint8Array()));
+    const targets = Array.from({ length: 8 }, (_, i) => ({ name: `size-${i}`, width: i + 1, height: 1 }));
+    expect(pendingOutcomes(files, targets)).toHaveLength(192);
+    const request = { generation: 'counts', files, targets, srgb: true as const };
+    await expect(processPack({ ...request, files: [...files, files[0]!] }, () => {})).rejects.toThrow('batch-limit');
+    await expect(processPack({ ...request, targets: [...targets, target] }, () => {})).rejects.toThrow('batch-limit');
+    const oversized = file(new Uint8Array(LIMITS.sourceBytes + 1));
+    await processPack({ ...request, files: [oversized], targets: [target] }, reply => {
+      if ('outcome' in reply) expect(reply.outcome.reason).toBe('source-bytes-limit');
+    });
+  });
+  it('holds the sixth Full HD output within the unchanged retained and preview reservation', async () => {
+    const png = encodeRgba8Png(pixels(1920, 1080)), rows: Outcome[] = [];
+    const t = { name: 'Full HD', width: 1920, height: 1080 };
+    await processPack({ generation: 'memory', files: Array.from({ length: 6 }, () => file(png)), targets: [t], srgb: true }, reply => {
+      if ('outcome' in reply) rows.push({ ...reply.outcome, bytes: undefined });
+    });
+    expect(rows.map(row => row.state)).toEqual(['ready', 'ready', 'ready', 'ready', 'ready', 'held']);
+    expect(rows[5]!.reason).toBe('retained-memory-limit');
+    expect(5 * (5 * 2_073_600 + 65536) + 4 * 2_073_600).toBeLessThanOrEqual(LIMITS.retainedBytes);
+    expect(6 * (5 * 2_073_600 + 65536) + 4 * 2_073_600).toBeGreaterThan(LIMITS.retainedBytes);
+  });
+  it('keeps undersized sources held in both Full HD orientations', async () => {
+    const rows: Outcome[] = [];
+    await processPack({ generation: 'upscale', files: [file(encodeRgba8Png(pixels()))], srgb: true,
+      targets: [{ name: 'Full HD', width: 1920, height: 1080 }, { name: 'Story', width: 1080, height: 1920 }] }, reply => {
+      if ('outcome' in reply) rows.push(reply.outcome);
+    });
+    expect(rows.map(row => row.state)).toEqual(['held', 'held']);
+    expect(rows.map(row => row.reason)).toEqual(['upscale-required', 'upscale-required']);
+  });
+  it('holds Full HD when earlier admitted work exhausts the unchanged batch budget', async () => {
+    const png = encodeRgba8Png(pixels(2800, 2800)), rows: Outcome[] = [];
+    const targets = [1,2,3,4].map(height => ({ name: `thin-${height}`, width: 1, height }));
+    targets.push({ name: 'Full HD', width: 1920, height: 1080 }, { name: 'Story', width: 1080, height: 1920 });
+    await processPack({ generation: 'work', files: [file(png), file(png)], targets, srgb: true }, reply => {
+      if ('outcome' in reply) rows.push({ ...reply.outcome, bytes: undefined });
+    });
+    expect(rows.slice(0, 6).every(row => row.state === 'ready')).toBe(true);
+    expect(rows.slice(6).map(row => row.reason)).toEqual(Array(6).fill('batch-work-limit'));
+    const admittedWork = targets.reduce((sum, t) => sum + planFit({ width: 2800, height: 2800 }, t).work, 0);
+    expect(admittedWork).toBe(395_961_216);
+    expect(admittedWork + planFit({ width: 2800, height: 2800 }, targets[4]!).work).toBeGreaterThan(LIMITS.totalWork);
   });
   it('holds upscale, thin frame, source/target/work bounds and duplicate targets', () => {
     expect(() => planFit({ width: 2, height: 2 }, target)).toThrow('upscale-required');

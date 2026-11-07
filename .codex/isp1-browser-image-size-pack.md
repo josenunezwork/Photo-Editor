@@ -486,3 +486,67 @@ separate from uninstrumented production-worker parity. External-folder
 persistence, fresh Claude review and independent UI/pixel acceptance remain
 outside this local freeze. Earlier native/LittleCMS receipts and all failures
 remain untouched.
+
+## Prospective Full HD target amendment — 2026-11-06
+
+Root explicitly authorizes `targetPixels: 2_073_600` on frozen common-input base
+`45039711079474aa5d603903af76d8daa61ad42f`, private worktree
+`sol-image-size-pack-full-hd`, branch `codex/image-size-pack-full-hd-20261106`.
+This is a new target capability: 1920 × 1080 and 1080 × 1920 px pass dimension
+validation; 1921 × 1080 and 1080 × 1921 px remain held. Ownership is limited to
+the cap, existing core/model tests, explanatory copy and this spec/guide.
+Root retains changelog/PLAN, native source pins, bundle policy and integration.
+
+All other limits remain: target side 4096; source side 8192, 8,000,000 pixels and
+32 MiB encoded; 24 sources, eight targets, 192 outcomes; 64 MiB retained outputs
+including one preview reservation; 256 MiB resampling scratch, 96 MiB weights;
+100,000,000 work units per pair and 400,000,000 per batch. JPEG/RGB admission,
+source identities/dimensions, pixel math, encoder, worker lifecycle, Stop,
+selection and delivery remain unchanged. No main, provider/native-service call,
+dependency, source-pin or bundle-cap edit is authorized.
+
+`planFit` continues to derive `scale = min(dw/sw, dh/sh)` and
+`span = ceil(2/scale)+1`. Weight bytes are `8*(dw+dh)*span + 12*(dw+dh)`;
+scratch is `weightBytes + 32*sw + 12*sw*sh + 40*dw*dh + sourceBytes`.
+With `activeW = min(dw,ceil(sw*scale)+1)`, the analogous `activeH`,
+`nx = min(sw,span)` and `ny = min(sh,span)`, work is
+`activeH*ny*sw + activeW*nx*activeH + (dw+dh)*span + 9*nx*ny`.
+No-upscale and projected-frame checks precede these allocations. `processPack`
+still reserves `5*dw*dh+65,536` per admitted output plus the largest valid
+target's `4*dw*dh` preview, and admits cumulative work only within the batch cap.
+
+Full HD output reservation is 10,433,536 B; preview is 8,294,400 B. Five maximum
+outputs plus preview fit at 60,462,080 B; six require 70,895,616 B and the sixth
+is held. Two sources × (Full HD landscape, Full HD portrait, 1080-square) reserve
+61,823,616 B including preview, subject to actual source-specific planning/work.
+Never infer that arbitrary two-source/three-target batches fit.
+
+Fresh append-only evidence is under
+`/Users/josenunez/Projects/Photo Editor Research/image-size-pack-20261106/qualification/full-hd`.
+`HANDOFF.md` and `freeze.json` there bind the clean local commit, commands,
+diagnostics, allocations, source/output hashes and emission measurements.
+Qualification uses Node 24.20.0 and zlib 1.3.2.1-motley-42c2f19. Root independently
+runs the prospective six-source cohort on final integrated source; fresh Claude
+review follows this freeze. Earlier receipts and failed outputs remain intact.
+
+## Full HD local qualification receipt
+
+The actual uninstrumented emitted production worker processes one qualified
+2500 × 2191 baseline JPEG in both Full HD orientations. Both complete PNGs
+equal fresh ordinary CLI bytes: landscape 717,412 B and portrait 563,770 B,
+1,281,182 B total. Source hashes match before/after, decoded hashes match and
+18 CLI oracle samples have maximum channel error 0. This small trial supplements
+the frozen base's 43-source/129-output qualification; it does not repeat it.
+
+All 156 focused tests pass: 97 pack/UI, 12 exact-PNG-writer and 47 ordinary CLI
+tests. They exercise both Full HD boundaries, legacy dimensions, exact limits,
+name/count/side/duplicate/source/alpha guards, scalar CLI parity, no-upscale,
+work/weight/scratch refusal, the sixth-output memory hold and cumulative-work
+holds at Full HD. Worker/session/UI/delivery contracts remain in the sweep.
+Same-runtime baseline/candidate emission retains lazy startup/preload/precache
+residency. Ordinary npm build and quick verification retain the 37 app TypeScript
+diagnostics; scripts retain 43. Exact diagnostics and unchanged comparisons are
+external. Direct Vite emission succeeds. The existing non-Agent bundle overage
+remains a root integration hold; no budget is increased. Local qualification
+does not establish publication, fresh Claude acceptance, the independent
+six-source cohort or user-chosen external-folder persistence.

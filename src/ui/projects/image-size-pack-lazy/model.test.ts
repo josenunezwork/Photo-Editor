@@ -2,6 +2,21 @@ import { expect, it } from 'vitest';
 import { targetReason } from '@/lib/export/pngSizePack/contract';
 import type { PackState } from '@/lib/export/pngSizePack/session';
 import { outputKey, readyRows, resultBinding, selectedOutputs, targetErrors, toTargets } from './model';
+it.each([[1920,1080], [1080,1920], [2000,1000], [4096,1]])('accepts valid target drafts at %s × %s', (width, height) => {
+  const drafts = [{ name: 'Size', width: String(width), height: String(height) }];
+  expect(toTargets(drafts)).toEqual([{ name: 'Size', width, height }]);
+  expect(targetErrors(drafts)).toEqual([{}]);
+});
+it.each([[1921,1080], [1080,1921]])('marks both fields above the pixel limit at %s × %s', (width, height) => {
+  expect(targetErrors([{ name: 'Size', width: String(width), height: String(height) }])).toEqual([{ width: 'dimension', height: 'dimension' }]);
+});
+it('preserves specific name, side, integer and duplicate draft errors', () => {
+  expect(targetErrors([{ name: ' ', width: '4097', height: '-1.5' }])).toEqual([{ name: 'name', width: 'dimension', height: 'dimension' }]);
+  expect(targetErrors([{ name: 'a'.repeat(81), width: '1', height: '1' }])).toEqual([{ name: 'name' }]);
+  expect(targetErrors([{ name: 'a\u0001', width: '1', height: '1' }])).toEqual([{ name: 'name' }]);
+  expect(targetErrors([{ name: 'Size', width: '1920', height: '1080' }, { name: ' size ', width: '1080', height: '1920' }])).toEqual([{ name: 'duplicate-name' }, { name: 'duplicate-name' }]);
+  expect(targetErrors([{ name: 'Size', width: '1920', height: '1080' }, { name: 'Other', width: '1920', height: '1080' }])).toEqual([{ width: 'duplicate-dimensions', height: 'duplicate-dimensions' }, { width: 'duplicate-dimensions', height: 'duplicate-dimensions' }]);
+});
 it('matches shared target validation without changing admission', () => {
   for (const draft of [
     [{ name: 'Square', width: '600', height: '600' }],
