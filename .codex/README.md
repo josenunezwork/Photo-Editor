@@ -758,6 +758,7 @@ Single investigations and repairs that did not belong to a numbered series.
 |---|---|
 | [gia-plain-psd-text.md](gia-plain-psd-text.md) | Bounded editable point text in PSD interchange |
 | [psd1-editable-levels-import.md](psd1-editable-levels-import.md) | Editable RGB-composite Levels imports and explicit Fill-opacity loss records |
+| [psd4-import-warning-details.md](psd4-import-warning-details.md) | Retained layer-bound import warnings in session notification history |
 
 ## MKT — marketplace-ready batch
 
