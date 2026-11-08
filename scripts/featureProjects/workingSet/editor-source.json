@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "af2452589423dd4f3a4e0df4f3edd604a111fa8b",
-  "editorRevision": "af2452589423dd4f3a4e0df4f3edd604a111fa8b",
+  "qualifiedBase": "f19d515218c69b0eadbbd7e7de3142768ed691c7",
+  "editorRevision": "f19d515218c69b0eadbbd7e7de3142768ed691c7",
   "files": [
     {
       "path": "index.html",
@@ -3111,8 +3111,8 @@
     },
     {
       "path": "src/engine/Compositor.ts",
-      "sha256": "64aba9b06d8d4dcc472fdbf0a51518b4396603a8260ea199e5c51cffbcce2f02",
-      "bytes": 145842
+      "sha256": "2332f7cd57bfbb7b53b42be5b14011dea19ec95f32ab0e524ea0403aa0c8de98",
+      "bytes": 146241
     },
     {
       "path": "src/engine/CompositorReadback.ts",
@@ -4181,8 +4181,8 @@
     },
     {
       "path": "src/lib/automation/agent/layer/agentLayerStack.ts",
-      "sha256": "7f8e51a9eadf7d7d7eb396c97acfe5a50b167093c2f020c561274e9295ccf2d7",
-      "bytes": 16552
+      "sha256": "cd3d1e8240482492a1f26235adf32a08bfba61e42d968a4248cc41f625862f1b",
+      "bytes": 16595
     },
     {
       "path": "src/lib/automation/agent/layer/agentLayerTransform.ts",
@@ -4281,8 +4281,8 @@
     },
     {
       "path": "src/lib/automation/agent/operation/agentOperationPolicy.ts",
-      "sha256": "43c6b953b22bff3f9de3eb45506844f321c1b2d013ee322d5e361476e66953c5",
-      "bytes": 15091
+      "sha256": "4386a6da44ad9fe2dd4091240683c9ef177d47b71469a8bfb165b5f816f6f9e3",
+      "bytes": 15079
     },
     {
       "path": "src/lib/automation/agent/operation/agentOperationPolicyStore.ts",
@@ -4396,8 +4396,8 @@
     },
     {
       "path": "src/lib/automation/agent/recipe/agentRecipeDocumentBuilders.ts",
-      "sha256": "6a1491e6dfa76adfcd9a36f8378179fb369f0573e353f948fd3d26d1dde12ea0",
-      "bytes": 10039
+      "sha256": "9ea126d9ca3a3aabb42a373bc0768eaddc452d5e8d21758423adbc7b5dc84e4b",
+      "bytes": 8683
     },
     {
       "path": "src/lib/automation/agent/recipe/agentTextContentUpdate.ts",
@@ -8190,19 +8190,24 @@
       "bytes": 3303
     },
     {
+      "path": "src/lib/text/pointTextSourcePlan.ts",
+      "sha256": "3ec82e651233405b663336a875e70e3de22bc9ed537a3b5487f906b19a139b4f",
+      "bytes": 9869
+    },
+    {
       "path": "src/lib/text/text.legacy.fixture.ts",
       "sha256": "8d68d4ba312e09cde58e7b904a9e917a7ee18d73fab4f41b3570f321c45c88f1",
       "bytes": 14871
     },
     {
       "path": "src/lib/text/text.ts",
-      "sha256": "166ba6670ecf4acfea5a3c44d771357bf4571d93c157aff49c1825906e5a1ce0",
-      "bytes": 51006
+      "sha256": "c95643e9794211f84cd35cf9e871da5503d4efd91f62a8007e85c96cf0ef4899",
+      "bytes": 50014
     },
     {
       "path": "src/lib/text/textCss.ts",
-      "sha256": "9e59be77994c57dbf91e0fd01cacf83f3687ee017af38c408d869613cdfcc8ca",
-      "bytes": 17293
+      "sha256": "d5740eea495ad071fe10b810fd08092c65883b456669787b0ccd1362e64febd7",
+      "bytes": 17165
     },
     {
       "path": "src/lib/text/textDraft.ts",
@@ -8238,6 +8243,11 @@
       "path": "src/lib/text/textSelection.ts",
       "sha256": "4d81f6ac9aa9ac1ed459b655435788c72eaee410dfb7228a135c0f30211b6b57",
       "bytes": 2909
+    },
+    {
+      "path": "src/lib/text/textSourceCopy.ts",
+      "sha256": "cc527cfdb32b6f376d6dbc756f10c148f23c61e149f18b3ab1aff5966a4f7139",
+      "bytes": 249
     },
     {
       "path": "src/lib/text/textSplice.ts",
@@ -8326,8 +8336,8 @@
     },
     {
       "path": "src/model/LayerClipping.ts",
-      "sha256": "2d0174a379309fb08e5f8d1ed7184d191498ad82e9dad6b93fdfc3af611f58ac",
-      "bytes": 6858
+      "sha256": "048e04f2406775113283f9a3662ac7cffb6a4ed02158e4bf8ead55339bf88f91",
+      "bytes": 8279
     },
     {
       "path": "src/model/LayoutFrame.ts",
@@ -8406,8 +8416,8 @@
     },
     {
       "path": "src/state/editorStore.ts",
-      "sha256": "fdb4d0af44315f113044d922fa4d5c4b67bd1884dfdb2fbd8204e602ddbc86fa",
-      "bytes": 314954
+      "sha256": "1dec6feaf7e4c522dae4b19bb1fe4745e51cd1ab5b47bbaffe78920618597c51",
+      "bytes": 321562
     },
     {
       "path": "src/state/effectDraft.ts",
@@ -8431,8 +8441,8 @@
     },
     {
       "path": "src/state/layerStateHelpers.ts",
-      "sha256": "1dbe624a378aece484b7c2eaef9cd3f032c9ae4a770ac6c1c6719c863b1d2ac1",
-      "bytes": 19228
+      "sha256": "27cf2e535bc49b48e33cdabbfd8ce21935f08d59c380fd15758a1e01c51365a3",
+      "bytes": 19232
     },
     {
       "path": "src/state/libraryStore.ts",
@@ -8531,8 +8541,8 @@
     },
     {
       "path": "src/state/textSourceHistory.ts",
-      "sha256": "d055e0384e7c5ba707c51448ac021df323898a13df2af310e143bece137d9431",
-      "bytes": 7042
+      "sha256": "1513bddc49acccb4abcef511c11f93f674e7f7202adec507cbade333f1dbca30",
+      "bytes": 12258
     },
     {
       "path": "src/state/textStateHelpers.ts",
@@ -11296,8 +11306,8 @@
     },
     {
       "path": "src/ui/canvas/CanvasView.tsx",
-      "sha256": "9090009f210933513c324c2ee035224ddb118f5fd2d3752a946e404798a93936",
-      "bytes": 512773
+      "sha256": "781464c355464e3d44d81feedf51d4096ecffec9bb504c91e2a654022e8c8108",
+      "bytes": 513087
     },
     {
       "path": "src/ui/canvas/OpenDocumentCloseReviewHost.tsx",
@@ -11630,6 +11640,16 @@
       "bytes": 300
     },
     {
+      "path": "src/ui/canvas/hooks/replaceContentsCopy.ts",
+      "sha256": "aa960dbf879ff521754014402c0dcca6a9c783488e028cd2408355549012b3f3",
+      "bytes": 1346
+    },
+    {
+      "path": "src/ui/canvas/hooks/replaceContentsStage.ts",
+      "sha256": "1e161e33f7670197ab54ad81d8f710d49ce1ce41324bcfaccf91b83db420401a",
+      "bytes": 3735
+    },
+    {
       "path": "src/ui/canvas/hooks/useAgentCanvasGateway.ts",
       "sha256": "839cac37c494310cfbd9a6864666cb3cbb488d34f801a9ae1bd178a7ad0684c4",
       "bytes": 4695
@@ -11666,8 +11686,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/useDocumentIO.ts",
-      "sha256": "2fc5c2e601b0d693e7fe3763b81296e629dc1ac7c4e6e0a5b696ad72b8faf6e7",
-      "bytes": 177236
+      "sha256": "b25995d7acd1327dac9d67f39912898a03a0f8e59fa8e51e906a7adf25444cca",
+      "bytes": 183874
     },
     {
       "path": "src/ui/canvas/hooks/useDrawableTarget.ts",
@@ -11756,8 +11776,8 @@
     },
     {
       "path": "src/ui/canvas/overlay/InlineTextEditor.tsx",
-      "sha256": "7c862c958d39911c02abb947d9e33d005156bb64323b98d9bc83b893f3632bb1",
-      "bytes": 16833
+      "sha256": "19f4f6541a2851c23c6b55193264cf45d056f059b5ad8ac5f306193cc1fdb254",
+      "bytes": 16701
     },
     {
       "path": "src/ui/canvas/overlay/InlineTextEditorPlane.tsx",
@@ -13776,8 +13796,8 @@
     },
     {
       "path": "src/ui/panels/properties/textMetricEntryModel.ts",
-      "sha256": "c17017249637fa9b65db0b3cf51afbe0c157027ebffa1c8e8e390e3bbb1d2c37",
-      "bytes": 12006
+      "sha256": "d5e4cca1aebce51a5bac7611950fe652fdd63ed85cb3999b77dc699d6ee4ccde",
+      "bytes": 14145
     },
     {
       "path": "src/ui/panels/properties/toneWidgetsCopy.ts",
