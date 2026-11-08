@@ -1857,3 +1857,24 @@ adopts that independently checked proposal for the pending native working-file
 replay. The candidate cohort, ordinary real-PSD export reports, native working
 files and remaining landing gates remain pending. These local results leave
 the published main revision at c1a01978f.
+
+### Native editing release candidate (2026-11-08)
+
+The first release candidate combines exact native text history, completed-publication
+recovery, per-layer Smart Object preview export warnings and worker cleanup. It
+keeps the later marketplace correction and broader PSD compatibility work separate.
+
+Task Stop claims its generation before notifying subscribers, so reentrant or
+throwing observers cannot restart teardown. Startup preserves a queued direction
+through reference preparation. Critic inspection checks the allowance on the actual
+request, including a repaired request, before collecting more evidence; exhausted
+review retains the prior useful candidate and an accurate limitation. Fringe
+diagnostics distinguish permission from a real object edge. The menu dependency
+and Python wrapper repairs preserve existing behavior and program-space limits.
+
+The consolidated focused run passes all 769 tests across 44 complete files,
+including every file that failed the first full release gate. Fixtures now exercise
+the existing reconciliation, deadline, capability and crop contracts. Exact call
+accounting, preservation and cancellation checks remain; native Base64 behavior is
+tested in Chromium and fallback decoding in Node. This evidence does not establish
+downloaded-PSD font compatibility or growth beyond cropped text sources.

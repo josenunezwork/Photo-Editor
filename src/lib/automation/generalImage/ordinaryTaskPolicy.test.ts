@@ -4,11 +4,11 @@ import { GENERAL_IMAGE_ORDINARY_TASK_INSPECTION_LIMIT, generalImageTaskInspectio
 
 describe('captured ordinary task inspection policy', () => {
   it('keeps new host admission independent from the legacy wire and finite-review limit', () => {
-    expect(GENERAL_IMAGE_ORDINARY_TASK_INSPECTION_LIMIT).toBe(8);
+    expect(GENERAL_IMAGE_ORDINARY_TASK_INSPECTION_LIMIT).toBe(16);
     expect(GENERAL_IMAGE_LIMITS.maxInspections).toBe(4);
   });
   it('uses captured allowances without resetting counters or reinterpreting older active tasks', () => {
-    for (const inspectionLimit of [4, 8] as const) {
+    for (const inspectionLimit of [4, 8, 16] as const) {
       const snapshot: Pick<GeneralImageTaskView, 'inspectionLimit' | 'inspections'> = Object.freeze({ inspections: 5, inspectionLimit });
       expect(generalImageTaskInspectionLimit(snapshot)).toBe(inspectionLimit);
       expect(snapshot.inspections).toBe(5);

@@ -44,11 +44,12 @@ function policyWith(
 }
 
 describe('ADR 0014 default policy', () => {
-  it('covers the 23 closed capability class ids, all at allow', () => {
+  it('covers the 24 closed capability class ids, all at allow', () => {
     const policy = createDefaultAgentOperationPolicyV1();
-    expect(AGENT_OPERATION_CLASS_IDS_V1).toHaveLength(23);
+    expect(AGENT_OPERATION_CLASS_IDS_V1).toHaveLength(24);
     expect(Object.keys(policy.classes).sort()).toEqual([...AGENT_OPERATION_CLASS_IDS_V1].sort());
     expect(Object.values(policy.classes).every((state) => state === 'allow')).toBe(true);
+    expect(policy.classes['text-content-update']).toBe('allow');
     expect(policy.version).toBe(AGENT_OPERATION_POLICY_VERSION);
     expect(policy.tighteningOnly).toBe(true);
     expect(policy.authorityGranted).toBe(false);
@@ -171,12 +172,12 @@ describe('ADR 0014 summary and loosening detection', () => {
         ['layer-stack', 'ask'],
       ]),
     );
-    expect(summary).toEqual({ askCount: 2, blockCount: 1, tightenedCount: 3, totalCount: 23 });
+    expect(summary).toEqual({ askCount: 2, blockCount: 1, tightenedCount: 3, totalCount: 24 });
     expect(agentOperationPolicySummaryV1(createDefaultAgentOperationPolicyV1())).toEqual({
       askCount: 0,
       blockCount: 0,
       tightenedCount: 0,
-      totalCount: 23,
+      totalCount: 24,
     });
   });
 

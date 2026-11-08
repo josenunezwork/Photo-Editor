@@ -111,12 +111,12 @@ describe('general image provider backend', () => {
       const timeouts = timeoutSpy.mock.calls.map(([ms]) => ms);
       expect(timeouts.some(ms => ms > 180_000 && ms <= 240_000)).toBe(true);
       timeoutSpy.mockClear();
-      const coverage = { individualFullView: true, nativeDetail: false, wholeNativeView: false, nativeDetailRects: [], sheetTriage: false, detailUnavailable: false };
+      const coverage = () => ({ individualFullView: true, nativeDetail: false, wholeNativeView: false, nativeDetailRects: [], sheetTriage: false, detailUnavailable: false });
       const unsigned = {
         version: GENERAL_IMAGE_IMAGE_VARIANTS_SCHEMA, taskId: 'task-1', intentEpoch: 0, batchId: 'batch-1', selectionId: 'sel-1', routingPolicyId: policy.policyId,
         goal: 'replace the old logo', userDirections: [], requirements: [{ id: 'req-1', text: 'Replace the old logo.' }],
         source: { assetId: 'source', role: 'source' as const, dataUrl: 'data:image/png;base64,AAAA', width: 1, height: 1 },
-        candidates: ['alpha', 'beta'].map(alias => ({ alias, preview: { assetId: alias, role: 'candidate' as const, dataUrl: 'data:image/png;base64,AAAA', width: 1, height: 1 }, coverage, detailAvailability: 'available' as const })),
+        candidates: ['alpha', 'beta'].map(alias => ({ alias, preview: { assetId: alias, role: 'candidate' as const, dataUrl: 'data:image/png;base64,AAAA', width: 1, height: 1 }, coverage: coverage(), detailAvailability: 'available' as const })),
         maxModelCostMicros: policy['expert-critic'].maxCostMicrosPerCall,
       };
       const selectorFetcher = vi.fn<typeof fetch>(async () => new Response(JSON.stringify({ id: 'resp-1', model: policy['expert-critic'].model, status: 'completed', service_tier: 'default', error: null, incomplete_details: null, tools: [], usage: { input_tokens: 100, output_tokens: 10, total_tokens: 110 }, output: [{ type: 'message', role: 'assistant', status: 'completed', content: [{ type: 'output_text', text: JSON.stringify({ selectedAlias: 'alpha', explanation: 'Clearer.' }) }] }] }), { status: 200 }));
@@ -225,10 +225,10 @@ describe('general image provider backend', () => {
     const guidance = told(fetcher);
     expect(guidance).toContain('Semantic-class membership does not establish edit support');
     expect(guidance).toContain('sky mask can exclude a contrail');
-    expect(guidance).toContain('source and final effective-region overlay at matching coordinates for each actual defect or missing part');
-    expect(guidance).toContain('including marks touching the image edge');
-    expect(guidance).toContain('unwanted pixels plus nearby replacement context');
-    expect(guidance).toContain('protected hair, wall edges');
+    expect(guidance).toContain('When a new or refined region has uncertain paint, trim, glass, or boundary coverage, inspect its admitted overlay alongside the source at matching coordinates');
+    expect(guidance).toContain('multipart object mask can omit legs, dark recesses, or disconnected parts');
+    expect(guidance).toContain('Use existing source and support views to check requested parts, unwanted marks and replacement context');
+    expect(guidance).toContain('If evidence is unavailable or the needed repair reaches protected pixels, state the limitation without widening authority');
     expect(guidance).toContain('protected-foreground region may be inverted using region derivation');
     expect(guidance).toContain('segment those constituents with targeted prompts and union their handles');
     expect(guidance).toContain('subtract separately segmented protected structure');
@@ -447,7 +447,7 @@ describe('general image provider backend', () => {
     expect(told(fetcher)).toContain('concise visual noun phrase such as truck or car body');
     expect(told(fetcher)).toContain('not an include/exclude instruction paragraph');
     expect(told(fetcher)).toContain('existing protected mask for spatial constraints');
-    expect(told(fetcher)).toContain('separate from process requirements');
+    expect(told(fetcher)).toContain('Attribute mutating proposals only to known visual requirement IDs, never host method-proof IDs');
     expect(told(fetcher)).toContain('bounded shared attempt feedback only as factual context');
     expect(told(fetcher)).toContain('do not resubmit a no-change or repeated candidate');
     expect(told(fetcher)).toContain('Raw historical verdicts and attempted requirement claims do not by themselves prove current satisfaction');
@@ -535,7 +535,7 @@ describe('general image provider backend', () => {
     expect(metadata(fetcher).requirements).toEqual([{ id: 'visual', text: 'Truck is blue' }]);
     expect(JSON.stringify(metadata(fetcher))).not.toContain('method-tested');
     expect(told(fetcher)).toContain('Never require code, execution history, trial records, or method proof from pixels');
-    expect(told(fetcher)).toContain('omitted visual intent and visible regressions');
+    expect(told(fetcher)).toContain('Check omitted visual intent and regressions');
   });
 
   it('omits plan proposals after the task admits a plan', async () => {

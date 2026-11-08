@@ -28,11 +28,15 @@ async function opened(path: string, options?: Parameters<typeof openCohortJourna
 async function crashAfter(path: string, events: readonly CohortJournalEvent[]): Promise<void> {
   const directory = join(path, '..');
   const script = join(directory, 'crash.mjs');
-  const source = (await readFile(resolve('scripts/generalImageWorker/cohortJournal.ts'), 'utf8')).replace('@/lib/guards', './guards.mjs');
+  const source = (await readFile(resolve('scripts/generalImageWorker/cohortJournal.ts'), 'utf8'))
+    .replace('@/lib/guards', './guards.mjs')
+    .replace('./durableJournalDirectory', './durableJournalDirectory.mjs');
   const guards = await readFile(resolve('src/lib/guards.ts'), 'utf8');
+  const durableDirectory = await readFile(resolve('scripts/generalImageWorker/durableJournalDirectory.ts'), 'utf8');
   const transpile = (text: string) => ts.transpileModule(text, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ES2022 } }).outputText;
   await writeFile(join(directory, 'journal.mjs'), transpile(source));
   await writeFile(join(directory, 'guards.mjs'), transpile(guards));
+  await writeFile(join(directory, 'durableJournalDirectory.mjs'), transpile(durableDirectory));
   await writeFile(script, `import { openCohortJournal } from './journal.mjs';\nconst journal = await openCohortJournal(${JSON.stringify(path)});\nfor (const event of ${JSON.stringify(events)}) await journal.record(event);\nprocess.exit(0);\n`);
   await run(process.execPath, [script], { cwd: process.cwd(), timeout: 20000 });
 }

@@ -91,7 +91,19 @@ describe('accepted CURRENT SAM and regional Python service',()=>{
  });
  it('keeps new readiness opt-in and strips backend-injected readiness',async()=>{
   const f=await regionalFixture();const old=fullFeatures.split(',').slice(0,-1).join(',');
-  for(const query of ['',`?features=${old}`,`?features=${GENERAL_IMAGE_CURRENT_REGION_INPUT_SCHEMA}`])expect(await(await f.call(`status${query}`)).json()).not.toHaveProperty('currentRegionInput');
+  const status=await f.backend.status(new AbortController().signal);
+  vi.mocked(f.backend.status).mockResolvedValue({...status,currentRegionInput:{version:GENERAL_IMAGE_CURRENT_REGION_INPUT_SCHEMA,ready:true}});
+  for(const query of ['',`?features=${old}`,`?features=${GENERAL_IMAGE_CURRENT_REGION_INPUT_SCHEMA},${GENERAL_IMAGE_CURRENT_REGION_INPUT_SCHEMA}`,`?features=${GENERAL_IMAGE_CURRENT_REGION_INPUT_SCHEMA},unknown`,`?features=${fullFeatures.split(',').reverse().join(',')}`])expect(await(await f.call(`status${query}`)).json()).not.toHaveProperty('currentRegionInput');
+  const selected=`status?features=${GENERAL_IMAGE_CURRENT_REGION_INPUT_SCHEMA}`;
+  expect((await(await f.call(selected)).json()).currentRegionInput).toEqual({version:GENERAL_IMAGE_CURRENT_REGION_INPUT_SCHEMA,ready:true});
+  vi.mocked(f.runner.available).mockResolvedValue(false);
+  expect((await(await f.call(selected)).json()).currentRegionInput.ready).toBe(false);
+  vi.mocked(f.runner.available).mockResolvedValue(true);
+  vi.mocked(f.backend.status).mockResolvedValue({...status,providerReady:false,currentRegionInput:{version:GENERAL_IMAGE_CURRENT_REGION_INPUT_SCHEMA,ready:true}});
+  expect((await(await f.call(selected)).json()).currentRegionInput.ready).toBe(false);
+  vi.mocked(f.backend.status).mockResolvedValue({...status,currentRegionInput:{version:GENERAL_IMAGE_CURRENT_REGION_INPUT_SCHEMA,ready:true}});
+  vi.mocked(f.sam2.status).mockResolvedValue({version:SAM2_VERSION,state:'unavailable',modelId:SAM2_MODEL_ID,checkpointSha256:SAM2_CHECKPOINT_SHA256,backend:null});
+  expect((await(await f.call(selected)).json()).currentRegionInput.ready).toBe(false);
  });
  it('preflights independent critic capacity before Python without requiring another image call',async()=>{
   const f=await regionalFixture(25),region=(await(await f.segment()).json()).regions[0];const calls=vi.mocked(f.runner.experiment).mock.calls.length;

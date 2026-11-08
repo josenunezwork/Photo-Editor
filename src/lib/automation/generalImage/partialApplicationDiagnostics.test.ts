@@ -142,4 +142,44 @@ describe('partialApplicationDiagnostics', () => {
     expect(result!.boundaryFringeCount).toBe(0);
     expect(result!.surfacedFindings).toHaveLength(0);
   });
+
+  it('does not infer an exterior fringe from full permission on a uniform source', () => {
+    const width = 64;
+    const height = 64;
+    const source = createBuffer(width, height, [240, 240, 240, 255]);
+    const candidate = new Uint8Array(source);
+    paintRect(candidate, width, { x: 16, y: 16, width: 32, height: 32 }, [60, 120, 130, 255]);
+    const fullMask = createBuffer(width, height, [0, 0, 0, 255]);
+
+    for (const effectiveMask of [null, { width, height, rgba: fullMask }]) {
+      const result = measurePartialApplicationDiagnostics({
+        source: { width, height, rgba: source },
+        candidate: { width, height, rgba: candidate },
+        effectiveMask,
+      });
+      expect(result.changedPixelCount).toBe(32 * 32);
+      expect(result.enclosedIslandCount).toBe(0);
+      expect(result.boundaryFringeCount).toBe(0);
+      expect(result.surfacedFindings).toHaveLength(0);
+    }
+  });
+
+  it('still detects a missed source edge under full permission', () => {
+    const width = 64;
+    const height = 64;
+    const source = createBuffer(width, height, [45, 50, 48, 255]);
+    paintRect(source, width, { x: 14, y: 14, width: 36, height: 36 }, [238, 240, 242, 255]);
+    const candidate = new Uint8Array(source);
+    paintRect(candidate, width, { x: 14, y: 15, width: 36, height: 35 }, [70, 135, 140, 255]);
+    const fullMask = createBuffer(width, height, [0, 0, 0, 255]);
+
+    const result = measurePartialApplicationDiagnostics({
+      source: { width, height, rgba: source },
+      candidate: { width, height, rgba: candidate },
+      effectiveMask: { width, height, rgba: fullMask },
+    });
+    expect(result.boundaryFringeCount).toBeGreaterThanOrEqual(1);
+    expect(result.boundaryFringePixels).toBeGreaterThanOrEqual(30);
+    expect(result.boundaryFringes.some(({ bbox }) => bbox.y <= 14 && bbox.y + bbox.height > 14)).toBe(true);
+  });
 });

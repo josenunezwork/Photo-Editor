@@ -51,17 +51,23 @@ describe('closed host recovery guidance', () => {
   });
 
   it('recognizes recorded model reservations and hard call limits only for interrupted work', () => {
-    expect(generalImageRecoveryGuidance({ ...recoveryView, modelCostMicros: 100 })).toBe(COPY.guidance.modelLimit);
-    expect(generalImageRecoveryGuidance({ ...recoveryView, modelCalls: GENERAL_IMAGE_LIMITS.maxModelCalls })).toBe(COPY.guidance.modelLimit);
+    expect(generalImageRecoveryGuidance({ ...recoveryView, modelCostMicros: 100 })).toBe(COPY.guidance.modelAllowanceLimit);
+    expect(generalImageRecoveryGuidance({ ...recoveryView, modelCalls: GENERAL_IMAGE_LIMITS.maxModelCalls })).toBe(COPY.guidance.modelCallLimit);
     expect(generalImageRecoveryGuidance({ ...recoveryView, modelAllowanceMicros: 0 })).toBe(COPY.guidance.incomplete);
     expect(generalImageRecoveryGuidance({ ...recoveryView, phase: 'ready', modelCalls: GENERAL_IMAGE_LIMITS.maxModelCalls })).toBeNull();
+  });
+
+  it('offers held-state guidance while retaining transition and publication precedence', () => {
+    expect(generalImageRecoveryGuidance({ ...recoveryView, phase: 'held' })).toBe(COPY.guidance.held);
+    expect(generalImageRecoveryGuidance({ ...recoveryView, phase: 'held', transitionPending: true })).toBe(COPY.guidance.transitionPending);
+    expect(generalImageRecoveryGuidance({ ...recoveryView, phase: 'held', notice: { kind: 'publication-uncertain', text: '' } })).toBe(COPY.guidance.publicationUncertain);
   });
 
   it('does not diagnose target discovery, missing SAM, budgets or provider failures from arbitrary text', () => {
     expect(generalImageRecoveryGuidance({ ...recoveryView, error: 'Enable SAM; image budget exhausted; ambiguous target; provider blocked', summary: 'Retry with another provider' })).toBe(COPY.guidance.incomplete);
   });
 
-  it.each(['idle', 'planning', 'experimenting', 'reviewing', 'ready', 'held', 'publishing', 'published'] as const)('adds no restart advice during %s', phase => {
+  it.each(['idle', 'planning', 'experimenting', 'reviewing', 'ready', 'publishing', 'published'] as const)('adds no restart advice during %s', phase => {
     expect(generalImageRecoveryGuidance({ ...recoveryView, phase })).toBeNull();
   });
 });

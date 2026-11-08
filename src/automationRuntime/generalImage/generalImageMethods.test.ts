@@ -260,9 +260,16 @@ describe('assignment method trials', () => {
       methods.finish(trial.invocationId, 'unreviewed', { reason: 'critic-uncertain', summary: `Local detail ${epoch}`, reviewBasis: 'expert' });
     }
     expect(methods.views()[0]?.learningObservations).toHaveLength(4);
+    expect(methods.views()[0]?.learningObservations?.map(observation => observation.summary)).toEqual(['Local detail 2', 'Local detail 3', 'Local detail 4', 'Local detail 5']);
     expect(methods.views()[0]?.latestTrial?.summary).toBe('Local detail 5');
     expect(methods.views()[0]?.learningObservations?.[0]?.reviewBasis).toBe('expert');
-    expect(methods.plannerLearning()).toEqual([]);
+    const learning = methods.plannerLearning();
+    expect(learning).toHaveLength(4);
+    expect(learning).toEqual(methods.views()[0]!.learningObservations!.map(({ summary: _summary, ...observation }) => observation));
+    expect(learning.every(observation => observation.outcome === 'unreviewed' && observation.reason === 'critic-uncertain')).toBe(true);
+    expect(JSON.stringify(learning)).not.toContain('Local detail');
+    expect(methods.proves('candidate', 'task-1', 5, ['req-1'], 'method-tested')).toBe(false);
+    expect(methods.export(method.methodId, method.contentDigest, 'task-1', 5, new Set(['candidate']))).toBeNull();
   });
 
   it('keeps eight selected methods separate from eight immutable creations, including retired versions', async () => {

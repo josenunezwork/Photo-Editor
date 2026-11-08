@@ -1,4 +1,4 @@
-import { GENERAL_IMAGE_CURRENT_REGION_INPUT_SCHEMA } from './currentRegionInputTypes';
+import { expectedGeneralImageStatusUrls, READY_MODEL_CALL_CAPACITY } from '@/test/generalImageStatusFixture';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GENERAL_IMAGE_TEST_POLICY as policy } from '@/test/generalImageModelFixture';
 import { GENERAL_IMAGE_PROTOCOL } from './types';
@@ -10,9 +10,6 @@ import { parseGeneralImageExperimentRequest, parseGeneralImageModelRequest, pars
 import { GeneralImageWorkerUpdateRequiredError } from './errors';
 import { parseGeneralImageLocalRepairActivation, parseGeneralImageLocalRepairActivationRequest, parseGeneralImageLocalRepairInput, parseGeneralImageLocalRepairInputCapability, parseGeneralImageLocalRepairInputPlanningContext } from './localRepairInputProtocol';
 import { GENERAL_IMAGE_LOCAL_REPAIR_INPUT_SCHEMA as version, GENERAL_IMAGE_LOCAL_REPAIR_INPUT_PURPOSE as purpose, type GeneralImageLocalRepairActivationRequest } from './localRepairInputTypes';
-import { GENERAL_IMAGE_REPAIR_INPUT_SCHEMA } from './repairInputTypes';
-import { GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA } from './qualityEvidenceTypes';
-import { GENERAL_IMAGE_CONTINUATION_REVIEW_SCHEMA } from './continuationReviewTypes';
 
 const hash = 'a'.repeat(64);
 const pixels = encodeGeneralImagePixels(1, 1, new Uint8Array([20, 30, 40, 255]))!;
@@ -22,6 +19,8 @@ const request: GeneralImageLocalRepairActivationRequest = { version: GENERAL_IMA
 const activation = { ...request, activationId: 'activation', candidatePixelDigest: hash, candidatePngDigest: hash, expiresAt: 1000 };
 const context = { version, sourceAssetId: 'REPAIR', parentAssetId: 'source', verdict: 'revise', summary: 'Improve contact', issues: ['Floating feet'] };
 const legacy = { version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready' as const, provider: 'openai', model: policy.routine.model, providerReady: true, modelRouting: policy, imageService: null };
+const compatible = { ...legacy, modelCallCapacity: READY_MODEL_CALL_CAPACITY };
+const statusProbes = expectedGeneralImageStatusUrls('http://127.0.0.1:48732');
 const capability = { version, ready: true };
 const experiment = { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task', intentEpoch: 0, program: 'def edit(images, context): return images', assets: [source], localRepairInput: input };
 const model = { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task', intentEpoch: 0, role: 'planner', routingPolicyId: policy.policyId, routing: { route: 'routine', reason: 'routine' }, maxModelCostMicros: 5000000, planAllowed: true, goal: request.goal, assets: [{ id: 'source', name: 'Photo', role: 'source', width: 1, height: 1 }], journal: [], previews: [], feedback: '', previousProgram: null, shareEvidence: true, remainingExperiments: 8, remainingInspections: 4, observations: [], userDirections: [], imageServicesAllowed: false, maxImageCostMicros: 0, requirements: [{ id: 'req-1', text: 'Repair', status: 'open' }], step: 1, localRepairInput: context };
@@ -103,13 +102,13 @@ describe('purpose-bound reviewed local repair input', () => {
     await expect(createGeneralImageRepairInputClient(raced).activateLocalRepairInput(request, stop.signal)).rejects.toMatchObject({ name: 'AbortError' });
     await expect(createGeneralImageRepairInputClient(raced).activateLocalRepairInput(request, stop.signal)).rejects.toMatchObject({ name: 'AbortError' }); expect(raced).toHaveBeenCalledOnce();
   });
-  it('negotiates one exact new status query without fallback for known unavailable or malformed capability', async () => {
+  it('stops when local-repair capability is visible and rejects malformed capability', async () => {
     vi.stubGlobal('__AGENTIC_PROVIDERS__', true);
     for (const ready of [true, false]) {
-      const status = { ...legacy, localRepairInput: { ...capability, ready } };
-      const fetcher = vi.fn(async () => new Response(JSON.stringify(status))); vi.stubGlobal('fetch', fetcher);
-      expect(await createGeneralImageWorkerClient(`http://127.0.0.1:48732#${hash}`).status(new AbortController().signal)).toEqual(status); expect(fetcher).toHaveBeenCalledOnce();
-      expect((fetcher.mock.calls[0] as unknown as [string])[0]).toBe(`http://127.0.0.1:48732/v1/status?features=${GENERAL_IMAGE_REPAIR_INPUT_SCHEMA},${GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA},${GENERAL_IMAGE_CONTINUATION_REVIEW_SCHEMA},${version},${GENERAL_IMAGE_CURRENT_REGION_INPUT_SCHEMA}`);
+      const status = { ...compatible, localRepairInput: { ...capability, ready } };
+      const fetcher = vi.fn(async (_url: string) => new Response(JSON.stringify(status))); vi.stubGlobal('fetch', fetcher);
+      expect(await createGeneralImageWorkerClient(`http://127.0.0.1:48732#${hash}`).status(new AbortController().signal)).toEqual(status); expect(fetcher.mock.calls.map(([url]) => url)).toEqual(statusProbes.slice(0, 7));
+      expect((fetcher.mock.calls[0] as unknown as [string])[0]).toBe(statusProbes[0]);
     }
     const fetcher = vi.fn(async () => new Response(JSON.stringify({ ...legacy, localRepairInput: { ...capability, version: 'unknown' } }))); vi.stubGlobal('fetch', fetcher);
     await expect(createGeneralImageWorkerClient(`http://127.0.0.1:48732#${hash}`).status(new AbortController().signal)).rejects.toBeInstanceOf(GeneralImageWorkerUpdateRequiredError); expect(fetcher).toHaveBeenCalledOnce();

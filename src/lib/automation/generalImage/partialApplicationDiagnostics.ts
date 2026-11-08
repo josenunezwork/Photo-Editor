@@ -629,7 +629,8 @@ export function measurePartialApplicationDiagnostics(options: MeasurePartialAppl
   const maxFringeDist = Math.max(1, Math.round(4 / step));
   const outwardDivergesFromObject = (gi: number, ref: number): boolean => {
     const f = flags[gi]!;
-    if ((f & FLAG_EFFECTIVE) !== 0 || (f & FLAG_STRICT_EXTERIOR) === 0) return true;
+    // Permission alone does not identify the object's edge; enclosed holes bypass exterior sampling.
+    if ((f & FLAG_STRICT_EXTERIOR) === 0) return true;
     const gx = gi % gw, gy = (gi - gx) / gw;
     const rx = ref % gw, ry = (ref - rx) / gw;
     const dx = gx - rx, dy = gy - ry;

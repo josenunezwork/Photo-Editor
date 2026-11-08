@@ -57,23 +57,27 @@ describe('host-bound localized diagnostic evidence', () => {
     const mismatched = { ...context, detailAvailability: 'unavailable' as const, views: context.views.map(view => view.role === 'candidate' ? { ...view, sourceRect: { ...rect, x: 1 } } : view) };
     expect(validateGeneralImageQualityEvidence({ version, viewSetDigest: context.viewSetDigest, findings: [{ ...finding, bbox: { x: 0.25, y: 0.25, width: 0.25, height: 0.25 } }] }, mismatched, requirements)).toBe(false);
   });
-  it('compares all normalized endpoints on the diagnostic 1e-9 grid without rewriting boxes', () => {
-    const context = parseGeneralImageQualityReviewContext({ version, ...identity, sourceWidth: 1000, sourceHeight: 1000, detailAvailability: 'available', viewSetDigest: hash, views: ['source', 'candidate'].map((role, index) => ({ viewId: `${role}-detail`, previewIndex: index, assetId: role, role, kind: 'native-detail', width: 400, height: 400, sourceRect: { x: 200, y: 200, width: 400, height: 400 }, scale: 'native', previewSha256: hash })) })!;
-    const check = (bbox: GeneralImageQualityFinding['bbox']) => validateGeneralImageQualityEvidence({ version, viewSetDigest: hash, findings: [{ ...finding, viewIds: ['source-detail', 'candidate-detail'], bbox }] }, context, requirements);
-    for (const bbox of [
-      { x: 0.2 - 1e-10, y: 0.2, width: 0.4 + 1e-10, height: 0.4 },
-      { x: 0.2, y: 0.2 - 1e-10, width: 0.4, height: 0.4 + 1e-10 },
-      { x: 0.2, y: 0.2, width: 0.4 + 1e-10, height: 0.4 },
-      { x: 0.2, y: 0.2, width: 0.4, height: 0.4 + 1e-10 },
-    ]) {
-      expect(check(bbox)).toBe(true);
-      expect(parseGeneralImageQualityEvidence({ version, viewSetDigest: hash, findings: [{ ...finding, bbox }] })?.findings[0].bbox).toEqual(bbox);
-    }
-    for (const delta of [1e-9, 0.001, 0.01]) {
-      expect(check({ x: 0.2 - delta, y: 0.2, width: 0.4, height: 0.4 })).toBe(false);
-      expect(check({ x: 0.2, y: 0.2 - delta, width: 0.4, height: 0.4 })).toBe(false);
-      expect(check({ x: 0.2, y: 0.2, width: 0.4 + delta, height: 0.4 })).toBe(false);
-      expect(check({ x: 0.2, y: 0.2, width: 0.4, height: 0.4 + delta })).toBe(false);
+  it('bounds decimal rounding at all four crop edges without rewriting boxes', () => {
+    for (const [sourceWidth, sourceHeight] of [[1000, 1000], [10000, 400], [400, 10000]] as const) {
+      const rect = { x: sourceWidth / 5, y: sourceHeight / 5, width: Math.min(sourceWidth * 0.4, 400), height: Math.min(sourceHeight * 0.4, 400) };
+      const views = ['source', 'candidate'].map((role, index) => ({ viewId: `${role}-detail`, previewIndex: index, assetId: role, role, kind: 'native-detail', width: rect.width, height: rect.height, sourceRect: rect, scale: 'native', previewSha256: hash }));
+      const context = parseGeneralImageQualityReviewContext({ version, ...identity, sourceWidth, sourceHeight, detailAvailability: 'available', viewSetDigest: hash, views })!;
+      expect(context).not.toBeNull();
+      const original = { x: rect.x / sourceWidth, y: rect.y / sourceHeight, width: rect.width / sourceWidth, height: rect.height / sourceHeight };
+      const check = (bbox: GeneralImageQualityFinding['bbox']) => validateGeneralImageQualityEvidence({ version, viewSetDigest: hash, findings: [{ ...finding, viewIds: ['source-detail', 'candidate-detail'], bbox }] }, context, requirements);
+      const cases = [
+        { limit: Math.min(0.00005, 0.25 / sourceWidth), box: (d: number) => ({ ...original, x: original.x - d, width: original.width + d }) },
+        { limit: Math.min(0.00005, 0.25 / sourceHeight), box: (d: number) => ({ ...original, y: original.y - d, height: original.height + d }) },
+        { limit: Math.min(0.0001, 0.25 / sourceWidth), box: (d: number) => ({ ...original, width: original.width + d }) },
+        { limit: Math.min(0.0001, 0.25 / sourceHeight), box: (d: number) => ({ ...original, height: original.height + d }) },
+      ];
+      for (const { limit, box } of cases) {
+        const within = box(limit * 0.99);
+        expect(check(within)).toBe(true);
+        expect(parseGeneralImageQualityEvidence({ version, viewSetDigest: hash, findings: [{ ...finding, bbox: within }] })?.findings[0].bbox).toEqual(within);
+        expect(check(box(limit * 1.01))).toBe(false);
+      }
+      expect(check({ x: 0, y: 0, width: original.x / 2, height: original.y / 2 })).toBe(false);
     }
   });
   it('accepts the 90.00000013-pixel rounded endpoint but refuses broad multi-crop union coverage', () => {

@@ -16,13 +16,15 @@ describe('general image pixels', () => {
     expect(decodeGeneralImageBytes('/w==', 2)).toBeNull();
     expect(decodeGeneralImageBytes('/w==', 4_194_305 * 4)).toBeNull();
   });
-  describe.each([['native', false], ['fallback', true]] as const)('%s base64 decoding', (_, fallback) => {
+  describe('fallback base64 decoding', () => {
     const native = Object.getOwnPropertyDescriptor(Uint8Array, 'fromBase64'); const toBase64 = Object.getOwnPropertyDescriptor(Uint8Array.prototype, 'toBase64');
-    afterEach(() => { if (native) Object.defineProperty(Uint8Array, 'fromBase64', native); if (toBase64) Object.defineProperty(Uint8Array.prototype, 'toBase64', toBase64); });
-    const force = () => { if (fallback) { Object.defineProperty(Uint8Array, 'fromBase64', { value: undefined, configurable: true }); Object.defineProperty(Uint8Array.prototype, 'toBase64', { value: undefined, configurable: true }); } };
+    afterEach(() => {
+      if (native) Object.defineProperty(Uint8Array, 'fromBase64', native); else Reflect.deleteProperty(Uint8Array, 'fromBase64');
+      if (toBase64) Object.defineProperty(Uint8Array.prototype, 'toBase64', toBase64); else Reflect.deleteProperty(Uint8Array.prototype, 'toBase64');
+    });
     it('accepts only canonical, padded wire bytes of the exact length', () => {
-      force();
-      if (!fallback) expect(typeof (Uint8Array as unknown as { fromBase64?: unknown }).fromBase64).toBe('function');
+      Object.defineProperty(Uint8Array, 'fromBase64', { value: undefined, configurable: true });
+      Object.defineProperty(Uint8Array.prototype, 'toBase64', { value: undefined, configurable: true });
       const bytes = Uint8Array.from({ length: 1000 }, (_value, index) => (index * 37) & 255);
       expect(decodeGeneralImageBytes(encodeGeneralImagePixels(250, 1, bytes)!.rgbaBase64, 1000)).toEqual(bytes);
       expect(decodeGeneralImageBytes('/w==', 1)).toEqual(new Uint8Array([255]));

@@ -137,12 +137,13 @@ describe('ordinary prepared-reference methods', () => {
   });
   it.each(['alpha', 'outside-support'] as const)('rejects a prepared-reference candidate that changes %s before visual qualification', async boundary => {
     const f = await fixture();
-    const proposals: GeneralImageProposal[] = [{ kind: 'plan', requirements: ['Tint the object'], summary: 'Test a prepared reference method.' }, { kind: 'method-create', definition: f.method.definition, invocation: f.invocation, parentDigest: null, requirementIds: ['req-1'] }, { kind: 'finish', outcome: 'partial', summary: 'Preservation failed.', unmet: [] }];
+    const proposals: GeneralImageProposal[] = [{ kind: 'plan', requirements: ['Tint the object'], methodRequirements: [{ kind: 'method-tested', visualRequirementIndexes: [0] }], summary: 'Test a prepared reference method.' }, { kind: 'method-create', definition: f.method.definition, invocation: f.invocation, parentDigest: null, requirementIds: ['req-1'] }, { kind: 'finish', outcome: 'partial', summary: 'Preservation failed.', unmet: [] }];
     const invalid = new Uint8Array(candidateBytes); invalid[boundary === 'alpha' ? 3 : 4] = 99;
     const worker: GeneralImageWorkerPort = { status: vi.fn().mockResolvedValue(status), propose: vi.fn(async request => generalImageTestTurn(request, proposals.shift()!)), prepareMethodRegion: vi.fn(async request => resultFor(request)), experiment: vi.fn().mockResolvedValue({ kind: 'candidate', pixels: encodeGeneralImagePixels(2, 1, invalid)!, report: { summary: '', measurements: {} } }), imageEdit: vi.fn(), cancel: vi.fn().mockResolvedValue(undefined) };
     let id = 0;
     const controller = createGeneralImageTaskController(worker, { capture: vi.fn(), publish: vi.fn() }, { createTaskId: () => `id-${++id}`, createPreview: async (pixels, assetId, role) => ({ assetId, role, width: pixels.width, height: pixels.height, dataUrl: 'data:image/png;base64,AA==' }) });
     await controller.start({ goal: 'Tint the object', assets: [f.source, f.reference], binding: { documentId: 'document', revision: 1, generation: 1 }, sourceKey: null, sharePreviews: true, maxImageCostMicros: 0, maxModelCostMicros: 1_000_000 });
+    expect(worker.prepareMethodRegion).toHaveBeenCalledOnce();
     expect(worker.experiment).toHaveBeenCalledOnce();
     expect(vi.mocked(worker.propose).mock.calls.some(([request]) => request.role === 'critic')).toBe(false);
     const method = controller.getSnapshot().methods![0]!;

@@ -14,13 +14,14 @@ import {
 } from '@/lib/automation/generalImage/types';
 import { createGeneralImageTaskController } from './generalImageTaskController';
 
-const { cropGate } = vi.hoisted(() => ({ cropGate: { next: null as (() => Promise<unknown>) | null } }));
+const { cropGate } = vi.hoisted(() => ({ cropGate: { next: null as (() => Promise<unknown> | null) | null } }));
 vi.mock('@/lib/automation/generalImage/pixels', async (importOriginal) => {
   const original = await importOriginal<typeof import('@/lib/automation/generalImage/pixels')>();
   return {
     ...original,
     createGeneralImagePreviewCrop: vi.fn(async (...args: Parameters<typeof original.createGeneralImagePreviewCrop>) => {
-      if (cropGate.next !== null) return (await cropGate.next()) as Awaited<ReturnType<typeof original.createGeneralImagePreviewCrop>>;
+      const pending = cropGate.next?.();
+      if (pending) return (await pending) as Awaited<ReturnType<typeof original.createGeneralImagePreviewCrop>>;
       return original.createGeneralImagePreviewCrop(...args);
     }),
   };
@@ -79,7 +80,7 @@ function critique(verdict: 'accept' | 'revise' | 'reject', summary: string, issu
 }
 
 describe('general image repair continuity boundaries', () => {
-  it('inspects an admitted region after its thumbnail ages out alongside the candidate', async () => {
+  it('inspects an admitted region after its thumbnail ages out while reusing the native candidate view', async () => {
     const { controller, worker, source } = fixture();
     const base = { taskId: 'task-1', intentEpoch: 0, sourceAssetId: 'source', sourceSha256: '85b0134ceffc9fbba06039e7645b449c566f4379bd4a1770e1beefeb919e9e8d', maskSha256: 'a8100ae6aa1940d0b663bb31cd466142ebbdbd5187131b92d93818987832eb89', width: 1, height: 1, provenance: 'model' as const, modelId: 'sam2.1-hiera-small', checkpointSha256: 'c'.repeat(64), bounds: { x: 0, y: 0, width: 1, height: 1 }, coverage: 1, score: 0.9, scoreKind: 'predicted-iou' as const, parentIds: [], overlayPreviewId: null, alpha8Base64: '/w==' };
     const regions = Array.from({ length: 4 }, (_, index) => ({ ...base, id: `region-${index + 1}`, version: index + 1 }));
@@ -101,8 +102,9 @@ describe('general image repair continuity boundaries', () => {
       expect(controller.getSnapshot().regionPreviews?.map(preview => preview.assetId)).toEqual(['derived']);
       expect(controller.getSnapshot().regions).toEqual(expect.arrayContaining([expect.objectContaining({ id: 'region-1', overlayPreviewId: 'region-1' })]));
       expect(controller.getSnapshot().inspections).toBe(1);
-      expect(crop.mock.calls.map(([, id]) => id)).toEqual(['region-1', 'previous-candidate']);
-      expect(vi.mocked(worker.propose).mock.calls.at(-1)![0].previews.filter(preview => preview.assetId === 'crop')).toHaveLength(2);
+      expect(crop.mock.calls.at(-1)?.slice(1)).toEqual(['region-1', 'region', { x: 0, y: 0, width: 1, height: 1 }]);
+      const finalRequest = vi.mocked(worker.propose).mock.calls.at(-1)![0];
+      expect(finalRequest.previews).toEqual(expect.arrayContaining([expect.objectContaining({ assetId: 'previous-candidate', role: 'candidate' })]));
     } finally { cropGate.next = null; }
   });
 
@@ -117,23 +119,24 @@ describe('general image repair continuity boundaries', () => {
   });
 
   it('retains one critic issue through two inspections, an observation, and a refusal within fixed budgets', async () => {
-    const { controller, worker, source } = fixture();
+    const { controller, worker, source } = fixture({ createPreview: async (_image, assetId, role) => ({ assetId, role, width: 1, height: 1, dataUrl: 'data:image/png;base64,AA==' }) });
+    const wideSource = { ...source, ...pixels(Array.from({ length: 32 }, () => [10, 20, 30, 255]).flat(), 32, 1) };
     const issue = 'ISSUE_SENTINEL: preserve the fine grain exactly';
     vi.mocked(worker.propose)
       .mockImplementationOnce(async request => generalImageTestTurn(request, experiment('candidate-method')))
       .mockImplementationOnce(async request => generalImageTestTurn(request, critique('revise', 'The candidate needs repair.', [issue])))
-      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'inspect', views: [{ assetId: 'previous-candidate', rect: { x: 0, y: 0, width: 1, height: 1 } }] }))
-      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'inspect', views: [{ assetId: 'previous-candidate', rect: { x: 0, y: 0, width: 1, height: 1 } }] }))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'inspect', views: [{ assetId: 'previous-candidate', rect: { x: 1, y: 0, width: 1, height: 1 } }] }))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'inspect', views: [{ assetId: 'previous-candidate', rect: { x: 3, y: 0, width: 1, height: 1 } }] }))
       .mockImplementationOnce(async request => generalImageTestTurn(request, experiment('observation-method')))
       .mockImplementationOnce(async request => generalImageTestTurn(request, experiment('refused-method')))
       .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'finish', outcome: 'partial', summary: 'No more bounded work.', unmet: ['repair'] }));
     vi.mocked(worker.experiment)
-      .mockResolvedValueOnce({ kind: 'candidate', pixels: pixels([30, 40, 50, 255]), report: { summary: 'Candidate.', measurements: {} } })
+      .mockResolvedValueOnce({ kind: 'candidate', pixels: pixels(Array.from({ length: 32 }, () => [20, 20, 30, 255]).flat(), 32, 1), report: { summary: 'Candidate.', measurements: {} } })
       .mockResolvedValueOnce({ kind: 'observation', report: { summary: 'Measured locally.', measurements: { count: 4 } } })
       .mockResolvedValueOnce({ kind: 'refused', diagnostic: { stage: 'execute', code: 'program-error', exceptionClass: 'NameError', programLine: 4 } });
 
     const before = Date.now() + GENERAL_IMAGE_LIMITS.taskTimeoutMs;
-    await controller.start(input(source));
+    await controller.start(input(wideSource));
     const planners = vi.mocked(worker.propose).mock.calls.map(([request]) => request).filter(request => request.role === 'planner');
     const retained = planners.filter(request => request.feedback.includes(issue));
     expect(retained.length).toBeGreaterThanOrEqual(2);
@@ -209,7 +212,7 @@ describe('general image repair continuity boundaries', () => {
 
   it('does not give an image-service reference a generated method correspondence', async () => {
     const { controller, worker, source } = fixture();
-    vi.mocked(worker.status).mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'openai', model: 'test-model', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: { executionRevision: 'fixture-image-v1', provider: 'image', model: 'image-model', maxCostMicrosPerCall: 10 } });
+    vi.mocked(worker.status).mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'openai', model: 'test-model', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, generativeReview: { version: 'general-image-generative-review-v1', executionRevision: 'direct-expert-generative-review-v1', ready: true }, imageService: { executionRevision: 'fixture-image-v1', provider: 'image', model: 'image-model', maxCostMicrosPerCall: 10 } });
     vi.mocked(worker.propose)
       .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'plan', requirements: ['Warm the color.', 'Repair the logo.', 'Preserve the texture.'], summary: 'Split the service repair from the texture check.' }))
       .mockImplementationOnce(async request => generalImageTestTurn(request, experiment('local-code', ['req-1'])))
@@ -432,25 +435,28 @@ describe('general image repair continuity boundaries', () => {
   it('drops a deferred stale critic crop after steering and clears active requirements', async () => {
     const pendingCrop = deferred<unknown>();
     const cropStarted = deferred<void>();
+    let requested = false;
     cropGate.next = () => {
+      if (!requested) return null;
       cropStarted.resolve();
       return pendingCrop.promise;
     };
     try {
-      const { controller, worker, source } = fixture();
+      const { controller, worker, source } = fixture({ createPreview: async (_image, assetId, role) => ({ assetId, role, width: 1, height: 1, dataUrl: 'data:image/png;base64,AA==' }) });
+      const wideSource = { ...source, ...pixels(Array.from({ length: 4 }, () => [10, 20, 30, 255]).flat(), 4, 1) };
       vi.mocked(worker.propose)
         .mockImplementationOnce(async request => generalImageTestTurn(request, experiment('crop-method')))
-        .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'inspect', views: [{ assetId: 'candidate-1', rect: { x: 0, y: 0, width: 1, height: 1 } }] }))
+        .mockImplementationOnce(async request => { requested = true; return generalImageTestTurn(request, { kind: 'inspect', views: [{ assetId: 'candidate-1', rect: { x: 1, y: 0, width: 1, height: 1 } }] }); })
         .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'finish', outcome: 'partial', summary: 'The fresh direction is recorded.', unmet: [] }));
-      vi.mocked(worker.experiment).mockResolvedValueOnce({ kind: 'candidate', pixels: pixels([35, 20, 30, 255]), report: { summary: 'Candidate.', measurements: {} } });
+      vi.mocked(worker.experiment).mockResolvedValueOnce({ kind: 'candidate', pixels: pixels(Array.from({ length: 4 }, () => [20, 20, 30, 255]).flat(), 4, 1), report: { summary: 'Candidate.', measurements: {} } });
 
       controller.setPace('each-candidate');
-      const started = controller.start(input(source));
+      const started = controller.start(input(wideSource));
       await vi.waitFor(() => expect(controller.getSnapshot()).toMatchObject({ phase: 'held', holdPoint: 'before-critic' }));
       await controller.resume();
       await cropStarted.promise;
       expect(controller.steer('FRESH_DIRECTION_AFTER_CROP')).toBe('queued');
-      pendingCrop.resolve({ assetId: 'candidate-1', role: 'candidate', width: 1, height: 1, dataUrl: 'data:image/png;base64,AA==', crop: { x: 0, y: 0, width: 1, height: 1, sourceWidth: 1, sourceHeight: 1 } });
+      pendingCrop.resolve({ assetId: 'candidate-1', role: 'candidate', width: 1, height: 1, dataUrl: 'data:image/png;base64,AA==', crop: { x: 1, y: 0, width: 1, height: 1, sourceWidth: 4, sourceHeight: 1 } });
       await started;
 
       expect(worker.propose).toHaveBeenCalledTimes(3);
@@ -496,26 +502,29 @@ describe('general image repair continuity boundaries', () => {
   it('replans after a withdrawn direction invalidates deferred critic crop preparation', async () => {
     const pendingCrop = deferred<unknown>();
     const cropStarted = deferred<void>();
+    let requested = false;
     cropGate.next = () => {
+      if (!requested) return null;
       cropStarted.resolve();
       return pendingCrop.promise;
     };
     try {
-      const { controller, worker, source } = fixture();
+      const { controller, worker, source } = fixture({ createPreview: async (_image, assetId, role) => ({ assetId, role, width: 1, height: 1, dataUrl: 'data:image/png;base64,AA==' }) });
+      const wideSource = { ...source, ...pixels(Array.from({ length: 4 }, () => [10, 20, 30, 255]).flat(), 4, 1) };
       vi.mocked(worker.propose)
         .mockImplementationOnce(async request => generalImageTestTurn(request, experiment('crop-withdraw-method')))
-        .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'inspect', views: [{ assetId: 'candidate-1', rect: { x: 0, y: 0, width: 1, height: 1 } }] }))
+        .mockImplementationOnce(async request => { requested = true; return generalImageTestTurn(request, { kind: 'inspect', views: [{ assetId: 'candidate-1', rect: { x: 1, y: 0, width: 1, height: 1 } }] }); })
         .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'finish', outcome: 'partial', summary: 'The withdrawn crop direction is recorded.', unmet: [] }));
-      vi.mocked(worker.experiment).mockResolvedValueOnce({ kind: 'candidate', pixels: pixels([35, 20, 30, 255]), report: { summary: 'Candidate.', measurements: {} } });
+      vi.mocked(worker.experiment).mockResolvedValueOnce({ kind: 'candidate', pixels: pixels(Array.from({ length: 4 }, () => [20, 20, 30, 255]).flat(), 4, 1), report: { summary: 'Candidate.', measurements: {} } });
 
       controller.setPace('each-candidate');
-      const started = controller.start(input(source));
+      const started = controller.start(input(wideSource));
       await vi.waitFor(() => expect(controller.getSnapshot()).toMatchObject({ phase: 'held', holdPoint: 'before-critic' }));
       await controller.resume();
       await cropStarted.promise;
       expect(controller.steer('WITHDRAWN_CROP_DIRECTION_SENTINEL')).toBe('queued');
       controller.withdrawDirection();
-      pendingCrop.resolve({ assetId: 'candidate-1', role: 'candidate', width: 1, height: 1, dataUrl: 'data:image/png;base64,AA==', crop: { x: 0, y: 0, width: 1, height: 1, sourceWidth: 1, sourceHeight: 1 } });
+      pendingCrop.resolve({ assetId: 'candidate-1', role: 'candidate', width: 1, height: 1, dataUrl: 'data:image/png;base64,AA==', crop: { x: 1, y: 0, width: 1, height: 1, sourceWidth: 4, sourceHeight: 1 } });
       await started;
 
       expect(worker.propose).toHaveBeenCalledTimes(3);

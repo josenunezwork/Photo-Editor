@@ -67,6 +67,9 @@ describe('repeated critic close-ups', () => {
   it('goes straight to an inspection-free verdict instead of re-asking or leaving the candidate unreviewed', async () => {
     const f = await repeating(false);
     expect(f.critics.map(request => [request.remainingInspections > 0, request.feedback])).toEqual([[true, expect.not.stringContaining('general-image-inspection')], [true, expect.not.stringContaining('general-image-inspection')], [false, GENERAL_IMAGE_FINAL_INSPECTION_FEEDBACK]]);
+    const repeated = f.critics[1]!.previews.filter(preview => preview.crop);
+    expect(repeated.map(preview => preview.assetId)).toEqual(['source', 'candidate-1']);
+    expect(f.critics[2]!.previews.filter(preview => preview.crop)).toEqual(repeated);
     expect(f.controller.getSnapshot()).toMatchObject({ phase: 'ready', inspections: 1, modelCalls: 4 }); f.controller.dispose();
   });
   it('leaves the candidate unreviewed when the final verdict call still asks for a close-up', async () => {
@@ -74,6 +77,9 @@ describe('repeated critic close-ups', () => {
     expect(f.critics).toHaveLength(3); expect(f.critics.at(-1)).toMatchObject({ remainingInspections: 0, feedback: GENERAL_IMAGE_FINAL_INSPECTION_FEEDBACK });
     // Best-effort delivery (default on): the inspection-limit stop still hands over the checked, unreviewed candidate, so the summary
     // is the best-effort copy and the close-up refusal stays in the unmet list.
-    expect(f.controller.getSnapshot()).toMatchObject({ phase: 'partial', terminalReason: 'inspection-limit', summary: GENERAL_IMAGE_BEST_EFFORT_COPY['inspection-limit'], unmet: expect.arrayContaining([GENERAL_IMAGE_CRITIC_INSPECTION_COPY.repeated]), delivery: { basis: 'best-effort' }, inspections: 1, modelCalls: 4 }); f.controller.dispose();
+    const snapshot = f.controller.getSnapshot();
+    expect(snapshot).toMatchObject({ phase: 'partial', terminalReason: 'inspection-limit', summary: GENERAL_IMAGE_BEST_EFFORT_COPY['inspection-limit'], unmet: [GENERAL_IMAGE_CRITIC_INSPECTION_COPY.outsideLimits], delivery: { basis: 'best-effort' }, inspections: 1, modelCalls: 4 });
+    expect(snapshot.candidates[0]).toMatchObject({ review: 'unreviewed', reviewSummary: snapshot.unmet[0] });
+    f.controller.dispose();
   });
 });

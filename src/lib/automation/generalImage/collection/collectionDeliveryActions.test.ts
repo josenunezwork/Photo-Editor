@@ -144,13 +144,16 @@ describe('collection delivery actions', () => {
   it('bulk delivery skips uncertain and unfinished entries and signals each observed outcome', async () => {
     const f = await fixture();
     const ready = f.ready;
-    f.methods.readPage.mockResolvedValue([
+    const baseItems: GeneralImageCollectionItemSnapshot[] = [
       ready, { ...ready, deliveryState: 'write-intent' }, { ...ready, deliveryState: 'delivery-uncertain' },
       { ...ready, deliveryState: 'written' }, { ...ready, executionState: 'needs-repair' },
-    ]);
+    ];
+    const items = baseItems.map((item, index) => ({ ...item, memberId: index === 0 ? 'member' : `member-${index}`, member: { ...item.member, memberId: index === 0 ? 'member' : `member-${index}`, index } }));
+    const snapshot = { ...f.snapshot, manifest: { ...f.snapshot.manifest, members: items.map(item => item.member) }, counts: { ...f.snapshot.counts, total: 5, images: 5, ready: 4, needsRepair: 1, awaitingDelivery: 1, written: 1, deliveryUncertain: 1 } };
+    f.methods.readPage.mockResolvedValue(items);
     await f.actions.inspectDestination(f.snapshot); await f.actions.renewDestination(f.snapshot);
     const onProgress = vi.fn();
-    expect(await f.actions.deliverAvailable(f.snapshot, { ...control, onProgress })).toEqual({ written: 1, uncertain: 0 });
+    expect(await f.actions.deliverAvailable(snapshot, { ...control, onProgress })).toEqual({ status: 'partial', requested: 5, eligible: 1, written: 1, uncertain: 0, skipped: 4, unvisited: 0, remaining: 0 });
     expect(f.methods.readPage).toHaveBeenCalledWith({ fence: f.snapshot.fence, offset: 0, limit: 25 });
     expect(f.methods.issueDeliveryPermit).toHaveBeenCalledOnce();
     expect(onProgress).toHaveBeenCalledOnce();
@@ -159,12 +162,23 @@ describe('collection delivery actions', () => {
   it('Stop during bulk delivery prevents remaining entries from acquiring permits', async () => {
     const f = await fixture();
     const ready = f.ready;
-    f.methods.readPage.mockResolvedValue([ready, ready]);
+    const second = { ...ready, memberId: 'member-2', member: { ...ready.member, memberId: 'member-2', index: 1 } };
+    const snapshot = { ...f.snapshot, manifest: { ...f.snapshot.manifest, members: [ready.member, second.member] }, counts: { ...f.snapshot.counts, total: 2, images: 2, ready: 2, awaitingDelivery: 2 } };
+    f.methods.readPage.mockResolvedValue([ready, second]);
     await f.actions.inspectDestination(f.snapshot); await f.actions.renewDestination(f.snapshot);
     const onProgress = vi.fn(() => { f.actions.revoke(); });
-    expect(await f.actions.deliverAvailable(f.snapshot, { ...control, onProgress })).toEqual({ written: 1, uncertain: 0 });
+    expect(await f.actions.deliverAvailable(snapshot, { ...control, onProgress })).toEqual({ status: 'cancelled', requested: 2, eligible: 2, written: 1, uncertain: 0, skipped: 0, unvisited: 0, remaining: 1 });
     expect(f.methods.issueDeliveryPermit).toHaveBeenCalledOnce();
     expect(await f.actions.canDeliver(f.snapshot)).toBe(false);
+  });
+
+  it('interrupts a malformed page before issuing any delivery permit', async () => {
+    const f = await fixture();
+    f.methods.readPage.mockResolvedValue([{ ...f.ready, memberId: 'wrong-member' }]);
+    await f.actions.inspectDestination(f.snapshot); await f.actions.renewDestination(f.snapshot);
+    expect(await f.actions.deliverAvailable(f.snapshot, control)).toEqual({ status: 'interrupted', requested: 1, eligible: 0, written: 0, uncertain: 0, skipped: 0, unvisited: 1, remaining: 1 });
+    expect(f.methods.issueDeliveryPermit).not.toHaveBeenCalled();
+    expect(f.filesystem.createFile).not.toHaveBeenCalled();
   });
 
   it('binds an explicitly reviewed retry to the exact displayed new filename', async () => {

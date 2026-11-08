@@ -346,10 +346,12 @@ async function regionalInput(): Promise<GeneralImageCohortCreateInput> {
     serviceContextDigest: null, scopeDigest: await digestGeneralImageMethodQualificationScope({ goal: manifest.goal, visualRequirements: manifest.visualRequirements }),
     sourceDigest: preparation.sourceDigest, candidateDigest: await digestGeneralImagePixelBytes(resultBytes), preparation, basis: 'human', expertReceipt: null });
   if (!qualification) throw new Error('Invalid prepared method qualification.');
-  const saved = await saveProjectMethod('project', selected.fence, method, () => true,
+  const refreshed = await listProjectMethods('project');
+  if (refreshed.status !== 'ready') throw new Error('Missing refreshed method fence.');
+  const saved = await saveProjectMethod('project', refreshed.fence, method, () => true,
     { basis: 'human', requirementCount: 1, sourceDigest: preparation.sourceDigest, qualification, preparation });
   if (saved.status !== 'saved') throw new Error('Missing prepared saved method.');
-  return { ...input, projectTicket: (await store.captureProjectTicket('project', selected.fence))!, manifest, manifestDigest: await digestGeneralImageCohortManifest(manifest) };
+  return { ...input, projectTicket: (await store.captureProjectTicket('project', refreshed.fence))!, manifest, manifestDigest: await digestGeneralImageCohortManifest(manifest) };
 }
 async function preparedCommit(row: GeneralImageCohortSnapshot): Promise<GeneralImageCohortItemCommit> {
   const ready = await accepted(row); const preparation = preparedSummary(row.manifest as GeneralImageCohortManifest);

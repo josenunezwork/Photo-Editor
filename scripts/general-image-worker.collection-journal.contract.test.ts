@@ -8,8 +8,16 @@ describe('General Image launcher collection journal lifecycle', () => {
     expect(source).toContain("import { openCollectionJournal } from './generalImageWorker/collectionJournal'");
     expect(source).toContain("openCollectionJournal(join(homedir(), 'Library', 'Application Support', 'GIMPshop Web', 'collection-journal', 'journal.jsonl'))");
     expect(source).toContain("openCohortJournal(join(homedir(), 'Library', 'Application Support', 'GIMPshop Web', 'cohort-journal', 'journal.jsonl'))");
-    expect(source.indexOf('const collectionJournal =')).toBeLessThan(source.indexOf('const service ='));
-    expect(source).toContain('workerId, cohortJournal, collectionJournal });');
+    const collectionIndex = source.indexOf('const collectionJournal =');
+    const serviceIndex = source.indexOf('const service = createGeneralImageWorkerService({');
+    const serviceEnd = source.indexOf('});', serviceIndex);
+    const listenIndex = source.indexOf('await service.listen()');
+    expect(collectionIndex).toBeGreaterThan(-1);
+    expect(serviceIndex).toBeGreaterThan(collectionIndex);
+    expect(serviceEnd).toBeGreaterThan(serviceIndex);
+    expect(listenIndex).toBeGreaterThan(serviceIndex);
+    const serviceSetup = source.slice(serviceIndex, serviceEnd + 3);
+    expect(serviceSetup).toMatch(/\bworkerId,\s*cohortJournal,\s*collectionJournal(?:\s*,|\s*\})/u);
     expect(source).not.toMatch(/stringArgument\(['"]--(?:collection|journal)/);
   });
 

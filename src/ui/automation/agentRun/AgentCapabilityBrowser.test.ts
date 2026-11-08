@@ -37,13 +37,16 @@ describe('AgentCapabilityBrowser', () => {
 
   it('derives the visible breadth summary from the frozen catalog', () => {
     expect(AGENT_CAPABILITY_CATALOG_SUMMARY_V1).toEqual({
-      total: 23,
-      agentRun: 13,
+      total: 24,
+      agentRun: 14,
       reviewedLocal: 7,
       manualOnly: 3,
       intentCount: 8,
     });
     expect(Object.isFrozen(AGENT_CAPABILITY_CATALOG_SUMMARY_V1)).toBe(true);
+    expect(AGENT_CAPABILITY_CATALOG_V1.find(item => item.id === 'text-content-update')).toMatchObject({
+      intent: 'text', availability: 'agent-run', authority: 'agent-with-review',
+    });
   });
 
   it('renders availability and authority as separate labels without implying provider control', () => {
@@ -536,8 +539,8 @@ describe('AgentCapabilityBrowser', () => {
     expect(starters).toContain('Use This Capability');
     expect(starters).toContain('10 shown');
     expect(starters).toContain('10 results shown.');
-    expect(starters).toContain('23 capability families');
-    expect(starters).toContain('13 ready in Agent Run');
+    expect(starters).toContain('24 capability families');
+    expect(starters).toContain('14 ready in Agent Run');
     expect(starters).toContain('10 guided starters');
     expect(starters).not.toContain(
       'data-agent-capability="non-destructive-effects"',
@@ -561,8 +564,8 @@ describe('AgentCapabilityBrowser', () => {
       'Open or create a document before using this Agent Run capability.',
     );
     expect(capabilities).toContain('Example:');
-    expect(capabilities).toContain('23 shown');
-    expect(capabilities).toContain('23 results shown.');
+    expect(capabilities).toContain('24 shown');
+    expect(capabilities).toContain('24 results shown.');
     expect(capabilities).not.toContain(
       'There is no separate proposal-approval screen.',
     );

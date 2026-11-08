@@ -1,5 +1,5 @@
 import type { createGeneralImagePreview } from '@/lib/automation/generalImage/pixels';
-import { GENERAL_IMAGE_TEST_POLICY, generalImageTestTurn, generalImageTestImplementation } from '@/test/generalImageModelFixture';
+import { GENERAL_IMAGE_TEST_POLICY, generalImageTestTurn, generalImageTestImplementation, generalImageTestReconciliation } from '@/test/generalImageModelFixture';
 import { describe, expect, it, vi } from 'vitest';
 import {
   GENERAL_IMAGE_LIMITS,
@@ -225,6 +225,7 @@ describe('general image steering runtime', () => {
     vi.mocked(worker.propose)
       .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'experiment', program: 'edit', explanation: 'Edit.' }))
       .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'critique', verdict: 'accept', summary: 'Accepted.', issues: [], metRequirementIds: ['req-1'] }))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, generalImageTestReconciliation(request)))
       .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'finish', outcome: 'partial', summary: 'Needs another pass.', unmet: ['req-1'] }));
     vi.mocked(worker.experiment).mockResolvedValue(candidate());
     await controller.start(input(source));

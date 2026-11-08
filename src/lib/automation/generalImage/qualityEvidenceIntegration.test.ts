@@ -1,4 +1,4 @@
-import { GENERAL_IMAGE_CONTINUATION_REVIEW_SCHEMA } from './continuationReviewTypes';
+import { expectedGeneralImageStatusUrls, READY_MODEL_CALL_CAPACITY } from '@/test/generalImageStatusFixture';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GENERAL_IMAGE_TEST_POLICY as policy } from '@/test/generalImageModelFixture';
 import { createGeneralImageWorkerClient } from './client';
@@ -48,15 +48,17 @@ describe('negotiated retained quality evidence integration', () => {
   });
   it('uses bounded truthful fallbacks for older repair-capable workers and never merges capabilities', async () => {
     vi.stubGlobal('__AGENTIC_PROVIDERS__', true);
-    const repaired = { ...status, repairInput: { version: repairVersion, ready: true } };
-    const fetcher = vi.fn(async (url: string) => new Response(JSON.stringify(url.endsWith(`features=${repairVersion}`) ? repaired : status))); vi.stubGlobal('fetch', fetcher);
+    const compatible = { ...status, modelCallCapacity: READY_MODEL_CALL_CAPACITY };
+    const repaired = { ...compatible, repairInput: { version: repairVersion, ready: true } };
+    const probes = expectedGeneralImageStatusUrls('http://127.0.0.1:48732');
+    const fetcher = vi.fn(async (url: string) => new Response(JSON.stringify(url === probes[10] ? repaired : compatible))); vi.stubGlobal('fetch', fetcher);
     const result = await createGeneralImageWorkerClient(`http://127.0.0.1:48732#${hash}`).status(new AbortController().signal);
-    expect(result).toEqual(repaired); expect(result).not.toHaveProperty('qualityEvidence'); expect(fetcher).toHaveBeenCalledTimes(3);
-    expect(fetcher.mock.calls.map(([url]) => url)).toEqual([`http://127.0.0.1:48732/v1/status?features=${repairVersion},${version},${GENERAL_IMAGE_CONTINUATION_REVIEW_SCHEMA}`, `http://127.0.0.1:48732/v1/status?features=${repairVersion},${version}`, `http://127.0.0.1:48732/v1/status?features=${repairVersion}`]);
+    expect(result).toEqual(repaired); expect(result).not.toHaveProperty('qualityEvidence');
+    expect(fetcher.mock.calls.map(([url]) => url)).toEqual(probes);
     for (const capability of [{ qualityEvidence: { version, ready: false } }, { repairInput: { version: repairVersion, ready: false } }]) {
-      const known = vi.fn(async () => new Response(JSON.stringify({ ...status, ...capability }))); vi.stubGlobal('fetch', known);
+      const known = vi.fn(async (_url: string) => new Response(JSON.stringify({ ...compatible, ...capability }))); vi.stubGlobal('fetch', known);
       await createGeneralImageWorkerClient(`http://127.0.0.1:48732#${hash}`).status(new AbortController().signal);
-      expect(known).toHaveBeenCalledOnce();
+      expect(known.mock.calls.map(([url]) => url)).toEqual(probes.slice(0, 7));
     }
   });
 });

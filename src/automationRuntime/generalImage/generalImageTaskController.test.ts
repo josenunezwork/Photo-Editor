@@ -1,11 +1,14 @@
+import { digestGeneralImagePixels } from '@/lib/automation/generalImage/pixelDigest';
+import { GENERAL_IMAGE_ORIGINAL_REFERENCE_LIMITS, GENERAL_IMAGE_ORIGINAL_REFERENCE_SCHEMA } from '@/lib/automation/generalImage/originalReferenceTypes';
 import { dimensionText } from '@/lib/shell/copyFormat';
-import { GENERAL_IMAGE_TEST_POLICY, generalImageTestTurn, generalImageTestImplementation } from '@/test/generalImageModelFixture';
+import { GENERAL_IMAGE_TEST_POLICY, generalImageTestTurn, generalImageTestImplementation, generalImageTestReconciliation } from '@/test/generalImageModelFixture';
 import { describe, expect, it, vi } from 'vitest';
-import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageCanvasPort, type GeneralImagePixels, type GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
+import { GENERAL_IMAGE_LIMITS, GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageCanvasPort, type GeneralImagePixels, type GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
 import { GeneralImageImageServiceError, GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
 import { createGeneralImageTaskController } from './generalImageTaskController';
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { parseGeneralImageModelRequest } from '@/lib/automation/generalImage/protocol';
+import { GENERAL_IMAGE_DEADLINE_RESERVE_MS } from './generalImageDeadlineReserve';
 
 function pixels(bytes: readonly number[], width = 1, height = 1): GeneralImagePixels {
   return { width, height, rgbaBase64: btoa(String.fromCharCode(...bytes)) };
@@ -344,13 +347,14 @@ describe('general image task controller', () => {
 
   it('admits one bounded inspection and charges its continuation to the model-call budget', async () => {
     const { controller, worker, source } = fixture();
+    const wideSource = { ...source, ...pixels([10, 20, 30, 255, 11, 21, 31, 255, 12, 22, 32, 255, 13, 23, 33, 255], 4, 1) };
     vi.mocked(worker.propose)
-      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'inspect', views: [{ assetId: 'source', rect: { x: 0, y: 0, width: 1, height: 1 } }] }))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'inspect', views: [{ assetId: 'source', rect: { x: 1, y: 0, width: 1, height: 1 } }] }))
       .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'finish', outcome: 'partial', summary: 'No candidate.', unmet: ['Candidate'] }));
 
-    await controller.start({ ...input(source), sharePreviews: true });
+    await controller.start({ ...input(wideSource), sharePreviews: true });
     expect(controller.getSnapshot()).toMatchObject({ phase: 'partial', inspections: 1, modelCalls: 2 });
-    expect(vi.mocked(worker.propose).mock.calls[1]![0].previews).toEqual(expect.arrayContaining([expect.objectContaining({ assetId: 'source', crop: { x: 0, y: 0, width: 1, height: 1, sourceWidth: 1, sourceHeight: 1 } })]));
+    expect(vi.mocked(worker.propose).mock.calls[1]![0].previews).toEqual(expect.arrayContaining([expect.objectContaining({ assetId: 'source', crop: { x: 1, y: 0, width: 1, height: 1, sourceWidth: 4, sourceHeight: 1 } })]));
   });
 
   it('repairs one typed malformed planner turn and stops after a second malformed turn', async () => {
@@ -381,6 +385,157 @@ describe('general image task controller', () => {
     await pending;
     await controller.correct('Continue the current method.');
     expect(vi.mocked(worker.propose).mock.calls.at(-1)![0].previousProgram).toBe('current-code');
+    controller.dispose();
+  });
+
+  it('claims Stop once and retains the first end time and pending planner reservation', async () => {
+    const { controller: unused, worker, canvas, source } = fixture();
+    unused.dispose();
+    let clock = 100;
+    const controller = createGeneralImageTaskController(worker, canvas, {
+      now: () => clock,
+      createTaskId: () => 'task-1',
+      createPreview: async (image, assetId, role) => ({ assetId, role, width: image.width, height: image.height, dataUrl: 'data:image/png;base64,AA==' }),
+    });
+    let release!: (proposal: import('@/lib/automation/generalImage/types').GeneralImageProposal) => void;
+    vi.mocked(worker.propose).mockImplementation(generalImageTestImplementation(() => new Promise(resolve => { release = resolve; })));
+    const pending = controller.start(input(source));
+    await vi.waitFor(() => expect(worker.propose).toHaveBeenCalledTimes(1));
+    clock = 200;
+    controller.stop();
+    const first = controller.getSnapshot();
+    clock = 300;
+    controller.stop();
+    await Promise.resolve();
+    controller.stop();
+    const repeated = controller.getSnapshot();
+    expect(worker.cancel).toHaveBeenCalledTimes(1);
+    expect(repeated.journal.filter(entry => entry.event === 'stop')).toHaveLength(1);
+    expect(repeated.tasks).toHaveLength(1);
+    expect(repeated.tasks[0]?.endedAt).toBe(first.tasks[0]?.endedAt);
+    expect(repeated.tasks[0]?.endedAt).toBe(200);
+    expect(repeated.modelCostMicros).toBe(21_000);
+    release({ kind: 'experiment', program: 'late', explanation: 'Late result.' });
+    await pending;
+    expect(worker.experiment).not.toHaveBeenCalled();
+    expect(controller.getSnapshot()).toMatchObject({ phase: 'stopped', modelCostMicros: 21_000, modelReceipts: [], candidates: [] });
+    controller.dispose();
+  });
+
+  it.each(['cleanup', 'retire'] as const)('completes Stop when an observer throws during %s notification', async failurePoint => {
+    const { controller, worker, source } = fixture();
+    let release!: (proposal: import('@/lib/automation/generalImage/types').GeneralImageProposal) => void;
+    vi.mocked(worker.propose).mockImplementationOnce(generalImageTestImplementation(() => new Promise(resolve => { release = resolve; })));
+    const pending = controller.start(input(source));
+    await vi.waitFor(() => expect(worker.propose).toHaveBeenCalledTimes(1));
+    let thrown = false;
+    const unsubscribe = controller.subscribe(() => {
+      if (!thrown && (failurePoint === 'cleanup' || controller.getSnapshot().activeRequest?.kind === 'retire')) {
+        thrown = true;
+        throw new Error('observer failed');
+      }
+    });
+    expect(() => controller.stop()).not.toThrow();
+    expect(thrown).toBe(true);
+    const stopped = controller.getSnapshot();
+    expect(stopped.phase).toBe('stopped');
+    expect(stopped.journal.filter(entry => entry.event === 'stop')).toHaveLength(1);
+    expect(stopped.tasks).toHaveLength(1);
+    expect(stopped.modelCostMicros).toBe(21_000);
+    expect(worker.cancel).toHaveBeenCalledTimes(1);
+    controller.stop();
+    expect(controller.getSnapshot().tasks[0]?.endedAt).toBe(stopped.tasks[0]?.endedAt);
+    expect(worker.cancel).toHaveBeenCalledTimes(1);
+    release({ kind: 'experiment', program: 'late', explanation: 'Late result.' });
+    await pending;
+    expect(worker.experiment).not.toHaveBeenCalled();
+    unsubscribe();
+    await controller.start(input(source));
+    expect(worker.status).toHaveBeenCalledTimes(2);
+    controller.dispose();
+  });
+
+  it.each(['planning', 'worker-status'] as const)('does not dispatch worker status when Stop fires during %s notification', async notification => {
+    const { controller, worker, source } = fixture();
+    controller.subscribe(() => {
+      const snapshot = controller.getSnapshot();
+      if (notification === 'planning' ? snapshot.phase === 'planning' : snapshot.activeRequest?.kind === 'worker-status') controller.stop();
+    });
+    await controller.start(input(source));
+    expect(worker.status).not.toHaveBeenCalled();
+    expect(worker.propose).not.toHaveBeenCalled();
+    expect(worker.cancel).toHaveBeenCalledTimes(1);
+    expect(controller.getSnapshot().phase).toBe('stopped');
+    controller.dispose();
+  });
+
+  it.each([1, 2, 3] as const)('does not continue an admitted correction after Stop during intent notification %i', async stopAt => {
+    const { controller, worker, source } = fixture();
+    vi.mocked(worker.propose).mockImplementation(async request => generalImageTestTurn(request, { kind: 'finish', outcome: 'partial', summary: 'Ready.', unmet: [] }));
+    await controller.start(input(source));
+    let stopped = false;
+    let notifications = 0;
+    const unsubscribe = controller.subscribe(() => {
+      notifications += 1;
+      if (!stopped && notifications === stopAt) { stopped = true; controller.stop(); }
+    });
+    await controller.correct('Keep the original background.');
+    expect(stopped).toBe(true);
+    expect(worker.status).toHaveBeenCalledTimes(1);
+    expect(worker.propose).toHaveBeenCalledTimes(1);
+    expect(controller.getSnapshot()).toMatchObject({ phase: 'stopped', intentRevision: stopAt === 3 ? 1 : 0 });
+    expect(controller.getSnapshot().journal.filter(entry => entry.event === 'stop')).toHaveLength(1);
+    expect(controller.getSnapshot().journal.some(entry => entry.summary.includes('Correction received'))).toBe(false);
+    unsubscribe();
+    controller.dispose();
+  });
+
+  it('does not journal a direction as waiting after Stop from its notification', async () => {
+    const { controller, worker, source } = fixture();
+    let release!: (proposal: import('@/lib/automation/generalImage/types').GeneralImageProposal) => void;
+    vi.mocked(worker.propose).mockImplementation(generalImageTestImplementation(() => new Promise(resolve => { release = resolve; })));
+    const pending = controller.start(input(source));
+    await vi.waitFor(() => expect(worker.propose).toHaveBeenCalledTimes(1));
+    let stopped = false;
+    const unsubscribe = controller.subscribe(() => {
+      if (!stopped && controller.getSnapshot().pendingDirection !== null) { stopped = true; controller.stop(); }
+    });
+    expect(controller.steer('Keep the background.')).toBe('queued');
+    expect(stopped).toBe(true);
+    const journal = controller.getSnapshot().journal;
+    expect(journal.filter(entry => entry.event === 'stop')).toHaveLength(1);
+    expect(journal.some(entry => entry.event === 'direction-queued')).toBe(false);
+    release({ kind: 'experiment', program: 'late', explanation: 'Late result.' });
+    await pending;
+    expect(worker.experiment).not.toHaveBeenCalled();
+    expect(controller.getSnapshot()).toMatchObject({ phase: 'stopped', modelCostMicros: 21_000 });
+    unsubscribe();
+    controller.dispose();
+  });
+
+  it('does not admit a successor from a synchronous Stop cleanup notification', async () => {
+    const { controller, worker, canvas, source } = fixture();
+    vi.mocked(worker.propose).mockImplementation(async request => generalImageTestTurn(request, { kind: 'finish', outcome: 'partial', summary: 'Ready.', unmet: [] }));
+    await controller.start(input(source));
+    expect(controller.getSnapshot().phase).toBe('partial');
+    let attempted = false;
+    const attempts: Promise<unknown>[] = [];
+    const unsubscribe = controller.subscribe(() => {
+      if (!attempted && controller.getSnapshot().phase === 'partial') {
+        attempted = true;
+        attempts.push(controller.correct('Start a new correction.'));
+        attempts.push(controller.start({ ...input(source), goal: 'Start another task.' }));
+        attempts.push(controller.continueAssignment(null));
+      }
+    });
+    controller.stop();
+    await Promise.all(attempts);
+    expect(attempted).toBe(true);
+    expect(worker.status).toHaveBeenCalledTimes(1);
+    expect(worker.propose).toHaveBeenCalledTimes(1);
+    expect(canvas.capture).not.toHaveBeenCalled();
+    expect(controller.getSnapshot()).toMatchObject({ phase: 'stopped', goal: input(source).goal, intentRevision: 0 });
+    unsubscribe();
     controller.dispose();
   });
 
@@ -438,6 +593,7 @@ describe('general image task controller', () => {
     vi.mocked(worker.propose)
       .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'experiment', program: 'first', explanation: 'Local edit.' }))
       .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'critique', verdict: 'accept', summary: 'Good.', issues: [] }))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, generalImageTestReconciliation(request)))
       .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'experiment', program: 'correct', explanation: 'Local correction.' }))
       .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'critique', verdict: 'accept', summary: 'Corrected.', issues: [] }));
     vi.mocked(worker.experiment)
@@ -532,7 +688,7 @@ describe('general image task controller', () => {
     vi.mocked(worker.status).mockImplementation(() => new Promise((resolve) => { resolveStatus = resolve; }));
     const pending = controller.start(input(source));
     await Promise.resolve();
-    await vi.advanceTimersByTimeAsync(600_000);
+    await vi.advanceTimersByTimeAsync(GENERAL_IMAGE_LIMITS.taskTimeoutMs);
     expect(controller.getSnapshot()).toMatchObject({ phase: 'expired', summary: 'The task time limit was reached.' });
     expect(worker.cancel).toHaveBeenCalledWith('task-1');
     resolveStatus({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'openai', model: 'test-model', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: null });
@@ -548,15 +704,19 @@ describe('general image task controller', () => {
       .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'question', question: 'Keep the existing shadows?', options: ['Yes', 'No'] }))
       .mockImplementationOnce(generalImageTestImplementation(() => new Promise((resolve) => { release = resolve; })));
     await controller.start(input(source));
-    await vi.advanceTimersByTimeAsync(599_000);
+    const deadlineAt = controller.getSnapshot().deadlineAt;
+    await vi.advanceTimersByTimeAsync(GENERAL_IMAGE_LIMITS.taskTimeoutMs - GENERAL_IMAGE_DEADLINE_RESERVE_MS - 1_000);
     const pending = controller.answer('Yes.');
     await vi.advanceTimersByTimeAsync(0);
+    expect(controller.getSnapshot().deadlineAt).toBe(deadlineAt);
     expect(worker.propose).toHaveBeenCalledTimes(2);
-    await vi.advanceTimersByTimeAsync(1_000);
+    await vi.advanceTimersByTimeAsync(GENERAL_IMAGE_DEADLINE_RESERVE_MS + 1_000);
     expect(controller.getSnapshot().phase).toBe('expired');
     expect(worker.cancel).toHaveBeenCalledWith('task-1');
     release({ kind: 'finish', outcome: 'partial', summary: 'Late.', unmet: [] });
     await pending;
+    expect(controller.getSnapshot().phase).toBe('expired');
+    expect(worker.propose).toHaveBeenCalledTimes(2);
     vi.useRealTimers();
   });
 
@@ -568,15 +728,18 @@ describe('general image task controller', () => {
       .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'finish', outcome: 'partial', summary: 'Need a refinement.', unmet: ['Refinement'] }))
       .mockImplementationOnce(generalImageTestImplementation(() => new Promise((resolve) => { release = resolve; })));
     await controller.start(input(source));
-    await vi.advanceTimersByTimeAsync(599_000);
+    const deadlineAt = controller.getSnapshot().deadlineAt;
+    await vi.advanceTimersByTimeAsync(GENERAL_IMAGE_LIMITS.taskTimeoutMs - GENERAL_IMAGE_DEADLINE_RESERVE_MS - 1_000);
     const pending = controller.correct('Make the highlights softer.');
-    await vi.advanceTimersByTimeAsync(0);
-    expect(worker.propose).toHaveBeenCalledTimes(2);
-    await vi.advanceTimersByTimeAsync(1_000);
+    await vi.waitFor(() => expect(worker.propose).toHaveBeenCalledTimes(2));
+    expect(controller.getSnapshot().deadlineAt).toBe(deadlineAt);
+    await vi.advanceTimersByTimeAsync(deadlineAt! - Date.now());
     expect(controller.getSnapshot().phase).toBe('expired');
     expect(worker.cancel).toHaveBeenCalledWith('task-1');
     release({ kind: 'finish', outcome: 'partial', summary: 'Late.', unmet: [] });
     await pending;
+    expect(controller.getSnapshot().phase).toBe('expired');
+    expect(worker.propose).toHaveBeenCalledTimes(2);
     vi.useRealTimers();
   });
 
@@ -585,7 +748,7 @@ describe('general image task controller', () => {
     const { controller, worker, source } = fixture();
     vi.mocked(worker.propose).mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'question', question: 'Preserve the background?', options: ['Yes', 'No'] }));
     await controller.start(input(source));
-    vi.setSystemTime(new Date('2026-10-25T00:10:00.000Z'));
+    vi.setSystemTime(new Date(Date.parse('2026-10-25T00:00:00.000Z') + GENERAL_IMAGE_LIMITS.taskTimeoutMs));
     await controller.answer('Yes.');
     expect(controller.getSnapshot().phase).toBe('expired');
     expect(worker.status).toHaveBeenCalledTimes(1);
@@ -598,7 +761,7 @@ describe('general image task controller', () => {
     const { controller, worker, source } = fixture();
     vi.mocked(worker.propose).mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'finish', outcome: 'partial', summary: 'Need a refinement.', unmet: ['Refinement'] }));
     await controller.start(input(source));
-    vi.setSystemTime(new Date('2026-10-25T00:10:00.000Z'));
+    vi.setSystemTime(new Date(Date.parse('2026-10-25T00:00:00.000Z') + GENERAL_IMAGE_LIMITS.taskTimeoutMs));
     await controller.correct('Make the highlights softer.');
     expect(controller.getSnapshot().phase).toBe('expired');
     expect(worker.status).toHaveBeenCalledTimes(1);
@@ -914,6 +1077,7 @@ describe('general image task controller', () => {
     vi.mocked(worker.propose)
       .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'experiment', program: 'edit', explanation: 'Edit.', requirementIds: ['req-1'] }))
       .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'critique', verdict: 'accept', summary: 'Accepted.', issues: [], metRequirementIds: ['req-1'] }))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, generalImageTestReconciliation(request)))
       .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'finish', outcome: 'partial', summary: 'Direction needs a new review.', unmet: [] }));
     vi.mocked(worker.experiment).mockResolvedValueOnce({ kind: 'candidate', pixels: pixels([40, 20, 30, 255]), report: { summary: 'Candidate.', measurements: {} } });
     vi.mocked(canvas.publish).mockResolvedValue({ status: 'published', binding: input(source).binding, sourceKey: null, form: 'overlay', layerId: 'layer', historyEntryId: 'history' });
@@ -979,8 +1143,10 @@ describe('general image task controller', () => {
       .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'plan', requirements: ['Keep A.', 'Improve B.'], summary: 'Two requirements.' }))
       .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'experiment', program: 'a', explanation: 'A.', requirementIds: ['req-1'] }))
       .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'critique', verdict: 'accept', summary: 'A met.', issues: [], metRequirementIds: ['req-1'] }))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, generalImageTestReconciliation(request)))
       .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'experiment', program: 'b', explanation: 'B.', requirementIds: ['req-2'] }))
       .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'critique', verdict: 'accept', summary: 'Unattributed review.', issues: [] }))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, generalImageTestReconciliation(request)))
       .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'finish', outcome: 'complete', summary: 'Reviewed candidate ready.', unmet: [] }));
     vi.mocked(worker.experiment).mockResolvedValue({ kind: 'candidate', pixels: pixels([40, 50, 60, 255]), report: { summary: 'Candidate.', measurements: {} } });
     await controller.start({ ...input(source), sharePreviews: true });
@@ -1043,6 +1209,123 @@ describe('general image task controller', () => {
     await started;
     expect(controller.getSnapshot().candidates[0]!.review).toBe('pending');
     expect(vi.mocked(worker.propose).mock.calls[2]![0].userDirections).toEqual(expect.arrayContaining(['Keep the sky unchanged.']));
+  });
+
+  it('delivers the latest direction queued during startup status exactly once', async () => {
+    const { controller, worker, source } = fixture();
+    let releaseStatus!: (status: Awaited<ReturnType<GeneralImageWorkerPort['status']>>) => void;
+    vi.mocked(worker.status).mockImplementationOnce(() => new Promise(resolve => { releaseStatus = resolve; }));
+    vi.mocked(worker.propose).mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'finish', outcome: 'partial', summary: 'Direction handled.', unmet: [] }));
+    const started = controller.start(input(source));
+    await vi.waitFor(() => expect(worker.status).toHaveBeenCalledTimes(1));
+    expect(controller.steer('First direction.')).toBe('queued');
+    expect(controller.steer('Keep the sky unchanged.')).toBe('replaced');
+    releaseStatus({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'openai', model: 'test-model', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: null });
+    await started;
+    expect(worker.propose).toHaveBeenCalledTimes(1);
+    const request = vi.mocked(worker.propose).mock.calls[0]![0];
+    expect(request.userDirections).toEqual(['Keep the sky unchanged.']);
+    expect(controller.getSnapshot().journal.filter(entry => entry.event === 'direction-delivered')).toHaveLength(1);
+    expect(JSON.stringify(request)).not.toContain('ORIGINAL');
+    expect(controller.getSnapshot().phase).toBe('partial');
+    controller.dispose();
+  });
+
+  it.each(['matched', 'source-mismatch', 'recipient-mismatch'] as const)('binds startup original reference to the admitted source and recipient: %s', async binding => {
+    const { controller, worker, source } = fixture();
+    const service = { executionRevision: 'fixture-image-v1', provider: 'image-test', model: 'image-model', maxCostMicrosPerCall: 10 };
+    const recipientDigest = 'a'.repeat(64);
+    const admission = { version: GENERAL_IMAGE_ORIGINAL_REFERENCE_SCHEMA, sourceAssetId: source.id, sourceSha256: binding === 'source-mismatch' ? 'b'.repeat(64) : await digestGeneralImagePixels(source), width: source.width, height: source.height, imageService: service, recipientDigest };
+    const originalReference = { version: GENERAL_IMAGE_ORIGINAL_REFERENCE_SCHEMA, ready: true, executionRevision: service.executionRevision, recipientDigest: binding === 'recipient-mismatch' ? 'c'.repeat(64) : recipientDigest, ...GENERAL_IMAGE_ORIGINAL_REFERENCE_LIMITS };
+    let releaseStatus!: (status: Awaited<ReturnType<GeneralImageWorkerPort['status']>>) => void;
+    vi.mocked(worker.status).mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'openai', model: 'test-model', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: service, originalReference }).mockImplementationOnce(() => new Promise(resolve => { releaseStatus = resolve; }));
+    vi.mocked(worker.propose).mockImplementation(async request => generalImageTestTurn(request, { kind: 'finish', outcome: 'partial', summary: 'Done.', unmet: [] }));
+    const started = controller.start({ ...input(source), maxImageCostMicros: 100, originalReferenceSharing: admission });
+    await vi.waitFor(() => expect(worker.status).toHaveBeenCalledTimes(1));
+    expect(controller.steer('Keep the sky unchanged.')).toBe('queued');
+    releaseStatus({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'openai', model: 'test-model', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: service, originalReference });
+    await started;
+    expect(worker.propose).toHaveBeenCalledTimes(1);
+    const request = vi.mocked(worker.propose).mock.calls[0]![0];
+    expect(request.userDirections).toEqual(['Keep the sky unchanged.']);
+    expect(request.originalReferenceAdmission).toBeUndefined();
+    await controller.correct('Refine the result.');
+    const next = vi.mocked(worker.propose).mock.calls[1]![0];
+    if (binding === 'matched') expect(next.originalReferenceAdmission).toEqual(admission);
+    else expect(next.originalReferenceAdmission).toBeUndefined();
+    controller.dispose();
+  });
+
+  it.each(['stop', 'expiry', 'recipient-change', 'steer'] as const)('keeps original-reference initialization bounded after %s during digest', async change => {
+    const { controller: unused, worker, canvas, source } = fixture();
+    unused.dispose();
+    let clock = 100;
+    const controller = createGeneralImageTaskController(worker, canvas, { now: () => clock, createTaskId: () => 'race-task' });
+    const service = { executionRevision: 'fixture-image-v1', provider: 'image-test', model: 'image-model', maxCostMicrosPerCall: 10 };
+    const recipientDigest = 'a'.repeat(64);
+    const admission = { version: GENERAL_IMAGE_ORIGINAL_REFERENCE_SCHEMA, sourceAssetId: source.id, sourceSha256: await digestGeneralImagePixels(source), width: source.width, height: source.height, imageService: service, recipientDigest };
+    const originalReference = { version: GENERAL_IMAGE_ORIGINAL_REFERENCE_SCHEMA, ready: true, executionRevision: service.executionRevision, recipientDigest, ...GENERAL_IMAGE_ORIGINAL_REFERENCE_LIMITS };
+    let releaseStatus!: (status: Awaited<ReturnType<GeneralImageWorkerPort['status']>>) => void;
+    vi.mocked(worker.status).mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'openai', model: 'test-model', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: service, originalReference }).mockImplementationOnce(() => new Promise(resolve => { releaseStatus = resolve; }));
+    vi.mocked(worker.propose).mockImplementation(async request => generalImageTestTurn(request, { kind: 'finish', outcome: 'partial', summary: 'Done.', unmet: [] }));
+    const started = controller.start({ ...input(source), maxImageCostMicros: 100, originalReferenceSharing: admission });
+    await vi.waitFor(() => expect(worker.status).toHaveBeenCalledTimes(1));
+    const subtle = crypto.subtle, originalDigest = subtle.digest.bind(subtle);
+    let releaseDigest!: () => void;
+    const gate = new Promise<void>(resolve => { releaseDigest = resolve; });
+    const digest = vi.spyOn(subtle, 'digest').mockImplementation(async (...args) => { await gate; return originalDigest(...args); });
+    try {
+      releaseStatus({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'openai', model: 'test-model', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: service, originalReference });
+      await vi.waitFor(() => expect(digest).toHaveBeenCalled());
+      if (change === 'stop') controller.stop();
+      if (change === 'expiry') clock = Number.MAX_SAFE_INTEGER;
+      if (change === 'recipient-change') originalReference.recipientDigest = 'c'.repeat(64);
+      if (change === 'steer') { expect(controller.steer('First direction.')).toBe('queued'); expect(controller.steer('Keep the sky.')).toBe('replaced'); }
+      releaseDigest();
+      await started;
+      if (change === 'recipient-change') {
+        expect(worker.propose).toHaveBeenCalledTimes(1);
+        expect(vi.mocked(worker.propose).mock.calls[0]![0].originalReferenceAdmission).toBeUndefined();
+      } else if (change === 'steer') {
+        expect(worker.propose).toHaveBeenCalledTimes(1);
+        expect(vi.mocked(worker.propose).mock.calls[0]![0].userDirections).toEqual(['Keep the sky.']);
+        await controller.correct('Refine the result.');
+        expect(vi.mocked(worker.propose).mock.calls[1]![0].originalReferenceAdmission).toEqual(admission);
+      } else expect(worker.propose).not.toHaveBeenCalled();
+    } finally {
+      releaseDigest(); digest.mockRestore(); controller.dispose();
+    }
+  });
+
+  it('does not adopt original-reference initialization after Stop and a fresh Start', async () => {
+    const { controller, worker, source } = fixture();
+    const service = { executionRevision: 'fixture-image-v1', provider: 'image-test', model: 'image-model', maxCostMicrosPerCall: 10 };
+    const recipientDigest = 'a'.repeat(64);
+    const admission = { version: GENERAL_IMAGE_ORIGINAL_REFERENCE_SCHEMA, sourceAssetId: source.id, sourceSha256: await digestGeneralImagePixels(source), width: source.width, height: source.height, imageService: service, recipientDigest };
+    const originalReference = { version: GENERAL_IMAGE_ORIGINAL_REFERENCE_SCHEMA, ready: true, executionRevision: service.executionRevision, recipientDigest, ...GENERAL_IMAGE_ORIGINAL_REFERENCE_LIMITS };
+    let releaseStatus!: (status: Awaited<ReturnType<GeneralImageWorkerPort['status']>>) => void;
+    vi.mocked(worker.status).mockImplementationOnce(() => new Promise(resolve => { releaseStatus = resolve; }));
+    vi.mocked(worker.propose).mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'finish', outcome: 'partial', summary: 'Fresh.', unmet: [] }));
+    const old = controller.start({ ...input(source), maxImageCostMicros: 100, originalReferenceSharing: admission });
+    await vi.waitFor(() => expect(worker.status).toHaveBeenCalledTimes(1));
+    const subtle = crypto.subtle, originalDigest = subtle.digest.bind(subtle);
+    let releaseDigest!: () => void;
+    const gate = new Promise<void>(resolve => { releaseDigest = resolve; });
+    const digest = vi.spyOn(subtle, 'digest').mockImplementation(async (...args) => { await gate; return originalDigest(...args); });
+    try {
+      releaseStatus({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'openai', model: 'test-model', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: service, originalReference });
+      await vi.waitFor(() => expect(digest).toHaveBeenCalled());
+      controller.stop();
+      digest.mockRestore();
+      await controller.start(input(source));
+      releaseDigest();
+      await old;
+      expect(worker.propose).toHaveBeenCalledTimes(1);
+      expect(vi.mocked(worker.propose).mock.calls[0]![0].originalReferenceAdmission).toBeUndefined();
+      expect(controller.getSnapshot()).toMatchObject({ taskId: 'task-3', phase: 'partial' });
+    } finally {
+      releaseDigest(); digest.mockRestore(); controller.dispose();
+    }
   });
 
   it('retains an undeliverable queued direction when preview preparation fails before dispatch', async () => {

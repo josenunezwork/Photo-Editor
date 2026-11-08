@@ -47,13 +47,15 @@ describe('GeneralImageMethods', () => {
     fireEvent.click(screen.getByRole('button', { name: COPY.load }));
     expect(await screen.findByText(COMPATIBILITY_COPY.excluded)).toBeTruthy();
     expect(screen.getByText(COMPATIBILITY_COPY.reasons['region-missing'])).toBeTruthy();
-    expect(onSelectedChange).not.toHaveBeenCalled();
+    expect(onSelectedChange).toHaveBeenCalledOnce();
+    expect(onSelectedChange).toHaveBeenCalledWith([serviceVersion], fence);
     view.rerender(<GeneralImageMethods {...props} selectionMode="manual" />);
     const checkbox = screen.getByRole('checkbox', { name: COPY.select(serviceVersion.definition.name) });
     expect((checkbox as HTMLInputElement).checked).toBe(true);
     expect((checkbox as HTMLInputElement).disabled).toBe(false);
-    expect(onSelectedChange).not.toHaveBeenCalled();
+    expect(onSelectedChange).toHaveBeenCalledOnce();
     fireEvent.click(checkbox);
+    expect(onSelectedChange).toHaveBeenCalledTimes(2);
     expect(onSelectedChange).toHaveBeenCalledWith([], fence);
   });
 
@@ -157,7 +159,8 @@ describe('GeneralImageMethods', () => {
     expect(screen.getByRole('region', { name: COPY.readOnlyHistory })).toBeTruthy();
     expect(screen.queryByRole('checkbox', { name: COPY.select(historical.definition.name) })).toBeNull();
     expect(screen.queryByRole('button', { name: COPY.save })).toBeNull();
-    expect(onSelectedChange).not.toHaveBeenCalled();
+    expect(onSelectedChange).toHaveBeenCalledOnce();
+    expect(onSelectedChange).toHaveBeenCalledWith([], fence);
   });
 
   it('forwards the actual advertised prepared-reference capability to explicit storage read and save', async () => {

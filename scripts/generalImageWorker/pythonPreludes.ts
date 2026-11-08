@@ -41,7 +41,7 @@ function helperPrelude(name: GeneralImagePythonHelperName): string {
   let prelude = preludes.get(name);
   if (prelude === undefined) {
     const packed = deflateSync(Buffer.from(generalImagePythonHelperSource(name), 'utf8'), { level: 9 }).toString('base64');
-    prelude = `import zlib as _gp_z, base64 as _gp_b; exec(compile(_gp_z.decompress(_gp_b.b64decode('${packed}')).decode('utf-8'), '<${name}>', 'exec'), globals()); del _gp_z, _gp_b\n`;
+    prelude = `import zlib as _gp_z, base64 as _gp_b;exec(compile(_gp_z.decompress(_gp_b.b64decode('${packed}')).decode('utf-8'), '<${name}>', 'exec'),globals());del _gp_z,_gp_b\n`;
     preludes.set(name, prelude);
   }
   return prelude;

@@ -1,3 +1,4 @@
+import { expectedGeneralImageStatusUrls, READY_MODEL_CALL_CAPACITY } from '@/test/generalImageStatusFixture';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GENERAL_IMAGE_TEST_POLICY as policy } from '@/test/generalImageModelFixture';
 import { GENERAL_IMAGE_PROTOCOL } from './types';
@@ -8,9 +9,6 @@ import { GeneralImageWorkerUpdateRequiredError } from './errors';
 import { parseGeneralImageExperimentRequest, parseGeneralImageModelRequest, parseGeneralImageProposal, parseGeneralImageRegionRequest, parseGeneralImageWorkerStatus } from './protocol';
 import { parseGeneralImageCurrentRegionInput, parseGeneralImageCurrentRegionInputCapability } from './currentRegionInputProtocol';
 import { GENERAL_IMAGE_CURRENT_REGION_INPUT_SCHEMA as version, GENERAL_IMAGE_CURRENT_REGION_INPUT_PURPOSE as purpose } from './currentRegionInputTypes';
-import { GENERAL_IMAGE_REPAIR_INPUT_SCHEMA } from './repairInputTypes';
-import { GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA } from './qualityEvidenceTypes';
-import { GENERAL_IMAGE_CONTINUATION_REVIEW_SCHEMA } from './continuationReviewTypes';
 import { GENERAL_IMAGE_LOCAL_REPAIR_INPUT_SCHEMA } from './localRepairInputTypes';
 
 const hash = 'a'.repeat(64);
@@ -22,6 +20,8 @@ const segment = { kind: 'segment', sourceAssetId: 'CURRENT', modelId: 'sam', pro
 const region = { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task', intentEpoch: 0, assets: [source], operation: segment, currentRegionInput: input };
 const experiment = { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task', intentEpoch: 0, assets: [source], program: 'def edit(images, context): return images', targetRegionId: 'planter', currentRegionInput: input };
 const legacy = { version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready' as const, provider: 'openai', model: policy.routine.model, providerReady: true, modelRouting: policy, imageService: null };
+const compatible = { ...legacy, modelCallCapacity: READY_MODEL_CALL_CAPACITY };
+const statusProbes = expectedGeneralImageStatusUrls('http://127.0.0.1:48732');
 const model = { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task', intentEpoch: 0, role: 'planner', routingPolicyId: policy.policyId, routing: { route: 'routine', reason: 'routine' }, maxModelCostMicros: 5000000, planAllowed: true, goal: 'Recolor the new planter', assets: [{ id: 'source', name: 'Photo', role: 'source', width: 1, height: 1 }], journal: [], previews: [], feedback: '', previousProgram: null, shareEvidence: true, remainingExperiments: 8, remainingInspections: 4, observations: [], userDirections: [], imageServicesAllowed: false, maxImageCostMicros: 0, requirements: [{ id: 'req-1', text: 'Repair', status: 'open' }], step: 1, currentRegionInput: capability };
 afterEach(() => vi.unstubAllGlobals());
 
@@ -77,27 +77,27 @@ describe('accepted CURRENT region input contracts', () => {
     for (const change of [{ providerReady: false }, { runtime: 'unavailable' as const }, { currentRegionInput: { ...capability, ready: false } }]) expect(generalImageWorkerFeatureReadiness({ ...legacy, currentRegionInput: capability, ...change }, 'current-region-input').status).toBe('unavailable');
     for (const change of [{ ready: 'yes' }, { version: 'unknown' }, { local: true }]) expect(parseGeneralImageWorkerStatus({ ...legacy, currentRegionInput: { ...capability, ...change } })).toBeNull();
   });
-  it('authenticates one exact opt-in GET and never falls back from advertised unavailability or malformed capability', async () => {
+  it('authenticates bounded opt-in GETs and stops on advertised unavailability or malformed capability', async () => {
     vi.stubGlobal('__AGENTIC_PROVIDERS__', true);
     const client = () => createGeneralImageWorkerClient(`http://127.0.0.1:48732#${hash}`);
     for (const ready of [true, false]) {
-      const status = { ...legacy, currentRegionInput: { ...capability, ready } };
-      const fetcher = vi.fn(async () => new Response(JSON.stringify(status))); vi.stubGlobal('fetch', fetcher);
-      expect(await client().status(new AbortController().signal)).toEqual(status); expect(fetcher).toHaveBeenCalledOnce();
+      const status = { ...compatible, currentRegionInput: { ...capability, ready } };
+      const fetcher = vi.fn(async (_url: string) => new Response(JSON.stringify(status))); vi.stubGlobal('fetch', fetcher);
+      expect(await client().status(new AbortController().signal)).toEqual(status); expect(fetcher.mock.calls.map(([url]) => url)).toEqual(statusProbes.slice(0, 7));
       const [url, options] = fetcher.mock.calls[0] as unknown as [string, RequestInit];
-      expect(url).toBe(`http://127.0.0.1:48732/v1/status?features=${GENERAL_IMAGE_REPAIR_INPUT_SCHEMA},${GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA},${GENERAL_IMAGE_CONTINUATION_REVIEW_SCHEMA},${GENERAL_IMAGE_LOCAL_REPAIR_INPUT_SCHEMA},${version}`); expect(options.body).toBeNull(); expect(options.headers).toEqual({ Authorization: `Bearer ${hash}` });
+      expect(url).toBe(statusProbes[0]); expect(options.body).toBeNull(); expect(options.headers).toEqual({ Authorization: `Bearer ${hash}` });
     }
     const fetcher = vi.fn(async () => new Response(JSON.stringify({ ...legacy, currentRegionInput: { ...capability, version: 'unknown' } }))); vi.stubGlobal('fetch', fetcher);
     await expect(client().status(new AbortController().signal)).rejects.toBeInstanceOf(GeneralImageWorkerUpdateRequiredError); expect(fetcher).toHaveBeenCalledOnce();
   });
   it('retains the previous exact four-feature probe without inferring or merging CURRENT support', async () => {
     vi.stubGlobal('__AGENTIC_PROVIDERS__', true);
-    const four = `http://127.0.0.1:48732/v1/status?features=${GENERAL_IMAGE_REPAIR_INPUT_SCHEMA},${GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA},${GENERAL_IMAGE_CONTINUATION_REVIEW_SCHEMA},${GENERAL_IMAGE_LOCAL_REPAIR_INPUT_SCHEMA}`;
-    const oldStatus = { ...legacy, localRepairInput: { version: GENERAL_IMAGE_LOCAL_REPAIR_INPUT_SCHEMA, ready: false } };
-    const fetcher = vi.fn(async (url: string) => new Response(JSON.stringify(url === four ? oldStatus : legacy))); vi.stubGlobal('fetch', fetcher);
+    const four = statusProbes[7];
+    const oldStatus = { ...compatible, localRepairInput: { version: GENERAL_IMAGE_LOCAL_REPAIR_INPUT_SCHEMA, ready: false } };
+    const fetcher = vi.fn(async (url: string) => new Response(JSON.stringify(url === four ? oldStatus : compatible))); vi.stubGlobal('fetch', fetcher);
     const status = await createGeneralImageWorkerClient(`http://127.0.0.1:48732#${hash}`).status(new AbortController().signal);
     expect(status).toEqual(oldStatus); expect(status).not.toHaveProperty('currentRegionInput');
-    expect(fetcher).toHaveBeenCalledTimes(2); expect(fetcher.mock.calls[1]![0]).toBe(four);
+    expect(fetcher.mock.calls.map(([url]) => url)).toEqual(statusProbes.slice(0, 8));
   });
   it('refuses malformed CURRENT payloads before transport rather than downgrading to original execution', async () => {
     vi.stubGlobal('__AGENTIC_PROVIDERS__', true);

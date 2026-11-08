@@ -78,7 +78,17 @@ describe('reviewed local integration loopback service',()=>{
    expect((await f.call('experiment',f.request(activation.activationId))).status).toBe(409);
  });
  it('keeps capability opt-in and refuses byte substitution, mask drift and alpha drift without a result proof',async()=>{
-   const f=await localFixture();for(const query of ['',`?features=${GENERAL_IMAGE_LOCAL_REPAIR_INPUT_SCHEMA}`,`?features=${fullFeatures}&features=${GENERAL_IMAGE_LOCAL_REPAIR_INPUT_SCHEMA}`])expect(await(await f.call(`status${query}`)).json()).not.toHaveProperty('localRepairInput');
+   const f=await localFixture(); const status=await f.backend.status(new AbortController().signal);
+   vi.mocked(f.backend.status).mockResolvedValue({...status,localRepairInput:{version:GENERAL_IMAGE_LOCAL_REPAIR_INPUT_SCHEMA,ready:true}});
+   for(const query of ['',`?features=${fullFeatures.split(',').slice(0,-1).join(',')}`,`?features=${fullFeatures}&features=${GENERAL_IMAGE_LOCAL_REPAIR_INPUT_SCHEMA}`,`?features=${GENERAL_IMAGE_LOCAL_REPAIR_INPUT_SCHEMA},${GENERAL_IMAGE_LOCAL_REPAIR_INPUT_SCHEMA}`,`?features=${GENERAL_IMAGE_LOCAL_REPAIR_INPUT_SCHEMA},unknown`,`?features=${fullFeatures.split(',').reverse().join(',')}`])expect(await(await f.call(`status${query}`)).json()).not.toHaveProperty('localRepairInput');
+   const selected=`status?features=${GENERAL_IMAGE_LOCAL_REPAIR_INPUT_SCHEMA}`;
+   expect((await(await f.call(selected)).json()).localRepairInput).toEqual({version:GENERAL_IMAGE_LOCAL_REPAIR_INPUT_SCHEMA,ready:true});
+   vi.mocked(f.runner.available).mockResolvedValue(false);
+   expect((await(await f.call(selected)).json()).localRepairInput.ready).toBe(false);
+   vi.mocked(f.runner.available).mockResolvedValue(true);
+   vi.mocked(f.backend.status).mockResolvedValue({...status,providerReady:false,localRepairInput:{version:GENERAL_IMAGE_LOCAL_REPAIR_INPUT_SCHEMA,ready:true}});
+   expect((await(await f.call(selected)).json()).localRepairInput.ready).toBe(false);
+   vi.mocked(f.backend.status).mockResolvedValue(status);
    const a=await(await f.activate()).json(),request=f.request(a.activationId);const calls=vi.mocked(f.runner.experiment).mock.calls.length;
    expect((await f.call('experiment',{...request,localRepairInput:{...request.localRepairInput,pixels:current}})).status).toBe(409);expect(f.runner.experiment).toHaveBeenCalledTimes(calls);
    vi.mocked(f.runner.experiment).mockResolvedValueOnce({kind:'candidate',pixels:pixels([100,20,30,254,140,50,60,1,70,80,90,0]),report:{summary:'Invalid alpha',measurements:{}}});expect((await f.call('experiment',request)).status).toBe(502);

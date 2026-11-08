@@ -21,11 +21,20 @@ const parentPixels = px([1,2,3,255,20,5,6,255,7,8,9,255]);
 const proposalPixels = px([1,2,3,255,40,5,6,255,7,8,9,255]);
 const finalPixels = px([1,2,3,255,60,5,6,255,7,8,9,255]);
 const service = { provider: 'image-test', model: 'image-model', maxCostMicrosPerCall: 10, executionRevision: 'fixed' };
+const smallInputs = { source, mask, footprint, proposalPixels };
 async function fixture(registered: boolean, options: Readonly<{ generic?: boolean; missingProof?: boolean; invalidPixels?: GeneralImagePixels; expertReady?: boolean; allowance?: number; inspect?: boolean; descendant?: boolean; fillerCount?: number; refreshWithoutImageService?: boolean; observationFirst?: boolean; evidenceOnly?: boolean; parentEvidenceCapacity?: boolean }> = {}) {
+  const evidenceBytes = Uint8Array.from({ length: 4096 }, (_, index) => [1, 2, 3, 255][index % 4]!);
+  const evidenceProposal = evidenceBytes.slice(); evidenceProposal[4] = 40;
+  const evidenceMask = Uint8Array.from({ length: 4096 }, (_, index) => index === 7 ? 255 : 0);
+  const source = options.evidenceOnly ? { ...smallInputs.source, ...encodeGeneralImagePixels(1024, 1, evidenceBytes)! } : smallInputs.source;
+  const mask = options.evidenceOnly ? { ...smallInputs.mask, ...encodeGeneralImagePixels(1024, 1, evidenceMask)! } : smallInputs.mask;
+  const footprint = options.evidenceOnly ? encodeGeneralImagePixels(1024, 1, evidenceMask)! : smallInputs.footprint;
+  const proposalPixels = options.evidenceOnly ? encodeGeneralImagePixels(1024, 1, evidenceProposal)! : smallInputs.proposalPixels;
   let live = true; let planned = false; let segmented = false; let ordinary = false; let generated = false; let integrated = false; let integrations = 0; let fillers = 0; let fillerReview = false; let inspected = false; let statusReads = 0; let observed = false; let reviewInspections = 0;
   const registry = new WorkingInputRegistry({ taskId: 'task', source, mask, imageService: service, policy: GENERAL_IMAGE_TEST_POLICY, expiresAt: Date.now() + 600_000, isCurrent: epoch => live && epoch === 0 });
   const critics: GeneralImageModelRequest[] = [];
-  const region: GeneralImageRegionResource = { id: 'region', taskId: 'task', intentEpoch: 0, sourceAssetId: 'source', sourceSha256: await sha256Bytes(decodeGeneralImagePixels(source)!), maskSha256: await sha256Bytes(new Uint8Array([0,255,0])), width: 3, height: 1, provenance: 'model', modelId: 'sam2.1-hiera-small', checkpointSha256: 'c'.repeat(64), version: 1, bounds: { x: 1, y: 0, width: 1, height: 1 }, coverage: 1 / 3, score: 0.9, scoreKind: 'predicted-iou', parentIds: [], overlayPreviewId: null, alpha8Base64: btoa(String.fromCharCode(0,255,0)) };
+  const alpha = new Uint8Array(source.width); alpha[1] = 255;
+  const region: GeneralImageRegionResource = { id: 'region', taskId: 'task', intentEpoch: 0, sourceAssetId: 'source', sourceSha256: await sha256Bytes(decodeGeneralImagePixels(source)!), maskSha256: await sha256Bytes(alpha), width: source.width, height: 1, provenance: 'model', modelId: 'sam2.1-hiera-small', checkpointSha256: 'c'.repeat(64), version: 1, bounds: { x: 1, y: 0, width: 1, height: 1 }, coverage: 1 / source.width, score: 0.9, scoreKind: 'predicted-iou', parentIds: [], overlayPreviewId: null, alpha8Base64: btoa(String.fromCharCode(...alpha)) };
   const worker: GeneralImageWorkerPort = {
     status: vi.fn(async () => { statusReads += 1; return ({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready' as const, provider: 'openai', model: 'planner', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, ...(options.evidenceOnly ? { qualityEvidence: { version: GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, ready: true } } : {}), imageService: options.refreshWithoutImageService && statusReads >= 3 ? null : service, workingInput: { version: 'general-image-working-input-v1' as const, ready: true }, repairInput: { version: GENERAL_IMAGE_REPAIR_INPUT_SCHEMA, ready: !(options.refreshWithoutImageService && statusReads >= 3) }, localRepairInput: { version: GENERAL_IMAGE_LOCAL_REPAIR_INPUT_SCHEMA, ready: true }, continuationReview: { version: GENERAL_IMAGE_CONTINUATION_REVIEW_SCHEMA, ready: true }, generativeReview: { version: 'general-image-generative-review-v1' as const, executionRevision: 'direct-expert-generative-review-v1' as const, ready: options.expertReady !== false }, regionCapabilities: [{ modelId: region.modelId, checkpointSha256: region.checkpointSha256, scoreModes: [{ promptKind: 'geometric' as const, scoreKind: 'predicted-iou' as const }] }] }); }),
     propose: vi.fn<GeneralImageWorkerPort['propose']>(async (request, signal) => {
@@ -50,8 +59,8 @@ async function fixture(registered: boolean, options: Readonly<{ generic?: boolea
       }
       critics.push(request);
       const prepared = await registry.prepareReview(request, signal); expect(prepared).not.toBeNull();
-      if (options.evidenceOnly && reviewInspections < 3) {
-        const x = reviewInspections++; const views = x === 2 ? [{ assetId: 'candidate-1', rect: { x, y: 0, width: 1, height: 1 } }] : ['source', 'candidate-1'].map(assetId => ({ assetId, rect: { x, y: 0, width: 1, height: 1 } }));
+      if (options.evidenceOnly && reviewInspections < 2) {
+        const index = reviewInspections++; const x = [320, 640][index]!; const views = index === 1 ? [{ assetId: 'candidate-1', rect: { x, y: 0, width: 1, height: 1 } }] : ['source', 'candidate-1'].map(assetId => ({ assetId, rect: { x, y: 0, width: 1, height: 1 } }));
         const inspected = generalImageTestTurn(request, { kind: 'inspect', views }); registry.settleReviewOutcome(prepared!.token, inspected, signal); return inspected;
       }
       if (options.parentEvidenceCapacity && integrated && request.remainingInspections > 0) {
@@ -63,11 +72,11 @@ async function fixture(registered: boolean, options: Readonly<{ generic?: boolea
       let turn: GeneralImageModelTurnResult = generalImageTestTurn(request, { kind: 'critique', verdict: rejected ? 'reject' : accepted ? 'accept' : 'revise', summary: accepted ? 'Improved' : 'Improve appearance', issues: accepted ? [] : ['The middle object needs repair'], metRequirementIds: accepted ? options.refreshWithoutImageService && !generated ? ['req-2'] : ['req-1','req-2'] : rejected ? [] : ['req-2'], unmetRequirementIds: accepted ? options.refreshWithoutImageService && !generated ? ['req-1'] : [] : rejected ? ['req-1','req-2'] : ['req-1'] });
       if (options.evidenceOnly && turn.proposal.kind === 'critique') {
         const quality = request.qualityEvidence!;
-        const first = quality.views.filter(view => view.kind === 'native-detail' && view.sourceRect?.x === 0); const second = quality.views.filter(view => view.kind === 'native-detail' && view.sourceRect?.x === 1);
+        const first = quality.views.filter(view => view.kind === 'native-detail' && view.sourceRect?.x === 0); const second = quality.views.filter(view => view.kind === 'native-detail' && view.sourceRect?.x === 320);
         expect(first.map(view => view.role)).toEqual(['source', 'candidate']); expect(second.map(view => view.role)).toEqual(['source', 'candidate']);
         turn = { ...turn, proposal: { ...turn.proposal, qualityEvidence: { version: GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, viewSetDigest: quality.viewSetDigest, findings: [
-          { requirementId: 'req-2', viewIds: first.map(view => view.viewId), bbox: { x: 0, y: 0, width: 1 / 3, height: 1 }, category: 'texture', sourceObservation: 'The first pixel has the original color', candidateObservation: 'The first pixel retains that color', origin: 'inherited', disposition: 'nonissue', severity: 'none', confidence: 'high', suggestedIntervention: 'none' },
-          { requirementId: 'req-1', viewIds: second.map(view => view.viewId), bbox: { x: 1 / 3, y: 0, width: 1 / 3, height: 1 }, category: 'texture', sourceObservation: 'The middle pixel has a muted red value', candidateObservation: 'The middle pixel has a different red value', origin: 'introduced', disposition: 'defect', severity: 'minor', confidence: 'high', suggestedIntervention: 'local-compositing' },
+          { requirementId: 'req-1', viewIds: first.map(view => view.viewId), bbox: { x: 1 / 1024, y: 0, width: 1 / 1024, height: 1 }, category: 'texture', sourceObservation: 'The edited pixel has a muted red value', candidateObservation: 'The edited pixel has a different red value', origin: 'introduced', disposition: 'defect', severity: 'minor', confidence: 'high', suggestedIntervention: 'local-compositing' },
+          { requirementId: 'req-2', viewIds: second.map(view => view.viewId), bbox: { x: 320 / 1024, y: 0, width: 1 / 1024, height: 1 }, category: 'texture', sourceObservation: 'The inspected pixel has the original color', candidateObservation: 'The inspected pixel retains that color', origin: 'inherited', disposition: 'nonissue', severity: 'none', confidence: 'high', suggestedIntervention: 'none' },
         ] } } };
       }
       const settled = registry.settleReviewOutcome(prepared!.token, turn, signal);
@@ -117,9 +126,9 @@ describe('actual host and private registry local repair integration', () => {
   });
   it('retains actual earlier matched pairs when a later critic request names only the candidate', async () => {
     const f = await fixture(false, { evidenceOnly: true }); await f.start();
-    const final = f.critics.at(-1)!; expect(f.critics).toHaveLength(4);
-    expect(final.previews.filter(preview => preview.crop).map(preview => [preview.assetId, preview.crop!.x])).toEqual([['source', 0], ['candidate-1', 0], ['source', 1], ['candidate-1', 1], ['candidate-1', 2], ['source', 2]]);
-    expect(final.previews).toHaveLength(8); expect(f.controller.getSnapshot().inspections).toBe(3);
+    const final = f.critics.at(-1)!; expect(f.critics).toHaveLength(3);
+    expect(final.previews.filter(preview => preview.crop).map(preview => [preview.assetId, preview.crop!.x])).toEqual([['source', 0], ['candidate-1', 0], ['source', 320], ['candidate-1', 320], ['candidate-1', 640], ['source', 640]]);
+    expect(final.previews).toHaveLength(8); expect(f.controller.getSnapshot().inspections).toBe(2);
     expect(f.controller.getSnapshot().candidates[0]?.qualityEvidence?.findings.map(finding => finding.viewIds)).toEqual([['quality-view-2', 'quality-view-3'], ['quality-view-4', 'quality-view-5']]);
     expect(f.controller.getSnapshot().candidates[0]?.review).toBe('revise'); expect(f.worker.experiment).not.toHaveBeenCalled(); f.controller.dispose();
   });

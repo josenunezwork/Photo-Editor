@@ -1,4 +1,4 @@
-import { GENERAL_IMAGE_TEST_POLICY, generalImageTestTurn, generalImageTestImplementation } from '@/test/generalImageModelFixture';
+import { GENERAL_IMAGE_TEST_POLICY, generalImageTestTurn, generalImageTestImplementation, generalImageTestReconciliation } from '@/test/generalImageModelFixture';
 import { GENERAL_IMAGE_GENERATIVE_REVIEW_SCHEMA, GENERAL_IMAGE_GENERATIVE_REVIEW_REVISION } from '@/lib/automation/generalImage/featureCapabilities';
 import { describe, expect, it, vi } from 'vitest';
 import {
@@ -13,6 +13,7 @@ import {
 } from '@/lib/automation/generalImage/types';
 import { generalImageServiceAvailabilityFeedback } from './generalImageServiceAvailability';
 import { GENERAL_IMAGE_BUDGET_DELIVERY_COPY } from './generalImageDeadlineReserve';
+import { GENERAL_IMAGE_CRITERIA_RECONCILIATION_COPY } from './generalImageCriteriaReconciliationCopy';
 import { createGeneralImageTaskController } from './generalImageTaskController';
 
 function pixels(bytes: readonly number[], width = 1, height = 1): GeneralImagePixels {
@@ -208,6 +209,7 @@ describe('general image requirement continuation boundaries', () => {
       .mockImplementationOnce(async request => generalImageTestTurn(request, experiment('first-method', ['req-1'])))
       .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'critique', verdict: 'reject', summary: 'The first direction is wrong.', issues: ['Try again.'], unmetRequirementIds: ['req-1'] }))
       .mockImplementationOnce(async request => generalImageTestTurn(request, finish('The rejected candidate needs a new direction.')))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, generalImageTestReconciliation(request)))
       .mockImplementationOnce(async request => generalImageTestTurn(request, experiment('same-pixels-new-intent', ['req-1'])))
       .mockImplementationOnce(async request => generalImageTestTurn(request, critique(['req-1'], 'The revised intent has been reviewed.')));
     vi.mocked(worker.experiment)
@@ -218,7 +220,7 @@ describe('general image requirement continuation boundaries', () => {
     expect(controller.getSnapshot().phase).toBe('partial');
     await controller.correct('Apply the same pixels under the revised intent.');
 
-    expect(worker.propose).toHaveBeenCalledTimes(5);
+    expect(worker.propose).toHaveBeenCalledTimes(6);
     expect(vi.mocked(worker.propose).mock.calls.filter(([request]) => request.role === 'critic')).toHaveLength(2);
     expect(controller.getSnapshot().candidates.at(-1)).toMatchObject({ review: 'accepted', reviewRevision: 1 });
     expect(controller.getSnapshot().attempts.some(attempt => attempt.outcome === 'repeat')).toBe(false);
@@ -269,6 +271,7 @@ describe('general image requirement continuation boundaries', () => {
     const { controller, worker, source } = fixture();
     vi.mocked(worker.propose)
       .mockImplementationOnce(async request => generalImageTestTurn(request, experiment('privacy-noop')))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, generalImageTestReconciliation(request)))
       .mockImplementationOnce(async request => generalImageTestTurn(request, finish('The corrected intent is ready for another bounded pass.')));
     vi.mocked(worker.experiment).mockResolvedValueOnce({
       kind: 'candidate',
@@ -280,10 +283,10 @@ describe('general image requirement continuation boundaries', () => {
     expect(controller.getSnapshot()).toMatchObject({ phase: 'ready', attempts: [expect.objectContaining({ outcome: 'no-change', changedPixels: 0 })] });
     await controller.correct('Make the next pass precise.');
 
-    expect(worker.propose).toHaveBeenCalledTimes(2);
-    const nextPlanner = vi.mocked(worker.propose).mock.calls[1]![0];
+    expect(worker.propose).toHaveBeenCalledTimes(3);
+    const nextPlanner = vi.mocked(worker.propose).mock.calls[2]![0];
     expect(nextPlanner).toMatchObject({ role: 'planner', shareEvidence: false, previews: [], observations: [], previousProgram: 'privacy-noop' });
-    expect(nextPlanner.feedback).toBe(`${generalImageServiceAvailabilityFeedback('not-opted-in')}\nCorrection: Make the next pass precise.`);
+    expect(nextPlanner.feedback).toBe(`${generalImageServiceAvailabilityFeedback('not-opted-in')}\nCorrection: Make the next pass precise.\n${GENERAL_IMAGE_CRITERIA_RECONCILIATION_COPY.applied}`);
     expect(nextPlanner.feedback).not.toContain('0 changed pixels');
     expect(nextPlanner.feedback).not.toContain('no-change');
     expect(nextPlanner.feedback).not.toContain('OFF_LEDGER_REPORT_7654321');

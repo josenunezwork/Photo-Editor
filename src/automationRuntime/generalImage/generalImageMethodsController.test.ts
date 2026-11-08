@@ -1,4 +1,5 @@
 import { digestGeneralImageMethodRegionPreparationSupportKey } from '@/lib/automation/generalImage/methodRegionPreparationProtocol';
+import { generalImageTestReconciliation } from '@/test/generalImageModelFixture';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { digestGeneralImagePixels } from '@/lib/automation/generalImage/pixelDigest';
 import { digestGeneralImageMethodInvocation } from '@/lib/automation/generalImage/methodProtocol';
@@ -8,7 +9,7 @@ import { IDBFactory } from 'fake-indexeddb';
 import { saveProject } from '@/lib/library/libraryDb';
 import { listProjectMethods, saveProjectMethod } from '@/lib/automation/generalImage/methodLibrary';
 import { describe, expect, it, vi } from 'vitest';
-import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageModelRequest, type GeneralImageModelRoutingPolicy, type GeneralImageProposal, type GeneralImageWorkerPort, type GeneralImageCanvasPort } from '@/lib/automation/generalImage/types';
+import { GENERAL_IMAGE_LIMITS, GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageModelRequest, type GeneralImageModelRoutingPolicy, type GeneralImageProposal, type GeneralImageWorkerPort, type GeneralImageCanvasPort } from '@/lib/automation/generalImage/types';
 import type { GeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodTypes';
 import type { GeneralImageMethodRegionPreparationRequest, GeneralImageMethodRegionPreparationResult, GeneralImageMethodSourceRegionPreparationReceipt, GeneralImageMethodRegionPreparationCapability } from '@/lib/automation/generalImage/methodRegionPreparationTypes';
 import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
@@ -147,7 +148,7 @@ describe('method controller integration', () => {
     const { controller } = fixture([create, accept], () => clock);
     await controller.start(input);
     expect(controller.getSnapshot().requirements.find(item => item.id === 'method-req-1')?.status).toBe('met');
-    clock += 600001;
+    clock += GENERAL_IMAGE_LIMITS.taskTimeoutMs + 1;
     await controller.correct('Change the tone.');
     expect(controller.getSnapshot().phase).toBe('expired');
     controller.selectCandidate('candidate-1');
@@ -204,6 +205,7 @@ describe('method controller integration', () => {
     await controller.start(input);
     const method = controller.getSnapshot().methods![0]!;
     vi.mocked(worker.propose)
+      .mockImplementationOnce(async request => response(request, generalImageTestReconciliation(request)))
       .mockImplementationOnce(async request => response(request, { kind: 'method-use', methodId: method.methodId, contentDigest: method.contentDigest, invocation, requirementIds: ['req-1'] }))
       .mockImplementationOnce(async request => response(request, accept));
     vi.mocked(worker.experiment).mockResolvedValueOnce({ kind: 'candidate', pixels: { ...pixels, rgbaBase64: btoa(String.fromCharCode(41, 20, 30, 255)) }, report: { summary: 'Changed', measurements: {} } });

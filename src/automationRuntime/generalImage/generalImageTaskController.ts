@@ -425,6 +425,8 @@ export function createGeneralImageTaskController(
   let pairedStatus: GeneralImageWorkerStatus | null = null;
   let abort: AbortController | null = null;
   let epoch = 0;
+  let stopClaimedEpoch: number | null = null;
+  let stopTeardown = false;
   let deadline = 0;
   let deadlineTimer: ReturnType<typeof setTimeout> | null = null;
   let candidateSequence = 0;
@@ -533,7 +535,18 @@ export function createGeneralImageTaskController(
   let requestSequence = 0;
 
   const syncMethods = () => { view = { ...view, methods: Object.freeze(methods.views()) }; };
-  const emit = () => { for (const listener of listeners) listener(); };
+  let retiringNotification = false;
+  const emit = () => {
+    for (const listener of listeners) {
+      if (!stopTeardown && !retiringNotification) { listener(); continue; }
+      try { listener(); } catch { /* Retirement and Stop must complete even if an observer fails. */ }
+    }
+  };
+  const duringRetirementNotification = <T>(action: () => T): T => {
+    const previous = retiringNotification;
+    retiringNotification = true;
+    try { return action(); } finally { retiringNotification = previous; }
+  };
   // A result delivered at the hard deadline continues like an expired task; Keep is closed after the deadline.
   const deadlineEnded = () => ['ready', 'partial'].includes(view.phase) && !running && view.taskId !== null && (now() >= deadline || abort?.signal.aborted === true);
   const continuationAvailable = () => !disposed && input !== null && input.intermediateAdmission === undefined && !publicationUncertain && !modelReceiptInvalid && !keeping && transition === null
@@ -637,7 +650,7 @@ export function createGeneralImageTaskController(
   };
   const canProceed = () => {
     const incumbent = currentIncumbent();
-    return !view.imageVariantsPending && !taskRetired() && !criteriaReconciliation.hasPending() && !disposed && !running && !keeping && transition === null && held === null
+    return !stopTeardown && !view.imageVariantsPending && !taskRetired() && !criteriaReconciliation.hasPending() && !disposed && !running && !keeping && transition === null && held === null
     && input !== null && abort !== null && !abort.signal.aborted && now() < deadline
     && ['ready', 'partial'].includes(view.phase) && incumbent !== null
     && candidateRequirements(incumbent.metRequirementIds, incumbent.id).some(requirement => requirement.status !== 'met')
@@ -805,28 +818,36 @@ export function createGeneralImageTaskController(
     syncIntermediate();
   };
   const advanceIntent = () => {
+    const intentEpoch = epoch;
     const revision = view.intentRevision + 1;
     retireDiagnostics();
     intermediate.retire(revision, true); correctionReview.clear(); workingInputs.reset(); syncIntermediate();
+    if (disposed || epoch !== intentEpoch) return null;
     const reopened = Object.freeze(view.requirements.map(requirement => ['met', 'kept'].includes(requirement.status)
       ? Object.freeze({ ...requirement, status: 'open' as const, step: null, basis: null }) : requirement));
     repairBrief = null; transientNote = null; routingReason = 'routine';
     releaseStagedCompositions();
+    if (disposed || epoch !== intentEpoch) return null;
     candidateRegions.clear();
     candidateEffectiveMasks.clear(); candidateTargetRects.clear();
     regionState = releaseGeneralImageTaskRegions(regionState);
     regionPreviews = [];
     set({ intentRevision: revision, requirements: reopened, incumbentCandidateId: null, notice: null, regions: Object.freeze([]), regionPreviews });
+    if (disposed || epoch !== intentEpoch) return null;
     diagnostics.reset(); candidateDiagnostics.reset();
     return revision;
   };
 
   const queueDirection = (text: string) => {
+    const directionEpoch = epoch;
     const replaced = pendingDirection !== null;
     const revision = advanceIntent();
+    if (revision === null) return false;
     pendingDirection = Object.freeze({ text, queuedAt: now(), revision });
     set({ pendingDirection: Object.freeze({ text, queuedAt: pendingDirection.queuedAt }) });
+    if (disposed || epoch !== directionEpoch) return true;
     journal('plan', 'A new direction is waiting for the next bounded decision.', undefined, undefined, replaced ? 'direction-replaced' : 'direction-queued');
+    return true;
   };
 
   const directionsFor = (role: 'planner' | 'critic') => {
@@ -953,12 +974,15 @@ export function createGeneralImageTaskController(
     const promise = new Promise<boolean>(resolve => {
       settle = result => {
         if (settled.result !== null) return;
-        settled.result = result; endRequest(active, false); resolve(result);
-        if (!disposed && view.taskId === id) { intermediate.retire(undefined, result); if (result) { correctionReview.clear(); variantReviews.clear(); variantBatch.pins.clear(); clearVariantRevoke(); if (!variantBatch.active) variantBatch.state = null; } syncIntermediate(); set({ ...(result && view.imageVariantsPending ? { imageVariantsPending: false } : {}) }); }
+        settled.result = result;
+        duringRetirementNotification(() => {
+          endRequest(active, false); resolve(result);
+          if (!disposed && view.taskId === id) { intermediate.retire(undefined, result); if (result) { correctionReview.clear(); variantReviews.clear(); variantBatch.pins.clear(); clearVariantRevoke(); if (!variantBatch.active) variantBatch.state = null; } syncIntermediate(); set({ ...(result && view.imageVariantsPending ? { imageVariantsPending: false } : {}) }); }
+        });
       };
     });
     retirements.set(id, { promise, settled });
-    const active = beginRequest('retire');
+    const active = duringRetirementNotification(() => beginRequest('retire'));
     try { void worker.cancel(id).then(() => settle(true), () => settle(false)); } catch { settle(false); }
     return promise;
   };
@@ -1067,6 +1091,9 @@ export function createGeneralImageTaskController(
         }
         const result = await worker.propose(current, abort!.signal);
         reconcileModelReceipt(result.receipt, current, reservation, run);
+        if (current.role === 'critic' && current.remainingInspections === 0 && result.proposal.kind === 'inspect' && live(run) && current.intentEpoch === view.intentRevision) {
+          throw new ModelAdmissionError(GENERAL_IMAGE_CRITIC_INSPECTION_COPY.outsideLimits, 'inspection-limit');
+        }
         if (live(run) && current.intentEpoch === view.intentRevision) workingInputs.observeReview(current, result);
         return result.proposal;
       }
@@ -1511,14 +1538,14 @@ export function createGeneralImageTaskController(
         if (nextCrops === null) {
           if (reviewRevision !== view.intentRevision) return 'stale';
           if (!finalVerdict && request.remainingInspections > 0) { finalVerdict = true; continue; }
-          updateCandidate(candidate, 'unreviewed', 'The visual critic could not complete review within task limits.'); fail(run, 'inspection-limit', 'The requested close-up evidence is outside the task limits.', 'partial'); return null;
+          updateCandidate(candidate, 'unreviewed', 'The visual critic could not complete review within task limits.'); fail(run, 'inspection-limit', GENERAL_IMAGE_CRITIC_INSPECTION_COPY.outsideLimits, 'partial'); return null;
         }
         if (sourceAsset(input.assets) !== evidenceBinding.source || !view.candidates.some(entry => entry.id === candidate.id && entry.pixels === candidate.pixels)) return 'stale';
         if (evidence.retain(evidenceBinding, nextCrops, admission === 'focus') === null) { fail(run, 'quality-evidence-unavailable', QUALITY_COPY.unavailable, 'partial'); return null; }
       } catch (error) {
         if (live(run)) {
           if (pendingMethod) { methods.finish(pendingMethod.invocationId, 'unreviewed'); pendingMethod = null; syncMethods(); }
-          const unavailable = updateCandidate(candidate, 'unreviewed', 'The visual critic was unavailable.');
+          const unavailable = updateCandidate(candidate, 'unreviewed', error instanceof ModelAdmissionError && error.reason === 'inspection-limit' ? error.message : 'The visual critic was unavailable.');
           if (error instanceof ModelAdmissionError) { updateAttempt(unavailable); restoreIncumbent(); fail(run, error.reason, error.message, modelReceiptInvalid ? 'failed' : 'partial'); return null; }
           updateAttempt(unavailable);
           if (pendingDirection !== null) {
@@ -3058,10 +3085,14 @@ export function createGeneralImageTaskController(
     abort = new AbortController(); running = true;
     armDeadline(view.taskId!);
     set({ phase: 'planning', question: null, delivery: null });
+    if (!live(runEpoch)) return;
     try {
       const active = beginRequest('worker-status');
       let checkedStatus: GeneralImageWorkerStatus;
-      try { checkedStatus = await worker.status(abort.signal); } finally { endRequest(active); }
+      try {
+        if (!live(runEpoch)) return;
+        checkedStatus = await worker.status(abort.signal);
+      } finally { endRequest(active); }
       if (!live(runEpoch)) return;
       status = checkedStatus;
       if (input?.intermediateAdmission) {
@@ -3083,12 +3114,13 @@ export function createGeneralImageTaskController(
       workingServiceDigest = status.imageService && (parseGeneralImageWorkingInputCapability(status.workingInput)?.ready === true || parseGeneralImageImageVariantsCapability(status.imageVariants)?.ready === true || isGeneralImageWorkerFeatureReady(status, 'native-adjustment') || isGeneralImageWorkerFeatureReady(status, 'repair-input') || isGeneralImageWorkerFeatureReady(status, 'local-repair-input') || isGeneralImageWorkerFeatureReady(status, 'current-region-input')) ? await digestGeneralImageImageServiceContext(status.imageService) : workingServiceDigest;
       if (!live(runEpoch)) return;
       if (originalReferenceTask !== view.taskId && input && pairedStatus) {
-        originalReferenceTask = view.taskId; originalReferenceSharing = null;
-        const captured = input, task = view.taskId, revision = view.intentRevision;
-        const current = () => live(runEpoch) && input === captured && view.taskId === task && view.intentRevision === revision && pendingDirection === null;
-        const sharing = await prepareGeneralImageOriginalReferenceSharing(captured, pairedStatus, status, current).catch(() => null);
+        originalReferenceSharing = null;
+        const captured = input, task = view.taskId, source = view.source, paired = pairedStatus, recipient = status;
+        const current = () => live(runEpoch) && input === captured && view.taskId === task && view.source === source && pairedStatus === paired && status === recipient;
+        const sharing = await prepareGeneralImageOriginalReferenceSharing(captured, paired, recipient, current).catch(() => null);
         if (!current()) return;
         originalReferenceSharing = sharing;
+        originalReferenceTask = task;
       }
       await run(runEpoch);
     } catch (error) { if (live(runEpoch)) fail(runEpoch, 'provider-unavailable', `The worker status check failed: ${error instanceof Error ? error.message : 'unknown error'}`); }
@@ -3109,7 +3141,7 @@ export function createGeneralImageTaskController(
     getSnapshot: () => cloneView(view),
     subscribe(listener) { if (disposed) return () => undefined; listeners.add(listener); return () => { listeners.delete(listener); }; },
     async start(nextInput) {
-      if (variantBatch.active || variantRevoke !== null || disposed || keeping || transition !== null || ACTIVE_PHASES.has(view.phase) || running) return;
+      if (stopTeardown || variantBatch.active || variantRevoke !== null || disposed || keeping || transition !== null || ACTIVE_PHASES.has(view.phase) || running) return;
       if (compositionCleanupUncertain) { set({ phase: 'failed', terminalReason: 'internal', error: 'An editable composition could not be released. Reopen the editor before starting another task.' }); return; }
       const repairContext = nextInput.repairContext === undefined ? undefined : parseRepairContext(nextInput.goal, nextInput.repairContext);
       if (repairContext === null) { set({ phase: 'failed', terminalReason: 'internal', error: 'The submitted task has invalid repair context.' }); return; }
@@ -3170,27 +3202,33 @@ export function createGeneralImageTaskController(
       } finally { if (transition === starting) { transition = null; set({ transitionPending: false }); } }
     },
     async answer(answer) {
-      if (taskRetired()) return;
+      if (stopTeardown || taskRetired()) return;
       if (disposed || running || view.phase !== 'needs-input' || input === null || answer.trim().length === 0 || answer.length > GENERAL_IMAGE_LIMITS.maxGoalCharacters) return;
       if (now() >= deadline) { stopForDeadline(view.taskId!); return; }
-      advanceIntent();
+      const intentEpoch = epoch;
+      if (advanceIntent() === null) return;
       userDirections = Object.freeze([...userDirections, `Regarding “${view.question?.text ?? 'the task'}”, the user answered “${answer.trim()}”.`].slice(-GENERAL_IMAGE_LIMITS.maxHistory));
-      journal('plan', `Clarification received: ${answer.trim()}`); await begin(`Clarification: ${answer.trim()}`);
+      journal('plan', `Clarification received: ${answer.trim()}`);
+      if (disposed || epoch !== intentEpoch) return;
+      await begin(`Clarification: ${answer.trim()}`);
     },
     async correct(correction) {
-      if (taskRetired()) return;
+      if (stopTeardown || taskRetired()) return;
       if (view.imageVariantsPending || disposed || modelReceiptInvalid || running || input === null || !['ready', 'partial', 'unsupported', 'needs-input'].includes(view.phase) || correction.trim().length === 0 || correction.length > GENERAL_IMAGE_LIMITS.maxGoalCharacters) return;
       if (now() >= deadline) { stopForDeadline(view.taskId!); return; }
       if (view.modelCalls >= modelCallCap) return;
       const current = captureCriteria();
       if (!current) return;
       criteriaReconciliation.arm(current, correction.trim());
-      advanceIntent();
+      const intentEpoch = epoch;
+      if (advanceIntent() === null) return;
       userDirections = Object.freeze([...userDirections, correction.trim()].slice(-GENERAL_IMAGE_LIMITS.maxHistory));
-      journal('plan', `Correction received: ${correction.trim()}`); await begin(`Correction: ${correction.trim()}`);
+      journal('plan', `Correction received: ${correction.trim()}`);
+      if (disposed || epoch !== intentEpoch) return;
+      await begin(`Correction: ${correction.trim()}`);
     },
     steer(text) {
-      if (taskRetired()) return 'refused';
+      if (stopTeardown || taskRetired()) return 'refused';
       const direction = text.trim();
       if (disposed || modelReceiptInvalid || direction.length === 0 || direction.length > GENERAL_IMAGE_LIMITS.maxGoalCharacters || input === null) return 'refused';
       const batch = variantBatch.state, idle = ['ready', 'partial', 'unsupported', 'needs-input'].includes(view.phase) && !running;
@@ -3210,8 +3248,7 @@ export function createGeneralImageTaskController(
         return revokeVariants(batch, direction, next => this.correct(next));
       }
       const outcome = pendingDirection === null ? 'queued' : 'replaced';
-      queueDirection(direction);
-      return outcome;
+      return queueDirection(direction) ? outcome : 'refused';
     },
     withdrawDirection() {
       if (variantRevoke?.direction) { variantRevoke.direction = null; set({ pendingDirection: null }); journal('plan', VARIANTS_COPY.withdrawn); return; }
@@ -3226,7 +3263,7 @@ export function createGeneralImageTaskController(
       return true;
     },
     async resume() {
-      if (disposed || keeping || transition !== null) return;
+      if (stopTeardown || disposed || keeping || transition !== null) return;
       if (held === null) { if (view.holdRequested) set({ holdRequested: false }); return; }
       journal('plan', 'The held task resumed.', undefined, undefined, 'resume');
       releaseHeld();
@@ -3255,7 +3292,7 @@ export function createGeneralImageTaskController(
     async keep(review): Promise<GeneralImagePublication> {
       // The result the deadline-delivery path handed over stays keepable after the deadline; Keep spends no paid call.
       const delivered = deadlineDelivery !== null && !running && deadlineDelivery.taskId === view.taskId && deadlineDelivery.candidateId === view.selectedCandidateId && (view.terminalReason === 'deadline-accepted' || view.terminalReason === 'deadline-minor' || view.terminalReason === 'budget-minor' || view.delivery?.candidateId === deadlineDelivery.candidateId);
-      if (variantBatch.active || view.imageVariantsPending || criteriaReconciliation.hasPending() || disposed || modelReceiptInvalid || keeping || transition !== null || (running && view.phase !== 'held') || input === null || !['ready', 'partial', 'unsupported', 'held'].includes(view.phase) || view.selectedCandidateId === null || abort === null || !delivered && (abort.signal.aborted || now() >= deadline)) return { status: 'invalid' };
+      if (stopTeardown || variantBatch.active || view.imageVariantsPending || criteriaReconciliation.hasPending() || disposed || modelReceiptInvalid || keeping || transition !== null || (running && view.phase !== 'held') || input === null || !['ready', 'partial', 'unsupported', 'held'].includes(view.phase) || view.selectedCandidateId === null || abort === null || !delivered && (abort.signal.aborted || now() >= deadline)) return { status: 'invalid' };
       const candidate = view.candidates.find((entry) => entry.id === view.selectedCandidateId);
       const acceptedByModel = candidate?.review === 'accepted' && candidate.reviewRevision === view.intentRevision && pendingDirection === null;
       const acceptedByHuman = review === 'human' && pendingDirection === null && candidate !== undefined && candidate.hardChecks === 'passed' && !acceptedByModel;
@@ -3325,7 +3362,7 @@ export function createGeneralImageTaskController(
       finally { keeping = false; transition = null; set({ transitionPending: false }); }
     },
     async continueAssignment(direction) {
-      if (variantBatch.active || disposed || transition !== null || publicationUncertain || modelReceiptInvalid || input === null || !(['published', 'stopped', 'expired'].includes(view.phase) || deadlineEnded()) || assignmentTasks >= GENERAL_IMAGE_LIMITS.maxAssignmentTasks || (direction !== null && (direction.trim().length === 0 || direction.length > GENERAL_IMAGE_LIMITS.maxGoalCharacters))) return;
+      if (stopTeardown || variantBatch.active || disposed || transition !== null || publicationUncertain || modelReceiptInvalid || input === null || !(['published', 'stopped', 'expired'].includes(view.phase) || deadlineEnded()) || assignmentTasks >= GENERAL_IMAGE_LIMITS.maxAssignmentTasks || (direction !== null && (direction.trim().length === 0 || direction.length > GENERAL_IMAGE_LIMITS.maxGoalCharacters))) return;
       const oldTask = view.taskId; const continuationEpoch = ++epoch; const captureAbort = new AbortController(); transition = { epoch: continuationEpoch, abort: captureAbort, kind: 'continue' }; set({ transitionPending: true });
       try {
         if (!(await retireWorker(oldTask))) { if (!disposed && transition?.epoch === continuationEpoch) set({ summary: 'The previous worker task could not be retired. Continue is blocked.', notice: { kind: 'retirement-failed', text: 'The previous worker task could not be retired.' } }); return; }
@@ -3361,12 +3398,24 @@ export function createGeneralImageTaskController(
       } finally { if (transition?.epoch === continuationEpoch) { transition = null; set({ transitionPending: false }); } }
     },
     stop() {
-      if (disposed || (view.taskId === null && transition === null)) return;
-      criteriaReconciliation.clear();
-      if (pendingMethod) { methods.finish(pendingMethod.invocationId, 'unreviewed'); pendingMethod = null; syncMethods(); }
-      intermediate.retire(); syncIntermediate(); workingInputs.reset(); continuationReviews.reset(); plannerEvidence.reset(); clearVariantRevoke(); epoch += 1; releaseHeld(); abort?.abort(); transition?.abort.abort(); abortWorker(); releaseStagedCompositions(); candidateRegions.clear(); candidateEffectiveMasks.clear(); candidateTargetRects.clear(); regionState = releaseGeneralImageTaskRegions(); regionPreviews = []; running = false; endDeadline();
-      set({ phase: 'stopped', terminalReason: 'stopped', requirements: Object.freeze(view.requirements.map(requirement => requirement.proof && requirement.proof.kind !== 'visual' ? { ...requirement, status: 'open' as const, step: null, basis: null } : requirement)), question: null, activeRequirementIds: [], canContinue: !publicationUncertain && assignmentTasks < GENERAL_IMAGE_LIMITS.maxAssignmentTasks }); journal('failure', 'The task was stopped.', undefined, undefined, 'stop');
-      recordTask('stopped');
+      if (disposed || stopTeardown || stopClaimedEpoch === epoch || (view.taskId === null && transition === null)) return;
+      stopTeardown = true;
+      epoch += 1;
+      stopClaimedEpoch = epoch;
+      running = false;
+      endDeadline();
+      try {
+        releaseHeld();
+        abort?.abort();
+        transition?.abort.abort();
+        criteriaReconciliation.clear();
+        if (pendingMethod) { methods.finish(pendingMethod.invocationId, 'unreviewed'); pendingMethod = null; syncMethods(); }
+        intermediate.retire(); syncIntermediate(); workingInputs.reset(); continuationReviews.reset(); plannerEvidence.reset(); clearVariantRevoke(); abortWorker(); releaseStagedCompositions(); candidateRegions.clear(); candidateEffectiveMasks.clear(); candidateTargetRects.clear(); regionState = releaseGeneralImageTaskRegions(); regionPreviews = [];
+        set({ phase: 'stopped', terminalReason: 'stopped', requirements: Object.freeze(view.requirements.map(requirement => requirement.proof && requirement.proof.kind !== 'visual' ? { ...requirement, status: 'open' as const, step: null, basis: null } : requirement)), question: null, activeRequirementIds: [], canContinue: !publicationUncertain && assignmentTasks < GENERAL_IMAGE_LIMITS.maxAssignmentTasks }); journal('failure', 'The task was stopped.', undefined, undefined, 'stop');
+        recordTask('stopped');
+      } finally {
+        stopTeardown = false;
+      }
     },
     dispose() { if (disposed) return; gateAbort.abort(); clearVariantRevoke(); criteriaReconciliation.clear(); candidateDiagnostics.retire(); syncCandidateDiagnostics(); retireDiagnostics(); syncDiagnostics(); intermediate.retire(); syncIntermediate(); disposed = true; workingInputs.reset(); continuationReviews.reset(); plannerEvidence.reset(); epoch += 1; releaseHeld(); abort?.abort(); transition?.abort.abort(); abortWorker(); releaseStagedCompositions(); candidateRegions.clear(); candidateEffectiveMasks.clear(); candidateTargetRects.clear(); regionState = releaseGeneralImageTaskRegions(); regionPreviews = []; endDeadline(); listeners.clear(); },
   };

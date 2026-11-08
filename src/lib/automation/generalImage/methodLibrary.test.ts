@@ -173,8 +173,9 @@ describe('prepared method evidence persistence', () => {
     { maxDepth: 12, maxNodes: 400, maxStringCodeUnits: 14000, maxUtf8Bytes: 50000 }), { domain: 'general-image-method-evidence-v3' });
     expect(oldRow.evidenceDigest).toBe(expected);
     await deleteProjectMethod('project', loaded.fence, method.methodId, method.contentDigest);
+    const refreshed = await currentMethods();
     const version = await regionalVersion(); const preparation = issuedPreparation(version); const qualification = await preparationQualification(version, preparation);
-    expect(await saveProjectMethod('project', loaded.fence, version, () => true,
+    expect(await saveProjectMethod('project', refreshed.fence, version, () => true,
       { basis: 'human', requirementCount: 1, sourceDigest: preparation.sourceDigest, qualification, preparation })).toEqual({ status: 'saved' });
     await runImageMethodTransaction('project', 'readwrite', (_identity, rows, store) => {
       const row = rows.find(value => typeof value === 'object' && value !== null && 'version' in value) as Record<string, unknown>;
@@ -305,7 +306,7 @@ describe('explicit saved-method advisory observations', () => {
     const refreshed = await currentMethods();
     expect(refreshed.learning[0]?.observations).toEqual([observation()]);
     expect(await deleteProjectMethod('project', refreshed.fence, method.methodId, method.contentDigest)).toEqual({ status: 'deleted' });
-    expect(await appendProjectMethodLearning('project', refreshed.fence, refreshed.learning[0]!, observation(), () => true)).toEqual({ status: 'missing' });
+    expect(await appendProjectMethodLearning('project', refreshed.fence, refreshed.learning[0]!, observation(), () => true)).toEqual({ status: 'stale' });
   });
 });
 

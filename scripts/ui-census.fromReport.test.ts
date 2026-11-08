@@ -43,7 +43,7 @@ function report(overrides: Partial<Report> = {}): Report {
     contexts[key] = {
       hub: {
         landing: { ...probe(), truncated: [{ text: 'x' }] },
-        Projects: probe(), Recents: probe(), Start: probe(), Review: probe(), ask: probe(), askLeftHub: true,
+        Projects: probe(), Recents: probe(), Start: probe(), Review: probe(), ask: probe(), marketplace: probe(), askLeftHub: true,
       },
       editor: {
         essentials: probe(), ask: probe(),
@@ -73,6 +73,13 @@ function run(args: string[], dir: string) {
 
 describe('ui-census --from-report', () => {
   const dir = mkdtempSync(resolve(tmpdir(), 'ui-census-from-report-'));
+
+  it('requires a marketplace measurement even without a counter baseline', () => {
+    const incomplete = report();
+    delete incomplete.contexts.phone375.hub.marketplace;
+    expect(censusCoverageFailures(incomplete, CONTEXTS, null, MENUS, DIALOGS))
+      .toContainEqual({ context: 'phone375', line: 'hub.marketplace: required surface was not measured' });
+  });
 
   it('writes the REPORT’s platform baseline, with the report’s own commit, without touring', () => {
     const reportPath = resolve(dir, 'report.json');

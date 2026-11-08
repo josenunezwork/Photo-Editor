@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { digestGeneralImageCollectionResultIdentity } from './collectionReceiptProtocol';
 import { sha256Blob } from '@/lib/automation/core/digest';
 import { createCollectionDelivery, type CollectionDeliveryIntent, type CollectionDeliveryStore, type CollectionVerifiedDeliveryResult } from './collectionDelivery';
 import { type CollectionDestinationRecord, type CollectionFilesystem, planCollectionOutputEntry } from './collectionFilesystem';
@@ -20,9 +21,9 @@ async function fixture() {
     collectionId: binding.collectionId, memberId: 'member', attemptId: 'attempt', executionEpoch: 1,
     manifestDigest: digest, sourceOriginalSha256: digest, sourcePixelDigest: digest, methodContentDigest: digest,
     invocationDigest: digest, candidatePixelDigest: digest, candidatePngDigest: digest,
-    visualRequirementsDigest: digest, reviewReceiptId: 'review',
+    visualRequirementsDigest: digest, reviewReceiptId: digest,
   }, png };
-  const intent: CollectionDeliveryIntent = { collectionId: binding.collectionId, memberId: 'member', attemptId: 'attempt', resultDigest: digest, intentId: 'intent', destinationId: id, directoryName: destination.folderName, entryName: entry.fileName, candidatePngDigest: digest, pngBytes: png.size };
+  const intent: CollectionDeliveryIntent = { collectionId: binding.collectionId, memberId: 'member', attemptId: 'attempt', resultDigest: await digestGeneralImageCollectionResultIdentity(result.identity), intentId: 'intent', destinationId: id, directoryName: destination.folderName, entryName: entry.fileName, candidatePngDigest: digest, pngBytes: png.size };
   let stopped = false;
   let existing = false;
   let disk: Blob | undefined;
@@ -129,6 +130,14 @@ describe('checked collection delivery', () => {
     f.store.readVerifiedResult = vi.fn(async () => ({ ...f.result, identity: { ...f.result.identity, candidatePngDigest: '0'.repeat(64) } }));
     await expect(createCollectionDelivery(f.filesystem, f.store).write(f.permit, destination, entry)).rejects.toThrow('collection-delivery-digest-mismatch');
     expect(f.store.beginIntent).not.toHaveBeenCalled();
+    expect(f.filesystem.createFile).not.toHaveBeenCalled();
+  });
+
+  it.each(['sourceOriginalSha256', 'methodContentDigest', 'reviewReceiptId'] as const)('rejects reconciliation when %s changes despite identical PNG bytes', async field => {
+    const f = await fixture(); f.setDisk(f.result.png);
+    f.store.readVerifiedResult = vi.fn(async () => ({ ...f.result, identity: { ...f.result.identity, [field]: 'f'.repeat(64) } }));
+    await expect(createCollectionDelivery(f.filesystem, f.store).reconcile(f.permit, destination, f.intent.intentId)).rejects.toThrow('collection-delivery-intent-mismatch');
+    expect(f.store.commitObservedWrite).not.toHaveBeenCalled();
     expect(f.filesystem.createFile).not.toHaveBeenCalled();
   });
 
