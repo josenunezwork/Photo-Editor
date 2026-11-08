@@ -47,6 +47,11 @@ PSDv1 RGB8 embedded sources may be retained after bounded structural proof and
 linked-ID matching. Native version 7 archives validate retained asset paths, size
 and digest; retained bytes are inert provenance. Replacing a preview does not
 edit its embedded child. Missing, ambiguous, external or over-budget originals
-remain subject to explicit retention-loss reporting. This combined candidate
-still requires its own source, native archive and visual qualification. Older
-builds may not open native version 7 archives.
+remain subject to explicit retention-loss reporting. The combined candidate retained originals through two revision and native archive
+cycles on the bag, pouch and wedding designs. Independent archive and mechanics
+checks passed; the wedding fixture under its existing gray overlay is not a useful
+client revision, and pouch visual review remains pending. The first wedding harness
+run failed on fresh style IDs; the later run normalized only those IDs with negative
+controls. These results do not establish embedded-child editing, model-directed
+editing or independent Photoshop fidelity. Older builds may not open native version
+7 archives, and the release gate remains required.

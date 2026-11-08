@@ -1896,7 +1896,7 @@ unit tests and 496 browser tests before exposing the now-corrected Start clippin
 
 ### Layered native editing integration (2026-11-08)
 
-The next candidate combines scene-preserving Replace Contents with clipping-aware
+The published release combines scene-preserving Replace Contents with clipping-aware
 layer insertion, stable compositor sampling, and eligible point-text growth and
 Fit. These changes aim to keep surrounding layers, native history, text anchors,
 and visible compositions intact during ordinary revisions. Embedded-original
@@ -1910,14 +1910,39 @@ scene and native reopen; its first run stopped during a second revision with the
 Inspector open, and a separate continuation completed that revision with exact
 Undo/Redo. Independent visual review accepted both prescribed raster replacements
 and the restored prior artwork, including the surrounding scene and texture. The
-release gate remains required; the continuation does not change the earlier run’s
-failure or establish embedded-child or Photoshop fidelity.
+published 37062 release passed its full gate: 25,640 unit tests, 105 skips,
+214 default and 282 Agent browser tests, five viewport checks, bundle budgets
+and a dev boot. GitHub Actions budget limits block remote CI and deployment;
+this is not a code-test failure. The continuation does not change the earlier
+run’s failure or establish embedded-child or Photoshop fidelity.
 
 
 ### Native original-source retention integration (2026-11-08)
 
-The next candidate retains supported embedded Photoshop originals as inert
-provenance in native version 7 archives and bounds replacement verification
-memory. Editing a preview does not edit the embedded child. Older builds may
-not open version 7 archives; large-pouch capacity and the combined archive,
-recovery, replacement and visual workflows remain to be qualified.
+The candidate retains supported embedded Photoshop originals as inert provenance
+in native version 7 archives and bounds replacement verification memory. Editing
+a preview does not edit the embedded child; older builds may not open version 7.
+Quick verification passed 14,407 tests across 1,009 files with 51 skips; the
+source-pin check passed 15 real-input tests without skips. A default build took
+23.179 seconds and passed unchanged bundle budgets (boot 645.82 kB, install
+1458.28 kB). An earlier caller run with explicit false environment flags failed
+and remains a diagnostic; it did not require a product fix.
+
+A bag trial retained a 359,568-byte original with one binding through two edits,
+Undo/Redo and two version 7 reopens; 13 attributed PNG comparisons were exact.
+The previously refused 1,238 × 2,124 pouch replacement completed two edits,
+Undo/Redo and initial/final reopens in a 218.835-second verification workflow.
+Its 877,049-byte original had two bindings. The recorded document estimate was
+386,752,289 bytes and retained history grew from zero to 105,180,480 and then
+210,360,960 bytes; the 1 GiB limit was unchanged. These figures are neither a
+peak-memory measurement nor isolated operation latency. Saved archive and
+mechanics review passed; visual review remains pending.
+
+A wedding composition passed two preservation cycles in 36.381 seconds, with a
+708,353-byte original, one binding and 16 independently exact archive RGBA
+resources. The first harness run failed on fresh style IDs; the retained second
+run normalized only those IDs and included negative controls. Its gray block was
+an opaque fixture under an existing overlay, not a useful client revision. These
+trials do not establish embedded-child editing, independent Photoshop fidelity,
+model-directed task success or broad memory capacity. The release gate remains
+pending.
