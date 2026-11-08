@@ -1,3 +1,4 @@
+import { assertEmbeddedSourceBindings, cloneEmbeddedSources, embeddedSourceBytes } from '@/model/EmbeddedSource';
 /**
  * Durable project document snapshots (IMP6 Home & Library). Every snapshot
  * stores a flattened composite; editable snapshots additionally store every
@@ -102,7 +103,7 @@ export function projectSnapshotLayerMaskResourceId(layerId: string): string {
  * `Uint8Array` and any selection `Float32Array`), so — unlike the localStorage
  * MRU — no JSON round-trip or field stripping is required.
  */
-type SnapshotDefaultedDocumentField = 'annotations' | 'layoutFrames' | 'lutAssets';
+type SnapshotDefaultedDocumentField = 'annotations' | 'layoutFrames' | 'lutAssets' | 'originalEmbeddedSources';
 
 type StoredProjectSnapshotDocument =
   Omit<Document, SnapshotDefaultedDocumentField>
@@ -223,7 +224,7 @@ function metadataBytes(document: Document): number {
   ));
   const typedArrayBytes = (document.embeddedColorProfile?.byteLength ?? 0)
     + (document.selection ? document.selection.data.byteLength : 0)
-    + documentLutAssetBytes(document.lutAssets);
+    + documentLutAssetBytes(document.lutAssets) + embeddedSourceBytes(document.originalEmbeddedSources);
   return new TextEncoder().encode(json ?? '').byteLength + typedArrayBytes;
 }
 
@@ -283,6 +284,7 @@ function migrateStoredProjectSnapshotDocument(document: StoredProjectSnapshotDoc
     annotations: document.annotations ?? [],
     layoutFrames: document.layoutFrames ?? [],
     lutAssets: document.lutAssets ?? cloneLutAssets(null),
+    originalEmbeddedSources: cloneEmbeddedSources(document.originalEmbeddedSources),
   };
 }
 
@@ -695,6 +697,7 @@ export async function loadProjectDocumentSnapshotHeader(
   const rawDocument = fidelity === 'flattened'
     ? normalizedFlattenedDocument(storedDocument)
     : { ...storedDocument, lutAssets: cloneLutAssets(storedDocument.lutAssets) };
+  assertEmbeddedSourceBindings(rawDocument.layers, rawDocument.originalEmbeddedSources);
   const document = await normalizeStoredLutDocument({
     ...rawDocument,
     // Library snapshots are structured-cloned with no manifest and no version,

@@ -1,3 +1,5 @@
+import { decodeEmbeddedSources, EMBEDDED_SOURCE_PREFIX, encodeEmbeddedSources, parseEmbeddedSourceManifests, validateEmbeddedSourceBindings, type EmbeddedSourceManifest } from './embeddedSourceArchive';
+import { EMBEDDED_SOURCE_MAX_BYTES, isEmbeddedSourceId } from '@/model/EmbeddedSource';
 import { isRecord } from '@/lib/guards';
 // The file-kind predicate and the name helpers live outside this module so a
 // shell that only needs to *recognise* a `.gimpshop` file never pulls the
@@ -108,6 +110,7 @@ const PARAGRAPH_TEXT_PROJECT_VERSION = 4;
 const BLEND_IF_PROJECT_VERSION = 5;
 /** V6 preserves adjustment selection independence that older readers would silently discard. */
 const ADJUSTMENT_SELECTION_PROJECT_VERSION = 6;
+const EMBEDDED_SOURCE_PROJECT_VERSION = 7;
 const SUPPORTED_PROJECT_VERSIONS = new Set<number>([
   LEGACY_PROJECT_VERSION,
   PROJECT_VERSION,
@@ -115,6 +118,7 @@ const SUPPORTED_PROJECT_VERSIONS = new Set<number>([
   PARAGRAPH_TEXT_PROJECT_VERSION,
   BLEND_IF_PROJECT_VERSION,
   ADJUSTMENT_SELECTION_PROJECT_VERSION,
+  EMBEDDED_SOURCE_PROJECT_VERSION,
 ]);
 const MANIFEST_PATH = 'manifest.json';
 const MAX_PROJECT_MANIFEST_BYTES = 16 * 1024 * 1024;
@@ -165,7 +169,7 @@ export interface GimpshopLutAssetManifest {
 
 export interface GimpshopManifest {
   format: typeof PROJECT_FORMAT;
-  version: typeof PROJECT_VERSION | typeof LEGACY_PROJECT_VERSION | typeof RICH_TEXT_PROJECT_VERSION | typeof PARAGRAPH_TEXT_PROJECT_VERSION | typeof BLEND_IF_PROJECT_VERSION | typeof ADJUSTMENT_SELECTION_PROJECT_VERSION;
+  version: typeof PROJECT_VERSION | typeof LEGACY_PROJECT_VERSION | typeof RICH_TEXT_PROJECT_VERSION | typeof PARAGRAPH_TEXT_PROJECT_VERSION | typeof BLEND_IF_PROJECT_VERSION | typeof ADJUSTMENT_SELECTION_PROJECT_VERSION | typeof EMBEDDED_SOURCE_PROJECT_VERSION;
   savedAt: string;
   document: {
     id: string;
@@ -192,6 +196,7 @@ export interface GimpshopManifest {
      */
     savedSelections: GimpshopSavedSelectionManifest[];
     lutAssets?: GimpshopLutAssetManifest[];
+    originalEmbeddedSources?: EmbeddedSourceManifest[];
     colorSettings: DocumentColorSettings;
     embeddedColorProfileAsset: string | null;
     /**
@@ -262,6 +267,10 @@ export async function createGimpshopArchive({
   // `Zippable`, not `Record<string, Uint8Array>`, so a pixel entry can carry its
   // own `{ level: 0 }`: see the STORED_PNG_ENTRY note at the pixel-asset loop.
   const files: Zippable = {};
+  const sources = document.originalEmbeddedSources ?? {};
+  validateEmbeddedSourceBindings(document.layers, sources);
+  const encodedSources = await encodeEmbeddedSources(sources);
+  Object.assign(files, encodedSources.files);
   const layerManifests: GimpshopLayerManifest[] = [];
   const pixelAssets: Array<{ asset: string; pixels: ReadbackPixels }> = [];
 
@@ -407,7 +416,9 @@ export async function createGimpshopArchive({
   const carriesBlendIf = document.layers.some((layer) => !isDefaultBlendIf(layer.blendIf));
   const manifest: GimpshopManifest = {
     format: PROJECT_FORMAT,
-    version: carriesAdjustmentSelection
+    version: encodedSources.manifests.length > 0
+      ? EMBEDDED_SOURCE_PROJECT_VERSION
+      : carriesAdjustmentSelection
       ? ADJUSTMENT_SELECTION_PROJECT_VERSION
       : carriesBlendIf
         ? BLEND_IF_PROJECT_VERSION
@@ -429,6 +440,7 @@ export async function createGimpshopArchive({
       selection,
       savedSelections: savedSelectionManifests,
       ...(lutAssets.length > 0 ? { lutAssets } : {}),
+      ...(encodedSources.manifests.length > 0 ? { originalEmbeddedSources: encodedSources.manifests } : {}),
       colorSettings,
       embeddedColorProfileAsset,
       compositeAsset,
@@ -487,7 +499,16 @@ export async function parseGimpshopProject(file: File): Promise<ParsedGimpshopPr
 
   const manifest = parseManifest(parsed);
   const profileAsset = manifest.document.embeddedColorProfileAsset;
+  const sourceSizes = new Map((manifest.document.originalEmbeddedSources ?? []).map(source => [source.asset, source.size]));
+  const seenSourceEntries = new Set<string>();
   const files = limitedUnzipSync(archive, archiveLabel, {}, {
+    include: (entryName) => {
+      if (entryName.startsWith(EMBEDDED_SOURCE_PREFIX)) {
+        if (!sourceSizes.has(entryName) || seenSourceEntries.has(entryName)) throw new Error('This .gimpshop file contains an unexpected embedded source entry.');
+        seenSourceEntries.add(entryName);
+      }
+      return true;
+    },
     maxEntryExpandedBytes: (entryName) => entryName === MANIFEST_PATH
       ? MAX_PROJECT_MANIFEST_BYTES
       : entryName === profileAsset
@@ -497,6 +518,8 @@ export async function parseGimpshopProject(file: File): Promise<ParsedGimpshopPr
         // archive-entry limit.
         : entryName.startsWith(SAVED_SELECTION_ASSET_PREFIX)
           ? MAX_SAVED_SELECTION_BYTES
+          : entryName.startsWith(EMBEDDED_SOURCE_PREFIX)
+            ? sourceSizes.get(entryName) ?? EMBEDDED_SOURCE_MAX_BYTES
           : entryName.startsWith(LUT_ASSET_PREFIX)
             ? MAX_LUT_ARCHIVE_ENTRY_BYTES
           : undefined,
@@ -507,6 +530,8 @@ export async function parseGimpshopProject(file: File): Promise<ParsedGimpshopPr
     ? colorSettingsWithEmbeddedByteLength(manifest.document.colorSettings, embeddedColorProfile.byteLength)
     : manifest.document.colorSettings;
   let layers = manifest.layers.map(layerManifestToLayer);
+  const originalEmbeddedSources = await decodeEmbeddedSources(manifest.document.originalEmbeddedSources ?? [], files);
+  validateEmbeddedSourceBindings(layers, originalEmbeddedSources);
   const lutAssets = await decodeLutAssets(manifest.document.lutAssets ?? [], files);
   layers = layers.map((layer) => ({
     ...layer,
@@ -528,6 +553,7 @@ export async function parseGimpshopProject(file: File): Promise<ParsedGimpshopPr
     layers,
     activeLayerId: manifest.document.activeLayerId,
     lutAssets,
+    originalEmbeddedSources,
   });
 
   return {
@@ -631,7 +657,7 @@ function parseManifest(value: unknown): GimpshopManifest {
     // reload sends them to fix the wrong thing.
     const forward = manifest.format === PROJECT_FORMAT
       && typeof manifest.version === 'number'
-      && manifest.version > ADJUSTMENT_SELECTION_PROJECT_VERSION;
+      && manifest.version > EMBEDDED_SOURCE_PROJECT_VERSION;
 
     throw new Error(forward
       ? 'Unsupported .gimpshop project version. This project was written by a newer build of GIMPshop Web — reload the page to update, then open it again.'
@@ -640,6 +666,13 @@ function parseManifest(value: unknown): GimpshopManifest {
 
   if (!Array.isArray(layersValue)) {
     throw new Error('Project manifest layers must be an array.');
+  }
+
+  for (const rawLayer of layersValue) {
+    if (!isRecord(rawLayer) || !isRecord(rawLayer.smartObject)) continue;
+    if (rawLayer.smartObject.originalSourceId !== undefined && (rawLayer.type !== 'raster' || rawLayer.smartObject.version !== 1 || typeof rawLayer.smartObject.name !== 'string' || !rawLayer.smartObject.name.trim() || rawLayer.smartObject.name.length > 120 || !isEmbeddedSourceId(rawLayer.smartObject.originalSourceId))) {
+      throw new Error('This .gimpshop file contains invalid embedded source binding.');
+    }
   }
 
   const width = projectDimension(documentRecord.width, 'document.width');
@@ -659,7 +692,9 @@ function parseManifest(value: unknown): GimpshopManifest {
     // Report the version actually read, not a constant: a V3 archive must not
     // claim to be V2. V1 normalizes up to V2 because the V1→V2 difference is a
     // parse-time default the reader has already applied.
-    version: manifest.version === ADJUSTMENT_SELECTION_PROJECT_VERSION
+    version: manifest.version === EMBEDDED_SOURCE_PROJECT_VERSION
+      ? EMBEDDED_SOURCE_PROJECT_VERSION
+      : manifest.version === ADJUSTMENT_SELECTION_PROJECT_VERSION
       ? ADJUSTMENT_SELECTION_PROJECT_VERSION
       : manifest.version === BLEND_IF_PROJECT_VERSION
         ? BLEND_IF_PROJECT_VERSION
@@ -681,6 +716,8 @@ function parseManifest(value: unknown): GimpshopManifest {
       selection: parseSelectionManifest(documentRecord.selection),
       savedSelections: parseSavedSelectionManifests(documentRecord.savedSelections),
       lutAssets: parseLutAssetManifests(documentRecord.lutAssets),
+      ...(documentRecord.originalEmbeddedSources !== undefined || manifest.version === EMBEDDED_SOURCE_PROJECT_VERSION
+        ? { originalEmbeddedSources: parseEmbeddedSourceManifests(documentRecord.originalEmbeddedSources) } : {}),
       colorSettings: normalizeDocumentColorSettings(documentRecord.colorSettings),
       embeddedColorProfileAsset: nullableString(documentRecord.embeddedColorProfileAsset),
       compositeAsset: nullableString(documentRecord.compositeAsset),

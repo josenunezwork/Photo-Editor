@@ -366,3 +366,68 @@ export function restoreRawTextureSnapshot(
 function isSingleChannelStorage(storage: RawTextureSnapshotStorage): storage is 'r16f-half' | 'r8' {
   return storage === 'r16f-half' || storage === 'r8';
 }
+
+/** Compare every native texel using one bounded readback buffer. */
+export function rawTextureMatchesSnapshot(
+  gl: WebGL2RenderingContext,
+  texture: SnapshotTexture,
+  snapshot: RawTextureSnapshot,
+  role: RawTextureSnapshotRole,
+  maxBytes = MAX_RAW_TEXTURE_SNAPSHOT_BYTES,
+): boolean {
+  assertValidRawTextureSnapshot(snapshot, role, maxBytes);
+  throwIfContextLost(gl, 'compare a raw texture snapshot');
+  const storage = rawTextureStorageForInternalFormat(gl, texture.internalFormat);
+  const singleChannel = isSingleChannelStorage(storage);
+  if (texture.width !== snapshot.width || texture.height !== snapshot.height || storage !== snapshot.storage
+    || texture.format !== (singleChannel ? gl.RED : gl.RGBA)) return false;
+  throwOnGlError(gl, 'Preparing raw texture comparison');
+  const channels = singleChannel ? 1 : RGBA_CHANNELS;
+  const scratchValues = Math.min(texture.width, 256) * Math.min(texture.height, 64) * channels;
+  const scratch = storage === 'rgba16f-float32' ? new Float32Array(scratchValues)
+    : storage === 'r16f-half' ? new Uint16Array(scratchValues) : new Uint8Array(scratchValues);
+  const expected = new Uint8Array(snapshot.data.buffer, snapshot.data.byteOffset, snapshot.data.byteLength);
+  const bytesPerPixel = channels * scratch.BYTES_PER_ELEMENT;
+  const previousRead = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
+  const previousDraw = gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
+  const pack = [gl.PACK_ALIGNMENT, gl.PACK_ROW_LENGTH, gl.PACK_SKIP_ROWS, gl.PACK_SKIP_PIXELS].map(key => gl.getParameter(key) as number);
+  const buffer = gl.getParameter(gl.PIXEL_PACK_BUFFER_BINDING) as WebGLBuffer | null;
+  const framebuffer = gl.createFramebuffer();
+  if (!framebuffer) throw new Error('Unable to create a framebuffer for raw texture comparison.');
+  try {
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, framebuffer);
+    gl.framebufferTexture2D(gl.READ_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture.handle, 0);
+    if (gl.checkFramebufferStatus(gl.READ_FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) throw new Error('Texture is not framebuffer-complete for raw texture comparison.');
+    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+    gl.pixelStorei(gl.PACK_ALIGNMENT, 1); gl.pixelStorei(gl.PACK_ROW_LENGTH, 0);
+    gl.pixelStorei(gl.PACK_SKIP_ROWS, 0); gl.pixelStorei(gl.PACK_SKIP_PIXELS, 0);
+    throwOnGlError(gl, 'Preparing raw texture comparison');
+    for (let y = 0; y < texture.height; y += 64) {
+      const height = Math.min(64, texture.height - y);
+      for (let x = 0; x < texture.width; x += 256) {
+        const width = Math.min(256, texture.width - x);
+        throwIfContextLost(gl, 'compare a raw texture snapshot');
+        gl.readPixels(x, y, width, height, singleChannel ? gl.RED : gl.RGBA,
+          storage === 'rgba16f-float32' ? gl.FLOAT : storage === 'r16f-half' ? gl.HALF_FLOAT : gl.UNSIGNED_BYTE, scratch);
+        throwOnGlError(gl, 'Raw texture comparison readback');
+        throwIfContextLost(gl, 'compare a raw texture snapshot');
+        const actual = new Uint8Array(scratch.buffer, scratch.byteOffset, width * height * bytesPerPixel);
+        for (let row = 0; row < height; row++) {
+          const expectedOffset = ((y + row) * texture.width + x) * bytesPerPixel;
+          const actualOffset = row * width * bytesPerPixel;
+          for (let i = 0; i < width * bytesPerPixel; i++) {
+            if (actual[actualOffset + i] !== expected[expectedOffset + i]) return false;
+          }
+        }
+      }
+    }
+    throwIfContextLost(gl, 'compare a raw texture snapshot');
+    return true;
+  } finally {
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, previousRead); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, previousDraw);
+    gl.pixelStorei(gl.PACK_ALIGNMENT, pack[0]!); gl.pixelStorei(gl.PACK_ROW_LENGTH, pack[1]!);
+    gl.pixelStorei(gl.PACK_SKIP_ROWS, pack[2]!); gl.pixelStorei(gl.PACK_SKIP_PIXELS, pack[3]!);
+    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, buffer); gl.deleteFramebuffer(framebuffer);
+    throwOnGlError(gl, 'Restoring raw texture comparison state');
+  }
+}

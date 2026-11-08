@@ -1,10 +1,11 @@
+import { replacementMemoryReservation } from './replaceContentsMemory';
+import { smartObjectPreviewCopy } from './smartObjectPreviewCopy';
 import { REPLACE_CONTENTS_COPY } from './replaceContentsCopy';
 import { useCallback, useLayoutEffect, useRef, type MutableRefObject } from 'react';
 
 import type { Compositor } from '@/engine/Compositor';
 import type { LayerResourceSnapshot } from '@/engine/ResourceManager';
 import { MAX_RAW_TEXTURE_SNAPSHOT_BYTES } from '@/engine/gl/rawTextureSnapshot';
-import { agentLayerResourceSnapshotsEqual } from '@/engine/agentResourceSnapshot';
 import { stageReplaceContents } from './replaceContentsStage';
 import { EFFECT_DRAFT_COPY } from '@/lib/effect/effectDraftCopy';
 import { LAYER_OPACITY_DRAFT_COPY } from '@/lib/layer/layerOpacityDraftCopy';
@@ -2350,7 +2351,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       layerId: layer.id,
       layerName: layer.name,
     };
-    const title = `${smartObject.name} (contents)`;
+    const title = smartObject.originalSourceId ? smartObjectPreviewCopy.previewTitle(smartObject.name) : `${smartObject.name} (contents)`;
     const opened = await runAsNewDocumentTab(title, async (transitionToken) => {
       const contents = createRasterLayer({ name: smartObject.name, width: pixels.width, height: pixels.height });
       const nextDocument = createDocument({
@@ -2381,7 +2382,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       activeId,
     );
     showToast(
-      `Editing the contents of "${smartObject.name}". Use Layer ▸ Smart Object ▸ Commit Contents when you are done.`,
+      smartObject.originalSourceId ? smartObjectPreviewCopy.editingOriginal : `Editing the contents of "${smartObject.name}". Use Layer ▸ Smart Object ▸ Commit Contents when you are done.`,
       'info',
     );
   }, [activeDocumentTabIdRef, compositorRef, documentTabsRef, runAsNewDocumentTab, setLoadedDocument, showToast]);
@@ -3594,7 +3595,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     const initialBridge = initial.resourceBridge;
     if (!initialBridge) throw new Error('The renderer is unavailable.');
     const originalSize = layerSourceSize(target);
-    const methods = { capture: compositor.captureLayerResourceSnapshot, restore: compositor.restoreLayerResourceSnapshotChecked,
+    const methods = { capture: compositor.captureLayerResourceSnapshot, restore: compositor.restoreLayerResourceSnapshotChecked, compare: compositor.layerResourceSnapshotMatchesChecked,
       witness: compositor.layerResourceWitnessMatches, upload: compositor.uploadImageToLayer,
       matches: compositor.layerResourceMatches, absent: compositor.layerResourceAbsent,
       install: compositor.installLayerPixelsChecked, resample: compositor.resampleDrawableToLayer,
@@ -3608,7 +3609,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
           && state.documentReplacementEpoch === initial.documentReplacementEpoch && state.history === initial.history
           && state.resourceBridge === initialBridge && state.activeLayerId === initial.activeLayerId
           && state.selectedLayerIds === initial.selectedLayerIds && state.activeEditTarget === initial.activeEditTarget
-          && compositor.captureLayerResourceSnapshot === methods.capture && compositor.restoreLayerResourceSnapshotChecked === methods.restore
+          && compositor.captureLayerResourceSnapshot === methods.capture && compositor.restoreLayerResourceSnapshotChecked === methods.restore && compositor.layerResourceSnapshotMatchesChecked === methods.compare
           && compositor.layerResourceWitnessMatches === methods.witness && compositor.uploadImageToLayer === methods.upload
           && compositor.layerResourceMatches === methods.matches && compositor.layerResourceAbsent === methods.absent
           && compositor.installLayerPixelsChecked === methods.install && compositor.resampleDrawableToLayer === methods.resample
@@ -3634,10 +3635,11 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     };
     const oldArea = originalSize.w * originalSize.h;
     const newArea = nextSource.width * nextSource.height;
-    // Float readbacks use 16 bytes per source pixel and masks use up to four.
-    // Include staging, checked restoration, verification and rollback allocations.
-    const retainedBytes = 20 * (oldArea + newArea);
-    const workingBytes = 112 * oldArea + 160 * newArea;
+    const optimized = !target.hasMask && originalSize.w === nextSource.width && originalSize.h === nextSource.height
+      && nextSource.source?.width === nextSource.width && nextSource.source?.height === nextSource.height;
+    const reservation = replacementMemoryReservation(originalSize.w, originalSize.h, nextSource.width, nextSource.height, optimized, file.size);
+    const retainedBytes = reservation.retained;
+    const workingBytes = reservation.initial;
     const tabs = useDocumentTabsStore.getState();
     const admission = admitPredictedDocumentByteGrowth({
       beforeDocument: currentDocument,
@@ -3648,7 +3650,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     });
     if (!admission.admitted) throw new Error(admission.refusal.message);
     if (![originalSize.w, originalSize.h, nextSource.width, nextSource.height].every(value => Number.isSafeInteger(value) && value > 0)
-      || !Number.isSafeInteger(retainedBytes) || !Number.isSafeInteger(workingBytes)
+      || !Number.isSafeInteger(retainedBytes) || !Number.isSafeInteger(workingBytes) || !Number.isSafeInteger(reservation.replay)
       || oldArea * (target.hasMask ? 20 : 16) > MAX_RAW_TEXTURE_SNAPSHOT_BYTES
       || newArea * (target.hasMask ? 20 : 16) > MAX_RAW_TEXTURE_SNAPSHOT_BYTES) {
       throw new Error(REPLACE_CONTENTS_COPY.tooLarge);
@@ -3672,6 +3674,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
           state: new WeakRef(useEditorStore.getState()),
           runtime: runtime ? new WeakRef(runtime) : null,
           restoreMethod: runtime?.restoreLayerResourceSnapshotChecked,
+          compareMethod: runtime?.layerResourceSnapshotMatchesChecked,
         };
       };
       type ReplayOwner = ReturnType<typeof captureReplayOwner>;
@@ -3683,9 +3686,10 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
         const state = owner.state.deref();
         const runtime = owner.runtime?.deref();
         const restoreMethod = owner.restoreMethod;
+        const compareMethod = owner.compareMethod;
         const bridge = state?.resourceBridge;
         const current = useEditorStore.getState();
-        if (!state || !runtime || !bridge || !restoreMethod || runtime.restoreLayerResourceSnapshotChecked !== restoreMethod
+        if (!state || !runtime || !bridge || !restoreMethod || !compareMethod || runtime.restoreLayerResourceSnapshotChecked !== restoreMethod || runtime.layerResourceSnapshotMatchesChecked !== compareMethod
           || compositorRef.current !== runtime || current.document !== state.document
           || current.history !== state.history || current.documentReplacementEpoch !== state.documentReplacementEpoch
           || current.resourceBridge !== bridge || current.activeLayerId !== state.activeLayerId
@@ -3698,7 +3702,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
         const replayTabs = useDocumentTabsStore.getState();
         const replayAdmission = admitPredictedDocumentByteGrowth({
           beforeDocument: state.document,
-          predictedAfterRetainedBytes: estimateDocumentRetainedBytes(state.document) + 160 * (oldArea + newArea)
+          predictedAfterRetainedBytes: estimateDocumentRetainedBytes(state.document) + reservation.replay
             + documentTabsMemoryBytes(replayTabs.tabs, replayTabs.activeTabId ?? undefined),
           historyBytes: state.history.estimatedMemoryBytes,
           additionalCommandHistoryBytes: 0,
@@ -3709,7 +3713,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
           if (compositorRef.current !== runtime || latest.document !== state.document || latest.history !== state.history
             || latest.documentReplacementEpoch !== state.documentReplacementEpoch || latest.resourceBridge !== bridge
             || latest.activeLayerId !== state.activeLayerId || latest.selectedLayerIds !== state.selectedLayerIds
-            || latest.activeEditTarget !== state.activeEditTarget || runtime.restoreLayerResourceSnapshotChecked !== restoreMethod)
+            || latest.activeEditTarget !== state.activeEditTarget || runtime.restoreLayerResourceSnapshotChecked !== restoreMethod || runtime.layerResourceSnapshotMatchesChecked !== compareMethod)
             throw new Error(REPLACE_CONTENTS_COPY.historyOwnerChanged);
         };
         assertReplayOwner();
@@ -3719,14 +3723,14 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
       const verify = (snapshot: LayerResourceSnapshot | null): void => {
         const runtime = compositorRef.current;
         const state = useEditorStore.getState();
-        if (!runtime || !snapshot || !state.resourceBridge) throw new Error(REPLACE_CONTENTS_COPY.historyUnavailable);
-        const capture = runtime.captureLayerResourceSnapshot;
-        const actual = capture.call(runtime, target.id, MAX_RAW_TEXTURE_SNAPSHOT_BYTES);
+        if (!runtime || !snapshot || !state.resourceBridge || runtime.layerResourceSnapshotMatchesChecked !== methods.compare) throw new Error(REPLACE_CONTENTS_COPY.historyUnavailable);
+        const compare = runtime.layerResourceSnapshotMatchesChecked;
+        const matches = compare.call(runtime, snapshot, MAX_RAW_TEXTURE_SNAPSHOT_BYTES);
         const latest = useEditorStore.getState();
-        if (compositorRef.current !== runtime || runtime.captureLayerResourceSnapshot !== capture
+        if (compositorRef.current !== runtime || runtime.layerResourceSnapshotMatchesChecked !== compare
           || latest.document !== state.document || latest.history !== state.history
           || latest.documentReplacementEpoch !== state.documentReplacementEpoch || latest.resourceBridge !== state.resourceBridge
-          || !actual || !agentLayerResourceSnapshotsEqual(snapshot, actual, MAX_RAW_TEXTURE_SNAPSHOT_BYTES)) {
+          || !matches) {
           throw new Error(REPLACE_CONTENTS_COPY.historyVerifyFailed);
         }
       };
@@ -3759,7 +3763,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
         }
         throw error;
       }
-      showToast(REPLACE_CONTENTS_COPY.success(target.name), 'success');
+      showToast(target.smartObject?.originalSourceId ? smartObjectPreviewCopy.replacedOriginal : REPLACE_CONTENTS_COPY.success(target.name), 'success');
     } finally {
       if (typeof ImageBitmap !== 'undefined' && opened.bitmap instanceof ImageBitmap) opened.bitmap.close();
     }

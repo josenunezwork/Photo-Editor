@@ -1,3 +1,4 @@
+import { assertEmbeddedSourceBindings, cloneEmbeddedSources, embeddedSourceBytes } from '@/model/EmbeddedSource';
 /**
  * Dirty-tab crash recovery. Version 2 stores structured document metadata and
  * raw 8-bit source/mask/selection tiles in IndexedDB. It avoids repeatedly PNG
@@ -92,6 +93,7 @@ type RecoveryDefaultedField =
   | 'annotations'
   | 'dpi'
   | 'embeddedColorProfile'
+  | 'originalEmbeddedSources'
   | 'guides'
   | 'layoutFrames'
   | 'lutAssets'
@@ -129,6 +131,8 @@ export function recoveryLayoutFrames(document: Pick<Document, 'height' | 'width'
  * every field an older record can omit has to be filled in here.
  */
 export function migrateRecoveryDocumentMetadata(document: RecoveryDocumentMetadata): MigratedRecoveryDocumentMetadata {
+  const sources = cloneEmbeddedSources(document.originalEmbeddedSources);
+  assertEmbeddedSourceBindings(document.layers, sources);
   return {
     ...document,
     activeLayerId: document.activeLayerId ?? null,
@@ -141,6 +145,7 @@ export function migrateRecoveryDocumentMetadata(document: RecoveryDocumentMetada
     // Present assets are already admitted by `normalizeStoredLutDocument` on the
     // load path; this only covers a record written before LUT assets existed.
     lutAssets: document.lutAssets ?? cloneLutAssets(null),
+    originalEmbeddedSources: sources,
     name: document.name ?? RECOVERY_DEFAULT_NAME,
     revision: document.revision ?? 1,
     selection: document.selection ?? null,
@@ -580,11 +585,9 @@ export async function loadRecoverySession(tabId = KEY): Promise<StoredSession | 
     const legacyValue = await runStore<unknown>('readonly', (store) => store.get(tabId));
     const legacy = isLegacyStoredSession(legacyValue) ? legacyValue : null;
 
-    if (tiled && legacy) {
-      return tiled.savedAt >= legacy.savedAt ? normalizeStoredTiledSession(tiled) : legacy;
-    }
-
-    return tiled ? normalizeStoredTiledSession(tiled) : legacy;
+    if (!tiled || (legacy && legacy.savedAt > tiled.savedAt)) return legacy;
+    try { return await normalizeStoredTiledSession(tiled); }
+    catch { return legacy; }
   } catch {
     return null;
   }
@@ -631,12 +634,12 @@ export async function readRecoveryInventory(
       const existing = sessionsByTab.get(session.tabId);
 
       if (!existing || session.savedAt >= existing.savedAt) {
-        sessionsByTab.set(session.tabId, session);
+        try { sessionsByTab.set(session.tabId, await normalizeStoredTiledSession(session)); }
+        catch { /* Retain any older readable legacy checkpoint for this tab. */ }
       }
     }
 
-    const merged = (await Promise.all([...sessionsByTab.values()].map(async (session) => isTiledRecoverySession(session) ? normalizeStoredTiledSession(session) : session)))
-      .sort((a, b) => b.savedAt - a.savedAt);
+    const merged = [...sessionsByTab.values()].sort((a, b) => b.savedAt - a.savedAt);
     const locks = options.lockManager === undefined ? ambientRecoveryLockManager() : options.lockManager;
 
     // No manager at all — older Safari, a worker, an explicit refusal — lists
@@ -1228,6 +1231,7 @@ function cloneDocumentMetadata(document: Document): RecoveryDocumentMetadata {
       } : {}),
     })),
     lutAssets: cloneLutAssets(document.lutAssets),
+    originalEmbeddedSources: cloneEmbeddedSources(document.originalEmbeddedSources),
     selection: document.selection
       ? {
           bounds: document.selection.bounds ? { ...document.selection.bounds } : null,
@@ -1365,7 +1369,7 @@ function maskToRgba8(width: number, height: number, data: Float32Array): Uint8Ar
   return pixels;
 }
 
-function estimateTiledSessionBytes(session: StoredTiledSession): number {
+export function estimateTiledSessionBytes(session: StoredTiledSession): number {
   let pixelBytes = 0;
 
   for (const refs of session.layerResources) {
@@ -1388,7 +1392,7 @@ function estimateTiledSessionBytes(session: StoredTiledSession): number {
   }
 
   const savedSelectionBytes = recoverySavedSelectionsBytes(session.savedSelections ?? []);
-  const total = pixelBytes + metadataBytes + embeddedProfileBytes + lutBytes + savedSelectionBytes;
+  const total = pixelBytes + metadataBytes + embeddedProfileBytes + lutBytes + embeddedSourceBytes(session.document.originalEmbeddedSources) + savedSelectionBytes;
   return Number.isSafeInteger(total) ? total : Number.POSITIVE_INFINITY;
 }
 
@@ -1437,7 +1441,9 @@ function tiledSessionFromRecord(record: TileDocumentRecord<unknown>): StoredTile
 }
 
 async function normalizeStoredTiledSession(session: StoredTiledSession): Promise<StoredTiledSession> {
-  return { ...session, document: await normalizeStoredLutDocument(session.document) };
+  const originalEmbeddedSources = cloneEmbeddedSources(session.document.originalEmbeddedSources);
+  assertEmbeddedSourceBindings(session.document.layers, originalEmbeddedSources);
+  return { ...session, document: await normalizeStoredLutDocument({ ...session.document, originalEmbeddedSources }) };
 }
 
 function isStoredTiledSession(value: unknown): value is StoredTiledSession {

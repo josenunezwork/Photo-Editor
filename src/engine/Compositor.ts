@@ -1480,6 +1480,10 @@ export class Compositor {
     this.bumpLayerSourceRevision(layerId);
   }
 
+  layerResourceSnapshotMatchesChecked(snapshot: LayerResourceSnapshot, maxBytes: number): boolean {
+    return this.resources.layerResourceSnapshotMatchesChecked(snapshot, maxBytes);
+  }
+
   captureAgentDocumentGeometryResources(
     plan: readonly AgentDocumentGeometryResourcePlanEntry[],
     maxBytes: number,

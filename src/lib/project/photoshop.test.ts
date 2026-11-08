@@ -787,7 +787,7 @@ describe('Photoshop PSD import', () => {
         'invalid-opacity',
         'layer-coordinate-clamped',
         'lighter-color-approximated',
-        'linked-files-ignored',
+        'smart-object-source-not-retained',
         'mask-properties-not-editable',
         'mask-without-pixels-omitted',
         'non-square-resolution',
@@ -1515,5 +1515,66 @@ describe('Photoshop vector layer export', () => {
 
   it('does not warn for a plain raster layer', () => {
     expect(warningCodes(exportWithVectorLayer(undefined).warnings)).not.toContain('vector-rasterized-on-export');
+  });
+});
+
+describe('embedded Smart Object source retention', () => {
+  it('does not admit a truncated oversized payload from a strict metadata read', () => {
+    const id = '20953ddb-9391-11ec-b4f1-c15674f50bc4';
+    const bytes = writePsdUint8Array({ width: 1, height: 1, linkedFiles: [{ id, name: 'source.psb', data: new Uint8Array([9, 8, 7]) }] }, { noBackground: true });
+    const exact = new Uint8Array(bytes);
+    const position = exact.findIndex((value, i) => value === 9 && exact[i + 1] === 8 && exact[i + 2] === 7);
+    expect(position).toBeGreaterThan(9);
+    // The writer places the 64-bit data length immediately before the descriptor flag.
+    new DataView(exact.buffer).setUint32(position - 5, 33 * 1024 * 1024, false);
+    const metadata = readPsd(exact, { strict: true, skipLayerImageData: true, skipCompositeImageData: true, skipThumbnail: true });
+    expect(metadata.linkedFiles?.some(file => file.data?.byteLength === 33 * 1024 * 1024) ?? false).toBe(false);
+  });
+
+  it('preserves the admitted preview when the source would exceed the decoded-memory limit', () => {
+    const id = '20953ddb-9391-11ec-b4f1-c15674f50bc4';
+    const placedLayer = { id, type: 'raster' as const, width: 1, height: 1, transform: [0, 0, 1, 0, 1, 1, 0, 1] };
+    const encoded = writePsdUint8Array({ width: 1, height: 1, imageData: psdPixels(1, 1, 30), linkedFiles: [{ id, name: 'source.psb', data: new Uint8Array(59) }], children: [{ name: 'Preview', top: 0, left: 0, bottom: 1, right: 1, imageData: psdPixels(1, 1, 40), placedLayer }] }, { noBackground: true });
+    const expected = parsePhotoshopBuffer(new Uint8Array(encoded));
+    const parsed = parsePhotoshopBuffer(new Uint8Array(encoded), { maxDecodedBytes: 64 });
+    expect(Object.keys(parsed.document.originalEmbeddedSources)).toHaveLength(0);
+    expect(warningCodes(parsed.warnings)).toContain('smart-object-source-not-retained');
+    expect(Object.values(parsed.layerAssets)[0]?.data).toEqual(psdPixels(1, 1, 40).data);
+    expect(parsed.compositeAsset?.data).toEqual(expected.compositeAsset?.data);
+    const backing = new Uint8Array(encoded.length + 2); backing.set(encoded, 1);
+    const subarray = parsePhotoshopBuffer(backing.subarray(1, -1), { maxDecodedBytes: 64 });
+    expect(Object.keys(subarray.document.originalEmbeddedSources)).toHaveLength(0);
+    expect(subarray.compositeAsset?.data).toEqual(expected.compositeAsset?.data);
+    expect(subarray.warnings.find(warning => warning.code === 'smart-object-source-not-retained')?.message).toMatch(/copy.*remaining memory/i);
+  });
+
+  it('keeps rendered preview pixels when a source record length crosses its envelope', () => {
+    const id = '20953ddb-9391-11ec-b4f1-c15674f50bc4';
+    const placedLayer = { id, type: 'raster' as const, width: 1, height: 1, transform: [0, 0, 1, 0, 1, 1, 0, 1] };
+    const bytes = new Uint8Array(writePsdUint8Array({ width: 1, height: 1, imageData: psdPixels(1, 1, 30), linkedFiles: [{ id, name: 'source.psb', data: new Uint8Array([9, 8, 7]) }], children: [{ name: 'Preview', top: 0, left: 0, bottom: 1, right: 1, imageData: psdPixels(1, 1, 40), placedLayer }] }, { noBackground: true }));
+    const original = parsePhotoshopBuffer(bytes);
+    const offset = bytes.findIndex((value, i) => value === 9 && bytes[i + 1] === 8 && bytes[i + 2] === 7);
+    expect(offset).toBeGreaterThan(9);
+    new DataView(bytes.buffer).setUint32(offset - 5, 10, false);
+    const parsed = parsePhotoshopBuffer(bytes);
+    expect(Object.keys(parsed.document.originalEmbeddedSources)).toHaveLength(0);
+    expect(warningCodes(parsed.warnings)).toContain('smart-object-source-not-retained');
+    expect(Object.values(parsed.layerAssets)[0]?.data).toEqual(Object.values(original.layerAssets)[0]?.data);
+  });
+
+  it('binds shared embedded bytes to both rendered previews by PSD ID', async () => {
+    const id = '20953ddb-9391-11ec-b4f1-c15674f50bc4';
+    const placedLayer = { id, type: 'raster' as const, width: 1, height: 1, transform: [0, 0, 1, 0, 1, 1, 0, 1] };
+    const psd: Psd = { width: 1, height: 1, imageData: psdPixels(1, 1, 30), linkedFiles: [{ id, name: '../source.psb', data: new Uint8Array([9, 8, 7]) }], children: [
+      { name: 'First', top: 0, left: 0, bottom: 1, right: 1, imageData: psdPixels(1, 1, 40), placedLayer },
+      { name: 'Second', top: 0, left: 0, bottom: 1, right: 1, imageData: psdPixels(1, 1, 50), placedLayer },
+    ] };
+    const parsed = parsePhotoshopBuffer(writePsdUint8Array(psd, { noBackground: true }));
+    const ids = parsed.document.layers.map(layer => layer.smartObject?.originalSourceId);
+    expect(ids[0]).toBeTruthy();
+    expect(ids[1]).toBe(ids[0]);
+    expect(Object.keys(parsed.document.originalEmbeddedSources)).toHaveLength(1);
+    expect([...new Uint8Array(await parsed.document.originalEmbeddedSources[ids[0]!]!.arrayBuffer())]).toEqual([9, 8, 7]);
+    expect(Object.values(parsed.layerAssets)).toHaveLength(2);
   });
 });

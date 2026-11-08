@@ -5,8 +5,8 @@ import { createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import { createSelectionFromMask } from '@/model/Selection';
 import {
-  isTiledRecoverySession, loadRecoverySession, loadTiledRecoveryPixels,
-  loadTiledRecoverySnapshot, saveTiledRecoverySession, clearRecoverySession,
+  isTiledRecoverySession, loadRecoverySession, loadTiledRecoveryPixels, readRecoveryInventory,
+  loadTiledRecoverySnapshot, saveTiledRecoverySession, saveRecoverySession, clearRecoverySession,
   type StoredTiledSession,
 } from './sessionRecovery';
 import { IndexedDbTileStore, type TileDocumentRecord } from './tileStore';
@@ -53,6 +53,26 @@ async function rewrite(offer: StoredTiledSession, change: (record: TileDocumentR
     };
   });
 }
+
+describe('recovery inventory with corrupt original sources', () => {
+  it('falls back to an older legacy checkpoint for the same tab when tiled metadata is corrupt', async () => {
+    const { offer } = await fixture('same-tab');
+    await saveRecoverySession(new Uint8Array([1, 2, 3]), { name: 'Legacy', width: 2, height: 1, layerCount: 1, savedAt: 1 }, 'same-tab');
+    await rewrite(offer, record => { record.payload.document.originalEmbeddedSources = { 'embedded-broken': 'not-a-blob' } as unknown as NonNullable<StoredTiledSession['document']['originalEmbeddedSources']>; });
+    const single = await loadRecoverySession('same-tab');
+    const inventory = await readRecoveryInventory({ lockManager: null });
+    expect.soft(single?.name).toBe('Legacy');
+    expect.soft(inventory.status === 'read' ? inventory.sessions.find(session => session.tabId === 'same-tab')?.name : null).toBe('Legacy');
+  });
+  it('keeps healthy offers available when one record has a corrupt source registry', async () => {
+    await fixture('healthy');
+    const { offer } = await fixture('corrupt');
+    await rewrite(offer, record => { record.payload.document.originalEmbeddedSources = { 'embedded-broken': 'not-a-blob' } as unknown as NonNullable<StoredTiledSession['document']['originalEmbeddedSources']>; });
+    const inventory = await readRecoveryInventory({ lockManager: null });
+    expect(inventory.status).toBe('read');
+    if (inventory.status === 'read') expect(inventory.sessions.map(session => session.tabId)).toContain('healthy');
+  });
+});
 
 describe('coherent consuming recovery snapshots', () => {
   it('refuses an older offered checkpoint after replacement even when resource keys are reused', async () => {

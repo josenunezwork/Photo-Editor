@@ -15,6 +15,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 ## [Unreleased]
 
 ### Added
+- Supported Photoshop imports can retain bounded embedded Smart Object originals as inert provenance in native version 7 projects; preview edits do not change those originals.
 - Eligible non-clipped RGB8 composite Levels layers in Photoshop files import as editable native adjustments. Import warnings identify unsupported settings, discarded Fill opacity and adjustments omitted when only a flattened composite is available.
 - Recent notifications retains the complete layer-specific PSD import warning list behind **Details**, including after the brief notification is dismissed. **Clear History** removes those session records.
 - **Prepare Image Sizes…** creates named white-background PNG sizes from supported local JPEG and PNG files, including Full HD landscape and portrait. Select ready outputs together, inspect them at Fit or Native size and deliver an exact subset as a ZIP or folder. Available from File and the Project Hub. [Prepare Image Sizes](docs/IMAGE_SIZE_PACK.md).
@@ -86,6 +87,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - The optional agentic build can use a paired local SAM 2.1 worker to preview point- or rectangle-prompted object masks and apply an ordinary selection with Undo. Inference runs on the Mac GPU; the existing offline selection model remains available.
 
 ### Fixed
+- Replacement history checks native resources in bounded tiles to reduce working memory for same-size unmasked replacements; real-design capacity remains under qualification.
 - Fit Text measures supported point-text sizes before placement, preserving the original when no allowed size fits.
 - Editing eligible single-line point text grows its source while retaining its anchor and native Undo and Redo resources.
 - Replace Contents preserves the surrounding layered scene and supports Undo and Redo of source replacements.

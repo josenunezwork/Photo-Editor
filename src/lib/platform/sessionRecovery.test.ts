@@ -11,6 +11,7 @@ import { autosaveProtectionSnapshot, reportAutosaveOutcome, resetAutosaveProtect
 
 import {
   captureRecoveryCheckpointWitness,
+  estimateTiledSessionBytes,
   cleanupRecoveryCheckpoint,
   clearRecoverySessionIfCurrent,
   clearRecoverySession,
@@ -304,6 +305,19 @@ describe('IndexedDB recovery persistence', () => {
 
     expect(migrated.layers[0]?.text?.content).toBe('Launch');
     expect(migrated.layers[0]?.text?.runs).toEqual([{ start: 4, end: 6, style: { bold: true } }]);
+  });
+
+  it('retains and counts an opaque source through tiled recovery', async () => {
+    const layer = createRasterLayer({ name: 'Preview', width: 2, height: 2 });
+    layer.smartObject = { version: 1, name: 'Preview', originalSourceId: 'embedded-recovery' };
+    const document = createDocument({ name: 'Source', width: 2, height: 2, layers: [layer], originalEmbeddedSources: { 'embedded-recovery': new Blob([new Uint8Array([4, 5, 6])]) } });
+    await saveTiledRecoverySession({ document, readLayerPixels: () => ({ width: 2, height: 2, data: new Uint8Array(16) }), readMaskPixels: () => null, tabId: 'source-tab', viewport: { zoom: 1, panX: 0, panY: 0 } });
+    const stored = await loadRecoverySession('source-tab');
+    if (!stored || !isTiledRecoverySession(stored)) throw new Error('Expected tiled recovery session.');
+    expect(stored.document.layers[0]!.smartObject?.originalSourceId).toBe('embedded-recovery');
+    expect([...new Uint8Array(await stored.document.originalEmbeddedSources!['embedded-recovery']!.arrayBuffer())]).toEqual([4, 5, 6]);
+    const larger = { ...stored, document: { ...stored.document, originalEmbeddedSources: { 'embedded-recovery': new Blob([new Uint8Array(10)]) } } };
+    expect(estimateTiledSessionBytes(larger) - estimateTiledSessionBytes(stored)).toBe(7);
   });
 
   it('migrates a tiled checkpoint LUT map into an immutable null-prototype map', async () => {

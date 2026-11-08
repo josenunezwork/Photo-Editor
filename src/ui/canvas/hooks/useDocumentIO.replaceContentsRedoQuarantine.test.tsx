@@ -41,6 +41,7 @@ function setup() {
     },
     captureLayerResourceSnapshot: (id: string) => resources.get(id) ?? null,
     restoreLayerResourceSnapshotChecked: (snapshot: typeof original) => { resources.set(snapshot.id, snapshot); },
+    layerResourceSnapshotMatchesChecked: (snapshot: typeof original) => resources.get(snapshot.id) === snapshot,
     disposeLayerResource: (id: string) => { resources.delete(id); },
   };
   const { result } = renderHook(() => useDocumentIO({

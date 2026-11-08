@@ -28,6 +28,8 @@ function fakeGlHarness(): FakeGlHarness {
     FLOAT: 0x1406,
     FRAMEBUFFER: 0x8d40,
     FRAMEBUFFER_BINDING: 0x8ca6,
+    READ_FRAMEBUFFER: 0x8ca8, DRAW_FRAMEBUFFER: 0x8ca9, READ_FRAMEBUFFER_BINDING: 0x8caa, DRAW_FRAMEBUFFER_BINDING: 0x8ca6,
+    PACK_ALIGNMENT: 0x0d05, PACK_ROW_LENGTH: 0x0d02, PACK_SKIP_ROWS: 0x0d03, PACK_SKIP_PIXELS: 0x0d04, PIXEL_PACK_BUFFER: 0x88eb, PIXEL_PACK_BUFFER_BINDING: 0x88ed,
     FRAMEBUFFER_COMPLETE: 0x8cd5,
     HALF_FLOAT: 0x140b,
     MAX_TEXTURE_SIZE: 0x0d33,
@@ -57,14 +59,16 @@ function fakeGlHarness(): FakeGlHarness {
   let nextFramebufferId = 1;
   const boundTextures = new Map<number, WebGLTexture | null>();
   const texturePixels = new Map<WebGLTexture, Float32Array | Uint16Array | Uint8Array>();
+  const textureWidths = new Map<WebGLTexture, number>();
+  const textureChannels = new Map<WebGLTexture, number>();
   const framebufferTextures = new Map<WebGLFramebuffer, WebGLTexture>();
   const createTexture = vi.fn(() => ({ id: nextTextureId++ }) as unknown as WebGLTexture);
   const readbackBuffers: Array<Float32Array | Uint16Array | Uint8Array> = [];
   const readPixels = vi.fn((
-    _x: number,
-    _y: number,
-    _width: number,
-    _height: number,
+    x: number,
+    y: number,
+    width: number,
+    height: number,
     _format: number,
     _type: number,
     destination: Float32Array | Uint16Array | Uint8Array,
@@ -75,7 +79,9 @@ function fakeGlHarness(): FakeGlHarness {
     if (!attached) throw new Error('No texture attached.');
     const pixels = texturePixels.get(attached);
     if (!pixels) throw new Error('No pixels allocated.');
-    destination.set(pixels);
+    const textureWidth = textureWidths.get(attached)!;
+    const count = textureChannels.get(attached)!;
+    for (let row = 0; row < height; row++) destination.set(pixels.subarray(((y + row) * textureWidth + x) * count, ((y + row) * textureWidth + x + width) * count), row * width * count);
   });
   const gl = {
     ...constants,
@@ -85,6 +91,7 @@ function fakeGlHarness(): FakeGlHarness {
     bindFramebuffer: vi.fn((_target: number, framebuffer: WebGLFramebuffer | null) => {
       boundFramebuffer = framebuffer;
     }),
+    bindBuffer: vi.fn(),
     bindTexture: vi.fn((_target: number, texture: WebGLTexture | null) => {
       boundTextures.set(activeTexture, texture);
     }),
@@ -109,7 +116,9 @@ function fakeGlHarness(): FakeGlHarness {
     getError: vi.fn(() => constants.NO_ERROR),
     getParameter: vi.fn((parameter: number) => {
       if (parameter === constants.ACTIVE_TEXTURE) return activeTexture;
-      if (parameter === constants.FRAMEBUFFER_BINDING) return boundFramebuffer;
+      if (parameter === constants.FRAMEBUFFER_BINDING || parameter === constants.READ_FRAMEBUFFER_BINDING) return boundFramebuffer;
+      if (parameter === constants.PACK_ALIGNMENT) return 4;
+      if ([constants.PACK_ROW_LENGTH, constants.PACK_SKIP_ROWS, constants.PACK_SKIP_PIXELS].includes(parameter)) return 0;
       if (parameter === constants.MAX_TEXTURE_SIZE) return 16_384;
       if (parameter === constants.TEXTURE_BINDING_2D) return boundTextures.get(activeTexture) ?? null;
       if (parameter === constants.UNPACK_ALIGNMENT) return 4;
@@ -131,7 +140,9 @@ function fakeGlHarness(): FakeGlHarness {
     ) => {
       const texture = boundTextures.get(activeTexture);
       if (!texture) throw new Error('No texture bound.');
-      const valueLength = width * height * (internalFormat === constants.R16F || internalFormat === constants.R8 ? 1 : 4);
+      const channels = internalFormat === constants.R16F || internalFormat === constants.R8 ? 1 : 4;
+      textureWidths.set(texture, width); textureChannels.set(texture, channels);
+      const valueLength = width * height * channels;
 
       if (internalFormat === constants.RGBA16F) {
         texturePixels.set(texture, data instanceof Float32Array ? data.slice() : new Float32Array(valueLength));
@@ -338,6 +349,119 @@ describe('ResourceManager raw recovery snapshots', () => {
     manager.getMask(layer.id)!.uploadSubPixels(0, 0, 1, 1, new Uint8Array([0, 0, 0, 255]), harness.gl.RGBA, harness.gl.UNSIGNED_BYTE);
     expect(compositor.layerResourceWitnessMatches(layerBeforeMask!)).toBe(false);
     expect(compositor.documentResourceWitnessMatches(documentBeforeMask!)).toBe(false);
+  });
+
+  it('compares every odd-sized native tile with bounded reusable storage', () => {
+    const harness = fakeGlHarness();
+    const manager = new ResourceManager(harness.gl, floatFormats(harness.gl));
+    const width = 513, height = 129;
+    const source = manager.createLayerTexture('odd', width, height);
+    const values = Float32Array.from({ length: width * height * 4 }, (_, index) => (index % 97 - 48) / 8);
+    source.uploadPixels(values, harness.gl.RGBA, harness.gl.FLOAT);
+    const mask = manager.createMaskTexture('odd', width, height);
+    const maskBytes = Uint8Array.from({ length: width * height * 4 }, (_, index) => index % 251);
+    mask.uploadPixels(maskBytes, harness.gl.RGBA, harness.gl.UNSIGNED_BYTE);
+    const expected = manager.captureLayerResourceSnapshot('odd', 8_000_000)!;
+    const start = harness.readbackBuffers.length;
+    expect(manager.layerResourceSnapshotMatchesChecked(expected, 8_000_000)).toBe(true);
+    const reads = harness.readbackBuffers.slice(start);
+    expect(reads).toHaveLength(18);
+    expect(new Set(reads.slice(0, 9).map(data => data.buffer)).size).toBe(1);
+    expect(new Set(reads.slice(9).map(data => data.buffer)).size).toBe(1);
+    expect(Math.max(...reads.map(data => data.byteLength))).toBe(256 * 64 * 16);
+    for (const index of [0, expected.source.data.length - 1]) {
+      const changed = structuredClone(expected); changed.source.data[index] = changed.source.data[index]! + 1;
+      expect(manager.layerResourceSnapshotMatchesChecked(changed, 8_000_000)).toBe(false);
+    }
+    const changedMask = structuredClone(expected); const last = changedMask.mask!.data.length - 1; changedMask.mask!.data[last] = (changedMask.mask!.data[last] ?? 0) ^ 1;
+    expect(manager.layerResourceSnapshotMatchesChecked(changedMask, 8_000_000)).toBe(false);
+  });
+
+  it('rolls back the staged resource when the checked comparator is replaced', () => {
+    const harness = fakeGlHarness(); const manager = new ResourceManager(harness.gl, floatFormats(harness.gl));
+    const texture = manager.createLayerTexture('layer', 2, 2);
+    texture.uploadPixels(new Float32Array(16).fill(0.5), harness.gl.RGBA, harness.gl.FLOAT);
+    const snapshot = manager.captureLayerResourceSnapshot('layer', 4096)!;
+    manager.layerResourceSnapshotMatchesChecked = () => { manager.layerResourceSnapshotMatchesChecked = () => true; return true; };
+    expect(() => manager.restoreLayerResourceSnapshotChecked(snapshot, 4096)).toThrow(/did not exactly reproduce/);
+    expect(manager.getTexture('layer')).toBe(texture);
+  });
+
+  it('does not replace or destroy a foreign resource installed during verification', () => {
+    const harness = fakeGlHarness(); const manager = new ResourceManager(harness.gl, floatFormats(harness.gl));
+    const original = manager.createLayerTexture('layer', 2, 2);
+    original.uploadPixels(new Float32Array(16).fill(0.5), harness.gl.RGBA, harness.gl.FLOAT);
+    const snapshot = manager.captureLayerResourceSnapshot('layer', 4096)!;
+    const foreign = manager.createLayerTexture('foreign', 2, 2);
+    const internal = manager as unknown as { resources: Map<string, { texture: Texture }> };
+    const foreignResource = internal.resources.get('foreign')!;
+    const read = harness.readPixels.getMockImplementation()!;
+    harness.readPixels.mockImplementationOnce((...args: Parameters<typeof read>) => { read(...args); internal.resources.set('layer', foreignResource); });
+    expect(() => manager.restoreLayerResourceSnapshotChecked(snapshot, 4096)).toThrow(/changed during native verification/);
+    expect(manager.getTexture('layer')).toBe(foreign);
+    expect(manager.getTexture('foreign')).toBe(foreign);
+    expect(harness.gl.deleteTexture).not.toHaveBeenCalledWith(foreign.handle);
+    expect(harness.gl.deleteTexture).toHaveBeenCalledWith(original.handle);
+  });
+
+  it('does not destroy a candidate adopted by another resource during verification', () => {
+    const harness = fakeGlHarness(); const manager = new ResourceManager(harness.gl, floatFormats(harness.gl));
+    const original = manager.createLayerTexture('layer', 2, 2);
+    original.uploadPixels(new Float32Array(16).fill(0.5), harness.gl.RGBA, harness.gl.FLOAT);
+    const snapshot = manager.captureLayerResourceSnapshot('layer', 4096)!;
+    const foreign = manager.createLayerTexture('foreign', 2, 2);
+    const internal = manager as unknown as { resources: Map<string, { texture: Texture }> };
+    const foreignResource = internal.resources.get('foreign')!;
+    const read = harness.readPixels.getMockImplementation()!;
+    harness.readPixels.mockImplementationOnce((...args: Parameters<typeof read>) => {
+      read(...args); internal.resources.set('adopted', internal.resources.get('layer')!); internal.resources.set('layer', foreignResource);
+    });
+    expect(() => manager.restoreLayerResourceSnapshotChecked(snapshot, 4096)).toThrow(/changed during native verification/);
+    const adopted = manager.getTexture('adopted')!;
+    expect(adopted).not.toBe(original); expect(manager.getTexture('layer')).toBe(foreign);
+    expect(harness.gl.deleteTexture).not.toHaveBeenCalledWith(adopted.handle);
+  });
+
+  it('preserves a prior texture adopted by another resource during successful verification', () => {
+    const harness = fakeGlHarness(); const manager = new ResourceManager(harness.gl, floatFormats(harness.gl));
+    const original = manager.createLayerTexture('layer', 2, 2);
+    original.uploadPixels(new Float32Array(16).fill(0.5), harness.gl.RGBA, harness.gl.FLOAT);
+    const snapshot = manager.captureLayerResourceSnapshot('layer', 4096)!;
+    const internal = manager as unknown as { resources: Map<string, { texture: Texture }> };
+    const originalResource = internal.resources.get('layer')!;
+    const read = harness.readPixels.getMockImplementation()!;
+    harness.readPixels.mockImplementationOnce((...args: Parameters<typeof read>) => { read(...args); internal.resources.set('adopted-original', originalResource); });
+    expect(manager.restoreLayerResourceSnapshotChecked(snapshot, 4096)).toBe('layer');
+    expect(manager.getTexture('adopted-original')).toBe(original);
+    expect(harness.gl.deleteTexture).not.toHaveBeenCalledWith(original.handle);
+  });
+
+  it('preserves a prior texture adopted while a foreign resource replaces the candidate', () => {
+    const harness = fakeGlHarness(); const manager = new ResourceManager(harness.gl, floatFormats(harness.gl));
+    const original = manager.createLayerTexture('layer', 2, 2);
+    original.uploadPixels(new Float32Array(16).fill(0.5), harness.gl.RGBA, harness.gl.FLOAT);
+    const snapshot = manager.captureLayerResourceSnapshot('layer', 4096)!;
+    const foreign = manager.createLayerTexture('foreign', 2, 2);
+    const internal = manager as unknown as { resources: Map<string, { texture: Texture }> };
+    const originalResource = internal.resources.get('layer')!, foreignResource = internal.resources.get('foreign')!;
+    const read = harness.readPixels.getMockImplementation()!;
+    harness.readPixels.mockImplementationOnce((...args: Parameters<typeof read>) => { read(...args); internal.resources.set('adopted-original', originalResource); internal.resources.set('layer', foreignResource); });
+    expect(() => manager.restoreLayerResourceSnapshotChecked(snapshot, 4096)).toThrow(/changed during native verification/);
+    expect(manager.getTexture('adopted-original')).toBe(original); expect(manager.getTexture('layer')).toBe(foreign);
+    expect(harness.gl.deleteTexture).not.toHaveBeenCalledWith(original.handle);
+  });
+
+  it('keeps the original resource if native verification loses the context', () => {
+    const harness = fakeGlHarness(); const manager = new ResourceManager(harness.gl, floatFormats(harness.gl));
+    const texture = manager.createLayerTexture('layer', 2, 2);
+    texture.uploadPixels(new Float32Array(16).fill(0.5), harness.gl.RGBA, harness.gl.FLOAT);
+    const snapshot = manager.captureLayerResourceSnapshot('layer', 4096)!;
+    const read = harness.readPixels.getMockImplementation()!;
+    harness.readPixels.mockImplementationOnce((...args: Parameters<typeof read>) => {
+      read(...args); vi.mocked(harness.gl.isContextLost).mockReturnValue(true);
+    });
+    expect(() => manager.restoreLayerResourceSnapshotChecked(snapshot, 4096)).toThrow(/context is lost/);
+    expect(manager.getTexture('layer')).toBe(texture);
   });
 
   it('checked layer restores read back exact source and mask bytes before replacing the prior resource', () => {

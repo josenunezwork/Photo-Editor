@@ -7,6 +7,7 @@ import {
   checkedRawTextureSnapshotByteLength,
   MAX_RAW_TEXTURE_SNAPSHOT_BYTES,
   rawTextureStorageForInternalFormat,
+  rawTextureMatchesSnapshot,
   restoreRawTextureSnapshot,
   validateRawSnapshotByteLimit,
   type RawTextureSnapshot,
@@ -20,7 +21,6 @@ import {
   type RawTextureTileSnapshot,
 } from './gl/rawTextureTileSnapshot';
 import {
-  agentLayerResourceSnapshotsEqual,
   normalizeAgentLayerResourceSnapshot,
   rawTextureSnapshotsEqual,
 } from './agentResourceSnapshot';
@@ -406,7 +406,8 @@ export class ResourceManager {
   /**
    * Restores a constrained agent transaction snapshot transactionally, then
    * reads it back again to prove that the WebGL upload preserved every source
-   * and mask channel. A failed verification leaves the prior resource intact.
+   * and mask channel. A failed verification restores the prior resource while
+   * this transaction still owns the candidate.
    */
   restoreLayerResourceSnapshotChecked(snapshot: LayerResourceSnapshot, maxBytes: number): string {
     const checkedLimit = validateRawSnapshotByteLimit(maxBytes);
@@ -422,26 +423,59 @@ export class ResourceManager {
     const next = this.createRestoredLayerResources(checkedSnapshot, checkedLimit);
     const previous = this.resources.get(checkedSnapshot.id);
     this.resources.set(checkedSnapshot.id, next);
+    const retired = new Set<Texture>();
+    const retireIfUnreferenced = (resource: LayerResources | undefined): void => {
+      if (!resource) return;
+      for (const texture of [resource.texture, resource.mask]) {
+        if (!texture || retired.has(texture)) continue;
+        let referenced = false;
+        for (const item of this.resources.values()) {
+          if (item.texture === texture || item.mask === texture) { referenced = true; break; }
+        }
+        if (!referenced) { retired.add(texture); texture.destroy(); }
+      }
+    };
 
     try {
-      const restored = this.captureLayerResourceSnapshot(checkedSnapshot.id, checkedLimit);
-      if (!restored || !agentLayerResourceSnapshotsEqual(checkedSnapshot, restored, checkedLimit)) {
+      const compare = this.layerResourceSnapshotMatchesChecked;
+      const matches = compare.call(this, checkedSnapshot, checkedLimit);
+      if (this.layerResourceSnapshotMatchesChecked !== compare || this.resources.get(checkedSnapshot.id) !== next || !matches) {
         throw new Error('GPU resource restore did not exactly reproduce the requested source and mask snapshot.');
       }
     } catch (error) {
-      if (previous) {
-        this.resources.set(checkedSnapshot.id, previous);
-      } else {
-        this.resources.delete(checkedSnapshot.id);
+      const current = this.resources.get(checkedSnapshot.id);
+      if (current === next) {
+        if (previous) this.resources.set(checkedSnapshot.id, previous);
+        else this.resources.delete(checkedSnapshot.id);
       }
-      next.texture.destroy();
-      next.mask?.destroy();
+      retireIfUnreferenced(next);
+      retireIfUnreferenced(previous);
       throw error;
     }
 
-    previous?.texture.destroy();
-    previous?.mask?.destroy();
+    retireIfUnreferenced(previous);
     return checkedSnapshot.id;
+  }
+
+  /** Check the complete live native resource without retaining another full snapshot. */
+  layerResourceSnapshotMatchesChecked(snapshot: LayerResourceSnapshot, maxBytes: number): boolean {
+    const limit = validateRawSnapshotByteLimit(maxBytes);
+    const checked = normalizeAgentLayerResourceSnapshot(snapshot, limit);
+    this.assertSnapshotFitsContext(checked.source);
+    this.assertSnapshotStorageCompatible(checked.source, this.formats.internalFormat);
+    if (checked.mask) {
+      this.assertSnapshotFitsContext(checked.mask);
+      this.assertSnapshotStorageCompatible(checked.mask, this.gl.RGBA8);
+    }
+    const resource = this.resources.get(checked.id);
+    if (!resource || !!resource.mask !== !!checked.mask) return false;
+    const source = resource.texture, mask = resource.mask;
+    const matches = rawTextureMatchesSnapshot(this.gl, source, checked.source, 'resource-color', limit)
+      && (!checked.mask || (!!mask && rawTextureMatchesSnapshot(this.gl, mask, checked.mask, 'resource-mask', limit)));
+    if (this.resources.get(checked.id) !== resource || resource.texture !== source || resource.mask !== mask || this.gl.isContextLost()) {
+      throw new Error('Layer resource changed during native verification.');
+    }
+    return matches;
   }
 
   captureAgentDocumentGeometryResources(

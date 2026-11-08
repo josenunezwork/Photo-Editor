@@ -6,9 +6,12 @@ import { createGroupLayer, createRasterLayer } from '@/model/Layer';
 import { createHistoryState } from '@/state/history';
 import { useEditorStore } from '@/state/editorStore';
 import { useDocumentIO } from './useDocumentIO';
-import { probePlacedImageSourceSize } from '@/lib/image/open';
+import { smartObjectPreviewCopy } from './smartObjectPreviewCopy';
+import { REPLACE_CONTENTS_COPY } from './replaceContentsCopy';
+import { openImageFile, probePlacedImageSourceSize } from '@/lib/image/open';
 import * as admission from '@/lib/document/documentByteAdmission';
 import { estimateDocumentRetainedBytes } from '@/lib/document/documentTabs';
+import { replacementMemoryReservation } from './replaceContentsMemory';
 
 vi.mock('@/lib/image/open', async (original) => ({
   ...await original<typeof import('@/lib/image/open')>(),
@@ -29,13 +32,14 @@ afterEach(() => {
   useEditorStore.setState({ history: createHistoryState() });
 });
 
-function setup() {
+function setup(withOriginal = false) {
   const back = createRasterLayer({ name: 'Background', width: 8, height: 8 });
   const group = createGroupLayer({ name: 'Mockup', width: 8, height: 8 });
   const target = createRasterLayer({ name: 'Product', width: 4, height: 4, offset: { x: 3, y: 2 }, rotation: 12, parentId: group.id });
+  if (withOriginal) target.smartObject = { version: 1, name: 'Original', originalSourceId: 'embedded-source' };
   const clip = createRasterLayer({ name: 'Clipped lighting', width: 4, height: 4, clipToBelow: true, parentId: group.id });
   const foreground = createRasterLayer({ name: 'Foreground', width: 8, height: 8 });
-  const before = { ...createBlankDocument(8, 8, 'Scene'), layers: [foreground, group, clip, target, back], activeLayerId: target.id };
+  const before = { ...createBlankDocument(8, 8, 'Scene'), layers: [foreground, group, clip, target, back], activeLayerId: target.id, ...(withOriginal ? { originalEmbeddedSources: { 'embedded-source': new Blob([new Uint8Array([1, 2, 3])]) } } : {}) };
   useEditorStore.getState().setDocument(before);
   const bridge = { disposeBackup: vi.fn() };
   useEditorStore.setState({ resourceBridge: bridge as never });
@@ -54,12 +58,14 @@ function setup() {
     },
     captureLayerResourceSnapshot: (id: string) => resources.get(id) ?? null,
     restoreLayerResourceSnapshotChecked: (snapshot: typeof original) => { resources.set(snapshot.id, snapshot); },
+    layerResourceSnapshotMatchesChecked: (snapshot: typeof original) => resources.get(snapshot.id) === snapshot,
     disposeLayerResource: (id: string) => { resources.delete(id); },
   };
+  const showToast = vi.fn();
   const { result } = renderHook(() => useDocumentIO({
-    compositorRef: { current: compositor }, isPhotoshop: () => false, showToast: vi.fn(),
+    compositorRef: { current: compositor }, isPhotoshop: () => false, showToast,
   } as never));
-  return { back, group, target, clip, foreground, before, bridge, original, resources, compositor, result };
+  return { back, group, target, clip, foreground, before, bridge, original, resources, compositor, result, showToast };
 }
 
 describe('Replace Contents on a layered scene', () => {
@@ -84,6 +90,53 @@ describe('Replace Contents on a layered scene', () => {
     expect(resources.get(target.id)?.source.data).toEqual(new Uint8Array(16).fill(9));
   });
 
+  it('uses the bounded reservation for same-size unmasked replacement and replay', async () => {
+    const { result } = setup();
+    vi.mocked(probePlacedImageSourceSize).mockImplementationOnce(async file => ({ file, width: 4, height: 4, source: { width: 4, height: 4 } }));
+    vi.mocked(openImageFile).mockImplementationOnce(async () => ({ bitmap: { width: 4, height: 4 }, pixels: { width: 4, height: 4, data: new Uint8Array(64).fill(9) } }) as never);
+    const check = vi.spyOn(admission, 'admitPredictedDocumentByteGrowth');
+    const file = new File(['image'], 'new.png', { type: 'image/png' });
+    try {
+      await result.current.replaceLayerContents(file);
+      const reservation = replacementMemoryReservation(4, 4, 4, 4, true, file.size);
+      expect(check.mock.calls[0]![0].additionalCommandHistoryBytes).toBe(reservation.retained);
+      expect(check.mock.calls[0]![0].predictedAfterRetainedBytes - estimateDocumentRetainedBytes(useEditorStore.getState().document!)).toBe(reservation.initial);
+      check.mockClear(); const current = useEditorStore.getState().document!;
+      useEditorStore.getState().undo();
+      expect(check.mock.calls[0]![0].predictedAfterRetainedBytes - estimateDocumentRetainedBytes(current)).toBe(reservation.replay);
+    } finally { check.mockRestore(); }
+  });
+
+  it.each(['masked', 'rescaled', 'different-size'] as const)('keeps the conservative reservation for %s input', async mode => {
+    const { result, target, before } = setup();
+    if (mode === 'masked') target.hasMask = true;
+    const width = mode === 'different-size' ? 3 : 4, height = 4;
+    vi.mocked(probePlacedImageSourceSize).mockImplementationOnce(async file => ({ file, width, height, source: { width: mode === 'rescaled' ? 8 : width, height } }));
+    const reject = vi.spyOn(admission, 'admitPredictedDocumentByteGrowth').mockReturnValueOnce({
+      admitted: false, refusal: { code: 'document-bytes-over-ceiling', message: 'capacity refused', predictedBytes: 2_000_000_000, ceilingBytes: 1_073_741_824 },
+    });
+    const file = new File(['image'], 'new.png', { type: 'image/png' });
+    try {
+      await expect(result.current.replaceLayerContents(file)).rejects.toThrow('capacity refused');
+      const after = { ...before, layers: before.layers.map(layer => layer === target ? { ...target, sourceProvenance: undefined, sourceSize: { w: width, h: height } } : layer) };
+      const expected = replacementMemoryReservation(4, 4, width, height, false, file.size);
+      expect(reject.mock.calls[0]![0].predictedAfterRetainedBytes - estimateDocumentRetainedBytes(after)).toBe(expected.initial);
+    } finally { reject.mockRestore(); }
+  });
+
+  it('refuses an over-cap reservation before image decode or native capture', async () => {
+    const { compositor, result, resources, target, original } = setup();
+    const reject = vi.spyOn(admission, 'admitPredictedDocumentByteGrowth').mockReturnValueOnce({
+      admitted: false, refusal: { code: 'document-bytes-over-ceiling', message: 'capacity refused', predictedBytes: 2_000_000_000, ceilingBytes: 1_073_741_824 },
+    });
+    const capture = vi.spyOn(compositor, 'captureLayerResourceSnapshot');
+    const decode = vi.mocked(openImageFile); decode.mockClear();
+    try {
+      await expect(result.current.replaceLayerContents(new File(['image'], 'new.png', { type: 'image/png' }))).rejects.toThrow('capacity refused');
+      expect(decode).not.toHaveBeenCalled(); expect(capture).not.toHaveBeenCalled(); expect(resources.get(target.id)).toBe(original);
+    } finally { reject.mockRestore(); capture.mockRestore(); }
+  });
+
   it('rejects a stale document after the image probe without allocating a stage', async () => {
     const { before, original, resources, result } = setup();
     let release!: (value: never) => void;
@@ -96,6 +149,32 @@ describe('Replace Contents on a layered scene', () => {
     expect(useEditorStore.getState().document).toBe(replacement);
     expect(resources.get(before.activeLayerId!)).toBe(original);
     expect(resources.size).toBe(1);
+  });
+
+  it('reports unchanged original bytes only after successful publication', async () => {
+    const { before, target, result, showToast } = setup(true);
+    await result.current.replaceLayerContents(new File(['image'], 'new.png', { type: 'image/png' }));
+    const after = useEditorStore.getState().document!;
+    expect(after.layers.map(layer => layer.id)).toEqual(before.layers.map(layer => layer.id));
+    expect(after.originalEmbeddedSources['embedded-source']).toBe(before.originalEmbeddedSources['embedded-source']);
+    expect(after.layers.find(layer => layer.id === target.id)?.smartObject?.originalSourceId).toBe('embedded-source');
+    expect(showToast).toHaveBeenCalledWith(smartObjectPreviewCopy.replacedOriginal, 'success');
+  });
+
+  it('does not announce original-source success when publication fails', async () => {
+    const { result, showToast } = setup(true);
+    const publication = vi.spyOn(useEditorStore.getState(), 'commitCompletedDocumentResourceCommand')
+      .mockImplementationOnce(() => { throw new Error('publication refused'); });
+    try {
+      await expect(result.current.replaceLayerContents(new File(['image'], 'new.png', { type: 'image/png' }))).rejects.toThrow('publication refused');
+      expect(showToast).not.toHaveBeenCalledWith(smartObjectPreviewCopy.replacedOriginal, 'success');
+    } finally { publication.mockRestore(); }
+  });
+
+  it('retains the existing success notice for ordinary raster layers', async () => {
+    const { result, target, showToast } = setup();
+    await result.current.replaceLayerContents(new File(['image'], 'new.png', { type: 'image/png' }));
+    expect(showToast).toHaveBeenCalledWith(REPLACE_CONTENTS_COPY.success(target.name), 'success');
   });
 
   it('restores the exact source if publication fails with the original owner intact', async () => {

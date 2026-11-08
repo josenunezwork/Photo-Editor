@@ -1912,3 +1912,12 @@ Undo/Redo. Independent visual review accepted both prescribed raster replacement
 and the restored prior artwork, including the surrounding scene and texture. The
 release gate remains required; the continuation does not change the earlier run’s
 failure or establish embedded-child or Photoshop fidelity.
+
+
+### Native original-source retention integration (2026-11-08)
+
+The next candidate retains supported embedded Photoshop originals as inert
+provenance in native version 7 archives and bounds replacement verification
+memory. Editing a preview does not edit the embedded child. Older builds may
+not open version 7 archives; large-pouch capacity and the combined archive,
+recovery, replacement and visual workflows remain to be qualified.

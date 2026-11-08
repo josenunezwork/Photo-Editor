@@ -258,6 +258,21 @@ describe('project document snapshots', () => {
     expect(loaded?.maskPixels.has(background.id)).toBe(false);
   });
 
+  it('retains source bytes in editable snapshots and accounts for them once', async () => {
+    const { document, background, overlay, composite, sources, masks } = twoLayerDocument();
+    background.smartObject = { version: 1, name: 'Preview', originalSourceId: 'embedded-library' };
+    overlay.smartObject = { version: 1, name: 'Preview', originalSourceId: 'embedded-library' };
+    document.originalEmbeddedSources = { 'embedded-library': new Blob([new Uint8Array([4, 5, 6])]) };
+    const before = estimateProjectSnapshotBytes(document, 'editable');
+    document.originalEmbeddedSources = { 'embedded-library': new Blob([new Uint8Array(10)]) };
+    expect(estimateProjectSnapshotBytes(document, 'editable') - before).toBe(7);
+    document.originalEmbeddedSources = { 'embedded-library': new Blob([new Uint8Array([4, 5, 6])]) };
+    const id = await saveProjectDocumentSnapshot({ document, composite, readLayerPixels: (layer) => sources.get(layer.id) ?? null, readMaskPixels: (layer) => masks.get(layer.id) ?? null });
+    const loaded = await loadProjectDocumentSnapshot(id);
+    expect(loaded?.document.layers.map(layer => layer.smartObject?.originalSourceId)).toEqual(['embedded-library', 'embedded-library']);
+    expect([...new Uint8Array(await loaded!.document.originalEmbeddedSources['embedded-library']!.arrayBuffer())]).toEqual([4, 5, 6]);
+  });
+
   it('normalizes a compatibility writer with incomplete resources to one flattened layer', async () => {
     const { document, background, overlay, composite, sources } = twoLayerDocument();
 

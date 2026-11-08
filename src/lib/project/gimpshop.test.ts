@@ -275,7 +275,7 @@ describe('.gimpshop archive safety', () => {
       message: RegExp;
     }> = [
       { change: (manifest) => { manifest.format = 'future-editor'; }, message: /unsupported .* project version/i },
-      { change: (manifest) => { manifest.version = 7; }, message: /unsupported .* project version/i },
+      { change: (manifest) => { manifest.version = 8; }, message: /unsupported .* project version/i },
       { change: (manifest) => { manifest.layers = {} as unknown as Array<Record<string, unknown>>; }, message: /layers must be an array/i },
       { change: (manifest) => { manifest.document = null as unknown as Record<string, unknown>; }, message: /manifest\.document to be an object/i },
       { change: (manifest) => { manifest.document.width = 0; }, message: /document\.width to be a positive integer/i },
@@ -1738,7 +1738,7 @@ describe('rich text runs in .gimpshop archives', () => {
   it('refuses a version past the newest bump with a message naming the cause and the remedy', async () => {
     // A newer version must produce the forward-compatibility message.
     const archive = rewriteProjectArchive(await textArchive(LEGACY_TEXT), (manifest) => {
-      manifest.version = 7;
+      manifest.version = 8;
     });
 
     await expect(parseGimpshopProject(projectFile(archive)))
@@ -1956,5 +1956,64 @@ describe('rich text runs in .gimpshop archives', () => {
 
     expect(parsed.document.layers[0]!.text).toEqual(LEGACY_TEXT);
     expect(parsed.document.layers[0]!.text).not.toHaveProperty('paragraphs');
+  });
+});
+
+describe('opaque embedded sources', () => {
+  async function sourceArchive(): Promise<Uint8Array> {
+    const layer = createRasterLayer({ id: 'source-layer', name: 'Preview', width: 1, height: 1, hasMask: true, offset: { x: 2, y: 3 } });
+    layer.smartObject = { version: 1, name: 'Preview', originalSourceId: 'embedded-test' };
+    const document = createDocument({ name: 'Sources', width: 1, height: 1, layers: [layer], originalEmbeddedSources: { 'embedded-test': new Blob([new Uint8Array([3, 4, 5])]) } });
+    return createGimpshopArchive({ document, readLayerPixels: () => ({ width: 1, height: 1, data: new Uint8Array([2, 3, 4, 255]) }), readMaskPixels: () => ({ width: 1, height: 1, data: new Uint8Array([6, 7, 8, 9]) }), encodePixels: async (pixels) => new Uint8Array(pixels.data), viewport: { zoom: 1, panX: 0, panY: 0 } });
+  }
+  it('preserves opaque bytes and binding in a conditional v7 archive', async () => {
+    const archive = await sourceArchive();
+    expect(manifestVersion(archive)).toBe(7);
+    const reopened = await parseGimpshopProject(projectFile(archive));
+    expect(reopened.document.layers[0]!.smartObject?.originalSourceId).toBe('embedded-test');
+    expect(reopened.document.layers[0]!.offset).toEqual({ x: 2, y: 3 });
+    expect(reopened.document.layers[0]!.hasMask).toBe(true);
+    expect([...reopened.files['layers/source-layer.png']!]).toEqual([2, 3, 4, 255]);
+    expect([...reopened.files['masks/source-layer.png']!]).toEqual([6, 7, 8, 9]);
+    expect([...new Uint8Array(await reopened.document.originalEmbeddedSources['embedded-test']!.arrayBuffer())]).toEqual([3, 4, 5]);
+    expect((await parseGimpshopProject(projectFile(await simpleProjectArchive()))).document.originalEmbeddedSources).toEqual({});
+  });
+  it('keeps an original even when its preview marker is removed', async () => {
+    const archive = await sourceArchive();
+    const withoutMarker = rewriteProjectArchive(archive, (manifest) => { delete manifest.layers[0]!.smartObject; });
+    const reopened = await parseGimpshopProject(projectFile(withoutMarker));
+    expect(reopened.document.layers[0]!.smartObject).toBeUndefined();
+    expect([...new Uint8Array(await reopened.document.originalEmbeddedSources['embedded-test']!.arrayBuffer())]).toEqual([3, 4, 5]);
+  });
+  it('refuses unmanifested binary entries before inflation', async () => {
+    const archive = rewriteProjectArchive(await sourceArchive(), (_manifest, files) => { files['embedded-sources/embedded-rogue.bin'] = new Uint8Array([1]); });
+    await expect(parseGimpshopProject(projectFile(archive))).rejects.toThrow(/embedded source/i);
+  });
+  it('enforces declared source size and aggregate before inflating binary entries', async () => {
+    const source = await sourceArchive();
+    const tooSmall = rewriteProjectArchive(source, manifest => { (manifest.document.originalEmbeddedSources as Array<Record<string, unknown>>)[0]!.size = 2; });
+    await expect(parseGimpshopProject(projectFile(tooSmall))).rejects.toMatchObject({ code: 'entry-expanded-limit' });
+    const tooLarge = rewriteProjectArchive(source, manifest => {
+      const first = (manifest.document.originalEmbeddedSources as Array<Record<string, unknown>>)[0]!;
+      first.size = 32 * 1024 * 1024;
+      manifest.document.originalEmbeddedSources = [first, { ...first, id: 'embedded-second', asset: 'embedded-sources/embedded-second.bin' }, { ...first, id: 'embedded-third', asset: 'embedded-sources/embedded-third.bin' }];
+    });
+    await expect(parseGimpshopProject(projectFile(tooLarge))).rejects.toThrow(/embedded source/i);
+  });
+  it('refuses a malformed source-bearing marker before normalization', async () => {
+    const archive = rewriteProjectArchive(await sourceArchive(), manifest => { (manifest.layers[0]!.smartObject as Record<string, unknown>).version = 0; });
+    await expect(parseGimpshopProject(projectFile(archive))).rejects.toThrow(/embedded source/i);
+  });
+  it('refuses missing, corrupted, conflicting, or unsafe source entries', async () => {
+    const source = await sourceArchive();
+    const mutations: Array<(manifest: MutableProjectManifest, files: Record<string, Uint8Array>) => void> = [
+      (_manifest, files) => { delete files['embedded-sources/embedded-test.bin']; },
+      (_manifest, files) => { files['embedded-sources/embedded-test.bin']![0] = 9; },
+      (manifest) => { const entries = manifest.document.originalEmbeddedSources as unknown[]; entries.push(entries[0]); },
+      (manifest) => { const entries = manifest.document.originalEmbeddedSources as Array<Record<string, unknown>>; entries[0]!.asset = '../bad'; },
+      (manifest) => { const entries = manifest.document.originalEmbeddedSources as Array<Record<string, unknown>>; entries[0]!.size = 2; },
+      (manifest) => { const marker = manifest.layers[0]!.smartObject as Record<string, unknown>; marker.originalSourceId = 'embedded-missing'; },
+    ];
+    for (const mutation of mutations) await expect(parseGimpshopProject(projectFile(rewriteProjectArchive(source, mutation)))).rejects.toThrow(/embedded[- ]source/i);
   });
 });

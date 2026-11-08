@@ -38,4 +38,15 @@ This qualifies the tested ordinary raster/preview replacement transaction and na
 
 ## Current integration status
 
-This integration includes the ordinary preview replacement transaction described above. The separate embedded-original retention and native-v7 archive work is not included. The combined candidate passed its focused and supplemental browser checks. In the real bag trial, the first replacement, neutral adjustment and fresh native reopen preserved the scene, selection and composite. The initial run stopped during the second revision with the Inspector open and remains failed. A separate continuation from the edited archive completed a second replacement and exact Undo/Redo, preserving the scene, selection and composite. Independent visual review accepted both prescribed raster replacements and the restored prior artwork, including the surrounding hand, handles, lighting and texture. This does not establish client-design quality, embedded-child editing or independent Photoshop fidelity. The release gate remains required.
+This integration includes the ordinary preview replacement transaction described above. The earlier native-editing candidate did not include embedded-original retention or native-v7 archives. A subsequent candidate adds those capabilities; its combined qualification remains pending. The combined candidate passed its focused and supplemental browser checks. In the real bag trial, the first replacement, neutral adjustment and fresh native reopen preserved the scene, selection and composite. The initial run stopped during the second revision with the Inspector open and remains failed. A separate continuation from the edited archive completed a second replacement and exact Undo/Redo, preserving the scene, selection and composite. Independent visual review accepted both prescribed raster replacements and the restored prior artwork, including the surrounding hand, handles, lighting and texture. This does not establish client-design quality, embedded-child editing or independent Photoshop fidelity. The release gate remains required.
+
+
+## Original-source retention integration
+
+PSDv1 RGB8 embedded sources may be retained after bounded structural proof and
+linked-ID matching. Native version 7 archives validate retained asset paths, size
+and digest; retained bytes are inert provenance. Replacing a preview does not
+edit its embedded child. Missing, ambiguous, external or over-budget originals
+remain subject to explicit retention-loss reporting. This combined candidate
+still requires its own source, native archive and visual qualification. Older
+builds may not open native version 7 archives.

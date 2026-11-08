@@ -1,3 +1,4 @@
+import { embeddedSourceBytes } from '@/model/EmbeddedSource';
 import type { Document } from '@/model/Document';
 import type { DocumentSaveDestination } from '@/lib/document/documentTabs';
 import { embeddedColorProfileRetainedBytes } from '@/lib/image/colorProfile';
@@ -43,7 +44,7 @@ export function estimateDocumentMemoryBytes(document: Document | null, history?:
   // retained backing allocation, not its view length — a Uint8Array pins its
   // whole ArrayBuffer.
   bytes += embeddedColorProfileRetainedBytes(document.embeddedColorProfile);
-  bytes += documentLutAssetBytes(document.lutAssets);
+  bytes += documentLutAssetBytes(document.lutAssets) + embeddedSourceBytes(document.originalEmbeddedSources);
 
   return bytes + (history?.estimatedMemoryBytes ?? 0);
 }

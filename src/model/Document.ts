@@ -17,6 +17,7 @@ import { normalizeLayoutFrames, type LayoutFrame } from './LayoutFrame';
 import { createDocumentColorSettings, type DocumentColorSettings } from '@/lib/image/colorProfile';
 import { normalizeLayerQuads } from '@/lib/layer/layerQuad';
 import { activeLayerWorkflowFilterCount, layerMatchesWorkflowFilters, type LayerWorkflowFilters } from '@/lib/layer/layerWorkflowFilters';
+import { cloneEmbeddedSources, type DocumentEmbeddedSources } from './EmbeddedSource';
 import { assertLutAssetAdmission, cloneLutAssets, lutAssetForDigest, type DocumentLutAssets } from './LutAsset';
 
 export interface Document {
@@ -35,6 +36,7 @@ export interface Document {
   selection: Selection | null;
   /** Local-only immutable 3D LUT payloads referenced by non-destructive nodes. */
   lutAssets: DocumentLutAssets;
+  originalEmbeddedSources: DocumentEmbeddedSources;
   revision: number;
 }
 
@@ -52,6 +54,7 @@ export interface CreateDocumentOptions {
   layers?: Layer[];
   activeLayerId?: string | null;
   lutAssets?: DocumentLutAssets;
+  originalEmbeddedSources?: DocumentEmbeddedSources;
 }
 
 export function createDocument({
@@ -68,6 +71,7 @@ export function createDocument({
   layers = [],
   activeLayerId = layers.length > 0 ? layers[layers.length - 1].id : null,
   lutAssets = {},
+  originalEmbeddedSources = {},
 }: CreateDocumentOptions): Document {
   const normalizedLayers = normalizeLayerBlendIf(normalizeLayerQuads(normalizeLayerClipping(normalizeLayerParentage(normalizeLayerSourceSizes(layers)))));
 
@@ -93,6 +97,7 @@ export function createDocument({
         : normalizedLayers[normalizedLayers.length - 1]?.id ?? null,
     selection: null,
     lutAssets: cloneLutAssets(lutAssets),
+    originalEmbeddedSources: cloneEmbeddedSources(originalEmbeddedSources),
     revision: 1,
   };
 }

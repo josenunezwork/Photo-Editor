@@ -1,3 +1,4 @@
+import { isEmbeddedSourceId } from './EmbeddedSource';
 import { isRecord } from '@/lib/guards';
 import type { AdjustmentNode } from './AdjustmentNode';
 import type { BlendMode, LayerType, Point, Size } from './types';
@@ -913,6 +914,7 @@ export function normalizeBlendIf(blendIf: Partial<BlendIf> | undefined): BlendIf
  */
 export interface SmartObjectContent {
   readonly version: 1;
+  readonly originalSourceId?: string;
   /** What the contents are — usually the placed file's name. Shown wherever the layer is described. */
   readonly name: string;
 }
@@ -938,7 +940,8 @@ export function normalizeSmartObject(value: unknown): SmartObjectContent | undef
     return undefined;
   }
 
-  return createSmartObjectContent(record.name);
+  const content = createSmartObjectContent(record.name);
+  return isEmbeddedSourceId(record.originalSourceId) ? { ...content, originalSourceId: record.originalSourceId } : content;
 }
 
 export interface Layer {

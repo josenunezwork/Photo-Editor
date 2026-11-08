@@ -1,3 +1,5 @@
+import { photoshopEmbeddedSourceProofs, type PhotoshopEmbeddedSourceProof } from './photoshopEmbeddedSourceEnvelope';
+import { photoshopSourceRegistry } from './photoshopEmbeddedSources';
 import { importPhotoshopLevels, photoshopAdjustmentImportCopy } from './photoshopAdjustmentImport';
 import { photoshopExportCopy } from './photoshopCopy';
 import { photoshopTextImportLosses } from './photoshopTextImportFidelity';
@@ -204,6 +206,7 @@ interface ImportContext {
   nextLayerId: number;
   outputBytes: number;
   warnings: PhotoshopWarning[];
+  pendingSources: Array<{ layer: Layer; id: string | undefined }>;
 }
 
 interface ExportContext {
@@ -390,6 +393,7 @@ export function parsePhotoshopBuffer(
     nextLayerId: 1,
     outputBytes: 0,
     warnings,
+    pendingSources: [],
   };
   const layers: Layer[] = [];
   const sourceName = options.documentName ?? options.sourceName ?? 'Imported PSD';
@@ -401,10 +405,6 @@ export function parsePhotoshopBuffer(
   const compositeAsset = psd.imageData
     ? normalizePixelData(psd.imageData, 'PSD composite', header.bitsPerChannel, context)
     : null;
-
-  if (psd.linkedFiles && psd.linkedFiles.length > 0) {
-    addWarning(warnings, 'linked-files-ignored', `Ignored ${psd.linkedFiles.length.toString()} embedded or linked smart-object file reference(s); no PSD path is dereferenced.`, 'lossy');
-  }
 
   if (psd.artboards?.count) {
     addWarning(warnings, 'artboards-flattened-to-canvas', 'PSD artboard metadata is not represented; layer positions remain in the shared document canvas.', 'lossy');
@@ -454,6 +454,47 @@ export function parsePhotoshopBuffer(
     addWarning(warnings, 'composite-fallback', 'No editable raster layers were available; imported the PSD composite as one flattened layer.', 'lossy', flattened);
   }
 
+  // Optional source retention runs only after every cached preview and mask is admitted.
+  const needsSourceInputCopy = bytes.byteOffset !== 0 || bytes.byteLength !== bytes.buffer.byteLength;
+  const sourceInputCopyBytes = needsSourceInputCopy ? bytes.byteLength : 0;
+  let input: Uint8Array | undefined;
+  let sourceFiles: NonNullable<Psd['linkedFiles']> = [];
+  let sourceProofs: ReadonlyMap<string, PhotoshopEmbeddedSourceProof | null> | undefined;
+  let extractionLoss: string | undefined;
+  if ((psd.linkedFiles?.length ?? 0) > 0 && context.pendingSources.length > 0) {
+    try {
+      if (sourceInputCopyBytes > maxDecodedBytes - context.outputBytes) {
+        extractionLoss = 'an exact source input copy would exceed the remaining memory limit';
+        throw new Error('Source input copy exceeds remaining memory.');
+      }
+      input = needsSourceInputCopy ? new Uint8Array(bytes) : bytes;
+      context.outputBytes += sourceInputCopyBytes;
+      sourceProofs = photoshopEmbeddedSourceProofs(input);
+      sourceFiles = readPsd(input, {
+        strict: true,
+        skipLayerImageData: true,
+        skipCompositeImageData: true,
+        skipThumbnail: true,
+        useImageData: true,
+        totalMemoryLimit: maxDecodedBytes - context.outputBytes,
+      }).linkedFiles ?? [];
+    } catch {
+      extractionLoss ??= 'its source record could not be safely read';
+      addWarning(warnings, 'smart-object-sources-unavailable', 'Embedded sources could not be safely distinguished or read; rendered previews were retained.', 'lossy');
+    }
+  }
+  const sources = photoshopSourceRegistry(sourceFiles, (size) => {
+    if (size > context.maxDecodedBytes - context.outputBytes) return false;
+    context.outputBytes += size;
+    return true;
+  }, input, sourceProofs);
+  for (const pending of context.pendingSources) {
+    const binding = sources.bind(pending.id);
+    if (binding.originalSourceId && pending.layer.smartObject) pending.layer.smartObject = { ...pending.layer.smartObject, originalSourceId: binding.originalSourceId };
+    const loss = extractionLoss ?? binding.loss;
+    if (loss) addWarning(warnings, 'smart-object-source-not-retained', `Smart object source was not retained because ${loss}.`, 'lossy', pending.layer);
+  }
+
   const activeLayerId = activeImportedLayerId(psd, layers, context.idByPsdId);
   const guides = readGuides(psd, header.width, header.height, warnings);
   const profile: ColorProfileSummary = {
@@ -472,6 +513,7 @@ export function parsePhotoshopBuffer(
     guides,
     height: header.height,
     layers,
+    originalEmbeddedSources: sources.assets,
     name: documentName,
     width: header.width,
   });
@@ -851,6 +893,7 @@ function appendImportedSiblings(
         // destructive-edit guard that goes with it. What is missing is the embedded source, which
         // Photoshop stores as a PSB this importer does not read — hence "preview", not "contents".
         raster.smartObject = createSmartObjectContent(name);
+        context.pendingSources.push({ layer: raster, id: source.placedLayer?.id });
       }
 
       addWarning(

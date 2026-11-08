@@ -407,6 +407,7 @@ Single investigations and repairs that did not belong to a numbered series.
 
 | Spec | Title |
 |---|---|
+| [`psd-replacement-memory.md`](psd-replacement-memory.md) | Bound replacement native verification and working memory |
 | [`psd-preview-replacement.md`](psd-preview-replacement.md) | Preserve layered scenes and checked native resource history |
 | [`ci2-browser-proof-reuse.md`](ci2-browser-proof-reuse.md) | CI2 — Reuse recent explicit browser proof for narrow prose pushes |
 | [`ac1-turn-two-consent-fence.md`](ac1-turn-two-consent-fence.md) | AC1 — Authoring stops before turn-two consent: the fence cannot tell its own commit from an external edit |

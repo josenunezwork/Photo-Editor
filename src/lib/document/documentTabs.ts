@@ -1,3 +1,4 @@
+import { embeddedSourceBytes } from '@/model/EmbeddedSource';
 import { LAYER_EFFECT_CACHE_BUDGET_BYTES, layerEffectCacheEntryBytes } from '@/engine/ops/layerEffectCacheBudget';
 import { embeddedColorProfileRetainedBytes } from '@/lib/image/colorProfile';
 import type { Document } from '@/model/Document';
@@ -140,7 +141,7 @@ export function estimateDocumentRetainedBytes(document: Document): number {
     bytes += document.selection.data.byteLength;
   }
   bytes += embeddedColorProfileRetainedBytes(document.embeddedColorProfile);
-  bytes += documentLutAssetBytes(document.lutAssets);
+  bytes += documentLutAssetBytes(document.lutAssets) + embeddedSourceBytes(document.originalEmbeddedSources);
 
   return Number.isSafeInteger(bytes) ? bytes : Number.MAX_SAFE_INTEGER;
 }
