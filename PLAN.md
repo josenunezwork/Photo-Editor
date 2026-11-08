@@ -1907,5 +1907,7 @@ exact attributed PNG comparisons. Point-text review covered 44 stages, including
 20 glyph oracles and a native second edit with Undo. Replacement preserved the
 scene and native reopen; its first run stopped during a second revision with the
 Inspector open, and a separate continuation completed that revision with exact
-Undo/Redo. Independent first-replacement visual review passed. The release gate
-remains required; the continuation does not change the earlier run’s failure.
+Undo/Redo. Independent visual review accepted both prescribed raster replacements
+and the restored prior artwork, including the surrounding scene and texture. The
+release gate remains required; the continuation does not change the earlier run’s
+failure or establish embedded-child or Photoshop fidelity.
