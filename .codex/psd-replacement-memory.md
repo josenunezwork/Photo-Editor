@@ -11,5 +11,6 @@ Undo/Redo and version 7 reopens in a 218.835-second verification workflow. Its
 recorded document estimate was 386,752,289 bytes and history grew from zero to
 105,180,480 and 210,360,960 bytes. These are not peak-memory or isolated latency
 measurements; the 1 GiB limit is unchanged. Independent saved-archive and mechanics
-review passed, with visual review pending. Broader capacity and masked/resized
-controls remain separate qualification work.
+and prescribed reflection visual review passed. Flat-color reflections remove
+mirrored print and are not finished client artwork. Broader capacity and
+masked/resized controls remain separate qualification work.

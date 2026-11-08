@@ -1936,7 +1936,8 @@ Its 877,049-byte original had two bindings. The recorded document estimate was
 386,752,289 bytes and retained history grew from zero to 105,180,480 and then
 210,360,960 bytes; the 1 GiB limit was unchanged. These figures are neither a
 peak-memory measurement nor isolated operation latency. Saved archive and
-mechanics review passed; visual review remains pending.
+mechanics and prescribed reflection visual review passed. The flat-color
+reflections remove mirrored print and are not finished client artwork.
 
 A wedding composition passed two preservation cycles in 36.381 seconds, with a
 708,353-byte original, one binding and 16 independently exact archive RGBA

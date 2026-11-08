@@ -50,7 +50,8 @@ edit its embedded child. Missing, ambiguous, external or over-budget originals
 remain subject to explicit retention-loss reporting. The combined candidate retained originals through two revision and native archive
 cycles on the bag, pouch and wedding designs. Independent archive and mechanics
 checks passed; the wedding fixture under its existing gray overlay is not a useful
-client revision, and pouch visual review remains pending. The first wedding harness
+client revision. Prescribed pouch reflection visual review passed; the flat-color
+reflections remove mirrored print and are not finished client artwork. The first wedding harness
 run failed on fresh style IDs; the later run normalized only those IDs with negative
 controls. These results do not establish embedded-child editing, model-directed
 editing or independent Photoshop fidelity. Older builds may not open native version
