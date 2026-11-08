@@ -1945,5 +1945,11 @@ resources. The first harness run failed on fresh style IDs; the retained second
 run normalized only those IDs and included negative controls. Its gray block was
 an opaque fixture under an existing overlay, not a useful client revision. These
 trials do not establish embedded-child editing, independent Photoshop fidelity,
-model-directed task success or broad memory capacity. The release gate remains
-pending.
+model-directed task success or broad memory capacity.
+
+The owner paused the improvement goal and explicitly approved this release using
+the completed focused verification. The full gate was interrupted during unit
+testing; its partial results are retained and are not a full-gate pass. The
+actual `npm run dev` boot returned HTTP 200, then closed its owned process and
+port cleanly. The release closeout changes documentation only after the tested
+source; further improvement work remains paused.
