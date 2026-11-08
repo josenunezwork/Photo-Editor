@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "380941d32bcb7105e8bca5f42cd21ed5c3cf6989",
-  "editorRevision": "380941d32bcb7105e8bca5f42cd21ed5c3cf6989",
+  "qualifiedBase": "40d05103bad94f258d1b24ce5a2feb9f7436f797",
+  "editorRevision": "40d05103bad94f258d1b24ce5a2feb9f7436f797",
   "files": [
     {
       "path": "index.html",
@@ -1836,8 +1836,8 @@
     },
     {
       "path": "scripts/generalImageWorker/pythonPreludes.ts",
-      "sha256": "1b1b95e223b60ae7a55a3ebea783c115d4aabd128eb8fa45b07e900746497c5b",
-      "bytes": 3928
+      "sha256": "ed0dbaa67c9d9e31ee241d36ff920f36c996b4ecce62996abc0916f3e39d46c2",
+      "bytes": 3924
     },
     {
       "path": "scripts/generalImageWorker/pythonToolCatalog.ts",
@@ -2871,8 +2871,8 @@
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageCriticInspectionCopy.ts",
-      "sha256": "5e1b6c3994d880089065d56af088977084f171f83935b13c416e6c4de5e076b3",
-      "bytes": 188
+      "sha256": "16841632c9b5ddf2d9baa4c62eb63ba3943b195a416d21665151acefcf8d2364",
+      "bytes": 268
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageCurrentRegionCopy.ts",
@@ -3036,8 +3036,8 @@
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageTaskController.ts",
-      "sha256": "d8dc84a224a5529fca5b16740beb72d958325a25a78205b32f7eb1c604337098",
-      "bytes": 341265
+      "sha256": "c0a31b62c784cfc5600051f8135041e7c696fbadc9eacec0cf9c8ad0a2c31c07",
+      "bytes": 343331
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageTellLedger.ts",
@@ -5516,8 +5516,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/partialApplicationDiagnostics.ts",
-      "sha256": "17f00d2c7c4c7c008e2523eb8306839854c9e59d246732524fd2509686c3091b",
-      "bytes": 38254
+      "sha256": "a593a3c64ca385478f91e6ace6660bd94fee019bb7331af5b29fc3fb92d49dd3",
+      "bytes": 38326
     },
     {
       "path": "src/lib/automation/generalImage/pixelDigest.ts",
@@ -12776,8 +12776,8 @@
     },
     {
       "path": "src/ui/layout/MenuBar.tsx",
-      "sha256": "c55770ed1013ee4ef3fdb423b200737b4e469f487af515e96f70ea51da9e7588",
-      "bytes": 217677
+      "sha256": "fa0d7fcada4529ec0473304c1f9cef624c2ace08565123977e6ae52433178454",
+      "bytes": 217699
     },
     {
       "path": "src/ui/layout/PanelDock.tsx",
