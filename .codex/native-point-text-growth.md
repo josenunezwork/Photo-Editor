@@ -135,3 +135,11 @@ document exports. Those comparisons do not approve a finished layout.
 These are prescribed actions using same-browser font references. They do not
 qualify an actual Photoshop file's typography, the native operating-system file
 picker, model-directed text choice, or excluded masked and transformed growth.
+
+## Combined integration evidence
+
+The current combined candidate received independent review of 44 stages,
+including 38 exact captures and six fresh screens. Twenty same-browser glyph
+oracles found no lost pixels; seven native layers survived reopen and a second
+edit with Undo. The evidence is bounded to these prescribed actions and does not
+establish downloaded-PSD font fidelity or a finished layout.

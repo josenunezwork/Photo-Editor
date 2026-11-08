@@ -38,4 +38,4 @@ This qualifies the tested ordinary raster/preview replacement transaction and na
 
 ## Current integration status
 
-This integration includes the ordinary preview replacement transaction described above. The separate embedded-original retention and native-v7 archive work is not included. Earlier qualification applies to its original candidate; this combined integration still needs its own checks.
+This integration includes the ordinary preview replacement transaction described above. The separate embedded-original retention and native-v7 archive work is not included. The combined candidate passed its focused and supplemental browser checks. In the real bag trial, the first replacement, neutral adjustment and fresh native reopen preserved the scene, selection and composite. The initial run stopped during the second revision with the Inspector open and remains failed. A separate continuation from the edited archive completed a second replacement and exact Undo/Redo, preserving the scene, selection and composite. Independent visual review accepted the first replacement; review of the second remains pending. The release gate remains required.

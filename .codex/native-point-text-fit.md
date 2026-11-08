@@ -47,3 +47,11 @@ complete glyph oracle does not establish a finished layout; the selection outlin
 was not consistently visible, and the reopened viewport was panned and cropped.
 This is a prescribed-action, same-browser font trial; it does not establish PSD
 font fidelity or model-directed editing.
+
+## Combined integration evidence
+
+The current combined candidate received independent review of 44 stages,
+including 38 exact captures and six fresh screens. Twenty same-browser glyph
+oracles found no lost pixels; seven native layers survived reopen and a second
+edit with Undo. The evidence is bounded to these prescribed actions and does not
+establish downloaded-PSD font fidelity or a finished layout.
