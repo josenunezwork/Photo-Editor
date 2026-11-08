@@ -1057,9 +1057,18 @@ describe('the bare plural after a count (rule 16)', () => {
 });
 
 describe("rule 16's AST arm: the noun after an adjective", () => {
-  const astFires = (source: string): boolean => (
-    barePluralAfterAdjectiveViolations([{ file: 'src/ui/fixture.tsx', source }]).length > 0
+  const astFires = (source: string, file = 'src/ui/fixture.tsx'): boolean => (
+    barePluralAfterAdjectiveViolations([{ file, source }]).length > 0
   );
+
+  it('parses TypeScript generics without treating subsequent methods as JSX text', () => {
+    const source = 'const withValue = <T>(action: () => T): T => action();\n'
+      + 'function snapshot() { const methods = []; return { methods }; }';
+    expect(astFires(source, 'src/ui/fixture.tsx')).toBe(true);
+    expect(astFires(source, 'src/ui/fixture.ts')).toBe(false);
+    expect(astFires('const label = `${n} nested layers`;', 'src/ui/fixture.ts')).toBe(true);
+    expect(astFires('const view = <p>{count} selected layers</p>;', 'src/ui/fixture.tsx')).toBe(true);
+  });
 
   it('sees the shapes the line arm admits it misses', () => {
     expect(astFires("const label = count.toString() + ' nested layers';")).toBe(true);

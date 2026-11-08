@@ -1540,7 +1540,7 @@ export function barePluralAfterAdjectiveViolations(
 
   for (const { file, source } of files) {
     if (!file.endsWith('.ts') && !file.endsWith('.tsx')) continue;
-    const sourceFile = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+    const sourceFile = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, file.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
     const found: Violation[] = [];
 
     const flag = (run: string, node: ts.Node): void => {
