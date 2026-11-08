@@ -1319,20 +1319,24 @@ export class Compositor {
     this.gl.clearColor(this.backdrop[0], this.backdrop[1], this.backdrop[2], 1);
     this.gl.clear(this.gl.COLOR_BUFFER_BIT);
 
-    accumulator.texture.setFilter(viewport.zoom >= 1 ? this.gl.NEAREST : this.gl.LINEAR);
-    this.presentProgram.use();
-    accumulator.texture.bind(0);
-    this.presentProgram.setUniform('uAccumulator', { kind: 'sampler2D', value: 0 });
-    this.presentProgram.setUniform('uCanvasSize', [canvasSize.width, canvasSize.height]);
-    this.presentProgram.setUniform('uDocumentSize', [document.width, document.height]);
-    this.presentProgram.setUniform('uPan', [viewport.panX, viewport.panY]);
-    this.presentProgram.setUniform('uZoom', viewport.zoom);
-    this.presentProgram.setUniform('uDevicePixelRatio', canvasSize.dpr);
-    this.presentProgram.setUniform('uBackdropSrgb', this.backdrop);
-    const channels = channelViewUniforms(this.channelView);
-    this.presentProgram.setUniform('uChannelMode', { kind: 'int', value: channels.mode });
-    this.presentProgram.setUniform('uChannelMask', channels.mask);
-    this.quad.drawFullscreen(this.presentProgram);
+    try {
+      accumulator.texture.setFilter(viewport.zoom >= 1 ? this.gl.NEAREST : this.gl.LINEAR);
+      this.presentProgram.use();
+      accumulator.texture.bind(0);
+      this.presentProgram.setUniform('uAccumulator', { kind: 'sampler2D', value: 0 });
+      this.presentProgram.setUniform('uCanvasSize', [canvasSize.width, canvasSize.height]);
+      this.presentProgram.setUniform('uDocumentSize', [document.width, document.height]);
+      this.presentProgram.setUniform('uPan', [viewport.panX, viewport.panY]);
+      this.presentProgram.setUniform('uZoom', viewport.zoom);
+      this.presentProgram.setUniform('uDevicePixelRatio', canvasSize.dpr);
+      this.presentProgram.setUniform('uBackdropSrgb', this.backdrop);
+      const channels = channelViewUniforms(this.channelView);
+      this.presentProgram.setUniform('uChannelMode', { kind: 'int', value: channels.mode });
+      this.presentProgram.setUniform('uChannelMask', channels.mask);
+      this.quad.drawFullscreen(this.presentProgram);
+    } finally {
+      accumulator.texture.setFilter(this.gl.NEAREST);
+    }
   }
 
   private presentComparisonOverlay(
@@ -2562,7 +2566,15 @@ export class Compositor {
     const scale = longestEdge > 0 ? Math.min(1, maxEdge / longestEdge) : 1;
     const width = Math.max(1, Math.round(document.width * scale));
     const height = Math.max(1, Math.round(document.height * scale));
-    return this.readTextureSrgb(composite.texture, width, height, false);
+    if (width === document.width && height === document.height) {
+      return this.readTextureSrgb(composite.texture, width, height, false);
+    }
+    try {
+      composite.texture.setFilter(this.gl.LINEAR);
+      return this.readTextureSrgb(composite.texture, width, height, false);
+    } finally {
+      composite.texture.setFilter(this.gl.NEAREST);
+    }
   }
 
   /** Bounded direct rect resample; avoids global-grid phase dropping a 1px region. */

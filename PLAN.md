@@ -1893,3 +1893,13 @@ reopen. Their combined UI trial takes 91.481 seconds and closes its owned server
 browser profiles and temporary source copy naturally. Original inputs and all
 tracked source files remain unchanged. The preceding full gate passed 25,556
 unit tests and 496 browser tests before exposing the now-corrected Start clipping.
+
+### Layered native editing integration (2026-11-08)
+
+The next candidate combines scene-preserving Replace Contents with clipping-aware
+layer insertion, stable compositor sampling, and eligible point-text growth and
+Fit. These changes aim to keep surrounding layers, native history, text anchors,
+and visible compositions intact during ordinary revisions. Embedded-original
+retention and native-v7 archive work are outside this candidate. Earlier trials
+qualify their original candidates only; the combined source still requires its
+focused checks, integration gate, and current browser and visual qualification.

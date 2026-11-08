@@ -1,6 +1,11 @@
+import { REPLACE_CONTENTS_COPY } from './replaceContentsCopy';
 import { useCallback, useLayoutEffect, useRef, type MutableRefObject } from 'react';
 
 import type { Compositor } from '@/engine/Compositor';
+import type { LayerResourceSnapshot } from '@/engine/ResourceManager';
+import { MAX_RAW_TEXTURE_SNAPSHOT_BYTES } from '@/engine/gl/rawTextureSnapshot';
+import { agentLayerResourceSnapshotsEqual } from '@/engine/agentResourceSnapshot';
+import { stageReplaceContents } from './replaceContentsStage';
 import { EFFECT_DRAFT_COPY } from '@/lib/effect/effectDraftCopy';
 import { LAYER_OPACITY_DRAFT_COPY } from '@/lib/layer/layerOpacityDraftCopy';
 
@@ -25,7 +30,7 @@ import {
   writeFileHandle,
 } from '@/lib/platform/fsAccess';
 import { decodeBlobToSrgbBitmap, decodeToDocument, decodeToLayer, isSupportedImageFile, openImageFile, probePlacedImageSourceSize } from '@/lib/image/open';
-import { admitDocumentByteGrowth } from '@/lib/document/documentByteAdmission';
+import { admitDocumentByteGrowth, admitPredictedDocumentByteGrowth } from '@/lib/document/documentByteAdmission';
 import { observeDocumentTabTransition, type DocumentTabTransitionObserver, type DocumentTabTransitionOutcome, type DocumentTabTransitionOwner } from '@/lib/document/documentTabTransitionOutcome';
 import { createSampleDocument } from '@/lib/image/sample';
 import { createRasterSourceProvenance } from '@/lib/image/sourceProvenance';
@@ -49,6 +54,8 @@ import {
   documentTabSessionCapacityError,
   documentTabTitle,
   estimateDocumentSessionBytes,
+  estimateDocumentRetainedBytes,
+  documentTabsMemoryBytes,
   nextDocumentTabIdAfterClose,
   type DocumentTabSession,
   type SmartObjectContentsEdit,
@@ -3554,19 +3561,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
   }, [runAsNewDocumentTab]);
 
 
-  /**
-   * Replace Contents — swap the pixels behind the active raster layer while keeping everything
-   * that makes it *this* layer: its displayed size, position, rotation, perspective quad, mask,
-   * layer styles, effect nodes, blend mode, opacity, clipping, and stack position.
-   *
-   * There is no second buffer here and no nesting. The layer texture already stores pixels at
-   * `sourceSize` while `size` is a display transform, so replacing the source and leaving `size`
-   * alone reproduces Photoshop's behaviour of dropping new content into the existing box.
-   *
-   * Undo is a texture pair rather than a retained bitmap: the decoded image is uploaded once and
-   * then snapshotted, so redo restores from a texture instead of re-decoding a file that may no
-   * longer be reachable. This is the `replaceLayer` idiom Image ▸ Scale uses.
-   */
+  /** Replace the source while retaining the scene and native snapshots for history replay. */
   const replaceLayerContents = useCallback(async (file: File) => {
     const compositor = compositorRef.current;
     const currentDocument = useEditorStore.getState().document;
@@ -3595,104 +3590,179 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
       throw new Error('Rasterize the text or shape layer before replacing its contents.');
     }
 
-    // Probe before decoding: this is the one gesture that genuinely grows an existing document, so
-    // it belongs on the admission seam rather than discovering the refusal after a full decode.
+    const initial = useEditorStore.getState();
+    const initialBridge = initial.resourceBridge;
+    if (!initialBridge) throw new Error('The renderer is unavailable.');
+    const originalSize = layerSourceSize(target);
+    const methods = { capture: compositor.captureLayerResourceSnapshot, restore: compositor.restoreLayerResourceSnapshotChecked,
+      witness: compositor.layerResourceWitnessMatches, upload: compositor.uploadImageToLayer,
+      matches: compositor.layerResourceMatches, absent: compositor.layerResourceAbsent,
+      install: compositor.installLayerPixelsChecked, resample: compositor.resampleDrawableToLayer,
+      dispose: compositor.disposeLayerResource };
+    const sourceWitness = compositor.captureLayerResourceWitness(target.id, originalSize.w, originalSize.h);
+    if (!sourceWitness) throw new Error(REPLACE_CONTENTS_COPY.sourceUnavailable);
+    const assertOwner = (checkSource = true): void => {
+      const matches = (): boolean => {
+        const state = useEditorStore.getState();
+        return compositorRef.current === compositor && state.document === currentDocument
+          && state.documentReplacementEpoch === initial.documentReplacementEpoch && state.history === initial.history
+          && state.resourceBridge === initialBridge && state.activeLayerId === initial.activeLayerId
+          && state.selectedLayerIds === initial.selectedLayerIds && state.activeEditTarget === initial.activeEditTarget
+          && compositor.captureLayerResourceSnapshot === methods.capture && compositor.restoreLayerResourceSnapshotChecked === methods.restore
+          && compositor.layerResourceWitnessMatches === methods.witness && compositor.uploadImageToLayer === methods.upload
+          && compositor.layerResourceMatches === methods.matches && compositor.layerResourceAbsent === methods.absent
+          && compositor.installLayerPixelsChecked === methods.install && compositor.resampleDrawableToLayer === methods.resample
+          && compositor.disposeLayerResource === methods.dispose;
+      };
+      if (!matches() || (checkSource && !compositor.layerResourceWitnessMatches(sourceWitness)) || !matches()) {
+        throw new Error(REPLACE_CONTENTS_COPY.ownerChanged);
+      }
+    };
+    assertOwner();
     const nextSource = await probePlacedImageSourceSize(file, compositor.caps.maxTextureSize);
-    const previousSource = layerSourceSize(target);
+    assertOwner();
     const provenance = await createRasterSourceProvenance(file, 'place');
+    assertOwner();
     const afterLayer: Layer = {
       ...target,
       sourceProvenance: provenance,
       sourceSize: { w: nextSource.width, h: nextSource.height },
     };
-    const after: EditorDocument = replaceLayers(currentDocument, [afterLayer], currentDocument.activeLayerId);
-    const admission = admitDocumentByteGrowth({
-      beforeDocument: currentDocument,
-      afterDocument: after,
-      historyBytes: useEditorStore.getState().history.estimatedMemoryBytes,
-    });
-
-    if (!admission.admitted) {
-      throw new Error(admission.refusal.message);
-    }
-
-    const witness = { document: currentDocument, id: currentDocument.id, revision: currentDocument.revision };
-    // `nextSource` probed this exact File above; reusing it keeps the decode to one header load.
-    const opened = await openImageFile(file, { maxTextureSize: compositor.caps.maxTextureSize, probe: nextSource }, 'place');
-    const live = useEditorStore.getState().document;
-
-    if (!live || live !== witness.document || live.id !== witness.id || live.revision !== witness.revision) {
-      throw new Error('The document changed while the image was decoding. Try again.');
-    }
-
-    const bridge = useEditorStore.getState().resourceBridge;
-
-    if (!bridge) {
-      throw new Error('The renderer is unavailable.');
-    }
-
-    const beforeBackup = createId('replace-contents-before');
-    const afterBackup = createId('replace-contents-after');
-    const beforeMaskBackup = target.hasMask ? createId('replace-contents-mask-before') : null;
-    const afterMaskBackup = target.hasMask ? createId('replace-contents-mask-after') : null;
-    bridge.copyLayer(target.id, beforeBackup);
-
-    if (beforeMaskBackup) {
-      bridge.copyMask(target.id, beforeMaskBackup);
-    }
-
-    try {
-      compositor.uploadImageToLayer(target.id, opened.bitmap);
-
-      // The mask shares the layer's pixel grid, so a differently sized source leaves it mismatched.
-      // Resampling preserves the user's masking intent, which is what Photoshop does.
-      if (target.hasMask && (previousSource.w !== nextSource.width || previousSource.h !== nextSource.height)) {
-        bridge.resampleDrawable(
-          target.id,
-          'mask',
-          { x: 0, y: 0, w: previousSource.w, h: previousSource.h },
-          nextSource.width,
-          nextSource.height,
-        );
-      }
-    } finally {
-      if (typeof ImageBitmap !== 'undefined' && opened.bitmap instanceof ImageBitmap) {
-        opened.bitmap.close();
-      }
-    }
-
-    bridge.copyLayer(target.id, afterBackup);
-
-    if (afterMaskBackup) {
-      bridge.copyMask(target.id, afterMaskBackup);
-    }
-
-    const restoreTo = (layerBackup: string, maskBackup: string | null) => () => {
-      const liveBridge = useEditorStore.getState().resourceBridge;
-
-      if (!liveBridge) {
-        return;
-      }
-
-      liveBridge.replaceLayer(layerBackup, target.id);
-
-      if (maskBackup) {
-        liveBridge.replaceMask(maskBackup, target.id);
-      }
+    const after: EditorDocument = {
+      ...currentDocument,
+      layers: currentDocument.layers.map((layer) => layer === target ? afterLayer : layer),
     };
-
-    const pixelBytes = (size: { w: number; h: number }) => size.w * size.h * 8 * (target.hasMask ? 2 : 1);
-    useEditorStore.getState().commitCompletedDocumentResourceCommand(
-      'Replace contents',
-      currentDocument,
-      after,
-      restoreTo(afterBackup, afterMaskBackup),
-      restoreTo(beforeBackup, beforeMaskBackup),
-      [beforeBackup, afterBackup, beforeMaskBackup, afterMaskBackup].filter((id): id is string => id !== null),
-      pixelBytes(previousSource) + pixelBytes({ w: nextSource.width, h: nextSource.height }),
-    );
-
-    showToast(`Replaced the contents of "${target.name}"`, 'success');
+    const oldArea = originalSize.w * originalSize.h;
+    const newArea = nextSource.width * nextSource.height;
+    // Float readbacks use 16 bytes per source pixel and masks use up to four.
+    // Include staging, checked restoration, verification and rollback allocations.
+    const retainedBytes = 20 * (oldArea + newArea);
+    const workingBytes = 112 * oldArea + 160 * newArea;
+    const tabs = useDocumentTabsStore.getState();
+    const admission = admitPredictedDocumentByteGrowth({
+      beforeDocument: currentDocument,
+      predictedAfterRetainedBytes: estimateDocumentRetainedBytes(after) + workingBytes
+        + documentTabsMemoryBytes(tabs.tabs, tabs.activeTabId ?? undefined),
+      historyBytes: initial.history.estimatedMemoryBytes,
+      additionalCommandHistoryBytes: retainedBytes,
+    });
+    if (!admission.admitted) throw new Error(admission.refusal.message);
+    if (![originalSize.w, originalSize.h, nextSource.width, nextSource.height].every(value => Number.isSafeInteger(value) && value > 0)
+      || !Number.isSafeInteger(retainedBytes) || !Number.isSafeInteger(workingBytes)
+      || oldArea * (target.hasMask ? 20 : 16) > MAX_RAW_TEXTURE_SNAPSHOT_BYTES
+      || newArea * (target.hasMask ? 20 : 16) > MAX_RAW_TEXTURE_SNAPSHOT_BYTES) {
+      throw new Error(REPLACE_CONTENTS_COPY.tooLarge);
+    }
+    const opened = await openImageFile(file, { maxTextureSize: compositor.caps.maxTextureSize, probe: nextSource }, 'place');
+    let beforeSnapshot: LayerResourceSnapshot | null = null;
+    let afterSnapshot: LayerResourceSnapshot | null = null;
+    try {
+      assertOwner();
+      beforeSnapshot = compositor.captureLayerResourceSnapshot(target.id, MAX_RAW_TEXTURE_SNAPSHOT_BYTES);
+      if (!beforeSnapshot || beforeSnapshot.id !== target.id || beforeSnapshot.source.width !== originalSize.w
+        || beforeSnapshot.source.height !== originalSize.h || Boolean(beforeSnapshot.mask) !== target.hasMask) {
+        throw new Error(REPLACE_CONTENTS_COPY.sourceNotRetained);
+      }
+      assertOwner();
+      afterSnapshot = stageReplaceContents(compositor, target, beforeSnapshot, opened, nextSource.width, nextSource.height, assertOwner);
+      assertOwner();
+      const captureReplayOwner = () => {
+        const runtime = compositorRef.current;
+        return {
+          state: new WeakRef(useEditorStore.getState()),
+          runtime: runtime ? new WeakRef(runtime) : null,
+          restoreMethod: runtime?.restoreLayerResourceSnapshotChecked,
+        };
+      };
+      type ReplayOwner = ReturnType<typeof captureReplayOwner>;
+      let redoOwner: ReplayOwner | null = null;
+      let undoOwner: ReplayOwner | null = null;
+      const restore = (snapshot: LayerResourceSnapshot | null, expectedLayer: Layer, owner: ReplayOwner | null): void => {
+        if (!snapshot) throw new Error(REPLACE_CONTENTS_COPY.historyRetired);
+        if (!owner) throw new Error(REPLACE_CONTENTS_COPY.historyOwnerLost);
+        const state = owner.state.deref();
+        const runtime = owner.runtime?.deref();
+        const restoreMethod = owner.restoreMethod;
+        const bridge = state?.resourceBridge;
+        const current = useEditorStore.getState();
+        if (!state || !runtime || !bridge || !restoreMethod || runtime.restoreLayerResourceSnapshotChecked !== restoreMethod
+          || compositorRef.current !== runtime || current.document !== state.document
+          || current.history !== state.history || current.documentReplacementEpoch !== state.documentReplacementEpoch
+          || current.resourceBridge !== bridge || current.activeLayerId !== state.activeLayerId
+          || current.selectedLayerIds !== state.selectedLayerIds || current.activeEditTarget !== state.activeEditTarget
+          || !state.document || state.document.id !== currentDocument.id
+          || findLayerById(state.document.layers, target.id) !== expectedLayer) {
+          throw new Error(REPLACE_CONTENTS_COPY.historyOwnerLost);
+        }
+        // Reserve both restore directions plus the model and cursor readback checks.
+        const replayTabs = useDocumentTabsStore.getState();
+        const replayAdmission = admitPredictedDocumentByteGrowth({
+          beforeDocument: state.document,
+          predictedAfterRetainedBytes: estimateDocumentRetainedBytes(state.document) + 160 * (oldArea + newArea)
+            + documentTabsMemoryBytes(replayTabs.tabs, replayTabs.activeTabId ?? undefined),
+          historyBytes: state.history.estimatedMemoryBytes,
+          additionalCommandHistoryBytes: 0,
+        });
+        if (!replayAdmission.admitted) throw new Error(replayAdmission.refusal.message);
+        const assertReplayOwner = () => {
+          const latest = useEditorStore.getState();
+          if (compositorRef.current !== runtime || latest.document !== state.document || latest.history !== state.history
+            || latest.documentReplacementEpoch !== state.documentReplacementEpoch || latest.resourceBridge !== bridge
+            || latest.activeLayerId !== state.activeLayerId || latest.selectedLayerIds !== state.selectedLayerIds
+            || latest.activeEditTarget !== state.activeEditTarget || runtime.restoreLayerResourceSnapshotChecked !== restoreMethod)
+            throw new Error(REPLACE_CONTENTS_COPY.historyOwnerChanged);
+        };
+        assertReplayOwner();
+        restoreMethod.call(runtime, snapshot, MAX_RAW_TEXTURE_SNAPSHOT_BYTES);
+        assertReplayOwner();
+      };
+      const verify = (snapshot: LayerResourceSnapshot | null): void => {
+        const runtime = compositorRef.current;
+        const state = useEditorStore.getState();
+        if (!runtime || !snapshot || !state.resourceBridge) throw new Error(REPLACE_CONTENTS_COPY.historyUnavailable);
+        const capture = runtime.captureLayerResourceSnapshot;
+        const actual = capture.call(runtime, target.id, MAX_RAW_TEXTURE_SNAPSHOT_BYTES);
+        const latest = useEditorStore.getState();
+        if (compositorRef.current !== runtime || runtime.captureLayerResourceSnapshot !== capture
+          || latest.document !== state.document || latest.history !== state.history
+          || latest.documentReplacementEpoch !== state.documentReplacementEpoch || latest.resourceBridge !== state.resourceBridge
+          || !actual || !agentLayerResourceSnapshotsEqual(snapshot, actual, MAX_RAW_TEXTURE_SNAPSHOT_BYTES)) {
+          throw new Error(REPLACE_CONTENTS_COPY.historyVerifyFailed);
+        }
+      };
+      let installed = false;
+      try {
+        compositor.restoreLayerResourceSnapshotChecked(afterSnapshot, MAX_RAW_TEXTURE_SNAPSHOT_BYTES);
+        installed = true;
+        assertOwner(false);
+        const witness = useEditorStore.getState().commitCompletedDocumentResourceCommand(
+          'Replace contents', currentDocument, after,
+          () => { redoOwner = captureReplayOwner(); restore(afterSnapshot, target, redoOwner); },
+          () => { undoOwner = captureReplayOwner(); restore(beforeSnapshot, afterLayer, undoOwner); },
+          undefined, retainedBytes,
+          {
+            onRetire: () => { beforeSnapshot = null; afterSnapshot = null; redoOwner = null; undoOwner = null; },
+            resourceReplayRecovery: {
+              compensateRedo: () => restore(beforeSnapshot, target, redoOwner),
+              compensateUndo: () => restore(afterSnapshot, afterLayer, undoOwner),
+              verifyPublishedRedo: () => verify(afterSnapshot),
+              verifyPublishedUndo: () => verify(beforeSnapshot),
+            },
+          },
+        );
+        if (!witness) throw new Error(REPLACE_CONTENTS_COPY.publicationFailed);
+      } catch (error) {
+        if (installed && beforeSnapshot) {
+          let ownerIsCurrent = false;
+          try { assertOwner(false); ownerIsCurrent = true; } catch { /* A replacement owner must not receive old pixels. */ }
+          if (ownerIsCurrent) compositor.restoreLayerResourceSnapshotChecked(beforeSnapshot, MAX_RAW_TEXTURE_SNAPSHOT_BYTES);
+        }
+        throw error;
+      }
+      showToast(REPLACE_CONTENTS_COPY.success(target.name), 'success');
+    } finally {
+      if (typeof ImageBitmap !== 'undefined' && opened.bitmap instanceof ImageBitmap) opened.bitmap.close();
+    }
   }, [compositorRef, isPhotoshopFileCandidate, showToast]);
 
   const openPickedFiles = useCallback(async (files: File[], mode: FilePickerMode) => {

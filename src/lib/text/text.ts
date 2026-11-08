@@ -1130,21 +1130,9 @@ export function renderTextToPixels(text: TextContent, width: number, height: num
   ctx.textBaseline = 'alphabetic';
   ctx.textAlign = canvasTextAlign(text.align);
 
-  // Applying a style costs a font reparse, and `applyStyle` is called once per
-  // measured span *and* once per painted fragment. Memoizing by the strings
-  // actually assigned keeps a single-style layer at one assignment, as the
-  // pre-CS3a renderer had — and keeps `fontStretch` from re-emitting its
-  // console warning once per fragment.
-  //
-  // That warning is real and pre-existing: `CanvasFontStretch` is a keyword
-  // enum (`condensed`, `expanded`, …), so a percentage string is rejected and
-  // ignored. Per-run `fontStretch` therefore reaches the CSS/SVG handoff, where
-  // `font-stretch: 87%` is valid, but not the raster — exactly as it did at
-  // layer level before CS3a. Mapping percentages onto the nearest keyword would
-  // change the pixels of every existing stretched layer, so it is a CS3b
-  // decision, not a silent one taken here.
+  // CanvasFontStretch accepts keywords rather than the stored percentage;
+  // retain the default raster width while CSS and SVG carry that metadata.
   let lastFont = '';
-  let lastStretch = '';
   const applyStyle: TextStyleApplier = (style) => {
     const font = fragmentFontShorthand(style);
 
@@ -1153,14 +1141,6 @@ export function renderTextToPixels(text: TextContent, width: number, height: num
       applyTextCanvasFont(ctx, style);
     }
 
-    if ('fontStretch' in ctx) {
-      const stretch = style.fontStretch.toString() + '%';
-
-      if (stretch !== lastStretch) {
-        lastStretch = stretch;
-        (ctx as unknown as { fontStretch: string }).fontStretch = stretch;
-      }
-    }
   };
 
   if ((text.overflow === 'clip' || text.overflow === 'auto-fit') && text.boxWidth && text.boxHeight) {

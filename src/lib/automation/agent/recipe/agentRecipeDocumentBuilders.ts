@@ -1,3 +1,4 @@
+import { insertionIndexAboveClippingRun } from '@/model/LayerClipping';
 import { instantiateOpPresetNodes, opPresetInstanceKey, type OpPreset } from '@/engine/ops/presets';
 import { shiftGuidesForCanvas } from '@/lib/shell/guides';
 import { flipGuides, rotateGuides90 } from '@/lib/shell/guides';
@@ -111,33 +112,8 @@ export function buildAgentTextLayerV1(document: Document, action: AgentAddTextLa
 }
 
 export function buildAddTextLayerDocumentV1(document: Document, layer: Layer): Document {
-  const active = document.layers.findIndex((candidate) => candidate.id === document.activeLayerId);
   const layers = [...document.layers];
-  let insertionIndex = active < 0 ? layers.length : active + 1;
-  // A clipped run is semantically attached to its preceding same-parent base.
-  // Inserting between them would silently rebase every clipped sibling onto the
-  // new text layer during normalization, so preserve the whole contiguous run.
-  if (active >= 0) {
-    const parentId = layers[active]?.parentId;
-    // Layers are flat but clipping is defined over sibling order, not adjacent
-    // flat entries: a clipped group may have child records between it and the
-    // next root sibling. Work in the same-parent sequence, then insert before
-    // the following sibling (therefore after the final run member's subtree).
-    const siblings = layers.map((candidate, index) => ({ candidate, index }))
-      .filter(({ candidate }) => candidate.parentId === parentId);
-    let sibling = siblings.findIndex(({ index }) => index === active);
-    while (sibling > 0 && siblings[sibling]?.candidate.clipToBelow === true) {
-      sibling -= 1;
-    }
-    // A non-clipped active layer is itself the prospective base. A clipped
-    // active layer walks back to its same-parent base before finding the run's
-    // end, so selecting clip1/clip2 cannot split their shared base sequence.
-    let runEnd = sibling;
-    while (siblings[runEnd + 1]?.candidate.clipToBelow === true) {
-      runEnd += 1;
-    }
-    insertionIndex = siblings[runEnd + 1]?.index ?? layers.length;
-  }
+  const insertionIndex = insertionIndexAboveClippingRun(layers, document.activeLayerId, layer.parentId);
   layers.splice(insertionIndex, 0, layer);
   return unbumped(replaceLayers(document, layers, layer.id), document.revision);
 }

@@ -15,7 +15,7 @@ import {
   findLayerById,
   type Layer,
 } from '@/model/Layer';
-import { clippingBaseForLayer } from '@/model/LayerClipping';
+import { clippingBaseForLayer, insertionIndexAboveClippingRun } from '@/model/LayerClipping';
 import type { SelectionCombineMode } from '@/model/Selection';
 
 export const LAYER_BOUNDS_SELECTION_LABELS: Record<SelectionCombineMode, string> = {
@@ -187,9 +187,8 @@ export function parentForNewLayer(document: Document): string | null {
   return active.type === 'group' ? active.id : active.parentId;
 }
 
-export function insertionIndexAboveActive(document: Document): number {
-  const activeIndex = document.layers.findIndex((layer) => layer.id === document.activeLayerId);
-  return activeIndex >= 0 ? activeIndex + 1 : document.layers.length;
+export function insertionIndexAboveActive(document: Document, destinationParentId: string | null): number {
+  return insertionIndexAboveClippingRun(document.layers, document.activeLayerId, destinationParentId);
 }
 
 export function cloneLayerForest(

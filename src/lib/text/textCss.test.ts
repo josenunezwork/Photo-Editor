@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import type { TextContent } from '@/model/Layer';
 
@@ -19,6 +19,18 @@ const text: TextContent = {
 };
 
 describe('textLayerCss', () => {
+  it('retains percentage metadata while measuring without invalid canvas stretch assignments', () => {
+    const assignments = vi.fn();
+    const context = { font: '', set fontStretch(value: string) { assignments(value); },
+      measureText: (value: string) => ({ width: value.length * 8, actualBoundingBoxAscent: 8, actualBoundingBoxDescent: 2 }) };
+    vi.stubGlobal('document', { createElement: () => ({ getContext: () => context }) });
+    try {
+      const variable = { ...text, fontStretch: 82 };
+      expect(textLayerSvg(variable, 'Title', 200, 100)).toContain('font-stretch="82%"');
+      expect(textLayerCss(variable, '.title')).toContain('font-stretch: 82%;');
+      expect(assignments).not.toHaveBeenCalled();
+    } finally { vi.unstubAllGlobals(); }
+  });
   it('builds reusable CSS selectors from layer names', () => {
     expect(textLayerCssSelector('Editable headline text')).toBe('.editable-headline-text');
     expect(textLayerCssClassName('Editable headline text')).toBe('editable-headline-text');

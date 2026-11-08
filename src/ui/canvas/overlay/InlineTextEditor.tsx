@@ -38,7 +38,6 @@ function canvasLayout(text: TextContent): TextEditingLayout {
   const applyStyle = (style: ResolvedRunStyle) => {
     current = style;
     context.font = (style.italic ? 'italic ' : '') + Math.round(style.fontWeight).toString() + ' ' + style.fontSize.toString() + 'px ' + style.fontFamily;
-    if ('fontStretch' in context) (context as unknown as { fontStretch: string }).fontStretch = style.fontStretch.toString() + '%';
   };
   return resolveTextEditingLayout(text, context, applyStyle);
 }

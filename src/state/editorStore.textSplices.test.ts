@@ -17,7 +17,7 @@ function withCanvasDocumentStub(run: () => void): void {
     fillText: () => {},
     font: '',
     getImageData: () => ({ data: new Uint8ClampedArray(canvas.width * canvas.height * 4) }),
-    measureText: (text: string) => ({ width: text.length * 8 }),
+    measureText: (text: string) => ({ width: text.length * 8, actualBoundingBoxLeft: 0, actualBoundingBoxRight: text.length * 8, actualBoundingBoxAscent: 0, actualBoundingBoxDescent: 20 }),
     textAlign: 'left',
     textBaseline: 'top',
   };

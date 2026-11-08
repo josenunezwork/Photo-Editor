@@ -407,6 +407,7 @@ Single investigations and repairs that did not belong to a numbered series.
 
 | Spec | Title |
 |---|---|
+| [`psd-preview-replacement.md`](psd-preview-replacement.md) | Preserve layered scenes and checked native resource history |
 | [`ci2-browser-proof-reuse.md`](ci2-browser-proof-reuse.md) | CI2 — Reuse recent explicit browser proof for narrow prose pushes |
 | [`ac1-turn-two-consent-fence.md`](ac1-turn-two-consent-fence.md) | AC1 — Authoring stops before turn-two consent: the fence cannot tell its own commit from an external edit |
 | [`rh1-repo-root-hygiene.md`](rh1-repo-root-hygiene.md) | RH1 — Repo root hygiene: one home for generated artifacts |
@@ -766,6 +767,10 @@ Single investigations and repairs that did not belong to a numbered series.
 | [gia-plain-psd-text.md](gia-plain-psd-text.md) | Bounded editable point text in PSD interchange |
 | [psd1-editable-levels-import.md](psd1-editable-levels-import.md) | Non-clipped RGB8 composite Levels imports and explicit Fill-opacity loss records |
 | [psd4-import-warning-details.md](psd4-import-warning-details.md) | Retained layer-bound import warnings in session notification history |
+| [compositor-sampling-lifetime.md](compositor-sampling-lifetime.md) | Restore composite sampling after display and downscaled readback |
+| [clipping-aware-insertion.md](clipping-aware-insertion.md) | Preserve clipping runs during independent sibling insertion |
+| [native-point-text-growth.md](native-point-text-growth.md) | Native point-text source growth and prospective resource/visual qualification |
+| [native-point-text-fit.md](native-point-text-fit.md) | Measured point-text fit containment and canvas font warnings |
 | [psd-text-source-history.md](psd-text-source-history.md) | Exact native text source Undo and retained edited-source Redo |
 
 ## MKT — marketplace-ready batch

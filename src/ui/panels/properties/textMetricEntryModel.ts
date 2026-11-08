@@ -2,6 +2,7 @@ import type { Document } from '@/model/Document';
 import { findLayerById, layerSourceSize, type Layer, type TextContent } from '@/model/Layer';
 import { commandPublishedForDocument, useEditorStore } from '@/state/editorStore';
 import { tryNormalizeTextUpdate } from '@/state/textStateHelpers';
+import { planPointTextLayerV1 } from '@/lib/text/pointTextSourcePlan';
 
 type Editor = ReturnType<typeof useEditorStore.getState>;
 export type TextMetric = 'boxWidth' | 'boxHeight' | 'x' | 'y' | 'fontSize' | 'lineHeight' | 'letterSpacing'
@@ -16,6 +17,9 @@ export interface TextMetricOwner {
   readonly bridge: WeakRef<NonNullable<Editor['resourceBridge']>>;
   readonly replacePixels: WeakRef<NonNullable<NonNullable<Editor['resourceBridge']>['replaceLayerPixelsChecked']>> | null;
   readonly installPixels: WeakRef<NonNullable<NonNullable<Editor['resourceBridge']>['installLayerPixelsChecked']>> | null;
+  readonly captureSnapshot: WeakRef<NonNullable<NonNullable<Editor['resourceBridge']>['captureLayerResourceSnapshot']>> | null;
+  readonly restoreSnapshot: WeakRef<NonNullable<NonNullable<Editor['resourceBridge']>['restoreLayerResourceSnapshotChecked']>> | null;
+  readonly maxTextureSize: number | undefined;
   readonly selected: WeakRef<Editor['selectedLayerIds']>;
   readonly editTarget: WeakRef<NonNullable<Editor['activeEditTarget']>> | null;
   readonly documentId: string;
@@ -51,6 +55,9 @@ export function captureTextMetricOwner(documentId: string | null, layerId: strin
     history: new WeakRef(state.history), bridge: new WeakRef(state.resourceBridge), selected: new WeakRef(state.selectedLayerIds),
     replacePixels: state.resourceBridge.replaceLayerPixelsChecked ? new WeakRef(state.resourceBridge.replaceLayerPixelsChecked) : null,
     installPixels: state.resourceBridge.installLayerPixelsChecked ? new WeakRef(state.resourceBridge.installLayerPixelsChecked) : null,
+    captureSnapshot: state.resourceBridge.captureLayerResourceSnapshot ? new WeakRef(state.resourceBridge.captureLayerResourceSnapshot) : null,
+    restoreSnapshot: state.resourceBridge.restoreLayerResourceSnapshotChecked ? new WeakRef(state.resourceBridge.restoreLayerResourceSnapshotChecked) : null,
+    maxTextureSize: state.resourceBridge.maxTextureSize,
     editTarget: state.activeEditTarget ? new WeakRef(state.activeEditTarget) : null,
     documentId: document.id, layerId, revision: document.revision, epoch: state.documentReplacementEpoch,
     experienceMode: state.experienceMode, showPanels: state.showPanels, essentialPanel: state.activeEssentialPanel,
@@ -64,6 +71,9 @@ function contextMatches(owner: TextMetricOwner, state: Editor): boolean {
     && state.resourceBridge === owner.bridge.deref() && state.setTextContent === owner.setter.deref()
     && state.resourceBridge?.replaceLayerPixelsChecked === (owner.replacePixels?.deref() ?? undefined)
     && state.resourceBridge?.installLayerPixelsChecked === (owner.installPixels?.deref() ?? undefined)
+    && state.resourceBridge?.captureLayerResourceSnapshot === (owner.captureSnapshot?.deref() ?? undefined)
+    && state.resourceBridge?.restoreLayerResourceSnapshotChecked === (owner.restoreSnapshot?.deref() ?? undefined)
+    && state.resourceBridge?.maxTextureSize === owner.maxTextureSize
     && state.experienceMode === owner.experienceMode && state.showPanels === owner.showPanels
     && state.activeEssentialPanel === owner.essentialPanel && state.selectedEffectId === owner.selectedEffectId;
 }
@@ -99,6 +109,13 @@ function sameFields(left: object, right: object, except: readonly string[] = [])
     && Object.getOwnPropertyDescriptor(left, key)?.value === Object.getOwnPropertyDescriptor(right, key)?.value);
 }
 
+/** Confirms the exact captured source plan rather than a merely compatible expansion. */
+export function textMetricSuccessorMatches(after: Layer, planned: Layer): boolean {
+  return !!after.text && !!planned.text && sameFields(after, planned, ['text', 'offset', 'size', 'sourceSize'])
+    && sameFields(after.text, planned.text) && sameFields(after.offset, planned.offset)
+    && sameFields(after.size, planned.size) && sameFields(after.sourceSize, planned.sourceSize);
+}
+
 /** Only the existing setter publishes metrics; its exact native command witness confirms the result. */
 export function applyTextMetric(owner: TextMetricOwner, field: TextMetric, value: number, bounds: TextMetricBounds,
   presented: () => boolean): 'applied' | 'unchanged' | 'refused' | 'unconfirmed' {
@@ -124,6 +141,12 @@ export function applyTextMetric(owner: TextMetricOwner, field: TextMetric, value
   const candidate = needsCompanion ? tryNormalizeTextUpdate(text, patch, size.w, size.h) : requested;
   if (!candidate.ok) return 'refused';
   if (needsCompanion && sameFields(candidate.text, baseline.text)) return 'unchanged';
+  const sourcePlan = planPointTextLayerV1(layer, candidate.text, before.document.layers);
+  if (sourcePlan.kind === 'refused' || !presented() || !ownsTextMetric(owner, useEditorStore.getState())) return 'refused';
+  if (sourcePlan.kind === 'grow' && (!before.resourceBridge?.captureLayerResourceSnapshot
+    || !before.resourceBridge.restoreLayerResourceSnapshotChecked || !before.resourceBridge.installLayerPixelsChecked
+    || !Number.isSafeInteger(before.resourceBridge.maxTextureSize)
+    || sourcePlan.layer.sourceSize.w > before.resourceBridge.maxTextureSize! || sourcePlan.layer.sourceSize.h > before.resourceBridge.maxTextureSize!)) return 'refused';
   let dispatched = false;
   let interrupted = false;
   let publishedDocument: Document | null = null;
@@ -135,7 +158,7 @@ export function applyTextMetric(owner: TextMetricOwner, field: TextMetric, value
     const edit = owner.editTarget?.deref() ?? null;
     return contextMatches(owner, state) && document !== null && document !== before.document && document.revision === owner.revision + 1
       && !!target?.text && !target.locked && sameFields(before.document!, document, ['layers', 'revision'])
-      && sameFields(layer, target, ['text']) && sameFields(candidate.text, target.text)
+      && textMetricSuccessorMatches(target, sourcePlan.layer)
       && document.layers.length === before.document!.layers.length
       && before.document!.layers.every((entry, index) => document.layers[index] === (entry === layer ? target : entry))
       && selected !== undefined && selected.length === state.selectedLayerIds.length

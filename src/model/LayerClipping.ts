@@ -13,6 +13,37 @@ export interface ClippingRunSequenceEntry {
 
 export type LayerSequenceEntry = OrdinaryLayerSequenceEntry | ClippingRunSequenceEntry;
 
+/** Finds a sibling insertion boundary without splitting the active clipping run. */
+export function insertionIndexAboveClippingRun(
+  layers: readonly Layer[],
+  activeLayerId: string | null,
+  destinationParentId: string | null,
+): number {
+  const activeIndex = layers.findIndex((layer) => layer.id === activeLayerId);
+  if (activeIndex < 0) return layers.length;
+  const active = layers[activeIndex];
+  if (!active || active.parentId !== destinationParentId) return activeIndex + 1;
+
+  const siblings = layers.flatMap((layer, index) => layer.parentId === destinationParentId ? [{ layer, index }] : []);
+  let runEnd = siblings.findIndex(({ index }) => index === activeIndex);
+  while (siblings[runEnd + 1]?.layer.clipToBelow === true) runEnd += 1;
+  const nextSibling = siblings[runEnd + 1];
+  if (nextSibling) return nextSibling.index;
+  if (destinationParentId === null) return layers.length;
+
+  const byId = new Map(layers.map((layer) => [layer.id, layer]));
+  for (let index = (siblings[runEnd]?.index ?? activeIndex) + 1; index < layers.length; index += 1) {
+    let parentId = layers[index]?.parentId ?? null;
+    const seen = new Set<string>();
+    while (parentId !== null && parentId !== destinationParentId && !seen.has(parentId)) {
+      seen.add(parentId);
+      parentId = byId.get(parentId)?.parentId ?? null;
+    }
+    if (parentId !== destinationParentId) return index;
+  }
+  return layers.length;
+}
+
 export function layerCanBeClippingBase(layer: Pick<Layer, 'type'>): boolean {
   // Adjustment layers consume an input rather than contributing independent
   // source alpha, so they cannot truthfully anchor a clipping run.

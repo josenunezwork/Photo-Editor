@@ -44,7 +44,7 @@ function handoffTextLayout(text: TextContent): TextEditingLayout {
   if (typeof globalThis.document === 'undefined') return resolveTextEditingLayout(text, { measureText }, estimate);
   const context = globalThis.document.createElement('canvas').getContext('2d');
   if (!context) return resolveTextEditingLayout(text, { measureText }, estimate);
-  const applyStyle = (style: ResolvedRunStyle) => { current = style; context.font = (style.italic ? 'italic ' : '') + Math.round(style.fontWeight).toString() + ' ' + style.fontSize.toString() + 'px ' + style.fontFamily; if ('fontStretch' in context) (context as unknown as { fontStretch: string }).fontStretch = style.fontStretch.toString() + '%'; };
+  const applyStyle = (style: ResolvedRunStyle) => { current = style; context.font = (style.italic ? 'italic ' : '') + Math.round(style.fontWeight).toString() + ' ' + style.fontSize.toString() + 'px ' + style.fontFamily; };
   return resolveTextEditingLayout(text, context, applyStyle);
 }
 

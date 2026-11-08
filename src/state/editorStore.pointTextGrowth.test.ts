@@ -1,0 +1,410 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createDocument } from '@/model/Document';
+import { createRasterLayer, createTextContent, type Layer } from '@/model/Layer';
+import type { LayerResourceSnapshot } from '@/engine/ResourceManager';
+import { applyTextMetric, captureTextMetricOwner } from '@/ui/panels/properties/textMetricEntryModel';
+import { TEXT_SOURCE_GROWTH_REFUSAL, TEXT_SOURCE_MEASUREMENT_REFUSAL } from '@/lib/text/textSourceCopy';
+import { useEditorStore, type LayerResourceBridge } from './editorStore';
+
+vi.mock('@/lib/text/text', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/lib/text/text')>(),
+  renderTextToPixels: vi.fn((_text, width: number, height: number) => new Uint8Array(width * height * 4).fill(37)),
+}));
+
+afterEach(() => {
+  useEditorStore.getState().clearHistory();
+  useEditorStore.getState().setResourceBridge(null);
+  vi.unstubAllGlobals();
+});
+
+function setup(align: 'left' | 'center' | 'right' = 'left', selectionBounds?: { x: number; y: number; w: number; h: number }, offset = { x: 10, y: 20 }) {
+  const ctx = {
+    font: '', textAlign: 'left', textBaseline: 'top',
+    measureText(text: string) {
+      const fontSize = Number(/([0-9.]+)px/.exec(this.font)?.[1] ?? 24);
+      const width = text.length * fontSize / 3;
+      const left = this.textAlign === 'center' ? width / 2 : this.textAlign === 'right' ? width : 0;
+      return { width, actualBoundingBoxLeft: left, actualBoundingBoxRight: width - left,
+        actualBoundingBoxAscent: 0, actualBoundingBoxDescent: fontSize * 5 / 24 };
+    },
+  };
+  vi.stubGlobal('document', { createElement: () => ({ getContext: () => ctx }) });
+  const layer = createRasterLayer({ id: 'text', name: 'Text', width: 20, height: 10, offset });
+  layer.text = { ...createTextContent(20, 10), content: 'Hi', x: 2, y: 2, align };
+  const created = createDocument({ name: 'Growth', width: 100, height: 60, layers: [layer], activeLayerId: layer.id });
+  const document = selectionBounds ? { ...created, selection: { id: 'selection', width: 100, height: 60, data: new Float32Array(6000), bounds: selectionBounds, feather: 0 } } : created;
+  useEditorStore.getState().setResourceBridge(null);
+  useEditorStore.getState().setDocument(document);
+  const snapshot = (id: string, width: number, height: number, fill: number): LayerResourceSnapshot => ({
+    id, mask: null, source: { version: 1, role: 'resource-color', storage: 'rgba16f-float32', origin: 'webgl-lower-left', width, height,
+      data: new Float32Array(width * height * 4).fill(fill) },
+  });
+  const resources = new Map([[layer.id, snapshot(layer.id, 20, 10, 0.125)]]);
+  const capture = vi.fn((id: string) => {
+    const current = resources.get(id);
+    return current ? { ...current, source: { ...current.source, data: current.source.data.slice() } } as LayerResourceSnapshot : null;
+  });
+  const restore = vi.fn((value: LayerResourceSnapshot) => { resources.set(value.id, value); });
+  const install = vi.fn((target: Layer, width: number, height: number) => {
+    if (resources.has(target.id)) return false;
+    resources.set(target.id, snapshot(target.id, width, height, 0.625));
+    return true;
+  });
+  const dispose = vi.fn((id: string) => { resources.delete(id); });
+  const bridge: LayerResourceBridge = {
+    maxTextureSize: 4096, captureLayerResourceSnapshot: capture, restoreLayerResourceSnapshotChecked: restore, installLayerPixelsChecked: install,
+    copyLayerChecked: (from, to) => { const current = capture(from); if (!current) return false; resources.set(to, { ...current, id: to }); return true; },
+    restoreLayerChecked: (from, to) => { const current = capture(from); if (!current) return false; resources.set(to, { ...current, id: to }); return true; },
+    replaceLayerPixelsChecked: (target, width, height) => { resources.set(target.id, snapshot(target.id, width, height, 0.625)); return true; },
+    applyCoverage: () => {}, applyCoverageRegion: () => {}, applyDisplacementWarp: () => {}, applyImage: () => {}, applyMask: () => {},
+    captureCompositeSample: () => null, captureHistogram: () => null, clearLayer: () => {}, copyLayer: () => {}, copyMask: () => {}, createLayer: () => {},
+    createMask: () => {}, deleteMask: () => {}, disposeBackup: dispose, disposeLayer: () => {}, duplicateLayer: () => {}, flipLayer: () => {},
+    getPerfStats: () => null, invalidateEffectCache: () => {}, invalidateEffectCaches: () => {}, replaceLayer: () => {}, replaceMask: () => {},
+    resampleDrawable: () => {}, restoreLayer: () => {}, restoreMask: () => {}, rotateLayer: () => {}, runBenchmark: () => null, uploadMask: () => {},
+  };
+  useEditorStore.getState().setResourceBridge(bridge);
+  return { document, layer, resources, capture, restore, install, dispose, bridge, ctx };
+}
+
+describe('native point-text source growth', () => {
+  it('grows the source and restores exact native before/after through Undo and Redo', () => {
+    const { document, layer, resources, install, dispose } = setup();
+    useEditorStore.getState().setTextContent(layer.id, { content: 'Longer label' });
+    const after = useEditorStore.getState().document!;
+    const grown = after.layers[0]!;
+    expect(grown.sourceSize.w).toBeGreaterThan(layer.sourceSize.w);
+    expect(grown.offset.x + grown.text!.x).toBe(layer.offset.x + layer.text!.x);
+    expect(resources.get(layer.id)?.source.width).toBe(grown.sourceSize.w);
+    expect(resources.get(layer.id)?.source.data[0]).toBe(0.625);
+    expect(install).toHaveBeenCalledOnce();
+    expect(dispose).toHaveBeenCalledOnce();
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().document).toBe(document);
+    expect(resources.get(layer.id)?.source.data[0]).toBe(0.125);
+    expect(resources.get(layer.id)?.source.width).toBe(20);
+    useEditorStore.getState().redo();
+    expect(useEditorStore.getState().document).toBe(after);
+    expect(resources.get(layer.id)?.source.data[0]).toBe(0.625);
+    expect(install).toHaveBeenCalledOnce();
+  });
+  it('reports the exact grown publication for inline text splices', () => {
+    const { document, layer } = setup();
+    const state = useEditorStore.getState();
+    expect(state.commitTextSplices(layer.id, {
+      documentId: document.id, expectedDocument: document, baseRevision: document.revision,
+      baseContent: 'Hi', splices: [{ start: 0, end: 2, insert: 'Longer label' }], finalContent: 'Longer label',
+    })).toBe('committed');
+    const after = useEditorStore.getState().document!;
+    expect(after.layers[0]!.sourceSize.w).toBeGreaterThan(layer.sourceSize.w);
+    expect(after.layers[0]!.text!.content).toBe('Longer label');
+  });
+
+  it('confirms the exact grown publication from a numeric text metric', () => {
+    const { document, layer } = setup();
+    const state = useEditorStore.getState();
+    useEditorStore.setState({ hubOpen: false, zenMode: false, experienceMode: 'pro', collapsedPanels: { ...state.collapsedPanels, properties: false } });
+    const owner = captureTextMetricOwner(document.id, layer.id);
+    expect(owner).not.toBeNull();
+    expect(applyTextMetric(owner!, 'fontSize', 80, { min: 1, max: 200, step: 1 }, () => true)).toBe('applied');
+    const after = useEditorStore.getState().document!;
+    expect(after.layers[0]!.text!.fontSize).toBe(80);
+    expect(after.layers[0]!.sourceSize.w).toBeGreaterThan(layer.sourceSize.w);
+  });
+
+  it('centers grown text in document coordinates rather than source coordinates', () => {
+    const { layer } = setup();
+    useEditorStore.getState().setTextContent(layer.id, { content: 'Longer label' });
+    useEditorStore.getState().centerTextLayer(layer.id, 'horizontal');
+    const centered = useEditorStore.getState().document!.layers[0]!;
+    expect(centered.offset.x + centered.text!.x + centered.text!.content.length * 4).toBe(50);
+  });
+
+  it.each(['left', 'center', 'right'] as const)('centers %s text after source growth and preserves Undo/Redo', align => {
+    const { layer } = setup(align);
+    useEditorStore.getState().setTextContent(layer.id, { content: 'Longer label' });
+    const beforeCenter = useEditorStore.getState().document!;
+    useEditorStore.getState().centerTextLayer(layer.id, 'both');
+    const after = useEditorStore.getState().document!;
+    const text = after.layers[0]!;
+    const width = text.text!.content.length * text.text!.fontSize / 3;
+    const left = text.text!.align === 'center' ? width / 2 : text.text!.align === 'right' ? width : 0;
+    expect(text.offset.x + text.text!.x - left + width / 2).toBeCloseTo(50);
+    expect(text.offset.y + text.text!.y + text.text!.fontSize * 5 / 48).toBeCloseTo(30);
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().document).toBe(beforeCenter);
+    useEditorStore.getState().redo();
+    expect(useEditorStore.getState().document).toBe(after);
+  });
+  it.each(['horizontal', 'vertical', 'both'] as const)('centers the %s axis in document coordinates', axis => {
+    const { layer } = setup('right');
+    useEditorStore.getState().setTextContent(layer.id, { content: 'Longer label' });
+    const before = useEditorStore.getState().document!.layers[0]!;
+    const oldWorldX = before.offset.x + before.text!.x;
+    const oldWorldY = before.offset.y + before.text!.y;
+    useEditorStore.getState().centerTextLayer(layer.id, axis);
+    const after = useEditorStore.getState().document!.layers[0]!;
+    const width = after.text!.content.length * after.text!.fontSize / 3;
+    if (axis === 'vertical') expect(after.offset.x + after.text!.x).toBe(oldWorldX);
+    else expect(after.offset.x + after.text!.x - width / 2).toBeCloseTo(50);
+    if (axis === 'horizontal') expect(after.offset.y + after.text!.y).toBe(oldWorldY);
+    else expect(after.offset.y + after.text!.y + after.text!.fontSize * 5 / 48).toBeCloseTo(30);
+  });
+  it.each([
+    ['width', 'canvas', { x: 0, y: 0, w: 100, h: 60 }],
+    ['width', 'selection', { x: 25, y: 12, w: 40, h: 20 }],
+    ['bounds', 'canvas', { x: 0, y: 0, w: 100, h: 60 }],
+    ['bounds', 'selection', { x: 25, y: 12, w: 40, h: 20 }],
+  ] as const)('fits %s to %s in document coordinates', (operation, target, bounds) => {
+    const { layer, resources } = setup('right', target === 'selection' ? bounds : undefined);
+    useEditorStore.getState().setTextContent(layer.id, { content: 'Longer label' });
+    const before = useEditorStore.getState().document!;
+    const beforeResource = resources.get(layer.id)!.source;
+    const beforePixels = beforeResource.data.slice();
+    if (operation === 'width') useEditorStore.getState().fitTextLayerToWidth(layer.id, target);
+    else useEditorStore.getState().fitTextLayerToBounds(layer.id, target);
+    const after = useEditorStore.getState().document!.layers[0]!;
+    const width = after.text!.content.length * after.text!.fontSize / 3;
+    expect(after.offset.x + after.text!.x - width / 2).toBeCloseTo(bounds.x + bounds.w / 2);
+    expect(after.offset.x + after.text!.x - width).toBeGreaterThanOrEqual(bounds.x);
+    expect(after.offset.x + after.text!.x).toBeLessThanOrEqual(bounds.x + bounds.w);
+    if (operation === 'bounds') {
+      expect(after.offset.y + after.text!.y + after.text!.fontSize * 5 / 48).toBeCloseTo(bounds.y + bounds.h / 2);
+      expect(after.offset.y + after.text!.y).toBeGreaterThanOrEqual(bounds.y);
+      expect(after.offset.y + after.text!.y + after.text!.fontSize * 5 / 24).toBeLessThanOrEqual(bounds.y + bounds.h);
+    }
+    const fittedDocument = useEditorStore.getState().document!;
+    const fittedResource = resources.get(layer.id)!.source;
+    const fittedPixels = fittedResource.data.slice();
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().document).toBe(before);
+    expect(resources.get(layer.id)!.source.width).toBe(beforeResource.width);
+    expect(resources.get(layer.id)!.source.data).toEqual(beforePixels);
+    useEditorStore.getState().redo();
+    expect(useEditorStore.getState().document).toBe(fittedDocument);
+    expect(resources.get(layer.id)!.source.width).toBe(fittedResource.width);
+    expect(resources.get(layer.id)!.source.data).toEqual(fittedPixels);
+  });
+
+  it('keeps a right-aligned logical anchor stable through Center and a later coordinate edit', () => {
+    const { layer, ctx } = setup('right');
+    ctx.measureText = () => ({ width: 100, actualBoundingBoxLeft: 100, actualBoundingBoxRight: -70, actualBoundingBoxAscent: 0, actualBoundingBoxDescent: 5 });
+    useEditorStore.getState().setTextContent(layer.id, { content: 'Text with trailing spaces   ' });
+    useEditorStore.getState().centerTextLayer(layer.id, 'horizontal');
+    const centered = useEditorStore.getState().document!.layers[0]!;
+    const originalAnchor = centered.offset.x + centered.text!.x;
+    useEditorStore.getState().setTextContent(layer.id, { x: centered.text!.x });
+    const after = useEditorStore.getState().document!.layers[0]!;
+    expect(after.offset.x + after.text!.x).toBe(originalAnchor);
+  });
+
+  it('preserves a positive-bearing Center anchor across content, font, and color revisions', () => {
+    const { layer, ctx } = setup('left', undefined, { x: 70, y: 20 });
+    ctx.measureText = () => ({ width: 30, actualBoundingBoxLeft: -16, actualBoundingBoxRight: 26, actualBoundingBoxAscent: 0, actualBoundingBoxDescent: 5 });
+    useEditorStore.getState().centerTextLayer(layer.id, 'horizontal');
+    const centered = useEditorStore.getState().document!.layers[0]!;
+    const anchor = { x: centered.offset.x + centered.text!.x, y: centered.offset.y + centered.text!.y };
+    expect(centered.text!.x).toBeGreaterThanOrEqual(0);
+    expect(centered.text!.x).toBeLessThanOrEqual(centered.sourceSize.w - 1);
+    useEditorStore.getState().setTextContent(layer.id, { content: 'Updated' });
+    useEditorStore.getState().setTextContent(layer.id, { fontSize: 30 });
+    useEditorStore.getState().setTextContent(layer.id, { color: '#ff0000' });
+    const after = useEditorStore.getState().document!.layers[0]!;
+    expect(after.offset.x + after.text!.x).toBe(anchor.x);
+    expect(after.offset.y + after.text!.y).toBe(anchor.y);
+    expect(after.text).toMatchObject({ content: 'Updated', fontSize: 30, color: '#ff0000' });
+  });
+
+  it('fits a shortened revision after its source origin moved outside the document', () => {
+    const { layer } = setup('right');
+    useEditorStore.getState().setTextContent(layer.id, { content: 'A much longer label' });
+    const expanded = useEditorStore.getState().document!.layers[0]!;
+    expect(expanded.offset.x).toBeLessThan(0);
+    useEditorStore.getState().setTextContent(layer.id, { content: 'Short' });
+    const shortened = useEditorStore.getState().document!.layers[0]!;
+    expect(shortened.sourceSize.w).toBe(expanded.sourceSize.w);
+    expect(shortened.text!.x).toBeGreaterThan(100);
+    useEditorStore.getState().fitTextLayerToWidth(layer.id, 'canvas');
+    const fitted = useEditorStore.getState().document!.layers[0]!;
+    const width = fitted.text!.content.length * fitted.text!.fontSize / 3;
+    expect(fitted.offset.x + fitted.text!.x - width / 2).toBeCloseTo(50);
+  });
+
+  it('keeps the native document and history when the minimum text size cannot fit', () => {
+    const { document, layer, ctx, resources, install } = setup();
+    ctx.measureText = () => ({ width: 1000, actualBoundingBoxLeft: 0, actualBoundingBoxRight: 1000,
+      actualBoundingBoxAscent: 0, actualBoundingBoxDescent: 10 });
+    const before = resources.get(layer.id)!.source.data.slice();
+    const history = useEditorStore.getState().history;
+    useEditorStore.getState().fitTextLayerToWidth(layer.id, 'canvas');
+    expect(useEditorStore.getState().document).toBe(document);
+    expect(useEditorStore.getState().history).toBe(history);
+    expect(resources.get(layer.id)!.source.data).toEqual(before);
+    expect(install).not.toHaveBeenCalled();
+    expect(useEditorStore.getState().documentByteAdmissionWarning?.message).toBe(TEXT_SOURCE_MEASUREMENT_REFUSAL);
+  });
+
+  it('does not publish a fitted plan after measurement changes the document owner', () => {
+    const { layer, ctx, resources, install } = setup();
+    const foreign = createDocument({ name: 'Other', width: 100, height: 60, layers: [], activeLayerId: null });
+    const before = resources.get(layer.id)!.source.data.slice();
+    let switched = false;
+    ctx.measureText = () => {
+      if (!switched) { switched = true; useEditorStore.setState({ document: foreign }); }
+      return { width: 30, actualBoundingBoxLeft: 1, actualBoundingBoxRight: 29,
+        actualBoundingBoxAscent: 0, actualBoundingBoxDescent: 10 };
+    };
+    useEditorStore.getState().fitTextLayerToWidth(layer.id, 'canvas');
+    expect(switched).toBe(true);
+    expect(useEditorStore.getState().document).toBe(foreign);
+    expect(resources.get(layer.id)!.source.data).toEqual(before);
+    expect(install).not.toHaveBeenCalled();
+  });
+
+  it('keeps the redo cursor and native source on a failed Undo, then allows retry', () => {
+    const { document, layer, resources, restore } = setup();
+    useEditorStore.getState().setTextContent(layer.id, { content: 'Longer label' });
+    const after = useEditorStore.getState().document!;
+    const history = useEditorStore.getState().history;
+    restore.mockImplementationOnce(() => { throw new Error('restore failed'); });
+    expect(() => useEditorStore.getState().undo()).toThrow('restore failed');
+    expect(useEditorStore.getState().document).toBe(after);
+    expect(useEditorStore.getState().history).toBe(history);
+    expect(resources.get(layer.id)?.source.data[0]).toBe(0.625);
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().document).toBe(document);
+    expect(resources.get(layer.id)?.source.data[0]).toBe(0.125);
+  });
+  it('replays through the current bridge, retains redo on failure, and retires only stage resources', () => {
+    const { document, layer, resources, restore, bridge } = setup();
+    useEditorStore.getState().setTextContent(layer.id, { content: 'Longer label' });
+    const after = useEditorStore.getState().document!;
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().document).toBe(document);
+    const replay = vi.fn<NonNullable<LayerResourceBridge['restoreLayerResourceSnapshotChecked']>>()
+      .mockImplementationOnce(() => { throw new Error('redo refused'); })
+      .mockImplementation(snapshot => { restore(snapshot); });
+    useEditorStore.getState().setResourceBridge({ ...bridge, restoreLayerResourceSnapshotChecked: replay });
+    const history = useEditorStore.getState().history;
+    expect(() => useEditorStore.getState().redo()).toThrow('redo refused');
+    expect(useEditorStore.getState().document).toBe(document);
+    expect(useEditorStore.getState().history).toBe(history);
+    expect(resources.get(layer.id)?.source.data[0]).toBe(0.125);
+    useEditorStore.getState().redo();
+    expect(useEditorStore.getState().document).toBe(after);
+    expect(resources.get(layer.id)?.source.data[0]).toBe(0.625);
+    expect(replay).toHaveBeenCalledTimes(2);
+    useEditorStore.getState().clearHistory();
+    expect([...resources.keys()]).toEqual([layer.id]);
+  });
+  it('reconciles a subscriber throw after Undo publishes the exact grown command', () => {
+    const { document, layer, resources } = setup();
+    useEditorStore.getState().setTextContent(layer.id, { content: 'Longer label' });
+    let throws = true;
+    const stop = useEditorStore.subscribe((next, previous) => {
+      if (throws && next.document === document && next.document !== previous.document) { throws = false; throw new Error('subscriber'); }
+    });
+    try { expect(() => useEditorStore.getState().undo()).not.toThrow(); } finally { stop(); }
+    expect(useEditorStore.getState().document).toBe(document);
+    expect(resources.get(layer.id)?.source.data[0]).toBe(0.125);
+    expect(useEditorStore.getState().history.redoStack).toHaveLength(1);
+  });
+
+  it('refuses unavailable native metrics before touching the source', () => {
+    const { document, layer, ctx, capture, install } = setup();
+    ctx.measureText = (text: string) => ({ width: text.length * 8, actualBoundingBoxLeft: Number.NaN, actualBoundingBoxRight: text.length * 8, actualBoundingBoxAscent: 0, actualBoundingBoxDescent: 5 });
+    useEditorStore.getState().setTextContent(layer.id, { content: 'Longer label' });
+    expect(useEditorStore.getState().document).toBe(document);
+    expect(useEditorStore.getState().documentByteAdmissionWarning?.message).toBe(TEXT_SOURCE_MEASUREMENT_REFUSAL);
+    expect(capture).not.toHaveBeenCalled();
+    expect(install).not.toHaveBeenCalled();
+  });
+
+  it('refuses missing growth ports before resource entry', () => {
+    const { document, layer, bridge, capture, install } = setup();
+    bridge.restoreLayerResourceSnapshotChecked = undefined;
+    useEditorStore.getState().setTextContent(layer.id, { content: 'Longer label' });
+    expect(useEditorStore.getState().document).toBe(document);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+    expect(capture).not.toHaveBeenCalled();
+    expect(install).not.toHaveBeenCalled();
+    expect(useEditorStore.getState().documentByteAdmissionWarning?.message).toBe(TEXT_SOURCE_GROWTH_REFUSAL);
+  });
+  it('refuses a snapshot with an unexpected mask before staging', () => {
+    const { document, layer, capture, install } = setup();
+    capture.mockImplementationOnce(() => ({ id: layer.id, source: { version: 1, role: 'resource-color', storage: 'rgba8', origin: 'webgl-lower-left', width: 20, height: 10, data: new Uint8Array(800) }, mask: { version: 1, role: 'resource-mask', storage: 'r8', origin: 'webgl-lower-left', width: 20, height: 10, data: new Uint8Array(200) } }));
+    expect(() => useEditorStore.getState().setTextContent(layer.id, { content: 'Longer label' })).toThrow();
+    expect(useEditorStore.getState().document).toBe(document);
+    expect(install).not.toHaveBeenCalled();
+  });
+
+  it('refuses a memory-heavy source before capture or allocation', () => {
+    const { document, layer, bridge, ctx, capture, install } = setup();
+    useEditorStore.getState().setResourceBridge({ ...bridge, maxTextureSize: 3_000_000 });
+    ctx.measureText = () => ({ width: 2_000_000, actualBoundingBoxLeft: 0, actualBoundingBoxRight: 2_000_000, actualBoundingBoxAscent: 0, actualBoundingBoxDescent: 5 });
+    useEditorStore.getState().setTextContent(layer.id, { content: 'Huge' });
+    expect(useEditorStore.getState().document).toBe(document);
+    expect(capture).not.toHaveBeenCalled();
+    expect(install).not.toHaveBeenCalled();
+    expect(useEditorStore.getState().documentByteAdmissionWarning).not.toBeNull();
+  });
+  it('does not install into a foreign document after capture reenters the store', () => {
+    const { document, layer, capture, install, resources } = setup();
+    const foreign = { ...document, id: 'foreign' };
+    const priorCapture = capture.getMockImplementation()!;
+    capture.mockImplementationOnce((id: string) => {
+      const result = priorCapture(id);
+      useEditorStore.setState({ document: foreign });
+      return result;
+    });
+    expect(() => useEditorStore.getState().setTextContent(layer.id, { content: 'Longer label' })).toThrow();
+    expect(useEditorStore.getState().document).toBe(foreign);
+    expect(install).not.toHaveBeenCalled();
+    expect(resources.get(layer.id)?.source.data[0]).toBe(0.125);
+  });
+  it('keeps the old source and cursor when the checked live restore fails', () => {
+    const { document, layer, restore, resources } = setup();
+    restore.mockImplementationOnce(() => { throw new Error('install refused'); });
+    expect(() => useEditorStore.getState().setTextContent(layer.id, { content: 'Longer label' })).toThrow('install refused');
+    expect(useEditorStore.getState().document).toBe(document);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+    expect(resources.get(layer.id)?.source.data[0]).toBe(0.125);
+  });
+
+  it('does not publish over a foreign owner installed by stage cleanup', () => {
+    const { document, layer, dispose, bridge } = setup();
+    const foreign = { ...document, id: 'foreign' };
+    const foreignHistory = { ...useEditorStore.getState().history };
+    const foreignBridge = { ...bridge };
+    const priorDispose = dispose.getMockImplementation()!;
+    dispose.mockImplementationOnce((id: string) => { priorDispose(id); useEditorStore.setState({ document: foreign, history: foreignHistory, resourceBridge: foreignBridge }); });
+    expect(() => useEditorStore.getState().setTextContent(layer.id, { content: 'Longer label' })).toThrow();
+    expect(useEditorStore.getState().document).toBe(foreign);
+    expect(useEditorStore.getState().history).toBe(foreignHistory);
+    expect(useEditorStore.getState().resourceBridge).toBe(foreignBridge);
+  });
+  it('does not publish over a foreign owner installed by a cleanup-warning subscriber', () => {
+    const { document, layer, dispose, bridge } = setup();
+    const foreign = { ...document, id: 'foreign-warning' };
+    const foreignHistory = { ...useEditorStore.getState().history };
+    const foreignBridge = { ...bridge };
+    dispose.mockImplementationOnce(() => { throw new Error('cleanup failed'); });
+    const stop = useEditorStore.subscribe((next, previous) => {
+      if (next.historyMemoryWarning !== previous.historyMemoryWarning) useEditorStore.setState({ document: foreign, history: foreignHistory, resourceBridge: foreignBridge });
+    });
+    try {
+      expect(() => useEditorStore.getState().setTextContent(layer.id, { content: 'Longer label' })).toThrow();
+      expect(useEditorStore.getState().document).toBe(foreign);
+      expect(useEditorStore.getState().history).toBe(foreignHistory);
+      expect(useEditorStore.getState().resourceBridge).toBe(foreignBridge);
+    } finally { stop(); }
+  });
+
+  it('keeps the prior document and native source when stage installation fails', () => {
+    const { document, layer, resources, install } = setup();
+    install.mockReturnValue(false);
+    expect(() => useEditorStore.getState().setTextContent(layer.id, { content: 'Longer label' })).toThrow();
+    expect(useEditorStore.getState().document).toBe(document);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+    expect(resources.get(layer.id)?.source.data[0]).toBe(0.125);
+  });
+});

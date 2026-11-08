@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { LAYER_STYLE_PRESETS } from '@/engine/layerStylePresets';
 import { createDocument } from '@/model/Document';
 import { createAdjustmentLayer, createGroupLayer, createRasterLayer } from '@/model/Layer';
+import { clippingBaseForLayer } from '@/model/LayerClipping';
 
 import { AGENT_LAYER_STACK_ACTIONS_V1, AGENT_LAYER_STACK_STYLE_PRESET_IDS_V1, buildAgentLayerStackPlanV1, parseAgentManageLayerStackV1 } from './agentLayerStack';
 
@@ -19,6 +20,18 @@ function plan(document: ReturnType<typeof fixture>, input: unknown) { return bui
 function after(document: ReturnType<typeof fixture>, input: unknown) { const result = plan(document, input); if (!result.ok) throw new Error(result.reason); return result.after; }
 
 describe('agent layer-stack planner', () => {
+  it('adds a sibling group above a clipping run without rebasing it', () => {
+    const base = createRasterLayer({ id: 'base', name: 'Base', width: 30, height: 20 });
+    const clip = createRasterLayer({ id: 'clip', name: 'Clip', width: 30, height: 20, clipToBelow: true });
+    const document = createDocument({ name: 'Clipped', width: 30, height: 20, layers: [base, clip], activeLayerId: base.id });
+    const result = buildAgentLayerStackPlanV1(document, bind(document, 'layer-1'), { layer: 'layer-1', action: 'add-group' });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.after.layers.map((layer) => layer.id).slice(0, 2)).toEqual([base.id, clip.id]);
+    expect(result.after.layers[2]?.type).toBe('group');
+    expect(clippingBaseForLayer(result.after.layers, clip.id)?.id).toBe(base.id);
+  });
+
   it('refuses masked-group Ungroup on the typed route despite the editor review surface', () => {
     const group = createGroupLayer({ id: 'group', name: 'Masked group', width: 10, height: 10, hasMask: true });
     const document = createDocument({ name: 'Masked', width: 10, height: 10, layers: [group] });

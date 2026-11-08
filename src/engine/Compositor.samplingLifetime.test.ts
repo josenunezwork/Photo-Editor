@@ -1,0 +1,62 @@
+import { describe, expect, it, vi } from 'vitest';
+
+import type { Document } from '@/model/Document';
+
+import { Compositor } from './Compositor';
+import type { Framebuffer } from './gl/framebuffer';
+
+const NEAREST = 1;
+const LINEAR = 2;
+
+function harness() {
+  let filter = NEAREST;
+  const texture = { setFilter: vi.fn((value: number) => { filter = value; }), bind: vi.fn() };
+  const framebuffer = { texture } as unknown as Framebuffer;
+  const program = { use: vi.fn(), setUniform: vi.fn() };
+  const draw = vi.fn();
+  const read = vi.fn(() => ({ filter }));
+  const compositor = Object.assign(Object.create(Compositor.prototype) as object, {
+    gl: { NEAREST, LINEAR, FRAMEBUFFER: 3, COLOR_BUFFER_BIT: 4, bindFramebuffer: vi.fn(), viewport: vi.fn(), clearColor: vi.fn(), clear: vi.fn() },
+    backdrop: [0, 0, 0], channelView: 'all', presentProgram: program, quad: { drawFullscreen: draw },
+    composite: vi.fn(() => framebuffer), readTextureSrgb: read,
+  }) as unknown as Compositor;
+  const document = { width: 100, height: 80 } as Document;
+  return { compositor, framebuffer, texture, draw, read, document, filter: () => filter };
+}
+
+describe('composite sampling filter lifetime', () => {
+  it('uses linear display sampling when zoomed out and restores nearest after drawing', () => {
+    const h = harness();
+    h.draw.mockImplementation(() => expect(h.filter()).toBe(LINEAR));
+    h.compositor.present(h.framebuffer, { zoom: 0.5, panX: 0, panY: 0 }, { width: 100, height: 80, dpr: 1 }, h.document);
+    expect(h.filter()).toBe(NEAREST);
+  });
+
+  it('uses nearest at native zoom', () => {
+    const h = harness();
+    h.draw.mockImplementation(() => expect(h.filter()).toBe(NEAREST));
+    h.compositor.present(h.framebuffer, { zoom: 1, panX: 0, panY: 0 }, { width: 100, height: 80, dpr: 1 }, h.document);
+    expect(h.filter()).toBe(NEAREST);
+  });
+
+  it('restores nearest when drawing fails', () => {
+    const h = harness(); h.draw.mockImplementation(() => { throw new Error('draw failed'); });
+    expect(() => h.compositor.present(h.framebuffer, { zoom: 0.5, panX: 0, panY: 0 }, { width: 100, height: 80, dpr: 1 }, h.document)).toThrow('draw failed');
+    expect(h.filter()).toBe(NEAREST);
+  });
+
+  it('uses linear for a reduced sample and nearest for a full-size sample', () => {
+    const h = harness();
+    h.compositor.captureCompositeSample(h.document, 50);
+    expect(h.read.mock.results[0].value.filter).toBe(LINEAR);
+    expect(h.filter()).toBe(NEAREST);
+    h.compositor.captureCompositeSample(h.document, 100);
+    expect(h.read.mock.results[1].value.filter).toBe(NEAREST);
+  });
+
+  it('restores nearest when reduced readback fails', () => {
+    const h = harness(); h.read.mockImplementation(() => { expect(h.filter()).toBe(LINEAR); throw new Error('read failed'); });
+    expect(() => h.compositor.captureCompositeSample(h.document, 50)).toThrow('read failed');
+    expect(h.filter()).toBe(NEAREST);
+  });
+});

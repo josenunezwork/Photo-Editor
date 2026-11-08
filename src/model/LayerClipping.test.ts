@@ -5,6 +5,7 @@ import {
   buildLayerSequence,
   canLayerClipToBelow,
   clippingBaseForLayer,
+  insertionIndexAboveClippingRun,
   normalizeLayerClipping,
   normalizeLayerParentage,
 } from './LayerClipping';
@@ -159,5 +160,33 @@ describe('buildLayerSequence', () => {
       base: { id: 'base' },
       clipped: [{ id: 'color' }, { id: 'grade' }],
     });
+  });
+});
+
+
+describe('insertionIndexAboveClippingRun', () => {
+  it('finds the run end across a clipped group and its descendants', () => {
+    const base = raster('base');
+    const clippedGroup = { ...group('clipped-group'), clipToBelow: true };
+    const child = raster('child', clippedGroup.id);
+    const tail = raster('tail', null, true);
+    const next = raster('next');
+    const layers = [base, clippedGroup, child, tail, next];
+    for (const id of [base.id, clippedGroup.id, tail.id]) {
+      expect(insertionIndexAboveClippingRun(layers, id, null)).toBe(4);
+    }
+    expect(insertionIndexAboveClippingRun(layers, clippedGroup.id, clippedGroup.id)).toBe(2);
+  });
+
+  it('stays within the destination parent when its last run has a group subtree', () => {
+    const parent = group('parent');
+    const base = raster('base', parent.id);
+    const clippedGroup = { ...group('clip', parent.id), clipToBelow: true };
+    const child = raster('child', clippedGroup.id);
+    const unrelated = raster('root-after');
+    const layers = [parent, base, clippedGroup, child, unrelated];
+    expect(insertionIndexAboveClippingRun(layers, base.id, parent.id)).toBe(4);
+    expect(insertionIndexAboveClippingRun(layers, clippedGroup.id, parent.id)).toBe(4);
+    expect(insertionIndexAboveClippingRun(layers, 'missing', parent.id)).toBe(layers.length);
   });
 });

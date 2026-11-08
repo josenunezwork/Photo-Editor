@@ -1,3 +1,6 @@
+import { planPointTextLayerV1, planPointTextPlacementV1, pointTextGrowthEligibleV1, pointTextHasClippedDependentsV1, type PointTextPlacementOperation } from '@/lib/text/pointTextSourcePlan';
+import { TEXT_SOURCE_MEASUREMENT_REFUSAL, TEXT_SOURCE_GROWTH_REFUSAL } from '@/lib/text/textSourceCopy';
+import type { LayerResourceSnapshot } from '@/engine/ResourceManager';
 import { create } from 'zustand';
 import { createTextSourceHistory } from './textSourceHistory';
 import { projectLayerUngroup } from '@/lib/layer/layerUngroup';
@@ -323,6 +326,10 @@ export interface LayerResourceBridge {
   installLayerPixelsChecked?: (layer: Layer, width: number, height: number, pixels: Uint8Array) => boolean;
   /** Atomically stage, install, and attest replacement pixels without disturbing a live source on failure. */
   replaceLayerPixelsChecked?: (layer: Layer, width: number, height: number, pixels: Uint8Array) => boolean;
+  /** Exact native snapshot and checked restoration for source-size changes. */
+  readonly maxTextureSize?: number;
+  captureLayerResourceSnapshot?: (layerId: string, maxBytes: number) => LayerResourceSnapshot | null;
+  restoreLayerResourceSnapshotChecked?: (snapshot: LayerResourceSnapshot, maxBytes: number) => void;
   /** Duplicate a raster source and/or a non-raster layer's mask backing entry. */
   duplicateLayer: (sourceId: string, target: Layer) => void;
   disposeLayer: (layerId: string) => void;
@@ -2172,6 +2179,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     additionalCommandHistoryBytes: number,
     workingBytesPerPixel: number,
     undoDocument?: Document,
+    workingBytesOverride?: number,
   ): boolean => {
     const state = get();
     if (!state.document) return false;
@@ -2179,8 +2187,8 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     // Reserve cumulative pixel allocations within the operation, including
     // readbacks that may await GC, not only the largest live phase. No credit
     // is taken for history retired only after successful publication.
-    const workingBytes = [size.w, size.h].every(value => Number.isSafeInteger(value) && value > 0)
-      ? size.w * size.h * workingBytesPerPixel : Number.NaN;
+    const workingBytes = workingBytesOverride ?? ([size.w, size.h].every(value => Number.isSafeInteger(value) && value > 0)
+      ? size.w * size.h * workingBytesPerPixel : Number.NaN);
     const sources = savedSelectionRetentionSources();
     const histories = new Set([...sources.histories, ...(activeDocumentIsolation ? [activeDocumentIsolation.sourceHistory] : [])]);
     const commands = new Set(sources.commands);
@@ -2944,32 +2952,92 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     if (source.resourceBridge && options?.coalesceKey) {
       throw new Error('Text source history cannot coalesce resource-backed commands.');
     }
+    const sourceDocument = source.document;
+    const bridgeMethods = source.resourceBridge && {
+      copy: source.resourceBridge.copyLayerChecked, restore: source.resourceBridge.restoreLayerChecked,
+      replace: source.resourceBridge.replaceLayerPixelsChecked, install: source.resourceBridge.installLayerPixelsChecked,
+      capture: source.resourceBridge.captureLayerResourceSnapshot, restoreSnapshot: source.resourceBridge.restoreLayerResourceSnapshotChecked,
+      maxTextureSize: source.resourceBridge.maxTextureSize,
+    };
+    const candidate = buildNext(sourceDocument);
+    const candidateLayer = findLayerById(candidate.layers, layerId);
+    if (candidate === sourceDocument || !candidateLayer?.text || textContentEquivalent(layer.text, candidateLayer.text)) return true;
+    const plan = source.resourceBridge ? planPointTextLayerV1(candidateLayer, candidateLayer.text, candidate.layers) : { kind: 'legacy-source' as const, layer: candidateLayer };
+    if (get().document !== sourceDocument || get().history !== source.history || get().resourceBridge !== source.resourceBridge
+      || get().documentReplacementEpoch !== source.documentReplacementEpoch
+      || get().activeLayerId !== source.activeLayerId || get().selectedLayerIds !== source.selectedLayerIds
+      || get().activeEditTarget !== source.activeEditTarget || findLayerById(get().document?.layers, layerId) !== layer
+      || (source.resourceBridge && bridgeMethods && (source.resourceBridge.copyLayerChecked !== bridgeMethods.copy
+        || source.resourceBridge.restoreLayerChecked !== bridgeMethods.restore || source.resourceBridge.replaceLayerPixelsChecked !== bridgeMethods.replace
+        || source.resourceBridge.installLayerPixelsChecked !== bridgeMethods.install || source.resourceBridge.captureLayerResourceSnapshot !== bridgeMethods.capture
+        || source.resourceBridge.restoreLayerResourceSnapshotChecked !== bridgeMethods.restoreSnapshot || source.resourceBridge.maxTextureSize !== bridgeMethods.maxTextureSize))) return false;
+    if (plan.kind === 'refused') {
+      nextDocumentByteAdmissionWarningId += 1;
+      set({ documentByteAdmissionWarning: { id: nextDocumentByteAdmissionWarningId, message: TEXT_SOURCE_MEASUREMENT_REFUSAL } });
+      return false;
+    }
+    const after = plan.kind === 'grow'
+      ? { ...candidate, layers: candidate.layers.map(entry => entry === candidateLayer ? plan.layer : entry) }
+      : candidate;
+    if (plan.kind === 'grow' && (!source.resourceBridge?.captureLayerResourceSnapshot
+      || !source.resourceBridge.restoreLayerResourceSnapshotChecked || !source.resourceBridge.installLayerPixelsChecked
+      || !Number.isSafeInteger(source.resourceBridge.maxTextureSize)
+      || plan.layer.sourceSize.w > source.resourceBridge.maxTextureSize! || plan.layer.sourceSize.h > source.resourceBridge.maxTextureSize!)) {
+      nextDocumentByteAdmissionWarningId += 1;
+      set({ documentByteAdmissionWarning: { id: nextDocumentByteAdmissionWarningId, message: TEXT_SOURCE_GROWTH_REFUSAL } });
+      return false;
+    }
     const beforeId = createId('text-before');
     const resources = createTextSourceHistory({
       layer,
+      plannedLayer: plan.layer,
       beforeId,
       getState: get,
       render: (next, width, height) => renderTextToPixels(next.text!, width, height),
       renderCurrent: renderTextLayerPixels,
-      admit: (retainedBytes, workingBytes) => admitSourceHistoryOrWarn(layer, retainedBytes, workingBytes),
+      admit: (retainedBytes, workingBytes, exactWorkingBytes) => admitSourceHistoryOrWarn(layer, retainedBytes, workingBytes, undefined, exactWorkingBytes),
       onResourceEntry,
       onCleanupFailure: publishHistoryCleanupWarning,
     });
     const historyOptions = { ...options, onRetire: resources.retire };
     try {
-      runDocumentCommand(label, (document) => {
-        const next = buildNext(document);
-        const currentText = findLayerById(document.layers, layerId)?.text;
-        const nextText = findLayerById(next.layers, layerId)?.text;
-        return currentText && nextText && textContentEquivalent(currentText, nextText) ? document : next;
-      }, resources.redo, resources.undo,
-        source.resourceBridge ? [beforeId] : undefined, resources.memoryBytes,
+      runDocumentCommand(label, (document) => document === sourceDocument ? after : document,
+        resources.redo, resources.undo,
+        source.resourceBridge && resources.usesGpuBackup ? [beforeId] : undefined, resources.memoryBytes,
         historyOptions, undefined, true);
-      return true;
+      return after;
     } catch (error) {
       if (resources.isAdmissionError(error)) return false;
       throw error;
     }
+  };
+
+  const runPointTextPlacement = (document: Document, layer: Layer, label: string,
+    target: Readonly<{ x: number; y: number; w: number; h: number }>, operation: PointTextPlacementOperation): boolean => {
+    if (!layer.text || !get().resourceBridge || !pointTextGrowthEligibleV1(layer, layer.text, pointTextHasClippedDependentsV1(layer, document.layers))) return false;
+    const source = get();
+    const bridge = source.resourceBridge;
+    const methods = bridge && { copy: bridge.copyLayerChecked, restore: bridge.restoreLayerChecked,
+      replace: bridge.replaceLayerPixelsChecked, install: bridge.installLayerPixelsChecked,
+      capture: bridge.captureLayerResourceSnapshot, restoreSnapshot: bridge.restoreLayerResourceSnapshotChecked,
+      maxTextureSize: bridge.maxTextureSize };
+    const plannedText = planPointTextPlacementV1(layer, target, operation, MIN_TEXT_FONT_SIZE, MAX_TEXT_FONT_SIZE);
+    if (get().document !== document || get().history !== source.history || get().resourceBridge !== source.resourceBridge
+      || get().documentReplacementEpoch !== source.documentReplacementEpoch || get().activeLayerId !== source.activeLayerId
+      || get().selectedLayerIds !== source.selectedLayerIds || get().activeEditTarget !== source.activeEditTarget
+      || findLayerById(get().document?.layers, layer.id) !== layer
+      || (bridge && methods && (bridge.copyLayerChecked !== methods.copy || bridge.restoreLayerChecked !== methods.restore
+        || bridge.replaceLayerPixelsChecked !== methods.replace || bridge.installLayerPixelsChecked !== methods.install
+        || bridge.captureLayerResourceSnapshot !== methods.capture || bridge.restoreLayerResourceSnapshotChecked !== methods.restoreSnapshot
+        || bridge.maxTextureSize !== methods.maxTextureSize))) return true;
+    if (!plannedText) {
+      nextDocumentByteAdmissionWarningId += 1;
+      set({ documentByteAdmissionWarning: { id: nextDocumentByteAdmissionWarningId, message: TEXT_SOURCE_MEASUREMENT_REFUSAL } });
+      return true;
+    }
+    runTextDocumentCommand(label, layer.id, current => updateLayer(current, layer.id,
+      targetLayer => targetLayer === layer ? { ...targetLayer, text: plannedText } : targetLayer));
+    return true;
   };
 
   const runOperatorDocumentCommand = (
@@ -3009,7 +3077,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       parentId: parentForNewLayer(before),
     });
     layer.vector = content;
-    const index = insertionIndexAboveActive(before);
+    const index = insertionIndexAboveActive(before, layer.parentId);
 
     runDocumentCommand(
       label,
@@ -4725,7 +4793,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         height: before.height,
         parentId,
       });
-      const index = insertionIndexAboveActive(before);
+      const index = insertionIndexAboveActive(before, layer.parentId);
       const fillColor = layerFillColor(fill, get().foregroundColor, get().backgroundColor);
 
       // A new layer retains a document-sized RGBA16F texture; admit that growth
@@ -4769,7 +4837,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         height: before.height,
         parentId,
       });
-      const index = insertionIndexAboveActive(before);
+      const index = insertionIndexAboveActive(before, group.parentId);
 
       runDocumentCommand('Add group', (document) => insertLayer(document, group, index));
     },
@@ -5702,7 +5770,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         parentId: parentForNewLayer(before),
       });
       layer.text = text;
-      const index = insertionIndexAboveActive(before);
+      const index = insertionIndexAboveActive(before, layer.parentId);
 
       runDocumentCommand(
         'Add text layer',
@@ -5799,6 +5867,9 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         return;
       }
 
+      if (runPointTextPlacement(document, layer, TEXT_CENTER_LABELS[axis],
+        { x: 0, y: 0, w: document.width, h: document.height },
+        axis === 'horizontal' ? 'center-horizontal' : axis === 'vertical' ? 'center-vertical' : 'center-both')) return;
       const selection = textToSelection(layer.text, document.width, document.height);
 
       if (!selection.bounds) {
@@ -5833,6 +5904,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         return;
       }
 
+      if (runPointTextPlacement(document, layer, TEXT_FIT_LABELS[target], fitBounds, 'fit-width')) return;
       const currentSelection = textToSelection(layer.text, document.width, document.height);
 
       if (!currentSelection.bounds) {
@@ -5879,6 +5951,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         return;
       }
 
+      if (runPointTextPlacement(document, layer, TEXT_BOX_FIT_LABELS[target], fitBounds, 'fit-bounds')) return;
       const currentSelection = textToSelection(layer.text, document.width, document.height);
 
       if (!currentSelection.bounds) {
@@ -5956,6 +6029,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
           () => { result.resourceEntered = true; },
         );
         if (!ran && result.after) return 'mutation-refused';
+        if (ran && typeof ran === 'object' && result.after) result.after = ran;
       } catch {
         // Resource entry can precede model publication; neither a thrown bridge
         // nor a later notification failure proves that the pixels stayed intact.
@@ -6025,6 +6099,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
           () => { result.resourceEntered = true; },
         );
         if (!ran && result.after) return 'target-unavailable';
+        if (ran && typeof ran === 'object' && result.after) result.after = ran;
       } catch {
         return result.resourceEntered || get().document !== source.document || get().history !== source.history
           ? 'publication-unconfirmed' : 'target-unavailable';
@@ -6290,7 +6365,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         effects: [node],
         parentId: parentForNewLayer(before),
       });
-      const index = insertionIndexAboveActive(before);
+      const index = insertionIndexAboveActive(before, layer.parentId);
       const after = insertLayer(before, layer, index);
 
       const command: Command = {

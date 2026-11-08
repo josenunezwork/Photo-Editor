@@ -18,6 +18,21 @@ function pointer(editor: HTMLElement, type: 'pointercancel' | 'pointerdown' | 'p
 }
 
 describe('InlineTextEditor deferred mount', () => {
+  it('measures text without assigning percentage canvas font stretch', () => {
+    const assignments = vi.fn();
+    const context = { font: '', set fontStretch(value: string) { assignments(value); },
+      measureText: (value: string) => ({ width: value.length * 8, actualBoundingBoxAscent: 8, actualBoundingBoxDescent: 2 }) };
+    const getContext = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(context as unknown as CanvasRenderingContext2D);
+    try {
+      render(<InlineTextEditor ariaLabel="Edit text" fallbackHeight={24} inputRef={createRef<HTMLTextAreaElement>()}
+        onCancel={vi.fn()} onChange={vi.fn()} onCommit={vi.fn()}
+        text={{ align: 'left', bold: false, color: '#fff', content: 'Hello', fontFamily: 'Arial', fontSize: 18,
+          fontStretch: 82, italic: false, letterSpacing: 0, lineHeight: 1.25, x: 0, y: 0 }} value="Hello" zoom={1} />);
+      expect(assignments).not.toHaveBeenCalled();
+      expect(screen.getByRole('textbox', { name: 'Edit text' })).toBeTruthy();
+    } finally { getContext.mockRestore(); }
+  });
+
   it('drags across shaped caret stops through the host source-point mapping', () => {
     const inputRef = createRef<HTMLTextAreaElement>();
     const getContext = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);

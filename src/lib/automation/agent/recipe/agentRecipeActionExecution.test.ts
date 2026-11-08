@@ -41,6 +41,17 @@ describe('closed Agent recipe action execution', () => {
     useEditorStore.getState().redo(); expect(clippingBaseForLayer(useEditorStore.getState().document!.layers, clipped.id)?.id).toBe(base.id);
   });
 
+  it('keeps text as a child when the active layer is the destination group', () => {
+    const group = createGroupLayer({ id: 'group', name: 'Group', width: 80, height: 40 });
+    const child = createRasterLayer({ id: 'child', name: 'Child', width: 80, height: 40, parentId: group.id });
+    const sibling = createRasterLayer({ id: 'sibling', name: 'Sibling', width: 80, height: 40 });
+    const document = createDocument({ name: 'Grouped', width: 80, height: 40, layers: [group, child, sibling], activeLayerId: group.id });
+    const text = buildAgentTextLayerV1(document, { content: 'Text' }, group.id);
+    const after = buildAddTextLayerDocumentV1(document, text);
+    expect(after.layers.map((layer) => layer.id)).toEqual([group.id, text.id, child.id, sibling.id]);
+    expect(after.layers[1]?.parentId).toBe(group.id);
+  });
+
   it('builds exact bundled typography without changing the source document revision', () => {
     const document = fixture(12);
     const action = {

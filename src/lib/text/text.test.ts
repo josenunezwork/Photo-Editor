@@ -1,8 +1,28 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { normalizeTextRuns, type ResolvedRunStyle, type TextContent } from '@/model/Layer';
 
 import { resolveTextEditingLayout } from './textEditing';
+import { renderTextToPixels } from './text';
+
+it('renders with the default canvas width without assigning invalid percentage stretch', () => {
+  const assignments = vi.fn();
+  const context = {
+    font: '', textAlign: 'left', textBaseline: 'top', fillStyle: '',
+    set fontStretch(value: string) { assignments(value); },
+    clearRect: vi.fn(), fillText: vi.fn(),
+    measureText: (value: string) => ({ width: value.length * 8, actualBoundingBoxAscent: 8, actualBoundingBoxDescent: 2 }),
+    getImageData: () => ({ data: new Uint8ClampedArray(64 * 32 * 4).fill(17) }),
+  };
+  vi.stubGlobal('document', { createElement: () => ({ width: 64, height: 32, getContext: () => context }) });
+  try {
+    const text: TextContent = { content: 'Label', fontFamily: 'Arial', fontSize: 12, color: '#fff', align: 'left',
+      bold: false, italic: false, letterSpacing: 0, lineHeight: 1, x: 0, y: 0 };
+    expect(renderTextToPixels({ ...text, fontStretch: 100 }, 64, 32)).toEqual(renderTextToPixels({ ...text, fontStretch: 82 }, 64, 32));
+    expect(assignments).not.toHaveBeenCalled();
+    expect(context.fillText).toHaveBeenCalled();
+  } finally { vi.unstubAllGlobals(); }
+});
 
 /**
  * `TextLayout.lines` as plain strings — what the pre-CS3a `wrapTextLines`

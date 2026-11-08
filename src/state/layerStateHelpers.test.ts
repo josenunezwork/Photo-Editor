@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it } from 'vitest';
 
 import { createDocument, flattenLayerTreeTopDown } from '@/model/Document';
 import { createGroupLayer, createRasterLayer, findLayerById } from '@/model/Layer';
+import { clippingBaseForLayer } from '@/model/LayerClipping';
+import { createVectorFill, createVectorStroke } from '@/model/VectorContent';
 
 import { useEditorStore } from './editorStore';
 import { expandAncestorGroups, insertLayer, parentForNewLayer, reorderLayerSet } from './layerStateHelpers';
@@ -142,3 +144,68 @@ describe('adding into a collapsed group through the editor store', () => {
     expect(findLayerById(document.layers, 'outer')?.collapsed).toBe(true);
   });
 });
+
+
+describe('independent layer insertion near clipping runs', () => {
+  it.each(['artwork', 'shade', 'highlight'])('preserves the bag-like run when %s is active', (activeId) => {
+    const bag = createGroupLayer({ id: 'bag', name: 'Bag', width: 40, height: 40 });
+    const backdrop = createRasterLayer({ id: 'backdrop', name: 'Backdrop', width: 40, height: 40, parentId: bag.id });
+    const artwork = createRasterLayer({ id: 'artwork', name: 'Artwork', width: 40, height: 40, parentId: bag.id });
+    const shade = createRasterLayer({ id: 'shade', name: 'Shade', width: 40, height: 40, parentId: bag.id, clipToBelow: true });
+    const highlight = createRasterLayer({ id: 'highlight', name: 'Highlight', width: 40, height: 40, parentId: bag.id, clipToBelow: true });
+    const document = createDocument({ id: 'bag-document', name: 'Bag', width: 40, height: 40, layers: [bag, backdrop, artwork, shade, highlight], activeLayerId: activeId });
+    useEditorStore.getState().setDocument(document);
+    useEditorStore.getState().addAdjustmentLayer('exposure');
+    const after = useEditorStore.getState().document!;
+    expect(clippingBaseForLayer(after.layers, shade.id)?.id).toBe(artwork.id);
+    expect(clippingBaseForLayer(after.layers, highlight.id)?.id).toBe(artwork.id);
+    expect(after.layers.map((layer) => layer.id).slice(0, 5)).toEqual([bag.id, backdrop.id, artwork.id, shade.id, highlight.id]);
+    expect(after.layers[5]?.type).toBe('adjustment');
+    expect(after.layers.find((layer) => layer.id === shade.id)).toBe(shade);
+    useEditorStore.getState().undo();
+    expect(clippingBaseForLayer(useEditorStore.getState().document!.layers, highlight.id)?.id).toBe(artwork.id);
+    useEditorStore.getState().redo();
+    expect(clippingBaseForLayer(useEditorStore.getState().document!.layers, highlight.id)?.id).toBe(artwork.id);
+  });
+});
+
+
+it('uses a selected group as the parent for a new child but as the sibling anchor for a new group', () => {
+  const base = createRasterLayer({ id: 'base', name: 'Base', width: 40, height: 40 });
+  const clippedGroup = createGroupLayer({ id: 'clip-group', name: 'Clip group', width: 40, height: 40, clipToBelow: true });
+  const child = createRasterLayer({ id: 'child', name: 'Child', width: 40, height: 40, parentId: clippedGroup.id });
+  const tail = createRasterLayer({ id: 'tail', name: 'Tail', width: 40, height: 40, clipToBelow: true });
+  const document = createDocument({ name: 'Clipped group', width: 40, height: 40, layers: [base, clippedGroup, child, tail], activeLayerId: clippedGroup.id });
+  useEditorStore.getState().setDocument(document);
+  useEditorStore.getState().addLayer();
+  let after = useEditorStore.getState().document!;
+  expect(after.layers[2]?.parentId).toBe(clippedGroup.id);
+  expect(clippingBaseForLayer(after.layers, tail.id)?.id).toBe(base.id);
+  useEditorStore.getState().undo();
+  useEditorStore.getState().addGroup();
+  after = useEditorStore.getState().document!;
+  expect(after.layers.map((layer) => layer.id).slice(0, 4)).toEqual([base.id, clippedGroup.id, child.id, tail.id]);
+  expect(after.layers[4]).toMatchObject({ type: 'group', parentId: null });
+  expect(clippingBaseForLayer(after.layers, tail.id)?.id).toBe(base.id);
+});
+
+
+it.each(['raster', 'group', 'text', 'shape', 'adjustment'] as const)(
+  'keeps an existing clip anchored when adding an independent %s',
+  (kind) => {
+    const base = createRasterLayer({ id: 'base', name: 'Base', width: 40, height: 40 });
+    const clip = createRasterLayer({ id: 'clip', name: 'Clip', width: 40, height: 40, clipToBelow: true });
+    const document = createDocument({ name: 'Clipped', width: 40, height: 40, layers: [base, clip], activeLayerId: base.id });
+    useEditorStore.getState().setDocument(document);
+    const state = useEditorStore.getState();
+    if (kind === 'raster') state.addLayer();
+    if (kind === 'group') state.addGroup();
+    if (kind === 'text') state.addTextLayer({ content: 'Headline' });
+    if (kind === 'shape') state.addShapeLayer('rect', { x: 1, y: 1, w: 10, h: 10 }, { fill: createVectorFill({ color: '#ff0000' }), stroke: createVectorStroke({ color: '#000000' }) });
+    if (kind === 'adjustment') state.addAdjustmentLayer('exposure');
+    const after = useEditorStore.getState().document!;
+    expect(after.layers.slice(0, 2).map((layer) => layer.id)).toEqual([base.id, clip.id]);
+    expect(after.layers).toHaveLength(3);
+    expect(clippingBaseForLayer(after.layers, clip.id)?.id).toBe(base.id);
+  },
+);
