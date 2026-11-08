@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "f19d515218c69b0eadbbd7e7de3142768ed691c7",
-  "editorRevision": "f19d515218c69b0eadbbd7e7de3142768ed691c7",
+  "qualifiedBase": "d2ce682b1acc16a6407e44f2837b2f052aca19fa",
+  "editorRevision": "d2ce682b1acc16a6407e44f2837b2f052aca19fa",
   "files": [
     {
       "path": "index.html",
@@ -3111,8 +3111,8 @@
     },
     {
       "path": "src/engine/Compositor.ts",
-      "sha256": "2332f7cd57bfbb7b53b42be5b14011dea19ec95f32ab0e524ea0403aa0c8de98",
-      "bytes": 146241
+      "sha256": "79939d0cdff489745cf5bc5a634b132716c245c56f20cc17be3e71005bbc2d82",
+      "bytes": 146429
     },
     {
       "path": "src/engine/CompositorReadback.ts",
@@ -3126,8 +3126,8 @@
     },
     {
       "path": "src/engine/ResourceManager.ts",
-      "sha256": "c5e9826e09ca75488424a01f22e539683afcce8fe0d3eefffffcbb1051681cfc",
-      "bytes": 40777
+      "sha256": "f0335466fd1d4b29ff071af050a2f01fb747de9421b6cda4d3b2dfb46ec25d37",
+      "bytes": 42770
     },
     {
       "path": "src/engine/agentDocumentGeometryResourceCodec.ts",
@@ -3201,8 +3201,8 @@
     },
     {
       "path": "src/engine/gl/rawTextureSnapshot.ts",
-      "sha256": "9cb70adfffe38987a6e271fad3c48f8dd613c36d926249026ed4946bc77810c2",
-      "bytes": 13271
+      "sha256": "dce62c68c05fc122ed3cd10794fba00c2416625b28a2c838ecb7d0d4cecf811a",
+      "bytes": 17383
     },
     {
       "path": "src/engine/gl/rawTextureTileSnapshot.ts",
@@ -6846,8 +6846,8 @@
     },
     {
       "path": "src/lib/document/documentStats.ts",
-      "sha256": "96d29128c9b20f7f134c334fd98c5938ab246cd9a63fe5b41255d40560b96db3",
-      "bytes": 8722
+      "sha256": "59339194e354ee642dc6bd0758cda8cd91789fae4633fc6ee1c284cb9a6fd144",
+      "bytes": 8840
     },
     {
       "path": "src/lib/document/documentTabTransitionOutcome.ts",
@@ -6856,8 +6856,8 @@
     },
     {
       "path": "src/lib/document/documentTabs.ts",
-      "sha256": "2aa7b973ce0316be43062d24c50e8692a6156677d268a8ae5733d6b294790807",
-      "bytes": 11576
+      "sha256": "6359379997ff54b37c1c2e7dbfa7e769d3190b3bf67207cf1883f5daa2b6cfb3",
+      "bytes": 11694
     },
     {
       "path": "src/lib/effect/effectComparison.ts",
@@ -7351,8 +7351,8 @@
     },
     {
       "path": "src/lib/library/projectDocuments.ts",
-      "sha256": "d5e790b2681c3f7e13babc4fd3df835b3f17367006bbc2f4a5acb733df5220ce",
-      "bytes": 35350
+      "sha256": "511ce84c6184c9bcd1cc1b21aee495db51f22fcb4445adcf534fd84697d57b78",
+      "bytes": 35722
     },
     {
       "path": "src/lib/library/projectStats.ts",
@@ -7706,8 +7706,8 @@
     },
     {
       "path": "src/lib/platform/sessionRecovery.ts",
-      "sha256": "ddd755fd33eae72f07957eb0278da128e93bba21a7591d31d9d7b9cd9a7984fe",
-      "bytes": 61434
+      "sha256": "71d891bf5bd8e61d2f0f012850ceda9dd10e8c8dd50ae3cfdbe8d012f7dba961",
+      "bytes": 62085
     },
     {
       "path": "src/lib/platform/swUpdate.ts",
@@ -7725,9 +7725,14 @@
       "bytes": 3818
     },
     {
+      "path": "src/lib/project/embeddedSourceArchive.ts",
+      "sha256": "ce5a06fe89ac456c1ec00e3d2f93b498444af253f2d8c2df2d16999cc1d896c2",
+      "bytes": 2944
+    },
+    {
       "path": "src/lib/project/gimpshop.ts",
-      "sha256": "62406eefb4172fb034135f19223af2843dcf80faf591f623334911847d1b23d5",
-      "bytes": 57684
+      "sha256": "07028d01e05b47314cf655de6e4b8d8ebe0cb988096975e99184c78af691e479",
+      "bytes": 60277
     },
     {
       "path": "src/lib/project/layeredExportWorkflow.ts",
@@ -7741,8 +7746,8 @@
     },
     {
       "path": "src/lib/project/photoshop.ts",
-      "sha256": "4df4a61b319bb7f826716bf2d2401e6137685b2cfee7af905cb6b96c229547de",
-      "bytes": 107575
+      "sha256": "be67c07c5c42e9b79d295b7f1229ba0ede62a0cf3909f9a3100f636c2b278c7f",
+      "bytes": 109986
     },
     {
       "path": "src/lib/project/photoshopAdjustmentImport.ts",
@@ -7753,6 +7758,16 @@
       "path": "src/lib/project/photoshopCopy.ts",
       "sha256": "74b1656bffd946baf76f52e8675f1d05c8a1f472dbb317284918bb4d2740f7c5",
       "bytes": 207
+    },
+    {
+      "path": "src/lib/project/photoshopEmbeddedSourceEnvelope.ts",
+      "sha256": "ca61ae7276234768d9831409ee979ad6d6d671324826eb3f70dccec396e8d8ef",
+      "bytes": 6832
+    },
+    {
+      "path": "src/lib/project/photoshopEmbeddedSources.ts",
+      "sha256": "740fa80efbce819b9460918f3e1495d4e801219abb15c695694e939379b1d618",
+      "bytes": 2508
     },
     {
       "path": "src/lib/project/photoshopTextExport.ts",
@@ -8311,13 +8326,18 @@
     },
     {
       "path": "src/model/Document.ts",
-      "sha256": "c10446321b6b8fff31cbd6e0a07ad6a8da59bb6294e213a42de54a07ce0c7c6c",
-      "bytes": 17494
+      "sha256": "564b081afc471df78370eca7a4538247f123ef99cae979422a3e5fd19dc7e313",
+      "bytes": 17794
     },
     {
       "path": "src/model/EditorValueTypes.ts",
       "sha256": "1751051121ff7ef5eb70d1b1bb143bddfcdf149cda547b1a076c3bec6042eaab",
       "bytes": 10338
+    },
+    {
+      "path": "src/model/EmbeddedSource.ts",
+      "sha256": "f75bc03e36cc300a1cd4e8e1caf2b1822608808e9e38709611d540612cc69ca5",
+      "bytes": 1807
     },
     {
       "path": "src/model/Guide.ts",
@@ -8331,8 +8351,8 @@
     },
     {
       "path": "src/model/Layer.ts",
-      "sha256": "0270f4612065dcf7928acdfebc1f3e9ed9557a24035653d54ad30216a08296b9",
-      "bytes": 49425
+      "sha256": "282b7d7d64fa2021b37e2f84ebe0873c07a869fd26a4d20135b17023ff008e23",
+      "bytes": 49651
     },
     {
       "path": "src/model/LayerClipping.ts",
@@ -11645,9 +11665,19 @@
       "bytes": 1346
     },
     {
+      "path": "src/ui/canvas/hooks/replaceContentsMemory.ts",
+      "sha256": "927e56aca7a26bf72374d566536ba3085731aee93cb52d6ff48d23647765577e",
+      "bytes": 904
+    },
+    {
       "path": "src/ui/canvas/hooks/replaceContentsStage.ts",
       "sha256": "1e161e33f7670197ab54ad81d8f710d49ce1ce41324bcfaccf91b83db420401a",
       "bytes": 3735
+    },
+    {
+      "path": "src/ui/canvas/hooks/smartObjectPreviewCopy.ts",
+      "sha256": "2d408d4296a1a009b753e026f1993071e8b738c15694b28d945163ec76bc9647",
+      "bytes": 457
     },
     {
       "path": "src/ui/canvas/hooks/useAgentCanvasGateway.ts",
@@ -11686,8 +11716,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/useDocumentIO.ts",
-      "sha256": "b25995d7acd1327dac9d67f39912898a03a0f8e59fa8e51e906a7adf25444cca",
-      "bytes": 183874
+      "sha256": "f4538ace62dd72897f4760ae483c254fba1889a73c17b7460d10bb17ebe791a8",
+      "bytes": 184792
     },
     {
       "path": "src/ui/canvas/hooks/useDrawableTarget.ts",
