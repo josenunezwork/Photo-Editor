@@ -86,6 +86,8 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - The optional agentic build can use a paired local SAM 2.1 worker to preview point- or rectangle-prompted object masks and apply an ordinary selection with Undo. Inference runs on the Mac GPU; the existing offline selection model remains available.
 
 ### Fixed
+- Project Hub keeps Create a Project fully visible on short desktop screens by placing the two batch launchers side by side. Narrow screens retain the stacked layout.
+- Image tasks stop reliably when observers interrupt teardown and retain queued directions during startup. Reviews honor the remaining inspection allowance and preserve the prior useful candidate when it is exhausted.
 - Layered PSD export reports a separate lossy warning for each Smart Object preview layer, identifying the raster-only result and unavailable embedded source.
 - Edits to existing text retain the original native pixels for Undo and the first edited raster for Redo. Content, formatting, presets, centering and fitting use the same resource-backed history, including cursor recovery after a completed publication triggers a subscriber error. Text keeps its existing source dimensions.
 - Image diagnostic and marketplace size messages use the shared dimension formatter.

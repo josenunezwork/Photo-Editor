@@ -1885,3 +1885,11 @@ at 1280 × 560. The five-context census passes without changing its baseline;
 both phone Start captures remain byte-identical to the preceding run. Related
 verification passes 157 tests, and the fresh build stays within every existing
 bundle budget.
+
+Fresh native preparation and verification on 727809a72 take 50.225 and 50.066
+seconds. The landscape and square cards complete all 46 ordinary UI checks,
+including separate text, detail and marker edits, Undo/Redo, and saved-project
+reopen. Their combined UI trial takes 91.481 seconds and closes its owned server,
+browser profiles and temporary source copy naturally. Original inputs and all
+tracked source files remain unchanged. The preceding full gate passed 25,556
+unit tests and 496 browser tests before exposing the now-corrected Start clipping.
