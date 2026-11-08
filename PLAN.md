@@ -1878,3 +1878,10 @@ the existing reconciliation, deadline, capability and crop contracts. Exact call
 accounting, preservation and cancellation checks remain; native Base64 behavior is
 tested in Chromium and fallback decoding in Node. This evidence does not establish
 downloaded-PSD font compatibility or growth beyond cropped text sources.
+
+Wide Start screens place the two batch launchers side by side, preserving their
+44 px targets and narrow-screen stack. This keeps Create a Project fully visible
+at 1280 × 560. The five-context census passes without changing its baseline;
+both phone Start captures remain byte-identical to the preceding run. Related
+verification passes 157 tests, and the fresh build stays within every existing
+bundle budget.

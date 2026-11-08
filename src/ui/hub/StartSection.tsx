@@ -198,15 +198,17 @@ export function StartSection({
             </button>
         </div>
 
-        <button
-          className="focus-ring mt-3 min-h-11 w-full rounded border border-border bg-panel-raised px-3 py-3 text-left text-[12px] font-medium text-primary hover:bg-hover"
-          onClick={() => setMarketplaceOpen(true)}
-          type="button"
-        >
-          <span>{START_SECTION_COPY.marketplace}</span>
-        </button>
-        <button type="button" className="focus-ring mt-3 min-h-11 w-full rounded border border-border bg-panel-raised px-4 text-sm text-primary hover:bg-hover"
-          onClick={() => setImageSizePackOpen(true)}>{START_SECTION_COPY.imageSizes}</button>
+        <div className="mt-3 grid grid-cols-1 gap-3 lg:grid-cols-2">
+          <button
+            className="focus-ring min-h-11 w-full rounded border border-border bg-panel-raised px-3 py-3 text-left text-[12px] font-medium text-primary hover:bg-hover"
+            onClick={() => setMarketplaceOpen(true)}
+            type="button"
+          >
+            <span>{START_SECTION_COPY.marketplace}</span>
+          </button>
+          <button type="button" className="focus-ring min-h-11 w-full rounded border border-border bg-panel-raised px-4 text-sm text-primary hover:bg-hover"
+            onClick={() => setImageSizePackOpen(true)}>{START_SECTION_COPY.imageSizes}</button>
+        </div>
         {imageSizePackOpen ? <ImageSizePackOwner onClose={() => setImageSizePackOpen(false)} /> : null}
         <Suspense fallback={null}>
           {marketplaceOpen ? <MarketplaceBatchDialog onClose={() => setMarketplaceOpen(false)} /> : null}
