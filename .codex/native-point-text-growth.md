@@ -5,8 +5,7 @@
 Read `AGENTS.md`, `PLAN.md`, `docs/agents/spec-authoring.md`, and
 [PSD text source history](psd-text-source-history.md). That historical P0
 handoff describes its original same-size scope. This follow-on does not amend
-that history. The implementation remains an isolated candidate. Local runtime
-evidence is scoped below; the full landing gate remains open. PSD-font admission
+that history. Local runtime evidence is scoped below; the full landing gate remains required. PSD-font admission
 and checked-agent growth remain separate boundaries.
 
 The audience is the implementing and verifying team. The intended result is an
@@ -138,7 +137,7 @@ picker, model-directed text choice, or excluded masked and transformed growth.
 
 ## Combined integration evidence
 
-The current combined candidate received independent review of 44 stages,
+The current combined candidate received independent review of 44 images,
 including 38 exact captures and six fresh screens. Twenty same-browser glyph
 oracles found no lost pixels; seven native layers survived reopen and a second
 edit with Undo. The evidence is bounded to these prescribed actions and does not

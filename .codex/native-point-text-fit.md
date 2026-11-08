@@ -1,8 +1,7 @@
 # Native point-text fit containment
 
 Read `AGENTS.md`, `PLAN.md`, `docs/agents/spec-authoring.md`, and
-`native-point-text-growth.md` before changing this slice. This remains an isolated
-candidate; the full landing gate remains open.
+`native-point-text-growth.md` before changing this slice. The full landing gate remains required.
 
 The actual italic Fit to Canvas trial measured ink wider than the canvas after
 rounding the proposed font size upward. Fit must measure its final font size and
@@ -50,7 +49,7 @@ font fidelity or model-directed editing.
 
 ## Combined integration evidence
 
-The current combined candidate received independent review of 44 stages,
+The current combined candidate received independent review of 44 images,
 including 38 exact captures and six fresh screens. Twenty same-browser glyph
 oracles found no lost pixels; seven native layers survived reopen and a second
 edit with Undo. The evidence is bounded to these prescribed actions and does not

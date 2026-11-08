@@ -1903,8 +1903,9 @@ and visible compositions intact during ordinary revisions. Embedded-original
 retention and native-v7 archive work are outside this candidate. The combined candidate passed quick verification (10,591 tests, 19 existing
 skips), 27 supplemental browser tests and 14 real-input process checks. The
 working-set trial completed 46 ordinary UI checks, 29 resource checks and 16
-exact attributed PNG comparisons. Point-text review covered 44 stages, including
-20 glyph oracles and a native second edit with Undo. Replacement preserved the
+exact attributed PNG comparisons. Point-text review covered 44 images,
+including 20 glyph oracles and a native second edit with Undo. Replacement
+preserved the
 scene and native reopen; its first run stopped during a second revision with the
 Inspector open, and a separate continuation completed that revision with exact
 Undo/Redo. Independent visual review accepted both prescribed raster replacements
