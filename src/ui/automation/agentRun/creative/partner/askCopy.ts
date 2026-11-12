@@ -27,7 +27,12 @@ export const ASK_COPY = Object.freeze({
   pacingDetails: 'Choose How Ask Helps',
   moreOptions: 'More Options',
   dropPhoto: 'Drop a photo anywhere in the window, or choose one.',
-  starters: 'Starting points', photoPreviewAlt: (name: string) => `Your photo: ${name}`, trySample: 'Try a Sample',
+  starters: 'Starting points',
+  quickEditsCan: `Ask’s quick edits can change ${ASK_TREATMENT_LIST}. Try one of these, or reword your request.`,
+  quickEditsNeedOneLayer: (layers: number) => `Ask’s quick edits work on a single-layer photo, and this document has ${String(layers)} layers.`,
+  flattenImage: 'Flatten Image', flattenMeaning: 'Flattening merges the layers into one. Undo restores them.',
+  sendToEngine: 'Send to the Image Engine', engineCanMeaning: 'The image engine works on the whole document as you see it.',
+  help: 'What Ask can do here', photoPreviewAlt: (name: string) => `Your photo: ${name}`, trySample: 'Try a Sample',
   keepReassurance: 'Nothing in your document changes until you choose Keep.',
   markArea: 'Mark Area', markUnavailable: 'Prepare a checked draft before marking an area.',
   initialLabel: 'What would you like to change?', correctionLabel: 'What would you change next?',
@@ -232,7 +237,22 @@ export function askComposerLabel(continuation: boolean): string {
 }
 
 /** First-request starters for the empty state: a chip writes its sentence into the composer and sends nothing. */
-export const ASK_STARTERS: readonly Readonly<{ id: string; label: string; text: string }>[] = Object.freeze([
+export type AskStarter = Readonly<{ id: string; label: string; text: string }>;
+
+/**
+ * Requests Ask's own on-device edits serve, word for word. A starter must never lead to a refusal, so the policy test
+ * runs each one through the on-device interpreter.
+ */
+export const ASK_STARTERS: readonly AskStarter[] = Object.freeze([
+  Object.freeze({ id: 'warmer', label: 'Warmer', text: 'Make it warmer' }),
+  Object.freeze({ id: 'brighter', label: 'Brighter', text: 'Make it brighter' }),
+  Object.freeze({ id: 'contrast', label: 'More Contrast', text: 'Increase contrast' }),
+  Object.freeze({ id: 'vivid', label: 'More Vivid', text: 'Increase vibrance' }),
+  Object.freeze({ id: 'sharper', label: 'Sharper', text: 'Sharpen it' }),
+]);
+
+/** Requests for the image engine; offered only while it is connected, because the on-device edits cannot serve them. */
+export const ASK_ENGINE_STARTERS: readonly AskStarter[] = Object.freeze([
   Object.freeze({ id: 'white-background', label: 'White Background', text: 'Put the product on a pure white background, centered, filling most of the frame.' }),
   Object.freeze({ id: 'contact-shadow', label: 'Add a Shadow', text: 'Add a soft, natural contact shadow under the product.' }),
   Object.freeze({ id: 'recolor', label: 'Recolor…', text: 'Recolor the product to ' }),

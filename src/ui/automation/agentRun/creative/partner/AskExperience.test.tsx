@@ -7,7 +7,7 @@ import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePa
 import { AskExperience, type AskExperienceProps } from './AskExperience';
 import { AskCanvasStatus } from './AskCanvasStatus';
 import type { AskBodyView, AskDraft } from './askPresentationTypes';
-import { ASK_COPY, ASK_REFUSAL_COPY, ASK_STARTERS } from './askCopy';
+import { ASK_COPY, ASK_ENGINE_STARTERS, ASK_REFUSAL_COPY, ASK_STARTERS } from './askCopy';
 
 afterEach(cleanup);
 
@@ -43,6 +43,47 @@ describe('Ask controlled continuity and admission', () => {
     expect(screen.getByAltText(ASK_COPY.photoPreviewAlt('Portrait')).getAttribute('src')).toBe('data:image/png;base64,AAAA');
     view.rerender(<AskExperience {...props({ sourceLabel: 'Portrait', photoPreviewUrl: 'data:image/png;base64,AAAA' })} />);
     expect(screen.queryByAltText(ASK_COPY.photoPreviewAlt('Portrait'))).toBeNull();
+  });
+
+  it('answers a request the quick edits cannot serve with what they can do, as choices', () => {
+    const onDraftChange = vi.fn();
+    const refused = creativeAssignmentViewFixtureV1({ brief: null, refusal: 'unsupported' });
+    render(<AskExperience {...props({ view: refused, draft: { text: 'Remove the background', context: refused.inputContext }, onDraftChange })} />);
+    const help = screen.getByRole('region', { name: ASK_COPY.help });
+    expect(within(help).getByText(ASK_COPY.quickEditsCan)).toBeTruthy();
+    fireEvent.click(within(help).getByRole('button', { name: ASK_STARTERS[0]!.label }));
+    expect(onDraftChange).toHaveBeenCalledWith({ text: ASK_STARTERS[0]!.text, context: refused.inputContext });
+    // No engine is connected, so it is not offered.
+    expect(screen.queryByRole('button', { name: ASK_COPY.sendToEngine })).toBeNull();
+  });
+
+  it('offers the image engine for the refused words when it is connected, and its own starters', () => {
+    const onSendToEngine = vi.fn();
+    const refused = creativeAssignmentViewFixtureV1({ brief: null, refusal: 'unsupported' });
+    const view = render(<AskExperience {...props({ view: refused, draft: { text: 'Remove the background', context: refused.inputContext }, onSendToEngine })} />);
+    fireEvent.click(screen.getByRole('button', { name: ASK_COPY.sendToEngine }));
+    expect(onSendToEngine).toHaveBeenCalledExactlyOnceWith('Remove the background');
+    view.rerender(<AskExperience {...props({ view: creativeAssignmentViewFixtureV1({ brief: null }), onSendToEngine })} />);
+    const starters = screen.getByRole('group', { name: ASK_COPY.starters });
+    expect(within(starters).getAllByRole('button').map(button => button.textContent)).toEqual(ASK_ENGINE_STARTERS.map(starter => starter.label));
+  });
+
+  it('says why a layered document cannot take quick edits and offers Flatten instead of starters that would be refused', () => {
+    const onFlattenImage = vi.fn();
+    const layered = { ...creativeAssignmentViewFixtureV1({ brief: null }), source: null };
+    const view = render(<AskExperience {...props({ view: layered, documentLayerCount: 7, onFlattenImage })} />);
+    const help = screen.getByRole('region', { name: ASK_COPY.help });
+    expect(within(help).getByText(ASK_COPY.quickEditsNeedOneLayer(7))).toBeTruthy();
+    fireEvent.click(within(help).getByRole('button', { name: ASK_COPY.flattenImage }));
+    expect(onFlattenImage).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('group', { name: ASK_COPY.starters })).toBeNull();
+    // One layer, or the engine connected, and the ordinary starters are back with no notice.
+    view.rerender(<AskExperience {...props({ view: layered, documentLayerCount: 1, onFlattenImage })} />);
+    expect(screen.queryByRole('region', { name: ASK_COPY.help })).toBeNull();
+    expect(screen.getByRole('group', { name: ASK_COPY.starters })).toBeTruthy();
+    view.rerender(<AskExperience {...props({ view: layered, documentLayerCount: 7, onFlattenImage, onSendToEngine: vi.fn() })} />);
+    expect(screen.queryByRole('region', { name: ASK_COPY.help })).toBeNull();
+    expect(within(screen.getByRole('group', { name: ASK_COPY.starters })).getByRole('button', { name: ASK_ENGINE_STARTERS[0]!.label })).toBeTruthy();
   });
 
   it('withdraws the starters once the composer holds words', () => {

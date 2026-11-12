@@ -14,6 +14,16 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Fixed
+
+- **Ask no longer dead-ends a first request (2026-11-12).** The on-device edits serve one layer, and the bundled
+  sample has seven, so every request on it was refused with one vague line. Ask now says so before you type, with
+  **Flatten Image** (undoable) beside it, and **Try a Sample** opens the sample already flattened. A request the
+  quick edits cannot serve is answered with what they can change and five tappable starting points — **Warmer**,
+  **Brighter**, **More Contrast**, **More Vivid**, **Sharper** — each checked by a test to be fully served. The
+  product starting points (**White Background**, **Add a Shadow**, **Recolor…**) appear only while the image engine
+  is connected, and a refused request can then be sent to it with **Send to the Image Engine**.
+
 ### Added
 
 - **`npm run engine` starts the image worker from saved settings, after a startup check (2026-11-12).** The flags a

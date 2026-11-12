@@ -1,7 +1,7 @@
 import { ProjectContextWorkspaceMount } from '@/ui/automation/agentRun/creative/partner/context/ProjectContextWorkspaceAdapter';
 import { useProjectContextHandoffStore, claimProjectContextHandoffV1, setProjectContextAssignmentOccupiedV1, type ProjectContextHandoffV1 } from '@/lib/shell/projectContextHandoff';
 import { DemonstrationHistoryPanel } from '@/ui/automation/agentRun/creative/partner/demonstration/DemonstrationHistoryPanel';
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import type { CreativeAssignmentInputV1 } from '@/lib/automation/agent/creativePartner/assignmentEvents';
 import type { CreativeAssignmentRefusalV1, ProjectContextManifestV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
@@ -149,6 +149,8 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
   actionsRef.current = actions;
   const currentDocumentName = useEditorStore(state => state.document?.name ?? null);
   const currentDocumentId = useEditorStore(state => state.document?.id ?? null);
+  const currentDocumentLayerCount = useEditorStore(state => state.document?.layers.length);
+  const engineSetup = useSyncExternalStore(generalImageSessionSetup.subscribe, generalImageSessionSetup.get, generalImageSessionSetup.get);
   // A picture of the open photo for the empty panel: read once when Ask opens or the document changes, on this device only.
   const [photoPreviewUrl, setPhotoPreviewUrl] = useState<string | null>(null);
   useEffect(() => {
@@ -689,8 +691,11 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
            `AskExperienceProps` for a host that really does close. */
         onOpenPhoto={() => { void actionsRef.current?.openFilePicker(); }}
         onCreateDocument={actions?.openNewDocumentSetup ? () => { showEditorPanels(); actionsRef.current?.openNewDocumentSetup?.(); } : undefined}
-        photoPreviewUrl={photoPreviewUrl}
-        onTrySample={actions?.createSample ? () => { void actionsRef.current?.createSample(); } : undefined}
+        photoPreviewUrl={photoPreviewUrl} documentLayerCount={currentDocumentLayerCount}
+        onFlattenImage={actions?.flattenImage ? () => { actionsRef.current?.flattenImage(); } : undefined}
+        onSendToEngine={generalImageTasksAvailable && engineSetup !== null && !generalImageOpen ? text => { setEngineRequest(previous => ({ id: (previous?.id ?? 0) + 1, goal: text })); changeDraft({ text: '', context: null }); } : undefined}
+        // The sample is a layered design; Ask's quick edits serve one layer, so the sample opened from here is flattened.
+        onTrySample={actions?.createSample ? () => { void actionsRef.current?.createSample().then(created => { if (created) actionsRef.current?.flattenImage(); }); } : undefined}
         onReconcileSource={() => { void admitSource(); }} sourceLabel={view.source ? sourceLabel.current : currentDocumentName ?? undefined}
         messages={messages} composerRef={composerRef} onMarkArea={startRegion}
         slots={{ workspaceSwitch: <>{!generalImageTasksAvailable && import.meta.env.DEV ? <p data-general-image-engine="absent" className="mb-3 border-b border-border pb-3 text-[12px] leading-5 text-secondary">{COPY.engineAbsent}</p> : null}{generalImageTasksAvailable ? <GeneralImageTaskEntry initialGoal={draft.text} expressRequest={engineRequest} actions={actions} projectId={consumedProjectId && libraryProjects.some(project => project.id === consumedProjectId) ? consumedProjectId : null} projects={libraryProjects.map(({ id, name }) => ({ id, name }))} onOpenChange={open => { setGeneralImageOpen(open); if (open) setBody('conversation'); }} /> : null}</>, legacySwitch: <>{!generalImageOpen ? <section className="mb-3 grid gap-1 border-b border-border pb-3" aria-label={COPY.legacy}>

@@ -97,9 +97,13 @@ and a full-height sheet over the canvas on a narrow one. It always has the same 
 
    Before your first request the panel is deliberately shorter. The header shows only the escapes
    and one closed **More Options** disclosure holding the view switcher and **How Ask Works With You**. The
-   conversation offers three **starting points** — **White Background**, **Add a Shadow** and
-   **Recolor…** — each of which writes a request into the composer for you to edit and send;
-   choosing one sends nothing. One line reminds you that nothing in your document changes until
+   conversation offers **starting points** that match what is available: **Warmer**, **Brighter**,
+   **More Contrast**, **More Vivid** and **Sharper** for Ask's own quick edits, or **White Background**,
+   **Add a Shadow** and **Recolor…** while the image engine is connected. Each writes a request into the
+   composer for you to edit and send; choosing one sends nothing. Ask's quick edits work on a single-layer
+   photo: on a layered document the panel says so and offers **Flatten Image** (Undo restores the layers).
+   If a request is one the quick edits cannot make, the panel lists what they can change and offers the
+   same starting points. One line reminds you that nothing in your document changes until
    you choose **Keep**. With no photo open, the same space shows where to drop or choose one, and
    **Try a Sample** opens the bundled sample document.
 

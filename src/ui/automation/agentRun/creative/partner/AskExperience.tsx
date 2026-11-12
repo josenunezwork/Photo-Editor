@@ -9,7 +9,7 @@ import { AskConversation } from './AskConversation';
 import { AskDecisionSlot } from './AskDecisionSlot';
 import { AskHeader } from './AskHeader';
 import { AskWorkspaceFrame, ASK_SHORT_CHROME } from './AskWorkspaceFrame';
-import { ASK_ANNOUNCEMENT_COPY, ASK_CONTROL_CLASS, ASK_COPY, ASK_STARTERS, ASK_REFUSAL_COPY, ASK_REQUEST_DRAFT_REFUSAL_COPY, askStageCopy } from './askCopy';
+import { ASK_ANNOUNCEMENT_COPY, ASK_CONTROL_CLASS, ASK_COPY, ASK_ENGINE_STARTERS, ASK_STARTERS, ASK_REFUSAL_COPY, ASK_REQUEST_DRAFT_REFUSAL_COPY, askStageCopy } from './askCopy';
 import type { AskBodyView, AskExperienceProps } from './askPresentationTypes';
 import { ASK_DRAFT_REPLACEMENT_COPY as REPLACEMENT_COPY } from '@/ui/automation/agentRun/creative/partner/host/askDraftReplacementCopy';
 
@@ -26,7 +26,7 @@ function inputContextsMatch(a: CreativeAssignmentInputContextV1 | null, b: Creat
 
 export function AskExperience(props: AskExperienceProps) {
   const { view, draft, onDraftChange, onInput, onKeep, presentation, activeBody, onBodyChange, onShowEditorPanels,
-    onRequestPeek, onClose, onOpenPhoto, onCreateDocument, onTrySample, photoPreviewUrl, onReconcileSource, onMarkArea, sourceLabel, slots, composerRef,
+    onRequestPeek, onClose, onOpenPhoto, onCreateDocument, onTrySample, photoPreviewUrl, documentLayerCount, onFlattenImage, onSendToEngine, onReconcileSource, onMarkArea, sourceLabel, slots, composerRef,
     progressive = null, canAdmitCurrentPhoto = false, messages = [], onUseRequestAsDraft, requestDraftDisabledReason = null,
     onComposerCompositionChange, draftFocusHandoff, draftReplacement, taskWorkspaceActive = false } = props;
   const id = useId();
@@ -194,6 +194,12 @@ export function AskExperience(props: AskExperienceProps) {
   const stopVisible = askCanvasStatusStopVisibleV1(view) || (view.actions.stop.enabled && view.brief !== null);
   const currentLocalFailure = !view.refusal && failure?.revision === view.viewRevision ? failure : null;
   const currentFailure = view.refusal ? ASK_REFUSAL_COPY[view.refusal] : currentLocalFailure?.message ?? null;
+  // A request the on-device edits cannot serve is answered with what can be done next, never with a dead end.
+  const layered = documentLayerCount !== undefined && documentLayerCount > 1 && view.source === null;
+  const refusedUnsupported = currentFailure === ASK_REFUSAL_COPY.unsupported;
+  const starters = onSendToEngine ? ASK_ENGINE_STARTERS : ASK_STARTERS;
+  const showHelp = !taskWorkspaceActive && view.brief === null && (refusedUnsupported || layered && !onSendToEngine);
+  const chooseStarter = (text: string) => { onDraftChange({ text, context: view.inputContext }); inputRef.current?.focus({ preventScroll: true }); };
   const replacementNotice = draftReplacement?.announcement ?? null;
   // The label flips on the exact frame itself: the same draft, displayed at exact quality.
   const settled = progressive !== null && view.displayedFrame?.quality === 'exact'
@@ -324,9 +330,20 @@ export function AskExperience(props: AskExperienceProps) {
         inputRef.current?.focus({ preventScroll: true });
       }}>{ASK_COPY.useCurrentDraft}</button> : null}
       {/* Directly above the box they fill. A starter writes a first request into the composer and focuses it; it sends nothing. */}
-      {simplifiedEmpty && draft.text.length === 0 ? <div role="group" aria-label={ASK_COPY.starters} data-ask-starters="true" className="flex flex-wrap gap-2 border-t border-border px-3 pt-3">
-        {ASK_STARTERS.map(starter => <button type="button" key={starter.id} className={`${ASK_CONTROL_CLASS} rounded-full`}
-          onClick={() => { onDraftChange({ text: starter.text, context: view.inputContext }); inputRef.current?.focus({ preventScroll: true }); }}>{starter.label}</button>)}
+      {showHelp ? <section aria-label={ASK_COPY.help} data-ask-help={layered ? 'layers' : 'unsupported'} className="grid gap-2 border-t border-border px-3 pt-3 text-[12px] leading-5">
+        {layered ? <>
+          <p className="text-primary">{ASK_COPY.quickEditsNeedOneLayer(documentLayerCount)}</p>
+          {onFlattenImage ? <div className="grid gap-1"><button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={onFlattenImage}>{ASK_COPY.flattenImage}</button><p className="text-[11px] leading-4 text-secondary">{ASK_COPY.flattenMeaning}</p></div> : null}
+        </> : <>
+          <p className="text-primary">{ASK_COPY.quickEditsCan}</p>
+          <div role="group" aria-label={ASK_COPY.starters} className="flex flex-wrap gap-2">
+            {ASK_STARTERS.map(starter => <button type="button" key={starter.id} className={`${ASK_CONTROL_CLASS} rounded-full`} onClick={() => chooseStarter(starter.text)}>{starter.label}</button>)}
+          </div>
+        </>}
+        {onSendToEngine && draft.text.trim().length > 0 ? <div className="grid gap-1"><button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => onSendToEngine(draft.text)}>{ASK_COPY.sendToEngine}</button><p className="text-[11px] leading-4 text-secondary">{ASK_COPY.engineCanMeaning}</p></div> : null}
+      </section> : null}
+      {simplifiedEmpty && draft.text.length === 0 && !(layered && !onSendToEngine) ? <div role="group" aria-label={ASK_COPY.starters} data-ask-starters="true" className="flex flex-wrap gap-2 border-t border-border px-3 pt-3">
+        {starters.map(starter => <button type="button" key={starter.id} className={`${ASK_CONTROL_CLASS} rounded-full`} onClick={() => chooseStarter(starter.text)}>{starter.label}</button>)}
       </div> : null}
       <AskComposer text={draft.text} continuation={view.brief !== null} canSubmit={canSubmit}
         disabledReason={duplicateReason ? null : disabledReason}
