@@ -70,6 +70,19 @@ describe('General Image launcher recipient configuration', () => {
     expect(() => generalImageLauncherBackendConfiguration(args)).toThrow();
   });
 
+  it('takes a launch-approved executable profile for a CLI planner and refuses a malformed or misplaced one', () => {
+    const sha = 'ab'.repeat(32);
+    expect(generalImageLauncherBackendConfiguration(['--planner-provider', 'claude-cli', '--planner-executable', '/opt/claude', '--planner-executable-profile', `323686048:${sha}`]).plannerExecutableProfile).toEqual({ bytes: 323686048, sha256: sha });
+    expect(generalImageLauncherBackendConfiguration(['--planner-provider', 'codex-cli', '--planner-executable-profile', `246642624:${sha}:codex-cli 0.163.0`]).plannerExecutableProfile).toEqual({ bytes: 246642624, sha256: sha, versionLine: 'codex-cli 0.163.0' });
+    for (const args of [
+      ['--planner-provider', 'openai', '--planner-executable-profile', `1:${sha}`],
+      ['--planner-provider', 'codex-cli', '--planner-executable-profile', `246642624:${sha}`],
+      ['--planner-provider', 'claude-cli', '--planner-executable', '/opt/claude', '--planner-executable-profile', `323686048:${sha}:claude 2.1.321`],
+      ['--planner-provider', 'claude-cli', '--planner-executable', '/opt/claude', '--planner-executable-profile', `0:${sha}`],
+      ['--planner-provider', 'claude-cli', '--planner-executable', '/opt/claude', '--planner-executable-profile', '323686048:nothex'],
+    ]) expect(() => generalImageLauncherBackendConfiguration(args)).toThrow('--planner-executable-profile');
+  });
+
   it('pairs a CLI planner with the Gemini image service', () => {
     expect(generalImageLauncherBackendConfiguration(['--planner-provider', 'codex-cli', '--image-provider', 'gemini', '--image-cost-micros', '1500000'])).toMatchObject({ plannerProvider: 'codex-cli', imageProvider: 'gemini', imageCost: 1500000 });
   });

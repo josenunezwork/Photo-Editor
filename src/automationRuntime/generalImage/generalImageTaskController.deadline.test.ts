@@ -3,7 +3,7 @@ import { GENERAL_IMAGE_TEST_POLICY, generalImageTestTurn } from '@/test/generalI
 import { GENERAL_IMAGE_LIMITS, GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageCanvasPort, type GeneralImageModelRequest, type GeneralImagePace, type GeneralImageProposal, type GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
 import { GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, type GeneralImageQualityFinding } from '@/lib/automation/generalImage/qualityEvidenceTypes';
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
-import { createGeneralImageTaskController, generalImageRegionCloseUpRects } from './generalImageTaskController';
+import { createGeneralImageTaskController, generalImageRegionCloseUpRects, type GeneralImageTaskControllerOptions } from './generalImageTaskController';
 import { GENERAL_IMAGE_BUDGET_DELIVERY_COPY, GENERAL_IMAGE_DEADLINE_RESERVE_COPY, GENERAL_IMAGE_DEADLINE_RESERVE_MS } from './generalImageDeadlineReserve';
 
 const source: GeneralImageAsset = { id: 'source', name: 'Original', role: 'source', ...encodeGeneralImagePixels(2, 1, new Uint8Array([10, 20, 30, 255, 40, 50, 60, 255]))! };
@@ -16,7 +16,7 @@ const revise = (request: GeneralImageModelRequest, severities: readonly GeneralI
 };
 const UNCERTAIN = 'The edge cannot be judged.';
 const uncertain = (request: GeneralImageModelRequest): GeneralImageProposal => ({ kind: 'critique', verdict: 'uncertain', uncertainReason: 'insufficient-evidence', summary: UNCERTAIN, issues: ['Edge evidence is insufficient.'], qualityEvidence: { version: GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, viewSetDigest: request.qualityEvidence!.viewSetDigest, findings: [] } });
-type Script = Readonly<{ maxImageCostMicros?: number; pace?: GeneralImagePace; status?: Record<string, unknown>; regions?: boolean; planner: (request: GeneralImageModelRequest, index: number, signal: AbortSignal) => GeneralImageProposal | Promise<GeneralImageProposal>; critic: (request: GeneralImageModelRequest, index: number) => GeneralImageProposal; onEdit?: (index: number) => void; onCritic?: (index: number) => void }>;
+type Script = Readonly<{ options?: GeneralImageTaskControllerOptions; maxImageCostMicros?: number; pace?: GeneralImagePace; status?: Record<string, unknown>; regions?: boolean; planner: (request: GeneralImageModelRequest, index: number, signal: AbortSignal) => GeneralImageProposal | Promise<GeneralImageProposal>; critic: (request: GeneralImageModelRequest, index: number) => GeneralImageProposal; onEdit?: (index: number) => void; onCritic?: (index: number) => void }>;
 
 function setup(script: Script, clock = { at: 0 }) {
   const planners: GeneralImageModelRequest[] = [], critics: GeneralImageModelRequest[] = []; let edits = 0;
@@ -30,7 +30,7 @@ function setup(script: Script, clock = { at: 0 }) {
     imageEdit: vi.fn(async () => { edits += 1; script.onEdit?.(edits); return { pixels: encodeGeneralImagePixels(2, 1, new Uint8Array([60 + edits, 20, 30, 255, 40, 50, 60, 255]))!, summary: 'Edited', measurements: {}, chargedMicros: 10, costStatus: 'reported' as const }; }),
   };
   const canvas = { capture: vi.fn(), publish: vi.fn<GeneralImageCanvasPort['publish']>(async () => ({ status: 'published' as const, historyEntryId: 'history-1', layerId: 'layer-1', form: 'replacement' as const, binding: { documentId: 'doc', revision: 2, generation: 1 }, sourceKey: null })) };
-  const controller = createGeneralImageTaskController(worker, canvas, { now: () => clock.at });
+  const controller = createGeneralImageTaskController(worker, canvas, { now: () => clock.at, ...script.options });
   if (script.pace) controller.setPace(script.pace);
   // Every stop the view reports names its cause.
   const unexplained: string[] = [];
@@ -140,6 +140,23 @@ describe('delivering the best result near the deadline', () => {
       await vi.advanceTimersByTimeAsync(GENERAL_IMAGE_LIMITS.taskTimeoutMs);
       await pending;
       expect(f.controller.getSnapshot()).toMatchObject({ phase: 'partial', selectedCandidateId: 'candidate-1', canContinue: true, terminalReason: 'deadline-minor' }); expect(f.unexplained).toEqual([]);
+      f.controller.dispose();
+    } finally { vi.useRealTimers(); }
+  });
+  it('takes the identity check that settles after the hard deadline', async () => {
+    vi.useFakeTimers();
+    try {
+      let settle: (value: { pass: boolean; failures: string[]; measured: string[] }) => void = () => undefined;
+      const gate = vi.fn(() => new Promise<{ pass: boolean; failures: string[]; measured: string[] }>(resolve => { settle = resolve; }));
+      const f = setup({ options: { deliveryPolicy: { gate } }, planner: (_request, index, signal) => index === 1 ? edit : new Promise((_resolve, reject) => signal.addEventListener('abort', () => reject(new Error('aborted')), { once: true })), critic: request => { const proposal = revise(request, ['major']) as Extract<GeneralImageProposal, { kind: 'critique' }>; return { ...proposal, qualityEvidence: { ...proposal.qualityEvidence!, findings: proposal.qualityEvidence!.findings.map(item => ({ ...item, origin: 'inherited' as const })) } }; } });
+      const pending = f.start();
+      await vi.waitFor(() => expect(f.planners).toHaveLength(2));
+      await vi.advanceTimersByTimeAsync(GENERAL_IMAGE_LIMITS.taskTimeoutMs);
+      await pending;
+      expect(f.controller.getSnapshot()).toMatchObject({ phase: 'partial', terminalReason: 'deadline-none', selectedCandidateId: null });
+      settle({ pass: true, failures: [], measured: ['de_p95'] });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(f.controller.getSnapshot()).toMatchObject({ phase: 'partial', selectedCandidateId: 'candidate-1', delivery: { candidateId: 'candidate-1', basis: 'best-effort' } });
       f.controller.dispose();
     } finally { vi.useRealTimers(); }
   });

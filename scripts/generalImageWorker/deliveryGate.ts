@@ -6,7 +6,7 @@ import { GENERAL_IMAGE_DELIVERY_GATE_SCHEMA as SCHEMA, GENERAL_IMAGE_DELIVERY_GA
 import { SAM31_VERSION, SAM31_MODEL_ID, SAM31_CHECKPOINT_SHA256, SAM31_MAX_CANDIDATES, type Sam31Request, type Sam31Response } from '@/lib/segmentation/sam31Protocol';
 import { IDENTITY_GATE_VERSION, evaluateIdentityGate, type IdentityInstance } from './identityGate';
 
-export interface DeliveryGateSegmenter { segment(request: Sam31Request, signal: AbortSignal): Promise<Sam31Response> }
+export interface DeliveryGateSegmenter { segment(request: Sam31Request, signal: AbortSignal): Promise<Sam31Response>; readonly failed?: boolean }
 export const DELIVERY_GATE_ADMISSION = Object.freeze({ minScore: 0.8, minArea: 5e-4, maxArea: 0.6, dedupeIou: 0.85, maxPerKind: Object.freeze({ product: 12, person: 4 }) });
 export class DeliveryGateUnavailableError extends Error {
   constructor() { super('The local identity check is unavailable.'); this.name = 'DeliveryGateUnavailableError'; }
@@ -136,7 +136,8 @@ export class GeneralImageDeliveryGateCache {
 }
 
 export function deliveryGateStatus(segmenter: DeliveryGateSegmenter | undefined): GeneralImageDeliveryGateStatus {
-  const ready = typeof segmenter?.segment === 'function';
+  // A stopped segmentation child stays stopped: reporting ready then would have every candidate fail the identity check.
+  const ready = typeof segmenter?.segment === 'function' && segmenter.failed !== true;
   return Object.freeze({ version: SCHEMA, ready, segmentation: ready ? SAM31_MODEL_ID : null, gateVersion: IDENTITY_GATE_VERSION });
 }
 /** Parsing precedes scheduling, so malformed requests never consume a native slot or register a task. */

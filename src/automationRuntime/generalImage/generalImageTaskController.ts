@@ -171,8 +171,11 @@ const AUTONOMOUS_QUESTION_COPY = Object.freeze({
   answer: 'Host answer: No user is available during this autonomous run. Decide from the goal text and the source image: choose the option most consistent with the stated goal (when unsure, prefer the option that completes the requested change), state that assumption in your summary, and continue.',
   stopped: 'The planner asked a second clarification during an autonomous run; the task ended with its best reviewed result.',
 });
-/** Terminal reasons after which a task that ends before an accepted result still delivers its best minor-only reviewed result, else its best-effort pick. */
-const MINOR_DELIVERY_FAILURES: ReadonlySet<GeneralImageTaskTerminalReason> = new Set(['model-call-limit', 'model-allowance', 'repair-limit', 'inspection-limit']);
+/**
+ * Terminal reasons after which a task that ends before an accepted result still delivers its best minor-only reviewed result, else its
+ * best-effort pick. A provider or worker that became unavailable mid-task is one of them: the results already made are not lost with it.
+ */
+const MINOR_DELIVERY_FAILURES: ReadonlySet<GeneralImageTaskTerminalReason> = new Set(['model-call-limit', 'model-allowance', 'repair-limit', 'inspection-limit', 'provider-unavailable']);
 const IMAGE_EDIT_NO_CHANGE_FEEDBACK = 'The image edit returned no visible change inside its target; change the prompt, the target or the tool.';
 const formatSourceRect = (rect: GeneralImageInspectionRect) => `x ${rect.x}, y ${rect.y}, ${rect.width}×${rect.height} px`;
 /** A finding-scoped REPAIR whose footprint cannot reach a cited box is refused before any reservation or image call. */
@@ -985,13 +988,16 @@ export function createGeneralImageTaskController(
     const effort = running && !variantBatch.active && currentIncumbent() === null && minorDelivery() === null ? bestEffortNow() : null;
     const deliverable = running && !variantBatch.active && ((currentIncumbent() ?? minorDelivery()) !== null || effort !== null && (effort.pick !== null || effort.pending.length > 0));
     releaseHeld(); abort?.abort(); abortWorker(); releaseStagedCompositions();
-    if (deliverable) { journal('failure', 'The task time limit was reached.', undefined, undefined, 'expired'); deliverWithinDeadlineReserve(epoch, 'deadline'); epoch += 1; endDeadline(); return; }
+    // The epoch moves first: a gate still pending at this stop refines the delivery only while the epoch it captured is current.
+    if (deliverable) { journal('failure', 'The task time limit was reached.', undefined, undefined, 'expired'); epoch += 1; deliverWithinDeadlineReserve(epoch, 'deadline'); endDeadline(); return; }
     epoch += 1; running = false; endDeadline();
     set({ phase: 'expired', terminalReason: 'expired', requirements: Object.freeze(view.requirements.map(requirement => requirement.proof && requirement.proof.kind !== 'visual' ? { ...requirement, status: 'open' as const, step: null, basis: null } : requirement)), summary: 'The task time limit was reached.', unmet: Object.freeze([...view.unmet, 'Task time limit reached.']), question: null, activeRequirementIds: [], canContinue: !publicationUncertain && transition === null && assignmentTasks < GENERAL_IMAGE_LIMITS.maxAssignmentTasks });
     recordTask('expired');
     journal('failure', 'The task time limit was reached.', undefined, undefined, 'expired');
   };
 
+  /** An accepted or minor-only result, a best-effort pick, or a pick still waiting on its identity check: a planner or worker call that fails with one in hand ends the task as partial and hands it over. */
+  const hasDeliverable = (): boolean => { if ((currentIncumbent() ?? minorDelivery()) !== null) return true; const effort = bestEffortNow(); return effort !== null && (effort.pick !== null || effort.pending.length > 0); };
   const fail = (run: number, reason: GeneralImageTaskTerminalReason, error: string, phase: Extract<GeneralImageTaskPhase, 'failed' | 'partial' | 'unsupported'> = 'failed') => {
     if (run !== epoch || disposed) return;
     // Inside a best-of batch a failure is journal-only: the batch outcome sets the terminal phase and its reason.
@@ -2057,7 +2063,7 @@ export function createGeneralImageTaskController(
           }
           proposal = response;
         }
-        catch (error) { if (live(runEpoch)) { restoreIncumbent(); fail(runEpoch, error instanceof ModelAdmissionError ? error.reason : 'provider-unavailable', error instanceof ModelAdmissionError ? error.message : `The planner request failed: ${error instanceof Error ? error.message : 'unknown error'}`, error instanceof ModelAdmissionError && !modelReceiptInvalid ? 'partial' : 'failed'); } return; }
+        catch (error) { if (live(runEpoch)) { restoreIncumbent(); fail(runEpoch, error instanceof ModelAdmissionError ? error.reason : 'provider-unavailable', error instanceof ModelAdmissionError ? error.message : `The planner request failed: ${error instanceof Error ? error.message : 'unknown error'}`, !modelReceiptInvalid && (error instanceof ModelAdmissionError || hasDeliverable()) ? 'partial' : 'failed'); } return; }
       }
       if (!live(runEpoch)) return;
       if (requestRevision !== view.intentRevision) { feedback = 'Direction changed. Re-plan before dispatching work.'; continue; }
@@ -2162,7 +2168,7 @@ export function createGeneralImageTaskController(
         settleCycle();
         const choice = outcome.kind === 'selected' ? outcome.candidate : null;
         const selected = choice ? view.candidates.find(candidate => candidate.id === choice.id && candidate.pixels === choice.pixels) ?? null : null;
-        if (!selected || !workingInputs.available(selected, context)) { running = false; set({ phase: 'partial', terminalReason: 'variants-partial', summary: outcome.kind === 'selected' ? VARIANTS_COPY.partial : outcome.summary, question: null }); recordTask('partial'); return; }
+        if (!selected || !workingInputs.available(selected, context)) { const summary = outcome.kind === 'selected' ? VARIANTS_COPY.partial : outcome.summary; running = false; set({ phase: 'partial', terminalReason: 'variants-partial', summary, question: null }); settleWithMinorDelivery(summary); recordTask('partial'); return; }
         const incumbent = currentIncumbent();
         const coverage = (candidate: GeneralImageCandidate) => candidateRequirements(candidate.metRequirementIds, candidate.id).filter(requirement => requirement.status === 'met').map(requirement => requirement.id);
         const nextCoverage = coverage(selected), priorCoverage = incumbent ? coverage(incumbent) : [];
@@ -3019,6 +3025,8 @@ export function createGeneralImageTaskController(
         if (pendingDirection !== null) { feedback = 'Direction changed. Re-plan before finishing.'; continue; }
         running = false; set({ phase: 'ready', terminalReason: 'planner-complete', summary: candidate.reviewSummary, question: null }); recordTask('ready'); return;
       }
+      // The identity check runs beside the review instead of after it; its result is read once the review returns.
+      warmGate(candidate);
       const critiqueResult = await criticCandidate(runEpoch, candidate, undefined, (attemptKind === 'image-edit' || localSelection !== null || regionSelection?.imageDerived === true) && pendingMethod === null);
       if (!live(runEpoch) || critiqueResult === null) return;
       if (critiqueResult === 'stale' || critiqueResult.revision !== view.intentRevision) { feedback = 'Review predates the current direction. Re-plan before dispatching work.'; continue; }
@@ -3080,7 +3088,7 @@ export function createGeneralImageTaskController(
         originalReferenceTask = task;
       }
       await run(runEpoch);
-    } catch (error) { if (live(runEpoch)) fail(runEpoch, 'provider-unavailable', `The worker status check failed: ${error instanceof Error ? error.message : 'unknown error'}`); }
+    } catch (error) { if (live(runEpoch)) fail(runEpoch, 'provider-unavailable', `The worker status check failed: ${error instanceof Error ? error.message : 'unknown error'}`, !modelReceiptInvalid && hasDeliverable() ? 'partial' : 'failed'); }
   };
 
   const eligibleMethodCandidates = () => new Set(view.candidates.filter(candidate => candidate.hardChecks === 'passed' && (candidate.review === 'accepted' && candidate.reviewRevision === view.intentRevision || view.steps.some(step => step.taskId === view.taskId && step.candidateId === candidate.id && step.basis === 'human'))).map(candidate => candidate.id));

@@ -11,7 +11,7 @@ import { parseGeneralImageCollateralBoxes } from '@/lib/automation/generalImage/
  */
 
 /** Stop causes a best-effort delivery names; the controller maps its terminal points onto these. */
-export type GeneralImageBestEffortCause = 'uncertain-stopped' | 'deadline' | 'budget' | 'repair-limit' | 'model-call-limit' | 'model-allowance' | 'inspection-limit' | 'planner-complete';
+export type GeneralImageBestEffortCause = 'uncertain-stopped' | 'deadline' | 'budget' | 'repair-limit' | 'model-call-limit' | 'model-allowance' | 'inspection-limit' | 'planner-complete' | 'provider-unavailable' | 'variants-partial';
 /** Summary copy for a best-effort delivery, one line per stop cause; the runner and summarize mirror these strings byte for byte. */
 export const GENERAL_IMAGE_BEST_EFFORT_COPY: Readonly<Record<GeneralImageBestEffortCause, string>> = Object.freeze({
   'uncertain-stopped': 'Best effort: the critic could not reach a verdict, so the best result that passed the host checks is delivered without an accepted review.',
@@ -22,6 +22,8 @@ export const GENERAL_IMAGE_BEST_EFFORT_COPY: Readonly<Record<GeneralImageBestEff
   'model-allowance': 'Best effort: the model cost allowance ran out, so the best result that passed the host checks is delivered without an accepted review.',
   'inspection-limit': 'Best effort: the close-up allowance ran out, so the best result that passed the host checks is delivered without an accepted review.',
   'planner-complete': 'Best effort: the planner ended the task before an accepted result, so the best result that passed the host checks is delivered without an accepted review.',
+  'provider-unavailable': 'Best effort: the worker or a model provider became unavailable, so the best result that passed the host checks is delivered without an accepted review.',
+  'variants-partial': 'Best effort: no rendering in the batch was accepted, so the best result that passed the host checks is delivered without an accepted review.',
 });
 
 /** The gate result recorded when no gate is configured. */

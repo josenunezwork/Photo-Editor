@@ -9,6 +9,7 @@ import type { GeneralImageProviderBackend } from './provider';
 import { ImageServiceFailure } from './imageServiceFailure';
 import { createPlannerRoutingPolicy } from './policyIdentity';
 import { admitCodexStream, CODEX_CLI_DEFAULT_MODEL, projectCodexRequest, type CodexCliStreamDiagnostic } from './codexCliProtocol';
+import { PlannerExecutableProfileError } from './claudeCliProcess';
 import {
   CodexCliCleanupUncertainError, CODEX_CLI_DEFAULT_EXECUTABLE, CODEX_CLI_EFFORTS, CODEX_CLI_PROFILE, runCodexCliProcess, verifyCodexExecutable,
   type CodexCliEffort, type CodexCliExecutableProfile, type CodexProcessReceipt, type VerifiedClaudeExecutable,
@@ -58,6 +59,8 @@ export interface CodexCliGeneralImageProviderOptions {
   readonly onDiagnostic?: (value: CodexCliTurnDiagnostic) => unknown;
   readonly onProcessStart?: (pid: number) => unknown;
   readonly beforeDispatch?: () => void;
+  /** Told once per distinct reason why the executable was refused, so the launcher can print it. */
+  readonly onUnavailable?: (reason: string) => void;
 }
 
 function bounded(value: number | undefined, fallback: number, min: number, max: number): number {
@@ -94,6 +97,8 @@ export function createCodexCliGeneralImageProviderBackend(options: CodexCliGener
   const turnTimeoutMs = bounded(options.turnTimeoutMs, 300_000, 10_000, 900_000);
   const { onDiagnostic: observer, onProcessStart: onStart, beforeDispatch } = options;
   let inFlight = 0, halted = false;
+  let reported = '';
+  const reportUnavailable = (error: unknown) => { if (error instanceof PlannerExecutableProfileError && error.message !== reported) { reported = error.message; options.onUnavailable?.(error.message); } };
   let verified: VerifiedClaudeExecutable | null = null;
   // The full digest runs once; every dispatch still rechecks pathname and inode identity immediately before spawn.
   const executable = async (signal: AbortSignal, deadline: number) => verified ??= await verifyCodexExecutable(path, signal, deadline, profile);
@@ -101,7 +106,7 @@ export function createCodexCliGeneralImageProviderBackend(options: CodexCliGener
     async status(signal) {
       if (signal.aborted) throw aborted();
       let providerReady = false;
-      if (!halted) try { await executable(signal, performance.now() + 15_000); providerReady = !halted; } catch (error) { if (error instanceof CodexCliCleanupUncertainError) halted = true; verified = null; /* Readiness does not probe subscription or authentication. */ }
+      if (!halted) try { await executable(signal, performance.now() + 15_000); providerReady = !halted; } catch (error) { if (error instanceof CodexCliCleanupUncertainError) halted = true; verified = null; reportUnavailable(error); /* Readiness does not probe subscription or authentication. */ }
       if (signal.aborted) throw aborted();
       return { version: GENERAL_IMAGE_PROTOCOL, workerId: options.workerId, runtime: 'ready', provider: CODEX_CLI_PLANNER_PROVIDER, model: policy.routine.model, modelRouting: policy, providerReady, imageService: null };
     },

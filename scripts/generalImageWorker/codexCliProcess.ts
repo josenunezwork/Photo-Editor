@@ -4,7 +4,7 @@ import { chmod, mkdtemp, open, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os';
 import { isAbsolute, join, relative, resolve } from 'node:path';
 import { isRecord } from '@/lib/guards';
-import { verifyClaudeExecutable, recheckClaudeExecutable, type VerifiedClaudeExecutable } from './claudeCliProcess';
+import { PlannerExecutableProfileError, verifyClaudeExecutable, recheckClaudeExecutable, type VerifiedClaudeExecutable } from './claudeCliProcess';
 export type { VerifiedClaudeExecutable } from './claudeCliProcess';
 export interface CodexCliExecutableProfile { readonly version: string; readonly versionLine: string; readonly bytes: number; readonly sha256: string }
 export const CODEX_CLI_PROFILE: CodexCliExecutableProfile = Object.freeze({ version: '0.162.1', versionLine: 'codex-cli 0.162.1', bytes: 246_642_624, sha256: '74c6a6d263f40d65f99c27a815275f5b4ed0bcc2baecc396b4cf3255498bdfc0' });
@@ -46,7 +46,8 @@ export async function verifyCodexExecutable(path: string, signal: AbortSignal, d
   }
   while ((!closed || pid !== null && !groupAbsent(pid)) && performance.now() < probeDeadline) await sleep(10);
   if (!closed || pid !== null && !groupAbsent(pid)) throw new CodexCliCleanupUncertainError();
-  if (failed || signal.aborted || performance.now() >= workEnd || code !== 0 || output !== profile.versionLine + '\n') throw new Error('The planner executable version is not approved.');
+  if (failed || signal.aborted || performance.now() >= workEnd || code !== 0) throw new Error('The planner executable version is not approved.');
+  if (output !== profile.versionLine + '\n') throw new PlannerExecutableProfileError('The planner executable version is not approved.', verified.path, profile.bytes, profile.sha256, ` It reports ${JSON.stringify(output.trim().slice(0, 80))}; approved is ${JSON.stringify(profile.versionLine)}.`);
   return verified;
 }
 export function codexCliArguments(input: { model: string; effort: CodexCliEffort; workspace: string; schemaPath: string; lastMessagePath: string; imagePaths: readonly string[] }): string[] {

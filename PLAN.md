@@ -1973,3 +1973,34 @@ was refreshed for the nine affected files and one added file. The native-origina
 visual review was not repeated; none of its code paths changed. Focused evidence:
 controller and worker suites 2,278 passing, `verify:quick`, `docs:check`, and the
 working-set suites. The full gate was not run.
+
+### General-image harness code review (2026-11-11)
+
+Four read-only reviews (controller end paths, prompt contract, provider adapters,
+worker service) produced about thirty findings. Each was checked against the code
+before any change; the ones below were confirmed and fixed with a covering test.
+
+- **Delivery on failure.** A planner request or worker status check that fails
+  while a checked candidate exists now ends the task as partial and hands that
+  candidate over (`provider-unavailable` joins the delivery reasons). A best-of
+  batch with no accepted rendering delivers its best checked result instead of
+  nothing. An identity check still pending at the hard deadline now refines the
+  delivery when it settles; the epoch moved after the follow-up captured it.
+- **Latency.** The identity check starts beside the critic review instead of after it.
+- **Worker lifetime.** Retired task ids were kept forever and counted against the
+  128-task cap, so a worker refused every task after its 128th. The remembered ids
+  are now bounded by eviction.
+- **Crash reporting.** A program that kills the interpreter (exit above 128 other
+  than 137) is reported as a program error, not an unavailable runtime.
+- **Identity-check readiness.** The status no longer reports ready after the
+  segmentation child was stopped. The child is still not respawned; that remains
+  the documented rule in the local setup guide.
+- **CLI planners.** An executable that differs from the pin is refused with its
+  size, path and how to approve it; `--planner-executable-profile` approves a
+  build for one worker run.
+
+Reviewed and left: respawning segmentation after a cancel (documented choice), a
+superset response schema for cache stability (needs a live comparison), retries
+for transient provider errors, per-attempt usage limits for the Claude CLI, the
+legacy helper-first prompt switch, and the duplicated CLI adapter code. No live
+wave was run; the full gate was not run.

@@ -4,7 +4,7 @@ import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { parseGeneralImageDeliveryGateEvaluateResult } from '@/lib/automation/generalImage/deliveryGateProtocol';
 import { GENERAL_IMAGE_DELIVERY_GATE_SCHEMA as version, GENERAL_IMAGE_DELIVERY_GATE_DEFAULT_PRODUCT_PROMPTS as defaults, type GeneralImageDeliveryGatePrepareResult, type GeneralImageDeliveryGateEvaluateResult } from '@/lib/automation/generalImage/deliveryGateTypes';
 import { SAM31_VERSION, SAM31_MODEL_ID, SAM31_CHECKPOINT_SHA256, type Sam31Request, type Sam31Response, type Sam31Mask } from '@/lib/segmentation/sam31Protocol';
-import { DeliveryGateUnavailableError, GeneralImageDeliveryGateCache } from './deliveryGate';
+import { DeliveryGateUnavailableError, GeneralImageDeliveryGateCache, deliveryGateStatus } from './deliveryGate';
 
 const width = 64, height = 64, signal = new AbortController().signal;
 const square = (size = 24, x = 16, y = 16) => {
@@ -32,6 +32,13 @@ function fixture(getMasks: (text: string) => readonly Sam31Mask[] = text => text
 const measured = (value: GeneralImageDeliveryGateEvaluateResult | 'unprepared') => { expect(value).not.toBe('unprepared'); if (value === 'unprepared') throw Error('unprepared'); return value; };
 
 describe('worker delivery identity gate', () => {
+  it('reports ready only while a segmenter exists and has not been stopped', () => {
+    const segment = vi.fn();
+    expect(deliveryGateStatus({ segment })).toMatchObject({ ready: true, segmentation: SAM31_MODEL_ID });
+    expect(deliveryGateStatus({ segment, failed: false })).toMatchObject({ ready: true });
+    expect(deliveryGateStatus({ segment, failed: true })).toMatchObject({ ready: false, segmentation: null });
+    expect(deliveryGateStatus(undefined)).toMatchObject({ ready: false, segmentation: null });
+  });
   it('admits score and area bounds, binarizes at 127, and retains the smaller duplicate per kind', async () => {
     const lowBytes = new Uint8Array(width * height).fill(127); lowBytes.set(square().map(v => v ? 128 : 127));
     const f = fixture(text => text === 'mailbox' ? [mask(square(25)), mask(lowBytes), mask(square(), 0.79), mask(square(1))] : text === 'locker' ? [mask(new Uint8Array(width * height).fill(255))] : text === 'person' ? [mask(square())] : []);

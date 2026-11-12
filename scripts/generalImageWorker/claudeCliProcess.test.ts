@@ -52,6 +52,12 @@ describe('owned Claude CLI process transport with local fake executables', () =>
     const profile = { version: 'fixture', bytes: bytes.byteLength, sha256: createHash('sha256').update(bytes).digest('hex') };
     await expect(verifyClaudeExecutable(executable.path, new AbortController().signal, performance.now() + 1000, profile)).resolves.toMatchObject({ path: executable.path });
     await expect(verifyClaudeExecutable(executable.path, new AbortController().signal, performance.now() + 1000, { ...profile, sha256: '0'.repeat(64) })).rejects.toThrow('approved profile');
+    // A refusal names what it found, so the build can be approved at launch instead of in source.
+    const wrongDigest = await verifyClaudeExecutable(executable.path, new AbortController().signal, performance.now() + 1000, { ...profile, sha256: '0'.repeat(64) }).catch((error: unknown) => error);
+    expect(wrongDigest).toMatchObject({ name: 'PlannerExecutableProfileError', observedBytes: profile.bytes, observedSha256: profile.sha256 });
+    expect((wrongDigest as Error).message).toContain(`--planner-executable-profile`);
+    const wrongSize = await verifyClaudeExecutable(executable.path, new AbortController().signal, performance.now() + 1000, { ...profile, bytes: profile.bytes + 1 }).catch((error: unknown) => error);
+    expect(wrongSize).toMatchObject({ name: 'PlannerExecutableProfileError', observedBytes: profile.bytes, observedSha256: null });
   });
   it('refuses an unreviewed model, effort or oversized argument vector before spawning', () => {
     expect(() => claudeCliArguments({ ...turn, model: 'gpt-5', system: 's', schemaText: '{}' })).toThrow();

@@ -118,9 +118,15 @@ local CLI for planner and critic turns:
 
 `--planner-executable` also overrides the default Codex path. With a CLI planner,
 `--routine-model` names the model for every route; without it each CLI keeps its
-route defaults. Both CLI adapters verify the executable against a pinned version
-and checksum and refuse any other build, so a CLI update needs that pin refreshed
-before the planner reports ready. A CLI planner pairs with the Gemini image
+route defaults. Both CLI adapters verify the executable against a pinned size
+and checksum and refuse any other build. After a CLI update the worker prints
+what it found; to approve that build for one worker run, pass
+`--planner-executable-profile <bytes>:<sha256>` for `claude-cli`, or
+`<bytes>:<sha256>:<version line>` for `codex-cli` (the exact `--version` output,
+for example `codex-cli 0.163.0`). The check itself is unchanged; only the expected
+value moves to launch time. The adapters were written against Claude CLI 2.1.314
+and Codex CLI 0.162.1, so a newer build's output format is not guaranteed to be
+accepted. A CLI planner pairs with the Gemini image
 service only; the OpenAI image service needs the OpenAI planner.
 
 The implementation-first branch has not yet qualified the Gemini planner adapter against

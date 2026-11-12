@@ -102,6 +102,25 @@ describe('best-effort delivery at failure stops', () => {
     expect(f.controller.getSnapshot().selectedCandidateId).toBe(f.controller.getSnapshot().delivery!.candidateId);
     f.controller.dispose();
   });
+  it('delivers best effort when the planner request fails with a checked candidate in hand', async () => {
+    const f = await run({ critic: request => review(request, 'revise', ['major']), planner: (_request, index) => { if (index === 2) throw new Error('socket hang up'); return edit; } });
+    expect(f.critics).toHaveLength(1);
+    expect(f.controller.getSnapshot()).toMatchObject({ phase: 'partial', terminalReason: 'provider-unavailable', selectedCandidateId: 'candidate-1', summary: GENERAL_IMAGE_BEST_EFFORT_COPY['provider-unavailable'], delivery: { candidateId: 'candidate-1', basis: 'best-effort', stopReason: 'provider-unavailable' } });
+    f.controller.dispose();
+  });
+  it('keeps a planner request failure with no candidate as a failed task with no delivery', async () => {
+    const f = await run({ critic: request => review(request, 'revise', ['major']), planner: () => { throw new Error('socket hang up'); } });
+    expect(f.controller.getSnapshot()).toMatchObject({ phase: 'failed', terminalReason: 'provider-unavailable', selectedCandidateId: null });
+    expect(f.controller.getSnapshot().delivery ?? null).toBeNull();
+    f.controller.dispose();
+  });
+  it('starts the identity check before the review returns', async () => {
+    const gate = vi.fn(() => PASS); let gateCallsAtFirstReview = -1;
+    const f = await run({ options: { deliveryPolicy: { gate, gateVetoesAccept: true } }, critic: request => { if (gateCallsAtFirstReview < 0) gateCallsAtFirstReview = gate.mock.calls.length; return review(request, 'accept'); } });
+    expect(gateCallsAtFirstReview).toBe(1);
+    expect(f.controller.getSnapshot()).toMatchObject({ phase: 'ready', terminalReason: 'accepted' });
+    f.controller.dispose();
+  });
   it('delivers best effort inside the deadline reserve', async () => {
     const clock = { at: 0 };
     const f = await run({ critic: request => review(request, 'revise', ['major']), onEdit: () => { clock.at = GENERAL_IMAGE_LIMITS.taskTimeoutMs - GENERAL_IMAGE_DEADLINE_RESERVE_MS + 1; } }, clock);

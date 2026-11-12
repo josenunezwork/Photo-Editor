@@ -49,7 +49,8 @@ describe('SAM 3.1 native runner lifecycle', () => {
     const { runner, child } = fixture(); const status = runner.warmup(new AbortController().signal); await turn(); ready(child); await status; const input = request(); const pending = runner.segment(input, new AbortController().signal); const rejected = expect(pending).rejects.toThrow('sam31-invalid-output'); await turn(); child.stdout.write(JSON.stringify({ ...response(input), sourceSha256: 'f'.repeat(64) }) + '\n'); await turn(); expect(child.killed).toBe(true); child.emit('close', null); await rejected;
   });
   it('aborts the exact owned child and refuses a late response', async () => {
-    const { runner, child } = fixture(); const status = runner.warmup(new AbortController().signal); await turn(); ready(child); await status;
+    const { runner, child } = fixture(); const status = runner.warmup(new AbortController().signal); await turn(); ready(child); await status; expect(runner.failed).toBe(false);
     const controller = new AbortController(); const pending = runner.segment(request(), controller.signal); const rejected = expect(pending).rejects.toThrow('sam31-cancelled'); await turn(); controller.abort(); await turn(); expect(child.killed).toBe(true); child.stdout.write(JSON.stringify(response(request())) + '\n'); child.emit('close', null); await rejected;
+    expect(runner.failed).toBe(true);
   });
 });

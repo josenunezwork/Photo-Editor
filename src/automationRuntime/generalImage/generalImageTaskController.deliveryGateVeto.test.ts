@@ -143,6 +143,12 @@ describe('opt-in host identity veto across delivery paths', () => {
     expect(f.controller.getSnapshot()).toMatchObject({ delivery: { candidateId: 'candidate-1', basis: 'accepted', gate: { pass: true } } });
     expect(f.planners).toHaveLength(1);
   });
+  it('delivers best effort when no variant in the batch is accepted', async () => {
+    const f = fixture({ variants: true, gate: () => PASS, critic: request => review(request, 'revise', 'major'), planner: () => ({ kind: 'image-edit-variants', sourceAssetId: 'source', maskAssetId: null, variants: [{ prompt: 'First edit', explanation: 'First option' }, { prompt: 'Second edit', explanation: 'Second option' }], explanation: 'Compare two options' }) });
+    await f.start;
+    expect(f.controller.getSnapshot()).toMatchObject({ phase: 'partial', terminalReason: 'variants-partial', delivery: { basis: 'best-effort', stopReason: 'variants-partial', gate: PASS } });
+    expect(f.controller.getSnapshot().selectedCandidateId).toBe(f.controller.getSnapshot().delivery!.candidateId); f.invariant();
+  });
   it('vetoes a drifted accepted variant and delivers the passing variant', async () => {
     const f = fixture({ variants: true, gate: c => c.id === 'candidate-1' ? FAIL : PASS, planner: () => ({ kind: 'image-edit-variants', sourceAssetId: 'source', maskAssetId: null, variants: [{ prompt: 'First edit', explanation: 'First option' }, { prompt: 'Second edit', explanation: 'Second option' }], explanation: 'Compare two options' }) });
     await f.start;

@@ -109,6 +109,12 @@ describe('isolated Docker lifecycle', () => {
     expect(sent[1]).toContain("'<add_contact_shadow>'");
     expect(sent.slice(2).join('\n')).toBe(program);
   });
+  it('reports a program that crashes the interpreter as a program error, not an unavailable runtime', async () => {
+    for (const startCode of [139, 134]) {
+      const fake = fakeDocker({ startOutput: '', startCode });
+      await expect(new GeneralImageDockerRunner({ spawn: fake.spawn }).experiment(input, new AbortController().signal)).resolves.toEqual({ kind: 'refused', diagnostic: { stage: 'execute', code: 'program-error', exceptionClass: 'other', programLine: null } });
+    }
+  });
   it('refuses candidate and observation payloads from nonzero worker exits', async () => {
     const candidate = { kind: 'candidate', pixels: { width: 1, height: 1, rgbaBase64: 'AAAAAA==' }, report: { summary: 'candidate', measurements: {} } };
     const candidateFake = fakeDocker({ startOutput: JSON.stringify(candidate), startCode: 137 });

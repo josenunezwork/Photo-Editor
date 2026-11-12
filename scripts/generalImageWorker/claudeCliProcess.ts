@@ -20,6 +20,13 @@ const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, m
 function active(signal: AbortSignal, deadline: number): void { if (signal.aborted || performance.now() >= deadline) throw new Error('The planner operation was cancelled.'); }
 function identity(value: Awaited<ReturnType<typeof stat>>): string { if (value === undefined) throw new Error('The planner executable identity is unavailable.'); return [value.dev, value.ino, value.size, value.mtimeMs, value.ctimeMs, value.mode].join(':'); }
 export interface VerifiedClaudeExecutable { readonly path: string; readonly requestedPath: string; readonly identity: string }
+/** A build other than the approved one. The message carries what was found and how to approve it at launch, so a routine CLI update is not a silent "provider unavailable". */
+export class PlannerExecutableProfileError extends Error {
+  constructor(what: string, readonly target: string, readonly observedBytes: number, readonly observedSha256: string | null, extra = '') {
+    super(`${what} Found ${observedBytes} bytes at ${target}${observedSha256 ? `, sha256 ${observedSha256}` : ` (hash it with: shasum -a 256 '${target}')`}.${extra} To approve this build for one worker run, pass --planner-executable-profile <bytes>:<sha256>${extra ? ':<version line>' : ''}.`);
+    this.name = 'PlannerExecutableProfileError';
+  }
+}
 
 /** Pathname revalidation detects ordinary replacement; it cannot defeat a malicious same-account race. */
 export async function verifyClaudeExecutable(path: string, signal: AbortSignal, deadline: number, profile: ClaudeCliExecutableProfile = CLAUDE_CLI_PROFILE): Promise<VerifiedClaudeExecutable> {
@@ -29,7 +36,8 @@ export async function verifyClaudeExecutable(path: string, signal: AbortSignal, 
   const file = await open(target, 'r');
   try {
     const before = await file.stat();
-    if (!before.isFile() || before.size !== profile.bytes || (before.mode & 0o111) === 0) throw new Error('The planner executable is not an approved profile.');
+    if (!before.isFile() || (before.mode & 0o111) === 0) throw new Error('The planner executable is not an approved profile.');
+    if (before.size !== profile.bytes) throw new PlannerExecutableProfileError('The planner executable is not an approved profile.', target, before.size, null);
     const digest = createHash('sha256'), buffer = Buffer.allocUnsafe(65536);
     let bytes = 0;
     for (;;) {
@@ -41,8 +49,9 @@ export async function verifyClaudeExecutable(path: string, signal: AbortSignal, 
       if (bytes > profile.bytes) throw new Error('The planner executable changed.');
       digest.update(buffer.subarray(0, next.bytesRead));
     }
-    const after = await file.stat();
-    if (bytes !== profile.bytes || digest.digest('hex') !== profile.sha256 || identity(before) !== identity(after)) throw new Error('The planner executable differs from its approved profile.');
+    const after = await file.stat(), observed = digest.digest('hex');
+    if (bytes !== profile.bytes || identity(before) !== identity(after)) throw new Error('The planner executable differs from its approved profile.');
+    if (observed !== profile.sha256) throw new PlannerExecutableProfileError('The planner executable differs from its approved profile.', target, bytes, observed);
     return Object.freeze({ path: target, requestedPath: path, identity: identity(after) });
   } finally { await file.close(); }
 }

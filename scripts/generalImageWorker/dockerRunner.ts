@@ -121,7 +121,11 @@ export class GeneralImageDockerRunner {
       let parsed: GeneralImageExperimentOutcome | null = null;
       try { parsed = parseGeneralImageExperimentOutcome(JSON.parse(result.stdout) as unknown); } catch { /* A nonzero worker can still emit a valid closed refusal. */ }
       if (parsed?.kind === 'refused') return prepared.lineOffset === 0 ? parsed : { ...parsed, diagnostic: { ...parsed.diagnostic, programLine: programLineWithoutPrelude(parsed.diagnostic.programLine, prepared.lineOffset) } };
-      if (result.code !== 0) return { kind: 'refused', diagnostic: { stage: 'runtime', code: result.code === 137 ? 'resource-limit' : 'runtime-unavailable', exceptionClass: null, programLine: null } };
+      // 137 is the kill at the memory or time limit. Any other death by signal (139 segfault, 134 abort) is the program crashing the
+      // interpreter, not the runtime being down: saying so lets the planner change the program instead of abandoning local compute.
+      if (result.code === 137) return { kind: 'refused', diagnostic: { stage: 'runtime', code: 'resource-limit', exceptionClass: null, programLine: null } };
+      if (result.code !== null && result.code > 128) return { kind: 'refused', diagnostic: { stage: 'execute', code: 'program-error', exceptionClass: 'other', programLine: null } };
+      if (result.code !== 0) return { kind: 'refused', diagnostic: { stage: 'runtime', code: 'runtime-unavailable', exceptionClass: null, programLine: null } };
       return parsed ?? { kind: 'refused', diagnostic: { stage: 'result', code: 'invalid-result', exceptionClass: null, programLine: null } };
     } finally {
       clearTimeout(deadline); signal.removeEventListener('abort', revoke);

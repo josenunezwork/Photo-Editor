@@ -87,6 +87,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - The optional agentic build can use a paired local SAM 2.1 worker to preview point- or rectangle-prompted object masks and apply an ordinary selection with Undo. Inference runs on the Mac GPU; the existing offline selection model remains available.
 
 ### Fixed
+- An image task whose model provider fails mid-task, or whose best-of batch has no accepted rendering, now hands over its best checked result instead of ending with nothing. The local image worker no longer refuses new tasks after its 128th.
 - Replacement history checks native resources in bounded tiles to reduce working memory for same-size unmasked replacements; a prescribed pouch trial completed two replacement and history cycles; broader capacity remains under qualification.
 - Fit Text measures supported point-text sizes before placement, preserving the original when no allowed size fits.
 - Editing eligible single-line point text grows its source while retaining its anchor and native Undo and Redo resources.

@@ -1146,6 +1146,14 @@ describe('paired worker HTTP boundary', () => {
   expect((await call('turn', first)).status).toBe(409);
   expect(backend.propose).toHaveBeenCalledTimes(8);
  });
+ it('admits more than 128 tasks over a worker lifetime once earlier ones are retired, and never readmits a retired id', async () => {
+  const {call} = await fixture();
+  for (let index = 0; index < 140; index++) {
+   expect((await call('turn', { ...payload, taskId: `lifetime-${index}` })).status).toBe(200);
+   expect((await call('cancel', { taskId: `lifetime-${index}` })).status).toBe(200);
+  }
+  expect((await call('turn', { ...payload, taskId: 'lifetime-139' })).status).toBe(409);
+ }, 60000);
  it('keeps the initial asset identity while admitting a later candidate preview to critic and planner turns', async () => {
   const {call} = await fixture();
   expect((await call('turn', payload)).status).toBe(200);

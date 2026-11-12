@@ -10,7 +10,7 @@ import { ImageServiceFailure } from './imageServiceFailure';
 import { createPlannerRoutingPolicy } from './policyIdentity';
 import { admitClaudeStream, CLAUDE_CLI_DEFAULT_MODEL, claudeCliModelUsage, projectClaudeRequest, type ClaudeCliFailureDiagnostic, type ClaudeCliStreamDiagnostic } from './claudeCliProtocol';
 import {
-  CLAUDE_CLI_EFFORTS, CLAUDE_CLI_PROFILE, runClaudeCliProcess, verifyClaudeExecutable,
+  CLAUDE_CLI_EFFORTS, CLAUDE_CLI_PROFILE, PlannerExecutableProfileError, runClaudeCliProcess, verifyClaudeExecutable,
   type ClaudeCliEffort, type ClaudeCliExecutableProfile, type ClaudeProcessReceipt, type VerifiedClaudeExecutable,
 } from './claudeCliProcess';
 
@@ -63,6 +63,8 @@ export interface ClaudeCliGeneralImageProviderOptions {
   readonly onDiagnostic?: (value: ClaudeCliTurnDiagnostic) => unknown;
   readonly onProcessStart?: (pid: number) => unknown;
   readonly beforeDispatch?: () => void;
+  /** Told once per distinct reason why the executable was refused, so the launcher can print it. */
+  readonly onUnavailable?: (reason: string) => void;
 }
 
 function bounded(value: number | undefined, fallback: number, min: number, max: number): number {
@@ -101,6 +103,8 @@ export function createClaudeCliGeneralImageProviderBackend(options: ClaudeCliGen
   if (!Number.isFinite(maxBudgetUsd) || maxBudgetUsd <= 0 || maxBudgetUsd > 10) throw new Error('Invalid Claude CLI routing configuration.');
   const { onDiagnostic: observer, onProcessStart: onStart, beforeDispatch } = options;
   let inFlight = 0, halted = false;
+  let reported = '';
+  const reportUnavailable = (error: unknown) => { if (error instanceof PlannerExecutableProfileError && error.message !== reported) { reported = error.message; options.onUnavailable?.(error.message); } };
   let verified: VerifiedClaudeExecutable | null = null;
   // The full digest runs once; every dispatch still rechecks pathname and inode identity immediately before spawn.
   const executable = async (signal: AbortSignal, deadline: number) => verified ??= await verifyClaudeExecutable(path, signal, deadline, profile);
@@ -108,7 +112,7 @@ export function createClaudeCliGeneralImageProviderBackend(options: ClaudeCliGen
     async status(signal) {
       if (signal.aborted) throw aborted();
       let providerReady = false;
-      if (!halted) try { await executable(signal, performance.now() + 15_000); providerReady = !halted; } catch { verified = null; /* Readiness does not probe subscription or authentication. */ }
+      if (!halted) try { await executable(signal, performance.now() + 15_000); providerReady = !halted; } catch (error) { verified = null; reportUnavailable(error); /* Readiness does not probe subscription or authentication. */ }
       if (signal.aborted) throw aborted();
       return { version: GENERAL_IMAGE_PROTOCOL, workerId: options.workerId, runtime: 'ready', provider: CLAUDE_CLI_PLANNER_PROVIDER, model: policy.routine.model, modelRouting: policy, providerReady, imageService: null };
     },

@@ -33,6 +33,8 @@ export class Sam31Runner {
     if (![options.python, options.checkpoint, options.codeRoot].every(value => value.startsWith('/') && !value.includes('\0'))) throw new TypeError('SAM requires absolute trusted configuration paths.');
     this.spawn = options.spawn ?? ((command, args, spawnOptions) => nodeSpawn(command, [...args], { shell: false, stdio: 'pipe', env: spawnOptions.env }));
   }
+  /** True once the child was stopped (a cancel, timeout or failure): it is not respawned, so nothing that needs it can be ready until the worker restarts. */
+  get failed(): boolean { return this.unavailable; }
   /** Reads the last fixed child handshake without probing or taking cancellation authority. */
   snapshot(): Sam31Status {
     const ready = this.modelReady && !this.unavailable && !this.didExit && this.child !== null;

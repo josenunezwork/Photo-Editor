@@ -17,6 +17,8 @@ export interface GeneralImageLauncherBackendConfiguration {
   readonly plannerProvider: GeneralImagePlannerProvider;
   /** CLI planners only: the absolute executable path (required for claude-cli; codex-cli has a default). */
   readonly plannerExecutable?: string;
+  /** CLI planners only: the size and sha256 (and, for codex-cli, the exact --version line) of a build approved for this run in place of the built-in pin. */
+  readonly plannerExecutableProfile?: Readonly<{ bytes: number; sha256: string; versionLine?: string }>;
   readonly imageProvider: 'openai' | 'gemini';
   readonly imageCost: number | null;
   readonly originalReference?: boolean;
@@ -40,6 +42,10 @@ export function generalImageLauncherBackendConfiguration(args: readonly string[]
   const plannerExecutable = stringArgument('--planner-executable');
   if (plannerExecutable !== null && (!cliPlanner || !isAbsolute(plannerExecutable))) throw new Error('--planner-executable needs an absolute path and a CLI planner provider.');
   if (plannerProvider === 'claude-cli' && plannerExecutable === null) throw new Error('--planner-provider claude-cli needs --planner-executable.');
+  const rawProfile = stringArgument('--planner-executable-profile');
+  const profileMatch = rawProfile === null ? null : /^([1-9]\d{0,11}):([a-f0-9]{64})(?::([\x20-\x7e]{1,80}))?$/.exec(rawProfile);
+  if (rawProfile !== null && (!cliPlanner || !profileMatch || (plannerProvider === 'codex-cli') !== (profileMatch[3] !== undefined))) throw new Error('--planner-executable-profile takes <bytes>:<sha256> for claude-cli and <bytes>:<sha256>:<version line> for codex-cli.');
+  const plannerExecutableProfile = profileMatch ? { bytes: Number(profileMatch[1]), sha256: profileMatch[2]!, ...(profileMatch[3] === undefined ? {} : { versionLine: profileMatch[3] }) } : null;
   const imageProvider = stringArgument('--image-provider') ?? 'openai';
   if (imageProvider !== 'openai' && imageProvider !== 'gemini') throw new Error('Invalid --image-provider value.');
   const rawCost = stringArgument('--image-cost-micros'); const imageCost = rawCost === null ? null : Number(rawCost);
@@ -48,7 +54,7 @@ export function generalImageLauncherBackendConfiguration(args: readonly string[]
   const originalReference = stringArgument('--image-original-reference') ?? 'disabled';
   if (!['disabled', 'enabled'].includes(originalReference) || originalReference === 'enabled' && (imageProvider !== 'gemini' || imageCost === null)) throw new Error('Original reference requires an admitted Gemini image service.');
   const configuration: GeneralImageLauncherBackendConfiguration = {
-    plannerProvider, ...(plannerExecutable === null ? {} : { plannerExecutable }), imageProvider, imageCost, ...(originalReference === 'enabled' ? { originalReference: true } : {}), model: stringArgument('--routine-model') ?? undefined,
+    plannerProvider, ...(plannerExecutable === null ? {} : { plannerExecutable }), ...(plannerExecutableProfile === null ? {} : { plannerExecutableProfile }), imageProvider, imageCost, ...(originalReference === 'enabled' ? { originalReference: true } : {}), model: stringArgument('--routine-model') ?? undefined,
     maxRepairCallsPerTask: boundedNumber('--model-repair-calls', 24, 24),
     maxConcurrentModelCalls: boundedNumber('--model-concurrency', 4, 8),
   };
@@ -63,11 +69,12 @@ export function createGeneralImageLauncherBackend(configuration: GeneralImageLau
   const common = { workerId, fetcher, model: configuration.model, maxRepairCallsPerTask: configuration.maxRepairCallsPerTask, maxConcurrentModelCalls: configuration.maxConcurrentModelCalls };
   // One --routine-model value names the model for every CLI route; without it each provider keeps its own route defaults.
   const cliRoutes = configuration.model === undefined ? undefined : Object.fromEntries((['routine', 'repair', 'critic', 'expert-critic'] as const).map(route => [route, { model: configuration.model }])) as ClaudeCliRouteConfiguration & CodexCliRouteConfiguration;
-  const cli = { workerId, ...(cliRoutes ? { routes: cliRoutes } : {}), maxRepairCallsPerTask: configuration.maxRepairCallsPerTask, maxConcurrentModelCalls: configuration.maxConcurrentModelCalls };
+  const approved = configuration.plannerExecutableProfile;
+  const cli = { workerId, ...(cliRoutes ? { routes: cliRoutes } : {}), maxRepairCallsPerTask: configuration.maxRepairCallsPerTask, maxConcurrentModelCalls: configuration.maxConcurrentModelCalls, onUnavailable: (reason: string) => { process.stderr.write(reason + '\n'); } };
   const planner = configuration.plannerProvider === 'claude-cli'
-    ? createClaudeCliGeneralImageProviderBackend({ ...cli, executablePath: configuration.plannerExecutable ?? '' })
+    ? createClaudeCliGeneralImageProviderBackend({ ...cli, executablePath: configuration.plannerExecutable ?? '', ...(approved ? { executableProfile: { version: 'approved at launch', bytes: approved.bytes, sha256: approved.sha256 } } : {}) })
     : configuration.plannerProvider === 'codex-cli'
-    ? createCodexCliGeneralImageProviderBackend({ ...cli, ...(configuration.plannerExecutable ? { executablePath: configuration.plannerExecutable } : {}) })
+    ? createCodexCliGeneralImageProviderBackend({ ...cli, ...(configuration.plannerExecutable ? { executablePath: configuration.plannerExecutable } : {}), ...(approved ? { executableProfile: { version: 'approved at launch', versionLine: approved.versionLine ?? '', bytes: approved.bytes, sha256: approved.sha256 } } : {}) })
     : configuration.plannerProvider === 'gemini'
     ? createGeminiGeneralImageProviderBackend({ ...common, environment: { GEMINI_API_KEY: environment.GEMINI_API_KEY?.trim() || environment.GOOGLE_API_KEY?.trim() } })
     : createGeneralImageProviderBackend({ ...common, environment: { OPENAI_API_KEY: environment.OPENAI_API_KEY }, imageService: configuration.imageProvider === 'openai' && configuration.imageCost !== null ? { maxCostMicrosPerCall: configuration.imageCost } : null });
