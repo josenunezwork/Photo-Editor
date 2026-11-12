@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "1e145500f91900a66088411d454cb8ad57a450f1",
-  "editorRevision": "1e145500f91900a66088411d454cb8ad57a450f1",
+  "qualifiedBase": "198fe58d65616f677a0bf36e826f9dfdfa37b6f3",
+  "editorRevision": "198fe58d65616f677a0bf36e826f9dfdfa37b6f3",
   "files": [
     {
       "path": "index.html",
@@ -8916,8 +8916,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskExperience.tsx",
-      "sha256": "5ef3359f1608c819e1c4fa98efa4d9f2450fbaff842c7ac0a925da5fabd95856",
-      "bytes": 27871
+      "sha256": "aba36d68872e579166a5bd603e1d2e03a27d602ddfaf6b3c8927ebac428a3ed7",
+      "bytes": 29828
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskHeader.tsx",
@@ -8981,8 +8981,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askCopy.ts",
-      "sha256": "f56df3e3e233bace13b6715a4f3edfd2e59dfaf6eb157fbe90ea78a310d1e7ed",
-      "bytes": 16555
+      "sha256": "b62085d23a77b1f195e0636201a630fbf5c4dabbbf71ad77e749c58e18235a79",
+      "bytes": 17905
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askPhotoPreview.ts",
@@ -8991,8 +8991,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askPresentationTypes.ts",
-      "sha256": "4bb7948f22baf3dfc966cd810b0e460b1f0c4e44b5d967e7e6cfd19a59b22d57",
-      "bytes": 5966
+      "sha256": "f8b4f545385cb2d8bac92e136cb5cac32410b7b7862fa1114b35c43940e6a70e",
+      "bytes": 6385
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/context/AskContextPanel.tsx",
@@ -9181,8 +9181,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/host/CreativePartnerWorkspaceHost.tsx",
-      "sha256": "4beff2544fd36fd374caa034941f3a95567f96699787a50b08d4a854095549a0",
-      "bytes": 52410
+      "sha256": "7a1768101adf0fb1c7b8e6695c3bf285f460b4322053db6167a2f9b235dad3ac",
+      "bytes": 53253
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/host/askDraftReplacementCopy.ts",
