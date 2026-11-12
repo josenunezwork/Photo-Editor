@@ -96,6 +96,13 @@ describe('repository secret scanning', () => {
     expect(containsRepositorySecret(secretLike('sb_secret_', 'A'.repeat(20)))).toBe(true);
   });
 
+  it('finds a service_role JWT after megabytes of undotted base64 and inside a longer dotted token, without stalling', () => {
+    const started = Date.now();
+    expect(containsRepositorySecret(`${'QUJD'.repeat(1_000_000)} key=prefix.${legacyJwt('service_role')}.suffix`)).toBe(true);
+    expect(containsRepositorySecret(`${'QUJD'.repeat(1_000_000)} ${legacyJwt('anon')}`)).toBe(false);
+    expect(Date.now() - started).toBeLessThan(5000);
+  });
+
   it('flags a legacy service_role JWT', () => {
     expect(containsRepositorySecret(legacyJwt('service_role'))).toBe(true);
   });

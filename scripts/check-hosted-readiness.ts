@@ -12,7 +12,6 @@ const TURNSTILE_TEST_KEYS = new Set([
   '2x00000000000000000000AB',
   '3x00000000000000000000FF',
 ]);
-const LEGACY_JWT_PATTERN = /[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g;
 
 function normalized(value: string | undefined): string {
   return value?.trim() ?? '';
@@ -52,9 +51,21 @@ export function exposesServerOnlySecret(name: string, value: string): boolean {
     || /service.?role/i.test(name);
 }
 
+/**
+ * Checks every three consecutive dot-separated segments of at least eight token characters in one linear pass. A single
+ * pattern for the same shape backtracks quadratically over megabytes of undotted base64 (image payloads in retained
+ * evidence), which stalled this check for half an hour.
+ */
 function containsServiceRoleJwt(content: string): boolean {
-  for (const match of content.matchAll(LEGACY_JWT_PATTERN)) {
-    if (match[0] && jwtRole(match[0]) === 'service_role') return true;
+  for (const run of content.matchAll(/[A-Za-z0-9_.-]+/g)) {
+    const token = run[0];
+    if (!token.includes('.')) continue;
+    const segments = token.split('.');
+    for (let index = 0; index + 2 < segments.length; index++) {
+      const [head, payload, signature] = [segments[index]!, segments[index + 1]!, segments[index + 2]!];
+      if (head.length < 8 || payload.length < 8 || signature.length < 8) continue;
+      if (jwtRole(`${head}.${payload}.${signature}`) === 'service_role') return true;
+    }
   }
   return false;
 }
