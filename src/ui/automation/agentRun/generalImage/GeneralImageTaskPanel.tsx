@@ -36,11 +36,8 @@ import { LocalImageReview } from './LocalImageReview';
 import { GeneralImageProgress } from './GeneralImageProgress';
 import { GeneralImageRegionStatus } from './GeneralImageRegionStatus';
 import { GeneralImageSetup } from './GeneralImageSetup';
-import { GeneralImageIntermediateSetup, generalImageIntermediateSetupReason } from './GeneralImageIntermediateSetup';
-import { GeneralImageIntermediateActivity } from './GeneralImageIntermediateActivity';
 import { GeneralImageDiagnosticObservation } from './GeneralImageDiagnosticObservation';
 import { GeneralImageDiagnosticCandidateObservation } from './GeneralImageDiagnosticCandidateObservation';
-import { GENERAL_IMAGE_INTERMEDIATE_SETUP_COPY as INTERMEDIATE_COPY } from './generalImageSetupCopy';
 import type { SetupProps } from './generalImageWorkspaceTypes';
 import { generalImageAssignmentCostDisclosure, generalImageCostDisclosure, generalImageMeasurementCopy, generalImageProgramFindingCopy, GENERAL_IMAGE_STATUS_COPY, GENERAL_IMAGE_COPY as COPY } from './generalImageCopy';
 
@@ -164,7 +161,6 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
   const [selectionNeedsRecapture, setSelectionNeedsRecapture] = useState(false);
   const [sharePreviews, setSharePreviews] = useState(expressSetup?.sharePreviews ?? false);
   const [allowImageServices, setAllowImageServices] = useState(false);
-  const [allowIntermediate, setAllowIntermediate] = useState(false);
   const [pace, setPace] = useState<GeneralImagePace>(expressSetup?.pace ?? 'until-accepted');
   const [maxCostMicros, setMaxCostMicros] = useState(0);
   const [maxModelCostMicros, setMaxModelCostMicros] = useState(expressSetup?.maxModelCostMicros ?? DEFAULT_MODEL_ALLOWANCE_MICROS);
@@ -183,9 +179,6 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
     ...(state.worker?.methodPreparedReference ? { methodPreparedReference: state.worker.methodPreparedReference } : {}),
     ...(state.worker?.methodRegionPreparation ? { methodRegionPreparation: state.worker.methodRegionPreparation } : {}),
     ...(state.worker?.regionCapabilities ? { supportsRegions: state.worker.regionCapabilities.length > 0 } : {}) }), [goal, assets, state.worker]);
-  const intermediateSetupReason = generalImageIntermediateSetupReason({ worker: state.worker, source: sourceCapture ? source : null, sharePreviews, allowImageServices,
-    maxImageCostMicros: maxCostMicros, maxModelCostMicros,
-    incompatible: repairDraft !== null && sourceCapture === repairDraft.capture || !!activeCollectionHandoff || assets.some(asset => asset.role === 'reference') || selectionMode === 'manual' && selectedMethods.length > 0 });
   const selected = selectedCandidate(state.view);
   const review = selected && state.view ? reviewCopy(selected, state.view, sharePreviews) : null;
   const stageSource = state.view?.taskId ? state.view.source : source;
@@ -202,8 +195,6 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
   const costDisclosure = state.view && allowance !== null ? generalImageAssignmentCostDisclosure(state.view.imageCostMicros, allowance, state.worker?.imageService ?? null) : generalImageCostDisclosure(maxCostMicros, state.worker?.imageService ?? null);
   const startDisabledReason = useMemo(() => loadingAsset || pairing || starting ? COPY.preparingTask : !goal.trim() ? COPY.goalRequired : !source || !sourceCapture ? COPY.noSource : !state.worker?.providerReady || state.worker.runtime !== 'ready' ? COPY.unavailable : maxModelCostMicros < (selectionMode === 'manual' && selectedMethods.length ? state.worker.modelRouting.routine : state.worker.modelRouting.repair).maxCostMicrosPerCall ? COPY.modelAllowanceRequired(generalImageModelMoney((selectionMode === 'manual' && selectedMethods.length ? state.worker.modelRouting.routine : state.worker.modelRouting.repair).maxCostMicrosPerCall)) : null, [goal, loadingAsset, maxModelCostMicros, pairing, selectedMethods, selectionMode, source, sourceCapture, starting, state.worker]);
 
-  useEffect(() => { setAllowIntermediate(false); }, [assets, sourceCapture, state.worker, sharePreviews, allowImageServices, selectionMode, selectedMethods, projectId]);
-  useEffect(() => { if (intermediateSetupReason !== null) setAllowIntermediate(false); }, [intermediateSetupReason]);
   useEffect(() => { if (repairDraft || sourceSeed) goalInput.current?.focus(); }, [repairDraft, sourceSeed]);
   useEffect(() => { setSelectedMethods([]); setSelectedFence(null); }, [projectId]);
   useEffect(() => {
@@ -388,7 +379,6 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
     if (sourceSeed && sourceCapture === sourceSeed.capture && (!sourceSeed.isCurrent() || projectId !== sourceSeed.context.projectId)) { refuseCollectionSeed(); return; }
     const submittedGoal = individualSource ? collectionIndividualRequestGoal(goal, individualCriteria) : goal;
     if (individualSource && submittedGoal.length > GENERAL_IMAGE_LIMITS.maxGoalCharacters) { setError(INDIVIDUAL_COPY.requestTooLong); return; }
-    if (allowIntermediate && intermediateSetupReason !== null) { setError(intermediateSetupReason); return; }
     const taskAssets = preparedTaskAssets;
     if (!taskAssets) { setError(COPY.selectionCaptureInvalid); return; }
     if (taskAssets.length > MAX_ASSETS || taskAssets.reduce((sum, asset) => sum + asset.width * asset.height, source.width * source.height) > GENERAL_IMAGE_LIMITS.maxTotalPixels) { setError(COPY.taskAssetLimit); return; }
@@ -423,12 +413,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
         if (!seedCurrent) { refuseCollectionSeed(); return; }
       }
       if (!sourceSeed && repairDraft && sourceCapture === repairDraft.capture && !repairDraft.isCurrent()) { setError(COHORT_COPY.repairStale); return; }
-      if (allowIntermediate && methodsForTask.length > 0) { setError(INTERMEDIATE_COPY.methodsConflict); return; }
-      const intermediateAdmission = allowIntermediate
-        ? await import('@/lib/automation/generalImage/intermediateTaskProtocol').then(module => module.createGeneralImageIntermediateTaskAdmission(source, taskAssets.find(asset => asset.role === 'mask') ?? null))
-        : null;
       if (!mounted.current || currentProjectId.current !== projectId || currentController.current !== controller || startGeneration.current !== generation) return;
-      if (allowIntermediate && intermediateAdmission === null) { setError(INTERMEDIATE_COPY.admissionFailed); return; }
       const originalReferenceSharing = allowImageServices
         ? await import('./generalImageOriginalReferenceIntake').then(module => module.generalImageOriginalReferenceIntake(source, state.worker, allowImageServices))
         : null;
@@ -444,7 +429,6 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
       setAssignmentFence(fence);
       setError(null);
       const taskInput: GeneralImageTaskInput = { goal: submittedGoal, assets: taskAssets, binding: sourceCapture.binding,
-        ...(intermediateAdmission ? { intermediateAdmission } : {}),
         ...(originalReferenceSharing ? { originalReferenceSharing } : {}),
         sourceKey: sourceCapture.sourceKey, ...(!sourceSeed && repairDraft && sourceCapture === repairDraft.capture && goal === repairDraft.context.goal && projectId === repairDraft.context.projectId ? { repairContext: { visualRequirements: repairDraft.context.visualRequirements, methodHint: repairDraft.context.methodHint, failureReason: repairDraft.context.failureReason } } : {}), sharePreviews, maxImageCostMicros: nextAllowance, maxModelCostMicros, ...(projectId ? { requireInitialPlan: true } : {}), ...(methodsForTask.length ? { selectedMethods: methodsForTask } : {}), ...(selectedMethodEvidence.length ? { selectedMethodEvidence } : {}), ...(selectedMethodLearning.length ? { selectedMethodLearning } : {}) };
       if (revisionHandoff) {
@@ -452,7 +436,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
       } else {
         await controller.start(taskInput);
         // A plain task this person set up is what a later request from Ask's own box may repeat, for this page session.
-        if (!sourceSeed && !repairDraft && !allowImageServices && !allowIntermediate && controller.getSnapshot().taskId !== null) generalImageSessionSetup.set({ pairingAddress: pairingAddress.trim(), sharePreviews, maxModelCostMicros, pace });
+        if (!sourceSeed && !repairDraft && !allowImageServices && controller.getSnapshot().taskId !== null) generalImageSessionSetup.set({ pairingAddress: pairingAddress.trim(), sharePreviews, maxModelCostMicros, pace });
       }
     } catch {
       if (mounted.current && currentController.current === controller && startGeneration.current === generation) setError(COPY.unavailable);
@@ -552,7 +536,6 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
     setSelectionNeedsRecapture(false);
     setSharePreviews(false);
     setAllowImageServices(false);
-    setAllowIntermediate(false);
     setMaxCostMicros(0);
     setMaxModelCostMicros(DEFAULT_MODEL_ALLOWANCE_MICROS);
     setAllowance(null);
@@ -663,8 +646,6 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
             <div className="grid gap-3 border-t border-border p-3">
               {settingUp && onEditSet ? <section className="grid gap-1 border-b border-border pb-2"><p className="text-[11px] leading-4 text-secondary">{COHORT_COPY.entryMeaning}</p><button type="button" className={`${ASK_CONTROL_CLASS} min-h-11 w-fit`} disabled={starting || pairing || loadingAsset || !state.worker?.cohortCapabilities?.ready || state.worker.cohortCapabilities.version !== 'general-image-cohort-v1'} onClick={() => { if (state.worker) onEditSet(pairingAddress, projectId, goal, state.worker); }}>{COHORT_COPY.entry}</button></section> : null}
               {settingUp && onEditCollection ? <section className="grid gap-1 border-b border-border pb-2"><p className="text-[11px] leading-4 text-secondary">{COLLECTION_COPY.entryMeaning}</p><button type="button" className={`${ASK_CONTROL_CLASS} min-h-11 w-fit`} disabled={starting || pairing || loadingAsset} onClick={() => onEditCollection(pairingAddress, projectId, goal, state.worker ?? undefined)}>{COLLECTION_COPY.entry}</button></section> : null}
-              {settingUp ? <GeneralImageIntermediateSetup checked={allowIntermediate && intermediateSetupReason === null}
-                disabled={starting || pairing || loadingAsset} reason={intermediateSetupReason} worker={state.worker} onChange={setAllowIntermediate} /> : null}
               {settingUp && projectId ? <p className="break-words text-[11px] leading-4 text-secondary">{METHODS_COPY.projectDisclosure}</p> : null}
               {settingUp ? (<section className="grid gap-1 border-t border-border py-2">
                 <button type="button" aria-expanded={methodsOpen} className={`${ASK_CONTROL_CLASS} min-h-11 w-fit`} onClick={() => setMethodsOpen(value => !value)}>{methodsOpen ? METHODS_COPY.close : METHODS_COPY.open}</button>
@@ -732,7 +713,6 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
             <button type="button" aria-expanded={methodsOpen} className={`${ASK_CONTROL_CLASS} min-h-11 w-fit`} onClick={() => setMethodsOpen(value => !value)}>{methodsOpen ? METHODS_COPY.close : METHODS_COPY.open}</button>
             {methodsOpen ? <Suspense fallback={<p className="text-[12px] text-secondary">{METHODS_COPY.loading}</p>}><GeneralImageMethods retrievalContext={methodRetrievalContext} projectId={projectId} projects={projects} onProjectChange={setProjectId} starting={starting} selectionMode={selectionMode} onSelectionModeChange={setSelectionMode} admitted={admittedMethods} assignmentProjectId={assignmentProjectId} assignmentFence={assignmentFence} started={!!view?.taskId} controller={state.controller} methods={view?.methods ?? []} selected={selectedMethods} onSelectedChange={(methods, fence) => { setSelectedMethods(methods); setSelectedFence(fence); }} /></Suspense> : null}
           </section>
-              <GeneralImageIntermediateActivity view={view} />
               <GeneralImageRegionStatus regions={view.regions} capabilities={view.regionCapabilities ?? state.worker?.regionCapabilities}
                 activeRequest={view.activeRequest} previews={view.regionPreviews} collapsed={selected !== null} />
               {selected && view.source ? <details className="border-t border-border pt-2">

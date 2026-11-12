@@ -24,12 +24,12 @@ export async function prepareGeneralImageOriginalReferenceSharing(
 ): Promise<GeneralImageOriginalReferenceSharing | null> {
   const admission = parseGeneralImageOriginalReferenceAdmission(input.originalReferenceSharing);
   const source = input.assets.find(asset => asset.role === 'source'), mask = input.assets.find(asset => asset.role === 'mask') ?? null;
-  if (!admission || !source || input.intermediateAdmission || input.assets.some(asset => asset.role === 'reference') || input.maxImageCostMicros <= 0
+  if (!admission || !source || input.assets.some(asset => asset.role === 'reference') || input.maxImageCostMicros <= 0
     || source.id !== admission.sourceAssetId || source.width !== admission.width || source.height !== admission.height
     || !capability(paired, admission) || !capability(status, admission)) return null;
   const sourceBytes = source.rgbaBase64, maskBytes = mask?.rgbaBase64, maskWidth = mask?.width, maskHeight = mask?.height;
   const current = (next: GeneralImageTaskInput | null, pairedNow: GeneralImageWorkerStatus | null, statusNow: GeneralImageWorkerStatus | null) => {
-    if (!next || next.intermediateAdmission || next.maxImageCostMicros <= 0 || next.assets.some(asset => asset.role === 'reference')
+    if (!next || next.maxImageCostMicros <= 0 || next.assets.some(asset => asset.role === 'reference')
       || next.assets.find(asset => asset.role === 'source') !== source || (next.assets.find(asset => asset.role === 'mask') ?? null) !== mask
       || source.rgbaBase64 !== sourceBytes || source.width !== admission.width || source.height !== admission.height
       || mask?.rgbaBase64 !== maskBytes || mask?.width !== maskWidth || mask?.height !== maskHeight || !capability(pairedNow, admission)) return null;
