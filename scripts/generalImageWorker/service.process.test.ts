@@ -486,6 +486,24 @@ describe('paired worker HTTP boundary', () => {
    expect(await response.json()).toMatchObject({ regions: [{ taskId: 'task', intentEpoch: 1, sourceSha256: sha256, modelId: SAM31_MODEL_ID, scoreKind: 'predicted-iou', alpha8Base64: '/w==' }] });
    expect((await call('region', { ...request, assets: [{ ...source, rgbaBase64: Buffer.from([1, 2, 3, 255]).toString('base64') }] })).status).toBe(409);
   });
+  it('cleans SAM 3.1 specks before a region is digested, bounded and measured, and before selection answers', async () => {
+   const { call, sam } = await fixture();
+   const size = 40;
+   expect((await call('turn', { ...payload, assets: [{ ...payload.assets[0]!, width: size, height: size }] })).status).toBe(200);
+   const clean = new Uint8Array(size * size); for (let y = 10; y < 30; y += 1) for (let x = 10; x < 30; x += 1) clean[y * size + x] = 255;
+   const specked = new Uint8Array(clean); specked[0] = 255;
+   const bytes = Buffer.alloc(size * size * 4, 255);
+   const sha256 = createHash('sha256').update(bytes).digest('hex');
+   sam.segment.mockResolvedValueOnce(interactiveSam('region_1', sha256, size, size, [Buffer.from(specked).toString('base64')]));
+   const source = { id: 'source', name: 'Photo', role: 'source', width: size, height: size, rgbaBase64: bytes.toString('base64') };
+   const response = await call('region', { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task', intentEpoch: 1, assets: [source], operation: { kind: 'segment', sourceAssetId: 'source', modelId: SAM31_MODEL_ID, prompt: { kind: 'geometric', foreground: [[0.5, 0.5]], background: [], box: null } } });
+   expect(response.status).toBe(200);
+   expect(await response.json()).toMatchObject({ regions: [{ alpha8Base64: Buffer.from(clean).toString('base64'), maskSha256: createHash('sha256').update(clean).digest('hex'), bounds: { x: 10, y: 10, width: 20, height: 20 }, coverage: 400 / 1600, score: 0.9 }] });
+   sam.segment.mockResolvedValueOnce(interactiveSam('sam_1', 'a'.repeat(64), size, size, [Buffer.from(specked).toString('base64')]));
+   const selection = await call('sam/segment', { version: SAM_SELECTION_VERSION, requestId: 'sam_1', source: { width: size, height: size, rgbaBase64: bytes.toString('base64'), sha256: 'a'.repeat(64) }, prompts: { foreground: [], background: [], box: [[0.1, 0.1], [0.9, 0.9]] } });
+   expect(selection.status).toBe(200);
+   expect(await selection.json()).toMatchObject({ masks: [{ alpha8Base64: Buffer.from(clean).toString('base64'), score: 0.9 }] });
+  });
  it('round-trips native and derived regions through the HTTP service and actual worker client', async () => {
   const { sam, port } = await fixture();
   const nativeFetch = globalThis.fetch;

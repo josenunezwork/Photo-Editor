@@ -50,6 +50,11 @@ groups, two protocols and two runners to qualify and keep alive.
   prompt on a new image encodes for about 0.4–0.5 s longer (see the evidence below).
 - Operators who started the worker with only the SAM 2.1 flags must switch to the `--sam31-*` group; the worker
   tells them so.
+- 2026-11-12: SAM 3.1 masks are cleaned at the source. Before selection or a task region derives a digest, bound or
+  coverage, `scripts/generalImageWorker/samMaskCleanup.ts` removes specks and fills pinholes under
+  `max(24 px, 0.2 %)` of the largest part, and keeps the model's mask when that would change more than 5 % of it.
+  The three scattered box masks in the evidence below change by 5–8 % and so are returned as they were: their
+  scatter is a wrong mask, not speckle, and cleanup does not repair it ([gia-rough-edges](../../.codex/gia-rough-edges.md#evidence)).
 
 ## What is and is not measured
 

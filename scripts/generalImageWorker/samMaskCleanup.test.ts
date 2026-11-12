@@ -1,0 +1,125 @@
+import { describe, expect, it } from 'vitest';
+import { SAM31_CHECKPOINT_SHA256, SAM31_MODEL_ID, SAM31_VERSION, type Sam31Response } from '@/lib/segmentation/sam31Protocol';
+import { cleanSam31ResponseMasks, cleanSamMask } from './samMaskCleanup';
+
+function mask(width: number, height: number, fill: (x: number, y: number) => boolean): Uint8Array {
+  const alpha = new Uint8Array(width * height);
+  for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) if (fill(x, y)) alpha[y * width + x] = 255;
+  return alpha;
+}
+const rect = (x0: number, y0: number, x1: number, y1: number) => (x: number, y: number) => x >= x0 && x < x1 && y >= y0 && y < y1;
+const count = (alpha: Uint8Array) => alpha.reduce((sum, value) => sum + (value ? 1 : 0), 0);
+
+describe('cleanSamMask', () => {
+  it('removes specks under the size floor and keeps the subject', () => {
+    const blob = rect(10, 10, 90, 90);
+    const alpha = mask(100, 100, (x, y) => blob(x, y) || (x === 2 && y === 2) || rect(94, 2, 98, 7)(x, y));
+    const result = cleanSamMask(alpha, 100, 100);
+    expect(result.removedPixels).toBe(1 + 20);
+    expect(result.guarded).toBe(false);
+    expect(result.alpha).toEqual(mask(100, 100, blob));
+  });
+
+  it('keeps a part exactly at the floor and removes one pixel smaller', () => {
+    // Largest part 6400 px: the floor is max(24, ceil(12.8)) = 24.
+    const blob = rect(10, 10, 90, 90);
+    const at = cleanSamMask(mask(100, 100, (x, y) => blob(x, y) || rect(92, 0, 98, 4)(x, y)), 100, 100);
+    expect(at.removedPixels).toBe(0);
+    const below = cleanSamMask(mask(100, 100, (x, y) => blob(x, y) || (rect(92, 0, 98, 4)(x, y) && !(x === 97 && y === 3))), 100, 100);
+    expect(below.removedPixels).toBe(23);
+  });
+
+  it('scales the floor with the largest part', () => {
+    // Largest part 40000 px: the floor is ceil(0.002 x 40000) = 80, so a 70 px part goes and a 90 px part stays.
+    const blob = rect(0, 0, 200, 200);
+    const alpha = mask(300, 300, (x, y) => blob(x, y) || rect(250, 10, 260, 17)(x, y) || rect(250, 100, 260, 109)(x, y));
+    const result = cleanSamMask(alpha, 300, 300);
+    expect(result.removedPixels).toBe(70);
+    expect(count(result.alpha)).toBe(40_000 + 90);
+  });
+
+  it('fills an enclosed hole and leaves a hole open to the border', () => {
+    const alpha = mask(100, 100, (x, y) => rect(0, 10, 90, 90)(x, y) && !rect(40, 40, 44, 44)(x, y) && !rect(0, 50, 3, 53)(x, y));
+    const result = cleanSamMask(alpha, 100, 100);
+    expect(result.filledPixels).toBe(16);
+    expect(result.alpha[42 * 100 + 42]).toBe(255);
+    expect(result.alpha[51 * 100 + 1]).toBe(0);
+  });
+
+  it('leaves a 3-pixel bar attached to a blob untouched', () => {
+    const alpha = mask(120, 100, (x, y) => rect(10, 10, 60, 90)(x, y) || rect(60, 48, 118, 51)(x, y));
+    const result = cleanSamMask(alpha, 120, 100);
+    expect(result.alpha).toBe(alpha);
+    expect(result.removedPixels + result.filledPixels).toBe(0);
+  });
+
+  it('keeps two large separate objects', () => {
+    const alpha = mask(200, 100, (x, y) => rect(5, 5, 90, 95)(x, y) || rect(110, 20, 160, 70)(x, y));
+    expect(cleanSamMask(alpha, 200, 100).alpha).toBe(alpha);
+  });
+
+  it('returns the original when cleanup would change more than 5% of the foreground', () => {
+    // 1600 px subject and 100 one-pixel specks: 101 of 1700 is about 5.9%.
+    const alpha = mask(100, 100, (x, y) => rect(10, 10, 50, 50)(x, y) || (x >= 60 && x % 4 === 0 && y % 4 === 0 && y < 40));
+    const specks = count(alpha) - 1600;
+    expect(specks).toBe(100);
+    const result = cleanSamMask(alpha, 100, 100);
+    expect(result.guarded).toBe(true);
+    expect(result.alpha).toBe(alpha);
+    // 80 specks (80 of 1680, 4.8%) are under the guard and are cleaned.
+    let kept = 0;
+    const fewer = mask(100, 100, (x, y) => rect(10, 10, 50, 50)(x, y) || (x >= 60 && x % 4 === 0 && y % 4 === 0 && y < 64 && x < 100 && kept++ < 80));
+    const cleaned = cleanSamMask(fewer, 100, 100);
+    expect(cleaned.guarded).toBe(false);
+    expect(cleaned.removedPixels).toBe(80);
+    expect(count(cleaned.alpha)).toBe(1600);
+  });
+
+  it('is idempotent', () => {
+    let seed = 7; const random = () => ((seed = (seed * 1_103_515_245 + 12_345) % 2_147_483_648) / 2_147_483_648);
+    const blob = rect(20, 20, 180, 180);
+    const alpha = mask(200, 200, (x, y) => (blob(x, y) ? random() > 0.01 : random() < 0.004));
+    const once = cleanSamMask(alpha, 200, 200);
+    expect(once.guarded).toBe(false);
+    expect(once.removedPixels).toBeGreaterThan(0);
+    expect(once.filledPixels).toBeGreaterThan(0);
+    const twice = cleanSamMask(once.alpha, 200, 200);
+    expect(twice.alpha).toBe(once.alpha);
+  });
+
+  it('returns empty, full and non-binary-free masks as they are, and binarises a cleaned one', () => {
+    const empty = new Uint8Array(64); const full = new Uint8Array(64).fill(255);
+    expect(cleanSamMask(empty, 8, 8).alpha).toBe(empty);
+    expect(cleanSamMask(full, 8, 8).alpha).toBe(full);
+    const soft = mask(100, 100, rect(10, 10, 90, 90)); soft[0] = 200; soft[55 * 100 + 55] = 100;
+    const result = cleanSamMask(soft, 100, 100);
+    expect(result.alpha[0]).toBe(0);
+    expect(result.alpha[55 * 100 + 55]).toBe(255);
+    expect(new Set(result.alpha)).toEqual(new Set([0, 255]));
+    expect(() => cleanSamMask(empty, 9, 8)).toThrow(RangeError);
+  });
+
+  it('cleans a 4-megapixel mask well under a second', () => {
+    const size = 2048;
+    const alpha = mask(size, size, (x, y) => ((x - 1024) ** 2 + (y - 1024) ** 2 < 700 ** 2) !== (x % 97 === 0 && y % 89 === 0));
+    const started = performance.now();
+    const result = cleanSamMask(alpha, size, size);
+    const elapsed = performance.now() - started;
+    expect(result.guarded).toBe(false);
+    expect(result.removedPixels + result.filledPixels).toBeGreaterThan(100);
+    expect(elapsed).toBeLessThan(1000);
+  });
+});
+
+describe('cleanSam31ResponseMasks', () => {
+  it('cleans each candidate on its own and keeps scores and unchanged masks byte-identical', () => {
+    const clean = mask(40, 40, rect(5, 5, 35, 35));
+    const specked = new Uint8Array(clean); specked[0] = 255;
+    const b64 = (alpha: Uint8Array) => Buffer.from(alpha).toString('base64');
+    const response: Sam31Response = { version: SAM31_VERSION, requestId: 'r', sourceSha256: 'a'.repeat(64), width: 40, height: 40, modelId: SAM31_MODEL_ID, checkpointSha256: SAM31_CHECKPOINT_SHA256, backend: 'mps', mode: 'interactive', masks: [{ alpha8Base64: b64(specked), score: 0.9, scoreKind: 'predicted-iou' }, { alpha8Base64: b64(clean), score: 0.4, scoreKind: 'predicted-iou' }], detectedCount: 2, hasMore: false, elapsedMs: { encode: 1, decode: 1 } };
+    const cleaned = cleanSam31ResponseMasks(response);
+    expect(cleaned.masks).toEqual([{ alpha8Base64: b64(clean), score: 0.9, scoreKind: 'predicted-iou' }, response.masks[1]]);
+    expect(cleaned.masks[1]).toBe(response.masks[1]);
+    expect({ ...cleaned, masks: [] }).toEqual({ ...response, masks: [] });
+  });
+});

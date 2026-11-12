@@ -48,7 +48,10 @@ Documents are limited to 4,194,304 pixels and 8,192 pixels per side, with at mos
 16 foreground and background points. The model can select an object part instead
 of the whole object; a box and additional foreground/background points can help.
 Each candidate's score is the model's own predicted mask quality rather than
-ground-truth accuracy.
+ground-truth accuracy. Before any mask leaves the worker, for selection and for
+task regions alike, isolated specks and enclosed pinholes smaller than
+`max(24, 0.2 %)` of the largest part are removed; a mask that this would change by
+more than 5 % is returned as the model produced it. Scores are not changed.
 
 `GET /v1/sam/status` reports metadata only: the protocol `sam-selection-v1`, the
 model `sam3.1-multiplex`, its checkpoint digest and whether it is ready.

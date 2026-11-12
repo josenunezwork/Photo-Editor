@@ -70,6 +70,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { SamCleanupUncertainError } from './samCleanup';
 import { sam31ToSamSelection, samSelectionStatus, samSelectionToSam31 } from './samSelectionAdapter';
+import { cleanSam31ResponseMasks } from './samMaskCleanup';
 import { GeneralImageTaskRegionRegistry, generalImageRegionRefusalReason, type GeneralImageTaskRegionCapacityReservation } from './taskRegionRegistry';
 import { GeneralImageServiceScheduler, GeneralImageSchedulerBusyError } from './serviceScheduler';
 import { readExactDataRecord } from '@/lib/automation/core/exactData';
@@ -377,9 +378,10 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
       const input = { width: source.width, height: source.height, rgbaBase64: source.rgbaBase64, sha256: sourceSha256 };
       let resources: GeneralImageRegionResource[]; let outcome: GeneralImageRegionOutcome;
       if (modelId === SAM31_MODEL_ID && options.sam31 && !(prompt.kind === 'text' && prompt.exemplarBox !== null)) {
-        const response = await options.sam31.segment(prompt.kind === 'geometric'
+        // Cleanup precedes every digest, bound and coverage the region carries (samMaskCleanup).
+        const response = cleanSam31ResponseMasks(await options.sam31.segment(prompt.kind === 'geometric'
           ? { version: SAM31_VERSION, requestId: `region_${grant.regionCalls}`, source: input, mode: 'interactive', prompts: { foreground: prompt.foreground, background: prompt.background, box: prompt.box } }
-          : { version: SAM31_VERSION, requestId: `region_${grant.regionCalls}`, source: input, mode: 'text', text: prompt.text }, signal);
+          : { version: SAM31_VERSION, requestId: `region_${grant.regionCalls}`, source: input, mode: 'text', text: prompt.text }, signal));
         if (response.sourceSha256 !== sourceSha256 || response.width !== source.width || response.height !== source.height || response.modelId !== SAM31_MODEL_ID || response.checkpointSha256 !== SAM31_CHECKPOINT_SHA256) return null;
         resources = response.masks.map((mask, index) => ({ id: `region_${grant.regionCalls}_${index + 1}`, taskId: request.taskId, intentEpoch: request.intentEpoch, sourceAssetId: source.id, sourceSha256, maskSha256: createHash('sha256').update(Buffer.from(mask.alpha8Base64, 'base64')).digest('hex'), width: source.width, height: source.height, provenance: 'model', modelId: response.modelId, checkpointSha256: response.checkpointSha256, version: 1, bounds: { x: 0, y: 0, width: source.width, height: source.height }, coverage: 1, score: mask.score, scoreKind: mask.scoreKind, parentIds: request.operation.kind === 'refine' ? [request.operation.regionId] : [], overlayPreviewId: null, alpha8Base64: mask.alpha8Base64 }));
         if (strictCensus && (response.mode !== 'text' || !Number.isSafeInteger(response.detectedCount) || typeof response.hasMore !== 'boolean' || response.detectedCount !== response.masks.length || response.hasMore || response.masks.length < 1 || response.masks.length > 4)) return null;
@@ -1214,7 +1216,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
       if (path === '/v1/sam/segment') {
         const parsed = parseSamSelectionRequest(value);
         if (!parsed || !options.sam31) { send(response, 400, { code: 'invalid-request' }, origin); return; }
-        const result = sam31ToSamSelection(parsed, await options.sam31.segment(samSelectionToSam31(parsed), controller.signal));
+        const result = sam31ToSamSelection(parsed, cleanSam31ResponseMasks(await options.sam31.segment(samSelectionToSam31(parsed), controller.signal)));
         if (!result) throw new Error('sam-invalid-output');
         if (beforeDeadline()) send(response, 200, result, origin);
         return;
