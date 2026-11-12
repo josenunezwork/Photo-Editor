@@ -7,7 +7,7 @@ import { runImageCollectionTransaction } from '@/lib/library/libraryDb';
 import type { ImageCollectionTransaction } from '@/lib/library/imageCollectionTransactions';
 import { collectionSourceKey, collectionSpoolKey, collectionForgetKey, IMAGE_COLLECTION_ERASE_ID, IMAGE_COLLECTION_EDITION_PIXEL_TAG,
   imageCollectionUsage, imageCollectionEditionPixelWindow, IMAGE_COLLECTION_METADATA_LIMIT_BYTES, type ImageCollectionRows } from '@/lib/library/imageCollectionSchema';
-import { sharedImageQuotaUsage, GENERAL_IMAGE_COHORT_QUOTA_BYTES, GENERAL_IMAGE_COHORT_QUOTA_ID } from '@/lib/library/imageCohortSchema';
+import { sharedImageQuotaUsage, SHARED_IMAGE_QUOTA_BYTES, SHARED_IMAGE_QUOTA_ID } from '@/lib/library/sharedImageQuota';
 import { collectionEpoch, collectionRowsFor, headerEnvelope, readStoredCollectionHeader, readStoredCollectionItems, sameCollectionFence } from './collectionStoredRecords';
 import { isCollectionReviewPreviewThumbnailOnly } from './collectionReviewPreview';
 import { collectionCount, collectionId } from './collectionGuards';
@@ -67,12 +67,12 @@ function apply(view: ImageCollectionTransaction, row: PixelRecord | null, png: B
     const changedHeader = adjusted;
     rows = { ...rows, headers: headers.map(value => isRecord(value) && value.id === changedHeader.id ? changedHeader : value) };
   }
-  imageCollectionUsage(rows); const usage = sharedImageQuotaUsage(view.cohorts, rows);
-  if (usage.committedBytes + usage.reservedBytes > GENERAL_IMAGE_COHORT_QUOTA_BYTES) throw new Error('Edition pixel capacity exceeded.');
+  imageCollectionUsage(rows); const usage = sharedImageQuotaUsage(rows);
+  if (usage.committedBytes + usage.reservedBytes > SHARED_IMAGE_QUOTA_BYTES) throw new Error('Edition pixel capacity exceeded.');
   if (adjusted) view.stores.headers.put(adjusted);
   if (row) view.stores.sources.put(row); else view.stores.sources.delete(sourceId);
   if (png) view.stores.spool.put(spool); else view.stores.spool.delete(pixelId);
-  view.cohortStore.put({ id: GENERAL_IMAGE_COHORT_QUOTA_ID, ...usage });
+  view.quotaStore.put({ id: SHARED_IMAGE_QUOTA_ID, ...usage });
 }
 async function verifyPng(png: Blob, identity: CollectionArtifactIdentity): Promise<void> {
   if (png.size !== identity.pngBytes || png.size > 32 * 1024 * 1024) throw new Error('Edition PNG size mismatch.');

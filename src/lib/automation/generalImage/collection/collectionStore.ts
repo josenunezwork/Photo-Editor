@@ -6,8 +6,7 @@ import { runImageCollectionTransaction } from '@/lib/library/libraryDb';
 import type { ImageCollectionTransaction } from '@/lib/library/imageCollectionTransactions';
 import { collectionForgetKey, collectionSpoolKey, IMAGE_COLLECTION_ERASE_ID, IMAGE_COLLECTION_METADATA_LIMIT_BYTES,
   imageCollectionIdFromKey, imageCollectionProjectIdFromKey, imageCollectionUsage, imageCollectionEditionPixelWindow, type ImageCollectionRows } from '@/lib/library/imageCollectionSchema';
-import { cohortForgetKey, cohortProjectIdFromKey, GENERAL_IMAGE_COHORT_QUOTA_BYTES, GENERAL_IMAGE_COHORT_QUOTA_ID,
-  sharedImageQuotaUsage, sharedImageActiveItems } from '@/lib/library/imageCohortSchema';
+import { SHARED_IMAGE_QUOTA_BYTES, SHARED_IMAGE_QUOTA_ID, sharedImageQuotaUsage, sharedImageActiveItems } from '@/lib/library/sharedImageQuota';
 import { PROCESS_RESOURCE_NAMES, scopedResourceName } from '@/lib/platform/resourceScope';
 import { listProjectMethods, type GeneralImageMethodFence } from '@/lib/automation/generalImage/methodLibrary';
 import { digestGeneralImageMethodReferenceWitness } from '@/lib/automation/generalImage/methodReferenceWitness';
@@ -101,9 +100,9 @@ function applyMutation<T>(view: ImageCollectionTransaction, current: CollectionS
       && !isCollectionReviewPreviewThumbnailOnly(header, item, spool);
     if (item.reservedBytes > 0 || hasPixels) { windowCount++; if (member.kind === 'image') windowPixels += member.source.width * member.source.height; }
   }
-  if (windowCount > 12 || windowPixels > 12_000_000 || sharedImageActiveItems(view.cohorts, rows) > 2) throw new GeneralImageCollectionStoreError('quota');
-  const quota = sharedImageQuotaUsage(view.cohorts, rows);
-  if (quota.committedBytes + quota.reservedBytes > GENERAL_IMAGE_COHORT_QUOTA_BYTES) throw new GeneralImageCollectionStoreError('quota');
+  if (windowCount > 12 || windowPixels > 12_000_000 || sharedImageActiveItems(rows) > 2) throw new GeneralImageCollectionStoreError('quota');
+  const quota = sharedImageQuotaUsage(rows);
+  if (quota.committedBytes + quota.reservedBytes > SHARED_IMAGE_QUOTA_BYTES) throw new GeneralImageCollectionStoreError('quota');
   readStoredCollectionHeader(rows, header.fence.projectId, header.fence.collectionId); items = readStoredCollectionItems(rows, header);
   view.stores.headers.put(headerEnvelope(header));
   for (const row of changes.items) view.stores.items.put(row);
@@ -111,7 +110,7 @@ function applyMutation<T>(view: ImageCollectionTransaction, current: CollectionS
   for (const row of changes.spool) view.stores.spool.put(row);
   for (const key of mutation.deleteSources ?? []) view.stores.sources.delete(key);
   for (const key of mutation.deleteSpool ?? []) view.stores.spool.delete(key);
-  view.cohortStore.put({ id: GENERAL_IMAGE_COHORT_QUOTA_ID, ...quota });
+  view.quotaStore.put({ id: SHARED_IMAGE_QUOTA_ID, ...quota });
   return mutation.result({ header, items, rows });
   } catch (error) {
     if (error instanceof Error && error.message === 'Collection metadata capacity exceeded.') throw new GeneralImageCollectionStoreError('quota'); throw error;
@@ -199,8 +198,7 @@ async function create(input: GeneralImageCollectionCreateInput, lease: GeneralIm
     const saved = view.methods.find(row => isRecord(row) && row.id === methodKey);
     if (!isRecord(saved) || JSON.stringify(saved) !== savedBytes || JSON.stringify(parseGeneralImageMethodVersion(saved.version, preparedReferenceCapability)) !== JSON.stringify(manifest.method)) throw new Error('Saved collection method changed.');
     if (readStoredCollectionHeader(view.rows, projectId, manifest.collectionId)) throw new Error('Collection already exists.');
-    const jobs = view.rows.headers.filter(row => isRecord(row) && imageCollectionProjectIdFromKey(row.id) === projectId && imageCollectionIdFromKey(row.id) !== null).length
-      + view.cohorts.filter(row => isRecord(row) && typeof row.id === 'string' && cohortProjectIdFromKey(row.id) === projectId && row.id !== cohortForgetKey(projectId)).length;
+    const jobs = view.rows.headers.filter(row => isRecord(row) && imageCollectionProjectIdFromKey(row.id) === projectId && imageCollectionIdFromKey(row.id) !== null).length;
     if (jobs >= 2) throw new GeneralImageCollectionStoreError('quota');
     return immutable(applyMutation(view, { header, items, rows: view.rows }, { items, result: collectionSnapshot }, true));
   });
@@ -233,8 +231,8 @@ const store: GeneralImageCollectionStorePort = { captureProjectTicket, withLease
       const own = collectionRowsFor(view.rows, fence.projectId, fence.collectionId);
       const remaining: ImageCollectionRows = { headers: view.rows.headers.filter(row => !own.headers.includes(row)), items: view.rows.items.filter(row => !own.items.includes(row)),
         sources: view.rows.sources.filter(row => !own.sources.includes(row)), spool: view.rows.spool.filter(row => !own.spool.includes(row)) };
-      const quota = sharedImageQuotaUsage(view.cohorts, remaining);
+      const quota = sharedImageQuotaUsage(remaining);
       for (const kind of ['headers', 'items', 'sources', 'spool'] as const) for (const row of own[kind]) if (isRecord(row) && typeof row.id === 'string') view.stores[kind].delete(row.id);
-      view.cohortStore.put({ id: GENERAL_IMAGE_COHORT_QUOTA_ID, ...quota }); }); },
+      view.quotaStore.put({ id: SHARED_IMAGE_QUOTA_ID, ...quota }); }); },
 };
 export const generalImageCollectionStore = Object.freeze(store);

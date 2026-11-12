@@ -4,7 +4,7 @@ import { clearCreativeExampleDataV1, deleteProject, loadProjectStrict, openCreat
   readImageCollectionCompatibility, runImageCollectionTransaction, saveProject } from './libraryDb';
 import { forgetProjectContextV1 } from './creativeContinuityDb';
 import { collectionHeaderKey, collectionItemKey, collectionSourceKey, collectionSpoolKey, IMAGE_COLLECTION_STORE_NAMES, imageCollectionUsage } from './imageCollectionSchema';
-import { sharedImageQuotaUsage } from './imageCohortSchema';
+import { sharedImageQuotaUsage } from './sharedImageQuota';
 
 const project = (id = 'project') => ({ id, name: id, createdAt: 1, updatedAt: 1, documents: [] });
 beforeEach(() => vi.stubGlobal('indexedDB', new IDBFactory()));
@@ -58,7 +58,7 @@ describe('Library v8 collection compatibility precursor', () => {
       expect(view.rows.items.filter(value => typeof value === 'object' && value !== null && 'id' in value && String(value.id).includes('"project"'))).toHaveLength(0);
       expect(view.rows.sources.filter(value => typeof value === 'object' && value !== null && 'id' in value && String(value.id).includes('"project"'))).toHaveLength(0);
       expect(view.rows.spool).toHaveLength(action === 'erase' ? 0 : 1);
-      const usage = sharedImageQuotaUsage(view.cohorts, view.rows);
+      const usage = sharedImageQuotaUsage(view.rows);
       expect(usage.committedBytes).toBeGreaterThanOrEqual(action === 'erase' ? 256 : 256 + 14);
     });
   });
@@ -68,7 +68,7 @@ describe('Library v8 collection compatibility precursor', () => {
     await runImageCollectionTransaction('project', 'readonly', view => {
       const usage = imageCollectionUsage(view.rows);
       expect(usage.committedBytes).toBe(14); expect(usage.metadataBytes).toBeGreaterThan(0);
-      expect(sharedImageQuotaUsage([], view.rows).committedBytes).toBe(256 + 14);
+      expect(sharedImageQuotaUsage(view.rows).committedBytes).toBe(256 + 14);
     });
   });
 

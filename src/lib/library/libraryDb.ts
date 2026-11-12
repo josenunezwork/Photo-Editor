@@ -23,7 +23,7 @@
  */
 
 import { isRecord } from '@/lib/guards';
-import { GENERAL_IMAGE_COHORT_STORE, deleteProjectCohortRows } from './imageCohortSchema';
+import { SHARED_IMAGE_QUOTA_STORE, deleteProjectImageSetRows } from './sharedImageQuota';
 import { IMAGE_COLLECTION_STORE_NAMES, deleteProjectImageCollectionRows, type ImageCollectionRows, type ImageCollectionStores } from './imageCollectionSchema';
 import { collectionRows, collectionStores, type ImageCollectionTransaction } from './imageCollectionTransactions';
 import { createIndexedDbEnvelope, idbRequestResult } from '@/lib/platform/indexedDb';
@@ -245,8 +245,8 @@ const libraryDb = createIndexedDbEnvelope({
         store.createIndex('projectId', 'projectId');
         store.createIndex('assignmentId', 'assignmentId');
       }
-      if (!db.objectStoreNames.contains(GENERAL_IMAGE_COHORT_STORE)) {
-        db.createObjectStore(GENERAL_IMAGE_COHORT_STORE, { keyPath: KEY_PATH });
+      if (!db.objectStoreNames.contains(SHARED_IMAGE_QUOTA_STORE)) {
+        db.createObjectStore(SHARED_IMAGE_QUOTA_STORE, { keyPath: KEY_PATH });
       }
       for (const name of IMAGE_COLLECTION_STORE_NAMES) if (!db.objectStoreNames.contains(name)) db.createObjectStore(name, { keyPath: KEY_PATH });
       if (!db.objectStoreNames.contains(IMAGE_METHODS_STORE)) {
@@ -506,7 +506,7 @@ async function transactProjectRows<T>(
 ): Promise<T> {
   requireIdb('maintain Library projects');
   const stores = deleteCreativeProjectId === undefined && !readContext
-    ? PROJECTS_STORE : [PROJECTS_STORE, CREATIVE_EXAMPLES_STORE, CREATIVE_CONTINUITY_STORE, IMAGE_METHODS_STORE, GENERAL_IMAGE_COHORT_STORE, ...IMAGE_COLLECTION_STORE_NAMES];
+    ? PROJECTS_STORE : [PROJECTS_STORE, CREATIVE_EXAMPLES_STORE, CREATIVE_CONTINUITY_STORE, IMAGE_METHODS_STORE, SHARED_IMAGE_QUOTA_STORE, ...IMAGE_COLLECTION_STORE_NAMES];
   return libraryDb.transact(stores, 'readwrite', async (tx) => {
     const store = tx.objectStore(PROJECTS_STORE);
     const projectRows = idbRequestResult(store.getAll(), 'Failed to scan Library project rows.');
@@ -542,11 +542,11 @@ async function transactProjectRows<T>(
     const methodCleanup = deleteCreativeProjectId !== undefined
       ? deleteProjectCompanionRows(tx.objectStore(IMAGE_METHODS_STORE), deleteCreativeProjectId, imageMethodProjectId, 'Failed to scan image method keys for project deletion.')
       : Promise.resolve();
-    const cohortCleanup = deleteCreativeProjectId !== undefined
-      ? Promise.all([idbRequestResult(tx.objectStore(GENERAL_IMAGE_COHORT_STORE).getAll(), 'Failed to read image sets for deletion.'), collectionRows(collectionStores(tx))])
+    const imageCleanup = deleteCreativeProjectId !== undefined
+      ? Promise.all([idbRequestResult(tx.objectStore(SHARED_IMAGE_QUOTA_STORE).getAll(), 'Failed to read shared image capacity for deletion.'), collectionRows(collectionStores(tx))])
         .then(([values, collections]) => {
           const remaining = deleteProjectImageCollectionRows(collections, collectionStores(tx), deleteCreativeProjectId, false);
-          deleteProjectCohortRows(values as unknown[], tx.objectStore(GENERAL_IMAGE_COHORT_STORE), deleteCreativeProjectId, false, remaining);
+          deleteProjectImageSetRows(values as unknown[], tx.objectStore(SHARED_IMAGE_QUOTA_STORE), deleteCreativeProjectId, remaining);
         })
       : Promise.resolve();
     const [values, creativeValues, continuityValues, priorLifecycle] = await Promise.all([
@@ -557,7 +557,7 @@ async function transactProjectRows<T>(
       creativeCleanup,
       continuityCleanup,
       methodCleanup,
-      cohortCleanup,
+      imageCleanup,
     ]);
     const rows = classifyProjectRows(values as unknown[]);
     if (readContext) {
@@ -582,12 +582,12 @@ export async function runCreativeExampleTransactionV1<T>(
   mode: IDBTransactionMode,
   work: (projects: readonly LibraryProject[], records: readonly unknown[], store: IDBObjectStore,
     continuityRecords: readonly unknown[], continuityStore: IDBObjectStore, methodRecords: readonly unknown[], methodStore: IDBObjectStore,
-    cohortRecords: readonly unknown[], cohortStore: IDBObjectStore, collections?: Readonly<{ rows: ImageCollectionRows; stores: ImageCollectionStores }>) => T,
-  readCohortRows = false,
+    quotaRecords: readonly unknown[], quotaStore: IDBObjectStore, collections?: Readonly<{ rows: ImageCollectionRows; stores: ImageCollectionStores }>) => T,
+  readImageStorage = false,
 ): Promise<T> {
   if (typeof indexedDB === 'undefined') throw new Error('IndexedDB is unavailable; cannot access creative examples.');
   return libraryDb.transact(
-    [PROJECTS_STORE, CREATIVE_EXAMPLES_STORE, CREATIVE_CONTINUITY_STORE, IMAGE_METHODS_STORE, GENERAL_IMAGE_COHORT_STORE, ...IMAGE_COLLECTION_STORE_NAMES],
+    [PROJECTS_STORE, CREATIVE_EXAMPLES_STORE, CREATIVE_CONTINUITY_STORE, IMAGE_METHODS_STORE, SHARED_IMAGE_QUOTA_STORE, ...IMAGE_COLLECTION_STORE_NAMES],
     mode,
     async (tx) => {
       const store = tx.objectStore(CREATIVE_EXAMPLES_STORE);
@@ -600,17 +600,17 @@ export async function runCreativeExampleTransactionV1<T>(
       const continuity = idbRequestResult(continuityStore.getAll(), 'Failed to scan creative continuity rows.');
       const methodStore = tx.objectStore(IMAGE_METHODS_STORE);
       const methods = idbRequestResult(methodStore.getAll(), 'Failed to scan project image methods.');
-      const cohortStore = tx.objectStore(GENERAL_IMAGE_COHORT_STORE);
-      const cohorts = readCohortRows
-        ? idbRequestResult(cohortStore.getAll(), 'Failed to scan project image sets.') : Promise.resolve<unknown[]>([]);
+      const quotaStore = tx.objectStore(SHARED_IMAGE_QUOTA_STORE);
+      const quotaRows = readImageStorage
+        ? idbRequestResult(quotaStore.getAll(), 'Failed to scan shared image capacity.') : Promise.resolve<unknown[]>([]);
       const collectionStoreSet = collectionStores(tx);
-      const [projectValues, exampleValues, continuityValues, methodValues, cohortValues, collectionValues] = await Promise.all([
+      const [projectValues, exampleValues, continuityValues, methodValues, quotaValues, collectionValues] = await Promise.all([
         projects,
         examples,
         continuity,
         methods,
-        cohorts,
-        collectionRows(collectionStoreSet, readCohortRows),
+        quotaRows,
+        collectionRows(collectionStoreSet, readImageStorage),
       ]);
       return work(
         (projectValues as unknown[]).filter(isLibraryProject),
@@ -620,8 +620,8 @@ export async function runCreativeExampleTransactionV1<T>(
         continuityStore,
         methodValues as unknown[],
         methodStore,
-        cohortValues as unknown[],
-        cohortStore,
+        quotaValues as unknown[],
+        quotaStore,
         { rows: collectionValues, stores: collectionStoreSet },
       );
     },
@@ -650,29 +650,6 @@ export async function runImageMethodTransaction<T>(projectId: string, mode: IDBT
     ]);
     const incarnation = isLibraryProject(project) && isRecord(identity) && typeof identity.incarnation === 'string' && UUID_V1.test(identity.incarnation) ? identity.incarnation : null;
     return work(incarnation, (rows as unknown[]).filter(row => isRecord(row) && imageMethodProjectId(row.id as IDBValidKey) === projectId), store);
-  });
-}
-
-/** Cohort writes share project incarnation and lifecycle reads with atomic cleanup. Work stays synchronous. */
-export async function runImageCohortTransaction<T>(projectId: string, mode: IDBTransactionMode,
-  work: (incarnation: string | null, rows: readonly unknown[], store: IDBObjectStore, methodRows: readonly unknown[], collections: ImageCollectionRows) => T,
-  method?: Readonly<{ methodId: string; contentDigest: string }>): Promise<T> {
-  requireIdb('access project image sets');
-  return libraryDb.transact([PROJECTS_STORE, GENERAL_IMAGE_COHORT_STORE, IMAGE_METHODS_STORE, ...IMAGE_COLLECTION_STORE_NAMES], mode, async tx => {
-    const store = tx.objectStore(GENERAL_IMAGE_COHORT_STORE);
-    const projects = tx.objectStore(PROJECTS_STORE);
-    const methods = tx.objectStore(IMAGE_METHODS_STORE);
-    const [project, identity, rows, methodFence, methodRow, collections] = await Promise.all([
-      idbRequestResult(projects.get(projectId), 'Failed to read the image-set project.'),
-      idbRequestResult(projects.get(projectIncarnationKey(projectId)), 'Failed to read the image-set project identity.'),
-      idbRequestResult(store.getAll(), 'Failed to read image sets.'),
-      idbRequestResult(methods.get(JSON.stringify(['image-method-fence', projectId])), 'Failed to read the image-set method lifecycle.'),
-      method ? idbRequestResult(methods.get(JSON.stringify(['image-method', projectId, method.methodId, method.contentDigest])), 'Failed to read the image-set saved method.') : Promise.resolve<unknown>(undefined),
-      collectionRows(collectionStores(tx), mode === 'readwrite'),
-    ]);
-    const classified = classifyProjectRows([project, identity]);
-    const incarnation = classified.projects.some(project => project.id === projectId) ? projectIncarnation(classified, projectId) : null;
-    return work(incarnation, rows as unknown[], store, [methodFence, methodRow].filter(value => value !== undefined), collections);
   });
 }
 

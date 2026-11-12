@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { collectionHeaderKey, collectionSpoolKey, imageCollectionUsage, IMAGE_COLLECTION_REFERENCE_STORAGE_TAG, IMAGE_COLLECTION_REFERENCE_SPOOL_TAG, type ImageCollectionRows } from './imageCollectionSchema';
-import { sharedImageQuotaUsage } from './imageCohortSchema';
+import { sharedImageQuotaUsage } from './sharedImageQuota';
 
 function rows(reservedBytes: number, stored = false): ImageCollectionRows {
   return { headers: [{ id: collectionHeaderKey('project', 'collection'), storageVersion: 1, data: { metadataReservedBytes: 0,
@@ -11,11 +11,11 @@ function rows(reservedBytes: number, stored = false): ImageCollectionRows {
 describe('shared reference Library accounting', () => {
   it('counts a parent reference reservation before its payload exists', () => {
     const value = rows(75_000_000); expect(imageCollectionUsage(value).reservedBytes).toBe(75_000_000);
-    expect(imageCollectionUsage(value).committedBytes).toBe(0); expect(sharedImageQuotaUsage([], value).reservedBytes).toBe(75_000_000);
+    expect(imageCollectionUsage(value).committedBytes).toBe(0); expect(sharedImageQuotaUsage(value).reservedBytes).toBe(75_000_000);
   });
   it('counts the single retained reference PNG and thumbnail once after reservation consumption', () => {
     const value = rows(0, true); expect(imageCollectionUsage(value).committedBytes).toBe(14); expect(imageCollectionUsage(value).reservedBytes).toBe(0);
-    expect(sharedImageQuotaUsage([], value).committedBytes).toBe(256 + 14);
+    expect(sharedImageQuotaUsage(value).committedBytes).toBe(256 + 14);
   });
   it('rejects malformed reference reservations rather than omitting them from shared quota', () => {
     for (const reserved of [-1, 0.5, Number.MAX_SAFE_INTEGER + 1]) expect(() => imageCollectionUsage(rows(reserved))).toThrow();
