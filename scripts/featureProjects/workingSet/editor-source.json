@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "1142fc25cf4e83526a56419e37c3414c4930e85a",
-  "editorRevision": "1142fc25cf4e83526a56419e37c3414c4930e85a",
+  "qualifiedBase": "c7f08bdc6623fbb9e55a240123120d17ce04c2cd",
+  "editorRevision": "c7f08bdc6623fbb9e55a240123120d17ce04c2cd",
   "files": [
     {
       "path": "index.html",
@@ -741,8 +741,8 @@
     },
     {
       "path": "scripts/check-hosted-readiness.ts",
-      "sha256": "72e7b8be03d99c1180c846f78eb4e5bc809b33115481a8d8d75dc197e405da2e",
-      "bytes": 19544
+      "sha256": "14672b37ff7ab87cd13b8134b72da9ba0515ed6005861867780acafab7961349",
+      "bytes": 20136
     },
     {
       "path": "scripts/check-project-mission-boundary.ts",
