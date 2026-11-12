@@ -15,6 +15,7 @@ import {
 } from './claudeCliProcess';
 
 export const CLAUDE_CLI_PLANNER_PROVIDER = 'claude-cli' as const;
+export const CLAUDE_CLI_NOT_SIGNED_IN = 'The Claude CLI is not signed in, so every planner and critic turn is refused. Run the claude command once, sign in, then start the task again.';
 export const CLAUDE_CLI_PLANNER_ADAPTER_REVISION = 'claude-cli-stream-json-v1' as const;
 export const CLAUDE_CLI_PLANNER_MAX_INPUT = 64_000;
 export const CLAUDE_CLI_PLANNER_MAX_OUTPUT = 8192;
@@ -155,6 +156,7 @@ export function createClaudeCliGeneralImageProviderBackend(options: ClaudeCliGen
         if (signal.aborted) throw aborted();
         if (process.failure !== null || process.exitCode !== 0) {
           reportedCostUsd = failure?.reportedCostUsd ?? null;
+          if (failure?.cliCause === 'not-signed-in' && reported !== CLAUDE_CLI_NOT_SIGNED_IN) { reported = CLAUDE_CLI_NOT_SIGNED_IN; options.onUnavailable?.(CLAUDE_CLI_NOT_SIGNED_IN); }
           throw new GeneralImageModelTurnError('provider-refused', process.pid === null ? null : hold, `claude-cli:process:${process.failure ?? 'exit'}`);
         }
         stage = 'admission';

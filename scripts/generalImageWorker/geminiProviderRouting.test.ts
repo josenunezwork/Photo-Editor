@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createGeminiRoutingPolicy, geminiPlannerPricingReady, parseGeminiProviderUsage, resolveGeminiRoutingPolicy, upperGeminiModelCostMicros } from './geminiProviderRouting';
+import { createGeminiRoutingPolicy, GEMINI_PLANNER_PRICE_REVIEW_EXPIRES_AT, geminiPlannerPriceReviewNotice, geminiPlannerPricingReady, parseGeminiProviderUsage, resolveGeminiRoutingPolicy, upperGeminiModelCostMicros } from './geminiProviderRouting';
 
 const signal = new AbortController().signal;
 const models = ['gemini-3.8-flash', 'gemini-4-argon'].map(id => ({ name: `models/${id}`, inputTokenLimit: 1_048_576, outputTokenLimit: 32_768, supportedGenerationMethods: ['generateContent', 'countTokens'] }));
@@ -75,5 +75,13 @@ describe('Gemini planner routing', () => {
         expect(fetcher.mock.calls[0]?.[1]?.redirect).toBe('error');
       }
     } finally { vi.useRealTimers(); }
+  });
+  it('warns in the last three weeks of the price review window and says so once it is over', () => {
+    const end = GEMINI_PLANNER_PRICE_REVIEW_EXPIRES_AT;
+    expect(geminiPlannerPriceReviewNotice(end - 22 * 86_400_000)).toBeNull();
+    expect(geminiPlannerPriceReviewNotice(end - 20 * 86_400_000)).toContain('expire on 2026-12-01 (20 days)');
+    expect(geminiPlannerPriceReviewNotice(end - 3_600_000)).toContain('(1 day)');
+    expect(geminiPlannerPriceReviewNotice(end)).toContain('are refused');
+    expect(geminiPlannerPriceReviewNotice(end)).toContain('outside their window');
   });
 });

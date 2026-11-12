@@ -2029,3 +2029,17 @@ Reviewed and left: a per-call timeout for API planners (a test pins the task-dea
 the delivery rank (persisted and pinned), skipping the critic after a failed identity check, exposing the marketplace
 checker and exact-size export to the agent, and the legacy helper-first switch (the runner's critic bench still uses
 it). No model was asked to use the new branch or helpers, and no live wave was run. The full gate was not run.
+
+### General-image harness round 3 (2026-11-11)
+
+- **CLI planners, exercised live.** One frozen placement task ran end to end through the Codex CLI twice at no metered
+  cost: one run was pixel-exact against the oracle, the other was accepted by the critic with a pixel off. The Claude
+  CLI could not be exercised: the standalone CLI on this Mac reports an expired sign-in. The adapter now labels that
+  case and the worker prints what to do, instead of a bare provider refusal.
+- **Wasted call.** A best-of batch with no accepted rendering no longer dispatches the variant selector.
+- **Gemini planner.** Starting a worker with the Gemini planner now warns in the last three weeks before its reviewed
+  prices expire (2026-12-01), after which its turns are refused.
+- **Qualifier receipt.** The live single-task receipt now carries the stop reason, summary and each candidate's review.
+
+Read and left as deliberate: no refund for a model turn refused with no receipt (it may have run), the quarantine after
+a failed container create, and the planner's program diagnostics (the planner already receives class and line).

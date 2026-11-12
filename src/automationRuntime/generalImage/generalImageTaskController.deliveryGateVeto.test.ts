@@ -153,6 +153,7 @@ describe('opt-in host identity veto across delivery paths', () => {
     const f = fixture({ variants: true, gate: () => PASS, critic: request => review(request, 'revise', 'major'), planner: () => ({ kind: 'image-edit-variants', sourceAssetId: 'source', maskAssetId: null, variants: [{ prompt: 'First edit', explanation: 'First option' }, { prompt: 'Second edit', explanation: 'Second option' }], explanation: 'Compare two options' }) });
     await f.start;
     expect(f.controller.getSnapshot()).toMatchObject({ phase: 'partial', terminalReason: 'variants-partial', delivery: { basis: 'best-effort', stopReason: 'variants-partial', gate: PASS } });
+    expect(f.worker.selectImageVariants).not.toHaveBeenCalled();
     expect(f.controller.getSnapshot().selectedCandidateId).toBe(f.controller.getSnapshot().delivery!.candidateId); f.invariant();
   });
   it('vetoes a drifted accepted variant and delivers the passing variant', async () => {

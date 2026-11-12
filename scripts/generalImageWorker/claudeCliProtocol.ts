@@ -386,6 +386,8 @@ export interface ClaudeCliFailureDiagnostic {
   readonly outputTokens: number | null;
   readonly cacheReadInputTokens: number | null;
   readonly cacheCreationInputTokens: number | null;
+  /** Set only when the CLI itself said it could not authenticate; a closed label, never the CLI's text. */
+  readonly cliCause?: 'not-signed-in';
 }
 
 /** Nonzero-exit telemetry describes captured structure only; it grants no proposal or cause attribution. */
@@ -423,5 +425,7 @@ export function diagnoseClaudeFailureStream(bytes: Uint8Array, model: string): C
     reportedCostUsd: number(item.total_cost_usd),
     inputTokens: tokens(detail?.inputTokens), outputTokens: tokens(detail?.outputTokens),
     cacheReadInputTokens: tokens(detail?.cacheReadInputTokens), cacheCreationInputTokens: tokens(detail?.cacheCreationInputTokens),
+    // The CLI ends an expired or missing sign-in as an errored terminal with no model turn's usage and this wording in its result.
+    ...(item.is_error === true && item.terminal_reason === 'api_error' && typeof item.result === 'string' && /failed to authenticate|oauth|not logged in|\/login/i.test(item.result.slice(0, 400)) ? { cliCause: 'not-signed-in' as const } : {}),
   });
 }

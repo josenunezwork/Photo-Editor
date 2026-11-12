@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
 import { parseGeneralImageModelReceipt, parseGeneralImageModelRoutingPolicy } from '@/lib/automation/generalImage/modelRouting';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest, type GeneralImageModelRoute } from '@/lib/automation/generalImage/types';
-import { createClaudeCliGeneralImageProviderBackend, createClaudeCliRoutingPolicy, type ClaudeCliGeneralImageProviderOptions, type ClaudeCliTurnDiagnostic } from './claudeCliProvider';
+import { CLAUDE_CLI_NOT_SIGNED_IN, createClaudeCliGeneralImageProviderBackend, createClaudeCliRoutingPolicy, type ClaudeCliGeneralImageProviderOptions, type ClaudeCliTurnDiagnostic } from './claudeCliProvider';
 import { projectClaudeRequest } from './claudeCliProtocol';
 import { runClaudeCliProcess, verifyClaudeExecutable, type ClaudeProcessResult, type VerifiedClaudeExecutable } from './claudeCliProcess';
 
@@ -114,6 +114,15 @@ describe('Claude CLI planner/critic backend with injected process results', () =
     vi.mocked(runClaudeCliProcess).mockResolvedValueOnce({ stdout: new Uint8Array(), receipt: { ...processReceipt, exitCode: 1 }, failureDiagnostic: { version: 1, category: 'single-terminal', terminalSubtype: 'error_max_budget_usd', isError: true, modelTurns: 1, terminalModel: 'requested', usageModel: 'requested-only', aggregateUsage: null, reportedCostUsd: 2.1, inputTokens: 1, outputTokens: 1, cacheReadInputTokens: null, cacheCreationInputTokens: null } });
     await expect(backend({ onDiagnostic: observer }).propose(request, signal())).rejects.toMatchObject({ reason: 'provider-refused', receipt: { usage: null } });
     expect(observer.mock.calls[0]![0]).toMatchObject({ stage: 'process', delivery: 'refused', reportedCostUsd: 2.1, chargedMicros: 0, failure: { terminalSubtype: 'error_max_budget_usd' } });
+  });
+  it('says once that the CLI is not signed in when the CLI reports that', async () => {
+    const said = vi.fn();
+    const failed = () => ({ stdout: new Uint8Array(), receipt: { ...processReceipt, exitCode: 1 }, failureDiagnostic: { version: 1 as const, category: 'single-terminal' as const, terminalSubtype: 'success' as const, isError: true, modelTurns: 1, terminalModel: 'missing' as const, usageModel: 'missing' as const, aggregateUsage: null, reportedCostUsd: 0, inputTokens: null, outputTokens: null, cacheReadInputTokens: null, cacheCreationInputTokens: null, cliCause: 'not-signed-in' as const } });
+    vi.mocked(runClaudeCliProcess).mockResolvedValueOnce(failed()).mockResolvedValueOnce(failed());
+    const provider = backend({ onUnavailable: said });
+    await expect(provider.propose(request, signal())).rejects.toMatchObject({ reason: 'provider-refused' });
+    await expect(provider.propose(request, signal())).rejects.toMatchObject({ reason: 'provider-refused' });
+    expect(said.mock.calls).toEqual([[CLAUDE_CLI_NOT_SIGNED_IN]]);
   });
   it('latches uncertain cleanup and refuses later proposals or readiness', async () => {
     vi.mocked(runClaudeCliProcess).mockResolvedValueOnce({ ...success(), receipt: { ...processReceipt, failure: 'cleanup-uncertain', workspaceRemoved: false, retainedWorkspace: '/fixture/owned' } });

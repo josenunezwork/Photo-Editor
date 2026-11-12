@@ -180,6 +180,15 @@ describe('nonzero CLI stream telemetry', () => {
       reportedCostUsd: 0.002, inputTokens: 12, outputTokens: 3, cacheReadInputTokens: null, cacheCreationInputTokens: null });
     expect(JSON.stringify(result)).not.toContain('private'); expect(Object.isFrozen(result)).toBe(true); expect(Object.isFrozen(result.aggregateUsage)).toBe(true);
   });
+  it('labels a CLI sign-in failure with a closed cause and still keeps none of its text', () => {
+    // Shape reported by CLI 2.1.321 when its OAuth session has expired.
+    const terminal = { type: 'result', subtype: 'success', is_error: true, terminal_reason: 'api_error', num_turns: 1, total_cost_usd: 0, modelUsage: {}, usage: { input_tokens: 0, output_tokens: 0 }, result: 'Failed to authenticate: OAuth session expired and could not be refreshed' };
+    const result = diagnoseClaudeFailureStream(Buffer.from(JSON.stringify(terminal)), MODEL);
+    expect(result.cliCause).toBe('not-signed-in');
+    expect(JSON.stringify(result)).not.toContain('OAuth');
+    expect(diagnoseClaudeFailureStream(Buffer.from(JSON.stringify({ ...terminal, result: 'Overloaded' })), MODEL).cliCause).toBeUndefined();
+    expect(diagnoseClaudeFailureStream(Buffer.from(JSON.stringify({ ...terminal, terminal_reason: 'completed' })), MODEL).cliCause).toBeUndefined();
+  });
   it('uses bounded structural categories for malformed, missing and ambiguous terminal data', () => {
     expect(diagnoseClaudeFailureStream(Uint8Array.from([255]), MODEL).category).toBe('invalid-utf8');
     expect(diagnoseClaudeFailureStream(Buffer.from('private non-json failure'), MODEL).category).toBe('missing-terminal');

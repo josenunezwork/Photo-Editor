@@ -145,6 +145,8 @@ export async function runGeneralImageVariants(ports: GeneralImageVariantsRunPort
     }
     const retained = candidates.map(entry => ({ ...entry, candidate: ports.candidate(entry.candidate.id) })).filter((entry): entry is { variantId: string; candidate: GeneralImageCandidate } => entry.candidate !== null);
     if (!ports.current()) return stale();
+    // A selection can only return an accepted rendering; with none there is nothing for the selector to choose, so it is not dispatched.
+    if (!retained.some(entry => entry.candidate.hardChecks === 'passed' && entry.candidate.review === 'accepted' && entry.candidate.reviewRevision === request.intentEpoch)) return partial(COPY.partial);
     if (!ports.dispatchSelector(result.batchId)) return partial(COPY.partial);
     let selected: GeneralImageImageVariantsSelectResult | null;
     try {

@@ -9,6 +9,7 @@ import { openCollectionJournal } from './generalImageWorker/collectionJournal';
 import { GeneralImageDockerRunner } from './generalImageWorker/dockerRunner';
 import { createGeneralImageLauncherBackend, generalImageLauncherBackendConfiguration } from './generalImageWorker/launcherBackend';
 import { generalImageLauncherCredentials, generalImageLauncherCredentialSource } from './generalImageWorker/launcherCredentials';
+import { geminiPlannerPriceReviewNotice } from './generalImageWorker/geminiProviderRouting';
 import { createGeneralImageWorkerService } from './generalImageWorker/service';
 import { INTERMEDIATE_STAGE_BYTES_SERVICE_MAX } from './generalImageWorker/intermediateResourceBudget';
 import { Sam2Runner } from './generalImageWorker/sam2Runner';
@@ -68,6 +69,8 @@ catch {
   throw new Error('Worker startup failed.');
 }
 process.stdout.write('General Image worker paired at ' + service.pairUri + '\n');
+const priceReviewNotice = backendConfiguration.plannerProvider === 'gemini' ? geminiPlannerPriceReviewNotice() : null;
+if (priceReviewNotice) process.stderr.write(priceReviewNotice + '\n');
 let stopping = false;
 const stop = () => {
   if (stopping) return;

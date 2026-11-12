@@ -24,6 +24,16 @@ export interface GeminiPlannerRoutingConfiguration {
   readonly maxConcurrentModelCalls?: number;
 }
 export function geminiPlannerPricingReady(now = Date.now()): boolean { return Number.isFinite(now) && now >= PRICE_REVIEW_START && now < GEMINI_PLANNER_PRICE_REVIEW_EXPIRES_AT; }
+/**
+ * What to tell someone starting a worker with the Gemini planner: the reviewed prices stop being trusted on a fixed date, after
+ * which every Gemini planner turn is refused until PRICES and the date are reviewed again. Null while more than 21 days remain.
+ */
+export function geminiPlannerPriceReviewNotice(now = Date.now()): string | null {
+  const date = new Date(GEMINI_PLANNER_PRICE_REVIEW_EXPIRES_AT).toISOString().slice(0, 10);
+  if (!geminiPlannerPricingReady(now)) return `The Gemini planner's reviewed prices are outside their window (it ends ${date}), so Gemini planner and critic turns are refused. Review PRICES and the window in scripts/generalImageWorker/geminiProviderRouting.ts.`;
+  const days = Math.ceil((GEMINI_PLANNER_PRICE_REVIEW_EXPIRES_AT - now) / 86_400_000);
+  return days > 21 ? null : `The Gemini planner's reviewed prices expire on ${date} (${days} day${days === 1 ? '' : 's'}). After that its planner and critic turns are refused until PRICES in scripts/generalImageWorker/geminiProviderRouting.ts is reviewed again.`;
+}
 function option(value: number | undefined, fallback: number, max: number): number {
   if (value === undefined) return fallback;
   if (!Number.isSafeInteger(value) || value < 1 || value > max) throw new Error('Invalid Gemini model routing configuration.');
