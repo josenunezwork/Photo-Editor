@@ -1953,3 +1953,23 @@ testing; its partial results are retained and are not a full-gate pass. The
 actual `npm run dev` boot returned HTTP 200, then closed its owned process and
 port cleanly. The release closeout changes documentation only after the tested
 source; further improvement work remains paused.
+
+### General-image harness cleanup (2026-11-11)
+
+Three research options that saved-wave evidence had already rejected were removed
+from the general-image harness: the controller's open-tell ledger and the planner's
+tell inventory, the selective and protect paste modes with their replay script, and
+the image service's drift-correction apply switch (drift is still measured). The
+collateral gate keeps its box helpers in `targetBoxes.ts`. The six mask-composition
+golden hashes are unchanged.
+
+When the worker's identity check is ready, the Ask panel now also enables relaxed
+accept: a revise verdict with no critical or major finding ends the task. The
+identity check still vetoes an accept. This rests on the 2026-11-06 live run that
+delivered 11 of 12 tasks without a hard-check failure; no new live wave was run.
+
+The `--planner-provider gemini` launcher option stays. The working-set source pin
+was refreshed for the nine affected files and one added file. The native-originals
+visual review was not repeated; none of its code paths changed. Focused evidence:
+controller and worker suites 2,278 passing, `verify:quick`, `docs:check`, and the
+working-set suites. The full gate was not run.

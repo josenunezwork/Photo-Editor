@@ -309,8 +309,8 @@ describe('Gemini drift correction on the paste-back', () => {
   const size = 240, inside = (x: number, y: number) => x >= 80 && x < 160 && y >= 80 && y < 160;
   const toLinear = (value: number) => value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
   const toByte = (value: number) => { const v = Math.max(0, Math.min(1, value)); return Math.round(255 * (v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055)); };
-  // Mild drift stays below detail restoration's tone threshold; strong drift survives it as a false tone shift.
-  const mild = [1.07, 0.96, 1.03], strong = [1.25, 0.88, 1.12];
+  // Mild drift stays below detail restoration's tone threshold.
+  const mild = [1.07, 0.96, 1.03];
   const drift = (bytes: Uint8Array, gains: readonly number[]) => bytes.map((value, index) => index % 4 === 3 ? 255 : toByte(gains[index % 4]! * toLinear(value / 255)));
   const rgba = new Uint8Array(size * size * 4), maskBytes = new Uint8Array(rgba.length);
   for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
@@ -318,17 +318,12 @@ describe('Gemini drift correction on the paste-back', () => {
     if (inside(x, y)) maskBytes[(y * size + x) * 4 + 3] = 255;
   }
   const driftSource = { ...source, ...encodeGeneralImagePixels(size, size, rgba)! }, driftMask = { ...mask, ...encodeGeneralImagePixels(size, size, maskBytes)! };
-  function insideError(result: Uint8Array): number {
-    let total = 0, count = 0;
-    for (let y = 80; y < 160; y++) for (let x = 80; x < 160; x++) for (let channel = 0; channel < 3; channel++) { const offset = (y * size + x) * 4 + channel; total += Math.abs(result[offset]! - rgba[offset]!); count++; }
-    return total / count;
-  }
-  async function edit(carrier: 'padded' | 'full-frame', gains: readonly number[], driftCorrection?: 'measure' | 'apply') {
+  async function edit(carrier: 'padded' | 'full-frame', gains: readonly number[]) {
     let frame: Uint8Array;
     if (carrier === 'padded') { frame = new Uint8Array(canvasWidth * canvasHeight * 4); for (let row = 0; row < size; row++) frame.set(rgba.subarray(row * size * 4, (row + 1) * size * 4), ((row + 392) * canvasWidth + 392) * 4); }
     else frame = prepareGeminiFullFrame(rgba, createGeminiFrameMapping(size, size, canvasWidth, canvasHeight)!);
     const reply = jpeg.encode({ width: canvasWidth, height: canvasHeight, data: drift(frame, gains) }, 100).data;
-    const options = { apiKey: 'local-test-key', maxCostMicrosPerCall: cap, driftCorrection, fetcher: vi.fn<typeof fetch>(async (_url, init) => init?.method === 'POST' ? output(reply.toString('base64')) : catalog()) };
+    const options = { apiKey: 'local-test-key', maxCostMicrosPerCall: cap, fetcher: vi.fn<typeof fetch>(async (_url, init) => init?.method === 'POST' ? output(reply.toString('base64')) : catalog()) };
     const adapter = carrier === 'padded' ? createGeminiImageService(options) : createExperimentalGeminiFullFrameImageService(options);
     const identity = carrier === 'padded' ? undefined : await adapter.status(signal());
     const result = await adapter.imageEdit({ ...request, source: driftSource, mask: driftMask, imageService: identity }, signal());
@@ -349,15 +344,4 @@ describe('Gemini drift correction on the paste-back', () => {
     expect(Object.keys(result.measurements).length).toBeLessThanOrEqual(28);
     expect(parseGeneralImageServiceResult(JSON.parse(JSON.stringify(result)))).toEqual(result);
   }, 20000);
-  it.each(['padded', 'full-frame'] as const)('removes a calibrated global drift inside the mask on the %s carrier in apply mode', async (carrier) => {
-    const { result, pixels, unmodified } = await edit(carrier, strong, 'apply');
-    expect(result.measurements).toMatchObject({ driftSkipCode: 0 });
-    expect(insideError(unmodified)).toBeGreaterThan(5);
-    expect(insideError(pixels)).toBeLessThan(1);
-    for (let index = 0; index < rgba.length; index += 4) if (!inside((index >> 2) % size, Math.floor((index >> 2) / size))) expect(pixels[index]! - rgba[index]! || pixels[index + 1]! - rgba[index + 1]! || pixels[index + 2]! - rgba[index + 2]!).toBe(0);
-    expect(Object.keys(result.measurements).length).toBeLessThanOrEqual(28);
-  }, 20000);
-  it('refuses an unknown drift correction mode', () => {
-    expect(() => createGeminiImageService({ apiKey: 'local-test-key', maxCostMicrosPerCall: cap, driftCorrection: 'always' as 'apply' })).toThrow('drift correction mode');
-  });
 });

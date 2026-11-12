@@ -77,7 +77,9 @@ export function GeneralImageTaskHost({ initialGoal, actions, projectId, projects
       const gateStatus = await worker.deliveryGateStatus?.(signal);
       signal.throwIfAborted();
       if (gateStatus === undefined) throw new GeneralImageDeliveryGateStatusError('invalid-response');
-      const deliveryPolicy = gateStatus?.ready === true ? { gate: createGeneralImageWorkerDeliveryGate(worker), gateVetoesAccept: true } : null;
+      // With the identity check ready it decides delivery: it vetoes an accept, and a revise verdict with no critical or major
+      // finding ends the task instead of buying another critic cycle (delivered 11 of 12 live, no hard-check failure).
+      const deliveryPolicy = gateStatus?.ready === true ? { gate: createGeneralImageWorkerDeliveryGate(worker), gateVetoesAccept: true, relaxedAccept: true } : null;
       return { controller: createGeneralImageTaskController(worker, actions.generalImage, deliveryPolicy ? { deliveryPolicy } : {}), status };
     }} /> : null}</div>;
 }

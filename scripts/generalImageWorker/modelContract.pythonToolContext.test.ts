@@ -173,7 +173,6 @@ describe('qualified Python helper model discovery', () => {
 
 /** wave34-001 s02-04-multi-unit-mailboxes model-request-1.json (the turn that chose a full-frame shadow image-edit), previews stripped. */
 const W34_S02_TURN_1 = {'version':'general-image-v13','taskId':'s02-04-multi-unit-mailboxes','intentEpoch':0,'role':'planner','routingPolicyId':'063607b37a71cdb8e383d8d514883eb1d91d97d9c6f0162a24fbc9b754303865','routing':{'route':'routine','reason':'routine'},'maxModelCostMicros':9840000,'maxModelCalls':24,'planAllowed':true,'planRequired':true,'goal':"Make this composite marketing image look like one real, naturally photographed scene. The mailbox or storage products (and any people) were placed into a generated environment. Find and fix whatever gives that away: hard, haloed or mismatched subject edges, matte remnants, mismatched lighting or color, missing or floating contact shadows, and anything physically implausible or obviously AI-generated (warped or impossible geometry, garbled signage, malformed hands or limbs, duplicated or melting objects). Preserve the products exactly: door layout, numbers, locks, branding, hardware and proportions. Keep people's identities, poses and positions, the camera framing and real photographic detail. Do not redraw product lettering, invent objects or blur away useful detail. Preserve every source alpha byte. Full-image permission is an outer safety ceiling, not an instruction to regenerate everything. Inspect the combined result closely and report remaining limits honestly.",'assets':[{'id':'source','name':'source','role':'source','width':760,'height':761}],'journal':[],'previews':[],'feedback':'Image-service availability: available. The image service is enabled and the existing allowance can cover another call. Do not infer unsupported geometry from an unavailable service.\nStart from the submitted goal.','previousProgram':null,'shareEvidence':true,'remainingExperiments':16,'remainingInspections':4,'remainingRegionOperations':8,'remainingMethodCreations':0,'remainingTaskMs':1199844,'cycleEstimateMs':240000,'remainingModelCalls':24,'modelCallCapacity':{'remainingGlobalCalls':24,'remainingBudgetMicros':9840000,'plannerRoute':'routine','plannerCeilingMicros':410000,'remainingPlannerCalls':24,'criticCeilingMicros':410000,'remainingCriticCallsAfterPlanner':23,'expertCriticCeilingMicros':410000,'remainingExpertCriticCallsAfterPlanner':23},'observations':[],'userDirections':[],'imageServicesAllowed':true,'imageService':{'provider':'gemini','model':'gemini-nano-banana-2.1','maxCostMicrosPerCall':4520000,'executionRevision':'gemini-image-jpeg-full-frame-v4-best-of-routed-26b1bc25-ranked-v1'},'maxImageCostMicros':36160000,'requirements':[{'id':'req-1','text':'Make this composite marketing image look like one real, naturally photographed scene. The mailbox or storage products (and any people) were placed into a generated environment. Find and fix whatever gives that away: hard, haloed or mismatched subject edges, matte remnants, mismatched lighting or col','status':'open'}],'step':1,'browserMeasurement':null,'regionCapabilities':[{'modelId':'sam3.1-multiplex','checkpointSha256':'0567debeec80ba4ac6369540c6c248025283cb3ff2b92827509e57e2b3541cb6','scoreModes':[{'promptKind':'geometric','scoreKind':'predicted-iou'},{'promptKind':'text','scoreKind':'detector-confidence'}]}]} as unknown as GeneralImageModelRequest;
-const PNG_1X1 = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 const HELPER_ROW = 'contact or cast shadow under a product or person -> pythonTools add_contact_shadow with the SAM subject mask and a SAM floor region as ground_mask, first; a bounded image-edit for that shadow only after the helper candidate was reviewed and still failed; a review-cited subject tone or color cast mismatch -> pythonTools harmonize_subject_to_scene first, never on a subject the goal says to preserve exactly without that citation';
 const OLD_SHADOW_ROW = 'material or real-surface recolor, contact or cast shadow, relighting and light direction';
 const INVENTORY = 'open its summary with a composite-tell inventory';
@@ -188,11 +187,6 @@ describe('helper-first shadow and harmonize routing, first-plan inventory and cr
   };
   const critic = (patch: Partial<GeneralImageModelRequest> = {}) => ({ ...request(), role: 'critic' as const, routing: { route: 'critic' as const, reason: 'critic' as const }, planAllowed: false, ...patch });
   const count = (text: string, needle: string) => text.split(needle).length - 1;
-  const withEnv = (patch: Record<string, string>, run: () => void) => {
-    const before = Object.fromEntries(Object.keys(patch).map(key => [key, process.env[key]]));
-    Object.assign(process.env, patch);
-    try { run(); } finally { for (const [key, value] of Object.entries(before)) if (value === undefined) delete process.env[key]; else process.env[key] = value; }
-  };
 
   it('routes the w34 s02 turn-1 shadow to add_contact_shadow first, with no image-edit shadow row and no "also fine"', () => {
     const text = modelText(contract(W34_S02_TURN_1));
@@ -224,23 +218,6 @@ describe('helper-first shadow and harmonize routing, first-plan inventory and cr
     expect(modelText(contract(texture))).not.toContain(shadow);
     expect(modelText(contract(request()))).not.toContain(shadow);
   });
-
-  it('asks for the composite-tell inventory only with GENERAL_IMAGE_TELL_INVENTORY=on, independent of the helper-first switch', () => {
-    expect(modelText(contract(request()))).not.toContain(INVENTORY);
-    expect(modelText(contract(W34_S02_TURN_1))).not.toContain(INVENTORY);
-    withEnv({ GENERAL_IMAGE_TELL_INVENTORY: 'on' }, () => expect(modelText(contract(W34_S02_TURN_1))).toContain(INVENTORY));
-    withEnv({ GENERAL_IMAGE_TELL_INVENTORY: 'off' }, () => expect(modelText(contract(request()))).not.toContain(INVENTORY));
-    withEnv({ GENERAL_IMAGE_TELL_INVENTORY: 'on', GENERAL_IMAGE_HELPER_FIRST_CONTRACT: 'off' }, () => expect(modelText(contract(request()))).toContain(INVENTORY));
-  });
-
-  it('asks for the composite-tell inventory only on a first plan turn with no candidate yet', () => withEnv({ GENERAL_IMAGE_TELL_INVENTORY: 'on' }, () => {
-    expect(modelText(contract(request()))).toContain(INVENTORY);
-    expect(modelText(contract(request())).match(/at most 8 items/g)).toHaveLength(1);
-    expect(modelText(contract({ ...request(), planAllowed: false }))).not.toContain(INVENTORY);
-    expect(modelText(contract({ ...request(), previews: [{ assetId: 'previous-candidate', role: 'candidate', width: 1, height: 1, dataUrl: PNG_1X1 }] }))).not.toContain(INVENTORY);
-    expect(modelText(contract({ ...request(), observations: [{ kind: 'candidate', candidateId: 'candidate-1', summary: 'revise' }] } as unknown as GeneralImageModelRequest))).not.toContain(INVENTORY);
-    expect(modelText(contract(critic(), null))).not.toContain(INVENTORY);
-  }));
 
   it('does not steer the helpers from a goal or plan-inventory contact or lighting line, only from a review finding line', () => {
     const shadow = 'call add_contact_shadow on the current image', harmonize = 'call harmonize_subject_to_scene on the current image';

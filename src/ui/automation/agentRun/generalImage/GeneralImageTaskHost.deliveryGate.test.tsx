@@ -56,6 +56,7 @@ describe('product host delivery gate negotiation through the paired transport', 
     const f = fixture(async () => json(ready)); await f.pair();
     const policy = f.construct.mock.calls[0]![2]!.deliveryPolicy!;
     expect(policy.gateVetoesAccept).toBe(true);
+    expect(policy.relaxedAccept).toBe(true);
     const source = { id: 'source', name: 'Photo', role: 'source' as const, width: 1, height: 1, rgbaBase64: 'AQID/w==' };
     const candidate = { pixels: { width: source.width, height: source.height, rgbaBase64: source.rgbaBase64 } } as GeneralImageCandidate;
     expect(await policy.gate!(candidate, { taskId: 'task', intentEpoch: 0, source, target: null, signal: new AbortController().signal })).toMatchObject({ pass: false, failures: ['product-hue'] });

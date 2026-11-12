@@ -8,7 +8,7 @@ import { diagnosticRasterPlanning, diagnosticRasterMetadata, diagnosticRasterPre
 import { GENERAL_IMAGE_INTERMEDIATE_GUIDANCE, intermediateTaskSchemas, intermediateTaskProposalAllowed } from './intermediateTaskModelContract';
 import { GENERAL_IMAGE_FINAL_INSPECTION_FEEDBACK, GENERAL_IMAGE_FINAL_INSPECTION_NOTICE, GENERAL_IMAGE_REDUNDANT_INSPECTION_FEEDBACK, GENERAL_IMAGE_REDUNDANT_INSPECTION_NOTICE } from '@/lib/automation/generalImage/criticInspectionFeedback';
 import { GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION, getGeneralImagePythonToolContext, type GeneralImageQualifiedPythonTools } from './pythonToolContext';
-import { describeGeneralImagePythonTools, describeGeneralImagePythonToolOverview, generalImageHelperFirstContract, generalImageTellInventoryContract } from './pythonToolCatalog';
+import { describeGeneralImagePythonTools, describeGeneralImagePythonToolOverview, generalImageHelperFirstContract } from './pythonToolCatalog';
 import { parseGeneralImageCurrentRegionInputCapability } from '@/lib/automation/generalImage/currentRegionInputProtocol';
 import { parseGeneralImageRegionReference } from '@/lib/automation/generalImage/regionProtocol';
 import type { GeneralImageRegionReference } from '@/lib/automation/generalImage/regionTypes';
@@ -200,12 +200,6 @@ function subjectHelperPlanning(request: GeneralImageModelRequest, pythonTools: G
 }
 const harmonizePlannerGuidance = () => helperFirstContract() ? HARMONIZE_PLANNER_GUIDANCE : LEGACY_HARMONIZE_PLANNER_GUIDANCE;
 const contactShadowPlannerGuidance = () => helperFirstContract() ? CONTACT_SHADOW_PLANNER_GUIDANCE : LEGACY_CONTACT_SHADOW_PLANNER_GUIDANCE;
-/** D-class losers made one fix and accepted while the frame halo stayed: the first plan lists every composite tell with a box. Capped at 8 items to bound tokens; off unless the tell ledger that carries it is on (generalImageTellInventoryContract). */
-const COMPOSITE_TELL_INVENTORY_GUIDANCE = ' When you return a plan, open its summary with a composite-tell inventory: every visible pale halo or fringe, matte remnant, edge stair-step and contact or shadow problem, most visible first and at most 8 items, each a short label with a source-pixel box [x, y, width, height]; write "inventory: none" when nothing is visible. Each later step names in its explanation the inventory items it addresses. Do not stop or finish while an inventory item with a box is unaddressed and experiments, image calls and time remain.';
-function compositeTellInventoryPlanning(request: GeneralImageModelRequest): boolean {
-  return request.role === 'planner' && request.planAllowed && !request.intermediateTask && generalImageTellInventoryContract()
-    && request.observations.length === 0 && !request.previews.some(preview => preview.role === 'candidate');
-}
 const LOCAL_REPAIR_PLANNER_GUIDANCE = ' localRepairInput offers a useful but unaccepted canonically reviewed REVISE proposal for an ordinary Python experiment. Set input to repair-integration and targetRegionId to null to combine images["REPAIR"] with its actual parent: images[context["sourceAssetId"]] for parentAssetId source, or images["REPAIR_PARENT"] otherwise. ORIGINAL remains immutable at context["sourceAssetId"]; no duplicate ORIGINAL array is supplied. These arrays are host-resolved inputs, not candidate selectors. Choose a suitable local integration when useful, without a fixed repair recipe. Use the inherited images["mask"] alpha when supplied; never replace it. Preserve parent bytes outside inherited support, ORIGINAL outside task permission and ORIGINAL alpha. Do not invent masks, reuse ORIGINAL regions on changed pixels, or chain unreviewed intermediates. The composed final still requires fresh independent expert review and explicit Keep; the proposal feedback grants no acceptance or met status. This adds no image call or allowance.';
 
 /** Open review findings (normalized boxes), added to the request by the controller; read defensively until every caller sends it. */
@@ -713,7 +707,6 @@ export function prepareGeneralImageModelContract(request: GeneralImageModelReque
     (defringePlanning(request, pythonTools) ? DEFRINGE_PLANNER_GUIDANCE : ''),
     (subjectHelperPlanning(request, pythonTools, SUBJECT_HARMONY_FEEDBACK_RE) ? harmonizePlannerGuidance() : ''),
     (subjectHelperPlanning(request, pythonTools, SUBJECT_SHADOW_FEEDBACK_RE) ? contactShadowPlannerGuidance() : ''),
-    (compositeTellInventoryPlanning(request) ? COMPOSITE_TELL_INVENTORY_GUIDANCE : ''),
     (currentRegions !== null ? CURRENT_REGION_PLANNER_GUIDANCE : ''),
     (nativeAdjustment ? ` ${NATIVE_ADJUSTMENT_PLANNER_GUIDANCE}` : ''),
     (methodSupportSetAllowed ? ' A reusable general-image-method-v5 uses the advertised methodSupportSet capability to prepare one source-only support set from one to three ordered named target groups. Each group requires exactly one complete instance or all complete instances, at most four per group and six overall. The host combines the groups, optionally inverts once, and intersects original task permission. Keep the existing eight-operation and eleven-region bounds. Use only a Python artifact or a region-required image-service artifact when image services are allowed. No references, cohorts, collections, arbitrary masks or cross-task handles are admitted. Submit original parameters, no reference bindings and no targetRegionId; the host prepares fresh support or verifies an exact same-task support memo. Definition creation needs enough fresh operation capacity. An existing method-use can request a private memo at zero remaining region operations; a real miss is refused before fresh work. Each new result still needs independent review; definitions are not qualified merely by being created.' : ''),

@@ -169,6 +169,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - PSD import and export preserve bottom-to-top sibling order, including nested groups and clipped layers, so an opaque fill stays beneath the artwork it supports.
 
 ### Changed
+- With the local image worker's identity check available, an image task now finishes when its review asks only for minor revisions, instead of spending further review cycles. A result that changes the product or a person is still refused.
 - Ordinary critic close-ups track actual native coverage, retain one focus-only request and stop repeated covered requests without accepting the candidate. Planner call guidance reflects current route affordability. One bounded hair run reached ready with fewer inspections; general improvement and isolated causal effects remain unproven.
 - Source-only implementation: planners and critics receive source-grounded visual guidance, and verified working-input reviews may include advisory permission-boundary cues. Qualified Python helper descriptions clarify optional composition handoffs without adding authority.
 - Source-only implementation: contact sheets use area-weighted linear-light downsampling and immutable layout geometry; resulting readability and processing cost remain unmeasured.

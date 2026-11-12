@@ -26,7 +26,7 @@
  */
 import type { GeneralImageInspectionRect } from '@/lib/automation/generalImage/types';
 import { formatGeneralImageCollateralFact } from '@/lib/automation/generalImage/collateralFacts';
-import { squaredDistanceTransform } from './selectivePaste';
+import { squaredDistanceTransform } from './targetBoxes';
 
 export const COLLATERAL_GATE_VERSION = 2;
 /** v1 thresholds, unchanged. a, d and c are the strong tier; b_tile and b_face now raise evidence findings only. */
