@@ -55,6 +55,8 @@ export const GENERAL_IMAGE_COPY = Object.freeze({
   regionOverlayUnavailable: 'This region preview is no longer available.',
   outcome: 'Outcome',
   details: 'Details',
+  repeat: 'Do the Same to Other Photos',
+  repeatMeaning: 'Kept. The same request can be run on a set of photos.',
   expressConnecting: 'Connecting to the engine…',
   expressCapturing: 'Capturing your photo…',
   expressStarting: 'Starting…',

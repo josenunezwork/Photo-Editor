@@ -687,6 +687,11 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
                 </section>
               ) : null}
               {view.delivery && selected?.id === view.delivery.candidateId ? <p data-general-image-result-headline={view.delivery.basis} className="text-[13px] font-medium leading-5 text-primary">{COPY.deliveryHeadline[view.delivery.basis]}</p> : null}
+              {view.phase === 'published' && onEditCollection ? <section data-general-image-repeat="true" className="grid gap-1 rounded border border-accent-muted bg-accent-surface p-3">
+                <p className="text-[12px] leading-5 text-primary">{COPY.repeatMeaning}</p>
+                <button type="button" className={`${ASK_CONTROL_CLASS} min-h-11 w-fit`} disabled={view.transitionPending || !!view.imageVariantsPending || starting || pairing || loadingAsset}
+                  onClick={() => onEditCollection(pairingAddress, projectId, view.goal, state.worker ?? undefined)}>{COPY.repeat}</button>
+              </section> : null}
               {stageSource ? <section ref={candidateStage} data-general-image-stage={stage} className="grid place-items-center py-2">
                 {selected && view.source ? <><p id={`${id}-selected-candidate`} className="w-full pb-1 text-[12px] font-medium text-primary">{COPY.candidate} {candidateNumber(selected.id)}{candidateLabel(selected, view, selected) === LEDGER_COPY.workingResult ? ` · ${LEDGER_COPY.workingResult}` : ''}</p><GeneralImageCompareView source={view.source} candidate={selected.pixels}
                   candidateId={selected.id} mask={mask} size="preview" fit /><GeneralImageCandidateInspector taskId={view.taskId} intentRevision={view.intentRevision} source={view.source} candidate={selected.pixels} candidateId={selected.id} candidateLabel={`${COPY.candidate} ${candidateNumber(selected.id)}`} /></> : <div className="overflow-hidden checkerboard rounded outline outline-1 outline-border" style={generalImagePreviewStyle(stageSource)}><GeneralImagePreviewImage key={view?.taskId ?? stageSource.id} pixels={stageSource} assetId={`${view.taskId ?? 'intake'}-source`} role="source" alt={COMPARE_COPY.source} className="h-full w-full" /></div>}

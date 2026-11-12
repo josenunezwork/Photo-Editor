@@ -1115,6 +1115,22 @@ describe('GeneralImageTaskPanel', () => {
     } finally { workspace.remove(); act(() => useEditorStore.setState({ document: null })); }
   });
 
+  it('offers the same request for other photos once a result is kept', async () => {
+    const onEditCollection = vi.fn();
+    const task = liveController({ ...idle });
+    const pairWorker = vi.fn(async () => ({ controller: task.controller, status: worker }));
+    render(<TooltipProvider><GeneralImageTaskPanel initialGoal="White background" onClose={vi.fn()} onEditCollection={onEditCollection} pairWorker={pairWorker}
+      readAsset={vi.fn(async () => source)} captureCurrentPhoto={vi.fn(async () => null)} /></TooltipProvider>);
+    fireEvent.change(screen.getByLabelText(SETUP_COPY.pairingAddress), { target: { value: 'pair' } });
+    fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.checkWorker }));
+    await waitFor(() => expect(pairWorker).toHaveBeenCalled());
+    act(() => task.setView({ ...idle, taskId: 'task-1', phase: 'ready', goal: 'White background', source }));
+    expect(screen.queryByRole('button', { name: COPY.repeat })).toBeNull();
+    act(() => task.setView({ ...idle, taskId: 'task-1', phase: 'published', goal: 'White background', source }));
+    fireEvent.click(await screen.findByRole('button', { name: COPY.repeat }));
+    expect(onEditCollection).toHaveBeenCalledExactlyOnceWith('pair', null, 'White background', worker);
+  });
+
   describe('express start from Ask (ASK2)', () => {
     const capture = { binding: { documentId: 'doc', revision: 1, generation: 1 }, sourceKey: null, asset: source };
     function express(pairWorker: PairWorker) {
