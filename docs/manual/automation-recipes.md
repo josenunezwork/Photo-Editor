@@ -245,8 +245,8 @@ calls retain their reservation. The receipt distinguishes measured token-cost es
 Image-service calls are disabled in this first live qualification arm.
 
 The task loop provides one-image investigation, candidate repair, review, reusable
-project methods and reversible native publication. The separate **Edit a Set** pilot below
-uses a saved method for a small selection; arbitrary native-tool execution remains outside this loop. ADR 0096 adds
+project methods and reversible native publication. **Edit a Collection** applies a saved method to
+selected photos; arbitrary native-tool execution remains outside this loop. ADR 0096 adds
 closed masked-adjustment, cutout, text-behind-subject and layer-transform compositions.
 Mocked and local-container
 checks establish protocol and confinement behavior; they do not establish paid provider quality,
@@ -327,67 +327,6 @@ may include one checked first region or method-load action. A predeclared
 geometric fallback can follow an actual empty text segmentation without another
 model turn; failures, Stop and exhausted limits never trigger that fallback.
 
-### Edit a Set with a saved method
-
-**Edit a Set** applies one saved method to a small, explicitly selected group and
-opens accepted results as new editable documents. It requires a Library project,
-a compatible paired worker, the image-task prerequisites above, and a previously
-saved source-only Python method or task-allowed-area image-service recipe. Create
-and save a suitable method in a single-photo task first. A Python method that
-needs other inputs can fail the first-photo test; its presence in the list is
-not proof of compatibility. Reference images, imported masks, native compositions
-and region handles are not carried into the set.
-
-1. In **General Image Task**, check the paired worker and choose **Edit a Set**.
-   Choose the project, load saved methods, and select a method. Select up to 12
-   distinct PNG, JPEG or opaque WebP photos, each at most 2 megapixels and at
-   most 12 megapixels combined. Existing file-size and dimension checks also apply.
-   Transparent WebP is rejected; convert it to a supported PNG first. Profiled or
-   16-bit PNG variants need conversion to a supported PNG before intake.
-2. Describe the common visual result and criteria, set the typed method settings
-   for each photo, and review the recipients and allowances. Model review shares
-   each source and candidate with the disclosed model provider. An image recipe
-   also requires explicit image-service sharing and a separate allowance; the
-   model, image-service and total limits cover the entire set.
-3. Choose **Test First Photo**. This freezes the selection, method, settings,
-   criteria, sharing and allowances and runs only the first photo. Every new set
-   sends this first candidate directly to **Sol — latest** for decisive review,
-   even when the method was qualified earlier. Compare its original and result.
-   Choose **Continue With This Method** only after expert acceptance and if that result
-   is suitable. The remaining queue runs at most two items at a time; each result
-   receives fresh checks and independent **Luna — latest** review, with the
-   existing escalation for explicit uncertainty. A failed or unresolved
-   item is an exception, not evidence that the rest succeeded.
-4. For a ready item, choose **Open Result**. It opens the accepted PNG as a new
-   editable document with one raster layer. Original files and the active document
-   are unchanged; no file is exported automatically. Inspect the result before
-   using or exporting it.
-
-**Stop** cancels pending work while retaining ready results for later opening.
-Reload does not automatically resend uncertain work; start another set with a
-fresh grant if needed. A billing, authentication or unavailable-model failure
-blocks further calls to that image service for the task without silently changing
-provider. Fix the service setup before starting a new task. Failed or uncertain
-requests retain their reservations, which are not invoices. A blocked first photo
-holds the queue; a later failure leaves ready results available.
-
-Sets are stored locally, with a 128 MiB device-wide limit and up to two sets per
-project; storage includes sources, results, thumbnails, metadata and reserved
-output space. They are not Cloud backups. **Delete Set** removes its local data;
-project Delete or Forget and **Erase Local Data** also remove the corresponding
-set data. If capacity is exhausted, delete a set before starting another.
-
-Live V11 evidence remains limited. Two watercolor method edits were independently
-judged usable. A four-photo set produced two ready results: the first passed expert
-review and visual inspection before Continue; independent blind inspection judged
-both ready results usable. A transparent image needed repair, and Stop left the fourth item
-unresolved. In that run, opening a ready result produced a new raster document
-without changing the original document or history; reload did not resend during a
-bounded 1.5-second observation. It made no planner or image-service calls. Earlier
-method trials were mixed, and a Gemini image request remains blocked after HTTP 402.
-These observations and mock or local checks do not establish general reviewer
-accuracy, transparent-result quality, provider availability, actual billing or
-reliable outcomes for every image in a set.
 
 ## Where automation lives
 

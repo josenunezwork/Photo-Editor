@@ -75,7 +75,6 @@ organize related records and do not determine implementation status.
 | [`gia-model-skills.md`](gia-model-skills.md) | Model-created image methods, tested reuse, project library and expert routing |
 | [`gia-method-proof.md`](gia-method-proof.md) | Separate visual acceptance from host-observed method testing and reuse |
 | [`gia-generative-methods.md`](gia-generative-methods.md) | Reusable generative recipes, checked first actions and explicit localization fallback |
-| [`gia-image-cohorts.md`](gia-image-cohorts.md) | Explicit compute-only image sets, canary reuse, aggregate budgets and new-document result opening |
 | [`gia-image-concurrency.md`](gia-image-concurrency.md) | Independent bounded remote-image work without blocking local SAM and Python |
 | [`gia-method-qualification.md`](gia-method-qualification.md) | Expert first-example qualification, cheap compatible reuse and stronger set canaries |
 | [`gia-efficient-repair.md`](gia-efficient-repair.md) | Appearance invariants, progress-aware strategy, review affordability and checked individual repair |
@@ -86,7 +85,7 @@ organize related records and do not determine implementation status.
 | [`diagnostic-raster-observation-design.md`](diagnostic-raster-observation-design.md) | Source-bound computed-map design outside candidate authority; original and registered-output implementations, scoped deviations and execution limits in the reliability-wave record |
 | [`gia-collection-revisions.md`](gia-collection-revisions.md) | Source-implemented, runtime qualification deferred: exact selected-artifact repair through fresh individual/subset admissions, complete immutable frozen editions and separately granted verified export; old outcomes and charges remain historical |
 | [`gia-original-image-reference.md`](gia-original-image-reference.md) | Historical ORIGINAL-reference design with current source implementation in the wave record; explicit recipient sharing and per-call binding, no runtime qualification |
-| [`gia-representative-selection.md`](gia-representative-selection.md) | Closed contact-sheet selection of a representative under one existing set grant and allowance |
+| [`gia-representative-selection.md`](gia-representative-selection.md) | The closed contact-sheet and decision contract a collection's sample trial uses; its image-set authority was withdrawn 2026-11-12 |
 | [`gia-collections.md`](gia-collections.md) | Streaming collection membership, durable shared allowance, bounded staging and explicit browser delivery |
 | [`gia-sam-support-reuse.md`](gia-sam-support-reuse.md) | Bounded same-task SAM support reuse with fresh execution receipts and unchanged logical allowances |
 | [`gia-collection-parameter-repair.md`](gia-collection-parameter-repair.md) | One optional numeric variant within a live collection attempt and its original aggregate allowance |

@@ -35,8 +35,8 @@ single edits can use existing operations without creating a skill.
 
 The current strict peer protocol is `general-image-v11`; older workers require
 update/restart and re-pairing. [Visual and host method proof](gia-method-proof.md),
-[generative methods](gia-generative-methods.md), [image sets](gia-image-cohorts.md)
-and [expert qualification](gia-method-qualification.md) amend the original V7
+[generative methods](gia-generative-methods.md), image sets (withdrawn 2026-11-12, see
+[the harness reduction](gia-harness-reduction.md)) and [expert qualification](gia-method-qualification.md) amend the original V7
 design below and take precedence where they change it. Saved V1 definitions and
 their digest domains remain compatible. The final local qualification record
 below distinguishes current implementation from historical proposal baselines.

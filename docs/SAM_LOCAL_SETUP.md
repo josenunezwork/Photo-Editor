@@ -179,15 +179,14 @@ Open Ask, choose **General Image Task**, and pair with the local worker. The wor
 also needs the existing planner-provider configuration and isolated compute runtime
 for generated local experiments; native SAM readiness alone does not configure an
 LLM or a container runtime. See the [image-task manual](manual/automation-recipes.md)
-for provider sharing, allowances, runtime setup and the small **Edit a Set** pilot.
-The set pilot accepts source-only saved Python methods or task-allowed-area image
-recipes; it does not carry SAM regions from one image to another.
+for provider sharing, allowances, runtime setup and **Edit a Collection**. A
+collection does not carry SAM regions from one image to another.
 
 Familiar method planning and use run on **Terra — latest**. Novel method
 development and checked repair use **Sol — latest**, including the initial
 planning turn when no established method is selected. Independent ordinary
 criticism uses **Luna — latest**. A new or unqualified method example goes
-directly to **Sol — latest** for decisive review; every new set's first photo
+directly to **Sol — latest** for decisive review; every new collection's trial photo
 also gets Sol review, even for a previously qualified method. Compatible fresh
 reuse in the same method, goal, visual requirements, directions and service context
 can use Luna review. Corrected intent or changed context needs fresh qualification.

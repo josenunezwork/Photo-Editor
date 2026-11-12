@@ -46,6 +46,13 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
   Ordinary tasks, their expert review, the delivery gate, Keep and budgets are unchanged. The protocol stays
   `general-image-v13`, because saved collection records carry that string.
   ADRs 0092, 0093 and 0096 keep their amendments with a withdrawal note ([spec](.codex/gia-harness-reduction.md)).
+- **Edit a Set (2026-11-12).** The **Edit a Set** choice under **More Ways to Work**, its set task, representative
+  photo choice and **Repair Individually** hand-off, and the worker's `/v1/cohort/*` routes and Set journal are gone.
+  **Saved Set history is deleted:** the first time collections are opened, the Library removes every saved Set and
+  its results and recomputes the shared 128 MiB image-storage quota from collections alone. **Edit a Collection**,
+  its optional sample trial and saved methods are unchanged. A worker started before this change is refused at
+  pairing until it is restarted. ADR 0093 keeps its image-set amendments with a withdrawal note
+  ([spec](.codex/gia-harness-reduction.md)).
 
 ### Added
 

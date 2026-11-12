@@ -18,7 +18,7 @@ immutable saved method, visible criteria, typed invocations, sharing, fixed
 recipients and one aggregate allowance. Bounded execution windows, reload,
 source reattachment and renewed session admission cannot reset retained spending
 or repeat dispatched uncertainty. A collection is a distinct parent authority;
-it is not a sequence of fresh independently funded cohorts.
+it is not a sequence of fresh, independently funded tasks.
 
 The existing source-only method restrictions and optional closed V3 SAM recipe
 remain. Two active item computations and a twelve-item/12 MP staging window bound
@@ -42,8 +42,8 @@ original bytes, decoded dimensions and canonical pixels; names and timestamps
 alone cannot substitute a source.
 
 Collection metadata and item outcomes use additive Library stores with the same
-project incarnation, Delete, Forget and Erase fences. Collections share the
-existing two-job/project and 128 MiB device pixel limits with cohorts. Reserve
+project incarnation, Delete, Forget and Erase fences. Collections are bound by
+the two-job-per-project and 128 MiB device pixel limits. Reserve
 pixel, metadata and journal capacity before paid work. Metadata is bounded to
 4 MiB per collection and 16 MiB device-wide, including retained history and unused
 reservations. Reserve the per-job capacity before execution and release unused

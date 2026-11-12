@@ -28,7 +28,7 @@ view: nothing is added to your document until you choose **Keep**.
 
 While a task works, the canvas area shows a small status line — **Planning**, **Trying an edit**, **Checking it** —
 with the time left and **Stop**, and each new attempt appears over your photo as it is made; **Show Photo** switches
-back to your own image. After **Keep**, **Do the Same to Other Photos** opens the same request for a set of photos.
+back to your own image. After **Keep**, **Do the Same to Other Photos** opens the same request as a collection.
 
 A candidate preview is not yet a kept document edit. Keeping publishes the selected result into the document; Undo provides reversal there. Saving or exporting a document remains a separate action.
 
@@ -72,16 +72,13 @@ An ordinary task can prepare its reference from another supported image format; 
 
 Saved method and target history may remain inspectable when a worker lacks matching support or a compatibility build disables use. Such history preserves records; it does not restore a current mask, reference registration, task permission, or qualification for a changed reference. Resume still requires the exact inputs and fresh preparation.
 
-## Choose a set or a collection
+## Edit a collection
 
 | Workflow | Use it for | First-result review | Output |
 | --- | --- | --- | --- |
-| **Edit a Set** | A small group using a saved method, up to 12 photos and 12 megapixels total | **Test First Photo**, or optional representative selection before the trial | Open an accepted result as a new raster document; no automatic file export |
 | **Edit a Collection** | Explicitly selected files using one saved method, up to 500 entries | **Test Trial Photo** uses the first eligible photo by default, or an optional sample choice | Verified PNGs with separately tracked delivery |
 
-Both accept supported PNG, JPEG, and WebP photos within the intake limits. Each photo is limited to 2 megapixels and an encoded size of 32 MiB; unsupported variants may need conversion. A collection checks files sequentially and stages bounded groups instead of holding every decoded photo at once. It processes the selected files; it does not watch a folder for future additions.
-
-For a set, **Choose a representative photo automatically** adds a model selection call within the same allowance. The model examines previews and selects a trial photo; hints and groups are advisory. Every remaining photo still needs its own checks and review. Inspect **Trial Photo Review**, including the located area when present, before **Continue With This Method**.
+A collection accepts supported PNG, JPEG, and WebP photos within the intake limits. Each photo is limited to 2 megapixels and an encoded size of 32 MiB; unsupported variants may need conversion. A collection checks files sequentially and stages bounded groups instead of holding every decoded photo at once. It processes the selected files; it does not watch a folder for future additions.
 
 For a collection, choose **Project**, **Saved Method**, photos, **Common visual result**, optional **Visible requirements**, and **Method Settings**. Review the worker, sharing recipients, and allowances. **Collection Intake** keeps duplicates, unsupported entries, and unreadable files visible. Choose **Test Trial Photo**, inspect **Original**, **Located Editing Area** when available, and **Verified Result**, then choose **Continue With This Method**. Approval of the trial permits further work; it does not establish quality for the rest of the collection. Leave **Choose a Trial From a Sample** off to use the first eligible photo, or enable it before submitting as described below.
 
@@ -149,13 +146,13 @@ If a stopped trial still has its retained review checkpoint, **Resume Trial Revi
 
 For **Delivery uncertain**, inspect the recorded details and use **Check Previous Write** when available. Checking compares the recorded output with the retained verified PNG; it writes no file and does not rerun image processing. A matching PNG can be recorded as written. If the previous write remains unconfirmed, **Review New Output Name** offers a new filename; **Write New PNG** writes the retained verified result after your review. The previous output stays unchanged. Do not rerun image processing simply because delivery is uncertain.
 
-A set’s **Needs Attention** filter helps isolate failures. **Repair Individually** opens an original for a new single-photo task; review the request, source, sharing, and allowance before Start. Outside the optional single settings adjustment, a collection exception does not automatically repair the method or retry an unknown attempt. Inspect the details and use a deliberate individual task when another attempt is appropriate.
+Outside the optional single settings adjustment, a collection exception does not automatically repair the method or retry an unknown attempt. Inspect the details and use a deliberate individual task when another attempt is appropriate.
 
 **Delete Collection** deletes local records and retained results after confirmation. Delivered files remain in their output folder. Preserve any needed retained results before deleting their local collection.
 
 ## Understand allowances and pauses
 
-Model, image-service, and total allowances cover the whole set or collection. Collection Resume retains the original limits and accounting. **Original allowance**, **Reserved or used**, **Current conservative holds**, and **Remaining allowance** explain what remains available.
+Model, image-service, and total allowances cover the whole collection. Collection Resume retains the original limits and accounting. **Original allowance**, **Reserved or used**, **Current conservative holds**, and **Remaining allowance** explain what remains available.
 
 **Collection Progress** separates verified results, photos in progress, unattempted photos, exceptions, and delivery states. **Accounted total including current holds** includes retained charges and conservative reservations; it is not an invoice. **Configured Models and Providers** lists recipients pinned to this collection, rather than reporting a model call currently in progress.
 

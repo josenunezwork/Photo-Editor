@@ -240,7 +240,12 @@ is a strict peer boundary with the specification's qualification obligations.
 
 ## Compute-only image sets amendment
 
-The owner-authorized [image-set specification](../../.codex/gia-image-cohorts.md)
+**Withdrawn 2026-11-12.** The "Edit a Set" feature this amendment authorized was removed and its specification
+deleted; saved Set records are purged from the Library on first use; see
+[the harness reduction spec](../../.codex/gia-harness-reduction.md). Collections (ADR 0094) are unaffected. The text
+below is kept as the record of what was authorized.
+
+The owner-authorized image-set specification
 admits a bounded explicitly selected raster set and one immutable saved method.
 A canary precedes reuse, with fresh review and pixel checks per item. Distinct
 compute bindings and closed cohort/method-task grants carry no active-document
@@ -337,6 +342,9 @@ without rewriting its identities. This is prospective implementation scope, not
 runtime or large-batch qualification.
 
 ## Representative selection amendment — implementation pending
+
+**Withdrawn 2026-11-12** with the image sets above. Its contact-sheet and decision contract survives only inside a
+collection's optional sample trial, which ADR 0094's sampled-trial amendment governs.
 
 The owner-authorized [selection scope](../../.codex/gia-representative-selection.md)
 permits one closed parent-level model call after explicit image-set submission
