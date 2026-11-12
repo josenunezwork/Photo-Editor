@@ -547,24 +547,29 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
     if (state.view?.transitionPending) return;
     setConfirmNew(true);
   }
-  const offerChecked = useRef(false);
+  // Deferred one tick and cancelled by cleanup: a development double-mount would otherwise abort the only attempt.
   useEffect(() => {
-    if (!offeredAddress || offerChecked.current) return;
-    offerChecked.current = true;
-    void pair();
-  // Once, on mount, for the offered address only.
+    if (!offeredAddress) return undefined;
+    const timer = window.setTimeout(() => { void pair(); }, 0);
+    return () => window.clearTimeout(timer);
+  // Once per mount, for the offered address only.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   // One step each, once: pair, capture, start. Anything unexpected hands the person the ordinary form with its error.
   useEffect(() => {
-    if (!expressActive) return;
-    if (state.error) { if (!state.controller) generalImageSessionSetup.clear(); setExpressActive(false); return; }
-    if (pairing || loadingAsset || starting) return;
-    if (expressStep.current === 'pair') { expressStep.current = 'capture'; void pair(); return; }
-    if (!state.controller) { generalImageSessionSetup.clear(); setExpressActive(false); return; }
-    if (expressStep.current === 'capture') { expressStep.current = 'start'; void capturePhoto(selectionChoice); return; }
-    if (expressStep.current === 'start' && startDisabledReason === null) { expressStep.current = 'done'; void start(); return; }
+    if (!expressActive) return undefined;
+    if (state.error) { if (!state.controller) generalImageSessionSetup.clear(); setExpressActive(false); return undefined; }
+    if (pairing || loadingAsset || starting) return undefined;
+    if (expressStep.current === 'pair') {
+      // Deferred one tick and cancelled by cleanup, so a development double-mount cannot abort the only attempt.
+      const timer = window.setTimeout(() => { expressStep.current = 'capture'; void pair(); }, 0);
+      return () => window.clearTimeout(timer);
+    }
+    if (!state.controller) { generalImageSessionSetup.clear(); setExpressActive(false); return undefined; }
+    if (expressStep.current === 'capture') { expressStep.current = 'start'; void capturePhoto(selectionChoice); return undefined; }
+    if (expressStep.current === 'start' && startDisabledReason === null) { expressStep.current = 'done'; void start(); return undefined; }
     setExpressActive(false);
+    return undefined;
   // The step functions are redeclared every render and read current state; the listed values are what moves a step on.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [expressActive, state.error, state.controller, pairing, loadingAsset, starting, startDisabledReason]);

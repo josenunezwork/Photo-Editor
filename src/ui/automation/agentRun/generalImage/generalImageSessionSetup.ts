@@ -1,4 +1,5 @@
 import type { GeneralImagePace } from '@/lib/automation/generalImage/types';
+import { ENGINE_OFFER_STORAGE_KEY } from '@/lib/shell/engineOffer';
 
 /** The choices a person made for their last hand-started engine task, kept for this browser tab only. */
 export interface GeneralImageSessionSetup {
@@ -9,7 +10,7 @@ export interface GeneralImageSessionSetup {
 }
 
 const SETUP_KEY = 'gimpshop.generalImage.engine';
-const OFFER_KEY = 'gimpshop.generalImage.engineOffer';
+const OFFER_KEY = ENGINE_OFFER_STORAGE_KEY;
 const TOKEN = /^[a-f0-9]{64}$/;
 const PACES: readonly string[] = ['until-accepted', 'until-complete', 'each-candidate'];
 

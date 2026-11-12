@@ -322,6 +322,24 @@ function isNativeSchema(value: unknown): boolean {
 }
 
 describe('native adjustment continuation planner boundary', () => {
+  it('emits no schema keyword the provider’s strict format refuses, with or without native steps and regions', () => {
+    // A live run found `uniqueItems` in the native-adjustment branch: the provider answered HTTP 400 to every turn
+    // that carried it, which is every app-side turn once a region exists.
+    const refused = new Set(['uniqueItems']);
+    const offenders: string[] = [];
+    const walk = (value: unknown, path: string): void => {
+      if (Array.isArray(value)) value.forEach((item, index) => walk(item, `${path}[${String(index)}]`));
+      else if (isRecord(value)) for (const [key, child] of Object.entries(value)) { if (refused.has(key)) offenders.push(`${path}.${key}`); walk(child, `${path}.${key}`); }
+    };
+    for (const candidate of [request, nativeRequest]) walk(prepareGeneralImageModelContract(candidate as never).schema, 'schema');
+    expect(offenders).toEqual([]);
+  });
+
+  it('holds unique requirement ids on the host now that the schema cannot', () => {
+    const duplicate = { ...nativeProposal('CURRENT', [currentTone]).proposal, requirementIds: ['req-1', 'req-1'] };
+    expect(nativeAdjustmentProposalAllowed(nativeRequest, duplicate as never)).toBe(false);
+  });
+
   it('shares one strict pure admission guard with service responses from abstract backends', () => {
     const proposal = nativeProposal('CURRENT', [currentTone]).proposal;
     expect(nativeAdjustmentProposalAllowed(nativeRequest, proposal)).toBe(true);

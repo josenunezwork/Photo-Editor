@@ -16,6 +16,21 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ### Fixed
 
+- **Engine tasks started from the app no longer fail at the second step (live run, 2026-11-12).** Once a region
+  existed, the planner's schema carried a native-adjustment branch using `uniqueItems`, which the provider's strict
+  format refuses with HTTP 400; every app-side task stopped there as "the selected model was unavailable or refused
+  the request". The keyword is gone, the host holds the uniqueness rule, and a test scans the schema for refused
+  keywords. The worker now prints one line saying why a model turn was refused (a check name, an HTTP status and an
+  image count; never provider text).
+- **Sending from Ask's own box connects in development builds.** React's development remount aborted the only
+  connect attempt, so the express start fell back to the setup form and forgot the connection; the same abort
+  stopped a worker link from connecting on its own. Both are deferred past the remount and covered by tests.
+- **The result on the photo no longer covers it.** The actions are one compact bar above the photo and the slider
+  sits on the image's bottom edge; both bars sit inside the rulers instead of being clipped by them.
+- **The engine link's token leaves the address bar when the page starts**, not when Ask is first opened; **Ask's
+  photo preview follows edits** (it showed the pre-Keep photo after a Keep); and `npm run engine` no longer trips
+  over a saved CLI planner path when one run names an API planner.
+
 - **Ask no longer dead-ends a first request (2026-11-12).** The on-device edits serve one layer, and the bundled
   sample has seven, so every request on it was refused with one vague line. Ask now says so before you type, with
   **Flatten Image** (undoable) beside it, and **Try a Sample** opens the sample already flattened. A request the

@@ -24,6 +24,12 @@ describe('engine settings', () => {
     expect(merged).toEqual(['--planner-provider', 'openai', '--docker-socket', '/run/docker.sock']);
   });
 
+  it('leaves CLI-only saved settings out when one run overrides the planner with an API provider', () => {
+    const saved = { 'planner-provider': 'codex-cli', 'planner-executable-profile': 'installed', 'planner-executable': '/opt/codex', 'docker-socket': '/run/d.sock' } as const;
+    expect(mergeEngineSettings(['--planner-provider', 'openai'], saved)).toEqual(['--planner-provider', 'openai', '--docker-socket', '/run/d.sock']);
+    expect(mergeEngineSettings([], saved)).toEqual(['--docker-socket', '/run/d.sock', '--planner-provider', 'codex-cli', '--planner-executable', '/opt/codex', '--planner-executable-profile', 'installed']);
+  });
+
   it('saves what a command line spells out and reads it back, with owner-only permissions', async () => {
     const path = join(await mkdtemp(join(tmpdir(), 'engine-settings-')), 'nested', 'engine.json');
     const settings = engineSettingsFromArgs(['--save-settings', '--docker-socket', '/run/docker.sock', '--planner-provider', 'codex-cli', '--port', '48732', '--fixture']);

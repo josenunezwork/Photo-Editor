@@ -150,15 +150,18 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
   const currentDocumentName = useEditorStore(state => state.document?.name ?? null);
   const currentDocumentId = useEditorStore(state => state.document?.id ?? null);
   const currentDocumentLayerCount = useEditorStore(state => state.document?.layers.length);
+  // The document object is replaced on every edit, so its identity is the cheapest "something changed" signal.
+  const currentDocumentRevision = useEditorStore(state => state.document);
   const engineSetup = useSyncExternalStore(generalImageSessionSetup.subscribe, generalImageSessionSetup.get, generalImageSessionSetup.get);
   // A picture of the open photo for the empty panel: read once when Ask opens or the document changes, on this device only.
   const [photoPreviewUrl, setPhotoPreviewUrl] = useState<string | null>(null);
   useEffect(() => {
     if (!active || currentDocumentId === null) { setPhotoPreviewUrl(null); return undefined; }
-    // After paint, so opening Ask is never held up by the readback.
-    const timer = window.setTimeout(() => { setPhotoPreviewUrl(createAskPhotoPreviewUrl(actionsRef.current?.sampleMergedPixels?.() ?? null)); }, 0);
+    // After paint and after edits settle, so neither opening Ask nor a Keep is held up by the readback, and the
+    // picture is of the photo as it is now (a live run showed the pre-Keep photo after a Keep).
+    const timer = window.setTimeout(() => { setPhotoPreviewUrl(createAskPhotoPreviewUrl(actionsRef.current?.sampleMergedPixels?.() ?? null)); }, 300);
     return () => window.clearTimeout(timer);
-  }, [active, currentDocumentId]);
+  }, [active, currentDocumentId, currentDocumentRevision]);
   const showEditorPanels = useAgentWorkspaceStore(state => state.showEditorPanels);
   const returnToWorkspace = useAgentWorkspaceStore(state => state.returnToWorkspace);
   const peek = useAgentWorkspacePeek();

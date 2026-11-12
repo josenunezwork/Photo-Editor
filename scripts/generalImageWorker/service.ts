@@ -1154,6 +1154,8 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
             const receipt = error.receipt === null ? null : bindReceipt(error.receipt, parsed, admittedPolicy, ceiling);
             if (error.receipt !== null && receipt === null) { send(response, 502, { code: 'invalid-provider-result' }, origin); return; }
             if (receipt !== null && !child) grant.modelCost -= ceiling - receipt.reservedMicros;
+            // The operator's one line on why: a structural check name, never provider text or request content.
+            process.stderr.write(`model-turn-refused ${error.reason}${error.detail ? `: ${error.detail}` : ''}\n`);
             send(response, 422, { code: 'model-turn-refused', reason: error.reason, receipt }, origin);
           } else send(response, 502, { code: 'worker-failed' }, origin);
         }

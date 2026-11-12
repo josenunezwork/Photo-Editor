@@ -27,6 +27,8 @@ export function nativeAdjustmentPlanning(request: GeneralImageModelRequest): Nat
 export function nativeAdjustmentProposalAllowed(request: GeneralImageModelRequest, value: unknown): boolean {
   const proposal = parseGeneralImageNativeAdjustmentStepProposal(value), planning = nativeAdjustmentPlanning(request);
   return !!proposal && !!planning && planning.bases.includes(proposal.base) && proposal.operations.length <= planning.maxOperations
+    // The provider's strict schema format has no uniqueItems, so the host holds that rule.
+    && new Set(proposal.requirementIds ?? []).size === (proposal.requirementIds ?? []).length
     && (proposal.requirementIds ?? []).every(id => request.requirements.some(requirement => requirement.id === id && (!requirement.proof || requirement.proof.kind === 'visual')))
     && (proposal.base !== 'ORIGINAL' || proposal.operations.every(operation => planning.regionIds.includes(operation.regionId)));
 }
@@ -49,7 +51,7 @@ export function nativeAdjustmentSchemas(composition: Record<string, unknown>, pl
     });
     const properties = { kind: { type: 'string', enum: ['native-adjustment-step'] }, base: { type: 'string', enum: [base] },
       operations: { type: 'array', minItems: 1, maxItems: planning.maxOperations, items: { anyOf: operations } },
-      explanation: { type: 'string', minLength: 1, maxLength: 4000 }, requirementIds: { type: 'array', maxItems: 6, uniqueItems: true, items: requirementIds.length ? { type: 'string', enum: requirementIds } : { type: 'string', pattern: '^[A-Za-z0-9_-]{1,80}$' } } };
+      explanation: { type: 'string', minLength: 1, maxLength: 4000 }, requirementIds: { type: 'array', maxItems: 6, items: requirementIds.length ? { type: 'string', enum: requirementIds } : { type: 'string', pattern: '^[A-Za-z0-9_-]{1,80}$' } } };
     return { type: 'object', additionalProperties: false, properties, required: Object.keys(properties) };
   });
 }

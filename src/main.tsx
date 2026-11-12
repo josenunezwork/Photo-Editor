@@ -4,11 +4,15 @@ import ReactDOM from 'react-dom/client';
 import App from './App';
 import { applyAppearance, loadAppearance, watchSystemAppearance } from './lib/platform/appearance';
 import { installGlobalErrorHandlers } from './lib/platform/errorLog';
+import { consumeEngineOfferFromLocation } from './lib/shell/engineOffer';
 import { applyExperienceMode, loadExperienceMode } from './lib/shell/experienceMode';
 import { hostedAccessConfig } from './lib/hosted/config';
 import { markServiceWorkerUpdateReady, watchForServiceWorkerUpdate } from './lib/platform/swUpdate';
 import { AppErrorBoundary } from './ui/AppErrorBoundary';
 import './index.css';
+
+// ADR 0097: an image-worker link's one-run token leaves the address bar before anything else reads the location.
+consumeEngineOfferFromLocation();
 
 // Capture otherwise-invisible failures (uncaught errors, unhandled promise
 // rejections) into a local, exportable diagnostic log before anything mounts,

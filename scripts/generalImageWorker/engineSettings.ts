@@ -47,9 +47,16 @@ export function parseEngineSettings(text: string): EngineSettings {
 /** Adds each saved setting the command line did not give. */
 export function mergeEngineSettings(args: readonly string[], settings: EngineSettings): string[] {
   const merged = [...args];
+  // The planner the run will use: the command line's, else the saved one. Settings that only a CLI planner takes are
+  // left out for an API planner, so overriding the provider for one run does not trip over a saved CLI path.
+  const at = args.indexOf('--planner-provider');
+  const provider = (at >= 0 ? args[at + 1] : settings['planner-provider']) ?? 'openai';
+  const cliPlanner = provider === 'codex-cli' || provider === 'claude-cli';
   for (const flag of ENGINE_SETTINGS_FLAGS) {
     const value = settings[flag];
-    if (value !== undefined && !args.includes('--' + flag)) merged.push('--' + flag, value);
+    if (value === undefined || args.includes('--' + flag)) continue;
+    if (!cliPlanner && (flag === 'planner-executable' || flag === 'planner-executable-profile')) continue;
+    merged.push('--' + flag, value);
   }
   return merged;
 }

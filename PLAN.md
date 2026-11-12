@@ -83,7 +83,11 @@ settings after a startup check (`engine:doctor`). A review of removal candidates
 scoped: the older segmenter is the editor's own Select Subject and the marketplace batch, collections are built on
 the Set (cohort) store and its saved data, and intermediate tasks reach the protocol, controller and service. The harness reduction ([spec](.codex/gia-harness-reduction.md)) then removed the private intermediate images (Lane C), keeping the worker protocol at `general-image-v13` because saved collection records carry it. Lane B then removed **Edit a Set**: collections keep the contact-sheet sample trial, the persisted digest literals and the `imageCohorts` store (now only the shared quota row), and saved Set records are purged on the first collection open. Lane A then made SAM 3.1 the only segmenter (ADR 0098): editor selection speaks the neutral `sam-selection-v1` protocol, SAM 2.1 and its flags are deleted, and the marketplace box fallback, not yet re-measured on SAM 3.1, runs as `sam31-box`. A first-request review then found the bundled sample refused every
 on-device request (the edits serve one layer; the sample has seven): Ask now explains, offers **Flatten Image**,
-opens the sample flattened, and shows starting points that match what is connected. Still an owner decision: whether to retire Agent Run
+opens the sample flattened, and shows starting points that match what is connected. Five real engine tasks were then run with an API planner, two
+from the command line and three through the app (first attempt on the photo at 47 s; results at 142 s, 151 s and
+48 s; Keep and the one-box start both exercised). The run found and fixed an app-only schema keyword the provider
+refuses, a development-remount abort of the automatic connect, a result card that covered the photo, and a late
+token removal. Still an owner decision: whether to retire Agent Run
 and Ask's on-device route. Next: a live run of the whole path with a signed-in planner. Open: the browser suites
 have not run on any round; the task panel was not viewed with a live task; the manual still says "candidate" in prose; controller summaries still say "critic"; and the
 floating **Jobs** button was left where it is because the census records no collision for it.

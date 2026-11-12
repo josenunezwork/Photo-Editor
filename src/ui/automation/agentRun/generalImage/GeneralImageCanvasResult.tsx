@@ -79,7 +79,7 @@ export function GeneralImageCanvasProgress({ step, deadlineAt, latest, documentI
       <img alt={COPY.attemptAlt(latest.number)} src={url} draggable={false} className="absolute inset-0 h-full w-full select-none" />
       <span aria-hidden="true" className="absolute left-2 top-2 rounded bg-black/70 px-2 py-1 text-[11px] font-medium text-white">{COPY.attemptLabel(latest.number)}</span>
     </div> : null}
-    <div className="pointer-events-auto absolute inset-x-3 top-3 mx-auto flex w-fit max-w-full flex-wrap items-center gap-2 rounded-full border border-border bg-panel-raised px-3 py-1 shadow-xl">
+    <div className="pointer-events-auto absolute inset-x-8 top-8 mx-auto flex w-fit max-w-[calc(100%-4rem)] flex-wrap items-center gap-2 rounded-full border border-border bg-panel-raised px-3 py-1 shadow-xl">
       <ol className="flex flex-wrap items-center gap-2 text-[12px]" aria-label={COPY.steps}>
         {steps.map(item => <li key={item} aria-current={item === step ? 'step' : undefined} className={item === step ? 'font-semibold text-primary' : 'text-secondary'}>{COPY.step[item]}</li>)}
       </ol>
@@ -107,19 +107,19 @@ export function GeneralImageCanvasResult({ candidateId, pixels, documentId, head
   useEffect(() => { setSplit(50); setChoosingReason(false); }, [candidateId]);
   if (!host || !url || !resultMatchesDocument(openDocument, documentId, pixels)) return null;
   const frame = generalImageCanvasResultFrame(viewport, openDocument!);
+  // The photo stays in view: the actions are one compact bar at the top of the canvas area and the slider sits on the
+  // image's own bottom edge. (A live run showed a card over the lower half of the photo hiding what was being judged.)
   return createPortal(<section aria-label={COPY.region} data-general-image-canvas-result={candidateId} className="pointer-events-none absolute inset-0 z-[8] overflow-hidden">
     <div className="absolute" style={frame}>
       <img alt={COPY.resultAlt} src={url} draggable={false} className="absolute inset-0 h-full w-full select-none" style={{ clipPath: `inset(0 0 0 ${String(split)}%)` }} />
       <div aria-hidden="true" className="absolute inset-y-0 w-0.5 bg-white shadow-[0_0_0_1px_rgba(0,0,0,0.6)]" style={{ left: `${String(split)}%` }} />
       <span aria-hidden="true" className="absolute left-2 top-2 rounded bg-black/70 px-2 py-1 text-[11px] font-medium text-white">{COPY.before}</span>
       <span aria-hidden="true" className="absolute right-2 top-2 rounded bg-black/70 px-2 py-1 text-[11px] font-medium text-white">{COPY.after}</span>
+      <input aria-label={COPY.slider} id={`${id}-split`} type="range" min={0} max={100} step={1} value={split} className="pointer-events-auto absolute inset-x-0 bottom-0 min-h-11 w-full" onChange={event => setSplit(Number(event.target.value))} />
     </div>
-    <div className="pointer-events-auto absolute inset-x-3 bottom-28 mx-auto grid max-w-xl gap-2 rounded-lg border border-border bg-panel-raised p-3 shadow-xl">
-      {headline ? <p className="text-[13px] font-medium leading-5 text-primary">{headline}</p> : null}
-      <label className="grid gap-1 text-[11px] text-secondary" htmlFor={`${id}-split`}>{COPY.slider}
-        <input id={`${id}-split`} type="range" min={0} max={100} step={1} value={split} className="min-h-11 w-full" onChange={event => setSplit(Number(event.target.value))} />
-      </label>
-      <div className="flex flex-wrap gap-2">
+    <div data-general-image-canvas-result-bar="true" className="pointer-events-auto absolute inset-x-8 top-8 mx-auto grid w-fit max-w-[calc(100%-4rem)] gap-2 rounded-lg border border-border bg-panel-raised px-3 py-2 shadow-xl">
+      <div className="flex flex-wrap items-center gap-2">
+        {headline ? <p className="min-w-0 flex-1 basis-40 text-[12px] font-medium leading-4 text-primary">{headline}</p> : null}
         {keepLabel ? <button type="button" className={ASK_PRIMARY_CLASS} disabled={busy} onClick={onKeep}>{keepLabel}</button> : null}
         <button type="button" className={ASK_CONTROL_CLASS} aria-expanded={choosingReason} disabled={busy} onClick={() => setChoosingReason(value => !value)}>{COPY.tryAgain}</button>
         <button type="button" className={ASK_CONTROL_CLASS} disabled={busy} onClick={onDiscard}>{COPY.discard}</button>

@@ -32,7 +32,8 @@ person to paste it again and to repeat their sharing and allowance choices.
 
 - The token is readable by same-origin script for the life of the tab instead of the life of one component. The
   editor already runs no third-party script, and the token grants only what the paired worker already grants.
-- A fragment is never sent to a server, and it is removed from the address bar on load. The browser's history list
+- A fragment is never sent to a server, and it is removed from the address bar as the page starts
+  (`src/lib/shell/engineOffer.ts`, called from `main.tsx` before the app mounts). The browser's history list
   may still hold the link; the token in it stops working when that worker process stops. Pasting the address into
   the setup form remains available for anyone who does not want the link.
 - A stale token fails pairing, clears the stored setup and shows the ordinary form.

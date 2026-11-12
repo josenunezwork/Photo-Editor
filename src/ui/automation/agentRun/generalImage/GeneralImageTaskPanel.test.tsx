@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { StrictMode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GENERAL_IMAGE_LIMITS, GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageCandidate, type GeneralImagePreview, type GeneralImageTaskController, type GeneralImageTaskView, type GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 import { GeneralImageWorkerUpdateRequiredError } from '@/lib/automation/generalImage/errors';
@@ -1133,6 +1134,33 @@ describe('GeneralImageTaskPanel', () => {
       await waitFor(() => expect(pairWorker).toHaveBeenCalledExactlyOnceWith(address, expect.any(AbortSignal)));
       expect(task.start).not.toHaveBeenCalled();
       expect(document.querySelector('[data-general-image-express="true"]')).toBeNull();
+    });
+
+    it('still pairs, captures and starts exactly once under a development double-mount, and keeps the remembered setup', async () => {
+      // A live run found the first connect aborted by React's development remount: express fell back to the form
+      // and forgot the connection.
+      const setup = { pairingAddress: 'remembered', sharePreviews: true, maxModelCostMicros: 900_000, pace: 'until-accepted' as const };
+      generalImageSessionSetup.set(setup);
+      const task = controller();
+      const pairWorker = vi.fn(async () => ({ controller: task, status: worker }));
+      render(<StrictMode><TooltipProvider><GeneralImageTaskPanel express initialGoal="Add a shadow" onClose={vi.fn()} pairWorker={pairWorker}
+        readAsset={vi.fn(async () => source)} captureCurrentPhoto={vi.fn(async () => capture)} /></TooltipProvider></StrictMode>);
+      await waitFor(() => expect(task.start).toHaveBeenCalledTimes(1));
+      expect(pairWorker).toHaveBeenCalledTimes(1);
+      expect(screen.queryByLabelText(SETUP_COPY.pairingAddress)).toBeNull();
+      expect(generalImageSessionSetup.get()).toEqual(setup);
+    });
+
+    it('checks an offered worker once under a development double-mount', async () => {
+      const token = 'ef'.repeat(32);
+      window.history.replaceState(null, '', '/#engine=' + token);
+      generalImageSessionSetup.consumeOfferFromLocation();
+      const task = controller();
+      const pairWorker = vi.fn(async () => ({ controller: task, status: worker }));
+      render(<StrictMode><TooltipProvider><GeneralImageTaskPanel initialGoal="Edit" onClose={vi.fn()} pairWorker={pairWorker}
+        readAsset={vi.fn(async () => source)} captureCurrentPhoto={vi.fn(async () => capture)} /></TooltipProvider></StrictMode>);
+      await waitFor(() => expect(pairWorker).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(screen.getByText(SETUP_COPY.workerReady)).toBeTruthy());
     });
 
     it('is the ordinary form when nothing is remembered', () => {
