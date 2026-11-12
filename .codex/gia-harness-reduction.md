@@ -73,4 +73,34 @@ cohort` over source returns only the kept store name, the three persisted litera
 
 ## Lane A — SAM 3.1 as the only segmenter (third)
 
-*Decisions recorded after recon.*
+SAM 2.1 served three things: the editor's local object selection (`/v1/sam/*`), the marketplace batch's box and
+point fallback, and geometric task regions in the worker. SAM 3.1 already serves task regions and text prompts and
+can take every prompt SAM 2 takes. This lane makes SAM 3.1 the only segmenter and deletes the SAM 2 runner, its
+Python entry, its flags and its protocol.
+
+Decisions:
+
+1. **Truthful identity (ADR 0095's own rule).** Nothing relabels SAM 3.1 as SAM 2. The selection wire format becomes
+   a neutral, browser-safe `samSelectionProtocol` that reports the real model id, checkpoint digest and score kind.
+   The routes stay `/v1/sam/status` and `/v1/sam/segment` with the same pairing and limits, including the
+   16-points-per-list cap the dialog was built around.
+2. **ADR 0098** supersedes 0095's choice of model and amends 0096's "SAM 2.1 remains an available qualified backend".
+   It states plainly what is and is not measured: SAM 3.1 geometric and text inference passed on MPS; there is no
+   head-to-head against SAM 2.1 for point/box selection, and the marketplace fallback that rescued 17 of 81 images
+   with SAM 2 boxes has not been re-measured on SAM 3.1.
+3. **The browser boundary stays closed.** `check-segmentation-lazy-boundary` keeps failing the build if a browser
+   source map contains the worker's SAM 3.1 protocol or runner; only its allow-list of selection files is renamed.
+4. **Identifiers that may be stored do not change.** The command id `editor.select.sam2` is kept as an identifier
+   (recipes, shortcuts and pins may hold it); its label and every other user-visible string say SAM 3.1. Stored
+   records that name `sam2.1-hiera-small` (regions in saved methods, receipts) stay readable; nothing new is written
+   with that id.
+5. **Marketplace batch.** `--sam` accepts `none` and `sam31`; the box and point fallback runs on SAM 3.1 and is
+   reported as `sam31-box`. Mask caches keyed to `sam2` are simply not reused.
+6. **Flags.** The `--sam-python`, `--sam-checkpoint` and `--sam-code-root` group is removed. Passing a removed flag
+   (these, or Lane C's `--intermediate-stage-bytes`) stops the worker with one sentence naming the replacement,
+   instead of being ignored.
+7. Known and unchanged: the SAM 3.1 runner does not respawn after a failure, so a failed runner now also stops the
+   editor's selection until the worker restarts. Recorded in ADR 0098 as a consequence, not fixed here.
+
+Proof: unit suites for the neutral protocol, the adapter and the dialog; the boundary check; one real SAM 3.1
+point-prompt and one box-prompt inference through the worker route on this machine when the local model is present.
