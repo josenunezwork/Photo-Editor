@@ -18,11 +18,8 @@ import { createGeneralImageDeliveryGateClient } from './deliveryGateClient';
 import { GENERAL_IMAGE_REPAIR_INPUT_SCHEMA } from './repairInputTypes';
 import { createGeneralImageNativeAdjustmentClient } from './nativeAdjustmentStepClient';
 import { parseGeneralImageWorkingActivation, parseGeneralImageWorkingActivationRequest } from './workingInputProtocol';
-import { parseGeneralImageCohortSelectionResult } from './cohortSelectionProtocol';
 import { parseGeneralImageMethodRegionPreparationResult, parseGeneralImageMethodRegionPreparationRequest } from './methodRegionPreparationProtocol';
 import { readExactDataRecord } from '@/lib/automation/core/exactData';
-import { parseGeneralImageCohortReceipt, parseGeneralImageCohortItemReceipt } from './cohortProtocol';
-import type { GeneralImageCohortWorkerPort } from './cohortTypes';
 import { parseGeneralImageModelReceipt } from './modelRouting';
 import { isExactDataRecord } from '@/lib/automation/guards';
 import { GENERAL_IMAGE_RESPONSE_DIAGNOSTIC_REVISION, GeneralImageImageServiceError, parseGeneralImageImageServiceFailure, GeneralImageModelTurnError, GeneralImageRegionRefusedError, GeneralImageWorkerUpdateRequiredError, type GeneralImageModelTurnFailureReason } from './errors';
@@ -260,25 +257,6 @@ export function createGeneralImageWorkerClient(pairingUri: string): GeneralImage
     async prepareMethodRegion(input, signal, preparedReferenceCapability, supportSetCapability) { if (input.method.definition.schema === 'general-image-method-v4' || input.method.definition.schema === 'general-image-method-v5') admitted(parseGeneralImageMethodRegionPreparationRequest(input, preparedReferenceCapability, supportSetCapability)); const result = admitted(parseGeneralImageMethodRegionPreparationResult(await request('method/region-prepare', input, signal), preparedReferenceCapability, supportSetCapability)); if (result.receipt.taskId !== input.taskId || result.receipt.intentEpoch !== input.intentEpoch || result.receipt.methodContentDigest !== input.method.contentDigest || result.receipt.originalInvocationDigest !== input.invocationDigest) throw new Error('The image worker returned an invalid response.'); return result; },
     async region(input, signal) { if (input.currentRegionInput !== undefined || input.operation.kind === 'segment' && input.operation.sourceAssetId === 'CURRENT') admitted(parseGeneralImageRegionRequest(input)); return admitted(parseGeneralImageRegionResult(await request('region', input, signal))); },
     async cancel(taskId) { await request('cancel', { taskId }, AbortSignal.timeout(5000)); },
-  };
-}
-
-/** A distinct closed surface admits only cohort lifecycle operations and method tasks. */
-export function createGeneralImageCohortWorkerClient(pairingUri: string): GeneralImageCohortWorkerPort {
-  const { request, admitted } = createTransport(pairingUri);
-  const task = createGeneralImageWorkerClient(pairingUri);
-  return {
-    status: task.status,
-    propose: task.propose,
-    experiment: task.experiment,
-    imageEdit: task.imageEdit,
-    cancel: task.cancel,
-    prepareMethodRegion: task.prepareMethodRegion,
-    async selectRepresentative(input, signal) { const result = admitted(parseGeneralImageCohortSelectionResult(await request('cohort/select-representative', input, signal))); const receipt = result.status === 'selected' ? result.receipt : result.reservation; if (receipt.cohortId !== input.cohortId || receipt.manifestDigest !== input.manifestDigest || receipt.admissionId !== input.admissionId || receipt.selectionPolicyDigest !== input.selectionPolicyDigest || receipt.sheetDigest !== input.sheetDigest) throw new Error('The image worker returned an invalid response.'); return result; },
-    async admitCohort(input, signal) { const receipt = admitted(parseGeneralImageCohortReceipt(await request('cohort/admit', input, signal))); if (receipt.cohortId !== input.manifest.cohortId || receipt.manifestDigest !== input.manifestDigest) throw new Error('The image worker returned an invalid response.'); return receipt; },
-    async admitItem(input, signal) { const receipt = admitted(parseGeneralImageCohortItemReceipt(await request('cohort/item', input, signal))); if (receipt.cohortId !== input.cohortId || receipt.manifestDigest !== input.manifestDigest || receipt.admissionId !== input.admissionId || receipt.itemId !== input.itemId || receipt.taskId !== input.taskId) throw new Error('The image worker returned an invalid response.'); return receipt; },
-    async continueCohort(input, signal) { const response = readExactDataRecord(await request('cohort/continue', input, signal), { required: ['ok'] }); if (response?.ok !== true) throw new Error('The image worker returned an invalid response.'); },
-    async stopCohort(input, signal) { const response = readExactDataRecord(await request('cohort/stop', input, signal), { required: ['ok'] }); if (response?.ok !== true) throw new Error('The image worker returned an invalid response.'); },
   };
 }
 
