@@ -26,8 +26,9 @@ Decisions:
 
 1. `TaskGrant` keeps every ordinary budget field it inherits from `IntermediateTaskBudget`; the interface is inlined
    before its file is deleted.
-2. `GENERAL_IMAGE_PROTOCOL` moves to `general-image-v14`: a v13 peer that still sends intermediate keys is refused at
-   pairing with the existing update-required message instead of failing mid-task.
+2. `GENERAL_IMAGE_PROTOCOL` stays `general-image-v13`. A bump was tried and reverted: the literal is typed into saved
+   collection and method records, so v14 would have stopped stored collections from parsing. A stale worker that
+   still reports the removed status keys is refused by the browser's exact-key status parser, which fails closed.
 3. The `origin` field and the `image-derived-composition` working-input kind go, because only composite adoption
    populated them. The expert-review requirement for image-service outputs is unchanged and must be shown unchanged
    by the existing review tests still passing without edits to their assertions.
