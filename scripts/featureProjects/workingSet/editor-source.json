@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "77cec7167a81935fe2c42211471b8e93c20330fd",
-  "editorRevision": "77cec7167a81935fe2c42211471b8e93c20330fd",
+  "qualifiedBase": "cb51f1e3ca892c5c46de8c9fa9f4a1746cdda45a",
+  "editorRevision": "cb51f1e3ca892c5c46de8c9fa9f4a1746cdda45a",
   "files": [
     {
       "path": "index.html",
@@ -1411,8 +1411,8 @@
     },
     {
       "path": "scripts/generalImageWorker/codexCliProcess.ts",
-      "sha256": "f45162476956e9b46ce7d3612ef8f973f3d9fe5bf1767ee68f36f2c7617aca01",
-      "bytes": 13976
+      "sha256": "9a2f8025cc0d0094e5777d8ca384a8eb2809cc194d05ce88b6ed4e17a9356531",
+      "bytes": 14419
     },
     {
       "path": "scripts/generalImageWorker/codexCliProtocol.ts",
@@ -1421,8 +1421,8 @@
     },
     {
       "path": "scripts/generalImageWorker/codexCliProvider.ts",
-      "sha256": "7827a31b1ed8888d42fdfcd5347572a551697cc9cd177f94c1c7ff76809145f3",
-      "bytes": 13513
+      "sha256": "a3b54d94c5ed85bddffced69b493dfd4d7467a24353078edc2b25a170eeab217",
+      "bytes": 13994
     },
     {
       "path": "scripts/generalImageWorker/cohortBroker.ts",
@@ -1706,8 +1706,8 @@
     },
     {
       "path": "scripts/generalImageWorker/liveTask.ts",
-      "sha256": "bbcf33af4f9be0597bc19f20ac00e90b7326d64b1ed04dc1a748ab2c00f8961a",
-      "bytes": 10504
+      "sha256": "55b3cf4b3a239522c345d3fe9e69948f04fe8096de795fc948b95e90fa76ddb2",
+      "bytes": 11554
     },
     {
       "path": "scripts/generalImageWorker/localDetailGuard.ts",
@@ -1826,13 +1826,13 @@
     },
     {
       "path": "scripts/generalImageWorker/productFrame.py",
-      "sha256": "1514a45e6b470aaa09aced66d5a7b4679970cbe563b25bc6e88b05c661f60a1a",
-      "bytes": 8416
+      "sha256": "5b1b22297fd0525458ff4221565fd7c24e95c575a15b20cd93e389f05517698c",
+      "bytes": 9281
     },
     {
       "path": "scripts/generalImageWorker/productFrame_test.py",
-      "sha256": "6348d44c35af7198cbe248bcb6124428d0992aacb28996490336d24640062ad1",
-      "bytes": 3727
+      "sha256": "09234b74a5edb4c5057ed3c4fc843a4396334adf73a3cdf5c68494a8ffed3b59",
+      "bytes": 4856
     },
     {
       "path": "scripts/generalImageWorker/provider.ts",
@@ -1851,13 +1851,13 @@
     },
     {
       "path": "scripts/generalImageWorker/pythonPreludes.ts",
-      "sha256": "2a1a360e25647bb6c4122161c61007a3e85af692ca3aa07613a05bf30d24324f",
+      "sha256": "279657f4b8eaacf29033eac9daa32961d8f63f14f0d8a013531dce78bad635c0",
       "bytes": 5127
     },
     {
       "path": "scripts/generalImageWorker/pythonToolCatalog.ts",
-      "sha256": "37f4b60943c308804c1d867118d53ac1a3cc52675287e8cebc94aa9a49f99d98",
-      "bytes": 35560
+      "sha256": "a88c46d974df620330ccbe5d16cfa015e5a7f30c39c6c712fb4c34ea77840c3d",
+      "bytes": 36659
     },
     {
       "path": "scripts/generalImageWorker/pythonToolContext.ts",
@@ -1896,13 +1896,13 @@
     },
     {
       "path": "scripts/generalImageWorker/recolorToTarget.py",
-      "sha256": "7b8e048c651cc67cf055e6700284ca358427f73d97ef0ffa7743141a6057c1c5",
-      "bytes": 8531
+      "sha256": "697fa167d0d8d2e7f42cffae942eefb08561d7038eddfb9a89b5e0a420cf768c",
+      "bytes": 12627
     },
     {
       "path": "scripts/generalImageWorker/recolorToTarget_test.py",
-      "sha256": "9b64e953e2e868ef897fd819901b31068e30f8e7eeaa78ff0917aecf8b5115ce",
-      "bytes": 3807
+      "sha256": "214512496bcf10bca1e06c6bebbe5b2a51e3f0b22cff206d08165c7d29d5adc4",
+      "bytes": 6252
     },
     {
       "path": "scripts/generalImageWorker/sam2Native.py",
