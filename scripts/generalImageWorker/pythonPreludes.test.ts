@@ -46,8 +46,22 @@ describe('host-shipped Python helper preludes', () => {
     expect(programLineWithoutPrelude(4, 0)).toBe(4);
   });
 
+  it('ships the product-frame file once for both of its helpers, and the recolour helper on its own', () => {
+    const both = prepareGeneralImageProgram('def edit(images, context):\n    m = images["mask"][..., 3] > 0\n    before = measure_product_frame(images["source"], m)\n    return fit_product_to_frame(images["source"], m)\n')!;
+    expect(both.lineOffset).toBe(1);
+    expect(shipped(both.program.split('\n')[0]!)).toEqual({ name: 'measure_product_frame', source: generalImagePythonHelperSource('fit_product_to_frame') });
+    const fitOnly = prepareGeneralImageProgram('def edit(images, context):\n    return fit_product_to_frame(images["source"], images["mask"][..., 3] > 0)\n')!;
+    expect(fitOnly.program.split('\n')[0]).toBe(both.program.split('\n')[0]);
+    const recolor = prepareGeneralImageProgram('def edit(images, context):\n    return recolor_to_target(images["source"], images["mask"][..., 3] > 0, (1, 2, 3))\n')!;
+    expect(recolor.lineOffset).toBe(1);
+    expect(shipped(recolor.program.split('\n')[0]!).source).toContain('def recolor_to_target(');
+    // The three new helpers together leave most of the program budget.
+    const three = prepareGeneralImageProgram('# measure_product_frame fit_product_to_frame recolor_to_target\n')!;
+    expect(three.lineOffset).toBe(2);
+    expect(GENERAL_IMAGE_LIMITS.maxProgramCharacters - three.program.length).toBeGreaterThan(20_000);
+  });
   it('ships each named helper once, in registry order, one line per helper', () => {
-    expect(GENERAL_IMAGE_PYTHON_HELPER_NAMES).toEqual([GENERAL_IMAGE_DEFRINGE_HELPER_NAME, GENERAL_IMAGE_HARMONIZE_HELPER_NAME, GENERAL_IMAGE_CONTACT_SHADOW_HELPER_NAME]);
+    expect(GENERAL_IMAGE_PYTHON_HELPER_NAMES).toEqual([GENERAL_IMAGE_DEFRINGE_HELPER_NAME, GENERAL_IMAGE_HARMONIZE_HELPER_NAME, GENERAL_IMAGE_CONTACT_SHADOW_HELPER_NAME, 'measure_product_frame', 'fit_product_to_frame', 'recolor_to_target']);
     const program = 'def edit(images, context):\n    m = images["mask"][..., 3] > 0\n    r = add_contact_shadow(images["source"], m)\n    r = harmonize_subject_to_scene(r["pixels"], m)\n    r = add_contact_shadow(r["pixels"], m)\n    return r\n';
     const prepared = prepareGeneralImageProgram(program)!;
     expect(prepared.lineOffset).toBe(2);
@@ -59,7 +73,7 @@ describe('host-shipped Python helper preludes', () => {
     ]);
     const all = prepareGeneralImageProgram(`${uses}# ${GENERAL_IMAGE_HARMONIZE_HELPER_NAME} ${GENERAL_IMAGE_CONTACT_SHADOW_HELPER_NAME}\n`)!;
     expect(all.lineOffset).toBe(3);
-    expect(all.program.split('\n').slice(0, 3).map(line => shipped(line).name)).toEqual([...GENERAL_IMAGE_PYTHON_HELPER_NAMES]);
+    expect(all.program.split('\n').slice(0, 3).map(line => shipped(line).name)).toEqual(GENERAL_IMAGE_PYTHON_HELPER_NAMES.slice(0, 3));
     // Every helper together still leaves the caller several thousand characters.
     expect(GENERAL_IMAGE_LIMITS.maxProgramCharacters - all.program.length).toBeGreaterThan(5_000);
   });

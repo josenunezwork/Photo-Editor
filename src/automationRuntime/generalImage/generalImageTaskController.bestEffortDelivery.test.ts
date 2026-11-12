@@ -152,6 +152,21 @@ describe('opt-in relaxed accept', () => {
     expect(reviewOf(view.candidates, 'candidate-1')).toBe('revise');
     f.controller.dispose();
   });
+  it('on a repair, tests the change inside the previous finding\'s box in source pixels', async () => {
+    // Edit 2 repaints only the left pixel. A finding on the right half was therefore not addressed; one on the left half was.
+    const pixel = (index: number) => index === 1 ? [190, 20, 30] as const : [20, 200, 30 + index] as const;
+    const half = (x: number) => (request: GeneralImageModelRequest, index: number): GeneralImageProposal => {
+      const proposal = review(request, 'revise', [index === 1 ? 'major' : 'minor']) as Extract<GeneralImageProposal, { kind: 'critique' }>;
+      return { ...proposal, qualityEvidence: { ...proposal.qualityEvidence!, findings: proposal.qualityEvidence!.findings.map(item => ({ ...item, bbox: { x, y: 0, width: 0.5, height: 1 } })) } };
+    };
+    const addressed = await run({ pixel, critic: half(0), options: { deliveryPolicy: { relaxedAccept: true } } });
+    expect(addressed.critics).toHaveLength(2);
+    expect(addressed.controller.getSnapshot()).toMatchObject({ terminalReason: 'relaxed-accepted', selectedCandidateId: 'candidate-2' });
+    addressed.controller.dispose();
+    const untouched = await run({ pixel, critic: half(0.5), options: { deliveryPolicy: { relaxedAccept: true } } });
+    expect(untouched.controller.getSnapshot().terminalReason).not.toBe('relaxed-accepted');
+    untouched.controller.dispose();
+  });
   it('does not relax a major finding, an unchanged cited area, or a gate fail', async () => {
     const major = await run({ pixel: bright, repairCalls: 1, critic: request => review(request, 'revise', ['major']), options: { deliveryPolicy: { relaxedAccept: true } } });
     expect(major.controller.getSnapshot().terminalReason).toBe('repair-limit'); major.controller.dispose();

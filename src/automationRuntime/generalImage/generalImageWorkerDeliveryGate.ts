@@ -14,6 +14,9 @@ export interface GeneralImageDeliveryGateContext {
 }
 export const GENERAL_IMAGE_DELIVERY_GATE_TIMEOUT_MS = 60_000;
 export const GENERAL_IMAGE_DELIVERY_GATE_VETO_COPY = 'The host identity check found the product or a person changed from the original, so this result was not accepted.';
+/** The check itself failed to run: the result is still not accepted, but nothing was measured, so the planner is not told a change was found. */
+export const GENERAL_IMAGE_DELIVERY_GATE_UNAVAILABLE_COPY = 'The host identity check could not run, so this result was not accepted. Nothing was measured: do not repair an identity change on this account.';
+export const generalImageDeliveryGateVetoCopy = (result: GeneralImageDeliveryGateResult): string => result.failures.length > 0 && result.failures.every(failure => failure.startsWith('gate-error:') || failure === 'gate-pending') ? GENERAL_IMAGE_DELIVERY_GATE_UNAVAILABLE_COPY : GENERAL_IMAGE_DELIVERY_GATE_VETO_COPY;
 
 /** The opt-in veto admits only the existing persisted three-key result shape. */
 export function checkedGeneralImageDeliveryGateResult(value: unknown): GeneralImageDeliveryGateResult {

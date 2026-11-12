@@ -260,4 +260,22 @@ describe('general image protocol', () => {
       expect(parseGeneralImageModelRequest({ ...critic, priorOpenFindings })).toBeNull();
     }
   });
+  it('parses an experiment that names region masks and refuses one that also targets a region, repeats a handle or names too many', () => {
+    const base = { kind: 'experiment', program: 'def edit(images, context): return {}', explanation: 'Ground the product.' };
+    expect(parseGeneralImageProposal({ ...base, maskRegionIds: ['region_1_1', 'region_2_1'] })).toMatchObject({ kind: 'experiment', maskRegionIds: ['region_1_1', 'region_2_1'] });
+    expect(parseGeneralImageProposal(base)).not.toHaveProperty('maskRegionIds');
+    for (const bad of [{ maskRegionIds: [] }, { maskRegionIds: ['a', 'a'] }, { maskRegionIds: ['a', 'b', 'c', 'd'] }, { maskRegionIds: ['a'], targetRegionId: 'a' }, { maskRegionIds: ['a'], input: 'repair-integration' }, { maskRegionIds: ['not ok'] }]) expect(parseGeneralImageProposal({ ...base, ...bad })).toBeNull();
+  });
+
+  it('admits an experiment request with region masks only inside the asset and pixel limits', () => {
+    const asset = (id: string, role: 'source' | 'mask', side: number) => ({ id, name: id, role, width: side, height: side, rgbaBase64: Buffer.alloc(side * side * 4, 255).toString('base64') });
+    const request = (side: number, maskRegionIds: readonly string[], extra: Record<string, unknown> = {}) => ({ version: GENERAL_IMAGE_PROTOCOL, taskId: 'task', intentEpoch: 0, program: 'def edit(images, context): return {}', assets: [asset('source', 'source', side)], maskRegionIds, ...extra });
+    expect(parseGeneralImageExperimentRequest(request(8, ['region_1_1', 'region_2_1']))).toMatchObject({ maskRegionIds: ['region_1_1', 'region_2_1'] });
+    expect(parseGeneralImageExperimentRequest(request(8, ['region_1_1'], { targetRegionId: 'region_1_1' }))).toBeNull();
+    expect(parseGeneralImageExperimentRequest(request(8, ['source']))).toBeNull();
+    expect(parseGeneralImageExperimentRequest(request(8, ['a', 'a']))).toBeNull();
+    // A 2048 px source is half the total-pixel limit: one mask fits, two do not.
+    expect(parseGeneralImageExperimentRequest(request(2048, ['region_1_1']))).not.toBeNull();
+    expect(parseGeneralImageExperimentRequest(request(2048, ['region_1_1', 'region_2_1']))).toBeNull();
+  });
 });

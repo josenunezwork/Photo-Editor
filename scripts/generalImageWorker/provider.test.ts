@@ -591,6 +591,23 @@ describe('general image provider backend', () => {
     await expect(provider(wrongRole).propose({ ...request, role: 'critic', routing: { route: 'critic', reason: 'critic' } }, signal)).rejects.toMatchObject({ name: 'GeneralImageModelTurnError', reason: 'wrong-role' });
   });
 
+  it('resends once after a 429 and never after another failure', async () => {
+    const finish = { kind: 'finish', outcome: 'complete', summary: 'Done.', unmet: [] };
+    const limited = vi.fn<typeof fetch>().mockResolvedValueOnce(new Response('{}', { status: 429, headers: { 'retry-after': '0' } })).mockResolvedValueOnce(proposalResponse(finish));
+    await expect(provider(limited).propose({ ...request, planAllowed: false, planRequired: false }, signal)).resolves.toMatchObject({ proposal: { kind: 'finish' } });
+    expect(limited).toHaveBeenCalledTimes(2);
+    const twice = vi.fn<typeof fetch>(async () => new Response('{}', { status: 429, headers: { 'retry-after': '0' } }));
+    await expect(provider(twice).propose(request, signal)).rejects.toMatchObject({ reason: 'provider-refused' });
+    expect(twice).toHaveBeenCalledTimes(2);
+    const serverError = vi.fn<typeof fetch>(async () => new Response('{}', { status: 503 }));
+    await expect(provider(serverError).propose(request, signal)).rejects.toMatchObject({ reason: 'provider-refused' });
+    expect(serverError).toHaveBeenCalledTimes(1);
+    // Too little of the call's time left for the stated wait: no resend.
+    const late = vi.fn<typeof fetch>(async () => new Response('{}', { status: 429, headers: { 'retry-after': '5' } }));
+    await expect(provider(late).propose(request, signal, Date.now() + 30_000)).rejects.toMatchObject({ reason: 'provider-refused' });
+    expect(late).toHaveBeenCalledTimes(1);
+  });
+
   it.each(['failed', 'cancelled', 'queued', 'in_progress'])('rejects non-completed Responses status %s even when it carries text', async status => {
     const fetcher = vi.fn<typeof fetch>(async () => new Response(JSON.stringify({ status, output_text: JSON.stringify({ proposal: { kind: 'finish', outcome: 'complete', summary: 'must not be accepted', unmet: [] } }) }), { status: 200 }));
     await expect(provider(fetcher).propose(request, signal)).rejects.toMatchObject({ name: 'GeneralImageModelTurnError', reason: 'provider-refused' });

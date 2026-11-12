@@ -9,7 +9,7 @@ import { digestGeneralImageWorkingScope } from '@/lib/automation/generalImage/wo
 import type { GeneralImageWorkingOutputProof } from '@/lib/automation/generalImage/workingInputTypes';
 import { GENERAL_IMAGE_IMAGE_VARIANTS_SCHEMA, GENERAL_IMAGE_IMAGE_VARIANTS_REVISION, GENERAL_IMAGE_IMAGE_VARIANTS_SELECTION, GENERAL_IMAGE_IMAGE_VARIANTS_REVOCATION, type GeneralImageImageVariantOutcome } from '@/lib/automation/generalImage/imageVariantTypes';
 import { createGeneralImageTaskController, type GeneralImageTaskControllerOptions } from './generalImageTaskController';
-import { GENERAL_IMAGE_DELIVERY_GATE_VETO_COPY, type GeneralImageDeliveryGateContext } from './generalImageWorkerDeliveryGate';
+import { GENERAL_IMAGE_DELIVERY_GATE_UNAVAILABLE_COPY, GENERAL_IMAGE_DELIVERY_GATE_VETO_COPY, type GeneralImageDeliveryGateContext } from './generalImageWorkerDeliveryGate';
 
 const source: GeneralImageAsset = { id: 'source', name: 'Original', role: 'source', ...encodeGeneralImagePixels(2, 1, new Uint8Array([10, 20, 30, 255, 40, 50, 60, 255]))! };
 const mask: GeneralImageAsset = { id: 'mask', name: 'Mask', role: 'mask', ...encodeGeneralImagePixels(2, 1, new Uint8Array([0, 0, 0, 0, 255, 255, 255, 255]))! };
@@ -84,6 +84,12 @@ describe('opt-in host identity veto across delivery paths', () => {
     expect(view.journal.filter(e => e.summary === GENERAL_IMAGE_DELIVERY_GATE_VETO_COPY)).toHaveLength(1);
     expect(f.planners).toHaveLength(2); expect(f.planners[1]!.feedback).toContain('product-hue');
     expect(view).toMatchObject({ delivery: { candidateId: 'candidate-2', basis: 'accepted', gate: PASS } }); f.invariant();
+  });
+  it('says the check could not run, not that identity changed, when the gate throws', async () => {
+    const f = fixture({ gate: () => { throw new Error('worker 502'); } }); await f.start;
+    const first = f.controller.getSnapshot().candidates[0]!;
+    expect(first).toMatchObject({ review: 'revise', reviewSummary: GENERAL_IMAGE_DELIVERY_GATE_UNAVAILABLE_COPY, metRequirementIds: [] });
+    expect(f.controller.getSnapshot().delivery?.basis).not.toBe('accepted');
   });
   it('never delivers a drifted accept when the repair budget stops the task', async () => {
     const f = fixture(); await f.start;

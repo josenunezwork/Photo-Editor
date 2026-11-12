@@ -41,7 +41,7 @@ describe('defringe_subject_edges catalog entry', () => {
 
   it('says an edit_mask equal to the subject blocks the outer halo and gives the 6 px dilation', () => {
     expect(defringe.inputs).toContain('An edit_mask equal to subject_mask blocks the outer halo band where pale rims sit (outerHaloBlockedPx > 0 shows it): pass the region dilated by 6 px intersected with task permission');
-    expect(defringe.inputs).toContain('binary_dilation(subject, iterations=6) & permitted, or omit edit_mask');
+    expect(defringe.inputs).toContain('binary_dilation(subject, iterations=6) & permitted after from scipy import ndimage, or omit edit_mask');
     expect(defringe.inputs).toContain('pass a held clipboard, cup or tool here');
     expect(defringe.inputs).toContain('holeContoursIgnored');
     expect(defringe.tuning).toContain('never equal to subject_mask: dilate the region by 6 px and intersect it with permission');

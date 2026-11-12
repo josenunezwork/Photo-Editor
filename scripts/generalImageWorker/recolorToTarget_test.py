@@ -1,0 +1,79 @@
+"""Behaviour of recolor_to_target on a shaded synthetic surface.
+
+Run with host python3 (NumPy/SciPy): python3 -I scripts/generalImageWorker/recolorToTarget_test.py
+"""
+import os
+import unittest
+
+import numpy as np
+
+HELPER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "recolorToTarget.py")
+NS = {}
+exec(compile(open(HELPER, encoding="utf-8").read(), HELPER, "exec"), NS)
+recolor, de2000, lab = NS["recolor_to_target"], NS["_rct_de2000"], NS["_rct_lab"]
+
+H, W = 120, 160
+
+
+def surface():
+    image = np.zeros((H, W, 4), np.uint8)
+    image[..., :3] = (200, 200, 200)
+    image[..., 3] = 255
+    mask = np.zeros((H, W), bool)
+    mask[20:100, 30:130] = True
+    shade = np.linspace(0.6, 1.1, 100)[None, :]
+    red = np.stack([np.clip(170 * shade, 0, 255), np.clip(40 * shade, 0, 255), np.clip(45 * shade, 0, 255)], axis=-1)
+    image[20:100, 30:130, :3] = np.broadcast_to(red, (80, 100, 3)).astype(np.uint8)
+    return image, mask
+
+
+class RecolorToTarget(unittest.TestCase):
+    def test_ciede2000_reference_pairs(self):
+        # Sharma, Wu and Dalal (2005) test data.
+        pairs = [((50.0, 2.6772, -79.7751), (50.0, 0.0, -82.7485), 2.0425), ((50.0, 2.5, 0.0), (73.0, 25.0, -18.0), 27.1492), ((60.2574, -34.0099, 36.2677), (60.4626, -34.1751, 39.4387), 1.2644)]
+        for a, b, expected in pairs:
+            self.assertAlmostEqual(float(de2000(np.array(a), np.array(b))), expected, places=3)
+
+    def test_lands_on_the_swatch_and_keeps_shading(self):
+        image, mask = surface()
+        target = (30, 70, 160)
+        result = recolor(image, mask, target)
+        m = result["measurements"]
+        self.assertGreater(m["deltaE2000Before"], 30)
+        self.assertLess(m["deltaE2000After"], 2.0)
+        self.assertEqual(m["recoloredPixels"], 80 * 100)
+        pixels = result["pixels"]
+        # The left of the surface was darker than the right, and still is.
+        self.assertLess(int(pixels[60, 35].sum()), int(pixels[60, 125].sum()))
+        self.assertGreater(int(pixels[60, 80, 2]), int(pixels[60, 80, 0]))
+
+    def test_changes_nothing_outside_the_mask_or_in_alpha(self):
+        image, mask = surface()
+        pixels = recolor(image, mask, (30, 70, 160))["pixels"]
+        self.assertTrue((pixels[~mask] == image[~mask]).all())
+        self.assertTrue((pixels[..., 3] == image[..., 3]).all())
+
+    def test_keeping_lightness_moves_hue_only(self):
+        image, mask = surface()
+        result = recolor(image, mask, (30, 70, 160), match_lightness=False)
+        before = np.median(lab(image[..., :3][mask]), axis=0)
+        after = np.median(lab(result["pixels"][..., :3][mask]), axis=0)
+        self.assertAlmostEqual(float(before[0]), float(after[0]), delta=1.5)
+        self.assertEqual(result["measurements"]["lightnessMatched"], 0)
+        self.assertLess(result["measurements"]["deltaE2000After"], 3.0)
+
+    def test_strength_zero_is_the_identity_and_bad_inputs_are_refused(self):
+        image, mask = surface()
+        self.assertTrue((recolor(image, mask, (30, 70, 160), strength=0.0)["pixels"] == image).all())
+        for call in (
+            lambda: recolor(image[..., :3], mask, (0, 0, 0)),
+            lambda: recolor(image, mask[:5], (0, 0, 0)),
+            lambda: recolor(image, np.zeros((H, W), bool), (0, 0, 0)),
+            lambda: recolor(image, mask, (0, 0, 300)),
+            lambda: recolor(image, mask, (0, 0, 0), strength=2),
+        ):
+            self.assertRaises(ValueError, call)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -160,7 +160,7 @@ export function createClaudeCliGeneralImageProviderBackend(options: ClaudeCliGen
         stage = 'admission';
         const admission = admitClaudeStream(result.stdout, request, model);
         stream = admission.diagnostic; reportedCostUsd = admission.diagnostic.reportedCostUsd;
-        usage = admission.terminal === null ? null : claudeCliModelUsage(admission.terminal, model, policy.maxInputTokens, policy.maxOutputTokens);
+        usage = admission.terminal === null ? null : claudeCliModelUsage(admission.terminal, model, policy.maxInputTokens, policy.maxOutputTokens, Math.max(1, admission.diagnostic.structuredOutputAttempts));
         const receipt: GeneralImageModelReceipt = { ...hold, usage };
         if (admission.error || admission.proposal === null) {
           const error = admission.error ?? new GeneralImageModelTurnError('invalid-proposal');

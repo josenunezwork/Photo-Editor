@@ -15,6 +15,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 ## [Unreleased]
 
 ### Added
+- With the local image worker's toolkit image, image tasks can frame a product to a stated fill on a flat background and recolour a surface to a stated colour as measured, repeatable steps, and can ground a product with a contact shadow using separate subject and floor regions.
 - Supported Photoshop imports can retain bounded embedded Smart Object originals as inert provenance in native version 7 projects; preview edits do not change those originals.
 - Eligible non-clipped RGB8 composite Levels layers in Photoshop files import as editable native adjustments. Import warnings identify unsupported settings, discarded Fill opacity and adjustments omitted when only a flattened composite is available.
 - Recent notifications retains the complete layer-specific PSD import warning list behind **Details**, including after the brief notification is dismissed. **Clear History** removes those session records.

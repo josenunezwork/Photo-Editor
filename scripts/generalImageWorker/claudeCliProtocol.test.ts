@@ -114,6 +114,14 @@ describe('closed Claude CLI proposal admission', () => {
 });
 
 describe('subscription usage', () => {
+  it('bounds usage per attempt when a turn needed retries, and reports the per-attempt average', () => {
+    const terminal = { modelUsage: { [MODEL]: { inputTokens: 30, outputTokens: 12_000, cacheReadInputTokens: 90_000, cacheCreationInputTokens: 0 } } };
+    expect(claudeCliModelUsage(terminal, MODEL, 64_000, 8192)).toBeNull();
+    expect(claudeCliModelUsage(terminal, MODEL, 64_000, 8192, 3)).toEqual({ inputTokens: 30_010, outputTokens: 4000, cachedInputTokens: 30_000, cacheWriteTokens: 0, estimatedCostMicros: 0 });
+    expect(claudeCliModelUsage(terminal, MODEL, 64_000, 8192, 2)).toEqual({ inputTokens: 45_015, outputTokens: 6000, cachedInputTokens: 45_000, cacheWriteTokens: 0, estimatedCostMicros: 0 });
+    expect(claudeCliModelUsage({ modelUsage: { [MODEL]: { inputTokens: 30, outputTokens: 30_000 } } }, MODEL, 64_000, 8192, 3)).toBeNull();
+    expect(claudeCliModelUsage(terminal, MODEL, 64_000, 8192, 4)).toBeNull();
+  });
   it('counts cache reads and writes as input and settles at zero', () => {
     expect(claudeCliModelUsage(frames()[3], MODEL, 64_000, 8192)).toEqual({ inputTokens: 360, outputTokens: 10, cachedInputTokens: 300, cacheWriteTokens: 40, estimatedCostMicros: 0 });
   });

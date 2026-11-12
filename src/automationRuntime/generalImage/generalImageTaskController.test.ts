@@ -623,6 +623,18 @@ describe('general image task controller', () => {
     controller.dispose();
   });
 
+  it('passes the region masks an experiment names through to the worker', async () => {
+    const { controller, worker, source } = fixture();
+    vi.mocked(worker.propose)
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'experiment', program: 'ground it', explanation: 'Shadow under the product.', maskRegionIds: ['region_1_1', 'region_2_1'] }))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'critique', verdict: 'accept', summary: 'Accepted.', issues: [] }));
+    vi.mocked(worker.experiment).mockResolvedValue({ kind: 'candidate', pixels: pixels([70, 80, 90, 255]), report: { summary: 'Grounded.', measurements: {} } });
+    await controller.start({ ...input(source), sharePreviews: true });
+    expect(vi.mocked(worker.experiment).mock.calls[0]![0]).toMatchObject({ maskRegionIds: ['region_1_1', 'region_2_1'] });
+    expect(vi.mocked(worker.experiment).mock.calls[0]![0]).not.toHaveProperty('targetRegionId');
+    controller.dispose();
+  });
+
   it('chains a revised image-service candidate into the next local experiment without replacing the original source', async () => {
     const { controller, worker, source } = fixture();
     vi.mocked(worker.status).mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'openai', model: 'test-model', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, generativeReview: { version: 'general-image-generative-review-v1', executionRevision: 'direct-expert-generative-review-v1', ready: true }, imageService: { executionRevision: 'fixture-image-v1', provider: 'image-test', model: 'image-model', maxCostMicrosPerCall: 10 } });

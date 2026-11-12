@@ -294,8 +294,12 @@ export function projectClaudeRequest(request: GeneralImageModelRequest): ClaudeC
 /**
  * Subscription usage: tokens are exact CLI-reported totals for the one requested model; the CLI's own dollar figure is
  * telemetry only, so estimatedCostMicros is 0. Missing, auxiliary-model or out-of-policy totals yield null.
+ *
+ * The CLI reports usage summed over every StructuredOutput attempt of one turn (up to three), while the limits are per model call.
+ * `attempts` scales the limits to the turn, and the returned usage is the per-attempt average (rounded up), so one answer that needed a
+ * retry is not refused for the tokens its earlier attempts spent.
  */
-export function claudeCliModelUsage(item: unknown, model: string, inputLimit: number, outputLimit: number): GeneralImageModelUsage | null {
+export function claudeCliModelUsage(item: unknown, model: string, inputLimit: number, outputLimit: number, attempts = 1): GeneralImageModelUsage | null {
   const terminal = record(item), raw = record(terminal?.modelUsage);
   if (!raw || Object.keys(raw).length !== 1) return null;
   const detail = record(raw[model]);
@@ -303,8 +307,10 @@ export function claudeCliModelUsage(item: unknown, model: string, inputLimit: nu
   const read = (key: string) => detail[key] === undefined ? 0 : detail[key];
   const values = [read('inputTokens'), read('outputTokens'), read('cacheReadInputTokens'), read('cacheCreationInputTokens')];
   if (!values.every(value => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0) || detail.inputTokens === undefined || detail.outputTokens === undefined) return null;
-  const [fresh, outputTokens, cachedInputTokens, cacheWriteTokens] = values as number[];
-  const inputTokens = fresh + cachedInputTokens + cacheWriteTokens;
+  if (!Number.isSafeInteger(attempts) || attempts < 1 || attempts > CLAUDE_CLI_MAX_STRUCTURED_OUTPUT_ATTEMPTS) return null;
+  const [fresh, totalOutput, totalCached, totalWrite] = values as number[];
+  const each = (value: number) => Math.ceil(value / attempts);
+  const cachedInputTokens = each(totalCached), cacheWriteTokens = each(totalWrite), inputTokens = each(fresh) + cachedInputTokens + cacheWriteTokens, outputTokens = each(totalOutput);
   if (inputTokens > inputLimit || outputTokens > outputLimit) return null;
   return Object.freeze({ inputTokens, outputTokens, cachedInputTokens, cacheWriteTokens, estimatedCostMicros: 0 });
 }

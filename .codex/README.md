@@ -64,6 +64,7 @@ organize related records and do not determine implementation status.
 | [`gia-timely-steering.md`](gia-timely-steering.md) | General Image — truthful deadline/budget steering admission ahead of variants revocation, retained drafts and consolidated direction controls (2026-11-03) |
 | [`gia-sam21-selection.md`](gia-sam21-selection.md) | Fixed SAM 2.1 inference on this Mac and reviewed ordinary selections |
 | [`gia-autonomous-regions.md`](gia-autonomous-regions.md) | Task-bound SAM regions, masked native compositions and qualified model capabilities |
+| [`gia-region-mask-experiments.md`](gia-region-mask-experiments.md) | Region masks for local experiments, and deterministic framing and swatch-recolour helpers (2026-11-11) |
 | [`gia-sam-quality.md`](gia-sam-quality.md) | SAM-aware bounded repair, planning phases and independent composition evidence |
 | [`gia-model-routing.md`](gia-model-routing.md) | Stage-specific model routing, disclosed model allowance and independent request concurrency |
 | [`gia-model-skills.md`](gia-model-skills.md) | Model-created image methods, tested reuse, project library and expert routing |

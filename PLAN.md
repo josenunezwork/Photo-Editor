@@ -2004,3 +2004,28 @@ superset response schema for cache stability (needs a live comparison), retries
 for transient provider errors, per-attempt usage limits for the Claude CLI, the
 legacy helper-first prompt switch, and the duplicated CLI adapter code. No live
 wave was run; the full gate was not run.
+
+### General-image harness capability round (2026-11-11)
+
+Two further read-only reviews mapped what the planner can do and how candidates are judged. Confirmed findings were
+fixed with tests; the contract addition is specified in [`.codex/gia-region-mask-experiments.md`](.codex/gia-region-mask-experiments.md).
+
+- **Region masks for programs.** An experiment could receive one region mask and was clamped to it, so
+  `add_contact_shadow` could not be given a subject and a floor. An experiment may now name up to three task regions,
+  each delivered as `images["<regionId>"]`. In the toolkit container the helper then shadowed 4,692 floor pixels and
+  no subject or wall pixel.
+- **Target-job helpers.** `measure_product_frame`, `fit_product_to_frame` and `recolor_to_target` ship as source
+  preludes. In the container at 1600 px, fit reached 0.849 fill, centred on pure white; recolour moved a CIEDE2000
+  distance of 40.3 to 0.57.
+- **Relaxed accept on repairs** compared the wrong area: finding boxes are fractions of the frame and the change test
+  read them as pixels, so it looked at one corner pixel. They are now converted.
+- **Provider handling.** One resend after an OpenAI 429 (nothing was billed); every other failure stays single-shot.
+  Claude CLI usage is bounded per attempt instead of summed across retries. A check that could not run is no longer
+  described to the planner as an identity change.
+- **Prompt.** The planner was told not to import packages while the catalogue's own example needed SciPy; the
+  guidance now says NumPy, SciPy and Pillow are available.
+
+Reviewed and left: a per-call timeout for API planners (a test pins the task-deadline bound on purpose), reordering
+the delivery rank (persisted and pinned), skipping the critic after a failed identity check, exposing the marketplace
+checker and exact-size export to the agent, and the legacy helper-first switch (the runner's critic bench still uses
+it). No model was asked to use the new branch or helpers, and no live wave was run. The full gate was not run.

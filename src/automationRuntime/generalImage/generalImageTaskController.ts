@@ -1,4 +1,4 @@
-import { checkedGeneralImageDeliveryGateResult, GENERAL_IMAGE_DELIVERY_GATE_VETO_COPY, type GeneralImageDeliveryGateContext } from './generalImageWorkerDeliveryGate';
+import { checkedGeneralImageDeliveryGateResult, generalImageDeliveryGateVetoCopy, type GeneralImageDeliveryGateContext } from './generalImageWorkerDeliveryGate';
 import { GeneralImageImageVariantsReviewHolds, createGeneralImageVariantsBatch, createGeneralImageVariantsRevocation, generalImageVariantsCapacity, generalImageVariantsRevokeRelease, runGeneralImageVariants, type GeneralImageVariantsBatchState, type GeneralImageVariantsRevocation } from './generalImageVariants';
 import { GENERAL_IMAGE_VARIANTS_COPY as VARIANTS_COPY } from './generalImageVariantsCopy';
 import { parseGeneralImageImageVariantsCapability } from '@/lib/automation/generalImage/imageVariantProtocol';
@@ -1766,7 +1766,8 @@ export function createGeneralImageTaskController(
     const source = sourceAsset(input.assets);
     if (!source) return false;
     const prior = priorFindingCandidate(candidate.id);
-    const priorBoxes = (prior?.qualityEvidence?.findings ?? []).filter(finding => finding.disposition !== 'nonissue' && finding.severity !== 'none').map(finding => finding.bbox);
+    // Finding boxes are fractions of the frame; the change test, like the target rects and mask bounds below, works in source pixels.
+    const priorBoxes = (prior?.qualityEvidence?.findings ?? []).filter(finding => finding.disposition !== 'nonissue' && finding.severity !== 'none').map(({ bbox }) => ({ x: bbox.x * source.width, y: bbox.y * source.height, width: bbox.width * source.width, height: bbox.height * source.height }));
     const permission = candidateEffectiveMasks.has(candidate.id) ? candidateEffectiveMasks.get(candidate.id) ?? null : maskAsset(input.assets);
     const permissionBounds = permission ? generalImageMaskBounds(permission) : null;
     const boxes = priorBoxes.length > 0 ? priorBoxes : candidateTargetRects.get(candidate.id) ?? (permissionBounds ? [permissionBounds] : []);
@@ -1805,7 +1806,7 @@ export function createGeneralImageTaskController(
 
   const settleCritique = (candidate: GeneralImageCandidate, verdict: Extract<GeneralImageProposal, { kind: 'critique' }>, revision: number, native: boolean, scopeDigest: string | null, expertReceipt: GeneralImageModelReceipt | null, reviewBasis: 'routine' | 'expert' | 'none', quality?: GeneralImageRetainedQualityReview): 'ready' | 'continue' | 'repair' => {
     if (gateVetoesAccept && verdict.verdict === 'accept' && settledGate(candidate).pass !== true) {
-      verdict = { ...verdict, verdict: 'revise', summary: GENERAL_IMAGE_DELIVERY_GATE_VETO_COPY, issues: [...verdict.issues, `Host identity check: ${settledGate(candidate).failures.join(', ')}.`], metRequirementIds: [] };
+      verdict = { ...verdict, verdict: 'revise', summary: generalImageDeliveryGateVetoCopy(settledGate(candidate)), issues: [...verdict.issues, `Host identity check: ${settledGate(candidate).failures.join(', ')}.`], metRequirementIds: [] };
     }
     if (verdict.verdict === 'accept') { retireDiagnostics(); syncDiagnostics(); }
     const { qualityEvidence: _priorEvidence, qualityReviewContext: _priorContext, ...withoutPriorQuality } = candidate;
@@ -1906,7 +1907,7 @@ export function createGeneralImageTaskController(
     if (result.proposal.kind !== 'critique' || result.revision !== view.intentRevision || result.reviewBasis !== 'expert' || !result.expertReceipt) return false;
     let verdict = result.proposal;
     if (gateVetoesAccept && verdict.verdict === 'accept' && settledGate(candidate).pass !== true) {
-      verdict = { ...verdict, verdict: 'revise', summary: GENERAL_IMAGE_DELIVERY_GATE_VETO_COPY, issues: [...verdict.issues, `Host identity check: ${settledGate(candidate).failures.join(', ')}.`], metRequirementIds: [] };
+      verdict = { ...verdict, verdict: 'revise', summary: generalImageDeliveryGateVetoCopy(settledGate(candidate)), issues: [...verdict.issues, `Host identity check: ${settledGate(candidate).failures.join(', ')}.`], metRequirementIds: [] };
     }
     const unmet = requirementIds(verdict.unmetRequirementIds, view.requirements);
     const met = verdict.verdict === 'accept' ? requirementIds(verdict.metRequirementIds, view.requirements).filter(id => !unmet.includes(id)) : [];
@@ -2789,7 +2790,7 @@ export function createGeneralImageTaskController(
           continuationParent = continuationReviews.capture(parent);
           workingBase = parent.candidate.pixels;
         }
-        const experiment = { version: GENERAL_IMAGE_PROTOCOL, taskId: view.taskId!, intentEpoch: requestRevision, program: proposal.program, assets: localSelection || regionSelection ? input!.assets : pendingMethod ? methodAssets(pendingMethod.execution) : experimentAssets(), ...(localSelection ? { localRepairInput: localSelection.input } : {}), ...(regionSelection ? { currentRegionInput: regionSelection.input } : {}), ...(pendingMethod ? { method: pendingMethod.execution } : {}), ...(proposal.targetRegionId === undefined ? {} : { targetRegionId: proposal.targetRegionId }) };
+        const experiment = { version: GENERAL_IMAGE_PROTOCOL, taskId: view.taskId!, intentEpoch: requestRevision, program: proposal.program, assets: localSelection || regionSelection ? input!.assets : pendingMethod ? methodAssets(pendingMethod.execution) : experimentAssets(), ...(localSelection ? { localRepairInput: localSelection.input } : {}), ...(regionSelection ? { currentRegionInput: regionSelection.input } : {}), ...(pendingMethod ? { method: pendingMethod.execution } : {}), ...(proposal.targetRegionId === undefined ? {} : { targetRegionId: proposal.targetRegionId }), ...(proposal.kind === 'experiment' && proposal.maskRegionIds && !localSelection && !regionSelection && !pendingMethod ? { maskRegionIds: proposal.maskRegionIds } : {}) };
         if ((localSelection || regionSelection) && (!parseGeneralImageExperimentRequest(experiment) || localSelection && !localSelection.isCurrent() || regionSelection && !regionSelection.isCurrent())) { feedback = CONTINUATION_COPY.capacity; continue; }
         if (deliveryDue()) { deliverWithinDeadlineReserve(runEpoch); return; }
         if (localSelection?.output.origin) {

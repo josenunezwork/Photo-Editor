@@ -64,6 +64,8 @@ export interface GeneralImageImageServiceConfiguration {
 }
 
 export const OPENAI_IMAGE_EXECUTION_REVISION = 'openai-image-png-v4' as const;
+/** One resend after a 429: wait what the provider states (at most 20 s; 2 s when it states nothing) and only with a minute of the call's time left. */
+export const RATE_RETRY_MAX_WAIT_MS = 20_000, RATE_RETRY_DEFAULT_WAIT_MS = 2_000, RATE_RETRY_MIN_REMAINING_MS = 60_000;
 
 /** Off until a runner probe proves the Responses endpoint accepts prompt_cache_key; preflight counts and pricing never see it. */
 export const GENERAL_IMAGE_PROMPT_CACHE_KEY_ENABLED = false;
@@ -333,9 +335,21 @@ export function createGeneralImageProviderBackend(options: GeneralImageProviderO
       const reservedMicros = upperModelCostMicros(selected.model, countValue.input_tokens, modelRouting.maxOutputTokens);
       if (reservedMicros > selected.maxCostMicrosPerCall || reservedMicros > request.maxModelCostMicros) throw new GeneralImageModelTurnError('provider-refused');
       active();
-      const response = await fetcher(OPENAI_RESPONSES_ENDPOINT, {
+      const send = () => fetcher(OPENAI_RESPONSES_ENDPOINT, {
         method: 'POST', signal: AbortSignal.any([signal, AbortSignal.timeout(Math.max(1, deadlineAt === undefined ? GENERAL_IMAGE_LIMITS.taskTimeoutMs : deadlineAt - Date.now()))]), redirect: 'error', headers, body: JSON.stringify(body),
       });
+      let response = await send();
+      // A 429 is a rate refusal: nothing was generated or billed, so one resend after the provider's stated wait is not a paid retry.
+      // Every other failure stays single-shot, because it may have run.
+      if (response.status === 429) {
+        const stated = Number(response.headers.get('retry-after')), waitMs = Number.isFinite(stated) && stated >= 0 ? Math.min(stated * 1000, RATE_RETRY_MAX_WAIT_MS) : RATE_RETRY_DEFAULT_WAIT_MS;
+        if (deadlineAt === undefined || Date.now() + waitMs + RATE_RETRY_MIN_REMAINING_MS < deadlineAt) {
+          await response.body?.cancel();
+          await new Promise<void>((resolve, reject) => { const timer = setTimeout(() => { signal.removeEventListener('abort', stop); resolve(); }, waitMs); const stop = () => { clearTimeout(timer); reject(new DOMException('The operation was aborted.', 'AbortError')); }; signal.addEventListener('abort', stop, { once: true }); });
+          active();
+          response = await send();
+        }
+      }
       if (!response.ok) {
         if (response.status === 400 || response.status === 404) {
           try {

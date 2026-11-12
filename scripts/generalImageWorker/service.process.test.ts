@@ -580,6 +580,27 @@ describe('paired worker HTTP boundary', () => {
   expect((await call('experiment', experiment)).status).toBe(409);
   expect(runner.experiment).not.toHaveBeenCalled();
  });
+ it('hands an experiment the masks of the regions it names, each under its own handle, and clamps nothing to them', async () => {
+  const { call, sam2, runner } = await fixture();
+  const bytes = Buffer.from([10, 20, 30, 255, 40, 50, 60, 255]);
+  const source = { id: 'source', name: 'Photo', role: 'source' as const, width: 2, height: 1, rgbaBase64: bytes.toString('base64') };
+  expect((await call('turn', { ...payload, assets: [{ id: source.id, name: source.name, role: source.role, width: 2, height: 1 }] })).status).toBe(200);
+  sam2.segment.mockResolvedValueOnce({ version: SAM2_VERSION, requestId: 'region_1', sourceSha256: createHash('sha256').update(bytes).digest('hex'), width: 2, height: 1, modelId: SAM2_MODEL_ID, checkpointSha256: SAM2_CHECKPOINT_SHA256, backend: 'mps', masks: [{ alpha8Base64: Buffer.from([255, 0]).toString('base64'), confidence: 0.9 }], elapsedMs: { encode: 1, decode: 1 } });
+  expect((await call('region', { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task', intentEpoch: 0, assets: [source], operation: { kind: 'segment', sourceAssetId: 'source', modelId: SAM2_MODEL_ID, prompt: { kind: 'geometric', foreground: [[0.25, 0.5]], background: [], box: null } } })).status).toBe(200);
+  // The program repaints both pixels; with region masks alone neither is reset to the source.
+  vi.mocked(runner.experiment).mockResolvedValueOnce({ kind: 'candidate', pixels: { width: 2, height: 1, rgbaBase64: Buffer.from([1, 2, 3, 255, 4, 5, 6, 255]).toString('base64') }, report: { summary: 'repainted', measurements: {} } });
+  const experiment = { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task', intentEpoch: 0, program: 'def edit(images, context): return {}', maskRegionIds: ['region_1_1'], assets: [source] };
+  const response = await call('experiment', experiment);
+  expect(response.status).toBe(200);
+  expect(((await response.json()) as { pixels: { rgbaBase64: string } }).pixels.rgbaBase64).toBe(Buffer.from([1, 2, 3, 255, 4, 5, 6, 255]).toString('base64'));
+  const sent = vi.mocked(runner.experiment).mock.calls[0]![0].assets;
+  expect(sent.map(asset => [asset.id, asset.role])).toEqual([['source', 'source'], ['region_1_1', 'reference']]);
+  expect(Buffer.from(sent[1]!.rgbaBase64, 'base64')).toEqual(Buffer.from([0, 0, 0, 255, 0, 0, 0, 0]));
+  expect((await call('experiment', { ...experiment, maskRegionIds: ['region_9_9'] })).status).toBe(409);
+  expect((await call('experiment', { ...experiment, targetRegionId: 'region_1_1' })).status).toBeGreaterThanOrEqual(400);
+  expect((await call('experiment', { ...experiment, maskRegionIds: ['region_1_1', 'region_1_1'] })).status).toBeGreaterThanOrEqual(400);
+  expect(runner.experiment).toHaveBeenCalledTimes(1);
+ });
  it('retains task revocation and independently enforces model-call limits', async () => {
   const {call,backend} = await fixture();
   for(let i=0;i<24;i+=1) expect((await call('turn',payload)).status).toBe(200);
