@@ -70,7 +70,7 @@ function outcome(value: unknown): GeneralImageImageVariantOutcome | null {
   const success = readExactDataRecord(value, { required: ['kind', 'receipt', 'result'] });
   if (success?.kind === 'candidate') {
     const paid = receipt(success.receipt); const result = parseGeneralImageServiceResult(success.result); const proof = result?.workingOutput;
-    return paid && paid.dispatch === 'sent' && result && !result.method && proof && proof.origin === undefined && proof.taskId === paid.taskId && proof.intentEpoch === paid.intentEpoch && result.chargedMicros <= paid.reservedMicros
+    return paid && paid.dispatch === 'sent' && result && !result.method && proof && proof.taskId === paid.taskId && proof.intentEpoch === paid.intentEpoch && result.chargedMicros <= paid.reservedMicros
       ? Object.freeze({ kind: 'candidate', receipt: paid, result: Object.freeze({ ...result, pixels: Object.freeze(result.pixels), measurements: Object.freeze(result.measurements), workingOutput: Object.freeze(proof) }) }) : null;
   }
   const failed = readExactDataRecord(value, { required: ['kind', 'receipt', 'failure'] });

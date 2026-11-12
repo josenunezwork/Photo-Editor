@@ -16,7 +16,7 @@ export function originalReferencePlanning(request: GeneralImageModelRequest, cur
   if (!capability || request.role !== 'planner' || (request.originalReferenceEligible !== undefined && typeof request.originalReferenceEligible !== 'boolean')) return refuse();
   const sources = request.assets.filter(asset => asset.role === 'source');
   const source = sources.length === 1 ? sources[0] : null;
-  const ordinary = request.loadedMethod === undefined && request.intermediateTask === undefined && request.cohortBinding === undefined && request.collectionBinding === undefined
+  const ordinary = request.loadedMethod === undefined && request.cohortBinding === undefined && request.collectionBinding === undefined
     && !request.assets.some(asset => asset.role === 'reference');
   const eligible = capability.ready && request.originalReferenceEligible === true && request.imageServicesAllowed
     && request.imageService?.executionRevision === capability.executionRevision && ordinary && !!source

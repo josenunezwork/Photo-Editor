@@ -107,7 +107,7 @@ describe('purpose-bound reviewed local repair input', () => {
     for (const ready of [true, false]) {
       const status = { ...compatible, localRepairInput: { ...capability, ready } };
       const fetcher = vi.fn(async (_url: string) => new Response(JSON.stringify(status))); vi.stubGlobal('fetch', fetcher);
-      expect(await createGeneralImageWorkerClient(`http://127.0.0.1:48732#${hash}`).status(new AbortController().signal)).toEqual(status); expect(fetcher.mock.calls.map(([url]) => url)).toEqual(statusProbes.slice(0, 7));
+      expect(await createGeneralImageWorkerClient(`http://127.0.0.1:48732#${hash}`).status(new AbortController().signal)).toEqual(status); expect(fetcher.mock.calls.map(([url]) => url)).toEqual(statusProbes.slice(0, 5));
       expect((fetcher.mock.calls[0] as unknown as [string])[0]).toBe(statusProbes[0]);
     }
     const fetcher = vi.fn(async () => new Response(JSON.stringify({ ...legacy, localRepairInput: { ...capability, version: 'unknown' } }))); vi.stubGlobal('fetch', fetcher);

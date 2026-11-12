@@ -28,7 +28,6 @@ export function createGeneralImageMixedBackend(options: Readonly<{ planner: Gene
     ...(options.planner.selectImageVariant ? { selectImageVariant: (request, signal, deadlineAt) => options.planner.selectImageVariant!(request, signal, deadlineAt) } satisfies Pick<GeneralImageWorkerBackend, 'selectImageVariant'> : {}),
     ...(options.planner.selectRepresentative ? { selectRepresentative: (request, signal) => options.planner.selectRepresentative!(request, signal) } satisfies Pick<GeneralImageWorkerBackend, 'selectRepresentative'> : {}),
     ...(options.planner.proposeCollectionRepair ? { proposeCollectionRepair: (request, signal, deadlineAt) => options.planner.proposeCollectionRepair!(request, signal, deadlineAt) } satisfies Pick<GeneralImageWorkerBackend, 'proposeCollectionRepair'> : {}),
-    ...(options.planner.reviewIntermediate ? { reviewIntermediate: (request, signal, deadlineAt) => options.planner.reviewIntermediate!(request, signal, deadlineAt) } satisfies Pick<GeneralImageWorkerBackend, 'reviewIntermediate'> : {}),
     propose: (request, signal, deadlineAt) => options.planner.propose(request, signal, deadlineAt),
     ...(options.imageService.imageEditWithOriginalReference?{imageEditWithOriginalReference:(request,signal,reference)=>options.imageService.imageEditWithOriginalReference!(request,signal,reference)} satisfies Pick<GeneralImageWorkerBackend,'imageEditWithOriginalReference'>:{}),
     imageEdit: (request, signal) => options.imageService.imageEdit(request, signal),

@@ -1,4 +1,3 @@
-import { parseGeneralImageCompositeOutputBinding } from './compositeOutputProtocol';
 import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
 import { sha256Text } from '@/lib/automation/core/digest';
 import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/exactData';
@@ -61,11 +60,9 @@ export function parseGeneralImageWorkingInputCapability(value: unknown): General
   return v?.version === GENERAL_IMAGE_WORKING_INPUT_SCHEMA && typeof v.ready === 'boolean' ? Object.freeze({ version: GENERAL_IMAGE_WORKING_INPUT_SCHEMA, ready: v.ready }) : null;
 }
 export function parseGeneralImageWorkingOutputProof(value: unknown): GeneralImageWorkingOutputProof | null {
-  const v = readExactDataRecord(value, { required: ['version', 'taskId', 'intentEpoch', 'outputId', 'kind', 'sourceSha256', 'protectionMaskSha256', 'scopeDigest', 'serviceContextDigest', 'width', 'height', 'candidatePixelDigest', 'candidatePngDigest', 'effectiveMaskSha256'], optional: ['origin'] });
-  if (!v || v.version !== GENERAL_IMAGE_WORKING_INPUT_SCHEMA || !id(v.taskId) || !count(v.intentEpoch) || !id(v.outputId) || (v.kind !== 'python' && v.kind !== 'image-service' && v.kind !== 'image-derived-composition') || !hash(v.sourceSha256) || !nullableHash(v.protectionMaskSha256) || !hash(v.scopeDigest) || !nullableHash(v.serviceContextDigest) || !dimensions(v.width, v.height) || !hash(v.candidatePixelDigest) || !hash(v.candidatePngDigest) || !nullableHash(v.effectiveMaskSha256)) return null;
-  const origin = v.origin === undefined ? null : parseGeneralImageCompositeOutputBinding(v.origin);
-  if (v.origin !== undefined && !origin || v.kind === 'image-derived-composition' && (!origin || !hash(v.serviceContextDigest))) return null;
-  return Object.freeze({ ...v, ...(origin ? { origin } : {}) }) as unknown as GeneralImageWorkingOutputProof;
+  const v = readExactDataRecord(value, { required: ['version', 'taskId', 'intentEpoch', 'outputId', 'kind', 'sourceSha256', 'protectionMaskSha256', 'scopeDigest', 'serviceContextDigest', 'width', 'height', 'candidatePixelDigest', 'candidatePngDigest', 'effectiveMaskSha256'] });
+  if (!v || v.version !== GENERAL_IMAGE_WORKING_INPUT_SCHEMA || !id(v.taskId) || !count(v.intentEpoch) || !id(v.outputId) || (v.kind !== 'python' && v.kind !== 'image-service') || !hash(v.sourceSha256) || !nullableHash(v.protectionMaskSha256) || !hash(v.scopeDigest) || !nullableHash(v.serviceContextDigest) || !dimensions(v.width, v.height) || !hash(v.candidatePixelDigest) || !hash(v.candidatePngDigest) || !nullableHash(v.effectiveMaskSha256)) return null;
+  return Object.freeze({ ...v }) as unknown as GeneralImageWorkingOutputProof;
 }
 export function parseGeneralImageWorkingReviewBinding(value: unknown): GeneralImageWorkingReviewBinding | null {
   const v = readExactDataRecord(value, { required: ['outputId', 'scopeDigest', 'candidate'] });

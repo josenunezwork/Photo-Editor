@@ -83,7 +83,7 @@ describe('accepted CURRENT region input contracts', () => {
     for (const ready of [true, false]) {
       const status = { ...compatible, currentRegionInput: { ...capability, ready } };
       const fetcher = vi.fn(async (_url: string) => new Response(JSON.stringify(status))); vi.stubGlobal('fetch', fetcher);
-      expect(await client().status(new AbortController().signal)).toEqual(status); expect(fetcher.mock.calls.map(([url]) => url)).toEqual(statusProbes.slice(0, 7));
+      expect(await client().status(new AbortController().signal)).toEqual(status); expect(fetcher.mock.calls.map(([url]) => url)).toEqual(statusProbes.slice(0, 5));
       const [url, options] = fetcher.mock.calls[0] as unknown as [string, RequestInit];
       expect(url).toBe(statusProbes[0]); expect(options.body).toBeNull(); expect(options.headers).toEqual({ Authorization: `Bearer ${hash}` });
     }
@@ -92,12 +92,12 @@ describe('accepted CURRENT region input contracts', () => {
   });
   it('retains the previous exact four-feature probe without inferring or merging CURRENT support', async () => {
     vi.stubGlobal('__AGENTIC_PROVIDERS__', true);
-    const four = statusProbes[7];
+    const four = statusProbes[5];
     const oldStatus = { ...compatible, localRepairInput: { version: GENERAL_IMAGE_LOCAL_REPAIR_INPUT_SCHEMA, ready: false } };
     const fetcher = vi.fn(async (url: string) => new Response(JSON.stringify(url === four ? oldStatus : compatible))); vi.stubGlobal('fetch', fetcher);
     const status = await createGeneralImageWorkerClient(`http://127.0.0.1:48732#${hash}`).status(new AbortController().signal);
     expect(status).toEqual(oldStatus); expect(status).not.toHaveProperty('currentRegionInput');
-    expect(fetcher.mock.calls.map(([url]) => url)).toEqual(statusProbes.slice(0, 8));
+    expect(fetcher.mock.calls.map(([url]) => url)).toEqual(statusProbes.slice(0, 6));
   });
   it('refuses malformed CURRENT payloads before transport rather than downgrading to original execution', async () => {
     vi.stubGlobal('__AGENTIC_PROVIDERS__', true);

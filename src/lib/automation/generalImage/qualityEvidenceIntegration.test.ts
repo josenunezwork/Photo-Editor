@@ -51,14 +51,14 @@ describe('negotiated retained quality evidence integration', () => {
     const compatible = { ...status, modelCallCapacity: READY_MODEL_CALL_CAPACITY };
     const repaired = { ...compatible, repairInput: { version: repairVersion, ready: true } };
     const probes = expectedGeneralImageStatusUrls('http://127.0.0.1:48732');
-    const fetcher = vi.fn(async (url: string) => new Response(JSON.stringify(url === probes[10] ? repaired : compatible))); vi.stubGlobal('fetch', fetcher);
+    const fetcher = vi.fn(async (url: string) => new Response(JSON.stringify(url === probes[8] ? repaired : compatible))); vi.stubGlobal('fetch', fetcher);
     const result = await createGeneralImageWorkerClient(`http://127.0.0.1:48732#${hash}`).status(new AbortController().signal);
     expect(result).toEqual(repaired); expect(result).not.toHaveProperty('qualityEvidence');
     expect(fetcher.mock.calls.map(([url]) => url)).toEqual(probes);
     for (const capability of [{ qualityEvidence: { version, ready: false } }, { repairInput: { version: repairVersion, ready: false } }]) {
       const known = vi.fn(async (_url: string) => new Response(JSON.stringify({ ...compatible, ...capability }))); vi.stubGlobal('fetch', known);
       await createGeneralImageWorkerClient(`http://127.0.0.1:48732#${hash}`).status(new AbortController().signal);
-      expect(known.mock.calls.map(([url]) => url)).toEqual(probes.slice(0, 7));
+      expect(known.mock.calls.map(([url]) => url)).toEqual(probes.slice(0, 5));
     }
   });
 });

@@ -10,7 +10,7 @@ import { GENERAL_IMAGE_IMAGE_VARIANTS_REVISION, GENERAL_IMAGE_IMAGE_VARIANTS_SCH
 import { GENERAL_IMAGE_CONTINUATION_REVIEW_SCHEMA as continuationVersion } from './continuationReviewTypes';
 const origin = 'http://127.0.0.1:48732'; const uri = `${origin}#${'a'.repeat(64)}`;
 const probes = expectedGeneralImageStatusUrls(origin);
-const [, , three, two, one] = probes.slice(6);
+const [, , three, two, one] = probes.slice(4);
 const legacy = { version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'openai', model: policy.routine.model, providerReady: true, modelRouting: policy, imageService: null };
 const compatible = { ...legacy, modelCallCapacity: READY_MODEL_CALL_CAPACITY };
 const repairInput = { version: repairVersion, ready: true };
@@ -19,11 +19,11 @@ const continuationReview = { version: continuationVersion, ready: true };
 afterEach(() => vi.unstubAllGlobals());
 function client() { vi.stubGlobal('__AGENTIC_PROVIDERS__', true); return createGeneralImageWorkerClient(uri); }
 describe('bounded continuation-review status negotiation', () => {
-  it('reaches a three-feature peer in nine bounded metadata GETs and returns its truthful capability set', async () => {
+  it('reaches a three-feature peer in seven bounded metadata GETs and returns its truthful capability set', async () => {
     const status = { ...compatible, repairInput, qualityEvidence, continuationReview };
     const fetcher = vi.fn(async (url: string) => new Response(JSON.stringify(url === three ? status : compatible))); vi.stubGlobal('fetch', fetcher);
     expect(await client().status(new AbortController().signal)).toEqual(status);
-    expect(fetcher.mock.calls.map(([url]) => url)).toEqual(probes.slice(0, 9));
+    expect(fetcher.mock.calls.map(([url]) => url)).toEqual(probes.slice(0, 7));
     const [url, options] = fetcher.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toBe(probes[0]); expect(options.method).toBe('GET'); expect(options.body).toBeNull();
   });
@@ -31,9 +31,9 @@ describe('bounded continuation-review status negotiation', () => {
     const status = { ...compatible, workerId: 'two-feature', repairInput, qualityEvidence };
     const fetcher = vi.fn(async (url: string) => new Response(JSON.stringify(url === two ? status : compatible))); vi.stubGlobal('fetch', fetcher);
     expect(await client().status(new AbortController().signal)).toEqual(status);
-    expect(fetcher.mock.calls.map(([url]) => url)).toEqual(probes.slice(0, 10));
+    expect(fetcher.mock.calls.map(([url]) => url)).toEqual(probes.slice(0, 8));
   });
-  it('preserves the existing two-to-one fallback and stops after at most eleven requests for a legacy peer', async () => {
+  it('preserves the existing two-to-one fallback and stops after at most nine requests for a legacy peer', async () => {
     for (const final of [{ ...compatible, workerId: 'one-feature', repairInput }, compatible]) {
       const fetcher = vi.fn(async (url: string) => new Response(JSON.stringify(url === one ? final : compatible))); vi.stubGlobal('fetch', fetcher);
       expect(await client().status(new AbortController().signal)).toEqual(final);
@@ -44,11 +44,11 @@ describe('bounded continuation-review status negotiation', () => {
     for (const capabilities of [{ repairInput: { ...repairInput, ready: false } }, { qualityEvidence: { ...qualityEvidence, ready: false } }, { continuationReview: { ...continuationReview, ready: false } }]) {
       const status = { ...compatible, ...capabilities };
       const fetcher = vi.fn(async (_url: string) => new Response(JSON.stringify(status))); vi.stubGlobal('fetch', fetcher);
-      expect(await client().status(new AbortController().signal)).toEqual(status); expect(fetcher.mock.calls.map(([url]) => url)).toEqual(probes.slice(0, 7));
+      expect(await client().status(new AbortController().signal)).toEqual(status); expect(fetcher.mock.calls.map(([url]) => url)).toEqual(probes.slice(0, 5));
     }
     const known = { ...compatible, repairInput: { ...repairInput, ready: false } };
     const fetcher = vi.fn(async (url: string) => new Response(JSON.stringify(url === two ? known : compatible))); vi.stubGlobal('fetch', fetcher);
-    expect(await client().status(new AbortController().signal)).toEqual(known); expect(fetcher.mock.calls.map(([url]) => url)).toEqual(probes.slice(0, 10));
+    expect(await client().status(new AbortController().signal)).toEqual(known); expect(fetcher.mock.calls.map(([url]) => url)).toEqual(probes.slice(0, 8));
   });
   it('stops after the first probe when the newest advertised capability is unavailable', async () => {
     const imageVariants = { version: GENERAL_IMAGE_IMAGE_VARIANTS_SCHEMA, executionRevision: GENERAL_IMAGE_IMAGE_VARIANTS_REVISION, ready: false, maxVariants: 3, selection: GENERAL_IMAGE_IMAGE_VARIANTS_SELECTION, revocation: GENERAL_IMAGE_IMAGE_VARIANTS_REVOCATION };

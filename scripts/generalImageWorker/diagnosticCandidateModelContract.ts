@@ -17,7 +17,7 @@ export function diagnosticCandidatePlanning(request: GeneralImageModelRequest) {
   if (request.diagnosticCandidateSelection !== undefined) return refuse();
   if (!supplied) { if (previews.length) return refuse(); return null; }
   if (request.role !== 'planner' || !request.shareEvidence || request.cohortBinding !== undefined || request.collectionBinding !== undefined
-    || request.loadedMethod !== undefined || request.intermediateTask !== undefined
+    || request.loadedMethod !== undefined
     || request.assets.filter(asset => asset.role === 'source').length !== 1 || request.assets.some(asset => asset.role === 'reference' || isDiagnosticCandidateId(asset.id))) return refuse();
   const capability = parseGeneralImageDiagnosticCandidateCapability(request.diagnosticCandidate);
   const target = request.diagnosticCandidateTarget === undefined ? null : parseGeneralImageDiagnosticCandidateTarget(request.diagnosticCandidateTarget);
