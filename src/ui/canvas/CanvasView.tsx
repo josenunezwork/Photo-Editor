@@ -5567,25 +5567,6 @@ export function CanvasView() {
   ), []);
 
   const repairOpenBusyRef = useRef(false);
-  const openGeneralImageRepairSource = useCallback(async (request: import('@/lib/automation/generalImage/repairTypes').RepairSourceRequest, signal: AbortSignal) => {
-    if (!__AGENTIC_PROVIDERS__) return { status: 'not-opened' as const, reason: 'source-unavailable' as const };
-    if (repairOpenBusyRef.current) return { status: 'not-opened' as const, reason: 'busy' as const };
-    repairOpenBusyRef.current = true;
-    try {
-      const { openGeneralImageRepairSource: openRepair } = await import('./agent/generalImage/openGeneralImageRepairSource');
-      return await openRepair(request, signal, {
-        open: (file, beforeRepairPublication, repairPublicationStillAllowed, onRepairPublication) => openImageInDocumentTab(file, 'open', { recordRecent: false, beforeRepairPublication, repairPublicationStillAllowed, onRepairPublication }),
-        capture: generalImage.capture,
-        generationIsCurrent: generation => canvasGenerationRef.current === generation && compositorRef.current !== null,
-        ownerIsCurrent: owner => {
-          const state = useEditorStore.getState();
-          return activeDocumentTabIdRef.current === owner.tabId && state.document === owner.document?.deref()
-            && state.documentReplacementEpoch === owner.epoch;
-        },
-      });
-    } finally { repairOpenBusyRef.current = false; }
-  }, [activeDocumentTabIdRef, generalImage, openImageInDocumentTab]);
-
   const openGeneralImageCollectionLearningSource = useCallback(async (request: import('@/lib/automation/generalImage/collection/collectionLearningTypes').CollectionLearningSourceRequest, signal: AbortSignal) => {
     if (!__AGENTIC_PROVIDERS__) return { status: 'not-opened' as const, reason: 'source-unavailable' as const };
     if (repairOpenBusyRef.current) return { status: 'not-opened' as const, reason: 'busy' as const };
@@ -9110,7 +9091,6 @@ export function CanvasView() {
       withTransientImageDocument,
       withRevertedDocumentState,
       openFileByMode,
-      openGeneralImageRepairSource,
       openGeneralImageCollectionLearningSource,
       openGeneralImageCollectionIndividualSource,
       openGeneralImageCollectionRevisionSource,

@@ -17,7 +17,6 @@ import { GENERAL_IMAGE_COMPARE_COPY as COMPARE_COPY } from './generalImageCompar
 import { GENERAL_IMAGE_METHODS_COPY as METHODS_COPY } from './generalImageMethodsCopy';
 import { GENERAL_IMAGE_RECOVERY_COPY as RECOVERY_COPY } from './generalImageRecoveryCopy';
 import { COLLECTION_COPY } from './collection/collectionCopy';
-import { COHORT_COPY } from './cohort/cohortCopy';
 import type { GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
 
 const methodStore = vi.hoisted(() => ({ listProjectMethods: vi.fn(), saveProjectMethod: vi.fn(), deleteProjectMethod: vi.fn() }));
@@ -276,58 +275,6 @@ describe('GeneralImageTaskPanel', () => {
     expect(validateCurrent).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: LEARNING_COPY.back }));
     expect(onBack).toHaveBeenCalledTimes(1);
-  });
-
-  it('refuses a repair capture that becomes stale during project library preparation', async () => {
-    const task = controller();
-    let finish!: (value: unknown) => void;
-    methodStore.listProjectMethods.mockReset().mockImplementation(() => new Promise(resolve => { finish = resolve; }));
-    let current = true;
-    const capture = { binding: { documentId: 'opened-document', revision: 1, generation: 1 }, sourceKey: 'opened', asset: source };
-    const draft = { status: 'ready' as const, owner: {} as never, capture, isCurrent: () => current, context: { projectId: 'project-1', goal: 'Edit', visualRequirements: [{ id: 'criterion-1', text: 'Keep the lettering' }], methodHint: { methodId: 'method', contentDigest: 'a'.repeat(64) }, failureReason: 'Unresolved' } };
-    render(<TooltipProvider><GeneralImageTaskPanel initialGoal="Edit" initialPairingAddress="remembered-pair" repairDraft={draft} projectId="project-1" projects={[{ id: 'project-1', name: 'Campaign' }]} onClose={vi.fn()} pairWorker={vi.fn(async () => ({ controller: task, status: worker }))} readAsset={vi.fn(async () => null)} captureCurrentPhoto={vi.fn(async () => null)} /></TooltipProvider>);
-    expect((screen.getByLabelText(SETUP_COPY.pairingAddress) as HTMLInputElement).value).toBe('remembered-pair');
-    expect((screen.getByRole('button', { name: COPY.start }) as HTMLButtonElement).disabled).toBe(true);
-    fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.checkWorker }));
-    await waitFor(() => expect(screen.getByRole('button', { name: COPY.start }).hasAttribute('disabled')).toBe(false));
-    fireEvent.click(screen.getByRole('button', { name: COPY.start }));
-    await waitFor(() => expect(methodStore.listProjectMethods).toHaveBeenCalled());
-    current = false;
-    await act(async () => { finish({ status: 'ready', methods: [], fence: { incarnation: 'i', epoch: 'e' } }); });
-    expect(screen.getAllByText(COHORT_COPY.repairStale).length).toBeGreaterThan(0);
-    expect(task.start).not.toHaveBeenCalled();
-  });
-
-  it('starts a fresh task with the captured document and original repair context only after Start', async () => {
-    const task = controller();
-    methodStore.listProjectMethods.mockReset().mockResolvedValue({ status: 'ready', methods: [], fence: { incarnation: 'i', epoch: 'e' } });
-    const capture = { binding: { documentId: 'opened-document', revision: 1, generation: 1 }, sourceKey: 'opened', asset: source };
-    const context = { projectId: 'project-1', goal: 'Edit', visualRequirements: [{ id: 'criterion-1', text: 'Keep the lettering' }], methodHint: { methodId: 'method', contentDigest: 'a'.repeat(64) }, failureReason: 'Unresolved' };
-    const draft = { status: 'ready' as const, owner: {} as never, capture, isCurrent: () => true, context };
-    render(<TooltipProvider><GeneralImageTaskPanel initialGoal="Edit" repairDraft={draft} projectId="project-1" projects={[{ id: 'project-1', name: 'Campaign' }]} onClose={vi.fn()} pairWorker={vi.fn(async () => ({ controller: task, status: worker }))} readAsset={vi.fn(async () => null)} captureCurrentPhoto={vi.fn(async () => null)} /></TooltipProvider>);
-    expect(task.start).not.toHaveBeenCalled();
-    fireEvent.change(screen.getByLabelText(SETUP_COPY.pairingAddress), { target: { value: 'pair' } });
-    fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.checkWorker }));
-    await waitFor(() => expect(screen.getByRole('button', { name: COPY.start }).hasAttribute('disabled')).toBe(false));
-    fireEvent.click(screen.getByRole('button', { name: COPY.start }));
-    await waitFor(() => expect(task.start).toHaveBeenCalledTimes(1));
-    expect(task.start).toHaveBeenCalledWith(expect.objectContaining({ goal: context.goal, binding: capture.binding, sourceKey: capture.sourceKey, sharePreviews: false, repairContext: { visualRequirements: context.visualRequirements, methodHint: context.methodHint, failureReason: context.failureReason } }));
-  });
-
-  it('opens set editing only with a compatible worker and no active single-photo task', async () => {
-    const live = liveController(idle);
-    const openSet = vi.fn();
-    const cohortWorker: GeneralImageWorkerStatus = { ...worker, cohortCapabilities: { version: 'general-image-cohort-v1', ready: true } };
-    render(<TooltipProvider><GeneralImageTaskPanel initialGoal="Edit" onClose={vi.fn()} onEditSet={openSet} pairWorker={vi.fn(async () => ({ controller: live.controller, status: cohortWorker }))} readAsset={vi.fn(async () => null)} captureCurrentPhoto={vi.fn(async () => null)} /></TooltipProvider>);
-    expect((screen.getByRole('button', { name: COHORT_COPY.entry }) as HTMLButtonElement).disabled).toBe(true);
-    fireEvent.change(screen.getByLabelText(SETUP_COPY.pairingAddress), { target: { value: 'pair' } });
-    fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.checkWorker }));
-    await waitFor(() => expect((screen.getByRole('button', { name: COHORT_COPY.entry }) as HTMLButtonElement).disabled).toBe(false));
-    fireEvent.change(screen.getByLabelText(SETUP_COPY.goal), { target: { value: 'Warm the truck' } });
-    fireEvent.click(screen.getByRole('button', { name: COHORT_COPY.entry }));
-    expect(openSet).toHaveBeenCalledWith('pair', null, 'Warm the truck', cohortWorker);
-    await act(async () => { live.setView({ ...idle, taskId: 'task-1', phase: 'planning' }); });
-    expect(screen.queryByRole('button', { name: COHORT_COPY.entry })).toBeNull();
   });
 
   it('discloses project method sharing before Start even while the methods panel is closed', () => {

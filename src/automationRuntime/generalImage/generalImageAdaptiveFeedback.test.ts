@@ -147,31 +147,6 @@ describe('general image adaptive feedback boundaries', () => {
     expect(feedback.includes('Repeated reviewed failures')).toBe(!changed);
   });
 
-  it.each([false, true])('seeds original criteria and gates repair context to planner when sharing is %s', async sharePreviews => {
-    const { controller, worker, source } = fixture();
-    vi.mocked(worker.propose)
-      .mockImplementationOnce(async request => generalImageTestTurn(request, experiment('fresh', ['original-criterion'])))
-      .mockImplementationOnce(async request => generalImageTestTurn(request, critique('accept', 'Done.', ['original-criterion'], [])));
-    vi.mocked(worker.experiment).mockResolvedValueOnce(candidate([35, 20, 30, 255]));
-    const repairContext = { visualRequirements: [{ id: 'original-criterion', text: 'Preserve truck shape' }], methodHint: { methodId: 'prior-method', contentDigest: 'a'.repeat(64) }, failureReason: 'Prior result changed the truck.' };
-    await controller.start({ ...input(source, { sharePreviews }), repairContext });
-    const calls = vi.mocked(worker.propose).mock.calls.map(([request]) => request);
-    expect(calls[0]?.requirements).toMatchObject([{ id: 'original-criterion', text: 'Preserve truck shape' }]);
-    expect(calls[0]?.goal).toBe(input(source).goal);
-    expect(calls[0]?.userDirections).toEqual([]);
-    expect(calls[0]?.feedback.includes('Prior result changed the truck.')).toBe(sharePreviews);
-    expect(calls[0]?.feedback.includes('prior-method')).toBe(sharePreviews);
-    const criticRequest = calls.find(request => request.role === 'critic');
-    if (criticRequest) expect(JSON.stringify(criticRequest)).not.toContain('Prior result changed the truck.');
-  });
-
-  it('rejects malformed repair criteria before any worker call', async () => {
-    const { controller, worker, source } = fixture();
-    await controller.start({ ...input(source), repairContext: { visualRequirements: [{ id: 'method-req-1', text: 'Forged method proof' }], failureReason: null } });
-    expect(controller.getSnapshot().phase).toBe('failed');
-    expect(worker.status).not.toHaveBeenCalled();
-  });
-
   it('resets after acceptance, advances on a later observation, preserves same-task steering, and clears on a new assignment', async () => {
     const { controller, worker, source } = fixture();
     vi.mocked(worker.propose)

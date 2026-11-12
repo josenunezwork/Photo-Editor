@@ -3,7 +3,6 @@ import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState } from 'rea
 import type { GeneralImageCollectionHandoff } from './generalImageCollectionHandoff';
 import { GENERAL_IMAGE_COLLECTION_INDIVIDUAL_COPY as INDIVIDUAL_COPY, collectionIndividualRequestGoal } from './generalImageCollectionIndividualCopy';
 import { GENERAL_IMAGE_COLLECTION_LEARNING_COPY as LEARNING_COPY } from './generalImageCollectionLearningCopy';
-import type { OpenGeneralImageRepairSourceResult } from '@/lib/automation/generalImage/repairTypes';
 import type { GeneralImageMethodVersion, GeneralImageSelectedMethodEvidence, GeneralImageSelectedMethodLearning } from '@/lib/automation/generalImage/methodTypes';
 import type { ChangeEvent } from 'react';
 import { GENERAL_IMAGE_LIMITS, type GeneralImageAsset, type GeneralImageAssetRole, type GeneralImageCandidate, type GeneralImageCapture, type GeneralImagePace, type GeneralImageTaskController, type GeneralImageTaskInput, type GeneralImageTaskView, type GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
@@ -25,7 +24,6 @@ import { GeneralImageAssignmentLedger, generalImageReviewGlyphLabel } from './Ge
 import { generalImageModelMoney } from './generalImageSetupCopy';
 import { GENERAL_IMAGE_LEDGER_COPY as LEDGER_COPY } from './generalImageLedgerCopy';
 import { COLLECTION_COPY } from './collection/collectionCopy';
-import { COHORT_COPY } from './cohort/cohortCopy';
 import { GENERAL_IMAGE_METHODS_COPY as METHODS_COPY } from './generalImageMethodsCopy';
 import { latestProjectMethods } from './generalImageMethodsSelection';
 import { GeneralImageCompareView } from './GeneralImageCompareView';
@@ -48,12 +46,10 @@ export interface GeneralImageTaskPanelProps {
   readonly express?: boolean;
   readonly collectionHandoff?: GeneralImageCollectionHandoff | null;
   readonly onBackToCollection?: () => void;
-  readonly repairDraft?: Extract<OpenGeneralImageRepairSourceResult, { status: 'ready' }> | null;
   readonly projectId?: string | null;
   readonly projects?: readonly Readonly<{ id: string; name: string }>[];
   readonly onClose: () => void;
   readonly onEditCollection?: (pairingAddress: string, projectId: string | null, goal: string, worker?: GeneralImageWorkerStatus) => void;
-  readonly onEditSet?: (pairingAddress: string, projectId: string | null, goal: string, worker: GeneralImageWorkerStatus) => void;
   readonly pairWorker: (address: string, signal: AbortSignal) => Promise<Readonly<{ controller: GeneralImageTaskController; status: GeneralImageWorkerStatus }> | null>;
   readonly readAsset: (file: File, role: GeneralImageAssetRole) => Promise<GeneralImageAsset | null>;
   readonly captureCurrentPhoto: (selection: 'ignore' | 'editable' | 'protected', signal: AbortSignal) => Promise<GeneralImageCapture | null>;
@@ -106,7 +102,7 @@ function writeTaskDetailsOpen(open: boolean): void {
   try { if (typeof localStorage !== 'undefined') localStorage.setItem(TASK_DETAILS_KEY, open ? 'open' : 'closed'); } catch { /* Storage is a convenience; the disclosure still works for this visit. */ }
 }
 
-export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '', express = false, repairDraft = null, collectionHandoff = null, onBackToCollection, projectId: initialProjectId = null, projects = [], onClose, onEditSet, onEditCollection, pairWorker, readAsset, captureCurrentPhoto }: GeneralImageTaskPanelProps) {
+export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '', express = false, collectionHandoff = null, onBackToCollection, projectId: initialProjectId = null, projects = [], onClose, onEditCollection, pairWorker, readAsset, captureCurrentPhoto }: GeneralImageTaskPanelProps) {
   const [collectionContextActive, setCollectionContextActive] = useState(true);
   // The working view is the image, one status line and the actions; everything else is one remembered disclosure.
   const [detailsOpen, setDetailsOpen] = useState(readTaskDetailsOpen);
@@ -154,7 +150,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
   // A token offered by the worker's own link prefills pairing and checks the worker once; it chooses nothing else.
   const [offeredAddress] = useState(() => { const token = !express && !initialPairingAddress ? generalImageSessionSetup.getOffer() : null; return token ? `${GENERAL_IMAGE_WORKER_ORIGIN}#${token}` : null; });
   const [pairingAddress, setPairingAddress] = useState(expressSetup?.pairingAddress ?? offeredAddress ?? initialPairingAddress);
-  const initialCapture = sourceSeed?.capture ?? repairDraft?.capture ?? null;
+  const initialCapture = sourceSeed?.capture ?? null;
   const [assets, setAssets] = useState<readonly GeneralImageAsset[]>(() => initialCapture ? [initialCapture.asset] : []);
   const [sourceCapture, setSourceCapture] = useState<GeneralImageCapture | null>(() => initialCapture);
   const [selectionChoice, setSelectionChoice] = useState<'ignore' | 'editable' | 'protected'>(() => initialCapture && !initialCapture.selectionMask ? 'ignore' : 'editable');
@@ -195,7 +191,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
   const costDisclosure = state.view && allowance !== null ? generalImageAssignmentCostDisclosure(state.view.imageCostMicros, allowance, state.worker?.imageService ?? null) : generalImageCostDisclosure(maxCostMicros, state.worker?.imageService ?? null);
   const startDisabledReason = useMemo(() => loadingAsset || pairing || starting ? COPY.preparingTask : !goal.trim() ? COPY.goalRequired : !source || !sourceCapture ? COPY.noSource : !state.worker?.providerReady || state.worker.runtime !== 'ready' ? COPY.unavailable : maxModelCostMicros < (selectionMode === 'manual' && selectedMethods.length ? state.worker.modelRouting.routine : state.worker.modelRouting.repair).maxCostMicrosPerCall ? COPY.modelAllowanceRequired(generalImageModelMoney((selectionMode === 'manual' && selectedMethods.length ? state.worker.modelRouting.routine : state.worker.modelRouting.repair).maxCostMicrosPerCall)) : null, [goal, loadingAsset, maxModelCostMicros, pairing, selectedMethods, selectionMode, source, sourceCapture, starting, state.worker]);
 
-  useEffect(() => { if (repairDraft || sourceSeed) goalInput.current?.focus(); }, [repairDraft, sourceSeed]);
+  useEffect(() => { if (sourceSeed) goalInput.current?.focus(); }, [sourceSeed]);
   useEffect(() => { setSelectedMethods([]); setSelectedFence(null); }, [projectId]);
   useEffect(() => {
     if (projectId && !projects.some(project => project.id === projectId)) setProjectId(null);
@@ -412,7 +408,6 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
         if (!mounted.current || currentProjectId.current !== projectId || currentController.current !== controller) return;
         if (!seedCurrent) { refuseCollectionSeed(); return; }
       }
-      if (!sourceSeed && repairDraft && sourceCapture === repairDraft.capture && !repairDraft.isCurrent()) { setError(COHORT_COPY.repairStale); return; }
       if (!mounted.current || currentProjectId.current !== projectId || currentController.current !== controller || startGeneration.current !== generation) return;
       const originalReferenceSharing = allowImageServices
         ? await import('./generalImageOriginalReferenceIntake').then(module => module.generalImageOriginalReferenceIntake(source, state.worker, allowImageServices))
@@ -430,13 +425,13 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
       setError(null);
       const taskInput: GeneralImageTaskInput = { goal: submittedGoal, assets: taskAssets, binding: sourceCapture.binding,
         ...(originalReferenceSharing ? { originalReferenceSharing } : {}),
-        sourceKey: sourceCapture.sourceKey, ...(!sourceSeed && repairDraft && sourceCapture === repairDraft.capture && goal === repairDraft.context.goal && projectId === repairDraft.context.projectId ? { repairContext: { visualRequirements: repairDraft.context.visualRequirements, methodHint: repairDraft.context.methodHint, failureReason: repairDraft.context.failureReason } } : {}), sharePreviews, maxImageCostMicros: nextAllowance, maxModelCostMicros, ...(projectId ? { requireInitialPlan: true } : {}), ...(methodsForTask.length ? { selectedMethods: methodsForTask } : {}), ...(selectedMethodEvidence.length ? { selectedMethodEvidence } : {}), ...(selectedMethodLearning.length ? { selectedMethodLearning } : {}) };
+        sourceKey: sourceCapture.sourceKey, sharePreviews, maxImageCostMicros: nextAllowance, maxModelCostMicros, ...(projectId ? { requireInitialPlan: true } : {}), ...(methodsForTask.length ? { selectedMethods: methodsForTask } : {}), ...(selectedMethodEvidence.length ? { selectedMethodEvidence } : {}), ...(selectedMethodLearning.length ? { selectedMethodLearning } : {}) };
       if (revisionHandoff) {
         if (!await revisionHandoff.session.start(controller, taskInput, revisionHandoff.store)) setError(REVISION_COPY.admissionUnavailable);
       } else {
         await controller.start(taskInput);
         // A plain task this person set up is what a later request from Ask's own box may repeat, for this page session.
-        if (!sourceSeed && !repairDraft && !allowImageServices && controller.getSnapshot().taskId !== null) generalImageSessionSetup.set({ pairingAddress: pairingAddress.trim(), sharePreviews, maxModelCostMicros, pace });
+        if (!sourceSeed && !allowImageServices && controller.getSnapshot().taskId !== null) generalImageSessionSetup.set({ pairingAddress: pairingAddress.trim(), sharePreviews, maxModelCostMicros, pace });
       }
     } catch {
       if (mounted.current && currentController.current === controller && startGeneration.current === generation) setError(COPY.unavailable);
@@ -637,14 +632,12 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
           {expressActive && !view?.taskId ? <p role="status" data-general-image-express="true" className="text-[13px] leading-5 text-primary">{pairing || !state.controller ? COPY.expressConnecting : loadingAsset || !sourceCapture ? COPY.expressCapturing : COPY.expressStarting}</p> : null}
           {settingUp && sourceSeed ? <p role="status" className="text-[12px] text-secondary">{revisionHandoff ? REVISION_COPY.ready : individualSource ? INDIVIDUAL_COPY.ready : LEARNING_COPY.ready}</p> : null}
           {individualSource ? <section aria-label={INDIVIDUAL_COPY.recordedFailure} className="grid gap-1 rounded border border-border bg-panel-raised p-2"><h4 className="text-[12px] font-medium text-primary">{INDIVIDUAL_COPY.recordedFailure}</h4><p className="text-[12px] text-secondary">{INDIVIDUAL_COPY.outcomes[individualSource.context.recordedFailure.outcome]}</p><p className="text-[12px] text-secondary">{INDIVIDUAL_COPY.advisory}</p></section> : null}
-          {settingUp && repairDraft ? <p role="status" className="text-[12px] text-secondary">{COHORT_COPY.repairReady}</p> : null}
           {settingUp ? <GeneralImageSetup {...setupProps} mode="edit" moreOptionsOpen={detailsOpen} pace={pace} locked={starting} /> : null}
           {settingUp && individualSource ? <section className="grid gap-1 text-[12px] text-primary"><label htmlFor={`${id}-individual-criteria`}>{INDIVIDUAL_COPY.criteria}</label><textarea id={`${id}-individual-criteria`} aria-describedby={`${id}-individual-criteria-meaning`} className="focus-ring min-h-20 rounded border border-control bg-input p-2" value={individualCriteria} maxLength={GENERAL_IMAGE_LIMITS.maxGoalCharacters} disabled={starting} onChange={event => setIndividualCriteria(event.target.value)} /><p id={`${id}-individual-criteria-meaning`} className="text-secondary">{INDIVIDUAL_COPY.criteriaMeaning}</p></section> : null}
           {settingUp ? <details data-general-image-more-ways="true" open={detailsOpen} className="rounded border border-border"
             onToggle={event => { const open = event.currentTarget.open; setDetailsOpen(open); writeTaskDetailsOpen(open); }}>
             <summary className="focus-ring min-h-11 cursor-pointer p-3 text-[12px] text-primary">{COPY.moreWays}</summary>
             <div className="grid gap-3 border-t border-border p-3">
-              {settingUp && onEditSet ? <section className="grid gap-1 border-b border-border pb-2"><p className="text-[11px] leading-4 text-secondary">{COHORT_COPY.entryMeaning}</p><button type="button" className={`${ASK_CONTROL_CLASS} min-h-11 w-fit`} disabled={starting || pairing || loadingAsset || !state.worker?.cohortCapabilities?.ready || state.worker.cohortCapabilities.version !== 'general-image-cohort-v1'} onClick={() => { if (state.worker) onEditSet(pairingAddress, projectId, goal, state.worker); }}>{COHORT_COPY.entry}</button></section> : null}
               {settingUp && onEditCollection ? <section className="grid gap-1 border-b border-border pb-2"><p className="text-[11px] leading-4 text-secondary">{COLLECTION_COPY.entryMeaning}</p><button type="button" className={`${ASK_CONTROL_CLASS} min-h-11 w-fit`} disabled={starting || pairing || loadingAsset} onClick={() => onEditCollection(pairingAddress, projectId, goal, state.worker ?? undefined)}>{COLLECTION_COPY.entry}</button></section> : null}
               {settingUp && projectId ? <p className="break-words text-[11px] leading-4 text-secondary">{METHODS_COPY.projectDisclosure}</p> : null}
               {settingUp ? (<section className="grid gap-1 border-t border-border py-2">

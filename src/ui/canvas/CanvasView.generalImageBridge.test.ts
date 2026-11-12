@@ -11,7 +11,7 @@ const capture: GeneralImageCapture = { binding, sourceKey: 'source-key', asset: 
 const staged: GeneralImageStagedComposition = { stagedId: 'stage', pixels: source, plan: { kind: 'source-cutout', regionId: 'region', name: 'Cutout' } };
 
 describe('CanvasView lazy General Image facade', () => {
-  it.each(['openGeneralImageRepairSource', 'openGeneralImageCollectionLearningSource', 'openGeneralImageCollectionIndividualSource'])('refuses %s outside agentic before acquiring the opening slot or loading its host', opener => {
+  it.each(['openGeneralImageCollectionLearningSource', 'openGeneralImageCollectionIndividualSource'])('refuses %s outside agentic before acquiring the opening slot or loading its host', opener => {
     const canvas = readFileSync(resolve(process.cwd(), 'src/ui/canvas/CanvasView.tsx'), 'utf8');
     const documentIO = readFileSync(resolve(process.cwd(), 'src/ui/canvas/hooks/useDocumentIO.ts'), 'utf8');
     const start = canvas.indexOf(`const ${opener} = useCallback(async `);

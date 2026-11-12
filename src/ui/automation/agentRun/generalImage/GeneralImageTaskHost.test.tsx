@@ -33,10 +33,8 @@ describe('parked collection learning host', () => {
     expect(collection.parentElement?.hasAttribute('inert')).toBe(true);
     expect(collection.getAttribute('data-inactive')).toBe('true');
     expect(mocks.panel?.collectionHandoff).toEqual({ kind: 'develop-method', source: seed });
-    expect(mocks.panel?.repairDraft).toBeNull();
     expect(mocks.panel?.initialGoal).toBe(collectionLearningRequestGoal(seed.context.goal, seed.context.visualRequirements));
     expect(mocks.panel?.onEditCollection).toBeUndefined();
-    expect(mocks.panel?.onEditSet).toBeUndefined();
     fireEvent.click(screen.getByText('admit'));
     expect(mocks.admitted).not.toHaveBeenCalled();
     fireEvent.click(screen.getByText(COPY.back));
