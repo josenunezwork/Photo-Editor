@@ -17,19 +17,15 @@ describe('selected image service backend', () => {
     await mixed.imageEdit({ version: GENERAL_IMAGE_PROTOCOL, taskId: 'task', intentEpoch: 0, prompt: 'Edit', source: { id: 'source', name: 'Source', role: 'source', width: 1, height: 1, rgbaBase64: 'AAAAAA==' }, mask: null, maxCostMicros: 1_500_000 }, signal);
     expect(imageService.imageEdit).toHaveBeenCalledTimes(1); expect(planner.imageEdit).not.toHaveBeenCalled();
   });
-  it('forwards representative selection only to the fixed planner and preserves its capability', async () => {
+  it('forwards representative selection only to the fixed planner', async () => {
     const { planner, imageService } = fixture(); const signal = new AbortController().signal;
     const result = { decision: null, receipt: { taskId: 'selection', intentEpoch: 0, policyId: 'a'.repeat(64), route: 'routine' as const, model: 'planner', reservedMicros: 1, usage: null } };
     planner.selectRepresentative = vi.fn(async () => result);
-    vi.mocked(planner.status).mockResolvedValue({ ...plannerStatus, cohortSelection: { version: 'general-image-cohort-selection-v1', ready: true } });
     const mixed = createGeneralImageMixedBackend({ planner, imageService });
     const request = {} as Parameters<NonNullable<GeneralImageWorkerBackend['selectRepresentative']>>[0];
     expect(await mixed.selectRepresentative!(request, signal)).toBe(result);
     expect(planner.selectRepresentative).toHaveBeenCalledWith(request, signal);
     expect(imageService.imageEdit).not.toHaveBeenCalled();
-    expect(await mixed.status(signal)).toMatchObject({ cohortSelection: { ready: true } });
-    delete planner.selectRepresentative;
-    expect(await mixed.status(signal)).toMatchObject({ cohortSelection: { ready: false } });
   });
   it('keeps planner available when selected image service is unavailable without falling back', async () => {
     const { imageService, mixed, planner } = fixture();

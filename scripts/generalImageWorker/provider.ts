@@ -5,7 +5,6 @@ import { GENERAL_IMAGE_COLLECTION_SELECTION_SCHEMA } from '@/lib/automation/gene
 import { collectionRepairUsageOverage, prepareGeneralImageCollectionRepairModelContract, validateGeneralImageCollectionRepairModelDecision, type GeneralImageCollectionRepairBackend } from './collectionRepairModelContract';
 import { prepareGeneralImageCollectionSampleModelContract, validateGeneralImageCollectionSampleModelDecision } from './collectionSampleSelectionModelContract';
 import type { GeneralImageCollectionSampleBackend } from '@/lib/automation/generalImage/collection/collectionSampleSelectionTypes';
-import { GENERAL_IMAGE_COHORT_SELECTION_SCHEMA } from '@/lib/automation/generalImage/cohortSelectionTypes';
 import { prepareGeneralImageModelContract, validateGeneralImageModelProposal, generalImageModelInputParts } from './modelContract';
 import { restoreGenerativeDetail } from './generativeDetailRestoration';
 import { guardGenerativeDetail } from './localDetailGuard';
@@ -302,7 +301,6 @@ export function createGeneralImageProviderBackend(options: GeneralImageProviderO
       return {
         version: GENERAL_IMAGE_PROTOCOL, workerId: options.workerId, runtime: 'ready', provider: 'openai', model: modelRouting.routine.model, modelRouting,
         providerReady,
-        cohortSelection: { version: GENERAL_IMAGE_COHORT_SELECTION_SCHEMA, ready: providerReady },
         collectionSelection: { version: GENERAL_IMAGE_COLLECTION_SELECTION_SCHEMA, ready: providerReady },
         imageService: providerReady && imageService !== null
           ? { provider: 'openai', model: imageService.model?.trim() || DEFAULT_IMAGE_MODEL, executionRevision: OPENAI_IMAGE_EXECUTION_REVISION, maxCostMicrosPerCall: imageService.maxCostMicrosPerCall }

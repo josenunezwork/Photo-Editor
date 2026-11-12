@@ -3,7 +3,6 @@ import { parseGeneralImagePythonToolQualificationJson } from './generalImageWork
 import { randomBytes } from 'node:crypto';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { openCohortJournal } from './generalImageWorker/cohortJournal';
 import { openCollectionJournal } from './generalImageWorker/collectionJournal';
 
 import { GeneralImageDockerRunner } from './generalImageWorker/dockerRunner';
@@ -46,16 +45,15 @@ const backendEnvironment = await generalImageLauncherCredentials(credentialSourc
 const backend = createGeneralImageLauncherBackend(backendConfiguration, backendEnvironment, workerId);
 const sam2 = samPython && samCheckpoint && samCodeRoot ? new Sam2Runner({ python: samPython, checkpoint: samCheckpoint, codeRoot: samCodeRoot }) : undefined;
 const sam31 = sam31Python && sam31Checkpoint && sam31CodeRoot ? new Sam31Runner({ python: sam31Python, checkpoint: sam31Checkpoint, codeRoot: sam31CodeRoot }) : undefined;
-const cohortJournal = await openCohortJournal(join(homedir(), 'Library', 'Application Support', 'GIMPshop Web', 'cohort-journal', 'journal.jsonl')).catch(() => undefined);
 const collectionJournal = await openCollectionJournal(join(homedir(), 'Library', 'Application Support', 'GIMPshop Web', 'collection-journal', 'journal.jsonl')).catch(() => {
   process.stderr.write('Collection journal is unavailable; image collections are disabled.\n');
   return undefined;
 });
-const service = createGeneralImageWorkerService({ backend, runner, sam2, sam31, port, origin, workerId, cohortJournal, collectionJournal });
+const service = createGeneralImageWorkerService({ backend, runner, sam2, sam31, port, origin, workerId, collectionJournal });
 async function closeWorkerResources(): Promise<void> {
   // Service settlement drains journal producers even on failure; only then may journal leases be released.
   const serviceResults = await Promise.allSettled([Promise.resolve().then(() => service.close())]);
-  const journalResults = await Promise.allSettled([Promise.resolve().then(() => cohortJournal?.close()), Promise.resolve().then(() => collectionJournal?.close())]);
+  const journalResults = await Promise.allSettled([Promise.resolve().then(() => collectionJournal?.close())]);
   if ([...serviceResults, ...journalResults].some(result => result.status === 'rejected')) throw new Error('Worker cleanup is uncertain.');
 }
 try { await service.listen(); }

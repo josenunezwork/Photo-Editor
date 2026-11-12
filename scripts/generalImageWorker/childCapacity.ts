@@ -1,4 +1,4 @@
-/** Cohorts and collections share two source-bearing item slots, independently of compute queues. */
+/** Collection children share two source-bearing item slots, independently of compute queues. */
 export class GeneralImageChildCapacity {
   private readonly active=new Set<string>();
   acquire(taskId:string):(()=>void)|null {

@@ -4,7 +4,6 @@ import { Buffer } from 'node:buffer';
 import { isRecord } from '@/lib/guards';
 import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
 import { GENERAL_IMAGE_LIMITS, GENERAL_IMAGE_PROTOCOL, type GeneralImageModelReceipt, type GeneralImageModelRoutingPolicy } from '@/lib/automation/generalImage/types';
-import { GENERAL_IMAGE_COHORT_SELECTION_SCHEMA } from '@/lib/automation/generalImage/cohortSelectionTypes';
 import { prepareGeneralImageCollectionSampleModelContract, validateGeneralImageCollectionSampleModelDecision } from './collectionSampleSelectionModelContract';
 import type { GeneralImageProviderBackend } from './provider';
 import { ImageServiceFailure } from './imageServiceFailure';
@@ -116,7 +115,7 @@ export function createGeminiGeneralImageProviderBackend(options: GeminiGeneralIm
       try { if (key) { policy = await routing(signal); providerReady = true; } }
       catch (error) { if (signal.aborted) throw error; }
       if (signal.aborted) throw new DOMException('The operation was aborted.', 'AbortError');
-      return { version: GENERAL_IMAGE_PROTOCOL, workerId: options.workerId, runtime: 'ready', provider: 'gemini', model: policy.routine.model, modelRouting: policy, providerReady, cohortSelection: { version: GENERAL_IMAGE_COHORT_SELECTION_SCHEMA, ready: providerReady }, collectionSelection: { version: GENERAL_IMAGE_COLLECTION_SELECTION_SCHEMA, ready: providerReady }, imageService: null };
+      return { version: GENERAL_IMAGE_PROTOCOL, workerId: options.workerId, runtime: 'ready', provider: 'gemini', model: policy.routine.model, modelRouting: policy, providerReady, collectionSelection: { version: GENERAL_IMAGE_COLLECTION_SELECTION_SCHEMA, ready: providerReady }, imageService: null };
     },
     async propose(request, signal, deadlineAt) {
       const active = () => {

@@ -1,5 +1,3 @@
-import { digestGeneralImageCohortManifest, cohortChildAllowance } from '@/lib/automation/generalImage/cohortProtocol';
-import type { CohortJournal, CohortJournalEvent } from './cohortJournal';
 import { createServer } from 'node:net';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createGeneralImagePreview, createGeneralImagePreviewCrop, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
@@ -30,11 +28,10 @@ function result(request:GeneralImageModelRequest,proposal:GeneralImageProposal):
 function critique(request:GeneralImageModelRequest):GeneralImageProposal{return{kind:'critique',verdict:'accept',summary:'Tint checked',issues:[],metRequirementIds:['req-1'],unmetRequirementIds:[],...(request.qualityEvidence?{qualityEvidence:{version,viewSetDigest:request.qualityEvidence.viewSetDigest,findings:[finding]}}:{})};}
 async function fixture(){
  const events:CollectionJournalEvent[]=[],journal:CollectionJournal={status:'ready',events:()=>events,eventsSince:after=>events.slice(after),reserveCapacity:async()=>{},record:async event=>{events.push(event);},close:async()=>{}};
- const cohortEvents:CohortJournalEvent[]=[],cohortJournal:CohortJournal={status:'ready',events:()=>cohortEvents,record:async event=>{cohortEvents.push(event);},close:async()=>{}};
  const port=await new Promise<number>((resolve,reject)=>{const listener=createServer();listener.once('error',reject);listener.listen(0,'127.0.0.1',()=>{const address=listener.address();if(!address||typeof address==='string')return reject(Error('Port unavailable.'));listener.close(()=>resolve(address.port));});});
  const backend:GeneralImageWorkerBackend={status:vi.fn<GeneralImageWorkerBackend['status']>(async()=>({version:GENERAL_IMAGE_PROTOCOL,workerId:'worker',runtime:'ready',provider:'openai',model:'routine',providerReady:true,modelRouting:policy,imageService:null})),propose:vi.fn<GeneralImageWorkerBackend['propose']>(async request=>result(request,request.role==='critic'?critique(request):{kind:'question',question:'Which tint?',options:[]})),imageEdit:vi.fn(async()=>{throw Error('No image service is needed.');})};
  const runner:GeneralImageComputeRunner={available:vi.fn(async()=>true),experiment:vi.fn<GeneralImageComputeRunner['experiment']>(async()=>({kind:'candidate',pixels:candidate,report:{summary:'Tinted subject',measurements:{}}})),cancel:vi.fn(async()=>{})};
- service=createGeneralImageWorkerService({backend,runner,cohortJournal,collectionJournal:journal,origin,token,port});await service.listen();
+ service=createGeneralImageWorkerService({backend,runner,collectionJournal:journal,origin,token,port});await service.listen();
  const call=(path:string,body:unknown=null)=>fetch(`http://127.0.0.1:${port}/v1/${path}`,{method:body===null?'GET':'POST',headers:{Origin:origin,Authorization:`Bearer ${token}`,...(body===null?{}:{'Content-Type':'application/json'})},body:body===null?null:JSON.stringify(body)});
  return{call,backend,runner};
 }
@@ -57,12 +54,6 @@ async function finite(){
  const binding={collectionId:parent.collectionId,manifestDigest:parent.manifestDigest,admissionId:parent.admissionId,executionEpoch:parent.executionEpoch,memberId:'member',attemptId:'attempt'};
  const computed=await f.call('experiment',{version:GENERAL_IMAGE_PROTOCOL,taskId:'finite-task',intentEpoch:0,program:definition.artifact.kind==='python'?definition.artifact.program:'',assets:[source],collectionBinding:binding,method:{definition,contentDigest:manifest.method.contentDigest,invocation,invocationDigest}});expect(computed.status).toBe(200);
  const request=await quality({...context,maxModelCostMicros:itemReceipt.budgets.modelMicros,taskId:'finite-task',role:'critic',routing:{route:'expert-critic',reason:'collection-canary'},planAllowed:false,requirements:manifest.visualRequirements,collectionBinding:{...binding,candidatePixelDigest:await digestGeneralImagePixels(candidate)}});return{...f,request};
-}
-async function finiteCohort(){
- const f=await fixture(),definition:GeneralImageMethodDefinition={schema:'general-image-method-v1',name:'Tint',purpose:'Tint source',appliesWhen:'Source is available',excludes:'',guidance:'',parameters:[],referenceSlots:[],artifact:{kind:'python',program:'def edit(images, context): pass'}},invocation={parameters:[],referenceBindings:[]},contentDigest=await digestGeneralImageMethodDefinition(definition),invocationDigest=await digestGeneralImageMethodInvocation(invocation),method={methodId:'method',version:1,contentDigest,parentDigest:null,definition,provenance:{model:'fixture',route:'repair' as const}};
- const manifest={cohortId:'cohort-quality',items:[{itemId:'item',sourcePixelDigest:await digestGeneralImagePixels(source),width:3,height:1,invocation,invocationDigest}],method,goal:context.goal,visualRequirements:[{id:'req-1',text:context.goal}],sharePreviews:true,shareImageService:false,imageService:null,serviceContextDigest:null,routingPolicy:policy,budgets:{modelMicros:1000,imageMicros:0,totalMicros:1000}},admitted=await f.call('cohort/admit',{version:GENERAL_IMAGE_PROTOCOL,manifest,manifestDigest:await digestGeneralImageCohortManifest(manifest)});expect(admitted.status).toBe(200);const receipt=await admitted.json();
- expect((await f.call('cohort/item',{version:GENERAL_IMAGE_PROTOCOL,...receipt,itemId:'item',taskId:'cohort-task',source})).status).toBe(200);expect((await f.call('experiment',{version:GENERAL_IMAGE_PROTOCOL,taskId:'cohort-task',intentEpoch:0,program:definition.artifact.kind==='python'?definition.artifact.program:'',assets:[source],method:{definition,contentDigest,invocation,invocationDigest}})).status).toBe(200);
- const request=await quality({...context,taskId:'cohort-task',role:'critic',routing:{route:'expert-critic',reason:'cohort-canary'},maxModelCostMicros:cohortChildAllowance(manifest.budgets.modelMicros),planAllowed:false,requirements:manifest.visualRequirements,cohortBinding:{cohortId:manifest.cohortId,itemId:'item',candidatePixelDigest:await digestGeneralImagePixels(candidate)}});return{...f,request};
 }
 async function rebind(context:GeneralImageQualityReviewContext):Promise<GeneralImageQualityReviewContext>{return{...context,viewSetDigest:await digestGeneralImageQualityViewSet(context)};}
 
@@ -123,9 +114,6 @@ describe('localized quality evidence service admission',()=>{
   if(variant==='submitted-preview')request=await quality(request,[request.previews[0]!,await createGeneralImagePreview(source,'candidate','candidate')]);
   if(variant==='canonical-preview'||variant==='stripped-context'){const original=GeneralImageCollectionBroker.prototype.criticRequest;vi.spyOn(GeneralImageCollectionBroker.prototype,'criticRequest').mockImplementation(async function(this:GeneralImageCollectionBroker,...args){const rewritten=await original.apply(this,args);if(!rewritten)return null;if(variant==='stripped-context'){const{qualityEvidence:_context,...legacy}=rewritten;return legacy;}return{...rewritten,previews:[rewritten.previews[0]!,await createGeneralImagePreview(source,'candidate','candidate')]};});}
   const response=await f.call('turn',request);expect(response.status,JSON.stringify(await response.clone().json())).toBe(variant==='valid'?200:409);expect(f.backend.propose).toHaveBeenCalledTimes(variant==='valid'?1:0);
- });
- it.each([false,true])('binds cohort quality to its privately retained candidate (tamper=%s)',async tamper=>{
-  const f=await finiteCohort(),request=tamper?{...f.request,qualityEvidence:await rebind({...f.request.qualityEvidence!,candidateSha256:'e'.repeat(64)})}:f.request,response=await f.call('turn',request);expect(response.status,JSON.stringify(await response.clone().json())).toBe(tamper?409:200);expect(f.backend.propose).toHaveBeenCalledTimes(tamper?0:1);
  });
  it('refuses a canonical working-review rewrite that drops the negotiated context',async()=>{
   const f=await ordinary(),prepare=WorkingInputRegistry.prototype.prepareReview;vi.spyOn(WorkingInputRegistry.prototype,'prepareReview').mockImplementation(async function(this:WorkingInputRegistry,...args){const checked=await prepare.apply(this,args);if(!checked)return null;const {qualityEvidence:_context,...request}=checked.request;return{...checked,request};});const calls=vi.mocked(f.backend.propose).mock.calls.length;expect((await f.call('turn',f.request)).status).toBe(409);expect(f.backend.propose).toHaveBeenCalledTimes(calls);

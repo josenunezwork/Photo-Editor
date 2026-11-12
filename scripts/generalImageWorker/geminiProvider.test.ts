@@ -196,7 +196,7 @@ describe('closed Gemini representative selection', () => {
       expect(body.generationConfig.thinkingConfig).toEqual({ thinkingLevel: 'LOW', includeThoughts: false });
       expect(body.generationConfig.maxOutputTokens).toBe(policy.maxOutputTokens);
       expect(calls[0]?.[1]?.redirect).toBe('error');
-      expect(await provider.status(signal)).toMatchObject({ cohortSelection: { ready: true } });
+      expect(await provider.status(signal)).toMatchObject({ collectionSelection: { ready: true } });
     } finally {
       timeoutSpy.mockRestore();
     }

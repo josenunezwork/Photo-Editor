@@ -22,8 +22,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createServer } from 'node:net';
 import { createHash } from 'node:crypto';
 import { ImageServiceFailure } from './imageServiceFailure';
-import type { CohortJournal, CohortJournalEvent } from './cohortJournal';
-import { digestGeneralImageCohortManifest } from '@/lib/automation/generalImage/cohortProtocol';
 import { digestGeneralImagePixels } from '@/lib/automation/generalImage/pixelDigest';
 import { createGeneralImagePreview, encodeGeneralImagePixels, decodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { digestGeneralImageImageServiceContext } from '@/lib/automation/generalImage/imageServiceContext';
@@ -45,19 +43,19 @@ function turnResult(request: GeneralImageModelRequest, proposal: GeneralImagePro
 const payload: GeneralImageModelRequest = { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task', intentEpoch: 0, role: 'planner', routingPolicyId: policy.policyId, routing: { route: 'routine', reason: 'routine' }, maxModelCostMicros: 5000000, planAllowed: true, goal: 'Restore color', assets: [{ id: 'source', name: 'Photo', role: 'source', width: 1, height: 1 }], journal: [], previews: [], feedback: '', previousProgram: null, shareEvidence: true, remainingExperiments: 8, remainingInspections: 4, observations: [], userDirections: [], imageServicesAllowed: true, imageService: { provider: 'fixture', model: 'fixture', maxCostMicrosPerCall: 250000, executionRevision: 'fixture-v1' }, maxImageCostMicros: 250000, requirements: [{ id: 'req-1', text: 'Restore color', status: 'open' }], step: 1 };
 let service: GeneralImageWorkerService | null = null;
 const freePort = () => new Promise<number>((resolve, reject) => { const server = createServer(); server.once('error', reject); server.listen(0, '127.0.0.1', () => { const address = server.address(); if (!address || typeof address === 'string') return reject(Error('port')); const port = address.port; server.close(() => resolve(port)); }); });
-async function fixture(cohortJournal?: CohortJournal,collectionJournal?:CollectionJournal,sam31?:Sam31WorkerRunner) {
+async function fixture(collectionJournal?:CollectionJournal,sam31?:Sam31WorkerRunner) {
  const port = await freePort();
  const backend: GeneralImageWorkerBackend = { status: vi.fn<GeneralImageWorkerBackend['status']>(async () => ({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'fixture', runtime: 'ready', provider: 'openai', model: policy.routine.model, providerReady: true, modelRouting: policy, imageService: { provider: 'fixture', model: 'fixture', maxCostMicrosPerCall: 250000, executionRevision: 'fixture-v1' } })), propose: vi.fn<GeneralImageWorkerBackend['propose']>(async request => turnResult(request, request.role === 'critic' ? { kind: 'critique', verdict: 'accept', summary: 'checked', issues: [] } : { kind: 'question', question: 'Which color?', options: [] })), imageEdit: vi.fn<GeneralImageWorkerBackend['imageEdit']>(async request => ({ pixels: { width: request.source.width, height: request.source.height, rgbaBase64: request.source.rgbaBase64 }, summary: 'edited', measurements: {}, chargedMicros: 250000, costStatus: 'upper-bound' })) };
  const runner: GeneralImageComputeRunner = { available: vi.fn(async () => true), experiment: vi.fn<GeneralImageComputeRunner['experiment']>(async request => ({ kind: 'candidate', pixels: { width: request.assets[0]!.width, height: request.assets[0]!.height, rgbaBase64: request.assets[0]!.rgbaBase64 }, report: { summary: 'computed', measurements: {} } })), cancel: vi.fn(async () => undefined) };
  const samResponse: Sam2Response = { version: SAM2_VERSION, requestId: 'sam_1', sourceSha256: 'a'.repeat(64), width: 1, height: 1, modelId: SAM2_MODEL_ID, checkpointSha256: SAM2_CHECKPOINT_SHA256, backend: 'mps', masks: [{ alpha8Base64: '/w==', confidence: 0.9 }], elapsedMs: { encode: 1, decode: 1 } };
  const sam2 = { status: vi.fn(async () => ({ version: SAM2_VERSION, state: 'ready' as const, modelId: SAM2_MODEL_ID, checkpointSha256: SAM2_CHECKPOINT_SHA256, backend: 'mps' as const })), segment: vi.fn(async () => samResponse), close: vi.fn(async () => undefined) };
- service = createGeneralImageWorkerService({ backend, runner, sam2, port, origin, token, cohortJournal,collectionJournal,...(sam31?{sam31}:{}) }); await service.listen();
+ service = createGeneralImageWorkerService({ backend, runner, sam2, port, origin, token, collectionJournal,...(sam31?{sam31}:{}) }); await service.listen();
  const call = (path: string, body: unknown = null, headers: Record<string,string> = {}) => fetch(`http://127.0.0.1:${port}/v1/${path}`, { method: body === null ? 'GET' : 'POST', headers: { Origin: origin, Authorization: `Bearer ${token}`, ...(body === null ? {} : { 'Content-Type': 'application/json' }), ...headers }, body: body === null ? null : JSON.stringify(body) });
  return { call, backend, runner, sam2, port };
 }
 async function sampleServiceFixture(record?:(event:CollectionJournalEvent)=>Promise<void>){
  const events:CollectionJournalEvent[]=[],journal:CollectionJournal={status:'ready',events:()=>events,eventsSince:after=>events.slice(after),reserveCapacity:async()=>{},record:async event=>{await record?.(event);events.push(event);},close:async()=>{}};
- const f=await fixture(undefined,journal),status=await f.backend.status(new AbortController().signal);
+ const f=await fixture(journal),status=await f.backend.status(new AbortController().signal);
  vi.mocked(f.backend.status).mockResolvedValue({...status,collectionSelection:{version:GENERAL_IMAGE_COLLECTION_SELECTION_SCHEMA,ready:true}});
  f.backend.selectRepresentative=vi.fn<NonNullable<GeneralImageWorkerBackend['selectRepresentative']>>(async request=>({decision:{kind:'chosen',chosenIndex:1,reason:'Useful sampled angle'},receipt:{taskId:request.selectionId,intentEpoch:0,policyId:policy.policyId,route:'routine',model:policy.routine.model,reservedMicros:policy.routine.maxCostMicrosPerCall,usage:{inputTokens:10,outputTokens:1,cachedInputTokens:0,cacheWriteTokens:0,estimatedCostMicros:1}}}));
  const sources=[{id:'source',name:'Source',role:'source' as const,width:1,height:1,rgbaBase64:'AQID/w=='},{id:'source',name:'Source',role:'source' as const,width:1,height:1,rgbaBase64:'AgID/w=='}],invocation={parameters:[],referenceBindings:[]};
@@ -75,7 +73,7 @@ async function sampleServiceFixture(record?:(event:CollectionJournalEvent)=>Prom
 }
 async function referenceServiceFixture(record?:(event:CollectionJournalEvent)=>Promise<void>){
  const events:CollectionJournalEvent[]=[],journal:CollectionJournal={status:'ready',events:()=>events,eventsSince:after=>events.slice(after),reserveCapacity:async()=>{},record:async event=>{await record?.(event);events.push(event);},close:async()=>{}};
- const f=await fixture(undefined,journal),source={id:'source',name:'Source',role:'source' as const,width:1,height:1,rgbaBase64:'AQID/w=='},data=Uint8Array.from([80,90,100,128]),referencePixels=encodeGeneralImagePixels(1,1,data)!;
+ const f=await fixture(journal),source={id:'source',name:'Source',role:'source' as const,width:1,height:1,rgbaBase64:'AQID/w=='},data=Uint8Array.from([80,90,100,128]),referencePixels=encodeGeneralImagePixels(1,1,data)!;
  const referencePng=encodeRgba8Png({width:1,height:1,data}),pngDigest=await sha256Bytes(referencePng),bindings=[{name:'logo',assetId:GENERAL_IMAGE_COLLECTION_REFERENCE_ASSET_ID}];
  const referencePolicy={version:GENERAL_IMAGE_COLLECTION_REFERENCE_SCHEMA,executionRevision:GENERAL_IMAGE_COLLECTION_REFERENCE_REVISION,assetId:GENERAL_IMAGE_COLLECTION_REFERENCE_ASSET_ID,source:{originalSha256:pngDigest,sourcePixelDigest:await digestGeneralImagePixels(referencePixels),width:1,height:1,encodedBytes:referencePng.length,decodeRevision:'general-image-raster-decode-v1' as const},canonicalPngDigest:pngDigest,canonicalPngBytes:referencePng.length,bindings};
  const referenceSetDigest=await digestGeneralImageCollectionReferenceSet(referencePolicy),invocation={parameters:[],referenceBindings:structuredClone(bindings)};
@@ -93,7 +91,7 @@ async function compactServiceFixture(v3=false){
  const events:CollectionJournalEvent[]=[],journal:CollectionJournal={status:'ready',events:()=>events,eventsSince:after=>events.slice(after),reserveCapacity:async()=>{},record:async event=>{events.push(event);},close:async()=>{}};
  const source={id:'source',name:'Source',role:'source' as const,...encodeGeneralImagePixels(v3?2:1,1,Uint8Array.from(v3?[1,2,3,255,4,5,6,1]:[1,2,3,255]))!};
  const sam31:Sam31WorkerRunner={status:vi.fn<Sam31WorkerRunner['status']>(async()=>({version:SAM31_VERSION,state:'ready',modelId:SAM31_MODEL_ID,checkpointSha256:SAM31_CHECKPOINT_SHA256,backend:'mps',capabilities:['text','interactive']})),segment:vi.fn<Sam31WorkerRunner['segment']>(async request=>({version:SAM31_VERSION,requestId:request.requestId,sourceSha256:request.source.sha256,width:2,height:1,modelId:SAM31_MODEL_ID,checkpointSha256:SAM31_CHECKPOINT_SHA256,backend:'mps',mode:'text',masks:[{alpha8Base64:'/wA=',score:0.9,scoreKind:'detector-confidence'}],detectedCount:1,hasMore:false,elapsedMs:{encode:1,decode:1}})),close:vi.fn(async()=>{})};
- const f=await fixture(undefined,journal,v3?sam31:undefined),invocation={parameters:[],referenceBindings:[]};
+ const f=await fixture(journal,v3?sam31:undefined),invocation={parameters:[],referenceBindings:[]};
  const base={name:'Tint',purpose:'Tint source',appliesWhen:'Source is available',excludes:'',guidance:'',parameters:[],referenceSlots:[],artifact:{kind:'python' as const,program:'def edit(images, context): pass'}};
  const definition:GeneralImageMethodDefinition=v3?{...base,schema:'general-image-method-v3',referenceSlots:[],regionPreparation:{kind:'sam-text',model:{modelId:SAM31_MODEL_ID,checkpointSha256:SAM31_CHECKPOINT_SHA256,executionRevision:GENERAL_IMAGE_METHOD_REGION_PREPARATION_MODEL_REVISION},queryParts:[{kind:'literal',text:'chair'}],matches:'exactly-one',target:'inside'}}:{...base,schema:'general-image-method-v1'};
  const sourceIdentity={originalSha256:'1'.repeat(64),sourcePixelDigest:await digestGeneralImagePixels(source),width:source.width,height:source.height,encodedBytes:32,decodeRevision:'general-image-raster-decode-v1' as const},invocationDigest=await digestGeneralImageMethodInvocation(invocation);
@@ -132,24 +130,13 @@ async function preparedReferenceServiceFixture(collection=false,withMask=false){
 }
 afterEach(async () => { await service?.close(); service = null; vi.unstubAllGlobals(); });
 describe('paired worker HTTP boundary', () => {
- it('advertises selection only when the paired backend implements it and the durable cohort broker is ready',async()=>{
-  const events:CohortJournalEvent[]=[];
-  const journal:CohortJournal={status:'ready',events:()=>events,record:async event=>{events.push(event);},close:async()=>{}};
-  const f=await fixture(journal);
-  const status=await f.backend.status(new AbortController().signal);
-  vi.mocked(f.backend.status).mockResolvedValue({...status,cohortSelection:{version:'general-image-cohort-selection-v1',ready:true}});
-  expect(await(await f.call('status')).json()).toMatchObject({cohortSelection:{ready:false}});
-  f.backend.selectRepresentative=vi.fn(async()=>{throw new Error('No dispatch expected.');});
-  expect(await(await f.call('status')).json()).toMatchObject({cohortSelection:{ready:true}});
-  expect(f.backend.selectRepresentative).not.toHaveBeenCalled();
- });
- it('advertises collection sample selection only for an actual ready fixed provider without a cohort journal',async()=>{
+ it('advertises collection sample selection only for an actual ready fixed provider',async()=>{
   const events:CollectionJournalEvent[]=[],journal:CollectionJournal={status:'ready',events:()=>events,eventsSince:after=>events.slice(after),reserveCapacity:async()=>{},record:async event=>{events.push(event);},close:async()=>{}};
-  const f=await fixture(undefined,journal),status=await f.backend.status(new AbortController().signal);
+  const f=await fixture(journal),status=await f.backend.status(new AbortController().signal);
   vi.mocked(f.backend.status).mockResolvedValue({...status,collectionSelection:{version:'general-image-collection-sample-trial-v1',ready:true}});
   expect(await(await f.call('status')).json()).toMatchObject({collectionSelection:{ready:false}});
   f.backend.selectRepresentative=vi.fn(async()=>{throw Error('Unexpected sample dispatch.');});
-  expect(await(await f.call('status')).json()).toMatchObject({collectionSelection:{version:'general-image-collection-sample-trial-v1',ready:true},cohortSelection:{ready:false}});
+  expect(await(await f.call('status')).json()).toMatchObject({collectionSelection:{version:'general-image-collection-sample-trial-v1',ready:true}});
   vi.mocked(f.backend.status).mockResolvedValue({...status,model:'foreign',collectionSelection:{version:'general-image-collection-sample-trial-v1',ready:true}});
   const refused=await f.call('status');expect(refused.status).toBe(409);expect(await refused.json()).toEqual({code:'routing-policy-changed'});expect(f.backend.selectRepresentative).not.toHaveBeenCalled();expect(events).toHaveLength(0);
  });
@@ -159,7 +146,7 @@ describe('paired worker HTTP boundary', () => {
  it('refuses a sample parent before journal admission when the advertised provider port is missing',async()=>{
   const f=await sampleServiceFixture();delete f.backend.selectRepresentative;const manifest={...f.manifest,collectionId:'unsupported-sample-parent'};const count=f.events.length;expect((await f.call('collection/admit',{version:GENERAL_IMAGE_PROTOCOL,manifest,manifestDigest:await digestGeneralImageCollectionManifest(manifest)})).status).toBe(409);expect(f.events).toHaveLength(count);
  });
- it.each(['uncertain','unsupported','invalid'] as const)('keeps collection %s decisions distinct from historical cohort fallback',async kind=>{
+ it.each(['uncertain','unsupported','invalid'] as const)('settles a collection %s decision without a model choice',async kind=>{
   const f=await sampleServiceFixture();vi.mocked(f.backend.selectRepresentative!).mockImplementation(async request=>({decision:kind==='invalid'?null:{kind,chosenIndex:null,reason:'Sample evidence is limited'},receipt:{taskId:request.selectionId,intentEpoch:0,policyId:policy.policyId,route:'routine',model:policy.routine.model,reservedMicros:21000,usage:{inputTokens:10,outputTokens:1,cachedInputTokens:0,cacheWriteTokens:0,estimatedCostMicros:1}}}));const response=await f.call('collection/select-trial',f.selection);expect(response.status).toBe(200);const receipt=await response.json();if(kind==='uncertain'){expect(receipt).toMatchObject({canaryMemberId:null,authorizedMemberIds:[],selection:{state:'blocked',reason:'decision-uncertain'}});expect((await f.call('collection/item',f.item(0))).status).toBe(409);}else expect(receipt).toMatchObject({canaryMemberId:'sample-member-0',selection:{state:'selected',settlement:{selectionKind:'first-eligible-fallback',fallbackReason:kind==='invalid'?'schema-invalid':'unsupported'}}});expect(receipt.retained.modelMicros).toBe(21000);expect((await f.call('collection/select-trial',f.selection)).status).toBe(409);expect(f.backend.selectRepresentative).toHaveBeenCalledTimes(1);
  });
  it('selects one immutable collection trial through the shared model slot before any child admission',async()=>{
@@ -305,7 +292,7 @@ describe('paired worker HTTP boundary', () => {
   const events:CollectionJournalEvent[]=[];let entered!:()=>void,release!:()=>void;
   const writing=new Promise<void>(resolve=>{entered=resolve;}),gate=new Promise<void>(resolve=>{release=resolve;});
   const journal:CollectionJournal={status:'ready',events:()=>events,eventsSince:after=>events.slice(after),reserveCapacity:async()=>{},record:async event=>{if(event.kind==='terminal'){entered();await gate;}events.push(event);},close:async()=>{}};
-  const f=await fixture(undefined,journal);
+  const f=await fixture(journal);
   const source={id:'source',name:'Source',role:'source' as const,width:1,height:1,rgbaBase64:'AQID/w=='},invocation={parameters:[],referenceBindings:[]};
   const definition:GeneralImageMethodDefinition={schema:'general-image-method-v1',name:'Tint',purpose:'Tint photo',appliesWhen:'Photo',excludes:'',guidance:'',parameters:[],referenceSlots:[],artifact:{kind:'python',program:'def edit(images, context): pass'}};
   const sourceIdentity={originalSha256:'1'.repeat(64),sourcePixelDigest:await digestGeneralImagePixels(source),width:1,height:1,encodedBytes:32,decodeRevision:'general-image-raster-decode-v1' as const};
@@ -402,76 +389,6 @@ describe('paired worker HTTP boundary', () => {
   expect(backend.imageEdit).toHaveBeenCalledTimes(4);
   await service!.close(); service=null; await Promise.all([...active,fifth]);
   expect(aborted).toBe(4); expect(backend.imageEdit).toHaveBeenCalledTimes(4);
- });
- it('enforces a worker-produced canary and exact cohort grant over HTTP', async () => {
-  const events: CohortJournalEvent[] = []; let failRevoke = false; let releaseRevoke!:()=>void;
-  const revokeWait=new Promise<void>(resolve=>{releaseRevoke=resolve;});
-  const journal: CohortJournal = { status:'ready', events:()=>events, record:async event=>{if (failRevoke && event.kind === 'revoke') { await revokeWait; throw new Error('disk failure'); } events.push(event);}, close:async()=>{} };
-  const { call, runner, backend } = await fixture(journal);
-  const source={id:'source',name:'Photo',role:'source' as const,width:1,height:1,rgbaBase64:'AQID/w=='};
-  const candidate={width:1,height:1,rgbaBase64:'BAUG/w=='};
-  const definition:GeneralImageMethodDefinition={schema:'general-image-method-v1',name:'Tint',purpose:'Tint photo',appliesWhen:'Photo',excludes:'',guidance:'',parameters:[],referenceSlots:[],artifact:{kind:'python',program:'def edit(images, context): pass'}};
-  const invocation:GeneralImageMethodInvocation={parameters:[],referenceBindings:[]};
-  const contentDigest=await digestGeneralImageMethodDefinition(definition), invocationDigest=await digestGeneralImageMethodInvocation(invocation);
-  const method={methodId:'method-1',version:1,contentDigest,parentDigest:null,definition,provenance:{model:'sol',route:'repair' as const}};
-  const item={itemId:'item-1',sourcePixelDigest:await digestGeneralImagePixels(source),width:1,height:1,invocation,invocationDigest};
-  const manifest={cohortId:'cohort-1',items:[item],method,goal:'Tint photo',visualRequirements:[{id:'req-1',text:'Visible tint'}],sharePreviews:true,shareImageService:false,imageService:null,serviceContextDigest:null,routingPolicy:policy,budgets:{modelMicros:200000000,imageMicros:0,totalMicros:200000000}};
-  const admitted=await call('cohort/admit',{version:GENERAL_IMAGE_PROTOCOL,manifest,manifestDigest:await digestGeneralImageCohortManifest(manifest)});
-  expect(admitted.status).toBe(200); const receipt=await admitted.json();
-  // A queued ordinary operation must not observe a cohort grant created while it waits for compute.
-  expect((await call('turn',payload)).status).toBe(200);
-  let start!:()=>void, release!:()=>void;
-  const started=new Promise<void>(resolve=>{start=resolve;}); const held=new Promise<void>(resolve=>{release=resolve;});
-  vi.mocked(runner.experiment).mockImplementationOnce(async request=>{start(); await held; return {kind:'candidate',pixels:request.assets[0]!,report:{summary:'held',measurements:{}}};});
-  const hold=call('experiment',{version:GENERAL_IMAGE_PROTOCOL,taskId:'task',intentEpoch:0,program:'def edit(images, context): pass',assets:[source]});
-  await started;
-  let queued!:()=>void; const operationQueued=new Promise<void>(resolve=>{queued=resolve;});
-  const acquireSandbox=GeneralImageServiceScheduler.prototype.acquireSandbox;
-  const queueSpy=vi.spyOn(GeneralImageServiceScheduler.prototype,'acquireSandbox').mockImplementation(function(this:GeneralImageServiceScheduler, signal) { queued(); return acquireSandbox.call(this,signal); });
-  const unsafe=call('experiment',{version:GENERAL_IMAGE_PROTOCOL,taskId:'cohort-task',intentEpoch:0,program:'def edit(images, context): pass',assets:[source]});
-  await operationQueued; queueSpy.mockRestore();
-  let admissionQueued!:()=>void; const admissionWaiting=new Promise<void>(resolve=>{admissionQueued=resolve;});
-  const acquireTask=GeneralImageServiceScheduler.prototype.acquireTask;
-  const admissionSpy=vi.spyOn(GeneralImageServiceScheduler.prototype,'acquireTask').mockImplementation(function(this:GeneralImageServiceScheduler, id, signal) { admissionQueued(); return acquireTask.call(this,id,signal); });
-  const pendingGrant=call('cohort/item',{version:GENERAL_IMAGE_PROTOCOL,...receipt,itemId:'item-1',taskId:'cohort-task',source});
-  await admissionWaiting; admissionSpy.mockRestore();
-  release(); await hold;
-  expect((await unsafe).status).toBe(409); expect(runner.experiment).toHaveBeenCalledTimes(1);
-  const itemGrant=await pendingGrant; expect(itemGrant.status).toBe(200);
-  const go={version:GENERAL_IMAGE_PROTOCOL,...receipt,canaryItemId:'item-1',canaryTaskId:'cohort-task',candidatePixelDigest:await digestGeneralImagePixels(candidate)};
-  expect((await call('cohort/continue',go)).status).toBe(409);
-  expect((await call('turn',{...payload,taskId:'cohort-task'})).status).toBe(409);
-  const execution={definition,contentDigest,invocation,invocationDigest};
-  const experiment={version:GENERAL_IMAGE_PROTOCOL,taskId:'cohort-task',intentEpoch:0,program:definition.artifact.kind==='python'?definition.artifact.program:'',assets:[source],method:execution};
-  expect((await call('experiment',{...experiment,method:undefined})).status).toBe(409);
-  vi.mocked(runner.experiment).mockResolvedValueOnce({kind:'candidate',pixels:candidate,report:{summary:'computed',measurements:{}}});
-  expect((await call('experiment',experiment)).status).toBe(200);
-  const previews=[await createGeneralImagePreview(source,'source','source'),await createGeneralImagePreview(candidate,'candidate','candidate')];
-  const critic={...payload,taskId:'cohort-task',role:'critic',routing:{route:'critic',reason:'critic'},maxModelCostMicros:100000000,planAllowed:false,goal:manifest.goal,assets:[{id:'source',name:'Photo',role:'source',width:1,height:1}],previews:previews.map(p=>({...p,dataUrl:previews[0]!.dataUrl})),imageServicesAllowed:false,imageService:undefined,maxImageCostMicros:0,requirements:manifest.visualRequirements,cohortBinding:{cohortId:'cohort-1',itemId:'item-1',candidatePixelDigest:go.candidatePixelDigest}};
-  const callsBefore=vi.mocked(backend.propose).mock.calls.length;
-  expect((await call('turn',critic)).status).toBe(409);
-  expect(vi.mocked(backend.propose).mock.calls.length).toBe(callsBefore);
-  expect(events.map(event=>event.kind)).toEqual(['admission']);
-  vi.mocked(backend.propose).mockImplementationOnce(async request=>turnResult(request,{kind:'critique',verdict:'accept',summary:'checked',issues:[],metRequirementIds:['req-1'],unmetRequirementIds:[]}));
-  expect((await call('turn',{...critic,routing:{route:'expert-critic',reason:'cohort-canary'}})).status).toBe(200);
-  expect(vi.mocked(backend.propose).mock.calls.at(-1)?.[0].previews).toEqual(previews);
-  expect((await call('cohort/continue',go)).status).toBe(200);
-  expect(events.map(event=>event.kind)).toEqual(['admission','reserve','dispatch','settle']);
-  expect(events[1]).toMatchObject({kind:'reserve',category:'model',amountMicros:policy['expert-critic'].maxCostMicrosPerCall});
-  expect(events[3]).toMatchObject({kind:'settle',actualMicros:policy['expert-critic'].maxCostMicrosPerCall});
-  const secondManifest={...manifest,cohortId:'cohort-2'};
-  const secondReceipt=await (await call('cohort/admit',{version:GENERAL_IMAGE_PROTOCOL,manifest:secondManifest,manifestDigest:await digestGeneralImageCohortManifest(secondManifest)})).json();
-  expect((await call('cohort/item',{version:GENERAL_IMAGE_PROTOCOL,...secondReceipt,itemId:'item-1',taskId:'cohort-task-2',source})).status).toBe(200);
-  let computeStarted!:()=>void, cleanupStarted!:()=>void; const startedCompute=new Promise<void>(resolve=>{computeStarted=resolve;}); const startedCleanup=new Promise<void>(resolve=>{cleanupStarted=resolve;}); let aborted=false;
-  vi.mocked(runner.experiment).mockImplementationOnce(async (_request,signal)=>new Promise((_resolve,reject)=>{computeStarted(); signal.addEventListener('abort',()=>{aborted=true; reject(new Error('cancelled'));},{once:true});}));
-  vi.mocked(runner.cancel).mockImplementationOnce(async ()=>{cleanupStarted(); throw new Error('cleanup uncertain');});
-  const pendingCompute=call('experiment',{...experiment,taskId:'cohort-task-2'}).catch(()=>null);
-  await startedCompute; failRevoke=true;
-  const pendingStop=call('cohort/stop',{version:GENERAL_IMAGE_PROTOCOL,...secondReceipt});
-  await startedCleanup; await new Promise(resolve=>setImmediate(resolve));
-  expect(aborted).toBe(true); releaseRevoke();
-  expect((await pendingStop).status).toBe(502); await pendingCompute;
-  expect((await call('status')).status).toBe(503);
  });
  it('binds ordinary method qualification to the disclosed expert critic route', async () => {
   const {call,backend}=await fixture();
@@ -1110,7 +1027,7 @@ describe('paired worker HTTP boundary', () => {
  });
  it('does not turn an ordinary task grant or serialized variant into collection repair authority',async()=>{
   const events:CollectionJournalEvent[]=[],journal:CollectionJournal={status:'ready',events:()=>events,eventsSince:after=>events.slice(after),reserveCapacity:async()=>{},record:async event=>{events.push(event);},close:async()=>{}};
-  const {call,backend,runner}=await fixture(undefined,journal);
+  const {call,backend,runner}=await fixture(journal);
   backend.proposeCollectionRepair=vi.fn(async()=>{throw Error('unexpected repair dispatch');});
   expect((await call('turn',payload)).status).toBe(200);
   const collectionBinding={collectionId:'collection',manifestDigest:'a'.repeat(64),admissionId:'admission',executionEpoch:1,memberId:'member',attemptId:'attempt'};

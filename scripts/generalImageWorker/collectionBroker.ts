@@ -63,7 +63,7 @@ export interface CollectionChild {
 }
 export interface CollectionReservation { readonly child:CollectionChild; readonly category:'model'|'image'; readonly amountMicros:number }
 
-/** A distinct durable collection ledger admits finite children without manufacturing cohort grants. */
+/** A durable collection ledger admits each collection's finite children. */
 export class GeneralImageCollectionBroker {
   private readonly ledgers=new Map<string,Ledger>();
   private readonly sessions=new Map<string,Session>();
