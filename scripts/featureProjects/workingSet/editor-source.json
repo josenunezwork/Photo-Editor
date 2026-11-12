@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "198fe58d65616f677a0bf36e826f9dfdfa37b6f3",
-  "editorRevision": "198fe58d65616f677a0bf36e826f9dfdfa37b6f3",
+  "qualifiedBase": "f49c058ec96d5c852d4f26d8ab81acaa815fb5a3",
+  "editorRevision": "f49c058ec96d5c852d4f26d8ab81acaa815fb5a3",
   "files": [
     {
       "path": "index.html",
@@ -8981,8 +8981,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askCopy.ts",
-      "sha256": "b62085d23a77b1f195e0636201a630fbf5c4dabbbf71ad77e749c58e18235a79",
-      "bytes": 17905
+      "sha256": "3ded63849b842cdf6c96db61ccf2fbd62fe84cb19ee9979e84ea74aeb32f2e3c",
+      "bytes": 17962
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askPhotoPreview.ts",
