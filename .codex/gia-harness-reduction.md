@@ -51,7 +51,9 @@ Decisions:
    and model contract, the backend `selectRepresentative` method, the budgets type, and the shared child-slot pool.
 2. **Persisted strings do not change**, whatever the symbols are renamed to: the contact-sheet schema literal
    `general-image-cohort-contact-sheet-v1` and the digest domains `general-image-cohort-selection-policy-v1` and
-   `general-image-cohort-selection-decision-v1`. A test pins each literal.
+   `general-image-cohort-selection-decision-v1`. A test pins each literal. *Outcome: the policy domain was only ever
+   used by Sets — collections digest their policy under their own domain — so it was removed with them; the sheet
+   schema and the decision domain are kept and pinned.*
 3. IndexedDB stays at `DB_VERSION = 8` with the `imageCohorts` object store in place, because it holds the quota row
    collections share and store-name lists are pinned by tests. Nothing writes Set records any more.
 4. Saved Set records would otherwise count against the shared 128 MiB quota for ever with no screen to delete them.
