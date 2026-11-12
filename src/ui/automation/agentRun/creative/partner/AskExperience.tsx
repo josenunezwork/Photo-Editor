@@ -9,7 +9,7 @@ import { AskConversation } from './AskConversation';
 import { AskDecisionSlot } from './AskDecisionSlot';
 import { AskHeader } from './AskHeader';
 import { AskWorkspaceFrame, ASK_SHORT_CHROME } from './AskWorkspaceFrame';
-import { ASK_ANNOUNCEMENT_COPY, ASK_CONTROL_CLASS, ASK_COPY, ASK_REFUSAL_COPY, ASK_REQUEST_DRAFT_REFUSAL_COPY, askStageCopy } from './askCopy';
+import { ASK_ANNOUNCEMENT_COPY, ASK_CONTROL_CLASS, ASK_COPY, ASK_STARTERS, ASK_REFUSAL_COPY, ASK_REQUEST_DRAFT_REFUSAL_COPY, askStageCopy } from './askCopy';
 import type { AskBodyView, AskExperienceProps } from './askPresentationTypes';
 import { ASK_DRAFT_REPLACEMENT_COPY as REPLACEMENT_COPY } from '@/ui/automation/agentRun/creative/partner/host/askDraftReplacementCopy';
 
@@ -236,9 +236,13 @@ export function AskExperience(props: AskExperienceProps) {
         {view.successor ? <p className="text-[12px] leading-5 text-secondary">{view.successor.status === 'blocked' ? ASK_COPY.successorBlocked : ASK_COPY.keepQueued}</p> : null}
         {!view.source && !unboundAdmission ? <div className="grid gap-2">
           {draft.text ? <p className="text-[12px] leading-5 text-secondary">{ASK_COPY.noSourceDraft}</p> : null}
-          <div className="flex flex-wrap gap-2">
-            {onOpenPhoto ? <button type="button" className={ASK_CONTROL_CLASS} onClick={onOpenPhoto}>{ASK_COPY.openPhoto}</button> : null}
-            {onCreateDocument ? <button type="button" className={ASK_CONTROL_CLASS} onClick={onCreateDocument}>{ASK_COPY.createDocument}</button> : null}
+          {/* The invitation, not a second drop handler: the editor already accepts a photo dropped anywhere in the window. */}
+          <div data-ask-photo-target="true" className="grid justify-items-center gap-2 rounded border border-dashed border-control px-3 py-4 text-center">
+            <p className="text-[12px] leading-5 text-secondary">{ASK_COPY.dropPhoto}</p>
+            <div className="flex flex-wrap justify-center gap-2">
+              {onOpenPhoto ? <button type="button" className={ASK_CONTROL_CLASS} onClick={onOpenPhoto}>{ASK_COPY.openPhoto}</button> : null}
+              {onCreateDocument ? <button type="button" className={ASK_CONTROL_CLASS} onClick={onCreateDocument}>{ASK_COPY.createDocument}</button> : null}
+            </div>
           </div>
         </div> : null}
         {view.sourceStatus === 'changed' && onReconcileSource ? <button type="button" className={ASK_CONTROL_CLASS}
@@ -255,15 +259,23 @@ export function AskExperience(props: AskExperienceProps) {
       </div> : null}
       <div ref={conversationScrollRef} id={`${id}-body-conversation`} data-ask-conversation-scroll="true" hidden={displayBody !== 'conversation'} className={displayBody === 'conversation' ? taskWorkspaceActive ? 'flex min-h-0 flex-1 flex-col overflow-hidden' : 'min-h-32 flex-1 overflow-y-auto overscroll-contain p-3' : 'hidden'}>
         {slots?.workspaceSwitch}
+        {!simplifiedEmpty ? slots?.legacySwitch : null}
+        {/* A starter writes a first request into the composer and focuses it; it sends nothing. */}
+        {!taskWorkspaceActive && simplifiedEmpty && draft.text.length === 0 ? <div role="group" aria-label={ASK_COPY.starters} data-ask-starters="true" className="mb-3 flex flex-wrap gap-2">
+          {ASK_STARTERS.map(starter => <button type="button" key={starter.id} className={`${ASK_CONTROL_CLASS} rounded-full`}
+            onClick={() => { onDraftChange({ text: starter.text, context: view.inputContext }); inputRef.current?.focus({ preventScroll: true }); }}>{starter.label}</button>)}
+        </div> : null}
         {!taskWorkspaceActive ? <AskConversation view={view} messages={messages} onWithdrawClause={emit}
           onUseRequestAsDraft={onUseRequestAsDraft ? useRequestAsDraft : undefined}
           onReviewRequestReplacement={reviewingReplacement ? (messageId, owner) => {
             if (!composingRef.current) draftReplacement.onReviewReplacement(messageId, owner);
           } : undefined}
           requestDraftDisabledReason={reuseReason} requestDraftReasonId={`${id}-reuse-reason`} latestRequestRef={latestRequestRef} /> : null}
-        {!taskWorkspaceActive && (simplifiedEmpty || slots?.advanced) ? <details className="rounded border border-border"><summary className="focus-ring min-h-11 cursor-pointer p-3 text-[12px] text-primary">{ASK_COPY.advanced}</summary>
+        {!taskWorkspaceActive && (simplifiedEmpty || slots?.advanced) ? <details data-ask-advanced="true" className="rounded border border-border"><summary className="focus-ring min-h-11 cursor-pointer p-3 text-[12px] text-primary">{ASK_COPY.advanced}</summary>
           <div className="grid gap-3 border-t border-border p-3">
             {simplifiedEmpty ? <p className="text-[12px] leading-5 text-secondary">{ASK_COPY.conversationEmptyBody}</p> : null}
+            {simplifiedEmpty ? <p className="text-[12px] leading-5 text-secondary">{ASK_COPY.conversationEmptyExample}</p> : null}
+            {simplifiedEmpty ? slots?.legacySwitch : null}
             {slots?.advanced}
           </div>
         </details> : null}

@@ -48,12 +48,9 @@ export function AskConversation({ view, messages = [], onWithdrawClause, onUseRe
   return <div className="grid gap-3 text-[12px] leading-5 text-primary">
     {/* Conversation is the default body and the largest band, and before the first request it
         rendered nothing at all: the panel explained itself only in the manual. */}
-    {messages.length === 0 && view.brief === null ? <div className="grid gap-2 rounded border border-border p-3">
-      <p className="text-[12px] font-medium text-primary">{ASK_COPY.conversationEmptyTitle}</p>
-      <p className="text-[12px] leading-5 text-secondary">{ASK_COPY.conversationEmptyPrimer}</p>
-      <p className="text-[12px] leading-5 text-secondary">{ASK_COPY.conversationEmptyExample}</p>
-    </div> : null}
-    {onReviewRequestReplacement || onUseRequestAsDraft && requestDraftDisabledReason ? <p id={requestDraftReasonId} className="text-[12px] text-secondary">
+    {messages.length === 0 && view.brief === null ? <p data-ask-empty-reassurance="true" className="text-[12px] leading-5 text-secondary">{ASK_COPY.keepReassurance}</p> : null}
+    {/* The line describes the per-request controls, so it has nothing to say before a request exists. */}
+    {messages.length > 0 && (onReviewRequestReplacement || onUseRequestAsDraft && requestDraftDisabledReason) ? <p id={requestDraftReasonId} className="text-[12px] text-secondary">
       {requestDraftDisabledReason ?? ASK_COPY.reviewReplacementMeaning}</p> : null}
     {messages.length ? <ol className="grid gap-3">{messages.map(message => {
       const ordinal = message.role === 'user' ? message.requestOrdinal ?? ++requestOrdinal : null;

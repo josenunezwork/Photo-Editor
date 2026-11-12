@@ -5,7 +5,7 @@ import { CREATIVE_PARTNER_HOST_COPY as HOST_COPY } from '@/ui/automation/agentRu
 import { SERIES_COPY, seriesKeepCopy, seriesTargetLabel } from '@/ui/automation/agentRun/creative/partner/series/seriesCopy';
 import { ccSourceFixture, expectCcHitTarget, importCcFixture, readCcDocument } from './cc-fixtures';
 import { attachCpEvidence, keepPublicAsk, openPublicAsk, submitPublicAsk } from './cp-acceptance-fixtures';
-import { collectBrowserErrors, libraryApi, openFreshEditor } from './helpers';
+import { collectBrowserErrors, libraryApi, openFreshEditor, revealAskOptions } from './helpers';
 
 const COPY = SERIES_COPY;
 const PROJECT_NAME = 'Reviewed Series';
@@ -135,6 +135,7 @@ async function expectEmptyLauncher(host: Locator): Promise<Locator> {
 /** The general public route: the Ask header's Activity body owns the explicit Series entry. */
 async function openSeriesLauncherFromActivity(page: Page): Promise<Locator> {
   const host = askHost(page);
+  await revealAskOptions(host);
   const activity = host.getByRole('button', { name: ASK_COPY.activity, exact: true });
   await expectCcHitTarget(activity);
   await activity.click();
@@ -345,6 +346,7 @@ test('CP14/CP15 public series: Prepare writes no Library version and the exact s
   if (offered) await restore.getByRole('button', { name: 'Discard', exact: true }).click();
   await expect(restore).toHaveCount(0);
   const reopened = await openPublicAsk(page, 'hub');
+  await revealAskOptions(reopened);
   await reopened.getByRole('button', { name: ASK_COPY.activity, exact: true }).click();
   const card = reopened
     .getByRole('article')

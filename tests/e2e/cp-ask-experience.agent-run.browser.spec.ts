@@ -3,7 +3,7 @@ import { ASK_ANNOUNCEMENT_COPY, ASK_COPY, ASK_REFUSAL_COPY, askWithdrawLabel } f
 import { REGION_REVIEW_COPY } from '@/ui/automation/agentRun/creative/partner/regions/regionCopy';
 import { drawCcRegion, expectCcHitTarget, importCcFixture, readCcDocument } from './cc-fixtures';
 import { attachCpEvidence, cpCanvasArtifact as canvasArtifact, cpDocumentContent, cpIsAgentFamilyRequest, keepPublicAsk, openCpFixtureAsDocument, openPublicAsk, returnToAskFromEditorPanels, submitPublicAsk } from './cp-acceptance-fixtures';
-import { collectBrowserErrors, openFreshEditor } from './helpers';
+import { collectBrowserErrors, openFreshEditor, revealAskOptions } from './helpers';
 
 test('CP18 public Ask: reviewed local Keep survives later global Keep and native Undo/Redo', async ({ page }, testInfo) => {
   const errors = collectBrowserErrors(page);
@@ -155,6 +155,7 @@ test('CP18 public Ask: imported-photo words and caret survive Context and editor
   await composer.fill('Make it warmer');
   await composer.press('ArrowLeft');
   const caret = await composer.evaluate((element: HTMLTextAreaElement) => ({ start: element.selectionStart, end: element.selectionEnd }));
+  await revealAskOptions(host);
   await host.getByRole('button', { name: ASK_COPY.context, exact: true }).click();
   await host.getByRole('button', { name: ASK_COPY.returnToConversation, exact: true }).click();
   await host.getByRole('button', { name: ASK_COPY.showEditorPanels, exact: true }).click();

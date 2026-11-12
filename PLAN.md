@@ -63,6 +63,13 @@ remainder is tracked elsewhere or was superseded — the entry's *Status note* s
 
 ## Open work
 
+**Simpler UI programme (2026-11-12, owner direction).** Four directions were approved: Ask becomes photo, box and
+button; one primary action per screen; plain words for machinery terms; and results shown as the image with
+**Keep** / **Try Again**. ASK1 (the empty Ask panel, [spec](.codex/ask1-first-screen.md)) has landed with unit
+coverage and a browser check; its browser specs were updated but the full e2e suites have not been run. Next:
+Start-screen button weights, the plain-word rename pass, the before/after result view, the floating **Jobs**
+button overlap, and the running-task view.
+
 **Retail shelf tickets (2026-11-06).** The [retail ticket workflow](docs/RETAIL_TICKETS.md)
 produces US Letter sheets with 15 cut cards per page. It preserves each product,
 price and internal SKU literally and encodes the SKU as ordinary Code 128.

@@ -99,7 +99,28 @@ export function AskHeader({ view, activeBody, onBodyChange, onInput, onShowEdito
         onClick={() => { if (view.actions['set-scope'].enabled && view.inputContext) onInput({ type: 'set-scope', scope: { kind: 'whole-photo' }, context: view.inputContext }); }}>{ASK_COPY.useWholePhoto}</button> : null}
       {onClose ? <button type="button" className={ASK_CONTROL_CLASS} onClick={onClose}>{ASK_COPY.close}</button> : null}
     </div>
-    <div data-ask-header-secondary="true" className={`flex flex-wrap items-start gap-2 ${ASK_SHORT_CHROME.stackGap}`}>
+    {/* Before a first request the header is identity, the manual-panels escape and one disclosure. The escape stays in
+        the open because it is the only way back to the editor; the switcher and involvement are the same elements,
+        reached in one step, so the first screen is the photo and the composer. */}
+    {simplifiedEmpty ? <div className={`flex min-w-0 flex-wrap gap-2 ${ASK_SHORT_CHROME.escapeBasis}`}>
+      <button type="button" className={`${ASK_CONTROL_CLASS} flex-1`} onClick={onShowEditorPanels}>{ASK_COPY.showEditorPanels}</button>
+      {onRequestPeek ? <button type="button" className={ASK_CONTROL_CLASS} onClick={onRequestPeek}>{ASK_COPY.viewPhoto}</button> : null}
+    </div> : null}
+    {simplifiedEmpty ? <details data-ask-header-options="true" className="min-w-0">
+      <summary className="focus-ring min-h-11 cursor-pointer rounded border border-border px-3 py-2 text-[12px] text-primary">{ASK_COPY.moreOptions}</summary>
+      <div data-ask-header-secondary="true" className={`mt-2 flex flex-wrap items-start gap-2 ${ASK_SHORT_CHROME.stackGap}`}>
+        <nav className={`flex min-w-0 flex-1 basis-full flex-wrap gap-1 ${ASK_SHORT_CHROME.switcherBasis}`} aria-label={ASK_COPY.bodyNavigation}>
+          {(Object.keys(labels) as AskBody[]).map(body => <button type="button" key={body}
+            ref={body === 'conversation' ? conversationButtonRef : undefined} className={`${ASK_CONTROL_CLASS} flex-1 aria-[current=page]:bg-active`}
+            aria-current={body === activeBody ? 'page' : undefined} aria-controls={`${bodyId}-${body}`}
+            onClick={() => onBodyChange(body)}>{labels[body]}</button>)}
+        </nav>
+        <div className={`min-w-0 flex-1 basis-full ${ASK_SHORT_CHROME.involvementBasis} ${involvementIsSelect ? COMPACT_INVOLVEMENT_MEANING : ''}`}>
+          <AskInvolvementControl involvement={view.involvement} availability={view.actions['set-involvement']}
+            onChange={(involvement) => { onInput({ type: 'set-involvement', involvement }); }} />
+        </div>
+      </div>
+    </details> : <div data-ask-header-secondary="true" className={`flex flex-wrap items-start gap-2 ${ASK_SHORT_CHROME.stackGap}`}>
       {/* Switcher and manual-panels escape come first: involvement is the secondary one. */}
       <nav className={`flex min-w-0 flex-1 basis-full flex-wrap gap-1 ${ASK_SHORT_CHROME.switcherBasis}`} aria-label={ASK_COPY.bodyNavigation}>
         {(Object.keys(labels) as AskBody[]).map(body => <button type="button" key={body}
@@ -111,14 +132,10 @@ export function AskHeader({ view, activeBody, onBodyChange, onInput, onShowEdito
         <button type="button" className={`${ASK_CONTROL_CLASS} flex-1`} onClick={onShowEditorPanels}>{ASK_COPY.showEditorPanels}</button>
         {onRequestPeek ? <button type="button" className={ASK_CONTROL_CLASS} onClick={onRequestPeek}>{ASK_COPY.viewPhoto}</button> : null}
       </div>
-      {simplifiedEmpty ? <details className={`min-w-0 flex-1 basis-full ${ASK_SHORT_CHROME.involvementBasis}`}>
-        <summary className="focus-ring min-h-11 cursor-pointer rounded border border-border px-3 py-2 text-[12px] text-primary">{ASK_COPY.pacingDetails}</summary>
-        <div className={`mt-2 ${involvementIsSelect ? COMPACT_INVOLVEMENT_MEANING : ''}`}><AskInvolvementControl involvement={view.involvement} availability={view.actions['set-involvement']}
-          onChange={(involvement) => { onInput({ type: 'set-involvement', involvement }); }} /></div>
-      </details> : <div className={`min-w-0 flex-1 basis-full ${ASK_SHORT_CHROME.involvementBasis} ${involvementIsSelect ? COMPACT_INVOLVEMENT_MEANING : ''}`}>
+      <div className={`min-w-0 flex-1 basis-full ${ASK_SHORT_CHROME.involvementBasis} ${involvementIsSelect ? COMPACT_INVOLVEMENT_MEANING : ''}`}>
         <AskInvolvementControl involvement={view.involvement} availability={view.actions['set-involvement']}
           onChange={(involvement) => { onInput({ type: 'set-involvement', involvement }); }} />
-      </div>}
-    </div>
+      </div>
+    </div>}
   </header>;
 }

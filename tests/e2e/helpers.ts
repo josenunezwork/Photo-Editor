@@ -625,8 +625,21 @@ export async function selectAgentIntakePace(
   await workspace.locator('#agent-run-goal').focus();
 }
 
+/**
+ * ASK1: before a first request the Ask header keeps its body switcher and involvement inside **More Options**, and the
+ * conversation keeps the Agent Run exit inside **Advanced Details**. Opens whichever of the two is present and closed;
+ * a no-op once a request exists, where both sit in the open.
+ */
+export async function revealAskOptions(host: Locator): Promise<void> {
+  for (const selector of ['details[data-ask-header-options="true"]', 'details[data-ask-advanced="true"]']) {
+    const details = host.locator(selector);
+    if (await details.count() === 1 && await details.getAttribute('open') === null) await details.locator('summary').click();
+  }
+}
+
 export async function endAskAndOpenLegacyAgentRun(page: Page): Promise<Locator> {
   const host = askHost(page);
+  await revealAskOptions(host);
   const legacy = host.getByRole('button', { exact: true, name: CREATIVE_PARTNER_HOST_COPY.legacy });
   await expectHitTarget(legacy);
   await legacy.click();

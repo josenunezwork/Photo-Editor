@@ -67,7 +67,7 @@ Ask is a surface in its own right, and it has its own chapter — [Ask](ask.md).
 unless you specifically need what is below.
 
 This specialized workspace is one explicit step further in. Ask's **Conversation** includes
-**End Ask & Open Agent Run** at the top of its conversation body. It disposes the Ask session and does not carry its draft
+**End Ask & Open Agent Run** — inside **Advanced Details** before a first request, at the top of the conversation body after one. It disposes the Ask session and does not carry its draft
 across, which is why the button refuses while a Keep is still settling ("Wait for this Keep to
 settle before ending Ask").
 
@@ -164,7 +164,7 @@ evening portrait” when you are comfortable with the selected model choosing co
 schema-valid values and compatible observed targets. It is not a way to grant unrestricted access
 to the editor or your device.
 
-1. Open **Ask** and choose **End Ask & Open Agent Run** in the conversation.
+1. Open **Ask**, open **Advanced Details**, and choose **End Ask & Open Agent Run**.
 2. Enter the complete task in the goal field and leave the pace at **Don't stop**. This is the only
    task wording the run uses; it does not pause for routine clarification questions.
 3. Read the inline disclosure, **What this authorizes**, then choose **Make It**.

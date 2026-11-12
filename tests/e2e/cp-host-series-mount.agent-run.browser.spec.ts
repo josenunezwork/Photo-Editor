@@ -5,7 +5,7 @@ import { SERIES_COPY } from '@/ui/automation/agentRun/creative/partner/series/se
 import { CREATIVE_PARTNER_HOST_COPY as HOST_COPY } from '@/ui/automation/agentRun/creative/partner/host/creativePartnerHostCopy';
 import { expectCcHitTarget, importCcFixture, readCcDocument } from './cc-fixtures';
 import { attachCpEvidence, openPublicAsk } from './cp-acceptance-fixtures';
-import { collectBrowserErrors, libraryApi, openFreshEditor } from './helpers';
+import { collectBrowserErrors, libraryApi, openFreshEditor, revealAskOptions } from './helpers';
 
 /** Reads the actual Jobs series-draft store; a saved record is metadata, never runnable work. */
 async function savedSeriesRecordCount(page: import('@playwright/test').Page, projectId: string): Promise<number> {
@@ -28,6 +28,7 @@ test('CP19 public Ask: Review a Series opens an unprepared launcher that survive
   const host = await openPublicAsk(page);
 
   // Activity offers the explicit Series entry; opening it prepares nothing.
+  await revealAskOptions(host);
   await host.getByRole('button', { name: ASK_COPY.activity, exact: true }).click();
   const reviewSeries = host.getByRole('button', { name: HOST_COPY.reviewSeries, exact: true });
   await expectCcHitTarget(reviewSeries);
@@ -81,6 +82,7 @@ test('CP19 public Ask: Review a Series opens an unprepared launcher that survive
   await page.reload();
   await expect(page.locator('#project-hub')).toBeVisible();
   const reopened = await openPublicAsk(page, 'hub');
+  await revealAskOptions(reopened);
   await reopened.getByRole('button', { name: ASK_COPY.activity, exact: true }).click();
   const card = reopened
     .getByRole('article')

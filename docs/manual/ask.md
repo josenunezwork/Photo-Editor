@@ -6,7 +6,7 @@ until you press **Keep** — and a Keep is one ordinary editor change that nativ
 
 This chapter is the reference for Ask itself. The older, step-by-step
 [Agent Run](agent-run.md) workspace is a separate surface reached from inside Ask through
-**End Ask & Open Agent Run** in the conversation; if you are looking for proposal cards, the trust
+**End Ask & Open Agent Run** (inside **Advanced Details** until you send a first request); if you are looking for proposal cards, the trust
 dial, the Ledger drawer or Reviewed Procedures, that is the chapter you want.
 
 ---
@@ -94,6 +94,13 @@ and a full-height sheet over the canvas on a narrow one. It always has the same 
    Below that: the view switcher (**Conversation**, **Context**, **Activity**), the escapes
    **Show Editor Panels** and, where Ask is a sheet over the canvas, **View Photo**, and the
    **Involvement** control.
+
+   Before your first request the panel is deliberately shorter. The header shows only the escapes
+   and one closed **More Options** disclosure holding the view switcher and **Involvement**. The
+   conversation offers three **starting points** — **White Background**, **Add a Shadow** and
+   **Recolor…** — each of which writes a request into the composer for you to edit and send;
+   choosing one sends nothing. One line reminds you that nothing in your document changes until
+   you choose **Keep**. With no photo open, the same space shows where to drop or choose one.
 
 2. **The status band.** One line of stage text, the review and area controls that apply right now,
    and one live status region that speaks refusals and announcements. This is also where
@@ -727,8 +734,9 @@ Stop, so you can go on correcting *that* draft rather than starting over.
 
 **Advanced Details** is a collapsed section at the bottom of the conversation. It holds the
 full supported-treatment description and **Editing Method** controls described above.
-**End Ask & Open Agent Run** at the top of the
-conversation body opens the specialized workspace with pace and review controls.
+**End Ask & Open Agent Run** opens the specialized workspace with pace and review controls. Before
+your first request it sits inside **Advanced Details**; once a request exists it is at the top of
+the conversation body.
 
 It ends the Ask session — its draft is not carried across — and opens the
 [Agent Run](agent-run.md) intake, where **Make It**, the pace, **Mark a region** and **Steps** sit

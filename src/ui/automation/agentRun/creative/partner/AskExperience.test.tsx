@@ -7,7 +7,7 @@ import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePa
 import { AskExperience, type AskExperienceProps } from './AskExperience';
 import { AskCanvasStatus } from './AskCanvasStatus';
 import type { AskBodyView, AskDraft } from './askPresentationTypes';
-import { ASK_COPY, ASK_REFUSAL_COPY } from './askCopy';
+import { ASK_COPY, ASK_REFUSAL_COPY, ASK_STARTERS } from './askCopy';
 
 afterEach(cleanup);
 
@@ -22,17 +22,40 @@ function noSource(): CreativeAssignmentViewV1 {
 }
 
 describe('Ask controlled continuity and admission', () => {
-  it('keeps the first request focused on the photo identity, primer, and composer', () => {
+  it('withdraws the starters once the composer holds words', () => {
     const view = creativeAssignmentViewFixtureV1({ brief: null });
-    render(<AskExperience {...props({ view, sourceLabel: 'Portrait' })} />);
+    render(<AskExperience {...props({ view, draft: { text: 'Warmer', context: view.inputContext } })} />);
+    expect(screen.queryByRole('group', { name: ASK_COPY.starters })).toBeNull();
+  });
+
+  it('keeps the first request to the photo identity, starters and composer, with everything else one disclosure away', () => {
+    const view = creativeAssignmentViewFixtureV1({ brief: null });
+    const onDraftChange = vi.fn();
+    render(<AskExperience {...props({ view, sourceLabel: 'Portrait', onDraftChange, slots: { legacySwitch: <section aria-label="Older workspace">Agent Run offer</section> } })} />);
     expect(screen.getByText('Portrait')).toBeTruthy();
-    expect(screen.getByText(ASK_COPY.conversationEmptyTitle)).toBeTruthy();
-    expect(screen.getByText(ASK_COPY.conversationEmptyPrimer)).toBeTruthy();
+    expect(screen.getByText(ASK_COPY.keepReassurance)).toBeTruthy();
     const advanced = screen.getByText(ASK_COPY.advanced).closest('details');
     expect(advanced).not.toBeNull();
+    expect(advanced!.open).toBe(false);
     expect(within(advanced!).getByText(ASK_COPY.conversationEmptyBody)).toBeTruthy();
+    expect(within(advanced!).getByText(ASK_COPY.conversationEmptyExample)).toBeTruthy();
+    // ASK1: the route to the older workspace is inside Advanced Details before a first request, and nowhere else.
+    expect(within(advanced!).getByRole('region', { name: 'Older workspace' })).toBeTruthy();
+    expect(screen.getAllByText('Agent Run offer')).toHaveLength(1);
     expect(screen.getByRole('textbox', { name: ASK_COPY.initialLabel })).toBeTruthy();
-    expect(screen.getByText(ASK_COPY.pacingDetails)).toBeTruthy();
+    // The body switcher, the manual-panels escape and involvement share one closed disclosure in the header.
+    const options = screen.getByText(ASK_COPY.moreOptions).closest('details');
+    expect(options).not.toBeNull();
+    expect(options!.open).toBe(false);
+    expect(within(options!).getByRole('navigation', { name: ASK_COPY.bodyNavigation })).toBeTruthy();
+    // The way back to the editor is never behind a disclosure.
+    expect(screen.getByRole('button', { name: ASK_COPY.showEditorPanels }).closest('details')).toBeNull();
+    expect(screen.queryByText(ASK_COPY.pacingDetails)).toBeNull();
+    // A starter writes the composer through the draft owner and sends nothing.
+    const starters = screen.getByRole('group', { name: ASK_COPY.starters });
+    expect(within(starters).getAllByRole('button').map(button => button.textContent)).toEqual(ASK_STARTERS.map(starter => starter.label));
+    fireEvent.click(within(starters).getByRole('button', { name: ASK_STARTERS[1]!.label }));
+    expect(onDraftChange).toHaveBeenCalledWith({ text: ASK_STARTERS[1]!.text, context: view.inputContext });
     expect(screen.getByText('Ready for your next direction.').className).toContain('sr-only');
   });
 
@@ -44,7 +67,8 @@ describe('Ask controlled continuity and admission', () => {
     expect(screen.queryByRole('textbox')).toBeNull();
     expect(screen.queryByRole('navigation', { name: ASK_COPY.bodyNavigation })).toBeNull();
     expect(screen.queryByText('Advanced Ask')).toBeNull();
-    expect(screen.queryByText(ASK_COPY.conversationEmptyTitle)).toBeNull();
+    expect(screen.queryByText(ASK_COPY.keepReassurance)).toBeNull();
+    expect(screen.queryByRole('group', { name: ASK_COPY.starters })).toBeNull();
   });
 
   it('retains words through cancelled subject selection and does not submit on photo arrival', () => {

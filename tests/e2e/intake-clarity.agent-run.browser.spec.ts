@@ -13,6 +13,7 @@ import {
   expectHitTarget,
   openFreshEditor,
   selectAgentIntakePace,
+  revealAskOptions,
 } from './helpers';
 
 for (const viewport of [{ width: 1280, height: 720 }, { width: 390, height: 720 }, { width: 390, height: 420 }]) {
@@ -24,6 +25,9 @@ for (const viewport of [{ width: 1280, height: 720 }, { width: 390, height: 720 
     const ask = askHost(page);
     await expect(ask.locator('[data-ask-composer="true"]')).toBeVisible();
     const legacy = ask.getByRole('button', { name: CREATIVE_PARTNER_HOST_COPY.legacy, exact: true });
+    // ASK1: before a first request the exit is one disclosure away, inside Advanced Details, and nowhere else.
+    await expect(ask.locator('[data-ask-advanced="true"]')).not.toHaveAttribute('open', '');
+    await revealAskOptions(ask);
     await expect(legacy).toHaveCount(1);
     await expect(legacy).toBeVisible();
     if (viewport.height >= 720) {
@@ -33,7 +37,7 @@ for (const viewport of [{ width: 1280, height: 720 }, { width: 390, height: 720 
         return hit !== null && element.contains(hit);
       })).toBe(true);
     }
-    expect(await legacy.evaluate(element => element.closest('details') === null)).toBe(true);
+    expect(await legacy.evaluate(element => element.closest('details')?.getAttribute('data-ask-advanced'))).toBe('true');
     await expect(ask.getByRole('button', { name: ASK_COPY.markArea, exact: true })).toHaveCount(0);
     await expect(ask.getByRole('button', { name: CREATIVE_PARTNER_HOST_COPY.compareTaste, exact: true })).toHaveCount(0);
 

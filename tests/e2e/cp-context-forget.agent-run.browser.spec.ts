@@ -4,7 +4,7 @@ import { CONTEXT_COPY } from '@/ui/automation/agentRun/creative/partner/context/
 import { recoveryDismissalNote } from '@/ui/canvas/recoverySessionCopy';
 import { importCcFixture, readCcDocument } from './cc-fixtures';
 import { attachCpEvidence, keepPublicAsk, openPublicAsk, submitPublicAsk } from './cp-acceptance-fixtures';
-import { libraryApi, openFreshEditor } from './helpers';
+import { libraryApi, openFreshEditor, revealAskOptions } from './helpers';
 
 /**
  * CP12/CP13 project Forget through mounted public UI only. Both saved directions
@@ -18,6 +18,7 @@ test('CP12 public Forget: one project loses its saved context while another proj
   const original = await importCcFixture(page, 'CP12 forget source');
   const host = await openPublicAsk(page);
   await submitPublicAsk(page, 'Make it warmer');
+  await revealAskOptions(host);
   await host.getByRole('button', { name: ASK_COPY.context, exact: true }).click();
   const chooser = host.getByRole('combobox', { name: CONTEXT_COPY.projectSelection, exact: true });
 
@@ -44,6 +45,7 @@ test('CP12 public Forget: one project loses its saved context while another proj
   await openFreshEditor(second);
   const target = await importCcFixture(second, 'CP12 forget target');
   const secondHost = await openPublicAsk(second);
+  await revealAskOptions(secondHost);
   await secondHost.getByRole('button', { name: ASK_COPY.context, exact: true }).click();
   await secondHost.getByRole('combobox', { name: CONTEXT_COPY.projectSelection, exact: true }).selectOption(projectA.id);
   const boundToA = secondHost.getByRole('article', { name: CONTEXT_COPY.record('Evening amber'), exact: true });
@@ -110,6 +112,7 @@ test('CP12 public Forget: one project loses its saved context while another proj
   if (offered) await restore.getByRole('button', { name: /^Close .+ dialog$/ }).click();
   await expect(restore).toHaveCount(0);
   const reopened = await openPublicAsk(page, 'hub');
+  await revealAskOptions(reopened);
   await reopened.getByRole('button', { name: ASK_COPY.context, exact: true }).click();
   await reopened.getByRole('combobox', { name: CONTEXT_COPY.projectSelection, exact: true }).selectOption(projectA.id);
   await expect(reopened.getByText(CONTEXT_COPY.forgottenState, { exact: true })).toBeVisible();

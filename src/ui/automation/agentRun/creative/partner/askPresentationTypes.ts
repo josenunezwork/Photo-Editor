@@ -65,6 +65,8 @@ export interface AskSlots {
   readonly sourceActions?: ReactNode;
   /** A host-owned route to another workspace; rendering it never changes the assignment. */
   readonly workspaceSwitch?: ReactNode;
+  /** The route to the older Agent Run workspace: beside the conversation, or inside Advanced Details before a first request. */
+  readonly legacySwitch?: ReactNode;
   readonly context?: ReactNode;
   readonly activity?: ReactNode;
   /** Reviewed series body. Rendering it neither creates a runtime nor prepares anything. */

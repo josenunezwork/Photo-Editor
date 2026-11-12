@@ -1474,5 +1474,6 @@ test('the task takes over Ask with one task surface and restores parent navigati
   await expect(launch).toBeVisible();
   await expect(launch).toBeFocused();
   await expect(host.locator('[data-ask-composer-band="true"]')).toHaveCount(1);
-  await expect(host.getByRole('navigation', { name: ASK_COPY.bodyNavigation, exact: true })).toBeVisible();
+  // ASK1: before a first request the switcher is restored inside the header's closed More Options disclosure.
+  await expect(host.locator('[data-ask-header-options="true"] nav')).toHaveCount(1);
 });

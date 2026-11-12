@@ -3,7 +3,7 @@ import { ASK_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { CONTEXT_COPY } from '@/ui/automation/agentRun/creative/partner/context/contextCopy';
 import { expectCcHitTarget, importCcFixture, readCcDocument } from './cc-fixtures';
 import { attachCpEvidence, keepPublicAsk, openPublicAsk, submitPublicAsk } from './cp-acceptance-fixtures';
-import { collectBrowserErrors, libraryApi, openFreshEditor } from './helpers';
+import { collectBrowserErrors, libraryApi, openFreshEditor, revealAskOptions } from './helpers';
 
 test('CP19 public context: a written intention becomes the live request while unsent words and the Library are untouched', async ({ page }, testInfo) => {
   const errors = collectBrowserErrors(page);
@@ -22,6 +22,7 @@ test('CP19 public context: a written intention becomes the live request while un
   const unsent = 'Do not lose these next words';
   await composer.fill(unsent);
 
+  await revealAskOptions(host);
   await host.getByRole('button', { name: ASK_COPY.context, exact: true }).click();
   await host.getByRole('combobox', { name: CONTEXT_COPY.projectSelection, exact: true }).selectOption(project.id);
   // A written boundary is the only preference this surface composes; the compared save path went

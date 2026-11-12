@@ -25,6 +25,10 @@ export const ASK_COPY = Object.freeze({
   source: 'Assignment photo', showEditorPanels: 'Show Editor Panels', openAsk: 'Open Ask',
   viewPhoto: 'View Photo', close: 'Close Ask', advanced: 'Advanced Details',
   pacingDetails: 'Choose How Ask Helps',
+  moreOptions: 'More Options',
+  dropPhoto: 'Drop a photo anywhere in the window, or choose one.',
+  starters: 'Starting points',
+  keepReassurance: 'Nothing in your document changes until you choose Keep.',
   markArea: 'Mark Area', markUnavailable: 'Prepare a checked draft before marking an area.',
   initialLabel: 'What would you like to change?', correctionLabel: 'What would you change next?',
   initialPlaceholder: 'Describe the change you want', correctionPlaceholder: 'Continue shaping this photo',
@@ -65,8 +69,6 @@ export const ASK_COPY = Object.freeze({
   failedAction: 'That action could not be completed. Your words are retained; review the current state before trying again.',
   staleDraft: 'These words refer to an earlier view. Review their context before sending.',
   useCurrentDraft: 'Use on Current Draft',
-  conversationEmptyTitle: 'Describe the Change',
-  conversationEmptyPrimer: 'Describe the change you want. Ask prepares a draft on this photo; your document changes only when you choose Keep.',
   conversationEmptyBody: `Ask works with ${ASK_TREATMENT_LIST}. It prepares a draft on your photo and checks it; nothing changes your document until you choose Keep.`,
   conversationEmptyExample: 'For example: “warm this up and lift the shadows a little.”',
 });
@@ -228,3 +230,10 @@ export function askCharacterCount(length: number, limit: number): string {
 export function askComposerLabel(continuation: boolean): string {
   return continuation ? ASK_COPY.correctionLabel : ASK_COPY.initialLabel;
 }
+
+/** First-request starters for the empty state: a chip writes its sentence into the composer and sends nothing. */
+export const ASK_STARTERS: readonly Readonly<{ id: string; label: string; text: string }>[] = Object.freeze([
+  Object.freeze({ id: 'white-background', label: 'White Background', text: 'Put the product on a pure white background, centered, filling most of the frame.' }),
+  Object.freeze({ id: 'contact-shadow', label: 'Add a Shadow', text: 'Add a soft, natural contact shadow under the product.' }),
+  Object.freeze({ id: 'recolor', label: 'Recolor…', text: 'Recolor the product to ' }),
+]);

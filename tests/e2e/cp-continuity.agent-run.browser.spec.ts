@@ -11,7 +11,7 @@ for (const mode of ['guide', 'collaborate', 'finish-draft'] as const) {
     await openFreshEditor(page);
     const original = await importCcFixture(page, `CP18 ${mode}`);
     const host = await openPublicAsk(page);
-    await host.getByText(ASK_COPY.pacingDetails, { exact: true }).click();
+    await host.getByText(ASK_COPY.moreOptions, { exact: true }).click();
     const control = host.getByRole('combobox', { name: ASK_COPY.involvement, exact: true });
     await expect(control).toBeVisible();
     await control.selectOption(mode);

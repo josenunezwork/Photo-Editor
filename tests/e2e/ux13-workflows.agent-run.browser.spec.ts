@@ -99,7 +99,7 @@ test('UX13 Ask keeps a first request in its stable composer while optional pacin
   await openLayeredSample(page);
   const ask = await openPublicAsk(page);
   const composer = ask.locator('[data-ask-composer="true"]');
-  const pacing = ask.getByText(ASK_COPY.pacingDetails, { exact: true });
+  const pacing = ask.getByText(ASK_COPY.moreOptions, { exact: true });
 
   await expect(composer).toBeFocused();
   await expect(pacing).toBeVisible();

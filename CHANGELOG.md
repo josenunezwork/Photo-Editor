@@ -15,6 +15,14 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 ## [Unreleased]
 
 ### Added
+
+- **Ask's first screen is the photo, three starting points and the composer (ASK1, 2026-11-12).** Before a first
+  request the header keeps **Show Editor Panels** in the open and folds the view switcher and Involvement into one
+  closed **More Options** disclosure; the conversation offers **White Background**, **Add a Shadow** and
+  **Recolor…**, which write an editable request into the composer and send nothing; the explainer card is one line
+  (nothing changes until Keep); the Agent Run exit moves into **Advanced Details** until a request exists; and with
+  no photo open the panel shows a drop target. Once a request exists the panel is unchanged. Spec:
+  [.codex/ask1-first-screen.md](.codex/ask1-first-screen.md).
 - With the local image worker's toolkit image, image tasks can frame a product to a stated fill on a flat background and recolour a surface to a stated colour as measured, repeatable steps, and can ground a product with a contact shadow using separate subject and floor regions.
 - Supported Photoshop imports can retain bounded embedded Smart Object originals as inert provenance in native version 7 projects; preview edits do not change those originals.
 - Eligible non-clipped RGB8 composite Levels layers in Photoshop files import as editable native adjustments. Import warnings identify unsupported settings, discarded Fill opacity and adjustments omitted when only a flattened composite is available.

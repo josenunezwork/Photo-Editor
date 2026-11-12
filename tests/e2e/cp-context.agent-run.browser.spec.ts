@@ -3,7 +3,7 @@ import { ASK_COPY, ASK_REFUSAL_COPY } from '@/ui/automation/agentRun/creative/pa
 import { CONTEXT_COPY } from '@/ui/automation/agentRun/creative/partner/context/contextCopy';
 import { importCcFixture, readCcDocument } from './cc-fixtures';
 import { attachCpEvidence, keepPublicAsk, openPublicAsk, submitPublicAsk } from './cp-acceptance-fixtures';
-import { libraryApi, openFreshEditor } from './helpers';
+import { libraryApi, openFreshEditor, revealAskOptions } from './helpers';
 
 test('CP18 public context: saved direction influences an explicit request and cross-tab deletion revokes only the pending Keep', async ({ page, context }, testInfo) => {
   await openFreshEditor(page);
@@ -13,6 +13,7 @@ test('CP18 public context: saved direction influences an explicit request and cr
   const original = await importCcFixture(page, 'CP18 direction source');
   const host = await openPublicAsk(page);
   await submitPublicAsk(page, 'Make it warmer');
+  await revealAskOptions(host);
   await host.getByRole('button', { name: ASK_COPY.context, exact: true }).click();
   await host.getByRole('combobox', { name: CONTEXT_COPY.projectSelection, exact: true }).selectOption(project.id);
   await host.getByRole('button', { name: CONTEXT_COPY.saveDirectionOpen, exact: true }).click();
@@ -28,6 +29,7 @@ test('CP18 public context: saved direction influences an explicit request and cr
   await openFreshEditor(second);
   const target = await importCcFixture(second, 'CP18 direction target');
   const targetHost = await openPublicAsk(second);
+  await revealAskOptions(targetHost);
   await targetHost.getByRole('button', { name: ASK_COPY.context, exact: true }).click();
   await targetHost.getByRole('combobox', { name: CONTEXT_COPY.projectSelection, exact: true }).selectOption(project.id);
   const included = targetHost.getByRole('article', { name: CONTEXT_COPY.record('Restrained warmth'), exact: true });

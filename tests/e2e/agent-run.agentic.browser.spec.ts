@@ -842,7 +842,7 @@ test('CP18 agentic Ask: explicit sharing admits one bounded model revision and K
   await waitForCanvasToFit(page);
   const original = await agenticStatus(page);
   expect(original).toEqual({ ...imported, viewport: original.viewport });
-  await host.getByText(ASK_COPY.pacingDetails, { exact: true }).click();
+  await host.getByText(ASK_COPY.moreOptions, { exact: true }).click();
   const involvement = host.getByRole('combobox', { name: ASK_COPY.involvement, exact: true });
   await expect(involvement).toBeVisible();
   await involvement.selectOption('finish-draft');

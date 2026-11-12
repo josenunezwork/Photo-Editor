@@ -491,17 +491,18 @@ describe('Ask production workspace host', () => {
     expect(useAgentWorkspaceStore.getState().surface).toBe('legacy');
   });
 
-  it('carries one guarded Agent Run exit beside the Ask conversation', async () => {
+  it('carries one guarded Agent Run exit, inside Advanced Details before a first request', async () => {
     sessionFixture();
     useAgentWorkspaceStore.setState({ surface: 'ask', open: true });
     render(<CreativePartnerWorkspaceHost active presentation="column" onLegacy={vi.fn()} />);
     await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
 
     const legacy = screen.getByRole('button', { name: HOST_COPY.legacy });
+    // ASK1 (owner direction, 2026-11-12): the first screen is the photo, starters and composer, so the exit to the older
+    // workspace is one disclosure away until a request exists.
     const disclosure = legacy.closest('details');
-    expect(disclosure).toBeNull();
+    expect(disclosure).toBe(screen.getByText(ASK_COPY.advanced).closest('details'));
     expect(screen.getByText(HOST_COPY.legacyMeaning)).not.toBeNull();
-    expect(legacy.compareDocumentPosition(screen.getByText(ASK_COPY.advanced)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.getAllByRole('button', { name: HOST_COPY.legacy })).toHaveLength(1);
   });
 
