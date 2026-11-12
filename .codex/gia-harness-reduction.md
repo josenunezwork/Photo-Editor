@@ -40,7 +40,34 @@ returns only the English word.
 
 ## Lane B — Sets (second)
 
-*Decisions recorded after recon.*
+Remove "Edit a Set" (code name cohort): its UI folder and entry, `generalImageCohortController`, the method item
+runner and selection it alone uses, the cohort worker client, the worker's `/v1/cohort/*` routes, broker and journal,
+`cohortBinding` and the `cohort-canary` reason, and the repair-draft flow that only a Set produces
+(`repairDraft`, `openGeneralImageRepairSource`, `repairContext`). Collections and saved methods keep working.
+
+Decisions:
+
+1. What collections use at runtime moves under collection names: representative (sample) selection protocol, types
+   and model contract, the backend `selectRepresentative` method, the budgets type, and the shared child-slot pool.
+2. **Persisted strings do not change**, whatever the symbols are renamed to: the contact-sheet schema literal
+   `general-image-cohort-contact-sheet-v1` and the digest domains `general-image-cohort-selection-policy-v1` and
+   `general-image-cohort-selection-decision-v1`. A test pins each literal.
+3. IndexedDB stays at `DB_VERSION = 8` with the `imageCohorts` object store in place, because it holds the quota row
+   collections share and store-name lists are pinned by tests. Nothing writes Set records any more.
+4. Saved Set records would otherwise count against the shared 128 MiB quota for ever with no screen to delete them.
+   They are purged once, when the collection store is first opened, and the quota row is recomputed from collection
+   usage alone. Project delete/forget/erase keep cleaning the store. This deletes saved Set history; the changelog
+   says so.
+5. The worker stops emitting `cohortCapabilities` and `cohortSelection`, and the browser stops accepting them, in one
+   commit. The protocol stays `general-image-v13`.
+6. The worker no longer opens a cohort journal. An existing journal file is left on disk untouched.
+7. ADR 0093's "Compute-only image sets" amendment gets a "Withdrawn 2026-11-12" note; ADR 0094's references to Sets
+   are reworded to stand alone. `.codex/gia-image-cohorts.md` is deleted and links to it fixed;
+   `.codex/gia-representative-selection.md` stays if collections use it, reworded for collections.
+
+Proof: collection and method suites pass with assertions unchanged except where they named a Set; the literal pins
+of decision 2; a purge test (Set rows gone, quota equals collection usage, collection rows untouched); `grep -ri
+cohort` over source returns only the kept store name, the three persisted literals and their pins.
 
 ## Lane A — SAM 3.1 as the only segmenter (third)
 
