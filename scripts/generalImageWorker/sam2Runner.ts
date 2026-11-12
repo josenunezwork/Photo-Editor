@@ -3,6 +3,7 @@ import { spawn as nodeSpawn, type ChildProcessWithoutNullStreams } from 'node:ch
 import { access, readFile, readdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
 
+import { SamCleanupUncertainError } from './samCleanup';
 import { SAM2_CHECKPOINT_SHA256, SAM2_MAX_WIRE_BYTES, SAM2_MODEL_ID, SAM2_VERSION, parseSam2Request, parseSam2Response, type Sam2Request, type Sam2Response, type Sam2Status } from '@/lib/segmentation/sam2Protocol';
 
 const MUGGLED_SAM_TREE_SHA256 = 'd3e32dddf3a621756a3eae268da87e1d1a20d99923b73605dccd8bf85329cf79';
@@ -23,10 +24,7 @@ interface Pending {
 }
 interface Ready { resolve(): void; reject(error: Error): void }
 
-/** An unconfirmed child exit keeps the broker closed to further compute. */
-export class Sam2CleanupUncertainError extends Error {
-  constructor() { super('sam-child-cleanup-uncertain'); this.name = 'Sam2CleanupUncertainError'; }
-}
+export { SamCleanupUncertainError as Sam2CleanupUncertainError } from './samCleanup';
 
 /** Owns one fixed native child from spawn through confirmed exit, including initialization. */
 export class Sam2Runner {
@@ -187,7 +185,7 @@ export class Sam2Runner {
         if (child && !this.didExit) {
           if (!child.killed) child.kill('SIGKILL');
           await new Promise<void>((resolveExit, rejectExit) => {
-            const timer = setTimeout(() => rejectExit(new Sam2CleanupUncertainError()), 5000);
+            const timer = setTimeout(() => rejectExit(new SamCleanupUncertainError()), 5000);
             void this.exited!.then(() => { clearTimeout(timer); resolveExit(); });
           });
         }

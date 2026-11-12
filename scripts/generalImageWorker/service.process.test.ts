@@ -29,7 +29,7 @@ import { digestGeneralImageMethodDefinition, digestGeneralImageMethodInvocation 
 import type { GeneralImageMethodDefinition, GeneralImageMethodInvocation } from '@/lib/automation/generalImage/methodTypes';
 import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
 import { createGeneralImageWorkerClient } from '@/lib/automation/generalImage/client';
-import { Sam2CleanupUncertainError } from './sam2Runner';
+import { SamCleanupUncertainError } from './samCleanup';
 import { GeneralImageServiceScheduler } from './serviceScheduler';
 import { createGeneralImageWorkerService, type GeneralImageWorkerBackend, type GeneralImageComputeRunner, type GeneralImageWorkerService, type Sam31WorkerRunner } from './service';
 import type { GeneralImageModelRequest, GeneralImageModelTurnResult, GeneralImageProposal } from '@/lib/automation/generalImage/types';
@@ -409,7 +409,7 @@ describe('paired worker HTTP boundary', () => {
  });
  it('closes further admission when native process cleanup is uncertain', async () => {
   const { call, sam2, backend } = await fixture();
-  sam2.segment.mockRejectedValueOnce(new Sam2CleanupUncertainError());
+  sam2.segment.mockRejectedValueOnce(new SamCleanupUncertainError());
   const request = { version: SAM2_VERSION, requestId: 'sam_1', source: { width: 1, height: 1, rgbaBase64: 'AAAAAA==', sha256: 'a'.repeat(64) }, prompts: { foreground: [[0.5, 0.5]], background: [], box: null } };
   expect((await call('sam/segment', request)).status).toBe(502);
   expect((await call('turn', payload)).status).toBe(503);

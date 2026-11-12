@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { SAM31_CHECKPOINT_SHA256, SAM31_MODEL_ID, SAM31_VERSION, type Sam31Request } from '@/lib/segmentation/sam31Protocol';
 import { Sam31Runner, type Sam31Spawn } from './sam31Runner';
-import { Sam2CleanupUncertainError } from './sam2Runner';
+import { SamCleanupUncertainError } from './samCleanup';
 afterEach(() => vi.useRealTimers());
 interface FakeChild extends EventEmitter { stdin: PassThrough; stdout: PassThrough; stderr: PassThrough; killed: boolean; kill(signal?: NodeJS.Signals): boolean }
 function fixture() {
@@ -37,7 +37,7 @@ describe('SAM 3.1 native runner lifecycle', () => {
 
   it('retains a cleanup failure when a killed child never confirms its exit', async () => {
     const { runner, child } = fixture(); const status = runner.warmup(new AbortController().signal); await turn(); ready(child); await status;
-    vi.useFakeTimers(); const closing = runner.close(); const rejected = expect(closing).rejects.toBeInstanceOf(Sam2CleanupUncertainError);
+    vi.useFakeTimers(); const closing = runner.close(); const rejected = expect(closing).rejects.toBeInstanceOf(SamCleanupUncertainError);
     await vi.advanceTimersByTimeAsync(5000); await rejected; expect(child.killed).toBe(true); child.emit('close', null);
   });
   it('waits for the qualified handshake and preserves score kinds', async () => {

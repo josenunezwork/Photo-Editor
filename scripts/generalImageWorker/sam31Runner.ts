@@ -5,7 +5,7 @@ import { access, lstat, readFile, readdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
 
 import { SAM31_CHECKPOINT_SHA256, SAM31_MAX_WIRE_BYTES, SAM31_MODEL_ID, SAM31_VERSION, parseSam31Request, parseSam31Response, type Sam31Request, type Sam31Response, type Sam31Status } from '@/lib/segmentation/sam31Protocol';
-import { Sam2CleanupUncertainError } from './sam2Runner';
+import { SamCleanupUncertainError } from './samCleanup';
 
 const MUGGLED_SAM_TREE_SHA256 = 'd3e32dddf3a621756a3eae268da87e1d1a20d99923b73605dccd8bf85329cf79';
 const MUGGLED_SAM31_BPE_SHA256 = '0a2832453002b600dbf349ffed3ac7ed43b404da059b9229f2138313f473839b';
@@ -143,7 +143,7 @@ export class Sam31Runner {
       try {
         if (child && !this.didExit) {
           if (!child.killed) child.kill('SIGKILL');
-          await new Promise<void>((resolveExit, rejectExit) => { const timer = setTimeout(() => rejectExit(new Sam2CleanupUncertainError()), 5000); void this.exited!.then(() => { clearTimeout(timer); resolveExit(); }); });
+          await new Promise<void>((resolveExit, rejectExit) => { const timer = setTimeout(() => rejectExit(new SamCleanupUncertainError()), 5000); void this.exited!.then(() => { clearTimeout(timer); resolveExit(); }); });
         }
       } catch (cleanupError) { failure = cleanupError instanceof Error ? cleanupError : new Error('sam31-child-cleanup-uncertain'); throw failure; }
       finally { this.child = null; pending?.reject(failure); }

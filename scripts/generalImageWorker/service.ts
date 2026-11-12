@@ -68,7 +68,7 @@ import { ImageServiceFailure } from './imageServiceFailure';
 import { validImageMethodExecution, validMethodExecution } from './methodExecution';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
-import { Sam2CleanupUncertainError } from './sam2Runner';
+import { SamCleanupUncertainError } from './samCleanup';
 import { GeneralImageTaskRegionRegistry, generalImageRegionRefusalReason, type GeneralImageTaskRegionCapacityReservation } from './taskRegionRegistry';
 import { GeneralImageServiceScheduler, GeneralImageSchedulerBusyError } from './serviceScheduler';
 import { readExactDataRecord } from '@/lib/automation/core/exactData';
@@ -1387,7 +1387,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
       }
     } catch (error) {
       if(error instanceof GeneralImageSchedulerBusyError){send(response,429,{code:'busy'},origin);return;}
-      if (error instanceof Sam2CleanupUncertainError) {
+      if (error instanceof SamCleanupUncertainError) {
         closing = true;
         for (const pendingOperation of operations) if (pendingOperation !== operation && pendingOperation.taskId !== null) pendingOperation.controller.abort();
       }
@@ -1426,7 +1426,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
   server.headersTimeout = 10_000; server.requestTimeout = 35_000; server.keepAliveTimeout = 65_000; server.maxConnections = 64;
   return {
     pairUri: `http://${HOST}:${port}#${token}`, token,
-    listen: () => new Promise((resolve, reject) => { server.once('error', reject); server.listen(port, HOST, () => { server.off('error', reject); void nativeReadiness.start().catch(error=>{if(error instanceof Sam2CleanupUncertainError){quarantine();}});resolve(); }); }),
+    listen: () => new Promise((resolve, reject) => { server.once('error', reject); server.listen(port, HOST, () => { server.off('error', reject); void nativeReadiness.start().catch(error=>{if(error instanceof SamCleanupUncertainError){quarantine();}});resolve(); }); }),
     async close() {
       closing = true;
       clearInterval(expirySweep);
