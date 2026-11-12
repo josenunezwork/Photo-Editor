@@ -63,7 +63,8 @@ repair models, per-call token/reservation ceilings, repair-call allowance and
 independent-task concurrency. Both models use the same disclosed provider and
 existing payload classes. No new native or external authority is granted.
 
-Start separately grants a model allowance, defaulting to $5 per assignment, and
+Start separately grants a model allowance, defaulting to $5 per assignment (lowered to $1.50 on 2026-11-12 after live
+tasks finished inside it; see `.codex/gia-rough-edges.md`), and
 any optional image-service allowance. Every actual model request reserves its
 ceiling before dispatch. Known completed receipts may reconcile only to validated
 preflight reservations; uncertain calls retain the ceiling. Continue carries
