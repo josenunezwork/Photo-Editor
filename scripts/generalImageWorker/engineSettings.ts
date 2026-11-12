@@ -1,0 +1,153 @@
+/**
+ * Saved settings and a startup check for `npm run engine`.
+ *
+ * The worker takes its configuration as flags, and a real run needs about ten of them. A settings file holds the
+ * same flags so the command is just `npm run engine`; a flag given on the command line still wins. The file holds
+ * paths and choices only — never a key: credentials stay in the environment or the session source, as before.
+ */
+import { createHash } from 'node:crypto';
+import { execFile } from 'node:child_process';
+import { createReadStream } from 'node:fs';
+import { access, mkdir, readFile, realpath, stat, writeFile } from 'node:fs/promises';
+import { homedir } from 'node:os';
+import { dirname, isAbsolute, join } from 'node:path';
+import { promisify } from 'node:util';
+
+const run = promisify(execFile);
+
+/** Every flag a settings file may carry: the worker's own value flags, by name. */
+export const ENGINE_SETTINGS_FLAGS = Object.freeze([
+  'docker-socket', 'docker-image', 'qualified-python-tools', 'origin', 'credential-source',
+  'planner-provider', 'planner-executable', 'planner-executable-profile', 'routine-model', 'model-concurrency', 'model-repair-calls',
+  'image-provider', 'image-cost-micros', 'sam31-python', 'sam31-checkpoint', 'sam31-code-root',
+] as const);
+export type EngineSettings = Readonly<Partial<Record<(typeof ENGINE_SETTINGS_FLAGS)[number], string>>>;
+
+/** `planner-executable-profile` value that approves whatever build is installed, for this run. */
+export const INSTALLED_PROFILE = 'installed';
+
+export function engineSettingsPath(environment: NodeJS.ProcessEnv): string {
+  return environment.GIMPSHOP_ENGINE_SETTINGS || join(homedir(), '.config', 'gimpshop', 'engine.json');
+}
+
+export function parseEngineSettings(text: string): EngineSettings {
+  let value: unknown;
+  try { value = JSON.parse(text); } catch { throw new Error('The engine settings file is not valid JSON.'); }
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('The engine settings file must be one JSON object.');
+  const settings: Record<string, string> = {};
+  for (const [key, raw] of Object.entries(value)) {
+    if (!(ENGINE_SETTINGS_FLAGS as readonly string[]).includes(key)) throw new Error(`The engine settings file has an unknown setting: ${key}.`);
+    const entry = typeof raw === 'number' && Number.isSafeInteger(raw) ? String(raw) : raw;
+    if (typeof entry !== 'string' || entry.length === 0 || entry.length > 1024 || entry.startsWith('-')) throw new Error(`The engine setting ${key} must be a non-empty value.`);
+    settings[key] = entry;
+  }
+  return Object.freeze(settings) as EngineSettings;
+}
+
+/** Adds each saved setting the command line did not give. */
+export function mergeEngineSettings(args: readonly string[], settings: EngineSettings): string[] {
+  const merged = [...args];
+  for (const flag of ENGINE_SETTINGS_FLAGS) {
+    const value = settings[flag];
+    if (value !== undefined && !args.includes('--' + flag)) merged.push('--' + flag, value);
+  }
+  return merged;
+}
+
+/** The settings a command line spells out, for `--save-settings`. */
+export function engineSettingsFromArgs(args: readonly string[]): EngineSettings {
+  const settings: Record<string, string> = {};
+  for (const flag of ENGINE_SETTINGS_FLAGS) {
+    const at = args.indexOf('--' + flag), value = at < 0 ? undefined : args[at + 1];
+    if (value !== undefined && !value.startsWith('-')) settings[flag] = value;
+  }
+  return Object.freeze(settings) as EngineSettings;
+}
+
+export async function readEngineSettings(path: string): Promise<EngineSettings> {
+  let text: string;
+  try { text = await readFile(path, 'utf8'); } catch { return Object.freeze({}); }
+  return parseEngineSettings(text);
+}
+
+export async function writeEngineSettings(path: string, settings: EngineSettings): Promise<void> {
+  await mkdir(dirname(path), { recursive: true });
+  await writeFile(path, JSON.stringify(settings, null, 2) + '\n', { mode: 0o600 });
+}
+
+function flag(args: readonly string[], name: string): string | null {
+  const at = args.indexOf('--' + name), value = at < 0 ? undefined : args[at + 1];
+  return value === undefined || value.startsWith('-') ? null : value;
+}
+
+async function sha256(path: string): Promise<string> {
+  const hash = createHash('sha256');
+  for await (const chunk of createReadStream(path)) hash.update(chunk as Buffer);
+  return hash.digest('hex');
+}
+
+/**
+ * The profile of the planner build that is installed right now, in the `--planner-executable-profile` form. The worker
+ * still pins that exact build for the run and refuses it if it changes; what this skips is the reviewed-version pin.
+ */
+export async function installedPlannerProfile(provider: string, executable: string): Promise<string> {
+  const target = await realpath(executable);
+  const { size } = await stat(target), digest = await sha256(target);
+  if (provider !== 'codex-cli') return `${String(size)}:${digest}`;
+  const { stdout } = await run(target, ['--version'], { timeout: 15_000 });
+  return `${String(size)}:${digest}:${stdout.trim().split('\n')[0] ?? ''}`;
+}
+
+export interface EngineCheck { readonly name: string; readonly ok: boolean; readonly detail: string; readonly fix?: string }
+export interface EngineDoctorPorts {
+  readonly exists: (path: string) => Promise<boolean>;
+  /** Resolves with stdout, or rejects when the command fails. */
+  readonly command: (file: string, args: readonly string[]) => Promise<string>;
+  readonly environment: NodeJS.ProcessEnv;
+  readonly defaultCodexExecutable: string;
+}
+
+export const engineDoctorPorts = (environment: NodeJS.ProcessEnv, defaultCodexExecutable: string): EngineDoctorPorts => ({
+  exists: path => access(path).then(() => true, () => false),
+  command: async (file, args) => (await run(file, [...args], { timeout: 20_000 })).stdout,
+  environment, defaultCodexExecutable,
+});
+
+/** What a run with these flags needs, checked before anything starts, each with the one thing to do about it. */
+export async function engineDoctor(args: readonly string[], ports: EngineDoctorPorts): Promise<EngineCheck[]> {
+  const checks: EngineCheck[] = [];
+  const socket = flag(args, 'docker-socket') ?? '/var/run/docker.sock';
+  const runtime = await ports.exists(socket) && await ports.command('docker', ['--host', `unix://${socket}`, 'version', '--format', '{{.Server.Version}}']).then(() => true, () => false);
+  checks.push(runtime ? { name: 'Container runtime', ok: true, detail: `Reachable at ${socket}.` }
+    : { name: 'Container runtime', ok: false, detail: `Nothing answers at ${socket}.`, fix: 'Start the container runtime (for example: colima start --profile gimpshop-image-agent), or set docker-socket to its socket path.' });
+  const image = flag(args, 'docker-image');
+  if (image && runtime) {
+    const present = await ports.command('docker', ['--host', `unix://${socket}`, 'image', 'inspect', '--format', '{{.Id}}', image]).then(() => true, () => false);
+    checks.push(present ? { name: 'Sandbox image', ok: true, detail: `${image} is present.` } : { name: 'Sandbox image', ok: false, detail: `${image} is not in the container runtime.`, fix: 'Build or load that image, or remove the docker-image setting to use the default.' });
+  }
+  const sam = (['sam31-python', 'sam31-checkpoint', 'sam31-code-root'] as const).map(name => [name, flag(args, name)] as const);
+  if (sam.every(([, value]) => value === null)) checks.push({ name: 'Object detection', ok: true, detail: 'Not configured: tasks run without detected object regions.' });
+  else {
+    const missing: string[] = [];
+    for (const [name, value] of sam) if (value === null || !isAbsolute(value) || !await ports.exists(value)) missing.push(name);
+    checks.push(missing.length === 0 ? { name: 'Object detection', ok: true, detail: 'All three paths exist.' }
+      : { name: 'Object detection', ok: false, detail: `Missing or not found: ${missing.join(', ')}.`, fix: 'Set all three of sam31-python, sam31-checkpoint and sam31-code-root to absolute paths that exist, or remove all three.' });
+  }
+  const provider = flag(args, 'planner-provider') ?? 'openai';
+  if (provider === 'codex-cli' || provider === 'claude-cli') {
+    const executable = flag(args, 'planner-executable') ?? (provider === 'codex-cli' ? ports.defaultCodexExecutable : null);
+    if (executable === null || !await ports.exists(executable)) checks.push({ name: 'Planner', ok: false, detail: executable === null ? 'claude-cli needs planner-executable.' : `${executable} was not found.`, fix: 'Set planner-executable to the absolute path of the installed CLI.' });
+    else checks.push({ name: 'Planner', ok: true, detail: `${provider} at ${executable}. Sign-in and usage limits are checked by the first request, which names them if they fail.` });
+  } else if (flag(args, 'credential-source') === 'photo-editor-session') {
+    checks.push({ name: 'Planner', ok: true, detail: `${provider} with the session credential source.` });
+  } else {
+    const key = provider === 'gemini' ? ports.environment.GEMINI_API_KEY || ports.environment.GOOGLE_API_KEY : ports.environment.OPENAI_API_KEY;
+    checks.push(key ? { name: 'Planner', ok: true, detail: `${provider} with a key in the environment.` }
+      : { name: 'Planner', ok: false, detail: `${provider} has no key in the environment.`, fix: 'Start the engine through your key session, set credential-source to photo-editor-session, or choose a CLI planner (planner-provider codex-cli).' });
+  }
+  return checks;
+}
+
+export function engineDoctorReport(checks: readonly EngineCheck[]): string {
+  return checks.map(check => `${check.ok ? 'ok     ' : 'PROBLEM'}  ${check.name}: ${check.detail}${check.fix ? `\n         Fix: ${check.fix}` : ''}`).join('\n') + '\n';
+}
