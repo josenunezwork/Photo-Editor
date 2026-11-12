@@ -25,6 +25,9 @@ vi.mock('@/lib/automation/generalImage/methodLibrary', () => methodStore);
 import { GENERAL_IMAGE_PROGRESS_COPY as PROGRESS_COPY, GENERAL_IMAGE_SETUP_COPY as SETUP_COPY } from './generalImageSetupCopy';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
 import { generalImageSessionSetup } from './generalImageSessionSetup';
+import { GENERAL_IMAGE_CANVAS_RESULT_COPY as CANVAS_COPY, GENERAL_IMAGE_TRY_AGAIN_REASONS } from './generalImageCanvasResultCopy';
+import { createBlankDocument } from '@/model/Document';
+import { useEditorStore } from '@/state/editorStore';
 
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); generalImageSessionSetup.clear(); });
 
@@ -1086,6 +1089,30 @@ describe('GeneralImageTaskPanel', () => {
     expect(liveStatus().textContent).not.toContain(COPY.finalMinuteWarning);
     await vi.advanceTimersByTimeAsync(10_000);
     expect(liveStatus().textContent).not.toContain(COPY.finalMinuteWarning);
+  });
+
+  it('shows a ready result over the photo, sends a one-tap reason as a direction, and discards by stopping the task (ASK3)', async () => {
+    const workspace = document.createElement('div'); workspace.id = 'canvas-workspace'; document.body.append(workspace);
+    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:result'), revokeObjectURL: vi.fn() }));
+    act(() => useEditorStore.setState({ document: { ...createBlankDocument(1, 1, 'Photo'), id: 'doc' } }));
+    try {
+      const task = liveController({ ...idle });
+      await pairTask(task.controller);
+      fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.useCurrentPhoto }));
+      await waitFor(() => expect(screen.getByRole('button', { name: COPY.start })).toHaveProperty('disabled', false));
+      expect(workspace.querySelector('[data-general-image-canvas-result]')).toBeNull();
+      const accepted = { ...candidate, review: 'accepted' as const, reviewRevision: 0 };
+      act(() => task.setView({ ...idle, taskId: 'task-1', phase: 'ready', source, candidates: [accepted], selectedCandidateId: accepted.id }));
+      const layer = await waitFor(() => { const found = workspace.querySelector<HTMLElement>(`[data-general-image-canvas-result="${accepted.id}"]`); expect(found).not.toBeNull(); return found!; });
+      fireEvent.click(within(layer).getByRole('button', { name: CANVAS_COPY.tryAgain }));
+      fireEvent.click(within(layer).getByRole('button', { name: GENERAL_IMAGE_TRY_AGAIN_REASONS[2]!.label }));
+      expect(task.controller.steer).toHaveBeenCalledExactlyOnceWith(GENERAL_IMAGE_TRY_AGAIN_REASONS[2]!.text);
+      fireEvent.click(within(layer).getByRole('button', { name: CANVAS_COPY.discard }));
+      expect(task.controller.stop).toHaveBeenCalledTimes(1);
+      expect(workspace.querySelector('[data-general-image-canvas-result]')).toBeNull();
+      // Discarded from the photo, still listed in the panel.
+      expect(screen.getByRole('region', { name: COPY.candidates })).toBeTruthy();
+    } finally { workspace.remove(); act(() => useEditorStore.setState({ document: null })); }
   });
 
   describe('express start from Ask (ASK2)', () => {

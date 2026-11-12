@@ -65,6 +65,7 @@ organize related records and do not determine implementation status.
 | [`gia-sam21-selection.md`](gia-sam21-selection.md) | Fixed SAM 2.1 inference on this Mac and reviewed ordinary selections |
 | [`gia-autonomous-regions.md`](gia-autonomous-regions.md) | Task-bound SAM regions, masked native compositions and qualified model capabilities |
 | [`gia-region-mask-experiments.md`](gia-region-mask-experiments.md) | Region masks for local experiments, and deterministic framing and swatch-recolour helpers (2026-11-11) |
+| [`ask3-result-on-canvas.md`](ask3-result-on-canvas.md) | The engine's result as a before/after layer over the photo with Keep, Try Again and Discard (2026-11-12) |
 | [`ask2-one-box.md`](ask2-one-box.md) | Ask's text box sends to the image engine once one task has been set up by hand in the page session (2026-11-12) |
 | [`ask1-first-screen.md`](ask1-first-screen.md) | Ask's first screen reduced to a photo target, starters and the composer; other controls behind one disclosure (2026-11-12) |
 | [`gia-sam-quality.md`](gia-sam-quality.md) | SAM-aware bounded repair, planning phases and independent composition evidence |

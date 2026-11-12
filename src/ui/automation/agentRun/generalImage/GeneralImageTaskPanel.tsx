@@ -10,6 +10,7 @@ import { GENERAL_IMAGE_LIMITS, type GeneralImageAsset, type GeneralImageAssetRol
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { GeneralImageDeliveryGateStatusError, GeneralImageWorkerUpdateRequiredError } from '@/lib/automation/generalImage/errors';
 import { generalImageSessionSetup } from './generalImageSessionSetup';
+import { GeneralImageCanvasResult } from './GeneralImageCanvasResult';
 import { GENERAL_IMAGE_DELIVERY_GATE_STATUS_RETRY_COPY } from '@/lib/automation/generalImage/deliveryGateCopy';
 import { Dialog } from '@/ui/primitives/Dialog';
 import { useFocusHandoffs } from '@/ui/automation/agentRun/workspace/focusHandoff';
@@ -17,7 +18,7 @@ import { ASK_CONTROL_CLASS } from '@/ui/automation/agentRun/creative/partner/ask
 import { GeneralImageRecovery, GeneralImageRequestContext } from './GeneralImageRecovery';
 import { GENERAL_IMAGE_RECOVERY_COPY as RECOVERY_COPY } from './generalImageRecoveryCopy';
 import { isCurrentGeneralImageReview } from './generalImageRecoveryContext';
-import { GeneralImageActionBar } from './GeneralImageActionBar';
+import { GeneralImageActionBar, canKeepGeneralImageSelection } from './GeneralImageActionBar';
 import { GeneralImageActivityTimeline } from './GeneralImageActivityTimeline';
 import { GeneralImageAssignmentLedger, generalImageReviewGlyphLabel } from './GeneralImageAssignmentLedger';
 import { generalImageModelMoney } from './generalImageSetupCopy';
@@ -111,6 +112,8 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
   const [collectionContextActive, setCollectionContextActive] = useState(true);
   // The working view is the image, one status line and the actions; everything else is one remembered disclosure.
   const [detailsOpen, setDetailsOpen] = useState(readTaskDetailsOpen);
+  // The result a person discarded from over the photo stays in the panel's list and off the canvas.
+  const [discardedResultId, setDiscardedResultId] = useState<string | null>(null);
   const activeCollectionHandoff = collectionContextActive ? collectionHandoff : null;
   const sourceSeed = activeCollectionHandoff?.source ?? null;
   const revisionHandoff = activeCollectionHandoff?.kind === 'revise-version' ? activeCollectionHandoff : null;
@@ -474,9 +477,9 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
       if (mounted.current) setReplacementNotice(result ? REVISION_COPY.added : REVISION_COPY.addFailed);
     } finally { if (mounted.current) setAddingReplacement(false); }
   }
-  function sendDirection() {
+  function sendDirection(reason?: string) {
     const controller = state.controller;
-    const text = direction.trim();
+    const text = (reason ?? direction).trim();
     if (!controller || !text || state.view?.transitionPending) return;
     if (state.view && ['published', 'stopped', 'expired'].includes(state.view.phase)) {
       void continueAssignment(false);
@@ -487,7 +490,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
       setError(directionRefusal(controller.getSnapshot()));
     } else {
       setError(null);
-      setDirection('');
+      if (reason === undefined) setDirection('');
       setLiveAnnouncement(outcome === 'started' ? COPY.directionStartedNotice : outcome === 'replaced' ? COPY.directionReplacedNotice : COPY.directionQueuedNotice);
     }
   }
@@ -742,11 +745,19 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
         </div>
       </div>
       {revisionHandoff && view?.steps.length ? <section className="grid gap-2 rounded border border-border bg-panel-raised p-3"><p className="text-[12px] text-secondary">{REVISION_COPY.reviewMeaning}</p><button type="button" className={ASK_CONTROL_CLASS} disabled={addingReplacement || !hasRevisionReplacement} onClick={() => void addReplacement()}>{addingReplacement ? REVISION_COPY.adding : REVISION_COPY.add}</button>{replacementNotice ? <p role="status" className="text-[12px] text-secondary">{replacementNotice}</p> : null}</section> : null}
+      {view && selected && sourceCapture && (view.phase === 'ready' || view.phase === 'partial') && discardedResultId !== selected.id ? <GeneralImageCanvasResult
+        candidateId={selected.id} pixels={selected.pixels} documentId={sourceCapture.binding.documentId}
+        headline={view.delivery && view.delivery.candidateId === selected.id ? COPY.deliveryHeadline[view.delivery.basis] : null}
+        keepLabel={canKeepGeneralImageSelection({ selected, view }) ? selected.review === 'accepted' && selected.reviewRevision === view.intentRevision ? COPY.keep : COPY.keepAfterReview : null}
+        busy={loadingAsset || pairing || starting || view.transitionPending}
+        onKeep={() => void keepCandidate(selected.review === 'accepted' && selected.reviewRevision === view.intentRevision ? undefined : 'human')}
+        onTryAgain={reason => sendDirection(reason)}
+        onDiscard={() => { setDiscardedResultId(selected.id); revisionHandoff?.session.stop(); state.controller?.stop(); }} /> : null}
       <GeneralImageActionBar view={view} selected={selected} direction={direction}
         onDirectionChange={setDirection} startDisabledReason={startDisabledReason}
         onStart={() => void start()} onStop={() => { revisionHandoff?.session.stop(); state.controller?.stop(); }}
         onHold={() => state.controller?.hold()} onCancelHold={() => void resume(null)}
-        onResume={text => void resume(text)} onSendDirection={sendDirection}
+        onResume={text => void resume(text)} onSendDirection={() => sendDirection()}
         onWithdrawDirection={() => state.controller?.withdrawDirection()}
         onKeep={review => void keepCandidate(review)}
         onProceed={() => void state.controller?.proceed()}

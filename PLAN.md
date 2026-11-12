@@ -71,7 +71,9 @@ renamed the task panel's and Ask's machinery words, added a plain result headlin
 compare, folded the running task's record into one remembered **Details** disclosure, and matched the Start
 screen's workflow buttons. ASK2 ([spec](.codex/ask2-one-box.md)) then made Ask's own box start an engine task once one has been
 set up by hand in the page session; it is covered by unit tests only and has not been run against a live worker.
-Next: the result on the canvas, **Try Again** reasons, a visual progress strip, and an ADR for remembering the
+ASK3 ([spec](.codex/ask3-result-on-canvas.md)) then put a ready result over the photo with a before/after
+slider, **Keep**, **Try Again** reasons and **Discard**; its placement was checked against the live canvas but no
+real task has been run through it. Next: a visual progress strip, and an ADR for remembering the
 pairing across reloads. Open: the browser suites have not run on any round; the task panel was not viewed
 with a live task; the manual still says "candidate" in prose; controller summaries still say "critic"; and the
 floating **Jobs** button was left where it is because the census records no collision for it.

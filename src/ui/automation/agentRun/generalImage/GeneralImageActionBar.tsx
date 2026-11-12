@@ -11,7 +11,8 @@ const ACTIVE_PHASES = new Set<GeneralImageTaskPhase>(['planning', 'experimenting
 const CONTINUATION_PHASES = new Set<GeneralImageTaskPhase>(['published', 'stopped', 'expired']);
 const RESULT_PHASES = new Set<GeneralImageTaskPhase>(['ready', 'partial', 'unsupported']);
 
-function canKeepSelected(props: GeneralImageActionBarProps): boolean {
+/** Whether the selected result may be kept: the one rule the action bar and the result layer over the photo share. */
+export function canKeepGeneralImageSelection(props: Pick<GeneralImageActionBarProps, 'selected' | 'view'>): boolean {
   const { selected, view } = props;
   if (!selected || !view || view.imageVariantsPending || selected.hardChecks !== 'passed' || view.pendingDirection !== null
     || (selected.composition !== undefined && !selected.stagedCompositionId)) return false;
@@ -40,7 +41,7 @@ export function GeneralImageActionBar(props: GeneralImageActionBarProps) {
   const newTaskAvailable = (phase === 'failed' || view?.taskId !== null) && !active && !publishing && (!answering || freshTaskRequired);
   const showStop = !!view?.imageVariantsPending || phase !== 'published' && phase !== 'failed' && phase !== 'expired' && phase !== 'stopped';
   const hasDecisionActions = phase !== 'idle' && (!answering || freshTaskRequired);
-  const canKeep = canKeepSelected(props);
+  const canKeep = canKeepGeneralImageSelection(props);
   const modelAccepted = props.selected?.review === 'accepted' && props.selected.reviewRevision === view?.intentRevision;
   const directionLabel = active && view?.pendingDirection ? ACTION_COPY.replaceQueuedDirection : COPY.sendDirection;
   // One Stop control renders either among decisions or, while answering, beside the answer field.

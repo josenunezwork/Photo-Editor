@@ -16,6 +16,13 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ### Added
 
+- **The engine's result appears over the photo (ASK3, 2026-11-12).** A ready result is drawn over the document in
+  the canvas area with a before/after slider — the live photo on the left, the result on the right — and a card
+  with the plain headline, **Keep**, **Try Again** and **Discard**. **Try Again** offers five one-tap reasons that
+  are sent as a correction; **Discard** stops the task and removes the layer. It is a view only: it follows pan and
+  zoom, takes no pointer input outside its card, and adds nothing to the document until Keep. Spec:
+  [.codex/ask3-result-on-canvas.md](.codex/ask3-result-on-canvas.md).
+
 - **Ask's own box sends to the image engine (ASK2, 2026-11-12).** After one engine task has been set up by hand,
   Ask shows **Engine connected** and **Show Me** — and every starting point — starts an engine task directly: it
   reconnects to the same worker, captures the current photo and starts with the sharing, allowance and pace of that

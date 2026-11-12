@@ -18,6 +18,13 @@ and pace you chose. **Engine Options** opens the full setup again and **Disconne
 reloading the page forgets the pairing address and the choices together. If the worker is no longer running, the
 ordinary setup form appears with your request intact.
 
+When a result is ready it also appears over your photo in the canvas area. Drag the slider to compare: your
+photo is on the left and the result on the right. The card under it says how far review got and offers **Keep**,
+**Try Again** and **Discard**. **Try Again** shows one-tap reasons — rough edges, colour off, too strong, too
+subtle, changed too much — and sends the one you choose as a correction; you can still type your own in the panel.
+**Discard** stops the task and takes the result off the photo; it stays listed in the panel. The layer is only a
+view: nothing is added to your document until you choose **Keep**.
+
 A candidate preview is not yet a kept document edit. Keeping publishes the selected result into the document; Undo provides reversal there. Saving or exporting a document remains a separate action.
 
 Use **Direction for this task** and **Send** to request a correction. A direction sent during work waits for the next safe boundary. **Pause** pauses at a safe boundary; the task time limit continues while held. **Resume** or **Resume With Direction** continues within the remaining limits. **Stop Task** stops the task. Inspect any retained result before starting again.
