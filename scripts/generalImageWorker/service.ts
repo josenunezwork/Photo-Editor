@@ -1485,7 +1485,8 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
         const assets = currentRegion ? [{...registry.sourceAsset(),...currentRegion.pixels},...(currentRegion.effectiveMask?[{...currentRegion.effectiveMask,id:'mask',name:'Mask',role:'mask' as const}]:[])] : localRepair ? [...parsed.assets.map(asset=>asset.role==='mask'&&localMask?{...asset,...localMask}:asset),...executionAssets.slice(parsed.assets.length),...(localMask&&!parsed.assets.some(asset=>asset.role==='mask')?[{...localMask,id:'mask',name:'Mask',role:'mask' as const}]:[])] : targetMask === null ? [...executionAssets, ...regionMasks] : [...executionAssets.filter(asset => asset.role !== 'mask'), targetMask];
         operation.computeStarted = true;
         let rawExperiment: unknown;
-        const {localRepairInput:_localRepairInput,currentRegionInput:_currentRegionInput,...ordinaryExperiment}=parsed;
+        // The runner parses its request again: by now the named region masks are assets, so the handles are not sent a second time.
+        const {localRepairInput:_localRepairInput,currentRegionInput:_currentRegionInput,maskRegionIds:_maskRegionIds,...ordinaryExperiment}=parsed;
         try { rawExperiment = await options.runner.experiment({ ...ordinaryExperiment, assets }, controller.signal); } catch (error) { if (child) child.finish(); throw error; }
         if(currentRegion){const settledPolicy=await routingPolicy(controller.signal);if(!settledPolicy||!authorizationCurrent()||grant.modelPolicy!==JSON.stringify(settledPolicy.policy)){send(response,409,{code:'working-input-unavailable'},origin);return;}}
         if(localRepair){const settledPolicy=await routingPolicy(controller.signal);if(!settledPolicy||!authorizationCurrent()||grant.modelPolicy!==JSON.stringify(settledPolicy.policy)||settledPolicy.imageService!==null&&JSON.stringify(grant.imageService)!==JSON.stringify(settledPolicy.imageService)){send(response,409,{code:'working-input-unavailable'},origin);return;}}
@@ -1604,6 +1605,8 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
       }
       if (variantRecord?.revoked && !controller.signal.aborted) { send(response, 409, { code: 'image-variants-unavailable' }, origin); return; }
       if (!controller.signal.aborted && error instanceof GeneralImageModelTurnError && error.reason === 'model-provider-unavailable') { send(response, 503, { code: error.reason }, origin); return; }
+      // The response stays a closed code; the cause is otherwise lost, so the worker's own log can be asked to name it.
+      if (!controller.signal.aborted && process.env.GENERAL_IMAGE_WORKER_DEBUG === '1') process.stderr.write(`worker-failed ${String(request.url).slice(0, 80)}: ${error instanceof Error ? `${error.name}: ${error.message}`.slice(0, 400) : 'non-error throw'}\n`);
       send(response, controller.signal.aborted ? 409 : 502, { code: controller.signal.aborted ? 'task-cancelled' : 'worker-failed' }, origin);
     }
     finally {

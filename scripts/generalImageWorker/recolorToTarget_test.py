@@ -43,8 +43,11 @@ class RecolorToTarget(unittest.TestCase):
         self.assertLess(m["deltaE2000After"], 2.0)
         self.assertEqual(m["recoloredPixels"], 80 * 100)
         pixels = result["pixels"]
-        # The left of the surface was darker than the right, and still is.
+        # The left of the surface was darker than the right, and still is, by the same luminance ratio.
         self.assertLess(int(pixels[60, 35].sum()), int(pixels[60, 125].sum()))
+        luma = lambda rgb: float(NS["_rct_linear"](rgb) @ NS["_rct_LUMA"])
+        self.assertAlmostEqual(luma(pixels[60, 35, :3]) / luma(pixels[60, 125, :3]), luma(image[60, 35, :3]) / luma(image[60, 125, :3]), delta=0.03)
+        self.assertEqual(m["gamutClippedFraction"], 0.0)
         self.assertGreater(int(pixels[60, 80, 2]), int(pixels[60, 80, 0]))
 
     def test_changes_nothing_outside_the_mask_or_in_alpha(self):

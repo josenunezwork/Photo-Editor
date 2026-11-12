@@ -1,4 +1,5 @@
 import { GeneralImageMethodRegionPreparations } from './methodRegionPreparation';
+import { parseGeneralImageExperimentRequest } from '@/lib/automation/generalImage/protocol';
 import { GENERAL_IMAGE_METHOD_PREPARED_REFERENCE_SCHEMA, GENERAL_IMAGE_METHOD_PREPARED_REFERENCE_REVISION } from '@/lib/automation/generalImage/methodRegionPreparationTypes';
 import { GENERAL_IMAGE_METHOD_REGION_PREPARATION_MODEL_REVISION } from '@/lib/automation/generalImage/methodRegionPreparationTypes';
 import { parseGeneralImageMethodRegionPreparationResult, parseGeneralImageMethodPreparedReferenceCapability } from '@/lib/automation/generalImage/methodRegionPreparationProtocol';
@@ -594,6 +595,9 @@ describe('paired worker HTTP boundary', () => {
   expect(response.status).toBe(200);
   expect(((await response.json()) as { pixels: { rgbaBase64: string } }).pixels.rgbaBase64).toBe(Buffer.from([1, 2, 3, 255, 4, 5, 6, 255]).toString('base64'));
   const sent = vi.mocked(runner.experiment).mock.calls[0]![0].assets;
+  // The real runner parses its request again; a request it would refuse never reaches the sandbox.
+  expect(parseGeneralImageExperimentRequest(vi.mocked(runner.experiment).mock.calls[0]![0])).not.toBeNull();
+  expect(vi.mocked(runner.experiment).mock.calls[0]![0]).not.toHaveProperty('maskRegionIds');
   expect(sent.map(asset => [asset.id, asset.role])).toEqual([['source', 'source'], ['region_1_1', 'reference']]);
   expect(Buffer.from(sent[1]!.rgbaBase64, 'base64')).toEqual(Buffer.from([0, 0, 0, 255, 0, 0, 0, 0]));
   expect((await call('experiment', { ...experiment, maskRegionIds: ['region_9_9'] })).status).toBe(409);

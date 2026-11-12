@@ -1,38 +1,41 @@
 """recolor_to_target: move a masked region's colour to a stated sRGB swatch and report how close it landed.
 
-The region's median CIELAB colour is shifted onto the target while each pixel keeps its offset from that median, so
-shading, texture and highlights survive. Nothing outside the mask changes, the alpha channel is the source's, and the
-result carries CIEDE2000 distances to the target before and after, so "matches the swatch" is a number.
+Shading is treated as what it physically is, a multiplier on the surface colour: every pixel becomes the target colour
+scaled by that pixel's luminance relative to the region's median luminance. A pixel at the median becomes the swatch
+exactly, darker and brighter pixels stay darker and brighter by the same ratio, and nothing is pushed out of gamut unless
+the surface is brighter than the swatch can be. Nothing outside the mask changes, the alpha channel is the source's, and
+the result carries CIEDE2000 distances to the target before and after, so "matches the swatch" is a number. A pattern of
+several hues collapses to one hue: that is a job for an image edit, not this helper.
 """
 import numpy as _rct_np
 from scipy import ndimage as _rct_ndi
 
-RECOLOR_TO_TARGET_REVISION = "recolor-to-target-v1"
+RECOLOR_TO_TARGET_REVISION = "recolor-to-target-v2"
 _rct_MAX_PIXELS = 4_194_304
 _rct_MIN_PIXELS = 16
 _rct_SAMPLE = 200_000
 _rct_BLOCK = 262_144
 _rct_WHITE = _rct_np.array([0.95047, 1.0, 1.08883], _rct_np.float64)
 _rct_TO_XYZ = _rct_np.array([[0.4124564, 0.3575761, 0.1804375], [0.2126729, 0.7151522, 0.0721750], [0.0193339, 0.1191920, 0.9503041]], _rct_np.float64)
-_rct_TO_RGB = _rct_np.linalg.inv(_rct_TO_XYZ)
+
+
+_rct_LUMA = _rct_np.array([0.2126729, 0.7151522, 0.0721750], _rct_np.float64)
+
+
+def _rct_linear(rgb8):
+    v = _rct_np.asarray(rgb8, _rct_np.float64) / 255.0
+    return _rct_np.where(v <= 0.04045, v / 12.92, ((v + 0.055) / 1.055) ** 2.4)
+
+
+def _rct_encode(linear):
+    return _rct_np.where(linear <= 0.0031308, linear * 12.92, 1.055 * _rct_np.maximum(linear, 0.0) ** (1.0 / 2.4) - 0.055)
 
 
 def _rct_lab(rgb8):
-    v = _rct_np.asarray(rgb8, _rct_np.float64) / 255.0
-    linear = _rct_np.where(v <= 0.04045, v / 12.92, ((v + 0.055) / 1.055) ** 2.4)
+    linear = _rct_linear(rgb8)
     xyz = linear @ _rct_TO_XYZ.T / _rct_WHITE
     f = _rct_np.where(xyz > 216.0 / 24389.0, _rct_np.cbrt(xyz), (24389.0 / 27.0 * xyz + 16.0) / 116.0)
     return _rct_np.stack([116.0 * f[..., 1] - 16.0, 500.0 * (f[..., 0] - f[..., 1]), 200.0 * (f[..., 1] - f[..., 2])], axis=-1)
-
-
-def _rct_rgb(lab):
-    fy = (lab[..., 0] + 16.0) / 116.0
-    f = _rct_np.stack([fy + lab[..., 1] / 500.0, fy, fy - lab[..., 2] / 200.0], axis=-1)
-    xyz = _rct_np.where(f ** 3 > 216.0 / 24389.0, f ** 3, (116.0 * f - 16.0) * 27.0 / 24389.0) * _rct_WHITE
-    linear = xyz @ _rct_TO_RGB.T
-    clipped = (linear < -1e-4) | (linear > 1.0 + 1e-4)
-    linear = _rct_np.clip(linear, 0.0, 1.0)
-    return _rct_np.where(linear <= 0.0031308, linear * 12.92, 1.055 * linear ** (1.0 / 2.4) - 0.055), clipped.any(axis=-1)
 
 
 def _rct_de2000(lab1, lab2):
@@ -60,9 +63,10 @@ def _rct_de2000(lab1, lab2):
 
 
 def recolor_to_target(image_rgba, edit_mask, target_srgb, *, match_lightness=True, strength=1.0, feather_px=1.0):
-    """Shifts the masked region's median colour to target_srgb (three values 0-255).
+    """Recolours the masked region to target_srgb (three values 0-255), keeping its shading as a luminance ratio.
 
-    match_lightness=False keeps the region's own lightness and moves hue and chroma only. strength (0-1) scales the shift.
+    match_lightness=False keeps each pixel's own luminance and takes only the swatch's hue and chroma. strength (0-1)
+    scales the change.
     feather_px (0-4) softens the inner edge of the mask; the weight never exceeds the mask, so outside pixels are untouched.
     """
     image = _rct_np.asarray(image_rgba)
@@ -100,10 +104,14 @@ def recolor_to_target(image_rgba, edit_mask, target_srgb, *, match_lightness=Tru
     flat_rgb = image[..., :3].reshape(-1, 3)
     median = _rct_np.median(_rct_lab(flat_rgb[sample]), axis=0)
     goal = _rct_lab(target)
-    shift = goal - median
-    if not match_lightness:
-        shift = shift.copy()
-        shift[0] = 0.0
+    target_linear = _rct_linear(target)
+    target_luminance = float(target_linear @ _rct_LUMA)
+    median_luminance = float(_rct_np.median(_rct_linear(flat_rgb[sample]) @ _rct_LUMA))
+    # With lightness matched, the region's median luminance lands on the swatch; otherwise each pixel keeps its own
+    # luminance and takes only the swatch's hue and chroma.
+    anchor = median_luminance if match_lightness else target_luminance
+    if anchor <= 1e-6:
+        raise ValueError("the region or the target is too dark to carry a colour")
     pixels = image.copy()
     out_rgb = pixels[..., :3].reshape(-1, 3)
     flat_weight = weight.ravel()
@@ -111,12 +119,14 @@ def recolor_to_target(image_rgba, edit_mask, target_srgb, *, match_lightness=Tru
     clipped_count = 0
     for start in range(0, active_index.size, _rct_BLOCK):
         index = active_index[start:start + _rct_BLOCK]
-        moved = _rct_lab(flat_rgb[index]) + shift
-        moved[..., 0] = _rct_np.clip(moved[..., 0], 0.0, 100.0)
-        encoded, clipped = _rct_rgb(moved)
-        clipped_count += int(clipped.sum())
+        source_linear = _rct_linear(flat_rgb[index])
+        moved = (source_linear @ _rct_LUMA / anchor)[..., None] * target_linear
+        clipped_count += int((moved > 1.0 + 1e-6).any(axis=-1).sum())
+        moved = _rct_np.clip(moved, 0.0, 1.0)
         w = flat_weight[index][..., None].astype(_rct_np.float64)
-        out_rgb[index] = _rct_np.clip(_rct_np.rint(flat_rgb[index] * (1.0 - w) + encoded * 255.0 * w), 0, 255).astype(_rct_np.uint8)
+        # The blend is in linear light, so a feathered edge has no dark or bright seam.
+        mixed = source_linear * (1.0 - w) + moved * w
+        out_rgb[index] = _rct_np.clip(_rct_np.rint(_rct_encode(mixed) * 255.0), 0, 255).astype(_rct_np.uint8)
     result_lab = _rct_lab(out_rgb[sample])
     after = _rct_np.median(result_lab, axis=0)
     reference = goal if match_lightness else _rct_np.array([after[0], goal[1], goal[2]])

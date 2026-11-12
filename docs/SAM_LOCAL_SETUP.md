@@ -133,6 +133,23 @@ The implementation-first branch has not yet qualified the Gemini planner adapter
 a live generation response. Its deferred verification state is tracked in
 [the implementation scope](../.codex/gia-implementation-8h.md).
 
+## Trying one task from the command line
+
+`npm run automation:image-worker:live-task` runs a single real task without the editor: the production controller and
+worker service in one process, the real sandbox, and the planner the launcher flags select. It writes the delivered
+image and a receipt of every program, measurement and refusal to `--out`.
+
+```bash
+npm run automation:image-worker:live-task -- --allow-live --planner-provider codex-cli \
+  --image /absolute/photo.png --goal "Add a soft contact shadow under the product." --out /absolute/run \
+  --toolkit-image gimpshop/general-image-worker:experimental-toolkit-v1 \
+  --sam31-python <python> --sam31-checkpoint <weights> --sam31-code-root <code>
+```
+
+`--allow-live` is required because a real model is called; a CLI planner costs nothing metered. `--toolkit-image` is
+what makes the named Python helpers available, and the three `--sam31-*` flags add segmentation. Start the container
+runtime first. Set `GENERAL_IMAGE_WORKER_DEBUG=1` to have the worker name the cause of a generic failure on stderr.
+
 ## Using masks in an image task
 
 The optional image recipient can be selected at worker launch. For Gemini, load

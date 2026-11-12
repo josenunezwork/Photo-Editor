@@ -2043,3 +2043,29 @@ it). No model was asked to use the new branch or helpers, and no live wave was r
 
 Read and left as deliberate: no refund for a model turn refused with no receipt (it may have run), the quarantine after
 a failed container create, and the planner's program diagnostics (the planner already receives class and line).
+
+### General-image harness round 4: live runs through the Codex CLI (2026-11-12)
+
+The first round measured against a real planner. Each task ran through the production controller, worker service,
+toolkit sandbox and, where stated, SAM 3.1, with the Codex CLI as planner and critic at no metered cost.
+
+- **A shipped defect, found only by running it.** The multi-mask experiment from the previous round failed at the worker
+  every time: the runner parses its request again, and the mask handles were still on it beside the mask assets. A
+  planner used the feature as intended on one of the owner's composites and spent 15 experiments on refusals. Fixed; the
+  service test now parses what the runner receives, and fails on the old code.
+- **Swatch recolour.** The planner called `recolor_to_target` on its first step. The first version clipped 39% of
+  pixels and the critic rejected a result that measured 0.34 from the swatch. The helper now treats shading as a
+  luminance ratio: same task, CIEDE2000 38.6 to 0.02, no clipping, accepted in 3 calls and 47 s (before: 6 calls, 109 s,
+  ended partial).
+- **Marketplace framing.** `fit_product_to_frame` was used on the first step and accepted: 0.85 fill, centred, pure
+  white, 3 calls, 50 s.
+- **Contact shadows on a real composite.** With segmentation the planner passed three mailbox regions to
+  `add_contact_shadow`. It kept choosing a softness of 4 px, which three runs in a row judged imperceptible, then rewrote
+  the shadow by hand (5 to 8 calls, 154 to 283 s). One sentence of tuning advice in the catalogue, to leave softness at
+  its default, gave two runs accepted on the first attempt in 3 calls and 71 to 80 s.
+- **`automation:image-worker:live-task`.** The script used for these runs is now a tool: a PNG and a goal in, the
+  delivered PNG and a receipt of every step and refusal out.
+- **Worker log.** `GENERAL_IMAGE_WORKER_DEBUG=1` makes the worker name the cause of a generic failure on stderr.
+
+These are single tasks on one synthetic scene and one composite, not a wave: they show the paths work and what a planner
+does with them, not an acceptance rate. The helper's default strength was left alone; its tests cap it on purpose.
