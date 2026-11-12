@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "e73f57726b17c5a52962e2a512c7df539df5a321",
-  "editorRevision": "e73f57726b17c5a52962e2a512c7df539df5a321",
+  "qualifiedBase": "cd83bd1b54b98def560aab24b6cc3bc0515576dc",
+  "editorRevision": "cd83bd1b54b98def560aab24b6cc3bc0515576dc",
   "files": [
     {
       "path": "index.html",
@@ -951,8 +951,8 @@
     },
     {
       "path": "scripts/general-image-worker.ts",
-      "sha256": "c3e3c5001a70c3aa59de2c42c4afcfdd786f88246bc7ff37831b69b46a34eb4e",
-      "bytes": 6647
+      "sha256": "b0d3f3a48da2c266d9b96f3d44d01ed2ce975071b8246b565ef13bab47ebd37c",
+      "bytes": 6930
     },
     {
       "path": "scripts/generalImageWorker/__fixtures__/bestof-r3/s04-w17-b1/arm-1-delta.png",
@@ -1401,13 +1401,13 @@
     },
     {
       "path": "scripts/generalImageWorker/claudeCliProtocol.ts",
-      "sha256": "0aa90984e2995ce4b91369fb75b45647cfbe6ad358bb1dfab7b16e6fa5079ee9",
-      "bytes": 32442
+      "sha256": "637816ec8caa1837ca7f790bc92149434e6843e58611f03814c6c48b6370a1ef",
+      "bytes": 32964
     },
     {
       "path": "scripts/generalImageWorker/claudeCliProvider.ts",
-      "sha256": "16a433396a0cd422924e8bcf798886ae18037a839325dea5853b3052ea026cee",
-      "bytes": 14512
+      "sha256": "e31ae7702abcf5fddc4697e7968543bce0817e1db2a5a9deb93a836ac2557373",
+      "bytes": 14884
     },
     {
       "path": "scripts/generalImageWorker/codexCliProcess.ts",
@@ -1596,8 +1596,8 @@
     },
     {
       "path": "scripts/generalImageWorker/geminiProviderRouting.ts",
-      "sha256": "7d0fe77690a3b696e226f0f8972d5fed1e07faef04abf8e31143482de2a04a67",
-      "bytes": 8876
+      "sha256": "1aca3b28b6c0b89bd1ea44e6fe305ac5d45709563ede73e69566bb1ccc5c8b6b",
+      "bytes": 9932
     },
     {
       "path": "scripts/generalImageWorker/geminiSelectedReferenceContext.ts",
@@ -1886,8 +1886,8 @@
     },
     {
       "path": "scripts/generalImageWorker/qualifyTask.ts",
-      "sha256": "3cc04251642c3a61bd58c0d39d47aa643296879c5f1a417b21b9cbf70348e9bb",
-      "bytes": 35962
+      "sha256": "ae2f8c85c32b6c41208ef7ea1fd811d3d5d24255e8f53e13dfa0a4fe7e8a69ae",
+      "bytes": 36203
     },
     {
       "path": "scripts/generalImageWorker/recolorToTarget.py",
@@ -3056,8 +3056,8 @@
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageVariants.ts",
-      "sha256": "9e128241001c073809f05a87496b041e08f716c1149d2032122f727022d66016",
-      "bytes": 16447
+      "sha256": "132b895ba9cd903b6a047f1b37f257313cd7ef90a65546edf50ad408be834139",
+      "bytes": 16788
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageVariantsCopy.ts",
