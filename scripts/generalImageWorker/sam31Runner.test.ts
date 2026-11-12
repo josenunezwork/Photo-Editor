@@ -53,4 +53,32 @@ describe('SAM 3.1 native runner lifecycle', () => {
     const controller = new AbortController(); const pending = runner.segment(request(), controller.signal); const rejected = expect(pending).rejects.toThrow('sam31-cancelled'); await turn(); controller.abort(); await turn(); expect(child.killed).toBe(true); child.stdout.write(JSON.stringify(response(request())) + '\n'); child.emit('close', null); await rejected;
     expect(runner.failed).toBe(true);
   });
+  it('does not report ready before the fixed child handshake and accepts repeated valid interactive calls', async () => {
+    const { runner, child, spawn } = fixture(); const status = runner.warmup(new AbortController().signal); await turn();
+    let done = false; void status.then(() => { done = true; }); await turn(); expect(done).toBe(false); expect(runner.snapshot()).toMatchObject({ state: 'unavailable' });
+    ready(child); await status;
+    for (const requestId of ['one', 'two']) {
+      const input = { ...request(), requestId }; const pending = runner.segment(input, new AbortController().signal); await turn();
+      child.stdout.write(JSON.stringify(response(input)) + '\n'); await expect(pending).resolves.toMatchObject({ requestId, mode: 'interactive', masks: [{ scoreKind: 'predicted-iou' }] });
+    }
+    expect(spawn).toHaveBeenCalledOnce();
+    const close = runner.close(); child.emit('close', null); await close;
+  });
+  it('never spawns after a startup abort that lands during verification', async () => {
+    let release!: () => void; const verifyRuntime = vi.fn(() => new Promise<void>(resolve => { release = resolve; }));
+    const spawn = vi.fn<Sam31Spawn>(() => { throw new Error('must not spawn'); });
+    const runner = new Sam31Runner({ python: '/trusted/python', checkpoint: '/trusted/model.pt', codeRoot: '/trusted/code', spawn, verifyRuntime });
+    const controller = new AbortController(); const status = runner.warmup(controller.signal); controller.abort(); release();
+    await expect(status).rejects.toThrow('sam31-cancelled');
+    expect(spawn).not.toHaveBeenCalled();
+  });
+  it('cancels a spawned child before readiness and cannot revive it with late output', async () => {
+    const { runner, child, spawn } = fixture(); const controller = new AbortController();
+    let completed = false; const status = runner.warmup(controller.signal).catch(error => { completed = true; throw error; });
+    await turn(); expect(spawn).toHaveBeenCalledOnce(); controller.abort(); await turn();
+    expect(child.killed).toBe(true); expect(completed).toBe(false);
+    ready(child); child.emit('close', null);
+    await expect(status).rejects.toThrow('sam31-cancelled');
+    await expect(runner.status()).resolves.toMatchObject({ state: 'unavailable' });
+  });
 });
