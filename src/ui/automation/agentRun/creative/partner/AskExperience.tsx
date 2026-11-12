@@ -260,11 +260,6 @@ export function AskExperience(props: AskExperienceProps) {
       <div ref={conversationScrollRef} id={`${id}-body-conversation`} data-ask-conversation-scroll="true" hidden={displayBody !== 'conversation'} className={displayBody === 'conversation' ? taskWorkspaceActive ? 'flex min-h-0 flex-1 flex-col overflow-hidden' : 'min-h-32 flex-1 overflow-y-auto overscroll-contain p-3' : 'hidden'}>
         {slots?.workspaceSwitch}
         {!simplifiedEmpty ? slots?.legacySwitch : null}
-        {/* A starter writes a first request into the composer and focuses it; it sends nothing. */}
-        {!taskWorkspaceActive && simplifiedEmpty && draft.text.length === 0 ? <div role="group" aria-label={ASK_COPY.starters} data-ask-starters="true" className="mb-3 flex flex-wrap gap-2">
-          {ASK_STARTERS.map(starter => <button type="button" key={starter.id} className={`${ASK_CONTROL_CLASS} rounded-full`}
-            onClick={() => { onDraftChange({ text: starter.text, context: view.inputContext }); inputRef.current?.focus({ preventScroll: true }); }}>{starter.label}</button>)}
-        </div> : null}
         {!taskWorkspaceActive ? <AskConversation view={view} messages={messages} onWithdrawClause={emit}
           onUseRequestAsDraft={onUseRequestAsDraft ? useRequestAsDraft : undefined}
           onReviewRequestReplacement={reviewingReplacement ? (messageId, owner) => {
@@ -325,6 +320,11 @@ export function AskExperience(props: AskExperienceProps) {
         onDraftChange({ text: draft.text, context: currentContext });
         inputRef.current?.focus({ preventScroll: true });
       }}>{ASK_COPY.useCurrentDraft}</button> : null}
+      {/* Directly above the box they fill. A starter writes a first request into the composer and focuses it; it sends nothing. */}
+      {simplifiedEmpty && draft.text.length === 0 ? <div role="group" aria-label={ASK_COPY.starters} data-ask-starters="true" className="flex flex-wrap gap-2 border-t border-border px-3 pt-3">
+        {ASK_STARTERS.map(starter => <button type="button" key={starter.id} className={`${ASK_CONTROL_CLASS} rounded-full`}
+          onClick={() => { onDraftChange({ text: starter.text, context: view.inputContext }); inputRef.current?.focus({ preventScroll: true }); }}>{starter.label}</button>)}
+      </div> : null}
       <AskComposer text={draft.text} continuation={view.brief !== null} canSubmit={canSubmit}
         disabledReason={duplicateReason ? null : disabledReason}
         reasonId={duplicateReason ? (disabledReason === currentFailure ? statusId : stageId) : undefined}

@@ -36,7 +36,8 @@ async function openTask(page: Page) {
 }
 
 async function prepare(page: Page, width = 32) {
-  await page.addInitScript(() => window.localStorage.clear());
+  // The specs read the task's full record, which the panel keeps behind its remembered Details disclosure.
+  await page.addInitScript(() => { window.localStorage.clear(); window.localStorage.setItem('gimpshop.generalImage.detailsOpen', 'open'); });
   await page.goto('/');
   await expect.poll(() => page.evaluate(() => window.gimpshopAutomation?.readiness.state)).toBe('ready');
   const png = new PNG({ width, height: 24 });

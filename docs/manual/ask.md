@@ -89,14 +89,14 @@ and a full-height sheet over the canvas on a narrow one. It always has the same 
 
 1. **The header.** The title **Ask**; underneath it the scope — **This Photo**, **Reviewed Area**
    or **No Photo Yet** — and the name of the photo this assignment is bound to (labelled
-   *Assignment photo*). When the scope is an area, **Use Whole Photo** returns it to the whole
+   *Photo*). When the scope is an area, **Use Whole Photo** returns it to the whole
 
    Below that: the view switcher (**Conversation**, **Context**, **Activity**), the escapes
    **Show Editor Panels** and, where Ask is a sheet over the canvas, **View Photo**, and the
-   **Involvement** control.
+   **How Ask Works With You** control.
 
    Before your first request the panel is deliberately shorter. The header shows only the escapes
-   and one closed **More Options** disclosure holding the view switcher and **Involvement**. The
+   and one closed **More Options** disclosure holding the view switcher and **How Ask Works With You**. The
    conversation offers three **starting points** — **White Background**, **Add a Shadow** and
    **Recolor…** — each of which writes a request into the composer for you to edit and send;
    choosing one sends nothing. One line reminds you that nothing in your document changes until
@@ -130,7 +130,7 @@ already in view, so the control is not offered.
 
 ## Choosing how involved you want to be
 
-The **Involvement** control offers three modes:
+The **How Ask Works With You** control offers three modes:
 
 | Mode | What it means |
 | --- | --- |
@@ -229,7 +229,7 @@ There is one edge worth knowing: while an assignment holds exactly one reviewed 
 protected area, whole-photo requests are limited to exposure and warmth too. Adding a protected
 area, or a second reviewed area, moves the assignment onto the wider set.
 
-Anything else is reported, never guessed at. In the **Working Understanding** list each part of
+Anything else is reported, never guessed at. In the **What I Understood** list each part of
 your request carries its own state — **Supported change**, **Needs a reviewed area**,
 **Needs your answer**, **Needs another editing workflow**, **Not supported here yet** or
 **Already satisfied** — and, once a draft has been checked, its outcome: **Edit verified**,
@@ -259,7 +259,7 @@ If nothing should change, Ask says so instead of inventing an edit: **No Change 
 
 | Decision | What you see |
 | --- | --- |
-| **One Detail to Resolve** / **Resolve This Constraint** | *Tell me which part you would like to change. Your reply will stay with this request.* and a **Write a Reply** button that puts the caret in the composer. |
+| **One Detail to Resolve** / **Choose One** | *Tell me which part you would like to change. Your reply will stay with this request.* and a **Write a Reply** button that puts the caret in the composer. |
 | **Try Another Revision** | *Prepare another draft for the unresolved part of your request. Your current result stays available.* with **Try This Revision**. |
 | **Choose a Direction** | A comparison — see [Comparing two treatments](#comparing-two-treatments). |
 | **Review the Area** | The area review panel — see [Working on one area](#working-on-one-area-of-the-photo). |

@@ -9,11 +9,11 @@ This guide describes the isolated General Image Task implementation in GIMPshop 
 3. Choose **Use Current Photo** to capture the current composite. Add only the references needed for this request with **Add Reference**.
 4. Review **Sharing and Allowance**, the displayed recipients, and the task pace. Choose **Start Task** when the source, request, sharing, and limits are ready. Setup choices become read-only after Start.
 5. Compare the candidate with its source. **Side by Side**, **Swipe**, **Toggle**, **Changes**, and **Protected Area** help inspect the result. Check edges, text, lighting, and the requested change yourself. Browser checks establish specific constraints; they do not establish visual quality.
-6. Choose **Keep Selected Candidate** when satisfied. If model review is absent or does not accept the candidate, an available **Keep After My Review** requires your own review. A candidate that fails browser checks cannot be kept. Use **View Photo** to inspect kept layers and Undo history.
+6. Choose **Keep This Result** when satisfied. If model review is absent or does not accept the candidate, an available **Keep — I’ve Checked It** requires your own review. A candidate that fails browser checks cannot be kept. Use **View Photo** to inspect kept layers and Undo history.
 
 A candidate preview is not yet a kept document edit. Keeping publishes the selected result into the document; Undo provides reversal there. Saving or exporting a document remains a separate action.
 
-Use **Direction for this task** and **Send Direction** to request a correction. A direction sent during work waits for the next safe boundary. **Hold at Next Step** pauses at a safe boundary; the task time limit continues while held. **Resume** or **Resume With Direction** continues within the remaining limits. **Stop Task** stops the task. Inspect any retained result before starting again.
+Use **Direction for this task** and **Send** to request a correction. A direction sent during work waits for the next safe boundary. **Pause** pauses at a safe boundary; the task time limit continues while held. **Resume** or **Resume With Direction** continues within the remaining limits. **Stop Task** stops the task. Inspect any retained result before starting again.
 
 **First accepted candidate** pauses after an accepted candidate, **All requirements** continues while requirements and limits allow, and **Each candidate** pauses before each candidate review. Model acceptance still warrants your inspection before Keep.
 
@@ -27,7 +27,7 @@ Region-aware requests can use the paired worker’s available SAM localization t
 
 ## Recolor a neutral object with Color Balance
 
-For a gray, white, or otherwise neutral object, describe the desired tint and what should stay unchanged. The agent can propose a local **Color Balance** adjustment over the original source, limited by the located region and your permitted editing area. It preserves luminosity and remains editable after Keep. Use the same source capture, mask protection, candidate comparison, **Keep Selected Candidate**, and Undo workflow described above.
+For a gray, white, or otherwise neutral object, describe the desired tint and what should stay unchanged. The agent can propose a local **Color Balance** adjustment over the original source, limited by the located region and your permitted editing area. It preserves luminosity and remains editable after Keep. Use the same source capture, mask protection, candidate comparison, **Keep This Result**, and Undo workflow described above.
 
 Inspect the actual color, edges, shading, and texture before keeping. Luminosity preservation does not guarantee an exact target color or unchanged texture, and this capability has not yet received visual qualification. A saved native Color Balance method currently reuses fixed color settings; only its layer name can vary through method settings. Each reuse still needs a fresh result review.
 

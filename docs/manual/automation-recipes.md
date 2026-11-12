@@ -116,8 +116,8 @@ other operating systems and runtime configurations need their own qualification.
    revokes the task and asks the worker to cancel its active container.
 6. Compare the source and selected candidate, read **Local Findings**, browser checks and review
    basis, and send a correction in ordinary language if needed. A critic-accepted candidate enables
-   **Keep Selected Candidate**. Without visual evidence, the candidate is explicitly unreviewed.
-   **Keep After My Review** lets you choose a candidate when the critic is unavailable or disagrees,
+   **Keep This Result**. Without visual evidence, the candidate is explicitly unreviewed.
+   **Keep — I’ve Checked It** lets you choose a candidate when the critic is unavailable or disagrees,
    provided browser checks pass. It cannot override protected-pixel, stale-source or stopped-task checks.
 7. Review the visible requirement ledger alongside the candidate. The planner can split a request
    into up to six requirements; the independent critic checks the complete request and every
@@ -153,8 +153,8 @@ before candidate selection, opens browser checks, measurements and **Inspect Ful
 The selector changes which result is reviewed and kept. Image-service figures show reserved allowance, not an invoice or text-model cost;
 the cost field has a separate description identifying the total allowance and per-call reserve.
 
-- **Hold at Next Step** lets the current operation settle, then holds before the next planner
-  request, candidate model review, or image-service reservation. **Cancel Hold** withdraws a
+- **Pause** lets the current operation settle, then holds before the next planner
+  request, candidate model review, or image-service reservation. **Cancel Pause** withdraws a
   pending hold. **Resume** continues the same task. The twenty-minute task limit keeps running
   while held; holding never renews time, requests or spending.
 - **First accepted candidate** ends the run at the first current model acceptance.
@@ -173,9 +173,9 @@ the cost field has a separate description identifying the total allowance and pe
   working in another dialog. Answering continues the same task within its existing limits.
 - Open **Task usage and pace** in the progress strip to adjust pace or inspect usage and attempts. During an active task, remaining time and any current request stay visible. The caption above the image names the candidate that Keep will use. Candidate cards identify the accepted working result separately from your selected alternative.
 - **Each candidate** holds before model review so you can inspect the candidate first.
-  It has not yet been reviewed by the model. Resume requests review; **Keep After My Review**
+  It has not yet been reviewed by the model. Resume requests review; **Keep — I’ve Checked It**
   may publish a candidate that passes the browser's checks under your explicit review.
-- **Send Direction** queues ordinary-language steering while work runs. When a direction is still
+- **Send** queues ordinary-language steering while work runs. When a direction is still
   queued, **Replace Queued Direction** submits its replacement, and **Withdraw** removes an undelivered direction. A queued
   direction must be resolved before Keep. New intent invalidates older model acceptance;
   the activity distinguishes queued directions from directions actually sent to the provider.

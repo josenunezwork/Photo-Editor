@@ -884,7 +884,14 @@ describe('GeneralImageTaskPanel', () => {
     expect(screen.getByRole('button', { name: 'New logo' })).toBeTruthy();
   });
 
-  it('puts the existing outcome after the stage and review basis before candidate selection', async () => {
+  it('names a delivered result in plain words by how far review got', async () => {
+    const delivery = { candidateId: candidate.id, basis: 'best-effort' as const, source: 'controller' as const, stopReason: null, gate: { status: 'not-configured' } as never, rank: [] };
+    const task = liveController({ ...idle, taskId: 'task-1', phase: 'partial', source, candidates: [candidate], selectedCandidateId: candidate.id, delivery });
+    await pairTask(task.controller);
+    expect(document.querySelector('[data-general-image-result-headline="best-effort"]')?.textContent).toBe(COPY.deliveryHeadline['best-effort']);
+  });
+
+  it('puts the outcome after the stage, the results in the open, and the review basis inside Details', async () => {
     const accepted = { ...candidate, review: 'accepted' as const, reviewRevision: 0, reviewSummary: 'The new mark matches the requested direction.' };
     const task = liveController({ ...idle, taskId: 'task-1', phase: 'ready', source, candidates: [accepted], selectedCandidateId: accepted.id });
     await pairTask(task.controller);
@@ -895,9 +902,14 @@ describe('GeneralImageTaskPanel', () => {
     const candidates = screen.getByRole('region', { name: COPY.candidates });
     expect(stage.compareDocumentPosition(outcome) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(outcome.compareDocumentPosition(progress) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(progress.compareDocumentPosition(basis) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(basis.compareDocumentPosition(candidates) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(candidates.contains(basis)).toBe(false);
+    // The results to choose between stay in the open; how they were checked is inside the one Details disclosure.
+    expect(progress.compareDocumentPosition(candidates) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(candidates.compareDocumentPosition(basis) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const details = document.querySelector<HTMLDetailsElement>('details[data-general-image-details="true"]')!;
+    expect(details.open).toBe(false);
+    expect(details.contains(basis)).toBe(true);
+    expect(details.contains(candidates)).toBe(false);
+    expect(details.contains(progress)).toBe(false);
     expect(outcome.querySelector('h4')?.className).toContain('sr-only');
   });
 
@@ -1029,10 +1041,10 @@ describe('GeneralImageTaskPanel', () => {
     await pairTask(task.controller);
     expect(screen.getByText(`${COPY.candidate} 7 · Accepted working result`)).toBeTruthy();
     expect(screen.getByText('Clean sign')).toBeTruthy();
-    expect(screen.getByText('Candidate 8')).toBeTruthy();
+    expect(screen.getByText('Result 8')).toBeTruthy();
     expect(screen.getByText('Warmer sign')).toBeTruthy();
     expect(screen.getByText('Accepted working result')).toBeTruthy();
-    fireEvent.click(screen.getByText('Candidate 8').closest('button')!);
+    fireEvent.click(screen.getByText('Result 8').closest('button')!);
     expect(task.controller.selectCandidate).toHaveBeenCalledWith('candidate-8');
     expect(task.controller.keep).not.toHaveBeenCalled();
   });

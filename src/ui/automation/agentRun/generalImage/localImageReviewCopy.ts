@@ -1,7 +1,7 @@
 export const LOCAL_IMAGE_REVIEW_COPY = Object.freeze({
   open: 'Inspect Full Resolution',
   title: 'Inspect Full Resolution',
-  description: 'Review local source and candidate pixels at native size. These bytes stay on this device.',
+  description: 'Review local source and result pixels at native size. These bytes stay on this device.',
   native: '1:1',
   fit: 'Fit',
   viewSize: 'Image size',

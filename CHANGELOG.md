@@ -14,6 +14,18 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Changed
+
+- **Plain words and a shorter task view (simpler-UI round 2, 2026-11-12).** In the General Image Task panel a
+  "candidate" is now a **result**; **Keep Selected Candidate** is **Keep This Result**, **Keep After My Review** is
+  **Keep — I’ve Checked It**, **Hold at Next Step** / **Cancel Hold** are **Pause** / **Cancel Pause**, and
+  **Send Direction** is **Send**. A delivered result carries one plain headline saying whether it passed review, nearly
+  did, or is a best attempt. While a task runs the panel shows the image, status, progress, results and actions; the
+  methods, detected objects, review basis, setup, requirements, diagnostics, measurements and activity sit in one
+  **Details** disclosure whose open state is remembered. In Ask, *Assignment photo* is *Photo*, **Involvement** is
+  **How Ask Works With You**, **Working Understanding** is **What I Understood**, **Withdraw** is **Remove**, and the
+  starting points sit directly above the text box. On the Start screen the two workflow buttons share one style.
+
 ### Added
 
 - **Ask's first screen is the photo, three starting points and the composer (ASK1, 2026-11-12).** Before a first

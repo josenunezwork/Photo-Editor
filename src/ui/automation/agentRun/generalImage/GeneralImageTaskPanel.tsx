@@ -96,8 +96,18 @@ function taskAssetsForCapture(assets: readonly GeneralImageAsset[], capture: Gen
 }
 
 /** Task composition retains browser capture and controller ownership while satellites render each view. */
+const TASK_DETAILS_KEY = 'gimpshop.generalImage.detailsOpen';
+function readTaskDetailsOpen(): boolean {
+  try { return typeof localStorage !== 'undefined' && localStorage.getItem(TASK_DETAILS_KEY) === 'open'; } catch { return false; }
+}
+function writeTaskDetailsOpen(open: boolean): void {
+  try { if (typeof localStorage !== 'undefined') localStorage.setItem(TASK_DETAILS_KEY, open ? 'open' : 'closed'); } catch { /* Storage is a convenience; the disclosure still works for this visit. */ }
+}
+
 export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '', repairDraft = null, collectionHandoff = null, onBackToCollection, projectId: initialProjectId = null, projects = [], onClose, onEditSet, onEditCollection, pairWorker, readAsset, captureCurrentPhoto }: GeneralImageTaskPanelProps) {
   const [collectionContextActive, setCollectionContextActive] = useState(true);
+  // The working view is the image, one status line and the actions; everything else is one remembered disclosure.
+  const [detailsOpen, setDetailsOpen] = useState(readTaskDetailsOpen);
   const activeCollectionHandoff = collectionContextActive ? collectionHandoff : null;
   const sourceSeed = activeCollectionHandoff?.source ?? null;
   const revisionHandoff = activeCollectionHandoff?.kind === 'revise-version' ? activeCollectionHandoff : null;
@@ -647,6 +657,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
                   </div>
                 </section>
               ) : null}
+              {view.delivery && selected?.id === view.delivery.candidateId ? <p data-general-image-result-headline={view.delivery.basis} className="text-[13px] font-medium leading-5 text-primary">{COPY.deliveryHeadline[view.delivery.basis]}</p> : null}
               {stageSource ? <section ref={candidateStage} data-general-image-stage={stage} className="grid place-items-center py-2">
                 {selected && view.source ? <><p id={`${id}-selected-candidate`} className="w-full pb-1 text-[12px] font-medium text-primary">{COPY.candidate} {candidateNumber(selected.id)}{candidateLabel(selected, view, selected) === LEDGER_COPY.workingResult ? ` · ${LEDGER_COPY.workingResult}` : ''}</p><GeneralImageCompareView source={view.source} candidate={selected.pixels}
                   candidateId={selected.id} mask={mask} size="preview" fit /><GeneralImageCandidateInspector taskId={view.taskId} intentRevision={view.intentRevision} source={view.source} candidate={selected.pixels} candidateId={selected.id} candidateLabel={`${COPY.candidate} ${candidateNumber(selected.id)}`} /></> : <div className="overflow-hidden checkerboard rounded outline outline-1 outline-border" style={generalImagePreviewStyle(stageSource)}><GeneralImagePreviewImage key={view?.taskId ?? stageSource.id} pixels={stageSource} assetId={`${view.taskId ?? 'intake'}-source`} role="source" alt={COMPARE_COPY.source} className="h-full w-full" /></div>}
@@ -658,13 +669,18 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
                   && candidate.id === current.incumbentCandidateId && isCurrentGeneralImageReview(candidate, current)) state.controller?.selectCandidate(candidateId);
               }} />
               <Outcome view={view} selected={selected} review={review} />
+              <GeneralImageProgress view={view} worker={state.worker} allowanceMicros={allowance}
+                onPaceChange={changePace} now={Date.now} />
+              <CandidateStrip view={view} selected={selected}
+                onSelect={candidateId => state.controller?.selectCandidate(candidateId)} />
+              <details data-general-image-details="true" open={detailsOpen} className="border-t border-border pt-1"
+                onToggle={event => { const open = event.currentTarget.open; setDetailsOpen(open); writeTaskDetailsOpen(open); }}>
+                <summary className="focus-ring flex min-h-11 cursor-pointer items-center text-[12px] font-medium text-primary">{COPY.details}</summary>
+                <div className="grid gap-3">
           <section className="grid gap-1 border-t border-border py-2">
             <button type="button" aria-expanded={methodsOpen} className={`${ASK_CONTROL_CLASS} min-h-11 w-fit`} onClick={() => setMethodsOpen(value => !value)}>{methodsOpen ? METHODS_COPY.close : METHODS_COPY.open}</button>
             {methodsOpen ? <Suspense fallback={<p className="text-[12px] text-secondary">{METHODS_COPY.loading}</p>}><GeneralImageMethods retrievalContext={methodRetrievalContext} projectId={projectId} projects={projects} onProjectChange={setProjectId} starting={starting} selectionMode={selectionMode} onSelectionModeChange={setSelectionMode} admitted={admittedMethods} assignmentProjectId={assignmentProjectId} assignmentFence={assignmentFence} started={!!view?.taskId} controller={state.controller} methods={view?.methods ?? []} selected={selectedMethods} onSelectedChange={(methods, fence) => { setSelectedMethods(methods); setSelectedFence(fence); }} /></Suspense> : null}
           </section>
-
-              <GeneralImageProgress view={view} worker={state.worker} allowanceMicros={allowance}
-                onPaceChange={changePace} now={Date.now} />
               <GeneralImageIntermediateActivity view={view} />
               <GeneralImageRegionStatus regions={view.regions} capabilities={view.regionCapabilities ?? state.worker?.regionCapabilities}
                 activeRequest={view.activeRequest} previews={view.regionPreviews} collapsed={selected !== null} />
@@ -676,8 +692,6 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
                   <LocalImageReview source={view.source} candidate={selected.pixels} candidateId={selected.id} mask={mask} />
                 </div>
               </details> : null}
-              <CandidateStrip view={view} selected={selected}
-                onSelect={candidateId => state.controller?.selectCandidate(candidateId)} />
               <GeneralImageSetup {...setupProps} mode="summary" pace={view.pace} locked={locked} />
               {view.assignmentId ? <GeneralImageAssignmentLedger requirements={view.requirements}
                 activeRequirementIds={view.activeRequirementIds} candidates={view.candidates}
@@ -695,6 +709,8 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
               ) : null}
               <GeneralImageActivityTimeline entries={view.journal} tasks={view.tasks}
                 />
+                </div>
+              </details>
             </>
           ) : null}
         </div>

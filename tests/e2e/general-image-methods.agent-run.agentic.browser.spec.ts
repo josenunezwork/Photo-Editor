@@ -20,7 +20,8 @@ const definition: GeneralImageMethodDefinition = {
 const invocation = { parameters: [{ name: 'strength', value: 0.5 }], referenceBindings: [] };
 
 async function openTask(page: Page) {
-  await page.addInitScript(() => window.localStorage.clear());
+  // The specs read the task's full record, which the panel keeps behind its remembered Details disclosure.
+  await page.addInitScript(() => { window.localStorage.clear(); window.localStorage.setItem('gimpshop.generalImage.detailsOpen', 'open'); });
   await page.goto('/');
   await expect.poll(() => page.evaluate(() => window.gimpshopAutomation?.readiness.state)).toBe('ready');
   const png = new PNG({ width: 32, height: 24 });

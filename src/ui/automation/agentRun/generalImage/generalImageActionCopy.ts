@@ -2,7 +2,7 @@
 export const GENERAL_IMAGE_ACTION_COPY = Object.freeze({
   taskActions: 'Task Actions',
   direction: 'Direction for this task',
-  directionPlaceholder: 'Describe the next correction',
+  directionPlaceholder: 'Tell it what to change',
   directionQueued: 'Direction queued.',
   replaceQueuedDirection: 'Replace Queued Direction',
   variantsDraining: 'Waiting for the canceled image variants to finish before another task can start.',

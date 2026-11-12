@@ -206,7 +206,7 @@ export function StartSection({
           >
             <span>{START_SECTION_COPY.marketplace}</span>
           </button>
-          <button type="button" className="focus-ring min-h-11 w-full rounded border border-border bg-panel-raised px-4 text-sm text-primary hover:bg-hover"
+          <button type="button" className="focus-ring min-h-11 w-full rounded border border-border bg-panel-raised px-3 py-3 text-left text-[12px] font-medium text-primary hover:bg-hover"
             onClick={() => setImageSizePackOpen(true)}>{START_SECTION_COPY.imageSizes}</button>
         </div>
         {imageSizePackOpen ? <ImageSizePackOwner onClose={() => setImageSizePackOpen(false)} /> : null}

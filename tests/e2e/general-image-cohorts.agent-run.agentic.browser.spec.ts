@@ -35,7 +35,8 @@ function changedPixels(source: GeneralImagePixels): GeneralImagePixels {
 }
 
 async function launch(page: Page) {
-  await page.addInitScript(() => window.localStorage.clear());
+  // The specs read the task's full record, which the panel keeps behind its remembered Details disclosure.
+  await page.addInitScript(() => { window.localStorage.clear(); window.localStorage.setItem('gimpshop.generalImage.detailsOpen', 'open'); });
   await page.goto('/');
   await expect.poll(() => page.evaluate(() => window.gimpshopAutomation?.readiness.state)).toBe('ready');
   // The bridge creates only an empty project; method evidence is created and saved through the UI below.
