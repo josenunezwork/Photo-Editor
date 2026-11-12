@@ -140,6 +140,21 @@ describe('Gemini planner transport', () => {
     await expect(provider.propose(request, AbortSignal.abort())).rejects.toThrow();
     expect(fetcher).not.toHaveBeenCalled();
   });
+  it('names the person-facing cause where the transport knows it, never with provider text', async () => {
+    const refused = (refusalCause: string | null) => ({ name: 'GeneralImageModelTurnError', reason: 'provider-refused', refusalCause });
+    await expect(backend(payload(), 100).provider.propose({ ...request, maxModelCostMicros: 1 }, signal)).rejects.toMatchObject(refused('allowance-exhausted'));
+    await expect(backend(payload(), 64_001).provider.propose(request, signal)).rejects.toMatchObject(refused('request-too-large'));
+    for (const [where, status, cause] of [[':countTokens', 403, 'provider-auth'], [':countTokens', 503, 'provider-unavailable'], [':generateContent', 400, 'provider-rejected'], [':generateContent', 429, 'provider-rate-limited'], [':generateContent', 500, 'provider-unavailable']] as const) {
+      const fetcher = vi.fn<typeof fetch>(async url => {
+        if (String(url).includes('?pageSize=')) return new Response(JSON.stringify({ models: ['gemini-3.8-flash', 'gemini-4-argon'].map(id => ({ name: `models/${id}`, inputTokenLimit: 1_048_576, outputTokenLimit: 32_768, supportedGenerationMethods: ['generateContent', 'countTokens'] })) }));
+        if (String(url).endsWith(where)) return new Response(JSON.stringify({ error: { message: 'provider text' } }), { status });
+        return new Response(JSON.stringify(String(url).endsWith(':countTokens') ? { totalTokens: 100 } : payload()));
+      });
+      const error = await createGeminiGeneralImageProviderBackend({ environment: { GEMINI_API_KEY: 'test-key' }, workerId: 'worker', fetcher }).propose(request, signal).catch((caught: unknown) => caught);
+      expect(error).toMatchObject(refused(cause));
+      expect(String((error as { detail?: unknown }).detail)).not.toContain('provider text');
+    }
+  });
   it('keeps readiness false without credentials and has no image-service authority', async () => {
     const fetcher = vi.fn<typeof fetch>();
     const provider = createGeminiGeneralImageProviderBackend({ environment: {}, workerId: 'worker', fetcher });

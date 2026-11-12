@@ -2,6 +2,7 @@ import { GENERAL_IMAGE_LIMITS } from '@/lib/automation/generalImage/types';
 import { GENERAL_IMAGE_RECOVERY_COPY as COPY } from './generalImageRecoveryCopy';
 import { describe, expect, it } from 'vitest';
 import type { GeneralImageCandidate, GeneralImageTaskView } from '@/lib/automation/generalImage/types';
+import { GENERAL_IMAGE_MODEL_REFUSAL_CAUSES } from '@/lib/automation/generalImage/errors';
 import { currentGeneralImageWorkingResult, generalImageRecoveryGuidance, isCurrentGeneralImageReview } from './generalImageRecoveryContext';
 
 // These helpers read only the candidate evidence and current intent fields below.
@@ -69,5 +70,20 @@ describe('closed host recovery guidance', () => {
 
   it.each(['idle', 'planning', 'experimenting', 'reviewing', 'ready', 'publishing', 'published'] as const)('adds no restart advice during %s', phase => {
     expect(generalImageRecoveryGuidance({ ...recoveryView, phase })).toBeNull();
+  });
+});
+
+describe('refused model turn guidance', () => {
+  it.each(GENERAL_IMAGE_MODEL_REFUSAL_CAUSES)('names the next step for %s once the task has stopped', cause => {
+    for (const phase of ['failed', 'partial'] as const) expect(generalImageRecoveryGuidance({ ...recoveryView, phase, modelRefusalCause: cause })).toBe(COPY.guidance.modelRefusal[cause]);
+    expect(generalImageRecoveryGuidance({ ...recoveryView, phase: 'planning', modelRefusalCause: cause, canProceed: false })).toBeNull();
+    expect(generalImageRecoveryGuidance({ ...recoveryView, phase: 'stopped', modelRefusalCause: cause, canContinue: false })).toBe(COPY.guidance.stopped);
+  });
+  it('keeps the general advice when no cause was named', () => {
+    expect(generalImageRecoveryGuidance({ ...recoveryView, modelRefusalCause: null, canProceed: false })).toBe(COPY.guidance.incomplete);
+  });
+  it('words every next step for a person, with no internal role names', () => {
+    for (const text of Object.values(COPY.guidance.modelRefusal)) expect(text).not.toMatch(/provider|planner|critic|worker|HTTP|\b4\d\d\b|\b5\d\d\b/i);
+    expect(Object.keys(COPY.guidance.modelRefusal).sort()).toEqual([...GENERAL_IMAGE_MODEL_REFUSAL_CAUSES].sort());
   });
 });

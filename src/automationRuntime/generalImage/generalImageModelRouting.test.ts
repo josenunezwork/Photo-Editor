@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageCanvasPort, type GeneralImageProposal, type GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
-import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
+import { GENERAL_IMAGE_MODEL_REFUSAL_CAUSES, GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
 import { GENERAL_IMAGE_TEST_POLICY, generalImageTestTurn } from '@/test/generalImageModelFixture';
 import { createGeneralImageTaskController } from './generalImageTaskController';
 import { GENERAL_IMAGE_MODEL_ROUTING_COPY as MODEL_COPY } from './generalImageModelRoutingCopy';
@@ -225,6 +225,29 @@ describe('model routing and reservations', () => {
     expect(routes(worker).at(-1)).toEqual({ route: 'repair', reason: 'execution-failure' });
     expect(worker.propose).toHaveBeenCalledTimes(5);
     await expect(controller.keep()).resolves.toMatchObject({ status: 'published' });
+    controller.dispose();
+  });
+
+  it.each(GENERAL_IMAGE_MODEL_REFUSAL_CAUSES)('names the %s cause of a refused planner turn and clears it when work resumes', async cause => {
+    const { worker, controller } = fixture();
+    vi.mocked(worker.propose).mockRejectedValueOnce(new GeneralImageModelTurnError('provider-refused', null, 'operator detail', cause));
+    await controller.start(input);
+    expect(controller.getSnapshot()).toMatchObject({ phase: 'partial', terminalReason: 'provider-unavailable', modelRefusalCause: cause, summary: MODEL_COPY.refusal[cause] });
+    expect(controller.getSnapshot().unmet).toContain(MODEL_COPY.refusal[cause]);
+    expect(JSON.stringify(controller.getSnapshot())).not.toContain('operator detail');
+    expect(worker.propose).toHaveBeenCalledTimes(1);
+    enqueue(worker, { kind: 'finish', outcome: 'partial', summary: 'Done.', unmet: [] });
+    controller.steer('Try once more.');
+    expect(controller.getSnapshot().modelRefusalCause).toBeNull();
+    await vi.waitFor(() => expect(vi.mocked(worker.propose).mock.calls.length).toBeGreaterThan(1));
+    controller.stop(); controller.dispose();
+  });
+
+  it('keeps the general sentence and no cause when the worker names none', async () => {
+    const { worker, controller } = fixture();
+    vi.mocked(worker.propose).mockRejectedValueOnce(new GeneralImageModelTurnError('provider-refused'));
+    await controller.start(input);
+    expect(controller.getSnapshot()).toMatchObject({ phase: 'partial', modelRefusalCause: null, summary: MODEL_COPY.providerUnavailable });
     controller.dispose();
   });
 

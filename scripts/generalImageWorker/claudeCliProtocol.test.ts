@@ -225,3 +225,9 @@ describe('captured CLI 2.1.314 streams', () => {
     expect(result.proposal).toBeNull(); expect(result.diagnostic.admission).not.toBe('proposal-refused'); expect(result.diagnostic.admission).not.toBe('accepted');
   });
 });
+
+describe('oversized requests', () => {
+  it('refuse before any process starts and name a request too large to send', () => {
+    expect(() => projectClaudeRequest({ ...request, feedback: 'f'.repeat(13 * 1024 * 1024) })).toThrow(expect.objectContaining({ reason: 'provider-refused', refusalCause: 'request-too-large' }));
+  });
+});

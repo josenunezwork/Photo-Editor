@@ -1156,7 +1156,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
             if (receipt !== null && !child) grant.modelCost -= ceiling - receipt.reservedMicros;
             // The operator's one line on why: a structural check name, never provider text or request content.
             process.stderr.write(`model-turn-refused ${error.reason}${error.detail ? `: ${error.detail}` : ''}\n`);
-            send(response, 422, { code: 'model-turn-refused', reason: error.reason, receipt }, origin);
+            send(response, 422, { code: 'model-turn-refused', reason: error.reason, receipt, ...(error.refusalCause === null ? {} : { cause: error.refusalCause }) }, origin);
           } else send(response, 502, { code: 'worker-failed' }, origin);
         }
         return;

@@ -25,19 +25,35 @@ export function isRepairableGeneralImageModelTurnFailure(reason: GeneralImageMod
   return reason === 'output-incomplete' || reason === 'invalid-json' || reason === 'invalid-proposal' || reason === 'wrong-role';
 }
 
+/** Why a model turn was refused, in terms the person can act on; a closed set, never provider text. */
+export const GENERAL_IMAGE_MODEL_REFUSAL_CAUSES = Object.freeze(['request-too-large', 'call-over-limit', 'allowance-exhausted', 'provider-rejected', 'provider-auth', 'provider-rate-limited', 'provider-unavailable'] as const);
+export type GeneralImageModelRefusalCause = typeof GENERAL_IMAGE_MODEL_REFUSAL_CAUSES[number];
+export const isGeneralImageModelRefusalCause = (value: unknown): value is GeneralImageModelRefusalCause => (GENERAL_IMAGE_MODEL_REFUSAL_CAUSES as readonly unknown[]).includes(value);
+/** The cause a model service's HTTP status names, or null for a status that names none. */
+export function generalImageModelRefusalCauseForStatus(status: number | null): GeneralImageModelRefusalCause | null {
+  if (status === null) return 'provider-unavailable';
+  if (status === 400 || status === 404 || status === 422) return 'provider-rejected';
+  if (status === 401 || status === 403) return 'provider-auth';
+  if (status === 429) return 'provider-rate-limited';
+  return status >= 500 && status <= 599 ? 'provider-unavailable' : null;
+}
+
 /** A closed provider outcome permits one bounded repair without exposing provider text. */
 export class GeneralImageModelTurnError extends Error {
   readonly reason: GeneralImageModelTurnFailureReason;
   readonly receipt: GeneralImageModelReceipt | null;
   /** Operator diagnostic naming the failed structural check; never carries provider text. */
   readonly detail: string | null;
+  /** The person-facing cause when the source knows it; named apart from `Error.cause`. */
+  readonly refusalCause: GeneralImageModelRefusalCause | null;
 
-  constructor(reason: GeneralImageModelTurnFailureReason, receipt: GeneralImageModelReceipt | null = null, detail: string | null = null) {
+  constructor(reason: GeneralImageModelTurnFailureReason, receipt: GeneralImageModelReceipt | null = null, detail: string | null = null, refusalCause: GeneralImageModelRefusalCause | null = null) {
     super('The model response could not be used.');
     this.name = 'GeneralImageModelTurnError';
     this.reason = reason;
     this.receipt = receipt;
     this.detail = detail;
+    this.refusalCause = refusalCause;
   }
 }
 

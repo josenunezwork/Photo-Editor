@@ -1044,6 +1044,13 @@ describe('paired worker HTTP boundary', () => {
   expect(response.status).toBe(422);
   expect(await response.json()).toEqual({ code: 'model-turn-refused', reason: 'invalid-json', receipt: null });
  });
+ it('carries a closed refusal cause beside the reason and keeps the operator detail off the wire', async () => {
+  const {call,backend} = await fixture();
+  backend.propose = vi.fn(async () => { throw new GeneralImageModelTurnError('provider-refused', null, 'the model request failed with HTTP 401', 'provider-auth'); });
+  const response = await call('turn', payload);
+  expect(response.status).toBe(422);
+  expect(await response.json()).toEqual({ code: 'model-turn-refused', reason: 'provider-refused', receipt: null, cause: 'provider-auth' });
+ });
  it('returns an observation as a closed successful experiment outcome', async () => {
   const {call,runner} = await fixture();
   runner.experiment = vi.fn<GeneralImageComputeRunner['experiment']>(async () => ({ kind: 'observation', report: { summary: 'The defect is local.', measurements: { 'area pixels': 1 } } }));

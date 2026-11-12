@@ -2,7 +2,7 @@ import { GENERAL_IMAGE_COLLECTION_SELECTION_SCHEMA } from '@/lib/automation/gene
 import { collectionRepairUsageOverage, prepareGeneralImageCollectionRepairModelContract, validateGeneralImageCollectionRepairModelDecision } from './collectionRepairModelContract';
 import { Buffer } from 'node:buffer';
 import { isRecord } from '@/lib/guards';
-import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
+import { GeneralImageModelTurnError, generalImageModelRefusalCauseForStatus } from '@/lib/automation/generalImage/errors';
 import { GENERAL_IMAGE_LIMITS, GENERAL_IMAGE_PROTOCOL, type GeneralImageModelReceipt, type GeneralImageModelRoutingPolicy } from '@/lib/automation/generalImage/types';
 import { prepareGeneralImageCollectionSampleModelContract, validateGeneralImageCollectionSampleModelDecision } from './collectionSampleSelectionModelContract';
 import type { GeneralImageProviderBackend } from './provider';
@@ -126,7 +126,7 @@ export function createGeminiGeneralImageProviderBackend(options: GeminiGeneralIm
       if (!key) throw new GeneralImageModelTurnError('model-provider-unavailable');
       let policy: GeneralImageModelRoutingPolicy;
       try { policy = await routing(signal); }
-      catch (error) { if (signal.aborted) throw error; throw new GeneralImageModelTurnError('provider-refused'); }
+      catch (error) { if (signal.aborted) throw error; throw new GeneralImageModelTurnError('provider-refused', null, 'model routing could not be read', 'provider-unavailable'); }
       active();
       if (request.routingPolicyId !== policy.policyId || (request.role === 'critic' ? !['critic', 'expert-critic'].includes(request.routing.route) : request.role !== 'planner' || !['routine', 'repair'].includes(request.routing.route))) throw new GeneralImageModelTurnError('provider-refused');
       const contract = prepareGeneralImageModelContract(request);
@@ -143,30 +143,32 @@ export function createGeminiGeneralImageProviderBackend(options: GeminiGeneralIm
         serviceTier: 'standard', store: false,
       };
       const serialized = JSON.stringify(body);
-      if (Buffer.byteLength(serialized) > MAX_REQUEST_BYTES) throw new GeneralImageModelTurnError('provider-refused');
+      if (Buffer.byteLength(serialized) > MAX_REQUEST_BYTES) throw new GeneralImageModelTurnError('provider-refused', null, 'the request is larger than the request byte limit', 'request-too-large');
       const headers = { 'x-goog-api-key': key, 'Content-Type': 'application/json' };
       // Full policy ceilings cover tokenizer drift and implicit-cache misses without relying on countTokens accuracy.
       const reservedMicros = selected.maxCostMicrosPerCall;
-      if (!Number.isSafeInteger(request.maxModelCostMicros) || request.maxModelCostMicros < reservedMicros || upperGeminiModelCostMicros(selected.model, policy.maxInputTokens, policy.maxOutputTokens) > reservedMicros) throw new GeneralImageModelTurnError('provider-refused');
+      if (upperGeminiModelCostMicros(selected.model, policy.maxInputTokens, policy.maxOutputTokens) > reservedMicros) throw new GeneralImageModelTurnError('provider-refused', null, 'the routing ceiling cannot cover one call', 'call-over-limit');
+      if (!Number.isSafeInteger(request.maxModelCostMicros) || request.maxModelCostMicros < reservedMicros) throw new GeneralImageModelTurnError('provider-refused', null, 'the task allowance cannot cover one call', 'allowance-exhausted');
       const dispatchSignal = (timeout: number) => AbortSignal.any([signal, AbortSignal.timeout(Math.max(1, Math.min(timeout, deadlineAt === undefined ? timeout : deadlineAt - Date.now())))]);
-      let count: unknown;
+      let count: unknown, countStatus: number | null = null;
       try {
         const response = await fetcher(`${ENDPOINT}${selected.model}:countTokens`, { method: 'POST', headers, body: JSON.stringify({ generateContentRequest: { model: `models/${selected.model}`, ...body } }), redirect: 'error', signal: dispatchSignal(60_000) });
+        countStatus = response.status;
         if (!response.ok) { await response.body?.cancel(); throw new Error('Gemini count unavailable.'); }
         count = await boundedGeminiJson(response, 65_536);
-      } catch (error) { if (signal.aborted) throw error; throw new GeneralImageModelTurnError('provider-refused'); }
-      if (!isRecord(count) || !Number.isSafeInteger(count.totalTokens) || (count.totalTokens as number) < 0 || (count.totalTokens as number) > policy.maxInputTokens) throw new GeneralImageModelTurnError('provider-refused');
+      } catch (error) { if (signal.aborted) throw error; throw new GeneralImageModelTurnError('provider-refused', null, `the input token count request failed${countStatus === null ? ' before a response' : ` with HTTP ${String(countStatus)}`}`, countStatus === null || countStatus < 200 || countStatus > 299 ? generalImageModelRefusalCauseForStatus(countStatus) : null); }
+      if (!isRecord(count) || !Number.isSafeInteger(count.totalTokens) || (count.totalTokens as number) < 0 || (count.totalTokens as number) > policy.maxInputTokens) throw new GeneralImageModelTurnError('provider-refused', null, 'the input token count is missing or over the limit', isRecord(count) && Number.isSafeInteger(count.totalTokens) && (count.totalTokens as number) > policy.maxInputTokens ? 'request-too-large' : null);
       active();
       const hold: GeneralImageModelReceipt = { taskId: request.taskId, intentEpoch: request.intentEpoch, policyId: policy.policyId, route: request.routing.route, model: selected.model, reservedMicros, usage: null };
       let payload: unknown;
       try {
         const response = await fetcher(`${ENDPOINT}${selected.model}:generateContent`, { method: 'POST', headers, body: serialized, redirect: 'error', signal: AbortSignal.any([signal, AbortSignal.timeout(Math.max(1, deadlineAt === undefined ? GENERAL_IMAGE_LIMITS.taskTimeoutMs : deadlineAt - Date.now()))]) });
-        if (!response.ok) { await response.body?.cancel(); throw new GeneralImageModelTurnError('provider-refused', hold); }
+        if (!response.ok) { await response.body?.cancel(); throw new GeneralImageModelTurnError('provider-refused', hold, `the model request failed with HTTP ${String(response.status)}`, generalImageModelRefusalCauseForStatus(response.status)); }
         payload = await boundedGeminiJson(response);
       } catch (error) {
         if (signal.aborted) throw error;
         if (error instanceof GeneralImageModelTurnError) throw error;
-        throw new GeneralImageModelTurnError(error instanceof SyntaxError ? 'invalid-json' : 'provider-refused', hold);
+        throw new GeneralImageModelTurnError(error instanceof SyntaxError ? 'invalid-json' : 'provider-refused', hold, null, error instanceof SyntaxError ? null : 'provider-unavailable');
       }
       active();
       if (!isRecord(payload) || payload.modelVersion !== selected.model) throw new GeneralImageModelTurnError('provider-refused', hold);
@@ -187,7 +189,7 @@ export function createGeminiGeneralImageProviderBackend(options: GeminiGeneralIm
       let parsed: unknown;
       try { parsed = JSON.parse(texts.join('')) as unknown; } catch { throw new GeneralImageModelTurnError('invalid-json', receipt); }
       try { return { proposal: validateGeneralImageModelProposal(parsed, request), receipt }; }
-      catch (error) { if (error instanceof GeneralImageModelTurnError) throw new GeneralImageModelTurnError(error.reason, receipt, error.detail); throw error; }
+      catch (error) { if (error instanceof GeneralImageModelTurnError) throw new GeneralImageModelTurnError(error.reason, receipt, error.detail, error.refusalCause); throw error; }
     },
     async selectRepresentative(request, signal, deadlineAt?: number) {
       const active = () => {

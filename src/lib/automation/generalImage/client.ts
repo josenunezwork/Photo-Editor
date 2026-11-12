@@ -22,7 +22,7 @@ import { parseGeneralImageMethodRegionPreparationResult, parseGeneralImageMethod
 import { readExactDataRecord } from '@/lib/automation/core/exactData';
 import { parseGeneralImageModelReceipt } from './modelRouting';
 import { isExactDataRecord } from '@/lib/automation/guards';
-import { GENERAL_IMAGE_RESPONSE_DIAGNOSTIC_REVISION, GeneralImageImageServiceError, parseGeneralImageImageServiceFailure, GeneralImageModelTurnError, GeneralImageRegionRefusedError, GeneralImageWorkerUpdateRequiredError, type GeneralImageModelTurnFailureReason } from './errors';
+import { GENERAL_IMAGE_RESPONSE_DIAGNOSTIC_REVISION, GeneralImageImageServiceError, parseGeneralImageImageServiceFailure, GeneralImageModelTurnError, GeneralImageRegionRefusedError, GeneralImageWorkerUpdateRequiredError, isGeneralImageModelRefusalCause, type GeneralImageModelTurnFailureReason } from './errors';
 import { GENERAL_IMAGE_REGION_REFUSAL_REASONS, type GeneralImageRegionRefusalReason } from './regionTypes';
 import { GENERAL_IMAGE_MAX_WIRE_BYTES, parseGeneralImageExperimentOutcome, parseGeneralImageExperimentRequest, parseGeneralImageModelRequest, parseGeneralImageModelTurnResult, parseGeneralImageRegionRequest, parseGeneralImageRegionResult, parseGeneralImageServiceResult, parseGeneralImageServiceRequest, parseGeneralImageWorkerStatus } from './protocol';
 import { GENERAL_IMAGE_MODEL_CALL_CAPACITY_SCHEMA, type GeneralImageWorkerPort } from './types';
@@ -95,10 +95,12 @@ function createTransport(pairingUri: string) {
         const code = typeof refusal?.code === 'string' && /^[a-z-]{1,64}$/.test(refusal.code) ? refusal.code : null;
         throw new GeneralImageWorkerHttpError(response.status, code);
       }
-      if (isExactDataRecord(value) && value.code === 'model-turn-refused' && typeof value.reason === 'string' && ['output-incomplete', 'invalid-json', 'invalid-proposal', 'wrong-role', 'provider-refused'].includes(value.reason)) {
-        const receipt = parseGeneralImageModelReceipt(value.receipt);
-        if (value.receipt !== undefined && value.receipt !== null && receipt === null) throw new GeneralImageModelTurnError('invalid-model-receipt');
-        throw new GeneralImageModelTurnError(value.reason as GeneralImageModelTurnFailureReason, receipt);
+      // Exact keys: an unknown key or an unknown cause makes the body an unrecognised refusal, never a guessed one.
+      const refusal = readExactDataRecord(value, { required: ['code', 'reason'], optional: ['receipt', 'cause'] });
+      if (refusal && refusal.code === 'model-turn-refused' && typeof refusal.reason === 'string' && ['output-incomplete', 'invalid-json', 'invalid-proposal', 'wrong-role', 'provider-refused'].includes(refusal.reason) && (!Object.hasOwn(refusal, 'cause') || isGeneralImageModelRefusalCause(refusal.cause))) {
+        const receipt = parseGeneralImageModelReceipt(refusal.receipt);
+        if (refusal.receipt !== undefined && refusal.receipt !== null && receipt === null) throw new GeneralImageModelTurnError('invalid-model-receipt');
+        throw new GeneralImageModelTurnError(refusal.reason as GeneralImageModelTurnFailureReason, receipt, null, isGeneralImageModelRefusalCause(refusal.cause) ? refusal.cause : null);
       }
       if (isExactDataRecord(value) && (value.code === 'model-budget-exhausted' || value.code === 'model-repair-limit-reached' || value.code === 'routing-policy-changed' || value.code === 'model-provider-unavailable')) throw new GeneralImageModelTurnError(value.code);
       const failure = parseGeneralImageImageServiceFailure(value);

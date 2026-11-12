@@ -9,7 +9,7 @@ import { GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA } from './qualityEvidenceTypes';
 import { GENERAL_IMAGE_REPAIR_INPUT_SCHEMA } from './repairInputTypes';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createGeneralImageWorkerClient, parseGeneralImagePairing } from './client';
-import { GeneralImageWorkerUpdateRequiredError } from './errors';
+import { GENERAL_IMAGE_MODEL_REFUSAL_CAUSES, GeneralImageModelTurnError, GeneralImageWorkerUpdateRequiredError } from './errors';
 import { GENERAL_IMAGE_MODEL_CALL_CAPACITY_SCHEMA, GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest } from './types';
 const policy = { policyId: 'a'.repeat(64), plannerProvider: 'gemini' as const, plannerAdapterRevision: 'gemini-generate-content-v1' as const, routine: { model: 'configured', maxCostMicrosPerCall: 21000 }, repair: { model: 'repair', maxCostMicrosPerCall: 210000 }, critic: { model: 'critic', maxCostMicrosPerCall: 21000 }, 'expert-critic': { model: 'expert', maxCostMicrosPerCall: 210000 }, maxRepairCallsPerTask: 8, maxConcurrentModelCalls: 4, maxInputTokens: 64000, maxOutputTokens: 8192 };
 const token = 'a'.repeat(64);
@@ -74,6 +74,22 @@ describe('paired image worker transport', () => {
     await expect(client.propose({} as GeneralImageModelRequest, new AbortController().signal)).rejects.toMatchObject({ reason: 'invalid-json', receipt });
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ code: 'model-repair-limit-reached' }), { status: 409 })));
     await expect(client.propose({} as GeneralImageModelRequest, new AbortController().signal)).rejects.toMatchObject({ reason: 'model-repair-limit-reached', receipt: null });
+  });
+  it('reads a closed refusal cause and refuses an unknown cause or key as an unrecognised body', async () => {
+    vi.stubGlobal('__AGENTIC_PROVIDERS__', true);
+    const client = createGeneralImageWorkerClient(uri);
+    for (const cause of GENERAL_IMAGE_MODEL_REFUSAL_CAUSES) {
+      vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ code: 'model-turn-refused', reason: 'provider-refused', receipt: null, cause }), { status: 422 })));
+      await expect(client.propose({} as GeneralImageModelRequest, new AbortController().signal)).rejects.toMatchObject({ name: 'GeneralImageModelTurnError', reason: 'provider-refused', refusalCause: cause, detail: null });
+    }
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ code: 'model-turn-refused', reason: 'provider-refused', receipt: null }), { status: 422 })));
+    await expect(client.propose({} as GeneralImageModelRequest, new AbortController().signal)).rejects.toMatchObject({ reason: 'provider-refused', refusalCause: null });
+    for (const body of [{ code: 'model-turn-refused', reason: 'provider-refused', receipt: null, cause: 'quota' }, { code: 'model-turn-refused', reason: 'provider-refused', receipt: null, cause: null }, { code: 'model-turn-refused', reason: 'provider-refused', receipt: null, message: 'provider text' }]) {
+      vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(body), { status: 422 })));
+      const error = await client.propose({} as GeneralImageModelRequest, new AbortController().signal).catch((caught: unknown) => caught);
+      expect(error).not.toBeInstanceOf(GeneralImageModelTurnError);
+      expect(error).toMatchObject({ message: 'The local image worker refused the request (422 model-turn-refused).' });
+    }
   });
   it('quarantines malformed receipts instead of treating them as unknown spend', async () => {
     vi.stubGlobal('__AGENTIC_PROVIDERS__', true);

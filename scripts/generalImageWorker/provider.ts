@@ -22,7 +22,7 @@ import { decodePngPixels } from '@/lib/image/pngDecoder';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { isRecord } from '@/lib/guards';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels, generalImageByteLength } from '@/lib/automation/generalImage/pixels';
-import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
+import { GeneralImageModelTurnError, generalImageModelRefusalCauseForStatus } from '@/lib/automation/generalImage/errors';
 import { GENERAL_IMAGE_MAX_WIRE_BYTES } from '@/lib/automation/generalImage/protocol';
 import {
   GENERAL_IMAGE_LIMITS,
@@ -316,7 +316,7 @@ export function createGeneralImageProviderBackend(options: GeneralImageProviderO
       const content: Array<Record<string, string>> = generalImageModelInputParts(contract).map((part): Record<string, string> => 'text' in part ? { type: 'input_text', text: part.text } : { type: 'input_image', image_url: part.image, detail: 'high' });
       let modelRouting: GeneralImageModelRoutingPolicy;
       try { modelRouting = await routing(deadlineAt === undefined ? signal : AbortSignal.any([signal, AbortSignal.timeout(Math.max(1, Math.min(60_000, deadlineAt - Date.now())))])); }
-      catch (error) { if (signal.aborted) throw error; active(); throw new GeneralImageModelTurnError('provider-refused', null, 'model routing could not be read'); }
+      catch (error) { if (signal.aborted) throw error; active(); throw new GeneralImageModelTurnError('provider-refused', null, 'model routing could not be read', 'provider-unavailable'); }
       active();
       if (request.routingPolicyId !== modelRouting.policyId || (request.role === 'critic' ? !['critic', 'expert-critic'].includes(request.routing.route) : !['routine', 'repair'].includes(request.routing.route))) throw new GeneralImageModelTurnError('provider-refused', null, 'the request names a different routing policy or route than the worker serves');
       const selected = modelRouting[request.routing.route];
@@ -326,15 +326,18 @@ export function createGeneralImageProviderBackend(options: GeneralImageProviderO
       let countStatus: number | null = null;
       try {
         countValue = await requestProviderPreflight({ operation: { kind: 'input-token-count', key, body: JSON.stringify({ model: body.model, instructions: body.instructions, input: body.input, text: body.text }) }, fetcher, signal, deadlineAt, maximumResponseBytes: 65_536, observe: attempt => { if (attempt.httpStatus !== null) countStatus = attempt.httpStatus; } });
-      } catch (error) { if (signal.aborted) throw error; active(); throw new GeneralImageModelTurnError('provider-refused', null, `the input token count request failed${countStatus === null ? ' before a response' : ` with HTTP ${String(countStatus)}`}; the request carried ${String(content.filter(part => part.type === 'input_image').length)} images`); }
-      if (!isRecord(countValue) || !finiteInteger(countValue.input_tokens, 0, modelRouting.maxInputTokens)) throw new GeneralImageModelTurnError('provider-refused', null, `the request is ${isRecord(countValue) && typeof countValue.input_tokens === 'number' ? String(countValue.input_tokens) : 'an unknown number of'} input tokens; the limit is ${String(modelRouting.maxInputTokens)}`);
+      } catch (error) { if (signal.aborted) throw error; active(); throw new GeneralImageModelTurnError('provider-refused', null, `the input token count request failed${countStatus === null ? ' before a response' : ` with HTTP ${String(countStatus)}`}; the request carried ${String(content.filter(part => part.type === 'input_image').length)} images`, generalImageModelRefusalCauseForStatus(countStatus)); }
+      if (!isRecord(countValue) || !finiteInteger(countValue.input_tokens, 0, modelRouting.maxInputTokens)) throw new GeneralImageModelTurnError('provider-refused', null, `the request is ${isRecord(countValue) && typeof countValue.input_tokens === 'number' ? String(countValue.input_tokens) : 'an unknown number of'} input tokens; the limit is ${String(modelRouting.maxInputTokens)}`, isRecord(countValue) && typeof countValue.input_tokens === 'number' && countValue.input_tokens > modelRouting.maxInputTokens ? 'request-too-large' : null);
       const reservedMicros = upperModelCostMicros(selected.model, countValue.input_tokens, modelRouting.maxOutputTokens);
-      if (reservedMicros > selected.maxCostMicrosPerCall || reservedMicros > request.maxModelCostMicros) throw new GeneralImageModelTurnError('provider-refused', null, `this call would reserve ${String(reservedMicros)} micro-dollars; the per-call limit is ${String(selected.maxCostMicrosPerCall)} and the task has ${String(request.maxModelCostMicros)} left`);
+      if (reservedMicros > selected.maxCostMicrosPerCall) throw new GeneralImageModelTurnError('provider-refused', null, `this call would reserve ${String(reservedMicros)} micro-dollars; the per-call limit is ${String(selected.maxCostMicrosPerCall)}`, 'call-over-limit');
+      if (reservedMicros > request.maxModelCostMicros) throw new GeneralImageModelTurnError('provider-refused', null, `this call would reserve ${String(reservedMicros)} micro-dollars; the task has ${String(request.maxModelCostMicros)} left`, 'allowance-exhausted');
       active();
       const send = () => fetcher(OPENAI_RESPONSES_ENDPOINT, {
         method: 'POST', signal: AbortSignal.any([signal, AbortSignal.timeout(Math.max(1, deadlineAt === undefined ? GENERAL_IMAGE_LIMITS.taskTimeoutMs : deadlineAt - Date.now()))]), redirect: 'error', headers, body: JSON.stringify(body),
       });
-      let response = await send();
+      // A failure before any response is an unreachable service; nothing came back to bill against, and the ceiling stays charged.
+      const sendOrRefuse = async () => { try { return await send(); } catch (error) { if (signal.aborted) throw error; active(); throw new GeneralImageModelTurnError('provider-refused', null, 'the model request failed before a response', 'provider-unavailable'); } };
+      let response = await sendOrRefuse();
       // A 429 is a rate refusal: nothing was generated or billed, so one resend after the provider's stated wait is not a paid retry.
       // Every other failure stays single-shot, because it may have run.
       if (response.status === 429) {
@@ -343,7 +346,7 @@ export function createGeneralImageProviderBackend(options: GeneralImageProviderO
           await response.body?.cancel();
           await new Promise<void>((resolve, reject) => { const timer = setTimeout(() => { signal.removeEventListener('abort', stop); resolve(); }, waitMs); const stop = () => { clearTimeout(timer); reject(new DOMException('The operation was aborted.', 'AbortError')); }; signal.addEventListener('abort', stop, { once: true }); });
           active();
-          response = await send();
+          response = await sendOrRefuse();
         }
       }
       if (!response.ok) {
@@ -353,7 +356,7 @@ export function createGeneralImageProviderBackend(options: GeneralImageProviderO
             if (isRecord(failure) && isRecord(failure.error) && failure.error.code === 'model_not_found') resolution = null;
           } catch { /* An uncertain error never triggers another generation. */ }
         } else await response.body?.cancel();
-        throw new GeneralImageModelTurnError('provider-refused');
+        throw new GeneralImageModelTurnError('provider-refused', null, `the model request failed with HTTP ${String(response.status)}`, generalImageModelRefusalCauseForStatus(response.status));
       }
       let payload: unknown;
       try { payload = await boundedJson(response); }
@@ -375,7 +378,7 @@ export function createGeneralImageProviderBackend(options: GeneralImageProviderO
       try { parsed = JSON.parse(outputText) as unknown; } catch { throw new GeneralImageModelTurnError('invalid-json', receipt); }
       let proposal: GeneralImageProposal;
       try { proposal = validateGeneralImageModelProposal(parsed, request); }
-      catch (error) { if (error instanceof GeneralImageModelTurnError) throw new GeneralImageModelTurnError(error.reason, receipt, error.detail); throw error; }
+      catch (error) { if (error instanceof GeneralImageModelTurnError) throw new GeneralImageModelTurnError(error.reason, receipt, error.detail, error.refusalCause); throw error; }
       return { proposal, receipt };
     },
     async selectRepresentative(request, signal) {

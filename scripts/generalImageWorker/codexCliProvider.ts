@@ -118,7 +118,7 @@ export function createCodexCliGeneralImageProviderBackend(options: CodexCliGener
       if (request.routingPolicyId !== policy.policyId || (request.role === 'critic' ? !['critic', 'expert-critic'].includes(route) : request.role !== 'planner' || !['routine', 'repair'].includes(route))) throw new GeneralImageModelTurnError('provider-refused');
       const selected = policy[route], { model, effort } = routes[route];
       const reservedMicros = selected.maxCostMicrosPerCall;
-      if (!Number.isSafeInteger(request.maxModelCostMicros) || request.maxModelCostMicros < reservedMicros) throw new GeneralImageModelTurnError('provider-refused');
+      if (!Number.isSafeInteger(request.maxModelCostMicros) || request.maxModelCostMicros < reservedMicros) throw new GeneralImageModelTurnError('provider-refused', null, 'codex-cli:allowance', 'allowance-exhausted');
       if (inFlight >= policy.maxConcurrentModelCalls) throw new GeneralImageModelTurnError('provider-refused');
       const deadline = performance.now() + Math.min(turnTimeoutMs, deadlineAt === undefined ? turnTimeoutMs : deadlineAt - Date.now());
       const hold: GeneralImageModelReceipt = { taskId: request.taskId, intentEpoch: request.intentEpoch, policyId: policy.policyId, route, model, reservedMicros, usage: null };
@@ -151,7 +151,7 @@ export function createCodexCliGeneralImageProviderBackend(options: CodexCliGener
         if (process.failure !== null || process.exitCode !== 0) {
           // The runner keeps one fact from a failed stream: whether the CLI said its usage limit was reached.
           if (result.usageLimited && reported !== CODEX_CLI_USAGE_LIMIT) { reported = CODEX_CLI_USAGE_LIMIT; options.onUnavailable?.(CODEX_CLI_USAGE_LIMIT); }
-          throw new GeneralImageModelTurnError('provider-refused', process.pid === null ? null : hold, `codex-cli:process:${process.failure ?? 'exit'}`);
+          throw new GeneralImageModelTurnError('provider-refused', process.pid === null ? null : hold, `codex-cli:process:${process.failure ?? 'exit'}`, result.usageLimited ? 'provider-rate-limited' : null);
         }
         stage = 'admission';
         const admission = admitCodexStream(result.stdout, result.lastMessage, request);
@@ -159,7 +159,7 @@ export function createCodexCliGeneralImageProviderBackend(options: CodexCliGener
         const receipt: GeneralImageModelReceipt = { ...hold, usage };
         if (admission.error || admission.proposal === null) {
           const error = admission.error ?? new GeneralImageModelTurnError('invalid-proposal');
-          throw new GeneralImageModelTurnError(error.reason, receipt, error.detail);
+          throw new GeneralImageModelTurnError(error.reason, receipt, error.detail, error.refusalCause);
         }
         if (usage === null) throw new GeneralImageModelTurnError('provider-refused', receipt, 'codex-cli:usage');
         if (signal.aborted) throw aborted();

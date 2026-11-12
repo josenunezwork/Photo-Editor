@@ -108,7 +108,7 @@ import {
   measureGeneralImageCandidate,
   measureGeneralImageVerifiedFacts,
 } from '@/lib/automation/generalImage/pixels';
-import { GeneralImageImageServiceError, GeneralImageModelTurnError, GeneralImageRegionRefusedError, GeneralImageWorkerUpdateRequiredError, isRepairableGeneralImageModelTurnFailure } from '@/lib/automation/generalImage/errors';
+import { GeneralImageImageServiceError, GeneralImageModelTurnError, GeneralImageRegionRefusedError, GeneralImageWorkerUpdateRequiredError, isRepairableGeneralImageModelTurnFailure, type GeneralImageModelRefusalCause } from '@/lib/automation/generalImage/errors';
 import { generalImageModelCallCapacity, parseGeneralImageModelReceipt, parseGeneralImageModelRoutingPolicy } from '@/lib/automation/generalImage/modelRouting';
 import { verifyProjectMethodEvidence } from '@/lib/automation/generalImage/methodLibrary';
 import { GeneralImageMethods } from './generalImageMethods';
@@ -194,7 +194,7 @@ function createInitialView(): GeneralImageTaskView {
   return {
     taskId: null, assignmentId: null, step: 0, criteriaRevisions: Object.freeze([]), requirements: [], steps: [], source: null, canContinue: false, canProceed: false, transitionPending: false, phase: 'idle', goal: '', journal: [], candidates: [], selectedCandidateId: null, incumbentCandidateId: null, attempts: [], noProgressStreak: 0,
     pace: 'until-accepted', holdRequested: false, holdPoint: null, pendingDirection: null, activeRequest: null, startedAt: null, deadlineAt: null, tasks: [], notice: null, activeRequirementIds: [], intentRevision: 0,
-    question: null, summary: '', unmet: [], terminalReason: null, delivery: null, experiments: 0, modelCalls: 0, imageCostMicros: 0, modelCostMicros: 0, modelAllowanceMicros: 0, modelReceipts: [], observations: [], inspections: 0, error: null,
+    question: null, summary: '', unmet: [], terminalReason: null, modelRefusalCause: null, delivery: null, experiments: 0, modelCalls: 0, imageCostMicros: 0, modelCostMicros: 0, modelAllowanceMicros: 0, modelReceipts: [], observations: [], inspections: 0, error: null,
   };
 }
 
@@ -668,7 +668,7 @@ export function createGeneralImageTaskController(
   const set = (next: Partial<GeneralImageTaskView>) => {
     if (variantBatch.active && next.phase !== undefined && ['ready', 'partial', 'failed', 'unsupported'].includes(next.phase)) next = { ...next, phase: 'reviewing' };
     // A terminal reason describes only the latest stop; resumed work clears it.
-    if (next.phase !== undefined && ['planning', 'experimenting', 'reviewing'].includes(next.phase)) next = { ...next, terminalReason: null };
+    if (next.phase !== undefined && ['planning', 'experimenting', 'reviewing'].includes(next.phase)) next = { ...next, terminalReason: null, modelRefusalCause: null };
     const terminal = next.phase !== undefined && ['ready', 'partial', 'unsupported', 'failed', 'published', 'stopped', 'expired'].includes(next.phase);
     if (terminal || next.intentRevision !== undefined && next.intentRevision !== view.intentRevision || next.source !== undefined && next.source !== view.source || next.notice?.kind === 'worker-unavailable' || next.notice?.kind === 'worker-changed') { retireDiagnostics(); next = { ...next, diagnosticRasters: Object.freeze([]), diagnosticRasterPreviews: Object.freeze([]) }; }
     const observationTerminal = next.phase !== undefined && ['unsupported', 'failed', 'published', 'stopped', 'expired'].includes(next.phase) || next.notice?.kind === 'worker-unavailable' || next.notice?.kind === 'worker-changed';
@@ -965,20 +965,20 @@ export function createGeneralImageTaskController(
 
   /** An accepted or minor-only result, a best-effort pick, or a pick still waiting on its identity check: a planner or worker call that fails with one in hand ends the task as partial and hands it over. */
   const hasDeliverable = (): boolean => { if ((currentIncumbent() ?? minorDelivery()) !== null) return true; const effort = bestEffortNow(); return effort !== null && (effort.pick !== null || effort.pending.length > 0); };
-  const fail = (run: number, reason: GeneralImageTaskTerminalReason, error: string, phase: Extract<GeneralImageTaskPhase, 'failed' | 'partial' | 'unsupported'> = 'failed') => {
+  const fail = (run: number, reason: GeneralImageTaskTerminalReason, error: string, phase: Extract<GeneralImageTaskPhase, 'failed' | 'partial' | 'unsupported'> = 'failed', refusalCause: GeneralImageModelRefusalCause | null = null) => {
     if (run !== epoch || disposed) return;
     // Inside a best-of batch a failure is journal-only: the batch outcome sets the terminal phase and its reason.
     if (variantBatch.active) { journal('failure', error); return; }
     if (pendingMethod) { methods.finish(pendingMethod.invocationId, 'unreviewed'); pendingMethod = null; syncMethods(); }
     releaseHeld(); running = false; endDeadline();
-    set({ phase, terminalReason: reason, error: phase === 'failed' ? error : null, summary: phase === 'failed' ? '' : error, unmet: phase === 'failed' ? view.unmet : Object.freeze([...view.unmet, error]), question: null, activeRequirementIds: [] });
+    set({ phase, terminalReason: reason, modelRefusalCause: refusalCause, error: phase === 'failed' ? error : null, summary: phase === 'failed' ? '' : error, unmet: phase === 'failed' ? view.unmet : Object.freeze([...view.unmet, error]), question: null, activeRequirementIds: [] });
     restoreIncumbent();
     if (phase === 'partial' && MINOR_DELIVERY_FAILURES.has(reason)) settleWithMinorDelivery(error);
     recordTask(phase);
     journal('failure', error);
   };
 
-  class ModelAdmissionError extends Error { constructor(message: string, readonly reason: GeneralImageTaskTerminalReason) { super(message); } }
+  class ModelAdmissionError extends Error { constructor(message: string, readonly reason: GeneralImageTaskTerminalReason, readonly refusalCause: GeneralImageModelRefusalCause | null = null) { super(message); } }
 
   const criticInspectionCapacity = (expert: boolean, correctionAvailable = true, evidence?: Pick<GeneralImageModelRequest, 'previews' | 'continuationReview' | 'workingReview' | 'qualityEvidence'> & Partial<Pick<GeneralImageModelRequest, 'routing'>>) => {
     const variants = variantReviews.snapshot();
@@ -1060,7 +1060,7 @@ export function createGeneralImageTaskController(
         if (error instanceof GeneralImageModelTurnError && error.reason === 'model-budget-exhausted') throw new ModelAdmissionError(MODEL_COPY.allowance, 'model-allowance');
         if (error instanceof GeneralImageModelTurnError && error.reason === 'model-repair-limit-reached') throw new ModelAdmissionError(MODEL_COPY.repairLimit, 'repair-limit');
         if (error instanceof GeneralImageModelTurnError && error.reason === 'routing-policy-changed') throw new ModelAdmissionError(MODEL_COPY.policyChanged, 'provider-unavailable');
-        if (error instanceof GeneralImageModelTurnError && (error.reason === 'model-provider-unavailable' || error.reason === 'provider-refused')) throw new ModelAdmissionError(MODEL_COPY.providerUnavailable, 'provider-unavailable');
+        if (error instanceof GeneralImageModelTurnError && (error.reason === 'model-provider-unavailable' || error.reason === 'provider-refused')) throw new ModelAdmissionError(error.refusalCause ? MODEL_COPY.refusal[error.refusalCause] : MODEL_COPY.providerUnavailable, 'provider-unavailable', error.refusalCause);
         if (!(error instanceof GeneralImageModelTurnError) || !isRepairableGeneralImageModelTurnFailure(error.reason) || repairs >= GENERAL_IMAGE_LIMITS.maxModelRepairsPerTurn || !live(run) || current.intentEpoch !== view.intentRevision) throw error;
         repairs += 1;
         const repair = `Return one valid ${current.role} proposal using the required response shape.`;
@@ -1467,7 +1467,7 @@ export function createGeneralImageTaskController(
         if (live(run)) {
           if (pendingMethod) { methods.finish(pendingMethod.invocationId, 'unreviewed'); pendingMethod = null; syncMethods(); }
           const unavailable = updateCandidate(candidate, 'unreviewed', error instanceof ModelAdmissionError && error.reason === 'inspection-limit' ? error.message : 'The visual critic was unavailable.');
-          if (error instanceof ModelAdmissionError) { updateAttempt(unavailable); restoreIncumbent(); fail(run, error.reason, error.message, modelReceiptInvalid ? 'failed' : 'partial'); return null; }
+          if (error instanceof ModelAdmissionError) { updateAttempt(unavailable); restoreIncumbent(); fail(run, error.reason, error.message, modelReceiptInvalid ? 'failed' : 'partial', error.refusalCause); return null; }
           updateAttempt(unavailable);
           if (pendingDirection !== null) {
             set({ phase: 'planning', summary: 'The visual critic was unavailable. Re-planning for the queued direction.', question: null });
@@ -2020,7 +2020,7 @@ export function createGeneralImageTaskController(
           }
           proposal = response;
         }
-        catch (error) { if (live(runEpoch)) { restoreIncumbent(); fail(runEpoch, error instanceof ModelAdmissionError ? error.reason : 'provider-unavailable', error instanceof ModelAdmissionError ? error.message : `The planner request failed: ${error instanceof Error ? error.message : 'unknown error'}`, !modelReceiptInvalid && (error instanceof ModelAdmissionError || hasDeliverable()) ? 'partial' : 'failed'); } return; }
+        catch (error) { if (live(runEpoch)) { restoreIncumbent(); fail(runEpoch, error instanceof ModelAdmissionError ? error.reason : 'provider-unavailable', error instanceof ModelAdmissionError ? error.message : `The planner request failed: ${error instanceof Error ? error.message : 'unknown error'}`, !modelReceiptInvalid && (error instanceof ModelAdmissionError || hasDeliverable()) ? 'partial' : 'failed', error instanceof ModelAdmissionError ? error.refusalCause : null); } return; }
       }
       if (!live(runEpoch)) return;
       if (requestRevision !== view.intentRevision) { feedback = 'Direction changed. Re-plan before dispatching work.'; continue; }

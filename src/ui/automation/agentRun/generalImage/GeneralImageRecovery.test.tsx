@@ -83,3 +83,13 @@ describe('General Image recovery evidence presentation', () => {
   });
 
 });
+
+describe('refused model turn presentation', () => {
+  it('shows the controller sentence as the task summary and the cause next step under What You Can Do', () => {
+    const sentence = 'The model allowance for this task was used up before the next model call.';
+    render(<GeneralImageRecovery view={{ ...view, phase: 'partial', notice: null, modelCalls: 1, modelCostMicros: 0, modelAllowanceMicros: 100, canProceed: false, holdRequested: false, incumbentCandidateId: null, summary: sentence, unmet: [sentence], modelRefusalCause: 'allowance-exhausted' }} selected={null} error={null} onSelect={vi.fn()} />);
+    expect(screen.getByText(COPY.taskSummary)).toBeTruthy();
+    expect(screen.getAllByText(sentence).length).toBeGreaterThan(0);
+    expect(within(screen.getByRole('heading', { name: COPY.nextStep }).parentElement!).getByText(COPY.guidance.modelRefusal['allowance-exhausted'])).toBeTruthy();
+  });
+});

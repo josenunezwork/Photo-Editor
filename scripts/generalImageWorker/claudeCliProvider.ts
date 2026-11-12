@@ -124,7 +124,7 @@ export function createClaudeCliGeneralImageProviderBackend(options: ClaudeCliGen
       if (request.routingPolicyId !== policy.policyId || (request.role === 'critic' ? !['critic', 'expert-critic'].includes(route) : request.role !== 'planner' || !['routine', 'repair'].includes(route))) throw new GeneralImageModelTurnError('provider-refused');
       const selected = policy[route], { model, effort } = routes[route];
       const reservedMicros = selected.maxCostMicrosPerCall;
-      if (!Number.isSafeInteger(request.maxModelCostMicros) || request.maxModelCostMicros < reservedMicros) throw new GeneralImageModelTurnError('provider-refused');
+      if (!Number.isSafeInteger(request.maxModelCostMicros) || request.maxModelCostMicros < reservedMicros) throw new GeneralImageModelTurnError('provider-refused', null, 'claude-cli:allowance', 'allowance-exhausted');
       if (inFlight >= policy.maxConcurrentModelCalls) throw new GeneralImageModelTurnError('provider-refused');
       const deadline = performance.now() + Math.min(turnTimeoutMs, deadlineAt === undefined ? turnTimeoutMs : deadlineAt - Date.now());
       const hold: GeneralImageModelReceipt = { taskId: request.taskId, intentEpoch: request.intentEpoch, policyId: policy.policyId, route, model, reservedMicros, usage: null };
@@ -157,7 +157,7 @@ export function createClaudeCliGeneralImageProviderBackend(options: ClaudeCliGen
         if (process.failure !== null || process.exitCode !== 0) {
           reportedCostUsd = failure?.reportedCostUsd ?? null;
           if (failure?.cliCause === 'not-signed-in' && reported !== CLAUDE_CLI_NOT_SIGNED_IN) { reported = CLAUDE_CLI_NOT_SIGNED_IN; options.onUnavailable?.(CLAUDE_CLI_NOT_SIGNED_IN); }
-          throw new GeneralImageModelTurnError('provider-refused', process.pid === null ? null : hold, `claude-cli:process:${process.failure ?? 'exit'}`);
+          throw new GeneralImageModelTurnError('provider-refused', process.pid === null ? null : hold, `claude-cli:process:${process.failure ?? 'exit'}`, failure?.cliCause === 'not-signed-in' ? 'provider-auth' : null);
         }
         stage = 'admission';
         const admission = admitClaudeStream(result.stdout, request, model);
@@ -166,7 +166,7 @@ export function createClaudeCliGeneralImageProviderBackend(options: ClaudeCliGen
         const receipt: GeneralImageModelReceipt = { ...hold, usage };
         if (admission.error || admission.proposal === null) {
           const error = admission.error ?? new GeneralImageModelTurnError('invalid-proposal');
-          throw new GeneralImageModelTurnError(error.reason, receipt, error.detail);
+          throw new GeneralImageModelTurnError(error.reason, receipt, error.detail, error.refusalCause);
         }
         if (usage === null) throw new GeneralImageModelTurnError('provider-refused', receipt, 'claude-cli:usage');
         if (signal.aborted) throw aborted();

@@ -43,3 +43,9 @@ describe('Codex stream admission', () => {
   });
   it('projects the unmodified shared schema', () => { expect(projectCodexRequest(request).schemaText).toBe(JSON.stringify(prepareGeneralImageModelContract(request).schema)); });
 });
+
+describe('oversized requests', () => {
+  it('refuse before any process starts and name a request too large to send', () => {
+    expect(() => projectCodexRequest({ ...request, feedback: 'f'.repeat(13 * 1024 * 1024) })).toThrow(expect.objectContaining({ reason: 'provider-refused', refusalCause: 'request-too-large' }));
+  });
+});

@@ -120,9 +120,12 @@ describe('Claude CLI planner/critic backend with injected process results', () =
     const failed = () => ({ stdout: new Uint8Array(), receipt: { ...processReceipt, exitCode: 1 }, failureDiagnostic: { version: 1 as const, category: 'single-terminal' as const, terminalSubtype: 'success' as const, isError: true, modelTurns: 1, terminalModel: 'missing' as const, usageModel: 'missing' as const, aggregateUsage: null, reportedCostUsd: 0, inputTokens: null, outputTokens: null, cacheReadInputTokens: null, cacheCreationInputTokens: null, cliCause: 'not-signed-in' as const } });
     vi.mocked(runClaudeCliProcess).mockResolvedValueOnce(failed()).mockResolvedValueOnce(failed());
     const provider = backend({ onUnavailable: said });
-    await expect(provider.propose(request, signal())).rejects.toMatchObject({ reason: 'provider-refused' });
-    await expect(provider.propose(request, signal())).rejects.toMatchObject({ reason: 'provider-refused' });
+    await expect(provider.propose(request, signal())).rejects.toMatchObject({ reason: 'provider-refused', refusalCause: 'provider-auth' });
+    await expect(provider.propose(request, signal())).rejects.toMatchObject({ reason: 'provider-refused', refusalCause: 'provider-auth' });
     expect(said.mock.calls).toEqual([[CLAUDE_CLI_NOT_SIGNED_IN]]);
+    vi.mocked(runClaudeCliProcess).mockResolvedValueOnce({ stdout: new Uint8Array(), receipt: { ...processReceipt, exitCode: 1 } });
+    await expect(provider.propose(request, signal())).rejects.toMatchObject({ reason: 'provider-refused', refusalCause: null });
+    await expect(provider.propose({ ...request, maxModelCostMicros: 999 }, signal())).rejects.toMatchObject({ reason: 'provider-refused', refusalCause: 'allowance-exhausted' });
   });
   it('latches uncertain cleanup and refuses later proposals or readiness', async () => {
     vi.mocked(runClaudeCliProcess).mockResolvedValueOnce({ ...success(), receipt: { ...processReceipt, failure: 'cleanup-uncertain', workspaceRemoved: false, retainedWorkspace: '/fixture/owned' } });

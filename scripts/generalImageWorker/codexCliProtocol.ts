@@ -24,7 +24,7 @@ export function projectCodexRequest(request: GeneralImageModelRequest): CodexCli
     lines.push(`[Attached image ${index} of ${total}: ${name}]`);
   }
   const prompt = lines.join('\n');
-  if (Buffer.byteLength(prompt) + Buffer.byteLength(schemaText) + images.reduce((sum, image) => sum + image.bytes.length, 0) > 12 * 1024 * 1024) throw new GeneralImageModelTurnError('provider-refused');
+  if (Buffer.byteLength(prompt) + Buffer.byteLength(schemaText) + images.reduce((sum, image) => sum + image.bytes.length, 0) > 12 * 1024 * 1024) throw new GeneralImageModelTurnError('provider-refused', null, 'codex-cli:input-bound', 'request-too-large');
   return Object.freeze({ prompt, schemaText, images, imageCount });
 }
 export interface CodexCliStreamDiagnostic { version: 1; admission: 'accepted' | 'invalid-utf8' | 'stream-invalid' | 'tool-refused' | 'turn-failed' | 'binding-refused' | 'usage-missing' | 'proposal-refused'; events: number; malformedEvents: number; eventTypes: Record<string, number>; itemTypes: Record<string, number>; agentMessages: number; reasoningItems: number; toolItems: number; reasoningOutputTokens: number | null }

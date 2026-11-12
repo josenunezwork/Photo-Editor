@@ -287,7 +287,7 @@ export function projectClaudeRequest(request: GeneralImageModelRequest): ClaudeC
     content.push({ type: 'image', source: { type: 'base64', media_type: `image/${match[1]}`, data: match[2] } });
   }
   const input = `${JSON.stringify({ type: 'user', parent_tool_use_id: null, message: { role: 'user', content } })}\n`;
-  if (Buffer.byteLength(input) + Buffer.byteLength(system) + Buffer.byteLength(schemaText) > MAX_INPUT) throw new GeneralImageModelTurnError('provider-refused');
+  if (Buffer.byteLength(input) + Buffer.byteLength(system) + Buffer.byteLength(schemaText) > MAX_INPUT) throw new GeneralImageModelTurnError('provider-refused', null, 'claude-cli:input-bound', 'request-too-large');
   return Object.freeze({ system, schemaText, input, imageCount });
 }
 
@@ -367,7 +367,7 @@ export function admitClaudeStream(bytes: Uint8Array, request: GeneralImageModelR
     return Object.freeze({ proposal, error: null, diagnostic: detail('accepted'), terminal });
   } catch (error) {
     if (!(error instanceof GeneralImageModelTurnError)) return refuse('proposal-refused', 'invalid-proposal');
-    return Object.freeze({ proposal: null, error: new GeneralImageModelTurnError(error.reason, null, error.detail), diagnostic: detail('proposal-refused'), terminal });
+    return Object.freeze({ proposal: null, error: new GeneralImageModelTurnError(error.reason, null, error.detail, error.refusalCause), diagnostic: detail('proposal-refused'), terminal });
   }
 }
 

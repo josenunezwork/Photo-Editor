@@ -90,6 +90,9 @@ describe('Codex CLI planner/critic backend with injected process results', () =>
     await expect(backend().propose(value as GeneralImageModelRequest, signal())).rejects.toMatchObject({ reason: 'provider-refused' });
     expect(runCodexCliProcess).not.toHaveBeenCalled();
   });
+  it('names an exhausted task allowance as the cause a person can act on', async () => {
+    await expect(backend().propose({ ...request, maxModelCostMicros: 999 }, signal())).rejects.toMatchObject({ reason: 'provider-refused', refusalCause: 'allowance-exhausted' });
+  });
   it('digests the executable once and leaves the per-dispatch identity recheck to the process owner', async () => {
     const provider = backend();
     await provider.status(signal()); await provider.propose(request, signal()); await provider.propose(request, signal());
@@ -109,7 +112,7 @@ describe('Codex CLI planner/critic backend with injected process results', () =>
     const failed = (usageLimited: boolean) => ({ stdout: new Uint8Array(), lastMessage: new Uint8Array(), receipt: { ...processReceipt, exitCode: 1 }, ...(usageLimited ? { usageLimited: true as const } : {}) });
     vi.mocked(runCodexCliProcess).mockResolvedValueOnce(failed(true)).mockResolvedValueOnce(failed(true)).mockResolvedValueOnce(failed(false));
     const provider = backend({ onUnavailable: said });
-    for (let turn = 0; turn < 3; turn++) await expect(provider.propose(request, signal())).rejects.toMatchObject({ reason: 'provider-refused' });
+    for (const refusalCause of ['provider-rate-limited', 'provider-rate-limited', null]) await expect(provider.propose(request, signal())).rejects.toMatchObject({ reason: 'provider-refused', refusalCause });
     expect(said.mock.calls).toEqual([[CODEX_CLI_USAGE_LIMIT]]);
   });
   it('maps a nonzero exit to a provider refusal', async () => {

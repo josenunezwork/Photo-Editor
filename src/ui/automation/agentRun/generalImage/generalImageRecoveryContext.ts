@@ -38,6 +38,8 @@ export function generalImageRecoveryGuidance(view: GeneralImageTaskView): string
   if (view.phase === 'held') return guidance.held;
   if (view.holdRequested) return guidance.holdRequested;
   if (view.phase === 'needs-input') return guidance.needsInput;
+  // A refused model turn names its own next step; the cause is a closed value the controller set, never model text.
+  if (view.modelRefusalCause && (view.phase === 'failed' || view.phase === 'partial')) return guidance.modelRefusal[view.modelRefusalCause];
   if (view.phase !== 'failed' && view.phase !== 'partial' && view.phase !== 'unsupported') return view.canProceed ? guidance.proceed : null;
   if (view.modelCalls >= GENERAL_IMAGE_LIMITS.maxModelCalls) return guidance.modelCallLimit;
   if (view.modelAllowanceMicros > 0 && view.modelCostMicros >= view.modelAllowanceMicros) return guidance.modelAllowanceLimit;
