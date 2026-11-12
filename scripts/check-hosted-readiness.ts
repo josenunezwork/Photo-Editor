@@ -287,6 +287,8 @@ function run(): void {
   const repositoryFiles = execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard', '-z'], {
     cwd: root,
     encoding: 'utf8',
+    // The default 1 MiB buffer ends the listing (ENOBUFS) once untracked evidence folders hold a few thousand files.
+    maxBuffer: 64 * 1024 * 1024,
   }).split('\0').filter(Boolean);
 
   for (const file of repositoryFiles) {
