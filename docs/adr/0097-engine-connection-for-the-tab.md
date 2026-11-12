@@ -4,6 +4,9 @@
 
 Accepted under the owner's 2026-11-12 instruction to make starting the image engine a one-time step. It extends
 the pairing rule of [0090](0090-general-image-compute-worker.md) without widening what a paired worker may do.
+It **amends two clauses of 0090**: the token was "memory-only" and "never enters history". It is now also held in
+tab storage, and the worker's link carries it in a URL fragment that the browser may record in its own history
+list before the editor removes it from the address bar.
 
 ## Context
 
@@ -29,5 +32,7 @@ person to paste it again and to repeat their sharing and allowance choices.
 
 - The token is readable by same-origin script for the life of the tab instead of the life of one component. The
   editor already runs no third-party script, and the token grants only what the paired worker already grants.
-- A fragment is never sent to a server, and it is removed before anything else reads the location.
+- A fragment is never sent to a server, and it is removed from the address bar on load. The browser's history list
+  may still hold the link; the token in it stops working when that worker process stops. Pasting the address into
+  the setup form remains available for anyone who does not want the link.
 - A stale token fails pairing, clears the stored setup and shows the ordinary form.

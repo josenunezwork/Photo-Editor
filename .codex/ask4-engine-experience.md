@@ -17,5 +17,13 @@ Not done here: retiring Agent Run or Ask's on-device route (an owner decision ab
 **Jobs** into the top bar (its seat is pinned by canary geometry that this round did not run); recent photos on the
 Start screen.
 
+## ASK5 addendum (same day)
+
+The pre-task form is three parts — connect, request, what is shared — with **More Options** and **More Ways to
+Work** holding the rest; photo capture stays an explicit action and the form carries no step numbers, both existing
+rules. Ask shows an on-device picture of the open photo before a first request and states the time and spending
+limits once the engine is connected. The engine stays out of the standalone artifact; development builds without it
+say how to start it.
+
 Proof: unit tests per change; placement and the Start, Layers and Jobs changes checked in the browser. No live
 engine task and no browser suite has been run.

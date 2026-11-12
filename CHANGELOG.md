@@ -14,6 +14,19 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Changed
+
+- **The engine's first-time setup is three short parts (ASK5, 2026-11-12).** **Connect the Engine**, **Your
+  Request** and **What Is Shared** are in the open, with one plain paragraph about what leaves the device, the
+  visual-evidence choice and the spending limit. References, masks, the selection choice, pace, image services and
+  the full disclosure are under **More Options**; sets, collections, intermediate tasks and methods under **More
+  Ways to Work**. Every control is the same control. Capturing the photo is still the person's own action. The
+  panel is titled **Image Engine**; **Check Paired Worker** is **Connect** and **Desired Result** is **What Should
+  Change**.
+- **Ask shows the photo and the limits.** Before a first request the panel shows a small on-device picture of the
+  open photo, and once the engine is connected it says how long a request may run and how much it may spend.
+  Development builds without the engine say how to start it (`npm run dev:engine`, `npm run engine`).
+
 ### Added
 
 - **The engine experience, round 4 (ASK4, 2026-11-12).** While a task works, the canvas area names the step
