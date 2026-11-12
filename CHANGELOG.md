@@ -14,6 +14,17 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Added
+
+- **`npm run engine` starts the image worker from saved settings, after a startup check (2026-11-12).** The flags a
+  run needs are saved once with `npm run engine -- --save-settings <flags>` in `~/.config/gimpshop/engine.json`
+  (or `GIMPSHOP_ENGINE_SETTINGS`); a flag on the command line wins. Before starting, the check names a container
+  runtime that does not answer, a missing sandbox image, a missing segmentation path or an unusable planner, each
+  with one thing to do; `npm run engine:doctor` runs only the check. `planner-executable-profile installed`
+  approves the planner CLI build that is installed for that run, so a CLI update no longer needs a new hash typed
+  by hand; the raw `automation:image-worker` script keeps the reviewed pin and reads no settings file. The file
+  holds paths and choices, never a key.
+
 ### Changed
 
 - **The engine's first-time setup is three short parts (ASK5, 2026-11-12).** **Connect the Engine**, **Your

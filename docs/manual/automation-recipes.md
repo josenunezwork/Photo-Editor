@@ -59,6 +59,16 @@ separate terminal:
 npm run automation:image-worker -- --docker-socket /var/run/docker.sock --origin http://127.0.0.1:5173
 ```
 
+Once those flags are right for your machine, save them and stop typing them:
+
+```sh
+npm run engine -- --save-settings --docker-socket /var/run/docker.sock --origin http://127.0.0.1:5173
+npm run engine
+```
+
+`npm run engine` first checks the container runtime, the sandbox image, the segmentation paths and the planner, and
+names what is missing; `npm run engine:doctor` runs only that check.
+
 The worker prints a loopback pairing address with a one-session token. Paste that whole address
 into the task panel; it is held only in the browser session. If the app is served at a different
 loopback origin, pass that exact origin to `--origin`. If the Docker runtime uses another local
