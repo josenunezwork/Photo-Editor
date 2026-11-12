@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
-import { GeneralImageCanvasResult, generalImageCanvasResultFrame, type GeneralImageCanvasResultProps } from './GeneralImageCanvasResult';
+import { GeneralImageCanvasProgress, GeneralImageCanvasResult, generalImageCanvasResultFrame, type GeneralImageCanvasResultProps } from './GeneralImageCanvasResult';
 import { GENERAL_IMAGE_CANVAS_RESULT_COPY as COPY, GENERAL_IMAGE_TRY_AGAIN_REASONS } from './generalImageCanvasResultCopy';
 
 const pixels = { width: 2, height: 1, rgbaBase64: 'AAAA/wAAAP8=' };
@@ -83,5 +83,36 @@ describe('GeneralImageCanvasResult (ASK3)', () => {
     view.unmount(); workspace.remove();
     render(<GeneralImageCanvasResult {...props} />);
     expect(document.querySelector('[data-general-image-canvas-result]')).toBeNull();
+  });
+
+  describe('while the task is working (ASK4)', () => {
+    it('names the step in plain words with the time left and a Stop, and draws the newest attempt over the photo', () => {
+      const doc = createBlankDocument(200, 100, 'Product');
+      act(() => useEditorStore.setState({ document: doc, viewport: { zoom: 1, panX: 10, panY: 20 } }));
+      const onStop = vi.fn();
+      const view = render(<GeneralImageCanvasProgress step="editing" deadlineAt={Date.now() + 125_000} latest={null} documentId={doc.id} onStop={onStop} />);
+      const layer = workspace.querySelector<HTMLElement>('[data-general-image-canvas-progress="editing"]')!;
+      expect(layer.className).toContain('pointer-events-none');
+      expect(within(layer).getByRole('list', { name: COPY.steps }).textContent).toBe(`${COPY.step.planning}${COPY.step.editing}${COPY.step.checking}`);
+      expect(within(layer).getByText(COPY.step.editing).getAttribute('aria-current')).toBe('step');
+      expect(within(layer).getByText(/^2:0[0-5] left$/)).toBeTruthy();
+      expect(layer.querySelector('img')).toBeNull();
+      fireEvent.click(within(layer).getByRole('button', { name: COPY.stop }));
+      expect(onStop).toHaveBeenCalledTimes(1);
+      view.rerender(<GeneralImageCanvasProgress step="checking" deadlineAt={null} latest={{ id: 'candidate-2', number: 2, pixels }} documentId={doc.id} onStop={onStop} />);
+      const attempt = screen.getByAltText(COPY.attemptAlt(2));
+      expect(attempt.parentElement!.style.left).toBe('10px');
+      expect(screen.getByText(COPY.attemptLabel(2))).toBeTruthy();
+      // The person can look at their own photo at any time.
+      fireEvent.click(screen.getByRole('button', { name: COPY.showPhoto }));
+      expect(screen.queryByAltText(COPY.attemptAlt(2))).toBeNull();
+      expect(screen.getByRole('button', { name: COPY.showAttempt })).toBeTruthy();
+    });
+
+    it('is absent over a different document', () => {
+      act(() => useEditorStore.setState({ document: createBlankDocument(200, 100, 'Other') }));
+      render(<GeneralImageCanvasProgress step="planning" deadlineAt={null} latest={null} documentId="elsewhere" onStop={vi.fn()} />);
+      expect(workspace.querySelector('[data-general-image-canvas-progress]')).toBeNull();
+    });
   });
 });

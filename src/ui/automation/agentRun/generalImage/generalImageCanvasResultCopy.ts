@@ -9,6 +9,15 @@ export const GENERAL_IMAGE_CANVAS_RESULT_COPY = Object.freeze({
   discard: 'Discard',
   reasons: 'What should change',
   reasonsMeaning: 'Choose what was wrong, or type your own correction in the panel.',
+  progressRegion: 'Work in progress on your photo',
+  steps: 'Steps',
+  step: Object.freeze({ planning: 'Planning', editing: 'Trying an edit', checking: 'Checking it' }),
+  timeLeft: (ms: number) => { const seconds = Math.ceil(ms / 1000); return `${String(Math.floor(seconds / 60))}:${String(seconds % 60).padStart(2, '0')} left`; },
+  attemptLabel: (number: number) => `Attempt ${String(number)} · still working`,
+  attemptAlt: (number: number) => `Attempt ${String(number)}, shown over your photo`,
+  showPhoto: 'Show Photo',
+  showAttempt: 'Show Latest Attempt',
+  stop: 'Stop',
 });
 
 /** One-tap corrections. Each sends its sentence as a direction, exactly as typing it would. */

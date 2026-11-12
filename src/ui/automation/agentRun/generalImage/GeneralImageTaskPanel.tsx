@@ -10,7 +10,7 @@ import { GENERAL_IMAGE_LIMITS, type GeneralImageAsset, type GeneralImageAssetRol
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { GeneralImageDeliveryGateStatusError, GeneralImageWorkerUpdateRequiredError } from '@/lib/automation/generalImage/errors';
 import { generalImageSessionSetup } from './generalImageSessionSetup';
-import { GeneralImageCanvasResult } from './GeneralImageCanvasResult';
+import { GeneralImageCanvasProgress, GeneralImageCanvasResult } from './GeneralImageCanvasResult';
 import { GENERAL_IMAGE_DELIVERY_GATE_STATUS_RETRY_COPY } from '@/lib/automation/generalImage/deliveryGateCopy';
 import { Dialog } from '@/ui/primitives/Dialog';
 import { useFocusHandoffs } from '@/ui/automation/agentRun/workspace/focusHandoff';
@@ -745,6 +745,10 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
         </div>
       </div>
       {revisionHandoff && view?.steps.length ? <section className="grid gap-2 rounded border border-border bg-panel-raised p-3"><p className="text-[12px] text-secondary">{REVISION_COPY.reviewMeaning}</p><button type="button" className={ASK_CONTROL_CLASS} disabled={addingReplacement || !hasRevisionReplacement} onClick={() => void addReplacement()}>{addingReplacement ? REVISION_COPY.adding : REVISION_COPY.add}</button>{replacementNotice ? <p role="status" className="text-[12px] text-secondary">{replacementNotice}</p> : null}</section> : null}
+      {view && sourceCapture && (view.phase === 'planning' || view.phase === 'experimenting' || view.phase === 'reviewing') ? <GeneralImageCanvasProgress
+        step={view.phase === 'planning' ? 'planning' : view.phase === 'experimenting' ? 'editing' : 'checking'} deadlineAt={view.deadlineAt}
+        latest={view.candidates.length ? { id: view.candidates[view.candidates.length - 1]!.id, number: view.candidates.length, pixels: view.candidates[view.candidates.length - 1]!.pixels } : null}
+        documentId={sourceCapture.binding.documentId} onStop={() => { revisionHandoff?.session.stop(); state.controller?.stop(); }} /> : null}
       {view && selected && sourceCapture && (view.phase === 'ready' || view.phase === 'partial') && discardedResultId !== selected.id ? <GeneralImageCanvasResult
         candidateId={selected.id} pixels={selected.pixels} documentId={sourceCapture.binding.documentId}
         headline={view.delivery && view.delivery.candidateId === selected.id ? COPY.deliveryHeadline[view.delivery.basis] : null}

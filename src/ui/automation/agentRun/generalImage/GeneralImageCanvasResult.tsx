@@ -27,6 +27,69 @@ export function generalImageCanvasResultFrame(viewport: Readonly<{ zoom: number;
   return { left: viewport.panX, top: viewport.panY, width: size.width * viewport.zoom, height: size.height * viewport.zoom };
 }
 
+function useResultUrl(pixels: GeneralImagePixels | null): string | null {
+  const [url, setUrl] = useState<string | null>(null);
+  useEffect(() => {
+    const data = pixels ? decodeGeneralImagePixels(pixels) : null;
+    if (!pixels || !data) { setUrl(null); return undefined; }
+    const next = URL.createObjectURL(new Blob([uint8ArrayToArrayBuffer(encodeRgba8Png({ data, width: pixels.width, height: pixels.height }))], { type: 'image/png' }));
+    setUrl(next);
+    return () => { URL.revokeObjectURL(next); };
+  }, [pixels]);
+  return url;
+}
+
+/** A result is shown only over the photo it was made from, at the proportions it was captured. */
+function resultMatchesDocument(openDocument: Readonly<{ id: string; width: number; height: number }> | null, documentId: string, pixels: GeneralImagePixels): boolean {
+  return openDocument !== null && openDocument.id === documentId
+    && Math.abs(openDocument.width * pixels.height - openDocument.height * pixels.width) <= 0.01 * openDocument.width * pixels.height;
+}
+
+export type GeneralImageCanvasProgressStep = 'planning' | 'editing' | 'checking';
+
+export interface GeneralImageCanvasProgressProps {
+  readonly step: GeneralImageCanvasProgressStep;
+  /** When the task's own time limit ends, or null when it has none. */
+  readonly deadlineAt: number | null;
+  /** The newest attempt, shown over the photo while work continues. */
+  readonly latest: Readonly<{ id: string; number: number; pixels: GeneralImagePixels }> | null;
+  readonly documentId: string;
+  readonly onStop: () => void;
+}
+
+/**
+ * ASK4: the work shown where the person is looking. A status pill names the step in plain words with the time left,
+ * and the newest attempt is drawn over the photo as it arrives. Like the result layer it is a view only.
+ */
+export function GeneralImageCanvasProgress({ step, deadlineAt, latest, documentId, onStop }: GeneralImageCanvasProgressProps) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => { const interval = window.setInterval(() => setNow(Date.now()), 1_000); return () => window.clearInterval(interval); }, []);
+  const remainingMs = deadlineAt === null ? null : Math.max(0, deadlineAt - now);
+  const viewport = useEditorStore(state => state.viewport);
+  const openDocument = useEditorStore(state => state.document);
+  const [host, setHost] = useState<HTMLElement | null>(null);
+  const [showAttempt, setShowAttempt] = useState(true);
+  const url = useResultUrl(latest?.pixels ?? null);
+  useEffect(() => { setHost(document.getElementById('canvas-workspace')); }, []);
+  if (!host || openDocument === null || openDocument.id !== documentId) return null;
+  const drawn = latest !== null && url !== null && showAttempt && resultMatchesDocument(openDocument, documentId, latest.pixels);
+  const steps: readonly GeneralImageCanvasProgressStep[] = ['planning', 'editing', 'checking'];
+  return createPortal(<section aria-label={COPY.progressRegion} data-general-image-canvas-progress={step} className="pointer-events-none absolute inset-0 z-[8] overflow-hidden">
+    {drawn ? <div className="absolute" style={generalImageCanvasResultFrame(viewport, openDocument)}>
+      <img alt={COPY.attemptAlt(latest.number)} src={url} draggable={false} className="absolute inset-0 h-full w-full select-none" />
+      <span aria-hidden="true" className="absolute left-2 top-2 rounded bg-black/70 px-2 py-1 text-[11px] font-medium text-white">{COPY.attemptLabel(latest.number)}</span>
+    </div> : null}
+    <div className="pointer-events-auto absolute inset-x-3 top-3 mx-auto flex w-fit max-w-full flex-wrap items-center gap-2 rounded-full border border-border bg-panel-raised px-3 py-1 shadow-xl">
+      <ol className="flex flex-wrap items-center gap-2 text-[12px]" aria-label={COPY.steps}>
+        {steps.map(item => <li key={item} aria-current={item === step ? 'step' : undefined} className={item === step ? 'font-medium text-primary' : 'text-muted'}>{COPY.step[item]}</li>)}
+      </ol>
+      {remainingMs !== null ? <span className="numeric text-[12px] text-secondary">{COPY.timeLeft(remainingMs)}</span> : null}
+      {latest ? <button type="button" className={`${ASK_CONTROL_CLASS} min-h-11`} aria-pressed={!showAttempt} onClick={() => setShowAttempt(value => !value)}>{showAttempt ? COPY.showPhoto : COPY.showAttempt}</button> : null}
+      <button type="button" className={`${ASK_CONTROL_CLASS} min-h-11`} onClick={onStop}>{COPY.stop}</button>
+    </div>
+  </section>, host);
+}
+
 /**
  * ASK3: the result over the photo. A DOM layer in the canvas area and nothing more: the live document stays
  * underneath as "before", and the result image is clipped by the slider as "after". It writes nothing to the
@@ -37,23 +100,13 @@ export function GeneralImageCanvasResult({ candidateId, pixels, documentId, head
   const viewport = useEditorStore(state => state.viewport);
   const openDocument = useEditorStore(state => state.document);
   const [host, setHost] = useState<HTMLElement | null>(null);
-  const [url, setUrl] = useState<string | null>(null);
+  const url = useResultUrl(pixels);
   const [split, setSplit] = useState(50);
   const [choosingReason, setChoosingReason] = useState(false);
   useEffect(() => { setHost(document.getElementById('canvas-workspace')); }, []);
   useEffect(() => { setSplit(50); setChoosingReason(false); }, [candidateId]);
-  useEffect(() => {
-    const data = decodeGeneralImagePixels(pixels);
-    if (!data) { setUrl(null); return undefined; }
-    const next = URL.createObjectURL(new Blob([uint8ArrayToArrayBuffer(encodeRgba8Png({ data, width: pixels.width, height: pixels.height }))], { type: 'image/png' }));
-    setUrl(next);
-    return () => { URL.revokeObjectURL(next); };
-  }, [pixels]);
-  // A result is shown only over the photo it was made from, at the proportions it was captured.
-  const matches = openDocument !== null && openDocument.id === documentId
-    && Math.abs(openDocument.width * pixels.height - openDocument.height * pixels.width) <= 0.01 * openDocument.width * pixels.height;
-  if (!host || !url || !matches) return null;
-  const frame = generalImageCanvasResultFrame(viewport, openDocument);
+  if (!host || !url || !resultMatchesDocument(openDocument, documentId, pixels)) return null;
+  const frame = generalImageCanvasResultFrame(viewport, openDocument!);
   return createPortal(<section aria-label={COPY.region} data-general-image-canvas-result={candidateId} className="pointer-events-none absolute inset-0 z-[8] overflow-hidden">
     <div className="absolute" style={frame}>
       <img alt={COPY.resultAlt} src={url} draggable={false} className="absolute inset-0 h-full w-full select-none" style={{ clipPath: `inset(0 0 0 ${String(split)}%)` }} />
