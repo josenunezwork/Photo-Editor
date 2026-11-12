@@ -1,4 +1,5 @@
 import type { CreativeAssignmentAssessmentV1, CreativeAssignmentClauseV1, CreativeAssignmentDecisionKindV1, CreativeAssignmentInvolvementV1, CreativeAssignmentOperationValueV1, CreativeAssignmentRefusalV1, CreativeAssignmentSupportV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
+import { countNoun } from '@/lib/shell/copyFormat';
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
 import type { AskRequestDraftRefusal } from './askPresentationTypes';
 
@@ -29,7 +30,7 @@ export const ASK_COPY = Object.freeze({
   dropPhoto: 'Drop a photo anywhere in the window, or choose one.',
   starters: 'Starting points',
   quickEditsCan: `Ask’s quick edits can change ${ASK_TREATMENT_LIST}. Try one of these, or reword your request.`,
-  quickEditsNeedOneLayer: (layers: number) => `Ask’s quick edits work on a single-layer photo, and this document has ${String(layers)} layers.`,
+  quickEditsNeedOneLayer: (layers: number) => `Ask’s quick edits work on a single-layer photo, and this document has ${countNoun(layers, 'layer')}.`,
   flattenImage: 'Flatten Image', flattenMeaning: 'Flattening merges the layers into one. Undo restores them.',
   sendToEngine: 'Send to the Image Engine', engineCanMeaning: 'The image engine works on the whole document as you see it.',
   help: 'What Ask can do here', photoPreviewAlt: (name: string) => `Your photo: ${name}`, trySample: 'Try a Sample',
