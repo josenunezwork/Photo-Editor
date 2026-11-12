@@ -81,7 +81,7 @@ carries no engine connection (ADR 0046, ADR 0090): changing that is an artifact 
 qualification, not a layout change. `npm run engine` now starts the worker from saved
 settings after a startup check (`engine:doctor`). A review of removal candidates found none safe to delete as first
 scoped: the older segmenter is the editor's own Select Subject and the marketplace batch, collections are built on
-the Set (cohort) store and its saved data, and intermediate tasks reach the protocol, controller and service. Still an owner decision: whether to retire Agent Run
+the Set (cohort) store and its saved data, and intermediate tasks reach the protocol, controller and service. The harness reduction ([spec](.codex/gia-harness-reduction.md)) then removed the private intermediate images (Lane C), moving the worker protocol to `general-image-v14`. Still an owner decision: whether to retire Agent Run
 and Ask's on-device route. Next: a live run of the whole path with a signed-in planner. Open: the browser suites
 have not run on any round; the task panel was not viewed with a live task; the manual still says "candidate" in prose; controller summaries still say "critic"; and the
 floating **Jobs** button was left where it is because the census records no collision for it.

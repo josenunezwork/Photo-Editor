@@ -38,6 +38,15 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
   open photo, and once the engine is connected it says how long a request may run and how much it may spend.
   Development builds without the engine say how to start it (`npm run dev:engine`, `npm run engine`).
 
+### Removed
+
+- **Private intermediate images (2026-11-12).** The opt-in **Private Intermediate Images** choice under **More Ways
+  to Work**, its activity strip, the controller's intermediate stages, the worker's `/v1/intermediate/*` routes and
+  the `--intermediate-stage-bytes` flag are gone, with the composite-output adoption that existed only for them.
+  Ordinary tasks, their expert review, the delivery gate, Keep and budgets are unchanged. The worker protocol is
+  now `general-image-v14`; a `general-image-v13` worker is refused at pairing with the existing update message.
+  ADRs 0092, 0093 and 0096 keep their amendments with a withdrawal note ([spec](.codex/gia-harness-reduction.md)).
+
 ### Added
 
 - **The engine experience, round 4 (ASK4, 2026-11-12).** While a task works, the canvas area names the step

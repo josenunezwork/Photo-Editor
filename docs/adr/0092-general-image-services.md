@@ -80,7 +80,9 @@ See [the routing specification](../../.codex/gia-model-routing.md).
 
 ## Private intermediate auxiliary sharing amendment — research implementation
 
-The owner-authorized [private intermediate scope](../../.codex/gia-private-intermediate-artifacts.md)
+**Withdrawn 2026-11-12.** The private-intermediate feature this amendment authorized was removed; see [the harness reduction spec](../../.codex/gia-harness-reduction.md). The text below is kept as the record of what was authorized; its specifications were deleted with the feature.
+
+The owner-authorized private intermediate scope
 permits a separately disclosed, explicit initial auxiliary image-computation grant
 on the ordinary task's selected source. The auxiliary synthesis envelope and the
 final mutation support have distinct exact pixel digests. Auxiliary synthesis may

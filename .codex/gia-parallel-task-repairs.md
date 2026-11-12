@@ -8,6 +8,8 @@ record, not runtime qualification or a new authority grant. The frozen executabl
 head is `204592149bab671fc1cd38cf08599852c2e235eb`: 21 implementation commits
 across 28 source files.
 
+2026-11-12: the private-intermediate path (auxiliary synthesis, composite-output adoption and their specifications) was withdrawn; see [`gia-harness-reduction.md`](gia-harness-reduction.md).
+
 ## Scope and source findings
 
 The goal is to correct specific lifecycle and identity gaps while improving the
@@ -184,7 +186,7 @@ follow-ups are included: one-use private host admission and fresh review-respons
 challenges. The [combined source review](</Users/josenunez/Projects/Photo Editor Research/20261102-recovery/parallel-wave/integration-review/frozen-aa3362ab1.md>)
 cleared that exact head; this does not establish automated qualification.
 
-The [private intermediate specification](gia-private-intermediate-artifacts.md)
+The private intermediate specification
 and amendments to ADRs 0092/0093/0096 define an explicit auxiliary synthesis grant
 separate from immutable final edit permission. The concrete module inventory is:
 
@@ -344,7 +346,7 @@ records 12 architecture and implementation commits from `eec1545e3`, frozen at
 cleared this exact head, including mandatory accounting, original-asset and
 controller/guidance followups. Ordinary reachability is implemented in source;
 this is not runtime or browser qualification.
-The [indexed architecture](gia-private-intermediate-ordinary-integration.md) defines
+The indexed architecture defines
 the intended source-only slice; the final implemented scope belongs here.
 
 | Area | Concrete implementation |
@@ -379,7 +381,7 @@ The [continuation integration manifest](</Users/josenunez/Projects/Photo Editor 
 records 14 commits from `333db9380` at executable
 `74c58782576d351de3cf81e24f9657ed72187e87`. The [combined source review](</Users/josenunez/Projects/Photo Editor Research/20261102-recovery/parallel-wave/integration-review/frozen-74c587825.md>)
 cleared this exact head, including fallback retirement ownership and the trusted CLI.
-The [continuation design](gia-image-derived-continuation-design.md) is indexed
+The continuation design was indexed
 separately; the implementation below extends the initial source-only restrictions
 without relabeling a generated image as source-only Python output.
 
