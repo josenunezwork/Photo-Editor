@@ -190,7 +190,7 @@ describe('GeneralImageTaskPanel', () => {
     fireEvent.click(screen.getByRole('button', { name: COPY.start }));
     await waitFor(() => expect(task.start).toHaveBeenCalledTimes(1));
     const input = vi.mocked(task.start).mock.calls[0]![0];
-    expect(input).toEqual(expect.objectContaining({ goal: `${request}\nUse a softer blue`, assets: [source], binding: capture.binding, sharePreviews: false, maxImageCostMicros: 0, maxModelCostMicros: 5_000_000 }));
+    expect(input).toEqual(expect.objectContaining({ goal: `${request}\nUse a softer blue`, assets: [source], binding: capture.binding, sharePreviews: false, maxImageCostMicros: 0, maxModelCostMicros: 1_500_000 }));
     expect(input).not.toHaveProperty('repairContext');
     expect(input).not.toHaveProperty('collectionBinding');
     expect(validateCurrent).toHaveBeenCalledTimes(1);
@@ -238,7 +238,7 @@ describe('GeneralImageTaskPanel', () => {
     fireEvent.click(screen.getByRole('button', { name: COPY.start }));
     await waitFor(() => expect(task.start).toHaveBeenCalledTimes(1));
     const input = vi.mocked(task.start).mock.calls[0]![0];
-    expect(input).toEqual(expect.objectContaining({ goal: collectionIndividualRequestGoal(context.goal, 'Keep the lettering and wheels'), assets: [source], binding: capture.binding, sharePreviews: false, maxImageCostMicros: 0, maxModelCostMicros: 5_000_000 }));
+    expect(input).toEqual(expect.objectContaining({ goal: collectionIndividualRequestGoal(context.goal, 'Keep the lettering and wheels'), assets: [source], binding: capture.binding, sharePreviews: false, maxImageCostMicros: 0, maxModelCostMicros: 1_500_000 }));
     expect(input).not.toHaveProperty('repairContext');
     expect(input).not.toHaveProperty('collectionBinding');
     expect(input.goal).not.toContain(INDIVIDUAL_COPY.outcomes.unresolved);
@@ -426,7 +426,7 @@ describe('GeneralImageTaskPanel', () => {
     fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.checkWorker }));
     await waitFor(() => expect(pairWorker).toHaveBeenCalledWith('pair', expect.any(AbortSignal)));
     fireEvent.click(screen.getByRole('button', { name: COPY.start }));
-    await waitFor(() => expect(task.start).toHaveBeenCalledWith(expect.objectContaining({ goal: 'Replace the sign', assets: [source], binding: { documentId: 'doc', revision: 2, generation: 4 }, sharePreviews: false, maxImageCostMicros: 0, maxModelCostMicros: 5_000_000 })));
+    await waitFor(() => expect(task.start).toHaveBeenCalledWith(expect.objectContaining({ goal: 'Replace the sign', assets: [source], binding: { documentId: 'doc', revision: 2, generation: 4 }, sharePreviews: false, maxImageCostMicros: 0, maxModelCostMicros: 1_500_000 })));
     expect(vi.mocked(task.start).mock.calls[0]![0]).not.toHaveProperty('requireInitialPlan');
   });
 

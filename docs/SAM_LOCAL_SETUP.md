@@ -193,7 +193,7 @@ and the fixed policy appear before Start. Unknown pricing or unavailable models
 produce an explicit refusal. Optional image editing remains **Sunburst — latest**
 and is separately enabled.
 
-The model allowance defaults to **$5 per assignment**, editable before Start and
+The model allowance defaults to **$1.50 per assignment**, editable before Start and
 separate from optional image services. Task usage shows per-route reservations
 and provider usage estimates; these are not invoices. Continue receives the
 remaining assignment allowance. New directions do not renew spend or deadlines.

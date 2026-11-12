@@ -62,7 +62,7 @@ interface PanelState {
 }
 const GeneralImageMethods = lazy(() => import('./GeneralImageMethods').then(module => ({ default: module.GeneralImageMethods })));
 const MAX_ASSETS = 7;
-const DEFAULT_MODEL_ALLOWANCE_MICROS = 5_000_000;
+const DEFAULT_MODEL_ALLOWANCE_MICROS = 1_500_000;
 const ACTIVE = new Set<GeneralImageTaskView['phase']>(['planning', 'experimenting', 'reviewing', 'publishing']);
 const CORRECTABLE = new Set<GeneralImageTaskView['phase']>(['ready', 'partial', 'unsupported', 'needs-input']);
 function selectedCandidate(view: GeneralImageTaskView | null): GeneralImageCandidate | null { return view?.selectedCandidateId ? view.candidates.find(candidate => candidate.id === view.selectedCandidateId) ?? null : null; }
