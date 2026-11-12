@@ -45,6 +45,35 @@ describe('General Image launcher recipient configuration', () => {
     expect(fetcher).not.toHaveBeenCalled();
   });
 
+  it('selects a CLI planner with one flag, reads no credential for it, and reports that provider', async () => {
+    const environment = { get OPENAI_API_KEY(): never { throw new Error('Unselected credential accessed.'); }, get GEMINI_API_KEY(): never { throw new Error('Unselected credential accessed.'); }, get GOOGLE_API_KEY(): never { throw new Error('Unselected credential accessed.'); } };
+    const fetcher = vi.fn<typeof fetch>(async () => { throw new Error('A CLI planner must not fetch.'); });
+    const claude = generalImageLauncherBackendConfiguration(['--planner-provider', 'claude-cli', '--planner-executable', '/nonexistent/claude', '--routine-model', 'claude-sonnet-5-5', '--model-repair-calls', '8']);
+    expect(claude).toMatchObject({ plannerProvider: 'claude-cli', plannerExecutable: '/nonexistent/claude', imageCost: null, maxRepairCallsPerTask: 8 });
+    const claudeStatus = await createGeneralImageLauncherBackend(claude, environment, 'worker-1', fetcher).status(new AbortController().signal);
+    expect(claudeStatus.modelRouting).toMatchObject({ plannerProvider: 'claude-cli', plannerAdapterRevision: 'claude-cli-stream-json-v1', maxRepairCallsPerTask: 8, routine: { model: 'claude-sonnet-5-5' }, 'expert-critic': { model: 'claude-sonnet-5-5' } });
+    expect(claudeStatus.providerReady).toBe(false);
+    const codex = generalImageLauncherBackendConfiguration(['--planner-provider', 'codex-cli']);
+    expect(codex).toMatchObject({ plannerProvider: 'codex-cli', imageCost: null });
+    expect(codex.plannerExecutable).toBeUndefined();
+    const codexStatus = await createGeneralImageLauncherBackend({ ...codex, plannerExecutable: '/nonexistent/codex' }, environment, 'worker-1', fetcher).status(new AbortController().signal);
+    expect(codexStatus.modelRouting).toMatchObject({ plannerProvider: 'codex-cli', plannerAdapterRevision: 'codex-cli-exec-json-v1' });
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['--planner-provider', 'claude-cli'],
+    ['--planner-provider', 'claude-cli', '--planner-executable', 'relative/claude'],
+    ['--planner-provider', 'openai', '--planner-executable', '/usr/local/bin/claude'],
+    ['--planner-provider', 'codex-cli', '--image-cost-micros', '1500000'],
+  ])('refuses an incomplete or mismatched CLI planner selection %j', (...args) => {
+    expect(() => generalImageLauncherBackendConfiguration(args)).toThrow();
+  });
+
+  it('pairs a CLI planner with the Gemini image service', () => {
+    expect(generalImageLauncherBackendConfiguration(['--planner-provider', 'codex-cli', '--image-provider', 'gemini', '--image-cost-micros', '1500000'])).toMatchObject({ plannerProvider: 'codex-cli', imageProvider: 'gemini', imageCost: 1500000 });
+  });
+
   it('does not read the unselected Gemini credential for default OpenAI planning', async () => {
     const environment = { OPENAI_API_KEY: '', get GEMINI_API_KEY(): never { throw new Error('Unselected credential accessed.'); } };
     const backend = createGeneralImageLauncherBackend(generalImageLauncherBackendConfiguration([]), environment, 'worker-1');

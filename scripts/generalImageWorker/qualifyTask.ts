@@ -10,6 +10,7 @@ import { decodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import type { GeneralImageProposal } from '@/lib/automation/generalImage/types';
 import { GeneralImageDockerRunner } from './dockerRunner';
 import { createGeneralImageProviderBackend } from './provider';
+import { createGeneralImageLauncherBackend, generalImageLauncherBackendConfiguration, generalImagePlannerUsesCli } from './launcherBackend';
 import { createGeneralImageWorkerService } from './service';
 import { GENERAL_IMAGE_COMPOUND_QUALIFICATION_FIXTURE, GENERAL_IMAGE_QUALIFICATION_FIXTURES, generalImageQualificationFixtureDigest, type GeneralImageCompoundQualificationFixture, type GeneralImageQualificationFixture } from './qualification/fixtures';
 import { GENERAL_IMAGE_QUALIFICATION_MODEL_IDS, qualificationCritiqueProposal, createQualificationCanvasStub, endlessProgram, expectedCompoundFixtureProgram, expectedFixtureProgram, fixtureReceipt, observationProgram, qualificationFixtureAssets, qualificationPixelsDigest, qualificationProviderResponse, syntaxFailureProgram } from './qualification/harness';
@@ -322,7 +323,10 @@ async function runMock(input: Options): Promise<void> {
 
 async function runLive(input: Options): Promise<void> {
   if (!input.liveAllowed) throw new Error('Live qualification requires --allow-live; dry-run and mock never spend provider allowance.');
-  if (!process.env.OPENAI_API_KEY) throw new Error('Live qualification requires OPENAI_API_KEY; no key value is read or logged.');
+  // The worker launcher's own flags choose who answers: --planner-provider openai (metered, default) or a signed-in CLI.
+  const planner = generalImageLauncherBackendConfiguration(process.argv), cliPlanner = generalImagePlannerUsesCli(planner.plannerProvider);
+  if (planner.plannerProvider === 'gemini' || planner.imageCost !== null) throw new Error('Live qualification supports --planner-provider openai, codex-cli or claude-cli, without an image service.');
+  if (!cliPlanner && !process.env.OPENAI_API_KEY) throw new Error('Live qualification requires OPENAI_API_KEY; no key value is read or logged.');
   if (input.maxCalls < 1 || input.maxCostMicros < LIVE_CALL_RESERVE_MICROS) throw new Error(`Live qualification requires --max-calls >= 1 and --max-cost-micros >= ${LIVE_CALL_RESERVE_MICROS} for one conservative full-context reserve.`);
   const observed: Usage[] = []; const responses: Array<ReturnType<typeof qualificationProviderResponse>> = []; const reservation = createLiveCallReservation(input.maxCostMicros, input.maxCalls);
   const fetcher: typeof fetch = async (url, init) => {
@@ -339,14 +343,15 @@ async function runLive(input: Options): Promise<void> {
   const runner = new GeneralImageDockerRunner({ dockerSocket: input.dockerSocket });
   if (!await runner.available()) throw new Error('Live qualification requires the configured Linux Docker socket and fixed OCI image.');
   try {
-    const backend = createGeneralImageProviderBackend({ environment: { OPENAI_API_KEY: process.env.OPENAI_API_KEY }, fetcher, workerId: 'qualification-live' });
+    // A CLI planner reads no key and makes no metered request, so the fetch reservation above never fires for it.
+    const backend = cliPlanner ? createGeneralImageLauncherBackend(planner, {}, 'qualification-live') : createGeneralImageProviderBackend({ environment: { OPENAI_API_KEY: process.env.OPENAI_API_KEY }, fetcher, workerId: 'qualification-live' });
     const service = createGeneralImageWorkerService({ backend, runner, origin: ORIGIN, token: 'b'.repeat(64), workerId: 'qualification-live' }); await service.listen();
     try {
         const canvas = createQualificationCanvasStub(); const controller = createGeneralImageTaskController(createGeneralImageWorkerClient(service.pairUri), canvas.port, { createTaskId: () => 'qualification-live-development' });
       await withNodeOrigin(async () => controller.start({ goal: placementGoal, assets: qualificationFixtureAssets(fixture), binding: { documentId: 'qualification-document', revision: 1, generation: 1 }, sourceKey: null, sharePreviews: true, maxImageCostMicros: 0, maxModelCostMicros: input.maxCostMicros }));
       const view = controller.getSnapshot(); const candidate = view.candidates.at(-1); const bytes = candidate === undefined ? null : decodeGeneralImagePixels(candidate.pixels);
       const oracle = bytes === null ? null : fixtureReceipt(fixture, { width: candidate!.pixels.width, height: candidate!.pixels.height, rgba: bytes }).oracle;
-      process.stdout.write(JSON.stringify({ mode: 'live', fixtureId: fixture.id, phase: view.phase, modelCalls: view.modelCalls, providerCalls: reservation.calls, responses, observedUsage: observed, conservativeReserveMicros: LIVE_CALL_RESERVE_MICROS, reservedMicros: reservation.reservedMicros, costEstimateMicros: estimateMicros(observed), allowanceMicros: input.maxCostMicros, imageEdits: 'disabled', oracle, result: oracle?.passed === true ? 'criteria-met' : 'criteria-unmet', nativePublication: 'Not attempted; browser/GPU publication remains a separate proof.' }) + '\n');
+      process.stdout.write(JSON.stringify({ mode: 'live', plannerProvider: planner.plannerProvider, fixtureId: fixture.id, phase: view.phase, modelCalls: view.modelCalls, providerCalls: reservation.calls, responses, observedUsage: observed, conservativeReserveMicros: LIVE_CALL_RESERVE_MICROS, reservedMicros: reservation.reservedMicros, costEstimateMicros: estimateMicros(observed), allowanceMicros: input.maxCostMicros, imageEdits: 'disabled', oracle, result: oracle?.passed === true ? 'criteria-met' : 'criteria-unmet', nativePublication: 'Not attempted; browser/GPU publication remains a separate proof.' }) + '\n');
       controller.dispose();
     } finally { await service.close(); }
   } finally { await runner.drain(); }

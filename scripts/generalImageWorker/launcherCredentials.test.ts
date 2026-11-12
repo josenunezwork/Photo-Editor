@@ -5,9 +5,15 @@ import type { GeneralImageLauncherBackendConfiguration } from './launcherBackend
 const inspectPath = vi.hoisted(() => vi.fn());
 vi.mock('node:fs/promises', () => ({ lstat: inspectPath }));
 
-const configuration = (plannerProvider: 'openai' | 'gemini', imageProvider: 'openai' | 'gemini', imageCost: number | null): GeneralImageLauncherBackendConfiguration => ({ plannerProvider, imageProvider, imageCost, maxRepairCallsPerTask: 8, maxConcurrentModelCalls: 4 });
+const configuration = (plannerProvider: GeneralImageLauncherBackendConfiguration['plannerProvider'], imageProvider: 'openai' | 'gemini', imageCost: number | null): GeneralImageLauncherBackendConfiguration => ({ plannerProvider, imageProvider, imageCost, maxRepairCallsPerTask: 8, maxConcurrentModelCalls: 4 });
 
 describe('General Image launcher credential source', () => {
+  it('asks the session cache for nothing when a CLI planner runs without an image service', async () => {
+    const load = vi.fn(async () => { throw new Error('Must not load.'); });
+    expect(await generalImageLauncherCredentials('photo-editor-session', configuration('codex-cli', 'openai', null), {}, load)).toEqual({});
+    expect(load).not.toHaveBeenCalled();
+  });
+
   it('preserves default environment selection and requires an explicit closed session flag', () => {
     expect(generalImageLauncherCredentialSource([])).toBe('environment');
     expect(generalImageLauncherCredentialSource(['--credential-source', 'environment'])).toBe('environment');
@@ -31,6 +37,8 @@ describe('General Image launcher credential source', () => {
     ['gemini', 'openai', null, ['gemini']],
     ['gemini', 'gemini', 1500000, ['gemini']],
     ['openai', 'gemini', 1500000, ['openai', 'gemini']],
+    ['codex-cli', 'gemini', 1500000, ['gemini']],
+    ['claude-cli', 'gemini', 1500000, ['gemini']],
   ] as const)('requests only active recipients for %s/%s/%s', async (planner, image, cost, aliases) => {
     const getCachedSessionCredentials = vi.fn(async () => Object.fromEntries(aliases.map(alias => [alias, 'fixture-' + alias])));
     const environment = { get OPENAI_API_KEY(): never { throw new Error('Inherited key accessed.'); }, get GEMINI_API_KEY(): never { throw new Error('Inherited key accessed.'); }, get GOOGLE_API_KEY(): never { throw new Error('Inherited key accessed.'); } };

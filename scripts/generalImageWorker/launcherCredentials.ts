@@ -3,7 +3,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { isRecord } from '@/lib/guards';
-import type { GeneralImageLauncherBackendConfiguration } from './launcherBackend';
+import { generalImagePlannerUsesCli, type GeneralImageLauncherBackendConfiguration } from './launcherBackend';
 
 export type GeneralImageCredentialSource = 'environment' | 'photo-editor-session';
 type CredentialAlias = 'openai' | 'gemini';
@@ -53,7 +53,9 @@ export async function generalImageLauncherCredentials(
   if (source === 'environment') return environment;
   if (source !== 'photo-editor-session') throw new Error(launcherCredentialErrors.source);
   if (environment.NODE_DEBUG !== undefined || environment.NODE_DEBUG_NATIVE !== undefined || environment.NODE_OPTIONS !== undefined) throw new Error(launcherCredentialErrors.diagnostics);
-  const aliases: CredentialAlias[] = [configuration.plannerProvider];
+  // A CLI planner signs in on its own; only an API planner and an enabled image service name a credential.
+  const aliases: CredentialAlias[] = generalImagePlannerUsesCli(configuration.plannerProvider) ? [] : [configuration.plannerProvider];
+  if (aliases.length === 0 && configuration.imageCost === null) return Object.freeze({});
   if (configuration.imageCost !== null && !aliases.includes(configuration.imageProvider)) aliases.push(configuration.imageProvider);
   const protocolError = new Error(launcherCredentialErrors.protocol);
   try {

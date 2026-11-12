@@ -106,7 +106,24 @@ remains supported. The editor discloses model and image recipients and their
 separate task allowances. Changing planner recipient requires a fresh pairing and
 Start; old policies and saved history cannot authorize the new recipient.
 
-The implementation-first branch has not yet qualified this planner adapter against
+`--planner-provider` is the one switch between a metered API and a signed-in
+local CLI for planner and critic turns:
+
+| Value | Who answers | Credential |
+|---|---|---|
+| `openai` (default) | OpenAI Responses API | `OPENAI_API_KEY`, or the `photo-editor` session cache with `--credential-source photo-editor-session` |
+| `gemini` | Gemini API | `GEMINI_API_KEY`, same two sources |
+| `codex-cli` | The local Codex CLI | None read; the CLI uses its own sign-in |
+| `claude-cli` | The local Claude CLI | None read; needs `--planner-executable <absolute path>` |
+
+`--planner-executable` also overrides the default Codex path. With a CLI planner,
+`--routine-model` names the model for every route; without it each CLI keeps its
+route defaults. Both CLI adapters verify the executable against a pinned version
+and checksum and refuse any other build, so a CLI update needs that pin refreshed
+before the planner reports ready. A CLI planner pairs with the Gemini image
+service only; the OpenAI image service needs the OpenAI planner.
+
+The implementation-first branch has not yet qualified the Gemini planner adapter against
 a live generation response. Its deferred verification state is tracked in
 [the implementation scope](../.codex/gia-implementation-8h.md).
 
