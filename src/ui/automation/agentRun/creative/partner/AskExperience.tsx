@@ -26,7 +26,7 @@ function inputContextsMatch(a: CreativeAssignmentInputContextV1 | null, b: Creat
 
 export function AskExperience(props: AskExperienceProps) {
   const { view, draft, onDraftChange, onInput, onKeep, presentation, activeBody, onBodyChange, onShowEditorPanels,
-    onRequestPeek, onClose, onOpenPhoto, onCreateDocument, onReconcileSource, onMarkArea, sourceLabel, slots, composerRef,
+    onRequestPeek, onClose, onOpenPhoto, onCreateDocument, onTrySample, onReconcileSource, onMarkArea, sourceLabel, slots, composerRef,
     progressive = null, canAdmitCurrentPhoto = false, messages = [], onUseRequestAsDraft, requestDraftDisabledReason = null,
     onComposerCompositionChange, draftFocusHandoff, draftReplacement, taskWorkspaceActive = false } = props;
   const id = useId();
@@ -242,6 +242,7 @@ export function AskExperience(props: AskExperienceProps) {
             <div className="flex flex-wrap justify-center gap-2">
               {onOpenPhoto ? <button type="button" className={ASK_CONTROL_CLASS} onClick={onOpenPhoto}>{ASK_COPY.openPhoto}</button> : null}
               {onCreateDocument ? <button type="button" className={ASK_CONTROL_CLASS} onClick={onCreateDocument}>{ASK_COPY.createDocument}</button> : null}
+              {onTrySample ? <button type="button" className={ASK_CONTROL_CLASS} onClick={onTrySample}>{ASK_COPY.trySample}</button> : null}
             </div>
           </div>
         </div> : null}

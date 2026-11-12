@@ -679,6 +679,7 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
            `AskExperienceProps` for a host that really does close. */
         onOpenPhoto={() => { void actionsRef.current?.openFilePicker(); }}
         onCreateDocument={actions?.openNewDocumentSetup ? () => { showEditorPanels(); actionsRef.current?.openNewDocumentSetup?.(); } : undefined}
+        onTrySample={actions?.createSample ? () => { void actionsRef.current?.createSample(); } : undefined}
         onReconcileSource={() => { void admitSource(); }} sourceLabel={view.source ? sourceLabel.current : currentDocumentName ?? undefined}
         messages={messages} composerRef={composerRef} onMarkArea={startRegion}
         slots={{ workspaceSwitch: <>{generalImageTasksAvailable ? <GeneralImageTaskEntry initialGoal={draft.text} expressRequest={engineRequest} actions={actions} projectId={consumedProjectId && libraryProjects.some(project => project.id === consumedProjectId) ? consumedProjectId : null} projects={libraryProjects.map(({ id, name }) => ({ id, name }))} onOpenChange={open => { setGeneralImageOpen(open); if (open) setBody('conversation'); }} /> : null}</>, legacySwitch: <>{!generalImageOpen ? <section className="mb-3 grid gap-1 border-b border-border pb-3" aria-label={COPY.legacy}>

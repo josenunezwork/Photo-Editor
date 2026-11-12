@@ -93,6 +93,8 @@ export interface AskExperienceProps {
   readonly onClose?: () => void;
   readonly onOpenPhoto?: () => void;
   readonly onCreateDocument?: () => void;
+  /** Opens the bundled sample so a first-time visitor can try a request without a photo of their own. */
+  readonly onTrySample?: () => void;
   readonly onReconcileSource?: () => void;
   readonly sourceLabel?: string;
   /** A photo exists but has not been captured. Submit lets the host admit it explicitly. */

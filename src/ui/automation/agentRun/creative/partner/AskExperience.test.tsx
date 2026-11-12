@@ -22,6 +22,15 @@ function noSource(): CreativeAssignmentViewV1 {
 }
 
 describe('Ask controlled continuity and admission', () => {
+  it('offers a sample beside Open Photo when there is no photo, and not once there is one', () => {
+    const onTrySample = vi.fn();
+    const view = render(<AskExperience {...props({ view: noSource(), onOpenPhoto: vi.fn(), onTrySample })} />);
+    fireEvent.click(screen.getByRole('button', { name: ASK_COPY.trySample }));
+    expect(onTrySample).toHaveBeenCalledTimes(1);
+    view.rerender(<AskExperience {...props({ view: creativeAssignmentViewFixtureV1({ brief: null }), onOpenPhoto: vi.fn(), onTrySample })} />);
+    expect(screen.queryByRole('button', { name: ASK_COPY.trySample })).toBeNull();
+  });
+
   it('withdraws the starters once the composer holds words', () => {
     const view = creativeAssignmentViewFixtureV1({ brief: null });
     render(<AskExperience {...props({ view, draft: { text: 'Warmer', context: view.inputContext } })} />);
