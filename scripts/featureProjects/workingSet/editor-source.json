@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "cde724d8e41f82f11045b399c0401b5e47158854",
-  "editorRevision": "cde724d8e41f82f11045b399c0401b5e47158854",
+  "qualifiedBase": "83828897fe84d87dbd5481174036d49612a94661",
+  "editorRevision": "83828897fe84d87dbd5481174036d49612a94661",
   "files": [
     {
       "path": "index.html",
@@ -1558,6 +1558,16 @@
       "path": "scripts/generalImageWorker/durableJournalDirectory.ts",
       "sha256": "d99876fd05fb561ea11a31450fc4bdbb3747a4759d019d046964631e0cd476ae",
       "bytes": 1819
+    },
+    {
+      "path": "scripts/generalImageWorker/engine.ts",
+      "sha256": "323ae03066615533fad0f1036448260000019aeca29a97bde035574e89be1e93",
+      "bytes": 2438
+    },
+    {
+      "path": "scripts/generalImageWorker/engineSettings.ts",
+      "sha256": "25bbb5356cf8a9abb286b7a6ae4d82d175a013b0f2a7e6f5d62af6b1e493c4c2",
+      "bytes": 9714
     },
     {
       "path": "scripts/generalImageWorker/finiteChildContext.ts",
