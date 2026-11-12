@@ -21,6 +21,13 @@ describe('paired image worker transport', () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ version: 'general-image-v12' }))));
     await expect(createGeneralImageWorkerClient(uri).status(new AbortController().signal)).rejects.toBeInstanceOf(GeneralImageWorkerUpdateRequiredError);
   });
+  it('requires an update from the previous V13 peer, including one that still advertises private intermediate keys', async () => {
+    vi.stubGlobal('__AGENTIC_PROVIDERS__', true);
+    for (const body of [{ version: 'general-image-v13' }, { version: 'general-image-v13', intermediateTask: {}, compositeOutput: {} }]) {
+      vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(body))));
+      await expect(createGeneralImageWorkerClient(uri).status(new AbortController().signal)).rejects.toBeInstanceOf(GeneralImageWorkerUpdateRequiredError);
+    }
+  });
   it('admits only the fixed numeric loopback origin and fragment token', () => {
     expect(parseGeneralImagePairing(uri)?.token).toBe(token);
     for (const bad of [`https://remote.example/#${token}`, `http://localhost:48732#${token}`, `http://127.0.0.1:48732/path#${token}`, `http://user@127.0.0.1:48732#${token}`, `http://127.0.0.1:48732?token=${token}`]) expect(parseGeneralImagePairing(bad)).toBeNull();

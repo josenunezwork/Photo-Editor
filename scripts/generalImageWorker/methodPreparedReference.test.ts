@@ -14,7 +14,7 @@ function request(kind: 'task-reference' | 'collection-reference' = 'task-referen
   const selectedReference = kind === 'task-reference' ? reference : collectionReference;
   // Content digests are inert fixture data; this suite isolates the private reference seam.
   return {
-    version: 'general-image-v13', taskId: 'task-1', intentEpoch: 0,
+    version: 'general-image-v14', taskId: 'task-1', intentEpoch: 0,
     source: { id: 'source', name: 'Source', role: 'source', width: 1, height: 1, rgbaBase64: 'AAAA/w==' },
     protectionMask: null,
     method: {

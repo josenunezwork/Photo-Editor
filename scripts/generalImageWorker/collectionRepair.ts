@@ -29,7 +29,7 @@ export class CollectionRepairVariants {
   consume(variantId:string,method:GeneralImageMethodVersion,source:GeneralImageAsset,binding:GeneralImageCollectionExecutionBinding,taskId:string):GeneralImageExperimentRequest|null{
     const variant=this.variant;if(!variant||this.consumed||variant.variantId!==variantId||method.definition.artifact.kind!=='python')return null;
     this.consumed=true;this.variant=null;
-    return{version:'general-image-v13',taskId,intentEpoch:0,program:method.definition.artifact.program,assets:[source],collectionBinding:binding,method:{definition:method.definition,contentDigest:method.contentDigest,invocation:variant.invocation,invocationDigest:variant.invocationDigest}};
+    return{version:'general-image-v14',taskId,intentEpoch:0,program:method.definition.artifact.program,assets:[source],collectionBinding:binding,method:{definition:method.definition,contentDigest:method.contentDigest,invocation:variant.invocation,invocationDigest:variant.invocationDigest}};
   }
   matches(value:CollectionRepairVariant):boolean{return!!this.variant&&!this.consumed&&isDeepStrictEqual(this.variant,value);}
   revoke():void{this.consumed=true;this.variant=null;}

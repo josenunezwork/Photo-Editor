@@ -123,7 +123,7 @@ export async function verifyGeneralImageCollectionRepairProof(proof: GeneralImag
 export function parseGeneralImageCollectionRepairProposeRequest(value: unknown): GeneralImageCollectionRepairProposeRequest | null {
   const v = readExactDataRecord(value, { required: ['version', 'collectionBinding', 'taskId', 'originalCandidateDigest', 'originalReviewReceiptId'] });
   const binding = v ? parseGeneralImageCollectionExecutionBinding(v.collectionBinding) : null;
-  return v?.version === 'general-image-v13' && binding && id(v.taskId) && hash(v.originalCandidateDigest) && hash(v.originalReviewReceiptId) ? { version: 'general-image-v13', collectionBinding: binding, taskId: v.taskId, originalCandidateDigest: v.originalCandidateDigest, originalReviewReceiptId: v.originalReviewReceiptId } : null;
+  return v?.version === 'general-image-v14' && binding && id(v.taskId) && hash(v.originalCandidateDigest) && hash(v.originalReviewReceiptId) ? { version: 'general-image-v14', collectionBinding: binding, taskId: v.taskId, originalCandidateDigest: v.originalCandidateDigest, originalReviewReceiptId: v.originalReviewReceiptId } : null;
 }
 export function parseGeneralImageCollectionRepairProposeResult(value: unknown): GeneralImageCollectionRepairProposeResult | null {
   const issued = readExactDataRecord(value, { required: ['status', 'variant'] });
@@ -137,7 +137,7 @@ export function parseGeneralImageCollectionRepairProposeResult(value: unknown): 
 export function parseGeneralImageCollectionRepairExecuteRequest(value: unknown): GeneralImageCollectionRepairExecuteRequest | null {
   const v = readExactDataRecord(value, { required: ['version', 'collectionBinding', 'taskId', 'variantId'] });
   const binding = v ? parseGeneralImageCollectionExecutionBinding(v.collectionBinding) : null;
-  return v?.version === 'general-image-v13' && binding && id(v.taskId) && id(v.variantId) ? { version: 'general-image-v13', collectionBinding: binding, taskId: v.taskId, variantId: v.variantId } : null;
+  return v?.version === 'general-image-v14' && binding && id(v.taskId) && id(v.variantId) ? { version: 'general-image-v14', collectionBinding: binding, taskId: v.taskId, variantId: v.variantId } : null;
 }
 export function parseGeneralImageCollectionRepairExecutionResult(value: unknown): GeneralImageCollectionRepairExecutionResult | null {
   const v = readExactDataRecord(value, { required: ['variant', 'outcome'] });

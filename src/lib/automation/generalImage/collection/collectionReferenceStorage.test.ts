@@ -14,7 +14,7 @@ const policy: GeneralImageCollectionReferencePolicy = { version: GENERAL_IMAGE_C
   canonicalPngDigest: hash('c'), canonicalPngBytes: 64, bindings: [{ name: 'logo', assetId: GENERAL_IMAGE_COLLECTION_REFERENCE_ASSET_ID }] };
 const parent: GeneralImageCollectionReceipt = { collectionId: 'collection', manifestDigest: hash('d'), ledgerId: 'ledger', admissionId: 'current', executionEpoch: 3, ledgerRevision: 9,
   retained: { modelMicros: 0, imageMicros: 0, totalMicros: 0 }, authorizedMemberIds: ['member'], canaryMemberId: 'member', continued: false, stopped: false };
-const registration = { version: 'general-image-v13' as const, schema: GENERAL_IMAGE_COLLECTION_REFERENCE_REGISTRATION_SCHEMA, collectionId: 'collection', manifestDigest: hash('d'), ledgerId: 'ledger',
+const registration = { version: 'general-image-v14' as const, schema: GENERAL_IMAGE_COLLECTION_REFERENCE_REGISTRATION_SCHEMA, collectionId: 'collection', manifestDigest: hash('d'), ledgerId: 'ledger',
   admissionId: 'earlier', executionEpoch: 1, referenceSetDigest: hash('e'), registrationId: 'registration' };
 const metadata: GeneralImageCollectionStoredReference = { storageTag: GENERAL_IMAGE_COLLECTION_REFERENCE_STORAGE_TAG, revision: 1, state: 'ready', referenceSetDigest: hash('e'), reservedBytes: 0,
   thumbnailPngDigest: hash('f'), lastRegistration: registration };

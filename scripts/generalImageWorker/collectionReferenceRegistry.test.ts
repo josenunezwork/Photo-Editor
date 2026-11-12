@@ -15,7 +15,7 @@ async function fixture(width = 2) {
   for (let x = 0; x < width; x += 1) rgba.set(x % 2 === 0 ? [123, 37, 229, 0] : [231, 98, 42, 1], x * 4);
   const png = encodeRgba8Png({ width, height: 1, data: rgba });
   const pngDigest = await sha256Bytes(png);
-  const parent: GeneralImageCollectionParentRequest = { version: 'general-image-v13', collectionId: 'collection', manifestDigest: 'a'.repeat(64), ledgerId: 'ledger', admissionId: 'admission', executionEpoch: 1 };
+  const parent: GeneralImageCollectionParentRequest = { version: 'general-image-v14', collectionId: 'collection', manifestDigest: 'a'.repeat(64), ledgerId: 'ledger', admissionId: 'admission', executionEpoch: 1 };
   const policy: GeneralImageCollectionReferencePolicy = { version: GENERAL_IMAGE_COLLECTION_REFERENCE_SCHEMA, executionRevision: GENERAL_IMAGE_COLLECTION_REFERENCE_REVISION, assetId: GENERAL_IMAGE_COLLECTION_REFERENCE_ASSET_ID, source: { originalSha256: pngDigest, sourcePixelDigest: await sha256Bytes(rgba), width, height: 1, encodedBytes: png.length, decodeRevision: GENERAL_IMAGE_COLLECTION_DECODE_REVISION }, canonicalPngDigest: pngDigest, canonicalPngBytes: png.length, bindings: [{ name: 'logo', assetId: GENERAL_IMAGE_COLLECTION_REFERENCE_ASSET_ID }] };
   const referenceSetDigest = await digestGeneralImageCollectionReferenceSet(policy);
   const request: GeneralImageCollectionReferenceRegistrationRequest = { ...parent, referencePolicy: policy, referenceSetDigest, referencePngBase64: Buffer.from(png).toString('base64') };

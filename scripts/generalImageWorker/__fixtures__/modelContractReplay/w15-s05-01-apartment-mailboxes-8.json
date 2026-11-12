@@ -8,7 +8,7 @@
   "expect": "admit"
  },
  "request": {
-  "version": "general-image-v13",
+  "version": "general-image-v14",
   "taskId": "s05-01-apartment-mailboxes",
   "intentEpoch": 0,
   "role": "critic",

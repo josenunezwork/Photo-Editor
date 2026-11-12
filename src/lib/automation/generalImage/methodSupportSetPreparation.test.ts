@@ -21,7 +21,7 @@ export async function supportSetFixture(counts: readonly number[] = [2, 1], targ
     regionPreparation: { kind: 'sam-support-set', model: { ...model }, target, groups: counts.map((_, index) => ({ name: `group${index}`, queryParts: index === 0 ? [{ kind: 'parameter', name: 'object' }] : [{ kind: 'literal', text: `object${index}` }], matches: 'all-complete' })) } };
   const invocation: GeneralImageMethodInvocation = { parameters: [{ name: 'object', value: 'object0' }, { name: 'strength', value: 0.2 }], referenceBindings: [] };
   const method = { methodId: 'method', version: 1, parentDigest: null, definition, contentDigest: await digestGeneralImageMethodDefinition(definition), provenance: { model: 'test', route: 'repair' as const } };
-  const request = { version: 'general-image-v13' as const, taskId: 'task', intentEpoch: 0, source: { ...source }, protectionMask: null, method, invocation, invocationDigest: await digestGeneralImageMethodInvocation(invocation) };
+  const request = { version: 'general-image-v14' as const, taskId: 'task', intentEpoch: 0, source: { ...source }, protectionMask: null, method, invocation, invocationDigest: await digestGeneralImageMethodInvocation(invocation) };
   const alphaHash = await sha256Bytes(new Uint8Array([255, 0])), supportHash = target === 'outside' ? await sha256Bytes(new Uint8Array([0, 255])) : alphaHash;
   const region = (id: string, maskSha256 = alphaHash): GeneralImageMethodSupportSetRegionLineage => ({ id, version: 1, maskSha256 });
   let instances = 0, operations = 0, regions = 0;

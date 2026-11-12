@@ -8,7 +8,7 @@ import { GENERAL_IMAGE_COLLECTION_REFERENCE_SCHEMA as SCHEMA, GENERAL_IMAGE_COLL
 import { checkGeneralImageCollectionReferenceRegistration, decodeGeneralImageCollectionReferencePng, digestGeneralImageCollectionReferenceSet, matchesGeneralImageCollectionReferenceInvocation, matchesGeneralImageCollectionReferenceMethod, parseGeneralImageCollectionReferenceCapability, parseGeneralImageCollectionReferencePolicy, parseGeneralImageCollectionReferenceRegistrationReceipt, parseGeneralImageCollectionReferenceRegistrationRequest, verifyGeneralImageCollectionReferenceRegistrationReceipt } from './collectionReferenceProtocol';
 
 const h = (value: string) => value.repeat(64);
-const parent: GeneralImageCollectionParentRequest = { version: 'general-image-v13', collectionId: 'collection-1', manifestDigest: h('a'), ledgerId: 'ledger-1', admissionId: 'admission-1', executionEpoch: 1 };
+const parent: GeneralImageCollectionParentRequest = { version: 'general-image-v14', collectionId: 'collection-1', manifestDigest: h('a'), ledgerId: 'ledger-1', admissionId: 'admission-1', executionEpoch: 1 };
 const method: GeneralImageMethodDefinition = { schema: 'general-image-method-v1', name: 'New logo', purpose: 'Use the selected reference', appliesWhen: 'Known placement', excludes: '', guidance: '', parameters: [], referenceSlots: [{ name: 'logo', required: true }], artifact: { kind: 'python', program: 'def edit(images, context): pass' } };
 const base64 = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes));
 async function fixture() {

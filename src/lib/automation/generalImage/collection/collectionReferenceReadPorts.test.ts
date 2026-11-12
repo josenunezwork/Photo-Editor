@@ -124,7 +124,7 @@ describe('checked retained collection reference reads', () => {
 
   it('reads stopped reference history without reissuing an old worker registration', async () => {
     const { api, input, holder, header } = await fixture();
-    const registration = { version: 'general-image-v13' as const, schema: 'general-image-collection-reference-registration-v1' as const,
+    const registration = { version: 'general-image-v14' as const, schema: 'general-image-collection-reference-registration-v1' as const,
       collectionId: header.fence.collectionId, manifestDigest: header.manifestDigest, ledgerId: 'ledger', admissionId: 'old-admission',
       executionEpoch: 1, referenceSetDigest: header.reference!.referenceSetDigest, registrationId: 'old-registration' };
     holder.value = { ...holder.value, header: { ...header, stopped: true, ledgerRevision: 2, balanceRevision: 2,
@@ -141,7 +141,7 @@ describe('checked retained collection reference reads', () => {
   it('keeps an issued payload token current when only registration history and the header revision advance', async () => {
     const { api, input, holder, header } = await fixture();
     const token = (await api.readReference(input))!;
-    const registration = { version: 'general-image-v13' as const, schema: 'general-image-collection-reference-registration-v1' as const,
+    const registration = { version: 'general-image-v14' as const, schema: 'general-image-collection-reference-registration-v1' as const,
       collectionId: header.fence.collectionId, manifestDigest: header.manifestDigest, ledgerId: 'ledger', admissionId: 'admission',
       executionEpoch: 1, referenceSetDigest: header.reference!.referenceSetDigest, registrationId: 'registration' };
     holder.value = { ...holder.value, header: { ...header, revision: header.revision + 1,

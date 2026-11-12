@@ -25,7 +25,7 @@ export async function ordinaryGeneralImageMethodPreparation(method: GeneralImage
   const reference = binding ? assets.find(asset => asset.id === binding.assetId && asset.role === 'reference') : undefined;
   if (preparedReference && (!reference || method.definition.referenceSlots.length !== 1 || binding?.name !== method.definition.referenceSlots[0]?.name)) return null;
   if (!validateGeneralImageMethodPreparationInvocation(method.definition, invocation, reference ? [source, reference] : [source])) return null;
-  const request: GeneralImageMethodRegionPreparationRequest = { version: 'general-image-v13', taskId, intentEpoch, source, protectionMask, method, invocation, invocationDigest: await digestGeneralImageMethodInvocation(invocation), ...(reference ? { referencePreparation: { kind: 'task-reference' as const, reference } } : {}) };
+  const request: GeneralImageMethodRegionPreparationRequest = { version: 'general-image-v14', taskId, intentEpoch, source, protectionMask, method, invocation, invocationDigest: await digestGeneralImageMethodInvocation(invocation), ...(reference ? { referencePreparation: { kind: 'task-reference' as const, reference } } : {}) };
   return { request, capability, ...(reference ? { reference } : {}) };
 }
 
@@ -44,7 +44,7 @@ export async function ordinaryGeneralImageSelectedReferenceCapability(worker: Ge
   if (!selected.some(method => method.definition.schema === 'general-image-method-v4')) return undefined;
   try {
     const status = await worker.status(signal);
-    return !signal.aborted && status.version === 'general-image-v13' && status.runtime === 'ready' ? parseGeneralImageMethodPreparedReferenceCapability(status.methodPreparedReference) : undefined;
+    return !signal.aborted && status.version === 'general-image-v14' && status.runtime === 'ready' ? parseGeneralImageMethodPreparedReferenceCapability(status.methodPreparedReference) : undefined;
   } catch { return undefined; }
 }
 
@@ -58,7 +58,7 @@ export async function ordinaryGeneralImageSelectedSupportSetCapability(worker: P
   if (!selected.some(method => method.definition.schema === 'general-image-method-v5')) return undefined;
   try {
     const status = await worker.status(signal);
-    return !signal.aborted && status.version === 'general-image-v13' && status.runtime === 'ready' ? parseGeneralImageMethodSupportSetCapability(status.methodSupportSet) : undefined;
+    return !signal.aborted && status.version === 'general-image-v14' && status.runtime === 'ready' ? parseGeneralImageMethodSupportSetCapability(status.methodSupportSet) : undefined;
   } catch { return undefined; }
 }
 export function ordinaryGeneralImageSupportSetCapability(status: GeneralImageWorkerStatus, assets: readonly GeneralImageAsset[]): unknown {

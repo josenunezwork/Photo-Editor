@@ -8,7 +8,7 @@
   "expect": "invalid-json"
  },
  "request": {
-  "version": "general-image-v13",
+  "version": "general-image-v14",
   "taskId": "s02-04-multi-unit-mailboxes",
   "intentEpoch": 0,
   "role": "planner",

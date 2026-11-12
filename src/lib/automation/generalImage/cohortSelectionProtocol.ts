@@ -66,8 +66,8 @@ export function decodeGeneralImageCohortSelectionPng(value: unknown): Uint8Array
 }
 export function parseGeneralImageCohortSelectionRequest(value: unknown): GeneralImageCohortSelectionRequest | null {
   const v = readExactDataRecord(value, { required: ['version', 'cohortId', 'manifestDigest', 'admissionId', 'selectionPolicyDigest', 'sheetDigest', 'sheetPngBase64'] });
-  return v?.version === 'general-image-v13' && id(v.cohortId) && hash(v.manifestDigest) && id(v.admissionId) && hash(v.selectionPolicyDigest) && hash(v.sheetDigest) && typeof v.sheetPngBase64 === 'string' && decodeGeneralImageCohortSelectionPng(v.sheetPngBase64)
-    ? { version: 'general-image-v13', cohortId: v.cohortId, manifestDigest: v.manifestDigest, admissionId: v.admissionId, selectionPolicyDigest: v.selectionPolicyDigest, sheetDigest: v.sheetDigest, sheetPngBase64: v.sheetPngBase64 } : null;
+  return v?.version === 'general-image-v14' && id(v.cohortId) && hash(v.manifestDigest) && id(v.admissionId) && hash(v.selectionPolicyDigest) && hash(v.sheetDigest) && typeof v.sheetPngBase64 === 'string' && decodeGeneralImageCohortSelectionPng(v.sheetPngBase64)
+    ? { version: 'general-image-v14', cohortId: v.cohortId, manifestDigest: v.manifestDigest, admissionId: v.admissionId, selectionPolicyDigest: v.selectionPolicyDigest, sheetDigest: v.sheetDigest, sheetPngBase64: v.sheetPngBase64 } : null;
 }
 export async function verifyGeneralImageCohortSelectionRequest(request: GeneralImageCohortSelectionRequest, manifest: GeneralImageCohortManifest): Promise<boolean> {
   const parsed = parseGeneralImageCohortSelectionRequest(request);

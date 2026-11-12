@@ -48,7 +48,7 @@ export interface GeneralImageMethodRegionPreparationCohortBinding {
   readonly admissionId: string;
 }
 export interface GeneralImageMethodRegionPreparationRequest {
-  readonly version: 'general-image-v13';
+  readonly version: 'general-image-v14';
   readonly taskId: string;
   readonly intentEpoch: number;
   readonly source: GeneralImageAsset;

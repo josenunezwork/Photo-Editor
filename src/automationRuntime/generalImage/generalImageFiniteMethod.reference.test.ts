@@ -47,7 +47,7 @@ async function fixture(prepared = false, referenceValue = 200) {
     };
   }) };
   if (prepared) {
-    const request: GeneralImageMethodRegionPreparationRequest = { version: 'general-image-v13', taskId: input.taskId, intentEpoch: 0, source, protectionMask: null, method: input.task.method, invocation, invocationDigest: input.invocationDigest, collectionBinding: { collectionId: parent.collectionId, manifestDigest: parent.manifestDigest, admissionId: parent.admissionId, executionEpoch: parent.executionEpoch, memberId: 'member', attemptId: 'attempt', referenceSetDigest: reference.referenceSetDigest }, referencePreparation: { kind: 'collection-reference', referenceSetDigest: reference.referenceSetDigest } };
+    const request: GeneralImageMethodRegionPreparationRequest = { version: 'general-image-v14', taskId: input.taskId, intentEpoch: 0, source, protectionMask: null, method: input.task.method, invocation, invocationDigest: input.invocationDigest, collectionBinding: { collectionId: parent.collectionId, manifestDigest: parent.manifestDigest, admissionId: parent.admissionId, executionEpoch: parent.executionEpoch, memberId: 'member', attemptId: 'attempt', referenceSetDigest: reference.referenceSetDigest }, referencePreparation: { kind: 'collection-reference', referenceSetDigest: reference.referenceSetDigest } };
     input = { ...input, prepare: () => prepareGeneralImageMethodRegion(prepareWorker, request, capability, signal, () => !signal.aborted, reference.asset) };
   }
   return { input, candidate, reference, prepareWorker, capability, control };

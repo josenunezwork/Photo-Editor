@@ -5,7 +5,7 @@ import { parseGeneralImageCollectionExecuteRequest, parseGeneralImageCollectionE
 
 const hash = 'a'.repeat(64);
 const binding = { collectionId: 'collection', manifestDigest: hash, admissionId: 'admission', executionEpoch: 1, memberId: 'member', attemptId: 'attempt' };
-const request = { version: 'general-image-v13', taskId: 'task', collectionBinding: binding };
+const request = { version: 'general-image-v14', taskId: 'task', collectionBinding: binding };
 const capability = { version: SCHEMA, executionRevision: REVISION, ready: true, supportedSchemas: ['general-image-method-v1'] };
 const method: GeneralImageMethodDefinition = { schema: 'general-image-method-v1', name: 'Tint', purpose: 'Tint image', appliesWhen: 'Image present', excludes: '', guidance: '', parameters: [], referenceSlots: [], artifact: { kind: 'python', program: 'def edit(images, context): pass' } };
 

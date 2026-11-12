@@ -8,7 +8,7 @@
   "expect": "admit"
  },
  "request": {
-  "version": "general-image-v13",
+  "version": "general-image-v14",
   "taskId": "s03-05-new-construction",
   "intentEpoch": 0,
   "role": "critic",

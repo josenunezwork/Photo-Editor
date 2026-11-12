@@ -57,7 +57,7 @@ export interface GeneralImageCollectionComputeSourceBinding extends GeneralImage
   readonly kind: 'collection-asset';
   readonly source: GeneralImageCollectionSourceIdentity;
 }
-export interface GeneralImageCollectionAdmission { readonly version: 'general-image-v13'; readonly manifest: GeneralImageCollectionManifest; readonly manifestDigest: string }
+export interface GeneralImageCollectionAdmission { readonly version: 'general-image-v14'; readonly manifest: GeneralImageCollectionManifest; readonly manifestDigest: string }
 export interface GeneralImageCollectionReceipt {
   readonly collectionId: string;
   readonly manifestDigest: string;
@@ -79,7 +79,7 @@ export interface GeneralImageCollectionResume extends GeneralImageCollectionAdmi
   readonly memberIds: readonly string[];
 }
 export interface GeneralImageCollectionParentRequest {
-  readonly version: 'general-image-v13';
+  readonly version: 'general-image-v14';
   readonly collectionId: string;
   readonly manifestDigest: string;
   readonly ledgerId: string;
@@ -135,7 +135,7 @@ export interface GeneralImageCollectionContinue extends GeneralImageCollectionPa
   readonly reviewReceiptId: string;
 }
 export interface GeneralImageCollectionItemResultRequest {
-  readonly version: 'general-image-v13';
+  readonly version: 'general-image-v14';
   readonly collectionBinding: GeneralImageCollectionExecutionBinding;
   readonly taskId: string;
   readonly outcome: 'ready' | 'needs-repair' | 'unresolved';
@@ -155,7 +155,7 @@ export interface GeneralImageCollectionItemResultReceipt {
   readonly result: GeneralImageCollectionResultIdentity | null;
   readonly repair?: GeneralImageCollectionRepairTrace;
 }
-export interface GeneralImageCollectionRetireRequest { readonly version: 'general-image-v13'; readonly collectionBinding: GeneralImageCollectionExecutionBinding; readonly taskId: string }
+export interface GeneralImageCollectionRetireRequest { readonly version: 'general-image-v14'; readonly collectionBinding: GeneralImageCollectionExecutionBinding; readonly taskId: string }
 export interface GeneralImageCollectionRetireReceipt { readonly collectionBinding: GeneralImageCollectionExecutionBinding; readonly taskId: string; readonly retired: true; readonly ledgerRevision: number }
 /** Planned entry metadata is inert; a browser-owned grant and issued permit supply write authority. */
 export interface GeneralImageCollectionDeliveryIntent {

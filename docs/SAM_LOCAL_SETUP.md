@@ -267,7 +267,7 @@ mask and reserved candidate must fit the task's 8,388,608-pixel admission limit,
 so capturing an explicit selection as an input mask currently lowers that route to
 about 2.8 MP. Derived masks and staged compositions have separate finite resource
 limits; a large or exhausted task refuses rather than silently weakening protection.
-The task protocol is `general-image-v12`; update and restart an older worker, then pair again.
+The task protocol is `general-image-v14`; update and restart an older worker, then pair again.
 
 Native compositions use the same bounded repair loop as raster candidates. A
 revision request can produce a new candidate while the best accepted result is
