@@ -96,10 +96,10 @@ other operating systems and runtime configurations need their own qualification.
 
 1. Open **Ask** from the top bar, **Window ▸ Panels ▸ Ask…**, or `Cmd/Ctrl+K`, then choose
    **Set Up the Engine** in the Ask workspace.
-2. Paste the pairing address and choose **Check Paired Worker**. This is a metadata-only
+2. Paste the pairing address and choose **Connect**. This is a metadata-only
    readiness check; it does not capture or share image pixels.
 3. Choose **Use Current Photo** to make one explicit snapshot of the current composite, then
-   write the outcome in **Desired Result** below the photo preview. You can attach relevant reference images
+   write the outcome in **What Should Change** below the photo preview. You can attach relevant reference images
    and, when the edit must be confined, one same-sized mask. Transparent mask pixels are protected;
    any nontransparent mask pixel is eligible to change. The mask must contain both protected and editable pixels.
 4. Read **Sharing and Allowance** alongside the resolved stage models. Familiar methods use Terra — latest, novel methods and repairs use Sol — latest, and independent routine review uses Luna — latest. New or unqualified method examples and every set’s first photo use Sol — latest for decisive review; explicitly ambiguous routine review may also receive Sol review. The separate model allowance defaults to $5 for the assignment and can be changed before Start. Independent tasks can overlap their model requests; each task still orders its dependent work. Previously generated code may return to the same model

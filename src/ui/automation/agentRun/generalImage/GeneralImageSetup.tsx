@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { dimensionText } from '@/lib/shell/copyFormat';
-import { ASK_CONTROL_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { GeneralImagePreviewImage, generalImagePreviewStyle } from './GeneralImagePreviewImage';
 import { GeneralImagePaceControl } from './GeneralImagePaceControl';
 import { GENERAL_IMAGE_SETUP_COPY as COPY, generalImageAssetSummary, generalImageModelMoney, generalImageRoutingSummary, generalImageWorkerSummary } from './generalImageSetupCopy';
@@ -18,7 +18,53 @@ export function GeneralImageSetup(props: Readonly<SetupProps>) {
   const regionCapabilities = props.regionCapabilities ?? [];
   const record = props.mode === 'summary';
   const visible = props.mode === 'edit' || expanded;
+  const [moreOpen, setMoreOpen] = useState(props.moreOptionsOpen ?? false);
   if (!visible) return <section aria-label={COPY.summary} className="grid gap-1 border-t border-border py-2 animate-pop-in"><div className="flex flex-wrap items-center justify-between gap-2"><div className="min-w-0"><p className="text-[12px] font-medium text-primary">{COPY.summary}</p><p className="mt-1 break-words text-[11px] leading-4 text-secondary">{props.goal || COPY.goal} · {source ? dimensionText(source.width, source.height) : COPY.noPhoto}</p></div><button type="button" className={`${ASK_CONTROL_CLASS} min-h-11`} onClick={() => setExpanded(true)}>{COPY.showSetup}</button></div><div className="flex flex-wrap gap-x-3 gap-y-1 text-[11px] leading-4 text-secondary"><span>{generalImageWorkerSummary(props.worker)}</span><span>{COPY.modelAllowance(generalImageModelMoney(props.maxModelCostMicros))}</span><span>{props.sharePreviews ? COPY.visualEvidenceOn : COPY.visualEvidenceOff}</span><span>{props.allowImageServices ? COPY.imageServicesOn : COPY.imageServicesOff}</span></div></section>;
+  // ASK5: before a task exists the form is three short steps and one disclosure. Every control is the same control;
+  // only the order and what is in the open have changed. The task record below keeps the full layout.
+  if (!record) return <section aria-labelledby={`${id}-title`} className="grid gap-3 animate-pop-in">
+    <h4 id={`${id}-title`} className="sr-only">{COPY.setup}</h4>
+    <section aria-label={COPY.stepConnect} data-general-image-step="connect" className="grid gap-2 border-b border-border pb-3">
+      <p className="text-[12px] font-medium text-primary">{COPY.stepConnect}</p>
+      {props.worker?.runtime === 'ready' && props.worker.providerReady ? <p role="status" className="text-[12px] leading-5 text-primary">{COPY.workerReady}</p> : null}
+      <section aria-label={COPY.pairing} className="grid gap-2"><div className="flex flex-wrap items-end gap-2"><label className="grid min-w-0 flex-1 gap-1 text-[12px] text-primary" htmlFor={`${id}-pairing`}>{COPY.pairingAddress}<input id={`${id}-pairing`} aria-label={COPY.pairingAddress} className="focus-ring min-h-11 rounded border border-control bg-input px-2 text-[12px] text-primary" type="password" autoComplete="off" value={props.pairingAddress} onChange={event => props.onPairingAddressChange(event.target.value)} disabled={props.locked} /><span className="text-[11px] leading-4 text-secondary">{COPY.pairingMeaning}</span></label><button type="button" className={`${ASK_CONTROL_CLASS} min-h-11`} disabled={props.locked || props.pairing} onClick={props.onPair}>{props.pairing ? COPY.checkingWorker : COPY.checkWorker}</button></div></section>
+    </section>
+    <section aria-label={COPY.stepRequest} data-general-image-step="request" className="grid gap-3 border-b border-border pb-3">
+      <p className="text-[12px] font-medium text-primary">{COPY.stepRequest}</p>
+      <label className="grid gap-1 text-[12px] text-primary" htmlFor={`${id}-goal`}>{COPY.goal}<textarea ref={props.goalInputRef} id={`${id}-goal`} className="focus-ring min-h-20 rounded border border-control bg-input p-2 text-[12px] text-primary" value={props.goal} maxLength={4000} onChange={event => props.onGoalChange(event.target.value)} disabled={props.locked} /></label>
+      {regionCapabilities.length > 0 ? <RegionStarters disabled={props.locked} onChoose={props.onGoalChange} supportsText={regionCapabilities.some(capability => capability.scoreModes.some(mode => mode.promptKind === 'text'))} /> : null}
+      <section aria-label={COPY.photoAndAssets} className="grid gap-2">
+        {source ? <div className="grid grid-cols-[5rem_minmax(0,1fr)] items-center gap-2"><GeneralImagePreviewImage key={source.id} pixels={source} assetId={source.id} role="source" className="h-14 w-20" alt={COPY.photoAndAssets} /><div className="min-w-0"><p className="break-words text-[12px] font-medium text-primary">{generalImageAssetSummary(source.name, source.width, source.height, source.role)}</p><button type="button" className={`${ASK_CONTROL_CLASS} mt-2 min-h-11`} disabled={props.locked} onClick={() => props.onRemoveAsset(source.id)}>{COPY.remove}</button></div></div> : <div className="grid gap-1 border border-dashed border-border px-3 py-2"><p className="text-[12px] text-primary">{COPY.noPhoto}</p></div>}
+        {/* Capturing stays the person's own action; with no photo yet it is the step's one obvious button. */}
+        <button type="button" className={`${source ? ASK_CONTROL_CLASS : ASK_PRIMARY_CLASS} min-h-11 w-fit`} onClick={() => props.onCapture(props.selectionChoice)} disabled={props.loadingAsset || props.locked}>{COPY.useCurrentPhoto}</button>
+        {!record && props.selectionNeedsRecapture ? <p className="text-[11px] leading-4 text-secondary">{COPY.selectionRecapture}</p> : null}
+      </section>
+    </section>
+    <section aria-label={COPY.stepShare} data-general-image-step="share" className="grid content-start gap-2 border-b border-border pb-3">
+      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1"><p className="text-[12px] font-medium text-primary">{COPY.stepShare}</p><p className="break-words text-[11px] leading-4 text-secondary">{generalImageWorkerSummary(props.worker)}</p></div>
+      <p className="text-[12px] leading-5 text-primary">{COPY.sharingShort}</p>
+      <CheckRow checked={props.sharePreviews} disabled={props.locked} label={COPY.previews} meaning={COPY.previewsMeaning} onChange={props.onSharePreviewsChange} />
+      <div className="grid gap-1"><label className="grid gap-1 text-[12px] text-primary" htmlFor={`${id}-model-cost`}>{COPY.maximumModelCost}<input id={`${id}-model-cost`} aria-describedby={`${id}-model-cost-disclosure`} className="focus-ring min-h-11 rounded border border-control bg-input px-2 text-[12px] text-primary" type="number" min="0" max="100" step="0.01" value={props.maxModelCostMicros / 1_000_000} disabled={props.locked} onChange={event => props.onMaxModelCostMicrosChange(Math.min(100_000_000, Math.max(0, Math.round((Number(event.target.value) || 0) * 1_000_000))))} /></label><span id={`${id}-model-cost-disclosure`} className="text-[11px] leading-4 text-secondary">{COPY.modelCostMeaning}</span></div>
+    </section>
+    <details data-general-image-more-setup="true" open={moreOpen} onToggle={event => setMoreOpen(event.currentTarget.open)} className="rounded border border-border">
+      <summary className="focus-ring min-h-11 cursor-pointer p-3 text-[12px] text-primary">{COPY.moreOptions}</summary>
+      <div className="grid gap-3 border-t border-border p-3">
+        <div className="flex flex-wrap gap-2"><FileButton label={COPY.addReference} role="reference" disabled={props.loadingAsset || props.locked} onAdd={props.onAddFile} /><FileButton label={COPY.addMask} role="mask" disabled={props.loadingAsset || props.locked} onAdd={props.onAddFile} /></div>
+        <p className="text-[11px] leading-4 text-secondary">{COPY.currentPhotoMeaning} {COPY.maskMeaning}</p>
+        {props.assets.filter(asset => asset.role !== 'source').map(asset => <div key={asset.id} className="flex items-center gap-2 border-t border-border py-2"><GeneralImagePreviewImage pixels={asset} assetId={asset.id} role="reference" /><p className="min-w-0 flex-1 break-words text-[12px] text-primary">{generalImageAssetSummary(asset.name, asset.width, asset.height, asset.role)}</p><button type="button" className={`${ASK_CONTROL_CLASS} min-h-11`} disabled={props.locked} onClick={() => props.onRemoveAsset(asset.id)}>{COPY.remove}</button></div>)}
+        <fieldset className="grid gap-1 border-t border-border pt-2" disabled={props.locked || props.loadingAsset}><legend className="text-[12px] text-primary">{COPY.selectionChoice}</legend><p className="text-[11px] leading-4 text-secondary">{props.capturedSelection === false ? COPY.selectionUnavailable : COPY.selectionMeaning}</p>{([['editable', COPY.selectionEditable], ['protected', COPY.selectionProtected], ['ignore', COPY.selectionIgnore]] as const).map(([value, label]) => <label className="flex min-h-11 items-center gap-2 text-[12px] text-primary" key={value}><input checked={props.selectionChoice === value} name={`${id}-selection`} onChange={() => props.onSelectionChoiceChange(value)} type="radio" value={value} />{label}</label>)}</fieldset>
+        <GeneralImagePaceControl id={`${id}-pace`} pace={props.pace} disabled={props.locked} onPaceChange={props.onPaceChange} />
+        <section aria-label={COPY.sharing} className="grid gap-2">
+          <p className="text-[12px] font-medium text-primary">{COPY.sharing}</p>
+          {props.assets.length ? null : <p className="text-[12px] leading-4 text-primary">{COPY.noSharing}</p>}
+          <p className="text-[12px] leading-4 text-primary">{COPY.modelSharing}</p>
+          {generalImageRoutingSummary(props.worker) ? <p className="break-words text-[11px] leading-4 text-secondary">{generalImageRoutingSummary(props.worker)}</p> : null}
+          <CheckRow checked={props.allowImageServices} disabled={props.locked} label={COPY.imageServices} meaning={COPY.imageServicesMeaning} onChange={props.onAllowImageServicesChange} />
+          {props.allowImageServices ? <div className="grid gap-1"><label className="grid gap-1 text-[12px] text-primary" htmlFor={`${id}-cost`}>{COPY.maximumCost}<input id={`${id}-cost`} aria-describedby={`${id}-cost-disclosure`} className="focus-ring min-h-11 rounded border border-control bg-input px-2 text-[12px] text-primary" type="number" min="0" max="100" step="0.01" value={props.maxCostMicros / 1_000_000} disabled={props.locked} onChange={event => props.onMaxCostMicrosChange(Math.max(0, Math.round((Number(event.target.value) || 0) * 1_000_000)))} /></label><span id={`${id}-cost-disclosure`} className="text-[11px] leading-4 text-secondary">{props.costDisclosure}</span></div> : null}
+        </section>
+      </div>
+    </details>
+  </section>;
   return <section aria-labelledby={`${id}-title`} className="grid gap-3 animate-pop-in">
     {record ? <div className="flex flex-wrap items-start justify-between gap-2"><div><h4 id={`${id}-title`} className="text-[13px] font-medium text-primary">{COPY.summary}</h4><p className="mt-1 text-[11px] leading-4 text-secondary">{COPY.setupMeaning}</p></div><button type="button" className={`${ASK_CONTROL_CLASS} min-h-11`} onClick={() => setExpanded(false)}>{COPY.hideSetup}</button></div> : <h4 id={`${id}-title`} className="sr-only">{COPY.setup}</h4>}
     <section aria-label={COPY.photoAndAssets} className="grid gap-2 border-b border-border pb-3">

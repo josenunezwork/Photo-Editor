@@ -3,6 +3,8 @@ import type { GeneralImageAsset, GeneralImageAssetRole, GeneralImageCandidate, G
 import type { GeneralImageRegionCapability } from '@/lib/automation/generalImage/regionTypes';
 
 export interface SetupProps {
+  /** Whether the edit form's More Options starts open; the panel's remembered Details choice. */
+  readonly moreOptionsOpen?: boolean;
   readonly mode: 'edit' | 'summary'; readonly goal: string; readonly onGoalChange: (text: string) => void;
   readonly pairingAddress: string; readonly onPairingAddressChange: (text: string) => void; readonly onPair: () => void; readonly pairing: boolean; readonly worker: GeneralImageWorkerStatus | null;
   readonly assets: readonly GeneralImageAsset[]; readonly onCapture: (selection: 'ignore' | 'editable' | 'protected') => void; readonly selectionChoice: 'ignore' | 'editable' | 'protected'; readonly onSelectionChoiceChange: (selection: 'ignore' | 'editable' | 'protected') => void; readonly capturedSelection: boolean | null; readonly selectionNeedsRecapture?: boolean; readonly regionCapabilities?: readonly GeneralImageRegionCapability[]; readonly onAddFile: (role: GeneralImageAssetRole, event: ChangeEvent<HTMLInputElement>) => void; readonly onRemoveAsset: (id: string) => void; readonly loadingAsset: boolean;

@@ -4,8 +4,8 @@ This guide describes the isolated General Image Task implementation in GIMPshop 
 
 ## Describe an edit and review the result
 
-1. Open a photo, open **Ask** and choose **Set Up the Engine**. In **Desired Result**, describe the visible change and what should stay unchanged. For example: “Make the jacket blue while preserving its folds, the face, and the background.”
-2. In **Task Setup**, enter the **Pairing address** and choose **Check Paired Worker**. Checking the worker does not share images.
+1. Open a photo, open **Ask** and choose **Set Up the Engine**. In **What Should Change**, describe the visible change and what should stay unchanged. For example: “Make the jacket blue while preserving its folds, the face, and the background.”
+2. In the setup form, enter the **Engine address** and choose **Connect**. Checking the worker does not share images.
 3. Choose **Use Current Photo** to capture the current composite. Add only the references needed for this request with **Add Reference**.
 4. Review **Sharing and Allowance**, the displayed recipients, and the task pace. Choose **Start Task** when the source, request, sharing, and limits are ready. Setup choices become read-only after Start.
 5. Compare the candidate with its source. **Side by Side**, **Swipe**, **Toggle**, **Changes**, and **Protected Area** help inspect the result. Check edges, text, lighting, and the requested change yourself. Browser checks establish specific constraints; they do not establish visual quality.
