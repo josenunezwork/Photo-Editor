@@ -81,7 +81,7 @@ export function GeneralImageCanvasProgress({ step, deadlineAt, latest, documentI
     </div> : null}
     <div className="pointer-events-auto absolute inset-x-3 top-3 mx-auto flex w-fit max-w-full flex-wrap items-center gap-2 rounded-full border border-border bg-panel-raised px-3 py-1 shadow-xl">
       <ol className="flex flex-wrap items-center gap-2 text-[12px]" aria-label={COPY.steps}>
-        {steps.map(item => <li key={item} aria-current={item === step ? 'step' : undefined} className={item === step ? 'font-medium text-primary' : 'text-muted'}>{COPY.step[item]}</li>)}
+        {steps.map(item => <li key={item} aria-current={item === step ? 'step' : undefined} className={item === step ? 'font-semibold text-primary' : 'text-secondary'}>{COPY.step[item]}</li>)}
       </ol>
       {remainingMs !== null ? <span className="numeric text-[12px] text-secondary">{COPY.timeLeft(remainingMs)}</span> : null}
       {latest ? <button type="button" className={`${ASK_CONTROL_CLASS} min-h-11`} aria-pressed={!showAttempt} onClick={() => setShowAttempt(value => !value)}>{showAttempt ? COPY.showPhoto : COPY.showAttempt}</button> : null}
