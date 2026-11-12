@@ -69,6 +69,8 @@ catch {
   throw new Error('Worker startup failed.');
 }
 process.stdout.write('General Image worker paired at ' + service.pairUri + '\n');
+// ADR 0097: the same one-run token as a link, so the editor can be opened already pointed at this worker.
+process.stdout.write('Open the editor connected to it: ' + origin + '/#engine=' + service.token + '\n');
 const priceReviewNotice = backendConfiguration.plannerProvider === 'gemini' ? geminiPlannerPriceReviewNotice() : null;
 if (priceReviewNotice) process.stderr.write(priceReviewNotice + '\n');
 let stopping = false;

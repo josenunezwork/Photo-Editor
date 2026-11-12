@@ -61,6 +61,7 @@ export const GENERAL_IMAGE_COPY = Object.freeze({
   expressCapturing: 'Capturing your photo…',
   expressStarting: 'Starting…',
   engineReady: 'Engine connected. Show Me sends your request to it.',
+  engineOffered: 'Engine found. Set up one task to choose what is shared; after that, Show Me sends requests to it.',
   engineOptions: 'Engine Options',
   engineDisconnect: 'Disconnect',
   deliveryHeadline: Object.freeze({

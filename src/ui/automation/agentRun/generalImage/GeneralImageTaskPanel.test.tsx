@@ -1174,6 +1174,20 @@ describe('GeneralImageTaskPanel', () => {
       expect(generalImageSessionSetup.get()).toBeNull();
     });
 
+    it('prefills pairing from the worker link and checks the worker once, starting nothing (ADR 0097)', async () => {
+      const token = 'cd'.repeat(32);
+      window.history.replaceState(null, '', '/#engine=' + token);
+      expect(generalImageSessionSetup.consumeOfferFromLocation()).toBe(true);
+      const task = controller();
+      const pairWorker = vi.fn(async () => ({ controller: task, status: worker }));
+      panel(pairWorker);
+      const address = `http://127.0.0.1:48732#${token}`;
+      expect((screen.getByLabelText(SETUP_COPY.pairingAddress) as HTMLInputElement).value).toBe(address);
+      await waitFor(() => expect(pairWorker).toHaveBeenCalledExactlyOnceWith(address, expect.any(AbortSignal)));
+      expect(task.start).not.toHaveBeenCalled();
+      expect(document.querySelector('[data-general-image-express="true"]')).toBeNull();
+    });
+
     it('is the ordinary form when nothing is remembered', () => {
       express(vi.fn(async () => null));
       expect(screen.getByLabelText(SETUP_COPY.pairingAddress)).toBeTruthy();

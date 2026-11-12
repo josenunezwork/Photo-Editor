@@ -103,3 +103,4 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 0094 | [Bounded Image Collections and Explicit Delivery](0094-general-image-collections.md) — includes exact artifact revisions and immutable editions |
 | 0095 | [Fixed Native SAM Selection](0095-fixed-native-sam-selection.md) |
 | 0096 | [Task-Bound SAM Regions and Native Compositions](0096-task-bound-sam-regions.md) |
+| 0097 | [Engine Connection Kept for the Tab and Offered by Link](0097-engine-connection-for-the-tab.md) |

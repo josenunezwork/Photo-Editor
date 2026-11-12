@@ -20,6 +20,7 @@ export function GeneralImageTaskEntry({ initialGoal, actions, projectId, project
   /** A first request sent from Ask's own box while a setup is remembered; a new `id` is a new request. */
   expressRequest?: Readonly<{ id: number; goal: string }> | null }>) {
   const setup = useSyncExternalStore(generalImageSessionSetup.subscribe, generalImageSessionSetup.get, generalImageSessionSetup.get);
+  const offered = useSyncExternalStore(generalImageSessionSetup.subscribe, generalImageSessionSetup.getOffer, generalImageSessionSetup.getOffer);
   const [express, setExpress] = useState<Readonly<{ id: number; goal: string }> | null>(null);
   const servedRequest = useRef<number | null>(null);
   const [Host, setHost] = useState<TaskHost | null>(null);
@@ -47,7 +48,7 @@ export function GeneralImageTaskEntry({ initialGoal, actions, projectId, project
   }
   if (Host) return <div ref={task} className="flex h-full min-h-0 flex-1 flex-col"><Host key={express?.id ?? 'manual'} initialGoal={express?.goal ?? initialGoal} express={express !== null} actions={actions} projectId={projectId} projects={projects} onClose={() => { restoreFocus.current = true; onOpenChange?.(false); setHost(null); setExpress(null); }} /></div>;
   return <section className="grid gap-1 border-b border-border pb-3" aria-label={COPY.launch}>
-    <p className="text-[12px] leading-5 text-secondary" data-general-image-engine={setup ? 'ready' : 'none'}>{setup ? COPY.engineReady : COPY.launchMeaning}</p>
+    <p className="text-[12px] leading-5 text-secondary" data-general-image-engine={setup ? 'ready' : offered ? 'offered' : 'none'}>{setup ? COPY.engineReady : offered ? COPY.engineOffered : COPY.launchMeaning}</p>
     {failed ? <p role="status" className="text-[12px] leading-5 text-secondary">{COPY.unavailable}</p> : null}
     <div className="flex flex-wrap gap-2">
       <button ref={launch} type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => open()}>{setup ? COPY.engineOptions : COPY.launch}</button>

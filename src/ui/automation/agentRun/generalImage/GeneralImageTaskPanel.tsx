@@ -10,6 +10,7 @@ import { GENERAL_IMAGE_LIMITS, type GeneralImageAsset, type GeneralImageAssetRol
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { GeneralImageDeliveryGateStatusError, GeneralImageWorkerUpdateRequiredError } from '@/lib/automation/generalImage/errors';
 import { generalImageSessionSetup } from './generalImageSessionSetup';
+import { GENERAL_IMAGE_WORKER_ORIGIN } from '@/lib/automation/generalImage/client';
 import { GeneralImageCanvasProgress, GeneralImageCanvasResult } from './GeneralImageCanvasResult';
 import { GENERAL_IMAGE_DELIVERY_GATE_STATUS_RETRY_COPY } from '@/lib/automation/generalImage/deliveryGateCopy';
 import { Dialog } from '@/ui/primitives/Dialog';
@@ -153,7 +154,9 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
   const [expressSetup] = useState(() => express ? generalImageSessionSetup.get() : null);
   const [expressActive, setExpressActive] = useState(expressSetup !== null);
   const expressStep = useRef<'pair' | 'capture' | 'start' | 'done'>('pair');
-  const [pairingAddress, setPairingAddress] = useState(expressSetup?.pairingAddress ?? initialPairingAddress);
+  // A token offered by the worker's own link prefills pairing and checks the worker once; it chooses nothing else.
+  const [offeredAddress] = useState(() => { const token = !express && !initialPairingAddress ? generalImageSessionSetup.getOffer() : null; return token ? `${GENERAL_IMAGE_WORKER_ORIGIN}#${token}` : null; });
+  const [pairingAddress, setPairingAddress] = useState(expressSetup?.pairingAddress ?? offeredAddress ?? initialPairingAddress);
   const initialCapture = sourceSeed?.capture ?? repairDraft?.capture ?? null;
   const [assets, setAssets] = useState<readonly GeneralImageAsset[]>(() => initialCapture ? [initialCapture.asset] : []);
   const [sourceCapture, setSourceCapture] = useState<GeneralImageCapture | null>(() => initialCapture);
@@ -566,6 +569,14 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
     if (state.view?.transitionPending) return;
     setConfirmNew(true);
   }
+  const offerChecked = useRef(false);
+  useEffect(() => {
+    if (!offeredAddress || offerChecked.current) return;
+    offerChecked.current = true;
+    void pair();
+  // Once, on mount, for the offered address only.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   // One step each, once: pair, capture, start. Anything unexpected hands the person the ordinary form with its error.
   useEffect(() => {
     if (!expressActive) return;
