@@ -8,10 +8,12 @@
 import { createHash } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { createReadStream } from 'node:fs';
-import { access, mkdir, readFile, realpath, stat, writeFile } from 'node:fs/promises';
+import { access, mkdir, mkdtemp, readFile, realpath, stat, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, join } from 'node:path';
 import { promisify } from 'node:util';
+
+import { GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION, parseGeneralImagePythonToolQualificationJson, type GeneralImagePythonToolQualification } from './pythonToolContext';
 
 const run = promisify(execFile);
 
@@ -25,6 +27,8 @@ export type EngineSettings = Readonly<Partial<Record<(typeof ENGINE_SETTINGS_FLA
 
 /** `planner-executable-profile` value that approves whatever build is installed, for this run. */
 export const INSTALLED_PROFILE = 'installed';
+/** `qualified-python-tools` value that qualifies the named helpers for the `docker-image` the container runtime holds now. */
+export const INSTALLED_PYTHON_TOOLS = 'installed';
 
 export function engineSettingsPath(environment: NodeJS.ProcessEnv): string {
   return environment.GIMPSHOP_ENGINE_SETTINGS || join(homedir(), '.config', 'gimpshop', 'engine.json');
@@ -128,10 +132,12 @@ export async function engineDoctor(args: readonly string[], ports: EngineDoctorP
   checks.push(runtime ? { name: 'Container runtime', ok: true, detail: `Reachable at ${socket}.` }
     : { name: 'Container runtime', ok: false, detail: `Nothing answers at ${socket}.`, fix: 'Start the container runtime (for example: colima start --profile gimpshop-image-agent), or set docker-socket to its socket path.' });
   const image = flag(args, 'docker-image');
+  let imageId: string | null = null;
   if (image && runtime) {
-    const present = await ports.command('docker', ['--host', `unix://${socket}`, 'image', 'inspect', '--format', '{{.Id}}', image]).then(() => true, () => false);
-    checks.push(present ? { name: 'Sandbox image', ok: true, detail: `${image} is present.` } : { name: 'Sandbox image', ok: false, detail: `${image} is not in the container runtime.`, fix: 'Build or load that image, or remove the docker-image setting to use the default.' });
+    imageId = await ports.command('docker', ['--host', `unix://${socket}`, 'image', 'inspect', '--format', '{{.Id}}', image]).then(out => out.trim(), () => null);
+    checks.push(imageId !== null ? { name: 'Sandbox image', ok: true, detail: `${image} is present.` } : { name: 'Sandbox image', ok: false, detail: `${image} is not in the container runtime.`, fix: 'Build or load that image, or remove the docker-image setting to use the default.' });
   }
+  checks.push(await namedHelpersCheck(flag(args, 'qualified-python-tools'), image, runtime, imageId, ports));
   const sam = (['sam31-python', 'sam31-checkpoint', 'sam31-code-root'] as const).map(name => [name, flag(args, name)] as const);
   if (sam.every(([, value]) => value === null)) checks.push({ name: 'Object detection', ok: true, detail: 'Not configured: tasks run without detected object regions.' });
   else {
@@ -153,6 +159,40 @@ export async function engineDoctor(args: readonly string[], ports: EngineDoctorP
       : { name: 'Planner', ok: false, detail: `${provider} has no key in the environment.`, fix: 'Start the engine through your key session, set credential-source to photo-editor-session, or choose a CLI planner (planner-provider codex-cli).' });
   }
   return checks;
+}
+
+/** Whether a run offers the named helpers (`recolor_to_target`, `add_contact_shadow`, …) to the planner's programs. */
+async function namedHelpersCheck(tools: string | null, image: string | null, runtime: boolean, imageId: string | null, ports: EngineDoctorPorts): Promise<EngineCheck> {
+  const name = 'Named helpers';
+  if (tools === null) return { name, ok: true, detail: 'Not configured: tasks run with the planner’s own programs.' };
+  if (tools !== INSTALLED_PYTHON_TOOLS) return await ports.exists(tools) ? { name, ok: true, detail: `Offered when the sandbox image matches ${tools}.` }
+    : { name, ok: false, detail: `${tools} was not found.`, fix: `Set qualified-python-tools to ${INSTALLED_PYTHON_TOOLS} (with docker-image), or to the path of a qualification file.` };
+  if (image === null) return { name, ok: false, detail: `${INSTALLED_PYTHON_TOOLS} needs docker-image.`, fix: 'Set docker-image to the toolkit image the helpers are installed in, or remove qualified-python-tools.' };
+  if (!runtime) return { name, ok: false, detail: 'The container runtime does not answer, so the image cannot be read.', fix: 'Start the container runtime first.' };
+  if (imageId === null || !qualificationFor(imageId)) return { name, ok: false, detail: `${image} is not in the container runtime, or has no usable image id.`, fix: 'Build or load that image, or remove qualified-python-tools.' };
+  return { name, ok: true, detail: `Offered for ${image} (${imageId}).` };
+}
+
+const qualificationFor = (imageId: string): GeneralImagePythonToolQualification | null => parseGeneralImagePythonToolQualificationJson(JSON.stringify({ imageId, revision: GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION }));
+
+export interface InstalledPythonTools { readonly args: string[]; readonly path: string; readonly imageId: string }
+/**
+ * Replaces `--qualified-python-tools installed` with the path of an owner-only qualification file for the image the
+ * container runtime holds now, as the live-task tool does; any other value passes through unchanged. Returns null when
+ * nothing was replaced. The worker still refuses the helpers unless its sandbox image resolves to that same id.
+ */
+export async function installedPythonTools(args: readonly string[], ports: Pick<EngineDoctorPorts, 'command'> & { readonly temporaryDirectory: string }): Promise<InstalledPythonTools | null> {
+  const at = args.indexOf('--qualified-python-tools');
+  if (at < 0 || args[at + 1] !== INSTALLED_PYTHON_TOOLS) return null;
+  const image = flag(args, 'docker-image');
+  if (image === null) throw new Error(`qualified-python-tools ${INSTALLED_PYTHON_TOOLS} needs docker-image.`);
+  const socket = flag(args, 'docker-socket') ?? '/var/run/docker.sock';
+  const imageId = (await ports.command('docker', ['--host', `unix://${socket}`, 'image', 'inspect', '--format', '{{.Id}}', image])).trim();
+  const qualification = qualificationFor(imageId);
+  if (!qualification) throw new Error(`The container runtime gave no usable image id for ${image}.`);
+  const path = join(await mkdtemp(join(ports.temporaryDirectory, 'gimpshop-engine-')), 'python-tools.json');
+  await writeFile(path, JSON.stringify(qualification) + '\n', { mode: 0o600, flag: 'wx' });
+  return { args: [...args.slice(0, at + 1), path, ...args.slice(at + 2)], path, imageId };
 }
 
 export function engineDoctorReport(checks: readonly EngineCheck[]): string {

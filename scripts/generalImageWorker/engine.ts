@@ -7,10 +7,14 @@
  *
  * The raw `automation:image-worker` script is unchanged and reads no settings file.
  */
+import { rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname } from 'node:path';
+
 import { CODEX_CLI_DEFAULT_EXECUTABLE } from './codexCliProcess';
 import {
   INSTALLED_PROFILE, engineDoctor, engineDoctorPorts, engineDoctorReport, engineSettingsFromArgs, engineSettingsPath, installedPlannerProfile,
-  mergeEngineSettings, readEngineSettings, writeEngineSettings,
+  installedPythonTools, mergeEngineSettings, readEngineSettings, writeEngineSettings,
 } from './engineSettings';
 
 const given = process.argv.slice(2);
@@ -34,6 +38,13 @@ if (profileAt >= 0 && args[profileAt + 1] === INSTALLED_PROFILE) {
   const profile = await installedPlannerProfile(provider, executable);
   args = [...args.slice(0, profileAt + 1), profile, ...args.slice(profileAt + 2)];
   process.stdout.write(`Using the planner build that is installed, not the reviewed pin: ${profile.split(':').slice(0, 2).join(' bytes, sha256 ')}.\n`);
+}
+const tools = await installedPythonTools(args, { ...engineDoctorPorts(process.env, CODEX_CLI_DEFAULT_EXECUTABLE), temporaryDirectory: tmpdir() });
+if (tools) {
+  args = tools.args;
+  // The worker reads the file once at startup; it goes when the process ends.
+  process.once('exit', () => { rmSync(dirname(tools.path), { recursive: true, force: true }); });
+  process.stdout.write(`Named helpers are offered for sandbox image ${tools.imageId}.\n`);
 }
 process.argv = [process.argv[0]!, process.argv[1]!, ...args];
 await import('../general-image-worker');

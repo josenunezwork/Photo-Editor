@@ -16,6 +16,20 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ### Fixed
 
+- **A refused model turn says why and what to do next (rough edges, Lane 1).** The worker now sends a closed cause
+  beside the refusal where it knows one — the request was too large, one call would cost more than a call may spend,
+  the task's allowance ran out, the model service rejected the request (HTTP 400/404/422), did not accept the key or
+  sign-in (401/403), was busy or at its usage limit (429), or could not be reached (5xx, network, timeout). The task
+  summary names it in one plain sentence and **What You Can Do** names the next step. The OpenAI pre-flight's combined
+  cost check is split so a per-call ceiling and an exhausted allowance are told apart. The browser reads the refusal
+  with exact keys; an unknown cause is an unrecognised body. No provider text reaches the cause, the panel or the
+  logs, and the protocol stays `general-image-v13`.
+- **The model allowance defaults to $1.50** instead of $5.00; three live tasks finished inside it, and the existing
+  minimum check still applies.
+- **`npm run engine` can offer the named helpers.** With `docker-image` set, `qualified-python-tools installed` reads
+  the image id from the container runtime, writes the qualification to an owner-only temporary file for the run and
+  says so; the startup check gains a **Named helpers** line. The raw worker script is unchanged.
+
 - **Engine tasks started from the app no longer fail at the second step (live run, 2026-11-12).** Once a region
   existed, the planner's schema carried a native-adjustment branch using `uniqueItems`, which the provider's strict
   format refuses with HTTP 400; every app-side task stopped there as "the selected model was unavailable or refused

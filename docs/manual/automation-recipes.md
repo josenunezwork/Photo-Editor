@@ -66,8 +66,13 @@ npm run engine -- --save-settings --docker-socket /var/run/docker.sock --origin 
 npm run engine
 ```
 
-`npm run engine` first checks the container runtime, the sandbox image, the segmentation paths and the planner, and
-names what is missing; `npm run engine:doctor` runs only that check.
+`npm run engine` first checks the container runtime, the sandbox image, the named helpers, the segmentation paths and
+the planner, and names what is missing; `npm run engine:doctor` runs only that check. To offer the named helpers
+(`recolor_to_target`, `add_contact_shadow` and the rest) to the planner's programs, save
+`--docker-image <toolkit image> --qualified-python-tools installed`: each start reads that image's id from the container
+runtime, writes the qualification to an owner-only temporary file, prints the image id it offers the helpers for, and
+removes the file when the engine stops. Without that setting, tasks run with the planner's own programs. The raw
+`automation:image-worker` script still needs an explicit qualification file.
 
 The worker prints a loopback pairing address with a one-session token. Paste that whole address
 into the task panel; it is held only in the browser session. If the app is served at a different

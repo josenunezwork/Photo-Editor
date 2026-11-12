@@ -1,11 +1,12 @@
-import { mkdtemp, readFile, stat, writeFile } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
-  engineDoctor, engineDoctorReport, engineSettingsFromArgs, engineSettingsPath, installedPlannerProfile, mergeEngineSettings, parseEngineSettings,
-  readEngineSettings, writeEngineSettings, type EngineDoctorPorts,
+  INSTALLED_PYTHON_TOOLS, engineDoctor, engineDoctorReport, engineSettingsFromArgs, engineSettingsPath, installedPlannerProfile, installedPythonTools,
+  mergeEngineSettings, parseEngineSettings, readEngineSettings, writeEngineSettings, type EngineDoctorPorts,
 } from './engineSettings';
+import { GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION, parseGeneralImagePythonToolQualificationJson } from './pythonToolContext';
 
 const ports = (overrides: Partial<EngineDoctorPorts> = {}): EngineDoctorPorts => ({
   exists: async () => true, command: async () => 'ok', environment: {}, defaultCodexExecutable: '/opt/codex', ...overrides,
@@ -57,17 +58,17 @@ describe('engine startup check', () => {
   it('passes a complete CLI setup and says sign-in is checked by the first request', async () => {
     const checks = await engineDoctor(['--docker-socket', '/run/d.sock', '--docker-image', 'toolkit:1', '--planner-provider', 'codex-cli',
       '--sam31-python', '/s/python', '--sam31-checkpoint', '/s/w.pt', '--sam31-code-root', '/s/code'], ports());
-    expect(checks.map(check => [check.name, check.ok])).toEqual([['Container runtime', true], ['Sandbox image', true], ['Object detection', true], ['Planner', true]]);
-    expect(checks[3]!.detail).toContain('/opt/codex');
-    expect(checks[3]!.detail).toContain('first request');
+    expect(checks.map(check => [check.name, check.ok])).toEqual([['Container runtime', true], ['Sandbox image', true], ['Named helpers', true], ['Object detection', true], ['Planner', true]]);
+    expect(checks[4]!.detail).toContain('/opt/codex');
+    expect(checks[4]!.detail).toContain('first request');
   });
 
   it('names each missing piece with one thing to do about it', async () => {
     const checks = await engineDoctor(['--planner-provider', 'openai', '--sam31-python', '/s/python'], ports({ exists: async path => path === '/s/python' }));
-    expect(checks.map(check => [check.name, check.ok])).toEqual([['Container runtime', false], ['Object detection', false], ['Planner', false]]);
+    expect(checks.map(check => [check.name, check.ok])).toEqual([['Container runtime', false], ['Named helpers', true], ['Object detection', false], ['Planner', false]]);
     expect(checks[0]!.detail).toContain('/var/run/docker.sock');
-    expect(checks[1]!.detail).toBe('Missing or not found: sam31-checkpoint, sam31-code-root.');
-    for (const check of checks) expect(check.fix).toBeTruthy();
+    expect(checks[2]!.detail).toBe('Missing or not found: sam31-checkpoint, sam31-code-root.');
+    for (const check of checks.filter(check => !check.ok)) expect(check.fix).toBeTruthy();
     const report = engineDoctorReport(checks);
     expect(report.match(/PROBLEM/g)).toHaveLength(3);
     expect(report.match(/Fix: /g)).toHaveLength(3);
@@ -75,10 +76,71 @@ describe('engine startup check', () => {
 
   it('treats a runtime that does not answer, a missing image and a missing CLI as problems, and no detection as a choice', async () => {
     const dead = await engineDoctor(['--docker-image', 'toolkit:1'], ports({ command: async () => { throw new Error('refused'); }, environment: { OPENAI_API_KEY: 'present' } }));
-    expect(dead.map(check => [check.name, check.ok])).toEqual([['Container runtime', false], ['Object detection', true], ['Planner', true]]);
+    expect(dead.map(check => [check.name, check.ok])).toEqual([['Container runtime', false], ['Named helpers', true], ['Object detection', true], ['Planner', true]]);
     const noImage = await engineDoctor(['--docker-image', 'toolkit:1', '--planner-provider', 'claude-cli'], ports({ command: async (_file, args) => { if (args.includes('image')) throw new Error('absent'); return 'ok'; } }));
-    expect(noImage.map(check => [check.name, check.ok])).toEqual([['Container runtime', true], ['Sandbox image', false], ['Object detection', true], ['Planner', false]]);
+    expect(noImage.map(check => [check.name, check.ok])).toEqual([['Container runtime', true], ['Sandbox image', false], ['Named helpers', true], ['Object detection', true], ['Planner', false]]);
     const session = await engineDoctor(['--planner-provider', 'gemini', '--credential-source', 'photo-editor-session'], ports());
     expect(session.at(-1)).toMatchObject({ name: 'Planner', ok: true });
+  });
+});
+
+const IMAGE_ID = 'sha256:' + 'a'.repeat(64);
+/** A container runtime that answers and holds the toolkit image under IMAGE_ID; every call is recorded. */
+const runtime = (imageId: string | null = IMAGE_ID) => {
+  const calls: (readonly string[])[] = [];
+  return { calls, command: async (_file: string, args: readonly string[]) => { calls.push(args); if (args.includes('image')) { if (imageId === null) throw new Error('absent'); return imageId + '\n'; } return 'ok'; } };
+};
+
+describe('named helpers', () => {
+  it('says the helpers are not configured, and that tasks then run with the planner’s own programs', async () => {
+    const checks = await engineDoctor(['--docker-image', 'toolkit:1'], ports({ environment: { OPENAI_API_KEY: 'present' } }));
+    expect(checks.find(check => check.name === 'Named helpers')).toEqual({ name: 'Named helpers', ok: true, detail: 'Not configured: tasks run with the planner’s own programs.' });
+  });
+
+  it('offers the helpers for the image id the runtime reports', async () => {
+    const checks = await engineDoctor(['--docker-socket', '/run/d.sock', '--docker-image', 'toolkit:1', '--qualified-python-tools', INSTALLED_PYTHON_TOOLS], ports({ ...runtime(), environment: { OPENAI_API_KEY: 'present' } }));
+    expect(checks.every(check => check.ok)).toBe(true);
+    expect(checks.find(check => check.name === 'Named helpers')?.detail).toBe(`Offered for toolkit:1 (${IMAGE_ID}).`);
+  });
+
+  it('names installed without docker-image, a missing image and an unreadable id as problems with a fix', async () => {
+    for (const [args, port] of [
+      [['--qualified-python-tools', INSTALLED_PYTHON_TOOLS], runtime()],
+      [['--docker-image', 'toolkit:1', '--qualified-python-tools', INSTALLED_PYTHON_TOOLS], runtime(null)],
+      [['--docker-image', 'toolkit:1', '--qualified-python-tools', INSTALLED_PYTHON_TOOLS], runtime('not-an-id')],
+      [['--docker-image', 'toolkit:1', '--qualified-python-tools', INSTALLED_PYTHON_TOOLS], { command: async () => { throw new Error('refused'); } }],
+      [['--qualified-python-tools', '/missing/tools.json'], { ...runtime(), exists: async (path: string) => path !== '/missing/tools.json' }],
+    ] as const) {
+      const check = (await engineDoctor(args, ports({ ...port, environment: { OPENAI_API_KEY: 'present' } }))).find(entry => entry.name === 'Named helpers');
+      expect(check).toMatchObject({ ok: false });
+      expect(check?.fix).toBeTruthy();
+    }
+    const missing = await engineDoctor(['--qualified-python-tools', INSTALLED_PYTHON_TOOLS], ports());
+    expect(missing.find(check => check.name === 'Named helpers')?.detail).toBe('installed needs docker-image.');
+  });
+
+  it('writes an owner-only qualification for the installed image and puts its path in place of installed', async () => {
+    const temporaryDirectory = await mkdtemp(join(tmpdir(), 'engine-tools-'));
+    const port = runtime();
+    const args = ['--docker-socket', '/run/d.sock', '--docker-image', 'toolkit:1', '--qualified-python-tools', INSTALLED_PYTHON_TOOLS, '--origin', 'http://127.0.0.1:5173'];
+    const tools = await installedPythonTools(args, { command: port.command, temporaryDirectory });
+    expect(tools).not.toBeNull();
+    expect(port.calls).toEqual([['--host', 'unix:///run/d.sock', 'image', 'inspect', '--format', '{{.Id}}', 'toolkit:1']]);
+    expect(tools!.imageId).toBe(IMAGE_ID);
+    expect(tools!.path.startsWith(temporaryDirectory)).toBe(true);
+    expect(tools!.args).toEqual(['--docker-socket', '/run/d.sock', '--docker-image', 'toolkit:1', '--qualified-python-tools', tools!.path, '--origin', 'http://127.0.0.1:5173']);
+    expect((await stat(tools!.path)).mode & 0o777).toBe(0o600);
+    expect(parseGeneralImagePythonToolQualificationJson(await readFile(tools!.path, 'utf8'))).toEqual({ imageId: IMAGE_ID, revision: GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION });
+  });
+
+  it('leaves a qualification path or no setting untouched, and refuses installed without an image or a usable id', async () => {
+    const temporaryDirectory = await mkdtemp(join(tmpdir(), 'engine-tools-'));
+    const port = runtime();
+    expect(await installedPythonTools(['--docker-image', 'toolkit:1', '--qualified-python-tools', '/q.json'], { command: port.command, temporaryDirectory })).toBeNull();
+    expect(await installedPythonTools(['--docker-image', 'toolkit:1'], { command: port.command, temporaryDirectory })).toBeNull();
+    expect(port.calls).toEqual([]);
+    await expect(installedPythonTools(['--qualified-python-tools', INSTALLED_PYTHON_TOOLS], { command: port.command, temporaryDirectory })).rejects.toThrow('needs docker-image');
+    await expect(installedPythonTools(['--docker-image', 'toolkit:1', '--qualified-python-tools', INSTALLED_PYTHON_TOOLS], { command: runtime('latest').command, temporaryDirectory })).rejects.toThrow('no usable image id');
+    expect(await readdir(temporaryDirectory)).toEqual([]);
   });
 });
