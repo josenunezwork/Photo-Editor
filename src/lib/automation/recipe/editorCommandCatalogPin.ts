@@ -380,7 +380,7 @@ export const PINNED_EDITOR_COMMANDS: readonly PinnedEditorCommand[] = [
   { group: 'Select', id: 'editor.select.luminosity', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'Luminosity' },
   { group: 'Select', id: 'editor.select.manage-saved-selections', requiresConfirmation: false, requiresInput: true, sideEffect: 'view', title: 'Manage Saved Selections' },
   { group: 'Select', id: 'editor.select.none', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'None' },
-  { group: 'Select', id: 'editor.select.sam2', requiresConfirmation: false, requiresInput: true, sideEffect: 'reversible-edit', title: 'SAM 2.1 Object' },
+  { group: 'Select', id: 'editor.select.sam2', requiresConfirmation: false, requiresInput: true, sideEffect: 'reversible-edit', title: 'SAM 3.1 Object' },
   { group: 'Select', id: 'editor.select.save-selection', requiresConfirmation: false, requiresInput: true, sideEffect: 'reversible-edit', title: 'Save Selection' },
   { group: 'Select', id: 'editor.select.shrink', requiresConfirmation: false, requiresInput: true, sideEffect: 'reversible-edit', title: 'Shrink' },
   { group: 'Select', id: 'editor.select.sky', requiresConfirmation: false, requiresInput: true, sideEffect: 'reversible-edit', title: 'Sky' },

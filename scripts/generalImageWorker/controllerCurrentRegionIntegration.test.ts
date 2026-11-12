@@ -20,7 +20,7 @@ async function fixture(options: Readonly<{ localParent?: boolean; retry?: boolea
   const critics: GeneralImageModelRequest[] = [], samInputs: GeneralImageAsset[] = [];
   const working = new WorkingInputRegistry({ taskId: 'task', source, mask, imageService: options.localParent ? null : service, policy: GENERAL_IMAGE_TEST_POLICY, expiresAt: Date.now() + 600_000, isCurrent: epoch => live && epoch === 0 });
   const regions = new GeneralImageTaskRegionRegistry('task', [source, mask]); regions.useIntentEpoch(0);
-  const regionModel = { modelId: 'sam2.1-hiera-small', checkpointSha256: 'a'.repeat(64), scoreModes: [{ promptKind: 'geometric' as const, scoreKind: 'predicted-iou' as const }] };
+  const regionModel = { modelId: 'sam3.1-multiplex', checkpointSha256: 'a'.repeat(64), scoreModes: [{ promptKind: 'geometric' as const, scoreKind: 'predicted-iou' as const }] };
   const geometric = { kind: 'geometric' as const, foreground: [[0.625,0.5] as const], background: [], box: null };
   const actions: readonly GeneralImageProposal[] = options.actions ?? [
     { kind: 'region', operation: { kind: 'segment', sourceAssetId: 'CURRENT', modelId: regionModel.modelId, prompt: geometric }, explanation: 'Find the generated planter' },
@@ -98,19 +98,19 @@ describe('actual accepted CURRENT region controller and private registries', () 
     const f = await fixture({ capability: false }); await f.start(); await f.controller.proceed(); expect(f.worker.region).not.toHaveBeenCalled(); expect(f.worker.experiment).not.toHaveBeenCalled(); f.controller.dispose();
   });
   it('refuses mixed source algebra and a CURRENT experiment on an ORIGINAL region before dispatch', async () => {
-    const segment = (sourceAssetId: string): GeneralImageProposal => ({ kind: 'region', operation: { kind: 'segment', sourceAssetId, modelId: 'sam2.1-hiera-small', prompt: { kind: 'geometric', foreground: [[0.625,0.5]], background: [], box: null } }, explanation: 'Find a region' });
+    const segment = (sourceAssetId: string): GeneralImageProposal => ({ kind: 'region', operation: { kind: 'segment', sourceAssetId, modelId: 'sam3.1-multiplex', prompt: { kind: 'geometric', foreground: [[0.625,0.5]], background: [], box: null } }, explanation: 'Find a region' });
     const f = await fixture({ actions: [segment('source'), segment('CURRENT'), { kind: 'region', operation: { kind: 'derive', operation: 'union', regionIds: ['original-region','planter'] }, explanation: 'Try mixed operands' }, { kind: 'experiment', input: 'CURRENT', targetRegionId: 'original-region', program: 'wrong-base', explanation: 'Try wrong provenance' }, { kind: 'experiment', input: 'CURRENT', targetRegionId: 'planter', program: 'regional', explanation: 'Use the actual current region' }] });
     await f.start(); await f.controller.proceed(); expect(f.worker.region).toHaveBeenCalledTimes(2); expect(f.worker.experiment).toHaveBeenCalledOnce(); expect(f.controller.getSnapshot().candidates.at(-1)?.review).toBe('accepted'); f.controller.dispose();
   });
   it.each(['ordinary', 'image', 'compose', 'native'] as const)('keeps CURRENT handles out of the %s ORIGINAL consumer', async mode => {
-    const segment: GeneralImageProposal = { kind: 'region', operation: { kind: 'segment', sourceAssetId: 'CURRENT', modelId: 'sam2.1-hiera-small', prompt: { kind: 'geometric', foreground: [[0.625,0.5]], background: [], box: null } }, explanation: 'Locate the planter' };
+    const segment: GeneralImageProposal = { kind: 'region', operation: { kind: 'segment', sourceAssetId: 'CURRENT', modelId: 'sam3.1-multiplex', prompt: { kind: 'geometric', foreground: [[0.625,0.5]], background: [], box: null } }, explanation: 'Locate the planter' };
     const adjustment = { kind: 'masked-adjustment' as const, regionId: 'planter', adjustment: 'brightness-contrast' as const, values: { brightness: 0.1, contrast: 0 }, name: 'Brightness' };
     const action: GeneralImageProposal = mode === 'ordinary' ? { kind: 'experiment', targetRegionId: 'planter', program: 'wrong', explanation: 'Original default' } : mode === 'image' ? { kind: 'image-edit', targetRegionId: 'planter', sourceAssetId: 'source', maskAssetId: 'mask', prompt: 'Wrong source', explanation: 'Original image edit' } : mode === 'compose' ? { kind: 'compose', plan: adjustment, explanation: 'Original native composition' } : { kind: 'native-adjustment-step', base: 'ORIGINAL', operations: [adjustment], explanation: 'Original native adjustment' };
     const f = await fixture({ actions: [segment, action] }); await f.start(); await f.controller.proceed();
     expect(f.worker.experiment).not.toHaveBeenCalled(); expect(f.worker.imageEdit).toHaveBeenCalledOnce(); expect(f.canvas.stageComposition).not.toHaveBeenCalled(); expect(f.canvas.stageNativeAdjustmentStep).not.toHaveBeenCalled(); f.controller.dispose();
   });
   it('uses an existing CURRENT handle after the shared region-operation allowance is exhausted', async () => {
-    const segment: GeneralImageProposal = { kind: 'region', operation: { kind: 'segment', sourceAssetId: 'CURRENT', modelId: 'sam2.1-hiera-small', prompt: { kind: 'geometric', foreground: [[0.625,0.5]], background: [], box: null } }, explanation: 'Locate the planter' };
+    const segment: GeneralImageProposal = { kind: 'region', operation: { kind: 'segment', sourceAssetId: 'CURRENT', modelId: 'sam3.1-multiplex', prompt: { kind: 'geometric', foreground: [[0.625,0.5]], background: [], box: null } }, explanation: 'Locate the planter' };
     const derives: GeneralImageProposal[] = Array.from({ length: 7 }, () => ({ kind: 'region', operation: { kind: 'derive', operation: 'invert', regionIds: ['planter'] }, explanation: 'Derive a current mask' }));
     const f = await fixture({ actions: [segment, ...derives, { kind: 'experiment', input: 'CURRENT', targetRegionId: 'planter', program: 'regional', explanation: 'Use the retained handle' }] }); await f.start(); await f.controller.proceed();
     expect(f.worker.region).toHaveBeenCalledTimes(8); expect(f.worker.experiment).toHaveBeenCalledOnce(); const last = vi.mocked(f.worker.propose).mock.calls.filter(([request]) => request.role === 'planner').at(-1)![0]; expect(last.remainingRegionOperations).toBe(0); expect(last.currentRegionInput?.ready).toBe(true); expect(f.controller.getSnapshot().candidates.at(-1)?.review).toBe('accepted'); f.controller.dispose();
@@ -121,7 +121,7 @@ describe('actual accepted CURRENT region controller and private registries', () 
     expect(f.worker.experiment).not.toHaveBeenCalled(); expect(f.controller.getSnapshot().regions ?? []).toHaveLength(0); f.controller.dispose();
   });
   it('retires stale CURRENT handles when a new accepted incumbent is selected', async () => {
-    const segment: GeneralImageProposal = { kind: 'region', operation: { kind: 'segment', sourceAssetId: 'CURRENT', modelId: 'sam2.1-hiera-small', prompt: { kind: 'geometric', foreground: [[0.625,0.5]], background: [], box: null } }, explanation: 'Locate the planter' };
+    const segment: GeneralImageProposal = { kind: 'region', operation: { kind: 'segment', sourceAssetId: 'CURRENT', modelId: 'sam3.1-multiplex', prompt: { kind: 'geometric', foreground: [[0.625,0.5]], background: [], box: null } }, explanation: 'Locate the planter' };
     const edit: GeneralImageProposal = { kind: 'experiment', input: 'CURRENT', targetRegionId: 'planter', program: 'regional', explanation: 'Recolor' };
     const f = await fixture({ leaveOpen: true, actions: [segment, edit, edit] }); await f.start(); await f.controller.proceed(); expect(f.controller.getSnapshot().incumbentCandidateId).toBe('candidate-2'); await f.controller.proceed();
     expect(f.worker.experiment).toHaveBeenCalledOnce(); expect(f.controller.getSnapshot().regions).toEqual([]); f.controller.dispose();

@@ -1,5 +1,5 @@
 import { parseGeneralImageExperimentRequest } from '@/lib/automation/generalImage/protocol';
-import { SAM2_VERSION, SAM2_MODEL_ID, SAM2_CHECKPOINT_SHA256 } from '@/lib/segmentation/sam2Protocol';
+import { SAM31_VERSION, SAM31_MODEL_ID, SAM31_CHECKPOINT_SHA256 } from '@/lib/segmentation/sam31Protocol';
 import { GENERAL_IMAGE_CURRENT_REGION_INPUT_SCHEMA, GENERAL_IMAGE_CURRENT_REGION_INPUT_PURPOSE } from '@/lib/automation/generalImage/currentRegionInputTypes';
 import { GENERAL_IMAGE_LOCAL_REPAIR_INPUT_SCHEMA } from '@/lib/automation/generalImage/localRepairInputTypes';
 import { GENERAL_IMAGE_CONTINUATION_REVIEW_SCHEMA as version } from '@/lib/automation/generalImage/continuationReviewTypes';
@@ -13,7 +13,7 @@ import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest, type GeneralImag
 import type { GeneralImageMethodMetadata } from '@/lib/automation/generalImage/methodTypes';
 import type { GeneralImageWorkingActivationRequest, GeneralImageWorkingAcceptedReview, GeneralImageWorkingOutputProof } from '@/lib/automation/generalImage/workingInputTypes';
 import { WorkingInputRegistry } from './workingInputRegistry';
-import { createGeneralImageWorkerService, type GeneralImageWorkerBackend, type GeneralImageWorkerService, type GeneralImageComputeRunner, type Sam2WorkerRunner } from './service';
+import { createGeneralImageWorkerService, type GeneralImageWorkerBackend, type GeneralImageWorkerService, type GeneralImageComputeRunner, type Sam31WorkerRunner } from './service';
 
 const origin='http://127.0.0.1:38481',token='a'.repeat(64);
 const policy={policyId:'b'.repeat(64),plannerProvider:'openai' as const,plannerAdapterRevision:'openai-responses-v1' as const,routine:{model:'routine',maxCostMicrosPerCall:10},repair:{model:'repair',maxCostMicrosPerCall:20},critic:{model:'critic',maxCostMicrosPerCall:10},'expert-critic':{model:'expert',maxCostMicrosPerCall:20},maxRepairCallsPerTask:8,maxConcurrentModelCalls:4,maxInputTokens:64000,maxOutputTokens:8192};
@@ -31,8 +31,8 @@ async function fixture(modelBudget=1000,catalog?:readonly GeneralImageMethodMeta
  const port=await new Promise<number>((resolve,reject)=>{const server=createServer();server.once('error',reject);server.listen(0,'127.0.0.1',()=>{const address=server.address();if(!address||typeof address==='string')return reject(Error('Port unavailable.'));server.close(()=>resolve(address.port));});});
  const backend:GeneralImageWorkerBackend={status:vi.fn<GeneralImageWorkerBackend['status']>(async()=>({version:GENERAL_IMAGE_PROTOCOL,workerId:'worker',runtime:'ready',provider:'openai',model:'routine',providerReady:true,modelRouting:policy,imageService:images?descriptor:null})),propose:vi.fn<GeneralImageWorkerBackend['propose']>(async request=>result(request,request.role==='critic'?{kind:'critique',verdict:'accept',summary:'Checked independently',issues:[],metRequirementIds:['req-1'],unmetRequirementIds:[]}:{kind:'question',question:'Which tint?',options:[]})),imageEdit:vi.fn<GeneralImageWorkerBackend['imageEdit']>(async()=>({pixels:candidate,summary:'Second edit',measurements:{},chargedMicros:100,costStatus:'upper-bound' as const}))};
  const runner:GeneralImageComputeRunner={available:vi.fn(async()=>true),experiment:vi.fn<GeneralImageComputeRunner['experiment']>(async()=>({kind:'candidate' as const,pixels:current,report:{summary:'First edit',measurements:{}}})),cancel:vi.fn(async()=>{})};
- const sam2:Sam2WorkerRunner={status:vi.fn<Sam2WorkerRunner['status']>(async()=>({version:SAM2_VERSION,state:'ready',modelId:SAM2_MODEL_ID,checkpointSha256:SAM2_CHECKPOINT_SHA256,backend:'mps'})),segment:vi.fn<Sam2WorkerRunner['segment']>(async request=>({version:SAM2_VERSION,requestId:request.requestId,sourceSha256:request.source.sha256,width:3,height:1,modelId:SAM2_MODEL_ID,checkpointSha256:SAM2_CHECKPOINT_SHA256,backend:'mps',masks:[{alpha8Base64:Buffer.from([0,255,255]).toString('base64'),confidence:0.9}],elapsedMs:{encode:1,decode:1}})),close:vi.fn(async()=>{})};
- service=createGeneralImageWorkerService({backend,runner,...(narrow?{sam2}:{}),origin,token,port});await service.listen();
+ const sam:Sam31WorkerRunner={status:vi.fn<Sam31WorkerRunner['status']>(async()=>({version:SAM31_VERSION,state:'ready',modelId:SAM31_MODEL_ID,checkpointSha256:SAM31_CHECKPOINT_SHA256,backend:'mps',capabilities:['interactive']})),segment:vi.fn<Sam31WorkerRunner['segment']>(async request=>({version:SAM31_VERSION,requestId:request.requestId,sourceSha256:request.source.sha256,width:3,height:1,modelId:SAM31_MODEL_ID,checkpointSha256:SAM31_CHECKPOINT_SHA256,backend:'mps',mode:'interactive',masks:[{alpha8Base64:Buffer.from([0,255,255]).toString('base64'),score:0.9,scoreKind:'predicted-iou'}],detectedCount:1,hasMore:false,elapsedMs:{encode:1,decode:1}})),close:vi.fn(async()=>{})};
+ service=createGeneralImageWorkerService({backend,runner,...(narrow?{sam31:sam}:{}),origin,token,port});await service.listen();
  const call=(path:string,body:unknown=null)=>fetch(`http://127.0.0.1:${port}/v1/${path}`,{method:body===null?'GET':'POST',headers:{Origin:origin,Authorization:`Bearer ${token}`,...(body===null?{}:{'Content-Type':'application/json'})},body:body===null?null:JSON.stringify(body)});
  const admittedContext={...context,...(!images?{imageServicesAllowed:false,imageService:undefined}:{}),maxModelCostMicros:modelBudget,maxImageCostMicros:images?imageBudget:0,...(catalog?{methods:catalog}:{})};
  expect((await call('turn',admittedContext)).status).toBe(200);
@@ -43,7 +43,7 @@ async function fixture(modelBudget=1000,catalog?:readonly GeneralImageMethodMeta
  const accept=async()=>{const response=await call('turn',review);expect(response.status).toBe(200);const accepted=(await response.json()).workingAcceptedReview as GeneralImageWorkingAcceptedReview;expect(accepted).toMatchObject({outputId:output.outputId,scopeDigest:output.scopeDigest});return accepted;};
  const activation=(accepted:GeneralImageWorkingAcceptedReview,selectionRevision=1):GeneralImageWorkingActivationRequest=>({version:GENERAL_IMAGE_PROTOCOL,taskId:'task',intentEpoch:0,outputId:output.outputId,acceptedReviewId:accepted.acceptedReviewId,selectionRevision,scopeDigest:output.scopeDigest,sourceSha256:output.sourceSha256,protectionMaskSha256:output.protectionMaskSha256,serviceContextDigest:output.serviceContextDigest!,width:source.width,height:source.height,goal:context.goal,userDirections:context.userDirections,requirements:context.requirements.map(({id,text,proof})=>({id,text,...(proof?{proof}:{})}))});
  const image=(activationId:string,selectionRevision=1):GeneralImageServiceRequest=>({version:GENERAL_IMAGE_PROTOCOL,taskId:'task',intentEpoch:0,prompt:'Tint the second subject',source,mask,imageService:descriptor,maxCostMicros:100,workingInput:{activationId,selectionRevision,scopeDigest:output.scopeDigest,pixels:current}});
- return{backend,runner,sam2,call,output,review,accept,activation,image};
+ return{backend,runner,sam,call,output,review,accept,activation,image};
 }
 
 
@@ -51,7 +51,7 @@ const fullFeatures=[GENERAL_IMAGE_REPAIR_INPUT_SCHEMA,GENERAL_IMAGE_QUALITY_EVID
 async function regionalFixture(modelBudget=1000,images=true) {
  const f=await fixture(modelBudget,undefined,1000,true,images),accepted=await f.accept();
  const binding={purpose:GENERAL_IMAGE_CURRENT_REGION_INPUT_PURPOSE,outputId:f.output.outputId,acceptedReviewId:accepted.acceptedReviewId,selectionRevision:1,scopeDigest:f.output.scopeDigest,pixels:current};
- const segment=(input=binding)=>f.call('region',{version:GENERAL_IMAGE_PROTOCOL,taskId:'task',intentEpoch:0,assets:[source,mask],currentRegionInput:input,operation:{kind:'segment',sourceAssetId:'CURRENT',modelId:SAM2_MODEL_ID,prompt:{kind:'geometric',foreground:[[0.5,0.5]],background:[],box:null}}});
+ const segment=(input=binding)=>f.call('region',{version:GENERAL_IMAGE_PROTOCOL,taskId:'task',intentEpoch:0,assets:[source,mask],currentRegionInput:input,operation:{kind:'segment',sourceAssetId:'CURRENT',modelId:SAM31_MODEL_ID,prompt:{kind:'geometric',foreground:[[0.5,0.5]],background:[],box:null}}});
  const experiment=(targetRegionId:string,input=binding)=>({version:GENERAL_IMAGE_PROTOCOL,taskId:'task',intentEpoch:0,program:'def edit(images, context): return images[context["sourceAssetId"]]',assets:[source,mask],targetRegionId,currentRegionInput:input});
  return{...f,binding,segment,experiment};
 }
@@ -60,7 +60,7 @@ describe('accepted CURRENT SAM and regional Python service',()=>{
   const f=await regionalFixture();
   const status=await(await f.call(`status?features=${fullFeatures}`)).json();expect(status.currentRegionInput).toEqual({version:GENERAL_IMAGE_CURRENT_REGION_INPUT_SCHEMA,ready:true});
   const segmented=await f.segment();expect(segmented.status).toBe(200);const region=(await segmented.json()).regions[0];expect(region.sourceAssetId).toBe('CURRENT');
-  expect(vi.mocked(f.sam2.segment).mock.calls.at(-1)![0].source.rgbaBase64).toBe(current.rgbaBase64);
+  expect(vi.mocked(f.sam.segment).mock.calls.at(-1)![0].source.rgbaBase64).toBe(current.rgbaBase64);
   vi.mocked(f.runner.experiment).mockResolvedValueOnce({kind:'candidate',pixels:candidate,report:{summary:'Tint current object',measurements:{}}});
   const response=await f.call('experiment',f.experiment(region.id));expect(response.status).toBe(200);const child=await response.json();expect(child.pixels).toEqual(candidate);expect(child.workingOutput).toMatchObject({kind:'python'});
   const actual=vi.mocked(f.runner.experiment).mock.calls.at(-1)![0];expect(actual).not.toHaveProperty('currentRegionInput');expect(actual.assets.find(asset=>asset.role==='source')).toMatchObject({...current,id:'source'});expect(actual.assets.find(asset=>asset.role==='mask')).toMatchObject(pixels([0,0,0,0,0,0,0,255,0,0,0,0]));expect(parseGeneralImageExperimentRequest(actual)).not.toBeNull();
@@ -68,8 +68,8 @@ describe('accepted CURRENT SAM and regional Python service',()=>{
   expect((await f.call('turn',final)).status).toBe(200);expect(getVerifiedContinuationReview(vi.mocked(f.backend.propose).mock.calls.at(-1)![0])).not.toBeNull();
  });
  it('refuses forged or stale accepted bindings and cross-source region use before Python',async()=>{
-  const f=await regionalFixture();const calls=vi.mocked(f.sam2.segment).mock.calls.length;
-  expect((await f.segment({...f.binding,acceptedReviewId:'forged'})).status).toBe(409);expect((await f.segment({...f.binding,pixels:source})).status).toBe(409);expect(f.sam2.segment).toHaveBeenCalledTimes(calls);
+  const f=await regionalFixture();const calls=vi.mocked(f.sam.segment).mock.calls.length;
+  expect((await f.segment({...f.binding,acceptedReviewId:'forged'})).status).toBe(409);expect((await f.segment({...f.binding,pixels:source})).status).toBe(409);expect(f.sam.segment).toHaveBeenCalledTimes(calls);
   const segmented=await f.segment(),region=(await segmented.json()).regions[0];
   const n=vi.mocked(f.runner.experiment).mock.calls.length;
   const {currentRegionInput:_binding,...original}=f.experiment(region.id);expect((await f.call('experiment',original)).status).toBe(409);
@@ -102,7 +102,7 @@ describe('accepted CURRENT SAM and regional Python service',()=>{
   vi.mocked(f.backend.status).mockResolvedValue({...status,providerReady:false,currentRegionInput:{version:GENERAL_IMAGE_CURRENT_REGION_INPUT_SCHEMA,ready:true}});
   expect((await(await f.call(selected)).json()).currentRegionInput.ready).toBe(false);
   vi.mocked(f.backend.status).mockResolvedValue({...status,currentRegionInput:{version:GENERAL_IMAGE_CURRENT_REGION_INPUT_SCHEMA,ready:true}});
-  vi.mocked(f.sam2.status).mockResolvedValue({version:SAM2_VERSION,state:'unavailable',modelId:SAM2_MODEL_ID,checkpointSha256:SAM2_CHECKPOINT_SHA256,backend:null});
+  vi.mocked(f.sam.status).mockResolvedValue({version:SAM31_VERSION,state:'unavailable',modelId:SAM31_MODEL_ID,checkpointSha256:SAM31_CHECKPOINT_SHA256,backend:null,capabilities:['interactive']});
   expect((await(await f.call(selected)).json()).currentRegionInput.ready).toBe(false);
  });
  it('preflights independent critic capacity before Python without requiring another image call',async()=>{
@@ -111,7 +111,7 @@ describe('accepted CURRENT SAM and regional Python service',()=>{
  });
  it('refuses ORIGINAL and CURRENT region algebra mixing and keeps the single operation quota',async()=>{
   const f=await regionalFixture(),currentRegion=(await(await f.segment()).json()).regions[0];
-  const originalResponse=await f.call('region',{version:GENERAL_IMAGE_PROTOCOL,taskId:'task',intentEpoch:0,assets:[source,mask],operation:{kind:'segment',sourceAssetId:'source',modelId:SAM2_MODEL_ID,prompt:{kind:'geometric',foreground:[[0.5,0.5]],background:[],box:null}}});expect(originalResponse.status).toBe(200);const original=(await originalResponse.json()).regions[0];expect(vi.mocked(f.sam2.segment).mock.calls.at(-1)![0].source.rgbaBase64).toBe(source.rgbaBase64);
+  const originalResponse=await f.call('region',{version:GENERAL_IMAGE_PROTOCOL,taskId:'task',intentEpoch:0,assets:[source,mask],operation:{kind:'segment',sourceAssetId:'source',modelId:SAM31_MODEL_ID,prompt:{kind:'geometric',foreground:[[0.5,0.5]],background:[],box:null}}});expect(originalResponse.status).toBe(200);const original=(await originalResponse.json()).regions[0];expect(vi.mocked(f.sam.segment).mock.calls.at(-1)![0].source.rgbaBase64).toBe(source.rgbaBase64);
   expect((await f.call('region',{version:GENERAL_IMAGE_PROTOCOL,taskId:'task',intentEpoch:0,assets:[source,mask],currentRegionInput:f.binding,operation:{kind:'derive',operation:'union',regionIds:[original.id,currentRegion.id]}})).status).toBe(409);
   for(let i=0;i<5;i++)expect((await f.segment()).status).toBe(200);
   expect((await f.segment()).status).toBe(409);
@@ -122,7 +122,7 @@ describe('accepted CURRENT SAM and regional Python service',()=>{
   const f=await regionalFixture();let regionId='';if(stage==='Python')regionId=(await(await f.segment()).json()).regions[0].id;
   let entered!:()=>void,release!:()=>void,activeSignal:AbortSignal|undefined;
   const started=new Promise<void>(resolve=>{entered=resolve;}),gate=new Promise<void>(resolve=>{release=resolve;});
-  if(stage==='SAM'){const original=vi.mocked(f.sam2.segment).getMockImplementation()!;vi.mocked(f.sam2.segment).mockImplementationOnce(async(request,signal)=>{activeSignal=signal;entered();await gate;return original(request,signal);});}
+  if(stage==='SAM'){const original=vi.mocked(f.sam.segment).getMockImplementation()!;vi.mocked(f.sam.segment).mockImplementationOnce(async(request,signal)=>{activeSignal=signal;entered();await gate;return original(request,signal);});}
   else vi.mocked(f.runner.experiment).mockImplementationOnce(async(_request,signal)=>{activeSignal=signal;entered();await gate;return{kind:'candidate',pixels:candidate,report:{summary:'Late result',measurements:{}}};});
   const pending=stage==='SAM'?f.segment():f.call('experiment',f.experiment(regionId));await started;
   const stopped=new Promise<void>(resolve=>{if(activeSignal!.aborted)resolve();else activeSignal!.addEventListener('abort',()=>resolve(),{once:true});});
@@ -169,10 +169,10 @@ describe('accepted CURRENT SAM and regional Python service',()=>{
   const response=await f.call('experiment',f.experiment(region.id));expect(response.status).toBe(502);expect(await response.json()).toEqual({code:'invalid-worker-result'});
  });
  it('refuses CURRENT SAM when the local runtime or pinned native model is unavailable',async()=>{
-  const f=await regionalFixture();const calls=vi.mocked(f.sam2.segment).mock.calls.length;
+  const f=await regionalFixture();const calls=vi.mocked(f.sam.segment).mock.calls.length;
   vi.mocked(f.runner.available).mockResolvedValueOnce(false);expect((await f.segment()).status).toBe(409);
-  const native=await f.sam2.status(new AbortController().signal);vi.mocked(f.sam2.status).mockResolvedValue({...native,checkpointSha256:'f'.repeat(64) as typeof SAM2_CHECKPOINT_SHA256});
-  expect((await f.segment()).status).toBe(409);expect(f.sam2.segment).toHaveBeenCalledTimes(calls);
+  const native=await f.sam.status(new AbortController().signal);vi.mocked(f.sam.status).mockResolvedValue({...native,checkpointSha256:'f'.repeat(64) as typeof SAM31_CHECKPOINT_SHA256});
+  expect((await f.segment()).status).toBe(409);expect(f.sam.segment).toHaveBeenCalledTimes(calls);
   expect((await(await f.call(`status?features=${fullFeatures}`)).json()).currentRegionInput.ready).toBe(false);
  });
 

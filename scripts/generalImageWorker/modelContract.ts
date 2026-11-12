@@ -28,7 +28,7 @@ import { parseGeneralImageMethodPreparedReferenceCapability, matchesGeneralImage
 import { parseGeneralImageMethodLearningProjection } from '@/lib/automation/generalImage/methodLearning';
 /** Provider-neutral admitted model content and proposal validation for the Node worker. */
 import { GENERAL_IMAGE_REGION_MAX_TEXT_CHARACTERS } from '@/lib/automation/generalImage/regionProtocol';
-import { SAM2_MAX_PROMPTS } from '@/lib/segmentation/sam2Protocol';
+import { SAM31_MAX_PROMPTS } from '@/lib/segmentation/sam31Protocol';
 import { generalImageMethodSchemas } from './methodSchema';
 import { isRecord } from '@/lib/guards';
 import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
@@ -335,8 +335,8 @@ function responseSchema(role: GeneralImageModelRequest['role'], planAllowed: boo
   const nullableRequirementIds = { type: ['array', 'null'], items: { type: 'string' }, maxItems: 6 };
   const point = { type: 'array', minItems: 2, maxItems: 2, items: { type: 'number', minimum: 0, maximum: 1 } };
   const regionBox = { type: ['array', 'null'], minItems: 2, maxItems: 2, items: point };
-  // One object instead of a 17-branch split: regionProtocol refuses more than SAM2_MAX_PROMPTS combined points after parsing.
-  const geometric = { ...closedObject({ kind: { type: 'string', enum: ['geometric'] }, foreground: { type: 'array', maxItems: SAM2_MAX_PROMPTS, items: point }, background: { type: 'array', maxItems: SAM2_MAX_PROMPTS, items: point }, box: regionBox }, ['kind', 'foreground', 'background', 'box']), description: `Foreground and background points combined at most ${SAM2_MAX_PROMPTS}.` };
+  // One object instead of a 17-branch split: regionProtocol refuses more than SAM31_MAX_PROMPTS combined points after parsing.
+  const geometric = { ...closedObject({ kind: { type: 'string', enum: ['geometric'] }, foreground: { type: 'array', maxItems: SAM31_MAX_PROMPTS, items: point }, background: { type: 'array', maxItems: SAM31_MAX_PROMPTS, items: point }, box: regionBox }, ['kind', 'foreground', 'background', 'box']), description: `Foreground and background points combined at most ${SAM31_MAX_PROMPTS}.` };
   const geometricRef = { $ref: '#/$defs/geometricRegionPrompt' };
   const textPrompt = closedObject({ kind: { type: 'string', enum: ['text'] }, text: { type: 'string', minLength: 1, maxLength: GENERAL_IMAGE_REGION_MAX_TEXT_CHARACTERS }, exemplarBox: { type: 'null' } }, ['kind', 'text', 'exemplarBox']);
   const segmentSource = segmentationSourceIds.length ? { type: 'string', enum: segmentationSourceIds } : { type: 'string', pattern: '^[A-Za-z0-9_-]{1,80}$' };

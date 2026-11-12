@@ -1012,7 +1012,7 @@ describe('GeneralImageTaskPanel', () => {
   });
 
   it('shows an admitted local region preview even when external visual sharing stays off', async () => {
-    const region = { id: 'region-1', taskId: 'task-1', intentEpoch: 0, sourceAssetId: source.id, sourceSha256: 'a'.repeat(64), maskSha256: 'b'.repeat(64), width: 1, height: 1, provenance: 'model' as const, modelId: 'sam2.1-hiera-small', checkpointSha256: 'c'.repeat(64), version: 1, bounds: { x: 0, y: 0, width: 1, height: 1 }, coverage: 1, score: 0.9, scoreKind: 'predicted-iou' as const, parentIds: [], overlayPreviewId: 'region-1' };
+    const region = { id: 'region-1', taskId: 'task-1', intentEpoch: 0, sourceAssetId: source.id, sourceSha256: 'a'.repeat(64), maskSha256: 'b'.repeat(64), width: 1, height: 1, provenance: 'model' as const, modelId: 'sam3.1-multiplex', checkpointSha256: 'c'.repeat(64), version: 1, bounds: { x: 0, y: 0, width: 1, height: 1 }, coverage: 1, score: 0.9, scoreKind: 'predicted-iou' as const, parentIds: [], overlayPreviewId: 'region-1' };
     const preview: GeneralImagePreview = { assetId: region.id, role: 'region', dataUrl: 'data:image/png;base64,AAAA', width: 1, height: 1 };
     const task = liveController({ ...idle, taskId: 'task-1', phase: 'ready', source, regions: [region], regionPreviews: [preview] });
     await pairTask(task.controller);

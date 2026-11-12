@@ -95,11 +95,17 @@ describe('native SAM artifact scope', () => {
     writeFileSync(resolve(dist, directory, 'sam31-leak.js.map'), JSON.stringify({ sources: ['../../src/lib/segmentation/sam31Protocol.ts'] }));
     expect(evaluateSegmentationLazyArtifact(dist)).toContainEqual(expect.stringContaining('Node-only SAM 3.1 implementation'));
   });
+  it('refuses the SAM 3.1 runner even beside the admitted selection family', () => {
+    const dist = artifact();
+    writeFileSync(resolve(dist, 'index.html'), `<meta http-equiv="Content-Security-Policy" content="${buildCspMetaValue('agentic')}" />`);
+    writeFileSync(resolve(dist, 'segmentation-lazy/local-segmentation-test.js.map'), JSON.stringify({ sources: [...REVIEWED_LOCAL_SEGMENTATION_SOURCES, ...sam, '../../scripts/generalImageWorker/sam31Runner.ts'] }));
+    expect(evaluateSegmentationLazyArtifact(dist)).toContainEqual(expect.stringContaining('Node-only SAM 3.1 implementation'));
+  });
   const sam = [
-    '../../src/ui/canvas/segmentation-lazy/Sam2SelectionHost.tsx',
-    '../../src/ui/canvas/segmentation-lazy/sam2Client.ts',
-    '../../src/ui/canvas/segmentation-lazy/sam2SelectionCopy.ts',
-    '../../src/lib/segmentation/sam2Protocol.ts',
+    '../../src/ui/canvas/segmentation-lazy/SamSelectionHost.tsx',
+    '../../src/ui/canvas/segmentation-lazy/samSelectionClient.ts',
+    '../../src/ui/canvas/segmentation-lazy/samSelectionCopy.ts',
+    '../../src/lib/segmentation/samSelectionProtocol.ts',
   ];
   it('admits the complete SAM family only with the emitted agentic policy', () => {
     const dist = artifact();

@@ -30,6 +30,13 @@ describe('method structural compatibility diagnostics', () => {
     expect(result.state).toBe('unavailable');
   });
 
+  it('treats a stored preparation that names the removed SAM 2.1 model as unavailable, not as a SAM 3.1 preparation', () => {
+    const removed = { modelId: 'sam2.1-hiera-small', checkpointSha256: '6d1aa6f30de5c92224f8172114de081d104bbd23dd9dc5c58996f0cad5dc4d38', executionRevision: 'sam-native-v1' };
+    const stored: GeneralImageMethodVersion = { ...prepared, definition: { ...prepared.definition, regionPreparation: { kind: 'sam-text', model: removed, queryParts: [{ kind: 'literal', text: 'truck' }], matches: 'exactly-one', target: 'inside' } } as GeneralImageMethodVersion['definition'] };
+    const sam31 = { ...capability, models: [{ modelId: 'sam3.1-multiplex', checkpointSha256: '0567debeec80ba4ac6369540c6c248025283cb3ff2b92827509e57e2b3541cb6', executionRevision: 'sam-native-v1' }] };
+    expect(inspectGeneralImageMethodCompatibility(stored, { goal: '', methodRegionPreparation: sam31 }).checks).toContainEqual({ state: 'unavailable', reason: 'preparation-model-missing' });
+  });
+
   it('uses fresh preparation instead of demanding a carried region', () => {
     expect(inspectGeneralImageMethodCompatibility(prepared, { goal: '', supportsRegions: false }).state).toBe('unknown');
     expect(inspectGeneralImageMethodCompatibility(prepared, { goal: '', supportsRegions: false, methodRegionPreparation: capability }).checks).toContainEqual({ state: 'available', reason: 'preparation-ready' });

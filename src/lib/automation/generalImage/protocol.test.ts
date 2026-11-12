@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { encodeGeneralImagePixels } from './pixels';
 import { parseGeneralImageAssets, parseGeneralImageExperimentOutcome, parseGeneralImageExperimentRequest, parseGeneralImageModelRequest, parseGeneralImageProposal, parseGeneralImageProposalForRole, parseGeneralImageRegionRequest, parseGeneralImageRegionResult, parseGeneralImageServiceRequest, parseGeneralImageServiceResult } from './protocol';
 import { GENERAL_IMAGE_PROTOCOL } from './types';
-import { parseGeneralImageRegionResource } from './regionProtocol';
+import { parseGeneralImageRegionReference, parseGeneralImageRegionResource } from './regionProtocol';
 const source = { ...encodeGeneralImagePixels(1, 1, new Uint8Array([20, 30, 40, 1]))!, id: 'source', role: 'source', name: 'Photo' };
 
 describe('general image protocol', () => {
@@ -154,8 +154,8 @@ describe('general image protocol', () => {
   });
   it('keeps derived region bytes off the model path and binds operations to intent', () => {
     const geometric = { kind: 'geometric', foreground: [[0.25, 0.25]], background: [], box: null };
-    const request = { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-1', intentEpoch: 3, assets: [source], operation: { kind: 'segment', sourceAssetId: 'source', modelId: 'sam2.1-hiera-small', prompt: geometric } };
-    expect(parseGeneralImageRegionRequest(request)).toMatchObject({ intentEpoch: 3, operation: { kind: 'segment', modelId: 'sam2.1-hiera-small' } });
+    const request = { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-1', intentEpoch: 3, assets: [source], operation: { kind: 'segment', sourceAssetId: 'source', modelId: 'sam3.1-multiplex', prompt: geometric } };
+    expect(parseGeneralImageRegionRequest(request)).toMatchObject({ intentEpoch: 3, operation: { kind: 'segment', modelId: 'sam3.1-multiplex' } });
     expect(parseGeneralImageRegionRequest({ ...request, operation: { ...request.operation, alpha8Base64: 'AAAA' } })).toBeNull();
     expect(parseGeneralImageProposal({ kind: 'region', operation: request.operation, explanation: 'Find the mug.' })).toMatchObject({ kind: 'region' });
     expect(parseGeneralImageProposal({ kind: 'region', operation: { ...request.operation, alpha8Base64: 'AAAA' }, explanation: 'Find the mug.' })).toBeNull();
@@ -174,10 +174,15 @@ describe('general image protocol', () => {
     const alpha = btoa(String.fromCharCode(255));
     const base = { id: 'region-1', taskId: 'task-1', intentEpoch: 2, sourceAssetId: 'source', sourceSha256: 'a'.repeat(64), maskSha256: 'b'.repeat(64), width: 1, height: 1, version: 1, bounds: { x: 0, y: 0, width: 1, height: 1 }, coverage: 1, parentIds: ['source-region'], overlayPreviewId: null };
     const derived = { ...base, provenance: 'derived', modelId: 'derived', checkpointSha256: null, score: null, scoreKind: null, alpha8Base64: alpha };
-    const model = { ...base, provenance: 'model', modelId: 'sam2.1-hiera-small', checkpointSha256: 'c'.repeat(64), score: 0.9, scoreKind: 'predicted-iou', alpha8Base64: alpha };
+    const model = { ...base, provenance: 'model', modelId: 'sam3.1-multiplex', checkpointSha256: 'c'.repeat(64), score: 0.9, scoreKind: 'predicted-iou', alpha8Base64: alpha };
     expect(parseGeneralImageRegionResource(derived)?.provenance).toBe('derived');
-    expect(parseGeneralImageRegionResource({ ...derived, modelId: 'sam2.1-hiera-small', checkpointSha256: 'c'.repeat(64), score: 0.9, scoreKind: 'predicted-iou' })).toBeNull();
-    expect(parseGeneralImageRegionResource(model)).toMatchObject({ modelId: 'sam2.1-hiera-small', scoreKind: 'predicted-iou' });
+    expect(parseGeneralImageRegionResource({ ...derived, modelId: 'sam3.1-multiplex', checkpointSha256: 'c'.repeat(64), score: 0.9, scoreKind: 'predicted-iou' })).toBeNull();
+    expect(parseGeneralImageRegionResource(model)).toMatchObject({ modelId: 'sam3.1-multiplex', scoreKind: 'predicted-iou' });
+    // ADR 0098: a record naming the removed SAM 2.1 model stays readable; dispatch, not parsing, refuses it.
+    const removedModel = { ...model, modelId: 'sam2.1-hiera-small', checkpointSha256: '6d1aa6f30de5c92224f8172114de081d104bbd23dd9dc5c58996f0cad5dc4d38' };
+    expect(parseGeneralImageRegionResource(removedModel)).toMatchObject({ modelId: 'sam2.1-hiera-small', provenance: 'model' });
+    const { alpha8Base64: _mask, ...removedReference } = removedModel;
+    expect(parseGeneralImageRegionReference(removedReference)).toMatchObject({ modelId: 'sam2.1-hiera-small' });
     expect(parseGeneralImageRegionResource({ ...model, unexpected: true })).toBeNull();
     expect(parseGeneralImageRegionResource({ ...model, sourceSha256: 'not-a-sha' })).toBeNull();
     expect(parseGeneralImageRegionResource({ ...model, maskSha256: 'not-a-sha' })).toBeNull();
@@ -203,7 +208,7 @@ describe('general image protocol', () => {
   });
   it('permits only share-gated local region previews bound to metadata', () => {
     const base = { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-1', intentEpoch: 0, role: 'planner' as const, routingPolicyId: 'a'.repeat(64), routing: { route: 'routine' as const, reason: 'routine' as const }, maxModelCostMicros: 5_000_000, planAllowed: true, goal: 'Repair', assets: [{ id: 'source', name: 'Photo', role: 'source' as const, width: 1, height: 1 }], journal: [], feedback: '', previousProgram: null, shareEvidence: true, remainingExperiments: 8, remainingInspections: 4, observations: [], userDirections: [], imageServicesAllowed: false, maxImageCostMicros: 0, requirements: [{ id: 'req-1', text: 'Repair', status: 'open' as const }], step: 1 };
-    const region = { id: 'region-1', taskId: 'task-1', intentEpoch: 1, sourceAssetId: 'source', sourceSha256: 'a'.repeat(64), maskSha256: 'b'.repeat(64), width: 1, height: 1, provenance: 'model', modelId: 'sam2.1-hiera-small', checkpointSha256: 'c'.repeat(64), version: 1, bounds: { x: 0, y: 0, width: 1, height: 1 }, coverage: 1, score: 0.8, scoreKind: 'predicted-iou', parentIds: [], overlayPreviewId: 'region-1' };
+    const region = { id: 'region-1', taskId: 'task-1', intentEpoch: 1, sourceAssetId: 'source', sourceSha256: 'a'.repeat(64), maskSha256: 'b'.repeat(64), width: 1, height: 1, provenance: 'model', modelId: 'sam3.1-multiplex', checkpointSha256: 'c'.repeat(64), version: 1, bounds: { x: 0, y: 0, width: 1, height: 1 }, coverage: 1, score: 0.8, scoreKind: 'predicted-iou', parentIds: [], overlayPreviewId: 'region-1' };
     const preview = { assetId: 'region-1', role: 'region' as const, dataUrl: 'data:image/png;base64,AA==', width: 1, height: 1 };
     expect(parseGeneralImageModelRequest({ ...base, regions: [region], previews: [preview] })?.previews).toHaveLength(1);
     expect(parseGeneralImageModelRequest({ ...base, regions: [region], previews: [{ ...preview, assetId: 'orphan' }] })).toBeNull();
@@ -211,7 +216,7 @@ describe('general image protocol', () => {
   });
   it('keeps region transport source-bound and leaves overlay rendering local', () => {
     const alpha = btoa(String.fromCharCode(255));
-    const region = { id: 'region-1', taskId: 'task-1', intentEpoch: 2, sourceAssetId: 'source', sourceSha256: 'a'.repeat(64), maskSha256: 'b'.repeat(64), width: 1, height: 1, provenance: 'model', modelId: 'sam2.1-hiera-small', checkpointSha256: 'c'.repeat(64), version: 1, bounds: { x: 0, y: 0, width: 1, height: 1 }, coverage: 1, score: 0.8, scoreKind: 'predicted-iou', parentIds: [], overlayPreviewId: 'source' };
+    const region = { id: 'region-1', taskId: 'task-1', intentEpoch: 2, sourceAssetId: 'source', sourceSha256: 'a'.repeat(64), maskSha256: 'b'.repeat(64), width: 1, height: 1, provenance: 'model', modelId: 'sam3.1-multiplex', checkpointSha256: 'c'.repeat(64), version: 1, bounds: { x: 0, y: 0, width: 1, height: 1 }, coverage: 1, score: 0.8, scoreKind: 'predicted-iou', parentIds: [], overlayPreviewId: 'source' };
     expect(parseGeneralImageRegionResult({ regions: [{ ...region, alpha8Base64: alpha }], outcome: { kind: 'alternatives', matchedCount: 1, returnedCount: 1, hasMore: false } })).toMatchObject({ regions: [{ id: 'region-1' }] });
     expect(parseGeneralImageRegionResult({ regions: [{ ...region, alpha8Base64: alpha }], outcome: { kind: 'instances', matchedCount: 3, returnedCount: 1, hasMore: false } })).toBeNull();
   });

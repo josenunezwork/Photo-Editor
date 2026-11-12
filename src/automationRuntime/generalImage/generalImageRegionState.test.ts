@@ -5,7 +5,7 @@ import { addGeneralImageTaskRegions, createGeneralImageTaskRegionState, generalI
 function region(id: string, parentIds: readonly string[] = []): GeneralImageRegionResource {
   return {
     id, taskId: 'task', intentEpoch: 0, sourceAssetId: 'source', sourceSha256: 'a'.repeat(64), maskSha256: 'b'.repeat(64),
-    width: 1, height: 1, provenance: 'model', modelId: 'sam2.1-hiera-small', checkpointSha256: 'c'.repeat(64), version: 1,
+    width: 1, height: 1, provenance: 'model', modelId: 'sam3.1-multiplex', checkpointSha256: 'c'.repeat(64), version: 1,
     bounds: { x: 0, y: 0, width: 1, height: 1 }, coverage: 1, score: 1, scoreKind: 'predicted-iou', parentIds, overlayPreviewId: null,
     alpha8Base64: btoa(String.fromCharCode(255)),
   };

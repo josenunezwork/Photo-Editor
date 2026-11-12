@@ -69,6 +69,7 @@ import { validImageMethodExecution, validMethodExecution } from './methodExecuti
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { SamCleanupUncertainError } from './samCleanup';
+import { sam31ToSamSelection, samSelectionStatus, samSelectionToSam31 } from './samSelectionAdapter';
 import { GeneralImageTaskRegionRegistry, generalImageRegionRefusalReason, type GeneralImageTaskRegionCapacityReservation } from './taskRegionRegistry';
 import { GeneralImageServiceScheduler, GeneralImageSchedulerBusyError } from './serviceScheduler';
 import { readExactDataRecord } from '@/lib/automation/core/exactData';
@@ -79,7 +80,7 @@ import { GENERAL_IMAGE_MODEL_CALL_CAPACITY_SCHEMA, GENERAL_IMAGE_LIMITS, general
 import { GENERAL_IMAGE_MAX_WIRE_BYTES, parseGeneralImageExperimentOutcome, parseGeneralImageExperimentRequest, parseGeneralImageImageServiceDescriptor, parseGeneralImageModelRequest, parseGeneralImageModelTurnResult, parseGeneralImageProposalForRole, parseGeneralImageRegionRequest, parseGeneralImageServiceRequest, parseGeneralImageServiceResult } from '@/lib/automation/generalImage/protocol';
 import { parseGeneralImageModelReceipt, parseGeneralImageModelRoutingPolicy } from '@/lib/automation/generalImage/modelRouting';
 import type { GeneralImageRegionCapability, GeneralImageRegionOutcome, GeneralImageRegionRefusalReason, GeneralImageRegionResource, GeneralImageRegionResult } from '@/lib/automation/generalImage/regionTypes';
-import { SAM2_CHECKPOINT_SHA256, SAM2_MODEL_ID, SAM2_VERSION, parseSam2Request, type Sam2Request, type Sam2Response, type Sam2Status } from '@/lib/segmentation/sam2Protocol';
+import { parseSamSelectionRequest } from '@/lib/segmentation/samSelectionProtocol';
 import { SAM31_CHECKPOINT_SHA256, SAM31_MODEL_ID, SAM31_VERSION, type Sam31Request, type Sam31Response, type Sam31Status } from '@/lib/segmentation/sam31Protocol';
 
 // ── 1. Contracts and request helpers ───────────────────────────────────────
@@ -97,10 +98,9 @@ export interface GeneralImageComputeRunner {
   cancel(taskId: string): Promise<void>;
   drain?(): Promise<void>;
 }
-export interface Sam2WorkerRunner { snapshot?():Sam2Status; warmup?(signal:AbortSignal):Promise<void>; status(signal: AbortSignal): Promise<Sam2Status>; segment(request: Sam2Request, signal: AbortSignal): Promise<Sam2Response>; close(): Promise<void> }
 export interface Sam31WorkerRunner { snapshot?():Sam31Status; warmup?(signal:AbortSignal):Promise<void>; status(signal: AbortSignal): Promise<Sam31Status>; segment(request: Sam31Request, signal: AbortSignal): Promise<Sam31Response>; close(): Promise<void> }
 export interface GeneralImageWorkerServiceOptions {
-  readonly backend: GeneralImageWorkerBackend; readonly runner: GeneralImageComputeRunner; readonly sam2?: Sam2WorkerRunner; readonly sam31?: Sam31WorkerRunner; readonly origin?: string; readonly port?: number; readonly token?: string; readonly workerId?: string; readonly collectionJournal?:CollectionJournal }
+  readonly backend: GeneralImageWorkerBackend; readonly runner: GeneralImageComputeRunner; readonly sam31?: Sam31WorkerRunner; readonly origin?: string; readonly port?: number; readonly token?: string; readonly workerId?: string; readonly collectionJournal?:CollectionJournal }
 export interface GeneralImageWorkerService { readonly pairUri: string; readonly token: string; listen(): Promise<void>; close(): Promise<void> }
 const HOST = '127.0.0.1'; const PORT = 48732; const MAX_TASKS = 128; const MAX_PENDING = 32;
 /** Retired task ids are remembered so an id is not admitted twice; the oldest are forgotten so the memory, not the worker's lifetime task count, is bounded. */
@@ -200,9 +200,6 @@ function enforceEffectiveMask(outcome: GeneralImageExperimentOutcome, source: Ge
   return pixels ? { ...outcome, pixels } : null;
 }
 
-function sam2Capabilities(status: Sam2Status | null): readonly GeneralImageRegionCapability[] {
-  return status?.state === 'ready' ? [{ modelId: status.modelId, checkpointSha256: status.checkpointSha256, scoreModes: [{ promptKind: 'geometric', scoreKind: 'predicted-iou' }] }] : [];
-}
 function sam31Capabilities(status: Sam31Status | null): readonly GeneralImageRegionCapability[] {
   return status?.state === 'ready' ? [{ modelId: status.modelId, checkpointSha256: status.checkpointSha256, scoreModes: [{ promptKind: 'geometric', scoreKind: 'predicted-iou' }, { promptKind: 'text', scoreKind: 'detector-confidence' }] }] : [];
 }
@@ -226,7 +223,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
   let statusControls = 0; let cancelControls = 0; let pending = 0; let closing = false; let fixedPolicy: string | null = null;
   const capacity=new GeneralImageChildCapacity();
   const collection=options.collectionJournal ? new GeneralImageCollectionBroker(options.collectionJournal,capacity) : null;
-  const nativeRunners=[options.sam2,options.sam31].flatMap(runner=>runner?.warmup?[{warmup:(signal:AbortSignal)=>runner.warmup!(signal),close:()=>runner.close()}]:[]);
+  const nativeRunners=[options.sam31].flatMap(runner=>runner?.warmup?[{warmup:(signal:AbortSignal)=>runner.warmup!(signal),close:()=>runner.close()}]:[]);
   const nativeReadiness=new NativeReadiness({runners:nativeRunners,withNativePermit:async(operation,signal)=>{const release=await scheduler.acquireNative(signal);try{return await operation();}finally{release();}}});
   const finiteChild=(taskId:string)=>finiteChildContext(taskId,collection);
   const idleRetirements=new Set<string>();
@@ -240,7 +237,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
   const continuationReviewAvailable=():boolean=>typeof options.backend.propose==='function'&&typeof WorkingInputRegistry.prototype.prepareReview==='function'&&typeof getVerifiedContinuationReview==='function'&&typeof copyVerifiedContinuationReview==='function';
   const qualityEvidenceAvailable=():boolean=>typeof options.backend.propose==='function'&&typeof verifyWorkerQualityReview==='function'&&typeof verifyWorkerQualitySourcePreviews==='function';
   const repairInputAvailable=():boolean=>typeof options.backend.propose==='function'&&typeof options.backend.imageEdit==='function'&&typeof WorkingInputRegistry.prototype.settleReviewOutcome==='function'&&typeof WorkingInputRegistry.prototype.abandonReview==='function'&&typeof WorkingInputRegistry.prototype.activateRepair==='function'&&typeof WorkingInputRegistry.prototype.consumeRepair==='function';
-  const currentRegionInputAvailable=():boolean=>continuationReviewAvailable()&&typeof options.runner.experiment==='function'&&typeof WorkingInputRegistry.prototype.resolveCurrentRegionInput==='function'&&typeof WorkingInputRegistry.prototype.consumeCurrentRegion==='function'&&(typeof options.sam2?.segment==='function'||typeof options.sam31?.segment==='function');
+  const currentRegionInputAvailable=():boolean=>continuationReviewAvailable()&&typeof options.runner.experiment==='function'&&typeof WorkingInputRegistry.prototype.resolveCurrentRegionInput==='function'&&typeof WorkingInputRegistry.prototype.consumeCurrentRegion==='function'&&typeof options.sam31?.segment==='function';
   const localRepairInputAvailable=():boolean=>continuationReviewAvailable()&&typeof options.runner.experiment==='function'&&typeof WorkingInputRegistry.prototype.activateLocalRepair==='function'&&typeof WorkingInputRegistry.prototype.consumeLocalRepair==='function';
   const nativeAdjustmentAvailable=():boolean=>typeof WorkingInputRegistry.prototype.attestNativeBase==='function'&&typeof WorkingInputRegistry.prototype.consumeNativeBase==='function';
   const generativeReviewCapability=(status:GeneralImageWorkerStatus):GeneralImageGenerativeReviewCapability=>{
@@ -371,21 +368,15 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
     try {
       if (request.operation.kind === 'refine' && request.operation.prompt.kind !== 'geometric') return null;
       if(witness){
-        const status=modelId===SAM2_MODEL_ID?await options.sam2?.status(signal):modelId===SAM31_MODEL_ID?await options.sam31?.status(signal):null;
-        const expectedCheckpoint=modelId===SAM2_MODEL_ID?SAM2_CHECKPOINT_SHA256:SAM31_CHECKPOINT_SHA256;
-        if(!status||status.state!=='ready'||status.modelId!==modelId||status.checkpointSha256!==expectedCheckpoint||signal.aborted||!getWorkingInputAcceptedRasterIdentity(witness))return null;
+        const status=modelId===SAM31_MODEL_ID?await options.sam31?.status(signal):null;
+        if(!status||status.state!=='ready'||status.modelId!==modelId||status.checkpointSha256!==SAM31_CHECKPOINT_SHA256||signal.aborted||!getWorkingInputAcceptedRasterIdentity(witness))return null;
       }
       const source = currentInput?.source??registry.sourceAsset(); const sourceSha256 = sourceDigest(source);
       if (!sourceSha256) return null;
       const prompt = request.operation.prompt;
       const input = { width: source.width, height: source.height, rgbaBase64: source.rgbaBase64, sha256: sourceSha256 };
       let resources: GeneralImageRegionResource[]; let outcome: GeneralImageRegionOutcome;
-      if (modelId === SAM2_MODEL_ID && options.sam2 && prompt.kind === 'geometric') {
-        const response = await options.sam2.segment({ version: SAM2_VERSION, requestId: `region_${grant.regionCalls}`, source: input, prompts: { foreground: prompt.foreground, background: prompt.background, box: prompt.box } }, signal);
-        if (response.sourceSha256 !== sourceSha256 || response.width !== source.width || response.height !== source.height || response.modelId !== SAM2_MODEL_ID || response.checkpointSha256 !== SAM2_CHECKPOINT_SHA256) return null;
-        resources = response.masks.map((mask, index) => ({ id: `region_${grant.regionCalls}_${index + 1}`, taskId: request.taskId, intentEpoch: request.intentEpoch, sourceAssetId: source.id, sourceSha256, maskSha256: createHash('sha256').update(Buffer.from(mask.alpha8Base64, 'base64')).digest('hex'), width: source.width, height: source.height, provenance: 'model', modelId: response.modelId, checkpointSha256: response.checkpointSha256, version: 1, bounds: { x: 0, y: 0, width: source.width, height: source.height }, coverage: 1, score: mask.confidence, scoreKind: 'predicted-iou', parentIds: request.operation.kind === 'refine' ? [request.operation.regionId] : [], overlayPreviewId: null, alpha8Base64: mask.alpha8Base64 }));
-        outcome = { kind: 'alternatives', matchedCount: resources.length, returnedCount: resources.length, hasMore: false };
-      } else if (modelId === SAM31_MODEL_ID && options.sam31 && !(prompt.kind === 'text' && prompt.exemplarBox !== null)) {
+      if (modelId === SAM31_MODEL_ID && options.sam31 && !(prompt.kind === 'text' && prompt.exemplarBox !== null)) {
         const response = await options.sam31.segment(prompt.kind === 'geometric'
           ? { version: SAM31_VERSION, requestId: `region_${grant.regionCalls}`, source: input, mode: 'interactive', prompts: { foreground: prompt.foreground, background: prompt.background, box: prompt.box } }
           : { version: SAM31_VERSION, requestId: `region_${grant.regionCalls}`, source: input, mode: 'text', text: prompt.text }, signal);
@@ -508,12 +499,10 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
           const {imageVariants:_backendImageVariants,modelCallCapacity:_backendModelCallCapacity,repairInput:_backendRepairInput,qualityEvidence:_backendQualityEvidence,continuationReview:_backendContinuationReview,localRepairInput:_backendLocalRepairInput,currentRegionInput:_backendCurrentRegionInput,originalReference:_backendOriginalReference,diagnosticCandidate:_backendDiagnosticCandidate,diagnosticRaster:_backendDiagnosticRaster,...visibleBackendStatus}=backendStatus;
           const ready = await options.runner.available();
           if (!beforeDeadline()) throw new Error('cancelled');
-          const samStatus = options.sam2 ? await options.sam2.status(controller.signal) : null;
-          if (!beforeDeadline()) throw new Error('cancelled');
           const sam31Status = options.sam31 ? await options.sam31.status(controller.signal) : null;
-          if (beforeDeadline()) send(response, 200, { ...visibleBackendStatus, ...(requestsVariantsStatus?{imageVariants:variantsCapability(backendStatus)}:{}), ...(requestsModelCallCapacityStatus?{modelCallCapacity:{version:GENERAL_IMAGE_MODEL_CALL_CAPACITY_SCHEMA,ready:true}}:{}), ...(requestsOriginalReferenceStatus&&originalReferenceCapability(backendStatus)?{originalReference:originalReferenceCapability(backendStatus)!}:{}), ...(requestsCandidateDiagnosticStatus?{diagnosticCandidate:diagnosticCandidateCapability(ready&&typeof options.runner.experiment==='function')}:{}), ...(requestsDiagnosticStatus?{diagnosticRaster:diagnosticRasterCapability(ready&&typeof options.runner.experiment==='function')}:{}), ...(requestsCurrentRegionStatus?{currentRegionInput:{version:GENERAL_IMAGE_CURRENT_REGION_INPUT_SCHEMA,ready:currentRegionInputAvailable()&&ready&&generativeReviewCapability(backendStatus).ready&&(samStatus?.state==='ready'&&samStatus.modelId===SAM2_MODEL_ID&&samStatus.checkpointSha256===SAM2_CHECKPOINT_SHA256&&typeof options.sam2?.segment==='function'||sam31Status?.state==='ready'&&sam31Status.modelId===SAM31_MODEL_ID&&sam31Status.checkpointSha256===SAM31_CHECKPOINT_SHA256&&typeof options.sam31?.segment==='function')}}:{}), ...(requestsLocalRepairStatus?{localRepairInput:{version:GENERAL_IMAGE_LOCAL_REPAIR_INPUT_SCHEMA,ready:localRepairInputAvailable()&&ready&&generativeReviewCapability(backendStatus).ready}}:{}), ...(requestsContinuationStatus?{continuationReview:{version:GENERAL_IMAGE_CONTINUATION_REVIEW_SCHEMA,ready:continuationReviewAvailable()&&backendStatus.providerReady}}:{}), runtime: ready ? 'ready' : 'unavailable', generativeReview:generativeReviewCapability(backendStatus),...(requestsQualityStatus?{qualityEvidence:{version:GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA,ready:qualityEvidenceAvailable()&&backendStatus.providerReady}}:{}),...(requestsRepairStatus?{repairInput:{version:GENERAL_IMAGE_REPAIR_INPUT_SCHEMA,ready:repairInputAvailable()&&ready&&backendStatus.providerReady&&backendStatus.imageService!==null}}:{}),nativeAdjustmentStep:{version:GENERAL_IMAGE_NATIVE_ADJUSTMENT_STEP_SCHEMA,executionRevision:GENERAL_IMAGE_NATIVE_ADJUSTMENT_STEP_REVISION,ready:nativeAdjustmentAvailable()}, workingInput:{version:GENERAL_IMAGE_WORKING_INPUT_SCHEMA,ready:ready&&backendStatus.providerReady&&backendStatus.imageService!==null}, ...(collection?{collection:{version:GENERAL_IMAGE_COLLECTION_SCHEMA,ready:collection.ready},collectionRepair:{version:GENERAL_IMAGE_COLLECTION_REPAIR_SCHEMA,ready:collection.ready&&backendStatus.providerReady&&typeof options.backend.proposeCollectionRepair==='function'}}:{}),collectionSelection:{version:GENERAL_IMAGE_COLLECTION_SELECTION_SCHEMA,ready:sampleSelectionReady(backendStatus)},collectionReference:referenceCapability(),collectionExecution:collectionExecutionCapability(ready),regionCapabilities: [...sam2Capabilities(samStatus), ...sam31Capabilities(sam31Status)], methodRegionPreparation:preparationCapability(sam31Status),methodPreparedReference:preparedReferenceCapability(sam31Status),methodSupportSet:supportSetCapability(sam31Status) }, origin);
+          if (beforeDeadline()) send(response, 200, { ...visibleBackendStatus, ...(requestsVariantsStatus?{imageVariants:variantsCapability(backendStatus)}:{}), ...(requestsModelCallCapacityStatus?{modelCallCapacity:{version:GENERAL_IMAGE_MODEL_CALL_CAPACITY_SCHEMA,ready:true}}:{}), ...(requestsOriginalReferenceStatus&&originalReferenceCapability(backendStatus)?{originalReference:originalReferenceCapability(backendStatus)!}:{}), ...(requestsCandidateDiagnosticStatus?{diagnosticCandidate:diagnosticCandidateCapability(ready&&typeof options.runner.experiment==='function')}:{}), ...(requestsDiagnosticStatus?{diagnosticRaster:diagnosticRasterCapability(ready&&typeof options.runner.experiment==='function')}:{}), ...(requestsCurrentRegionStatus?{currentRegionInput:{version:GENERAL_IMAGE_CURRENT_REGION_INPUT_SCHEMA,ready:currentRegionInputAvailable()&&ready&&generativeReviewCapability(backendStatus).ready&&sam31Status?.state==='ready'&&sam31Status.modelId===SAM31_MODEL_ID&&sam31Status.checkpointSha256===SAM31_CHECKPOINT_SHA256&&typeof options.sam31?.segment==='function'}}:{}), ...(requestsLocalRepairStatus?{localRepairInput:{version:GENERAL_IMAGE_LOCAL_REPAIR_INPUT_SCHEMA,ready:localRepairInputAvailable()&&ready&&generativeReviewCapability(backendStatus).ready}}:{}), ...(requestsContinuationStatus?{continuationReview:{version:GENERAL_IMAGE_CONTINUATION_REVIEW_SCHEMA,ready:continuationReviewAvailable()&&backendStatus.providerReady}}:{}), runtime: ready ? 'ready' : 'unavailable', generativeReview:generativeReviewCapability(backendStatus),...(requestsQualityStatus?{qualityEvidence:{version:GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA,ready:qualityEvidenceAvailable()&&backendStatus.providerReady}}:{}),...(requestsRepairStatus?{repairInput:{version:GENERAL_IMAGE_REPAIR_INPUT_SCHEMA,ready:repairInputAvailable()&&ready&&backendStatus.providerReady&&backendStatus.imageService!==null}}:{}),nativeAdjustmentStep:{version:GENERAL_IMAGE_NATIVE_ADJUSTMENT_STEP_SCHEMA,executionRevision:GENERAL_IMAGE_NATIVE_ADJUSTMENT_STEP_REVISION,ready:nativeAdjustmentAvailable()}, workingInput:{version:GENERAL_IMAGE_WORKING_INPUT_SCHEMA,ready:ready&&backendStatus.providerReady&&backendStatus.imageService!==null}, ...(collection?{collection:{version:GENERAL_IMAGE_COLLECTION_SCHEMA,ready:collection.ready},collectionRepair:{version:GENERAL_IMAGE_COLLECTION_REPAIR_SCHEMA,ready:collection.ready&&backendStatus.providerReady&&typeof options.backend.proposeCollectionRepair==='function'}}:{}),collectionSelection:{version:GENERAL_IMAGE_COLLECTION_SELECTION_SCHEMA,ready:sampleSelectionReady(backendStatus)},collectionReference:referenceCapability(),collectionExecution:collectionExecutionCapability(ready),regionCapabilities: sam31Capabilities(sam31Status), methodRegionPreparation:preparationCapability(sam31Status),methodPreparedReference:preparedReferenceCapability(sam31Status),methodSupportSet:supportSetCapability(sam31Status) }, origin);
         } else {
-          const status = options.sam2 ? await options.sam2.status(controller.signal) : { version: SAM2_VERSION, state: 'unavailable' as const, modelId: SAM2_MODEL_ID, checkpointSha256: SAM2_CHECKPOINT_SHA256, backend: null };
+          const status = samSelectionStatus(options.sam31 ? await options.sam31.status(controller.signal) : null);
           if (beforeDeadline()) send(response, 200, status, origin);
         }
         return;
@@ -1221,9 +1210,10 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
         return;
       }
       if (path === '/v1/sam/segment') {
-        const parsed = parseSam2Request(value);
-        if (!parsed || !options.sam2) { send(response, 400, { code: 'invalid-request' }, origin); return; }
-        const result = await options.sam2.segment(parsed, controller.signal);
+        const parsed = parseSamSelectionRequest(value);
+        if (!parsed || !options.sam31) { send(response, 400, { code: 'invalid-request' }, origin); return; }
+        const result = sam31ToSamSelection(parsed, await options.sam31.segment(samSelectionToSam31(parsed), controller.signal));
+        if (!result) throw new Error('sam-invalid-output');
         if (beforeDeadline()) send(response, 200, result, origin);
         return;
       }
@@ -1442,7 +1432,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
       let cleanupError: unknown = cleanupResults.find(result => result.status === 'rejected')?.status === 'rejected'
         ? (cleanupResults.find(result => result.status === 'rejected') as PromiseRejectedResult).reason : undefined;
       cleanupError??=journalCleanupError;
-      const shutdown = await Promise.allSettled([nativeReadiness.close(),options.sam2&&!options.sam2.warmup?options.sam2.close():Promise.resolve(),options.sam31&&!options.sam31.warmup?options.sam31.close():Promise.resolve(),options.runner.drain?.()??Promise.resolve()]);
+      const shutdown = await Promise.allSettled([nativeReadiness.close(),options.sam31&&!options.sam31.warmup?options.sam31.close():Promise.resolve(),options.runner.drain?.()??Promise.resolve()]);
       if(!cleanupError)cleanupError=collectionCleanup.find(result=>result.status==='rejected')?.status==='rejected'?(collectionCleanup.find(result=>result.status==='rejected') as PromiseRejectedResult).reason:undefined;
       if (!cleanupError) cleanupError = shutdown.find(result => result.status === 'rejected')?.status === 'rejected' ? (shutdown.find(result => result.status === 'rejected') as PromiseRejectedResult).reason : undefined;
       server.closeAllConnections();

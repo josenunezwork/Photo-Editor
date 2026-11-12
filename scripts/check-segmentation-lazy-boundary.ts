@@ -28,10 +28,10 @@ const LOCAL_SEGMENTATION_SOURCES = [
 ] as const;
 
 const SAM_SELECTION_SOURCES = [
-  'src/ui/canvas/segmentation-lazy/Sam2SelectionHost.tsx',
-  'src/ui/canvas/segmentation-lazy/sam2Client.ts',
-  'src/ui/canvas/segmentation-lazy/sam2SelectionCopy.ts',
-  'src/lib/segmentation/sam2Protocol.ts',
+  'src/ui/canvas/segmentation-lazy/SamSelectionHost.tsx',
+  'src/ui/canvas/segmentation-lazy/samSelectionClient.ts',
+  'src/ui/canvas/segmentation-lazy/samSelectionCopy.ts',
+  'src/lib/segmentation/samSelectionProtocol.ts',
 ] as const;
 
 const REVIEWED_EAGER_SEGMENTATION_SOURCES = [
@@ -42,7 +42,7 @@ const REVIEWED_EAGER_SEGMENTATION_SOURCES = [
 function isUnreviewedSegmentationImplementationSource(source: string): boolean {
   const implementationFamily = source.includes('/localSegmentation')
     || source.includes('/LocalSegmentation')
-    || source.includes('/segmentation/sam2')
+    || source.includes('/segmentation/samSelection')
     || source.includes('/segmentation/sam31')
     || source.includes('/segmentation-lazy/');
   return implementationFamily

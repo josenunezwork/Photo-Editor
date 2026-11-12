@@ -8,7 +8,6 @@ import { decodePngPixels } from '@/lib/image/pngDecoder';
 import { decodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { GENERAL_IMAGE_REGION_MAX_TEXT_CHARACTERS } from '@/lib/automation/generalImage/regionProtocol';
 import { SAM31_MAX_PROMPTS, SAM31_MAX_TEXT_CHARACTERS } from '@/lib/segmentation/sam31Protocol';
-import { SAM2_MAX_PROMPTS } from '@/lib/segmentation/sam2Protocol';
 import { GENERAL_IMAGE_IMAGE_VARIANTS_SCHEMA } from '@/lib/automation/generalImage/imageVariantTypes';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest, type GeneralImageServiceRequest } from '@/lib/automation/generalImage/types';
 
@@ -431,11 +430,10 @@ describe('general image provider backend', () => {
     const geometric = segment?.properties?.prompt?.anyOf?.[0];
     expect(geometric?.$ref).toBe('#/$defs/geometricRegionPrompt');
     const prompt = schema.$defs?.geometricRegionPrompt;
-    expect(SAM2_MAX_PROMPTS).toBe(SAM31_MAX_PROMPTS);
     expect(prompt?.anyOf).toBeUndefined();
-    expect(prompt?.properties?.foreground?.maxItems).toBe(SAM2_MAX_PROMPTS);
-    expect(prompt?.properties?.background?.maxItems).toBe(SAM2_MAX_PROMPTS);
-    expect(JSON.stringify(prompt)).toContain(`combined at most ${SAM2_MAX_PROMPTS}`);
+    expect(prompt?.properties?.foreground?.maxItems).toBe(SAM31_MAX_PROMPTS);
+    expect(prompt?.properties?.background?.maxItems).toBe(SAM31_MAX_PROMPTS);
+    expect(JSON.stringify(prompt)).toContain(`combined at most ${SAM31_MAX_PROMPTS}`);
     expect((JSON.stringify(schema).match(/"foreground":/g) ?? [])).toHaveLength(1);
     expect(region?.properties?.operation?.anyOf?.[1]?.properties?.prompt?.$ref).toBe('#/$defs/geometricRegionPrompt');
     expect(JSON.stringify(schema)).toContain('"$ref":"#/$defs/geometricRegionPrompt"');

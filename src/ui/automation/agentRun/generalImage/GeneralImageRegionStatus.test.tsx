@@ -8,8 +8,8 @@ import { GENERAL_IMAGE_COPY as COPY } from './generalImageCopy';
 
 afterEach(cleanup);
 
-const capabilities: readonly GeneralImageRegionCapability[] = [{ modelId: 'sam2.1-hiera-small', checkpointSha256: 'a'.repeat(64), scoreModes: [{ promptKind: 'geometric', scoreKind: 'predicted-iou' }, { promptKind: 'text', scoreKind: 'detector-confidence' }] }];
-const region: GeneralImageRegionReference = { id: 'region-1', taskId: 'task-1', intentEpoch: 2, sourceAssetId: 'source', sourceSha256: 'b'.repeat(64), maskSha256: 'c'.repeat(64), width: 100, height: 80, provenance: 'model', modelId: 'sam2.1-hiera-small', checkpointSha256: 'a'.repeat(64), version: 2, bounds: { x: 5, y: 7, width: 30, height: 20 }, coverage: 0.2, score: 0.9, scoreKind: 'predicted-iou', parentIds: [], overlayPreviewId: 'region-1' };
+const capabilities: readonly GeneralImageRegionCapability[] = [{ modelId: 'sam3.1-multiplex', checkpointSha256: 'a'.repeat(64), scoreModes: [{ promptKind: 'geometric', scoreKind: 'predicted-iou' }, { promptKind: 'text', scoreKind: 'detector-confidence' }] }];
+const region: GeneralImageRegionReference = { id: 'region-1', taskId: 'task-1', intentEpoch: 2, sourceAssetId: 'source', sourceSha256: 'b'.repeat(64), maskSha256: 'c'.repeat(64), width: 100, height: 80, provenance: 'model', modelId: 'sam3.1-multiplex', checkpointSha256: 'a'.repeat(64), version: 2, bounds: { x: 5, y: 7, width: 30, height: 20 }, coverage: 0.2, score: 0.9, scoreKind: 'predicted-iou', parentIds: [], overlayPreviewId: 'region-1' };
 const preview: GeneralImagePreview = { assetId: 'region-1', role: 'region', dataUrl: 'data:image/png;base64,AAAA', width: 100, height: 80 };
 
 describe('GeneralImageRegionStatus', () => {

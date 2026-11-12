@@ -10,8 +10,11 @@ import { createGeneralImageLauncherBackend, generalImageLauncherBackendConfigura
 import { generalImageLauncherCredentials, generalImageLauncherCredentialSource } from './generalImageWorker/launcherCredentials';
 import { geminiPlannerPriceReviewNotice } from './generalImageWorker/geminiProviderRouting';
 import { createGeneralImageWorkerService } from './generalImageWorker/service';
-import { Sam2Runner } from './generalImageWorker/sam2Runner';
 import { Sam31Runner } from './generalImageWorker/sam31Runner';
+import { removedWorkerFlagMessage } from './generalImageWorker/removedWorkerFlags';
+
+const removedFlag = removedWorkerFlagMessage(process.argv.slice(2));
+if (removedFlag !== null) { process.stderr.write(removedFlag + '\n'); process.exit(2); }
 
 function numberArgument(name: string, fallback: number): number {
   const index = process.argv.indexOf(name); if (index < 0) return fallback;
@@ -28,8 +31,6 @@ const origin = stringArgument('--origin') ?? 'http://127.0.0.1:5173';
 const backendConfiguration = generalImageLauncherBackendConfiguration(process.argv);
 const credentialSource = generalImageLauncherCredentialSource(process.argv);
 const workerId = 'gia-' + randomBytes(12).toString('hex');
-const samPython = stringArgument('--sam-python'); const samCheckpoint = stringArgument('--sam-checkpoint'); const samCodeRoot = stringArgument('--sam-code-root');
-if ((samPython !== null || samCheckpoint !== null || samCodeRoot !== null) && !(samPython && samCheckpoint && samCodeRoot)) throw new Error('SAM requires --sam-python, --sam-checkpoint, and --sam-code-root together.');
 const sam31Python = stringArgument('--sam31-python'); const sam31Checkpoint = stringArgument('--sam31-checkpoint'); const sam31CodeRoot = stringArgument('--sam31-code-root');
 if ((sam31Python !== null || sam31Checkpoint !== null || sam31CodeRoot !== null) && !(sam31Python && sam31Checkpoint && sam31CodeRoot)) throw new Error('SAM 3.1 requires --sam31-python, --sam31-checkpoint, and --sam31-code-root together.');
 const dockerImage = stringArgument('--docker-image');
@@ -43,13 +44,12 @@ const pythonToolQualification = qualificationPath === null ? undefined : await (
 const runner = new GeneralImageDockerRunner({ dockerSocket, ...(dockerImage === null ? {} : { image: dockerImage }), ...(pythonToolQualification ? { pythonToolQualification } : {}) });
 const backendEnvironment = await generalImageLauncherCredentials(credentialSource, backendConfiguration, process.env);
 const backend = createGeneralImageLauncherBackend(backendConfiguration, backendEnvironment, workerId);
-const sam2 = samPython && samCheckpoint && samCodeRoot ? new Sam2Runner({ python: samPython, checkpoint: samCheckpoint, codeRoot: samCodeRoot }) : undefined;
 const sam31 = sam31Python && sam31Checkpoint && sam31CodeRoot ? new Sam31Runner({ python: sam31Python, checkpoint: sam31Checkpoint, codeRoot: sam31CodeRoot }) : undefined;
 const collectionJournal = await openCollectionJournal(join(homedir(), 'Library', 'Application Support', 'GIMPshop Web', 'collection-journal', 'journal.jsonl')).catch(() => {
   process.stderr.write('Collection journal is unavailable; image collections are disabled.\n');
   return undefined;
 });
-const service = createGeneralImageWorkerService({ backend, runner, sam2, sam31, port, origin, workerId, collectionJournal });
+const service = createGeneralImageWorkerService({ backend, runner, sam31, port, origin, workerId, collectionJournal });
 async function closeWorkerResources(): Promise<void> {
   // Service settlement drains journal producers even on failure; only then may journal leases be released.
   const serviceResults = await Promise.allSettled([Promise.resolve().then(() => service.close())]);

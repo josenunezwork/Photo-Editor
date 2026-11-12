@@ -1,6 +1,6 @@
 import { ImageSizePackOwner } from '@/ui/projects/ImageSizePackOwner';
 import { IMAGE_SIZE_PACK_ENTRY } from '@/ui/projects/imageSizePackCopy';
-import { sam2EntryCopy } from '@/lib/selection/sam2SelectionEntryCopy';
+import { samSelectionEntryCopy } from '@/lib/selection/samSelectionEntryCopy';
 import type { LayeredExportMode } from '@/lib/project/layeredExportWorkflow';
 import type { LayeredExportDialogRequest } from '@/ui/dialogs/useLayeredExportWorkflow';
 import type { CommandPaletteSearchSnapshot } from '@/lib/command/commandPaletteSearchSnapshot';
@@ -3200,13 +3200,14 @@ export function MenuBar() {
             onSelect: () => actions?.openLocalSegmentationSelection('sky-estimate'),
           },
           ...(__AGENTIC_PROVIDERS__ ? [{
+            // The id predates SAM 3.1 and stays: recipes, shortcuts and pins store it (ADR 0098).
             commandId: 'editor.select.sam2',
-            label: sam2EntryCopy.menu,
+            label: samSelectionEntryCopy.menu,
             sideEffect: 'reversible-edit' as const,
             opensDialog: true,
             disabled: !hasDocument,
-            disabledReason: sam2EntryCopy.unavailable,
-            onSelect: () => actions?.openSam2Selection(),
+            disabledReason: samSelectionEntryCopy.unavailable,
+            onSelect: () => actions?.openSamSelection(),
           }] : []),
           { label: '-' },
           { label: 'Feather…', opensDialog: true, managesFocusOnClose: true, disabled: !hasSelection, onSelect: () => openSelectionAdjustDialog('feather') },

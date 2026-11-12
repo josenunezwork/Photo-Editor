@@ -218,6 +218,7 @@ which project, on which port, is tabulated in `docs/agents/e2e-discipline.md`.
 | `generalImageWorker/sam2Runner.ts` | *(worker module)* | Supervises fixed native SAM 2.1 inference, bounded pixel/prompt data and exact process cleanup; see [setup](../docs/SAM_LOCAL_SETUP.md). |
 | `generalImageWorker/sam2Native.py` | *(fixed inference child)* | Loads the pinned SAM model on MPS and handles data-only point/box requests over bounded stdio. |
 | `generalImageWorker/samSelectionAdapter.ts`, `generalImageWorker/samSelectionAdapter.test.ts` | *(worker module and tests)* | Translates the editor's browser-safe `sam-selection-v1` requests to SAM 3.1 interactive prompts and back, reporting the real model identity. |
+| `generalImageWorker/removedWorkerFlags.ts`, `generalImageWorker/removedWorkerFlags.test.ts` | *(worker module and tests)* | Stops the worker with one sentence when a removed flag (the SAM 2.1 group, `--intermediate-stage-bytes`) is passed, instead of ignoring it. |
 | `generalImageWorker/samCleanup.ts` | *(worker module)* | The unconfirmed-child-exit error that closes the worker to further compute. |
 | `generalImageWorker/sam31Runner.ts` | *(worker module)* | Supervises pinned SAM 3.1 MPS inference, source-bound results and exact process cleanup. |
 | `generalImageWorker/sam31Native.py` | *(fixed inference child)* | Runs bounded text or point/box inference with one retained source embedding and explicit candidate truncation. |

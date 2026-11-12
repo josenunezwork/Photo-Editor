@@ -1,4 +1,4 @@
-import { sam2EntryCopy } from '@/lib/selection/sam2SelectionEntryCopy';
+import { samSelectionEntryCopy } from '@/lib/selection/samSelectionEntryCopy';
 import { useSelectionRefinementWorkflow } from './hooks/useSelectionRefinementWorkflow';
 import { SelectionRefinementMount } from './SelectionRefinementMount';
 import { installTransientResources, releaseTransientResources, type InstalledTransientResource } from './transientResourceLifecycle';
@@ -502,16 +502,16 @@ interface LocalSegmentationFirstUseProps {
   readonly publishAcceptedSelection: import('./segmentation-lazy/LocalSegmentationSelectionHost').LocalSegmentationSelectionHostProps['publishAcceptedSelection'];
 }
 
-interface Sam2SelectionFirstUseProps {
+interface SamSelectionFirstUseProps {
   readonly sourceVersion: string;
   readonly captureSource: () => import('./segmentation-lazy/LocalSegmentationSelectionHost').LocalSegmentationSourceCapture | null;
   readonly onClose: () => void;
   readonly onPreparationFailure: () => void;
-  readonly publishAcceptedSelection: import('./segmentation-lazy/Sam2SelectionHost').Sam2SelectionHostProps['publishAcceptedSelection'];
+  readonly publishAcceptedSelection: import('./segmentation-lazy/SamSelectionHost').SamSelectionHostProps['publishAcceptedSelection'];
 }
 
-function Sam2SelectionFirstUse(props: Sam2SelectionFirstUseProps): ReactNode {
-  const Host = useMemo(() => lazy<ComponentType<Sam2SelectionFirstUseProps>>(() => __AGENTIC_PROVIDERS__ ? import('./segmentation-lazy/Sam2SelectionHost').then((module) => ({ default: module.Sam2SelectionHost })) : Promise.resolve({ default: () => null })), []);
+function SamSelectionFirstUse(props: SamSelectionFirstUseProps): ReactNode {
+  const Host = useMemo(() => lazy<ComponentType<SamSelectionFirstUseProps>>(() => __AGENTIC_PROVIDERS__ ? import('./segmentation-lazy/SamSelectionHost').then((module) => ({ default: module.SamSelectionHost })) : Promise.resolve({ default: () => null })), []);
   return <Suspense fallback={null}><Host {...props} /></Suspense>;
 }
 
@@ -1432,7 +1432,7 @@ export function CanvasView() {
   const consumedReviewedExportsRef = useRef(new Set<string>());
   const selectionRefinement = useSelectionRefinementWorkflow();
   const [localSegmentationSelection, setLocalSegmentationSelection] = useState<'subject' | 'background' | 'sky-estimate' | null>(null);
-  const [sam2SelectionOpen, setSam2SelectionOpen] = useState(false);
+  const [samSelectionOpen, setSamSelectionOpen] = useState(false);
   // CR7 Cut 2 — Circle It's two pieces of canvas state: whether the ring is
   // armed, and the region currently under review. Both are transient; neither
   // is persisted, serialized, or readable by any automation surface.
@@ -1813,7 +1813,7 @@ export function CanvasView() {
     canvasGenerationRef.current = canvasGeneration;
     localSegmentationCaptureSequenceRef.current += 1;
     setLocalSegmentationSelection(null);
-    setSam2SelectionOpen(false);
+    setSamSelectionOpen(false);
     const review = removeBackgroundReview;
     if (review && !removeBackgroundReviewIsCurrent(review, document, canvasGeneration, useEditorStore.getState().resourceBridge)) setRemoveBackgroundReview(null);
   }, [canvasGeneration, document, removeBackgroundReview]);
@@ -8413,18 +8413,18 @@ export function CanvasView() {
     setLocalSegmentationSelection(initialKind);
   }, [showToast]);
 
-  const openSam2Selection = useCallback(() => {
+  const openSamSelection = useCallback(() => {
     if (!__AGENTIC_PROVIDERS__) return;
     const currentDocument = useEditorStore.getState().document;
     if (!compositorRef.current || !currentDocument) {
-      showToast(sam2EntryCopy.noDocument, 'info');
+      showToast(samSelectionEntryCopy.noDocument, 'info');
       return;
     }
     if (currentDocument.width * currentDocument.height > 4_194_304 || currentDocument.width > 8192 || currentDocument.height > 8192) {
-      showToast(sam2EntryCopy.tooLarge, 'info');
+      showToast(samSelectionEntryCopy.tooLarge, 'info');
       return;
     }
-    setSam2SelectionOpen(true);
+    setSamSelectionOpen(true);
   }, [showToast]);
 
   const captureLocalSegmentationSource = useCallback(() => {
@@ -9164,7 +9164,7 @@ export function CanvasView() {
       inspectDisplayedTransientFrame,
       sampleMergedPixels,
       openLocalSegmentationSelection,
-      openSam2Selection,
+      openSamSelection,
       requestLocalSelectionCandidatePreview,
       previewSelectionOverlay,
       cropToSelection,
@@ -10422,20 +10422,20 @@ export function CanvasView() {
             }}
         />
       ) : null}
-      {__AGENTIC_PROVIDERS__ && sam2SelectionOpen ? (
-        <Sam2SelectionFirstUse
+      {__AGENTIC_PROVIDERS__ && samSelectionOpen ? (
+        <SamSelectionFirstUse
           captureSource={captureLocalSegmentationSource}
           sourceVersion={`${document?.id}:${document?.revision}:${canvasGeneration}`}
-          onClose={() => setSam2SelectionOpen(false)}
-          onPreparationFailure={() => showToast(sam2EntryCopy.sourceUnavailable, 'error')}
+          onClose={() => setSamSelectionOpen(false)}
+          onPreparationFailure={() => showToast(samSelectionEntryCopy.sourceUnavailable, 'error')}
           publishAcceptedSelection={(expected, coverage, label) => {
             const live = useEditorStore.getState().document;
             if (live !== expected.document || live?.id !== expected.documentId || live.revision !== expected.revision || canvasGeneration !== expected.generation) {
-              showToast(sam2EntryCopy.changed, 'info'); return false;
+              showToast(samSelectionEntryCopy.changed, 'info'); return false;
             }
             try { const state = useEditorStore.getState(); state.assertDocumentTransitionIdle(); state.setSelectionDirect(createSelectionFromMask(expected.width, expected.height, coverage), label); }
-            catch { showToast(sam2EntryCopy.busy, 'info'); return false; }
-            showToast(sam2EntryCopy.applied, 'success'); return true;
+            catch { showToast(samSelectionEntryCopy.busy, 'info'); return false; }
+            showToast(samSelectionEntryCopy.applied, 'success'); return true;
           }}
         />
       ) : null}
