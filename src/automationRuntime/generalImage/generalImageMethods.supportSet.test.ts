@@ -27,7 +27,7 @@ async function fixture(taskId = 'task-1', value = 10, imageService = false) {
   const originalInvocationDigest = await digestGeneralImageMethodInvocation(invocation), sourceSha256 = await sha256Bytes(data), alpha = Uint8Array.from([255, 0]);
   const maskSha256 = await sha256Bytes(alpha), lineage = { id: handle, version: 1, maskSha256 };
   const effectiveBytes = Uint8Array.from([0, 0, 0, 255, 0, 0, 0, 0]);
-  const request: GeneralImageMethodRegionPreparationRequest = { version: 'general-image-v14', taskId, intentEpoch: 0, source, protectionMask: null, method, invocation, invocationDigest: originalInvocationDigest };
+  const request: GeneralImageMethodRegionPreparationRequest = { version: 'general-image-v13', taskId, intentEpoch: 0, source, protectionMask: null, method, invocation, invocationDigest: originalInvocationDigest };
   const preparationId = `preparation-${taskId}`, registryId = `registry-${taskId}`;
   const receipt: GeneralImageMethodSupportSetReceipt = {
     schema: 'general-image-method-region-preparation-v4', proofRevision: 'sam-support-set-v1', preparationId, originPreparationId: preparationId, taskId, intentEpoch: 0, registryId,

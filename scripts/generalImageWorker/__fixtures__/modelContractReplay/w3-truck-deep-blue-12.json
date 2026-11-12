@@ -9,7 +9,7 @@
   "rejectedAtSourceHead": "critic call 12 (expert-critic) invalid-proposal: localizedEvidence finding[2] (req-1) bbox [180.0,135.0,384.3x58.2] outside cited viewIds [quality-view-4,quality-view-5] sourceRect [180,97,384x96]"
  },
  "request": {
-  "version": "general-image-v14",
+  "version": "general-image-v13",
   "taskId": "truck-deep-blue",
   "intentEpoch": 0,
   "role": "critic",

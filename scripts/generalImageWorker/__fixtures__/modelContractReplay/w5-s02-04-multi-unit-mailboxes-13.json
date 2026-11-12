@@ -9,7 +9,7 @@
   "rejectedAtSourceHead": "critic call 13 (critic) invalid-proposal: localizedEvidence finding[2] (req-2) bbox [443.1,197.9,253.1x420.1] outside cited viewIds [quality-view-6,quality-view-7] sourceRect [244,205,468x440]"
  },
  "request": {
-  "version": "general-image-v14",
+  "version": "general-image-v13",
   "taskId": "s02-04-multi-unit-mailboxes",
   "intentEpoch": 0,
   "role": "critic",

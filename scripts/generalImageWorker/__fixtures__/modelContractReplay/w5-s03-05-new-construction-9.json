@@ -9,7 +9,7 @@
   "rejectedAtSourceHead": "critic call 9 (expert-critic) invalid-proposal: proposal.kind=critique rejected by validateGeneralImageModelProposal"
  },
  "request": {
-  "version": "general-image-v14",
+  "version": "general-image-v13",
   "taskId": "s03-05-new-construction",
   "intentEpoch": 0,
   "role": "critic",

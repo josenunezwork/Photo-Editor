@@ -57,8 +57,8 @@ export function parseGeneralImageCollectionResume(value: unknown): GeneralImageC
   const v = readExactDataRecord(value, { required: ['version', 'manifest', 'manifestDigest', 'ledgerId', 'expectedExecutionEpoch', 'expectedLedgerRevision', 'memberIds'] });
   const manifest = v ? parseGeneralImageCollectionManifest(v.manifest) : null;
   const memberIds = v ? ids(v.memberIds) : null;
-  return v?.version === 'general-image-v14' && manifest && supportsGeneralImageCollectionModelHolds(manifest) && hash(v.manifestDigest) && id(v.ledgerId) && count(v.expectedExecutionEpoch) && v.expectedExecutionEpoch > 0 && count(v.expectedLedgerRevision) && v.expectedLedgerRevision > 0 && memberIds && memberIds.every(memberId => manifest.members.some(member => member.kind === 'image' && member.memberId === memberId))
-    ? { version: 'general-image-v14', manifest, manifestDigest: v.manifestDigest, ledgerId: v.ledgerId, expectedExecutionEpoch: v.expectedExecutionEpoch, expectedLedgerRevision: v.expectedLedgerRevision, memberIds } : null;
+  return v?.version === 'general-image-v13' && manifest && supportsGeneralImageCollectionModelHolds(manifest) && hash(v.manifestDigest) && id(v.ledgerId) && count(v.expectedExecutionEpoch) && v.expectedExecutionEpoch > 0 && count(v.expectedLedgerRevision) && v.expectedLedgerRevision > 0 && memberIds && memberIds.every(memberId => manifest.members.some(member => member.kind === 'image' && member.memberId === memberId))
+    ? { version: 'general-image-v13', manifest, manifestDigest: v.manifestDigest, ledgerId: v.ledgerId, expectedExecutionEpoch: v.expectedExecutionEpoch, expectedLedgerRevision: v.expectedLedgerRevision, memberIds } : null;
 }
 export function parseGeneralImageCollectionItemAdmission(value: unknown): GeneralImageCollectionItemAdmission | null {
   const v = readExactDataRecord(value, { required: [...parentKeys, 'memberId', 'attemptId', 'taskId', 'source', 'sourceIdentity', 'deadlineAt'] });
@@ -103,13 +103,13 @@ export function parseGeneralImageCollectionItemResultRequest(value: unknown): Ge
   if (v?.repair !== undefined && !repair) return null;
   const binding = v ? parseGeneralImageCollectionExecutionBinding(v.collectionBinding) : null;
   const result = v?.result === null ? null : parseGeneralImageCollectionResultIdentity(v?.result);
-  if (!v || v.version !== 'general-image-v14' || !binding || !id(v.taskId) || !['ready', 'needs-repair', 'unresolved'].includes(v.outcome as string) || !(v.reason === null || text(v.reason, 240)) || (v.outcome === 'ready' ? !result : v.result !== null) || (result && (result.collectionId !== binding.collectionId || result.memberId !== binding.memberId || result.attemptId !== binding.attemptId || result.executionEpoch !== binding.executionEpoch || result.manifestDigest !== binding.manifestDigest || result.referenceSetDigest !== binding.referenceSetDigest))) return null;
+  if (!v || v.version !== 'general-image-v13' || !binding || !id(v.taskId) || !['ready', 'needs-repair', 'unresolved'].includes(v.outcome as string) || !(v.reason === null || text(v.reason, 240)) || (v.outcome === 'ready' ? !result : v.result !== null) || (result && (result.collectionId !== binding.collectionId || result.memberId !== binding.memberId || result.attemptId !== binding.attemptId || result.executionEpoch !== binding.executionEpoch || result.manifestDigest !== binding.manifestDigest || result.referenceSetDigest !== binding.referenceSetDigest))) return null;
   if (result !== null && repair !== null || result?.repair && result.repair.proposalReceipt.taskId !== v.taskId) return null;
-  return { version: 'general-image-v14', collectionBinding: binding, taskId: v.taskId, outcome: v.outcome, result, reason: v.reason, ...(repair ? { repair } : {}) } as GeneralImageCollectionItemResultRequest;
+  return { version: 'general-image-v13', collectionBinding: binding, taskId: v.taskId, outcome: v.outcome, result, reason: v.reason, ...(repair ? { repair } : {}) } as GeneralImageCollectionItemResultRequest;
 }
 export function parseGeneralImageCollectionItemResultReceipt(value: unknown): GeneralImageCollectionItemResultReceipt | null {
   const v = readExactDataRecord(value, { required: ['collectionBinding', 'ledgerId', 'ledgerRevision', 'taskId', 'outcome', 'dispatch', 'retained', 'conclusive', 'result'], optional: ['repair'] });
-  const request = v ? parseGeneralImageCollectionItemResultRequest({ version: 'general-image-v14', collectionBinding: v.collectionBinding, taskId: v.taskId, outcome: v.outcome, result: v.result, reason: null, ...(v.repair === undefined ? {} : { repair: v.repair }) }) : null;
+  const request = v ? parseGeneralImageCollectionItemResultRequest({ version: 'general-image-v13', collectionBinding: v.collectionBinding, taskId: v.taskId, outcome: v.outcome, result: v.result, reason: null, ...(v.repair === undefined ? {} : { repair: v.repair }) }) : null;
   const retained = v ? parseGeneralImageCollectionBudgets(v.retained) : null;
   if (!v || !request || !retained || !id(v.ledgerId) || !count(v.ledgerRevision) || v.ledgerRevision < 1 || !['never-dispatched', 'dispatched', 'unknown'].includes(v.dispatch as string) || typeof v.conclusive !== 'boolean' || (v.outcome === 'ready' && (!v.conclusive || v.dispatch !== 'dispatched')) || (v.dispatch === 'unknown' && v.conclusive)) return null;
   return { collectionBinding: request.collectionBinding, ledgerId: v.ledgerId, ledgerRevision: v.ledgerRevision, taskId: request.taskId, outcome: request.outcome, dispatch: v.dispatch, retained, conclusive: v.conclusive, result: request.result, ...(request.repair ? { repair: request.repair } : {}) } as GeneralImageCollectionItemResultReceipt;
@@ -117,7 +117,7 @@ export function parseGeneralImageCollectionItemResultReceipt(value: unknown): Ge
 export function parseGeneralImageCollectionRetireRequest(value: unknown): GeneralImageCollectionRetireRequest | null {
   const v = readExactDataRecord(value, { required: ['version', 'collectionBinding', 'taskId'] });
   const binding = v ? parseGeneralImageCollectionExecutionBinding(v.collectionBinding) : null;
-  return v?.version === 'general-image-v14' && binding && id(v.taskId) ? { version: 'general-image-v14', collectionBinding: binding, taskId: v.taskId } : null;
+  return v?.version === 'general-image-v13' && binding && id(v.taskId) ? { version: 'general-image-v13', collectionBinding: binding, taskId: v.taskId } : null;
 }
 export function parseGeneralImageCollectionRetireReceipt(value: unknown): GeneralImageCollectionRetireReceipt | null {
   const v = readExactDataRecord(value, { required: ['collectionBinding', 'taskId', 'retired', 'ledgerRevision'] });

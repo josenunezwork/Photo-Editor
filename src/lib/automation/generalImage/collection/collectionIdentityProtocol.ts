@@ -9,6 +9,6 @@ export function parseGeneralImageCollectionSourceIdentity(value: unknown): Gener
 }
 export function parseGeneralImageCollectionParentRequest(value: unknown): GeneralImageCollectionParentRequest | null {
   const v = readExactDataRecord(value, { required: parentKeys });
-  return v?.version === 'general-image-v14' && id(v.collectionId) && hash(v.manifestDigest) && id(v.ledgerId) && id(v.admissionId) && count(v.executionEpoch) && v.executionEpoch > 0
-    ? { version: 'general-image-v14', collectionId: v.collectionId, manifestDigest: v.manifestDigest, ledgerId: v.ledgerId, admissionId: v.admissionId, executionEpoch: v.executionEpoch } : null;
+  return v?.version === 'general-image-v13' && id(v.collectionId) && hash(v.manifestDigest) && id(v.ledgerId) && id(v.admissionId) && count(v.executionEpoch) && v.executionEpoch > 0
+    ? { version: 'general-image-v13', collectionId: v.collectionId, manifestDigest: v.manifestDigest, ledgerId: v.ledgerId, admissionId: v.admissionId, executionEpoch: v.executionEpoch } : null;
 }

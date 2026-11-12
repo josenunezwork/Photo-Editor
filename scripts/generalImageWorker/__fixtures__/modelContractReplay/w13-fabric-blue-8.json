@@ -8,7 +8,7 @@
   "expect": "admit"
  },
  "request": {
-  "version": "general-image-v14",
+  "version": "general-image-v13",
   "taskId": "fabric-blue",
   "intentEpoch": 0,
   "role": "planner",

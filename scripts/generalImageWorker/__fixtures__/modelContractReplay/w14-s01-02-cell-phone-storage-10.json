@@ -8,7 +8,7 @@
   "expect": "admit"
  },
  "request": {
-  "version": "general-image-v14",
+  "version": "general-image-v13",
   "taskId": "s01-02-cell-phone-storage",
   "intentEpoch": 0,
   "role": "planner",

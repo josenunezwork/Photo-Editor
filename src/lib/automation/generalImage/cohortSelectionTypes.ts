@@ -30,7 +30,7 @@ export interface GeneralImageCohortSelectionCapability {
   readonly ready: boolean;
 }
 export interface GeneralImageCohortSelectionRequest {
-  readonly version: 'general-image-v14';
+  readonly version: 'general-image-v13';
   readonly cohortId: string;
   readonly manifestDigest: string;
   readonly admissionId: string;

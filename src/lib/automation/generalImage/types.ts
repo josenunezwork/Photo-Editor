@@ -27,7 +27,7 @@ import type { GeneralImageCompositionPlan, GeneralImageStagedComposition, Genera
 import type { GeneralImageRegionCapability, GeneralImageRegionOperation, GeneralImageRegionReference, GeneralImageRegionRequest, GeneralImageRegionResource, GeneralImageRegionResult } from './regionTypes';
 
 /** Inert task data crosses compute and model boundaries; only the canvas host publishes pixels. */
-export const GENERAL_IMAGE_PROTOCOL = 'general-image-v14' as const;
+export const GENERAL_IMAGE_PROTOCOL = 'general-image-v13' as const;
 export const GENERAL_IMAGE_LIMITS = Object.freeze({ maxPixels: 4_194_304, maxAssets: 8, maxTotalPixels: 8_388_608, maxProgramCharacters: 32_768, maxGoalCharacters: 4000, maxTurns: 16, maxExperiments: 16, maxModelCalls: 24, maxCandidates: 6, maxInspections: 4, maxInspectionViews: 2, maxPlannerInspectionViews: 4, maxModelRepairsPerTurn: 1, experimentTimeoutMs: 30_000, taskTimeoutMs: 1_200_000, maxHistory: 32, maxRequirements: 6, maxMethodRequirements: 2, maxLedgerRequirements: 8, maxRequirementCharacters: 300, maxAssignmentTasks: 8 });
 /** Bounds for an explicit per-task model-call cap (experiments); a task without one uses GENERAL_IMAGE_LIMITS.maxModelCalls. */
 export const GENERAL_IMAGE_MODEL_CALL_CAP_BOUNDS = Object.freeze({ min: 8, max: 48 });

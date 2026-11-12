@@ -38,7 +38,7 @@ export interface GeneralImageCollectionRepairVariantReceipt extends GeneralImage
   readonly taskId: string;
 }
 export interface GeneralImageCollectionRepairProposeRequest {
-  readonly version: 'general-image-v14';
+  readonly version: 'general-image-v13';
   readonly collectionBinding: GeneralImageCollectionExecutionBinding;
   readonly taskId: string;
   readonly originalCandidateDigest: string;
@@ -47,7 +47,7 @@ export interface GeneralImageCollectionRepairProposeRequest {
 export type GeneralImageCollectionRepairProposeResult =
   | Readonly<{ status: 'variant-issued'; variant: GeneralImageCollectionRepairVariantReceipt }>
   | Readonly<{ status: 'declined'; negative: GeneralImageCollectionRepairNegative; reason: GeneralImageCollectionRepairDeclineReason; proposalReceipt: GeneralImageModelReceipt | null }>;
-export interface GeneralImageCollectionRepairExecuteRequest { readonly version: 'general-image-v14'; readonly collectionBinding: GeneralImageCollectionExecutionBinding; readonly taskId: string; readonly variantId: string }
+export interface GeneralImageCollectionRepairExecuteRequest { readonly version: 'general-image-v13'; readonly collectionBinding: GeneralImageCollectionExecutionBinding; readonly taskId: string; readonly variantId: string }
 export interface GeneralImageCollectionRepairExecutionResult { readonly variant: GeneralImageCollectionRepairVariantReceipt; readonly outcome: GeneralImageExperimentOutcome }
 export type GeneralImageCollectionRepairPhase = 'original' | 'original-negative' | 'proposing-repair' | 'variant-issued' | 'repair-executing' | 'repair-reviewing' | 'terminal';
 export type GeneralImageCollectionRepairTrace =

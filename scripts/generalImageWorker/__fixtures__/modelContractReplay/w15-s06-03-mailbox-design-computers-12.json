@@ -8,7 +8,7 @@
   "expect": "admit"
  },
  "request": {
-  "version": "general-image-v14",
+  "version": "general-image-v13",
   "taskId": "s06-03-mailbox-design-computers",
   "intentEpoch": 0,
   "role": "planner",

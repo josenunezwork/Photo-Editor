@@ -7,8 +7,8 @@ import { GENERAL_IMAGE_COLLECTION_EXECUTION_SCHEMA as SCHEMA, GENERAL_IMAGE_COLL
 export function parseGeneralImageCollectionExecuteRequest(value: unknown): GeneralImageCollectionExecuteRequest | null {
   const v = readExactDataRecord(value, { required: ['version', 'taskId', 'collectionBinding'] });
   const collectionBinding = v ? parseGeneralImageCollectionExecutionBinding(v.collectionBinding) : null;
-  return v?.version === 'general-image-v14' && collectionId(v.taskId) && collectionBinding
-    ? { version: 'general-image-v14', taskId: v.taskId, collectionBinding } : null;
+  return v?.version === 'general-image-v13' && collectionId(v.taskId) && collectionBinding
+    ? { version: 'general-image-v13', taskId: v.taskId, collectionBinding } : null;
 }
 export function parseGeneralImageCollectionExecutionCapability(value: unknown): GeneralImageCollectionExecutionCapability | null {
   const v = readExactDataRecord(value, { required: ['version', 'executionRevision', 'ready', 'supportedSchemas'] });

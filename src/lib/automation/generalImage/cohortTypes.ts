@@ -31,12 +31,12 @@ export type GeneralImageStoredCohortManifest = GeneralImageCohortManifest | Gene
 export type GeneralImageCohortPolicyIdentity =
   | Readonly<{ kind: 'current'; plannerProvider: GeneralImageModelRoutingPolicy['plannerProvider']; plannerAdapterRevision: GeneralImageModelRoutingPolicy['plannerAdapterRevision'] }>
   | Readonly<{ kind: 'historical-openai'; plannerProvider: 'openai'; plannerAdapterRevision: null }>;
-export interface GeneralImageCohortAdmission { readonly version: 'general-image-v14'; readonly manifest: GeneralImageCohortManifest; readonly manifestDigest: string }
+export interface GeneralImageCohortAdmission { readonly version: 'general-image-v13'; readonly manifest: GeneralImageCohortManifest; readonly manifestDigest: string }
 export interface GeneralImageCohortReceipt { readonly cohortId: string; readonly manifestDigest: string; readonly admissionId: string }
-export interface GeneralImageCohortItemAdmission extends GeneralImageCohortReceipt { readonly version: 'general-image-v14'; readonly itemId: string; readonly taskId: string; readonly source: GeneralImageAsset }
+export interface GeneralImageCohortItemAdmission extends GeneralImageCohortReceipt { readonly version: 'general-image-v13'; readonly itemId: string; readonly taskId: string; readonly source: GeneralImageAsset }
 export interface GeneralImageCohortItemReceipt extends GeneralImageCohortReceipt { readonly itemId: string; readonly taskId: string; readonly sourcePixelDigest: string; readonly methodContentDigest: string; readonly invocationDigest: string; readonly visualRequirementsDigest: string; readonly budgets: GeneralImageCohortBudgets }
-export interface GeneralImageCohortStop extends GeneralImageCohortReceipt { readonly version: 'general-image-v14' }
-export interface GeneralImageCohortContinue extends GeneralImageCohortReceipt { readonly version: 'general-image-v14'; readonly canaryItemId: string; readonly canaryTaskId: string; readonly candidatePixelDigest: string }
+export interface GeneralImageCohortStop extends GeneralImageCohortReceipt { readonly version: 'general-image-v13' }
+export interface GeneralImageCohortContinue extends GeneralImageCohortReceipt { readonly version: 'general-image-v13'; readonly canaryItemId: string; readonly canaryTaskId: string; readonly candidatePixelDigest: string }
 export type GeneralImageCohortItemPreparationRequest = GeneralImageMethodRegionPreparationRequest & Readonly<{ cohortBinding: GeneralImageMethodRegionPreparationCohortBinding }>;
 /** Only these operations can reach the paired cohort worker; no generic path is exposed. */
 export interface GeneralImageCohortWorkerPort {

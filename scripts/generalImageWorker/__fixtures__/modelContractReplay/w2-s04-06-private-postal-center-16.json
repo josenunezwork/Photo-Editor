@@ -9,7 +9,7 @@
   "rejectedAtSourceHead": "completed-billable-invalid-proposal-v1"
  },
  "request": {
-  "version": "general-image-v14",
+  "version": "general-image-v13",
   "taskId": "s04-06-private-postal-center",
   "intentEpoch": 0,
   "role": "critic",

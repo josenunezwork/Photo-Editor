@@ -58,7 +58,7 @@ describe('prepared reference V4 contracts', () => {
   });
   it('separates ordinary reference pixels from collection registration and rejects cohort preparation', async () => {
     const { version } = await fixture();
-    const request = { version: 'general-image-v14', taskId: 'task', intentEpoch: 0, source: { ...reference, id: 'source', role: 'source', name: 'Source' }, protectionMask: null, method: version, invocation, invocationDigest: await digestGeneralImageMethodInvocation(invocation), referencePreparation: { kind: 'task-reference', reference } };
+    const request = { version: 'general-image-v13', taskId: 'task', intentEpoch: 0, source: { ...reference, id: 'source', role: 'source', name: 'Source' }, protectionMask: null, method: version, invocation, invocationDigest: await digestGeneralImageMethodInvocation(invocation), referencePreparation: { kind: 'task-reference', reference } };
     expect(parseGeneralImageMethodRegionPreparationRequest(request, capability)).not.toBeNull();
     expect(parseGeneralImageMethodRegionPreparationRequest(request)).toBeNull();
     expect(parseGeneralImageMethodRegionPreparationRequest({ ...request, referencePreparation: undefined }, capability)).toBeNull();
@@ -83,7 +83,7 @@ describe('prepared reference V4 contracts', () => {
     vi.stubGlobal('__AGENTIC_PROVIDERS__', true);
     const fetcher = vi.fn(); vi.stubGlobal('fetch', fetcher);
     const { version } = await fixture();
-    const request = { version: 'general-image-v14' as const, taskId: 'task', intentEpoch: 0, source: { ...reference, id: 'source', role: 'source' as const, name: 'Source' }, protectionMask: null, method: version, invocation, invocationDigest: await digestGeneralImageMethodInvocation(invocation), referencePreparation: { kind: 'task-reference' as const, reference } };
+    const request = { version: 'general-image-v13' as const, taskId: 'task', intentEpoch: 0, source: { ...reference, id: 'source', role: 'source' as const, name: 'Source' }, protectionMask: null, method: version, invocation, invocationDigest: await digestGeneralImageMethodInvocation(invocation), referencePreparation: { kind: 'task-reference' as const, reference } };
     await expect(createGeneralImageWorkerClient(`http://127.0.0.1:48732#${hash}`).prepareMethodRegion!(request, new AbortController().signal)).rejects.toThrow();
     expect(fetcher).not.toHaveBeenCalled();
   });
@@ -105,7 +105,7 @@ it('admits only the optional original protection mask on ordinary V4 execution',
   const source = { ...reference, id: 'source', name: 'Source', role: 'source' as const };
   const mask = { ...reference, id: 'original-mask', name: 'Mask', role: 'mask' as const, rgbaBase64: '/////w==' };
   const method = { definition, contentDigest: version.contentDigest, invocation: resolved, invocationDigest: summary.resolvedInvocationDigest, preparation: receipt };
-  const request = { version: 'general-image-v14', taskId: 'task', intentEpoch: 0, program: definition.artifact.program, targetRegionId: 'region', assets: [source, reference], method };
+  const request = { version: 'general-image-v13', taskId: 'task', intentEpoch: 0, program: definition.artifact.program, targetRegionId: 'region', assets: [source, reference], method };
   expect(parseGeneralImageExperimentRequest(request, capability)).not.toBeNull();
   expect(parseGeneralImageExperimentRequest({ ...request, assets: [source, reference, mask] }, capability)?.assets).toEqual([source, reference, mask]);
   expect(parseGeneralImageExperimentRequest({ ...request, assets: [source, reference, mask] })).toBeNull();

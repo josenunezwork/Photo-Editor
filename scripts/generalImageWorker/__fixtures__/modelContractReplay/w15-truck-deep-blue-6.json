@@ -8,7 +8,7 @@
   "expect": "admit"
  },
  "request": {
-  "version": "general-image-v14",
+  "version": "general-image-v13",
   "taskId": "truck-deep-blue",
   "intentEpoch": 0,
   "role": "critic",

@@ -3,7 +3,7 @@ import type { GeneralImageCollectionExecutionBinding } from './collectionTypes';
 export const GENERAL_IMAGE_COLLECTION_EXECUTION_SCHEMA = 'general-image-collection-execution-v1' as const;
 export const GENERAL_IMAGE_COLLECTION_EXECUTION_REVISION = 'original-python-execution-v1' as const;
 export interface GeneralImageCollectionExecuteRequest {
-  readonly version: 'general-image-v14';
+  readonly version: 'general-image-v13';
   readonly taskId: string;
   readonly collectionBinding: GeneralImageCollectionExecutionBinding;
 }

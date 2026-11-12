@@ -8,7 +8,7 @@ import { ordinaryGeneralImageMethodPreparation,ordinaryGeneralImageSelectedSuppo
 async function fixture(){
   const f=await createGeneralImageSupportSetFixture();
   const source={id:'source',name:'Source',role:'source' as const,...encodeGeneralImagePixels(1,1,Uint8Array.from([20,40,60,255]))!};
-  const status:GeneralImageWorkerStatus={version:'general-image-v14',workerId:'worker',runtime:'ready',provider:'openai',model:'test',providerReady:true,modelRouting:GENERAL_IMAGE_TEST_POLICY,imageService:null,methodSupportSet:f.capability};
+  const status:GeneralImageWorkerStatus={version:'general-image-v13',workerId:'worker',runtime:'ready',provider:'openai',model:'test',providerReady:true,modelRouting:GENERAL_IMAGE_TEST_POLICY,imageService:null,methodSupportSet:f.capability};
   return {...f,source,status,invocation:{parameters:[],referenceBindings:[]}};
 }
 describe('ordinary V5 support-set intake',()=>{
