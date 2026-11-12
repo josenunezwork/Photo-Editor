@@ -1955,9 +1955,10 @@ execution on the overview turn. Formatting cannot qualify a container or grant
 helper availability, assets or execution authority. This source-reviewed change
 has no measured request-size, cost or quality benefit.
 
-ADR 0095 adds fixed native SAM 2.1 inference to that paired broker. The SAM routes
-accept bounded pixels and point/box prompts, never generated code or host paths.
-`src/lib/segmentation/` holds the separate closed protocol; the client lives with the existing
+ADR 0095 adds fixed native SAM inference to that paired broker; ADR 0098 makes SAM 3.1 the
+only model. The SAM routes accept bounded pixels and point/box prompts, never generated code or host
+paths. `src/lib/segmentation/` holds the browser-safe selection protocol (`samSelectionProtocol.ts`),
+which a worker-side adapter maps to SAM 3.1 interactive prompts; the client lives with the existing
 `segmentation-lazy` UI family captures a current composite only after local readiness,
 previews masks and publishes an explicitly accepted ordinary selection with Undo.
 The native MPS process and weights stay outside browser artifacts. The LiteRT path
@@ -1970,8 +1971,8 @@ derived alpha8 regions bind task, source, intent, model and lineage separately.
 Only compact metadata and explicitly shared overlay previews enter model requests.
 The worker and controller enforce operation/memory limits and effective-mask
 preservation independently. SAM 3.1's fixed native adapter and protocol stay outside
-all browser artifacts; its qualified text and geometric capabilities complement
-the existing SAM 2.1 path. Native composition staging renders a candidate without
+all browser artifacts; it serves every text and geometric region prompt
+(ADR 0098). Native composition staging renders a candidate without
 changing the document, and Keep publishes the exact staged resources in one checked
 history command. Stop and stale-source/intent transitions retire staged resources.
 

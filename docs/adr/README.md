@@ -104,3 +104,4 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 0095 | [Fixed Native SAM Selection](0095-fixed-native-sam-selection.md) |
 | 0096 | [Task-Bound SAM Regions and Native Compositions](0096-task-bound-sam-regions.md) |
 | 0097 | [Engine Connection Kept for the Tab and Offered by Link](0097-engine-connection-for-the-tab.md) |
+| 0098 | [SAM 3.1 as the Only Segmenter](0098-sam-3-1-only-segmenter.md) — supersedes 0095's model choice |

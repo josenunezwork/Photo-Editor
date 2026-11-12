@@ -53,8 +53,8 @@ What the code says today:
   `__AGENTIC_PROVIDERS__` (`src/lib/automation/generalImage/client.ts:59-62`), pairing is a
   memory-only `http://127.0.0.1:48732/#<64 hex>` address (`client.ts:34-41`), and the SAM dialog
   already follows that pattern with a `type="password"` pairing field
-  (`src/ui/canvas/segmentation-lazy/Sam2SelectionHost.tsx:161`, client
-  `src/ui/canvas/segmentation-lazy/sam2Client.ts:1-40`).
+  (`src/ui/canvas/segmentation-lazy/SamSelectionHost.tsx:161`, client
+  `src/ui/canvas/segmentation-lazy/samSelectionClient.ts:1-40`).
 
 So an already-cut-out PNG (non-opaque alpha) can go through the **entire** MKT1 render-and-check
 path in the browser, offline, with no Python and no worker — as long as the shadow preset is

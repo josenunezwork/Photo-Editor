@@ -53,6 +53,14 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
   its optional sample trial and saved methods are unchanged. A worker started before this change is refused at
   pairing until it is restarted. ADR 0093 keeps its image-set amendments with a withdrawal note
   ([spec](.codex/gia-harness-reduction.md)).
+- **SAM 2.1 (2026-11-12).** SAM 3.1 is now the only segmentation model ([ADR 0098](docs/adr/0098-sam-3-1-only-segmenter.md)).
+  **Select → SAM 2.1 Object…** is **Select → SAM 3.1 Object…**, with the same prompts, limits, review and Undo; each
+  candidate shows the model's predicted mask quality. Image-task point and box regions run on SAM 3.1. The worker's
+  `--sam-python`, `--sam-checkpoint` and `--sam-code-root` flags are removed: start it with the `--sam31-*` flags,
+  and a removed flag (these, or `--intermediate-stage-bytes`) now stops the worker with a sentence naming what to
+  use. The marketplace batch takes `--sam none|sam31`; its box and point fallback runs on SAM 3.1, is reported as
+  `sam31-box`, and does not reuse masks cached from the SAM 2.1 box. A stopped SAM 3.1 process now also stops object
+  selection until the worker restarts. The command id `editor.select.sam2` is unchanged.
 
 ### Added
 

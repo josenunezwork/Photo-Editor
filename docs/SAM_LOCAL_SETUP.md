@@ -2,10 +2,13 @@
 
 The optional SAM selector runs only through the paired image worker in an
 agentic build. It never uploads pixels and does not enable provider calls.
+SAM 3.1 is the only segmentation model ([ADR 0098](adr/0098-sam-3-1-only-segmenter.md)):
+it serves the editor's object selection, every image-task region, method
+preparation and the marketplace batch.
 
-On this Mac, the evaluated environment and official 184 MB Small checkpoint are
-already installed in `~/Projects/sam-mac-evaluation-20261031`. No Hugging Face
-approval is needed for this checkpoint. Start the agentic editor in one terminal:
+On this Mac, the evaluated environment and the trained `facebook/sam3.1`
+checkpoint are already installed in `~/Projects/sam-mac-evaluation-20261031`.
+Start the agentic editor in one terminal:
 
 ```sh
 VITE_AGENTIC_BUILD=true npm run dev -- --host 127.0.0.1 --port 5173 --strictPort
@@ -15,38 +18,51 @@ Start the worker in a second terminal, using the evaluated runtime:
 
 ```sh
 npm run automation:image-worker -- --origin http://127.0.0.1:5173 \
-  --sam-python /Users/josenunez/Projects/sam-mac-evaluation-20261031/.venv/bin/python \
-  --sam-checkpoint /Users/josenunez/Projects/sam-mac-evaluation-20261031/weights/sam2.1_hiera_small.pt \
-  --sam-code-root /Users/josenunez/Projects/sam-mac-evaluation-20261031/muggled_sam
+  --sam31-python /Users/josenunez/Projects/sam-mac-evaluation-20261031/.venv/bin/python \
+  --sam31-checkpoint /Users/josenunez/Projects/sam-mac-evaluation-20261031/weights/sam3.1_multiplex.pt \
+  --sam31-code-root /Users/josenunez/Projects/sam-mac-evaluation-20261031/muggled_sam
 ```
 
-All three SAM arguments are required together. The worker verifies the official
-checkpoint SHA-256 and all Python source bytes from the pinned MuggledSAM revision
-before it reports ready. Readiness also waits for the model to load successfully.
-It requires Apple MPS; it does not silently use CPU. Keep the printed pairing
-URI private and enter it only into the paired local editor session.
+All three arguments are required together. They are operator-owned
+configuration; neither a browser request nor a model proposal may supply paths or
+download weights, and the weights stay outside the application repository and web
+build. The worker verifies the checkpoint SHA-256, the text vocabulary and all
+Python source bytes from the pinned MuggledSAM revision before it reports ready.
+Readiness also waits for the model to load, which takes a few seconds. It requires
+Apple MPS; it does not silently use CPU. Keep the printed pairing URI private and
+enter it only into the paired local editor session.
 
-Open an image, then choose **Select → SAM 2.1 Object…**. Paste that pairing address
+The SAM 2.1 flags `--sam-python`, `--sam-checkpoint` and `--sam-code-root` were
+removed. Passing one stops the worker with a sentence naming the `--sam31-*`
+replacement.
+
+Open an image, then choose **Select → SAM 3.1 Object…**. Paste that pairing address
 and choose **Check Local SAM**. Mark foreground or choose **Draw Box** and click two
 opposite corners. Background points exclude unwanted areas. **Enter Coordinates**
 provides equivalent keyboard controls. Choose **Generate Preview**, compare the
 available candidates, and choose **Use Selection**. Undo/Redo includes the accepted
 selection. Nothing is applied while previewing.
 
-The first request can take a few seconds while MPS initializes. Documents are
-limited to 4,194,304 pixels and 8,192 pixels per side. The model can select an object
-part instead of the whole object; a box and additional foreground/background points
-can help. Confidence is a model estimate rather than ground-truth accuracy.
+The first request on an image can take a second or two while the image is encoded.
+Documents are limited to 4,194,304 pixels and 8,192 pixels per side, with at most
+16 foreground and background points. The model can select an object part instead
+of the whole object; a box and additional foreground/background points can help.
+Each candidate's score is the model's own predicted mask quality rather than
+ground-truth accuracy.
 
-`GET /v1/sam/status` reports metadata only. `POST /v1/sam/segment` accepts a
-closed, bounded `sam2-selection-v1` request. It accepts only source RGBA bytes
-and normalized point/rectangle prompts. Missing dependencies, changed weights,
-or a child failure report unavailable; restart the worker after correcting the
-local setup.
+`GET /v1/sam/status` reports metadata only: the protocol `sam-selection-v1`, the
+model `sam3.1-multiplex`, its checkpoint digest and whether it is ready.
+`POST /v1/sam/segment` accepts a closed, bounded `sam-selection-v1` request with
+only source RGBA bytes and normalized point/rectangle prompts, and answers with
+masks that carry a score and its kind. Missing dependencies, changed weights, or a
+child failure report unavailable; restart the worker after correcting the local
+setup.
 
 Cancel aborts pending requests. If cancellation kills an active native computation,
 the worker must be restarted before more SAM requests; it does not silently create
-another process after failure. Close or source changes discard pending candidates.
+another process after failure. Because one SAM 3.1 process serves both object
+selection and image tasks, a stopped process stops both until the worker restarts.
+Close or source changes discard pending candidates.
 
 This manual path creates an ordinary editor selection for subsequent native edits.
 The task integration below also lets the planner request source-bound object masks.
@@ -55,38 +71,16 @@ container runtime unchanged.
 
 The implementation uses MuggledSAM revision
 `a004ffc72bde75a8a4d64573e2add06e934f40a4` with Python 3.12 and the tested PyTorch 2.13
-environment. The exact checkpoint is `sam2.1_hiera_small.pt`, SHA-256
-`6d1aa6f30de5c92224f8172114de081d104bbd23dd9dc5c58996f0cad5dc4d38`.
-The fixed runner and its data-only protocol are governed by [ADR 0095](adr/0095-fixed-native-sam-selection.md).
-
-## SAM 3.1 on this Mac
-
-The trained `facebook/sam3.1` checkpoint is installed in the same evaluated
-environment. Its exact file is `sam3.1_multiplex.pt` (3,502,755,717 bytes), SHA-256
-`0567debeec80ba4ac6369540c6c248025283cb3ff2b92827509e57e2b3541cb6`.
-The fixed runner checks the checkpoint, pinned adapter sources and text vocabulary
-before readiness. It requires MPS and supports text discovery and geometric
-point/box prompting. The observed public-truck tests establish those runtime paths,
-not accuracy on every image. Exemplar-only masks were unreliable in visual review,
-so that mode and video tracking are not advertised by the production adapter.
-
-To make both models available to image tasks, add the SAM 3.1 arguments:
-
-```sh
-npm run automation:image-worker -- --origin http://127.0.0.1:5173 \
-  --sam-python /Users/josenunez/Projects/sam-mac-evaluation-20261031/.venv/bin/python \
-  --sam-checkpoint /Users/josenunez/Projects/sam-mac-evaluation-20261031/weights/sam2.1_hiera_small.pt \
-  --sam-code-root /Users/josenunez/Projects/sam-mac-evaluation-20261031/muggled_sam \
-  --sam31-python /Users/josenunez/Projects/sam-mac-evaluation-20261031/.venv/bin/python \
-  --sam31-checkpoint /Users/josenunez/Projects/sam-mac-evaluation-20261031/weights/sam3.1_multiplex.pt \
-  --sam31-code-root /Users/josenunez/Projects/sam-mac-evaluation-20261031/muggled_sam
-```
-
-Each model's three flags must be supplied together. They are operator-owned
-configuration; neither a browser request nor a model proposal may supply paths or
-download weights. Model weights stay outside the application repository and web
-build. Each native child retains at most one image embedding; new sources or
-encoder contexts replace it. Repeated point prompts can reuse that encoding.
+environment. The exact checkpoint is `sam3.1_multiplex.pt` (3,502,755,717 bytes),
+SHA-256 `0567debeec80ba4ac6369540c6c248025283cb3ff2b92827509e57e2b3541cb6`.
+It supports text discovery and geometric point/box prompting. The observed
+public-truck tests establish those runtime paths, not accuracy on every image.
+Exemplar-only masks were unreliable in visual review, so that mode and video
+tracking are not advertised by the production adapter. Each native child retains
+at most one image embedding; new sources replace it, and repeated point prompts on
+one image reuse it. The fixed runner and its data-only protocol are governed by
+[ADR 0095](adr/0095-fixed-native-sam-selection.md) as amended by
+[ADR 0098](adr/0098-sam-3-1-only-segmenter.md).
 
 ## Selecting the planner recipient
 
@@ -236,7 +230,7 @@ Describe the result. For example:
 - “Find every red chair before changing their color.”
 
 The planner can segment, inspect local overlays, refine prompts and combine masks.
-SAM 2.1 returns alternatives for a prompted object; SAM 3.1 text queries return
+A point or box prompt returns alternatives for one object; a text query returns
 detected instances. These are different meanings, and a high model score does not
 prove the intended object was selected. Empty text detections are normal no-match
 results. Capped results report when additional detections exist.

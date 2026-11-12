@@ -1,5 +1,9 @@
 # 0095 — Fixed Native SAM Selection
 
+**Superseded in part by [0098](0098-sam-3-1-only-segmenter.md), 2026-11-12.** The model is now SAM 3.1, and the
+selection protocol is the neutral `sam-selection-v1`; SAM 2.1 and its flags were removed. The broker, pairing,
+binding and acceptance rules below still apply. The text below is kept as the record of what was decided.
+
 ## Status
 
 Accepted for implementation under the owner's 2026-10-31 instruction to use SAM 2.1.

@@ -65,7 +65,8 @@ all visual evidence and external images. Region-derived previews and observation
 are included only under their original evidence-sharing permission. Critics remain
 independent of planner narrative and previous verdicts.
 
-SAM 2.1 remains an available qualified backend. A fixed pinned SAM 3.1 adapter may
+SAM 2.1 remains an available qualified backend. *(Superseded in part by
+[0098](0098-sam-3-1-only-segmenter.md), 2026-11-12: SAM 2.1 was removed and SAM 3.1 serves every prompt kind.)* A fixed pinned SAM 3.1 adapter may
 be enabled after trained checkpoint inference, declared capability, MPS memory,
 cancel/exit and source-coordinate qualification. Access or dummy initialization
 alone does not establish readiness. No browser-requested model downloads or paths
