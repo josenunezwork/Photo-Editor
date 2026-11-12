@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "c7f08bdc6623fbb9e55a240123120d17ce04c2cd",
-  "editorRevision": "c7f08bdc6623fbb9e55a240123120d17ce04c2cd",
+  "qualifiedBase": "ff5f8d9823bda438690c03f6efb4cf4ba793fa14",
+  "editorRevision": "ff5f8d9823bda438690c03f6efb4cf4ba793fa14",
   "files": [
     {
       "path": "index.html",
@@ -1696,13 +1696,13 @@
     },
     {
       "path": "scripts/generalImageWorker/launcherBackend.ts",
-      "sha256": "b819b05cbc5f2126c74d6479875ff38079801d1939fd9d1cf5c9af069e25b482",
-      "bytes": 5536
+      "sha256": "fb964b971951ba657716864d47af3ba86bf3c54f5b8ad8e27add8da46c84b27f",
+      "bytes": 8050
     },
     {
       "path": "scripts/generalImageWorker/launcherCredentials.ts",
-      "sha256": "701c45f228aaff45f4c37fcc98d7f8218cc7c85dd904f6972572f527c29d8d85",
-      "bytes": 5187
+      "sha256": "3c4e40dc2d51db75fc465fc815dae6bbfff533717d1a7acd2cc8238f7958ac03",
+      "bytes": 5478
     },
     {
       "path": "scripts/generalImageWorker/localDetailGuard.ts",
@@ -1876,8 +1876,8 @@
     },
     {
       "path": "scripts/generalImageWorker/qualifyTask.ts",
-      "sha256": "22884d175a2d280393e3d49e87f4e6d7aeae8f974f69dc2bf0e646d259d7c431",
-      "bytes": 35103
+      "sha256": "3cc04251642c3a61bd58c0d39d47aa643296879c5f1a417b21b9cbf70348e9bb",
+      "bytes": 35962
     },
     {
       "path": "scripts/generalImageWorker/sam2Native.py",
