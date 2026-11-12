@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "cd83bd1b54b98def560aab24b6cc3bc0515576dc",
-  "editorRevision": "cd83bd1b54b98def560aab24b6cc3bc0515576dc",
+  "qualifiedBase": "77cec7167a81935fe2c42211471b8e93c20330fd",
+  "editorRevision": "77cec7167a81935fe2c42211471b8e93c20330fd",
   "files": [
     {
       "path": "index.html",
@@ -1705,6 +1705,11 @@
       "bytes": 5478
     },
     {
+      "path": "scripts/generalImageWorker/liveTask.ts",
+      "sha256": "bbcf33af4f9be0597bc19f20ac00e90b7326d64b1ed04dc1a748ab2c00f8961a",
+      "bytes": 10504
+    },
+    {
       "path": "scripts/generalImageWorker/localDetailGuard.ts",
       "sha256": "109be9e12c2cec258d5350271dc4b40538eaf3bb64c193ae9316c83f2ca90e9b",
       "bytes": 15069
@@ -1846,13 +1851,13 @@
     },
     {
       "path": "scripts/generalImageWorker/pythonPreludes.ts",
-      "sha256": "66b97a3f2cf1d631c10fcb2d5ed53b0a078753f24fa3dbd8a92cead9ebb5d695",
+      "sha256": "2a1a360e25647bb6c4122161c61007a3e85af692ca3aa07613a05bf30d24324f",
       "bytes": 5127
     },
     {
       "path": "scripts/generalImageWorker/pythonToolCatalog.ts",
-      "sha256": "cc745e83a9de4430a66cde21b14989ac3f85837fd19e981a70a3a697adc318b2",
-      "bytes": 34988
+      "sha256": "37f4b60943c308804c1d867118d53ac1a3cc52675287e8cebc94aa9a49f99d98",
+      "bytes": 35560
     },
     {
       "path": "scripts/generalImageWorker/pythonToolContext.ts",
@@ -1891,13 +1896,13 @@
     },
     {
       "path": "scripts/generalImageWorker/recolorToTarget.py",
-      "sha256": "1c87b77344e28ec39b95c41c048a73ee49c29d35072685e2345c46f91608e680",
-      "bytes": 7812
+      "sha256": "7b8e048c651cc67cf055e6700284ca358427f73d97ef0ffa7743141a6057c1c5",
+      "bytes": 8531
     },
     {
       "path": "scripts/generalImageWorker/recolorToTarget_test.py",
-      "sha256": "a2df228eb35a809fc9d32b1d3efeffb8326621e1d2ce2a6021a3dfb214e50e94",
-      "bytes": 3497
+      "sha256": "9b64e953e2e868ef897fd819901b31068e30f8e7eeaa78ff0917aecf8b5115ce",
+      "bytes": 3807
     },
     {
       "path": "scripts/generalImageWorker/sam2Native.py",
@@ -1926,8 +1931,8 @@
     },
     {
       "path": "scripts/generalImageWorker/service.ts",
-      "sha256": "caa07fb438c6cf854e7cad15dcc1be1d8458c89ba9c9c399c640735a49deae2e",
-      "bytes": 203166
+      "sha256": "ec77a359f8a1eff26cd7e7b33959a4244ff19d6bc5828c1c58979d0809b7044f",
+      "bytes": 203711
     },
     {
       "path": "scripts/generalImageWorker/serviceScheduler.ts",
