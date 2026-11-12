@@ -26,7 +26,7 @@ function inputContextsMatch(a: CreativeAssignmentInputContextV1 | null, b: Creat
 
 export function AskExperience(props: AskExperienceProps) {
   const { view, draft, onDraftChange, onInput, onKeep, presentation, activeBody, onBodyChange, onShowEditorPanels,
-    onRequestPeek, onClose, onOpenPhoto, onCreateDocument, onTrySample, onReconcileSource, onMarkArea, sourceLabel, slots, composerRef,
+    onRequestPeek, onClose, onOpenPhoto, onCreateDocument, onTrySample, photoPreviewUrl, onReconcileSource, onMarkArea, sourceLabel, slots, composerRef,
     progressive = null, canAdmitCurrentPhoto = false, messages = [], onUseRequestAsDraft, requestDraftDisabledReason = null,
     onComposerCompositionChange, draftFocusHandoff, draftReplacement, taskWorkspaceActive = false } = props;
   const id = useId();
@@ -260,6 +260,8 @@ export function AskExperience(props: AskExperienceProps) {
       </div> : null}
       <div ref={conversationScrollRef} id={`${id}-body-conversation`} data-ask-conversation-scroll="true" hidden={displayBody !== 'conversation'} className={displayBody === 'conversation' ? taskWorkspaceActive ? 'flex min-h-0 flex-1 flex-col overflow-hidden' : 'min-h-32 flex-1 overflow-y-auto overscroll-contain p-3' : 'hidden'}>
         {slots?.workspaceSwitch}
+        {/* The photo the request is about, where the eye already is; on a phone the sheet covers the canvas. */}
+        {!taskWorkspaceActive && simplifiedEmpty && photoPreviewUrl ? <img data-ask-photo-preview="true" src={photoPreviewUrl} alt={sourceLabel ? ASK_COPY.photoPreviewAlt(sourceLabel) : ASK_COPY.photoPreviewAlt(ASK_COPY.source)} className="mx-auto mb-3 max-h-56 w-auto max-w-full rounded border border-border object-contain" /> : null}
         {!taskWorkspaceActive ? <AskConversation view={view} messages={messages} onWithdrawClause={emit}
           onUseRequestAsDraft={onUseRequestAsDraft ? useRequestAsDraft : undefined}
           onReviewRequestReplacement={reviewingReplacement ? (messageId, owner) => {

@@ -38,6 +38,7 @@ import { TasteDecisionCard } from '@/ui/automation/agentRun/creative/partner/tas
 import { TasteComparisonLauncher, tasteComparisonBindingMatchesView } from '@/ui/automation/agentRun/creative/partner/taste/TasteComparisonLauncher';
 import { ReviewedAreasLauncher } from '@/ui/automation/agentRun/creative/partner/regions/ReviewedAreasLauncher';
 import { GeneralImageTaskEntry } from '@/ui/automation/agentRun/generalImage/GeneralImageTaskEntry';
+import { createAskPhotoPreviewUrl } from '@/ui/automation/agentRun/creative/partner/askPhotoPreview';
 import { generalImageSessionSetup } from '@/ui/automation/agentRun/generalImage/generalImageSessionSetup';
 import { CreativePartnerProviderControls } from './CreativePartnerProviderControls';
 import { CREATIVE_PARTNER_HOST_COPY as COPY } from './creativePartnerHostCopy';
@@ -147,6 +148,15 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
   const actionsRef = useRef(actions);
   actionsRef.current = actions;
   const currentDocumentName = useEditorStore(state => state.document?.name ?? null);
+  const currentDocumentId = useEditorStore(state => state.document?.id ?? null);
+  // A picture of the open photo for the empty panel: read once when Ask opens or the document changes, on this device only.
+  const [photoPreviewUrl, setPhotoPreviewUrl] = useState<string | null>(null);
+  useEffect(() => {
+    if (!active || currentDocumentId === null) { setPhotoPreviewUrl(null); return undefined; }
+    // After paint, so opening Ask is never held up by the readback.
+    const timer = window.setTimeout(() => { setPhotoPreviewUrl(createAskPhotoPreviewUrl(actionsRef.current?.sampleMergedPixels?.() ?? null)); }, 0);
+    return () => window.clearTimeout(timer);
+  }, [active, currentDocumentId]);
   const showEditorPanels = useAgentWorkspaceStore(state => state.showEditorPanels);
   const returnToWorkspace = useAgentWorkspaceStore(state => state.returnToWorkspace);
   const peek = useAgentWorkspacePeek();
@@ -679,10 +689,11 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
            `AskExperienceProps` for a host that really does close. */
         onOpenPhoto={() => { void actionsRef.current?.openFilePicker(); }}
         onCreateDocument={actions?.openNewDocumentSetup ? () => { showEditorPanels(); actionsRef.current?.openNewDocumentSetup?.(); } : undefined}
+        photoPreviewUrl={photoPreviewUrl}
         onTrySample={actions?.createSample ? () => { void actionsRef.current?.createSample(); } : undefined}
         onReconcileSource={() => { void admitSource(); }} sourceLabel={view.source ? sourceLabel.current : currentDocumentName ?? undefined}
         messages={messages} composerRef={composerRef} onMarkArea={startRegion}
-        slots={{ workspaceSwitch: <>{generalImageTasksAvailable ? <GeneralImageTaskEntry initialGoal={draft.text} expressRequest={engineRequest} actions={actions} projectId={consumedProjectId && libraryProjects.some(project => project.id === consumedProjectId) ? consumedProjectId : null} projects={libraryProjects.map(({ id, name }) => ({ id, name }))} onOpenChange={open => { setGeneralImageOpen(open); if (open) setBody('conversation'); }} /> : null}</>, legacySwitch: <>{!generalImageOpen ? <section className="mb-3 grid gap-1 border-b border-border pb-3" aria-label={COPY.legacy}>
+        slots={{ workspaceSwitch: <>{!generalImageTasksAvailable && import.meta.env.DEV ? <p data-general-image-engine="absent" className="mb-3 border-b border-border pb-3 text-[12px] leading-5 text-secondary">{COPY.engineAbsent}</p> : null}{generalImageTasksAvailable ? <GeneralImageTaskEntry initialGoal={draft.text} expressRequest={engineRequest} actions={actions} projectId={consumedProjectId && libraryProjects.some(project => project.id === consumedProjectId) ? consumedProjectId : null} projects={libraryProjects.map(({ id, name }) => ({ id, name }))} onOpenChange={open => { setGeneralImageOpen(open); if (open) setBody('conversation'); }} /> : null}</>, legacySwitch: <>{!generalImageOpen ? <section className="mb-3 grid gap-1 border-b border-border pb-3" aria-label={COPY.legacy}>
           <p className="text-[12px] leading-5 text-secondary">{COPY.legacyMeaning}</p>
           {view.publication === 'committing' || view.publication === 'uncertain' ? <p id={`${askIds}-legacy-reason`} className="text-[11px] leading-4 text-secondary">
             {view.publication === 'uncertain' ? COPY.legacyUncertain : COPY.legacyUnavailable}

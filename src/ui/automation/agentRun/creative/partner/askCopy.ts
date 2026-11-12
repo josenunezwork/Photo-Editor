@@ -27,7 +27,7 @@ export const ASK_COPY = Object.freeze({
   pacingDetails: 'Choose How Ask Helps',
   moreOptions: 'More Options',
   dropPhoto: 'Drop a photo anywhere in the window, or choose one.',
-  starters: 'Starting points', trySample: 'Try a Sample',
+  starters: 'Starting points', photoPreviewAlt: (name: string) => `Your photo: ${name}`, trySample: 'Try a Sample',
   keepReassurance: 'Nothing in your document changes until you choose Keep.',
   markArea: 'Mark Area', markUnavailable: 'Prepare a checked draft before marking an area.',
   initialLabel: 'What would you like to change?', correctionLabel: 'What would you change next?',

@@ -62,6 +62,7 @@ export const GENERAL_IMAGE_COPY = Object.freeze({
   expressCapturing: 'Capturing your photo…',
   expressStarting: 'Starting…',
   engineReady: 'Engine connected. Show Me sends your request to it.',
+  engineBounds: (minutes: number, allowance: string) => `Each request can run for up to ${String(minutes)} minutes and spend up to ${allowance} on the model. You can stop it at any time.`,
   engineOffered: 'Engine found. Set up one task to choose what is shared; after that, Show Me sends requests to it.',
   engineOptions: 'Engine Options',
   engineDisconnect: 'Disconnect',

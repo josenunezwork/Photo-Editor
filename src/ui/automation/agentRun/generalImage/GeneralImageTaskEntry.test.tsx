@@ -23,6 +23,8 @@ describe('GeneralImageTaskEntry (ASK2)', () => {
     expect(screen.queryByRole('button', { name: COPY.engineDisconnect })).toBeNull();
     act(() => generalImageSessionSetup.set(setup));
     expect(screen.getByText(COPY.engineReady)).toBeTruthy();
+    // How long and how much, from the limits chosen at setup, before anything is sent.
+    expect(screen.getByText(COPY.engineBounds(20, '$0.90'))).toBeTruthy();
     expect(screen.getByRole('button', { name: COPY.engineOptions })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: COPY.engineDisconnect }));
     expect(generalImageSessionSetup.get()).toBeNull();

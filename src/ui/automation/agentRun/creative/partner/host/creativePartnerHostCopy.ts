@@ -35,6 +35,8 @@ export const CREATIVE_PARTNER_HOST_COPY = Object.freeze({
   refreshSavedReviews: 'Refresh Saved Reviews',
   savedSeriesPartial: 'Some saved project records could not be read. Refresh to try the remaining records again.',
   savedSeriesPartialWithReviews: 'Some saved project records could not be read. Shown reviews are available; refresh to try the remaining records again.',
+  // Development builds only: the standalone artifact carries no engine connection (ADR 0046, ADR 0090).
+  engineAbsent: 'The image engine is not part of this build. Start the editor with “npm run dev:engine” and the engine with “npm run engine” to use it here.',
   legacyMeaning: 'For a multi-step edit with pace and review controls, use Agent Run.',
   legacyUnavailable: 'Wait for this Keep to settle before ending Ask',
   legacyUncertain: 'The current edit could not be confirmed. Recover the known outcome before opening Agent Run.',

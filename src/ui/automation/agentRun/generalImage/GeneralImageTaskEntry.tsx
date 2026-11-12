@@ -3,6 +3,7 @@ import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { ASK_CONTROL_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { GENERAL_IMAGE_COPY as COPY } from './generalImageCopy';
 import { generalImageSessionSetup } from './generalImageSessionSetup';
+import { GENERAL_IMAGE_LIMITS } from '@/lib/automation/generalImage/types';
 
 interface HostProps {
   readonly initialGoal: string;
@@ -49,6 +50,8 @@ export function GeneralImageTaskEntry({ initialGoal, actions, projectId, project
   if (Host) return <div ref={task} className="flex h-full min-h-0 flex-1 flex-col"><Host key={express?.id ?? 'manual'} initialGoal={express?.goal ?? initialGoal} express={express !== null} actions={actions} projectId={projectId} projects={projects} onClose={() => { restoreFocus.current = true; onOpenChange?.(false); setHost(null); setExpress(null); }} /></div>;
   return <section className="grid gap-1 border-b border-border pb-3" aria-label={COPY.launch}>
     <p className="text-[12px] leading-5 text-secondary" data-general-image-engine={setup ? 'ready' : offered ? 'offered' : 'none'}>{setup ? COPY.engineReady : offered ? COPY.engineOffered : COPY.launchMeaning}</p>
+    {/* The limits a person agreed to at setup, said before they send: the honest answer to how long and how much. */}
+    {setup ? <p className="text-[11px] leading-4 text-secondary" data-general-image-engine-bounds="true">{COPY.engineBounds(Math.round(GENERAL_IMAGE_LIMITS.taskTimeoutMs / 60_000), new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(setup.maxModelCostMicros / 1_000_000))}</p> : null}
     {failed ? <p role="status" className="text-[12px] leading-5 text-secondary">{COPY.unavailable}</p> : null}
     <div className="flex flex-wrap gap-2">
       <button ref={launch} type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => open()}>{setup ? COPY.engineOptions : COPY.launch}</button>

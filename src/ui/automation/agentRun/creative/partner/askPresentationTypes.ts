@@ -93,6 +93,8 @@ export interface AskExperienceProps {
   readonly onClose?: () => void;
   readonly onOpenPhoto?: () => void;
   readonly onCreateDocument?: () => void;
+  /** A small on-device picture of the open photo, shown before a first request. */
+  readonly photoPreviewUrl?: string | null;
   /** Opens the bundled sample so a first-time visitor can try a request without a photo of their own. */
   readonly onTrySample?: () => void;
   readonly onReconcileSource?: () => void;

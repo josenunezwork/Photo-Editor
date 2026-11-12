@@ -38,6 +38,13 @@ describe('Ask controlled continuity and admission', () => {
     expect(screen.getAllByText('Agent Run offer')).toHaveLength(1);
   });
 
+  it('shows the photo before a first request and not after one', () => {
+    const view = render(<AskExperience {...props({ view: creativeAssignmentViewFixtureV1({ brief: null }), sourceLabel: 'Portrait', photoPreviewUrl: 'data:image/png;base64,AAAA' })} />);
+    expect(screen.getByAltText(ASK_COPY.photoPreviewAlt('Portrait')).getAttribute('src')).toBe('data:image/png;base64,AAAA');
+    view.rerender(<AskExperience {...props({ sourceLabel: 'Portrait', photoPreviewUrl: 'data:image/png;base64,AAAA' })} />);
+    expect(screen.queryByAltText(ASK_COPY.photoPreviewAlt('Portrait'))).toBeNull();
+  });
+
   it('withdraws the starters once the composer holds words', () => {
     const view = creativeAssignmentViewFixtureV1({ brief: null });
     render(<AskExperience {...props({ view, draft: { text: 'Warmer', context: view.inputContext } })} />);
