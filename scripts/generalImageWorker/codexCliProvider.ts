@@ -16,6 +16,7 @@ import {
 } from './codexCliProcess';
 
 export const CODEX_CLI_PLANNER_PROVIDER = 'codex-cli' as const;
+export const CODEX_CLI_USAGE_LIMIT = 'The Codex CLI has reached its usage limit, so every planner and critic turn is refused. Run the codex command to see when it resets, or choose another --planner-provider.';
 export const CODEX_CLI_PLANNER_ADAPTER_REVISION = 'codex-cli-exec-json-v1' as const;
 export const CODEX_CLI_PLANNER_MAX_INPUT = 64_000;
 export const CODEX_CLI_PLANNER_MAX_OUTPUT = 8192;
@@ -148,6 +149,8 @@ export function createCodexCliGeneralImageProviderBackend(options: CodexCliGener
         if (process.failure === 'spawn-error' && process.pid === null) verified = null;
         if (signal.aborted) throw aborted();
         if (process.failure !== null || process.exitCode !== 0) {
+          // The runner keeps one fact from a failed stream: whether the CLI said its usage limit was reached.
+          if (result.usageLimited && reported !== CODEX_CLI_USAGE_LIMIT) { reported = CODEX_CLI_USAGE_LIMIT; options.onUnavailable?.(CODEX_CLI_USAGE_LIMIT); }
           throw new GeneralImageModelTurnError('provider-refused', process.pid === null ? null : hold, `codex-cli:process:${process.failure ?? 'exit'}`);
         }
         stage = 'admission';

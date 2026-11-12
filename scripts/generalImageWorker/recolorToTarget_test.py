@@ -65,6 +65,46 @@ class RecolorToTarget(unittest.TestCase):
         self.assertEqual(result["measurements"]["lightnessMatched"], 0)
         self.assertLess(result["measurements"]["deltaE2000After"], 3.0)
 
+    def test_leaves_labels_and_lettering_on_the_surface_as_they_were(self):
+        image, mask = surface()
+        image[40:52, 50:90, :3] = (245, 245, 242)   # a white number plate
+        image[44:48, 55:85, :3] = (20, 20, 22)      # dark numerals on it
+        image[70:76, 100:106, :3] = (150, 152, 155)  # a chrome lock
+        result = recolor(image, mask, (30, 70, 160))
+        pixels = result["pixels"]
+        for y, x in ((41, 51), (46, 60), (72, 102)):
+            self.assertTrue((pixels[y, x] == image[y, x]).all(), (y, x))
+        self.assertGreater(int(pixels[60, 80, 2]), int(pixels[60, 80, 0]))
+        self.assertLess(result["measurements"]["deltaE2000After"], 2.0)
+        self.assertGreater(result["measurements"]["detailPixelsKept"], 300)
+        everything = recolor(image, mask, (30, 70, 160), keep_details=False)
+        self.assertFalse((everything["pixels"][41, 51] == image[41, 51]).all())
+        self.assertEqual(everything["measurements"]["detailPixelsKept"], 0)
+
+    def test_grows_into_a_rim_and_holes_of_the_surface_colour_and_nowhere_else(self):
+        image, panel = surface()
+        # A segmentation mask two pixels short of the panel edge, with a hole in it.
+        short = np.zeros((H, W), bool)
+        short[22:98, 32:128] = True
+        short[50:56, 60:66] = False
+        result = recolor(image, short, (30, 70, 160), feather_px=0.0)
+        pixels = result["pixels"]
+        blue = pixels[..., 2].astype(int) > pixels[..., 0].astype(int)
+        self.assertTrue(blue[panel].all(), "the rim and the hole are recoloured too")
+        self.assertTrue((pixels[~panel] == image[~panel]).all(), "the backdrop is not the surface colour and is untouched")
+        self.assertEqual(result["measurements"]["grownPixels"], int(panel.sum() - short.sum()))
+        strict = recolor(image, short, (30, 70, 160), grow_px=0)
+        self.assertTrue((strict["pixels"][~short] == image[~short]).all())
+        self.assertEqual(strict["measurements"]["grownPixels"], 0)
+
+    def test_recolours_all_of_a_neutral_surface(self):
+        image, mask = surface()
+        image[mask, :3] = (128, 128, 128)
+        image[40:52, 50:90, :3] = (245, 245, 242)
+        result = recolor(image, mask, (30, 70, 160))
+        self.assertEqual(result["measurements"]["detailPixelsKept"], 0)
+        self.assertFalse((result["pixels"][41, 51] == image[41, 51]).all())
+
     def test_strength_zero_is_the_identity_and_bad_inputs_are_refused(self):
         image, mask = surface()
         self.assertTrue((recolor(image, mask, (30, 70, 160), strength=0.0)["pixels"] == image).all())
@@ -74,6 +114,7 @@ class RecolorToTarget(unittest.TestCase):
             lambda: recolor(image, np.zeros((H, W), bool), (0, 0, 0)),
             lambda: recolor(image, mask, (0, 0, 300)),
             lambda: recolor(image, mask, (0, 0, 0), strength=2),
+            lambda: recolor(image, mask, (0, 0, 0), grow_px=9),
         ):
             self.assertRaises(ValueError, call)
 

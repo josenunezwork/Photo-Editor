@@ -47,7 +47,8 @@ class ProductFrame(unittest.TestCase):
         self.assertLess(abs(m["centreOffsetY"]), 0.005)
         self.assertEqual(m["backgroundWhiteFraction"], 1.0)
         self.assertEqual(m["backgroundDarkestChannel"], 255)
-        self.assertAlmostEqual(m["scale"], 0.875 / 0.5)
+        # The default one-pixel inset makes the placed subject two pixels shorter, so the scale is a touch above 1.75.
+        self.assertAlmostEqual(m["scale"], 0.875 / (198 / 400), places=4)
         self.assertEqual(m["fillLongestBefore"], 0.5)
         pixels = result["pixels"]
         self.assertEqual(pixels.shape, image.shape)
@@ -70,6 +71,20 @@ class ProductFrame(unittest.TestCase):
             self.assertTrue((result["pixels"][..., 3] == image[..., 3]).all())
             self.assertAlmostEqual(result["measurements"]["fillLongest"], 0.875, delta=0.01)
 
+    def test_the_default_inset_drops_a_contaminated_rim(self):
+        image, mask = shot()
+        # A segmentation mask one pixel too generous: its rim is the old backdrop colour.
+        loose = np.zeros((H, W), bool)
+        loose[59:261, 39:141] = True
+        kept = fit(image, loose, feather_px=0.0, edge_inset_px=0)["pixels"]
+        clean = fit(image, loose, feather_px=0.0)["pixels"]
+        # The backdrop is warmer than white and the product is blue: a non-white pixel with red at or above blue is backdrop.
+        backdrop = lambda pixels: int(((pixels[..., :3].min(axis=-1) < 250) & (pixels[..., 0].astype(int) >= pixels[..., 2].astype(int))).sum())
+        self.assertGreater(backdrop(kept), 500)
+        self.assertEqual(backdrop(clean), 0)
+        self.assertEqual(fit(image, loose)["measurements"]["edgeInsetPx"], 1)
+        self.assertAlmostEqual(fit(image, loose)["measurements"]["fillLongest"], 0.875, delta=0.01)
+
     def test_refuses_bad_inputs(self):
         image, mask = shot()
         for call in (
@@ -79,6 +94,7 @@ class ProductFrame(unittest.TestCase):
             lambda: measure(image, mask, white_tolerance=99),
             lambda: fit(image, mask, fill=1.2),
             lambda: fit(image, mask, background=(300, 0, 0)),
+            lambda: fit(image, mask, edge_inset_px=9),
             lambda: fit(*shot(10, 10, 30, 30)),
         ):
             self.assertRaises(ValueError, call)

@@ -66,7 +66,7 @@ export function codexCliArguments(input: { model: string; effort: CodexCliEffort
   return [...fixed, '--output-schema', input.schemaPath, '-o', input.lastMessagePath, ...input.imagePaths.flatMap(path => ['--image', path])];
 }
 export interface CodexProcessReceipt { readonly pid: number | null; readonly exitCode: number | null; readonly seconds: number; readonly stdoutBytes: number; readonly stderrBytes: number; readonly lastMessageBytes: number; readonly signalFailures: number; readonly groupAbsent: boolean; readonly workspaceRemoved: boolean; readonly retainedWorkspace: string | null; readonly failure: 'spawn-error' | 'stdin-error' | 'output-limit' | 'last-message-limit' | 'aborted' | 'deadline' | 'cleanup-uncertain' | null }
-export interface CodexProcessResult { readonly stdout: Uint8Array; readonly lastMessage: Uint8Array; readonly receipt: CodexProcessReceipt }
+export interface CodexProcessResult { readonly stdout: Uint8Array; readonly lastMessage: Uint8Array; readonly receipt: CodexProcessReceipt; /** Set when a failed run's stream said the account's usage limit was reached; the stream itself is not returned. */ readonly usageLimited?: true }
 export interface CodexProcessInput { readonly executable: VerifiedClaudeExecutable; readonly model: string; readonly effort: CodexCliEffort; readonly prompt: string; readonly schemaText: string; readonly images: readonly { name: string; bytes: Uint8Array }[]; readonly deadline: number; readonly onStart?: (pid: number) => unknown; readonly beforeDispatch?: () => void }
 export async function runCodexCliProcess(input: CodexProcessInput, signal: AbortSignal): Promise<CodexProcessResult> {
   active(signal, input.deadline);
@@ -150,5 +150,8 @@ export async function runCodexCliProcess(input: CodexProcessInput, signal: Abort
     else if (performance.now() >= input.deadline) failure ??= 'deadline';
   }
   const receipt: CodexProcessReceipt = Object.freeze({ pid, exitCode, seconds: (performance.now() - start) / 1000, stdoutBytes, stderrBytes, lastMessageBytes, signalFailures, groupAbsent: absent, workspaceRemoved: removed, retainedWorkspace: removed ? null : workspace, failure });
-  return Object.freeze({ stdout: failure === null && exitCode === 0 ? Buffer.concat(chunks) : new Uint8Array(), lastMessage: failure === null && exitCode === 0 ? lastMessage : new Uint8Array(), receipt });
+  const succeeded = failure === null && exitCode === 0;
+  // A failed run returns no bytes; whether it failed on the usage limit is the one fact kept from them.
+  const usageLimited = !succeeded && /hit your usage limit/i.test(Buffer.concat(chunks).subarray(0, 65_536).toString('utf8'));
+  return Object.freeze({ stdout: succeeded ? Buffer.concat(chunks) : new Uint8Array(), lastMessage: succeeded ? lastMessage : new Uint8Array(), receipt, ...(usageLimited ? { usageLimited: true as const } : {}) });
 }

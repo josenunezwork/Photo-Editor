@@ -8,7 +8,7 @@ light and returns the same measurements for the result. Both keep the source can
 import numpy as _pf_np
 from scipy import ndimage as _pf_ndi
 
-PRODUCT_FRAME_REVISION = "product-frame-v1"
+PRODUCT_FRAME_REVISION = "product-frame-v2"
 _pf_MAX_PIXELS = 4_194_304
 _pf_MAX_ENLARGEMENT = 4.0
 
@@ -77,11 +77,12 @@ def _pf_srgb8(values):
     return _pf_np.rint(_pf_np.where(v <= 0.0031308, v * 12.92, 1.055 * v ** (1.0 / 2.4) - 0.055) * 255.0).astype(_pf_np.uint8)
 
 
-def fit_product_to_frame(image_rgba, subject_mask, *, fill=0.875, background=(255, 255, 255), feather_px=1.0):
+def fit_product_to_frame(image_rgba, subject_mask, *, fill=0.875, background=(255, 255, 255), feather_px=1.0, edge_inset_px=1):
     """Rescales the subject so its longest side fills `fill` of the frame, centred on a flat background.
 
     fill is 0.3-0.98 (0.875 targets an 85 percent rule with margin). feather_px (0-4) softens the mask edge before the
-    resample. Enlarging more than 4x is refused: the subject is too small to hold up. The result is source-sized with the
+    resample. edge_inset_px (0-4, default 1) first pulls the mask in by that many pixels: the outermost pixels of a
+    segmentation mask are part old background, and on a new background they show as a fringe. Enlarging more than 4x is refused: the subject is too small to hold up. The result is source-sized with the
     source alpha channel; the returned measurements describe the result.
     """
     image, alpha, height, width = _pf_inputs(image_rgba, subject_mask)
@@ -89,10 +90,18 @@ def fit_product_to_frame(image_rgba, subject_mask, *, fill=0.875, background=(25
         raise ValueError("fill must be between 0.3 and 0.98")
     if not isinstance(feather_px, (int, float)) or isinstance(feather_px, bool) or not 0.0 <= feather_px <= 4.0:
         raise ValueError("feather_px must be between 0 and 4")
+    if isinstance(edge_inset_px, bool) or not isinstance(edge_inset_px, int) or not 0 <= edge_inset_px <= 4:
+        raise ValueError("edge_inset_px must be an integer from 0 to 4")
     colour = _pf_np.asarray(background)
     if colour.shape != (3,) or not _pf_np.all((colour >= 0) & (colour <= 255)):
         raise ValueError("background must be three sRGB values from 0 to 255")
     before = _pf_measure(image, alpha, 0)
+    if edge_inset_px > 0:
+        inset = _pf_ndi.binary_erosion(alpha > 0.5, iterations=edge_inset_px)
+        # A subject too thin to survive the inset keeps its mask rather than vanishing.
+        if inset.any():
+            alpha = _pf_np.where(inset, alpha, 0.0).astype(_pf_np.float32)
+            before = dict(before, **{key: value for key, value in _pf_measure(image, alpha, 0).items() if key.startswith("bbox")})
     x0, y0, x1, y1 = before["bboxX0"], before["bboxY0"], before["bboxX1"], before["bboxY1"]
     scale = fill / max((x1 - x0) / width, (y1 - y0) / height)
     if scale > _pf_MAX_ENLARGEMENT:
@@ -144,4 +153,5 @@ def fit_product_to_frame(image_rgba, subject_mask, *, fill=0.875, background=(25
     measurements = _pf_measure(pixels, canvas_alpha, 0)
     measurements["scale"] = round(float(scale), 6)
     measurements["fillLongestBefore"] = before["fillLongest"]
+    measurements["edgeInsetPx"] = edge_inset_px
     return {"revision": PRODUCT_FRAME_REVISION, "pixels": pixels, "subject_alpha": canvas_alpha, "measurements": measurements}

@@ -2069,3 +2069,24 @@ toolkit sandbox and, where stated, SAM 3.1, with the Codex CLI as planner and cr
 
 These are single tasks on one synthetic scene and one composite, not a wave: they show the paths work and what a planner
 does with them, not an acceptance rate. The helper's default strength was left alone; its tests cap it on purpose.
+
+### General-image harness round 5: real composite, recolour and framing (2026-11-12)
+
+Run on one of the owner's composites with SAM 3.1 and the Codex CLI until that CLI reached its usage limit; the last
+two changes were then measured offline on the same photo with real SAM masks and in the toolkit container.
+
+- **Recolour keeps details.** On the real photo `recolor_to_target` hit the swatch on its first step (CIEDE2000 0.06)
+  but tinted the white number plates and locks, and the critic called that a preservation regression three times (19
+  calls, 532 s, delivered as minor). The helper now recolours a pixel in proportion to how much of the surface's own
+  saturation it carries, so neutral details stay. A first threshold on chromaticity distance kept 30% of the object;
+  the saturation-relative one keeps 2%, the plates and locks.
+- **Recolour reaches the edge.** A segmentation mask stops a pixel or two short and leaves a rim of the old colour. The
+  helper now grows up to 2 px, and fills holes, into pixels that are plainly the surface's colour and nowhere else
+  (5,992 pixels on the photo), and feathers after growing.
+- **Framing drops the contaminated rim.** `fit_product_to_frame` pulls the mask in one pixel by default; a real run
+  had needed a third attempt to clear an edge fringe (14 calls, 387 s, accepted).
+- **Clear refusals.** A Codex CLI at its usage limit now says so once, as the Claude CLI does for an expired sign-in.
+- **Live-task receipts** now save every candidate image and record what a refused step asked for.
+
+Not measured: whether the detail and edge changes make the critic accept the recolour on the first attempt. The Codex
+CLI ran out before that rerun; the visual check is the before/after render of the same photo.

@@ -16,10 +16,10 @@ export const GENERAL_IMAGE_HARMONIZE_HELPER_REVISION = 'harmonize-subject-to-sce
 export const GENERAL_IMAGE_HARMONIZE_HELPER_NAME = 'harmonize_subject_to_scene' as const;
 export const GENERAL_IMAGE_CONTACT_SHADOW_HELPER_REVISION = 'add-contact-shadow-v2' as const;
 export const GENERAL_IMAGE_CONTACT_SHADOW_HELPER_NAME = 'add_contact_shadow' as const;
-export const GENERAL_IMAGE_PRODUCT_FRAME_HELPER_REVISION = 'product-frame-v1' as const;
+export const GENERAL_IMAGE_PRODUCT_FRAME_HELPER_REVISION = 'product-frame-v2' as const;
 export const GENERAL_IMAGE_MEASURE_PRODUCT_FRAME_HELPER_NAME = 'measure_product_frame' as const;
 export const GENERAL_IMAGE_FIT_PRODUCT_TO_FRAME_HELPER_NAME = 'fit_product_to_frame' as const;
-export const GENERAL_IMAGE_RECOLOR_TO_TARGET_HELPER_REVISION = 'recolor-to-target-v2' as const;
+export const GENERAL_IMAGE_RECOLOR_TO_TARGET_HELPER_REVISION = 'recolor-to-target-v4' as const;
 export const GENERAL_IMAGE_RECOLOR_TO_TARGET_HELPER_NAME = 'recolor_to_target' as const;
 export type GeneralImagePythonHelperName = typeof GENERAL_IMAGE_DEFRINGE_HELPER_NAME | typeof GENERAL_IMAGE_HARMONIZE_HELPER_NAME | typeof GENERAL_IMAGE_CONTACT_SHADOW_HELPER_NAME
   | typeof GENERAL_IMAGE_MEASURE_PRODUCT_FRAME_HELPER_NAME | typeof GENERAL_IMAGE_FIT_PRODUCT_TO_FRAME_HELPER_NAME | typeof GENERAL_IMAGE_RECOLOR_TO_TARGET_HELPER_NAME;

@@ -58,6 +58,15 @@ export function liveTaskOptions(args: readonly string[]): LiveTaskOptions {
   });
 }
 
+/** What a refused request asked for, without its pixels or program text. */
+export function refusedRequest(body: unknown): unknown {
+  if (typeof body !== 'string') return null;
+  try {
+    const value = JSON.parse(body) as Record<string, unknown>;
+    return Object.fromEntries(Object.entries(value).filter(([key]) => ['operation', 'targetRegionId', 'maskRegionIds', 'role', 'routing', 'intentEpoch'].includes(key)));
+  } catch { return null; }
+}
+
 async function pngAsset(path: string, id: 'source' | 'mask'): Promise<GeneralImageAsset> {
   const pixels = await decodePngPixels(new Uint8Array(await readFile(path)));
   if (pixels.width * pixels.height > GENERAL_IMAGE_LIMITS.maxPixels) throw new Error(`${path} is larger than ${GENERAL_IMAGE_LIMITS.maxPixels} pixels.`);
@@ -87,6 +96,7 @@ async function runLiveTask(args: readonly string[]): Promise<void> {
   };
   const sam31 = options.sam31 ? new Sam31Runner(options.sam31) : undefined;
   const backend = createGeneralImageLauncherBackend(planner, process.env, 'live-task');
+  // The launcher prints why a CLI planner is unavailable (not signed in, usage limit, unapproved build) on stderr.
   const token = 'd'.repeat(64);
   const service = createGeneralImageWorkerService({ backend, runner, ...(sam31 ? { sam31 } : {}), origin: ORIGIN, token, workerId: 'live-task' });
   await service.listen();
@@ -96,7 +106,7 @@ async function runLiveTask(args: readonly string[]): Promise<void> {
     const headers = new Headers(init?.headers); headers.set('Origin', ORIGIN);
     const response = await original(input, { ...init, headers });
     const url = String(input);
-    if (url.startsWith('http://127.0.0.1') && response.status !== 200 && !url.endsWith('/cancel')) steps.push({ kind: 'refused', route: url.split('/v1/')[1] ?? url, status: response.status, body: (await response.clone().text()).slice(0, 200) });
+    if (url.startsWith('http://127.0.0.1') && response.status !== 200 && !url.endsWith('/cancel')) steps.push({ kind: 'refused', route: url.split('/v1/')[1] ?? url, status: response.status, body: (await response.clone().text()).slice(0, 200), asked: refusedRequest(init?.body) });
     return response;
   }) as typeof fetch;
   try {
@@ -107,12 +117,17 @@ async function runLiveTask(args: readonly string[]): Promise<void> {
     await controller.start({ goal: options.goal, assets: mask ? [source, mask] : [source], binding: { documentId: 'live-task', revision: 1, generation: 1 }, sourceKey: null, sharePreviews: true, maxImageCostMicros: 0, maxModelCostMicros: options.maxModelCostMicros });
     const view = controller.getSnapshot();
     const delivered = view.candidates.find(candidate => candidate.id === view.selectedCandidateId) ?? null;
+    // Every candidate is kept, not only the delivered one: a result the task declined to deliver is often the one to look at.
+    for (const candidate of view.candidates) {
+      const pixels = decodeGeneralImagePixels(candidate.pixels);
+      if (pixels) await writeFile(join(options.out, `${candidate.id}.png`), encodeRgba8Png({ width: candidate.pixels.width, height: candidate.pixels.height, data: pixels }));
+    }
     const bytes = delivered ? decodeGeneralImagePixels(delivered.pixels) : null;
     if (delivered && bytes) await writeFile(join(options.out, 'result.png'), encodeRgba8Png({ width: delivered.pixels.width, height: delivered.pixels.height, data: bytes }));
     const receipt = {
       plannerProvider: planner.plannerProvider, goal: options.goal, seconds: Math.round((Date.now() - started) / 1000), phase: view.phase, terminalReason: view.terminalReason ?? null, summary: view.summary,
       modelCalls: view.modelCalls, delivered: delivered ? { candidateId: delivered.id, basis: view.delivery?.basis ?? null, file: 'result.png' } : null,
-      candidates: view.candidates.map(candidate => ({ id: candidate.id, review: candidate.review, hardChecks: candidate.hardChecks, reviewSummary: candidate.reviewSummary })),
+      candidates: view.candidates.map(candidate => ({ id: candidate.id, file: `${candidate.id}.png`, review: candidate.review, hardChecks: candidate.hardChecks, reviewSummary: candidate.reviewSummary })),
       regions: (view.regions ?? []).map(region => ({ id: region.id, coverage: region.coverage, bounds: region.bounds })), steps,
     };
     await writeFile(join(options.out, 'receipt.json'), JSON.stringify(receipt, null, 2) + '\n');

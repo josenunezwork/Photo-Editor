@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
 import { parseGeneralImageModelReceipt, parseGeneralImageModelRoutingPolicy } from '@/lib/automation/generalImage/modelRouting';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest, type GeneralImageModelRoute } from '@/lib/automation/generalImage/types';
-import { createCodexCliGeneralImageProviderBackend, createCodexCliRoutingPolicy, type CodexCliGeneralImageProviderOptions, type CodexCliTurnDiagnostic } from './codexCliProvider';
+import { CODEX_CLI_USAGE_LIMIT, createCodexCliGeneralImageProviderBackend, createCodexCliRoutingPolicy, type CodexCliGeneralImageProviderOptions, type CodexCliTurnDiagnostic } from './codexCliProvider';
 import { admitCodexStream, projectCodexRequest } from './codexCliProtocol';
 import { CodexCliCleanupUncertainError, runCodexCliProcess, verifyCodexExecutable, type CodexProcessResult, type VerifiedClaudeExecutable } from './codexCliProcess';
 
@@ -103,6 +103,14 @@ describe('Codex CLI planner/critic backend with injected process results', () =>
   it('refuses a turn whose reported usage exceeds the policy token limits', async () => {
     vi.mocked(runCodexCliProcess).mockResolvedValueOnce(success(stream(finish, MODEL, { input_tokens: 64_001, output_tokens: 1 })));
     await expect(backend().propose(request, signal())).rejects.toMatchObject({ reason: 'provider-refused', receipt: { usage: null } });
+  });
+  it('says once that the CLI reached its usage limit when the CLI reports that, and nothing for another failure', async () => {
+    const said = vi.fn();
+    const failed = (usageLimited: boolean) => ({ stdout: new Uint8Array(), lastMessage: new Uint8Array(), receipt: { ...processReceipt, exitCode: 1 }, ...(usageLimited ? { usageLimited: true as const } : {}) });
+    vi.mocked(runCodexCliProcess).mockResolvedValueOnce(failed(true)).mockResolvedValueOnce(failed(true)).mockResolvedValueOnce(failed(false));
+    const provider = backend({ onUnavailable: said });
+    for (let turn = 0; turn < 3; turn++) await expect(provider.propose(request, signal())).rejects.toMatchObject({ reason: 'provider-refused' });
+    expect(said.mock.calls).toEqual([[CODEX_CLI_USAGE_LIMIT]]);
   });
   it('maps a nonzero exit to a provider refusal', async () => {
     vi.mocked(runCodexCliProcess).mockResolvedValueOnce({ stdout: new Uint8Array(), lastMessage: new Uint8Array(), receipt: { ...processReceipt, exitCode: 1 } });
