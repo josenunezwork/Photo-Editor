@@ -32,6 +32,9 @@ import { CreativePartnerWorkspaceHost, creativePartnerSeriesContextSelectionV1, 
 
 const actions = vi.hoisted(() => ({ createCreativePartnerSession: vi.fn(), openFilePicker: vi.fn() }));
 vi.mock('@/ui/canvas/CanvasActionsContext', () => ({ useCanvasActions: () => actions }));
+vi.mock('@/ui/automation/agentRun/generalImage/GeneralImageTaskHost', () => ({
+  GeneralImageTaskHost: ({ initialGoal, express }: { initialGoal: string; express?: boolean }) => <div data-testid="engine-task" data-express={String(!!express)}>{initialGoal}</div>,
+}));
 
 const seriesHost = vi.hoisted(() => ({ runtime: { dispose: vi.fn(), stop: vi.fn(), prepare: vi.fn() }, get: vi.fn(), peek: vi.fn(() => null) }));
 vi.mock('@/ui/automation/agentRun/creative/partner/creativePartnerSeriesHost', () => ({
@@ -575,6 +578,25 @@ describe('Ask production workspace host', () => {
     expect(admitSource).toHaveBeenCalledExactlyOnceWith(document);
     expect(dispatch).toHaveBeenCalledWith({ type: 'submit', text: 'Warmer overall', context: null });
     expect((composer as HTMLTextAreaElement).value).toBe('');
+  });
+
+  it('sends a first request to the image engine only while a hand-made setup is remembered (ASK2)', async () => {
+    const { generalImageSessionSetup } = await import('@/ui/automation/agentRun/generalImage/generalImageSessionSetup');
+    const { dispatch, admitSource } = sessionFixture();
+    render(<CreativePartnerWorkspaceHost active presentation="column" onLegacy={vi.fn()} />);
+    const composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
+    try {
+      act(() => generalImageSessionSetup.set({ pairingAddress: 'pair', sharePreviews: true, maxModelCostMicros: 900_000, pace: 'until-accepted' }));
+      act(() => useEditorStore.setState({ document: createBlankDocument(9, 5, 'Product') }));
+      fireEvent.change(composer, { target: { value: 'Put it on white' } });
+      fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submit }));
+      const task = await screen.findByTestId('engine-task');
+      expect(task.dataset.express).toBe('true');
+      expect(task.textContent).toBe('Put it on white');
+      // The on-device Ask route was not asked, and no photo was admitted to it.
+      expect(dispatch).not.toHaveBeenCalled();
+      expect(admitSource).not.toHaveBeenCalled();
+    } finally { generalImageSessionSetup.clear(); }
   });
 
   it('preserves newer same-text editing across initial source admission', async () => {

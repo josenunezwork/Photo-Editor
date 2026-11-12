@@ -38,6 +38,7 @@ import { TasteDecisionCard } from '@/ui/automation/agentRun/creative/partner/tas
 import { TasteComparisonLauncher, tasteComparisonBindingMatchesView } from '@/ui/automation/agentRun/creative/partner/taste/TasteComparisonLauncher';
 import { ReviewedAreasLauncher } from '@/ui/automation/agentRun/creative/partner/regions/ReviewedAreasLauncher';
 import { GeneralImageTaskEntry } from '@/ui/automation/agentRun/generalImage/GeneralImageTaskEntry';
+import { generalImageSessionSetup } from '@/ui/automation/agentRun/generalImage/generalImageSessionSetup';
 import { CreativePartnerProviderControls } from './CreativePartnerProviderControls';
 import { CREATIVE_PARTNER_HOST_COPY as COPY } from './creativePartnerHostCopy';
 import { useAskInitialRequest } from './useAskInitialRequest';
@@ -196,6 +197,7 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
   }, [active, draft.text, editDraft, pendingDraft, publishDraft]);
   const [body, setBody] = useState<AskBodyView>('conversation');
   const [generalImageOpen, setGeneralImageOpen] = useState(false);
+  const [engineRequest, setEngineRequest] = useState<Readonly<{ id: number; goal: string }> | null>(null);
   const [seriesRuntime, setSeriesRuntime] = useState<CreativePartnerSeriesRuntimeV1 | null>(null);
   const [savedSeries, setSavedSeries] = useState<readonly SavedSeriesReviewView[]>([]);
   const [savedSeriesStatus, setSavedSeriesStatus] = useState<'idle' | 'loading' | 'ready' | 'partial' | 'unavailable'>('idle');
@@ -506,6 +508,16 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
     }
     return result;
   };
+  // ASK2: once this person has set up one engine task in this page session, a first request from Ask's own box
+  // goes to the engine with that same setup. Everything else is the ordinary Ask input.
+  const askInput: typeof onInput = (input, scopeSettled, expectedSession) => {
+    if (generalImageTasksAvailable && input.type === 'submit' && view?.brief === null && !generalImageOpen && generalImageSessionSetup.get() !== null) {
+      setEngineRequest(previous => ({ id: (previous?.id ?? 0) + 1, goal: input.text }));
+      changeDraft({ text: '', context: null });
+      return;
+    }
+    return onInput(input, scopeSettled, expectedSession);
+  };
   const adoptDemonstratedDirection = (captured: CreativePartnerCanvasSessionV1) => {
     publishDraft(rebindDemonstratedDraftV1(draftRef.current, captured, sessionRef.current));
   };
@@ -635,7 +647,7 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
           <p id={`${askIds}-pending-request-meaning`} className="text-[11px] leading-4 text-secondary">{COPY.pendingRequestMeaning}</p>
         </> : null}
       </div> : null}
-      <AskExperience view={view} draft={draft} onDraftChange={changeDraft} onInput={onInput}
+      <AskExperience view={view} draft={draft} onDraftChange={changeDraft} onInput={askInput}
         onUseRequestAsDraft={useRequestAsDraft} requestDraftDisabledReason={requestDraftRefusal()}
         draftReplacement={{ hasPrevious: draftReplacement.state.previous !== null, notice: draftReplacement.state.notice,
           announcement: draftReplacement.state.noticeRevision === view.viewRevision ? draftReplacement.state.notice : null,
@@ -669,7 +681,7 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
         onCreateDocument={actions?.openNewDocumentSetup ? () => { showEditorPanels(); actionsRef.current?.openNewDocumentSetup?.(); } : undefined}
         onReconcileSource={() => { void admitSource(); }} sourceLabel={view.source ? sourceLabel.current : currentDocumentName ?? undefined}
         messages={messages} composerRef={composerRef} onMarkArea={startRegion}
-        slots={{ workspaceSwitch: <>{generalImageTasksAvailable ? <GeneralImageTaskEntry initialGoal={draft.text} actions={actions} projectId={consumedProjectId && libraryProjects.some(project => project.id === consumedProjectId) ? consumedProjectId : null} projects={libraryProjects.map(({ id, name }) => ({ id, name }))} onOpenChange={open => { setGeneralImageOpen(open); if (open) setBody('conversation'); }} /> : null}</>, legacySwitch: <>{!generalImageOpen ? <section className="mb-3 grid gap-1 border-b border-border pb-3" aria-label={COPY.legacy}>
+        slots={{ workspaceSwitch: <>{generalImageTasksAvailable ? <GeneralImageTaskEntry initialGoal={draft.text} expressRequest={engineRequest} actions={actions} projectId={consumedProjectId && libraryProjects.some(project => project.id === consumedProjectId) ? consumedProjectId : null} projects={libraryProjects.map(({ id, name }) => ({ id, name }))} onOpenChange={open => { setGeneralImageOpen(open); if (open) setBody('conversation'); }} /> : null}</>, legacySwitch: <>{!generalImageOpen ? <section className="mb-3 grid gap-1 border-b border-border pb-3" aria-label={COPY.legacy}>
           <p className="text-[12px] leading-5 text-secondary">{COPY.legacyMeaning}</p>
           {view.publication === 'committing' || view.publication === 'uncertain' ? <p id={`${askIds}-legacy-reason`} className="text-[11px] leading-4 text-secondary">
             {view.publication === 'uncertain' ? COPY.legacyUncertain : COPY.legacyUnavailable}

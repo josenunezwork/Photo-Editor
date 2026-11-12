@@ -24,8 +24,9 @@ const methodStore = vi.hoisted(() => ({ listProjectMethods: vi.fn(), saveProject
 vi.mock('@/lib/automation/generalImage/methodLibrary', () => methodStore);
 import { GENERAL_IMAGE_PROGRESS_COPY as PROGRESS_COPY, GENERAL_IMAGE_SETUP_COPY as SETUP_COPY } from './generalImageSetupCopy';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
+import { generalImageSessionSetup } from './generalImageSessionSetup';
 
-afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); });
+afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); generalImageSessionSetup.clear(); });
 
 const source: GeneralImageAsset = { id: 'source', name: 'Photo.png', role: 'source', width: 1, height: 1, rgbaBase64: 'AAAAAA==' };
 const worker: GeneralImageWorkerStatus = { version: GENERAL_IMAGE_PROTOCOL, workerId: 'local', runtime: 'ready', provider: 'openai', model: 'test', providerReady: true, modelRouting: { plannerProvider: 'openai' as const, plannerAdapterRevision: 'openai-responses-v1' as const, policyId: 'a'.repeat(64), routine: { model: 'routine-model', maxCostMicrosPerCall: 21_000 }, repair: { model: 'repair-model', maxCostMicrosPerCall: 210_000 }, critic: { model: 'critic-model', maxCostMicrosPerCall: 21_000 }, 'expert-critic': { model: 'expert-model', maxCostMicrosPerCall: 210_000 }, maxRepairCallsPerTask: 8, maxConcurrentModelCalls: 4, maxInputTokens: 64_000, maxOutputTokens: 8_192 }, imageService: null };
@@ -1085,5 +1086,55 @@ describe('GeneralImageTaskPanel', () => {
     expect(liveStatus().textContent).not.toContain(COPY.finalMinuteWarning);
     await vi.advanceTimersByTimeAsync(10_000);
     expect(liveStatus().textContent).not.toContain(COPY.finalMinuteWarning);
+  });
+
+  describe('express start from Ask (ASK2)', () => {
+    const capture = { binding: { documentId: 'doc', revision: 1, generation: 1 }, sourceKey: null, asset: source };
+    function express(pairWorker: PairWorker) {
+      return render(<TooltipProvider><GeneralImageTaskPanel express initialGoal="White background" onClose={vi.fn()} pairWorker={pairWorker}
+        readAsset={vi.fn(async () => source)} captureCurrentPhoto={vi.fn(async () => capture)} /></TooltipProvider>);
+    }
+
+    it('remembers a hand-started plain task for the page session and nothing before one', async () => {
+      const task = liveController({ ...idle });
+      vi.mocked(task.controller.start).mockImplementation(async () => { task.setView({ ...idle, taskId: 'task-1', phase: 'planning' }); });
+      await pairTask(task.controller);
+      expect(generalImageSessionSetup.get()).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.useCurrentPhoto }));
+      await waitFor(() => expect(screen.getByRole('button', { name: COPY.start })).toHaveProperty('disabled', false));
+      fireEvent.click(screen.getByRole('button', { name: COPY.start }));
+      await waitFor(() => expect(generalImageSessionSetup.get()).toEqual({ pairingAddress: 'pair', sharePreviews: false, maxModelCostMicros: expect.any(Number), pace: 'until-accepted' }));
+    });
+
+    it('pairs, captures and starts once with the remembered choices, showing one status line instead of the form', async () => {
+      generalImageSessionSetup.set({ pairingAddress: 'remembered', sharePreviews: true, maxModelCostMicros: 900_000, pace: 'until-complete' });
+      const task = controller();
+      const pairWorker = vi.fn(async () => ({ controller: task, status: worker }));
+      express(pairWorker);
+      expect(document.querySelector('[data-general-image-express="true"]')).not.toBeNull();
+      expect(screen.queryByLabelText(SETUP_COPY.pairingAddress)).toBeNull();
+      await waitFor(() => expect(task.start).toHaveBeenCalledTimes(1));
+      expect(pairWorker).toHaveBeenCalledTimes(1);
+      expect(pairWorker).toHaveBeenCalledWith('remembered', expect.any(AbortSignal));
+      expect(task.start).toHaveBeenCalledWith(expect.objectContaining({ goal: 'White background', assets: [source], binding: capture.binding, sharePreviews: true, maxModelCostMicros: 900_000, maxImageCostMicros: 0 }));
+      expect(task.setPace).toHaveBeenLastCalledWith('until-complete');
+    });
+
+    it('falls back to the ordinary form, with its error and the goal intact, when the remembered worker is gone', async () => {
+      generalImageSessionSetup.set({ pairingAddress: 'gone', sharePreviews: true, maxModelCostMicros: 900_000, pace: 'until-accepted' });
+      const pairWorker = vi.fn(async () => null);
+      express(pairWorker);
+      await waitFor(() => expect(screen.getByLabelText(SETUP_COPY.pairingAddress)).toBeTruthy());
+      expect(screen.getAllByText(COPY.unavailable).length).toBeGreaterThan(0);
+      expect((screen.getByLabelText(SETUP_COPY.goal) as HTMLTextAreaElement).value).toBe('White background');
+      expect(document.querySelector('[data-general-image-express="true"]')).toBeNull();
+      expect(generalImageSessionSetup.get()).toBeNull();
+    });
+
+    it('is the ordinary form when nothing is remembered', () => {
+      express(vi.fn(async () => null));
+      expect(screen.getByLabelText(SETUP_COPY.pairingAddress)).toBeTruthy();
+      expect(document.querySelector('[data-general-image-express="true"]')).toBeNull();
+    });
   });
 });

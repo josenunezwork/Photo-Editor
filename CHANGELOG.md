@@ -14,6 +14,16 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Added
+
+- **Ask's own box sends to the image engine (ASK2, 2026-11-12).** After one engine task has been set up by hand,
+  Ask shows **Engine connected** and **Show Me** — and every starting point — starts an engine task directly: it
+  reconnects to the same worker, captures the current photo and starts with the sharing, allowance and pace of that
+  first task, showing one status line instead of the setup form. The setup is held in memory for the page session
+  only; **Disconnect** or a reload forgets it, and a worker that has gone away brings back the ordinary form with the
+  request intact. The launch button is now **Set Up the Engine**. Spec:
+  [.codex/ask2-one-box.md](.codex/ask2-one-box.md).
+
 ### Changed
 
 - **Plain words and a shorter task view (simpler-UI round 2, 2026-11-12).** In the General Image Task panel a

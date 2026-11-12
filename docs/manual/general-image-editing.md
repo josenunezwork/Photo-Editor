@@ -4,12 +4,19 @@ This guide describes the isolated General Image Task implementation in GIMPshop 
 
 ## Describe an edit and review the result
 
-1. Open a photo and choose **General Image Task**. In **Desired Result**, describe the visible change and what should stay unchanged. For example: “Make the jacket blue while preserving its folds, the face, and the background.”
+1. Open a photo, open **Ask** and choose **Set Up the Engine**. In **Desired Result**, describe the visible change and what should stay unchanged. For example: “Make the jacket blue while preserving its folds, the face, and the background.”
 2. In **Task Setup**, enter the **Pairing address** and choose **Check Paired Worker**. Checking the worker does not share images.
 3. Choose **Use Current Photo** to capture the current composite. Add only the references needed for this request with **Add Reference**.
 4. Review **Sharing and Allowance**, the displayed recipients, and the task pace. Choose **Start Task** when the source, request, sharing, and limits are ready. Setup choices become read-only after Start.
 5. Compare the candidate with its source. **Side by Side**, **Swipe**, **Toggle**, **Changes**, and **Protected Area** help inspect the result. Check edges, text, lighting, and the requested change yourself. Browser checks establish specific constraints; they do not establish visual quality.
 6. Choose **Keep This Result** when satisfied. If model review is absent or does not accept the candidate, an available **Keep — I’ve Checked It** requires your own review. A candidate that fails browser checks cannot be kept. Use **View Photo** to inspect kept layers and Undo history.
+
+After that first task, you do not repeat the setup. While the page stays open, Ask shows **Engine connected**, and
+**Show Me** — or any starting point — sends your first request straight to the engine: it reconnects to the same
+worker, captures the current photo (inside your selection when there is one) and starts with the sharing, allowance
+and pace you chose. **Engine Options** opens the full setup again and **Disconnect** forgets it. Nothing is stored:
+reloading the page forgets the pairing address and the choices together. If the worker is no longer running, the
+ordinary setup form appears with your request intact.
 
 A candidate preview is not yet a kept document edit. Keeping publishes the selected result into the document; Undo provides reversal there. Saving or exporting a document remains a separate action.
 

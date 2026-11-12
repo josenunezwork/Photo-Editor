@@ -95,7 +95,7 @@ other operating systems and runtime configurations need their own qualification.
 ### Run an assignment
 
 1. Open **Ask** from the top bar, **Window ▸ Panels ▸ Ask…**, or `Cmd/Ctrl+K`, then choose
-   **General Image Task** in the Ask workspace.
+   **Set Up the Engine** in the Ask workspace.
 2. Paste the pairing address and choose **Check Paired Worker**. This is a metadata-only
    readiness check; it does not capture or share image pixels.
 3. Choose **Use Current Photo** to make one explicit snapshot of the current composite, then

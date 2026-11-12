@@ -43,6 +43,21 @@
       ],
       "port": 5173,
       "autoPort": true
+    },
+    {
+      "name": "dev-agentic",
+      "runtimeExecutable": "env",
+      "runtimeArgs": [
+        "VITE_AGENTIC_BUILD=true",
+        "npm",
+        "run",
+        "dev",
+        "--",
+        "--host",
+        "127.0.0.1"
+      ],
+      "port": 5173,
+      "autoPort": true
     }
   ]
 }

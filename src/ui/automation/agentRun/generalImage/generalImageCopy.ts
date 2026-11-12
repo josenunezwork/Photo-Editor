@@ -5,8 +5,8 @@ export const GENERAL_IMAGE_STATUS_COPY: Readonly<Record<GeneralImageTaskPhase, s
 export const GENERAL_IMAGE_REQUEST_COPY: Readonly<Record<GeneralImageActiveRequest['kind'], string>> = Object.freeze({ 'worker-status': 'Checking the connection', retire: 'Closing the earlier task', planner: 'Planning next step', critic: 'Checking the result', experiment: 'Trying an edit', 'image-edit': 'Requesting image edit', 'image-variants-select': 'Checking image variant choices', 'image-variants-finish': 'Finishing image variants', region: 'Finding the object', compose: 'Staging editable composition', capture: 'Capturing current photo', publish: 'Saving to your document' });
 
 export const GENERAL_IMAGE_COPY = Object.freeze({
-  launch: 'General Image Task',
-  launchMeaning: 'Explore image-editing requests with a paired local worker.',
+  launch: 'Set Up the Engine',
+  launchMeaning: 'Set up one task with the image engine; after that, Ask’s own box sends requests to it.',
   close: 'Close Task and Return to Ask',
   backToAsk: 'Back to Ask',
   reviewNeedsUpdate: 'Needs new review',
@@ -55,6 +55,12 @@ export const GENERAL_IMAGE_COPY = Object.freeze({
   regionOverlayUnavailable: 'This region preview is no longer available.',
   outcome: 'Outcome',
   details: 'Details',
+  expressConnecting: 'Connecting to the engine…',
+  expressCapturing: 'Capturing your photo…',
+  expressStarting: 'Starting…',
+  engineReady: 'Engine connected. Show Me sends your request to it.',
+  engineOptions: 'Engine Options',
+  engineDisconnect: 'Disconnect',
   deliveryHeadline: Object.freeze({
     accepted: 'Done. Compare it with your photo, then keep it.',
     'relaxed-accept': 'Nearly there. Small issues remain, so check it before keeping.',
