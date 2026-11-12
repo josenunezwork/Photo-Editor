@@ -5,6 +5,9 @@ six-section form every time. Remove the repetition without removing any consent.
 
 ## Rule
 
+*Superseded in part by [ADR 0097](../docs/adr/0097-engine-connection-for-the-tab.md): the setup is now kept in tab
+storage, so a reload keeps it; closing the tab forgets it.*
+
 The engine is used from Ask's own text box once the person has started one engine task by hand in this page
 session. That first task is where they pair the worker and choose what is shared and how much may be spent. Those
 choices — pairing address, visual-evidence sharing, model allowance and pace — are held in memory for the page

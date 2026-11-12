@@ -67,7 +67,7 @@ Ask is a surface in its own right, and it has its own chapter — [Ask](ask.md).
 unless you specifically need what is below.
 
 This specialized workspace is one explicit step further in. Ask's **Conversation** includes
-**End Ask & Open Agent Run** — inside **Advanced Details** before a first request, at the top of the conversation body after one. It disposes the Ask session and does not carry its draft
+**End Ask & Open Agent Run**, inside **Advanced Details**. It disposes the Ask session and does not carry its draft
 across, which is why the button refuses while a Keep is still settling ("Wait for this Keep to
 settle before ending Ask").
 

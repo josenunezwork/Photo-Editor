@@ -73,9 +73,11 @@ screen's workflow buttons. ASK2 ([spec](.codex/ask2-one-box.md)) then made Ask's
 set up by hand in the page session; it is covered by unit tests only and has not been run against a live worker.
 ASK3 ([spec](.codex/ask3-result-on-canvas.md)) then put a ready result over the photo with a before/after
 slider, **Keep**, **Try Again** reasons and **Discard**; its placement was checked against the live canvas but no
-real task has been run through it. Next: a visual progress strip, and an ADR for remembering the
-pairing across reloads. Open: the browser suites have not run on any round; the task panel was not viewed
-with a live task; the manual still says "candidate" in prose; controller summaries still say "critic"; and the
+real task has been run through it. ASK4 ([spec](.codex/ask4-engine-experience.md)) then added work shown on the
+photo, the after-Keep repeat, a sample entry, the tab-kept connection with the worker's link (ADR 0097), the
+**Layer Tools** disclosure and the quieter **Jobs** launcher. Still an owner decision: whether to retire Agent Run
+and Ask's on-device route. Next: a live run of the whole path with a signed-in planner. Open: the browser suites
+have not run on any round; the task panel was not viewed with a live task; the manual still says "candidate" in prose; controller summaries still say "critic"; and the
 floating **Jobs** button was left where it is because the census records no collision for it.
 
 **Retail shelf tickets (2026-11-06).** The [retail ticket workflow](docs/RETAIL_TICKETS.md)

@@ -2171,7 +2171,7 @@ export function LayersPanel() {
       */}
       <details className="shrink-0 rounded border border-border bg-input" data-layer-tools="true" open={layerToolsOpen || layerToolActive}
         onToggle={(event) => { const open = event.currentTarget.open; if (open !== layerToolsOpen && !(layerToolActive && !open)) setLayerToolsOpen(open); }}>
-        <summary className="focus-ring flex min-h-8 cursor-pointer items-center px-2 text-[12px] text-primary [@media(pointer:coarse)]:min-h-11">{LAYER_TOOLS_LABEL}</summary>
+        <summary className="focus-ring min-h-8 cursor-pointer px-2 py-1.5 text-[12px] text-primary [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:py-3">{LAYER_TOOLS_LABEL}</summary>
         <div className="grid gap-1.5 border-t border-border p-1.5">
           <Tooltip content={document ? LAYER_PHOTOGRAPHIC_MERGE_WORKFLOW_COPY.tooltip : LAYER_PHOTOGRAPHIC_MERGE_WORKFLOW_COPY.unavailable}>
             <button className="focus-ring min-h-8 w-full rounded border border-control bg-input px-2 text-[12px] text-primary hover:bg-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"

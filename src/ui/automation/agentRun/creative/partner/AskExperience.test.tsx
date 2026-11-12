@@ -31,6 +31,13 @@ describe('Ask controlled continuity and admission', () => {
     expect(screen.queryByRole('button', { name: ASK_COPY.trySample })).toBeNull();
   });
 
+  it('keeps the older workspace inside Advanced Details after a request exists too', () => {
+    render(<AskExperience {...props({ slots: { legacySwitch: <section aria-label="Older workspace">Agent Run offer</section> } })} />);
+    const advanced = screen.getByText(ASK_COPY.advanced).closest('details')!;
+    expect(within(advanced).getByRole('region', { name: 'Older workspace' })).toBeTruthy();
+    expect(screen.getAllByText('Agent Run offer')).toHaveLength(1);
+  });
+
   it('withdraws the starters once the composer holds words', () => {
     const view = creativeAssignmentViewFixtureV1({ brief: null });
     render(<AskExperience {...props({ view, draft: { text: 'Warmer', context: view.inputContext } })} />);

@@ -16,6 +16,16 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ### Added
 
+- **The engine experience, round 4 (ASK4, 2026-11-12).** While a task works, the canvas area names the step
+  (**Planning**, **Trying an edit**, **Checking it**) with the time left and **Stop**, and draws each new attempt
+  over the photo. After **Keep**, **Do the Same to Other Photos** opens the same request for a set. The engine
+  connection is kept for the browser tab, and the worker prints a link that opens the editor already pointed at it
+  ([ADR 0097](docs/adr/0097-engine-connection-for-the-tab.md)); `npm run engine` starts the worker. Ask offers
+  **Try a Sample** when no photo is open, and the Agent Run exit is always inside **Advanced Details**. The Start
+  screen's drop area is its first and largest element; the Layers panel's selection launchers sit in one
+  **Layer Tools** disclosure; a quiet **Jobs** launcher is icon-only in the editor. Spec:
+  [.codex/ask4-engine-experience.md](.codex/ask4-engine-experience.md).
+
 - **The engine's result appears over the photo (ASK3, 2026-11-12).** A ready result is drawn over the document in
   the canvas area with a before/after slider — the live photo on the left, the result on the right — and a card
   with the plain headline, **Keep**, **Try Again** and **Discard**. **Try Again** offers five one-tap reasons that

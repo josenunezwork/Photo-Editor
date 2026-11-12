@@ -260,18 +260,18 @@ export function AskExperience(props: AskExperienceProps) {
       </div> : null}
       <div ref={conversationScrollRef} id={`${id}-body-conversation`} data-ask-conversation-scroll="true" hidden={displayBody !== 'conversation'} className={displayBody === 'conversation' ? taskWorkspaceActive ? 'flex min-h-0 flex-1 flex-col overflow-hidden' : 'min-h-32 flex-1 overflow-y-auto overscroll-contain p-3' : 'hidden'}>
         {slots?.workspaceSwitch}
-        {!simplifiedEmpty ? slots?.legacySwitch : null}
         {!taskWorkspaceActive ? <AskConversation view={view} messages={messages} onWithdrawClause={emit}
           onUseRequestAsDraft={onUseRequestAsDraft ? useRequestAsDraft : undefined}
           onReviewRequestReplacement={reviewingReplacement ? (messageId, owner) => {
             if (!composingRef.current) draftReplacement.onReviewReplacement(messageId, owner);
           } : undefined}
           requestDraftDisabledReason={reuseReason} requestDraftReasonId={`${id}-reuse-reason`} latestRequestRef={latestRequestRef} /> : null}
-        {!taskWorkspaceActive && (simplifiedEmpty || slots?.advanced) ? <details data-ask-advanced="true" className="rounded border border-border"><summary className="focus-ring min-h-11 cursor-pointer p-3 text-[12px] text-primary">{ASK_COPY.advanced}</summary>
+        {!taskWorkspaceActive && (simplifiedEmpty || slots?.advanced || slots?.legacySwitch) ? <details data-ask-advanced="true" className="rounded border border-border"><summary className="focus-ring min-h-11 cursor-pointer p-3 text-[12px] text-primary">{ASK_COPY.advanced}</summary>
           <div className="grid gap-3 border-t border-border p-3">
             {simplifiedEmpty ? <p className="text-[12px] leading-5 text-secondary">{ASK_COPY.conversationEmptyBody}</p> : null}
             {simplifiedEmpty ? <p className="text-[12px] leading-5 text-secondary">{ASK_COPY.conversationEmptyExample}</p> : null}
-            {simplifiedEmpty ? slots?.legacySwitch : null}
+            {/* One assistant: the older workspace is always one disclosure away, never in the conversation itself. */}
+            {slots?.legacySwitch}
             {slots?.advanced}
           </div>
         </details> : null}

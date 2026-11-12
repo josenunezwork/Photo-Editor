@@ -14,8 +14,9 @@ This guide describes the isolated General Image Task implementation in GIMPshop 
 After that first task, you do not repeat the setup. While the page stays open, Ask shows **Engine connected**, and
 **Show Me** — or any starting point — sends your first request straight to the engine: it reconnects to the same
 worker, captures the current photo (inside your selection when there is one) and starts with the sharing, allowance
-and pace you chose. **Engine Options** opens the full setup again and **Disconnect** forgets it. Nothing is stored:
-reloading the page forgets the pairing address and the choices together. If the worker is no longer running, the
+and pace you chose. **Engine Options** opens the full setup again and **Disconnect** forgets it. The connection is kept for
+the browser tab only: a reload keeps it and closing the tab forgets it. The worker also prints a link that opens
+the editor already pointed at it, so the pairing address does not need to be pasted. If the worker is no longer running, the
 ordinary setup form appears with your request intact.
 
 When a result is ready it also appears over your photo in the canvas area. Drag the slider to compare: your
@@ -24,6 +25,10 @@ photo is on the left and the result on the right. The card under it says how far
 subtle, changed too much — and sends the one you choose as a correction; you can still type your own in the panel.
 **Discard** stops the task and takes the result off the photo; it stays listed in the panel. The layer is only a
 view: nothing is added to your document until you choose **Keep**.
+
+While a task works, the canvas area shows a small status line — **Planning**, **Trying an edit**, **Checking it** —
+with the time left and **Stop**, and each new attempt appears over your photo as it is made; **Show Photo** switches
+back to your own image. After **Keep**, **Do the Same to Other Photos** opens the same request for a set of photos.
 
 A candidate preview is not yet a kept document edit. Keeping publishes the selected result into the document; Undo provides reversal there. Saving or exporting a document remains a separate action.
 
