@@ -7,7 +7,7 @@ import type { GeneralImageCollectionReferenceCapability } from '@/lib/automation
 import { generalImageCollectionSelectionBase64, isVerifiedGeneralImageCollectionSelection, verifyGeneralImageCollectionSelection } from './generalImageCollectionSelection';
 import { digestGeneralImageCollectionSelectionPolicy, verifyGeneralImageCollectionSelectionRequest } from '@/lib/automation/generalImage/collection/collectionSelectionProtocol';
 import { GENERAL_IMAGE_COLLECTION_SELECTION_SCHEMA } from '@/lib/automation/generalImage/collection/collectionSelectionTypes';
-import { GENERAL_IMAGE_COHORT_SELECTION_SHEET_LIMITS } from '@/lib/automation/generalImage/cohortSelectionTypes';
+import { GENERAL_IMAGE_COLLECTION_SAMPLE_SHEET_LIMITS } from '@/lib/automation/generalImage/collection/collectionSampleSelectionTypes';
 import type { GeneralImageCollectionRepairActivity } from './generalImageCollectionNumericRepair';
 import { collectionAttemptBudget } from '@/lib/automation/generalImage/collection/collectionRepairBudget';
 import { createGeneralImageDeliveryQueue } from './generalImageDeliveryQueue';
@@ -377,7 +377,7 @@ export function createGeneralImageCollectionController(worker: GeneralImageColle
     if (busy || request.kind === 'start' && view.phase !== 'idle') return Promise.resolve(false);
     const suppliedSheet = request.kind === 'start' ? request.input.selectionSheetPng : undefined;
     if (request.kind === 'start' && (request.input.manifest.sharedReference ? !request.input.preparedReference || !isPreparedGeneralImageCollectionReference(request.input.preparedReference) : request.input.preparedReference !== undefined)) return Promise.resolve(false);
-    if (request.kind === 'start' && (request.input.manifest.canaryPolicy.kind === 'sample-trial' ? !(suppliedSheet instanceof Uint8Array) || suppliedSheet.length < 33 || suppliedSheet.length > GENERAL_IMAGE_COHORT_SELECTION_SHEET_LIMITS.maxPngBytes : suppliedSheet !== undefined)) return Promise.resolve(false);
+    if (request.kind === 'start' && (request.input.manifest.canaryPolicy.kind === 'sample-trial' ? !(suppliedSheet instanceof Uint8Array) || suppliedSheet.length < 33 || suppliedSheet.length > GENERAL_IMAGE_COLLECTION_SAMPLE_SHEET_LIMITS.maxPngBytes : suppliedSheet !== undefined)) return Promise.resolve(false);
     selectionPixels = suppliedSheet ? new Uint8Array(suppliedSheet) : null;
     busy = true; stopping = null; canaryIdentity = null; parent = null; retainForDownload = false;
     const run = ++generation; control = new AbortController(); const signal = control.signal;

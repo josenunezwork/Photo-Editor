@@ -5,7 +5,7 @@ import type { CollectionSourceRegistry } from '@/lib/automation/generalImage/col
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 import type { GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
 import { digestGeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodProtocol';
-import { digestGeneralImageCohortSelectionSheet } from '@/lib/automation/generalImage/cohortSelectionProtocol';
+import { digestGeneralImageCollectionSampleSheet } from '@/lib/automation/generalImage/collection/collectionSampleSelectionProtocol';
 import { GENERAL_IMAGE_TEST_POLICY } from '@/test/generalImageModelFixture';
 import { prepareCollectionManifest } from './collectionPrepare';
 
@@ -20,7 +20,7 @@ async function input() {
 }
 async function preparedFactory() {
   const identity = { version: 'general-image-cohort-contact-sheet-v1' as const, width: 1152, height: 320, pngSha256: 'f'.repeat(64), cells: ['a', 'b'].map((hash, index) => ({ index, sourcePixelDigest: hash.repeat(64), sourceWidth: 1, sourceHeight: 1, x: index * 384, y: 0, width: 384, height: 320 })) };
-  const sheetDigest = await digestGeneralImageCohortSelectionSheet(identity);
+  const sheetDigest = await digestGeneralImageCollectionSampleSheet(identity);
   const png = new Uint8Array([1, 2, 3]); const release = vi.fn(() => png.fill(0));
   mocked.prepare.mockImplementation(async (_registry, members: readonly GeneralImageCollectionMember[]) => ({ sampleMembers: members.filter(member => member.kind === 'image'), identity, sheetDigest, png, release }));
   return { png, release };

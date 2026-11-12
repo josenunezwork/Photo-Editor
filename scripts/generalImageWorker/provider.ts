@@ -3,8 +3,8 @@ import type { GeneralImageImageVariantSelectionBackend } from '@/lib/automation/
 import { requestProviderPreflight } from './providerPreflight';
 import { GENERAL_IMAGE_COLLECTION_SELECTION_SCHEMA } from '@/lib/automation/generalImage/collection/collectionSelectionTypes';
 import { collectionRepairUsageOverage, prepareGeneralImageCollectionRepairModelContract, validateGeneralImageCollectionRepairModelDecision, type GeneralImageCollectionRepairBackend } from './collectionRepairModelContract';
-import { prepareGeneralImageCohortSelectionModelContract, validateGeneralImageCohortSelectionModelDecision } from './cohortSelectionModelContract';
-import type { GeneralImageCohortSelectionBackend } from '@/lib/automation/generalImage/cohortSelectionTypes';
+import { prepareGeneralImageCollectionSampleModelContract, validateGeneralImageCollectionSampleModelDecision } from './collectionSampleSelectionModelContract';
+import type { GeneralImageCollectionSampleBackend } from '@/lib/automation/generalImage/collection/collectionSampleSelectionTypes';
 import { GENERAL_IMAGE_COHORT_SELECTION_SCHEMA } from '@/lib/automation/generalImage/cohortSelectionTypes';
 import { prepareGeneralImageModelContract, validateGeneralImageModelProposal, generalImageModelInputParts } from './modelContract';
 import { restoreGenerativeDetail } from './generativeDetailRestoration';
@@ -47,7 +47,7 @@ const PNG_SIGNATURE = Uint8Array.from([137, 80, 78, 71, 13, 10, 26, 10]);
 const OPENAI_IMAGE_MAX_WIDTH = 3840;
 const OPENAI_IMAGE_MAX_HEIGHT = 2160;
 
-export interface GeneralImageProviderBackend extends Partial<GeneralImageImageVariantSelectionBackend>, Partial<GeneralImageCohortSelectionBackend>, Partial<GeneralImageCollectionRepairBackend> {
+export interface GeneralImageProviderBackend extends Partial<GeneralImageImageVariantSelectionBackend>, Partial<GeneralImageCollectionSampleBackend>, Partial<GeneralImageCollectionRepairBackend> {
   status(signal: AbortSignal): Promise<GeneralImageWorkerStatus>;
   propose(request: GeneralImageModelRequest, signal: AbortSignal, deadlineAt?: number): Promise<GeneralImageModelTurnResult>;
   imageEdit(request: GeneralImageServiceRequest, signal: AbortSignal): Promise<GeneralImageServiceResult>;
@@ -383,7 +383,7 @@ export function createGeneralImageProviderBackend(options: GeneralImageProviderO
       const active = () => { if (signal.aborted) throw new DOMException('The operation was aborted.', 'AbortError'); };
       active();
       if (!key) throw new GeneralImageModelTurnError('provider-refused');
-      const contract = prepareGeneralImageCohortSelectionModelContract(request);
+      const contract = prepareGeneralImageCollectionSampleModelContract(request);
       const sample = request.sampleContext !== undefined;
       if (sample && (!resolution || !resolution.settled)) throw new GeneralImageModelTurnError('provider-refused');
       const policy = await routing(signal);
@@ -419,7 +419,7 @@ export function createGeneralImageProviderBackend(options: GeneralImageProviderO
       if (output === null) throw new GeneralImageModelTurnError('output-incomplete', receipt);
       let parsed: unknown;
       try { parsed = JSON.parse(output) as unknown; } catch { return { decision: null, receipt }; }
-      const decision = validateGeneralImageCohortSelectionModelDecision(parsed, request);
+      const decision = validateGeneralImageCollectionSampleModelDecision(parsed, request);
       if (sample && decision === null && isRecord(parsed) && parsed.kind === 'uncertain') throw new GeneralImageModelTurnError('provider-refused', receipt);
       active();
       return { decision, receipt };

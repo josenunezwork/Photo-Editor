@@ -6,8 +6,8 @@ import { digestGeneralImageCollectionReferenceSet } from '@/lib/automation/gener
 import { GENERAL_IMAGE_COLLECTION_REFERENCE_ASSET_ID, GENERAL_IMAGE_COLLECTION_REFERENCE_REGISTRATION_SCHEMA, GENERAL_IMAGE_COLLECTION_REFERENCE_REVISION, GENERAL_IMAGE_COLLECTION_REFERENCE_SCHEMA, type GeneralImageCollectionReferenceIdentity, type GeneralImageCollectionReferencePolicy } from '@/lib/automation/generalImage/collection/collectionReferenceTypes';
 import { generalImageCollectionSelectionBase64, isVerifiedGeneralImageCollectionSelection, verifyGeneralImageCollectionSelection } from './generalImageCollectionSelection';
 import { isIssuedGeneralImageCollectionSelectionResult } from '@/lib/automation/generalImage/collection/collectionSelectionProtocol';
-import { GENERAL_IMAGE_COHORT_SELECTION_SHEET_SCHEMA } from '@/lib/automation/generalImage/cohortSelectionTypes';
-import { digestGeneralImageCohortSelectionSheet } from '@/lib/automation/generalImage/cohortSelectionProtocol';
+import { GENERAL_IMAGE_COLLECTION_SAMPLE_SHEET_SCHEMA } from '@/lib/automation/generalImage/collection/collectionSampleSelectionTypes';
+import { digestGeneralImageCollectionSampleSheet } from '@/lib/automation/generalImage/collection/collectionSampleSelectionProtocol';
 import { GENERAL_IMAGE_COLLECTION_SELECTION_SCHEMA, GENERAL_IMAGE_COLLECTION_SELECTION_RECIPE } from '@/lib/automation/generalImage/collection/collectionSelectionTypes';
 import { digestGeneralImageCollectionSelectionInput, digestGeneralImageCollectionSelectionPolicy } from '@/lib/automation/generalImage/collection/collectionSelectionProtocol';
 import type { CollectionDeliveryActions } from '@/lib/automation/generalImage/collection/collectionDeliveryActions';
@@ -42,8 +42,8 @@ async function fixture(count = 500, sample = false, referenceForm = false, prepa
   const referenceSetDigest = referencePolicy ? await digestGeneralImageCollectionReferenceSet(referencePolicy) : undefined;
   const sheetPng = sample ? new Uint8Array(encodeRgba8Png({ width: 1152, height: 320, data: new Uint8Array(1152 * 320 * 4) })) : null;
   if (sheetPng) {
-    const sheet = { version: GENERAL_IMAGE_COHORT_SELECTION_SHEET_SCHEMA, width: 1152, height: 320, pngSha256: await sha256Bytes(sheetPng), cells: members.map((member, index) => ({ index, sourcePixelDigest: member.source.sourcePixelDigest, sourceWidth: 1, sourceHeight: 1, x: index * 384, y: 0, width: 384, height: 320 })) };
-    Object.assign(manifest, { canaryPolicy: { kind: 'sample-trial', version: GENERAL_IMAGE_COLLECTION_SELECTION_SCHEMA, recipeVersion: GENERAL_IMAGE_COLLECTION_SELECTION_RECIPE, memberIds: members.map(member => member.memberId), sheet, sheetDigest: await digestGeneralImageCohortSelectionSheet(sheet), routingPolicyId: manifest.routingPolicy.policyId, model: manifest.routingPolicy.routine.model, modelCeilingMicros: manifest.routingPolicy.routine.maxCostMicrosPerCall } });
+    const sheet = { version: GENERAL_IMAGE_COLLECTION_SAMPLE_SHEET_SCHEMA, width: 1152, height: 320, pngSha256: await sha256Bytes(sheetPng), cells: members.map((member, index) => ({ index, sourcePixelDigest: member.source.sourcePixelDigest, sourceWidth: 1, sourceHeight: 1, x: index * 384, y: 0, width: 384, height: 320 })) };
+    Object.assign(manifest, { canaryPolicy: { kind: 'sample-trial', version: GENERAL_IMAGE_COLLECTION_SELECTION_SCHEMA, recipeVersion: GENERAL_IMAGE_COLLECTION_SELECTION_RECIPE, memberIds: members.map(member => member.memberId), sheet, sheetDigest: await digestGeneralImageCollectionSampleSheet(sheet), routingPolicyId: manifest.routingPolicy.policyId, model: manifest.routingPolicy.routine.model, modelCeilingMicros: manifest.routingPolicy.routine.maxCostMicrosPerCall } });
   }
   const manifestDigest = await digestGeneralImageCollectionManifest(manifest);
   const parent: GeneralImageCollectionReceipt = { collectionId: 'collection', manifestDigest, ledgerId: 'ledger', admissionId: 'admission', executionEpoch: 1, ledgerRevision: 1, retained: { modelMicros: 0, imageMicros: 0, totalMicros: 0 }, authorizedMemberIds: sample ? [] : members.map(member => member.memberId), canaryMemberId: sample ? null : 'member-0', ...(sample ? { selection: { state: 'pending' as const } } : {}), continued: false, stopped: false };

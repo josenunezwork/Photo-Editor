@@ -1,6 +1,6 @@
 import { buildGeneralImageContactSheet } from '@/lib/automation/generalImage/contactSheet';
-import { GENERAL_IMAGE_COHORT_SELECTION_SHEET_LIMITS, type GeneralImageCohortSelectionSheet } from '@/lib/automation/generalImage/cohortSelectionTypes';
-import { digestGeneralImageCohortSelectionSheet } from '@/lib/automation/generalImage/cohortSelectionProtocol';
+import { GENERAL_IMAGE_COLLECTION_SAMPLE_SHEET_LIMITS, GENERAL_IMAGE_COLLECTION_SAMPLE_SHEET_SCHEMA, type GeneralImageCollectionSampleSheet } from '@/lib/automation/generalImage/collection/collectionSampleSelectionTypes';
+import { digestGeneralImageCollectionSampleSheet } from '@/lib/automation/generalImage/collection/collectionSampleSelectionProtocol';
 import { assertCollectionSourceCurrent, type CollectionSourceCurrentness } from './collectionSourceDecode';
 import type { CollectionSourceRegistry } from './collectionSourceRegistry';
 import { selectGeneralImageCollectionSample } from './collectionSample';
@@ -8,7 +8,7 @@ import type { GeneralImageCollectionImageMember, GeneralImageCollectionMember } 
 
 export interface GeneralImageCollectionPreparedSelectionSheet {
   readonly sampleMembers: readonly GeneralImageCollectionImageMember[];
-  readonly identity: GeneralImageCohortSelectionSheet;
+  readonly identity: GeneralImageCollectionSampleSheet;
   readonly sheetDigest: string;
   readonly png: Uint8Array;
   release(): void;
@@ -26,12 +26,12 @@ export async function prepareGeneralImageCollectionSelectionSheet(
   const rendered = await buildGeneralImageContactSheet(sampleMembers.map(member => ({
     width: member.source.width, height: member.source.height, sourcePixelDigest: member.source.sourcePixelDigest,
     readPixels: () => registry.readSamplePixels({ memberId: member.memberId, ordinal: member.index, sourceIdentity: member.source }, options),
-  })), options, GENERAL_IMAGE_COHORT_SELECTION_SHEET_LIMITS);
+  })), options, GENERAL_IMAGE_COLLECTION_SAMPLE_SHEET_LIMITS);
   let transferred = false;
   try {
     assertCollectionSourceCurrent(options);
-    const identity: GeneralImageCohortSelectionSheet = Object.freeze({ version: 'general-image-cohort-contact-sheet-v1', ...rendered.identity });
-    const sheetDigest = await digestGeneralImageCohortSelectionSheet(identity);
+    const identity: GeneralImageCollectionSampleSheet = Object.freeze({ version: GENERAL_IMAGE_COLLECTION_SAMPLE_SHEET_SCHEMA, ...rendered.identity });
+    const sheetDigest = await digestGeneralImageCollectionSampleSheet(identity);
     assertCollectionSourceCurrent(options);
     let held: Uint8Array | null = rendered.png;
     transferred = true;

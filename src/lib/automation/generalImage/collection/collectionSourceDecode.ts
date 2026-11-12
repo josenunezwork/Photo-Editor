@@ -13,7 +13,7 @@ export interface CollectionSourceCurrentness { readonly signal?: AbortSignal; re
 export function assertCollectionSourceCurrent(options: CollectionSourceCurrentness): void {
   if (options.signal?.aborted || !options.isCurrent()) throw new DOMException('Image preparation cancelled.', 'AbortError');
 }
-/** Uses the cohort's reviewed straight-alpha path without retaining decoded pixels. */
+/** Decodes straight alpha without colour conversion and without retaining decoded pixels. */
 export async function decodeCollectionSource(file: Blob, options: CollectionSourceCurrentness): Promise<Rgba8Pixels> {
   assertCollectionSourceCurrent(options);
   if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) throw new CollectionSourceError('type');

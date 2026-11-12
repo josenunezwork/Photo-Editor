@@ -61,7 +61,8 @@ import { finiteChildContext } from './finiteChildContext';
 import { GENERAL_IMAGE_COLLECTION_SCHEMA } from '@/lib/automation/generalImage/collection/collectionTypes';
 import { parseGeneralImageCollectionAdmission, parseGeneralImageCollectionResume, parseGeneralImageCollectionParentRequest, parseGeneralImageCollectionItemAdmission, parseGeneralImageCollectionContinue, parseGeneralImageCollectionItemResultRequest, parseGeneralImageCollectionRetireRequest } from '@/lib/automation/generalImage/collection/collectionProtocol';
 import { parseGeneralImageCohortSelectionRequest } from '@/lib/automation/generalImage/cohortSelectionProtocol';
-import { GENERAL_IMAGE_COHORT_SELECTION_SCHEMA, type GeneralImageCohortSelectionBackend } from '@/lib/automation/generalImage/cohortSelectionTypes';
+import { GENERAL_IMAGE_COHORT_SELECTION_SCHEMA } from '@/lib/automation/generalImage/cohortSelectionTypes';
+import type { GeneralImageCollectionSampleBackend } from '@/lib/automation/generalImage/collection/collectionSampleSelectionTypes';
 import { GeneralImageMethodRegionPreparations } from './methodRegionPreparation';
 import { parseGeneralImageMethodRegionPreparationRequest } from '@/lib/automation/generalImage/methodRegionPreparationProtocol';
 import { GENERAL_IMAGE_METHOD_REGION_PREPARATION_SCHEMA, GENERAL_IMAGE_METHOD_REGION_PREPARATION_REVISION, GENERAL_IMAGE_METHOD_REGION_PREPARATION_MODEL_REVISION, GENERAL_IMAGE_METHOD_PREPARED_REFERENCE_SCHEMA, GENERAL_IMAGE_METHOD_PREPARED_REFERENCE_REVISION, type GeneralImageMethodPreparedReferenceCapability, type GeneralImageMethodRegionPreparationRequest, type GeneralImageMethodRegionPreparationCapability } from '@/lib/automation/generalImage/methodRegionPreparationTypes';
@@ -87,7 +88,7 @@ import { SAM31_CHECKPOINT_SHA256, SAM31_MODEL_ID, SAM31_VERSION, type Sam31Reque
 
 // ── 1. Contracts and request helpers ───────────────────────────────────────
 
-export interface GeneralImageWorkerBackend extends Partial<GeneralImageImageVariantSelectionBackend>, Partial<GeneralImageCohortSelectionBackend>, Partial<GeneralImageCollectionRepairBackend> {
+export interface GeneralImageWorkerBackend extends Partial<GeneralImageImageVariantSelectionBackend>, Partial<GeneralImageCollectionSampleBackend>, Partial<GeneralImageCollectionRepairBackend> {
   status(signal: AbortSignal): Promise<GeneralImageWorkerStatus>;
   propose(request: GeneralImageModelRequest, signal: AbortSignal, deadlineAt?: number): Promise<GeneralImageModelTurnResult>;
   imageEdit(request: GeneralImageServiceRequest, signal: AbortSignal): Promise<GeneralImageServiceResult>;

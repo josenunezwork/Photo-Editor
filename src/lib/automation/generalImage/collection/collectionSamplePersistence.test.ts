@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { GENERAL_IMAGE_TEST_POLICY } from '@/test/generalImageModelFixture';
 import { digestGeneralImageMethodDefinition, digestGeneralImageMethodInvocation } from '@/lib/automation/generalImage/methodProtocol';
-import { digestGeneralImageCohortSelectionSheet } from '@/lib/automation/generalImage/cohortSelectionProtocol';
-import { GENERAL_IMAGE_COHORT_SELECTION_SHEET_SCHEMA } from '@/lib/automation/generalImage/cohortSelectionTypes';
+import { digestGeneralImageCollectionSampleSheet } from '@/lib/automation/generalImage/collection/collectionSampleSelectionProtocol';
+import { GENERAL_IMAGE_COLLECTION_SAMPLE_SHEET_SCHEMA } from '@/lib/automation/generalImage/collection/collectionSampleSelectionTypes';
 import { digestGeneralImageCollectionManifest, issueGeneralImageCollectionReceipt, issueGeneralImageCollectionSelectionResult } from './collectionProtocol';
 import { digestGeneralImageCollectionSelectionInput, digestGeneralImageCollectionSelectionPolicy } from './collectionSelectionProtocol';
 import { GENERAL_IMAGE_COLLECTION_SELECTION_RECIPE, GENERAL_IMAGE_COLLECTION_SELECTION_SCHEMA,
@@ -27,12 +27,12 @@ async function fixture() {
     invocation: { parameters: [], referenceBindings: [] }, invocationDigest,
     source: { originalSha256: hash(index + 1), sourcePixelDigest: hash(index + 3), width: 1, height: 1, encodedBytes: 4,
       decodeRevision: 'general-image-raster-decode-v1' as const } }));
-  const sheet = { version: GENERAL_IMAGE_COHORT_SELECTION_SHEET_SCHEMA, width: 1152, height: 320, pngSha256: hash(5),
+  const sheet = { version: GENERAL_IMAGE_COLLECTION_SAMPLE_SHEET_SCHEMA, width: 1152, height: 320, pngSha256: hash(5),
     cells: members.map((member, index) => ({ index, sourcePixelDigest: member.source.sourcePixelDigest, sourceWidth: 1, sourceHeight: 1,
       x: index * 384, y: 0, width: 384, height: 320 })) };
   const policy: GeneralImageCollectionSamplePolicy = { kind: 'sample-trial', version: GENERAL_IMAGE_COLLECTION_SELECTION_SCHEMA,
     recipeVersion: GENERAL_IMAGE_COLLECTION_SELECTION_RECIPE, memberIds: members.map(member => member.memberId), sheet,
-    sheetDigest: await digestGeneralImageCohortSelectionSheet(sheet), routingPolicyId: GENERAL_IMAGE_TEST_POLICY.policyId,
+    sheetDigest: await digestGeneralImageCollectionSampleSheet(sheet), routingPolicyId: GENERAL_IMAGE_TEST_POLICY.policyId,
     model: GENERAL_IMAGE_TEST_POLICY.routine.model, modelCeilingMicros: GENERAL_IMAGE_TEST_POLICY.routine.maxCostMicrosPerCall };
   const manifest: GeneralImageCollectionManifest = { schema: 'general-image-collection-v1', collectionId: 'collection', members,
     method: { methodId: 'method', version: 1, contentDigest: await digestGeneralImageMethodDefinition(definition), parentDigest: null,

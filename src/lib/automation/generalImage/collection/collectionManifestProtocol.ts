@@ -1,7 +1,7 @@
 import { parseGeneralImageCollectionReferencePolicy, matchesGeneralImageCollectionReferenceInvocation } from './collectionReferenceProtocol';
 import type { GeneralImageCollectionReferencePolicy } from './collectionReferenceTypes';
 import { parseGeneralImageCollectionSamplePolicy } from './collectionSelectionProtocol';
-import { digestGeneralImageCohortSelectionSheet } from '@/lib/automation/generalImage/cohortSelectionProtocol';
+import { digestGeneralImageCollectionSampleSheet } from '@/lib/automation/generalImage/collection/collectionSampleSelectionProtocol';
 import { supportsGeneralImageCollectionModelHolds } from './collectionRepairBudget';
 import { parseGeneralImageCollectionRepairPolicy } from './collectionRepairProtocol';
 import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
@@ -84,7 +84,7 @@ export async function verifyGeneralImageCollectionAdmission(value: GeneralImageC
 /** Census history remains valid without an executable member; live admission checks eligibility separately. */
 export async function verifyGeneralImageCollectionManifest(value: GeneralImageCollectionManifest): Promise<boolean> {
   const manifest = parseGeneralImageCollectionManifest(value);
-  if (manifest?.canaryPolicy.kind === 'sample-trial' && await digestGeneralImageCohortSelectionSheet(manifest.canaryPolicy.sheet) !== manifest.canaryPolicy.sheetDigest) return false;
+  if (manifest?.canaryPolicy.kind === 'sample-trial' && await digestGeneralImageCollectionSampleSheet(manifest.canaryPolicy.sheet) !== manifest.canaryPolicy.sheetDigest) return false;
   if (!manifest || await digestGeneralImageMethodDefinition(manifest.method.definition) !== manifest.method.contentDigest) return false;
   if (manifest.imageService && await digestGeneralImageImageServiceContext(manifest.imageService) !== manifest.serviceContextDigest) return false;
   for (const member of manifest.members) if (member.kind === 'image' && await digestGeneralImageMethodInvocation(member.invocation) !== member.invocationDigest) return false;

@@ -5,7 +5,7 @@ import { isRecord } from '@/lib/guards';
 import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
 import { GENERAL_IMAGE_LIMITS, GENERAL_IMAGE_PROTOCOL, type GeneralImageModelReceipt, type GeneralImageModelRoutingPolicy } from '@/lib/automation/generalImage/types';
 import { GENERAL_IMAGE_COHORT_SELECTION_SCHEMA } from '@/lib/automation/generalImage/cohortSelectionTypes';
-import { prepareGeneralImageCohortSelectionModelContract, validateGeneralImageCohortSelectionModelDecision } from './cohortSelectionModelContract';
+import { prepareGeneralImageCollectionSampleModelContract, validateGeneralImageCollectionSampleModelDecision } from './collectionSampleSelectionModelContract';
 import type { GeneralImageProviderBackend } from './provider';
 import { ImageServiceFailure } from './imageServiceFailure';
 import { generalImageModelInputParts, prepareGeneralImageModelContract, validateGeneralImageModelProposal } from './modelContract';
@@ -204,7 +204,7 @@ export function createGeminiGeneralImageProviderBackend(options: GeminiGeneralIm
       catch (error) { if (signal.aborted) throw error; throw new GeneralImageModelTurnError('provider-refused'); }
       active();
       if (request.routingPolicyId !== policy.policyId || request.model !== policy.routine.model || request.modelCeilingMicros !== policy.routine.maxCostMicrosPerCall) throw new GeneralImageModelTurnError('provider-refused');
-      const contract = prepareGeneralImageCohortSelectionModelContract(request);
+      const contract = prepareGeneralImageCollectionSampleModelContract(request);
       const parts: Record<string, unknown>[] = [{ text: contract.metadata }];
       for (const preview of [contract.preview]) {
         const match = /^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/]+={0,2})$/.exec(preview.dataUrl);
@@ -265,7 +265,7 @@ export function createGeminiGeneralImageProviderBackend(options: GeminiGeneralIm
       let parsed: unknown;
       try { parsed = JSON.parse(texts.join('')) as unknown; } catch { return { decision: null, receipt }; }
       active();
-      const decision = validateGeneralImageCohortSelectionModelDecision(parsed, request);
+      const decision = validateGeneralImageCollectionSampleModelDecision(parsed, request);
       if (sample && decision === null && isRecord(parsed) && parsed.kind === 'uncertain') throw new GeneralImageModelTurnError('provider-refused', receipt);
       return { decision, receipt };
     },

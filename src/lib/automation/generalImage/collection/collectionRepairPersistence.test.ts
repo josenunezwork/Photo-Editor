@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { GENERAL_IMAGE_TEST_POLICY } from '@/test/generalImageModelFixture';
-import { digestGeneralImageCohortSelectionSheet } from '@/lib/automation/generalImage/cohortSelectionProtocol';
+import { digestGeneralImageCollectionSampleSheet } from '@/lib/automation/generalImage/collection/collectionSampleSelectionProtocol';
 import { digestGeneralImageMethodDefinition, digestGeneralImageMethodInvocation } from '@/lib/automation/generalImage/methodProtocol';
 import { collectionAttemptBudget } from './collectionRepairBudget';
 import { digestGeneralImageCollectionManifest, digestGeneralImageCollectionVisualRequirements, issueGeneralImageCollectionRepairTrace } from './collectionProtocol';
@@ -27,7 +27,7 @@ async function fixture(sampled = false, memberIndex = 1, chosenIndex = 0) {
         sourceHeight: member.source.height, x: index * 384, y: 0, width: 384, height: 320 })) };
     const policy: GeneralImageCollectionSamplePolicy = { kind: 'sample-trial', version: 'general-image-collection-sample-trial-v1',
       recipeVersion: 'general-image-collection-metadata-strata-v1', memberIds: members.map(member => member.memberId), sheet,
-      sheetDigest: await digestGeneralImageCohortSelectionSheet(sheet), routingPolicyId: manifest.routingPolicy.policyId,
+      sheetDigest: await digestGeneralImageCollectionSampleSheet(sheet), routingPolicyId: manifest.routingPolicy.policyId,
       model: manifest.routingPolicy.routine.model, modelCeilingMicros: manifest.routingPolicy.routine.maxCostMicrosPerCall };
     manifest = { ...manifest, canaryPolicy: policy };
   }

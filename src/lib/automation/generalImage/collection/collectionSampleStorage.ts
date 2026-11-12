@@ -6,7 +6,7 @@
  */
 import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
 import { readExactDataRecord } from '@/lib/automation/core/exactData';
-import { digestGeneralImageCohortSelectionSheet } from '@/lib/automation/generalImage/cohortSelectionProtocol';
+import { digestGeneralImageCollectionSampleSheet } from '@/lib/automation/generalImage/collection/collectionSampleSelectionProtocol';
 import { collectionCount, collectionHash, collectionId } from './collectionGuards';
 import { parseGeneralImageCollectionManifest, parseGeneralImageCollectionReceipt, verifyGeneralImageCollectionReceipt } from './collectionProtocol';
 import { digestGeneralImageCollectionSelectionInput, digestGeneralImageCollectionSelectionPolicy,
@@ -147,7 +147,7 @@ export async function verifyStoredCollectionSelection(manifestValue: GeneralImag
   if (manifest.canaryPolicy.kind !== 'sample-trial') return selectionValue === undefined && parent?.selection === undefined;
   const selection = parseStoredCollectionSelection(selectionValue, manifest, parent);
   if (!selection) return false;
-  if (await digestGeneralImageCohortSelectionSheet(manifest.canaryPolicy.sheet) !== manifest.canaryPolicy.sheetDigest) return false;
+  if (await digestGeneralImageCollectionSampleSheet(manifest.canaryPolicy.sheet) !== manifest.canaryPolicy.sheetDigest) return false;
   if (parent && !await verifyGeneralImageCollectionReceipt(parent, manifest)) return false;
   const held = reservationFor(selection);
   return held === null || held.selectionPolicyDigest === await digestGeneralImageCollectionSelectionPolicy(manifest.canaryPolicy)

@@ -1,4 +1,4 @@
-import type { GeneralImageCohortSelectionSheet, GeneralImageCohortSelectionModelRequest } from '@/lib/automation/generalImage/cohortSelectionTypes';
+import type { GeneralImageCollectionSampleSheet, GeneralImageCollectionSampleModelRequest } from '@/lib/automation/generalImage/collection/collectionSampleSelectionTypes';
 import type { GeneralImageModelReceipt } from '@/lib/automation/generalImage/types';
 import type { GeneralImageCollectionParentRequest, GeneralImageCollectionReceipt } from './collectionTypes';
 export const GENERAL_IMAGE_COLLECTION_SELECTION_SCHEMA = 'general-image-collection-sample-trial-v1' as const;
@@ -8,7 +8,7 @@ export interface GeneralImageCollectionSamplePolicy {
   readonly version: typeof GENERAL_IMAGE_COLLECTION_SELECTION_SCHEMA;
   readonly recipeVersion: typeof GENERAL_IMAGE_COLLECTION_SELECTION_RECIPE;
   readonly memberIds: readonly string[];
-  readonly sheet: GeneralImageCohortSelectionSheet;
+  readonly sheet: GeneralImageCollectionSampleSheet;
   readonly sheetDigest: string;
   readonly routingPolicyId: string;
   readonly model: string;
@@ -60,4 +60,4 @@ export type GeneralImageCollectionSelectionState =
   | Readonly<{ state: 'selected'; settlement: GeneralImageCollectionSelectionSettlement }>
   | Readonly<{ state: 'blocked'; reason: 'decision-uncertain' | 'transport-uncertain' | 'accounting-uncertain' | 'stopped' | 'policy-changed' | 'unavailable'; reservation: GeneralImageCollectionSelectionBlocked }>;
 export type GeneralImageCollectionSelectionResult = GeneralImageCollectionReceipt;
-export type GeneralImageCollectionSelectionModelRequest = GeneralImageCohortSelectionModelRequest & Readonly<{ sampleContext: Readonly<{ kind: 'collection-sample' }> }>;
+export type GeneralImageCollectionSelectionModelRequest = GeneralImageCollectionSampleModelRequest & Readonly<{ sampleContext: Readonly<{ kind: 'collection-sample' }> }>;

@@ -2,24 +2,24 @@
 import { readExactDataRecord } from '@/lib/automation/core/exactData';
 import { observedGeneralImageModelCost } from './modelObservedCost';
 import { decodePngPixels } from '@/lib/image/pngDecoder';
-import { decodeGeneralImageCohortSelectionPng, parseGeneralImageCohortSelectionModelResult } from '@/lib/automation/generalImage/cohortSelectionProtocol';
+import { decodeGeneralImageCollectionSamplePng, parseGeneralImageCollectionSampleModelResult } from '@/lib/automation/generalImage/collection/collectionSampleSelectionProtocol';
 import { verifyGeneralImageCollectionSelectionRequest } from '@/lib/automation/generalImage/collection/collectionSelectionProtocol';
 import type { GeneralImageCollectionManifest } from '@/lib/automation/generalImage/collection/collectionTypes';
 import type { GeneralImageCollectionSelectionRequest } from '@/lib/automation/generalImage/collection/collectionSelectionTypes';
-import type { GeneralImageCohortSelectionModelResult } from '@/lib/automation/generalImage/cohortSelectionTypes';
+import type { GeneralImageCollectionSampleModelResult } from '@/lib/automation/generalImage/collection/collectionSampleSelectionTypes';
 
 /** Header agreement alone cannot admit malformed PNG pixels to the one disclosed model call. */
 export async function verifyCollectionSelectionSheet(request:GeneralImageCollectionSelectionRequest,manifest:GeneralImageCollectionManifest):Promise<boolean> {
   if(!await verifyGeneralImageCollectionSelectionRequest(request,manifest))return false;
-  const bytes=decodeGeneralImageCohortSelectionPng(request.sheetPngBase64),policy=manifest.canaryPolicy;
+  const bytes=decodeGeneralImageCollectionSamplePng(request.sheetPngBase64),policy=manifest.canaryPolicy;
   if(!bytes||policy.kind!=='sample-trial')return false;
   try{const pixels=await decodePngPixels(bytes);return pixels.width===policy.sheet.width&&pixels.height===policy.sheet.height;}catch{return false;}
 }
 /** Settled usage must satisfy the exact parent routine route and all admitted ceilings. */
-export function boundCollectionSelectionModelResult(value:unknown,manifest:GeneralImageCollectionManifest,selectionId:string):GeneralImageCohortSelectionModelResult|null {
+export function boundCollectionSelectionModelResult(value:unknown,manifest:GeneralImageCollectionManifest,selectionId:string):GeneralImageCollectionSampleModelResult|null {
   const policy=manifest.canaryPolicy;
   if(policy.kind!=='sample-trial')return null;
-  const result=parseGeneralImageCohortSelectionModelResult(value,policy.memberIds.length);
+  const result=parseGeneralImageCollectionSampleModelResult(value,policy.memberIds.length);
   if(!result)return null;
   const receipt=result.receipt,usage=receipt.usage;
   return usage&&receipt.taskId===selectionId&&receipt.intentEpoch===0&&receipt.policyId===policy.routingPolicyId&&receipt.route==='routine'&&receipt.model===policy.model&&receipt.reservedMicros===policy.modelCeilingMicros&&usage.inputTokens<=manifest.routingPolicy.maxInputTokens&&usage.outputTokens<=manifest.routingPolicy.maxOutputTokens&&usage.estimatedCostMicros<=policy.modelCeilingMicros?result:null;

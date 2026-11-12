@@ -1,14 +1,14 @@
 import { readExactDataRecord } from '@/lib/automation/core/exactData';
 import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
-import { decodeGeneralImageCohortSelectionPng, parseGeneralImageCohortSelectionDecision } from '@/lib/automation/generalImage/cohortSelectionProtocol';
-import { GENERAL_IMAGE_COHORT_SELECTION_LIMITS as LIMIT, GENERAL_IMAGE_COHORT_SELECTION_SHEET_LIMITS as SHEET, type GeneralImageCohortSelectionModelRequest } from '@/lib/automation/generalImage/cohortSelectionTypes';
+import { decodeGeneralImageCollectionSamplePng, parseGeneralImageCollectionSampleDecision } from '@/lib/automation/generalImage/collection/collectionSampleSelectionProtocol';
+import { GENERAL_IMAGE_COLLECTION_SAMPLE_DECISION_LIMITS as LIMIT, GENERAL_IMAGE_COLLECTION_SAMPLE_SHEET_LIMITS as SHEET, type GeneralImageCollectionSampleModelRequest } from '@/lib/automation/generalImage/collection/collectionSampleSelectionTypes';
 
 const text = (value: unknown, max: number, empty = false): value is string => typeof value === 'string' && value.length <= max && (empty || value.trim().length > 0);
 const integer = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value);
 const fail = (): never => { throw new GeneralImageModelTurnError('provider-refused'); };
 
 /** Only declarative applicability and the labelled sheet cross this model boundary. */
-export function prepareGeneralImageCohortSelectionModelContract(request: GeneralImageCohortSelectionModelRequest) {
+export function prepareGeneralImageCollectionSampleModelContract(request: GeneralImageCollectionSampleModelRequest) {
   if (!text(request.selectionId, 80) || !/^[a-f0-9]{64}$/.test(request.routingPolicyId) || !text(request.model, 100) || !integer(request.modelCeilingMicros) || request.modelCeilingMicros < 1 || !text(request.goal, 4000) || !Array.isArray(request.visualRequirements) || request.visualRequirements.length > 16) fail();
   const sampleContext = request.sampleContext === undefined ? null : readExactDataRecord(request.sampleContext, { required: ['kind'] });
   if (request.sampleContext !== undefined && (!sampleContext || sampleContext.kind !== 'collection-sample')) fail();
@@ -30,7 +30,7 @@ export function prepareGeneralImageCohortSelectionModelContract(request: General
   const sheet = request.sheet;
   if (!sheet || !Array.isArray(sheet.cells) || sheet.cells.length < 1 || sheet.cells.length > LIMIT.members || sheet.width !== SHEET.columns * SHEET.cellWidth || sheet.height !== Math.ceil(sheet.cells.length / SHEET.columns) * SHEET.cellHeight || typeof sheet.dataUrl !== 'string' || !sheet.dataUrl.startsWith('data:image/png;base64,')) fail();
   if (sampleContext && sheet.cells.length < 2) fail();
-  const bytes = decodeGeneralImageCohortSelectionPng(sheet.dataUrl.slice('data:image/png;base64,'.length));
+  const bytes = decodeGeneralImageCollectionSamplePng(sheet.dataUrl.slice('data:image/png;base64,'.length));
   if (!bytes || new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(16) !== sheet.width || new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(20) !== sheet.height) fail();
   const cells = Array.from(sheet.cells).map((cell, index) => {
     if (!cell || cell.index !== index || cell.x !== index % SHEET.columns * SHEET.cellWidth || cell.y !== Math.floor(index / SHEET.columns) * SHEET.cellHeight || cell.width !== SHEET.cellWidth || cell.height !== SHEET.cellHeight) return fail();
@@ -50,6 +50,6 @@ export function prepareGeneralImageCohortSelectionModelContract(request: General
   };
 }
 
-export function validateGeneralImageCohortSelectionModelDecision(value: unknown, request: GeneralImageCohortSelectionModelRequest) {
-  return parseGeneralImageCohortSelectionDecision(value, request.sheet.cells.length);
+export function validateGeneralImageCollectionSampleModelDecision(value: unknown, request: GeneralImageCollectionSampleModelRequest) {
+  return parseGeneralImageCollectionSampleDecision(value, request.sheet.cells.length);
 }

@@ -2,7 +2,7 @@ import { Buffer } from 'node:buffer';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { GENERAL_IMAGE_LIMITS, GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest } from '@/lib/automation/generalImage/types';
-import type { GeneralImageCohortSelectionModelRequest } from '@/lib/automation/generalImage/cohortSelectionTypes';
+import type { GeneralImageCollectionSampleModelRequest } from '@/lib/automation/generalImage/collection/collectionSampleSelectionTypes';
 import { createGeminiGeneralImageProviderBackend, geminiResponseSchema, geminiResponseSchemaFor } from './geminiProvider';
 import { prepareGeneralImageModelContract } from './modelContract';
 import { createGeminiRoutingPolicy } from './geminiProviderRouting';
@@ -168,7 +168,7 @@ describe('Gemini planner transport', () => {
   });
 });
 
-const selectionRequest: GeneralImageCohortSelectionModelRequest = {
+const selectionRequest: GeneralImageCollectionSampleModelRequest = {
   selectionId: 'selection-1', routingPolicyId: policy.policyId, model: policy.routine.model, modelCeilingMicros: policy.routine.maxCostMicrosPerCall,
   goal: 'Recolor the chair', visualRequirements: [{ id: 'chair', text: 'Keep the chair shape.' }],
   method: { name: 'Chair recolor', purpose: 'Recolor the visible chair', appliesWhen: 'One visible chair', excludes: 'Hidden chairs', parameters: [] },

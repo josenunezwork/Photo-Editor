@@ -1,7 +1,7 @@
 import { Buffer } from 'node:buffer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
-import type { GeneralImageCohortSelectionModelRequest } from '@/lib/automation/generalImage/cohortSelectionTypes';
+import type { GeneralImageCollectionSampleModelRequest } from '@/lib/automation/generalImage/collection/collectionSampleSelectionTypes';
 import { createGeneralImageProviderBackend } from './provider';
 import { createGeminiGeneralImageProviderBackend } from './geminiProvider';
 import { createRoutingPolicy } from './providerRouting';
@@ -12,7 +12,7 @@ const signal = new AbortController().signal;
 const chosen = { kind: 'chosen', chosenIndex: 1, reason: 'Visible detail' };
 function fixture(provider: 'openai' | 'gemini', decision: unknown = chosen, patch: Record<string, unknown> = {}) {
   const policy = provider === 'openai' ? createRoutingPolicy('gpt-6.1-terra', 'gpt-6.1-sol') : createGeminiRoutingPolicy();
-  const request: GeneralImageCohortSelectionModelRequest = { selectionId: 'private-selection', routingPolicyId: policy.policyId, model: policy.routine.model, modelCeilingMicros: policy.routine.maxCostMicrosPerCall, sampleContext: { kind: 'collection-sample' }, goal: 'Recolor chair', visualRequirements: [], method: { name: 'Recolor', purpose: 'Change paint', appliesWhen: 'Visible chair', excludes: '', parameters: [] }, sheet: { dataUrl: 'data:image/png;base64,' + Buffer.from(encodeRgba8Png({ width: 1152, height: 320, data: new Uint8Array(1152 * 320 * 4) })).toString('base64'), width: 1152, height: 320, cells: [0, 1].map(index => ({ index, x: index * 384, y: 0, width: 384, height: 320 })) } };
+  const request: GeneralImageCollectionSampleModelRequest = { selectionId: 'private-selection', routingPolicyId: policy.policyId, model: policy.routine.model, modelCeilingMicros: policy.routine.maxCostMicrosPerCall, sampleContext: { kind: 'collection-sample' }, goal: 'Recolor chair', visualRequirements: [], method: { name: 'Recolor', purpose: 'Change paint', appliesWhen: 'Visible chair', excludes: '', parameters: [] }, sheet: { dataUrl: 'data:image/png;base64,' + Buffer.from(encodeRgba8Png({ width: 1152, height: 320, data: new Uint8Array(1152 * 320 * 4) })).toString('base64'), width: 1152, height: 320, cells: [0, 1].map(index => ({ index, x: index * 384, y: 0, width: 384, height: 320 })) } };
   const fetcher = vi.fn<typeof fetch>(async url => {
     const address = String(url);
     if (address.endsWith('/v1/models')) return new Response(JSON.stringify({ data: ['gpt-6-luna', 'gpt-6.1-terra', 'gpt-6.1-sol'].map(id => ({ id })) }));

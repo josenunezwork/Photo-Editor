@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { sha256Bytes } from '@/lib/automation/core/digest';
-import { digestGeneralImageCohortSelectionSheet } from '@/lib/automation/generalImage/cohortSelectionProtocol';
+import { digestGeneralImageCollectionSampleSheet } from '@/lib/automation/generalImage/collection/collectionSampleSelectionProtocol';
 import { digestGeneralImageMethodReferenceWitness } from '@/lib/automation/generalImage/methodReferenceWitness';
 import { isIssuedGeneralImageMethodRegionPreparationSummary } from '@/lib/automation/generalImage/methodRegionPreparationProtocol';
 import { digestGeneralImageMethodDefinition, digestGeneralImageMethodInvocation } from '@/lib/automation/generalImage/methodProtocol';
@@ -131,7 +131,7 @@ async function sampledHistoryFixture(repaired = false, targetFirst = false, choo
   const routing = f.header.manifest.routingPolicy;
   const policy: GeneralImageCollectionSamplePolicy = { kind: 'sample-trial', version: 'general-image-collection-sample-trial-v1',
     recipeVersion: 'general-image-collection-metadata-strata-v1', memberIds: members.map(member => member.memberId), sheet,
-    sheetDigest: await digestGeneralImageCohortSelectionSheet(sheet), routingPolicyId: routing.policyId,
+    sheetDigest: await digestGeneralImageCollectionSampleSheet(sheet), routingPolicyId: routing.policyId,
     model: routing.routine.model, modelCeilingMicros: routing.routine.maxCostMicrosPerCall };
   const manifest: GeneralImageCollectionManifest = { ...f.header.manifest, members, canaryPolicy: policy };
   const manifestDigest = await digestGeneralImageCollectionManifest(manifest);

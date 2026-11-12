@@ -8,8 +8,8 @@ import { GENERAL_IMAGE_COLLECTION_REFERENCE_SCHEMA, GENERAL_IMAGE_COLLECTION_REF
 import { GENERAL_IMAGE_MAX_WIRE_BYTES } from '@/lib/automation/generalImage/protocol';
 import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
 import { isRecord } from '@/lib/guards';
-import { digestGeneralImageCohortSelectionDecision } from '@/lib/automation/generalImage/cohortSelectionProtocol';
-import type { GeneralImageCohortSelectionBackend } from '@/lib/automation/generalImage/cohortSelectionTypes';
+import { digestGeneralImageCollectionSampleDecision } from '@/lib/automation/generalImage/collection/collectionSampleSelectionProtocol';
+import type { GeneralImageCollectionSampleBackend } from '@/lib/automation/generalImage/collection/collectionSampleSelectionTypes';
 import { digestGeneralImageCollectionSelectionPolicy, digestGeneralImageCollectionSelectionInput, projectGeneralImageCollectionSelectionModelRequest } from '@/lib/automation/generalImage/collection/collectionSelectionProtocol';
 import { GENERAL_IMAGE_COLLECTION_SELECTION_SCHEMA, type GeneralImageCollectionSelectionRequest, type GeneralImageCollectionSelectionState, type GeneralImageCollectionSelectionSettlement } from '@/lib/automation/generalImage/collection/collectionSelectionTypes';
 import { collectionSelectionReason } from './collectionSelectionCopy';
@@ -165,14 +165,14 @@ export class GeneralImageCollectionBroker {
     selection.state='selecting';selection.selectionId=unique();
     const handle:CollectionSelectionHandle={session,selection,selectionId:selection.selectionId,signal:selection.controller.signal,expires:selection.expires,routingPolicy:session.manifest.routingPolicy};this.selectionHandles.add(handle);return handle;
   }
-  selectTrial(handle:CollectionSelectionHandle,request:GeneralImageCollectionSelectionRequest,backend:Partial<GeneralImageCohortSelectionBackend>,signal:AbortSignal,currentPolicy:()=>Promise<boolean>):Promise<GeneralImageCollectionReceipt> {
+  selectTrial(handle:CollectionSelectionHandle,request:GeneralImageCollectionSelectionRequest,backend:Partial<GeneralImageCollectionSampleBackend>,signal:AbortSignal,currentPolicy:()=>Promise<boolean>):Promise<GeneralImageCollectionReceipt> {
     if(!this.selectionHandles.has(handle)||this.selectingHandles.has(handle))return Promise.reject(new Error('Collection selection unavailable.'));
     this.selectingHandles.add(handle);
     const operation=this.runTrial(handle,request,backend,signal,currentPolicy);this.selectionOperations.set(operation,handle.session);
     void operation.then(()=>this.selectionOperations.delete(operation),()=>this.selectionOperations.delete(operation));return operation;
   }
   /** Selection charges the original parent before dispatch and never creates an executable child grant. */
-  private async runTrial(handle:CollectionSelectionHandle,request:GeneralImageCollectionSelectionRequest,backend:Partial<GeneralImageCohortSelectionBackend>,signal:AbortSignal,currentPolicy:()=>Promise<boolean>):Promise<GeneralImageCollectionReceipt> {
+  private async runTrial(handle:CollectionSelectionHandle,request:GeneralImageCollectionSelectionRequest,backend:Partial<GeneralImageCollectionSampleBackend>,signal:AbortSignal,currentPolicy:()=>Promise<boolean>):Promise<GeneralImageCollectionReceipt> {
     const {session,selection,selectionId}=handle,manifest=session.manifest,policy=manifest.canaryPolicy,ledger=this.ledgers.get(manifest.collectionId)!;
     if(policy.kind!=='sample-trial')throw new Error('Collection sample policy unavailable.');
     const callSignal=AbortSignal.any([signal,handle.signal,AbortSignal.timeout(Math.max(1,handle.expires-Date.now()))]);
@@ -210,7 +210,7 @@ export class GeneralImageCollectionBroker {
       const result=boundCollectionSelectionModelResult(raw,manifest,selectionId);
       if(!result||observed>policy.modelCeilingMicros)return await block('accounting-uncertain');
       modelReceipt=result.receipt;const decision=result.decision;
-      decisionDigest=decision?await digestGeneralImageCohortSelectionDecision(decision):null;
+      decisionDigest=decision?await digestGeneralImageCollectionSampleDecision(decision):null;
       const choice:Pick<SelectionChoiceEvent,'selectionKind'|'fallbackReason'>|null=decision===null?{selectionKind:'first-eligible-fallback',fallbackReason:'schema-invalid'}:decision.kind==='chosen'?{selectionKind:'model-choice',fallbackReason:null}:decision.kind==='unsupported'?{selectionKind:'first-eligible-fallback',fallbackReason:'unsupported'}:null;
       if(!choice)return await block('decision-uncertain');
       const{selectionKind,fallbackReason}=choice;

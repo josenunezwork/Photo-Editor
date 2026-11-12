@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { sha256Bytes } from '@/lib/automation/core/digest';
-import { digestGeneralImageCohortSelectionSheet } from '@/lib/automation/generalImage/cohortSelectionProtocol';
+import { digestGeneralImageCollectionSampleSheet } from '@/lib/automation/generalImage/collection/collectionSampleSelectionProtocol';
 import { digestGeneralImageMethodDefinition, digestGeneralImageMethodInvocation } from '@/lib/automation/generalImage/methodProtocol';
 import type { GeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodTypes';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
@@ -55,7 +55,7 @@ async function fixture(sampled = false, prepared = false, continued = false) {
         x: index * 384, y: 0, width: 384, height: 320 })) };
     manifest = { ...legacy, canaryPolicy: { kind: 'sample-trial', version: 'general-image-collection-sample-trial-v1',
       recipeVersion: 'general-image-collection-metadata-strata-v1', memberIds: members.map(member => member.memberId), sheet,
-      sheetDigest: await digestGeneralImageCohortSelectionSheet(sheet), routingPolicyId: GENERAL_IMAGE_TEST_POLICY.policyId,
+      sheetDigest: await digestGeneralImageCollectionSampleSheet(sheet), routingPolicyId: GENERAL_IMAGE_TEST_POLICY.policyId,
       model: GENERAL_IMAGE_TEST_POLICY.routine.model, modelCeilingMicros: GENERAL_IMAGE_TEST_POLICY.routine.maxCostMicrosPerCall } };
   }
   const manifestDigest = await digestGeneralImageCollectionManifest(manifest);

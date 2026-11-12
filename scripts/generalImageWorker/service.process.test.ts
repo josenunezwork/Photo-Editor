@@ -7,10 +7,10 @@ import { SAM31_VERSION, SAM31_MODEL_ID, SAM31_CHECKPOINT_SHA256 } from '@/lib/se
 import { GENERAL_IMAGE_COLLECTION_EXECUTION_SCHEMA, GENERAL_IMAGE_COLLECTION_EXECUTION_REVISION } from '@/lib/automation/generalImage/collection/collectionExecuteTypes';
 import { digestGeneralImageCollectionReferenceSet } from '@/lib/automation/generalImage/collection/collectionReferenceProtocol';
 import { GENERAL_IMAGE_COLLECTION_REFERENCE_SCHEMA, GENERAL_IMAGE_COLLECTION_REFERENCE_REVISION, GENERAL_IMAGE_COLLECTION_REFERENCE_ASSET_ID } from '@/lib/automation/generalImage/collection/collectionReferenceTypes';
-import type { GeneralImageCohortSelectionModelResult } from '@/lib/automation/generalImage/cohortSelectionTypes';
+import type { GeneralImageCollectionSampleModelResult } from '@/lib/automation/generalImage/collection/collectionSampleSelectionTypes';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
-import { digestGeneralImageCohortSelectionSheet } from '@/lib/automation/generalImage/cohortSelectionProtocol';
+import { digestGeneralImageCollectionSampleSheet } from '@/lib/automation/generalImage/collection/collectionSampleSelectionProtocol';
 import { digestGeneralImageCollectionSelectionPolicy } from '@/lib/automation/generalImage/collection/collectionSelectionProtocol';
 import { GENERAL_IMAGE_COLLECTION_SELECTION_SCHEMA, GENERAL_IMAGE_COLLECTION_SELECTION_RECIPE } from '@/lib/automation/generalImage/collection/collectionSelectionTypes';
 import type { GeneralImageCollectionManifest, GeneralImageCollectionParentRequest, GeneralImageCollectionExecutionBinding } from '@/lib/automation/generalImage/collection/collectionTypes';
@@ -64,7 +64,7 @@ async function sampleServiceFixture(record?:(event:CollectionJournalEvent)=>Prom
  const definition:GeneralImageMethodDefinition={schema:'general-image-method-v1',name:'Tint',purpose:'Tint photo',appliesWhen:'Photo',excludes:'',guidance:'',parameters:[],referenceSlots:[],artifact:{kind:'python',program:'def edit(images, context): pass'}};
  const members=await Promise.all(sources.map(async(source,index)=>({memberId:`sample-member-${index}`,index,kind:'image' as const,source:{originalSha256:String(index+1).repeat(64),sourcePixelDigest:await digestGeneralImagePixels(source),width:1,height:1,encodedBytes:32,decodeRevision:'general-image-raster-decode-v1' as const},invocation:structuredClone(invocation),invocationDigest:await digestGeneralImageMethodInvocation(invocation)})));
  const png=encodeRgba8Png({width:1152,height:320,data:new Uint8Array(1152*320*4)}),sheet={version:'general-image-cohort-contact-sheet-v1' as const,width:1152,height:320,pngSha256:await sha256Bytes(png),cells:members.map((member,index)=>({index,sourcePixelDigest:member.source.sourcePixelDigest,sourceWidth:1,sourceHeight:1,x:index*384,y:0,width:384,height:320}))};
- const samplePolicy={kind:'sample-trial' as const,version:GENERAL_IMAGE_COLLECTION_SELECTION_SCHEMA,recipeVersion:GENERAL_IMAGE_COLLECTION_SELECTION_RECIPE,memberIds:members.map(member=>member.memberId),sheet,sheetDigest:await digestGeneralImageCohortSelectionSheet(sheet),routingPolicyId:policy.policyId,model:policy.routine.model,modelCeilingMicros:policy.routine.maxCostMicrosPerCall};
+ const samplePolicy={kind:'sample-trial' as const,version:GENERAL_IMAGE_COLLECTION_SELECTION_SCHEMA,recipeVersion:GENERAL_IMAGE_COLLECTION_SELECTION_RECIPE,memberIds:members.map(member=>member.memberId),sheet,sheetDigest:await digestGeneralImageCollectionSampleSheet(sheet),routingPolicyId:policy.policyId,model:policy.routine.model,modelCeilingMicros:policy.routine.maxCostMicrosPerCall};
  const manifest:GeneralImageCollectionManifest={schema:'general-image-collection-v1',collectionId:'collection-sample',members,method:{methodId:'method-1',version:1,contentDigest:await digestGeneralImageMethodDefinition(definition),parentDigest:null,definition,provenance:{model:'fixture',route:'repair'}},goal:'Tint photo',visualRequirements:[{id:'req-1',text:'Visible tint'}],sharePreviews:true,shareImageService:false,imageService:null,serviceContextDigest:null,routingPolicy:policy,budgets:{modelMicros:1000000,imageMicros:0,totalMicros:1000000},canaryPolicy:samplePolicy};
  const admission={version:GENERAL_IMAGE_PROTOCOL,manifest,manifestDigest:await digestGeneralImageCollectionManifest(manifest)};
  const response=await f.call('collection/admit',admission);expect(response.status).toBe(200);const receipt=parseGeneralImageCollectionReceipt(await response.json());if(!receipt)throw Error('Sample parent receipt unavailable.');
@@ -182,7 +182,7 @@ describe('paired worker HTTP boundary', () => {
  });
  it('admits authenticated parent Stop through the existing cancel controls when eight normal operations are pending',async()=>{
   const f=await sampleServiceFixture();let dispatched!:()=>void,allQueued!:()=>void,release!:()=>void;const provider=new Promise<void>(resolve=>{dispatched=resolve;}),queued=new Promise<void>(resolve=>{allQueued=resolve;}),gate=new Promise<void>(resolve=>{release=resolve;});
-  vi.mocked(f.backend.selectRepresentative!).mockImplementation(async(_request,signal)=>await new Promise<GeneralImageCohortSelectionModelResult>((_resolve,reject)=>{dispatched();signal.addEventListener('abort',()=>reject(new Error('Cancelled.')),{once:true});}));
+  vi.mocked(f.backend.selectRepresentative!).mockImplementation(async(_request,signal)=>await new Promise<GeneralImageCollectionSampleModelResult>((_resolve,reject)=>{dispatched();signal.addEventListener('abort',()=>reject(new Error('Cancelled.')),{once:true});}));
   vi.mocked(f.backend.propose).mockImplementation(async request=>{await gate;return turnResult(request,{kind:'question',question:'Choose a color',options:[]});});
   const acquire=GeneralImageServiceScheduler.prototype.acquireModel;let count=0;const spy=vi.spyOn(GeneralImageServiceScheduler.prototype,'acquireModel').mockImplementation(function(this:GeneralImageServiceScheduler,signal){if(++count===8)allQueued();return acquire.call(this,signal);});
   const selecting=f.call('collection/select-trial',f.selection).catch(()=>null);await provider;const others=Array.from({length:7},(_value,index)=>f.call('turn',{...payload,taskId:`busy-sample-${index}`}));
@@ -191,7 +191,7 @@ describe('paired worker HTTP boundary', () => {
  it('close aborts a parent-only selection and waits for its final journal write before settling',async()=>{
   let writing!:()=>void,release!:()=>void;const enteredWrite=new Promise<void>(resolve=>{writing=resolve;}),gate=new Promise<void>(resolve=>{release=resolve;});
   const f=await sampleServiceFixture(async event=>{if(event.kind==='selection-settlement'){writing();await gate;}});let dispatched!:()=>void;const enteredProvider=new Promise<void>(resolve=>{dispatched=resolve;});
-  vi.mocked(f.backend.selectRepresentative!).mockImplementation(async(_request,signal)=>await new Promise<GeneralImageCohortSelectionModelResult>((_resolve,reject)=>{dispatched();signal.addEventListener('abort',()=>reject(new Error('Cancelled.')),{once:true});}));
+  vi.mocked(f.backend.selectRepresentative!).mockImplementation(async(_request,signal)=>await new Promise<GeneralImageCollectionSampleModelResult>((_resolve,reject)=>{dispatched();signal.addEventListener('abort',()=>reject(new Error('Cancelled.')),{once:true});}));
   const selecting=f.call('collection/select-trial',f.selection).catch(()=>null);await enteredProvider;const current=service!;service=null;let closed=false;const closing=current.close().then(()=>{closed=true;});
   try{await enteredWrite;await Promise.resolve();expect(closed).toBe(false);expect(f.events.some(event=>event.kind==='attempt')).toBe(false);}finally{release();await selecting;await closing;}
   expect(closed).toBe(true);expect(f.events.filter(event=>event.kind==='selection-settlement')).toEqual([expect.objectContaining({retainedMicros:21000,conclusive:false})]);

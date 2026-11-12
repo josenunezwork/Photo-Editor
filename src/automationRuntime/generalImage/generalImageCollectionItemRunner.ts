@@ -51,7 +51,7 @@ export interface GeneralImageCollectionItemRun {
   readonly finite: GeneralImageFiniteMethodResult | null;
 }
 
-/** One collection attempt uses its genuine parent binding and never creates a cohort or document. */
+/** One collection attempt uses its genuine parent binding and never creates a document. */
 export async function runGeneralImageCollectionItem(worker: GeneralImageCollectionWorkerPort, input: GeneralImageCollectionItemInput): Promise<GeneralImageCollectionItemRun> {
   const { signal, parent, member: memberValue, taskId, attemptId, source: sourceValue, deadlineAt, manifestDigest: expectedManifestDigest } = input;
   const source = Object.freeze({ ...sourceValue });

@@ -3,7 +3,7 @@ import { GENERAL_IMAGE_TEST_POLICY } from '@/test/generalImageModelFixture';
 import { collectionHeaderKey, collectionItemKey, collectionSpoolKey, IMAGE_COLLECTION_METADATA_LIMIT_BYTES, imageCollectionMetadataBytes, type ImageCollectionRows } from '@/lib/library/imageCollectionSchema';
 import { isIssuedGeneralImageMethodRegionPreparationSummary } from '@/lib/automation/generalImage/methodRegionPreparationProtocol';
 import { isIssuedGeneralImageCollectionItemResultReceipt, isIssuedGeneralImageCollectionReceipt } from './collectionProtocol';
-import { GENERAL_IMAGE_COHORT_SELECTION_SHEET_LIMITS, GENERAL_IMAGE_COHORT_SELECTION_SHEET_SCHEMA } from '@/lib/automation/generalImage/cohortSelectionTypes';
+import { GENERAL_IMAGE_COLLECTION_SAMPLE_SHEET_LIMITS, GENERAL_IMAGE_COLLECTION_SAMPLE_SHEET_SCHEMA } from '@/lib/automation/generalImage/collection/collectionSampleSelectionTypes';
 import { GENERAL_IMAGE_COLLECTION_REFERENCE_ASSET_ID, GENERAL_IMAGE_COLLECTION_REFERENCE_REGISTRATION_SCHEMA, GENERAL_IMAGE_COLLECTION_REFERENCE_REVISION, GENERAL_IMAGE_COLLECTION_REFERENCE_SCHEMA } from './collectionReferenceTypes';
 import { GENERAL_IMAGE_COLLECTION_REFERENCE_STORAGE_TAG, type GeneralImageCollectionStoredReference } from './collectionReferenceStorage';
 import { GENERAL_IMAGE_COLLECTION_SELECTION_RECIPE, GENERAL_IMAGE_COLLECTION_SELECTION_SCHEMA } from './collectionSelectionTypes';
@@ -64,8 +64,8 @@ function sampleFixture(selected = false) {
   const first = originals[0]!; const second = originals[1]!;
   if (first.kind !== 'image' || second.kind !== 'image') throw new Error('Expected image sample.');
   const members = [{ ...structuredClone(first), source: { ...first.source, originalSha256: hash('9'), sourcePixelDigest: hash('8') } }, structuredClone(second)];
-  const geometry = GENERAL_IMAGE_COHORT_SELECTION_SHEET_LIMITS;
-  const sheet = { version: GENERAL_IMAGE_COHORT_SELECTION_SHEET_SCHEMA, width: geometry.columns * geometry.cellWidth, height: geometry.cellHeight, pngSha256: hash('0'),
+  const geometry = GENERAL_IMAGE_COLLECTION_SAMPLE_SHEET_LIMITS;
+  const sheet = { version: GENERAL_IMAGE_COLLECTION_SAMPLE_SHEET_SCHEMA, width: geometry.columns * geometry.cellWidth, height: geometry.cellHeight, pngSha256: hash('0'),
     cells: members.map((member, index) => ({ index, sourcePixelDigest: member.source.sourcePixelDigest, sourceWidth: member.source.width, sourceHeight: member.source.height,
       x: index * geometry.cellWidth, y: 0, width: geometry.cellWidth, height: geometry.cellHeight })) };
   const policy = { kind: 'sample-trial' as const, version: GENERAL_IMAGE_COLLECTION_SELECTION_SCHEMA, recipeVersion: GENERAL_IMAGE_COLLECTION_SELECTION_RECIPE,
