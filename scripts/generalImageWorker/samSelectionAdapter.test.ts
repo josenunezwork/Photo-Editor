@@ -27,6 +27,7 @@ describe('SAM selection adapter', () => {
 
   it('refuses a text answer or an answer bound to another request', () => {
     expect(sam31ToSamSelection(request, { ...native, mode: 'text', masks: [{ alpha8Base64: '/w==', score: 0.9, scoreKind: 'detector-confidence' }] })).toBeNull();
+    expect(sam31ToSamSelection(request, { ...native, mode: 'text' })).toBeNull();
     expect(sam31ToSamSelection(request, { ...native, requestId: 'other' })).toBeNull();
     expect(sam31ToSamSelection(request, { ...native, sourceSha256: 'b'.repeat(64) })).toBeNull();
     expect(sam31ToSamSelection(request, { ...native, masks: [] })).toBeNull();
