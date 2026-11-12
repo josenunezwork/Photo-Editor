@@ -126,6 +126,25 @@ export function StartSection({
           <p className="mt-1 text-[12px] text-secondary">{START_SECTION_COPY.body}</p>
         </header>
 
+        {/* Photo first: the largest thing on the screen is where a photo goes. Dropping works anywhere in the window. */}
+        <div
+          className="mb-3 flex min-h-32 flex-col items-center justify-center gap-1.5 rounded-lg border-2 border-dashed border-border bg-canvas px-4 py-6 text-center text-[12px] text-secondary"
+          data-hub-drop-hint="true"
+        >
+          <span className="text-[15px] font-medium text-primary">{START_SECTION_COPY.dropHeadline}</span>
+          <span>Drop an image, .gimpshop, .ora, or .psd document anywhere on the canvas</span>
+          <span className="text-[11px] text-muted">
+            Drop files or a folder onto a project to add them, or a .gimpshoproj archive to import a whole project
+          </span>
+          <span className="flex flex-wrap items-center justify-center gap-1.5 text-[11px] text-muted">
+            <kbd className="numeric rounded border border-border bg-input px-1.5 py-0.5 text-[10px] leading-none text-secondary">⌘K</kbd>
+            <span>command palette</span>
+            <span aria-hidden="true">·</span>
+            <kbd className="rounded border border-border bg-input px-1.5 py-0.5 text-[10px] leading-none text-secondary">?</kbd>
+            <span>keyboard shortcuts</span>
+          </span>
+        </div>
+
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-3 sm:gap-3">
           <Tooltip content={openMeta.tooltip} side="top">
             <button
@@ -319,23 +338,6 @@ export function StartSection({
             </button>
           </div>
         ) : null}
-
-        <div
-          className="mt-4 flex flex-col items-center gap-1.5 rounded border border-border bg-canvas px-4 py-2.5 text-center text-[12px] text-secondary"
-          data-hub-drop-hint="true"
-        >
-          <span>Drop an image, .gimpshop, .ora, or .psd document anywhere on the canvas</span>
-          <span className="text-[11px] text-muted">
-            Drop files or a folder onto a project to add them, or a .gimpshoproj archive to import a whole project
-          </span>
-          <span className="flex flex-wrap items-center justify-center gap-1.5 text-[11px] text-muted">
-            <kbd className="numeric rounded border border-border bg-input px-1.5 py-0.5 text-[10px] leading-none text-secondary">⌘K</kbd>
-            <span>command palette</span>
-            <span aria-hidden="true">·</span>
-            <kbd className="rounded border border-border bg-input px-1.5 py-0.5 text-[10px] leading-none text-secondary">?</kbd>
-            <span>keyboard shortcuts</span>
-          </span>
-        </div>
       </div>
     </div>
   );
