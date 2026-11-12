@@ -118,7 +118,7 @@ describe('durable collection broker',()=>{
   });
   it('shares the two-child capacity across brokers without expanding a parent budget',async()=>{
     const f=await fixture(),canary=await acceptedCanary(f);await f.broker.continue(canary.continueInput,f.signal);await f.broker.retire({version:GENERAL_IMAGE_PROTOCOL,collectionBinding:canary.binding,taskId:canary.child.taskId},f.signal);
-    const external=f.capacity.acquire('cohort-task')!;expect((await f.broker.admitItem(f.item(1),f.signal))?.child).toBeDefined();expect(await f.broker.admitItem(f.item(2),f.signal)).toBeNull();external();expect(await f.broker.admitItem(f.item(2),f.signal)).not.toBeNull();
+    const external=f.capacity.acquire('external-task')!;expect((await f.broker.admitItem(f.item(1),f.signal))?.child).toBeDefined();expect(await f.broker.admitItem(f.item(2),f.signal)).toBeNull();external();expect(await f.broker.admitItem(f.item(2),f.signal)).not.toBeNull();
   });
 });
 

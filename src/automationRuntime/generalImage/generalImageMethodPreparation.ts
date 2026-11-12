@@ -81,7 +81,7 @@ async function verifyPreparation(requestValue: unknown, resultValue: unknown, ca
   }
   if (receipt.supportOrigin === 'computed'
     ? receipt.completedOperations !== receipt.logicalOperations || receipt.originPreparationId !== receipt.preparationId
-    : receipt.completedOperations !== 0 || receipt.originPreparationId === receipt.preparationId || !lineage || !!request.collectionBinding || !!request.cohortBinding) return null;
+    : receipt.completedOperations !== 0 || receipt.originPreparationId === receipt.preparationId || !lineage || !!request.collectionBinding) return null;
   const source = decodeGeneralImagePixels(request.source), protection = request.protectionMask === null ? null : decodeGeneralImagePixels(request.protectionMask), effective = decodeGeneralImagePixels(effectiveMask);
   if (!source || !effective || (request.protectionMask !== null && !protection) || effectiveMask.role !== 'mask' || effectiveMask.width !== request.source.width || effectiveMask.height !== request.source.height) return null;
   const verifiedRegion = await verifiedGeneralImageRegion(region, request.source);

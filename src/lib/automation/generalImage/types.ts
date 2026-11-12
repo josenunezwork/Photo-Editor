@@ -133,7 +133,7 @@ export type GeneralImageObservation =
   | Readonly<{ sequence: number; report: GeneralImageProgramReport }>
   | Readonly<{ sequence: number; diagnostic: GeneralImageExperimentDiagnostic }>;
 export type GeneralImageModelRoute = 'routine' | 'repair' | 'critic' | 'expert-critic';
-export type GeneralImageRoutingReason = 'routine' | 'method-development' | 'execution-failure' | 'candidate-revision' | 'no-progress' | 'critic' | 'uncertain-review' | 'method-qualification' | 'cohort-canary' | 'collection-canary' | 'generative-review';
+export type GeneralImageRoutingReason = 'routine' | 'method-development' | 'execution-failure' | 'candidate-revision' | 'no-progress' | 'critic' | 'uncertain-review' | 'method-qualification' | 'collection-canary' | 'generative-review';
 export interface GeneralImageModelRoutingPolicy {
   readonly policyId: string;
   readonly plannerProvider: 'openai' | 'gemini' | 'claude-cli' | 'codex-cli';
@@ -241,7 +241,6 @@ export interface GeneralImageModelRequest {
   readonly modelCallCapacity?: GeneralImageModelCallCapacity;
   /** Local broker-only binding; provider payloads omit this field. */
   readonly collectionBinding?: GeneralImageCollectionExecutionBinding & Readonly<{ candidatePixelDigest: string }>;
-  readonly cohortBinding?: Readonly<{ cohortId: string; itemId: string; candidatePixelDigest: string }>;
   readonly observations: readonly GeneralImageObservation[];
   readonly userDirections: readonly string[];
   readonly remainingExperiments: number;

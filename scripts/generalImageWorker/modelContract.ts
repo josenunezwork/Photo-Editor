@@ -42,7 +42,7 @@ function imageVariantsPlanning(request: GeneralImageModelRequest) {
   const sources = request.assets.filter(asset => asset.role === 'source');
   const source = sources[0];
   if (request.role !== 'planner' || !request.shareEvidence || !request.imageServicesAllowed || !request.imageService || request.planRequired || request.criteriaRevision
-    || request.loadedMethod || request.cohortBinding || request.collectionBinding || request.browserCompositionEvidence
+    || request.loadedMethod || request.collectionBinding || request.browserCompositionEvidence
     || request.assets.some(asset => asset.role === 'reference') || request.requirements.some(requirement => requirement.proof && requirement.proof.kind !== 'visual')
     || !capacity || sources.length !== 1 || source?.id !== 'source' || capacity.imageCeilingMicros !== request.imageService.maxCostMicrosPerCall
     || capacity.imageCeilingMicros > request.maxImageCostMicros) return null;
@@ -99,7 +99,7 @@ function dataUrl(value: string): string | null {
 /** A planning hint names no private candidate authority; the host resolves the selected REVISE output. */
 function repairInputContext(request: GeneralImageModelRequest): GeneralImageRepairInputPlanningContext | null {
   if (request.role !== 'planner' || !request.shareEvidence || !request.imageServicesAllowed || !request.imageService
-    || request.maxImageCostMicros < request.imageService.maxCostMicrosPerCall || request.loadedMethod || request.cohortBinding || request.collectionBinding
+    || request.maxImageCostMicros < request.imageService.maxCostMicrosPerCall || request.loadedMethod || request.collectionBinding
     || request.assets.some(asset => asset.role === 'reference')) return null;
   const context = parseGeneralImageRepairInputPlanningContext(request.repairInput);
   const source = request.assets.find(asset => asset.role === 'source');
@@ -112,7 +112,7 @@ function repairInputContext(request: GeneralImageModelRequest): GeneralImageRepa
 
 /** Local admission supplies the reviewed proposal and its actual parent without another image call. */
 function localRepairInputContext(request: GeneralImageModelRequest): GeneralImageLocalRepairInputPlanningContext | null {
-  if (request.role !== 'planner' || !request.shareEvidence || request.planRequired || request.loadedMethod || request.cohortBinding || request.collectionBinding
+  if (request.role !== 'planner' || !request.shareEvidence || request.planRequired || request.loadedMethod || request.collectionBinding
     || request.browserCompositionEvidence || request.requirements.some(requirement => requirement.proof && requirement.proof.kind !== 'visual')
     || request.assets.some(asset => asset.role === 'reference' || asset.id === GENERAL_IMAGE_REPAIR_ASSET_ID || asset.id === GENERAL_IMAGE_REPAIR_PARENT_ASSET_ID)) return null;
   const context = parseGeneralImageLocalRepairInputPlanningContext(request.localRepairInput);
@@ -131,7 +131,7 @@ function localRepairInputContext(request: GeneralImageModelRequest): GeneralImag
 
 /** The host advertises the complete accepted-raster path; region records still carry their own input identity. */
 function currentRegionInputContext(request: GeneralImageModelRequest): readonly GeneralImageRegionReference[] | null {
-  if (request.role !== 'planner' || !request.shareEvidence || request.planRequired || request.loadedMethod || request.cohortBinding || request.collectionBinding
+  if (request.role !== 'planner' || !request.shareEvidence || request.planRequired || request.loadedMethod || request.collectionBinding
     || request.browserCompositionEvidence || request.requirements.some(requirement => requirement.proof && requirement.proof.kind !== 'visual')
     || request.assets.some(asset => asset.role === 'reference') || parseGeneralImageCurrentRegionInputCapability(request.currentRegionInput)?.ready !== true) return null;
   const source = request.assets.find(asset => asset.role === 'source');
@@ -153,7 +153,7 @@ function continuationReviewContext(request: GeneralImageModelRequest): VerifiedC
   const parents=request.previews.filter(preview=>preview.assetId===GENERAL_IMAGE_CONTINUATION_PARENT_ID);
   if(request.continuationReview!==undefined||request.assets.some(asset=>asset.id===GENERAL_IMAGE_CONTINUATION_PARENT_ID)||parents.length&&!context)throw new GeneralImageModelTurnError('invalid-proposal');
   if(!context)return null;
-  if(request.role!=='critic'||!request.shareEvidence||request.cohortBinding||request.collectionBinding||parents.filter(preview=>!preview.crop).length!==1||parents.some(preview=>preview.role!=='reference'))throw new GeneralImageModelTurnError('invalid-proposal');
+  if(request.role!=='critic'||!request.shareEvidence||request.collectionBinding||parents.filter(preview=>!preview.crop).length!==1||parents.some(preview=>preview.role!=='reference'))throw new GeneralImageModelTurnError('invalid-proposal');
   return context;
 }
 
@@ -304,7 +304,7 @@ function regionMaskIds(request: GeneralImageModelRequest): readonly string[] {
  * total-pixel limit, after the task assets and the previous-candidate reference the host may add.
  */
 function regionMaskCapacity(request: GeneralImageModelRequest): number {
-  if (request.role !== 'planner' || request.planRequired === true || request.remainingExperiments === 0 || request.collectionBinding !== undefined || request.cohortBinding !== undefined) return 0;
+  if (request.role !== 'planner' || request.planRequired === true || request.remainingExperiments === 0 || request.collectionBinding !== undefined) return 0;
   const source = request.assets.find(asset => asset.role === 'source');
   // Whether the task can hold regions at all, not how many exist now: the response schema stays byte-identical as regions are added.
   if (!source || !(request.regionCapabilities?.length || request.regions?.length)) return 0;

@@ -458,7 +458,6 @@ describe('reviewed REPAIR planner input', () => {
       { previews: [{ ...repairPreview, width: 2 }] }, { previews: [{ ...repairPreview, dataUrl: 'https://unreviewed.invalid/image.png' }] },
       { shareEvidence: false }, { imageServicesAllowed: false }, { imageService: undefined }, { maxImageCostMicros: 9 },
       { assets: [...request.assets, { id: 'reference', name: 'reference', role: 'reference', width: 1, height: 1 }] },
-      { cohortBinding: { cohortId: 'cohort', itemId: 'item', candidatePixelDigest: 'a'.repeat(64) } },
     ];
     for (const change of changes) {
       const unavailable = { ...repairRequest, ...change };

@@ -123,13 +123,12 @@ describe('reviewed local repair integration model contract', () => {
     }
   });
 
-  it('excludes active method/proof, external reference, cohort, collection and native composition contexts', async () => {
+  it('excludes active method/proof, external reference, collection and native composition contexts', async () => {
     const { version } = await createGeneralImageSupportSetFixture();
     const changes: readonly Partial<GeneralImageModelRequest>[] = [
       { loadedMethod: version }, { planRequired: true },
       { requirements: [{ ...base.requirements[0]!, proof: { kind: 'method-tested', visualRequirementIds: ['req-1'] } }] },
       { assets: [...base.assets, { ...source, id: 'reference', role: 'reference' }] },
-      { cohortBinding: { cohortId: 'cohort', itemId: 'item', candidatePixelDigest: 'a'.repeat(64) } },
       { collectionBinding: { collectionId: 'collection', manifestDigest: 'a'.repeat(64), admissionId: 'admission', executionEpoch: 1, memberId: 'member', attemptId: 'attempt', candidatePixelDigest: 'b'.repeat(64) } },
       { browserCompositionEvidence: { kind: 'source-cutout', sourceSha256: 'a'.repeat(64), candidateSha256: 'b'.repeat(64), editable: true } },
     ];

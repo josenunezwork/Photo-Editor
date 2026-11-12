@@ -131,28 +131,25 @@ export function isIssuedGeneralImageMethodRegionPreparationSummary(value: unknow
   try { return snapshot !== undefined && canonicalStableJson(value, parseStoredGeneralImageMethodSupportSetSummary(value) ? GENERAL_IMAGE_METHOD_SUPPORT_SET_JSON_BUDGET : budget) === snapshot; } catch { return false; }
 }
 export function parseGeneralImageMethodRegionPreparationRequest(value: unknown, preparedReferenceCapability?: unknown, supportSetCapability?: unknown): GeneralImageMethodRegionPreparationRequest | null {
-  const v = readExactDataRecord(value, { required: ['version', 'taskId', 'intentEpoch', 'source', 'protectionMask', 'method', 'invocation', 'invocationDigest'], optional: ['cohortBinding', 'collectionBinding', 'referencePreparation'] });
+  const v = readExactDataRecord(value, { required: ['version', 'taskId', 'intentEpoch', 'source', 'protectionMask', 'method', 'invocation', 'invocationDigest'], optional: ['collectionBinding', 'referencePreparation'] });
   const source = v ? parseGeneralImageAsset(v.source) : null;
   const protectionMask = v?.protectionMask === null ? null : parseGeneralImageAsset(v?.protectionMask);
   const method = v ? parseGeneralImageMethodVersion(v.method, preparedReferenceCapability, supportSetCapability) : null;
   const invocation = v ? parseGeneralImageMethodInvocation(v.invocation) : null;
-  const cohort = v?.cohortBinding === undefined ? null : readExactDataRecord(v.cohortBinding, { required: ['cohortId', 'itemId', 'manifestDigest', 'admissionId'] });
   const collectionBinding = v?.collectionBinding === undefined ? null : parseGeneralImageCollectionExecutionBinding(v.collectionBinding);
   const referenceRaw = v?.referencePreparation === undefined ? null : readExactDataRecord(v.referencePreparation, { required: ['kind'], optional: ['reference', 'referenceSetDigest'] });
   const reference = referenceRaw?.kind === 'task-reference' ? parseGeneralImageAsset(referenceRaw.reference) : null;
   const v4 = method?.definition.schema === 'general-image-method-v4';
-  if (method?.definition.schema === 'general-image-method-v5' && (v?.cohortBinding !== undefined || v?.collectionBinding !== undefined || v?.referencePreparation !== undefined)) return null;
-  const referencePreparation = v4 && referenceRaw ? referenceRaw.kind === 'task-reference' && reference && reference.role === 'reference' && reference.width * reference.height <= 2_000_000 && referenceRaw.referenceSetDigest === undefined && v?.collectionBinding === undefined && v?.cohortBinding === undefined
-    ? { kind: 'task-reference' as const, reference } : referenceRaw.kind === 'collection-reference' && hash(referenceRaw.referenceSetDigest) && referenceRaw.reference === undefined && collectionBinding?.referenceSetDigest === referenceRaw.referenceSetDigest && v?.cohortBinding === undefined ? { kind: 'collection-reference' as const, referenceSetDigest: referenceRaw.referenceSetDigest } : null : null;
+  if (method?.definition.schema === 'general-image-method-v5' && (v?.collectionBinding !== undefined || v?.referencePreparation !== undefined)) return null;
+  const referencePreparation = v4 && referenceRaw ? referenceRaw.kind === 'task-reference' && reference && reference.role === 'reference' && reference.width * reference.height <= 2_000_000 && referenceRaw.referenceSetDigest === undefined && v?.collectionBinding === undefined
+    ? { kind: 'task-reference' as const, reference } : referenceRaw.kind === 'collection-reference' && hash(referenceRaw.referenceSetDigest) && referenceRaw.reference === undefined && collectionBinding?.referenceSetDigest === referenceRaw.referenceSetDigest ? { kind: 'collection-reference' as const, referenceSetDigest: referenceRaw.referenceSetDigest } : null : null;
   if (v4 ? !referencePreparation || invocation?.referenceBindings.length !== 1 || reference && invocation.referenceBindings[0]?.assetId !== reference.id || referencePreparation?.kind === 'collection-reference' && invocation?.referenceBindings[0]?.assetId !== 'collection-reference' : v?.referencePreparation !== undefined || collectionBinding?.referenceSetDigest !== undefined) return null;
   if (v4 && reference && source && (reference.id === source.id || source.width * source.height + reference.width * reference.height + (protectionMask ? protectionMask.width * protectionMask.height : 0) > 8_388_608)) return null;
   const referenceAssets = reference ? [reference] : v4 && invocation ? invocation.referenceBindings.map(binding => ({ id: binding.assetId, name: 'Reference', role: 'reference' as const, width: 1, height: 1 })) : [];
-  if (v?.collectionBinding !== undefined && (!collectionBinding || v.cohortBinding !== undefined || protectionMask !== null || v.intentEpoch !== 0 || source?.id !== 'source' || source.name !== 'Source')) return null;
+  if (v?.collectionBinding !== undefined && (!collectionBinding || protectionMask !== null || v.intentEpoch !== 0 || source?.id !== 'source' || source.name !== 'Source')) return null;
   if (!v || v.version !== 'general-image-v13' || !id(v.taskId) || !count(v.intentEpoch, Number.MAX_SAFE_INTEGER) || !source || source.role !== 'source' || !method || !invocation || !hash(v.invocationDigest) || !validateGeneralImageMethodPreparationInvocation(method.definition, invocation, referenceAssets)
-    || (v.protectionMask !== null && (!protectionMask || protectionMask.role !== 'mask' || protectionMask.width !== source.width || protectionMask.height !== source.height))
-    || (v.cohortBinding !== undefined && (!cohort || !id(cohort.cohortId) || !id(cohort.itemId) || !hash(cohort.manifestDigest) || !id(cohort.admissionId) || source.id !== 'source' || protectionMask !== null || v.intentEpoch !== 0))) return null;
-  return { version: 'general-image-v13', taskId: v.taskId, intentEpoch: v.intentEpoch, source, protectionMask, method, invocation, invocationDigest: v.invocationDigest, ...(referencePreparation ? { referencePreparation } : {}), ...(collectionBinding ? { collectionBinding } : {}),
-    ...(cohort ? { cohortBinding: { cohortId: cohort.cohortId as string, itemId: cohort.itemId as string, manifestDigest: cohort.manifestDigest as string, admissionId: cohort.admissionId as string } } : {}) };
+    || (v.protectionMask !== null && (!protectionMask || protectionMask.role !== 'mask' || protectionMask.width !== source.width || protectionMask.height !== source.height))) return null;
+  return { version: 'general-image-v13', taskId: v.taskId, intentEpoch: v.intentEpoch, source, protectionMask, method, invocation, invocationDigest: v.invocationDigest, ...(referencePreparation ? { referencePreparation } : {}), ...(collectionBinding ? { collectionBinding } : {}) };
 }
 export async function verifyGeneralImageMethodRegionPreparationRequest(value: GeneralImageMethodRegionPreparationRequest, preparedReferenceCapability?: unknown, supportSetCapability?: unknown): Promise<boolean> {
   const parsed = parseGeneralImageMethodRegionPreparationRequest(value, preparedReferenceCapability, supportSetCapability);
@@ -182,7 +179,7 @@ export async function verifyGeneralImageMethodRegionPreparationResult(request: G
   const parsed = parseGeneralImageMethodRegionPreparationResult(value, options.capability, options.supportSetCapability);
   if (!parsed || !await verifyGeneralImageMethodRegionPreparationRequest(request, options.capability, options.supportSetCapability)) return false;
   const receipt = parsed.receipt;
-  if (receipt.supportOrigin === 'same-task-reuse' && (request.cohortBinding !== undefined || request.collectionBinding !== undefined)) return false;
+  if (receipt.supportOrigin === 'same-task-reuse' && request.collectionBinding !== undefined) return false;
   if (receipt.taskId !== request.taskId || receipt.intentEpoch !== request.intentEpoch || receipt.methodContentDigest !== request.method.contentDigest || receipt.originalInvocationDigest !== request.invocationDigest
     || parsed.region.sourceAssetId !== request.source.id || parsed.region.width !== request.source.width || parsed.region.height !== request.source.height || (request.method.definition.schema !== 'general-image-method-v3' && request.method.definition.schema !== 'general-image-method-v4' && request.method.definition.schema !== 'general-image-method-v5')
     || canonicalStableJson(receipt.model, budget) !== canonicalStableJson(request.method.definition.regionPreparation.model, budget)) return false;
@@ -209,7 +206,7 @@ export async function digestGeneralImageMethodRegionPreparationSupportKey(reques
   const [sourceSha256, protectionDigest] = await Promise.all([digestGeneralImagePixels(parsed.source), parsed.protectionMask ? digestGeneralImagePixels(parsed.protectionMask) : Promise.resolve(null)]);
   return sha256Text(canonicalStableJson({ registryId, taskId: parsed.taskId, intentEpoch: parsed.intentEpoch,
     source: { assetId: parsed.source.id, width: parsed.source.width, height: parsed.source.height, sourceSha256 }, protectionDigest, methodContentDigest: parsed.method.contentDigest,
-    model: recipe.model, query, matches: recipe.matches, target: recipe.target, ...(parsed.cohortBinding ? { cohortBinding: parsed.cohortBinding } : {}), ...(parsed.collectionBinding ? { collectionBinding: parsed.collectionBinding } : {}) }, budget), { domain: 'general-image-method-support-key-v1' });
+    model: recipe.model, query, matches: recipe.matches, target: recipe.target, ...(parsed.collectionBinding ? { collectionBinding: parsed.collectionBinding } : {}) }, budget), { domain: 'general-image-method-support-key-v1' });
 }
 
 export async function digestGeneralImagePreparedReferenceSupportKey(request: GeneralImageMethodRegionPreparationRequest, registryId: string, referenceWitness: GeneralImageMethodReferenceWitness, capability: unknown): Promise<string> {

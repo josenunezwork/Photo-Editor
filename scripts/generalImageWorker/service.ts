@@ -960,7 +960,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
       if(turn?.qualityEvidence&&!qualityEvidenceAvailable()){send(response,426,{code:'worker-update-required'},origin);return;}
       if(turn?.nativeAdjustmentStep&&!nativeAdjustmentAvailable()){send(response,426,{code:'worker-update-required'},origin);return;}
       if (turn?.routing.reason==='generative-review'&&typeof options.backend.propose!=='function') { send(response,426,{code:'worker-update-required'},origin); return; }
-      if ((turn?.cohortBinding||turn?.collectionBinding) && !child) { send(response, 409, { code: 'task-unavailable' }, origin); return; }
+      if (turn?.collectionBinding && !child) { send(response, 409, { code: 'task-unavailable' }, origin); return; }
       if (child && turn) {
         const qualityContext=turn.qualityEvidence;
         const collectionChild=child.kind==='collection'?collection?.child(child.taskId):null;
@@ -1172,7 +1172,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
       }
       if (path === '/v1/method/region-prepare') {
         const parsed=parseGeneralImageMethodRegionPreparationRequest(value,preparedReferenceCap,supportSetCap); const grant=parsed ? liveGrant(parsed.taskId) : null;
-        if (!parsed || !grant || (!child && (parsed.cohortBinding||parsed.collectionBinding))) { send(response,409,{code:'task-unavailable'},origin); return; }
+        if (!parsed || !grant || (!child && parsed.collectionBinding)) { send(response,409,{code:'task-unavailable'},origin); return; }
         const registry=taskRegions(grant,parsed.taskId,[parsed.source,...(parsed.protectionMask ? [parsed.protectionMask] : [])]);
         if (!registry || !advanceIntent(grant,parsed.intentEpoch) || (child && !child.beginPreparation(parsed))) { send(response,409,{code:'task-unavailable'},origin); return; }
         operation!.taskId=parsed.taskId; armTaskDeadline(grant);

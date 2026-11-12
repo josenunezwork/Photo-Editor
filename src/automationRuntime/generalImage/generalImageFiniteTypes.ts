@@ -27,7 +27,7 @@ export interface GeneralImageFiniteReviewCounters { modelCalls: number; inspecti
 export interface CheckedGeneralImageFiniteNegative { readonly taskId: string; readonly negative: GeneralImageCollectionRepairNegative }
 export interface GeneralImageFiniteMethodInput {
   readonly qualityEvidenceCapability?: GeneralImageQualityEvidenceCapability;
-  readonly kind: 'cohort' | 'collection';
+  readonly kind: 'collection';
   readonly task: GeneralImageFiniteMethodTask;
   readonly invocation: GeneralImageMethodInvocation;
   readonly invocationDigest: string;

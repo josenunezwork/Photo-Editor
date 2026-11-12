@@ -108,7 +108,7 @@ export class GeneralImageMethodRegionPreparations {
       ? await digestGeneralImagePreparedReferenceSupportKey(request, registryId, reference.witness, referenceCapability)
       : await digestGeneralImageMethodRegionPreparationSupportKey(request, registryId);
     if (!active()) return null;
-    const memo = !usesReference && host.reserveReusedOperations && !request.collectionBinding && !request.cohortBinding ? this.supportMemo.get(supportKey) : undefined;
+    const memo = !usesReference && host.reserveReusedOperations && !request.collectionBinding ? this.supportMemo.get(supportKey) : undefined;
     if (memo) {
       const reference = host.registry.reference(memo.region.id);
       const raw = host.registry.getRawMask(memo.region.id);
@@ -172,7 +172,7 @@ export class GeneralImageMethodRegionPreparations {
     } : baseReceipt;
     const result: GeneralImageMethodRegionPreparationResult = { receipt, invocation, region: selected, effectiveMask };
     this.issued.set(receipt.preparationId, { definition:request.method.definition, result:structuredClone({receipt,invocation}), region:structuredClone(reference), used:false });
-    if (!preparedReference && originPreparationId === null && host.reserveReusedOperations && !request.collectionBinding && !request.cohortBinding) {
+    if (!preparedReference && originPreparationId === null && host.reserveReusedOperations && !request.collectionBinding) {
       const memo: SupportMemo = { supportKey, region: structuredClone(reference), effectiveMaskSha256, originPreparationId: preparationId, logicalOperations };
       try {
         canonicalStableJson(memo, memoBudget);

@@ -17,7 +17,7 @@ export function diagnosticCandidateTarget(identity:DiagnosticOutputReadIdentity)
   const {outputId,scopeDigest,observationRevision,observedPixelDigest,observedPngDigest,width,height}=identity;return {outputId,scopeDigest,observationRevision,observedPixelDigest,observedPngDigest,width,height};
 }
 export function diagnosticCandidateContext(request:GeneralImageModelRequest):boolean {
-  return request.role==='planner'&&request.shareEvidence&&!request.loadedMethod&&!request.currentRegionInput&&!request.workingReview&&!request.continuationReview&&!request.collectionBinding&&!request.cohortBinding&&request.assets.filter(asset=>asset.role==='source').length===1&&!request.assets.some(asset=>asset.role==='reference');
+  return request.role==='planner'&&request.shareEvidence&&!request.loadedMethod&&!request.currentRegionInput&&!request.workingReview&&!request.continuationReview&&!request.collectionBinding&&request.assets.filter(asset=>asset.role==='source').length===1&&!request.assets.some(asset=>asset.role==='reference');
 }
 export class DiagnosticCandidateRegistry {
   #options:Options|null;

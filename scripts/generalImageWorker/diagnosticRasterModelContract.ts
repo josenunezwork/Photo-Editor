@@ -19,7 +19,7 @@ function contains(outer: GeneralImageInspectionRect, inner: GeneralImageInspecti
     && inner.x + inner.width <= outer.x + outer.width && inner.y + inner.height <= outer.y + outer.height;
 }
 function originalOnly(request: GeneralImageModelRequest): boolean {
-  return request.role === 'planner' && request.shareEvidence && request.cohortBinding === undefined && request.collectionBinding === undefined
+  return request.role === 'planner' && request.shareEvidence && request.collectionBinding === undefined
     && request.loadedMethod === undefined
     && request.repairInput === undefined && request.localRepairInput === undefined && request.currentRegionInput === undefined
     && request.workingReview === undefined && request.continuationReview === undefined

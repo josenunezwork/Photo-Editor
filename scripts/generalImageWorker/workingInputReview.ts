@@ -324,7 +324,7 @@ export function copyVerifiedContinuationReview(from: GeneralImageModelRequest, t
 
 /** Rebuilds exact source/candidate views; unrelated browser preview bytes refuse review lineage. */
 export async function reconstructWorkingInputReview(request: GeneralImageModelRequest, source: GeneralImageAsset, mask: GeneralImageAsset | null, candidate: GeneralImagePixels, current: () => boolean, parent?: VerifiedWorkingInputParent): Promise<GeneralImageModelRequest | null> {
-  if (!current() || request.role !== 'critic' || !request.shareEvidence || request.cohortBinding || request.collectionBinding || request.browserCompositionEvidence || request.methods || request.loadedMethod || request.methodLearning || request.previews.length > 10 || request.regions?.length || request.browserRegionMeasurement) return null;
+  if (!current() || request.role !== 'critic' || !request.shareEvidence || request.collectionBinding || request.browserCompositionEvidence || request.methods || request.loadedMethod || request.methodLearning || request.previews.length > 10 || request.regions?.length || request.browserRegionMeasurement) return null;
   if (request.assets.some(asset => asset.id === 'working-parent') || request.previews.some(preview => preview.assetId === 'working-parent')) return null;
   const expectedAssets = [source, ...(mask ? [mask] : [])].map(({ rgbaBase64: _pixels, ...info }) => info);
   if (!isDeepStrictEqual(request.assets, expectedAssets)) return null;

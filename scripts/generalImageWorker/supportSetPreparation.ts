@@ -69,7 +69,7 @@ export class GeneralImageSupportSetPreparations {
   invalidateMemo(): void { this.memo.clear(); this.capabilityIdentity = null; }
   revoke(): void { this.revoked = true; this.invalidateMemo(); this.issued.clear(); this.registry = null; }
   async prepare(request: GeneralImageMethodRegionPreparationRequest, host: MethodRegionPreparationHost): Promise<GeneralImageMethodRegionPreparationResult | null> {
-    if (request.method.definition.schema !== 'general-image-method-v5' || request.collectionBinding || request.cohortBinding || request.referencePreparation || !host.supportSetCapability || !host.reserveSupportSetOperations) return null;
+    if (request.method.definition.schema !== 'general-image-method-v5' || request.collectionBinding || request.referencePreparation || !host.supportSetCapability || !host.reserveSupportSetOperations) return null;
     if (this.registry !== host.registry) { this.registry = host.registry; this.invalidateMemo(); this.issued.clear(); }
     const active = () => !this.revoked && this.epoch === request.intentEpoch && request.taskId === this.taskId && this.registry === host.registry && !host.signal.aborted && host.current()
       && host.registry.matchesAssets([request.source, ...(request.protectionMask ? [request.protectionMask] : [])]);

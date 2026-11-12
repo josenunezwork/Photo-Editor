@@ -101,14 +101,13 @@ describe('reference-bearing finite collection execution', () => {
       expect(worker.propose).not.toHaveBeenCalled(); f.reference.release();
     }
   });
-  it('rejects another registered reference, unavailable preparation, cohort mode and compact V4 execution', async () => {
+  it('rejects another registered reference, unavailable preparation and compact V4 execution', async () => {
     const worker: GeneralImageFiniteMethodWorker = { experiment: vi.fn(), imageEdit: vi.fn(), propose: vi.fn() };
     const f = await fixture(true), other = await fixture(true, 201);
     expect((await runGeneralImageFiniteMethod(worker, { ...f.input, reference: other.reference })).status).toBe('needs-repair');
     expect((await runGeneralImageFiniteMethod(worker, { ...f.input, prepare: async () => null })).status).toBe('needs-repair');
     const executeOriginalPython = vi.fn();
     expect((await runGeneralImageFiniteMethod(worker, { ...f.input, executeOriginalPython })).status).toBe('unresolved');
-    expect((await runGeneralImageFiniteMethod(worker, { ...f.input, kind: 'cohort' })).status).toBe('unresolved');
     expect((await runGeneralImageFiniteMethod(worker, { ...f.input, collectNegative: true })).status).toBe('unresolved');
     expect(executeOriginalPython).not.toHaveBeenCalled(); expect(worker.experiment).not.toHaveBeenCalled(); expect(worker.propose).not.toHaveBeenCalled();
     f.reference.release(); other.reference.release();
@@ -134,9 +133,8 @@ describe('reference-bearing finite collection execution', () => {
     expect(worker.experiment).not.toHaveBeenCalled(); expect(worker.propose).not.toHaveBeenCalled(); f.reference.release();
   });
 
-  it('refuses a revoked token and forbids references on the unchanged cohort path', async () => {
+  it('refuses a revoked token', async () => {
     const f = await fixture(); const worker: GeneralImageFiniteMethodWorker = { experiment: vi.fn(), imageEdit: vi.fn(), propose: vi.fn() };
-    expect((await runGeneralImageFiniteMethod(worker, { ...f.input, kind: 'cohort' })).status).toBe('unresolved');
     f.reference.release();
     expect((await runGeneralImageFiniteMethod(worker, f.input)).status).toBe('unresolved');
     expect(worker.experiment).not.toHaveBeenCalled(); expect(worker.propose).not.toHaveBeenCalled();

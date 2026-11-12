@@ -87,7 +87,6 @@ describe('accepted CURRENT region model contract', () => {
     unavailable({ loadedMethod: version });
     unavailable({ requirements: [{ ...request.requirements[0]!, proof: { kind: 'method-tested', visualRequirementIds: ['req-1'] } }] });
     unavailable({ assets: [...request.assets, { id: 'reference', name: 'Reference', role: 'reference', width: 20, height: 10 }] });
-    unavailable({ cohortBinding: { cohortId: 'cohort', itemId: 'item', candidatePixelDigest: 'a'.repeat(64) } });
     unavailable({ collectionBinding: { collectionId: 'collection', manifestDigest: 'a'.repeat(64), admissionId: 'admission', executionEpoch: 1, memberId: 'member', attemptId: 'attempt', candidatePixelDigest: 'b'.repeat(64) } });
     unavailable({ browserCompositionEvidence: { kind: 'source-cutout', sourceSha256: 'a'.repeat(64), candidateSha256: 'b'.repeat(64), editable: true } });
     const poisoned = { ...request, currentRegionInput: { ...request.currentRegionInput!, outputId: 'private-output' } };

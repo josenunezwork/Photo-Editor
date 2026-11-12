@@ -61,8 +61,8 @@ describe('method qualification contracts', () => {
   });
   it('admits qualification and canary routing only to the expert critic', () => {
     expect(parseGeneralImageRouting({ route: 'expert-critic', reason: 'method-qualification' })).not.toBeNull();
-    expect(parseGeneralImageRouting({ route: 'expert-critic', reason: 'cohort-canary' })).not.toBeNull();
-    expect(parseGeneralImageRouting({ route: 'critic', reason: 'cohort-canary' })).toBeNull();
+    expect(parseGeneralImageRouting({ route: 'expert-critic', reason: 'collection-canary' })).not.toBeNull();
+    expect(parseGeneralImageRouting({ route: 'critic', reason: 'collection-canary' })).toBeNull();
     expect(parseGeneralImageRouting({ route: 'repair', reason: 'method-qualification' })).toBeNull();
   });
 });

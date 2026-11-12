@@ -199,7 +199,7 @@ export class WorkingInputRegistry {
 
   async useContext(raw: GeneralImageModelRequest): Promise<string | null> {
     const request = parseGeneralImageModelRequest(raw);
-    if (!request || request.taskId !== this.#options.taskId || request.routingPolicyId !== this.#policy.policyId || request.cohortBinding || request.collectionBinding || request.loadedMethod || request.intentEpoch < this.#intentEpoch) return null;
+    if (!request || request.taskId !== this.#options.taskId || request.routingPolicyId !== this.#policy.policyId || request.collectionBinding || request.loadedMethod || request.intentEpoch < this.#intentEpoch) return null;
     const expectedAssets = [this.#source, ...(this.#mask ? [this.#mask] : [])].map(({ rgbaBase64: _pixels, ...info }) => info);
     if (!same(request.assets, expectedAssets)) return null;
     if (request.role === 'critic') {

@@ -12,7 +12,7 @@ export interface NativeAdjustmentPlanning {
   readonly maxOperations: number;
 }
 export function nativeAdjustmentPlanning(request: GeneralImageModelRequest): NativeAdjustmentPlanning | null {
-  if (request.role !== 'planner' || !request.shareEvidence || request.collectionBinding !== undefined || request.cohortBinding !== undefined) return null;
+  if (request.role !== 'planner' || !request.shareEvidence || request.collectionBinding !== undefined) return null;
   const context = parseGeneralImageNativeAdjustmentStepPlanningContext(request.nativeAdjustmentStep);
   if (!context || !Number.isSafeInteger(request.remainingExperiments) || request.remainingExperiments < 1) return null;
   const remainingOperations = Math.min(context.remainingOperations, request.remainingExperiments);

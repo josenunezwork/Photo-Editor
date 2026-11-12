@@ -41,12 +41,6 @@ export interface GeneralImageMethodRegionPreparationCapability {
   readonly executionRevision: typeof GENERAL_IMAGE_METHOD_REGION_PREPARATION_REVISION;
   readonly models: readonly GeneralImageMethodRegionPreparationModel[];
 }
-export interface GeneralImageMethodRegionPreparationCohortBinding {
-  readonly cohortId: string;
-  readonly itemId: string;
-  readonly manifestDigest: string;
-  readonly admissionId: string;
-}
 export interface GeneralImageMethodRegionPreparationRequest {
   readonly version: 'general-image-v13';
   readonly taskId: string;
@@ -57,7 +51,6 @@ export interface GeneralImageMethodRegionPreparationRequest {
   readonly invocation: GeneralImageMethodInvocation;
   readonly invocationDigest: string;
   readonly collectionBinding?: GeneralImageCollectionExecutionBinding;
-  readonly cohortBinding?: GeneralImageMethodRegionPreparationCohortBinding;
   readonly referencePreparation?: Readonly<{ kind: 'task-reference'; reference: GeneralImageAsset }> | Readonly<{ kind: 'collection-reference'; referenceSetDigest: string }>;
 }
 /** Compact proof data has no reusable handle and never grants execution authority. */

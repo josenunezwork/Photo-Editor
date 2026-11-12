@@ -42,7 +42,7 @@ export function diagnosticPngPreview(bytes:Uint8Array,rect:GeneralImageInspectio
 }
 /** Advertised working/native capabilities and inert method catalogs do not select alternate pixels. */
 export function diagnosticRasterOriginalContext(request:GeneralImageModelRequest):boolean {
-  return request.role==='planner'&&request.shareEvidence&&!request.loadedMethod&&!request.repairInput&&!request.localRepairInput&&!request.currentRegionInput&&!request.workingReview&&!request.continuationReview&&!request.collectionBinding&&!request.cohortBinding
+  return request.role==='planner'&&request.shareEvidence&&!request.loadedMethod&&!request.repairInput&&!request.localRepairInput&&!request.currentRegionInput&&!request.workingReview&&!request.continuationReview&&!request.collectionBinding
     &&request.assets.filter(asset=>asset.role==='source').length===1&&!request.assets.some(asset=>asset.role==='reference')
     &&!request.previews.some(preview=>['CURRENT','REPAIR','REPAIR_PARENT','INTERMEDIATE'].includes(preview.assetId));
 }
