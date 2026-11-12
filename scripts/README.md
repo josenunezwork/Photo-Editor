@@ -112,7 +112,7 @@ wrappers. They have no same-named file under `scripts/`, but remain supported en
 
 | Script | Alias | Purpose |
 |---|---|---|
-| `marketplace-batch.ts` | `marketplace:batch` | Marketplace main-image batch (spec `.codex/mkt1-marketplace-ready-batch.md`): decode, polarity-checked segmentation (white flood, SAM 3.1 text, SAM 2.1 box and point), the Python cutout child, layout and composite from `src/lib/marketplace`, export, re-decode, check, then `report.json`, `report.csv` and contact sheets. The modules live in `marketplaceBatch/`. |
+| `marketplace-batch.ts` | `marketplace:batch` | Marketplace main-image batch (spec `.codex/mkt1-marketplace-ready-batch.md`): decode, polarity-checked segmentation (white flood, SAM 3.1 text, then SAM 3.1 box and point), the Python cutout child, layout and composite from `src/lib/marketplace`, export, re-decode, check, then `report.json`, `report.csv` and contact sheets. The modules live in `marketplaceBatch/`. |
 
 ## Automation: local companions (dev servers with extra loopback routes)
 

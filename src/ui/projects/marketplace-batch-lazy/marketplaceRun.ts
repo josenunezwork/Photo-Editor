@@ -17,7 +17,7 @@ export interface MarketplaceInputItem { readonly id: string; readonly name: stri
 export type MarketplaceSkipReason = 'opaque' | 'jpeg' | 'colour-managed' | 'high-bit-depth' | 'undecodable' | 'too-large' | 'unavailable' | 'changed';
 export type MarketplaceInputRoute = { route: 'local' } | { route: 'worker' } | { route: 'skip'; reason: MarketplaceSkipReason };
 export interface MarketplaceCutoutPort {
-  status(signal: AbortSignal): Promise<{ ready: boolean; sam: 'none' | 'sam2' | 'sam31'; revision: string }>;
+  status(signal: AbortSignal): Promise<{ ready: boolean; sam: 'none' | 'sam31'; revision: string }>;
   cutout(input: { stem: string; bytes: Uint8Array }, signal: AbortSignal): Promise<{ width: number; height: number; sourceRgba: Uint8Array; alpha: Float32Array; foreground: Uint8Array; segmentation: NonNullable<MarketplaceReportImage['segmentation']>; revisions: Record<string, string> }>;
   shadow: MarketplaceShadowPort;
 }

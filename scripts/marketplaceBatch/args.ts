@@ -3,8 +3,7 @@
 
 export const USAGE = `Usage: npm run marketplace:batch -- --in <dir> --out <dir> --profile amazon-main[,shopify,ebay,walmart,<custom.json>]
   [--shadow none|contact-soft|contact-firm|drop-soft] [--format png|jpeg] [--walmart-min N] [--mask-dir <dir>]
-  [--sam none|sam2|sam31] [--sam-python P --sam-checkpoint C --sam-code-root R]
-  [--sam31-python P --sam31-checkpoint C --sam31-code-root R] [--text-prompt "product"] [--prompt-map stems.json]
+  [--sam none|sam31] [--sam31-python P --sam31-checkpoint C --sam31-code-root R] [--text-prompt "product"] [--prompt-map stems.json]
   [--concurrency 2] [--limit N]`;
 
 export class UsageError extends Error {
@@ -23,8 +22,7 @@ export interface BatchArgs {
   readonly format: 'png' | 'jpeg' | null;
   readonly walmartMin: number | null;
   readonly maskDir: string | null;
-  readonly sam: 'none' | 'sam2' | 'sam31';
-  readonly sam2: SamRuntimeArgs | null;
+  readonly sam: 'none' | 'sam31';
   readonly sam31: SamRuntimeArgs | null;
   readonly textPrompt: string;
   /** JSON file mapping input stems to extra SAM 3.1 nouns; null when not given. */
@@ -33,7 +31,7 @@ export interface BatchArgs {
   readonly limit: number | null;
 }
 
-const VALUE_FLAGS = new Set(['--in', '--out', '--profile', '--shadow', '--format', '--walmart-min', '--mask-dir', '--sam', '--sam-python', '--sam-checkpoint', '--sam-code-root', '--sam31-python', '--sam31-checkpoint', '--sam31-code-root', '--text-prompt', '--prompt-map', '--concurrency', '--limit']);
+const VALUE_FLAGS = new Set(['--in', '--out', '--profile', '--shadow', '--format', '--walmart-min', '--mask-dir', '--sam', '--sam31-python', '--sam31-checkpoint', '--sam31-code-root', '--text-prompt', '--prompt-map', '--concurrency', '--limit']);
 
 function positiveInteger(flag: string, value: string, maximum: number): number {
   const number = Number(value);
@@ -41,7 +39,10 @@ function positiveInteger(flag: string, value: string, maximum: number): number {
   return number;
 }
 
-function samGroup(values: Map<string, string>, prefix: '--sam' | '--sam31', label: string): SamRuntimeArgs | null {
+/** SAM 2.1 was removed (ADR 0098); its flags get a usage error that names the replacement. */
+const REMOVED_SAM2_FLAGS = new Set(['--sam-python', '--sam-checkpoint', '--sam-code-root']);
+
+function samGroup(values: Map<string, string>, prefix: '--sam31', label: string): SamRuntimeArgs | null {
   const python = values.get(prefix + '-python'); const checkpoint = values.get(prefix + '-checkpoint'); const codeRoot = values.get(prefix + '-code-root');
   if (python === undefined && checkpoint === undefined && codeRoot === undefined) return null;
   if (!(python && checkpoint && codeRoot)) throw new UsageError(label + ' requires ' + prefix + '-python, ' + prefix + '-checkpoint, and ' + prefix + '-code-root together.');
@@ -53,6 +54,7 @@ export function parseBatchArgs(argv: readonly string[]): BatchArgs {
   for (let index = 0; index < argv.length; index++) {
     const flag = argv[index]!;
     if (flag === '--') continue;
+    if (REMOVED_SAM2_FLAGS.has(flag)) throw new UsageError('SAM 2.1 was removed; use --sam sam31 with --sam31-python, --sam31-checkpoint and --sam31-code-root.');
     if (!VALUE_FLAGS.has(flag)) throw new UsageError('Unknown argument ' + JSON.stringify(flag) + '.');
     const value = argv[index + 1];
     if (value === undefined || (value.startsWith('--') && VALUE_FLAGS.has(value))) throw new UsageError(flag + ' needs a value.');
@@ -73,10 +75,9 @@ export function parseBatchArgs(argv: readonly string[]): BatchArgs {
   const walmartMin = walmartMinText === undefined ? null : positiveInteger('--walmart-min', walmartMinText, 10000);
   if (profiles.includes('walmart') && walmartMin === null) throw new UsageError('The walmart profile needs --walmart-min: published minimum sizes disagree, so there is no default.');
   const sam = values.get('--sam') ?? 'none';
-  if (sam !== 'none' && sam !== 'sam2' && sam !== 'sam31') throw new UsageError('--sam must be none, sam2, or sam31.');
-  const sam2 = samGroup(values, '--sam', 'SAM 2.1');
+  if (sam === 'sam2') throw new UsageError('SAM 2.1 was removed; use --sam sam31 with --sam31-python, --sam31-checkpoint and --sam31-code-root.');
+  if (sam !== 'none' && sam !== 'sam31') throw new UsageError('--sam must be none or sam31.');
   const sam31 = samGroup(values, '--sam31', 'SAM 3.1');
-  if (sam === 'sam2' && !sam2) throw new UsageError('--sam sam2 requires --sam-python, --sam-checkpoint, and --sam-code-root.');
   if (sam === 'sam31' && !sam31) throw new UsageError('--sam sam31 requires --sam31-python, --sam31-checkpoint, and --sam31-code-root.');
   const textPrompt = values.get('--text-prompt') ?? 'product';
   if (textPrompt.length > 120) throw new UsageError('--text-prompt is limited to 120 characters.');
@@ -87,7 +88,6 @@ export function parseBatchArgs(argv: readonly string[]): BatchArgs {
     walmartMin,
     maskDir: values.get('--mask-dir') ?? null,
     sam,
-    sam2,
     sam31,
     textPrompt,
     promptMap: values.get('--prompt-map') ?? null,

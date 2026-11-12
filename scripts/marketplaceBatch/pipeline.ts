@@ -14,7 +14,6 @@ import {
   type MarketplaceReportOutput, type MarketplaceSetSummary, type ProfileVerdict, type ShadowPreset,
 } from '@/lib/marketplace';
 
-import { Sam2Runner } from '../generalImageWorker/sam2Runner';
 import { Sam31Runner } from '../generalImageWorker/sam31Runner';
 import { UsageError, type BatchArgs } from './args';
 import { CELL_IMAGE_BOX, CELL_INSET_BOX, orderCells, renderContactSheets, thumbnail, type SheetCell, type SheetRaster, type SheetVerdict } from './contactSheet';
@@ -31,7 +30,7 @@ export interface BatchDependencies {
   readonly log?: (line: string) => void;
   readonly spawnChild?: ChildSpawn;
   readonly python?: string;
-  /** Test seam for SAM; the CLI builds Sam2Runner/Sam31Runner from the arguments. */
+  /** Test seam for SAM; the CLI builds a Sam31Runner from the arguments. */
   readonly samPorts?: SegmenterPorts;
 }
 
@@ -219,9 +218,8 @@ export async function runMarketplaceBatch(args: BatchArgs, deps: BatchDependenci
   const presetHash = await canonicalPresetHash(preset);
   const child = new CutoutChild({ ...(deps.spawnChild ? { spawn: deps.spawnChild } : {}), ...(deps.python ? { python: deps.python } : {}) });
   const ownsSam = deps.samPorts === undefined;
-  const sam2 = ownsSam && args.sam !== 'none' && args.sam2 ? new Sam2Runner(args.sam2) : undefined;
   const sam31 = ownsSam && args.sam === 'sam31' && args.sam31 ? new Sam31Runner(args.sam31) : undefined;
-  const samPorts: SegmenterPorts = deps.samPorts ?? { ...(sam2 ? { sam2 } : {}), ...(sam31 ? { sam31 } : {}) };
+  const samPorts: SegmenterPorts = deps.samPorts ?? { ...(sam31 ? { sam31 } : {}) };
   const samLock = serialLock();
   const toolRevisions: Record<string, string> = { cli: MARKETPLACE_BATCH_CLI_REVISION, decoder: 'jpeg-js 0.4.4 + pngjs 7', jpegEncoder: 'jpeg-js 0.4.4 (4:4:4)', pngEncoder: 'encodeRgba8Png' };
   const works: (ImageWork | undefined)[] = new Array(files.length);
@@ -231,7 +229,6 @@ export async function runMarketplaceBatch(args: BatchArgs, deps: BatchDependenci
     if (!hello.ok) throw new Error('marketplace cutout child refused hello: ' + String(hello.error));
     if (typeof hello.revision === 'string') toolRevisions.cutoutChild = hello.revision;
     if (hello.helpers && typeof hello.helpers === 'object') for (const [key, value] of Object.entries(hello.helpers as Record<string, unknown>)) if (typeof value === 'string') toolRevisions[key] = value;
-    if (samPorts.sam2) toolRevisions.sam2 = 'sam2.1-hiera-small';
     if (samPorts.sam31) toolRevisions.sam31 = 'sam3.1-multiplex';
 
     await pool(files, args.concurrency, async (file, index) => {
@@ -242,7 +239,6 @@ export async function runMarketplaceBatch(args: BatchArgs, deps: BatchDependenci
     });
   } finally {
     await child.close();
-    await sam2?.close();
     await sam31?.close();
   }
 
@@ -300,7 +296,7 @@ interface ProcessInput {
 }
 
 const A_ROUTE: Record<CoarseMask['route'], BatchSegmentation['route']> = {
-  'mask-dir': 'mask-dir', 'alpha-input': 'alpha-input', 'white-fast-path': 'white', 'sam31-text': 'sam31-text', 'sam2-box': 'sam2-box',
+  'mask-dir': 'mask-dir', 'alpha-input': 'alpha-input', 'white-fast-path': 'white', 'sam31-text': 'sam31-text', 'sam31-box': 'sam31-box',
   'border-flood': 'border-flood',
   'border-difference': 'border-difference',
   // A cached mask reports the model route that produced it; an unlabelled cache entry counts as a supplied mask.

@@ -13,7 +13,6 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { parseSam2Request, SAM2_CHECKPOINT_SHA256, SAM2_MODEL_ID, SAM2_VERSION, type Sam2Request, type Sam2Response } from '@/lib/segmentation/sam2Protocol';
 import { parseSam31Request, SAM31_CHECKPOINT_SHA256, SAM31_MODEL_ID, SAM31_VERSION, type Sam31Request, type Sam31Response } from '@/lib/segmentation/sam31Protocol';
 
 import { borderDifferenceBbox, segmentSource, whiteBorderFraction } from './segmentation';
@@ -32,9 +31,14 @@ describe('marketplace batch arguments', () => {
   it('rejects walmart without --walmart-min, unknown flags, partial SAM groups and a SAM route without its runtime', () => {
     expect(() => parseBatchArgs(['--in', 'a', '--out', 'b', '--profile', 'walmart'])).toThrow(/walmart-min/);
     expect(() => parseBatchArgs(['--in', 'a', '--out', 'b', '--profile', 'ebay', '--bogus', '1'])).toThrow(UsageError);
-    expect(() => parseBatchArgs(['--in', 'a', '--out', 'b', '--profile', 'ebay', '--sam-python', 'p'])).toThrow(/together/);
+    expect(() => parseBatchArgs(['--in', 'a', '--out', 'b', '--profile', 'ebay', '--sam31-python', 'p'])).toThrow(/together/);
     expect(() => parseBatchArgs(['--in', 'a', '--out', 'b', '--profile', 'ebay', '--sam', 'sam31'])).toThrow(/sam31-python/);
     expect(() => parseBatchArgs(['--in', 'a', '--profile', 'ebay'])).toThrow(/--out/);
+  });
+  it('names the SAM 3.1 replacement for the removed SAM 2.1 route and flags', () => {
+    expect(() => parseBatchArgs(['--in', 'a', '--out', 'b', '--profile', 'ebay', '--sam', 'sam2'])).toThrow(/--sam sam31/);
+    for (const flag of ['--sam-python', '--sam-checkpoint', '--sam-code-root']) expect(() => parseBatchArgs(['--in', 'a', '--out', 'b', '--profile', 'ebay', flag, '/p'])).toThrow(/--sam31-python/);
+    expect(parseBatchArgs(['--in', 'a', '--out', 'b', '--profile', 'ebay', '--sam', 'sam31', '--sam31-python', '/p', '--sam31-checkpoint', '/c', '--sam31-code-root', '/r'])).toMatchObject({ sam: 'sam31', sam31: { python: '/p', checkpoint: '/c', codeRoot: '/r' } });
   });
 });
 
@@ -121,7 +125,7 @@ describe('marketplace cutout child client', () => {
 });
 
 describe('marketplace SAM routing', () => {
-  it('sends protocol-valid SAM 3.1 text and SAM 2.1 box requests, falls back from an empty text result, and caches the mask', async () => {
+  it('sends protocol-valid SAM 3.1 text and box requests, falls back from an empty text result, and caches the mask', async () => {
     const cacheDir = await mkdtemp(join(tmpdir(), 'mkt-sam-'));
     try {
       const width = 64; const height = 48;
@@ -130,24 +134,23 @@ describe('marketplace SAM routing', () => {
       const seen: string[] = [];
       const sam31 = { segment: async (request: Sam31Request): Promise<Sam31Response> => {
         expect(parseSam31Request(request)).not.toBeNull();
-        seen.push('sam31:' + (request.mode === 'text' ? request.text : 'interactive'));
-        return { version: SAM31_VERSION, requestId: request.requestId, sourceSha256: request.source.sha256, width, height, modelId: SAM31_MODEL_ID, checkpointSha256: SAM31_CHECKPOINT_SHA256, backend: 'mps', mode: 'text', masks: [], detectedCount: 0, hasMore: false, elapsedMs: { encode: 0, decode: 0 } };
-      } };
-      const sam2 = { segment: async (request: Sam2Request): Promise<Sam2Response> => {
-        expect(parseSam2Request(request)).not.toBeNull();
-        seen.push('sam2:' + JSON.stringify(request.prompts.box));
+        if (request.mode === 'text') {
+          seen.push('sam31:' + request.text);
+          return { version: SAM31_VERSION, requestId: request.requestId, sourceSha256: request.source.sha256, width, height, modelId: SAM31_MODEL_ID, checkpointSha256: SAM31_CHECKPOINT_SHA256, backend: 'mps', mode: 'text', masks: [], detectedCount: 0, hasMore: false, elapsedMs: { encode: 0, decode: 0 } };
+        }
+        seen.push('box:' + JSON.stringify(request.prompts.box));
         const alpha = new Uint8Array(width * height);
         for (let y = 10; y < 30; y++) for (let x = 20; x < 44; x++) alpha[y * width + x] = 255;
-        return { version: SAM2_VERSION, requestId: request.requestId, sourceSha256: request.source.sha256, width, height, modelId: SAM2_MODEL_ID, checkpointSha256: SAM2_CHECKPOINT_SHA256, backend: 'mps', masks: [{ alpha8Base64: Buffer.from(alpha).toString('base64'), confidence: 0.9 }], elapsedMs: { encode: 0, decode: 0 } };
+        return { version: SAM31_VERSION, requestId: request.requestId, sourceSha256: request.source.sha256, width, height, modelId: SAM31_MODEL_ID, checkpointSha256: SAM31_CHECKPOINT_SHA256, backend: 'mps', mode: 'interactive', masks: [{ alpha8Base64: Buffer.from(alpha).toString('base64'), score: 0.9, scoreKind: 'predicted-iou' }], detectedCount: 1, hasMore: false, elapsedMs: { encode: 0, decode: 0 } };
       } };
-      const input = { source: { width, height, rgba }, alphaMask: null, stem: 's', sourceDigest: 'a'.repeat(64), maskDir: null, cacheDir, sam: 'sam31' as const, textPrompt: 'product', ports: { sam2, sam31 }, samLock: <T>(work: () => Promise<T>) => work() };
+      const input = { source: { width, height, rgba }, alphaMask: null, stem: 's', sourceDigest: 'a'.repeat(64), maskDir: null, cacheDir, sam: 'sam31' as const, textPrompt: 'product', ports: { sam31 }, samLock: <T>(work: () => Promise<T>) => work() };
       const first = await segmentSource(input);
-      expect([first.route, first.status, first.candidate]).toEqual(['sam2-box', 'ok', 'sam2-box#0']);
-      // The caller's prompt first, then the fixed nouns, then SAM 2.1.
+      expect([first.route, first.status, first.candidate]).toEqual(['sam31-box', 'ok', 'sam31-box#0']);
+      // The caller's prompt first, then the fixed nouns, then the SAM 3.1 box.
       expect(seen.slice(0, 3)).toEqual(['sam31:product', 'sam31:object', 'sam31:item']);
-      expect(JSON.parse(seen[3]!.slice(5))).toEqual([[19 / 64, 9 / 48], [45 / 64, 31 / 48]]); // 1 px pad (2 % of 64) around x 20..43, y 10..29
+      expect(JSON.parse(seen[3]!.slice(4))).toEqual([[19 / 64, 9 / 48], [45 / 64, 31 / 48]]); // 1 px pad (2 % of 64) around x 20..43, y 10..29
       const second = await segmentSource(input);
-      expect([second.route, second.cachedRoute]).toEqual(['mask-cache', 'sam2-box']);
+      expect([second.route, second.cachedRoute]).toEqual(['mask-cache', 'sam31-box']);
       expect(Array.from(second.mask!)).toEqual(Array.from(first.mask!));
       expect(seen).toHaveLength(4);
     } finally {

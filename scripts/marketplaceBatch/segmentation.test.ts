@@ -1,12 +1,11 @@
 // Polarity and candidate choice in the marketplace segmentation stage, with fake SAM ports.
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { maskSanity } from '@/lib/marketplace';
-import { parseSam2Request, SAM2_CHECKPOINT_SHA256, SAM2_MODEL_ID, SAM2_VERSION, type Sam2Request, type Sam2Response } from '@/lib/segmentation/sam2Protocol';
-import { parseSam31Request, SAM31_CHECKPOINT_SHA256, SAM31_MODEL_ID, SAM31_VERSION, type Sam31Request, type Sam31Response } from '@/lib/segmentation/sam31Protocol';
+import { parseSam31Request, SAM31_CHECKPOINT_SHA256, SAM31_MODEL_ID, SAM31_VERSION, type Sam31InteractivePrompts, type Sam31Request, type Sam31Response } from '@/lib/segmentation/sam31Protocol';
 
 import { complementMask, segmentSource, WHITE_FAST_PATH_BORDER_FRACTION, whiteBorderFraction, type SegmentInput, type SegmenterPorts } from './segmentation';
 
@@ -37,12 +36,17 @@ const TOP_HALF = rect(0, 0, W, 24);
 
 const b64 = (mask: Uint8Array) => Buffer.from(mask).toString('base64');
 
-function sam2Response(request: Sam2Request, masks: readonly (readonly [Uint8Array, number])[]): Sam2Response {
-  return { version: SAM2_VERSION, requestId: request.requestId, sourceSha256: request.source.sha256, width: W, height: H, modelId: SAM2_MODEL_ID, checkpointSha256: SAM2_CHECKPOINT_SHA256, backend: 'mps', masks: masks.map(([mask, confidence]) => ({ alpha8Base64: b64(mask), confidence })), elapsedMs: { encode: 0, decode: 0 } };
+function sam31Response(request: Sam31Request, masks: readonly (readonly [Uint8Array, number])[]): Sam31Response {
+  const scoreKind = request.mode === 'text' ? 'detector-confidence' as const : 'predicted-iou' as const;
+  return { version: SAM31_VERSION, requestId: request.requestId, sourceSha256: request.source.sha256, width: W, height: H, modelId: SAM31_MODEL_ID, checkpointSha256: SAM31_CHECKPOINT_SHA256, backend: 'mps', mode: request.mode, masks: masks.map(([mask, score]) => ({ alpha8Base64: b64(mask), score, scoreKind })), detectedCount: masks.length, hasMore: false, elapsedMs: { encode: 0, decode: 0 } };
 }
 
-function sam31Response(request: Sam31Request, masks: readonly (readonly [Uint8Array, number])[]): Sam31Response {
-  return { version: SAM31_VERSION, requestId: request.requestId, sourceSha256: request.source.sha256, width: W, height: H, modelId: SAM31_MODEL_ID, checkpointSha256: SAM31_CHECKPOINT_SHA256, backend: 'mps', mode: 'text', masks: masks.map(([mask, score]) => ({ alpha8Base64: b64(mask), score, scoreKind: 'detector-confidence' as const })), detectedCount: masks.length, hasMore: false, elapsedMs: { encode: 0, decode: 0 } };
+/** A SAM 3.1 port whose text queries find nothing, so every image reaches the box and point fallback. */
+function interactiveOnly(answer: (prompts: Sam31InteractivePrompts) => readonly (readonly [Uint8Array, number])[]): NonNullable<SegmenterPorts['sam31']> {
+  return { segment: async (request: Sam31Request) => {
+    expect(parseSam31Request(request)).not.toBeNull();
+    return sam31Response(request, request.mode === 'text' ? [] : answer(request.prompts));
+  } };
 }
 
 let cacheDir = '';
@@ -50,7 +54,7 @@ beforeEach(async () => { cacheDir = await mkdtemp(join(tmpdir(), 'mkt-seg-')); }
 afterEach(async () => { await rm(cacheDir, { recursive: true, force: true }); });
 
 function input(ports: SegmenterPorts, overrides: Partial<SegmentInput> = {}): SegmentInput {
-  return { source: { width: W, height: H, rgba: scene() }, alphaMask: null, stem: 's', sourceDigest: 'b'.repeat(64), maskDir: null, cacheDir, sam: 'sam2', textPrompt: 'product', ports, samLock: <T>(work: () => Promise<T>) => work(), ...overrides };
+  return { source: { width: W, height: H, rgba: scene() }, alphaMask: null, stem: 's', sourceDigest: 'b'.repeat(64), maskDir: null, cacheDir, sam: 'sam31', textPrompt: 'product', ports, samLock: <T>(work: () => Promise<T>) => work(), ...overrides };
 }
 
 function same(a: Uint8Array | null, b: Uint8Array): boolean {
@@ -69,37 +73,30 @@ describe('mask polarity test', () => {
 });
 
 describe('marketplace segmentation candidate choice', () => {
-  it('takes the complement when SAM 2.1 returns the backdrop for a box prompt', async () => {
-    const sam2 = { segment: async (request: Sam2Request) => { expect(parseSam2Request(request)).not.toBeNull(); return sam2Response(request, [[BACKDROP, 0.97]]); } };
-    const result = await segmentSource(input({ sam2 }));
-    expect([result.route, result.status, result.candidate]).toEqual(['sam2-box', 'ok', 'sam2-box#0-complement']);
+  it('takes the complement when SAM 3.1 returns the backdrop for a box prompt', async () => {
+    const result = await segmentSource(input({ sam31: interactiveOnly(() => [[BACKDROP, 0.97]]) }));
+    expect([result.route, result.status, result.candidate]).toEqual(['sam31-box', 'ok', 'sam31-box#0-complement']);
     expect(same(result.mask, PRODUCT)).toBe(true);
   });
 
   it('chooses among the multimask outputs by the scored rule, not by confidence alone', async () => {
-    const sam2 = { segment: async (request: Sam2Request) => sam2Response(request, [[BACKDROP, 0.97], [PRODUCT, 0.61]]) };
-    const result = await segmentSource(input({ sam2 }));
-    expect(result.candidate).toBe('sam2-box#1');
+    const result = await segmentSource(input({ sam31: interactiveOnly(() => [[BACKDROP, 0.97], [PRODUCT, 0.61]]) }));
+    expect(result.candidate).toBe('sam31-box#1');
     expect(same(result.mask, PRODUCT)).toBe(true);
   });
 
-  it('retries SAM 2.1 with a point at the saliency centroid inside the saliency box when no box mask is sane', async () => {
-    const prompts: Sam2Request['prompts'][] = [];
-    const sam2 = { segment: async (request: Sam2Request) => {
-      expect(parseSam2Request(request)).not.toBeNull();
-      prompts.push(request.prompts);
-      return sam2Response(request, prompts.length === 1 ? [[TOP_HALF, 0.9]] : [[PRODUCT, 0.8]]);
-    } };
-    const result = await segmentSource(input({ sam2 }));
+  it('retries SAM 3.1 with a point at the saliency centroid inside the saliency box when no box mask is sane', async () => {
+    const prompts: Sam31InteractivePrompts[] = [];
+    const sam31 = interactiveOnly(request => { prompts.push(request); return prompts.length === 1 ? [[TOP_HALF, 0.9]] : [[PRODUCT, 0.8]]; });
+    const result = await segmentSource(input({ sam31 }));
     expect(prompts).toHaveLength(2);
     expect(prompts[1]!.foreground).toEqual([[(32 + 0.5) / W, (20 + 0.5) / H]]);
     expect(prompts[1]!.box).toEqual([[20 / W, 10 / H], [44 / W, 30 / H]]);
-    expect([result.status, result.candidate]).toEqual(['ok', 'sam2-point#0']);
+    expect([result.status, result.candidate]).toEqual(['ok', 'sam31-point#0']);
   });
 
   it('marks the segmentation uncertain, with a reason, when no candidate passes', async () => {
-    const sam2 = { segment: async (request: Sam2Request) => sam2Response(request, [[TOP_HALF, 0.9]]) };
-    const result = await segmentSource(input({ sam2 }));
+    const result = await segmentSource(input({ sam31: interactiveOnly(() => [[TOP_HALF, 0.9]]) }));
     expect(result.status).toBe('uncertain');
     expect(result.reason).toMatch(/no mask candidate passed the polarity test \(4 tried\).*touches/);
     expect(result.mask).not.toBeNull();
@@ -109,12 +106,11 @@ describe('marketplace segmentation candidate choice', () => {
     const texts: string[] = [];
     const sam31 = { segment: async (request: Sam31Request) => {
       expect(parseSam31Request(request)).not.toBeNull();
-      if (request.mode !== 'text') throw new Error('text only');
+      if (request.mode !== 'text') throw new Error('The box fallback must not run when a text mask is sane.');
       texts.push(request.text);
       return sam31Response(request, request.text === 'teapot' ? [[PRODUCT, 0.7]] : [[BACKDROP, 0.9]]);
     } };
-    const sam2 = { segment: async (): Promise<Sam2Response> => { throw new Error('SAM 2.1 must not run when SAM 3.1 found a sane mask'); } };
-    const result = await segmentSource(input({ sam31, sam2 }, { sam: 'sam31', extraPrompts: ['kettle', 'teapot'] }));
+    const result = await segmentSource(input({ sam31 }, { sam: 'sam31', extraPrompts: ['kettle', 'teapot'] }));
     expect(texts).toEqual(['product', 'kettle', 'teapot']);
     expect([result.route, result.status, result.candidate]).toEqual(['sam31-text', 'ok', 'sam31-text "teapot"#0']);
   });
@@ -132,6 +128,18 @@ describe('marketplace segmentation candidate choice', () => {
     expect(calls).toBe(2);
     // SAM off never reads the cache.
     expect((await segmentSource(input({ sam31 }, { sam: 'none' }))).route).toBe('border-flood');
+  });
+
+  it('does not reuse a mask cached from the removed SAM 2.1 box route', async () => {
+    let calls = 0;
+    const sam31 = { segment: async (request: Sam31Request) => { calls += 1; return sam31Response(request, [[PRODUCT, 0.8]]); } };
+    expect((await segmentSource(input({ sam31 }))).route).toBe('sam31-text');
+    expect((await segmentSource(input({ sam31 }))).route).toBe('mask-cache');
+    const sidecarPath = join(cacheDir, 'b'.repeat(64) + '.json');
+    const sidecar = JSON.parse(await readFile(sidecarPath, 'utf8')) as Record<string, unknown>;
+    await writeFile(sidecarPath, JSON.stringify({ ...sidecar, route: 'sam2-box', candidate: 'sam2-box#0' }) + '\n');
+    expect((await segmentSource(input({ sam31 }))).route).toBe('sam31-text');
+    expect(calls).toBe(2);
   });
 });
 

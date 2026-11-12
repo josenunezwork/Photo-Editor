@@ -21,7 +21,7 @@ export const MARKETPLACE_REPORT_SCHEMA = 'marketplace-batch-report-v1';
  * CLI takes when SAM is off or found nothing: a flood fill from a uniform
  * border colour, and the largest region differing from it.
  */
-export type SegmentationRoute = 'white' | 'sam31-text' | 'sam2-box' | 'alpha-input' | 'mask-dir' | 'border-flood' | 'border-difference';
+export type SegmentationRoute = 'white' | 'sam31-text' | 'sam31-box' | 'alpha-input' | 'mask-dir' | 'border-flood' | 'border-difference';
 
 export interface MarketplaceReportOutput {
   readonly profileId: string;
@@ -76,7 +76,7 @@ export interface MarketplaceBatchReportV1 {
     readonly format: 'png' | 'jpeg';
     readonly walmartMin: number | null;
     readonly layoutMode: LayoutMode;
-    readonly sam: 'none' | 'sam2' | 'sam31';
+    readonly sam: 'none' | 'sam31';
     readonly concurrency: number;
     readonly limit: number | null;
   };
@@ -101,7 +101,7 @@ export interface MarketplaceBatchReportV1 {
 export type ReportValidation = { readonly ok: true } | { readonly ok: false; readonly errors: readonly string[] };
 
 const VERDICTS: readonly Verdict[] = ['pass', 'warn', 'fail'];
-const ROUTES: readonly SegmentationRoute[] = ['white', 'sam31-text', 'sam2-box', 'alpha-input', 'mask-dir', 'border-flood', 'border-difference'];
+const ROUTES: readonly SegmentationRoute[] = ['white', 'sam31-text', 'sam31-box', 'alpha-input', 'mask-dir', 'border-flood', 'border-difference'];
 const SHA256 = /^[0-9a-f]{64}$/;
 
 function isCount(value: unknown): value is number {
@@ -173,7 +173,7 @@ export function validateMarketplaceReport(value: unknown): ReportValidation {
     if (run.format !== 'png' && run.format !== 'jpeg') errors.push('run.format must be png or jpeg');
     if (run.walmartMin !== null && !isCount(run.walmartMin)) errors.push('run.walmartMin must be an integer or null');
     if (run.layoutMode !== 'centre' && run.layoutMode !== 'groundline') errors.push('run.layoutMode must be centre or groundline');
-    if (run.sam !== 'none' && run.sam !== 'sam2' && run.sam !== 'sam31') errors.push('run.sam must be none, sam2 or sam31');
+    if (run.sam !== 'none' && run.sam !== 'sam31') errors.push('run.sam must be none or sam31');
     if (!isCount(run.concurrency) || run.concurrency < 1) errors.push('run.concurrency must be a positive integer');
     if (run.limit !== null && !isCount(run.limit)) errors.push('run.limit must be an integer or null');
   }
