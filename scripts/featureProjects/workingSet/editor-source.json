@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "6c76df98849278335bd71fdcd1af02ed29c0c9b9",
-  "editorRevision": "6c76df98849278335bd71fdcd1af02ed29c0c9b9",
+  "qualifiedBase": "b96ec2e4e85a9f76b7768b52fef16ac66c6b2c51",
+  "editorRevision": "b96ec2e4e85a9f76b7768b52fef16ac66c6b2c51",
   "files": [
     {
       "path": "index.html",
@@ -9591,8 +9591,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/GeneralImageActionBar.tsx",
-      "sha256": "21102bdde6e5e98ea8c6479c3797c77e36e08573c55a815d5efa25686684af2c",
-      "bytes": 8243
+      "sha256": "7fd26aa58951df595ce9ae3bc9e45ccbe551d4f0f482e91cbebdb779df40cf81",
+      "bytes": 8422
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/GeneralImageActivityTimeline.tsx",
@@ -9608,6 +9608,11 @@
       "path": "src/ui/automation/agentRun/generalImage/GeneralImageCandidateInspector.tsx",
       "sha256": "6f91bdab382c1d0994a3dea481ccce65cada63be2cadb6885756474461964440",
       "bytes": 1951
+    },
+    {
+      "path": "src/ui/automation/agentRun/generalImage/GeneralImageCanvasResult.tsx",
+      "sha256": "422764593823ebd54358545b78b4c3857c751f86b809e685c0fc307767cb1b75",
+      "bytes": 5860
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/GeneralImageCompareView.tsx",
@@ -9711,8 +9716,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/GeneralImageTaskPanel.tsx",
-      "sha256": "23923dc3a62e638bf22fa147d3e12e0ae25635456474400315cc16af137e0bcf",
-      "bytes": 64357
+      "sha256": "8f646e77a719cee408b4dbc174751bca68669e20900343c4b652a051147a5f9f",
+      "bytes": 65707
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/LocalImageReview.tsx",
@@ -10033,6 +10038,11 @@
       "path": "src/ui/automation/agentRun/generalImage/generalImageAsset.ts",
       "sha256": "4e0dfa5cb827adc383a54bcbbbfcab695931380166c1dd211cc6acbcaf028fcf",
       "bytes": 1731
+    },
+    {
+      "path": "src/ui/automation/agentRun/generalImage/generalImageCanvasResultCopy.ts",
+      "sha256": "07335330025a78558710184bb9caf0773492da783c142d85574b1c6ac656018f",
+      "bytes": 1423
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/generalImageCollectionHandoff.ts",
