@@ -1,16 +1,11 @@
 // @vitest-environment jsdom
 /**
- * The Inspector's text quick actions must be readable, not just announceable.
+ * The Inspector's text quick actions must stay findable without reading like a manual.
  *
- * They shipped as five icon-only buttons (`docs/screenshots/pro-workspace.jpg`): correct
- * accessible names, zero visible labels. A screen-reader user was fine; a sighted user got
- * five bare glyphs for five semantically distinct operations, and the destructive one —
- * *Rasterize text layer*, which drops editability — sat unlabelled beside four harmless
- * framing actions.
- *
- * These tests pin the fix at the two places it can silently rot: the visible label drifting
- * away from the accessible name (or vanishing again), and the destructive treatment being
- * flattened back into the row when somebody tidies the markup.
+ * UX11 turned the four framing actions into one row of icon buttons whose accessible name
+ * and tooltip are the full action name, and kept *Rasterize text layer* as the one labelled,
+ * danger-tinted button behind a rule and a sentence saying what it costs. These tests pin
+ * both halves, plus where the instructions that used to sit in paragraphs now live.
  */
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -19,6 +14,8 @@ import { PropertiesPanel } from './PropertiesPanel';
 import { TooltipProvider } from '@/ui/primitives';
 import { useEditorStore } from '@/state/editorStore';
 import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
+import { SELECTED_TEXT_FORMAT_COPY } from '@/ui/panels/properties/selectedTextFormattingCopy';
+import { TEXT_METRIC_ENTRY_COPY } from '@/ui/panels/properties/textMetricEntryCopy';
 import { createDocument } from '@/model/Document';
 import { createRasterLayer, createTextContent } from '@/model/Layer';
 
@@ -146,15 +143,19 @@ describe('Inspector text quick actions', () => {
     expect(layoutSection()).toBe([...layoutSection().parentElement!.children].find(child => !child.classList.contains('sr-only')));
   });
 
-  it('shows each action name on screen, not only to assistive tech', () => {
+  it('names each framing icon in its accessible name and labels the destructive action on screen', () => {
     renderInspectorWithTextLayer();
 
-    for (const name of [...FRAMING_ACTIONS, DESTRUCTIVE_ACTION]) {
+    for (const name of FRAMING_ACTIONS) {
       const control = quickAction(name);
-      // The accessible name and the visible text are the SAME string, by construction.
-      // That is what makes WCAG 2.5.3 hold without anyone maintaining two copies.
-      expect(control.textContent).toContain(name);
+      expect(control.getAttribute('aria-label')).toBe(name);
+      // Icon only: the name lives in the accessible name and the tooltip, not in a text row.
+      expect(control.textContent).toBe('');
+      expect(control.querySelector('svg')).not.toBeNull();
     }
+
+    // The one action that ends editable type keeps its words on screen.
+    expect(quickAction(DESTRUCTIVE_ACTION).textContent).toContain(DESTRUCTIVE_ACTION);
   });
 
   it('separates the destructive action from the framing actions', () => {
@@ -190,17 +191,36 @@ describe('Inspector text quick actions', () => {
     }
   });
 
-  it('keeps every action reachable at the 240px dock floor without truncating its label', () => {
+  it('puts the four framing actions in one labelled row and never truncates the destructive label', () => {
     renderInspectorWithTextLayer();
 
-    for (const name of [...FRAMING_ACTIONS, DESTRUCTIVE_ACTION]) {
-      const control = quickAction(name);
-      // `truncate` would clip the label back into a glyph-with-ellipsis — the same defect
-      // in a new costume. Rows are full width and `min-h-7`, so a long label wraps.
-      expect(control.className).not.toContain('truncate');
-      expect(control.className).toContain('w-full');
-      expect(control.className).toContain('min-h-7');
-    }
+    const row = screen.getByRole('group', { name: 'Place text' });
+    expect(FRAMING_ACTIONS.map(name => quickAction(name).parentElement)).toEqual(FRAMING_ACTIONS.map(() => row));
+    expect(row.className).toContain('flex');
+
+    const rasterize = quickAction(DESTRUCTIVE_ACTION);
+    expect(rasterize.className).not.toContain('truncate');
+    expect(rasterize.className).toContain('w-full');
+    expect(rasterize.className).toContain('min-h-7');
+  });
+
+  it('keeps instructions in descriptions and tooltips, not paragraphs', () => {
+    renderInspectorWithTextLayer();
+    const text = globalThis.document.body.textContent ?? '';
+
+    // Gone from view: the selected-text hint (now the button's tooltip), the Layer Defaults
+    // paragraph, and the full Enter/Escape sentence (now the metric fields' description).
+    expect(text).not.toContain(SELECTED_TEXT_FORMAT_COPY.hint);
+    expect(text).not.toContain('These controls set layer defaults');
+    expect(screen.getByText(SELECTED_TEXT_FORMAT_COPY.defaultsTitle)).toBeTruthy();
+    expect(screen.getByText(TEXT_METRIC_ENTRY_COPY.shortHint).getAttribute('aria-hidden')).toBe('true');
+
+    const boxWidth = screen.getByRole('spinbutton', { name: 'Box W' });
+    const describedBy = (boxWidth.getAttribute('aria-describedby') ?? '').split(' ');
+    expect(describedBy).toHaveLength(2);
+    for (const id of describedBy) expect(globalThis.document.getElementById(id)).not.toBeNull();
+    expect(globalThis.document.getElementById(describedBy[0]!)?.querySelector('.sr-only')?.textContent).toBe(TEXT_METRIC_ENTRY_COPY.hint);
+    expect(globalThis.document.getElementById(describedBy[1]!)?.getAttribute('role')).toBe('status');
   });
 
   it('preserves the locked-layer disabled set', () => {
