@@ -1,7 +1,30 @@
 import { IDBFactory, IDBKeyRange, IDBObjectStore } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { IndexedDbTileStore, blitRgbaTiles, extractRgbaTiles, tileFingerprint, tileStorageKey, tilesForRect } from './tileStore';
+import {
+  IndexedDbTileStore,
+  blitRgbaTiles,
+  extractRgbaTiles,
+  tileFingerprint,
+  tileStorageKey,
+  tilesForRect,
+  type LayerTileCheckpoint,
+  type RasterTile,
+  type TileCheckpointSaveMode,
+} from './tileStore';
+
+/** Saves one resource through the document checkpoint path the app writes with. */
+function saveResource(
+  store: IndexedDbTileStore,
+  checkpoint: Omit<LayerTileCheckpoint, 'fingerprints'>,
+  tiles: readonly RasterTile[],
+  mode?: TileCheckpointSaveMode,
+) {
+  return store.saveDocument(
+    { documentId: checkpoint.documentId, estimatedBytes: 0, payload: null, resourceIds: [checkpoint.layerId], savedAt: checkpoint.savedAt, sessionKey: 'test', version: 1 },
+    [{ checkpoint, tiles, mode }],
+  );
+}
 
 describe('tile planning', () => {
   it('returns only tiles touched by a clipped dirty rectangle', () => {
@@ -50,7 +73,7 @@ describe('IndexedDbTileStore', () => {
       width: 4,
     };
 
-    await expect(store.saveLayer(checkpoint, firstTiles)).resolves.toEqual({ deleted: 0, unchanged: 0, written: 2 });
+    await expect(saveResource(store, checkpoint, firstTiles)).resolves.toEqual({ deleted: 0, retained: 0, unchanged: 0, written: 2 });
     const loaded = await store.loadLayer('doc', 'layer');
     expect(loaded?.manifest.revision).toBe(1);
     expect(blitRgbaTiles(loaded?.tiles ?? [], 4, 2, 2)).toEqual(base);
@@ -58,7 +81,7 @@ describe('IndexedDbTileStore', () => {
     const changed = base.slice();
     changed[0] = 255;
     const secondTiles = extractRgbaTiles(changed, 4, 2, undefined, 2);
-    await expect(store.saveLayer({ ...checkpoint, revision: 2 }, secondTiles)).resolves.toEqual({ deleted: 0, unchanged: 1, written: 1 });
+    await expect(saveResource(store, { ...checkpoint, revision: 2 }, secondTiles)).resolves.toEqual({ deleted: 0, retained: 0, unchanged: 1, written: 1 });
     expect(blitRgbaTiles((await store.loadLayer('doc', 'layer'))?.tiles ?? [], 4, 2, 2)).toEqual(changed);
   });
 
@@ -74,13 +97,14 @@ describe('IndexedDbTileStore', () => {
       tileSize: 2,
       width: 4,
     };
-    await store.saveLayer(checkpoint, extractRgbaTiles(base, 4, 2, undefined, 2), { mode: 'replace' });
+    await saveResource(store, checkpoint, extractRgbaTiles(base, 4, 2, undefined, 2), 'replace');
 
     const changed = base.slice();
     changed[0] = 255;
     const dirtyTile = extractRgbaTiles(changed, 4, 2, [{ column: 0, row: 0 }], 2);
-    await expect(store.saveLayer({ ...checkpoint, revision: 2 }, dirtyTile)).resolves.toEqual({
+    await expect(saveResource(store, { ...checkpoint, revision: 2 }, dirtyTile)).resolves.toEqual({
       deleted: 0,
+      retained: 0,
       unchanged: 0,
       written: 1,
     });
@@ -93,7 +117,8 @@ describe('IndexedDbTileStore', () => {
   it('does not treat an initial partial manifest as a complete recoverable raster', async () => {
     const store = new IndexedDbTileStore();
     const pixels = new Uint8Array(4 * 2 * 4);
-    await store.saveLayer(
+    await saveResource(
+      store,
       { documentId: 'doc', height: 2, layerId: 'partial', revision: 1, savedAt: 1, tileSize: 2, width: 4 },
       extractRgbaTiles(pixels, 4, 2, [{ column: 0, row: 0 }], 2),
     );
@@ -113,11 +138,12 @@ describe('IndexedDbTileStore', () => {
       width: 4,
     };
     const base = new Uint8Array(4 * 2 * 4);
-    await store.saveLayer(checkpoint, extractRgbaTiles(base, 4, 2, undefined, 2), { mode: 'replace' });
+    await saveResource(store, checkpoint, extractRgbaTiles(base, 4, 2, undefined, 2), 'replace');
 
     const firstTileOnly = extractRgbaTiles(base, 4, 2, [{ column: 0, row: 0 }], 2);
-    await expect(store.saveLayer({ ...checkpoint, revision: 2 }, firstTileOnly, { mode: 'replace' })).resolves.toEqual({
+    await expect(saveResource(store, { ...checkpoint, revision: 2 }, firstTileOnly, 'replace')).resolves.toEqual({
       deleted: 1,
+      retained: 0,
       unchanged: 1,
       written: 0,
     });
@@ -125,7 +151,8 @@ describe('IndexedDbTileStore', () => {
     // result is not exposed as a complete recoverable raster.
     await expect(store.loadLayer('doc', 'layer')).resolves.toBeNull();
 
-    await expect(store.saveLayer(
+    await expect(saveResource(
+      store,
       { ...checkpoint, height: 1, revision: 3 },
       extractRgbaTiles(new Uint8Array(4 * 1 * 4), 4, 1, undefined, 2),
     )).rejects.toThrow(/must replace the complete tile set/);
@@ -134,8 +161,13 @@ describe('IndexedDbTileStore', () => {
   it('deletes every manifest and tile for a document', async () => {
     const store = new IndexedDbTileStore();
     const tiles = extractRgbaTiles(new Uint8Array(16), 2, 2, undefined, 2);
-    await store.saveLayer({ documentId: 'doc', height: 2, layerId: 'a', revision: 1, savedAt: 1, tileSize: 2, width: 2 }, tiles);
-    await store.saveLayer({ documentId: 'doc', height: 2, layerId: 'b', revision: 1, savedAt: 1, tileSize: 2, width: 2 }, tiles);
+    await store.saveDocument(
+      { documentId: 'doc', estimatedBytes: 0, payload: null, resourceIds: ['a', 'b'], savedAt: 1, sessionKey: 'test', version: 1 },
+      [
+        { checkpoint: { documentId: 'doc', height: 2, layerId: 'a', revision: 1, savedAt: 1, tileSize: 2, width: 2 }, tiles },
+        { checkpoint: { documentId: 'doc', height: 2, layerId: 'b', revision: 1, savedAt: 1, tileSize: 2, width: 2 }, tiles },
+      ],
+    );
 
     await store.deleteDocument('doc');
 
@@ -257,7 +289,7 @@ describe('IndexedDbTileStore', () => {
       tileSize: 2,
       width: 2,
     };
-    await store.saveLayer(checkpoint, extractRgbaTiles(new Uint8Array(16).fill(7), 2, 2, undefined, 2));
+    await saveResource(store, checkpoint, extractRgbaTiles(new Uint8Array(16).fill(7), 2, 2, undefined, 2));
     const db = await new Promise<IDBDatabase>((resolve, reject) => {
       const request = indexedDB.open('gimpshop-tile-checkpoints', 2);
       request.onsuccess = () => resolve(request.result);
@@ -374,11 +406,13 @@ describe('create-only document checkpoints', () => {
   it.each(['manifests', 'tiles'])('refuses an orphan %s namespace without overwriting it', async remaining => {
     const store = new IndexedDbTileStore({ databaseName: 'fresh-tests' });
     const data = fixture();
-    await store.saveLayer(data.resources[0].checkpoint, data.resources[0].tiles);
+    await saveResource(store, data.resources[0].checkpoint, data.resources[0].tiles);
     await new Promise<void>((resolve, reject) => {
       const open = indexedDB.open('fresh-tests');
       open.onsuccess = () => {
-        const db = open.result; const tx = db.transaction(remaining === 'tiles' ? 'manifests' : 'tiles', 'readwrite');
+        // Leave only the orphan namespace: drop the document record and the other store.
+        const db = open.result; const tx = db.transaction(['documents', remaining === 'tiles' ? 'manifests' : 'tiles'], 'readwrite');
+        tx.objectStore('documents').clear();
         tx.objectStore(remaining === 'tiles' ? 'manifests' : 'tiles').clear();
         tx.oncomplete = () => { db.close(); resolve(); }; tx.onabort = () => reject(tx.error);
       }; open.onerror = () => reject(open.error);

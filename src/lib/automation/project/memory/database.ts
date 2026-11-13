@@ -6,8 +6,6 @@ import {
   createInteractiveRunOutcomeExemplarV1,
   createProcedureSkillVersionV1,
   INTERACTIVE_ACTION_BY_CAPABILITY,
-  parseAutomationMemoryMetaV1,
-  parseOutcomeExemplarV1,
   parseOutcomeTaskProfileV1,
   parseProcedureSkillVersionV1,
   procedureSkillParameterValuesMatchV1,
@@ -99,11 +97,6 @@ export interface InteractiveOutcomeExemplarListResult {
   readonly corruptCount: number;
   readonly expiredCount: number;
   readonly overflowCount: number;
-}
-
-export interface AutomationMemoryGcResult {
-  readonly deletedExpiredExemplars: number;
-  readonly deletedCorruptExemplars: number;
 }
 
 export type DeleteProcedureSkillVersionResult =
@@ -501,53 +494,6 @@ export class AutomationMemoryDatabase {
       );
       await requestResult(skills.delete(key));
       return { status: 'deleted', deletedExemplars };
-    });
-  }
-
-  async collectGarbage(): Promise<AutomationMemoryGcResult> {
-    const now = this.now;
-    return this.transact([OUTCOME_EXEMPLARS_STORE, AUTOMATION_MEMORY_META_STORE], 'readwrite', async ({ store }) => {
-      const outcomes = store(OUTCOME_EXEMPLARS_STORE);
-      let deletedExpiredExemplars = 0;
-      let deletedCorruptExemplars = 0;
-      await new Promise<void>((resolve, reject) => {
-        const request = outcomes.openCursor();
-        request.onerror = () => reject(request.error ?? new Error('Automation memory GC cursor failed.'));
-        request.onsuccess = () => {
-          const cursor = request.result;
-          if (!cursor) {
-            resolve();
-            return;
-          }
-          const parsed = parseOutcomeExemplarV1(cursor.value);
-          if (!parsed || parsed.expiresAt <= now) {
-            const corrupt = !parsed;
-            const removal = cursor.delete();
-            removal.onerror = () => reject(removal.error ?? new Error('Automation memory GC delete failed.'));
-            removal.onsuccess = () => {
-              if (corrupt) deletedCorruptExemplars += 1;
-              else deletedExpiredExemplars += 1;
-              cursor.continue();
-            };
-          } else cursor.continue();
-        };
-      });
-      const maintenance: AutomationMemoryMetaV1 = {
-        key: 'maintenance',
-        schemaVersion: AUTOMATION_MEMORY_META_SCHEMA,
-        updatedAt: now,
-        deletedExpiredExemplars,
-        deletedCorruptExemplars,
-      };
-      await requestResult(store(AUTOMATION_MEMORY_META_STORE).put(maintenance));
-      return Object.freeze({ deletedExpiredExemplars, deletedCorruptExemplars });
-    });
-  }
-
-  async loadMeta(key: AutomationMemoryMetaV1['key']): Promise<AutomationMemoryMetaV1 | null> {
-    return this.transact(AUTOMATION_MEMORY_META_STORE, 'readonly', async ({ store }) => {
-      const raw = await requestResult(store(AUTOMATION_MEMORY_META_STORE).get(key));
-      return raw === undefined ? null : parseAutomationMemoryMetaV1(raw);
     });
   }
 }
