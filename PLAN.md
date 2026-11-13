@@ -178,6 +178,20 @@ field and names what is missing; each shortcut is listed once; Pixel Provenance 
 run this round: the full suites, the census, the build-backed suites, the bundle budget. Open for the next
 checkpoint: install-precache headroom; the Layers panel's 270 px of fixed chrome in Pro.
 
+**UX14 — room to work (2026-11-13, [spec](.codex/ux14-20261113-room-to-work.md)).** Four desktop lanes (a phone and tablet lane
+was stopped on owner direction: desktop first). Pro Layers loses 65 px of fixed chrome — the dock's group-label rows
+and the row repeating the selected layer's name; lock and **Clip** sit on the Layer Tools row — so Pro shows five
+rows at 1440×900 and three at 1280×720 (four and one before). The Project Hub's one-icon row is gone, the open action
+is **Open File** everywhere, twin documents are told apart by tab number, and a project's page puts its secondary
+actions in **Project options** so the first document starts at y 272 (544 before). "Make it warmer" was never
+refused by the router: Ask's quick edits accept only an opaque photo and said so with the wrong sentence; a photo
+with transparent areas now gets its own, and "more vivid" and "more saturated" resolve. A bundle diet traced the
+real module graph and deleted unreached members and exports: install-precached 1461.79 → 1459.36 kB. Checked:
+typecheck, lint, 4,307 unit tests in the folders touched, the lanes' own spec files, one look in the browser. Not run:
+the full suites, the census, the build-backed suites. Open: two storage collectors that were deleted had never been
+wired, so memory exemplars and spatial masks are never pruned; the PSD capability report ships 1.39 kB that only a
+contract test reads.
+
 **Retail shelf tickets (2026-11-06).** The [retail ticket workflow](docs/RETAIL_TICKETS.md)
 produces US Letter sheets with 15 cut cards per page. It preserves each product,
 price and internal SKU literally and encodes the SKU as ordinary Code 128.
