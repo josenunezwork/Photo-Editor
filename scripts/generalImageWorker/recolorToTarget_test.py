@@ -525,6 +525,23 @@ class RecolorToTarget(unittest.TestCase):
         half = texture_ratio(image, recolor(image, mask, (27, 43, 78), texture=0.5)["pixels"], mask)
         self.assertLess(texture_ratio(image, flat["pixels"], mask), half)
         self.assertLess(half, ratio)
+        lift = lambda **args: float(np.abs(lab(recolor(image, mask, (27, 43, 78), **args)["pixels"][..., :3])[..., 0] - lab(recolor(image, mask, (27, 43, 78), texture=0, **args)["pixels"][..., :3])[..., 0])[mask].mean())
+        self.assertLess(lift(strength=0.5), 0.7 * lift())
+
+    def test_a_dark_seam_leaves_no_light_halo_and_is_not_crushed(self):
+        # A seam far darker than the fabric is shading the dark target has no room to repeat at full depth: it is not taken
+        # as texture, so the pixels beside it are not lifted into a light halo, and nothing is pushed to black.
+        image, mask = fabric()
+        seam = np.zeros((H, W), bool)
+        seam[58:61, 30:130] = True
+        image[seam, :3] = (70, 62, 55)
+        plain = recolor(image, mask, (27, 43, 78), texture=0)["pixels"]
+        kept = recolor(image, mask, (27, 43, 78))
+        lightness, before = lab(kept["pixels"][..., :3])[..., 0], lab(plain[..., :3])[..., 0]
+        beside = ndi.binary_dilation(seam, iterations=4) & ~ndi.binary_dilation(seam, iterations=1)
+        self.assertLess(float((lightness - before)[beside].mean()), 0.5)
+        self.assertGreaterEqual(float((lightness - 0.5 * before)[mask].min()), -0.5)
+        self.assertGreaterEqual(texture_ratio(image, kept["pixels"], mask & ~ndi.binary_dilation(seam, iterations=6)), 0.85)
 
     def test_does_not_amplify_a_dark_surfaces_noise_in_a_pale_colour(self):
         image, mask = fabric(base=(40, 32, 30), grain=0.05)
@@ -534,6 +551,13 @@ class RecolorToTarget(unittest.TestCase):
         self.assertLessEqual(texture_ratio(image, kept["pixels"], mask), 1.15)
         self.assertLessEqual(kept["measurements"]["textureRatio"], 1.15)
         self.assertLessEqual(clipped(kept["pixels"], mask), clipped(flat["pixels"], mask) + 0.01)
+        # Into a bright yellow the term lightens no channel past 255, so it never shifts a pixel's hue (to rounding).
+        flat, kept = (recolor(image, mask, (250, 230, 60), texture=amount)["pixels"] for amount in (0, 1))
+        moved = (kept[..., :3] != flat[..., :3]).any(-1)
+        chroma = lambda image: NS["_rct_chromaticity"](NS["_rct_linear"](image[..., :3][moved]))
+        self.assertGreater(int(moved.sum()), 1000)
+        self.assertLess(float(np.abs(chroma(kept) - chroma(flat)).max()), 0.006)
+        self.assertLessEqual(clipped(kept, mask), clipped(flat, mask))
 
     def test_a_smooth_surface_stays_smooth(self):
         # A shaded ramp with no texture but 8-bit steps: the term adds no grain (into a pale colour it only tempers the
