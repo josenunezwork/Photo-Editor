@@ -1,5 +1,5 @@
 import { useDialogFocusRestore } from './useDialogFocusRestore';
-import type { CSSProperties, ReactNode, RefObject } from 'react';
+import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
 
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { X } from 'lucide-react';
@@ -67,6 +67,24 @@ export function Dialog({
 }: DialogProps) {
   const closeMeta = dialogCloseMeta(title);
   useDialogFocusRestore(open);
+  // Radix opens a tooltip on focus, and opening the dialog focuses its close
+  // button when nothing else claims focus, so "Close … (Esc)" covered the title
+  // before the person had done anything. Until their first pointer move or key
+  // press inside the dialog, the close tooltip refuses to open; after that,
+  // hovering or tabbing back to the button shows it as everywhere else.
+  const closeTooltipQuietRef = useRef(true);
+  const [closeTooltipOpen, setCloseTooltipOpen] = useState(false);
+  const wakeCloseTooltip = () => {
+    closeTooltipQuietRef.current = false;
+  };
+
+  // A layout effect, so each open is quiet before Radix's focus scope places
+  // focus (a passive effect) — even though the Escape that closed the last open
+  // reaches the surface while it animates out, after that close committed.
+  useLayoutEffect(() => {
+    closeTooltipQuietRef.current = true;
+    setCloseTooltipOpen(false);
+  }, [open]);
 
   return (
     <DialogPrimitive.Root onOpenChange={onOpenChange} open={open}>
@@ -87,6 +105,8 @@ export function Dialog({
             ' data-[state=open]:animate-dialog-in data-[state=closed]:animate-dialog-out'
           }
           data-gimpshop-focus-layer="true"
+          onKeyDownCapture={wakeCloseTooltip}
+          onPointerMove={wakeCloseTooltip}
           onInteractOutside={(event) => {
             preventDialogDismissal(dismissable, event);
             if (!dismissable) {
@@ -134,7 +154,12 @@ export function Dialog({
               {title}
             </DialogPrimitive.Title>
             {showCloseButton ? (
-              <Tooltip content={closeMeta.tooltip} side="bottom">
+              <Tooltip
+                content={closeMeta.tooltip}
+                onOpenChange={(next) => setCloseTooltipOpen(next && !closeTooltipQuietRef.current)}
+                open={closeTooltipOpen}
+                side="bottom"
+              >
                 <DialogPrimitive.Close asChild>
                   <IconButton
                     label={closeMeta.ariaLabel}

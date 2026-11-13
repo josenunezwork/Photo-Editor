@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { TOOLBAR_MORE_STOP_KEY, type ToolbarStop, toolbarRovingKeyboardAction } from './toolbarNav';
+import { TOOLBAR_MORE_STOP_KEY, type ToolbarStop, toolbarColumnCount, toolbarRovingKeyboardAction } from './toolbarNav';
 
 // Essentials-style stops: a run of tool buttons ending in the menu-button trigger.
 const essentialsStops: ToolbarStop[] = [
@@ -85,5 +85,24 @@ describe('toolbarRovingKeyboardAction', () => {
     expect(toolbarRovingKeyboardAction('ArrowUp', 'nonexistent', essentialsStops)).toEqual({
       type: 'focus', key: TOOLBAR_MORE_STOP_KEY,
     });
+  });
+});
+
+describe('toolbarColumnCount', () => {
+  it('keeps one column while 26 tools at 36px with a 4px gap (1,036px) fit', () => {
+    expect(toolbarColumnCount(26, 36, 1036)).toBe(1);
+    expect(toolbarColumnCount(26, 36, 1100)).toBe(1);
+  });
+
+  it('asks for two columns when one does not fit (516px at 1280x720, 696px at 1440x900)', () => {
+    expect(toolbarColumnCount(26, 36, 1035)).toBe(2);
+    expect(toolbarColumnCount(26, 36, 516)).toBe(2);
+    expect(toolbarColumnCount(26, 36, 696)).toBe(2);
+  });
+
+  it('keeps one column for an unmeasured rail', () => {
+    expect(toolbarColumnCount(26, 0, 516)).toBe(1);
+    expect(toolbarColumnCount(26, 36, 0)).toBe(1);
+    expect(toolbarColumnCount(0, 36, 516)).toBe(1);
   });
 });

@@ -64,3 +64,17 @@ export function toolbarRovingKeyboardAction(
 
   return { type: 'focus', key: target.key };
 }
+
+/**
+ * How many columns the Pro rail needs: one while the whole column fits the height it is given,
+ * otherwise two. `available` is the rail's height less its padding and colour foot, which does not
+ * depend on the column count, so the choice cannot oscillate. The one-column test uses that layout's
+ * own `gap`; an unmeasured rail (no layout, as in jsdom) keeps one column.
+ */
+export function toolbarColumnCount(count: number, buttonHeight: number, available: number, gap = 4): 1 | 2 {
+  if (count <= 0 || buttonHeight <= 0 || available <= 0) {
+    return 1;
+  }
+
+  return count * buttonHeight + (count - 1) * gap <= available + 0.5 ? 1 : 2;
+}
