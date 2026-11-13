@@ -21,15 +21,13 @@ import {
   completeTileDeletion,
   deleteProjectWithTileIntegrity,
   deleteProject,
-  deleteRecentAsset,
   failTileDeletion,
   duplicateProjectWithTileIntegrity,
   loadProject,
   loadProjectStrict,
   loadProjects,
   loadProjectSyncAuthoritiesForAccountV1,
-  loadRecentAsset,
-  loadRecentAssets,
+  loadRecentAssetsStrict,
   loadTileMaintenanceRecords,
   materializeRemotePendingProjectDocument,
   mutateProject,
@@ -1411,19 +1409,19 @@ describe('libraryDb recent assets', () => {
     vi.stubGlobal('indexedDB', new IDBFactory());
   });
 
+  const loadRecentAssets = () => loadRecentAssetsStrict();
+  const loadRecentAsset = async (id: string) => (await loadRecentAssetsStrict()).find((asset) => asset.id === id) ?? null;
+
   function makeAsset(overrides: Partial<RecentAsset> = {}): RecentAsset {
     return { id: 'asset-1', thumbnail: 'data:image/png;base64,AAAA', updatedAt: 100, ...overrides };
   }
 
-  it('round-trips an asset through save/load/delete/clear', async () => {
+  it('round-trips an asset through save/load/clear', async () => {
     const asset = makeAsset();
     await saveRecentAsset(asset);
 
     expect(await loadRecentAsset('asset-1')).toEqual(asset);
     expect(await loadRecentAssets()).toEqual([asset]);
-
-    await deleteRecentAsset('asset-1');
-    expect(await loadRecentAsset('asset-1')).toBeNull();
 
     await saveRecentAsset(makeAsset({ id: 'asset-2' }));
     await clearRecentAssets();

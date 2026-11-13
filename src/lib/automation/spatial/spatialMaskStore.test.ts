@@ -240,18 +240,15 @@ describe('SpatialMaskStore', () => {
     expect(decodeSpatialMaskRecord({ ...raw, filePath: '/private/source.psd' })).toBeNull();
   });
 
-  it('fails GC closed when any stored record is corrupt', async () => {
+  it('refuses a corrupt stored record without deleting it', async () => {
     const staged = await store.stage({ width: 4, height: 4, bytes: mask() });
     const raw = (await getAllRaw(factory, databaseName))[0] as Record<string, unknown>;
     await putRaw(factory, databaseName, { ...raw, selectedPixelCount: 99 });
 
-    await expect(store.garbageCollect({
-      referencedSha256s: [],
-    })).rejects.toBeInstanceOf(SpatialMaskCorruptionError);
-    expect(await getAllRaw(factory, databaseName)).toHaveLength(1);
     await expect(store.get(staged.mask.sha256)).rejects.toBeInstanceOf(
       SpatialMaskCorruptionError,
     );
+    expect(await getAllRaw(factory, databaseName)).toHaveLength(1);
   });
 
   it('rejects a valid-looking descriptor collision at an existing hash', async () => {
@@ -293,47 +290,6 @@ describe('SpatialMaskStore', () => {
       referencedSha256s: [],
     })).resolves.toEqual({ status: 'deleted', deletedBytes: 16 });
     expect(await store.get(staged.mask.sha256)).toBeNull();
-  });
-
-  it('garbage-collects expired and byte-pressure masks without deleting references', async () => {
-    const gcStore = new SpatialMaskStore({
-      databaseName,
-      indexedDb: factory,
-      now: () => now,
-      gcRetentionMsForTests: 100,
-      gcMaxStoredBytesForTests: 32,
-    });
-    const first = await gcStore.stage({
-      width: 4,
-      height: 4,
-      bytes: mask(4, 4, [1, 2]),
-    });
-    now += 50;
-    const second = await gcStore.stage({
-      width: 4,
-      height: 4,
-      bytes: mask(4, 4, [5, 6]),
-    });
-    now += 50;
-    const referenced = await gcStore.stage({
-      width: 4,
-      height: 4,
-      bytes: mask(4, 4, [9, 10]),
-    });
-    now += 40;
-
-    const result = await gcStore.garbageCollect({
-      referencedSha256s: [referenced.mask.sha256],
-    });
-    expect(result).toEqual({
-      deletedMasks: 1,
-      deletedBytes: 16,
-      retainedMasks: 2,
-      retainedBytes: 32,
-    });
-    expect(await gcStore.get(first.mask.sha256)).toBeNull();
-    expect(await gcStore.get(second.mask.sha256)).not.toBeNull();
-    expect(await gcStore.get(referenced.mask.sha256)).not.toBeNull();
   });
 
   it('serializes mutations and converts quota failures to a byte-free error', async () => {

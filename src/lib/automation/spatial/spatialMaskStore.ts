@@ -78,13 +78,6 @@ export type SpatialMaskDeleteResult =
   | { status: 'deleted'; deletedBytes: number }
   | { status: 'missing' | 'referenced'; deletedBytes: 0 };
 
-export interface SpatialMaskGcResult {
-  deletedMasks: number;
-  deletedBytes: number;
-  retainedMasks: number;
-  retainedBytes: number;
-}
-
 export interface SpatialMaskStoreOptions {
   databaseName?: string;
   indexedDb?: IDBFactory;
@@ -96,10 +89,6 @@ export interface SpatialMaskStoreOptions {
   openDatabase?: (name: string, version: number) => IDBOpenDBRequest;
   /** Test seam for deterministic quota failures without filling the origin. */
   beforeStageWrite?: () => void | Promise<void>;
-  /** Lower-only test seam for byte-pressure collection. */
-  gcMaxStoredBytesForTests?: number;
-  /** Lower-only test seam for age-based collection. */
-  gcRetentionMsForTests?: number;
 }
 
 interface StrictRecord {
@@ -463,24 +452,6 @@ export class SpatialMaskStore {
     return now;
   }
 
-  private get maxStoredBytes(): number {
-    const limit = this.options.gcMaxStoredBytesForTests;
-    if (limit === undefined) return SPATIAL_MASK_MAX_STORED_BYTES;
-    if (!isSafeNonNegativeInteger(limit)) {
-      throw new Error('Spatial-mask test byte limit must be a non-negative safe integer.');
-    }
-    return Math.min(limit, SPATIAL_MASK_MAX_STORED_BYTES);
-  }
-
-  private get retentionMs(): number {
-    const retention = this.options.gcRetentionMsForTests;
-    if (retention === undefined) return SPATIAL_MASK_UNREFERENCED_RETENTION_MS;
-    if (!isSafeNonNegativeInteger(retention)) {
-      throw new Error('Spatial-mask test retention must be a non-negative safe integer.');
-    }
-    return Math.min(retention, SPATIAL_MASK_UNREFERENCED_RETENTION_MS);
-  }
-
   private enqueueMutation<T>(work: () => Promise<T>): Promise<T> {
     const result = this.mutationQueue.then(work, work);
     this.mutationQueue = result.then(() => undefined, () => undefined);
@@ -690,76 +661,6 @@ export class SpatialMaskStore {
         }
         await requestResult(store.delete(sha256));
         return { status: 'deleted', deletedBytes: current.byteLength };
-      }));
-  }
-
-  /**
-   * Deletes only hashes absent from the caller's complete reference snapshot.
-   * Unreferenced records age out after the retention window; byte pressure then
-   * removes the oldest remaining unreferenced records until within budget.
-   */
-  async garbageCollect(
-    references: SpatialMaskReferenceSnapshot,
-  ): Promise<SpatialMaskGcResult> {
-    const referenced = snapshotReferenceHashes(references);
-    const rawRecords = await this.transact('readonly', ({ store }) =>
-      requestResult(store.getAll()));
-    const verified: SpatialMaskRecord[] = [];
-    for (const raw of rawRecords) verified.push(await this.verifyRecord(raw));
-
-    return this.enqueueMutation(() =>
-      this.transact('readwrite', async ({ store }) => {
-        const rawCurrent = await requestResult(store.getAll());
-        if (rawCurrent.length !== verified.length) {
-          throw new SpatialMaskCorruptionError(
-            'The spatial-mask set changed after integrity verification.',
-          );
-        }
-        const verifiedByHash = new Map(verified.map((record) => [record.sha256, record]));
-        const current: SpatialMaskRecord[] = [];
-        for (const raw of rawCurrent) {
-          const record = decodeSpatialMaskRecord(raw);
-          const previous = record ? verifiedByHash.get(record.sha256) : undefined;
-          if (!record || !previous || !recordsEqual(record, previous)) {
-            throw new SpatialMaskCorruptionError(
-              'A spatial-mask record changed after integrity verification.',
-            );
-          }
-          current.push(record);
-        }
-
-        const now = this.now;
-        const cutoff = now - this.retentionMs;
-        const deletionHashes = new Set(
-          current
-            .filter((record) => !referenced.has(record.sha256) && record.createdAt <= cutoff)
-            .map((record) => record.sha256),
-        );
-        let retainedBytes = current.reduce((total, record) =>
-          total + (deletionHashes.has(record.sha256) ? 0 : record.byteLength), 0);
-        const pressureCandidates = current
-          .filter((record) =>
-            !referenced.has(record.sha256) && !deletionHashes.has(record.sha256))
-          .sort((left, right) =>
-            left.createdAt - right.createdAt || left.sha256.localeCompare(right.sha256));
-        for (const record of pressureCandidates) {
-          if (retainedBytes <= this.maxStoredBytes) break;
-          deletionHashes.add(record.sha256);
-          retainedBytes -= record.byteLength;
-        }
-
-        let deletedBytes = 0;
-        for (const record of current) {
-          if (!deletionHashes.has(record.sha256)) continue;
-          await requestResult(store.delete(record.sha256));
-          deletedBytes += record.byteLength;
-        }
-        return {
-          deletedMasks: deletionHashes.size,
-          deletedBytes,
-          retainedMasks: current.length - deletionHashes.size,
-          retainedBytes,
-        };
       }));
   }
 }
