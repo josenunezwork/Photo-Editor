@@ -1,8 +1,10 @@
-import { useRef } from 'react';
+import { useId, useRef } from 'react';
 
-import { DialogButtons, Dialog } from '@/ui/primitives';
-import { renameLayerSetupSummary } from '@/lib/layer/layerMeta';
+import { Dialog } from '@/ui/primitives';
+import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_FOOTER_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import type { Layer } from '@/model/Layer';
+
+import { RENAME_LAYER_DIALOG_COPY } from './RenameLayerDialog.copy';
 
 export function RenameLayerDialog({
   name,
@@ -20,9 +22,10 @@ export function RenameLayerDialog({
   sourceLayer: Pick<Layer, 'name' | 'smartObject' | 'text' | 'type' | 'vector'> | null;
 }) {
   const nameInputRef = useRef<HTMLInputElement>(null);
+  const reasonId = useId();
   const trimmedName = name.trim();
+  const unchanged = sourceLayer !== null && trimmedName === sourceLayer.name;
   const canRename = trimmedName.length > 0 && trimmedName !== sourceLayer?.name;
-  const setupSummary = renameLayerSetupSummary(sourceLayer, name);
 
   return (
     <Dialog initialFocusRef={nameInputRef} open={open} onOpenChange={onOpenChange} title="Rename Layer">
@@ -46,11 +49,32 @@ export function RenameLayerDialog({
             value={name}
           />
         </div>
-        <div className="rounded border border-border bg-input px-3 py-2 text-[11px] leading-5 text-secondary">
-          <div className="text-muted">Rename layer</div>
-          <div className="numeric break-words text-primary">{setupSummary}</div>
+        {/*
+          * Nothing while the name is unchanged: the disabled Rename says so
+          * through its accessible description. A blank name is a reason a
+          * person must read to recover, so it shows; a real change shows the
+          * name it replaces, which the field no longer does once edited.
+          */}
+        {sourceLayer && !trimmedName ? (
+          <p className="text-[11px] text-secondary" id={reasonId}>{RENAME_LAYER_DIALOG_COPY.blank}</p>
+        ) : sourceLayer && canRename ? (
+          <p className="break-words text-[11px] text-secondary">{RENAME_LAYER_DIALOG_COPY.currentName(sourceLayer.name)}</p>
+        ) : unchanged ? (
+          <span className="sr-only" id={reasonId}>{RENAME_LAYER_DIALOG_COPY.unchanged}</span>
+        ) : null}
+        <div className={DIALOG_FOOTER_CLASS}>
+          <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={() => onOpenChange(false)} type="button">
+            Cancel
+          </button>
+          <button
+            aria-describedby={!canRename && sourceLayer && (unchanged || !trimmedName) ? reasonId : undefined}
+            className={DIALOG_SUBMIT_BUTTON_CLASS}
+            disabled={!canRename}
+            type="submit"
+          >
+            Rename
+          </button>
         </div>
-        <DialogButtons actionLabel="Rename" disabled={!canRename} onCancel={() => onOpenChange(false)} />
       </form>
     </Dialog>
   );

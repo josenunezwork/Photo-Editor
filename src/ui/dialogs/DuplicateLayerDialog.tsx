@@ -2,13 +2,12 @@ import { useLayoutEffect, useMemo, useRef } from 'react';
 
 import { DialogButtons, Dialog } from '@/ui/primitives';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_FOOTER_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
-import { duplicateLayerSetupSummary } from '@/lib/layer/layerMeta';
 import type { Layer } from '@/model/Layer';
 import type { LayerDuplicateWorkflow } from '@/ui/layout/menuBar/useLayerDuplicateWorkflow';
 
 import {
   LAYER_DUPLICATE_COPY as COPY, LAYER_DUPLICATE_HOST_COPY,
-  layerDuplicateDocumentText, layerDuplicateRowText, layerDuplicatePublishedText, layerDuplicateScopeText,
+  layerDuplicateRowText, layerDuplicatePublishedText, layerDuplicateScopeText,
 } from './layerDuplicateCopy';
 import { inspectLayerDuplicateSettlement, projectLayerDuplicateScope } from './layerDuplicateReviewModel';
 
@@ -63,28 +62,7 @@ function OwnedDuplicateLayerReview({ workflow }: { workflow: LayerDuplicateWorkf
     event.preventDefault();
     if (ready && !composingRef.current && review.name.trim()) workflow.confirm(admission.visit, inspectLayerDuplicateSettlement);
   }}>
-    <div className="rounded border border-border bg-input px-3 py-2 text-[11px] leading-5">
-      <div className="text-muted">{COPY.source}</div>
-      <p className="break-words text-secondary">{layerDuplicateDocumentText(admission.documentName)}</p>
-      <p className="break-words text-primary">{scope?.sourcePath ?? admission.sourceName}</p>
-    </div>
-    <div className="space-y-2 text-[11px] leading-5 text-secondary">
-      <p className="font-medium text-primary">{COPY.scope}</p>
-      <p>{COPY.activeOnly}</p>
-      {scope ? <>
-        <p className="numeric text-primary">{layerDuplicateScopeText(scope.rows.length, scope.rasters, scope.masks)}</p>
-        <details className="rounded border border-border bg-input px-3 py-2">
-          <summary className="focus-ring min-h-8 cursor-pointer rounded text-primary [@media(pointer:coarse)]:min-h-11">{COPY.inspect}</summary>
-          <ul className="mt-2 max-h-40 space-y-2 overflow-y-auto">
-            {scope.rows.map((row) => <li className="break-words" key={row.id}>
-              <p className="text-primary">{row.path}</p>
-              <p>{layerDuplicateRowText(row.typeLabel, row.mask)}</p>
-            </li>)}
-          </ul>
-        </details>
-      </> : <p>{COPY.unavailable}</p>}
-      <p>{COPY.placement}</p>
-    </div>
+    {/* The name first: it is the one thing this dialog asks. */}
     <div className="grid grid-cols-[56px_1fr] items-center gap-2">
       <label className="text-[11px] text-secondary" htmlFor={`${focusId}-name`}>{COPY.name}</label>
       <input className="focus-ring h-8 min-w-0 rounded border border-control bg-input px-2 text-[12px] text-primary [@media(pointer:coarse)]:min-h-11"
@@ -94,6 +72,24 @@ function OwnedDuplicateLayerReview({ workflow }: { workflow: LayerDuplicateWorkf
           if (event.key === 'Enter' && (event.repeat || event.nativeEvent.isComposing || event.keyCode === 229)) event.preventDefault();
         }}
         readOnly={!ready} ref={nameInputRef} value={review.name} />
+    </div>
+    <div className="space-y-2 text-[11px] leading-5 text-secondary">
+      <p className="break-words"><span className="text-muted">{COPY.source}: </span><span className="text-primary">{scope?.sourcePath ?? admission.sourceName}</span></p>
+      {/* A consequence, so it stays in view: the copy's position can change clipping. */}
+      <p>{COPY.placement}</p>
+      {scope ? (
+        <details className="rounded border border-border bg-input px-3 py-2">
+          <summary className="focus-ring min-h-8 cursor-pointer rounded text-primary [@media(pointer:coarse)]:min-h-11">{COPY.inspect}</summary>
+          <p className="mt-2">{COPY.activeOnly}</p>
+          <p className="numeric mt-2 text-primary">{layerDuplicateScopeText(scope.rows.length, scope.rasters, scope.masks)}</p>
+          <ul className="mt-2 max-h-40 space-y-2 overflow-y-auto">
+            {scope.rows.map((row) => <li className="break-words" key={row.id}>
+              <p className="text-primary">{row.path}</p>
+              <p>{layerDuplicateRowText(row.typeLabel, row.mask)}</p>
+            </li>)}
+          </ul>
+        </details>
+      ) : <p>{COPY.unavailable}</p>}
     </div>
     <div aria-atomic="true" aria-live="polite" className="space-y-2 break-words text-[11px] leading-5 text-primary" role="status">
       {published ? <p className="rounded border border-success-border bg-success-surface px-3 py-2">{layerDuplicatePublishedText(outcome.name, outcome.path)}</p> : null}
@@ -164,7 +160,6 @@ function DuplicateLayerNameDialog({ name, onNameChange, onOpenChange, onSubmit, 
   const nameInputRef = useRef<HTMLInputElement>(null);
   const composingRef = useRef(false);
   const canDuplicate = sourceLayer !== null && name.trim().length > 0;
-  const setupSummary = duplicateLayerSetupSummary(sourceLayer, name);
   return <Dialog initialFocusRef={nameInputRef} open={open} onOpenChange={onOpenChange} title={LAYER_DUPLICATE_HOST_COPY.title}>
     <form className="space-y-4" onSubmit={(event) => {
       event.preventDefault();
@@ -179,10 +174,6 @@ function DuplicateLayerNameDialog({ name, onNameChange, onOpenChange, onSubmit, 
             if (event.key === 'Enter' && (event.repeat || event.nativeEvent.isComposing || event.keyCode === 229)) event.preventDefault();
           }}
           ref={nameInputRef} value={name} />
-      </div>
-      <div className="rounded border border-border bg-input px-3 py-2 text-[11px] leading-5 text-secondary">
-        <div className="text-muted">{LAYER_DUPLICATE_HOST_COPY.title}</div>
-        <div className="numeric break-words text-primary">{setupSummary}</div>
       </div>
       <DialogButtons actionLabel={COPY.duplicate} disabled={!canDuplicate} onCancel={() => onOpenChange(false)} />
     </form>

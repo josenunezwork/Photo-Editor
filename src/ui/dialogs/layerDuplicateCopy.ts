@@ -10,7 +10,6 @@ export const LAYER_DUPLICATE_HOST_COPY = {
 export const LAYER_DUPLICATE_COPY = {
   name: 'Name',
   source: 'Source',
-  scope: 'Copy Scope',
   inspect: 'Inspect Included Layers',
   duplicate: 'Duplicate',
   cancel: 'Cancel',
@@ -41,10 +40,6 @@ export function layerDuplicateScopeText(layers: number, rasters: number, masks: 
 
 export function layerDuplicateRowText(typeLabel: string, mask: boolean): string {
   return mask ? `${typeLabel} · Mask included` : typeLabel;
-}
-
-export function layerDuplicateDocumentText(name: string): string {
-  return `Document “${name}”`;
 }
 
 export function layerDuplicatePublishedText(name: string, path: string): string {

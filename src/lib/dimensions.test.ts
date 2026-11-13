@@ -80,17 +80,24 @@ describe('canvasResizeSummary', () => {
     })).toBe('Unknown size → 1280 × 720 px · Delta unknown · Anchor Top left');
   });
 
-  it('states a resize that changes nothing instead of measuring it', () => {
-    // The Canvas Size dialog opens on this summary with the document's own size
-    // in the fields, so the first thing it said was "0 W, 0 H" — a delta of zero
-    // written as a measurement.
+  it('has no line for a resize that changes nothing', () => {
+    // The Canvas Size dialog opens with the document's own size in the fields;
+    // a line there only restated them ("1600 × 1000 px → 1600 × 1000 px · No
+    // change"). Equality is on the rounded values the deltas use.
     expect(canvasResizeSummary({
       anchor: 'center',
       height: 1000,
       sourceHeight: 1000,
       sourceWidth: 1600,
       width: 1600,
-    })).toBe('1600 × 1000 px → 1600 × 1000 px · No change · Anchor Center');
+    })).toBeNull();
+    expect(canvasResizeSummary({
+      anchor: 'center',
+      height: 1000.4,
+      sourceHeight: 1000,
+      sourceWidth: 1600,
+      width: 1601,
+    })).toBe('1600 × 1000 px → 1601 × 1000 px · +1 W, 0 H · Anchor Center');
   });
 });
 
@@ -123,5 +130,15 @@ describe('imageScaleSummary', () => {
       sourceWidth: null,
       width: 1280,
     })).toBe('Unknown size → 1280 × 720 px · Scale unknown · Locked ratio');
+  });
+
+  it('has no line while the size is unchanged', () => {
+    expect(imageScaleSummary({
+      aspectLocked: true,
+      height: 1000,
+      sourceHeight: 1000,
+      sourceWidth: 1600,
+      width: 1600,
+    })).toBeNull();
   });
 });

@@ -27,7 +27,8 @@ interface SizeOnlyDialogProps {
   onSubmit: () => void;
   onWidthChange: (width: number) => void;
   open: boolean;
-  sizeHint?: string;
+  /** The change the dialog would make; null or absent while nothing changes, and then no line shows. */
+  sizeHint?: string | null;
   summaryLabel?: string;
   title: string;
   width: number;

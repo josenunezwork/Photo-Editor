@@ -188,23 +188,25 @@ describe('TextLayerDialog', () => {
     expect(props.onLetterSpacingChange).toHaveBeenCalledTimes(1);
   });
 
-  it('summarizes the exact layer setup that will be created', () => {
-    renderDialog(createProps({
-      align: 'right',
-      bold: true,
-      color: '#12ab34',
-      content: 'A headline',
-      fontFamily: 'Georgia, "Times New Roman", serif',
-      fontSize: 31,
-      italic: true,
-      letterSpacing: 2.5,
-      lineHeight: 1.35,
-      name: 'Hero',
-    }));
+  it('states no restating summary, and says why Create is off only while it is off', () => {
+    const view = renderDialog(createProps({ content: 'A headline', name: 'Hero' }));
 
-    expect(screen.getByText(
-      'Hero · Text layer · Serif · 31 px Bold italic · Right · Line 1.35 · Track 2.5 · #12AB34 · “A headline”',
-    )).toBeTruthy();
+    expect(screen.queryByText(/Text layer ·/)).toBeNull();
+    expect(screen.queryByText(TEXT_LAYER_DIALOG_COPY.missingReason(false, true)!)).toBeNull();
+
+    view.rerender(
+      <TooltipProvider>
+        <TextLayerDialog {...createProps({ content: 'A headline', name: '  ' })} />
+      </TooltipProvider>,
+    );
+    expect(screen.getByText('Enter a name to create the layer.')).toBeTruthy();
+
+    view.rerender(
+      <TooltipProvider>
+        <TextLayerDialog {...createProps({ content: ' ', name: '  ' })} />
+      </TooltipProvider>,
+    );
+    expect(screen.getByText('Enter a name and some text to create the layer.')).toBeTruthy();
   });
 
   it('routes both Cancel and the dialog close affordance through onOpenChange(false)', async () => {

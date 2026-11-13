@@ -115,3 +115,38 @@ describe('SizeOnlyDialog coarse-pointer targets', () => {
     expect(row?.className).not.toMatch(/(?:^| )h-(?:8|11)(?: |$)/u);
   });
 });
+
+describe('SizeOnlyDialog change line', () => {
+  function renderWithHint(sizeHint: string | null) {
+    render(
+      <TooltipProvider>
+        <SizeOnlyDialog
+          actionLabel="Apply"
+          height={1000}
+          onHeightChange={vi.fn()}
+          onOpenChange={vi.fn()}
+          onSubmit={vi.fn()}
+          onWidthChange={vi.fn()}
+          open
+          sizeHint={sizeHint}
+          summaryLabel="Canvas change"
+          title="Canvas Size"
+          width={1600}
+        />
+      </TooltipProvider>,
+    );
+  }
+
+  it('shows nothing while the size is unchanged', () => {
+    renderWithHint(null);
+
+    expect(screen.queryByText('Canvas change')).toBeNull();
+  });
+
+  it('shows the change once there is one', () => {
+    renderWithHint('1600 × 1000 px → 1800 × 1000 px · +200 W, 0 H · Anchor Center');
+
+    expect(screen.getByText('Canvas change')).toBeTruthy();
+    expect(screen.getByText('1600 × 1000 px → 1800 × 1000 px · +200 W, 0 H · Anchor Center')).toBeTruthy();
+  });
+});
