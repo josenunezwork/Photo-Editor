@@ -61,7 +61,9 @@ class DetectionScoreTransferParity(unittest.TestCase):
     def test_threshold_ties_full_census_truncation_and_score_clamping(self):
         result = self.compare([0.5, 0.9, 0.9, 0.49999997, 1.2, 0.75, 0.5, -0.0] + [0.6] * 8)
         self.assertEqual(result[1], 14)
-        self.assertEqual(len(result[0]), native.MAX_TEXT_MASKS)
+        # Text keeps twelve detections, interactive prompts four (gia-sam-cross-check decision 2).
+        self.assertEqual((native.MAX_TEXT_MASKS, native.MAX_INTERACTIVE_MASKS), (12, 4))
+        self.assertEqual(len(result[0]), 12)
         self.assertEqual(result[0][0]['score'], 1)
 
     def test_no_matches_and_empty_detection_census(self):
