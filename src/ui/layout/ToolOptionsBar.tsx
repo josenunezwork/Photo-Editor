@@ -1009,12 +1009,12 @@ export function ToolOptionsBar() {
         </>
       ) : null}
 
-      {/* UX11 B3: when the fields can edit the layer they already show its
+      {/* When the fields can edit the layer they already show its
           position, so only the size is left, as a quiet label; otherwise the
           pill says why they cannot. The tooltip keeps the whole sentence. */}
       {geometryGuideText && geometryToolGuideIsSizeOnly(activeLayer) ? (
         <Tooltip content={geometryToolGuideTooltip(activeTool, activeLayer) ?? geometryGuideText} side="bottom">
-          <span className="numeric shrink-0 text-[11px] text-muted">{geometryGuideText}</span>
+          <span className="numeric shrink-0 text-[11px] text-secondary">{geometryGuideText}</span>
         </Tooltip>
       ) : geometryGuideText ? (
         <ToolGuidePill

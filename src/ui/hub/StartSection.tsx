@@ -292,7 +292,7 @@ export function StartSection({
           <div className="mt-4 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-secondary" data-start-projects-cta="true">
             <span>Projects keep your work organized on this device.</span>
             <button
-              className="focus-ring rounded px-1 text-[12px] font-medium text-accent underline-offset-2 hover:underline"
+              className="focus-ring rounded px-1 text-[12px] font-medium text-accent-hover underline-offset-2 hover:underline"
               onClick={onOpenProjects}
               type="button"
             >

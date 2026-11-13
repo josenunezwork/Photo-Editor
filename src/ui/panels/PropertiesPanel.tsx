@@ -2818,7 +2818,7 @@ function TextEditorSection({
  * The Inspector's one labelled text action: *Rasterize text layer*.
  *
  * The four framing actions (center, fit, fit width, to selection) sit above it as one row
- * of icon buttons whose tooltip and accessible name are the same full name (UX11: a 288 px
+ * of icon buttons whose tooltip and accessible name are the same full name (a 288 px
  * dock cannot hold four labelled buttons in one row without truncating). Rasterizing is
  * different — it ends editable type — so it keeps a visible label, and two things matter:
  *

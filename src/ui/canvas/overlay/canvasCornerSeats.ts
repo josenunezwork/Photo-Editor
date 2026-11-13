@@ -111,7 +111,7 @@ export const AUTOMATION_JOBS_LAUNCHER_SEAT = {
  * (the gutter is `panelWidth + 4`) and right for every other branch. The extra
  * 3.25rem on top of that reserves the bell's and the Jobs launcher's column —
  * without it the bell is painted on the bar's "Hide" at 1024. It is the coarse
- * column on BOTH pointers (UX11 D1): the launcher is 44 px wide on a fine
+ * column on BOTH pointers: the launcher is 44 px wide on a fine
  * pointer too, and a fine-only 3.25 rem tier ran the strip 4 px under it at
  * 1024×768 with the dock open (strip x 64–680, Jobs x 676–720). The strip also
  * stays one control row high (no rationale line), so its top sits below the

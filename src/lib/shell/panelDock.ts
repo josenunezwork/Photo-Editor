@@ -432,9 +432,11 @@ export interface PanelDockBadgeMeta {
 
 /**
  * Whether a badge's visible label carries information: a count above zero or a
- * kind. Both the Essentials dock tabs and the Pro panel headers (`Panel`) read it. Every badge that has nothing to say -- no document, no active
- * layer, a "0/0" history or colour count -- is the `muted` tone, so the tone is
- * the rule. A hidden label leaves the accessible name and tooltip whole.
+ * kind, so a tab never repeats a fact that says nothing. The Essentials dock
+ * tabs and the Pro panel headers (`Panel`) both read it. Every badge that has
+ * nothing to say -- no document, no active layer, a "0/0" history or colour
+ * count -- is the `muted` tone, so the tone is the rule. A hidden label leaves
+ * the accessible name and tooltip whole.
  */
 export function panelDockBadgeShowsLabel(badge: { tone?: PanelDockBadgeMeta['tone'] }): boolean {
   return badge.tone !== 'muted';

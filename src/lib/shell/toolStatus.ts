@@ -1005,7 +1005,7 @@ export function paintToolStatusLabel(activeTool: ToolId): string | null {
  * - `rank` is the demotion order. Rank 1 survives the narrowest bar; the
  *   highest rank is the first field to go. The save state is deliberately
  *   absent — it is never gated. Zoom, the document name and the tool are not
- *   fields at all (UX11 B1): the view bar, the document tab and the tool rail
+ *   fields at all: the view bar, the document tab and the tool rail
  *   hold them.
  * - `minWidth` is the viewport width the field appears at. It must never
  *   decrease as rank rises: a more important field can never demand a wider
@@ -1347,7 +1347,7 @@ export function textToolGuideText(options: TextToolOptions): string {
 // ── 9. Layer Geometry Guides ─────────────────────────────────────────────────
 
 /**
- * The Move / Transform readout's visible text (UX11 B3).
+ * The Move / Transform readout's visible text.
  *
  * The tool chip already names the tool and the X, Y (and Angle) fields beside
  * this readout show the position, so for a layer those fields can edit the one

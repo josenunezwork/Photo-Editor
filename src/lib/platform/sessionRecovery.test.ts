@@ -23,6 +23,7 @@ import {
   recoveryAgeLabel,
   recoveryLayoutFrames,
   migrateRecoveryDocumentMetadata,
+  onRecoveryInventoryChange,
   recoverySummary,
   saveRecoverySession,
   saveTiledRecoverySession,
@@ -575,6 +576,39 @@ describe('recovery session ownership', () => {
 
     await expect(loadRecoverySessions({ lockManager: manager })).resolves.toEqual([]);
     expect(manager.probed).toEqual([ownerLock('tab-owned')]);
+  });
+
+  it('offers a checkpoint to every overlapping read in this context', async () => {
+    await writeCheckpoint('tab-crashed');
+    // A real `ifAvailable` probe holds the lock until its request settles, and
+    // the request settles only after the release, so an overlapping probe of
+    // the same name is handed `null`.
+    const probing = new Set<string>();
+    const manager: RecoveryLockManager = {
+      request: async <T,>(name: string, _options: { ifAvailable?: boolean }, callback: (lock: unknown) => Promise<T> | T): Promise<T> => {
+        if (probing.has(name)) return callback(null);
+        probing.add(name);
+        const result = await callback({});
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        probing.delete(name);
+        return result;
+      },
+    };
+
+    const reads = await Promise.all([1, 2, 3].map(() => loadRecoverySessions({ lockManager: manager })));
+    expect(reads.map((sessions) => sessions.map((session) => session.tabId))).toEqual([['tab-crashed'], ['tab-crashed'], ['tab-crashed']]);
+  });
+
+  it('reports each settled save and deletion to inventory listeners until they unsubscribe', async () => {
+    const listener = vi.fn();
+    const stop = onRecoveryInventoryChange(listener);
+    await writeCheckpoint('tab-cleared');
+    expect(listener).toHaveBeenCalledTimes(1);
+    await clearRecoverySession('tab-cleared');
+    expect(listener).toHaveBeenCalledTimes(2);
+    stop();
+    await writeCheckpoint('tab-cleared');
+    expect(listener).toHaveBeenCalledTimes(2);
   });
 
   it('offers every checkpoint when no lock manager exists', async () => {

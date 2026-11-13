@@ -281,9 +281,21 @@ async function runStore<T>(mode: IDBTransactionMode, work: (store: IDBObjectStor
     idbRequestResult(work(tx.objectStore(STORE)), 'Recovery store operation failed.'));
 }
 
+const recoveryInventoryListeners = new Set<() => void>();
+
+/**
+ * Calls `listener` after each checkpoint save or deletion in this context settles, whatever its
+ * outcome, so a reader can re-read the inventory. Another window's changes are not reported here.
+ */
+export function onRecoveryInventoryChange(listener: () => void): () => void {
+  recoveryInventoryListeners.add(listener);
+  return () => { recoveryInventoryListeners.delete(listener); };
+}
+
 function enqueueRecoveryMutation<T>(work: () => Promise<T>): Promise<T> {
   const pending = recoveryMutationQueue.then(work, work);
-  recoveryMutationQueue = pending.then(() => undefined, () => undefined);
+  const settled = (): void => recoveryInventoryListeners.forEach((listener) => listener());
+  recoveryMutationQueue = pending.then(settled, settled);
   return pending;
 }
 
@@ -368,22 +380,33 @@ function releaseRecoverySessionOwnerLock(tabId: string): void {
   release();
 }
 
+let recoveryProbeQueue: Promise<boolean> = Promise.resolve(false);
+
 /**
  * True only when another context provably holds this tab's owner lock.
  *
  * Every uncertain answer is `false`, because the only way this filter can hurt
  * a user is by hiding a real crashed checkpoint.
+ *
+ * Probes run one at a time: an `ifAvailable` probe holds the owner lock until
+ * its request settles, so two overlapping probes in this context (the hub's
+ * read and the startup review's read after a reload) would each see the other
+ * as a live owner and hide the checkpoint from both.
  */
-async function recoverySessionHeldElsewhere(tabId: string, locks: RecoveryLockManager): Promise<boolean> {
-  // `ifAvailable` reports a self-held lock as unavailable, which would hide
-  // this window's own record. Ask before probing.
-  if (ownerLockReleases.has(tabId)) return false;
+function recoverySessionHeldElsewhere(tabId: string, locks: RecoveryLockManager): Promise<boolean> {
+  const probe = recoveryProbeQueue.then(async () => {
+    // `ifAvailable` reports a self-held lock as unavailable, which would hide
+    // this window's own record. Ask before probing.
+    if (ownerLockReleases.has(tabId)) return false;
 
-  try {
-    return await locks.request(ownerLockName(tabId), { ifAvailable: true, mode: 'exclusive' }, (lock) => lock === null) === true;
-  } catch {
-    return false;
-  }
+    try {
+      return await locks.request(ownerLockName(tabId), { ifAvailable: true, mode: 'exclusive' }, (lock) => lock === null) === true;
+    } catch {
+      return false;
+    }
+  });
+  recoveryProbeQueue = probe;
+  return probe;
 }
 
 function layerSourceResourceId(layerId: string): string {

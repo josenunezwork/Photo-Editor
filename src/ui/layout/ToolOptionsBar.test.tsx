@@ -1210,7 +1210,7 @@ describe('preset and specialist controls', () => {
     expect(globalThis.document.activeElement).toBe(screen.getByRole('button', { name: toolOptionsBarCopy.deleteGradientStop(ordinalFor(editedStop.id)) }));
   });
 
-  // UX11 B3: the chip names the tool and the fields show x and y, so the readout
+  // The chip names the tool and the fields show x and y, so the readout
   // beside them is the size alone -- until the fields cannot edit the layer,
   // when it says why.
   it('shows the Move readout as the layer size only, and the reason once the layer locks', () => {
@@ -1219,7 +1219,7 @@ describe('preset and specialist controls', () => {
     if (!layer) throw new Error('Expected a raster layer fixture.');
     const region = screen.getByRole('region', { name: toolOptionsBarCopy.controlsLabel('Move') });
 
-    expect(within(region).getByText('128 × 96 px').className).toContain('text-muted');
+    expect(within(region).getByText('128 × 96 px').className).toContain('text-secondary');
     expect(region.textContent).not.toContain('Move · ');
     expect(region.textContent).not.toContain('x 0, y 0');
 

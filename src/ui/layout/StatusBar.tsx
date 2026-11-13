@@ -233,8 +233,8 @@ export function StatusBar() {
         data-document-state="ready"
         data-experience-mode="essentials"
       >
-        {/* UX11 B1: the zoom, the document name and the tool are not repeated
-            here -- the view bar, the document tab and the tool rail hold them.
+        {/* The zoom, the document name and the tool are not repeated here:
+            the view bar, the document tab and the tool rail already show them.
             Save state is the first field; the dirty marker lives in its label.
             Flat row, not a nested flex-1 box: a nested box with shrink-0
             children overflows its own width and paints over the field beside it. */}
@@ -272,8 +272,8 @@ export function StatusBar() {
           <StatusValue className="text-accent-hover" meta={effectComparisonMeta} />
         </span>
       ) : null}
-      {/* UX11 B1: no zoom, document name or tool field -- the view bar, the
-          document tab and the tool rail hold those. Every readout is a direct
+      {/* No zoom, document name or tool field: the view bar, the document tab
+          and the tool rail already show them. Every readout is a direct
           child of the bar. The document group
           used to be a nested `flex-1` box holding shrink-0 children: once their
           widths passed its share the box overflowed and painted over the field

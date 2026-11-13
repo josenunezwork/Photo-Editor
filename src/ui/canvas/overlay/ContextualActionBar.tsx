@@ -63,7 +63,7 @@ export function ContextualActionBar({
   }, [collapsed]);
 
   /*
-    UX11 D2 — a narrow canvas drops whole suggestions from the END instead of
+    A narrow canvas drops whole suggestions from the END instead of
     cutting labels mid-word. Each chip's min-width is its label's own width, so
     a strip that cannot hold them all overflows; this removes the last chip
     until it does not, before paint. The section's width comes from the seat,
