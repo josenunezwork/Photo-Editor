@@ -44,6 +44,8 @@ export interface GeneralImageTaskPanelProps {
   readonly initialPairingAddress?: string;
   /** Pair, capture and start with the page session's remembered setup instead of showing the form. */
   readonly express?: boolean;
+  /** The person asked to enter the engine's address by hand: the setup opens with that field showing. */
+  readonly revealAddress?: boolean;
   readonly collectionHandoff?: GeneralImageCollectionHandoff | null;
   readonly onBackToCollection?: () => void;
   readonly projectId?: string | null;
@@ -104,7 +106,7 @@ function writeTaskDetailsOpen(open: boolean): void {
   try { if (typeof localStorage !== 'undefined') localStorage.setItem(TASK_DETAILS_KEY, open ? 'open' : 'closed'); } catch { /* Storage is a convenience; the disclosure still works for this visit. */ }
 }
 
-export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '', express = false, collectionHandoff = null, onBackToCollection, projectId: initialProjectId = null, projects = [], onClose, onEditCollection, pairWorker, readAsset, captureCurrentPhoto }: GeneralImageTaskPanelProps) {
+export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '', express = false, revealAddress = false, collectionHandoff = null, onBackToCollection, projectId: initialProjectId = null, projects = [], onClose, onEditCollection, pairWorker, readAsset, captureCurrentPhoto }: GeneralImageTaskPanelProps) {
   const [collectionContextActive, setCollectionContextActive] = useState(true);
   // The working view is the image, one status line and the actions; everything else is one remembered disclosure.
   const [detailsOpen, setDetailsOpen] = useState(readTaskDetailsOpen);
@@ -152,8 +154,10 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
   const [expressSetup] = useState(() => express ? generalImageSessionSetup.get() : null);
   const [expressActive, setExpressActive] = useState(expressSetup !== null);
   const expressStep = useRef<'pair' | 'capture' | 'start' | 'done'>('pair');
-  // A token offered by the worker's own link prefills pairing and checks the worker once; it chooses nothing else.
-  const [offeredAddress] = useState(() => { const token = !express && !initialPairingAddress ? generalImageSessionSetup.getOffer() : null; return token ? `${GENERAL_IMAGE_WORKER_ORIGIN}#${token}` : null; });
+  // ADR 0097: the connection kept for this tab, or a token offered by the worker's own link, prefills pairing and checks
+  // the worker once; it chooses nothing else. A kept connection that fails that check is forgotten, as in express.
+  const [keptAddress] = useState(() => !express && !initialPairingAddress ? generalImageSessionSetup.get()?.pairingAddress ?? null : null);
+  const [offeredAddress] = useState(() => { const token = !express && !initialPairingAddress ? generalImageSessionSetup.getOffer() : null; return keptAddress ?? (token ? `${GENERAL_IMAGE_WORKER_ORIGIN}#${token}` : null); });
   const [pairingAddress, setPairingAddress] = useState(expressSetup?.pairingAddress ?? offeredAddress ?? initialPairingAddress);
   const initialCapture = sourceSeed?.capture ?? null;
   const [assets, setAssets] = useState<readonly GeneralImageAsset[]>(() => initialCapture ? [initialCapture.asset] : []);
@@ -348,10 +352,11 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
       }
     }
   }
-  async function pair(replace = false) {
+  /** True once paired, false when pairing failed, null when it did not run or was cancelled. */
+  async function pair(replace = false): Promise<boolean | null> {
     if (!pairingAddress.trim() || (!replace && (ACTIVE.has(state.view?.phase ?? 'idle') || state.view?.phase === 'held'))) {
       if (!pairingAddress.trim()) setError(COPY.noPairing);
-      return;
+      return null;
     }
     pairingRequest.current?.abort();
     state.controller?.dispose();
@@ -361,15 +366,18 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
     setPairing(true);
     try {
       const paired = await pairWorker(pairingAddress.trim(), request.signal);
-      if (request.signal.aborted || !mounted.current) { paired?.controller.dispose(); return; }
-      if (!paired) { setError(COPY.unavailable); return; }
+      if (request.signal.aborted || !mounted.current) { paired?.controller.dispose(); return null; }
+      if (!paired) { setError(COPY.unavailable); return false; }
       paired.controller.setPace(pace);
       setState({ controller: paired.controller, worker: paired.status, view: paired.controller.getSnapshot(),
         error: paired.status.runtime === 'ready' && paired.status.providerReady ? null : COPY.unavailable });
+      return true;
     } catch (error) {
       if (!request.signal.aborted && mounted.current) {
         setError(error instanceof GeneralImageDeliveryGateStatusError ? GENERAL_IMAGE_DELIVERY_GATE_STATUS_RETRY_COPY : error instanceof GeneralImageWorkerUpdateRequiredError ? COPY.workerUpdateRequired : COPY.unavailable);
+        return false;
       }
+      return null;
     } finally {
       if (pairingRequest.current === request && mounted.current) setPairing(false);
     }
@@ -564,9 +572,11 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
   // Deferred one tick and cancelled by cleanup: a development double-mount would otherwise abort the only attempt.
   useEffect(() => {
     if (!offeredAddress) return undefined;
-    const timer = window.setTimeout(() => { void pair(); }, 0);
+    const timer = window.setTimeout(() => { void pair().then(paired => {
+      if (paired === false && keptAddress !== null && generalImageSessionSetup.get()?.pairingAddress === keptAddress) generalImageSessionSetup.clear();
+    }); }, 0);
     return () => window.clearTimeout(timer);
-  // Once per mount, for the offered address only.
+  // Once per mount, for the offered or kept address only.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   // One step each, once: pair, capture, start. Anything unexpected hands the person the ordinary form with its error.
@@ -660,10 +670,10 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
           {settingUp && expressNotice ? <p role="status" className="text-[12px] leading-5 text-primary">{expressNotice}</p> : null}
           {settingUp && sourceSeed ? <p role="status" className="text-[12px] text-secondary">{revisionHandoff ? REVISION_COPY.ready : individualSource ? INDIVIDUAL_COPY.ready : LEARNING_COPY.ready}</p> : null}
           {individualSource ? <section aria-label={INDIVIDUAL_COPY.recordedFailure} className="grid gap-1 rounded border border-border bg-panel-raised p-2"><h4 className="text-[12px] font-medium text-primary">{INDIVIDUAL_COPY.recordedFailure}</h4><p className="text-[12px] text-secondary">{INDIVIDUAL_COPY.outcomes[individualSource.context.recordedFailure.outcome]}</p><p className="text-[12px] text-secondary">{INDIVIDUAL_COPY.advisory}</p></section> : null}
-          {settingUp ? <GeneralImageSetup {...setupProps} mode="edit" moreOptionsOpen={detailsOpen} pace={pace} locked={starting} /> : null}
+          {settingUp ? <GeneralImageSetup {...setupProps} mode="edit" requestFromAsk={!collectionHandoff && initialGoal.trim() !== ''} addressOpen={revealAddress || initialPairingAddress !== ''} pace={pace} locked={starting} /> : null}
           {settingUp && individualSource ? <section className="grid gap-1 text-[12px] text-primary"><label htmlFor={`${id}-individual-criteria`}>{INDIVIDUAL_COPY.criteria}</label><textarea id={`${id}-individual-criteria`} aria-describedby={`${id}-individual-criteria-meaning`} className="focus-ring min-h-20 rounded border border-control bg-input p-2" value={individualCriteria} maxLength={GENERAL_IMAGE_LIMITS.maxGoalCharacters} disabled={starting} onChange={event => setIndividualCriteria(event.target.value)} /><p id={`${id}-individual-criteria-meaning`} className="text-secondary">{INDIVIDUAL_COPY.criteriaMeaning}</p></section> : null}
-          {settingUp ? <details data-general-image-more-ways="true" open={detailsOpen} className="rounded border border-border"
-            onToggle={event => { const open = event.currentTarget.open; setDetailsOpen(open); writeTaskDetailsOpen(open); }}>
+          {/* The one closed disclosure for the other routes; it does not follow the remembered task Details choice. */}
+          {settingUp ? <details data-general-image-more-ways="true" className="rounded border border-border">
             <summary className="focus-ring min-h-11 cursor-pointer p-3 text-[12px] text-primary">{COPY.moreWays}</summary>
             <div className="grid gap-3 border-t border-border p-3">
               {settingUp && onEditCollection ? <section className="grid gap-1 border-b border-border pb-2"><p className="text-[11px] leading-4 text-secondary">{COLLECTION_COPY.entryMeaning}</p><button type="button" className={`${ASK_CONTROL_CLASS} min-h-11 w-fit`} disabled={starting || pairing || loadingAsset} onClick={() => onEditCollection(pairingAddress, projectId, goal, state.worker ?? undefined)}>{COLLECTION_COPY.entry}</button></section> : null}

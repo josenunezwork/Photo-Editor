@@ -2,12 +2,14 @@ import { useEffect, useRef, useState, useSyncExternalStore, type ComponentType }
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { ASK_CONTROL_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { GENERAL_IMAGE_COPY as COPY } from './generalImageCopy';
+import { GENERAL_IMAGE_SETUP_COPY as SETUP_COPY } from './generalImageSetupCopy';
 import { generalImageSessionSetup } from './generalImageSessionSetup';
 import { GENERAL_IMAGE_LIMITS } from '@/lib/automation/generalImage/types';
 
 interface HostProps {
   readonly initialGoal: string;
   readonly express?: boolean;
+  readonly revealAddress?: boolean;
   readonly projectId: string | null;
   readonly projects: readonly Readonly<{ id: string; name: string }>[];
   readonly actions: CanvasActions | null;
@@ -19,12 +21,13 @@ type TaskHost = ComponentType<HostProps>;
 const dollars = (micros: number): string => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(micros / 1_000_000);
 
 /** A gesture owns the optional import, preserving Ask if the task code cannot load. */
-export function GeneralImageTaskEntry({ initialGoal, actions, projectId, projects, onOpenChange, expressRequest = null }: Omit<HostProps, 'onClose' | 'express'> & Readonly<{ onOpenChange?: (open: boolean) => void;
+export function GeneralImageTaskEntry({ initialGoal, actions, projectId, projects, onOpenChange, expressRequest = null }: Omit<HostProps, 'onClose' | 'express' | 'revealAddress'> & Readonly<{ onOpenChange?: (open: boolean) => void;
   /** A first request sent from Ask's own box while a setup is remembered; a new `id` is a new request. */
   expressRequest?: Readonly<{ id: number; goal: string }> | null }>) {
   const setup = useSyncExternalStore(generalImageSessionSetup.subscribe, generalImageSessionSetup.get, generalImageSessionSetup.get);
   const offered = useSyncExternalStore(generalImageSessionSetup.subscribe, generalImageSessionSetup.getOffer, generalImageSessionSetup.getOffer);
   const [express, setExpress] = useState<Readonly<{ id: number; goal: string }> | null>(null);
+  const [revealAddress, setRevealAddress] = useState(false);
   const servedRequest = useRef<number | null>(null);
   const [Host, setHost] = useState<TaskHost | null>(null);
   const [failed, setFailed] = useState(false);
@@ -33,8 +36,10 @@ export function GeneralImageTaskEntry({ initialGoal, actions, projectId, project
   const task = useRef<HTMLDivElement>(null);
   const restoreFocus = useRef(false);
   useEffect(() => {
-    if (Host) task.current?.querySelector<HTMLTextAreaElement>('textarea')?.focus();
+    if (Host) firstStep(task.current, revealAddress)?.focus();
     else if (restoreFocus.current) { launch.current?.focus(); restoreFocus.current = false; }
+  // Only a newly mounted host moves focus; `revealAddress` is set in the same gesture that mounts it.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [Host]);
   useEffect(() => {
     if (!expressRequest || servedRequest.current === expressRequest.id) return;
@@ -43,21 +48,33 @@ export function GeneralImageTaskEntry({ initialGoal, actions, projectId, project
   // The request id is the trigger; `open` reads only refs and setters.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [expressRequest]);
-  function open(request: Readonly<{ id: number; goal: string }> | null = null) {
+  function open(request: Readonly<{ id: number; goal: string }> | null = null, address = false) {
     if (opening.current || Host) return;
     setExpress(request);
+    setRevealAddress(address);
     opening.current = true;
     void import('./GeneralImageTaskHost').then(module => { opening.current = false; setHost(() => module.GeneralImageTaskHost); onOpenChange?.(true); }, () => { opening.current = false; setFailed(true); });
   }
-  if (Host) return <div ref={task} className="flex h-full min-h-0 flex-1 flex-col"><Host key={express?.id ?? 'manual'} initialGoal={express?.goal ?? initialGoal} express={express !== null} actions={actions} projectId={projectId} projects={projects} onClose={() => { restoreFocus.current = true; onOpenChange?.(false); setHost(null); setExpress(null); }} /></div>;
+  if (Host) return <div ref={task} className="flex h-full min-h-0 flex-1 flex-col"><Host key={express?.id ?? 'manual'} initialGoal={express?.goal ?? initialGoal} express={express !== null} revealAddress={revealAddress} actions={actions} projectId={projectId} projects={projects} onClose={() => { restoreFocus.current = true; onOpenChange?.(false); setHost(null); setExpress(null); }} /></div>;
   return <section className="grid gap-1 border-b border-border pb-3" aria-label={COPY.launch}>
-    <p className="text-[12px] leading-5 text-secondary" data-general-image-engine={setup ? 'ready' : offered ? 'offered' : 'none'}>{setup ? COPY.engineReady : offered ? COPY.engineOffered : COPY.launchMeaning}</p>
+    {setup || offered ? <p className="text-[12px] leading-5 text-secondary" data-general-image-engine={setup ? 'ready' : 'offered'}>{setup ? COPY.engineReady : COPY.engineOffered}</p>
+      // ADR 0097: without a kept connection or an offered link, one line says how to start the engine; its link opens Ask connected.
+      : <p className="flex items-start gap-2 text-[12px] leading-5 text-secondary" data-general-image-engine="none"><span aria-hidden="true" className="mt-1.5 inline-block h-2 w-2 shrink-0 rounded-full bg-muted" /><span><span className="text-primary">{SETUP_COPY.engineNotRunning}</span> <span>{SETUP_COPY.engineStart.before}<code className="rounded bg-panel-raised px-1 font-mono text-[11px] text-primary">{SETUP_COPY.engineStart.command}</code>{SETUP_COPY.engineStart.after}</span></span></p>}
     {/* The limits a person agreed to at setup, said before they send: the honest answer to how long and how much. */}
     {setup ? <p className="text-[11px] leading-4 text-secondary" data-general-image-engine-bounds="true">{COPY.engineBounds(Math.round(GENERAL_IMAGE_LIMITS.taskTimeoutMs / 60_000), dollars(setup.maxModelCostMicros), setup.allowImageServices ? dollars(setup.maxImageCostMicros) : null)}</p> : null}
     {failed ? <p role="status" className="text-[12px] leading-5 text-secondary">{COPY.unavailable}</p> : null}
     <div className="flex flex-wrap gap-2">
-      <button ref={launch} type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => open()}>{setup ? COPY.engineOptions : COPY.launch}</button>
+      {setup || offered ? <button ref={launch} type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => open()}>{setup ? COPY.engineOptions : COPY.launch}</button>
+        : <button ref={launch} type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => open(null, true)}>{SETUP_COPY.enterAddress}</button>}
       {setup ? <button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => generalImageSessionSetup.clear()}>{COPY.engineDisconnect}</button> : null}
     </div>
   </section>;
+}
+
+/** Where focus lands in a newly opened task: the address when asked for, else the request box when shown, else the first control. */
+function firstStep(root: HTMLElement | null, address: boolean): HTMLElement | null {
+  if (!root) return null;
+  if (address) { const field = root.querySelector<HTMLInputElement>('[data-general-image-address] input'); if (field) return field; }
+  const box = [...root.querySelectorAll<HTMLTextAreaElement>('textarea')].find(element => !element.closest('[hidden]'));
+  return box ?? root.querySelector<HTMLElement>('[data-general-image-body="true"] button:not(:disabled)');
 }

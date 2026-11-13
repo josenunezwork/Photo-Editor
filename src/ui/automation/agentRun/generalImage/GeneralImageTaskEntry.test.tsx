@@ -3,11 +3,12 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GeneralImageTaskEntry } from './GeneralImageTaskEntry';
 import { GENERAL_IMAGE_COPY as COPY } from './generalImageCopy';
+import { GENERAL_IMAGE_SETUP_COPY as SETUP_COPY } from './generalImageSetupCopy';
 import { generalImageSessionSetup } from './generalImageSessionSetup';
 
 vi.mock('./GeneralImageTaskHost', () => ({
-  GeneralImageTaskHost: ({ initialGoal, express, onClose }: { initialGoal: string; express?: boolean; onClose: () => void }) =>
-    <div data-testid="task-host" data-express={String(!!express)}><textarea defaultValue={initialGoal} /><button type="button" onClick={onClose}>close</button></div>,
+  GeneralImageTaskHost: ({ initialGoal, express, revealAddress, onClose }: { initialGoal: string; express?: boolean; revealAddress?: boolean; onClose: () => void }) =>
+    <div data-testid="task-host" data-express={String(!!express)} data-reveal-address={String(!!revealAddress)}><textarea defaultValue={initialGoal} /><button type="button" onClick={onClose}>close</button></div>,
 }));
 
 const setup = { pairingAddress: 'pair', sharePreviews: true, maxModelCostMicros: 900_000, pace: 'until-accepted' as const, allowImageServices: false, maxImageCostMicros: 0, imageServiceName: null };
@@ -17,9 +18,14 @@ afterEach(() => { cleanup(); generalImageSessionSetup.clear(); });
 
 describe('GeneralImageTaskEntry (ASK2)', () => {
   it('says whether the engine is connected and lets the person disconnect', () => {
-    render(<GeneralImageTaskEntry {...base} />);
-    expect(screen.getByText(COPY.launchMeaning)).toBeTruthy();
-    expect(screen.getByRole('button', { name: COPY.launch })).toBeTruthy();
+    const view = render(<GeneralImageTaskEntry {...base} />);
+    // ASK6 change 2: with nothing kept or offered, one line says the engine is not running and how to start it.
+    const line = view.container.querySelector('[data-general-image-engine="none"]')!;
+    expect(line.textContent).toContain(SETUP_COPY.engineNotRunning);
+    expect(line.querySelector('code')?.textContent).toBe(SETUP_COPY.engineStart.command);
+    expect(line.textContent).toContain(SETUP_COPY.engineStart.after);
+    expect(screen.getByRole('button', { name: SETUP_COPY.enterAddress })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: COPY.launch })).toBeNull();
     expect(screen.queryByRole('button', { name: COPY.engineDisconnect })).toBeNull();
     act(() => generalImageSessionSetup.set(setup));
     expect(screen.getByText(COPY.engineReady)).toBeTruthy();
@@ -33,15 +39,25 @@ describe('GeneralImageTaskEntry (ASK2)', () => {
     expect(screen.getByRole('button', { name: COPY.engineOptions })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: COPY.engineDisconnect }));
     expect(generalImageSessionSetup.get()).toBeNull();
+    expect(screen.getByRole('button', { name: SETUP_COPY.enterAddress })).toBeTruthy();
+  });
+
+  it('offers to set up the first request when the engine’s own link offered a connection (ADR 0097)', () => {
+    window.history.replaceState(null, '', '/#engine=' + 'ab'.repeat(32));
+    act(() => { generalImageSessionSetup.consumeOfferFromLocation(); });
+    render(<GeneralImageTaskEntry {...base} />);
+    expect(screen.getByText(COPY.engineOffered)).toBeTruthy();
     expect(screen.getByRole('button', { name: COPY.launch })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: SETUP_COPY.enterAddress })).toBeNull();
   });
 
   it('opens the ordinary panel from its button and an express one for each new request from Ask', async () => {
     const onOpenChange = vi.fn();
     const view = render(<GeneralImageTaskEntry {...base} onOpenChange={onOpenChange} />);
-    fireEvent.click(screen.getByRole('button', { name: COPY.launch }));
+    fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.enterAddress }));
     const manual = await screen.findByTestId('task-host');
     expect(manual.dataset.express).toBe('false');
+    expect(manual.dataset.revealAddress).toBe('true');
     expect(manual.querySelector('textarea')!.value).toBe('Draft words');
     fireEvent.click(screen.getByRole('button', { name: 'close' }));
     await waitFor(() => expect(screen.queryByTestId('task-host')).toBeNull());
@@ -49,6 +65,7 @@ describe('GeneralImageTaskEntry (ASK2)', () => {
     view.rerender(<GeneralImageTaskEntry {...base} onOpenChange={onOpenChange} expressRequest={{ id: 1, goal: 'Add a shadow' }} />);
     const first = await screen.findByTestId('task-host');
     expect(first.dataset.express).toBe('true');
+    expect(first.dataset.revealAddress).toBe('false');
     expect(first.querySelector('textarea')!.value).toBe('Add a shadow');
     fireEvent.click(screen.getByRole('button', { name: 'close' }));
     await waitFor(() => expect(screen.queryByTestId('task-host')).toBeNull());
