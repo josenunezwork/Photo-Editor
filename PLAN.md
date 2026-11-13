@@ -124,6 +124,23 @@ run through the new running and result views. Open: the Agent Run exit and the c
 inside **More Options**; "task" wording remains inside **Details**; `docs/manual/general-image-editing.md` describes
 the earlier setup.
 
+**UX10 — calm by default (2026-11-13, [spec](.codex/ux10-20261113-calm-by-default.md)).** First round of the owner's whole-app
+programme: six parallel lanes, each showing what the current content needs. Ask after a request keeps the conversation
+and at most one decision above the box; the view switcher, involvement and secondary actions live in **More Options**,
+which closes when an action starts and can no longer cover a decision. A request the quick edits cannot make offers
+**Open in the Engine** with the words carried. The engine panel states a failure's cause and offers **Try Again**;
+**New Request** keeps the words. Layers hides search, filters and match buttons under eight layers behind **Find
+Layers**; History hides search and chips under twelve entries behind **Find in History** and folds counters into one
+line; Color shows field, hex and swatches in Essentials with the rest in **More**. Ask's canvas card shows only when
+Ask needs the person and takes the **Next** strip's place; the engine's link opens Ask. A live request then exposed a
+shipped defect, fixed here: with previews not shared (the default) the app rejected its own planner request before
+sending it. Proof: `verify`; 25,652 unit tests; 214 and 282 browser tests; census (baseline: one more truncated label
+at 1280×560, phone Color clipped 11 to 7); bundle budget after deleting dormant copy and one unmounted component, with
+the Agent Run on-demand line repriced 735 to 736 kB (it was 735.13 before the round). Not proven: a complete live
+engine result (the planner's usage limit was reached). Open: `pythonPreludes.test.ts` leaves 4,998 of a required
+5,000 characters under Node 24.20.0; the **Next** strip overlaps Jobs by 4×10 px at 1024×768 with a fine pointer;
+install-precache headroom is 0.21 kB; `library-offline…shipped…:371` fails before and after the round.
+
 **Retail shelf tickets (2026-11-06).** The [retail ticket workflow](docs/RETAIL_TICKETS.md)
 produces US Letter sheets with 15 cut cards per page. It preserves each product,
 price and internal SKU literally and encodes the SKU as ordinary Code 128.
