@@ -141,6 +141,20 @@ engine result (the planner's usage limit was reached). Open: `pythonPreludes.tes
 5,000 characters under Node 24.20.0; the **Next** strip overlaps Jobs by 4×10 px at 1024×768 with a fine pointer;
 install-precache headroom is 0.21 kB; `library-offline…shipped…:371` fails before and after the round.
 
+**UX11 — say it once (2026-11-13, [spec](.codex/ux11-20261113-say-it-once.md)).** Second round of the whole-app programme: four
+lanes removing repetition from the chrome. The Start screen is the drop area with **Open File**, a row of New Canvas,
+Paste Image and Open Sample Document, and one remembered **More starting options** (eleven entry points to six; this
+supersedes ASK4's "no button moved" boundary for that screen). The status bar keeps save state and the hint; the zoom,
+document name and tool name each appear once elsewhere; the top-bar name-and-zoom chip is gone; the options bar ends
+in the layer size; dock and panel-header badges show only when they carry information. The Inspector's text section
+loses its instruction paragraphs (four placement actions are one icon row). The **Next** strip is one row that drops
+whole suggestions and no longer meets the Jobs button at 1024×768. The browser pass found and fixed a stranding
+defect from this round: concurrent lock probes hid a waiting recovery checkpoint, so **Review Recovery Checkpoints**
+never showed after a reload; probes now run one at a time and the Start screen re-reads when the inventory changes.
+Proof: 214 and 282 browser tests; census baseline lowered (truncated labels fall in every context; one Inspector row
+straddles the scroll edge at 1280×560); bundle budget (install-precached 1459.07 of 1460 kB). Open: about a dozen
+canonical documentation screenshots show the earlier chrome; `pythonPreludes.test.ts` still fails under Node 24.20.0.
+
 **Retail shelf tickets (2026-11-06).** The [retail ticket workflow](docs/RETAIL_TICKETS.md)
 produces US Letter sheets with 15 cut cards per page. It preserves each product,
 price and internal SKU literally and encodes the SKU as ordinary Code 128.
