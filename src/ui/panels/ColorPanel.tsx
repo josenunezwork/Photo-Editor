@@ -77,6 +77,10 @@ import { colorEntryValue, effectiveColorEntryHsv } from '@/ui/panels/color/color
 import { useColorEntryWorkflow, type ColorSpectrumEntry } from '@/ui/panels/color/useColorEntryWorkflow';
 import { ExtractedPaletteLauncher } from '@/ui/panels/color/ExtractedPaletteLauncher';
 import { useExtractedPaletteWorkflow } from '@/ui/panels/color/useExtractedPaletteWorkflow';
+import { ColorPanelMore } from '@/ui/panels/color/ColorPanelMore';
+import { COLOR_PANEL_MORE_COPY, colorPanelMoreSummary } from '@/ui/panels/color/colorPanelMoreCopy';
+import { loadColorPanelMoreOpen, saveColorPanelMoreOpen } from '@/ui/panels/color/colorPanelMoreState';
+import type { ExperienceMode } from '@/lib/shell/experienceMode';
 import { EXTRACTED_PALETTE_WORKFLOW_COPY } from '@/ui/panels/color/extractedPaletteCopy';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
@@ -149,6 +153,9 @@ function ColorPanelBody() {
   const clearPinnedColorSamplers = useEditorStore((state) => state.clearPinnedColorSamplers);
   const refreshPinnedColorSampler = useEditorStore((state) => state.refreshPinnedColorSampler);
   const swapColors = useEditorStore((state) => state.swapColors);
+  const experienceMode: ExperienceMode = useEditorStore((state) => state.experienceMode);
+  const essentials = experienceMode === 'essentials';
+  const [moreOpen, setMoreOpen] = useState(loadColorPanelMoreOpen);
   const resetColors = useEditorStore((state) => state.resetColors);
   const activeColor = activeColorTarget === 'foreground' ? foregroundColor : backgroundColor;
   const setActiveColor = activeColorTarget === 'foreground' ? setForegroundColor : setBackgroundColor;
@@ -165,6 +172,15 @@ function ColorPanelBody() {
   const readableForegroundSuggestion = useMemo(() => readableForegroundSuggestionMeta(backgroundColor), [backgroundColor]);
   const harmonySwatches = useMemo(() => colorHarmonySwatches(activeColor), [activeColor]);
   const toneSwatches = useMemo(() => colorToneSwatches(activeColor), [activeColor]);
+  const moreSummary = colorPanelMoreSummary({
+    lastPickHex: lastPickedColor?.hex ?? null,
+    pinnedCount: pinnedColorSamplers.length,
+    savedCount: savedColors.length,
+  });
+  const changeMoreOpen = (open: boolean) => {
+    setMoreOpen(open);
+    saveColorPanelMoreOpen(open);
+  };
 
   useLayoutEffect(() => {
     const unsubscribe = useEditorStore.subscribe((next, previous) => {
@@ -441,6 +457,147 @@ function ColorPanelBody() {
     actions?.showToast('Cleared ' + count.toString() + ' pinned ' + (count === 1 ? 'readout' : 'readouts'), 'success');
   };
 
+  // Pro shows every section in reading order. Essentials keeps the field, targets, HEX, and
+  // swatches in view and puts the rest behind one remembered disclosure; the status lines that
+  // report a refused entry or a palette outcome stay outside it.
+  const channelFields = (
+    <>
+      <div className="grid grid-cols-3 gap-2">
+        {(['r', 'g', 'b'] as const).map(channel => <ColorChannelField
+          {...colorChannelInputMeta(activeColorTarget, channel)}
+          channel={channel}
+          controller={colorEntryController}
+          key={channel}
+          snapshot={colorEntry.snapshot}
+          target={activeColorTarget}
+          value={colorEntryValue(activeColor, hsv, channel)}
+        />)}
+      </div>
+      <div className="grid grid-cols-3 gap-2">
+        {(['h', 's', 'v'] as const).map(channel => <ColorChannelField
+          {...colorChannelInputMeta(activeColorTarget, channel)}
+          channel={channel}
+          controller={colorEntryController}
+          key={channel}
+          snapshot={colorEntry.snapshot}
+          target={activeColorTarget}
+          value={colorEntryValue(activeColor, hsv, channel)}
+        />)}
+      </div>
+    </>
+  );
+  const entryStatus = (
+    <>
+      <p aria-live="polite" aria-atomic="true" className={colorEntry.snapshot.message ? 'text-[10px] leading-4 text-primary' : 'sr-only'}
+        id="color-panel-entry-status" role="status">{colorEntry.snapshot.message}</p>
+    </>
+  );
+  const capturedColorSections = (
+    <>
+      <ContrastReadout
+        backgroundColor={backgroundColor}
+        foregroundColor={foregroundColor}
+        onCopyContrast={() => void copyContrastSummary()}
+        onCopyCssTokens={() => void copyContrastCssTokens()}
+        onSavePair={saveContrastPair}
+        onSetReadableForeground={setForegroundColor}
+        rating={contrast.rating}
+        ratioText={contrast.ratioText}
+        readableForegroundSuggestion={readableForegroundSuggestion}
+      />
+
+      <CapturedColorComparisonLauncher />
+
+      <PinnedColorReadouts
+        lastPickedColor={lastPickedColor}
+        lastPickedColorContext={lastPickedColorContext}
+        onClear={() => setClearPinnedReadoutsOpen(true)}
+        onDelete={deletePinnedReadout}
+        onPin={pinLastPickerReadout}
+        onRefresh={refreshPinnedReadout}
+        onRename={renamePinnedColorSampler}
+        onReviewSample={reviewSampleColor}
+        records={pinnedColorSamplers}
+        compactEmpty={essentials}
+      />
+    </>
+  );
+  const swatchGrid = (
+    <>
+      <ColorSwatchGrid
+        activeColor={activeColor}
+        colors={COLOR_SWATCHES}
+        label="Swatches"
+        onSelect={setActiveColor}
+        target={activeColorTarget}
+      />
+    </>
+  );
+  const paletteOutcome = (
+    <>
+      <p aria-live="polite" aria-atomic="true"
+        className="text-[11px] leading-5 text-secondary">
+        {paletteReview.snapshot.outcome ? paletteOutcomeMessage(paletteReview.snapshot.outcome) : null}
+        {paletteReview.snapshot.notificationFailed ? ' ' + PALETTE_REVIEW_COPY.notificationFailed : null}
+      </p>
+    </>
+  );
+  const paletteSections = (
+    <>
+      <SavedColorGrid
+        activeColor={activeColor}
+        canExtract={hasDocument && extractedPalette.available}
+        colors={savedColors}
+        onAdd={saveActiveColor}
+        onClear={() => setClearSavedColorsOpen(true)}
+        onCopy={() => void copySavedPalette()}
+        onCopyCssTokens={() => void copySavedPaletteCssTokens()}
+        onDelete={removeSavedColor}
+        onExtract={extractedPalette.controller.open}
+        onPaste={() => void pasteSavedPalette()}
+        onSelect={setActiveColor}
+        onSort={sortSavedPalette}
+        onUndo={undoSavedPalette}
+        compactEmpty={essentials}
+        target={activeColorTarget}
+        undoAvailable={savedPaletteUndo !== null}
+      />
+
+      <ColorHarmonyGrid
+        activeColor={activeColor}
+        onCopyAll={(colors) => void copyGeneratedPalette('harmony', colors)}
+        onCopyCssTokens={(colors) => void copyGeneratedPaletteCssTokens('harmony', colors)}
+        onSaveAll={(colors) => saveGeneratedPalette('harmony', colors)}
+        onSelect={setActiveColor}
+        swatches={harmonySwatches}
+        target={activeColorTarget}
+      />
+
+      <ColorToneGrid
+        activeColor={activeColor}
+        onCopyAll={(colors) => void copyGeneratedPalette('tone', colors)}
+        onCopyCssTokens={(colors) => void copyGeneratedPaletteCssTokens('tone', colors)}
+        onSaveAll={(colors) => saveGeneratedPalette('tone', colors)}
+        onSelect={setActiveColor}
+        swatches={toneSwatches}
+        target={activeColorTarget}
+      />
+
+      <RecentColorGrid
+        activeColor={activeColor}
+        colors={recentColors}
+        compactEmpty={essentials}
+        onClear={() => clearRecentPalette()}
+        onCopy={() => void copyRecentPalette()}
+        onCopyCssTokens={() => void copyRecentPaletteCssTokens()}
+        onSaveActive={saveActiveColor}
+        onSaveAll={saveRecentPalette}
+        onSelect={setActiveColor}
+        target={activeColorTarget}
+      />
+    </>
+  );
+
   return (
     <div className="space-y-3 p-3">
       <div className="grid grid-cols-[72px_1fr] gap-3">
@@ -619,119 +776,27 @@ function ColorPanelBody() {
           </div>
         ) : null}
       </div>
-      <div className="grid grid-cols-3 gap-2">
-        {(['r', 'g', 'b'] as const).map(channel => <ColorChannelField
-          {...colorChannelInputMeta(activeColorTarget, channel)}
-          channel={channel}
-          controller={colorEntryController}
-          key={channel}
-          snapshot={colorEntry.snapshot}
-          target={activeColorTarget}
-          value={colorEntryValue(activeColor, hsv, channel)}
-        />)}
-      </div>
-      <div className="grid grid-cols-3 gap-2">
-        {(['h', 's', 'v'] as const).map(channel => <ColorChannelField
-          {...colorChannelInputMeta(activeColorTarget, channel)}
-          channel={channel}
-          controller={colorEntryController}
-          key={channel}
-          snapshot={colorEntry.snapshot}
-          target={activeColorTarget}
-          value={colorEntryValue(activeColor, hsv, channel)}
-        />)}
-      </div>
-      <p aria-live="polite" aria-atomic="true" className={colorEntry.snapshot.message ? 'text-[10px] leading-4 text-primary' : 'sr-only'}
-        id="color-panel-entry-status" role="status">{colorEntry.snapshot.message}</p>
-
-      <ContrastReadout
-        backgroundColor={backgroundColor}
-        foregroundColor={foregroundColor}
-        onCopyContrast={() => void copyContrastSummary()}
-        onCopyCssTokens={() => void copyContrastCssTokens()}
-        onSavePair={saveContrastPair}
-        onSetReadableForeground={setForegroundColor}
-        rating={contrast.rating}
-        ratioText={contrast.ratioText}
-        readableForegroundSuggestion={readableForegroundSuggestion}
-      />
-
-      <CapturedColorComparisonLauncher />
-
-      <PinnedColorReadouts
-        lastPickedColor={lastPickedColor}
-        lastPickedColorContext={lastPickedColorContext}
-        onClear={() => setClearPinnedReadoutsOpen(true)}
-        onDelete={deletePinnedReadout}
-        onPin={pinLastPickerReadout}
-        onRefresh={refreshPinnedReadout}
-        onRename={renamePinnedColorSampler}
-        onReviewSample={reviewSampleColor}
-        records={pinnedColorSamplers}
-      />
-
-      <ColorSwatchGrid
-        activeColor={activeColor}
-        colors={COLOR_SWATCHES}
-        label="Swatches"
-        onSelect={setActiveColor}
-        target={activeColorTarget}
-      />
-
-      <p aria-live="polite" aria-atomic="true"
-        className="text-[11px] leading-5 text-secondary">
-        {paletteReview.snapshot.outcome ? paletteOutcomeMessage(paletteReview.snapshot.outcome) : null}
-        {paletteReview.snapshot.notificationFailed ? ' ' + PALETTE_REVIEW_COPY.notificationFailed : null}
-      </p>
-      <SavedColorGrid
-        activeColor={activeColor}
-        canExtract={hasDocument && extractedPalette.available}
-        colors={savedColors}
-        onAdd={saveActiveColor}
-        onClear={() => setClearSavedColorsOpen(true)}
-        onCopy={() => void copySavedPalette()}
-        onCopyCssTokens={() => void copySavedPaletteCssTokens()}
-        onDelete={removeSavedColor}
-        onExtract={extractedPalette.controller.open}
-        onPaste={() => void pasteSavedPalette()}
-        onSelect={setActiveColor}
-        onSort={sortSavedPalette}
-        onUndo={undoSavedPalette}
-        target={activeColorTarget}
-        undoAvailable={savedPaletteUndo !== null}
-      />
-
-      <ColorHarmonyGrid
-        activeColor={activeColor}
-        onCopyAll={(colors) => void copyGeneratedPalette('harmony', colors)}
-        onCopyCssTokens={(colors) => void copyGeneratedPaletteCssTokens('harmony', colors)}
-        onSaveAll={(colors) => saveGeneratedPalette('harmony', colors)}
-        onSelect={setActiveColor}
-        swatches={harmonySwatches}
-        target={activeColorTarget}
-      />
-
-      <ColorToneGrid
-        activeColor={activeColor}
-        onCopyAll={(colors) => void copyGeneratedPalette('tone', colors)}
-        onCopyCssTokens={(colors) => void copyGeneratedPaletteCssTokens('tone', colors)}
-        onSaveAll={(colors) => saveGeneratedPalette('tone', colors)}
-        onSelect={setActiveColor}
-        swatches={toneSwatches}
-        target={activeColorTarget}
-      />
-
-      <RecentColorGrid
-        activeColor={activeColor}
-        colors={recentColors}
-        onClear={() => clearRecentPalette()}
-        onCopy={() => void copyRecentPalette()}
-        onCopyCssTokens={() => void copyRecentPaletteCssTokens()}
-        onSaveActive={saveActiveColor}
-        onSaveAll={saveRecentPalette}
-        onSelect={setActiveColor}
-        target={activeColorTarget}
-      />
+      {essentials ? (
+        <>
+          {entryStatus}
+          {swatchGrid}
+          {paletteOutcome}
+          <ColorPanelMore onOpenChange={changeMoreOpen} open={moreOpen} summary={moreSummary}>
+            {channelFields}
+            {capturedColorSections}
+            {paletteSections}
+          </ColorPanelMore>
+        </>
+      ) : (
+        <>
+          {channelFields}
+          {entryStatus}
+          {capturedColorSections}
+          {swatchGrid}
+          {paletteOutcome}
+          {paletteSections}
+        </>
+      )}
 
       <ConfirmDialog
         body={
@@ -783,6 +848,7 @@ function pickerSourceLabel(source: PickedColorReadout['source']): string {
 }
 
 function PinnedColorReadouts({
+  compactEmpty = false,
   lastPickedColor,
   lastPickedColorContext,
   onClear,
@@ -793,6 +859,8 @@ function PinnedColorReadouts({
   onReviewSample,
   records,
 }: {
+  /** Essentials: an empty section is one line, with no explanatory paragraph or empty-state box. */
+  compactEmpty?: boolean;
   lastPickedColor: PickedColorReadout | null;
   lastPickedColorContext: ColorSamplerDocumentContext | null;
   onClear: () => void;
@@ -844,39 +912,43 @@ function PinnedColorReadouts({
         </div>
       </div>
 
-      <p className="mt-1 text-[10px] leading-4 text-muted">
-        Pinned readouts are saved snapshots. They do not resample when the canvas changes.
-      </p>
+      {compactEmpty && !lastPickedColor && records.length === 0 ? (
+        <p className="mt-1 text-[11px] leading-4 text-muted">{COLOR_PANEL_MORE_COPY.pinnedEmpty}</p>
+      ) : <>
+        <p className="mt-1 text-[10px] leading-4 text-muted">
+          {COLOR_PANEL_MORE_COPY.pinnedSnapshotNote}
+        </p>
 
-      {lastPickedColor ? (
-        <div className="mt-2 flex items-center gap-2 rounded border border-border bg-panel px-2 py-1.5">
-          {/* Decorative: the hex this swatch shows is the visible readout beside it,
-              and a bare span is role=generic, where ARIA 1.2 prohibits naming. */}
-          <span
-            aria-hidden="true"
-            className="h-5 w-5 shrink-0 rounded border border-border"
-            style={{ backgroundColor: lastPickedColor.hex }}
-          />
-          <div className="min-w-0 flex-1">
-            <div className="numeric truncate text-[11px] font-medium text-primary">{lastPickedColor.hex.toUpperCase()}</div>
-            <div className="truncate text-[10px] text-muted">
-              Last pick at ({lastPickedColor.x}, {lastPickedColor.y}) · {pickerSourceLabel(lastPickedColor.source)} · {pickerSampleSizeLabel(lastPickedColor.sampleSize)}
+        {lastPickedColor ? (
+          <div className="mt-2 flex items-center gap-2 rounded border border-border bg-panel px-2 py-1.5">
+            {/* Decorative: the hex this swatch shows is the visible readout beside it,
+                and a bare span is role=generic, where ARIA 1.2 prohibits naming. */}
+            <span
+              aria-hidden="true"
+              className="h-5 w-5 shrink-0 rounded border border-border"
+              style={{ backgroundColor: lastPickedColor.hex }}
+            />
+            <div className="min-w-0 flex-1">
+              <div className="numeric truncate text-[11px] font-medium text-primary">{lastPickedColor.hex.toUpperCase()}</div>
+              <div className="truncate text-[10px] text-muted">
+                Last pick at ({lastPickedColor.x}, {lastPickedColor.y}) · {pickerSourceLabel(lastPickedColor.source)} · {pickerSampleSizeLabel(lastPickedColor.sampleSize)}
+              </div>
             </div>
+            <button
+              className="focus-ring inline-flex h-7 shrink-0 items-center gap-1 rounded border border-border bg-input px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+              onClick={onPin}
+              type="button"
+            >
+              <Pin aria-hidden="true" className="h-3.5 w-3.5" />
+              Pin
+            </button>
           </div>
-          <button
-            className="focus-ring inline-flex h-7 shrink-0 items-center gap-1 rounded border border-border bg-input px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
-            onClick={onPin}
-            type="button"
-          >
-            <Pin aria-hidden="true" className="h-3.5 w-3.5" />
-            Pin
-          </button>
-        </div>
-      ) : (
-        <div className="mt-2 rounded border border-dashed border-border bg-panel px-2 py-2 text-[11px] leading-4 text-muted">
-          Use the Color Picker on the canvas, then pin its last readout here.
-        </div>
-      )}
+        ) : (
+          <div className="mt-2 rounded border border-dashed border-border bg-panel px-2 py-2 text-[11px] leading-4 text-muted">
+            {COLOR_PANEL_MORE_COPY.pinnedEmpty}
+          </div>
+        )}
+      </>}
 
       {lastPickedColor ? <div className="mt-2 rounded border border-border bg-panel px-2 py-2">
         <p className="break-words text-[10px] leading-4 text-secondary">{pickerCaptureDescription(lastPickedColor, lastPickedColorContext)}</p>
@@ -1424,6 +1496,7 @@ function ColorSwatchGrid({
 function RecentColorGrid({
   activeColor,
   colors,
+  compactEmpty = false,
   onClear,
   onCopy,
   onCopyCssTokens,
@@ -1434,6 +1507,8 @@ function RecentColorGrid({
 }: {
   activeColor: string;
   colors: string[];
+  /** Essentials: an empty history is one line; the header keeps its actions. */
+  compactEmpty?: boolean;
   onClear: () => void;
   onCopy: () => void;
   onCopyCssTokens: () => void;
@@ -1495,6 +1570,8 @@ function RecentColorGrid({
             );
           })}
         </div>
+      ) : compactEmpty ? (
+        <p className="text-[11px] leading-4 text-muted">{emptyState.title}</p>
       ) : (
         <div className="rounded border border-dashed border-border bg-panel px-3 py-3 text-center">
           <History aria-hidden="true" className="mx-auto mb-2 h-5 w-5 text-muted" />
@@ -1521,6 +1598,7 @@ function SavedColorGrid({
   activeColor,
   canExtract,
   colors,
+  compactEmpty = false,
   onAdd,
   onClear,
   onCopy,
@@ -1537,6 +1615,8 @@ function SavedColorGrid({
   activeColor: string;
   canExtract: boolean;
   colors: string[];
+  /** Essentials: an empty palette is one line, and Undo shows only while it can act. */
+  compactEmpty?: boolean;
   onAdd: () => void;
   onClear: () => void;
   onCopy: () => void;
@@ -1585,6 +1665,7 @@ function SavedColorGrid({
   const copyCssTokensMeta = savedPaletteCssTokensMeta(colors.length);
   const sortMeta = savedPaletteActionMeta('sort', colors.length, activeColor, activeSaved);
   const saveMeta = savedPaletteActionMeta('save', colors.length, activeColor, activeSaved);
+  const compactEmptyPalette = compactEmpty && colors.length === 0;
 
   return (
     <div className="rounded border border-border bg-input p-2">
@@ -1640,7 +1721,7 @@ function SavedColorGrid({
           </TooltipIconButton>
         </div>
       </div>
-      <Tooltip content={undoAvailable ? SAVED_PALETTE_UNDO_COPY.available : SAVED_PALETTE_UNDO_COPY.unavailable} side="bottom">
+      {compactEmptyPalette && !undoAvailable ? null : <Tooltip content={undoAvailable ? SAVED_PALETTE_UNDO_COPY.available : SAVED_PALETTE_UNDO_COPY.unavailable} side="bottom">
         <button
           aria-disabled={!undoAvailable || undefined}
           aria-label={SAVED_PALETTE_UNDO_COPY.label}
@@ -1652,7 +1733,7 @@ function SavedColorGrid({
           <RotateCcw aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
           {SAVED_PALETTE_UNDO_COPY.action}
         </button>
-      </Tooltip>
+      </Tooltip>}
       {colors.length > 0 ? (
         <div className="grid grid-cols-8 gap-1 [@media(pointer:coarse)]:grid-cols-4 [@media(pointer:coarse)]:gap-2">
           {colors.map((color) => {
@@ -1723,6 +1804,8 @@ function SavedColorGrid({
             );
           })}
         </div>
+      ) : compactEmptyPalette ? (
+        <p className="text-[11px] leading-4 text-muted">{emptyState.title}</p>
       ) : (
         <div className="rounded border border-dashed border-border bg-panel px-3 py-3 text-center">
           <Palette aria-hidden="true" className="mx-auto mb-2 h-5 w-5 text-muted" />
