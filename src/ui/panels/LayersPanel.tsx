@@ -1935,81 +1935,6 @@ export function LayersPanel() {
         </div>
 
         <LayerOpacityRecovery />
-
-        <div className="flex min-h-9 items-center gap-1.5 border-t border-border bg-input px-2 py-1">
-          <TooltipIconButton
-            active={activeLayer?.locked ?? false}
-            aria-pressed={selectedLockMixed ? 'mixed' : activeLayer?.locked ?? false}
-            disabled={!activeLayer}
-            label={lockControlLabel}
-            onClick={() => activeLayer && setLayerLocked(activeLayer.id, !activeLayer.locked)}
-            side="bottom"
-            size="sm"
-            tooltip={lockControlTooltip}
-          >
-            {activeLayer?.locked ? <Lock aria-hidden="true" className="h-3.5 w-3.5" /> : <Unlock aria-hidden="true" className="h-3.5 w-3.5" />}
-          </TooltipIconButton>
-          <span className="min-w-0 flex-1 truncate text-[11px] text-secondary">
-            {activeLayer
-              ? selectionCount > 1
-                ? countNoun(selectionCount, 'layer') + ' selected · ' + activeLayer.name + ' active'
-                : activeLayer.name
-              : 'No layer selected'}
-          </span>
-          {activeLayer?.type === 'adjustment' ? (
-            <div className="w-[142px] shrink-0">
-              <Select
-                className="w-full"
-                label={'Adjustment scope for ' + activeLayer.name}
-                onChange={(value) => setAdjustmentScope(activeLayer.id, value as AdjustmentScope)}
-                options={adjustmentScopeOptions}
-                tooltip="Adjustment scope: backdrop, parent group, or clipping base."
-                value={activeLayer.adjustmentScope}
-              />
-            </div>
-          ) : (
-            <Tooltip content={clippingControlTooltip} side="bottom">
-              {/*
-                The wrapper was focusable when disabled but role=generic and
-                unnamed, so a keyboard user got a Tab stop that announced
-                nothing while the refusal sentence lived only in the tooltip —
-                which a disabled button can receive by neither pointer nor
-                focus. Naming the wrapper (and hiding the button it wraps, so
-                the refusal is announced once) puts the reason where the user
-                actually lands. Same lesson as the comment further down: a
-                roleless div is role=generic, where ARIA 1.2 prohibits
-                aria-label and the browser discards it — hence the explicit
-                role here.
-              */}
-              <span
-                aria-disabled={!activeLayerCanClip || undefined}
-                aria-label={!activeLayerCanClip ? clippingControlTooltip : undefined}
-                className={clsx('inline-flex shrink-0 rounded', !activeLayerCanClip && 'cursor-not-allowed')}
-                role={!activeLayerCanClip ? 'button' : undefined}
-                tabIndex={!activeLayerCanClip ? 0 : undefined}
-              >
-                <button
-                  aria-hidden={!activeLayerCanClip || undefined}
-                  aria-label={activeLayer?.clipToBelow ? 'Release clipping mask' : 'Create clipping mask'}
-                  aria-pressed={activeLayer?.clipToBelow ?? false}
-                  className={clsx(
-                    'focus-ring inline-flex h-7 items-center gap-1 rounded border px-2 text-[10px] transition-colors duration-150 ease-pro',
-                    activeLayer?.clipToBelow
-                      ? 'border-accent bg-accent-muted text-primary'
-                      : 'border-border bg-panel text-secondary hover:bg-hover hover:text-primary',
-                    !activeLayerCanClip && 'pointer-events-none opacity-45',
-                  )}
-                  disabled={!activeLayerCanClip}
-                  onClick={() => activeLayer && setLayerClipToBelow(activeLayer.id, !activeLayer.clipToBelow)}
-                  type="button"
-                >
-                  <CornerDownRight aria-hidden="true" className="h-3.5 w-3.5" />
-                  {activeLayer?.clipToBelow ? 'Unclip' : 'Clip'}
-                </button>
-              </span>
-            </Tooltip>
-          )}
-        </div>
       </div>
 
       {/* A short stack keeps search, the counter-and-filter row and Select/Add Matches behind Find Layers. While they
@@ -2220,6 +2145,80 @@ export function LayersPanel() {
         search. It opens itself whenever one of its tools is in use — from here, a menu or a command — and stays open
         afterwards, so each launcher is still there to take focus back when its tool closes.
       */}
+      {/* The selected layer's lock and Clip (or an adjustment's scope) sit on the Layer Tools row rather than costing
+          the list a row of their own; the blend row cannot take them at 288px without truncating the blend mode. The
+          overlay lets clicks between them fall through to the summary. */}
+      <div className="relative shrink-0">
+        <div className="pointer-events-none absolute left-1 right-1 top-0.5 z-10 flex h-8 items-center justify-end gap-1 [@media(pointer:coarse)]:h-11" data-selected-layer-controls="true">
+          {/* Keeps the controls (and a narrowing adjustment scope) clear of the summary's own label. */}
+          <span aria-hidden="true" className="w-20 shrink-0" />
+          <TooltipIconButton
+            active={activeLayer?.locked ?? false}
+            aria-pressed={selectedLockMixed ? 'mixed' : activeLayer?.locked ?? false}
+            className="pointer-events-auto"
+            disabled={!activeLayer}
+            label={lockControlLabel}
+            onClick={() => activeLayer && setLayerLocked(activeLayer.id, !activeLayer.locked)}
+            side="bottom"
+            size="sm"
+            tooltip={lockControlTooltip}
+          >
+            {activeLayer?.locked ? <Lock aria-hidden="true" className="h-3.5 w-3.5" /> : <Unlock aria-hidden="true" className="h-3.5 w-3.5" />}
+          </TooltipIconButton>
+          {activeLayer?.type === 'adjustment' ? (
+            <div className="pointer-events-auto w-[142px] min-w-0 shrink">
+              <Select
+                className="w-full"
+                label={'Adjustment scope for ' + activeLayer.name}
+                onChange={(value) => setAdjustmentScope(activeLayer.id, value as AdjustmentScope)}
+                options={adjustmentScopeOptions}
+                tooltip="Adjustment scope: backdrop, parent group, or clipping base."
+                value={activeLayer.adjustmentScope}
+              />
+            </div>
+          ) : (
+            <Tooltip content={clippingControlTooltip} side="bottom">
+              {/*
+                The wrapper was focusable when disabled but role=generic and
+                unnamed, so a keyboard user got a Tab stop that announced
+                nothing while the refusal sentence lived only in the tooltip —
+                which a disabled button can receive by neither pointer nor
+                focus. Naming the wrapper (and hiding the button it wraps, so
+                the refusal is announced once) puts the reason where the user
+                actually lands. Same lesson as the comment further down: a
+                roleless div is role=generic, where ARIA 1.2 prohibits
+                aria-label and the browser discards it — hence the explicit
+                role here.
+              */}
+              <span
+                aria-disabled={!activeLayerCanClip || undefined}
+                aria-label={!activeLayerCanClip ? clippingControlTooltip : undefined}
+                className={clsx('pointer-events-auto inline-flex shrink-0 rounded', !activeLayerCanClip && 'cursor-not-allowed')}
+                role={!activeLayerCanClip ? 'button' : undefined}
+                tabIndex={!activeLayerCanClip ? 0 : undefined}
+              >
+                <button
+                  aria-hidden={!activeLayerCanClip || undefined}
+                  aria-label={activeLayer?.clipToBelow ? 'Release clipping mask' : 'Create clipping mask'}
+                  aria-pressed={activeLayer?.clipToBelow ?? false}
+                  className={clsx(
+                    'focus-ring inline-flex h-7 items-center gap-1 rounded border px-2 text-[10px] transition-colors duration-150 ease-pro',
+                    activeLayer?.clipToBelow
+                      ? 'border-accent bg-accent-muted text-primary'
+                      : 'border-border bg-panel text-secondary hover:bg-hover hover:text-primary',
+                    !activeLayerCanClip && 'pointer-events-none opacity-45',
+                  )}
+                  disabled={!activeLayerCanClip}
+                  onClick={() => activeLayer && setLayerClipToBelow(activeLayer.id, !activeLayer.clipToBelow)}
+                  type="button"
+                >
+                  <CornerDownRight aria-hidden="true" className="h-3.5 w-3.5" />
+                  {activeLayer?.clipToBelow ? 'Unclip' : 'Clip'}
+                </button>
+              </span>
+            </Tooltip>
+          )}
+        </div>
       <details className="shrink-0 rounded border border-border bg-input" data-layer-tools="true" open={layerToolsOpen || layerToolActive}
         onToggle={(event) => { const open = event.currentTarget.open; if (open !== layerToolsOpen && !(layerToolActive && !open)) setLayerToolsOpen(open); }}>
         <summary className="focus-ring min-h-8 cursor-pointer px-2 py-1.5 text-[12px] text-primary [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:py-3">{LAYER_TOOLS_LABEL}</summary>
@@ -2348,6 +2347,7 @@ export function LayersPanel() {
           ) : null}
         </div>
       </details>
+      </div>
 
       <div
         className={clsx(

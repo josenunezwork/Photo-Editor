@@ -362,7 +362,13 @@ describe('LayersPanel document and row presentation', () => {
     expect(row('Group Child').getAttribute('aria-level')).toBe('2');
     expect(row('Hero Glow').getAttribute('aria-selected')).toBe('true');
     expect(within(row('Hero Glow')).getByText('42% · Multiply · Mask off')).toBeTruthy();
-    expect(screen.getByText('Hero Glow', { selector: '[data-selected-layer-strip] span' })).toBeTruthy();
+    // The active layer's name is on its row and in the Inspector; the strip above the list does not repeat it, and
+    // lock and Clip sit on the Layer Tools row, outside its summary so pressing them never toggles the disclosure.
+    expect(screen.queryByText('Hero Glow', { selector: '[data-selected-layer-strip] span' })).toBeNull();
+    const selectedControls = document.querySelector('[data-selected-layer-controls]');
+    expect(selectedControls?.nextElementSibling?.matches('details[data-layer-tools]')).toBe(true);
+    expect(within(selectedControls as HTMLElement).getByRole('button', { name: /^(Lock|Unlock) layer Hero Glow$/ })).toBeTruthy();
+    expect(within(selectedControls as HTMLElement).getByRole('button', { name: /clipping mask$/ })).toBeTruthy();
     expect(screen.getByRole('combobox', { name: 'Blend mode for layer Hero Glow' }).textContent).toContain('Multiply');
     expect(screen.getByRole('slider', { name: 'Opacity for layer Hero Glow' }).getAttribute('aria-valuetext')).toBe('42%');
   });
@@ -745,7 +751,7 @@ describe('LayersPanel selection and direct row actions', () => {
     expect(useEditorStore.getState().activeLayerId).toBe(hero.id);
     expect(row('Group Child').getAttribute('aria-selected')).toBe('true');
     expect(row('Background Plate').getAttribute('aria-selected')).toBe('false');
-    expect(screen.getByText('3 layers selected · Hero Glow active')).toBeTruthy();
+    expect(screen.getByRole('button', { name: /^(Lock|Unlock) 3 selected layers$/ })).toBeTruthy();
   });
 
   it('excludes hidden descendants when Shift-selecting across a collapsed group', () => {
@@ -868,7 +874,7 @@ describe('LayersPanel selection and direct row actions', () => {
     const user = userEvent.setup();
     renderPanel();
 
-    expect(screen.getByText('2 layers selected · Hero Glow active')).toBeTruthy();
+    expect(screen.getByRole('combobox', { name: 'Blend mode for 2 selected layers' })).toBeTruthy();
     await user.click(within(row('Hero Glow')).getByRole('button', { name: 'Show 2 selected layers' }));
     expect(layerById(hero.id).visible).toBe(true);
     expect(layerById(base.id).visible).toBe(true);
