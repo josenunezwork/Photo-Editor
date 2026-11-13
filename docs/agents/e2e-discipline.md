@@ -410,22 +410,20 @@ failure notes as potential product bugs, not spec debt.
 ## Traps proven in the browser by the Creative Partner program (2026-09-07)
 
 1. **A reload with a dirty tab hides the whole shell from role queries.** When the previous session
-   left recovery sessions and no document is open, `CanvasView` mounts the **Restore Previous Tabs?**
-   dialog. It is an ordinary `Dialog` — Radix `Portal` + `Content` — so everything outside it takes
-   `aria-hidden="true"`, and the Hub's Ask entry `[data-hub-open-ask]` (normally `aria-label`
-   `ASK_ENTRY_COPY.open`) resolves to an **empty accessible name**. `getByRole` then finds nothing
-   and the failure reads as a missing control rather than as an unanswered dialog. Answer it first,
-   the way eight legacy specs already do — `agent-run.browser.spec.ts`,
-   `ghost-agent-run.browser.spec.ts`, `circle-it.agent-run.browser.spec.ts`,
-   `touch-agent-run.browser.spec.ts`, `mcp-inbox.agent-run.browser.spec.ts`,
-   `agent-run-evidence-ladder.browser.spec.ts`, `automation-execution-gate.spec.ts` and
-   `cp-series-review.agent-run.browser.spec.ts`:
+   left recovery checkpoints and no document is open, `CanvasView` mounts the **Review Recovery
+   Checkpoints** dialog (`RECOVERY_REVIEW_COPY.label`). It is an ordinary `Dialog` — Radix `Portal`
+   + `Content` — so everything outside it takes `aria-hidden="true"`, and the Hub's Ask entry
+   `[data-hub-open-ask]` (normally `aria-label` `ASK_ENTRY_COPY.open`) resolves to an **empty
+   accessible name**. `getByRole` then finds nothing and the failure reads as a missing control
+   rather than as an unanswered dialog. Answer it first, through its own controls, the way
+   `home-library.spec.ts` and `cp-series-review.agent-run.browser.spec.ts` do: wait for the
+   checkpoint before the reload, open the review (at startup, or from the hub's **Review Recovery
+   Checkpoints** button when the startup read still saw the previous page holding it), delete with
+   **Delete All Offered…** and close it. Delete, not Restore: restoring reopens the previous
+   session's documents, so the scenario no longer starts from the state it set up.
 
-   ```ts
-   const restore = page.getByRole('dialog', { name: 'Restore Previous Tabs?' });
-   if (await restore.isVisible())
-     await restore.getByRole('button', { name: 'Discard' }).click();
-   ```
-
-   **Discard**, not the neighbouring `Restore Tab` / `Restore All Tabs` button: restoring reopens the
-   previous session's documents, so the scenario no longer starts from the state it set up.
+   The dialog used to be titled **Restore Previous Tabs?**. Handlers that still look for that name
+   (`if (await restore.isVisible()) …Discard`) match nothing and are silently skipped; most sit
+   after `openFreshEditor` in a fresh context, where no checkpoint exists, so they never mattered.
+   Until 2026-11-13 two same-page owner-lock probes could also hide a real checkpoint from the
+   startup read, so a reload journey could pass without ever meeting the dialog; it now opens.

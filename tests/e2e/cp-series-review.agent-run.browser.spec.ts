@@ -3,6 +3,8 @@ import { ACTIVITY_COPY } from '@/ui/automation/agentRun/creative/partner/activit
 import { ASK_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { CREATIVE_PARTNER_HOST_COPY as HOST_COPY } from '@/ui/automation/agentRun/creative/partner/host/creativePartnerHostCopy';
 import { SERIES_COPY, seriesKeepCopy, seriesTargetLabel } from '@/ui/automation/agentRun/creative/partner/series/seriesCopy';
+import { dialogCloseMeta } from '@/lib/shell/dialogMeta';
+import { RECOVERY_REVIEW_COPY, RECOVERY_SELECTED_DELETE_COPY } from '@/ui/canvas/recoverySessionCopy';
 import { ccSourceFixture, expectCcHitTarget, importCcFixture, readCcDocument } from './cc-fixtures';
 import { attachCpEvidence, keepPublicAsk, openPublicAsk, submitPublicAsk } from './cp-acceptance-fixtures';
 import { collectBrowserErrors, libraryApi, openFreshEditor, revealAskOptions } from './helpers';
@@ -331,22 +333,35 @@ test('CP14/CP15 public series: Prepare writes no Library version and the exact s
   expect(await readProjectHeads(page, project.id)).toEqual(afterPutBack);
 
   // A saved series review returns as inert Activity metadata after a reload.
+  // The open photo carries an unsaved kept edit, so it has a recovery checkpoint; wait for it so
+  // the reload always meets the same state.
+  const recoveryCount = () => page.evaluate(async () => {
+    const { loadRecoverySessions } = await import('/src/lib/platform/sessionRecovery.ts');
+    return (await loadRecoverySessions()).length;
+  });
+  await expect.poll(recoveryCount, { message: 'the dirty photo has checkpointed', timeout: 30_000 }).toBe(1);
   await page.reload();
   await expect(page.locator('#project-hub')).toBeVisible();
-  // A reload of a session with a dirty tab offers the editor's own recovery dialog first; it is
-  // unrelated to the series, and the saved review must return without restoring any tab.
-  const restore = page.getByRole('dialog', { name: 'Restore Previous Tabs?' });
-  // The recovery list is filtered by an async owner-lock probe now — a checkpoint another
-  // window is holding live is not offered — so the dialog mounts a beat after load. Sampling
-  // `isVisible()` once raced that and skipped the Discard, leaving the dialog up for the
-  // assertion below. Wait for it to settle instead: this session always has a dirty tab, so
-  // it does appear, and the catch keeps the step honest if that ever stops being true.
-  const offered = await restore
-    .waitFor({ state: 'visible', timeout: 10_000 })
-    .then(() => true)
-    .catch(() => false);
-  if (offered) await restore.getByRole('button', { name: 'Discard', exact: true }).click();
-  await expect(restore).toHaveCount(0);
+  // After the reload no tab is open, so that checkpoint is offered for review: at startup, or from
+  // the hub's button when the startup read still saw the previous page holding it. The review is
+  // unrelated to the series, and the saved review must return without restoring any tab, so the
+  // person deletes the checkpoint through the review's own controls and closes it.
+  const checkpointReview = page.getByRole('dialog', { name: RECOVERY_REVIEW_COPY.label });
+  const reviewRecovery = page.getByRole('button', { name: RECOVERY_REVIEW_COPY.label, exact: true });
+  await expect(async () => {
+    if (!await checkpointReview.isVisible()) await reviewRecovery.click({ timeout: 2_000 });
+    await expect(checkpointReview).toBeVisible({ timeout: 2_000 });
+  }).toPass({ timeout: 30_000 });
+  await expect(checkpointReview.getByRole('list', { name: RECOVERY_REVIEW_COPY.identities }).getByRole('listitem')).toHaveCount(1);
+  await checkpointReview.getByRole('button', { name: RECOVERY_SELECTED_DELETE_COPY.openAll, exact: true }).click();
+  const deletionReview = page.getByRole('dialog', { name: RECOVERY_SELECTED_DELETE_COPY.title });
+  await expect(deletionReview).toBeVisible();
+  await deletionReview.getByRole('button', { name: RECOVERY_SELECTED_DELETE_COPY.confirm, exact: true }).click();
+  await expect(deletionReview.getByRole('status')).toHaveText(RECOVERY_SELECTED_DELETE_COPY.settled(1, 1));
+  await deletionReview.getByRole('button', { name: RECOVERY_SELECTED_DELETE_COPY.back, exact: true }).click();
+  await expect.poll(recoveryCount, { message: 'the reviewed checkpoint has been deleted' }).toBe(0);
+  await checkpointReview.getByRole('button', { name: dialogCloseMeta(RECOVERY_REVIEW_COPY.label).ariaLabel, exact: true }).click();
+  await expect(checkpointReview).toBeHidden();
   const reopened = await openPublicAsk(page, 'hub');
   await revealAskOptions(reopened);
   await reopened.getByRole('button', { name: ASK_COPY.activity, exact: true }).click();
