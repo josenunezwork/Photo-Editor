@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-10-03T07:57:24.241Z",
-  "commit": "9923bf3d39717315411077f2bda0443aea747c16",
+  "generatedAt": "2026-11-13T01:39:17.271Z",
+  "commit": "ef594b0d1bb04fb46c43ebb2a5af13cb70e29dab",
   "platform": "darwin",
   "contexts": {
     "desk1440": {
@@ -129,8 +129,8 @@
           "status": "ok",
           "tightInputs": 0,
           "truncated": 3,
-          "clipped": 1,
-          "unspaced": 1,
+          "clipped": 0,
+          "unspaced": 0,
           "lowContrast": 0,
           "unnamed": 0,
           "titleOnly": 0,
@@ -232,14 +232,14 @@
         }
       },
       "menus": {
-        "File": 521,
+        "File": 549,
         "Edit": 573,
         "Image": 569,
         "Layer": 810,
-        "Select": 530,
+        "Select": 558,
         "Filter": 176,
         "View": 685,
-        "Window": 263,
+        "Window": 319,
         "Help": 64
       },
       "dialogs": {
@@ -381,7 +381,7 @@
           "tightInputs": 0,
           "truncated": 3,
           "clipped": 1,
-          "unspaced": 1,
+          "unspaced": 0,
           "lowContrast": 0,
           "unnamed": 0,
           "titleOnly": 0,
@@ -483,14 +483,14 @@
         }
       },
       "menus": {
-        "File": 521,
+        "File": 549,
         "Edit": 573,
         "Image": 569,
         "Layer": 810,
-        "Select": 530,
+        "Select": 558,
         "Filter": 176,
         "View": 685,
-        "Window": 263,
+        "Window": 319,
         "Help": 64
       },
       "dialogs": {
@@ -630,9 +630,9 @@
         "editor.pro": {
           "status": "ok",
           "tightInputs": 0,
-          "truncated": 4,
+          "truncated": 5,
           "clipped": 1,
-          "unspaced": 1,
+          "unspaced": 0,
           "lowContrast": 0,
           "unnamed": 0,
           "titleOnly": 0,
@@ -734,14 +734,14 @@
         }
       },
       "menus": {
-        "File": 521,
+        "File": 549,
         "Edit": 573,
         "Image": 569,
         "Layer": 810,
-        "Select": 530,
+        "Select": 558,
         "Filter": 176,
         "View": 685,
-        "Window": 263,
+        "Window": 319,
         "Help": 64
       },
       "dialogs": {
@@ -1084,7 +1084,7 @@
           "tightInputs": 0,
           "truncated": 2,
           "clipped": 1,
-          "unspaced": 2,
+          "unspaced": 1,
           "lowContrast": 0,
           "unnamed": 0,
           "titleOnly": 0,
@@ -1157,7 +1157,7 @@
         "panel.history": {
           "status": "ok",
           "tightInputs": 0,
-          "truncated": 2,
+          "truncated": 1,
           "clipped": 0,
           "unspaced": 1,
           "lowContrast": 0,
@@ -1186,14 +1186,14 @@
         }
       },
       "menus": {
-        "File": 521,
+        "File": 549,
         "Edit": 573,
         "Image": 569,
         "Layer": 810,
-        "Select": 530,
+        "Select": 558,
         "Filter": 176,
         "View": 685,
-        "Window": 263,
+        "Window": 319,
         "Help": 64
       },
       "dialogs": {

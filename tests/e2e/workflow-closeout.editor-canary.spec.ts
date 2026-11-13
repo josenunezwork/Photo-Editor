@@ -152,6 +152,9 @@ for (const kind of ['exposure-fusion', 'focus-stack'] as const) {
     await settleRender(page);
     const before = await mergeState(page);
     expect(before.selected).toHaveLength(2);
+    // The selection launchers sit in the Layers panel's Layer Tools disclosure, closed until wanted.
+    const layerTools = page.locator('details[data-layer-tools="true"]');
+    if (await layerTools.getAttribute('open') === null) await layerTools.locator('summary').click();
     const launcher = page.getByRole('button', { name: MERGE_WORKFLOW.launcher, exact: true });
     await launcher.press('Enter');
     const review = page.getByRole('dialog', { name: MERGE.title, exact: true });

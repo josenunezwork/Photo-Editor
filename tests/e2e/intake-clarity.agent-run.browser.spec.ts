@@ -31,6 +31,8 @@ for (const viewport of [{ width: 1280, height: 720 }, { width: 390, height: 720 
     await expect(legacy).toHaveCount(1);
     await expect(legacy).toBeVisible();
     if (viewport.height >= 720) {
+      // The exit is secondary by design and sits below the photo: reachable means one scroll away and then unobstructed.
+      await legacy.scrollIntoViewIfNeeded();
       await expect.poll(() => legacy.evaluate(element => {
         const box = element.getBoundingClientRect();
         const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);

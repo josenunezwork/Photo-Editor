@@ -90,7 +90,9 @@ refuses, a development-remount abort of the automatic connect, a result card tha
 token removal. The rough-edges round ([spec](.codex/gia-rough-edges.md)) Lane 1 then named why a model turn was refused with a closed cause and a next step in the panel, lowered the default model allowance to $1.50, and made `npm run engine` offer the named helpers with `qualified-python-tools installed`; it has unit coverage only. Lane 2 then cleaned SAM 3.1 masks at the source (specks and pinholes under 0.2 % of the subject; a mask that would change by more than 5 % is left alone, so the three scattered box masks stay scattered), added `refine_mask_edges` and made `recolor_to_target` use it by default, and set the contact-shadow default to 0.5 by measurement on product photos; it has unit tests and offline measurement only, no live task. Two more live tasks with the named helpers offered then confirmed the rough-edges round: the tote recolour was
 accepted in one attempt in 78 s with a clean lower edge (151 s and "nearly there" before), and the contact shadow
 helper produced a visible soft shadow in 41 s. Open from that round: a faint fringe of the old colour around the
-label, wrong SAM 3.1 box masks that cleanup rightly leaves alone, and uncleaned delivery-gate masks. Still an owner decision: whether to retire Agent Run
+label, wrong SAM 3.1 box masks that cleanup rightly leaves alone, and uncleaned delivery-gate masks. The full gate was then run for the first time since these rounds: static, build, both browser suites (496
+tests), census and bundle are green after four spec repairs and a Start-screen fix; the unit corpus is 25,600 of
+25,602 with the two remaining failures needing Node v24.20.0 on a machine running v26. Still an owner decision: whether to retire Agent Run
 and Ask's on-device route. Next: a live run of the whole path with a signed-in planner. Open: the browser suites
 have not run on any round; the task panel was not viewed with a live task; the manual still says "candidate" in prose; controller summaries still say "critic"; and the
 floating **Jobs** button was left where it is because the census records no collision for it.

@@ -16,6 +16,12 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ### Fixed
 
+- **First full gate run after the UI rounds (2026-11-12).** The browser suites passed 492 of 496: two editor specs
+  now open **Layer Tools** before reaching a layer launcher, and two Ask checks scroll to the Agent Run exit, which
+  sits below the photo. The Start screen's drop area is shorter on phones and short windows, where it had pushed the
+  workflow buttons across the fold; the census baseline records one more truncated layer line on tablet alongside
+  five improvements. The mounted-evidence snapshot skips directories git lists for untracked nested repositories.
+
 - **The delivery check cleans its masks too.** The identity gate's SAM 3.1 masks now pass through the same
   cleanup as every other mask, so a stray speck is not protected as product.
 
