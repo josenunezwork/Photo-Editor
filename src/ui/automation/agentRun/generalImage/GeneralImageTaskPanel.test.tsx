@@ -1256,4 +1256,95 @@ describe('GeneralImageTaskPanel', () => {
       expect(document.querySelector('[data-general-image-express="true"]')).toBeNull();
     });
   });
+
+  describe('before a task (ASK6)', () => {
+    const capture = vi.fn(async () => ({ binding: { documentId: 'doc', revision: 1, generation: 1 }, sourceKey: null, asset: source }));
+    const kept = { pairingAddress: 'kept', sharePreviews: true, maxModelCostMicros: 900_000, pace: 'until-complete' as const, ...off };
+    function open(pairWorker: PairWorker, extra: Partial<Parameters<typeof GeneralImageTaskPanel>[0]> = {}) {
+      return render(<TooltipProvider><GeneralImageTaskPanel initialGoal="Replace the sign" onClose={vi.fn()} pairWorker={pairWorker}
+        readAsset={vi.fn(async () => source)} captureCurrentPhoto={capture} {...extra} /></TooltipProvider>);
+    }
+    const addressDisclosure = () => document.querySelector<HTMLDetailsElement>('details[data-general-image-address="true"]')!;
+    const engineStatus = () => document.querySelector('[data-general-image-engine-status]')?.getAttribute('data-general-image-engine-status');
+
+    it('connects with the connection kept for the tab without showing the address, and chooses nothing (ADR 0097)', async () => {
+      generalImageSessionSetup.set(kept);
+      capture.mockClear();
+      const task = controller();
+      const pairWorker = vi.fn(async () => ({ controller: task, status: worker }));
+      open(pairWorker);
+      expect(addressDisclosure().open).toBe(false);
+      await waitFor(() => expect(engineStatus()).toBe('connected'));
+      expect(pairWorker).toHaveBeenCalledExactlyOnceWith('kept', expect.any(AbortSignal));
+      expect(capture).not.toHaveBeenCalled();
+      expect(task.start).not.toHaveBeenCalled();
+      // The form keeps its own defaults: the kept choices are used only by a start from Ask's own box.
+      expect((screen.getByLabelText(SETUP_COPY.previews) as HTMLInputElement).checked).toBe(false);
+      expect(generalImageSessionSetup.get()).toEqual(kept);
+    });
+
+    it('forgets a kept connection whose engine is gone and says how to start it', async () => {
+      generalImageSessionSetup.set(kept);
+      const pairWorker = vi.fn(async () => null);
+      open(pairWorker);
+      await waitFor(() => expect(generalImageSessionSetup.get()).toBeNull());
+      expect(pairWorker).toHaveBeenCalledTimes(1);
+      expect(engineStatus()).toBe('not-running');
+      expect(screen.getAllByText(COPY.unavailable).length).toBeGreaterThan(0);
+    });
+
+    it('does not pair on open with nothing kept or offered, and opens the address only when asked', () => {
+      const pairWorker = vi.fn(async () => null);
+      const first = open(pairWorker);
+      expect(addressDisclosure().open).toBe(false);
+      expect(engineStatus()).toBe('not-running');
+      first.unmount();
+      open(pairWorker, { revealAddress: true });
+      expect(addressDisclosure().open).toBe(true);
+      expect(pairWorker).not.toHaveBeenCalled();
+    });
+
+    it('shows a request from Ask as its words, and a collection request in its box', () => {
+      const first = open(vi.fn(async () => null));
+      expect(screen.getByText(SETUP_COPY.requestQuote('Replace the sign'))).toBeTruthy();
+      expect(screen.queryByRole('textbox', { name: SETUP_COPY.goal })).toBeNull();
+      first.unmount();
+      open(vi.fn(async () => null), { initialGoal: '' });
+      expect(screen.getByRole('textbox', { name: SETUP_COPY.goal })).toBeTruthy();
+    });
+
+    it('keeps More Ways to Work closed even when task Details were left open', () => {
+      localStorage.setItem('gimpshop.generalImage.detailsOpen', 'open');
+      try {
+        open(vi.fn(async () => null));
+        const more = document.querySelector<HTMLDetailsElement>('details[data-general-image-more-ways="true"]')!;
+        expect(more.open).toBe(false);
+        expect(more.contains(screen.getByRole('button', { name: METHODS_COPY.open }))).toBe(true);
+      } finally { localStorage.removeItem('gimpshop.generalImage.detailsOpen'); }
+    });
+
+    it('keeps the before-a-task view to a few visible controls and about a hundred words', () => {
+      // Before ASK6, with Details remembered open: 11 visible inputs (2 of them files), 5 buttons, 362 words; closed: 4 inputs, 142 words.
+      localStorage.setItem('gimpshop.generalImage.detailsOpen', 'open');
+      try {
+        const view = open(vi.fn(async () => null));
+        const visible = (element: Element, srOnlyCounts = false) => {
+          if (element.closest('[hidden]') || (!srOnlyCounts && element.closest('.sr-only'))) return false;
+          for (let node = element.parentElement; node; node = node.parentElement) {
+            if (node instanceof HTMLDetailsElement && !node.open && ![...node.children].some(child => child.tagName === 'SUMMARY' && child.contains(element))) return false;
+          }
+          return true;
+        };
+        const root = view.container.querySelector('[data-general-image-task="true"]')!;
+        const inputs = [...root.querySelectorAll('input, textarea, select')].filter(element => visible(element, true));
+        const buttons = [...root.querySelectorAll('button')].filter(element => visible(element));
+        const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+        let words = 0;
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) if (node.parentElement && visible(node.parentElement) && !node.parentElement.closest('[aria-live]')) words += (node.textContent ?? '').split(/\s+/).filter(Boolean).length;
+        expect(inputs.length).toBeLessThanOrEqual(3);
+        expect(buttons.length).toBeLessThanOrEqual(4);
+        expect(words).toBeLessThanOrEqual(125);
+      } finally { localStorage.removeItem('gimpshop.generalImage.detailsOpen'); }
+    });
+  });
 });
