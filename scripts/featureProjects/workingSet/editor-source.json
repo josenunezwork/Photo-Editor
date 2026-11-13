@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "dc0cba401830556105147c53356bfa0d719322d8",
-  "editorRevision": "dc0cba401830556105147c53356bfa0d719322d8",
+  "qualifiedBase": "98352d1e7e56408c7517764469db529fa04ebeca",
+  "editorRevision": "98352d1e7e56408c7517764469db529fa04ebeca",
   "files": [
     {
       "path": "index.html",
@@ -2541,7 +2541,7 @@
     },
     {
       "path": "scripts/ui-census.baseline.darwin.json",
-      "sha256": "51ecf50d88986fc674c45d2a50ee5e47eb4c9d274581755e98036201ec5bff4d",
+      "sha256": "ef35bb24bb67da503161d28c8d605984d0185c5b112225412d59aad71741ac78",
       "bytes": 30628
     },
     {
@@ -12536,8 +12536,8 @@
     },
     {
       "path": "src/ui/hub/StartSection.tsx",
-      "sha256": "f0c1b2eef45caac2b6304912e69c586ae450d30adddd59d81e23048cc9fedf27",
-      "bytes": 18367
+      "sha256": "d2dbf59cd2891957d28329e7a8a58e057b6250950cd485cb62582b8b9bde5164",
+      "bytes": 18554
     },
     {
       "path": "src/ui/hub/continueStripCopy.ts",
