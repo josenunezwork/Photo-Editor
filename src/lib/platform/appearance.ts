@@ -287,15 +287,3 @@ export function canvasBackdropRgb(theme: ThemeMode): [number, number, number] {
   const color = hexToRgba(resolveThemeMode(theme) === 'light' ? '#aeb2b9' : '#181818');
   return [color.r, color.g, color.b];
 }
-
-export function appearanceSummary(state: AppearanceState): string {
-  const normalized = normalizeAppearance(state);
-  const preset = ACCENT_PRESETS.find((entry) => entry.value === normalized.accent);
-  const accentLabel = preset ? preset.name : normalized.accent.toUpperCase();
-
-  const themeLabel = normalized.theme === 'system'
-    ? 'System (' + (resolveThemeMode(normalized.theme) === 'light' ? 'Light' : 'Dark') + ')'
-    : normalized.theme === 'light' ? 'Light' : 'Dark';
-
-  return themeLabel + ' · ' + accentLabel;
-}

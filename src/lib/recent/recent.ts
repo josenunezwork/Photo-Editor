@@ -30,7 +30,8 @@ export interface RecentFilesClearSummary {
 export type RecentFilesEmptyStateKind = 'open-file' | 'clear-search';
 
 export interface RecentFilesEmptyState {
-  actionLabel: string;
+  /** Null when the dialog footer already offers the action (Open…), so it is not offered twice. */
+  actionLabel: string | null;
   body: string;
   kind: RecentFilesEmptyStateKind;
   title: string;
@@ -188,7 +189,7 @@ export function recentFilesEmptyState({
 
   if (!hasEntries) {
     return {
-      actionLabel: 'Open File',
+      actionLabel: null,
       body: 'Open an image or project and it will appear here for quicker re-picking.',
       kind: 'open-file',
       title: 'No recent files yet',

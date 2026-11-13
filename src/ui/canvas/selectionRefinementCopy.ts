@@ -19,14 +19,14 @@ export const SELECTION_REFINEMENT_COPY = {
   saveFailed: 'Opening Save Selection could not be confirmed for this exact result. Inspect any open review before trying again.',
   empty: 'Empty selection: no pixels will be affected. Use History to recover an earlier selection. Saving is unavailable.',
   absent: 'No active selection is available to refine. Create or restore a selection, then review it.',
-  guide: 'Selection result guide — estimated bounds, not a coverage preview',
+  guide: 'Estimated result bounds, not a coverage preview',
   current: 'Reviewed selection',
   radius: 'Radius (px)',
   operation: 'Adjustment',
   apply: 'Apply',
   save: 'Save Selection…',
   done: 'Done',
-  retained: 'Each Apply is a separate Undo step. Done keeps applied changes.',
+  retained: 'Each Apply is its own Undo step, and Done keeps them.',
   operations: { feather: 'Feather', grow: 'Grow', shrink: 'Shrink', border: 'Border' },
 } as const;
 

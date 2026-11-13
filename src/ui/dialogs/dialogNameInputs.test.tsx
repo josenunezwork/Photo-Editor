@@ -388,17 +388,29 @@ describe('dialog initial focus for the dialogs that teach the app', () => {
     );
   });
 
-  it('opens an empty Open Recent on the one action it offers', async () => {
+  it('opens an empty Open Recent on the one action it offers, offered once', async () => {
     // The search row is not rendered at all without entries, so a ref pinned to
-    // it would focus nothing and let focus escape the dialog.
-    const emptyState = recentFilesEmptyState({ hasEntries: false, query: '' });
+    // it would focus nothing and let focus escape the dialog. The empty state
+    // offers no second "Open File" beside the footer's Open…, and nothing to
+    // clear means no Clear Recent.
+    expect(recentFilesEmptyState({ hasEntries: false, query: '' })?.actionLabel).toBeNull();
 
     renderDialog(<RecentFilesDialog {...recentProps} entries={[]} />);
 
-    await expectInitialFocus(
-      screen.getByRole('button', { name: emptyState?.actionLabel ?? '' }),
-      'Open Recent',
+    await expectInitialFocus(screen.getByRole('button', { name: 'Open…' }), 'Open Recent');
+    expect(screen.queryByRole('button', { name: 'Open File' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Clear Recent' })).toBeNull();
+  });
+
+  it('offers Clear Recent once there is something to clear', () => {
+    renderDialog(
+      <RecentFilesDialog
+        {...recentProps}
+        entries={[{ id: 'recent-1', kind: 'image', name: 'Beach.jpg', timestamp: 1_600_000_000_000 }]}
+      />,
     );
+
+    expect(screen.getByRole('button', { name: 'Clear Recent' })).toBeTruthy();
   });
 
   it('opens Preferences on its first section, not on a card that would switch workspaces', async () => {

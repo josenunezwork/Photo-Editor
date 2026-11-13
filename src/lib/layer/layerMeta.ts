@@ -6,7 +6,7 @@ import {
 } from '@/engine/groupCompositing';
 import { isSmartObjectLayer, type Layer, type LayerColorLabel } from '@/model/Layer';
 import { vectorLayerKindLabel } from '@/lib/vector/vectorLayer';
-import { arrowText, countNoun, dimensionText } from '@/lib/shell/copyFormat';
+import { countNoun, dimensionText } from '@/lib/shell/copyFormat';
 
 const colorLabelNames: Record<LayerColorLabel, string> = {
   none: 'None',
@@ -32,7 +32,6 @@ type LayerStatusMeta = Pick<
   Layer,
   'adjustmentScope' | 'blendMode' | 'clipToBelow' | 'colorLabel' | 'effects' | 'hasMask' | 'maskEnabled' | 'name' | 'offset' | 'opacity' | 'rotation' | 'size' | 'smartObject' | 'styles' | 'text' | 'type' | 'vector' | 'visible' | 'locked'
 >;
-type NamedLayerMeta = Pick<Layer, 'name'> & LayerMeta;
 type LayerTypeMeta = Pick<Layer, 'smartObject' | 'text' | 'type' | 'vector'>;
 type LayerNewParentMeta = Pick<Layer, 'name' | 'type'>;
 type LayerTargetMeta = Pick<Layer, 'name' | 'type'>;
@@ -332,38 +331,6 @@ export function newGroupSetupSummary(name: string, width: number | null, height:
     'Empty stack container',
     'Pass-through default',
     roundedSizePart(width, height),
-  ].join(' · ');
-}
-
-export function duplicateLayerSetupSummary(sourceLayer: NamedLayerMeta | null, name: string): string {
-  if (!sourceLayer) {
-    return 'No active layer';
-  }
-
-  return [
-    requiredName(name),
-    'Duplicate layer',
-    'From ' + sourceLayer.name,
-    layerRowMetaText(sourceLayer),
-  ].join(' · ');
-}
-
-export function renameLayerSetupSummary(sourceLayer: (Pick<Layer, 'name'> & LayerTypeMeta) | null, name: string): string {
-  if (!sourceLayer) {
-    return 'No active layer';
-  }
-
-  const trimmed = name.trim();
-  const action = !trimmed
-    ? 'Name required'
-    : trimmed === sourceLayer.name
-      ? 'Name unchanged'
-      : arrowText(sourceLayer.name, trimmed);
-
-  return [
-    action,
-    layerTypeLabel(sourceLayer),
-    'Rename only',
   ].join(' · ');
 }
 

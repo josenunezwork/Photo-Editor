@@ -5,7 +5,6 @@ import { createAdjustmentLayer, createGroupLayer, createLayerStyle, createRaster
 import { createVectorFill, createVectorStroke, shapePathFromRect } from '@/model/VectorContent';
 import {
   activeLayerStatusCopyText,
-  duplicateLayerSetupSummary,
   layerColorFilterOptionMeta,
   layerColorLabelName,
   layerFilterCountMeta,
@@ -26,7 +25,6 @@ import {
   layerVisibilityAnnouncement,
   newGroupSetupSummary,
   newLayerSetupSummary,
-  renameLayerSetupSummary,
 } from './layerMeta';
 
 function effect(id: string, enabled = true): AdjustmentNode {
@@ -240,78 +238,6 @@ describe('newGroupSetupSummary', () => {
   it('shows a required-name state for blank group names', () => {
     expect(newGroupSetupSummary('   ', null, null)).toBe(
       'Name required · Group layer · Empty stack container · Pass-through default · Document size',
-    );
-  });
-});
-
-describe('duplicateLayerSetupSummary', () => {
-  it('summarizes the source layer and requested duplicate name', () => {
-    const layer = createRasterLayer({
-      blendMode: 'multiply',
-      colorLabel: 'green',
-      height: 100,
-      name: 'Paint',
-      opacity: 0.65,
-      width: 100,
-    });
-
-    expect(duplicateLayerSetupSummary(layer, 'Paint copy')).toBe(
-      'Paint copy · Duplicate layer · From Paint · 65% · Multiply · Green',
-    );
-  });
-
-  it('summarizes group-layer duplication and blank-name recovery', () => {
-    const group = createGroupLayer({
-      blendMode: 'pass-through',
-      height: 100,
-      name: 'Effects',
-      opacity: 0.5,
-      width: 100,
-    });
-
-    expect(duplicateLayerSetupSummary(group, '   ')).toBe(
-      'Name required · Duplicate layer · From Effects · Group · 50% · Isolated',
-    );
-  });
-});
-
-describe('renameLayerSetupSummary', () => {
-  it('previews an actual layer rename', () => {
-    const layer = createRasterLayer({ height: 100, name: 'Retouch', width: 100 });
-
-    expect(renameLayerSetupSummary(layer, 'Cleanup')).toBe(
-      'Retouch → Cleanup · Raster layer · Rename only',
-    );
-  });
-
-  it('labels blank and unchanged rename states', () => {
-    const group = createGroupLayer({ height: 100, name: 'Masks', width: 100 });
-
-    expect(renameLayerSetupSummary(group, '   ')).toBe('Name required · Group layer · Rename only');
-    expect(renameLayerSetupSummary(group, 'Masks')).toBe('Name unchanged · Group layer · Rename only');
-  });
-
-  // The Rename Layer dialog carried the round's third copy of the layer-type ladder, and
-  // its ladder had no Smart Object rung at all: a placed document read as "Raster layer"
-  // in the one sentence that exists to confirm what you are about to rename. It now reads
-  // the same `layerTypeLabel` the panel and the status bar do, so a fourth rung cannot
-  // appear in one of them and not the others.
-  it('names a Smart Object rather than calling it a raster layer', () => {
-    const placed = createRasterLayer({ height: 600, name: 'Placed art', width: 800 });
-    placed.smartObject = createSmartObjectContent('hero.psd');
-
-    expect(renameLayerSetupSummary(placed, 'Hero')).toBe(
-      'Placed art → Hero · Smart Object layer · Rename only',
-    );
-  });
-
-  it('keeps the text ladder ahead of the Smart Object marker', () => {
-    const headline = createRasterLayer({ height: 600, name: 'Headline', width: 800 });
-    headline.smartObject = createSmartObjectContent('hero.psd');
-    headline.text = createTextContent(800, 600);
-
-    expect(renameLayerSetupSummary(headline, 'Title')).toBe(
-      'Headline → Title · Text layer · Rename only',
     );
   });
 });

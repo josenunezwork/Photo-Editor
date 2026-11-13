@@ -39,6 +39,10 @@ export function SaveProjectAsDialog({
   const [saveError, setSaveError] = useState<string | null>(null);
   const [outcome, setOutcome] = useState<Readonly<ProjectSaveOutcome> | null>(null);
   const fileNamePreview = projectFileNamePreview(fileName);
+  // The download name is shown only when it differs from what was typed (an
+  // added extension, replaced characters, a blank name); otherwise it only
+  // repeated the field.
+  const showFileNamePreview = fileNamePreview.downloadName !== fileName.trim();
 
   useLayoutEffect(() => {
     mountedRef.current = true;
@@ -134,7 +138,7 @@ export function SaveProjectAsDialog({
           <label className="text-[11px] text-muted" htmlFor="save-project-file-name">{SAVE_PROJECT_AS_DIALOG_COPY.fileName}</label>
           <div className="min-w-0">
             <input
-              aria-describedby="save-project-file-name-preview"
+              aria-describedby={showFileNamePreview ? 'save-project-file-name-preview' : undefined}
               className="focus-ring h-8 w-full rounded border border-border bg-input px-2 text-[12px] text-primary"
               readOnly={saving || outcome !== null}
               id="save-project-file-name"
@@ -146,15 +150,14 @@ export function SaveProjectAsDialog({
               ref={fileNameInputRef}
               value={fileName}
             />
-            <div className="mt-1 min-w-0 text-[11px] text-muted" id="save-project-file-name-preview">
-              <span className="numeric block truncate text-secondary">{fileNamePreview.note}</span>
-            </div>
+            {showFileNamePreview ? (
+              <div className="mt-1 min-w-0 text-[11px] text-muted" id="save-project-file-name-preview">
+                <span className="numeric block truncate text-secondary">{fileNamePreview.note}</span>
+              </div>
+            ) : null}
           </div>
         </div>
-        <div className="rounded border border-border bg-input px-3 py-2 text-[11px] leading-5 text-secondary">
-          <p>{SAVE_PROJECT_AS_DIALOG_COPY.archiveNote}</p>
-          <p className="mt-1">{SAVE_PROJECT_AS_DIALOG_COPY.copyNote}</p>
-        </div>
+        <p className="text-[11px] leading-5 text-secondary">{SAVE_PROJECT_AS_DIALOG_COPY.copyNote}</p>
         {saveError ? (
           <div className="rounded border border-danger bg-danger-surface px-3 py-2 text-[12px] text-primary" role="alert">
             {saveError}

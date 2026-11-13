@@ -3,7 +3,6 @@ import type { ProjectSaveOutcome } from '@/lib/project/projectSaveOutcome';
 export const SAVE_PROJECT_AS_DIALOG_COPY = {
   title: 'Save Project As',
   fileName: 'File name',
-  archiveNote: 'Project archives keep layers, masks, selections, and document state for offline editing.',
   cancelAction: 'Cancel',
   doneAction: 'Done',
   returnAction: 'Return to Editor',
@@ -20,7 +19,7 @@ export const SAVE_PROJECT_AS_DIALOG_COPY = {
    * handle, so a document opened from disk stops receiving Save. Both halves
    * are deliberate; saying them here is what makes the gesture informed.
    */
-  copyNote: 'Saving as a copy downloads the archive. If this document was opened from a file on this device, Save stops updating that file.',
+  copyNote: 'This downloads a copy, and Save stops updating any file on this device that this document was opened from.',
   saveAction: 'Download Copy',
   savingAction: 'Preparing Copy…',
   savingStatus: 'Preparing project copy for download…',

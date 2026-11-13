@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { readFileSync } from 'node:fs';
 
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import { fireEvent } from '@testing-library/dom';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -133,11 +133,14 @@ describe('SavedSelectionDialog slot ordinals', () => {
     expect(slotLabels()[1]).toMatch(/^Slot 2 · Shirt — /u);
   });
 
-  it('names the addressable slot in the stored-selection readout', async () => {
+  it('names the addressable slot once, in the source picker, and adds only the slot address below it', async () => {
     render(<SavedSelectionDialog />);
 
-    await screen.findByRole('combobox', { name: 'Stored selection' });
-    expect(screen.getByText(savedSelectionOptionLabel(agentEntryAtSlot(1)!, 1), { selector: 'p' })).toBeTruthy();
+    const source = await screen.findByRole('combobox', { name: 'Stored selection' });
+    const label = savedSelectionOptionLabel(agentEntryAtSlot(1)!, 1);
+    // The picker names the row; the readout under it no longer repeats the name.
+    expect(within(source).getByRole('option', { name: label })).toBeTruthy();
+    expect(screen.queryByText(label, { selector: 'p' })).toBeNull();
     expect(screen.getByText(/address this as slot 1\./u)).toBeTruthy();
   });
 });

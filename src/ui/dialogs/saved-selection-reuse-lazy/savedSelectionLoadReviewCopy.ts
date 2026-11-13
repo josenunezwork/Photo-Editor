@@ -1,7 +1,6 @@
 import { dimensionText } from '@/lib/shell/copyFormat';
 
 export const SAVED_SELECTION_LOAD_REVIEW_COPY = {
-  description: 'Combine stored selections one at a time. Each applied change has its own Undo step. Done keeps the changes.',
   source: 'Source',
   sourceLabel: 'Stored selection',
   combine: 'Combine',
@@ -24,6 +23,6 @@ export const SAVED_SELECTION_LOAD_REVIEW_COPY = {
 };
 
 export function savedSelectionLoadOutcome(sequence: number, name: string, publishedWithError: boolean): string {
-  return `Apply ${sequence.toString()}: “${name}” changed the selection. Each Apply is a separate Undo step.`
+  return `Apply ${sequence.toString()}: “${name}” changed the selection.`
     + (publishedWithError ? ' The action also reported an error.' : '');
 }

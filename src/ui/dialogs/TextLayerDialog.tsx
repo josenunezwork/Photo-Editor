@@ -2,7 +2,6 @@ import { useMemo, useRef } from 'react';
 import { AlignCenter, AlignLeft, AlignRight, Bold, Italic } from 'lucide-react';
 
 import { DialogButtons, Dialog, NumberInput, Select, ToggleGroup, Tooltip } from '@/ui/primitives';
-import { textLayerSetupSummary } from '@/lib/text/textOptions';
 import { buildFontCatalog, primaryFontFamily } from '@/lib/shell/fontCatalog';
 import { textAlignToggleItems, textStyleToggleMeta } from '@/lib/shell/toolStatus';
 import type { TextContent } from '@/model/Layer';
@@ -71,18 +70,7 @@ export function TextLayerDialog({
 
     return options;
   }, [fontFamily]);
-  const setupSummary = textLayerSetupSummary({
-    align,
-    bold,
-    color,
-    content,
-    fontFamily,
-    fontSize,
-    italic,
-    letterSpacing,
-    lineHeight,
-    name,
-  });
+  const missingReason = TEXT_LAYER_DIALOG_COPY.missingReason(name.trim().length > 0, content.trim().length > 0);
 
   return (
     <Dialog initialFocusRef={nameInputRef} open={open} onOpenChange={onOpenChange} title="Add Text Layer">
@@ -230,10 +218,8 @@ export function TextLayerDialog({
             <span className="font-mono text-[11px] uppercase">{color}</span>
           </label>
         </div>
-        <div className="rounded border border-border bg-input px-3 py-2 text-[11px] leading-5 text-secondary">
-          <div className="text-muted">New text layer</div>
-          <div className="numeric break-words text-primary">{setupSummary}</div>
-        </div>
+        {/* Why Create is off, readable without hovering; nothing while it is on. */}
+        {missingReason ? <p className="text-[11px] text-secondary">{missingReason}</p> : null}
         <DialogButtons actionLabel="Create" disabled={!canCreate} onCancel={() => onOpenChange(false)} />
       </form>
     </Dialog>

@@ -143,6 +143,23 @@ function percentText(target: number | null, source: number | null): string | nul
   return Math.round((roundedTarget / roundedSource) * 100).toString() + '%';
 }
 
+/**
+ * The size dialogs show a change line only when there is a change: with the
+ * document's own size in the fields there is no consequence to state, and the
+ * line used to open the dialog on "1600 × 1000 px → 1600 × 1000 px · No
+ * change", a restatement of the fields above it. Equality is taken on the SAME
+ * rounded values the deltas are taken on, so the line can never disagree with
+ * them; a null source never compares equal, so an unknown source still shows
+ * the target size.
+ */
+function sizeUnchanged(sourceWidth: number | null, sourceHeight: number | null, width: number, height: number): boolean {
+  const roundedSourceWidth = roundedDimension(sourceWidth);
+  const roundedSourceHeight = roundedDimension(sourceHeight);
+
+  return roundedSourceWidth !== null && roundedSourceHeight !== null
+    && roundedSourceWidth === roundedDimension(width) && roundedSourceHeight === roundedDimension(height);
+}
+
 export function canvasResizeSummary({
   anchor,
   height,
@@ -155,26 +172,17 @@ export function canvasResizeSummary({
   sourceHeight: number | null;
   sourceWidth: number | null;
   width: number;
-}): string {
+}): string | null {
+  if (sizeUnchanged(sourceWidth, sourceHeight, width, height)) {
+    return null;
+  }
+
   const widthDelta = deltaText(sourceWidth, width, 'W');
   const heightDelta = deltaText(sourceHeight, height, 'H');
-  const measuredDelta = widthDelta && heightDelta ? widthDelta + ', ' + heightDelta : 'Delta unknown';
-  /*
-   * A resize that changes nothing says so, rather than reporting "0 W, 0 H" — a
-   * delta of zero written as a measurement asks the reader to compare two
-   * numbers before learning that nothing has happened, and the dialog opens on
-   * this summary. Equality is taken on the SAME rounded values the
-   * deltas are taken on, so the sentence can never disagree with them; a null
-   * source cannot compare equal to a numeric target, which leaves 'Delta unknown'
-   * exactly where it was.
-   */
-  const unchanged = roundedDimension(sourceWidth) === roundedDimension(width)
-    && roundedDimension(sourceHeight) === roundedDimension(height);
-  const deltaPart = unchanged ? 'No change' : measuredDelta;
 
   return [
     arrowText(sizeText(sourceWidth, sourceHeight), sizeText(width, height)),
-    deltaPart,
+    widthDelta && heightDelta ? widthDelta + ', ' + heightDelta : 'Delta unknown',
     'Anchor ' + ANCHOR_LABELS[anchor],
   ].join(' · ');
 }
@@ -191,7 +199,11 @@ export function imageScaleSummary({
   sourceHeight: number | null;
   sourceWidth: number | null;
   width: number;
-}): string {
+}): string | null {
+  if (sizeUnchanged(sourceWidth, sourceHeight, width, height)) {
+    return null;
+  }
+
   const widthScale = percentText(width, sourceWidth);
   const heightScale = percentText(height, sourceHeight);
   const scalePart = widthScale && heightScale ? dimensionText(widthScale, heightScale, '') : 'Scale unknown';

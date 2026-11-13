@@ -90,11 +90,19 @@ export function ProjectSaveDetailsDialog({ visit, onClose, savepointLabel, saved
   />;
 
   const buttonClass = `focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-control bg-input px-3 text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-40 [@media(pointer:coarse)]:min-h-11`;
+  const primaryButtonClass = `focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-action-border bg-action px-3 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-action-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-40 [@media(pointer:coarse)]:min-h-11`;
+  // The shortened-for-display note shows only when something on screen was shortened.
+  const shortened = [destination?.fileName, destination?.openedFileName, attempt?.destination.fileName, attempt?.outcome?.fileName]
+    .some((text) => wasShortened(text, 1024))
+    || wasShortened(attempt?.refusal ?? attempt?.outcome?.reason, 2048)
+    || (savedProjectName !== null && savedProjectName.length > 1024);
+  // Three labelled rows rather than three bordered cards, and no description
+  // that only listed the three headings.
   return <Dialog open={true} onOpenChange={(open) => { if (!open) close(); }} title={COPY.title}
-    description={COPY.description} initialFocusRef={closeButtonRef} surfaceWidthClass="w-[min(560px,calc(100vw-32px))]">
-    <div className="mt-4 space-y-4 text-[12px] leading-5 text-primary" aria-busy={pending}>
-      <section className="space-y-2 rounded border border-border bg-input p-3">
-        <h3 className="font-medium">{COPY.nextSave}</h3>
+    initialFocusRef={closeButtonRef} surfaceWidthClass="w-[min(560px,calc(100vw-32px))]">
+    <div className="space-y-4 text-[12px] leading-5 text-primary" aria-busy={pending}>
+      <section aria-labelledby="project-save-next" className="space-y-1">
+        <h3 className="text-[11px] text-muted" id="project-save-next">{COPY.nextSave}</h3>
         {destination ? <>
           <p>{COPY.destination(destination)}</p>
           {destination.fileName ? <p className="break-words">{COPY.fileName}: {destination.fileName}</p> : null}
@@ -102,14 +110,14 @@ export function ProjectSaveDetailsDialog({ visit, onClose, savepointLabel, saved
           {destination.kind === 'opened-file' ? <p className="text-secondary">{COPY.permission}</p> : null}
         </> : null}
       </section>
-      <section className="space-y-2 rounded border border-border bg-input p-3">
-        <h3 className="font-medium">{COPY.lastSavepoint}</h3>
+      <section aria-labelledby="project-save-savepoint" className="space-y-1 border-t border-border pt-3">
+        <h3 className="text-[11px] text-muted" id="project-save-savepoint">{COPY.lastSavepoint}</h3>
         <p className="break-words">{savepointLabel}</p>
         {savedProjectName ? <p className="break-words">{projectSavePresentationText(savedProjectName)}</p> : null}
       </section>
-      <section className="space-y-2 rounded border border-border bg-input p-3">
-        <h3 className="font-medium">{COPY.latestAttempt}</h3>
-        <div role="status" aria-live="polite" aria-atomic="true" className="space-y-2">
+      <section aria-labelledby="project-save-attempt" className="space-y-1 border-t border-border pt-3">
+        <h3 className="text-[11px] text-muted" id="project-save-attempt">{COPY.latestAttempt}</h3>
+        <div role="status" aria-live="polite" aria-atomic="true" className="space-y-1">
           {!attempt ? <p>{COPY.noAttempt}</p> : <>
             <p>{attempt.pending ? COPY.pending : COPY.result(attempt)}</p>
             <p className="break-words">{COPY.fileName}: {attempt.destination.fileName}</p>
@@ -134,16 +142,23 @@ export function ProjectSaveDetailsDialog({ visit, onClose, savepointLabel, saved
           <span>{COPY.acknowledge}</span>
         </label>
       </div> : null}
-      <p className="text-secondary">{COPY.copyRecovery}</p>
-      <p className="text-[11px] text-secondary">{COPY.abbreviated}</p>
+      {/* A consequence only where it is one: Save Project As switches Save away
+          from an opened file. With a download destination nothing switches. */}
+      {destination?.kind === 'opened-file' ? <p className="text-secondary">{COPY.copyRecovery}</p> : null}
+      {shortened ? <p className="text-[11px] text-secondary">{COPY.abbreviated}</p> : null}
       {requestError ? <p role="alert" className="break-words rounded border border-danger bg-danger-surface p-3">{requestError}</p> : null}
       <div className={`${DIALOG_FOOTER_CLASS} flex-wrap`}>
         <button type="button" ref={closeButtonRef} className={buttonClass} onClick={close}>{COPY.close}</button>
         <button type="button" className={buttonClass} aria-disabled={!canSave} onClick={openSaveAs}>{COPY.saveAs}</button>
-        <button type="button" className={buttonClass} aria-disabled={!canSave} onClick={() => { void save(); }}>
+        <button type="button" className={primaryButtonClass} aria-disabled={!canSave} onClick={() => { void save(); }}>
           {pending ? COPY.saving : attempt ? COPY.saveAgain : COPY.save}
         </button>
       </div>
     </div>
   </Dialog>;
+}
+
+/** A presentation copy ends in the ellipsis only when projectSavePresentationText cut it. */
+function wasShortened(text: string | null | undefined, limit: number): boolean {
+  return typeof text === 'string' && text.length === limit && text.endsWith('…');
 }

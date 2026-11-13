@@ -7,7 +7,6 @@ import {
   EXPERIENCE_MODE_STORAGE_KEY,
   applyExperienceMode,
   experienceModeOption,
-  experienceModeSummary,
   experienceModeToggleMeta,
   isExperienceMode,
   loadExperienceMode,
@@ -150,7 +149,6 @@ describe('experience mode document and UI metadata', () => {
       },
     ]);
     expect(experienceModeOption('essentials').label).toBe('Essentials');
-    expect(experienceModeSummary('pro')).toBe('Pro · Full tools, precision panels, and automation.');
   });
 
   it('builds keyboard- and screen-reader-ready toggle metadata', () => {

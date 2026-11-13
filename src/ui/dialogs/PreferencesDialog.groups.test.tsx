@@ -17,13 +17,13 @@ import { PreferencesDialog } from './PreferencesDialog';
 
 afterEach(cleanup);
 
-function renderPreferences() {
+function renderPreferences(canResetWorkspace = true) {
   return render(
     <TooltipProvider>
       <PreferencesDialog
         appearance={DEFAULT_APPEARANCE}
         backgroundColor="#ffffff"
-        canResetWorkspace
+        canResetWorkspace={canResetWorkspace}
         experienceMode="pro"
         foregroundColor="#000000"
         onAccentChange={vi.fn()}
@@ -69,13 +69,47 @@ describe('PreferencesDialog groups', () => {
     expect(within(workspace).queryByRole('button', { name: 'Reset Colors' })).toBeNull();
   });
 
-  it('pairs Foreground and Background inside the Colors region', () => {
+  it('pairs Foreground and Background, and the Reset Colors that acts on them, inside the Colors region', () => {
     renderPreferences();
 
     const colors = screen.getByRole('region', { name: 'Colors' });
     expect(within(colors).getByText('Foreground')).toBeTruthy();
     expect(within(colors).getByText('Background')).toBeTruthy();
+    expect(within(colors).getByRole('button', { name: 'Reset Colors' })).toBeTruthy();
     expect(within(colors).queryByRole('checkbox')).toBeNull();
+  });
+
+  it('ends in one footer button, Done, styled as the primary', () => {
+    renderPreferences();
+
+    const done = screen.getByRole('button', { name: 'Done' });
+    const footer = done.parentElement;
+    expect(footer?.querySelectorAll('button')).toHaveLength(1);
+    expect(done.className).toContain('bg-accent-muted');
+  });
+
+  it('says why Reset Workspace is off beside it, and nothing while it is on', () => {
+    const view = renderPreferences(false);
+    const reason = 'Already the default layout.';
+
+    const reset = screen.getByRole('button', { name: 'Reset Workspace' });
+    expect((reset as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByText(reason)).toBeTruthy();
+    expect(reset.getAttribute('aria-describedby')).toBe(screen.getByText(reason).id);
+
+    view.unmount();
+    renderPreferences(true);
+    expect(screen.queryByText(reason)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Reset Workspace' }).getAttribute('aria-describedby')).toBeNull();
+  });
+
+  it('heads its sections without restating their controls', () => {
+    renderPreferences();
+
+    // The headers used to repeat the selected card ("Pro · Full tools, …",
+    // truncated) and the theme and accent ("Dark · Azure").
+    expect(screen.queryByText(/^Pro · /)).toBeNull();
+    expect(screen.queryByText(/^Dark · /)).toBeNull();
   });
 
   it('carries the workspace-experience note inside the region that names it', () => {
@@ -84,7 +118,10 @@ describe('PreferencesDialog groups', () => {
     const experience = screen.getByRole('region', { name: 'Workspace experience' });
     expect(within(experience).getByRole('button', { name: 'Use Essentials workspace' })).toBeTruthy();
     expect(within(experience).getByRole('button', { name: 'Use Pro workspace' })).toBeTruthy();
-    expect(within(experience).getByText(/Both workspaces use the same document/)).toBeTruthy();
+    // Read with each card (its accessible description), not printed under both.
+    const note = within(experience).getByText(/Both workspaces use the same document/);
+    expect(note.className).toContain('sr-only');
+    expect(within(experience).getByRole('button', { name: 'Use Pro workspace' }).getAttribute('aria-describedby')).toBe(note.id);
     // The region replaces the old inner role="group": one name for one thing.
     expect(screen.queryByRole('group', { name: 'Workspace experience' })).toBeNull();
   });

@@ -1,7 +1,7 @@
 import { useRef } from 'react';
 
 import { DialogButtons, Dialog, DraftNumberInput, Select } from '@/ui/primitives';
-import { DOCUMENT_SIZE_PRESETS, documentSetupSummary, presetMatchesSize, presetSizeLabel } from '@/lib/document/documentPresets';
+import { DOCUMENT_SIZE_PRESETS, presetMatchesSize, presetSizeLabel } from '@/lib/document/documentPresets';
 import type { NewDocumentFill } from '@/model/EditorValueTypes';
 
 import { SizeFields } from './SizeOnlyDialog';
@@ -39,7 +39,6 @@ export function DocumentSizeDialog({
   title,
   width,
 }: DocumentSizeDialogProps) {
-  const setupSummary = documentSetupSummary(width, height, dpi, fill);
   const widthInputRef = useRef<HTMLInputElement>(null);
 
   return (
@@ -112,10 +111,6 @@ export function DocumentSizeDialog({
             ]}
             value={fill}
           />
-        </div>
-        <div className="rounded border border-border bg-input px-3 py-2 text-[11px] leading-5 text-secondary">
-          <div className="text-muted">New canvas</div>
-          <div className="numeric text-primary">{setupSummary}</div>
         </div>
         <DialogButtons actionLabel={actionLabel} onCancel={() => onOpenChange(false)} />
       </form>

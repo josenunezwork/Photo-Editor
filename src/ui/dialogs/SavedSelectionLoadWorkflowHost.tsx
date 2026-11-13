@@ -166,8 +166,10 @@ export function SavedSelectionLoadWorkflowHost({ compact }: { compact: ReactNode
   if (!session) return request?.mode === 'load' ? null : compact;
   if (session.phase === 'compact') return compact;
   const Body = session.body;
+  const nothingStored = session.phase === 'ready' && (session.request.entries.deref()?.length ?? 0) === 0;
   return <Dialog open title={SAVED_SELECTION_DIALOG_COPY.titles.load}
-    description={SAVED_SELECTION_DIALOG_COPY.continuingLoadDescription} initialFocusRef={closeRef}
+    // With nothing stored, the body's one empty sentence is the whole message.
+    description={nothingStored ? undefined : SAVED_SELECTION_DIALOG_COPY.continuingLoadDescription} initialFocusRef={closeRef}
     onOpenChange={(open) => { if (!open) close(); }}>
     <div className="space-y-4" data-saved-selection-load-review="true" ref={surfaceRef}>
       {Body && session.phase === 'ready' ? <Body request={sessionRef.current?.request ?? session.request}
@@ -178,9 +180,11 @@ export function SavedSelectionLoadWorkflowHost({ compact }: { compact: ReactNode
           {session.phase === 'retired' ? COPY.departed : session.phase === 'failed' ? COPY.failed : COPY.loading}
         </p>
       </>}
+      {/* The primary sits last: Done (or Close) first, then the body's Apply.
+          With nothing stored the body offers no Apply, and Done is the primary. */}
       <div className="flex flex-wrap justify-end gap-2">
+        <button className={nothingStored ? DIALOG_SUBMIT_BUTTON_CLASS : DIALOG_CANCEL_BUTTON_CLASS} onClick={close} ref={closeRef} type="button">{session.phase === 'ready' ? COPY.done : COPY.close}</button>
         <div className="contents" ref={actionsRef} />
-        <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={close} ref={closeRef} type="button">{session.phase === 'ready' ? COPY.done : COPY.close}</button>
         {session.phase === 'failed' ? <button className={DIALOG_SUBMIT_BUTTON_CLASS} type="button" onClick={() => {
             const owned = sessionRef.current;
             if (!owned?.drain()) return;

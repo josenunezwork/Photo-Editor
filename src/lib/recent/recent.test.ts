@@ -246,7 +246,7 @@ describe('recentFilesOverviewMeta', () => {
 describe('recentFilesEmptyState', () => {
   it('offers opening a file when there are no recent entries', () => {
     expect(recentFilesEmptyState({ hasEntries: false, query: '' })).toEqual({
-      actionLabel: 'Open File',
+      actionLabel: null,
       body: 'Open an image or project and it will appear here for quicker re-picking.',
       kind: 'open-file',
       title: 'No recent files yet',

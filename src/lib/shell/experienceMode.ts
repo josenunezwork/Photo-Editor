@@ -197,11 +197,6 @@ export function experienceModeOption(mode: ExperienceMode): ExperienceModeOption
   return EXPERIENCE_MODE_OPTIONS.find((option) => option.value === mode) ?? EXPERIENCE_MODE_OPTIONS[1];
 }
 
-export function experienceModeSummary(mode: ExperienceMode): string {
-  const option = experienceModeOption(mode);
-  return option.label + ' · ' + option.description;
-}
-
 export function toggleExperienceMode(mode: ExperienceMode): ExperienceMode {
   return mode === 'essentials' ? 'pro' : 'essentials';
 }

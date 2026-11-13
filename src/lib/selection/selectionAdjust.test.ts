@@ -15,14 +15,14 @@ describe('selectionAdjustSummary', () => {
     })).toBe('No active selection');
   });
 
-  it('summarizes grow bounds clipped to the document', () => {
+  it('states only the grow result, clipped to the document', () => {
     expect(selectionAdjustSummary({
       documentHeight: 64,
       documentWidth: 100,
       kind: 'grow',
       radius: 12,
       selectionBounds: bounds,
-    })).toBe('80 × 40 px at x 12, y 10 → 100 × 64 px at x 0, y 0 · Grow 12 px');
+    })).toBe('100 × 64 px at x 0, y 0');
   });
 
   it('summarizes shrink bounds and possible empty output', () => {
@@ -32,7 +32,7 @@ describe('selectionAdjustSummary', () => {
       kind: 'shrink',
       radius: 6,
       selectionBounds: bounds,
-    })).toBe('80 × 40 px at x 12, y 10 → 68 × 28 px at x 18, y 16 · Shrink 6 px');
+    })).toBe('68 × 28 px at x 18, y 16');
 
     expect(selectionAdjustSummary({
       documentHeight: 100,
@@ -40,7 +40,7 @@ describe('selectionAdjustSummary', () => {
       kind: 'shrink',
       radius: 24,
       selectionBounds: bounds,
-    })).toBe('80 × 40 px at x 12, y 10 → may empty selection · Shrink 24 px');
+    })).toBe('May empty the selection');
   });
 
   it('labels feather and border as outer bounds guides', () => {
@@ -50,7 +50,7 @@ describe('selectionAdjustSummary', () => {
       kind: 'feather',
       radius: 10.4,
       selectionBounds: bounds,
-    })).toBe('80 × 40 px at x 12, y 10 → outer guide 100 × 60 px at x 2, y 0 · Feather 10 px');
+    })).toBe('Outer guide 100 × 60 px at x 2, y 0');
 
     expect(selectionAdjustSummary({
       documentHeight: 100,
@@ -58,7 +58,7 @@ describe('selectionAdjustSummary', () => {
       kind: 'border',
       radius: 8,
       selectionBounds: bounds,
-    })).toBe('80 × 40 px at x 12, y 10 → outer guide 96 × 56 px at x 4, y 2 · Border 8 px');
+    })).toBe('Outer guide 96 × 56 px at x 4, y 2');
   });
 
   it('summarizes zero-radius adjustments as unchanged', () => {
@@ -68,6 +68,13 @@ describe('selectionAdjustSummary', () => {
       kind: 'grow',
       radius: 0,
       selectionBounds: bounds,
-    })).toBe('80 × 40 px at x 12, y 10 → unchanged · Grow 0 px');
+    })).toBe('Unchanged');
+    expect(selectionAdjustSummary({
+      documentHeight: 100,
+      documentWidth: 120,
+      kind: 'border',
+      radius: 0,
+      selectionBounds: bounds,
+    })).toBe('Empty selection');
   });
 });
