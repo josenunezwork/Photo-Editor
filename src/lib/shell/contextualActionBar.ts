@@ -64,12 +64,9 @@ export interface ContextualActionBarVisibilityMeta {
 
 export interface ContextualActionBarItemMeta {
   ariaLabel: string;
-  command: ContextualCommandSuggestion['command'];
   emphasis: ContextualActionBarEmphasis;
-  group: string;
   id: string;
   label: string;
-  rationale: string;
   shortcut: string | null;
   suggestion: ContextualCommandSuggestion;
   tooltip: string;
@@ -77,15 +74,11 @@ export interface ContextualActionBarItemMeta {
 
 export interface ContextualActionBarMoreActionsMeta {
   ariaLabel: string;
-  label: string;
-  shortcut: string | null;
   tooltip: string;
 }
 
 export interface ContextualActionBarDisclosureMeta {
-  ariaExpanded: boolean;
   ariaLabel: string;
-  collapsed: boolean;
   label: string;
   nextCollapsed: boolean;
   tooltip: string;
@@ -106,13 +99,17 @@ function sentence(value: string, fallback: string): string {
   return /[.!?]$/.test(normalized) ? normalized : normalized + '.';
 }
 
+function wholeCount(value: number): number {
+  return Number.isFinite(value) ? Math.max(0, Math.floor(value)) : 0;
+}
+
 function countLabel(totalCommands: number): string {
-  const count = Number.isFinite(totalCommands) ? Math.max(0, Math.floor(totalCommands)) : 0;
+  const count = wholeCount(totalCommands);
   return count > 0 ? count.toString() + ' ' + (count === 1 ? 'command' : 'commands') : 'all commands';
 }
 
 export function contextualActionBarSuggestionCountLabel(suggestionCount: number): string {
-  const count = Number.isFinite(suggestionCount) ? Math.max(0, Math.floor(suggestionCount)) : 0;
+  const count = wholeCount(suggestionCount);
   return count.toString() + ' next ' + (count === 1 ? 'action' : 'actions');
 }
 
@@ -153,12 +150,9 @@ export function contextualActionBarItemMetas(
 
     return {
       ariaLabel: 'Run ' + label + '. ' + rationale + shortcutSentence,
-      command,
       emphasis: index === 0 ? 'primary' : 'secondary',
-      group: command.group,
       id: command.id,
       label,
-      rationale,
       shortcut,
       suggestion,
       tooltip: label + '. ' + rationale + (shortcut ? ' Shortcut: ' + shortcut + '.' : ''),
@@ -177,8 +171,6 @@ export function contextualActionBarMoreActionsMeta(
 
   return {
     ariaLabel: 'Open command center for more actions, ' + commands + shortcutAria,
-    label: 'More actions',
-    shortcut: normalizedShortcut,
     tooltip: 'Search ' + commands + ' in the command center' + shortcutTooltip,
   };
 }
@@ -198,9 +190,7 @@ export function contextualActionBarDisclosureMeta(collapsed: boolean, suggestion
     const countLabel = contextualActionBarSuggestionCountLabel(suggestionCount);
 
     return {
-      ariaExpanded: false,
       ariaLabel: 'Show contextual actions, ' + countLabel,
-      collapsed: true,
       label: countLabel,
       nextCollapsed: false,
       tooltip: 'Show suggested actions for the current document',
@@ -208,9 +198,7 @@ export function contextualActionBarDisclosureMeta(collapsed: boolean, suggestion
   }
 
   return {
-    ariaExpanded: true,
     ariaLabel: 'Hide contextual actions',
-    collapsed: false,
     label: 'Hide',
     nextCollapsed: true,
     tooltip: 'Collapse suggested actions to a compact control',

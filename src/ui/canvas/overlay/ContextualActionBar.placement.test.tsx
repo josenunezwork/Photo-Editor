@@ -64,9 +64,12 @@ describe('contextual action bar placement', () => {
   it('takes its right inset from the stage gutter, not from a private panel width', () => {
     const expanded = placementClass(false);
 
-    expect(expanded).toContain('sm:right-[calc(var(--editor-right-gutter,0px)+3.25rem)]');
-    // The bell needs its own column on a coarse pointer, where it is 44px wide.
-    expect(expanded).toContain('sm:[@media(pointer:coarse)]:right-[calc(var(--editor-right-gutter,0px)+4rem)]');
+    // UX11 D1: one column for the bell and the 44px Jobs launcher on BOTH
+    // pointers. The fine-only 3.25rem tier ran the strip 4px under the
+    // launcher at 1024x768 with the dock open.
+    expect(expanded).toContain('sm:right-[calc(var(--editor-right-gutter,0px)+4rem)]');
+    expect(expanded).not.toContain('+3.25rem)]');
+    expect(expanded).not.toContain('(pointer:coarse)]:right-[');
     // MenuBar's private offset and the custom property it fed are both gone.
     expect(expanded).not.toContain('--contextual-action-right');
   });
@@ -99,18 +102,102 @@ describe('contextual action bar placement', () => {
     expect((container.firstElementChild as HTMLElement).getAttribute('style')).toBeNull();
   });
 
-  it('keeps the primary action rationale readable on the accent wash', () => {
+  it('says the rationale once — in the tooltip and the accessible name, not as a second line on the chip', () => {
+    // UX11: the second line truncated mid-sentence at every measured viewport
+    // and made the strip taller than the gap below the Jobs launcher's seat.
+    const { container } = render(
+      <TooltipProvider>
+        <ContextualActionBar
+          collapsed={false}
+          commandCount={12}
+          onCollapsedChange={vi.fn()}
+          onMoreActions={vi.fn()}
+          onRun={vi.fn()}
+          suggestions={[SUGGESTION]}
+        />
+      </TooltipProvider>,
+    );
+    const chip = container.querySelector('[data-contextual-action]');
+
+    expect(chip?.textContent).toBe('Undo the last step');
+    expect(chip?.getAttribute('aria-label')).toBe('Run Undo the last step. You just painted a stroke.');
+  });
+
+  it('keeps no muted text on the accent wash', () => {
     // The primary chip is `bg-accent-surface`, which `check-ui-contract` rule 13
-    // treats as its own background — the class stack resets there and the wash
-    // ratios live only in `src/theme/tokens.css`. `text-muted` measures 4.24 on
-    // it, below the 4.5 AA floor for this 9px line; `text-secondary` is 5.55
-    // dark and 5.94 light.
+    // treats as its own background; `text-muted` measures 4.24 on it, below
+    // the 4.5 AA floor.
     const source = readFileSync(join(HERE, 'ContextualActionBar.tsx'), 'utf8');
 
-    expect(source).toContain('leading-3 text-secondary');
     for (const className of source.matchAll(/className="([^"]*)"/g)) {
       const classes = className[1] ?? '';
       expect(classes.includes('bg-accent-surface') && classes.includes('text-muted')).toBe(false);
     }
+  });
+});
+
+/**
+ * UX11 D2. jsdom lays nothing out, so the strip's overflow is stubbed: each
+ * chip asks for `CHIP_PX` and the section offers `sectionPx`. What is
+ * falsifiable is the rule — drop whole chips from the end until they fit, keep
+ * More and Hide, and let only the last chip standing truncate.
+ */
+const CHIP_PX = 120;
+
+function suggestionsOf(count: number): ContextualCommandSuggestion[] {
+  return Array.from({ length: count }, (_, index) => ({
+    command: { enabled: true, group: 'Edit', id: 'editor.test.' + index.toString(), run: vi.fn(), title: 'Step ' + index.toString() },
+    rationale: 'Because.',
+  }));
+}
+
+function renderSqueezed(sectionPx: number) {
+  const chipsIn = (element: HTMLElement) => element.querySelectorAll('[data-contextual-action]').length;
+  const scrollWidth = vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockImplementation(function (this: HTMLElement) {
+    return this.dataset['contextualActionBar'] === 'true' ? chipsIn(this) * CHIP_PX : 0;
+  });
+  const clientWidth = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(function (this: HTMLElement) {
+    return this.dataset['contextualActionBar'] === 'true' ? sectionPx : 0;
+  });
+  const { container } = render(
+    <TooltipProvider>
+      <ContextualActionBar
+        collapsed={false}
+        commandCount={12}
+        onCollapsedChange={vi.fn()}
+        onMoreActions={vi.fn()}
+        onRun={vi.fn()}
+        suggestions={suggestionsOf(3)}
+      />
+    </TooltipProvider>,
+  );
+  scrollWidth.mockRestore();
+  clientWidth.mockRestore();
+
+  return [...container.querySelectorAll<HTMLElement>('[data-contextual-action]')];
+}
+
+describe('contextual action bar on a narrow canvas', () => {
+  it('shows all three suggestions, none allowed to truncate, when they fit', () => {
+    const chips = renderSqueezed(3 * CHIP_PX);
+
+    expect(chips.map((chip) => chip.dataset['contextualAction'])).toEqual(['editor.test.0', 'editor.test.1', 'editor.test.2']);
+    expect(chips.some((chip) => chip.className.includes('min-w-0'))).toBe(false);
+  });
+
+  it('drops whole suggestions from the end, keeping More and Hide', () => {
+    const chips = renderSqueezed(2 * CHIP_PX + 10);
+
+    expect(chips.map((chip) => chip.dataset['contextualAction'])).toEqual(['editor.test.0', 'editor.test.1']);
+    expect(chips.some((chip) => chip.className.includes('min-w-0'))).toBe(false);
+    expect(document.querySelector('[aria-label^="Open command center"]')).not.toBeNull();
+    expect(document.querySelector('[aria-label="Hide contextual actions"]')).not.toBeNull();
+  });
+
+  it('keeps the first suggestion, alone allowed to truncate, when even one does not fit', () => {
+    const chips = renderSqueezed(CHIP_PX / 2);
+
+    expect(chips.map((chip) => chip.dataset['contextualAction'])).toEqual(['editor.test.0']);
+    expect(chips[0]?.className).toContain('min-w-0');
   });
 });

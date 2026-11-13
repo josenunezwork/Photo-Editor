@@ -1,9 +1,10 @@
-import { useLayoutEffect, useRef } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 
 import { ChevronDown, MoreHorizontal, Sparkles } from 'lucide-react';
 import { clsx } from 'clsx';
 
 import {
+  CONTEXTUAL_ACTION_BAR_MAX_ITEMS,
   contextualActionBarDisclosureMeta,
   contextualActionBarItemMetas,
   contextualActionBarMoreActionsMeta,
@@ -44,7 +45,11 @@ export function ContextualActionBar({
   const collapsedDisclosureRef = useRef<HTMLButtonElement>(null);
   const expandedDisclosureRef = useRef<HTMLButtonElement>(null);
   const previousCollapsedRef = useRef(collapsed);
+  const sectionRef = useRef<HTMLElement>(null);
+  const [fit, setFit] = useState({ count: CONTEXTUAL_ACTION_BAR_MAX_ITEMS });
   const actionMetas = contextualActionBarItemMetas(suggestions);
+  const shownMetas = actionMetas.slice(0, fit.count);
+  const metasKey = actionMetas.map((action) => action.id).join();
   const disclosureMeta = contextualActionBarDisclosureMeta(collapsed, actionMetas.length);
   const moreActionsMeta = contextualActionBarMoreActionsMeta(commandCount, SHORTCUTS.commandPalette);
 
@@ -57,12 +62,41 @@ export function ContextualActionBar({
     (collapsed ? collapsedDisclosureRef.current : expandedDisclosureRef.current)?.focus();
   }, [collapsed]);
 
+  /*
+    UX11 D2 — a narrow canvas drops whole suggestions from the END instead of
+    cutting labels mid-word. Each chip's min-width is its label's own width, so
+    a strip that cannot hold them all overflows; this removes the last chip
+    until it does not, before paint. The section's width comes from the seat,
+    never from its chips, so each resize (a fresh object, so an unchanged count
+    still re-measures) starts again from the top without feeding back into itself; an
+    observer reports once when it starts, so new suggestions start there too. Only the last chip standing may truncate.
+  */
+  useLayoutEffect(() => {
+    const section = sectionRef.current;
+
+    if (section && fit.count > 1 && section.scrollWidth > section.clientWidth) {
+      setFit({ count: fit.count - 1 });
+    }
+  }, [fit]);
+
+  useLayoutEffect(() => {
+    const section = sectionRef.current;
+
+    if (!section || typeof ResizeObserver === 'undefined') {
+      return;
+    }
+
+    const observer = new ResizeObserver(() => setFit({ count: CONTEXTUAL_ACTION_BAR_MAX_ITEMS }));
+    observer.observe(section);
+    return () => observer.disconnect();
+  }, [collapsed, metasKey]);
+
   if (collapsed) {
     return (
       <div className={CONTEXTUAL_ACTION_BAR_PLACEMENT_CLASS}>
         <Tooltip content={disclosureMeta.tooltip} side="top">
           <button
-            aria-expanded={disclosureMeta.ariaExpanded}
+            aria-expanded={false}
             aria-label={disclosureMeta.ariaLabel}
             className="focus-ring pointer-events-auto inline-flex h-8 items-center gap-1.5 rounded-full border border-accent-muted bg-panel px-3 text-[11px] font-medium text-accent-hover shadow-xl shadow-black/25 backdrop-blur-md transition-[background,border-color,transform] duration-150 ease-pro hover:-translate-y-0.5 hover:bg-hover [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:min-w-11"
             data-contextual-action-bar-collapsed="true"
@@ -82,44 +116,28 @@ export function ContextualActionBar({
     <div className={CONTEXTUAL_ACTION_BAR_PLACEMENT_CLASS}>
       <section
         aria-label="Suggested canvas actions"
-        className="pointer-events-auto flex min-w-0 max-w-[760px] flex-1 items-stretch gap-1 rounded-lg border border-border bg-panel p-1.5 shadow-xl shadow-black/25 backdrop-blur-md"
+        className="pointer-events-auto flex min-w-0 max-w-[760px] flex-1 gap-1 rounded-lg border border-border bg-panel p-1.5 shadow-xl shadow-black/25 backdrop-blur-md"
         data-contextual-action-bar="true"
+        ref={sectionRef}
       >
-        <div className="hidden w-[54px] shrink-0 flex-col items-center justify-center rounded border border-accent-muted bg-accent-surface text-accent-hover lg:flex">
-          <Sparkles aria-hidden="true" className="h-4 w-4" />
-          <span className="mt-0.5 text-[9px] font-semibold uppercase tracking-wide">Next</span>
-        </div>
-
-        {actionMetas.map((action, index) => (
+        {shownMetas.map((action, index) => (
           <Tooltip content={action.tooltip} key={'contextual-action-slot-' + index.toString()} side="top">
             <button
               aria-label={action.ariaLabel}
               className={clsx(
-                // Truncation floor: min-w keeps a chip from collapsing below a legible
-                // width, so two suggestions degrade evenly (both truncate) instead of
-                // one shrinking mid-word.
-                'focus-ring group min-w-[96px] rounded border px-2.5 py-1.5 text-left transition-[background,border-color,transform] duration-150 ease-pro hover:-translate-y-0.5',
+                'focus-ring group flex items-center whitespace-nowrap rounded border px-2.5 py-1.5 text-left transition-[background,border-color,transform] duration-150 ease-pro hover:-translate-y-0.5',
+                shownMetas.length === 1 && 'min-w-0',
                 action.emphasis === 'primary'
-                  ? 'flex flex-[1.35] border-accent-muted bg-accent-surface text-primary hover:bg-accent-muted'
-                  : 'hidden flex-1 border-border bg-input text-secondary hover:border-accent-muted hover:bg-hover hover:text-primary md:flex',
+                  ? 'flex-[1.35] border-accent-muted bg-accent-surface text-primary hover:bg-accent-muted'
+                  : 'flex-1 border-border bg-input text-secondary hover:border-accent-muted hover:bg-hover hover:text-primary',
               )}
               data-contextual-action={action.id}
               onClick={() => onRun(action.suggestion)}
               type="button"
             >
-              <span className="flex min-w-0 flex-1 flex-col justify-center">
-                <span className="truncate text-[11px] font-medium">{action.label}</span>
-                {action.emphasis === 'primary' ? (
-                  <span
-                    className="mt-0.5 block max-w-full truncate text-[9px] leading-3 text-secondary"
-                    data-contextual-action-rationale="true"
-                  >
-                    {action.rationale}
-                  </span>
-                ) : null}
-              </span>
+              <span className="flex-1 truncate text-[11px] font-medium">{action.label}</span>
               {action.shortcut ? (
-                <kbd className="numeric ml-2 hidden shrink-0 self-center rounded border border-border bg-panel px-1 py-0.5 text-[9px] leading-none text-muted xl:inline">
+                <kbd className="numeric ml-2 hidden shrink-0 rounded border border-border bg-panel px-1 py-0.5 text-[9px] leading-none text-muted xl:inline">
                   {action.shortcut}
                 </kbd>
               ) : null}
@@ -130,7 +148,7 @@ export function ContextualActionBar({
         <Tooltip content={moreActionsMeta.tooltip} side="top">
           <button
             aria-label={moreActionsMeta.ariaLabel}
-            className="focus-ring flex h-auto shrink-0 items-center gap-1 rounded border border-border bg-input px-2 text-[10px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+            className="focus-ring flex shrink-0 items-center gap-1 rounded border border-border bg-input px-2 text-[10px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
             onClick={onMoreActions}
             type="button"
           >
@@ -141,7 +159,7 @@ export function ContextualActionBar({
 
         <Tooltip content={disclosureMeta.tooltip} side="top">
           <button
-            aria-expanded={disclosureMeta.ariaExpanded}
+            aria-expanded
             aria-label={disclosureMeta.ariaLabel}
             className="focus-ring inline-flex shrink-0 items-center justify-center gap-1 rounded border border-transparent px-2 text-[10px] text-muted transition-colors duration-150 ease-pro hover:border-border hover:bg-hover hover:text-primary"
             onClick={() => onCollapsedChange(disclosureMeta.nextCollapsed)}

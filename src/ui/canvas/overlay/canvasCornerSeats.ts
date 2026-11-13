@@ -109,8 +109,13 @@ export const AUTOMATION_JOBS_LAUNCHER_SEAT = {
  * else, so it runs the strip underneath the Ask column whenever Ask is in
  * column presentation; `gutter + 0.75rem` is the same arithmetic for the dock
  * (the gutter is `panelWidth + 4`) and right for every other branch. The extra
- * 2.5rem on top of that reserves the notification bell's own column — without
- * it the bell is painted on the bar's "Hide" at 1024.
+ * 3.25rem on top of that reserves the bell's and the Jobs launcher's column —
+ * without it the bell is painted on the bar's "Hide" at 1024. It is the coarse
+ * column on BOTH pointers (UX11 D1): the launcher is 44 px wide on a fine
+ * pointer too, and a fine-only 3.25 rem tier ran the strip 4 px under it at
+ * 1024×768 with the dock open (strip x 64–680, Jobs x 676–720). The strip also
+ * stays one control row high (no rationale line), so its top sits below the
+ * launcher's seat and clears it even when a count badge widens the launcher.
  *
  * The phone tier is the fourth seat of the canvas's bottom-right stack: the
  * view bar at 0.75rem, the bell at 4.5rem, the Jobs launcher at 8.25rem, this
@@ -145,7 +150,7 @@ export const AUTOMATION_JOBS_LAUNCHER_SEAT = {
  * seat 4 lifts by the same inset (the sheet's peek strip spans the width there),
  * so the lifted Jobs launcher never rises into this strip.
  */
-export const CONTEXTUAL_ACTION_BAR_PLACEMENT_CLASS = 'pointer-events-none fixed bottom-[calc(var(--statusbar-h)+11.5rem+var(--agent-canvas-reply-peek-inset,0px))] left-3 right-3 z-30 flex justify-center sm:absolute sm:bottom-14 sm:[@media(pointer:coarse)]:bottom-[4.5rem] sm:left-[calc(var(--toolbar-w)+12px)] sm:right-[calc(var(--editor-right-gutter,0px)+3.25rem)] sm:[@media(pointer:coarse)]:right-[calc(var(--editor-right-gutter,0px)+4rem)]';
+export const CONTEXTUAL_ACTION_BAR_PLACEMENT_CLASS = 'pointer-events-none fixed bottom-[calc(var(--statusbar-h)+11.5rem+var(--agent-canvas-reply-peek-inset,0px))] left-3 right-3 z-30 flex justify-center sm:absolute sm:bottom-14 sm:[@media(pointer:coarse)]:bottom-[4.5rem] sm:left-[calc(var(--toolbar-w)+12px)] sm:right-[calc(var(--editor-right-gutter,0px)+4rem)]';
 
 /**
  * The view bar's own element, as `CanvasViewBar` marks it. Ask's manual card

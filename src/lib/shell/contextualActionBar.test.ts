@@ -87,20 +87,16 @@ describe('contextualActionBarItemMetas', () => {
 
     expect(metas).toHaveLength(2);
     expect(metas[0]?.suggestion).toBe(first);
-    expect(metas[0]?.command).toBe(first.command);
     expect(metas[0]).toMatchObject({
       ariaLabel: 'Run Auto Contrast. Improve light and contrast non-destructively. Shortcut A.',
       emphasis: 'primary',
-      group: 'Image',
       id: 'editor.image.auto-contrast',
       label: 'Auto Contrast',
-      rationale: 'Improve light and contrast non-destructively.',
       shortcut: 'A',
       tooltip: 'Auto Contrast. Improve light and contrast non-destructively. Shortcut: A.',
     });
     expect(metas[1]).toMatchObject({
       emphasis: 'secondary',
-      rationale: 'Try a polished color look.',
       shortcut: null,
       tooltip: 'Apply Vivid Look. Try a polished color look.',
     });
@@ -133,7 +129,7 @@ describe('contextualActionBarItemMetas', () => {
     const source = suggestion('a', 'Auto Contrast', '   ');
     const [meta] = contextualActionBarItemMetas([source]);
 
-    expect(meta?.rationale).toBe('Suggested for the current editor state.');
+    expect(meta?.tooltip).toBe('Auto Contrast. Suggested for the current editor state.');
     expect(meta?.ariaLabel).toBe('Run Auto Contrast. Suggested for the current editor state.');
     expect(source.rationale).toBe('   ');
   });
@@ -147,7 +143,7 @@ describe('contextualActionBarItemMetas', () => {
 
     expect(meta?.label).toBe('Edit Text');
     expect(meta?.ariaLabel).toBe('Run Edit Text. Edit content and type.');
-    expect(meta?.command.title).toBe('Focus Inspector Panel');
+    expect(meta?.suggestion.command.title).toBe('Focus Inspector Panel');
   });
 });
 
@@ -155,8 +151,6 @@ describe('contextualActionBarMoreActionsMeta', () => {
   it('builds count- and shortcut-aware command-center metadata', () => {
     expect(contextualActionBarMoreActionsMeta(357, 'Cmd+K')).toEqual({
       ariaLabel: 'Open command center for more actions, 357 commands, shortcut Cmd+K',
-      label: 'More actions',
-      shortcut: 'Cmd+K',
       tooltip: 'Search 357 commands in the command center (Cmd+K)',
     });
   });
@@ -164,8 +158,6 @@ describe('contextualActionBarMoreActionsMeta', () => {
   it('normalizes missing count and shortcut context', () => {
     expect(contextualActionBarMoreActionsMeta(Number.NaN, '  ')).toEqual({
       ariaLabel: 'Open command center for more actions, all commands',
-      label: 'More actions',
-      shortcut: null,
       tooltip: 'Search all commands in the command center',
     });
   });
@@ -182,9 +174,7 @@ describe('contextualActionBarSuggestionCountLabel', () => {
 describe('contextualActionBarDisclosureMeta', () => {
   it('describes the collapse action while suggestions are expanded', () => {
     expect(contextualActionBarDisclosureMeta(false, 3)).toEqual({
-      ariaExpanded: true,
-      ariaLabel: 'Hide contextual actions',
-      collapsed: false,
+        ariaLabel: 'Hide contextual actions',
       label: 'Hide',
       nextCollapsed: true,
       tooltip: 'Collapse suggested actions to a compact control',
@@ -193,9 +183,7 @@ describe('contextualActionBarDisclosureMeta', () => {
 
   it('describes the show action while suggestions are collapsed', () => {
     expect(contextualActionBarDisclosureMeta(true, 3)).toEqual({
-      ariaExpanded: false,
       ariaLabel: 'Show contextual actions, 3 next actions',
-      collapsed: true,
       label: '3 next actions',
       nextCollapsed: false,
       tooltip: 'Show suggested actions for the current document',
