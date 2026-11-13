@@ -71,6 +71,48 @@ def saturation(rgb):
     return np.where(v.max(-1) > 0, (v.max(-1) - v.min(-1)) / np.maximum(v.max(-1), 1e-9), 0.0)
 
 
+def disc(background, radius=35.0):
+    """An orange, textured disc drawn at 4x and averaged down in linear light over the given sRGB background (HxWx3), so
+    its edge pixels are true mixes of the surface and whatever is behind it. Returns the image and the disc's coverage."""
+    rng = np.random.default_rng(11)
+    scale = 4
+    yy, xx = np.mgrid[0:H * scale, 0:W * scale] / scale
+    inside = (yy - 60.0) ** 2 + (xx - 80.0) ** 2 < radius ** 2
+    cover = inside.reshape(H, scale, W, scale).mean(axis=(1, 3))
+    surface = NS["_rct_linear"](np.array((215, 85, 35))) * (1.0 + rng.normal(0.0, 0.04, (H, W, 1)))
+    linear = cover[..., None] * surface + (1.0 - cover[..., None]) * NS["_rct_linear"](np.asarray(background, float))
+    image = np.zeros((H, W, 4), np.uint8)
+    image[..., :3] = np.clip(np.rint(NS["_rct_encode"](np.clip(linear, 0, 1)) * 255), 0, 255)
+    image[..., 3] = 255
+    return image, cover
+
+
+def backgrounds():
+    white = np.full((H, W, 3), 245.0)
+    grain = np.clip(245.0 + np.random.default_rng(3).normal(0.0, 2.0, (H, W, 1)), 0, 255).repeat(3, axis=-1)
+    green = np.broadcast_to(np.array((70.0, 130.0, 60.0)), (H, W, 3)).copy()
+    ramp = np.linspace(0.0, 1.0, W)[None, :, None]
+    gradient = np.broadcast_to(np.array((235.0, 230.0, 220.0)) * (1.0 - ramp) + np.array((110.0, 135.0, 170.0)) * ramp, (H, W, 3)).copy()
+    return {"white": white, "grain": grain, "green": green, "gradient": gradient}
+
+
+def old_hue_pixels(pixels, where):
+    h, s = hue(pixels[..., :3]), saturation(pixels[..., :3])
+    return int((where & (np.abs((h - hue((215, 85, 35)) + 180.0) % 360.0 - 180.0) <= 25.0) & (s > 0.3)).sum())
+
+
+def roughness(lightness, row):
+    """Mean |difference| of lightness between 8-neighbours that are both on the row: how broken a line looks."""
+    steps = []
+    for dy, dx in ((0, 1), (1, 0), (1, 1), (1, -1)):
+        a = row[max(0, -dy):H - max(0, dy), max(0, -dx):W - max(0, dx)]
+        b = row[max(0, dy):, max(0, dx):][:a.shape[0], :a.shape[1]]
+        la = lightness[max(0, -dy):H - max(0, dy), max(0, -dx):W - max(0, dx)]
+        lb = lightness[max(0, dy):, max(0, dx):][:a.shape[0], :a.shape[1]]
+        steps.append(np.abs(la - lb)[a & b])
+    return float(np.concatenate(steps).mean())
+
+
 class RecolorToTarget(unittest.TestCase):
     def test_ciede2000_reference_pairs(self):
         # Sharma, Wu and Dalal (2005) test data.
@@ -140,7 +182,7 @@ class RecolorToTarget(unittest.TestCase):
         # Refinement and growth agree on this seam: with the default feather the refined result is the unrefined one.
         seam = recolor(image, short, (30, 70, 160))["pixels"]
         self.assertTrue((seam == recolor(image, short, (30, 70, 160), refine_edges=False)["pixels"]).all())
-        strict = recolor(image, short, (30, 70, 160), grow_px=0, refine_edges=False)
+        strict = recolor(image, short, (30, 70, 160), grow_px=0, refine_edges=False, unmix_edges=False)
         self.assertTrue((strict["pixels"][~short] == image[~short]).all())
         self.assertEqual(strict["measurements"]["grownPixels"], 0)
 
@@ -154,7 +196,7 @@ class RecolorToTarget(unittest.TestCase):
         self.assertEqual(refined["measurements"]["edgesRefined"], 1)
         self.assertGreater(float(blue(refined)[rim].mean()), 0.9, "the edge moved onto the panel's own edge")
         self.assertTrue((refined["pixels"][~panel] == image[~panel]).all(), "the backdrop is untouched")
-        plain = recolor(image, short, (30, 70, 160), grow_px=0, feather_px=0.0, refine_edges=False)
+        plain = recolor(image, short, (30, 70, 160), grow_px=0, feather_px=0.0, refine_edges=False, unmix_edges=False)
         self.assertFalse(blue(plain)[rim].any())
         self.assertEqual(plain["measurements"]["edgesRefined"], 0)
         # A soft mask is used as given.
@@ -179,11 +221,12 @@ class RecolorToTarget(unittest.TestCase):
             ("c75a6632b1fe0caf05c46e73", image, mask.astype(np.float32) * 0.9, dict(strength=0.7, feather_px=2.5)),
         ]
         for want, img, m, args in cases:
-            got = recolor(img, m, (30, 70, 160), refine_edges=False, **args)["pixels"]
+            got = recolor(img, m, (30, 70, 160), refine_edges=False, unmix_edges=False, **args)["pixels"]
             self.assertEqual(hashlib.sha256(got.tobytes()).hexdigest()[:24], want, args)
 
     def test_protect_mask_none_is_recolor_to_target_v5(self):
-        # sha256(pixels)[:24] of recolor-to-target-v5 with its defaults (edge refinement on), NumPy 1.26.4 / SciPy 1.13.1.
+        # sha256(pixels)[:24] of recolor-to-target-v5 with its defaults (edge refinement on) and unmix_edges=False,
+        # NumPy 1.26.4 / SciPy 1.13.1.
         image, mask = surface()
         short = np.zeros((H, W), bool)
         short[22:98, 32:128] = True
@@ -205,7 +248,7 @@ class RecolorToTarget(unittest.TestCase):
         ]
         for want, img, m, args in cases:
             for given in ({}, dict(protect_mask=None)):
-                got = recolor(img, m, (30, 70, 160), **args, **given)
+                got = recolor(img, m, (30, 70, 160), unmix_edges=False, **args, **given)
                 self.assertEqual(hashlib.sha256(got["pixels"].tobytes()).hexdigest()[:24], want, args)
                 self.assertEqual((got["measurements"]["protectedPixels"], got["measurements"]["protectEdgeUnmixed"]), (0, 0))
 
@@ -238,11 +281,13 @@ class RecolorToTarget(unittest.TestCase):
             h, s = hue(pixels[..., :3]), saturation(pixels[..., :3])
             return int((band & (np.abs((h - old_hue + 180.0) % 360.0 - 180.0) <= 25.0) & (s > 0.3)).sum())
 
-        by_hand = recolor(image, mask & ~label, (20, 33, 65))
+        by_hand = recolor(image, mask & ~label, (20, 33, 65), unmix_edges=False)
         protected = recolor(image, mask, (20, 33, 65), protect_mask=label)
         before, after = fringe(by_hand["pixels"]), fringe(protected["pixels"])
-        self.assertGreater(before, 40, "the hand-excluded label keeps a rim of the old colour")
+        self.assertGreater(before, 40, "the hand-excluded label keeps a rim of the old colour (v6)")
         self.assertLessEqual(after, 0.2 * before)
+        # With the outer contour unmixed, a hand-cut hole around the label leaves no rim either: the label is its background.
+        self.assertLessEqual(fringe(recolor(image, mask & ~label, (20, 33, 65))["pixels"]), 0.2 * before)
         self.assertGreater(protected["measurements"]["protectEdgeUnmixed"], 0)
         # The unmixed edge follows the mask's strength like the rest of the surface.
         self.assertTrue((recolor(image, mask, (20, 33, 65), strength=0.0, protect_mask=label)["pixels"] == image).all())
@@ -274,6 +319,157 @@ class RecolorToTarget(unittest.TestCase):
             kept_nearby = ndi.maximum_filter(np.where(label, lightness_in, -np.inf), size=5)
             ceiling = np.maximum(np.maximum(lightness_in, kept_nearby), float(lightness_out[surface_far].max()))
             self.assertLessEqual(float((lightness_out - ceiling)[band].max()), 0.5, target)
+
+    def test_unmix_edges_false_is_recolor_to_target_v6(self):
+        # sha256(pixels)[:24] of recolor-to-target-v6 with its defaults, NumPy 1.26.4 / SciPy 1.13.1; the four protect cases
+        # are new pins, the rest equal v5's above.
+        image, mask = surface()
+        short = np.zeros((H, W), bool)
+        short[22:98, 32:128] = True
+        holed = short.copy()
+        holed[50:56, 60:66] = False
+        kept = np.zeros((H, W), bool)
+        kept[50:60, 60:72] = True
+        label_image, label_mask, label = labelled()
+        cases = [
+            ("e7e534031885af4ac0f6f155", image, mask, {}),
+            ("62ac074927c759b4d4f43bdd", image, holed, {}),
+            ("e7e534031885af4ac0f6f155", image, mask, dict(refine_edges=False)),
+            ("4547691b1233c1d53a512a4a", image, mask, dict(protect_mask=kept)),
+            ("439a857f9eecb6b599edc56c", image, mask, dict(protect_mask=kept, grow_px=6, feather_px=4.0)),
+            ("89cd0ca59c36ff802ca83d57", label_image, label_mask, dict(protect_mask=label)),
+            ("665aea7a7db93eed033a9503", label_image, label_mask, dict(protect_mask=[label, kept], strength=0.6)),
+        ]
+        for want, img, m, args in cases:
+            got = recolor(img, m, (30, 70, 160), unmix_edges=False, **args)
+            self.assertEqual(hashlib.sha256(got["pixels"].tobytes()).hexdigest()[:24], want, sorted(args))
+            self.assertEqual(got["measurements"]["outerEdgeUnmixed"], 0)
+
+    def test_unmixes_the_outer_contour_on_white_coloured_and_gradient_backgrounds(self):
+        for name, background in backgrounds().items():
+            image, cover = disc(background)
+            # A segmentation mask a pixel short of the disc's edge.
+            mask = ndi.binary_erosion(cover >= 0.5)
+            edge = ndi.binary_dilation(cover > 0, iterations=3) & ~ndi.binary_erosion(cover >= 1.0, iterations=3)
+            v6 = recolor(image, mask, (20, 33, 65), unmix_edges=False)
+            v7 = recolor(image, mask, (20, 33, 65))
+            before, after = old_hue_pixels(v6["pixels"], edge), old_hue_pixels(v7["pixels"], edge)
+            self.assertGreater(before, 40, name)
+            self.assertLessEqual(after, 0.1 * before, name)
+            self.assertEqual(v7["measurements"]["outerEdgeSourceHuePixels"], after, name)
+            self.assertGreater(v7["measurements"]["outerEdgeUnmixed"], 0, name)
+            # No flecks: every edge pixel lies between the background behind it and the recoloured surface, in L*.
+            lightness = lab(v7["pixels"][..., :3])[..., 0]
+            behind = lab(np.rint(background).astype(np.uint8))[..., 0]
+            recoloured = float(np.median(lightness[ndi.binary_erosion(cover >= 1.0, iterations=4)]))
+            self.assertLessEqual(float((lightness - np.maximum(behind, recoloured))[edge].max()), 6.0, name)
+            self.assertGreaterEqual(float((lightness - np.minimum(behind, recoloured))[edge].min()), -6.0, name)
+            self.assertEqual(v7["measurements"]["outerEdgeFlecks"], 0, name)
+            # The background beyond the band is exactly as it was, and so is any pixel inside it with no surface in it.
+            beyond = ~ndi.binary_dilation(cover > 0, iterations=4)
+            self.assertTrue((v7["pixels"][beyond] == image[beyond]).all(), name)
+            self.assertTrue((v7["pixels"][cover == 0] == image[cover == 0]).all(), name)
+            self.assertTrue((v7["pixels"][..., 3] == image[..., 3]).all(), name)
+            self.assertTrue((recolor(image, mask, (20, 33, 65), strength=0.0)["pixels"] == image).all(), name)
+
+    def test_a_protect_mask_one_pixel_short_of_a_light_border_keeps_the_border_whole(self):
+        # A grey, textured surface (the case where v6 broke the border into a red line, abo-0058) with a label: a 1 px
+        # light border round a teal face, and a protect mask of the face alone.
+        rng = np.random.default_rng(5)
+        image = np.zeros((H, W, 4), np.uint8)
+        image[..., 3] = 255
+        image[..., :3] = np.clip(np.array((160, 165, 168)) * (1.0 + rng.normal(0.0, 0.04, (H, W, 1))), 0, 255)
+        border = np.zeros((H, W), bool)
+        border[40:71, 50:111] = True
+        face = np.zeros((H, W), bool)
+        face[41:70, 51:110] = True
+        border &= ~face
+        image[border, :3] = (246, 244, 240)
+        image[face, :3] = (30, 120, 140)
+        whole = np.ones((H, W), bool)
+        lightness = lab(image[..., :3])[..., 0]
+        v6 = recolor(image, whole, (160, 30, 40), protect_mask=face, unmix_edges=False)["pixels"]
+        v7 = recolor(image, whole, (160, 30, 40), protect_mask=face)
+        self.assertGreater(int((v6[border] != image[border]).any(-1).sum()), border.sum() // 2, "v6 recolours the border")
+        self.assertTrue((v7["pixels"][border] == image[border]).all(), "the whole light border is kept")
+        self.assertLessEqual(roughness(lab(v7["pixels"][..., :3])[..., 0], border), roughness(lightness, border))
+        self.assertTrue((v7["pixels"][face] == image[face]).all())
+        self.assertEqual(v7["measurements"]["protectedPixels"], int((face | border).sum()))
+        # The surface around it is recoloured right up to the border.
+        around = ndi.binary_dilation(border, iterations=2) & ~border & ~face
+        self.assertTrue((v7["pixels"][around][:, 0].astype(int) > v7["pixels"][around][:, 1].astype(int) + 40).all())
+
+    def test_a_kept_leg_at_the_outline_leaves_no_notch(self):
+        # A pale beige seat (anti-aliased onto white, like abo-0448) with a black leg kept where the seat meets the floor.
+        scale = 4
+        yy, xx = np.mgrid[0:H * scale, 0:W * scale] / scale
+        seat = (yy >= 20.4) & (yy < 70.3) & (xx >= 30.3) & (xx < 130.6)
+        leg = (yy >= 70.3) & (yy < 110) & (xx >= 60.5) & (xx < 72.5)
+        linear = np.where(seat[..., None], NS["_rct_linear"](np.array((205, 190, 175))), NS["_rct_linear"](np.array((250, 250, 250))))
+        linear = np.where(leg[..., None], NS["_rct_linear"](np.array((15, 15, 15))), linear)
+        linear = linear.reshape(H, scale, W, scale, 3).mean(axis=(1, 3))
+        image = np.zeros((H, W, 4), np.uint8)
+        image[..., :3] = np.clip(np.rint(NS["_rct_encode"](linear) * 255), 0, 255)
+        image[..., 3] = 255
+        seat_cover = seat.reshape(H, scale, W, scale).mean(axis=(1, 3))
+        kept = leg.reshape(H, scale, W, scale).mean(axis=(1, 3)) >= 0.5
+        result = recolor(image, seat_cover >= 0.5, (27, 43, 78), protect_mask=kept)
+        out = result["pixels"]
+        corner = (seat_cover >= 0.99) & ndi.binary_dilation(kept, iterations=3)
+        self.assertTrue((out[corner][:, 2].astype(int) > out[corner][:, 0].astype(int) + 20).all(), "no notch of beige at the junction")
+
+    def test_a_thin_bar_attached_to_the_surface_is_recoloured(self):
+        image, cover = disc(np.full((H, W, 3), 245.0), radius=25.0)
+        bar = np.zeros((H, W), bool)
+        bar[59:62, 100:150] = True  # 3 px wide, attached to the disc's right edge
+        image[bar & (cover < 1.0), :3] = image[60, 80, :3]
+        mask = (cover >= 0.5) | bar
+        out = recolor(image, mask, (20, 33, 65))["pixels"]
+        blue = out[..., 2].astype(int) > out[..., 0].astype(int)
+        self.assertGreaterEqual(float(blue[bar].mean()), 0.95)
+
+    def test_edge_measurements(self):
+        # A surface block whose mask stops two columns short of its edge, with growth and refinement off: those two
+        # columns keep the source hue, and v6 leaves exactly them.
+        image = np.zeros((H, W, 4), np.uint8)
+        image[..., 3] = 255
+        image[..., :3] = 245
+        image[:, :80, :3] = (215, 85, 35)
+        mask = np.zeros((H, W), bool)
+        mask[:, :78] = True
+        args = dict(grow_px=0, refine_edges=False, feather_px=0.0)
+        v6 = recolor(image, mask, (20, 33, 65), unmix_edges=False, **args)["measurements"]
+        self.assertEqual((v6["outerEdgeSourceHuePixels"], v6["outerEdgeFlecks"], v6["outerEdgeUnmixed"]), (2 * H, 0, 0))
+        v7 = recolor(image, mask, (20, 33, 65), **args)["measurements"]
+        self.assertEqual((v7["outerEdgeSourceHuePixels"], v7["outerEdgeFlecks"]), (0, 0))
+        self.assertGreaterEqual(v7["outerEdgeUnmixed"], 2 * H)
+        for key in ("protectEdgeSourceHuePixels", "protectEdgeFlecks", "outerEdgeUnmixed", "outerEdgeSourceHuePixels", "outerEdgeFlecks"):
+            self.assertIsInstance(v7[key], int, key)
+        self.assertEqual((v7["protectEdgeSourceHuePixels"], v7["protectEdgeFlecks"]), (0, 0))
+        self.assertEqual(len(v7), 16)
+        # A target of the surface's own hue, and a neutral surface, have no source hue to count.
+        self.assertEqual(recolor(image, mask, (235, 120, 60), unmix_edges=False, **args)["measurements"]["outerEdgeSourceHuePixels"], 0)
+        grey = image.copy()
+        grey[:, :80, :3] = 128
+        self.assertEqual(recolor(grey, mask, (20, 33, 65), unmix_edges=False, **args)["measurements"]["outerEdgeSourceHuePixels"], 0)
+        # A fleck is a band pixel the recolour made lighter or darker than both sides: a black one is planted in the result.
+        counts = NS["_rct_edge_counts"]
+        band = np.zeros((H, W), bool)
+        band[:, 76:82] = True
+        surface_side, other_side = np.zeros((H, W), bool), np.zeros((H, W), bool)
+        surface_side[:, 60:76], other_side[:, 82:100] = True, True
+        after = image.copy()
+        after[:, :80, :3] = (20, 33, 65)
+        after[60, 79, :3] = 0
+        found = counts(image, after[..., :3].reshape(-1, 3).copy(), (0, H, 0, W, band, surface_side, other_side), image[30:40, 10:20, :3].reshape(-1, 3), np.array((20.0, 33.0, 65.0)))
+        self.assertEqual(found, (0, 1))
+
+    def test_is_deterministic(self):
+        image, mask, label = labelled()
+        first = recolor(image, mask, (20, 33, 65), protect_mask=label)
+        second = recolor(image.copy(), mask.copy(), (20, 33, 65), protect_mask=[label.copy()])
+        self.assertTrue((first["pixels"] == second["pixels"]).all())
+        self.assertEqual(first["measurements"], second["measurements"])
 
     def test_takes_a_list_of_masks_in_any_mask_form(self):
         image, mask, label = labelled()
@@ -315,6 +511,7 @@ class RecolorToTarget(unittest.TestCase):
             lambda: recolor(image, mask, (0, 0, 0), strength=2),
             lambda: recolor(image, mask, (0, 0, 0), grow_px=9),
             lambda: recolor(image, mask, (0, 0, 0), refine_edges=1),
+            lambda: recolor(image, mask, (0, 0, 0), unmix_edges="yes"),
         ):
             self.assertRaises(ValueError, call)
 

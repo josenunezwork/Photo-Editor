@@ -13,11 +13,15 @@ neutral details stay and shaded or highlighted surface is still recoloured. A pa
 Details the caller names (protect_mask) are never recoloured, and their edge is unmixed: a pixel there is read as a mix of
 the local surface colour and the detail's own edge colour, in linear light, and only its surface share is recoloured, so
 the soft border a detail had in the photo keeps neither a rim of the old colour nor a cut-out step.
+
+The region's own outer contour is unmixed the same way (unmix_edges=True): the background around it is an implicit kept
+colour, estimated locally from the pixels beyond the edge, so an anti-aliased edge pixel keeps its background share and
+only its surface share is recoloured. Decisions are smoothed along each boundary, so a continuous outline stays continuous.
 """
 import numpy as _rct_np
 from scipy import ndimage as _rct_ndi
 
-RECOLOR_TO_TARGET_REVISION = "recolor-to-target-v6"
+RECOLOR_TO_TARGET_REVISION = "recolor-to-target-v7"
 _rct_MAX_PIXELS = 4_194_304
 _rct_MIN_PIXELS = 16
 _rct_SAMPLE = 200_000
@@ -36,6 +40,13 @@ _rct_GROW_SATURATION, _rct_GROW_HUE = 0.6, 0.04
 # Measured in .codex/gia-rough-edges.md (Lane 3).
 _rct_BAND_OUT, _rct_SURFACE_RADIUS, _rct_KEPT_RADIUS = 2, 4, 2
 _rct_MIN_APART, _rct_MAX_RESIDUAL, _rct_MAX_STRAY, _rct_MIN_COVER, _rct_NOISE = 0.05, 0.35, 0.1, 0.05, 2.0
+# Outer contour: the region's last _rct_OUTER_IN rows and the _rct_OUTER_OUT px outside it are unmixed against the local
+# background, read in windows of radius _rct_OUTER_RADIUS beyond the band. A kept detail first takes in up to _rct_EXTEND px
+# of adjoining pixels that look like it and unlike the surface; the fit of the two-colour mix is smoothed along a
+# boundary with a Gaussian of _rct_ALONG px; a fleck is more than _rct_FLECK L* beyond both colours either side; a
+# background pixel with less than _rct_FAINT surface share is left exactly as it was.
+# Measured in .codex/gia-rough-edges.md (Lane 4).
+_rct_OUTER_IN, _rct_OUTER_OUT, _rct_OUTER_RADIUS, _rct_EXTEND, _rct_ALONG, _rct_FLECK, _rct_FAINT = 2, 3, 5, 3, 1.5, 6.0, 0.05
 _rct_WHITE = _rct_np.array([0.95047, 1.0, 1.08883], _rct_np.float64)
 _rct_TO_XYZ = _rct_np.array([[0.4124564, 0.3575761, 0.1804375], [0.2126729, 0.7151522, 0.0721750], [0.0193339, 0.1191920, 0.9503041]], _rct_np.float64)
 
@@ -111,12 +122,13 @@ def _rct_protect(protect_mask, shape):
     return keep
 
 
-def _rct_local_stats(rgb_crop, select, radius, ys, xs, spread=False):
+def _rct_local_stats(rgb_crop, select, radius, ys, xs, spread=False, lut=None):
     """At each (ys, xs): the mean linear colour of the selected pixels in the (2*radius+1)^2 window around it, the share
     of the window they fill and, with spread=True, their per-channel variance. One float32 channel at a time, so a
-    4.19 MP crop stays well inside the sandbox's memory."""
+    4.19 MP crop stays well inside the sandbox's memory. lut maps the 0-255 values (default: linear light)."""
     size = 2 * radius + 1
-    lut = _rct_linear(_rct_np.arange(256)).astype(_rct_np.float32)
+    if lut is None:
+        lut = _rct_linear(_rct_np.arange(256)).astype(_rct_np.float32)
     floor = _rct_ndi.uniform_filter(select.astype(_rct_np.float32), size=size, mode="constant")
     cover = floor[ys, xs]
     _rct_np.maximum(floor, _rct_np.float32(1e-6), out=floor)
@@ -158,15 +170,220 @@ def _rct_protect_band(kept, region, visible):
     return y0, y1, x0, x1, band, from_surface, from_kept
 
 
+def _rct_trimmed(rgb_crop, select, radius):
+    """The selected pixels whose luminance is within 2.5 standard deviations of their own window's, so a stray shadow or
+    object at the edge of a background window does not set its colour. Two float32 crop buffers besides the luminance."""
+    size = 2 * radius + 1
+    lut = _rct_linear(_rct_np.arange(256)).astype(_rct_np.float32)
+    luminance = lut[rgb_crop[..., 0]] * _rct_np.float32(_rct_LUMA[0])
+    luminance += lut[rgb_crop[..., 1]] * _rct_np.float32(_rct_LUMA[1])
+    luminance += lut[rgb_crop[..., 2]] * _rct_np.float32(_rct_LUMA[2])
+    floor = _rct_np.maximum(_rct_ndi.uniform_filter(select.astype(_rct_np.float32), size=size, mode="constant"), _rct_np.float32(1e-6))
+    work = _rct_np.where(select, luminance, _rct_np.float32(0.0))
+    mean = _rct_ndi.uniform_filter(work, size=size, mode="constant")
+    mean /= floor
+    work *= work
+    square = _rct_ndi.uniform_filter(work, size=size, mode="constant")
+    del work
+    square /= floor
+    del floor
+    square -= mean * mean
+    luminance -= mean
+    del mean
+    luminance *= luminance
+    return select & (luminance <= 6.25 * _rct_np.maximum(square, 0.0) + _rct_np.float32(1e-6))
+
+
+def _rct_along(values, ys, xs, shape):
+    """values on boundary pixels (ys, xs), smoothed along the boundary: a Gaussian over the boundary's own pixels only."""
+    field = _rct_np.zeros(shape, _rct_np.float32)
+    where = _rct_np.zeros(shape, _rct_np.float32)
+    field[ys, xs], where[ys, xs] = values, 1.0
+    total = _rct_ndi.gaussian_filter(where, _rct_ALONG)[ys, xs]
+    return (_rct_ndi.gaussian_filter(field, _rct_ALONG)[ys, xs] / _rct_np.maximum(total, 1e-6)).astype(_rct_np.float64)
+
+
+def _rct_extend_kept(image, kept, reach, axis):
+    """A kept detail takes in up to _rct_EXTEND px of adjoining pixels, where the recolour would reach, that look like the
+    detail and unlike the surface: off the local surface colour by more than its texture; with less than
+    _rct_SURFACE_ABOVE of the surface's own saturation on a coloured surface, or lighter than the surface nearby on a
+    neutral one (a shadow beside a detail is the surface's own colour, darker, and stays surface); and not a mix of the
+    surface and the adjoining kept colour (those are unmixed instead). So a mask that stops a pixel short of a light
+    border keeps the whole border. Returns the extended mask and how many pixels joined."""
+    if not kept.any():
+        return kept, 0
+    pad = 2 * _rct_EXTEND + _rct_SURFACE_RADIUS + 2
+    rows, cols = _rct_np.flatnonzero(kept.any(axis=1)), _rct_np.flatnonzero(kept.any(axis=0))
+    height, width = kept.shape
+    y0, y1 = max(0, int(rows[0]) - pad), min(height, int(rows[-1]) + pad + 1)
+    x0, x1 = max(0, int(cols[0]) - pad), min(width, int(cols[-1]) + pad + 1)
+    square = _rct_np.ones((3, 3), bool)
+    k = kept[y0:y1, x0:x1].copy()
+    n = reach[y0:y1, x0:x1] & ~k
+    rgb = image[y0:y1, x0:x1, :3]
+    plain = (_rct_np.arange(256) / 255.0).astype(_rct_np.float32)
+    surface = reach[y0:y1, x0:x1] & ~_rct_ndi.binary_dilation(k, structure=square, iterations=_rct_EXTEND + 1)
+    joined = 0
+    for _ in range(_rct_EXTEND):
+        ys, xs = _rct_np.nonzero(_rct_ndi.binary_dilation(k, structure=square) & n & ~k)
+        if ys.size == 0:
+            break
+        mean, cover, variance = _rct_local_stats(rgb, surface, _rct_EXTEND + _rct_SURFACE_RADIUS, ys, xs, spread=True, lut=plain)
+        x = plain[rgb[ys, xs]].astype(_rct_np.float64)
+        noise = 3.0 * _rct_np.sqrt(variance.sum(-1))
+        # The adjoining kept colour: the mean of the kept pixels among the eight neighbours.
+        total, hits = _rct_np.zeros((ys.size, 3)), _rct_np.zeros(ys.size)
+        for dy in (-1, 0, 1):
+            for dx in (-1, 0, 1):
+                qy, qx = _rct_np.clip(ys + dy, 0, k.shape[0] - 1), _rct_np.clip(xs + dx, 0, k.shape[1] - 1)
+                near = k[qy, qx][:, None]
+                total += _rct_np.where(near, _rct_linear(rgb[qy, qx]), 0.0)
+                hits += near[:, 0]
+        hits = _rct_np.maximum(hits, 1.0)[:, None]
+        cs = _rct_linear(_rct_np.clip(_rct_np.rint(mean * 255.0), 0, 255).astype(_rct_np.uint8))
+        _, fit, _, close, _ = _rct_unmix(_rct_linear(rgb[ys, xs]), cs, total / hits, _rct_np.zeros((ys.size, 3)))
+        mix = (fit > 0.0) & ~close
+        join = (cover >= _rct_MIN_COVER) & (_rct_np.linalg.norm(x - mean, axis=-1) > _rct_np.maximum(noise, 0.1)) & ~mix
+        if float(_rct_np.linalg.norm(axis)) >= _rct_MIN_SURFACE:
+            join &= (_rct_chromaticity(_rct_linear(rgb[ys, xs])) - 1.0 / 3.0) @ axis / float(axis @ axis) < _rct_SURFACE_ABOVE
+        else:
+            join &= x.sum(-1) - mean.sum(-1) > noise
+        if not join.any():
+            break
+        k[ys[join], xs[join]] = True
+        joined += int(join.sum())
+    out = kept.copy()
+    out[y0:y1, x0:x1] = k
+    return out, joined
+
+
+def _rct_outer_band(region, kept, visible):
+    """Where the region meets whatever surrounds it (not a kept detail): the band to unmix, the surface's own pixels inside
+    it and the background beyond it, in a crop."""
+    if region is None or not region.any():
+        return None
+    pad = _rct_OUTER_OUT + _rct_OUTER_RADIUS + 2
+    rows, cols = _rct_np.flatnonzero(region.any(axis=1)), _rct_np.flatnonzero(region.any(axis=0))
+    height, width = region.shape
+    y0, y1 = max(0, int(rows[0]) - pad), min(height, int(rows[-1]) + pad + 1)
+    x0, x1 = max(0, int(cols[0]) - pad), min(width, int(cols[-1]) + pad + 1)
+    square = _rct_np.ones((3, 3), bool)
+    r, v = region[y0:y1, x0:x1], visible[y0:y1, x0:x1]
+    near = _rct_ndi.binary_dilation(r, structure=square, iterations=_rct_OUTER_OUT)
+    inner = _rct_ndi.binary_erosion(r, structure=square, iterations=_rct_OUTER_IN, border_value=1)
+    band = near & ~inner & v
+    from_surface, from_background = inner & v, ~near & v
+    if kept is not None:
+        k = kept[y0:y1, x0:x1]
+        # A kept detail's own edge is the protect band's; a kept pixel is never background.
+        band &= ~_rct_ndi.binary_dilation(k, structure=square, iterations=_rct_BAND_OUT)
+        from_surface &= ~_rct_ndi.binary_dilation(k, structure=square, iterations=_rct_BAND_OUT + 1)
+        from_background &= ~k
+    if not band.any():
+        return None
+    return y0, y1, x0, x1, band, from_surface, from_background
+
+
+def _rct_unmix(x, cs, cp, surface_variance, kept_variance=None):
+    """Reads each pixel x as f * cs + (1 - f) * cp in linear light. Returns f, how well the pixel fits that mix (0-1), the
+    implied surface part, whether the two colours are too close to unmix, and how near the pixel lies to the line
+    between them (0-1); see the band loop in recolor_to_target."""
+    span = cs - cp
+    apart = _rct_np.maximum((span * span).sum(-1), 1e-12)
+    length = _rct_np.sqrt(apart)
+    f = _rct_np.clip(((x - cp) * span).sum(-1) / apart, 0.0, 1.0)
+    residual = _rct_np.linalg.norm(x - cp - f[:, None] * span, axis=-1) / length
+    # The surface's own texture spreads it along the span too: a pixel within _rct_NOISE standard deviations of
+    # the local surface colour is all surface, and two colours closer than that cannot be unmixed.
+    noise = _rct_NOISE * _rct_np.sqrt((surface_variance * span * span).sum(-1) / apart)
+    if kept_variance is None:
+        f = 1.0 - _rct_np.clip(((1.0 - f) * length - noise) / _rct_np.maximum(length - noise, 1e-12), 0.0, 1.0)
+    else:
+        # A background's texture is a dead zone at its end of the span as well, so a background pixel stays as it was.
+        kept_noise = _rct_NOISE * _rct_np.sqrt((kept_variance * span * span).sum(-1) / apart)
+        f = _rct_np.clip((f * length - kept_noise) / _rct_np.maximum(length - noise - kept_noise, 1e-12), 0.0, 1.0)
+        noise = noise + kept_noise
+    # How well the pixel fits the two-colour mix: fully up to _rct_MAX_RESIDUAL, not at all from twice that. The surface
+    # part the mix implies must itself look like the surface: no channel below zero, and the local surface colour's
+    # chromaticity, so a third colour (a shadow, a backdrop) is not read as a mix.
+    own = x - (1.0 - f)[:, None] * cp
+    stray = _rct_np.maximum(-own, 0.0).sum(-1) / (x.sum(-1) + 1e-3)
+    hue = _rct_np.linalg.norm(_rct_chromaticity(_rct_np.maximum(own, 0.0)) - _rct_chromaticity(cs), axis=-1)
+    # Against a background the surface part of a nearly pure background pixel is too small to have a chromaticity of its
+    # own; its colour test fades in with its share.
+    stray += hue if kept_variance is None else hue * _rct_np.clip(f / 0.25, 0.0, 1.0)
+    line = _rct_np.clip(2.0 - residual / _rct_MAX_RESIDUAL, 0.0, 1.0)
+    fit = line * _rct_np.clip(2.0 - stray / _rct_MAX_STRAY, 0.0, 1.0)
+    return f, fit, own, length < _rct_np.maximum(_rct_MIN_APART, 2.0 * noise), line
+
+
+def _rct_hsv(rgb8):
+    """HSV hue (degrees), saturation and value of sRGB pixels."""
+    v = _rct_np.asarray(rgb8, _rct_np.float64) / 255.0
+    top, spread = v.max(-1), v.max(-1) - v.min(-1)
+    r, g, b = v[..., 0], v[..., 1], v[..., 2]
+    safe = _rct_np.maximum(spread, 1e-9)
+    hue = _rct_np.where(top == r, ((g - b) / safe) % 6.0, _rct_np.where(top == g, (b - r) / safe + 2.0, (r - g) / safe + 4.0)) * 60.0
+    return hue, _rct_np.where(top > 0.0, spread / _rct_np.maximum(top, 1e-9), 0.0), top
+
+
+def _rct_edge_counts(image, out_rgb, band, surface_rgb, target):
+    """On one unmixed boundary of the result: band pixels still carrying the source surface's hue (within 25 degrees of
+    its mean hue, with at least 0.3 saturation, or half the surface's own when it is paler than 0.3; zero for a surface
+    paler than 0.05 or a target of the same hue) and flecks the recolour made (more than _rct_FLECK L* lighter or darker
+    than both the local recoloured surface and the colour kept on the other side, where the source pixel was not)."""
+    if band is None:
+        return 0, 0
+    y0, y1, x0, x1, ring, from_surface, from_other = band
+    width = image.shape[1]
+    ys, xs = _rct_np.nonzero(ring)
+    after = out_rgb.reshape(-1, width, 3)[y0:y1, x0:x1]
+    hue, saturation, _ = _rct_hsv(surface_rgb)
+    paleness = float(_rct_np.median(saturation))
+    floor = 0.3 if paleness >= 0.3 else 0.5 * paleness
+    strong = saturation > floor
+    angle = _rct_np.radians(hue[strong])
+    mean_hue = float(_rct_np.degrees(_rct_np.arctan2(_rct_np.sin(angle).mean(), _rct_np.cos(angle).mean())) % 360.0) if strong.any() else 0.0
+
+    def old_hue(rgb):
+        h, s, v = _rct_hsv(rgb)
+        return (_rct_np.abs((h - mean_hue + 180.0) % 360.0 - 180.0) <= 25.0) & (s > floor) & (v >= 0.2)
+
+    hue_count = 0
+    if paleness >= 0.05 and strong.any() and not bool(old_hue(target[None, :])[0]):
+        hue_count = int(old_hue(after[ys, xs]).sum())
+    size = 2 * _rct_OUTER_RADIUS + 1
+    covers = [_rct_ndi.uniform_filter(select.astype(_rct_np.float32), size=size, mode="constant")[ys, xs] for select in (from_surface, from_other)]
+    known = (covers[0] > 1e-6) & (covers[1] > 1e-6)
+    beyond = []
+    lut = _rct_linear(_rct_np.arange(256)).astype(_rct_np.float32)
+    for rgb in (image[y0:y1, x0:x1, :3], after):
+        lightness = lut[rgb[..., 0]] * _rct_np.float32(_rct_LUMA[0])
+        lightness += lut[rgb[..., 1]] * _rct_np.float32(_rct_LUMA[1])
+        lightness += lut[rgb[..., 2]] * _rct_np.float32(_rct_LUMA[2])
+        dark = lightness <= 216.0 / 24389.0
+        linear_part = lightness[dark] * _rct_np.float32(24389.0 / 27.0)
+        _rct_np.cbrt(lightness, out=lightness)
+        lightness *= _rct_np.float32(116.0)
+        lightness -= _rct_np.float32(16.0)
+        lightness[dark] = linear_part
+        del dark, linear_part
+        sides = [_rct_ndi.uniform_filter(_rct_np.where(select, lightness, _rct_np.float32(0.0)), size=size, mode="constant")[ys, xs] / _rct_np.maximum(cover, 1e-6) for select, cover in zip((from_surface, from_other), covers)]
+        value = lightness[ys, xs]
+        del lightness
+        beyond.append((value > _rct_np.maximum(sides[0], sides[1]) + _rct_FLECK) | (value < _rct_np.minimum(sides[0], sides[1]) - _rct_FLECK))
+    return hue_count, int((known & beyond[1] & ~beyond[0]).sum())
+
+
 def recolor_to_target(image_rgba, edit_mask, target_srgb, *, match_lightness=True, strength=1.0, feather_px=1.0, keep_details=True, grow_px=2,
-                      refine_edges=True, protect_mask=None):
+                      refine_edges=True, protect_mask=None, unmix_edges=True):
     """Recolours the masked region to target_srgb (three values 0-255), keeping its shading as a luminance ratio.
 
     match_lightness=False keeps each pixel's own luminance and takes only the swatch's hue and chroma. strength (0-1)
     scales the change. keep_details=False recolours every masked pixel, including labels, lettering and fittings.
     grow_px (0-6, default 2) lets the mask reach that many pixels further, and fills holes in it, but only into pixels that are
     plainly the surface's own colour: a segmentation mask usually stops a pixel or two short of the edge and would leave a rim
-    of the old colour. grow_px=0 with refine_edges=False changes nothing outside edit_mask.
+    of the old colour. grow_px=0 with refine_edges=False and unmix_edges=False changes nothing outside edit_mask.
     feather_px (0-4) softens the inner edge of the mask; the weight never exceeds the mask, so outside pixels are untouched.
     refine_edges (default True) first moves a hard mask's edge onto the photo's own edge within 3 px (refine_mask_edges,
     shipped with this helper); grow and feather then work from that edge. A soft mask is used as given, and
@@ -174,7 +391,12 @@ def recolor_to_target(image_rgba, edit_mask, target_srgb, *, match_lightness=Tru
     protect_mask: one HxW mask, or a list of up to 4 (bool, uint8 0-255 or float 0-1), of details to keep (a label, piping,
     legs, handles). A pixel at >= 0.5 is never recoloured by the mask, its growth or its feather; within 2 px outside a protect
     edge, and on its outermost pixel row, a pixel that is a mix of the surface and the detail is recoloured in proportion
-    to its surface share and the detail's colour is left as it was. protect_mask=None is recolor-to-target-v5 exactly.
+    to its surface share and the detail's colour is left as it was.
+    unmix_edges (default True): on the region's last 2 rows and 3 px outside it, a pixel that reads as a mix of the surface
+    and the background beyond is recoloured in proportion to its surface share and keeps its background share (keep_details
+    does not hold it, the feather does not thin the contour, and a hard mask's refinement reaches no further); a kept detail
+    first takes in up to 3 px of adjoining pixels that look like it and unlike the surface; and whether a pixel is unmixed
+    is smoothed along each boundary. unmix_edges=False is recolor-to-target-v6 exactly.
     """
     image = _rct_np.asarray(image_rgba)
     if image.dtype != _rct_np.uint8 or image.ndim != 3 or image.shape[2] != 4:
@@ -202,13 +424,29 @@ def recolor_to_target(image_rgba, edit_mask, target_srgb, *, match_lightness=Tru
         raise ValueError("feather_px must be between 0 and 4")
     if not isinstance(refine_edges, bool):
         raise ValueError("refine_edges must be True or False")
+    if not isinstance(unmix_edges, bool):
+        raise ValueError("unmix_edges must be True or False")
     keep = None if protect_mask is None else _rct_protect(protect_mask, (height, width))
     kept = None if keep is None else keep >= 0.5
+    visible = image[..., 3] > 0
     # Only a hard mask has a stepped edge to move; a soft mask's own ramp is kept.
     refined = refine_edges and bool(_rct_np.isin(weight, (0.0, 1.0)).all())
     given = weight > 0.5
     if refined:
         weight = refine_mask_edges(image, weight, radius_px=3)
+    extended = 0
+    if unmix_edges and kept is not None:
+        # The surface's chromaticity axis, read as below from the region before the extension, tells the surface's own
+        # pixels apart from the detail's.
+        first = _rct_np.flatnonzero(((weight > 0.5) & visible & ~kept).ravel())
+        if first.size >= _rct_MIN_PIXELS:
+            first_axis = _rct_np.median(_rct_chromaticity(_rct_linear(image[..., :3].reshape(-1, 3)[first[:: max(1, first.size // _rct_SAMPLE)]])), axis=0) - 1.0 / 3.0
+            reach = _rct_ndi.binary_dilation(weight > 0.5, structure=_rct_np.ones((3, 3), bool), iterations=_rct_BAND_OUT) & visible
+            kept, extended = _rct_extend_kept(image, kept, reach, first_axis)
+            del reach
+            if extended:
+                keep = _rct_np.maximum(keep, kept.astype(_rct_np.float32))
+        del first
     # Fully transparent source pixels carry no colour to measure or move.
     inside = (weight > 0.5) & (image[..., 3] > 0)
     if kept is not None:
@@ -220,6 +458,7 @@ def recolor_to_target(image_rgba, edit_mask, target_srgb, *, match_lightness=Tru
     # inside the sandbox's memory.
     inside_index = _rct_np.flatnonzero(inside.ravel())
     sample = inside_index[:: max(1, inside_index.size // _rct_SAMPLE)]
+    del inside_index
     flat_rgb = image[..., :3].reshape(-1, 3)
     goal = _rct_lab(target)
     target_linear = _rct_linear(target)
@@ -255,9 +494,15 @@ def recolor_to_target(image_rgba, edit_mask, target_srgb, *, match_lightness=Tru
             weight.ravel()[joined] = 1.0
             # Counted against the caller's mask: a refined edge pixel lifted to full weight was already the caller's.
             grown = int((~given.ravel()[joined]).sum())
-    region = None if kept is None else (weight >= 0.5) & ~kept
-    # The feather softens the edge of the final mask, after it has grown, and never reaches past it.
+            del offset, saturation, off_axis, joined
+        del reach, candidates, open_
+    region = (weight >= 0.5) if kept is None else (weight >= 0.5) & ~kept
+    # The feather softens the edge of the final mask, after it has grown, and never reaches past it. Where the outer
+    # contour is unmixed the unfeathered weight is restored below, so the two never both thin an edge.
+    sharp = None
     if feather_px > 0:
+        if unmix_edges:
+            sharp = weight
         weight = _rct_np.minimum(_rct_ndi.gaussian_filter(weight, feather_px), weight)
     weight = _rct_np.where(image[..., 3] > 0, weight, 0.0) * float(strength)
     band = None
@@ -265,6 +510,9 @@ def recolor_to_target(image_rgba, edit_mask, target_srgb, *, match_lightness=Tru
         # A kept pixel is never recoloured by the mask, its growth or its feather; the mixed pixels along a kept
         # detail's edge are unmixed below instead.
         weight *= 1.0 - keep
+        if sharp is not None:
+            # Any protect weight, even a soft one under one half, also bounds the feather's restoration below.
+            sharp = _rct_np.where(keep > 0.0, 0.0, sharp)
         del keep
         band = _rct_protect_band(kept, region, image[..., 3] > 0)
         if band is not None:
@@ -274,6 +522,20 @@ def recolor_to_target(image_rgba, edit_mask, target_srgb, *, match_lightness=Tru
             # follows the surface beside it, also where the mask stopped short of the detail.
             band_reach = _rct_ndi.maximum_filter(crop, size=2 * _rct_BAND_OUT + 3)[band[4]].astype(_rct_np.float64)
             crop[band[4]] = 0.0
+    outer = _rct_outer_band(region, kept, visible)
+    if unmix_edges and outer is not None:
+        y0, y1, x0, x1, ring = outer[:5]
+        crop = weight[y0:y1, x0:x1]
+        outer_weight = crop[ring].astype(_rct_np.float64)
+        outer_reach = _rct_ndi.maximum_filter(crop, size=2 * _rct_OUTER_OUT + 3)[ring].astype(_rct_np.float64)
+        # A part of the region too thin to have surface pixels of its own nearby (a strap, a 3 px bar) is all contour: it
+        # takes the unfeathered weight, or the feather would leave it half recoloured.
+        thin_reach = outer_reach if sharp is None else _rct_ndi.maximum_filter(_rct_np.where(visible[y0:y1, x0:x1], sharp[y0:y1, x0:x1], 0.0) * float(strength), size=2 * _rct_OUTER_OUT + 3)[ring].astype(_rct_np.float64)
+        crop[ring] = 0.0
+        if refined:
+            # A hard mask's refinement tail beyond the band is replaced by the unmixing, so the background past it is untouched.
+            crop[~_rct_ndi.binary_dilation(region[y0:y1, x0:x1], structure=_rct_np.ones((3, 3), bool), iterations=_rct_OUTER_OUT)] = 0.0
+            weight[:y0], weight[y1:], weight[:, :x0], weight[:, x1:] = 0.0, 0.0, 0.0, 0.0
     # The surface's own pixels set the anchor and the measurements; a label or fitting is not part of "the colour".
     surface = surface_share(sample_linear) > 0.5
     if int(surface.sum()) < _rct_MIN_PIXELS:
@@ -301,16 +563,26 @@ def recolor_to_target(image_rgba, edit_mask, target_srgb, *, match_lightness=Tru
         # The blend is in linear light, so a feathered edge has no dark or bright seam.
         mixed = source_linear * (1.0 - w) + moved * w
         out_rgb[index] = _rct_np.clip(_rct_np.rint(_rct_encode(mixed) * 255.0), 0, 255).astype(_rct_np.uint8)
+    active = active_index.size
+    del active_index
+
+    def recoloured(linear):
+        return _rct_np.clip((linear @ _rct_LUMA / anchor)[:, None] * target_linear, 0.0, 1.0)
+
+    def surface_pixels(rgb_crop, select):
+        # The local surface colour comes from the surface's own pixels, not from details on it.
+        chosen = _rct_np.flatnonzero(select.ravel())
+        for start in range(0, chosen.size, _rct_BLOCK):
+            block = chosen[start:start + _rct_BLOCK]
+            share = surface_share(_rct_linear(rgb_crop.reshape(-1, 3)[block]))
+            select.ravel()[block[share <= 0.5]] = False
+        return select
+
     unmixed = 0
     if band is not None:
         y0, y1, x0, x1, ring, from_surface, from_kept = band
         rgb_crop = image[y0:y1, x0:x1, :3]
-        # The local surface colour comes from the surface's own pixels, not from details on it.
-        chosen = _rct_np.flatnonzero(from_surface.ravel())
-        for start in range(0, chosen.size, _rct_BLOCK):
-            block = chosen[start:start + _rct_BLOCK]
-            share = surface_share(_rct_linear(rgb_crop.reshape(-1, 3)[block]))
-            from_surface.ravel()[block[share <= 0.5]] = False
+        from_surface = surface_pixels(rgb_crop, from_surface)
         ys, xs = _rct_np.nonzero(ring)
         surface_mean, surface_cover, surface_variance = _rct_local_stats(rgb_crop, from_surface, _rct_SURFACE_RADIUS, ys, xs, spread=True)
         # Of the two rows, the one further from the local surface colour is the purer kept colour.
@@ -321,49 +593,128 @@ def recolor_to_target(image_rgba, edit_mask, target_srgb, *, match_lightness=Tru
         del deeper_mean, deeper_cover, deeper
         inside_kept = kept[y0:y1, x0:x1][ys, xs]
         band_index = (ys + y0) * width + (xs + x0)
-        del ring, from_surface, from_kept, ys, xs
-
-        def recoloured(linear):
-            return _rct_np.clip((linear @ _rct_LUMA / anchor)[:, None] * target_linear, 0.0, 1.0)
-
-        for start in range(0, band_index.size, _rct_BAND_BLOCK):
-            part_of = slice(start, start + _rct_BAND_BLOCK)
-            x = _rct_linear(flat_rgb[band_index[part_of]])
-            cs = surface_mean[part_of].astype(_rct_np.float64)
-            cp = kept_mean[part_of].astype(_rct_np.float64)
-            # Each band pixel is read as a mix f * (local surface colour) + (1 - f) * (local kept colour) in linear
-            # light, and only its surface part is recoloured: the pixel less its kept share, x - (1 - f) * kept, leaning
-            # on the local surface colour as f falls, so a pixel that is nearly all kept detail is nearly unchanged.
-            span = cs - cp
-            apart = _rct_np.maximum((span * span).sum(-1), 1e-12)
-            length = _rct_np.sqrt(apart)
-            f = _rct_np.clip(((x - cp) * span).sum(-1) / apart, 0.0, 1.0)
-            residual = _rct_np.linalg.norm(x - cp - f[:, None] * span, axis=-1) / length
-            # The surface's own texture spreads it along the span too: a pixel within _rct_NOISE standard deviations of
-            # the local surface colour is all surface, and two colours closer than that cannot be unmixed.
-            noise = _rct_NOISE * _rct_np.sqrt((surface_variance[part_of] * span * span).sum(-1) / apart)
-            f = 1.0 - _rct_np.clip(((1.0 - f) * length - noise) / _rct_np.maximum(length - noise, 1e-12), 0.0, 1.0)
-            # How well the pixel fits the two-colour mix: fully up to _rct_MAX_RESIDUAL, not at all from twice that.
-            # Without the surface's own pixels close by there is no evidence the pixel touches the surface at all.
-            # The surface part the mix implies must itself look like the surface: no channel below zero, and the local
-            # surface colour's chromaticity, so a third colour (a shadow, a backdrop) is not read as a mix.
-            own = x - (1.0 - f)[:, None] * cp
-            stray = _rct_np.maximum(-own, 0.0).sum(-1) / (x.sum(-1) + 1e-3)
-            stray += _rct_np.linalg.norm(_rct_chromaticity(_rct_np.maximum(own, 0.0)) - _rct_chromaticity(cs), axis=-1)
-            fit = _rct_np.clip(2.0 - residual / _rct_MAX_RESIDUAL, 0.0, 1.0) * _rct_np.clip(2.0 - stray / _rct_MAX_STRAY, 0.0, 1.0)
-            fit[(surface_cover[part_of] < _rct_MIN_COVER) | (kept_cover[part_of] <= 1e-6) | (length < _rct_np.maximum(_rct_MIN_APART, 2.0 * noise))] = 0.0
-            part = f[:, None] * own + (f * (1.0 - f))[:, None] * cs
-            mixed = _rct_np.clip(x + band_reach[part_of][:, None] * (recoloured(part) - part), 0.0, 1.0)
-            # A pixel that is not such a mix is left as it is inside a kept detail and takes the mask's own weight
-            # outside one.
-            other = x.copy()
-            outside = ~inside_kept[part_of] & (fit < 1.0)
-            if outside.any():
-                w = (band_weight[part_of][outside] * surface_share(x[outside]))[:, None]
-                other[outside] = x[outside] * (1.0 - w) + recoloured(x[outside]) * w
-            mixed = fit[:, None] * mixed + (1.0 - fit)[:, None] * other
-            out_rgb[band_index[part_of]] = _rct_np.clip(_rct_np.rint(_rct_encode(mixed) * 255.0), 0, 255).astype(_rct_np.uint8)
-            unmixed += int(((fit > 0.0) & (f > 1e-3)).sum())
+        band = (y0, y1, x0, x1, ring, from_surface, from_kept[0] | from_kept[1])
+        smooth = None
+        for rounds in ((0, 1) if unmix_edges else (1,)):
+            fits = []
+            for start in range(0, band_index.size, _rct_BAND_BLOCK):
+                part_of = slice(start, start + _rct_BAND_BLOCK)
+                x = _rct_linear(flat_rgb[band_index[part_of]])
+                cs = surface_mean[part_of].astype(_rct_np.float64)
+                cp = kept_mean[part_of].astype(_rct_np.float64)
+                # Each band pixel is read as a mix f * (local surface colour) + (1 - f) * (local kept colour) in linear
+                # light, and only its surface part is recoloured: the pixel less its kept share, x - (1 - f) * kept, leaning
+                # on the local surface colour as f falls, so a pixel that is nearly all kept detail is nearly unchanged.
+                f, fit, own, close, line = _rct_unmix(x, cs, cp, surface_variance[part_of])
+                # Without the surface's own pixels close by there is no evidence the pixel touches the surface at all.
+                gated = (surface_cover[part_of] < _rct_MIN_COVER) | (kept_cover[part_of] <= 1e-6) | close
+                fit[gated] = 0.0
+                if rounds == 0:
+                    fits.append(fit)
+                    continue
+                if smooth is not None:
+                    # A pixel of the region or the detail on the line between the two colours takes the decision of the
+                    # boundary around it, so a continuous outline is not broken into dashes; any other keeps its own.
+                    fit = _rct_np.where((line >= 1.0) & ~gated & member[part_of], smooth[part_of], fit)
+                part = f[:, None] * own + (f * (1.0 - f))[:, None] * cs
+                mixed = _rct_np.clip(x + band_reach[part_of][:, None] * (recoloured(part) - part), 0.0, 1.0)
+                # A pixel that is not such a mix is left as it is inside a kept detail and takes the mask's own weight
+                # outside one.
+                other = x.copy()
+                outside = ~inside_kept[part_of] & (fit < 1.0)
+                if outside.any():
+                    w = (band_weight[part_of][outside] * surface_share(x[outside]))[:, None]
+                    other[outside] = x[outside] * (1.0 - w) + recoloured(x[outside]) * w
+                mixed = fit[:, None] * mixed + (1.0 - fit)[:, None] * other
+                out_rgb[band_index[part_of]] = _rct_np.clip(_rct_np.rint(_rct_encode(mixed) * 255.0), 0, 255).astype(_rct_np.uint8)
+                unmixed += int(((fit > 0.0) & (f > 1e-3)).sum())
+            if rounds == 0:
+                raw = _rct_np.concatenate(fits)
+                member = inside_kept | region[y0:y1, x0:x1][ys, xs]
+                smooth = raw.copy()
+                smooth[member] = _rct_along(raw[member], ys[member], xs[member], ring.shape)
+                del fits, raw
+    # Counted now, so the protect band's crop masks are freed before the outer contour is worked on.
+    protect_counts = _rct_edge_counts(image, out_rgb, band, flat_rgb[surface_sample], target)
+    band = None
+    outer_unmixed = 0
+    if unmix_edges and outer is not None:
+        y0, y1, x0, x1, ring, from_surface, from_background = outer
+        rgb_crop = image[y0:y1, x0:x1, :3]
+        from_surface = surface_pixels(rgb_crop, from_surface.copy())
+        from_background = _rct_trimmed(rgb_crop, from_background, _rct_OUTER_RADIUS)
+        outer = (y0, y1, x0, x1, ring, from_surface, from_background)
+        ys, xs = _rct_np.nonzero(ring)
+        surface_mean, surface_cover, surface_variance = _rct_local_stats(rgb_crop, from_surface, _rct_OUTER_RADIUS, ys, xs, spread=True)
+        back_mean, back_cover, back_variance = _rct_local_stats(rgb_crop, from_background, _rct_OUTER_RADIUS, ys, xs, spread=True)
+        outer_index = (ys + y0) * width + (xs + x0)
+        outer_in = region[y0:y1, x0:x1][ys, xs]
+        # Where the region has no inner pixels of any colour nearby it is too thin to have an inside (a strap, a 3 px bar).
+        thin = _rct_ndi.uniform_filter(_rct_ndi.binary_erosion(region[y0:y1, x0:x1], structure=_rct_np.ones((3, 3), bool), iterations=_rct_OUTER_IN, border_value=1).astype(_rct_np.float32), size=2 * _rct_OUTER_RADIUS + 1, mode="constant")[ys, xs] < _rct_MIN_COVER
+        smooth = None
+        for rounds in (0, 1):
+            fits = []
+            for start in range(0, outer_index.size, _rct_BAND_BLOCK):
+                part_of = slice(start, start + _rct_BAND_BLOCK)
+                x = _rct_linear(flat_rgb[outer_index[part_of]])
+                cs = surface_mean[part_of].astype(_rct_np.float64)
+                cp = back_mean[part_of].astype(_rct_np.float64)
+                # The background is the kept colour here: the pixel keeps its background share and only its surface share
+                # is recoloured, by the same reading as a kept detail's edge.
+                f, fit, own, close, line = _rct_unmix(x, cs, cp, surface_variance[part_of], back_variance[part_of])
+                gated = (surface_cover[part_of] < _rct_MIN_COVER) | (back_cover[part_of] < _rct_MIN_COVER) | close
+                fit[gated] = 0.0
+                if rounds == 0:
+                    fits.append(fit)
+                    continue
+                # A pixel on the line between the two colours takes the decision of the boundary around it (a seam of a
+                # slightly different surface tone is not left behind); one off it, or without both colours close by,
+                # keeps its own.
+                fit = _rct_np.where((line >= 1.0) & ~gated, smooth[part_of], fit)
+                part = f[:, None] * own + (f * (1.0 - f))[:, None] * cs
+                mixed = _rct_np.clip(x + outer_reach[part_of][:, None] * (recoloured(part) - part), 0.0, 1.0)
+                # A pixel that is not such a mix (a trim, a reflection, a third colour) is treated as the region's
+                # interior if it is in the region (keep_details may hold it as a detail) and by its own weight, a refined
+                # edge's tail, beyond it.
+                other = x.copy()
+                w = _rct_np.where(outer_in[part_of], _rct_np.where(thin[part_of], thin_reach[part_of], outer_reach[part_of]), outer_weight[part_of])
+                moving = (fit < 1.0) & (w > 0.0)
+                if moving.any():
+                    w = (w[moving] * surface_share(x[moving]))[:, None]
+                    other[moving] = x[moving] * (1.0 - w) + recoloured(x[moving]) * w
+                mixed = fit[:, None] * mixed + (1.0 - fit)[:, None] * other
+                # Beyond the region a surface share under _rct_FAINT is not visible; the background stays exactly as it was.
+                faint = ~outer_in[part_of] & (f < _rct_FAINT)
+                mixed[faint] = x[faint]
+                out_rgb[outer_index[part_of]] = _rct_np.clip(_rct_np.rint(_rct_encode(mixed) * 255.0), 0, 255).astype(_rct_np.uint8)
+                outer_unmixed += int(((fit > 0.0) & (f > 1e-3)).sum())
+            if rounds == 0:
+                smooth = _rct_along(_rct_np.concatenate(fits), ys, xs, ring.shape)
+                del fits
+        if sharp is not None:
+            # Inside an unmixed contour the feather is undone as far as it reached, in proportion to the contour's fit.
+            field = _rct_np.zeros(ring.shape, _rct_np.float32)
+            field[ys, xs] = smooth
+            spread = _rct_ndi.maximum_filter(field, size=2 * int(_rct_np.ceil(2.0 * feather_px)) + 1)
+            del field
+            r = region[y0:y1, x0:x1] & ~ring & (spread > 0.0)
+            full = _rct_np.where(visible[y0:y1, x0:x1], sharp[y0:y1, x0:x1], 0.0) * float(strength)
+            # Band pixels (weight 0 here) were written by their own unmixing and are not touched again.
+            r &= (full > weight[y0:y1, x0:x1]) & (weight[y0:y1, x0:x1] > 0.0)
+            ry, rx = _rct_np.nonzero(r)
+            if ry.size:
+                index = (ry + y0) * width + (rx + x0)
+                lift = weight[y0:y1, x0:x1][ry, rx] + (full[ry, rx] - weight[y0:y1, x0:x1][ry, rx]) * spread[ry, rx]
+                source_linear = _rct_linear(flat_rgb[index])
+                w = (lift * surface_share(source_linear))[:, None]
+                out_rgb[index] = _rct_np.clip(_rct_np.rint(_rct_encode(source_linear * (1.0 - w) + recoloured(source_linear) * w) * 255.0), 0, 255).astype(_rct_np.uint8)
+            del spread, full, r
+        sharp = None
+    elif outer is not None:
+        y0, y1, x0, x1, ring, from_surface, from_background = outer
+        outer = (y0, y1, x0, x1, ring, surface_pixels(image[y0:y1, x0:x1, :3], from_surface), from_background)
+    del weight, flat_weight, sharp
+    outer_counts = _rct_edge_counts(image, out_rgb, outer, flat_rgb[surface_sample], target)
     result_lab = _rct_lab(out_rgb[surface_sample])
     after = _rct_np.median(result_lab, axis=0)
     reference = goal if match_lightness else _rct_np.array([after[0], goal[1], goal[2]])
@@ -379,10 +730,15 @@ def recolor_to_target(image_rgba, edit_mask, target_srgb, *, match_lightness=Tru
             "recoloredPixels": count,
             "grownPixels": grown,
             "detailPixelsKept": int(round((1.0 - float(surface.mean())) * count)),
-            "gamutClippedFraction": round(clipped_count / active_index.size, 6) if active_index.size else 0.0,
+            "gamutClippedFraction": round(clipped_count / active, 6) if active else 0.0,
             "lightnessMatched": int(bool(match_lightness)),
             "edgesRefined": int(refined),
             "protectedPixels": 0 if kept is None else int((kept & (image[..., 3] > 0)).sum()),
             "protectEdgeUnmixed": unmixed,
+            "protectEdgeSourceHuePixels": protect_counts[0],
+            "protectEdgeFlecks": protect_counts[1],
+            "outerEdgeUnmixed": outer_unmixed,
+            "outerEdgeSourceHuePixels": outer_counts[0],
+            "outerEdgeFlecks": outer_counts[1],
         },
     }
