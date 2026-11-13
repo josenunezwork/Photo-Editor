@@ -1,5 +1,5 @@
 import { writeFile } from 'node:fs/promises';
-import { expect, type Page, type TestInfo } from '@playwright/test';
+import { expect, type Locator, type Page, type TestInfo } from '@playwright/test';
 import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
 import { ASK_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { CREATIVE_PARTNER_HOST_COPY } from '@/ui/automation/agentRun/creative/partner/host/creativePartnerHostCopy';
@@ -54,19 +54,46 @@ export async function openPublicAsk(page: Page, entryPoint: 'editor' | 'hub' = '
 
 /**
  * `Open Ask` legitimately names two public controls: the top-bar entry that
- * opens Ask from the editor, and the peek strip's own return control that Ask
- * portals over the canvas while the editor panels are shown. Returning from the
- * editor panels is the strip's job, so scope the click to the strip rather than
- * disambiguating with `.first()`.
+ * opens Ask from the editor, and the card's own return control that Ask
+ * portals over the canvas while the editor panels are shown. Scope each click
+ * to its own control rather than disambiguating with `.first()`.
  */
 export function askCanvasStatus(page: Page) {
   return page.locator('[data-ask-canvas-status="true"]');
 }
 
-export async function returnToAskFromEditorPanels(page: Page) {
-  const reopen = askCanvasStatus(page).getByRole('button', { name: ASK_COPY.openAsk, exact: true });
-  await expectCcHitTarget(reopen);
-  await reopen.click();
+/**
+ * UX10 F1: with the editor panels shown, Ask's card stands over the canvas only
+ * while Ask needs the person (a refusal or decision, running or paused work, a
+ * save in progress or unconfirmed, a changed photo, a draft on screen). An idle
+ * Ask draws no card, and the top-bar Ask entry is the way back. The caller names
+ * the state it set up, so a card that should be there and is not (or the
+ * reverse) fails here instead of silently taking the other route.
+ */
+export async function returnToAskFromEditorPanels(page: Page, via: 'card' | 'top-bar') {
+  if (via === 'card') {
+    const reopen = askCanvasStatus(page).getByRole('button', { name: ASK_COPY.openAsk, exact: true });
+    await expectCcHitTarget(reopen);
+    await reopen.click();
+    return;
+  }
+  const entry = page.locator('[data-agent-run-topbar-shortcut]');
+  await expect(entry).toHaveAccessibleName(ASK_ENTRY_COPY.open);
+  await expectCcHitTarget(entry);
+  // The entry is on screen, so the shell has settled the panels presentation: an idle Ask has no card.
+  await expect(askCanvasStatus(page)).toHaveCount(0);
+  await entry.click();
+}
+
+/**
+ * UX10 A2: after a request, Mark Area is one of Ask's options inside More Options, unless the
+ * runtime asked for an area (then it is the one answer above the box). This opens it from there.
+ */
+export async function startMarkAreaFromOptions(host: Locator) {
+  await revealAskOptions(host);
+  const mark = host.getByRole('button', { name: ASK_COPY.markArea, exact: true });
+  await expectCcHitTarget(mark);
+  await mark.click();
 }
 
 /**

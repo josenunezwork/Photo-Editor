@@ -52,6 +52,16 @@ export const ASK_SHORT_CHROME = {
   truncateSource: '[@media(max-height:820px)]:truncate',
 } as const;
 
+/**
+ * The composer band leaves `sticky` while a disclosure inside it is open. Pinned to the bottom of an overflowing
+ * column, a band that has grown upward paints over whatever sits above it in flow — the decision band, whose
+ * buttons then pass every visibility check while a press at their centre lands on More Options. In flow, the column
+ * scrolls instead, and nothing the person must answer can be covered by an option they opened, whatever option
+ * forgets to close it. The submit sits above the disclosure's summary, so opening it never moves the submit down.
+ * Read from the DOM (`:has`), not from React state, so it holds from the frame the disclosure opens.
+ */
+export const ASK_COMPOSER_OPEN_FLOW = '[&:has(details[open])]:static';
+
 export interface AskWorkspaceFrameProps {
   readonly presentation: AskPresentation;
   readonly titleId: string;
@@ -86,7 +96,8 @@ export interface AskWorkspaceFrameProps {
  *   - composer — `shrink-0` and `sticky bottom-0`. The shrink order above
  *     already keeps it on screen; the sticky is the belt to that braces, so an
  *     unforeseen intrinsic minimum can push content past the frame without ever
- *     pushing the submit out of reach.
+ *     pushing the submit out of reach. While a disclosure in it is open (More
+ *     Options) it is not sticky: see `ASK_COMPOSER_OPEN_FLOW`.
  *
  * At or below `ASK_SHORT_CHROME_MAX_HEIGHT` the body's readable floor is the wrong
  * constant: at a 500 px layout height a 96 px body floor is the difference between
@@ -103,6 +114,6 @@ export function AskWorkspaceFrame({ presentation, titleId, header, body, decisio
     {/* A short visual viewport must scroll rather than collapse status and body controls to zero. */}
     <div className={taskWorkspaceActive ? 'flex min-h-0 flex-1 flex-col overflow-hidden' : `flex min-h-24 flex-1 flex-col overflow-y-auto overscroll-contain ${ASK_SHORT_CHROME.bodyFloor}`}>{body}</div>
     {!taskWorkspaceActive ? <><div className={`max-h-[45%] min-h-0 shrink-0 overflow-y-auto overscroll-contain ${ASK_SHORT_CHROME.decisionCap}`} data-ask-decision-band="true">{decision}</div>
-      <div className="sticky bottom-0 z-10 shrink-0 bg-panel" data-ask-composer-band="true">{composer}</div></> : null}
+      <div className={`sticky bottom-0 z-10 shrink-0 bg-panel ${ASK_COMPOSER_OPEN_FLOW}`} data-ask-composer-band="true">{composer}</div></> : null}
   </section>;
 }

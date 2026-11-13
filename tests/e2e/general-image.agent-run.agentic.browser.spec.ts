@@ -113,6 +113,19 @@ function phaseStatus(panel: Locator, phase: keyof typeof GENERAL_IMAGE_STATUS_CO
   return panel.and(panel.page().locator(`[data-general-image-phase="${phase}"]`)).filter({ hasText: GENERAL_IMAGE_STATUS_COPY[phase] });
 }
 
+/**
+ * UX10 B2: starting over asks first only when it would lose something (a passing result not yet kept, or a queued
+ * direction). After a Keep there is nothing to lose, so New Request opens the setup at once, no confirmation, with the
+ * request's words still in the box. The editable box is the signal that the setup is back before a capture.
+ */
+async function startNewRequestAfterKeep(page: Page, panel: Locator, goal: string) {
+  await panel.getByRole('button', { name: COPY.newTask, exact: true }).click();
+  const prompt = panel.getByRole('textbox', { name: SETUP_COPY.goal, exact: true });
+  await expect(prompt).toBeEditable();
+  await expect(prompt).toHaveValue(goal);
+  await expect(page.getByRole('dialog', { name: COPY.newAssignmentTitle, exact: true })).toHaveCount(0);
+}
+
 async function captureNativePixels(page: Page, expected: Buffer, tolerance = 0): Promise<Buffer> {
   const panel = page.locator('[data-general-image-task="true"]');
   const capture = panel.getByRole('button', { name: SETUP_COPY.useCurrentPhoto, exact: true });
@@ -382,9 +395,7 @@ test('general task repairs a candidate and publishes exact transparent output wi
   await expect.poll(() => page.evaluate(() => window.gimpshopAutomation?.getStatus().history.undoCount)).toBe(1);
   checking = true;
   async function capture(expected: Buffer, tolerance = 0) {
-    await panel.getByRole('button', { name: COPY.newTask, exact: true }).click();
-    await expect(page.getByRole('dialog', { name: COPY.newAssignmentTitle, exact: true })).toBeVisible();
-    await page.getByRole('dialog', { name: COPY.newAssignmentTitle, exact: true }).getByRole('button', { name: COPY.newAssignmentConfirm, exact: true }).click();
+    await startNewRequestAfterKeep(page, panel, 'Remove the left background and tint the remaining object green. Preserve partial transparency.');
     return captureNativePixels(page, expected, tolerance);
   }
   const expected = Buffer.from(candidate!.rgbaBase64, 'base64');
@@ -759,9 +770,7 @@ test('compound assignment keeps overlay and transparency steps with current-sour
   await keptSteps.scrollIntoViewIfNeeded();
   await page.screenshot({ path: testInfo.outputPath('compound-assignment-narrow.png') });
   await page.setViewportSize({ width: 1280, height: 800 });
-  await panel.getByRole('button', { name: COPY.newTask, exact: true }).click();
-  await expect(page.getByRole('dialog', { name: COPY.newAssignmentTitle, exact: true })).toBeVisible();
-  await page.getByRole('dialog', { name: COPY.newAssignmentTitle, exact: true }).getByRole('button', { name: COPY.newAssignmentConfirm, exact: true }).click();
+  await startNewRequestAfterKeep(page, panel, goal);
   const nativeB = await captureNativePixels(page, Buffer.from(candidates[1]!.rgbaBase64, 'base64'), 1);
   const nativeS = Buffer.from(sources[0]!.rgbaBase64, 'base64');
   for (const [key, expectedStatus, pixels] of [
@@ -941,10 +950,7 @@ test('all requirements completes one task from an incumbent reference and keeps 
   await expect.poll(() => nativeStatus(page)).toEqual({ layers: 2, visible: 2, hidden: 0, undo: 1, redo: 0 });
   await expect(phaseStatus(panel, 'published')).toBeVisible();
   await captureSettledTaskViews(page, panel, testInfo.outputPath.bind(testInfo), 'all-requirements-published');
-  await panel.getByRole('button', { name: COPY.newTask, exact: true }).click();
-  const newAssignment = page.getByRole('dialog', { name: COPY.newAssignmentTitle, exact: true });
-  await expect(newAssignment).toBeVisible();
-  await newAssignment.getByRole('button', { name: COPY.newAssignmentConfirm, exact: true }).click();
+  await startNewRequestAfterKeep(page, panel, goal);
   expect(await captureNativePixels(page, candidateBytes[0]!)).toEqual(candidateBytes[0]);
   await panel.getByRole('heading', { name: COPY.title, exact: true }).click();
   await page.keyboard.press('ControlOrMeta+z');
@@ -990,7 +996,8 @@ test('the cost field keeps its exact name and allowance description before and a
   await panel.getByRole('button', { name: SETUP_COPY.showSetup, exact: true }).click();
   const lockedCost = panel.getByRole('spinbutton', { name: SETUP_COPY.maximumCost, exact: true });
   await expect(lockedCost).toBeDisabled();
-  await expectReachableCostControl(page, panel, lockedCost, /shared assignment allowance/);
+  // UX10 B5: the readable "assignment" wording became "request"; the fact (one limit shared with follow-ups) is unchanged.
+  await expectReachableCostControl(page, panel, lockedCost, /image-service limit this request and its follow-ups share/);
 });
 
 test('an overdue ready task refuses a direction before its deadline timer runs and retains the draft', async ({ page }, testInfo) => {

@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-11-13T01:39:17.271Z",
-  "commit": "ef594b0d1bb04fb46c43ebb2a5af13cb70e29dab",
+  "generatedAt": "2026-11-13T14:57:36.739Z",
+  "commit": "152c8e3d76f91e884d5972803edffae23ea9fa85",
   "platform": "darwin",
   "contexts": {
     "desk1440": {
@@ -942,7 +942,7 @@
           "status": "ok",
           "tightInputs": 0,
           "truncated": 1,
-          "clipped": 11,
+          "clipped": 7,
           "unspaced": 0,
           "lowContrast": 0,
           "unnamed": 0,
@@ -1157,7 +1157,7 @@
         "panel.history": {
           "status": "ok",
           "tightInputs": 0,
-          "truncated": 1,
+          "truncated": 2,
           "clipped": 0,
           "unspaced": 1,
           "lowContrast": 0,

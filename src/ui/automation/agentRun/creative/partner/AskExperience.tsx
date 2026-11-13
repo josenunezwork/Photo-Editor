@@ -8,6 +8,7 @@ import { AskComposer } from './AskComposer';
 import { AskConversation } from './AskConversation';
 import { AskDecisionSlot } from './AskDecisionSlot';
 import { AskHeader, AskHeaderOptions } from './AskHeader';
+import { AskOptionsCloseContext } from './askOptionsClose';
 import { AskWorkspaceFrame, ASK_SHORT_CHROME } from './AskWorkspaceFrame';
 import { ASK_ANNOUNCEMENT_COPY, ASK_CONTROL_CLASS, ASK_COPY, ASK_ENGINE_STARTERS, ASK_IMAGE_STARTERS, ASK_STARTERS, ASK_REFUSAL_COPY, ASK_REQUEST_DRAFT_REFUSAL_COPY, askStageCopy } from './askCopy';
 import type { AskBodyView, AskExperienceProps } from './askPresentationTypes';
@@ -42,6 +43,19 @@ export function AskExperience(props: AskExperienceProps) {
   const [sentOnce, setSentOnce] = useState(false);
   const [optionsOpen, setOptionsOpen] = useState(false);
   const optionsRef = useRef<HTMLDetailsElement | null>(null);
+  const optionsSummaryRef = useRef<HTMLElement | null>(null);
+  // Closes More Options after an option starts something outside it. Focus inside the closing content would be
+  // stranded on a hidden control, so it moves to the summary; an action that opens something focusable then takes it.
+  const closeOptions = useCallback(() => {
+    const options = optionsRef.current;
+    if (!options?.open) return;
+    const summary = optionsSummaryRef.current;
+    const focused = options.ownerDocument.activeElement;
+    const stranded = focused !== null && focused !== summary && options.contains(focused);
+    options.open = false;
+    setOptionsOpen(false);
+    if (stranded) summary?.focus({ preventScroll: true });
+  }, []);
   const priorBody = useRef(activeBody);
   const priorPresentation = useRef(presentation);
   const failureSequence = useRef(0);
@@ -136,6 +150,7 @@ export function AskExperience(props: AskExperienceProps) {
   const submit = () => {
     if (!canSubmit) return;
     setSentOnce(true);
+    closeOptions();
     if (action === 'steer' && draft.context) emit({ type: 'steer', text: draft.text, context: draft.context });
     else emit({ type: 'submit', text: draft.text, context: unboundAdmission ? null : draft.context });
   };
@@ -386,21 +401,27 @@ export function AskExperience(props: AskExperienceProps) {
           mounted, so an open review keeps its state. */}
       <details ref={optionsRef} data-ask-advanced="true" data-ask-header-options="true"
         className="border-t border-border bg-panel" onToggle={event => setOptionsOpen(event.currentTarget.open)}>
-        <summary className="focus-ring min-h-11 cursor-pointer px-3 py-3 text-[12px] text-primary">{ASK_COPY.moreOptions}</summary>
+        <summary ref={optionsSummaryRef} className="focus-ring min-h-11 cursor-pointer px-3 py-3 text-[12px] text-primary">{ASK_COPY.moreOptions}</summary>
+        {/* An option that starts something in the conversation or the decision area closes the disclosure (Latest
+            Request, Mark Area, Stop here; Compare and the series action through the context). The switcher and
+            involvement are settings and leave it open, as do Reviewed Areas… and Follow This Edit…, which open their
+            review inside it. */}
+        <AskOptionsCloseContext.Provider value={closeOptions}>
         <div className="grid max-h-[35vh] gap-3 overflow-y-auto overscroll-contain border-t border-border p-3">
           <AskHeaderOptions view={view} activeBody={displayBody} onBodyChange={changeBody} onInput={input => { emit(input); }}
             bodyId={`${id}-body`} conversationButtonRef={conversationButtonRef} />
           {simplifiedEmpty ? <p className="text-[12px] leading-5 text-secondary">{ASK_COPY.conversationEmptyBody}</p> : null}
           {simplifiedEmpty ? <p className="text-[12px] leading-5 text-secondary">{ASK_COPY.conversationEmptyExample}</p> : null}
           {displayBody === 'conversation' && hasRequests || markOffered && !markAnswers || stopSettled ? <div data-ask-option-actions="true" className="flex flex-wrap gap-2">
-            {displayBody === 'conversation' && hasRequests ? <button type="button" className={ASK_CONTROL_CLASS} onClick={latestRequest}>{ASK_COPY.latestRequest}</button> : null}
-            {markOffered && !markAnswers ? <button type="button" className={ASK_CONTROL_CLASS} onClick={onMarkArea}>{ASK_COPY.markArea}</button> : null}
-            {stopSettled ? <button type="button" className={ASK_CONTROL_CLASS} onClick={() => emit({ type: 'stop' })}>{ASK_COPY.stop}</button> : null}
+            {displayBody === 'conversation' && hasRequests ? <button type="button" className={ASK_CONTROL_CLASS} onClick={() => { closeOptions(); latestRequest(); }}>{ASK_COPY.latestRequest}</button> : null}
+            {markOffered && !markAnswers ? <button type="button" className={ASK_CONTROL_CLASS} onClick={() => { closeOptions(); onMarkArea?.(); }}>{ASK_COPY.markArea}</button> : null}
+            {stopSettled ? <button type="button" className={ASK_CONTROL_CLASS} onClick={() => { closeOptions(); emit({ type: 'stop' }); }}>{ASK_COPY.stop}</button> : null}
           </div> : null}
           {!simplifiedEmpty ? slots?.optionActions : null}
           {slots?.legacySwitch}
           {slots?.advanced}
         </div>
+        </AskOptionsCloseContext.Provider>
       </details>
     </>} />;
 }

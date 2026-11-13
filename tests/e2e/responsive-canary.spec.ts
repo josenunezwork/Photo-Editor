@@ -3,6 +3,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
 import { getBlendModeDefinition } from '@/engine/blendModes';
 import { TOOLBAR_COPY } from '@/ui/layout/toolbarCopy';
+import { LAYER_FIND_TOOLS_COPY } from '@/ui/panels/layerFindTools';
 
 import {
   assertNoViewportOverflow,
@@ -497,7 +498,12 @@ test('Cmd and Ctrl K stay with an editable layer search instead of opening Comma
   await openFreshEditor(page);
   await openLayeredSample(page);
 
+  // UX10 C1: the seven-layer sample keeps its find tools behind Find Layers; revealing them focuses the search.
+  const findLayers = page.getByRole('button', { exact: true, name: LAYER_FIND_TOOLS_COPY.reveal });
+  await expectHitTarget(findLayers);
+  await findLayers.click();
   const layerSearch = page.getByRole('searchbox', { name: 'Search layers' });
+  await expect(layerSearch).toBeFocused();
   // CP17 renamed the palette's public identity to Search Commands; import it
   // rather than pinning the retired literal, which matched nothing and let the
   // negative half of this canary pass vacuously.

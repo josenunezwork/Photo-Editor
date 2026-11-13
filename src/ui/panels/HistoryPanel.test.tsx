@@ -30,6 +30,7 @@ import {
 } from './historyPanelCopy';
 import { inadmissibleProseTokens } from '@/theme/proseAdmission';
 import { HISTORY_BASELINE_LABEL } from '@/lib/history/historyBaselineCopy';
+import { HISTORY_MEMORY_RELEASE_WARNING, historyMemoryUsageMeta } from '@/lib/history/historySummary';
 import { HISTORY_RECIPE_WORKFLOW_COPY } from './historyRecipeWorkflowCopy';
 import { TooltipProvider } from '@/ui/primitives';
 import { createBlankDocument } from '@/model/Document';
@@ -1195,11 +1196,10 @@ describe('HistoryPanel accessible names', () => {
     expect(screen.getByLabelText('History kind filters').getAttribute('role')).toBe('group');
     expect(screen.getByLabelText('History statistics').getAttribute('role')).toBe('group');
 
-    // The memory stat is a Tab stop, so it has to be identifiable: a focus stop
-    // that announces nothing is the failure this whole class produces.
+    // The memory stat is a named group, not a focus stop: its facts are on the line itself.
     const memory = screen.getByLabelText(/^History memory/);
     expect(memory.getAttribute('role')).toBe('group');
-    expect(memory.getAttribute('tabindex')).toBe('0');
+    expect(memory.hasAttribute('tabindex')).toBe(false);
 
     expect(Array.from(view.container.querySelectorAll(PROHIBITED_NAMING_HOSTS))).toEqual([]);
   });
@@ -1228,6 +1228,41 @@ describe('HistoryPanel accessible names', () => {
     expect(memory.className).toContain('whitespace-nowrap');
     expect(memory.className).not.toContain('truncate');
     expect(memory.querySelector('.truncate')).toBeNull();
+  });
+
+  it('states every memory fact on the line, with no focus stop and no hover, and the release warning only once it applies', () => {
+    const document = createBlankDocument(8, 8, 'Memory facts');
+    const stroke = (memoryBytes: number) => ({ label: 'Paint stroke', do: () => undefined, undo: () => undefined, memoryBytes });
+    act(() => {
+      useEditorStore.getState().setDocument(document);
+      useEditorStore.setState((state) => ({
+        history: { ...state.history, maxMemoryBytes: 4096, undoStack: [stroke(1024)], redoStack: [] },
+      }));
+    });
+    render(
+      <CanvasActionsProvider>
+        <TooltipProvider><HistoryPanel /></TooltipProvider>
+      </CanvasActionsProvider>,
+    );
+
+    const group = screen.getByLabelText('History statistics');
+    const memory = screen.getByLabelText(/^History memory/);
+    const roomy = historyMemoryUsageMeta(useEditorStore.getState().history);
+    // The figure, the limit and the share, as the accessible label states them.
+    for (const fact of [roomy.retainedLabel, roomy.limitLabel, roomy.percentLabel]) expect(memory.textContent).toContain(fact);
+    expect(memory.getAttribute('aria-label')).toBe(roomy.ariaLabel);
+    // Nothing in the meter takes focus, and nothing explains it on hover.
+    expect(memory.querySelector('[tabindex]')).toBeNull();
+    expect(memory.closest('[data-state]')).toBeNull();
+    expect(within(group).queryByText(HISTORY_MEMORY_RELEASE_WARNING)).toBeNull();
+
+    act(() => {
+      useEditorStore.setState((state) => ({ history: { ...state.history, undoStack: [stroke(4000)] } }));
+    });
+    const full = historyMemoryUsageMeta(useEditorStore.getState().history);
+    expect(full.percent).toBeGreaterThanOrEqual(90);
+    expect(within(group).getByText(HISTORY_MEMORY_RELEASE_WARNING)).toBeTruthy();
+    expect(screen.getByLabelText(/^History memory/).getAttribute('aria-label')).toBe(full.ariaLabel);
   });
 });
 

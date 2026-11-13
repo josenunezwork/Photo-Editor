@@ -6,6 +6,7 @@ import { PNG } from 'pngjs';
 import type { AutomationExecutionCapability } from '@/lib/automation/recipe/executionGate';
 import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
 import { CREATIVE_PARTNER_HOST_COPY } from '@/ui/automation/agentRun/creative/partner/host/creativePartnerHostCopy';
+import { COLOR_PANEL_MORE_COPY } from '@/ui/panels/color/colorPanelMoreCopy';
 
 export interface CanaryStatus {
   activeLayer: {
@@ -631,6 +632,22 @@ export async function selectAgentIntakePace(
  * switcher and involvement before a first request. Opens it when present and closed; the second selector then finds
  * it open and does nothing.
  */
+/**
+ * UX10 E1: in the Essentials workspace the Color panel keeps its RGB and HSV fields, contrast, captured-color
+ * comparison, pinned readouts and palettes inside one remembered **More** disclosure. Opens it when closed; the
+ * Color panel must already be showing.
+ */
+export async function openColorPanelMore(page: Page): Promise<void> {
+  const more = page.locator('[data-color-panel-more]');
+  await expect(more).toHaveCount(1);
+  if (await more.getAttribute('data-color-panel-more') === 'closed') {
+    const toggle = more.getByRole('button', { exact: true, name: COLOR_PANEL_MORE_COPY.label });
+    await expectHitTarget(toggle);
+    await toggle.click();
+  }
+  await expect(more).toHaveAttribute('data-color-panel-more', 'open');
+}
+
 export async function revealAskOptions(host: Locator): Promise<void> {
   for (const selector of ['details[data-ask-header-options="true"]', 'details[data-ask-advanced="true"]']) {
     const details = host.locator(selector);

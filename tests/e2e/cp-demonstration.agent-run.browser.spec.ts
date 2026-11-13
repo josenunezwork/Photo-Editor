@@ -5,7 +5,7 @@ import { DEMONSTRATION_RANGE_COPY } from '@/ui/automation/agentRun/creative/part
 import { FOLLOW_THIS_EDIT_COPY } from '@/ui/automation/agentRun/creative/partner/demonstration/followThisEditCopy';
 import { expectCcHitTarget, importCcFixture, readCcDocument } from './cc-fixtures';
 import { attachCpEvidence, cpCanvasArtifact, cpDocumentContent, keepPublicAsk, submitPublicAsk } from './cp-acceptance-fixtures';
-import { collectBrowserErrors, openFreshEditor } from './helpers';
+import { collectBrowserErrors, openFreshEditor, revealAskOptions } from './helpers';
 
 test.use({ actionTimeout: 15_000 });
 
@@ -39,6 +39,8 @@ test('CP16 public Follow This Edit adopts exact manual values without duplicate 
   const manualCanvas = await cpCanvasArtifact(page, testInfo, 'cp16-manual-result');
   await page.locator('[data-agent-run-topbar-shortcut]').click();
   await expect(composer).toHaveValue(pendingWords);
+  // UX10 A2: after a request Follow This Edit is one of Ask's options, inside More Options.
+  await revealAskOptions(host);
   const follow = host.getByRole('button', { name: FOLLOW_THIS_EDIT_COPY.open, exact: true });
   await expectCcHitTarget(follow); await follow.click();
   const choices = host.getByRole('radiogroup', { name: FOLLOW_THIS_EDIT_COPY.historyTitle, exact: true });

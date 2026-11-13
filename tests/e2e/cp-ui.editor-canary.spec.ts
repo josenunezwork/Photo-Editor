@@ -89,6 +89,11 @@ async function reachOf(locator: Locator): Promise<Reach> {
  * header give room back). `toEqual` is the point: a repair goes red here and
  * says so, and so does a new regression at any other size.
  *
+ * `options` is Ask's More Options summary. Since UX10 A1 the Context/Activity
+ * switcher lives inside that one disclosure before and after a request, so the
+ * summary is the step a person takes to reach it; the switcher itself is
+ * measured with the disclosure open in `EXPECTED_OPTIONS_REACH` below.
+ *
  * `jobs` is the launcher itself, pinned so the escape above cannot be "solved"
  * by putting it somewhere a person cannot press. Inside the sheet it is
  * legitimately covered: a viewport that fails either axis of
@@ -99,23 +104,33 @@ async function reachOf(locator: Locator): Promise<Reach> {
  * launcher did not move, the surface in front of it did.
  */
 const EXPECTED_REACH: Readonly<Record<string, Readonly<Record<string, Reach>>>> = {
-  '1440 x 1000 suite desktop': { composer: 'reachable', jobs: 'reachable', keep: 'reachable', panels: 'reachable', send: 'reachable', switcher: 'reachable' },
-  '1440 x 900 laptop': { composer: 'reachable', jobs: 'reachable', keep: 'reachable', panels: 'reachable', send: 'reachable', switcher: 'reachable' },
-  '900 narrow breakpoint': { composer: 'reachable', jobs: 'reachable', keep: 'reachable', panels: 'reachable', send: 'reachable', switcher: 'reachable' },
-  '1440 at 200% browser zoom': { composer: 'reachable', jobs: 'covered by other chrome', keep: 'reachable', panels: 'reachable', send: 'reachable', switcher: 'reachable' },
-  '1440 x 660 mid-band': { composer: 'reachable', jobs: 'reachable', keep: 'reachable', panels: 'reachable', send: 'reachable', switcher: 'reachable' },
-  '1440 x 700 mid-band': { composer: 'reachable', jobs: 'reachable', keep: 'reachable', panels: 'reachable', send: 'reachable', switcher: 'reachable' },
-  '1440 x 640 exact sheet edge': { composer: 'reachable', jobs: 'covered by other chrome', keep: 'reachable', panels: 'reachable', send: 'reachable', switcher: 'reachable' },
-  '1440 x 641 exact column edge': { composer: 'reachable', jobs: 'reachable', keep: 'reachable', panels: 'reachable', send: 'reachable', switcher: 'reachable' },
-  '1440 x 800 compact regression': { composer: 'reachable', jobs: 'reachable', keep: 'reachable', panels: 'reachable', send: 'reachable', switcher: 'reachable' },
-  '1440 x 820 exact compact edge': { composer: 'reachable', jobs: 'reachable', keep: 'reachable', panels: 'reachable', send: 'reachable', switcher: 'reachable' },
-  '1440 x 821 exact full-chrome edge': { composer: 'reachable', jobs: 'reachable', keep: 'reachable', panels: 'reachable', send: 'reachable', switcher: 'reachable' },
-  '1440 x 801 Autopilot header regression': { composer: 'reachable', jobs: 'reachable', keep: 'reachable', panels: 'reachable', send: 'reachable', switcher: 'reachable' },
-  '1440 x 840 above the compaction threshold': { composer: 'reachable', jobs: 'reachable', keep: 'reachable', panels: 'reachable', send: 'reachable', switcher: 'reachable' },
-  '1440 x 500 short desktop': { composer: 'reachable', jobs: 'covered by other chrome', keep: 'reachable', panels: 'reachable', send: 'reachable', switcher: 'reachable' },
-  '375 phone': { composer: 'reachable', jobs: 'covered by other chrome', keep: 'reachable', panels: 'reachable', send: 'reachable', switcher: 'reachable' },
-  '320 reflow floor': { composer: 'reachable', jobs: 'covered by other chrome', keep: 'reachable', panels: 'reachable', send: 'reachable', switcher: 'reachable' },
+  '1440 x 1000 suite desktop': { composer: 'reachable', jobs: 'reachable', keep: 'reachable', panels: 'reachable', options: 'reachable', send: 'reachable' },
+  '1440 x 900 laptop': { composer: 'reachable', jobs: 'reachable', keep: 'reachable', panels: 'reachable', options: 'reachable', send: 'reachable' },
+  '900 narrow breakpoint': { composer: 'reachable', jobs: 'reachable', keep: 'reachable', panels: 'reachable', options: 'reachable', send: 'reachable' },
+  '1440 at 200% browser zoom': { composer: 'reachable', jobs: 'covered by other chrome', keep: 'reachable', panels: 'reachable', options: 'reachable', send: 'reachable' },
+  '1440 x 660 mid-band': { composer: 'reachable', jobs: 'reachable', keep: 'reachable', panels: 'reachable', options: 'reachable', send: 'reachable' },
+  '1440 x 700 mid-band': { composer: 'reachable', jobs: 'reachable', keep: 'reachable', panels: 'reachable', options: 'reachable', send: 'reachable' },
+  '1440 x 640 exact sheet edge': { composer: 'reachable', jobs: 'covered by other chrome', keep: 'reachable', panels: 'reachable', options: 'reachable', send: 'reachable' },
+  '1440 x 641 exact column edge': { composer: 'reachable', jobs: 'reachable', keep: 'reachable', panels: 'reachable', options: 'reachable', send: 'reachable' },
+  '1440 x 800 compact regression': { composer: 'reachable', jobs: 'reachable', keep: 'reachable', panels: 'reachable', options: 'reachable', send: 'reachable' },
+  '1440 x 820 exact compact edge': { composer: 'reachable', jobs: 'reachable', keep: 'reachable', panels: 'reachable', options: 'reachable', send: 'reachable' },
+  '1440 x 821 exact full-chrome edge': { composer: 'reachable', jobs: 'reachable', keep: 'reachable', panels: 'reachable', options: 'reachable', send: 'reachable' },
+  '1440 x 801 Autopilot header regression': { composer: 'reachable', jobs: 'reachable', keep: 'reachable', panels: 'reachable', options: 'reachable', send: 'reachable' },
+  '1440 x 840 above the compaction threshold': { composer: 'reachable', jobs: 'reachable', keep: 'reachable', panels: 'reachable', options: 'reachable', send: 'reachable' },
+  '1440 x 500 short desktop': { composer: 'reachable', jobs: 'covered by other chrome', keep: 'reachable', panels: 'reachable', options: 'reachable', send: 'reachable' },
+  '375 phone': { composer: 'reachable', jobs: 'covered by other chrome', keep: 'reachable', panels: 'reachable', options: 'reachable', send: 'reachable' },
+  '320 reflow floor': { composer: 'reachable', jobs: 'covered by other chrome', keep: 'reachable', panels: 'reachable', options: 'reachable', send: 'reachable' },
 };
+
+/**
+ * UX10 A1: the shared Context/Activity switcher is one step away, inside More
+ * Options. Measured with that disclosure open at every layout, so the one step
+ * provably lands on a pressable switcher rather than on a band that scrolls it
+ * out of reach. Pinned exactly for the same reason the reach table is.
+ */
+const EXPECTED_OPTIONS_REACH: Readonly<Record<string, Reach>> = Object.fromEntries(
+  LAYOUTS.map(layout => [layout.label, 'reachable' as const]),
+);
 
 /**
  * R40 and R72, pinned exactly for the same reason the reach table is, and pinned
@@ -292,6 +307,7 @@ test('CP18 public Ask stays operable and mounted across breakpoints and 200% zoo
   const launcherBand: Record<string, LauncherBand> = {};
   const headerBand: Record<string, HeaderBand> = {};
   const viewPhoto: Record<string, ViewPhoto> = {};
+  const optionsReach: Record<string, Reach> = {};
   for (const layout of LAYOUTS) {
     await page.setViewportSize({ height: layout.height, width: layout.width });
     // The composer is the same DOM node at every width: a remount here would
@@ -306,20 +322,23 @@ test('CP18 public Ask stays operable and mounted across breakpoints and 200% zoo
     await expect(host.locator('[data-ask-decision]')).toHaveCount(1);
     await expect(keep).toHaveCount(1);
 
-    // R40's own controls: the shared Context/Activity switcher and the manual-panels
-    // escape are measured beside Keep and send, because the compacted header is only
-    // an improvement if they stay pressable rather than scrolling out of the band.
+    // R40's own controls: the manual-panels escape and the step to the shared
+    // Context/Activity switcher (More Options, UX10 A1) are measured beside Keep and
+    // send, because the compacted chrome is only an improvement if they stay pressable.
+    const options = host.locator('details[data-ask-header-options="true"] > summary');
     const switcher = host.getByRole('button', { name: ASK_COPY.context, exact: true });
     const panels = host.getByRole('button', { name: ASK_COPY.showEditorPanels, exact: true });
+    // After a request the switcher is not on the first screen; the closed disclosure holds it.
+    await expect(switcher, `${layout.label} switcher waits inside More Options`).toHaveCount(0);
     reach[layout.label] = {
       composer: await reachOf(composer), jobs: await reachOf(jobs), keep: await reachOf(keep),
-      panels: await reachOf(panels), send: await reachOf(send), switcher: await reachOf(switcher),
+      options: await reachOf(options), panels: await reachOf(panels), send: await reachOf(send),
     };
     await expectTargetFloor(send, `${layout.label} send`);
     await expectTargetFloor(keep, `${layout.label} keep`);
     await expectTargetFloor(jobs, `${layout.label} jobs launcher`);
     await expectTargetFloor(panels, `${layout.label} show editor panels`);
-    await expectTargetFloor(switcher, `${layout.label} view switcher`);
+    await expectTargetFloor(options, `${layout.label} more options`);
     launcherBand[layout.label] = await launcherBandOf(page, jobs, host);
     headerBand[layout.label] = await headerBandOf(host);
     // Counted, not reached: the question here is whether the escape is offered at all.
@@ -331,6 +350,15 @@ test('CP18 public Ask stays operable and mounted across breakpoints and 200% zoo
     await expectWithinViewportWidth(page, composer, `${layout.label} composer`);
     await expectWithinViewportWidth(page, keep, `${layout.label} keep`);
 
+    // One step: open More Options, measure the switcher where it now lives, close it again
+    // so the next layout starts from the same first screen. Opening it remounts nothing.
+    await options.click();
+    await expect(switcher).toBeVisible();
+    optionsReach[layout.label] = await reachOf(switcher);
+    await expectTargetFloor(switcher, `${layout.label} view switcher`);
+    await options.click();
+    await expect(switcher).toHaveCount(0);
+
     geometry.push({
       composer: await composer.boundingBox(), jobs: await jobs.boundingBox(), keep: await keep.boundingBox(),
       label: layout.label, send: await send.boundingBox(), viewport: page.viewportSize(),
@@ -341,8 +369,9 @@ test('CP18 public Ask stays operable and mounted across breakpoints and 200% zoo
   }
   // Attached before the pinned comparisons so a red table still ships its measurements.
   await attachCpEvidence(testInfo, 'cp-ui-breakpoint-geometry.json',
-    JSON.stringify({ geometry, headerBand, launcherBand, reach, viewPhoto }), 'application/json');
+    JSON.stringify({ geometry, headerBand, launcherBand, optionsReach, reach, viewPhoto }), 'application/json');
   expect(reach).toEqual(EXPECTED_REACH);
+  expect(optionsReach).toEqual(EXPECTED_OPTIONS_REACH);
   expect(headerBand).toEqual(EXPECTED_HEADER);
   expect(launcherBand).toEqual(EXPECTED_LAUNCHER_BAND);
   expect(viewPhoto).toEqual(EXPECTED_VIEW_PHOTO);
@@ -368,15 +397,26 @@ async function canvasBottomLift(page: Page): Promise<number | null> {
   return box && viewport ? Math.round(viewport.height - (box.y + box.height)) : null;
 }
 
+/** The contextual Next strip the editor shows over the canvas. */
+function nextStrip(page: Page): Locator {
+  return page.locator('[data-contextual-action-bar="true"]');
+}
+
 /**
- * D3-1, D9-1, D3-3 and D3-2 meet on one surface: the two-control strip Ask
- * portals over the canvas once the editor panels are shown, and the corner it
- * shares with the zoom bar, the notification bell and the Jobs launcher.
+ * D3-1, D9-1, D3-3 and D3-2 meet on one surface: the card Ask portals over the
+ * canvas once the editor panels are shown, and the corner it shares with the
+ * zoom bar, the notification bell and the Jobs launcher.
  *
  * Reached by **Show Editor Panels**, the header's one escape. It leaves the
  * assignment live and shows the editor panels; it never calls `closeWorkspace`.
+ *
+ * UX10 F1: the card stands on the canvas only while Ask needs the person (a
+ * refusal or decision, running or paused work, a save in progress, a changed
+ * photo, a draft on screen), and while it does it takes the contextual Next
+ * strip's place. Idle, there is no card and no bordered box: the Next strip keeps
+ * its seat and the top-bar Ask entry is the way back. Both halves are pinned.
  */
-test('the Ask canvas strip states the truth and yields the canvas corner', async ({ page }, testInfo) => {
+test('the Ask canvas card shows only when Ask needs the person, states the truth and yields the canvas corner', async ({ page }, testInfo) => {
   const errors = collectBrowserErrors(page);
   await page.setViewportSize({ height: 720, width: 1280 });
   await openFreshEditor(page);
@@ -401,34 +441,50 @@ test('the Ask canvas strip states the truth and yields the canvas corner', async
   const restingLift = await canvasBottomLift(page);
   expect(restingLift, 'the canvas bottom controls should have a layout box').not.toBeNull();
   const host = await openPublicAsk(page);
-  await host.getByRole('button', { name: ASK_COPY.showEditorPanels, exact: true }).click();
-  const strip = askCanvasStatus(page);
-  await expect(strip).toBeVisible();
+  const showPanels = host.getByRole('button', { name: ASK_COPY.showEditorPanels, exact: true });
+  const topBarAsk = page.locator('[data-agent-run-topbar-shortcut]');
+  const card = askCanvasStatus(page);
 
-  // D3-1 — the document is open, so a sentence about a missing document is
-  // false. D9-1 — nothing is running, so nothing is offered to stop. The way
-  // back into Ask is never withheld.
-  await expect(strip.getByRole('status')).toHaveText(ASK_COPY.readyToAdmit);
-  await expect(strip).not.toContainText(ASK_COPY.noSource);
-  await expect(strip.getByRole('button', { exact: true, name: ASK_COPY.stop })).toHaveCount(0);
-  await expectHitTarget(strip.getByRole('button', { exact: true, name: ASK_COPY.openAsk }));
+  // Idle Ask (a photo open, nothing asked): no card, the Next strip in its seat,
+  // and the top bar's Ask entry as the way back.
+  await showPanels.click();
+  await expectHitTarget(topBarAsk);
+  await expect(nextStrip(page)).toBeVisible();
+  await expect(card).toHaveCount(0);
+  expect(await canvasBottomLift(page), 'nothing lifts the zoom bar for a card that is not there').toBe(restingLift);
+  await expectHitTarget(jobs);
+  await attachCpEvidence(testInfo, 'ux10-idle-no-card-1280.png', await page.screenshot(), 'image/png');
 
-  // D3-3 — at 1280 the strip ends near x=472, nowhere near the canvas's
+  // A draft on screen is something to show the person: the card appears and takes the strip's place.
+  await topBarAsk.click();
+  await submitPublicAsk(page, 'Make it warmer');
+  await showPanels.click();
+  await expect(card).toBeVisible();
+  await expect(nextStrip(page)).toBeHidden();
+
+  // D3-1 — the card says what is on screen. D9-1 — nothing is running, so
+  // nothing is offered to stop. The way back into Ask is never withheld.
+  await expect(card.getByRole('status')).toHaveText(ASK_COPY.checkedDraft);
+  await expect(card).not.toContainText(ASK_COPY.noSource);
+  await expect(card.getByRole('button', { exact: true, name: ASK_COPY.stop })).toHaveCount(0);
+  await expectHitTarget(card.getByRole('button', { exact: true, name: ASK_COPY.openAsk }));
+
+  // D3-3 — at 1280 the card ends near x=472, nowhere near the canvas's
   // bottom-right corner, so nothing there may move for it.
-  expect(await canvasBottomLift(page), 'the zoom bar must not move for a strip that is not over it').toBe(restingLift);
+  expect(await canvasBottomLift(page), 'the zoom bar must not move for a card that is not over it').toBe(restingLift);
   await expectHitTarget(jobs);
   await attachCpEvidence(testInfo, 'ux3-strip-1280.png', await page.screenshot(), 'image/png');
 
-  // At 375 the same strip spans the whole canvas width, so it owes its height
+  // At 375 the same card spans the whole canvas width, so it owes its height
   // and the corner's three tiers all lift with it.
   await page.setViewportSize({ height: 812, width: 375 });
-  await expect(strip).toBeVisible();
+  await expect(card).toBeVisible();
   await expect.poll(() => canvasBottomLift(page),
-    'the zoom bar must clear a strip that does cover it').toBeGreaterThan(restingLift!);
-  await expectHitTarget(strip.getByRole('button', { exact: true, name: ASK_COPY.openAsk }));
+    'the zoom bar must clear a card that does cover it').toBeGreaterThan(restingLift!);
+  await expectHitTarget(card.getByRole('button', { exact: true, name: ASK_COPY.openAsk }));
   await attachCpEvidence(testInfo, 'ux3-strip-375.png', await page.screenshot(), 'image/png');
 
-  // Presentation only: nothing about any of this touched the document.
+  // Presentation only: the draft was never kept, so nothing touched the document.
   expect(await readCcDocument(page)).toEqual(original);
   errors.assertClean();
 });

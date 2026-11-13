@@ -147,8 +147,12 @@ test('created method is independently reviewed and reused with a fresh trial and
   await expect(panel.getByText(METHODS_COPY.trials(2), { exact: false })).toBeVisible();
   await keep.click();
   await expect.poll(() => page.evaluate(() => window.gimpshopAutomation?.getStatus().history.undoCount)).toBe(2);
+  // UX10 B2: after a Keep there is nothing to lose, so New Request opens the setup with no confirmation and keeps the words.
   await panel.getByRole('button', { name: COPY.newTask, exact: true }).click();
-  await page.getByRole('dialog', { name: COPY.newAssignmentTitle, exact: true }).getByRole('button', { name: COPY.newAssignmentConfirm, exact: true }).click();
+  const prompt = panel.getByRole('textbox', { name: SETUP_COPY.goal, exact: true });
+  await expect(prompt).toBeEditable();
+  await expect(prompt).toHaveValue('Apply a color treatment to this image.');
+  await expect(page.getByRole('dialog', { name: COPY.newAssignmentTitle, exact: true })).toHaveCount(0);
   await expectCapturedPixels(page, Buffer.from(results[1]!.rgbaBase64, 'base64'));
   await panel.getByRole('heading', { name: COPY.title, exact: true }).click();
   await page.keyboard.press('ControlOrMeta+z');

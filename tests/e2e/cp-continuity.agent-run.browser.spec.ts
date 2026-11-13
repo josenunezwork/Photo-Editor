@@ -3,7 +3,7 @@ import { ASK_COPY, ASK_MODE_COPY } from '@/ui/automation/agentRun/creative/partn
 import { TASTE_COPY } from '@/ui/automation/agentRun/creative/partner/taste/tasteCopy';
 import { importCcFixture, readCcDocument } from './cc-fixtures';
 import { attachCpEvidence, cpCanvasArtifact, cpDocumentContent, keepPublicAsk, openLegacyAgentRunFromAsk, openPublicAsk, submitPublicAsk } from './cp-acceptance-fixtures';
-import { collectBrowserErrors, openFreshEditor } from './helpers';
+import { collectBrowserErrors, openFreshEditor, revealAskOptions } from './helpers';
 
 for (const mode of ['guide', 'collaborate', 'finish-draft'] as const) {
   test(`CP18 public involvement ${mode}: checked draft requires explicit Keep and remains undoable`, async ({ page }, testInfo) => {
@@ -43,6 +43,8 @@ test('CP18 public taste: distinct native comparisons publish nothing until the f
   const host = await openPublicAsk(page);
   await submitPublicAsk(page, 'Make it warmer');
   await host.locator('[data-ask-composer="true"]').fill('Keep these next words');
+  // UX10 A2: after a request the comparison launcher is one of Ask's options, inside More Options.
+  await revealAskOptions(host);
   await host.getByRole('button', { name: TASTE_COPY.compareWarmth, exact: true }).click();
   const decision = host.locator('[data-taste-decision]');
   const prefer = decision.getByRole('button', { name: TASTE_COPY.preferA, exact: true });

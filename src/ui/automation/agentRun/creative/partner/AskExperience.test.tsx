@@ -8,6 +8,8 @@ import { AskExperience, type AskExperienceProps } from './AskExperience';
 import { AskCanvasStatus, askCanvasStatusNeedsPersonV1 } from './AskCanvasStatus';
 import type { AskBodyView, AskDraft } from './askPresentationTypes';
 import { ASK_COPY, ASK_ENGINE_STARTERS, ASK_IMAGE_STARTERS, ASK_REFUSAL_COPY, ASK_STARTERS } from './askCopy';
+import { AskOptionAction } from './askOptionsClose';
+import { ASK_COMPOSER_OPEN_FLOW } from './AskWorkspaceFrame';
 
 afterEach(cleanup);
 
@@ -650,5 +652,87 @@ describe('Ask after a request (UX10)', () => {
     expect(header.className).toContain('min-h-11');
     // Nothing from More Options reaches the header band.
     expect(header.querySelector('nav, select, [data-ask-option-actions]')).toBeNull();
+  });
+
+  const openOptions = () => {
+    const options = document.querySelector<HTMLDetailsElement>('details[data-ask-advanced="true"]')!;
+    options.open = true;
+    return options;
+  };
+  const summaryOf = (options: HTMLDetailsElement) => options.querySelector('summary')!;
+
+  it('closes More Options when an option starts something in the conversation or the decision area', async () => {
+    const view = await creativeAssignmentCheckedViewFixtureV1();
+    const onMarkArea = vi.fn();
+    const onInput = vi.fn(() => ({ code: 'accepted' as const }));
+    const onSeries = vi.fn();
+    const input = props({ view, messages, onMarkArea, onInput,
+      slots: { optionActions: <AskOptionAction onAction={onSeries}>Series From Kept</AskOptionAction> } });
+    const rendered = render(<AskExperience {...input} />);
+
+    // Each closes the disclosure and leaves focus on its summary, not on a control that is no longer shown.
+    for (const [name, effect] of [[ASK_COPY.markArea, () => expect(onMarkArea).toHaveBeenCalledOnce()],
+      [ASK_COPY.stop, () => expect(onInput).toHaveBeenCalledExactlyOnceWith({ type: 'stop' })],
+      ['Series From Kept', () => expect(onSeries).toHaveBeenCalledOnce()]] as const) {
+      const options = openOptions();
+      const option = within(options).getByRole('button', { name });
+      option.focus();
+      fireEvent.click(option);
+      effect();
+      expect(options.open, name).toBe(false);
+      expect(document.activeElement, name).toBe(summaryOf(options));
+    }
+
+    // Latest Request opens what it names, and that takes focus.
+    const options = openOptions();
+    const latest = within(options).getByRole('button', { name: ASK_COPY.latestRequest });
+    latest.focus();
+    fireEvent.click(latest);
+    expect(options.open).toBe(false);
+    expect(document.activeElement?.tagName).toBe('LI');
+    expect(document.activeElement?.textContent).toContain(request);
+
+    // Sending a request closes it too; focus stays in the box it was sent from.
+    onInput.mockClear();
+    rendered.rerender(<AskExperience {...input} draft={{ text: 'warmer still', context: view.inputContext }} />);
+    openOptions();
+    const box = screen.getByRole('textbox');
+    box.focus();
+    fireEvent.keyDown(box, { key: 'Enter', ctrlKey: true });
+    expect(onInput).toHaveBeenCalledOnce();
+    expect(options.open).toBe(false);
+    expect(document.activeElement).toBe(box);
+  });
+
+  it('leaves More Options open while a person changes the view or involvement, or reads an option it holds', async () => {
+    const view = await creativeAssignmentCheckedViewFixtureV1();
+    const onBodyChange = vi.fn();
+    const onInput = vi.fn(() => ({ code: 'accepted' as const }));
+    render(<AskExperience {...props({ view, messages, onBodyChange, onInput, onMarkArea: vi.fn(),
+      slots: { optionActions: <button type="button">Reviewed Areas…</button> } })} />);
+    const options = openOptions();
+    fireEvent.click(within(options).getByRole('button', { name: ASK_COPY.context }));
+    expect(onBodyChange).toHaveBeenCalledExactlyOnceWith('context');
+    expect(options.open).toBe(true);
+    const involvement = within(options).getByRole<HTMLSelectElement>('combobox');
+    const other = [...involvement.options].find(option => !option.selected)!;
+    fireEvent.change(involvement, { target: { value: other.value } });
+    expect(onInput).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ type: 'set-involvement' }));
+    expect(options.open).toBe(true);
+    // A launcher that opens its review inside the disclosure does not call the close, so the review stays in view.
+    fireEvent.click(within(options).getByRole('button', { name: 'Reviewed Areas…' }));
+    expect(options.open).toBe(true);
+  });
+
+  it('lets an open disclosure take the composer band out of sticky, so it can never paint over the decision band', () => {
+    render(<AskExperience {...props({ messages })} />);
+    const band = document.querySelector('[data-ask-composer-band="true"]')!;
+    expect(band.className).toContain('sticky');
+    expect(band.className).toContain(ASK_COMPOSER_OPEN_FLOW);
+    // The rule is read from the DOM, and More Options is the disclosure it reads.
+    const options = openOptions();
+    expect(band.matches(':has(details[open])')).toBe(true);
+    options.open = false;
+    expect(band.matches(':has(details[open])')).toBe(false);
   });
 });

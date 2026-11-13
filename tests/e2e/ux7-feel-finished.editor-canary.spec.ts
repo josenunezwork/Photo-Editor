@@ -41,9 +41,12 @@ import {
   expectHitTarget,
   getStatus,
   libraryApi,
+  openColorPanelMore,
   openFreshEditor,
   openLayeredSample,
 } from './helpers';
+import { LAYER_FIND_TOOLS_COPY } from '@/ui/panels/layerFindTools';
+import { LAYER_MOVE_COPY } from '@/ui/panels/layerMoveCopy';
 
 interface Box {
   height: number;
@@ -545,10 +548,14 @@ test.describe('UX7 at 1440 x 900 on a fine pointer', () => {
     await expect(addLayer).toBeVisible();
     const footer = page.locator('div.sticky.bottom-0').filter({ has: addLayer });
     const footerButtons = footer.getByRole('button');
+    // UX10 C3 moved the Move Layer launcher from a full-width button into this
+    // toolbar as an eighth icon, keeping its name; the slicing check below is the
+    // one that matters, and it now has to hold with that extra icon.
     await expect(
       footerButtons,
-      'the footer is seven icon buttons: add, group, mask, duplicate, delete, move down, move up',
-    ).toHaveCount(7);
+      'the footer is eight icon buttons: add, group, mask, duplicate, delete, move down, move up, Move Layer',
+    ).toHaveCount(8);
+    await expect(footer.getByRole('button', { exact: true, name: LAYER_MOVE_COPY.title })).toHaveCount(1);
 
     const last = await boxOf(footerButtons.last(), 'the last Layers footer button');
     const viewport = page.viewportSize();
@@ -612,6 +619,8 @@ test.describe('UX7 at 1440 x 900 on a fine pointer', () => {
     await expect(hex).toBeVisible();
     await hex.fill('#F2F2F4');
     await hex.press('Enter');
+    // UX10 E1: in Essentials the RGB fields sit inside the Color panel's one More disclosure.
+    await openColorPanelMore(page);
 
     const channels = [
       { label: 'Foreground red channel', value: '242' },
@@ -857,11 +866,20 @@ test.describe('UX7 at 1024 x 768 with a coarse pointer', () => {
     await expectHitTarget(layersTab);
     await layersTab.click();
 
+    // UX10 C1: the seven-layer sample keeps search behind Find Layers. That
+    // control is now the first thing a coarse pointer presses, so it meets the
+    // same floor; revealing the tools focuses the search box.
+    const findLayers = page.getByRole('button', { exact: true, name: LAYER_FIND_TOOLS_COPY.reveal });
+    await expectHitTarget(findLayers);
+    const findLayersHeight = (await findLayers.boundingBox())?.height ?? 0;
+    expect(findLayersHeight, `Find Layers is ${findLayersHeight.toString()}px tall on a coarse pointer`).toBeGreaterThanOrEqual(TOUCH_TARGET_FLOOR);
+    await findLayers.click();
+
     // The frame is the control: the field fills it, and a press anywhere in the
     // box focuses the input. Measuring the input alone would report the 20px
     // strip the round removed from inside a 28px frame (layers-panel-9).
     const search = page.getByRole('searchbox', { exact: true, name: 'Search layers' });
-    await expect(search).toBeVisible();
+    await expect(search).toBeFocused();
     const frameHeight = await search.evaluate((element) => element.closest('label')?.getBoundingClientRect().height ?? 0);
     expect(
       frameHeight,

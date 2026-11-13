@@ -4,7 +4,7 @@ import { PROTECTED_AREA_COPY } from '@/ui/automation/agentRun/creative/partner/r
 import { REGION_REVIEW_COPY } from '@/ui/automation/agentRun/creative/partner/regions/regionCopy';
 import { creativePartnerProtectionAdmittedV1 } from '@/lib/automation/agent/creativePartner/regions/regionProtection';
 import { drawCcRegion, expectCcHitTarget, importCcFixture, readCcDocument } from './cc-fixtures';
-import { attachCpEvidence, cpCanvasArtifact, cpDocumentContent, keepPublicAsk, openPublicAsk, submitPublicAsk } from './cp-acceptance-fixtures';
+import { attachCpEvidence, cpCanvasArtifact, cpDocumentContent, keepPublicAsk, openPublicAsk, startMarkAreaFromOptions, submitPublicAsk } from './cp-acceptance-fixtures';
 import { collectBrowserErrors, getStatus, mainCanvas, openFreshEditor } from './helpers';
 
 /**
@@ -56,7 +56,8 @@ function ringDrawer(ring: Readonly<{ cx: number; cy: number; rx: number; ry: num
 
 async function useArea(page: Page, host: Locator, draw: (page: Page) => Promise<void>) {
   const before = await readCcDocument(page);
-  await host.getByRole('button', { name: ASK_COPY.markArea, exact: true }).click();
+  // Every call follows a checked draft, where Mark Area is an option inside More Options (UX10 A2).
+  await startMarkAreaFromOptions(host);
   await draw(page);
   const accept = host.getByRole('button', { name: REGION_REVIEW_COPY.useArea, exact: true });
   await expect(accept).toBeVisible();

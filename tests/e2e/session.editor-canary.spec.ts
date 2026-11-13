@@ -5,6 +5,7 @@ import {
 
 import { expect, test } from '@playwright/test';
 import { LAYER_DUPLICATE_COPY } from '@/ui/dialogs/layerDuplicateCopy';
+import { LAYER_FIND_TOOLS_COPY } from '@/ui/panels/layerFindTools';
 
 import {
   canvasArtifact,
@@ -194,7 +195,10 @@ test('layer panel multi-select uses real modifiers, keyboard extension, and one 
   await expect(annotation).toBeVisible();
   await expect(annotation).toHaveAttribute('tabindex', '0');
 
+  // UX10 C1: a seven-layer stack keeps search behind Find Layers; revealing it focuses the search box.
+  await page.getByRole('button', { name: LAYER_FIND_TOOLS_COPY.reveal, exact: true }).click();
   const layerSearch = page.getByRole('searchbox', { name: 'Search layers' });
+  await expect(layerSearch).toBeFocused();
   await layerSearch.fill('Hero glass card');
   await expect(annotation).toHaveCount(0);
   await expect(visibleTabStops).toHaveCount(1);

@@ -4,6 +4,7 @@ import type { CreativeAssignmentInputContextV1 } from '@/lib/automation/agent/cr
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
 import { eligibleTasteCoordinatesV1, tasteCoordinateValueV1, type TasteAxisV1 } from '@/lib/automation/agent/creativePartner/taste/tasteExperiment';
 import { ASK_REFUSAL_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import { useCloseAskOptions } from '@/ui/automation/agentRun/creative/partner/askOptionsClose';
 import { TASTE_BUTTON, TASTE_COPY as copy } from './tasteCopy';
 
 export interface TasteComparisonBinding {
@@ -54,6 +55,7 @@ export function TasteComparisonLauncher({ view, onStart }: Readonly<{
   const ids = useId();
   const trigger = useRef<HTMLButtonElement | null>(null);
   const [state, setState] = useState<Readonly<{ choices: ShownChoices | null; failure: string | null }>>({ choices: null, failure: null });
+  const closeOptions = useCloseAskOptions();
   const properties: readonly PropertyChoice[] = view.currentDraft
     ? eligibleTasteCoordinatesV1(view.currentDraft.graph).map(operation => ({
       instanceId: operation.instanceId, axis: operation.kind, value: tasteCoordinateValueV1(operation),
@@ -84,6 +86,8 @@ export function TasteComparisonLauncher({ view, onStart }: Readonly<{
       const result = onStart(shown.binding, property.instanceId);
       setState({ choices: result.code === 'accepted' ? null : shown,
         failure: result.code === 'accepted' ? null : result.code === 'refused' ? comparisonRefusal(result.reason) : copy.startUnconfirmed });
+      // The comparison is now the decision; a refusal stays here, in view, with More Options open.
+      if (result.code === 'accepted') closeOptions();
     } catch { setState({ choices: shown, failure: copy.startUnconfirmed }); }
   }
 

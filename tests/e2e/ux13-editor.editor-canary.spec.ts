@@ -5,7 +5,7 @@ import { blendIfStopAriaLabel } from '@/lib/shell/blendIfMeta';
 import { COMMAND_PALETTE_PAGE_COPY } from '@/lib/command/commandPaletteCopy';
 import { colorChannelInputMeta, colorHexInputMeta } from '@/lib/shell/toolbarColors';
 
-import { collectBrowserErrors, getStatus, mainCanvas, openFreshEditor, openLayeredSample, settleRender } from './helpers';
+import { collectBrowserErrors, getStatus, mainCanvas, openColorPanelMore, openFreshEditor, openLayeredSample, settleRender } from './helpers';
 
 async function colors(page: Page): Promise<{ background: string; foreground: string; recent: readonly string[] }> {
   return page.evaluate(async () => {
@@ -155,6 +155,8 @@ test('UX13 RGB Escape restores its gesture but Enter publishes one final color',
   await openFreshEditor(page);
   await openLayeredSample(page);
   await openColorPanel(page);
+  // UX10 E1: in Essentials the RGB fields sit inside the Color panel's one More disclosure.
+  await openColorPanelMore(page);
   const before = await colors(page);
   const red = page.getByRole('spinbutton', { name: colorChannelInputMeta('foreground', 'r').ariaLabel, exact: true });
 

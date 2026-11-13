@@ -9,7 +9,7 @@ import {
   type HistoryIcon,
 } from '@/state/history';
 
-import { historyMemoryUsageMeta, historySummaryCopyMeta, historySummaryPayload } from './historySummary';
+import { HISTORY_MEMORY_RELEASE_WARNING, historyMemoryUsageMeta, historySummaryCopyMeta, historySummaryPayload } from './historySummary';
 import { HISTORY_BASELINE_LABEL } from './historyBaselineCopy';
 
 function cmd(label: string, icon?: HistoryIcon, memoryBytes = 0): Command {
@@ -184,6 +184,7 @@ describe('historyMemoryUsageMeta', () => {
       percent: 0,
       percentLabel: '0%',
       retainedLabel: '0 B',
+      releaseWarning: null,
       tooltip: 'History memory uses 0 B of 4.0 KB (0%).',
     });
   });
@@ -200,6 +201,7 @@ describe('historyMemoryUsageMeta', () => {
       percent: 38,
       percentLabel: '38%',
       retainedLabel: '1.5 KB',
+      releaseWarning: null,
       tooltip: 'History memory uses 1.5 KB of 4.0 KB (38%).',
     });
   });
@@ -223,6 +225,7 @@ describe('historyMemoryUsageMeta', () => {
     // Under the threshold the meter stays a plain figure: eviction is not yet news.
     expect(historyMemoryUsageMeta(roomy).tooltip).toBe('History memory uses 1.5 KB of 4.0 KB (38%).');
     expect(historyMemoryUsageMeta(roomy).tooltip).not.toContain('Older states');
+    expect(historyMemoryUsageMeta(roomy).releaseWarning).toBeNull();
 
     const nearlyFull = createHistoryState(12, 4096);
     nearlyFull.undoStack = [cmd('Rotate canvas', 'transform', 4000)];
@@ -230,6 +233,7 @@ describe('historyMemoryUsageMeta', () => {
     const meta = historyMemoryUsageMeta(nearlyFull);
     expect(meta.percent).toBeGreaterThanOrEqual(90);
     expect(meta.tooltip.endsWith(' Older states are released as this fills.')).toBe(true);
+    expect(meta.releaseWarning).toBe(HISTORY_MEMORY_RELEASE_WARNING);
   });
 
   it('clamps invalid or over-limit usage to safe percentages', () => {

@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import { ASK_ANNOUNCEMENT_COPY, ASK_COPY, ASK_REFUSAL_COPY, askWithdrawLabel } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { REGION_REVIEW_COPY } from '@/ui/automation/agentRun/creative/partner/regions/regionCopy';
 import { drawCcRegion, expectCcHitTarget, importCcFixture, readCcDocument } from './cc-fixtures';
-import { attachCpEvidence, cpCanvasArtifact as canvasArtifact, cpDocumentContent, cpIsAgentFamilyRequest, keepPublicAsk, openCpFixtureAsDocument, openPublicAsk, returnToAskFromEditorPanels, submitPublicAsk } from './cp-acceptance-fixtures';
+import { attachCpEvidence, cpCanvasArtifact as canvasArtifact, cpDocumentContent, cpIsAgentFamilyRequest, keepPublicAsk, openCpFixtureAsDocument, openPublicAsk, returnToAskFromEditorPanels, startMarkAreaFromOptions, submitPublicAsk } from './cp-acceptance-fixtures';
 import { collectBrowserErrors, openFreshEditor, revealAskOptions } from './helpers';
 
 test('CP18 public Ask: reviewed local Keep survives later global Keep and native Undo/Redo', async ({ page }, testInfo) => {
@@ -15,7 +15,7 @@ test('CP18 public Ask: reviewed local Keep survives later global Keep and native
   expect(await readCcDocument(page)).toEqual(source);
   const draft = await canvasArtifact(page, testInfo, 'cp-first-draft');
   expect(draft.hash).not.toBe(original.hash);
-  await host.getByRole('button', { name: ASK_COPY.markArea, exact: true }).click();
+  await startMarkAreaFromOptions(host);
   await drawCcRegion(page);
   expect(await readCcDocument(page)).toEqual(source);
   const area = host.getByRole('button', { name: REGION_REVIEW_COPY.useArea, exact: true });
@@ -83,7 +83,8 @@ test('CP18 public Ask: no-photo words and the same composer survive editor panel
   expect(await readCcDocument(page)).toBeNull();
   await host.getByRole('button', { name: ASK_COPY.showEditorPanels, exact: true }).click();
   await expect(composer).toBeHidden();
-  await returnToAskFromEditorPanels(page);
+  // Words with no photo and no request: Ask is idle, so there is no card and the top bar is the way back.
+  await returnToAskFromEditorPanels(page, 'top-bar');
   await expect(composer).toBeVisible();
   expect(await composer.evaluate((element, prior) => element === prior, node)).toBe(true);
   expect(await composer.evaluate((element: HTMLTextAreaElement) => ({ start: element.selectionStart, end: element.selectionEnd }))).toEqual(caret);
@@ -106,6 +107,9 @@ test('CP18 public Ask: Stop revokes Keep while retaining the unkept draft and wo
   await submitPublicAsk(page, 'Make it warmer');
   const draft = await canvasArtifact(page, testInfo, 'cp-stop-draft');
   await host.locator('[data-ask-composer="true"]').fill('Make it brighter');
+  // UX10 A2: nothing is running, so Stop is not beside the box; a settled request is stopped from More Options.
+  await expect(host.getByRole('button', { name: ASK_COPY.stop, exact: true })).toHaveCount(0);
+  await revealAskOptions(host);
   await host.getByRole('button', { name: ASK_COPY.stop, exact: true }).click();
   await expect(host.getByRole('button', { name: ASK_COPY.keep, exact: true })).toBeDisabled();
   await expect(host.locator('[data-ask-composer="true"]')).toHaveValue('Make it brighter');
@@ -122,7 +126,7 @@ test('CP18 public Ask: cancelling Mark Area returns one fresh checked-draft revi
   const source = await importCcFixture(page, 'CP18 cancelled area review');
   const host = await openPublicAsk(page);
   await submitPublicAsk(page, 'Make it warmer');
-  await host.getByRole('button', { name: ASK_COPY.markArea, exact: true }).click();
+  await startMarkAreaFromOptions(host);
   await expect(host.getByRole('heading', { name: REGION_REVIEW_COPY.title, exact: true })).toBeVisible();
   await host.getByRole('button', { name: REGION_REVIEW_COPY.cancel, exact: true }).click();
   await expect(host.getByRole('button', { name: ASK_COPY.keep, exact: true })).toBeEnabled();
@@ -138,6 +142,8 @@ test('CP18 public Ask: a partial draft retains Keep Supported Changes after Stop
   await submitPublicAsk(page, 'Make it warmer and give it a vintage film look', 'partial');
   await expect(host.locator('[data-ask-decision="partial"]')).toBeVisible();
   await expect(host.getByRole('button', { name: ASK_COPY.keepPartial, exact: true })).toBeEnabled();
+  // UX10 A2: a settled partial draft is stopped from More Options; Resume is then the answer above the box.
+  await revealAskOptions(host);
   await host.getByRole('button', { name: ASK_COPY.stop, exact: true }).click();
   await host.getByRole('button', { name: ASK_COPY.resume, exact: true }).click();
   await expect(host.locator('[data-ask-decision="partial"]')).toBeVisible();
@@ -160,7 +166,8 @@ test('CP18 public Ask: imported-photo words and caret survive Context and editor
   await host.getByRole('button', { name: ASK_COPY.returnToConversation, exact: true }).click();
   await host.getByRole('button', { name: ASK_COPY.showEditorPanels, exact: true }).click();
   await expect(composer).toBeHidden();
-  await returnToAskFromEditorPanels(page);
+  // Unsent words on an imported photo: Ask is idle, so there is no card and the top bar is the way back.
+  await returnToAskFromEditorPanels(page, 'top-bar');
   await expect(composer).toBeVisible();
   expect(await composer.evaluate((element, prior) => element === prior, node)).toBe(true);
   expect(await composer.evaluate((element: HTMLTextAreaElement) => ({ start: element.selectionStart, end: element.selectionEnd }))).toEqual(caret);

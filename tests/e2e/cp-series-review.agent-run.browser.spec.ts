@@ -149,6 +149,8 @@ async function openSeriesLauncherFromActivity(page: Page): Promise<Locator> {
 /** The second public route: a kept result offers the same unprepared mount. */
 async function openSeriesLauncherFromKeptResult(page: Page): Promise<Locator> {
   const host = askHost(page);
+  // UX10 A2: the kept result's Series entry is one of Ask's options, inside More Options.
+  await revealAskOptions(host);
   const entry = host.getByRole('button', { name: HOST_COPY.seriesFromKept, exact: true });
   await expect(entry, 'a kept result must offer the Series entry').toHaveCount(1);
   await expect(host.getByText(HOST_COPY.seriesFromKeptMeaning, { exact: true })).toBeVisible();

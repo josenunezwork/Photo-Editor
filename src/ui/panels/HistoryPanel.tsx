@@ -1770,40 +1770,21 @@ function HistoryFindToggle({
 }
 
 function HistoryMemoryStat({ meta }: { meta: HistoryMemoryUsageMeta }) {
+  // Not a focus stop and no tooltip: every fact is on the line itself, so nothing waits behind a
+  // hover or a 14 px target. Plain words with spaces, not a gapped row with a bar, so the figure,
+  // the limit and the share fit beside the counters in a 288 px dock. The byte figures never
+  // shrink: they are what explains why history was trimmed. A named group keeps the whole reading
+  // for assistive technology.
   return (
-    <Tooltip content={meta.tooltip} side="left">
-      {/* A focus stop must be identifiable, and a roleless span is role=generic, where ARIA 1.2
-          prohibits naming. The byte figure never shrinks: it is the one number that explains why
-          history was trimmed. */}
-      <span
-        aria-label={meta.ariaLabel}
-        className="focus-ring inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded px-0.5"
-        role="group"
-        tabIndex={0}
-      >
+    <>
+      <span aria-label={meta.ariaLabel} className="shrink-0 whitespace-nowrap px-0.5" role="group">
         Memory <span className="numeric text-secondary">{meta.retainedLabel}</span>
-        <span className="h-1 w-8 overflow-hidden rounded-full bg-border">
-          <span
-            className={clsx('block h-full rounded-full', historyMemoryBarClass(meta.percent))}
-            style={{ width: meta.percent.toString() + '%' }}
-          />
-        </span>
-        <span className="numeric text-[9px]">{meta.percentLabel}</span>
+        {' of '}<span className="numeric text-secondary">{meta.limitLabel}</span>
+        {' · '}<span className="numeric text-secondary">{meta.percentLabel}</span>
       </span>
-    </Tooltip>
+      {meta.releaseWarning ? <p className="basis-full text-secondary">{meta.releaseWarning}</p> : null}
+    </>
   );
-}
-
-function historyMemoryBarClass(percent: number): string {
-  if (percent >= 90) {
-    return 'bg-danger';
-  }
-
-  if (percent >= 70) {
-    return 'bg-accent-hover';
-  }
-
-  return 'bg-accent';
 }
 
 // ── 4. Timeline rows and visuals ─────────────────────────────────────────────

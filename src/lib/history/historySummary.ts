@@ -35,8 +35,14 @@ export interface HistoryMemoryUsageMeta {
   percent: number;
   percentLabel: string;
   retainedLabel: string;
+  /** Shown on the meter's line only once the meter is nearly full; `null` until then. */
+  releaseWarning: string | null;
   tooltip: string;
 }
+
+/** The meter is where a user can still find out why older steps are going away; the eviction toast is said once. */
+export const HISTORY_MEMORY_RELEASE_WARNING = 'Older states are released as this fills.';
+const HISTORY_MEMORY_WARNING_PERCENT = 90;
 
 export interface HistorySummaryScope {
   entries: readonly HistoryTimelineEntry[];
@@ -117,17 +123,18 @@ export function historyMemoryUsageMeta(history: HistoryState, thumbnailMemoryByt
   const retainedLabel = formatBytes(retainedBytes);
   const limitLabel = formatBytes(stats.maxMemoryBytes);
   const percentLabel = percent.toString() + '%';
+  const releaseWarning = percent >= HISTORY_MEMORY_WARNING_PERCENT ? HISTORY_MEMORY_RELEASE_WARNING : null;
 
   return {
+    // `ariaLabel` stays byte-identical — it is asserted whole.
     ariaLabel: 'History memory usage: ' + retainedLabel + ' of ' + limitLabel + ' (' + percentLabel + ')',
     limitLabel,
     percent,
     percentLabel,
     retainedLabel,
-    // The eviction toast is dismissible and said once; the meter is where a user can still find out
-    // why older steps are going away. `ariaLabel` stays byte-identical — it is asserted whole.
+    releaseWarning,
     tooltip: 'History memory uses ' + retainedLabel + ' of ' + limitLabel + ' (' + percentLabel + ').'
-      + (percent >= 90 ? ' Older states are released as this fills.' : ''),
+      + (releaseWarning ? ' ' + releaseWarning : ''),
   };
 }
 
