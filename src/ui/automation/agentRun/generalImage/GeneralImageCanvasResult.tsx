@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { uint8ArrayToArrayBuffer } from '@/lib/export/encode';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
@@ -20,6 +20,8 @@ export interface GeneralImageCanvasResultProps {
   readonly onKeep: () => void;
   readonly onTryAgain: (reason: string) => void;
   readonly onDiscard: () => void;
+  /** Told which result is drawn over the photo, and null once none is; the panel stops repeating what is mounted. */
+  readonly onPresentedChange?: (candidateId: string | null) => void;
 }
 
 /** Where a document rectangle sits in the canvas area: the editor viewport's own projection. */
@@ -39,6 +41,19 @@ function useResultUrl(pixels: GeneralImagePixels | null): string | null {
   return url;
 }
 
+/**
+ * Reports whether a layer is mounted over the photo. The value is what the layer itself rendered (a host, a
+ * matching document, a decoded image), so a panel reading it never hides its own copy while nothing is on the photo.
+ */
+function usePresentedReport<T>(value: T, idle: T, report: ((value: T) => void) | undefined): void {
+  const latest = useRef(report);
+  latest.current = report;
+  useEffect(() => {
+    latest.current?.(value);
+    return () => { latest.current?.(idle); };
+  }, [idle, value]);
+}
+
 /** A result is shown only over the photo it was made from, at the proportions it was captured. */
 function resultMatchesDocument(openDocument: Readonly<{ id: string; width: number; height: number }> | null, documentId: string, pixels: GeneralImagePixels): boolean {
   return openDocument !== null && openDocument.id === documentId
@@ -55,13 +70,15 @@ export interface GeneralImageCanvasProgressProps {
   readonly latest: Readonly<{ id: string; number: number; pixels: GeneralImagePixels }> | null;
   readonly documentId: string;
   readonly onStop: () => void;
+  /** Told whether the progress layer is mounted over the photo. */
+  readonly onPresentedChange?: (presented: boolean) => void;
 }
 
 /**
  * ASK4: the work shown where the person is looking. A status pill names the step in plain words with the time left,
  * and the newest attempt is drawn over the photo as it arrives. Like the result layer it is a view only.
  */
-export function GeneralImageCanvasProgress({ step, deadlineAt, latest, documentId, onStop }: GeneralImageCanvasProgressProps) {
+export function GeneralImageCanvasProgress({ step, deadlineAt, latest, documentId, onStop, onPresentedChange }: GeneralImageCanvasProgressProps) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => { const interval = window.setInterval(() => setNow(Date.now()), 1_000); return () => window.clearInterval(interval); }, []);
   const remainingMs = deadlineAt === null ? null : Math.max(0, deadlineAt - now);
@@ -71,6 +88,7 @@ export function GeneralImageCanvasProgress({ step, deadlineAt, latest, documentI
   const [showAttempt, setShowAttempt] = useState(true);
   const url = useResultUrl(latest?.pixels ?? null);
   useEffect(() => { setHost(document.getElementById('canvas-workspace')); }, []);
+  usePresentedReport(host !== null && openDocument !== null && openDocument.id === documentId, false, onPresentedChange);
   if (!host || openDocument === null || openDocument.id !== documentId) return null;
   const drawn = latest !== null && url !== null && showAttempt && resultMatchesDocument(openDocument, documentId, latest.pixels);
   const steps: readonly GeneralImageCanvasProgressStep[] = ['planning', 'editing', 'checking'];
@@ -95,7 +113,7 @@ export function GeneralImageCanvasProgress({ step, deadlineAt, latest, documentI
  * underneath as "before", and the result image is clipped by the slider as "after". It writes nothing to the
  * document, the renderer or history; Keep is the panel's own Keep.
  */
-export function GeneralImageCanvasResult({ candidateId, pixels, documentId, headline, keepLabel, busy, onKeep, onTryAgain, onDiscard }: GeneralImageCanvasResultProps) {
+export function GeneralImageCanvasResult({ candidateId, pixels, documentId, headline, keepLabel, busy, onKeep, onTryAgain, onDiscard, onPresentedChange }: GeneralImageCanvasResultProps) {
   const id = useId();
   const viewport = useEditorStore(state => state.viewport);
   const openDocument = useEditorStore(state => state.document);
@@ -105,7 +123,9 @@ export function GeneralImageCanvasResult({ candidateId, pixels, documentId, head
   const [choosingReason, setChoosingReason] = useState(false);
   useEffect(() => { setHost(document.getElementById('canvas-workspace')); }, []);
   useEffect(() => { setSplit(50); setChoosingReason(false); }, [candidateId]);
-  if (!host || !url || !resultMatchesDocument(openDocument, documentId, pixels)) return null;
+  const presented = host !== null && url !== null && resultMatchesDocument(openDocument, documentId, pixels);
+  usePresentedReport(presented ? candidateId : null, null, onPresentedChange);
+  if (!presented) return null;
   const frame = generalImageCanvasResultFrame(viewport, openDocument!);
   // The photo stays in view: the actions are one compact bar at the top of the canvas area and the slider sits on the
   // image's own bottom edge. (A live run showed a card over the lower half of the photo hiding what was being judged.)

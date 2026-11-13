@@ -1,16 +1,22 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { GeneralImageTaskView } from '@/lib/automation/generalImage/types';
 import { generalImagePerformance } from './generalImagePerformanceSummary';
 import { GENERAL_IMAGE_PERFORMANCE_COPY as PERFORMANCE_COPY } from './generalImagePerformanceCopy';
-import { GeneralImageProgress, GeneralImageSpendLine, generalImageProgressFinished } from './GeneralImageProgress';
+import { GeneralImageProgress as ProgressLine, GeneralImageProgressUsage, GeneralImageSpendLine, generalImageProgressFinished } from './GeneralImageProgress';
+import type { ProgressProps } from './generalImageWorkspaceTypes';
 import { GENERAL_IMAGE_COPY, GENERAL_IMAGE_STATUS_COPY } from './generalImageCopy';
 import { GENERAL_IMAGE_PROGRESS_COPY as COPY, generalImageModelAllowanceCopy, generalImageModelReceiptCopy, generalImageSpendCopy } from './generalImageSetupCopy';
 
 const view = (overrides: Partial<GeneralImageTaskView> = {}): GeneralImageTaskView => ({ taskId: 'task-1', assignmentId: 'assignment-1', step: 1, requirements: [], steps: [], source: null, canContinue: false, canProceed: false, transitionPending: false, phase: 'planning', pace: 'until-accepted', holdRequested: false, holdPoint: null, pendingDirection: null, activeRequest: { kind: 'planner', startedAt: 1_000 }, startedAt: 1_000, deadlineAt: 61_000, tasks: [], notice: null, activeRequirementIds: [], intentRevision: 0, goal: 'Replace', journal: [], observations: [], candidates: [], selectedCandidateId: null, incumbentCandidateId: null, attempts: [], noProgressStreak: 0, question: null, summary: '', unmet: [], experiments: 2, inspections: 1, modelCalls: 3, imageCostMicros: 100_000, modelCostMicros: 0, modelAllowanceMicros: 5_000_000, modelReceipts: [], error: null, ...overrides });
 
 afterEach(() => { cleanup(); vi.useRealTimers(); });
+
+/** The status line and, as the panel places them inside its Details, usage and pace. */
+function GeneralImageProgress(props: Readonly<ProgressProps>) {
+  return <div><ProgressLine {...props} /><div data-panel-details="true"><GeneralImageProgressUsage {...props} /></div></div>;
+}
 
 describe('what a task reserved (GIA-ASK decision 4)', () => {
   const spend = (container: HTMLElement) => container.querySelector('[data-general-image-spend="true"]')?.textContent ?? null;
@@ -69,6 +75,19 @@ describe('GeneralImageProgress', () => {
     expect(generalImageModelReceiptCopy(routine)).toContain(COPY.modelEstimate('$0.000425'));
     expect(generalImageModelReceiptCopy(repair)).toContain(COPY.modelUsageUnknown);
   });
+  it('names a running step in plain words when no request is in flight, and moves the review clock into the details once an outcome is recorded', () => {
+    const rendered = render(<GeneralImageProgress view={view({ phase: 'experimenting', activeRequest: null })} worker={null} allowanceMicros={null} onPaceChange={vi.fn()} now={() => 31_000} />);
+    expect(rendered.container.querySelector('[data-general-image-now]')?.textContent).toBe(GENERAL_IMAGE_STATUS_COPY.experimenting);
+    const recorded = view({ phase: 'ready', activeRequest: null, deadlineAt: 600_000, tasks: [{ taskId: 'task-1', outcome: 'ready' } as GeneralImageTaskView['tasks'][number]] });
+    rendered.rerender(<GeneralImageProgress view={recorded} worker={null} allowanceMicros={null} onPaceChange={vi.fn()} now={() => 31_000} />);
+    expect(screen.queryByRole('region', { name: COPY.progress })).toBeNull();
+    const details = rendered.container.querySelector('[data-panel-details="true"]')!;
+    expect(details.contains(screen.getByLabelText(COPY.reviewTimeLeft))).toBe(true);
+    expect(within(details as HTMLElement).getByText(COPY.recordedOutcomeTime)).toBeTruthy();
+    // In its final minute a result that can still be kept says so in the open.
+    rendered.rerender(<GeneralImageProgress view={{ ...recorded, deadlineAt: 61_000 }} worker={null} allowanceMicros={null} onPaceChange={vi.fn()} now={() => 31_000} />);
+    expect(within(screen.getByRole('region', { name: COPY.progress })).getByText(GENERAL_IMAGE_COPY.finalMinuteWarning)).toBeTruthy();
+  });
   it('uses a non-live timer and shows held time semantics with or without a concrete boundary', () => { const rendered = render(<GeneralImageProgress view={view({ phase: 'held', activeRequest: null, holdPoint: 'before-planner' })} worker={null} allowanceMicros={null} onPaceChange={vi.fn()} now={() => 31_000} />); expect(screen.getByLabelText(COPY.timeLeft).getAttribute('aria-live')).toBe('off'); expect(screen.getByText(/Held before planning the next step/)).toBeTruthy(); expect(screen.getByText(COPY.taskTimeContinues, { exact: false })).toBeTruthy(); expect(screen.queryByText(GENERAL_IMAGE_STATUS_COPY.held, { exact: true })).toBeNull(); rendered.rerender(<GeneralImageProgress view={view({ phase: 'held', activeRequest: null, holdPoint: null })} worker={null} allowanceMicros={null} onPaceChange={vi.fn()} now={() => 31_000} />); expect(screen.getByText(COPY.taskTimeContinues)).toBeTruthy(); });
   it('refreshes the visible timer without requiring a task-view update', () => { vi.useFakeTimers(); let current = 31_000; render(<GeneralImageProgress view={view()} worker={null} allowanceMicros={null} onPaceChange={vi.fn()} now={() => current} />); current = 32_000; act(() => { vi.advanceTimersByTime(1_000); }); expect(screen.getByLabelText(COPY.timeLeft).textContent).toBe('29s'); });
   it('keeps the final-minute warning visible before the disclosure opens only for a live task phase', () => { const rendered = render(<GeneralImageProgress view={view({ deadlineAt: 31_000 })} worker={null} allowanceMicros={null} onPaceChange={vi.fn()} now={() => 1_000} />); expect(screen.getByText(GENERAL_IMAGE_COPY.finalMinuteWarning)).toBeTruthy(); expect(rendered.container.querySelector('.border-warn-border')).toBeTruthy(); rendered.rerender(<GeneralImageProgress view={view({ phase: 'published', activeRequest: null, deadlineAt: 31_000 })} worker={null} allowanceMicros={null} onPaceChange={vi.fn()} now={() => 1_000} />); expect(screen.queryByText(GENERAL_IMAGE_COPY.finalMinuteWarning)).toBeNull(); expect(rendered.container.querySelector('.border-warn-border')).toBeNull(); });
@@ -93,6 +112,10 @@ describe('GeneralImageProgress', () => {
     act(() => { vi.runOnlyPendingTimers(); });
     expect(vi.getTimerCount()).toBe(0);
     rendered.rerender(<GeneralImageProgress {...props} view={view()} />);
+    // The status line ticks, and the open usage disclosure ticks for its own elapsed time until it is closed.
+    expect(vi.getTimerCount()).toBe(2);
+    fireEvent.click(screen.getByText(COPY.details));
+    act(() => { vi.runOnlyPendingTimers(); });
     expect(vi.getTimerCount()).toBe(1);
     rendered.unmount();
     expect(vi.getTimerCount()).toBe(0);

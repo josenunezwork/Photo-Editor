@@ -31,7 +31,7 @@ import { GeneralImageCandidateInspector } from './GeneralImageCandidateInspector
 import { GENERAL_IMAGE_COMPARE_COPY as COMPARE_COPY } from './generalImageCompareCopy';
 import { GeneralImagePreviewImage, generalImagePreviewStyle } from './GeneralImagePreviewImage';
 import { LocalImageReview } from './LocalImageReview';
-import { GeneralImageProgress, GeneralImageSpendLine, generalImageProgressFinished } from './GeneralImageProgress';
+import { GeneralImageProgress, GeneralImageProgressUsage, GeneralImageSpendLine, generalImageProgressFinished } from './GeneralImageProgress';
 import { GeneralImageRegionStatus } from './GeneralImageRegionStatus';
 import { GeneralImageSetup } from './GeneralImageSetup';
 import { GeneralImageDiagnosticObservation } from './GeneralImageDiagnosticObservation';
@@ -110,6 +110,9 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
   const [detailsOpen, setDetailsOpen] = useState(readTaskDetailsOpen);
   // The result a person discarded from over the photo stays in the panel's list and off the canvas.
   const [discardedResultId, setDiscardedResultId] = useState<string | null>(null);
+  // What the layers over the photo report as mounted; the panel repeats neither the result nor the photo while they are.
+  const [resultLayerId, setResultLayerId] = useState<string | null>(null);
+  const [progressLayerShown, setProgressLayerShown] = useState(false);
   const activeCollectionHandoff = collectionContextActive ? collectionHandoff : null;
   const sourceSeed = activeCollectionHandoff?.source ?? null;
   const revisionHandoff = activeCollectionHandoff?.kind === 'revise-version' ? activeCollectionHandoff : null;
@@ -187,6 +190,8 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
   const liveDeadlineAt = state.view?.deadlineAt ?? null;
   const livePhase = state.view?.phase ?? 'idle';
   const selectedCandidateId = selected?.id ?? null;
+  const resultOnPhoto = resultLayerId !== null && resultLayerId === selectedCandidateId;
+  const stageOnPhoto = ACTIVE.has(livePhase) ? progressLayerShown : resultOnPhoto;
   const question = state.view?.question ?? null;
   const focusIntentRevision = state.view?.intentRevision ?? -1;
   const focusQuestionText = question?.text ?? null;
@@ -700,33 +705,34 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
                   </div>
                 </section>
               ) : null}
-              {view.delivery && selected?.id === view.delivery.candidateId ? <p data-general-image-result-headline={view.delivery.basis} className="text-[13px] font-medium leading-5 text-primary">{COPY.deliveryHeadline[view.delivery.basis]}</p> : null}
-              {/* Once activity ends, what the task reserved sits with the result; while it runs, with the progress line. */}
-              {generalImageProgressFinished(view) ? <GeneralImageSpendLine view={view} imageAllowanceMicros={allowance} /> : null}
+              {view.delivery && selected?.id === view.delivery.candidateId ? <p data-general-image-result-headline={view.delivery.basis} className="text-[13px] font-medium leading-5 text-primary">{COPY.deliveryHeadline[view.delivery.basis]}</p>
+                : resultOnPhoto ? <p data-general-image-result-on-photo="true" className="text-[13px] font-medium leading-5 text-primary">{COPY.resultOnPhoto}</p> : null}
               {view.phase === 'published' && onEditCollection ? <section data-general-image-repeat="true" className="grid gap-1 rounded border border-accent-muted bg-accent-surface p-3">
                 <p className="text-[12px] leading-5 text-primary">{COPY.repeatMeaning}</p>
                 <button type="button" className={`${ASK_CONTROL_CLASS} min-h-11 w-fit`} disabled={view.transitionPending || !!view.imageVariantsPending || starting || pairing || loadingAsset}
                   onClick={() => onEditCollection(pairingAddress, projectId, view.goal, state.worker ?? undefined)}>{COPY.repeat}</button>
               </section> : null}
-              {stageSource ? <section ref={candidateStage} data-general-image-stage={stage} className="grid place-items-center py-2">
+              {/* The layer over the photo is the before/after while it is mounted; the Keep description stays for assistive technology. */}
+              {stageOnPhoto ? selected && view.source ? <p id={`${id}-selected-candidate`} className="sr-only">{COPY.candidate} {candidateNumber(selected.id)}{candidateLabel(selected, view, selected) === LEDGER_COPY.workingResult ? ` · ${LEDGER_COPY.workingResult}` : ''}</p> : null
+                : stageSource ? <section ref={candidateStage} data-general-image-stage={stage} className="grid place-items-center py-2">
                 {selected && view.source ? <><p id={`${id}-selected-candidate`} className="w-full pb-1 text-[12px] font-medium text-primary">{COPY.candidate} {candidateNumber(selected.id)}{candidateLabel(selected, view, selected) === LEDGER_COPY.workingResult ? ` · ${LEDGER_COPY.workingResult}` : ''}</p><GeneralImageCompareView source={view.source} candidate={selected.pixels}
                   candidateId={selected.id} mask={mask} size="preview" fit /><GeneralImageCandidateInspector taskId={view.taskId} intentRevision={view.intentRevision} source={view.source} candidate={selected.pixels} candidateId={selected.id} candidateLabel={`${COPY.candidate} ${candidateNumber(selected.id)}`} /></> : <div className="overflow-hidden checkerboard rounded outline outline-1 outline-border" style={generalImagePreviewStyle(stageSource)}><GeneralImagePreviewImage key={view?.taskId ?? stageSource.id} pixels={stageSource} assetId={`${view.taskId ?? 'intake'}-source`} role="source" alt={COMPARE_COPY.source} className="h-full w-full" /></div>}
               </section> : null}
-              <GeneralImageRecovery view={view} selected={selected} error={taskError} onSelect={candidateId => {
-                const current = state.controller?.getSnapshot();
-                const candidate = current?.candidates.find(item => item.id === candidateId);
-                if (current?.taskId === view.taskId && !current.transitionPending && candidate
-                  && candidate.id === current.incumbentCandidateId && isCurrentGeneralImageReview(candidate, current)) state.controller?.selectCandidate(candidateId);
-              }} />
-              <Outcome view={view} selected={selected} review={review} />
+              {/* A failure, a refusal and its next step stay in the open; otherwise the task status is detail. */}
+              {needsAttention(view, taskError) ? <TaskRecovery view={view} selected={selected} error={taskError} controller={state.controller} /> : null}
               <GeneralImageProgress view={view} worker={state.worker} allowanceMicros={allowance}
                 onPaceChange={changePace} now={Date.now} />
-              <CandidateStrip view={view} selected={selected}
-                onSelect={candidateId => state.controller?.selectCandidate(candidateId)} />
+              {view.candidates.length > 1 ? <CandidateStrip view={view} selected={selected}
+                onSelect={candidateId => state.controller?.selectCandidate(candidateId)} /> : null}
               <details data-general-image-details="true" open={detailsOpen} className="border-t border-border pt-1"
                 onToggle={event => { const open = event.currentTarget.open; setDetailsOpen(open); writeTaskDetailsOpen(open); }}>
                 <summary className="focus-ring flex min-h-11 cursor-pointer items-center text-[12px] font-medium text-primary">{COPY.details}</summary>
                 <div className="grid gap-3">
+              {generalImageProgressFinished(view) ? <GeneralImageSpendLine view={view} imageAllowanceMicros={allowance} /> : null}
+              {stageOnPhoto && selected && view.source ? <GeneralImageCandidateInspector taskId={view.taskId} intentRevision={view.intentRevision} source={view.source} candidate={selected.pixels} candidateId={selected.id} candidateLabel={`${COPY.candidate} ${candidateNumber(selected.id)}`} /> : null}
+              {needsAttention(view, taskError) ? null : <TaskRecovery view={view} selected={selected} error={taskError} controller={state.controller} />}
+              <Outcome view={view} selected={selected} review={review} />
+              <GeneralImageProgressUsage view={view} allowanceMicros={allowance} onPaceChange={changePace} now={Date.now} />
           <section className="grid gap-1 border-t border-border py-2">
             <button type="button" aria-expanded={methodsOpen} className={`${ASK_CONTROL_CLASS} min-h-11 w-fit`} onClick={() => setMethodsOpen(value => !value)}>{methodsOpen ? METHODS_COPY.close : METHODS_COPY.open}</button>
             {methodsOpen ? <Suspense fallback={<p className="text-[12px] text-secondary">{METHODS_COPY.loading}</p>}><GeneralImageMethods retrievalContext={methodRetrievalContext} projectId={projectId} projects={projects} onProjectChange={setProjectId} starting={starting} selectionMode={selectionMode} onSelectionModeChange={setSelectionMode} admitted={admittedMethods} assignmentProjectId={assignmentProjectId} assignmentFence={assignmentFence} started={!!view?.taskId} controller={state.controller} methods={view?.methods ?? []} selected={selectedMethods} onSelectedChange={(methods, fence) => { setSelectedMethods(methods); setSelectedFence(fence); }} /></Suspense> : null}
@@ -766,11 +772,12 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
       </div>
       {revisionHandoff && view?.steps.length ? <section className="grid gap-2 rounded border border-border bg-panel-raised p-3"><p className="text-[12px] text-secondary">{REVISION_COPY.reviewMeaning}</p><button type="button" className={ASK_CONTROL_CLASS} disabled={addingReplacement || !hasRevisionReplacement} onClick={() => void addReplacement()}>{addingReplacement ? REVISION_COPY.adding : REVISION_COPY.add}</button>{replacementNotice ? <p role="status" className="text-[12px] text-secondary">{replacementNotice}</p> : null}</section> : null}
       {view && sourceCapture && (view.phase === 'planning' || view.phase === 'experimenting' || view.phase === 'reviewing') ? <GeneralImageCanvasProgress
+        onPresentedChange={setProgressLayerShown}
         step={view.phase === 'planning' ? 'planning' : view.phase === 'experimenting' ? 'editing' : 'checking'} deadlineAt={view.deadlineAt}
         latest={view.candidates.length ? { id: view.candidates[view.candidates.length - 1]!.id, number: view.candidates.length, pixels: view.candidates[view.candidates.length - 1]!.pixels } : null}
         documentId={sourceCapture.binding.documentId} onStop={() => { revisionHandoff?.session.stop(); state.controller?.stop(); }} /> : null}
       {view && selected && sourceCapture && (view.phase === 'ready' || view.phase === 'partial') && discardedResultId !== selected.id ? <GeneralImageCanvasResult
-        candidateId={selected.id} pixels={selected.pixels} documentId={sourceCapture.binding.documentId}
+        candidateId={selected.id} pixels={selected.pixels} documentId={sourceCapture.binding.documentId} onPresentedChange={setResultLayerId}
         headline={view.delivery && view.delivery.candidateId === selected.id ? COPY.deliveryHeadline[view.delivery.basis] : null}
         keepLabel={canKeepGeneralImageSelection({ selected, view }) ? selected.review === 'accepted' && selected.reviewRevision === view.intentRevision ? COPY.keep : COPY.keepAfterReview : null}
         busy={loadingAsset || pairing || starting || view.transitionPending}
@@ -802,6 +809,24 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
       </p>
     </section>
   );
+}
+
+/**
+ * Whether the task status must be read before anything else: an error, a notice, a refused model turn or an ending
+ * without a result. Everything else in the status is detail.
+ */
+function needsAttention(view: GeneralImageTaskView, error: string | null): boolean {
+  return error !== null || view.notice !== null || !!view.modelRefusalCause || ['failed', 'unsupported', 'expired'].includes(view.phase);
+}
+
+/** The task status; the working result it offers is selected only while it is still the current incumbent. */
+function TaskRecovery({ view, selected, error, controller }: Readonly<{ view: GeneralImageTaskView; selected: GeneralImageCandidate | null; error: string | null; controller: GeneralImageTaskController | null }>) {
+  return <GeneralImageRecovery view={view} selected={selected} error={error} onSelect={candidateId => {
+    const current = controller?.getSnapshot();
+    const candidate = current?.candidates.find(item => item.id === candidateId);
+    if (current?.taskId === view.taskId && !current.transitionPending && candidate
+      && candidate.id === current.incumbentCandidateId && isCurrentGeneralImageReview(candidate, current)) controller?.selectCandidate(candidateId);
+  }} />;
 }
 
 function CandidateStrip({ view, selected, onSelect }: Readonly<{
