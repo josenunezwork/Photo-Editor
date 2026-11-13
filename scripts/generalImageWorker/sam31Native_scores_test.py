@@ -33,7 +33,7 @@ def scalar_reference(masks, scores, source):
     flat_scores = scores.detach().float().reshape(-1)
     indices = torch.argsort(flat_scores, descending=True).tolist()
     accepted = [index for index in indices if float(flat_scores[index]) >= native.MIN_DETECTION_SCORE]
-    selected = accepted[:native.MAX_MASKS]
+    selected = accepted[:native.MAX_TEXT_MASKS]
     candidates = [
         {'alpha8Base64': native.alpha(flat_masks[index], source['height'], source['width']),
          'score': max(0, min(1, float(flat_scores[index]))), 'scoreKind': 'detector-confidence'}
@@ -48,7 +48,7 @@ class DetectionScoreTransferParity(unittest.TestCase):
         # Distinct masks make an index/order change visible in the serialized output.
         masks = torch.tensor([
             [[1 if index & 1 else -1, 1 if index & 2 else -1],
-             [1 if index & 4 else -1, 1 if index & 8 else -1]]]
+             [1 if index & 4 else -1, 1 if index & 8 else -1]]
             for index in range(len(values))
         ], dtype=torch.float32, device=device).reshape(1, len(values), 2, 2)
         source = {'height': 3, 'width': 5}
@@ -59,9 +59,9 @@ class DetectionScoreTransferParity(unittest.TestCase):
         return actual
 
     def test_threshold_ties_full_census_truncation_and_score_clamping(self):
-        result = self.compare([0.5, 0.9, 0.9, 0.49999997, 1.2, 0.75, 0.5, -0.0])
-        self.assertEqual(result[1], 6)
-        self.assertEqual(len(result[0]), native.MAX_MASKS)
+        result = self.compare([0.5, 0.9, 0.9, 0.49999997, 1.2, 0.75, 0.5, -0.0] + [0.6] * 8)
+        self.assertEqual(result[1], 14)
+        self.assertEqual(len(result[0]), native.MAX_TEXT_MASKS)
         self.assertEqual(result[0][0]['score'], 1)
 
     def test_no_matches_and_empty_detection_census(self):

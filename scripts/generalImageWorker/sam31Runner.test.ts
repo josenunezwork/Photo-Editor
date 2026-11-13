@@ -3,7 +3,7 @@ import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { SAM31_CHECKPOINT_SHA256, SAM31_MODEL_ID, SAM31_VERSION, type Sam31Request } from '@/lib/segmentation/sam31Protocol';
+import { SAM31_CHECKPOINT_SHA256, SAM31_MAX_TEXT_CANDIDATES, SAM31_MAX_WIRE_BYTES, SAM31_MODEL_ID, SAM31_VERSION, type Sam31Request } from '@/lib/segmentation/sam31Protocol';
 import { Sam31Runner, type Sam31Spawn } from './sam31Runner';
 import { SamCleanupUncertainError } from './samCleanup';
 afterEach(() => vi.useRealTimers());
@@ -40,6 +40,20 @@ describe('SAM 3.1 native runner lifecycle', () => {
     vi.useFakeTimers(); const closing = runner.close(); const rejected = expect(closing).rejects.toBeInstanceOf(SamCleanupUncertainError);
     await vi.advanceTimersByTimeAsync(5000); await rejected; expect(child.killed).toBe(true); child.emit('close', null);
   });
+  it('reads a twelve-mask text answer larger than the request bound in one line', async () => {
+    const { runner, child } = fixture(); const status = runner.warmup(new AbortController().signal); await turn(); ready(child); await status;
+    // 2048 x 1600: twelve base64 masks make a 52 MB line, past the 48 MiB request bound and under the response bound.
+    const width = 2048, height = 1600, rgba = Buffer.alloc(width * height * 4, 7);
+    const input: Sam31Request = { version: SAM31_VERSION, requestId: 'sam31_big', source: { width, height, rgbaBase64: rgba.toString('base64'), sha256: createHash('sha256').update(rgba).digest('hex') }, mode: 'text', text: 'bottle' };
+    const alpha = Buffer.alloc(width * height); alpha.fill(255, 0, width * 10); const alpha8Base64 = alpha.toString('base64');
+    const masks = Array.from({ length: SAM31_MAX_TEXT_CANDIDATES }, (_, index) => ({ alpha8Base64, score: 0.9 - index / 100, scoreKind: 'detector-confidence' }));
+    const line = JSON.stringify({ ...response(input), width, height, masks, detectedCount: 12, hasMore: false }) + '\n';
+    expect(line.length).toBeGreaterThan(SAM31_MAX_WIRE_BYTES);
+    const segment = runner.segment(input, new AbortController().signal); await turn();
+    for (let offset = 0; offset < line.length; offset += 4 * 1024 * 1024) child.stdout.write(line.slice(offset, offset + 4 * 1024 * 1024));
+    const result = await segment; expect(result.masks).toHaveLength(12); expect(runner.snapshot().state).toBe('ready');
+    child.emit('close', null); await runner.close();
+  }, 30_000);
   it('waits for the qualified handshake and preserves score kinds', async () => {
     const { runner, child } = fixture(); const status = runner.warmup(new AbortController().signal); await turn(); ready(child); await status; expect(runner.snapshot()).toMatchObject({ state: 'ready', capabilities: ['interactive', 'text'] });
     const input = request('text'); const segment = runner.segment(input, new AbortController().signal); await turn(); child.stdout.write(JSON.stringify(response(input)) + '\n'); await expect(segment).resolves.toMatchObject({ mode: 'text', masks: [{ scoreKind: 'detector-confidence' }] });

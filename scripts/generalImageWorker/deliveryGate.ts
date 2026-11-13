@@ -4,7 +4,7 @@ import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/e
 import { decodeGeneralImageBytes, decodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { parseGeneralImageDeliveryGatePrepareRequest, parseGeneralImageDeliveryGateEvaluateRequest, parseGeneralImageDeliveryGateEvaluateResult } from '@/lib/automation/generalImage/deliveryGateProtocol';
 import { GENERAL_IMAGE_DELIVERY_GATE_SCHEMA as SCHEMA, GENERAL_IMAGE_DELIVERY_GATE_DEFAULT_PRODUCT_PROMPTS as DEFAULT_PROMPTS, GENERAL_IMAGE_DELIVERY_GATE_LIMITS, type GeneralImageDeliveryGateStatus, type GeneralImageDeliveryGatePrepareRequest, type GeneralImageDeliveryGatePrepareResult, type GeneralImageDeliveryGateEvaluateRequest, type GeneralImageDeliveryGateEvaluateResult, type GeneralImageDeliveryGateInstance, type GeneralImageDeliveryGateCheck } from '@/lib/automation/generalImage/deliveryGateTypes';
-import { SAM31_VERSION, SAM31_MODEL_ID, SAM31_CHECKPOINT_SHA256, SAM31_MAX_CANDIDATES, type Sam31Request, type Sam31Response } from '@/lib/segmentation/sam31Protocol';
+import { SAM31_VERSION, SAM31_MODEL_ID, SAM31_CHECKPOINT_SHA256, SAM31_MAX_TEXT_CANDIDATES, type Sam31Request, type Sam31Response } from '@/lib/segmentation/sam31Protocol';
 import { IDENTITY_GATE_VERSION, evaluateIdentityGate, type IdentityInstance } from './identityGate';
 
 export interface DeliveryGateSegmenter { segment(request: Sam31Request, signal: AbortSignal): Promise<Sam31Response>; readonly failed?: boolean }
@@ -65,7 +65,7 @@ export class GeneralImageDeliveryGateCache {
             const response = await this.options.segmenter.segment({ version: SAM31_VERSION, requestId, source: { width, height, rgbaBase64, sha256: sourceSha256 }, mode: 'text', text }, signal);
             signal.throwIfAborted();
             if (response.version !== SAM31_VERSION || response.requestId !== requestId || response.mode !== 'text' || response.sourceSha256 !== sourceSha256 || response.width !== width || response.height !== height || response.modelId !== SAM31_MODEL_ID || response.checkpointSha256 !== SAM31_CHECKPOINT_SHA256) throw new DeliveryGateUnavailableError();
-            const masks = readDenseDataArray(response.masks, SAM31_MAX_CANDIDATES);
+            const masks = readDenseDataArray(response.masks, SAM31_MAX_TEXT_CANDIDATES);
             if (!masks) throw new DeliveryGateUnavailableError();
             for (const raw of masks) {
               const m = readExactDataRecord(raw, { required: ['alpha8Base64', 'score', 'scoreKind'] });

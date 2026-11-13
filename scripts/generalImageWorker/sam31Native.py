@@ -7,7 +7,9 @@ VERSION = 'sam3.1-selection-v1'
 MODEL = 'sam3.1-multiplex'
 CHECKPOINT = '0567debeec80ba4ac6369540c6c248025283cb3ff2b92827509e57e2b3541cb6'
 MAX_SIDE = 1008
-MAX_MASKS = 4
+# Interactive prompts return SAM's four alternatives; text keeps up to twelve detections (gia-sam-cross-check decision 2).
+MAX_INTERACTIVE_MASKS = 4
+MAX_TEXT_MASKS = 12
 MIN_DETECTION_SCORE = 0.5
 
 def synchronize():
@@ -70,7 +72,7 @@ def main():
             decode_ms = elapsed(started)
             if not bool(torch.isfinite(masks).all()) or not bool(torch.isfinite(scores).all()):
                 raise ValueError('nonfinite-result')
-            candidates = [{'alpha8Base64': alpha(mask, source['height'], source['width']), 'score': max(0, min(1, float(score))), 'scoreKind': 'predicted-iou'} for mask, score in zip(masks[0][:MAX_MASKS], scores[0][:MAX_MASKS])]
+            candidates = [{'alpha8Base64': alpha(mask, source['height'], source['width']), 'score': max(0, min(1, float(score))), 'scoreKind': 'predicted-iou'} for mask, score in zip(masks[0][:MAX_INTERACTIVE_MASKS], scores[0][:MAX_INTERACTIVE_MASKS])]
             detected_count = len(candidates)
         else:
             encoded, encode_ms = encode(detector, image, cache, cache_key)
@@ -85,7 +87,7 @@ def main():
             # Keep device argsort ordering, including ties; copy scores once for Python consumers.
             score_values = flat_scores.to('cpu').tolist()
             accepted = [index for index in indices if score_values[index] >= MIN_DETECTION_SCORE]
-            selected = accepted[:MAX_MASKS]
+            selected = accepted[:MAX_TEXT_MASKS]
             candidates = [{'alpha8Base64': alpha(flat_masks[index], source['height'], source['width']), 'score': max(0, min(1, score_values[index])), 'scoreKind': 'detector-confidence'} for index in selected]
             # Text may produce no above-threshold instances. That is a valid no-match,
             # unlike an interactive prompt, which is required to produce candidates.

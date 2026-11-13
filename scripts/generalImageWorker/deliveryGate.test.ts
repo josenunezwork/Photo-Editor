@@ -45,6 +45,13 @@ describe('worker delivery identity gate', () => {
     const p = await f.cache.prepare(request(), signal);
     expect(p.instances).toEqual([{ id: 'product-0', kind: 'product', areaFraction: 576 / 4096, score: 0.9 }, { id: 'person-0', kind: 'person', areaFraction: 576 / 4096, score: 0.9 }]);
   });
+  it('reads every one of twelve text masks and refuses a thirteenth', async () => {
+    // Twelve separate 8 x 8 products: under the old four-mask read, the answer itself was refused.
+    const twelve = Array.from({ length: 12 }, (_, index) => mask(square(8, (index % 4) * 16, Math.floor(index / 4) * 16)));
+    const p = await fixture(text => text === 'mailbox' ? twelve : []).cache.prepare(request(), signal);
+    expect(p.instances.filter(instance => instance.kind === 'product')).toHaveLength(12);
+    await expect(fixture(text => text === 'mailbox' ? [...twelve, mask(square(8, 48, 48))] : []).cache.prepare(request(), signal)).rejects.toBeInstanceOf(DeliveryGateUnavailableError);
+  });
   it('fails product hue drift inside the mask and passes a change outside every mask', async () => {
     const f = fixture(), p = await f.cache.prepare(request(), signal);
     expect(measured(f.evaluate(p))).toMatchObject({ pass: false, failures: ['product-hue'], measured: ['product-hue'] });
