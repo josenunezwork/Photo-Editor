@@ -95,7 +95,7 @@ tests), census and bundle are green after four spec repairs and a Start-screen f
 25,602 with the two remaining failures needing Node v24.20.0 on a machine running v26. Live with `protect_mask`: the first run failed because a step named four region masks against a limit of three
 (raised to five); the tote then measured 5 leftover red-orange pixels against 547 but took 320 s and was delivered
 "minor", and the armchair was accepted in 245 s on its fourth attempt. Reviewer strictness varies run to run and most
-first attempts are sent back as a preservation regression: that loop, not the helpers, is now the main cost. Still an owner decision: whether to retire Agent Run
+first attempts are sent back as a preservation regression: that loop, not the helpers, is now the main cost. Lane 4 then unmixed the recolour's outer contour and kept light borders whole (`recolor-to-target-v7`: the tote's outer source-colour pixels 853 → 3 offline), gave the planner edge counts, and kept the reviewer's own revise summary; unit tests and offline measurement only, the live tote and armchair runs are next. Still an owner decision: whether to retire Agent Run
 and Ask's on-device route. Next: a live run of the whole path with a signed-in planner. Open: the browser suites
 have not run on any round; the task panel was not viewed with a live task; the manual still says "candidate" in prose; controller summaries still say "critic"; and the
 floating **Jobs** button was left where it is because the census records no collision for it.

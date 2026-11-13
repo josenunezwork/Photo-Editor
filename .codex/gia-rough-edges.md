@@ -191,6 +191,73 @@ checkerboard of kept squares, 690 k band pixels) takes 1.4 s and a peak of 230 M
 band work runs in 65,536-pixel blocks and its window statistics one float32 channel at a time. The prelude grows
 by about 4.3 k packed characters; the three product helpers leave 14.6 k of the 32 k program limit.
 
+**Lane 4, edge quality** (`recolor_to_target` v7, `unmix_edges=True`). Same SAM 3.1 masks as Lane 3; the tote is the live
+run's attempt-1 program (bags below the handle line as `edit_mask`, label and handles as `protect_mask`) re-run offline.
+
+What caused the outer fringe: with v6, 853 pixels within 3 px of the tote's outer contour keep the source hue (the live
+candidate-1 measures 745). Every one lies outside the caller's mask, 1–3 px out, and every one was changed, but only in
+part: refinement gave them weight 0.25–0.57 (median 0.39) and the pixel was blended whole, so about 60 % of its orange
+stayed. The ring 1 px outside the mask is mostly surface (median 0.88 of the surface's saturation; growth takes it), the
+ring 2 px out is mixed (0.30, under growth's 0.6). `keep_details=False` removes 17 % of the strict fringe and
+`feather_px=0` 8 %; the rest is the whole-pixel blend. The spec's reading is half right: `keep_details` holds some of it,
+but the main cause is a mixed pixel recoloured by a fractional weight instead of by its surface share. What caused the
+stipple: attempt 5's program re-run with v6 recolours 97 of the label's 363 light-border pixels to navy (−54 L*), all
+outside its colour-thresholded protect mask, one by one; the border's lightness roughness is 2.52× the source's (the live
+result 2.36×). SAM's own label mask misses 56 border pixels by one pixel.
+
+The rules as shipped. The region's last 2 rows and the 3 px outside it (8-connected, not within 2 px of a kept detail)
+are read as f·S + (1 − f)·K in linear light, K being the background: the mean within 5 px of the pixels beyond the band,
+trimmed to those whose luminance is within 2.5σ of their own window's. S is the surface's own pixels within 5 px, 2 rows
+in. The same unmixing as a protect edge applies, with a dead zone at the background's end too (2σ of its texture), a
+colour test that fades in with f (a nearly pure background pixel has no surface colour to test), and a background pixel
+under 5 % surface share left exactly as it was. Whether a pixel is unmixed (its fit) is smoothed along the band
+(normalised Gaussian, σ 1.5 px) for pixels on the S–K line; at a protect edge only for pixels of the region or the
+detail. A pixel that is not such a mix is treated as the region's interior (`keep_details` may hold it); a part too thin
+to have an inside (no inner pixels within 5 px) takes the unfeathered weight. Inside an unmixed contour the feather is
+undone as far as it reached, in proportion to the fit. Before unmixing, a protect mask takes in up to 3 px of adjoining
+pixels that differ from the local surface by more than its texture (and 0.1), are not a mix of the surface and the
+adjoining kept colour, and have under 0.45 of the surface's saturation (on a neutral surface: are lighter than it).
+
+| Photo (target) | Outer source-hue px, v6 → v7 | Outer flecks | Protect source-hue | Protect flecks | Kept-row roughness ÷ source | Border px ΔE > 3 |
+|---|---|---|---|---|---|---|
+| abo-0104 tote (navy) | 853 → **3** | 0 → 0 | 79 → 18 | 0 → 0 | 1.12 → 1.13 | 13 → 2 |
+| abo-0448 armchair (navy) | 3 → 0 (rel.) | 0 → 0 | 2 → 1 | 26 → 16 | 1.81 → 1.23 | 35 → 30 |
+| abo-0474 table (green) | 119 → 161 (rel.) | 23 → 11 | 2 → 2 | 0 → 0 | 1.00 → 1.00 | 0 → 1 |
+| abo-0058 grey sleeve (red) | 39 → **3** (rel.) | 0 → 0 | n/a (neutral) | 21 → 8 | 1.45 → 1.39 | 3 → 3 |
+| cars, street (navy) | 1045 → 482 | 215 → 106 | 0 → 0 | 1 → 1 | 1.00 → 1.00 | 25 → 24 |
+| live8 candidate-1 / result, live6 result | 745 / 15 / 3 | 0 / 0 / 0 | 20 / 1 / 0 | 0 / 5 / 0 | 1.16 / 2.36 / 1.39 | 25 / 132 / 187 |
+
+Source hue: HSV hue within 25° of the surface's and saturation > 0.3, or (rel.) > half the surface's own when it is paler
+than 0.3; band pixels whose own local background has that hue are not counted. A fleck is a changed band pixel more than
+6 L* beyond both the local recoloured surface and the local background or kept colour, where the source pixel was not.
+Roughness is the mean L* step between neighbouring pixels on each kept mask's outermost row (worst mask). Border pixels
+are those within 2 px of a kept mask at least 90 % of the way from the surface's L* to the detail's extreme. Pixels more
+than 4 px outside the mask are unchanged (mean ΔE 0) and kept interiors eroded 2 px have mean ΔE 0 on every photo.
+Attempt 5's program with v7 underneath: roughness 2.52 → 1.09, light-border pixels changed 97 → 52 (the 52 are
+anti-aliased border pixels recoloured in proportion). The grey sleeve's light borders (687 + 171 px): v5 with the labels
+cut out by hand recolours all of them (an even pink halo, roughness 6.4 against the source's 5.97), v6 375 + 83 (19.45),
+v7 169 + 20 (11.47); the top border is continuous again.
+
+Misses, plainly. Cars falls 54 %, not 90 %: most of what is left is a strip of the car's side that SAM's mask misses by
+more than the band (the case the catalog now routes to "extend the region"). The table's relative count rises 119 → 161:
+on a pale bronze against a beige wall the extra pixels are read as at least 95 % wall and left as they were. Flecks are
+fewer but not zero (armchair junctions and dark seams, the cars' clutter). The tote's kept rows are a little rougher
+than the source (1.13): a mixed edge pixel shows more contrast against navy than against orange.
+
+Tried and dropped: smoothing the surface share f itself along integer distance layers (roughness ratios fell to 1.00–1.11
+but a slanted leg edge turned into alternating dots, armchair protect flecks 16 → 124); leaving a non-mix protect-band
+pixel beyond the region unchanged (left a beige notch at each leg); a colour-similarity test for the protect extension
+(missed white borders next to a coloured face); restricting the extension to the object's interior (no effect on any
+test or photo). One bug found on the way: the feather restoration rewrote protect-band pixels (the armchair's leg
+junction notches).
+
+`unmix_edges=False` is v6 byte for byte: seven digests in the unit test and 53 real and fixture calls (pixels and every
+v6 measurement). Runtime on the five photos 0.1–0.9 s (v6 0.06–0.6). At 4.19 MP: Lane 3's checkerboard 2.45 s and
+237 MiB peak allocated (v6 1.81 s, 220 MiB, both after freeing the growth step's temporaries, which also held Lane 3's
+230); a checkerboard of 64 px orange squares on white with a kept patch in each (2.1 M region pixels, 292 k outer-band
+pixels) 4.25 s and 277 MiB. The packed helper grows by 6.9 k characters; the three product helpers now leave 7.6 k of the
+32 k program limit (the pin moved from 14 k to 7 k; the longest live program so far is 3.8 k).
+
 ## Lane 3 — the old colour around kept details (after the first helper-backed live run)
 
 The live tote recolour (accepted, 78 s) left a thin fringe of the original orange around the label's border. The

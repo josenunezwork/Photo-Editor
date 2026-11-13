@@ -50,6 +50,15 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
   much of each pixel is surface, so the detail keeps its own colour without a cut-out step or an orange fringe. The
   planner is told to pass the region and what to keep instead of cutting the details out of the mask by hand. Without
   `protect_mask` the result is exactly as before.
+- **A recolour leaves no rim of the old colour along the object's outline either (rough edges, Lane 4).**
+  `recolor_to_target` (`recolor-to-target-v7`) now reads the anti-aliased pixels on the region's outline as part
+  surface, part background and recolours only the surface part, so a tote recoloured navy on white keeps no
+  red-orange edge; a kept label's light border that the label mask misses by a pixel stays whole instead of turning
+  into a dashed line. The result counts edge pixels still carrying the old hue and stray light or dark flecks, and the
+  planner is told to extend the region rather than patch edges by hand. `unmix_edges=False` gives the previous result
+  exactly.
+- **The review keeps its own words.** When the reviewer asks for a revision and also marks preservation as regressed,
+  the person and the receipt now see the reviewer's summary instead of one generic sentence.
 - **Contact shadows are a little darker by default.** `add_contact_shadow` now defaults to `contact_strength=0.5`
   (was 0.45): on a white ground the darkest point under the base sits about 25–30 % below the ground in lightness.
 
