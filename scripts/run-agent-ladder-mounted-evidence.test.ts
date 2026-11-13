@@ -31,6 +31,14 @@ describe('mounted evidence fixed launcher', () => {
     expect(snapshot).toHaveBeenCalledOnce();
   });
 
+  it('skips a directory entry git lists for an untracked nested repository, and hashes the files around it', async () => {
+    const read = vi.fn(async (path: string) => { if (path.endsWith('/')) throw Object.assign(new Error('EISDIR'), { code: 'EISDIR' }); return new TextEncoder().encode(path); });
+    const withDirectory = await snapshotDigest(async () => ['a.ts', 'retained/workspace/', 'b.ts'], read);
+    const without = await snapshotDigest(async () => ['a.ts', 'b.ts'], read);
+    expect(withDirectory).toEqual(without);
+    expect(read).not.toHaveBeenCalledWith('retained/workspace/');
+  });
+
   it('does not hide a non-ENOENT source read failure', async () => {
     await expect(snapshotDigest(async () => ['src/unreadable.ts'], async () => {
       throw Object.assign(new Error('permission denied'), { code: 'EACCES' });

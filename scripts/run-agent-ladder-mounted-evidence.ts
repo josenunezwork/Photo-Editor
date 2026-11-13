@@ -27,12 +27,14 @@ function isMissingPath(error: unknown): boolean {
  * hard failure so a permission or I/O problem cannot weaken the correlation.
  */
 export async function snapshotDigest(
-  list: () => Promise<readonly string[]> = async () => (await promisify(execFile)('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'])).stdout.split('\0').filter(Boolean),
+  list: () => Promise<readonly string[]> = async () => (await promisify(execFile)('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], { maxBuffer: 256 * 1024 * 1024 })).stdout.split('\0').filter(Boolean),
   readSource: (path: string) => Promise<Uint8Array> = readFile,
 ): Promise<Readonly<{ sourceDigest: string; specDigest: string }>> {
   const source = createHash('sha256');
   source.update('gimpshop-mounted-source-v1\0');
   for (const file of [...await list()].sort()) {
+    // An untracked nested repository is listed as a directory (trailing slash): it is not a source file.
+    if (file.endsWith('/')) continue;
     let bytes: Uint8Array;
     try {
       bytes = await readSource(file);
