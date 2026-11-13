@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "61f362fcab99f36bdffa1f687f8056e5a33f950c",
-  "editorRevision": "61f362fcab99f36bdffa1f687f8056e5a33f950c",
+  "qualifiedBase": "da81ba9cb9c66b5c9f495ad79b382b3be794c5f2",
+  "editorRevision": "da81ba9cb9c66b5c9f495ad79b382b3be794c5f2",
   "files": [
     {
       "path": "index.html",
@@ -1726,8 +1726,8 @@
     },
     {
       "path": "scripts/generalImageWorker/modelContract.ts",
-      "sha256": "88aec53b2e31531f8b70f951beb4244ff80b688ee0c01c5d0225b62aa0b212ea",
-      "bytes": 152302
+      "sha256": "e56b328c6cc25e409d63e4d4e713c8a3d633d899c132739a5ffd1647e2cfe874",
+      "bytes": 152510
     },
     {
       "path": "scripts/generalImageWorker/modelContractTestView.ts",
@@ -1801,13 +1801,13 @@
     },
     {
       "path": "scripts/generalImageWorker/pythonPreludes.ts",
-      "sha256": "4d436e2edddee32fcc080ef648c2f58a687ca192d0badec7cef337ad1ba07964",
+      "sha256": "8ef59693300f285a3654be6cb499b3b2ab982145ca5469ffc6ba5a7696e4ee56",
       "bytes": 5975
     },
     {
       "path": "scripts/generalImageWorker/pythonToolCatalog.ts",
-      "sha256": "a8183582fbeef72e05c9004074c41ca3fa335a9c7258676e737434839db4bc75",
-      "bytes": 40459
+      "sha256": "210131b6d7f77bbf07e210019d882858659095679cb5d92ce9e58bfcfc321fda",
+      "bytes": 41636
     },
     {
       "path": "scripts/generalImageWorker/pythonToolContext.ts",
@@ -1846,13 +1846,13 @@
     },
     {
       "path": "scripts/generalImageWorker/recolorToTarget.py",
-      "sha256": "27b1889a33ec9f2b013561bc551588ee405ff9e4f0e7224889b736b41ac18b8f",
-      "bytes": 25336
+      "sha256": "f5264fcc1f7b51931f6a6519ce4c0f432fc274b5b2355910e9c2071a5e9f3195",
+      "bytes": 47812
     },
     {
       "path": "scripts/generalImageWorker/recolorToTarget_test.py",
-      "sha256": "9b1edfcf9a3c843ef4508941b055b78b533a2ff84a54c52d960b664e970a4ea0",
-      "bytes": 18779
+      "sha256": "5fe064e9b6d01ee0fed61519eeef574334d2c3ee3177e4018b60d7c9754f3749",
+      "bytes": 31482
     },
     {
       "path": "scripts/generalImageWorker/refineMaskEdges.py",
