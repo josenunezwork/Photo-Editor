@@ -7,14 +7,17 @@ This guide describes the isolated General Image Task implementation in GIMPshop 
 1. Open a photo, open **Ask** and choose **Set Up the Engine**. The form has three parts — **Connect the Engine**, **Your Request** and **What Is Shared** — and keeps the less common choices under **More Options** and **More Ways to Work**. In **What Should Change**, describe the visible change and what should stay unchanged. For example: “Make the jacket blue while preserving its folds, the face, and the background.”
 2. In the setup form, enter the **Engine address** and choose **Connect**. Checking the worker does not share images.
 3. Choose **Use Current Photo** to capture the current composite. Add only the references needed for this request with **Add Reference**.
-4. Review **Sharing and Allowance**, the displayed recipients, and the task pace. Choose **Start Task** when the source, request, sharing, and limits are ready. Setup choices become read-only after Start.
+4. In **What Is Shared**, choose whether to share visual evidence with the model. When the engine offers an image service, a second choice sits beside it: **Let the Image Service Edit This Photo** sends the photo itself to the service named there, with image charges up to the limit beside it ($1.00 the first time you tick it). It is off unless you tick it; **More Options** keeps the full description of what the image service may receive. Review **Sharing and Allowance**, the displayed recipients, and the task pace. Choose **Start Task** when the source, request, sharing, and limits are ready. Setup choices become read-only after Start.
 5. Compare the candidate with its source. **Side by Side**, **Swipe**, **Toggle**, **Changes**, and **Protected Area** help inspect the result. Check edges, text, lighting, and the requested change yourself. Browser checks establish specific constraints; they do not establish visual quality.
 6. Choose **Keep This Result** when satisfied. If model review is absent or does not accept the candidate, an available **Keep — I’ve Checked It** requires your own review. A candidate that fails browser checks cannot be kept. Use **View Photo** to inspect kept layers and Undo history.
 
 After that first task, you do not repeat the setup. While the page stays open, Ask shows **Engine connected**, and
 **Show Me** — or any starting point — sends your first request straight to the engine: it reconnects to the same
 worker, captures the current photo (inside your selection when there is one) and starts with the sharing, allowance
-and pace you chose. **Engine Options** opens the full setup again and **Disconnect** forgets it. The connection is kept for
+and pace you chose — and, when you allowed it, the image service and its limit. The connected line names the model
+limit and, when the image service is allowed, the image limit too; **Place in a Scene…** and **Remove…** then join the
+starting points. If the engine now names a different image service, the setup form opens with that choice cleared for
+you to confirm. **Engine Options** opens the full setup again and **Disconnect** forgets it. The connection is kept for
 the browser tab only: a reload keeps it and closing the tab forgets it. The worker also prints a link that opens
 the editor already pointed at it, so the pairing address does not need to be pasted. If the worker is no longer running, the
 ordinary setup form appears with your request intact.
@@ -23,7 +26,11 @@ When a result is ready it also appears over your photo in the canvas area. Drag 
 photo is on the left and the result on the right. The card under it says how far review got and offers **Keep**,
 **Try Again** and **Discard**. **Try Again** shows one-tap reasons — rough edges, colour off, too strong, too
 subtle, changed too much — and sends the one you choose as a correction; you can still type your own in the panel.
-**Discard** stops the task and takes the result off the photo; it stays listed in the panel. The layer is only a
+**Discard** stops the task and takes the result off the photo; it stays listed in the panel.
+
+The panel says what a task has reserved so far against each limit — the model, and the image service when it is
+allowed — under the progress line while it runs and with the result once it ends. These are upper bounds: each
+request reserves its ceiling before it runs, and your provider determines the final charge. The layer is only a
 view: nothing is added to your document until you choose **Keep**.
 
 While a task works, the canvas area shows a small status line — **Planning**, **Trying an edit**, **Checking it** —

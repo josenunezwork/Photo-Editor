@@ -37,3 +37,14 @@ person to paste it again and to repeat their sharing and allowance choices.
   may still hold the link; the token in it stops working when that worker process stops. Pasting the address into
   the setup form remains available for anyone who does not want the link.
 - A stale token fails pairing, clears the stored setup and shows the ordinary form.
+
+## Note — 2026-11-12: the image-service choice and its limit
+
+The tab-kept setup now also holds the image-service choice from that first task (GIA-ASK,
+[`.codex/gia-ask-image-services.md`](../../.codex/gia-ask-image-services.md)): whether the person let the image service
+edit the photo, the per-task image limit they set, and the service the worker named when they agreed (`provider /
+model`). It is saved for a plain hand-started task whether the choice was on or off; handoffs and repairs are still
+never remembered. A value stored before these fields existed reads as off, and a partial or malformed choice discards
+the whole stored setup. An express start uses the image service only while the paired worker names that same service;
+otherwise it returns the person to the form with the choice cleared. Storage is unchanged: `sessionStorage` for the
+tab only, nothing in `localStorage`, IndexedDB, a project or a server.

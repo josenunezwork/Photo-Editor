@@ -27,3 +27,23 @@ reach them, and no screen or receipt says what a task spent.
 Unit tests for the remembered choice, the express start with and without it, the starters, the spend lines and the
 tool's receipt; a browser check of the setup form and Ask. Live: the integration owner runs one scene task from Ask's
 box in the app.
+
+## Implementation (2026-11-12, `harness/ask-image-services`)
+
+- **Decision 1.** `GeneralImageSetup` shows **Let the Image Service Edit This Photo** in **What Is Shared** whenever
+  the paired worker names an image service, with the sentence "The photo itself is sent to the image service
+  `<provider> / <model>`, and image charges apply up to the limit below." and the existing **Maximum image-service
+  cost** field (and its `costDisclosure`) once ticked. The first tick sets the limit to $1.00. The checkbox moves
+  there; **More Options** keeps `imageServicesMeaning` as text. With no service named, the old More Options checkbox
+  is unchanged.
+- **Decision 2.** `GeneralImageSessionSetup` gains `allowImageServices`, `maxImageCostMicros` and `imageServiceName`
+  (absent reads as off; a partial choice discards the stored setup). The panel saves every plain hand-started task.
+  Express restores the choice and limit and runs the same original-reference intake; if the worker now names another
+  service, express stops, clears the choice and shows the form with a notice.
+- **Decision 3.** `ASK_IMAGE_STARTERS` (**Place in a Scene…**, **Remove…**) follow `onSendToEngine` and
+  `engineImageServiceAllowed`, threaded from the host's subscription to the session setup.
+- **Decision 4.** `GeneralImageSpendLine` ("Reserved so far, as upper bounds: … on the model and … on the image
+  service. Your provider determines the final charge.") sits under the progress line while a task runs and under the
+  result headline once activity ends; the entry's bounds line names both limits.
+- **Decision 5.** `liveTask.ts` takes `--max-image-cost-micros` and records spend, limits, per-step seconds and
+  `firstCandidateSeconds`; `engineDoctor` adds an **Image service** line.

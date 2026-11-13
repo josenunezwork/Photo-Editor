@@ -66,8 +66,8 @@ npm run engine -- --save-settings --docker-socket /var/run/docker.sock --origin 
 npm run engine
 ```
 
-`npm run engine` first checks the container runtime, the sandbox image, the named helpers, the segmentation paths and
-the planner, and names what is missing; `npm run engine:doctor` runs only that check. To offer the named helpers
+`npm run engine` first checks the container runtime, the sandbox image, the named helpers, the segmentation paths,
+the planner and the image service (off, or on with its provider and per-request ceiling), and names what is missing; `npm run engine:doctor` runs only that check. To offer the named helpers
 (`recolor_to_target`, `add_contact_shadow` and the rest) to the planner's programs, save
 `--docker-image <toolkit image> --qualified-python-tools installed`: each start reads that image's id from the container
 runtime, writes the qualification to an owner-only temporary file, prints the image id it offers the helpers for, and
@@ -88,8 +88,8 @@ npm run automation:image-worker -- --docker-socket /var/run/docker.sock --origin
 ```
 
 That value is an operator-configured upper estimate of **$0.50 per image-service call**, not an
-invoice. In the task panel, image service use remains off until you enable it and set a total task
-allowance. Text-model requests are separately charged by the selected provider and are not covered
+invoice. In the task panel, image service use remains off until you tick **Let the Image Service Edit This Photo** in
+**What Is Shared** and set a total task allowance. Text-model requests are separately charged by the selected provider and are not covered
 by that image-service allowance. Generation requests begin only after **Start Task**. Pairing checks the model catalog once per worker session without sharing task images.
 
 ### Optional macOS runtime with Colima
