@@ -7,8 +7,8 @@ import { GENERAL_IMAGE_SETUP_COPY as SETUP_COPY } from './generalImageSetupCopy'
 import { generalImageSessionSetup } from './generalImageSessionSetup';
 
 vi.mock('./GeneralImageTaskHost', () => ({
-  GeneralImageTaskHost: ({ initialGoal, express, revealAddress, onClose }: { initialGoal: string; express?: boolean; revealAddress?: boolean; onClose: () => void }) =>
-    <div data-testid="task-host" data-express={String(!!express)} data-reveal-address={String(!!revealAddress)}><textarea defaultValue={initialGoal} /><button type="button" onClick={onClose}>close</button></div>,
+  GeneralImageTaskHost: ({ initialGoal, express, revealAddress, confirmFromAsk, onClose }: { initialGoal: string; express?: boolean; revealAddress?: boolean; confirmFromAsk?: boolean; onClose: () => void }) =>
+    <div data-testid="task-host" data-express={String(!!express)} data-reveal-address={String(!!revealAddress)} data-confirm={String(!!confirmFromAsk)}><textarea defaultValue={initialGoal} /><button type="button" onClick={onClose}>close</button></div>,
 }));
 
 const setup = { pairingAddress: 'pair', sharePreviews: true, maxModelCostMicros: 900_000, pace: 'until-accepted' as const, allowImageServices: false, maxImageCostMicros: 0, imageServiceName: null };
@@ -58,6 +58,7 @@ describe('GeneralImageTaskEntry (ASK2)', () => {
     const manual = await screen.findByTestId('task-host');
     expect(manual.dataset.express).toBe('false');
     expect(manual.dataset.revealAddress).toBe('true');
+    expect(manual.dataset.confirm).toBe('false');
     expect(manual.querySelector('textarea')!.value).toBe('Draft words');
     fireEvent.click(screen.getByRole('button', { name: 'close' }));
     await waitFor(() => expect(screen.queryByTestId('task-host')).toBeNull());
@@ -88,6 +89,9 @@ describe('GeneralImageTaskEntry (ASK2)', () => {
     expect(first.dataset.express).toBe('false');
     // As the launch control: the address is revealed only when nothing is kept or offered.
     expect(first.dataset.revealAddress).toBe(String(engine === 'none'));
+    // MAGIC1 E1: with an engine kept or offered the panel is the send card (or, with a kept choice, goes straight through);
+    // with neither it is the form, so the card is never shown before an engine exists.
+    expect(first.dataset.confirm).toBe(String(engine !== 'none'));
     expect(first.querySelector('textarea')!.value).toBe('Make the card navy');
     expect(onOpenChange).toHaveBeenLastCalledWith(true);
     fireEvent.click(screen.getByRole('button', { name: 'close' }));

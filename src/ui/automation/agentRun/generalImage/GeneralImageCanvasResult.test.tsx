@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
-import { GeneralImageCanvasProgress, GeneralImageCanvasResult, generalImageCanvasResultFrame, type GeneralImageCanvasResultProps } from './GeneralImageCanvasResult';
+import { GeneralImageCanvasProgress, GeneralImageCanvasResult, generalImageCanvasResultFrame, generalImageRegionFrame, type GeneralImageCanvasResultProps } from './GeneralImageCanvasResult';
 import { GENERAL_IMAGE_CANVAS_RESULT_COPY as COPY, GENERAL_IMAGE_TRY_AGAIN_REASONS } from './generalImageCanvasResultCopy';
 
 const pixels = { width: 2, height: 1, rgbaBase64: 'AAAA/wAAAP8=' };
@@ -140,6 +140,43 @@ describe('GeneralImageCanvasResult (ASK3)', () => {
       expect(onPresentedChange).toHaveBeenLastCalledWith(true);
       view.unmount();
       expect(onPresentedChange).toHaveBeenLastCalledWith(false);
+    });
+
+    // MAGIC1 E2: only what the worker reported, placed in the photo's own frame so it follows zoom and pan.
+    it('outlines each reported region where it is on the photo, with the worker’s step and the elapsed time', () => {
+      const doc = createBlankDocument(200, 100, 'Product');
+      act(() => useEditorStore.setState({ document: doc, viewport: { zoom: 2, panX: 30, panY: 40 } }));
+      const regions = [{ id: 'bag', bounds: { x: 100, y: 50, width: 200, height: 100 } }, { id: 'label', bounds: { x: 0, y: 0, width: 400, height: 200 } }];
+      const view = render(<GeneralImageCanvasProgress step="editing" deadlineAt={Date.now() + 60_000} latest={null} documentId={doc.id} onStop={vi.fn()}
+        regions={regions} sourceSize={{ width: 400, height: 200 }} activity="Finding the object" startedAt={Date.now() - 42_000} />);
+      const group = workspace.querySelector<HTMLElement>('[data-general-image-canvas-regions]')!;
+      expect(group.dataset.generalImageCanvasRegions).toBe('2');
+      // The group is the photo's frame (pan + document × zoom); each outline is a share of the source it was found in.
+      expect([group.style.left, group.style.top, group.style.width, group.style.height]).toEqual(['30px', '40px', '400px', '200px']);
+      const bag = workspace.querySelector<HTMLElement>('[data-general-image-canvas-region="bag"]')!;
+      expect([bag.style.left, bag.style.top, bag.style.width, bag.style.height]).toEqual(['25%', '25%', '50%', '50%']);
+      expect(bag.className).toContain('motion-reduce:animate-none');
+      expect(screen.getByText(COPY.regionsFound(2))).toBeTruthy();
+      expect(screen.getByText('Finding the object')).toBeTruthy();
+      expect(screen.getByText(/^0:4[2-3] so far$/)).toBeTruthy();
+      // While the worker reports a start, the pill's clock is the elapsed time; the panel keeps the time left.
+      expect(screen.queryByText(/ left$/)).toBeNull();
+      // A source of another shape cannot be placed on this photo, so nothing is drawn rather than something wrong.
+      view.rerender(<GeneralImageCanvasProgress step="editing" deadlineAt={null} latest={null} documentId={doc.id} onStop={vi.fn()} regions={regions} sourceSize={{ width: 400, height: 400 }} />);
+      expect(workspace.querySelector('[data-general-image-canvas-regions]')).toBeNull();
+      // No regions reported, none drawn.
+      view.rerender(<GeneralImageCanvasProgress step="editing" deadlineAt={null} latest={null} documentId={doc.id} onStop={vi.fn()} regions={[]} sourceSize={{ width: 400, height: 200 }} />);
+      expect(workspace.querySelector('[data-general-image-canvas-region]')).toBeNull();
+      expect(screen.queryByText(COPY.regionsFound(0))).toBeNull();
+    });
+
+    it('places a region by share of its source and refuses one it cannot place', () => {
+      expect(generalImageRegionFrame({ x: 10, y: 20, width: 30, height: 40 }, { width: 100, height: 200 })).toEqual({ left: '10%', top: '10%', width: '30%', height: '20%' });
+      // Clamped to the photo.
+      expect(generalImageRegionFrame({ x: 90, y: -10, width: 30, height: 20 }, { width: 100, height: 100 })).toEqual({ left: '90%', top: '0%', width: '10%', height: '10%' });
+      expect(generalImageRegionFrame({ x: 0, y: 0, width: 0, height: 10 }, { width: 100, height: 100 })).toBeNull();
+      expect(generalImageRegionFrame({ x: 200, y: 0, width: 10, height: 10 }, { width: 100, height: 100 })).toBeNull();
+      expect(generalImageRegionFrame({ x: 0, y: 0, width: 10, height: 10 }, { width: 0, height: 100 })).toBeNull();
     });
 
     it('is absent over a different document', () => {

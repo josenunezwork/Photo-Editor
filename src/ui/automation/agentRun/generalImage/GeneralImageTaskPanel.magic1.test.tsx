@@ -1,0 +1,240 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageCandidate, type GeneralImageTaskController, type GeneralImageTaskView, type GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
+import { createBlankDocument } from '@/model/Document';
+import { useEditorStore } from '@/state/editorStore';
+import { TooltipProvider } from '@/ui/primitives/Tooltip';
+import { GeneralImageTaskPanel, type GeneralImageTaskPanelProps } from './GeneralImageTaskPanel';
+import { GENERAL_IMAGE_COPY as COPY } from './generalImageCopy';
+import { GENERAL_IMAGE_SEND_CARD_COPY as CARD } from './generalImageSendCardCopy';
+import { GENERAL_IMAGE_SETUP_COPY as SETUP_COPY } from './generalImageSetupCopy';
+import { generalImageSessionSetup } from './generalImageSessionSetup';
+
+const source: GeneralImageAsset = { id: 'source', name: 'Photo.png', role: 'source', width: 1, height: 1, rgbaBase64: 'AAAAAA==' };
+const worker: GeneralImageWorkerStatus = { version: GENERAL_IMAGE_PROTOCOL, workerId: 'local', runtime: 'ready', provider: 'openai', model: 'terra', providerReady: true, modelRouting: { plannerProvider: 'openai' as const, plannerAdapterRevision: 'openai-responses-v1' as const, policyId: 'a'.repeat(64), routine: { model: 'routine-model', maxCostMicrosPerCall: 21_000 }, repair: { model: 'repair-model', maxCostMicrosPerCall: 210_000 }, critic: { model: 'critic-model', maxCostMicrosPerCall: 21_000 }, 'expert-critic': { model: 'expert-model', maxCostMicrosPerCall: 210_000 }, maxRepairCallsPerTask: 8, maxConcurrentModelCalls: 4, maxInputTokens: 64_000, maxOutputTokens: 8_192 }, imageService: null };
+const idle: GeneralImageTaskView = { taskId: null, assignmentId: null, step: 0, requirements: [], steps: [], source: null, canContinue: false, canProceed: false, transitionPending: false, phase: 'idle', pace: 'until-accepted', holdRequested: false, holdPoint: null, pendingDirection: null, activeRequest: null, startedAt: null, deadlineAt: null, tasks: [], notice: null, activeRequirementIds: [], intentRevision: 0, goal: '', journal: [], observations: [], candidates: [], selectedCandidateId: null, incumbentCandidateId: null, attempts: [], noProgressStreak: 0, question: null, summary: '', unmet: [], experiments: 0, inspections: 0, modelCalls: 0, imageCostMicros: 0, modelCostMicros: 0, modelAllowanceMicros: 1_500_000, modelReceipts: [], error: null };
+const TOKEN = 'ab'.repeat(32);
+
+function liveController(initial: GeneralImageTaskView = idle) {
+  let view = initial;
+  const listeners = new Set<() => void>();
+  const notify = () => listeners.forEach(listener => listener());
+  const setView = (next: GeneralImageTaskView) => { view = next; act(notify); };
+  const controller: GeneralImageTaskController = { getSnapshot: () => view, subscribe: listener => { listeners.add(listener); return () => listeners.delete(listener); },
+    // Called from the panel's own effect, so it notifies without a second act().
+    start: vi.fn(async input => { view = { ...view, taskId: 'task-1', assignmentId: 'a-1', phase: 'planning', goal: input.goal, source: input.assets[0] ?? null }; notify(); }),
+    answer: vi.fn(async () => {}), correct: vi.fn(async () => {}), steer: vi.fn(() => 'refused' as const), withdrawDirection: vi.fn(), hold: vi.fn(() => false), resume: vi.fn(async () => {}), setPace: vi.fn(),
+    selectCandidate: vi.fn(), keep: vi.fn(async () => ({ status: 'cancelled' as const })), proceed: vi.fn(async () => {}), continueAssignment: vi.fn(async () => {}), stop: vi.fn(), dispose: vi.fn() };
+  return { controller, setView };
+}
+
+function offer() {
+  window.history.replaceState(null, '', `/#engine=${TOKEN}`);
+  act(() => { generalImageSessionSetup.consumeOfferFromLocation(); });
+}
+
+function panel(props: Partial<GeneralImageTaskPanelProps> & Pick<GeneralImageTaskPanelProps, 'pairWorker'>) {
+  const capture = vi.fn(async () => ({ binding: { documentId: 'doc', revision: 1, generation: 1 }, sourceKey: null, asset: source }));
+  const previewPhoto = vi.fn(() => 'data:image/png;base64,AAAA');
+  const view = render(<TooltipProvider><GeneralImageTaskPanel initialGoal="Make the tote forest green" onClose={vi.fn()} readAsset={vi.fn(async () => source)} captureCurrentPhoto={capture} previewPhoto={previewPhoto} confirmFromAsk {...props} /></TooltipProvider>);
+  return { view, capture, previewPhoto };
+}
+
+beforeEach(() => { vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:result'), revokeObjectURL: vi.fn() })); });
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); generalImageSessionSetup.clear(); window.history.replaceState(null, '', '/'); act(() => useEditorStore.setState({ document: null })); });
+
+describe('MAGIC1 E1: one card, then none', () => {
+  it('answers words from Ask with one card in place of the form, and captures nothing until a send button', async () => {
+    offer();
+    const { controller } = liveController();
+    const pairWorker = vi.fn(async () => ({ controller, status: worker }));
+    const { capture, previewPhoto } = panel({ pairWorker });
+    const card = await screen.findByRole('region', { name: CARD.region });
+    await waitFor(() => expect(within(card).getByText(CARD.recipient('openai / terra', '$1.50'))).toBeTruthy());
+    // The request once, the photo that will go to the engine, the recipient and the limit, and two unselected sends.
+    expect(within(card).getByText(SETUP_COPY.requestQuote('Make the tote forest green'))).toBeTruthy();
+    expect(screen.queryByLabelText(SETUP_COPY.goal)).toBeNull();
+    expect(within(card).getByRole('img', { name: CARD.photoAlt }).getAttribute('src')).toBe('data:image/png;base64,AAAA');
+    expect(previewPhoto).toHaveBeenCalled();
+    expect(within(card).getByText(CARD.sendWithPhotoMeaning('openai'))).toBeTruthy();
+    // ADR 0092's remaining Start facts are the form's own sentences, one step away.
+    const shared = within(card).getByText(SETUP_COPY.whatIsShared).closest('details')!;
+    for (const sentence of [SETUP_COPY.modelSharing, SETUP_COPY.previewsMeaning, SETUP_COPY.imageServicesOff, SETUP_COPY.noSharing, SETUP_COPY.modelCostMeaning]) expect(within(shared).getByText(sentence)).toBeTruthy();
+    expect(within(shared).getByText(/Familiar planning: routine-model/)).toBeTruthy();
+    // No form, no Start, no capture, no task.
+    expect(screen.queryByRole('button', { name: COPY.start })).toBeNull();
+    expect(screen.queryByRole('button', { name: SETUP_COPY.useCurrentPhoto })).toBeNull();
+    expect(pairWorker).toHaveBeenCalledTimes(1);
+    expect(capture).not.toHaveBeenCalled();
+    expect(controller.start).not.toHaveBeenCalled();
+    expect(generalImageSessionSetup.get()).toBeNull();
+  });
+
+  it.each([[CARD.sendWithoutPhoto, false], [CARD.sendWithPhoto, true]] as const)('%s: captures then, starts with that choice, and keeps it for the tab', async (label, share) => {
+    offer();
+    const { controller } = liveController();
+    const { capture } = panel({ pairWorker: vi.fn(async () => ({ controller, status: worker })) });
+    const send = await screen.findByRole('button', { name: label });
+    await waitFor(() => expect((send as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(send);
+    await waitFor(() => expect(controller.start).toHaveBeenCalledTimes(1));
+    expect(capture).toHaveBeenCalledTimes(1);
+    expect(controller.start).toHaveBeenCalledWith(expect.objectContaining({ goal: 'Make the tote forest green', sharePreviews: share, maxModelCostMicros: 1_500_000, maxImageCostMicros: 0 }));
+    await waitFor(() => expect(generalImageSessionSetup.get()).toEqual(expect.objectContaining({ sharePreviews: share, maxModelCostMicros: 1_500_000, allowImageServices: false })));
+    await waitFor(() => expect(screen.queryByRole('region', { name: CARD.region })).toBeNull());
+  });
+
+  it('keeps both sends waiting until the engine is connected', async () => {
+    offer();
+    let resolve: (value: { controller: GeneralImageTaskController; status: GeneralImageWorkerStatus }) => void = () => {};
+    const { controller } = liveController();
+    panel({ pairWorker: vi.fn(() => new Promise<{ controller: GeneralImageTaskController; status: GeneralImageWorkerStatus }>(next => { resolve = next; })) });
+    const card = await screen.findByRole('region', { name: CARD.region });
+    expect(within(card).getByText(CARD.connecting)).toBeTruthy();
+    for (const name of [CARD.sendWithPhoto, CARD.sendWithoutPhoto]) expect((within(card).getByRole('button', { name }) as HTMLButtonElement).disabled).toBe(true);
+    await act(async () => { resolve({ controller, status: worker }); });
+    for (const name of [CARD.sendWithPhoto, CARD.sendWithoutPhoto]) expect((within(card).getByRole('button', { name }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('opens the full form with the same words under More Options, and on a failed connection', async () => {
+    offer();
+    const { controller } = liveController();
+    panel({ pairWorker: vi.fn(async () => ({ controller, status: worker })) });
+    fireEvent.click(await screen.findByRole('button', { name: CARD.moreOptions }));
+    expect(screen.queryByRole('region', { name: CARD.region })).toBeNull();
+    expect(screen.getByRole('button', { name: SETUP_COPY.useCurrentPhoto })).toBeTruthy();
+    expect(screen.getByText(SETUP_COPY.requestQuote('Make the tote forest green'))).toBeTruthy();
+    // The form's previews choice is not ticked for the person.
+    expect((screen.getByRole('checkbox', { name: SETUP_COPY.previews }) as HTMLInputElement).checked).toBe(false);
+    cleanup();
+    offer();
+    panel({ pairWorker: vi.fn(async () => null) });
+    await waitFor(() => expect(screen.getByText(COPY.unavailable)).toBeTruthy());
+    expect(screen.queryByRole('region', { name: CARD.region })).toBeNull();
+  });
+
+  it('is never shown without words from Ask, or for the ordinary launch', async () => {
+    offer();
+    const { controller } = liveController();
+    panel({ pairWorker: vi.fn(async () => ({ controller, status: worker })), confirmFromAsk: false });
+    await waitFor(() => expect(screen.getByRole('button', { name: SETUP_COPY.useCurrentPhoto })).toBeTruthy());
+    expect(screen.queryByRole('region', { name: CARD.region })).toBeNull();
+    cleanup();
+    offer();
+    panel({ pairWorker: vi.fn(async () => ({ controller, status: worker })), initialGoal: '  ' });
+    await waitFor(() => expect(screen.getByRole('button', { name: SETUP_COPY.useCurrentPhoto })).toBeTruthy());
+    expect(screen.queryByRole('region', { name: CARD.region })).toBeNull();
+  });
+
+  it('sends words from Ask straight through once a choice is kept for the tab, as Ask’s own box does', async () => {
+    act(() => generalImageSessionSetup.set({ pairingAddress: 'pair', sharePreviews: true, maxModelCostMicros: 900_000, pace: 'until-accepted', allowImageServices: false, maxImageCostMicros: 0, imageServiceName: null }));
+    const { controller } = liveController();
+    const pairWorker = vi.fn(async () => ({ controller, status: worker }));
+    const { capture } = panel({ pairWorker });
+    await waitFor(() => expect(controller.start).toHaveBeenCalledTimes(1));
+    expect(pairWorker).toHaveBeenCalledTimes(1);
+    expect(pairWorker).toHaveBeenCalledWith('pair', expect.any(AbortSignal));
+    expect(capture).toHaveBeenCalledTimes(1);
+    expect(controller.start).toHaveBeenCalledWith(expect.objectContaining({ sharePreviews: true, maxModelCostMicros: 900_000 }));
+    expect(screen.queryByRole('region', { name: CARD.region })).toBeNull();
+  });
+});
+
+describe('MAGIC1 E3: a question asked without seeing the photo', () => {
+  const asked = { ...idle, taskId: 'task-1', assignmentId: 'a-1', phase: 'needs-input' as const, goal: 'Make the tote forest green', source, question: { text: 'Could you provide a mask of the bag?', options: [] } };
+
+  async function startBlind(share: boolean) {
+    offer();
+    const live = liveController();
+    const { capture } = panel({ pairWorker: vi.fn(async () => ({ controller: live.controller, status: worker })) });
+    const send = await screen.findByRole('button', { name: share ? CARD.sendWithPhoto : CARD.sendWithoutPhoto });
+    await waitFor(() => expect((send as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(send);
+    await waitFor(() => expect(live.controller.start).toHaveBeenCalledTimes(1));
+    live.setView(asked);
+    return { ...live, capture };
+  }
+
+  it('offers one line and one button after a question when previews were not shared, and the button sends again with them', async () => {
+    const { controller, capture } = await startBlind(false);
+    expect(screen.getByText(asked.question.text)).toBeTruthy();
+    expect(screen.getByText(CARD.blindQuestion)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: CARD.letItSee }));
+    await waitFor(() => expect(controller.start).toHaveBeenCalledTimes(2));
+    // The photo is captured again by this click, and the same request goes with previews shared.
+    expect(capture).toHaveBeenCalledTimes(2);
+    expect(controller.start).toHaveBeenLastCalledWith(expect.objectContaining({ goal: asked.goal, sharePreviews: true }));
+    await waitFor(() => expect(generalImageSessionSetup.get()?.sharePreviews).toBe(true));
+  });
+
+  it('says nothing of the kind when the model could see the photo', async () => {
+    await startBlind(true);
+    expect(screen.getByText(asked.question.text)).toBeTruthy();
+    expect(screen.queryByText(CARD.blindQuestion)).toBeNull();
+    expect(screen.queryByRole('button', { name: CARD.letItSee })).toBeNull();
+  });
+});
+
+describe('MAGIC1 E4: after Keep', () => {
+  const candidate: GeneralImageCandidate = { id: 'candidate-1', pixels: source, summary: 'Green tote', measurement: { changedPixels: 1, totalPixels: 1, meanAbsoluteDelta: 1, maxOutsideMaskDelta: null, opaquePixels: 1 }, hardChecks: 'passed', review: 'accepted', reviewSummary: '', reviewRevision: 0, requirementIds: [], metRequirementIds: [] };
+
+  it('says Kept. with the editor’s Undo of that Keep, keeps the comparison in Details, and Undo restores the photo', async () => {
+    act(() => useEditorStore.setState({ document: createBlankDocument(8, 8, 'Photo') }));
+    offer();
+    const live = liveController();
+    const ready = { ...idle, taskId: 'task-1', assignmentId: 'a-1', phase: 'ready' as const, goal: 'Make the tote forest green', source, candidates: [candidate], selectedCandidateId: candidate.id, incumbentCandidateId: candidate.id, delivery: { candidateId: candidate.id, basis: 'accepted' as const, source: 'controller' as const, stopReason: null, gate: { status: 'not-configured' } as never, rank: [] } };
+    let keptLayer = '';
+    live.controller.keep = vi.fn(async () => {
+      // The canvas host's Keep: one History command that adds the result layer.
+      useEditorStore.getState().addLayer({ name: 'General image result' });
+      keptLayer = useEditorStore.getState().activeLayerId!;
+      live.setView({ ...ready, phase: 'published', steps: [{ step: 1, taskId: 'task-1', candidateId: candidate.id, candidateDigest: 'd', requirementIds: [], basis: 'model', form: 'overlay', historyEntryId: `general-image-${keptLayer}`, layerId: keptLayer, binding: { documentId: 'doc', revision: 1, generation: 1 }, sourceKey: null, changedPixels: 1, previewDataUrl: null }] });
+      return { status: 'published' as const, historyEntryId: `general-image-${keptLayer}`, layerId: keptLayer, form: 'overlay' as const, binding: { documentId: 'doc', revision: 1, generation: 1 }, sourceKey: null };
+    });
+    panel({ pairWorker: vi.fn(async () => ({ controller: live.controller, status: worker })) });
+    const send = await screen.findByRole('button', { name: CARD.sendWithPhoto });
+    await waitFor(() => expect((send as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(send);
+    await waitFor(() => expect(live.controller.start).toHaveBeenCalled());
+    live.setView(ready);
+    const layers = useEditorStore.getState().document!.layers.length;
+    fireEvent.click(screen.getAllByRole('button', { name: COPY.keep })[0]!);
+    const kept = await waitFor(() => { const element = document.querySelector<HTMLElement>('[data-general-image-kept]'); if (!element) throw new Error('not kept yet'); return element; });
+    expect(within(kept).getByText(COPY.kept)).toBeTruthy();
+    // The delivery sentence before Keep does not linger, and the comparison waits in Details.
+    expect(screen.queryByText(COPY.deliveryHeadline.accepted)).toBeNull();
+    const details = document.querySelector<HTMLDetailsElement>('[data-general-image-details]')!;
+    expect(details.querySelector('[data-general-image-stage="candidate"]')).not.toBeNull();
+    expect(document.querySelector('[data-general-image-body] > div > [data-general-image-stage]')).toBeNull();
+    expect(useEditorStore.getState().document!.layers.length).toBe(layers + 1);
+    fireEvent.click(within(kept).getByRole('button', { name: COPY.undoKeep }));
+    expect(useEditorStore.getState().document!.layers.length).toBe(layers);
+    expect(within(kept).getByText(COPY.keptUndone)).toBeTruthy();
+    expect(within(kept).queryByRole('button', { name: COPY.undoKeep })).toBeNull();
+  });
+
+  it('withdraws Undo once the photo is edited further', async () => {
+    act(() => useEditorStore.setState({ document: createBlankDocument(8, 8, 'Photo') }));
+    offer();
+    const live = liveController();
+    const ready = { ...idle, taskId: 'task-1', assignmentId: 'a-1', phase: 'ready' as const, goal: 'g', source, candidates: [candidate], selectedCandidateId: candidate.id, incumbentCandidateId: candidate.id };
+    live.controller.keep = vi.fn(async () => {
+      useEditorStore.getState().addLayer({ name: 'General image result' });
+      const layerId = useEditorStore.getState().activeLayerId!;
+      live.setView({ ...ready, phase: 'published' });
+      return { status: 'published' as const, historyEntryId: `general-image-${layerId}`, layerId, form: 'overlay' as const, binding: { documentId: 'doc', revision: 1, generation: 1 }, sourceKey: null };
+    });
+    panel({ pairWorker: vi.fn(async () => ({ controller: live.controller, status: worker })), initialGoal: 'g' });
+    const send = await screen.findByRole('button', { name: CARD.sendWithoutPhoto });
+    await waitFor(() => expect((send as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(send);
+    await waitFor(() => expect(live.controller.start).toHaveBeenCalled());
+    live.setView(ready);
+    fireEvent.click(screen.getAllByRole('button', { name: COPY.keep })[0]!);
+    await screen.findByRole('button', { name: COPY.undoKeep });
+    act(() => useEditorStore.getState().addLayer({ name: 'Later work' }));
+    expect(screen.queryByRole('button', { name: COPY.undoKeep })).toBeNull();
+    expect(screen.getByText(COPY.kept)).toBeTruthy();
+  });
+});

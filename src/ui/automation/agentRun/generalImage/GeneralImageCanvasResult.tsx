@@ -55,7 +55,7 @@ function usePresentedReport<T>(value: T, idle: T, report: ((value: T) => void) |
 }
 
 /** A result is shown only over the photo it was made from, at the proportions it was captured. */
-function resultMatchesDocument(openDocument: Readonly<{ id: string; width: number; height: number }> | null, documentId: string, pixels: GeneralImagePixels): boolean {
+function resultMatchesDocument(openDocument: Readonly<{ id: string; width: number; height: number }> | null, documentId: string, pixels: Readonly<{ width: number; height: number }>): boolean {
   return openDocument !== null && openDocument.id === documentId
     && Math.abs(openDocument.width * pixels.height - openDocument.height * pixels.width) <= 0.01 * openDocument.width * pixels.height;
 }
@@ -72,13 +72,32 @@ export interface GeneralImageCanvasProgressProps {
   readonly onStop: () => void;
   /** Told whether the progress layer is mounted over the photo. */
   readonly onPresentedChange?: (presented: boolean) => void;
+  /**
+   * MAGIC1 E2: the regions the worker has reported for this request, in the captured source's pixels, with the size of
+   * that source. Each is outlined over the photo where it is; nothing is drawn that the worker did not report.
+   */
+  readonly regions?: readonly Readonly<{ id: string; bounds: Readonly<{ x: number; y: number; width: number; height: number }> }>[];
+  readonly sourceSize?: Readonly<{ width: number; height: number }> | null;
+  /** What the worker is doing now, in plain words (its active request), or null between requests. */
+  readonly activity?: string | null;
+  /** When this request started, for the elapsed time; null hides it. */
+  readonly startedAt?: number | null;
+}
+
+/** A region's place inside the photo's frame, as fractions of the source it was found in; null when it cannot be placed. */
+export function generalImageRegionFrame(bounds: Readonly<{ x: number; y: number; width: number; height: number }>, source: Readonly<{ width: number; height: number }>) {
+  if (!(source.width > 0 && source.height > 0 && bounds.width > 0 && bounds.height > 0)) return null;
+  const clamp = (value: number) => Math.min(100, Math.max(0, value));
+  const left = clamp(bounds.x / source.width * 100), top = clamp(bounds.y / source.height * 100);
+  const right = clamp((bounds.x + bounds.width) / source.width * 100), bottom = clamp((bounds.y + bounds.height) / source.height * 100);
+  return right > left && bottom > top ? { left: `${String(left)}%`, top: `${String(top)}%`, width: `${String(right - left)}%`, height: `${String(bottom - top)}%` } : null;
 }
 
 /**
  * ASK4: the work shown where the person is looking. A status pill names the step in plain words with the time left,
  * and the newest attempt is drawn over the photo as it arrives. Like the result layer it is a view only.
  */
-export function GeneralImageCanvasProgress({ step, deadlineAt, latest, documentId, onStop, onPresentedChange }: GeneralImageCanvasProgressProps) {
+export function GeneralImageCanvasProgress({ step, deadlineAt, latest, documentId, onStop, onPresentedChange, regions = [], sourceSize = null, activity = null, startedAt = null }: GeneralImageCanvasProgressProps) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => { const interval = window.setInterval(() => setNow(Date.now()), 1_000); return () => window.clearInterval(interval); }, []);
   const remainingMs = deadlineAt === null ? null : Math.max(0, deadlineAt - now);
@@ -91,17 +110,33 @@ export function GeneralImageCanvasProgress({ step, deadlineAt, latest, documentI
   usePresentedReport(host !== null && openDocument !== null && openDocument.id === documentId, false, onPresentedChange);
   if (!host || openDocument === null || openDocument.id !== documentId) return null;
   const drawn = latest !== null && url !== null && showAttempt && resultMatchesDocument(openDocument, documentId, latest.pixels);
+  // Regions are placed by proportion of the source they were found in, so they need a source of the photo's shape.
+  const outlined = sourceSize !== null && resultMatchesDocument(openDocument, documentId, sourceSize) ? regions.flatMap((region, index) => {
+    const frame = generalImageRegionFrame(region.bounds, sourceSize);
+    return frame ? [{ id: region.id, number: index + 1, frame }] : [];
+  }) : [];
+  const elapsedMs = startedAt === null ? null : Math.max(0, now - startedAt);
   const steps: readonly GeneralImageCanvasProgressStep[] = ['planning', 'editing', 'checking'];
   return createPortal(<section aria-label={COPY.progressRegion} data-general-image-canvas-progress={step} className="pointer-events-none absolute inset-0 z-[8] overflow-hidden">
     {drawn ? <div className="absolute" style={generalImageCanvasResultFrame(viewport, openDocument)}>
       <img alt={COPY.attemptAlt(latest.number)} src={url} draggable={false} className="absolute inset-0 h-full w-full select-none" />
       <span aria-hidden="true" className="absolute bottom-2 left-2 rounded bg-black/70 px-2 py-1 text-[11px] font-medium text-white">{COPY.attemptLabel(latest.number)}</span>
     </div> : null}
+    {/* Above the attempt, so what was found stays in view while an edit is shown. */}
+    {outlined.length ? <div data-general-image-canvas-regions={String(outlined.length)} className="absolute" style={generalImageCanvasResultFrame(viewport, openDocument)}>
+      {outlined.map(region => <div key={region.id} data-general-image-canvas-region={region.id} className="absolute rounded-sm border-2 border-white shadow-[0_0_0_1px_rgba(0,0,0,0.65)] animate-fade-in motion-reduce:animate-none" style={region.frame}>
+        <span aria-hidden="true" className="absolute left-0 top-0 rounded-br bg-black/70 px-1 text-[10px] font-medium leading-4 text-white">{String(region.number)}</span>
+      </div>)}
+    </div> : null}
     <div className="pointer-events-auto absolute inset-x-8 top-8 mx-auto flex w-fit max-w-[calc(100%-4rem)] flex-wrap items-center gap-2 rounded-full border border-border bg-panel-raised px-3 py-1 shadow-xl">
       <ol className="flex flex-wrap items-center gap-2 text-[12px]" aria-label={COPY.steps}>
         {steps.map(item => <li key={item} aria-current={item === step ? 'step' : undefined} className={item === step ? 'font-semibold text-primary' : 'text-secondary'}>{COPY.step[item]}</li>)}
       </ol>
-      {remainingMs !== null ? <span className="numeric text-[12px] text-secondary">{COPY.timeLeft(remainingMs)}</span> : null}
+      {activity ? <span data-general-image-canvas-activity="true" className="border-l border-border pl-2 text-[12px] text-primary">{activity}</span> : null}
+      {outlined.length ? <span className="text-[12px] text-secondary">{COPY.regionsFound(outlined.length)}</span> : null}
+      {elapsedMs !== null ? <span className="numeric text-[12px] text-secondary">{COPY.elapsed(elapsedMs)}</span> : null}
+      {/* Elapsed is the honest clock while the worker reports a start; the panel keeps the time left. */}
+      {remainingMs !== null && elapsedMs === null ? <span className="numeric text-[12px] text-secondary">{COPY.timeLeft(remainingMs)}</span> : null}
       {latest ? <button type="button" className={`${ASK_CONTROL_CLASS} min-h-11`} aria-pressed={!showAttempt} onClick={() => setShowAttempt(value => !value)}>{showAttempt ? COPY.showPhoto : COPY.showAttempt}</button> : null}
       <button type="button" className={`${ASK_CONTROL_CLASS} min-h-11`} onClick={onStop}>{COPY.stop}</button>
     </div>

@@ -1,0 +1,74 @@
+// @vitest-environment jsdom
+import { act, cleanup, renderHook } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { createBlankDocument } from '@/model/Document';
+import { useEditorStore } from '@/state/editorStore';
+import { useGeneralImageKeptUndo } from './useGeneralImageKeptUndo';
+
+/** A Keep stands in as one ordinary History command that adds a layer: what the canvas host's Keep does. */
+function keep(): string {
+  act(() => useEditorStore.getState().addLayer({ name: 'Kept result' }));
+  const state = useEditorStore.getState();
+  return state.activeLayerId!;
+}
+
+beforeEach(() => { act(() => { useEditorStore.setState({ document: createBlankDocument(8, 8, 'Photo') }); useEditorStore.getState().clearHistory?.(); }); });
+afterEach(() => { cleanup(); act(() => useEditorStore.setState({ document: null })); });
+
+describe('useGeneralImageKeptUndo (MAGIC1 E4)', () => {
+  it('offers the editor’s own Undo of the one command the Keep added, and Undo restores the photo', () => {
+    const { result } = renderHook(() => useGeneralImageKeptUndo());
+    const layersBefore = useEditorStore.getState().document!.layers.length;
+    const before = result.current.before();
+    const layerId = keep();
+    act(() => { expect(result.current.admit(before, layerId)).toBe(true); });
+    expect(result.current.available).toBe(true);
+    act(() => { expect(result.current.undo()).toBe(true); });
+    expect(useEditorStore.getState().document!.layers.length).toBe(layersBefore);
+    expect(result.current.available).toBe(false);
+    // Redo brings the layer back, but never the offer: it retired with the Undo.
+    act(() => useEditorStore.getState().redo());
+    expect(useEditorStore.getState().document!.layers.length).toBe(layersBefore + 1);
+    expect(result.current.available).toBe(false);
+    act(() => { expect(result.current.undo()).toBe(false); });
+    expect(useEditorStore.getState().document!.layers.length).toBe(layersBefore + 1);
+  });
+
+  it('retires once the person edits further, so it can never undo their later work', () => {
+    const { result } = renderHook(() => useGeneralImageKeptUndo());
+    const before = result.current.before();
+    const layerId = keep();
+    act(() => { result.current.admit(before, layerId); });
+    expect(result.current.available).toBe(true);
+    act(() => useEditorStore.getState().setLayerName(layerId, 'Renamed'));
+    expect(result.current.available).toBe(false);
+    act(() => { expect(result.current.undo()).toBe(false); });
+    expect(useEditorStore.getState().document!.layers.find(layer => layer.id === layerId)?.name).toBe('Renamed');
+  });
+
+  it('retires when History is undone from elsewhere', () => {
+    const { result } = renderHook(() => useGeneralImageKeptUndo());
+    const before = result.current.before();
+    const layerId = keep();
+    act(() => { result.current.admit(before, layerId); });
+    act(() => useEditorStore.getState().undo());
+    expect(result.current.available).toBe(false);
+  });
+
+  it('offers nothing when the Keep did not add exactly one command naming the kept layer', () => {
+    const { result } = renderHook(() => useGeneralImageKeptUndo());
+    // Nothing new on History.
+    const unchanged = result.current.before();
+    act(() => { expect(result.current.admit(unchanged, 'missing-layer')).toBe(false); });
+    // Two new commands: the newest is not certainly the Keep's.
+    const before = result.current.before();
+    const layerId = keep();
+    act(() => useEditorStore.getState().addLayer({ name: 'Another edit' }));
+    act(() => { expect(result.current.admit(before, layerId)).toBe(false); });
+    // One new command, but the named layer is not in the photo.
+    const again = result.current.before();
+    keep();
+    act(() => { expect(result.current.admit(again, 'not-the-kept-layer')).toBe(false); });
+    expect(result.current.available).toBe(false);
+  });
+});
