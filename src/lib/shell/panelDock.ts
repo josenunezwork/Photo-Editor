@@ -13,9 +13,9 @@ export const PANEL_DOCK_KEYBOARD_LARGE_STEP = 48;
 export const PANEL_DOCK_NARROW_MAX_WIDTH = 699;
 
 // Layers is the panel people work in, so it gets the larger share: 63/37 of the height below
-// the split handle shows four whole layer rows at 1440x900 (270px of stack chrome + 4 x 53px
-// rows = 482px of a 768px split) and leaves the Inspector group about 36% of the dock at both
-// 1440x900 and 1280x720. PanelDock's two-row stack floor never takes the Inspector below 40%.
+// the split handle shows five whole layer rows at 1440x900 (205px of stack chrome + 5 x 53px
+// rows = 470px of a 768px split) and three at 1280x720, and leaves the Inspector group about
+// 36% of the dock at both. PanelDock's two-row stack floor never takes the Inspector below 40%.
 export const PRO_PANEL_DOCK_DEFAULT_SPLIT_PERCENT = 63;
 export const PRO_PANEL_DOCK_MIN_SPLIT_PERCENT = 28;
 export const PRO_PANEL_DOCK_MAX_SPLIT_PERCENT = 72;

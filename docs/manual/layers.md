@@ -143,9 +143,9 @@ promotes the nearest remaining row instead of leaving nothing active. If a filte
 group hides the active row, one visible row still holds the keyboard tab stop without changing which
 layer is active.
 
-The header strip above the list reads either the active layer's name, or
-`3 layers selected · Sky active` when more than one row is selected. Row and context-menu actions
-rename themselves when they will act on a batch. The two registers differ, deliberately: the
+Selected rows are highlighted in the list, and the blend mode, opacity and lock controls above it
+name the batch when more than one row is selected (*Lock 3 selected layers*). Row and context-menu
+actions rename themselves when they will act on a batch. The two registers differ, deliberately: the
 context menu is Title Case, **Duplicate 3 Selected Layers**, while a row's own controls are named in
 sentence case for the screen reader that reads them, *Hide 3 selected layers*.
 
@@ -352,7 +352,7 @@ A clipping mask limits a layer to the alpha of the nearest *unclipped* sibling b
 parent. That sibling is the **clipping base**; a run of consecutive clipped layers all share one
 base.
 
-To clip the active layer, use the **Clip** button in the panel's header strip (a corner-arrow icon
+To clip the active layer, use the **Clip** button on the **Layer Tools** row (a corner-arrow icon
 labelled `Clip`, or `Unclip` when it is already clipped). Its tooltip is one of:
 
 - "Clip <name> to the nearest raster or group below"
@@ -396,7 +396,7 @@ use Normal blending. Use layer or effect opacity to control intensity." Use laye
 individual effect parameters to control strength.
 
 What an adjustment layer *reaches* is its **scope**. When an adjustment layer is active, the panel's
-header strip replaces the Clip button with a scope menu offering:
+**Layer Tools** row replaces the Clip button with a scope menu offering:
 
 | Option | Meaning |
 | --- | --- |
@@ -802,7 +802,7 @@ pixel work.
 
 - **Eye icon** toggles visibility. **Option-click** (Alt-click) it to *solo* the layer — the same as
   **Show only this layer**. **Show all layers** restores everything.
-- **Lock** is the padlock button in the header strip, **Layer ▸ Lock Layer / Unlock Layer**, or
+- **Lock** is the padlock button on the **Layer Tools** row, **Layer ▸ Lock Layer / Unlock Layer**, or
   **Lock** / **Unlock** in the context menu. A locked layer cannot be painted, transformed, cropped,
   fitted, flipped, rotated, or reset; those commands report "Unlock the layer first". Tool hints say
   things like "Select an unlocked raster layer to paint."
@@ -820,7 +820,7 @@ stack and changes what exports.
 
 ## Searching and filtering the stack
 
-Below the header strip is a **Search layers** field. The compact row beneath it combines stack
+Below the blend mode and opacity controls is a **Search layers** field. The compact row beneath it combines stack
 counts with **Filters**, which opens the colour-label swatches.
 
 With fewer than eight layers and no active search or filter, the search field, the counts-and-Filters

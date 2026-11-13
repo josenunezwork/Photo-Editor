@@ -332,10 +332,11 @@ describe('PanelDock group scrolling chrome', () => {
       </TooltipProvider>,
     );
 
-    const header = document.querySelector('[data-pro-dock-group-header="stack"]');
+    const group = screen.getByRole('group', { name: 'Stack, history & color' });
     // Layers, History and Color all live here; the latter two stay one header away.
-    expect(header?.textContent).toContain('Stack, history & color');
-    expect(header?.textContent).toContain('Keep Layers visible while you tune the Inspector');
+    expect(group.getAttribute('data-pro-dock-group')).toBe('stack');
+    expect(document.getElementById(group.getAttribute('aria-describedby') ?? '')?.textContent)
+      .toBe('Keep Layers visible while you tune the Inspector');
   });
 
   it('keeps every Pro panel header pinned to the top of its group viewport', () => {

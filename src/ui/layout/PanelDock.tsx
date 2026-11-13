@@ -135,18 +135,18 @@ const ESSENTIAL_PANEL_ICONS: Record<EssentialPanelDockPanelId, LucideIcon> = {
 // and exactly ONE layer row.
 //
 // The floor below is the stack group's useful minimum, two whole layer rows
-// (measured in Chromium, layered sample, 2026-11-13):
-//   28  group header (h-7)
-//  +202 Layers panel header and its chrome above the first row
-//  +38  the sticky Layers footer, which covers the list's last visible row
-//  +2   the list container's border
+// (measured in Chromium, layered sample, 2026-11-13, after UX14 moved the group
+// label off its own row and lock and Clip onto the Layer Tools row):
+//  165 Layers panel header and its chrome above the first row
+//  +38 the sticky Layers footer, which covers the list's last visible row
+//  +2  the list container's border
 //  ---
-//   270 before a single row is drawn; each row is 53px.
+//  205 before a single row is drawn; each row is 53px.
 // It is a minimum, not a size: the old six-row floor (542px) outweighed the
 // split at every percentage up to ~70%, so a person's drag did nothing.
 const PRO_DOCK_LAYER_ROW_PX = 53;
 const PRO_DOCK_LAYER_ROW_FLOOR = 2;
-const PRO_DOCK_STACK_CHROME_PX = 270;
+const PRO_DOCK_STACK_CHROME_PX = 205;
 const PRO_DOCK_STACK_FLOOR_PX =
   PRO_DOCK_STACK_CHROME_PX + PRO_DOCK_LAYER_ROW_FLOOR * PRO_DOCK_LAYER_ROW_PX;
 // …and the floor never takes the Inspector group below 40% of the dock.
@@ -741,35 +741,24 @@ function ProDockGroup({
   label: string;
   name: 'stack' | 'inspector';
 }) {
+  const detailId = useId();
   return (
     <section
+      aria-describedby={detailId}
+      aria-label={label}
       className="flex min-h-0 min-w-0 w-full flex-col overflow-hidden"
       data-pro-dock-group={name}
+      role="group"
     >
       {/*
-        The detail used to sit beside the label as 9px right-aligned text with
-        `truncate`, and it never once fit: the dock is 240–420px wide by
-        contract, and at 288px "Selected-layer controls first; specialist panels
-        stay nearby" rendered as "…specialist panels st…" while pushing its own
-        label onto two lines. Truncated help is worse than no help. The two
-        remaining options were to wrap it (12–22px of extra chrome per group, in
-        the one dock whose Layers list is already starved — see
-        PRO_DOCK_STACK_FLOOR_PX) or to make it help on demand. It is on demand:
-        the sentence is unchanged and complete in the header's tooltip, still in
-        the accessibility tree for assistive tech, and the visible row stays one
-        crisp 28px line whose label no longer has to compete for width.
+        The group's label used to be a 28px header row of its own, in the one
+        dock whose Layers list is starved (see PRO_DOCK_STACK_CHROME_PX): at
+        1280x720 it left room for one whole layer row. Each panel header already
+        says what the group holds, and the split handle's value text names both
+        groups, so the label is now the group's accessible name and its blurb
+        the description, with no visible row.
       */}
-      <Tooltip content={detail} side="left">
-        <header
-          className="flex h-7 min-w-0 shrink-0 items-center gap-2 border-b border-border bg-app px-2.5"
-          data-pro-dock-group-header={name}
-        >
-          <span className="min-w-0 truncate text-[10px] font-semibold uppercase tracking-[0.12em] text-muted">
-            {label}
-          </span>
-          <span className="sr-only">{detail}</span>
-        </header>
-      </Tooltip>
+      <span className="sr-only" id={detailId}>{detail}</span>
       {/*
         `type="auto"` rather than Radix's default `type="hover"`: this group
         always overflows (the Layers list is unbounded, and the Inspector group

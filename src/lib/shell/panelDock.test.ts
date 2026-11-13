@@ -154,11 +154,12 @@ describe('adaptive panel dock geometry', () => {
     expect(clampProPanelDockSplitPercent(Number.NaN)).toBe(PRO_PANEL_DOCK_DEFAULT_SPLIT_PERCENT);
   });
 
-  it('gives Layers four whole rows at 1440x900 and the Inspector at least a third of the dock by default', () => {
+  it('gives Layers five whole rows at 1440x900, three at 1280x720 and the Inspector at least a third of the dock by default', () => {
     // Dock heights measured in Chromium; the split handle is 24px on a fine pointer. PanelDock's
-    // stack chrome (group header, Layers chrome, sticky footer, list border) is 270px; a row is 53px.
+    // stack chrome (Layers chrome, sticky footer, list border) is 205px; a row is 53px.
     const stackAt = (dock: number) => (PRO_PANEL_DOCK_DEFAULT_SPLIT_PERCENT / 100) * (dock - 24);
-    expect(Math.floor((stackAt(792) - 270) / 53)).toBeGreaterThanOrEqual(4);
+    expect(Math.floor((stackAt(792) - 205) / 53)).toBeGreaterThanOrEqual(5);
+    expect(Math.floor((stackAt(612) - 205) / 53)).toBeGreaterThanOrEqual(3);
     for (const dock of [612, 792]) {
       const inspector = dock - 24 - stackAt(dock);
       expect(inspector / dock).toBeGreaterThanOrEqual(1 / 3);

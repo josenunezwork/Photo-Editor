@@ -69,7 +69,7 @@ describe('Pro panel dock stack floor', () => {
   // 240px Inspector reserve) outweighed the split at every percentage below
   // ~70% on a 792px dock, so dragging the divider did nothing and the Inspector
   // group stayed 240px at 1440x900 and 1280x720. The floor is now two layer rows
-  // (270px of chrome + 2 x 53px), and it never takes the Inspector group below
+  // (205px of chrome since UX14, 270px before + 2 x 53px), and it never takes the Inspector group below
   // 40% of the dock: measured 445/323px at 1440x900 and 343/245px at 1280x720 at
   // the then-default 58/42 split (the default is now 63/37; see panelDock.ts).
   const stackTrack = () => {
@@ -85,7 +85,7 @@ describe('Pro panel dock stack floor', () => {
     render(<TooltipProvider><PanelDock /></TooltipProvider>);
 
     const track = stackTrack();
-    expect(track).toContain('minmax(max(0px, min(376px, 60% - var(--pro-dock-split-handle-size)))');
+    expect(track).toContain('minmax(max(0px, min(311px, 60% - var(--pro-dock-split-handle-size)))');
     expect(track).not.toContain('542px');
     // The floor only raises the minimum — the fr split, and therefore the
     // separator's drag/keyboard range, is untouched.
@@ -101,7 +101,7 @@ describe('Pro panel dock stack floor', () => {
     render(<TooltipProvider><PanelDock /></TooltipProvider>);
 
     expect(stackTrack()).toContain('minmax(0px,');
-    expect(stackTrack()).not.toContain('376px');
+    expect(stackTrack()).not.toContain('311px');
     cleanup();
   });
 
@@ -128,18 +128,17 @@ describe('Pro panel dock stack floor', () => {
   });
 });
 
-describe('Pro dock group headers', () => {
-  it('carries each group blurb in full rather than truncating it in the header row', () => {
+describe('Pro dock group labels', () => {
+  it('names each group and carries its blurb in full without spending a visible row on either', () => {
     useEditorStore.setState({ experienceMode: 'pro' });
     render(<TooltipProvider><PanelDock /></TooltipProvider>);
 
-    const header = document.querySelector('[data-pro-dock-group-header="inspector"]');
-    expect(header).not.toBeNull();
-    // The whole sentence is present for assistive tech and for the tooltip; no
-    // element in the header row clips it.
-    expect(header?.textContent).toContain('Selected-layer controls first; specialist panels stay nearby');
-    expect(header?.querySelector('.truncate')?.textContent).toBe('Inspector & precision');
-    expect(header?.innerHTML).not.toMatch(/truncate[^"]*">Selected-layer/);
+    expect(document.querySelector('[data-pro-dock-group-header]')).toBeNull();
+    const inspector = screen.getByRole('group', { name: 'Inspector & precision' });
+    expect(inspector.getAttribute('data-pro-dock-group')).toBe('inspector');
+    const description = document.getElementById(inspector.getAttribute('aria-describedby') ?? '');
+    expect(description?.textContent).toBe('Selected-layer controls first; specialist panels stay nearby');
+    expect(description?.className).toContain('sr-only');
     cleanup();
   });
 });
