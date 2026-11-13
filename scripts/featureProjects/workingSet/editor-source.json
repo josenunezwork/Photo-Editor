@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "98352d1e7e56408c7517764469db529fa04ebeca",
-  "editorRevision": "98352d1e7e56408c7517764469db529fa04ebeca",
+  "qualifiedBase": "61f362fcab99f36bdffa1f687f8056e5a33f950c",
+  "editorRevision": "61f362fcab99f36bdffa1f687f8056e5a33f950c",
   "files": [
     {
       "path": "index.html",
@@ -1801,13 +1801,13 @@
     },
     {
       "path": "scripts/generalImageWorker/pythonPreludes.ts",
-      "sha256": "3f16edcfb640881651662fcae419bab62a1286e9a8eb5a159e131f28d0d49eb0",
+      "sha256": "4d436e2edddee32fcc080ef648c2f58a687ca192d0badec7cef337ad1ba07964",
       "bytes": 5975
     },
     {
       "path": "scripts/generalImageWorker/pythonToolCatalog.ts",
-      "sha256": "2e24bbb6a9e5d66cd0fb3e34b817a1480b459c762165926cd4fbed456fca50fd",
-      "bytes": 39478
+      "sha256": "a8183582fbeef72e05c9004074c41ca3fa335a9c7258676e737434839db4bc75",
+      "bytes": 40459
     },
     {
       "path": "scripts/generalImageWorker/pythonToolContext.ts",
@@ -1846,13 +1846,13 @@
     },
     {
       "path": "scripts/generalImageWorker/recolorToTarget.py",
-      "sha256": "9d208b19ed495200ebb74143c2bded21276bdc423c94049507d246c9c08b37ef",
-      "bytes": 13760
+      "sha256": "27b1889a33ec9f2b013561bc551588ee405ff9e4f0e7224889b736b41ac18b8f",
+      "bytes": 25336
     },
     {
       "path": "scripts/generalImageWorker/recolorToTarget_test.py",
-      "sha256": "55be84098517390b4750fb50d2d807a63900afdc30c7ca17f4167da27cea3299",
-      "bytes": 9130
+      "sha256": "9b1edfcf9a3c843ef4508941b055b78b533a2ff84a54c52d960b664e970a4ea0",
+      "bytes": 18779
     },
     {
       "path": "scripts/generalImageWorker/refineMaskEdges.py",
@@ -5416,8 +5416,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/protocol.ts",
-      "sha256": "6c7f3616b9be16df30702dee155b5ebc7f6bb085de9b90f4b8ee3f836485339f",
-      "bytes": 99426
+      "sha256": "756cc46bdce3015a8b91dfd90e3f58cb55c7af5abfcfab2ff750fbd41b738bde",
+      "bytes": 99587
     },
     {
       "path": "src/lib/automation/generalImage/qualityEvidenceClient.ts",
