@@ -113,6 +113,17 @@ and Ask's on-device route. Next: a live run of the whole path with a signed-in p
 have not run on any round; the task panel was not viewed with a live task; the manual still says "candidate" in prose; controller summaries still say "critic"; and the
 floating **Jobs** button was left where it is because the census records no collision for it.
 
+**ASK6 — uncluttered Ask (2026-11-13, [spec](.codex/ask6-uncluttered-ask.md)).** Four parallel lanes. Before a first request Ask shows its
+title, five starting points, the box and **Show Me**, with one **More Options** below; the many-layers notice and the
+engine line answer a request instead of preceding it. The engine's setup is one status line, an attach row, and closed
+**Limits** and **What Is Shared** rows (392 words to 148); capture and Start stay explicit (ADR 0091, ADR 0097). A
+running request shows one line and one **Details**, and a ready result is compared on the photo only. The loading
+sheet names Ask. Proof: static checks and build, 25,579 unit tests (the working-set entry test under Node 24.20.0),
+214 and 282 browser tests, the census unchanged, and the bundle budget. Not proven: no live engine request has been
+run through the new running and result views. Open: the Agent Run exit and the collection and methods routes stay
+inside **More Options**; "task" wording remains inside **Details**; `docs/manual/general-image-editing.md` describes
+the earlier setup.
+
 **Retail shelf tickets (2026-11-06).** The [retail ticket workflow](docs/RETAIL_TICKETS.md)
 produces US Letter sheets with 15 cut cards per page. It preserves each product,
 price and internal SKU literally and encodes the SKU as ordinary Code 128.
