@@ -8,6 +8,10 @@
  *
  *   npm run automation:image-worker:live-task -- --allow-live --image <photo.png> --goal "..." --out <directory> \
  *     --planner-provider codex-cli [--mask mask.png] [--toolkit-image <tag>] [--sam31-python ... --sam31-checkpoint ... --sam31-code-root ...]
+ *     [--image-provider gemini --image-cost-micros <per call> --max-image-cost-micros <per task>]
+ *
+ * The receipt says what the task reserved against each limit (upper bounds: the provider decides the final charge)
+ * and when each step happened, in seconds since the task started.
  */
 import { execFile } from 'node:child_process';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
@@ -17,11 +21,11 @@ import { promisify } from 'node:util';
 import { createGeneralImageTaskController } from '@/automationRuntime/generalImage/generalImageTaskController';
 import { createGeneralImageWorkerClient } from '@/lib/automation/generalImage/client';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
-import { GENERAL_IMAGE_LIMITS, type GeneralImageAsset, type GeneralImageExperimentOutcome } from '@/lib/automation/generalImage/types';
+import { GENERAL_IMAGE_LIMITS, type GeneralImageAsset, type GeneralImageExperimentOutcome, type GeneralImageTaskView } from '@/lib/automation/generalImage/types';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { decodePngPixels } from '@/lib/image/pngDecoder';
 import { GeneralImageDockerRunner } from './dockerRunner';
-import { createGeneralImageLauncherBackend, generalImageLauncherBackendConfiguration, generalImagePlannerUsesCli } from './launcherBackend';
+import { createGeneralImageLauncherBackend, generalImageLauncherBackendConfiguration, generalImagePlannerUsesCli, type GeneralImageLauncherBackendConfiguration } from './launcherBackend';
 import { GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION } from './pythonToolContext';
 import { createQualificationCanvasStub } from './qualification/harness';
 import { Sam31Runner } from './sam31Runner';
@@ -34,6 +38,8 @@ const exec = promisify(execFile);
 export interface LiveTaskOptions {
   readonly image: string; readonly mask: string | null; readonly goal: string; readonly out: string;
   readonly dockerSocket: string; readonly toolkitImage: string | null; readonly maxModelCostMicros: number;
+  /** The task's image-service allowance; 0 (the default) means the task never asks the image service. */
+  readonly maxImageCostMicros: number;
   readonly sam31: Readonly<{ python: string; checkpoint: string; codeRoot: string }> | null;
 }
 
@@ -50,12 +56,30 @@ export function liveTaskOptions(args: readonly string[]): LiveTaskOptions {
   if (goal.trim().length === 0 || goal.length > 4000) throw new Error('--goal must be 1 to 4000 characters.');
   const cost = value('--max-model-cost-micros'), maxModelCostMicros = cost === null ? 1_260_000 : Number(cost);
   if (!Number.isSafeInteger(maxModelCostMicros) || maxModelCostMicros < 1000 || maxModelCostMicros > 20_000_000) throw new Error('Invalid --max-model-cost-micros value.');
+  const imageCost = value('--max-image-cost-micros'), maxImageCostMicros = imageCost === null ? 0 : Number(imageCost);
+  if (!Number.isSafeInteger(maxImageCostMicros) || maxImageCostMicros < 0 || maxImageCostMicros > 20_000_000) throw new Error('Invalid --max-image-cost-micros value.');
   const sam = [value('--sam31-python'), value('--sam31-checkpoint'), value('--sam31-code-root')];
   if (sam.some(Boolean) && !sam.every(Boolean)) throw new Error('Segmentation needs --sam31-python, --sam31-checkpoint and --sam31-code-root together.');
   return Object.freeze({
-    image, mask, goal, out, dockerSocket: value('--docker-socket') ?? DEFAULT_SOCKET, toolkitImage: value('--toolkit-image'), maxModelCostMicros,
+    image, mask, goal, out, dockerSocket: value('--docker-socket') ?? DEFAULT_SOCKET, toolkitImage: value('--toolkit-image'), maxModelCostMicros, maxImageCostMicros,
     sam31: sam.every(Boolean) ? Object.freeze({ python: sam[0]!, checkpoint: sam[1]!, codeRoot: sam[2]! }) : null,
   });
+}
+
+/** An image allowance needs an image service to spend it on: the launcher's `--image-cost-micros` per-call ceiling. */
+export function liveTaskImageServiceCheck(options: Pick<LiveTaskOptions, 'maxImageCostMicros'>, planner: Pick<GeneralImageLauncherBackendConfiguration, 'imageCost'>): void {
+  if (options.maxImageCostMicros > 0 && planner.imageCost === null) throw new Error('--max-image-cost-micros needs an image service: pass --image-cost-micros (and --image-provider).');
+  if (options.maxImageCostMicros > 0 && planner.imageCost !== null && options.maxImageCostMicros < planner.imageCost) throw new Error('--max-image-cost-micros must cover at least one image request (--image-cost-micros).');
+}
+
+/** Seconds since the task started, to a tenth, for the receipt's steps; 0 before it starts. */
+export function liveTaskSeconds(startedAt: number | null, now: number): number {
+  return startedAt === null ? 0 : Math.max(0, Math.round((now - startedAt) / 100) / 10);
+}
+
+/** What the task reserved against each limit. Reservations are upper bounds; the provider decides the final charge. */
+export function liveTaskSpend(view: Pick<GeneralImageTaskView, 'modelCostMicros' | 'imageCostMicros'>, options: Pick<LiveTaskOptions, 'maxModelCostMicros' | 'maxImageCostMicros'>) {
+  return { modelCostMicros: view.modelCostMicros, maxModelCostMicros: options.maxModelCostMicros, imageCostMicros: view.imageCostMicros, maxImageCostMicros: options.maxImageCostMicros };
 }
 
 /** What a refused request asked for, without its pixels or program text. */
@@ -77,6 +101,7 @@ async function pngAsset(path: string, id: 'source' | 'mask'): Promise<GeneralIma
 
 async function runLiveTask(args: readonly string[]): Promise<void> {
   const options = liveTaskOptions(args), planner = generalImageLauncherBackendConfiguration(args);
+  liveTaskImageServiceCheck(options, planner);
   if (!generalImagePlannerUsesCli(planner.plannerProvider) && !process.env.OPENAI_API_KEY && !process.env.GEMINI_API_KEY && !process.env.GOOGLE_API_KEY) throw new Error('An API planner needs its key in the environment; a CLI planner needs none.');
   await mkdir(options.out, { recursive: true });
   const source = await pngAsset(options.image, 'source'), mask = options.mask ? await pngAsset(options.mask, 'mask') : null;
@@ -88,10 +113,13 @@ async function runLiveTask(args: readonly string[]): Promise<void> {
   const runner = new GeneralImageDockerRunner({ dockerSocket: options.dockerSocket, ...toolkit });
   if (!await runner.available()) throw new Error('The sandbox is unavailable: start the container runtime and check --docker-socket and --toolkit-image.');
   const steps: unknown[] = [];
+  // Set just before the task starts; each step carries its seconds since then.
+  let taskStartedAt: number | null = null;
+  const at = (): number => liveTaskSeconds(taskStartedAt, Date.now());
   const experiment = runner.experiment.bind(runner);
   runner.experiment = async (request, signal): Promise<GeneralImageExperimentOutcome> => {
     const outcome = await experiment(request, signal);
-    steps.push({ kind: 'experiment', assets: request.assets.map(asset => `${asset.id}:${asset.role}`), program: request.program.split('\n').filter(line => !line.startsWith('import zlib as _gp_z')).join('\n'), outcome: outcome.kind === 'candidate' ? outcome.report : outcome });
+    steps.push({ kind: 'experiment', seconds: at(), assets: request.assets.map(asset => `${asset.id}:${asset.role}`), program: request.program.split('\n').filter(line => !line.startsWith('import zlib as _gp_z')).join('\n'), outcome: outcome.kind === 'candidate' ? outcome.report : outcome });
     return outcome;
   };
   const sam31 = options.sam31 ? new Sam31Runner(options.sam31) : undefined;
@@ -106,15 +134,18 @@ async function runLiveTask(args: readonly string[]): Promise<void> {
     const headers = new Headers(init?.headers); headers.set('Origin', ORIGIN);
     const response = await original(input, { ...init, headers });
     const url = String(input);
-    if (url.startsWith('http://127.0.0.1') && response.status !== 200 && !url.endsWith('/cancel')) steps.push({ kind: 'refused', route: url.split('/v1/')[1] ?? url, status: response.status, body: (await response.clone().text()).slice(0, 200), asked: refusedRequest(init?.body) });
+    if (url.startsWith('http://127.0.0.1') && response.status !== 200 && !url.endsWith('/cancel')) steps.push({ kind: 'refused', seconds: at(), route: url.split('/v1/')[1] ?? url, status: response.status, body: (await response.clone().text()).slice(0, 200), asked: refusedRequest(init?.body) });
     return response;
   }) as typeof fetch;
   try {
     // Segmentation loads in the background after listen; a task started before it is ready is never offered regions.
     if (sam31) { const from = Date.now(); while (sam31.snapshot().state !== 'ready' && Date.now() - from < 180_000) await new Promise(resolve => setTimeout(resolve, 500)); if (sam31.snapshot().state !== 'ready') throw new Error('Segmentation did not become ready.'); }
     const controller = createGeneralImageTaskController(createGeneralImageWorkerClient(service.pairUri), createQualificationCanvasStub().port, { createTaskId: () => 'live-task' });
-    const started = Date.now();
-    await controller.start({ goal: options.goal, assets: mask ? [source, mask] : [source], binding: { documentId: 'live-task', revision: 1, generation: 1 }, sourceKey: null, sharePreviews: true, maxImageCostMicros: 0, maxModelCostMicros: options.maxModelCostMicros });
+    let firstCandidateSeconds: number | null = null;
+    const watch = controller.subscribe(() => { if (firstCandidateSeconds === null && controller.getSnapshot().candidates.length > 0) firstCandidateSeconds = at(); });
+    const started = Date.now(); taskStartedAt = started;
+    await controller.start({ goal: options.goal, assets: mask ? [source, mask] : [source], binding: { documentId: 'live-task', revision: 1, generation: 1 }, sourceKey: null, sharePreviews: true, maxImageCostMicros: options.maxImageCostMicros, maxModelCostMicros: options.maxModelCostMicros });
+    watch();
     const view = controller.getSnapshot();
     const delivered = view.candidates.find(candidate => candidate.id === view.selectedCandidateId) ?? null;
     // Every candidate is kept, not only the delivered one: a result the task declined to deliver is often the one to look at.
@@ -126,7 +157,7 @@ async function runLiveTask(args: readonly string[]): Promise<void> {
     if (delivered && bytes) await writeFile(join(options.out, 'result.png'), encodeRgba8Png({ width: delivered.pixels.width, height: delivered.pixels.height, data: bytes }));
     const receipt = {
       plannerProvider: planner.plannerProvider, goal: options.goal, seconds: Math.round((Date.now() - started) / 1000), phase: view.phase, terminalReason: view.terminalReason ?? null, summary: view.summary,
-      modelCalls: view.modelCalls, delivered: delivered ? { candidateId: delivered.id, basis: view.delivery?.basis ?? null, file: 'result.png' } : null,
+      modelCalls: view.modelCalls, ...liveTaskSpend(view, options), firstCandidateSeconds, delivered: delivered ? { candidateId: delivered.id, basis: view.delivery?.basis ?? null, file: 'result.png' } : null,
       candidates: view.candidates.map(candidate => ({ id: candidate.id, file: `${candidate.id}.png`, review: candidate.review, hardChecks: candidate.hardChecks, reviewSummary: candidate.reviewSummary })),
       regions: (view.regions ?? []).map(region => ({ id: region.id, coverage: region.coverage, bounds: region.bounds })), steps,
     };

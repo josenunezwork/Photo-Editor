@@ -13,6 +13,7 @@ import { homedir } from 'node:os';
 import { dirname, isAbsolute, join } from 'node:path';
 import { promisify } from 'node:util';
 
+import { GEMINI_IMAGE_MIN_RESERVATION_MICROS } from './geminiImageService';
 import { GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION, parseGeneralImagePythonToolQualificationJson, type GeneralImagePythonToolQualification } from './pythonToolContext';
 
 const run = promisify(execFile);
@@ -158,8 +159,32 @@ export async function engineDoctor(args: readonly string[], ports: EngineDoctorP
     checks.push(key ? { name: 'Planner', ok: true, detail: `${provider} with a key in the environment.` }
       : { name: 'Planner', ok: false, detail: `${provider} has no key in the environment.`, fix: 'Start the engine through your key session, set credential-source to photo-editor-session, or choose a CLI planner (planner-provider codex-cli).' });
   }
+  checks.push(imageServiceCheck(args, provider, ports));
   return checks;
 }
+
+/**
+ * Whether a run offers an image service, which provider and its per-request ceiling. The problems are exactly the
+ * combinations the launcher refuses (`launcherBackend.ts`); a Gemini service with no key is named but not a problem.
+ */
+function imageServiceCheck(args: readonly string[], planner: string, ports: EngineDoctorPorts): EngineCheck {
+  const name = 'Image service';
+  const raw = flag(args, 'image-cost-micros');
+  if (raw === null) return { name, ok: true, detail: 'Off: tasks never send the photo to an image service.' };
+  const provider = flag(args, 'image-provider') ?? 'openai', ceiling = Number(raw);
+  if (provider !== 'openai' && provider !== 'gemini') return { name, ok: false, detail: `${provider} is not an image provider.`, fix: 'Set image-provider to gemini or openai, or remove image-cost-micros.' };
+  const minimum = provider === 'gemini' ? GEMINI_IMAGE_MIN_RESERVATION_MICROS : 1;
+  if (!Number.isSafeInteger(ceiling) || ceiling < minimum || ceiling > 100_000_000) return { name, ok: false, detail: `image-cost-micros ${raw} is not a per-request ceiling the ${provider} image service accepts.`, fix: `Set image-cost-micros to a whole number of micro-dollars from ${String(minimum)} to 100000000.` };
+  if (provider === 'openai' && planner !== 'openai') return { name, ok: false, detail: `The OpenAI image service needs the OpenAI planner; this run uses ${planner}.`, fix: 'Set image-provider to gemini, set planner-provider to openai, or remove image-cost-micros.' };
+  const perRequest = `up to ${dollars(ceiling)} per image request`;
+  // The launcher starts without a Gemini key and every image request then fails, so this is said but does not stop the engine.
+  if (provider === 'gemini' && !ports.environment.GEMINI_API_KEY?.trim() && !ports.environment.GOOGLE_API_KEY?.trim() && flag(args, 'credential-source') !== 'photo-editor-session') {
+    return { name, ok: true, detail: `On: gemini, ${perRequest}, but no GEMINI_API_KEY or GOOGLE_API_KEY is in the environment, so every image request will fail. Start the engine through your key session to use it.` };
+  }
+  return { name, ok: true, detail: `On: ${provider}, ${perRequest}. A task uses it only when the person allows it and sets an image limit.` };
+}
+
+const dollars = (micros: number): string => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 6 }).format(micros / 1_000_000);
 
 /** Whether a run offers the named helpers (`recolor_to_target`, `add_contact_shadow`, …) to the planner's programs. */
 async function namedHelpersCheck(tools: string | null, image: string | null, runtime: boolean, imageId: string | null, ports: EngineDoctorPorts): Promise<EngineCheck> {

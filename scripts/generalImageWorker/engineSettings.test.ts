@@ -58,14 +58,14 @@ describe('engine startup check', () => {
   it('passes a complete CLI setup and says sign-in is checked by the first request', async () => {
     const checks = await engineDoctor(['--docker-socket', '/run/d.sock', '--docker-image', 'toolkit:1', '--planner-provider', 'codex-cli',
       '--sam31-python', '/s/python', '--sam31-checkpoint', '/s/w.pt', '--sam31-code-root', '/s/code'], ports());
-    expect(checks.map(check => [check.name, check.ok])).toEqual([['Container runtime', true], ['Sandbox image', true], ['Named helpers', true], ['Object detection', true], ['Planner', true]]);
+    expect(checks.map(check => [check.name, check.ok])).toEqual([['Container runtime', true], ['Sandbox image', true], ['Named helpers', true], ['Object detection', true], ['Planner', true], ['Image service', true]]);
     expect(checks[4]!.detail).toContain('/opt/codex');
     expect(checks[4]!.detail).toContain('first request');
   });
 
   it('names each missing piece with one thing to do about it', async () => {
     const checks = await engineDoctor(['--planner-provider', 'openai', '--sam31-python', '/s/python'], ports({ exists: async path => path === '/s/python' }));
-    expect(checks.map(check => [check.name, check.ok])).toEqual([['Container runtime', false], ['Named helpers', true], ['Object detection', false], ['Planner', false]]);
+    expect(checks.map(check => [check.name, check.ok])).toEqual([['Container runtime', false], ['Named helpers', true], ['Object detection', false], ['Planner', false], ['Image service', true]]);
     expect(checks[0]!.detail).toContain('/var/run/docker.sock');
     expect(checks[2]!.detail).toBe('Missing or not found: sam31-checkpoint, sam31-code-root.');
     for (const check of checks.filter(check => !check.ok)) expect(check.fix).toBeTruthy();
@@ -76,11 +76,47 @@ describe('engine startup check', () => {
 
   it('treats a runtime that does not answer, a missing image and a missing CLI as problems, and no detection as a choice', async () => {
     const dead = await engineDoctor(['--docker-image', 'toolkit:1'], ports({ command: async () => { throw new Error('refused'); }, environment: { OPENAI_API_KEY: 'present' } }));
-    expect(dead.map(check => [check.name, check.ok])).toEqual([['Container runtime', false], ['Named helpers', true], ['Object detection', true], ['Planner', true]]);
+    expect(dead.map(check => [check.name, check.ok])).toEqual([['Container runtime', false], ['Named helpers', true], ['Object detection', true], ['Planner', true], ['Image service', true]]);
     const noImage = await engineDoctor(['--docker-image', 'toolkit:1', '--planner-provider', 'claude-cli'], ports({ command: async (_file, args) => { if (args.includes('image')) throw new Error('absent'); return 'ok'; } }));
-    expect(noImage.map(check => [check.name, check.ok])).toEqual([['Container runtime', true], ['Sandbox image', false], ['Named helpers', true], ['Object detection', true], ['Planner', false]]);
+    expect(noImage.map(check => [check.name, check.ok])).toEqual([['Container runtime', true], ['Sandbox image', false], ['Named helpers', true], ['Object detection', true], ['Planner', false], ['Image service', true]]);
     const session = await engineDoctor(['--planner-provider', 'gemini', '--credential-source', 'photo-editor-session'], ports());
-    expect(session.at(-1)).toMatchObject({ name: 'Planner', ok: true });
+    expect(session.find(check => check.name === 'Planner')).toMatchObject({ name: 'Planner', ok: true });
+  });
+});
+
+describe('image service line', () => {
+  const imageService = async (args: readonly string[], environment: NodeJS.ProcessEnv = {}) => (await engineDoctor(args, ports({ environment }))).find(check => check.name === 'Image service');
+  it('says the image service is off when no per-request ceiling is set', async () => {
+    expect(await imageService(['--planner-provider', 'codex-cli', '--image-provider', 'gemini'])).toEqual({ name: 'Image service', ok: true, detail: 'Off: tasks never send the photo to an image service.' });
+  });
+
+  it('names the provider and its per-request ceiling when it is on', async () => {
+    expect(await imageService(['--planner-provider', 'codex-cli', '--image-provider', 'gemini', '--image-cost-micros', '2000000'], { GEMINI_API_KEY: 'present' }))
+      .toEqual({ name: 'Image service', ok: true, detail: 'On: gemini, up to $2.00 per image request. A task uses it only when the person allows it and sets an image limit.' });
+    expect((await imageService(['--image-cost-micros', '250000'], { OPENAI_API_KEY: 'present' }))?.detail).toContain('On: openai, up to $0.25 per image request.');
+    expect((await imageService(['--planner-provider', 'gemini', '--credential-source', 'photo-editor-session', '--image-provider', 'gemini', '--image-cost-micros', '1500000']))?.ok).toBe(true);
+  });
+
+  it('names a Gemini service with no key without stopping the engine, as the launcher starts anyway', async () => {
+    const check = await imageService(['--planner-provider', 'codex-cli', '--image-provider', 'gemini', '--image-cost-micros', '2000000']);
+    expect(check).toMatchObject({ ok: true });
+    expect(check?.detail).toContain('no GEMINI_API_KEY or GOOGLE_API_KEY');
+  });
+
+  it('names each combination the launcher refuses as a problem with a fix', async () => {
+    for (const [args, detail] of [
+      [['--planner-provider', 'codex-cli', '--image-cost-micros', '250000'], 'needs the OpenAI planner'],
+      [['--planner-provider', 'codex-cli', '--image-provider', 'gemini', '--image-cost-micros', '1000'], 'not a per-request ceiling'],
+      [['--image-cost-micros', '0'], 'not a per-request ceiling'],
+      [['--image-cost-micros', 'lots'], 'not a per-request ceiling'],
+      [['--image-cost-micros', '100000001'], 'not a per-request ceiling'],
+      [['--image-provider', 'dalle', '--image-cost-micros', '250000'], 'not an image provider'],
+    ] as const) {
+      const check = await imageService(args, { OPENAI_API_KEY: 'present' });
+      expect(check, args.join(' ')).toMatchObject({ ok: false });
+      expect(check?.detail, args.join(' ')).toContain(detail);
+      expect(check?.fix).toBeTruthy();
+    }
   });
 });
 
