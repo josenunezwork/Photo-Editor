@@ -21,6 +21,14 @@ export const HISTORY_SEARCH_LABEL = 'Search history';
 export const HISTORY_SEARCH_PLACEHOLDER = 'Search history, kind or snapshot name';
 export const HISTORY_SEARCH_TOOLTIP = 'Search undo and redo states by label, kind or named snapshot';
 
+/** The one control that reveals search and the kind filters on a short timeline. */
+export const HISTORY_FIND_LABEL = 'Find in History';
+export const HISTORY_FIND_OPEN_TOOLTIP = 'Search and filter the history timeline';
+export const HISTORY_FIND_CLOSE_TOOLTIP = 'Hide search and clear the history filters';
+
+/** The overflow beside Clear and Copy; it holds the actions a short session rarely needs. */
+export const HISTORY_MORE_ACTIONS_LABEL = 'More history actions';
+
 export const HISTORY_SNAPSHOT_SHOW_STATE_LABEL = 'Show State in Timeline';
 export const HISTORY_SNAPSHOT_REVEAL_UNAVAILABLE_NOTICE =
   'This snapshot state could not be shown in the current timeline. Review the current document and filters, then select a retained snapshot again.';
@@ -73,13 +81,15 @@ export function historyTimelineRowTooltip(entryIndex: number, label: string, act
   return historyStateLabel(entryIndex) + ' · ' + label + ' · ' + actionLabel;
 }
 
-/** The explainer under the Snapshots heading. Present tense: it describes what a snapshot is. */
+/**
+ * The explainer under the Snapshots heading: one sentence that still says all three facts — it
+ * names a retained Undo or Redo state, it lasts for this editor session, and it is not a pixel copy.
+ */
 export const HISTORY_SNAPSHOT_EXPLAINER =
-  'A snapshot marks a retained Undo or Redo state for this editor session; it does not store a separate copy of the pixels.';
+  'A snapshot names a retained Undo or Redo state for this editor session, not a copy of its pixels.';
 
-/** The empty state under the Snapshots heading when none has been created yet. */
-export const HISTORY_SNAPSHOT_EMPTY_BODY =
-  'No named snapshots. Create one to return to a retained timeline state quickly.';
+/** The one-line empty state beside the Snapshots heading's **New** button. */
+export const HISTORY_SNAPSHOT_EMPTY_BODY = 'No snapshots yet.';
 
 /** This runtime-only warning appears when browser storage cannot retain the snapshot names. */
 export const HISTORY_SNAPSHOT_RUNTIME_ONLY_NOTICE =

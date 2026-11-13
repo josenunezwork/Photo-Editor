@@ -6,6 +6,7 @@ import {
   Eraser,
   FileText,
   Layers,
+  MoreHorizontal,
   Move,
   MousePointerSquareDashed,
   Paintbrush,
@@ -25,6 +26,7 @@ import {
   Suspense,
   useCallback,
   useEffect,
+  useId,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -34,6 +36,7 @@ import {
   type MouseEvent,
   type RefObject,
 } from 'react';
+import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { clsx } from 'clsx';
 
 import { clipboardErrorMessage, copyTextToClipboard } from '@/lib/clipboard/clipboardText';
@@ -86,6 +89,7 @@ import {
 } from '@/state/history';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { Dialog, SearchInput, Select, Tooltip } from '@/ui/primitives';
+import { dropdownItemDisabledMeta } from '@/ui/primitives/dropdownMeta';
 import { useHistoryClearWorkflow } from '@/ui/hooks/useHistoryClearWorkflow';
 import { HistoryClearLoadBoundary, HistoryClearLoadFailureNotice } from '@/ui/dialogs/HistoryClearLoadBoundary';
 const ClearHistoryDialog = lazy(async () => ({
@@ -95,6 +99,10 @@ import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/pri
 
 import {
   HISTORY_CURRENT_STATE_HIDDEN_NOTICE,
+  HISTORY_FIND_CLOSE_TOOLTIP,
+  HISTORY_FIND_LABEL,
+  HISTORY_FIND_OPEN_TOOLTIP,
+  HISTORY_MORE_ACTIONS_LABEL,
   HISTORY_SEARCH_RESULT_HINT,
   HISTORY_SEARCH_LABEL,
   HISTORY_SEARCH_PLACEHOLDER,
@@ -149,14 +157,20 @@ import {
 
 // ── 1. Panel contracts and annotations ───────────────────────────────────────
 
-/** Shared by the enabled button and the refused span so the accessible name cannot drift. */
+/** Shared by the enabled and the refused menu item so the accessible name cannot drift. */
 const RECIPE_RECORDER_LABEL = HISTORY_RECIPE_WORKFLOW_COPY.title;
-// A `<span role="button">` is inline: `h-7 w-full` names a box an inline box does not take, so the
-// refused control collapsed to 184x15 while the enabled `<button>` beside it drew 264x28. Naming
-// the display mode gives the refusal the same box as the thing it refuses — the enabled button
-// takes `flex` unchanged and still centres its own label.
-const RECIPE_RECORDER_CLASS =
-  'focus-ring flex h-7 w-full items-center justify-center rounded border border-border bg-input px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary';
+
+/**
+ * Below this many timeline entries, with no search or kind filter active, the search box and the
+ * kind chips stay behind the **Find in History** control: a short timeline is read, not searched.
+ * At or above it they show without asking. `entries` counts the initial state as one entry.
+ */
+export const HISTORY_FIND_ENTRY_THRESHOLD = 12;
+
+const HISTORY_SMALL_ACTION_CLASS =
+  'focus-ring flex h-7 w-7 shrink-0 items-center justify-center rounded border border-border bg-input text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary';
+const HISTORY_MENU_ITEM_CLASS =
+  'focus-ring flex min-h-7 cursor-default select-none flex-col items-start justify-center gap-0.5 rounded px-2 py-1 text-secondary outline-none transition-colors duration-150 ease-pro data-[highlighted]:bg-hover data-[highlighted]:text-primary';
 
 interface HistoryBookmarkPanelState {
   documentId: string | null;
@@ -287,6 +301,13 @@ export function HistoryPanel() {
   const RecipeRecorder = recipeWorkflow.Recorder;
   const [historySearch, setHistorySearch] = useState('');
   const [historyKindFilter, setHistoryKindFilter] = useState<HistoryIcon | null>(null);
+  // Sticky once a person opens Find or types into it: clearing a filter never hides the box they
+  // are working in. Only the Find control's own close hides it again.
+  const [historyFindOpen, setHistoryFindOpen] = useState(false);
+  const historyFindRegionId = useId();
+  const historyFindFocusPendingRef = useRef(false);
+  const historyMoreTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const recipeSelectionPendingRef = useRef(false);
   const [focusedHistoryTarget, setFocusedHistoryTarget] = useState<{
     documentId: string;
     thumbnailKey: string;
@@ -342,6 +363,9 @@ export function HistoryPanel() {
       ?? filteredEntries[0]?.index
       ?? null;
   const filtering = historySearch.trim().length > 0 || historyKindFilter !== null;
+  const historyFindBelowThreshold = entries.length < HISTORY_FIND_ENTRY_THRESHOLD;
+  // A search or kind filter that is narrowing the timeline is never hidden behind Find.
+  const historyFindVisible = filtering || historyFindOpen || !historyFindBelowThreshold;
   const currentEntry = entries.find((entry) => entry.index === currentIndex);
   const currentStateHidden = filtering && !filteredEntries.some((entry) => entry.index === currentIndex);
   const stats = useMemo(() => historyTimelineStats(history), [history]);
@@ -395,6 +419,27 @@ export function HistoryPanel() {
     setHistorySearch('');
     setHistoryKindFilter(null);
   };
+  const toggleHistoryFind = () => {
+    if (historyFindVisible) {
+      // Closing Find must not leave an invisible filter narrowing the timeline.
+      setHistoryFindOpen(false);
+      setHistorySearch('');
+      setHistoryKindFilter(null);
+      return;
+    }
+    historyFindFocusPendingRef.current = true;
+    setHistoryFindOpen(true);
+  };
+  const changeHistorySearch = (value: string) => {
+    setHistoryFindOpen(true);
+    setHistorySearch(value);
+  };
+  useLayoutEffect(() => {
+    if (!historyFindFocusPendingRef.current || !historyFindVisible) return;
+    historyFindFocusPendingRef.current = false;
+    const input = historySearchInputRef.current;
+    if (input?.isConnected && !input.disabled) input.focus({ preventScroll: true });
+  }, [historyFindVisible]);
   const focusHistoryRow = useCallback((entryIndex: number) => {
     const row = [...(historyTimelineRef.current?.querySelectorAll<HTMLButtonElement>('[data-history-index]') ?? [])]
       .find((candidate) => Number(candidate.dataset.historyIndex) === entryIndex);
@@ -895,7 +940,7 @@ export function HistoryPanel() {
         if (input.ownerDocument.activeElement === row) event.preventDefault();
       }}
     >
-      <div className="grid grid-cols-4 gap-2">
+      <div className="flex items-center gap-1">
         <HistoryActionButton
           disabled={!hasDocument || history.undoStack.length === 0}
           icon={RotateCcw}
@@ -923,115 +968,151 @@ export function HistoryPanel() {
             void copyHistorySummary();
           }}
         />
-      </div>
-      <Tooltip content={recipeRecorderTooltip} side="bottom">
-        {recipeRecorderDisabled ? (
-          // A `disabled` button takes neither pointer nor focus, so the two refusal sentences above
-          // could never be read by anyone. Same shape as HistoryActionButton: the refusal stays
-          // reachable, the gesture stays refused.
-          <span
-            aria-disabled="true"
-            aria-label={RECIPE_RECORDER_LABEL}
-            className={clsx(RECIPE_RECORDER_CLASS, 'cursor-not-allowed opacity-40 hover:bg-input hover:text-secondary')}
-            role="button"
-            tabIndex={0}
-          >
-            {RECIPE_RECORDER_LABEL}
-          </span>
-        ) : (
-          <button
-            className={RECIPE_RECORDER_CLASS}
-            onClick={(event) => openRecipeReview(event.currentTarget)}
-            type="button"
-          >
-            {RECIPE_RECORDER_LABEL}
-          </button>
-        )}
-      </Tooltip>
-      <SearchInput
-        clearLabel="Clear history search"
-        countLabel={filtering ? filteredEntries.length.toString() + '/' + entries.length.toString() : undefined}
-        disabled={historySearchDisabled}
-        disabledLabel={historySearchMeta.ariaLabel}
-        disabledTooltip={historySearchMeta.tooltip}
-        inputRef={historySearchInputRef}
-        label={historySearchMeta.ariaLabel}
-        onChange={setHistorySearch}
-        onClear={() => setHistorySearch('')}
-        placeholder={HISTORY_SEARCH_PLACEHOLDER}
-        value={historySearch}
-      />
-      {!historySearchDisabled && filteredEntries.length > 0 ? (
-        <p className="text-[10px] text-muted">{HISTORY_SEARCH_RESULT_HINT}</p>
-      ) : null}
-      {hasDocument && (hasHistoryCommands || filtering) ? (
-        <div className="flex flex-wrap items-center gap-1">
-          {hasHistoryCommands ? <div aria-label="History kind filters" className="flex flex-wrap gap-1" role="group">
-            {HISTORY_KIND_FILTERS.map((filter) => {
-              const active = historyKindFilter === filter.icon;
-              const Icon = iconComponentForHistoryIcon(filter.icon);
-              const count = kindFilterCounts.get(filter.icon) ?? 0;
-              const countLabel = count.toString();
-
-              return (
-                <Tooltip
-                  content={
-                    (active ? 'Clear ' : 'Filter history by ') +
-                    filter.label.toLowerCase() +
-                    ' (' +
-                    countLabel +
-                    ' ' +
-                    (count === 1 ? 'state' : 'states') +
-                    ')'
-                  }
-                  key={filter.query}
-                  side="bottom"
-                >
-                  <button
-                    aria-pressed={active}
-                    className={clsx(
-                      'focus-ring inline-flex h-6 items-center gap-1 rounded border px-1.5 text-[10px] transition-colors duration-150 ease-pro',
-                      active
-                        ? 'border-accent-muted bg-accent-muted text-primary'
-                        : 'border-border bg-input text-muted hover:bg-hover hover:text-primary',
-                    )}
-                    onClick={() => setHistoryKindFilter(active ? null : filter.icon)}
-                    type="button"
-                  >
-                    <Icon aria-hidden="true" className="h-3 w-3" />
-                    {filter.label}
-                    <span className="numeric text-[9px] opacity-80">{countLabel}</span>
-                  </button>
-                </Tooltip>
-              );
-            })}
-          </div> : null}
-          {filtering ? (
-            <Tooltip content="Clear history filters" side="bottom">
+        <DropdownMenu.Root>
+          <Tooltip content={HISTORY_MORE_ACTIONS_LABEL} side="bottom">
+            <DropdownMenu.Trigger asChild>
               <button
-                aria-label="Clear history filters"
-                className="focus-ring inline-flex h-6 items-center gap-1 rounded border border-border bg-input px-1.5 text-[10px] text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
-                onClick={clearHistoryFilters}
+                aria-label={HISTORY_MORE_ACTIONS_LABEL}
+                className={HISTORY_SMALL_ACTION_CLASS}
+                ref={historyMoreTriggerRef}
                 type="button"
               >
-                <X aria-hidden="true" className="h-3 w-3" />
-                Clear
+                <MoreHorizontal aria-hidden="true" className="h-3.5 w-3.5" />
               </button>
-            </Tooltip>
+            </DropdownMenu.Trigger>
+          </Tooltip>
+          <DropdownMenu.Portal>
+            <DropdownMenu.Content
+              align="end"
+              className="z-50 max-w-[min(320px,calc(100vw-24px))] min-w-[230px] rounded border border-border bg-panel-raised p-1 text-[12px] text-primary shadow-xl shadow-black/30"
+              collisionPadding={8}
+              data-gimpshop-focus-layer="true"
+              onCloseAutoFocus={(event) => {
+                if (!recipeSelectionPendingRef.current) return;
+                recipeSelectionPendingRef.current = false;
+                const trigger = historyMoreTriggerRef.current;
+                if (!trigger?.isConnected) return;
+                // The recorder admits itself only from a visible, focused opener, and the open menu
+                // hides the rest of the page from assistive technology. Begin once the menu has
+                // released the page, from the trigger the recorder will return focus to.
+                event.preventDefault();
+                trigger.focus({ preventScroll: true });
+                openRecipeReview(trigger);
+              }}
+              sideOffset={4}
+            >
+              {/* The refused item stays focusable and names its reason, as the refused button did:
+                  Radix's `disabled` would skip it in keyboard navigation. */}
+              <DropdownMenu.Item
+                aria-disabled={recipeRecorderDisabled || undefined}
+                aria-label={recipeRecorderDisabled
+                  ? dropdownItemDisabledMeta(RECIPE_RECORDER_LABEL, true, recipeRecorderTooltip).ariaLabel
+                  : RECIPE_RECORDER_LABEL}
+                className={clsx(HISTORY_MENU_ITEM_CLASS, recipeRecorderDisabled && 'cursor-not-allowed')}
+                onSelect={(event) => {
+                  if (recipeRecorderDisabled) {
+                    event.preventDefault();
+                    return;
+                  }
+                  recipeSelectionPendingRef.current = true;
+                }}
+              >
+                <span className={clsx(recipeRecorderDisabled && 'opacity-55')}>{RECIPE_RECORDER_LABEL}</span>
+                <span className="text-[10px] leading-4 text-secondary">{recipeRecorderTooltip}</span>
+              </DropdownMenu.Item>
+            </DropdownMenu.Content>
+          </DropdownMenu.Portal>
+        </DropdownMenu.Root>
+        {historyFindBelowThreshold ? (
+          <HistoryFindToggle
+            controls={historyFindRegionId}
+            disabled={historySearchDisabled && !historyFindVisible}
+            disabledTooltip={historySearchMeta.tooltip}
+            expanded={historyFindVisible}
+            onToggle={toggleHistoryFind}
+          />
+        ) : null}
+      </div>
+      {historyFindVisible ? (
+        <div className="space-y-2" id={historyFindRegionId}>
+          <SearchInput
+            clearLabel="Clear history search"
+            countLabel={filtering ? filteredEntries.length.toString() + '/' + entries.length.toString() : undefined}
+            disabled={historySearchDisabled}
+            disabledLabel={historySearchMeta.ariaLabel}
+            disabledTooltip={historySearchMeta.tooltip}
+            inputRef={historySearchInputRef}
+            label={historySearchMeta.ariaLabel}
+            onChange={changeHistorySearch}
+            onClear={() => setHistorySearch('')}
+            placeholder={HISTORY_SEARCH_PLACEHOLDER}
+            value={historySearch}
+          />
+          {!historySearchDisabled && filteredEntries.length > 0 ? (
+            <p className="text-[10px] text-muted">{HISTORY_SEARCH_RESULT_HINT}</p>
           ) : null}
-        </div>
-      ) : null}
-      {hasDocument ? (
-        <div aria-label="History statistics" className="grid gap-2" role="group">
-          {/* Undo and Redo each print a digit; Memory prints a word, a byte figure, a bar and a
-              percentage. Sharing a three-up row gave all four of those 82px, so the one number
-              that explains why history was trimmed rendered "43 KB" in 14px of box. The counters
-              keep the row; the memory card takes the full width beneath it. */}
-          <div className="grid grid-cols-2 gap-2">
-            <HistoryStat label="Undo" value={stats.undoCount.toString()} />
-            <HistoryStat label="Redo" value={stats.redoCount.toString()} />
-          </div>
-          <HistoryMemoryStat meta={memoryMeta} />
+          {hasDocument && (hasHistoryCommands || filtering) ? (
+            <div className="flex flex-wrap items-center gap-1">
+              {hasHistoryCommands ? <div aria-label="History kind filters" className="flex flex-wrap gap-1" role="group">
+                {HISTORY_KIND_FILTERS.map((filter) => {
+                  const active = historyKindFilter === filter.icon;
+                  const count = kindFilterCounts.get(filter.icon) ?? 0;
+                  // A chip with nothing to show is noise; the active chip stays so it can be cleared.
+                  if (count === 0 && !active) return null;
+                  const Icon = iconComponentForHistoryIcon(filter.icon);
+                  const countLabel = count.toString();
+
+                  return (
+                    <Tooltip
+                      content={
+                        (active ? 'Clear ' : 'Filter history by ') +
+                        filter.label.toLowerCase() +
+                        ' (' +
+                        countLabel +
+                        ' ' +
+                        (count === 1 ? 'state' : 'states') +
+                        ')'
+                      }
+                      key={filter.query}
+                      side="bottom"
+                    >
+                      <button
+                        aria-pressed={active}
+                        className={clsx(
+                          'focus-ring inline-flex h-6 items-center gap-1 rounded border px-1.5 text-[10px] transition-colors duration-150 ease-pro',
+                          active
+                            ? 'border-accent-muted bg-accent-muted text-primary'
+                            : 'border-border bg-input text-muted hover:bg-hover hover:text-primary',
+                        )}
+                        onClick={() => {
+                          setHistoryFindOpen(true);
+                          setHistoryKindFilter(active ? null : filter.icon);
+                        }}
+                        type="button"
+                      >
+                        <Icon aria-hidden="true" className="h-3 w-3" />
+                        {filter.label}
+                        <span className="numeric text-[9px] opacity-80">{countLabel}</span>
+                      </button>
+                    </Tooltip>
+                  );
+                })}
+              </div> : null}
+              {filtering ? (
+                <Tooltip content="Clear history filters" side="bottom">
+                  <button
+                    aria-label="Clear history filters"
+                    className="focus-ring inline-flex h-6 items-center gap-1 rounded border border-border bg-input px-1.5 text-[10px] text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+                    onClick={clearHistoryFilters}
+                    type="button"
+                  >
+                    <X aria-hidden="true" className="h-3 w-3" />
+                    Clear
+                  </button>
+                </Tooltip>
+              ) : null}
+            </div>
+          ) : null}
         </div>
       ) : null}
       {hasDocument ? (
@@ -1173,6 +1254,16 @@ export function HistoryPanel() {
           </>
         )}
       </div>
+      {hasDocument ? (
+        <div aria-label="History statistics" className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 px-0.5 text-[10px] text-muted" role="group">
+          <span className="whitespace-nowrap">
+            Undo <span className="numeric text-secondary">{stats.undoCount.toString()}</span>
+            <span aria-hidden="true"> · </span>
+            Redo <span className="numeric text-secondary">{stats.redoCount.toString()}</span>
+          </span>
+          <HistoryMemoryStat meta={memoryMeta} />
+        </div>
+      ) : null}
       {clearHistoryWorkflow.review ? (
         <HistoryClearLoadBoundary onFailure={clearHistoryWorkflow.failLoad} visit={clearHistoryWorkflow.review.visit}>
           <Suspense fallback={null}>
@@ -1612,7 +1703,7 @@ function HistoryActionButton({
   onClick: () => void;
 }) {
   const actionClassName = clsx(
-    'focus-ring flex h-7 w-full items-center justify-center gap-1.5 rounded border border-border bg-input text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary',
+    'focus-ring flex h-7 min-w-0 flex-1 items-center justify-center gap-1 rounded border border-border bg-input text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary',
     disabled && 'cursor-not-allowed opacity-40 hover:bg-input hover:text-secondary',
   );
 
@@ -1635,40 +1726,70 @@ function HistoryActionButton({
   );
 }
 
-function HistoryStat({ label, value }: { label: string; value: string }) {
+/**
+ * Reveals search and the kind chips on a short timeline. Closing it clears the search and the kind
+ * filter, so a hidden box never narrows the timeline.
+ */
+function HistoryFindToggle({
+  controls,
+  disabled,
+  disabledTooltip,
+  expanded,
+  onToggle,
+}: {
+  controls: string;
+  disabled: boolean;
+  disabledTooltip: string;
+  expanded: boolean;
+  onToggle: () => void;
+}) {
   return (
-    <div className="flex h-9 items-center justify-between gap-2 rounded border border-border bg-input px-2 text-[11px]">
-      <span className="text-muted">{label}</span>
-      <span className="numeric text-primary">{value}</span>
-    </div>
+    <Tooltip
+      content={disabled ? disabledTooltip : expanded ? HISTORY_FIND_CLOSE_TOOLTIP : HISTORY_FIND_OPEN_TOOLTIP}
+      side="bottom"
+    >
+      <button
+        aria-controls={expanded ? controls : undefined}
+        aria-disabled={disabled || undefined}
+        aria-expanded={expanded}
+        aria-label={HISTORY_FIND_LABEL}
+        className={clsx(
+          HISTORY_SMALL_ACTION_CLASS,
+          expanded && 'border-accent-muted bg-active text-primary',
+          disabled && 'cursor-not-allowed opacity-40 hover:bg-input hover:text-secondary',
+        )}
+        onClick={() => {
+          if (!disabled) onToggle();
+        }}
+        type="button"
+      >
+        <Search aria-hidden="true" className="h-3.5 w-3.5" />
+      </button>
+    </Tooltip>
   );
 }
 
 function HistoryMemoryStat({ meta }: { meta: HistoryMemoryUsageMeta }) {
   return (
     <Tooltip content={meta.tooltip} side="left">
-      {/* A focus stop must be identifiable, and a roleless div is role=generic, where
-          ARIA 1.2 prohibits naming — so this Tab stop announced nothing at all. */}
-      <div
+      {/* A focus stop must be identifiable, and a roleless span is role=generic, where ARIA 1.2
+          prohibits naming. The byte figure never shrinks: it is the one number that explains why
+          history was trimmed. */}
+      <span
         aria-label={meta.ariaLabel}
-        className="focus-ring flex h-9 flex-col justify-center gap-1 rounded border border-border bg-input px-2 text-[11px]"
+        className="focus-ring inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded px-0.5"
         role="group"
         tabIndex={0}
       >
-        <div className="flex min-w-0 items-center justify-between gap-2">
-          <span className="text-muted">Memory</span>
-          <span className="numeric min-w-0 truncate text-primary">{meta.retainedLabel}</span>
-        </div>
-        <div className="flex items-center gap-1">
-          <div className="h-1 flex-1 overflow-hidden rounded-full bg-border">
-            <div
-              className={clsx('h-full rounded-full', historyMemoryBarClass(meta.percent))}
-              style={{ width: meta.percent.toString() + '%' }}
-            />
-          </div>
-          <span className="numeric w-7 text-right text-[9px] text-muted">{meta.percentLabel}</span>
-        </div>
-      </div>
+        Memory <span className="numeric text-secondary">{meta.retainedLabel}</span>
+        <span className="h-1 w-8 overflow-hidden rounded-full bg-border">
+          <span
+            className={clsx('block h-full rounded-full', historyMemoryBarClass(meta.percent))}
+            style={{ width: meta.percent.toString() + '%' }}
+          />
+        </span>
+        <span className="numeric text-[9px]">{meta.percentLabel}</span>
+      </span>
     </Tooltip>
   );
 }

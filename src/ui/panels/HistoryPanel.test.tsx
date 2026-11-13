@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useEffect, type ReactNode } from 'react';
 
 import {
+  HISTORY_FIND_ENTRY_THRESHOLD,
   HistoryPanel,
   HistoryRow,
   historyRowPropsAreEqual,
@@ -15,7 +16,12 @@ import {
   installHistoryRowAnnotationSourceV1,
 } from './HistoryPanel';
 import {
+  HISTORY_FIND_LABEL,
+  HISTORY_MORE_ACTIONS_LABEL,
+  HISTORY_SEARCH_LABEL,
   HISTORY_SNAPSHOT_CREATE_LABEL,
+  HISTORY_SNAPSHOT_EMPTY_BODY,
+  HISTORY_SNAPSHOT_EXPLAINER,
   HISTORY_SNAPSHOT_JUMP_UNCONFIRMED_NOTICE,
   HISTORY_SNAPSHOT_RENAME_UNAVAILABLE_NOTICE,
   HISTORY_SNAPSHOT_REVIEW_STALE_NOTICE,
@@ -24,6 +30,7 @@ import {
 } from './historyPanelCopy';
 import { inadmissibleProseTokens } from '@/theme/proseAdmission';
 import { HISTORY_BASELINE_LABEL } from '@/lib/history/historyBaselineCopy';
+import { HISTORY_RECIPE_WORKFLOW_COPY } from './historyRecipeWorkflowCopy';
 import { TooltipProvider } from '@/ui/primitives';
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
@@ -72,6 +79,12 @@ function stubTimelineGeometry() {
 
     return original.call(this);
   });
+}
+
+/** A timeline shorter than the Find threshold keeps search one click away; this is that click. */
+function revealHistoryFind(): HTMLElement {
+  fireEvent.click(screen.getByRole('button', { name: HISTORY_FIND_LABEL }));
+  return screen.getByRole('searchbox', { name: HISTORY_SEARCH_LABEL });
 }
 
 function addHistoryCommands(count: number) {
@@ -256,7 +269,7 @@ describe('HistoryRow visual scrub interaction', () => {
     );
 
     expect(screen.getByRole('listbox', { name: 'History timeline' })).toBeDefined();
-    await user.type(screen.getByRole('searchbox', { name: 'Search history' }), 'missing state');
+    await user.type(revealHistoryFind(), 'missing state');
 
     expect(screen.queryByRole('listbox', { name: 'History timeline' })).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Clear search' }));
@@ -269,7 +282,7 @@ describe('HistoryRow visual scrub interaction', () => {
     const user = userEvent.setup();
     render(<CanvasActionsProvider><TooltipProvider><HistoryPanel /></TooltipProvider></CanvasActionsProvider>);
 
-    await user.type(screen.getByRole('searchbox', { name: 'Search history' }), HISTORY_BASELINE_LABEL);
+    await user.type(revealHistoryFind(), HISTORY_BASELINE_LABEL);
     await user.click(screen.getByRole('button', { name: 'Clear 1 history state from history' }));
     await user.click(await screen.findByRole('button', { name: 'Clear History' }));
 
@@ -293,7 +306,7 @@ describe('HistoryRow visual scrub interaction', () => {
     const earlier = screen.getByRole('option', { name: 'Undo to this state: First edit 1' });
     fireEvent.focus(earlier);
     expect(earlier.tabIndex).toBe(0);
-    fireEvent.focus(screen.getByRole('searchbox', { name: 'Search history' }));
+    fireEvent.focus(revealHistoryFind());
 
     act(() => {
       useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Second roving document'));
@@ -320,7 +333,7 @@ describe('HistoryRow visual scrub interaction', () => {
     );
 
     fireEvent.focus(screen.getByRole('option', { name: 'Undo to this state: Original edit 2' }));
-    fireEvent.focus(screen.getByRole('searchbox', { name: 'Search history' }));
+    fireEvent.focus(revealHistoryFind());
     act(() => {
       useEditorStore.getState().jumpToHistory(0);
       useEditorStore.getState().commitCompletedResourceCommand('Branch edit 2', () => undefined, () => undefined);
@@ -485,7 +498,7 @@ describe('History timeline follow intent', () => {
 
     addHistoryCommands(7);
     expect(timeline.scrollTop).toBe(200);
-    fireEvent.change(screen.getByRole('searchbox', { name: 'Search history' }), { target: { value: 'Paint' } });
+    fireEvent.change(revealHistoryFind(), { target: { value: 'Paint' } });
     addHistoryCommands(1);
     expect(timeline.scrollTop).toBe(200);
 
@@ -593,21 +606,38 @@ describe('h1 — the recipe refusal stays reachable', () => {
     );
   }
 
-  it('keeps the recipe refusal reachable when there is nothing to record', () => {
-    useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Empty recipe timeline'));
+  async function openMoreActions(user: ReturnType<typeof userEvent.setup>): Promise<HTMLElement> {
+    await user.click(screen.getByRole('button', { name: HISTORY_MORE_ACTIONS_LABEL }));
+    return screen.findByRole('menuitem', { name: RECIPE_NAME });
+  }
+
+  it('moves the recipe action out of the panel body into the overflow beside Clear and Copy', () => {
+    useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Overflow seat'));
+    useEditorStore.getState().commitCompletedResourceCommand('Paint stroke', () => undefined, () => undefined);
     renderPanel();
 
-    const control = screen.getByRole('button', { name: RECIPE_NAME });
-    expect(control.tagName).not.toBe('BUTTON');
-    expect(control.hasAttribute('disabled')).toBe(false);
-    expect(control.getAttribute('aria-disabled')).toBe('true');
-    expect(control.tabIndex).toBe(0);
-    // A refusal a user cannot see is not reachable either. `h-7 w-full` names a box an INLINE box
-    // does not take, so the stand-in rendered 184x15 against the enabled button's 264x28 until the
-    // shared class named its display mode.
-    expect(control.className).toContain('flex');
-    control.focus();
-    expect(globalThis.document.activeElement).toBe(control);
+    expect(screen.queryByRole('button', { name: RECIPE_NAME })).toBeNull();
+    const more = screen.getByRole('button', { name: HISTORY_MORE_ACTIONS_LABEL });
+    const copy = screen.getByRole('button', { name: 'Copy history summary' });
+    const clear = screen.getByRole('button', { name: /^Clear 1 history state/ });
+    // One row: the overflow is a sibling of Clear and Copy, not a row of its own.
+    expect(more.parentElement).toBe(copy.parentElement);
+    expect(more.parentElement).toBe(clear.parentElement);
+  });
+
+  it('keeps the recipe refusal reachable when there is nothing to record', async () => {
+    useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Empty recipe timeline'));
+    const user = userEvent.setup();
+    renderPanel();
+
+    const item = await openMoreActions(user);
+    expect(item.getAttribute('aria-disabled')).toBe('true');
+    // Radix's own `disabled` would mark it data-disabled and skip it in keyboard navigation.
+    expect(item.hasAttribute('data-disabled')).toBe(false);
+    expect(item.getAttribute('aria-label')).toContain('Make an edit before recording a recipe');
+    expect(within(item).getByText('Make an edit before recording a recipe')).toBeTruthy();
+    item.focus();
+    expect(globalThis.document.activeElement).toBe(item);
   });
 
   it('does not open the recorder from the refused control', async () => {
@@ -615,9 +645,11 @@ describe('h1 — the recipe refusal stays reachable', () => {
     const user = userEvent.setup();
     renderPanel();
 
-    await user.click(screen.getByRole('button', { name: RECIPE_NAME }));
+    await user.click(await openMoreActions(user));
 
     expect(screen.queryByRole('dialog')).toBeNull();
+    // The refusal keeps the menu open, so its reason stays on screen.
+    expect(screen.getByRole('menuitem', { name: RECIPE_NAME })).toBeTruthy();
   });
 
   it('opens the recorder once an edit exists', async () => {
@@ -626,12 +658,96 @@ describe('h1 — the recipe refusal stays reachable', () => {
     const user = userEvent.setup();
     renderPanel();
 
-    const control = screen.getByRole('button', { name: RECIPE_NAME });
-    expect(control.tagName).toBe('BUTTON');
-    expect(control.getAttribute('aria-disabled')).toBeNull();
-    await user.click(control);
+    const item = await openMoreActions(user);
+    expect(item.getAttribute('aria-disabled')).toBeNull();
+    expect(item.getAttribute('aria-label')).toBe(HISTORY_RECIPE_WORKFLOW_COPY.title);
+    await user.click(item);
 
     await waitFor(() => expect(screen.getByRole('dialog')).toBeDefined());
+  });
+});
+
+describe('Find in History below the threshold', () => {
+  function renderWithEntries(commandCount: number, name = 'Find threshold') {
+    useEditorStore.getState().setDocument(createBlankDocument(8, 8, name));
+    for (let index = 1; index <= commandCount; index += 1) {
+      useEditorStore.getState().commitCompletedResourceCommand(
+        'Paint ' + index.toString(),
+        () => undefined,
+        () => undefined,
+      );
+    }
+    return render(<CanvasActionsProvider><TooltipProvider><HistoryPanel /></TooltipProvider></CanvasActionsProvider>);
+  }
+
+  it('hides search and the kind chips one entry below the threshold, behind one Find control', () => {
+    // The initial state is an entry too, so THRESHOLD - 2 commands is THRESHOLD - 1 entries.
+    renderWithEntries(HISTORY_FIND_ENTRY_THRESHOLD - 2);
+    expect(screen.getAllByRole('option')).toHaveLength(HISTORY_FIND_ENTRY_THRESHOLD - 1);
+
+    expect(screen.queryByRole('searchbox', { name: HISTORY_SEARCH_LABEL })).toBeNull();
+    expect(screen.queryByLabelText('History kind filters')).toBeNull();
+    const find = screen.getByRole('button', { name: HISTORY_FIND_LABEL });
+    expect(find.getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('shows search and the chips without asking at the threshold', () => {
+    renderWithEntries(HISTORY_FIND_ENTRY_THRESHOLD - 1);
+    expect(screen.getAllByRole('option')).toHaveLength(HISTORY_FIND_ENTRY_THRESHOLD);
+
+    expect(screen.getByRole('searchbox', { name: HISTORY_SEARCH_LABEL })).toBeTruthy();
+    expect(screen.getByLabelText('History kind filters')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: HISTORY_FIND_LABEL })).toBeNull();
+  });
+
+  it('reveals in one step, focuses the search box, and closing clears the filters it hides', async () => {
+    const user = userEvent.setup();
+    renderWithEntries(2);
+
+    const find = screen.getByRole('button', { name: HISTORY_FIND_LABEL });
+    await user.click(find);
+    const search = screen.getByRole('searchbox', { name: HISTORY_SEARCH_LABEL });
+    expect(globalThis.document.activeElement).toBe(search);
+    expect(find.getAttribute('aria-expanded')).toBe('true');
+    expect(find.getAttribute('aria-controls')).toBe(search.closest('[id]')?.id);
+
+    await user.type(search, 'Paint 1');
+    expect(screen.getAllByRole('option')).toHaveLength(1);
+
+    await user.click(find);
+    expect(screen.queryByRole('searchbox', { name: HISTORY_SEARCH_LABEL })).toBeNull();
+    // No invisible search may keep narrowing the timeline.
+    expect(screen.getAllByRole('option')).toHaveLength(3);
+  });
+
+  it('keeps search shown while a filter is active, even when the timeline drops below the threshold', async () => {
+    const user = userEvent.setup();
+    renderWithEntries(HISTORY_FIND_ENTRY_THRESHOLD);
+
+    await user.type(screen.getByRole('searchbox', { name: HISTORY_SEARCH_LABEL }), 'Paint');
+    act(() => {
+      for (let step = 0; step < HISTORY_FIND_ENTRY_THRESHOLD - 2; step += 1) useEditorStore.getState().undo();
+      useEditorStore.getState().commitCompletedResourceCommand('Branch', () => undefined, () => undefined);
+    });
+
+    expect(screen.getByRole('searchbox', { name: HISTORY_SEARCH_LABEL })).toBeTruthy();
+    expect(screen.getByRole('button', { name: HISTORY_FIND_LABEL }).getAttribute('aria-expanded')).toBe('true');
+    // Clearing the filter leaves the box the person was working in.
+    await user.click(screen.getByRole('button', { name: 'Clear history filters' }));
+    expect(screen.getByRole('searchbox', { name: HISTORY_SEARCH_LABEL })).toBeTruthy();
+  });
+
+  it('renders only the kind chips that have something to show', () => {
+    renderWithEntries(2);
+    revealHistoryFind();
+
+    const group = screen.getByLabelText('History kind filters');
+    const chips = within(group).getAllByRole('button');
+    expect(chips.length).toBeGreaterThan(0);
+    for (const chip of chips) {
+      expect(chip.textContent).not.toMatch(/\D0$/);
+    }
+    expect(within(group).queryByRole('button', { name: /^Transform/ })).toBeNull();
   });
 });
 
@@ -1075,6 +1191,7 @@ describe('HistoryPanel accessible names', () => {
       </CanvasActionsProvider>,
     );
 
+    revealHistoryFind();
     expect(screen.getByLabelText('History kind filters').getAttribute('role')).toBe('group');
     expect(screen.getByLabelText('History statistics').getAttribute('role')).toBe('group');
 
@@ -1087,11 +1204,9 @@ describe('HistoryPanel accessible names', () => {
     expect(Array.from(view.container.querySelectorAll(PROHIBITED_NAMING_HOSTS))).toEqual([]);
   });
 
-  it('gives the memory figure its own full-width row inside the statistics group', () => {
-    // Undo and Redo print a digit each; Memory prints a word, a byte figure, a bar and a
-    // percentage. In the shipped three-up grid all four shared 82px and "43 KB" rendered as two
-    // characters at every desktop viewport. jsdom does no layout, so the guard is structural: the
-    // counters share one row, and the memory card is a sibling of that row, not a cell in it.
+  it('folds the counters and the memory meter into one quiet footer under the timeline', () => {
+    // jsdom does no layout, so the guard is structural: one statistics group, after the timeline,
+    // holding both counters and the memory figure, whose byte label may wrap but never truncate.
     const document = createBlankDocument(8, 8, 'Memory row');
     useEditorStore.getState().setDocument(document);
     useEditorStore.getState().commitCompletedResourceCommand('Paint stroke', () => undefined, () => undefined);
@@ -1104,14 +1219,36 @@ describe('HistoryPanel accessible names', () => {
 
     const group = screen.getByLabelText('History statistics');
     const memory = screen.getByLabelText(/^History memory/);
+    const timeline = screen.getByRole('listbox', { name: 'History timeline' });
 
-    expect(group.children).toHaveLength(2);
-    expect(group.children[0]?.children).toHaveLength(2);
-    expect(within(group.children[0] as HTMLElement).getByText('Undo')).toBeTruthy();
-    expect(within(group.children[0] as HTMLElement).getByText('Redo')).toBeTruthy();
-    // A Tooltip clones its child, so compare by containment rather than by identity.
-    expect(group.children[1]?.contains(memory) || group.children[1] === memory).toBe(true);
-    expect((group.children[0] as HTMLElement).contains(memory)).toBe(false);
+    expect(group.contains(memory)).toBe(true);
+    expect(group.textContent).toMatch(/Undo\s*1/);
+    expect(group.textContent).toMatch(/Redo\s*0/);
+    expect(timeline.compareDocumentPosition(group) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(memory.className).toContain('whitespace-nowrap');
+    expect(memory.className).not.toContain('truncate');
+    expect(memory.querySelector('.truncate')).toBeNull();
+  });
+});
+
+describe('Snapshots read in one sentence and one line', () => {
+  it('shows the one-sentence explainer and a one-line empty state beside New', () => {
+    useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Snapshot calm'));
+    render(<CanvasActionsProvider><TooltipProvider><HistoryPanel /></TooltipProvider></CanvasActionsProvider>);
+
+    const section = screen.getByRole('region', { name: 'Snapshots' });
+    expect(within(section).getByText(HISTORY_SNAPSHOT_EXPLAINER)).toBeTruthy();
+    expect(within(section).getByText(HISTORY_SNAPSHOT_EMPTY_BODY)).toBeTruthy();
+    expect(within(section).getByRole('button', { name: HISTORY_SNAPSHOT_CREATE_LABEL })).toBeTruthy();
+  });
+
+  it('keeps every fact of the snapshot explanation in one sentence', () => {
+    // One sentence: a single terminal period and no sentence joiner.
+    expect(HISTORY_SNAPSHOT_EXPLAINER.match(/[.;!?]/g)).toEqual(['.']);
+    expect(HISTORY_SNAPSHOT_EXPLAINER).toMatch(/retained Undo or Redo state/);
+    expect(HISTORY_SNAPSHOT_EXPLAINER).toMatch(/editor session/);
+    expect(HISTORY_SNAPSHOT_EXPLAINER).toMatch(/not a copy of its pixels/);
+    expect(HISTORY_SNAPSHOT_EMPTY_BODY.match(/[.;!?]/g)).toEqual(['.']);
   });
 });
 
