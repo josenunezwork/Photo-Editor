@@ -92,7 +92,10 @@ accepted in one attempt in 78 s with a clean lower edge (151 s and "nearly there
 helper produced a visible soft shadow in 41 s. Lane 3 then gave `recolor_to_target` a `protect_mask=` that unmixes the edge between a kept
 detail and the recoloured surface (the tote's label fringe 430 → 0 pixels offline) and told the planner to use it; unit tests and offline measurement only, the live tote run is next. Open from that round: wrong SAM 3.1 box masks that cleanup rightly leaves alone, and uncleaned delivery-gate masks. The full gate was then run for the first time since these rounds: static, build, both browser suites (496
 tests), census and bundle are green after four spec repairs and a Start-screen fix; the unit corpus is 25,600 of
-25,602 with the two remaining failures needing Node v24.20.0 on a machine running v26. Still an owner decision: whether to retire Agent Run
+25,602 with the two remaining failures needing Node v24.20.0 on a machine running v26. Live with `protect_mask`: the first run failed because a step named four region masks against a limit of three
+(raised to five); the tote then measured 5 leftover red-orange pixels against 547 but took 320 s and was delivered
+"minor", and the armchair was accepted in 245 s on its fourth attempt. Reviewer strictness varies run to run and most
+first attempts are sent back as a preservation regression: that loop, not the helpers, is now the main cost. Still an owner decision: whether to retire Agent Run
 and Ask's on-device route. Next: a live run of the whole path with a signed-in planner. Open: the browser suites
 have not run on any round; the task panel was not viewed with a live task; the manual still says "candidate" in prose; controller summaries still say "critic"; and the
 floating **Jobs** button was left where it is because the census records no collision for it.
