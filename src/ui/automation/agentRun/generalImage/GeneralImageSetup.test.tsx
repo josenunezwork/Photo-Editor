@@ -70,10 +70,17 @@ describe('GeneralImageSetup', () => {
     expect(screen.getByText(COPY.requestQuote(input.goal))).toBeTruthy();
     expect(screen.getByLabelText(COPY.goal).closest('[hidden]')).not.toBeNull();
     expect(screen.queryByRole('textbox', { name: COPY.goal })).toBeNull();
+    // MAGIC1 E5: the `hidden` attribute alone loses to the `grid` utility in a real stylesheet, which showed Ask's
+    // words twice; the hidden box carries the `hidden` utility and not `grid`, and gets `grid` back once opened.
+    const box = screen.getByLabelText(COPY.goal).closest('label')!;
+    expect(box.classList.contains('hidden')).toBe(true);
+    expect(box.classList.contains('grid')).toBe(false);
     expect(screen.queryByRole('button', { name: COPY.selectiveLight })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: COPY.changeRequest }));
     expect(screen.getByRole('textbox', { name: COPY.goal })).toBeTruthy();
     expect(document.activeElement).toBe(goalInputRef.current);
+    expect(screen.getByLabelText(COPY.goal).closest('label')!.classList.contains('grid')).toBe(true);
+    expect(screen.getByLabelText(COPY.goal).closest('label')!.classList.contains('hidden')).toBe(false);
     expect(screen.queryByText(COPY.requestQuote(input.goal))).toBeNull();
     // UX10 B3: the box holds Ask's words, so the starters (which would replace them) stay hidden.
     expect(screen.queryByRole('button', { name: COPY.selectiveLight })).toBeNull();

@@ -14,7 +14,7 @@ import { GeneralImageCanvasProgress, GeneralImageCanvasResult } from './GeneralI
 import { GENERAL_IMAGE_DELIVERY_GATE_STATUS_RETRY_COPY } from '@/lib/automation/generalImage/deliveryGateCopy';
 import { Dialog } from '@/ui/primitives/Dialog';
 import { useFocusHandoffs } from '@/ui/automation/agentRun/workspace/focusHandoff';
-import { ASK_CONTROL_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { GeneralImageRecovery, GeneralImageRequestContext } from './GeneralImageRecovery';
 import { GENERAL_IMAGE_RECOVERY_COPY as RECOVERY_COPY } from './generalImageRecoveryCopy';
 import { generalImagePresentedPhase, generalImageRetryHelps, generalImageStartOverLoses, isCurrentGeneralImageReview } from './generalImageRecoveryContext';
@@ -34,10 +34,13 @@ import { LocalImageReview } from './LocalImageReview';
 import { GeneralImageProgress, GeneralImageProgressUsage, GeneralImageSpendLine, generalImageProgressFinished } from './GeneralImageProgress';
 import { GeneralImageRegionStatus } from './GeneralImageRegionStatus';
 import { GeneralImageSetup } from './GeneralImageSetup';
+import { GeneralImageSendCard } from './GeneralImageSendCard';
+import { GENERAL_IMAGE_SEND_CARD_COPY as SEND_COPY } from './generalImageSendCardCopy';
+import { useGeneralImageKeptUndo } from './useGeneralImageKeptUndo';
 import { GeneralImageDiagnosticObservation } from './GeneralImageDiagnosticObservation';
 import { GeneralImageDiagnosticCandidateObservation } from './GeneralImageDiagnosticCandidateObservation';
 import type { SetupProps } from './generalImageWorkspaceTypes';
-import { generalImageAssignmentCostDisclosure, generalImageCostDisclosure, generalImageMeasurementCopy, generalImageProgramFindingCopy, GENERAL_IMAGE_STATUS_COPY, GENERAL_IMAGE_COPY as COPY } from './generalImageCopy';
+import { generalImageAssignmentCostDisclosure, generalImageCostDisclosure, generalImageMeasurementCopy, generalImageProgramFindingCopy, GENERAL_IMAGE_REQUEST_COPY, GENERAL_IMAGE_STATUS_COPY, GENERAL_IMAGE_COPY as COPY } from './generalImageCopy';
 
 export interface GeneralImageTaskPanelProps {
   readonly initialGoal: string;
@@ -55,6 +58,13 @@ export interface GeneralImageTaskPanelProps {
   readonly pairWorker: (address: string, signal: AbortSignal) => Promise<Readonly<{ controller: GeneralImageTaskController; status: GeneralImageWorkerStatus }> | null>;
   readonly readAsset: (file: File, role: GeneralImageAssetRole) => Promise<GeneralImageAsset | null>;
   readonly captureCurrentPhoto: (selection: 'ignore' | 'editable' | 'protected', signal: AbortSignal) => Promise<GeneralImageCapture | null>;
+  /**
+   * MAGIC1 E1: the request was carried from Ask to a kept or offered engine. One card with two send buttons stands in
+   * for the form until the person sends or chooses More Options.
+   */
+  readonly confirmFromAsk?: boolean;
+  /** An on-device picture of the open photo for that card; display only, it goes nowhere. */
+  readonly previewPhoto?: () => string | null;
 }
 interface PanelState {
   readonly controller: GeneralImageTaskController | null;
@@ -106,7 +116,7 @@ function writeTaskDetailsOpen(open: boolean): void {
   try { if (typeof localStorage !== 'undefined') localStorage.setItem(TASK_DETAILS_KEY, open ? 'open' : 'closed'); } catch { /* Storage is a convenience; the disclosure still works for this visit. */ }
 }
 
-export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '', express = false, revealAddress = false, collectionHandoff = null, onBackToCollection, projectId: initialProjectId = null, projects = [], onClose, onEditCollection, pairWorker, readAsset, captureCurrentPhoto }: GeneralImageTaskPanelProps) {
+export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '', express = false, revealAddress = false, collectionHandoff = null, onBackToCollection, projectId: initialProjectId = null, projects = [], onClose, onEditCollection, pairWorker, readAsset, captureCurrentPhoto, confirmFromAsk = false, previewPhoto }: GeneralImageTaskPanelProps) {
   const [collectionContextActive, setCollectionContextActive] = useState(true);
   // The working view is the image, one status line and the actions; everything else is one remembered disclosure.
   const [detailsOpen, setDetailsOpen] = useState(readTaskDetailsOpen);
@@ -151,14 +161,25 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
   const [goal, setGoal] = useState(initialGoal);
   const [individualCriteria, setIndividualCriteria] = useState(() => individualSource?.context.visualRequirements.map(requirement => requirement.text).join('\n') ?? '');
   // Express mode reuses exactly what this person's own last Start used; without a remembered setup it is the ordinary form.
-  const [expressSetup] = useState(() => express ? generalImageSessionSetup.get() : null);
+  // MAGIC1 E1: words carried from Ask with choices already kept for this tab go straight through, as ASK2's express does;
+  // the card is only for the first request, which has no kept choice yet.
+  const [expressSetup] = useState(() => express || (confirmFromAsk && !collectionHandoff && initialGoal.trim() !== '') ? generalImageSessionSetup.get() : null);
   const [expressActive, setExpressActive] = useState(expressSetup !== null);
   const expressStep = useRef<'pair' | 'capture' | 'start' | 'done'>('pair');
   // ADR 0097: the connection kept for this tab, or a token offered by the worker's own link, prefills pairing and checks
   // the worker once; it chooses nothing else. A kept connection that fails that check is forgotten, as in express.
-  const [keptAddress] = useState(() => !express && !initialPairingAddress ? generalImageSessionSetup.get()?.pairingAddress ?? null : null);
-  const [offeredAddress] = useState(() => { const token = !express && !initialPairingAddress ? generalImageSessionSetup.getOffer() : null; return keptAddress ?? (token ? `${GENERAL_IMAGE_WORKER_ORIGIN}#${token}` : null); });
+  const [keptAddress] = useState(() => !express && !expressSetup && !initialPairingAddress ? generalImageSessionSetup.get()?.pairingAddress ?? null : null);
+  const [offeredAddress] = useState(() => { const token = !express && !expressSetup && !initialPairingAddress ? generalImageSessionSetup.getOffer() : null; return keptAddress ?? (token ? `${GENERAL_IMAGE_WORKER_ORIGIN}#${token}` : null); });
   const [pairingAddress, setPairingAddress] = useState(expressSetup?.pairingAddress ?? offeredAddress ?? initialPairingAddress);
+  // MAGIC1 E1: the card shows only for words carried from Ask to a kept or offered engine; More Options or any failure
+  // hands the person the ordinary form with the same words and choices.
+  const [cardActive, setCardActive] = useState(() => confirmFromAsk && !express && expressSetup === null && !collectionHandoff && offeredAddress !== null && initialGoal.trim() !== '');
+  const [cardPhotoUrl, setCardPhotoUrl] = useState<string | null>(null);
+  // A send button (the card's, or Let It See the Photo and Try Again): capture now, then start once the capture lands.
+  const [launching, setLaunching] = useState(false);
+  const launchStep = useRef<'capture' | 'start' | null>(null);
+  const keptUndo = useGeneralImageKeptUndo();
+  const [undoneStep, setUndoneStep] = useState<number | null>(null);
   const initialCapture = sourceSeed?.capture ?? null;
   const [assets, setAssets] = useState<readonly GeneralImageAsset[]>(() => initialCapture ? [initialCapture.asset] : []);
   const [sourceCapture, setSourceCapture] = useState<GeneralImageCapture | null>(() => initialCapture);
@@ -474,7 +495,31 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
     if (revisionHandoff) {
       await revisionHandoff.session.keep(state.controller, review);
       if (mounted.current) setHasRevisionReplacement(revisionHandoff.session.canAddReplacement());
-    } else await state.controller.keep(review);
+    } else {
+      const historyBefore = keptUndo.before();
+      const publication = await state.controller.keep(review);
+      // MAGIC1 E4: Undo is offered only for the one command this Keep added, while it is the newest in History.
+      if (mounted.current && publication?.status === 'published') { setUndoneStep(null); keptUndo.admit(historyBefore, publication.layerId); }
+    }
+  }
+  function undoKeep() {
+    const step = state.view?.steps.length ?? null;
+    if (keptUndo.undo()) setUndoneStep(step);
+  }
+  /** A send button's press: the person's choice about previews, then the photo captured now and the request started. */
+  function launch(share: boolean) {
+    if (launching || loadingAsset || starting || pairing || !state.controller) return;
+    setSharePreviews(share);
+    setError(null);
+    launchStep.current = 'capture';
+    setLaunching(true);
+    void capturePhoto(selectionChoice);
+  }
+  /** MAGIC1 E3: the same request again with previews shared, by this click; the choice is kept for the tab like any other. */
+  function letModelSee() {
+    if (!state.view?.goal.trim()) return;
+    setGoal(state.view.goal);
+    launch(true);
   }
   async function addReplacement() {
     if (!revisionHandoff || addingReplacement) return;
@@ -626,7 +671,29 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
   // The step functions are redeclared every render and read current state; the listed values are what moves a step on.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [expressActive, state.error, state.controller, pairing, loadingAsset, starting, startDisabledReason]);
+  useEffect(() => {
+    if (!launching || loadingAsset || starting) return;
+    if (launchStep.current === 'capture') {
+      if (sourceCapture && startDisabledReason === null) { launchStep.current = 'start'; void start(); return; }
+      // The capture failed or the request cannot start: the form shows why, with nothing sent.
+      launchStep.current = null; setLaunching(false); setCardActive(false); return;
+    }
+    launchStep.current = null; setLaunching(false);
+    if (!currentController.current?.getSnapshot().taskId) setCardActive(false);
+  // `start` and `capturePhoto` read current state; the listed values are what move the launch on. A start can settle
+  // within one render (its task id arrives as `starting` clears), so the task id moves it on too.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [launching, loadingAsset, starting, sourceCapture, startDisabledReason, liveTaskId, state.error]);
+  // A kept or offered connection that fails its check hands the card over to the form and its message.
+  useEffect(() => { if (cardActive && state.error && !state.controller) setCardActive(false); }, [cardActive, state.error, state.controller]);
+  useEffect(() => {
+    if (!cardActive || !previewPhoto) return undefined;
+    const timer = window.setTimeout(() => { if (mounted.current) setCardPhotoUrl(previewPhoto()); }, 0);
+    return () => window.clearTimeout(timer);
+  }, [cardActive, previewPhoto]);
   const settingUp = !state.view?.taskId && !expressActive;
+  // The card's send buttons capture the photo themselves, so only other reasons hold them back.
+  const cardBlockedReason = startDisabledReason === COPY.noSource || startDisabledReason === COPY.preparingTask || startDisabledReason === COPY.unavailable ? null : startDisabledReason;
   function changePairingAddress(text: string) {
     pairingRequest.current?.abort();
     revokeCapture();
@@ -676,6 +743,12 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
     onMaxCostMicrosChange: setMaxCostMicros, costDisclosure, onPaceChange: changePace, goalInputRef: goalInput,
   };
 
+  // After Keep the photo is the result: the comparison and attempt detail move into Details (MAGIC1 E4).
+  const stageInDetails = view?.phase === 'published';
+  const stageSection = view?.taskId && stageSource ? <section ref={candidateStage} data-general-image-stage={stage} className="grid place-items-center py-2">
+                {selected && view.source ? <><p id={`${id}-selected-candidate`} className="w-full pb-1 text-[12px] font-medium text-primary">{COPY.candidate} {candidateNumber(selected.id)}{candidateLabel(selected, view, selected) === LEDGER_COPY.workingResult ? ` · ${LEDGER_COPY.workingResult}` : ''}</p><GeneralImageCompareView source={view.source} candidate={selected.pixels}
+                  candidateId={selected.id} mask={mask} size="preview" fit /><GeneralImageCandidateInspector taskId={view.taskId} intentRevision={view.intentRevision} source={view.source} candidate={selected.pixels} candidateId={selected.id} candidateLabel={`${COPY.candidate} ${candidateNumber(selected.id)}`} /></> : <div className="overflow-hidden checkerboard rounded outline outline-1 outline-border" style={generalImagePreviewStyle(stageSource)}><GeneralImagePreviewImage key={view?.taskId ?? stageSource.id} pixels={stageSource} assetId={`${view.taskId ?? 'intake'}-source`} role="source" alt={COMPARE_COPY.source} className="h-full w-full" /></div>}
+              </section> : null;
   return (
     <section className="flex h-full min-h-0 flex-col rounded border border-border bg-panel"
       aria-labelledby={`${id}-title`} data-general-image-task="true"
@@ -700,10 +773,12 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
           {settingUp && expressNotice ? <p role="status" className="text-[12px] leading-5 text-primary">{expressNotice}</p> : null}
           {settingUp && sourceSeed ? <p role="status" className="text-[12px] text-secondary">{revisionHandoff ? REVISION_COPY.ready : individualSource ? INDIVIDUAL_COPY.ready : LEARNING_COPY.ready}</p> : null}
           {individualSource ? <section aria-label={INDIVIDUAL_COPY.recordedFailure} className="grid gap-1 rounded border border-border bg-panel-raised p-2"><h4 className="text-[12px] font-medium text-primary">{INDIVIDUAL_COPY.recordedFailure}</h4><p className="text-[12px] text-secondary">{INDIVIDUAL_COPY.outcomes[individualSource.context.recordedFailure.outcome]}</p><p className="text-[12px] text-secondary">{INDIVIDUAL_COPY.advisory}</p></section> : null}
-          {settingUp ? <GeneralImageSetup {...setupProps} mode="edit" requestFromAsk={requestFromAskShown && !collectionHandoff && initialGoal.trim() !== ''} addressOpen={revealAddress || initialPairingAddress !== ''} pace={pace} locked={starting} /> : null}
+          {settingUp && cardActive ? <GeneralImageSendCard goal={goal} worker={state.worker} photoUrl={cardPhotoUrl} maxModelCostMicros={maxModelCostMicros}
+            sending={launching || starting || loadingAsset} blockedReason={cardBlockedReason} onSend={launch} onMoreOptions={() => setCardActive(false)} /> : null}
+          {settingUp && !cardActive ? <GeneralImageSetup {...setupProps} mode="edit" requestFromAsk={requestFromAskShown && !collectionHandoff && initialGoal.trim() !== ''} addressOpen={revealAddress || initialPairingAddress !== ''} pace={pace} locked={starting} /> : null}
           {settingUp && individualSource ? <section className="grid gap-1 text-[12px] text-primary"><label htmlFor={`${id}-individual-criteria`}>{INDIVIDUAL_COPY.criteria}</label><textarea id={`${id}-individual-criteria`} aria-describedby={`${id}-individual-criteria-meaning`} className="focus-ring min-h-20 rounded border border-control bg-input p-2" value={individualCriteria} maxLength={GENERAL_IMAGE_LIMITS.maxGoalCharacters} disabled={starting} onChange={event => setIndividualCriteria(event.target.value)} /><p id={`${id}-individual-criteria-meaning`} className="text-secondary">{INDIVIDUAL_COPY.criteriaMeaning}</p></section> : null}
           {/* The one closed disclosure for the other routes; it does not follow the remembered task Details choice. */}
-          {settingUp ? <details data-general-image-more-ways="true" className="rounded border border-border">
+          {settingUp && !cardActive ? <details data-general-image-more-ways="true" className="rounded border border-border">
             <summary className="focus-ring min-h-11 cursor-pointer p-3 text-[12px] text-primary">{COPY.moreWays}</summary>
             <div className="grid gap-3 border-t border-border p-3">
               {settingUp && onEditCollection ? <section className="grid gap-1 border-b border-border pb-2"><p className="text-[11px] leading-4 text-secondary">{COLLECTION_COPY.entryMeaning}</p><button type="button" className={`${ASK_CONTROL_CLASS} min-h-11 w-fit`} disabled={starting || pairing || loadingAsset} onClick={() => onEditCollection(pairingAddress, projectId, goal, state.worker ?? undefined)}>{COLLECTION_COPY.entry}</button></section> : null}
@@ -738,6 +813,11 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
                     if (current?.taskId === view.taskId && current.phase === 'needs-input' && !current.transitionPending
                       && current.intentRevision === view.intentRevision && current.question?.text === question.text) setDirection(current.goal);
                   }}>{RECOVERY_COPY.useOriginal}</button>
+                  {/* MAGIC1 E3, from facts only: this request was sent without previews and the model is asking. */}
+                  {!sharePreviews && !sourceSeed && !revisionHandoff ? <div data-general-image-blind="true" className="flex flex-wrap items-center gap-2 border-t border-accent-muted pt-2">
+                    <p className="text-[12px] leading-5 text-primary">{SEND_COPY.blindQuestion}</p>
+                    <button type="button" className={`${ASK_PRIMARY_CLASS} min-h-11`} disabled={view.transitionPending || launching || starting || pairing || loadingAsset || !view.goal.trim()} onClick={letModelSee}>{SEND_COPY.letItSee}</button>
+                  </div> : null}
                   <div className="flex flex-wrap gap-2">
                     {question.options.map(option => <button key={option} type="button"
                       className={`${ASK_CONTROL_CLASS} min-h-11`} disabled={view.transitionPending}
@@ -745,19 +825,20 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
                   </div>
                 </section>
               ) : null}
-              {view.delivery && selected?.id === view.delivery.candidateId ? <p data-general-image-result-headline={view.delivery.basis} className="text-[13px] font-medium leading-5 text-primary">{COPY.deliveryHeadline[view.delivery.basis]}</p>
+              {view.phase !== 'published' && view.delivery && selected?.id === view.delivery.candidateId ? <p data-general-image-result-headline={view.delivery.basis} className="text-[13px] font-medium leading-5 text-primary">{COPY.deliveryHeadline[view.delivery.basis]}</p>
                 : resultOnPhoto ? <p data-general-image-result-on-photo="true" className="text-[13px] font-medium leading-5 text-primary">{COPY.resultOnPhoto}</p> : null}
-              {view.phase === 'published' && onEditCollection ? <section data-general-image-repeat="true" className="grid gap-1 rounded border border-accent-muted bg-accent-surface p-3">
-                <p className="text-[12px] leading-5 text-primary">{COPY.repeatMeaning}</p>
-                <button type="button" className={`${ASK_CONTROL_CLASS} min-h-11 w-fit`} disabled={view.transitionPending || !!view.imageVariantsPending || starting || pairing || loadingAsset}
-                  onClick={() => onEditCollection(pairingAddress, projectId, view.goal, state.worker ?? undefined)}>{COPY.repeat}</button>
+              {/* MAGIC1 E4: after Keep, one line, the editor's Undo of that Keep, the repeat, and the box below for the next request. */}
+              {view.phase === 'published' ? <section data-general-image-kept="true" className="grid gap-2 rounded border border-accent-muted bg-accent-surface p-3">
+                <p className="text-[13px] font-medium leading-5 text-primary">{undoneStep !== null && undoneStep === view.steps.length ? COPY.keptUndone : COPY.kept}</p>
+                <div className="flex flex-wrap gap-2">
+                  {keptUndo.available ? <button type="button" data-general-image-kept-undo="true" className={`${ASK_CONTROL_CLASS} min-h-11`} disabled={view.transitionPending} onClick={undoKeep}>{COPY.undoKeep}</button> : null}
+                  {onEditCollection ? <button type="button" data-general-image-repeat="true" className={`${ASK_CONTROL_CLASS} min-h-11`} disabled={view.transitionPending || !!view.imageVariantsPending || starting || pairing || loadingAsset}
+                    onClick={() => onEditCollection(pairingAddress, projectId, view.goal, state.worker ?? undefined)}>{COPY.repeat}</button> : null}
+                </div>
               </section> : null}
               {/* The layer over the photo is the before/after while it is mounted; the Keep description stays for assistive technology. */}
               {stageOnPhoto ? selected && view.source ? <p id={`${id}-selected-candidate`} className="sr-only">{COPY.candidate} {candidateNumber(selected.id)}{candidateLabel(selected, view, selected) === LEDGER_COPY.workingResult ? ` · ${LEDGER_COPY.workingResult}` : ''}</p> : null
-                : stageSource ? <section ref={candidateStage} data-general-image-stage={stage} className="grid place-items-center py-2">
-                {selected && view.source ? <><p id={`${id}-selected-candidate`} className="w-full pb-1 text-[12px] font-medium text-primary">{COPY.candidate} {candidateNumber(selected.id)}{candidateLabel(selected, view, selected) === LEDGER_COPY.workingResult ? ` · ${LEDGER_COPY.workingResult}` : ''}</p><GeneralImageCompareView source={view.source} candidate={selected.pixels}
-                  candidateId={selected.id} mask={mask} size="preview" fit /><GeneralImageCandidateInspector taskId={view.taskId} intentRevision={view.intentRevision} source={view.source} candidate={selected.pixels} candidateId={selected.id} candidateLabel={`${COPY.candidate} ${candidateNumber(selected.id)}`} /></> : <div className="overflow-hidden checkerboard rounded outline outline-1 outline-border" style={generalImagePreviewStyle(stageSource)}><GeneralImagePreviewImage key={view?.taskId ?? stageSource.id} pixels={stageSource} assetId={`${view.taskId ?? 'intake'}-source`} role="source" alt={COMPARE_COPY.source} className="h-full w-full" /></div>}
-              </section> : null}
+                : stageInDetails ? null : stageSection}
               {/* A failure, a refusal and its next step stay in the open; otherwise the task status is detail. */}
               {needsAttention(view, taskError) ? <TaskRecovery view={view} selected={selected} error={taskError} controller={state.controller} canRetry={canRetry} /> : null}
               <GeneralImageProgress view={view} worker={state.worker} allowanceMicros={allowance}
@@ -768,6 +849,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
                 onToggle={event => { const open = event.currentTarget.open; setDetailsOpen(open); writeTaskDetailsOpen(open); }}>
                 <summary className="focus-ring flex min-h-11 cursor-pointer items-center text-[12px] font-medium text-primary">{COPY.details}</summary>
                 <div className="grid gap-3">
+              {stageInDetails && !stageOnPhoto ? stageSection : null}
               {generalImageProgressFinished(view) ? <GeneralImageSpendLine view={view} imageAllowanceMicros={allowance} /> : null}
               {generalImagePresentedPhase(view) === 'failed' ? <p className="text-[11px] leading-4 text-secondary">{RECOVERY_COPY.retryNotGuaranteed}</p> : null}
               {stageOnPhoto && selected && view.source ? <GeneralImageCandidateInspector taskId={view.taskId} intentRevision={view.intentRevision} source={view.source} candidate={selected.pixels} candidateId={selected.id} candidateLabel={`${COPY.candidate} ${candidateNumber(selected.id)}`} /> : null}
@@ -816,7 +898,9 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
         onPresentedChange={setProgressLayerShown}
         step={view.phase === 'planning' ? 'planning' : view.phase === 'experimenting' ? 'editing' : 'checking'} deadlineAt={view.deadlineAt}
         latest={view.candidates.length ? { id: view.candidates[view.candidates.length - 1]!.id, number: view.candidates.length, pixels: view.candidates[view.candidates.length - 1]!.pixels } : null}
-        documentId={sourceCapture.binding.documentId} onStop={() => { revisionHandoff?.session.stop(); state.controller?.stop(); }} /> : null}
+        documentId={sourceCapture.binding.documentId} onStop={() => { revisionHandoff?.session.stop(); state.controller?.stop(); }}
+        regions={view.regions ?? []} sourceSize={view.source} startedAt={view.startedAt}
+        activity={view.activeRequest ? GENERAL_IMAGE_REQUEST_COPY[view.activeRequest.kind] : null} /> : null}
       {view && selected && sourceCapture && (view.phase === 'ready' || view.phase === 'partial') && discardedResultId !== selected.id ? <GeneralImageCanvasResult
         candidateId={selected.id} pixels={selected.pixels} documentId={sourceCapture.binding.documentId} onPresentedChange={setResultLayerId}
         headline={view.delivery && view.delivery.candidateId === selected.id ? COPY.deliveryHeadline[view.delivery.basis] : null}
@@ -825,7 +909,8 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
         onKeep={() => void keepCandidate(selected.review === 'accepted' && selected.reviewRevision === view.intentRevision ? undefined : 'human')}
         onTryAgain={reason => sendDirection(reason)}
         onDiscard={() => { setDiscardedResultId(selected.id); revisionHandoff?.session.stop(); state.controller?.stop(); }} /> : null}
-      <GeneralImageActionBar view={view} selected={selected} direction={direction}
+      {/* The card's own send buttons are its Start; the bar returns with the form or the request. */}
+      {settingUp && cardActive ? null : <GeneralImageActionBar view={view} selected={selected} direction={direction}
         onDirectionChange={setDirection} startDisabledReason={startDisabledReason}
         onStart={() => void start()} onStop={() => { revisionHandoff?.session.stop(); state.controller?.stop(); }}
         onHold={() => state.controller?.hold()} onCancelHold={() => void resume(null)}
@@ -835,7 +920,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
         onProceed={() => void state.controller?.proceed()}
         onContinue={remainingOnly => void continueAssignment(remainingOnly)}
         keepDescriptionId={selected && view?.source ? `${id}-selected-candidate` : null}
-        onNewTask={requestNewAssignment} retryDisclosure={retryDisclosure} onRetry={retry} onAnswer={text => void answer(text)} answerDescriptionId={question ? questionId : null} busy={loadingAsset || pairing || starting} />
+        onNewTask={requestNewAssignment} retryDisclosure={retryDisclosure} onRetry={retry} onAnswer={text => void answer(text)} answerDescriptionId={question ? questionId : null} busy={loadingAsset || pairing || starting || launching} />}
       <Dialog open={confirmNew} onOpenChange={setConfirmNew} title={COPY.newAssignmentTitle}
         description={COPY.newAssignmentMeaning} initialFocusRef={confirmationCancel}>
         <div className="mt-4 flex flex-wrap justify-end gap-2">

@@ -10,6 +10,7 @@ import { createGeneralImageTaskController } from '@/automationRuntime/generalIma
 import { GeneralImageTaskPanel } from './GeneralImageTaskPanel';
 import { readGeneralImageAsset } from './generalImageAsset';
 import { COLLECTION_COPY } from './collection/collectionCopy';
+import { createAskPhotoPreviewUrl } from '@/ui/automation/agentRun/creative/partner/askPhotoPreview';
 
 const CollectionTask = lazy(() => import('./collection/CollectionTask').then(module => ({ default: module.CollectionTask })));
 
@@ -19,6 +20,8 @@ export interface GeneralImageTaskHostProps {
   readonly express?: boolean;
   /** The person chose Enter Address: the ordinary panel opens with the address field showing. */
   readonly revealAddress?: boolean;
+  /** Words carried from Ask to a kept or offered engine: one send card stands in for the form (MAGIC1 E1). */
+  readonly confirmFromAsk?: boolean;
   readonly projectId: string | null;
   readonly projects: readonly Readonly<{ id: string; name: string }>[];
   readonly actions: CanvasActions | null;
@@ -26,7 +29,7 @@ export interface GeneralImageTaskHostProps {
 }
 
 /** Bridges the optional UI to typed worker and canvas ports after a human gesture. */
-export function GeneralImageTaskHost({ initialGoal, express = false, revealAddress = false, actions, projectId, projects, onClose }: GeneralImageTaskHostProps) {
+export function GeneralImageTaskHost({ initialGoal, express = false, revealAddress = false, confirmFromAsk = false, actions, projectId, projects, onClose }: GeneralImageTaskHostProps) {
   const [handoff, setHandoff] = useState<GeneralImageCollectionHandoff | null>(null);
   const [learningPairingAddress, setLearningPairingAddress] = useState('');
   const [methodLibraryRefreshToken, setMethodLibraryRefreshToken] = useState(0);
@@ -63,6 +66,9 @@ export function GeneralImageTaskHost({ initialGoal, express = false, revealAddre
       }).catch(() => { /* An unavailable optional adapter leaves the collection without a task handoff. */ });
     }} onClose={() => { if (!parkedHandoff.current) setCollection(null); }} /></Suspense></div> : null}
     {!collection || handoff ? <GeneralImageTaskPanel key={handoff?.kind ?? 'single'} express={express && !handoff} revealAddress={revealAddress && !handoff} initialGoal={handoff ? handoff.kind !== 'develop-method' ? handoff.source.context.goal : collectionLearningRequestGoal(handoff.source.context.goal, handoff.source.context.visualRequirements) : singleGoal} initialPairingAddress={handoff ? learningPairingAddress : ''} collectionHandoff={handoff} projectId={handoff?.source.context.projectId ?? projectId} projects={projects} onClose={onClose} onBackToCollection={handoff ? backToCollection : undefined} onEditCollection={handoff ? undefined : (pairingAddress, selectedProjectId, goal, status) => { setSingleGoal(goal); setCollection({ pairingAddress, projectId: selectedProjectId, goal, status }); }} readAsset={readGeneralImageAsset}
+    confirmFromAsk={confirmFromAsk && !handoff}
+    // The card's picture is Ask's own on-device preview of the open photo: display only, nothing is captured or sent.
+    previewPhoto={() => createAskPhotoPreviewUrl(actions?.sampleMergedPixels?.() ?? null, 240)}
     captureCurrentPhoto={async (selection, signal) => {
       if (!actions?.generalImage) return null;
       return actions.generalImage.capture(signal, { selection });

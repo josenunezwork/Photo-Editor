@@ -10,6 +10,7 @@ interface HostProps {
   readonly initialGoal: string;
   readonly express?: boolean;
   readonly revealAddress?: boolean;
+  readonly confirmFromAsk?: boolean;
   readonly projectId: string | null;
   readonly projects: readonly Readonly<{ id: string; name: string }>[];
   readonly actions: CanvasActions | null;
@@ -21,18 +22,19 @@ type TaskHost = ComponentType<HostProps>;
 const dollars = (micros: number): string => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(micros / 1_000_000);
 
 /** A gesture owns the optional import, preserving Ask if the task code cannot load. */
-export function GeneralImageTaskEntry({ initialGoal, actions, projectId, projects, onOpenChange, expressRequest = null, openRequest = null }: Omit<HostProps, 'onClose' | 'express' | 'revealAddress'> & Readonly<{ onOpenChange?: (open: boolean) => void;
+export function GeneralImageTaskEntry({ initialGoal, actions, projectId, projects, onOpenChange, expressRequest = null, openRequest = null }: Omit<HostProps, 'onClose' | 'express' | 'revealAddress' | 'confirmFromAsk'> & Readonly<{ onOpenChange?: (open: boolean) => void;
   /** A first request sent from Ask's own box while a setup is remembered; a new `id` is a new request. */
   expressRequest?: Readonly<{ id: number; goal: string }> | null;
   /**
-   * Opens the ordinary panel with `goal` in its request box, as the launch control opens it: a kept setup or an offered
-   * link prefills pairing, and nothing is captured, chosen or started, so the first request still needs the person's
-   * Start (ADR 0097). A new `id` opens it again; a re-render with the same `id` does nothing.
+   * Opens the panel with `goal` as its request. With a kept setup or an offered link it is one send card (MAGIC1 E1):
+   * pairing is prefilled and checked, and nothing is captured, chosen or started until the person presses one of its
+   * two send buttons, which is their own send with the sharing choice in view (ADR 0097). With neither, it is the
+   * ordinary form with the address showing. A new `id` opens it again; a re-render with the same `id` does nothing.
    */
   openRequest?: Readonly<{ id: number; goal: string }> | null }>) {
   const setup = useSyncExternalStore(generalImageSessionSetup.subscribe, generalImageSessionSetup.get, generalImageSessionSetup.get);
   const offered = useSyncExternalStore(generalImageSessionSetup.subscribe, generalImageSessionSetup.getOffer, generalImageSessionSetup.getOffer);
-  const [request, setRequest] = useState<Readonly<{ key: string; goal: string; express: boolean }> | null>(null);
+  const [request, setRequest] = useState<Readonly<{ key: string; goal: string; express: boolean; confirm?: boolean }> | null>(null);
   const [revealAddress, setRevealAddress] = useState(false);
   const servedRequest = useRef<number | null>(null);
   const servedOpenRequest = useRef<number | null>(null);
@@ -59,18 +61,18 @@ export function GeneralImageTaskEntry({ initialGoal, actions, projectId, project
     if (!openRequest || servedOpenRequest.current === openRequest.id) return;
     servedOpenRequest.current = openRequest.id;
     // As the launch control would: the address field is revealed only when nothing is kept or offered to prefill it.
-    open({ key: `open-${openRequest.id}`, goal: openRequest.goal, express: false }, !setup && !offered);
+    open({ key: `open-${openRequest.id}`, goal: openRequest.goal, express: false, confirm: !!(setup || offered) }, !setup && !offered);
   // The request id is the trigger; `setup` and `offered` are read at that moment, as a click would read them.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [openRequest]);
-  function open(next: Readonly<{ key: string; goal: string; express: boolean }> | null = null, address = false) {
+  function open(next: Readonly<{ key: string; goal: string; express: boolean; confirm?: boolean }> | null = null, address = false) {
     if (opening.current || Host) return;
     setRequest(next);
     setRevealAddress(address);
     opening.current = true;
     void import('./GeneralImageTaskHost').then(module => { opening.current = false; setHost(() => module.GeneralImageTaskHost); onOpenChange?.(true); }, () => { opening.current = false; setFailed(true); });
   }
-  if (Host) return <div ref={task} className="flex h-full min-h-0 flex-1 flex-col"><Host key={request?.key ?? 'manual'} initialGoal={request?.goal ?? initialGoal} express={request?.express ?? false} revealAddress={revealAddress} actions={actions} projectId={projectId} projects={projects} onClose={() => { restoreFocus.current = true; onOpenChange?.(false); setHost(null); setRequest(null); }} /></div>;
+  if (Host) return <div ref={task} className="flex h-full min-h-0 flex-1 flex-col"><Host key={request?.key ?? 'manual'} initialGoal={request?.goal ?? initialGoal} express={request?.express ?? false} revealAddress={revealAddress} confirmFromAsk={request?.confirm ?? false} actions={actions} projectId={projectId} projects={projects} onClose={() => { restoreFocus.current = true; onOpenChange?.(false); setHost(null); setRequest(null); }} /></div>;
   return <section className="grid gap-1 border-b border-border pb-3" aria-label={COPY.launch}>
     {setup || offered ? <p className="text-[12px] leading-5 text-secondary" data-general-image-engine={setup ? 'ready' : 'offered'}>{setup ? COPY.engineReady : COPY.engineOffered}</p>
       // ADR 0097: without a kept connection or an offered link, one line says how to start the engine; its link opens Ask connected.

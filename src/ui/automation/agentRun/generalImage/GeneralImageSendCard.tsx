@@ -1,0 +1,69 @@
+import { useId } from 'react';
+import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import type { GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
+import { GENERAL_IMAGE_SEND_CARD_COPY as COPY } from './generalImageSendCardCopy';
+import { GENERAL_IMAGE_SETUP_COPY as SETUP_COPY, generalImageModelMoney, generalImageRoutingSummary, generalImageWorkerSummary } from './generalImageSetupCopy';
+
+export interface GeneralImageSendCardProps {
+  readonly goal: string;
+  /** The paired engine, or null while it is being checked. */
+  readonly worker: GeneralImageWorkerStatus | null;
+  /** An on-device picture of the open photo; it goes nowhere. Null while none can be drawn. */
+  readonly photoUrl: string | null;
+  readonly maxModelCostMicros: number;
+  /** Capturing or starting after a send button: both buttons wait. */
+  readonly sending: boolean;
+  /** Why the request cannot start yet, other than the photo the send button captures; null when it can. */
+  readonly blockedReason: string | null;
+  readonly onSend: (sharePreviews: boolean) => void;
+  readonly onMoreOptions: () => void;
+}
+
+/**
+ * MAGIC1 E1: a request carried from Ask is answered by one card, not the setup form. Neither send button is
+ * pre-selected; pressing one is the person's own choice about previews and their own start (ADR 0097), and it is the
+ * press that captures the photo shown here (ADR 0091). What Start discloses (ADR 0092) is in the card or under its
+ * What Is Shared, in the form's own sentences; the full form is one step away under More Options.
+ */
+export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicros, sending, blockedReason, onSend, onMoreOptions }: GeneralImageSendCardProps) {
+  const id = useId();
+  const connected = worker !== null && worker.runtime === 'ready' && worker.providerReady;
+  const disabled = !connected || sending || blockedReason !== null;
+  const routing = generalImageRoutingSummary(worker);
+  return <section aria-label={COPY.region} data-general-image-send-card="true" className="grid gap-3 rounded border border-border bg-panel-raised p-3 animate-pop-in">
+    <p data-general-image-request="ask" className="break-words text-[13px] leading-5 text-primary">{SETUP_COPY.requestQuote(goal)}</p>
+    <div className="grid grid-cols-[5rem_minmax(0,1fr)] items-center gap-2">
+      {photoUrl ? <img data-general-image-send-photo="true" src={photoUrl} alt={COPY.photoAlt} className="h-14 w-20 rounded border border-border object-contain" />
+        : <div aria-hidden="true" className="h-14 w-20 rounded border border-dashed border-border" />}
+      <p className="text-[12px] leading-4 text-secondary">{COPY.photoMeaning}</p>
+    </div>
+    {connected ? <p data-general-image-send-recipient="true" className="text-[12px] leading-5 text-primary">{COPY.recipient(`${worker.provider} / ${worker.model}`, generalImageModelMoney(maxModelCostMicros))}</p>
+      : <p role="status" className="text-[12px] leading-5 text-secondary">{COPY.connecting}</p>}
+    {blockedReason ? <p className="text-[11px] leading-4 text-secondary">{blockedReason}</p> : null}
+    <div className="grid gap-1">
+      <button type="button" className={`${ASK_PRIMARY_CLASS} w-full`} disabled={disabled} aria-describedby={`${id}-with`} onClick={() => onSend(true)}>{sending ? COPY.sending : COPY.sendWithPhoto}</button>
+      <p id={`${id}-with`} className="text-[11px] leading-4 text-secondary">{COPY.sendWithPhotoMeaning(connected ? worker.provider : COPY.providerFallback)}</p>
+    </div>
+    <div className="grid gap-1">
+      <button type="button" className={`${ASK_CONTROL_CLASS} w-full`} disabled={disabled} aria-describedby={`${id}-without`} onClick={() => onSend(false)}>{COPY.sendWithoutPhoto}</button>
+      <p id={`${id}-without`} className="text-[11px] leading-4 text-secondary">{COPY.sendWithoutPhotoMeaning}</p>
+    </div>
+    <p className="text-[11px] leading-4 text-secondary">{COPY.kept}</p>
+    <div className="flex flex-wrap items-start gap-2 border-t border-border pt-1">
+      {/* The form's own What Is Shared sentences, once each. The card never turns on an image service. */}
+      <details data-general-image-shared="true" className="min-w-0 flex-1">
+        <summary className="focus-ring inline-flex min-h-11 cursor-pointer items-center text-[12px] text-secondary">{SETUP_COPY.whatIsShared}</summary>
+        <div className="grid gap-2 pb-2 text-[11px] leading-4 text-secondary">
+          {worker ? <p className="break-words">{generalImageWorkerSummary(worker)}</p> : null}
+          <p>{SETUP_COPY.noSharing}</p>
+          <p>{SETUP_COPY.modelSharing}</p>
+          {routing ? <p className="break-words">{routing}</p> : null}
+          <p>{SETUP_COPY.previewsMeaning}</p>
+          <p>{SETUP_COPY.imageServicesOff}</p>
+          <p>{SETUP_COPY.modelCostMeaning}</p>
+        </div>
+      </details>
+      <button type="button" className={`${ASK_CONTROL_CLASS} min-h-11`} disabled={sending} onClick={onMoreOptions}>{COPY.moreOptions}</button>
+    </div>
+  </section>;
+}
