@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
-import { commandAliasKeywords, mergeCommandKeywords } from './commandAliases';
+import { commandAliasKeywords } from './commandAliases';
+import { joinCommandKeywords } from './commandPaletteCore';
 import { rankPaletteCommands, type PaletteCommand } from './commandPalette';
+
+/** The composition the palette performs: curated aliases joined onto a command's base keywords. */
+const mergeCommandKeywords = (title: string, base?: string) => joinCommandKeywords(base, commandAliasKeywords(title));
 
 function makeCommand(title: string, group: string, keywords?: string): PaletteCommand {
   return {
@@ -38,7 +42,7 @@ describe('commandAliasKeywords', () => {
   });
 });
 
-describe('mergeCommandKeywords', () => {
+describe('joined palette keywords', () => {
   it('merges base keywords with curated aliases and de-duplicates', () => {
     const merged = mergeCommandKeywords('Color Picker', 'tool select');
     expect(merged).toBeDefined();
@@ -552,7 +556,7 @@ describe('vector command aliases', () => {
  * the moment one query token matches nothing, and no token of "grayscale
  * greyscale monochrome…" spells a…n…d.
  *
- * The assertion is on `mergeCommandKeywords`, not on the raw table: the palette
+ * The assertion is on the joined keywords, not on the raw table: the palette
  * is handed the JOINED value, and `joinCommandKeywords` de-duplicates by first
  * occurrence — so a phrase appended after an existing `black` or `hue` token
  * loses those words and leaves a bare "and" behind. Asserting the raw table
