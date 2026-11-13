@@ -16,6 +16,7 @@ import {
 import { LazyBoundary } from '@/ui/LazyBoundary';
 import { CanvasView } from '@/ui/canvas/CanvasView';
 import { CONTEXTUAL_ACTION_BAR_PORTAL_ID } from '@/ui/canvas/overlay/ContextualActionBar';
+import { ASK_MANUAL_STRIP_CLEARANCE_VARIABLE, askManualStripClearance } from '@/ui/canvas/overlay/canvasCornerSeats';
 import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
 import { EditorCommandRegistryProvider } from '@/ui/automation/shared/EditorCommandRegistry';
 import type {
@@ -62,6 +63,7 @@ import {
   agentWorkspaceUsesSheet,
   useAgentWorkspaceStore,
 } from '@/lib/shell/agentWorkspaceLayout';
+import { openAskOnEngineLinkArrival } from '@/lib/shell/askEntryRouting';
 import {
   reloadForServiceWorkerUpdate,
   useServiceWorkerUpdateStore,
@@ -582,6 +584,10 @@ export function AppShell() {
   // a declaration on the grid alone left its `var()` seats at their 0px fallbacks.
   const editorStageGutterStyle = {
     '--agent-canvas-reply-peek-inset': `${agentPeekInsetPx}px`,
+    // UX10 F1 — while Ask's manual card stands at the toolbar edge, the Next strip starts after it.
+    [ASK_MANUAL_STRIP_CLEARANCE_VARIABLE]: askManualStripClearance(
+      agentManualPanelsActive && agentSheetMode.mode === 'peek',
+    ),
     '--editor-bottom-gutter': zenMode || hubOpen ? '0px' : 'var(--statusbar-h)',
     '--editor-right-gutter': `${editorRightGutterPx.toString()}px`,
   } as CSSProperties;
@@ -696,6 +702,11 @@ export function AppShell() {
   // this only moves the work into idle time.
   useEffect(() => {
     prefetchEditorChrome();
+  }, []);
+
+  // UX10 F2 — the engine's printed `#engine=` link lands in Ask, as the Start screen's Open Ask does.
+  useEffect(() => {
+    if (openAskOnEngineLinkArrival(__AGENT_RUNS__)) useEditorStore.getState().leaveHubForAsk();
   }, []);
 
   useEffect(() => {

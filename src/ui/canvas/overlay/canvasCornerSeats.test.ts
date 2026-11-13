@@ -5,6 +5,9 @@ import { describe, expect, it } from 'vitest';
 import { automationJobsLauncherPositionClass } from '@/automationRuntime/AutomationWorkspaceHost';
 
 import {
+  ASK_MANUAL_STRIP_CLEARANCE_VARIABLE,
+  ASK_MANUAL_STRIP_WIDTH,
+  askManualStripClearance,
   AUTOMATION_JOBS_LAUNCHER_SEAT,
   AUTOMATION_JOBS_LAUNCHER_SEAT_CLASS,
   CANVAS_PEEK_INSET_VARIABLE,
@@ -34,6 +37,7 @@ const CANVAS_VIEW = source('../CanvasView.tsx');
 const NOTIFICATION_CENTER = source('./NotificationCenter.tsx');
 const CONTEXTUAL_ACTION_BAR = source('./ContextualActionBar.tsx');
 const JOBS_LAUNCHER_HOST = source('../../../automationRuntime/AutomationWorkspaceHost.tsx');
+const AGENT_WORKSPACE_SHELL = source('../../automation/agentRun/workspace/AgentWorkspaceShell.tsx');
 
 /** The first `<number>rem` in a class token or a `calc()` body. */
 function rem(text: string): number {
@@ -159,6 +163,32 @@ describe('canvas bottom-right corner seats', () => {
     expect(CANVAS_VIEW).toContain('const CANVAS_BOTTOM_STACKED_INSET_CLASS = SELECTION_HUD_BOTTOM_INSET_CLASS;');
     expect(CANVAS_VIEW).not.toContain('calc(3.5rem + var(');
     expect(HUD_INSET.fine).toBe(3.5);
+  });
+
+  it('UX10 F1: keeps the strip clear of Ask\'s manual card in both directions', () => {
+    /*
+      Measured 1440x900, Essentials, editor panels shown from Ask with a pending
+      question: the "needs your answer / Open Ask" card, `fixed` at the toolbar
+      edge and 420 px wide, covered the left third of the strip. The card
+      publishes no peek inset there because it does not reach the right edge,
+      so the strip's wide-tier LEFT edge reads the card's width instead.
+    */
+    const wideLeft = token(CONTEXTUAL_ACTION_BAR_PLACEMENT_CLASS, 'sm:left-[');
+
+    expect(wideLeft).toBe('sm:left-[calc(var(--toolbar-w)+var(' + ASK_MANUAL_STRIP_CLEARANCE_VARIABLE + ',0px)+12px)]');
+    // Card absent: 0px, so the strip's left edge is the old `toolbar-w + 12px`.
+    expect(askManualStripClearance(false)).toBe('0px');
+    // Card present: the card's own width, the same expression its class carries.
+    expect(askManualStripClearance(true)).toBe(ASK_MANUAL_STRIP_WIDTH);
+    expect(AGENT_WORKSPACE_SHELL).toContain('left-[var(--toolbar-w)] right-auto');
+    expect(AGENT_WORKSPACE_SHELL).toContain('w-[' + ASK_MANUAL_STRIP_WIDTH.replaceAll(' ', '') + ']');
+
+    // The phone tier: there the card spans the width and publishes its height as
+    // the peek inset; seats 1–3 lift by it, so seat 4 must too, or the lifted
+    // Jobs launcher rises into the strip.
+    const phone = token(CONTEXTUAL_ACTION_BAR_PLACEMENT_CLASS, 'bottom-[');
+    expect(phone).toBe('bottom-[calc(var(--statusbar-h)+11.5rem+var(' + CANVAS_PEEK_INSET_VARIABLE + ',0px))]');
+    expect(AUTOMATION_JOBS_LAUNCHER_SEAT.fine).toContain('var(' + CANVAS_PEEK_INSET_VARIABLE + ',0px)');
   });
 
   it('is the only declaration of each seat: all four surfaces read it from here', () => {
