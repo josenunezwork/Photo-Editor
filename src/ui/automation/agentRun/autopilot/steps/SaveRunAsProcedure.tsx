@@ -37,6 +37,7 @@ import {
   AGENT_PROCEDURE_PORTABLE_SOURCE_AUTHORITY_COPY,
   agentRunProcedureSourceSentenceV1,
 } from '@/ui/automation/agentRun/workspace/copy';
+import { PROCEDURE_SKILL_LIBRARY_COPY } from './procedureSkillLibraryCopy';
 
 /**
  * Terminal-row control for reusing one exact, proven run.
@@ -239,13 +240,13 @@ export function SaveRunAsProcedure({
         publishFeedback(
           feedbackOwner,
           operationKey,
-          'A corrupt local version blocks saving. Existing data was not overwritten.',
+          PROCEDURE_SKILL_LIBRARY_COPY.saveConflict,
         );
       } else {
         publishFeedback(
           feedbackOwner,
           operationKey,
-          'The skill could not be saved locally. No review authority was retained.',
+          PROCEDURE_SKILL_LIBRARY_COPY.saveFailed,
         );
       }
     } catch {

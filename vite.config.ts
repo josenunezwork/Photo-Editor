@@ -1117,6 +1117,37 @@ export function emittedChunkFileName(chunkName: string): string {
                     : 'assets/[name]-[hash].js';
 }
 
+/**
+ * Deliberate names for unnamed shared chunks, keyed by one anchor module.
+ *
+ * Rollup names an unnamed shared chunk after the last module placed in it, so
+ * an unrelated import can rename it — and the name is repeated in every
+ * modulepreload list that references the chunk, so a longer accidental name
+ * costs bytes in install precache and Agent Run. This renames the file only:
+ * membership is still Rollup's choice (no `manualChunks` arm), and a rename
+ * that would route the chunk to a different emitted root is refused, so the
+ * chunk cannot change between the precache, boot and on-demand sets.
+ */
+export const STABLE_SHARED_CHUNK_NAMES = [
+  // The compositor and its shared editor graph (boot-preloaded).
+  { name: 'engine', anchor: 'src/engine/Compositor.ts' },
+] as const;
+
+export function sharedChunkFileName(chunk: {
+  readonly name: string;
+  readonly facadeModuleId: string | null;
+  readonly moduleIds: readonly string[];
+}): string {
+  const original = emittedChunkFileName(chunk.name);
+  if (chunk.facadeModuleId !== null) return original;
+  for (const { name, anchor } of STABLE_SHARED_CHUNK_NAMES) {
+    if (!chunk.moduleIds.some((id) => id.endsWith(`/${anchor}`))) continue;
+    const renamed = emittedChunkFileName(name);
+    return renamed === original ? renamed.replace('[name]', name) : original;
+  }
+  return original;
+}
+
 export default defineConfig(({ command }) => {
   const agentRunFlags = resolveAgentRunBuildFlags(command, process.env);
   // One reachability memo per build (see scripts/chunk-policy.ts).
@@ -1168,7 +1199,7 @@ export default defineConfig(({ command }) => {
         // content hash. Only the Agent Run entry and its independently lazy
         // Agent Run children move; shared editor chunks stay cacheable and,
         // critically, never become a false on-demand boot dependency.
-        chunkFileNames: (chunk) => emittedChunkFileName(chunk.name),
+        chunkFileNames: (chunk) => sharedChunkFileName(chunk),
         // Peel the heavy, downstream-only libraries (Radix primitives, the
         // icon set) into their own long-lived cache chunks so app edits don't
         // bust them. React and the rest stay in `vendor` — splitting React out

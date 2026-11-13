@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef } from 'react';
 import { countNoun } from '@/lib/shell/copyFormat';
+import { REVIEWED_PROCEDURE_NO_DOCUMENT_COPY } from './reviewedProcedureSharedCopy';
 
 type ProcedureRoleBindingLayerTypeV2 = 'raster' | 'text' | 'group' | 'adjustment';
 const CANDIDATE_TOKEN = /^candidate-(?:[1-9][0-9]{0,2})$/;
@@ -246,7 +247,7 @@ export function ProcedureRoleBindingsV2({
           }
           const selectedCandidate = matchingCandidate(validCandidates, selected);
           const availabilityMessage = validCandidates.length === 0
-            ? 'Open or create a document before binding layer roles.'
+            ? REVIEWED_PROCEDURE_NO_DOCUMENT_COPY
             : selectableCandidates.length === 0
               ? 'No compatible reviewed layer candidates are available for this role.'
               : null;

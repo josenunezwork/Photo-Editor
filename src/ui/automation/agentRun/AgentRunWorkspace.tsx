@@ -482,6 +482,7 @@ import {
   AGENT_INSTANT_EXIT_IN_FLIGHT_COPY,
   AGENT_INSTANT_WINDOW_KEPT_COPY,
   CHECKPOINT_STATUS_COPY,
+  AGENT_RUN_PREVIEW_NEEDS_DOCUMENT_COPY,
   OPERATOR_FEEDBACK_COPY,
   PROPOSAL_PREVIEW_COPY,
   fixedFailureCode,
@@ -10890,7 +10891,7 @@ export function AgentRunWorkspace({
         : !hasGoal
           ? 'Describe the outcome you want to continue.'
           : !currentDocument || !actions
-            ? 'Open or create a document before preparing an Agent Run preview.'
+            ? AGENT_RUN_PREVIEW_NEEDS_DOCUMENT_COPY
             : null;
   const latestTimeline = timeline[timeline.length - 1] ?? null;
   const busy =

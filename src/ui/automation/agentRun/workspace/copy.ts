@@ -174,6 +174,9 @@ export function localPlannerRefusalExplanation(
   ];
 }
 
+export const AGENT_RUN_PREVIEW_NEEDS_DOCUMENT_COPY =
+  'Open or create a document before preparing an Agent Run preview.';
+
 export const STATUS_COPY: Readonly<Record<string, string>> = Object.freeze({
   ...EXISTING_TEXT_UPDATE_COPY,
   'checking-companion': 'Checking the local Gemini companion…',
@@ -211,8 +214,7 @@ export const STATUS_COPY: Readonly<Record<string, string>> = Object.freeze({
     "The document was not changed. Gemini's response no longer matches the preview it was sent, so it was discarded. Prepare a new exact preview.",
   timeout:
     'The document was not changed. Gemini did not answer in time. Check the companion, then prepare a new exact preview.',
-  'document-or-canvas-unavailable':
-    'Open or create a document before preparing an Agent Run preview.',
+  'document-or-canvas-unavailable': AGENT_RUN_PREVIEW_NEEDS_DOCUMENT_COPY,
   'exact-preview-prepared':
     'The exact preview is ready. Review what will be sent, then approve the next turn.',
   'profile-changed-recapture-required':

@@ -30,6 +30,8 @@ import config, {
   emittedChunkFileName,
   hostedVendorChunkForModule,
   manualChunkForPinnedSource,
+  STABLE_SHARED_CHUNK_NAMES,
+  sharedChunkFileName,
   type ManualChunkSourcePin,
 } from '../vite.config';
 import {
@@ -1213,4 +1215,27 @@ it('routes the unchanged shared numerical source into the marketplace root', () 
   expect(emittedChunkFileName('marketplace-color-difference-extra')).toBe('assets/[name]-[hash].js');
   expect(NON_AGENT_ON_DEMAND_JS_ROOTS.filter(root => root === 'marketplace-batch-lazy')).toHaveLength(1);
   expect(AGENT_ON_DEMAND_JS_ROOTS).not.toContain('marketplace-batch-lazy');
+});
+
+describe('stable shared-chunk names', () => {
+  const chunk = (name: string, moduleIds: string[], facadeModuleId: string | null = null) => ({ name, moduleIds, facadeModuleId });
+
+  it('renames only the file, and only inside the same emitted root', () => {
+    for (const { name, anchor } of STABLE_SHARED_CHUNK_NAMES) {
+      expect(readFileSync(resolve(import.meta.dirname, '..', anchor), 'utf8').length).toBeGreaterThan(0);
+      expect(emittedChunkFileName(name)).toBe('assets/[name]-[hash].js');
+      expect(RESERVED_CHUNK_NAMES).not.toContain(name);
+      for (const banned of BOOT_FORBIDDEN_CHUNK_NAME_PREFIXES) expect(name.startsWith(banned)).toBe(false);
+      expect(sharedChunkFileName(chunk('HistoryClearLoadBoundary', ['/repo/src/x.ts', `/repo/${anchor}`])))
+        .toBe(`assets/${name}-[hash].js`);
+    }
+  });
+
+  it('leaves entries, facades, unanchored chunks and other roots alone', () => {
+    const anchor = `/repo/${STABLE_SHARED_CHUNK_NAMES[0].anchor}`;
+    expect(sharedChunkFileName(chunk('Other', ['/repo/src/x.ts']))).toBe('assets/[name]-[hash].js');
+    expect(sharedChunkFileName(chunk('Facade', [anchor], anchor))).toBe('assets/[name]-[hash].js');
+    expect(sharedChunkFileName(chunk(AGENT_RUN_ON_DEMAND_CHUNK_NAMES[0], [anchor])))
+      .toBe(emittedChunkFileName(AGENT_RUN_ON_DEMAND_CHUNK_NAMES[0]));
+  });
 });

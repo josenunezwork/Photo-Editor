@@ -69,6 +69,7 @@ import {
 import {
   AGENT_LOCAL_PLANNER_HISTORY_LABEL_COPY,
   AGENT_LOCAL_PLANNER_REFUSAL_EARLIER_EDITS_COPY,
+  RECEIPT_FEEDBACK_COPY,
   localPlannerRefusalExplanation,
 } from '@/ui/automation/agentRun/workspace/copy';
 
@@ -601,13 +602,13 @@ export function AgentRunHistoryPanel({
     setFeedback(null);
     try {
       await copyTextToClipboard(json);
-      if (isCurrentAction()) setFeedback('Run receipt copied locally.');
+      if (isCurrentAction()) setFeedback(RECEIPT_FEEDBACK_COPY['receipt-copied']);
     } catch (error) {
       if (isCurrentAction())
         setFeedback(
           clipboardErrorMessage(
             error,
-            'Could not copy the run receipt. You can download it instead.',
+            RECEIPT_FEEDBACK_COPY['receipt-copy-failed'],
           ),
         );
     } finally {
@@ -627,9 +628,9 @@ export function AgentRunHistoryPanel({
         new Blob([json], { type: 'application/json' }),
         receiptFileName(entry.id),
       );
-      setFeedback('Run receipt download requested. Confirm it saved.');
+      setFeedback(RECEIPT_FEEDBACK_COPY['receipt-download-requested']);
     } catch {
-      setFeedback('Could not download the run receipt.');
+      setFeedback(RECEIPT_FEEDBACK_COPY['receipt-download-failed']);
     }
   };
 

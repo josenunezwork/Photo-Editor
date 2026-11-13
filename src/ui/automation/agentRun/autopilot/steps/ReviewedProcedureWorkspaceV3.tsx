@@ -72,6 +72,7 @@ import { captureAdaptiveAgentPreview } from '@/ui/automation/agentRun/agentPrevi
 import { reviewedProcedureV3RunCoordinator } from '@/automationRuntime/reviewedProcedureV3RunCoordinator';
 import { joinReviewedProcedureArray } from './reviewedProcedureArrays';
 import { reviewedProcedureV3RoleCandidateLabel } from './reviewedProcedureV3RoleCopy';
+import { REVIEWED_PROCEDURE_NO_DOCUMENT_COPY, REVIEWED_PROCEDURE_RUN_ACTIVE_COPY } from './reviewedProcedureSharedCopy';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Provenance and Workspace Contracts — Lazy provenance, leases, and public props define the reviewed V3 entry boundary.
@@ -459,7 +460,7 @@ export function ReviewedProcedureWorkspaceV3({
   const [status, setStatus] = useState<WorkspaceStatus>('binding');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState(
-    'Open or create a document before binding layer roles.',
+    REVIEWED_PROCEDURE_NO_DOCUMENT_COPY,
   );
 
   const setBusyState = useCallback((value: boolean) => {
@@ -529,7 +530,7 @@ export function ReviewedProcedureWorkspaceV3({
       if (!snapshot.document) {
         setStatus('binding');
         setMessage(
-          copy ?? 'Open or create a document before binding layer roles.',
+          copy ?? REVIEWED_PROCEDURE_NO_DOCUMENT_COPY,
         );
         return;
       }
@@ -1343,7 +1344,7 @@ export function ReviewedProcedureWorkspaceV3({
     }
     const lease = acquireExecutionLease();
     if (!lease) {
-      setMessage('Another reviewed automation run is active.');
+      setMessage(REVIEWED_PROCEDURE_RUN_ACTIVE_COPY);
       return;
     }
     if (!lease.isActive()) {

@@ -97,6 +97,7 @@ import { ReviewedProcedureWorkspaceV3 } from './ReviewedProcedureWorkspaceV3';
 import { joinReviewedProcedureArray, mapReviewedProcedureArray } from './reviewedProcedureArrays';
 import { ProcedureSkillLibraryPanel } from './ProcedureSkillLibraryPanel';
 import { countNoun } from '@/lib/shell/copyFormat';
+import { REVIEWED_PROCEDURE_NO_DOCUMENT_COPY, REVIEWED_PROCEDURE_RUN_ACTIVE_COPY } from './reviewedProcedureSharedCopy';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Outcome and Execution Contracts — Skill-outcome projection and execution records define the reviewed procedure boundary.
@@ -921,7 +922,7 @@ export function ReviewedProcedureWorkspace({
         : acquireExecutionLease();
       if (!lease || !lease.isActive()) {
         if (lease) lease.release();
-        setMessage('Another reviewed automation run is active.');
+        setMessage(REVIEWED_PROCEDURE_RUN_ACTIVE_COPY);
         return;
       }
       leaseRef.current = lease;
@@ -1227,7 +1228,7 @@ export function ReviewedProcedureWorkspace({
       if (lease) lease.release();
       if (retainedRun) releaseRun(retainedRun);
       setState('failed');
-      setMessage('Another reviewed automation run is active.');
+      setMessage(REVIEWED_PROCEDURE_RUN_ACTIVE_COPY);
       return;
     }
     leaseRef.current = lease;
@@ -2167,7 +2168,7 @@ function ReviewedProcedureWorkspaceV2({
     setMessage(
       next
         ? 'Choose every layer role explicitly. Names are never matched automatically.'
-        : 'Open or create a document before binding layer roles.',
+        : REVIEWED_PROCEDURE_NO_DOCUMENT_COPY,
     );
   }, [invalidateV2Operation, procedure, procedureDigest, tracker]);
 
@@ -2499,7 +2500,7 @@ function ReviewedProcedureWorkspaceV2({
       const lease = acquireExecutionLease();
       if (!lease?.isActive()) {
         lease?.release();
-        setMessage('Another reviewed automation run is active.');
+        setMessage(REVIEWED_PROCEDURE_RUN_ACTIVE_COPY);
         return;
       }
       const operation = ++operationGenerationRef.current;
