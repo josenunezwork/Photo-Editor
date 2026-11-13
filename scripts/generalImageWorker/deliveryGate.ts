@@ -1,3 +1,4 @@
+import { cleanSamMask } from './samMaskCleanup';
 import { createHash } from 'node:crypto';
 import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/exactData';
 import { decodeGeneralImageBytes, decodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
@@ -69,8 +70,10 @@ export class GeneralImageDeliveryGateCache {
             for (const raw of masks) {
               const m = readExactDataRecord(raw, { required: ['alpha8Base64', 'score', 'scoreKind'] });
               if (!m || typeof m.alpha8Base64 !== 'string' || typeof m.score !== 'number' || !Number.isFinite(m.score) || m.score < 0 || m.score > 1 || m.scoreKind !== 'detector-confidence') throw new DeliveryGateUnavailableError();
-              const mask = decodeGeneralImageBytes(m.alpha8Base64, width * height);
-              if (!mask) throw new DeliveryGateUnavailableError();
+              const decoded = decodeGeneralImageBytes(m.alpha8Base64, width * height);
+              if (!decoded) throw new DeliveryGateUnavailableError();
+              // The same cleanup every other SAM 3.1 mask gets: a stray speck is not part of the product the gate protects.
+              const mask = Uint8Array.from(cleanSamMask(decoded, width, height).alpha);
               let area = 0;
               for (let i = 0; i < mask.length; i++) { mask[i] = mask[i]! > 127 ? 1 : 0; area += mask[i]!; }
               if (m.score < DELIVERY_GATE_ADMISSION.minScore || area < DELIVERY_GATE_ADMISSION.minArea * mask.length || area > DELIVERY_GATE_ADMISSION.maxArea * mask.length) continue;

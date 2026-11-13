@@ -109,3 +109,5 @@ first and includes the image encode.
 
 Caveat: this is 11 images on one machine. A single point is ambiguous, so the two models' top point candidates often
 pick different parts of the same object; low point agreement says the top pick differs, not which model is right.
+
+*2026-11-12, later:* the delivery identity gate's masks are cleaned at the source as well (`deliveryGate.ts`).

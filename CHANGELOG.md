@@ -16,6 +16,9 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ### Fixed
 
+- **The delivery check cleans its masks too.** The identity gate's SAM 3.1 masks now pass through the same
+  cleanup as every other mask, so a stray speck is not protected as product.
+
 - **A refused model turn says why and what to do next (rough edges, Lane 1).** The worker now sends a closed cause
   beside the refusal where it knows one — the request was too large, one call would cost more than a call may spend,
   the task's allowance ran out, the model service rejected the request (HTTP 400/404/422), did not accept the key or
