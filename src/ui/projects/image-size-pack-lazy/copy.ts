@@ -4,7 +4,7 @@ export const COPY = {
   scope: 'Opaque 8-bit RGB or RGBA PNG without metadata or interlacing, and baseline JFIF JPEG without EXIF, ICC, Adobe or other APP metadata. Progressive JPEG, transparency and tagged PNG files are held without conversion.',
   choose: 'Choose Files…', replace: 'Replace Files…', targets: 'Named Sizes', add: 'Add Size', remove: 'Remove',
   name: 'Name', width: 'Width (px)', height: 'Height (px)', srgb: 'Treat these metadata-free files as sRGB.',
-  prepare: 'Prepare Sizes', stop: 'Stop', close: 'Close', fit: 'Fit', native: 'Native', preview: 'Output preview',
+  prepare: 'Prepare Sizes', stop: 'Stop', fit: 'Fit', native: 'Native', preview: 'Output preview',
   reviewHint: 'Inspection is optional. Fit and Native visits record viewing only, not visual approval.', select: 'Select this output',
   empty: 'Choose files and enter exact named sizes to begin.', ready: 'Ready', pending: 'Waiting', held: 'Held',
   viewResults: 'View Results',

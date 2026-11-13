@@ -193,6 +193,18 @@ describe('Review to Jobs exact-row handoff', () => {
     expect(source).toContain("openingRefreshState === 'succeeded'");
     expect(source).toContain('automationJobsExactTargetHandoff(');
   });
+
+  it('sizes the desktop surface to its content, capped at 800px, growing downward from a fixed top', () => {
+    const source = readFileSync(join(process.cwd(), 'src/ui/automation/jobs/AutomationJobsDialog.tsx'), 'utf8');
+    const surface = /data-automation-jobs-dialog="true"/.test(source)
+      ? source.slice(source.indexOf('<Dialog.Content'), source.indexOf('data-automation-jobs-dialog="true"'))
+      : '';
+    expect(surface).toContain('sm:h-auto sm:max-h-[min(800px,calc(100dvh-48px))]');
+    expect(surface).toContain('sm:top-[max(24px,calc(50dvh-400px))]');
+    expect(surface).not.toContain('sm:h-[min(800px');
+    expect(surface).not.toContain('sm:-translate-y-1/2');
+    expect(source).not.toContain('height: `${surfaceHeight}px`');
+  });
 });
 
 describe('interactive Agent Run handoff event', () => {

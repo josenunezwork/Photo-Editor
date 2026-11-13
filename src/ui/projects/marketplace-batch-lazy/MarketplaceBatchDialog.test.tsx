@@ -19,6 +19,17 @@ describe('marketplace dialog', () => {
     expect((screen.getByRole('button', { name: COPY.run(0) }) as HTMLButtonElement).disabled).toBe(true);
     expect(screen.getByText(COPY.noImages)).toBeTruthy();
   });
+  it('states the third-party guide caveat once for the profile list and keeps the shadow reason', () => {
+    render(<MarketplaceBatchDialog onClose={() => {}} />);
+    const caveat = COPY.sourceStatus(null);
+    expect(screen.getAllByText(caveat)).toHaveLength(1);
+    expect(screen.getAllByText(/third-party guide/)).toHaveLength(1);
+    const profiles = screen.getByRole('group', { name: COPY.profiles });
+    expect(profiles.getAttribute('aria-describedby')).toBe(screen.getByText(caveat).id);
+    for (const name of [/Amazon/, /Shopify/, /eBay/, /Walmart/]) expect(within(profiles).getByRole('checkbox', { name }).closest('label')?.textContent).not.toContain('third-party');
+    expect(screen.getByText(COPY.shadowRefusal)).toBeTruthy();
+    expect(COPY.sourceStatus(['eBay listing photo'])).toContain('eBay listing photo');
+  });
   it('requires the Walmart minimum after adding an image', async () => {
     render(<MarketplaceBatchDialog onClose={() => {}} />);
     const input = document.querySelector('input[type=file]')!;

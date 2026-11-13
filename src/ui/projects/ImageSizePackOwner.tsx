@@ -18,12 +18,13 @@ export function ImageSizePackOwner({ onClose }: { onClose(): void }) {
     return () => { active = false; };
   }, []);
   return <Dialog open initialFocusRef={initialFocus} onOpenChange={open => { if (!open) { if (closeHandler.current) closeHandler.current(); else onClose(); } }} title={COPY.title}
-    surfaceWidthClass="w-[min(1240px,calc(100vw-24px))]" surfaceClassName="flex h-[min(900px,92dvh)] flex-col overflow-hidden [&>div:last-child]:flex [&>div:last-child]:flex-1 [&>div:last-child]:flex-col [&>div:last-child]:overflow-hidden">
+    // Setup alone fits a narrow column; once files are chosen the surface takes its full results size, before the
+    // Prepare click, so results arriving never move the control under the pointer.
+    surfaceWidthClass="w-[min(480px,calc(100vw-24px))] [&:has([data-image-size-pack-expanded])]:w-[min(1240px,calc(100vw-24px))]" surfaceClassName="[&:has([data-image-size-pack-expanded])]:h-[min(900px,92dvh)] [&>div:last-child]:flex [&>div:last-child]:flex-1 [&>div:last-child]:flex-col [&>div:last-child]:overflow-hidden">
     <div ref={initialFocus} tabIndex={-1} className="flex min-h-0 flex-1 flex-col outline-none">
     {Surface ? <Surface onClose={onClose} registerClose={handler => { closeHandler.current = handler; }} /> : <div className="space-y-3 p-2">
       <p role="status" className="text-sm text-secondary">{failed ? COPY.failed : COPY.loading}</p>
       {failed ? <button type="button" className="focus-ring min-h-11 rounded border border-border px-3 hover:bg-hover" onClick={() => window.location.reload()}>{COPY.retry}</button> : null}
-      <button type="button" className="focus-ring ml-2 min-h-11 rounded border border-border px-3 hover:bg-hover" onClick={onClose}>{COPY.close}</button>
     </div>}
     </div>
   </Dialog>;
