@@ -1,4 +1,5 @@
 import type { Ref } from 'react';
+import { PanelsLeftRight } from 'lucide-react';
 import type { AskBody, AskExperienceProps } from './askPresentationTypes';
 import { AskInvolvementControl } from './AskInvolvementControl';
 import { ASK_SHORT_CHROME } from './AskWorkspaceFrame';
@@ -27,7 +28,7 @@ export interface AskHeaderProps extends Pick<AskExperienceProps, 'view' | 'activ
   readonly titleId: string;
   readonly bodyId: string;
   readonly conversationButtonRef?: Ref<HTMLButtonElement>;
-  /** The first request keeps optional pacing controls behind a deliberate disclosure. */
+  /** Before a first request the header is identity and escapes; `AskHeaderOptions` moves below the box. */
   readonly simplifiedEmpty?: boolean;
   /** The task owns Ask's body and composer, so parent navigation cannot conceal it. */
   readonly taskWorkspaceActive?: boolean;
@@ -38,15 +39,15 @@ export interface AskHeaderProps extends Pick<AskExperienceProps, 'view' | 'activ
  * and Context/Activity share an accessible view switcher."
  *
  * The bands are one wrapping row, in the priority order CP1 §3 states: identity and
- * scope, then the shared Context/Activity switcher and the manual-panels escape, and
- * involvement last because it is the secondary one. Above the short-viewport threshold
+ * scope with the manual-panels escape beside them, then the shared Context/Activity
+ * switcher, and involvement last because it is the secondary one. Above the short-viewport threshold
  * every part still claims a full line, so nothing changes on an ordinary desktop,
  * laptop or phone; below it they share lines and the header stops competing with the
  * one decision and the composer for the same pixels. Four stacked full-width bands
  * cost roughly 280 px, which a short shell cannot pay: at a 500 px layout height (a
- * 1440 × 1000 desktop at 200% browser zoom is 720 × 500) the involvement selector, the
- * switcher and Show Editor Panels all fall below the header band and are reachable
- * only by scrolling the header itself.
+ * 1440 × 1000 desktop at 200% browser zoom is 720 × 500) the involvement selector and
+ * the switcher fall below the header band and are reachable only by scrolling the
+ * header itself, which is why Show Editor Panels sits in the identity row.
  *
  * This is CSS only, deliberately: the transition must not reparent anything, because
  * the same subtree change that reflows the header would take the unsent words with it.
@@ -65,10 +66,12 @@ export interface AskHeaderProps extends Pick<AskExperienceProps, 'view' | 'activ
  * fit problem asks for.
  */
 export function AskHeader({ view, activeBody, onBodyChange, onInput, onShowEditorPanels, onRequestPeek, onClose, sourceLabel, canAdmitCurrentPhoto = false, titleId, bodyId, conversationButtonRef, simplifiedEmpty = false, taskWorkspaceActive = false }: AskHeaderProps) {
-  const labels: Readonly<Record<AskBody, string>> = { conversation: ASK_COPY.conversation, context: ASK_COPY.context, activity: ASK_COPY.activity };
-  // The same closed-set rule `AskInvolvementControl` applies to decide select versus label.
-  const involvementIsSelect = new Set(view.involvement.qualified).size > 1;
   const scopeLabel = !view.source && !canAdmitCurrentPhoto ? ASK_COPY.noPhoto : view.scope.kind === 'region' ? ASK_COPY.reviewedArea : ASK_COPY.wholePhoto;
+  const escapes = <>
+    {onRequestPeek ? <button type="button" className={ASK_CONTROL_CLASS} onClick={onRequestPeek}>{ASK_COPY.viewPhoto}</button> : null}
+    <AskEditorPanelsButton onShowEditorPanels={onShowEditorPanels} />
+    {onClose ? <button type="button" className={ASK_CONTROL_CLASS} onClick={onClose}>{ASK_COPY.close}</button> : null}
+  </>;
 
   if (taskWorkspaceActive) {
     return <header data-ask-header="true" data-ask-header-task="true" className="flex min-h-11 shrink-0 items-center gap-1 border-b border-border bg-panel px-1 py-0">
@@ -76,66 +79,62 @@ export function AskHeader({ view, activeBody, onBodyChange, onInput, onShowEdito
       <h2 id={titleId} className="sr-only">{ASK_COPY.title}</h2>
       <p className="sr-only">{scopeLabel}</p>
       {sourceLabel ? <p className="sr-only" aria-label={ASK_COPY.source} role="group">{sourceLabel}</p> : null}
-      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1">
-        <button type="button" className={`${ASK_CONTROL_CLASS} flex-1`} onClick={onShowEditorPanels}>{ASK_COPY.showEditorPanels}</button>
-        {onRequestPeek ? <button type="button" className={ASK_CONTROL_CLASS} onClick={onRequestPeek}>{ASK_COPY.viewPhoto}</button> : null}
-        {onClose ? <button type="button" className={ASK_CONTROL_CLASS} onClick={onClose}>{ASK_COPY.close}</button> : null}
-      </div>
+      <div className="flex min-w-0 flex-1 flex-wrap items-center justify-end gap-1">{escapes}</div>
     </header>;
   }
 
+  // Before a first request the scope and photo name stay in the accessibility tree only: the photo is on the canvas.
+  const identityLine = simplifiedEmpty ? 'sr-only' : 'text-[11px] text-secondary';
   return <header data-ask-header="true" className={`grid shrink-0 gap-2 border-b border-border bg-panel px-3 py-3 ${ASK_SHORT_CHROME.stackGap} ${ASK_SHORT_CHROME.padY}`}>
     <div className="flex flex-wrap items-center justify-between gap-2">
-      {/* Task identity, scope and the photo this assignment is bound to are one block:
-          three short lines beside the close control, not three competing bands. */}
+      {/* Task identity, scope and the photo this assignment is bound to are one block beside the escapes. */}
       <div className="min-w-0"><h2 id={titleId} className="text-[13px] font-semibold text-primary">{ASK_COPY.title}</h2>
-        <p className="text-[11px] text-secondary">{scopeLabel}</p>
+        <p className={identityLine}>{scopeLabel}</p>
         {/* `role="group"` is load-bearing: a roleless <p> is role=generic, where ARIA
             1.2 prohibits naming, so the browser dropped ASK_COPY.source entirely. */}
-        {sourceLabel ? <p className={`break-words text-[11px] text-secondary ${ASK_SHORT_CHROME.truncateSource}`} aria-label={ASK_COPY.source} role="group">{sourceLabel}</p> : null}
+        {sourceLabel ? <p className={simplifiedEmpty ? identityLine : `break-words ${identityLine} ${ASK_SHORT_CHROME.truncateSource}`} aria-label={ASK_COPY.source} role="group">{sourceLabel}</p> : null}
       </div>
-      {view.scope.kind === 'region' ? <button type="button" className={ASK_CONTROL_CLASS}
-        disabled={!view.actions['set-scope'].enabled || view.inputContext === null}
-        onClick={() => { if (view.actions['set-scope'].enabled && view.inputContext) onInput({ type: 'set-scope', scope: { kind: 'whole-photo' }, context: view.inputContext }); }}>{ASK_COPY.useWholePhoto}</button> : null}
-      {onClose ? <button type="button" className={ASK_CONTROL_CLASS} onClick={onClose}>{ASK_COPY.close}</button> : null}
+      <div className="flex flex-wrap items-center gap-2">
+        {view.scope.kind === 'region' ? <button type="button" className={ASK_CONTROL_CLASS}
+          disabled={!view.actions['set-scope'].enabled || view.inputContext === null}
+          onClick={() => { if (view.actions['set-scope'].enabled && view.inputContext) onInput({ type: 'set-scope', scope: { kind: 'whole-photo' }, context: view.inputContext }); }}>{ASK_COPY.useWholePhoto}</button> : null}
+        {escapes}
+      </div>
     </div>
-    {/* Before a first request the header is identity, the manual-panels escape and one disclosure. The escape stays in
-        the open because it is the only way back to the editor; the switcher and involvement are the same elements,
-        reached in one step, so the first screen is the photo and the composer. */}
-    {simplifiedEmpty ? <div className={`flex min-w-0 flex-wrap gap-2 ${ASK_SHORT_CHROME.escapeBasis}`}>
-      <button type="button" className={`${ASK_CONTROL_CLASS} flex-1`} onClick={onShowEditorPanels}>{ASK_COPY.showEditorPanels}</button>
-      {onRequestPeek ? <button type="button" className={ASK_CONTROL_CLASS} onClick={onRequestPeek}>{ASK_COPY.viewPhoto}</button> : null}
-    </div> : null}
-    {simplifiedEmpty ? <details data-ask-header-options="true" className="min-w-0">
-      <summary className="focus-ring min-h-11 cursor-pointer rounded border border-border px-3 py-2 text-[12px] text-primary">{ASK_COPY.moreOptions}</summary>
-      <div data-ask-header-secondary="true" className={`mt-2 flex flex-wrap items-start gap-2 ${ASK_SHORT_CHROME.stackGap}`}>
-        <nav className={`flex min-w-0 flex-1 basis-full flex-wrap gap-1 ${ASK_SHORT_CHROME.switcherBasis}`} aria-label={ASK_COPY.bodyNavigation}>
-          {(Object.keys(labels) as AskBody[]).map(body => <button type="button" key={body}
-            ref={body === 'conversation' ? conversationButtonRef : undefined} className={`${ASK_CONTROL_CLASS} flex-1 aria-[current=page]:bg-active`}
-            aria-current={body === activeBody ? 'page' : undefined} aria-controls={`${bodyId}-${body}`}
-            onClick={() => onBodyChange(body)}>{labels[body]}</button>)}
-        </nav>
-        <div className={`min-w-0 flex-1 basis-full ${ASK_SHORT_CHROME.involvementBasis} ${involvementIsSelect ? COMPACT_INVOLVEMENT_MEANING : ''}`}>
-          <AskInvolvementControl involvement={view.involvement} availability={view.actions['set-involvement']}
-            onChange={(involvement) => { onInput({ type: 'set-involvement', involvement }); }} />
-        </div>
-      </div>
-    </details> : <div data-ask-header-secondary="true" className={`flex flex-wrap items-start gap-2 ${ASK_SHORT_CHROME.stackGap}`}>
-      {/* Switcher and manual-panels escape come first: involvement is the secondary one. */}
-      <nav className={`flex min-w-0 flex-1 basis-full flex-wrap gap-1 ${ASK_SHORT_CHROME.switcherBasis}`} aria-label={ASK_COPY.bodyNavigation}>
-        {(Object.keys(labels) as AskBody[]).map(body => <button type="button" key={body}
-          ref={body === 'conversation' ? conversationButtonRef : undefined} className={`${ASK_CONTROL_CLASS} flex-1 aria-[current=page]:bg-active`}
-          aria-current={body === activeBody ? 'page' : undefined} aria-controls={`${bodyId}-${body}`}
-          onClick={() => onBodyChange(body)}>{labels[body]}</button>)}
-      </nav>
-      <div className={`flex min-w-0 flex-1 basis-full flex-wrap gap-2 ${ASK_SHORT_CHROME.escapeBasis}`}>
-        <button type="button" className={`${ASK_CONTROL_CLASS} flex-1`} onClick={onShowEditorPanels}>{ASK_COPY.showEditorPanels}</button>
-        {onRequestPeek ? <button type="button" className={ASK_CONTROL_CLASS} onClick={onRequestPeek}>{ASK_COPY.viewPhoto}</button> : null}
-      </div>
-      <div className={`min-w-0 flex-1 basis-full ${ASK_SHORT_CHROME.involvementBasis} ${involvementIsSelect ? COMPACT_INVOLVEMENT_MEANING : ''}`}>
-        <AskInvolvementControl involvement={view.involvement} availability={view.actions['set-involvement']}
-          onChange={(involvement) => { onInput({ type: 'set-involvement', involvement }); }} />
-      </div>
-    </div>}
+    {/* Before a first request the switcher and involvement are the same elements inside Ask's one More Options
+        disclosure below the box (`AskExperience`), so the header is identity and escapes only. */}
+    {simplifiedEmpty ? null : <AskHeaderOptions view={view} activeBody={activeBody} onBodyChange={onBodyChange} onInput={onInput}
+      bodyId={bodyId} conversationButtonRef={conversationButtonRef} />}
   </header>;
+}
+
+/**
+ * The manual-panels escape as an icon with the same accessible name. It sits in the identity row in every state, so
+ * it is never behind a disclosure and never wraps below the band a short viewport can show.
+ */
+function AskEditorPanelsButton({ onShowEditorPanels }: Pick<AskExperienceProps, 'onShowEditorPanels'>) {
+  return <button type="button" data-ask-editor-panels="true" className={ASK_CONTROL_CLASS} aria-label={ASK_COPY.showEditorPanels}
+    title={ASK_COPY.showEditorPanels} onClick={onShowEditorPanels}><PanelsLeftRight aria-hidden="true" className="h-4 w-4" /></button>;
+}
+
+export type AskHeaderOptionsProps = Pick<AskHeaderProps, 'view' | 'activeBody' | 'onBodyChange' | 'onInput' | 'bodyId' | 'conversationButtonRef'>;
+
+/** The shared view switcher and involvement: in the header after a first request, inside More Options before one. */
+export function AskHeaderOptions({ view, activeBody, onBodyChange, onInput, bodyId, conversationButtonRef }: AskHeaderOptionsProps) {
+  const labels: Readonly<Record<AskBody, string>> = { conversation: ASK_COPY.conversation, context: ASK_COPY.context, activity: ASK_COPY.activity };
+  // The same closed-set rule `AskInvolvementControl` applies to decide select versus label.
+  const involvementIsSelect = new Set(view.involvement.qualified).size > 1;
+  return <div data-ask-header-secondary="true" className={`flex flex-wrap items-start gap-2 ${ASK_SHORT_CHROME.stackGap}`}>
+    {/* The switcher comes first: involvement is the secondary one. */}
+    <nav className={`flex min-w-0 flex-1 basis-full flex-wrap gap-1 ${ASK_SHORT_CHROME.switcherBasis}`} aria-label={ASK_COPY.bodyNavigation}>
+      {(Object.keys(labels) as AskBody[]).map(body => <button type="button" key={body}
+        ref={body === 'conversation' ? conversationButtonRef : undefined} className={`${ASK_CONTROL_CLASS} flex-1 aria-[current=page]:bg-active`}
+        aria-current={body === activeBody ? 'page' : undefined} aria-controls={`${bodyId}-${body}`}
+        onClick={() => onBodyChange(body)}>{labels[body]}</button>)}
+    </nav>
+    <div className={`min-w-0 flex-1 basis-full ${ASK_SHORT_CHROME.involvementBasis} ${involvementIsSelect ? COMPACT_INVOLVEMENT_MEANING : ''}`}>
+      <AskInvolvementControl involvement={view.involvement} availability={view.actions['set-involvement']}
+        onChange={(involvement) => { onInput({ type: 'set-involvement', involvement }); }} />
+    </div>
+  </div>;
 }

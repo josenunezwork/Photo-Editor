@@ -31,17 +31,25 @@ describe('Ask controlled continuity and admission', () => {
     expect(screen.queryByRole('button', { name: ASK_COPY.trySample })).toBeNull();
   });
 
-  it('keeps the older workspace inside Advanced Details after a request exists too', () => {
+  it('keeps the older workspace inside More Options after a request exists too', () => {
     render(<AskExperience {...props({ slots: { legacySwitch: <section aria-label="Older workspace">Agent Run offer</section> } })} />);
-    const advanced = screen.getByText(ASK_COPY.advanced).closest('details')!;
+    const advanced = screen.getByText(ASK_COPY.moreOptions).closest('details')!;
+    expect(advanced.open).toBe(false);
+    // After a request the switcher is back in the header, so it is not repeated in the disclosure.
+    expect(within(advanced).queryByRole('navigation', { name: ASK_COPY.bodyNavigation })).toBeNull();
     expect(within(advanced).getByRole('region', { name: 'Older workspace' })).toBeTruthy();
     expect(screen.getAllByText('Agent Run offer')).toHaveLength(1);
   });
 
-  it('shows the photo before a first request and not after one', () => {
-    const view = render(<AskExperience {...props({ view: creativeAssignmentViewFixtureV1({ brief: null }), sourceLabel: 'Portrait', photoPreviewUrl: 'data:image/png;base64,AAAA' })} />);
+  it('shows the photo before a first request only where Ask covers the canvas', () => {
+    const empty = creativeAssignmentViewFixtureV1({ brief: null });
+    const preview = { sourceLabel: 'Portrait', photoPreviewUrl: 'data:image/png;base64,AAAA' };
+    const view = render(<AskExperience {...props({ view: empty, presentation: 'sheet-review', ...preview })} />);
     expect(screen.getByAltText(ASK_COPY.photoPreviewAlt('Portrait')).getAttribute('src')).toBe('data:image/png;base64,AAAA');
-    view.rerender(<AskExperience {...props({ sourceLabel: 'Portrait', photoPreviewUrl: 'data:image/png;base64,AAAA' })} />);
+    // Beside the column the canvas already shows the photo.
+    view.rerender(<AskExperience {...props({ view: empty, presentation: 'column', ...preview })} />);
+    expect(screen.queryByAltText(ASK_COPY.photoPreviewAlt('Portrait'))).toBeNull();
+    view.rerender(<AskExperience {...props({ presentation: 'sheet-review', ...preview })} />);
     expect(screen.queryByAltText(ASK_COPY.photoPreviewAlt('Portrait'))).toBeNull();
   });
 
@@ -83,20 +91,33 @@ describe('Ask controlled continuity and admission', () => {
     expect(labels()).toEqual(ASK_STARTERS.map(starter => starter.label));
   });
 
-  it('says why a layered document cannot take quick edits and offers Flatten instead of starters that would be refused', () => {
+  it('answers a request on a layered document with why quick edits cannot take it and Flatten, never before one', () => {
     const onFlattenImage = vi.fn();
-    const layered = { ...creativeAssignmentViewFixtureV1({ brief: null }), source: null };
-    const view = render(<AskExperience {...props({ view: layered, documentLayerCount: 7, onFlattenImage })} />);
+    const onInput = vi.fn();
+    // An open photo Ask has not captured yet, as the host reports it: admission happens on send.
+    const layered = noSource();
+    const view = render(<AskExperience {...props({ view: layered, documentLayerCount: 7, onFlattenImage, canAdmitCurrentPhoto: true })} />);
+    // Blockers answer a request; before one the first screen is the starters and the box.
+    expect(screen.queryByRole('region', { name: ASK_COPY.help })).toBeNull();
+    expect(screen.queryByRole('button', { name: ASK_COPY.flattenImage })).toBeNull();
+    expect(screen.getByRole('group', { name: ASK_COPY.starters })).toBeTruthy();
+    view.rerender(<AskExperience {...props({ view: layered, documentLayerCount: 7, onFlattenImage, onInput, canAdmitCurrentPhoto: true, draft: { text: ASK_STARTERS[0]!.text, context: layered.inputContext } })} />);
+    fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submit }));
+    expect(onInput).toHaveBeenCalledExactlyOnceWith({ type: 'submit', text: ASK_STARTERS[0]!.text, context: null });
+    view.rerender(<AskExperience {...props({ view: layered, documentLayerCount: 7, onFlattenImage, canAdmitCurrentPhoto: true })} />);
     const help = screen.getByRole('region', { name: ASK_COPY.help });
+    // In the conversation area, with its one button.
+    expect(help.closest('[data-ask-conversation-scroll="true"]')).not.toBeNull();
+    expect(within(help).getAllByRole('button')).toHaveLength(1);
     expect(within(help).getByText(ASK_COPY.quickEditsNeedOneLayer(7))).toBeTruthy();
     fireEvent.click(within(help).getByRole('button', { name: ASK_COPY.flattenImage }));
     expect(onFlattenImage).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole('group', { name: ASK_COPY.starters })).toBeNull();
     // One layer, or the engine connected, and the ordinary starters are back with no notice.
-    view.rerender(<AskExperience {...props({ view: layered, documentLayerCount: 1, onFlattenImage })} />);
+    view.rerender(<AskExperience {...props({ view: layered, documentLayerCount: 1, onFlattenImage, canAdmitCurrentPhoto: true })} />);
     expect(screen.queryByRole('region', { name: ASK_COPY.help })).toBeNull();
     expect(screen.getByRole('group', { name: ASK_COPY.starters })).toBeTruthy();
-    view.rerender(<AskExperience {...props({ view: layered, documentLayerCount: 7, onFlattenImage, onSendToEngine: vi.fn() })} />);
+    view.rerender(<AskExperience {...props({ view: layered, documentLayerCount: 7, onFlattenImage, canAdmitCurrentPhoto: true, onSendToEngine: vi.fn() })} />);
     expect(screen.queryByRole('region', { name: ASK_COPY.help })).toBeNull();
     expect(within(screen.getByRole('group', { name: ASK_COPY.starters })).getByRole('button', { name: ASK_ENGINE_STARTERS[0]!.label })).toBeTruthy();
   });
@@ -107,35 +128,67 @@ describe('Ask controlled continuity and admission', () => {
     expect(screen.queryByRole('group', { name: ASK_COPY.starters })).toBeNull();
   });
 
-  it('keeps the first request to the photo identity, starters and composer, with everything else one disclosure away', () => {
+  it('keeps the first screen to the header, starters, the box and its send, with everything else in one disclosure below', () => {
     const view = creativeAssignmentViewFixtureV1({ brief: null });
     const onDraftChange = vi.fn();
-    render(<AskExperience {...props({ view, sourceLabel: 'Portrait', onDraftChange, slots: { legacySwitch: <section aria-label="Older workspace">Agent Run offer</section> } })} />);
-    expect(screen.getByText('Portrait')).toBeTruthy();
-    expect(screen.getByText(ASK_COPY.keepReassurance)).toBeTruthy();
-    const advanced = screen.getByText(ASK_COPY.advanced).closest('details');
-    expect(advanced).not.toBeNull();
-    expect(advanced!.open).toBe(false);
-    expect(within(advanced!).getByText(ASK_COPY.conversationEmptyBody)).toBeTruthy();
-    expect(within(advanced!).getByText(ASK_COPY.conversationEmptyExample)).toBeTruthy();
-    // ASK1: the route to the older workspace is inside Advanced Details before a first request, and nowhere else.
-    expect(within(advanced!).getByRole('region', { name: 'Older workspace' })).toBeTruthy();
+    const onShowEditorPanels = vi.fn();
+    render(<AskExperience {...props({ view, sourceLabel: 'Portrait', onDraftChange, onShowEditorPanels, documentLayerCount: 7, onFlattenImage: vi.fn(),
+      photoPreviewUrl: 'data:image/png;base64,AAAA', slots: { legacySwitch: <section aria-label="Older workspace">Agent Run offer</section>,
+        workspaceSwitch: <section aria-label="Engine entry"><button type="button">Set Up</button></section>, advanced: <p>Advanced Ask</p> } })} />);
+    // The photo name stays for assistive technology; the photo itself is on the canvas beside the column.
+    expect(screen.getByText('Portrait').className).toContain('sr-only');
+    expect(screen.queryByAltText(ASK_COPY.photoPreviewAlt('Portrait'))).toBeNull();
+    // Exactly one disclosure, below the box, holding the switcher, involvement, the primer and the older workspace.
+    const disclosures = document.querySelectorAll('details');
+    expect(disclosures).toHaveLength(1);
+    const options = disclosures[0]!;
+    expect(options.querySelector('summary')?.textContent).toBe(ASK_COPY.moreOptions);
+    expect(options.open).toBe(false);
+    expect(options.closest('[data-ask-composer-band="true"]')).not.toBeNull();
+    expect(screen.getByRole('textbox').compareDocumentPosition(options) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(within(options).getByRole('navigation', { name: ASK_COPY.bodyNavigation })).toBeTruthy();
+    expect(within(options).getByText(ASK_COPY.conversationEmptyBody)).toBeTruthy();
+    expect(within(options).getByText(ASK_COPY.conversationEmptyExample)).toBeTruthy();
+    expect(within(options).getByRole('region', { name: 'Older workspace' })).toBeTruthy();
+    expect(within(options).getByText('Advanced Ask')).toBeTruthy();
     expect(screen.getAllByText('Agent Run offer')).toHaveLength(1);
-    expect(screen.getByRole('textbox', { name: ASK_COPY.initialLabel })).toBeTruthy();
-    // The body switcher, the manual-panels escape and involvement share one closed disclosure in the header.
-    const options = screen.getByText(ASK_COPY.moreOptions).closest('details');
-    expect(options).not.toBeNull();
-    expect(options!.open).toBe(false);
-    expect(within(options!).getByRole('navigation', { name: ASK_COPY.bodyNavigation })).toBeTruthy();
-    // The way back to the editor is never behind a disclosure.
-    expect(screen.getByRole('button', { name: ASK_COPY.showEditorPanels }).closest('details')).toBeNull();
     expect(screen.queryByText(ASK_COPY.pacingDetails)).toBeNull();
+    // The way back to the editor is an icon in the header, never behind a disclosure.
+    const escape = screen.getByRole('button', { name: ASK_COPY.showEditorPanels });
+    expect(escape.closest('details')).toBeNull();
+    expect(escape.closest('[data-ask-header="true"]')).not.toBeNull();
+    fireEvent.click(escape);
+    expect(onShowEditorPanels).toHaveBeenCalledOnce();
+    // No blocker precedes a request: the layer notice and the engine entry wait for a send.
+    expect(screen.queryByRole('button', { name: ASK_COPY.flattenImage })).toBeNull();
+    expect(screen.getByRole('region', { hidden: true, name: 'Engine entry' }).closest('[hidden]')).not.toBeNull();
+    // An empty box offers nothing to clear.
+    expect(screen.queryByRole('button', { name: ASK_COPY.clearUnsentWords })).toBeNull();
     // A starter writes the composer through the draft owner and sends nothing.
     const starters = screen.getByRole('group', { name: ASK_COPY.starters });
     expect(within(starters).getAllByRole('button').map(button => button.textContent)).toEqual(ASK_STARTERS.map(starter => starter.label));
     fireEvent.click(within(starters).getByRole('button', { name: ASK_STARTERS[1]!.label }));
     expect(onDraftChange).toHaveBeenCalledWith({ text: ASK_STARTERS[1]!.text, context: view.inputContext });
     expect(screen.getByText('Ready for your next direction.').className).toContain('sr-only');
+  });
+
+  it('shows the engine entry once More Options is open or a request has been sent, without remounting it', () => {
+    const view = creativeAssignmentViewFixtureV1({ brief: null });
+    const entry = <section aria-label="Engine entry"><button type="button">Set Up</button></section>;
+    const rendered = render(<AskExperience {...props({ view, slots: { workspaceSwitch: entry } })} />);
+    const section = screen.getByRole('region', { hidden: true, name: 'Engine entry' });
+    expect(section.closest('[hidden]')).not.toBeNull();
+    const options = document.querySelector('details')!;
+    options.open = true;
+    fireEvent(options, new Event('toggle'));
+    expect(section.closest('[hidden]')).toBeNull();
+    options.open = false;
+    fireEvent(options, new Event('toggle'));
+    expect(section.closest('[hidden]')).not.toBeNull();
+    rendered.rerender(<AskExperience {...props({ view, slots: { workspaceSwitch: entry }, draft: { text: 'Put it on white', context: view.inputContext } })} />);
+    fireEvent.click(document.querySelector<HTMLButtonElement>('button[type="submit"]')!);
+    expect(screen.getByRole('region', { name: 'Engine entry' })).toBe(section);
+    expect(section.closest('[hidden]')).toBeNull();
   });
 
   it('lets an active task own the conversation body without a second composer or Ask routes', () => {
@@ -146,7 +199,6 @@ describe('Ask controlled continuity and admission', () => {
     expect(screen.queryByRole('textbox')).toBeNull();
     expect(screen.queryByRole('navigation', { name: ASK_COPY.bodyNavigation })).toBeNull();
     expect(screen.queryByText('Advanced Ask')).toBeNull();
-    expect(screen.queryByText(ASK_COPY.keepReassurance)).toBeNull();
     expect(screen.queryByRole('group', { name: ASK_COPY.starters })).toBeNull();
   });
 

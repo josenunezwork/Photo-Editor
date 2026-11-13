@@ -32,8 +32,6 @@ export const ASK_SHORT_CHROME_MAX_HEIGHT = 820;
  * every value to `ASK_SHORT_CHROME_MAX_HEIGHT`.
  */
 export const ASK_SHORT_CHROME = {
-  /** Header: the wrapping basis the manual-panels escape claims. */
-  escapeBasis: '[@media(max-height:820px)]:basis-40',
   /** Header: the involvement control, last because CP1 §3 calls it secondary. */
   involvementBasis: '[@media(max-height:820px)]:basis-52',
   /** Header: the shared Context/Activity switcher. */

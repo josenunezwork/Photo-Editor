@@ -92,20 +92,18 @@ describe('Ask conversation clause withdrawal', () => {
 });
 
 describe('Ask conversation first-run body', () => {
-  it('says one thing while the conversation is empty, that nothing changes until Keep, and steps aside once it is not', async () => {
+  it('renders nothing before a first request, then the brief or the messages once there is one', async () => {
     const view = creativeAssignmentViewFixtureV1({ brief: null });
     const rendered = render(<AskConversation view={view} />);
-    expect(screen.getByText(ASK_COPY.keepReassurance)).not.toBeNull();
-    // ASK1: the bordered explainer card left the first screen; its example lives in Advanced Details.
+    // ASK6: the first screen is the box. The primer, including that nothing changes until Keep, lives in More Options.
+    expect(rendered.container.firstElementChild?.textContent).toBe('');
     expect(screen.queryByText(ASK_COPY.conversationEmptyExample)).toBeNull();
 
-    // A brief is a conversation, and so is a message: neither shares the band with the primer.
     const briefed = await creativeAssignmentCheckedViewFixtureV1();
     rendered.rerender(<AskConversation view={briefed} />);
-    expect(screen.queryByText(ASK_COPY.keepReassurance)).toBeNull();
+    expect(screen.getByText(briefed.brief!.originalText)).not.toBeNull();
 
     rendered.rerender(<AskConversation view={view} messages={[{ id: 'message-1', role: 'user', text: 'Make it warmer' }]} />);
-    expect(screen.queryByText(ASK_COPY.keepReassurance)).toBeNull();
     expect(screen.getByText('Make it warmer')).not.toBeNull();
   });
 });

@@ -58,6 +58,28 @@ describe('AskHeader escapes', () => {
   });
 });
 
+describe('AskHeader before a first request', () => {
+  it('is the title and an icon escape, with scope and photo kept for assistive technology', () => {
+    const onShowEditorPanels = vi.fn();
+    render(<AskHeader {...props({ simplifiedEmpty: true, sourceLabel: 'Portrait.png', onShowEditorPanels })} />);
+
+    expect(screen.getByRole('heading', { name: ASK_COPY.title }).className).not.toContain('sr-only');
+    expect(screen.getByText(ASK_COPY.wholePhoto).className).toContain('sr-only');
+    expect(screen.getByLabelText(ASK_COPY.source).className).toContain('sr-only');
+    expect(screen.queryByRole('navigation', { name: ASK_COPY.bodyNavigation })).toBeNull();
+    expect(document.querySelector('[data-ask-header-secondary="true"]')).toBeNull();
+    expect(header().querySelectorAll('button')).toHaveLength(1);
+    const escape = screen.getByRole('button', { name: ASK_COPY.showEditorPanels });
+    // An icon with the same accessible name: no visible words, and the 44 px floor of every Ask control.
+    expect(escape.textContent).toBe('');
+    expect(escape.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
+    expect(escape.className).toContain('min-h-11');
+    expect(escape.className).toContain('min-w-11');
+    escape.click();
+    expect(onShowEditorPanels).toHaveBeenCalledOnce();
+  });
+});
+
 describe('AskHeader task workspace', () => {
   it('uses one compact task row while retaining Ask context for assistive technology', () => {
     const onClose = vi.fn();
@@ -101,8 +123,8 @@ describe('AskHeader short-viewport compaction', () => {
     // The priority order CP1 §3 states, each band with its own wrapping basis.
     expect(screen.getByRole('navigation', { name: ASK_COPY.bodyNavigation }).className)
       .toContain(ASK_SHORT_CHROME.switcherBasis);
-    const escape = screen.getByRole('button', { name: ASK_COPY.showEditorPanels }).parentElement;
-    expect(escape?.className).toContain(ASK_SHORT_CHROME.escapeBasis);
+    // The manual-panels escape sits in the identity row, never in the wrapping secondary row.
+    expect(secondary().contains(screen.getByRole('button', { name: ASK_COPY.showEditorPanels }))).toBe(false);
     expect(secondary().lastElementChild?.className).toContain(ASK_SHORT_CHROME.involvementBasis);
   });
 

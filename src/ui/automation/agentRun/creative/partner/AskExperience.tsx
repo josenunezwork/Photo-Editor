@@ -7,7 +7,7 @@ import { askCanvasStatusStopVisibleV1 } from './AskCanvasStatus';
 import { AskComposer } from './AskComposer';
 import { AskConversation } from './AskConversation';
 import { AskDecisionSlot } from './AskDecisionSlot';
-import { AskHeader } from './AskHeader';
+import { AskHeader, AskHeaderOptions } from './AskHeader';
 import { AskWorkspaceFrame, ASK_SHORT_CHROME } from './AskWorkspaceFrame';
 import { ASK_ANNOUNCEMENT_COPY, ASK_CONTROL_CLASS, ASK_COPY, ASK_ENGINE_STARTERS, ASK_IMAGE_STARTERS, ASK_STARTERS, ASK_REFUSAL_COPY, ASK_REQUEST_DRAFT_REFUSAL_COPY, askStageCopy } from './askCopy';
 import type { AskBodyView, AskExperienceProps } from './askPresentationTypes';
@@ -38,6 +38,9 @@ export function AskExperience(props: AskExperienceProps) {
   const latestRequestRef = useRef<HTMLLIElement | null>(null);
   const composingRef = useRef(false);
   const [composing, setComposing] = useState(false);
+  // Blockers answer a request rather than precede it: they show once the person has sent from this box.
+  const [sentOnce, setSentOnce] = useState(false);
+  const [optionsOpen, setOptionsOpen] = useState(false);
   const priorBody = useRef(activeBody);
   const priorPresentation = useRef(presentation);
   const failureSequence = useRef(0);
@@ -131,6 +134,7 @@ export function AskExperience(props: AskExperienceProps) {
     && (view.decision === null || view.decision.kind === 'keep-review' || view.decision.kind === 'partial');
   const submit = () => {
     if (!canSubmit) return;
+    setSentOnce(true);
     if (action === 'steer' && draft.context) emit({ type: 'steer', text: draft.text, context: draft.context });
     else emit({ type: 'submit', text: draft.text, context: unboundAdmission ? null : draft.context });
   };
@@ -198,7 +202,7 @@ export function AskExperience(props: AskExperienceProps) {
   const layered = documentLayerCount !== undefined && documentLayerCount > 1 && view.source === null;
   const refusedUnsupported = currentFailure === ASK_REFUSAL_COPY.unsupported;
   const starters = onSendToEngine ? (engineImageServiceAllowed ? [...ASK_ENGINE_STARTERS, ...ASK_IMAGE_STARTERS] : ASK_ENGINE_STARTERS) : ASK_STARTERS;
-  const showHelp = !taskWorkspaceActive && view.brief === null && (refusedUnsupported || layered && !onSendToEngine);
+  const showHelp = !taskWorkspaceActive && view.brief === null && (refusedUnsupported || layered && !onSendToEngine && sentOnce);
   const chooseStarter = (text: string) => { onDraftChange({ text, context: view.inputContext }); inputRef.current?.focus({ preventScroll: true }); };
   const replacementNotice = draftReplacement?.announcement ?? null;
   // The label flips on the exact frame itself: the same draft, displayed at exact quality.
@@ -219,6 +223,9 @@ export function AskExperience(props: AskExperienceProps) {
   const duplicateReason = disabledReason !== null && (disabledReason === currentFailure || disabledReason === stageLine);
   const headingLabels = { conversation: ASK_COPY.conversation, context: ASK_COPY.context, activity: ASK_COPY.activity, series: ASK_COPY.series };
   const simplifiedEmpty = view.brief === null && messages.length === 0;
+  // The engine entry stays mounted in one place (it owns the open task), and is shown once a request has been sent,
+  // while More Options is open, or while its task owns the body. Before that the first screen is the box.
+  const engineEntryShown = taskWorkspaceActive || !simplifiedEmpty || sentOnce || optionsOpen;
 
   return <AskWorkspaceFrame presentation={presentation} titleId={`${id}-title`} taskWorkspaceActive={taskWorkspaceActive}
     header={<AskHeader view={view} activeBody={displayBody} onBodyChange={changeBody} onInput={input => { emit(input); }}
@@ -265,24 +272,28 @@ export function AskExperience(props: AskExperienceProps) {
         {showMarkArea && !markedEligible ? <p id={`${id}-mark-reason`} className="text-[11px] leading-4 text-secondary">{ASK_COPY.markUnavailable}</p> : null}
       </div> : null}
       <div ref={conversationScrollRef} id={`${id}-body-conversation`} data-ask-conversation-scroll="true" hidden={displayBody !== 'conversation'} className={displayBody === 'conversation' ? taskWorkspaceActive ? 'flex min-h-0 flex-1 flex-col overflow-hidden' : 'min-h-32 flex-1 overflow-y-auto overscroll-contain p-3' : 'hidden'}>
-        {slots?.workspaceSwitch}
-        {/* The photo the request is about, where the eye already is; on a phone the sheet covers the canvas. */}
-        {!taskWorkspaceActive && simplifiedEmpty && photoPreviewUrl ? <img data-ask-photo-preview="true" src={photoPreviewUrl} alt={sourceLabel ? ASK_COPY.photoPreviewAlt(sourceLabel) : ASK_COPY.photoPreviewAlt(ASK_COPY.source)} className="mx-auto mb-3 max-h-56 w-auto max-w-full rounded border border-border object-contain" /> : null}
+        <div data-ask-engine-entry="true" hidden={!engineEntryShown} className={engineEntryShown ? 'contents' : 'hidden'}>{slots?.workspaceSwitch}</div>
+        {/* The photo the request is about, only where Ask covers the canvas; beside the column the canvas already shows it. */}
+        {!taskWorkspaceActive && simplifiedEmpty && photoPreviewUrl && presentation !== 'column' ? <img data-ask-photo-preview="true" src={photoPreviewUrl} alt={sourceLabel ? ASK_COPY.photoPreviewAlt(sourceLabel) : ASK_COPY.photoPreviewAlt(ASK_COPY.source)} className="mx-auto mb-3 max-h-56 w-auto max-w-full rounded border border-border object-contain" /> : null}
         {!taskWorkspaceActive ? <AskConversation view={view} messages={messages} onWithdrawClause={emit}
           onUseRequestAsDraft={onUseRequestAsDraft ? useRequestAsDraft : undefined}
           onReviewRequestReplacement={reviewingReplacement ? (messageId, owner) => {
             if (!composingRef.current) draftReplacement.onReviewReplacement(messageId, owner);
           } : undefined}
           requestDraftDisabledReason={reuseReason} requestDraftReasonId={`${id}-reuse-reason`} latestRequestRef={latestRequestRef} /> : null}
-        {!taskWorkspaceActive && (simplifiedEmpty || slots?.advanced || slots?.legacySwitch) ? <details data-ask-advanced="true" className="rounded border border-border"><summary className="focus-ring min-h-11 cursor-pointer p-3 text-[12px] text-primary">{ASK_COPY.advanced}</summary>
-          <div className="grid gap-3 border-t border-border p-3">
-            {simplifiedEmpty ? <p className="text-[12px] leading-5 text-secondary">{ASK_COPY.conversationEmptyBody}</p> : null}
-            {simplifiedEmpty ? <p className="text-[12px] leading-5 text-secondary">{ASK_COPY.conversationEmptyExample}</p> : null}
-            {/* One assistant: the older workspace is always one disclosure away, never in the conversation itself. */}
-            {slots?.legacySwitch}
-            {slots?.advanced}
-          </div>
-        </details> : null}
+        {/* The answer to a request the quick edits cannot serve. A starter writes the composer and focuses it; it sends nothing. */}
+        {showHelp ? <section aria-label={ASK_COPY.help} data-ask-help={layered ? 'layers' : 'unsupported'} className="mt-3 grid gap-2 border-t border-border pt-3 text-[12px] leading-5">
+          {layered ? <>
+            <p className="text-primary">{ASK_COPY.quickEditsNeedOneLayer(documentLayerCount)}</p>
+            {onFlattenImage ? <div className="grid gap-1"><button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={onFlattenImage}>{ASK_COPY.flattenImage}</button><p className="text-[11px] leading-4 text-secondary">{ASK_COPY.flattenMeaning}</p></div> : null}
+          </> : <>
+            <p className="text-primary">{ASK_COPY.quickEditsCan}</p>
+            <div role="group" aria-label={ASK_COPY.starters} className="flex flex-wrap gap-2">
+              {ASK_STARTERS.map(starter => <button type="button" key={starter.id} className={`${ASK_CONTROL_CLASS} rounded-full`} onClick={() => chooseStarter(starter.text)}>{starter.label}</button>)}
+            </div>
+          </>}
+          {onSendToEngine && draft.text.trim().length > 0 ? <div className="grid gap-1"><button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => onSendToEngine(draft.text)}>{ASK_COPY.sendToEngine}</button><p className="text-[11px] leading-4 text-secondary">{ASK_COPY.engineCanMeaning}</p></div> : null}
+        </section> : null}
       </div>
       {!taskWorkspaceActive ? <div id={`${id}-body-context`} hidden={activeBody !== 'context'} className={activeBody === 'context' ? 'min-h-32 flex-1 space-y-3 overflow-y-auto overscroll-contain p-3' : 'hidden'}>
         <h3 ref={activeBody === 'context' ? bodyHeadingRef : undefined} tabIndex={-1} className="text-[13px] font-medium text-primary outline-none">{headingLabels.context}</h3>
@@ -330,19 +341,7 @@ export function AskExperience(props: AskExperienceProps) {
         inputRef.current?.focus({ preventScroll: true });
       }}>{ASK_COPY.useCurrentDraft}</button> : null}
       {/* Directly above the box they fill. A starter writes a first request into the composer and focuses it; it sends nothing. */}
-      {showHelp ? <section aria-label={ASK_COPY.help} data-ask-help={layered ? 'layers' : 'unsupported'} className="grid gap-2 border-t border-border px-3 pt-3 text-[12px] leading-5">
-        {layered ? <>
-          <p className="text-primary">{ASK_COPY.quickEditsNeedOneLayer(documentLayerCount)}</p>
-          {onFlattenImage ? <div className="grid gap-1"><button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={onFlattenImage}>{ASK_COPY.flattenImage}</button><p className="text-[11px] leading-4 text-secondary">{ASK_COPY.flattenMeaning}</p></div> : null}
-        </> : <>
-          <p className="text-primary">{ASK_COPY.quickEditsCan}</p>
-          <div role="group" aria-label={ASK_COPY.starters} className="flex flex-wrap gap-2">
-            {ASK_STARTERS.map(starter => <button type="button" key={starter.id} className={`${ASK_CONTROL_CLASS} rounded-full`} onClick={() => chooseStarter(starter.text)}>{starter.label}</button>)}
-          </div>
-        </>}
-        {onSendToEngine && draft.text.trim().length > 0 ? <div className="grid gap-1"><button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => onSendToEngine(draft.text)}>{ASK_COPY.sendToEngine}</button><p className="text-[11px] leading-4 text-secondary">{ASK_COPY.engineCanMeaning}</p></div> : null}
-      </section> : null}
-      {simplifiedEmpty && draft.text.length === 0 && !(layered && !onSendToEngine) ? <div role="group" aria-label={ASK_COPY.starters} data-ask-starters="true" className="flex flex-wrap gap-2 border-t border-border px-3 pt-3">
+      {simplifiedEmpty && draft.text.length === 0 && !showHelp ? <div role="group" aria-label={ASK_COPY.starters} data-ask-starters="true" className="flex flex-wrap gap-2 border-t border-border px-3 pt-3">
         {starters.map(starter => <button type="button" key={starter.id} className={`${ASK_CONTROL_CLASS} rounded-full`} onClick={() => chooseStarter(starter.text)}>{starter.label}</button>)}
       </div> : null}
       <AskComposer text={draft.text} continuation={view.brief !== null} canSubmit={canSubmit}
@@ -355,5 +354,20 @@ export function AskExperience(props: AskExperienceProps) {
         onCompositionChange={value => {
           composingRef.current = value; setComposing(value); onComposerCompositionChange?.(value);
         }} />
+      {/* Ask's one disclosure, below the box. Before a first request it also carries the view switcher and
+          involvement; the older workspace is always here, never in the conversation itself. Both data attributes
+          name this one element: it is what the header's options and Advanced Details became. */}
+      {simplifiedEmpty || slots?.advanced || slots?.legacySwitch ? <details data-ask-advanced="true" data-ask-header-options="true"
+        className="border-t border-border bg-panel" onToggle={event => setOptionsOpen(event.currentTarget.open)}>
+        <summary className="focus-ring min-h-11 cursor-pointer px-3 py-3 text-[12px] text-primary">{ASK_COPY.moreOptions}</summary>
+        <div className="grid max-h-[50vh] gap-3 overflow-y-auto overscroll-contain border-t border-border p-3">
+          {simplifiedEmpty ? <AskHeaderOptions view={view} activeBody={displayBody} onBodyChange={changeBody} onInput={input => { emit(input); }}
+            bodyId={`${id}-body`} conversationButtonRef={conversationButtonRef} /> : null}
+          {simplifiedEmpty ? <p className="text-[12px] leading-5 text-secondary">{ASK_COPY.conversationEmptyBody}</p> : null}
+          {simplifiedEmpty ? <p className="text-[12px] leading-5 text-secondary">{ASK_COPY.conversationEmptyExample}</p> : null}
+          {slots?.legacySwitch}
+          {slots?.advanced}
+        </div>
+      </details> : null}
     </>} />;
 }

@@ -13,7 +13,8 @@ import { publishAskWorkspaceDraft, useAskWorkspaceDraftStore } from '@/lib/shell
 import { useAgentWorkspaceStore, openAgentWorkspace } from '@/lib/shell/agentWorkspaceLayout';
 import { publishProjectContextHandoffV1, useProjectContextHandoffStore } from '@/lib/shell/projectContextHandoff';
 import { CREATIVE_PARTNER_HOST_COPY as HOST_COPY } from './creativePartnerHostCopy';
-import { ASK_COPY, ASK_IMAGE_STARTERS } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import { ASK_COPY, ASK_IMAGE_STARTERS, ASK_STARTERS } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import { GENERAL_IMAGE_COPY } from '@/ui/automation/agentRun/generalImage/generalImageCopy';
 import type { CreativeAssignmentInputContextV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import type { DemonstrationWorkspaceControllerV1 } from '@/ui/automation/agentRun/creative/partner/demonstration/demonstrationWorkspaceController';
 import { demonstrationWorkspaceFixtureV1 } from '@/ui/automation/agentRun/creative/partner/demonstration/demonstrationWorkspaceFixtures';
@@ -494,19 +495,52 @@ describe('Ask production workspace host', () => {
     expect(useAgentWorkspaceStore.getState().surface).toBe('legacy');
   });
 
-  it('carries one guarded Agent Run exit, inside Advanced Details before a first request', async () => {
+  it('carries one guarded Agent Run exit, inside More Options below the box', async () => {
     sessionFixture();
     useAgentWorkspaceStore.setState({ surface: 'ask', open: true });
     render(<CreativePartnerWorkspaceHost active presentation="column" onLegacy={vi.fn()} />);
     await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
 
     const legacy = screen.getByRole('button', { name: HOST_COPY.legacy });
-    // ASK1 (owner direction, 2026-11-12): the first screen is the photo, starters and composer, so the exit to the older
-    // workspace is one disclosure away until a request exists.
+    // ASK6: the exit to the older workspace is inside Ask's one disclosure, below the box, before and after a request.
     const disclosure = legacy.closest('details');
-    expect(disclosure).toBe(screen.getByText(ASK_COPY.advanced).closest('details'));
+    expect(disclosure).toBe(screen.getByText(ASK_COPY.moreOptions).closest('details'));
+    expect(disclosure?.closest('[data-ask-composer-band="true"]')).not.toBeNull();
     expect(screen.getByText(HOST_COPY.legacyMeaning)).not.toBeNull();
     expect(screen.getAllByRole('button', { name: HOST_COPY.legacy })).toHaveLength(1);
+  });
+
+  /**
+   * ASK6 change 1, measured on the real host with a seven-layer photo open (the sample document's shape). Before this
+   * round the same screen showed five buttons (Show Editor Panels, Set Up the Engine, Flatten Image, Clear Unsent
+   * Words, Show Me) and two disclosures; with a one-layer photo it showed nine buttons. "Visible" excludes anything
+   * hidden, `sr-only`, or inside a closed disclosure other than its summary.
+   */
+  it('shows the header, starters, the box and its send before a first request, and the blockers after one', async () => {
+    sessionFixture();
+    Object.assign(actions, { flattenImage: vi.fn() });
+    const base = createBlankDocument(9, 5, 'Sample');
+    useEditorStore.setState({ document: { ...base, layers: Array.from({ length: 7 }, (_, index) => ({ ...base.layers[0]!, id: `layer-${index.toString()}` })) } });
+    try {
+      render(<CreativePartnerWorkspaceHost active presentation="column" onLegacy={vi.fn()} />);
+      const composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
+      const shown = (element: Element) => !element.closest('[hidden]') && !element.closest('.sr-only')
+        && !(element.parentElement?.closest('details:not([open])') && !element.closest('summary'));
+      const root = document.querySelector('[data-ask-experience="true"]')!;
+      const visible = (selector: string) => [...root.querySelectorAll(selector)].filter(shown);
+      expect(visible('button').map(button => button.getAttribute('aria-label') ?? button.textContent))
+        .toEqual([ASK_COPY.showEditorPanels, ...ASK_STARTERS.map(starter => starter.label), ASK_COPY.submit]);
+      expect(visible('input, textarea, select')).toEqual([composer]);
+      expect(visible('details').map(details => details.querySelector('summary')?.textContent)).toEqual([ASK_COPY.moreOptions]);
+      expect(visible('h2').map(heading => heading.textContent)).toEqual([ASK_COPY.title]);
+      expect(screen.queryByRole('button', { name: GENERAL_IMAGE_COPY.launch })).toBeNull();
+
+      // Sent: the request is answered with the layer notice and the engine entry, each with its one button.
+      fireEvent.change(composer, { target: { value: 'Put it on white' } });
+      fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submit }));
+      expect(await screen.findByRole('button', { name: ASK_COPY.flattenImage })).toBeTruthy();
+      expect(screen.getByRole('button', { name: GENERAL_IMAGE_COPY.launch })).toBeTruthy();
+    } finally { delete (actions as { flattenImage?: unknown }).flattenImage; }
   });
 
   it('keeps pre-request area and treatment controls out of the initial Ask view', async () => {

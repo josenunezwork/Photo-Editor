@@ -40,5 +40,5 @@ export const PROTECTED_AREA_COPY = Object.freeze({
   optionsTitle: 'What you can do instead',
   optionRevise: 'Revise one of the areas you already reviewed.',
   optionRemove: 'Remove a treatment you have not kept yet.',
-  optionFinish: 'Finish this assignment and start a new one from the photo you kept.',
+  optionFinish: 'Finish this request and start a new one from the photo you kept.',
 });
