@@ -184,12 +184,30 @@ test('Essentials and Pro stay usable without viewport overflow at a narrow deskt
   const essentials = await canvasArtifact(page, testInfo, 'narrow-essentials');
   expect((await getStatus(page)).experienceMode).toBe('essentials');
   await assertNoViewportOverflow(page);
+  const rail = page.locator('aside[aria-label="Editor tools"]');
+  const railWidth = () => rail.evaluate((element) => element.getBoundingClientRect().width);
+  const essentialsRail = await railWidth();
+  const essentialsCanvas = await readCanvasSize(page);
 
   await page.getByRole('button', { name: /Switch to Pro workspace/ }).click();
   await expect(page.locator('html')).toHaveAttribute('data-experience', 'pro');
   await expect
     .poll(async () => (await getStatus(page)).experienceMode)
     .toBe('pro');
+  await settleRender(page);
+  await assertNoViewportOverflow(page);
+
+  // Pro's 26 tools take two rail columns at this height, so its rail is wider
+  // than Essentials' and the canvas box narrows; an untouched fit refits to it.
+  // Widen the window by exactly the rail's growth so both captures frame the
+  // same box: an equal box must render equal document pixels.
+  await expect(rail).toHaveAttribute('data-tool-columns', '2');
+  const viewport = page.viewportSize()!;
+  await page.setViewportSize({
+    width: viewport.width + Math.round((await railWidth()) - essentialsRail),
+    height: viewport.height,
+  });
+  await expect.poll(() => readCanvasSize(page)).toEqual(essentialsCanvas);
   await settleRender(page);
   const pro = await canvasArtifact(page, testInfo, 'narrow-pro');
 
@@ -690,34 +708,62 @@ test('the canvas keeps the document framed when the viewport shrinks: an untouch
 });
 
 /**
- * The Pro rail lists all 26 tools in one column — 1,036 px of buttons in a box
- * the window bounds to roughly 490 px at 1280 x 720 — and `overflow-y-auto`
- * scrolled it silently, so seven tools sat below the fold with nothing saying
- * so. `expectWithinViewport` above compares only `box.x` against the viewport
- * width, so vertical overflow of the rail was guarded by nothing.
+ * The Pro rail lists 26 tools. One column is 1,036 px of buttons in a box the
+ * window bounds to roughly 490 px at 1280 x 720, and `overflow-y-auto` used to
+ * scroll it silently. When one column does not fit, the rail becomes two
+ * column-major columns (`data-tool-columns="2"`); with a fine pointer that fits
+ * every tool at 1280 x 900 and 1280 x 720, so neither chevron renders. Only
+ * where two columns still do not fit — a coarse pointer's 44 px targets, or a
+ * phone — does the rail cue its overflow with chevrons, which is the second
+ * test below. `expectWithinViewport` above compares only `box.x` against the
+ * viewport width, so vertical overflow of the rail is guarded only here.
  *
- * The affordance is self-withdrawing, which is what the Essentials half pins: a
- * column that fits must render neither chevron.
+ * The affordance is self-withdrawing, which is what the fitting halves pin: a
+ * rail that fits must render neither chevron.
  */
-test('the tool rail cues its own vertical overflow, and shows nothing when the column fits', async ({
+const toolRail = (page: Page) => {
+  const rail = page.locator('aside[aria-label="Editor tools"]');
+  const column = rail.getByRole('toolbar', { name: 'Editor tools' });
+  return {
+    column,
+    columnMetrics: async (): Promise<{ box: number; content: number }> =>
+      column.evaluate((element) => ({ box: element.clientHeight, content: element.scrollHeight })),
+    rail,
+    // `exact` keeps `Show more tools` off the Essentials overflow menu trigger,
+    // whose own accessible name is `More tools`.
+    showMore: rail.getByRole('button', { exact: true, name: TOOLBAR_COPY.next }),
+    showPrevious: rail.getByRole('button', { exact: true, name: TOOLBAR_COPY.previous }),
+    // Every direct tool button, and how many sit wholly inside the rail's visible box.
+    visibleTools: async (): Promise<{ total: number; visible: number }> =>
+      column.evaluate((element) => {
+        const box = element.getBoundingClientRect();
+        const top = box.top + element.clientTop;
+        const bottom = top + element.clientHeight;
+        const tools = Array.from(element.children).filter((child) => child.tagName === 'BUTTON');
+        return {
+          total: tools.length,
+          visible: tools.filter((tool) => {
+            const rect = tool.getBoundingClientRect();
+            return rect.top >= top - 1 && rect.bottom <= bottom + 1;
+          }).length,
+        };
+      }),
+  };
+};
+
+test('the tool rail fits every Pro tool in two columns on a fine pointer, and shows no chevron when it fits', async ({
   page,
 }) => {
   const browserErrors = collectBrowserErrors(page);
-  // 1280 x 900, not 720: the Essentials column measures ~527px (12 tools, plus
-  // the separator and the More trigger, which UX7 pinned to the bottom of the
-  // scroller), which does NOT fit the 472px box a 720px window leaves it. The
-  // negative half needs a window where the column really does fit, or it
+  // 1280 x 900, not 720, for Essentials: its column measures ~527px (12 tools,
+  // plus the separator and the More trigger, which UX7 pinned to the bottom of
+  // the scroller), which does NOT fit the 472px box a 720px window leaves it.
+  // The negative half needs a window where the column really does fit, or it
   // asserts the affordance away at a size that needs it.
   await page.setViewportSize({ width: 1280, height: 900 });
   await openFreshEditor(page);
   await openLayeredSample(page);
-
-  const rail = page.locator('aside[aria-label="Editor tools"]');
-  const column = rail.getByRole('toolbar', { name: 'Editor tools' });
-  const showMore = rail.getByRole('button', { exact: true, name: TOOLBAR_COPY.next });
-  const showPrevious = rail.getByRole('button', { exact: true, name: TOOLBAR_COPY.previous });
-  const columnMetrics = async (): Promise<{ box: number; content: number }> =>
-    column.evaluate((element) => ({ box: element.clientHeight, content: element.scrollHeight }));
+  const { columnMetrics, rail, showMore, showPrevious, visibleTools } = toolRail(page);
 
   // Quiet ground: the chevrons are decided by the rail's own ResizeObserver, so
   // wait on the measurement they are derived from rather than on the controls
@@ -732,118 +778,149 @@ test('the tool rail cues its own vertical overflow, and shows nothing when the c
     'the Essentials column (12 tools plus the More trigger) should fit its '
       + essentials.box.toString() + 'px box',
   ).toBeLessThanOrEqual(essentials.box + 1);
-  // `exact` keeps `Show more tools` off the Essentials overflow menu trigger,
-  // whose own accessible name is `More tools`.
   await expect(showMore).toHaveCount(0);
   await expect(showPrevious).toHaveCount(0);
 
-  // The same rail, the same window: Pro's 26 tools do not fit, so the
-  // affordance arrives. Both directions are proven at one size.
+  // The same rail, the same window: Pro's 26 tools do not fit one column, so
+  // the rail takes two, and every tool is in view with no chevron.
   await page.getByRole('button', { name: /Switch to Pro workspace/ }).click();
   await expect(page.locator('html')).toHaveAttribute('data-experience', 'pro');
-  await expect
-    .poll(async () => {
-      const metrics = await columnMetrics();
-      return metrics.content > metrics.box + 1;
-    })
-    .toBe(true);
-  await expect(showMore).toBeVisible();
-  await expect(showPrevious).toBeDisabled();
-
-  await page.setViewportSize({ width: 1280, height: 720 });
-  await expect
-    .poll(async () => {
-      const metrics = await columnMetrics();
-      return metrics.content > metrics.box + 1;
-    })
-    .toBe(true);
-  await expect(showMore).toBeVisible();
-  await expect(showPrevious).toBeDisabled();
-
-  // Page to the far end. The control disarms itself when the column runs out,
-  // which is also the signal that the last tool has arrived.
-  //
-  // Each press starts a SMOOTH scroll (`scrollBehavior()` in Toolbar.tsx returns
-  // 'smooth' unless the context asks for reduced motion), so the real signal to
-  // wait on between presses is the scroll position advancing — not the button's
-  // own disabled state, which cannot settle until the animation lands. Pressing
-  // again mid-animation is what raced this under two-worker load.
-  const scrollState = async (): Promise<{ max: number; top: number }> =>
-    column.evaluate((element) => ({
-      max: element.scrollHeight - element.clientHeight,
-      top: element.scrollTop,
-    }));
-  /**
-   * The landed scroll position, not merely a moved one.
-   *
-   * "The scroll advanced" and "the scroll finished advancing" are different
-   * signals, and reading the loop's `before` on the first is what raced this
-   * under two-worker load: `before.top` samples short of `max`, the break test
-   * therefore says "keep going", `toBeEnabled` passes while the animation is
-   * still in flight, and by the time the click hit-tests, the scroll has landed
-   * and `Show more tools` has correctly disarmed itself (`atEnd` in Toolbar.tsx
-   * uses the same `scrollTop >= max - 1` threshold this loop does). The click
-   * then waits out the whole test timeout against a control that is right to be
-   * disabled. Settle on the page's own frames instead: a scrollTop identical
-   * across consecutive rAF pairs is a landed animation, and a slow machine
-   * observes a LONGER real window rather than racing a fixed delay.
-   */
-  const settledScrollState = async (): Promise<{ max: number; top: number }> => {
-    let previous = await scrollState();
+  for (const height of [900, 720]) {
+    await page.setViewportSize({ width: 1280, height });
+    await expect(rail).toHaveAttribute('data-tool-columns', '2');
+    await expect
+      .poll(visibleTools, 'every Pro tool is visible at 1280 x ' + height.toString() + ' on a fine pointer')
+      .toEqual({ total: 26, visible: 26 });
     await expect
       .poll(async () => {
-        await page.evaluate(() => new Promise<void>((resolve) => {
-          window.requestAnimationFrame(() => window.requestAnimationFrame(() => resolve()));
-        }));
-        const current = await scrollState();
-        const settled = current.top === previous.top;
-        previous = current;
-        return settled;
+        const metrics = await columnMetrics();
+        return metrics.content <= metrics.box + 1;
       })
       .toBe(true);
-    return previous;
-  };
-
-  for (let press = 0; press < 12; press += 1) {
-    const before = await settledScrollState();
-
-    if (before.top >= before.max - 1) {
-      break;
-    }
-
-    await expect(showMore).toBeEnabled();
-    await showMore.click();
-    await expect
-      .poll(async () => (await scrollState()).top)
-      .toBeGreaterThan(before.top);
+    await expect(showMore).toHaveCount(0);
+    await expect(showPrevious).toHaveCount(0);
   }
 
-  await expect
-    .poll(async () => {
-      const state = await scrollState();
+  browserErrors.assertClean();
+});
 
-      return state.top >= state.max - 1;
-    })
-    .toBe(true);
-  await expect(showMore).toBeDisabled();
-  await expect(showPrevious).toBeEnabled();
-  await expect(
-    page.getByRole('button', { exact: true, name: 'Hand tool, shortcut H' }),
-  ).toBeInViewport();
+test.describe('at 1280 x 720 with a coarse pointer', () => {
+  // `hasTouch` alone makes `(pointer: coarse)` true. The 44 px coarse targets
+  // keep two columns too tall for this window, so here the rail must cue its
+  // overflow.
+  test.use({ hasTouch: true, viewport: { width: 1280, height: 720 } });
 
-  await test.step('375px keeps the affordance', async () => {
-    await page.setViewportSize({ width: 375, height: 812 });
-    await dismissInspectorDrawer(page);
+  test('the Pro tool rail cues its own vertical overflow where two columns still do not fit', async ({ page }) => {
+    const browserErrors = collectBrowserErrors(page);
+    await openFreshEditor(page);
+    await openLayeredSample(page);
+    expect(
+      await page.evaluate(() => window.matchMedia('(pointer: coarse)').matches),
+      'this case is the coarse-pointer tier at desktop width',
+    ).toBe(true);
+    const { column, columnMetrics, rail, showMore, showPrevious, visibleTools } = toolRail(page);
+    await expect(rail).toHaveAttribute('data-document-state', 'ready');
+    await expect.poll(async () => (await columnMetrics()).box).toBeGreaterThan(0);
+    await settleRender(page);
+
+    await page.getByRole('button', { name: /Switch to Pro workspace/ }).click();
+    await expect(page.locator('html')).toHaveAttribute('data-experience', 'pro');
     await expect
       .poll(async () => {
         const metrics = await columnMetrics();
         return metrics.content > metrics.box + 1;
       })
       .toBe(true);
+    const cut = await visibleTools();
+    expect(cut.total).toBe(26);
+    expect(cut.visible, 'some Pro tools sit below the fold on a coarse pointer').toBeLessThan(26);
     await expect(showMore).toBeVisible();
-  });
+    await expect(showPrevious).toBeDisabled();
 
-  browserErrors.assertClean();
+    // Page to the far end. The control disarms itself when the column runs out,
+    // which is also the signal that the last tool has arrived.
+    //
+    // Each press starts a SMOOTH scroll (`scrollBehavior()` in Toolbar.tsx returns
+    // 'smooth' unless the context asks for reduced motion), so the real signal to
+    // wait on between presses is the scroll position advancing — not the button's
+    // own disabled state, which cannot settle until the animation lands. Pressing
+    // again mid-animation is what raced this under two-worker load.
+    const scrollState = async (): Promise<{ max: number; top: number }> =>
+      column.evaluate((element) => ({
+        max: element.scrollHeight - element.clientHeight,
+        top: element.scrollTop,
+      }));
+    /**
+     * The landed scroll position, not merely a moved one.
+     *
+     * "The scroll advanced" and "the scroll finished advancing" are different
+     * signals, and reading the loop's `before` on the first is what raced this
+     * under two-worker load: `before.top` samples short of `max`, the break test
+     * therefore says "keep going", `toBeEnabled` passes while the animation is
+     * still in flight, and by the time the click hit-tests, the scroll has landed
+     * and `Show more tools` has correctly disarmed itself (`atEnd` in Toolbar.tsx
+     * uses the same `scrollTop >= max - 1` threshold this loop does). The click
+     * then waits out the whole test timeout against a control that is right to be
+     * disabled. Settle on the page's own frames instead: a scrollTop identical
+     * across consecutive rAF pairs is a landed animation, and a slow machine
+     * observes a LONGER real window rather than racing a fixed delay.
+     */
+    const settledScrollState = async (): Promise<{ max: number; top: number }> => {
+      let previous = await scrollState();
+      await expect
+        .poll(async () => {
+          await page.evaluate(() => new Promise<void>((resolve) => {
+            window.requestAnimationFrame(() => window.requestAnimationFrame(() => resolve()));
+          }));
+          const current = await scrollState();
+          const settled = current.top === previous.top;
+          previous = current;
+          return settled;
+        })
+        .toBe(true);
+      return previous;
+    };
+
+    for (let press = 0; press < 12; press += 1) {
+      const before = await settledScrollState();
+
+      if (before.top >= before.max - 1) {
+        break;
+      }
+
+      await expect(showMore).toBeEnabled();
+      await showMore.click();
+      await expect
+        .poll(async () => (await scrollState()).top)
+        .toBeGreaterThan(before.top);
+    }
+
+    await expect
+      .poll(async () => {
+        const state = await scrollState();
+
+        return state.top >= state.max - 1;
+      })
+      .toBe(true);
+    await expect(showMore).toBeDisabled();
+    await expect(showPrevious).toBeEnabled();
+    await expect(
+      page.getByRole('button', { exact: true, name: 'Hand tool, shortcut H' }),
+    ).toBeInViewport();
+
+    // A 375 x 812 phone gives the rail more height than this window does, and
+    // two columns fit there, so the affordance withdraws itself again.
+    await test.step('375px fits two columns and withdraws the affordance', async () => {
+      await page.setViewportSize({ width: 375, height: 812 });
+      await dismissInspectorDrawer(page);
+      await expect(rail).toHaveAttribute('data-tool-columns', '2');
+      await expect.poll(visibleTools).toEqual({ total: 26, visible: 26 });
+      await expect(showMore).toHaveCount(0);
+      await expect(showPrevious).toHaveCount(0);
+    });
+
+    browserErrors.assertClean();
+  });
 });
 
 /**

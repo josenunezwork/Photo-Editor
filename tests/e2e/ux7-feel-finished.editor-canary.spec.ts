@@ -733,7 +733,7 @@ test.describe('UX7 at 1440 x 900 on a fine pointer', () => {
     // --- Open Recent, from File. On a fresh profile the MRU is empty — opening
     // the sample records no recent file (`rememberRecentFile` is called by the
     // real file and export paths only) — so the dialog's first useful control
-    // is the empty state's own action, which is what `initialFocusRef` selects.
+    // is the footer's Open…, the one action left, which is what `initialFocusRef` selects.
     const fileMenu = await openMenu(page, 'File');
     await page.getByRole('menuitem', { name: /^Open Recent…/ }).click();
     const recent = page.getByRole('dialog', { exact: true, name: 'Open Recent' });
@@ -742,7 +742,7 @@ test.describe('UX7 at 1440 x 900 on a fine pointer', () => {
     const recentSearch = recent.getByRole('searchbox', { exact: true, name: 'Search recent files' });
     const firstUseful = await recentSearch.count() > 0
       ? recentSearch
-      : recent.locator('div[class*="border-dashed"]').getByRole('button');
+      : recent.getByRole('button', { exact: true, name: 'Open…' });
     await expect(firstUseful, 'Open Recent opens on its first useful control').toBeFocused();
     await recent.press('Escape');
     await expect(recent).toBeHidden();

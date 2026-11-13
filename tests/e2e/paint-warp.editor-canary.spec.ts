@@ -582,9 +582,21 @@ test('sample, comparison, mode toggle, and project roundtrip preserve the render
   const comparisonClosed = await canvasArtifact(page, testInfo, 'sample-comparison-closed');
   expectCanvasArtifactsEqual(comparisonClosed, canonical);
 
+  const rail = page.locator('aside[aria-label="Editor tools"]');
+  const railWidth = () => rail.evaluate((element) => element.getBoundingClientRect().width);
+  const canvasWidth = async () => (await mainCanvas(page).boundingBox())?.width ?? 0;
+  const essentialsRail = await railWidth();
+  const essentialsCanvas = await canvasWidth();
   await page.getByRole('button', { name: /Switch to Pro workspace/ }).click();
   await expect(page.locator('html')).toHaveAttribute('data-experience', 'pro');
   await expect.poll(async () => (await getStatus(page)).experienceMode).toBe('pro');
+  // Pro's 26 tools take two rail columns at this height, so the canvas box narrows and an
+  // untouched fit refits. Widen the window by the rail's growth so the capture frames the
+  // same box as the Essentials one: the mode toggle itself must not change a pixel.
+  await expect(rail).toHaveAttribute('data-tool-columns', '2');
+  const viewport = page.viewportSize()!;
+  await page.setViewportSize({ width: viewport.width + Math.round((await railWidth()) - essentialsRail), height: viewport.height });
+  await expect.poll(canvasWidth).toBe(essentialsCanvas);
   await settleRender(page);
   const proMode = await canvasArtifact(page, testInfo, 'sample-pro-mode');
   expectCanvasArtifactsEqual(proMode, canonical);

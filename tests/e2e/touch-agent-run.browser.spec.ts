@@ -556,7 +556,9 @@ test('triages a milestone review at 375px with real touch input and no gesture c
   targetHandle = await activeAgentLayerHandle(page);
 
   // --- §3.7 step 1: containment. The workspace below 900px is a real modal
-  // sheet whose width is min(520, 100vw - --toolbar-w) = 323px at 375.
+  // sheet whose width is min(520, 100vw - --toolbar-w). The Pro rail is one
+  // 52 px column, or two (88 px) when one does not fit the window's height, as
+  // at 375 x 812, so read the rail's own width rather than assume it.
   const sheet = page.locator('[data-agent-workspace-sheet="open"]');
   await expect(sheet).toBeVisible();
   await expect(page.getByRole('dialog', { name: 'Agent Run' })).toHaveAttribute(
@@ -566,7 +568,8 @@ test('triages a milestone review at 375px with real touch input and no gesture c
   await assertNoViewportOverflow(page);
   const sheetBox = await sheet.boundingBox();
   expect(sheetBox).not.toBeNull();
-  expect(Math.abs((sheetBox?.width ?? 0) - 323)).toBeLessThanOrEqual(1);
+  const toolbarWidth = await page.locator('aside[aria-label="Editor tools"]').evaluate((element) => element.getBoundingClientRect().width);
+  expect(Math.abs((sheetBox?.width ?? 0) - Math.min(520, 375 - toolbarWidth))).toBeLessThanOrEqual(1);
 
   // Drive turn 1 to its proposal review.
   await workspace

@@ -22,6 +22,7 @@ import { expect, test } from '@playwright/test';
 import { writePsdUint8Array, type Psd } from 'ag-psd';
 import { dimensionText } from '@/lib/shell/copyFormat';
 import { EXPORT_WORKSPACE_COPY, exportPresetSaved, exportSelectedActionLabel } from '@/ui/dialogs/exportWorkspaceCopy';
+import { EXPORT_MORE_OPTIONS_LABEL } from '@/ui/dialogs/exportMoreOptions';
 import { EXPORT_BYTE_LIMIT_COPY } from '@/ui/dialogs/exportByteLimitCopy';
 import { EXPORT_FORMAT_SET_COPY } from '@/ui/dialogs/exportFormatSetCopy';
 import { EXPORT_DELIVERY_RECEIPT_OWNER_COPY } from '@/ui/dialogs/exportDeliveryReceiptOwnerCopy';
@@ -366,6 +367,11 @@ test('PSD opens as a layered document tab and exports the truthful common subset
   await expect(exportScale).toBeFocused();
   await exportScale.press('Enter');
   await expect(exportDialog).toBeVisible();
+  // Essentials opens the simple form; the size queue, scope and metadata below live in the full form,
+  // and the choice is remembered for the reopenings that follow.
+  await expect(exportDialog).toHaveAttribute('data-export-form', 'simple');
+  await exportDialog.getByRole('button', { name: EXPORT_MORE_OPTIONS_LABEL, exact: true }).click();
+  await expect(exportDialog).toHaveAttribute('data-export-form', 'full');
 
   // D6-1 — the size queue, the metadata and the scope are all configured on
   // this one surface, so an Escape meant to undo a mistyped scale must not take
@@ -498,7 +504,8 @@ test('PSD opens as a layered document tab and exports the truthful common subset
   const layeredExportDialog = page.getByRole('dialog', { name: LAYERED_EXPORT_DIALOG_COPY.title, exact: true });
   await expect(layeredExportDialog.getByRole('textbox', { name: LAYERED_EXPORT_DIALOG_COPY.fileName, exact: true })).toHaveValue('layered-import');
   const downloadExport = layeredExportDialog.getByRole('button', { name: LAYERED_EXPORT_DIALOG_COPY.download, exact: true });
-  await expect(downloadExport).toHaveAttribute('aria-disabled', 'true');
+  // One step per phase: Download Export appears only once a file is prepared.
+  await expect(downloadExport).toHaveCount(0);
   expect(layeredDownloadCount).toBe(0);
   await layeredExportDialog.getByRole('button', { name: LAYERED_EXPORT_DIALOG_COPY.prepare, exact: true }).click();
   await expect(layeredExportDialog.getByRole('status')).toHaveText(LAYERED_EXPORT_DIALOG_COPY.ready);
@@ -525,7 +532,9 @@ test('PSD opens as a layered document tab and exports the truthful common subset
   expect(layeredDownloadCount).toBe(1);
   page.off('download', recordLayeredDownload);
   await expect(layeredExportDialog).toBeVisible();
-  await expect(downloadExport).toHaveAttribute('aria-disabled', 'true');
+  // Finished: Done is the footer's only step, so a second download cannot be requested.
+  await expect(downloadExport).toHaveCount(0);
+  await expect(layeredExportDialog.getByRole('button', { name: LAYERED_EXPORT_DIALOG_COPY.prepare, exact: true })).toHaveCount(0);
   await layeredExportDialog.getByRole('button', { name: LAYERED_EXPORT_DIALOG_COPY.done, exact: true }).click();
   await expect(layeredExportDialog).toBeHidden();
 
@@ -560,6 +569,10 @@ test('Export for Web shows a four-digit dimension in full, orders the right colu
   // Gate on quiet ground, BEFORE anything is measured or clicked: the dialog
   // renders a live composite, and a layout read taken mid-render measures the
   // loading veil's geometry rather than the settled field's.
+  await expect(exportDialog.locator('[data-export-preview]')).toHaveAttribute('data-export-preview', 'ready');
+  // Essentials opens the simple form; every section pinned below is the full form's.
+  await exportDialog.getByRole('button', { name: EXPORT_MORE_OPTIONS_LABEL, exact: true }).click();
+  await expect(exportDialog).toHaveAttribute('data-export-form', 'full');
   await expect(exportDialog.locator('[data-export-preview]')).toHaveAttribute('data-export-preview', 'ready');
 
   // ExportDialog places delivery history before the draft and keeps limits and

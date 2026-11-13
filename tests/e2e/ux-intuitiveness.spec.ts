@@ -32,7 +32,11 @@ test('primary New Canvas opens the canonical New Document setup', async ({ page 
 
   const dialog = page.getByRole('dialog', { name: 'New Document' });
   await expect(dialog).toBeVisible();
-  await expect(dialog.getByText('1600 × 1000 px · 72 DPI · Transparent background')).toBeVisible();
+  // The dialog shows its canonical setup in the fields themselves; no summary line restates them.
+  await expect(dialog.getByRole('spinbutton', { name: 'Width in pixels', exact: true })).toHaveValue('1600');
+  await expect(dialog.getByRole('spinbutton', { name: 'Height in pixels', exact: true })).toHaveValue('1000');
+  await expect(dialog.getByRole('spinbutton', { name: 'DPI', exact: true })).toHaveValue('72');
+  await expect(dialog.getByRole('combobox', { name: 'Document fill', exact: true })).toHaveText('Transparent');
   await expect(dialog.getByRole('button', { name: 'Create', exact: true })).toBeVisible();
   expect((await getStatus(page)).document).toBeNull();
 

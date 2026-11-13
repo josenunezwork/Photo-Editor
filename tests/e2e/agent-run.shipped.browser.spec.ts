@@ -4,6 +4,7 @@ import { join, sep } from 'node:path';
 import { expect, test, type BrowserContext, type Locator, type Page } from '@playwright/test';
 import { inspectLibraryProjectBriefGoalBlockV1 } from '@/lib/automation/agent/brief/agentBriefProjectCompiler';
 import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
+import { RECOVERY_REVIEW_COPY } from '@/ui/canvas/recoverySessionCopy';
 import { AGENT_INTAKE_MARK_COPY } from '@/ui/automation/agentRun/autopilot/autopilotCopy';
 import { AGENT_PLAN_LOCAL_PREVIEW_CONSENT_COPY } from '@/ui/automation/agentRun/workspace/copy';
 import { ASK_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
@@ -1115,14 +1116,15 @@ function shippedBriefGoalBlock(): string {
 /**
  * A reload can land on the recovery prompt when the previous tab was dirty.
  * It is an ordinary Radix dialog, so everything behind it goes `aria-hidden`
- * and the hub's own controls resolve to empty accessible names. Answer it the
- * way eight legacy specs already do, and only when it is actually there.
+ * and the hub's own controls resolve to empty accessible names. Answer it only
+ * when it is actually there.
  */
 async function dismissShippedRecoveryPrompt(page: Page): Promise<void> {
-  const restore = page.getByRole('dialog', { name: 'Restore previous tabs?' });
-  if (await restore.isVisible()) {
-    await restore.getByRole('button', { name: 'Discard' }).click();
-    await expect(restore).toHaveCount(0);
+  // Not Now keeps the checkpoints and closes the review without restoring a tab over the hub.
+  const review = page.getByRole('dialog', { name: RECOVERY_REVIEW_COPY.label });
+  if (await review.isVisible()) {
+    await review.getByRole('button', { name: RECOVERY_REVIEW_COPY.notNow, exact: true }).click();
+    await expect(review).toHaveCount(0);
   }
 }
 

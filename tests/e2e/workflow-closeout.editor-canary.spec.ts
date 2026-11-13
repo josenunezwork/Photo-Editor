@@ -7,7 +7,7 @@ import { getOpDefinition } from '@/engine/ops/registry';
 import { DOCUMENT_CLOSE_REVIEW_COPY as CLOSE } from '@/ui/canvas/document-close-review-lazy/documentCloseReviewCopy';
 import { EXPORT_DELIVERY_RECEIPT_COPY as RECEIPT } from '@/ui/dialogs/export-delivery-review-lazy/exportDeliveryReceiptCopy';
 import { EXPORT_DELIVERY_RECEIPT_OWNER_COPY as DELIVERY } from '@/ui/dialogs/exportDeliveryReceiptOwnerCopy';
-import { exportSelectedActionLabel, EXPORT_WORKSPACE_COPY as EXPORT } from '@/ui/dialogs/exportWorkspaceCopy';
+import { exportPrimaryActionLabel, EXPORT_WORKSPACE_COPY as EXPORT } from '@/ui/dialogs/exportWorkspaceCopy';
 import { DOCUMENT_NAVIGATOR_COPY as FINDER } from '@/ui/layout/documentNavigatorCopy';
 import { REUSE_REVIEW_COPY as REUSE } from '@/ui/panels/effect-settings-reuse-lazy/effectSettingsReuseCopy';
 import { LAYER_PHOTOGRAPHIC_MERGE_REVIEW_COPY as MERGE } from '@/ui/panels/layer-photographic-merge-lazy/layerPhotographicMergeReviewCopy';
@@ -318,7 +318,9 @@ test('successful PNG delivery stays open, requires deliberate fresh configuratio
   const dialog = page.getByRole('dialog', { name: 'Export for Web', exact: true });
   const scale = dialog.getByRole('spinbutton', { name: EXPORT.scale, exact: true });
   await expect(scale).toBeFocused();
-  const exportButton = dialog.getByRole('button', { name: exportSelectedActionLabel(1), exact: true });
+  // Essentials' simple form with one file names its primary plain Export.
+  await expect(dialog).toHaveAttribute('data-export-form', 'simple');
+  const exportButton = dialog.getByRole('button', { name: exportPrimaryActionLabel(true, 1, 1), exact: true });
   await expect(exportButton).toBeEnabled();
   const downloadPromise = page.waitForEvent('download');
   await exportButton.press('Enter');
@@ -343,7 +345,7 @@ test('successful PNG delivery stays open, requires deliberate fresh configuratio
   await expect(exportButton).toBeEnabled();
   await expect(dialog.locator('form')).toHaveAttribute('aria-busy', 'false');
   expect(downloadCount).toBe(1);
-  const tooltip = page.getByRole('tooltip', { name: exportSelectedActionLabel(1), exact: true });
+  const tooltip = page.getByRole('tooltip', { name: exportPrimaryActionLabel(true, 1, 1), exact: true });
   await exportButton.hover();
   await expect(tooltip).toBeVisible();
   await exportButton.press('Escape');

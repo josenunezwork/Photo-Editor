@@ -7,6 +7,7 @@ import { join } from 'node:path';
 
 import { expect, test, type Locator, type Page, type Route } from '@playwright/test';
 import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
+import { RECOVERY_REVIEW_COPY } from '@/ui/canvas/recoverySessionCopy';
 import { ASK_ASSESSMENT_COPY, ASK_COPY, ASK_REFUSAL_COPY, ASK_SUPPORT_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { CREATIVE_PARTNER_HOST_COPY } from '@/ui/automation/agentRun/creative/partner/host/creativePartnerHostCopy';
 import { AGENT_PLAN_LOCAL_PREVIEW_CONSENT_COPY } from '@/ui/automation/agentRun/workspace/copy';
@@ -1499,7 +1500,9 @@ test('CP18 agentic Ask: Stop keeps the settled draft, and Continue corrects that
   expect(await agenticStatus(page)).toEqual(f.original);
 
   // Stop. Cancellable work ends and the live execution handles are revoked, but the checked draft
-  // is the last settled view: the assignment reports it stopped and still offers Continue.
+  // is the last settled view: the assignment reports it stopped and still offers Continue. A settled
+  // draft keeps Stop among Ask's options, so open them first.
+  await revealAgenticAskOptions(f.host);
   await f.stop.click();
   await expect(f.host.getByText(ASK_REFUSAL_COPY.cancelled, { exact: true }).first()).toBeVisible();
   await expect(f.resume).toBeEnabled();
@@ -1624,15 +1627,28 @@ function agenticBriefGoalBlock(): string {
 }
 
 /**
+ * Opens Ask's header and advanced options where they are closed: a settled draft keeps Stop
+ * there. A local copy of `revealAskOptions` in `tests/e2e/helpers.ts`, for the reason the module header gives.
+ */
+async function revealAgenticAskOptions(host: Locator): Promise<void> {
+  for (const selector of ['details[data-ask-header-options="true"]', 'details[data-ask-advanced="true"]']) {
+    const details = host.locator(selector);
+    // `:scope >`: the agentic artifact nests the Provider keys disclosure inside these options.
+    if (await details.count() === 1 && await details.getAttribute('open') === null) await details.locator(':scope > summary').click();
+  }
+}
+
+/**
  * A reload can land on the recovery prompt when the previous tab was dirty. It
  * is an ordinary Radix dialog, so everything behind it goes `aria-hidden` and
  * the hub's own controls resolve to empty accessible names.
  */
 async function dismissAgenticRecoveryPrompt(page: Page): Promise<void> {
-  const restore = page.getByRole('dialog', { name: 'Restore previous tabs?' });
-  if (await restore.isVisible()) {
-    await restore.getByRole('button', { name: 'Discard' }).click();
-    await expect(restore).toHaveCount(0);
+  // Not Now keeps the checkpoints and closes the review without restoring a tab over the hub.
+  const review = page.getByRole('dialog', { name: RECOVERY_REVIEW_COPY.label });
+  if (await review.isVisible()) {
+    await review.getByRole('button', { name: RECOVERY_REVIEW_COPY.notNow, exact: true }).click();
+    await expect(review).toHaveCount(0);
   }
 }
 
