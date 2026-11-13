@@ -30,6 +30,8 @@ export const ASK_COPY = Object.freeze({
   starters: 'Starting points',
   quickEditsCan: `Ask’s quick edits can change ${ASK_TREATMENT_LIST}. Try one of these, or reword your request.`,
   quickEditsNeedOneLayer: (layers: number) => `Ask’s quick edits work on a single-layer photo, and this document has ${countNoun(layers, 'layer')}.`,
+  // UX14 A: the photo, not the request, is what the quick edits refused, and the answer is what to do to the photo.
+  quickEditsNeedOpaque: 'Ask’s quick edits work on a photo with no transparent areas; put a filled layer beneath this one and choose Flatten Image, then ask again.',
   flattenImage: 'Flatten Image', flattenMeaning: 'Flattening merges the layers into one. Undo restores them.',
   sendToEngine: 'Send to the Engine', engineCanMeaning: 'The engine works on the whole document as you see it.',
   engineReply: 'Ask’s quick edits can’t make this change, but the image engine can, starting from your words.',

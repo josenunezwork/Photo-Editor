@@ -16,3 +16,11 @@ export function creativeSourcePixelsAreOpaqueV1(snapshot: RawTextureSnapshot | n
   for (let index = 3; index < snapshot.data.length; index += 4) if (snapshot.data[index] !== opaque) return false;
   return true;
 }
+
+/**
+ * UX14 A: a valid native carrier with at least one non-opaque sample. It names why a source was refused so Ask can
+ * say so; it admits nothing. An absent or invalid carrier is not evidence of transparency.
+ */
+export function creativeSourcePixelsAreTranslucentV1(snapshot: RawTextureSnapshot | null): boolean {
+  return creativeNativeColorPixelsAreValidV1(snapshot) && !creativeSourcePixelsAreOpaqueV1(snapshot);
+}

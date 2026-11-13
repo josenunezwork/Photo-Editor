@@ -655,6 +655,27 @@ describe('Ask production workspace host', () => {
     expect((composer as HTMLTextAreaElement).value).toBe('');
   });
 
+  // UX14 A: the survey's "Make it warmer" on a transparent PNG was answered as a request this workflow cannot make. The
+  // photo was the reason; the answer says so and what to do, and keeps the words.
+  it('answers a photo refused for its transparency with what to do to the photo, keeping the words', async () => {
+    const { dispatch, admitSource } = sessionFixture();
+    useEditorStore.setState({ document: createBlankDocument(9, 5, 'Icon') });
+    render(<CreativePartnerWorkspaceHost active presentation="column" onLegacy={vi.fn()} />);
+    const composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
+    admitSource.mockResolvedValueOnce({ code: 'refused', reason: 'unsupported', source: 'translucent' });
+    fireEvent.change(composer, { target: { value: ASK_STARTERS[0]!.text } });
+    fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submit }));
+    expect(await screen.findByText(ASK_COPY.quickEditsNeedOpaque)).toBeTruthy();
+    expect(screen.queryByText(ASK_REFUSAL_COPY.unsupported)).toBeNull();
+    expect(dispatch).not.toHaveBeenCalled();
+    expect((composer as HTMLTextAreaElement).value).toBe(ASK_STARTERS[0]!.text);
+    // Any other refused source keeps its own answer.
+    admitSource.mockResolvedValueOnce({ code: 'refused', reason: 'unsupported' });
+    fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submit }));
+    expect(await screen.findByText(ASK_REFUSAL_COPY.unsupported)).toBeTruthy();
+    expect(screen.queryByText(ASK_COPY.quickEditsNeedOpaque)).toBeNull();
+  });
+
   it('sends a first request to the image engine only while a hand-made setup is remembered (ASK2)', async () => {
     const { generalImageSessionSetup } = await import('@/ui/automation/agentRun/generalImage/generalImageSessionSetup');
     const { dispatch, admitSource } = sessionFixture();

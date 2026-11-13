@@ -19,7 +19,7 @@ import { AskOpenQuestions } from '@/ui/automation/agentRun/creative/partner/acti
 import { useAskOpenQuestionsNavigation } from '@/ui/automation/agentRun/creative/partner/context/useProjectOpenQuestions';
 import { projectAssignmentActivity } from '@/ui/automation/agentRun/creative/partner/activity/activityProjection';
 import { AskCanvasStatus, askCanvasStatusNeedsPersonV1 } from '@/ui/automation/agentRun/creative/partner/AskCanvasStatus';
-import { ASK_CONTROL_CLASS, ASK_REFUSAL_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import { ASK_CONTROL_CLASS, ASK_COPY, ASK_REFUSAL_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { AskOptionAction } from '@/ui/automation/agentRun/creative/partner/askOptionsClose';
 import type { AskBodyView, AskDraft, AskDraftFocusHandoff, AskMessage, AskPresentation, AskProgressiveDisplay, AskRequestDraftRefusal, AskRequestDraftResult } from '@/ui/automation/agentRun/creative/partner/askPresentationTypes';
 import type { CreativePartnerCanvasSessionWithProgressiveV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasHost';
@@ -482,7 +482,7 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
     try {
       const result = await live.admitSource(document);
       if (!mounted.current || sessionRef.current !== live) return false;
-      if (result.code !== 'admitted') { setFailure(ASK_REFUSAL_COPY[result.reason]); return false; }
+      if (result.code !== 'admitted') { setFailure(result.source === 'translucent' ? ASK_COPY.quickEditsNeedOpaque : ASK_REFUSAL_COPY[result.reason]); return false; }
       sourceLabel.current = document.name;
       publishDraft({ ...draftRef.current, context: live.client.getView().inputContext });
       return true;

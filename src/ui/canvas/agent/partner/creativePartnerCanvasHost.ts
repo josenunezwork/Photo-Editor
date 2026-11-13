@@ -18,6 +18,9 @@ import { createLocalRegionMatcherAdapterV1 } from '@/ui/automation/agentRun/crea
 import { createRegionReviewControllerV1, type RegionReviewControllerV1 } from '@/lib/automation/agent/creativePartner/regions/regionReviewController';
 import { applyCreativePartnerProtectionV1, creativePartnerNativeStrategyV1, creativePartnerProtectionAdmittedV1,
   creativePartnerRegionBindingLimitV1, CREATIVE_PARTNER_PROTECTION_BLOCK_REFUSAL_V1 } from '@/lib/automation/agent/creativePartner/regions/regionProtection';
+import { creativeSourcePixelsAreTranslucentV1 } from '@/lib/automation/agent/creative/regions/regionalCandidateAdmission';
+import { creativePreservationAllocationBudgetV1, CREATIVE_MAX_SOURCE_PIXELS_V1 } from '@/lib/automation/agent/creative/regions/regionalPreservationBudget';
+import type { Document } from '@/model/Document';
 import { createId } from '@/model/Layer';
 import { createSelectionFromMask, type PointShape, type Selection } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
@@ -118,6 +121,22 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
   const assignmentId = createId('assignment');
 
   const read = (): Environment | null => { try { return ports.readEnvironment(); } catch { return null; } };
+  /**
+   * UX14 A. Asked only after the adapter refused: is the reason a single raster's transparent pixels? A photo with
+   * transparency was answered as an unsupported request, which sent people looking for other words. This reads the
+   * same layer carrier the adapter's opacity proof reads, within the same allocation bound, and admits nothing.
+   */
+  const translucentSource = (expected: Document): boolean => {
+    try {
+      const live = read();
+      const layer = live?.document === expected && expected.layers.length === 1 ? expected.layers[0]! : null;
+      if (!live || !layer || layer.type !== 'raster' || expected.width * expected.height > CREATIVE_MAX_SOURCE_PIXELS_V1) return false;
+      const storage = live.renderer.deepColorReadbackSupported() ? 'rgba16f-float32' : 'rgba8';
+      if (!creativePreservationAllocationBudgetV1(expected.width, expected.height, storage,
+        expected.width * expected.height * 4 + 32 * 1024 * 1024, 'conservative-default').allowed) return false;
+      return creativeSourcePixelsAreTranslucentV1(live.renderer.captureCreativeNativeSnapshot(expected, layer.id));
+    } catch { return false; }
+  };
   const environmentCurrent = (): boolean => {
     const live = read();
     return !disposed && !recovering && !!bound && !!live && live.document === bound.document && live.history === bound.history
@@ -666,7 +685,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         onDisplayedPreview: displayedPreview,
         onRecovery: () => { recovering = true; } });
       if (disposed || sequence !== admission) { next?.dispose(); return refused('stale-source'); }
-      if (!next) return refused('unsupported');
+      if (!next) return translucentSource(expectedDocument) ? { ...refused('unsupported'), source: 'translucent' as const } : refused('unsupported');
       const live = read();
       if (!live || live.document !== expectedDocument) { next.dispose(); return refused('stale-source'); }
       notifyInvalidation(); clearProgressive(); clearRegion(); clearTaste(); dropProtection(); native?.dispose(); frames.clear(); nativeReview = null; reviewFrameId = null;
