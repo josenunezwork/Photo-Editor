@@ -9,7 +9,7 @@ export const CREATIVE_PARTNER_SHARING_COPY = Object.freeze({
   limits: 'Up to 6 requests, 3 model draft attempts, 1 automatic revision and 120 seconds of active work. This agreement expires 30 minutes after you send it.',
   retainedLimits: 'The remaining limits and original expiry stay in effect. This review does not renew them.',
   expiry: (expiresAt: number) => `Agreement expires ${new Date(expiresAt).toLocaleTimeString()}.`,
-  accounting: 'Failed requests and model draft attempts count toward these limits. Changing involvement or keeping a draft does not renew it.',
+  accounting: 'Failed requests and model draft attempts count toward these limits. Changing involvement or keeping a draft does not renew them.',
   cost: 'Request counts do not specify a price. Your provider may charge for these requests.',
   stale: 'This sharing review can no longer be approved. Cancel to close it.', unavailable: 'This model route is unavailable. Your local draft remains available.',
   sources: (count: number) => `${count} selected ${count === 1 ? 'photo' : 'photos'}`,
