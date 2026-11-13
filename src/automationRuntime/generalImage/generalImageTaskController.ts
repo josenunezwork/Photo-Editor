@@ -1214,7 +1214,7 @@ export function createGeneralImageTaskController(
       ...(workingAvailable() ? { workingInput: status!.workingInput } : {}),
       ...(localParent && repair ? { localRepairInput: workingInputs.localRepairPlanning(repair, localParent) } : {}),
       ...(repairAvailable() && repair && workingContext() ? { repairInput: workingInputs.repairPlanning(repair, workingContext()!) } : {}),
-      ...(!observedRead && isGeneralImageWorkerFeatureReady(status, 'native-adjustment') && canvas.stageNativeAdjustmentStep ? { nativeAdjustmentStep: { version: 'general-image-native-adjustment-step-v1' as const, bases: nativeAvailable() ? ['ORIGINAL' as const, 'CURRENT' as const] : ['ORIGINAL' as const], remainingOperations: Math.max(0, GENERAL_IMAGE_LIMITS.maxExperiments - view.experiments) } } : {}),
+      ...(!observedRead && input.sharePreviews && isGeneralImageWorkerFeatureReady(status, 'native-adjustment') && canvas.stageNativeAdjustmentStep ? { nativeAdjustmentStep: { version: 'general-image-native-adjustment-step-v1' as const, bases: nativeAvailable() ? ['ORIGINAL' as const, 'CURRENT' as const] : ['ORIGINAL' as const], remainingOperations: Math.max(0, GENERAL_IMAGE_LIMITS.maxExperiments - view.experiments) } } : {}),
       ...(referenceCapability && originalReferenceSharing ? { originalReference: referenceCapability, originalReferenceAdmission: originalReferenceSharing.admission, originalReferenceEligible: workingAvailable() || repairAvailable() } : {}),
       ...(parseGeneralImageImageVariantsCapability(status?.imageVariants)?.ready === true ? { imageVariants: variantsCapacity(status?.modelRouting[routingReason === 'routine' ? 'routine' : 'repair'].maxCostMicrosPerCall ?? 0)! } : {}),
       imageServicesAllowed: imageServiceCapacity() && !refusalGuard.imageEditsDisabled(), ...(pairedStatus?.imageService ? { imageService: pairedStatus.imageService } : {}),
@@ -2465,7 +2465,7 @@ export function createGeneralImageTaskController(
         } finally { endRequest(active); }
       }
       if (proposal.kind === 'native-adjustment-step') {
-        if (pendingMethod || methods.loadedMethod() || !isGeneralImageWorkerFeatureReady(status, 'native-adjustment') || !canvas.stageNativeAdjustmentStep || !input?.binding) { feedback = NATIVE_COPY.unavailable; continue; }
+        if (pendingMethod || methods.loadedMethod() || !input?.sharePreviews || !isGeneralImageWorkerFeatureReady(status, 'native-adjustment') || !canvas.stageNativeAdjustmentStep || !input.binding) { feedback = NATIVE_COPY.unavailable; continue; }
         const claimed = requirementIds(proposal.requirementIds, view.requirements);
         const count = proposal.operations.length;
         if (count > GENERAL_IMAGE_LIMITS.maxExperiments - view.experiments) { feedback = NATIVE_COPY.capacity; continue; }

@@ -1,6 +1,7 @@
 import { GENERAL_IMAGE_TEST_POLICY, generalImageTestImplementation } from '@/test/generalImageModelFixture';
 import { describe, expect, it, vi } from 'vitest';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageCanvasPort, type GeneralImageProposal, type GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
+import { parseGeneralImageModelRequest } from '@/lib/automation/generalImage/protocol';
 import { createGeneralImageTaskController } from './generalImageTaskController';
 
 const pixel = (value: number) => ({ width: 1, height: 1, rgbaBase64: btoa(String.fromCharCode(value, 20, 30, 255)) });
@@ -66,5 +67,21 @@ describe('finite native adjustment controller admission', () => {
     vi.mocked(worker.propose).mockImplementation(turns([{ kind: 'native-adjustment-step', base: 'CURRENT', operations: [{ adjustment: 'brightness-contrast', values: { brightness: 0.1, contrast: 0 }, name: 'Light' }], explanation: 'Continue' }, finish]));
     await controller.start(input);
     expect(canvas.stageNativeAdjustmentStep).not.toHaveBeenCalled(); expect(worker.imageEdit).not.toHaveBeenCalled();
+  });
+  it('offers the native step to the planner only when previews are shared', async () => {
+    for (const sharePreviews of [false, true]) {
+      const { controller, worker } = fixture();
+      vi.mocked(worker.propose).mockImplementation(turns([finish]));
+      await controller.start({ ...input, sharePreviews });
+      const planner = vi.mocked(worker.propose).mock.calls.find(([request]) => request.role === 'planner')![0];
+      expect(parseGeneralImageModelRequest(planner)).not.toBeNull();
+      expect(planner.nativeAdjustmentStep !== undefined).toBe(sharePreviews);
+    }
+  });
+  it('refuses a native step the planner proposes while previews are private', async () => {
+    const { controller, worker, canvas } = fixture();
+    vi.mocked(worker.propose).mockImplementation(turns([segment, step, finish]));
+    await controller.start({ ...input, sharePreviews: false });
+    expect(canvas.stageNativeAdjustmentStep).not.toHaveBeenCalled();
   });
 });

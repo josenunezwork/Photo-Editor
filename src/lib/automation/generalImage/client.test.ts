@@ -8,7 +8,7 @@ import { GENERAL_IMAGE_CONTINUATION_REVIEW_SCHEMA } from './continuationReviewTy
 import { GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA } from './qualityEvidenceTypes';
 import { GENERAL_IMAGE_REPAIR_INPUT_SCHEMA } from './repairInputTypes';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createGeneralImageWorkerClient, parseGeneralImagePairing } from './client';
+import { GENERAL_IMAGE_UNSENDABLE_REQUEST_MESSAGE, createGeneralImageWorkerClient, parseGeneralImagePairing } from './client';
 import { GENERAL_IMAGE_MODEL_REFUSAL_CAUSES, GeneralImageModelTurnError, GeneralImageWorkerUpdateRequiredError } from './errors';
 import { GENERAL_IMAGE_MODEL_CALL_CAPACITY_SCHEMA, GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest } from './types';
 const policy = { policyId: 'a'.repeat(64), plannerProvider: 'gemini' as const, plannerAdapterRevision: 'gemini-generate-content-v1' as const, routine: { model: 'configured', maxCostMicrosPerCall: 21000 }, repair: { model: 'repair', maxCostMicrosPerCall: 210000 }, critic: { model: 'critic', maxCostMicrosPerCall: 21000 }, 'expert-critic': { model: 'expert', maxCostMicrosPerCall: 210000 }, maxRepairCallsPerTask: 8, maxConcurrentModelCalls: 4, maxInputTokens: 64000, maxOutputTokens: 8192 };
@@ -163,5 +163,15 @@ describe('paired image worker transport', () => {
     vi.stubGlobal('fetch', fetcher);
     await expect(createGeneralImageWorkerClient(uri).propose({} as GeneralImageModelRequest, controller.signal)).rejects.toThrow('Stopped.');
     expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+  it('refuses its own unparseable planner request without sending it and without blaming the worker', async () => {
+    vi.stubGlobal('__AGENTIC_PROVIDERS__', true);
+    const fetcher = vi.fn(async () => new Response('{}'));
+    vi.stubGlobal('fetch', fetcher);
+    const unsendable = { modelCallCapacity: { version: GENERAL_IMAGE_MODEL_CALL_CAPACITY_SCHEMA, ready: true }, role: 'planner', shareEvidence: false, nativeAdjustmentStep: { version: 'general-image-native-adjustment-step-v1', bases: ['ORIGINAL'], remainingOperations: 16 } } as unknown as GeneralImageModelRequest;
+    const error = await createGeneralImageWorkerClient(uri).propose(unsendable, new AbortController().signal).catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(Error);
+    expect((error as Error).message).toBe(GENERAL_IMAGE_UNSENDABLE_REQUEST_MESSAGE);
+    expect(fetcher).not.toHaveBeenCalled();
   });
 });
