@@ -849,26 +849,72 @@ describe('GeneralImageTaskPanel', () => {
     expect(document.querySelector('[data-general-image-result-headline="best-effort"]')?.textContent).toBe(COPY.deliveryHeadline['best-effort']);
   });
 
-  it('puts the outcome after the stage, the results in the open, and the review basis inside Details', async () => {
+  it('keeps the compare in the open and the outcome, task status and review basis inside Details when nothing is over the photo', async () => {
     const accepted = { ...candidate, review: 'accepted' as const, reviewRevision: 0, reviewSummary: 'The new mark matches the requested direction.' };
     const task = liveController({ ...idle, taskId: 'task-1', phase: 'ready', source, candidates: [accepted], selectedCandidateId: accepted.id });
     await pairTask(task.controller);
     const stage = document.querySelector('[data-general-image-body] section[data-general-image-stage="candidate"]')!;
-    const outcome = screen.getByRole('region', { name: COPY.outcome });
-    const progress = screen.getByRole('region', { name: PROGRESS_COPY.progress });
-    const basis = screen.getByText(COPY.reviewBasis).closest('details')!;
-    const candidates = screen.getByRole('region', { name: COPY.candidates });
-    expect(stage.compareDocumentPosition(outcome) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(outcome.compareDocumentPosition(progress) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    // The results to choose between stay in the open; how they were checked is inside the one Details disclosure.
-    expect(progress.compareDocumentPosition(candidates) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(candidates.compareDocumentPosition(basis) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(stage.contains(screen.getByLabelText(COMPARE_COPY.group))).toBe(true);
     const details = document.querySelector<HTMLDetailsElement>('details[data-general-image-details="true"]')!;
     expect(details.open).toBe(false);
-    expect(details.contains(basis)).toBe(true);
-    expect(details.contains(candidates)).toBe(false);
-    expect(details.contains(progress)).toBe(false);
+    const outcome = screen.getByRole('region', { name: COPY.outcome });
+    const status = screen.getByRole('region', { name: RECOVERY_COPY.taskStatus });
+    const basis = screen.getByText(COPY.reviewBasis).closest('details')!;
+    for (const detail of [outcome, status, basis, screen.getByText(PROGRESS_COPY.details)]) expect(details.contains(detail)).toBe(true);
+    expect(details.contains(stage)).toBe(false);
+    expect(stage.compareDocumentPosition(details) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // One attempt needs no strip to choose from.
+    expect(screen.queryByRole('region', { name: COPY.candidates })).toBeNull();
     expect(outcome.querySelector('h4')?.className).toContain('sr-only');
+  });
+
+  it('shows a running request as one line with Stop and a closed Details while its progress is over the photo', async () => {
+    const workspace = document.createElement('div'); workspace.id = 'canvas-workspace'; document.body.append(workspace);
+    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:attempt'), revokeObjectURL: vi.fn() }));
+    act(() => useEditorStore.setState({ document: { ...createBlankDocument(1, 1, 'Photo'), id: 'doc' } }));
+    try {
+      const task = liveController({ ...idle });
+      await pairTask(task.controller);
+      fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.useCurrentPhoto }));
+      await waitFor(() => expect(screen.getByRole('button', { name: COPY.start })).toHaveProperty('disabled', false));
+      const pending = { ...candidate, review: 'pending' as const };
+      act(() => task.setView({ ...idle, taskId: 'task-1', phase: 'experimenting', source, deadlineAt: Date.now() + 120_000, activeRequest: { kind: 'experiment', startedAt: Date.now() }, candidates: [pending], selectedCandidateId: pending.id }));
+      await waitFor(() => expect(workspace.querySelector('[data-general-image-canvas-progress]')).not.toBeNull());
+      const body = document.querySelector('[data-general-image-body] > .grid')!;
+      const details = document.querySelector<HTMLDetailsElement>('details[data-general-image-details="true"]')!;
+      const progress = screen.getByRole('region', { name: PROGRESS_COPY.progress });
+      expect(progress.querySelector('[data-general-image-now]')).toBeTruthy();
+      expect(progress.querySelector('[data-general-image-spend="true"]')).toBeTruthy();
+      expect(details.open).toBe(false);
+      // Nothing else in the open: the photo is on the canvas, the status is inside Details.
+      expect([...body.children].filter(child => !child.classList.contains('sr-only'))).toEqual([progress, details]);
+      expect(details.contains(screen.getByRole('region', { name: RECOVERY_COPY.taskStatus }))).toBe(true);
+      expect(screen.queryByLabelText(COMPARE_COPY.group)).toBeNull();
+      // The Keep description target and Stop stay where they were.
+      expect(document.getElementById(document.querySelector('[id$="-selected-candidate"]')!.id)?.textContent).toBe(`${COPY.candidate} 1`);
+      fireEvent.click(within(screen.getByRole('region', { name: ACTION_COPY.taskActions })).getByRole('button', { name: COPY.stop }));
+      expect(task.controller.stop).toHaveBeenCalledTimes(1);
+      // Where the layer cannot mount (another document is open), the panel shows the attempt itself.
+      act(() => useEditorStore.setState({ document: { ...createBlankDocument(1, 1, 'Other'), id: 'other' } }));
+      await waitFor(() => expect(screen.getByLabelText(COMPARE_COPY.group)).toBeTruthy());
+    } finally { workspace.remove(); act(() => useEditorStore.setState({ document: null })); }
+  });
+
+  it('keeps a failure, a refusal with its next step, and a question out of Details', async () => {
+    const task = liveController({ ...idle, taskId: 'task-1', phase: 'failed', source, error: 'Worker error' });
+    await pairTask(task.controller);
+    const details = () => document.querySelector<HTMLDetailsElement>('details[data-general-image-details="true"]')!;
+    expect(details().contains(screen.getByRole('region', { name: RECOVERY_COPY.taskStatus }))).toBe(false);
+    expect(screen.getByText(RECOVERY_COPY.safeError)).toBeTruthy();
+    act(() => task.setView({ ...idle, taskId: 'task-1', phase: 'partial', source, candidates: [candidate], selectedCandidateId: candidate.id, modelRefusalCause: 'provider-rate-limited' }));
+    const status = screen.getByRole('region', { name: RECOVERY_COPY.taskStatus });
+    expect(details().contains(status)).toBe(false);
+    expect(within(status).getByText(RECOVERY_COPY.guidance.modelRefusal['provider-rate-limited'])).toBeTruthy();
+    act(() => task.setView({ ...idle, taskId: 'task-1', phase: 'needs-input', source, question: { text: 'Which sign?', options: [] } }));
+    expect(details().contains(screen.getByText('Which sign?'))).toBe(false);
+    // A plain result in progress keeps its status as detail.
+    act(() => task.setView({ ...idle, taskId: 'task-1', phase: 'ready', source, candidates: [candidate], selectedCandidateId: candidate.id }));
+    expect(details().contains(screen.getByRole('region', { name: RECOVERY_COPY.taskStatus }))).toBe(true);
   });
 
   it('keeps verdicts in Outcome and labeled critiques in Task Status while Review basis retains local evidence', async () => {
@@ -999,10 +1045,10 @@ describe('GeneralImageTaskPanel', () => {
     await pairTask(task.controller);
     expect(screen.getByText(`${COPY.candidate} 7 · Accepted working result`)).toBeTruthy();
     expect(screen.getByText('Clean sign')).toBeTruthy();
-    expect(screen.getByText('Result 8')).toBeTruthy();
+    expect(screen.getByText(`${COPY.candidate} 8`)).toBeTruthy();
     expect(screen.getByText('Warmer sign')).toBeTruthy();
     expect(screen.getByText('Accepted working result')).toBeTruthy();
-    fireEvent.click(screen.getByText('Result 8').closest('button')!);
+    fireEvent.click(screen.getByText(`${COPY.candidate} 8`).closest('button')!);
     expect(task.controller.selectCandidate).toHaveBeenCalledWith('candidate-8');
     expect(task.controller.keep).not.toHaveBeenCalled();
   });
@@ -1058,14 +1104,20 @@ describe('GeneralImageTaskPanel', () => {
       const accepted = { ...candidate, review: 'accepted' as const, reviewRevision: 0 };
       act(() => task.setView({ ...idle, taskId: 'task-1', phase: 'ready', source, candidates: [accepted], selectedCandidateId: accepted.id }));
       const layer = await waitFor(() => { const found = workspace.querySelector<HTMLElement>(`[data-general-image-canvas-result="${accepted.id}"]`); expect(found).not.toBeNull(); return found!; });
+      // The panel does not repeat the before/after: a plain line and Details, with Keep still in the action bar.
+      await waitFor(() => expect(screen.queryByLabelText(COMPARE_COPY.group)).toBeNull());
+      expect(document.querySelector('[data-general-image-result-on-photo="true"]')?.textContent).toBe(COPY.resultOnPhoto);
+      const keep = within(screen.getByRole('region', { name: ACTION_COPY.taskActions })).getByRole('button', { name: COPY.keep });
+      expect(document.getElementById(keep.getAttribute('aria-describedby')!)?.textContent).toBe(`${COPY.candidate} 1`);
       fireEvent.click(within(layer).getByRole('button', { name: CANVAS_COPY.tryAgain }));
       fireEvent.click(within(layer).getByRole('button', { name: GENERAL_IMAGE_TRY_AGAIN_REASONS[2]!.label }));
       expect(task.controller.steer).toHaveBeenCalledExactlyOnceWith(GENERAL_IMAGE_TRY_AGAIN_REASONS[2]!.text);
       fireEvent.click(within(layer).getByRole('button', { name: CANVAS_COPY.discard }));
       expect(task.controller.stop).toHaveBeenCalledTimes(1);
       expect(workspace.querySelector('[data-general-image-canvas-result]')).toBeNull();
-      // Discarded from the photo, still listed in the panel.
-      expect(screen.getByRole('region', { name: COPY.candidates })).toBeTruthy();
+      // Discarded from the photo, shown again in the panel.
+      await waitFor(() => expect(screen.getByLabelText(COMPARE_COPY.group)).toBeTruthy());
+      expect(document.querySelector('[data-general-image-result-on-photo]')).toBeNull();
     } finally { workspace.remove(); act(() => useEditorStore.setState({ document: null })); }
   });
 
@@ -1243,11 +1295,13 @@ describe('GeneralImageTaskPanel', () => {
       const line = () => document.querySelectorAll('[data-general-image-spend="true"]');
       await waitFor(() => expect(line()).toHaveLength(1));
       expect(line()[0]!.textContent).toContain('on the model and $0.00 of $1.00 on the image service');
-      expect(screen.getByLabelText('Task Progress').contains(line()[0]!)).toBe(true);
+      expect(screen.getByLabelText(PROGRESS_COPY.progress).contains(line()[0]!)).toBe(true);
       act(() => task.setView({ ...idle, taskId: 'task-1', phase: 'stopped', modelCostMicros: 210_000, imageCostMicros: 250_000 }));
       expect(line()).toHaveLength(1);
       expect(line()[0]!.textContent).toBe('Reserved so far, as upper bounds: $0.21 of $5.00 on the model and $0.25 of $1.00 on the image service. Your provider determines the final charge.');
-      expect(screen.getByLabelText('Task Progress').contains(line()[0]!)).toBe(false);
+      // Once activity ends the status line is gone and the spend is inside Details.
+      expect(screen.queryByLabelText(PROGRESS_COPY.progress)).toBeNull();
+      expect(document.querySelector('details[data-general-image-details="true"]')!.contains(line()[0]!)).toBe(true);
     });
 
     it('is the ordinary form when nothing is remembered', () => {

@@ -85,6 +85,25 @@ describe('GeneralImageCanvasResult (ASK3)', () => {
     expect(document.querySelector('[data-general-image-canvas-result]')).toBeNull();
   });
 
+  it('reports which result it draws over the photo, and null whenever it draws none', () => {
+    const onPresentedChange = vi.fn();
+    const { doc, view, props } = show({ onPresentedChange });
+    expect(onPresentedChange).toHaveBeenLastCalledWith('candidate-1');
+    act(() => useEditorStore.setState({ document: createBlankDocument(200, 100, 'Other') }));
+    expect(onPresentedChange).toHaveBeenLastCalledWith(null);
+    act(() => useEditorStore.setState({ document: doc }));
+    expect(onPresentedChange).toHaveBeenLastCalledWith('candidate-1');
+    view.rerender(<GeneralImageCanvasResult {...props} onPresentedChange={onPresentedChange} candidateId="candidate-2" />);
+    expect(onPresentedChange).toHaveBeenLastCalledWith('candidate-2');
+    view.unmount();
+    expect(onPresentedChange).toHaveBeenLastCalledWith(null);
+    // Without a canvas area there is nothing on the photo, so the panel is never told otherwise.
+    workspace.remove();
+    const absent = vi.fn();
+    render(<GeneralImageCanvasResult {...props} onPresentedChange={absent} />);
+    expect(absent).not.toHaveBeenCalledWith(expect.any(String));
+  });
+
   describe('while the task is working (ASK4)', () => {
     it('names the step in plain words with the time left and a Stop, and draws the newest attempt over the photo', () => {
       const doc = createBlankDocument(200, 100, 'Product');
@@ -107,6 +126,20 @@ describe('GeneralImageCanvasResult (ASK3)', () => {
       fireEvent.click(screen.getByRole('button', { name: COPY.showPhoto }));
       expect(screen.queryByAltText(COPY.attemptAlt(2))).toBeNull();
       expect(screen.getByRole('button', { name: COPY.showAttempt })).toBeTruthy();
+    });
+
+    it('reports whether it is mounted over the photo', () => {
+      const doc = createBlankDocument(200, 100, 'Product');
+      act(() => useEditorStore.setState({ document: doc }));
+      const onPresentedChange = vi.fn();
+      const view = render(<GeneralImageCanvasProgress step="planning" deadlineAt={null} latest={null} documentId={doc.id} onStop={vi.fn()} onPresentedChange={onPresentedChange} />);
+      expect(onPresentedChange).toHaveBeenLastCalledWith(true);
+      view.rerender(<GeneralImageCanvasProgress step="planning" deadlineAt={null} latest={null} documentId="elsewhere" onStop={vi.fn()} onPresentedChange={onPresentedChange} />);
+      expect(onPresentedChange).toHaveBeenLastCalledWith(false);
+      view.rerender(<GeneralImageCanvasProgress step="planning" deadlineAt={null} latest={null} documentId={doc.id} onStop={vi.fn()} onPresentedChange={onPresentedChange} />);
+      expect(onPresentedChange).toHaveBeenLastCalledWith(true);
+      view.unmount();
+      expect(onPresentedChange).toHaveBeenLastCalledWith(false);
     });
 
     it('is absent over a different document', () => {
