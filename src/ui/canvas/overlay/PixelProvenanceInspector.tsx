@@ -11,6 +11,7 @@ import {
   type PixelProvenanceStage,
   type PixelProvenanceUnavailable,
 } from '@/lib/pixelOps/pixelProvenance';
+import { countNoun } from '@/lib/shell/copyFormat';
 import { Dialog } from '@/ui/primitives';
 
 interface PixelProvenanceInspectorProps {
@@ -132,23 +133,33 @@ function AgentStepMarkerRow({ marker }: { readonly marker: PixelProvenanceAgentS
   );
 }
 
+/**
+ * UX13 C4: every layer is a closed disclosure whose heading says what it holds
+ * (the layer and how many stages), so the dialog opens on the answer alone.
+ * The tables are no longer height-capped scroll boxes of their own: the
+ * dialog body is the one scroll area, and an opened layer shows every row.
+ */
 function LayerTable({ inspection }: { readonly inspection: PixelProvenanceInspection }) {
   const largestStageId = inspection.largestContributor?.stageId ?? null;
   const agentStep = inspection.agentStep;
   return (
-    <div className="space-y-4">
+    <div className="space-y-2">
       {inspection.layers.map((layer) => {
         const rows = collapsePixelProvenanceStages(layer.stages, largestStageId);
         const mask = layer.maskValue === null ? 'Mask unavailable' : `Mask ${Math.round(layer.maskValue * 100)}%`;
         return (
-          <section aria-labelledby={`pixel-provenance-layer-${layer.id}`} className="rounded border border-border bg-panel" key={layer.id}>
-            <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 border-b border-border bg-panel-raised px-3 py-2">
-              <h3 className="text-[12px] font-semibold text-primary" id={`pixel-provenance-layer-${layer.id}`}>{layer.name}</h3>
-              <span className="text-[11px] tabular-nums text-secondary">
+          <details className="group rounded border border-border bg-panel" key={layer.id}>
+            <summary className="focus-ring flex cursor-pointer list-none items-center gap-2 rounded bg-panel-raised px-3 py-2 [&::-webkit-details-marker]:hidden">
+              <ChevronRight aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-secondary transition-transform group-open:rotate-90" />
+              <h3 className="min-w-0 flex-1 break-words text-[12px] font-semibold text-primary" id={`pixel-provenance-layer-${layer.id}`}>
+                {layer.name}
+                <span className="font-normal text-secondary"> · {countNoun(layer.stages.length, 'stage')}</span>
+              </h3>
+            </summary>
+            <section aria-labelledby={`pixel-provenance-layer-${layer.id}`} className="border-t border-border px-3">
+              <p className="pt-2 text-[11px] tabular-nums text-secondary">
                 {mask} · Opacity {Math.round(layer.opacity * 100)}% · {layer.blendMode}
-              </span>
-            </div>
-            <div className="max-h-72 overflow-auto px-3">
+              </p>
               <table aria-label={`Pixel provenance for ${layer.name}`} className="w-full border-collapse">
                 <caption className="sr-only">Canonical GPU checkpoints for {layer.name}</caption>
                 <thead className="text-left text-[10px] uppercase tracking-wide text-muted">
@@ -173,12 +184,23 @@ function LayerTable({ inspection }: { readonly inspection: PixelProvenanceInspec
                   })}
                 </tbody>
               </table>
-            </div>
-          </section>
+            </section>
+          </details>
         );
       })}
     </div>
   );
+}
+
+/** Where the agent step's stage sits, so the answer can name it without opening a layer. */
+function agentStepPlace(inspection: PixelProvenanceInspection): string | null {
+  const marker = inspection.agentStep;
+  if (!marker) return null;
+  for (const layer of inspection.layers) {
+    const stage = layer.stages.find((item) => item.id === marker.stageId);
+    if (stage) return `${marker.label} made “${stage.label}” on “${layer.name}”.`;
+  }
+  return null;
 }
 
 function UnavailableContent({ result }: { readonly result: Exclude<PixelProvenanceResult, PixelProvenanceInspection> }) {
@@ -191,10 +213,11 @@ function PixelProvenanceInspectorContent({ onOpenChange, result }: PixelProvenan
   const headline = largest
     ? `${largest.label} on “${largest.layerName}” moved this pixel most (ΔE ${largest.deltaE.toFixed(2)}).`
     : 'No evaluated stage changed this pixel perceptually.';
+  const agentPlace = inspection ? agentStepPlace(inspection) : null;
 
   return (
     <Dialog
-      description="Each value is a read-only checkpoint from the actual GPU compositor. Rows remain in pipeline order; low-visibility consecutive stages are collapsed until expanded."
+      description="Each value is a read-only checkpoint from the actual GPU compositor, in pipeline order."
       onOpenChange={onOpenChange}
       open
       surfaceClassName="max-h-[min(84vh,760px)] overflow-hidden"
@@ -202,10 +225,11 @@ function PixelProvenanceInspectorContent({ onOpenChange, result }: PixelProvenan
       title="Pixel Provenance Inspector"
     >
       {inspection ? (
-        <div className="space-y-3 overflow-y-auto pr-1">
+        <div className="mt-3 space-y-3">
           <div className="rounded border border-accent-muted bg-accent-surface px-3 py-2 text-[12px] leading-5 text-primary">
             <div className="font-semibold">Pixel {inspection.coordinate.x}, {inspection.coordinate.y}</div>
             <div>{headline}</div>
+            {agentPlace ? <div>{agentPlace}</div> : null}
             <div className="mt-1"><ColorValue color={inspection.final} /></div>
           </div>
           {inspection.stageCap.hit ? (

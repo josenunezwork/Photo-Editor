@@ -57,11 +57,71 @@ function inspection(): PixelProvenanceInspection {
   };
 }
 
+function words(text: string): number {
+  return (text.match(/[A-Za-z0-9][\w'’.\-/×%]*/gu) ?? []).length;
+}
+
+/** The text a person sees before opening anything: closed disclosures hide everything but their summary. */
+function openingText(dialog: HTMLElement): string {
+  const clone = dialog.cloneNode(true) as HTMLElement;
+  for (const details of clone.querySelectorAll('details:not([open])')) {
+    for (const child of [...details.children]) if (child.tagName !== 'SUMMARY') child.remove();
+  }
+  for (const hidden of clone.querySelectorAll('.sr-only')) hidden.remove();
+  return clone.textContent ?? '';
+}
+
+describe('PixelProvenanceInspector opens on the answer', () => {
+  it('leads with what produced the pixel and keeps every layer a closed, named disclosure', async () => {
+    const user = userEvent.setup();
+    const layers = [...inspection().layers, { ...inspection().layers[0]!, id: 'ground', name: 'Ground', stages: [stage('ground-source', 'source', 0)] }];
+    render(<TooltipProvider><PixelProvenanceInspector onOpenChange={vi.fn()} result={{ ...inspection(), layers }} /></TooltipProvider>);
+    const dialog = screen.getByRole('dialog');
+
+    expect(screen.getByText('Blend With Backdrop on “Sky” moved this pixel most (ΔE 9.75).')).toBeTruthy();
+    const disclosures = [...dialog.querySelectorAll('details')];
+    expect(disclosures).toHaveLength(2);
+    expect(disclosures.every((details) => !details.open)).toBe(true);
+    expect(disclosures.map((details) => details.querySelector('summary')?.textContent)).toEqual(['Sky · 4 stages', 'Ground · 1 stage']);
+    // The failure-shaped fact stays in first view.
+    expect(openingText(dialog)).toContain('Stage cap reached');
+    expect(words(openingText(dialog))).toBeLessThanOrEqual(120);
+
+    // One step away, and nothing dropped: the layer's own facts are inside.
+    await user.click(screen.getByText('Ground'));
+    expect(disclosures[1]!.open).toBe(true);
+    expect(disclosures[1]!.textContent).toContain('Mask 50% · Opacity 75% · multiply');
+    expect(screen.getByRole('table', { name: 'Pixel provenance for Ground' })).toBeTruthy();
+  });
+
+  it('scrolls in one place: no layer table is a height-capped scroll box of its own', () => {
+    render(<TooltipProvider><PixelProvenanceInspector onOpenChange={vi.fn()} result={inspection()} /></TooltipProvider>);
+    const dialog = screen.getByRole('dialog');
+    const scrollers = [...dialog.querySelectorAll<HTMLElement>('*')].filter((element) => /(?:^|\s)(?:overflow-auto|overflow-y-auto|max-h-)/u.test(element.className));
+
+    // The shared dialog body is the only vertical scroll area.
+    expect(scrollers).toHaveLength(1);
+  });
+
+  it('names the agent step in the answer when one made a stage', () => {
+    const result: PixelProvenanceInspection = {
+      ...inspection(),
+      agentStep: { stageId: 'blend', label: 'Agent step 2 · checkpoint 3', actionId: 'action-7', revisionBefore: 4, revisionAfter: 5, publicationGeneration: 3 },
+    };
+    render(<TooltipProvider><PixelProvenanceInspector onOpenChange={vi.fn()} result={result} /></TooltipProvider>);
+
+    expect(openingText(screen.getByRole('dialog'))).toContain('Agent step 2 · checkpoint 3 made “blend” on “Sky”.');
+    // The table marker is still the one element the agent-run suites locate.
+    expect(document.querySelectorAll('[data-pixel-provenance-agent-step]')).toHaveLength(1);
+  });
+});
+
 describe('PixelProvenanceInspector', () => {
   it('keeps numeric swatch values accessible, announces the cap, and expands quiet stages by keyboard', async () => {
     const user = userEvent.setup();
     render(<TooltipProvider><PixelProvenanceInspector onOpenChange={vi.fn()} result={inspection()} /></TooltipProvider>);
 
+    await user.click(screen.getByText('Sky'));
     expect(screen.getByRole('table', { name: 'Pixel provenance for Sky' })).toBeTruthy();
     expect(screen.getByText(/RGBA8 \(60, 90, 120, 255\)/)).toBeTruthy();
     expect(screen.getByText(/RGBA16 \(15420, 23130, 30840, 65535\)/)).toBeTruthy();

@@ -187,10 +187,15 @@ const ARIA_KEY_MODIFIERS: Record<string, string> = {
 export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
   {
     title: 'General',
+    // Each shortcut is published in one section: the command palette's chord
+    // lives with the palette's own keys and Project Hub's with the hub's, so
+    // General keeps only what has no section of its own.
     rows: [
-      { action: 'Command palette', shortcut: SHORTCUTS.commandPalette },
       { action: 'Keyboard shortcuts', shortcut: SHORTCUTS.keyboardShortcuts },
-      { action: 'Project Hub', shortcut: SHORTCUTS.projectHub },
+      // Not folded into the row above: that row is pinned to
+      // `SHORTCUTS.keyboardShortcuts` byte-for-byte, and '? or F1' would break
+      // the invariant that every published chord is a real record value.
+      { action: 'Keyboard shortcuts (alternate)', shortcut: 'F1' },
       { action: 'Constrain move to axis', shortcut: 'Shift+drag' },
     ],
   },
@@ -219,10 +224,6 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
       // (`Space+drag`, the three `Alt+click` rows), so the gesture goes here
       // rather than into a second section the sheet would have to grow.
       { action: 'Zoom and pan the canvas by touch', shortcut: 'Pinch or drag with two fingers' },
-      // Not folded into General's 'Keyboard shortcuts' row: that row is pinned
-      // to `SHORTCUTS.keyboardShortcuts` byte-for-byte, and '? or F1' would
-      // break the invariant that every published chord is a real record value.
-      { action: 'Keyboard shortcuts (alternate)', shortcut: 'F1' },
     ],
   },
   {
@@ -253,10 +254,13 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
     // source of truth: held only in that footer, these five keys are unreachable
     // from the sheet's search. Chord text is spelled for the platform here,
     // exactly as every SHORTCUTS entry is.
-    rows: COMMAND_PALETTE_SHORTCUT_HINTS.map((hint) => ({
-      action: hint.action,
-      shortcut: shortcutDisplayLabel(hint.shortcut),
-    })),
+    rows: [
+      { action: 'Open the command palette', shortcut: SHORTCUTS.commandPalette },
+      ...COMMAND_PALETTE_SHORTCUT_HINTS.map((hint) => ({
+        action: hint.action,
+        shortcut: shortcutDisplayLabel(hint.shortcut),
+      })),
+    ],
   },
   {
     title: 'Cull Mode',

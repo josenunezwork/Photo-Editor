@@ -229,6 +229,29 @@ describe('KEYBOARD_SHORTCUT_SECTIONS', () => {
     }
   });
 
+  it('publishes each shortcut record in exactly one section', () => {
+    // The sheet once listed the command palette, Keyboard Shortcuts and
+    // Project Hub chords in General and again in their own sections. Cull
+    // Mode's keys act only inside the cull overlay, so its X (reject) is a
+    // different key from the editor's X (swap colors) and is not counted.
+    for (const shortcut of [...Object.values(SHORTCUTS), 'F1']) {
+      const sections = KEYBOARD_SHORTCUT_SECTIONS
+        .filter((section) => section.title !== 'Cull Mode')
+        .filter((section) => section.rows.some((row) => row.shortcut === shortcut))
+        .map((section) => section.title);
+
+      expect(sections, shortcut).toHaveLength(1);
+    }
+
+    const palette = KEYBOARD_SHORTCUT_SECTIONS.find((section) => section.title === 'Command Palette');
+
+    expect(palette?.rows[0]).toEqual({ action: 'Open the command palette', shortcut: SHORTCUTS.commandPalette });
+    // Still found by the words a person types, from its new section.
+    for (const query of ['command palette', 'project hub', 'keyboard shortcuts']) {
+      expect(filterShortcutSections(KEYBOARD_SHORTCUT_SECTIONS, query).length, query).toBeGreaterThan(0);
+    }
+  });
+
   it('documents the Project Hub navigation keys', () => {
     const hub = KEYBOARD_SHORTCUT_SECTIONS.find((section) => section.title === 'Project Hub');
 
@@ -245,16 +268,18 @@ describe('KEYBOARD_SHORTCUT_SECTIONS', () => {
     // `keymap.ts` and `useCanvasInteraction.ts` directly, never through
     // SHORTCUTS/TOOL_SHORTCUTS, so only this section can publish them.
     expect(canvas?.rows.some((row) => row.shortcut.includes('Space'))).toBe(true);
-    expect(canvas?.rows.some((row) => row.shortcut === 'F1')).toBe(true);
     expect(canvas?.rows.filter((row) => row.shortcut.includes('click')).length).toBeGreaterThanOrEqual(3);
     expect(canvas?.rows.some((row) => row.shortcut === 'Esc')).toBe(true);
     expect(canvas?.rows.some((row) => row.shortcut === 'Enter')).toBe(true);
     expect(canvas?.rows.some((row) => row.shortcut.includes('Arrow'))).toBe(true);
 
-    // The F1 row is additive: General still publishes the '?' binding verbatim.
+    // F1 sits beside the '?' row it is an alternate for, so the sheet lists
+    // the Keyboard Shortcuts entry in one section; '?' stays verbatim.
     const general = KEYBOARD_SHORTCUT_SECTIONS.find((section) => section.title === 'General');
 
     expect(general?.rows.some((row) => row.shortcut === SHORTCUTS.keyboardShortcuts)).toBe(true);
+    expect(general?.rows.some((row) => row.shortcut === 'F1')).toBe(true);
+    expect(canvas?.rows.some((row) => row.shortcut === 'F1')).toBe(false);
   });
 
   it('publishes the Esc row against everything the canvas actually cancels', () => {
@@ -307,11 +332,14 @@ describe('KEYBOARD_SHORTCUT_SECTIONS', () => {
     const palette = KEYBOARD_SHORTCUT_SECTIONS.find((section) => section.title === 'Command Palette');
 
     expect(palette).toBeDefined();
-    expect(palette?.rows).toHaveLength(COMMAND_PALETTE_SHORTCUT_HINTS.length);
-    expect(palette?.rows.map((row) => row.action)).toEqual(
+    // The chord that opens the palette leads its section; the rest are the hints.
+    const hints = palette?.rows.slice(1);
+    expect(palette?.rows[0]?.shortcut).toBe(SHORTCUTS.commandPalette);
+    expect(hints).toHaveLength(COMMAND_PALETTE_SHORTCUT_HINTS.length);
+    expect(hints?.map((row) => row.action)).toEqual(
       COMMAND_PALETTE_SHORTCUT_HINTS.map((hint) => hint.action),
     );
-    expect(palette?.rows.map((row) => row.shortcut)).toEqual(
+    expect(hints?.map((row) => row.shortcut)).toEqual(
       COMMAND_PALETTE_SHORTCUT_HINTS.map((hint) => shortcutDisplayLabel(hint.shortcut)),
     );
   });

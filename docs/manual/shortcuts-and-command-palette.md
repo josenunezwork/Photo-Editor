@@ -268,10 +268,12 @@ These are exactly the sections the cheat sheet publishes.
 
 | Action | Shortcut |
 | --- | --- |
-| Command palette | Cmd/Ctrl+K |
 | Keyboard shortcuts | ? |
-| Project Hub | Shift+Cmd/Ctrl+P |
+| Keyboard shortcuts (alternate) | F1 |
 | Constrain move to axis | Shift+drag |
+
+Each shortcut is listed in one section: the command palette's chord is under **Command Palette** and
+Project Hub's under **Project Hub**.
 
 ### Canvas and Pointer
 
@@ -287,7 +289,6 @@ These are exactly the sections the cheat sheet publishes.
 | Sample the opposite color target | Alt+click |
 | Zoom out with the Zoom tool | Alt+click |
 | Zoom and pan the canvas by touch | Pinch or drag with two fingers |
-| Keyboard shortcuts (alternate) | F1 |
 
 Brush, Pencil and Eraser also support **Shift-click** with a mouse or pen to connect from the last
 confirmed stroke endpoint. Hold Shift to see the guide; Space-pan hides it. This is a canvas gesture,
@@ -311,12 +312,13 @@ already taken by **Copy Editor Handoff Pack**. The same route is on **Window ▸
 
 ### Command Palette
 
-The palette owns five keys of its own. Arrow keys walk the results and Enter runs the active one;
+Cmd/Ctrl+K opens the palette, which owns five keys of its own. Arrow keys walk the results and Enter runs the active one;
 Alt+S pins or unpins it without leaving the keyboard; Cmd+Home and Cmd+End jump to the first and last
 result, while the bare keys stay with the text caret; Esc closes the palette.
 
 | Action | Shortcut |
 | --- | --- |
+| Open the command palette | Cmd/Ctrl+K |
 | Move through results | ↑ ↓ |
 | Run the active result | Enter |
 | Pin or unpin the active result | Alt+S |

@@ -1,0 +1,45 @@
+// @vitest-environment jsdom
+//
+// UX13 C3: the finder explained its keys in a 24-word sentence above the list.
+// The keys now sit in one short visible line, and the full sentence is the
+// search field's accessible description, so a screen reader still hears every
+// key and no fact is dropped.
+import { cleanup, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import type { DocumentTabSummary } from '@/lib/document/documentTabs';
+import { TooltipProvider } from '@/ui/primitives';
+
+import { DocumentNavigator } from './DocumentNavigator';
+import { DOCUMENT_NAVIGATOR_COPY as copy } from './documentNavigatorCopy';
+
+vi.stubGlobal('ResizeObserver', class {
+  disconnect() {}
+  observe() {}
+  unobserve() {}
+});
+
+// The finder scrolls its inspected row into view; jsdom has no layout to scroll.
+Element.prototype.scrollIntoView = () => undefined;
+
+afterEach(cleanup);
+
+const tab: DocumentTabSummary = { id: 'a', kind: 'document', title: 'Layered sample project', dirty: true, memoryBytes: 1024 };
+
+describe('Open Documents key help', () => {
+  it('shows the keys in one short line and keeps the full sentence as the field description', () => {
+    render(<TooltipProvider><DocumentNavigator activeTabId="a" busy={false} onActivate={vi.fn(async () => true)} open showTrigger={false} tabs={[tab]} /></TooltipProvider>);
+
+    const search = screen.getByRole('combobox', { name: copy.search });
+    const description = document.getElementById(search.getAttribute('aria-describedby') ?? '');
+
+    expect(description?.textContent).toBe(copy.keyboardHint);
+    expect(description?.className).toContain('sr-only');
+    // One line a person reads, not a second copy a screen reader hears.
+    const short = screen.getByText(copy.keyboardHintShort);
+    expect(short.getAttribute('aria-hidden')).toBe('true');
+    expect(copy.keyboardHintShort.split(/\s+/u).length).toBeLessThanOrEqual(12);
+    // The long sentence is printed nowhere a person reads it.
+    expect(screen.getAllByText(copy.keyboardHint)).toEqual([description]);
+  });
+});
