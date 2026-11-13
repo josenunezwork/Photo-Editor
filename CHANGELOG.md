@@ -16,6 +16,11 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ### Fixed
 
+- **A recolour keeps the surface's texture.** `recolor_to_target` (v8) carries a surface's fine texture across at its
+  own lightness amplitude, so a pale fabric recoloured dark no longer looks smoothed and a dark one recoloured pale no
+  longer looks grainy; seams stay shading, edges and kept details are untouched, and `texture=0` gives the previous
+  result. It reports `textureRatio`, the result's texture over the source's.
+
 - **First full gate run after the UI rounds (2026-11-12).** The browser suites passed 492 of 496: two editor specs
   now open **Layer Tools** before reaching a layer launcher, and two Ask checks scroll to the Agent Run exit, which
   sits below the photo. The Start screen's drop area is shorter on phones and short windows, where it had pushed the

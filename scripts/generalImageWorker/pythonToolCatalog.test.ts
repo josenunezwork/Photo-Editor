@@ -127,7 +127,8 @@ describe('refine_mask_edges and recolor_to_target catalog entries', () => {
     const source = generalImagePythonHelperSource(GENERAL_IMAGE_RECOLOR_TO_TARGET_HELPER_NAME);
     expect(recolor.returns).toContain('textureRatio');
     expect(source).toContain('"textureRatio":');
-    expect(recolor.useWhen).toContain('below about 0.85 reads as softened): softened texture is fixed by texture=1 (the default), not by sharpening afterwards or by hand-written per-pixel code.');
+    expect(recolor.useWhen).toContain('below about 0.85 reads as softened');
+    expect(recolor.useWhen).toContain('softened texture is fixed by texture=1 (the default), not by sharpening afterwards or by hand-written per-pixel code.');
     expect(recolor.inputs).toContain('texture 0-1 (default 1) keeps that share of the surface\'s fine texture at the source\'s own lightness amplitude');
     expect(source).toContain('texture=0 is recolor-to-target-v7 exactly.');
     expect(source).toContain('raise ValueError("texture must be between 0 and 1")');

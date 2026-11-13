@@ -258,6 +258,55 @@ v6 measurement). Runtime on the five photos 0.1–0.9 s (v6 0.06–0.6). At 4.19
 pixels) 4.25 s and 277 MiB. The packed helper grows by 6.9 k characters; the three product helpers now leave 7.6 k of the
 32 k program limit (the pin moved from 14 k to 7 k; the longest live program so far is 3.8 k).
 
+**Lane 5, texture** (`recolor_to_target` v8, `texture=1`). Texture = std of L* above a Gaussian low-pass of 2.5 px within
+the surface (mask less kept details, eroded 4 px), result over source; *fabric* is the same with pixels within 3 px of a
+structure beyond 4 robust deviations (seams, piping, held flecks) left out; shading = correlation of the 8 px low-passes.
+
+What caused the softening: the shading ratio keeps texture in linear light, and L* is close to a cube root, so the
+armchair (L* 77 → 16.4) keeps (Y ratio 0.042)^⅓ = 0.35 of its amplitude; measured 0.32 with `keep_details=False`.
+`match_lightness=False` keeps 0.93 but misses the swatch (ΔE 12.6, 97 % gamut-clipped); unmixing and refinement change
+nothing (0.71 with and without). `keep_details=True` reads 0.71, but 444 pale flecks it holds (0.2 % of the surface,
+up to 71 L* above the navy) carry most of that; on the fabric the ratio is 0.39 either way. A dark surface made pale is
+inflated instead: black suede to beige 2.49. Live, the rejected armchair candidates measure 0.53–0.67 (fabric 0.39–1.12:
+the planner's hand-written restorations) and the accepted one 0.855 (fabric 1.59 — fine texture amplified 1.3× in sRGB
+codes, 1.8 % of the surface pushed to black, shading 0.81); the accepted tote measures 0.49.
+
+The rule as shipped: each recoloured pixel's L* gains `texture` × the high-pass (Gaussian 5 px) of the lightness the
+ratio took away (source L* less the ratio's L*), times its own recolour weight, as a luminance scale at its own
+chromaticity capped so no channel passes 1. Outliers beyond 12 robust deviations of that high-pass (seams) are left out
+of its low-pass and the term is clipped there (without this, knee ∞: light halos beside seams, shading 0.95 → 0.88); no
+pixel is darkened below half its lightness (a seam at L* 2 in navy otherwise goes to 0); the term fades in from 2 px
+inside any zero-weight pixel, so unmixed bands and kept details are never touched. σ 2.5 left the dark-to-pale sandal
+at 1.24 and σ 3.5 at 1.16; σ 5 meets every row. A slope-scaled (L*-proportional) term was rejected on arithmetic: it
+would keep 18/77 = 0.23 on the armchair, less than the ratio.
+
+| Surface → target | Texture v7 → v8 | Fabric | Shading | 0/255 px | ΔE2000 median |
+|---|---|---|---|---|---|
+| abo-0448 armchair → navy (live attempt 1's call) | 0.710 → **0.859** | 0.39 → 1.02 | 0.946 → 0.945 | +0.01 → +0.03 % | 0.02 → 0.02 |
+| same, `keep_details=False` | 0.318 → **0.564** | 0.39 → 1.02 | 0.985 → 0.982 | +0.01 → +0.03 % | 0.02 → 0.02 |
+| abo-0104 tote → navy (mid to dark) | 0.482 → 0.997 | 0.48 → 1.00 | 0.995 → 0.994 | 0 → 0 | 0.02 → 0.03 |
+| abo-0058 grey sleeve → red | 0.596 → 0.883 | 0.59 → 1.00 | 0.992 → 0.992 | 0 → +0.01 % | 0.17 → 0.17 |
+| abo-0474 table → green / → pale beige | 0.863 → 0.979 / 1.254 → 0.908 | 0.79 → 0.97 / 1.30 → 0.96 | 0.995 / 0.983 → 0.981 | −0.7 / +38.4 → +7.9 % | 0.24 → 0.36 / 2.78 → 3.63 |
+| abo-0138 black sandal → beige (dark to pale) | 2.485 → 1.121 | 2.75 → 1.06 | 0.824 → 0.827 | +11.3 → +0.9 % | 0.30 → 0.76 |
+| abo-0448 low-texture panel (SAM point 1) → navy | 0.433 → 0.920 | 0.44 → 1.05 | 0.959 → 0.952 | 0 → 0 | 0 → 0 |
+| cars → navy (reflections) | 1.009 → 1.014 | 0.82 → 0.98 | 0.965 → 0.965 | −11.2 → −10.8 % | 0 → 0.03 |
+
+Every row is inside 0.85–1.15 except the armchair with `keep_details=False` (0.564). That miss is physical: its
+deepest seams are 37 L* below the fabric and the navy is 18 L* above black, so no bounded term repeats them, and they
+dominate the deviation; with no knee and no floor it still reaches only 0.73, while the fabric between them is at 1.02.
+The live attempt-1 call reaches 0.859 partly through the flecks `keep_details` holds. Shading correlation is below 0.98
+on four rows for v7 as well (folds and reflections, not the term); v8 moves it by at most 0.007. Gamut-clipped fractions
+are unchanged on every row; the 0/255 counts fall where v7 inflated texture into a pale colour. Lane 4's edge table
+(edge-lane `table.py`) is unchanged except flecks: outer 0 → 1 (armchair), 11 → 14 (table), 0 → 2 (sleeve), 106 → 102
+(cars), protect 16 → 17 and 8 → 7 — band pixels are byte-identical, the counts move because the surface beside them now
+has texture; the helper's own `outerEdgeFlecks` on the sleeve moves 700 → 820 the same way.
+
+`texture=0` is v7 byte for byte: five digests in the unit test and 54 real calls (nine cases, six argument sets) with
+identical pixels and every v7 measurement. At 4.19 MP (tracemalloc peaks include about 96 MiB of the harness's own
+grids): Lane 4's outer checkerboard 4.15 s / 277 MiB → 5.26 s / 320 MiB, Lane 3's 2.38 s / 237 → 3.52 s / 295, one
+textured surface over the whole frame 0.81 s / 180 → 2.24 s / 267. The packed helpers grow by about 2 k characters;
+the three product helpers leave 5.7 k of the 32 k program limit (pin 7 k → 5.5 k).
+
 ## Lane 3 — the old colour around kept details (after the first helper-backed live run)
 
 The live tote recolour (accepted, 78 s) left a thin fringe of the original orange around the label's border. The
