@@ -71,6 +71,7 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { SamCleanupUncertainError } from './samCleanup';
 import { sam31ToSamSelection, samSelectionStatus, samSelectionToSam31 } from './samSelectionAdapter';
 import { cleanSam31ResponseMasks } from './samMaskCleanup';
+import { isUnreliableSamMask, samDetectionUnion, samNameCheck } from './samRegionCheck';
 import { GeneralImageTaskRegionRegistry, generalImageRegionRefusalReason, type GeneralImageTaskRegionCapacityReservation } from './taskRegionRegistry';
 import { GeneralImageServiceScheduler, GeneralImageSchedulerBusyError } from './serviceScheduler';
 import { readExactDataRecord } from '@/lib/automation/core/exactData';
@@ -80,7 +81,7 @@ import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automa
 import { GENERAL_IMAGE_MODEL_CALL_CAPACITY_SCHEMA, GENERAL_IMAGE_LIMITS, generalImageModelCallCap, type GeneralImageAsset, type GeneralImageExperimentOutcome, type GeneralImageExperimentRequest, type GeneralImageModelRequest, type GeneralImageModelRoutingPolicy, type GeneralImageModelTurnResult, type GeneralImageModelReceipt, type GeneralImageServiceRequest, type GeneralImageServiceResult, type GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 import { GENERAL_IMAGE_MAX_WIRE_BYTES, parseGeneralImageExperimentOutcome, parseGeneralImageExperimentRequest, parseGeneralImageImageServiceDescriptor, parseGeneralImageModelRequest, parseGeneralImageModelTurnResult, parseGeneralImageProposalForRole, parseGeneralImageRegionRequest, parseGeneralImageServiceRequest, parseGeneralImageServiceResult } from '@/lib/automation/generalImage/protocol';
 import { parseGeneralImageModelReceipt, parseGeneralImageModelRoutingPolicy } from '@/lib/automation/generalImage/modelRouting';
-import type { GeneralImageRegionCapability, GeneralImageRegionOutcome, GeneralImageRegionRefusalReason, GeneralImageRegionResource, GeneralImageRegionResult } from '@/lib/automation/generalImage/regionTypes';
+import type { GeneralImageRegionCapability, GeneralImageRegionDetectionUnion, GeneralImageRegionOutcome, GeneralImageRegionPrompt, GeneralImageRegionRefusalReason, GeneralImageRegionResource, GeneralImageRegionResult } from '@/lib/automation/generalImage/regionTypes';
 import { parseSamSelectionRequest } from '@/lib/segmentation/samSelectionProtocol';
 import { SAM31_CHECKPOINT_SHA256, SAM31_MODEL_ID, SAM31_VERSION, type Sam31Request, type Sam31Response, type Sam31Status } from '@/lib/segmentation/sam31Protocol';
 
@@ -345,6 +346,26 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
     const registry = grant.working;
     return await registry.useContext(grant.workingContext) && liveGrant(taskId) === grant && grant.working === registry ? registry : null;
   };
+  /**
+   * A labelled box also asks SAM by name (`.codex/gia-sam-cross-check.md`). When the top box mask and the name's detections
+   * inside the box disagree (IoU below 0.85), the name's union takes the top mask's place and the other alternatives follow.
+   * No text capability, a failed or empty name answer, or agreement keeps the box answer exactly. Spends no region operation.
+   */
+  const nameCrossCheck = async <T extends Readonly<{ alpha: Uint8Array; score: number; scoreKind: 'predicted-iou' | 'detector-confidence' }>>(box: readonly T[], label: string, prompt: NonNullable<Extract<GeneralImageRegionPrompt, { kind: 'geometric' }>['box']>, input: Sam31Request['source'], requestId: string, signal: AbortSignal): Promise<readonly Readonly<{ alpha: Uint8Array; score: number; scoreKind: 'predicted-iou' | 'detector-confidence'; detectionUnion?: GeneralImageRegionDetectionUnion }>[] | null> => {
+    let named: Sam31Response;
+    try {
+      const status = await options.sam31!.status(signal);
+      if (status.state !== 'ready' || !status.capabilities.includes('text') || signal.aborted) return null;
+      named = cleanSam31ResponseMasks(await options.sam31!.segment({ version: SAM31_VERSION, requestId, source: input, mode: 'text', text: label }, signal));
+    } catch { return null; }
+    if (named.mode !== 'text' || named.sourceSha256 !== input.sha256 || named.width !== input.width || named.height !== input.height || named.modelId !== SAM31_MODEL_ID || named.checkpointSha256 !== SAM31_CHECKPOINT_SHA256) return null;
+    let top = 0; for (let index = 1; index < box.length; index += 1) if (box[index]!.score > box[top]!.score) top = index;
+    const detections = named.masks.map(mask => ({ alpha: new Uint8Array(Buffer.from(mask.alpha8Base64, 'base64')), score: mask.score }));
+    const check = samNameCheck(box[top]!.alpha, detections, input.width, input.height, prompt);
+    if (!check.replacement) return null;
+    const union = check.replacement;
+    return [{ alpha: union.alpha, score: union.score, scoreKind: 'detector-confidence', detectionUnion: { basis: 'name-cross-check', instances: union.instances } }, ...box.filter((_, index) => index !== top)];
+  };
   const region = async (request: NonNullable<ReturnType<typeof parseGeneralImageRegionRequest>>, grant: TaskGrant, signal: AbortSignal, strictCensus = false, capacity?: GeneralImageTaskRegionCapacityReservation, maxNativeInstances = 4, reservedOperation = false, refusal?: { reason?: GeneralImageRegionRefusalReason }): Promise<GeneralImageRegionResult | null> => {
     if (signal.aborted || grant.revoked || grant.regionCalls + (reservedOperation ? 0 : grant.reservedRegionCalls) >= 8) return null;
     const registry = taskRegions(grant, request.taskId, request.assets);
@@ -383,10 +404,23 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
           ? { version: SAM31_VERSION, requestId: `region_${grant.regionCalls}`, source: input, mode: 'interactive', prompts: { foreground: prompt.foreground, background: prompt.background, box: prompt.box } }
           : { version: SAM31_VERSION, requestId: `region_${grant.regionCalls}`, source: input, mode: 'text', text: prompt.text }, signal));
         if (response.sourceSha256 !== sourceSha256 || response.width !== source.width || response.height !== source.height || response.modelId !== SAM31_MODEL_ID || response.checkpointSha256 !== SAM31_CHECKPOINT_SHA256) return null;
-        resources = response.masks.map((mask, index) => ({ id: `region_${grant.regionCalls}_${index + 1}`, taskId: request.taskId, intentEpoch: request.intentEpoch, sourceAssetId: source.id, sourceSha256, maskSha256: createHash('sha256').update(Buffer.from(mask.alpha8Base64, 'base64')).digest('hex'), width: source.width, height: source.height, provenance: 'model', modelId: response.modelId, checkpointSha256: response.checkpointSha256, version: 1, bounds: { x: 0, y: 0, width: source.width, height: source.height }, coverage: 1, score: mask.score, scoreKind: mask.scoreKind, parentIds: request.operation.kind === 'refine' ? [request.operation.regionId] : [], overlayPreviewId: null, alpha8Base64: mask.alpha8Base64 }));
         if (strictCensus && (response.mode !== 'text' || !Number.isSafeInteger(response.detectedCount) || typeof response.hasMore !== 'boolean' || response.detectedCount !== response.masks.length || response.hasMore || response.masks.length < 1 || response.masks.length > 4)) return null;
         const discovered = response as Sam31Response & Readonly<{ detectedCount?: number; hasMore?: boolean }>;
-        outcome = { kind: prompt.kind === 'text' ? 'instances' : 'alternatives', matchedCount: discovered.detectedCount ?? resources.length, returnedCount: resources.length, hasMore: discovered.hasMore ?? false };
+        // Every returned mask is cleaned already; reliability, unions and digests are measured on those bytes.
+        type Answer = Readonly<{ alpha: Uint8Array; score: number; scoreKind: 'predicted-iou' | 'detector-confidence'; detectionUnion?: GeneralImageRegionDetectionUnion }>;
+        const decoded: Answer[] = response.masks.map(mask => ({ alpha: new Uint8Array(Buffer.from(mask.alpha8Base64, 'base64')), score: mask.score, scoreKind: mask.scoreKind }));
+        let answers: readonly Answer[] = decoded; let matchedCount = discovered.detectedCount ?? decoded.length;
+        if (prompt.kind === 'geometric' && prompt.label !== undefined && prompt.box && request.operation.kind === 'segment' && decoded.length > 0) {
+          const replacement = await nameCrossCheck(decoded, prompt.label, prompt.box, input, `region_${grant.regionCalls}_name`, signal);
+          if (replacement) { answers = replacement; matchedCount = replacement.length; }
+        } else if (prompt.kind === 'text' && !strictCensus && decoded.length > maxNativeInstances) {
+          // More detections than one answer holds: the union of all of them first, then the strongest instances.
+          const union = samDetectionUnion(decoded, source.width, source.height);
+          if (!union) return null;
+          answers = [{ alpha: union.alpha, score: union.score, scoreKind: 'detector-confidence', detectionUnion: { basis: 'all-instances', instances: union.instances } }, ...decoded.slice(0, maxNativeInstances - 1)];
+        }
+        resources = answers.map((answer, index) => ({ id: `region_${grant.regionCalls}_${index + 1}`, taskId: request.taskId, intentEpoch: request.intentEpoch, sourceAssetId: source.id, sourceSha256, maskSha256: createHash('sha256').update(answer.alpha).digest('hex'), width: source.width, height: source.height, provenance: 'model', modelId: response.modelId, checkpointSha256: response.checkpointSha256, version: 1, bounds: { x: 0, y: 0, width: source.width, height: source.height }, coverage: 1, score: answer.score, scoreKind: answer.scoreKind, ...(isUnreliableSamMask(answer.alpha, source.width, source.height) ? { unreliable: true as const } : {}), ...(answer.detectionUnion ? { detectionUnion: answer.detectionUnion } : {}), parentIds: request.operation.kind === 'refine' ? [request.operation.regionId] : [], overlayPreviewId: null, alpha8Base64: Buffer.from(answer.alpha).toString('base64') }));
+        outcome = { kind: prompt.kind === 'text' ? 'instances' : 'alternatives', matchedCount, returnedCount: resources.length, hasMore: answers === decoded ? discovered.hasMore ?? false : matchedCount > resources.length };
       } else return null;
       if(witness&&!getWorkingInputAcceptedRasterIdentity(witness))return null;
       if (resources.length === 0) return outcome.matchedCount === 0 && !outcome.hasMore ? { regions: [], outcome } : null;

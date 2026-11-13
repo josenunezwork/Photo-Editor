@@ -15,7 +15,7 @@ const planner: GeneralImageModelRequest = {
   regionCapabilities: [{ modelId: 'sam2', scoreModes: [{ promptKind: 'geometric' }] }] as unknown as GeneralImageModelRequest['regionCapabilities'],
 };
 const segment = (foreground: number, background: number) => ({ proposal: { kind: 'region', explanation: 'Locate the panel.', zeroMatchFallback: null, requirementIds: null, operation: { kind: 'segment', sourceAssetId: 'source', modelId: 'sam2', prompt: {
-  kind: 'geometric', foreground: Array.from({ length: foreground }, () => [0.4, 0.4]), background: Array.from({ length: background }, () => [0.9, 0.9]), box: null,
+  kind: 'geometric', foreground: Array.from({ length: foreground }, () => [0.4, 0.4]), background: Array.from({ length: background }, () => [0.9, 0.9]), box: null, label: null,
 } } } });
 const METHOD_PARAGRAPH = 'You can create a reusable method only when the task benefits from a repeatable technique.';
 

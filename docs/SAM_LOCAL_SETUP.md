@@ -53,6 +53,14 @@ task regions alike, isolated specks and enclosed pinholes smaller than
 `max(24, 0.2 %)` of the largest part are removed; a mask that this would change by
 more than 5 % is returned as the model produced it. Scores are not changed.
 
+For image tasks only, a box may also carry the object's name. The worker then
+asks SAM 3.1 by that name too and, when its box mask disagrees with the named
+detections inside the box (IoU below 0.85), returns those detections instead,
+marked as coming from the name. A region whose boundary is scattered (boundary
+length per square root of area above 30) is marked unreliable. A text request
+keeps up to twelve detections; when there are more than four, the first region
+returned is their union. The editor's own Select Object dialog is unchanged.
+
 `GET /v1/sam/status` reports metadata only: the protocol `sam-selection-v1`, the
 model `sam3.1-multiplex`, its checkpoint digest and whether it is ready.
 `POST /v1/sam/segment` accepts a closed, bounded `sam-selection-v1` request with

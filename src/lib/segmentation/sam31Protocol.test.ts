@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 
-import { SAM31_CHECKPOINT_SHA256, SAM31_MODEL_ID, SAM31_VERSION, parseSam31Request, parseSam31Response, parseSam31Status } from './sam31Protocol';
+import { SAM31_CHECKPOINT_SHA256, SAM31_MAX_CANDIDATES, SAM31_MAX_RESPONSE_BYTES, SAM31_MAX_TEXT_CANDIDATES, SAM31_MODEL_ID, SAM31_VERSION, parseSam31Request, parseSam31Response, parseSam31Status } from './sam31Protocol';
 
 const rgba = Buffer.from([0, 0, 0, 255]);
 const source = { width: 1, height: 1, rgbaBase64: rgba.toString('base64'), sha256: createHash('sha256').update(rgba).digest('hex') };
@@ -17,6 +17,18 @@ describe('SAM 3.1 selection protocol', () => {
     expect(parseSam31Response({ ...base, mode: 'text', masks: [{ ...base.masks[0], scoreKind: 'detector-confidence' }] })).not.toBeNull();
     expect(parseSam31Response({ ...base, mode: 'text', masks: [{ ...base.masks[0], scoreKind: 'predicted-iou' }] })).toBeNull();
     expect(parseSam31Response({ ...base, mode: 'text', detectedCount: 2, hasMore: false, masks: [{ ...base.masks[0], scoreKind: 'detector-confidence' }] })).toBeNull();
+  });
+  it('keeps up to twelve text masks and four interactive ones', () => {
+    expect([SAM31_MAX_TEXT_CANDIDATES, SAM31_MAX_CANDIDATES]).toEqual([12, 4]);
+    // Twelve full-size masks at the pixel cap, base64, plus a 64 KiB envelope.
+    expect(SAM31_MAX_RESPONSE_BYTES).toBe(12 * 5_592_408 + 65_536);
+    const base = { version: SAM31_VERSION, requestId: 'many', sourceSha256: source.sha256, width: 1, height: 1, modelId: SAM31_MODEL_ID, checkpointSha256: SAM31_CHECKPOINT_SHA256, backend: 'mps', hasMore: false, elapsedMs: { encode: 1, decode: 1 } };
+    const masks = (count: number, scoreKind: string) => Array.from({ length: count }, () => ({ alpha8Base64: '/w==', score: 0.9, scoreKind }));
+    expect(parseSam31Response({ ...base, mode: 'text', masks: masks(12, 'detector-confidence'), detectedCount: 12 })?.masks).toHaveLength(12);
+    expect(parseSam31Response({ ...base, mode: 'text', masks: masks(12, 'detector-confidence'), detectedCount: 15, hasMore: true })).toMatchObject({ detectedCount: 15, hasMore: true });
+    expect(parseSam31Response({ ...base, mode: 'text', masks: masks(13, 'detector-confidence'), detectedCount: 13 })).toBeNull();
+    expect(parseSam31Response({ ...base, mode: 'interactive', masks: masks(4, 'predicted-iou'), detectedCount: 4 })?.masks).toHaveLength(4);
+    expect(parseSam31Response({ ...base, mode: 'interactive', masks: masks(5, 'predicted-iou'), detectedCount: 5 })).toBeNull();
   });
   it('accepts a text no-match but requires interactive candidates', () => {
     const base = { version: SAM31_VERSION, requestId: 'empty-response', sourceSha256: source.sha256, width: 1, height: 1, modelId: SAM31_MODEL_ID, checkpointSha256: SAM31_CHECKPOINT_SHA256, backend: 'mps', masks: [], detectedCount: 0, hasMore: false, elapsedMs: { encode: 1, decode: 1 } };

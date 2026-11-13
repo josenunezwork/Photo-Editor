@@ -8,6 +8,11 @@ export type GeneralImageRegionPrompt = Readonly<{
   foreground: readonly (readonly [number, number])[];
   background: readonly (readonly [number, number])[];
   box: readonly [readonly [number, number], readonly [number, number]] | null;
+  /**
+   * The object's name, only with a box on a segment request: data for SAM's text prompt, never an operation. The worker
+   * also asks by this name and compares (`.codex/gia-sam-cross-check.md`).
+   */
+  label?: string;
 }> | Readonly<{ kind: 'text'; text: string; exemplarBox: readonly [readonly [number, number], readonly [number, number]] | null }>;
 
 export type GeneralImageRegionDerivation = 'union' | 'intersect' | 'subtract' | 'invert' | 'dilate' | 'erode';
@@ -41,8 +46,20 @@ interface GeneralImageRegionReferenceBase {
   /** Preview bytes travel only through the existing share-gated preview list. */
   readonly overlayPreviewId: string | null;
 }
+/**
+ * A model region that is the union of several text detections. `name-cross-check`: a labelled box whose box mask disagreed
+ * with the name's detections inside the box (IoU below 0.85) and was replaced by them. `all-instances`: every detection of a
+ * text prompt, returned beside the first instances when there were more than fit one answer. `instances` counts the
+ * detections united; the region's score is the lowest of their detector confidences.
+ */
+export interface GeneralImageRegionDetectionUnion { readonly basis: 'name-cross-check' | 'all-instances'; readonly instances: number }
 export type GeneralImageRegionReference =
-  | Readonly<GeneralImageRegionReferenceBase & { readonly provenance: 'model'; readonly modelId: string; readonly checkpointSha256: string; readonly score: number; readonly scoreKind: 'predicted-iou' | 'detector-confidence' }>
+  | Readonly<GeneralImageRegionReferenceBase & {
+    readonly provenance: 'model'; readonly modelId: string; readonly checkpointSha256: string; readonly score: number; readonly scoreKind: 'predicted-iou' | 'detector-confidence';
+    /** Present only when true: the cleaned mask's boundary length per square root of area exceeds 30. Do not build on it. */
+    readonly unreliable?: true;
+    readonly detectionUnion?: GeneralImageRegionDetectionUnion;
+  }>
   | Readonly<GeneralImageRegionReferenceBase & { readonly provenance: 'derived'; readonly modelId: 'derived'; readonly checkpointSha256: null; readonly score: null; readonly scoreKind: null }>;
 
 /** The raw source-bound alpha payload is legal only on the paired-worker/browser path. */

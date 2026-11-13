@@ -4,7 +4,7 @@ import { createReadStream } from 'node:fs';
 import { access, lstat, readFile, readdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
 
-import { SAM31_CHECKPOINT_SHA256, SAM31_MAX_WIRE_BYTES, SAM31_MODEL_ID, SAM31_VERSION, parseSam31Request, parseSam31Response, type Sam31Request, type Sam31Response, type Sam31Status } from '@/lib/segmentation/sam31Protocol';
+import { SAM31_CHECKPOINT_SHA256, SAM31_MAX_RESPONSE_BYTES, SAM31_MODEL_ID, SAM31_VERSION, parseSam31Request, parseSam31Response, type Sam31Request, type Sam31Response, type Sam31Status } from '@/lib/segmentation/sam31Protocol';
 import { SamCleanupUncertainError } from './samCleanup';
 
 const MUGGLED_SAM_TREE_SHA256 = 'd3e32dddf3a621756a3eae268da87e1d1a20d99923b73605dccd8bf85329cf79';
@@ -116,7 +116,7 @@ export class Sam31Runner {
   }
   private receive(chunk: Buffer): void {
     if (this.unavailable) return;
-    if (chunk.some(byte => byte > 127) || this.buffer.length + chunk.byteLength > (this.ready ? 1024 : SAM31_MAX_WIRE_BYTES)) { this.fail(new Error('sam31-output-too-large')); return; }
+    if (chunk.some(byte => byte > 127) || this.buffer.length + chunk.byteLength > (this.ready ? 1024 : SAM31_MAX_RESPONSE_BYTES)) { this.fail(new Error('sam31-output-too-large')); return; }
     this.buffer += chunk.toString('ascii'); let end: number;
     while ((end = this.buffer.indexOf('\n')) >= 0 && !this.unavailable) {
       const raw = this.buffer.slice(0, end); this.buffer = this.buffer.slice(end + 1); let value: unknown;

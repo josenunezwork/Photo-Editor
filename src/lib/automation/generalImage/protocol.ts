@@ -154,7 +154,7 @@ export function parseGeneralImageAssets(value: unknown): readonly GeneralImageAs
 function regionFallback(value: unknown, operation: import('./regionTypes').GeneralImageRegionOperation): import('./types').GeneralImageRegionFallback | null {
   const v = readExactDataRecord(value, { required: ['modelId', 'prompt'] });
   const prompt = v ? parseGeneralImageRegionPrompt(v.prompt) : null;
-  return v && typeof v.modelId === 'string' && /^[A-Za-z0-9._-]{1,80}$/.test(v.modelId) && prompt?.kind === 'geometric' && operation.kind === 'segment' && operation.prompt.kind === 'text' ? { modelId: v.modelId, prompt } : null;
+  return v && typeof v.modelId === 'string' && /^[A-Za-z0-9._-]{1,80}$/.test(v.modelId) && prompt?.kind === 'geometric' && prompt.label === undefined && operation.kind === 'segment' && operation.prompt.kind === 'text' ? { modelId: v.modelId, prompt } : null;
 }
 function initialAction(value: unknown): import('./types').GeneralImageInitialAction | null {
   const load = readExactDataRecord(value, { required: ['kind', 'methodId', 'contentDigest'] });

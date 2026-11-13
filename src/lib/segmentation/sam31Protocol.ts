@@ -5,9 +5,18 @@ export const SAM31_MODEL_ID = 'sam3.1-multiplex' as const;
 export const SAM31_CHECKPOINT_SHA256 = '0567debeec80ba4ac6369540c6c248025283cb3ff2b92827509e57e2b3541cb6' as const;
 export const SAM31_MAX_PIXELS = 4_194_304;
 export const SAM31_MAX_DIMENSION = 8192;
+/** The request bound, shared with the browser selection protocol. A text answer can be larger: see SAM31_MAX_RESPONSE_BYTES. */
 export const SAM31_MAX_WIRE_BYTES = 48 * 1024 * 1024;
 export const SAM31_MAX_PROMPTS = 16;
+/** Interactive answers: SAM 3.1 proposes four alternatives for one point or box prompt. */
 export const SAM31_MAX_CANDIDATES = 4;
+/**
+ * Text answers keep up to twelve detections so "all of them" is complete for a shelf of products (six shampoo bottles,
+ * eight grocery bags in the cross-check measurement, `.codex/gia-sam-cross-check.md`).
+ */
+export const SAM31_MAX_TEXT_CANDIDATES = 12;
+/** One response line: twelve full-size base64 alpha masks at the pixel cap (67,108,896 bytes) plus 64 KiB for the envelope. */
+export const SAM31_MAX_RESPONSE_BYTES = SAM31_MAX_TEXT_CANDIDATES * Math.ceil(SAM31_MAX_PIXELS / 3) * 4 + 65_536;
 export const SAM31_MAX_TEXT_CHARACTERS = 120;
 
 export type Sam31Point = readonly [number, number];
@@ -37,7 +46,7 @@ export interface Sam31Response {
   readonly backend: 'mps';
   readonly mode: 'interactive' | 'text';
   readonly masks: readonly Sam31Mask[];
-  /** Text detector count before the returned shortlist cap; interactive candidates are always complete. */
+  /** Text detector count before the returned shortlist cap (SAM31_MAX_TEXT_CANDIDATES); interactive candidates are always complete. */
   readonly detectedCount: number;
   readonly hasMore: boolean;
   readonly elapsedMs: Readonly<{ encode: number; decode: number }>;
@@ -94,7 +103,7 @@ export function parseSam31Status(value: unknown): Sam31Status | null {
   return { version: SAM31_VERSION, state: record.state, modelId: SAM31_MODEL_ID, checkpointSha256: SAM31_CHECKPOINT_SHA256, backend: record.backend, capabilities: ['interactive', 'text'] };
 }
 export function parseSam31Response(value: unknown): Sam31Response | null {
-  if (!isExactDataRecord(value) || value.version !== SAM31_VERSION || typeof value.requestId !== 'string' || !ID.test(value.requestId) || typeof value.sourceSha256 !== 'string' || !HEX_256.test(value.sourceSha256) || !count(value.width, SAM31_MAX_DIMENSION) || !count(value.height, SAM31_MAX_DIMENSION) || value.width * value.height > SAM31_MAX_PIXELS || value.modelId !== SAM31_MODEL_ID || value.checkpointSha256 !== SAM31_CHECKPOINT_SHA256 || value.backend !== 'mps' || (value.mode !== 'interactive' && value.mode !== 'text') || !Array.isArray(value.masks) || value.masks.length > SAM31_MAX_CANDIDATES || !Number.isSafeInteger(value.detectedCount) || typeof value.hasMore !== 'boolean') return null;
+  if (!isExactDataRecord(value) || value.version !== SAM31_VERSION || typeof value.requestId !== 'string' || !ID.test(value.requestId) || typeof value.sourceSha256 !== 'string' || !HEX_256.test(value.sourceSha256) || !count(value.width, SAM31_MAX_DIMENSION) || !count(value.height, SAM31_MAX_DIMENSION) || value.width * value.height > SAM31_MAX_PIXELS || value.modelId !== SAM31_MODEL_ID || value.checkpointSha256 !== SAM31_CHECKPOINT_SHA256 || value.backend !== 'mps' || (value.mode !== 'interactive' && value.mode !== 'text') || !Array.isArray(value.masks) || value.masks.length > (value.mode === 'text' ? SAM31_MAX_TEXT_CANDIDATES : SAM31_MAX_CANDIDATES) || !Number.isSafeInteger(value.detectedCount) || typeof value.hasMore !== 'boolean') return null;
   const detectedCount = value.detectedCount as number;
   if (detectedCount < value.masks.length || value.hasMore !== (detectedCount > value.masks.length)) return null;
   const scoreKind = value.mode === 'interactive' ? 'predicted-iou' : 'detector-confidence'; const masks: Sam31Mask[] = [];

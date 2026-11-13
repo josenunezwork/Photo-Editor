@@ -1,7 +1,9 @@
 import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/exactData';
-import type { GeneralImageRegionDerivation, GeneralImageRegionOperation, GeneralImageRegionPrompt, GeneralImageRegionReference, GeneralImageRegionResource } from './regionTypes';
+import type { GeneralImageRegionDerivation, GeneralImageRegionDetectionUnion, GeneralImageRegionOperation, GeneralImageRegionPrompt, GeneralImageRegionReference, GeneralImageRegionResource } from './regionTypes';
 
 export const GENERAL_IMAGE_REGION_MAX_TEXT_CHARACTERS = 120;
+/** The native text answer cap, repeated so the browser never imports the native protocol; a test pins the two equal. */
+export const GENERAL_IMAGE_REGION_MAX_TEXT_DETECTIONS = 12;
 
 const ID = /^[A-Za-z0-9_-]{1,80}$/;
 const MODEL_ID = /^[A-Za-z0-9._-]{1,80}$/;
@@ -23,14 +25,20 @@ const points = (value: unknown): readonly (readonly [number, number])[] | null =
   const parsed = values.map(point); return parsed.some(item => item === null) ? null : parsed as readonly (readonly [number, number])[];
 };
 
+/** The same admission as a text prompt: nonblank, at most the native text limit. */
+const textValue = (value: unknown): value is string => typeof value === 'string' && value.trim().length > 0 && value.length <= GENERAL_IMAGE_REGION_MAX_TEXT_CHARACTERS;
+
+/** A `label` needs a box to clip the name's answer to; whether the operation may carry one is the operation parser's call. */
 export function parseGeneralImageRegionPrompt(value: unknown): GeneralImageRegionPrompt | null {
-  const geometric = readExactDataRecord(value, { required: ['kind', 'foreground', 'background', 'box'] });
+  const geometric = readExactDataRecord(value, { required: ['kind', 'foreground', 'background', 'box'], optional: ['label'] });
   if (geometric?.kind === 'geometric') {
     const foreground = points(geometric.foreground); const background = points(geometric.background); const regionBox = geometric.box === null ? null : box(geometric.box);
-    return foreground && background && foreground.length + background.length <= 16 && (foreground.length > 0 || regionBox) ? { kind: 'geometric', foreground, background, box: regionBox } : null;
+    const label = geometric.label;
+    if (label !== undefined && (!textValue(label) || !regionBox)) return null;
+    return foreground && background && foreground.length + background.length <= 16 && (foreground.length > 0 || regionBox) ? { kind: 'geometric', foreground, background, box: regionBox, ...(label === undefined ? {} : { label }) } : null;
   }
   const text = readExactDataRecord(value, { required: ['kind', 'text', 'exemplarBox'] });
-  return text?.kind === 'text' && typeof text.text === 'string' && text.text.trim().length > 0 && text.text.length <= GENERAL_IMAGE_REGION_MAX_TEXT_CHARACTERS && (text.exemplarBox === null || box(text.exemplarBox))
+  return text?.kind === 'text' && textValue(text.text) && (text.exemplarBox === null || box(text.exemplarBox))
     ? { kind: 'text', text: text.text, exemplarBox: text.exemplarBox === null ? null : box(text.exemplarBox)! }
     : null;
 }
@@ -44,7 +52,7 @@ export function parseGeneralImageRegionOperation(value: unknown): GeneralImageRe
   const refine = readExactDataRecord(value, { required: ['kind', 'regionId', 'prompt'] });
   if (refine?.kind === 'refine') {
     const prompt = parseGeneralImageRegionPrompt(refine.prompt);
-    return typeof refine.regionId === 'string' && ID.test(refine.regionId) && prompt?.kind === 'geometric' ? { kind: 'refine', regionId: refine.regionId, prompt } : null;
+    return typeof refine.regionId === 'string' && ID.test(refine.regionId) && prompt?.kind === 'geometric' && prompt.label === undefined ? { kind: 'refine', regionId: refine.regionId, prompt } : null;
   }
   const derive = readExactDataRecord(value, { required: ['kind', 'operation', 'regionIds'], optional: ['radiusPx'] });
   const ids = derive ? readDenseDataArray(derive.regionIds, 12) : null;
@@ -63,8 +71,15 @@ function byteLength(value: string): number | null {
   const padding = value.endsWith('==') ? 2 : value.endsWith('=') ? 1 : 0;
   return value.length / 4 * 3 - padding;
 }
+/** Optional model-region fields: absent unless true or present, so records written before them still parse. */
+const MODEL_OPTIONAL_KEYS = ['unreliable', 'detectionUnion'] as const;
+function detectionUnion(value: unknown): GeneralImageRegionDetectionUnion | null {
+  const raw = readExactDataRecord(value, { required: ['basis', 'instances'] });
+  return raw && (raw.basis === 'name-cross-check' || raw.basis === 'all-instances') && typeof raw.instances === 'number' && Number.isSafeInteger(raw.instances) && raw.instances >= 1 && raw.instances <= GENERAL_IMAGE_REGION_MAX_TEXT_DETECTIONS
+    ? { basis: raw.basis, instances: raw.instances } : null;
+}
 function reference(value: unknown): GeneralImageRegionReference | null {
-  const raw = readExactDataRecord(value, { required: REFERENCE_KEYS });
+  const raw = readExactDataRecord(value, { required: REFERENCE_KEYS, optional: MODEL_OPTIONAL_KEYS });
   const bounds = raw ? readExactDataRecord(raw.bounds, { required: ['x', 'y', 'width', 'height'] }) : null;
   const parents = raw ? readDenseDataArray(raw.parentIds, 12) : null;
   const width = raw?.width; const height = raw?.height; const version = raw?.version; const intentEpoch = raw?.intentEpoch; const x = bounds?.x; const y = bounds?.y; const boundsWidth = bounds?.width; const boundsHeight = bounds?.height;
@@ -74,11 +89,14 @@ function reference(value: unknown): GeneralImageRegionReference | null {
   if (parsedWidth < 1 || parsedHeight < 1 || parsedWidth * parsedHeight > 4_194_304 || parsedVersion < 1 || parsedEpoch < 0 || parsedX < 0 || parsedY < 0 || parsedBoundsWidth < 1 || parsedBoundsHeight < 1 || parsedX + parsedBoundsWidth > parsedWidth || parsedY + parsedBoundsHeight > parsedHeight || typeof raw.coverage !== 'number' || !Number.isFinite(raw.coverage) || raw.coverage < 0 || raw.coverage > 1 || parents.some(value => typeof value !== 'string' || !ID.test(value)) || !(raw.overlayPreviewId === null || typeof raw.overlayPreviewId === 'string' && ID.test(raw.overlayPreviewId))) return null;
   const widthNumber = parsedWidth; const heightNumber = parsedHeight; const versionNumber = parsedVersion; const epochNumber = parsedEpoch; const xNumber = parsedX; const yNumber = parsedY; const boundsWidthNumber = parsedBoundsWidth; const boundsHeightNumber = parsedBoundsHeight;
   const base = { id: raw.id as string, taskId: raw.taskId as string, intentEpoch: epochNumber, sourceAssetId: raw.sourceAssetId as string, sourceSha256: raw.sourceSha256 as string, maskSha256: raw.maskSha256 as string, width: widthNumber, height: heightNumber, version: versionNumber, bounds: { x: xNumber, y: yNumber, width: boundsWidthNumber, height: boundsHeightNumber }, coverage: raw.coverage as number, parentIds: parents as string[], overlayPreviewId: raw.overlayPreviewId as string | null };
-  if (raw.provenance === 'derived') return raw.modelId === 'derived' && raw.checkpointSha256 === null && raw.score === null && raw.scoreKind === null && parents.length > 0 ? { ...base, provenance: 'derived', modelId: 'derived', checkpointSha256: null, score: null, scoreKind: null } : null;
-  return raw.provenance === 'model' && typeof raw.modelId === 'string' && MODEL_ID.test(raw.modelId) && typeof raw.checkpointSha256 === 'string' && SHA.test(raw.checkpointSha256) && typeof raw.score === 'number' && Number.isFinite(raw.score) && raw.score >= 0 && raw.score <= 1 && (raw.scoreKind === 'predicted-iou' || raw.scoreKind === 'detector-confidence') ? { ...base, provenance: 'model', modelId: raw.modelId, checkpointSha256: raw.checkpointSha256, score: raw.score, scoreKind: raw.scoreKind } : null;
+  if (raw.provenance === 'derived') return raw.modelId === 'derived' && raw.checkpointSha256 === null && raw.score === null && raw.scoreKind === null && parents.length > 0 && MODEL_OPTIONAL_KEYS.every(key => raw[key] === undefined) ? { ...base, provenance: 'derived', modelId: 'derived', checkpointSha256: null, score: null, scoreKind: null } : null;
+  const union = raw.detectionUnion === undefined ? undefined : detectionUnion(raw.detectionUnion);
+  // A union is a set of text detections, so it carries their detector confidence.
+  if (union === null || union && raw.scoreKind !== 'detector-confidence' || !(raw.unreliable === undefined || raw.unreliable === true)) return null;
+  return raw.provenance === 'model' && typeof raw.modelId === 'string' && MODEL_ID.test(raw.modelId) && typeof raw.checkpointSha256 === 'string' && SHA.test(raw.checkpointSha256) && typeof raw.score === 'number' && Number.isFinite(raw.score) && raw.score >= 0 && raw.score <= 1 && (raw.scoreKind === 'predicted-iou' || raw.scoreKind === 'detector-confidence') ? { ...base, provenance: 'model', modelId: raw.modelId, checkpointSha256: raw.checkpointSha256, score: raw.score, scoreKind: raw.scoreKind, ...(raw.unreliable === true ? { unreliable: true } : {}), ...(union ? { detectionUnion: union } : {}) } : null;
 }
 export function parseGeneralImageRegionResource(value: unknown): GeneralImageRegionResource | null {
-  const raw = readExactDataRecord(value, { required: [...REFERENCE_KEYS, 'alpha8Base64'] });
+  const raw = readExactDataRecord(value, { required: [...REFERENCE_KEYS, 'alpha8Base64'], optional: MODEL_OPTIONAL_KEYS });
   if (!raw) return null;
   const { alpha8Base64, ...metadata } = raw;
   const parsed = reference(metadata);
