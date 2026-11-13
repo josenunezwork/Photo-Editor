@@ -8,6 +8,7 @@ import {
   ArrowUp,
   ChevronDown,
   ChevronRight,
+  ChevronUp,
   Copy,
   CornerDownRight,
   Eye,
@@ -17,6 +18,7 @@ import {
   FolderPlus,
   ImagePlus,
   Lock,
+  MoveVertical,
   Pencil,
   Plus,
   Search,
@@ -109,6 +111,7 @@ import { LAYER_STYLE_SELECTION_WORKFLOW_COPY } from './layerStyleSelectionWorkfl
 import { useLayerPhotographicMergeWorkflow } from './useLayerPhotographicMergeWorkflow';
 import { LAYER_PHOTOGRAPHIC_MERGE_WORKFLOW_COPY } from './layerPhotographicMergeWorkflowCopy';
 import { LayerWorkflowFilters } from './LayerWorkflowFilters';
+import { LAYER_FIND_TOOLS_COPY, layerFindToolsCollapsible, layerFindToolsShown } from './layerFindTools';
 import { LAYER_WORKFLOW_FILTER_COPY, layerWorkflowDisclosureMeta } from './layerWorkflowFilterCopy';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
@@ -1001,6 +1004,9 @@ export function LayersPanel() {
   const layerFilterKey = layerWorkflowFilterKey(layerSearch, layerColorFilter, layerWorkflowFilters);
   const [layerToolsOpen, setLayerToolsOpen] = useState(false);
   const [layerFiltersExpanded, setLayerFiltersExpanded] = useState(false);
+  const [findLayersRevealed, setFindLayersRevealed] = useState(false);
+  const [focusLayerSearch, setFocusLayerSearch] = useState(false);
+  const layerSearchInputRef = useRef<HTMLInputElement | null>(null);
   const [restoreFilterDisclosureFocus, setRestoreFilterDisclosureFocus] = useState(false);
   const selectionAnchorRef = useRef<string | null>(null);
   const panelRef = useRef<HTMLDivElement | null>(null);
@@ -1070,6 +1076,10 @@ export function LayersPanel() {
   const visibleLayerIds = layers.map((layer) => layer.id);
   const workflowFilterCount = activeLayerWorkflowFilterCount(layerWorkflowFilters);
   const layerFilterActive = layerSearchResult.query.length > 0 || layerSearchResult.colorLabel !== 'all' || workflowFilterCount > 0;
+  const findToolsCollapsible = Boolean(document) && layerFindToolsCollapsible(document?.layers.length ?? 0);
+  const findToolsShown = Boolean(document) && layerFindToolsShown({
+    layerCount: document?.layers.length ?? 0, filterActive: layerFilterActive || layerSearch.length > 0, revealed: findLayersRevealed,
+  });
   const { runLayerRowAction, retireLayerRowActionFocus } = useLayerRowActionFocus(
     document, layerFilterKey, visibleLayerIds, panelRef, layerListRef, filterDisclosureRef,
   );
@@ -1525,6 +1535,21 @@ export function LayersPanel() {
     filterDisclosureRef.current?.focus();
     setRestoreFilterDisclosureFocus(false);
   }, [restoreFilterDisclosureFocus]);
+
+  useEffect(() => {
+    if (!focusLayerSearch) return;
+    layerSearchInputRef.current?.focus();
+    setFocusLayerSearch(false);
+  }, [focusLayerSearch]);
+  const revealFindLayers = () => {
+    setFindLayersRevealed(true);
+    setFocusLayerSearch(true);
+  };
+  // Hiding clears what the tools were filtering, so nothing stays filtered out of sight; focus returns to Find Layers.
+  const hideFindLayers = () => {
+    clearLayerFilters();
+    setFindLayersRevealed(false);
+  };
 
   const handleFileListDragOver = (event: DragEvent<HTMLDivElement>) => {
     if (!dataTransferHasFiles(event.dataTransfer)) {
@@ -1987,20 +2012,38 @@ export function LayersPanel() {
         </div>
       </div>
 
-      <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2">
-        <SearchInput
+      {/* A short stack keeps search, the counter-and-filter row and Select/Add Matches behind Find Layers. While they
+          are hidden, Find Layers is the filter disclosure's stand-in as the panel's fallback focus target. */}
+      <div className={clsx('grid gap-2', findToolsShown && findToolsCollapsible ? 'grid-cols-[minmax(0,1fr)_auto_auto]' : 'grid-cols-[minmax(0,1fr)_auto]')}>
+        {findToolsShown ? <SearchInput
           clearLabel="Clear layer search"
           countLabel={layerFilterCount?.label}
           countTooltip={layerFilterCount?.tooltip}
           disabled={!document}
           disabledLabel={layerSearchMeta.ariaLabel}
           disabledTooltip={layerSearchMeta.tooltip}
+          inputRef={layerSearchInputRef}
           label={layerSearchMeta.ariaLabel}
           onChange={changeLayerSearch}
           onClear={() => changeLayerSearch('')}
           placeholder="Search layers"
           value={layerSearch}
-        />
+        /> : (
+          <Tooltip content={document ? LAYER_FIND_TOOLS_COPY.revealTooltip : layerSearchMeta.tooltip} side="bottom">
+            <button
+              aria-disabled={!document || undefined}
+              aria-label={document ? LAYER_FIND_TOOLS_COPY.reveal : layerSearchMeta.ariaLabel}
+              className="focus-ring inline-flex h-7 items-center gap-1 justify-self-start rounded px-1.5 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-40 [@media(pointer:coarse)]:h-11"
+              data-layer-find-tools="reveal"
+              onClick={() => { if (document) revealFindLayers(); }}
+              ref={filterDisclosureRef}
+              type="button"
+            >
+              <Search aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
+              {LAYER_FIND_TOOLS_COPY.reveal}
+            </button>
+          </Tooltip>
+        )}
         <TooltipIconButton
           disabled={!document}
           label={layerStackCopyMeta.ariaLabel}
@@ -2011,9 +2054,15 @@ export function LayersPanel() {
         >
           <Copy aria-hidden="true" className="h-3.5 w-3.5" />
         </TooltipIconButton>
+        {findToolsShown && findToolsCollapsible ? (
+          <TooltipIconButton data-layer-find-tools="hide" label={LAYER_FIND_TOOLS_COPY.hide} onClick={hideFindLayers}
+            side="bottom" size="sm" tooltip={LAYER_FIND_TOOLS_COPY.hideTooltip}>
+            <ChevronUp aria-hidden="true" className="h-3.5 w-3.5" />
+          </TooltipIconButton>
+        ) : null}
       </div>
 
-      <div className="flex h-7 items-center gap-1 rounded border border-border bg-input px-1">
+      {findToolsShown ? <div className="flex h-7 items-center gap-1 rounded border border-border bg-input px-1">
         {layerStackStatus ? (
           <Tooltip content={layerStackStatus.tooltip} side="bottom">
             {/* Every chip below is aria-hidden, so without a role that permits naming
@@ -2080,7 +2129,7 @@ export function LayersPanel() {
         >
           <X aria-hidden="true" className="h-3.5 w-3.5" />
         </TooltipIconButton>
-      </div>
+      </div> : null}
 
       {filteredViewNotice ? (
         <div
@@ -2105,7 +2154,7 @@ export function LayersPanel() {
         and no dead tooltip, and the block is simply absent when it would have
         nothing to filter.
       */}
-      {layerFiltersExpanded && document ? (
+      {findToolsShown && layerFiltersExpanded && document ? (
         <div aria-label={LAYER_WORKFLOW_FILTER_COPY.group} className="space-y-2 rounded border border-border bg-input p-2" id="layer-label-filters" role="group">
           <LayerWorkflowFilters value={layerWorkflowFilters} onChange={changeLayerWorkflowFilters} />
           <div
@@ -2161,6 +2210,7 @@ export function LayersPanel() {
           key={document.id + ':' + layerSelectionWorkspaceContext.documentReplacementEpoch.toString()}
           matchingLayerIds={layerSearchResult.matchingLayerIds}
           setLayerSelection={setLayerSelection}
+          showMatches={findToolsShown}
         />
       ) : null}
 
@@ -2462,18 +2512,7 @@ export function LayersPanel() {
         )}
       </div>
 
-      <div className="relative space-y-1">
-        <Tooltip content={layerFilterActive ? REORDER_UNDER_FILTER_REFUSAL : activeLayer ? LAYER_MOVE_COPY.openTooltip : LAYER_MOVE_COPY.unavailable}>
-          <button
-            aria-disabled={!activeLayer || layerFilterActive}
-            aria-label={layerFilterActive ? REORDER_UNDER_FILTER_REFUSAL : activeLayer ? layerMoveTitle(selectionCount) : LAYER_MOVE_COPY.unavailable}
-            className="focus-ring min-h-8 w-full rounded border border-border bg-input px-2 text-[12px] text-secondary hover:bg-hover hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
-            onClick={() => { if (activeLayer && !layerFilterActive) requestLayerMove(); }}
-            type="button"
-          >
-            {layerMoveTitle(selectionCount)}
-          </button>
-        </Tooltip>
+      <div className="relative">
         <p
           aria-atomic="true"
           className={clsx(
@@ -2557,6 +2596,18 @@ export function LayersPanel() {
           <PanelButton disabled={!activeLayer} icon={Trash2} label={deleteLayerMeta.ariaLabel} onClick={() => activeLayer && requestDeleteLayer(activeLayer)} tooltip={deleteLayerMeta.tooltip} />
         </div>
         <div className="flex items-center gap-1">
+          {/* The Move Layer dialog's launcher: aria-disabled, not disabled, so its refusal stays a focusable name. */}
+          <Tooltip content={layerFilterActive ? REORDER_UNDER_FILTER_REFUSAL : activeLayer ? LAYER_MOVE_COPY.openTooltip : LAYER_MOVE_COPY.unavailable} side="bottom">
+            <IconButton
+              aria-disabled={!activeLayer || layerFilterActive}
+              className="aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:bg-transparent"
+              label={layerFilterActive ? REORDER_UNDER_FILTER_REFUSAL : activeLayer ? layerMoveTitle(selectionCount) : LAYER_MOVE_COPY.unavailable}
+              onClick={() => { if (activeLayer && !layerFilterActive) requestLayerMove(); }}
+              size="sm"
+            >
+              <MoveVertical aria-hidden="true" className="h-4 w-4" />
+            </IconButton>
+          </Tooltip>
           <PanelButton disabled={!activeLayer || layerFilterActive} icon={ArrowDown} label={layerFilterActive ? REORDER_UNDER_FILTER_REFUSAL : moveLayerDownMeta.ariaLabel} onClick={() => moveActiveLayer(-1)} tooltip={layerFilterActive ? REORDER_UNDER_FILTER_REFUSAL : moveLayerDownMeta.tooltip} />
           <PanelButton disabled={!activeLayer || layerFilterActive} icon={ArrowUp} label={layerFilterActive ? REORDER_UNDER_FILTER_REFUSAL : moveLayerUpMeta.ariaLabel} onClick={() => moveActiveLayer(1)} tooltip={layerFilterActive ? REORDER_UNDER_FILTER_REFUSAL : moveLayerUpMeta.tooltip} />
         </div>
