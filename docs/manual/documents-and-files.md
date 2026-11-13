@@ -37,9 +37,9 @@ warning (see "Opening flat images").
 - **Width** and **Height** fields;
 - **DPI**, accepting 1–1200;
 - a **Fill** select: **Transparent**, **White**, **Foreground**, **Background**;
-- a **New canvas** summary line in the app's own wording, for example
-  `1920 × 1080 px · 72 DPI · Transparent background`;
 - a **Create** button.
+
+There is no summary line restating those fields.
 
 Foreground and Background fills use the current colour swatches at the moment you press Create.
 
@@ -130,6 +130,9 @@ if the tab limit is reached partway through, the remainder are skipped with
 uses that exact handle after a permission re-check. The chosen row and search stay visible while
 the attempt is pending or needs attention. **Retry Reopen** deliberately retries that same handle;
 **Pick Again…** lets you locate a file yourself when access is unavailable.
+
+The footer offers **Open…** once, for any file; **Clear Recent** appears beside it only when there
+are remembered files to clear. With an empty list, focus starts on **Open…**.
 
 The dialog closes after a confirmed document open. An unconfirmed open does not prove that a
 portable Library project import failed; inspect the native result before retrying. Closing the
@@ -284,9 +287,11 @@ A dirty tab raises the **Close Document** dialog: *Close “&lt;title&gt;”? Un
 lost.* with **Cancel** and **Close Without Saving**. Clean tabs close immediately.
 
 **Save and Close** appears only for a project opened from a file on this device through the File
-System Access API — in Firefox and Safari, and for any new canvas, imported image or recovered tab,
-the dialog says so and points you at **File ▸ Save Project As…** to keep a project archive before
-you close.
+System Access API; it is then the one primary, last, with **Close Without Saving · Cancel · Save and
+Close** in the footer. In Firefox and Safari, and for any new canvas, imported image or recovered
+tab, the dialog says so in two short lines — *Save and Close is unavailable: no file on this
+device.* and *Cancel and use Save Project As… to keep a copy.* — and the footer is **Cancel · Close
+Without Saving**. A tab whose opened file can be rechecked offers **Switch to Tab to Save** instead.
 
 Closing the last tab returns you to the Project Hub with an empty tab ready.
 
@@ -339,11 +344,10 @@ Transient documents also refuse to start while other work owns the canvas, with 
   writes back to a retained writable `.gimpshop` handle when one exists and permission is granted;
   otherwise it downloads a copy.
 - **File ▸ Save Project As…** opens the **Save Project As** dialog: a **File name** field with a
-  live preview (`Downloads as My Photo.gimpshop`, or `Blank names download as Untitled.gimpshop`),
-  the note *"Project archives keep layers, masks, selections, and document state for offline
-  editing."* — beside which the block also carries *"Saving as a copy downloads the archive. If this
-  document was opened from a file on this device, Save stops updating that file."* — and a **Download Copy**
-  button. While saving, the dialog shows progress and prevents duplicate
+  preview (`Downloads as My Photo.gimpshop`, or `Blank names download as Untitled.gimpshop`) shown
+  only when the download name differs from what you typed, the note *"This downloads a copy, and
+  Save stops updating any file on this device that this document was opened from."*, and a
+  **Download Copy** button. While saving, the dialog shows progress and prevents duplicate
   submission or dismissal. Before delivery, refusal keeps the typed name and a retryable error.
   After delivery, a terminal receipt shows the captured filename, requested or uncertain download,
   and any editor follow-up. Check browser downloads, then choose **Done** or **Return to Editor**;
@@ -616,12 +620,18 @@ and downloads it immediately. No dialog, no options.
 **File ▸ Export for Web…** opens the **Export for Web** dialog. In the command palette the same
 command also answers to the alias **Export As** (`editor.file.export-as`).
 
-The dialog has a live preview on the left (with a **Preview backdrop** choice of **Grid**, **White**,
-or **Black**, an **Encoded size** readout, and a **Source capture** readout) and the controls on the
-right. On a viewport at least 768 px wide and 640 px tall the preview stays in view while the
+In the Essentials workspace it opens in a simple form: the preview with its **Encoded size**, the
+file name, format, quality where the format has one, scale or width and height, and **Cancel** and
+**Export**. One **More export options** control switches to the full form described below, and the
+choice is remembered; in Pro the dialog always opens in the full form. When the simple form hides an
+active setting (a queued size, a companion format, a size limit, a non-Document scope and so on),
+one *“Also exporting: …”* line names it, and **Export** still writes exactly what the full form would.
+
+The full form has a live preview on the left (with a **Preview backdrop** choice of **Grid**, **White**,
+or **Black**, and an **Encoded size** readout) and the controls on the right. On a viewport at least 768 px wide and 640 px tall the preview stays in view while the
 settings column scrolls, so the picture you are judging does not leave the screen.
 
-**Export scope.** The first choice the panel asks for, because the Width and Height of every queued
+**Export scope.** The first choice the full form asks for, because the Width and Height of every queued
 size are measured from it. **Document** (the visible composite), **Selection**, or **Layer**. If a
 remembered scope no longer applies the dialog falls back and says so: *"Selection export was remembered, but
 this document has no active selection. Using Document instead."* and the equivalent for Layer.
@@ -722,7 +732,8 @@ couple of seconds after you pause editing. On the next load with no document ope
 Checkpoints** offers eligible checkpoints. Open the same review at any time from **Open Documents**
 or the Project Hub, including while another document is open.
 
-Each row names its saved document state and age. The review says that a restore brings back visible
+Each row names its saved document state and age. The footer is **Not Now · Delete… · Restore**;
+**Not Now** closes the review like the header ×. The review says that a restore brings back visible
 pixels, masks and the active selection; its **About recovery** disclosure states the rest: pixels are
 8-bit, undo history and full float precision are not kept, and new tiled checkpoints also preserve
 named selections while older checkpoints may omit them.
@@ -745,7 +756,8 @@ choose Restore again only when you want another attempt. Scalar results stay vis
 close or refresh. A result marked unconfirmed does not establish rollback or unchanged pixels.
 
 A storage read failure is shown as unavailable or unconfirmed recovery information, rather than an
-empty checkpoint list. Use **Retry Reading** after a failure or **Refresh Checkpoints** while idle.
+empty checkpoint list. Use **Retry Reading** after a failure or **Refresh Checkpoints** while idle;
+either one is the small control beside the checkpoint count above the list.
 During refresh, previous rows remain visible as previous results and cannot be restored or deleted.
 A failed refresh keeps that read-only context available.
 

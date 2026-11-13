@@ -24,7 +24,8 @@ the same enabled state, and the same reason when it cannot run.
 That has a practical consequence: **the total number of commands is not a fixed number.** It changes
 with your saved presets and with which surface is on screen. The app tells you the live figure in two
 places — the palette launcher's tooltip (*Search N commands, tools, filters, and menus (Cmd+K)*) and
-the palette's own footer.
+the palette itself, which states the count once: in the page bar (*Showing 1–60 of N*) when the
+results run past one page, otherwise in the footer.
 
 ---
 
@@ -38,7 +39,8 @@ Three ways, all equivalent:
   `lg` breakpoint it collapses to a magnifier button.
 - **Edit ▸ Command Palette…**
 
-**Esc** closes it, and so does the **×** button in the palette's header. Cmd/Ctrl+K does *not* close
+**Esc** closes it, and so does the **×** button in the palette's header; the **Esc** key printed
+beside that **×** is the palette's only Esc hint. Cmd/Ctrl+K does *not* close
 an open palette: the chord is deliberately refused whenever focus sits in an editable control or
 inside a `dialog`, and the open palette is both — its search box has focus the moment it opens.
 
@@ -59,7 +61,7 @@ Each card names the real command, gives a one-line reason, and shows the command
 shortcut when it has one.
 The badge on the right reads *N ready*. Use **Tab** and **Shift+Tab** to move between cards — arrow
 keys are not wired on this home — or start typing to switch straight to the full searchable list. The
-footer says so: *Tab through controls and actions* and *Type to search N commands · Esc*.
+footer says so: *Tab through controls and actions* and *Type to search N commands*.
 
 Favorites and Recents rows are hidden on this calm home. They still exist, and they still influence
 ranking as soon as you type.
@@ -117,9 +119,11 @@ selection has to be made first.
 Results are sorted **runnable commands first**, then by score. Recently used commands get a small
 ranking bonus that decays with age. The visible list holds **60** rows per page, but the complete
 filtered corpus is retained: **Next** and **Previous** make results beyond the first page reachable.
-While a query is typed the footer counts the full filtered corpus (*N results*, plus *- M disabled*
-when some cannot run), not merely the visible page. The *N of M commands* form appears only with an
-empty search box and likewise reports the full catalog.
+The count always covers the full filtered corpus, not merely the visible page, and appears once.
+When the results fit on one page, the footer counts them (*N results*, plus *- M disabled* when some
+cannot run; with an empty search box, the *N of M commands* form reports the full catalog). When they
+run past one page, the page bar above the list carries the count (*Showing 1–60 of N*) and the
+footer keeps only *M disabled* when some cannot run.
 
 If the available commands or aliases update while you browse, the highlighted command keeps its
 identity. An unavailable command remains inspectable with its reason. If it disappears, Enter stays

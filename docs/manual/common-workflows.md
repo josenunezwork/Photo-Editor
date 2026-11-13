@@ -163,12 +163,13 @@ See [Agent Run](agent-run.md) and
 
 **Outcome:** inspect and export a scoped, size-controlled delivery image.
 
-1. Choose **File ▸ Export for Web…** or press `Shift+Cmd/Ctrl+E`.
+1. Choose **File ▸ Export for Web…** or press `Shift+Cmd/Ctrl+E`. In Essentials, choose **More
+   export options** to reach the full form; Pro opens it directly.
 2. Choose the format, output matte, metadata, and an **Export scope** of **Document**,
    **Selection**, or **Layer**.
-3. Inspect **Preview backdrop**, **Source capture**, and **Encoded size**. Add responsive sizes if
-   needed.
-4. Choose **Export file** only after checking the live preview.
+3. Inspect **Preview backdrop** and **Encoded size**. Add responsive sizes if needed.
+4. Choose **Export 1 Selected File** (or **Export N Selected Files**) only after checking the live
+   preview.
 
 **Expected result:** the current scope is encoded with the selected options. The canonical manual
 capture shows a PNG on the **Grid** backdrop with **Layer** scope and a transparent **474 × 152**

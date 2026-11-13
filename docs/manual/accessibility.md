@@ -186,7 +186,8 @@ Agent Run disabled, it only reveals Automation and keeps the normal menu focus r
 - Project rename keeps submitted text while pending. An uncertain result offers **Check Stored
   Name** before another write. Jobs likewise retains Resume feedback when the row changes section,
   while newer navigation controls whether focus follows it.
-- Layered Export keeps its action buttons mounted through preparation and review. **Change Export
+- Layered Export shows one step per phase and keeps that step's button mounted (and disabled while
+  it cannot act) through preparation and review. **Change Export
   Settings** releases the prepared file before restoring editable settings; Download is explicit.
   Current and reference reports have distinct region and warning-list labels. Comparison stacks
   on narrow screens, and reference feedback uses the existing polite status.
@@ -259,7 +260,10 @@ before another point or channel is chosen. See [Curves](adjustments.md#the-curve
 Dialogs are Radix modals: focus is trapped inside while one is open, **Esc** closes it, and clicking
 outside closes it — except where a dialog is deliberately non-dismissable, in which case both gestures
 are refused rather than silently ignored. The close **×** is a 44×44 px button whose accessible name
-names its dialog (for example *Close Pixel Provenance Inspector dialog*). A dialog opens with its
+names its dialog (for example *Close Pixel Provenance Inspector dialog*). When a dialog places focus
+on its × as it opens, the × tooltip stays hidden until your first key press or pointer movement in
+the dialog, so it never covers the title; hovering the × or tabbing back to it shows the tooltip as
+usual. A dialog opens with its
 first meaningful field focused and its existing value selected, so the first thing you type replaces
 it rather than being appended. Confirmations are the deliberate exception: Close Document and the
 other destructive confirmations open on **Cancel**.

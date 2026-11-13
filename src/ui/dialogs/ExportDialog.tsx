@@ -52,7 +52,7 @@ import {
   editExportQueue, exportNeedsDecision, exportRemainingIndices, projectExportQueue, recordExportDelivery, reviseExportRemaining, seedExportQueue,
   type ExportQueueAction, type ExportRunRecord, type ExportSubmission, type ScopedExportWorkspacePreset,
 } from './exportWorkspaceModel';
-import { EXPORT_WORKSPACE_COPY, exportActionLabel, exportRecoveryAnnouncement, exportSelectedActionLabel, exportSelectedFileSummary } from './exportWorkspaceCopy';
+import { EXPORT_WORKSPACE_COPY, exportActionLabel, exportFooterSummary, exportPrimaryActionLabel, exportRecoveryAnnouncement } from './exportWorkspaceCopy';
 import { planExportRemainingRevision } from './exportRemainingRevisionModel';
 import { EXPORT_REMAINING_REVISION_COPY } from './exportRemainingRevisionCopy';
 import { useExportPresetInventory } from './useExportPresetInventory';
@@ -1127,7 +1127,7 @@ export function ExportDialog({
     ? exportEncodingLabel
     : partialBatch
       ? remainingRevision ? EXPORT_REMAINING_REVISION_COPY.action : EXPORT_WORKSPACE_COPY.remaining
-      : exportSelectedActionLabel(selectedTargetCount);
+      : exportPrimaryActionLabel(simple, selectedTargetCount, formatPlan.queuedCount);
   const exportDisabledReason = exporting ? EXPORT_WORKSPACE_COPY.exportPending
     : sourceReason ?? byteLimit.error ?? (avifExportBlocked ? EXPORT_AVIF_PENDING_COPY.actionReason
       : displayedQueueError ?? scopedDimensionsReason ?? queueError
@@ -1697,8 +1697,8 @@ export function ExportDialog({
                 >
                   <div className="truncate text-[11px] text-secondary">
                     {runRecord
-                      ? exportSelectedFileSummary(runRecord.total, runRecord.queuedCount, exportProgress?.singleFileName ?? null)
-                      : exportSelectedFileSummary(selectedTargetCount, formatPlan.queuedCount, selectedDownloadTargets[0]?.fileName ?? null)}
+                      ? exportFooterSummary(simple, runRecord.total, runRecord.queuedCount, exportProgress?.singleFileName ?? null)
+                      : exportFooterSummary(simple, selectedTargetCount, formatPlan.queuedCount, selectedDownloadTargets[0]?.fileName ?? null)}
                   </div>
                   {footerReason ? <p className="mt-1 text-[10px] leading-4 text-primary" role="status">{footerReason}</p> : null}
                   {exportBatchProgress ? (

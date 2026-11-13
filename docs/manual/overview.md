@@ -195,8 +195,9 @@ With the hub closed and a document open, the window is laid out top to bottom:
 - **Tool options bar** — the options for the current tool. When the row does not fit, previous
   and next controls scroll through the available options. Switching tools returns the row to its
   beginning; keyboard focus can also reach every option.
-- **Toolbar** (left column) — the tools. In Essentials it ends with **More tools**; in Pro, when the
-  column is too tall for the window, scroll controls appear above and below it.
+- **Toolbar** (left column) — the tools. In Essentials it ends with **More tools**; in Pro, when one
+  column is too tall for the window, the rail becomes two columns, and only if those still do not
+  fit do scroll controls appear above and below it.
 - **Document tab strip** — the Home button (**Back to the Project Hub**), one tab per open
   document, and a new-tab button. Up to **24** documents stay open at once, each with its own GPU
   resources, history, viewport, active layer, and dirty state.

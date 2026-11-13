@@ -60,7 +60,7 @@ vi.mock('@/lib/export/encode', async (importOriginal) => {
 import { TOGGLE_GROUP_COARSE_FLOOR_CLASS } from '@/ui/primitives/ToggleGroup';
 
 import { ExportDialog } from './ExportDialog';
-import { EXPORT_WORKSPACE_COPY, exportActionLabel, exportQueueEditLabel, exportSelectedActionLabel, exportRecoveryChoiceLabel } from './exportWorkspaceCopy';
+import { EXPORT_WORKSPACE_COPY, exportActionLabel, exportFooterSummary, exportPrimaryActionLabel, exportQueueEditLabel, exportSelectedActionLabel, exportSelectedFileSummary, exportRecoveryChoiceLabel } from './exportWorkspaceCopy';
 import { EXPORT_BYTE_LIMIT_COPY } from './exportByteLimitCopy';
 import { EXPORT_FORMAT_SET_COPY } from './exportFormatSetCopy';
 import { EXPORT_DELIVERY_RECEIPT_OWNER_COPY as RECEIPT_COPY } from './exportDeliveryReceiptOwnerCopy';
@@ -1610,6 +1610,7 @@ describe('Export for Web in Essentials', () => {
 
   const moreOptions = () => screen.getByRole('button', { name: EXPORT_MORE_OPTIONS_LABEL });
   const form = () => screen.getByRole('dialog').getAttribute('data-export-form');
+  const footerSummary = () => screen.getByRole('dialog').querySelector('footer .truncate')?.textContent;
 
   it('opens on the simple form: preview, format, quality where it applies, size, file name, Cancel and Export', async () => {
     const user = userEvent.setup();
@@ -1619,8 +1620,15 @@ describe('Export for Web in Essentials', () => {
     expect(moreOptions().getAttribute('aria-expanded')).toBe('false');
     for (const [role, name] of [
       ['combobox', 'Export format'], ['textbox', 'File name'], ['spinbutton', 'Scale %'], ['spinbutton', 'Width'],
-      ['spinbutton', 'Height'], ['button', 'Cancel'], ['button', exportSelectedActionLabel(1)],
+      ['spinbutton', 'Height'], ['button', 'Cancel'], ['button', exportPrimaryActionLabel(true, 1, 1)],
     ] as const) expect(screen.getByRole(role, { name })).toBeTruthy();
+    // One file: the footer names it alone and the primary says Export, never the counts.
+    expect(exportPrimaryActionLabel(true, 1, 1)).toBe('Export');
+    expect(screen.queryByRole('button', { name: exportSelectedActionLabel(1) })).toBeNull();
+    const fileName = (screen.getByRole('textbox', { name: 'File name' }) as HTMLInputElement).value;
+    expect(footerSummary()).toMatch(new RegExp('^' + fileName + '\\.png$', 'u'));
+    expect(footerSummary()).toBe(exportFooterSummary(true, 1, 1, footerSummary() ?? null));
+    expect(exportFooterSummary(true, 1, 1, 'a.png')).toBe('a.png');
     expect(screen.getByText('Encoded size')).toBeTruthy();
     // PNG has no quality; JPEG does.
     expect(screen.queryByRole('slider', { name: 'Export quality' })).toBeNull();
@@ -1646,6 +1654,11 @@ describe('Export for Web in Essentials', () => {
     expect(form()).toBe('full');
     expect(moreOptions().getAttribute('aria-expanded')).toBe('true');
     expect(document.activeElement).toBe(moreOptions());
+    // The full form keeps the counts for one file too.
+    const fileName = footerSummary()!.split(' · ')[1] ?? null;
+    expect(footerSummary()).toBe(exportSelectedFileSummary(1, 1, fileName));
+    expect(screen.getByRole('button', { name: exportSelectedActionLabel(1) })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: exportPrimaryActionLabel(true, 1, 1) })).toBeNull();
     expect(screen.getByText('Export scope')).toBeTruthy();
     expect(localStorage.getItem('gimpshop:exportMoreOptions')).toBe('true');
     first.unmount();
@@ -1709,6 +1722,8 @@ describe('Export for Web in Essentials', () => {
     const line = screen.getByText(/^Also exporting:/u);
     expect(line.textContent).toBe('Also exporting: Layer only · 2 sizes · WebP copies · size limit');
     expect(moreOptions().getAttribute('aria-describedby')).toBe(line.id);
+    // More than one file: the simple form keeps the counts on the footer and the primary.
+    expect(footerSummary()).toBe(exportSelectedFileSummary(4, 4, null));
     await clickWhenEnabled(user, exportButton());
     await waitFor(() => expect(requests).toHaveLength(2));
 

@@ -37,8 +37,8 @@ During restore, the review identifies the current checkpoint and each result. **
 lets that restore finish and leaves later checkpoints unattempted. Unconfirmed and unattempted
 choices remain selected for an explicit later attempt; successful results stay visible until close
 or refresh. Closing the review still allows an authorized batch to continue.
-A failed inventory read shows a reading problem and **Retry Reading**. **Refresh Checkpoints**
-rereads while idle; earlier rows remain read-only until a successful fresh inventory is available.
+A failed inventory read shows a reading problem and **Retry Reading**. **Refresh Checkpoints**, a
+small control beside the list heading, rereads while idle; earlier rows remain read-only until a successful fresh inventory is available.
 
 **Open Documents** lets you search full tab names, filter to unsaved work, and see each tab's original
 position, current state and retained memory. Choosing a tab enters the editor after that tab becomes

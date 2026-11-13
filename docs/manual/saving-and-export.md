@@ -43,11 +43,10 @@ there — open a document first.
 **File ▸ Save Project** (`Cmd+S`) writes the current document as a `.gimpshop` archive. If this tab
 retains the writable handle for the `.gimpshop` it opened, Save requests permission and writes that
 file in place; otherwise it downloads a copy. **File ▸ Save Project As…** always opens a small dialog
-with a **File name** field, a live preview line
-("Downloads as …"), and the note: *"Project archives keep layers, masks, selections, and document
-state for offline editing."* — and a second line: *"Saving as a copy downloads the archive. If this
-document was opened from a file on this device, Save stops updating that file."* Its action button
-is **Download Copy**.
+with a **File name** field, a preview line ("Downloads as …") shown only when the download name
+differs from what you typed (an added extension, replaced characters, or a blank name), and one
+note: *"This downloads a copy, and Save stops updating any file on this device that this document
+was opened from."* Its action button is **Download Copy**.
 
 After submission, **Preparing Copy…** appears and the dialog waits for the save outcome. Its controls
 prevent duplicate submission and dismissal while saving. A refusal before delivery keeps your name
@@ -73,7 +72,9 @@ does not certify later edits or saved-selection changes. A failed write or close
 changed the opened file; an uncertain download may already have reached the browser.
 
 Review the file or downloads before acknowledging another save, then deliberately choose
-**Save Again** or **Save Project As…**. Save As opens its existing Download Copy workflow. It can
+**Save Again** or **Save Project As…**. The footer is **Close · Save Project As… · Save Current
+Document** (**Save Again** once an attempt exists), with the save as its one primary. Save As opens
+its existing Download Copy workflow. It can
 stop ordinary Save from updating the original file even if a later editor step fails; review
 **Next Save** afterward. Closing details does not cancel an admitted save. No retry or recovery
 dialog opens automatically.
@@ -158,9 +159,17 @@ stays open to report *Requested downloads for 3 of 8 files.* This count does not
 files reached disk. The header close button stays disabled until the run settles, so the batch
 reports before it can be closed.
 
-The dialog is titled **Export for Web** and describes itself as: *"Preview, measure, and queue
-responsive document exports without changing the canvas."* Nothing you do inside it modifies the
-document.
+The dialog is titled **Export for Web**. Nothing you do inside it modifies the document.
+
+In the Essentials workspace it opens in a **simple form**: the preview with its encoded size, the
+**File name**, **Format**, **Quality** when the format has one, and **Scale %**, **Width** and
+**Height** for the export size, then **Cancel** and **Export**. One **More export options** control
+switches to the **full form** described in the rest of this section, and back; the choice is
+remembered on this device. In Pro the dialog always opens in the full form. Both forms show the same
+settings, so **Export** writes exactly what the full form would. When the simple form is hiding a
+setting that is active — Selection or Layer scope, more than one size or edited size settings,
+companion formats, a size limit, a white or black matte, 16-bit, or metadata — one line beside **More
+export options** names it, for example *“Also exporting: 3 sizes · JPEG copies · size limit”*.
 
 [![Export for Web preview cropped to the selected text layer](../screenshots/export-for-web.jpg)](../screenshots/export-for-web.jpg)
 
@@ -168,7 +177,8 @@ document.
 
 ### The preview pane
 
-The **Reviewed source** names the captured document revision and active layer. The left half renders
+The **Reviewed source** names the captured document revision and active layer; the simple form
+shows it only when the source needs reviewing again. The left half renders
 a preview from a real compositor snapshot of that source, re-rendered after a short debounce when
 scope, format, matte, quality, metadata or scale changes. A document edit, active-layer change or
 replacement retires the old preview. Choose **Use Current Source** to review the new source while
@@ -182,14 +192,14 @@ be misleading.
 
 Under the image:
 
-- **Preview backdrop** — **Grid** (checkerboard), **White**, or **Black**. This changes only how you
-  view the preview; it never changes the exported pixels. Use it to inspect edge halos and
-  semi-transparent areas.
+- **Preview backdrop** (full form) — **Grid** (checkerboard), **White**, or **Black**. This changes
+  only how you view the preview; it never changes the exported pixels. Use it to inspect edge halos
+  and semi-transparent areas.
 - **Encoded size** — the measured byte size of the file you are about to produce, encoded with the
   exact settings selected (including density and metadata, which both change file size). For a
   native-size PNG with no metadata the app reports the snapshot's own byte size directly.
-- **Source capture** — the pixel dimensions of the snapshot the preview came from, with a one-line
-  restatement of the alpha behaviour (**Keeps transparency**, or **Alpha flattens to white/black**).
+
+The preview's header shows the output pixel dimensions.
 
 Encoded size is skipped in two honest cases:
 
@@ -227,7 +237,7 @@ captures and encodes again; a matching preview does not prove identical output b
 
 ### Export scope
 
-Export scope is the first choice the panel asks for, because the Width and Height of every queued
+Export scope is the first choice the full form asks for, because the Width and Height of every queued
 size are measured from it. Three choices, with a plain-language explanation under them:
 
 - **Document** — *"Output uses the full visible document composite."*
@@ -249,20 +259,20 @@ Changing scope or the document does not reuse dimensions from a different captur
 
 ### Output
 
-- **File name** — free text, with a live line reading *"Downloads as <name>.<ext>"* (or *"Blank
-  names download as …"*). The same sanitisation as project names applies, and the extension always
+- **File name** — free text; the name it downloads as is shown once, in the footer beside the
+  export button. The same sanitisation as project names applies, and the extension always
   matches the chosen format. JPEG writes `.jpg`; TIFF writes `.tif`.
 - **Format** — **PNG**, **JPEG**, **WebP**, **AVIF**, **TIFF**, **BMP**, **PDF**. AVIF appears only
   if the browser actually encodes it: the app encodes a 1×1 test image and inspects the result,
   because browsers silently fall back to PNG for MIME types they do not support. If a remembered
   AVIF choice is unsupported, the format resets to PNG.
-- **Output matte** — **Alpha** (keep transparency), **W** (flatten onto white), **B** (flatten onto
+- **Output matte** (full form) — **Alpha** (keep transparency), **W** (flatten onto white), **B** (flatten onto
   black). JPEG and BMP always flatten; when exported alone the **Alpha** option is disabled with the
   tooltip *"JPEG requires an opaque matte"* / *"BMP requires an opaque matte"*, and a remembered
   transparent choice becomes white.
 - **Quality** — a 1–100 slider (default 92). Hidden for PNG, TIFF, BMP, and for PDF when the matte
   is transparent, because those paths are lossless; a lossy delivery companion exposes it too.
-- **Bit depth** — TIFF only: **8-bit** or **16-bit**. See below.
+- **Bit depth** (full form) — TIFF only: **8-bit** or **16-bit**. See below.
 
 The summary line above the preview restates the encoding as, for example, `PNG lossless`,
 `TIFF lossless`, `BMP lossless`, `PDF lossless`, `PDF JPEG 92%`, `JPEG 92%`, `WebP 80%`, `AVIF 60%`.
@@ -271,7 +281,7 @@ The summary line above the preview restates the encoding as, for example, `PNG l
 
 With PNG, JPEG or WebP as the primary format, choose companions under **Delivery formats** to
 export several encodings of the selected sizes together. **Planned Files** lists the exact names,
-dimensions, effective matte, quality, metadata inclusion and byte limit. The complete set must
+dimensions, effective matte, quality and metadata inclusion. The complete set must
 contain at most eight files; reduce sizes or formats if it exceeds that limit. Files are never
 dropped automatically. Order follows the full size queue, with the primary format first at each size.
 
@@ -384,7 +394,7 @@ can change with the source. Native-size 16-bit TIFF keeps its existing size rest
 
 The collapsible **Metadata** section (marked *Optional*) offers exactly three fields: **Author**
 (up to 256 characters), **Copyright** (512), and **Description** (2,048). Its own copy states the
-boundary:
+boundary, the second half as the fields' accessible description:
 
 > PNG, JPEG, TIFF, and PDF carry entries; WebP, AVIF, and BMP do not. Empty fields add nothing. No
 > location, camera details, or timestamps are added.
@@ -440,8 +450,10 @@ preset storage is unavailable, and refresh never retries a write for you.
 
 ### Running the export
 
-The footer summarises the outcome — either `1 file · <name>` or `N files with responsive suffixes` —
-and the action button reads **Export file** or **Export N files**. Invalid rows still count toward
+The footer states the count once — `1 selected file / 1 queued file · <name>`, or `N selected files /
+M queued files` — and the action button reads **Export 1 Selected File** or **Export N Selected
+Files**. In the simple form with exactly one file, the footer shows only the file name and the
+button reads **Export**. Invalid rows still count toward
 the draft queue, and export stays unavailable until they are repaired. While encoding, the button
 reads **Encoding…** and the dialog cannot be closed.
 
@@ -573,10 +585,13 @@ compatibility warnings — not a promise of full round-trip fidelity, and explic
 Photoshop PSD compatibility" (`docs/CAPABILITY_MATRIX.md`).
 
 Each menu action opens **Layered Export** with its format selected. Choose OpenRaster, flattened
-OpenRaster, or Photoshop, enter a file name, and choose **Prepare Export**. Changing a setting does
-not prepare a file. Once preparation finishes, review the captured document and revision, resolved
-file name, dimensions, file size, format fidelity and complete warning list before choosing
-**Download Export**.
+OpenRaster, or Photoshop, enter a file name, and choose **Prepare Export**; the Format menu's
+tooltip says what each format keeps. Changing a setting does not prepare a file. The footer shows
+only the step you can take: **Cancel · Prepare Export** while you set up, then **Discard Export ·
+Change Export Settings · Download Export** once a file is prepared, and only **Done** after the
+download request. The two steps stay separate on purpose: review the captured document and
+revision, resolved file name, dimensions, file size, format fidelity and complete warning list
+before choosing **Download Export**.
 
 The prepared file stays fixed if you edit the document afterward. **Change Export Settings**
 discards that file and waits for preparation to release it before unlocking the settings. Your
@@ -586,8 +601,9 @@ without requesting a download. Closing during preparation cancels delivery and l
 release its document controls. The review holds at most one prepared file, limited to **512 MiB**
 in each format.
 
-Choose **Keep Report as Reference** before changing settings to retain one historical metadata
-report. **Replace Reference** replaces it explicitly and **Clear Reference** removes it. It stays
+Once a file is prepared, choose **Keep Report as Reference** before changing settings to retain one
+historical metadata report. **Replace Reference** replaces it explicitly and **Clear Reference**,
+shown while a reference is kept, removes it. It stays
 available through another preparation or a preparation failure, and clears when this dialog visit
 ends. **Current Prepared File** and **Reference Report** each show their own captured source,
 revision, format, size, fidelity and warnings. They may describe different document states; equal

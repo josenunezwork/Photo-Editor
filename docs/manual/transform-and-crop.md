@@ -370,9 +370,8 @@ and leaves the dialog open; a second **Escape** closes the dialog.
   right). The default is **Center**. The anchor decides where the existing content sits inside the new
   frame.
 - A **Canvas change** summary line, for example
-  `1600 × 1000 px → 1920 × 1080 px · +320 W, +80 H · Anchor Center`. When the values would change
-  neither dimension the middle part reads `No change`, rather than stating a delta of zero as a
-  measurement.
+  `1600 × 1000 px → 1920 × 1080 px · +320 W, +80 H · Anchor Center`. It appears only when the values
+  would change the size; while W and H still match the document, no line is shown.
 
 On apply (history label **Canvas size**), a toast reads `Canvas resized to <W> x <H>px`. Ordinary
 layers keep their pixels and shift by the anchor offset; group and adjustment layers are re-fitted to
@@ -395,7 +394,8 @@ raster layer's source texture and mask** to match.
 - **Constrain proportions** — on by default. With it on, editing one field updates the other from the
   ratio captured when the dialog opened.
 - A **Scale output** summary line, for example
-  `1600 × 1000 px → 800 × 500 px · 50% × 50% · Locked ratio`.
+  `1600 × 1000 px → 800 × 500 px · 50% × 50% · Locked ratio`, shown only once the target size
+  differs from the document's.
 
 On apply (history label **Scale image**) a toast reads `Image scaled to <W> x <H>px`. Layer offsets,
 display sizes, and source sizes are all scaled; guides are scaled; the active selection is cleared.
@@ -417,7 +417,8 @@ its shape and flat regions absorb the change. Either axis can grow or shrink.
 - **W** and **H** fields.
 - **Constrain proportions** — **off** by default here, since the point of the command is usually to
   change the proportions.
-- A **Carved output** summary line in the same format as Image Size.
+- A **Carved output** summary line in the same format as Image Size, likewise shown only when the
+  size changes.
 
 Three things about this command are important and easy to be surprised by:
 

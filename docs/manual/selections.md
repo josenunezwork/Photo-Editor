@@ -232,12 +232,17 @@ produces an empty selection too. See [What can go wrong](#what-can-go-wrong).
 
 These four open **Refine Selection**, a small nonmodal panel beside the canvas. Choose an adjustment
 and a **Radius** (0–1024). The panel remembers each adjustment's radius during this visit. Editing
-the radius does not change the selection. The **Selection result guide** estimates bounds before
-you apply; it is not a pixel-coverage preview. For example:
+the radius does not change the selection. The result guide (*Estimated result bounds, not a coverage
+preview*) states only the result before you apply — the reviewed selection, the adjustment and the
+radius are each shown once in their own places. For example, Grow 8 px on a 240 × 180 px selection at
+x 100, y 60 reads:
 
 ```
-240 × 180 px at x 100, y 60 → 256 × 196 px at x 92, y 52 · Grow 8 px
+256 × 196 px at x 92, y 52
 ```
+
+Feather and Border show the outer guide (`Outer guide 260 × 200 px at x 90, y 50`), and an
+adjustment that changes nothing reads `Unchanged`.
 
 Defaults are 12 px for Feather, 8 px for Grow, 8 px for Shrink, and 6 px for Border. Press **Apply**
 to commit as one History step (`Feather selection`, `Grow selection`, `Shrink selection`,
@@ -270,7 +275,7 @@ What each one does to the mask:
 Grow, Shrink, and Border round the radius to a whole number of pixels. A radius of 0 leaves Feather,
 Grow, and Shrink unchanged — but **Border at radius 0 empties the selection**, because grow and
 shrink are then both the original mask and their difference is zero everywhere. The result guide
-shows **empty selection** for Border at radius 0. Undo from History to restore the prior selection.
+shows **Empty selection** for Border at radius 0. Undo from History to restore the prior selection.
 
 ### Alpha to Selection
 
@@ -431,12 +436,15 @@ and explicitly review the current source before applying again. A refused or unc
 is never retried automatically. If the optional continuing review cannot load, **Open Compact Load**
 opens the original one-action form, whose **Load** button applies and closes.
 
-Each entry is listed as `Slot 3 · Sky — 1280 × 460 · RLE · 7 KB`, and a panel below repeats the
-selected entry with the note: "Automation and Agent Run goals address this as slot 3. Deleting an
-earlier stored selection renumbers the ones after it."
+Each entry is listed in **Source** as `Slot 3 · Sky — 1280 × 460 · RLE · 7 KB`, and one line below
+it adds only the slot address: "Automation and Agent Run goals address this as slot 3. Deleting an
+earlier stored selection renumbers the ones after it." The dialog's one intro sentence reads "Each
+Apply is its own Undo step, and Done keeps the changes."; the footer puts **Done** first and **Apply
+to Selection** last.
 
-If nothing is stored yet the dialog says: "No selections are stored for this document yet. Make a
-selection, then use Select ▸ Save Selection…."
+If nothing is stored yet the dialog says only: "No selections are stored for this document yet.
+Make a selection, then use Select → Save Selection…." It shows no Source, Combine or Invert
+controls and no Apply; **Done** is its one button.
 
 Load refusals:
 

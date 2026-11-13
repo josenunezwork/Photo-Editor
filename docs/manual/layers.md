@@ -51,8 +51,8 @@ list is the layer painted last.
 
 A **Smart Object** is the same pattern again: a raster layer carrying a placed-document sidecar. It
 is named by its kind wherever the panel names a layer — the row tooltip, the copyable stack summary,
-the copyable active-layer status, the Properties header, the status bar and the Rename Layer dialog
-all read *Smart Object layer* rather than *Raster layer*.
+the copyable active-layer status, the Properties header and the status bar all read *Smart Object
+layer* rather than *Raster layer*.
 
 Text and vector layers are raster layers with an extra sidecar, which is why they accept raster
 operations (transform, mask, style). **Rasterize text** and **Rasterize vector layer** keep the
@@ -232,8 +232,10 @@ From the **Layer** menu, with more options:
   selection in one step and is disabled with the reason "Select multiple layers first" when only one
   row is selected.
 
-The named dialog reviews the opening layer and its descendants, including the source path and
-raster/mask scope. Other selected roots are excluded. If the source or selection changes, the
+The named dialog leads with its **Name** field, then names the **Source** path and says that the
+copy is placed after the source and its clipping run, where clipping relationships may change. The
+**Inspect Included Layers** disclosure holds the rest of the review: the active layer and its
+descendants are copied, with their raster/mask counts. Other selected roots are excluded. If the source or selection changes, the
 entered name stays available for reference, but **Review Current Layer** is required before a new
 duplication decision. A refused or uncertain operation keeps its outcome available for inspection.
 The structural result does not establish pixel equivalence; inspect the copy on canvas as well.

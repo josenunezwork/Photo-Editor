@@ -23,7 +23,7 @@ Choose **Edit ▸ Preferences…**. There is no keyboard shortcut. From the comm
 titled **Preferences** under the **Edit** group, and it also answers to the aliases *settings*,
 *options*, *configuration*, and *config*.
 
-The dialog is titled **Preferences**. Close it with the **Done** button, the **✕** in the header
+The dialog is titled **Preferences**. Close it with **Done**, the footer's one button, the **✕** in the header
 (tooltip *Close Preferences (Esc)*), the **Esc** key, or a click outside it. There is no separate
 "apply" step — every control takes effect the moment you use it.
 
@@ -43,8 +43,7 @@ app:
 | **Essentials** | *Focused tools, core panels, and guided workflows.* |
 | **Pro** | *Full tools, precision panels, and automation.* |
 
-The active card is marked with a check. Above the cards, a small summary repeats the current choice
-in the form *Essentials · Focused tools, core panels, and guided workflows.* Below them is the note
+The active card is marked with a check. Each card carries, as its accessible description, the note
 that matters most:
 
 > Both workspaces use the same document, history, shortcuts, and file format. Only direct controls
@@ -61,9 +60,6 @@ switching to before you press it — *Switch to Pro workspace*, then **Pro** and
 [Overview and first run](overview.md) for what actually differs between the two.
 
 ### Appearance
-
-A summary on the right of the section header reads *Theme · Accent*, for example **Dark · Azure**,
-or **System (Dark) · Azure** when the theme is set to system.
 
 - **Theme** — a three-way segmented control: **dark**, **light**, **system**. On **system** the app
   follows the operating-system preference and re-resolves live when the OS setting changes.
@@ -98,8 +94,8 @@ Three checkboxes and a button.
 | **Show panels** | The right dock | **View ▸ Show Panels** / **Hide Panels** |
 | **Reset Workspace** | Restores the workspace layout defaults | **Window ▸ Reset Workspace** |
 
-**Reset Workspace** is disabled whenever nothing has drifted — the same condition that makes the
-summary line read **Workspace default**. When it is live, pressing it opens a confirmation that
+**Reset Workspace** is disabled whenever nothing has drifted, and *Already the default layout.*
+appears beside it to say so. When it is live, pressing it opens a confirmation that
 names every change it is about to make, for example:
 
 > Reset workspace layout? This will restore panel width to 288 px, expand 2 panels (Layers and
@@ -118,7 +114,7 @@ touch the document, and it does not delete presets or saved colours.
 ### Colors
 
 Two colour wells, **Foreground** and **Background**, each printing its current hex value.
-**Reset Colors** in the dialog footer restores the defaults — foreground **#F2F2F4**, background
+**Reset Colors**, on the Colors section's heading row, restores the defaults — foreground **#F2F2F4**, background
 **#17171A** — which is the same action as pressing **D** on the canvas. **X** swaps the two.
 
 Setting a colour here adds it to the Color panel's recent colours, exactly as picking a colour
@@ -390,7 +386,7 @@ contains no document pixels or layer contents. Nothing is uploaded automatically
 ## What can go wrong
 
 **"Reset Workspace is greyed out."** Nothing has drifted from the defaults, so there is nothing to
-reset.
+reset; the dialog says *Already the default layout.* beside the button.
 
 **"Preferences says FG Invalid."** The stored colour is not parseable as hex. Pick a colour in either
 well, or press **Reset Colors**, to get back to a valid value.

@@ -412,8 +412,8 @@ is the only truthful output tag, so:
   content as sRGB, so the output is not wrong — it is unlabelled. Tagging these
   formats is recorded as future work.
 
-**16-bit TIFF.** In **File ▸ Export for Web**, choosing TIFF reveals a **Bit
-depth** control (8-bit default; the choice is dialog-local and resets to 8-bit
+**16-bit TIFF.** In **File ▸ Export for Web**'s full form (Pro, or **More export
+options** in Essentials), choosing TIFF reveals a **Bit depth** control (8-bit default; the choice is dialog-local and resets to 8-bit
 each time). 16-bit requires the float compositing pipeline; on an RGBA8 fallback
 device the option is disabled with the reason *"16-bit output needs the float
 compositing pipeline, which this device's WebGL2 lacks"*. It is TIFF-only,
