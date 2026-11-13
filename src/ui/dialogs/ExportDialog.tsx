@@ -16,7 +16,7 @@ import {
   formatCarriesExportMetadata,
   type ExportMetadata,
 } from '@/lib/export/metadata';
-import { exportFileNamePreview, exportSummary, type ExportBackground } from '@/lib/export/summary';
+import { exportSummary, type ExportBackground } from '@/lib/export/summary';
 import {
   createExportWorkspacePreset,
   exportEstimateEligibility,
@@ -36,7 +36,6 @@ import { IconButton, Select, Slider, ToggleGroup, Tooltip } from '@/ui/primitive
 import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_HEADER_CLASS, DIALOG_TITLE_CLASS, dialogSurfaceClass } from '@/ui/primitives/dialogLayout';
 import { escapeBelongsToActiveDraft } from '@/ui/primitives/draftInput';
 import { useCanvasActions, type CompositeSnapshot, type ExportScope } from '@/ui/canvas/CanvasActionsContext';
-import { dimensionText } from '@/lib/shell/copyFormat';
 
 import { ExportQueuePanel } from './ExportQueuePanel';
 import { ExportPresetPanel } from './ExportPresetPanel';
@@ -47,11 +46,11 @@ import {
   buildExportFormatSetPlan, exportDeliveryFormats, exportFormatUsesQuality, freezeExportFileDescriptor,
   supportsExportFormatSet, type ExportFormatSetChoice,
 } from './exportFormatSetModel';
-import { EXPORT_FORMAT_SET_COPY } from './exportFormatSetCopy';
+import { EXPORT_FORMAT_SET_COPY, exportDeliveryFormatLabel } from './exportFormatSetCopy';
 import { INITIAL_EXPORT_BYTE_LIMIT_DRAFT, parseExportByteLimit } from './exportByteLimitModel';
 import {
   editExportQueue, exportNeedsDecision, exportRemainingIndices, projectExportQueue, recordExportDelivery, reviseExportRemaining, seedExportQueue,
-  type ExportRunRecord, type ExportSubmission, type ScopedExportWorkspacePreset,
+  type ExportQueueAction, type ExportRunRecord, type ExportSubmission, type ScopedExportWorkspacePreset,
 } from './exportWorkspaceModel';
 import { EXPORT_WORKSPACE_COPY, exportActionLabel, exportRecoveryAnnouncement, exportSelectedActionLabel, exportSelectedFileSummary } from './exportWorkspaceCopy';
 import { planExportRemainingRevision } from './exportRemainingRevisionModel';
@@ -70,6 +69,8 @@ import { EXPORT_WIDTH_SET_OWNER_COPY } from './exportWidthSetOwnerCopy';
 import { useExportDeliveryReceipt } from './useExportDeliveryReceipt';
 import { ExportDeliveryReceiptOwner } from './ExportDeliveryReceiptOwner';
 import { EXPORT_DELIVERY_RECEIPT_OWNER_COPY } from './exportDeliveryReceiptOwnerCopy';
+import { EXPORT_MORE_OPTIONS_LABEL, exportHiddenSettings, loadExportMoreOptions, saveExportMoreOptions } from './exportMoreOptions';
+import { useEditorStore } from '@/state/editorStore';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Scope and Preset Helpers             — Scope admission and local preset hydration keep persisted export choices valid.
@@ -78,7 +79,8 @@ import { EXPORT_DELIVERY_RECEIPT_OWNER_COPY } from './exportDeliveryReceiptOwner
 //   4. Preview Lifecycle                     — Snapshot capture, encoded measurement, object URLs, and fallback provenance stay in one cancellation path.
 //   5. Queue, Scope, and Preset Controls     — Queue edits, scope resolution, presets, and metadata update the shared export configuration.
 //   6. Export Batch Recovery                  — Submission, file-boundary Stop, and resumable checkpoints report download requests.
-//   7. Dialog Surface                         — Preview, configuration, accessibility, progress, and footer controls render from the same state.
+//   7. Dialog Surface                         — Preview, configuration, accessibility, progress, and footer controls render from the same state;
+//                                               Essentials' simple form is a smaller arrangement of that state, never a second export path.
 // Search for "── N." to jump. Readers that parse this file as text: none.
 
 // ── 1. Scope and Preset Helpers ─────────────────────────────────────────────
@@ -197,6 +199,10 @@ export function ExportDialog({
   visit,
 }: ExportDialogProps) {
   const actions = useCanvasActions();
+  // Essentials opens the simple form until More export options is chosen (remembered); Pro always gets the full form.
+  const essentials = useEditorStore((state) => state.experienceMode) === 'essentials';
+  const [moreOptions, setMoreOptions] = useState(loadExportMoreOptions);
+  const simple = essentials && !moreOptions;
   const [queue, setQueue] = useState(() => seedExportQueue());
   const [formatSet, setFormatSet] = useState<ExportFormatSetChoice>(() => ({ primary: exportFormat, companions: [] }));
   const deliveryFormats = exportDeliveryFormats(exportFormat, formatSet);
@@ -319,7 +325,7 @@ export function ExportDialog({
     onQualityChange(publication.quality);
     return true;
   };
-  const metadataFormatLabel = exportFormat === 'jpeg' ? 'JPEG' : exportFormat === 'webp' ? 'WebP' : exportFormat.toUpperCase();
+  const metadataFormatLabel = exportDeliveryFormatLabel(exportFormat);
   const metadataSupportSummary = deliveryFormats.length > 1 ? EXPORT_FORMAT_SET_COPY.metadata : metadataFieldCount > 0
     ? metadataFieldCount.toString()
       + (metadataFieldCount === 1 ? ' field ' : ' fields ')
@@ -371,7 +377,6 @@ export function ExportDialog({
     });
     return replacement;
   };
-  const fileNamePreview = exportFileNamePreview(exportFileName, exportFormat);
   const summary = exportSummary({
     background: backgroundForFormat,
     format: exportFormat,
@@ -1163,6 +1168,57 @@ export function ExportDialog({
         backgroundSize: '20px 20px',
       }
     : { backgroundColor: previewBackdrop === 'black' ? '#050505' : '#ffffff' };
+  // A2 — what the simple form does not show but Export will still write, said in one line.
+  const hiddenSettings = simple ? exportHiddenSettings({
+    scope: exportScope, queue, formats: deliveryFormats, primary: exportFormat, byteLimit: byteLimitDraft.enabled,
+    background: exportBackground, deepColor, metadata: deliveryMetadataSupported && hasMetadata,
+  }) : '';
+  // The reason Export is refused, in the footer beside it unless the panel that owns it already says it.
+  const footerReason = exporting || partialBatch || primaryDisabledReason === sourceReason || primaryDisabledReason === displayedQueueError
+    ? null : primaryDisabledReason;
+  // A remembered scope that fell back is said in both forms; only the full form shows the scope choice.
+  const scopeNotice = scopeFallbackNotice ? (
+    <div
+      className="flex items-start gap-1.5 rounded border border-accent-muted bg-accent-surface px-2 py-1.5 text-[10px] leading-4 text-secondary"
+      role="status"
+    >
+      <AlertCircle aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-accent-hover" />
+      <span>{scopeFallbackNotice}</span>
+    </div>
+  ) : null;
+  const queuePanel = {
+    deepColor, documentId, error: displayedQueueError, open, queue, rows: queueRows, scaleInputRef,
+    onEdit: (action: ExportQueueAction) => { if (!deepColor) setQueue((current) => editExportQueue(current, action)); },
+    source: { width: scopedSourceWidth, height: scopedSourceHeight, unavailableReason: scopedDimensionsReason ?? displayedPreview.error
+      ?? (documentId ? EXPORT_WORKSPACE_COPY.dimensionsPending : EXPORT_WORKSPACE_COPY.dimensionsNoDocument) },
+  };
+  const previewImage = (
+    <div className="relative grid min-h-[280px] flex-1 place-items-center overflow-hidden p-5" style={backdropStyle}>
+      {displayedPreview.dataUrl ? (
+        <img
+          alt={(documentName ?? 'Document') + ' ' + previewAssetLabel.toLocaleLowerCase()}
+          className="max-h-[360px] max-w-full rounded-sm object-contain shadow-xl shadow-black/25"
+          draggable={false}
+          src={displayedPreview.dataUrl}
+        />
+      ) : null}
+      {sourceCurrent && (avifSupportPending || displayedPreview.status === 'loading') ? (
+        <div className="absolute inset-0 grid place-items-center bg-black/30 backdrop-blur-[1px]">
+          <div className="flex items-center gap-2 rounded border border-border bg-panel px-3 py-2 text-[11px] text-secondary shadow-xl">
+            <LoaderCircle aria-hidden="true" className="h-4 w-4 animate-spin text-accent" />
+            {avifSupportPending ? EXPORT_AVIF_PENDING_COPY.previewLabel : 'Rendering preview…'}
+          </div>
+        </div>
+      ) : null}
+      {displayedPreview.status === 'error' ? (
+        <div className="mx-auto max-w-[310px] rounded border border-danger bg-panel px-4 py-3 text-center shadow-xl" role="alert">
+          <AlertCircle aria-hidden="true" className="mx-auto mb-2 h-5 w-5 text-danger" />
+          <div className="text-[12px] font-medium text-primary">Preview unavailable</div>
+          <div className="mt-1 text-[11px] leading-4 text-secondary">{displayedPreview.error}</div>
+        </div>
+      ) : null}
+    </div>
+  );
   return (
     <DialogPrimitive.Root
       onOpenChange={(nextOpen) => {
@@ -1178,11 +1234,12 @@ export function ExportDialog({
             different from the 420px form shell. */}
         <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/55 data-[state=open]:animate-fade-in data-[state=closed]:animate-fade-out" />
         <DialogPrimitive.Content
-          aria-describedby="export-workspace-description"
+          aria-describedby={undefined}
           className={dialogSurfaceClass({
             className: 'data-[state=open]:animate-dialog-in data-[state=closed]:animate-dialog-out',
             widthClass: 'w-[min(860px,calc(100vw-24px))]',
           })}
+          data-export-form={simple ? 'simple' : 'full'}
           data-export-workspace="true"
           data-gimpshop-focus-layer="true"
           onCloseAutoFocus={(event) => {
@@ -1213,12 +1270,7 @@ export function ExportDialog({
           }}
         >
           <div className={DIALOG_HEADER_CLASS}>
-            <div className="min-w-0 flex-1">
-              <DialogPrimitive.Title className={DIALOG_TITLE_CLASS}>Export for Web</DialogPrimitive.Title>
-              <DialogPrimitive.Description className="truncate text-[11px] text-secondary" id="export-workspace-description">
-                Preview, measure, and queue responsive document exports without changing the canvas.
-              </DialogPrimitive.Description>
-            </div>
+            <DialogPrimitive.Title className={DIALOG_TITLE_CLASS}>Export for Web</DialogPrimitive.Title>
             <Tooltip content="Close Export for Web" side="bottom">
               <DialogPrimitive.Close asChild>
                 <IconButton disabled={exporting} label="Close Export for Web" size="lg">
@@ -1237,11 +1289,11 @@ export function ExportDialog({
               void submit(partialBatch ? remainingRevision ? 'revised' : 'remaining' : 'fresh');
             }}
           >
-            <section aria-label={EXPORT_SOURCE_REVIEW_COPY.title} className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-panel px-4 py-3">
+            {simple && !sourceReason ? null : <section aria-label={EXPORT_SOURCE_REVIEW_COPY.title} className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-panel px-4 py-3">
               <div className="min-w-0 flex-1 text-[11px] leading-4">
                 <h3 className="font-semibold text-primary">{EXPORT_SOURCE_REVIEW_COPY.title}</h3>
                 {source ? <p className="break-words text-secondary">{exportReviewedSourceLabel(source)}</p> : null}
-                <p className="text-secondary" role="status">{sourceReason ?? EXPORT_SOURCE_REVIEW_COPY.current}</p>
+                <p className="text-secondary" role="status">{sourceReason}</p>
               </div>
               <button
                 aria-disabled={exporting}
@@ -1253,11 +1305,11 @@ export function ExportDialog({
                 title={EXPORT_SOURCE_REVIEW_COPY.refreshHint}
                 type="button"
               >{EXPORT_SOURCE_REVIEW_COPY.refresh}</button>
-            </section>
+            </section>}
             <div className="grid min-h-0 flex-1 gap-4 overflow-y-auto p-4 md:grid-cols-[minmax(0,1fr)_330px]">
               <section
                 aria-label="Live export preview"
-                className="flex min-h-[420px] min-w-0 flex-col overflow-hidden rounded border border-border bg-input [@media(min-width:768px)_and_(min-height:640px)]:sticky [@media(min-width:768px)_and_(min-height:640px)]:top-0 [@media(min-width:768px)_and_(min-height:640px)]:self-start"
+                className={clsx('flex min-w-0 flex-col', !simple && 'min-h-[420px]', 'overflow-hidden rounded border border-border bg-input [@media(min-width:768px)_and_(min-height:640px)]:sticky [@media(min-width:768px)_and_(min-height:640px)]:top-0 [@media(min-width:768px)_and_(min-height:640px)]:self-start')}
                 data-export-preview={displayedPreview.status}
               >
                 <header className="flex h-10 shrink-0 items-center justify-between gap-3 border-b border-border bg-panel-raised px-3">
@@ -1272,83 +1324,66 @@ export function ExportDialog({
                   </span>
                 </header>
 
-                <ExportEncodingComparisonOwner
+                {simple ? previewImage : <ExportEncodingComparisonOwner
                   backdropStyle={backdropStyle} binding={comparisonBinding} exporting={exporting}
                   isCurrent={comparisonIsCurrent} key={`${open && visit.active}`}
                   ownerRef={comparisonOwnerRef} publication={displayedPreview.publication}
                   publicationNotice={displayedPreview.comparisonNotice?.encodingKey === comparisonEncodingKey ? displayedPreview.comparisonNotice.text : null}
                   restoreSettings={restoreComparisonSettings} visit={visit}
-                >
-                <div className="relative grid min-h-[280px] flex-1 place-items-center overflow-hidden p-5" style={backdropStyle}>
-                  {displayedPreview.dataUrl ? (
-                    <img
-                      alt={(documentName ?? 'Document') + ' ' + previewAssetLabel.toLocaleLowerCase()}
-                      className="max-h-[360px] max-w-full rounded-sm object-contain shadow-xl shadow-black/25"
-                      draggable={false}
-                      src={displayedPreview.dataUrl}
-                    />
-                  ) : null}
-                  {sourceCurrent && (avifSupportPending || displayedPreview.status === 'loading') ? (
-                    <div className="absolute inset-0 grid place-items-center bg-black/30 backdrop-blur-[1px]">
-                      <div className="flex items-center gap-2 rounded border border-border bg-panel px-3 py-2 text-[11px] text-secondary shadow-xl">
-                        <LoaderCircle aria-hidden="true" className="h-4 w-4 animate-spin text-accent" />
-                        {avifSupportPending ? EXPORT_AVIF_PENDING_COPY.previewLabel : 'Rendering preview…'}
-                      </div>
-                    </div>
-                  ) : null}
-                  {displayedPreview.status === 'error' ? (
-                    <div className="mx-auto max-w-[310px] rounded border border-danger bg-panel px-4 py-3 text-center shadow-xl" role="alert">
-                      <AlertCircle aria-hidden="true" className="mx-auto mb-2 h-5 w-5 text-danger" />
-                      <div className="text-[12px] font-medium text-primary">Preview unavailable</div>
-                      <div className="mt-1 text-[11px] leading-4 text-secondary">{displayedPreview.error}</div>
-                    </div>
-                  ) : null}
-                </div>
-                </ExportEncodingComparisonOwner>
+                >{previewImage}</ExportEncodingComparisonOwner>}
 
                 <div className="space-y-3 border-t border-border bg-panel px-3 py-3">
                   <div className="text-[10px] text-secondary" data-export-preview-fallback={displayedPreview.fallbackReason ?? undefined} data-export-preview-source={avifExportBlocked ? undefined : displayedPreview.source} data-testid="export-preview-source">{previewAssetLabel}</div>
                   {displayedPreview.error ? <button className="focus-ring min-h-8 rounded border border-border bg-input px-3 text-[11px] text-primary hover:bg-hover [@media(pointer:coarse)]:min-h-11" onClick={retryPreview} type="button">{EXPORT_WORKSPACE_COPY.retryPreview}</button> : null}
-                  <div className="flex flex-wrap items-center justify-between gap-2">
+                  {simple ? null : <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="text-[10px] font-semibold uppercase tracking-normal text-muted">Preview backdrop</span>
                     <ToggleGroup
                       coarse="floor"
                       items={[
+                        // White and Black say what they show; only Grid needs its meaning.
                         { value: 'transparent', label: 'Grid', tooltip: 'Checkerboard transparency preview' },
-                        { value: 'white', label: 'White', tooltip: 'Inspect edges on white' },
-                        { value: 'black', label: 'Black', tooltip: 'Inspect edges on black' },
+                        { value: 'white', label: 'White' },
+                        { value: 'black', label: 'Black' },
                       ]}
                       label="Preview backdrop"
                       onValueChange={(value) => setPreviewBackdrop(value as ExportPreviewBackdrop)}
                       value={previewBackdrop}
                     />
-                  </div>
-                  <div className="grid grid-cols-2 gap-2">
-                    <div
-                      className="rounded border border-border bg-input px-3 py-2"
-                      data-export-encoded-bytes={displayedPreview.byteSize ?? 'unavailable'}
-                    >
-                      <div className="text-[10px] uppercase tracking-normal text-muted">Encoded size</div>
-                      <div className="numeric mt-1 text-[15px] font-semibold text-primary">
-                        {displayedPreview.byteSize === null ? '—' : formatExportBytes(displayedPreview.byteSize)}
-                      </div>
-                      <div className="mt-1 text-[10px] leading-4 text-muted">{avifSupportPending ? EXPORT_AVIF_PENDING_COPY.measurementNote : scopedDimensionsReason ?? displayedPreview.measurementNote}</div>
+                  </div>}
+                  {/* UX12 — the Source capture card beside it restated the size chip above and the matte choice. */}
+                  <div
+                    className="rounded border border-border bg-input px-3 py-2"
+                    data-export-encoded-bytes={displayedPreview.byteSize ?? 'unavailable'}
+                  >
+                    <div className="text-[10px] uppercase tracking-normal text-muted">Encoded size</div>
+                    <div className="numeric mt-1 text-[15px] font-semibold text-primary">
+                      {displayedPreview.byteSize === null ? '—' : formatExportBytes(displayedPreview.byteSize)}
                     </div>
-                    <div className="rounded border border-border bg-input px-3 py-2">
-                      <div className="text-[10px] uppercase tracking-normal text-muted">Source capture</div>
-                      <div className="numeric mt-1 text-[15px] font-semibold text-primary">
-                        {displayedPreview.width && displayedPreview.height ? dimensionText(displayedPreview.width, displayedPreview.height, '') : '—'}
-                      </div>
-                      <div className="mt-1 text-[10px] leading-4 text-muted">{summary.alphaText}</div>
-                    </div>
+                    <div className="mt-1 text-[10px] leading-4 text-muted">{avifSupportPending ? EXPORT_AVIF_PENDING_COPY.measurementNote : scopedDimensionsReason ?? displayedPreview.measurementNote}</div>
                   </div>
                   <span aria-live="polite" className="sr-only">{previewStatusText}</span>
                 </div>
               </section>
 
               <div className="min-w-0 space-y-3">
-                <ExportDeliveryReceiptOwner receipt={deliveryReceipt} open={open} visit={visit}
-                  busy={exporting} onClear={clearDeliveryReceipt} />
+                {essentials ? <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+                  <button
+                    aria-describedby={hiddenSettings ? 'export-hidden-settings' : undefined}
+                    aria-expanded={!simple}
+                    className="focus-ring inline-flex min-h-7 shrink-0 items-center gap-1.5 rounded border border-border bg-input px-2 text-[11px] text-secondary hover:bg-hover hover:text-primary [@media(pointer:coarse)]:min-h-11"
+                    onClick={() => {
+                      saveExportMoreOptions(simple);
+                      setMoreOptions(simple);
+                    }}
+                    type="button"
+                  >
+                    <ChevronDown aria-hidden="true" className={clsx('h-3.5 w-3.5', simple && '-rotate-90')} />
+                    {EXPORT_MORE_OPTIONS_LABEL}
+                  </button>
+                  {hiddenSettings ? <span className="min-w-0 text-[10px] leading-4 text-primary" id="export-hidden-settings">{hiddenSettings}</span> : null}
+                </div> : null}
+                {simple && !deliveryReceipt ? null : <ExportDeliveryReceiptOwner receipt={deliveryReceipt} open={open} visit={visit}
+                  busy={exporting} onClear={clearDeliveryReceipt} />}
                 {runRecord ? <ExportRunManifest run={runRecord} stopRequested={exportProgress?.stopRequested ?? false}
                   recoveryDisabledReason={recoveryReason} revision={remainingRevision} onDecision={chooseRecovery} /> : null}
                 {exporting ? <div className="rounded border border-accent-muted bg-accent-surface p-3 text-[11px] text-secondary">
@@ -1362,27 +1397,19 @@ export function ExportDialog({
                     scope also feeds the Width and Height fields below it, so it
                     used to sit two sections downstream of its own result. Whole
                     sections move; nothing inside them is retyped. */}
-                <section className="space-y-2 rounded border border-border bg-input p-3">
+                {simple ? scopeNotice : <section className="space-y-2 rounded border border-border bg-input p-3">
                   <div className="text-[10px] font-semibold uppercase tracking-normal text-muted">Export scope</div>
-                  {scopeFallbackNotice ? (
-                    <div
-                      className="flex items-start gap-1.5 rounded border border-accent-muted bg-accent-surface px-2 py-1.5 text-[10px] leading-4 text-secondary"
-                      role="status"
-                    >
-                      <AlertCircle aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-accent-hover" />
-                      <span>{scopeFallbackNotice}</span>
-                    </div>
-                  ) : null}
+                  {scopeNotice}
                   <ToggleGroup
                     coarse="floor"
                     items={[
-                      { value: 'document', label: 'Document', tooltip: 'Export the current visible document composite' },
+                      // The note under the group says what the chosen scope exports, so Document and Selection need no tooltip restating it.
+                      { value: 'document', label: 'Document' },
                       {
                         disabled: !hasSelection,
                         disabledReason: selectionUnavailableReason ?? undefined,
                         value: 'selection',
                         label: 'Selection',
-                        tooltip: hasSelection ? 'Export the visible composite clipped and cropped to the active selection' : undefined,
                       },
                       {
                         disabled: !activeLayerExportable,
@@ -1415,22 +1442,21 @@ export function ExportDialog({
                         ? 'Output is cropped to the selected layer bounds on transparency.'
                         : 'Output uses the full visible document composite.'}
                   </div>
-                </section>
+                </section>}
 
                 <section className="space-y-2 rounded border border-border bg-input p-3">
                   <div className="text-[10px] font-semibold uppercase tracking-normal text-muted">Output</div>
                   <label className="block">
                     <span className="mb-1 block text-[10px] text-muted">File name</span>
+                    {/* The download name it resolves to is said once, in the footer beside Export. */}
                     <input
-                      aria-describedby="export-file-name-preview"
                       ref={fileNameInputRef}
                       className="focus-ring h-8 w-full rounded border border-border bg-panel px-2 text-[12px] text-primary"
                       onChange={(event) => onFileNameChange(event.currentTarget.value)}
                       value={exportFileName}
                     />
                   </label>
-                  <div className="numeric truncate text-[10px] text-muted" id="export-file-name-preview">{fileNamePreview.note}</div>
-                  <div className="grid grid-cols-2 gap-2">
+                  <div className={clsx('grid gap-2', !simple && 'grid-cols-2')}>
                     <div className="min-w-0">
                       <span className="mb-1 block truncate text-[10px] text-muted">{avifSupportPending ? EXPORT_AVIF_PENDING_COPY.previewLabel : 'Format'}</span>
                       <Select
@@ -1453,7 +1479,7 @@ export function ExportDialog({
                         value={exportFormat}
                       />
                     </div>
-                    <div>
+                    {simple ? null : <div>
                       <span className="mb-1 block text-[10px] text-muted">Output matte</span>
                       <ToggleGroup
                         coarse="floor"
@@ -1471,7 +1497,7 @@ export function ExportDialog({
                         onValueChange={(value) => onBackgroundChange(value as ExportBackground)}
                         value={companionTransparency ? exportBackground : backgroundForFormat}
                       />
-                    </div>
+                    </div>}
                   </div>
                   {/*
                     The output colour boundary, stated where the format is chosen.
@@ -1483,11 +1509,10 @@ export function ExportDialog({
                     cheaper than a returned print job. See the "Deliver For Print" section of
                     docs/CAPABILITY_MATRIX.md.
                   */}
-                  <p className="pt-1 text-[10px] leading-4 text-muted" id="export-color-boundary">
-                    Every format exports RGB, tagged or treated as sRGB. There is no CMYK separation
-                    and no output-profile conversion.
-                  </p>
-                  {exportFormat === 'tiff' ? (
+                  {simple ? null : <p className="pt-1 text-[10px] leading-4 text-muted" id="export-color-boundary">
+                    Every format exports RGB tagged or treated as sRGB, with no CMYK separation or output-profile conversion.
+                  </p>}
+                  {exportFormat === 'tiff' && !simple ? (
                     <div className="pt-1">
                       <span className="mb-1 block text-[10px] text-muted">Bit depth</span>
                       <ToggleGroup
@@ -1522,26 +1547,19 @@ export function ExportDialog({
                       <span className="numeric text-right text-[10px] text-secondary">{Math.round(exportQuality * 100)}%</span>
                     </div>
                   ) : null}
-                  {deliveryFormats.length > 1 && deliveryQualitySupported ? <p className="text-[10px] leading-4 text-secondary">{EXPORT_FORMAT_SET_COPY.quality}</p> : null}
+                  {deliveryFormats.length > 1 && deliveryQualitySupported && !simple ? <p className="text-[10px] leading-4 text-secondary">{EXPORT_FORMAT_SET_COPY.quality}</p> : null}
                 </section>
 
+                {simple ? <ExportQueuePanel {...queuePanel} simple /> : <>
                 <ExportByteLimitPanel draft={byteLimitDraft} onDraftChange={setByteLimitDraft}
                   maxBytes={byteLimit.maxBytes} error={byteLimit.error} previewBytes={byteLimitPreviewBytes} disabled={exporting} />
 
                 <ExportWidthSetOwner context={widthSetContext} getCurrent={() => widthSetCommitRef.current} onApply={applyWidthSet}>
-                  {(widthSetLauncher) => <ExportQueuePanel
-                    deepColor={deepColor} documentId={documentId} error={displayedQueueError} open={open}
-                    onEdit={(action) => { if (!deepColor) setQueue((current) => editExportQueue(current, action)); }}
-                    queue={queue} rows={queueRows} scaleInputRef={scaleInputRef}
-                    widthSetLauncher={widthSetLauncher}
-                    source={{ width: scopedSourceWidth, height: scopedSourceHeight, unavailableReason: scopedDimensionsReason ?? displayedPreview.error
-                      ?? (documentId ? EXPORT_WORKSPACE_COPY.dimensionsPending : EXPORT_WORKSPACE_COPY.dimensionsNoDocument) }}
-                  />}
+                  {(widthSetLauncher) => <ExportQueuePanel {...queuePanel} widthSetLauncher={widthSetLauncher} />}
                 </ExportWidthSetOwner>
 
                 {supportsExportFormatSet(exportFormat) ? <ExportFormatSetPanel
                   primary={exportFormat} formats={deliveryFormats} files={selectedDownloadTargets}
-                  selectedCount={selectedTargetCount} queuedCount={formatPlan.queuedCount}
                   dimensionsAvailable={scopedSourceWidth !== null && scopedSourceHeight !== null}
                   scope={exportScope} error={formatPlan.error} disabled={exporting}
                   onChange={(format, included) => {
@@ -1591,9 +1609,11 @@ export function ExportDialog({
                   >
                       <div className="flex items-start justify-between gap-3">
                         <p className="text-[10px] leading-4 text-muted">
-                          PNG, JPEG, TIFF, and PDF carry entries; WebP, AVIF, and BMP do not. Empty fields add nothing. No location, camera details, or timestamps are added.
+                          PNG, JPEG, TIFF, and PDF carry entries; WebP, AVIF, and BMP do not.
                         </p>
+                        <span className="sr-only" id="export-metadata-privacy">Empty fields add nothing. No location, camera details, or timestamps are added.</span>
                         <button
+                          aria-description={hasMetadata ? undefined : 'No metadata to clear'}
                           aria-disabled={!hasMetadata}
                           className="focus-ring min-h-7 shrink-0 rounded border border-border bg-panel px-2 text-[10px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:bg-panel aria-disabled:hover:text-secondary"
                           onClick={clearExportMetadata}
@@ -1603,17 +1623,12 @@ export function ExportDialog({
                         </button>
                       </div>
                       <span aria-live="polite" className="sr-only">{metadataStatusMessage}</span>
-                      <div className="rounded border border-border bg-panel px-2 py-1.5 text-[10px] leading-4 text-secondary">
-                        {deliveryMetadataSupported
-                          ? EXPORT_WORKSPACE_COPY.selectedMetadata
-                          : 'GIMPshop Web does not embed metadata in ' + metadataFormatLabel + ' exports. Entries stay available if you switch formats.'}
-                      </div>
                       <fieldset className="space-y-2" disabled={!deliveryMetadataSupported}>
                         <legend className="sr-only">Copyright and authorship metadata</legend>
                         <label className="block">
                           <span className="mb-1 block text-[10px] text-muted">Author</span>
                           <input
-                            aria-describedby="export-metadata-support"
+                            aria-describedby="export-metadata-support export-metadata-privacy"
                             className="focus-ring h-8 w-full rounded border border-muted bg-panel px-2 text-[12px] text-primary placeholder:text-muted disabled:cursor-not-allowed disabled:text-muted disabled:opacity-100"
                             maxLength={EXPORT_METADATA_CHARACTER_LIMITS.author}
                             onChange={(event) => updateExportMetadata('author', event.currentTarget.value)}
@@ -1624,7 +1639,7 @@ export function ExportDialog({
                         <label className="block">
                           <span className="mb-1 block text-[10px] text-muted">Copyright</span>
                           <input
-                            aria-describedby="export-metadata-support"
+                            aria-describedby="export-metadata-support export-metadata-privacy"
                             className="focus-ring h-8 w-full rounded border border-muted bg-panel px-2 text-[12px] text-primary placeholder:text-muted disabled:cursor-not-allowed disabled:text-muted disabled:opacity-100"
                             maxLength={EXPORT_METADATA_CHARACTER_LIMITS.copyright}
                             onChange={(event) => updateExportMetadata('copyright', event.currentTarget.value)}
@@ -1635,7 +1650,7 @@ export function ExportDialog({
                         <label className="block">
                           <span className="mb-1 block text-[10px] text-muted">Description</span>
                           <textarea
-                            aria-describedby="export-metadata-support"
+                            aria-describedby="export-metadata-support export-metadata-privacy"
                             className="focus-ring min-h-20 w-full resize-y rounded border border-muted bg-panel px-2 py-1.5 text-[12px] leading-4 text-primary placeholder:text-muted disabled:cursor-not-allowed disabled:text-muted disabled:opacity-100"
                             maxLength={EXPORT_METADATA_CHARACTER_LIMITS.description}
                             onChange={(event) => updateExportMetadata('description', event.currentTarget.value)}
@@ -1661,6 +1676,7 @@ export function ExportDialog({
                   previousSelection={selectedPreset !== null && !presetInventory.selectedAvailable}
                   dimensionsUnavailableReason={scopedDimensionsReason} retainedRows={displayedRetainedRows} status={presetInventory.status}
                 />
+                </>}
               </div>
             </div>
 
@@ -1684,7 +1700,7 @@ export function ExportDialog({
                       ? exportSelectedFileSummary(runRecord.total, runRecord.queuedCount, exportProgress?.singleFileName ?? null)
                       : exportSelectedFileSummary(selectedTargetCount, formatPlan.queuedCount, selectedDownloadTargets[0]?.fileName ?? null)}
                   </div>
-                  {!exporting && selectedTargetCount === 0 ? <p className="mt-1 text-[10px] leading-4 text-primary" role="status">{EXPORT_WORKSPACE_COPY.noneSelected}</p> : null}
+                  {footerReason ? <p className="mt-1 text-[10px] leading-4 text-primary" role="status">{footerReason}</p> : null}
                   {exportBatchProgress ? (
                     <div className="mt-1 h-px w-full overflow-hidden rounded-full bg-input">
                       <div

@@ -2,7 +2,7 @@ import { dimensionText } from '@/lib/shell/copyFormat';
 import { DIALOG_ACTION_HEIGHT_CLASS } from '@/ui/primitives/dialogLayout';
 import type { ExportRunRecord } from './exportWorkspaceModel';
 import { exportBatchSavedSummary } from './exportBatchCopy';
-import { EXPORT_WORKSPACE_COPY as COPY, exportActionLabel, exportRecoveryChoiceLabel, exportSelectedCount } from './exportWorkspaceCopy';
+import { EXPORT_WORKSPACE_COPY as COPY, exportActionLabel, exportRecoveryChoiceLabel } from './exportWorkspaceCopy';
 import { EXPORT_FORMAT_SET_COPY, exportFileSettingSummary } from './exportFormatSetCopy';
 import { EXPORT_SOURCE_REVIEW_COPY, exportReviewedSourceLabel } from './exportSourceReviewCopy';
 import { exportByteLimitSummary } from './exportByteLimitCopy';
@@ -17,10 +17,11 @@ export function ExportRunManifest({ run, stopRequested, recoveryDisabledReason, 
   onDecision: (index: number, decision: 'retry' | 'omit') => void;
 }) {
   return (
-    <section aria-label={COPY.manifestTitle} className="space-y-2 rounded border border-accent-muted bg-panel p-3">
-      <h3 className="text-[12px] font-semibold text-primary">{COPY.manifestTitle} · {exportSelectedCount(run.total, run.queuedCount)}</h3>
+    <section aria-description={COPY.manifestDetails} aria-label={COPY.manifestTitle} className="space-y-2 rounded border border-accent-muted bg-panel p-3">
+      {/* The selected/queued count is the footer's fact; the title does not repeat it. */}
+      <h3 className="text-[12px] font-semibold text-primary">{COPY.manifestTitle}</h3>
       <p className="text-[11px] text-primary">{exportBatchSavedSummary(run.completed, run.total)}</p>
-      <p className="text-[10px] leading-4 text-muted">{COPY.manifestHint}</p>
+      <p className="text-[10px] leading-4 text-muted" title={COPY.manifestDetails}>{COPY.manifestHint}</p>
       <p className="break-words text-[10px] leading-4 text-secondary">{exportReviewedSourceLabel(run.source)}</p>
       {run.metadata ? <dl className="space-y-1 break-words text-[10px] text-secondary">
         {Object.entries(run.metadata).map(([name, value]) => value ? <div key={name}><dt className="font-medium capitalize">{name}</dt><dd className="whitespace-pre-wrap">{value}</dd></div> : null)}

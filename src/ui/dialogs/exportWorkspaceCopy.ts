@@ -9,7 +9,7 @@ export const EXPORT_WORKSPACE_COPY = {
   queueLabel: 'Queued export sizes',
   includeAll: 'Include All',
   includeAllHint: 'Include every prepared size in the next export',
-  inclusionHint: 'Choose which prepared sizes to export. Editing a size changes the preview.',
+  inclusionHint: 'Checked sizes export; the selected size drives the preview.',
   noneSelected: 'Select at least one queued size before exporting.',
   addSize: 'Add size',
   addSizeHint: 'Queue another export size',
@@ -18,7 +18,7 @@ export const EXPORT_WORKSPACE_COPY = {
   removeSize: 'Remove this export size',
   deepLock: '16-bit TIFF locks the size queue',
   deepNative: '16-bit TIFF exports at the native document size',
-  deepQueue: '16-bit TIFF exports one native-size file. Your 8-bit queue is retained in the preset settings.',
+  deepQueue: '16-bit TIFF exports one native-size file and keeps your 8-bit queue for presets.',
   linkedDimensions: 'Width and height stay linked to the selected export scope.',
   unavailable: 'Unavailable',
   dimensionsPending: 'Dimensions are unavailable until the selected scope has been captured.',
@@ -31,7 +31,7 @@ export const EXPORT_WORKSPACE_COPY = {
   invalidDeliveryPreset: 'Choose at least one retained size and at most ' + countNoun(8, 'selected file') + ', with supported formats and a valid byte limit, before saving this preset.',
   unavailableDeliveryPreset: 'This preset’s complete delivery settings are invalid or its format is unavailable. The current settings were kept.',
   presetTitle: 'Saved preset',
-  presetEmpty: 'Save a named export preset to reuse scope, delivery formats, matte, quality, backdrop, selected sizes, and byte limit',
+  presetEmpty: 'Name and save these settings below to reuse them',
   presetName: 'Export preset name',
   presetPlaceholder: 'Name this setup',
   save: 'Save',
@@ -40,7 +40,7 @@ export const EXPORT_WORKSPACE_COPY = {
   replacementStale: 'Preset settings changed. Save again to review the replacement.',
   nameRequired: 'Enter a preset name before saving.',
   capacity: 'All ' + countNoun(12, 'preset slot') + ' are in use. Delete a saved preset or use an existing name to review a replacement.',
-  presetExclusions: 'Presets store scope, primary and companion formats, authored matte, quality, preview backdrop, every retained scale and suffix, size inclusion, and the per-file byte limit. File names, metadata, bit depth, and absolute-width intent are not stored. Applying uses 8-bit output. Older presets use only the primary format, include every size, and have no byte limit.',
+  presetExclusions: 'Presets store scope, formats, matte, quality, backdrop, each size with its suffix and inclusion, and the byte limit, but not file names, metadata, bit depth or absolute widths. They apply as 8-bit; older presets use only the primary format, every size and no limit.',
   savedDelivery: 'Saved delivery settings',
   replacementDelivery: 'Replacement delivery settings',
   deliveryIncluded: 'Included',
@@ -50,9 +50,10 @@ export const EXPORT_WORKSPACE_COPY = {
   exportPending: 'Wait for the current export to finish',
   queueEmpty: 'Queue at least one export file',
   settingsTitle: 'Next export settings',
-  settingsHint: 'Changes here apply to your next export. The current export keeps the settings you chose when it started.',
+  settingsHint: 'Changes here apply to your next export, not the one running.',
   manifestTitle: 'Export details',
-  manifestHint: 'These are the selected files, reviewed source, and each file’s retained settings and outcomes. Revised continuation changes only unfinished files; requested and omitted files keep their earlier settings. Unselected queue sizes are outside this run. A source change prevents the next file from starting.',
+  manifestHint: 'Each selected file with its reviewed source, settings and outcome.',
+  manifestDetails: 'Revised continuation changes only unfinished files; requested and omitted files keep their earlier settings. Unselected sizes are outside this run, and a source change stops the next file from starting.',
   downloadRequested: 'Download requested',
   encoding: 'Encoding…',
   stopping: 'Finishing current file after Stop…',
@@ -74,7 +75,6 @@ export const EXPORT_WORKSPACE_COPY = {
   restart: 'Restart Selected',
   remaining: 'Export Remaining',
   restartHint: 'Restart Selected requests only the currently selected files again. Previously requested files listed above, including unconfirmed requests, may download again.',
-  selectedMetadata: 'Applied to selected files whose formats carry metadata. Each planned file shows whether entries are included.',
   publicationHint: 'A download was requested, but editor notifications could not finish. Review Export details.',
   retainedHint: 'Review the per-file outcomes in Export details before closing.',
   noMetadata: 'No metadata included',
@@ -110,7 +110,6 @@ export const exportSettingSummary = (scope: string, format: ExportFormat, backgr
     + ' · ' + summary.encodingText + (bitDepth ? ' · ' + bitDepth.toString() + '-bit' : '')
     + ' · Matte: ' + background;
 };
-export const exportBackdropSummary = (backdrop: string) => 'Preview backdrop: ' + backdrop;
 export const exportPresetDeliveryFormatSummary = (preset: ExportWorkspacePreset) => {
   const delivery = exportPresetDelivery(preset);
   const formats = [preset.format, ...delivery.companions].map((format) => format === 'webp' ? 'WebP' : format.toUpperCase());

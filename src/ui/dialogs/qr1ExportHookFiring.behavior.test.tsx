@@ -133,6 +133,8 @@ function Harness({
 }
 
 beforeEach(() => {
+  // Pins the full form, which is what Pro opens; the simple form is covered in ExportDialog.test.tsx.
+  useEditorStore.setState({ experienceMode: 'pro' });
   encodeMocks.isAvifExportSupported.mockReset().mockResolvedValue(false);
   encodeMocks.decodeBlobToImageData.mockReset().mockResolvedValue({
     data: new Uint8ClampedArray(4),

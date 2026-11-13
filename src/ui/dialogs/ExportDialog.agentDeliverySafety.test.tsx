@@ -276,6 +276,8 @@ async function fillExportQueue(user: ReturnType<typeof userEvent.setup>, count: 
 }
 
 beforeEach(() => {
+  // These suites pin the full form, which is what Pro opens; ExportDialog.essentials.test.tsx covers the simple form.
+  useEditorStore.setState({ experienceMode: 'pro' });
   encodeMocks.isAvifExportSupported.mockReset().mockResolvedValue(false);
   encodeMocks.decodeBlobToImageData.mockReset().mockResolvedValue({
     data: new Uint8ClampedArray(8),
