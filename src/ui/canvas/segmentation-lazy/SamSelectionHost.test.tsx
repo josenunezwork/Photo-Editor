@@ -98,6 +98,38 @@ describe('SAM selection source and publication lifecycle', () => {
     const user = await connect(); await markPoint(); await user.click(screen.getByRole('button', { name: copy.generate }));
     await screen.findByRole('button', { name: copy.candidate(0) }); await user.click(screen.getByRole('button', { name: copy.use }));
     expect(publish).toHaveBeenCalledOnce(); expect(screen.getByRole('status').textContent).toBe(copy.changed);
-    expect(screen.getByRole('button', { name: copy.use }).hasAttribute('disabled')).toBe(true);
+    // The refused source is gone, so the footer steps back to checking the worker again.
+    expect(screen.queryByRole('button', { name: copy.use })).toBeNull();
+    expect(screen.getByRole('button', { name: copy.check }).hasAttribute('disabled')).toBe(false);
+  });
+});
+
+describe('SAM selection footer', () => {
+  const footerButtons = () => [...screen.getByRole('button', { name: copy.cancel }).parentElement!.querySelectorAll('button')].map(button => button.textContent);
+  it('names what an unpaired dialog needs instead of showing three dead buttons', async () => {
+    renderHost();
+    expect(footerButtons()).toEqual([copy.cancel, copy.check]);
+    const check = screen.getByRole('button', { name: copy.check });
+    expect(check.hasAttribute('disabled')).toBe(true);
+    expect(screen.getByText(copy.needsPairing)).toBeTruthy();
+    expect(document.getElementById(check.getAttribute('aria-describedby')!)?.textContent).toBe(copy.needsPairing);
+    expect(screen.queryByRole('button', { name: copy.generate })).toBeNull();
+    expect(screen.queryByRole('button', { name: copy.use })).toBeNull();
+
+    await userEvent.setup().type(screen.getByLabelText(copy.pairing), 'pair');
+    expect(screen.queryByText(copy.needsPairing)).toBeNull();
+    expect(screen.getByRole('button', { name: copy.check }).hasAttribute('disabled')).toBe(false);
+    expect(screen.getByRole('button', { name: copy.check }).hasAttribute('aria-describedby')).toBe(false);
+  });
+  it('keeps one primary, last, as the work moves from check to generate to use', async () => {
+    renderHost();
+    const primary = () => screen.getByRole('button', { name: copy.cancel }).parentElement!.lastElementChild!;
+    expect(primary().textContent).toBe(copy.check);
+    const user = await connect(); await markPoint();
+    expect(footerButtons()).toEqual([copy.cancel, copy.check, copy.generate]);
+    expect(primary().textContent).toBe(copy.generate);
+    await user.click(screen.getByRole('button', { name: copy.generate })); await screen.findByRole('button', { name: copy.candidate(0) });
+    expect(footerButtons()).toEqual([copy.cancel, copy.check, copy.use]);
+    expect(primary().textContent).toBe(copy.use);
   });
 });

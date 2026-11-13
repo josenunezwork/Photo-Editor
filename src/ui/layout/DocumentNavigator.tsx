@@ -189,7 +189,8 @@ export function DocumentNavigator({ tabs, activeTabId, busy, onActivate, onRevie
                 }
                 changeFilters('', unsavedOnly);
               }} placeholder={copy.placeholder} value={query} />
-            <p className="text-[11px] text-secondary" id={listId + '-hint'}>{copy.keyboardHint}</p>
+            <p aria-hidden="true" className="text-[11px] text-secondary">{copy.keyboardHintShort}</p>
+            <p className="sr-only" id={listId + '-hint'}>{copy.keyboardHint}</p>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <button aria-pressed={unsavedOnly} className="focus-ring min-h-7 rounded border border-control bg-input px-2 text-[11px] text-primary hover:bg-hover [@media(pointer:coarse)]:min-h-11"
                 onClick={() => changeFilters(query, !unsavedOnly)} type="button">{copy.unsaved}</button>

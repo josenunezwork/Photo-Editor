@@ -1,10 +1,10 @@
-import { useEffect, useRef, useState, type MouseEvent, type SyntheticEvent } from 'react';
+import { useEffect, useId, useRef, useState, type MouseEvent, type SyntheticEvent } from 'react';
 
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import type { LocalSegmentationSourceBinding } from '@/lib/automation/spatial/localSegmentation';
 import { SAM_SELECTION_MAX_DIMENSION, SAM_SELECTION_MAX_PIXELS, SAM_SELECTION_MAX_PROMPTS, SAM_SELECTION_VERSION, type SamSelectionBox, type SamSelectionPoint, type SamSelectionScoreKind } from '@/lib/segmentation/samSelectionProtocol';
 import { Dialog } from '@/ui/primitives';
-import { DIALOG_FOOTER_CLASS } from '@/ui/primitives/dialogLayout';
+import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SPLIT_FOOTER_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 
 import type { LocalSegmentationSourceCapture } from './LocalSegmentationSelectionHost';
 import { createSamSelectionClient, type SamSelectionClient } from './samSelectionClient';
@@ -56,6 +56,7 @@ export function SamSelectionHost({ onClose, captureSource, publishAcceptedSelect
   const alive = useRef(true);
   const preview = useRef<HTMLCanvasElement>(null);
   const version = useRef(sourceVersion);
+  const reasonId = useId();
 
   const revoke = () => { operation.current?.abort(); operation.current = null; };
   const invalidate = () => { revoke(); setBusy(null); setResult(null); };
@@ -152,12 +153,16 @@ export function SamSelectionHost({ onClose, captureSource, publishAcceptedSelect
     else { setSource(null); setMessage(copy.changed); }
   };
 
+  const step: 'check' | 'generate' | 'use' = result && result.source === source ? 'use' : source ? 'generate' : 'check';
+  // The only state with no action to take is an unpaired dialog; say what is missing instead of greying three buttons.
+  const reason = step === 'check' && busy === null && !pairing.trim() ? copy.needsPairing : null;
+
   // Portaled events retain CanvasView's React ancestry; dialog gestures must not reach its tools.
   return <div onPointerDown={containDialogGesture} onPointerMove={containDialogGesture}
     onPointerUp={containDialogGesture} onDoubleClick={containDialogGesture}
     onWheel={containDialogGesture} onContextMenu={containDialogGesture}>
     <Dialog description={copy.description} onOpenChange={open => { if (!open) close(); }} open title={copy.title}>
-    <div className="grid gap-3">
+    <div className="mt-3 grid gap-3">
       <label className="grid gap-1 text-[12px] text-secondary">{copy.pairing}<input autoComplete="off" className={input} onChange={event => { invalidate(); setSource(null); setPairing(event.target.value); }} spellCheck={false} type="password" value={pairing} /></label>
       {source ? <>
         <div aria-label={copy.modes} className="flex flex-wrap gap-2" role="group">{(['foreground', 'background', 'box'] as const).map(value => <button aria-pressed={mode === value} className={button} disabled={busy !== null} key={value} onClick={() => { setMode(value); setBoxStart(null); setMessage(value === 'box' ? copy.boxHelp : copy.promptHelp); }} type="button">{copy[value]}</button>)}<button className={button} disabled={busy !== null} onClick={() => { invalidate(); setForeground([]); setBackground([]); setBox(null); setBoxStart(null); }} type="button">{copy.clear}</button></div>
@@ -170,11 +175,20 @@ export function SamSelectionHost({ onClose, captureSource, publishAcceptedSelect
       {result ? <div aria-label={copy.alternatives} className="flex flex-wrap gap-2" role="group">{result.masks.map((mask, index) => <button aria-pressed={selected === index} className={button} key={index} onClick={() => setSelected(index)} title={copy.score[mask.scoreKind](mask.score)} type="button">{copy.candidate(index)}</button>)}</div> : null}
       {message ? <p aria-live="polite" className="text-[12px] leading-5 text-secondary" role="status">{message}</p> : null}
     </div>
-    <div className={`${DIALOG_FOOTER_CLASS} flex-wrap`}>
-      <button className={button} onClick={close} type="button">{copy.cancel}</button>
-      <button className={button} disabled={busy !== null || !pairing.trim()} onClick={() => void check()} type="button">{copy.check}</button>
-      <button className={button} disabled={!source || busy !== null} onClick={() => void generate()} type="button">{copy.generate}</button>
-      <button className="focus-ring min-h-10 rounded bg-action px-3 text-[12px] text-white hover:bg-action-hover disabled:opacity-45" disabled={!result || busy !== null} onClick={accept} type="button">{copy.use}</button>
+    {/* `mt-4` pays back the body padding the sticky row is pinned inside, so
+        the row sits below the pairing field instead of 16 px over it. One
+        primary at a time, in the order the work happens: check the worker,
+        then generate, then use. Check stays reachable once it has run, because
+        reconnecting after a restarted worker is how a failure is repaired. */}
+    <div className={`${DIALOG_SPLIT_FOOTER_CLASS} mt-4 flex-wrap items-center`}>
+      <p className="min-w-0 flex-1 basis-40 text-[12px] leading-5 text-secondary" id={reasonId}>{reason}</p>
+      <div className="ml-auto flex flex-wrap justify-end gap-2">
+        <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={close} type="button">{copy.cancel}</button>
+        {step === 'check' ? null : <button className={DIALOG_CANCEL_BUTTON_CLASS} disabled={busy !== null || !pairing.trim()} onClick={() => void check()} type="button">{copy.check}</button>}
+        {step === 'check' ? <button aria-describedby={reason ? reasonId : undefined} className={DIALOG_SUBMIT_BUTTON_CLASS} disabled={busy !== null || !pairing.trim()} onClick={() => void check()} type="button">{copy.check}</button>
+          : step === 'generate' ? <button className={DIALOG_SUBMIT_BUTTON_CLASS} disabled={busy !== null} onClick={() => void generate()} type="button">{copy.generate}</button>
+            : <button className={DIALOG_SUBMIT_BUTTON_CLASS} disabled={busy !== null} onClick={accept} type="button">{copy.use}</button>}
+      </div>
     </div>
   </Dialog></div>;
 }

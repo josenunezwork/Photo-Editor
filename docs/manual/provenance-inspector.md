@@ -56,8 +56,9 @@ Details worth knowing about the armed state:
 ## Reading the dialog
 
 The dialog is titled **Pixel Provenance Inspector**, and its subtitle states the contract: each value
-is a read-only checkpoint from the actual GPU compositor, rows remain in pipeline order, and
-low-visibility consecutive stages are collapsed until expanded.
+is a read-only checkpoint from the actual GPU compositor, in pipeline order. It opens on the answer —
+the headline block below — with every layer section closed; open a layer to read its stages.
+Low-visibility consecutive stages inside a layer stay collapsed until expanded.
 
 ### The headline block
 
@@ -68,6 +69,8 @@ At the top you get:
 - **The largest contributor sentence**, for example:
   *Blend With Backdrop on “Sky” moved this pixel most (ΔE 9.75).* If no evaluated stage changed the
   pixel at all, it reads instead: *No evaluated stage changed this pixel perceptually.*
+- **The agent step**, when a recorded Agent Run step made one of the stages, for example
+  *Agent step 2 · checkpoint 3 made “Curves” on “Sky”.*
 - **The final colour** of the composite at that coordinate, as a swatch plus numeric values.
 
 ### Layer sections
@@ -76,7 +79,8 @@ Below the headline is one section per contributing layer, in the compositor's ow
 bottom layer first, top layer last. Layers that are hidden, or whose opacity is zero, are skipped
 entirely and never appear.
 
-Each section header shows the layer name and a summary line in the form
+Each section is a closed disclosure headed with the layer name and its stage count (for example
+**Sky · 4 stages**). Opened, it starts with a summary line in the form
 `Mask 50% · Opacity 75% · multiply`:
 
 - **Mask** is the mask value sampled at that same coordinate, as a percentage. A layer with no mask,

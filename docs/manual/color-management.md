@@ -570,13 +570,13 @@ Choose it, then click the image; the toast reads *"Click the image to inspect it
 pixel provenance."*
 
 The dialog is titled **Pixel Provenance Inspector**, described as *"Each value is
-a read-only checkpoint from the actual GPU compositor. Rows remain in pipeline
-order; low-visibility consecutive stages are collapsed until expanded."*
+a read-only checkpoint from the actual GPU compositor, in pipeline order."*
 
 - A summary block names the coordinate, the largest contributor (for example
   *"Curves on "Grade" moved this pixel most (ΔE 6.12)."*), and the final colour.
-- One table per contributing layer, headed with the layer name and a
-  `Mask N% · Opacity N% · <blend mode>` line. Columns are **Stage**,
+- One closed section per contributing layer, headed with the layer name and its
+  stage count; opened, it shows a `Mask N% · Opacity N% · <blend mode>` line and
+  the layer's table. Columns are **Stage**,
   **Contribution**, and **Output**.
 - Stage kinds cover the layer source, each adjustment, layer styles, the mask,
   opacity, and the blend. Each row states whether the value is a *"Pointwise

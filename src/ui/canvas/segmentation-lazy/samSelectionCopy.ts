@@ -3,7 +3,8 @@ import type { SamSelectionScoreKind } from '@/lib/segmentation/samSelectionProto
 export const samSelectionCopy = {
   title: 'Select Object with SAM 3.1',
   description: 'Runs on this Mac through your paired local worker. Mark an object, review its mask, then apply an editable selection.',
-  pairing: 'Local worker pairing address', check: 'Check Local SAM', checking: 'Loading the local model…',
+  pairing: 'Local worker pairing address', check: 'Check Local SAM', needsPairing: 'Pair a local worker to use SAM: enter its pairing address above.',
+  checking: 'Loading the local model…',
   source: 'SAM source and candidate preview', modes: 'SAM prompt mode', foreground: 'Add Foreground', background: 'Add Background', box: 'Draw Box',
   pointX: 'Point X (0–1)', pointY: 'Point Y (0–1)', addPoint: 'Add Point', coordinates: 'Enter Coordinates',
   boxFields: ['Box left', 'Box top', 'Box right', 'Box bottom'] as const,
