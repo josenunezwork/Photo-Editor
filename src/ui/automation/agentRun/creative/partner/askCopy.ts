@@ -258,3 +258,13 @@ export const ASK_ENGINE_STARTERS: readonly AskStarter[] = Object.freeze([
   Object.freeze({ id: 'contact-shadow', label: 'Add a Shadow', text: 'Add a soft, natural contact shadow under the product.' }),
   Object.freeze({ id: 'recolor', label: 'Recolor…', text: 'Recolor the product to ' }),
 ]);
+
+/**
+ * Requests only the image service can serve (GIA-ASK decision 3): offered beside the engine's own starters only while
+ * the engine is connected and the person's remembered setup lets the image service edit the photo. Each leaves the
+ * cursor where the person names the scene or the thing to remove.
+ */
+export const ASK_IMAGE_STARTERS: readonly AskStarter[] = Object.freeze([
+  Object.freeze({ id: 'place-in-scene', label: 'Place in a Scene…', text: 'Place the product in ' }),
+  Object.freeze({ id: 'remove', label: 'Remove…', text: 'Remove ' }),
+]);

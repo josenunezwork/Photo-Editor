@@ -7,14 +7,30 @@ import { GENERAL_IMAGE_COPY as SHARED_COPY, GENERAL_IMAGE_REQUEST_COPY } from '.
 import { GENERAL_IMAGE_PERFORMANCE_COPY as PERFORMANCE_COPY } from './generalImagePerformanceCopy';
 import { GeneralImagePerformance } from './GeneralImagePerformance';
 import { GeneralImagePaceControl } from './GeneralImagePaceControl';
-import { GENERAL_IMAGE_PROGRESS_COPY as COPY, generalImageAllowanceCopy, generalImageModelAllowanceCopy, generalImageModelReceiptCopy, generalImageHoldPointCopy, generalImageRequestCopy, generalImageTimeLeftCopy, generalImageUsedCountCopy } from './generalImageSetupCopy';
+import { GENERAL_IMAGE_PROGRESS_COPY as COPY, generalImageAllowanceCopy, generalImageModelAllowanceCopy, generalImageSpendCopy, generalImageModelReceiptCopy, generalImageHoldPointCopy, generalImageRequestCopy, generalImageTimeLeftCopy, generalImageUsedCountCopy } from './generalImageSetupCopy';
 import type { ProgressProps } from './generalImageWorkspaceTypes';
+import type { GeneralImageTaskView } from '@/lib/automation/generalImage/types';
+
+const TERMINAL_PHASES: readonly GeneralImageTaskView['phase'][] = ['published', 'stopped', 'expired', 'failed'];
+
+/** Whether the task's activity has ended: a terminal phase, or a recorded outcome still open to Keep or a correction. */
+export function generalImageProgressFinished(view: GeneralImageTaskView): boolean {
+  return TERMINAL_PHASES.includes(view.phase) || (['ready', 'partial', 'unsupported'].includes(view.phase)
+    && view.tasks.some(task => task.taskId === view.taskId && task.outcome === view.phase));
+}
+
+/**
+ * GIA-ASK decision 4: the amounts reserved so far against their limits, in the open. They are the controller's
+ * reservations — upper bounds — and the same formatters as the usage details, so the two never disagree.
+ */
+export function GeneralImageSpendLine({ view, imageAllowanceMicros }: Readonly<{ view: GeneralImageTaskView; imageAllowanceMicros: number | null }>) {
+  return <p data-general-image-spend="true" className="break-words text-[11px] leading-4 text-secondary">{generalImageSpendCopy(view.modelCostMicros, view.modelAllowanceMicros, view.imageCostMicros, imageAllowanceMicros)}</p>;
+}
 
 export function GeneralImageProgress({ view, worker, allowanceMicros, onPaceChange, now }: Readonly<ProgressProps>) {
   const id = useId();
-  const recordedOutcome = ['ready', 'partial', 'unsupported'].includes(view.phase)
-    && view.tasks.some(task => task.taskId === view.taskId && task.outcome === view.phase);
-  const terminal = ['published', 'stopped', 'expired', 'failed'].includes(view.phase);
+  const terminal = TERMINAL_PHASES.includes(view.phase);
+  const recordedOutcome = !terminal && generalImageProgressFinished(view);
   const [current, setCurrent] = useState(() => now());
   useEffect(() => {
     if (terminal) return;
@@ -36,6 +52,8 @@ export function GeneralImageProgress({ view, worker, allowanceMicros, onPaceChan
     {recordedOutcome ? <p className="text-[11px] leading-4 text-secondary">{COPY.recordedOutcomeTime}</p> : null}
     {view.phase === 'held' ? <p className="text-[11px] leading-4 text-secondary">{holdPoint ? `${holdPoint} ` : ''}{COPY.taskTimeContinues}</p> : null}
     {deadlineWarning ? <p className="text-[11px] leading-4 text-primary">{SHARED_COPY.finalMinuteWarning}</p> : null}
+    {/* While work runs the spend sits under the progress line; once it ends the panel shows it with the result. */}
+    {terminal || recordedOutcome ? null : <GeneralImageSpendLine view={view} imageAllowanceMicros={allowanceMicros} />}
     <details className="border-t border-border"><summary className="focus-ring min-h-11 cursor-pointer rounded py-2 text-[12px] text-primary">{COPY.details}</summary><div className="grid gap-2 border-t border-border py-2"><GeneralImagePerformance view={view} now={current} /><GeneralImagePaceControl id={`${id}-pace`} pace={view.pace} onPaceChange={onPaceChange} /><p className="break-words text-[11px] leading-4 text-secondary">{usage.map(([value, maximum, noun]) => generalImageUsedCountCopy(value, maximum, noun)).join(' · ')} · {COPY.task(view.step, GENERAL_IMAGE_LIMITS.maxAssignmentTasks)}</p><p className="break-words text-[11px] leading-4 text-secondary">{PERFORMANCE_COPY.workCountsMeaning}</p><p className="break-words text-[11px] leading-4 text-secondary">{COPY.modelUsage}: {generalImageModelAllowanceCopy(view.modelCostMicros, view.modelAllowanceMicros)}</p>{allowance ? <p className="break-words text-[11px] leading-4 text-secondary">{COPY.imageUsage}: {allowance}</p> : null}{view.modelReceipts.length ? <details className="border-t border-border text-[11px] leading-4 text-secondary"><summary className="focus-ring min-h-11 cursor-pointer rounded py-2 text-[12px] text-primary">{COPY.modelReceipts}</summary><p>{COPY.modelReceiptMeaning}</p><ol className="grid gap-1 py-2">{view.modelReceipts.map((receipt, index) => <li className="break-words border-l-2 border-border pl-2" key={`${receipt.taskId}-${receipt.intentEpoch}-${index}`}>{generalImageModelReceiptCopy(receipt)}</li>)}</ol></details> : null}{view.attempts.length ? <section className="grid gap-1 text-[11px] leading-4 text-secondary"><p className="text-primary">{COPY.attempts(view.attempts.length)}</p><p>{COPY.attemptMeaning(view.attempts.length, view.noProgressStreak)}</p><ol className="grid gap-2">{view.attempts.map(attempt => <AttemptEntry key={attempt.sequence} attempt={attempt} />)}</ol></section> : null}</div></details>
   </section>;
 }

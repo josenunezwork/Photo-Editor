@@ -21,7 +21,7 @@ import { isCurrentGeneralImageReview } from './generalImageRecoveryContext';
 import { GeneralImageActionBar, canKeepGeneralImageSelection } from './GeneralImageActionBar';
 import { GeneralImageActivityTimeline } from './GeneralImageActivityTimeline';
 import { GeneralImageAssignmentLedger, generalImageReviewGlyphLabel } from './GeneralImageAssignmentLedger';
-import { generalImageModelMoney } from './generalImageSetupCopy';
+import { generalImageModelMoney, generalImageServiceName } from './generalImageSetupCopy';
 import { GENERAL_IMAGE_LEDGER_COPY as LEDGER_COPY } from './generalImageLedgerCopy';
 import { COLLECTION_COPY } from './collection/collectionCopy';
 import { GENERAL_IMAGE_METHODS_COPY as METHODS_COPY } from './generalImageMethodsCopy';
@@ -31,7 +31,7 @@ import { GeneralImageCandidateInspector } from './GeneralImageCandidateInspector
 import { GENERAL_IMAGE_COMPARE_COPY as COMPARE_COPY } from './generalImageCompareCopy';
 import { GeneralImagePreviewImage, generalImagePreviewStyle } from './GeneralImagePreviewImage';
 import { LocalImageReview } from './LocalImageReview';
-import { GeneralImageProgress } from './GeneralImageProgress';
+import { GeneralImageProgress, GeneralImageSpendLine, generalImageProgressFinished } from './GeneralImageProgress';
 import { GeneralImageRegionStatus } from './GeneralImageRegionStatus';
 import { GeneralImageSetup } from './GeneralImageSetup';
 import { GeneralImageDiagnosticObservation } from './GeneralImageDiagnosticObservation';
@@ -63,6 +63,8 @@ interface PanelState {
 const GeneralImageMethods = lazy(() => import('./GeneralImageMethods').then(module => ({ default: module.GeneralImageMethods })));
 const MAX_ASSETS = 7;
 const DEFAULT_MODEL_ALLOWANCE_MICROS = 1_500_000;
+/** The image limit a person sees the first time they let the image service edit a photo (GIA-ASK decision 1). */
+const DEFAULT_IMAGE_ALLOWANCE_MICROS = 1_000_000;
 const ACTIVE = new Set<GeneralImageTaskView['phase']>(['planning', 'experimenting', 'reviewing', 'publishing']);
 const CORRECTABLE = new Set<GeneralImageTaskView['phase']>(['ready', 'partial', 'unsupported', 'needs-input']);
 function selectedCandidate(view: GeneralImageTaskView | null): GeneralImageCandidate | null { return view?.selectedCandidateId ? view.candidates.find(candidate => candidate.id === view.selectedCandidateId) ?? null : null; }
@@ -156,9 +158,10 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
   const [selectionChoice, setSelectionChoice] = useState<'ignore' | 'editable' | 'protected'>(() => initialCapture && !initialCapture.selectionMask ? 'ignore' : 'editable');
   const [selectionNeedsRecapture, setSelectionNeedsRecapture] = useState(false);
   const [sharePreviews, setSharePreviews] = useState(expressSetup?.sharePreviews ?? false);
-  const [allowImageServices, setAllowImageServices] = useState(false);
+  const [allowImageServices, setAllowImageServices] = useState(expressSetup?.allowImageServices ?? false);
   const [pace, setPace] = useState<GeneralImagePace>(expressSetup?.pace ?? 'until-accepted');
-  const [maxCostMicros, setMaxCostMicros] = useState(0);
+  const [maxCostMicros, setMaxCostMicros] = useState(expressSetup?.allowImageServices ? expressSetup.maxImageCostMicros : 0);
+  const [expressNotice, setExpressNotice] = useState<string | null>(null);
   const [maxModelCostMicros, setMaxModelCostMicros] = useState(expressSetup?.maxModelCostMicros ?? DEFAULT_MODEL_ALLOWANCE_MICROS);
   const [allowance, setAllowance] = useState<number | null>(null);
   const [loadingAsset, setLoadingAsset] = useState(false);
@@ -431,7 +434,12 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
       } else {
         await controller.start(taskInput);
         // A plain task this person set up is what a later request from Ask's own box may repeat, for this page session.
-        if (!sourceSeed && !allowImageServices && controller.getSnapshot().taskId !== null) generalImageSessionSetup.set({ pairingAddress: pairingAddress.trim(), sharePreviews, maxModelCostMicros, pace });
+        // Collection handoffs and repairs (a source seed) are never remembered. The image-service choice is kept with
+        // the service it named, so a later express start uses it only while the engine still names that service.
+        const imageServiceName = generalImageServiceName(state.worker);
+        const imageServiceChosen = allowImageServices && nextAllowance > 0 && imageServiceName !== null;
+        if (!sourceSeed && controller.getSnapshot().taskId !== null) generalImageSessionSetup.set({ pairingAddress: pairingAddress.trim(), sharePreviews, maxModelCostMicros, pace,
+          allowImageServices: imageServiceChosen, maxImageCostMicros: imageServiceChosen ? nextAllowance : 0, imageServiceName: imageServiceChosen ? imageServiceName : null });
       }
     } catch {
       if (mounted.current && currentController.current === controller && startGeneration.current === generation) setError(COPY.unavailable);
@@ -532,6 +540,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
     setSharePreviews(false);
     setAllowImageServices(false);
     setMaxCostMicros(0);
+    setExpressNotice(null);
     setMaxModelCostMicros(DEFAULT_MODEL_ALLOWANCE_MICROS);
     setAllowance(null);
     setDirection('');
@@ -566,6 +575,10 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
       return () => window.clearTimeout(timer);
     }
     if (!state.controller) { generalImageSessionSetup.clear(); setExpressActive(false); return undefined; }
+    // Consent to the image service named a service; a different one (or none) now hands the choice back to the form.
+    if (expressSetup?.allowImageServices && generalImageServiceName(state.worker) !== expressSetup.imageServiceName) {
+      setAllowImageServices(false); setMaxCostMicros(0); setExpressNotice(COPY.expressImageServiceChanged); setExpressActive(false); return undefined;
+    }
     if (expressStep.current === 'capture') { expressStep.current = 'start'; void capturePhoto(selectionChoice); return undefined; }
     if (expressStep.current === 'start' && startDisabledReason === null) { expressStep.current = 'done'; void start(); return undefined; }
     setExpressActive(false);
@@ -604,12 +617,16 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
   const view = state.view;
   const mask = preparedTaskAssets?.find(asset => asset.role === 'mask') ?? assets.find(asset => asset.role === 'mask') ?? null;
   const taskError = state.error ?? view?.error ?? null;
+  function changeAllowImageServices(allowed: boolean) {
+    setAllowImageServices(allowed);
+    if (allowed && maxCostMicros === 0) setMaxCostMicros(DEFAULT_IMAGE_ALLOWANCE_MICROS);
+  }
   const setupProps: Omit<SetupProps, 'mode' | 'pace' | 'locked'> = {
     goal, onGoalChange: setGoal, pairingAddress, onPairingAddressChange: changePairingAddress,
     onPair: () => void pair(), pairing, worker: state.worker, assets,
     onCapture: selection => void capturePhoto(selection), selectionChoice, onSelectionChoiceChange: changeSelectionChoice, capturedSelection: sourceCapture ? sourceCapture.selectionMask !== undefined : null, selectionNeedsRecapture, regionCapabilities: state.worker?.regionCapabilities ?? [], onAddFile: (role, event) => void addFile(role, event),
     onRemoveAsset: removeAsset, loadingAsset, sharePreviews, onSharePreviewsChange: setSharePreviews,
-    allowImageServices, onAllowImageServicesChange: setAllowImageServices, maxCostMicros,
+    allowImageServices, onAllowImageServicesChange: changeAllowImageServices, maxCostMicros,
     maxModelCostMicros, onMaxModelCostMicrosChange: setMaxModelCostMicros,
     onMaxCostMicrosChange: setMaxCostMicros, costDisclosure, onPaceChange: changePace, goalInputRef: goalInput,
   };
@@ -635,6 +652,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
       <div className="min-h-0 flex-1 overflow-y-auto p-3" data-general-image-body="true">
         <div className="grid gap-3">
           {expressActive && !view?.taskId ? <p role="status" data-general-image-express="true" className="text-[13px] leading-5 text-primary">{pairing || !state.controller ? COPY.expressConnecting : loadingAsset || !sourceCapture ? COPY.expressCapturing : COPY.expressStarting}</p> : null}
+          {settingUp && expressNotice ? <p role="status" className="text-[12px] leading-5 text-primary">{expressNotice}</p> : null}
           {settingUp && sourceSeed ? <p role="status" className="text-[12px] text-secondary">{revisionHandoff ? REVISION_COPY.ready : individualSource ? INDIVIDUAL_COPY.ready : LEARNING_COPY.ready}</p> : null}
           {individualSource ? <section aria-label={INDIVIDUAL_COPY.recordedFailure} className="grid gap-1 rounded border border-border bg-panel-raised p-2"><h4 className="text-[12px] font-medium text-primary">{INDIVIDUAL_COPY.recordedFailure}</h4><p className="text-[12px] text-secondary">{INDIVIDUAL_COPY.outcomes[individualSource.context.recordedFailure.outcome]}</p><p className="text-[12px] text-secondary">{INDIVIDUAL_COPY.advisory}</p></section> : null}
           {settingUp ? <GeneralImageSetup {...setupProps} mode="edit" moreOptionsOpen={detailsOpen} pace={pace} locked={starting} /> : null}
@@ -683,6 +701,8 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
                 </section>
               ) : null}
               {view.delivery && selected?.id === view.delivery.candidateId ? <p data-general-image-result-headline={view.delivery.basis} className="text-[13px] font-medium leading-5 text-primary">{COPY.deliveryHeadline[view.delivery.basis]}</p> : null}
+              {/* Once activity ends, what the task reserved sits with the result; while it runs, with the progress line. */}
+              {generalImageProgressFinished(view) ? <GeneralImageSpendLine view={view} imageAllowanceMicros={allowance} /> : null}
               {view.phase === 'published' && onEditCollection ? <section data-general-image-repeat="true" className="grid gap-1 rounded border border-accent-muted bg-accent-surface p-3">
                 <p className="text-[12px] leading-5 text-primary">{COPY.repeatMeaning}</p>
                 <button type="button" className={`${ASK_CONTROL_CLASS} min-h-11 w-fit`} disabled={view.transitionPending || !!view.imageVariantsPending || starting || pairing || loadingAsset}

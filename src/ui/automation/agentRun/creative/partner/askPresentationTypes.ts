@@ -99,6 +99,8 @@ export interface AskExperienceProps {
   readonly onFlattenImage?: () => void;
   /** Present while the image engine is connected: sends these words to it instead of the on-device edits. */
   readonly onSendToEngine?: (text: string) => void;
+  /** With `onSendToEngine`: the remembered engine setup lets the image service edit the photo, so its starters are offered. */
+  readonly engineImageServiceAllowed?: boolean;
   /** A small on-device picture of the open photo, shown before a first request. */
   readonly photoPreviewUrl?: string | null;
   /** Opens the bundled sample so a first-time visitor can try a request without a photo of their own. */

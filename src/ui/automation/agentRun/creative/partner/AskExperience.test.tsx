@@ -7,7 +7,7 @@ import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePa
 import { AskExperience, type AskExperienceProps } from './AskExperience';
 import { AskCanvasStatus } from './AskCanvasStatus';
 import type { AskBodyView, AskDraft } from './askPresentationTypes';
-import { ASK_COPY, ASK_ENGINE_STARTERS, ASK_REFUSAL_COPY, ASK_STARTERS } from './askCopy';
+import { ASK_COPY, ASK_ENGINE_STARTERS, ASK_IMAGE_STARTERS, ASK_REFUSAL_COPY, ASK_STARTERS } from './askCopy';
 
 afterEach(cleanup);
 
@@ -66,6 +66,21 @@ describe('Ask controlled continuity and admission', () => {
     view.rerender(<AskExperience {...props({ view: creativeAssignmentViewFixtureV1({ brief: null }), onSendToEngine })} />);
     const starters = screen.getByRole('group', { name: ASK_COPY.starters });
     expect(within(starters).getAllByRole('button').map(button => button.textContent)).toEqual(ASK_ENGINE_STARTERS.map(starter => starter.label));
+  });
+
+  it('adds Place in a Scene and Remove only while the engine is connected and the image service is allowed (GIA-ASK)', () => {
+    const onDraftChange = vi.fn();
+    const empty = creativeAssignmentViewFixtureV1({ brief: null });
+    const labels = () => within(screen.getByRole('group', { name: ASK_COPY.starters })).getAllByRole('button').map(button => button.textContent);
+    const view = render(<AskExperience {...props({ view: empty, onSendToEngine: vi.fn(), engineImageServiceAllowed: true, onDraftChange })} />);
+    expect(labels()).toEqual([...ASK_ENGINE_STARTERS, ...ASK_IMAGE_STARTERS].map(starter => starter.label));
+    fireEvent.click(screen.getByRole('button', { name: 'Place in a Scene…' }));
+    expect(onDraftChange).toHaveBeenCalledWith({ text: 'Place the product in ', context: empty.inputContext });
+    view.rerender(<AskExperience {...props({ view: empty, onSendToEngine: vi.fn(), engineImageServiceAllowed: false, onDraftChange })} />);
+    expect(labels()).toEqual(ASK_ENGINE_STARTERS.map(starter => starter.label));
+    // Not connected: the allowance alone offers nothing.
+    view.rerender(<AskExperience {...props({ view: empty, engineImageServiceAllowed: true, onDraftChange })} />);
+    expect(labels()).toEqual(ASK_STARTERS.map(starter => starter.label));
   });
 
   it('says why a layered document cannot take quick edits and offers Flatten instead of starters that would be refused', () => {

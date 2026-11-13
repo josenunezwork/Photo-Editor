@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ASK_COPY, ASK_ENGINE_STARTERS, ASK_STARTERS, ASK_TREATMENT_COPY } from './askCopy';
+import { ASK_COPY, ASK_ENGINE_STARTERS, ASK_IMAGE_STARTERS, ASK_STARTERS, ASK_TREATMENT_COPY } from './askCopy';
 import { interpretCreativeAssignmentLocallyV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import { creativeAssignmentAttemptFixtureV1, creativeAssignmentBriefFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
 
@@ -23,6 +23,20 @@ describe('Ask first-run copy policy', () => {
       expect(starter.text.trim().length).toBeGreaterThan(0);
       expect(starter.text.length).toBeLessThan(200);
     }
+  });
+
+  it('keeps the engine and image-service starters short and distinct from each other and the on-device ones', () => {
+    const all = [...ASK_STARTERS, ...ASK_ENGINE_STARTERS, ...ASK_IMAGE_STARTERS];
+    expect(new Set(all.map(starter => starter.id)).size).toBe(all.length);
+    expect(new Set(all.map(starter => starter.label)).size).toBe(all.length);
+    for (const starter of [...ASK_ENGINE_STARTERS, ...ASK_IMAGE_STARTERS]) {
+      expect(starter.label.length).toBeLessThanOrEqual(20);
+      expect(starter.text.trim().length).toBeGreaterThan(0);
+      expect(starter.text.length).toBeLessThan(200);
+    }
+    // An image starter leaves the cursor where the person finishes the sentence.
+    for (const starter of ASK_IMAGE_STARTERS) expect(starter.text.endsWith(' ')).toBe(true);
+    expect(ASK_IMAGE_STARTERS.map(starter => starter.label)).toEqual(['Place in a Scene…', 'Remove…']);
   });
 
   it('offers only on-device starters the on-device interpreter fully serves', () => {

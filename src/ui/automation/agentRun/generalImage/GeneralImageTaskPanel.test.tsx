@@ -22,6 +22,10 @@ import type { GeneralImageMethodVersion } from '@/lib/automation/generalImage/me
 
 const methodStore = vi.hoisted(() => ({ listProjectMethods: vi.fn(), saveProjectMethod: vi.fn(), deleteProjectMethod: vi.fn() }));
 vi.mock('@/lib/automation/generalImage/methodLibrary', () => methodStore);
+// The original-reference intake binds real pixels to a real capability; here it reports only whether it was asked.
+const referenceIntake = vi.hoisted(() => ({ sentinel: Object.freeze({ sourceAssetId: 'source' }), calls: [] as boolean[] }));
+vi.mock('./generalImageOriginalReferenceIntake', () => ({ generalImageOriginalReferenceIntake: async (_source: unknown, status: { imageService?: unknown } | null, allowed: boolean) => {
+  referenceIntake.calls.push(allowed); return allowed && status?.imageService ? referenceIntake.sentinel : null; } }));
 import { GENERAL_IMAGE_PROGRESS_COPY as PROGRESS_COPY, GENERAL_IMAGE_SETUP_COPY as SETUP_COPY } from './generalImageSetupCopy';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
 import { generalImageSessionSetup } from './generalImageSessionSetup';
@@ -33,6 +37,8 @@ afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); generalI
 
 const source: GeneralImageAsset = { id: 'source', name: 'Photo.png', role: 'source', width: 1, height: 1, rgbaBase64: 'AAAAAA==' };
 const worker: GeneralImageWorkerStatus = { version: GENERAL_IMAGE_PROTOCOL, workerId: 'local', runtime: 'ready', provider: 'openai', model: 'test', providerReady: true, modelRouting: { plannerProvider: 'openai' as const, plannerAdapterRevision: 'openai-responses-v1' as const, policyId: 'a'.repeat(64), routine: { model: 'routine-model', maxCostMicrosPerCall: 21_000 }, repair: { model: 'repair-model', maxCostMicrosPerCall: 210_000 }, critic: { model: 'critic-model', maxCostMicrosPerCall: 21_000 }, 'expert-critic': { model: 'expert-model', maxCostMicrosPerCall: 210_000 }, maxRepairCallsPerTask: 8, maxConcurrentModelCalls: 4, maxInputTokens: 64_000, maxOutputTokens: 8_192 }, imageService: null };
+const serviceWorker: GeneralImageWorkerStatus = { ...worker, imageService: { provider: 'gemini', model: 'image-model', maxCostMicrosPerCall: 250_000, executionRevision: 'gemini-image-v1' } };
+const off = { allowImageServices: false, maxImageCostMicros: 0, imageServiceName: null } as const;
 const idle: GeneralImageTaskView = { taskId: null, assignmentId: null, step: 0, requirements: [], steps: [], source: null, canContinue: false, canProceed: false, transitionPending: false, phase: 'idle', pace: 'until-accepted', holdRequested: false, holdPoint: null, pendingDirection: null, activeRequest: null, startedAt: null, deadlineAt: null, tasks: [], notice: null, activeRequirementIds: [], intentRevision: 0, goal: '', journal: [], observations: [], candidates: [], selectedCandidateId: null, incumbentCandidateId: null, attempts: [], noProgressStreak: 0, question: null, summary: '', unmet: [], experiments: 0, inspections: 0, modelCalls: 0, imageCostMicros: 0, modelCostMicros: 0, modelAllowanceMicros: 5_000_000, modelReceipts: [], error: null };
 const candidate: GeneralImageCandidate = { id: 'candidate-1', pixels: source, summary: 'Candidate result', measurement: { changedPixels: 1, totalPixels: 1, meanAbsoluteDelta: 1, maxOutsideMaskDelta: null, opaquePixels: 1 }, hardChecks: 'passed', review: 'pending', reviewSummary: '', reviewRevision: null, requirementIds: [], metRequirementIds: [] };
 type PairWorker = (address: string, signal: AbortSignal) => Promise<Readonly<{ controller: GeneralImageTaskController; status: GeneralImageWorkerStatus }> | null>;
@@ -1094,11 +1100,11 @@ describe('GeneralImageTaskPanel', () => {
       fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.useCurrentPhoto }));
       await waitFor(() => expect(screen.getByRole('button', { name: COPY.start })).toHaveProperty('disabled', false));
       fireEvent.click(screen.getByRole('button', { name: COPY.start }));
-      await waitFor(() => expect(generalImageSessionSetup.get()).toEqual({ pairingAddress: 'pair', sharePreviews: false, maxModelCostMicros: expect.any(Number), pace: 'until-accepted' }));
+      await waitFor(() => expect(generalImageSessionSetup.get()).toEqual({ pairingAddress: 'pair', sharePreviews: false, maxModelCostMicros: expect.any(Number), pace: 'until-accepted', ...off }));
     });
 
     it('pairs, captures and starts once with the remembered choices, showing one status line instead of the form', async () => {
-      generalImageSessionSetup.set({ pairingAddress: 'remembered', sharePreviews: true, maxModelCostMicros: 900_000, pace: 'until-complete' });
+      generalImageSessionSetup.set({ pairingAddress: 'remembered', sharePreviews: true, maxModelCostMicros: 900_000, pace: 'until-complete', ...off });
       const task = controller();
       const pairWorker = vi.fn(async () => ({ controller: task, status: worker }));
       express(pairWorker);
@@ -1112,7 +1118,7 @@ describe('GeneralImageTaskPanel', () => {
     });
 
     it('falls back to the ordinary form, with its error and the goal intact, when the remembered worker is gone', async () => {
-      generalImageSessionSetup.set({ pairingAddress: 'gone', sharePreviews: true, maxModelCostMicros: 900_000, pace: 'until-accepted' });
+      generalImageSessionSetup.set({ pairingAddress: 'gone', sharePreviews: true, maxModelCostMicros: 900_000, pace: 'until-accepted', ...off });
       const pairWorker = vi.fn(async () => null);
       express(pairWorker);
       await waitFor(() => expect(screen.getByLabelText(SETUP_COPY.pairingAddress)).toBeTruthy());
@@ -1139,7 +1145,7 @@ describe('GeneralImageTaskPanel', () => {
     it('still pairs, captures and starts exactly once under a development double-mount, and keeps the remembered setup', async () => {
       // A live run found the first connect aborted by React's development remount: express fell back to the form
       // and forgot the connection.
-      const setup = { pairingAddress: 'remembered', sharePreviews: true, maxModelCostMicros: 900_000, pace: 'until-accepted' as const };
+      const setup = { pairingAddress: 'remembered', sharePreviews: true, maxModelCostMicros: 900_000, pace: 'until-accepted' as const, ...off };
       generalImageSessionSetup.set(setup);
       const task = controller();
       const pairWorker = vi.fn(async () => ({ controller: task, status: worker }));
@@ -1161,6 +1167,87 @@ describe('GeneralImageTaskPanel', () => {
         readAsset={vi.fn(async () => source)} captureCurrentPhoto={vi.fn(async () => capture)} /></TooltipProvider></StrictMode>);
       await waitFor(() => expect(pairWorker).toHaveBeenCalledTimes(1));
       await waitFor(() => expect(screen.getByText(SETUP_COPY.workerReady)).toBeTruthy());
+    });
+
+    async function handStart(status: GeneralImageWorkerStatus, choose: () => void) {
+      const task = liveController({ ...idle });
+      vi.mocked(task.controller.start).mockImplementation(async () => { task.setView({ ...idle, taskId: 'task-1', phase: 'planning' }); });
+      const pairWorker = vi.fn(async () => ({ controller: task.controller, status }));
+      panel(pairWorker);
+      fireEvent.change(screen.getByLabelText(SETUP_COPY.pairingAddress), { target: { value: 'pair' } });
+      fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.checkWorker }));
+      await waitFor(() => expect(screen.getByText(SETUP_COPY.workerReady)).toBeTruthy());
+      fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.useCurrentPhoto }));
+      await waitFor(() => expect(screen.getByRole('button', { name: COPY.start })).toHaveProperty('disabled', false));
+      choose();
+      fireEvent.click(screen.getByRole('button', { name: COPY.start }));
+      await waitFor(() => expect(task.controller.start).toHaveBeenCalledTimes(1));
+      return Object.assign(task.controller, { setView: task.setView });
+    }
+
+    it('remembers the image-service choice, its $1.00 first limit and the service it named (GIA-ASK decisions 1–2)', async () => {
+      const task = await handStart(serviceWorker, () => {
+        fireEvent.click(screen.getByRole('checkbox', { name: SETUP_COPY.imageServiceConsent }));
+        expect((screen.getByRole('spinbutton', { name: SETUP_COPY.maximumCost }) as HTMLInputElement).value).toBe('1');
+      });
+      expect(task.start).toHaveBeenCalledWith(expect.objectContaining({ maxImageCostMicros: 1_000_000, originalReferenceSharing: referenceIntake.sentinel }));
+      await waitFor(() => expect(generalImageSessionSetup.get()).toEqual(expect.objectContaining({ allowImageServices: true, maxImageCostMicros: 1_000_000, imageServiceName: 'gemini / image-model' })));
+    });
+
+    it('remembers an edited image limit, and an unticked choice as off', async () => {
+      await handStart(serviceWorker, () => {
+        fireEvent.click(screen.getByRole('checkbox', { name: SETUP_COPY.imageServiceConsent }));
+        fireEvent.change(screen.getByRole('spinbutton', { name: SETUP_COPY.maximumCost }), { target: { value: '2.5' } });
+      });
+      await waitFor(() => expect(generalImageSessionSetup.get()).toEqual(expect.objectContaining({ allowImageServices: true, maxImageCostMicros: 2_500_000 })));
+      cleanup(); generalImageSessionSetup.clear();
+      const task = await handStart(serviceWorker, () => undefined);
+      expect(task.start).toHaveBeenCalledWith(expect.objectContaining({ maxImageCostMicros: 0 }));
+      expect(vi.mocked(task.start).mock.calls[0]![0]).not.toHaveProperty('originalReferenceSharing');
+      await waitFor(() => expect(generalImageSessionSetup.get()).toEqual(expect.objectContaining(off)));
+    });
+
+    it('starts from Ask with the remembered image service and limit, through the same intake', async () => {
+      generalImageSessionSetup.set({ pairingAddress: 'remembered', sharePreviews: false, maxModelCostMicros: 900_000, pace: 'until-accepted', allowImageServices: true, maxImageCostMicros: 1_500_000, imageServiceName: 'gemini / image-model' });
+      referenceIntake.calls.length = 0;
+      const task = controller();
+      express(vi.fn(async () => ({ controller: task, status: serviceWorker })));
+      await waitFor(() => expect(task.start).toHaveBeenCalledTimes(1));
+      expect(task.start).toHaveBeenCalledWith(expect.objectContaining({ maxImageCostMicros: 1_500_000, originalReferenceSharing: referenceIntake.sentinel, maxModelCostMicros: 900_000 }));
+      expect(referenceIntake.calls).toEqual([true]);
+    });
+
+    it('starts from Ask with no image service when the remembered choice is off, even if the engine offers one', async () => {
+      generalImageSessionSetup.set({ pairingAddress: 'remembered', sharePreviews: false, maxModelCostMicros: 900_000, pace: 'until-accepted', ...off });
+      referenceIntake.calls.length = 0;
+      const task = controller();
+      express(vi.fn(async () => ({ controller: task, status: serviceWorker })));
+      await waitFor(() => expect(task.start).toHaveBeenCalledTimes(1));
+      expect(task.start).toHaveBeenCalledWith(expect.objectContaining({ maxImageCostMicros: 0 }));
+      expect(vi.mocked(task.start).mock.calls[0]![0]).not.toHaveProperty('originalReferenceSharing');
+      expect(referenceIntake.calls).toEqual([]);
+    });
+
+    it('hands the choice back to the form when the engine now names a different image service', async () => {
+      generalImageSessionSetup.set({ pairingAddress: 'remembered', sharePreviews: false, maxModelCostMicros: 900_000, pace: 'until-accepted', allowImageServices: true, maxImageCostMicros: 1_500_000, imageServiceName: 'openai / older-image-model' });
+      const task = controller();
+      express(vi.fn(async () => ({ controller: task, status: serviceWorker })));
+      await waitFor(() => expect(screen.getByText(COPY.expressImageServiceChanged)).toBeTruthy());
+      expect(task.start).not.toHaveBeenCalled();
+      expect((screen.getByRole('checkbox', { name: SETUP_COPY.imageServiceConsent }) as HTMLInputElement).checked).toBe(false);
+      expect(document.querySelector('[data-general-image-express="true"]')).toBeNull();
+    });
+
+    it('shows what was reserved under progress while running and with the result once finished', async () => {
+      const task = await handStart(serviceWorker, () => fireEvent.click(screen.getByRole('checkbox', { name: SETUP_COPY.imageServiceConsent })));
+      const line = () => document.querySelectorAll('[data-general-image-spend="true"]');
+      await waitFor(() => expect(line()).toHaveLength(1));
+      expect(line()[0]!.textContent).toContain('on the model and $0.00 of $1.00 on the image service');
+      expect(screen.getByLabelText('Task Progress').contains(line()[0]!)).toBe(true);
+      act(() => task.setView({ ...idle, taskId: 'task-1', phase: 'stopped', modelCostMicros: 210_000, imageCostMicros: 250_000 }));
+      expect(line()).toHaveLength(1);
+      expect(line()[0]!.textContent).toBe('Reserved so far, as upper bounds: $0.21 of $5.00 on the model and $0.25 of $1.00 on the image service. Your provider determines the final charge.');
+      expect(screen.getByLabelText('Task Progress').contains(line()[0]!)).toBe(false);
     });
 
     it('is the ordinary form when nothing is remembered', () => {

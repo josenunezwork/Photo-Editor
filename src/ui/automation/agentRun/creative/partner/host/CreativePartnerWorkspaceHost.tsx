@@ -696,6 +696,7 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
         onCreateDocument={actions?.openNewDocumentSetup ? () => { showEditorPanels(); actionsRef.current?.openNewDocumentSetup?.(); } : undefined}
         photoPreviewUrl={photoPreviewUrl} documentLayerCount={currentDocumentLayerCount}
         onFlattenImage={actions?.flattenImage ? () => { actionsRef.current?.flattenImage(); } : undefined}
+        engineImageServiceAllowed={engineSetup?.allowImageServices === true}
         onSendToEngine={generalImageTasksAvailable && engineSetup !== null && !generalImageOpen ? text => { setEngineRequest(previous => ({ id: (previous?.id ?? 0) + 1, goal: text })); changeDraft({ text: '', context: null }); } : undefined}
         // The sample is a layered design; Ask's quick edits serve one layer, so the sample opened from here is flattened.
         onTrySample={actions?.createSample ? () => { void actionsRef.current?.createSample().then(created => { if (created) actionsRef.current?.flattenImage(); }); } : undefined}

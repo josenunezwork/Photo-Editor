@@ -921,7 +921,7 @@ test('the cost field keeps its exact name and allowance description before and a
   await panel.getByLabel(SETUP_COPY.pairingAddress, { exact: true }).fill(pairing);
   await panel.getByRole('button', { name: SETUP_COPY.checkWorker, exact: true }).click();
   await panel.getByRole('button', { name: SETUP_COPY.useCurrentPhoto, exact: true }).click();
-  await panel.getByRole('checkbox', { name: SETUP_COPY.imageServices, exact: true }).check();
+  await panel.getByRole('checkbox', { name: SETUP_COPY.imageServiceConsent, exact: true }).check();
   const cost = panel.getByRole('spinbutton', { name: SETUP_COPY.maximumCost, exact: true });
   await expectReachableCostControl(page, panel, cost, /total image-service allowance\./);
   await panel.getByRole('button', { name: COPY.start, exact: true }).click();

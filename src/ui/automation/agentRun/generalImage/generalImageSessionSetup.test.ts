@@ -2,7 +2,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const token = 'ab'.repeat(32);
-const setup = { pairingAddress: 'http://127.0.0.1:48732#' + token, sharePreviews: true, maxModelCostMicros: 900_000, pace: 'until-accepted' as const };
+const setup = { pairingAddress: 'http://127.0.0.1:48732#' + token, sharePreviews: true, maxModelCostMicros: 900_000, pace: 'until-accepted' as const, allowImageServices: false, maxImageCostMicros: 0, imageServiceName: null };
+const withImageService = { ...setup, allowImageServices: true, maxImageCostMicros: 1_000_000, imageServiceName: 'gemini / image-model' };
 
 async function fresh() {
   vi.resetModules();
@@ -38,6 +39,29 @@ describe('generalImageSessionSetup (ADR 0097)', () => {
       sessionStorage.setItem('gimpshop.generalImage.engine', raw);
       expect((await fresh()).get()).toBeNull();
     }
+  });
+
+  it('keeps the image-service choice, its limit and the named service across a reload', async () => {
+    (await fresh()).set(withImageService);
+    expect((await fresh()).get()).toEqual(withImageService);
+  });
+
+  it('reads a value stored before the image-service choice existed as off', async () => {
+    const { allowImageServices: _allow, maxImageCostMicros: _limit, imageServiceName: _name, ...older } = setup;
+    sessionStorage.setItem('gimpshop.generalImage.engine', JSON.stringify(older));
+    expect((await fresh()).get()).toEqual({ ...older, allowImageServices: false, maxImageCostMicros: 0, imageServiceName: null });
+  });
+
+  it('refuses a stored image-service choice that is not whole, and stores an off choice without a limit', async () => {
+    for (const broken of [{ allowImageServices: 'yes' }, { maxImageCostMicros: 0 }, { maxImageCostMicros: -1 }, { maxImageCostMicros: 1.5 }, { imageServiceName: null }, { imageServiceName: '' }]) {
+      sessionStorage.setItem('gimpshop.generalImage.engine', JSON.stringify({ ...withImageService, ...broken }));
+      expect((await fresh()).get()).toBeNull();
+    }
+    const store = await fresh();
+    store.set({ ...setup, maxImageCostMicros: 2_000_000, imageServiceName: 'gemini / image-model' });
+    expect(store.get()).toEqual(setup);
+    store.set({ ...withImageService, imageServiceName: '' });
+    expect(store.get()).toEqual(setup);
   });
 
   it('takes an offered token out of the address bar on load, and a real setup replaces the offer', async () => {

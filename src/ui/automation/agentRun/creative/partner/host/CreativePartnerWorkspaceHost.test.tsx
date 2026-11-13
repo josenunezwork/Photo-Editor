@@ -13,7 +13,7 @@ import { publishAskWorkspaceDraft, useAskWorkspaceDraftStore } from '@/lib/shell
 import { useAgentWorkspaceStore, openAgentWorkspace } from '@/lib/shell/agentWorkspaceLayout';
 import { publishProjectContextHandoffV1, useProjectContextHandoffStore } from '@/lib/shell/projectContextHandoff';
 import { CREATIVE_PARTNER_HOST_COPY as HOST_COPY } from './creativePartnerHostCopy';
-import { ASK_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import { ASK_COPY, ASK_IMAGE_STARTERS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import type { CreativeAssignmentInputContextV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import type { DemonstrationWorkspaceControllerV1 } from '@/ui/automation/agentRun/creative/partner/demonstration/demonstrationWorkspaceController';
 import { demonstrationWorkspaceFixtureV1 } from '@/ui/automation/agentRun/creative/partner/demonstration/demonstrationWorkspaceFixtures';
@@ -586,7 +586,7 @@ describe('Ask production workspace host', () => {
     render(<CreativePartnerWorkspaceHost active presentation="column" onLegacy={vi.fn()} />);
     const composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
     try {
-      act(() => generalImageSessionSetup.set({ pairingAddress: 'pair', sharePreviews: true, maxModelCostMicros: 900_000, pace: 'until-accepted' }));
+      act(() => generalImageSessionSetup.set({ pairingAddress: 'pair', sharePreviews: true, maxModelCostMicros: 900_000, pace: 'until-accepted', allowImageServices: false, maxImageCostMicros: 0, imageServiceName: null }));
       act(() => useEditorStore.setState({ document: createBlankDocument(9, 5, 'Product') }));
       fireEvent.change(composer, { target: { value: 'Put it on white' } });
       fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submit }));
@@ -596,6 +596,23 @@ describe('Ask production workspace host', () => {
       // The on-device Ask route was not asked, and no photo was admitted to it.
       expect(dispatch).not.toHaveBeenCalled();
       expect(admitSource).not.toHaveBeenCalled();
+    } finally { generalImageSessionSetup.clear(); }
+  });
+
+  it('offers the image-service starters only while the remembered setup allows the image service (GIA-ASK)', async () => {
+    const { generalImageSessionSetup } = await import('@/ui/automation/agentRun/generalImage/generalImageSessionSetup');
+    sessionFixture();
+    useEditorStore.setState({ document: createBlankDocument(9, 5, 'Product') });
+    render(<CreativePartnerWorkspaceHost active presentation="column" onLegacy={vi.fn()} />);
+    await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
+    const remembered = { pairingAddress: 'pair', sharePreviews: false, maxModelCostMicros: 900_000, pace: 'until-accepted' as const, allowImageServices: false, maxImageCostMicros: 0, imageServiceName: null };
+    try {
+      act(() => generalImageSessionSetup.set(remembered));
+      expect(screen.queryByRole('button', { name: ASK_IMAGE_STARTERS[0]!.label })).toBeNull();
+      act(() => generalImageSessionSetup.set({ ...remembered, allowImageServices: true, maxImageCostMicros: 1_000_000, imageServiceName: 'gemini / image-model' }));
+      for (const starter of ASK_IMAGE_STARTERS) expect(screen.getByRole('button', { name: starter.label })).toBeTruthy();
+      act(() => generalImageSessionSetup.clear());
+      expect(screen.queryByRole('button', { name: ASK_IMAGE_STARTERS[0]!.label })).toBeNull();
     } finally { generalImageSessionSetup.clear(); }
   });
 
