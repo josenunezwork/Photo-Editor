@@ -11,10 +11,7 @@ import {
   statusBarPickerMeta,
   statusBarSelectionMeta,
   statusBarTargetMeta,
-  statusBarToolMeta,
-  statusBarZoomMeta,
 } from './statusBar';
-import { TOOL_LABELS } from '@/model/toolRegistry';
 
 const pickerOptions: Pick<ToolOptionsState, 'pickerSampleMerged' | 'pickerSampleSize' | 'pickerTarget'> = {
   pickerSampleMerged: true,
@@ -33,50 +30,6 @@ function selection(overrides: Partial<Selection> = {}): Selection {
     ...overrides,
   };
 }
-
-describe('statusBarToolMeta', () => {
-  it('names the active tool and shortcut', () => {
-    expect(statusBarToolMeta('picker')).toEqual({
-      ariaLabel: 'Active tool: Color Picker, shortcut I',
-      label: 'Color Picker (I)',
-      tooltip: 'Color Picker tool - shortcut I',
-    });
-  });
-
-  // The status bar deliberately reads the shorter 'Bucket' where menus and the command palette say
-  // 'Bucket Fill'. Before IMP53 that divergence was an undeclared drift between two TOOL_LABELS
-  // copies that nothing asserted; it is a registry field now, and this is what keeps it one.
-  it('uses the registry status label where it is shorter than the canonical name', () => {
-    expect(statusBarToolMeta('bucket').label).toBe('Bucket (Shift+G)');
-    expect(TOOL_LABELS.bucket).toBe('Bucket Fill');
-  });
-});
-
-describe('statusBarZoomMeta', () => {
-  it('formats the current viewport zoom as status metadata', () => {
-    expect(statusBarZoomMeta(1.254)).toEqual({
-      ariaLabel: 'Viewport zoom 125%',
-      label: '125%',
-      tooltip: 'Viewport zoom 125%',
-    });
-  });
-
-  it('can include visible coverage context in zoom status metadata', () => {
-    expect(statusBarZoomMeta(2, '6.3% visible')).toEqual({
-      ariaLabel: 'Viewport zoom 200%, 6.3% visible',
-      label: '200%',
-      tooltip: 'Viewport zoom 200% - 6.3% visible',
-    });
-  });
-
-  it('falls back to 100 percent for invalid zoom values', () => {
-    expect(statusBarZoomMeta(Number.POSITIVE_INFINITY)).toEqual({
-      ariaLabel: 'Viewport zoom 100%',
-      label: '100%',
-      tooltip: 'Viewport zoom 100%',
-    });
-  });
-});
 
 describe('statusBarColorPipelineMeta', () => {
   it('explains the compact color-pipeline badge', () => {

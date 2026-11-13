@@ -119,12 +119,6 @@ export function documentSaveStatusText(
   return 'Saved project';
 }
 
-export interface DocumentTopbarStatusMeta {
-  ariaLabel: string;
-  label: string;
-  tooltip: string;
-}
-
 export interface DocumentStatusMeta {
   ariaLabel: string;
   label: string;
@@ -134,33 +128,6 @@ export interface DocumentStatusMeta {
 function zoomPercentLabel(zoom: number): string {
   const safeZoom = Number.isFinite(zoom) && zoom > 0 ? zoom : 1;
   return Math.round(safeZoom * 100).toString() + '%';
-}
-
-export function documentTopbarStatusMeta(
-  document: Document | null,
-  dirty: boolean,
-  savedProjectName: string | null,
-  zoom: number,
-  savedProjectDestination: DocumentSaveDestination | null = null,
-): DocumentTopbarStatusMeta {
-  if (!document) {
-    return {
-      ariaLabel: 'No document open. Create, open, paste, or try the sample to start.',
-      label: 'No document',
-      tooltip: 'No document open - create, open, paste, or try the sample to start',
-    };
-  }
-
-  const zoomLabel = zoomPercentLabel(zoom);
-  const sizeLabel = dimensionText(document.width, document.height);
-  const dpiLabel = document.dpi.toString() + ' dpi';
-  const saveStatus = documentSaveStatusText(document, dirty, savedProjectName, savedProjectDestination);
-
-  return {
-    ariaLabel: 'Document ' + document.name + ', ' + saveStatus + ', ' + sizeLabel + ', ' + dpiLabel + ', zoom ' + zoomLabel,
-    label: document.name + (dirty ? '*' : '') + ' @ ' + zoomLabel,
-    tooltip: document.name + ' - ' + saveStatus + ' - ' + sizeLabel + ' - ' + dpiLabel + ' - zoom ' + zoomLabel,
-  };
 }
 
 export function documentStatusCopyText(

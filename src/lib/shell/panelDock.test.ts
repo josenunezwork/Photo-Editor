@@ -30,6 +30,7 @@ import {
   loadPanelDockWidth,
   loadProPanelDockSplitPercent,
   panelDockBadgeMeta,
+  panelDockBadgeShowsLabel,
   panelDockRestoreLabel,
   panelDockRestoreTooltip,
   persistInspectorDisclosurePrefs,
@@ -40,6 +41,7 @@ import {
   resetPanelDockAuxiliaryPrefs,
   visiblePanelDockPanelIds,
   type PanelDockBadgeInput,
+  type PanelDockPanelId,
 } from './panelDock';
 
 afterEach(() => {
@@ -420,6 +422,42 @@ describe('panel dock layout storage', () => {
       },
       showPanels: false,
     });
+  });
+});
+
+describe('panelDockBadgeShowsLabel', () => {
+  const input: PanelDockBadgeInput = {
+    activeLayerKind: null,
+    activeLayerName: null,
+    effectCount: 0,
+    hasDocument: false,
+    historyRedoCount: 0,
+    historyUndoCount: 0,
+    hiddenLayerCount: 0,
+    layerCount: 0,
+    recentColorCount: 0,
+    savedColorCount: 0,
+    styleCount: 0,
+    visibleLayerCount: 0,
+  };
+  const shows = (panel: PanelDockPanelId, overrides: Partial<PanelDockBadgeInput> = {}) =>
+    panelDockBadgeShowsLabel(panelDockBadgeMeta(panel, { ...input, ...overrides }));
+
+  it('hides a badge with nothing to say', () => {
+    expect(shows('layers')).toBe(false);
+    expect(shows('layers', { hasDocument: true })).toBe(false);
+    expect(shows('properties', { hasDocument: true })).toBe(false);
+    expect(shows('history', { hasDocument: true })).toBe(false);
+    expect(shows('color', { hasDocument: true })).toBe(false);
+  });
+
+  it('shows a count above zero or a kind', () => {
+    expect(shows('layers', { hasDocument: true, layerCount: 7, visibleLayerCount: 7 })).toBe(true);
+    expect(shows('properties', { activeLayerKind: 'text', activeLayerName: 'Headline', hasDocument: true })).toBe(true);
+    expect(shows('history', { historyUndoCount: 1 })).toBe(true);
+    expect(shows('history', { historyRedoCount: 1 })).toBe(true);
+    expect(shows('color', { recentColorCount: 1 })).toBe(true);
+    expect(shows('color', { savedColorCount: 1 })).toBe(true);
   });
 });
 

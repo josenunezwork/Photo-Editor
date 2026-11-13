@@ -1,14 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
 import { KEYBOARD_SHORTCUT_SECTIONS, TOOL_LABELS, TOOL_SHORTCUTS, toolForKey } from './shell/keymap';
-import { statusBarToolMeta } from './shell/statusBar';
 import { toolHintText, toolTooltipMeta } from './shell/toolHints';
 import type { ToolHintContext } from './shell/toolHints';
 
 /**
  * Guard for the *silent* wiring spots of the two vector ToolIds — the ones no
- * compiler and no other test would catch if they were skipped: the status-bar
- * label copy, the hint/tooltip branches, the real keydown dispatch, and the
+ * compiler and no other test would catch if they were skipped: the shortcut
+ * chords, the hint/tooltip branches, the real keydown dispatch, and the
  * shortcut-reference rows.
  */
 
@@ -51,10 +50,11 @@ describe('vector tool labels', () => {
     expect(TOOL_LABELS.shape).toBe('Shape');
   });
 
-  it('names both tools in the status bar, with their chords', () => {
-    expect(statusBarToolMeta('pen').label).toBe('Pen (P)');
-    expect(statusBarToolMeta('shape').label).toBe('Shape (Shift+P)');
-    expect(statusBarToolMeta('pen').ariaLabel).toBe('Active tool: Pen, shortcut P');
+  // UX11 B1: the status bar no longer names the tool (the rail does), so the
+  // chords are pinned at their one source instead.
+  it('gives both tools their chords', () => {
+    expect(TOOL_SHORTCUTS.pen).toBe('P');
+    expect(TOOL_SHORTCUTS.shape).toBe('Shift+P');
   });
 });
 

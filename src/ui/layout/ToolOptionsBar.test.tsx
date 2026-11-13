@@ -1210,6 +1210,24 @@ describe('preset and specialist controls', () => {
     expect(globalThis.document.activeElement).toBe(screen.getByRole('button', { name: toolOptionsBarCopy.deleteGradientStop(ordinalFor(editedStop.id)) }));
   });
 
+  // UX11 B3: the chip names the tool and the fields show x and y, so the readout
+  // beside them is the size alone -- until the fields cannot edit the layer,
+  // when it says why.
+  it('shows the Move readout as the layer size only, and the reason once the layer locks', () => {
+    renderReadyBar('move');
+    const layer = activeLayerOf(useEditorStore.getState().document);
+    if (!layer) throw new Error('Expected a raster layer fixture.');
+    const region = screen.getByRole('region', { name: toolOptionsBarCopy.controlsLabel('Move') });
+
+    expect(within(region).getByText('128 × 96 px').className).toContain('text-muted');
+    expect(region.textContent).not.toContain('Move · ');
+    expect(region.textContent).not.toContain('x 0, y 0');
+
+    act(() => useEditorStore.getState().setLayerLocked(layer.id, true));
+    expect(within(region).getByText('Locked Raster layer · ' + layer.name)).not.toBeNull();
+    expect(within(region).queryByText('128 × 96 px')).toBeNull();
+  });
+
   it('writes transform geometry in document units and exposes a focusable reason when the raster layer locks', () => {
     renderReadyBar('transform');
     const layer = activeLayerOf(useEditorStore.getState().document);
@@ -1506,7 +1524,6 @@ describe('the clone and healing source have a control, not only a key', () => {
  */
 describe('sr-only hosts are containing blocks', () => {
   const HOSTS: readonly (readonly [string, string])[] = [
-    ['src/ui/layout/MenuBar.tsx', 'hidden h-full max-w-[220px] items-center truncate border-l'],
     ['src/ui/layout/ToolOptionsBar.tsx', 'flex h-7 items-center overflow-hidden rounded border'],
     ['src/ui/layout/ToolOptionsBar.tsx', 'flex h-7 min-w-0 items-center gap-2 overflow-hidden rounded'],
     ['src/ui/layout/ToolOptionsBar.tsx', 'flex h-7 max-w-[248px] items-center overflow-hidden rounded'],

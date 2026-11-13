@@ -6,7 +6,6 @@ import {
 import { documentMemoryStatusMeta, documentSaveStatusMeta, documentStructureStatusMeta } from '@/lib/document/documentStats';
 import { getLayerChildren } from '@/model/Document';
 import { activeLayerOf } from '@/model/Layer';
-import { navigatorViewSummary } from '@/lib/shell/navigator';
 import {
   statusBarColorPipelineMeta,
   statusBarEffectComparisonMeta,
@@ -15,8 +14,6 @@ import {
   statusBarPickerMeta,
   statusBarSelectionMeta,
   statusBarTargetMeta,
-  statusBarToolMeta,
-  statusBarZoomMeta,
   type PickerStatusBarMeta,
   type StatusBarMeta,
 } from '@/lib/shell/statusBar';
@@ -96,8 +93,8 @@ function SaveDetailsEntry({ actions, meta, className, savedProjectName }: {
 }
 
 /**
- * The row has two kinds of label. Seven key/value readouts spell their key as
- * `State:`, `Layer:`, `Mem:`, `Target:`, `Geom:`, `Tool:` and `Selection:`. The
+ * The row has two kinds of label. Six key/value readouts spell their key as
+ * `State:`, `Layer:`, `Mem:`, `Target:`, `Geom:` and `Selection:`. The
  * Hint is the one field that is a sentence rather than a value, so it takes a
  * micro-label instead of a key -- the same one in Essentials and in Pro. It is
  * `text-muted` in both: an accent here would put a state hue on label text,
@@ -107,7 +104,7 @@ const STATUS_BAR_HINT_KEY_CLASS = 'shrink-0 text-[10px] font-medium uppercase tr
 
 /**
  * Every Pro and Essentials status field renders through here, and every one of
- * them states a full sentence — 'Active tool: Brush, shortcut B', 'Selection
+ * them states a full sentence — 'Selection
  * bounds: 10 x 5 px, footprint 25% of canvas at x 2, y 1' — beside an
  * abbreviated readout.
  *
@@ -118,7 +115,7 @@ const STATUS_BAR_HINT_KEY_CLASS = 'shrink-0 text-[10px] font-medium uppercase tr
  * prohibition, so an assertion written here passes while the browser drops the
  * name.
  *
- * MenuBar's document chip is the pattern used here instead: hide the
+ * The pattern used here instead: hide the
  * abbreviation from assistive technology and put the sentence beside it as
  * content, which no role prohibits. The visible text is unchanged.
  *
@@ -169,8 +166,6 @@ export function StatusBar() {
   const savedProjectName = useEditorStore((state) => state.savedProjectName);
   const savedProjectDestination = useEditorStore((state) => state.savedProjectDestination);
   const history = useEditorStore((state) => state.history);
-  const viewport = useEditorStore((state) => state.viewport);
-  const canvasSize = useEditorStore((state) => state.canvasSize);
   const cursor = useEditorStore((state) => state.cursor);
   const activeTool = useEditorStore((state) => state.activeTool);
   const activeEditTarget = useEditorStore((state) => state.activeEditTarget);
@@ -189,7 +184,6 @@ export function StatusBar() {
   const selection = document?.selection;
   const editingMask = Boolean(activeLayer && activeEditTarget?.layerId === activeLayer.id && activeEditTarget.kind === 'mask' && activeLayer.hasMask);
   const hasSelection = Boolean(selection?.bounds);
-  const toolMeta = statusBarToolMeta(activeTool);
   const layerMeta = statusBarLayerMeta(activeLayer, activeGroupChildCount);
   const targetMeta = statusBarTargetMeta(activeLayer, editingMask, quickMaskActive);
   const layerGeometryMeta = statusBarGeometryMeta(activeLayer);
@@ -197,10 +191,6 @@ export function StatusBar() {
   const pickerMeta = statusBarPickerMeta(lastPickedColor, toolOptions, { backgroundColor, foregroundColor });
   const paintStatusText = paintToolStatusText(activeTool, toolOptions);
   const paintStatusLabel = paintToolStatusLabel(activeTool);
-  const viewSummary = document
-    ? navigatorViewSummary(document.width, document.height, canvasSize.width, canvasSize.height, viewport)
-    : null;
-  const zoomMeta = statusBarZoomMeta(viewport.zoom, viewSummary?.coverageLabel);
   const colorPipelineMeta = statusBarColorPipelineMeta(document?.colorSettings, canvasActions?.renderPrecision ?? null);
   const effectComparisonMeta = statusBarEffectComparisonMeta(
     compareEffectsEnabled,
@@ -231,9 +221,6 @@ export function StatusBar() {
         <span className="min-w-0 flex-1 truncate text-muted">
           Open, paste, or create a document to start editing.
         </span>
-        <span className="hidden shrink-0 items-center gap-1 min-[560px]:flex">
-          Tool: <StatusValue className="text-secondary" meta={toolMeta} />
-        </span>
       </footer>
     );
   }
@@ -246,24 +233,18 @@ export function StatusBar() {
         data-document-state="ready"
         data-experience-mode="essentials"
       >
-        <div className="flex shrink-0 items-center gap-2 border-r border-border pr-2">
-          <StatusValue className="text-secondary" meta={zoomMeta} />
-          {effectComparisonMeta ? (
-            <StatusValue className="hidden shrink-0 text-accent-hover min-[820px]:inline" meta={effectComparisonMeta} />
-          ) : null}
-        </div>
-        {/* Flat row, not a nested flex-1 box: a nested box with shrink-0 children
-            overflows its own width and paints over the field beside it. */}
-        <span className="min-w-0 min-[540px]:min-w-[120px] flex-1 truncate text-secondary">
-          {document.name + (dirty ? '*' : '')}
-        </span>
+        {/* UX11 B1: the zoom, the document name and the tool are not repeated
+            here -- the view bar, the document tab and the tool rail hold them.
+            Save state is the first field; the dirty marker lives in its label.
+            Flat row, not a nested flex-1 box: a nested box with shrink-0
+            children overflows its own width and paints over the field beside it. */}
+        {effectComparisonMeta ? (
+          <StatusValue className="hidden shrink-0 text-accent-hover min-[820px]:inline" meta={effectComparisonMeta} />
+        ) : null}
         <span className="shrink-0">
           <SaveDetailsEntry actions={canvasActions} className="text-muted" meta={saveStatusMeta} savedProjectName={savedProjectName} />
         </span>
         <AutosaveProtectionIndicator />
-        <span className="hidden shrink-0 min-[540px]:inline">
-          Tool: <StatusValue className="text-secondary" meta={toolMeta} />
-        </span>
         <div className="hidden min-w-0 max-w-[640px] flex-[3_1_0%] items-center gap-2 border-l border-border pl-2 min-[760px]:flex">
           <span className={STATUS_BAR_HINT_KEY_CLASS}>Hint</span>
           <StatusValue className="truncate text-secondary" meta={hintMeta} />
@@ -285,22 +266,20 @@ export function StatusBar() {
       data-document-state="ready"
       data-experience-mode="pro"
     >
-      <div className="flex shrink-0 items-center gap-2 border-r border-border pr-2">
-        <StatusValue className="text-secondary" meta={zoomMeta} />
-        <span className={statusBarFieldClass('color-pipeline')}><StatusValue className="text-muted" meta={colorPipelineMeta} /></span>
-        {effectComparisonMeta ? (
-          <span className={statusBarFieldClass('effect-comparison')}>
-            <StatusValue className="text-accent-hover" meta={effectComparisonMeta} />
-          </span>
-        ) : null}
-      </div>
-      {/* Every readout below is a direct child of the bar. The document group
+      <span className={statusBarFieldClass('color-pipeline')}><StatusValue className="text-muted" meta={colorPipelineMeta} /></span>
+      {effectComparisonMeta ? (
+        <span className={statusBarFieldClass('effect-comparison')}>
+          <StatusValue className="text-accent-hover" meta={effectComparisonMeta} />
+        </span>
+      ) : null}
+      {/* UX11 B1: no zoom, document name or tool field -- the view bar, the
+          document tab and the tool rail hold those. Every readout is a direct
+          child of the bar. The document group
           used to be a nested `flex-1` box holding shrink-0 children: once their
           widths passed its share the box overflowed and painted over the field
           after it, which is how the shipped bar rendered `Mem 52 MBayer:`. A flat
           row cannot do that — the bar's own `overflow-hidden` is the only clip,
           and the fields that can truncate are the ones that give way. */}
-      <span className="min-w-0 flex-1 truncate text-secondary min-[768px]:min-w-[120px]">{document.name + (dirty ? '*' : '')}</span>
       <span className="shrink-0">State: <SaveDetailsEntry actions={canvasActions} className="text-secondary" meta={saveStatusMeta} savedProjectName={savedProjectName} /></span>
       <AutosaveProtectionIndicator />
       <span className={statusBarFieldClass('document-size')}>{dimensionText(document.width, document.height)}</span>
@@ -332,7 +311,6 @@ export function StatusBar() {
           <span className="truncate text-secondary">{paintStatusText}</span>
         </span>
       ) : null}
-      <span className={statusBarFieldClass('tool')}>Tool: <StatusValue className="text-secondary" meta={toolMeta} /></span>
       {/* The Hint is the one field that is a sentence rather than a key/value
           pair, so it is the one field with a floor instead of a ceiling: three
           shares of the free space and a 380 px minimum — enough for a typical
