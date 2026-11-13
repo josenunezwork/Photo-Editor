@@ -19,6 +19,7 @@ import { createRegionReviewControllerV1, type RegionReviewControllerV1 } from '@
 import { applyCreativePartnerProtectionV1, creativePartnerNativeStrategyV1, creativePartnerProtectionAdmittedV1,
   creativePartnerRegionBindingLimitV1, CREATIVE_PARTNER_PROTECTION_BLOCK_REFUSAL_V1 } from '@/lib/automation/agent/creativePartner/regions/regionProtection';
 import { createId } from '@/model/Layer';
+import type { Document } from '@/model/Document';
 import { createSelectionFromMask, type PointShape, type Selection } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
 import { createCreativePartnerCandidateAdapterV1, type CreativePartnerCandidateAdapterDependenciesV1,
@@ -28,8 +29,8 @@ import { createCreativePartnerContextHostV1 } from './creativePartnerContextHost
 import { createCreativePartnerProviderHostV1 } from './creativePartnerProviderHost';
 import { createCreativePartnerDemonstrationAdapterV1 } from './creativePartnerDemonstrationAdapter';
 import { reviewedAreasMatchV1, type ReviewedAreaInspectionResultV1, type ReviewedAreasControlsV1 } from '@/ui/automation/agentRun/creative/partner/regions/reviewedAreasTypes';
-import type { CreativePartnerCanvasSessionV1, CreativePartnerProtectionViewV1, CreativePartnerRegionReviewV1,
-  CreativePartnerTasteReviewV1 } from './creativePartnerCanvasTypes';
+import type { CreativePartnerAuditionV1, CreativePartnerBeforeImageV1, CreativePartnerCanvasSessionV1, CreativePartnerProtectionViewV1,
+  CreativePartnerRegionReviewV1, CreativePartnerTasteReviewV1 } from './creativePartnerCanvasTypes';
 
 /**
  * One settled progressive display: the actual full-resolution displayed pixels are
@@ -57,6 +58,9 @@ export interface CreativePartnerCanvasProgressiveChannelV1 {
 
 export interface CreativePartnerCanvasSessionWithProgressiveV1 extends CreativePartnerCanvasSessionV1 {
   readonly progressive: CreativePartnerCanvasProgressiveChannelV1;
+  /** MAGIC1 S3: always present on the canvas host's own session. */
+  audition: NonNullable<CreativePartnerCanvasSessionV1['audition']>;
+  captureBeforeImage: NonNullable<CreativePartnerCanvasSessionV1['captureBeforeImage']>;
 }
 
 export interface CreativePartnerCanvasDependenciesV1 extends Pick<CreativePartnerCandidateAdapterDependenciesV1,
@@ -68,6 +72,13 @@ export interface CreativePartnerCanvasDependenciesV1 extends Pick<CreativePartne
 }
 
 type Environment = NonNullable<ReturnType<CreativePartnerCanvasDependenciesV1['readEnvironment']>>;
+/**
+ * MAGIC1 S1. Quiet time after the last photo change before the photo is read back in the background:
+ * long enough to coalesce one edit's several store updates, short against a person typing a request.
+ */
+export const CREATIVE_PARTNER_BACKGROUND_ADMISSION_DELAY_MS_V1 = 60;
+/** MAGIC1 S3. The before image is never larger than this on its longest edge. */
+export const CREATIVE_PARTNER_BEFORE_IMAGE_MAX_EDGE_V1 = 4096;
 type NativeFrame = Readonly<{ attempt: CreativeAssignmentAttemptV1; frame: CreativeAssignmentFrameV1 }>;
 const refused = (reason: CreativeAssignmentRefusedV1['reason']): CreativeAssignmentRefusedV1 => ({ code: 'refused', reason });
 
@@ -118,6 +129,9 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
   const assignmentId = createId('assignment');
 
   const read = (): Environment | null => { try { return ports.readEnvironment(); } catch { return null; } };
+  const sameEnvironment = (left: Environment, right: Environment) => left.document === right.document && left.history === right.history
+    && left.bridge === right.bridge && left.renderer === right.renderer && left.documentEpoch === right.documentEpoch
+    && left.contextGeneration === right.contextGeneration;
   const environmentCurrent = (): boolean => {
     const live = read();
     return !disposed && !recovering && !!bound && !!live && live.document === bound.document && live.history === bound.history
@@ -550,6 +564,8 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
     if (next.document !== previous.document || next.history !== previous.history
       || next.resourceBridge !== previous.resourceBridge || next.documentReplacementEpoch !== previous.documentReplacementEpoch
       || (bound && JSON.stringify(next.document) !== boundModel)) { notifyInvalidation(); invalidate(); }
+    if (next.document !== previous.document || next.history !== previous.history || next.resourceBridge !== previous.resourceBridge
+      || next.documentReplacementEpoch !== previous.documentReplacementEpoch) schedulePreparation();
   });
   const unsubscribeContext = ports.subscribeRuntimeInvalidation(() => {
     recovering = true; notifyInvalidation();
@@ -606,6 +622,80 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
     },
     releasePreview: releaseReviewedPreview,
   });
+  /**
+   * MAGIC1 S1 — background admission. While Ask is open on a photo, the photo is read back and
+   * identified (the adapter's admission: the streamed native source digest and its resource
+   * witnesses) before anyone sends, so a first request shows its draft as fast as a later one.
+   *
+   * It prepares; it never binds. Nothing reaches the assignment, the provider or the Ask view until
+   * `admitSource` — the explicit send or Continue From This Photo — claims a preparation for exactly
+   * the photo it was asked to admit, in exactly the environment the preparation read, and the adapter
+   * itself still reports its source current. A send during preparation awaits it; a photo change
+   * discards it. It never starts while a stroke, transform or any other edit is in progress — the
+   * environment reader returns nothing then — and the stream it runs aborts at its next resume point
+   * if one begins.
+   */
+  type Prepared = { readonly environment: Environment; readonly model: string; readonly adapter: Promise<CreativePartnerCandidateAdapterV1 | null>;
+    claimed: boolean; bound: boolean; recovery: boolean };
+  let prepared: Prepared | null = null;
+  let preparationTimer: ReturnType<typeof setTimeout> | null = null;
+  const adapterDependencies = (expectedDocument: Document, onRecovery: () => void): CreativePartnerCandidateAdapterDependenciesV1 => ({
+    ...ports, onBeforeNativeWork: releaseReviewedPreview,
+    capturePublicationContext: context.capturePublicationContext, expectedDocument, compiler: CREATIVE_ASSIGNMENT_COMPILER_V1,
+    // Only the masked backdrop strategy can compile and prove a frozen reference, so the
+    // native strategy follows the capability registry rather than a second constant.
+    nativeStrategy: creativePartnerNativeStrategyV1(),
+    ownerToken: createId('creative-partner-canvas'), presentation: { visualLabel: COPY.draftPreview, announceShown: COPY.draftShown, announceCleared: COPY.draftCleared },
+    onDisplayedPreview: displayedPreview, onRecovery });
+  const discardPrepared = () => {
+    if (preparationTimer !== null) { clearTimeout(preparationTimer); preparationTimer = null; }
+    const held = prepared; prepared = null;
+    if (held && !held.claimed) void held.adapter.then(adapter => adapter?.dispose(), () => undefined);
+  };
+  const preparedMatches = (held: Prepared, live: Environment | null) => !!live && sameEnvironment(live, held.environment)
+    && JSON.stringify(live.document) === held.model;
+  const claimPrepared = (expectedDocument: Document): Prepared | null => {
+    const held = prepared, live = read();
+    if (!held || held.environment.document !== expectedDocument || !preparedMatches(held, live)) { discardPrepared(); return null; }
+    held.claimed = true; prepared = null;
+    if (preparationTimer !== null) { clearTimeout(preparationTimer); preparationTimer = null; }
+    return held;
+  };
+  const startPreparation = () => {
+    preparationTimer = null;
+    if (disposed || recovering || publishing) return;
+    const live = read();
+    // Mid-edit (or no photo): nothing is read back now; the edit's own commit schedules another try.
+    if (!live) return;
+    if (native && environmentCurrent()) { discardPrepared(); return; }
+    if (prepared && preparedMatches(prepared, live)) return;
+    discardPrepared();
+    const held: Prepared = { environment: live, model: JSON.stringify(live.document), adapter: Promise.resolve(null), claimed: false, bound: false, recovery: false };
+    const onRecovery = () => { if (held.bound) recovering = true; else held.recovery = true; };
+    (held as { adapter: Prepared['adapter'] }).adapter = createCreativePartnerCandidateAdapterV1(adapterDependencies(live.document, onRecovery))
+      .catch(() => null)
+      .then(adapter => {
+        // Discarded while it ran: nobody will claim it.
+        if (adapter && prepared !== held && !held.claimed) { adapter.dispose(); return null; }
+        return adapter;
+      });
+    prepared = held;
+  };
+  const schedulePreparation = () => {
+    if (disposed || recovering) return;
+    if (prepared && !preparedMatches(prepared, read())) discardPrepared();
+    if (preparationTimer !== null) clearTimeout(preparationTimer);
+    preparationTimer = setTimeout(startPreparation, CREATIVE_PARTNER_BACKGROUND_ADMISSION_DELAY_MS_V1);
+  };
+  /** The adapter an audition renders through: the bound one when current, else this photo's preparation. */
+  const auditionAdapter = async (): Promise<CreativePartnerCandidateAdapterV1 | null> => {
+    if (native && environmentCurrent() && native.sourceIsCurrent()) return native;
+    if (!prepared || !preparedMatches(prepared, read())) { schedulePreparation(); return null; }
+    const held = prepared, adapter = await held.adapter;
+    return adapter && prepared === held && !held.recovery && preparedMatches(held, read()) && adapter.sourceIsCurrent() ? adapter : null;
+  };
+  schedulePreparation();
+
   const session: CreativePartnerCanvasSessionWithProgressiveV1 = {
     reviewedAreas,
     /** Presentation-only display state. Reading it neither renders, proves nor keeps anything. */
@@ -657,18 +747,26 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       reviewedWork++; releaseReviewedPreview();
       try {
       const sequence = ++admission;
-      const next = await createCreativePartnerCandidateAdapterV1({ ...ports, onBeforeNativeWork: releaseReviewedPreview,
-        capturePublicationContext: context.capturePublicationContext, expectedDocument, compiler: CREATIVE_ASSIGNMENT_COMPILER_V1,
-        // Only the masked backdrop strategy can compile and prove a frozen reference, so the
-        // native strategy follows the capability registry rather than a second constant.
-        nativeStrategy: creativePartnerNativeStrategyV1(),
-        ownerToken: createId('creative-partner-canvas'), presentation: { visualLabel: COPY.draftPreview, announceShown: COPY.draftShown, announceCleared: COPY.draftCleared },
-        onDisplayedPreview: displayedPreview,
-        onRecovery: () => { recovering = true; } });
+      // MAGIC1 S1. A background preparation for exactly this photo is awaited and bound rather than
+      // repeated. Anything else — no preparation, one for another photo or environment, one that
+      // failed or went stale — falls through to the ordinary admission below.
+      let next: CreativePartnerCandidateAdapterV1 | null = null;
+      const held = claimPrepared(expectedDocument);
+      if (held) {
+        const prepared = await held.adapter;
+        const live = read();
+        if (prepared && !held.recovery && !prepared.recoveryRequired() && live && sameEnvironment(live, held.environment)
+          && JSON.stringify(live.document) === held.model && prepared.sourceIsCurrent()) next = prepared;
+        else prepared?.dispose();
+      }
+      if (!next && !disposed && sequence === admission) {
+        next = await createCreativePartnerCandidateAdapterV1(adapterDependencies(expectedDocument, () => { recovering = true; }));
+      }
       if (disposed || sequence !== admission) { next?.dispose(); return refused('stale-source'); }
       if (!next) return refused('unsupported');
       const live = read();
       if (!live || live.document !== expectedDocument) { next.dispose(); return refused('stale-source'); }
+      if (held) held.bound = true;
       notifyInvalidation(); clearProgressive(); clearRegion(); clearTaste(); dropProtection(); native?.dispose(); frames.clear(); nativeReview = null; reviewFrameId = null;
       native = next; bound = live; boundModel = JSON.stringify(live.document); invalidationAvailable = null;
       const source = next.getSource();
@@ -677,6 +775,57 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       const result = controller.client.dispatch({ type: 'reconcile-source', source });
       return result.code === 'refused' ? result : { code: 'admitted' as const };
       } finally { reviewedWork--; }
+    },
+    async audition(graph, options) {
+      releaseReviewedPreview();
+      if (disposed || recovering) return refused('recovery-required');
+      if (publishing || currentRegion || preparingReview) return refused('busy');
+      const adapter = await auditionAdapter();
+      if (!adapter) return refused('needs-source');
+      if (disposed || publishing || currentRegion) return refused('busy');
+      const shown = adapter.audition(graph, options?.presentation);
+      if (shown.code !== 'auditioning') return shown;
+      const handle: CreativePartnerAuditionV1 = { code: 'auditioning', isShowing: shown.isShowing, clear: shown.clear };
+      return Object.freeze(handle);
+    },
+    async captureBeforeImage(signal) {
+      if (disposed || recovering) return refused('recovery-required');
+      if (signal?.aborted) return refused('cancelled');
+      const live = read();
+      if (!live) return refused('stale-source');
+      const state = useEditorStore.getState();
+      const { width, height } = live.document;
+      const viewport = state.viewport, canvas = state.canvasSize;
+      const dpr = Number.isFinite(canvas?.dpr) && canvas.dpr > 0 ? canvas.dpr : 1;
+      if (!(viewport.zoom > 0) || !Number.isFinite(viewport.panX) || !Number.isFinite(viewport.panY)) return refused('stale-source');
+      const placement = Object.freeze({ left: viewport.panX, top: viewport.panY, width: width * viewport.zoom, height: height * viewport.zoom });
+      // Device pixels the photo occupies, never more than the photo has and never above the cap.
+      const edge = Math.max(1, Math.min(Math.max(width, height), CREATIVE_PARTNER_BEFORE_IMAGE_MAX_EDGE_V1,
+        Math.ceil(Math.max(placement.width, placement.height) * dpr)));
+      const makeBitmap = (globalThis as { createImageBitmap?: typeof createImageBitmap }).createImageBitmap;
+      if (typeof makeBitmap !== 'function') return refused('unsupported');
+      let sample: Readonly<{ width: number; height: number; data: Uint8Array }>;
+      try {
+        // The store's document is the committed photo; a draft or audition lives only in the
+        // speculative slot, so this composite is the photo without it.
+        live.renderer.invalidate();
+        sample = live.renderer.captureCompositeSample(live.document, edge);
+      } catch { return refused('proof-unavailable'); }
+      finally { ports.markDirty(); }
+      if (!Number.isSafeInteger(sample.width) || !Number.isSafeInteger(sample.height) || sample.width < 1 || sample.height < 1
+        || Math.max(sample.width, sample.height) > edge || sample.data.length !== sample.width * sample.height * 4) return refused('proof-unavailable');
+      const isCurrent = () => {
+        const now = read(), view = useEditorStore.getState();
+        return !disposed && !!now && sameEnvironment(now, live) && view.viewport.zoom === viewport.zoom && view.viewport.panX === viewport.panX
+          && view.viewport.panY === viewport.panY && view.canvasSize === canvas;
+      };
+      let image: ImageBitmap;
+      try { image = await makeBitmap(new ImageData(new Uint8ClampedArray(sample.data.slice().buffer), sample.width, sample.height)); }
+      catch { return refused('unsupported'); }
+      if (signal?.aborted || !isCurrent()) { image.close(); return refused(signal?.aborted ? 'cancelled' : 'stale-source'); }
+      const before: CreativePartnerBeforeImageV1 = { code: 'captured', image, width: sample.width, height: sample.height, placement,
+        documentId: live.document.id, revision: live.document.revision, isCurrent };
+      return Object.freeze(before);
     },
     async keep(review) {
       releaseReviewedPreview();
@@ -780,7 +929,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
     dispose() {
       releaseReviewedPreview();
       if (disposed) return;
-      disposed = true; admission += 1; publicationAbort?.abort();
+      disposed = true; admission += 1; publicationAbort?.abort(); discardPrepared();
       unsubscribeStore(); unsubscribeContext(); unsubscribeRuntime();
       releaseSeriesSource(); demonstration.dispose(); invalidationListeners.clear();
       progressive = null; progressiveListeners.clear();

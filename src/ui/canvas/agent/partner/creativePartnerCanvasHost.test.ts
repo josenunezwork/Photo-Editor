@@ -60,6 +60,7 @@ function fixture() {
     }),
     keep: vi.fn<CreativePartnerCandidateAdapterV1['keep']>(async review => ({ code: 'refused', reason: 'publication-refused', reviewId: review.reviewId })),
     dismissPreview: vi.fn(() => true), recoveryRequired: () => false, dispose: vi.fn(),
+    sourceIsCurrent: () => true, audition: vi.fn<CreativePartnerCandidateAdapterV1['audition']>(() => ({ code: 'refused', reason: 'unsupported' })),
   };
   mocked.create.mockImplementation(async (deps: CreativePartnerCandidateAdapterDependenciesV1) => { candidateDeps = deps; return adapter; });
   const environment = { document, history: createHistoryState(), bridge: {} as LayerResourceBridge, renderer: {} as Compositor, documentEpoch: 0, contextGeneration: 1 };

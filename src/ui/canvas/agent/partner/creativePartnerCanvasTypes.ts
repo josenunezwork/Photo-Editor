@@ -1,5 +1,6 @@
 import type { CreativeAssignmentClientV1 } from '@/lib/automation/agent/creativePartner/assignmentPorts';
 import type {
+  CreativeAssignmentGraphV1,
   CreativeAssignmentPublicationOutcomeV1,
   CreativeAssignmentPublicationReviewV1,
   CreativeAssignmentRefusedV1,
@@ -11,6 +12,7 @@ import type { TastePreviewV1 } from '@/ui/automation/agentRun/creative/partner/t
 import type { DemonstrationWorkspaceControllerV1 } from '@/ui/automation/agentRun/creative/partner/demonstration/demonstrationWorkspaceController';
 import type { ContextRecoveryControlsV1, ProjectContextAdmissionV1, ProjectContextControllerOptions } from '@/ui/automation/agentRun/creative/partner/context/projectContextController';
 import type { Document } from '@/model/Document';
+import type { TransientDocumentPreviewPresentation } from '@/lib/shell/transientDocumentPreview';
 import type { RegionReviewControllerV1 } from '@/lib/automation/agent/creativePartner/regions/regionReviewController';
 import type { ReviewedAreasControlsV1 } from '@/ui/automation/agentRun/creative/partner/regions/reviewedAreasTypes';
 
@@ -99,6 +101,56 @@ export interface CreativePartnerProviderControlsV1 {
 }
 
 /**
+ * MAGIC1 S3 — a render-only audition (the Looks hover is the precedent, ADR 0072).
+ *
+ * Contract:
+ * - It shows a whole-photo graph in the canvas's one speculative slot and nothing else: no
+ *   assignment input, no History, no native resource, no frame, no review, no proof. It can never
+ *   enable Keep, and while it is showing no draft can be kept: a draft it displaced is not
+ *   displayed-current, so its Keep refuses.
+ * - It is exclusive with a draft. If a proven draft is showing, the audition displaces it and
+ *   `clear()` restores it: the same draft is displayed again and its exhaustive proof re-runs on the
+ *   new display; the draft's existing review becomes keepable again only when that proof reproduces
+ *   the very proof digest the review names. Until `clear()` resolves `restored`, keep Keep disabled.
+ * - One audition at a time. A newer audition supersedes this one (and inherits the draft to
+ *   restore); a real draft, or any other speculative preview, ends it without restoring anything.
+ */
+export interface CreativePartnerAuditionV1 {
+  readonly code: 'auditioning';
+  /** True while this audition's pixels are the ones on the canvas. */
+  isShowing(): boolean;
+  /**
+   * Ends the audition. `restored`: the displaced draft is back and proven again (Keep may be
+   * re-enabled). `cleared`: no draft was displaced; the canvas shows the photo. `superseded`: a newer
+   * audition or a real draft already took the slot; nothing was done. `failed`: the displaced draft
+   * could not be restored and proven and has been cleared; it cannot be kept.
+   */
+  clear(): Promise<'restored' | 'cleared' | 'superseded' | 'failed'>;
+}
+
+/**
+ * MAGIC1 S3 — the photo WITHOUT any draft or audition (the live committed document), rendered at
+ * the size it is displayed, for a DOM overlay that wipes from before to after.
+ *
+ * `image` is detached, top-left, sRGB and opaque, at most the document's own resolution; the caller
+ * owns it and must `close()` it. `placement` is where the canvas draws the whole photo, in CSS pixels
+ * relative to the canvas element's top-left corner, at capture time; draw `image` stretched into it.
+ * `isCurrent()` turns false when the photo or the view (zoom, pan, canvas size) changes — capture
+ * again then. Capturing reads nothing back from the draft, changes nothing and grants nothing.
+ */
+export interface CreativePartnerBeforeImageV1 {
+  readonly code: 'captured';
+  readonly image: ImageBitmap;
+  /** Pixel size of `image`. */
+  readonly width: number;
+  readonly height: number;
+  readonly placement: Readonly<{ left: number; top: number; width: number; height: number }>;
+  readonly documentId: string;
+  readonly revision: number;
+  isCurrent(): boolean;
+}
+
+/**
  * The Canvas owns admission, native frames and the one Keep closure. The Ask
  * host can request these specific actions but never receives a resource bridge,
  * source witness, execution grant or general document mutation function.
@@ -115,8 +167,22 @@ export interface CreativePartnerCanvasSessionV1 {
     admission: ProjectContextAdmissionV1;
     recovery: ContextRecoveryControlsV1 }>;
   getTasteReview(decisionId: string): CreativePartnerTasteReviewV1 | null;
-  /** Explicit first submission or Continue From This Photo; never on document-open alone. */
+  /**
+   * Binds the photo to the assignment: explicit first submission or Continue From This Photo; never
+   * on document-open alone. MAGIC1 S1: the costly part — reading the photo back and identifying it —
+   * is prepared in the background while Ask is open on a photo (on open and after each photo change),
+   * so this call normally only binds. A call while that preparation is in flight awaits it instead of
+   * starting a second; a preparation for a photo that has since changed is discarded, never bound.
+   */
   admitSource(expectedDocument: Document): Promise<Readonly<{ code: 'admitted' }> | CreativeAssignmentRefusedV1>;
+  /**
+   * MAGIC1 S3 — see `CreativePartnerAuditionV1`. Only whole-photo graphs; anything else refuses
+   * `unsupported`. Optional only so existing session fakes outside the canvas still type-check; the
+   * canvas host always provides it (and `captureBeforeImage`).
+   */
+  audition?(graph: CreativeAssignmentGraphV1, options?: Readonly<{ presentation?: TransientDocumentPreviewPresentation }>): Promise<CreativePartnerAuditionV1 | CreativeAssignmentRefusedV1>;
+  /** MAGIC1 S3 — see `CreativePartnerBeforeImageV1`. */
+  captureBeforeImage?(signal?: AbortSignal): Promise<CreativePartnerBeforeImageV1 | CreativeAssignmentRefusedV1>;
   /** Consumes only the exact live review prepared by the private native host. */
   keep(review: CreativeAssignmentPublicationReviewV1): Promise<CreativeAssignmentPublicationOutcomeV1>;
   createRegionReview(): CreativePartnerRegionReviewV1 | null;

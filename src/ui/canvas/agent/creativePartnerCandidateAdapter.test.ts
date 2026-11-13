@@ -424,3 +424,116 @@ describe('streamed native source and whole-photo candidate', () => {
     h.adapter.dispose();
   });
 });
+
+/**
+ * MAGIC1 S3. An audition renders a whole-photo graph in the speculative slot and nothing else: no
+ * frame, review, proof or History. Over a proven draft it displaces the draft and, on clear,
+ * restores it — Keep becomes possible again only after the proof re-runs and reproduces the digest.
+ */
+describe('render-only audition', () => {
+  const graph = (sourceDigest: string, temperaturePermille = 300, scope: { kind: 'whole-photo' } | { kind: 'region'; regionId: string } = { kind: 'whole-photo' }) =>
+    ({ version: 'creative-assignment-graph-v1' as const, sourceDigest, regions: [], protection: null,
+      operations: [{ instanceId: 'audition-temperature', scope, kind: 'temperature' as const, temperaturePermille, tintPermille: 0 }] });
+  const proven = async (h: Awaited<ReturnType<typeof harness>>, n = 1) => {
+    const r = await h.request(n); const pending = h.adapter.native.prepare(r.attempt, r.draft, r.controller.signal);
+    await vi.waitFor(() => expect(h.waits.size).toBe(n)); h.present(); const result = await pending;
+    if (result.code !== 'draft-ready') throw new Error(result.reason);
+    const review = h.adapter.preparePublicationReview(r.attempt, r.draft.branchId); if ('code' in review) throw new Error(review.reason);
+    return { r, result, review };
+  };
+  const shows = (h: Awaited<ReturnType<typeof harness>>) => vi.mocked(h.ports.previewTransientDocument).mock.calls.map(([request]) => request).filter(request => request.kind === 'show');
+
+  it('shows the compiled graph and clears to the photo, minting nothing', async () => {
+    const h = await harness(); const history = useEditorStore.getState().history;
+    const audition = h.adapter.audition(graph(h.adapter.getSource().sourceDigest), { visualLabel: 'Audition', announceShown: '', announceCleared: '' });
+    if (audition.code !== 'auditioning') throw new Error(audition.reason);
+    const shown = shows(h).at(-1)!;
+    if (shown.kind !== 'show') throw new Error('show');
+    expect(shown.presentation.visualLabel).toBe('Audition');
+    expect(JSON.stringify(shown.previewDocument)).toContain('"temperature"');
+    expect(audition.isShowing()).toBe(true);
+    // Nothing to review or keep, and no capture was opened.
+    expect(h.captures.opened).toBe(1);
+    expect(await audition.clear()).toBe('cleared'); expect(audition.isShowing()).toBe(false);
+    expect(vi.mocked(h.ports.previewTransientDocument).mock.calls.at(-1)![0]).toMatchObject({ kind: 'clear', leaseToken: h.lease() });
+    expect(await audition.clear()).toBe('superseded');
+    expect(useEditorStore.getState().history).toBe(history); expect(useEditorStore.getState().document?.id).toBe('source');
+    h.adapter.dispose();
+  });
+
+  it('refuses regional or protected graphs and a draft that is still being proven', async () => {
+    const h = await harness(), digest = h.adapter.getSource().sourceDigest;
+    expect(h.adapter.audition(graph(digest, 300, { kind: 'region', regionId: 'region' }))).toEqual({ code: 'refused', reason: 'unsupported' });
+    expect(h.adapter.audition({ ...graph(digest), protection: { regionId: 'r', referenceBranchId: 'b', referenceFrameId: 'f', referenceGraphDigest: 'a'.repeat(64) } })).toEqual({ code: 'refused', reason: 'unsupported' });
+    const r = await h.request(1); const pending = h.adapter.native.prepare(r.attempt, r.draft, r.controller.signal);
+    await vi.waitFor(() => expect(h.waits.size).toBe(1));
+    expect(h.adapter.audition(graph(digest))).toEqual({ code: 'refused', reason: 'busy' });
+    h.present(); expect((await pending).code).toBe('draft-ready');
+    h.adapter.dispose();
+  });
+
+  it('never enables Keep: a displaced draft refuses review and Keep until it is restored and proven again', async () => {
+    const h = await harness(); const { r, result, review } = await proven(h);
+    const audition = h.adapter.audition(graph(h.adapter.getSource().sourceDigest));
+    if (audition.code !== 'auditioning') throw new Error(audition.reason);
+    expect(h.adapter.isFrameCurrent(result.frame)).toBe(false);
+    expect(h.adapter.preparePublicationReview(r.attempt, r.draft.branchId)).toEqual({ code: 'refused', reason: 'stale-frame' });
+    const opened = h.captures.opened;
+    const restoring = audition.clear();
+    await vi.waitFor(() => expect(h.waits.size).toBe(2)); h.present();
+    expect(await restoring).toBe('restored');
+    // The proof ran again on the restored display, and the same frame and review are live again.
+    expect(h.captures.opened).toBe(opened + 1);
+    expect(h.adapter.isFrameCurrent(result.frame)).toBe(true);
+    expect((await h.adapter.keep(review)).code).toBe('committed');
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+    h.adapter.dispose();
+  });
+
+  it('a Keep attempted during the audition is refused and consumes the review', async () => {
+    const h = await harness(); const { review } = await proven(h);
+    const audition = h.adapter.audition(graph(h.adapter.getSource().sourceDigest));
+    if (audition.code !== 'auditioning') throw new Error(audition.reason);
+    expect((await h.adapter.keep(review)).code).toBe('refused');
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+    h.adapter.dispose();
+  });
+
+  it('a restored display that does not reproduce the proof digest is cleared, never kept', async () => {
+    const h = await harness(); const { result, review } = await proven(h);
+    const audition = h.adapter.audition(graph(h.adapter.getSource().sourceDigest));
+    if (audition.code !== 'auditioning') throw new Error(audition.reason);
+    h.raw.data[0] = 51; // the renderer now produces different bytes for the same graph
+    const restoring = audition.clear();
+    await vi.waitFor(() => expect(h.waits.size).toBe(2)); h.present();
+    expect(await restoring).toBe('failed');
+    expect(h.adapter.isFrameCurrent(result.frame)).toBe(false);
+    expect((await h.adapter.keep(review)).code).toBe('refused');
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+    h.adapter.dispose();
+  });
+
+  it('a newer audition supersedes and inherits the draft; a real draft or a dismissal ends the audition without restoring', async () => {
+    const h = await harness(); const { result } = await proven(h);
+    const first = h.adapter.audition(graph(h.adapter.getSource().sourceDigest, 300));
+    const second = h.adapter.audition(graph(h.adapter.getSource().sourceDigest, -300));
+    if (first.code !== 'auditioning' || second.code !== 'auditioning') throw new Error('audition');
+    expect(first.isShowing()).toBe(false); expect(await first.clear()).toBe('superseded');
+    const restoring = second.clear();
+    await vi.waitFor(() => expect(h.waits.size).toBe(2)); h.present();
+    expect(await restoring).toBe('restored'); expect(h.adapter.isFrameCurrent(result.frame)).toBe(true);
+
+    const third = h.adapter.audition(graph(h.adapter.getSource().sourceDigest));
+    if (third.code !== 'auditioning') throw new Error(third.reason);
+    const next = await h.request(2); const pending = h.adapter.native.prepare(next.attempt, next.draft, next.controller.signal);
+    await vi.waitFor(() => expect(h.waits.size).toBe(3)); h.present(); expect((await pending).code).toBe('draft-ready');
+    expect(await third.clear()).toBe('superseded');
+
+    const fourth = h.adapter.audition(graph(h.adapter.getSource().sourceDigest));
+    if (fourth.code !== 'auditioning') throw new Error(fourth.reason);
+    expect(h.adapter.dismissPreview()).toBe(true);
+    expect(await fourth.clear()).toBe('superseded');
+    expect(h.waits.size).toBe(3);
+    h.adapter.dispose();
+  });
+});

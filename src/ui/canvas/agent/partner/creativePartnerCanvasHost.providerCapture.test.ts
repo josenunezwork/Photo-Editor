@@ -120,6 +120,7 @@ async function fixture(answers: (request: CreativePartnerProviderRequestV1) => u
     }),
     keep: vi.fn<CreativePartnerCandidateAdapterV1['keep']>(async review => ({ code: 'refused', reason: 'publication-refused', reviewId: review.reviewId })),
     dismissPreview: vi.fn(() => { displayed.clear(); return true; }), recoveryRequired: () => false, dispose: vi.fn(),
+    sourceIsCurrent: () => true, audition: vi.fn<CreativePartnerCandidateAdapterV1['audition']>(() => ({ code: 'refused', reason: 'unsupported' })),
   };
   mocked.create.mockImplementation(async (deps: CreativePartnerCandidateAdapterDependenciesV1) => { candidateDeps = deps; return adapter; });
 
