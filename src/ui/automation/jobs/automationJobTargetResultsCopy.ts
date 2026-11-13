@@ -49,7 +49,6 @@ export const AUTOMATION_JOB_TARGET_RESULTS_COPY = Object.freeze({
   missingEvidence: 'No durable ledger entry is available for this captured target.',
   corruptEvidence: 'This target’s durable ledger entry could not be validated.',
   mismatchedEvidence: 'The ledger identity does not match this captured target.',
-  matchedEvidence: 'Matched',
 });
 
 const STATUS_LABELS = Object.freeze({

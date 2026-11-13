@@ -443,7 +443,7 @@ describe('Ask production workspace host', () => {
     sessionFixture(null, { brief: assigned.brief });
     const mounted = render(<CreativePartnerWorkspaceHost active presentation="column" onLegacy={vi.fn()} />);
     await screen.findByRole('textbox', { name: ASK_COPY.correctionLabel });
-    expect(screen.queryByRole('button', { name: HOST_COPY.compareTaste })).toBeNull();
+    expect(screen.queryByRole('button', { name: TASTE_COPY.compare })).toBeNull();
     expect(screen.queryByText(TASTE_COPY.comparisonUnavailable)).toBeNull();
     mounted.unmount();
 
@@ -462,7 +462,7 @@ describe('Ask production workspace host', () => {
     const valueId = offered.getAttribute('aria-describedby');
     expect(valueId).not.toBeNull();
     expect(document.getElementById(valueId!)?.textContent).toBe(TASTE_COPY.currentWarmth(180));
-    expect(screen.queryByText(HOST_COPY.compareUnavailable)).toBeNull();
+    expect(screen.queryByText(TASTE_COPY.comparisonUnavailable)).toBeNull();
   });
 
   it('gives every mounted host its own Compare description id', async () => {
@@ -589,8 +589,8 @@ describe('Ask production workspace host', () => {
     render(<CreativePartnerWorkspaceHost active presentation="column" onLegacy={vi.fn()} />);
     await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
     expect(screen.queryByRole('button', { name: ASK_COPY.markArea })).toBeNull();
-    expect(screen.queryByRole('button', { name: HOST_COPY.compareTaste })).toBeNull();
-    expect(screen.queryByText(HOST_COPY.compareUnavailable)).toBeNull();
+    expect(screen.queryByRole('button', { name: TASTE_COPY.compare })).toBeNull();
+    expect(screen.queryByText(TASTE_COPY.comparisonUnavailable)).toBeNull();
   });
 
   it('routes the public Ask surface through its one safe exit into the workspace', async () => {

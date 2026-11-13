@@ -47,7 +47,7 @@ describe('authoritative Context presentation', () => {
     expect(input.onDelete).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${COPY.deleteSavedDirection} Soft amber$`) }));
     expect(input.onDelete).toHaveBeenCalledExactlyOnceWith(contextRecordFixture().dependency);
-    expect(screen.queryByText(COPY.deletedResult)).toBeNull();
+    expect(screen.queryByText(COPY.deletedPreview.none)).toBeNull();
     rerender(<AskContextPanel {...input} operationStatus={<p role="status">{COPY.uncertain}</p>}
       currentness={{ enabled: false, reason: 'stale-context' }} />);
     expect(screen.getByText(COPY.uncertain)).not.toBeNull();

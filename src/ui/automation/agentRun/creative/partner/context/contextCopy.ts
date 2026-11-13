@@ -87,8 +87,7 @@ export const CONTEXT_COPY = Object.freeze({
   comparedMeaning: 'This choice comes from the inspected comparison. Undo can withdraw its supporting evidence.',
   supportedMeaning: 'Only the saved temperature is available to propose. Other qualities require a new judgment.',
   pending: 'Working…', deleting: 'Deleting…', erased: 'Saved companion context was erased. The project brief and kept edits remain.',
-  savedResult: 'Saved in this project.', deletedResult: 'Deleted from this project.', unchanged: 'The saved record is unchanged.',
-  writeFailed: 'The change could not be saved. Your input is retained.',
+  savedResult: 'Saved in this project.', unchanged: 'The saved record is unchanged.',
   quota: 'There is not enough room to save this context. Delete a saved item or keep this choice in this edit.',
   stale: 'This context changed. Review the current version before continuing.',
   unavailable: 'Saved context is unavailable. Its influence cannot be confirmed.',
@@ -120,7 +119,6 @@ export const CONTEXT_COPY = Object.freeze({
   forgetConfirm: 'Confirm: Forget Companion Context',
   forgetConfirmMeaning: 'This cannot be undone. Other projects are not affected.',
   forgetCancel: 'Keep This Context',
-  forgetPending: 'Forgetting…',
   forgetOnlyProject: 'Only this project is affected. Other projects keep their saved context.',
   forgotten: (records: number, previews: number) =>
     `Forgot ${records} saved ${records === 1 ? 'record' : 'records'} and ${previews} companion ${previews === 1 ? 'preview' : 'previews'} in this project. Photos, saved versions and the project brief remain.`,

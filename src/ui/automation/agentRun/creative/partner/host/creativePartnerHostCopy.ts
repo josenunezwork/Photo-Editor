@@ -5,8 +5,6 @@ export const CREATIVE_PARTNER_HOST_COPY = Object.freeze({
   contextQueued: 'This project selection is queued while the current request or unsent draft is open.',
   contextReady: 'A saved project selection is ready to review. Nothing is included until you choose it.',
   directionUnavailable: 'Show a checked whole-photo temperature draft before saving this direction.',
-  compareTaste: 'Compare Two Treatments',
-  compareUnavailable: 'Prepare a checked draft before comparing two treatments.',
   reviewSeries: 'Review a Series',
   seriesFromKept: 'Do the rest like this',
   seriesFromKeptMeaning: 'Keeps this kept edit as the example and opens series review. Nothing is prepared until you choose photos.',

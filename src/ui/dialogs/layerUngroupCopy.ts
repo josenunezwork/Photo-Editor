@@ -7,7 +7,6 @@ export const LAYER_UNGROUP_COPY = {
   noChildren: 'This group has no direct children.', settings: 'Group Settings Removed', outside: 'Clipping and Scope Changes Outside This Group',
   inside: 'Clipping and Scope Changes Within This Group', clippingBase: 'Clipping Base', noClippingBase: 'None',
   plain: 'This group has no mask, effects, styles or modified appearance settings.',
-  noneOutside: 'No clipping or adjustment scope changes outside this group.',
   mask: 'Mask', enabled: 'Enabled', disabled: 'Disabled', opacity: 'Opacity', blend: 'Blend Mode', visibility: 'Visibility',
   hidden: 'Hidden', transform: 'Transform', blendIf: 'Blend If', clipping: 'Clipping', on: 'On', off: 'Off',
   cancel: 'Cancel', close: 'Close', menuDone: 'Done', confirm: 'Ungroup', done: 'Return to Layers', inspect: 'Inspect Layers', reviewAgain: 'Review Again',

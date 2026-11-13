@@ -487,10 +487,8 @@ function ColorPanelBody() {
     </>
   );
   const entryStatus = (
-    <>
-      <p aria-live="polite" aria-atomic="true" className={colorEntry.snapshot.message ? 'text-[10px] leading-4 text-primary' : 'sr-only'}
-        id="color-panel-entry-status" role="status">{colorEntry.snapshot.message}</p>
-    </>
+    <p aria-live="polite" aria-atomic="true" className={colorEntry.snapshot.message ? 'text-[10px] leading-4 text-primary' : 'sr-only'}
+      id="color-panel-entry-status" role="status">{colorEntry.snapshot.message}</p>
   );
   const capturedColorSections = (
     <>
@@ -523,24 +521,20 @@ function ColorPanelBody() {
     </>
   );
   const swatchGrid = (
-    <>
-      <ColorSwatchGrid
-        activeColor={activeColor}
-        colors={COLOR_SWATCHES}
-        label="Swatches"
-        onSelect={setActiveColor}
-        target={activeColorTarget}
-      />
-    </>
+    <ColorSwatchGrid
+      activeColor={activeColor}
+      colors={COLOR_SWATCHES}
+      label="Swatches"
+      onSelect={setActiveColor}
+      target={activeColorTarget}
+    />
   );
   const paletteOutcome = (
-    <>
-      <p aria-live="polite" aria-atomic="true"
-        className="text-[11px] leading-5 text-secondary">
-        {paletteReview.snapshot.outcome ? paletteOutcomeMessage(paletteReview.snapshot.outcome) : null}
-        {paletteReview.snapshot.notificationFailed ? ' ' + PALETTE_REVIEW_COPY.notificationFailed : null}
-      </p>
-    </>
+    <p aria-live="polite" aria-atomic="true"
+      className="text-[11px] leading-5 text-secondary">
+      {paletteReview.snapshot.outcome ? paletteOutcomeMessage(paletteReview.snapshot.outcome) : null}
+      {paletteReview.snapshot.notificationFailed ? ' ' + PALETTE_REVIEW_COPY.notificationFailed : null}
+    </p>
   );
   const paletteSections = (
     <>

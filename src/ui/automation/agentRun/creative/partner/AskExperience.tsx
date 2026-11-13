@@ -8,7 +8,7 @@ import { AskComposer } from './AskComposer';
 import { AskConversation } from './AskConversation';
 import { AskDecisionSlot } from './AskDecisionSlot';
 import { AskHeader, AskHeaderOptions } from './AskHeader';
-import { AskOptionsCloseContext } from './askOptionsClose';
+import { AskOptionAction, AskOptionsCloseContext } from './askOptionsClose';
 import { AskWorkspaceFrame, ASK_SHORT_CHROME } from './AskWorkspaceFrame';
 import { ASK_ANNOUNCEMENT_COPY, ASK_CONTROL_CLASS, ASK_COPY, ASK_ENGINE_STARTERS, ASK_IMAGE_STARTERS, ASK_STARTERS, ASK_REFUSAL_COPY, ASK_REQUEST_DRAFT_REFUSAL_COPY, askStageCopy } from './askCopy';
 import type { AskBodyView, AskExperienceProps } from './askPresentationTypes';
@@ -413,9 +413,9 @@ export function AskExperience(props: AskExperienceProps) {
           {simplifiedEmpty ? <p className="text-[12px] leading-5 text-secondary">{ASK_COPY.conversationEmptyBody}</p> : null}
           {simplifiedEmpty ? <p className="text-[12px] leading-5 text-secondary">{ASK_COPY.conversationEmptyExample}</p> : null}
           {displayBody === 'conversation' && hasRequests || markOffered && !markAnswers || stopSettled ? <div data-ask-option-actions="true" className="flex flex-wrap gap-2">
-            {displayBody === 'conversation' && hasRequests ? <button type="button" className={ASK_CONTROL_CLASS} onClick={() => { closeOptions(); latestRequest(); }}>{ASK_COPY.latestRequest}</button> : null}
-            {markOffered && !markAnswers ? <button type="button" className={ASK_CONTROL_CLASS} onClick={() => { closeOptions(); onMarkArea?.(); }}>{ASK_COPY.markArea}</button> : null}
-            {stopSettled ? <button type="button" className={ASK_CONTROL_CLASS} onClick={() => { closeOptions(); emit({ type: 'stop' }); }}>{ASK_COPY.stop}</button> : null}
+            {displayBody === 'conversation' && hasRequests ? <AskOptionAction onAction={latestRequest}>{ASK_COPY.latestRequest}</AskOptionAction> : null}
+            {markOffered && !markAnswers ? <AskOptionAction onAction={() => onMarkArea?.()}>{ASK_COPY.markArea}</AskOptionAction> : null}
+            {stopSettled ? <AskOptionAction onAction={() => emit({ type: 'stop' })}>{ASK_COPY.stop}</AskOptionAction> : null}
           </div> : null}
           {!simplifiedEmpty ? slots?.optionActions : null}
           {slots?.legacySwitch}

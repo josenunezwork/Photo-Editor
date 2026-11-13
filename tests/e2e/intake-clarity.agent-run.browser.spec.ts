@@ -5,6 +5,7 @@ import { AUTOPILOT_COPY } from '@/ui/automation/agentRun/autopilot/autopilotCopy
 import { STEPS_PAUSE_COPY } from '@/ui/automation/agentRun/autopilot/steps/stepsPauseCopy';
 import { ASK_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { CREATIVE_PARTNER_HOST_COPY } from '@/ui/automation/agentRun/creative/partner/host/creativePartnerHostCopy';
+import { TASTE_COPY } from '@/ui/automation/agentRun/creative/partner/taste/tasteCopy';
 import { AGENT_INTAKE_PACE_CHOICES_V1 } from '@/ui/automation/agentRun/workspace/agentIntakePresentationCopy';
 import {
   askHost,
@@ -41,7 +42,7 @@ for (const viewport of [{ width: 1280, height: 720 }, { width: 390, height: 720 
     }
     expect(await legacy.evaluate(element => element.closest('details')?.getAttribute('data-ask-advanced'))).toBe('true');
     await expect(ask.getByRole('button', { name: ASK_COPY.markArea, exact: true })).toHaveCount(0);
-    await expect(ask.getByRole('button', { name: CREATIVE_PARTNER_HOST_COPY.compareTaste, exact: true })).toHaveCount(0);
+    await expect(ask.getByRole('button', { name: TASTE_COPY.compare, exact: true })).toHaveCount(0);
 
     const workspace = await endAskAndOpenLegacyAgentRun(page);
     await selectAgentIntakePace(workspace, 'dont-stop');

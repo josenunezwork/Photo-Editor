@@ -37,7 +37,6 @@ export interface HistoryMemoryUsageMeta {
   retainedLabel: string;
   /** Shown on the meter's line only once the meter is nearly full; `null` until then. */
   releaseWarning: string | null;
-  tooltip: string;
 }
 
 /** The meter is where a user can still find out why older steps are going away; the eviction toast is said once. */
@@ -133,8 +132,6 @@ export function historyMemoryUsageMeta(history: HistoryState, thumbnailMemoryByt
     percentLabel,
     retainedLabel,
     releaseWarning,
-    tooltip: 'History memory uses ' + retainedLabel + ' of ' + limitLabel + ' (' + percentLabel + ').'
-      + (releaseWarning ? ' ' + releaseWarning : ''),
   };
 }
 

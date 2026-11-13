@@ -24,7 +24,6 @@ export const EXPORT_WORKSPACE_COPY = {
   dimensionsPending: 'Dimensions are unavailable until the selected scope has been captured.',
   dimensionsNoDocument: 'Open or create a document to configure export dimensions',
   retryPreview: 'Retry Preview',
-  previewDocumentChanged: 'The document changed before preview capture. Retry the preview.',
   measurementFailed: 'Encoded size could not be measured.',
   duplicateScale: 'Each queued export must use a different scale.',
   duplicateName: 'Each queued export must resolve to a unique file name.',

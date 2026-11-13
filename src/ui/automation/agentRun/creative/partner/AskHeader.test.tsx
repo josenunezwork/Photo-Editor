@@ -89,7 +89,7 @@ describe('AskHeader task workspace', () => {
     render(<AskHeader {...props({ taskWorkspaceActive: true, onRequestPeek: vi.fn(), onClose, sourceLabel: 'Portrait.png' })} />);
 
     expect(screen.queryByRole('navigation', { name: ASK_COPY.bodyNavigation })).toBeNull();
-    expect(screen.queryByText(ASK_COPY.pacingDetails)).toBeNull();
+    expect(screen.queryByText('Choose How Ask Helps')).toBeNull();
     expect(screen.getByRole('button', { name: ASK_COPY.showEditorPanels })).toBeTruthy();
     expect(screen.getByRole('button', { name: ASK_COPY.viewPhoto })).toBeTruthy();
     expect(screen.getByRole('button', { name: ASK_COPY.close })).toBeTruthy();

@@ -13,7 +13,6 @@ export const CREATIVE_REFERENCE_COPY = Object.freeze({
   previewAlt: 'Selected local reference',
   memoryHeading: 'Project Examples',
   memoryEmpty: 'Save an example to keep its visual context in this project.',
-  deleteExample: 'Delete Example',
   useExample: 'Use Saved Temperature',
   savedExample: (ordinal: number, savedAt: string, treatment: string) => `Example ${ordinal.toString()} · Saved ${savedAt} · ${treatment}`,
   recordedTemperature: (value: number) => `Temperature ${value.toFixed(3)}`,

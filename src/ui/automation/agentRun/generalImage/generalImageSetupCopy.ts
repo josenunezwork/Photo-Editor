@@ -19,8 +19,6 @@ export const GENERAL_IMAGE_SETUP_COPY = Object.freeze({
   requestQuote: (request: string) => `“${request.trim()}”`,
   editArea: (choice: string) => `Edit Area: ${choice}`,
   limits: 'Limits',
-  /** No longer shown before a task; kept because `tests/e2e/general-image.agent-run.agentic.browser.spec.ts` still imports it. */
-  moreOptions: 'More Options',
   limitsSummary: (amount: string, pace: string) => `${amount} spending limit · ${pace}`,
   setupMeaning: 'These choices were fixed at Start and cannot change for this request.',
   goal: 'What Should Change',

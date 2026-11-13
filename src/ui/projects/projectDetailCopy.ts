@@ -14,12 +14,8 @@ export const PROJECT_DETAIL_COPY = {
   notesRetry: 'Retry Save',
   notesSaveFailedToast: 'Could not save the project notes.',
   notesSaveUnconfirmed: 'Could not confirm the project notes were saved.',
-  archiveDownloadRequested: (projectName: string): string => `Browser download requested for “${projectName}”. Confirm it saved.`,
   archivePartialRequested: 'Browser download requested. Check your downloads before requesting another copy; GIMPshop Web cannot confirm it saved.',
   archivePartialFailed: 'Could not request the browser download. Try again.',
-  archiveDownloadAction: 'Download Partial Archive',
-  archiveDownloadAgain: 'Download Again',
-  archiveDownloadRetry: 'Retry Download',
   openPending: (title: string, projectName: string, versionDescription?: string): string =>
     versionDescription
       ? `Opening a copy of ${versionDescription} for “${title}” from “${projectName}”…`
@@ -94,7 +90,6 @@ export const PROJECT_DOCUMENT_SELECTION_COPY = {
   'download-requested': 'Browser download requested',
   mutationFailed: 'Could not confirm this document’s change.',
   sourceChanged: 'This document’s source changed. Review its current source before confirming removal again.',
-  missingResult: 'The native action did not return a confirmed result.',
   stopped: 'The remaining captured targets were not attempted.',
   exportNotice: 'Check Downloads to confirm the files saved. Downloads already requested cannot be undone here.',
   retryNotice: 'Retry uses only failed targets from this result that are still in this project. It does not use the current selection.',

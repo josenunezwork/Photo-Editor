@@ -157,7 +157,7 @@ describe('Ask controlled continuity and admission', () => {
     expect(within(options).getByRole('region', { name: 'Older workspace' })).toBeTruthy();
     expect(within(options).getByText('Advanced Ask')).toBeTruthy();
     expect(screen.getAllByText('Agent Run offer')).toHaveLength(1);
-    expect(screen.queryByText(ASK_COPY.pacingDetails)).toBeNull();
+    expect(screen.queryByText('Choose How Ask Helps')).toBeNull();
     // The way back to the editor is an icon in the header, never behind a disclosure.
     const escape = screen.getByRole('button', { name: ASK_COPY.showEditorPanels });
     expect(escape.closest('details')).toBeNull();

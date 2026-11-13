@@ -185,7 +185,6 @@ describe('historyMemoryUsageMeta', () => {
       percentLabel: '0%',
       retainedLabel: '0 B',
       releaseWarning: null,
-      tooltip: 'History memory uses 0 B of 4.0 KB (0%).',
     });
   });
 
@@ -202,7 +201,6 @@ describe('historyMemoryUsageMeta', () => {
       percentLabel: '38%',
       retainedLabel: '1.5 KB',
       releaseWarning: null,
-      tooltip: 'History memory uses 1.5 KB of 4.0 KB (38%).',
     });
   });
 
@@ -223,8 +221,6 @@ describe('historyMemoryUsageMeta', () => {
     roomy = undoCommand(roomy).history;
 
     // Under the threshold the meter stays a plain figure: eviction is not yet news.
-    expect(historyMemoryUsageMeta(roomy).tooltip).toBe('History memory uses 1.5 KB of 4.0 KB (38%).');
-    expect(historyMemoryUsageMeta(roomy).tooltip).not.toContain('Older states');
     expect(historyMemoryUsageMeta(roomy).releaseWarning).toBeNull();
 
     const nearlyFull = createHistoryState(12, 4096);
@@ -232,7 +228,6 @@ describe('historyMemoryUsageMeta', () => {
 
     const meta = historyMemoryUsageMeta(nearlyFull);
     expect(meta.percent).toBeGreaterThanOrEqual(90);
-    expect(meta.tooltip.endsWith(' Older states are released as this fills.')).toBe(true);
     expect(meta.releaseWarning).toBe(HISTORY_MEMORY_RELEASE_WARNING);
   });
 
