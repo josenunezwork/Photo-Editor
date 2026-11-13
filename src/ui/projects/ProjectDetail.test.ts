@@ -104,7 +104,7 @@ describe('ProjectDetail empty-state and culling affordances', () => {
       "return import('@/ui/automation/agentRun/creative/partner/context/ProjectContextReturnAdapter')",
     );
     expect(PROJECT_CONTEXT_HANDOFF_SOURCE).not.toMatch(/import\(\s*['"`]@\/ui\//u);
-    expect(PROJECT_DETAIL_SOURCE).toContain('{contextOpen &&');
+    expect(PROJECT_DETAIL_SOURCE).toContain('{contextOpen ? <section');
     expect(PROJECT_DETAIL_SOURCE).toContain('setContextOpen(false);');
     expect(PROJECT_DETAIL_SOURCE).toContain('<ProjectContextReturnMount key={project.id} project={project} onNavigateToAsk={() => useEditorStore.getState().leaveHubForAsk()} />');
     expect(PROJECT_DETAIL_SOURCE).not.toMatch(/import\s+.*ProjectContextReturnAdapter.*from/u);
@@ -197,25 +197,25 @@ describe('ProjectDetail empty-state and culling affordances', () => {
   });
 
   it('reports a rejected color write with the affected project name', () => {
-    expect(PROJECT_DETAIL_SOURCE).toContain('setProjectColor(project.id, tag).catch(() => {');
-    expect(PROJECT_DETAIL_SOURCE).toContain('setProjectColor(project.id, null).catch(() => {');
+    // One handler serves every choice in Project options › Color Label, No color included.
+    expect(PROJECT_DETAIL_SOURCE).toContain('setProjectColor(project.id, colorTag).catch(() => {');
     expect(PROJECT_DETAIL_SOURCE).toContain("PROJECT_DETAIL_COPY.colorSaveFailed(project.name), 'error'");
   });
 
   it('keeps the project automation action at 44px on a coarse pointer, enabled or refused', () => {
-    // `h-11 sm:h-9` keyed the target on viewport width alone, so a tablet in
+    // `h-11 sm:h-8` (formerly `sm:h-9`) keyed the target on viewport width alone, so a tablet in
     // landscape — a coarse pointer at 1024-1366px — dropped both the live
     // button and its disabled twin to 36px. Tailwind emits arbitrary variants
     // after the breakpoint variants, so the coarse clause is the last `height`
     // declaration and is what such a device resolves to; on a fine-pointer
-    // desktop it never matches and `sm:h-9` governs exactly as before.
-    const coarseActions = PROJECT_DETAIL_SOURCE.match(/sm:h-9 \[@media\(pointer:coarse\)\]:h-11/gu);
+    // desktop it never matches and `sm:h-8` governs, matching the title row.
+    const coarseActions = PROJECT_DETAIL_SOURCE.match(/sm:h-8 \[@media\(pointer:coarse\)\]:h-11/gu);
 
-    expect(coarseActions).toHaveLength(2);
-    // The refused twin must carry it too: a control a user cannot press is not
-    // allowed to be the one that explains why it cannot be pressed.
-    expect(PROJECT_DETAIL_SOURCE).not.toContain('ease-pro sm:h-9"');
-    expect(PROJECT_DETAIL_SOURCE).not.toContain('hover:text-white sm:h-9"');
+    // One button now serves both states (a refused launch is `aria-disabled`, not a twin
+    // element), so the one coarse clause covers the control that explains the refusal too.
+    expect(coarseActions).toHaveLength(1);
+    expect(PROJECT_DETAIL_SOURCE).toMatch(/aria-disabled=\{canAutomateProject\(/u);
+    expect(PROJECT_DETAIL_SOURCE).not.toMatch(/ sm:h-[89]"/u);
   });
 
   it('keeps unrated cull controls visible on coarse pointers and hover-revealed on fine pointers', () => {

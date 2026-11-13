@@ -4,7 +4,6 @@ import { countNoun } from '@/lib/shell/copyFormat';
 /** Copy owned by Project Detail for capture identity, opening, save feedback, and archive requests. */
 export const PROJECT_DETAIL_COPY = {
   addCurrentLabel: (title: string): string => `Add “${title}”`,
-  addCurrentTooltip: (title: string): string => `Add “${title}” to this project`,
   colorSaveFailed: (projectName: string): string => `Could not save the color for “${projectName}”.`,
   emptyDrop: 'No files were added from this drop. Try dropping supported files directly or placing them near the top of the folder.',
   notesQueued: 'Notes have unsaved changes.',

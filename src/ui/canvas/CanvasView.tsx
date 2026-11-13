@@ -10084,6 +10084,7 @@ export function CanvasView() {
           onOpenNewDocumentSetup={openNewDocumentSetup}
           onOpenRecent={(entry) => void openRecentEntry(entry)}
           onReviewRecovery={recoveryReview.review}
+          recoveryReviewOpen={recoveryReview.open}
           onOpenSampleTour={(item) => void openSampleTour(item)}
           onPasteImage={() => void pasteImageFromClipboard()}
           openMeta={emptyOpenMeta}

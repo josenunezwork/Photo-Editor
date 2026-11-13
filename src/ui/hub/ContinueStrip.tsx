@@ -74,8 +74,8 @@ export function ContinueStrip({ activeTabId = null, tabs, onContinue }: Continue
               <Tooltip content={card.title} key={card.tabId} side="bottom">
                 <button
                   aria-current={card.isCurrent ? 'page' : undefined}
-                  aria-label={card.dirty ? `Continue editing ${card.title} (unsaved changes)` : `Continue editing ${card.title}`}
-                  className="group focus-ring flex max-w-[220px] shrink-0 snap-start items-center gap-2 rounded border border-border bg-input px-3 py-2 text-left transition-colors duration-150 ease-pro hover:border-accent-muted hover:bg-hover active:bg-active"
+                  aria-label={CONTINUE_STRIP_COPY.cardName(card.title, card.tabNumber, card.dirty)}
+                  className="group focus-ring flex max-w-[260px] shrink-0 snap-start items-center gap-2 rounded border border-border bg-input px-3 py-2 text-left transition-colors duration-150 ease-pro hover:border-accent-muted hover:bg-hover active:bg-active"
                   data-hub-tab-card={card.tabId}
                   data-hub-tab-current={card.isCurrent ? 'true' : undefined}
                   onClick={() => onContinue(card.tabId)}
@@ -86,6 +86,7 @@ export function ContinueStrip({ activeTabId = null, tabs, onContinue }: Continue
                     <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-accent" data-hub-tab-dirty="true" />
                   ) : null}
                   <span className="truncate text-[12px] font-medium text-primary">{card.title}</span>
+                  {card.tabNumber === undefined ? null : <span className="numeric shrink-0 text-[11px] text-secondary">{CONTINUE_STRIP_COPY.tabNumber(card.tabNumber)}</span>}
                   {card.isCurrent ? <span className="rounded bg-accent-muted px-1.5 py-0.5 text-[10px] font-medium text-primary">{CONTINUE_STRIP_COPY.current}</span> : null}
                 </button>
               </Tooltip>

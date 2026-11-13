@@ -42,7 +42,8 @@ test('UX13 deleting a filtered Library project restores focus to its visible sur
   await expect(secondCard).toBeVisible();
   await firstCard.click();
   await expect(page.locator('[data-project-detail="' + first.id + '"]')).toBeVisible();
-  await page.getByRole('button', { name: 'Delete project', exact: true }).click();
+  await page.getByRole('button', { name: 'Project options' }).click();
+  await page.getByRole('menuitem', { name: 'Delete project', exact: true }).click();
   const dialog = page.getByRole('alertdialog', { name: 'Delete Project', exact: true });
   await expect(dialog).toBeVisible();
   await dialog.getByRole('button', { name: 'Delete Project', exact: true }).click();

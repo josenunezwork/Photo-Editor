@@ -49,6 +49,12 @@ import { PROJECT_INGEST_PREPARING, PROJECT_INGEST_STOPPING } from './folderScanC
 import { ProjectDetail } from './ProjectDetail';
 import { discardProjectNotesDraft } from './projectNotesDraftSession';
 
+/** Rename, colour, delete and the secondary actions live in the page's one Project options menu. */
+async function chooseProjectOption(user: ReturnType<typeof userEvent.setup>, name: string): Promise<void> {
+  await user.click(screen.getByRole('button', { name: 'Project options' }));
+  await user.click(await screen.findByRole('menuitem', { name }));
+}
+
 const initialLibrary = useLibraryStore.getState();
 const initialEditor = useEditorStore.getState();
 const ingest = vi.mocked(ingestFilesToProject);
@@ -164,7 +170,7 @@ describe('Project Detail import ownership', () => {
     const user = userEvent.setup();
     renderDetail(project('project-1', []));
     const input = document.querySelector('input[type="file"]') as HTMLInputElement;
-    await user.click(screen.getByRole('button', { name: 'Add files…' }));
+    await chooseProjectOption(user, 'Add files…');
     fireEvent.change(input, { target: { files: [new File(['pixels'], 'portrait.png', { type: 'image/png' })] } });
     await waitFor(() => expect(ingest).toHaveBeenCalledTimes(1));
 
@@ -338,7 +344,7 @@ describe('Project Detail fallback picker intent', () => {
     fireEvent.change(input, { target: { files: [file] } });
     expect(ingest).not.toHaveBeenCalled();
 
-    await user.click(screen.getByRole('button', { name: 'Add files…' }));
+    await chooseProjectOption(user, 'Add files…');
     fireEvent.change(input, { target: { files: [file] } });
     await waitFor(() => expect(ingest).toHaveBeenCalledTimes(1));
     expect(ingest.mock.calls[0]?.[1]).toBe('project-1');
@@ -347,7 +353,7 @@ describe('Project Detail fallback picker intent', () => {
   it('rejects a late file selection after the shown project changes', async () => {
     const user = userEvent.setup();
     const rendered = renderDetail(project('project-1', []));
-    await user.click(screen.getByRole('button', { name: 'Add files…' }));
+    await chooseProjectOption(user, 'Add files…');
 
     const next = project('project-2', []);
     act(() => { useLibraryStore.setState({ projects: [next] }); });

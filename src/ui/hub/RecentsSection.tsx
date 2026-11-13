@@ -1,4 +1,4 @@
-import { FolderOpen, History, Image as ImageIcon, Sparkles } from 'lucide-react';
+import { History, Image as ImageIcon, Sparkles } from 'lucide-react';
 
 import {
   formatRecentRelativeTime,
@@ -30,8 +30,6 @@ export interface RecentsSectionProps {
   recentAssets: Record<string, RecentAsset>;
   /** Reopen a recent entry — losslessly from its handle when captured, else the picker. */
   onOpenRecent: (entry: RecentFileEntry) => void;
-  /** Open the file picker from either the empty state or the populated header. */
-  onOpenFilePicker: () => void;
   /** Jump the hub to the Start section from the empty state. */
   onJumpToStart: () => void;
 }
@@ -39,13 +37,12 @@ export interface RecentsSectionProps {
 /**
  * The Project Hub's recent-activity grid pairs each entry with its thumbnail,
  * kind, and relative time. Its accessible action distinguishes a stored handle
- * from a file that needs picking again. The empty state offers Start and Open File.
+ * from a file that needs picking again. The empty state offers Start; Open File is in the hub header above.
  */
 export function RecentsSection({
   recentPreview,
   recentAssets,
   onOpenRecent,
-  onOpenFilePicker,
   onJumpToStart,
 }: RecentsSectionProps) {
   if (recentPreview.length === 0) {
@@ -69,14 +66,6 @@ export function RecentsSection({
               <Sparkles aria-hidden="true" className="h-3.5 w-3.5" />
               {RECENTS_SECTION_COPY.startAction}
             </button>
-            <button
-              className="focus-ring inline-flex h-8 items-center gap-1.5 rounded border border-border bg-input px-3 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
-              onClick={onOpenFilePicker}
-              type="button"
-            >
-              <FolderOpen aria-hidden="true" className="h-3.5 w-3.5" />
-              {RECENTS_SECTION_COPY.openFileAction}
-            </button>
           </div>
         </div>
       </div>
@@ -85,18 +74,10 @@ export function RecentsSection({
 
   return (
     <div className="min-h-0 flex-1 overflow-y-auto p-4">
-      <div className="flex items-center justify-between gap-3">
-        <div>
-          <div className="text-[11px] font-medium uppercase tracking-normal text-muted">{RECENTS_SECTION_COPY.activityHeading}</div>
-          <div className="mt-0.5 text-[11px] text-secondary">{RECENTS_SECTION_COPY.activityDescription}</div>
-        </div>
-        <button
-          className="focus-ring h-7 shrink-0 rounded border border-border bg-input px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
-          onClick={onOpenFilePicker}
-          type="button"
-        >
-          {RECENTS_SECTION_COPY.pickFileAction}
-        </button>
+      {/* The hub header's Open File sits directly above, so this pane does not repeat it. */}
+      <div>
+        <div className="text-[11px] font-medium uppercase tracking-normal text-muted">{RECENTS_SECTION_COPY.activityHeading}</div>
+        <div className="mt-0.5 text-[11px] text-secondary">{RECENTS_SECTION_COPY.activityDescription}</div>
       </div>
       <div className="mt-3 grid grid-cols-2 gap-2 min-[420px]:grid-cols-3 lg:grid-cols-4">
         {recentPreview.map((entry) => {

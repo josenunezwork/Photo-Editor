@@ -502,7 +502,8 @@ test('exports a project as a portable .gimpshoproj and re-imports it with a dedu
   // Export → capture the download and stage it for the import file input.
   const [download] = await Promise.all([
     page.waitForEvent('download'),
-    page.locator('[data-project-export-archive]').click(),
+    page.getByRole('button', { name: 'Project options' }).click()
+      .then(() => page.locator('[data-project-export-archive]').click()),
   ]);
   expect(download.suggestedFilename()).toContain('.gimpshoproj');
   const archivePath = join(tmpdir(), `imp9-roundtrip-${testInfo.workerIndex.toString()}-${Date.now().toString()}.gimpshoproj`);
@@ -632,7 +633,12 @@ test('both folder affordances state the bound their directory walk enforces', as
   expect(
     await page.evaluate(() => typeof (window as unknown as { showDirectoryPicker?: unknown }).showDirectoryPicker),
   ).toBe('function');
-  await expectTooltip(page, page.locator('[data-project-ingest-add-folder]'), addFolderTooltip());
+  // "Add folder…" is an item of Project options, and its description line states the bound.
+  await page.getByRole('button', { name: 'Project options' }).click();
+  const addFolder = page.locator('[data-project-ingest-add-folder]');
+  await expect(addFolder).toContainText(addFolderTooltip());
+  await expect(addFolder).toHaveAccessibleDescription(addFolderTooltip());
+  await page.keyboard.press('Escape');
 
   browserErrors.assertClean();
 });

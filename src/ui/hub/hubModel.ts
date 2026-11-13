@@ -122,6 +122,12 @@ export interface ContinueTabCard {
   title: string;
   dirty: boolean;
   isCurrent: boolean;
+  /**
+   * The tab's 1-based position in the editor's tab strip, set only when another open
+   * document has the same title. Each tab is its own document (opening the sample twice
+   * builds two), so both cards stay; the position is what tells them apart.
+   */
+  tabNumber: number | undefined;
 }
 
 /**
@@ -131,7 +137,12 @@ export interface ContinueTabCard {
  * render at all.
  */
 export function continueStripCards(tabs: readonly DocumentTabSummary[], activeTabId: string | null): ContinueTabCard[] {
-  return tabs
-    .filter((tab) => tab.kind === 'document')
-    .map((tab) => ({ tabId: tab.id, title: tab.title, dirty: tab.dirty, isCurrent: tab.id === activeTabId }));
+  const titleCounts = new Map<string, number>();
+  for (const tab of tabs) {
+    if (tab.kind === 'document') titleCounts.set(tab.title, (titleCounts.get(tab.title) ?? 0) + 1);
+  }
+  return tabs.flatMap((tab, index) => tab.kind === 'document' ? [{
+    tabId: tab.id, title: tab.title, dirty: tab.dirty, isCurrent: tab.id === activeTabId,
+    tabNumber: titleCounts.get(tab.title)! > 1 ? index + 1 : undefined,
+  }] : []);
 }

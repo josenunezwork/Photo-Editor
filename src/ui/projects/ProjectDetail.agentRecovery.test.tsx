@@ -24,6 +24,12 @@ vi.mock('@/lib/library/storageUsage', async (original) => ({
   ...(await original<typeof import('@/lib/library/storageUsage')>()), estimateBrowserStorage: vi.fn(async () => null),
 }));
 
+/** Rename, colour, delete and the secondary actions live in the page's one Project options menu. */
+async function chooseProjectOption(user: ReturnType<typeof userEvent.setup>, name: string): Promise<void> {
+  await user.click(screen.getByRole('button', { name: 'Project options' }));
+  await user.click(await screen.findByRole('menuitem', { name }));
+}
+
 const initialLibrary = useLibraryStore.getState();
 const initialEditor = useEditorStore.getState();
 const project: LibraryProject = {
@@ -84,13 +90,13 @@ describe('Project Detail saved recovery', () => {
   it('requires confirmation before deleting the saved project and navigates back only after deletion', async () => {
     const user = userEvent.setup();
     const onBack = mount();
-    await user.click(screen.getByRole('button', { name: 'Delete project' }));
+    await chooseProjectOption(user, 'Delete project');
     let dialog = screen.getByRole('alertdialog', { name: 'Delete Project' });
     expect(dialog.textContent).toContain('Portrait project');
     await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
     expect(await loadProjectStrict(project.id)).toEqual(project);
     expect(onBack).not.toHaveBeenCalled();
-    await user.click(screen.getByRole('button', { name: 'Delete project' }));
+    await chooseProjectOption(user, 'Delete project');
     dialog = screen.getByRole('alertdialog', { name: 'Delete Project' });
     await user.click(within(dialog).getByRole('button', { name: 'Delete Project' }));
     await waitFor(() => expect(onBack).toHaveBeenCalledTimes(1));
@@ -101,7 +107,7 @@ describe('Project Detail saved recovery', () => {
   it('retains an actionable archive receipt when snapshot pixels are missing and allows a fresh export', async () => {
     const user = userEvent.setup();
     mount();
-    await user.click(screen.getByRole('button', { name: 'Export project' }));
+    await chooseProjectOption(user, 'Export project');
     let delivery = await screen.findByRole('alertdialog', { name: PROJECT_ARCHIVE_RECEIPT_COPY.emptyTitle });
     expect(delivery.textContent).toContain(PROJECT_ARCHIVE_RECEIPT_COPY.empty);
     expect(within(delivery).getByRole('region', { name: 'Excluded documents' }).textContent).toContain('Portrait');
