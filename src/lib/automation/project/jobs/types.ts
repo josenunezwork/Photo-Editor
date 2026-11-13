@@ -501,7 +501,6 @@ export type AutomationJobEventPayload =
   | { type: 'warning' | 'error' | 'info'; message: string };
 
 export type AutomationJobWorkerEventPayload = Extract<AutomationJobEventPayload, { type: 'progress' | 'warning' | 'error' | 'info' }>;
-export type AutomationJobSystemEventPayload = Extract<AutomationJobEventPayload, { type: 'lifecycle' | 'control' }>;
 
 export interface AutomationJobEventRecord {
   jobId: string;

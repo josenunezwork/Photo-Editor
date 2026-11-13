@@ -11,7 +11,6 @@ export class Program {
   private readonly gl: WebGL2RenderingContext;
   readonly handle: WebGLProgram;
   private readonly uniformLocations = new Map<string, WebGLUniformLocation | null>();
-  private readonly attribLocations = new Map<string, number>();
 
   constructor(gl: WebGL2RenderingContext, vertexSource: string, fragmentSource: string) {
     this.gl = gl;
@@ -40,19 +39,6 @@ export class Program {
 
   use(): void {
     this.gl.useProgram(this.handle);
-  }
-
-  getAttribLocation(name: string): number {
-    const cached = this.attribLocations.get(name);
-
-    if (cached !== undefined) {
-      return cached;
-    }
-
-    const location = this.gl.getAttribLocation(this.handle, name);
-    this.attribLocations.set(name, location);
-
-    return location;
   }
 
   setUniform(name: string, value: UniformValue): void {
