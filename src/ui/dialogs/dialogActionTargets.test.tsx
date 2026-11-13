@@ -78,10 +78,11 @@ function expectPressableByEveryHand(names: readonly string[]): void {
 
 describe('dialog actions reach the 44px floor on every device', () => {
   it('gives Open Recent its three actions at a pressable size', () => {
+    // Clear Recent renders only with something to clear.
     render(
       <TooltipProvider>
         <RecentFilesDialog
-          entries={[]}
+          entries={[{ id: 'recent-1', kind: 'image', name: 'Beach.jpg', timestamp: 1_600_000_000_000 }]}
           onClear={vi.fn()}
           onOpenChange={vi.fn()}
           onOpenFile={vi.fn()}

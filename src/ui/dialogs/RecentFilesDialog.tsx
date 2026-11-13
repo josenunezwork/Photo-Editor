@@ -6,7 +6,7 @@
  * useRecentFileReopenWorkflow owns retirement and truthful native-open outcomes.
  */
 
-import { useEffect, useMemo, useRef, useState, type Ref } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { Box, FileUp, RotateCcw, Search } from 'lucide-react';
 
@@ -24,7 +24,7 @@ import {
 import { useLibraryStore } from '@/state/libraryStore';
 import type { OpenFileResult } from '@/ui/canvas/CanvasActionsContext';
 import { Dialog, SearchInput, Tooltip } from '@/ui/primitives';
-import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SPLIT_FOOTER_CLASS } from '@/ui/primitives/dialogLayout';
+import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_FOOTER_CLASS, DIALOG_SPLIT_FOOTER_CLASS } from '@/ui/primitives/dialogLayout';
 
 import { recentFilePickAgainLabel, recentFileReopenAction, recentFileReopenCopy, recentFileReopenMessage } from './recentFileReopenCopy';
 import { useRecentFileReopenWorkflow } from './useRecentFileReopenWorkflow';
@@ -49,12 +49,12 @@ export function RecentFilesDialog({
   const [recentSearch, setRecentSearch] = useState('');
   const reopenWorkflow = useRecentFileReopenWorkflow({ open, onOpenChange, onOpenFile, onPickFile });
   const { attempt, busy } = reopenWorkflow;
-  // Whichever of the two the dialog is actually offering: with recents it is
-  // the search field, and with none it is the empty state's "Open File". Radix
+  // Whichever the dialog is actually offering: with recents it is the search
+  // field, and with none it is the footer's Open…, the one action left. Radix
   // otherwise autofocuses the header's close button — the one control that
   // throws away the reason the dialog was opened.
   const searchRef = useRef<HTMLInputElement>(null);
-  const emptyActionRef = useRef<HTMLButtonElement>(null);
+  const openActionRef = useRef<HTMLButtonElement>(null);
   const recentAssets = useLibraryStore((state) => state.recentAssets);
   const hydrated = useLibraryStore((state) => state.hydrated);
   const hydrateLibrary = useLibraryStore((state) => state.hydrateLibrary);
@@ -89,7 +89,7 @@ export function RecentFilesDialog({
   }, [open]);
 
   return (
-    <Dialog initialFocusRef={entries.length > 0 ? searchRef : emptyActionRef} open={open} onOpenChange={reopenWorkflow.changeOpen} title="Open Recent">
+    <Dialog initialFocusRef={entries.length > 0 ? searchRef : openActionRef} open={open} onOpenChange={reopenWorkflow.changeOpen} title="Open Recent">
       <div className="space-y-4">
         {fsAccess ? null : (
           <div className="rounded border border-border bg-input px-3 py-2 text-[12px] leading-5 text-secondary">
@@ -130,7 +130,6 @@ export function RecentFilesDialog({
         ) : null}
         {emptyState ? (
           <RecentFilesEmptyStateView
-            actionRef={emptyActionRef}
             onAction={() => {
               if (emptyState.kind === 'clear-search') {
                 setRecentSearch('');
@@ -229,20 +228,25 @@ export function RecentFilesDialog({
             })}
           </div>
         )}
-        <div className={DIALOG_SPLIT_FOOTER_CLASS}>
-          <button
-            aria-disabled={busy}
-            className={`focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-60 disabled:cursor-not-allowed disabled:opacity-40`}
-            disabled={entries.length === 0}
-            onClick={() => {
-              if (reopenWorkflow.isPending()) return;
-              reopenWorkflow.clearPresentation();
-              onClear();
-            }}
-            type="button"
-          >
-            Clear Recent
-          </button>
+        {/* Clear Recent shows only when there is something to clear. */}
+        <div className={entries.length > 0 ? DIALOG_SPLIT_FOOTER_CLASS : DIALOG_FOOTER_CLASS}>
+          {entries.length > 0 ? (
+            <button
+              aria-disabled={busy}
+              className={`focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-60`}
+              onClick={() => {
+                if (reopenWorkflow.isPending()) return;
+                reopenWorkflow.clearPresentation();
+                onClear();
+                // Clear Recent unmounts with the list it cleared; hand focus to
+                // the action that remains instead of dropping it on the body.
+                openActionRef.current?.focus();
+              }}
+              type="button"
+            >
+              Clear Recent
+            </button>
+          ) : null}
           <div className="flex gap-2">
             <button
               className={DIALOG_CANCEL_BUTTON_CLASS}
@@ -255,6 +259,7 @@ export function RecentFilesDialog({
               aria-disabled={busy}
               className={`focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-accent-muted bg-accent-muted px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-action hover:ring-1 hover:ring-inset hover:ring-action-border hover:text-white aria-disabled:cursor-not-allowed aria-disabled:opacity-60`}
               onClick={reopenWorkflow.pickAgain}
+              ref={openActionRef}
               type="button"
             >
               Open…
@@ -267,12 +272,9 @@ export function RecentFilesDialog({
 }
 
 function RecentFilesEmptyStateView({
-  actionRef,
   onAction,
   state,
 }: {
-  /** Lands initial focus here when the dialog has no recents to search. */
-  actionRef?: Ref<HTMLButtonElement>;
   onAction: () => void;
   state: RecentFilesEmptyState;
 }) {
@@ -283,14 +285,15 @@ function RecentFilesEmptyStateView({
       <Icon aria-hidden="true" className="mx-auto mb-2 h-5 w-5 text-muted" />
       <div className="text-[12px] font-medium text-secondary">{state.title}</div>
       <div className="mx-auto mt-1 max-w-[300px] text-[11px] leading-4 text-muted">{state.body}</div>
-      <button
-        className={`focus-ring mt-3 ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-border bg-panel px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary`}
-        onClick={onAction}
-        ref={actionRef}
-        type="button"
-      >
-        {state.actionLabel}
-      </button>
+      {state.actionLabel ? (
+        <button
+          className={`focus-ring mt-3 ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-border bg-panel px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary`}
+          onClick={onAction}
+          type="button"
+        >
+          {state.actionLabel}
+        </button>
+      ) : null}
     </div>
   );
 }

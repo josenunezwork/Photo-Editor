@@ -5,18 +5,19 @@ import { clsx } from 'clsx';
 
 import {
   ACCENT_PRESETS,
-  appearanceSummary,
   type AppearanceState,
   type ThemeMode,
 } from '@/lib/platform/appearance';
 import {
   EXPERIENCE_MODE_OPTIONS,
   EXPERIENCE_MODE_PARITY_NOTE,
-  experienceModeSummary,
   type ExperienceMode,
 } from '@/lib/shell/experienceMode';
 import { Dialog, Tooltip } from '@/ui/primitives';
-import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_SPLIT_FOOTER_CLASS } from '@/ui/primitives/dialogLayout';
+import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_FOOTER_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
+
+/** Why Reset Workspace is off, shown beside it rather than left to a hover. */
+const PREFERENCES_RESET_WORKSPACE_REASON = 'Already the default layout.';
 
 export function PreferencesDialog({
   appearance,
@@ -70,10 +71,7 @@ export function PreferencesDialog({
     <Dialog initialFocusRef={experienceSectionRef} open={open} onOpenChange={onOpenChange} title="Preferences">
       <div className="space-y-4">
         <section aria-labelledby="preferences-experience-heading" className="space-y-2" ref={experienceSectionRef} tabIndex={-1}>
-          <div className="flex items-center justify-between gap-3">
-            <div className="text-[10px] uppercase tracking-normal text-muted" id="preferences-experience-heading">Workspace experience</div>
-            <div className="numeric truncate text-[10px] text-muted">{experienceModeSummary(experienceMode)}</div>
-          </div>
+          <div className="text-[10px] uppercase tracking-normal text-muted" id="preferences-experience-heading">Workspace experience</div>
           <div className="grid grid-cols-2 gap-2">
             {EXPERIENCE_MODE_OPTIONS.map((option) => {
               const active = experienceMode === option.value;
@@ -81,6 +79,7 @@ export function PreferencesDialog({
 
               return (
                 <button
+                  aria-describedby="preferences-experience-parity"
                   aria-label={'Use ' + option.label + ' workspace'}
                   aria-pressed={active}
                   className={clsx(
@@ -103,13 +102,12 @@ export function PreferencesDialog({
               );
             })}
           </div>
-          <p className="text-[10px] leading-4 text-muted">{EXPERIENCE_MODE_PARITY_NOTE}</p>
+          {/* The cards already say what each workspace is; what stays the same
+              across them is read with each card rather than printed under both. */}
+          <p className="sr-only" id="preferences-experience-parity">{EXPERIENCE_MODE_PARITY_NOTE}</p>
         </section>
         <section aria-labelledby="preferences-appearance-heading" className="space-y-2">
-          <div className="flex items-center justify-between">
-            <div className="text-[10px] uppercase tracking-normal text-muted" id="preferences-appearance-heading">Appearance</div>
-            <div className="numeric text-[10px] text-muted">{appearanceSummary(appearance)}</div>
-          </div>
+          <div className="text-[10px] uppercase tracking-normal text-muted" id="preferences-appearance-heading">Appearance</div>
           <div className="grid grid-cols-[88px_1fr] items-center gap-2 text-[12px] text-secondary">
             <span id="preferences-theme-label">Theme</span>
             <div aria-labelledby="preferences-theme-label" className="inline-flex overflow-hidden rounded border border-border bg-input" role="group">
@@ -178,33 +176,39 @@ export function PreferencesDialog({
             onChange={onTogglePixelGrid}
           />
           <PreferenceCheck checked={showPanels} label="Show panels" onChange={onTogglePanels} />
-          <button
-            className={`focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40`}
-            disabled={!canResetWorkspace}
-            onClick={onResetWorkspace}
-            type="button"
-          >
-            Reset Workspace
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              aria-describedby={canResetWorkspace ? undefined : 'preferences-reset-workspace-reason'}
+              className={`focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40`}
+              disabled={!canResetWorkspace}
+              onClick={onResetWorkspace}
+              type="button"
+            >
+              Reset Workspace
+            </button>
+            {canResetWorkspace ? null : (
+              <span className="text-[11px] text-muted" id="preferences-reset-workspace-reason">{PREFERENCES_RESET_WORKSPACE_REASON}</span>
+            )}
+          </div>
         </section>
         <section aria-labelledby="preferences-colors-heading" className="space-y-2 border-t border-border pt-3">
-          <div className="text-[10px] uppercase tracking-normal text-muted" id="preferences-colors-heading">Colors</div>
+          {/* Reset Colors is the section's own action, on its heading row, so the
+              footer has one obvious button and the dialog does not grow. */}
+          <div className="flex items-center justify-between gap-2">
+            <div className="text-[10px] uppercase tracking-normal text-muted" id="preferences-colors-heading">Colors</div>
+            <button
+              className={`focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary`}
+              onClick={onResetColors}
+              type="button"
+            >
+              Reset Colors
+            </button>
+          </div>
           <ColorPreference label="Foreground" onChange={onForegroundChange} value={foregroundColor} />
           <ColorPreference label="Background" onChange={onBackgroundChange} value={backgroundColor} />
         </section>
-        <div className={DIALOG_SPLIT_FOOTER_CLASS}>
-          <button
-            className={`focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary`}
-            onClick={onResetColors}
-            type="button"
-          >
-            Reset Colors
-          </button>
-          <button
-            className={`focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary`}
-            onClick={() => onOpenChange(false)}
-            type="button"
-          >
+        <div className={DIALOG_FOOTER_CLASS}>
+          <button className={DIALOG_SUBMIT_BUTTON_CLASS} onClick={() => onOpenChange(false)} type="button">
             Done
           </button>
         </div>

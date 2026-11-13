@@ -5,7 +5,6 @@ import {
   DEFAULT_ACCENT,
   DEFAULT_APPEARANCE,
   accentVarsFor,
-  appearanceSummary,
   isThemeMode,
   loadAppearance,
   normalizeAppearance,
@@ -68,20 +67,6 @@ describe('accentVarsFor', () => {
 
   it('coerces a bad accent to the default', () => {
     expect(accentVarsFor('not-a-color', 'dark').accent).toBe(DEFAULT_ACCENT);
-  });
-});
-
-describe('appearanceSummary', () => {
-  it('names a preset accent', () => {
-    expect(appearanceSummary({ theme: 'dark', accent: '#3b82f6' })).toBe('Dark · Azure');
-  });
-
-  it('shows the hex for a custom accent and the theme label', () => {
-    expect(appearanceSummary({ theme: 'light', accent: '#123456' })).toBe('Light · #123456');
-  });
-
-  it('makes a system-selected theme explicit', () => {
-    expect(appearanceSummary({ theme: 'system', accent: '#3b82f6' })).toMatch(/^System \((Dark|Light)\) · Azure$/);
   });
 });
 
