@@ -269,7 +269,9 @@ describe('general image protocol', () => {
     const base = { kind: 'experiment', program: 'def edit(images, context): return {}', explanation: 'Ground the product.' };
     expect(parseGeneralImageProposal({ ...base, maskRegionIds: ['region_1_1', 'region_2_1'] })).toMatchObject({ kind: 'experiment', maskRegionIds: ['region_1_1', 'region_2_1'] });
     expect(parseGeneralImageProposal(base)).not.toHaveProperty('maskRegionIds');
-    for (const bad of [{ maskRegionIds: [] }, { maskRegionIds: ['a', 'a'] }, { maskRegionIds: ['a', 'b', 'c', 'd'] }, { maskRegionIds: ['a'], targetRegionId: 'a' }, { maskRegionIds: ['a'], input: 'repair-integration' }, { maskRegionIds: ['not ok'] }]) expect(parseGeneralImageProposal({ ...base, ...bad })).toBeNull();
+    // One region to edit plus four to keep is the most a step may name.
+    expect(parseGeneralImageProposal({ ...base, maskRegionIds: ['a', 'b', 'c', 'd', 'e'] })).toMatchObject({ maskRegionIds: ['a', 'b', 'c', 'd', 'e'] });
+    for (const bad of [{ maskRegionIds: [] }, { maskRegionIds: ['a', 'a'] }, { maskRegionIds: ['a', 'b', 'c', 'd', 'e', 'f'] }, { maskRegionIds: ['a'], targetRegionId: 'a' }, { maskRegionIds: ['a'], input: 'repair-integration' }, { maskRegionIds: ['not ok'] }]) expect(parseGeneralImageProposal({ ...base, ...bad })).toBeNull();
   });
 
   it('admits an experiment request with region masks only inside the asset and pixel limits', () => {

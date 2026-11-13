@@ -39,8 +39,11 @@ import { generalImageModelCallCap, isGeneralImageModelCallCap, GENERAL_IMAGE_LIM
 export const GENERAL_IMAGE_MAX_WIRE_BYTES = 48 * 1024 * 1024;
 const text = (v: unknown, max = 4000, empty = false): v is string => typeof v === 'string' && v.length <= max && (empty || v.trim().length > 0);
 const id = (v: unknown): v is string => typeof v === 'string' && /^[a-zA-Z0-9_-]{1,80}$/.test(v);
-/** One to three distinct region handles whose masks an experiment also receives. */
-export const GENERAL_IMAGE_MAX_MASK_REGIONS = 3;
+/**
+ * One to five distinct region handles whose masks an experiment also receives: one region to edit plus up to four to
+ * keep, which is what `recolor_to_target` takes as protect masks. The asset and pixel budgets still bound it per task.
+ */
+export const GENERAL_IMAGE_MAX_MASK_REGIONS = 5;
 const maskRegionIds = (v: unknown): v is readonly string[] => Array.isArray(v) && v.length >= 1 && v.length <= GENERAL_IMAGE_MAX_MASK_REGIONS && v.every(id) && new Set(v).size === v.length;
 const count = (v: unknown, max = Number.MAX_SAFE_INTEGER): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 && v <= max;
 const strings = (v: unknown, max = 12, maxCharacters = 2000): readonly string[] | null => {
