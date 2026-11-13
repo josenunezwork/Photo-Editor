@@ -1,4 +1,4 @@
-import { useCallback, useId, useLayoutEffect, useRef, useState, type Ref } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type Ref } from 'react';
 import type { CreativeAssignmentInputV1 } from '@/lib/automation/agent/creativePartner/assignmentEvents';
 import { assignmentInputContextsMatchV1 } from '@/automationRuntime/creativePartner/assignmentLifecycle';
 import { assignmentSourcesMatchV1 } from '@/automationRuntime/creativePartner/assignmentInterruption';
@@ -26,7 +26,7 @@ function inputContextsMatch(a: CreativeAssignmentInputContextV1 | null, b: Creat
 
 export function AskExperience(props: AskExperienceProps) {
   const { view, draft, onDraftChange, onInput, onKeep, presentation, activeBody, onBodyChange, onShowEditorPanels,
-    onRequestPeek, onClose, onOpenPhoto, onCreateDocument, onTrySample, photoPreviewUrl, documentLayerCount, onFlattenImage, onSendToEngine, engineImageServiceAllowed = false, onReconcileSource, onMarkArea, sourceLabel, slots, composerRef,
+    onRequestPeek, onClose, onOpenPhoto, onCreateDocument, onTrySample, photoPreviewUrl, documentLayerCount, onFlattenImage, onSendToEngine, onOpenEngine, engineImageServiceAllowed = false, onReconcileSource, onMarkArea, sourceLabel, slots, composerRef,
     progressive = null, canAdmitCurrentPhoto = false, messages = [], onUseRequestAsDraft, requestDraftDisabledReason = null,
     onComposerCompositionChange, draftFocusHandoff, draftReplacement, taskWorkspaceActive = false } = props;
   const id = useId();
@@ -41,6 +41,7 @@ export function AskExperience(props: AskExperienceProps) {
   // Blockers answer a request rather than precede it: they show once the person has sent from this box.
   const [sentOnce, setSentOnce] = useState(false);
   const [optionsOpen, setOptionsOpen] = useState(false);
+  const optionsRef = useRef<HTMLDetailsElement | null>(null);
   const priorBody = useRef(activeBody);
   const priorPresentation = useRef(presentation);
   const failureSequence = useRef(0);
@@ -195,14 +196,26 @@ export function AskExperience(props: AskExperienceProps) {
   // where there is no brief, no draft and nothing to stop: a live Stop beside a correctly greyed
   // Mark Area teaches that grey means unavailable. Presentation only: no availability is widened
   // and `assignmentLifecycle` is untouched.
-  const stopVisible = askCanvasStatusStopVisibleV1(view) || (view.actions.stop.enabled && view.brief !== null);
+  // UX10 A2: Stop beside the box only while something is running. Abandoning a settled assignment (which revokes
+  // Keep) stays one step away, inside More Options, with the same input.
+  const stopRunning = askCanvasStatusStopVisibleV1(view);
+  const stopSettled = !stopRunning && view.actions.stop.enabled && view.brief !== null;
   const currentLocalFailure = !view.refusal && failure?.revision === view.viewRevision ? failure : null;
   const currentFailure = view.refusal ? ASK_REFUSAL_COPY[view.refusal] : currentLocalFailure?.message ?? null;
   // A request the on-device edits cannot serve is answered with what can be done next, never with a dead end.
   const layered = documentLayerCount !== undefined && documentLayerCount > 1 && view.source === null;
   const refusedUnsupported = currentFailure === ASK_REFUSAL_COPY.unsupported;
+  // UX10 A4: the on-device route has said it cannot make this change as asked. With an engine offered or connected the
+  // reply is one sentence and one button that opens the engine with the person's words; nothing is sent by it.
+  const onDeviceCannot = refusedUnsupported || currentFailure === ASK_REFUSAL_COPY['needs-clarification'];
+  const latestWords = [...messages].reverse().find(message => message.role === 'user')?.text ?? '';
+  const engineWords = draft.text.trim().length > 0 ? draft.text : latestWords;
+  const engineReply = !taskWorkspaceActive && onOpenEngine !== undefined && onDeviceCannot && engineWords.trim().length > 0;
   const starters = onSendToEngine ? (engineImageServiceAllowed ? [...ASK_ENGINE_STARTERS, ...ASK_IMAGE_STARTERS] : ASK_ENGINE_STARTERS) : ASK_STARTERS;
-  const showHelp = !taskWorkspaceActive && view.brief === null && (refusedUnsupported || layered && !onSendToEngine && sentOnce);
+  const showHelp = !taskWorkspaceActive && !engineReply && view.brief === null && (refusedUnsupported || layered && !onSendToEngine && sentOnce);
+  // Mark Area is the answer when the runtime asks for an area; otherwise it is an option. Unavailable, it is not shown.
+  const markAnswers = view.refusal === 'needs-target';
+  const markOffered = showMarkArea && markedEligible;
   const chooseStarter = (text: string) => { onDraftChange({ text, context: view.inputContext }); inputRef.current?.focus({ preventScroll: true }); };
   const replacementNotice = draftReplacement?.announcement ?? null;
   // The label flips on the exact frame itself: the same draft, displayed at exact quality.
@@ -223,30 +236,45 @@ export function AskExperience(props: AskExperienceProps) {
   const duplicateReason = disabledReason !== null && (disabledReason === currentFailure || disabledReason === stageLine);
   const headingLabels = { conversation: ASK_COPY.conversation, context: ASK_COPY.context, activity: ASK_COPY.activity, series: ASK_COPY.series };
   const simplifiedEmpty = view.brief === null && messages.length === 0;
-  // The engine entry stays mounted in one place (it owns the open task), and is shown once a request has been sent,
-  // while More Options is open, or while its task owns the body. Before that the first screen is the box.
-  const engineEntryShown = taskWorkspaceActive || !simplifiedEmpty || sentOnce || optionsOpen;
+  // The engine entry stays mounted in one place (it owns the open task). It is shown while More Options is open, while
+  // its task owns the body, or as the answer to a request the quick edits cannot serve when no engine is offered (its
+  // one line says how to start one). With an engine offered or connected the answer is the engine reply instead.
+  const engineEntryShown = taskWorkspaceActive || optionsOpen
+    || !engineReply && (sentOnce || !simplifiedEmpty) && (onDeviceCannot || layered && !onSendToEngine);
+  // A demonstration review is the pending decision, and Follow This Edit lives in More Options: keep that open for it.
+  const demonstrationPending = !taskWorkspaceActive && view.decision?.kind === 'demonstration';
+  useEffect(() => {
+    const options = optionsRef.current;
+    if (demonstrationPending && options && !options.open) { options.open = true; setOptionsOpen(true); }
+  }, [demonstrationPending]);
+  // UX10 A3: one visible status sentence. A refusal or failure in the live region outranks the stage line, which stays
+  // in the accessibility tree because the composer may point at it.
+  const statusShown = currentFailure !== null || engineReply;
 
   return <AskWorkspaceFrame presentation={presentation} titleId={`${id}-title`} taskWorkspaceActive={taskWorkspaceActive}
-    header={<AskHeader view={view} activeBody={displayBody} onBodyChange={changeBody} onInput={input => { emit(input); }}
+    header={<AskHeader view={view} onInput={input => { emit(input); }}
       onShowEditorPanels={onShowEditorPanels} onRequestPeek={onRequestPeek} onClose={onClose} sourceLabel={sourceLabel}
       canAdmitCurrentPhoto={canAdmitCurrentPhoto}
       simplifiedEmpty={simplifiedEmpty}
       taskWorkspaceActive={taskWorkspaceActive}
-      titleId={`${id}-title`} bodyId={`${id}-body`} conversationButtonRef={conversationButtonRef} />}
+      titleId={`${id}-title`} />}
     body={<>
       {!taskWorkspaceActive ? <div className={`grid shrink-0 gap-2 px-3 pt-3 ${ASK_SHORT_CHROME.stackGap} ${ASK_SHORT_CHROME.padTop}`}>
-        <p id={stageId} className={simplifiedEmpty ? 'sr-only' : 'text-[12px] leading-5 text-secondary'}>{stageLine}</p>
+        <p id={stageId} className={simplifiedEmpty || statusShown ? 'sr-only' : 'text-[12px] leading-5 text-secondary'}>{stageLine}</p>
         {showProgressive ? <p data-ask-draft-label="true" className="w-fit rounded border border-border px-2 py-1 text-[11px] leading-4 text-secondary">{ASK_COPY.draftPreview}</p> : null}
         {/* The one live status source for this workspace (CP1 §12). Everything else that
             needs to state a reason references this region rather than repeating it. */}
-        <div id={statusId} role="status" aria-live="polite" aria-atomic="true" className={currentFailure ? 'text-[12px] leading-5 text-primary' : 'sr-only'}>
-          {currentFailure ? <span key={currentLocalFailure ? `local-refusal-${currentLocalFailure.eventId.toString()}` : `refusal-${view.viewRevision.toString()}`}>{currentFailure}</span>
+        <div id={statusId} role="status" aria-live="polite" aria-atomic="true" className={statusShown ? 'text-[12px] leading-5 text-primary' : 'sr-only'}>
+          {engineReply ? <span key={`engine-${view.viewRevision.toString()}`}>{ASK_COPY.engineReply}</span>
+            : currentFailure ? <span key={currentLocalFailure ? `local-refusal-${currentLocalFailure.eventId.toString()}` : `refusal-${view.viewRevision.toString()}`}>{currentFailure}</span>
             : replacementNotice ? <span>{replacementNotice}</span>
             : showProgressive ? <span key={progressive.displayId}>{ASK_COPY.progressiveShown}</span>
             : view.announcement ? <span key={view.announcement.id}>{ASK_ANNOUNCEMENT_COPY[view.announcement.code]}</span> : null}
         </div>
-        {view.successor ? <p className="text-[12px] leading-5 text-secondary">{view.successor.status === 'blocked' ? ASK_COPY.successorBlocked : ASK_COPY.keepQueued}</p> : null}
+        {/* The engine reply's one button, directly under its sentence. It opens the engine's panel; it sends nothing. */}
+        {engineReply ? <div data-ask-help="engine"><button type="button" className={`${ASK_CONTROL_CLASS} w-fit`}
+          aria-describedby={statusId} onClick={() => onOpenEngine?.(engineWords)}>{ASK_COPY.openInEngine}</button></div> : null}
+        {view.successor && !statusShown && (view.successor.status === 'blocked' || stageLine !== ASK_COPY.keepQueued) ? <p className="text-[12px] leading-5 text-secondary">{view.successor.status === 'blocked' ? ASK_COPY.successorBlocked : ASK_COPY.keepQueued}</p> : null}
         {!view.source && !unboundAdmission ? <div className="grid gap-2">
           {draft.text ? <p className="text-[12px] leading-5 text-secondary">{ASK_COPY.noSourceDraft}</p> : null}
           {/* The invitation, not a second drop handler: the editor already accepts a photo dropped anywhere in the window. */}
@@ -262,14 +290,12 @@ export function AskExperience(props: AskExperienceProps) {
         {view.sourceStatus === 'changed' && onReconcileSource ? <button type="button" className={ASK_CONTROL_CLASS}
           disabled={!view.actions['reconcile-source'].enabled} onClick={onReconcileSource}>{ASK_COPY.reconcile}</button> : null}
         {!simplifiedEmpty ? slots?.sourceActions : null}
-        <div className="flex flex-wrap gap-3">
-          {activeBody === 'conversation' && hasRequests ? <button type="button" className={ASK_CONTROL_CLASS} onClick={latestRequest}>{ASK_COPY.latestRequest}</button> : null}
-          {stopVisible ? <button type="button" className={ASK_CONTROL_CLASS} onClick={() => emit({ type: 'stop' })}>{ASK_COPY.stop}</button> : null}
+        {/* UX10 A2: only what is running or what answers the pending question sits above the box. */}
+        {stopRunning || view.actions.continue.enabled && view.decision?.kind !== 'permission' || markOffered && markAnswers ? <div className="flex flex-wrap gap-3">
+          {stopRunning ? <button type="button" className={ASK_CONTROL_CLASS} onClick={() => emit({ type: 'stop' })}>{ASK_COPY.stop}</button> : null}
           {view.actions.continue.enabled && view.decision?.kind !== 'permission' ? <button type="button" className={ASK_CONTROL_CLASS} onClick={() => emit({ type: 'continue' })}>{ASK_COPY.resume}</button> : null}
-          {showMarkArea ? <button type="button" className={ASK_CONTROL_CLASS} disabled={!markedEligible}
-            aria-describedby={!markedEligible ? `${id}-mark-reason` : undefined} onClick={onMarkArea}>{ASK_COPY.markArea}</button> : null}
-        </div>
-        {showMarkArea && !markedEligible ? <p id={`${id}-mark-reason`} className="text-[11px] leading-4 text-secondary">{ASK_COPY.markUnavailable}</p> : null}
+          {markOffered && markAnswers ? <button type="button" className={ASK_CONTROL_CLASS} onClick={onMarkArea}>{ASK_COPY.markArea}</button> : null}
+        </div> : null}
       </div> : null}
       <div ref={conversationScrollRef} id={`${id}-body-conversation`} data-ask-conversation-scroll="true" hidden={displayBody !== 'conversation'} className={displayBody === 'conversation' ? taskWorkspaceActive ? 'flex min-h-0 flex-1 flex-col overflow-hidden' : 'min-h-32 flex-1 overflow-y-auto overscroll-contain p-3' : 'hidden'}>
         <div data-ask-engine-entry="true" hidden={!engineEntryShown} className={engineEntryShown ? 'contents' : 'hidden'}>{slots?.workspaceSwitch}</div>
@@ -354,20 +380,27 @@ export function AskExperience(props: AskExperienceProps) {
         onCompositionChange={value => {
           composingRef.current = value; setComposing(value); onComposerCompositionChange?.(value);
         }} />
-      {/* Ask's one disclosure, below the box. Before a first request it also carries the view switcher and
-          involvement; the older workspace is always here, never in the conversation itself. Both data attributes
-          name this one element: it is what the header's options and Advanced Details became. */}
-      {simplifiedEmpty || slots?.advanced || slots?.legacySwitch ? <details data-ask-advanced="true" data-ask-header-options="true"
+      {/* Ask's one disclosure, below the box, before and after a request (UX10 A1, A2): the view switcher and
+          involvement, then the launchers a person reaches for, then the older workspace. Both data attributes name this
+          one element: it is what the header's options and Advanced Details became. Closed, everything in it stays
+          mounted, so an open review keeps its state. */}
+      <details ref={optionsRef} data-ask-advanced="true" data-ask-header-options="true"
         className="border-t border-border bg-panel" onToggle={event => setOptionsOpen(event.currentTarget.open)}>
         <summary className="focus-ring min-h-11 cursor-pointer px-3 py-3 text-[12px] text-primary">{ASK_COPY.moreOptions}</summary>
         <div className="grid max-h-[35vh] gap-3 overflow-y-auto overscroll-contain border-t border-border p-3">
-          {simplifiedEmpty ? <AskHeaderOptions view={view} activeBody={displayBody} onBodyChange={changeBody} onInput={input => { emit(input); }}
-            bodyId={`${id}-body`} conversationButtonRef={conversationButtonRef} /> : null}
+          <AskHeaderOptions view={view} activeBody={displayBody} onBodyChange={changeBody} onInput={input => { emit(input); }}
+            bodyId={`${id}-body`} conversationButtonRef={conversationButtonRef} />
           {simplifiedEmpty ? <p className="text-[12px] leading-5 text-secondary">{ASK_COPY.conversationEmptyBody}</p> : null}
           {simplifiedEmpty ? <p className="text-[12px] leading-5 text-secondary">{ASK_COPY.conversationEmptyExample}</p> : null}
+          {displayBody === 'conversation' && hasRequests || markOffered && !markAnswers || stopSettled ? <div data-ask-option-actions="true" className="flex flex-wrap gap-2">
+            {displayBody === 'conversation' && hasRequests ? <button type="button" className={ASK_CONTROL_CLASS} onClick={latestRequest}>{ASK_COPY.latestRequest}</button> : null}
+            {markOffered && !markAnswers ? <button type="button" className={ASK_CONTROL_CLASS} onClick={onMarkArea}>{ASK_COPY.markArea}</button> : null}
+            {stopSettled ? <button type="button" className={ASK_CONTROL_CLASS} onClick={() => emit({ type: 'stop' })}>{ASK_COPY.stop}</button> : null}
+          </div> : null}
+          {!simplifiedEmpty ? slots?.optionActions : null}
           {slots?.legacySwitch}
           {slots?.advanced}
         </div>
-      </details> : null}
+      </details>
     </>} />;
 }

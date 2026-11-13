@@ -87,6 +87,10 @@ export function TasteComparisonLauncher({ view, onStart }: Readonly<{
     } catch { setState({ choices: shown, failure: copy.startUnconfirmed }); }
   }
 
+  // UX10 A2: an unavailable comparison is not offered, and its explanation goes with it. Once a person has opened the
+  // choices or a start was refused, the launcher stays so that outcome remains in view.
+  if (!choices && !available && state.failure === null) return null;
+
   return <section className="grid min-w-0 gap-2" aria-label={copy.compare} onKeyDown={event => {
     if (!choices || event.key !== 'Escape' || event.nativeEvent.isComposing) return;
     event.preventDefault(); event.stopPropagation();

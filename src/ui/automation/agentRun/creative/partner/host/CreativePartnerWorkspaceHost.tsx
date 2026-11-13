@@ -153,6 +153,7 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
   // The document object is replaced on every edit, so its identity is the cheapest "something changed" signal.
   const currentDocumentRevision = useEditorStore(state => state.document);
   const engineSetup = useSyncExternalStore(generalImageSessionSetup.subscribe, generalImageSessionSetup.get, generalImageSessionSetup.get);
+  const engineOffer = useSyncExternalStore(generalImageSessionSetup.subscribe, generalImageSessionSetup.getOffer, generalImageSessionSetup.getOffer);
   // A picture of the open photo for the empty panel: read once when Ask opens or the document changes, on this device only.
   const [photoPreviewUrl, setPhotoPreviewUrl] = useState<string | null>(null);
   useEffect(() => {
@@ -213,6 +214,9 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
   const [body, setBody] = useState<AskBodyView>('conversation');
   const [generalImageOpen, setGeneralImageOpen] = useState(false);
   const [engineRequest, setEngineRequest] = useState<Readonly<{ id: number; goal: string }> | null>(null);
+  // UX10 A4: the words Ask's engine reply carries into the engine's request box; cleared when that panel closes.
+  const [engineGoal, setEngineGoal] = useState<string | null>(null);
+  const engineEntryRef = useRef<HTMLDivElement>(null);
   const [seriesRuntime, setSeriesRuntime] = useState<CreativePartnerSeriesRuntimeV1 | null>(null);
   const [savedSeries, setSavedSeries] = useState<readonly SavedSeriesReviewView[]>([]);
   const [savedSeriesStatus, setSavedSeriesStatus] = useState<'idle' | 'loading' | 'ready' | 'partial' | 'unavailable'>('idle');
@@ -594,6 +598,20 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
     };
   }, [active, endAndOpenLegacy]);
 
+  /**
+   * UX10 A4: opens the engine's panel with these words in its request box, by the person's click. It never starts a
+   * request: the panel opens as its own launch control opens it, so the first request still needs the person's Start
+   * (ADR 0097), and a kept setup is shown, not repeated.
+   *
+   * Temporary bridge: `GeneralImageTaskEntry` (lane B) opens a non-express panel only from its own launch control, and
+   * its `expressRequest` drops the offered link's address when no setup is kept. Until it accepts an `openRequest`,
+   * this presses that control inside the entry this host mounts, after setting the words it reads as `initialGoal`.
+   */
+  const openEngine = (text: string) => {
+    setEngineGoal(text);
+    engineEntryRef.current?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.click();
+  };
+  const engineOffered = generalImageTasksAvailable && !generalImageOpen && (engineSetup !== null || engineOffer !== null);
   const consumedContext = session?.context.getConsumed() ?? null;
   const taste = view?.decision?.kind === 'taste' ? session?.getTasteReview(view.decision.decisionId) : null;
   const consumedProjectId = consumedContext?.manifest.projectId ?? null;
@@ -697,12 +715,13 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
         photoPreviewUrl={photoPreviewUrl} documentLayerCount={currentDocumentLayerCount}
         onFlattenImage={actions?.flattenImage ? () => { actionsRef.current?.flattenImage(); } : undefined}
         engineImageServiceAllowed={engineSetup?.allowImageServices === true}
+        onOpenEngine={engineOffered ? openEngine : undefined}
         onSendToEngine={generalImageTasksAvailable && engineSetup !== null && !generalImageOpen ? text => { setEngineRequest(previous => ({ id: (previous?.id ?? 0) + 1, goal: text })); changeDraft({ text: '', context: null }); } : undefined}
         // The sample is a layered design; Ask's quick edits serve one layer, so the sample opened from here is flattened.
         onTrySample={actions?.createSample ? () => { void actionsRef.current?.createSample().then(created => { if (created) actionsRef.current?.flattenImage(); }); } : undefined}
         onReconcileSource={() => { void admitSource(); }} sourceLabel={view.source ? sourceLabel.current : currentDocumentName ?? undefined}
         messages={messages} composerRef={composerRef} onMarkArea={startRegion}
-        slots={{ workspaceSwitch: <>{!generalImageTasksAvailable && import.meta.env.DEV ? <p data-general-image-engine="absent" className="mb-3 border-b border-border pb-3 text-[12px] leading-5 text-secondary">{COPY.engineAbsent}</p> : null}{generalImageTasksAvailable ? <GeneralImageTaskEntry initialGoal={draft.text} expressRequest={engineRequest} actions={actions} projectId={consumedProjectId && libraryProjects.some(project => project.id === consumedProjectId) ? consumedProjectId : null} projects={libraryProjects.map(({ id, name }) => ({ id, name }))} onOpenChange={open => { setGeneralImageOpen(open); if (open) setBody('conversation'); }} /> : null}</>, legacySwitch: <>{!generalImageOpen ? <section className="mb-3 grid gap-1 border-b border-border pb-3" aria-label={COPY.legacy}>
+        slots={{ workspaceSwitch: <>{!generalImageTasksAvailable && import.meta.env.DEV ? <p data-general-image-engine="absent" className="mb-3 border-b border-border pb-3 text-[12px] leading-5 text-secondary">{COPY.engineAbsent}</p> : null}{generalImageTasksAvailable ? <div ref={engineEntryRef} className="contents"><GeneralImageTaskEntry initialGoal={engineGoal ?? draft.text} expressRequest={engineRequest} actions={actions} projectId={consumedProjectId && libraryProjects.some(project => project.id === consumedProjectId) ? consumedProjectId : null} projects={libraryProjects.map(({ id, name }) => ({ id, name }))} onOpenChange={open => { setGeneralImageOpen(open); if (open) setBody('conversation'); else setEngineGoal(null); }} /></div> : null}</>, legacySwitch: <>{!generalImageOpen ? <section className="mb-3 grid gap-1 border-b border-border pb-3" aria-label={COPY.legacy}>
           <p className="text-[12px] leading-5 text-secondary">{COPY.legacyMeaning}</p>
           {view.publication === 'committing' || view.publication === 'uncertain' ? <p id={`${askIds}-legacy-reason`} className="text-[11px] leading-4 text-secondary">
             {view.publication === 'uncertain' ? COPY.legacyUncertain : COPY.legacyUnavailable}
@@ -727,10 +746,10 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
             onUseWrittenIntentionForEdit={useWrittenIntentionForEdit}
             onUseWrittenIntentionAsDraft={useWrittenIntentionAsDraft} requestDraftDisabledReason={requestDraftRefusal()}
             onOpenQuestions={openQuestions.observe}
-            onReturnToConversation={() => navigateBody('conversation')} /></> : undefined, sourceActions: <>{session ? <><ReviewedAreasLauncher
+            onReturnToConversation={() => navigateBody('conversation')} /></> : undefined, sourceActions: session ? <ProtectedAreaControls controls={session.protection} /> : undefined,
+        optionActions: <>{session ? <ReviewedAreasLauncher
           session={session} view={view} foreground={active && !peekRequested && presentation !== 'editor-panels' && presentation !== 'sheet-peek'}
-          presentation={presentation} observer={reviewedAreasObserver} onInput={onInput} />
-          <ProtectedAreaControls controls={session.protection} /></> : null}{session && <DemonstrationHistoryPanel controller={session.demonstration}
+          presentation={presentation} observer={reviewedAreasObserver} onInput={onInput} /> : null}{session && <DemonstrationHistoryPanel controller={session.demonstration}
           foreground={demonstrationForeground}
           isForeground={() => mounted.current && sessionRef.current === session && demonstrationForegroundRef.current}
           onDirectionReady={() => { adoptDemonstratedDirection(session); }} />}{view.brief ? <TasteComparisonLauncher view={view}

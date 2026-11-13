@@ -61,8 +61,13 @@ export interface AskProgressiveDisplay {
 }
 
 export interface AskSlots {
-  /** Explicit source/history review actions; the host owns their eligibility and lifetime. */
+  /** Standing state about the photo that must stay in view above the box (a held protection and its prompts). */
   readonly sourceActions?: ReactNode;
+  /**
+   * Explicit review launchers a person reaches for (Reviewed Areas, Follow This Edit, Compare): inside More Options
+   * after a first request (UX10 A2). The host owns their eligibility and lifetime; each stays mounted while closed.
+   */
+  readonly optionActions?: ReactNode;
   /** A host-owned route to another workspace; rendering it never changes the assignment. */
   readonly workspaceSwitch?: ReactNode;
   /** The route to the older Agent Run workspace: beside the conversation, or inside Advanced Details before a first request. */
@@ -99,6 +104,11 @@ export interface AskExperienceProps {
   readonly onFlattenImage?: () => void;
   /** Present while the image engine is connected: sends these words to it instead of the on-device edits. */
   readonly onSendToEngine?: (text: string) => void;
+  /**
+   * Present while an engine is offered by its link or connected: opens the engine panel with these words carried into
+   * its request box. It starts nothing; a first engine request still needs the person's own Start (ADR 0097).
+   */
+  readonly onOpenEngine?: (text: string) => void;
   /** With `onSendToEngine`: the remembered engine setup lets the image service edit the photo, so its starters are offered. */
   readonly engineImageServiceAllowed?: boolean;
   /** A small on-device picture of the open photo, shown before a first request. */
