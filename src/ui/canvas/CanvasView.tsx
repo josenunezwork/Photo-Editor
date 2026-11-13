@@ -1896,7 +1896,6 @@ export function CanvasView() {
     };
   }, [tabOperationBusyRef]);
   const recoverySuccessObserverRef = useRef<((session: StoredSession) => void) | null>(null);
-  const [showMoreStartOptions, setShowMoreStartOptions] = useState(false);
   const [archiveImportResult, setArchiveImportResult] = useState<{
     added: number;
     projectId: string;
@@ -10071,7 +10070,6 @@ export function CanvasView() {
           activeTabId={activeDocumentTabId}
           continueTabs={documentTabSummaries}
           documentTabsBusy={documentTabsBusy}
-          experienceMode={experienceMode}
           hasLiveDocument={document !== null}
           newMeta={emptyNewMeta}
           onActivateTab={async (tabId) => {
@@ -10088,7 +10086,6 @@ export function CanvasView() {
           onReviewRecovery={recoveryReview.review}
           onOpenSampleTour={(item) => void openSampleTour(item)}
           onPasteImage={() => void pasteImageFromClipboard()}
-          onToggleMoreStartOptions={() => setShowMoreStartOptions((visible) => !visible)}
           openMeta={emptyOpenMeta}
           pasteMeta={emptyPasteMeta}
           projectsSlot={<ProjectsSection />}
@@ -10097,7 +10094,6 @@ export function CanvasView() {
           recentPreview={recentPreview}
           sampleMeta={emptySampleMeta}
           sampleTourItems={sampleTourItems}
-          showMoreStartOptions={showMoreStartOptions}
         />
       ) : null}
       {/* Immersive cull lightbox — a full-bleed sibling of ProjectHub inside the
