@@ -22,7 +22,9 @@ export interface CreativePartnerStreamedNativeFrameV1 {
  * Streams one complete native frame through the Compositor capture lease: bounded tile reads into a
  * pool reservation and an incremental raw SHA, with no full-resolution CPU carrier and no extra full
  * texture copy. The digest is the same value as hashing the whole frame, so every stored source and
- * proof digest stays comparable across the streamed and full-frame paths.
+ * proof digest stays comparable across the streamed and full-frame paths. MAGIC1 S2: at or below
+ * `CREATIVE_PARTNER_NATIVE_HASH_MAX_PIXELS_V1` — where every other path already holds a carrier — the
+ * examined strips are assembled into the frame and hashed once by WebCrypto; the value is identical.
  *
  * The stream examines every channel for finiteness and every alpha sample for opacity. It does not
  * repeat `creativeNativeColorPixelsAreValidV1`'s magnitude bound: the storage the lease reports is
@@ -32,26 +34,38 @@ export async function digestCreativePartnerNativeFrameV1(input: Readonly<{
   renderer: Compositor; document: Document; width: number; height: number;
   storage: 'rgba16f-float32' | 'rgba8'; isCurrent: () => boolean;
 }>): Promise<CreativePartnerStreamedNativeFrameV1 | null> {
-  const { renderer, document, width, height, storage, isCurrent } = input;
+  const { renderer, document, width, height, storage } = input;
   const pool = createCreativePartnerProofBufferPoolV1();
-  if (!pool || !isCurrent()) return null;
+  // MAGIC1 S2. The caller's currentness check is complete and costly (model serialisation, resource
+  // witnesses, GL error reads). It is evaluated in full once here, after every await of the stream
+  // (`revalidate`) and before the result is returned; between those points no other task can run,
+  // so the latch it leaves behind is the same answer at a fraction of the cost per tile. Once false
+  // it never becomes true again.
+  let live = false;
+  const isCurrent = () => live;
+  const revalidate = () => { try { live = live && input.isCurrent(); } catch { live = false; } return live; };
+  try { live = input.isCurrent(); } catch { live = false; }
+  if (!pool || !live) return null;
   const controller = new AbortController();
   let capture: Awaited<ReturnType<Compositor['openCreativeNativeCapture']>> = null;
   try {
     renderer.invalidate();
     capture = await renderer.openCreativeNativeCapture(document, { signal: controller.signal, isCurrent, maxRetainedBytes: CREATIVE_MAX_PROOF_BYTES_V1 });
-    if (!capture || capture.width !== width || capture.height !== height || capture.storage !== storage || !isCurrent()) return null;
+    if (!capture || capture.width !== width || capture.height !== height || capture.storage !== storage || !revalidate()) return null;
     const ticket = capture;
     const current = () => isCurrent() && renderer.creativeNativeCaptureIsCurrent(ticket);
-    const result = await digestCreativePartnerNativeSourceV1({ capture: ticket, pool, signal: controller.signal, isCurrent: current,
+    const result = await digestCreativePartnerNativeSourceV1({ capture: ticket, pool, signal: controller.signal, isCurrent: current, revalidate,
       // R88/R106. The digest tallies the pixels each read reports, and the report is the Compositor's
       // own: its readback validates the tile it is handed against the capture texture's own grid,
       // refuses one that does not belong to it, and returns the extent of the rectangle it issued.
       // This wiring adds no arithmetic of its own, so a read that covers fewer pixels than the tile it
       // accepted arrives short here and the digest's completeness tally refuses the frame.
       readTileInto: (tile, target, lease) =>
-        renderer.readCreativeNativeCaptureTileInto(ticket, { tile, target, lease, pool, signal: controller.signal, isCurrent: current }) });
-    if (!result || !current()) return null;
+        renderer.readCreativeNativeCaptureTileInto(ticket, { tile, target, lease, pool, signal: controller.signal, isCurrent: current }),
+      // MAGIC1 S2. The same reads, a tile row at a time, in one GL error scope per batch.
+      readTilesInto: (reads, lease) =>
+        renderer.readCreativeNativeCaptureTilesInto(ticket, { reads, lease, pool, signal: controller.signal, isCurrent: current }) });
+    if (!result || !revalidate() || !current()) return null;
     return Object.freeze({ nativeDigest: result.sourceDigest, examinedBytes: result.examinedBytes,
       examinedChannels: result.examinedChannels, tileCount: result.tileCount, reservedWorkingBytes: result.reservedWorkingBytes });
   } catch { return null; }

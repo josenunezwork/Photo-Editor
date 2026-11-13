@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createCreativePartnerProofBufferPoolV1 } from '@/lib/automation/agent/creativePartner/resources/proofBufferPool';
-import { readCreativePartnerNativeTileV1 } from './creativePartnerTileReadback';
+import { readCreativePartnerNativeTileV1, readCreativePartnerNativeTilesV1 } from './creativePartnerTileReadback';
 /** Texture 257 x 259 -> a 2 x 2 tile grid whose right column is 1 px wide and bottom row 3 px tall.
  * Index 3 is the corner tile: 3 pixels, not the 65536 a full 256-edge tile holds. */
 const TILES = [
@@ -17,7 +17,9 @@ function harness(float = false, tileIndex: 0 | 1 | 2 | 3 = 3) {
   const state = new Map<number, unknown>([[5, originalFramebuffer], [7, originalPackBuffer], [8, 8], [9, 700], [10, 7], [11, 11]]);
   let error = 0;
   const gl = { ...constants,
-    isContextLost: vi.fn(() => false), isTexture: vi.fn(() => true), getError: vi.fn(() => error),
+    isContextLost: vi.fn(() => false), isTexture: vi.fn(() => true),
+    // WebGL's flag is sticky until read, and reading clears it.
+    getError: vi.fn(() => { const value = error; error = 0; return value; }),
     getParameter: vi.fn((field: number) => state.get(field)),
     createFramebuffer: vi.fn(() => ({ label: 'tile' })), deleteFramebuffer: vi.fn(),
     bindFramebuffer: vi.fn((_target: number, value: unknown) => state.set(5, value)),
@@ -87,5 +89,72 @@ describe('bounded native tile readback', () => {
       expect(readCreativePartnerNativeTileV1(h.input)).toBe(false); expect(h.gl.deleteFramebuffer).toHaveBeenCalledTimes(1);
       expect(h.state.get(h.gl.PACK_ROW_LENGTH)).toBe(700);
     }
+  });
+});
+
+/**
+ * MAGIC1 S2. Several tiles, one GL error scope. Equivalent to a check after each read because the
+ * flag is sticky and nothing reads it between the reads.
+ */
+describe('batched native tile readback', () => {
+  function batch(tileIndexes: readonly (0 | 1 | 2 | 3)[] = [0, 1], float = false) {
+    const h = harness(float, tileIndexes[0]!);
+    const bytesPerElement = float ? 4 : 1;
+    const elements = tileIndexes.map(index => TILES[index]!.width * TILES[index]!.height * 4);
+    const buffer = new ArrayBuffer(elements.reduce((total, count) => total + count * bytesPerElement, 0));
+    let offset = 0;
+    const reads = tileIndexes.map((index, at) => {
+      const target = float ? new Float32Array(buffer, offset, elements[at]) : new Uint8Array(buffer, offset, elements[at]);
+      offset += elements[at]! * bytesPerElement;
+      return { tile: { ...TILES[index]! }, target };
+    });
+    const pool = createCreativePartnerProofBufferPoolV1(buffer.byteLength)!, lease = pool.reserve(buffer.byteLength)!;
+    const { tile: _tile, target: _target, ...rest } = h.input;
+    return { ...h, buffer, reads, input: { ...rest, pool, lease, reads } };
+  }
+  it('reads every tile with one error check before and one after, and reports each extent', () => {
+    const h = batch([0, 1, 2, 3]);
+    expect(readCreativePartnerNativeTilesV1(h.input)).toEqual([65536, 256, 768, 3]);
+    expect(h.gl.readPixels).toHaveBeenCalledTimes(4);
+    expect(h.gl.getError).toHaveBeenCalledTimes(2);
+    expect(h.gl.createFramebuffer).toHaveBeenCalledTimes(1); expect(h.gl.checkFramebufferStatus).toHaveBeenCalledTimes(1);
+    expect(h.gl.deleteFramebuffer).toHaveBeenCalledTimes(1);
+    expect(h.state.get(h.gl.READ_FRAMEBUFFER_BINDING)).toBe(h.originalFramebuffer); expect(h.state.get(h.gl.PACK_ROW_LENGTH)).toBe(700);
+  });
+  it('an error the FIRST read raises is still seen by the one check after the last, and zeroes every tile', () => {
+    const h = batch([0, 1, 2]); let call = 0;
+    h.gl.readPixels.mockImplementation((...args: unknown[]) => { (args[6] as Uint8Array).fill(5); if (++call === 1) h.setError(); });
+    expect(readCreativePartnerNativeTilesV1(h.input)).toBe(false);
+    expect(h.gl.readPixels).toHaveBeenCalledTimes(3);
+    expect(new Uint8Array(h.buffer).every(value => value === 0)).toBe(true);
+  });
+  it('reads the error flag before the caller\'s currentness callback can consume it', () => {
+    // A currentness callback that itself reads the flag (as resource witnesses do) would swallow the
+    // batch's error if it ran first; the batch reads it first.
+    const h = batch([0, 1]); let calls = 0;
+    h.gl.readPixels.mockImplementation(() => { h.setError(); });
+    expect(readCreativePartnerNativeTilesV1({ ...h.input, isCurrent: () => { if (++calls === 2) h.gl.getError(); return true; } })).toBe(false);
+  });
+  it('refuses a pre-existing error, overlapping or oversized destinations, an empty batch and a foreign tile before reading', () => {
+    const preexisting = batch([0, 1]); preexisting.setError();
+    expect(readCreativePartnerNativeTilesV1(preexisting.input)).toBe(false); expect(preexisting.gl.readPixels).not.toHaveBeenCalled();
+    const overlapping = batch([1, 3]);
+    const shared = new Uint8Array(256 * 4 + 3 * 4);
+    const aliased = [{ ...overlapping.reads[0]!, target: shared.subarray(0, 256 * 4) }, { ...overlapping.reads[1]!, target: shared.subarray(4, 4 + 3 * 4) }];
+    expect(readCreativePartnerNativeTilesV1({ ...overlapping.input, reads: aliased })).toBe(false); expect(overlapping.gl.readPixels).not.toHaveBeenCalled();
+    const small = batch([0, 1]); const pool = createCreativePartnerProofBufferPoolV1(small.buffer.byteLength)!;
+    expect(readCreativePartnerNativeTilesV1({ ...small.input, pool, lease: pool.reserve(small.buffer.byteLength - 1)! })).toBe(false);
+    expect(small.gl.readPixels).not.toHaveBeenCalled();
+    const empty = batch([0]);
+    expect(readCreativePartnerNativeTilesV1({ ...empty.input, reads: [] })).toBe(false); expect(empty.gl.readPixels).not.toHaveBeenCalled();
+    const foreign = batch([0, 1]);
+    expect(readCreativePartnerNativeTilesV1({ ...foreign.input, reads: [foreign.reads[0]!, { ...foreign.reads[1]!, tile: { ...foreign.reads[1]!.tile, glY: 0 } }] })).toBe(false);
+    expect(foreign.gl.readPixels).not.toHaveBeenCalled();
+  });
+  it('refuses and zeroes every tile when currentness is lost during the batch', () => {
+    const h = batch([0, 1]);
+    h.gl.readPixels.mockImplementation((...args: unknown[]) => { (args[6] as Uint8Array).fill(9); h.input.texture.storageMutationGeneration += 1; });
+    expect(readCreativePartnerNativeTilesV1(h.input)).toBe(false);
+    expect(new Uint8Array(h.buffer).every(value => value === 0)).toBe(true);
   });
 });

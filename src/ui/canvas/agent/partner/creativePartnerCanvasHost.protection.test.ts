@@ -98,6 +98,7 @@ function fixture() {
         anchor: { currentSource: source, publicationId: review.reviewId, commandId: review.reviewId, ownedGraphDigest: review.graphDigest } };
     }),
     dismissPreview: vi.fn(() => true), recoveryRequired: () => false, dispose: vi.fn(),
+    sourceIsCurrent: () => true, audition: vi.fn<CreativePartnerCandidateAdapterV1['audition']>(() => ({ code: 'refused', reason: 'unsupported' })),
   };
   mocked.create.mockImplementation(async (deps: CreativePartnerCandidateAdapterDependenciesV1) => {
     void deps; return adapter;

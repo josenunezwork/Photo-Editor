@@ -15,7 +15,7 @@ import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import type { TransientDocumentPreviewPresentation } from '@/lib/shell/transientDocumentPreview';
 import type { CreativeAssignmentCompilerPortV1, CreativeAssignmentCompiledV1, CreativeAssignmentNativeIdsV1, CreativeAssignmentNativePortV1, CreativeAssignmentNativeResultV1, CreativeAssignmentNativeStrategyV1 } from '@/lib/automation/agent/creativePartner/assignmentPorts';
 import type { CreativeAssignmentAttemptV1, CreativeAssignmentDraftV1, CreativeAssignmentEvidenceV1, CreativeAssignmentFrameV1, CreativeAssignmentGraphV1, CreativeAssignmentPublicationOutcomeV1, CreativeAssignmentPublicationReviewV1, CreativeAssignmentRefusedV1, CreativeAssignmentRegionV1, CreativeAssignmentSourceV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
-import { parseCreativeAssignmentAttemptV1, parseCreativeAssignmentRegionV1 } from '@/lib/automation/agent/creativePartner/assignmentValidation';
+import { parseCreativeAssignmentAttemptV1, parseCreativeAssignmentGraphV1, parseCreativeAssignmentRegionV1 } from '@/lib/automation/agent/creativePartner/assignmentValidation';
 import { createCreativeAssignmentDraftV1, verifyCreativeAssignmentDraftV1 } from '@/lib/automation/agent/creativePartner/assignmentCanonical';
 import type { CreativePartnerResourceOwnerV1, CreativePartnerAcceptedMaskV1, CreativePartnerKeepPreparationV1, CreativePartnerKeepTicketV1, CreativePartnerNativeEnvironmentV1 } from '@/lib/automation/agent/creative/creativePartnerNativePorts';
 import { createCreativePartnerNativeKeepV1 } from '@/lib/automation/agent/creative/creativePartnerNativeKeep';
@@ -108,7 +108,28 @@ export interface CreativePartnerCandidateAdapterV1 {
   keep(review: CreativeAssignmentPublicationReviewV1, signal?: AbortSignal): Promise<CreativeAssignmentPublicationOutcomeV1>;
   dismissPreview(): boolean;
   recoveryRequired(): boolean;
+  /** MAGIC1 S1. True while the admitted source, the live anchor and their resources are all current. */
+  sourceIsCurrent(): boolean;
+  /**
+   * MAGIC1 S3. Render-only audition of a whole-photo graph in the canvas's speculative slot. See
+   * `CreativePartnerAuditionV1` in `partner/creativePartnerCanvasTypes.ts` for the contract.
+   */
+  audition(graph: CreativeAssignmentGraphV1, presentation?: TransientDocumentPreviewPresentation): CreativePartnerAdapterAuditionV1 | CreativeAssignmentRefusedV1;
   dispose(): void;
+}
+/** The adapter-level audition handle the canvas host wraps; see `CreativePartnerAuditionV1`. */
+export interface CreativePartnerAdapterAuditionV1 {
+  readonly code: 'auditioning';
+  /** True while this audition's pixels are the ones on the canvas. */
+  isShowing(): boolean;
+  /**
+   * Ends the audition. `restored`: the draft that was showing is displayed again and its exhaustive
+   * proof has been re-run on the new display with the identical proof digest, so its Keep review is
+   * valid again. `cleared`: no draft was suspended; the canvas shows the photo. `superseded`: a newer
+   * audition or a real draft took the slot first; nothing was done. `failed`: the draft could not be
+   * restored and proven, and has been cleared — it cannot be kept.
+   */
+  clear(): Promise<'restored' | 'cleared' | 'superseded' | 'failed'>;
 }
 interface Candidate {
   readonly inputAttempt: CreativeAssignmentAttemptV1;
@@ -130,6 +151,8 @@ interface Candidate {
   frame: CreativeAssignmentFrameV1 | null;
   proof: CreativePartnerNativeProofV1 | null;
   releasedForKeep: boolean;
+  /** MAGIC1 S3: displaced by an audition; frame, reviews and claims retained, never displayed-current. */
+  suspended: boolean;
   visit: number;
   resourceWitnesses: readonly LayerResourceResidencyWitnessV1[];
 }
@@ -324,6 +347,25 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
   const displayedCurrent = (c: Candidate) => current(c) && active === c && c.displayed !== null
     && displayedTransientFrameIsLiveV1(c.displayed, ports.liveFrame());
   const release = (c: Candidate) => { c.controller.abort(); c.detach(); clear(c); };
+  /**
+   * MAGIC1 S3. The one audition this adapter may have on the canvas, and the proven draft it
+   * displaced, if any. An audition is never a candidate: it has no frame, review, claim or proof.
+   */
+  type AuditionState = { lease: string | null; resume: Readonly<{ c: Candidate; frame: CreativeAssignmentFrameV1; proofDigest: string }> | null };
+  let audition: AuditionState | null = null;
+  /** Clears the audition's lease, if it has one; the state itself is the caller's to drop. */
+  const auditionLease = () => {
+    const lease = audition?.lease ?? null;
+    if (!audition || lease === null) return;
+    audition.lease = null;
+    try { ports.previewTransientDocument({ kind: 'clear', ownerToken: ports.ownerToken, leaseToken: lease }); } catch { /* The canvas's own clear path settles it. */ }
+  };
+  /** Ends any audition and forgets the draft it displaced: a draft that was replaced stays replaced. */
+  const dropAudition = () => {
+    const resume = audition?.resume ?? null;
+    auditionLease(); audition = null;
+    if (resume && active !== resume.c) clear(resume.c);
+  };
   function ids(graph: CreativeAssignmentGraphV1, commit: boolean): CreativeAssignmentNativeIdsV1 {
     const prior = commit ? committedIds : null;
     const globals = graph.operations.filter(op => op.scope.kind === 'whole-photo');
@@ -353,7 +395,14 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
       kind, status: 'proven', proofDigest: c.proof!.proofDigest, reason: null }));
     return Object.freeze({ code: 'draft-ready', draft: c.draft, frame: c.frame, evidence: Object.freeze(evidence) });
   }
-  async function show(c: Candidate, signal: AbortSignal): Promise<CreativeAssignmentNativeResultV1> {
+  /**
+   * `restore` (MAGIC1 S3) re-displays a candidate an audition displaced. It keeps the candidate's
+   * frame identity — the same graph, attempt and render generation on the same anchor — but nothing
+   * else: the new display gets its own lease, and Keep stays unavailable until the exhaustive proof
+   * has run again on that display and produced the very proof digest the retained review names.
+   * Any other outcome clears the candidate, review and all.
+   */
+  async function show(c: Candidate, signal: AbortSignal, restore: Readonly<{ frame: CreativeAssignmentFrameV1; proofDigest: string }> | null = null): Promise<CreativeAssignmentNativeResultV1> {
     if (!current(c) || signal.aborted) return refused('stale-attempt');
     const visit = ++c.visit;
     let ownLease: string | null = null;
@@ -363,7 +412,8 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
     signal.addEventListener('abort', abortVisit, { once: true });
     if (active && !clear(active)) { signal.removeEventListener('abort', abortVisit); return refused('recovery-required'); }
     if (!absent(c)) { signal.removeEventListener('abort', abortVisit); return refused('ownership-changed'); }
-    c.frame = null; c.proof = null; c.releasedForKeep = false;
+    c.frame = null; c.proof = null; c.releasedForKeep = false; c.suspended = false;
+    if (restore === null) { auditionLease(); audition = null; }
     try {
       const shown = ports.previewTransientDocument({ kind: 'show', ownerToken: ports.ownerToken, sourceDocument: anchor.document,
         previewDocument: c.compiled.document, affectedEffectNodeIds: c.compiled.affectedEffectIds, presentation: ports.presentation,
@@ -400,17 +450,18 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
         || displayed.documentId !== anchor.document.id || displayed.sourceRevision !== anchor.document.revision
         || !displayedTransientFrameIsLiveV1(displayed, ports.liveFrame())) { clearVisit(); return refused('stale-frame'); }
       c.displayed = displayed;
-      c.frame = Object.freeze({ frameId: createId('cp-frame'), branchId: c.draft.branchId, graphDigest: c.draft.graphDigest,
+      c.frame = restore ? restore.frame : Object.freeze({ frameId: createId('cp-frame'), branchId: c.draft.branchId, graphDigest: c.draft.graphDigest,
         attempt: c.attempt, renderGeneration: initialContextGeneration, quality: 'exact' });
       const proofCurrent = () => visitCurrent() && displayedCurrent(c);
-      if (ports.onDisplayedPreview) {
+      // A restored display is the same draft coming back, not a new one to announce.
+      if (ports.onDisplayedPreview && !restore) {
         const progressiveFrame = Object.freeze({ ...c.frame, frameId: createId('cp-visible-frame'), quality: 'progressive' as const });
         try { ports.onDisplayedPreview(Object.freeze({ attempt: c.inputAttempt, draft: c.draft, frame: progressiveFrame, isCurrent: proofCurrent })); }
         catch { /* Presentation cannot mint a final frame or a publication grant. */ }
       }
       const proof = await proveCreativePartnerMaskedGraphV1({ renderer, sourceDocument, compiled: c.compiled,
         draft: c.draft, masks: c.masks, protection: c.protection, isCurrent: proofCurrent });
-      if (!proof || !visitCurrent() || !displayedCurrent(c)) { clearVisit(); return refused('proof-unavailable'); }
+      if (!proof || !visitCurrent() || !displayedCurrent(c) || restore && proof.proofDigest !== restore.proofDigest) { clearVisit(); return refused('proof-unavailable'); }
       c.proof = proof; frames.set(c.frame, c); return output(c);
     } catch { clearVisit(); return refused(recovery ? 'recovery-required' : 'proof-unavailable'); }
     finally { signal.removeEventListener('abort', abortVisit); ports.markDirty(); }
@@ -525,14 +576,14 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
         const controller = new AbortController();
         const c: Candidate = { inputAttempt, publicationContext, protection: frozenProtection, previewOwners: [], attempt, draft, ids: nativeIds, compiled, anchor, masks: accepted as Mask[], controller,
           detach: () => signal.removeEventListener('abort', abort), epoch, model: JSON.stringify(compiled.document),
-          lease: null, displayed: null, frame: null, proof: null, releasedForKeep: false, visit: 0, resourceWitnesses: [] };
+          lease: null, displayed: null, frame: null, proof: null, releasedForKeep: false, suspended: false, visit: 0, resourceWitnesses: [] };
         const abort = () => { controller.abort(); clear(c); if (candidates.get(c.draft.branchId) === c) candidates.delete(c.draft.branchId); };
         signal.addEventListener('abort', abort, { once: true });
         if (signal.aborted) abort();
         candidates.set(draft.branchId, c);
         return show(c, signal);
       },
-      dismissPreview() { return !active || clear(active); },
+      dismissPreview() { dropAudition(); return !active || clear(active); },
       async show(attempt, branchId, signal) { const c = candidates.get(branchId); if (!c || c.inputAttempt !== attempt || signal.aborted) return refused('stale-attempt'); return show(c, signal); },
       release(attempt) { for (const [id, c] of candidates) if (c.inputAttempt === attempt) { release(c); candidates.delete(id); } },
       isCurrent(attempt) { return [...candidates.values()].some(c => c.inputAttempt === attempt && current(c)); },
@@ -793,9 +844,60 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
         pendingResources = null; pendingOwner = null;
       }
     },
-    dismissPreview() { return !active || clear(active); },
+    dismissPreview() { dropAudition(); return !active || clear(active); },
     recoveryRequired: () => recovery,
-    dispose() { reviewedInspection.retire(); for (const c of candidates.values()) release(c); disposed = true; candidates.clear(); masks.clear(); frozenProtection = null;
+    sourceIsCurrent: () => anchorCurrent(),
+    audition(graph, presentation) {
+      if (disposed || recovery) return refused('recovery-required');
+      if (pendingResources) return refused('busy');
+      if (!anchorCurrent()) return refused('stale-source');
+      const parsed = parseCreativeAssignmentGraphV1(graph);
+      // Render only: a whole-photo graph needs no resource, mask or reference, so an audition can
+      // never install, retain or prove anything.
+      if (!parsed || parsed.regions.length || parsed.protection || parsed.operations.some(op => op.scope.kind !== 'whole-photo')) return refused('unsupported');
+      // A draft still being displayed or proven cannot be displaced and restored consistently.
+      const prior = active;
+      if (prior && (!prior.frame || !prior.proof || !displayedCurrent(prior))) return refused('busy');
+      let compiled: ReturnType<CreativeAssignmentCompilerPortV1['compile']>;
+      try { compiled = ports.compiler.compile({ sourceDocument, anchorDocument: anchor.document, graph: parsed, ownedIds: ids(parsed, false), regions: [] }); }
+      catch { return refused('unsupported'); }
+      if (compiled.code !== 'compiled') return compiled;
+      if (compiled.resourcePlan.length) return refused('unsupported');
+      const previous = audition;
+      const state: AuditionState = { lease: null,
+        resume: prior ? Object.freeze({ c: prior, frame: prior.frame!, proofDigest: prior.proof!.proofDigest }) : previous?.resume ?? null };
+      audition = state;
+      let shown: ReturnType<CreativePartnerCandidateAdapterDependenciesV1['previewTransientDocument']>;
+      try {
+        shown = ports.previewTransientDocument({ kind: 'show', ownerToken: ports.ownerToken, sourceDocument: anchor.document,
+          previewDocument: compiled.document, affectedEffectNodeIds: compiled.affectedEffectIds, presentation: presentation ?? ports.presentation,
+          // Replaced by anything but this adapter's own next audition: the audition is over, and a
+          // draft it displaced is not brought back over whatever took the slot.
+          onCleared() { if (audition === state && state.lease !== null) { state.lease = null; audition = null; } } });
+      } catch { shown = { code: 'unavailable' }; }
+      if (shown.code !== 'shown') { audition = previous; return refused(shown.code === 'occupied' ? 'busy' : 'stale-frame'); }
+      state.lease = shown.leaseToken;
+      if (prior) {
+        // The slot replaced the draft's lease. Its frame, reviews and claims stay, but it is not
+        // displayed-current, so nothing can keep, capture or review it until it is restored and proven.
+        prior.suspended = true;
+        if (active === prior) { active = null; prior.lease = null; prior.displayed = null; if (!releasePreviewOwners(prior) || !absent(prior)) block(); }
+      }
+      ports.markDirty();
+      const handle: CreativePartnerAdapterAuditionV1 = {
+        code: 'auditioning',
+        isShowing: () => audition === state && state.lease !== null,
+        async clear() {
+          if (audition !== state || state.lease === null) return 'superseded' as const;
+          auditionLease(); audition = null; ports.markDirty();
+          const resume = state.resume;
+          if (!resume) return 'cleared' as const;
+          const restored = await show(resume.c, resume.c.controller.signal, resume);
+          return restored.code === 'draft-ready' ? 'restored' as const : 'failed' as const;
+        } };
+      return Object.freeze(handle);
+    },
+    dispose() { dropAudition(); reviewedInspection.retire(); for (const c of candidates.values()) release(c); disposed = true; candidates.clear(); masks.clear(); frozenProtection = null;
       for (const value of committedResources.values()) registry.release(value.handle); committedResources.clear(); },
   };
   // Cleanup surrounds the existing algorithms, including direct private-adapter callers.
