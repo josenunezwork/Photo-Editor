@@ -419,7 +419,8 @@ failure notes as potential product bugs, not spec debt.
    `home-library.spec.ts` and `cp-series-review.agent-run.browser.spec.ts` do: wait for the
    checkpoint before the reload, open the review (at startup, or from the hub's **Review Recovery
    Checkpoints** button when the startup read still saw the previous page holding it), delete with
-   **Delete All Offered…** and close it. Delete, not Restore: restoring reopens the previous
+   **Delete…** (`RECOVERY_SELECTED_DELETE_COPY.openAll`; with nothing checked it reviews every offered
+   checkpoint) and close it. Delete, not Restore: restoring reopens the previous
    session's documents, so the scenario no longer starts from the state it set up.
 
    The dialog used to be titled **Restore Previous Tabs?**. Handlers that still look for that name
