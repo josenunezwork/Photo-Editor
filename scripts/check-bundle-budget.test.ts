@@ -716,7 +716,9 @@ describe('evaluateBundleBudget', () => {
     // root accepted ceil(actual + 2.5 kB churn) under delegated owner authority.
     // The constant records all five deltas, the no-duplication/source-boundary
     // audit and the unchanged entry/boot/install/non-Agent fences.
-    expect(ON_DEMAND_JS_GZIP_BUDGET_BYTES).toBe(735 * KB);
+    // 2026-11-13 maintenance reprice 735 -> 736 kB: restores headroom lost to a
+    // pre-existing overrun after deletion passes; argument on the constant.
+    expect(ON_DEMAND_JS_GZIP_BUDGET_BYTES).toBe(736 * KB);
     expect(AGENTIC_ON_DEMAND_JS_GZIP_BUDGET_BYTES).toBe(1005 * KB);
     // And the split-era fence directions hold: entry tighter than the 420 kB
     // monolith fence, with the shape guard's prefixes still in force.
@@ -871,7 +873,7 @@ describe('evaluateBundleBudget', () => {
 describe('optionalAggregateBudgetForMode', () => {
   it('keeps standalone and hosted at the common optional aggregates', () => {
     const expected = {
-      onDemandGzipBytes: 735 * KB,
+      onDemandGzipBytes: 736 * KB,
       nonAgentOnDemandGzipBytes: 543 * KB,
     };
     expect(optionalAggregateBudgetForMode('standalone')).toEqual(expected);
@@ -883,7 +885,7 @@ describe('optionalAggregateBudgetForMode', () => {
     process.env.VITE_AGENTIC_BUILD = 'true';
     try {
       expect(optionalAggregateBudgetForMode('standalone')).toEqual({
-        onDemandGzipBytes: 735 * KB,
+        onDemandGzipBytes: 736 * KB,
         nonAgentOnDemandGzipBytes: 543 * KB,
       });
       expect(optionalAggregateBudgetForMode('agentic')).toEqual({

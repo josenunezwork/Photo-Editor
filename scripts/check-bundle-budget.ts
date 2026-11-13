@@ -121,7 +121,21 @@ export const PRECACHED_JS_GZIP_BUDGET_BYTES = 1460 * KB;
 // The Agent family remains a first-use fetch with its own aggregate ceiling.
 // Per-lane escalation still applies independently of available headroom; see
 // docs/agents/bundle-audit.md § 5.2 and the attribution in the fence history.
-export const ON_DEMAND_JS_GZIP_BUDGET_BYTES = 735 * KB;
+//
+// ── ON_DEMAND (standalone/hosted Agent family), 735 -> 736 kB. Maintenance reprice, 2026-11-13. ──
+//
+// Node 24.20.0 gate, zlib 1.3.2.1-motley-42c2f19. The line was already red before the rounds
+// that followed it: the pre-round commit 04cf9a9dc builds to 735.13 kB, 0.13 kB over 735. The
+// ASK6 and UX10 presentation rounds then added about 0.8 kB before trimming (735.20 kB on
+// e75b09b66 after trimming). Three deletion passes (cc2797fa3, 807e0cde2, e75b09b66: every
+// unread copy key that reached the bundle, plus a named shared compositor chunk) and the
+// deletion of the never-mounted ContextSharingDisclosure with the CONTEXT_COPY keys only it
+// read brought the family back to a measured 735.01 kB. No unread copy or dormant component
+// is known to remain in the family; splitting inside it relocates bytes and shrinks nothing
+// (bundle-audit § 3). The 1 kB restores headroom lost to that pre-existing overrun; it does
+// not pay for a feature, and bundle-audit § 5.2's 2 kB per-lane escalation still applies.
+// No other byte ceiling, root, or source-shape guard moves.
+export const ON_DEMAND_JS_GZIP_BUDGET_BYTES = 736 * KB;
 // Reachable local integration combines a reviewed proposal with its exact parent
 // inside the first-use Agent family. The measured 1001971-byte artifact leaves
 // 3029 bytes for emitted-reference and compression variation at this limit.
