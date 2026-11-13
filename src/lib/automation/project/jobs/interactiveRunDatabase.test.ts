@@ -117,7 +117,7 @@ describe('durable interactive Agent Run Jobs database', () => {
     upgraded.close();
   });
 
-  it('atomically creates, reloads, lists, and deduplicates a non-runnable Job/checkpoint pair', async () => {
+  it('atomically creates, reloads, and deduplicates a non-runnable Job/checkpoint pair', async () => {
     const initial = await checkpoint();
     const created = await database.createInteractiveRunJob(initial);
     expect(created.status).toBe('created');
@@ -141,10 +141,6 @@ describe('durable interactive Agent Run Jobs database', () => {
       status: 'loaded', run: { checkpoint: { checkpointDigest: initial.checkpointDigest } },
     });
     await expect(reloaded.list()).resolves.toMatchObject({ jobs: [{ id: created.run.job.id }], corruptCount: 0 });
-    await expect(reloaded.listInteractiveRunJobs()).resolves.toMatchObject({
-      runs: [{ job: { id: created.run.job.id }, checkpoint: { checkpointDigest: initial.checkpointDigest } }],
-      corruptCount: 0,
-    });
     await expect(reloaded.createInteractiveRunJob(initial)).resolves.toMatchObject({ status: 'deduped' });
     await expect(reloaded.claim(created.run.job.id, 'background-worker', 1_000)).resolves.toMatchObject({ status: 'ineligible' });
     await expect(reloaded.requestControl(created.run.job.id, 'resume', 'generic-coordinator')).resolves.toMatchObject({ status: 'invalid-transition' });
@@ -197,10 +193,12 @@ describe('durable interactive Agent Run Jobs database', () => {
     const created = await database.createInteractiveRunJob(initial);
     if (created.status === 'conflict') throw new Error('Expected created run.');
     const jobId = created.run.job.id;
-    await database.appendSystemEvent(jobId, { type: 'lifecycle', from: null, to: 'paused' });
     const raw = await openRaw(factory, name, AUTOMATION_JOBS_DB_VERSION);
     await new Promise<void>((resolve, reject) => {
-      const tx = raw.transaction(AUTOMATION_JOB_ITEMS_STORE, 'readwrite');
+      const tx = raw.transaction([AUTOMATION_JOB_EVENTS_STORE, AUTOMATION_JOB_ITEMS_STORE], 'readwrite');
+      tx.objectStore(AUTOMATION_JOB_EVENTS_STORE).add({
+        jobId, sequence: 1, createdAt: now, payload: { type: 'lifecycle', from: null, to: 'paused' },
+      });
       tx.objectStore(AUTOMATION_JOB_ITEMS_STORE).add({
         jobId, ordinal: 0, attachmentId: 'orphan-check', documentRefId: 'orphan-check',
         status: 'pending', startedAt: null, endedAt: null, exportCount: 0, skipReason: null,
@@ -233,7 +231,7 @@ describe('durable interactive Agent Run Jobs database', () => {
     await expect(shortRetention.loadInteractiveRunJob(created.run.job.id)).resolves.toEqual({ status: 'missing' });
   });
 
-  it('bounds record count and returns deterministic newest-first ordering', async () => {
+  it('bounds the interactive record count', async () => {
     const bounded = new AutomationJobsDatabase({
       databaseName: name,
       indexedDb: factory,
@@ -244,13 +242,10 @@ describe('durable interactive Agent Run Jobs database', () => {
     now += 1;
     const second = await bounded.createInteractiveRunJob(await checkpoint('7'));
     if (first.status === 'conflict' || second.status === 'conflict') throw new Error('Expected created runs.');
-    expect((await bounded.listInteractiveRunJobs()).runs.map((run) => run.job.id)).toEqual([
-      second.run.job.id,
-      first.run.job.id,
-    ]);
     now += 1;
     await expect(bounded.createInteractiveRunJob(await checkpoint('8'))).rejects.toThrow(/2-record limit/);
-    expect((await bounded.listInteractiveRunJobs()).runs).toHaveLength(2);
+    await expect(bounded.loadInteractiveRunJob(first.run.job.id)).resolves.toMatchObject({ status: 'loaded' });
+    await expect(bounded.loadInteractiveRunJob(second.run.job.id)).resolves.toMatchObject({ status: 'loaded' });
   });
 
   it('rejects a checkpoint with forbidden durable additions before opening a write transaction', async () => {

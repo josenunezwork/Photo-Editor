@@ -13,8 +13,6 @@
  * titles do not collide.
  */
 
-import { joinCommandKeywords } from './commandPaletteCore';
-
 function normalizeTitle(title: string): string {
   return title.trim().toLowerCase().replace(/\s+/g, ' ');
 }
@@ -357,13 +355,4 @@ const COMMAND_ALIASES: Record<string, string> = {
  */
 export function commandAliasKeywords(title: string): string | undefined {
   return COMMAND_ALIASES[normalizeTitle(title)];
-}
-
-/**
- * Merge curated aliases with any base keywords (e.g. a tool's generic terms),
- * de-duplicated and space-joined. Returns `undefined` when nothing applies so
- * callers can leave `PaletteCommand.keywords` unset.
- */
-export function mergeCommandKeywords(title: string, base?: string): string | undefined {
-  return joinCommandKeywords(base, commandAliasKeywords(title));
 }

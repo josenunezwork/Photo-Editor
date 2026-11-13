@@ -10,7 +10,7 @@ import {
   loadTileMaintenanceRecords,
   loadProject,
   loadProjects,
-  loadRecentAsset,
+  loadRecentAssetsStrict,
 } from '@/lib/library/libraryDb';
 import type {
   LibraryDocumentRef,
@@ -830,7 +830,7 @@ describe('useLibraryStore', () => {
     await useLibraryStore.getState().putRecentAsset(asset.id, asset);
 
     expect(useLibraryStore.getState().getRecentAsset(asset.id)).toEqual(asset);
-    expect(await loadRecentAsset(asset.id)).toEqual(asset);
+    expect((await loadRecentAssetsStrict()).find((stored) => stored.id === asset.id)).toEqual(asset);
   });
 
   it('forces the stored recent asset id to match the key argument', async () => {
@@ -840,7 +840,7 @@ describe('useLibraryStore', () => {
 
     const cached = useLibraryStore.getState().getRecentAsset('image:canonical.png');
     expect(cached?.id).toBe('image:canonical.png');
-    expect((await loadRecentAsset('image:canonical.png'))?.id).toBe('image:canonical.png');
+    expect((await loadRecentAssetsStrict()).some((stored) => stored.id === 'image:canonical.png')).toBe(true);
   });
 
   it('sets project notes, bumps updatedAt, and round-trips through the DB', async () => {

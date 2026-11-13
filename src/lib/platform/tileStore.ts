@@ -37,15 +37,6 @@ export interface TileCheckpointSaveResult {
 
 export type TileCheckpointSaveMode = 'merge' | 'replace';
 
-export interface TileCheckpointSaveOptions {
-  /**
-   * `merge` updates only the supplied addresses and retains every other tile.
-   * Use `replace` for a complete layer snapshot or after dimensions change so
-   * addresses omitted from the new snapshot are pruned deliberately.
-   */
-  mode?: TileCheckpointSaveMode;
-}
-
 export interface TileDocumentRecord<Payload = unknown> {
   documentId: string;
   estimatedBytes: number;
@@ -64,6 +55,11 @@ export interface TileDocumentResourceSave {
    * tile. A supplied tile list follows `mode` semantics exactly.
    */
   tiles?: readonly RasterTile[];
+  /**
+   * `merge` updates only the supplied addresses and retains every other tile.
+   * Use `replace` for a complete layer snapshot or after dimensions change so
+   * addresses omitted from the new snapshot are pruned deliberately.
+   */
   mode?: TileCheckpointSaveMode;
 }
 
@@ -250,8 +246,7 @@ export class IndexedDbTileStore {
   /**
    * Atomically commits one complete document checkpoint. Resources omitted
    * from `resources` are stale and removed; resources present with omitted
-   * `tiles` retain their prior tile set. This is intentionally separate from
-   * `saveLayer`, whose default merge mode is appropriate for partial saves.
+   * `tiles` retain their prior tile set.
    */
   async saveDocument<Payload>(
     record: TileDocumentRecord<Payload>,
@@ -450,81 +445,6 @@ export class IndexedDbTileStore {
     );
     db.close();
     return values;
-  }
-
-  async saveLayer(
-    checkpoint: Omit<LayerTileCheckpoint, 'fingerprints'>,
-    tiles: readonly RasterTile[],
-    options: TileCheckpointSaveOptions = {},
-  ): Promise<TileCheckpointSaveResult> {
-    const previous = await this.loadManifest(checkpoint.documentId, checkpoint.layerId);
-    const mode = options.mode ?? 'merge';
-
-    if (
-      mode === 'merge'
-      && previous
-      && (previous.width !== checkpoint.width
-        || previous.height !== checkpoint.height
-        || previous.tileSize !== checkpoint.tileSize)
-    ) {
-      throw new Error('A resized layer checkpoint must replace the complete tile set.');
-    }
-
-    const fingerprints: Record<string, string> = mode === 'merge'
-      ? { ...(previous?.fingerprints ?? {}) }
-      : {};
-    const writes: Array<{ key: string; value: StoredTile }> = [];
-
-    for (const tile of tiles) {
-      const addressKey = tileAddressKey(tile);
-      const fingerprint = tileFingerprint(tile.data);
-      fingerprints[addressKey] = fingerprint;
-
-      if (previous?.fingerprints[addressKey] !== fingerprint) {
-        writes.push({
-          key: tileStorageKey(checkpoint.documentId, checkpoint.layerId, tile),
-          value: { ...tile, data: tile.data.slice(), fingerprint },
-        });
-      }
-    }
-
-    const staleAddresses = mode === 'replace'
-      ? Object.keys(previous?.fingerprints ?? {}).filter((key) => !(key in fingerprints))
-      : [];
-    const manifest: LayerTileCheckpoint = { ...checkpoint, fingerprints };
-    const db = await this.open();
-
-    await new Promise<void>((resolve, reject) => {
-      const transaction = db.transaction([MANIFEST_STORE, TILE_STORE], 'readwrite');
-      const manifests = transaction.objectStore(MANIFEST_STORE);
-      const tileStore = transaction.objectStore(TILE_STORE);
-      manifests.put(manifest, manifestStorageKey(checkpoint.documentId, checkpoint.layerId));
-
-      for (const write of writes) {
-        tileStore.put(write.value, write.key);
-      }
-
-      for (const address of staleAddresses) {
-        const [column, row] = address.split(':').map(Number);
-        tileStore.delete(tileStorageKey(checkpoint.documentId, checkpoint.layerId, { column: column ?? 0, row: row ?? 0 }));
-      }
-
-      transaction.oncomplete = () => {
-        db.close();
-        resolve();
-      };
-      transaction.onerror = () => {
-        db.close();
-        reject(transaction.error ?? new Error('Unable to save raster tile checkpoint.'));
-      };
-      transaction.onabort = transaction.onerror;
-    });
-
-    return {
-      deleted: staleAddresses.length,
-      unchanged: tiles.length - writes.length,
-      written: writes.length,
-    };
   }
 
   /**

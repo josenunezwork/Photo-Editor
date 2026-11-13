@@ -124,6 +124,17 @@ async function putRaw(factory: IDBFactory, name: string, storeName: string, valu
   db.close();
 }
 
+async function deleteRaw(factory: IDBFactory, name: string, storeName: string, key: IDBValidKey): Promise<void> {
+  const db = await openRaw(factory, name);
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(storeName, 'readwrite');
+    tx.objectStore(storeName).delete(key);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error ?? new Error('raw delete failed'));
+  });
+  db.close();
+}
+
 describe('AutomationJobsDatabase', () => {
   let factory: IDBFactory;
   let name: string;
@@ -1270,9 +1281,6 @@ describe('AutomationJobsDatabase', () => {
     expect(await database.deleteCapturedSeriesDraftsV1(capture)).toEqual({ status: 'completed', deleted: 0, preserved: 0 });
     expect(await database.inspectSeriesDraftStorageV1()).toMatchObject({ records: 2 });
     expect((await database.list()).jobs.map(job => job.id)).toEqual(['job-retained-job']);
-    await database.clearSeriesDraftStorageV1();
-    expect(await database.inspectSeriesDraftStorageV1()).toMatchObject({ records: 0 });
-    expect((await database.list()).jobs).toHaveLength(1);
   });
 
   it('aborts project sidecar cleanup atomically when a deletion fails', async () => {
@@ -1359,7 +1367,6 @@ describe('AutomationJobsDatabase', () => {
       expect(await database.putSeriesDraftRecordV1({ ...request, payload: active, expected })).toEqual({ status: 'refused' });
       expect(await database.putSeriesDraftRecordV1({ ...request, expected: { incarnation: second.record.incarnation, revision: 1 } })).toEqual({ status: 'refused' });
       expect((await database.readSeriesDraftRecordV1(request.id))?.payload).toEqual(active);
-      expect(await database.retireSeriesDraftRecordV1(request.id, { incarnation: 'different', revision: 1 })).toBe(false);
       incarnation.mockResolvedValue('recreated-generation');
       expect(await database.readSeriesDraftRecordV1(request.id)).toBeNull();
       expect(await database.putSeriesDraftRecordV1({ ...request, payload: active, expected: { incarnation: second.record.incarnation, revision: 1 } })).toEqual({ status: 'refused' });
@@ -1382,7 +1389,7 @@ describe('AutomationJobsDatabase', () => {
     } finally { incarnation.mockRestore(); }
   });
 
-  it('stores Put Back as one create-only intent and never retires or restarts an uncertain restore', async () => {
+  it('stores Put Back as one create-only intent and never restarts an uncertain restore', async () => {
     const incarnation = vi.spyOn(libraryDb, 'readProjectIncarnationV1').mockResolvedValue('generation');
     try {
       const seed: SeriesPutBackJournalV1 = { version: 'series-put-back-journal-v1', operationId: 'restore-1', jobId: 'job-1', manifestDigest: 'a'.repeat(64),
@@ -1400,7 +1407,6 @@ describe('AutomationJobsDatabase', () => {
       if (dispatched.status !== 'stored') throw new Error('Expected dispatch intent.');
       const uncertain = await database.putSeriesDraftRecordV1({ ...request, payload: { ...payload, status: 'uncertain', reason: 'recovery-required' }, expected: { incarnation: initial.record.incarnation, revision: 1 } });
       expect(uncertain.status).toBe('stored');
-      expect(await database.retireSeriesDraftRecordV1(request.id, { incarnation: initial.record.incarnation, revision: 2 })).toBe(false);
       expect(await database.putSeriesDraftRecordV1({ ...request, payload: { ...payload, status: 'dispatching' }, expected: { incarnation: initial.record.incarnation, revision: 2 } })).toEqual({ status: 'refused' });
     } finally { incarnation.mockRestore(); }
   });
@@ -1433,15 +1439,9 @@ describe('AutomationJobsDatabase', () => {
       const accessor = Object.defineProperty({ ...request }, 'payload', { get: read, enumerable: true });
       expect(await database.putSeriesDraftRecordV1(accessor)).toEqual({ status: 'refused' });
       expect(read).not.toHaveBeenCalled();
-      await database.clearSeriesDraftStorageV1();
+      await deleteRaw(factory, name, AUTOMATION_SERIES_DRAFTS_STORE, 'unknown');
       const saved = await database.putSeriesDraftRecordV1(request);
       expect(saved.status).toBe('stored');
-      if (saved.status !== 'stored') throw new Error('Expected fixture.');
-      expect(await database.retireSeriesDraftRecordV1(request.id, { incarnation: saved.record.incarnation, revision: 0 })).toBe(true);
-      expect(await database.readSeriesDraftRecordV1(request.id)).toBeNull();
-      expect(await database.retireSeriesDraftRecordV1(request.id, { incarnation: saved.record.incarnation, revision: 0 })).toBe(false);
-      now += 100 * 24 * 60 * 60 * 1000;
-      expect(await database.garbageCollectSeriesDraftsV1()).toBe(1);
     } finally { incarnation.mockRestore(); }
   });
 
@@ -1701,7 +1701,12 @@ describe('AutomationJobsDatabase', () => {
 
   it('counts corrupt event records without hiding valid events', async () => {
     await database.submit(submission('corrupt-events'));
-    await database.appendSystemEvent('job-corrupt-events', { type: 'lifecycle', from: null, to: 'queued' });
+    await putRaw(factory, name, AUTOMATION_JOB_EVENTS_STORE, {
+      jobId: 'job-corrupt-events',
+      sequence: 1,
+      createdAt: now,
+      payload: { type: 'lifecycle', from: null, to: 'queued' },
+    });
     await putRaw(factory, name, AUTOMATION_JOB_EVENTS_STORE, {
       jobId: 'job-corrupt-events',
       sequence: 99,
@@ -1791,7 +1796,7 @@ describe('AutomationJobsDatabase', () => {
     await expect(database.appendEvent('job-safe-events', claim.fence, { type: 'info', message: 'data:image/png;base64,AAAA' })).rejects.toThrow('forbidden');
   });
 
-  it('requires a live fence for worker events and keeps system events explicit', async () => {
+  it('requires a live fence for worker events', async () => {
     await database.submit(submission('event-fence'));
     const claim = await database.claim('job-event-fence', 'worker', 10);
     if (claim.status !== 'claimed') throw new Error('expected claim');
@@ -1800,8 +1805,6 @@ describe('AutomationJobsDatabase', () => {
     await database.updateStep('job-event-fence', claim.fence, 'export', { status: 'succeeded' });
     await database.transition('job-event-fence', claim.fence, { status: 'succeeded' });
     await expect(database.appendEvent('job-event-fence', claim.fence, { type: 'info', message: 'late log' })).rejects.toThrow('no longer current');
-    await expect(database.appendSystemEvent('job-event-fence', { type: 'lifecycle', from: 'queued', to: 'running' })).rejects.toThrow('does not match');
-    await expect(database.appendSystemEvent('job-event-fence', { type: 'lifecycle', from: 'running', to: 'succeeded' })).resolves.toMatchObject({ sequence: 1 });
   });
 
   it('marks an attention record once without changing its execution evidence, and safely linearizes concurrent reviewers', async () => {

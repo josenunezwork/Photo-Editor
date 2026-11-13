@@ -5,7 +5,6 @@ import { createRasterLayer } from '@/model/Layer';
 import { planDocumentGeometry } from '@/lib/document/documentGeometry';
 import { RAW_TEXTURE_SNAPSHOT_ORIGIN, RAW_TEXTURE_SNAPSHOT_VERSION, type RawTextureSnapshot } from './gl/rawTextureSnapshot';
 import {
-  documentGeometryResourceByteAccounting,
   estimateDocumentGeometryResourceByteAccounting,
   planDocumentGeometryResources,
   quantizeDocumentGeometryHalf,
@@ -39,7 +38,7 @@ describe('manual document geometry resources', () => {
     expect(Array.from(after.entries[0]!.source!.data)).toEqual([2, 0, 0, 1, 1, 0, 0, 1, 4, 0, 0, 1, 3, 0, 0, 1]);
   });
 
-  it('uses top-left crop translation over lower-left snapshots and includes before, candidate, and staged bytes', () => {
+  it('uses top-left crop translation over lower-left snapshots', () => {
     const plan = geometry({ kind: 'crop', x: 0, y: 0, width: 2, height: 1 });
     const masked = { ...plan, resourceEntries: [{ layerId: 'raster', operation: 'crop' as const, source: null, mask: { from: { w: 2, h: 2 }, to: { w: 2, h: 1 }, documentGrid: true } }] };
     const work = planDocumentGeometryResources(masked);
@@ -47,7 +46,6 @@ describe('manual document geometry resources', () => {
     const before = { entries: [{ layerId: 'raster', source: null, mask }], byteLength: mask.data.byteLength };
     const after = transformDocumentGeometryResourceBundle(work, before, 4096);
     expect(Array.from(after.entries[0]!.mask!.data)).toEqual([3, 0, 0, 1, 4, 0, 0, 1]);
-    expect(documentGeometryResourceByteAccounting(work, before, after, 4096)).toEqual({ retainedCpuBytes: 24, incrementalPeakBytes: 40, predecessorGpuBytes: 16, stagedGpuBytes: 8, verificationReadbackBytes: 8, affectedResourcePeakBytes: 56 });
   });
 
   it('quantizes bilinear float candidates to the RGBA16F upload/readback precision', () => {

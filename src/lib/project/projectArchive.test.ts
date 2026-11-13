@@ -17,7 +17,6 @@ import type {
 } from '@/lib/library/types';
 
 import {
-  buildProjectArchive,
   buildProjectArchiveWithManifest,
   importProjectArchive,
   isProjectArchiveFile,
@@ -26,6 +25,9 @@ import {
   type BuildProjectArchiveDeps,
   type ImportProjectArchiveDeps,
 } from './projectArchive';
+
+const buildProjectArchive = async (...args: Parameters<typeof buildProjectArchiveWithManifest>) =>
+  (await buildProjectArchiveWithManifest(...args)).bytes;
 
 /**
  * Fake PNG codec (dimensions in an 8-byte header) — the same seam

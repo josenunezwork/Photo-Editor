@@ -19,7 +19,6 @@ import {
   PHOTOSHOP_CAPABILITY_REPORT,
   PHOTOSHOP_MIME_TYPE,
   createPhotoshopDocument,
-  isPhotoshopFile,
   parsePhotoshopBuffer,
   parsePhotoshopFile,
   photoshopCapabilityReport,
@@ -1426,11 +1425,7 @@ describe('Photoshop PSD common-subset export', () => {
 });
 
 describe('Photoshop adapter discovery and capability contract', () => {
-  it('detects PSD files and derives safe download names without carrying paths', () => {
-    expect(isPhotoshopFile({ name: 'portrait.PSD', type: '' })).toBe(true);
-    expect(isPhotoshopFile({ name: 'large-document.PSB', type: '' })).toBe(true);
-    expect(isPhotoshopFile({ name: 'portrait.bin', type: PHOTOSHOP_MIME_TYPE })).toBe(true);
-    expect(isPhotoshopFile({ name: 'portrait.png', type: 'image/png' })).toBe(false);
+  it('derives safe download names without carrying paths', () => {
     expect(photoshopDownloadName({ name: '../private/bad:name' })).toBe('bad_name.psd');
     expect(photoshopDownloadName({ name: '' })).toBe('Untitled.psd');
     expect(photoshopDownloadName({ name: '\u0000' })).toBe('Untitled.psd');

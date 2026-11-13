@@ -659,26 +659,6 @@ export async function verifyOutcomeExemplarV1(value: unknown): Promise<OutcomeEx
   );
   return rebuilt?.exemplarDigest === parsed.exemplarDigest ? parsed : null;
 }
-
-export function parseAutomationMemoryMetaV1(value: unknown): AutomationMemoryMetaV1 | null {
-  const source = readExactDataRecord(value, {
-    required: ['key', 'schemaVersion', 'updatedAt', 'deletedExpiredExemplars', 'deletedCorruptExemplars'],
-  });
-  if (!source || (source.key !== 'schema' && source.key !== 'maintenance')
-    || source.schemaVersion !== AUTOMATION_MEMORY_META_SCHEMA) return null;
-  const updatedAt = timestamp(source.updatedAt);
-  if (updatedAt === null
-    || !Number.isSafeInteger(source.deletedExpiredExemplars) || (source.deletedExpiredExemplars as number) < 0
-    || !Number.isSafeInteger(source.deletedCorruptExemplars) || (source.deletedCorruptExemplars as number) < 0) return null;
-  return Object.freeze({
-    key: source.key,
-    schemaVersion: AUTOMATION_MEMORY_META_SCHEMA,
-    updatedAt,
-    deletedExpiredExemplars: source.deletedExpiredExemplars as number,
-    deletedCorruptExemplars: source.deletedCorruptExemplars as number,
-  });
-}
-
 export function canonicalProcedureSkillVersionBytesV1(value: ProcedureSkillVersionV1): number {
   return new TextEncoder().encode(canonicalStableJson(value, FULL_SKILL_CANONICAL_BUDGET)).byteLength;
 }

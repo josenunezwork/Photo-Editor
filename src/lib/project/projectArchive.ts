@@ -152,19 +152,10 @@ export interface BuiltProjectArchive {
  * dropping a readable document because the project budget is full would produce
  * an incomplete portable project. The returned bytes always meet the supplied
  * parser limits.
- */
-export async function buildProjectArchive(
-  project: LibraryProject,
-  deps: BuildProjectArchiveDeps,
-  options: BuildProjectArchiveOptions = {},
-): Promise<Uint8Array> {
-  return (await buildProjectArchiveWithManifest(project, deps, options)).bytes;
-}
-
-/**
- * Packs a project and returns the exact manifest written alongside its bytes.
- * Callers that need to describe a partial export must use this instead of
- * inferring exclusions from the project or parsing/rebuilding the result.
+ *
+ * The exact manifest is returned alongside the bytes. Callers that need to
+ * describe a partial export must read it instead of inferring exclusions from
+ * the project or parsing/rebuilding the result.
  */
 export async function buildProjectArchiveWithManifest(
   project: LibraryProject,

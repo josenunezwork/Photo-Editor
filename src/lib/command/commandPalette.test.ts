@@ -4,7 +4,8 @@ import { describe, expect, it } from 'vitest';
 import { PINNED_EDITOR_COMMANDS } from '@/lib/automation/recipe/editorCommandCatalogPin';
 import { COMMAND_PALETTE_SHORTCUT_MATCH_COPY } from './commandPaletteCopy';
 
-import { mergeCommandKeywords } from './commandAliases';
+import { commandAliasKeywords } from './commandAliases';
+import { joinCommandKeywords } from './commandPaletteCore';
 import {
   COMMAND_PALETTE_AGENT_OFFER_GROUP,
   COMMAND_PALETTE_AGENT_OFFER_ROW_ID,
@@ -35,6 +36,9 @@ import {
   rankPaletteCommands,
   type PaletteCommand,
 } from './commandPalette';
+
+/** The composition the palette performs: curated aliases joined onto a command's base keywords. */
+const mergeCommandKeywords = (title: string, base?: string) => joinCommandKeywords(base, commandAliasKeywords(title));
 
 function command(overrides: Partial<PaletteCommand> & Pick<PaletteCommand, 'id' | 'title' | 'group'>): PaletteCommand {
   return { enabled: true, run: () => {}, ...overrides };
@@ -1014,7 +1018,7 @@ describe('commandPaletteAgentOfferMatch', () => {
  * surfaced Black & White at all.
  *
  * The fix is curated data, not ranking code, so the contract is asserted on the
- * keywords the palette is actually handed — `mergeCommandKeywords`, after
+ * keywords the palette is actually handed — the curated aliases after
  * `joinCommandKeywords` has de-duplicated them — rather than on the raw table.
  */
 describe('plain-English joiner queries', () => {

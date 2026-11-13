@@ -213,13 +213,12 @@ describe('AutomationMemoryDatabase', () => {
     expect(ranked.every((item) => item.exemplar.taskProfile.taskPack === 'portrait-polish')).toBe(true);
 
     now = 1_004 + OUTCOME_EXEMPLAR_RETENTION_MS;
-    expect(await database.collectGarbage()).toEqual({ deletedExpiredExemplars: 5, deletedCorruptExemplars: 0 });
-    expect((await database.listOutcomeExemplars()).exemplars).toEqual([]);
-    expect(await database.loadMeta('maintenance')).toMatchObject({
-      key: 'maintenance',
-      deletedExpiredExemplars: 5,
-      deletedCorruptExemplars: 0,
-    });
+    expect(await database.rankOutcomeExemplars({
+      taskPack: 'portrait-polish',
+      assetClass: 'portrait',
+      effects: ['subject-emphasis', 'exposure'],
+      complexity: 'moderate',
+    })).toEqual([]);
   });
 
   it('atomically cascades derived exemplars when a skill version is deleted', async () => {
@@ -344,7 +343,7 @@ describe('AutomationMemoryDatabase', () => {
     }
   });
 
-  it('ignores hostile or corrupt rows and removes corrupt exemplars during GC', async () => {
+  it('ignores hostile or corrupt rows', async () => {
     // Opening through the public boundary creates the frozen v1 schema.
     expect(await database.listOutcomeExemplars()).toMatchObject({ corruptCount: 0 });
     await putRaw(factory, name, OUTCOME_EXEMPLARS_STORE, {
@@ -354,7 +353,6 @@ describe('AutomationMemoryDatabase', () => {
       prompt: 'must never be admitted',
     });
     expect(await database.listOutcomeExemplars()).toMatchObject({ exemplars: [], corruptCount: 1 });
-    expect(await database.collectGarbage()).toEqual({ deletedExpiredExemplars: 0, deletedCorruptExemplars: 1 });
 
     const valid = await createProcedureSkillVersionV1(skillDraft(), now);
     if (!valid) throw new Error('expected valid skill');

@@ -1852,20 +1852,6 @@ export async function saveRecentAsset(asset: RecentAsset): Promise<void> {
   });
 }
 
-export async function loadRecentAsset(id: string): Promise<RecentAsset | null> {
-  if (!idbAvailable()) {
-    return null;
-  }
-
-  try {
-    await libraryMutationQueue;
-    const value = await runStore<unknown>(RECENT_ASSETS_STORE, 'readonly', (store) => store.get(id));
-    return isRecentAsset(value) ? value : null;
-  } catch {
-    return null;
-  }
-}
-
 /** Loads every valid recent asset, newest-touched first. Corrupt records are skipped. */
 async function loadRecentAssetsFromStorage(): Promise<RecentAsset[]> {
   if (!idbAvailable()) {
@@ -1877,29 +1863,9 @@ async function loadRecentAssetsFromStorage(): Promise<RecentAsset[]> {
   return values.filter(isRecentAsset).sort((a, b) => b.updatedAt - a.updatedAt);
 }
 
-/** Strict companion to {@link loadRecentAssets}; used by Library hydration. */
+/** Loads every valid recent asset for Library hydration; storage failures propagate. */
 export async function loadRecentAssetsStrict(): Promise<RecentAsset[]> {
   return loadRecentAssetsFromStorage();
-}
-
-export async function loadRecentAssets(): Promise<RecentAsset[]> {
-  try {
-    return await loadRecentAssetsFromStorage();
-  } catch {
-    return [];
-  }
-}
-
-export async function deleteRecentAsset(id: string): Promise<void> {
-  if (!idbAvailable()) {
-    return;
-  }
-
-  try {
-    await enqueueLibraryMutation(() => runStore(RECENT_ASSETS_STORE, 'readwrite', (store) => store.delete(id)));
-  } catch {
-    /* best-effort cleanup */
-  }
 }
 
 /**

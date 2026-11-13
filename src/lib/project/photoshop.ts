@@ -259,11 +259,6 @@ export function photoshopCapabilityReport(): PhotoshopCapabilityReport {
   return PHOTOSHOP_CAPABILITY_REPORT;
 }
 
-export function isPhotoshopFile(file: Pick<File, 'name' | 'type'>): boolean {
-  const name = file.name.toLowerCase();
-  return name.endsWith('.psd') || name.endsWith('.psb') || file.type.toLowerCase() === PHOTOSHOP_MIME_TYPE;
-}
-
 export function photoshopDownloadName(document: Pick<Document, 'name'>): string {
   return sanitizeBaseName(document.name || 'Untitled') + '.psd';
 }

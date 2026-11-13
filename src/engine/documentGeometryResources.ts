@@ -1,5 +1,4 @@
 import {
-  agentDocumentGeometryResourceBundleByteLength,
   normalizeAgentDocumentGeometryResourceBundle,
   normalizeAgentDocumentGeometryResourcePlan,
   type AgentDocumentGeometryResourceBundle,
@@ -299,14 +298,6 @@ export function transformDocumentGeometryResourceBundle(
   }
 }
 
-function gpuBytes(snapshot: RawTextureSnapshot): number {
-  const values = snapshot.width * snapshot.height * 4;
-  const bytesPerValue = snapshot.storage === 'rgba16f-float32' ? 2 : 1;
-  const bytes = values * bytesPerValue;
-  if (!Number.isSafeInteger(bytes)) throw new Error('Document geometry staged texture bytes are unsafe.');
-  return bytes;
-}
-
 function checkedBytes(value: number, label: string): number {
   if (!Number.isSafeInteger(value) || value < 0) throw new Error(label + ' is unsafe.');
   return value;
@@ -362,23 +353,4 @@ export function estimateDocumentGeometryResourceByteAccounting(
     verificationReadbackBytes,
     affectedResourcePeakBytes: checkedBytes(incrementalPeakBytes + predecessorGpuBytes, 'Document geometry affected resource peak bytes'),
   });
-}
-
-/** Postcondition accounting from exact captured bundles; compare it with metadata admission. */
-export function documentGeometryResourceByteAccounting(
-  work: DocumentGeometryResourceWork,
-  beforeInput: AgentDocumentGeometryResourceBundle,
-  afterInput: AgentDocumentGeometryResourceBundle,
-  maxBytes: number,
-): DocumentGeometryResourceByteAccounting {
-  const before = normalizeAgentDocumentGeometryResourceBundle(work.beforePlan, beforeInput, maxBytes);
-  const after = normalizeAgentDocumentGeometryResourceBundle(work.afterPlan, afterInput, maxBytes);
-  const beforeBytes = agentDocumentGeometryResourceBundleByteLength(work.beforePlan, before, maxBytes);
-  const afterBytes = agentDocumentGeometryResourceBundleByteLength(work.afterPlan, after, maxBytes);
-  const stagedGpuBytes = after.entries.reduce((total, entry) => total + (entry.source ? gpuBytes(entry.source) : 0) + (entry.mask ? gpuBytes(entry.mask) : 0), 0);
-  const predecessorGpuBytes = before.entries.reduce((total, entry) => total + (entry.source ? gpuBytes(entry.source) : 0) + (entry.mask ? gpuBytes(entry.mask) : 0), 0);
-  const verificationReadbackBytes = after.entries.reduce((largest, entry) => Math.max(largest, entry.source?.data.byteLength ?? 0, entry.mask?.data.byteLength ?? 0), 0);
-  const incrementalPeakBytes = checkedBytes(beforeBytes + afterBytes + stagedGpuBytes + verificationReadbackBytes, 'Document geometry incremental peak bytes');
-  const retainedCpuBytes = checkedBytes(beforeBytes + afterBytes, 'Document geometry retained CPU bytes');
-  return Object.freeze({ retainedCpuBytes, incrementalPeakBytes, predecessorGpuBytes, stagedGpuBytes, verificationReadbackBytes, affectedResourcePeakBytes: checkedBytes(incrementalPeakBytes + predecessorGpuBytes, 'Document geometry affected resource peak bytes') });
 }

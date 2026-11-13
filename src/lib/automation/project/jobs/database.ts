@@ -31,7 +31,6 @@ import {
   type AutomationJobsPolicy,
   type AutomationJobStatus,
   type AutomationJobSubmission,
-  type AutomationJobSystemEventPayload,
   type AutomationJobWorkerEventPayload,
 } from './types';
 import { isExactDataRecord } from '@/lib/automation/guards';
@@ -259,11 +258,6 @@ export interface InteractiveRunCheckpointRecord {
 export interface InteractiveRunJobSnapshot {
   job: AutomationJobRecord;
   checkpoint: Readonly<InteractiveRunCheckpointV1>;
-}
-
-export interface InteractiveRunJobListResult {
-  runs: InteractiveRunJobSnapshot[];
-  corruptCount: number;
 }
 
 export type InteractiveRunJobCreateResult =
@@ -896,44 +890,6 @@ export class AutomationJobsDatabase {
     const loaded = await this.loadInteractiveRunJob(jobId);
     if (loaded.status !== 'loaded') return loaded;
     return loaded.run.checkpoint.checkpointDigest === expectedCheckpointDigest ? loaded : { status: 'conflict' };
-  }
-
-  /** Returns bounded, newest-first interactive recovery records. */
-  async listInteractiveRunJobs(): Promise<InteractiveRunJobListResult> {
-    const raw = await this.transact(
-      [AUTOMATION_JOBS_STORE, AUTOMATION_INTERACTIVE_RUN_CHECKPOINTS_STORE],
-      'readonly',
-      async ({ store }) => Promise.all([
-        requestResult(store(AUTOMATION_JOBS_STORE).getAll()),
-        requestResult(store(AUTOMATION_INTERACTIVE_RUN_CHECKPOINTS_STORE).getAll()),
-      ]),
-    );
-    const interactiveJobs = new Map<string, AutomationJobRecord>();
-    let corruptCount = 0;
-    for (const value of raw[0]) {
-      const job = decodeAutomationJobRecord(value);
-      if (job && isInteractiveRunJob(job)) interactiveJobs.set(job.id, job);
-      else if (!job) corruptCount += 1;
-    }
-    const runs: InteractiveRunJobSnapshot[] = [];
-    const pairedJobIds = new Set<string>();
-    for (const value of raw[1]) {
-      const record = await decodeInteractiveRunCheckpointRecord(value);
-      const job = record ? interactiveJobs.get(record.jobId) : undefined;
-      if (!record || !job) {
-        corruptCount += 1;
-        continue;
-      }
-      pairedJobIds.add(job.id);
-      runs.push({ job, checkpoint: record.checkpoint });
-    }
-    for (const jobId of interactiveJobs.keys()) if (!pairedJobIds.has(jobId)) corruptCount += 1;
-    runs.sort((left, right) => right.job.updatedAt - left.job.updatedAt || left.job.id.localeCompare(right.job.id));
-    if (runs.length > this.policy.maxInteractiveRunJobs) {
-      corruptCount += runs.length - this.policy.maxInteractiveRunJobs;
-      runs.length = this.policy.maxInteractiveRunJobs;
-    }
-    return { runs, corruptCount };
   }
 
   /**
@@ -1976,15 +1932,10 @@ export class AutomationJobsDatabase {
     return this.appendEventRecord(jobId, payload, fence);
   }
 
-  async appendSystemEvent(jobId: string, payload: AutomationJobSystemEventPayload): Promise<AutomationJobEventRecord> {
-    if (!['lifecycle', 'control'].includes(payload.type)) throw new Error('Only lifecycle and control events may be appended without a worker fence.');
-    return this.appendEventRecord(jobId, payload, null);
-  }
-
   private async appendEventRecord(
     jobId: string,
     payload: AutomationJobEventPayload,
-    fence: AutomationJobFence | null,
+    fence: AutomationJobFence,
   ): Promise<AutomationJobEventRecord> {
     assertDurableAutomationMetadataSafe(payload, 'event');
     return this.transact([AUTOMATION_JOBS_STORE, AUTOMATION_JOB_EVENTS_STORE, AUTOMATION_JOB_ITEMS_STORE], 'readwrite', async ({ store }) => {
@@ -1994,19 +1945,8 @@ export class AutomationJobsDatabase {
       const record = decodeAutomationJobRecord(raw);
       if (!record) throw new Error('Cannot append an event to a corrupt automation job.');
       const now = this.now;
-      if (fence !== null && !isLeaseCurrent(record, fence, now)) {
+      if (!isLeaseCurrent(record, fence, now)) {
         throw new Error('Worker event rejected because its lease or fencing token is no longer current.');
-      }
-      if (fence === null && payload.type === 'lifecycle' && payload.to !== record.status) {
-        throw new Error('Lifecycle event does not match the job’s durable status.');
-      }
-      if (fence === null && payload.type === 'control') {
-        const matchesControl = payload.request === 'pause'
-          ? record.status === 'paused' || record.control.kind === 'pause'
-          : payload.request === 'cancel'
-            ? record.status === 'cancelled' || record.control.kind === 'cancel'
-            : record.status === 'queued' && record.attempts.length > 0;
-        if (!matchesControl) throw new Error('Control event does not match the job’s durable control state.');
       }
       if (record.nextEventSequence >= this.policy.maxEventsPerJob) {
         throw new Error(`Automation job already has the maximum ${this.policy.maxEventsPerJob} events.`);
@@ -2331,34 +2271,6 @@ export class AutomationJobsDatabase {
       if (await readProjectIncarnationV1(projectId) !== incarnation) return { status: 'unavailable' };
       return { status: 'ready', records: Object.freeze(records.sort((left, right) => right.updatedAt - left.updatedAt || left.id.localeCompare(right.id))), unknownRecords };
     } catch { return { status: 'unavailable' }; }
-  }
-
-  /** Explicit discard retires only the displayed creation/revision; GC may later reclaim it. */
-  async retireSeriesDraftRecordV1(id: string, expected: Readonly<{ incarnation: string; revision: number }>): Promise<boolean> {
-    const identity = { incarnation: expected.incarnation, revision: expected.revision };
-    const { verifySeriesDraftRecordV1 } = await import('@/lib/automation/agent/creativePartner/series/seriesPersistence');
-    const raw: unknown = await this.transact(AUTOMATION_SERIES_DRAFTS_STORE, 'readonly', async ({ store }) =>
-      requestResult(store(AUTOMATION_SERIES_DRAFTS_STORE).get(id)));
-    const record = await verifySeriesDraftRecordV1(raw);
-    if (!record || record.incarnation !== identity.incarnation || record.revision !== identity.revision
-      || record.payload.version === 'series-publication-journal-v1' && ['running', 'stopping', 'uncertain'].includes(record.payload.status)
-      || record.payload.version === 'series-preparation-state-v1' && ['preparing', 'stopping'].includes(record.payload.status)
-      || record.payload.version === 'series-put-back-journal-v1' && ['dispatching', 'uncertain'].includes(record.payload.status)) return false;
-    const updatedAt = Math.max(this.now, record.updatedAt);
-    const retired = await verifySeriesDraftRecordV1({ ...record, revision: record.revision + 1, updatedAt, retiredAt: updatedAt });
-    if (!retired) return false;
-    return this.transact(AUTOMATION_SERIES_DRAFTS_STORE, 'readwrite', async ({ store }) => {
-      const drafts = store(AUTOMATION_SERIES_DRAFTS_STORE);
-      if (JSON.stringify(await requestResult(drafts.get(id))) !== JSON.stringify(raw)) return false;
-      await requestResult(drafts.put(retired)); return true;
-    });
-  }
-
-  /** Explicit erase; deleting the containing Jobs database also covers this store. */
-  async clearSeriesDraftStorageV1(): Promise<void> {
-    await this.transact(AUTOMATION_SERIES_DRAFTS_STORE, 'readwrite', async ({ store }) => {
-      await requestResult(store(AUTOMATION_SERIES_DRAFTS_STORE).clear());
-    });
   }
 
   async garbageCollectSeriesDraftsV1(): Promise<number> {
