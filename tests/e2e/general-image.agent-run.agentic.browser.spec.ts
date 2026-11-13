@@ -11,13 +11,21 @@ import { GENERAL_IMAGE_METHODS_COPY as METHODS_COPY } from '@/ui/automation/agen
 import { GENERAL_IMAGE_INSPECTOR_COPY as INSPECTOR_COPY } from '@/ui/automation/agentRun/generalImage/generalImageInspectorCopy';
 import { GENERAL_IMAGE_RECOVERY_COPY as RECOVERY_COPY } from '@/ui/automation/agentRun/generalImage/generalImageRecoveryCopy';
 import { isRecord } from '@/lib/guards';
-import { GENERAL_IMAGE_LIMITS, GENERAL_IMAGE_PROTOCOL } from '@/lib/automation/generalImage/types';
+import { GENERAL_IMAGE_DELIVERY_GATE_SCHEMA } from '@/lib/automation/generalImage/deliveryGateTypes';
+import { GENERAL_IMAGE_FINAL_INSPECTION_FEEDBACK } from '@/lib/automation/generalImage/criticInspectionFeedback';
+import { GENERAL_IMAGE_LIMITS, GENERAL_IMAGE_MODEL_CALL_CAPACITY_SCHEMA, GENERAL_IMAGE_PROTOCOL } from '@/lib/automation/generalImage/types';
 import type { GeneralImageExperimentRequest, GeneralImageModelRequest, GeneralImagePixels } from '@/lib/automation/generalImage/types';
 
 const worker = 'http://127.0.0.1:48732';
 const pairing = `${worker}/#${'a'.repeat(64)}`;
 const routingPolicy = { policyId: 'd'.repeat(64), plannerProvider: 'openai' as const, plannerAdapterRevision: 'openai-responses-v1' as const, routine: { model: 'fixture-routine', maxCostMicrosPerCall: 21_000 }, repair: { model: 'fixture-repair', maxCostMicrosPerCall: 210_000 }, critic: { model: 'fixture-critic', maxCostMicrosPerCall: 21_000 }, 'expert-critic': { model: 'fixture-expert-critic', maxCostMicrosPerCall: 210_000 }, maxRepairCallsPerTask: 8, maxConcurrentModelCalls: 4, maxInputTokens: 64_000, maxOutputTokens: 8192 };
-const status = { version: GENERAL_IMAGE_PROTOCOL, workerId: 'browser-fixture', runtime: 'ready', provider: 'openai', model: routingPolicy.routine.model, modelRouting: routingPolicy, providerReady: true, imageService: null };
+// Every status ask carries the capacity feature and the client refuses a worker that does not answer it ready
+// (scripts/generalImageWorker/service.ts adds the same object). The fixture offers no optional feature, so the
+// client walks its status ladder down to the base ask, which still requires this capability.
+const status = { version: GENERAL_IMAGE_PROTOCOL, workerId: 'browser-fixture', runtime: 'ready', provider: 'openai', model: routingPolicy.routine.model, modelRouting: routingPolicy, providerReady: true, imageService: null, modelCallCapacity: { version: GENERAL_IMAGE_MODEL_CALL_CAPACITY_SCHEMA, ready: true } };
+// Pairing also reads the identity-check status and fails closed on anything it cannot parse. This is what a current
+// worker without SAM answers (scripts/generalImageWorker/deliveryGate.ts), so no task here runs a delivery gate.
+const deliveryGateWithoutSegmentation = { version: GENERAL_IMAGE_DELIVERY_GATE_SCHEMA, ready: false, segmentation: null, gateVersion: 1 };
 
 function withModelReceipt(request: GeneralImageModelRequest, response: unknown): unknown {
   const route = request.routing.route;
@@ -173,7 +181,8 @@ async function expectCaptionOrder(panel: Locator, reviewDetails: Locator, candid
   const stage = panel.locator('section[data-general-image-stage]').first();
   const outcome = panel.getByRole('region', { name: COPY.outcome, exact: true });
   const progress = panel.getByRole('region', { name: PROGRESS_COPY.progress, exact: true });
-  const ordered = [stage, outcome, progress, reviewDetails, candidates];
+  // The review basis now sits in the task's Details disclosure, after the Results list.
+  const ordered = [stage, outcome, progress, candidates, reviewDetails];
   for (const [earlier, later] of ordered.slice(0, -1).map((item, index) => [item, ordered[index + 1]!] as const)) {
     const laterHandle = await later.elementHandle();
     expect(laterHandle, 'caption landmark needs a DOM element').not.toBeNull();
@@ -298,7 +307,8 @@ test('general task repairs a candidate and publishes exact transparent output wi
   await page.route(`${worker}/v1/**`, async route => {
     const path = new URL(route.request().url()).pathname;
     let response: unknown = { ok: true };
-    if (path.endsWith('/status')) response = status;
+    if (path === '/v1/status') response = status;
+    if (path === '/v1/delivery-gate/status') response = deliveryGateWithoutSegmentation;
     if (path.endsWith('/turn')) {
       const request = route.request().postDataJSON() as GeneralImageModelRequest;
       turns.push(request);
@@ -323,7 +333,11 @@ test('general task repairs a candidate and publishes exact transparent output wi
   });
   await prepare(page);
   const initialPanel = page.locator('[data-general-image-task="true"]');
-  await initialPanel.getByRole('button', { name: SETUP_COPY.useCurrentPhoto, exact: true }).focus();
+  // ASK5 moved Add Reference and Add Mask into the More Options disclosure (open here: it follows the remembered
+  // details preference the init script sets), so the keyboard walk starts at that disclosure's summary.
+  const moreOptions = initialPanel.locator('[data-general-image-more-setup="true"]');
+  await expect(moreOptions).toHaveAttribute('open', '');
+  await moreOptions.locator(':scope > summary').filter({ hasText: SETUP_COPY.moreOptions }).focus();
   await page.keyboard.press('Tab');
   const referenceInput = initialPanel.getByLabel(SETUP_COPY.addReference, { exact: true });
   await expect(referenceInput).toBeFocused();
@@ -335,9 +349,11 @@ test('general task repairs a candidate and publishes exact transparent output wi
   await expect(panel.getByRole('region', { name: COPY.candidates, exact: true }).getByRole('button', { pressed: true })).toHaveCount(1);
   await expect(phaseStatus(panel, 'ready')).toBeVisible();
   expect(turns.map(turn => turn.role)).toEqual(['planner', 'critic', 'planner', 'critic']);
-  expect(turns.map(turn => turn.routing.route)).toEqual(['repair', 'critic', 'repair', 'critic']);
-  expect(turns.map(turn => turn.routing.reason)).toEqual(['method-development', 'critic', 'candidate-revision', 'critic']);
-  expect(turns.every(turn => turn.routingPolicyId === routingPolicy.policyId && turn.maxModelCostMicros === 5_000_000)).toBe(true);
+  // An ordinary task opens on routine planning (59325b276); only the revision after the critic's revise goes to repair.
+  expect(turns.map(turn => turn.routing.route)).toEqual(['routine', 'critic', 'repair', 'critic']);
+  expect(turns.map(turn => turn.routing.reason)).toEqual(['routine', 'critic', 'candidate-revision', 'critic']);
+  // The setup form's default model allowance is $1.50.
+  expect(turns.every(turn => turn.routingPolicyId === routingPolicy.policyId && turn.maxModelCostMicros === 1_500_000)).toBe(true);
   await panel.getByText(PROGRESS_COPY.details, { exact: true }).click();
   await panel.getByText(PROGRESS_COPY.modelReceipts, { exact: true }).click();
   await expect(panel.getByText(routingPolicy.repair.model, { exact: false }).last()).toBeVisible();
@@ -378,7 +394,8 @@ test('Stop rejects a late computation without changing native history', async ({
   await page.route(`${worker}/v1/**`, async route => {
     const path = new URL(route.request().url()).pathname;
     let response: unknown = { ok: true };
-    if (path.endsWith('/status')) response = status;
+    if (path === '/v1/status') response = status;
+    if (path === '/v1/delivery-gate/status') response = deliveryGateWithoutSegmentation;
     if (path.endsWith('/turn')) response = { kind: 'experiment', program: 'def edit(images, context):\n    return {"pixels": images["source"].copy()}', explanation: 'Test a local method.' };
     if (path.endsWith('/experiment')) {
       computing = true;
@@ -419,7 +436,8 @@ test('investigation shares admitted findings and exact close-ups while keeping t
     const path = new URL(route.request().url()).pathname;
     let response: unknown = { ok: true };
     let code = 200;
-    if (path.endsWith('/status')) response = status;
+    if (path === '/v1/status') response = status;
+    if (path === '/v1/delivery-gate/status') response = deliveryGateWithoutSegmentation;
     if (path.endsWith('/turn')) {
       const request = route.request().postDataJSON() as GeneralImageModelRequest;
       turns.push(request);
@@ -462,7 +480,13 @@ test('investigation shares admitted findings and exact close-ups while keeping t
     expect(turn.observations).toEqual([]);
     expect(JSON.stringify(turn)).not.toContain('author-only');
   }
-  expect(turns[4]!.previews.some(preview => preview.role === 'candidate' && preview.crop?.width === 3)).toBe(true);
+  // The critic's first review already carries a native full-frame crop of this 32 x 24 result, so its 3 x 4 close-up shows
+  // no new pixels: it is admitted as redundant (2d1937252), nothing is re-captured, and the critic gets one inspection-free verdict.
+  expect(turns[3]!.previews.some(preview => preview.role === 'candidate' && preview.width === 32 && preview.crop?.x === 0 && preview.crop.y === 0 && preview.crop.width === 32 && preview.crop.height === 24)).toBe(true);
+  expect(turns[4]!.previews.some(preview => preview.role === 'candidate' && preview.crop?.width === 3)).toBe(false);
+  expect(turns[4]!.previews).toEqual(turns[3]!.previews);
+  expect(turns[4]!.feedback).toBe(GENERAL_IMAGE_FINAL_INSPECTION_FEEDBACK);
+  expect(turns[4]!.remainingInspections).toBe(0);
   expect(turns[5]!.previews).toEqual(turns[4]!.previews);
   await expect(panel.getByText(COPY.localFindings, { exact: true })).toBeVisible();
   expect(await page.evaluate(() => window.gimpshopAutomation?.getStatus().history.undoCount)).toBe(0);
@@ -480,7 +504,8 @@ test('repair feedback stays bounded through inspection and measurement while an 
   await page.route(`${worker}/v1/**`, async route => {
     const path = new URL(route.request().url()).pathname;
     let response: unknown = { ok: true };
-    if (path.endsWith('/status')) response = status;
+    if (path === '/v1/status') response = status;
+    if (path === '/v1/delivery-gate/status') response = deliveryGateWithoutSegmentation;
     if (path.endsWith('/turn')) {
       const request = route.request().postDataJSON() as GeneralImageModelRequest;
       turns.push(request);
@@ -560,7 +585,8 @@ test('withheld visual evidence requires explicit human review before native publ
   await page.route(`${worker}/v1/**`, async route => {
     const path = new URL(route.request().url()).pathname;
     let response: unknown = { ok: true };
-    if (path.endsWith('/status')) response = status;
+    if (path === '/v1/status') response = status;
+    if (path === '/v1/delivery-gate/status') response = deliveryGateWithoutSegmentation;
     if (path.endsWith('/turn')) {
       turns.push(route.request().postDataJSON() as GeneralImageModelRequest);
       response = { kind: 'experiment', program: 'def edit(images, context):\n    return {"pixels": images["source"].copy()}', explanation: 'Make a detached candidate.' };
@@ -597,7 +623,7 @@ test('withheld visual evidence requires explicit human review before native publ
   const beforeClip = await clip.evaluate(element => getComputedStyle(element).clipPath);
   await swipe.focus();
   await page.keyboard.press('ArrowRight');
-  await expect(swipe).toHaveAttribute('aria-valuetext', /Candidate/);
+  await expect(swipe).toHaveAttribute('aria-valuetext', `51% ${COMPARE_COPY.candidateSide}`);
   await expect.poll(() => clip.evaluate(element => getComputedStyle(element).clipPath)).not.toBe(beforeClip);
   await selectComparisonMode(comparison, COPY.compareToggle);
   await inspection.getByRole('button', { name: COMPARE_COPY.showingCandidate, exact: true }).click();
@@ -625,7 +651,10 @@ test('withheld visual evidence requires explicit human review before native publ
   await keep.click();
   await expect.poll(() => page.evaluate(() => window.gimpshopAutomation?.getStatus().history.undoCount)).toBe(1);
   await panel.getByRole('button', { name: COPY.close, exact: true }).click();
-  await expect(page.getByRole('button', { name: COPY.launch, exact: true })).toBeFocused();
+  // Once a task has been set up by hand the engine stays remembered for the session (6c76df988), so the same entry
+  // button that receives focus back now reads Engine Options.
+  const entry = page.getByRole('region', { name: COPY.launch, exact: true });
+  await expect(entry.getByRole('button', { name: COPY.engineOptions, exact: true })).toBeFocused();
 });
 
 test('compound assignment keeps overlay and transparency steps with current-source capture and two native Undo/Redo entries', async ({ page }, testInfo) => {
@@ -640,7 +669,8 @@ test('compound assignment keeps overlay and transparency steps with current-sour
   await page.route(`${worker}/v1/**`, async route => {
     const path = new URL(route.request().url()).pathname;
     let response: unknown = { ok: true };
-    if (path.endsWith('/status')) response = status;
+    if (path === '/v1/status') response = status;
+    if (path === '/v1/delivery-gate/status') response = deliveryGateWithoutSegmentation;
     if (path.endsWith('/turn')) {
       const request = route.request().postDataJSON() as GeneralImageModelRequest;
       turns.push(request);
@@ -743,7 +773,8 @@ test('all requirements completes one task from an incumbent reference and keeps 
   await page.route(`${worker}/v1/**`, async route => {
     const path = new URL(route.request().url()).pathname;
     let response: unknown = { ok: true };
-    if (path.endsWith('/status')) response = status;
+    if (path === '/v1/status') response = status;
+    if (path === '/v1/delivery-gate/status') response = deliveryGateWithoutSegmentation;
     if (path.endsWith('/turn')) {
       const request = route.request().postDataJSON() as GeneralImageModelRequest;
       turns.push(request);
@@ -831,6 +862,10 @@ test('all requirements completes one task from an incumbent reference and keeps 
   const reviewDetails = reviewBasis.locator('..');
   const reviewSummary = reviewDetails.locator('summary').filter({ hasText: COPY.reviewBasis });
   const taskUsageSummary = panel.locator('summary').filter({ hasText: PROGRESS_COPY.details });
+  const taskDetails = panel.locator('details[data-general-image-details="true"]');
+  const taskDetailsSummary = taskDetails.locator(':scope > summary');
+  await expect(taskDetails).toHaveAttribute('open', '');
+  await expect(taskDetailsSummary).toHaveText(COPY.details);
   await expectCaptionOrder(panel, reviewDetails, candidates);
   await expect(candidates.locator('details')).toHaveCount(0);
   await expect(reviewDetails.getByRole('button', { name: REVIEW_COPY.open, exact: true })).toHaveCount(1);
@@ -851,15 +886,24 @@ test('all requirements completes one task from an incumbent reference and keeps 
   await expect(inspector).toBeFocused();
   await page.keyboard.press('Tab');
   await expect(panel.getByRole('button', { name: RECOVERY_COPY.viewWorking, exact: true })).toBeFocused();
-  await page.keyboard.press('Tab');
-  await expect(panel.getByRole('button', { name: METHODS_COPY.open, exact: true })).toBeFocused();
+  // Reading order after the status: task usage, the Results list, then the Details disclosure (open here) that holds
+  // Methods Used and the review basis.
   await page.keyboard.press('Tab');
   await expect(taskUsageSummary).toBeFocused();
   await page.keyboard.press('Tab');
-  await expect(reviewSummary).toBeFocused();
-  await page.keyboard.press('Tab');
   await expect(firstCandidate).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(secondCandidate).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(taskDetailsSummary).toBeFocused();
+  await page.keyboard.press('Tab');
+  const methods = panel.getByRole('button', { name: METHODS_COPY.open, exact: true });
+  await expect(methods).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(reviewSummary).toBeFocused();
   await page.keyboard.press('Shift+Tab');
+  await expect(methods).toBeFocused();
+  await page.keyboard.press('Tab');
   await expect(reviewSummary).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(reviewDetails).toHaveAttribute('open', '');
@@ -901,7 +945,8 @@ test('the cost field keeps its exact name and allowance description before and a
   await page.route(`${worker}/v1/**`, async route => {
     const path = new URL(route.request().url()).pathname;
     let response: unknown = { ok: true };
-    if (path.endsWith('/status')) response = workerWithImageService;
+    if (path === '/v1/status') response = workerWithImageService;
+    if (path === '/v1/delivery-gate/status') response = deliveryGateWithoutSegmentation;
     if (path.endsWith('/turn')) {
       const request = route.request().postDataJSON() as GeneralImageModelRequest;
       response = request.role === 'critic'
@@ -938,7 +983,8 @@ test('an overdue ready task refuses a direction before its deadline timer runs a
   await page.route(`${worker}/v1/**`, async route => {
     const path = new URL(route.request().url()).pathname;
     let response: unknown = { ok: true };
-    if (path.endsWith('/status')) response = status;
+    if (path === '/v1/status') response = status;
+    if (path === '/v1/delivery-gate/status') response = deliveryGateWithoutSegmentation;
     if (path.endsWith('/turn')) {
       const request = route.request().postDataJSON() as GeneralImageModelRequest;
       turns.push(request);
@@ -1009,7 +1055,8 @@ test('Keep Going continues from an accepted result without resetting the bounded
   await page.route(`${worker}/v1/**`, async route => {
     const path = new URL(route.request().url()).pathname;
     let response: unknown = { ok: true };
-    if (path.endsWith('/status')) response = status;
+    if (path === '/v1/status') response = status;
+    if (path === '/v1/delivery-gate/status') response = deliveryGateWithoutSegmentation;
     if (path.endsWith('/turn')) {
       const request = route.request().postDataJSON() as GeneralImageModelRequest;
       turns.push(request);
@@ -1055,7 +1102,8 @@ test('zero-change and repeated rejected candidates skip critic calls while the p
   await page.route(`${worker}/v1/**`, async route => {
     const path = new URL(route.request().url()).pathname;
     let response: unknown = { ok: true };
-    if (path.endsWith('/status')) response = status;
+    if (path === '/v1/status') response = status;
+    if (path === '/v1/delivery-gate/status') response = deliveryGateWithoutSegmentation;
     if (path.endsWith('/turn')) {
       const request = route.request().postDataJSON() as GeneralImageModelRequest;
       turns.push(request);
@@ -1102,13 +1150,12 @@ test('a clarification keeps the question current, sends exact option and freefor
   const finishQuestion = 'What finish should the repaired object use?';
   const freeformAnswer = 'Use a matte finish with a subtle warm highlight.';
   const remainingRequirement = 'Confirm the requested finish.';
-  const candidatePlanner = deferred<void>();
-  let candidatePlannerEntered = false;
   let planners = 0;
   await page.route(`${worker}/v1/**`, async route => {
     const path = new URL(route.request().url()).pathname;
     let response: unknown = { ok: true };
-    if (path.endsWith('/status')) response = status;
+    if (path === '/v1/status') response = status;
+    if (path === '/v1/delivery-gate/status') response = deliveryGateWithoutSegmentation;
     if (path.endsWith('/turn')) {
       const request = route.request().postDataJSON() as GeneralImageModelRequest;
       turns.push(request);
@@ -1119,7 +1166,7 @@ test('a clarification keeps the question current, sends exact option and freefor
         response = planners === 1
           ? { kind: 'plan', requirements: ['Repair the object while preserving its established framing.', remainingRequirement], summary: 'Keep the accepted repair while confirming its finish.' }
           : planners === 2
-            ? (candidatePlannerEntered = true, await candidatePlanner.promise, { kind: 'experiment', program: 'def edit(images, context):\n    return {"pixels": images["source"].copy()}', explanation: 'Return one bounded candidate.', requirementIds: ['req-1'] })
+            ? { kind: 'experiment', program: 'def edit(images, context):\n    return {"pixels": images["source"].copy()}', explanation: 'Return one bounded candidate.', requirementIds: ['req-1'] }
             : planners === 3
               ? { kind: 'question', question: framingQuestion, options: [retainedFraming, tighterFraming] }
               : planners === 4
@@ -1137,9 +1184,11 @@ test('a clarification keeps the question current, sends exact option and freefor
 
   await prepare(page);
   const panel = await start(page, true, 'Repair the object while preserving its established framing.');
-  await expect.poll(() => candidatePlannerEntered).toBe(true);
-  await selectTaskPace(panel, 'until-complete');
-  candidatePlanner.resolve();
+  // A clarification reaches the person only while someone is there to answer: under All requirements pace the host answers the
+  // first question itself and a second one ends the task (55c100535). So the default pace stops at the accepted working result
+  // and Keep Going, which keeps the pace, carries the same task on to the planner's questions.
+  await expect(panel.getByRole('button', { name: ACTION_COPY.keepGoing, exact: true })).toBeEnabled();
+  await panel.getByRole('button', { name: ACTION_COPY.keepGoing, exact: true }).click();
   const actionBar = panel.locator('[data-general-image-action-bar]');
   const question = panel.getByRole('region', { name: COPY.question, exact: true });
   const answer = actionBar.getByRole('textbox', { name: COPY.answer, exact: true });
@@ -1208,7 +1257,8 @@ test('a deferred planner keeps the captured source staged until a real selected 
   await page.route(`${worker}/v1/**`, async route => {
     const path = new URL(route.request().url()).pathname;
     let response: unknown = { ok: true };
-    if (path.endsWith('/status')) response = status;
+    if (path === '/v1/status') response = status;
+    if (path === '/v1/delivery-gate/status') response = deliveryGateWithoutSegmentation;
     if (path.endsWith('/turn')) {
       const request = route.request().postDataJSON() as GeneralImageModelRequest;
       if (request.role === 'planner') {
@@ -1294,7 +1344,8 @@ test('a stopped continuation retains its kept step and rejects a late planner be
     const path = new URL(route.request().url()).pathname;
     let response: unknown = { ok: true };
     let delayed = false;
-    if (path.endsWith('/status')) response = status;
+    if (path === '/v1/status') response = status;
+    if (path === '/v1/delivery-gate/status') response = deliveryGateWithoutSegmentation;
     if (path.endsWith('/turn')) {
       const request = route.request().postDataJSON() as GeneralImageModelRequest;
       turns.push(request);
@@ -1355,7 +1406,8 @@ test('a held candidate queues only the latest direction and delivers it when rev
   await page.route(`${worker}/v1/**`, async route => {
     const path = new URL(route.request().url()).pathname;
     let response: unknown = { ok: true };
-    if (path.endsWith('/status')) response = status;
+    if (path === '/v1/status') response = status;
+    if (path === '/v1/delivery-gate/status') response = deliveryGateWithoutSegmentation;
     if (path.endsWith('/turn')) {
       const request = route.request().postDataJSON() as GeneralImageModelRequest;
       turns.push(request);
@@ -1433,7 +1485,8 @@ test('each-candidate pace permits human Keep from held and preserves native Undo
   await page.route(`${worker}/v1/**`, async route => {
     const path = new URL(route.request().url()).pathname;
     let response: unknown = { ok: true };
-    if (path.endsWith('/status')) response = status;
+    if (path === '/v1/status') response = status;
+    if (path === '/v1/delivery-gate/status') response = deliveryGateWithoutSegmentation;
     if (path.endsWith('/turn')) {
       const request = route.request().postDataJSON() as GeneralImageModelRequest;
       if (request.role === 'planner') { await planner.promise; response = { kind: 'experiment', program: 'def edit(images, context):\n    return {"pixels": images["source"].copy()}', explanation: 'Return a reviewed candidate.' }; }
