@@ -12,7 +12,11 @@ export const PANEL_DOCK_KEYBOARD_STEP = 16;
 export const PANEL_DOCK_KEYBOARD_LARGE_STEP = 48;
 export const PANEL_DOCK_NARROW_MAX_WIDTH = 699;
 
-export const PRO_PANEL_DOCK_DEFAULT_SPLIT_PERCENT = 46;
+// 58/42 of the height below the split handle gives the Inspector group at least 40% of the
+// whole dock on any dock taller than ~505px (1280x720 and up): the Inspector is the
+// selected layer's controls and has the deepest body, so it gets the room by need.
+// PanelDock's stack floor holds the same 40% (its `60%` track bound).
+export const PRO_PANEL_DOCK_DEFAULT_SPLIT_PERCENT = 58;
 export const PRO_PANEL_DOCK_MIN_SPLIT_PERCENT = 28;
 export const PRO_PANEL_DOCK_MAX_SPLIT_PERCENT = 72;
 export const PRO_PANEL_DOCK_KEYBOARD_STEP = 4;
