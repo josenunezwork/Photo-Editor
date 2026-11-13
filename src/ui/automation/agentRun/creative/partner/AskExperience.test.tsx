@@ -31,12 +31,15 @@ describe('Ask controlled continuity and admission', () => {
     expect(screen.queryByRole('button', { name: ASK_COPY.trySample })).toBeNull();
   });
 
-  it('keeps the older workspace inside More Options after a request exists too', () => {
+  it('keeps the older workspace, the switcher and involvement inside More Options after a request exists too', () => {
     render(<AskExperience {...props({ slots: { legacySwitch: <section aria-label="Older workspace">Agent Run offer</section> } })} />);
     const advanced = screen.getByText(ASK_COPY.moreOptions).closest('details')!;
     expect(advanced.open).toBe(false);
-    // After a request the switcher is back in the header, so it is not repeated in the disclosure.
-    expect(within(advanced).queryByRole('navigation', { name: ASK_COPY.bodyNavigation })).toBeNull();
+    // UX10 A1: after a request the switcher and involvement stay in the disclosure; the header does not repeat them.
+    expect(within(advanced).getByRole('navigation', { name: ASK_COPY.bodyNavigation })).toBeTruthy();
+    expect(within(advanced).getByRole('combobox')).toBeTruthy();
+    expect(screen.getAllByRole('navigation', { name: ASK_COPY.bodyNavigation })).toHaveLength(1);
+    expect(document.querySelector('[data-ask-header="true"] [data-ask-header-secondary]')).toBeNull();
     expect(within(advanced).getByRole('region', { name: 'Older workspace' })).toBeTruthy();
     expect(screen.getAllByText('Agent Run offer')).toHaveLength(1);
   });
@@ -172,8 +175,9 @@ describe('Ask controlled continuity and admission', () => {
     expect(screen.getByText('Ready for your next direction.').className).toContain('sr-only');
   });
 
-  it('shows the engine entry once More Options is open or a request has been sent, without remounting it', () => {
+  it('shows the engine entry once More Options is open or a request the quick edits cannot serve was sent, without remounting it', () => {
     const view = creativeAssignmentViewFixtureV1({ brief: null });
+    const refused = creativeAssignmentViewFixtureV1({ brief: null, refusal: 'unsupported' });
     const entry = <section aria-label="Engine entry"><button type="button">Set Up</button></section>;
     const rendered = render(<AskExperience {...props({ view, slots: { workspaceSwitch: entry } })} />);
     const section = screen.getByRole('region', { hidden: true, name: 'Engine entry' });
@@ -187,6 +191,9 @@ describe('Ask controlled continuity and admission', () => {
     expect(section.closest('[hidden]')).not.toBeNull();
     rendered.rerender(<AskExperience {...props({ view, slots: { workspaceSwitch: entry }, draft: { text: 'Put it on white', context: view.inputContext } })} />);
     fireEvent.click(document.querySelector<HTMLButtonElement>('button[type="submit"]')!);
+    // UX10: a request the quick edits serve is not answered with the engine.
+    expect(section.closest('[hidden]')).not.toBeNull();
+    rendered.rerender(<AskExperience {...props({ view: refused, slots: { workspaceSwitch: entry }, draft: { text: 'Put it on white', context: view.inputContext } })} />);
     expect(screen.getByRole('region', { name: 'Engine entry' })).toBe(section);
     expect(section.closest('[hidden]')).toBeNull();
   });
@@ -347,7 +354,7 @@ describe('Ask controlled continuity and admission', () => {
     expect(input.onDraftChange).not.toHaveBeenCalled();
   });
 
-  it('leaves marking to the active area review and disables new marking during work', async () => {
+  it('leaves marking to the active area review and does not offer new marking during work', async () => {
     const view = await creativeAssignmentCheckedViewFixtureV1();
     const onMarkArea = vi.fn();
     const target = { decisionId: 'target-1', kind: 'target' as const, attempt: creativeAssignmentAttemptFixtureV1(), branchIds: [], clauseIds: [], delegatedResolutionAllowed: false };
@@ -357,11 +364,26 @@ describe('Ask controlled continuity and admission', () => {
     expect(screen.getAllByRole('button', { name: ASK_COPY.markArea })).toHaveLength(1);
     fireEvent.click(screen.getByRole('button', { name: ASK_COPY.markArea }));
     expect(onMarkArea).not.toHaveBeenCalled();
+    // UX10 A2: unavailable, Mark Area is not rendered, and no explanation stands in for it.
     rendered.rerender(<AskExperience {...input} slots={undefined} view={{ ...view, execution: 'rendering' }} />);
-    const mark = screen.getByRole('button', { name: ASK_COPY.markArea }) as HTMLButtonElement;
-    expect(mark.disabled).toBe(true);
+    expect(screen.queryByRole('button', { name: ASK_COPY.markArea })).toBeNull();
+    expect(screen.queryByText('Prepare a checked draft before marking an area.')).toBeNull();
+  });
+
+  it('offers Mark Area in More Options, and above the box only when the runtime asks for an area', async () => {
+    const view = await creativeAssignmentCheckedViewFixtureV1();
+    const onMarkArea = vi.fn();
+    const rendered = render(<AskExperience {...props({ view, onMarkArea })} />);
+    const options = document.querySelector('details[data-ask-advanced="true"]')!;
+    const mark = screen.getByRole('button', { name: ASK_COPY.markArea });
+    expect(mark.closest('details[data-ask-advanced="true"]')).toBe(options);
     fireEvent.click(mark);
-    expect(onMarkArea).not.toHaveBeenCalled();
+    expect(onMarkArea).toHaveBeenCalledOnce();
+    rendered.rerender(<AskExperience {...props({ view: { ...view, refusal: 'needs-target' }, onMarkArea })} />);
+    const answer = screen.getByRole('button', { name: ASK_COPY.markArea });
+    expect(answer.closest('details[data-ask-advanced="true"]')).toBeNull();
+    expect(screen.getAllByRole('button', { name: ASK_COPY.markArea })).toHaveLength(1);
+    expect(screen.getByRole('status').textContent).toBe(ASK_REFUSAL_COPY['needs-target']);
   });
 
   it('does not offer area marking before the first request', () => {
@@ -436,13 +458,16 @@ describe('Ask controlled continuity and admission', () => {
     const rendered = render(<AskExperience {...input} />);
     expect(screen.queryByRole('button', { name: ASK_COPY.stop })).toBeNull();
 
-    // A settled assignment is idle too, and Stop there revokes Keep and leaves the draft unkept.
+    // A settled assignment is idle too, and Stop there revokes Keep and leaves the draft unkept. UX10 A2: beside the
+    // box Stop shows only while something runs, so the settled one is one step away, inside More Options.
     const settled = creativeAssignmentViewFixtureV1();
     expect(settled.brief).not.toBeNull();
     rendered.rerender(<AskExperience {...input} view={settled} />);
-    expect(screen.getByRole('button', { name: ASK_COPY.stop })).not.toBeNull();
+    expect(screen.getByRole('button', { name: ASK_COPY.stop }).closest('details[data-ask-advanced="true"]')).toBe(document.querySelector('details[data-ask-advanced="true"]'));
 
     rendered.rerender(<AskExperience {...input} view={{ ...opening, execution: 'rendering' }} />);
+    expect(screen.getAllByRole('button', { name: ASK_COPY.stop })).toHaveLength(1);
+    expect(screen.getByRole('button', { name: ASK_COPY.stop }).closest('details[data-ask-advanced="true"]')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: ASK_COPY.stop }));
     expect(input.onInput).toHaveBeenCalledExactlyOnceWith({ type: 'stop' });
   });
@@ -515,5 +540,90 @@ describe('Ask controlled continuity and admission', () => {
     expect(input.onDraftChange).not.toHaveBeenCalled();
     rendered.rerender(<AskExperience {...input} view={{ ...view, viewRevision: 3, refusal: null }} />);
     expect(screen.queryByText(ASK_REFUSAL_COPY.capacity)).toBeNull();
+  });
+});
+
+describe('Ask after a request (UX10)', () => {
+  const request = 'Make the glass card a solid dark navy blue';
+  const messages = [{ id: 'message-1', role: 'user' as const, text: request, requestOrdinal: 1 }];
+  const outsideOptions = (element: Element) => element.closest('details[data-ask-advanced="true"]') === null;
+
+  it('keeps the view switcher, involvement and the launchers in More Options, with one status sentence above the box', () => {
+    const view = creativeAssignmentViewFixtureV1({ refusal: 'needs-clarification' });
+    render(<AskExperience {...props({ view, messages, onMarkArea: vi.fn(), sourceLabel: 'Sample',
+      slots: { optionActions: <button type="button">Reviewed Areas…</button>, sourceActions: <p>Held protection</p> } })} />);
+    const header = document.querySelector('[data-ask-header="true"]')!;
+    expect(within(header as HTMLElement).queryByRole('navigation')).toBeNull();
+    expect(within(header as HTMLElement).queryByRole('combobox')).toBeNull();
+    const options = document.querySelector<HTMLDetailsElement>('details[data-ask-advanced="true"]')!;
+    expect(options.open).toBe(false);
+    expect(within(options).getByRole('navigation', { name: ASK_COPY.bodyNavigation })).toBeTruthy();
+    expect(within(options).getByRole('button', { name: ASK_COPY.latestRequest })).toBeTruthy();
+    expect(within(options).getByRole('button', { name: 'Reviewed Areas…' })).toBeTruthy();
+    for (const name of [ASK_COPY.latestRequest, 'Reviewed Areas…', ASK_COPY.stop, ASK_COPY.markArea]) {
+      expect(screen.queryAllByRole('button', { name }).filter(outsideOptions)).toEqual([]);
+    }
+    // Standing state about the photo is not an option: it stays above the box.
+    expect(outsideOptions(screen.getByText('Held protection'))).toBe(true);
+    // One visible status sentence: the refusal; the stage line is kept for assistive technology only.
+    expect(screen.getByRole('status').textContent).toBe(ASK_REFUSAL_COPY['needs-clarification']);
+    expect(screen.getByRole('status').className).not.toContain('sr-only');
+    expect(screen.getByText('Ready for your next direction.').className).toContain('sr-only');
+  });
+
+  it('shows the stage line when nothing outranks it', () => {
+    render(<AskExperience {...props({ view: creativeAssignmentViewFixtureV1(), messages })} />);
+    expect(screen.getByText('Ready for your next direction.').className).not.toContain('sr-only');
+    expect(screen.getByRole('status').className).toContain('sr-only');
+  });
+
+  it('answers a request the quick edits cannot make with one sentence and one button that opens the engine with the words', () => {
+    const onOpenEngine = vi.fn();
+    const onInput = vi.fn();
+    const view = creativeAssignmentViewFixtureV1({ refusal: 'needs-clarification' });
+    const rendered = render(<AskExperience {...props({ view, messages, onOpenEngine, onInput })} />);
+    expect(screen.getByRole('status').textContent).toBe(ASK_COPY.engineReply);
+    expect(screen.queryByText(ASK_REFUSAL_COPY['needs-clarification'])).toBeNull();
+    const reply = document.querySelector('[data-ask-help="engine"]')!;
+    expect(within(reply as HTMLElement).getAllByRole('button')).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: ASK_COPY.openInEngine }));
+    expect(onOpenEngine).toHaveBeenCalledExactlyOnceWith(request);
+    // It opens; it sends nothing to Ask or anywhere else.
+    expect(onInput).not.toHaveBeenCalled();
+    // Unsent words in the box are the words carried.
+    rendered.rerender(<AskExperience {...props({ view, messages, onOpenEngine, draft: { text: 'Navy, please', context: view.inputContext } })} />);
+    fireEvent.click(screen.getByRole('button', { name: ASK_COPY.openInEngine }));
+    expect(onOpenEngine).toHaveBeenLastCalledWith('Navy, please');
+    // An unsupported request gets the same answer, in place of the quick-edit starters.
+    rendered.rerender(<AskExperience {...props({ view: creativeAssignmentViewFixtureV1({ brief: null, refusal: 'unsupported' }), messages, onOpenEngine })} />);
+    expect(screen.getByRole('button', { name: ASK_COPY.openInEngine })).toBeTruthy();
+    expect(screen.queryByRole('region', { name: ASK_COPY.help })).toBeNull();
+  });
+
+  it('keeps the refusal and offers no engine when none is offered, or when nothing was refused', () => {
+    const view = creativeAssignmentViewFixtureV1({ refusal: 'needs-clarification' });
+    const rendered = render(<AskExperience {...props({ view, messages })} />);
+    expect(screen.queryByRole('button', { name: ASK_COPY.openInEngine })).toBeNull();
+    expect(screen.getByRole('status').textContent).toBe(ASK_REFUSAL_COPY['needs-clarification']);
+    rendered.rerender(<AskExperience {...props({ view: creativeAssignmentViewFixtureV1(), messages, onOpenEngine: vi.fn() })} />);
+    expect(screen.queryByRole('button', { name: ASK_COPY.openInEngine })).toBeNull();
+  });
+
+  /**
+   * ASK6 trap: content in the composer band squeezed the header to nothing until it got a height floor. UX10 puts more
+   * into More Options after a request, so pin the structure that holds at 500 and 900 px layout heights. jsdom has no
+   * layout: the geometry itself is for the browser specs (`tests/e2e/cp-ui.editor-canary.spec.ts`).
+   */
+  it('opens More Options inside the composer band with a capped, scrolling body while the header keeps its floor', () => {
+    render(<AskExperience {...props({ messages, slots: { optionActions: <button type="button">Reviewed Areas…</button> } })} />);
+    const options = document.querySelector<HTMLDetailsElement>('details[data-ask-advanced="true"]')!;
+    expect(options.closest('[data-ask-composer-band="true"]')).not.toBeNull();
+    const content = options.querySelector('summary')!.nextElementSibling!;
+    expect(content.className).toContain('max-h-[35vh]');
+    expect(content.className).toContain('overflow-y-auto');
+    const header = document.querySelector('[data-ask-header-band="true"]')!;
+    expect(header.className).toContain('min-h-11');
+    // Nothing from More Options reaches the header band.
+    expect(header.querySelector('nav, select, [data-ask-option-actions]')).toBeNull();
   });
 });

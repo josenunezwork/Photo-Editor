@@ -399,19 +399,16 @@ describe('Ask production workspace host', () => {
   });
 
   /**
-   * G18 — Compare Two Treatments sat greyed and silent beside Mark Area, which is greyed and
-   * explained. Same card, same missing checked draft, so it now carries the same shape of
-   * reason: a named sibling paragraph, never a tooltip over a disabled child.
+   * G18 gave the greyed Compare Two Treatments a named reason paragraph. UX10 A2 goes further: an
+   * unavailable action is not rendered, and its explanation goes with it. Offered, it sits in More Options.
    */
-  it('explains the greyed Compare Two Treatments the way its greyed sibling does', async () => {
+  it('does not offer Compare Two Treatments while it is unavailable, and offers it inside More Options once it is', async () => {
     const assigned = creativeAssignmentViewFixtureV1();
     sessionFixture(null, { brief: assigned.brief });
     const mounted = render(<CreativePartnerWorkspaceHost active presentation="column" onLegacy={vi.fn()} />);
-    const compare = await screen.findByRole('button', { name: HOST_COPY.compareTaste }) as HTMLButtonElement;
-    expect(compare.getAttribute('aria-disabled')).toBe('true');
-    const reason = compare.getAttribute('aria-describedby');
-    expect(reason).not.toBeNull();
-    expect(document.getElementById(reason!)?.textContent).toBe(TASTE_COPY.comparisonUnavailable);
+    await screen.findByRole('textbox', { name: ASK_COPY.correctionLabel });
+    expect(screen.queryByRole('button', { name: HOST_COPY.compareTaste })).toBeNull();
+    expect(screen.queryByText(TASTE_COPY.comparisonUnavailable)).toBeNull();
     mounted.unmount();
 
     // Available again, the sentence and its idref both go: nothing explains an offered control.
@@ -425,21 +422,26 @@ describe('Ask production workspace host', () => {
     render(<CreativePartnerWorkspaceHost active presentation="column" onLegacy={vi.fn()} />);
     const offered = await screen.findByRole('button', { name: TASTE_COPY.compareWarmth }) as HTMLButtonElement;
     expect(offered.getAttribute('aria-disabled')).toBe('false');
+    expect(offered.closest('details')).toBe(screen.getByText(ASK_COPY.moreOptions).closest('details'));
     const valueId = offered.getAttribute('aria-describedby');
     expect(valueId).not.toBeNull();
     expect(document.getElementById(valueId!)?.textContent).toBe(TASTE_COPY.currentWarmth(180));
     expect(screen.queryByText(HOST_COPY.compareUnavailable)).toBeNull();
   });
 
-  it('gives every mounted host its own Compare reason id', async () => {
-    const assigned = creativeAssignmentViewFixtureV1();
-    sessionFixture(null, { brief: assigned.brief });
+  it('gives every mounted host its own Compare description id', async () => {
+    const checked = await creativeAssignmentCheckedViewFixtureV1();
+    const draft = await createCreativeAssignmentDraftV1({ assignmentId: checked.assignmentId, branchId: checked.currentDraft!.branchId,
+      parentBranchId: checked.currentDraft!.parentBranchId, intentRevision: checked.currentDraft!.intentRevision,
+      graph: { ...checked.currentDraft!.graph, regions: [],
+        operations: checked.currentDraft!.graph.operations.filter(operation => operation.kind === 'temperature' && operation.scope.kind === 'whole-photo') } });
+    sessionFixture(null, { ...checked, currentDraft: draft, actions: { ...checked.actions, 'start-taste': { enabled: true } } });
     render(<><CreativePartnerWorkspaceHost active presentation="column" onLegacy={vi.fn()} />
       <CreativePartnerWorkspaceHost active presentation="column" onLegacy={vi.fn()} /></>);
-    await waitFor(() => { expect(screen.getAllByRole('button', { name: HOST_COPY.compareTaste })).toHaveLength(2); });
-    const ids = screen.getAllByRole('button', { name: HOST_COPY.compareTaste }).map(node => node.getAttribute('aria-describedby'));
+    await waitFor(() => { expect(screen.getAllByRole('button', { name: TASTE_COPY.compareWarmth })).toHaveLength(2); });
+    const ids = screen.getAllByRole('button', { name: TASTE_COPY.compareWarmth }).map(node => node.getAttribute('aria-describedby'));
     expect(new Set(ids).size).toBe(2);
-    for (const id of ids) expect(document.getElementById(id!)?.textContent).toBe(TASTE_COPY.comparisonUnavailable);
+    for (const id of ids) expect(document.getElementById(id!)?.textContent).toBe(TASTE_COPY.currentWarmth(180));
   });
 
   it('consumes an Ask-only draft once on activation without admission or execution', async () => {
@@ -633,6 +635,39 @@ describe('Ask production workspace host', () => {
       // The on-device Ask route was not asked, and no photo was admitted to it.
       expect(dispatch).not.toHaveBeenCalled();
       expect(admitSource).not.toHaveBeenCalled();
+    } finally { generalImageSessionSetup.clear(); }
+  });
+
+  /**
+   * UX10 A4, measured: with the engine offered by its link and not yet used, "Make the glass card a solid dark navy
+   * blue" was answered on-device ("needs your answer") and the engine's request box opened empty. The reply is now one
+   * sentence and one button, and the panel opens (not express: the person still presses Start) with those words.
+   */
+  it.each(['offered', 'kept'] as const)('carries the refused words into the engine panel it opens (%s engine)', async (engine) => {
+    const { generalImageSessionSetup } = await import('@/ui/automation/agentRun/generalImage/generalImageSessionSetup');
+    const request = 'Make the glass card a solid dark navy blue';
+    const { dispatch } = sessionFixture(null, creativeAssignmentViewFixtureV1({ refusal: 'needs-clarification' }));
+    useEditorStore.setState({ document: createBlankDocument(9, 5, 'Sample') });
+    try {
+      if (engine === 'offered') {
+        window.history.replaceState(null, '', `#engine=${'a'.repeat(64)}`);
+        expect(generalImageSessionSetup.consumeOfferFromLocation()).toBe(true);
+      } else {
+        generalImageSessionSetup.set({ pairingAddress: 'pair', sharePreviews: false, maxModelCostMicros: 900_000, pace: 'until-accepted', allowImageServices: false, maxImageCostMicros: 0, imageServiceName: null });
+      }
+      render(<CreativePartnerWorkspaceHost active presentation="column" onLegacy={vi.fn()} />);
+      const composer = await screen.findByRole('textbox', { name: ASK_COPY.correctionLabel });
+      expect(screen.queryByRole('button', { name: ASK_COPY.openInEngine })).toBeNull();
+      fireEvent.change(composer, { target: { value: request } });
+      fireEvent.click(screen.getByRole('button', { name: ASK_COPY.steer }));
+      expect(dispatch).toHaveBeenCalledTimes(1);
+      expect(await screen.findByText(ASK_COPY.engineReply)).toBeTruthy();
+      fireEvent.click(await screen.findByRole('button', { name: ASK_COPY.openInEngine }));
+      const task = await screen.findByTestId('engine-task');
+      expect(task.dataset.express).toBe('false');
+      expect(task.textContent).toBe(request);
+      // Opening sent nothing further to the on-device route.
+      expect(dispatch).toHaveBeenCalledTimes(1);
     } finally { generalImageSessionSetup.clear(); }
   });
 

@@ -2,7 +2,7 @@
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { creativeAssignmentViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
-import { AskHeader, type AskHeaderProps } from './AskHeader';
+import { AskHeader, AskHeaderOptions, type AskHeaderOptionsProps, type AskHeaderProps } from './AskHeader';
 import { ASK_SHORT_CHROME } from './AskWorkspaceFrame';
 import { ASK_COPY } from './askCopy';
 
@@ -18,10 +18,13 @@ afterEach(cleanup);
  */
 function props(overrides: Partial<AskHeaderProps> = {}): AskHeaderProps {
   return {
-    activeBody: 'conversation', bodyId: 'ask-body', onBodyChange: vi.fn(), onInput: vi.fn(),
-    onShowEditorPanels: vi.fn(), titleId: 'ask-title', view: creativeAssignmentViewFixtureV1(),
+    onInput: vi.fn(), onShowEditorPanels: vi.fn(), titleId: 'ask-title', view: creativeAssignmentViewFixtureV1(),
     ...overrides,
   };
+}
+
+function optionsProps(overrides: Partial<AskHeaderOptionsProps> = {}): AskHeaderOptionsProps {
+  return { activeBody: 'conversation', bodyId: 'ask-body', onBodyChange: vi.fn(), onInput: vi.fn(), view: creativeAssignmentViewFixtureV1(), ...overrides };
 }
 
 function header(): HTMLElement {
@@ -101,19 +104,22 @@ describe('AskHeader task workspace', () => {
     expect(onClose).toHaveBeenCalledOnce();
   });
 
-  it('leaves the full Ask identity and controls intact outside a task workspace', () => {
+  it('leaves the full Ask identity intact outside a task workspace, with the switcher and involvement out of the header', () => {
     render(<AskHeader {...props({ sourceLabel: 'Portrait.png' })} />);
 
     expect(header().getAttribute('data-ask-header-task')).toBeNull();
     expect(screen.getByRole('heading', { name: ASK_COPY.title }).className).not.toContain('sr-only');
     expect(screen.getByText(ASK_COPY.wholePhoto).className).not.toContain('sr-only');
-    expect(screen.getByRole('navigation', { name: ASK_COPY.bodyNavigation })).toBeTruthy();
+    // UX10 A1: after a first request too, they live in More Options below the box.
+    expect(screen.queryByRole('navigation', { name: ASK_COPY.bodyNavigation })).toBeNull();
+    expect(document.querySelector('[data-ask-header-secondary="true"]')).toBeNull();
+    expect(screen.queryByRole('combobox')).toBeNull();
   });
 });
 
 describe('AskHeader short-viewport compaction', () => {
   it('takes every compaction rule from the shared threshold', () => {
-    render(<AskHeader {...props({ sourceLabel: 'Portrait.png' })} />);
+    render(<><AskHeader {...props({ sourceLabel: 'Portrait.png' })} /><AskHeaderOptions {...optionsProps()} /></>);
 
     expect(header().className).toContain(ASK_SHORT_CHROME.stackGap);
     expect(header().className).toContain(ASK_SHORT_CHROME.padY);
@@ -123,21 +129,21 @@ describe('AskHeader short-viewport compaction', () => {
     // The priority order CP1 §3 states, each band with its own wrapping basis.
     expect(screen.getByRole('navigation', { name: ASK_COPY.bodyNavigation }).className)
       .toContain(ASK_SHORT_CHROME.switcherBasis);
-    // The manual-panels escape sits in the identity row, never in the wrapping secondary row.
+    // The manual-panels escape sits in the identity row, never with the options.
     expect(secondary().contains(screen.getByRole('button', { name: ASK_COPY.showEditorPanels }))).toBe(false);
     expect(secondary().lastElementChild?.className).toContain(ASK_SHORT_CHROME.involvementBasis);
   });
 
   it('withdraws the involvement meaning line only while involvement is a real choice', () => {
     const view = creativeAssignmentViewFixtureV1();
-    const rendered = render(<AskHeader {...props({ view })} />);
+    const rendered = render(<AskHeaderOptions {...optionsProps({ view })} />);
     expect(new Set(view.involvement.qualified).size).toBeGreaterThan(1);
     expect(secondary().lastElementChild?.className).toContain(ASK_SHORT_CHROME.hideMeaningLine);
 
     // One qualified mode means the paragraph IS the mode name: hiding it would
     // hide the state itself, so the rule does not apply.
     const single = { ...view, involvement: { ...view.involvement, qualified: ['collaborate'] as const } };
-    rendered.rerender(<AskHeader {...props({ view: single })} />);
+    rendered.rerender(<AskHeaderOptions {...optionsProps({ view: single })} />);
     expect(secondary().lastElementChild?.className).not.toContain(ASK_SHORT_CHROME.hideMeaningLine);
   });
 });

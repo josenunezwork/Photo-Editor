@@ -24,11 +24,9 @@ import { ASK_CONTROL_CLASS, ASK_COPY } from './askCopy';
  */
 const COMPACT_INVOLVEMENT_MEANING = ASK_SHORT_CHROME.hideMeaningLine;
 
-export interface AskHeaderProps extends Pick<AskExperienceProps, 'view' | 'activeBody' | 'onBodyChange' | 'onInput' | 'onShowEditorPanels' | 'onRequestPeek' | 'onClose' | 'sourceLabel' | 'canAdmitCurrentPhoto'> {
+export interface AskHeaderProps extends Pick<AskExperienceProps, 'view' | 'onInput' | 'onShowEditorPanels' | 'onRequestPeek' | 'onClose' | 'sourceLabel' | 'canAdmitCurrentPhoto'> {
   readonly titleId: string;
-  readonly bodyId: string;
-  readonly conversationButtonRef?: Ref<HTMLButtonElement>;
-  /** Before a first request the header is identity and escapes; `AskHeaderOptions` moves below the box. */
+  /** Before a first request the scope and photo name are kept for assistive technology only. */
   readonly simplifiedEmpty?: boolean;
   /** The task owns Ask's body and composer, so parent navigation cannot conceal it. */
   readonly taskWorkspaceActive?: boolean;
@@ -37,6 +35,10 @@ export interface AskHeaderProps extends Pick<AskExperienceProps, 'view' | 'activ
 /**
  * CP1 §3 — "Narrow chrome prioritizes task identity/scope; involvement is secondary,
  * and Context/Activity share an accessible view switcher."
+ *
+ * UX10 A1: the header now carries identity and escapes only. The switcher and involvement are
+ * `AskHeaderOptions`, rendered inside More Options below the box; the compaction rules below still
+ * apply to them there, because that disclosure opens inside the composer band of the same column.
  *
  * The bands are one wrapping row, in the priority order CP1 §3 states: identity and
  * scope with the manual-panels escape beside them, then the shared Context/Activity
@@ -65,7 +67,7 @@ export interface AskHeaderProps extends Pick<AskExperienceProps, 'view' | 'activ
  * with them: making 1440 × 700 a modal sheet is a far larger product change than the
  * fit problem asks for.
  */
-export function AskHeader({ view, activeBody, onBodyChange, onInput, onShowEditorPanels, onRequestPeek, onClose, sourceLabel, canAdmitCurrentPhoto = false, titleId, bodyId, conversationButtonRef, simplifiedEmpty = false, taskWorkspaceActive = false }: AskHeaderProps) {
+export function AskHeader({ view, onInput, onShowEditorPanels, onRequestPeek, onClose, sourceLabel, canAdmitCurrentPhoto = false, titleId, simplifiedEmpty = false, taskWorkspaceActive = false }: AskHeaderProps) {
   const scopeLabel = !view.source && !canAdmitCurrentPhoto ? ASK_COPY.noPhoto : view.scope.kind === 'region' ? ASK_COPY.reviewedArea : ASK_COPY.wholePhoto;
   const escapes = <>
     {onRequestPeek ? <button type="button" className={ASK_CONTROL_CLASS} onClick={onRequestPeek}>{ASK_COPY.viewPhoto}</button> : null}
@@ -101,10 +103,8 @@ export function AskHeader({ view, activeBody, onBodyChange, onInput, onShowEdito
         {escapes}
       </div>
     </div>
-    {/* Before a first request the switcher and involvement are the same elements inside Ask's one More Options
-        disclosure below the box (`AskExperience`), so the header is identity and escapes only. */}
-    {simplifiedEmpty ? null : <AskHeaderOptions view={view} activeBody={activeBody} onBodyChange={onBodyChange} onInput={onInput}
-      bodyId={bodyId} conversationButtonRef={conversationButtonRef} />}
+    {/* UX10 A1: the switcher and involvement live in Ask's one More Options disclosure below the box
+        (`AskExperience`) before and after a request, so the header is identity and escapes only. */}
   </header>;
 }
 
@@ -117,9 +117,12 @@ function AskEditorPanelsButton({ onShowEditorPanels }: Pick<AskExperienceProps, 
     title={ASK_COPY.showEditorPanels} onClick={onShowEditorPanels}><PanelsLeftRight aria-hidden="true" className="h-4 w-4" /></button>;
 }
 
-export type AskHeaderOptionsProps = Pick<AskHeaderProps, 'view' | 'activeBody' | 'onBodyChange' | 'onInput' | 'bodyId' | 'conversationButtonRef'>;
+export interface AskHeaderOptionsProps extends Pick<AskExperienceProps, 'view' | 'activeBody' | 'onBodyChange' | 'onInput'> {
+  readonly bodyId: string;
+  readonly conversationButtonRef?: Ref<HTMLButtonElement>;
+}
 
-/** The shared view switcher and involvement: in the header after a first request, inside More Options before one. */
+/** The shared view switcher and involvement, inside Ask's More Options before and after a first request (UX10 A1). */
 export function AskHeaderOptions({ view, activeBody, onBodyChange, onInput, bodyId, conversationButtonRef }: AskHeaderOptionsProps) {
   const labels: Readonly<Record<AskBody, string>> = { conversation: ASK_COPY.conversation, context: ASK_COPY.context, activity: ASK_COPY.activity };
   // The same closed-set rule `AskInvolvementControl` applies to decide select versus label.
