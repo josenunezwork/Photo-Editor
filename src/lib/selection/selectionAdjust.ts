@@ -1,14 +1,7 @@
 import type { SelectionBounds } from '@/model/Selection';
-import { arrowText, dimensionText } from '@/lib/shell/copyFormat';
+import { dimensionText } from '@/lib/shell/copyFormat';
 
 export type SelectionAdjustKind = 'border' | 'feather' | 'grow' | 'shrink';
-
-const KIND_LABELS: Record<SelectionAdjustKind, string> = {
-  border: 'Border',
-  feather: 'Feather',
-  grow: 'Grow',
-  shrink: 'Shrink',
-};
 
 function roundedRadius(radius: number): number {
   return Math.max(0, Math.round(Number.isFinite(radius) ? radius : 0));
@@ -59,6 +52,12 @@ function shrunkBounds(bounds: SelectionBounds, radius: number): SelectionBounds 
   };
 }
 
+/**
+ * The adjustment's result only. The panel states the reviewed selection on its
+ * own line and the operation and radius in their controls, so the guide used
+ * to print the selection size three times in one 25-word line; it now says
+ * only what is new.
+ */
 export function selectionAdjustSummary({
   documentHeight,
   documentWidth,
@@ -77,21 +76,18 @@ export function selectionAdjustSummary({
   }
 
   const amount = roundedRadius(radius);
-  const action = KIND_LABELS[kind] + ' ' + amount.toString() + ' px';
-  const current = boundPart(selectionBounds);
 
   if (amount === 0) {
-    return arrowText(current, kind === 'border' ? 'empty selection' : 'unchanged') + ' · ' + action;
+    return kind === 'border' ? 'Empty selection' : 'Unchanged';
   }
 
   if (kind === 'shrink') {
     const target = shrunkBounds(selectionBounds, amount);
 
-    return arrowText(current, target ? boundPart(target) : 'may empty selection') + ' · ' + action;
+    return target ? boundPart(target) : 'May empty the selection';
   }
 
   const outer = expandedBounds(selectionBounds, amount, documentWidth, documentHeight);
-  const targetLabel = kind === 'grow' ? boundPart(outer) : 'outer guide ' + boundPart(outer);
 
-  return arrowText(current, targetLabel) + ' · ' + action;
+  return kind === 'grow' ? boundPart(outer) : 'Outer guide ' + boundPart(outer);
 }
