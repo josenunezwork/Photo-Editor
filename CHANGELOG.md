@@ -44,6 +44,12 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - **Recolours follow the object's own edge.** A new planner helper, `refine_mask_edges`, moves a hard mask's edge onto
   the photo's edge within a few pixels and leaves everything else as it was; `recolor_to_target` uses it by default
   (`refine_edges=False` gives the previous result exactly).
+- **A recolour leaves no rim of the old colour around a label it keeps (rough edges, Lane 3).**
+  `recolor_to_target` takes `protect_mask=` (one mask or up to four) for the parts to keep — a label, handles, legs.
+  Those pixels never change, and the soft border between them and the surface is recoloured only in proportion to how
+  much of each pixel is surface, so the detail keeps its own colour without a cut-out step or an orange fringe. The
+  planner is told to pass the region and what to keep instead of cutting the details out of the mask by hand. Without
+  `protect_mask` the result is exactly as before.
 - **Contact shadows are a little darker by default.** `add_contact_shadow` now defaults to `contact_strength=0.5`
   (was 0.45): on a white ground the darkest point under the base sits about 25–30 % below the ground in lightness.
 

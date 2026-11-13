@@ -137,6 +137,60 @@ stays soft; 0.55 reaches 34.1 % and a 9.2 ring on the six-bottle photo; 0.60 lea
 that run did not offer the helper (Lane 1 fact above). Mean darkening is low because the contact spreads over 3 % of
 the part's height; the softness model is unchanged, as the measurement does not show it causes banding or a hard edge.
 
+**Lane 3, kept-detail edges** (`recolor_to_target` v6, `protect_mask=`). Masks are SAM 3.1 text prompts on the photo
+("tote bag" / "label", "armchair" / "chair leg", "table" / "label", "laptop sleeve" / "label", "car" / "chrome bumper"
+/ "headlight"; the chair's label from a box prompt). Three calls per photo: **a** the live planner's shape (kept regions
+dilated 1 px and cut out of the mask, `keep_details=False, grow_px=0, refine_edges=False, feather_px=0`), **b** helper
+defaults with the kept regions cut out by hand, **v6** helper defaults with the whole region as `edit_mask` and the kept
+regions as `protect_mask`. Fringe = pixels within 3 px of a kept boundary (both sides), within 3 px of the surface, with
+hue within 25° of the original surface hue and HSV saturation > 0.3; in brackets, those outside the kept mask. ΔE =
+mean CIE76 inside each kept mask eroded 2 px (worst mask). Overshoot = largest L* of a changed band pixel above its
+source, the kept detail's nearby maximum and the local recoloured surface (negative: none brighter).
+
+| Photo | Surface → target, kept | Fringe a / b / v6 | ΔE a / b / v6 | Overshoot v6 |
+|---|---|---|---|---|
+| abo-0104 | orange tote → navy; label | 430 (428) / 399 (397) / **0 (0)** | 0 / 0.02 / 0 | −0.1 |
+| cars | pink car → navy; bumper, headlight | 1621 (670) / 1362 (680) / **927 (7)** | 0 / 0.003 / 0 | −0.08 |
+| abo-0448 | beige armchair → navy; label, 3 legs | 10 (7) / 16 (14) / 6 (3) | 0 / 0.09 / 0 | −0.38 |
+| abo-0474 | bronze table → green; label | 1 / 4 / 4 | 0 / 0 / 0 | −0.08 |
+| abo-0058 | grey sleeve → red; 2 labels | 1 / 0 / 0 | 0 / 0.66 / 0 | −2.4 |
+
+The fringe reproduces with today's defaults (b), not only with the planner's hand-made mask: the label's soft border is
+part orange and part white, and v5 keeps it whole as a neutral detail. The live result.png measures 389 and the
+receipt's own program re-run offline on SAM masks 273. On the tote v6 removes all of it; beside the car's chrome the
+fringe outside the kept mask falls 670 → 7 (99 %), while the total falls only 43 % because the chrome itself reflects
+the pink paint and is kept by design. The other three surfaces have a saturation of 0.05–0.19, so the spec's
+saturation > 0.3 test finds almost nothing either way; with the threshold at half the surface's own saturation (and
+HSV value ≥ 0.2) the counts outside the kept masks are chair 348 / 6 / 3, table 38 / 1 / 0 and sleeve 263 / 0 / **11**.
+The sleeve is the one place v6 is worse than b: SAM's label mask stops a pixel short of the label's white border, the
+sleeve is grey (no hue to tell border from surface), and the border shows as a broken reddish line where b left a soft
+pink halo. A synthetic anti-aliased label (unit test) goes 172 → 0.
+
+The rule as shipped. Pixels at protect ≥ 0.5 are never recoloured by the mask, its growth or its feather. On the kept
+mask's outermost row and up to 2 px outside it, next to the region, each pixel x is read as f·S + (1 − f)·K in linear
+light: S is the mean of the surface's own pixels within 4 px (outside the band, details excluded), K the mean within
+2 px of the kept detail's outermost row or of the row inside it, whichever is further from S (the outer row of a SAM
+mask is often itself mixed; the next one may already be the label's face). Only the surface part is recoloured:
+x − (1 − f)·K, leaning on f·S as f falls, scaled by the strongest mask weight within 3 px (so strength and feather
+apply). f has a 2σ dead zone for the surface's own texture (a noisy grey surface read as part white speckled the
+sleeve's border before it), and the pixel falls back — to the mask's own weight outside the kept mask, to unchanged
+inside it — when S and K are closer than 0.05 or 2σ, when no surface pixel lies within 4 px (a chair leg's edge on the
+white floor was tinted blue before this), when it is off the S–K line by more than 0.35 of their distance, or when its
+implied surface part has a negative channel or a chromaticity more than 0.1 from S's (a grey shadow under the table's
+label was tinted pink before this). The two gates fade over twice their limit, so a borderline pixel does not flicker.
+
+One departure from the brief: where the two colours cannot be unmixed, a pixel outside the kept mask takes the mask's
+own weight rather than staying unchanged. Holding such pixels 1, 2 or 3 px out raised the car's visible fringe outside the kept masks from 5
+to 207, 462 and 823 and the tote's to 272 at 3 px. Band width was measured too: 2 px outside beat 3 (car's visible
+fringe 5 → 0, chair's half-saturation count 26 → 17) and 4 left 59 px on the tote. Both sweeps ran before the last two
+gates (implied-surface chromaticity, two kept rows) were added.
+
+`protect_mask=None` is v5 byte for byte: eight v5 digests in the unit test and 40 real calls (five photos, mask with and
+without the kept regions, four argument sets) with identical pixels and measurements. Worst case at 4.19 MP (a
+checkerboard of kept squares, 690 k band pixels) takes 1.4 s and a peak of 230 MiB allocated against v5's 163 MiB;
+band work runs in 65,536-pixel blocks and its window statistics one float32 channel at a time. The prelude grows
+by about 4.3 k packed characters; the three product helpers leave 14.6 k of the 32 k program limit.
+
 ## Lane 3 — the old colour around kept details (after the first helper-backed live run)
 
 The live tote recolour (accepted, 78 s) left a thin fringe of the original orange around the label's border. The
