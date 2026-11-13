@@ -41,6 +41,17 @@ async function harness(overrides: Partial<CreativePartnerCandidateAdapterDepende
     },
     readCreativeNativeCaptureTileInto: async (ticket: object, request: { tile: { x: number; glY: number; width: number; height: number }; target: Uint8Array | Float32Array }) =>
       captures.live.has(ticket) && resourcesCurrent && !captures.failRead && readTile(request.tile, request.target),
+    // MAGIC1 S2: the batched read is the same per-tile read, a tile row at a time.
+    async readCreativeNativeCaptureTilesInto(ticket: object, request: { reads: readonly { tile: { x: number; glY: number; width: number; height: number }; target: Uint8Array | Float32Array }[] }) {
+      const written: number[] = [];
+      for (const read of request.reads) {
+        const value = await (this as unknown as { readCreativeNativeCaptureTileInto: (ticket: object, request: object) => Promise<number | false> })
+          .readCreativeNativeCaptureTileInto(ticket, { ...request, tile: read.tile, target: read.target });
+        if (value === false) return false;
+        written.push(value);
+      }
+      return written;
+    },
     creativeNativeCaptureIsCurrent: (ticket: object) => captures.live.has(ticket) && resourcesCurrent,
     releaseCreativeNativeCapture: (ticket: object) => { if (captures.live.delete(ticket)) captures.released++; },
   } as unknown as Compositor;

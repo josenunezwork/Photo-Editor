@@ -1,5 +1,5 @@
 import type { CreativePartnerCaptureRegistryV1, CreativePartnerNativeCaptureV1 } from './gl/creativePartnerCaptureLease';
-import type { CreativePartnerTileReadbackInputV1 } from './gl/creativePartnerTileReadback';
+import type { CreativePartnerTileBatchReadbackInputV1, CreativePartnerTileReadbackInputV1 } from './gl/creativePartnerTileReadback';
 import type { Document } from '@/model/Document';
 import type { HistogramData } from '@/model/Histogram';
 import {
@@ -1749,6 +1749,29 @@ export class Compositor {
         if (input.target instanceof Float32Array) Float32Array.prototype.fill.call(input.target, 0);
         else Uint8Array.prototype.fill.call(input.target, 0);
       } catch { /* A detached or invalid target has no accepted readback. */ }
+    }
+    return written;
+  }
+
+  /** MAGIC1 S2. The batched form: one lease check before and after, one GL error scope for every
+   * tile in `input.reads` (see `readCreativePartnerNativeTilesV1`). Per-read counts are the engine's
+   * own, as above; any refusal zeroes every destination and reports `false` for the batch. */
+  async readCreativeNativeCaptureTilesInto(ticket: CreativePartnerNativeCaptureV1,
+    input: Omit<CreativePartnerTileBatchReadbackInputV1, 'gl' | 'texture'>): Promise<readonly number[] | false> {
+    const { readCreativePartnerNativeTilesV1 } = await import('./gl/creativePartnerTileReadback');
+    let written: readonly number[] | false = false;
+    const accepted = this.creativeCaptures?.withTexture(ticket, texture => {
+      written = readCreativePartnerNativeTilesV1({ ...input, gl: this.gl, texture });
+      return written !== false;
+    }) ?? false;
+    if (!accepted) {
+      written = false;
+      for (const read of input.reads) {
+        try {
+          if (read.target instanceof Float32Array) Float32Array.prototype.fill.call(read.target, 0);
+          else Uint8Array.prototype.fill.call(read.target, 0);
+        } catch { /* A detached or invalid target has no accepted readback. */ }
+      }
     }
     return written;
   }

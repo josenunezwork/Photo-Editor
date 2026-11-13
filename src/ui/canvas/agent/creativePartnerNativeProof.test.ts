@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { createHash } from 'node:crypto';
+import { describe, expect, it, vi } from 'vitest';
 import type { Compositor } from '@/engine/Compositor';
 import type { RawTextureSnapshot } from '@/engine/gl/rawTextureSnapshot';
 import { createDocument } from '@/model/Document';
@@ -112,6 +113,17 @@ describe('Creative Partner streamed native frame', () => {
         const short = overrides.shortRowsOnRead?.[0] === state.reads ? overrides.shortRowsOnRead[1] : 0;
         return state.live.has(ticket) && state.current && readTile(request.tile, request.target, short);
       },
+      // MAGIC1 S2: the batched read is the same per-tile read, a tile row at a time.
+      async readCreativeNativeCaptureTilesInto(ticket: object, request: { reads: readonly { tile: { x: number; glY: number; width: number; height: number }; target: Uint8Array | Float32Array }[] }) {
+        const written: number[] = [];
+        for (const read of request.reads) {
+          const value = await (this as unknown as { readCreativeNativeCaptureTileInto: (ticket: object, request: object) => Promise<number | false> })
+            .readCreativeNativeCaptureTileInto(ticket, { ...request, tile: read.tile, target: read.target });
+          if (value === false) return false;
+          written.push(value);
+        }
+        return written;
+      },
       creativeNativeCaptureIsCurrent: (ticket: object) => state.live.has(ticket) && state.current,
       releaseCreativeNativeCapture: (ticket: object) => { if (state.live.delete(ticket)) state.released++; },
     } as unknown as Compositor;
@@ -121,14 +133,24 @@ describe('Creative Partner streamed native frame', () => {
       run: (isCurrent: () => boolean = () => true) => digestCreativePartnerNativeFrameV1({ renderer, document, width, height, storage: 'rgba8', isCurrent }) };
   }
 
-  it('reproduces the whole-frame digest without retaining a full-resolution carrier', async () => {
+  it('reproduces the whole-frame digest, hashing the examined frame natively at or below 3 MP', async () => {
     const h = harness(); const result = await h.run();
+    expect(result?.nativeDigest).toBe(createHash('sha256').update(h.data).digest('hex'));
     expect(result?.nativeDigest).toBe(await sha256Bytes(h.data));
     expect(result?.examinedBytes).toBe(width * height * 4);
     expect(result?.tileCount).toBe(Math.ceil(width / 256) * Math.ceil(height / 256));
-    // One strip plus one tile: the reservation is bounded by the tile edge and never by frame height.
-    expect(result!.reservedWorkingBytes).toBeLessThanOrEqual((width + 256) * 256 * 4 + 1024);
+    // MAGIC1 S2: the assembled frame and WebCrypto's copy of it are both charged, plus one batch of tiles.
+    expect(result!.reservedWorkingBytes).toBe(width * height * 4 * 2 + 2 * 256 * 256 * 4 + 1024);
     expect(h.state.opened).toBe(1); expect(h.state.released).toBe(1); expect(h.state.live.size).toBe(0);
+  });
+  it('streams the same digest without a full-resolution carrier when WebCrypto is unavailable', async () => {
+    vi.stubGlobal('crypto', undefined);
+    try {
+      const h = harness(); const result = await h.run();
+      expect(result?.nativeDigest).toBe(createHash('sha256').update(h.data).digest('hex'));
+      // One strip plus one batch of tiles: bounded by the tile edge and never by frame height.
+      expect(result!.reservedWorkingBytes).toBe(width * 256 * 4 + 2 * 256 * 256 * 4 + 1024);
+    } finally { vi.unstubAllGlobals(); }
   });
   it('refuses and releases nothing when the capture lease is unavailable', async () => {
     const h = harness({ unavailable: true });
@@ -144,7 +166,16 @@ describe('Creative Partner streamed native frame', () => {
     const original = h.renderer.readCreativeNativeCaptureTileInto.bind(h.renderer);
     h.renderer.readCreativeNativeCaptureTileInto = async (ticket, request) => { const value = await original(ticket, request); current = false; return value; };
     expect(await h.run(() => current)).toBeNull();
-    expect(h.state.reads).toBe(1); expect(h.state.released).toBe(1); expect(h.state.live.size).toBe(0);
+    // MAGIC1 S2: the first batch is one tile row (two tiles here). The caller's complete check runs
+    // after it, and the stream stops there: the second row is never read.
+    expect(h.state.reads).toBe(2); expect(h.state.released).toBe(1); expect(h.state.live.size).toBe(0);
+  });
+  it('evaluates the caller\'s complete currentness check only where other work can interleave', async () => {
+    const h = harness(); let calls = 0;
+    expect((await h.run(() => { calls++; return true; }))?.nativeDigest).toBe(createHash('sha256').update(h.data).digest('hex'));
+    // Two batches over four tiles and their per-tile and per-chunk checks, yet a handful of complete
+    // checks: once on entry, after the lease opens, after each awaited batch and at completion.
+    expect(calls).toBeGreaterThanOrEqual(5); expect(calls).toBeLessThanOrEqual(10);
   });
   it('refuses the frame when a native read writes fewer rows than the tile it accepted', async () => {
     // R106: the engine reports its own written count, so a short driver write reaches the digest short

@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { CreativePartnerNativeCaptureV1 } from '@/engine/gl/creativePartnerCaptureLease';
 import { createCreativePartnerProofBufferPoolV1 } from './proofBufferPool';
 import { createCreativePartnerRawSha256V1, digestCreativePartnerNativeSourceV1 } from './nativeSourceDigest';
@@ -160,5 +160,114 @@ describe('bounded native-order source digest', () => {
     const stale = fixture('rgba8'); expect(await digestCreativePartnerNativeSourceV1({ ...stale.input, readTileInto: async tile => { stale.stale(); return tile.width * tile.height; } })).toBeNull();
     const cancelled = fixture('rgba8'); const pending = digestCreativePartnerNativeSourceV1({ ...cancelled.input, readTileInto: () => new Promise<number | false>(() => undefined) });
     cancelled.controller.abort(); expect(await pending).toBeNull(); expect(cancelled.pool.snapshot().reservedBytes).toBe(0);
+  });
+});
+
+/**
+ * MAGIC1 S2. The native hash, the batched reads and the latched currentness make the same check
+ * cheaper; none of them may change what is examined or what the digest says.
+ */
+describe('native hash, batched reads and resume-point currentness', () => {
+  type Tile = Parameters<ReturnType<typeof fixture>['input']['readTileInto']>[0];
+  const batchOf = (read: (tile: Tile, target: Uint8Array | Float32Array) => Promise<number | false>, calls: number[][]) =>
+    async (reads: readonly { tile: Tile; target: Uint8Array | Float32Array }[], _lease?: unknown): Promise<readonly number[] | false> => {
+      calls.push(reads.map(entry => entry.tile.index));
+      const written: number[] = [];
+      for (const { tile, target } of reads) { const value = await read(tile, target); if (value === false) return false; written.push(value); }
+      return written;
+    };
+  it.each([
+    ['rgba8', 2, 1, Uint8Array.from([1, 2, 3, 255, 4, 5, 6, 255]), '043369a1d536171531a9b02417019e6eddf51e5305eba1e7269aaa9593030754'],
+    ['rgba16f-float32', 2, 1, new Float32Array([0.25, -0.5, 1.5, 1, 0, 0.125, 2, 1]), 'b78a112e4d29a57ea93a6a11eedceacbd2e2781242827761b206076160edf59e'],
+  ] as const)('pins one digest value for fixed %s bytes, native or streamed', async (storage, width, height, bytes, expected) => {
+    for (const subtle of [undefined, null] as const) {
+      const h = fixture(storage, width, height); h.raw.set(bytes as never);
+      const result = await digestCreativePartnerNativeSourceV1({ ...h.input, subtle });
+      expect(result?.sourceDigest).toBe(expected);
+    }
+  });
+  it.each(['rgba8', 'rgba16f-float32'] as const)('hashes natively only through WebCrypto and agrees with the streamed hash in %s', async storage => {
+    const native = fixture(storage, 300, 260), streamed = fixture(storage, 300, 260);
+    const digest = vi.fn((algorithm: string, data: BufferSource) => globalThis.crypto.subtle.digest(algorithm, data));
+    const nativeResult = await digestCreativePartnerNativeSourceV1({ ...native.input, subtle: { digest } as unknown as SubtleCrypto });
+    const streamedResult = await digestCreativePartnerNativeSourceV1({ ...streamed.input, subtle: null });
+    expect(digest).toHaveBeenCalledTimes(1);
+    expect((digest.mock.calls[0]![1] as Uint8Array).byteLength).toBe(native.raw.byteLength);
+    expect(nativeResult?.sourceDigest).toBe(createHash('sha256').update(new Uint8Array(native.raw.buffer)).digest('hex'));
+    expect(nativeResult?.sourceDigest).toBe(streamedResult?.sourceDigest);
+    expect(nativeResult?.examinedBytes).toBe(streamedResult?.examinedBytes); expect(nativeResult?.tileCount).toBe(streamedResult?.tileCount);
+    // The native path charges the frame and WebCrypto's copy; the stream charges one strip.
+    const bytesPerPixel = storage === 'rgba8' ? 4 : 16;
+    expect(nativeResult?.reservedWorkingBytes).toBe(300 * 260 * bytesPerPixel * 2 + 256 * 256 * bytesPerPixel + 1024);
+    expect(streamedResult?.reservedWorkingBytes).toBe(300 * 256 * bytesPerPixel + 256 * 256 * bytesPerPixel + 1024);
+    expect(native.pool.snapshot().reservedBytes).toBe(0); expect(streamed.pool.snapshot().reservedBytes).toBe(0);
+  });
+  it('falls back to the streamed hash when the pool cannot hold the frame, and refuses when it cannot hold a strip either', async () => {
+    const h = fixture('rgba8', 300, 260), digest = vi.fn(() => Promise.resolve(new ArrayBuffer(32)));
+    // Room for one strip and one tile, not for the frame twice.
+    const pool = createCreativePartnerProofBufferPoolV1(300 * 256 * 4 + 256 * 256 * 4 + 1024)!;
+    const result = await digestCreativePartnerNativeSourceV1({ ...h.input, pool, subtle: { digest } as unknown as SubtleCrypto });
+    expect(digest.mock.calls.length).toBe(0);
+    expect(result?.sourceDigest).toBe(createHash('sha256').update(new Uint8Array(h.raw.buffer)).digest('hex'));
+    expect(pool.snapshot().reservedBytes).toBe(0);
+  });
+  it('a WebCrypto that refuses the digest yields the same value through the streamed hash', async () => {
+    const h = fixture('rgba16f-float32', 300, 260);
+    const result = await digestCreativePartnerNativeSourceV1({ ...h.input, subtle: { digest: () => Promise.reject(new Error('no')) } as unknown as SubtleCrypto });
+    expect(result?.sourceDigest).toBe(createHash('sha256').update(new Uint8Array(h.raw.buffer)).digest('hex'));
+  });
+  it('keeps the streamed hash above 3 MP even when WebCrypto is offered', async () => {
+    const width = 1733, height = 1732; // 3,001,556 pixels
+    const h = fixture('rgba8', width, height), digest = vi.fn(() => Promise.resolve(new ArrayBuffer(32)));
+    const result = await digestCreativePartnerNativeSourceV1({ ...h.input, subtle: { digest } as unknown as SubtleCrypto });
+    expect(digest.mock.calls.length).toBe(0);
+    expect(result?.sourceDigest).toBe(createHash('sha256').update(new Uint8Array(h.raw.buffer)).digest('hex'));
+    expect(result!.reservedWorkingBytes).toBeLessThan(width * 256 * 4 * 2 + 1024);
+  });
+  it.each([[300, 260], [257 * 9, 3], [512, 513]])('batched reads cover the same tiles in the same order at %ix%i', async (width, height) => {
+    const single = fixture('rgba8', width!, height!), batched = fixture('rgba8', width!, height!), batches: number[][] = [];
+    const expected = await digestCreativePartnerNativeSourceV1(single.input);
+    const result = await digestCreativePartnerNativeSourceV1({ ...batched.input, readTilesInto: batchOf(batched.input.readTileInto, batches) });
+    // Everything but the scratch charge, which holds a batch of tiles instead of one.
+    expect({ ...result, reservedWorkingBytes: 0 }).toEqual({ ...expected, reservedWorkingBytes: 0 });
+    expect(result?.sourceDigest).toEqual(expect.any(String));
+    expect(batched.tiles).toEqual(single.tiles);
+    const columns = Math.ceil(width! / 256);
+    // One tile row per batch, never more than eight tiles.
+    expect(batches.every(batch => batch.length <= 8 && batch.length >= 1)).toBe(true);
+    expect(batches.length).toBe(Math.ceil(height! / 256) * Math.ceil(columns / 8));
+    expect(batched.pool.snapshot().reservedBytes).toBe(0);
+  });
+  it('refuses a batch that fails, reports the wrong number of reads, or over- or under-reports a tile', async () => {
+    type Batch = NonNullable<Parameters<typeof digestCreativePartnerNativeSourceV1>[0]['readTilesInto']>;
+    const variants: ((honest: Batch) => Batch)[] = [
+      () => async () => false,
+      honest => async (reads, lease) => { const value = await honest(reads, lease); return value && value.slice(1); },
+      honest => async (reads, lease) => { const value = await honest(reads, lease); return value && [...value, 1]; },
+      honest => async (reads, lease) => { const value = await honest(reads, lease); return value && value.map((count, index) => index === 0 ? count + 1 : count); },
+      honest => async (reads, lease) => { const value = await honest(reads, lease); return value && value.map((count, index) => index === 0 ? count - 1 : count); },
+      // Compensating reports inside one batch: only the per-tile bound can refuse them.
+      honest => async (reads, lease) => { const value = await honest(reads, lease); return value && value.map((count, index) => count + (index === 0 ? 1 : index === 1 ? -1 : 0)); },
+      honest => async (reads, lease) => { const value = await honest(reads, lease); return value && value.map(count => count + 0.5); },
+    ];
+    for (const variant of variants) {
+      const h = fixture('rgba8', 300, 260);
+      expect(await digestCreativePartnerNativeSourceV1({ ...h.input, readTilesInto: variant(batchOf(h.input.readTileInto, [])) })).toBeNull();
+      expect(h.pool.snapshot().reservedBytes).toBe(0);
+    }
+  });
+  it('rechecks the complete currentness after every awaited batch and stops at the first stale one', async () => {
+    const h = fixture('rgba8', 300, 260); let complete = true, revalidations = 0;
+    const result = await digestCreativePartnerNativeSourceV1({ ...h.input, readTilesInto: async (reads, lease) => {
+      const value = await batchOf(h.input.readTileInto, [])(reads, lease); complete = false; return value;
+    }, revalidate: () => { revalidations++; return complete; } });
+    expect(result).toBeNull();
+    // Entry, then the first batch: the second tile row is never read.
+    expect(revalidations).toBe(2); expect(h.tiles).toEqual([2, 3]); expect(h.pool.snapshot().reservedBytes).toBe(0);
+    const late = fixture('rgba8', 300, 260); let checks = 0;
+    // Stale only at the very end: still no digest.
+    expect(await digestCreativePartnerNativeSourceV1({ ...late.input, readTilesInto: batchOf(late.input.readTileInto, []),
+      revalidate: () => ++checks < 4 })).toBeNull();
+    expect(late.tiles).toEqual([2, 3, 0, 1]);
   });
 });
