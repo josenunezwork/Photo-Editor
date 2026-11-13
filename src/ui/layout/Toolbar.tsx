@@ -1,5 +1,5 @@
 import type { LucideIcon } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { clsx } from 'clsx';
 
 import {
@@ -42,7 +42,7 @@ import { activeLayerOf } from '@/model/Layer';
 import { ESSENTIAL_TOOL_IDS, MORE_TOOL_IDS, TOOL_IDS } from '@/model/toolRegistry';
 import { SHORTCUTS, ariaKeyShortcut } from '@/lib/shell/keymap';
 import { toolTooltipMeta } from '@/lib/shell/toolHints';
-import { TOOLBAR_MORE_STOP_KEY, type ToolbarStop, toolbarRovingKeyboardAction } from '@/lib/shell/toolbarNav';
+import { TOOLBAR_MORE_STOP_KEY, type ToolbarStop, toolbarColumnCount, toolbarRovingKeyboardAction } from '@/lib/shell/toolbarNav';
 import {
   toolbarColorAriaLabel,
   toolbarColorTooltip,
@@ -101,6 +101,8 @@ type ToolbarOverflow = Readonly<{ atEnd: boolean; atStart: boolean; present: boo
 const NO_TOOLBAR_OVERFLOW: ToolbarOverflow = { atEnd: true, atStart: true, present: false };
 const TOOLBAR_OVERFLOW_HINT_ID = 'editor-tool-overflow-hint';
 const TOOLBAR_KEYBOARD_HINT_ID = 'editor-tool-keyboard-hint';
+// Two 36px tools, their 4px gap, the 4px side padding each way and the 1px border, plus air.
+const TOOLBAR_TWO_COLUMN_WIDTH = '88px';
 
 function scrollBehavior(): ScrollBehavior {
   return globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
@@ -136,6 +138,17 @@ function revealToolbarStop(
   if (delta !== 0 || behavior === 'auto') {
     viewport.scrollTo({ behavior, top: viewport.scrollTop + delta });
   }
+}
+
+/** The height the tool column has when no chevron is shown: the rail less its padding and colour foot. */
+function toolRoom(rail: HTMLElement, foot: HTMLElement): number {
+  const view = rail.ownerDocument.defaultView;
+  const railStyle = view?.getComputedStyle(rail);
+  const footStyle = view?.getComputedStyle(foot);
+  const px = (value: string | undefined) => Number.parseFloat(value ?? '') || 0;
+
+  return rail.clientHeight - px(railStyle?.paddingTop) - px(railStyle?.paddingBottom)
+    - foot.offsetHeight - px(footStyle?.marginTop) - px(footStyle?.marginBottom);
 }
 
 function focusedToolbarStopKey(
@@ -237,15 +250,55 @@ export function Toolbar() {
     setFocusedStopKey(focusedToolbarStopKey(toolViewportRef.current, stopRefs.current));
   }, [activeStopKey, activeTool, experienceMode]);
 
-  // In Pro the rail lists all 26 tools in one column — 1,036px of buttons in a
-  // box the window bounds to roughly 490px at 1280x720 — and `overflow-y-auto`
-  // scrolled it silently, so seven tools sat below the fold with nothing saying
-  // so. This is the affordance the tab strip and the Tool Options row already
-  // use, kept local to the rail. Unlike those two the viewport has no single
-  // content wrapper to observe, so a changed tool list is picked up through the
-  // effect's dependency instead of a second observed node.
+  // In Pro the rail lists all 26 tools — 1,036px as one column in a box the
+  // window bounds to 516px at 1280x720 — so when one column does not fit, the
+  // rail becomes two (column-major, so DOM, roving and visual order still run
+  // top to bottom) and publishes its wider `--toolbar-w` on the root, which
+  // every reader of the rail's width already follows. Where two columns still
+  // do not fit, the chevrons below are the cue. Unlike the tab strip the
+  // viewport has no single content wrapper to observe, so a changed tool list
+  // is picked up through the effect's dependency instead of a second node.
+  const [columns, setColumns] = useState<1 | 2>(1);
+  const railRef = useRef<HTMLElement | null>(null);
+  const footRef = useRef<HTMLDivElement | null>(null);
   const [overflow, setOverflow] = useState<ToolbarOverflow>(NO_TOOLBAR_OVERFLOW);
   const toolViewportRef = useRef<HTMLDivElement | null>(null);
+
+  useLayoutEffect(() => {
+    const rail = railRef.current;
+    const foot = footRef.current;
+
+    if (!rail || !foot || experienceMode !== 'pro') {
+      setColumns(1);
+      return;
+    }
+
+    const refreshColumns = () => {
+      const buttonHeight = stopRefs.current.get(directTools[0]?.id ?? '')?.offsetHeight ?? 0;
+
+      setColumns(toolbarColumnCount(directTools.length, buttonHeight, toolRoom(rail, foot)));
+    };
+
+    refreshColumns();
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(refreshColumns);
+    observer?.observe(rail);
+    observer?.observe(foot);
+
+    return () => observer?.disconnect();
+  }, [directTools, experienceMode]);
+
+  useLayoutEffect(() => {
+    const root = railRef.current?.ownerDocument.documentElement;
+
+    if (columns !== 2 || !root) {
+      return;
+    }
+
+    root.style.setProperty('--toolbar-w', TOOLBAR_TWO_COLUMN_WIDTH);
+    return () => {
+      root.style.removeProperty('--toolbar-w');
+    };
+  }, [columns]);
   const stopRefs = useRef(new Map<string, HTMLButtonElement>());
   const previousRevealTargetRef = useRef<{ mode: typeof experienceMode; stopKey: string } | null>(null);
 
@@ -280,10 +333,14 @@ export function Toolbar() {
 
     const refreshOverflow = () => {
       const maxScrollTop = Math.max(0, viewport.scrollHeight - viewport.clientHeight);
+      // The chevrons take room from the column they cue, so whether they are
+      // needed is judged against the room the column has without them;
+      // otherwise a column that fits only without them keeps them forever.
+      const room = railRef.current && footRef.current ? toolRoom(railRef.current, footRef.current) : 0;
       const next = {
         atEnd: viewport.scrollTop >= maxScrollTop - 1,
         atStart: viewport.scrollTop <= 1,
-        present: maxScrollTop > 1,
+        present: room > 0 ? viewport.scrollHeight > room + 1 : maxScrollTop > 1,
       };
 
       setOverflow((current) => (
@@ -302,7 +359,7 @@ export function Toolbar() {
       viewport.removeEventListener('scroll', refreshOverflow);
       observer?.disconnect();
     };
-  }, [directTools]);
+  }, [columns, directTools]);
 
   const moveTools = (direction: 'next' | 'previous') => {
     const viewport = toolViewportRef.current;
@@ -436,7 +493,9 @@ export function Toolbar() {
         !document && 'bg-app',
       )}
       data-document-state={document ? 'ready' : 'empty'}
+      data-tool-columns={columns}
       id="editor-tool-rail"
+      ref={railRef}
       tabIndex={-1}
     >
       <p className="sr-only" id={TOOLBAR_KEYBOARD_HINT_ID}>{TOOLBAR_COPY.keyboardInstructions}</p>
@@ -457,11 +516,18 @@ export function Toolbar() {
         aria-describedby={overflow.present ? TOOLBAR_KEYBOARD_HINT_ID + ' ' + TOOLBAR_OVERFLOW_HINT_ID : TOOLBAR_KEYBOARD_HINT_ID}
         aria-label="Editor tools"
         aria-orientation="vertical"
-        className="flex flex-1 flex-col items-center gap-1 overflow-y-auto px-1"
+        className={clsx(
+          'flex-1 overflow-y-auto px-1',
+          columns === 2 ? 'grid grid-flow-col content-start justify-center gap-x-1 gap-y-0.5' : 'flex flex-col items-center gap-1',
+          // The cut edge fades, so a tool sliced by it reads as "more below" beside the chevron.
+          // Pro only: Essentials pins its More trigger to that edge.
+          experienceMode === 'pro' && overflow.present && !overflow.atEnd && '[mask-image:linear-gradient(to_bottom,#000_calc(100%-20px),transparent)]',
+        )}
         onBlur={handleToolbarBlur}
         onKeyDown={handleToolbarKeyDown}
         ref={toolViewportRef}
         role="toolbar"
+        style={columns === 2 ? { gridTemplateRows: 'repeat(' + Math.ceil(directTools.length / 2).toString() + ', max-content)' } : undefined}
       >
         {directTools.map((tool) => {
           const Icon = tool.icon;
@@ -559,7 +625,7 @@ export function Toolbar() {
           <ChevronDown aria-hidden="true" className="h-3 w-3" />
         </button>
       ) : null}
-      <div className={clsx('mb-1 mt-2 flex flex-col items-center gap-1 transition-opacity duration-150 ease-pro', !document && 'opacity-55')}>
+      <div className={clsx('mb-1 mt-2 flex flex-col items-center gap-1 transition-opacity duration-150 ease-pro', !document && 'opacity-55')} ref={footRef}>
         <div className="relative h-10 w-10">
           <ToolbarColorSwatch
             className="focus-ring-within absolute bottom-0 right-0 h-6 w-6 overflow-hidden rounded border border-strong shadow-sm transition-[border-color,box-shadow] duration-150 ease-pro hover:border-accent-hover"

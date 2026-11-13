@@ -347,6 +347,84 @@ describe('Toolbar', () => {
     expect(toolbar.getAttribute('aria-describedby')).toBe('editor-tool-keyboard-hint');
   });
 
+  it('turns Pro into two column-major columns when one does not fit, and publishes the wider rail', () => {
+    // jsdom has no layout: stand in a 36px tool button and a rail whose height
+    // leaves the tools 600px (at 1280x720 they have 516px), so one 1,036px
+    // column does not fit and two 13-row columns do.
+    let railHeight = 600;
+    const offsetHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetHeight');
+    const clientHeight = Object.getOwnPropertyDescriptor(Element.prototype, 'clientHeight');
+    Object.defineProperty(HTMLElement.prototype, 'offsetHeight', {
+      configurable: true,
+      get(this: HTMLElement) { return this.tagName === 'BUTTON' ? 36 : 0; },
+    });
+    Object.defineProperty(Element.prototype, 'clientHeight', {
+      configurable: true,
+      get(this: Element) { return this.id === 'editor-tool-rail' ? railHeight : 0; },
+    });
+    const root = globalThis.document.documentElement;
+
+    try {
+      useEditorStore.setState({ document: createBlankDocument(64, 48, 'Two-column rail'), experienceMode: 'pro' });
+      const { unmount } = render(<Toolbar />);
+      const rail = globalThis.document.getElementById('editor-tool-rail');
+      const toolbar = screen.getByRole('toolbar', { name: 'Editor tools' });
+
+      expect(rail?.getAttribute('data-tool-columns')).toBe('2');
+      expect(toolbar.className).toContain('grid-flow-col');
+      expect(toolbar.style.gridTemplateRows).toBe('repeat(' + Math.ceil(TOOL_IDS.length / 2).toString() + ', max-content)');
+      expect(root.style.getPropertyValue('--toolbar-w')).toBe('88px');
+
+      // Column-major: DOM order, roving order and reading order stay the
+      // registry's top-to-bottom order, so Arrow Down from the foot of the
+      // first column reaches the head of the second.
+      const directTools = within(toolbar).getAllByRole('button').filter((button) => (
+        button.getAttribute('aria-label')?.includes(' tool, shortcut ') ?? false
+      ));
+      expect(directTools).toHaveLength(TOOL_IDS.length);
+      const lastOfFirstColumn = directTools[Math.ceil(TOOL_IDS.length / 2) - 1];
+      fireEvent.click(lastOfFirstColumn);
+      fireEvent.keyDown(lastOfFirstColumn, { key: 'ArrowDown' });
+      expect(globalThis.document.activeElement).toBe(directTools[Math.ceil(TOOL_IDS.length / 2)]);
+
+      // The chevrons are judged against the room the column has without them:
+      // 492px of two columns fits the 600px room even while chevrons shrink the
+      // viewport to 544px, so they must go rather than keep themselves alive.
+      setScrollMetrics(toolbar, { clientHeight: 544, scrollHeight: 492, scrollTop: 0 });
+      fireEvent.scroll(toolbar);
+      expect(screen.queryByRole('button', { name: TOOLBAR_COPY.next })).toBeNull();
+      setScrollMetrics(toolbar, { clientHeight: 544, scrollHeight: 640, scrollTop: 0 });
+      fireEvent.scroll(toolbar);
+      expect(screen.getByRole('button', { name: TOOLBAR_COPY.next })).toBeTruthy();
+      setScrollMetrics(toolbar, { clientHeight: 544, scrollHeight: 580, scrollTop: 0 });
+      fireEvent.scroll(toolbar);
+      expect(screen.queryByRole('button', { name: TOOLBAR_COPY.next })).toBeNull();
+
+      // Essentials keeps its single column and the root's 52px token.
+      act(() => useEditorStore.setState({ experienceMode: 'essentials' }));
+      expect(rail?.getAttribute('data-tool-columns')).toBe('1');
+      expect(screen.getByRole('toolbar', { name: 'Editor tools' }).className).not.toContain('grid-flow-col');
+      expect(root.style.getPropertyValue('--toolbar-w')).toBe('');
+
+      // A rail tall enough for one column keeps one in Pro too.
+      railHeight = 1100;
+      act(() => useEditorStore.setState({ experienceMode: 'pro' }));
+      expect(rail?.getAttribute('data-tool-columns')).toBe('1');
+      expect(root.style.getPropertyValue('--toolbar-w')).toBe('');
+
+      railHeight = 600;
+      act(() => useEditorStore.setState({ experienceMode: 'essentials' }));
+      act(() => useEditorStore.setState({ experienceMode: 'pro' }));
+      expect(root.style.getPropertyValue('--toolbar-w')).toBe('88px');
+      unmount();
+      expect(root.style.getPropertyValue('--toolbar-w')).toBe('');
+    } finally {
+      if (offsetHeight) Object.defineProperty(HTMLElement.prototype, 'offsetHeight', offsetHeight);
+      if (clientHeight) Object.defineProperty(Element.prototype, 'clientHeight', clientHeight);
+      root.style.removeProperty('--toolbar-w');
+    }
+  });
+
   it('keeps the overflow chevrons out of the roving tool ring', () => {
     useEditorStore.setState({ document: createBlankDocument(64, 48, 'Toolbar overflow ring') });
     render(<Toolbar />);
