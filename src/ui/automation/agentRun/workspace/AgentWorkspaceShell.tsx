@@ -63,6 +63,7 @@ import {
   confirmationErrorMessage,
 } from '@/ui/primitives/ConfirmDialog';
 import { DIALOG_FOOTER_CLASS } from '@/ui/primitives/dialogLayout';
+import { askCardStandsOnCanvasCorner, CANVAS_VIEW_BAR_SELECTOR } from '@/ui/canvas/overlay/canvasCornerSeats';
 
 /**
  * F6-2 — the counterpart to `AUTOPILOT_COPY.title`, in that entry's own seat: the
@@ -429,6 +430,13 @@ export function AgentWorkspaceShell({
    * it sits beside that corner with room to spare, and lifting the canvas for
    * it would move controls that nothing is covering. Geometry answers this, not
    * the name of the presentation.
+   *
+   * UX10 F1 — "spans the viewport" is not the only way to stand on that corner.
+   * With the dock open at 1024 px the canvas is narrow enough that the view bar
+   * reaches back under the manual card, which then covered the zoom controls
+   * while reporting nothing. So the card also owes its height whenever its right
+   * edge passes the view bar's left edge; the bar, the bell and the Jobs
+   * launcher then lift above it together, exactly as on the phone tier.
    */
   useEffect(() => {
     const request = onRequestSheetMode;
@@ -439,15 +447,22 @@ export function AgentWorkspaceShell({
     }
     const host = peekHostRef.current;
     if (!host) return;
+    const viewBar = () => document.querySelector<HTMLElement>(CANVAS_VIEW_BAR_SELECTOR);
     const publish = () => {
       const rect = host.getBoundingClientRect();
-      request({ mode: 'peek', insetPx: rect.right >= window.innerWidth - 1 ? Math.ceil(rect.height) : 0 });
+      request({ mode: 'peek', insetPx: askCardStandsOnCanvasCorner(rect, viewBar()?.getBoundingClientRect() ?? null, window.innerWidth) ? Math.ceil(rect.height) : 0 });
     };
     publish();
-    if (typeof ResizeObserver === 'undefined') return;
+    // The bar moves sideways without resizing when the dock opens or the window
+    // narrows, so its containing stage and the window are watched as well.
+    window.addEventListener('resize', publish);
+    if (typeof ResizeObserver === 'undefined') return () => window.removeEventListener('resize', publish);
     const observer = new ResizeObserver(publish);
     observer.observe(host);
-    return () => observer.disconnect();
+    const bar = viewBar();
+    if (bar) observer.observe(bar);
+    if (bar?.parentElement) observer.observe(bar.parentElement);
+    return () => { observer.disconnect(); window.removeEventListener('resize', publish); };
   }, [onRequestSheetMode, peekHost, peekRequested]);
 
   /**
@@ -720,7 +735,11 @@ export function AgentWorkspaceShell({
   return (
     <div
       className={
-        manualPresentation
+        // With nothing to show (Ask idle, no peek owner) the manual strip is not drawn at all:
+        // an empty bordered box would still stand on the canvas corner.
+        manualPresentation && !peekRequested
+          ? 'hidden'
+          : manualPresentation
           ? 'fixed bottom-[var(--statusbar-h)] left-[var(--toolbar-w)] right-auto top-auto z-30 flex h-auto max-h-[35vh] w-[min(420px,calc(100vw-var(--toolbar-w)))] flex-col border border-strong bg-panel shadow-xl shadow-black/30 outline-none'
           : peekActive
           // Peek replaces the full-height geometry outright: `top: auto` plus a

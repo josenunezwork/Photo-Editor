@@ -16,7 +16,6 @@ import {
 import { LazyBoundary } from '@/ui/LazyBoundary';
 import { CanvasView } from '@/ui/canvas/CanvasView';
 import { CONTEXTUAL_ACTION_BAR_PORTAL_ID } from '@/ui/canvas/overlay/ContextualActionBar';
-import { ASK_MANUAL_STRIP_CLEARANCE_VARIABLE, askManualStripClearance } from '@/ui/canvas/overlay/canvasCornerSeats';
 import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
 import { EditorCommandRegistryProvider } from '@/ui/automation/shared/EditorCommandRegistry';
 import type {
@@ -557,6 +556,11 @@ export function AppShell() {
     agentWorkspaceActive && (agentManualPanelsActive || agentWorkspacePresentation === 'sheet');
   const agentPeekInsetPx =
     agentFloatingStripActive && agentSheetMode.mode === 'peek' ? agentSheetMode.insetPx : 0;
+  // UX10 F1 — Ask's manual card is on screen exactly while the Shell asks for peek with the
+  // editor panels shown, and the Shell asks only while Ask needs the person or has something to
+  // show them. The card then takes the contextual Next strip's place: the strip's portal is
+  // hidden (not moved) and returns, unmoved, when the card goes.
+  const askManualCardPresent = agentManualPanelsActive && agentSheetMode.mode === 'peek';
   const agentWorkspaceModalActive =
     agentSheetPresentationActive && effectiveAgentSheetMode === 'review';
   const agentWorkspaceInColumn =
@@ -584,10 +588,6 @@ export function AppShell() {
   // a declaration on the grid alone left its `var()` seats at their 0px fallbacks.
   const editorStageGutterStyle = {
     '--agent-canvas-reply-peek-inset': `${agentPeekInsetPx}px`,
-    // UX10 F1 — while Ask's manual card stands at the toolbar edge, the Next strip starts after it.
-    [ASK_MANUAL_STRIP_CLEARANCE_VARIABLE]: askManualStripClearance(
-      agentManualPanelsActive && agentSheetMode.mode === 'peek',
-    ),
     '--editor-bottom-gutter': zenMode || hubOpen ? '0px' : 'var(--statusbar-h)',
     '--editor-right-gutter': `${editorRightGutterPx.toString()}px`,
   } as CSSProperties;
@@ -1155,6 +1155,7 @@ export function AppShell() {
                 </div>
                 <div
                   className="pointer-events-none absolute inset-0 z-20"
+                  hidden={askManualCardPresent}
                   id={CONTEXTUAL_ACTION_BAR_PORTAL_ID}
                 />
                 {agentWorkspaceModalActive ? (

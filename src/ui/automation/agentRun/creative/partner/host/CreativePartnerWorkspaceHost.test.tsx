@@ -13,7 +13,7 @@ import { publishAskWorkspaceDraft, useAskWorkspaceDraftStore } from '@/lib/shell
 import { useAgentWorkspaceStore, openAgentWorkspace } from '@/lib/shell/agentWorkspaceLayout';
 import { publishProjectContextHandoffV1, useProjectContextHandoffStore } from '@/lib/shell/projectContextHandoff';
 import { CREATIVE_PARTNER_HOST_COPY as HOST_COPY } from './creativePartnerHostCopy';
-import { ASK_COPY, ASK_IMAGE_STARTERS, ASK_STARTERS } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import { ASK_COPY, ASK_IMAGE_STARTERS, ASK_REFUSAL_COPY, ASK_STARTERS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { GENERAL_IMAGE_COPY } from '@/ui/automation/agentRun/generalImage/generalImageCopy';
 import { GENERAL_IMAGE_SETUP_COPY } from '@/ui/automation/agentRun/generalImage/generalImageSetupCopy';
 import type { CreativeAssignmentInputContextV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
@@ -30,6 +30,7 @@ import { SERIES_COPY } from '@/ui/automation/agentRun/creative/partner/series/se
 import { ACTIVITY_COPY } from '@/ui/automation/agentRun/creative/partner/activity/activityCopy';
 import { useLibraryStore } from '@/state/libraryStore';
 import { HostedAccessGate } from '@/ui/hosted/HostedAccessGate';
+import { AgentWorkspacePeekProvider, type AgentWorkspacePeekContextValue } from '@/ui/automation/agentRun/workspace/AgentWorkspacePeekContext';
 import { CreativePartnerWorkspaceHost, creativePartnerSeriesContextSelectionV1, dispatchWrittenIntentionV1, rebindDemonstratedDraftV1 } from './CreativePartnerWorkspaceHost';
 
 const actions = vi.hoisted(() => ({ createCreativePartnerSession: vi.fn(), openFilePicker: vi.fn() }));
@@ -345,6 +346,41 @@ describe('Ask production workspace host', () => {
     expect((composer as HTMLTextAreaElement).value).toBe('Keep this unsent direction');
     expect(session.dispose).not.toHaveBeenCalled();
     expect(actions.createCreativePartnerSession).toHaveBeenCalledTimes(1);
+  });
+
+  /**
+   * UX10 F1 — with the editor panels shown, Ask's card stands on the canvas only while Ask
+   * needs the person. An idle Ask ("Ready…") registers no peek and portals nothing, so the
+   * Shell draws no manual strip and the contextual Next strip keeps its place.
+   */
+  it('draws the editor-panels card only while Ask needs the person, in both directions', async () => {
+    const peekHost = document.createElement('div');
+    document.body.append(peekHost);
+    const registerPeek = vi.fn(() => () => undefined);
+    const context: AgentWorkspacePeekContextValue = { effectiveSheetMode: 'review', sheetPresentation: false, peekHost, registerPeek };
+    const host = () => (
+      <AgentWorkspacePeekProvider value={context}>
+        <CreativePartnerWorkspaceHost active onLegacy={vi.fn()} presentation="editor-panels" />
+      </AgentWorkspacePeekProvider>
+    );
+
+    sessionFixture();
+    const idle = render(host());
+    await waitFor(() => { expect(actions.createCreativePartnerSession).toHaveBeenCalledTimes(1); });
+    await waitFor(() => { expect(document.querySelector('[data-ask-composer="true"]')).not.toBeNull(); });
+    expect(peekHost.querySelector('[data-ask-canvas-status="true"]')).toBeNull();
+    expect(registerPeek).not.toHaveBeenCalled();
+    idle.unmount();
+
+    sessionFixture(null, { refusal: 'needs-clarification' });
+    render(host());
+    await waitFor(() => { expect(peekHost.querySelector('[data-ask-canvas-status="true"]')).not.toBeNull(); });
+    expect(registerPeek).toHaveBeenCalledWith(expect.objectContaining({ kind: 'creative-partner', active: true }));
+    // The card keeps its one announcement: the status sentence, as a polite status region.
+    const status = within(peekHost).getByRole('status');
+    expect(status.textContent).toBe(ASK_REFUSAL_COPY['needs-clarification']);
+    expect(within(peekHost).getByRole('button', { name: ASK_COPY.openAsk })).toBeTruthy();
+    peekHost.remove();
   });
 
   /**

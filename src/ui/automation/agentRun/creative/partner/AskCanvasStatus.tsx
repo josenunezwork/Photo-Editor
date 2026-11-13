@@ -17,6 +17,23 @@ export function askCanvasStatusStopVisibleV1(view: CreativeAssignmentViewV1): bo
   return view.actions.stop.enabled && view.execution !== 'idle';
 }
 
+/**
+ * UX10 F1 — whether Ask needs the person, or has something to show them, while the
+ * editor panels are shown: a question or decision waiting (`decision`, `awaiting-choice`,
+ * `paused`), a request running, a failure or refusal (including a changed or missing
+ * photo), or a draft ready to review. Ask merely ready for words ("Ready…") is none of
+ * these, and then no card is drawn in the manual strip — the top bar's Ask button is
+ * the way back. Read from the assignment view alone, the same view the card's sentence
+ * is written from; presentation only.
+ */
+export function askCanvasStatusNeedsPersonV1(view: CreativeAssignmentViewV1): boolean {
+  if (view.refusal !== null || view.decision !== null) return true;
+  if (view.execution !== 'idle' && view.execution !== 'stopped') return true;
+  if (view.publication !== 'none' && view.publication !== 'committed') return true;
+  if (view.source !== null && view.sourceStatus !== 'current') return true;
+  return view.presentation !== 'live-document';
+}
+
 /** Only this status seat moves into the existing peek portal. Keep stays in its one review slot. */
 export function AskCanvasStatus({ view, onInput, onRequestReview, canAdmitCurrentPhoto = false }: AskCanvasStatusProps) {
   return <section aria-label={ASK_COPY.title} data-ask-canvas-status="true" data-automation-workspace-host="true"

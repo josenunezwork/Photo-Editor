@@ -18,7 +18,7 @@ import { AskActivityBridge } from '@/ui/automation/agentRun/creative/partner/act
 import { AskOpenQuestions } from '@/ui/automation/agentRun/creative/partner/activity/AskOpenQuestions';
 import { useAskOpenQuestionsNavigation } from '@/ui/automation/agentRun/creative/partner/context/useProjectOpenQuestions';
 import { projectAssignmentActivity } from '@/ui/automation/agentRun/creative/partner/activity/activityProjection';
-import { AskCanvasStatus } from '@/ui/automation/agentRun/creative/partner/AskCanvasStatus';
+import { AskCanvasStatus, askCanvasStatusNeedsPersonV1 } from '@/ui/automation/agentRun/creative/partner/AskCanvasStatus';
 import { ASK_CONTROL_CLASS, ASK_REFUSAL_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import type { AskBodyView, AskDraft, AskDraftFocusHandoff, AskMessage, AskPresentation, AskProgressiveDisplay, AskRequestDraftRefusal, AskRequestDraftResult } from '@/ui/automation/agentRun/creative/partner/askPresentationTypes';
 import type { CreativePartnerCanvasSessionWithProgressiveV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasHost';
@@ -433,7 +433,12 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
     return channel.subscribe(refresh);
   }, [session]);
 
-  const compact = active && (presentation === 'editor-panels' || peekRequested);
+  // UX10 F1 — with the editor panels shown, the card stands on the canvas only while Ask needs the
+  // person or has something to show them (or the person asked to look at the canvas); an idle Ask
+  // registers no peek, so the Shell draws no manual strip and the Next strip keeps its place.
+  // `checking` is the host's own in-flight admission of the photo for a sent request.
+  const compact = active && (peekRequested
+    || presentation === 'editor-panels' && (checking || (view !== null && askCanvasStatusNeedsPersonV1(view))));
   const registerPeek = peek.registerPeek;
   useEffect(() => {
     if (!compact) return;

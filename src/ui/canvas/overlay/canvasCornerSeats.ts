@@ -137,30 +137,40 @@ export const AUTOMATION_JOBS_LAUNCHER_SEAT = {
  * Both disclosure states MUST carry the identical string; a test pins that,
  * because the strip visibly jumps when they drift.
  *
- * UX10 F1 — Ask's manual strip (the "needs your answer / Open Ask" card shown
- * with the editor panels) is `fixed` at the toolbar edge over this corner. On
- * the phone tier it spans the width and publishes the peek inset, so seat 4
- * lifts by that inset like seats 1–3 beneath it. At `sm` and wider it is
- * `ASK_MANUAL_STRIP_WIDTH` wide and publishes no inset, so the strip's left
- * edge starts after it instead: AppShell publishes
- * `--agent-manual-strip-clearance` as that width while the card is up and
- * `0px` otherwise, which leaves the strip exactly where it was.
+ * UX10 F1 — Ask's manual card (the "needs your answer / Open Ask" card shown
+ * with the editor panels) takes this strip's place rather than sharing the
+ * corner with it: AppShell hides the strip's portal while the card is up, and
+ * the strip returns here, unmoved, when the card goes. The card lifts seats 1–3
+ * by the peek inset whenever it reaches under the view bar; on the phone tier
+ * seat 4 lifts by the same inset (the sheet's peek strip spans the width there),
+ * so the lifted Jobs launcher never rises into this strip.
  */
-export const CONTEXTUAL_ACTION_BAR_PLACEMENT_CLASS = 'pointer-events-none fixed bottom-[calc(var(--statusbar-h)+11.5rem+var(--agent-canvas-reply-peek-inset,0px))] left-3 right-3 z-30 flex justify-center sm:absolute sm:bottom-14 sm:[@media(pointer:coarse)]:bottom-[4.5rem] sm:left-[calc(var(--toolbar-w)+var(--agent-manual-strip-clearance,0px)+12px)] sm:right-[calc(var(--editor-right-gutter,0px)+3.25rem)] sm:[@media(pointer:coarse)]:right-[calc(var(--editor-right-gutter,0px)+4rem)]';
-
-/** The custom property AppShell publishes on `.app-chrome` for the strip's `sm:` left edge. */
-export const ASK_MANUAL_STRIP_CLEARANCE_VARIABLE = '--agent-manual-strip-clearance';
+export const CONTEXTUAL_ACTION_BAR_PLACEMENT_CLASS = 'pointer-events-none fixed bottom-[calc(var(--statusbar-h)+11.5rem+var(--agent-canvas-reply-peek-inset,0px))] left-3 right-3 z-30 flex justify-center sm:absolute sm:bottom-14 sm:[@media(pointer:coarse)]:bottom-[4.5rem] sm:left-[calc(var(--toolbar-w)+12px)] sm:right-[calc(var(--editor-right-gutter,0px)+3.25rem)] sm:[@media(pointer:coarse)]:right-[calc(var(--editor-right-gutter,0px)+4rem)]';
 
 /**
- * The width of Ask's manual strip, mirrored from its own class in
- * `AgentWorkspaceShell` (`w-[min(420px,calc(100vw-var(--toolbar-w)))]`); the
- * seats test reads that file so the two cannot drift.
+ * The view bar's own element, as `CanvasViewBar` marks it. Ask's manual card
+ * measures it to decide whether it stands under seat 1 and so owes the peek
+ * inset (`AgentWorkspaceShell`); the census finds the bar by the same marker.
  */
-export const ASK_MANUAL_STRIP_WIDTH = 'min(420px, calc(100vw - var(--toolbar-w)))';
+export const CANVAS_VIEW_BAR_SELECTOR = '[data-canvas-bottom-controls="true"]';
 
-/** What AppShell publishes: the card's width while it stands on the corner, `0px` otherwise. */
-export function askManualStripClearance(cardPresent: boolean): string {
-  return cardPresent ? ASK_MANUAL_STRIP_WIDTH : '0px';
+/**
+ * Whether a bottom card (Ask's peek strip or manual card, anchored at the
+ * status bar) stands on the canvas's bottom-right corner and so must publish
+ * its height as `--agent-canvas-reply-peek-inset`, lifting seats 1–3 above it.
+ * It does when it reaches the viewport's right edge (the sheet's peek, any
+ * card on a phone), or when its right edge passes the view bar's left edge —
+ * the dock-open 1024 px case, where the canvas is narrow enough that the bar
+ * reaches back under a 420 px card. Beside the corner it owes nothing, and the
+ * bar does not move.
+ */
+export function askCardStandsOnCanvasCorner(
+  card: Pick<DOMRect, 'right'>,
+  viewBar: Pick<DOMRect, 'left' | 'width'> | null,
+  viewportWidth: number,
+): boolean {
+  if (card.right >= viewportWidth - 1) return true;
+  return viewBar !== null && viewBar.width > 0 && card.right > viewBar.left;
 }
 
 /**

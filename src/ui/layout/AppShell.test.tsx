@@ -156,7 +156,7 @@ import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { markServiceWorkerUpdateReady, useServiceWorkerUpdateStore } from '@/lib/platform/swUpdate';
 import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
 import { consumeEngineOfferFromLocation } from '@/lib/shell/engineOffer';
-import { ASK_MANUAL_STRIP_WIDTH } from '@/ui/canvas/overlay/canvasCornerSeats';
+import { CONTEXTUAL_ACTION_BAR_PORTAL_ID } from '@/ui/canvas/overlay/ContextualActionBar';
 import { useEditorStore } from '@/state/editorStore';
 import { createHistoryState, type Command } from '@/state/history';
 import {
@@ -1000,32 +1000,33 @@ describe('AppShell agent sheet peek', () => {
     expect(document.querySelector<HTMLElement>('#canvas-workspace')?.closest('[inert]')).toBeNull();
   });
 
-  it('UX10 F1: moves the Next strip past the manual Ask card only while the card stands on the corner', async () => {
-    // The 1440 defect: the "needs your answer / Open Ask" card sat on the left
-    // third of the contextual strip. The card publishes no height inset there
-    // (it does not reach the right edge), so the strip's `sm:` left edge reads
-    // this clearance instead — and with no card it is `0px`, the old position.
+  it('UX10 F1: Ask\'s manual card takes the Next strip\'s place, and the strip returns when it goes', async () => {
+    // The 1024 defect: lane F pushed the strip right by the card's width, off the
+    // canvas and over the Layers panel. The card now takes the strip's place: the
+    // strip's portal is hidden (not moved) exactly while the card is on screen.
     setViewportWidth(1440);
     useEditorStore.setState({ hubOpen: false, zenMode: false });
     useAgentWorkspaceStore.setState({ editorPanelsVisible: true, open: true });
     render(<AppShell />);
 
     const shell = await screen.findByTestId('mock-agent-workspace-shell');
-    const chrome = document.querySelector<HTMLElement>('.app-chrome');
-    expect(chrome?.style.getPropertyValue('--agent-manual-strip-clearance')).toBe('0px');
+    const portal = () => document.getElementById(CONTEXTUAL_ACTION_BAR_PORTAL_ID);
+    // Ask idle: no card, the strip's seat is shown.
+    expect(portal()?.hidden).toBe(false);
+    const original = portal();
 
     fireEvent.click(harnessButton(shell, 'Request peek'));
-    await waitFor(() => {
-      expect(chrome?.style.getPropertyValue('--agent-manual-strip-clearance')).toBe(ASK_MANUAL_STRIP_WIDTH);
-    });
+    await waitFor(() => { expect(portal()?.hidden).toBe(true); });
 
     fireEvent.click(harnessButton(shell, 'Request review'));
-    await waitFor(() => {
-      expect(chrome?.style.getPropertyValue('--agent-manual-strip-clearance')).toBe('0px');
-    });
+    await waitFor(() => { expect(portal()?.hidden).toBe(false); });
+    // The same host, so a strip mounted into it before the card returns with it.
+    expect(portal()).toBe(original);
+    const chrome = document.querySelector<HTMLElement>('.app-chrome');
+    expect(chrome?.style.getPropertyValue('--agent-manual-strip-clearance')).toBe('');
   });
 
-  it('UX10 F1: leaves the strip in place for the sheet peek, which is not at the toolbar edge', async () => {
+  it('UX10 F1: leaves the strip in place for the sheet peek, which is not the manual card', async () => {
     setViewportWidth(720);
     useEditorStore.setState({ hubOpen: false, zenMode: false });
     useAgentWorkspaceStore.setState({ open: true });
@@ -1034,8 +1035,7 @@ describe('AppShell agent sheet peek', () => {
     const shell = await screen.findByTestId('mock-agent-workspace-shell');
     fireEvent.click(harnessButton(shell, 'Request peek'));
     await waitFor(() => expect(shell.dataset.sheetMode).toBe('peek'));
-    const chrome = document.querySelector<HTMLElement>('.app-chrome');
-    expect(chrome?.style.getPropertyValue('--agent-manual-strip-clearance')).toBe('0px');
+    expect(document.getElementById(CONTEXTUAL_ACTION_BAR_PORTAL_ID)?.hidden).toBe(false);
   });
 
   it('ignores a standing peek request on a wide viewport and clears the inset', async () => {

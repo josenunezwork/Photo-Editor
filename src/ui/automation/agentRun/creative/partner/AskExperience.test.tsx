@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { creativeAssignmentAttemptFixtureV1, creativeAssignmentCheckedViewFixtureV1, creativeAssignmentViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
 import { AskExperience, type AskExperienceProps } from './AskExperience';
-import { AskCanvasStatus } from './AskCanvasStatus';
+import { AskCanvasStatus, askCanvasStatusNeedsPersonV1 } from './AskCanvasStatus';
 import type { AskBodyView, AskDraft } from './askPresentationTypes';
 import { ASK_COPY, ASK_ENGINE_STARTERS, ASK_IMAGE_STARTERS, ASK_REFUSAL_COPY, ASK_STARTERS } from './askCopy';
 
@@ -445,6 +445,31 @@ describe('Ask controlled continuity and admission', () => {
     rendered.rerender(<AskCanvasStatus view={{ ...idle, execution: 'rendering' }} onInput={input.onInput} onRequestReview={input.onRequestReview} />);
     fireEvent.click(screen.getByRole('button', { name: ASK_COPY.stop }));
     expect(input.onInput).toHaveBeenCalledExactlyOnceWith({ type: 'stop' });
+  });
+
+  it('UX10 F1: the editor-panels card is owed only while Ask needs the person', () => {
+    const idle = creativeAssignmentViewFixtureV1();
+    // Idle, ready for words — and the same with nothing bound yet, or after a Keep or a Stop.
+    expect(askCanvasStatusNeedsPersonV1(idle)).toBe(false);
+    expect(askCanvasStatusNeedsPersonV1(noSource())).toBe(false);
+    expect(askCanvasStatusNeedsPersonV1({ ...idle, publication: 'committed' })).toBe(false);
+    expect(askCanvasStatusNeedsPersonV1({ ...idle, execution: 'stopped' })).toBe(false);
+    // A question or decision waiting.
+    expect(askCanvasStatusNeedsPersonV1({ ...idle, refusal: 'needs-clarification' })).toBe(true);
+    expect(askCanvasStatusNeedsPersonV1({ ...idle, execution: 'awaiting-choice' })).toBe(true);
+    expect(askCanvasStatusNeedsPersonV1({ ...idle, execution: 'paused' })).toBe(true);
+    // A request running.
+    for (const execution of ['interpreting', 'proposing', 'rendering', 'evaluating', 'pause-requested', 'stopping'] as const) {
+      expect(askCanvasStatusNeedsPersonV1({ ...idle, execution })).toBe(true);
+    }
+    expect(askCanvasStatusNeedsPersonV1({ ...idle, publication: 'committing' })).toBe(true);
+    // A failure.
+    expect(askCanvasStatusNeedsPersonV1({ ...idle, refusal: 'capacity' })).toBe(true);
+    expect(askCanvasStatusNeedsPersonV1({ ...idle, publication: 'uncertain' })).toBe(true);
+    expect(askCanvasStatusNeedsPersonV1({ ...idle, sourceStatus: 'changed' })).toBe(true);
+    // A result ready to review.
+    expect(askCanvasStatusNeedsPersonV1({ ...idle, presentation: 'exact-draft' })).toBe(true);
+    expect(askCanvasStatusNeedsPersonV1({ ...idle, presentation: 'progressive-draft' })).toBe(true);
   });
 
   it('withholds the column Stop before an assignment exists and keeps it for a settled one', () => {

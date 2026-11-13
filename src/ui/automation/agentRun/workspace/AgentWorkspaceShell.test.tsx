@@ -871,6 +871,71 @@ describe('AgentWorkspaceShell phone peek', () => {
     expect(beside.mock.calls.every(([request]) => (request as { insetPx: number }).insetPx === 0)).toBe(true);
     vi.restoreAllMocks();
   });
+
+  /**
+   * UX10 F1 — measured 1024x768 with the dock open: the canvas is narrow enough that
+   * the view bar reaches back under the manual card, which covered the zoom controls
+   * while reporting no height because it stops short of the viewport's edge. Under
+   * the bar it owes its height (the bar, the bell and Jobs lift above it); beside it,
+   * nothing.
+   */
+  it('reports a height while the manual card reaches under the view bar, and none beside it', async () => {
+    const original = Element.prototype.getBoundingClientRect;
+    const bar = document.createElement('div');
+    bar.setAttribute('data-canvas-bottom-controls', 'true');
+    document.body.append(bar);
+    const barLeft = { value: 400 };
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      if (this === bar) return { ...original.call(this).toJSON?.(), left: barLeft.value, width: 380, right: barLeft.value + 380 } as DOMRect;
+      if (!this.hasAttribute('data-agent-canvas-reply-peek-host')) return original.call(this);
+      return { ...original.call(this).toJSON?.(), height: 89.2, right: 468 } as DOMRect;
+    });
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1024 });
+    peekOwnerActive.value = true;
+
+    const under = vi.fn();
+    const first = render(
+      <TooltipProvider>
+        <FramedShell editorPanelsVisible onClose={vi.fn()} onRequestSheetMode={under} presentation="column" />
+      </TooltipProvider>,
+    );
+    await waitFor(() => { expect(under).toHaveBeenCalledWith({ mode: 'peek', insetPx: 90 }); });
+    first.unmount();
+
+    // The 1440 case: the bar starts well right of the card's 468 px edge.
+    barLeft.value = 900;
+    const beside = vi.fn();
+    render(
+      <TooltipProvider>
+        <FramedShell editorPanelsVisible onClose={vi.fn()} onRequestSheetMode={beside} presentation="column" />
+      </TooltipProvider>,
+    );
+    await waitFor(() => { expect(beside).toHaveBeenCalledWith({ mode: 'peek', insetPx: 0 }); });
+    expect(beside.mock.calls.every(([request]) => (request as { insetPx: number }).insetPx === 0)).toBe(true);
+    bar.remove();
+    vi.restoreAllMocks();
+  });
+
+  it('UX10 F1: draws no manual strip while nothing asks for it, and the strip while something does', async () => {
+    const root = () => document.querySelector('[data-agent-workspace-column]')?.parentElement ?? null;
+    const idle = render(
+      <TooltipProvider>
+        <FramedShell editorPanelsVisible onClose={vi.fn()} onRequestSheetMode={vi.fn()} presentation="column" />
+      </TooltipProvider>,
+    );
+    expect(root()?.className).toBe('hidden');
+    expect(document.querySelector('[data-agent-canvas-reply-peek-host]')).toBeNull();
+    idle.unmount();
+
+    peekOwnerActive.value = true;
+    render(
+      <TooltipProvider>
+        <FramedShell editorPanelsVisible onClose={vi.fn()} onRequestSheetMode={vi.fn()} presentation="column" />
+      </TooltipProvider>,
+    );
+    await waitFor(() => { expect(document.querySelector('[data-agent-canvas-reply-peek-host]')).not.toBeNull(); });
+    expect(root()?.className).toContain('fixed bottom-[var(--statusbar-h)] left-[var(--toolbar-w)]');
+  });
 });
 
 /**
