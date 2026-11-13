@@ -1,6 +1,7 @@
 import { GENERAL_IMAGE_LIMITS } from '@/lib/automation/generalImage/types';
-import { GENERAL_IMAGE_RECOVERY_COPY as COPY } from './generalImageRecoveryCopy';
+import { GENERAL_IMAGE_FAILURE_CAUSE_COPY, GENERAL_IMAGE_FAILURE_CAUSE_UNKNOWN, GENERAL_IMAGE_RECOVERY_COPY as COPY } from './generalImageRecoveryCopy';
 import type { GeneralImageCandidate, GeneralImageTaskView } from '@/lib/automation/generalImage/types';
+import type { GeneralImageModelRefusalCause } from '@/lib/automation/generalImage/errors';
 
 export function isCurrentGeneralImageReview(candidate: GeneralImageCandidate, view: GeneralImageTaskView): boolean {
   return candidate.hardChecks === 'passed' && candidate.review === 'accepted'
@@ -20,8 +21,29 @@ export function hasUnmetGeneralImageRequirements(view: GeneralImageTaskView): bo
   return view.unmet.length > 0 || view.requirements.some(requirement => requirement.status === 'open' || requirement.status === 'declined');
 }
 
-/** Only closed host state selects advice; free-text errors and model summaries cannot diagnose recovery. */
-export function generalImageRecoveryGuidance(view: GeneralImageTaskView): string | null {
+/** Refusal causes a repeat of the same Start cannot cure: the request, the limit or the key has to change first. */
+const UNCURED_BY_RETRY = new Set<GeneralImageModelRefusalCause>(['request-too-large', 'call-over-limit', 'allowance-exhausted', 'provider-rejected', 'provider-auth']);
+
+/**
+ * Whether Try Again is worth offering for this view: a failed request with no notice (a notice has its own action)
+ * whose closed refusal cause, if any, is one a second identical Start could get past.
+ */
+export function generalImageRetryHelps(view: GeneralImageTaskView | null): boolean {
+  return view !== null && view.taskId !== null && view.phase === 'failed' && view.notice === null && !view.transitionPending
+    && !(view.modelRefusalCause && UNCURED_BY_RETRY.has(view.modelRefusalCause));
+}
+
+/** What failed, in one sentence, from the closed terminal reason only; null when the request has not failed. */
+export function generalImageFailureCause(view: GeneralImageTaskView): string | null {
+  if (view.phase !== 'failed') return null;
+  return (view.terminalReason ? GENERAL_IMAGE_FAILURE_CAUSE_COPY[view.terminalReason] : undefined) ?? GENERAL_IMAGE_FAILURE_CAUSE_UNKNOWN;
+}
+
+/**
+ * Only closed host state selects advice; free-text errors and model summaries cannot diagnose recovery. `canRetry`
+ * says whether the panel offers Try Again, so the advice never names a button that is not there.
+ */
+export function generalImageRecoveryGuidance(view: GeneralImageTaskView, canRetry = false): string | null {
   const guidance = COPY.guidance;
   if (view.notice?.kind === 'publication-uncertain') return guidance.publicationUncertain;
   if (view.transitionPending) return guidance.transitionPending;
@@ -39,11 +61,15 @@ export function generalImageRecoveryGuidance(view: GeneralImageTaskView): string
   if (view.holdRequested) return guidance.holdRequested;
   if (view.phase === 'needs-input') return guidance.needsInput;
   // A refused model turn names its own next step; the cause is a closed value the controller set, never model text.
-  if (view.modelRefusalCause && (view.phase === 'failed' || view.phase === 'partial')) return guidance.modelRefusal[view.modelRefusalCause];
+  if (view.modelRefusalCause && (view.phase === 'failed' || view.phase === 'partial')) {
+    const cause = view.modelRefusalCause;
+    return !canRetry && (cause === 'provider-rate-limited' || cause === 'provider-unavailable') ? guidance.modelRefusalFresh[cause] : guidance.modelRefusal[cause];
+  }
   if (view.phase !== 'failed' && view.phase !== 'partial' && view.phase !== 'unsupported') return view.canProceed ? guidance.proceed : null;
   if (view.modelCalls >= GENERAL_IMAGE_LIMITS.maxModelCalls) return guidance.modelCallLimit;
   if (view.modelAllowanceMicros > 0 && view.modelCostMicros >= view.modelAllowanceMicros) return guidance.modelAllowanceLimit;
   if (view.canProceed) return guidance.proceed;
+  if (view.phase === 'failed') return canRetry ? guidance.failed : guidance.failedFresh;
   return view.phase === 'unsupported' ? guidance.unsupported : guidance.incomplete;
 }
 
@@ -67,4 +93,16 @@ export function hasUnmetGeneralImageMethodRequirements(view: GeneralImageTaskVie
 export function requiresGeneralImageFreshTask(view: GeneralImageTaskView | null): boolean {
   return view !== null && ['ready', 'partial', 'unsupported', 'needs-input'].includes(view.phase)
     && (view.notice?.kind === 'continuation-refused' || view.notice?.kind === 'retirement-failed');
+}
+
+/**
+ * What starting over would lose: a result that passed its checks and is not kept, a direction still queued, or a result
+ * whose publication is uncertain. A kept result stays in the document, and a failed attempt with nothing keepable loses
+ * nothing.
+ */
+export function generalImageStartOverLoses(view: GeneralImageTaskView): boolean {
+  // A result whose publication is uncertain may be lost or applied twice; that is always worth a second look.
+  if (view.pendingDirection !== null || view.notice?.kind === 'publication-uncertain') return true;
+  if (view.phase === 'published') return false;
+  return view.candidates.some(candidate => candidate.hardChecks === 'passed' && !view.steps.some(step => step.candidateId === candidate.id));
 }

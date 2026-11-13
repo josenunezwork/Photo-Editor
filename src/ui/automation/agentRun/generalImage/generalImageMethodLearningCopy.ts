@@ -1,16 +1,16 @@
 import { countNoun } from '@/lib/shell/copyFormat';
 
 export const GENERAL_IMAGE_METHOD_LEARNING_COPY = {
-  inspect: 'Inspect Task Observations',
+  inspect: 'Inspect Request Observations',
   retainedHistory: 'Inspect Saved Observations',
   advisory: 'These observations are hints for this exact method version. They do not qualify a method or confirm that another result will work.',
-  privacy: 'Review notes stay on this device. When this method is included in a new task, the planner may receive the outcome and editing conditions, without these notes.',
+  privacy: 'Review notes stay on this device. When this method is included in a new request, the planner may receive the outcome and editing conditions, without these notes.',
   policy: 'Keep up to four observations per saved version. Remove an observation before retaining another when four are saved. Removing an observation keeps the method and its qualification.',
   retain: 'Retain Observation',
   remove: 'Remove Observation',
   retained: 'Observation retained for this saved method version.',
   removed: 'Observation removed. The method and its qualification remain saved.',
-  unavailable: 'An observation can be retained only for a saved, qualified method in the current project and task.',
+  unavailable: 'An observation can be retained only for a saved, qualified method in the current project and request.',
   full: 'Four observations are already saved. Remove one before retaining another.',
   invalid: 'Saved observations are unavailable. Remove them to clear these notes; the method and its qualification remain saved.',
   clear: 'Remove Saved Observations',

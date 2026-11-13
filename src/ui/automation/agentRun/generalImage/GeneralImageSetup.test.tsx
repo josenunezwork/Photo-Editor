@@ -75,9 +75,11 @@ describe('GeneralImageSetup', () => {
     expect(screen.getByRole('textbox', { name: COPY.goal })).toBeTruthy();
     expect(document.activeElement).toBe(goalInputRef.current);
     expect(screen.queryByText(COPY.requestQuote(input.goal))).toBeNull();
-    expect(screen.getByRole('button', { name: COPY.selectiveLight })).toBeTruthy();
+    // UX10 B3: the box holds Ask's words, so the starters (which would replace them) stay hidden.
+    expect(screen.queryByRole('button', { name: COPY.selectiveLight })).toBeNull();
     // An emptied request keeps its box: typing again never folds it back into words.
-    rendered.rerender(<GeneralImageSetup {...input} goal="" requestFromAsk />);
+    rendered.rerender(<GeneralImageSetup {...input} goal="" requestFromAsk regionCapabilities={[capability]} />);
+    expect(screen.getByRole('button', { name: COPY.selectiveLight })).toBeTruthy();
     rendered.rerender(<GeneralImageSetup {...input} goal="N" requestFromAsk />);
     expect(screen.getByRole('textbox', { name: COPY.goal })).toBeTruthy();
   });
@@ -96,11 +98,25 @@ describe('GeneralImageSetup', () => {
   });
   it('captures the configured selection boundary with the current photo', () => { const input = props(); render(<GeneralImageSetup {...input} selectionChoice="protected" />); expect(screen.getByRole('radio', { name: COPY.selectionProtected }).hasAttribute('checked')).toBe(true); fireEvent.click(screen.getByRole('button', { name: COPY.useCurrentPhoto })); expect(input.onCapture).toHaveBeenCalledWith('protected'); });
   it('offers practical region starters only when the paired worker reports region support', () => {
-    const input = props(); const capability = { modelId: 'sam3.1-multiplex', checkpointSha256: 'a'.repeat(64), scoreModes: [{ promptKind: 'geometric' as const, scoreKind: 'predicted-iou' as const }, { promptKind: 'text' as const, scoreKind: 'detector-confidence' as const }] };
-    render(<GeneralImageSetup {...input} regionCapabilities={[capability]} />);
+    const input = { ...props(), goal: '' }; const capability = { modelId: 'sam3.1-multiplex', checkpointSha256: 'a'.repeat(64), scoreModes: [{ promptKind: 'geometric' as const, scoreKind: 'predicted-iou' as const }, { promptKind: 'text' as const, scoreKind: 'detector-confidence' as const }] };
+    const rendered = render(<GeneralImageSetup {...input} regionCapabilities={[capability]} />);
     fireEvent.click(screen.getByRole('button', { name: COPY.selectiveLight }));
     expect(input.onGoalChange).toHaveBeenCalledWith(COPY.selectiveLight);
     expect(screen.getByRole('button', { name: COPY.allMatchingObjects })).toBeTruthy();
+    rendered.rerender(<GeneralImageSetup {...input} />);
+    expect(screen.queryByRole('region', { name: COPY.regionStarters })).toBeNull();
+  });
+  it('shows the region starters only while the request box is empty (UX10 B3)', () => {
+    const capability = { modelId: 'sam3.1-multiplex', checkpointSha256: 'a'.repeat(64), scoreModes: [{ promptKind: 'geometric' as const, scoreKind: 'predicted-iou' as const }] };
+    const rendered = render(<GeneralImageSetup {...props()} goal="" regionCapabilities={[capability]} />);
+    expect(screen.getByRole('region', { name: COPY.regionStarters })).toBeTruthy();
+    for (const goal of ['Brighten the sky', '  x  ']) {
+      rendered.rerender(<GeneralImageSetup {...props()} goal={goal} regionCapabilities={[capability]} />);
+      expect(screen.queryByRole('region', { name: COPY.regionStarters })).toBeNull();
+      expect(screen.queryByRole('button', { name: COPY.selectiveLight })).toBeNull();
+    }
+    rendered.rerender(<GeneralImageSetup {...props()} goal="   " regionCapabilities={[capability]} />);
+    expect(screen.getByRole('region', { name: COPY.regionStarters })).toBeTruthy();
   });
   it('forwards disclosure and cost changes through owned callbacks', () => { const input = props(); render(<GeneralImageSetup {...input} />); fireEvent.click(screen.getByLabelText(COPY.previews)); expect(input.onSharePreviewsChange).toHaveBeenCalledWith(true); fireEvent.click(screen.getByLabelText(COPY.imageServices)); expect(input.onAllowImageServicesChange).toHaveBeenCalledWith(true); });
   it('gives the image-service cost its exact label and visible description in editable setup', () => { const input = props(); render(<GeneralImageSetup {...input} allowImageServices />); const cost = screen.getByRole('spinbutton', { name: COPY.maximumCost }); const disclosureId = cost.getAttribute('aria-describedby'); expect(disclosureId).toBeTruthy(); expect(document.getElementById(disclosureId ?? '')?.textContent).toBe(input.costDisclosure); });

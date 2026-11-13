@@ -8,4 +8,6 @@ export const GENERAL_IMAGE_ACTION_COPY = Object.freeze({
   variantsDraining: 'Waiting for the canceled image variants to finish before another request can start.',
   variantsPending: 'Finish the image variants before keeping a result. Resume a paused request to continue, or Stop to cancel it.',
   keepGoing: 'Keep Going',
+  /** After a failure: the same request, photo and choices, started again by this click. */
+  tryAgain: 'Try Again',
 });

@@ -1,3 +1,5 @@
+import type { GeneralImageTaskTerminalReason } from '@/lib/automation/generalImage/types';
+
 export const GENERAL_IMAGE_RECOVERY_COPY = {
   submittedGoal: 'Submitted request',
   workingResult: 'Current working result',
@@ -5,8 +7,8 @@ export const GENERAL_IMAGE_RECOVERY_COPY = {
   earlierDirectionReview: 'Reviewed for an earlier direction.',
   noWorkingResult: 'No current working result has passed review for this request.',
   unmet: 'Still unmet',
-  taskStatus: 'Current Task Status',
-  taskError: 'Current task blocker',
+  /** The status region's accessible name; it has no visible heading. */
+  taskStatus: 'Request Status',
   reviewStatus: 'Selected Result Status',
   revisionNeeded: 'The selected result needs revision. Its critique does not approve this result; inspect the review findings before deciding what to change.',
   reviewRejected: 'The reviewer rejected the selected result. Inspect the review findings before deciding what to change.',
@@ -14,43 +16,77 @@ export const GENERAL_IMAGE_RECOVERY_COPY = {
   reviewNotCurrent: 'The selected result has no review for the current direction. Earlier feedback does not approve the revised request.',
   hardChecksFailed: 'The selected result failed its hard checks. It is not a verified result.',
   methodRequirementsUnmet: 'Method requirements remain unmet. An image result or visual critique does not establish that a reusable method was tested or reused successfully.',
-  safeError: 'The current action could not be completed.',
-  nextStep: 'What You Can Do',
+  /** An action the panel itself refused while the request is not failed; the words of that refusal are never shown here. */
+  safeError: 'The last action did not go through.',
+  /** The one fact the old generic advice carried that nothing else shows; it sits in Details. */
+  retryNotGuaranteed: 'Whether trying again will succeed is not known in advance.',
   guidance: {
-    stopped: 'This task is stopped. Inspect any retained result. A new Start is needed for further work.',
-    stoppedContinuable: 'This task is stopped. Continue Assignment starts a new task on the current photo within the remaining assignment limits. Work stays stopped until you continue.',
-    expiredContinuable: 'This task reached its time limit. Continue Assignment starts a new task on the current photo within the remaining assignment limits. No further work has started.',
+    stopped: 'This request is stopped. Look over any result it kept; a new request is needed for further work.',
+    stoppedContinuable: 'This request is stopped. Continue Request starts a follow-up on the current photo within what remains of its limits; nothing runs until you choose it.',
+    expiredContinuable: 'This request reached its time limit. Continue Request starts a follow-up on the current photo within what remains of its limits; nothing runs until you choose it.',
     transitionPending: 'The current action is still settling. Wait for its outcome before choosing another action.',
-    held: 'This task is paused at a step boundary. Choose Resume to continue the submitted request, or add a direction if the request has changed.',
-    holdRequested: 'A hold is requested. The current action may still be running; the task pauses at the next step boundary.',
+    held: 'This request is paused between steps. Choose Resume to carry on, or add a direction if the request has changed.',
+    holdRequested: 'A pause is requested. The current step may still be running; the request pauses after it.',
     proceed: 'Choose Keep Going to work on the remaining requirements from the accepted result. The submitted request is retained.',
-    expired: 'The task time limit was reached. Inspect any retained result, then narrow the request before a fresh Start.',
+    expired: 'The time limit was reached. Look over any result it kept, then narrow the request and choose New Request.',
     publicationUncertain: 'Publication is uncertain. Inspect the document and History before making another change; repeating the action could apply it twice.',
-    workerChanged: 'Review the paired worker and provider setup, then use a fresh Start for the current request.',
-    workerUnavailable: 'Check the paired worker setup and availability before a fresh Start.',
-    retirementFailed: 'Pair the worker again before a fresh Start. The previous task could not be retired.',
-    freshTask: 'This task cannot receive more directions. Choose New Task to review the current photo, sharing choices and allowance, then choose Start. Opening the new-task setup does not start work.',
-    continuationRefused: 'Continuation did not start. The current photo or selection could not be carried forward safely. Review them, then use a fresh Start to capture them for the request.',
-    modelLimit: 'The recorded model allowance is fully reserved or the call limit is reached. Inspect any retained result or use an available local editing tool.',
-    modelCallLimit: 'This task has reached its model-call limit. Another model review or repair cannot run in this task. Inspect any retained result or continue with local editing tools; changing sharing permissions does not restore calls.',
-    modelAllowanceLimit: 'The recorded model allowance is fully reserved. Further model work cannot be admitted within that allowance. Inspect any retained result or continue with local editing tools. Reservations are not a provider invoice.',
-    needsInput: 'Answer the task question with the missing detail. If the submitted request already answers it, choose “Use My Original Request” to fill the answer draft, then choose Answer.',
-    unsupported: 'Revise the target or narrow the request to an available local operation before a fresh Start.',
+    workerChanged: 'The engine or its model changed. Pair again, then start the request again.',
+    workerUnavailable: 'Check that the engine is running, then pair again.',
+    retirementFailed: 'Pair the engine again before starting another request; the previous one could not be closed.',
+    freshTask: 'This request cannot take more directions. Choose New Request to review the photo, sharing and spending limit, then choose Start; opening it starts nothing.',
+    continuationRefused: 'The follow-up did not start: the current photo or selection could not be carried forward safely. Review them, then choose New Request.',
+    modelLimit: 'The spending limit is fully set aside or the call limit is reached. Look over any result it kept, or carry on with the editor’s own tools.',
+    modelCallLimit: 'This request has used all of its model calls, and changing what is shared does not restore them. Look over any result it kept, or carry on with the editor’s own tools.',
+    modelAllowanceLimit: 'The spending limit is fully set aside (an upper estimate, not an invoice). Look over any result it kept, or carry on with the editor’s own tools.',
+    needsInput: 'Answer the question with the missing detail. If your request already answers it, choose “Use My Original Request”, then Answer.',
+    unsupported: 'Change what the request asks for, or narrow it, then choose New Request.',
     modelRefusal: {
-      'request-too-large': 'Shorten the request or use a smaller photo, then choose New Task.',
-      'call-over-limit': 'Shorten the request or use a smaller photo, then choose New Task.',
-      'allowance-exhausted': 'Choose New Task and set a higher model allowance to continue.',
+      'request-too-large': 'Shorten the request or use a smaller photo, then choose New Request.',
+      'call-over-limit': 'Shorten the request or use a smaller photo, then choose New Request.',
+      'allowance-exhausted': 'Choose New Request and set a higher spending limit to continue.',
       'provider-rejected': 'Trying again will not help: this is a problem to report. Inspect any retained result in the meantime.',
-      'provider-auth': 'Check the model key or sign-in, restart the engine, then choose New Task.',
-      'provider-rate-limited': 'Wait a few minutes, then choose New Task to try again.',
-      'provider-unavailable': 'Try again shortly with New Task. If it keeps happening, check that the engine is still running.',
+      'provider-auth': 'Check the model key or sign-in, restart the engine, then choose New Request.',
+      'provider-rate-limited': 'Wait a few minutes, then choose Try Again.',
+      'provider-unavailable': 'Choose Try Again in a moment; if it keeps happening, check that the engine is still running.',
     },
-    incomplete: 'Inspect any retained result and the unmet requirements. This status does not establish whether a retry will succeed. Add a direction only if the request needs to change; otherwise retain the submitted request for a new Start.',
+    /** The two retryable causes when Try Again is not on offer (a partial result, or choices changed since Start). */
+    modelRefusalFresh: {
+      'provider-rate-limited': 'Wait a few minutes, then choose New Request.',
+      'provider-unavailable': 'Choose New Request in a moment; if it keeps happening, check that the engine is still running.',
+    },
+    incomplete: 'Look over the result and what is still open, then add a direction or choose New Request.',
+    /** A failed request whose Try Again would send exactly what its Start sent. */
+    failed: 'Choose Try Again to send the same request with the same photo and choices, or New Request to change it.',
+    /** A failed request Try Again cannot repeat (its choices changed, or it came from a collection). */
+    failedFresh: 'Choose New Request to start it again.',
   },
-  taskSummary: 'Latest recorded task summary',
+  taskSummary: 'Latest summary',
   candidateCritique: 'Selected Result Review',
   rejectedCritiques: 'Rejected Result Reviews',
   useOriginal: 'Use My Original Request',
   draftMeaning: 'This fills the answer draft. Review it, then choose Answer to submit.',
   viewWorking: 'View Working Result',
 } as const;
+
+/**
+ * What failed, in one sentence, chosen from the closed terminal reason the controller recorded. The controller's own
+ * error text (which can carry worker or provider words) stays in Details → Activity and is never shown here.
+ */
+export const GENERAL_IMAGE_FAILURE_CAUSE_COPY: Readonly<Partial<Record<GeneralImageTaskTerminalReason, string>>> = Object.freeze({
+  'provider-unavailable': 'The engine or its model service did not return a usable answer.',
+  'model-allowance': 'The spending limit could not cover the next model request.',
+  'model-call-limit': 'This request used all of its model calls.',
+  'repair-limit': 'This request used all of its repair calls.',
+  'invalid-receipt': 'A charge record from the model or image service failed its check.',
+  'quality-evidence-unavailable': 'The previews needed to check the result could not be prepared.',
+  'criteria-unavailable': 'The revised request could not be prepared for the engine.',
+  'diagnostic-failed': 'A measurement the engine ran failed or returned an invalid result.',
+  'inspection-limit': 'The close-up limit could not serve the views the model asked for.',
+  'method-limit': 'A method trial reached its limit.',
+  'variants-partial': 'None of the image variants gave a usable result.',
+  'planner-unsupported': 'The model reported that it cannot make this change.',
+  'uncertain-stopped': 'The review could not reach a verdict.',
+  expired: 'The time limit was reached before a result was ready.',
+  internal: 'An internal check, an unreadable model answer or the local work limit ended the request.',
+});
+export const GENERAL_IMAGE_FAILURE_CAUSE_UNKNOWN = 'The request stopped before it could finish.';

@@ -4,44 +4,89 @@ This guide describes the isolated General Image Task implementation in GIMPshop 
 
 ## Describe an edit and review the result
 
-1. Open a photo, open **Ask** and choose **Set Up the Engine**. The form has three parts — **Connect the Engine**, **Your Request** and **What Is Shared** — and keeps the less common choices under **More Options** and **More Ways to Work**. In **What Should Change**, describe the visible change and what should stay unchanged. For example: “Make the jacket blue while preserving its folds, the face, and the background.”
-2. In the setup form, enter the **Engine address** and choose **Connect**. Checking the worker does not share images.
-3. Choose **Use Current Photo** to capture the current composite. Add only the references needed for this request with **Add Reference**.
-4. In **What Is Shared**, choose whether to share visual evidence with the model. When the engine offers an image service, a second choice sits beside it: **Let the Image Service Edit This Photo** sends the photo itself to the service named there, with image charges up to the limit beside it ($1.00 the first time you tick it). It is off unless you tick it; **More Options** keeps the full description of what the image service may receive. Review **Sharing and Allowance**, the displayed recipients, and the task pace. Choose **Start Task** when the source, request, sharing, and limits are ready. Setup choices become read-only after Start.
-5. Compare the candidate with its source. **Side by Side**, **Swipe**, **Toggle**, **Changes**, and **Protected Area** help inspect the result. Check edges, text, lighting, and the requested change yourself. Browser checks establish specific constraints; they do not establish visual quality.
-6. Choose **Keep This Result** when satisfied. If model review is absent or does not accept the candidate, an available **Keep — I’ve Checked It** requires your own review. A candidate that fails browser checks cannot be kept. Use **View Photo** to inspect kept layers and Undo history.
+### Set up a request
 
-After that first task, you do not repeat the setup. While the page stays open, Ask shows **Engine connected**, and
-**Show Me** — or any starting point — sends your first request straight to the engine: it reconnects to the same
-worker, captures the current photo (inside your selection when there is one) and starts with the sharing, allowance
-and pace you chose — and, when you allowed it, the image service and its limit. The connected line names the model
-limit and, when the image service is allowed, the image limit too; **Place in a Scene…** and **Remove…** then join the
-starting points. If the engine now names a different image service, the setup form opens with that choice cleared for
-you to confirm. **Engine Options** opens the full setup again and **Disconnect** forgets it. The connection is kept for
-the browser tab only: a reload keeps it and closing the tab forgets it. The worker also prints a link that opens
-the editor already pointed at it, so the pairing address does not need to be pasted. If the worker is no longer running, the
-ordinary setup form appears with your request intact.
+Open a photo, open **Ask** and choose **Set Up the Engine**, or type a request in Ask's box while the engine is
+offered. The panel shows, from top to bottom:
 
-When a result is ready it also appears over your photo in the canvas area. Drag the slider to compare: your
-photo is on the left and the result on the right. The card under it says how far review got and offers **Keep**,
-**Try Again** and **Discard**. **Try Again** shows one-tap reasons — rough edges, colour off, too strong, too
-subtle, changed too much — and sends the one you choose as a correction; you can still type your own in the panel.
-**Discard** stops the task and takes the result off the photo; it stays listed in the panel.
+1. **One engine line.** **Engine connected.** when the engine is paired. Otherwise it says the engine is not running
+   and gives the command that starts it (`npm run engine`); the link that command prints opens the editor already
+   paired. **Enter Address** reveals the address field for pasting the address by hand instead, with **Connect**.
+   Connecting does not share images.
+2. **Your request.** A request sent from Ask's box shows as its words, with **Change Request** to edit them;
+   otherwise **What Should Change** is the box. Describe the visible change and what should stay unchanged, for
+   example: “Make the jacket blue while preserving its folds, the face, and the background.” While the box is empty
+   and the engine can locate objects, a row of **Region-aware starters** offers starting points; choosing one fills
+   the box, and the row goes away once the box has words.
+3. **The attach row.** **Use Current Photo** captures the current composite — capture is always your own click, and
+   the captured photo shows here before anything is sent. **Add Reference** and **Add Mask** add images. **Edit Area**
+   says how the current selection is used (see below).
+4. **Limits**, a closed row showing the spending limit and the pace. Open it to change either.
+5. **The sharing sentence** says what Start sends and to which model, with one checkbox for sharing previews of your
+   photo and, when the engine names an image service, **Let the Image Service Edit This Photo** with its limit ($1.00
+   the first time you tick it). Both are off unless you tick them. **What Is Shared** holds the full wording.
+6. **Start.** Choices become read-only once the request starts; Details → **Request setup** shows them.
 
-The panel says what a task has reserved so far against each limit — the model, and the image service when it is
-allowed — under the progress line while it runs and with the result once it ends. These are upper bounds: each
-request reserves its ceiling before it runs, and your provider determines the final charge. The layer is only a
-view: nothing is added to your document until you choose **Keep**.
+After that first request you do not repeat the setup. While the page stays open, Ask shows **Engine connected**, and
+**Show Me** — or any starting point — sends your next request straight to the engine: it reconnects to the same
+worker, captures the current photo (inside your selection when there is one) and starts with the sharing, spending
+limit and pace you chose — and, when you allowed it, the image service and its limit. The connected line names the
+model limit and, when the image service is allowed, the image limit too; **Place in a Scene…** and **Remove…** then
+join the starting points. If the engine now names a different image service, the setup opens with that choice cleared
+for you to confirm. **Engine Options** opens the full setup again and **Disconnect** forgets it. The connection is
+kept for the browser tab only: a reload keeps it and closing the tab forgets it. If the worker is no longer running,
+the setup appears with your request intact.
 
-While a task works, the canvas area shows a small status line — **Planning**, **Trying an edit**, **Checking it** —
-with the time left and **Stop**, and each new attempt appears over your photo as it is made; **Show Photo** switches
-back to your own image. After **Keep**, **Do the Same to Other Photos** opens the same request as a collection.
+### While it runs
 
-A candidate preview is not yet a kept document edit. Keeping publishes the selected result into the document; Undo provides reversal there. Saving or exporting a document remains a separate action.
+The panel shows one line — the step in plain words, the time left and what has been set aside so far against each
+limit — with **Stop**, and one closed **Details**. The canvas area shows the same step (**Planning**, **Trying an
+edit**, **Checking it**) with **Stop**, and each new attempt appears over your photo as it is made; **Show Photo**
+switches back to your own image. Amounts set aside are upper bounds: each model call reserves its ceiling before it
+runs, and your provider determines the final charge.
 
-Use **Direction for this task** and **Send** to request a correction. A direction sent during work waits for the next safe boundary. **Pause** pauses at a safe boundary; the task time limit continues while held. **Resume** or **Resume With Direction** continues within the remaining limits. **Stop Task** stops the task. Inspect any retained result before starting again.
+Type in **Direction for this request** and choose **Send** to correct it; a direction sent during work waits for the
+next safe point. **Pause** pauses between steps (the time limit continues); **Resume** or **Resume With Direction**
+carries on within the remaining limits.
 
-**First accepted candidate** pauses after an accepted candidate, **All requirements** continues while requirements and limits allow, and **Each candidate** pauses before each candidate review. Model acceptance still warrants your inspection before Keep.
+### The result
+
+When a result is ready it appears over your photo in the canvas area. Drag the slider to compare: your photo is on
+the left and the result on the right. The card under it says how far review got and offers **Keep**, **Try Again**
+and **Discard**. **Try Again** there shows one-tap reasons — rough edges, colour off, too strong, too subtle, changed
+too much — and sends the one you choose as a correction; you can still type your own in the panel. **Discard** stops
+the request and takes the result off the photo. Where the result cannot show over the photo (another document is
+open), the panel shows it with **Side by Side**, **Swipe**, **Toggle**, **Changes** and **Protected Area**.
+
+Choose **Keep This Result** when satisfied. If model review is absent or does not accept the result, **Keep — I’ve
+Checked It** asks for your own review. A result that fails the browser's checks cannot be kept. Nothing is added to
+your document until you keep it; Undo reverses a kept result, and **View Photo** shows kept layers and Undo history.
+After **Keep**, **Do the Same to Other Photos** opens the same request as a collection, and **Continue Request**
+starts a follow-up on the current photo within what remains of the limits.
+
+**First accepted result** pauses after an accepted result, **All requirements** continues while requirements and
+limits allow, and **Each result** pauses before each review. Model acceptance still warrants your inspection before
+Keep.
+
+### When a request fails
+
+The panel says what failed in one sentence (for example, “The engine or its model service did not return a usable
+answer.”) and then the next step. The engine's own message is in Details → **Activity**.
+
+- **Try Again** is the main action when trying again could help. It starts the same request with the same photo and
+  the same choices, and only when you choose it; the sharing sentence and your choices are shown beside it. It is not
+  offered when the cause needs a change first (a request that is too large, a spending limit used up, a model key to
+  check, or a request the provider rejects), or when anything about the request has changed since Start.
+- **New Request** returns to the setup with your words still in the box. Capture the photo again with **Use Current
+  Photo**. It asks first only when something would be lost — a result that is not kept, or a queued direction.
+
+### Details
+
+**Details** holds everything else, one closed disclosure: what has been set aside, the outcome and open requirements,
+**Usage and pace**, **Methods Used**, **Detected objects**, **Request setup**, **Current Requirements**, **Kept
+Steps**, **Activity** and **Request Outcomes**. Longer explanations of the counts sit under **About these numbers**
+beside them. A failure, a refusal with its next step, and a question that needs your answer are never inside
+Details.
 
 ## Protect areas and locate objects
 
@@ -71,7 +116,7 @@ At Start, descriptions of up to eight included project methods may go to the dis
 
 ## Reuse a localized method with one reference
 
-A prepared reference method combines one required reference with fresh SAM target localization on each source photo. Add the reference through **Add Reference**, describe the target and result, and review the ordinary task’s sharing and allowance before **Start Task**. SAM finds the target on the source only; the reference supplies the Python edit and independent result review. It is not segmented as a second source.
+A prepared reference method combines one required reference with fresh SAM target localization on each source photo. Add the reference through **Add Reference**, describe the target and result, and review the ordinary request’s sharing and spending limit before **Start**. SAM finds the target on the source only; the reference supplies the Python edit and independent result review. It is not segmented as a second source.
 
 Inspect the located area, source, reference, and actual candidate before Keep or **Save Method to Project**. Reuse requires matching worker support and the exact reference bound to the reviewed example. A different reference needs a fresh reviewed example; it cannot inherit the old reference’s acceptance. Existing saved methods are not automatically upgraded or requalified. This prepared-reference method version is identified as V4 in method details.
 
@@ -93,7 +138,7 @@ For a collection, choose **Project**, **Saved Method**, photos, **Common visual 
 
 You can choose a project and collection photos before selecting a saved method. Enter the common result and requirements, choose an eligible photo under **Choose a photo for method development**, then select **Develop a Method From This Photo**. This opens the original as a new editable document and retains the collection draft while you work.
 
-Review the ordinary task’s source, sharing choices, and allowance, attach any needed references with **Add Reference**, and explicitly choose **Start Task**. Collection references are not attached to this task automatically. Review the resulting method and use the existing **Save Method to Project** action when eligible. **Back to Collection** returns to the retained draft and refreshes saved methods. Choose a compatible saved version, review collection settings, sharing, and allowance, then explicitly submit with **Test Trial Photo**.
+Review the ordinary request’s source, sharing choices, and spending limit, attach any needed references with **Add Reference**, and explicitly choose **Start**. Collection references are not attached to this request automatically. Review the resulting method and use the existing **Save Method to Project** action when eligible. **Back to Collection** returns to the retained draft and refreshes saved methods. Choose a compatible saved version, review collection settings, sharing, and allowance, then explicitly submit with **Test Trial Photo**.
 
 Learning does not start collection processing or replace its originals with an edited learning result. Learning and collection charges remain separate; no charges are refunded or transferred on return. Closing this workspace may discard the temporary draft and require selecting the files again. If the photo opens without a usable source capture, no task starts; inspect the visible document before preparing a fresh task.
 
@@ -127,7 +172,7 @@ Collection photos appear in pages of up to 25 small previews. Switch **Preview d
 
 When collection work is inactive, **Edit Individually** is available for photos marked **Needs repair** or **Unresolved**. It opens the exact original as a new editable document. If the original is unavailable locally, **Choose Original Photo** asks for that one matching file; you do not need to reattach the entire collection or Resume processing.
 
-The original collection request becomes an editable draft for the ordinary task. Review it alongside the separately recorded historical outcome, attach needed references with **Add Reference**, and review fresh sharing and allowance before explicitly choosing **Start Task**. **Back to Collection** leaves the original collection outcome, attempt, delivery history, and costs intact, even if the individual edit succeeds. Opening this task does not retry the collection item or transfer its allowance.
+The original collection request becomes an editable draft for the ordinary task. Review it alongside the separately recorded historical outcome, attach needed references with **Add Reference**, and review fresh sharing and spending limit before explicitly choosing **Start**. **Back to Collection** leaves the original collection outcome, attempt, delivery history, and costs intact, even if the individual edit succeeds. Opening this task does not retry the collection item or transfer its allowance.
 
 ## Deliver collection results
 

@@ -19,21 +19,21 @@ export const GENERAL_IMAGE_COPY = Object.freeze({
   directionQueuedNotice: 'Direction queued for the next safe point.',
   directionReplacedNotice: 'New direction replaces the queued one at the next safe point.',
   held: 'Paused. The time limit continues.',
-  checkHistory: 'Use View Photo to review kept layers and Undo history before another task.',
+  checkHistory: 'Use View Photo to review kept layers and Undo history before another request.',
   reviewOutdated: 'Review is for an earlier direction. Review this result yourself or resume.',
   finalMinuteWarning: 'Less than one minute remains for this request.',
   notYetModelReviewed: 'Model review is pending.',
   newAssignmentTitle: 'Start a New Request',
   newAssignmentConfirm: 'Start New Request',
-  newAssignmentMeaning: 'Clears what this session knows about the current request. Kept layers and Undo stay in the document.',
-  newTask: 'New Task',
+  newAssignmentMeaning: 'The result that is not kept and any queued direction are discarded. Your words stay in the box; kept layers and Undo stay in the document.',
+  newTask: 'New Request',
   title: 'Engine',
   start: 'Start',
   holdAtNextStep: 'Pause', cancelHold: 'Cancel Pause', resume: 'Resume', resumeWithDirection: 'Resume With Direction', sendDirection: 'Send', withdraw: 'Withdraw', pairAgain: 'Pair Again', paceUntilAccepted: 'First accepted result', paceUntilComplete: 'All requirements', paceEachCandidate: 'Each result', compareSideBySide: 'Side by Side', compareSwipe: 'Swipe', compareToggle: 'Toggle', compareChanges: 'Changes', compareProtectedArea: 'Protected Area',
   stop: 'Stop',
   keep: 'Keep This Result',
   keepAfterReview: 'Keep — I’ve Checked It',
-  continueAssignment: 'Continue Assignment',
+  continueAssignment: 'Continue Request',
   continueRemaining: 'Continue With Remaining Requirements',
   continuationDirection: 'Direction for the next request',
   question: 'Your Input',
@@ -61,10 +61,10 @@ export const GENERAL_IMAGE_COPY = Object.freeze({
   expressConnecting: 'Connecting to the engine…',
   expressCapturing: 'Capturing your photo…',
   expressStarting: 'Starting…',
-  expressImageServiceChanged: 'The engine’s image service has changed since your last task. Check What Is Shared, then start.',
+  expressImageServiceChanged: 'The engine’s image service has changed since your last request. Check What Is Shared, then start.',
   engineReady: 'Engine connected. Show Me sends your request to it.',
   engineBounds: (minutes: number, allowance: string, imageAllowance: string | null = null) => `Each request can run for up to ${String(minutes)} minutes and spend up to ${allowance} on the model${imageAllowance === null ? '' : ` and ${imageAllowance} on the image service`}. You can stop it at any time.`,
-  engineOffered: 'Engine found. Set up one task to choose what is shared; after that, Show Me sends requests to it.',
+  engineOffered: 'Engine found. Set up one request to choose what is shared; after that, Show Me sends requests to it.',
   engineOptions: 'Engine Options',
   engineDisconnect: 'Disconnect',
   deliveryHeadline: Object.freeze({
@@ -92,7 +92,7 @@ export const GENERAL_IMAGE_COPY = Object.freeze({
   maskDimensions: 'Mask dimensions must match the source.',
   maskCoverage: 'A mask needs transparent protected and nontransparent editable pixels.',
   selectionCaptureInvalid: 'The captured selection could not be used. Capture the current photo again.',
-  taskAssetLimit: 'The photo, mask and task assets exceed the supported size or count.',
+  taskAssetLimit: 'The photo, mask and reference images exceed the supported size or count.',
   decodeFailed: 'This image could not be decoded.',
 });
 
@@ -110,7 +110,7 @@ export function generalImageCostDisclosure(micros: number, service: GeneralImage
 
 export function generalImageAssignmentCostDisclosure(reservedMicros: number, allowanceMicros: number, service: GeneralImageWorkerStatus['imageService']): string {
   const remaining = Math.max(0, allowanceMicros - reservedMicros);
-  const reservation = `${generalImageMoney(reservedMicros)} reserved or used from the shared assignment allowance; ${generalImageMoney(remaining)} remains.`;
+  const reservation = `${generalImageMoney(reservedMicros)} reserved or used from the image-service limit this request and its follow-ups share; ${generalImageMoney(remaining)} remains.`;
   return `${reservation}${serviceReservation(service)}`;
 }
 export function generalImageMeasurementCopy(measurement: GeneralImageMeasurement): string {

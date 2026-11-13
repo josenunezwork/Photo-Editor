@@ -1,11 +1,11 @@
 import type { GeneralImageMethodCompatibilityReason } from '@/lib/automation/generalImage/methodCompatibility';
 
 export const GENERAL_IMAGE_METHOD_COMPATIBILITY_COPY = {
-  title: 'Task Compatibility',
+  title: 'Request Compatibility',
   state: { available: 'Structural inputs available', unknown: 'Structural inputs partly unknown', unavailable: 'Structural inputs unavailable' },
-  meaning: 'These checks explain automatic retrieval. They do not qualify a method or establish that it suits this image. Manual selection remains available; execution still requires current task admission.',
+  meaning: 'These checks explain automatic retrieval. They do not qualify a method or establish that it suits this image. Manual selection remains available; execution still requires current request admission.',
   excluded: 'Unavailable for Automatic Selection',
-  artifact: { python: 'Python execution readiness is not supplied to this view.', composition: 'Native composition execution readiness is not supplied to this view.', 'image-service': 'Image-service readiness, recipient and current task disclosure are not supplied to this view.' },
+  artifact: { python: 'Python execution readiness is not supplied to this view.', composition: 'Native composition execution readiness is not supplied to this view.', 'image-service': 'Image-service readiness, recipient and current request disclosure are not supplied to this view.' },
   artifactTitle: 'Artifact capability unknown',
   reasons: {
     'references-not-required': 'No reference is required.',
@@ -13,7 +13,7 @@ export const GENERAL_IMAGE_METHOD_COMPATIBILITY_COPY = {
     'references-missing': 'Add a reference before automatic selection can include this method.',
     'references-unknown': 'The current reference inputs are unknown in this view.',
     'region-not-required': 'No target-region input is required by the retrieval check.',
-    'region-present': 'Region support is advertised. The actual task-bound target is checked at execution.',
+    'region-present': 'Region support is advertised. The actual request-bound target is checked at execution.',
     'region-missing': 'This artifact requires target-region support, which is unavailable in the current context.',
     'region-unknown': 'Target-region support is unknown in this view.',
     'preparation-unknown': 'Fresh target preparation readiness is unknown in this view.',

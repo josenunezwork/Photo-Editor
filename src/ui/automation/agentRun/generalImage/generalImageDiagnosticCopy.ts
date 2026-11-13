@@ -18,7 +18,7 @@ export const GENERAL_IMAGE_DIAGNOSTIC_COPY = Object.freeze({
   report: 'Tool report',
   reportMeaning: 'The tool supplies the label, encoding, report and map. Source binding does not verify their accuracy.',
   provenance: 'Source and Computation Details',
-  task: 'Task',
+  task: 'Request',
   intent: 'Intent revision',
   sourceDigest: 'Source pixel digest',
   permissionDigest: 'Original permission digest',

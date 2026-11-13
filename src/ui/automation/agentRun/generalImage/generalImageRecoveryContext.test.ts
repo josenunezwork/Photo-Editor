@@ -1,9 +1,9 @@
 import { GENERAL_IMAGE_LIMITS } from '@/lib/automation/generalImage/types';
-import { GENERAL_IMAGE_RECOVERY_COPY as COPY } from './generalImageRecoveryCopy';
+import { GENERAL_IMAGE_FAILURE_CAUSE_COPY, GENERAL_IMAGE_FAILURE_CAUSE_UNKNOWN, GENERAL_IMAGE_RECOVERY_COPY as COPY } from './generalImageRecoveryCopy';
 import { describe, expect, it } from 'vitest';
 import type { GeneralImageCandidate, GeneralImageTaskView } from '@/lib/automation/generalImage/types';
 import { GENERAL_IMAGE_MODEL_REFUSAL_CAUSES } from '@/lib/automation/generalImage/errors';
-import { currentGeneralImageWorkingResult, generalImageRecoveryGuidance, isCurrentGeneralImageReview } from './generalImageRecoveryContext';
+import { currentGeneralImageWorkingResult, generalImageFailureCause, generalImageRecoveryGuidance, generalImageRetryHelps, generalImageStartOverLoses, isCurrentGeneralImageReview } from './generalImageRecoveryContext';
 
 // These helpers read only the candidate evidence and current intent fields below.
 const candidate = { id: 'incumbent', hardChecks: 'passed', review: 'accepted', reviewRevision: 3 } as GeneralImageCandidate;
@@ -31,9 +31,16 @@ describe('closed host recovery guidance', () => {
   it.each([
     ['stopped', COPY.guidance.stopped], ['expired', COPY.guidance.expired],
     ['needs-input', COPY.guidance.needsInput], ['unsupported', COPY.guidance.unsupported],
-    ['failed', COPY.guidance.incomplete], ['partial', COPY.guidance.incomplete],
+    ['failed', COPY.guidance.failedFresh], ['partial', COPY.guidance.incomplete],
   ] as const)('uses the host %s phase', (phase, expected) => {
     expect(generalImageRecoveryGuidance({ ...recoveryView, phase })).toBe(expected);
+  });
+
+  it('names Try Again for a failed request only when the panel offers it', () => {
+    expect(generalImageRecoveryGuidance(recoveryView, true)).toBe(COPY.guidance.failed);
+    expect(generalImageRecoveryGuidance(recoveryView, false)).toBe(COPY.guidance.failedFresh);
+    expect(COPY.guidance.failedFresh).not.toContain('Try Again');
+    expect(generalImageRecoveryGuidance({ ...recoveryView, phase: 'partial' }, true)).toBe(COPY.guidance.incomplete);
   });
 
   it.each([
@@ -54,7 +61,7 @@ describe('closed host recovery guidance', () => {
   it('recognizes recorded model reservations and hard call limits only for interrupted work', () => {
     expect(generalImageRecoveryGuidance({ ...recoveryView, modelCostMicros: 100 })).toBe(COPY.guidance.modelAllowanceLimit);
     expect(generalImageRecoveryGuidance({ ...recoveryView, modelCalls: GENERAL_IMAGE_LIMITS.maxModelCalls })).toBe(COPY.guidance.modelCallLimit);
-    expect(generalImageRecoveryGuidance({ ...recoveryView, modelAllowanceMicros: 0 })).toBe(COPY.guidance.incomplete);
+    expect(generalImageRecoveryGuidance({ ...recoveryView, modelAllowanceMicros: 0 })).toBe(COPY.guidance.failedFresh);
     expect(generalImageRecoveryGuidance({ ...recoveryView, phase: 'ready', modelCalls: GENERAL_IMAGE_LIMITS.maxModelCalls })).toBeNull();
   });
 
@@ -65,7 +72,7 @@ describe('closed host recovery guidance', () => {
   });
 
   it('does not diagnose target discovery, missing SAM, budgets or provider failures from arbitrary text', () => {
-    expect(generalImageRecoveryGuidance({ ...recoveryView, error: 'Enable SAM; image budget exhausted; ambiguous target; provider blocked', summary: 'Retry with another provider' })).toBe(COPY.guidance.incomplete);
+    expect(generalImageRecoveryGuidance({ ...recoveryView, error: 'Enable SAM; image budget exhausted; ambiguous target; provider blocked', summary: 'Retry with another provider' })).toBe(COPY.guidance.failedFresh);
   });
 
   it.each(['idle', 'planning', 'experimenting', 'reviewing', 'ready', 'publishing', 'published'] as const)('adds no restart advice during %s', phase => {
@@ -75,15 +82,63 @@ describe('closed host recovery guidance', () => {
 
 describe('refused model turn guidance', () => {
   it.each(GENERAL_IMAGE_MODEL_REFUSAL_CAUSES)('names the next step for %s once the task has stopped', cause => {
-    for (const phase of ['failed', 'partial'] as const) expect(generalImageRecoveryGuidance({ ...recoveryView, phase, modelRefusalCause: cause })).toBe(COPY.guidance.modelRefusal[cause]);
+    expect(generalImageRecoveryGuidance({ ...recoveryView, phase: 'failed', modelRefusalCause: cause }, true)).toBe(COPY.guidance.modelRefusal[cause]);
+    // Without Try Again on offer, the two causes whose advice names it fall back to New Request.
+    const fresh = cause === 'provider-rate-limited' || cause === 'provider-unavailable' ? COPY.guidance.modelRefusalFresh[cause] : COPY.guidance.modelRefusal[cause];
+    for (const phase of ['failed', 'partial'] as const) expect(generalImageRecoveryGuidance({ ...recoveryView, phase, modelRefusalCause: cause })).toBe(fresh);
+    if (fresh !== COPY.guidance.modelRefusal[cause]) expect(fresh).not.toContain('Try Again');
     expect(generalImageRecoveryGuidance({ ...recoveryView, phase: 'planning', modelRefusalCause: cause, canProceed: false })).toBeNull();
     expect(generalImageRecoveryGuidance({ ...recoveryView, phase: 'stopped', modelRefusalCause: cause, canContinue: false })).toBe(COPY.guidance.stopped);
   });
   it('keeps the general advice when no cause was named', () => {
-    expect(generalImageRecoveryGuidance({ ...recoveryView, modelRefusalCause: null, canProceed: false })).toBe(COPY.guidance.incomplete);
+    expect(generalImageRecoveryGuidance({ ...recoveryView, modelRefusalCause: null, canProceed: false })).toBe(COPY.guidance.failedFresh);
+    expect(generalImageRecoveryGuidance({ ...recoveryView, phase: 'partial', modelRefusalCause: null, canProceed: false })).toBe(COPY.guidance.incomplete);
   });
   it('words every next step for a person, with no internal role names', () => {
-    for (const text of Object.values(COPY.guidance.modelRefusal)) expect(text).not.toMatch(/provider|planner|critic|worker|HTTP|\b4\d\d\b|\b5\d\d\b/i);
+    for (const text of [...Object.values(COPY.guidance.modelRefusal), ...Object.values(COPY.guidance.modelRefusalFresh)]) expect(text).not.toMatch(/provider|planner|critic|worker|HTTP|\b4\d\d\b|\b5\d\d\b/i);
     expect(Object.keys(COPY.guidance.modelRefusal).sort()).toEqual([...GENERAL_IMAGE_MODEL_REFUSAL_CAUSES].sort());
+  });
+});
+
+describe('what a failed request says failed', () => {
+  it('names the closed terminal reason and never the controller error text', () => {
+    const failed = { ...recoveryView, terminalReason: 'provider-unavailable', error: 'The planner request failed: RAW_WORKER_TEXT' } as GeneralImageTaskView;
+    expect(generalImageFailureCause(failed)).toBe(GENERAL_IMAGE_FAILURE_CAUSE_COPY['provider-unavailable']);
+    expect(generalImageFailureCause(failed)).not.toContain('RAW_WORKER_TEXT');
+    expect(generalImageFailureCause({ ...failed, terminalReason: null })).toBe(GENERAL_IMAGE_FAILURE_CAUSE_UNKNOWN);
+    expect(generalImageFailureCause({ ...failed, terminalReason: 'accepted' })).toBe(GENERAL_IMAGE_FAILURE_CAUSE_UNKNOWN);
+    expect(generalImageFailureCause({ ...failed, phase: 'partial' })).toBeNull();
+  });
+  it('says each cause in one sentence without internal role names', () => {
+    for (const text of [...Object.values(GENERAL_IMAGE_FAILURE_CAUSE_COPY), GENERAL_IMAGE_FAILURE_CAUSE_UNKNOWN]) {
+      expect(text).not.toMatch(/planner|critic|worker|HTTP|task|assignment/i);
+      expect(text.match(/[.!?](\s|$)/g)).toHaveLength(1);
+    }
+  });
+});
+
+describe('Try Again and starting over', () => {
+  const failed = { ...recoveryView, taskId: 'task-1', transitionPending: false, steps: [], candidates: [] } as unknown as GeneralImageTaskView;
+  it('offers Try Again only for a failed request with no notice and a cause a repeat could get past', () => {
+    expect(generalImageRetryHelps(failed)).toBe(true);
+    expect(generalImageRetryHelps(null)).toBe(false);
+    expect(generalImageRetryHelps({ ...failed, taskId: null })).toBe(false);
+    expect(generalImageRetryHelps({ ...failed, phase: 'partial' })).toBe(false);
+    expect(generalImageRetryHelps({ ...failed, transitionPending: true })).toBe(false);
+    expect(generalImageRetryHelps({ ...failed, notice: { kind: 'worker-unavailable', text: '' } })).toBe(false);
+    expect(generalImageRetryHelps({ ...failed, modelRefusalCause: 'provider-rate-limited' })).toBe(true);
+    expect(generalImageRetryHelps({ ...failed, modelRefusalCause: 'provider-unavailable' })).toBe(true);
+    for (const cause of ['request-too-large', 'call-over-limit', 'allowance-exhausted', 'provider-rejected', 'provider-auth'] as const) expect(generalImageRetryHelps({ ...failed, modelRefusalCause: cause })).toBe(false);
+  });
+  it('asks before starting over only when a result not yet kept or a queued direction would be lost', () => {
+    const passed = { ...candidate, id: 'candidate-1', hardChecks: 'passed' } as GeneralImageCandidate;
+    expect(generalImageStartOverLoses(failed)).toBe(false);
+    expect(generalImageStartOverLoses({ ...failed, candidates: [{ ...passed, hardChecks: 'failed' }] })).toBe(false);
+    expect(generalImageStartOverLoses({ ...failed, phase: 'ready', candidates: [passed] })).toBe(true);
+    expect(generalImageStartOverLoses({ ...failed, phase: 'ready', candidates: [passed], steps: [{ candidateId: passed.id }] } as unknown as GeneralImageTaskView)).toBe(false);
+    expect(generalImageStartOverLoses({ ...failed, phase: 'published', candidates: [passed, { ...passed, id: 'candidate-2' }], steps: [{ candidateId: passed.id }] } as unknown as GeneralImageTaskView)).toBe(false);
+    expect(generalImageStartOverLoses({ ...failed, phase: 'published', pendingDirection: { text: 'Warmer', queuedAt: 1 } })).toBe(true);
+    expect(generalImageStartOverLoses({ ...failed, notice: { kind: 'publication-uncertain', text: '' } })).toBe(true);
+    expect(generalImageStartOverLoses({ ...failed, notice: { kind: 'worker-unavailable', text: '' } })).toBe(false);
   });
 });

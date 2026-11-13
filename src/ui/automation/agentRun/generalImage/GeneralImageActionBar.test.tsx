@@ -17,6 +17,22 @@ function props(overrides: Partial<GeneralImageActionBarProps> = {}): GeneralImag
 }
 
 describe('GeneralImageActionBar', () => {
+  it('puts Try Again first after a failure, beside the sentence that says what it sends, and only when offered', () => {
+    const onRetry = vi.fn();
+    const rendered = render(<GeneralImageActionBar {...props({ view: view('failed'), retryDisclosure: 'Start sends your request.', onRetry })} />);
+    expect(screen.getByText('Start sends your request.')).toBeTruthy();
+    expect(screen.getAllByRole('button').map(button => button.textContent)).toEqual([ACTION_COPY.tryAgain, COPY.newTask]);
+    fireEvent.click(screen.getByRole('button', { name: ACTION_COPY.tryAgain }));
+    expect(onRetry).toHaveBeenCalledTimes(1);
+    rendered.rerender(<GeneralImageActionBar {...props({ view: view('failed'), retryDisclosure: 'Start sends your request.', onRetry, startDisabledReason: COPY.noSource })} />);
+    expect((screen.getByRole('button', { name: ACTION_COPY.tryAgain }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByText(COPY.noSource)).toBeTruthy();
+    for (const next of [props({ view: view('failed'), retryDisclosure: null, onRetry }), props({ view: view('stopped'), retryDisclosure: 'x', onRetry })]) {
+      rendered.rerender(<GeneralImageActionBar {...next} />);
+      expect(screen.queryByRole('button', { name: ACTION_COPY.tryAgain })).toBeNull();
+    }
+  });
+
   it('offers Keep for an admitted structural cutout with unchanged composite pixels', () => {
     const onKeep = vi.fn();
     const selected: GeneralImageCandidate = { ...candidate, measurement: { ...candidate.measurement, changedPixels: 0 },

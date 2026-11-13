@@ -17,11 +17,11 @@ import { useFocusHandoffs } from '@/ui/automation/agentRun/workspace/focusHandof
 import { ASK_CONTROL_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { GeneralImageRecovery, GeneralImageRequestContext } from './GeneralImageRecovery';
 import { GENERAL_IMAGE_RECOVERY_COPY as RECOVERY_COPY } from './generalImageRecoveryCopy';
-import { isCurrentGeneralImageReview } from './generalImageRecoveryContext';
+import { generalImageRetryHelps, generalImageStartOverLoses, isCurrentGeneralImageReview } from './generalImageRecoveryContext';
 import { GeneralImageActionBar, canKeepGeneralImageSelection } from './GeneralImageActionBar';
 import { GeneralImageActivityTimeline } from './GeneralImageActivityTimeline';
 import { GeneralImageAssignmentLedger, generalImageReviewGlyphLabel } from './GeneralImageAssignmentLedger';
-import { generalImageModelMoney, generalImageServiceName } from './generalImageSetupCopy';
+import { GENERAL_IMAGE_SETUP_COPY as SETUP_COPY, generalImageModelMoney, generalImageServiceName } from './generalImageSetupCopy';
 import { GENERAL_IMAGE_LEDGER_COPY as LEDGER_COPY } from './generalImageLedgerCopy';
 import { COLLECTION_COPY } from './collection/collectionCopy';
 import { GENERAL_IMAGE_METHODS_COPY as METHODS_COPY } from './generalImageMethodsCopy';
@@ -174,6 +174,11 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
   const [loadingAsset, setLoadingAsset] = useState(false);
   const [direction, setDirection] = useState('');
   const [confirmNew, setConfirmNew] = useState(false);
+  // Once a person starts over, the words are theirs to edit: the request box opens instead of quoting Ask's words.
+  const [requestFromAskShown, setRequestFromAskShown] = useState(true);
+  // Exactly what the latest Start used. Try Again is offered only while every one of these is still the same object,
+  // so it can never send anything that Start did not.
+  const startedWith = useRef<Readonly<Record<string, unknown>> | null>(null);
   const [liveAnnouncement, setLiveAnnouncement] = useState('');
   const [state, setState] = useState<PanelState>({ controller: null, worker: null, view: null, error: null });
   const source = assets.find(asset => asset.role === 'source') ?? null;
@@ -442,6 +447,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
       const taskInput: GeneralImageTaskInput = { goal: submittedGoal, assets: taskAssets, binding: sourceCapture.binding,
         ...(originalReferenceSharing ? { originalReferenceSharing } : {}),
         sourceKey: sourceCapture.sourceKey, sharePreviews, maxImageCostMicros: nextAllowance, maxModelCostMicros, ...(projectId ? { requireInitialPlan: true } : {}), ...(methodsForTask.length ? { selectedMethods: methodsForTask } : {}), ...(selectedMethodEvidence.length ? { selectedMethodEvidence } : {}), ...(selectedMethodLearning.length ? { selectedMethodLearning } : {}) };
+      startedWith.current = startChoices();
       if (revisionHandoff) {
         if (!await revisionHandoff.session.start(controller, taskInput, revisionHandoff.store)) setError(REVISION_COPY.admissionUnavailable);
       } else {
@@ -545,7 +551,9 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
     revokeCapture();
     focusNewGoal.current = true;
     setConfirmNew(false);
-    setGoal('');
+    // The words stay in the box; the photo is captured again by the person's own action (ADR 0091).
+    setRequestFromAskShown(false);
+    startedWith.current = null;
     setIndividualCriteria(''); setCollectionContextActive(false);
     setAssets([]);
     setSourceCapture(null);
@@ -565,9 +573,26 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
     setAssignmentFence(null);
     await pair(true);
   }
+  /** Starting over asks first only when it would lose something: a result not yet kept, or a queued direction. */
   function requestNewAssignment() {
-    if (state.view?.transitionPending) return;
-    setConfirmNew(true);
+    const current = state.view;
+    if (current?.transitionPending || current?.imageVariantsPending) return;
+    if (current && generalImageStartOverLoses(current)) setConfirmNew(true);
+    else void replaceAssignment();
+  }
+  function startChoices(): Readonly<Record<string, unknown>> {
+    return { controller: state.controller, worker: state.worker, goal, individualCriteria, assets, sourceCapture, sharePreviews, allowImageServices, maxCostMicros, maxModelCostMicros, selectionMode, selectedMethods, projectId };
+  }
+  function retryMatchesStart(): boolean {
+    const started = startedWith.current;
+    if (!started) return false;
+    const now = startChoices();
+    return Object.keys(started).every(key => Object.is(started[key], now[key]));
+  }
+  /** Try Again: the same request, photo and choices as the latest Start, sent only by this click. */
+  function retry() {
+    if (!generalImageRetryHelps(state.view) || revisionHandoff || !retryMatchesStart()) return;
+    void start();
   }
   // Deferred one tick and cancelled by cleanup: a development double-mount would otherwise abort the only attempt.
   useEffect(() => {
@@ -636,6 +661,11 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
     setAllowImageServices(allowed);
     if (allowed && maxCostMicros === 0) setMaxCostMicros(DEFAULT_IMAGE_ALLOWANCE_MICROS);
   }
+  const canRetry = generalImageRetryHelps(view) && !revisionHandoff && retryMatchesStart();
+  const retryRecipient = state.worker?.runtime === 'ready' && state.worker.providerReady ? `${state.worker.provider} / ${state.worker.model}` : null;
+  // ADR 0092: what Start disclosed, said again beside Try Again, with the choices it will repeat.
+  const retryDisclosure = canRetry ? [SETUP_COPY.sharingSummary(retryRecipient), sharePreviews ? SETUP_COPY.visualEvidenceOn : SETUP_COPY.visualEvidenceOff,
+    allowImageServices ? SETUP_COPY.imageServicesOn : SETUP_COPY.imageServicesOff, `${SETUP_COPY.modelAllowance(generalImageModelMoney(maxModelCostMicros))}.`].join(' ') : null;
   const setupProps: Omit<SetupProps, 'mode' | 'pace' | 'locked'> = {
     goal, onGoalChange: setGoal, pairingAddress, onPairingAddressChange: changePairingAddress,
     onPair: () => void pair(), pairing, worker: state.worker, assets,
@@ -670,7 +700,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
           {settingUp && expressNotice ? <p role="status" className="text-[12px] leading-5 text-primary">{expressNotice}</p> : null}
           {settingUp && sourceSeed ? <p role="status" className="text-[12px] text-secondary">{revisionHandoff ? REVISION_COPY.ready : individualSource ? INDIVIDUAL_COPY.ready : LEARNING_COPY.ready}</p> : null}
           {individualSource ? <section aria-label={INDIVIDUAL_COPY.recordedFailure} className="grid gap-1 rounded border border-border bg-panel-raised p-2"><h4 className="text-[12px] font-medium text-primary">{INDIVIDUAL_COPY.recordedFailure}</h4><p className="text-[12px] text-secondary">{INDIVIDUAL_COPY.outcomes[individualSource.context.recordedFailure.outcome]}</p><p className="text-[12px] text-secondary">{INDIVIDUAL_COPY.advisory}</p></section> : null}
-          {settingUp ? <GeneralImageSetup {...setupProps} mode="edit" requestFromAsk={!collectionHandoff && initialGoal.trim() !== ''} addressOpen={revealAddress || initialPairingAddress !== ''} pace={pace} locked={starting} /> : null}
+          {settingUp ? <GeneralImageSetup {...setupProps} mode="edit" requestFromAsk={requestFromAskShown && !collectionHandoff && initialGoal.trim() !== ''} addressOpen={revealAddress || initialPairingAddress !== ''} pace={pace} locked={starting} /> : null}
           {settingUp && individualSource ? <section className="grid gap-1 text-[12px] text-primary"><label htmlFor={`${id}-individual-criteria`}>{INDIVIDUAL_COPY.criteria}</label><textarea id={`${id}-individual-criteria`} aria-describedby={`${id}-individual-criteria-meaning`} className="focus-ring min-h-20 rounded border border-control bg-input p-2" value={individualCriteria} maxLength={GENERAL_IMAGE_LIMITS.maxGoalCharacters} disabled={starting} onChange={event => setIndividualCriteria(event.target.value)} /><p id={`${id}-individual-criteria-meaning`} className="text-secondary">{INDIVIDUAL_COPY.criteriaMeaning}</p></section> : null}
           {/* The one closed disclosure for the other routes; it does not follow the remembered task Details choice. */}
           {settingUp ? <details data-general-image-more-ways="true" className="rounded border border-border">
@@ -729,7 +759,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
                   candidateId={selected.id} mask={mask} size="preview" fit /><GeneralImageCandidateInspector taskId={view.taskId} intentRevision={view.intentRevision} source={view.source} candidate={selected.pixels} candidateId={selected.id} candidateLabel={`${COPY.candidate} ${candidateNumber(selected.id)}`} /></> : <div className="overflow-hidden checkerboard rounded outline outline-1 outline-border" style={generalImagePreviewStyle(stageSource)}><GeneralImagePreviewImage key={view?.taskId ?? stageSource.id} pixels={stageSource} assetId={`${view.taskId ?? 'intake'}-source`} role="source" alt={COMPARE_COPY.source} className="h-full w-full" /></div>}
               </section> : null}
               {/* A failure, a refusal and its next step stay in the open; otherwise the task status is detail. */}
-              {needsAttention(view, taskError) ? <TaskRecovery view={view} selected={selected} error={taskError} controller={state.controller} /> : null}
+              {needsAttention(view, taskError) ? <TaskRecovery view={view} selected={selected} error={taskError} controller={state.controller} canRetry={canRetry} /> : null}
               <GeneralImageProgress view={view} worker={state.worker} allowanceMicros={allowance}
                 onPaceChange={changePace} now={Date.now} />
               {view.candidates.length > 1 ? <CandidateStrip view={view} selected={selected}
@@ -739,8 +769,9 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
                 <summary className="focus-ring flex min-h-11 cursor-pointer items-center text-[12px] font-medium text-primary">{COPY.details}</summary>
                 <div className="grid gap-3">
               {generalImageProgressFinished(view) ? <GeneralImageSpendLine view={view} imageAllowanceMicros={allowance} /> : null}
+              {view.phase === 'failed' ? <p className="text-[11px] leading-4 text-secondary">{RECOVERY_COPY.retryNotGuaranteed}</p> : null}
               {stageOnPhoto && selected && view.source ? <GeneralImageCandidateInspector taskId={view.taskId} intentRevision={view.intentRevision} source={view.source} candidate={selected.pixels} candidateId={selected.id} candidateLabel={`${COPY.candidate} ${candidateNumber(selected.id)}`} /> : null}
-              {needsAttention(view, taskError) ? null : <TaskRecovery view={view} selected={selected} error={taskError} controller={state.controller} />}
+              {needsAttention(view, taskError) ? null : <TaskRecovery view={view} selected={selected} error={taskError} controller={state.controller} canRetry={canRetry} />}
               <Outcome view={view} selected={selected} review={review} />
               <GeneralImageProgressUsage view={view} allowanceMicros={allowance} onPaceChange={changePace} now={Date.now} />
           <section className="grid gap-1 border-t border-border py-2">
@@ -804,7 +835,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
         onProceed={() => void state.controller?.proceed()}
         onContinue={remainingOnly => void continueAssignment(remainingOnly)}
         keepDescriptionId={selected && view?.source ? `${id}-selected-candidate` : null}
-        onNewTask={requestNewAssignment} onAnswer={text => void answer(text)} answerDescriptionId={question ? questionId : null} busy={loadingAsset || pairing || starting} />
+        onNewTask={requestNewAssignment} retryDisclosure={retryDisclosure} onRetry={retry} onAnswer={text => void answer(text)} answerDescriptionId={question ? questionId : null} busy={loadingAsset || pairing || starting} />
       <Dialog open={confirmNew} onOpenChange={setConfirmNew} title={COPY.newAssignmentTitle}
         description={COPY.newAssignmentMeaning} initialFocusRef={confirmationCancel}>
         <div className="mt-4 flex flex-wrap justify-end gap-2">
@@ -830,8 +861,8 @@ function needsAttention(view: GeneralImageTaskView, error: string | null): boole
 }
 
 /** The task status; the working result it offers is selected only while it is still the current incumbent. */
-function TaskRecovery({ view, selected, error, controller }: Readonly<{ view: GeneralImageTaskView; selected: GeneralImageCandidate | null; error: string | null; controller: GeneralImageTaskController | null }>) {
-  return <GeneralImageRecovery view={view} selected={selected} error={error} onSelect={candidateId => {
+function TaskRecovery({ view, selected, error, controller, canRetry }: Readonly<{ view: GeneralImageTaskView; selected: GeneralImageCandidate | null; error: string | null; controller: GeneralImageTaskController | null; canRetry: boolean }>) {
+  return <GeneralImageRecovery view={view} selected={selected} error={error} canRetry={canRetry} onSelect={candidateId => {
     const current = controller?.getSnapshot();
     const candidate = current?.candidates.find(item => item.id === candidateId);
     if (current?.taskId === view.taskId && !current.transitionPending && candidate

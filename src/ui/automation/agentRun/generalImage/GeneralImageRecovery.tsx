@@ -2,7 +2,7 @@ import type { GeneralImageCandidate, GeneralImageTaskView } from '@/lib/automati
 import { ASK_CONTROL_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { GENERAL_IMAGE_RECOVERY_COPY as COPY } from './generalImageRecoveryCopy';
 import { GENERAL_IMAGE_COPY as TASK_COPY } from './generalImageCopy';
-import { currentGeneralImageWorkingResult, generalImageRecoveryGuidance, hasEarlierGeneralImageCritique, hasUnmetGeneralImageRequirements, generalImageRecoveryReview, hasUnmetGeneralImageMethodRequirements, isCurrentGeneralImageReview } from './generalImageRecoveryContext';
+import { currentGeneralImageWorkingResult, generalImageFailureCause, generalImageRecoveryGuidance, hasEarlierGeneralImageCritique, hasUnmetGeneralImageRequirements, generalImageRecoveryReview, hasUnmetGeneralImageMethodRequirements, isCurrentGeneralImageReview } from './generalImageRecoveryContext';
 
 export function GeneralImageRequestContext({ view }: Readonly<{ view: GeneralImageTaskView }>) {
   const working = currentGeneralImageWorkingResult(view);
@@ -13,26 +13,34 @@ export function GeneralImageRequestContext({ view }: Readonly<{ view: GeneralIma
   </dl>;
 }
 
-/** Task blockers and candidate critiques have separate labels because they describe different evidence. */
-export function GeneralImageRecovery({ view, selected, error, onSelect }: Readonly<{
+/**
+ * The request's status: what failed in one sentence, then the next step, then the evidence. Blockers and candidate
+ * critiques keep separate labels because they describe different evidence. The region is named for assistive
+ * technology; it has no visible heading.
+ */
+export function GeneralImageRecovery({ view, selected, error, onSelect, canRetry = false }: Readonly<{
   view: GeneralImageTaskView; selected: GeneralImageCandidate | null; error: string | null;
   onSelect: (candidateId: string) => void;
+  /** Whether the panel offers Try Again, so the next step names only a button that is there. */
+  canRetry?: boolean;
 }>) {
   const working = currentGeneralImageWorkingResult(view);
-  const guidance = generalImageRecoveryGuidance(view);
+  const guidance = generalImageRecoveryGuidance(view, canRetry);
+  // Closed sentences only: a failed request names its recorded terminal reason; any other blocker says an action did
+  // not go through. Neither forwards error text.
+  const cause = generalImageFailureCause(view) ?? (view.error || error ? COPY.safeError : null);
   const reviewStatus = generalImageRecoveryReview(selected, view);
   const rejected = view.candidates.filter(candidate => candidate.review === 'rejected' || candidate.review === 'revise');
-  return <section aria-label={COPY.taskStatus} className="grid gap-2 border-t border-border py-2">
-    <h4 className="text-[12px] font-medium text-primary">{COPY.taskStatus}</h4>
+  return <section aria-label={COPY.taskStatus} className="grid gap-2 py-2">
+    {cause ? <p className="break-words text-[13px] font-medium leading-5 text-primary">{cause}</p> : null}
+    {guidance ? <p className="break-words text-[12px] leading-5 text-primary">{guidance}</p> : null}
     <dl className="grid gap-1 break-words text-[12px] leading-5 text-secondary">
-      {view.error || error ? <><dt className="font-medium text-primary">{COPY.taskError}</dt><dd>{COPY.safeError}</dd></> : null}
       {view.summary && view.summary !== selected?.reviewSummary ? <><dt className="font-medium text-primary">{COPY.taskSummary}</dt><dd>{view.summary}</dd></> : null}
       {view.unmet.length ? <><dt className="font-medium text-primary">{COPY.unmet}</dt><dd><ul className="list-disc pl-4">{view.unmet.map((text, index) => <li key={index}>{text}</li>)}</ul></dd></> : null}
       {reviewStatus ? <><dt className="font-medium text-primary">{COPY.reviewStatus}</dt><dd>{reviewStatus}</dd></> : null}
       {selected?.reviewSummary ? <><dt className="font-medium text-primary">{COPY.candidateCritique}</dt><dd>{hasEarlierGeneralImageCritique(selected, view) ? <p>{COPY.earlierDirectionReview}</p> : selected.review === 'accepted' && !isCurrentGeneralImageReview(selected, view) ? <p>{TASK_COPY.reviewOutdated}</p> : null}{selected.reviewSummary}</dd></> : null}
     </dl>
     {hasUnmetGeneralImageMethodRequirements(view) ? <p className="text-[12px] leading-5 text-secondary">{COPY.methodRequirementsUnmet}</p> : null}
-    {guidance ? <div className="grid gap-1 rounded border border-border p-2 text-[12px] leading-5 text-secondary"><h5 className="font-medium text-primary">{COPY.nextStep}</h5><p>{guidance}</p></div> : null}
     {working && hasUnmetGeneralImageRequirements(view) ? <p className="text-[12px] leading-5 text-secondary">{COPY.workingResultPartial}</p> : null}
     {working ? <button type="button" className={`${ASK_CONTROL_CLASS} min-h-11 w-fit`} disabled={view.imageVariantsPending || view.transitionPending || ['planning', 'experimenting', 'reviewing', 'publishing', 'held'].includes(view.phase)} onClick={() => onSelect(working.id)}>{COPY.viewWorking}</button> : null}
     {rejected.length ? <details><summary className="focus-ring flex min-h-11 cursor-pointer items-center text-[12px] font-medium text-primary">{COPY.rejectedCritiques}</summary><div className="grid gap-2">{rejected.map(candidate => <article key={candidate.id} className="grid gap-1 rounded border border-border p-2 text-[12px] leading-5 text-secondary"><h5 className="font-medium text-primary">{candidate.id}</h5><p>{candidate.summary}</p><p>{candidate.reviewSummary || TASK_COPY.modelRequestedChanges}</p>{hasEarlierGeneralImageCritique(candidate, view) ? <p>{COPY.earlierDirectionReview}</p> : null}</article>)}</div></details> : null}

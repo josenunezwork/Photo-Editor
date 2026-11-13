@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { GeneralImageCandidate, GeneralImageTaskView } from '@/lib/automation/generalImage/types';
 import { GeneralImageRecovery, GeneralImageRequestContext } from './GeneralImageRecovery';
-import { GENERAL_IMAGE_RECOVERY_COPY as COPY } from './generalImageRecoveryCopy';
+import { GENERAL_IMAGE_FAILURE_CAUSE_COPY, GENERAL_IMAGE_RECOVERY_COPY as COPY } from './generalImageRecoveryCopy';
 
 afterEach(cleanup);
 
@@ -59,18 +59,34 @@ describe('General Image recovery evidence presentation', () => {
     expect(screen.getByRole('button', { name: COPY.viewWorking })).toBeTruthy();
     expect(screen.queryByText(COPY.earlierDirectionReview)).toBeNull();
   });
-  it('retains a distinct task summary, selected critique and safe blocker without forwarding raw errors', () => {
+  it('retains a distinct task summary, selected critique and a closed cause without forwarding raw errors', () => {
     const summary = 'The latest experiment stopped before producing a replacement.';
-    render(<GeneralImageRecovery view={{ ...view, summary, phase: 'failed', notice: null, error: 'RAW_PROVIDER_ERROR_SENTINEL' }} selected={candidate} error="RAW_UI_ERROR_SENTINEL" onSelect={vi.fn()} />);
+    render(<GeneralImageRecovery view={{ ...view, summary, phase: 'failed', terminalReason: 'provider-unavailable', notice: null, error: 'RAW_PROVIDER_ERROR_SENTINEL' }} selected={candidate} error="RAW_UI_ERROR_SENTINEL" onSelect={vi.fn()} />);
     expect(screen.getByText(COPY.taskSummary)).toBeTruthy();
     expect(screen.getByText(summary)).toBeTruthy();
     expect(screen.getByText(COPY.candidateCritique)).toBeTruthy();
-    expect(screen.getByText(COPY.safeError)).toBeTruthy();
-    expect(screen.getByRole('heading', { name: COPY.nextStep })).toBeTruthy();
-    expect(screen.getByText(COPY.guidance.incomplete)).toBeTruthy();
+    // What failed, in one closed sentence, then the next step; no visible status headings.
+    const status = screen.getByRole('region', { name: COPY.taskStatus });
+    const [cause, next] = [...status.querySelectorAll(':scope > p')].map(element => element.textContent);
+    expect(cause).toBe(GENERAL_IMAGE_FAILURE_CAUSE_COPY['provider-unavailable']);
+    expect(next).toBe(COPY.guidance.failedFresh);
+    expect(screen.queryAllByRole('heading')).toHaveLength(0);
+    expect(screen.queryByText(COPY.safeError)).toBeNull();
     expect(screen.queryByText('RAW_PROVIDER_ERROR_SENTINEL')).toBeNull();
     expect(screen.queryByText('RAW_UI_ERROR_SENTINEL')).toBeNull();
     expect(screen.getByText(candidate.reviewSummary)).toBeTruthy();
+  });
+
+  it('names Try Again in the next step only when the panel offers it', () => {
+    render(<GeneralImageRecovery view={{ ...view, phase: 'failed', terminalReason: null, notice: null, error: 'RAW' }} selected={null} error={null} canRetry onSelect={vi.fn()} />);
+    expect(screen.getByText(COPY.guidance.failed)).toBeTruthy();
+    expect(screen.queryByText('RAW')).toBeNull();
+  });
+
+  it('says only that an action did not go through when a request that has not failed carries an error', () => {
+    render(<GeneralImageRecovery view={{ ...view, phase: 'ready', notice: null, error: null }} selected={candidate} error="RAW_UI_ERROR_SENTINEL" onSelect={vi.fn()} />);
+    expect(screen.getByText(COPY.safeError)).toBeTruthy();
+    expect(screen.queryByText('RAW_UI_ERROR_SENTINEL')).toBeNull();
   });
 
   it('keeps incumbent inspection as an explicit selection while a task is stopped', () => {
@@ -85,11 +101,11 @@ describe('General Image recovery evidence presentation', () => {
 });
 
 describe('refused model turn presentation', () => {
-  it('shows the controller sentence as the task summary and the cause next step under What You Can Do', () => {
+  it('shows the controller sentence as the task summary and the cause next step after it', () => {
     const sentence = 'The model allowance for this task was used up before the next model call.';
     render(<GeneralImageRecovery view={{ ...view, phase: 'partial', notice: null, modelCalls: 1, modelCostMicros: 0, modelAllowanceMicros: 100, canProceed: false, holdRequested: false, incumbentCandidateId: null, summary: sentence, unmet: [sentence], modelRefusalCause: 'allowance-exhausted' }} selected={null} error={null} onSelect={vi.fn()} />);
     expect(screen.getByText(COPY.taskSummary)).toBeTruthy();
     expect(screen.getAllByText(sentence).length).toBeGreaterThan(0);
-    expect(within(screen.getByRole('heading', { name: COPY.nextStep }).parentElement!).getByText(COPY.guidance.modelRefusal['allowance-exhausted'])).toBeTruthy();
+    expect(within(screen.getByRole('region', { name: COPY.taskStatus })).getByText(COPY.guidance.modelRefusal['allowance-exhausted'])).toBeTruthy();
   });
 });

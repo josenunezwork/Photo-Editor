@@ -16,7 +16,7 @@ import { GENERAL_IMAGE_ACTION_COPY as ACTION_COPY } from './generalImageActionCo
 import { GENERAL_IMAGE_COPY as COPY, GENERAL_IMAGE_STATUS_COPY } from './generalImageCopy';
 import { GENERAL_IMAGE_COMPARE_COPY as COMPARE_COPY } from './generalImageCompareCopy';
 import { GENERAL_IMAGE_METHODS_COPY as METHODS_COPY } from './generalImageMethodsCopy';
-import { GENERAL_IMAGE_RECOVERY_COPY as RECOVERY_COPY } from './generalImageRecoveryCopy';
+import { GENERAL_IMAGE_FAILURE_CAUSE_COPY, GENERAL_IMAGE_FAILURE_CAUSE_UNKNOWN, GENERAL_IMAGE_RECOVERY_COPY as RECOVERY_COPY } from './generalImageRecoveryCopy';
 import { COLLECTION_COPY } from './collection/collectionCopy';
 import type { GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
 
@@ -266,10 +266,11 @@ describe('GeneralImageTaskPanel', () => {
     const pairWorker = vi.fn().mockResolvedValueOnce({ controller: first, status: worker }).mockResolvedValueOnce({ controller: next, status: worker });
     render(<TooltipProvider><GeneralImageTaskPanel initialGoal={context.goal} collectionHandoff={handoff} initialPairingAddress="pair" projectId="project-1" projects={[{ id: 'project-1', name: 'Campaign' }]} onClose={vi.fn()} onBackToCollection={onBack} pairWorker={pairWorker} readAsset={vi.fn(async () => null)} captureCurrentPhoto={vi.fn(async () => freshCapture)} /></TooltipProvider>);
     fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.checkWorker }));
+    // A stopped request with nothing keepable loses nothing, so starting over does not ask first; the words stay.
     fireEvent.click(await screen.findByRole('button', { name: COPY.newTask }));
-    fireEvent.click(await screen.findByRole('button', { name: COPY.newAssignmentConfirm }));
+    expect(screen.queryByRole('dialog', { name: COPY.newAssignmentTitle })).toBeNull();
     await waitFor(() => expect(pairWorker).toHaveBeenCalledTimes(2));
-    expect((screen.getByLabelText(SETUP_COPY.goal) as HTMLTextAreaElement).value).toBe('');
+    expect((screen.getByLabelText(SETUP_COPY.goal) as HTMLTextAreaElement).value).toBe(context.goal);
     expect(screen.queryByLabelText(INDIVIDUAL_COPY.criteria)).toBeNull();
     expect(screen.queryByText(INDIVIDUAL_COPY.advisory)).toBeNull();
     expect(screen.queryByText(LEARNING_COPY.ready)).toBeNull();
@@ -609,8 +610,9 @@ describe('GeneralImageTaskPanel', () => {
     await waitFor(() => expect(late.dispose).toHaveBeenCalledOnce());
   });
 
-  it('moves focus to Cancel, then resets and focuses the goal after New Assignment confirmation', async () => {
-    const first = liveController({ ...idle, taskId: 'task-1', phase: 'stopped', canContinue: true });
+  it('moves focus to Cancel, then resets and focuses the kept words after New Request confirmation', async () => {
+    // A queued direction would be lost, so starting over asks first.
+    const first = liveController({ ...idle, taskId: 'task-1', phase: 'stopped', canContinue: true, pendingDirection: { text: 'Warmer', queuedAt: 1 } });
     const pairWorker = vi.fn()
       .mockResolvedValueOnce({ controller: first.controller, status: worker })
       .mockResolvedValueOnce({ controller: controller(), status: worker });
@@ -621,8 +623,80 @@ describe('GeneralImageTaskPanel', () => {
     fireEvent.click(screen.getByRole('button', { name: COPY.newTask }));
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: COPY.cancel })));
     fireEvent.click(screen.getByRole('button', { name: COPY.newAssignmentConfirm }));
-    await waitFor(() => expect((screen.getByLabelText(SETUP_COPY.goal) as HTMLTextAreaElement).value).toBe(''));
+    await waitFor(() => expect((screen.getByLabelText(SETUP_COPY.goal) as HTMLTextAreaElement).value).toBe('Replace the sign'));
+    // The request from Ask is now the person's to edit: the box is open, not quoted.
+    expect(screen.getByRole('textbox', { name: SETUP_COPY.goal })).toBeTruthy();
     await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText(SETUP_COPY.goal)));
+  });
+
+  it('says what failed and offers Try Again, which repeats exactly what Start sent beside the sharing sentence', async () => {
+    const task = liveController(idle);
+    await pairTask(task.controller);
+    fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.useCurrentPhoto }));
+    await waitFor(() => expect(screen.getByRole('button', { name: COPY.start }).hasAttribute('disabled')).toBe(false));
+    fireEvent.click(screen.getByRole('button', { name: COPY.start }));
+    await waitFor(() => expect(task.controller.start).toHaveBeenCalledTimes(1));
+    act(() => task.setView({ ...idle, taskId: 'task-1', phase: 'failed', source, terminalReason: 'provider-unavailable', error: 'The planner request failed: RAW_WORKER_TEXT' }));
+    // The cause in one closed sentence, then the next step; no status headings, and the raw text stays in Activity.
+    const status = screen.getByRole('region', { name: RECOVERY_COPY.taskStatus });
+    expect(within(status).getByText(GENERAL_IMAGE_FAILURE_CAUSE_COPY['provider-unavailable']!)).toBeTruthy();
+    expect(within(status).getByText(RECOVERY_COPY.guidance.failed)).toBeTruthy();
+    expect(within(status).queryAllByRole('heading')).toHaveLength(0);
+    expect(within(status).queryByText(/RAW_WORKER_TEXT/)).toBeNull();
+    const actions = screen.getByRole('region', { name: ACTION_COPY.taskActions });
+    expect(within(actions).getByText(SETUP_COPY.sharingSummary('openai / test'), { exact: false })).toBeTruthy();
+    expect(within(actions).queryByText(/RAW_WORKER_TEXT/)).toBeNull();
+    const retry = within(actions).getByRole('button', { name: ACTION_COPY.tryAgain });
+    expect(within(actions).getAllByRole('button').map(button => button.textContent)).toEqual([ACTION_COPY.tryAgain, COPY.newTask]);
+    fireEvent.click(retry);
+    await waitFor(() => expect(task.controller.start).toHaveBeenCalledTimes(2));
+    const [first, second] = vi.mocked(task.controller.start).mock.calls.map(call => call[0]);
+    expect(second).toEqual(first);
+    expect(second!.assets[0]).toBe(first!.assets[0]);
+  });
+
+  it('offers no Try Again when the panel did not start the request or the cause needs a change first', async () => {
+    const task = liveController({ ...idle, taskId: 'task-1', phase: 'failed', source, terminalReason: 'provider-unavailable' });
+    await pairTask(task.controller);
+    expect(screen.queryByRole('button', { name: ACTION_COPY.tryAgain })).toBeNull();
+    expect(screen.getByText(RECOVERY_COPY.guidance.failedFresh)).toBeTruthy();
+    const started = liveController(idle);
+    cleanup();
+    await pairTask(started.controller);
+    fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.useCurrentPhoto }));
+    await waitFor(() => expect(screen.getByRole('button', { name: COPY.start }).hasAttribute('disabled')).toBe(false));
+    fireEvent.click(screen.getByRole('button', { name: COPY.start }));
+    await waitFor(() => expect(started.controller.start).toHaveBeenCalledTimes(1));
+    act(() => started.setView({ ...idle, taskId: 'task-1', phase: 'failed', source, terminalReason: 'provider-unavailable', modelRefusalCause: 'provider-auth' }));
+    expect(screen.queryByRole('button', { name: ACTION_COPY.tryAgain })).toBeNull();
+    expect(screen.getByText(RECOVERY_COPY.guidance.modelRefusal['provider-auth'])).toBeTruthy();
+    act(() => started.setView({ ...idle, taskId: 'task-1', phase: 'failed', source, terminalReason: 'provider-unavailable', modelRefusalCause: 'provider-rate-limited' }));
+    expect(screen.getByRole('button', { name: ACTION_COPY.tryAgain })).toBeTruthy();
+    expect(screen.getByText(RECOVERY_COPY.guidance.modelRefusal['provider-rate-limited'])).toBeTruthy();
+  });
+
+  it('starts over at once when nothing would be lost, keeping the words but not the photo', async () => {
+    const first = liveController({ ...idle, taskId: 'task-1', phase: 'failed', source, candidates: [{ ...candidate, hardChecks: 'failed' }] });
+    const pairWorker = vi.fn()
+      .mockResolvedValueOnce({ controller: first.controller, status: worker })
+      .mockResolvedValueOnce({ controller: controller(), status: worker });
+    panel(pairWorker);
+    fireEvent.change(screen.getByLabelText(SETUP_COPY.pairingAddress), { target: { value: 'pair' } });
+    fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.checkWorker }));
+    fireEvent.click(await screen.findByRole('button', { name: COPY.newTask }));
+    expect(screen.queryByRole('dialog', { name: COPY.newAssignmentTitle })).toBeNull();
+    await waitFor(() => expect(pairWorker).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect((screen.getByRole('textbox', { name: SETUP_COPY.goal }) as HTMLTextAreaElement).value).toBe('Replace the sign'));
+    // The photo is captured again by the person's own action.
+    expect(screen.getByRole('button', { name: COPY.start }).hasAttribute('disabled')).toBe(true);
+    expect(screen.getByText(COPY.noSource)).toBeTruthy();
+  });
+
+  it('asks before starting over while a result that passed its checks is not kept', async () => {
+    const task = liveController({ ...idle, taskId: 'task-1', phase: 'partial', source, candidates: [candidate], selectedCandidateId: candidate.id });
+    await pairTask(task.controller);
+    fireEvent.click(screen.getByRole('button', { name: COPY.newTask }));
+    expect(screen.getByRole('dialog', { name: COPY.newAssignmentTitle })).toBeTruthy();
   });
 
   it('unlocks hold and direction after admission while the start promise remains pending', async () => {
@@ -667,7 +741,6 @@ describe('GeneralImageTaskPanel', () => {
     fireEvent.click(screen.getByRole('button', { name: COPY.stop }));
     await act(async () => { first.setView({ ...idle, taskId: 'task-1', phase: 'stopped' }); });
     fireEvent.click(screen.getByRole('button', { name: COPY.newTask }));
-    fireEvent.click(await screen.findByRole('button', { name: COPY.newAssignmentConfirm }));
     await waitFor(() => expect(pairWorker).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(screen.getByLabelText(SETUP_COPY.goal)).toBeTruthy());
     fireEvent.change(screen.getByLabelText(SETUP_COPY.goal), { target: { value: 'Edit again' } });
@@ -905,11 +978,14 @@ describe('GeneralImageTaskPanel', () => {
     await pairTask(task.controller);
     const details = () => document.querySelector<HTMLDetailsElement>('details[data-general-image-details="true"]')!;
     expect(details().contains(screen.getByRole('region', { name: RECOVERY_COPY.taskStatus }))).toBe(false);
-    expect(screen.getByText(RECOVERY_COPY.safeError)).toBeTruthy();
+    expect(details().contains(screen.getByText(GENERAL_IMAGE_FAILURE_CAUSE_UNKNOWN))).toBe(false);
+    expect(screen.queryByText('Worker error')).toBeNull();
+    // The one fact the old generic advice carried that nothing else shows sits in Details.
+    expect(details().contains(screen.getByText(RECOVERY_COPY.retryNotGuaranteed))).toBe(true);
     act(() => task.setView({ ...idle, taskId: 'task-1', phase: 'partial', source, candidates: [candidate], selectedCandidateId: candidate.id, modelRefusalCause: 'provider-rate-limited' }));
     const status = screen.getByRole('region', { name: RECOVERY_COPY.taskStatus });
     expect(details().contains(status)).toBe(false);
-    expect(within(status).getByText(RECOVERY_COPY.guidance.modelRefusal['provider-rate-limited'])).toBeTruthy();
+    expect(within(status).getByText(RECOVERY_COPY.guidance.modelRefusalFresh['provider-rate-limited'])).toBeTruthy();
     act(() => task.setView({ ...idle, taskId: 'task-1', phase: 'needs-input', source, question: { text: 'Which sign?', options: [] } }));
     expect(details().contains(screen.getByText('Which sign?'))).toBe(false);
     // A plain result in progress keeps its status as detail.
