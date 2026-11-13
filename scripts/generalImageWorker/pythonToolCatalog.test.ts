@@ -90,7 +90,7 @@ describe('refine_mask_edges and recolor_to_target catalog entries', () => {
   it('describes recolour edge refinement as the default with a switch back to v4', () => {
     const recolor = catalog.recolorToTarget!;
     expect(recolor.call).toContain('grow_px=2, refine_edges=True) [global]');
-    expect(generalImagePythonHelperSource(GENERAL_IMAGE_RECOLOR_TO_TARGET_HELPER_NAME)).toContain('grow_px=2,\n                      refine_edges=True):');
+    expect(generalImagePythonHelperSource(GENERAL_IMAGE_RECOLOR_TO_TARGET_HELPER_NAME)).toContain('grow_px=2,\n                      refine_edges=True, protect_mask=None):');
     expect(recolor.inputs).toContain('grow_px=0 with refine_edges=False changes nothing outside edit_mask');
     expect(recolor.returns).toContain('edgesRefined');
   });
