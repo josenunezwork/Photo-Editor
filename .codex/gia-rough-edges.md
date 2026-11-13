@@ -317,3 +317,32 @@ at least 90 %, zero flecks, the label outline's lightness along its ring no roug
 False` byte-identical to the previous revision. Live: the integration owner runs the tote and the armchair twice
 each; the target is acceptance on the first or second attempt.
 
+## Lane 5 — texture through a pale-to-dark recolour (writer lane)
+
+After Lane 4 the tote is accepted first try in under a minute; the armchair still takes three attempts. The
+reviewer's objection is no longer edges: "the upholstery's fine texture is noticeably softened". The helper shades by
+luminance ratio, which keeps texture contrast in linear light but shrinks it perceptually when a pale surface becomes
+a dark one.
+
+Decision: keep the slow shading as it is and carry the surface's fine texture across at its perceived strength — the
+high-frequency part of the source's lightness is preserved in L* amplitude (bounded, never amplified past the
+source, never clipped), with a strength parameter whose default is chosen by measurement and whose zero reproduces
+the current output byte for byte.
+
+Proof: inside the surface (mask eroded 4 px) the ratio of high-pass L* standard deviation, result over source, is
+0.85–1.15 on the armchair (pale to dark) and stays within that range on a mid-to-dark and a dark-to-pale case; the
+low-pass shading still correlates ≥ 0.98 with the source's; clipped pixels do not rise by more than one point; the
+mean colour is as close to the target as before; Lane 4's edge numbers do not get worse. Live: the armchair twice.
+
+## Lane 6 — is SAM 3.1 being run as well as it can be? (measurement only, no repository writes)
+
+SAM 3.1 has one size and it is installed; the worker loads it at half precision and works at 1008 pixels on the long
+side. Neither setting has been measured. Three of eleven box prompts returned a wrong mask (backdrop or shadow with
+the product).
+
+Measure, on the saved photos and prompts: full precision against half; a larger working size if the model code
+supports one; and whether asking twice (by name and by box) and comparing the answers identifies the wrong masks.
+Report boundary roughness, edge alignment to the photo, agreement with the saved SAM 2.1 masks where those were
+clean, the three wrong-mask cases, time to ready, time per call and peak memory, with a recommendation. The
+integration owner decides what changes.
+
