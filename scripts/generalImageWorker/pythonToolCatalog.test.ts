@@ -90,15 +90,15 @@ describe('refine_mask_edges and recolor_to_target catalog entries', () => {
   it('describes recolour edge refinement as the default with a switch back to v4', () => {
     const recolor = catalog.recolorToTarget!;
     expect(recolor.call).toContain('grow_px=2, refine_edges=True, ');
-    expect(generalImagePythonHelperSource(GENERAL_IMAGE_RECOLOR_TO_TARGET_HELPER_NAME)).toContain('grow_px=2,\n                      refine_edges=True, protect_mask=None, unmix_edges=True):');
+    expect(generalImagePythonHelperSource(GENERAL_IMAGE_RECOLOR_TO_TARGET_HELPER_NAME)).toContain('grow_px=2,\n                      refine_edges=True, protect_mask=None, unmix_edges=True, texture=1.0):');
     expect(recolor.inputs).toContain('grow_px=0 with refine_edges=False and unmix_edges=False changes nothing outside edit_mask');
     expect(recolor.returns).toContain('edgesRefined');
   });
 
   it('tells the planner to pass the kept details as protect_mask instead of cutting them out of the mask by hand', () => {
     const recolor = catalog.recolorToTarget!;
-    expect(recolor.revision).toBe('recolor-to-target-v7');
-    expect(recolor.call).toContain('refine_edges=True, protect_mask=None, unmix_edges=True) [global]');
+    expect(recolor.revision).toBe('recolor-to-target-v8');
+    expect(recolor.call).toContain('refine_edges=True, protect_mask=None, unmix_edges=True, texture=1.0) [global]');
     expect(recolor.useWhen).toContain('the parts to keep (a label, logo, handles, piping, legs) as protect_mask, rather than thresholding colours or cutting kept parts out of the mask by hand');
     expect(recolor.useWhen).toContain('Leave refine_edges, grow_px and unmix_edges at their defaults unless a measurement shows a problem.');
     expect(recolor.inputs).toContain('protect_mask: one HxW mask or a list of up to 4');
@@ -119,6 +119,17 @@ describe('refine_mask_edges and recolor_to_target catalog entries', () => {
     expect(recolor.useWhen).toContain('do not patch');
     expect(recolor.useWhen).toContain('Never patch edges with hand-written per-pixel code');
     expect(recolor.inputs).toContain('unmix_edges True (default)');
-    expect(source).toContain('unmix_edges=False is recolor-to-target-v6 exactly.');
+    expect(source).toContain('unmix_edges=False with texture=0 is recolor-to-target-v6 exactly.');
+  });
+
+  it('names the texture ratio, says softened texture is fixed by the texture parameter and not by sharpening, and pins texture=0 to v7', () => {
+    const recolor = catalog.recolorToTarget!;
+    const source = generalImagePythonHelperSource(GENERAL_IMAGE_RECOLOR_TO_TARGET_HELPER_NAME);
+    expect(recolor.returns).toContain('textureRatio');
+    expect(source).toContain('"textureRatio":');
+    expect(recolor.useWhen).toContain('below about 0.85 reads as softened): softened texture is fixed by texture=1 (the default), not by sharpening afterwards or by hand-written per-pixel code.');
+    expect(recolor.inputs).toContain('texture 0-1 (default 1) keeps that share of the surface\'s fine texture at the source\'s own lightness amplitude');
+    expect(source).toContain('texture=0 is recolor-to-target-v7 exactly.');
+    expect(source).toContain('raise ValueError("texture must be between 0 and 1")');
   });
 });

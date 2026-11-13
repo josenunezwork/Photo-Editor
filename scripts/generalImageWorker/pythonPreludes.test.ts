@@ -68,9 +68,9 @@ describe('host-shipped Python helper preludes', () => {
     const three = prepareGeneralImageProgram('# measure_product_frame fit_product_to_frame recolor_to_target\n')!;
     expect(three.lineOffset).toBe(3);
     // refine_mask_edges (about 2.7k characters packed) rides with recolor_to_target, whose kept-detail unmixing (v6) added
-    // about 4.3k and whose outer-contour unmixing and edge counts (v7) add about 6.9k; the longest live program in the
-    // 2026-11-12 receipts was 3.8k characters, so 7k left keeps it and its successors with room to spare.
-    expect(GENERAL_IMAGE_LIMITS.maxProgramCharacters - three.program.length).toBeGreaterThan(7_000);
+    // about 4.3k, whose outer-contour unmixing and edge counts (v7) added about 6.9k and whose texture term (v8) adds
+    // about 2k; the longest live program in the 2026-11-12 receipts was 3.8k characters, so 5.5k left still keeps it.
+    expect(GENERAL_IMAGE_LIMITS.maxProgramCharacters - three.program.length).toBeGreaterThan(5_500);
   });
   it('ships each named helper once, in registry order, one line per helper', () => {
     expect(GENERAL_IMAGE_PYTHON_HELPER_NAMES).toEqual([GENERAL_IMAGE_DEFRINGE_HELPER_NAME, GENERAL_IMAGE_HARMONIZE_HELPER_NAME, GENERAL_IMAGE_CONTACT_SHADOW_HELPER_NAME, 'measure_product_frame', 'fit_product_to_frame', 'recolor_to_target', 'refine_mask_edges']);
@@ -113,8 +113,8 @@ describe('host-shipped Python helper preludes', () => {
     expect(refine).toContain('def refine_mask_edges(image_rgba, mask, *, radius_px=3):');
     const recolorSource = generalImagePythonHelperSource(GENERAL_IMAGE_RECOLOR_TO_TARGET_HELPER_NAME);
     expect(recolorSource).toContain(`RECOLOR_TO_TARGET_REVISION = "${GENERAL_IMAGE_RECOLOR_TO_TARGET_HELPER_REVISION}"`);
-    expect(GENERAL_IMAGE_RECOLOR_TO_TARGET_HELPER_REVISION).toBe('recolor-to-target-v7');
-    expect(recolorSource).toContain('keep_details=True, grow_px=2,\n                      refine_edges=True, protect_mask=None, unmix_edges=True):');
+    expect(GENERAL_IMAGE_RECOLOR_TO_TARGET_HELPER_REVISION).toBe('recolor-to-target-v8');
+    expect(recolorSource).toContain('keep_details=True, grow_px=2,\n                      refine_edges=True, protect_mask=None, unmix_edges=True, texture=1.0):');
     for (const source of [harmonize, shadow, refine, recolorSource]) expect(source).not.toMatch(/^(?:import|from) (?!numpy|scipy|math)/m);
   });
 

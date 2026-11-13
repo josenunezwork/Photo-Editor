@@ -113,6 +113,42 @@ def roughness(lightness, row):
     return float(np.concatenate(steps).mean())
 
 
+def fabric(base=(215, 205, 190), grain=0.035):
+    """A surface with a woven texture (fine noise plus noise blurred at 1.5 px) under a slow shading ramp, in linear light,
+    on a white ground. Returns the image and the surface mask."""
+    rng = np.random.default_rng(13)
+    noise = rng.normal(0.0, 1.0, (H, W)) + ndi.gaussian_filter(rng.normal(0.0, 2.5, (H, W)), 1.5)
+    shade = np.linspace(0.75, 1.05, W)[None, :] * np.linspace(1.05, 0.85, H)[:, None]
+    linear = NS["_rct_linear"](np.array(base)) * (shade * (1.0 + grain * noise))[..., None]
+    mask = np.zeros((H, W), bool)
+    mask[15:105, 20:140] = True
+    linear = np.where(mask[..., None], linear, NS["_rct_linear"](np.array((250, 250, 250))))
+    image = np.zeros((H, W, 4), np.uint8)
+    image[..., :3] = np.clip(np.rint(NS["_rct_encode"](np.clip(linear, 0, 1)) * 255), 0, 255)
+    image[..., 3] = 255
+    return image, mask
+
+
+def texture_ratio(before, after, mask):
+    """High-pass L* standard deviation (above a Gaussian of 2.5 px within the mask), result over source, 4 px inside."""
+    inner = ndi.binary_erosion(mask, iterations=4)
+    weight = ndi.gaussian_filter(mask.astype(float), 2.5)
+    high = lambda image: (lambda lightness: lightness - ndi.gaussian_filter(np.where(mask, lightness, 0.0), 2.5) / np.maximum(weight, 1e-9))(lab(image[..., :3])[..., 0])
+    return float(high(after)[inner].std() / high(before)[inner].std())
+
+
+def shading(before, after, mask):
+    """Correlation of the source's and the result's L* low-pass (8 px) inside the mask."""
+    inner = ndi.binary_erosion(mask, iterations=4)
+    weight = ndi.gaussian_filter(mask.astype(float), 8.0)
+    low = lambda image: ndi.gaussian_filter(np.where(mask, lab(image[..., :3])[..., 0], 0.0), 8.0) / np.maximum(weight, 1e-9)
+    return float(np.corrcoef(low(before)[inner], low(after)[inner])[0, 1])
+
+
+def clipped(image, mask):
+    return float(((image[..., :3][mask] == 0) | (image[..., :3][mask] == 255)).any(-1).mean())
+
+
 class RecolorToTarget(unittest.TestCase):
     def test_ciede2000_reference_pairs(self):
         # Sharma, Wu and Dalal (2005) test data.
@@ -203,6 +239,7 @@ class RecolorToTarget(unittest.TestCase):
         self.assertEqual(recolor(image, short.astype(np.float32) * 0.9, (30, 70, 160))["measurements"]["edgesRefined"], 0)
 
     def test_refine_edges_false_is_recolor_to_target_v4(self):
+        # Earlier revisions are reproduced with texture=0 (see test_texture_zero_is_recolor_to_target_v7).
         # sha256(pixels)[:24] of recolor-to-target-v4 on these fixtures, NumPy 1.26.4 / SciPy 1.13.1.
         image, mask = surface()
         short = np.zeros((H, W), bool)
@@ -221,7 +258,7 @@ class RecolorToTarget(unittest.TestCase):
             ("c75a6632b1fe0caf05c46e73", image, mask.astype(np.float32) * 0.9, dict(strength=0.7, feather_px=2.5)),
         ]
         for want, img, m, args in cases:
-            got = recolor(img, m, (30, 70, 160), refine_edges=False, unmix_edges=False, **args)["pixels"]
+            got = recolor(img, m, (30, 70, 160), refine_edges=False, unmix_edges=False, texture=0, **args)["pixels"]
             self.assertEqual(hashlib.sha256(got.tobytes()).hexdigest()[:24], want, args)
 
     def test_protect_mask_none_is_recolor_to_target_v5(self):
@@ -248,7 +285,7 @@ class RecolorToTarget(unittest.TestCase):
         ]
         for want, img, m, args in cases:
             for given in ({}, dict(protect_mask=None)):
-                got = recolor(img, m, (30, 70, 160), unmix_edges=False, **args, **given)
+                got = recolor(img, m, (30, 70, 160), unmix_edges=False, texture=0, **args, **given)
                 self.assertEqual(hashlib.sha256(got["pixels"].tobytes()).hexdigest()[:24], want, args)
                 self.assertEqual((got["measurements"]["protectedPixels"], got["measurements"]["protectEdgeUnmixed"]), (0, 0))
 
@@ -341,7 +378,7 @@ class RecolorToTarget(unittest.TestCase):
             ("665aea7a7db93eed033a9503", label_image, label_mask, dict(protect_mask=[label, kept], strength=0.6)),
         ]
         for want, img, m, args in cases:
-            got = recolor(img, m, (30, 70, 160), unmix_edges=False, **args)
+            got = recolor(img, m, (30, 70, 160), unmix_edges=False, texture=0, **args)
             self.assertEqual(hashlib.sha256(got["pixels"].tobytes()).hexdigest()[:24], want, sorted(args))
             self.assertEqual(got["measurements"]["outerEdgeUnmixed"], 0)
 
@@ -446,7 +483,7 @@ class RecolorToTarget(unittest.TestCase):
         for key in ("protectEdgeSourceHuePixels", "protectEdgeFlecks", "outerEdgeUnmixed", "outerEdgeSourceHuePixels", "outerEdgeFlecks"):
             self.assertIsInstance(v7[key], int, key)
         self.assertEqual((v7["protectEdgeSourceHuePixels"], v7["protectEdgeFlecks"]), (0, 0))
-        self.assertEqual(len(v7), 16)
+        self.assertEqual(len(v7), 17)
         # A target of the surface's own hue, and a neutral surface, have no source hue to count.
         self.assertEqual(recolor(image, mask, (235, 120, 60), unmix_edges=False, **args)["measurements"]["outerEdgeSourceHuePixels"], 0)
         grey = image.copy()
@@ -463,6 +500,90 @@ class RecolorToTarget(unittest.TestCase):
         after[60, 79, :3] = 0
         found = counts(image, after[..., :3].reshape(-1, 3).copy(), (0, H, 0, W, band, surface_side, other_side), image[30:40, 10:20, :3].reshape(-1, 3), np.array((20.0, 33.0, 65.0)))
         self.assertEqual(found, (0, 1))
+
+    def test_carries_a_pale_surfaces_texture_into_a_dark_colour_at_its_own_lightness_amplitude(self):
+        image, mask = fabric()
+        flat = recolor(image, mask, (27, 43, 78), texture=0)
+        kept = recolor(image, mask, (27, 43, 78))
+        # The shading ratio keeps texture contrast in linear light, which is a third of it in L* at this lightness step.
+        self.assertLess(texture_ratio(image, flat["pixels"], mask), 0.5)
+        ratio = texture_ratio(image, kept["pixels"], mask)
+        self.assertGreaterEqual(ratio, 0.85)
+        self.assertLessEqual(ratio, 1.15)
+        self.assertAlmostEqual(kept["measurements"]["textureRatio"], ratio, delta=0.1)
+        self.assertLess(flat["measurements"]["textureRatio"], 0.5)
+        self.assertGreaterEqual(shading(image, kept["pixels"], mask), 0.98)
+        self.assertLessEqual(clipped(kept["pixels"], mask), clipped(flat["pixels"], mask) + 0.01)
+        self.assertLess(abs(kept["measurements"]["deltaE2000After"] - flat["measurements"]["deltaE2000After"]), 1.0)
+        # Lightness only: each pixel keeps the chromaticity the recolour gave it (to rounding).
+        moved = (kept["pixels"][..., :3] != flat["pixels"][..., :3]).any(-1)
+        self.assertGreater(int(moved.sum()), 1000)
+        chroma = lambda image: NS["_rct_chromaticity"](NS["_rct_linear"](image[..., :3][moved]))
+        self.assertLess(float(np.abs(chroma(kept["pixels"]) - chroma(flat["pixels"])).max()), 0.03)
+        # The texture follows the recolour's strength: none at strength 0, part of it in between.
+        self.assertTrue((recolor(image, mask, (27, 43, 78), strength=0.0)["pixels"] == image).all())
+        half = texture_ratio(image, recolor(image, mask, (27, 43, 78), texture=0.5)["pixels"], mask)
+        self.assertLess(texture_ratio(image, flat["pixels"], mask), half)
+        self.assertLess(half, ratio)
+
+    def test_does_not_amplify_a_dark_surfaces_noise_in_a_pale_colour(self):
+        image, mask = fabric(base=(40, 32, 30), grain=0.05)
+        flat = recolor(image, mask, (230, 220, 200), texture=0)
+        kept = recolor(image, mask, (230, 220, 200))
+        self.assertGreater(texture_ratio(image, flat["pixels"], mask), 1.5, "the shading ratio inflates it")
+        self.assertLessEqual(texture_ratio(image, kept["pixels"], mask), 1.15)
+        self.assertLessEqual(kept["measurements"]["textureRatio"], 1.15)
+        self.assertLessEqual(clipped(kept["pixels"], mask), clipped(flat["pixels"], mask) + 0.01)
+
+    def test_a_smooth_surface_stays_smooth(self):
+        # A shaded ramp with no texture but 8-bit steps: the term adds no grain (into a pale colour it only tempers the
+        # steps the shading ratio enlarged, by at most 2 levels).
+        image, mask = surface()
+        for target in ((27, 43, 78), (230, 220, 200)):
+            plain = recolor(image, mask, target, texture=0)["pixels"]
+            smooth = recolor(image, mask, target)["pixels"]
+            self.assertLessEqual(int(np.abs(smooth.astype(int) - plain.astype(int)).max()), 2, target)
+            self.assertLessEqual(texture_ratio(image, smooth, mask), texture_ratio(image, plain, mask), target)
+        image[mask, :3] = (180, 170, 160)
+        flat = recolor(image, mask, (27, 43, 78))
+        self.assertTrue((flat["pixels"] == recolor(image, mask, (27, 43, 78), texture=0)["pixels"]).all())
+        self.assertEqual(flat["measurements"]["textureRatio"], 0.0)
+
+    def test_texture_leaves_the_unmixed_edges_and_kept_details_untouched(self):
+        image, cover = disc(np.full((H, W, 3), 245.0))
+        rng = np.random.default_rng(2)
+        grain = ndi.gaussian_filter(rng.normal(0.0, 1.0, (H, W)), 1.0)[..., None] * 0.08
+        image[..., :3] = np.where((cover >= 1.0)[..., None], np.clip(image[..., :3] * (1.0 + grain), 0, 255), image[..., :3]).astype(np.uint8)
+        mask = ndi.binary_erosion(cover >= 0.5)
+        label = np.zeros((H, W), bool)
+        label[50:70, 70:90] = True
+        image[label, :3] = (240, 240, 240)
+        plain = recolor(image, mask, (20, 33, 65), protect_mask=label, texture=0)
+        kept = recolor(image, mask, (20, 33, 65), protect_mask=label)
+        moved = (kept["pixels"] != plain["pixels"]).any(-1)
+        self.assertGreater(int(moved.sum()), 500)
+        # The texture starts 3 px inside the region, beyond the contour's two unmixed rows, and 3 px from the kept label.
+        self.assertFalse((moved & ~ndi.binary_erosion(cover > 0, iterations=2)).any())
+        self.assertFalse((moved & ndi.binary_dilation(label, iterations=2)).any())
+        for key in ("outerEdgeSourceHuePixels", "protectEdgeSourceHuePixels", "outerEdgeUnmixed", "protectEdgeUnmixed"):
+            self.assertEqual(kept["measurements"][key], plain["measurements"][key], key)
+
+    def test_texture_zero_is_recolor_to_target_v7(self):
+        # sha256(pixels)[:24] of recolor-to-target-v7 with its defaults, NumPy 1.26.4 / SciPy 1.13.1.
+        image, mask = surface()
+        label_image, label_mask, label = labelled()
+        fabric_image, fabric_mask = fabric()
+        disc_image, cover = disc(backgrounds()["grain"])
+        cases = [
+            ("571bcf1c3128ab15dc7c7f52", image, mask, {}),
+            ("daa4b5231af3b438f67caecd", label_image, label_mask, dict(protect_mask=label)),
+            ("c9d512d3f1871e4bf1c57d43", label_image, label_mask, dict(protect_mask=label, strength=0.6, feather_px=2.5, keep_details=False)),
+            ("ba9bac69d36247ff5140223b", fabric_image, fabric_mask, {}),
+            ("e7e5f70f1706db3289359cf7", disc_image, ndi.binary_erosion(cover >= 0.5), {}),
+        ]
+        for want, img, m, args in cases:
+            got = recolor(img, m, (20, 33, 65), texture=0, **args)
+            self.assertEqual(hashlib.sha256(got["pixels"].tobytes()).hexdigest()[:24], want, sorted(args))
 
     def test_is_deterministic(self):
         image, mask, label = labelled()
@@ -512,6 +633,11 @@ class RecolorToTarget(unittest.TestCase):
             lambda: recolor(image, mask, (0, 0, 0), grow_px=9),
             lambda: recolor(image, mask, (0, 0, 0), refine_edges=1),
             lambda: recolor(image, mask, (0, 0, 0), unmix_edges="yes"),
+            lambda: recolor(image, mask, (0, 0, 0), texture=-0.1),
+            lambda: recolor(image, mask, (0, 0, 0), texture=1.5),
+            lambda: recolor(image, mask, (0, 0, 0), texture=True),
+            lambda: recolor(image, mask, (0, 0, 0), texture="1"),
+            lambda: recolor(image, mask, (0, 0, 0), texture=float("nan")),
         ):
             self.assertRaises(ValueError, call)
 

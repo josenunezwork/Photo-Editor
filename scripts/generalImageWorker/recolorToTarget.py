@@ -17,11 +17,14 @@ the soft border a detail had in the photo keeps neither a rim of the old colour 
 The region's own outer contour is unmixed the same way (unmix_edges=True): the background around it is an implicit kept
 colour, estimated locally from the pixels beyond the edge, so an anti-aliased edge pixel keeps its background share and
 only its surface share is recoloured. Decisions are smoothed along each boundary, so a continuous outline stays continuous.
+
+The shading ratio keeps texture contrast in linear light, which in lightness shrinks it when a pale surface turns dark
+and inflates it when a dark one turns pale; texture=1 carries the source's fine texture across at its own L* amplitude.
 """
 import numpy as _rct_np
 from scipy import ndimage as _rct_ndi
 
-RECOLOR_TO_TARGET_REVISION = "recolor-to-target-v7"
+RECOLOR_TO_TARGET_REVISION = "recolor-to-target-v8"
 _rct_MAX_PIXELS = 4_194_304
 _rct_MIN_PIXELS = 16
 _rct_SAMPLE = 200_000
@@ -47,6 +50,10 @@ _rct_MIN_APART, _rct_MAX_RESIDUAL, _rct_MAX_STRAY, _rct_MIN_COVER, _rct_NOISE = 
 # background pixel with less than _rct_FAINT surface share is left exactly as it was.
 # Measured in .codex/gia-rough-edges.md (Lane 4).
 _rct_OUTER_IN, _rct_OUTER_OUT, _rct_OUTER_RADIUS, _rct_EXTEND, _rct_ALONG, _rct_FLECK, _rct_FAINT = 2, 3, 5, 3, 1.5, 6.0, 0.05
+# Texture: the lightness above a Gaussian low-pass of _rct_TEXTURE px, its outliers (seams, piping) beyond _rct_KNEE robust
+# standard deviations left to the shading, a pixel never darkened below _rct_FLOOR of its lightness, and the reported ratio
+# read above a low-pass of _rct_GRAIN px. Measured in .codex/gia-rough-edges.md (Lane 5).
+_rct_TEXTURE, _rct_KNEE, _rct_FLOOR, _rct_GRAIN = 5.0, 12.0, 0.5, 2.5
 _rct_WHITE = _rct_np.array([0.95047, 1.0, 1.08883], _rct_np.float64)
 _rct_TO_XYZ = _rct_np.array([[0.4124564, 0.3575761, 0.1804375], [0.2126729, 0.7151522, 0.0721750], [0.0193339, 0.1191920, 0.9503041]], _rct_np.float64)
 
@@ -327,6 +334,97 @@ def _rct_hsv(rgb8):
     return hue, _rct_np.where(top > 0.0, spread / _rct_np.maximum(top, 1e-9), 0.0), top
 
 
+def _rct_Y(rgb):
+    """Relative luminance (float32) of sRGB uint8 pixels."""
+    lut = _rct_linear(_rct_np.arange(256)).astype(_rct_np.float32)
+    y = lut[rgb[..., 0]] * _rct_np.float32(_rct_LUMA[0])
+    y += lut[rgb[..., 1]] * _rct_np.float32(_rct_LUMA[1])
+    y += lut[rgb[..., 2]] * _rct_np.float32(_rct_LUMA[2])
+    return y
+
+
+def _rct_L(y):
+    """CIE L* of relative luminance y, in place (float32)."""
+    dark = y <= 216.0 / 24389.0
+    part = y[dark] * _rct_np.float32(24389.0 / 27.0)
+    _rct_np.cbrt(y, out=y)
+    y *= _rct_np.float32(116.0)
+    y -= _rct_np.float32(16.0)
+    y[dark] = part
+    return y
+
+
+def _rct_texture(image, out_rgb, applied, amount, anchor, target_linear):
+    """Adds amount times the high-pass of the lightness the shading ratio took away (source L* less recoloured L*) to
+    each pixel's lightness, times its own recolour weight, as a luminance scale at its own chromaticity that takes no
+    channel past 1: the low-pass, so the shading, stays the ratio's. It fades in from 2 px inside any pixel of zero weight
+    (unmixed bands, kept details, the outside). Returns the result's high-pass L* deviation over the source's."""
+    height, width = image.shape[:2]
+    full = applied.reshape(height, width)
+    rows, cols = _rct_np.flatnonzero(full.any(axis=1)), _rct_np.flatnonzero(full.any(axis=0))
+    pad = int(4 * _rct_TEXTURE) + 3
+    y0, y1, x0, x1 = max(0, int(rows[0]) - pad), min(height, int(rows[-1]) + pad + 1), max(0, int(cols[0]) - pad), min(width, int(cols[-1]) + pad + 1)
+    w = full[y0:y1, x0:x1]
+
+    def high(values, weight, sigma=_rct_TEXTURE):
+        # In place, so a 4.19 MP crop holds a few float32 fields at a time.
+        low = _rct_ndi.gaussian_filter(values * weight, sigma)
+        norm = _rct_ndi.gaussian_filter(weight, sigma)
+        low /= _rct_np.maximum(norm, _rct_np.float32(1e-6), out=norm)
+        del norm
+        _rct_np.subtract(values, low, out=low)
+        return low
+
+    y = _rct_Y(image[y0:y1, x0:x1, :3])
+    # The recoloured lightness before any blend: the shading ratio applied per channel, each clipped at 1.
+    moved = _rct_np.zeros_like(y)
+    for t, c in zip(target_linear, _rct_LUMA):
+        part = y * _rct_np.float32(t / anchor)
+        _rct_np.minimum(part, 1.0, out=part)
+        part *= _rct_np.float32(c)
+        moved += part
+        del part
+    source = _rct_L(y)
+    lost = _rct_np.subtract(source, _rct_L(moved), out=moved)
+    deep = _rct_ndi.uniform_filter(_rct_ndi.binary_erosion(w > 0, iterations=2, border_value=1).astype(_rct_np.float32), 5)
+    core = (deep >= 1.0) & (w > 0)
+    # A seam is shading, not texture: outliers stay out of the low-pass (no light halo beside them) and the term is clipped.
+    rough = high(lost, w)
+    _rct_np.abs(rough, out=rough)
+    pick = rough[core]
+    k = _rct_KNEE * 1.4826 * float(_rct_np.median(pick[:: max(1, pick.size // _rct_SAMPLE)])) if pick.size else 0.0
+    del pick
+    inlier = rough <= k
+    del rough
+    lift = high(lost, w * inlier)
+    del lost, inlier
+    _rct_np.clip(lift, -k, k, out=lift)
+    lift *= w
+    lift *= deep
+    lift *= _rct_np.float32(amount)
+    del deep
+    view = out_rgb.reshape(height, width, 3)[y0:y1, x0:x1]
+    step = max(1, _rct_BLOCK // (x1 - x0))
+    for r in range(0, y1 - y0, step):
+        part = lift[r:r + step]
+        pick = _rct_np.abs(part) > 1e-3
+        x = _rct_linear(view[r:r + step][pick])
+        lum = x @ _rct_LUMA
+        now = _rct_L(lum.astype(_rct_np.float32))
+        goal = _rct_np.maximum(now + part[pick], now * _rct_FLOOR)
+        goal = _rct_np.where(goal > 8.0, ((goal + 16.0) / 116.0) ** 3, goal * 27.0 / 24389.0)
+        scale = _rct_np.minimum(goal / _rct_np.maximum(lum, 1e-9), 1.0 / _rct_np.maximum(x.max(-1), 1e-9))
+        view[r:r + step][pick] = _rct_np.clip(_rct_np.rint(_rct_encode(x * scale[:, None]) * 255.0), 0, 255).astype(_rct_np.uint8)
+    del lift
+    if not core.any():
+        return 0.0
+    on = (w > 0).astype(_rct_np.float32)
+    before = float(high(source, on, _rct_GRAIN)[core].std())
+    del source
+    # A surface without texture of a tenth of an 8-bit step has no ratio to report.
+    return float(high(_rct_L(_rct_Y(view)), on, _rct_GRAIN)[core].std()) / before if before >= 0.05 else 0.0
+
+
 def _rct_edge_counts(image, out_rgb, band, surface_rgb, target):
     """On one unmixed boundary of the result: band pixels still carrying the source surface's hue (within 25 degrees of
     its mean hue, with at least 0.3 saturation, or half the surface's own when it is paler than 0.3; zero for a surface
@@ -356,19 +454,9 @@ def _rct_edge_counts(image, out_rgb, band, surface_rgb, target):
     covers = [_rct_ndi.uniform_filter(select.astype(_rct_np.float32), size=size, mode="constant")[ys, xs] for select in (from_surface, from_other)]
     known = (covers[0] > 1e-6) & (covers[1] > 1e-6)
     beyond = []
-    lut = _rct_linear(_rct_np.arange(256)).astype(_rct_np.float32)
     for rgb in (image[y0:y1, x0:x1, :3], after):
-        lightness = lut[rgb[..., 0]] * _rct_np.float32(_rct_LUMA[0])
-        lightness += lut[rgb[..., 1]] * _rct_np.float32(_rct_LUMA[1])
-        lightness += lut[rgb[..., 2]] * _rct_np.float32(_rct_LUMA[2])
-        dark = lightness <= 216.0 / 24389.0
-        linear_part = lightness[dark] * _rct_np.float32(24389.0 / 27.0)
-        _rct_np.cbrt(lightness, out=lightness)
-        lightness *= _rct_np.float32(116.0)
-        lightness -= _rct_np.float32(16.0)
-        lightness[dark] = linear_part
-        del dark, linear_part
-        sides = [_rct_ndi.uniform_filter(_rct_np.where(select, lightness, _rct_np.float32(0.0)), size=size, mode="constant")[ys, xs] / _rct_np.maximum(cover, 1e-6) for select, cover in zip((from_surface, from_other), covers)]
+        lightness = _rct_L(_rct_Y(rgb))
+        sides =[_rct_ndi.uniform_filter(_rct_np.where(select, lightness, _rct_np.float32(0.0)), size=size, mode="constant")[ys, xs] / _rct_np.maximum(cover, 1e-6) for select, cover in zip((from_surface, from_other), covers)]
         value = lightness[ys, xs]
         del lightness
         beyond.append((value > _rct_np.maximum(sides[0], sides[1]) + _rct_FLECK) | (value < _rct_np.minimum(sides[0], sides[1]) - _rct_FLECK))
@@ -376,7 +464,7 @@ def _rct_edge_counts(image, out_rgb, band, surface_rgb, target):
 
 
 def recolor_to_target(image_rgba, edit_mask, target_srgb, *, match_lightness=True, strength=1.0, feather_px=1.0, keep_details=True, grow_px=2,
-                      refine_edges=True, protect_mask=None, unmix_edges=True):
+                      refine_edges=True, protect_mask=None, unmix_edges=True, texture=1.0):
     """Recolours the masked region to target_srgb (three values 0-255), keeping its shading as a luminance ratio.
 
     match_lightness=False keeps each pixel's own luminance and takes only the swatch's hue and chroma. strength (0-1)
@@ -396,7 +484,10 @@ def recolor_to_target(image_rgba, edit_mask, target_srgb, *, match_lightness=Tru
     and the background beyond is recoloured in proportion to its surface share and keeps its background share (keep_details
     does not hold it, the feather does not thin the contour, and a hard mask's refinement reaches no further); a kept detail
     first takes in up to 3 px of adjoining pixels that look like it and unlike the surface; and whether a pixel is unmixed
-    is smoothed along each boundary. unmix_edges=False is recolor-to-target-v6 exactly.
+    is smoothed along each boundary. unmix_edges=False with texture=0 is recolor-to-target-v6 exactly.
+    texture (0-1, default 1): the share of the surface's fine texture (lightness above a 5 px low-pass) kept at the
+    source's own L* amplitude rather than the shading ratio's, inside the region from 3 px in; textureRatio reports
+    the result's texture over the source's (1 is the source's). texture=0 is recolor-to-target-v7 exactly.
     """
     image = _rct_np.asarray(image_rgba)
     if image.dtype != _rct_np.uint8 or image.ndim != 3 or image.shape[2] != 4:
@@ -426,6 +517,8 @@ def recolor_to_target(image_rgba, edit_mask, target_srgb, *, match_lightness=Tru
         raise ValueError("refine_edges must be True or False")
     if not isinstance(unmix_edges, bool):
         raise ValueError("unmix_edges must be True or False")
+    if isinstance(texture, bool) or not isinstance(texture, (int, float)) or not 0.0 <= texture <= 1.0:
+        raise ValueError("texture must be between 0 and 1")
     keep = None if protect_mask is None else _rct_protect(protect_mask, (height, width))
     kept = None if keep is None else keep >= 0.5
     visible = image[..., 3] > 0
@@ -553,6 +646,7 @@ def recolor_to_target(image_rgba, edit_mask, target_srgb, *, match_lightness=Tru
     flat_weight = weight.ravel()
     active_index = _rct_np.flatnonzero(flat_weight > 0)
     clipped_count = 0
+    applied = _rct_np.zeros(flat_weight.size, _rct_np.float32)
     for start in range(0, active_index.size, _rct_BLOCK):
         index = active_index[start:start + _rct_BLOCK]
         source_linear = _rct_linear(flat_rgb[index])
@@ -560,6 +654,7 @@ def recolor_to_target(image_rgba, edit_mask, target_srgb, *, match_lightness=Tru
         clipped_count += int((moved > 1.0 + 1e-6).any(axis=-1).sum())
         moved = _rct_np.clip(moved, 0.0, 1.0)
         w = (flat_weight[index] * surface_share(source_linear))[..., None].astype(_rct_np.float64)
+        applied[index] = w[:, 0]
         # The blend is in linear light, so a feathered edge has no dark or bright seam.
         mixed = source_linear * (1.0 - w) + moved * w
         out_rgb[index] = _rct_np.clip(_rct_np.rint(_rct_encode(mixed) * 255.0), 0, 255).astype(_rct_np.uint8)
@@ -714,6 +809,8 @@ def recolor_to_target(image_rgba, edit_mask, target_srgb, *, match_lightness=Tru
         y0, y1, x0, x1, ring, from_surface, from_background = outer
         outer = (y0, y1, x0, x1, ring, surface_pixels(image[y0:y1, x0:x1, :3], from_surface), from_background)
     del weight, flat_weight, sharp
+    texture_ratio = _rct_texture(image, out_rgb, applied, texture, anchor, target_linear) if active else 0.0
+    del applied
     outer_counts = _rct_edge_counts(image, out_rgb, outer, flat_rgb[surface_sample], target)
     result_lab = _rct_lab(out_rgb[surface_sample])
     after = _rct_np.median(result_lab, axis=0)
@@ -740,5 +837,6 @@ def recolor_to_target(image_rgba, edit_mask, target_srgb, *, match_lightness=Tru
             "outerEdgeUnmixed": outer_unmixed,
             "outerEdgeSourceHuePixels": outer_counts[0],
             "outerEdgeFlecks": outer_counts[1],
+            "textureRatio": round(texture_ratio, 3),
         },
     }
