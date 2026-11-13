@@ -9,7 +9,7 @@ import { AskConversation } from './AskConversation';
 import { AskDecisionSlot } from './AskDecisionSlot';
 import { AskHeader } from './AskHeader';
 import { AskWorkspaceFrame, ASK_SHORT_CHROME } from './AskWorkspaceFrame';
-import { ASK_ANNOUNCEMENT_COPY, ASK_CONTROL_CLASS, ASK_COPY, ASK_ENGINE_STARTERS, ASK_STARTERS, ASK_REFUSAL_COPY, ASK_REQUEST_DRAFT_REFUSAL_COPY, askStageCopy } from './askCopy';
+import { ASK_ANNOUNCEMENT_COPY, ASK_CONTROL_CLASS, ASK_COPY, ASK_ENGINE_STARTERS, ASK_IMAGE_STARTERS, ASK_STARTERS, ASK_REFUSAL_COPY, ASK_REQUEST_DRAFT_REFUSAL_COPY, askStageCopy } from './askCopy';
 import type { AskBodyView, AskExperienceProps } from './askPresentationTypes';
 import { ASK_DRAFT_REPLACEMENT_COPY as REPLACEMENT_COPY } from '@/ui/automation/agentRun/creative/partner/host/askDraftReplacementCopy';
 
@@ -26,7 +26,7 @@ function inputContextsMatch(a: CreativeAssignmentInputContextV1 | null, b: Creat
 
 export function AskExperience(props: AskExperienceProps) {
   const { view, draft, onDraftChange, onInput, onKeep, presentation, activeBody, onBodyChange, onShowEditorPanels,
-    onRequestPeek, onClose, onOpenPhoto, onCreateDocument, onTrySample, photoPreviewUrl, documentLayerCount, onFlattenImage, onSendToEngine, onReconcileSource, onMarkArea, sourceLabel, slots, composerRef,
+    onRequestPeek, onClose, onOpenPhoto, onCreateDocument, onTrySample, photoPreviewUrl, documentLayerCount, onFlattenImage, onSendToEngine, engineImageServiceAllowed = false, onReconcileSource, onMarkArea, sourceLabel, slots, composerRef,
     progressive = null, canAdmitCurrentPhoto = false, messages = [], onUseRequestAsDraft, requestDraftDisabledReason = null,
     onComposerCompositionChange, draftFocusHandoff, draftReplacement, taskWorkspaceActive = false } = props;
   const id = useId();
@@ -197,7 +197,7 @@ export function AskExperience(props: AskExperienceProps) {
   // A request the on-device edits cannot serve is answered with what can be done next, never with a dead end.
   const layered = documentLayerCount !== undefined && documentLayerCount > 1 && view.source === null;
   const refusedUnsupported = currentFailure === ASK_REFUSAL_COPY.unsupported;
-  const starters = onSendToEngine ? ASK_ENGINE_STARTERS : ASK_STARTERS;
+  const starters = onSendToEngine ? (engineImageServiceAllowed ? [...ASK_ENGINE_STARTERS, ...ASK_IMAGE_STARTERS] : ASK_ENGINE_STARTERS) : ASK_STARTERS;
   const showHelp = !taskWorkspaceActive && view.brief === null && (refusedUnsupported || layered && !onSendToEngine);
   const chooseStarter = (text: string) => { onDraftChange({ text, context: view.inputContext }); inputRef.current?.focus({ preventScroll: true }); };
   const replacementNotice = draftReplacement?.announcement ?? null;

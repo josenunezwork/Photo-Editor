@@ -7,6 +7,15 @@ export interface GeneralImageSessionSetup {
   readonly sharePreviews: boolean;
   readonly maxModelCostMicros: number;
   readonly pace: GeneralImagePace;
+  /** Whether that task let the image service edit the photo; a value stored before this field existed reads as off. */
+  readonly allowImageServices: boolean;
+  /** The per-task image limit agreed with that choice; 0 when the image service is off. */
+  readonly maxImageCostMicros: number;
+  /**
+   * The image service the person agreed to, as the worker named it (`provider / model`); null when off. An express
+   * start uses the image service only while the paired worker still names this same one.
+   */
+  readonly imageServiceName: string | null;
 }
 
 const SETUP_KEY = 'gimpshop.generalImage.engine';
@@ -27,8 +36,23 @@ function parseSetup(raw: string | null): GeneralImageSessionSetup | null {
     if (!value || typeof value.pairingAddress !== 'string' || value.pairingAddress.length === 0 || value.pairingAddress.length > 256
       || typeof value.sharePreviews !== 'boolean' || !Number.isSafeInteger(value.maxModelCostMicros) || (value.maxModelCostMicros as number) < 0
       || typeof value.pace !== 'string' || !PACES.includes(value.pace)) return null;
-    return Object.freeze({ pairingAddress: value.pairingAddress, sharePreviews: value.sharePreviews, maxModelCostMicros: value.maxModelCostMicros as number, pace: value.pace });
+    const imageService = parseImageServiceChoice(value);
+    if (!imageService) return null;
+    return Object.freeze({ pairingAddress: value.pairingAddress, sharePreviews: value.sharePreviews, maxModelCostMicros: value.maxModelCostMicros as number, pace: value.pace, ...imageService });
   } catch { return null; }
+}
+
+type ImageServiceChoice = Pick<GeneralImageSessionSetup, 'allowImageServices' | 'maxImageCostMicros' | 'imageServiceName'>;
+const IMAGE_SERVICE_OFF: ImageServiceChoice = Object.freeze({ allowImageServices: false, maxImageCostMicros: 0, imageServiceName: null });
+
+/** Absent means off (a value stored before the choice existed); present must be whole: allowed with a limit and a named service. */
+function parseImageServiceChoice(value: Partial<GeneralImageSessionSetup>): ImageServiceChoice | null {
+  if (value.allowImageServices === undefined) return IMAGE_SERVICE_OFF;
+  if (typeof value.allowImageServices !== 'boolean') return null;
+  if (!value.allowImageServices) return IMAGE_SERVICE_OFF;
+  const limit = value.maxImageCostMicros, name = value.imageServiceName;
+  if (!Number.isSafeInteger(limit) || (limit as number) <= 0 || typeof name !== 'string' || name.length === 0 || name.length > 256) return null;
+  return Object.freeze({ allowImageServices: true, maxImageCostMicros: limit as number, imageServiceName: name });
 }
 
 function read(key: string): string | null {
@@ -54,7 +78,8 @@ const notify = (): void => { for (const listener of listeners) listener(); };
 export const generalImageSessionSetup = Object.freeze({
   get: (): GeneralImageSessionSetup | null => current,
   set: (setup: GeneralImageSessionSetup): void => {
-    current = Object.freeze({ ...setup }); offer = null;
+    // The stored value is what a reload reads back, so a choice that would not read back is kept as off.
+    current = Object.freeze({ ...setup, ...(parseImageServiceChoice(setup) ?? IMAGE_SERVICE_OFF) }); offer = null;
     write(SETUP_KEY, JSON.stringify(current)); write(OFFER_KEY, null); notify();
   },
   clear: (): void => {

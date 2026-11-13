@@ -99,7 +99,8 @@ and a full-height sheet over the canvas on a narrow one. It always has the same 
    and one closed **More Options** disclosure holding the view switcher and **How Ask Works With You**. The
    conversation offers **starting points** that match what is available: **Warmer**, **Brighter**,
    **More Contrast**, **More Vivid** and **Sharper** for Ask's own quick edits, or **White Background**,
-   **Add a Shadow** and **Recolor…** while the image engine is connected. Each writes a request into the
+   **Add a Shadow** and **Recolor…** while the image engine is connected — plus **Place in a Scene…** and
+   **Remove…** when your engine setup lets the image service edit the photo. Each writes a request into the
    composer for you to edit and send; choosing one sends nothing. Ask's quick edits work on a single-layer
    photo: on a layered document the panel says so and offers **Flatten Image** (Undo restores the layers).
    If a request is one the quick edits cannot make, the panel lists what they can change and offers the

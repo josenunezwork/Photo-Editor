@@ -4,13 +4,51 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { GeneralImageTaskView } from '@/lib/automation/generalImage/types';
 import { generalImagePerformance } from './generalImagePerformanceSummary';
 import { GENERAL_IMAGE_PERFORMANCE_COPY as PERFORMANCE_COPY } from './generalImagePerformanceCopy';
-import { GeneralImageProgress } from './GeneralImageProgress';
+import { GeneralImageProgress, GeneralImageSpendLine, generalImageProgressFinished } from './GeneralImageProgress';
 import { GENERAL_IMAGE_COPY, GENERAL_IMAGE_STATUS_COPY } from './generalImageCopy';
-import { GENERAL_IMAGE_PROGRESS_COPY as COPY, generalImageModelAllowanceCopy, generalImageModelReceiptCopy } from './generalImageSetupCopy';
+import { GENERAL_IMAGE_PROGRESS_COPY as COPY, generalImageModelAllowanceCopy, generalImageModelReceiptCopy, generalImageSpendCopy } from './generalImageSetupCopy';
 
 const view = (overrides: Partial<GeneralImageTaskView> = {}): GeneralImageTaskView => ({ taskId: 'task-1', assignmentId: 'assignment-1', step: 1, requirements: [], steps: [], source: null, canContinue: false, canProceed: false, transitionPending: false, phase: 'planning', pace: 'until-accepted', holdRequested: false, holdPoint: null, pendingDirection: null, activeRequest: { kind: 'planner', startedAt: 1_000 }, startedAt: 1_000, deadlineAt: 61_000, tasks: [], notice: null, activeRequirementIds: [], intentRevision: 0, goal: 'Replace', journal: [], observations: [], candidates: [], selectedCandidateId: null, incumbentCandidateId: null, attempts: [], noProgressStreak: 0, question: null, summary: '', unmet: [], experiments: 2, inspections: 1, modelCalls: 3, imageCostMicros: 100_000, modelCostMicros: 0, modelAllowanceMicros: 5_000_000, modelReceipts: [], error: null, ...overrides });
 
 afterEach(() => { cleanup(); vi.useRealTimers(); });
+
+describe('what a task reserved (GIA-ASK decision 4)', () => {
+  const spend = (container: HTMLElement) => container.querySelector('[data-general-image-spend="true"]')?.textContent ?? null;
+  it('names only the model limit when the image service is not allowed', () => {
+    const rendered = render(<GeneralImageProgress view={view({ modelCostMicros: 21_000, imageCostMicros: 0 })} worker={null} allowanceMicros={0} onPaceChange={vi.fn()} now={() => 31_000} />);
+    expect(spend(rendered.container)).toBe('Reserved so far, as upper bounds: $0.021 of $5.00 on the model. Your provider determines the final charge.');
+    // In the open, not inside the usage details.
+    expect(rendered.container.querySelector('details')!.contains(rendered.container.querySelector('[data-general-image-spend]'))).toBe(false);
+    rendered.rerender(<GeneralImageProgress view={view({ modelCostMicros: 21_000 })} worker={null} allowanceMicros={null} onPaceChange={vi.fn()} now={() => 31_000} />);
+    expect(spend(rendered.container)).not.toContain('image service');
+  });
+
+  it('names both limits with nothing spent yet on the image service', () => {
+    const rendered = render(<GeneralImageProgress view={view({ modelCostMicros: 0, imageCostMicros: 0 })} worker={null} allowanceMicros={1_000_000} onPaceChange={vi.fn()} now={() => 31_000} />);
+    expect(spend(rendered.container)).toBe('Reserved so far, as upper bounds: $0.00 of $5.00 on the model and $0.00 of $1.00 on the image service. Your provider determines the final charge.');
+  });
+
+  it('names both amounts once both are spent, agreeing with the usage details', () => {
+    const rendered = render(<GeneralImageProgress view={view({ modelCostMicros: 231_000, imageCostMicros: 400_000 })} worker={null} allowanceMicros={1_000_000} onPaceChange={vi.fn()} now={() => 31_000} />);
+    expect(spend(rendered.container)).toBe(generalImageSpendCopy(231_000, 5_000_000, 400_000, 1_000_000));
+    expect(spend(rendered.container)).toContain('$0.231 of $5.00 on the model and $0.40 of $1.00 on the image service');
+    fireEvent.click(screen.getByText(COPY.details));
+    expect(screen.getByText(`${COPY.modelUsage}: ${generalImageModelAllowanceCopy(231_000, 5_000_000)}`)).toBeTruthy();
+    expect(screen.getByText(/\$0\.40 reserved or used · \$0\.60 remaining/)).toBeTruthy();
+  });
+
+  it('leaves the line to the result once activity ends', () => {
+    for (const ended of [view({ phase: 'published', activeRequest: null }), view({ phase: 'ready', activeRequest: null, tasks: [{ taskId: 'task-1', outcome: 'ready' } as GeneralImageTaskView['tasks'][number]] })]) {
+      expect(generalImageProgressFinished(ended)).toBe(true);
+      const rendered = render(<GeneralImageProgress view={ended} worker={null} allowanceMicros={1_000_000} onPaceChange={vi.fn()} now={() => 31_000} />);
+      expect(spend(rendered.container)).toBeNull();
+      rendered.unmount();
+    }
+    expect(generalImageProgressFinished(view({ phase: 'ready' }))).toBe(false);
+    const line = render(<GeneralImageSpendLine view={view({ phase: 'published', modelCostMicros: 21_000 })} imageAllowanceMicros={1_000_000} />);
+    expect(spend(line.container)).toContain('$0.10 of $1.00 on the image service');
+  });
+});
 
 describe('GeneralImageProgress', () => {
   it('keeps the factual request and time strip visible while usage starts in a closed disclosure', () => { const rendered = render(<GeneralImageProgress view={view()} worker={null} allowanceMicros={500_000} onPaceChange={vi.fn()} now={() => 31_000} />); expect(screen.getByText(/Planning next step · 30s elapsed/)).toBeTruthy(); expect(rendered.container.querySelector('[data-general-image-now]')).toBeTruthy(); expect(screen.queryByText(GENERAL_IMAGE_STATUS_COPY.planning, { exact: true })).toBeNull(); expect(screen.getByLabelText(COPY.timeLeft).textContent).toBe('30s'); expect(rendered.container.querySelector('[aria-live="polite"]')).toBeNull(); const summary = screen.getByText(COPY.details); const details = summary.closest('details'); expect(details?.open).toBe(false); fireEvent.click(summary); expect(details?.open).toBe(true); expect(screen.getByText(/3 \/ 24 model calls used/)).toBeTruthy(); expect(screen.getByText(/\$0\.10 reserved or used · \$0\.40 remaining/)).toBeTruthy(); });

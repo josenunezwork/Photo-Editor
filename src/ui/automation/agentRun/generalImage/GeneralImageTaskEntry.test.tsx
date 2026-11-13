@@ -10,7 +10,7 @@ vi.mock('./GeneralImageTaskHost', () => ({
     <div data-testid="task-host" data-express={String(!!express)}><textarea defaultValue={initialGoal} /><button type="button" onClick={onClose}>close</button></div>,
 }));
 
-const setup = { pairingAddress: 'pair', sharePreviews: true, maxModelCostMicros: 900_000, pace: 'until-accepted' as const };
+const setup = { pairingAddress: 'pair', sharePreviews: true, maxModelCostMicros: 900_000, pace: 'until-accepted' as const, allowImageServices: false, maxImageCostMicros: 0, imageServiceName: null };
 const base = { initialGoal: 'Draft words', actions: null, projectId: null, projects: [] };
 
 afterEach(() => { cleanup(); generalImageSessionSetup.clear(); });
@@ -25,6 +25,11 @@ describe('GeneralImageTaskEntry (ASK2)', () => {
     expect(screen.getByText(COPY.engineReady)).toBeTruthy();
     // How long and how much, from the limits chosen at setup, before anything is sent.
     expect(screen.getByText(COPY.engineBounds(20, '$0.90'))).toBeTruthy();
+    expect(screen.getByText(/on the model\. You can stop/)).toBeTruthy();
+    // With the image service allowed, the line names both limits.
+    act(() => generalImageSessionSetup.set({ ...setup, allowImageServices: true, maxImageCostMicros: 1_000_000, imageServiceName: 'gemini / image-model' }));
+    expect(screen.getByText(COPY.engineBounds(20, '$0.90', '$1.00'))).toBeTruthy();
+    expect(screen.getByText(/up to \$0\.90 on the model and \$1\.00 on the image service\./)).toBeTruthy();
     expect(screen.getByRole('button', { name: COPY.engineOptions })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: COPY.engineDisconnect }));
     expect(generalImageSessionSetup.get()).toBeNull();

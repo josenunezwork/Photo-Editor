@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { liveTaskOptions, refusedRequest } from './liveTask';
+import { liveTaskImageServiceCheck, liveTaskOptions, liveTaskSeconds, liveTaskSpend, refusedRequest } from './liveTask';
 
 const base = ['--allow-live', '--image', '/tmp/photo.png', '--goal', 'Ground the product.', '--out', '/tmp/run'];
 
 describe('live task options', () => {
   it('needs an explicit live flag, an image, a goal and an output directory, all absolute', () => {
-    expect(liveTaskOptions(base)).toMatchObject({ image: '/tmp/photo.png', mask: null, goal: 'Ground the product.', out: '/tmp/run', toolkitImage: null, sam31: null, maxModelCostMicros: 1_260_000 });
+    expect(liveTaskOptions(base)).toMatchObject({ image: '/tmp/photo.png', mask: null, goal: 'Ground the product.', out: '/tmp/run', toolkitImage: null, sam31: null, maxModelCostMicros: 1_260_000, maxImageCostMicros: 0 });
     expect(() => liveTaskOptions(base.slice(1))).toThrow('--allow-live');
     expect(() => liveTaskOptions(['--allow-live', '--image', '/tmp/photo.png', '--out', '/tmp/run'])).toThrow('--goal');
     expect(() => liveTaskOptions(['--allow-live', '--image', 'photo.png', '--goal', 'x', '--out', '/tmp/run'])).toThrow('absolute');
@@ -17,6 +17,28 @@ describe('live task options', () => {
     expect(liveTaskOptions([...base, '--toolkit-image', 'worker:toolkit', '--max-model-cost-micros', '500000', '--mask', '/tmp/mask.png', ...sam])).toMatchObject({ toolkitImage: 'worker:toolkit', maxModelCostMicros: 500_000, mask: '/tmp/mask.png', sam31: { python: '/opt/python', checkpoint: '/opt/sam.pt', codeRoot: '/opt/sam' } });
     expect(() => liveTaskOptions([...base, ...sam.slice(0, 4)])).toThrow('together');
     expect(() => liveTaskOptions([...base, '--max-model-cost-micros', '5'])).toThrow('--max-model-cost-micros');
+  });
+
+  it('takes an image allowance, 0 by default, validated like the model allowance', () => {
+    expect(liveTaskOptions([...base, '--max-image-cost-micros', '1000000']).maxImageCostMicros).toBe(1_000_000);
+    expect(liveTaskOptions([...base, '--max-image-cost-micros', '0']).maxImageCostMicros).toBe(0);
+    for (const bad of ['-1', '1.5', 'many', '20000001']) expect(() => liveTaskOptions([...base, '--max-image-cost-micros', bad])).toThrow('--max-image-cost-micros');
+    expect(() => liveTaskOptions([...base, '--max-image-cost-micros'])).toThrow('--max-image-cost-micros');
+  });
+
+  it('refuses an image allowance with no image service to spend it on, or too small for one request', () => {
+    expect(() => liveTaskImageServiceCheck({ maxImageCostMicros: 0 }, { imageCost: null })).not.toThrow();
+    expect(() => liveTaskImageServiceCheck({ maxImageCostMicros: 1_000_000 }, { imageCost: null })).toThrow('--image-cost-micros');
+    expect(() => liveTaskImageServiceCheck({ maxImageCostMicros: 100_000 }, { imageCost: 250_000 })).toThrow('at least one image request');
+    expect(() => liveTaskImageServiceCheck({ maxImageCostMicros: 1_000_000 }, { imageCost: 250_000 })).not.toThrow();
+  });
+
+  it('writes what the task reserved against both limits, and each step’s seconds since the task started', () => {
+    expect(liveTaskSpend({ modelCostMicros: 231_000, imageCostMicros: 250_000 }, { maxModelCostMicros: 1_260_000, maxImageCostMicros: 1_000_000 }))
+      .toEqual({ modelCostMicros: 231_000, maxModelCostMicros: 1_260_000, imageCostMicros: 250_000, maxImageCostMicros: 1_000_000 });
+    expect(liveTaskSeconds(null, 5_000)).toBe(0);
+    expect(liveTaskSeconds(1_000, 45_260)).toBe(44.3);
+    expect(liveTaskSeconds(5_000, 1_000)).toBe(0);
   });
 
   it('records what a refused request asked for without its pixels or program', () => {

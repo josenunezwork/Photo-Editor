@@ -7,7 +7,7 @@ export const GENERAL_IMAGE_SETUP_COPY = Object.freeze({
   stepConnect: 'Connect the Engine',
   stepRequest: 'Your Request',
   stepShare: 'What Is Shared',
-  sharingShort: 'Your request and the photo’s name and size go to the model named here, and model charges may apply up to the limit below. The photo itself goes only to the engine on this computer unless you tick the box.',
+  sharingShort: 'Your request and the photo’s name and size go to the model named here, and model charges may apply up to the limit below. The photo itself goes only to the engine on this computer unless you tick a box below.',
   moreOptions: 'More Options',
   setupMeaning: 'Set the task boundary before Start. Choices then become read-only.',
   goal: 'What Should Change',
@@ -45,6 +45,8 @@ export const GENERAL_IMAGE_SETUP_COPY = Object.freeze({
   previewsMeaning: 'Approved previews, close-ups, computed maps and local findings go to the displayed provider after Start. Shared maps can increase model usage within the existing allowance.',
   imageServices: 'Allow optional image services',
   imageServicesMeaning: 'An enabled service may receive the approved source, an accepted working result or the result selected for repair, with the original task mask and prompt. When supported, the whole captured original may also accompany a working result or a result needing revision as a read-only reference to that same service. The original mask still limits final edits. All image requests use this task’s existing allowance; references can add image-service input usage. Allowance is an upper estimate, not an invoice.',
+  imageServiceConsent: 'Let the Image Service Edit This Photo',
+  imageServiceConsentMeaning: (service: string) => `The photo itself is sent to the image service ${service}, and image charges apply up to the limit below.`,
   maximumCost: 'Maximum image-service cost',
   maximumModelCost: 'Maximum model cost (USD)',
   modelCostMeaning: 'Shared across this assignment for planning, review and repair. Reservations are upper estimates; your provider determines the final charge.',
@@ -113,6 +115,11 @@ export function generalImageWorkerSummary(worker: GeneralImageWorkerStatus | nul
     : GENERAL_IMAGE_SETUP_COPY.workerUnavailable;
 }
 
+/** The name an engine gives its image service, as the setup form shows it; null when it offers none. */
+export function generalImageServiceName(worker: Pick<GeneralImageWorkerStatus, 'imageService'> | null): string | null {
+  return worker?.imageService ? `${worker.imageService.provider} / ${worker.imageService.model}` : null;
+}
+
 export function generalImageRoutingSummary(worker: GeneralImageWorkerStatus | null): string | null {
   if (!worker || !worker.providerReady) return null;
   const policy = worker.modelRouting;
@@ -126,6 +133,16 @@ export function generalImageModelMoney(micros: number): string {
 export function generalImageModelAllowanceCopy(reservedMicros: number, allowanceMicros: number): string {
   const remaining = Math.max(0, allowanceMicros - reservedMicros);
   return `${generalImageModelMoney(reservedMicros)} reserved or used · ${generalImageModelMoney(remaining)} remaining`;
+}
+
+/**
+ * One line: what a task has reserved so far against each limit. Reservations are upper bounds (a request reserves its
+ * ceiling before it runs and returns the unused part when the provider reports usage), so the line says so.
+ */
+export function generalImageSpendCopy(modelReservedMicros: number, modelLimitMicros: number, imageReservedMicros: number, imageLimitMicros: number | null): string {
+  const model = `${generalImageModelMoney(modelReservedMicros)} of ${generalImageModelMoney(modelLimitMicros)} on the model`;
+  const image = imageLimitMicros !== null && imageLimitMicros > 0 ? ` and ${formatMoney(imageReservedMicros)} of ${formatMoney(imageLimitMicros)} on the image service` : '';
+  return `Reserved so far, as upper bounds: ${model}${image}. Your provider determines the final charge.`;
 }
 
 export function generalImageModelReceiptCopy(receipt: GeneralImageModelReceipt): string {

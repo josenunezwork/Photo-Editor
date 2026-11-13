@@ -16,6 +16,8 @@ interface HostProps {
 
 type TaskHost = ComponentType<HostProps>;
 
+const dollars = (micros: number): string => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(micros / 1_000_000);
+
 /** A gesture owns the optional import, preserving Ask if the task code cannot load. */
 export function GeneralImageTaskEntry({ initialGoal, actions, projectId, projects, onOpenChange, expressRequest = null }: Omit<HostProps, 'onClose' | 'express'> & Readonly<{ onOpenChange?: (open: boolean) => void;
   /** A first request sent from Ask's own box while a setup is remembered; a new `id` is a new request. */
@@ -51,7 +53,7 @@ export function GeneralImageTaskEntry({ initialGoal, actions, projectId, project
   return <section className="grid gap-1 border-b border-border pb-3" aria-label={COPY.launch}>
     <p className="text-[12px] leading-5 text-secondary" data-general-image-engine={setup ? 'ready' : offered ? 'offered' : 'none'}>{setup ? COPY.engineReady : offered ? COPY.engineOffered : COPY.launchMeaning}</p>
     {/* The limits a person agreed to at setup, said before they send: the honest answer to how long and how much. */}
-    {setup ? <p className="text-[11px] leading-4 text-secondary" data-general-image-engine-bounds="true">{COPY.engineBounds(Math.round(GENERAL_IMAGE_LIMITS.taskTimeoutMs / 60_000), new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(setup.maxModelCostMicros / 1_000_000))}</p> : null}
+    {setup ? <p className="text-[11px] leading-4 text-secondary" data-general-image-engine-bounds="true">{COPY.engineBounds(Math.round(GENERAL_IMAGE_LIMITS.taskTimeoutMs / 60_000), dollars(setup.maxModelCostMicros), setup.allowImageServices ? dollars(setup.maxImageCostMicros) : null)}</p> : null}
     {failed ? <p role="status" className="text-[12px] leading-5 text-secondary">{COPY.unavailable}</p> : null}
     <div className="flex flex-wrap gap-2">
       <button ref={launch} type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => open()}>{setup ? COPY.engineOptions : COPY.launch}</button>
