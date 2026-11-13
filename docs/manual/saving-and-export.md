@@ -173,7 +173,7 @@ export options** names it, for example *“Also exporting: 3 sizes · JPEG copie
 
 [![Export for Web preview cropped to the selected text layer](../screenshots/export-for-web.jpg)](../screenshots/export-for-web.jpg)
 
-<sub>Layer-scope PNG · transparent 474 × 152 source capture · live preview and measured encoded size · click for full resolution</sub>
+<sub>Pro, so the full form · Layer-scope PNG · transparent 474 × 152 source capture · live preview and measured encoded size · click for full resolution</sub>
 
 ### The preview pane
 

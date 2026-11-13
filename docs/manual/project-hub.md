@@ -12,9 +12,9 @@ Everything described here is stored in your browser on this device. The one exce
 **Cloud backup**, which exists only in hosted builds and only for projects you personally
 opt in; it is called out explicitly in its own section.
 
-[![Project Hub Start section with New Canvas, Open File, folder import, and sample actions](../screenshots/project-hub.jpg)](../screenshots/project-hub.jpg)
+[![Project Hub Start section with the drop area, Open File, New Canvas, Paste Image, and Open Sample Document](../screenshots/project-hub.jpg)](../screenshots/project-hub.jpg)
 
-<sub>Clean-profile Start section in Essentials · primary ways to begin plus local sample and quick-canvas actions · click for full resolution</sub>
+<sub>Clean-profile Start section in Essentials · the drop area with **Open File**, then New Canvas, Paste Image and the sample document · the rest closed under **More starting options** · click for full resolution</sub>
 
 ## Getting to the hub, and back to the editor
 
@@ -271,9 +271,9 @@ yet present here appear in a separate **In cloud** group of dimmed, dashed cards
 
 ## Inside a project
 
-[![Scene Study project with three local sample documents, notes, rating, pick, and reject metadata](../screenshots/project-detail.jpg)](../screenshots/project-detail.jpg)
+[![Scene Study project with three local sample documents, a blue tag, and rating, pick, and reject metadata](../screenshots/project-detail.jpg)](../screenshots/project-detail.jpg)
 
-<sub>Three bundled local samples · blue project tag and review notes · Standing Project Brief not set · one four-star image, one pick, and one reject · click for full resolution</sub>
+<sub>Three bundled local samples added by dropping them on the project · the import result above the project and the reject's saved result above the grid · blue project tag · one four-star image, one pick, and one reject · the notes and the Standing Project Brief sit below the fold · click for full resolution</sub>
 
 Click a card to open the detail view. **Esc**, or the **All projects** button, returns to
 the grid — and returns keyboard focus to the card you came from. The detail view is laid

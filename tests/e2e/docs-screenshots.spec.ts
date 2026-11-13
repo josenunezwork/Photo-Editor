@@ -1,4 +1,4 @@
-import { access, copyFile, mkdir, rm, writeFile } from 'node:fs/promises';
+import { access, copyFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { createHash } from 'node:crypto';
 
@@ -23,6 +23,7 @@ import {
   libraryApi,
   openFreshEditor,
   openLayeredSample,
+  selectAgentIntakePace,
   settleRender,
 } from './helpers';
 
@@ -276,15 +277,13 @@ test('refresh the canonical documentation screenshots', async ({ page }, testInf
   await page.locator('#canvas-workspace').focus();
   await page.keyboard.press('Escape');
   await expect(page.locator('[role="tooltip"]:visible')).toHaveCount(0, { timeout: 3_000 });
-  // The status bar's readouts moved their sentence off a `role=generic`
-  // `aria-label`, which ARIA 1.2 prohibits, onto an `sr-only` sibling INSIDE the
-  // visible readout span. The old exact match therefore spans the visible
-  // abbreviation and that screen-reader sentence at once and matches nothing;
-  // the two halves are asserted separately instead.
+  // The save state is a button that opens Project Save Details: its visible
+  // text is the short state and its accessible name the full sentence, so the
+  // two halves are asserted separately.
   const editorStatus = page.locator('footer[aria-label="Editor status"]');
   await expect(editorStatus.getByText('No unsaved changes', { exact: true })).toBeVisible();
   await expect(editorStatus).toContainText('State:');
-  await expect(editorStatus.getByText(/^Document save state: No unsaved changes/)).toHaveCount(1);
+  await expect(editorStatus.getByRole('button', { name: /^Document save state: No unsaved changes/ })).toHaveCount(1);
   await expect(page.locator('[data-pro-dock-group="stack"]')).toBeVisible();
   await expect(page.locator('[data-pro-dock-group="inspector"]')).toBeVisible();
   await settleRender(page);
@@ -468,6 +467,9 @@ test('refresh the canonical documentation screenshots', async ({ page }, testInf
   await localPlanner.check();
   await agentWorkspace.getByRole('textbox', { name: 'Agent Run goal', exact: true })
     .fill('Add a brightness contrast adjustment to the whole image with brightness 0.1 and contrast 0.1.');
+  // The workspace opens on the Don't stop pace; Review each edit is the pace that prepares an exact
+  // preview and stops for review, which is the state these two frames document.
+  await selectAgentIntakePace(agentWorkspace, 'review');
   await agentWorkspace.getByRole('button', { name: 'Prepare Exact Preview', exact: true }).click();
   const exactRunPreview = agentWorkspace.getByRole('img', {
     name: 'Exact reviewed Agent Run preview',
@@ -511,7 +513,7 @@ test('refresh the canonical documentation screenshots', async ({ page }, testInf
     name: 'Exact proposal review details',
     exact: true,
   });
-  await expect(exactProposalDetails).toContainText('Add Non-destructive Adjustment');
+  await expect(exactProposalDetails).toContainText('Add Brightness Contrast Adjustment');
   await expect(exactProposalDetails).toContainText(/brightness:\s*0\.1/i);
   await expect(exactProposalDetails).toContainText(/contrast:\s*0\.1/i);
   await approveProposal.scrollIntoViewIfNeeded();
@@ -608,11 +610,24 @@ test('refresh the canonical documentation screenshots', async ({ page }, testInf
   await page.locator(`[data-project-card="${project.id}"]`).click();
   const projectDetail = page.locator(`[data-project-detail="${project.id}"]`);
   await expect(projectDetail).toBeVisible();
-  await projectDetail.locator('input[type="file"][accept*=".png"]').setInputFiles([
-    resolve('samples/scene.png'),
-    resolve('samples/colorchart.png'),
-    resolve('samples/overlay-light.png'),
-  ]);
+  // Chromium has the File System Access picker, so Add files… never reaches the
+  // hidden input; the detail pane's own drop target is the route a person uses
+  // with these bundled files.
+  const samples = await Promise.all(['scene.png', 'colorchart.png', 'overlay-light.png'].map(async (name) => ({
+    base64: (await readFile(resolve('samples', name))).toString('base64'),
+    name,
+  })));
+  const sampleTransfer = await page.evaluateHandle((files: { base64: string; name: string }[]) => {
+    const transfer = new DataTransfer();
+    for (const { base64, name } of files) {
+      const bytes = Uint8Array.from(atob(base64), (character) => character.charCodeAt(0));
+      transfer.items.add(new File([bytes], name, { type: 'image/png' }));
+    }
+    return transfer;
+  }, samples);
+  await projectDetail.dispatchEvent('dragover', { dataTransfer: sampleTransfer });
+  await projectDetail.dispatchEvent('drop', { dataTransfer: sampleTransfer });
+  await sampleTransfer.dispose();
   await expect(projectDetail.locator('[data-project-doc-tile]')).toHaveCount(3, { timeout: 30_000 });
   const populatedProject = (await projectApi.listProjects()).find((candidate) => candidate.id === project.id);
 
