@@ -41,6 +41,8 @@ export function GeneralImageActionBar(props: GeneralImageActionBarProps) {
   const newTaskAvailable = (phase === 'failed' || view?.taskId !== null) && !active && !publishing && (!answering || freshTaskRequired);
   const showStop = !!view?.imageVariantsPending || phase !== 'published' && phase !== 'failed' && phase !== 'expired' && phase !== 'stopped';
   const hasDecisionActions = phase !== 'idle' && (!answering || freshTaskRequired);
+  // Try Again sits beside the sentence that says what it sends, as Start does, and is the primary action after a failure.
+  const retry = phase === 'failed' && props.onRetry && props.retryDisclosure ? props.retryDisclosure : null;
   const canKeep = canKeepGeneralImageSelection(props);
   const modelAccepted = props.selected?.review === 'accepted' && props.selected.reviewRevision === view?.intentRevision;
   const directionLabel = active && view?.pendingDirection ? ACTION_COPY.replaceQueuedDirection : COPY.sendDirection;
@@ -64,7 +66,13 @@ export function GeneralImageActionBar(props: GeneralImageActionBarProps) {
 
     {view?.imageVariantsPending ? <p className="text-[11px] leading-4 text-secondary">{phase === 'stopped' || phase === 'expired' ? ACTION_COPY.variantsDraining : ACTION_COPY.variantsPending}</p> : null}
 
+    {retry ? <div className="grid gap-1">
+      <p className="break-words text-[11px] leading-4 text-secondary">{retry}</p>
+      {props.startDisabledReason ? <p className="text-[11px] leading-4 text-secondary">{props.startDisabledReason}</p> : null}
+    </div> : null}
+
     {hasDecisionActions ? <div className="flex flex-wrap gap-1">
+      {retry ? <button type="button" className={ASK_PRIMARY_CLASS} disabled={fenced || props.startDisabledReason !== null} onClick={props.onRetry}>{ACTION_COPY.tryAgain}</button> : null}
       {active ? <button type="button" className={ASK_CONTROL_CLASS} disabled={fenced} onClick={view?.holdRequested ? props.onCancelHold : props.onHold}>{view?.holdRequested ? COPY.cancelHold : COPY.holdAtNextStep}</button> : null}
       {(held || result) && canKeep ? <button type="button" aria-describedby={props.keepDescriptionId ?? undefined} className={result ? ASK_PRIMARY_CLASS : ASK_CONTROL_CLASS} disabled={fenced} onClick={() => props.onKeep(modelAccepted ? undefined : 'human')}>{modelAccepted ? COPY.keep : COPY.keepAfterReview}</button> : null}
       {result && !freshTaskRequired && view?.canProceed ? <button type="button" className={`${ASK_CONTROL_CLASS} border-accent-muted bg-accent-surface`} disabled={fenced} onClick={props.onProceed}>{ACTION_COPY.keepGoing}</button> : null}

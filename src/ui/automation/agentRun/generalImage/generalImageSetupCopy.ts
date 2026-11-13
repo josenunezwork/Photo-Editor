@@ -22,7 +22,7 @@ export const GENERAL_IMAGE_SETUP_COPY = Object.freeze({
   /** No longer shown before a task; kept because `tests/e2e/general-image.agent-run.agentic.browser.spec.ts` still imports it. */
   moreOptions: 'More Options',
   limitsSummary: (amount: string, pace: string) => `${amount} spending limit · ${pace}`,
-  setupMeaning: 'Set the task boundary before Start. Choices then become read-only.',
+  setupMeaning: 'These choices were fixed at Start and cannot change for this request.',
   goal: 'What Should Change',
   pairing: 'Engine Address',
   pairingAddress: 'Engine address',
@@ -41,7 +41,7 @@ export const GENERAL_IMAGE_SETUP_COPY = Object.freeze({
   selectionProtected: 'Protect it',
   selectionIgnore: 'Use whole image',
   selectionUnavailable: 'No current selection',
-  selectionMeaning: 'The selection is captured with the photo before the task starts.',
+  selectionMeaning: 'The selection is captured with the photo before the request starts.',
   selectionRecapture: 'Capture the current photo again to apply this selection choice.',
   regionStarters: 'Region-aware starters',
   selectiveLight: 'Selectively light the subject',
@@ -53,22 +53,22 @@ export const GENERAL_IMAGE_SETUP_COPY = Object.freeze({
   remove: 'Remove',
   sharing: 'Sharing and Allowance',
   noSharing: 'No image bytes leave this device before Start.',
-  modelSharing: 'Start sends your prompt and image names/dimensions to the displayed model provider. Model charges may apply: up to 24 requests per task, 192 per assignment. Generated code may return to the same provider for debugging with visual evidence sharing off. Full images go to the local worker for computation.',
+  modelSharing: 'Start sends your prompt and image names/dimensions to the displayed model provider. Model charges may apply: up to 24 model calls per request, 192 across a request and its follow-ups. Generated code may return to the same provider for debugging with visual evidence sharing off. Full images go to the local worker for computation.',
   previews: 'Share previews of your photo with the model provider',
   previewsMeaning: 'Approved previews, close-ups, computed maps and local findings go to the displayed provider after Start. Shared maps can increase model usage within your spending limit.',
   imageServices: 'Allow optional image services',
-  imageServicesMeaning: 'An enabled service may receive the approved source, an accepted working result or the result selected for repair, with the original task mask and prompt. When supported, the whole captured original may also accompany a working result or a result needing revision as a read-only reference to that same service. The original mask still limits final edits. All image requests count against this request’s image-service limit; references can add image-service input usage. The limit is an upper estimate, not an invoice.',
+  imageServicesMeaning: 'An enabled service may receive the approved source, an accepted working result or the result selected for repair, with the original request’s mask and prompt. When supported, the whole captured original may also accompany a working result or a result needing revision as a read-only reference to that same service. The original mask still limits final edits. All image requests count against this request’s image-service limit; references can add image-service input usage. The limit is an upper estimate, not an invoice.',
   imageServiceConsent: 'Let the Image Service Edit This Photo',
   imageServiceConsentMeaning: (service: string) => `The photo itself is sent to the image service ${service}, and image charges apply up to the limit below.`,
   maximumCost: 'Maximum image-service cost',
   maximumModelCost: 'Spending limit (USD)',
   modelCostMeaning: 'Shared by planning, review and repair across this request and its follow-ups. Amounts set aside are upper estimates; your provider determines the final charge.',
   modelAllowance: (amount: string) => `Spending limit: ${amount}`,
-  routing: (routine: string, repair: string, critic: string, expert: string, repairLimit: number, concurrency: number) => `Familiar planning: ${routine}. Method development and repair: ${repair}. Routine review: ${critic}. One-off image-service results, first method examples and uncertain review: ${expert}. Up to ${countNoun(repairLimit, 'repair request')} per task; ${countNoun(concurrency, 'independent model request')} can run at once.`,
+  routing: (routine: string, repair: string, critic: string, expert: string, repairLimit: number, concurrency: number) => `Familiar planning: ${routine}. Method development and repair: ${repair}. Routine review: ${critic}. One-off image-service results, first method examples and uncertain review: ${expert}. Up to ${countNoun(repairLimit, 'repair call')} per request; ${countNoun(concurrency, 'independent model request')} can run at once.`,
   routingReservations: (routine: string, repair: string, critic: string, expert: string) => `Each familiar planning request reserves up to ${routine}; method development or repair ${repair}; routine review ${critic}; one-off image-service result, first method example or uncertain review ${expert}.`,
   showSetup: 'Show Setup',
   hideSetup: 'Hide Setup',
-  summary: 'Task setup summary',
+  summary: 'Request setup',
   noPhoto: 'No photo selected',
   visualEvidenceOn: 'Sharing previews of your photo is on.',
   visualEvidenceOff: 'Sharing previews of your photo is off.',
@@ -80,23 +80,23 @@ export const GENERAL_IMAGE_SETUP_COPY = Object.freeze({
 });
 
 export const GENERAL_IMAGE_PROGRESS_COPY = Object.freeze({
-  progress: 'Task Progress',
+  progress: 'Request Progress',
   timeLeft: 'Time left',
   reviewTimeLeft: 'Time left to review or continue',
-  recordedOutcomeTime: 'Task activity has ended. The time limit still applies to keeping a result or continuing work.',
-  taskTimeContinues: 'The task time limit continues while held.',
-  pace: 'Task Pace',
+  recordedOutcomeTime: 'Work on this request has ended; the time limit still applies to keeping a result or continuing.',
+  taskTimeContinues: 'The request’s time limit continues while paused.',
+  pace: 'Request Pace',
   paceUntilAcceptedMeaning: 'Pauses after the first accepted result.',
   paceUntilCompleteMeaning: 'Continues while requirements remain and limits allow.',
   paceEachCandidateMeaning: 'Pauses before each result review.',
-  details: 'Task usage and pace',
-  task: (step: number, maximum: number) => `Task ${step} of ${maximum}`,
+  details: 'Usage and pace',
+  task: (step: number, maximum: number) => `Request ${step} of ${maximum}`,
   candidate: 'result',
   modelCall: 'model call',
   experiment: 'experiment',
   inspection: 'inspection request',
   attempts: (count: number) => `Local attempts (${count})`,
-  attemptMeaning: (count: number, noProgressStreak: number) => `${countNoun(count, 'attempt')} recorded locally.${noProgressStreak > 0 ? ` ${countNoun(noProgressStreak, 'attempt')} since the latest accepted verdict or task start.` : ''}`,
+  attemptMeaning: (count: number, noProgressStreak: number) => `${countNoun(count, 'attempt')} recorded locally.${noProgressStreak > 0 ? ` ${countNoun(noProgressStreak, 'attempt')} since the latest accepted verdict or the request’s start.` : ''}`,
   attemptEntry: (sequence: number, kind: string, outcome: string) => `Attempt ${sequence} · ${kind} · ${outcome}`,
   attemptCandidate: (candidateId: string) => `Result: ${candidateId}`,
   attemptRequirements: (requirementIds: readonly string[]) => `Attempted: ${requirementIds.join(', ') || 'none'}`,
@@ -153,7 +153,7 @@ export function generalImageModelAllowanceCopy(reservedMicros: number, allowance
  * ceiling before it runs and returns the unused part when the provider reports usage), so the line says so.
  */
 export function generalImageSpendCopy(modelReservedMicros: number, modelLimitMicros: number, imageReservedMicros: number, imageLimitMicros: number | null): string {
-  // Whole cents here: the six-decimal figure is in Task usage and pace for anyone who wants it.
+  // Whole cents here: the six-decimal figure is in Usage and pace for anyone who wants it.
   const model = `${formatMoney(modelReservedMicros)} of ${formatMoney(modelLimitMicros)} on the model`;
   const image = imageLimitMicros !== null && imageLimitMicros > 0 ? ` and ${formatMoney(imageReservedMicros)} of ${formatMoney(imageLimitMicros)} on the image service` : '';
   return `Reserved so far, as upper bounds: ${model}${image}. Your provider determines the final charge.`;
