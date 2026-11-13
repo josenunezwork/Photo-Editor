@@ -2,7 +2,6 @@ import type { ExportSourceSummary } from '@/lib/export/exportSource';
 
 export const EXPORT_SOURCE_REVIEW_COPY = {
   title: 'Reviewed source',
-  current: 'Preview and queued files use this source. Changes to the document require another review.',
   changed: 'The export source changed. Use Current Source to review it before exporting again.',
   unavailable: 'Open or create a document to review an export source.',
   refresh: 'Use Current Source',

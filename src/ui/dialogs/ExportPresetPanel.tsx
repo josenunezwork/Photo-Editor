@@ -5,8 +5,7 @@ import type { ExportPresetInventory } from '@/lib/export/exportPresetInventory';
 import { Select, TooltipIconButton } from '@/ui/primitives';
 import type { ExportPresetReplacement, ExportQueueRow, ScopedExportWorkspacePreset } from './exportWorkspaceModel';
 import {
-  EXPORT_WORKSPACE_COPY as COPY, exportBackdropSummary, exportPresetDeleteLabel,
-  exportSettingSummary, exportSuffixSummary,
+  EXPORT_WORKSPACE_COPY as COPY, exportActionLabel, exportPresetDeleteLabel, exportSuffixSummary,
 } from './exportWorkspaceCopy';
 import {
   EXPORT_PRESET_INVENTORY_COPY as INVENTORY_COPY, exportPresetInventoryNotice, exportPresetReviewPrompt,
@@ -35,6 +34,7 @@ export function ExportPresetPanel({ picker, candidate, selectedPreset, retainedR
   const nameInputRef = useRef<HTMLInputElement>(null);
   const notice = exportPresetInventoryNotice(inventory);
   const deleteLabel = exportPresetDeleteLabel(picker.selectedName, sessionSelected);
+  const saveRefusal = error ?? dimensionsUnavailableReason ?? (name.trim() ? null : COPY.nameRequired);
   const finishDecision = (trigger: HTMLButtonElement, action: () => void) => {
     action();
     if (document.activeElement === trigger && nameInputRef.current?.isConnected) {
@@ -69,17 +69,17 @@ export function ExportPresetPanel({ picker, candidate, selectedPreset, retainedR
             if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
             if (event.key === 'Enter') { event.preventDefault(); actions.save(); }
           }} placeholder={COPY.presetPlaceholder} value={name} />
-        <button className="focus-ring inline-flex h-7 items-center gap-1 rounded border border-border bg-panel px-2 text-[11px] text-secondary hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40 [@media(pointer:coarse)]:h-9"
-          disabled={!name.trim() || Boolean(error) || Boolean(dimensionsUnavailableReason)} onClick={actions.save} type="button"><Save aria-hidden="true" className="h-3.5 w-3.5" />{COPY.save}</button>
+        <button aria-describedby="export-preset-details" aria-label={saveRefusal ? exportActionLabel(COPY.save, saveRefusal) : undefined}
+          className="focus-ring inline-flex h-7 items-center gap-1 rounded border border-border bg-panel px-2 text-[11px] text-secondary hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40 [@media(pointer:coarse)]:h-9"
+          disabled={saveRefusal !== null} onClick={actions.save} title={saveRefusal ?? COPY.presetExclusions} type="button"><Save aria-hidden="true" className="h-3.5 w-3.5" />{COPY.save}</button>
       </div>
-      <p className="text-[10px] leading-4 text-muted">{COPY.presetExclusions}</p>
-      {candidate ? <div className="space-y-1 rounded border border-border bg-panel p-2 text-[10px] leading-4 text-secondary">
-        <p>{exportSettingSummary(candidate.scope, candidate.format, candidate.background, candidate.quality)}</p>
-        <p>{exportBackdropSummary(candidate.previewBackdrop)}</p>
-        <ExportPresetDeliverySummary preset={candidate} />
+      {/* What a preset stores is longer than one sentence, so it describes Save rather than standing beside it. */}
+      <p className="sr-only" id="export-preset-details">{COPY.presetExclusions} {INVENTORY_COPY.concurrency}</p>
+      {/* What Save would store is the form above it, so only what the form cannot show is restated here. */}
+      {candidate ? deepColor || retainedRows.some((row) => row.error) ? <div className="space-y-1 rounded border border-border bg-panel p-2 text-[10px] leading-4 text-secondary">
         {deepColor ? <p className="font-medium text-primary">{COPY.retainedQueue}</p> : null}
         {retainedRows.filter((row) => row.error).map((row) => <p className="break-all text-primary" key={row.id}>{row.error}</p>)}
-      </div> : deepColor ? <div className="space-y-1 rounded border border-border bg-panel p-2 text-[10px] leading-4 text-secondary">
+      </div> : null : deepColor ? <div className="space-y-1 rounded border border-border bg-panel p-2 text-[10px] leading-4 text-secondary">
         <p>{COPY.retainedQueue}</p>
         <ul>{retainedRows.map((row) => <li className="break-all" key={row.id}>{exportSuffixSummary(exportScaleLabel(row.scale), row.suffix)}{row.error ? <span className="block text-primary">{row.error}</span> : null}</li>)}</ul>
       </div> : null}
@@ -94,7 +94,6 @@ export function ExportPresetPanel({ picker, candidate, selectedPreset, retainedR
           <button className="focus-ring min-h-8 rounded border border-border bg-panel px-2 hover:bg-hover [@media(pointer:coarse)]:min-h-11" onClick={(event) => finishDecision(event.currentTarget, actions.cancel)} type="button">{COPY.cancel}</button>
         </div>
       </div> : null}
-      <p className="text-[10px] leading-4 text-muted">{INVENTORY_COPY.concurrency}</p>
       <div aria-atomic="true" aria-live="polite" className="min-h-4 text-[10px] text-muted">{status}</div>
     </section>
   );

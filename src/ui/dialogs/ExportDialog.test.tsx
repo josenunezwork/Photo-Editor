@@ -65,6 +65,7 @@ import { EXPORT_BYTE_LIMIT_COPY } from './exportByteLimitCopy';
 import { EXPORT_FORMAT_SET_COPY } from './exportFormatSetCopy';
 import { EXPORT_DELIVERY_RECEIPT_OWNER_COPY as RECEIPT_COPY } from './exportDeliveryReceiptOwnerCopy';
 import { EXPORT_SOURCE_REVIEW_COPY } from './exportSourceReviewCopy';
+import { EXPORT_MORE_OPTIONS_LABEL } from './exportMoreOptions';
 import type { ExportSubmission } from './exportWorkspaceModel';
 import { ExportSourceChangedError, exportSourceMatches } from '@/lib/export/exportSource';
 import { createBlankDocument } from '@/model/Document';
@@ -303,6 +304,8 @@ function submitControls() {
 }
 
 beforeEach(() => {
+  // These suites pin the full form, which is what Pro opens; ExportDialog.essentials.test.tsx covers the simple form.
+  useEditorStore.setState({ experienceMode: 'pro' });
   encodeMocks.isAvifExportSupported.mockReset().mockResolvedValue(false);
   encodeMocks.decodeBlobToImageData.mockReset().mockResolvedValue({
     data: new Uint8ClampedArray(8),
@@ -396,13 +399,14 @@ describe('ExportDialog', () => {
     expect(screen.getByRole('button', { name: /^Alpha\. Unavailable: JPEG requires an opaque matte/u }).getAttribute('aria-disabled')).toBe('true');
     expect(screen.getByRole('radio', { name: 'White output matte' }).getAttribute('aria-checked')).toBe('true');
     expect(screen.getByText(
-      'Every format exports RGB, tagged or treated as sRGB. There is no CMYK separation and no output-profile conversion.',
+      'Every format exports RGB tagged or treated as sRGB, with no CMYK separation or output-profile conversion.',
     )).toBeTruthy();
 
     await selectValue(user, 'Export format', 'webp');
     await user.click(screen.getByRole('button', { name: /Metadata.*Not included in WebP/u }));
     expect((screen.getByRole('textbox', { name: 'Author' }).closest('fieldset') as HTMLFieldSetElement).disabled).toBe(true);
-    expect(screen.getByText('GIMPshop Web does not embed metadata in WebP exports. Entries stay available if you switch formats.')).toBeTruthy();
+    // The disclosure's own summary says it once; no second box restates it.
+    expect(screen.queryByText(/does not embed metadata/u)).toBeNull();
 
     await selectValue(user, 'Export format', 'tiff');
     expect(screen.queryByRole('slider', { name: 'Export quality' })).toBeNull();
@@ -1140,22 +1144,26 @@ describe('Export for Web names the reason a queue control is refused', () => {
  * asserting against the table rather than against a copied token list is what
  * keeps the two in step the day a surface is retuned.
  */
-describe('Export for Web keeps its header sentence on a token that carries prose', () => {
-  it('emits no text token the raised header it renders on fails', () => {
+describe('Export for Web keeps its raised header on a token that carries prose', () => {
+  it('says its name once and emits no text token the raised header it renders on fails', () => {
     renderExportDialog();
 
     const banned = inadmissibleProseTokens('bg-panel-raised');
     // Guards the loop below against a table that stops banning anything.
     expect(banned.length).toBeGreaterThan(0);
 
-    const description = document.getElementById('export-workspace-description');
-    expect(description).not.toBeNull();
-    // The subtitle is also the dialog's description, so it is read aloud on open.
-    expect(screen.getByRole('dialog').getAttribute('aria-describedby')).toBe('export-workspace-description');
+    // UX12 — the subtitle restated the title, so the header carries the name alone and the
+    // dialog declares no description rather than reading a removed sentence aloud on open.
+    const dialog = screen.getByRole('dialog');
+    expect(dialog.getAttribute('aria-describedby')).toBeNull();
+    const header = screen.getByRole('heading', { name: 'Export for Web' }).parentElement!;
+    expect(header.textContent).toBe('Export for Web');
 
-    const emitted = (description?.className ?? '').split(/\s+/u);
-    for (const token of banned) {
-      expect(emitted).not.toContain(token);
+    for (const element of Array.from(header.querySelectorAll<HTMLElement>('*')).concat(header)) {
+      const emitted = (typeof element.className === 'string' ? element.className : '').split(/\s+/u);
+      for (const token of banned) {
+        expect(emitted).not.toContain(token);
+      }
     }
   });
 });
@@ -1586,5 +1594,156 @@ describe('ExportDialog explicit uncertain delivery decisions', () => {
     expect(screen.getByText(EXPORT_WORKSPACE_COPY.omitChosen)).toBeTruthy();
     expect(screen.queryByRole('button', { name: EXPORT_WORKSPACE_COPY.remaining })).toBeNull();
     expect(screen.getByRole('button', { name: RECEIPT_COPY.done })).toBeTruthy();
+  });
+});
+
+/*
+ * UX12 A1–A2. Essentials opens the simple form: the same component, state and `submit` arranged
+ * smaller. These pin what it shows, the remembered switch to the full form, the one line that
+ * names settings it does not show, and that one state produces one export request in both forms.
+ */
+describe('Export for Web in Essentials', () => {
+  beforeEach(() => {
+    localStorage.removeItem('gimpshop:exportMoreOptions');
+    useEditorStore.setState({ experienceMode: 'essentials' });
+  });
+
+  const moreOptions = () => screen.getByRole('button', { name: EXPORT_MORE_OPTIONS_LABEL });
+  const form = () => screen.getByRole('dialog').getAttribute('data-export-form');
+
+  it('opens on the simple form: preview, format, quality where it applies, size, file name, Cancel and Export', async () => {
+    const user = userEvent.setup();
+    renderExportDialog();
+
+    expect(form()).toBe('simple');
+    expect(moreOptions().getAttribute('aria-expanded')).toBe('false');
+    for (const [role, name] of [
+      ['combobox', 'Export format'], ['textbox', 'File name'], ['spinbutton', 'Scale %'], ['spinbutton', 'Width'],
+      ['spinbutton', 'Height'], ['button', 'Cancel'], ['button', exportSelectedActionLabel(1)],
+    ] as const) expect(screen.getByRole(role, { name })).toBeTruthy();
+    expect(screen.getByText('Encoded size')).toBeTruthy();
+    // PNG has no quality; JPEG does.
+    expect(screen.queryByRole('slider', { name: 'Export quality' })).toBeNull();
+    for (const hidden of ['Export scope', 'Preview backdrop', 'Source capture', EXPORT_BYTE_LIMIT_COPY.title,
+      EXPORT_FORMAT_SET_COPY.title, 'Metadata', 'Saved preset', RECEIPT_COPY.title, 'Compare Encodings…']) {
+      expect(screen.queryByText(hidden)).toBeNull();
+    }
+    expect(screen.queryByRole('region', { name: EXPORT_SOURCE_REVIEW_COPY.title })).toBeNull();
+    expect(screen.queryByRole('list', { name: 'Queued export sizes' })).toBeNull();
+    // Nothing is hidden that Export would write, so there is no line to read.
+    expect(moreOptions().getAttribute('aria-describedby')).toBeNull();
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('spinbutton', { name: 'Scale %' })));
+
+    await selectValue(user, 'Export format', 'jpeg');
+    expect(await screen.findByRole('slider', { name: 'Export quality' })).toBeTruthy();
+  });
+
+  it('switches to the full form with More export options, remembers it, and Pro never shows the switch', async () => {
+    const user = userEvent.setup();
+    const first = renderExportDialog();
+
+    await user.click(moreOptions());
+    expect(form()).toBe('full');
+    expect(moreOptions().getAttribute('aria-expanded')).toBe('true');
+    expect(document.activeElement).toBe(moreOptions());
+    expect(screen.getByText('Export scope')).toBeTruthy();
+    expect(localStorage.getItem('gimpshop:exportMoreOptions')).toBe('true');
+    first.unmount();
+
+    renderExportDialog();
+    expect(form()).toBe('full');
+    await user.click(moreOptions());
+    expect(form()).toBe('simple');
+    expect(localStorage.getItem('gimpshop:exportMoreOptions')).toBe('false');
+    cleanup();
+
+    useEditorStore.setState({ experienceMode: 'pro' });
+    renderExportDialog();
+    expect(form()).toBe('full');
+    expect(screen.queryByRole('button', { name: EXPORT_MORE_OPTIONS_LABEL })).toBeNull();
+  });
+
+  it('keeps the source refusal and its recovery in the simple form', () => {
+    renderExportDialog({ documentHeight: null, documentId: null, documentWidth: null });
+
+    expect(form()).toBe('simple');
+    const source = screen.getByRole('region', { name: EXPORT_SOURCE_REVIEW_COPY.title });
+    expect(source.textContent).toContain(EXPORT_SOURCE_REVIEW_COPY.unavailable);
+    expect(screen.getByRole('button', { name: EXPORT_SOURCE_REVIEW_COPY.refresh })).toBeTruthy();
+  });
+
+  // Layer scope, a second size, a WebP companion and a byte limit: four settings the simple form does not show.
+  async function configureInFullForm(user: ReturnType<typeof userEvent.setup>) {
+    await clickWhenEnabled(user, screen.getByRole('radio', { name: 'Layer' }));
+    await clickWhenEnabled(user, screen.getByRole('button', { name: '200%' }));
+    await user.click(screen.getByRole('checkbox', { name: 'Include WebP companion' }));
+    await user.click(screen.getByRole('checkbox', { name: EXPORT_BYTE_LIMIT_COPY.enable }));
+    await user.type(screen.getByRole('textbox', { name: EXPORT_BYTE_LIMIT_COPY.value }), '2');
+    await user.tab();
+  }
+
+  it('exports exactly what the full form would from the same state, and names what it does not show', async () => {
+    const requests: ExportSubmission[] = [];
+    const record = vi.fn(async (submission: ExportSubmission, controls: ExportBatchControls) => {
+      requests.push(submission);
+      await requestDownloads(submission, controls);
+    });
+    const exportButton = () => screen.getByRole('button', { name: new RegExp('^' + exportSelectedActionLabel(4), 'u') });
+
+    // Full form: configure and export.
+    let user = userEvent.setup();
+    localStorage.setItem('gimpshop:exportMoreOptions', 'true');
+    renderExportDialog({ activeLayerExportable: true, activeLayerName: 'Hero', onSubmit: record });
+    expect(form()).toBe('full');
+    await configureInFullForm(user);
+    await clickWhenEnabled(user, exportButton());
+    await waitFor(() => expect(requests).toHaveLength(1));
+    cleanup();
+
+    // Same state, then the simple form: it says what it is not showing and exports the same request.
+    user = userEvent.setup();
+    renderExportDialog({ activeLayerExportable: true, activeLayerName: 'Hero', onSubmit: record });
+    await configureInFullForm(user);
+    await user.click(moreOptions());
+    expect(form()).toBe('simple');
+    const line = screen.getByText(/^Also exporting:/u);
+    expect(line.textContent).toBe('Also exporting: Layer only · 2 sizes · WebP copies · size limit');
+    expect(moreOptions().getAttribute('aria-describedby')).toBe(line.id);
+    await clickWhenEnabled(user, exportButton());
+    await waitFor(() => expect(requests).toHaveLength(2));
+
+    const comparable = ({ sourceExpectation: _source, ...request }: ExportSubmission) => request;
+    expect(requests[0]!.targets).toHaveLength(4);
+    expect(requests[0]!.scope).toBe('active-layer');
+    // The draft opens in megabytes.
+    expect(requests[0]!.maxBytes).toBe(2_000_000);
+    expect(comparable(requests[1]!)).toEqual(comparable(requests[0]!));
+  });
+});
+
+describe('Export for Web gives every refused control a reason a person can read', () => {
+  beforeEach(() => {
+    useEditorStore.setState({ experienceMode: 'pro' });
+  });
+
+  it('says why a queued quick scale and an unnamed preset Save are refused', () => {
+    renderExportDialog();
+
+    const queued = screen.getByRole('button', { name: '100%' }) as HTMLButtonElement;
+    expect(queued.disabled).toBe(true);
+    expect(queued.title).toBe(EXPORT_WORKSPACE_COPY.duplicateScale);
+    expect(queued.getAttribute('aria-description')).toBe(EXPORT_WORKSPACE_COPY.duplicateScale);
+    expect((screen.getByRole('button', { name: '50%' }) as HTMLButtonElement).title).toBe('');
+
+    const save = screen.getByRole('button', { name: exportActionLabel(EXPORT_WORKSPACE_COPY.save, EXPORT_WORKSPACE_COPY.nameRequired) }) as HTMLButtonElement;
+    expect(save.disabled).toBe(true);
+  });
+
+  it('offers no dead Review or Clear before there is a delivery to review', () => {
+    renderExportDialog();
+
+    expect(screen.getByText(RECEIPT_COPY.empty)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: RECEIPT_COPY.review })).toBeNull();
+    expect(screen.queryByRole('button', { name: RECEIPT_COPY.clear })).toBeNull();
   });
 });

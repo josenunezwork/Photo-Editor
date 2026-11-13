@@ -9,7 +9,7 @@ import {
 } from '@/lib/export/workspace';
 import { DraftNumberInput, NumberInput, Tooltip, TooltipIconButton } from '@/ui/primitives';
 import type { ExportQueueAction, ExportQueueDraft, ExportQueueRow } from './exportWorkspaceModel';
-import { EXPORT_WORKSPACE_COPY as COPY, exportActionLabel, exportQueueEditLabel, exportQueueIncludeLabel, exportQueueRemoveLabel, exportQueueSuffixLabel, exportSelectedCount, exportUnavailableDimensionLabel } from './exportWorkspaceCopy';
+import { EXPORT_WORKSPACE_COPY as COPY, exportActionLabel, exportQueueEditLabel, exportQueueIncludeLabel, exportQueueRemoveLabel, exportQueueSuffixLabel, exportUnavailableDimensionLabel } from './exportWorkspaceCopy';
 
 const FOCUS_SURFACE_SELECTOR = '[data-gimpshop-focus-layer="true"], [role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]';
 const UNAVAILABLE_SURFACE_SELECTOR = '[hidden], [inert], [aria-hidden="true"], [data-state="closed"]';
@@ -85,9 +85,11 @@ interface ExportQueuePanelProps {
   documentId: string | null;
   open: boolean;
   widthSetLauncher?: ReactNode;
+  /** Essentials' simple form: the active size's Scale, Width and Height, without the queue around them. */
+  simple?: boolean;
 }
 
-export function ExportQueuePanel({ queue, rows, deepColor, source, error, onEdit, scaleInputRef, documentId, open, widthSetLauncher }: ExportQueuePanelProps) {
+export function ExportQueuePanel({ queue, rows, deepColor, source, error, onEdit, scaleInputRef, documentId, open, widthSetLauncher, simple = false }: ExportQueuePanelProps) {
   const panelRef = useRef<HTMLElement>(null);
   const removalFocusRef = useRef<RemovalFocusIntent | null>(null);
   const activeTarget = deepColor ? rows[0] : queue.items.find((item) => item.id === queue.activeId);
@@ -118,7 +120,7 @@ export function ExportQueuePanel({ queue, rows, deepColor, source, error, onEdit
 
   return (
     <section className="space-y-2 rounded border border-border bg-input p-3" ref={panelRef}>
-      <div className="flex items-center justify-between gap-2">
+      {simple ? null : <><div className="flex items-center justify-between gap-2">
         <span className="text-[10px] font-semibold uppercase tracking-normal text-muted">{COPY.queueTitle}</span>
         <div className="flex items-center gap-2">
           <span className="numeric text-[10px] text-secondary">{deepColor ? 1 : queue.items.length}/{MAX_EXPORT_QUEUE_ITEMS}</span>
@@ -133,19 +135,16 @@ export function ExportQueuePanel({ queue, rows, deepColor, source, error, onEdit
           </Tooltip>
         </div>
       </div>
-      <div className="flex items-center justify-between gap-2">
-        <span className="numeric text-[10px] text-secondary" role="status" aria-atomic="true">
-          {exportSelectedCount(rows.filter((row) => row.included).length, rows.length)}
-        </span>
+      <div className="flex items-start justify-between gap-2">
+        {!deepColor ? <p className="text-[10px] leading-4 text-muted">{COPY.inclusionHint}</p> : null}
         <button
           aria-label={deepColor ? COPY.includeAll + '. ' + COPY.deepLock : undefined}
-          className="focus-ring inline-flex h-7 items-center rounded border border-border bg-panel px-2 text-[10px] text-secondary hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40 [@media(pointer:coarse)]:h-9"
+          className="focus-ring inline-flex h-7 shrink-0 items-center whitespace-nowrap rounded border border-border bg-panel px-2 text-[10px] text-secondary hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40 [@media(pointer:coarse)]:h-9"
           disabled={deepColor} onClick={() => { if (!deepColor) onEdit({ type: 'include-all' }); }}
           title={deepColor ? COPY.deepLock : COPY.includeAllHint} type="button"
         >{COPY.includeAll}</button>
       </div>
-      {!deepColor ? <p className="text-[10px] leading-4 text-muted">{COPY.inclusionHint}</p> : null}
-      {widthSetLauncher}
+      {widthSetLauncher}</>}
       <div className="space-y-1">
         <DraftNumberInput
           disabled={deepColor} disabledTooltip={COPY.deepNative} inputRef={scaleInputRef}
@@ -172,15 +171,17 @@ export function ExportQueuePanel({ queue, rows, deepColor, source, error, onEdit
         </div>
       </div>
       {!dimensionsAvailable ? <p className="text-[10px] leading-4 text-secondary" id="export-dimensions-unavailable">{source.unavailableReason}</p> : null}
-      <p className="text-[10px] leading-4 text-muted">{deepColor ? COPY.deepQueue : COPY.linkedDimensions}</p>
+      {simple ? null : <><p className="text-[10px] leading-4 text-muted">{deepColor ? COPY.deepQueue : COPY.linkedDimensions}</p>
       <div className="flex flex-wrap gap-1">
-        {[0.5, 1, 2, 3].map((scale) => (
-          <button className="focus-ring inline-flex h-6 items-center gap-1 rounded border border-border bg-panel px-2 text-[10px] text-secondary hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40 [@media(pointer:coarse)]:h-9"
-            disabled={Boolean(addRefusal) || queue.items.some((item) => Math.abs(item.scale - scale) < 0.0001)} key={scale}
+        {[0.5, 1, 2, 3].map((scale) => {
+          // A disabled button opens no tooltip, so its reason rides the title and the description.
+          const refusal = addRefusal ?? (queue.items.some((item) => Math.abs(item.scale - scale) < 0.0001) ? COPY.duplicateScale : undefined);
+          return <button aria-description={refusal} className="focus-ring inline-flex h-6 items-center gap-1 rounded border border-border bg-panel px-2 text-[10px] text-secondary hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40 [@media(pointer:coarse)]:h-9"
+            disabled={Boolean(refusal)} key={scale} title={refusal}
             onClick={() => onEdit({ type: 'add', scale })} type="button">
             <Plus aria-hidden="true" className="h-3 w-3" />{exportScaleLabel(scale)}
-          </button>
-        ))}
+          </button>;
+        })}
       </div>
       <div aria-label={COPY.queueLabel} className="max-h-64 space-y-1 overflow-y-auto pr-1" data-export-size-count={rows.length} role="list">
         {rows.map((row, index) => {
@@ -223,7 +224,7 @@ export function ExportQueuePanel({ queue, rows, deepColor, source, error, onEdit
             </div>
           );
         })}
-      </div>
+      </div></>}
       {error ? <div className="rounded border border-danger bg-danger-surface px-2 py-1.5 text-[10px] leading-4 text-primary" role="alert">{error}</div> : null}
     </section>
   );

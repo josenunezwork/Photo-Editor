@@ -107,14 +107,15 @@ export function ExportDeliveryReceiptOwner({ receipt, open, visit, busy, onClear
     <p className="text-[10px] leading-4 text-primary" role="status" aria-atomic="true">
       {load.phase === 'loading' ? COPY.loading : load.phase === 'failed' ? COPY.failed : !receipt ? COPY.empty : ''}
     </p>
-    <div className="flex flex-wrap gap-2">
-      <button aria-disabled={!receipt || busy || load.phase === 'loading' || showing}
+    {/* Nothing to review or clear yet: the empty line above is the whole state, with no dead buttons. */}
+    {receipt ? <div className="flex flex-wrap gap-2">
+      <button aria-disabled={busy || load.phase === 'loading' || showing}
         aria-expanded={showing} aria-controls={showing ? 'export-delivery-receipt-review' : undefined}
         className="focus-ring min-h-8 rounded border border-border bg-input px-2 text-[11px] text-primary hover:bg-hover aria-disabled:opacity-40 [@media(pointer:coarse)]:min-h-11"
         onClick={(event) => launch(event.currentTarget)} type="button">
         {load.phase === 'failed' ? COPY.retryReview : COPY.review}
       </button>
-      <button aria-disabled={!receipt || busy}
+      <button aria-description={COPY.lifetime} aria-disabled={busy}
         className="focus-ring min-h-8 rounded border border-border bg-input px-2 text-[11px] text-primary hover:bg-hover aria-disabled:opacity-40 [@media(pointer:coarse)]:min-h-11"
         onClick={() => {
           const context = contextRef.current;
@@ -126,9 +127,8 @@ export function ExportDeliveryReceiptOwner({ receipt, open, visit, busy, onClear
           requestRef.current = null;
           setLoad({ phase: 'idle' });
           onClear();
-        }} type="button">{COPY.clear}</button>
-    </div>
-    <p className="text-[10px] leading-4 text-secondary">{COPY.lifetime}</p>
+        }} title={COPY.lifetime} type="button">{COPY.clear}</button>
+    </div> : null}
     {showing && load.phase === 'ready' && load.request.receipt
       ? <load.Surface receipt={load.request.receipt} onReturn={returnToSummary} /> : null}
   </section>;
