@@ -302,7 +302,7 @@ describe('AppShell Agent workspace lifetime', () => {
     const onClose = vi.fn(() =>
       useAgentWorkspaceStore.setState({ open: false }),
     );
-    useAgentWorkspaceStore.setState({ open: true });
+    useAgentWorkspaceStore.setState({ open: true, surface: 'legacy' });
 
     const view = render(
       <TooltipProvider>
@@ -330,6 +330,22 @@ describe('AppShell Agent workspace lifetime', () => {
     view.unmount();
     await waitFor(() => expect(document.activeElement).toBe(opener));
     opener.remove();
+  });
+
+  it('names Ask, not Agent Run, while a cold Ask workspace loads', async () => {
+    // ASK6 — the shell chunk hosts both surfaces; the status names the one
+    // the store says is opening, and the legacy name stays for the legacy one.
+    useAgentWorkspaceStore.setState({ open: true, surface: 'ask' });
+    const view = render(
+      <TooltipProvider>
+        <AgentWorkspaceLoadingSurface active onClose={vi.fn()} presentation="column" returnFocusRef={{ current: null }} />
+      </TooltipProvider>,
+    );
+    expect(screen.getByRole('status').textContent).toBe('Loading Ask…');
+    expect(screen.queryByText(/Loading Agent Run/)).toBeNull();
+    act(() => useAgentWorkspaceStore.setState({ surface: 'legacy' }));
+    expect(screen.getByRole('status').textContent).toBe('Loading Agent Run…');
+    view.unmount();
   });
 
   it('offers a way out of a cold Creative Studio load rather than a dead full-screen sheet', async () => {

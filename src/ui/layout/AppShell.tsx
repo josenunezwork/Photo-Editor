@@ -319,6 +319,8 @@ export function AgentWorkspaceLoadingSurface({
   returnFocusRef: _returnFocusRef,
 }: AgentWorkspaceLoadingSurfaceProps) {
   const modalActive = active && presentation === 'sheet';
+  // ASK6 — one shell hosts both surfaces; name the one that is opening.
+  const loadingSurface = useAgentWorkspaceStore((state) => state.surface);
 
   return (
     <div
@@ -358,7 +360,7 @@ export function AgentWorkspaceLoadingSurface({
         role="status"
       >
         <RefreshCw aria-hidden="true" className="h-4 w-4 animate-spin" />
-        Loading Agent Run…
+        {loadingSurface === 'ask' ? 'Loading Ask…' : 'Loading Agent Run…'}
       </div>
     </div>
   );
