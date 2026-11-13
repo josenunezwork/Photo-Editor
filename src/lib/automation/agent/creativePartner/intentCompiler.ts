@@ -34,12 +34,14 @@ const scopeKey = (scope: CreativeAssignmentScopeV1): string => scope.kind === 'w
 const order = ['exposure', 'brightness-contrast', 'temperature', 'vibrance', 'clarity', 'gaussian-blur', 'sharpen'];
 
 function extendedTreatment(text: string, request: CreativeAssignmentStageRequestV1, scope: CreativeAssignmentScopeV1): Parsed | null {
-  const subjects = text.match(/\b(?:brightness|contrast|vibrance|saturation|clarity|blur|soften|sharpen|sharper)\b/gu) ?? [];
+  const subjects = text.match(/\b(?:brightness|contrast|vibrance|vivid|saturation|saturated|clarity|blur|soften|sharpen|sharper)\b/gu) ?? [];
   if (subjects.length === 0) return null;
   const failure = (): Parsed => ({ operation: null, scope, support: 'needs-clarification' });
   if (subjects.length !== 1) return failure();
-  const subject = subjects[0]!;
-  const remainder = text.replace(/\b(?:please|make|it|the|this|that|photo|image|area|region|selection|selected|whole|entire|globally|overall|a|bit|little|slightly|more|less|to|by|set|increase|decrease|reduce|raise|lower|add|boost|again|further|brightness|contrast|vibrance|saturation|clarity|blur|soften|sharpen|sharper|px|pixels)\b/gu, '').replace(/[+-]?(?:\d+(?:\.\d+)?|\.\d+)\s*%?/gu, '').replace(/\s+/gu, '');
+  // UX14 A: "More Vivid" is a starter's own label, and Ask's description promises saturation, so the
+  // adjectives read as the treatments they name.
+  const subject = subjects[0] === 'vivid' ? 'vibrance' : subjects[0] === 'saturated' ? 'saturation' : subjects[0]!;
+  const remainder = text.replace(/\b(?:please|make|it|the|this|that|photo|image|area|region|selection|selected|whole|entire|globally|overall|a|bit|little|slightly|more|less|to|by|set|increase|decrease|reduce|raise|lower|add|boost|again|further|brightness|contrast|vibrance|vivid|saturation|saturated|clarity|blur|soften|sharpen|sharper|px|pixels)\b/gu, '').replace(/[+-]?(?:\d+(?:\.\d+)?|\.\d+)\s*%?/gu, '').replace(/\s+/gu, '');
   if (remainder.length > 0) return failure();
   const numbers = text.match(/[+-]?(?:\d+(?:\.\d+)?|\.\d+)\s*%?/gu) ?? [];
   if (numbers.length > 1) return failure();

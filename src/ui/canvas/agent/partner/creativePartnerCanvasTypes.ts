@@ -115,8 +115,11 @@ export interface CreativePartnerCanvasSessionV1 {
     admission: ProjectContextAdmissionV1;
     recovery: ContextRecoveryControlsV1 }>;
   getTasteReview(decisionId: string): CreativePartnerTasteReviewV1 | null;
-  /** Explicit first submission or Continue From This Photo; never on document-open alone. */
-  admitSource(expectedDocument: Document): Promise<Readonly<{ code: 'admitted' }> | CreativeAssignmentRefusedV1>;
+  /**
+   * Explicit first submission or Continue From This Photo; never on document-open alone. `source: 'translucent'`
+   * (UX14 A) says the photo, not the request, was refused: it has transparent pixels the on-device proof cannot cover.
+   */
+  admitSource(expectedDocument: Document): Promise<Readonly<{ code: 'admitted' }> | Readonly<CreativeAssignmentRefusedV1 & { source?: 'translucent' }>>;
   /** Consumes only the exact live review prepared by the private native host. */
   keep(review: CreativeAssignmentPublicationReviewV1): Promise<CreativeAssignmentPublicationOutcomeV1>;
   createRegionReview(): CreativePartnerRegionReviewV1 | null;

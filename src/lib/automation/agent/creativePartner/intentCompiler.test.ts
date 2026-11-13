@@ -28,6 +28,26 @@ function steer(previous: { brief: CreativeAssignmentBriefV1; graph: CreativeAssi
 }
 
 describe('bounded local assignment interpretation', () => {
+  // UX14 A. Ask's five starting points, each as its sentence, its chip label and its plain typed form. Every one is a
+  // single executable treatment that raises the value it names; the survey found "More Vivid" refused as unsupported.
+  it.each([
+    ['temperature', 'temperaturePermille', ['Make it warmer', 'Warmer', 'make it warmer']],
+    ['exposure', 'exposureMilliEv', ['Make it brighter', 'Brighter', 'brighter']],
+    ['brightness-contrast', 'contrastPermille', ['Increase contrast', 'More Contrast', 'more contrast']],
+    ['vibrance', 'vibrancePermille', ['Increase vibrance', 'More Vivid', 'more vivid', 'make it more vivid']],
+    ['vibrance', 'saturationPermille', ['more saturated', 'Increase saturation']],
+    ['sharpen', 'scalePermille', ['Sharpen it', 'Sharper', 'sharpen it']],
+  ] as const)('serves the %s starting point as one executable %s increase', (kind, field, phrasings) => {
+    for (const text of phrasings) {
+      const result = interpret(request(text));
+      expect(result.graph.operations.map(op => op.kind), text).toEqual([kind]);
+      expect((result.graph.operations[0] as unknown as Record<string, number>)[field], text).toBeGreaterThan(0);
+      expect(result.brief.clauses.map(clause => clause.support), text).toEqual(['executable']);
+    }
+  });
+  it('still asks rather than guesses when a starting point word is paired with another treatment', () => {
+    expect(interpret(request('more vivid and more saturated')).brief.clauses.every(clause => clause.support === 'executable')).toBe(false);
+  });
   it('compiles natural compound wording into canonical native order without mutating input', () => {
     const input = request('Please make this photo warmer and a little brighter'); const before = structuredClone(input);
     const result = interpret(input);

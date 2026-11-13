@@ -79,6 +79,27 @@ function fixture() {
 }
 
 describe('private Creative Partner host boundaries (mock native adapter)', () => {
+  // UX14 A: a photo with transparent pixels was answered as an unsupported request. The refusal still refuses; it
+  // now says the photo is the reason, and only when the same layer carrier the adapter proves is valid and translucent.
+  it('names a refused single raster with transparent pixels as the reason, and nothing else', async () => {
+    const f = fixture();
+    const [layer] = f.document.layers;
+    expect(f.document.layers).toHaveLength(1);
+    const snapshot = (alpha: number) => ({ version: 1 as const, role: 'resource-color' as const, width: 2, height: 1, origin: 'webgl-lower-left' as const,
+      storage: 'rgba8' as const, data: Uint8Array.from([9, 9, 9, 255, 9, 9, 9, alpha]) });
+    let alpha = 0;
+    const capture = vi.fn(() => snapshot(alpha));
+    f.environment.renderer = { deepColorReadbackSupported: () => false, captureCreativeNativeSnapshot: capture } as unknown as Compositor;
+    mocked.create.mockResolvedValue(null);
+    expect(await f.session.admitSource(f.document)).toEqual({ code: 'refused', reason: 'unsupported', source: 'translucent' });
+    expect(capture).toHaveBeenCalledWith(f.document, layer!.id);
+    alpha = 255;
+    expect(await f.session.admitSource(f.document)).toEqual({ code: 'refused', reason: 'unsupported' });
+    capture.mockReturnValueOnce(null as unknown as ReturnType<typeof snapshot>);
+    expect(await f.session.admitSource(f.document)).toEqual({ code: 'refused', reason: 'unsupported' });
+    expect(f.session.client.getView().source).toBeNull();
+  });
+
   it('opens unbound without capture, admission, native work, or document mutation', () => {
     const f = fixture();
     const before = useEditorStore.getState().document;
