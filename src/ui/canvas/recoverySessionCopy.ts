@@ -56,9 +56,9 @@ export function recoveryRestoreOutcome(restored: number, total: number): { messa
   };
 }
 
-/** Said in the prompt, because closing it is the one action with no label. */
+/** Not Now's accessible description and an About recovery line: closing is never a delete or a stop. */
 export const recoveryDismissalNote =
-  'Closing this review leaves undecided checkpoints on this device. It does not stop a Restore or confirmed Delete that has already started.';
+  'Not Now and closing this review leave undecided checkpoints on this device. Neither stops a Restore or confirmed Delete that has already started.';
 
 export function recoveryDiscardFailureMessage(count: number): string {
   return `Could not discard ${count.toString()} recovery ${count === 1 ? 'checkpoint' : 'checkpoints'}. Try again.`;
@@ -72,9 +72,8 @@ export const RECOVERY_REVIEW_EMPTY = 'No eligible recovery checkpoints are curre
 export const RECOVERY_REVIEW_NONE_AVAILABLE = 'The checkpoints found belong to open tabs or were already restored in this session.';
 export const RECOVERY_REVIEW_LOADING = 'Reading recovery checkpoints…';
 export const RECOVERY_REVIEW_RESTORING = 'Restoring recovery checkpoints…';
-export const RECOVERY_REVIEW_RESTORE = 'Restore All';
-export const RECOVERY_REVIEW_DISCARD = 'Discard All';
 export const RECOVERY_REVIEW_FAILURE = 'The recovery review could not complete. Close this review and try again.';
+/** The post-restore toast's caveat; the review dialog splits the same facts into About recovery. */
 export const RECOVERY_REVIEW_BOUNDARY =
   'Recovery checkpoints preserve visible 8-bit pixels, masks, and the active selection. New tiled checkpoints also preserve named selections; older checkpoints may omit them. Recovery starts with empty undo history and does not preserve full float precision.';
 export const RECOVERY_REVIEW_EXCLUSION = 'Checkpoints belonging to currently open tabs are excluded.';
@@ -89,6 +88,13 @@ export function recoveryReviewAutosave(age: string): string {
 
 export function recoveryReviewSelectedCount(count: number): string {
   return countNoun(count, 'checkpoint') + ' selected';
+}
+
+/** The primary names its scope: the checked rows, else every offered row. */
+export function recoveryReviewRestoreLabel(selected: number, offered: number): string {
+  if (selected > 0) return 'Restore ' + countNoun(selected, 'Checkpoint');
+  if (offered === 1) return 'Restore 1 Checkpoint';
+  return offered > 1 ? 'Restore All ' + offered.toString() : 'Restore';
 }
 
 export function recoveryReviewSelectionLabel(summary: string, age: string): string {
@@ -107,18 +113,25 @@ export function recoveryReviewDiscardSummary(discarded: number, retained: number
 
 export const RECOVERY_REVIEW_COPY = {
   label: RECOVERY_REVIEW_LABEL,
-  boundary: RECOVERY_REVIEW_BOUNDARY,
-  exclusion: RECOVERY_REVIEW_EXCLUSION,
+  intro: 'Unsaved work from an earlier session can be restored. A restore brings back visible pixels, masks and the active selection.',
+  about: 'About recovery',
+  aboutFacts: [
+    'Checkpoints keep 8-bit pixels; full float precision is not preserved.',
+    'New tiled checkpoints also keep named selections; older checkpoints may omit them.',
+    'Recovery starts with empty undo history.',
+    RECOVERY_REVIEW_EXCLUSION,
+    'Reading the checkpoint list does not validate every stored record or checkpoint pixel resource.',
+  ],
+  notNow: 'Not Now',
   loading: RECOVERY_REVIEW_LOADING,
   restoring: RECOVERY_REVIEW_RESTORING,
   empty: RECOVERY_REVIEW_EMPTY,
-  restore: RECOVERY_REVIEW_RESTORE,
+  restoreLabel: recoveryReviewRestoreLabel,
   count: recoveryReviewCount,
   autosave: recoveryReviewAutosave,
   identities: 'Recovered checkpoint identities',
   selectAll: 'Select All',
   clearSelection: 'Clear Selection',
-  restoreSelected: 'Restore Selected',
   selectedCount: recoveryReviewSelectedCount,
   selectionLabel: recoveryReviewSelectionLabel,
   retryReading: 'Retry Reading',
@@ -136,8 +149,8 @@ export function recoveryCleanupFailureMessage(): string {
 export const recoveryCleanupRetryLabel = 'Retry Cleanup';
 
 export const RECOVERY_SELECTED_DELETE_COPY = {
-  open: 'Delete Selected…',
-  openAll: 'Delete All Offered…',
+  /** The one opener: checked rows when any are checked, else every offered row. */
+  openAll: 'Delete…',
   title: 'Delete Recovery Checkpoints',
   boundary: 'Delete only the reviewed checkpoints from this device. This cannot be undone. Saved project files and Library snapshots are unchanged. A separately stored older checkpoint may still appear on a later review.',
   unsupported: 'This checkpoint has no exact version identity. It stays on this device and cannot be deleted through this review.',

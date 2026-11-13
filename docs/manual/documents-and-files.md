@@ -722,15 +722,18 @@ couple of seconds after you pause editing. On the next load with no document ope
 Checkpoints** offers eligible checkpoints. Open the same review at any time from **Open Documents**
 or the Project Hub, including while another document is open.
 
-Each row names its saved document state and age. The review states the boundary plainly: recovery
-preserves visible 8-bit pixels, masks and the active selection, but not undo history or full float
-precision. New tiled checkpoints also preserve named selections; older checkpoints may omit them.
+Each row names its saved document state and age. The review says that a restore brings back visible
+pixels, masks and the active selection; its **About recovery** disclosure states the rest: pixels are
+8-bit, undo history and full float precision are not kept, and new tiled checkpoints also preserve
+named selections while older checkpoints may omit them.
 The complete named collection must fit native capacity when restored. Malformed or oversized
 collections refuse restoration without deleting the checkpoint. It also restores viewport and
 document metadata. Checkpoints belonging to currently open tabs are
-excluded. Check the documents you need and choose **Restore Selected**, or use **Restore All**.
-Fresh review starts with none selected; Select All and Clear Selection help adjust the set.
-**Delete All Offered…** reviews every offered checkpoint regardless of selection. Deletion starts
+excluded. Check the documents you need and choose **Restore**, which then names how many it will
+restore; with none checked it restores all offered checkpoints (**Restore All 3**). Fresh review
+starts with none selected; Select All and Clear Selection help adjust the set when more than one
+checkpoint is offered, and a single checkpoint needs no checking. **Delete…** with none checked
+reviews every offered checkpoint. Deletion starts
 only after **Delete Reviewed Checkpoints**. Closing leaves undecided checkpoints stored; it does
 not stop a Restore or confirmed deletion already started.
 
@@ -738,7 +741,7 @@ During restoration, each admitted row shows whether it is waiting, restoring, re
 because its source tab is open, unconfirmed, or unattempted. **Stop After Current** lets the active
 native restore settle, then prevents later checkpoints from starting. An unexpected exception also
 stops later work. Unconfirmed and unattempted choices remain selected in their original review order;
-choose Restore Selected again only when you want another attempt. Scalar results stay visible until
+choose Restore again only when you want another attempt. Scalar results stay visible until
 close or refresh. A result marked unconfirmed does not establish rollback or unchanged pixels.
 
 A storage read failure is shown as unavailable or unconfirmed recovery information, rather than an
@@ -758,8 +761,8 @@ a saved identity can establish a coherent current capture whose metadata matches
 cannot prove historical pixel identity that was never recorded. Unrelated malformed records do not
 prevent a valid selected checkpoint from being restored.
 
-To remove only unwanted checkpoints, select them and choose **Delete Selected…**. Both deletion
-entries show the names and supported subset before confirmation. Cancelling an all-offered review
+To remove only unwanted checkpoints, check them and choose **Delete…**. Either scope shows the
+names and supported subset before confirmation. Cancelling an all-offered review
 preserves your checked selection. Legacy archives and older tiled checkpoints without an exact
 saved identity remain restorable, but this review cannot delete them. Restoration does not guarantee
 their deletion. The result distinguishes deleted checkpoints, changed or

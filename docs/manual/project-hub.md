@@ -25,10 +25,11 @@ already clicked a section yourself.
 
 If the previous session left unsaved tabs, **Review Recovery Checkpoints** offers eligible stored
 checkpoints over the Hub. The button appears only when a stored checkpoint belongs to a tab that is
-not open (or the stored checkpoints cannot be read); with nothing to recover it is not shown. It warns that recovery preserves visible 8-bit pixels, masks and selection,
-but not Undo history or full float precision. Select the documents you need and use **Restore Selected**,
-or choose **Restore All**. **Delete All Offered…** reviews every offered checkpoint before
-**Delete Reviewed Checkpoints** confirms deletion; **Delete Selected…** reviews only checked rows.
+not open (or the stored checkpoints cannot be read); with nothing to recover it is not shown. It says
+that a restore brings back visible pixels, masks and selection; **About recovery** holds the limits
+(8-bit pixels, no Undo history or full float precision). **Restore** restores the checked documents,
+or all of them when none is checked, and says which. **Delete…** follows the same rule and opens a
+review before **Delete Reviewed Checkpoints** confirms deletion. **Not Now** closes the review.
 Older records without an exact saved identity remain restorable but cannot be deleted here.
 Failed chosen rows stay checked for retry; unchosen rows remain available. Closing the review leaves
 undecided checkpoints stored and does not stop a Restore or confirmed Delete already started.
