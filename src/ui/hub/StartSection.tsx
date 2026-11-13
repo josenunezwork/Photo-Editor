@@ -148,8 +148,8 @@ export function StartSection({
           <span className="text-[15px] font-medium text-primary">{START_SECTION_COPY.dropHeadline}</span>
           <span>{START_SECTION_COPY.dropFormats}</span>
           <Tooltip content={openMeta.tooltip} side="bottom">
+            {/* Named by its visible label, as every hub Open File button is; the tooltip carries the detail. */}
             <button
-              aria-label={openMeta.ariaLabel}
               className="focus-ring mt-2 inline-flex min-h-9 items-center gap-2 rounded border border-action-border bg-action px-4 text-[13px] font-semibold text-white shadow-sm shadow-black/20 transition-[background,border,box-shadow] duration-150 ease-pro hover:border-accent-hover hover:bg-action-hover [@media(pointer:coarse)]:min-h-11"
               onClick={onOpenFilePicker}
               type="button"

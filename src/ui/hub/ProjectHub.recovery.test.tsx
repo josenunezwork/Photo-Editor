@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
+import { act, cleanup, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { DocumentTabSummary } from '@/lib/document/documentTabs';
@@ -16,7 +16,12 @@ vi.mock('@/lib/platform/sessionRecovery', async (importOriginal) => ({
   },
 }));
 
-const { RECOVERY_REREAD_DELAYS_MS, useRecoveryCheckpointsWaiting } = await import('./ProjectHub');
+const { ProjectHub, RECOVERY_REREAD_DELAYS_MS, useRecoveryCheckpointsWaiting } = await import('./ProjectHub');
+const { emptyCanvasActionMeta } = await import('@/lib/shell/emptyCanvas');
+const { useEditorStore } = await import('@/state/editorStore');
+const { useLibraryStore } = await import('@/state/libraryStore');
+const { TooltipProvider } = await import('@/ui/primitives');
+const { RECOVERY_REVIEW_LABEL } = await import('@/ui/canvas/recoverySessionCopy');
 
 function session(tabId: string): StoredSession {
   return { tabId, savedAt: 1 } as StoredSession;
@@ -136,5 +141,53 @@ describe('useRecoveryCheckpointsWaiting', () => {
     expect(inventoryListeners.size).toBe(0);
     window.dispatchEvent(new Event('focus'));
     expect(readRecoveryInventory).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('the hub Review Recovery Checkpoints button beside the recovery review dialog', () => {
+  function renderHub(recoveryReviewOpen: boolean) {
+    const hub = (open: boolean) => (
+      <TooltipProvider>
+        <ProjectHub
+          continueTabs={[]} hasLiveDocument={false} onActivateTab={async () => false} projectsSlot={null}
+          newMeta={emptyCanvasActionMeta('new')} openMeta={emptyCanvasActionMeta('open')}
+          pasteMeta={emptyCanvasActionMeta('paste')} sampleMeta={emptyCanvasActionMeta('sample')} sampleTourItems={[]}
+          quickCanvasRequest={{ width: 100, height: 100, dpi: 72, fill: 'transparent' }}
+          onOpenNewDocumentSetup={vi.fn()} onOpenFilePicker={vi.fn()} onImportFolder={vi.fn()} onPasteImage={vi.fn()}
+          onCreateSample={vi.fn()} onCreateNewDocument={vi.fn()} onOpenSampleTour={vi.fn()} onOpenRecent={vi.fn()}
+          recentPreview={[]} recentAssets={{}} onReviewRecovery={vi.fn()} recoveryReviewOpen={open}
+        />
+      </TooltipProvider>
+    );
+    const rendered = render(hub(recoveryReviewOpen));
+    return { ...rendered, setOpen: (open: boolean) => rendered.rerender(hub(open)) };
+  }
+
+  beforeEach(() => {
+    useEditorStore.setState({ hubOpen: true });
+    useLibraryStore.setState({ hydrated: true, projects: [], hubSection: 'start', hubAdaptiveLandingPending: false });
+  });
+
+  it('is not shown while the dialog is open, and returns when it closes with checkpoints still waiting', async () => {
+    readRecoveryInventory.mockResolvedValue({ status: 'read', sessions: [session('closed-tab')] });
+    const hub = renderHub(true);
+    await waitFor(() => expect(readRecoveryInventory).toHaveBeenCalled());
+    await act(async () => { await Promise.resolve(); });
+    expect(screen.queryByRole('button', { name: RECOVERY_REVIEW_LABEL })).toBeNull();
+
+    hub.setOpen(false);
+    expect(await screen.findByRole('button', { name: RECOVERY_REVIEW_LABEL })).toBeTruthy();
+
+    hub.setOpen(true);
+    expect(screen.queryByRole('button', { name: RECOVERY_REVIEW_LABEL })).toBeNull();
+  });
+
+  it('stays away after the dialog closes when nothing is left to review', async () => {
+    readRecoveryInventory.mockResolvedValue({ status: 'read', sessions: [] });
+    const hub = renderHub(true);
+    await waitFor(() => expect(readRecoveryInventory).toHaveBeenCalled());
+    hub.setOpen(false);
+    await act(async () => { await Promise.resolve(); });
+    expect(screen.queryByRole('button', { name: RECOVERY_REVIEW_LABEL })).toBeNull();
   });
 });

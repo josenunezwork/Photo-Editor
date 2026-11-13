@@ -1,4 +1,4 @@
-import { useId, type FormEvent, type RefObject } from 'react';
+import { useId, type FormEvent, type ReactNode, type RefObject } from 'react';
 import { ChevronDown, ChevronRight, Search, SlidersHorizontal } from 'lucide-react';
 import { Select } from '@/ui/primitives';
 import {
@@ -40,10 +40,12 @@ interface ProjectPhotoFilterBarProps {
   onChange: (patch: Partial<ProjectPhotoQuery>) => void;
   onClear: () => void;
   onExpandedChange: (expanded: boolean) => void;
+  /** Controls that act on the shown documents (cull, sort, select), placed after the count in the same row. */
+  children?: ReactNode;
 }
 
 export function ProjectPhotoFilterBar({ query, active, expanded, dateError, resetVersion, cameraOptions, sourceInventory, shown, total,
-  titleInputRef, onChange, onClear, onExpandedChange }: ProjectPhotoFilterBarProps) {
+  titleInputRef, onChange, onClear, onExpandedChange, children }: ProjectPhotoFilterBarProps) {
   const disclosureId = useId();
   const dateHelpId = useId();
   const dateErrorId = useId();
@@ -51,7 +53,8 @@ export function ProjectPhotoFilterBar({ query, active, expanded, dateError, rese
   const changeFrom = (event: FormEvent<HTMLInputElement>) => onChange({ from: event.currentTarget.value, fromInvalid: !event.currentTarget.validity.valid });
   const changeTo = (event: FormEvent<HTMLInputElement>) => onChange({ to: event.currentTarget.value, toInvalid: !event.currentTarget.validity.valid });
   return (
-    <div className="mt-2 min-w-0 space-y-2" data-project-photo-query="true">
+    <div className="min-w-0 space-y-2" data-project-photo-query="true">
+      {/* Filter, count, and the shown-document actions share one row. */}
       <div className="flex flex-wrap items-center gap-2">
         <label className="relative min-w-[160px] flex-1">
           <Search aria-hidden="true" className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-muted" />
@@ -72,10 +75,11 @@ export function ProjectPhotoFilterBar({ query, active, expanded, dateError, rese
         </button>
         {active ? <button className={BUTTON_CLASS} data-project-photo-clear="true" type="button"
           onClick={() => { titleInputRef.current?.focus(); onClear(); }}>{COPY.clear}</button> : null}
+        <p aria-atomic="true" aria-live="polite" className="numeric whitespace-nowrap text-[11px] text-secondary" data-project-photo-count="true">
+          {projectPhotoShownCount(shown, total)}
+        </p>
+        {children}
       </div>
-      <p aria-atomic="true" aria-live="polite" className="numeric text-[11px] text-secondary" data-project-photo-count="true">
-        {projectPhotoShownCount(shown, total)}
-      </p>
       {summary ? <p className="break-words text-[11px] text-secondary" data-project-photo-summary="true">{summary}</p> : null}
       {dateError ? <p className="rounded border border-danger bg-danger-surface px-2 py-1.5 text-[12px] text-primary"
         id={dateErrorId} role="alert">{dateError === 'inverted' ? COPY.invertedDates : COPY.invalidDates}</p> : null}

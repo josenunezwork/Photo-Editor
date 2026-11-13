@@ -115,6 +115,11 @@ export interface ProjectHubProps
   activeTabId?: string | null;
   documentTabsBusy?: boolean;
   onReviewRecovery?: () => void;
+  /**
+   * Whether the recovery review dialog is open. Its own list replaces the hub's Review Recovery
+   * Checkpoints button while it is up; the button returns on close if checkpoints still wait.
+   */
+  recoveryReviewOpen?: boolean;
   /** Whether a live document is open — gates the Esc "return to editor" branch. */
   hasLiveDocument: boolean;
 }
@@ -611,7 +616,7 @@ export function ProjectHub(props: ProjectHubProps) {
       // the canvas pointer-capture path and swallow button clicks.
       onPointerDown={(event) => event.stopPropagation()}
     >
-      <header className="flex h-12 shrink-0 items-center gap-3 border-b border-border bg-panel px-2 sm:px-4">
+      <header className="flex h-12 shrink-0 items-center gap-2 border-b border-border bg-panel px-2 sm:px-4">
         {/* The title truncates on compact headers and yields its row to the
             expanded phone search field, preventing horizontal overflow at 320px. */}
         <h1 className={clsx('min-w-[2.5rem] truncate text-[14px] font-semibold text-primary', mobileSearchOpen && 'max-sm:hidden')}>
@@ -834,11 +839,17 @@ export function ProjectHub(props: ProjectHubProps) {
         </div>
         ) : null}
 
+        {/* Finding an open document sits beside the search it complements, not in a row of its own. */}
+        <div className={clsx('flex shrink-0 items-center', !searchVisible && 'ml-auto', mobileSearchOpen && 'max-sm:hidden')}>
+          <DocumentNavigator activeTabId={props.activeTabId ?? null} busy={props.documentTabsBusy ?? false}
+            onActivate={handleContinue} onReviewRecovery={props.onReviewRecovery} tabs={continueTabs} />
+        </div>
+
         {/* Header quick actions — hidden on Start, whose tiles already carry these
             three actions (IMP10 dedup). `ml-auto` when the search field is absent
             keeps them right-aligned in the header. */}
         {showHubQuickActions(hubSection) ? (
-        <div className={clsx('flex shrink-0 items-center gap-1.5', !searchVisible && 'ml-auto', mobileSearchOpen && 'max-sm:hidden')}>
+        <div className={clsx('flex shrink-0 items-center gap-1.5', mobileSearchOpen && 'max-sm:hidden')}>
           <Tooltip content="Open New Document setup" side="bottom">
             <button
               aria-label="Open New Document setup to choose canvas size, DPI, and fill"
@@ -847,18 +858,17 @@ export function ProjectHub(props: ProjectHubProps) {
               type="button"
             >
               <FilePlus2 aria-hidden="true" className="h-3.5 w-3.5 text-accent" />
-              <span className="max-[479px]:sr-only">New</span>
+              <span className="max-[479px]:sr-only">{props.newMeta.label}</span>
             </button>
           </Tooltip>
-          <Tooltip content="Open an image or GIMPshop project from disk" side="bottom">
+          <Tooltip content={props.openMeta.tooltip} side="bottom">
             <button
-              aria-label="Open image"
               className="focus-ring inline-flex h-7 items-center gap-1.5 rounded border border-border bg-input px-2.5 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:min-w-10"
               onClick={onOpenFilePicker}
               type="button"
             >
               <FolderOpen aria-hidden="true" className="h-3.5 w-3.5 text-accent" />
-              <span className="max-[479px]:sr-only">Open</span>
+              <span className="max-[479px]:sr-only">{props.openMeta.label}</span>
             </button>
           </Tooltip>
           <Tooltip content={importFolderTooltip()} side="bottom">
@@ -897,12 +907,10 @@ export function ProjectHub(props: ProjectHubProps) {
         </nav>
 
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-          <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border px-3 py-1">
-            <DocumentNavigator activeTabId={props.activeTabId ?? null} busy={props.documentTabsBusy ?? false}
-              onActivate={handleContinue} onReviewRecovery={props.onReviewRecovery} tabs={continueTabs} />
-            {props.onReviewRecovery && recoverable ? <button className="focus-ring min-h-9 rounded border border-control bg-input px-3 text-[11px] text-secondary hover:bg-hover hover:text-primary [@media(pointer:coarse)]:min-h-11"
-              onClick={props.onReviewRecovery} type="button">{RECOVERY_REVIEW_LABEL}</button> : null}
-          </div>
+          {props.onReviewRecovery && recoverable && !props.recoveryReviewOpen ? (
+            <button className="focus-ring mx-3 my-1 min-h-9 self-start rounded border border-control bg-input px-3 text-[11px] text-secondary hover:bg-hover hover:text-primary [@media(pointer:coarse)]:min-h-11"
+              onClick={props.onReviewRecovery} type="button">{RECOVERY_REVIEW_LABEL}</button>
+          ) : null}
           <ContinueStrip activeTabId={props.activeTabId ?? null} onContinue={handleContinue} tabs={continueTabs} />
           <ProjectCleanupNotice />
 
@@ -920,7 +928,6 @@ export function ProjectHub(props: ProjectHubProps) {
             <div className="flex min-h-0 flex-1 flex-col animate-slide-up-fade" data-hub-section="recents">
               <RecentsSection
                 onJumpToStart={() => navigate('start')}
-                onOpenFilePicker={onOpenFilePicker}
                 onOpenRecent={props.onOpenRecent}
                 recentAssets={props.recentAssets}
                 recentPreview={props.recentPreview}

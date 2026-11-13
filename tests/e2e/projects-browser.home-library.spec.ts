@@ -197,7 +197,13 @@ test('reflects updated notes and color and renders honest baseline analytics', a
 
   // Both metadata edits are reflected: the notes value and the pressed color swatch.
   await expect(detail.locator('[data-project-notes]')).toHaveValue(notesText);
-  await expect(detail.locator('[data-project-color="blue"]')).toHaveAttribute('aria-pressed', 'true');
+  // The colour label lives in Project options › Color Label.
+  await detail.getByRole('button', { name: 'Project options' }).click();
+  await page.getByRole('menuitem', { name: 'Color Label' }).click();
+  await expect(page.locator('[data-project-color="blue"]')).toHaveAttribute('aria-checked', 'true');
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('menu')).toHaveCount(0);
+  await expect(detail).toBeVisible();
 
   // The analytics strip renders with the zero-document baseline visible.
   const analyticsStrip = detail.locator('[data-project-analytics]');

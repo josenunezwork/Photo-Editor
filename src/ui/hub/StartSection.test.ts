@@ -85,7 +85,9 @@ describe('StartSection', () => {
     expect(firstVisible).toBe(dropArea);
 
     const dropButtons = within(dropArea).getAllByRole('button');
-    expect(dropButtons.map((button) => button.getAttribute('aria-label'))).toEqual(['Open an image or GIMPshop project from disk']);
+    // Named by its visible label, the one name every hub Open File button shares.
+    expect(dropButtons.map((button) => button.getAttribute('aria-label'))).toEqual([null]);
+    expect(dropButtons.map(visibleLabel)).toEqual(['Open File']);
     expect(dropButtons[0]?.className).toContain('bg-action');
     expect(container.querySelectorAll('.bg-action')).toHaveLength(1);
 
@@ -127,7 +129,7 @@ describe('StartSection', () => {
     const panel = moreOptions(container);
 
     expect(screen.getAllByRole('button').filter((button) => !panel.contains(button)).map((button) => button.getAttribute('aria-label') ?? button.textContent)).toEqual([
-      input.openMeta.ariaLabel,
+      input.openMeta.label,
       input.newMeta.ariaLabel,
       input.pasteMeta.ariaLabel,
       input.sampleMeta.ariaLabel,

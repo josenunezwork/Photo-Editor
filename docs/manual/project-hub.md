@@ -79,15 +79,27 @@ a horizontal segmented row. Either way the rail is one Tab stop: arrow keys move
 sections and carry focus with them, **Home** / **End** jump to the first / last section,
 and movement wraps at the ends. When the hub opens, focus lands on the active rail item.
 
-**Header quick actions.** On **Projects**, **Recents**, and **Review** the header carries three buttons:
+**Header.** The section's title and **Ask** sit on the left; on the right are the search field
+(*"Search"*, once a project or recent file exists) and **Find an open document**, which lists every
+open document tab to switch to. On **Projects**, **Recents**, and **Review** the header also carries
+three buttons:
 
 | Button | What it does |
 |---|---|
-| **New** | Opens the New Document setup (canvas size, DPI, and fill) |
-| **Open** | Opens an image or GIMPshop project from disk |
+| **New Canvas** | Opens the New Document setup (canvas size, DPI, and fill) |
+| **Open File** | Opens the file picker for an image or GIMPshop project |
 | **Import** | Opens every supported image in a folder, each as its own tab |
 
-They are hidden on **Start**, which offers the same three actions.
+They are hidden on **Start**, which offers the same three actions. Every hub button that opens the
+file picker is called **Open File**.
+
+**Continue editing.** With documents open, a strip under the header lists each open document once.
+When two open documents share a name (open the sample twice and you have two), each card adds its tab
+number, *Tab 2*, *Tab 3*, matching its place in the editor's tab strip.
+
+**Recovery checkpoints.** When a checkpoint is waiting for a tab that is not open, a **Review Recovery
+Checkpoints** button appears under the header. It is hidden while the recovery review itself is open
+and returns when you close the review with checkpoints still waiting.
 
 **Start.** The drop area comes first: drop a photo or a `.gimpshop`, `.ora` or `.psd` document on
 it, or press its one button, **Open File**. Below it is one row of **New Canvas**, **Paste Image** and
@@ -127,8 +139,8 @@ separately.
 The **Recents** section shows your twelve most-recent files as thumbnail cards. Each card
 shows a thumbnail when one was captured, the file name, its kind (**Image**, **Project**,
 or **Export**), and how long ago you last touched it. The section header reads *"Recent
-activity — Reopen a recent file, or pick a new one,"* with a **Pick File…** button beside
-it. With nothing to show, the empty state reads *"No recent files yet"* and offers **Start
+activity — Choose one to reopen it."*; to open another file use **Open File** in the hub header.
+With nothing to show, the empty state reads *"No recent files yet"* and offers **Start
 a document**, which jumps to the Start section.
 
 Clicking a card reopens the file, and the card's own accessible name tells you which
@@ -299,9 +311,29 @@ rather than guessing ownership by title — there is no automatic inheritance. *
 retains up to 24 local **Kept** or **Undone** records, newest first. They do not teach, re-rank, or
 silently change a proposal.
 
-**Header.** The **All projects** back button, the project **title** as an editable field
-(type and press Enter or click away to rename; Esc cancels an unsubmitted edit), a row of eight colour swatches
-plus a **Set project color none** swatch, and a trash button (**Delete project**).
+**Title row.** The **All projects** back button, the project **title** as an editable field
+(type and press Enter or click away to rename; Esc cancels an unsubmitted edit), **AI & Automation**
+(when the project has documents), **Continue This Project** (it opens the saved project context
+below the row) and **Project options**. **Project options** is one menu holding the project-wide
+actions; an item that cannot run now says why on a line under its name:
+
+| Item | Notes |
+|---|---|
+| **Add “*document*”** | Captures the document open in the editor into this project. Unavailable when nothing is open: *"Open or create a document before adding it."* |
+| **Add files…** | File picker; adds without opening tabs. |
+| **Add folder…** | Chromium only; the line states the bound (*"Add up to 200 images from a folder"*). Elsewhere it stays in the menu and says *"Folder import needs a Chromium browser."* |
+| **Export project…** | Writes a portable `.gimpshoproj` archive. Unavailable with no documents (*"Add a document before exporting this project"*) and while an export is running. |
+| **Rename Project** | Puts the cursor in the title field. |
+| **Color Label** | A submenu of the eight colours and **No Color Label**; the current one is checked. |
+| **Delete Project…** | Opens the confirmation described below. |
+
+An unavailable item stays reachable by keyboard and its name states the reason; choosing it does
+nothing.
+
+**The filter row.** Under the title row, one row holds the document filter, **Filters**, the
+*"N of M documents shown"* count, **Cull** (the full-screen review lightbox, shown when documents are
+shown), **Sort** and **Select Documents**. The selection toolbar appears below it once you are
+selecting.
 
 **Renaming.** The submitted name stays visible and read-only while saving. If the result cannot
 be confirmed, the requested name remains available. **Check Stored Name** reads that project once:
@@ -322,16 +354,8 @@ checkbox appears — *"Also delete the cloud backup. Leave unchecked to keep an 
 copy in your account"* — checked by default. If the cloud delete fails, the error is shown
 and the local delete is not performed, so you are never left with an orphaned cloud copy.
 
-**The Documents header row** carries the actions that operate on the whole project:
-
-| Action | Notes |
-|---|---|
-| **AI & Automation** | Opens the project-first automation workspace. Disabled while files are still being added, with the reason *"Finish adding files before automating this project."* Shown only when the project has documents. |
-| **Cull** | Opens the full-screen review lightbox. Shown only when the project has documents. |
-| **Add files…** | File picker; adds without opening tabs. |
-| **Add folder…** | Chromium only. Elsewhere it is present but non-operable, with the tooltip *"Folder import needs a Chromium browser."* |
-| **Export project…** | Writes a portable `.gimpshoproj` archive. Disabled with no documents (*"Add a document before exporting this project"*) and while an export is running. |
-| **Add current document** | Captures the document open in the editor into this project. Disabled when nothing is open: *"Open or create a document before adding it."* |
+**AI & Automation** opens the project-first automation workspace. It is disabled while files are
+still being added, with the reason *"Finish adding files before automating this project."*
 
 **An empty project** shows *"Add Files, Add Folder, or drop supported images here."* with
 the second line *"You can also use Add Current Document."*

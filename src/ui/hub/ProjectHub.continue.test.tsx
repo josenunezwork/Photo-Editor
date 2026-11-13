@@ -75,6 +75,33 @@ describe('Project Hub Continue ownership', () => {
     expect(card('second').getAttribute('data-hub-tab-current')).toBeNull();
   });
 
+  it('tells two open documents with one title apart by their tab number', () => {
+    renderHub(async () => false);
+
+    expect(card('first').getAttribute('aria-label')).toBe('Continue editing Retouch, Tab 1');
+    expect(card('second').getAttribute('aria-label')).toBe('Continue editing Retouch, Tab 2 (unsaved changes)');
+    expect(card('first').textContent).toContain('Tab 1');
+    expect(card('second').textContent).toContain('Tab 2');
+  });
+
+  it('puts Find an open document in the header beside search, with no row of its own', () => {
+    renderHub(async () => false);
+    const finder = document.querySelector('#project-hub [aria-label="Find an open document"]');
+
+    expect(finder?.closest('header')).not.toBeNull();
+  });
+
+  it('names the open action Open File, once, on the hub sections that show the header actions', () => {
+    for (const hubSection of ['projects', 'recents', 'review'] as const) {
+      useLibraryStore.setState({ hubSection });
+      const rendered = renderHub(async () => false);
+      const open = rendered.getAllByRole('button', { name: /open/i }).filter((button) => /file|image|pick/i.test(button.textContent ?? ''));
+      expect(open.map((button) => button.textContent?.trim())).toEqual(['Open File']);
+      expect(rendered.getByRole('button', { name: 'Open File' }).closest('header')).not.toBeNull();
+      rendered.unmount();
+    }
+  });
+
   it('keeps Continue available after a refused or rejected activation', async () => {
     const onActivateTab = vi.fn<() => Promise<boolean>>()
       .mockResolvedValueOnce(false)

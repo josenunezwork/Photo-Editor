@@ -90,6 +90,19 @@ describe('continueStripCards', () => {
     ]);
   });
 
+  it('numbers same-titled documents by their tab position and leaves unique titles unnumbered', () => {
+    const empty = makeTab({ id: 'e', kind: 'empty', title: 'Retouch' });
+    const unique = makeTab({ id: 'u', title: 'Poster' });
+    const first = makeTab({ id: 'a', title: 'Retouch' });
+    const second = makeTab({ id: 'b', title: 'Retouch', dirty: true });
+
+    expect(continueStripCards([empty, unique, first, second], 'b')).toEqual([
+      { tabId: 'u', title: 'Poster', dirty: false, isCurrent: false },
+      { tabId: 'a', title: 'Retouch', dirty: false, isCurrent: false, tabNumber: 3 },
+      { tabId: 'b', title: 'Retouch', dirty: true, isCurrent: true, tabNumber: 4 },
+    ]);
+  });
+
   it('returns empty when every tab is an empty placeholder', () => {
     const empty = makeTab({ kind: 'empty' });
     expect(continueStripCards([empty], 'empty-1')).toEqual([]);

@@ -132,7 +132,7 @@ test('populated Project Hub and culling stay reachable at phone widths', async (
       await expectTouchTarget(page.getByRole('button', {
         name: 'Open New Document setup to choose canvas size, DPI, and fill',
       }), 'new document action');
-      await expectTouchTarget(page.getByRole('button', { name: 'Open image' }), 'open image action');
+      await expectTouchTarget(page.getByRole('button', { name: 'Open File', exact: true }), 'open file action');
       await expectTouchTarget(page.getByRole('button', { name: 'Import folder' }), 'import folder action');
 
       // Reopen the detail view and exercise its action bar plus the coarse
@@ -143,8 +143,14 @@ test('populated Project Hub and culling stay reachable at phone widths', async (
       await expectInViewport(page, detail.locator('[data-project-detail-title]'), 'project title editor');
       await expectInViewport(page, detail.locator('[data-project-automation-open]'), 'automate project action');
       await expectInViewport(page, detail.locator('[data-cull-open]'), 'cull project action');
-      await expectInViewport(page, detail.locator('[data-project-ingest-add-files]'), 'add files action');
-      await expectInViewport(page, detail.locator('[data-project-export-archive]'), 'export project action');
+      // Add files and Export are items of the one Project options menu.
+      await expectInViewport(page, detail.getByRole('button', { name: 'Project options' }), 'project options menu');
+      await expectTouchTarget(detail.getByRole('button', { name: 'Project options' }), 'project options menu');
+      await detail.getByRole('button', { name: 'Project options' }).click();
+      await expectInViewport(page, page.locator('[data-project-ingest-add-files]'), 'add files action');
+      await expectInViewport(page, page.locator('[data-project-export-archive]'), 'export project action');
+      await page.keyboard.press('Escape');
+      await expect(page.getByRole('menu')).toHaveCount(0);
 
       const tileId = await detail.locator('[data-project-doc-tile]').first().getAttribute('data-project-doc-tile');
       if (!tileId) throw new Error('The grid document has no stable Library identity.');

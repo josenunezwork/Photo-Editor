@@ -316,8 +316,10 @@ async function exportProjectArchive(
   detail: Locator,
   path: string,
 ): Promise<void> {
-  const exportButton = detail.locator('[data-project-export-archive]');
-  await expect(exportButton).toBeEnabled();
+  // Export project… is an item of the page's Project options menu, which renders in a portal.
+  await detail.getByRole('button', { name: 'Project options' }).click();
+  const exportButton = page.locator('[data-project-export-archive]');
+  await expect(exportButton).not.toHaveAttribute('aria-disabled', 'true');
   const [download] = await Promise.all([
     page.waitForEvent('download'),
     exportButton.click(),
@@ -415,8 +417,9 @@ test('opens Library snapshots, imports an archive, saves/restores a version, and
   await expect(page.locator('#project-hub')).toBeVisible();
   await gotoProjects(page);
   let detail = await openProjectDetail(page, project.id);
-  const addCurrent = detail.locator('[data-project-add-current]');
-  await expect(addCurrent).toBeEnabled();
+  await detail.getByRole('button', { name: 'Project options' }).click();
+  const addCurrent = page.locator('[data-project-add-current]');
+  await expect(addCurrent).not.toHaveAttribute('aria-disabled', 'true');
   await addCurrent.click();
   await expect(detail.locator('[data-project-doc-tile]')).toHaveCount(1);
   const seeded = projectById(await library.listProjects(), project.id);
@@ -636,7 +639,8 @@ test('opens Library snapshots, imports an archive, saves/restores a version, and
   // Delete is local-only on a standalone build. Confirm by keyboard after the
   // dialog opens, then assert the durable bridge list has removed only the
   // original project and left the imported archive available.
-  await detail.locator('[data-project-detail-delete]').click();
+  await detail.getByRole('button', { name: 'Project options' }).click();
+  await page.locator('[data-project-detail-delete]').click();
   const deleteDialog = page.getByRole('alertdialog', {
     name: 'Delete Project',
   });

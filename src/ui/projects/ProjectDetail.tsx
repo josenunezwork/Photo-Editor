@@ -1,8 +1,8 @@
-import { Suspense, forwardRef, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { PROJECT_BUSY_REFUSAL, PROJECT_PLACEHOLDER_REFUSAL, refusedProjectControlName } from '@/ui/projects/refusedProjectControlCopy';
 
 import * as Popover from '@radix-ui/react-popover';
-import { ArrowLeft, ChevronDown, ChevronRight, Copy, Download, ExternalLink, Eye, FilePlus2, Flag, FolderPlus, HardDrive, History, ImageIcon, ImagePlus, Package, RotateCcw, Sparkles, Star, Trash2, Upload, X } from 'lucide-react';
+import { ArrowLeft, ChevronDown, ChevronRight, Copy, Download, ExternalLink, Eye, Flag, HardDrive, History, ImageIcon, RotateCcw, Sparkles, Star, Trash2, Upload, X } from 'lucide-react';
 
 import { downloadBlob } from '@/lib/export/encode';
 import type { Document as EditorDocument } from '@/model/Document';
@@ -61,8 +61,7 @@ import {
 import { useProjectPhotoQuery } from './useProjectPhotoQuery';
 import { ProjectPhotoFilterBar } from './ProjectPhotoFilterBar';
 import { projectPhotoHitNeedsReset } from './projectPhotoQueryModel';
-import { PROJECT_PHOTO_QUERY_COPY, projectPhotoRemoveRejectsBody, projectPhotoShownCount } from './projectPhotoQueryCopy';
-import { PROJECT_COLOR_HEX, PROJECT_COLOR_TAGS } from './projectColor';
+import { PROJECT_PHOTO_QUERY_COPY, projectPhotoRemoveRejectsBody } from './projectPhotoQueryCopy';
 import { CloudBackupSection, PlaceholderDownloadButton } from './SyncControls';
 import { CLOUD_BACKUP_CHECKING } from './syncCopy';
 import { retainedCloudCopyState } from './syncModel';
@@ -103,7 +102,8 @@ import { ProjectBatchExportStatus } from './ProjectBatchExportStatus';
 import { PROJECT_BATCH_EXPORT_COPY } from './projectBatchExportCopy';
 import { ProjectDocumentSelectionInspector } from './ProjectDocumentSelectionInspector';
 import { useProjectDocumentSelection, type ProjectSelectionExport } from './useProjectDocumentSelection';
-import { ProjectDocumentSelectionToolbar } from './ProjectDocumentSelectionToolbar';
+import { ProjectDocumentSelectionToggle, ProjectDocumentSelectionToolbar } from './ProjectDocumentSelectionToolbar';
+import { ProjectOptionsMenu, type ProjectOptionsAction } from './ProjectOptionsMenu';
 import { useProjectSubsetWorkflow } from './useProjectSubsetWorkflow';
 import { useProjectCollectionAppendWorkflow } from './useProjectCollectionAppendWorkflow';
 import { PROJECT_COLLECTION_APPEND_COPY } from './projectCollectionAppendCopy';
@@ -186,32 +186,6 @@ const ProjectContextReturnMount = lazy(() => import('@/ui/projects/projectContex
   .then(module => module.loadProjectContextReturnMountV1())
   .catch(() => ({ default: ProjectContextLoadFailure })));
 
-/** Keep unavailable project actions in the Tab order and explain their prerequisite. */
-const DisabledProjectAction = forwardRef<HTMLSpanElement, {
-  ariaLabel: string;
-  children: ReactNode;
-  className: string;
-  dataAttributes: Record<`data-${string}`, string | boolean | undefined>;
-}>(function DisabledProjectAction({
-  ariaLabel,
-  children,
-  className,
-  dataAttributes,
-}, ref) {
-  return (
-    <span
-      aria-disabled="true"
-      aria-label={ariaLabel}
-      className={className + ' cursor-not-allowed opacity-40 hover:bg-transparent hover:text-secondary'}
-      ref={ref}
-      role="button"
-      tabIndex={0}
-      {...dataAttributes}
-    >
-      {children}
-    </span>
-  );
-});
 
 // ── 2. Project Constants and Visibility ───────────────────────────────────────
 
@@ -1309,6 +1283,35 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
   const filterActive = photoQuery.active;
   const canPickFolder = supportsDirectoryPicker();
   const ingestBusy = ingestPhase !== null;
+  // The Project options menu's secondary actions keep the names, refusals and data hooks they had as buttons.
+  const exportRefusal = openSessionBlocked ? PROJECT_BUSY_REFUSAL : project.documents.length === 0 ? PROJECT_ARCHIVE_RECEIPT_COPY.addDocument : null;
+  const addCurrentLabel = PROJECT_DETAIL_COPY.addCurrentLabel(activeDocumentName);
+  const selectionToggle = <ProjectDocumentSelectionToggle busy={working} enabled={selection.enabled} onToggle={selection.toggleMode} triggerRef={selectionTriggerRef} />;
+  const projectOptionActions: ProjectOptionsAction[] = [
+    {
+      key: 'add-current', label: addCurrentLabel,
+      ariaLabel: canAddCurrent ? addCurrentLabel : refusedProjectControlName(addCurrentLabel, working ? PROJECT_BUSY_REFUSAL : null),
+      detail: working ? PROJECT_BUSY_REFUSAL : canAddCurrent ? undefined : 'Open or create a document before adding it',
+      refused: !canAddCurrent, dataAttribute: 'data-project-add-current', onSelect: () => void handleAddCurrent(),
+    },
+    {
+      key: 'add-files', label: 'Add files…', ariaLabel: ingestBusy ? 'Add files' : undefined,
+      detail: ingestBusy ? 'Finish adding files before adding more.' : undefined,
+      refused: ingestBusy, dataAttribute: 'data-project-ingest-add-files', onSelect: () => void handleAddFiles(),
+    },
+    {
+      key: 'add-folder', label: 'Add folder…', ariaLabel: ingestBusy || !canPickFolder ? 'Add folder' : undefined,
+      detail: ingestBusy ? 'Finish adding files before adding a folder.' : canPickFolder ? addFolderTooltip() : 'Folder import needs a Chromium browser',
+      refused: ingestBusy || !canPickFolder, dataAttribute: 'data-project-ingest-add-folder', onSelect: () => void handleAddFolder(),
+    },
+    {
+      key: 'export', label: exportBusy ? 'Exporting…' : 'Export project…',
+      ariaLabel: refusedProjectControlName('Export project', exportRefusal),
+      detail: exportRefusal ?? undefined,
+      refused: exportRefusal !== null, dataAttribute: 'data-project-export-archive',
+      onSelect: () => { if (archiveExportTriggerRef.current) handleExportProject(archiveExportTriggerRef.current); },
+    },
+  ];
 
   return (
     <div
@@ -1359,13 +1362,12 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
           </span>
         </div>
       ) : null}
-      {/* Header: Back, inline title, compact color chips, Delete — one row.
-          (IMP10 D1) Documents lead this view now; the color swatches compact into
-          the header using the ProjectsSection h-4 w-4 chip idiom. */}
+      {/* Title row: Back, the inline title, AI & Automation, Continue This Project and one Project
+          options menu holding the colour label, rename, delete and the secondary actions. */}
       <div className="flex flex-wrap items-center gap-2">
         <button
           aria-label="Back to all projects"
-          className="focus-ring inline-flex h-7 items-center gap-1.5 rounded border border-border bg-panel-raised px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-hover"
+          className="focus-ring inline-flex h-8 items-center gap-1.5 rounded border border-border bg-panel-raised px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-hover"
           data-project-detail-back="true"
           onClick={onBack}
           type="button"
@@ -1377,7 +1379,7 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
           aria-label="Project title"
           aria-describedby={rename.view && rename.view.phase !== 'draft' ? 'project-detail-rename-outcome' : undefined}
           aria-busy={rename.busy}
-          className="focus-ring h-8 min-w-0 flex-1 rounded border border-transparent bg-transparent px-2 text-[15px] font-semibold text-primary hover:border-border focus:border-border focus:bg-input"
+          className="focus-ring h-8 min-w-[10rem] flex-1 rounded border border-transparent bg-transparent px-2 text-[15px] font-semibold text-primary hover:border-border focus:border-border focus:bg-input"
           data-project-detail-title="true"
           onBlur={commitTitle}
           onChange={(event) => {
@@ -1410,70 +1412,43 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
           readOnly={rename.readOnly}
           value={rename.view?.name ?? project.name}
         />
-        {/* Compact color chips (h-4 w-4), matching ProjectsSection's filter dots.
-            Every "Set project color …" aria-label + data-project-color attr is
-            preserved so projects-browser's aria-pressed assertion survives. */}
-        <div className="flex flex-wrap items-center gap-1" data-project-color-row="true" role="group" aria-label="Project color">
-          {PROJECT_COLOR_TAGS.map((tag) => (
+        {project.documents.length > 0 ? (
+          <Tooltip content={ingestBusy ? AUTOMATE_PROJECT_INGEST_BUSY_REASON : PROJECT_AUTOMATION_LAUNCH_TOOLTIP} side="bottom">
+            {/* A refused launch stays a focusable button whose name states the prerequisite. */}
             <button
-              aria-label={`Set project color ${tag}`}
-              aria-pressed={project.colorTag === tag}
-              className={
-                'focus-ring grid h-6 w-6 place-items-center rounded-full transition-transform duration-150 ease-pro hover:scale-110 [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10 '
-              }
-              data-project-color={tag}
-              key={tag}
+              aria-disabled={canAutomateProject(project.documents.length, ingestBusy) ? undefined : true}
+              aria-label={canAutomateProject(project.documents.length, ingestBusy) ? PROJECT_AUTOMATION_LAUNCH_ACCESSIBLE_NAME : `${PROJECT_AUTOMATION_LAUNCH_ACCESSIBLE_NAME} unavailable: ${AUTOMATE_PROJECT_INGEST_BUSY_REASON}`}
+              className="focus-ring inline-flex h-11 shrink-0 items-center gap-1.5 rounded border border-border bg-input px-3 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-40 sm:h-8 [@media(pointer:coarse)]:h-11"
+              data-project-automation-open="true"
               onClick={() => {
-                void setProjectColor(project.id, tag).catch(() => {
-                  actions?.showToast(PROJECT_DETAIL_COPY.colorSaveFailed(project.name), 'error');
-                });
+                if (!canAutomateProject(project.documents.length, ingestBusy) || ingestOwnerRef.current || shownProjectIdRef.current !== project.id || cardIngest?.hasRequest(project.id)) return;
+                openProjectAutomation(project.id);
               }}
               type="button"
             >
-              <span
-                aria-hidden="true"
-                className={
-                  'h-4 w-4 rounded-full border ' +
-                  (project.colorTag === tag ? 'border-primary ring-2 ring-accent' : 'border-border')
-                }
-                style={{ backgroundColor: PROJECT_COLOR_HEX[tag] }}
-              />
+              <Sparkles aria-hidden="true" className="h-3.5 w-3.5" />
+              {PROJECT_AUTOMATION_LAUNCH_LABEL}
             </button>
-          ))}
-          <button
-            aria-label="Set project color none"
-            aria-pressed={!project.colorTag}
-            className={
-              'focus-ring grid h-6 w-6 place-items-center rounded-full transition-transform duration-150 ease-pro hover:scale-110 [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10 '
-            }
-            data-project-color-none="true"
-            onClick={() => {
-              void setProjectColor(project.id, null).catch(() => {
-                actions?.showToast(PROJECT_DETAIL_COPY.colorSaveFailed(project.name), 'error');
-              });
-            }}
-            type="button"
-          >
-            <span
-              aria-hidden="true"
-              className={
-                'grid h-4 w-4 place-items-center rounded-full border text-muted ' +
-                (!project.colorTag ? 'border-primary ring-2 ring-accent' : 'border-border')
-              }
-            >
-              <X aria-hidden="true" className="h-2.5 w-2.5" />
-            </span>
-          </button>
-        </div>
-        <button
-          aria-label="Delete project"
-          className="focus-ring inline-flex h-7 w-7 items-center justify-center rounded border border-transparent text-secondary transition-colors duration-150 ease-pro hover:border-danger hover:bg-danger-surface hover:text-danger"
-          data-project-detail-delete="true"
-          onClick={openDeleteDialog}
-          type="button"
-        >
-          <Trash2 aria-hidden="true" className="h-4 w-4" />
-        </button>
+          </Tooltip>
+        ) : null}
+        <button type="button" aria-expanded={contextOpen} aria-controls="project-context-return"
+          className="focus-ring inline-flex h-8 shrink-0 items-center rounded border border-action-border bg-action px-3 text-[12px] font-semibold text-white transition-colors duration-150 ease-pro hover:bg-action-hover [@media(pointer:coarse)]:min-h-11"
+          onClick={() => setContextOpen(open => !open)}>{PROJECT_CONTEXT_RETURN_COPY.title}</button>
+        <ProjectOptionsMenu
+          actions={projectOptionActions}
+          colorTag={project.colorTag}
+          onColor={(colorTag) => {
+            void setProjectColor(project.id, colorTag).catch(() => {
+              actions?.showToast(PROJECT_DETAIL_COPY.colorSaveFailed(project.name), 'error');
+            });
+          }}
+          onDelete={openDeleteDialog}
+          onRename={() => {
+            const title = detailTitleRef.current;
+            if (title && !title.readOnly) title.select();
+          }}
+          triggerRef={archiveExportTriggerRef}
+        />
       </div>
 
       {rename.view && rename.view.phase !== 'draft' ? <div className="mt-3 space-y-2">
@@ -1483,130 +1458,11 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
           onClick={rename.close} type="button">{PROJECT_RENAME_COPY.close}</button> : null}
       </div> : null}
 
-      {/* Documents grid — leads the view (IMP10 D1) so photos are the subject */}
-      <div className="mt-5 flex flex-wrap items-center justify-between gap-2">
-        <h3 className="text-[12px] font-semibold text-primary">Documents</h3>
-        <div className="flex flex-wrap items-center justify-end gap-2">
-          {project.documents.length > 0 ? (
-            <Tooltip content={ingestBusy ? AUTOMATE_PROJECT_INGEST_BUSY_REASON : PROJECT_AUTOMATION_LAUNCH_TOOLTIP} side="left">
-              {canAutomateProject(project.documents.length, ingestBusy) ? <button
-                aria-label={PROJECT_AUTOMATION_LAUNCH_ACCESSIBLE_NAME}
-                className="focus-ring inline-flex h-11 items-center gap-1.5 rounded border border-accent-muted bg-accent-muted px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-action hover:ring-1 hover:ring-inset hover:ring-action-border hover:text-white sm:h-9 [@media(pointer:coarse)]:h-11"
-                data-project-automation-open="true"
-                onClick={() => {
-                  if (ingestOwnerRef.current || shownProjectIdRef.current !== project.id || cardIngest?.hasRequest(project.id)) return;
-                  openProjectAutomation(project.id);
-                }}
-                type="button"
-              >
-                <Sparkles aria-hidden="true" className="h-3.5 w-3.5" />
-                {PROJECT_AUTOMATION_LAUNCH_LABEL}
-              </button> : <DisabledProjectAction
-                ariaLabel={`${PROJECT_AUTOMATION_LAUNCH_ACCESSIBLE_NAME} unavailable: ${AUTOMATE_PROJECT_INGEST_BUSY_REASON}`}
-                className="focus-ring inline-flex h-11 items-center gap-1.5 rounded border border-accent-muted bg-accent-muted px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro sm:h-9 [@media(pointer:coarse)]:h-11"
-                dataAttributes={{ 'data-project-automation-open': 'true' }}
-              >
-                <Sparkles aria-hidden="true" className="h-3.5 w-3.5" />
-                {PROJECT_AUTOMATION_LAUNCH_LABEL}
-              </DisabledProjectAction>}
-            </Tooltip>
-          ) : null}
-          {visibleDocuments.length > 0 ? (
-            <Tooltip content={photoQueryCullTooltip(photoQuery.query, visibleDocuments.length)} side="left">
-              <button
-                aria-label="Cull documents"
-                className="focus-ring inline-flex h-7 items-center gap-1.5 rounded border border-border bg-input px-2.5 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
-                data-cull-open="true"
-                onClick={() => { if (visibleDocuments.length > 0) openCull(project.id, 0, visibleDocuments.map((ref) => ref.id)); }}
-                type="button"
-              >
-                <Eye aria-hidden="true" className="h-3.5 w-3.5" />
-                Cull
-              </button>
-            </Tooltip>
-          ) : null}
-          {/* IMP9 pillar 1: bulk ingest without opening tabs. */}
-          <Tooltip content={ingestBusy ? 'Finish adding files before adding more.' : 'Add image files to this project'} side="left">
-            {ingestBusy ? <DisabledProjectAction
-              ariaLabel="Add files"
-              className="focus-ring inline-flex h-7 items-center gap-1.5 rounded border border-border bg-input px-2.5 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro"
-              dataAttributes={{ 'data-project-ingest-add-files': 'true' }}
-            >
-              <FilePlus2 aria-hidden="true" className="h-3.5 w-3.5" />
-              Add files…
-            </DisabledProjectAction> : <button
-              className="focus-ring inline-flex h-7 items-center gap-1.5 rounded border border-border bg-input px-2.5 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
-              data-project-ingest-add-files="true"
-              onClick={() => void handleAddFiles()}
-              type="button"
-            >
-              <FilePlus2 aria-hidden="true" className="h-3.5 w-3.5" />
-              Add files…
-            </button>}
-          </Tooltip>
-          <Tooltip content={ingestBusy ? 'Finish adding files before adding a folder.' : canPickFolder ? addFolderTooltip() : 'Folder import needs a Chromium browser'} side="left">
-            {ingestBusy || !canPickFolder ? <DisabledProjectAction
-              ariaLabel="Add folder"
-              className="focus-ring inline-flex h-7 items-center gap-1.5 rounded border border-border bg-input px-2.5 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro"
-              dataAttributes={{ 'data-project-ingest-add-folder': 'true' }}
-            >
-              <FolderPlus aria-hidden="true" className="h-3.5 w-3.5" />
-              Add folder…
-            </DisabledProjectAction> : <button
-              className="focus-ring inline-flex h-7 items-center gap-1.5 rounded border border-border bg-input px-2.5 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
-              data-project-ingest-add-folder="true"
-              onClick={() => void handleAddFolder()}
-              type="button"
-            >
-              <FolderPlus aria-hidden="true" className="h-3.5 w-3.5" />
-              Add folder…
-            </button>}
-          </Tooltip>
-          {/* IMP9 pillar 5: one-file portable project export. */}
-          <Tooltip content={exportBusy ? 'Finish exporting this project before starting another export.' : openSessionBlocked ? PROJECT_BUSY_REFUSAL : project.documents.length === 0 ? 'Add a document before exporting this project.' : 'Export this project as a portable .gimpshoproj file'} side="left">
-            <button
-              aria-label={refusedProjectControlName('Export project', openSessionBlocked ? PROJECT_BUSY_REFUSAL : project.documents.length === 0 ? PROJECT_ARCHIVE_RECEIPT_COPY.addDocument : null)}
-              aria-disabled={openSessionBlocked || project.documents.length === 0}
-              className="focus-ring inline-flex h-7 items-center gap-1.5 rounded border border-border bg-input px-2.5 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-40"
-              data-project-export-archive="true"
-              onClick={event => handleExportProject(event.currentTarget)}
-              ref={archiveExportTriggerRef}
-              type="button"
-            >
-              <Package aria-hidden="true" className="h-3.5 w-3.5" />
-              {exportBusy ? 'Exporting…' : 'Export project…'}
-            </button>
-          </Tooltip>
-          <Tooltip content={working ? PROJECT_BUSY_REFUSAL : canAddCurrent ? PROJECT_DETAIL_COPY.addCurrentTooltip(activeDocumentName) : 'Open or create a document before adding it'} side="left">
-            {!canAddCurrent ? <DisabledProjectAction
-              ariaLabel={refusedProjectControlName(PROJECT_DETAIL_COPY.addCurrentLabel(activeDocumentName), working ? PROJECT_BUSY_REFUSAL : null)}
-              className="focus-ring inline-flex h-7 items-center gap-1.5 rounded border border-accent-muted bg-accent-muted px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro"
-              dataAttributes={{ 'data-project-add-current': 'true' }}
-            >
-              <ImagePlus aria-hidden="true" className="h-3.5 w-3.5" />
-              {PROJECT_DETAIL_COPY.addCurrentLabel(activeDocumentName)}
-            </DisabledProjectAction> : <button
-              aria-label={PROJECT_DETAIL_COPY.addCurrentLabel(activeDocumentName)}
-              className="focus-ring inline-flex h-7 items-center gap-1.5 rounded border border-accent-muted bg-accent-muted px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-action hover:ring-1 hover:ring-inset hover:ring-action-border hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
-              data-project-add-current="true"
-              onClick={() => void handleAddCurrent()}
-              type="button"
-            >
-              <ImagePlus aria-hidden="true" className="h-3.5 w-3.5" />
-              {PROJECT_DETAIL_COPY.addCurrentLabel(activeDocumentName)}
-            </button>}
-          </Tooltip>
-        </div>
-      </div>
-
-      <section className="mt-5 overflow-hidden rounded border border-border bg-input" data-project-context-section="true">
-        <button type="button" aria-expanded={contextOpen} aria-controls="project-context-return"
-          className="focus-ring flex min-h-11 w-full items-center gap-2 bg-panel-raised px-3 py-2 text-left text-[12px] text-primary hover:bg-hover"
-          onClick={() => setContextOpen(open => !open)}>{PROJECT_CONTEXT_RETURN_COPY.title}</button>
-        {contextOpen && <div id="project-context-return"><Suspense fallback={<p role="status" className="p-3 text-[12px] text-secondary">{PROJECT_CONTEXT_RETURN_COPY.loading}</p>}>
+      {contextOpen ? <section className="mt-3 overflow-hidden rounded border border-border bg-input" data-project-context-section="true" id="project-context-return">
+        <Suspense fallback={<p role="status" className="p-3 text-[12px] text-secondary">{PROJECT_CONTEXT_RETURN_COPY.loading}</p>}>
           <ProjectContextReturnMount key={project.id} project={project} onNavigateToAsk={() => useEditorStore.getState().leaveHubForAsk()} />
-        </Suspense></div>}
-      </section>
+        </Suspense>
+      </section> : null}
 
       {/* One import owner carries preparation, adding and file-boundary Stop. */}
       {ingestPhase ? (
@@ -1638,26 +1494,43 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
         </div>
       ) : null}
 
-      {/* Discovery and sort share one projection for every shown-document action. */}
-      {project.documents.length > 0 ? (
-        <div>
+      {/* Filter, count, cull, sort and Select Documents share one row; every shown-document action
+          reads the same projection. */}
+      <div className="mt-3">
+        {project.documents.length > 0 ? (
           <ProjectPhotoFilterBar key={project.id} query={photoQuery.query} active={photoQuery.active} expanded={photoQuery.expanded}
             dateError={photoQuery.dateError} cameraOptions={photoQuery.cameraOptions} shown={visibleDocuments.length}
             total={project.documents.length} sourceInventory={photoQuery.sourceInventory} titleInputRef={photoQuery.titleInputRef}
             onChange={patch => { tileCull.cancelFocus(); photoQuery.change(patch); }}
-            onClear={() => { tileCull.cancelFocus(); photoQuery.clear(); }} onExpandedChange={photoQuery.setExpanded} resetVersion={photoQuery.resetVersion} />
-          <div className="mt-2 flex items-center justify-end gap-1.5" data-doc-sort="true">
-            <span className="text-[10px] uppercase tracking-wide text-muted">Sort</span>
-            <Select
-              className="h-6 [@media(pointer:coarse)]:min-h-11"
-              label="Sort documents"
-              onChange={(value) => { tileCull.cancelFocus(); setDocSort(value as DocumentSortOrder); }}
-              options={DOCUMENT_SORT_OPTIONS}
-              value={docSort}
-            />
-          </div>
-        </div>
-      ) : null}
+            onClear={() => { tileCull.cancelFocus(); photoQuery.clear(); }} onExpandedChange={photoQuery.setExpanded} resetVersion={photoQuery.resetVersion}>
+            {visibleDocuments.length > 0 ? (
+              <Tooltip content={photoQueryCullTooltip(photoQuery.query, visibleDocuments.length)} side="bottom">
+                <button
+                  aria-label="Cull documents"
+                  className="focus-ring inline-flex h-8 items-center gap-1.5 rounded border border-border bg-input px-2.5 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+                  data-cull-open="true"
+                  onClick={() => { if (visibleDocuments.length > 0) openCull(project.id, 0, visibleDocuments.map((ref) => ref.id)); }}
+                  type="button"
+                >
+                  <Eye aria-hidden="true" className="h-3.5 w-3.5" />
+                  Cull
+                </button>
+              </Tooltip>
+            ) : null}
+            <div className="flex items-center gap-1.5" data-doc-sort="true">
+              <span className="text-[10px] uppercase tracking-wide text-muted">Sort</span>
+              <Select
+                className="h-8 [@media(pointer:coarse)]:min-h-11"
+                label="Sort documents"
+                onChange={(value) => { tileCull.cancelFocus(); setDocSort(value as DocumentSortOrder); }}
+                options={DOCUMENT_SORT_OPTIONS}
+                value={docSort}
+              />
+            </div>
+            {selectionToggle}
+          </ProjectPhotoFilterBar>
+        ) : selectionToggle}
+      </div>
 
       {/* The batch bar exports the projection; reject removal always names its whole-project scope. */}
       {filterActive ? (
@@ -1665,9 +1538,7 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
           className="mt-2 flex flex-wrap items-center gap-2 rounded border border-border bg-input px-2.5 py-1.5"
           data-doc-batch-bar="true"
         >
-          <span className="numeric text-[11px] text-muted" data-doc-batch-count="true">
-            {projectPhotoShownCount(visibleDocuments.length, project.documents.length)}
-          </span>
+          {/* The shown count sits in the filter row directly above; the bar holds only its actions. */}
           <div className="ml-auto flex flex-wrap items-center gap-1.5">
             <button
               aria-label={photoQueryBatchExportLabel(photoQuery.query)}
@@ -1750,7 +1621,7 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
         }}
         enabled={selection.enabled} total={selection.ids.size} hidden={selection.ids.size - visibleSelectedCount}
         busy={working} canExport={actions !== null} triggerRef={selectionTriggerRef} isCurrentView={selection.isCurrentView}
-        onToggle={selection.toggleMode} onSelectShown={() => selection.selectShown(visibleDocuments)} onClear={selection.clear}
+        onSelectShown={() => selection.selectShown(visibleDocuments)} onClear={selection.clear}
         onReveal={photoQuery.clear}
         onCull={() => {
           if (documentWorkRef.current) return;
