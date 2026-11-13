@@ -9,6 +9,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
 import { TooltipProvider } from '@/ui/primitives';
 import { LayersPanel } from './LayersPanel';
+import { LAYER_FIND_TOOLS_COPY as FIND_COPY } from './layerFindTools';
 import { selectedLayersOutsideFilteredViewNotice } from './layerSelectionFilterCopy';
 
 const bottom = createRasterLayer({ id: 'safety-bottom', name: 'Background', width: 20, height: 20 });
@@ -68,6 +69,7 @@ describe('Layers panel editing safety', () => {
     const user = userEvent.setup();
     renderPanel();
     const historyCount = useEditorStore.getState().history.undoStack.length;
+    await user.click(screen.getByRole('button', { name: FIND_COPY.reveal }));
     const search = screen.getByRole('searchbox', { name: 'Search layers' });
 
     await user.type(search, 'Background');

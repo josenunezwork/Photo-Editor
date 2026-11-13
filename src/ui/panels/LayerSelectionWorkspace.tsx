@@ -31,6 +31,8 @@ interface Props {
   readonly filterKey: string;
   readonly setLayerSelection: (ids: readonly string[], activeId?: string) => void;
   readonly clearFilters: () => void;
+  /** Select/Add Matches follow the panel's find tools; the review row needs a selection of more than one layer. */
+  readonly showMatches: boolean;
 }
 
 interface SelectionWitness extends Omit<LayerSelectionWorkspaceContext, 'document'> {
@@ -104,7 +106,7 @@ function restoreRemovalFocus(claim: RemovalFocus, context: LayerSelectionWorkspa
 
 /** The selected-member list is independent of the layer treegrid and never navigates its rows. */
 export function LayerSelectionWorkspace({
-  context, matchingLayerIds, displayedLayerIds, filterActive, filterKey, setLayerSelection, clearFilters,
+  context, matchingLayerIds, displayedLayerIds, filterActive, filterKey, setLayerSelection, clearFilters, showMatches,
 }: Props) {
   const [expanded, setExpanded] = useState(false);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
@@ -176,10 +178,14 @@ export function LayerSelectionWorkspace({
 
   const buttonClass = 'focus-ring min-h-7 rounded border border-border bg-panel px-2 text-[11px] text-primary transition-colors duration-150 ease-pro hover:bg-hover aria-disabled:opacity-60';
   const collectionUnavailable = !filterActive || matchingLayerIds.size === 0;
+  // An open review stays until collapsed, so removing a member down to one does not pull the list from under focus.
+  const showReview = context.selectedLayerIds.length > 1 || expanded;
+  // With nothing to show, only the live region stays mounted, so an outcome is still announced.
+  const empty = !showMatches && !showReview && !filterActive;
   return (
-    <section aria-label={COPY.review} className="shrink-0 overflow-hidden rounded border border-border bg-input" data-layer-selection-workspace="true"
+    <section aria-label={empty ? undefined : COPY.review} className={empty ? 'sr-only' : 'shrink-0 overflow-hidden rounded border border-border bg-input'} data-layer-selection-workspace="true"
       onFocusCapture={retireFocus} onKeyDownCapture={retireFocus} onPointerDownCapture={retireFocus}>
-      <div className="flex flex-wrap items-center gap-1 px-2 py-1.5">
+      {showMatches ? <div className="flex flex-wrap items-center gap-1 px-2 py-1.5">
         <Tooltip content={filterActive ? COPY.collectScope : COPY.filtersRequired}>
           <button aria-disabled={collectionUnavailable} className={buttonClass}
             onClick={(event) => runSelection({ kind: 'select' }, event.currentTarget)} type="button">
@@ -193,13 +199,13 @@ export function LayerSelectionWorkspace({
           </button>
         </Tooltip>
         {filterActive ? <span className="text-[11px] text-secondary">{layerSelectionMatchCount(matchingLayerIds.size)}</span> : null}
-      </div>
-      <button aria-controls={expanded ? listId : undefined} aria-expanded={expanded}
-        className="focus-ring flex min-h-7 w-full items-center gap-1 border-t border-border px-2 text-left text-[11px] text-primary transition-colors duration-150 ease-pro hover:bg-hover"
+      </div> : null}
+      {showReview ? <button aria-controls={expanded ? listId : undefined} aria-expanded={expanded}
+        className={'focus-ring flex min-h-7 w-full items-center gap-1 px-2 text-left text-[11px] text-primary transition-colors duration-150 ease-pro hover:bg-hover' + (showMatches ? ' border-t border-border' : '')}
         data-selection-disclosure="true" onClick={() => { retireFocus(); setExpanded((value) => !value); }} type="button">
         <ChevronDown aria-hidden="true" className={'h-3.5 w-3.5 shrink-0 transition-transform duration-150 ease-pro' + (expanded ? ' rotate-180' : '')} />
         <span>{layerSelectionReviewLabel(context.selectedLayerIds.length)}</span>
-      </button>
+      </button> : null}
       {expanded && projection ? (
         <div className="border-t border-border" id={listId}>
           <p className="px-2 pt-1.5 text-[11px] leading-4 text-secondary">{COPY.targetScope}</p>
