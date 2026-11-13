@@ -349,139 +349,169 @@ afterEach(() => {
   ResizeObserverMock.callbacks.clear();
 });
 
-describe('ToolOptionsBar overflow navigation', () => {
-  it('reveals named navigation only when dense controls overflow, preserves controls, and follows scrolling and resizing', async () => {
-    const user = userEvent.setup();
-    renderReadyBar('brush');
+describe('ToolOptionsBar overflow into More', () => {
+  const GROUP_WIDTH = 100;
+  const FIXED_WIDTH = 400;
+  const MORE_WIDTH = 60;
 
-    const viewport = screen.getByRole('region', { name: toolOptionsBarCopy.controlsLabel('Brush') }).querySelector('[class*="overflow-x-auto"]');
+  /**
+   * jsdom lays nothing out, so the row's geometry is modelled: every movable
+   * group is 100 px, everything else in the row is 400 px, and the More button
+   * is 60 px. The bar measures the real elements it rendered, so a group that
+   * left for More stops counting toward the row the moment it leaves.
+   */
+  function layOutRow(viewportWidth: () => number) {
+    const region = screen.getByRole('region', { name: /tool options$/u });
+    const viewport = region.querySelector<HTMLElement>('[class*="overflow-x-auto"]');
+    const content = viewport?.firstElementChild as HTMLElement | null;
     expect(viewport).not.toBeNull();
-    const scrollBy = vi.fn();
-    Object.defineProperties(viewport!, {
-      clientWidth: { configurable: true, value: 240 },
-      scrollBy: { configurable: true, value: scrollBy },
-      scrollLeft: { configurable: true, value: 0, writable: true },
-      scrollWidth: { configurable: true, value: 720 },
+    expect(content).not.toBeNull();
+    Object.defineProperty(viewport!, 'clientWidth', { configurable: true, get: viewportWidth });
+    const rect = (width: number) => ({ bottom: 28, height: 28, left: 0, right: width, top: 0, width, x: 0, y: 0, toJSON: () => ({}) }) as DOMRect;
+    return vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      if (this === content) {
+        return rect(FIXED_WIDTH + content.querySelectorAll('[data-options-group]').length * GROUP_WIDTH);
+      }
+      if (this.hasAttribute('data-options-more')) {
+        return rect(MORE_WIDTH);
+      }
+      return rect(this.hasAttribute('data-options-group') && content?.contains(this) ? GROUP_WIDTH : 0);
     });
-    const bar = screen.getByRole('region', { name: toolOptionsBarCopy.controlsLabel('Brush') });
-    Object.defineProperty(bar, 'clientWidth', { configurable: true, value: 264 });
+  }
 
-    act(() => ResizeObserverMock.notify());
+  function barGroups(): string[] {
+    const region = screen.getByRole('region', { name: /tool options$/u });
+    return [...region.querySelectorAll('[class*="overflow-x-auto"] [data-options-group]')].map((element) => element.getAttribute('data-options-group') ?? '');
+  }
 
-    const previous = screen.getByRole('button', { name: toolOptionsBarCopy.previous }) as HTMLButtonElement;
-    const next = screen.getByRole('button', { name: toolOptionsBarCopy.next }) as HTMLButtonElement;
-    expect(previous.disabled).toBe(true);
-    expect(next.disabled).toBe(false);
-    expect(screen.getByRole('button', { name: brushTipTriggerName() })).not.toBeNull();
-    expect(screen.getByRole('slider', { name: 'Brush size' })).not.toBeNull();
-
-    await user.click(next);
-    expect(scrollBy).toHaveBeenCalledWith({ behavior: 'smooth', left: 180 });
-
-    Object.defineProperty(viewport!, 'scrollLeft', { configurable: true, value: 480, writable: true });
-    fireEvent.scroll(viewport!);
-    expect(previous.disabled).toBe(false);
-    expect(next.disabled).toBe(true);
-
-    Object.defineProperty(viewport!, 'clientWidth', { configurable: true, value: 576 });
-    Object.defineProperty(viewport!, 'scrollWidth', { configurable: true, value: 640 });
-    Object.defineProperty(bar, 'clientWidth', { configurable: true, value: 664 });
-    act(() => ResizeObserverMock.notify());
-    expect(screen.queryByRole('button', { name: toolOptionsBarCopy.previous })).toBeNull();
-    expect(screen.queryByRole('button', { name: toolOptionsBarCopy.next })).toBeNull();
-    expect(screen.getByRole('button', { name: brushTipTriggerName() })).not.toBeNull();
-
-    Object.defineProperty(viewport!, 'clientWidth', { configurable: true, value: 240 });
-    Object.defineProperty(viewport!, 'scrollWidth', { configurable: true, value: 720 });
-    Object.defineProperty(bar, 'clientWidth', { configurable: true, value: 264 });
-    act(() => ResizeObserverMock.notify());
-    expect(screen.getByRole('button', { name: toolOptionsBarCopy.previous })).not.toBeNull();
-
-    Object.defineProperty(viewport!, 'scrollLeft', { configurable: true, value: 480, writable: true });
-    fireEvent.scroll(viewport!);
-    setTool('pencil');
-    expect(viewport!.scrollLeft).toBe(0);
-    expect((screen.getByRole('button', { name: toolOptionsBarCopy.previous }) as HTMLButtonElement).disabled).toBe(true);
-  });
-
-  it('scrolls overflow controls immediately when reduced motion is requested', async () => {
-    const originalMatchMedia = Object.getOwnPropertyDescriptor(globalThis, 'matchMedia');
-    Object.defineProperty(globalThis, 'matchMedia', {
-      configurable: true,
-      value: vi.fn(() => ({ matches: true })),
-    });
+  it('moves whole groups into one More popover, rarest first, and brings them back when they fit', async () => {
+    const user = userEvent.setup();
+    let width = 600;
+    renderReadyBar('brush');
+    const rect = layOutRow(() => width);
 
     try {
-      const user = userEvent.setup();
-      renderReadyBar('brush');
-
-      const viewport = screen.getByRole('region', { name: toolOptionsBarCopy.controlsLabel('Brush') })
-        .querySelector('[class*="overflow-x-auto"]');
-      expect(viewport).not.toBeNull();
-      const scrollBy = vi.fn();
-      Object.defineProperties(viewport!, {
-        clientWidth: { configurable: true, value: 240 },
-        scrollBy: { configurable: true, value: scrollBy },
-        scrollLeft: { configurable: true, value: 0, writable: true },
-        scrollWidth: { configurable: true, value: 720 },
-      });
-      Object.defineProperty(screen.getByRole('region', { name: toolOptionsBarCopy.controlsLabel('Brush') }), 'clientWidth', {
-        configurable: true,
-        value: 264,
-      });
       act(() => ResizeObserverMock.notify());
 
-      await user.click(screen.getByRole('button', { name: toolOptionsBarCopy.next }));
+      // 400 + 8 x 100 needs 1200; at 600 six groups leave, in the family's order.
+      const region = screen.getByRole('region', { name: toolOptionsBarCopy.controlsLabel('Brush') });
+      expect(barGroups()).toEqual(['paint-hardness', 'paint-opacity']);
+      expect(within(region).getByRole('slider', { name: 'Brush size' })).not.toBeNull();
+      expect(within(region).getByRole('button', { name: brushTipTriggerName() })).not.toBeNull();
+      expect(within(region).queryByRole('slider', { name: 'Brush flow' })).toBeNull();
+      expect(within(region).queryByRole('button', { name: /previous tool options|next tool options/u })).toBeNull();
 
-      expect(scrollBy).toHaveBeenCalledWith({ behavior: 'auto', left: 180 });
+      const more = within(region).getByRole('button', { name: toolOptionsBarCopy.more });
+      expect(more.textContent).toContain(toolOptionsBarCopy.moreVisible);
+      await user.click(more);
+      expect(document.activeElement?.getAttribute('data-options-more-content')).toBe('');
+
+      // Same names, inside the same region, each group whole and labelled, in bar order.
+      const popover = within(region).getByRole('dialog', { name: toolOptionsBarCopy.moreLabel('Brush') });
+      const groups = within(popover).getAllByRole('group');
+      expect(groups.map((element) => element.getAttribute('data-options-group'))).toEqual([
+        'paint-blend-mode',
+        'paint-symmetry',
+        'paint-flow',
+        'paint-spacing',
+        'paint-smoothing',
+        'paint-guide',
+      ]);
+      expect(groups.map((element) => element.getAttribute('aria-label'))).toEqual(['Blend mode', 'Symmetry', 'Flow', 'Spacing', 'Smoothing', 'Recipe']);
+      const flow = within(popover).getByRole('slider', { name: 'Brush flow' });
+      expect(within(popover).getByRole('combobox', { name: 'Symmetry painting mode' })).not.toBeNull();
+      expect(within(popover).getByRole('spinbutton', { name: 'Brush spacing' })).not.toBeNull();
+
+      // Reachable and usable from the keyboard; Escape hands focus back to More.
+      act(() => flow.focus());
+      const before = useEditorStore.getState().toolOptions.brushFlow;
+      fireEvent.keyDown(flow, { key: 'ArrowRight' });
+      expect(useEditorStore.getState().toolOptions.brushFlow).toBe(before + 1);
+      // The panel takes focus on open (not a control whose tooltip would take
+      // the first Escape), so one Escape closes it and returns to More.
+      act(() => popover.focus());
+      await user.keyboard('{Escape}');
+      expect(within(region).queryByRole('dialog')).toBeNull();
+      expect(document.activeElement).toBe(more);
+
+      // Room again: the groups come back, last out first in, and More goes.
+      width = 1200;
+      act(() => ResizeObserverMock.notify());
+      expect(barGroups()).toEqual([
+        'paint-blend-mode',
+        'paint-symmetry',
+        'paint-hardness',
+        'paint-opacity',
+        'paint-flow',
+        'paint-spacing',
+        'paint-smoothing',
+        'paint-guide',
+      ]);
+      expect(within(region).queryByRole('button', { name: toolOptionsBarCopy.more })).toBeNull();
     } finally {
-      if (originalMatchMedia) {
-        Object.defineProperty(globalThis, 'matchMedia', originalMatchMedia);
-      } else {
-        Reflect.deleteProperty(globalThis, 'matchMedia');
-      }
+      rect.mockRestore();
+    }
+  });
+
+  it('never moves a group out while More is open, and starts each tool from a full bar', async () => {
+    const user = userEvent.setup();
+    let width = 1100;
+    renderReadyBar('brush');
+    const rect = layOutRow(() => width);
+
+    try {
+      act(() => ResizeObserverMock.notify());
+      expect(barGroups()).not.toContain('paint-guide');
+      await user.click(screen.getByRole('button', { name: toolOptionsBarCopy.more }));
+
+      width = 500;
+      act(() => ResizeObserverMock.notify());
+      expect(barGroups()).toHaveLength(7);
+
+      setTool('text');
+      expect(screen.queryByRole('dialog')).toBeNull();
+      // Text's own list, measured afresh: the font is the last group to leave.
+      expect(barGroups()).toEqual(['text-font']);
+      width = 1000;
+      act(() => ResizeObserverMock.notify());
+      expect(barGroups()).toEqual(['text-style-preset', 'text-font', 'text-line-height', 'text-tracking', 'text-emphasis', 'text-alignment']);
+      expect(screen.getByRole('textbox')).not.toBeNull();
+      expect(screen.getByRole('spinbutton', { name: 'Text font size' })).not.toBeNull();
+    } finally {
+      rect.mockRestore();
     }
   });
 });
 
 describe('ToolOptionsBar identity block density', () => {
-  // jsdom applies no media queries, so the literal class text IS the guard:
-  // the two renderings of this block drifted precisely because only the one a
-  // user never sees was responsive.
-  it('hands the row back to the controls at phone widths, as the empty state already does', () => {
+  // The block sits in the row the controls share, so anything it carries is
+  // width a control cannot have. It names the tool; the shortcut is in its
+  // name, its tooltip and aria-keyshortcuts. The "Options" chip restated the
+  // region's own name and the 178 px floor only aligned an empty column.
+  it('names the tool and nothing else the region or tooltip already says', () => {
     renderReadyBar('brush');
 
     const identity = screen.getByLabelText(`Brush tool, shortcut ${TOOL_SHORTCUTS.brush}`);
-    const empty = identity.className;
-
-    expect(empty).toContain('min-w-0');
-    expect(empty).toContain('min-[640px]:min-w-[178px]');
-    // An unconditional floor is what cost the row its first control at 375.
-    expect(empty).not.toMatch(/(?<!:)min-w-\[178px\]/);
+    expect(identity.className).toContain('min-w-0');
+    expect(identity.className).not.toMatch(/min-w-\[/u);
     expect(within(identity).getByText(TOOL_LABELS.brush).className).toContain('truncate');
-
-    const chip = within(identity).getByText('Options');
-    expect(chip.className).toContain('hidden');
-    expect(chip.className).toContain('min-[440px]:inline');
-
-    const shortcut = within(identity).getByText(TOOL_SHORTCUTS.brush);
-    expect(shortcut.className).toContain('hidden');
-    expect(shortcut.className).toContain('min-[520px]:inline');
+    expect(identity.textContent).toBe(TOOL_LABELS.brush);
+    expect(within(identity).queryByText('Options')).toBeNull();
+    expect(identity.querySelector('kbd')).toBeNull();
+    expect(identity.getAttribute('aria-keyshortcuts')).not.toBeNull();
   });
 
-  it('gates the block the same way whether or not a document is open', () => {
+  it('renders the same block whether or not a document is open', () => {
     useEditorStore.getState().setActiveTool('brush');
     const empty = renderBar();
-    const emptyIdentity = screen.getByLabelText(`Brush tool, shortcut ${TOOL_SHORTCUTS.brush}`);
-    const emptyChip = within(emptyIdentity).getByText('Options').className;
-    const emptyShortcut = within(emptyIdentity).getByText(TOOL_SHORTCUTS.brush).className;
+    const emptyText = screen.getByLabelText(`Brush tool, shortcut ${TOOL_SHORTCUTS.brush}`).textContent;
     empty.unmount();
 
     renderReadyBar('brush');
     const readyIdentity = screen.getByLabelText(`Brush tool, shortcut ${TOOL_SHORTCUTS.brush}`);
 
-    expect(within(readyIdentity).getByText('Options').className).toBe(emptyChip);
-    expect(within(readyIdentity).getByText(TOOL_SHORTCUTS.brush).className).toBe(emptyShortcut);
+    expect(readyIdentity.textContent).toBe(emptyText);
+    expect(readyIdentity.querySelector('kbd')).toBeNull();
   });
 });
 
@@ -1107,7 +1137,7 @@ describe('ToolOptionsBar magnetic lasso guidance', () => {
 });
 
 describe('Tool Options numeric identity', () => {
-  // The compact control rendered the figure twice inside 118px -- a role="slider"
+  // The compact control rendered the figure twice inside 118px (now 96px) -- a role="slider"
   // span that swallows typing, then the input that accepts it -- with a three
   // letter abbreviation wedged between them. Only the right copy was typeable and
   // it was the narrower of the two.
@@ -1118,7 +1148,7 @@ describe('Tool Options numeric identity', () => {
     expect(grip).not.toBeNull();
 
     const row = grip?.parentElement;
-    expect(row?.className).toContain('w-[118px]');
+    expect(row?.className).toContain('w-[96px]');
     // The whole row's text is the abbreviation: the figure lives in the input,
     // which contributes no textContent.
     expect(row?.textContent).toBe('Thr');

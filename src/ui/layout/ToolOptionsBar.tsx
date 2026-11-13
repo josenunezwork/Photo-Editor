@@ -1,7 +1,7 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ChangeEvent, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ChangeEvent, type ReactNode, type RefObject } from 'react';
 
 import * as Popover from '@radix-ui/react-popover';
-import { AlignCenter, AlignLeft, AlignRight, ArrowLeft, ArrowRight, ArrowRightLeft, Bold, Copy, GripVertical, Image, Italic, Maximize2, Plus, RotateCcw, SlidersHorizontal, Trash2, Upload, ZoomIn, ZoomOut } from 'lucide-react';
+import { AlignCenter, AlignLeft, AlignRight, ArrowRightLeft, Bold, ChevronDown, Copy, GripVertical, Image, Italic, Maximize2, Plus, RotateCcw, SlidersHorizontal, Trash2, Upload, ZoomIn, ZoomOut } from 'lucide-react';
 import { clsx } from 'clsx';
 
 import type { BlendMode } from '@/model/types';
@@ -82,6 +82,7 @@ import { ConfirmDialog, DraftNumberInput, NumberInput, ScrubValue, Select, Separ
 import { escapeBelongsToActiveDraft } from '@/ui/primitives/draftInput';
 
 import { toolOptionsBarCopy } from './toolOptionsBarCopy';
+import { movableOptionGroups, nextOverflow, type ToolOptionsGroupId } from './toolOptionsOverflow';
 import { ToolGeometryControls } from './ToolGeometryControls';
 import { VectorAnchorGeometryHost } from './VectorAnchorGeometryHost';
 import { countNoun } from '@/lib/shell/copyFormat';
@@ -118,12 +119,6 @@ const aspectRatioOptions: Array<{ value: AspectRatioPreset; label: string }> = [
   { value: '3:2', label: '3:2' },
   { value: '16:9', label: '16:9' },
 ];
-const TOOL_OPTIONS_HORIZONTAL_PADDING_PX = 24;
-
-function toolOptionsScrollBehavior(): ScrollBehavior {
-  return globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
-}
-
 function nextGradientStopId(stops: readonly GradientStop[]): string {
   const prefix = `gradient-stop-${Date.now().toString(36)}`;
   const ids = new Set(stops.map((stop) => stop.id));
@@ -144,7 +139,13 @@ export function ToolOptionsBar() {
   const optionsBarRef = useRef<HTMLElement>(null);
   const optionsContentRef = useRef<HTMLDivElement>(null);
   const optionsViewportRef = useRef<HTMLDivElement>(null);
-  const [optionsOverflow, setOptionsOverflow] = useState({ atEnd: true, atStart: true, present: false });
+  const moreButtonRef = useRef<HTMLButtonElement>(null);
+  const groupWidthsRef = useRef(new Map<ToolOptionsGroupId, number>());
+  // The groups in More, in the order they left, for the tool they were
+  // measured on: a tool switch starts again from a full bar without an effect.
+  const [overflow, setOverflow] = useState<{ groups: readonly ToolOptionsGroupId[]; tool: string }>({ groups: [], tool: '' });
+  // Open for one tool: switching tools closes it without an effect.
+  const [moreOpenFor, setMoreOpenFor] = useState<string | null>(null);
   const actions = useCanvasActions();
   const document = useEditorStore((state) => state.document);
   const activeTool = useEditorStore((state) => state.activeTool);
@@ -190,86 +191,15 @@ export function ToolOptionsBar() {
     quickMaskActive,
   });
 
-  useEffect(() => {
-    const viewport = optionsViewportRef.current;
-
-    if (!viewport || !hasDocument) {
-      setOptionsOverflow((current) => (
-        current.atEnd && current.atStart && !current.present
-          ? current
-          : { atEnd: true, atStart: true, present: false }
-      ));
-      return;
-    }
-
-    const refreshOverflow = () => {
-      const availableWidth = Math.max(
-        viewport.clientWidth,
-        (optionsBarRef.current?.clientWidth ?? 0) - TOOL_OPTIONS_HORIZONTAL_PADDING_PX,
-      );
-      const maxScrollLeft = Math.max(0, viewport.scrollWidth - viewport.clientWidth);
-      const next = {
-        atEnd: viewport.scrollLeft >= maxScrollLeft - 1,
-        atStart: viewport.scrollLeft <= 1,
-        present: viewport.scrollWidth > availableWidth + 1,
-      };
-
-      setOptionsOverflow((current) => (
-        current.atEnd === next.atEnd && current.atStart === next.atStart && current.present === next.present
-          ? current
-          : next
-      ));
-    };
-
-    refreshOverflow();
-    viewport.addEventListener('scroll', refreshOverflow, { passive: true });
-    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(refreshOverflow);
-    observer?.observe(viewport);
-    if (optionsBarRef.current) {
-      observer?.observe(optionsBarRef.current);
-    }
-    if (optionsContentRef.current) {
-      observer?.observe(optionsContentRef.current);
-    }
-
-    return () => {
-      viewport.removeEventListener('scroll', refreshOverflow);
-      observer?.disconnect();
-    };
-  }, [hasDocument]);
-
+  // A tool switch starts its row at the left edge: a person's own scroll (touch
+  // or a focused control near the end) belongs to the tool they scrolled.
   useLayoutEffect(() => {
     const viewport = optionsViewportRef.current;
 
-    if (!viewport || !hasDocument) {
-      return;
+    if (viewport && hasDocument) {
+      viewport.scrollLeft = 0;
     }
-
-    viewport.scrollLeft = 0;
-    const maxScrollLeft = Math.max(0, viewport.scrollWidth - viewport.clientWidth);
-    const availableWidth = Math.max(
-      viewport.clientWidth,
-      (optionsBarRef.current?.clientWidth ?? 0) - TOOL_OPTIONS_HORIZONTAL_PADDING_PX,
-    );
-    setOptionsOverflow({
-      atEnd: maxScrollLeft <= 1,
-      atStart: true,
-      present: viewport.scrollWidth > availableWidth + 1,
-    });
   }, [activeTool, hasDocument]);
-
-  const moveToolOptions = (direction: 'next' | 'previous') => {
-    const viewport = optionsViewportRef.current;
-
-    if (!viewport) {
-      return;
-    }
-
-    viewport.scrollBy({
-      behavior: toolOptionsScrollBehavior(),
-      left: (direction === 'next' ? 1 : -1) * Math.max(160, Math.floor(viewport.clientWidth * 0.75)),
-    });
-  };
 
   if (!hasDocument) {
     return (
@@ -289,12 +219,6 @@ export function ToolOptionsBar() {
         >
           <SlidersHorizontal aria-hidden="true" className="h-4 w-4 shrink-0 text-muted" />
           <span className="truncate text-[12px] font-medium text-secondary">{activeToolMeta.label}</span>
-          <span aria-hidden="true" className="hidden rounded border border-border bg-input px-1.5 py-0.5 text-[10px] uppercase tracking-normal text-muted min-[440px]:inline">
-            Options
-          </span>
-          <kbd aria-hidden="true" className="numeric hidden rounded border border-border bg-input px-1.5 py-0.5 text-[10px] font-normal text-muted min-[520px]:inline">
-            {activeToolMeta.shortcut}
-          </kbd>
         </div>
         <Separator orientation="vertical" />
         <div className="flex min-w-0 items-center gap-2 text-[11px] text-secondary" role="status">
@@ -364,30 +288,17 @@ export function ToolOptionsBar() {
   const textToolStylePresets = [...TEXT_STYLE_PRESETS, ...customTextStylePresets];
   const activeTextToolStyleId = textToolStylePresets.find((preset) => textStylePatchMatchesToolOptions(preset.patch, options, foregroundColor))?.id ?? 'manual';
 
-  return (
-    <section
-      aria-label={toolOptionsBarCopy.controlsLabel(activeToolMeta.label)}
-      className="flex h-optionsbar min-w-0 items-center overflow-hidden border-b border-strong bg-panel-raised px-3"
-      data-document-state="ready"
-      ref={optionsBarRef}
-    >
-      {optionsOverflow.present ? (
-        <button
-          aria-label={toolOptionsBarCopy.previous}
-          className="focus-ring mr-1 grid h-7 w-7 shrink-0 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
-          disabled={optionsOverflow.atStart}
-          onClick={() => moveToolOptions('previous')}
-          title={toolOptionsBarCopy.previous}
-          type="button"
-        >
-          <ArrowLeft aria-hidden="true" className="h-3.5 w-3.5" />
-        </button>
-      ) : null}
-      <div
-        className="flex min-w-0 flex-1 items-center gap-3 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-        ref={optionsViewportRef}
-      >
-        <div className="flex min-w-max items-center gap-3 pr-3" ref={optionsContentRef}>
+  // Groups named in TOOL_OPTIONS_OVERFLOW_ORDER are wrapped as they render, so
+  // the bar knows which can leave for More and still holds their nodes when
+  // they do. Everything else stays in the bar.
+  const renderedGroups: Array<{ id: ToolOptionsGroupId; node: ReactNode }> = [];
+  const group = (id: ToolOptionsGroupId, node: ReactNode) => {
+    renderedGroups.push({ id, node });
+    return <OptionsGroupSlot id={id}>{node}</OptionsGroupSlot>;
+  };
+
+  const row = (
+    <>
       <Tooltip
         content={(
           <span className="block max-w-[240px]">
@@ -400,14 +311,12 @@ export function ToolOptionsBar() {
         )}
         side="bottom"
       >
-        {/* The identity block sits inside the `min-w-max` scrolling content, so
-            its floor is ADDED to the scroll width rather than absorbed. At 375
-            the bar's content track is about 295 px after padding and the two
-            overflow arrows, and an unconditional 178 px floor plus a chip and a
-            kbd spent 60% of it restating the tool the rail already highlights
-            and the status bar already names. The alignment floor and the two
-            decorations therefore keep the breakpoints the same bar's
-            no-document branch has always used. */}
+        {/* The identity block sits inside the `min-w-max` row, so any floor or
+            decoration here is ADDED to the width the controls must share. It
+            used to carry a 178 px alignment floor, an "Options" chip that only
+            restated the region's name, and a shortcut chip the tooltip and
+            `aria-keyshortcuts` already state; all three went (UX13) so every
+            Brush and Text control fits at 1440 without More. */}
         {/* ARIA 1.2 maps a roleless div to role=generic, where naming is
             PROHIBITED: the browser discarded this cluster's name and exposed it
             unnamed, so the sentence it states -- and the shortcut it advertises
@@ -420,23 +329,17 @@ export function ToolOptionsBar() {
             sentence, and the canvas deliberately caps itself at five sr-only
             channels, so it is not the place for a sixth. The label derives
             purely from `activeToolMeta`, so an option change cannot re-announce;
-            the chip and the shortcut are decorations the name already states. */}
+            the shortcut lives in the name and the tooltip. */}
         <div
           aria-atomic="true"
           aria-keyshortcuts={ariaKeyShortcut(activeToolMeta.shortcut)}
           aria-label={activeToolMeta.ariaLabel}
           aria-live="polite"
-          className="flex min-w-0 shrink-0 items-center gap-2 min-[640px]:min-w-[178px]"
+          className="flex min-w-0 shrink-0 items-center gap-2"
           role="status"
         >
           <SlidersHorizontal aria-hidden="true" className="h-4 w-4 shrink-0 text-accent" />
           <span className="truncate text-[12px] font-medium text-primary">{activeToolMeta.label}</span>
-          <span aria-hidden="true" className="hidden rounded border border-border bg-input px-1.5 py-0.5 text-[10px] uppercase tracking-normal text-muted min-[440px]:inline">
-            Options
-          </span>
-          <kbd aria-hidden="true" className="numeric hidden rounded border border-border bg-input px-1.5 py-0.5 text-[10px] font-normal text-muted min-[520px]:inline">
-            {activeToolMeta.shortcut}
-          </kbd>
         </div>
       </Tooltip>
       <Separator orientation="vertical" />
@@ -475,8 +378,8 @@ export function ToolOptionsBar() {
               value={options.marqueeAspectRatio}
             />
           ) : null}
-          {activeTool === 'marquee' && options.marqueeStyle === 'fixed-size' ? (
-            <>
+          {activeTool === 'marquee' && options.marqueeStyle === 'fixed-size' ? group('marquee-size',
+            <div className="flex items-center gap-2">
               <CompactNumber
                 {...compactToolNumberMeta('marquee-fixed-width')}
                 max={16384}
@@ -491,7 +394,7 @@ export function ToolOptionsBar() {
                 onValue={(marqueeFixedHeight) => updateToolOptions({ marqueeFixedHeight })}
                 value={options.marqueeFixedHeight}
               />
-            </>
+            </div>,
           ) : null}
           {activeTool === 'marquee' ? <ShapeSelectionHost editIsActive={actions?.isCanvasEditActive} /> : null}
           {activeTool === 'lasso' ? (
@@ -511,30 +414,30 @@ export function ToolOptionsBar() {
                 onValue={(magneticContrast) => updateToolOptions({ magneticContrast })}
                 value={options.magneticContrast}
               />
-              <ToggleGroup
+              {group('magnetic-edge-source', <ToggleGroup
                 items={magneticSampleSourceToggleItems()}
                 label="Magnetic lasso edge source"
                 onValueChange={(value) => updateToolOptions({ magneticSampleMerged: value === 'on' })}
                 value={options.magneticSampleMerged ? 'on' : 'off'}
-              />
+              />)}
             </>
           ) : null}
-          {activeTool === 'marquee' || activeTool === 'lasso' || activeTool === 'magneticLasso' ? (
+          {activeTool === 'marquee' || activeTool === 'lasso' || activeTool === 'magneticLasso' ? group('selection-feather',
             <CompactNumber
               {...compactToolNumberMeta('selection-feather')}
               max={256}
               min={0}
               onValue={(featherRadius) => updateToolOptions({ featherRadius })}
               value={options.featherRadius}
-            />
+            />,
           ) : null}
-          {selectionGuideText ? (
+          {selectionGuideText ? group('selection-guide',
             <ToolGuidePill
               content={activeTool === 'magneticLasso'
                 ? 'Click to drop an anchor, Backspace removes the last one, Enter or a click on the first anchor closes the boundary, Esc cancels.'
                 : 'Current combine mode, selection shape, ratio, and feather edge.'}
               text={selectionGuideText}
-            />
+            />,
           ) : null}
           {activeTool === 'wand' ? (
             <>
@@ -547,48 +450,48 @@ export function ToolOptionsBar() {
                   value={options.wandThreshold}
                 />
               </div>
-              <div className="w-[124px]">
+              {group('wand-criterion', <div className="w-[124px]">
                 <Select
                   label="Select by"
                   onChange={(value) => updateToolOptions({ wandCriterion: value as SelectCriterion })}
                   options={criteria}
                   value={options.wandCriterion}
                 />
-              </div>
-              <ToggleGroup
+              </div>)}
+              {group('wand-contiguous', <ToggleGroup
                 items={wandScopeToggleItems()}
                 label="Contiguous"
                 onValueChange={(value) => updateToolOptions({ wandContiguous: value === 'on' })}
                 value={options.wandContiguous ? 'on' : 'off'}
-              />
-              {options.wandContiguous ? (
+              />)}
+              {options.wandContiguous ? group('wand-connectivity',
                 <ToggleGroup
                   items={wandConnectivityToggleItems()}
                   label="Magic wand contiguous connectivity"
                   onValueChange={(value) => updateToolOptions({ wandDiagonal: value === 'diagonal' })}
                   value={options.wandDiagonal ? 'diagonal' : 'orthogonal'}
-                />
+                />,
               ) : null}
-              <ToggleGroup
+              {group('wand-sample-source', <ToggleGroup
                 items={wandSampleSourceToggleItems()}
                 label="Sample merged"
                 onValueChange={(value) => updateToolOptions({ wandSampleMerged: value === 'on' })}
                 value={options.wandSampleMerged ? 'on' : 'off'}
-              />
-              <ToggleGroup
+              />)}
+              {group('wand-edge', <ToggleGroup
                 items={wandEdgeToggleItems()}
                 label="Magic wand edge antialiasing"
                 onValueChange={(value) => updateToolOptions({ wandAntialias: value === 'on' })}
                 value={options.wandAntialias ? 'on' : 'off'}
-              />
-              <CompactNumber
+              />)}
+              {group('wand-feather', <CompactNumber
                 {...compactToolNumberMeta('wand-feather')}
                 max={256}
                 min={0}
                 onValue={(wandFeather) => updateToolOptions({ wandFeather })}
                 value={options.wandFeather}
-              />
-              <ToggleGroup
+              />)}
+              {group('wand-preview', <ToggleGroup
                 items={[
                   {
                     ariaLabel: 'Show magic wand tolerance preview',
@@ -606,11 +509,11 @@ export function ToolOptionsBar() {
                 label="Magic wand tolerance preview"
                 onValueChange={(value) => updateToolOptions({ wandPreview: value === 'on' })}
                 value={options.wandPreview ? 'on' : 'off'}
-              />
-              <ToolGuidePill
+              />)}
+              {group('wand-guide', <ToolGuidePill
                 content="Threshold compares the clicked pixel with candidate pixels; Merged samples the visible composite."
                 text={wandToolGuideText(options)}
-              />
+              />)}
             </>
           ) : null}
         </>
@@ -705,8 +608,8 @@ export function ToolOptionsBar() {
               {paintFixedBehavior ? <FixedBehaviorPill behavior={paintFixedBehavior} /> : null}
             </>
           ) : null}
-          {showsPaintBlendMode ? (
-            <div className="flex w-[154px] items-center gap-2">
+          {showsPaintBlendMode ? group('paint-blend-mode',
+            <div className="flex w-[124px] items-center gap-2">
               <span className="text-[11px] text-secondary">Mode</span>
               <div className="min-w-0 flex-1">
                 <Select
@@ -720,11 +623,11 @@ export function ToolOptionsBar() {
                   value={options.paintBlendMode}
                 />
               </div>
-            </div>
+            </div>,
           ) : null}
-          {showsSymmetry ? (
-            <>
-              <div className="flex w-[168px] shrink-0 items-center gap-2">
+          {showsSymmetry ? group('paint-symmetry',
+            <div className="flex items-center gap-2">
+              <div className="flex w-[154px] shrink-0 items-center gap-2">
                 <span className="text-[11px] text-secondary">Symmetry</span>
                 <div className="min-w-0 flex-1">
                   <Select
@@ -778,7 +681,7 @@ export function ToolOptionsBar() {
                   />
                 </div>
               ) : null}
-            </>
+            </div>,
           ) : null}
           {/*
             The range is shared with the `[`/`]` keys (see BRUSH_SIZE_MAX): the
@@ -787,44 +690,45 @@ export function ToolOptionsBar() {
             ArrowDown on it halved the brush.
           */}
           <SliderField {...toolSliderMeta('brush-size')} value={options.brushSize} min={BRUSH_SIZE_MIN} max={BRUSH_SIZE_MAX} onChange={(brushSize) => updateToolOptions({ brushSize })} />
-          {activeTool === 'pencil' && paintFixedBehavior ? (
-            <FixedBehaviorPill behavior={paintFixedBehavior} />
-          ) : (activeTool === 'brush' && options.brushTipId) || (activeTool === 'eraser' && options.eraserTipId) ? (
-            <FixedBehaviorPill behavior={{ label: 'Tip-defined edge', tooltip: 'Image brush tips define their own edge; hardness applies only to the procedural round tip' }} />
-          ) : (
-            <SliderField {...toolSliderMeta('brush-hardness')} value={options.brushHardness} onChange={(brushHardness) => updateToolOptions({ brushHardness })} />
+          {/* The fixed-edge pills hold the hardness slot, so they leave with it. */}
+          {activeTool === 'pencil' && paintFixedBehavior ? group('paint-hardness',
+            <FixedBehaviorPill behavior={paintFixedBehavior} />,
+          ) : (activeTool === 'brush' && options.brushTipId) || (activeTool === 'eraser' && options.eraserTipId) ? group('paint-hardness',
+            <FixedBehaviorPill behavior={{ label: 'Tip-defined edge', tooltip: 'Image brush tips define their own edge; hardness applies only to the procedural round tip' }} />,
+          ) : group('paint-hardness',
+            <SliderField {...toolSliderMeta('brush-hardness')} value={options.brushHardness} onChange={(brushHardness) => updateToolOptions({ brushHardness })} />,
           )}
-          {activeTool !== 'smudge' ? <SliderField {...toolSliderMeta('brush-opacity')} value={options.brushOpacity} onChange={(brushOpacity) => updateToolOptions({ brushOpacity })} /> : null}
-          {activeTool !== 'smudge' && activeTool !== 'heal' ? <SliderField {...toolSliderMeta('brush-flow')} value={options.brushFlow} onChange={(brushFlow) => updateToolOptions({ brushFlow })} /> : null}
-          {activeTool !== 'heal' ? <CompactNumber
+          {activeTool !== 'smudge' ? group('paint-opacity', <SliderField {...toolSliderMeta('brush-opacity')} value={options.brushOpacity} onChange={(brushOpacity) => updateToolOptions({ brushOpacity })} />) : null}
+          {activeTool !== 'smudge' && activeTool !== 'heal' ? group('paint-flow', <SliderField {...toolSliderMeta('brush-flow')} value={options.brushFlow} onChange={(brushFlow) => updateToolOptions({ brushFlow })} />) : null}
+          {activeTool !== 'heal' ? group('paint-spacing', <CompactNumber
             {...compactToolNumberMeta('paint-spacing')}
             max={200}
             min={1}
             onValue={(brushSpacing) => updateToolOptions({ brushSpacing })}
             value={options.brushSpacing}
-          /> : null}
-          {activeTool !== 'heal' ? <SliderField
+          />) : null}
+          {activeTool !== 'heal' ? group('paint-smoothing', <SliderField
             {...toolSliderMeta('brush-smoothing')}
             value={options.brushSmoothing}
             onChange={(brushSmoothing) => updateToolOptions({ brushSmoothing })}
-          /> : null}
-          {activeTool === 'clone' && !quickMaskPausesTool ? (
+          />) : null}
+          {activeTool === 'clone' && !quickMaskPausesTool ? group('paint-source-guide',
             <ToolGuidePill
               content={toolOptionsBarCopy.cloneRecipeTooltip}
               text={cloneToolGuideText(options)}
-            />
+            />,
           ) : null}
-          {activeTool === 'heal' && !quickMaskPausesTool ? (
+          {activeTool === 'heal' && !quickMaskPausesTool ? group('paint-source-guide',
             <ToolGuidePill
               content={toolOptionsBarCopy.healRecipeTooltip}
               text={healToolGuideText(options)}
-            />
+            />,
           ) : null}
-          {paintGuideText && !quickMaskReroutesTool && !quickMaskPausesTool ? (
+          {paintGuideText && !quickMaskReroutesTool && !quickMaskPausesTool ? group('paint-guide',
             <ToolGuidePill
               content="Paint recipe: active behavior, blend or erase mode, brush size, edge, opacity, flow, and spacing."
               text={paintGuideText}
-            />
+            />,
           ) : null}
         </>
       ) : null}
@@ -881,45 +785,45 @@ export function ToolOptionsBar() {
             value={options.bucketThreshold}
           />
           <SliderField {...toolSliderMeta('fill-opacity')} value={options.fillOpacity} onChange={(fillOpacity) => updateToolOptions({ fillOpacity })} />
-          <div className="w-[124px]">
+          {group('bucket-criterion', <div className="w-[124px]">
             <Select
               label="Fill by"
               onChange={(value) => updateToolOptions({ bucketCriterion: value as SelectCriterion })}
               options={criteria}
               value={options.bucketCriterion}
             />
-          </div>
-          <ToggleGroup
+          </div>)}
+          {group('bucket-contiguous', <ToggleGroup
             items={bucketScopeToggleItems()}
             label="Contiguous fill"
             onValueChange={(value) => updateToolOptions({ bucketContiguous: value === 'on' })}
             value={options.bucketContiguous ? 'on' : 'off'}
-          />
-          {options.bucketContiguous ? (
+          />)}
+          {options.bucketContiguous ? group('bucket-connectivity',
             <ToggleGroup
               items={bucketConnectivityToggleItems()}
               label="Bucket fill contiguous connectivity"
               onValueChange={(value) => updateToolOptions({ bucketDiagonal: value === 'diagonal' })}
               value={options.bucketDiagonal ? 'diagonal' : 'orthogonal'}
-            />
+            />,
           ) : null}
-          <ToggleGroup
+          {group('bucket-sample-source', <ToggleGroup
             items={bucketSampleSourceToggleItems()}
             label="Sample merged"
             onValueChange={(value) => updateToolOptions({ bucketSampleMerged: value === 'on' })}
             value={options.bucketSampleMerged ? 'on' : 'off'}
-          />
-          <ToggleGroup
+          />)}
+          {group('bucket-edge', <ToggleGroup
             items={bucketEdgeToggleItems()}
             label="Bucket fill edge antialiasing"
             onValueChange={(value) => updateToolOptions({ bucketAntialias: value === 'on' })}
             value={options.bucketAntialias ? 'on' : 'off'}
-          />
-          {!quickMaskPausesTool ? (
+          />)}
+          {!quickMaskPausesTool ? group('bucket-guide',
             <ToolGuidePill
               content="Threshold controls which pixels receive the foreground fill from the clicked color."
               text={bucketToolGuideText(options)}
-            />
+            />,
           ) : null}
         </>
       ) : null}
@@ -963,7 +867,7 @@ export function ToolOptionsBar() {
               stops={options.gradientStops}
             />
           ) : null}
-          <div className="flex items-center gap-2">
+          {group('gradient-blend-space', <div className="flex items-center gap-2">
             <span className="text-[11px] text-secondary">Space</span>
             <ToggleGroup
               items={gradientBlendSpaceToggleItems()}
@@ -971,19 +875,19 @@ export function ToolOptionsBar() {
               onValueChange={(value) => updateToolOptions({ gradientBlendSpace: value as GradientBlendSpace })}
               value={options.gradientBlendSpace}
             />
-          </div>
-          <ToggleGroup
+          </div>)}
+          {group('gradient-reverse', <ToggleGroup
             items={gradientReverseToggleItems()}
             label="Reverse gradient"
             onValueChange={(value) => updateToolOptions({ gradientReverse: value === 'on' })}
             value={options.gradientReverse ? 'on' : 'off'}
-          />
-          <ToggleGroup
+          />)}
+          {group('gradient-dither', <ToggleGroup
             items={gradientDitherToggleItems()}
             label="Dither"
             onValueChange={(value) => updateToolOptions({ gradientDither: value === 'on' })}
             value={options.gradientDither ? 'on' : 'off'}
-          />
+          />)}
           <SliderField {...toolSliderMeta('fill-opacity')} value={options.fillOpacity} onChange={(fillOpacity) => updateToolOptions({ fillOpacity })} />
         </>
       ) : null}
@@ -1023,30 +927,31 @@ export function ToolOptionsBar() {
         />
       ) : null}
 
-      {activeTool === 'text' ? (
-        <TextToolControls
-          align={options.textAlign}
-          bold={options.textBold}
-          content={options.textContent}
-          fontFamily={options.textFontFamily}
-          fontSize={options.textFontSize}
-          guideText={textToolGuideText(options)}
-          italic={options.textItalic}
-          letterSpacing={options.textLetterSpacing}
-          lineHeight={options.textLineHeight}
-          onAlignChange={(textAlign) => updateToolOptions({ textAlign })}
-          onApplyStylePreset={applyTextToolStylePreset}
-          onBoldChange={(textBold) => updateToolOptions({ textBold })}
-          onContentChange={(textContent) => updateToolOptions({ textContent })}
-          onFontFamilyChange={(textFontFamily) => updateToolOptions({ textFontFamily })}
-          onFontSizeChange={(textFontSize) => updateToolOptions({ textFontSize })}
-          onItalicChange={(textItalic) => updateToolOptions({ textItalic })}
-          onLetterSpacingChange={(textLetterSpacing) => updateToolOptions({ textLetterSpacing })}
-          onLineHeightChange={(textLineHeight) => updateToolOptions({ textLineHeight })}
-          selectedStylePresetId={activeTextToolStyleId}
-          stylePresets={textToolStylePresets}
-        />
-      ) : null}
+      {/* Called, not mounted: its groups must register in this render so the
+          bar knows them before it decides which leave for More. */}
+      {activeTool === 'text' ? textToolControls({
+          align: options.textAlign,
+          bold: options.textBold,
+          content: options.textContent,
+          fontFamily: options.textFontFamily,
+          fontSize: options.textFontSize,
+          group,
+          guideText: textToolGuideText(options),
+          italic: options.textItalic,
+          letterSpacing: options.textLetterSpacing,
+          lineHeight: options.textLineHeight,
+          onAlignChange: (textAlign) => updateToolOptions({ textAlign }),
+          onApplyStylePreset: applyTextToolStylePreset,
+          onBoldChange: (textBold) => updateToolOptions({ textBold }),
+          onContentChange: (textContent) => updateToolOptions({ textContent }),
+          onFontFamilyChange: (textFontFamily) => updateToolOptions({ textFontFamily }),
+          onFontSizeChange: (textFontSize) => updateToolOptions({ textFontSize }),
+          onItalicChange: (textItalic) => updateToolOptions({ textItalic }),
+          onLetterSpacingChange: (textLetterSpacing) => updateToolOptions({ textLetterSpacing }),
+          onLineHeightChange: (textLineHeight) => updateToolOptions({ textLineHeight }),
+          selectedStylePresetId: activeTextToolStyleId,
+          stylePresets: textToolStylePresets,
+        }) : null}
 
       {activeTool === 'zoom' || activeTool === 'hand' ? (
         <ViewportZoomControls
@@ -1085,16 +990,16 @@ export function ToolOptionsBar() {
             meta={pickerLayerSampleWarningMeta(options, pickerLayerSampleAvailability)}
             onUseMerged={() => updateToolOptions({ pickerSampleMerged: true })}
           />
-          <ToggleGroup
+          {group('picker-sample-size', <ToggleGroup
             items={pickerSampleSizeToggleItems()}
             label="Color picker sample size"
             onValueChange={(sampleSize) => updateToolOptions({ pickerSampleSize: Number(sampleSize) as PickerSampleSize })}
             value={options.pickerSampleSize.toString()}
-          />
-          <ToolGuidePill
+          />)}
+          {group('picker-guide', <ToolGuidePill
             content="Color picker recipe: click fills the selected swatch; Alt fills the opposite swatch, using the selected source and sample area."
             text={pickerToolGuideText(options)}
-          />
+          />)}
         </>
       ) : null}
 
@@ -1194,18 +1099,18 @@ export function ToolOptionsBar() {
               value={options.vectorStrokeWidth}
             />
           ) : null}
-          <VectorColorPill
+          {options.vectorFillEnabled || options.vectorStrokeEnabled ? group('vector-colors', <VectorColorPill
             backgroundColor={backgroundColor}
             fillEnabled={options.vectorFillEnabled}
             foregroundColor={foregroundColor}
             strokeEnabled={options.vectorStrokeEnabled}
-          />
-          <ToolGuidePill
+          />) : null}
+          {group('vector-guide', <ToolGuidePill
             content={activeTool === 'shape'
               ? 'Drag on the canvas to add a shape layer. New shapes are fill-only by default: fill uses the foreground swatch, and turning stroke on uses the background swatch. Both are captured at creation and editable afterwards in the Inspector.'
               : 'Click to drop corner anchors, drag to pull symmetric handles, and click the first anchor to close. An open path is always stroked so it is visible. Enter commits the path as a new layer, Backspace removes the last anchor, Esc cancels.'}
             text={vectorToolGuideText(activeTool, options) ?? ''}
-          />
+          />)}
         </>
       ) : null}
 
@@ -1229,22 +1134,178 @@ export function ToolOptionsBar() {
       {!isSelectionTool && !isPaintTool && activeTool !== 'bucket' && activeTool !== 'gradient' && activeTool !== 'move' && activeTool !== 'transform' && activeTool !== 'text' && activeTool !== 'zoom' && activeTool !== 'hand' && activeTool !== 'picker' && activeTool !== 'crop' && activeTool !== 'shape' && activeTool !== 'pen' && activeTool !== 'directSelect' && activeTool !== 'liquify' ? (
         <div className="text-[11px] text-secondary">Ready</div>
       ) : null}
+    </>
+  );
+
+  const movableGroups = movableOptionGroups(new Set(renderedGroups.map((entry) => entry.id)));
+  const overflowStack = overflow.tool === activeTool ? overflow.groups.filter((id) => movableGroups.includes(id)) : [];
+  const overflowedGroups: ReadonlySet<ToolOptionsGroupId> = new Set(overflowStack);
+  const moreGroups = renderedGroups.filter((entry) => overflowedGroups.has(entry.id));
+  const moreOpen = moreOpenFor === activeTool && moreGroups.length > 0;
+
+  return (
+    <section
+      aria-label={toolOptionsBarCopy.controlsLabel(activeToolMeta.label)}
+      className="flex h-optionsbar min-w-0 items-center overflow-hidden border-b border-strong bg-panel-raised px-3"
+      data-document-state="ready"
+      ref={optionsBarRef}
+    >
+      {/* Horizontal scrolling stays as the last resort for a phone-width bar
+          whose fixed groups alone do not fit; it has no buttons of its own. */}
+      <div
+        className="flex min-w-0 flex-1 items-center overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        ref={optionsViewportRef}
+      >
+        <div className="flex min-w-max items-center gap-2 pr-2" ref={optionsContentRef}>
+          <OptionsOverflowContext.Provider value={overflowedGroups}>{row}</OptionsOverflowContext.Provider>
         </div>
       </div>
-      {optionsOverflow.present ? (
-        <button
-          aria-label={toolOptionsBarCopy.next}
-          className="focus-ring ml-1 grid h-7 w-7 shrink-0 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
-          disabled={optionsOverflow.atEnd}
-          onClick={() => moveToolOptions('next')}
-          title={toolOptionsBarCopy.next}
-          type="button"
-        >
-          <ArrowRight aria-hidden="true" className="h-3.5 w-3.5" />
-        </button>
+      <OptionsOverflowMeter
+        contentRef={optionsContentRef}
+        moreButtonRef={moreButtonRef}
+        movableKey={movableGroups.join(' ')}
+        onOverflow={(groups) => setOverflow({ groups, tool: activeTool })}
+        overflowKey={overflowStack.join(' ')}
+        paused={moreOpen}
+        viewportRef={optionsViewportRef}
+        widths={groupWidthsRef.current}
+      />
+      {moreGroups.length > 0 ? (
+        <Popover.Root onOpenChange={(open) => setMoreOpenFor(open ? activeTool : null)} open={moreOpen}>
+          <Popover.Trigger asChild>
+            <button
+              aria-label={toolOptionsBarCopy.more}
+              className="focus-ring ml-2 flex h-7 shrink-0 items-center gap-1 rounded border border-border bg-input px-2 text-[11px] text-primary transition-colors duration-150 ease-pro hover:bg-hover data-[state=open]:bg-active"
+              data-options-more=""
+              ref={moreButtonRef}
+              type="button"
+            >
+              {toolOptionsBarCopy.moreVisible}
+              <ChevronDown aria-hidden="true" className="h-3 w-3 text-muted" />
+            </button>
+          </Popover.Trigger>
+          {/* Not portalled: the controls stay inside this region, so their
+              names and the region they belong to are the same as in the bar. */}
+          <Popover.Content
+            align="end"
+            aria-label={toolOptionsBarCopy.moreLabel(activeToolMeta.label)}
+            className="z-50 flex max-h-[var(--radix-popover-content-available-height,calc(100vh-1rem))] max-w-[calc(100vw-16px)] flex-col gap-1 overflow-y-auto rounded border border-strong bg-panel-raised p-2 shadow-xl shadow-black/30"
+            collisionPadding={8}
+            data-options-more-content=""
+            // Focus the panel, not its first control: that control's tooltip
+            // would open with it and take the first Escape. Tab goes on in.
+            onOpenAutoFocus={(event) => {
+              event.preventDefault();
+              (event.currentTarget as HTMLElement | null)?.focus();
+            }}
+            sideOffset={6}
+            tabIndex={-1}
+          >
+            {moreGroups.map((entry) => (
+              <div
+                aria-label={toolOptionsBarCopy.moreGroupLabels[entry.id]}
+                className="flex min-h-8 items-center gap-3"
+                data-options-group={entry.id}
+                key={entry.id}
+                role="group"
+              >
+                <span aria-hidden="true" className="w-20 shrink-0 text-[11px] text-secondary">{toolOptionsBarCopy.moreGroupLabels[entry.id]}</span>
+                {entry.node}
+              </div>
+            ))}
+          </Popover.Content>
+        </Popover.Root>
       ) : null}
     </section>
   );
+}
+
+const OptionsOverflowContext = createContext<ReadonlySet<ToolOptionsGroupId>>(new Set());
+
+/** One movable group: in the bar, or nothing here while it is in More. */
+function OptionsGroupSlot({ children, id }: { children: ReactNode; id: ToolOptionsGroupId }) {
+  const overflowed = useContext(OptionsOverflowContext);
+
+  if (overflowed.has(id)) {
+    return null;
+  }
+
+  return (
+    <div className="flex shrink-0 items-center" data-options-group={id}>
+      {children}
+    </div>
+  );
+}
+
+/**
+ * Measures the row after every commit that can change its fit and moves one
+ * group at a time between the bar and More (see `nextOverflow`). Frozen while
+ * More is open, so a control a person is using never jumps away.
+ */
+function OptionsOverflowMeter({
+  contentRef,
+  moreButtonRef,
+  movableKey,
+  onOverflow,
+  overflowKey,
+  paused,
+  viewportRef,
+  widths,
+}: {
+  contentRef: RefObject<HTMLDivElement | null>;
+  moreButtonRef: RefObject<HTMLButtonElement | null>;
+  movableKey: string;
+  onOverflow: (groups: readonly ToolOptionsGroupId[]) => void;
+  overflowKey: string;
+  paused: boolean;
+  viewportRef: RefObject<HTMLDivElement | null>;
+  widths: Map<ToolOptionsGroupId, number>;
+}) {
+  const onOverflowRef = useRef(onOverflow);
+
+  useLayoutEffect(() => {
+    onOverflowRef.current = onOverflow;
+  });
+
+  useLayoutEffect(() => {
+    const viewport = viewportRef.current;
+    const content = contentRef.current;
+
+    if (!viewport || !content || paused) {
+      return;
+    }
+
+    const movable = movableKey === '' ? [] : movableKey.split(' ') as ToolOptionsGroupId[];
+    const overflowed = overflowKey === '' ? [] : overflowKey.split(' ') as ToolOptionsGroupId[];
+    const evaluate = () => {
+      for (const element of content.querySelectorAll<HTMLElement>('[data-options-group]')) {
+        widths.set(element.dataset.optionsGroup as ToolOptionsGroupId, element.getBoundingClientRect().width);
+      }
+
+      const more = moreButtonRef.current;
+      const next = nextOverflow(movable, overflowed, {
+        available: viewport.clientWidth,
+        gap: Number.parseFloat(getComputedStyle(content).columnGap) || 0,
+        isPinned: (id) => Boolean(content.querySelector(`[data-options-group="${id}"]`)?.contains(globalThis.document.activeElement)),
+        moreWidth: more ? more.getBoundingClientRect().width + (Number.parseFloat(getComputedStyle(more).marginLeft) || 0) : 0,
+        needed: content.getBoundingClientRect().width,
+        widthOf: (id) => widths.get(id),
+      });
+
+      if (next.join(' ') !== overflowKey) {
+        onOverflowRef.current(next);
+      }
+    };
+
+    evaluate();
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(evaluate);
+    observer?.observe(viewport);
+    observer?.observe(content);
+
+    return () => observer?.disconnect();
+  }, [contentRef, moreButtonRef, movableKey, overflowKey, paused, viewportRef, widths]);
+
+  return null;
 }
 
 // ── 3. Gradient Editor ─────────────────────────────────────────────────────────
@@ -1430,12 +1491,13 @@ function GradientRampEditor({
 
 // ── 4. Text Styling Controls ──────────────────────────────────────────────────
 
-function TextToolControls({
+function textToolControls({
   align,
   bold,
   content,
   fontFamily,
   fontSize,
+  group,
   guideText,
   italic,
   letterSpacing,
@@ -1457,6 +1519,7 @@ function TextToolControls({
   content: string;
   fontFamily: string;
   fontSize: number;
+  group: (id: ToolOptionsGroupId, node: ReactNode) => ReactNode;
   guideText: string;
   italic: boolean;
   letterSpacing: number;
@@ -1489,18 +1552,20 @@ function TextToolControls({
 
   return (
     <div className="flex items-center gap-2">
-      <div className="w-[122px]">
-        <Select
-          groups={styleGroups}
-          label="Type style preset"
-          onChange={(presetId) => {
-            if (presetId !== 'manual') {
-              onApplyStylePreset(presetId);
-            }
-          }}
-          value={selectedStylePresetId}
-        />
-      </div>
+      {group('text-style-preset',
+        <div className="w-[122px]">
+          <Select
+            groups={styleGroups}
+            label="Type style preset"
+            onChange={(presetId) => {
+              if (presetId !== 'manual') {
+                onApplyStylePreset(presetId);
+              }
+            }}
+            value={selectedStylePresetId}
+          />
+        </div>,
+      )}
       <label className="flex w-[220px] items-center gap-2 text-[11px] text-secondary">
         <span className="text-secondary">Text</span>
         <input
@@ -1510,17 +1575,19 @@ function TextToolControls({
           value={content}
         />
       </label>
-      <div className="flex w-[150px] items-center gap-2">
-        <span className="text-[11px] text-secondary">Font</span>
-        <div className="min-w-0 flex-1">
-          <Select
-            label="Text font"
-            onChange={onFontFamilyChange}
-            options={TEXT_FONT_OPTIONS}
-            value={fontFamily}
-          />
-        </div>
-      </div>
+      {group('text-font',
+        <div className="flex w-[150px] items-center gap-2">
+          <span className="text-[11px] text-secondary">Font</span>
+          <div className="min-w-0 flex-1">
+            <Select
+              label="Text font"
+              onChange={onFontFamilyChange}
+              options={TEXT_FONT_OPTIONS}
+              value={fontFamily}
+            />
+          </div>
+        </div>,
+      )}
       <CompactNumber
         {...compactToolNumberMeta('text-font-size')}
         max={400}
@@ -1528,23 +1595,23 @@ function TextToolControls({
         onValue={onFontSizeChange}
         value={fontSize}
       />
-      <CompactNumber
+      {group('text-line-height', <CompactNumber
         {...compactToolNumberMeta('text-line-height')}
         max={3}
         min={0.5}
         onValue={onLineHeightChange}
         step={0.05}
         value={lineHeight}
-      />
-      <CompactNumber
+      />)}
+      {group('text-tracking', <CompactNumber
         {...compactToolNumberMeta('text-letter-spacing')}
         max={80}
         min={-20}
         onValue={onLetterSpacingChange}
         step={0.5}
         value={letterSpacing}
-      />
-      <div className="flex overflow-hidden rounded border border-border bg-input">
+      />)}
+      {group('text-emphasis', <div className="flex overflow-hidden rounded border border-border bg-input">
         <TextStyleButton
           active={bold}
           ariaLabel={boldMeta.ariaLabel}
@@ -1559,8 +1626,8 @@ function TextToolControls({
           onClick={() => onItalicChange(!italic)}
           tooltip={italicMeta.tooltip}
         />
-      </div>
-      <ToggleGroup
+      </div>)}
+      {group('text-alignment', <ToggleGroup
         items={textAlignToggleItems().map((item) => ({
           ...item,
           icon: textAlignIcon(item.value as TextContent['align']),
@@ -1568,11 +1635,11 @@ function TextToolControls({
         label="Text alignment"
         onValueChange={(textAlign) => onAlignChange(textAlign as TextContent['align'])}
         value={align}
-      />
-      <ToolGuidePill
+      />)}
+      {group('text-guide', <ToolGuidePill
         content="Current font, size, style, alignment, and line height."
         text={guideText}
-      />
+      />)}
     </div>
   );
 }
@@ -1927,7 +1994,7 @@ function BrushTipPicker({
     <>
       <Popover.Root>
         <Popover.Trigger asChild>
-          <button aria-label={toolOptionsBarCopy.brushTipTrigger(activeName)} className="focus-ring flex h-7 w-[138px] items-center gap-2 rounded border border-border bg-input px-2 text-[11px] text-secondary hover:bg-hover hover:text-primary" type="button">
+          <button aria-label={toolOptionsBarCopy.brushTipTrigger(activeName)} className="focus-ring flex h-7 w-[124px] items-center gap-2 rounded border border-border bg-input px-2 text-[11px] text-secondary hover:bg-hover hover:text-primary" type="button">
             <Image aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
             <span className="truncate">{activeName}</span>
           </button>
@@ -2257,7 +2324,7 @@ function SliderField({
   onChange: (value: number) => void;
 }) {
   return (
-    <div className="flex w-[168px] items-center gap-2">
+    <div className="flex w-[140px] items-center gap-2">
       <Tooltip content={tooltip} side="bottom">
         <div className="flex min-w-0 flex-1 items-center gap-2">
           <span className="w-8 text-[11px] text-secondary">{label}</span>
@@ -2272,7 +2339,7 @@ function SliderField({
       */}
       <ScrubValue
         begin={noopTransaction}
-        className="w-8 shrink-0 text-right text-[11px]"
+        className="w-7 shrink-0 text-right text-[11px]"
         commit={noopTransaction}
         defaultValue={defaultValue}
         format={(next) => Math.round(next).toString()}
@@ -2314,7 +2381,7 @@ function CompactNumber({
   const format = (next: number) => (step < 1 ? (Math.round(next * 100) / 100).toString() : Math.round(next).toString());
 
   return (
-    <div className="flex w-[118px] items-center gap-1.5">
+    <div className="flex w-[96px] items-center gap-1.5">
       {/*
         Scrubby grip fronting the click-to-type input; begin/commit are no-ops (not
         undo-tracked). It shows the abbreviation, not the figure: the control used to
