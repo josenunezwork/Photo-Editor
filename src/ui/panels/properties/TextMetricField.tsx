@@ -1,6 +1,9 @@
 import type { TextMetric } from './textMetricEntryModel';
 import type { useTextMetricEntry } from './useTextMetricEntry';
 
+/** The Inspector's one Enter/Escape line; every metric field names it as its description. */
+export const textMetricHintId = (statusId: string): string => statusId + '-hint';
+
 export function TextMetricField({ field, label, value, min, max, step, disabled, entry }: {
   field: TextMetric; label: string; value: number; min: number; max: number; step: number; disabled: boolean;
   entry: ReturnType<typeof useTextMetricEntry>;
@@ -12,7 +15,7 @@ export function TextMetricField({ field, label, value, min, max, step, disabled,
     <label className="flex min-w-0 items-center gap-2 text-[11px] text-secondary">
       <span className="min-w-[24px] shrink-0 whitespace-nowrap text-secondary">{label}</span>
       <input
-        aria-describedby={entry.statusId}
+        aria-describedby={textMetricHintId(entry.statusId) + ' ' + entry.statusId}
         aria-invalid={invalid || undefined}
         aria-valuemax={max}
         aria-valuemin={min}

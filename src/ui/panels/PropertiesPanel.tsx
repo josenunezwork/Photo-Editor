@@ -36,10 +36,12 @@ import {
   Plus,
   RotateCcw,
   RotateCw,
+  Ruler,
   Scissors,
   Search,
   SlidersHorizontal,
   Sparkles,
+  SquareDashed,
   Strikethrough,
   Trash2,
   Underline,
@@ -163,7 +165,7 @@ import { useLayerStylePresetWorkflow, admitStylePreset, focusStylePresetResult }
 import { useTextStylePresetWorkflow } from './properties/useTextStylePresetWorkflow';
 import { useSelectedTextFormatting } from '@/ui/panels/properties/useSelectedTextFormatting';
 import { useTextMetricEntry } from '@/ui/panels/properties/useTextMetricEntry';
-import { TextMetricField } from '@/ui/panels/properties/TextMetricField';
+import { TextMetricField, textMetricHintId } from '@/ui/panels/properties/TextMetricField';
 import { TEXT_METRIC_ENTRY_COPY } from '@/ui/panels/properties/textMetricEntryCopy';
 import { SELECTED_TEXT_FORMAT_COPY } from '@/ui/panels/properties/selectedTextFormattingCopy';
 import { Dialog } from '@/ui/primitives/Dialog';
@@ -1269,9 +1271,6 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
           <div className="px-3 py-5 text-center">
             <SlidersHorizontal aria-hidden="true" className="mx-auto mb-2 h-5 w-5 text-muted" />
             <div className="text-[12px] font-medium text-secondary">No adjustments or filters yet</div>
-            <div className="mx-auto mt-1 max-w-[220px] text-[11px] leading-4 text-muted">
-              Start with a common tone correction, or use Add for the full filter library.
-            </div>
             <div className="mt-3 flex flex-wrap justify-center gap-1.5">
               {EMPTY_EFFECT_QUICK_STARTS.map((option) => (
                 <button
@@ -1548,7 +1547,7 @@ function RasterSourceDetails({ layer }: { layer: Layer }) {
           No original-file metadata
         </div>
         <p className="px-3 py-2 text-[10px] leading-4 text-muted">
-          This raster has no retained original-file provenance. It is not linked to a file on disk and cannot reload from one.
+          Not linked to a file on disk, so it cannot reload from one.
         </p>
       </div>
     );
@@ -2365,12 +2364,13 @@ function TextEditorSection({
         spellCheck={false}
         value={contentDraft?.session.current.currentText.content ?? text.content}
       />
+      <Tooltip content={SELECTED_TEXT_FORMAT_COPY.hint} side="bottom">
       <button aria-disabled={locked} className="focus-ring min-h-8 w-full rounded border border-control px-2 py-1 text-[11px] text-primary hover:bg-hover aria-disabled:opacity-50 [@media(pointer:coarse)]:min-h-[44px]"
         onPointerDown={event => event.preventDefault()}
         onClick={() => { if (!locked) selectedTextFormatting.launch(); }} type="button">
         {SELECTED_TEXT_FORMAT_COPY.launch}
       </button>
-      <p className="text-[10px] leading-4 text-secondary">{SELECTED_TEXT_FORMAT_COPY.hint}</p>
+      </Tooltip>
       <p aria-live="polite" className="text-[11px] text-secondary" role="status">{selectedTextFormatting.notice}</p>
       {selectedTextFormatting.review ? <Dialog open title={SELECTED_TEXT_FORMAT_COPY.title}
         description={SELECTED_TEXT_FORMAT_COPY.description} initialFocusRef={formatCancelRef}
@@ -2391,34 +2391,19 @@ function TextEditorSection({
         </div>
       </Dialog> : null}
       <div className="space-y-1.5" data-inspector-text-quick-actions="true">
-        <div className="grid gap-1">
-          <TextQuickAction
-            disabled={locked}
-            icon={<AlignCenter aria-hidden="true" className="h-3.5 w-3.5" />}
-            label="Center text in canvas"
-            onClick={() => centerTextLayer(layer.id)}
-            tooltip={locked ? 'Unlock the text layer to center it' : 'Center rendered text in the canvas'}
-          />
-          <TextQuickAction
-            disabled={locked}
-            icon={<Sparkles aria-hidden="true" className="h-3.5 w-3.5" />}
-            label="Fit text to canvas"
-            onClick={() => fitTextLayerToBounds(layer.id)}
-            tooltip={locked ? 'Unlock the text layer to fit it' : 'Fit rendered text inside the canvas'}
-          />
-          <TextQuickAction
-            disabled={locked}
-            icon={<SlidersHorizontal aria-hidden="true" className="h-3.5 w-3.5" />}
-            label="Fit text to canvas width"
-            onClick={() => fitTextLayerToWidth(layer.id)}
-            tooltip={locked ? 'Unlock the text layer to fit it' : 'Scale rendered text to the canvas width'}
-          />
-          <TextQuickAction
-            icon={<Search aria-hidden="true" className="h-3.5 w-3.5" />}
-            label="Text to selection"
-            onClick={() => textLayerToSelection(layer.id)}
-            tooltip="Convert rendered text alpha into a live selection"
-          />
+        <div aria-label="Place text" className="flex gap-1" role="group">
+          <TooltipIconButton disabled={locked} label="Center text in canvas" onClick={() => centerTextLayer(layer.id)} side="bottom" tooltip={locked ? 'Unlock the text layer to center it' : 'Center text in canvas'}>
+            <AlignCenter aria-hidden="true" className="h-3.5 w-3.5" />
+          </TooltipIconButton>
+          <TooltipIconButton disabled={locked} label="Fit text to canvas" onClick={() => fitTextLayerToBounds(layer.id)} side="bottom" tooltip={locked ? 'Unlock the text layer to fit it' : 'Fit text to canvas'}>
+            <Maximize2 aria-hidden="true" className="h-3.5 w-3.5" />
+          </TooltipIconButton>
+          <TooltipIconButton disabled={locked} label="Fit text to canvas width" onClick={() => fitTextLayerToWidth(layer.id)} side="bottom" tooltip={locked ? 'Unlock the text layer to fit it' : 'Fit text to canvas width'}>
+            <Ruler aria-hidden="true" className="h-3.5 w-3.5" />
+          </TooltipIconButton>
+          <TooltipIconButton label="Text to selection" onClick={() => textLayerToSelection(layer.id)} side="bottom" tooltip="Text to selection">
+            <SquareDashed aria-hidden="true" className="h-3.5 w-3.5" />
+          </TooltipIconButton>
         </div>
         <div className="space-y-1 border-t border-border pt-1.5">
           <p className="text-[10px] leading-4 text-muted">Rasterizing keeps the pixels and ends editable type.</p>
@@ -2434,9 +2419,10 @@ function TextEditorSection({
       </div>
       <div className="border-t border-border pt-2">
         <p className="text-[10px] uppercase tracking-normal text-muted">{SELECTED_TEXT_FORMAT_COPY.defaultsTitle}</p>
-        <p className="mt-1 text-[10px] leading-4 text-secondary">{SELECTED_TEXT_FORMAT_COPY.defaultsHint}</p>
+        <p className="mt-1 text-[10px] leading-4 text-muted" id={textMetricHintId(metricEntry.statusId)}>
+          <span aria-hidden="true">{TEXT_METRIC_ENTRY_COPY.shortHint}</span><span className="sr-only">{TEXT_METRIC_ENTRY_COPY.hint}</span>
+        </p>
       </div>
-      <p className="text-[10px] leading-4 text-secondary">{TEXT_METRIC_ENTRY_COPY.hint}</p>
       <p aria-atomic="true" aria-live="polite" className="min-h-4 text-[11px] text-secondary" id={metricEntry.statusId} role="status">{metricEntry.snapshot.message}</p>
       <div className="grid grid-cols-[64px_1fr] items-center gap-2">
         <span className="text-[11px] text-muted">Font</span>
@@ -2476,10 +2462,10 @@ function TextEditorSection({
               { value: 'clip', label: 'Clip' },
               { value: 'auto-fit', label: 'Auto-fit' },
             ]}
+            tooltip="Box width wraps words. Auto-fit reduces the rendered size to keep lines inside the box."
             value={text.overflow ?? 'visible'}
           />
         </div>
-        <p className="mt-1 text-[10px] leading-4 text-muted">Box width wraps words. Auto-fit reduces the rendered size to keep lines inside the box.</p>
         {(text.boxWidth || text.boxHeight) ? <button className="focus-ring mt-2 h-6 rounded border border-border px-2 text-[10px] text-secondary hover:bg-hover hover:text-primary" onClick={() => update({ boxWidth: undefined, boxHeight: undefined, overflow: 'visible' })} type="button">Return to point text</button> : null}
       </div>
       <div className="grid grid-cols-2 gap-2">
@@ -2829,34 +2815,21 @@ function TextEditorSection({
 }
 
 /**
- * A labelled Inspector text quick action.
+ * The Inspector's one labelled text action: *Rasterize text layer*.
  *
- * The row shipped as five icon-only buttons (see `docs/screenshots/pro-workspace.jpg`).
- * Their accessible names were right, so a screen-reader user was fine; a sighted user got
- * five bare glyphs for five semantically distinct operations, one of which — *Rasterize
- * text layer* — drops editability and sat unlabelled beside four harmless framing actions.
+ * The four framing actions (center, fit, fit width, to selection) sit above it as one row
+ * of icon buttons whose tooltip and accessible name are the same full name (UX11: a 288 px
+ * dock cannot hold four labelled buttons in one row without truncating). Rasterizing is
+ * different — it ends editable type — so it keeps a visible label, and two things matter:
  *
- * Three things fix that, and each is load-bearing:
- *
- *  1. **The visible label IS the accessible name.** One `label` prop feeds both, so they
- *     cannot drift, and WCAG 2.5.3 (Label in Name) holds by construction rather than by
- *     somebody remembering to keep two strings in sync.
- *  2. **Full-width rows, not columns.** The dock floor is `PANEL_DOCK_MIN_WIDTH` (240px),
- *     which leaves ~192px inside the panel's `p-3` and the section's `p-3`. The longest
- *     label, *Fit text to canvas width*, measures well under that at `text-[11px]`, where
- *     a two- or five-across grid would have to abbreviate or truncate — and a truncated
- *     label is the same defect wearing a different hat. `min-h-7` (not `h-7`) means an
- *     unexpectedly wide font stack wraps instead of clipping.
- *  3. **`destructive` tints at rest, not only on hover.** Colour alone would be a WCAG
+ *  1. **The visible label IS the accessible name.** One `label` prop feeds both, so WCAG
+ *     2.5.3 (Label in Name) holds by construction.
+ *  2. **`destructive` tints at rest, not only on hover.** Colour alone would be a WCAG
  *     1.4.1 problem, so the caller also separates this button behind a rule and a plain
  *     sentence saying what rasterizing costs. The hover treatment
  *     (`hover:border-danger hover:bg-danger-surface hover:text-danger`) is the same one
  *     ProjectPanel, ProjectDetail, and SyncControls use for a secondary destructive
- *     control; this is not a new visual language.
- *
- * Note what this does NOT do: it does not add a confirmation step, change what any button
- * does, or touch a tooltip or disabled-reason string. Those reasons are documented in
- * `docs/manual/text-and-vector.md` and asserted in tests.
+ *     control. `min-h-7` (not `h-7`) means a wide font stack wraps instead of clipping.
  */
 function TextQuickAction({
   destructive = false,

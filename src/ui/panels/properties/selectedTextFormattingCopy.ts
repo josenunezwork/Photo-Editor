@@ -4,7 +4,7 @@ export const SELECTED_TEXT_FORMAT_COPY = {
   launch: 'Format Selected Text…',
   title: 'Format Selected Text',
   description: 'Choose character formatting for the captured selection. Changes apply together in one History step.',
-  hint: 'Select a word or phrase in the content field, then choose Format Selected Text.',
+  hint: 'Select a word or phrase in the content field first. Its formatting overrides the layer defaults below.',
   unsettled: 'Finish the content edit before formatting. Composition and uncommitted or refused edits must be settled first.',
   unavailable: 'Select text in an unlocked, current text layer before formatting.',
   stale: 'The captured selection is no longer current. Close this review and select the text again.',
@@ -13,7 +13,6 @@ export const SELECTED_TEXT_FORMAT_COPY = {
   cancel: 'Cancel',
   close: 'Close',
   defaultsTitle: 'Layer Defaults',
-  defaultsHint: 'These controls set layer defaults and text-box layout. Selected-text overrides keep their own formatting.',
   selection: (layer: string, phrase: string) => `Selected text in “${layer}”: “${phrase}”`,
 } as const;
 
