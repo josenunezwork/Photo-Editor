@@ -7,7 +7,6 @@ export const PROJECT_SNAPSHOT_OPEN_COPY = {
   unavailable: 'This review could not load. Close it and try again when the app is available online.',
   limit: 'Select between one and 24 documents for this review. Nothing has been opened.',
   mixed: 'Every selected document must be a local snapshot. Use individual Open for linked files, or recover unavailable sources separately. Nothing has been opened.',
-  changed: 'The selected sources or editing context changed. Close this review and select the unopened documents for a fresh review.',
   description: 'Open the complete selection in order, including hidden documents. Each snapshot keeps its stored fidelity. The Hub stays open until you choose Continue Editing.',
   scope: (count: number, hidden: number) => `${countNoun(count, 'document')} selected; ${countNoun(hidden, 'hidden document')} included.`,
   capacity: (count: number) => `${countNoun(count, 'tab')} currently open; the native limit is 24. An empty active tab can be reused. This review reserves no tab capacity or memory.`,

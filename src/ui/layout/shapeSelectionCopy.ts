@@ -32,7 +32,6 @@ export const SHAPE_SELECTION_COPY = {
   apply: 'Apply',
   cancel: 'Cancel',
   dismiss: 'Dismiss',
-  close: 'Close shape selection review',
   historyLabel: 'Marquee select',
   source: (name: string, width: number, height: number) => 'Document “' + name + '” · ' + dimensionText(width, height),
   summary: (shape: string, x: number, y: number, width: number, height: number, feather: number, mode: string) =>

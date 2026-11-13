@@ -13,7 +13,6 @@ export const CREATIVE_REFERENCE_COPY = Object.freeze({
   previewAlt: 'Selected local reference',
   memoryHeading: 'Project Examples',
   memoryEmpty: 'Save an example to keep its visual context in this project.',
-  useExample: 'Use Saved Temperature',
   savedExample: (ordinal: number, savedAt: string, treatment: string) => `Example ${ordinal.toString()} · Saved ${savedAt} · ${treatment}`,
   recordedTemperature: (value: number) => `Temperature ${value.toFixed(3)}`,
   recordedExposure: (value: number) => `Exposure ${value.toFixed(3)} EV`,
@@ -22,8 +21,6 @@ export const CREATIVE_REFERENCE_COPY = Object.freeze({
   useSavedExample: (identity: string) => `Use Saved Temperature: ${identity}`,
   deleteSavedExample: (identity: string) => `Delete Example: ${identity}`,
   reuseTemperature: 'Propose only this example’s recorded temperature. Its other adjustments and regions are not reused.',
-  saved: 'Saved in this project',
-  example: (ordinal: number) => `Example ${ordinal.toString()}`,
   support: (count: number) => `${count.toString()} photographs support this choice`,
   contradiction: (count: number) => `${count.toString()} photographs use a different choice`,
 });

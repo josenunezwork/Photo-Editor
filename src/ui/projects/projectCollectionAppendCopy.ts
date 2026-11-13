@@ -26,7 +26,6 @@ export const PROJECT_COLLECTION_APPEND_COPY = {
   refresh: 'Refresh Library',
   close: 'Close',
   return: 'Return to Selection',
-  loading: 'Loading project organization…',
   preparing: 'Checking the source and local destinations…',
   checking: 'Checking the selected destination…',
   unavailable: 'Project organization could not load. Cold first use needs a connection. Close and reopen after reconnecting.',

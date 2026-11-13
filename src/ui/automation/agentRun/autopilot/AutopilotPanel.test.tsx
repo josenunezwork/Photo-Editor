@@ -421,6 +421,6 @@ describe('AutopilotPanel', () => {
     const companionModel = 'qwen-local';
     expect(autopilotProviderLabel('gemini-browser', geminiModel)).toBe(`${AUTOPILOT_PROVIDER_ROUTE_LABEL['gemini-browser']}: ${geminiModel}`);
     expect(autopilotProviderLabel('companion', companionModel)).toBe(`${AUTOPILOT_PROVIDER_ROUTE_LABEL.companion}: ${companionModel}`);
-    expect(autopilotProviderLabel('unavailable', 'ignored')).toBe(AUTOPILOT_COPY.noConfiguredModel);
+    expect(autopilotProviderLabel('unavailable', 'ignored')).toBe(AUTOPILOT_PROVIDER_ROUTE_LABEL.unavailable);
   });
 });

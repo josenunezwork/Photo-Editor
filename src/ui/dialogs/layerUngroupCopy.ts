@@ -8,7 +8,7 @@ export const LAYER_UNGROUP_COPY = {
   inside: 'Clipping and Scope Changes Within This Group', clippingBase: 'Clipping Base', noClippingBase: 'None',
   plain: 'This group has no mask, effects, styles or modified appearance settings.',
   mask: 'Mask', enabled: 'Enabled', disabled: 'Disabled', opacity: 'Opacity', blend: 'Blend Mode', visibility: 'Visibility',
-  hidden: 'Hidden', transform: 'Transform', blendIf: 'Blend If', clipping: 'Clipping', on: 'On', off: 'Off',
+  hidden: 'Hidden', blendIf: 'Blend If', clipping: 'Clipping', on: 'On', off: 'Off',
   cancel: 'Cancel', close: 'Close', menuDone: 'Done', confirm: 'Ungroup', done: 'Return to Layers', inspect: 'Inspect Layers', reviewAgain: 'Review Again',
   refused: 'Ungroup was not applied. The review no longer matches the editor. Review the current group again before continuing.',
   notApplied: 'Ungroup was not applied. The document and History are unchanged.',

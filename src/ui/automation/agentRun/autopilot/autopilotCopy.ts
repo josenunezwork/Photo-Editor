@@ -45,7 +45,6 @@ export function autopilotProviderLabel(
 const AUTOPILOT_CONFIGURE_MODEL_BEFORE_STARTING = 'Choose a configured model before pressing Make It.';
 
 export const AUTOPILOT_COPY = Object.freeze({
-  title: 'Autopilot',
   /** The accessible name of the seat's disclosure section; it names what the section says, not a place. */
   disclosureLabel: 'What this run will do',
   makeIt: 'Make It',
@@ -58,7 +57,6 @@ export const AUTOPILOT_COPY = Object.freeze({
   sharingPrefix: 'Shares:',
   limitPrefix: 'Limit:',
   providerSharing: 'Your prompt, document details, and bounded current and result previews are shared with this configured recipient. Provider charges may apply.',
-  noConfiguredModel: 'None configured',
   localProcessing: 'No model recipient is configured. Any available local processing stays on this device.',
   configureModelBeforeStarting: AUTOPILOT_CONFIGURE_MODEL_BEFORE_STARTING,
   configureModel: 'Configure Model',
@@ -92,7 +90,6 @@ export const AUTOPILOT_COPY = Object.freeze({
   editRequest: 'Edit Request',
   viewOutput: 'View Output',
   boundary: 'It cannot open or save files, export or download, publish or use Cloud backup, change accounts or payments, set up a provider, schedule jobs, fan out to projects, or act on another document or task.',
-  characterCount: (count: number, limit: number) => `${count}/${limit}`,
 });
 
 /** Stable descriptions the one intake may associate with its primary action. */

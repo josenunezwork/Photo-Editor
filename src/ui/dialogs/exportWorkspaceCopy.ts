@@ -57,7 +57,6 @@ export const EXPORT_WORKSPACE_COPY = {
   encoding: 'Encoding…',
   stopping: 'Finishing current file after Stop…',
   unconfirmed: 'Download request unconfirmed',
-  notAttempted: 'Not attempted',
   notRequested: 'Not requested',
   waiting: 'Waiting',
   uncertainHint: 'Check browser downloads before choosing a retry. This file may already have been requested; retrying can download a duplicate.',

@@ -48,9 +48,9 @@ describe('authoritative Context presentation', () => {
     fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${COPY.deleteSavedDirection} Soft amber$`) }));
     expect(input.onDelete).toHaveBeenCalledExactlyOnceWith(contextRecordFixture().dependency);
     expect(screen.queryByText(COPY.deletedPreview.none)).toBeNull();
-    rerender(<AskContextPanel {...input} operationStatus={<p role="status">{COPY.uncertain}</p>}
+    rerender(<AskContextPanel {...input} operationStatus={<p role="status">{COPY.storageFailure['storage-unavailable']}</p>}
       currentness={{ enabled: false, reason: 'stale-context' }} />);
-    expect(screen.getByText(COPY.uncertain)).not.toBeNull();
+    expect(screen.getByText(COPY.storageFailure['storage-unavailable'])).not.toBeNull();
     expect(screen.getByText(COPY.notConsumed)).not.toBeNull();
     expect(screen.getByText(COPY.included)).not.toBeNull();
     expect((screen.getByRole('button', { name: new RegExp(`^${COPY.remove} Soft amber$`) }) as HTMLButtonElement).disabled).toBe(false);
@@ -59,9 +59,9 @@ describe('authoritative Context presentation', () => {
   it('keeps missing references inspectable while obeying the resolver refusal', () => {
     const input = props();
     render(<AskContextPanel {...input} includedManifest={{ ...contextManifestFixture(), dependencies: [] }} records={[{ ...contextRecordFixture(), previewUrl: null,
-      disposition: <p>{COPY.missing}</p>, include: { enabled: false, reason: 'stale-context' } }]} />);
+      disposition: <p>{COPY.storageFailure['reference-unavailable']}</p>, include: { enabled: false, reason: 'stale-context' } }]} />);
     expect(screen.getByText(COPY.previewUnavailable)).not.toBeNull();
-    expect(screen.getByText(COPY.missing)).not.toBeNull();
+    expect(screen.getByText(COPY.storageFailure['reference-unavailable'])).not.toBeNull();
     expect(screen.getByText(ASK_REFUSAL_COPY['stale-context'])).not.toBeNull();
     fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${COPY.inspect} Soft amber$`) }));
     expect(input.onInspect).toHaveBeenCalledExactlyOnceWith(contextRecordFixture().dependency);

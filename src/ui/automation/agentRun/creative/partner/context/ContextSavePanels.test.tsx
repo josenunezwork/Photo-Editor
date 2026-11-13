@@ -40,8 +40,8 @@ describe('explicit context save', () => {
     const { rerender } = render(<SaveDirectionPanel {...input} pending />);
     expect((screen.getByRole('textbox', { name: COPY.directionName }) as HTMLInputElement).value).toBe(input.payload.name);
     expect((screen.getByRole('button', { name: COPY.cancel }) as HTMLButtonElement).disabled).toBe(true);
-    rerender(<SaveDirectionPanel {...input} feedback={<p role="status">{COPY.quota}</p>} />);
-    expect(screen.getByText(COPY.quota)).not.toBeNull();
+    rerender(<SaveDirectionPanel {...input} feedback={<p role="status">{COPY.storageFailure.quota}</p>} />);
+    expect(screen.getByText(COPY.storageFailure.quota)).not.toBeNull();
     expect(screen.queryByText(COPY.savedResult)).toBeNull();
     expect((screen.getByRole('textbox') as HTMLInputElement).value).toBe(input.payload.name);
     fireEvent.change(screen.getByRole('textbox'), { target: { value: 'New name' } });

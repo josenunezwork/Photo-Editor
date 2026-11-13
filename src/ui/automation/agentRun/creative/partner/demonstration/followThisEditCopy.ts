@@ -10,7 +10,6 @@ export const FOLLOW_THIS_EDIT_COPY = Object.freeze({
   historyInstruction: 'Choose the first manual step since your last kept result or accepted direction. Review every included step, then choose Check Selected Steps. Up to eight recent steps can be included.',
   noHistory: 'Make a supported adjustment in the editor, then choose its recent History steps here.',
   recheck: 'Recheck Selected Steps',
-  usePreviousNote: 'Use Previous Note',
   selectedSteps: (count: number) => `Selected range · ${countNoun(count, 'step')}`,
   recheckDescription: 'Check this same range again with fresh evidence. If it is still supported, review its values before choosing a direction.',
   waitingForCheck: 'Waiting for the current check to settle before checking this range again…',

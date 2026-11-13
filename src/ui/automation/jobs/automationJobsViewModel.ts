@@ -887,8 +887,6 @@ export function automationJobPlanningReceiptsSummary(
  * rather than refusing as an unexplained invalid transition.
  */
 export const AUTOMATION_JOB_LATE_CANCEL_COPY = {
-  /** Displayed the moment the request is taken, before its record settles. */
-  requested: 'Cancel requested. It applies at the next safe checkpoint.',
   batchFinished:
     'This batch finished before the cancel applied. Nothing was cancelled.',
   batchStopped:

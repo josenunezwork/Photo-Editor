@@ -91,10 +91,10 @@ async function openAskFromShortcut(page: Page) {
   await entry.click();
   await expect(askComposer(page)).toBeVisible();
 }
-/** Open Advanced Details, where the provider route controls live. */
+/** Open More Options, where the provider route controls live. */
 async function openProviderControls(page: Page): Promise<Locator> {
   const host = askHost(page);
-  const advanced = host.getByText(ASK_COPY.advanced, { exact: true });
+  const advanced = host.getByText(ASK_COPY.moreOptions, { exact: true });
   await expect(advanced).toBeVisible();
   await advanced.click();
   const route = host.getByRole('region', { name: COPY.route, exact: true });
