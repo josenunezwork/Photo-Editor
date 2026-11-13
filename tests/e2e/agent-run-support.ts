@@ -261,7 +261,7 @@ export async function openAgentRun(
   // from a top-bar entry. CP17 then made *Ask* that entry: the button's
   // accessible name is `Open Ask` and no control named `Open Agent Run`
   // exists any more. The specialized legacy workspace this file exercises is
-  // reached from Ask's own `Advanced Details` disclosure, through the explicit
+  // reached from Ask's own `More Options` disclosure, through the explicit
   // `End Ask & Open Agent Run` exit. Both presentations are unchanged — a
   // resizable column beside the canvas at ≥900 px, a modal sheet below that.
   await openLegacyAgentRunWorkspace(page);

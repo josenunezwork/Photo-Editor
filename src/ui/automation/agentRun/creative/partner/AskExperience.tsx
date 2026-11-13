@@ -360,7 +360,7 @@ export function AskExperience(props: AskExperienceProps) {
       {simplifiedEmpty || slots?.advanced || slots?.legacySwitch ? <details data-ask-advanced="true" data-ask-header-options="true"
         className="border-t border-border bg-panel" onToggle={event => setOptionsOpen(event.currentTarget.open)}>
         <summary className="focus-ring min-h-11 cursor-pointer px-3 py-3 text-[12px] text-primary">{ASK_COPY.moreOptions}</summary>
-        <div className="grid max-h-[50vh] gap-3 overflow-y-auto overscroll-contain border-t border-border p-3">
+        <div className="grid max-h-[35vh] gap-3 overflow-y-auto overscroll-contain border-t border-border p-3">
           {simplifiedEmpty ? <AskHeaderOptions view={view} activeBody={displayBody} onBodyChange={changeBody} onInput={input => { emit(input); }}
             bodyId={`${id}-body`} conversationButtonRef={conversationButtonRef} /> : null}
           {simplifiedEmpty ? <p className="text-[12px] leading-5 text-secondary">{ASK_COPY.conversationEmptyBody}</p> : null}

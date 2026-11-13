@@ -185,7 +185,8 @@ async function prepareProLayeredDocument(page: Page): Promise<void> {
 async function enterSpecializedLegacy(page: Page): Promise<void> {
   const host = page.locator('[data-creative-partner-host="true"]');
   await expect(host.locator('[data-ask-composer="true"]')).toBeVisible();
-  await host.getByText(ASK_COPY.advanced, { exact: true }).click();
+  // ASK6: Advanced Details folded into Ask's one More Options disclosure, below the box.
+  await host.getByText(ASK_COPY.moreOptions, { exact: true }).click();
   await host.getByRole('button', { name: CREATIVE_PARTNER_HOST_COPY.legacy, exact: true }).click();
   // The Ask host stays mounted hidden while the specialized legacy workspace owns the surface.
   await expect(host).toBeHidden();
@@ -846,7 +847,7 @@ test('CP18 agentic Ask: explicit sharing admits one bounded model revision and K
   const involvement = host.getByRole('combobox', { name: ASK_COPY.involvement, exact: true });
   await expect(involvement).toBeVisible();
   await involvement.selectOption('finish-draft');
-  await host.getByText(ASK_COPY.advanced, { exact: true }).click();
+  // ASK6: the model controls sit in the same More Options disclosure, which is already open.
   await storeProviderKey(host, 'openai-browser', SYNTHETIC_PROVIDER_KEY);
   await host.getByRole('button', { name: CREATIVE_PARTNER_HOST_COPY.model, exact: true }).click();
   await composer.fill('Make it warmer');
@@ -947,7 +948,8 @@ test('CP18 agentic Ask: a correction needs revised coverage and spends the same 
   await waitForCanvasToFit(page);
   const original = await agenticStatus(page);
   expect(original).toEqual({ ...imported, viewport: original.viewport });
-  await host.getByText(ASK_COPY.advanced, { exact: true }).click();
+  // ASK6: Advanced Details folded into Ask's one More Options disclosure, below the box.
+  await host.getByText(ASK_COPY.moreOptions, { exact: true }).click();
   await storeProviderKey(host, 'openai-browser', SYNTHETIC_PROVIDER_KEY);
   await host.getByRole('button', { name: CREATIVE_PARTNER_HOST_COPY.model, exact: true }).click();
 
@@ -1461,7 +1463,8 @@ async function cpContinuityFixture(page: Page, name: string) {
   await waitForCanvasToFit(page);
   const original = await agenticStatus(page);
   expect(original).toEqual({ ...imported, viewport: original.viewport });
-  await host.getByText(ASK_COPY.advanced, { exact: true }).click();
+  // ASK6: Advanced Details folded into Ask's one More Options disclosure, below the box.
+  await host.getByText(ASK_COPY.moreOptions, { exact: true }).click();
   await storeProviderKey(host, 'openai-browser', SYNTHETIC_PROVIDER_KEY);
   await host.getByRole('button', { name: CREATIVE_PARTNER_HOST_COPY.model, exact: true }).click();
   const review = host.getByRole('region', { name: CREATIVE_PARTNER_SHARING_COPY.title, exact: true });

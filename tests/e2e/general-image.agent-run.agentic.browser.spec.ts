@@ -4,6 +4,7 @@ import { ASK_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { LOCAL_IMAGE_REVIEW_COPY as REVIEW_COPY } from '@/ui/automation/agentRun/generalImage/localImageReviewCopy';
 import { GENERAL_IMAGE_PROGRESS_COPY as PROGRESS_COPY, GENERAL_IMAGE_SETUP_COPY as SETUP_COPY } from '@/ui/automation/agentRun/generalImage/generalImageSetupCopy';
 import { GENERAL_IMAGE_COMPARE_COPY as COMPARE_COPY } from '@/ui/automation/agentRun/generalImage/generalImageCompareCopy';
+import { GENERAL_IMAGE_CANVAS_RESULT_COPY as CANVAS_RESULT_COPY } from '@/ui/automation/agentRun/generalImage/generalImageCanvasResultCopy';
 import { GENERAL_IMAGE_COPY as COPY, GENERAL_IMAGE_STATUS_COPY } from '@/ui/automation/agentRun/generalImage/generalImageCopy';
 import { GENERAL_IMAGE_LEDGER_COPY as LEDGER_COPY } from '@/ui/automation/agentRun/generalImage/generalImageLedgerCopy';
 import { GENERAL_IMAGE_ACTION_COPY as ACTION_COPY } from '@/ui/automation/agentRun/generalImage/generalImageActionCopy';
@@ -33,13 +34,20 @@ function withModelReceipt(request: GeneralImageModelRequest, response: unknown):
   return isRecord(response) && response.code === 'model-turn-refused' ? { ...response, receipt } : { proposal: response, receipt };
 }
 
+/**
+ * ASK6: before a first request Ask's engine line shows only with its More Options open. With no kept connection and no
+ * offered link that line is a status sentence with **Enter Address**, which opens the panel with the address field
+ * showing and focused; the request box is open because nothing came from Ask's own box.
+ */
 async function openTask(page: Page) {
   await page.locator('[data-agent-run-topbar-shortcut]').click();
   const host = page.locator('[data-creative-partner-host="true"]');
-  const launch = host.getByRole('button', { name: COPY.launch, exact: true });
-  if (!await launch.isVisible()) await host.getByText(ASK_COPY.advanced, { exact: true }).click();
-  await launch.click();
-  await expect(page.getByRole('textbox', { name: SETUP_COPY.goal, exact: true })).toBeFocused();
+  await expect(host.locator('[data-ask-composer="true"]')).toBeVisible();
+  await host.getByText(ASK_COPY.moreOptions, { exact: true }).click();
+  await expect(host.locator('[data-general-image-engine="none"]')).toContainText(SETUP_COPY.engineNotRunning);
+  await host.getByRole('button', { name: SETUP_COPY.enterAddress, exact: true }).click();
+  await expect(page.getByLabel(SETUP_COPY.pairingAddress, { exact: true })).toBeFocused();
+  await expect(page.getByRole('textbox', { name: SETUP_COPY.goal, exact: true })).toBeVisible();
   return page.locator('[data-general-image-task="true"]');
 }
 
@@ -71,7 +79,12 @@ async function start(page: Page, previews = false, goal = 'Remove the left backg
 
 async function selectTaskPace(panel: Locator, pace: 'until-accepted' | 'until-complete' | 'each-candidate') {
   const selector = panel.getByRole('combobox', { name: PROGRESS_COPY.pace, exact: true });
-  if (!await selector.isVisible()) await panel.getByText(PROGRESS_COPY.details, { exact: true }).click();
+  if (!await selector.isVisible()) {
+    // ASK6: before Start the pace sits in the closed Limits row; once started, in the usage disclosure inside Details.
+    const limits = panel.locator('details[data-general-image-limits="true"]');
+    if (await limits.count() === 1) await limits.locator(':scope > summary').click();
+    else await panel.getByText(PROGRESS_COPY.details, { exact: true }).click();
+  }
   await expect(selector).toBeVisible();
   await selector.selectOption(pace);
 }
@@ -178,11 +191,14 @@ async function expectReadyActionBarFullyUsable(page: Page, panel: Locator) {
 }
 
 async function expectCaptionOrder(panel: Locator, reviewDetails: Locator, candidates: Locator) {
-  const stage = panel.locator('section[data-general-image-stage]').first();
-  const outcome = panel.getByRole('region', { name: COPY.outcome, exact: true });
-  const progress = panel.getByRole('region', { name: PROGRESS_COPY.progress, exact: true });
-  // The review basis now sits in the task's Details disclosure, after the Results list.
-  const ordered = [stage, outcome, progress, candidates, reviewDetails];
+  // ASK6: with the result layer over the photo the panel repeats neither the stage nor its compare view, and once
+  // activity ends the one status line renders nothing. The Attempts strip precedes Details, where the outcome comes
+  // before the review basis.
+  await expect(panel.locator('section[data-general-image-stage]')).toHaveCount(0);
+  await expect(panel.getByRole('region', { name: COMPARE_COPY.group, exact: true })).toHaveCount(0);
+  await expect(panel.getByRole('region', { name: PROGRESS_COPY.progress, exact: true })).toHaveCount(0);
+  const outcome = panel.locator('details[data-general-image-details="true"]').getByRole('region', { name: COPY.outcome, exact: true });
+  const ordered = [candidates, outcome, reviewDetails];
   for (const [earlier, later] of ordered.slice(0, -1).map((item, index) => [item, ordered[index + 1]!] as const)) {
     const laterHandle = await later.elementHandle();
     expect(laterHandle, 'caption landmark needs a DOM element').not.toBeNull();
@@ -333,11 +349,11 @@ test('general task repairs a candidate and publishes exact transparent output wi
   });
   await prepare(page);
   const initialPanel = page.locator('[data-general-image-task="true"]');
-  // ASK5 moved Add Reference and Add Mask into the More Options disclosure (open here: it follows the remembered
-  // details preference the init script sets), so the keyboard walk starts at that disclosure's summary.
-  const moreOptions = initialPanel.locator('[data-general-image-more-setup="true"]');
-  await expect(moreOptions).toHaveAttribute('open', '');
-  await moreOptions.locator(':scope > summary').filter({ hasText: SETUP_COPY.moreOptions }).focus();
+  // ASK6: Use Current Photo, Add Reference and Add Mask are one open attach row, and the setup's More Options is gone,
+  // so the keyboard walk starts at Use Current Photo.
+  await expect(initialPanel.locator('[data-general-image-more-setup="true"]')).toHaveCount(0);
+  const attachRow = initialPanel.locator('[data-general-image-attach="true"]');
+  await attachRow.getByRole('button', { name: SETUP_COPY.useCurrentPhoto, exact: true }).focus();
   await page.keyboard.press('Tab');
   const referenceInput = initialPanel.getByLabel(SETUP_COPY.addReference, { exact: true });
   await expect(referenceInput).toBeFocused();
@@ -417,10 +433,12 @@ test('Stop rejects a late computation without changing native history', async ({
   finish();
   await expect.poll(() => lateResponseSettled).toBe(true);
   await expect(phaseStatus(panel, 'stopped')).toBeVisible();
-  const progress = panel.getByRole('region', { name: PROGRESS_COPY.progress, exact: true });
-  await expect(progress.getByText(PROGRESS_COPY.details, { exact: true })).toBeVisible();
-  await expect(progress.locator('[data-general-image-now]')).toHaveCount(0);
-  await expect(progress.getByLabel(PROGRESS_COPY.timeLeft, { exact: true })).toHaveCount(0);
+  // ASK6: once a request ends the one status line renders nothing (no step, no clock); usage and pace stay reachable
+  // inside the panel's Details.
+  await expect(panel.getByRole('region', { name: PROGRESS_COPY.progress, exact: true })).toHaveCount(0);
+  await expect(panel.locator('details[data-general-image-details="true"]').getByText(PROGRESS_COPY.details, { exact: true })).toBeVisible();
+  await expect(panel.locator('[data-general-image-now]')).toHaveCount(0);
+  await expect(panel.getByLabel(PROGRESS_COPY.timeLeft, { exact: true })).toHaveCount(0);
   await expect(panel.getByRole('button', { name: COPY.newTask, exact: true })).toBeVisible();
   await expect(panel.getByRole('button', { name: COPY.keep, exact: true })).toHaveCount(0);
   await expect(panel.getByRole('button', { name: COPY.keepAfterReview, exact: true })).toHaveCount(0);
@@ -866,16 +884,22 @@ test('all requirements completes one task from an incumbent reference and keeps 
   const taskDetailsSummary = taskDetails.locator(':scope > summary');
   await expect(taskDetails).toHaveAttribute('open', '');
   await expect(taskDetailsSummary).toHaveText(COPY.details);
+  // ASK6: the ready result is drawn over the photo, which is why the panel drops its own compare view.
+  await expect(page.locator('#canvas-workspace [data-general-image-canvas-result]')).toHaveCount(1);
   await expectCaptionOrder(panel, reviewDetails, candidates);
   await expect(candidates.locator('details')).toHaveCount(0);
   await expect(reviewDetails.getByRole('button', { name: REVIEW_COPY.open, exact: true })).toHaveCount(1);
   await reviewSummary.click();
   await expect(reviewDetails).not.toHaveAttribute('open', '');
-  await panel.getByRole('combobox', { name: COMPARE_COPY.mode, exact: true }).focus();
+  // Reading order: the Attempts strip (two attempts), then the Details disclosure (open here) holding Inspect Result…,
+  // the task status, task usage, Methods Used and the review basis.
+  await firstCandidate.focus();
   await page.keyboard.press('Tab');
-  await expect(panel.getByRole('slider', { name: COMPARE_COPY.swipe, exact: true })).toBeFocused();
+  await expect(secondCandidate).toBeFocused();
   await page.keyboard.press('Tab');
-  const inspector = panel.getByRole('button', { name: INSPECTOR_COPY.open, exact: true });
+  await expect(taskDetailsSummary).toBeFocused();
+  await page.keyboard.press('Tab');
+  const inspector = taskDetails.getByRole('button', { name: INSPECTOR_COPY.open, exact: true });
   await expect(inspector).toBeFocused();
   await page.keyboard.press('Enter');
   const inspectorDialog = page.getByRole('dialog', { name: INSPECTOR_COPY.title, exact: true });
@@ -886,16 +910,8 @@ test('all requirements completes one task from an incumbent reference and keeps 
   await expect(inspector).toBeFocused();
   await page.keyboard.press('Tab');
   await expect(panel.getByRole('button', { name: RECOVERY_COPY.viewWorking, exact: true })).toBeFocused();
-  // Reading order after the status: task usage, the Results list, then the Details disclosure (open here) that holds
-  // Methods Used and the review basis.
   await page.keyboard.press('Tab');
   await expect(taskUsageSummary).toBeFocused();
-  await page.keyboard.press('Tab');
-  await expect(firstCandidate).toBeFocused();
-  await page.keyboard.press('Tab');
-  await expect(secondCandidate).toBeFocused();
-  await page.keyboard.press('Tab');
-  await expect(taskDetailsSummary).toBeFocused();
   await page.keyboard.press('Tab');
   const methods = panel.getByRole('button', { name: METHODS_COPY.open, exact: true });
   await expect(methods).toBeFocused();
@@ -1278,13 +1294,18 @@ test('a deferred planner keeps the captured source staged until a real selected 
 
   await prepare(page, 64);
   const panel = await start(page, true, 'Refine the captured checker-grid photo without changing its geometry.');
+  // ASK6: while a request runs, the captured source is staged on the photo itself (the progress layer over the canvas),
+  // so the panel shows only its status line and no copy of the photo.
   const sourcePreview = panel.locator('[data-general-image-body] section[data-general-image-stage="source"] img');
+  const progressLayer = page.locator('#canvas-workspace [data-general-image-canvas-progress="planning"]');
   const actionBar = panel.locator('[data-general-image-action-bar]');
   const direction = actionBar.getByRole('textbox', { name: ACTION_COPY.direction, exact: true });
   await expect.poll(() => plannerEntered).toBe(true);
   await expect(phaseStatus(panel, 'planning')).toBeVisible();
   await expect(panel).toHaveAttribute('data-general-image-stage', 'source');
-  await expect(sourcePreview).toBeVisible();
+  await expect(progressLayer).toHaveCount(1);
+  await expect(sourcePreview).toHaveCount(0);
+  await expect(panel.getByRole('region', { name: PROGRESS_COPY.progress, exact: true }).locator('[data-general-image-now]')).toBeVisible();
   await expect(panel.getByRole('region', { name: COMPARE_COPY.group, exact: true })).toHaveCount(0);
   await direction.fill('Keep the checker-grid rhythm.');
   await direction.evaluate(element => {
@@ -1300,32 +1321,30 @@ test('a deferred planner keeps the captured source staged until a real selected 
   expect(await header.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
   await page.setViewportSize({ width: 720, height: 400 });
   await expect(panel).toHaveAttribute('data-general-image-stage', 'source');
-  const sourceBox = await sourcePreview.boundingBox();
-  expect(sourceBox?.height).toBeGreaterThanOrEqual(96);
-  expect(sourceBox?.height).toBeLessThanOrEqual(136);
-  expect(sourceBox).not.toBeNull();
-  if (sourceBox) expect(sourceBox.width / sourceBox.height).toBeCloseTo(64 / 24, 2);
+  await expect(progressLayer).toHaveCount(1);
+  await expect(sourcePreview).toHaveCount(0);
   await settleNaturally(page);
-  await panel.screenshot({ path: testInfo.outputPath('fluid-source-stage-720x400.png') });
+  await page.screenshot({ path: testInfo.outputPath('fluid-source-stage-720x400.png') });
   await page.setViewportSize({ width: 1280, height: 800 });
   planner.resolve();
   await expect(panel).toHaveAttribute('data-general-image-stage', 'candidate');
-  const comparison = panel.getByRole('region', { name: COMPARE_COPY.group, exact: true });
-  await expect(comparison).toBeVisible();
-  const [sourceUrl, candidateUrl] = await Promise.all([
-    comparison.getByRole('img', { name: COMPARE_COPY.source, exact: true }).getAttribute('src'),
-    comparison.getByRole('img', { name: COMPARE_COPY.candidate, exact: true }).getAttribute('src'),
-  ]);
-  expect(sourceUrl).not.toBe(candidateUrl);
+  // ASK6: the ready result is drawn over the photo and the panel does not repeat the before/after compare.
+  const resultLayer = page.locator('#canvas-workspace [data-general-image-canvas-result]');
+  await expect(resultLayer).toHaveCount(1);
+  await expect(panel.getByRole('region', { name: COMPARE_COPY.group, exact: true })).toHaveCount(0);
+  const resultUrl = await resultLayer.getByRole('img', { name: CANVAS_RESULT_COPY.resultAlt, exact: true }).getAttribute('src');
+  expect(resultUrl).toMatch(/^blob:|^data:image\//u);
+  await expect(resultLayer.getByRole('slider', { name: CANVAS_RESULT_COPY.slider, exact: true })).toHaveCount(1);
   expect(experiments).toHaveLength(1);
   expect(experiments[0]!.assets.find(asset => asset.role === 'source')!.rgbaBase64).not.toBe(changedFixturePixels(experiments[0]!.assets.find(asset => asset.role === 'source')!).rgbaBase64);
   await expect(direction).toHaveValue('Keep the checker-grid rhythm.');
   await expect(direction).toBeFocused();
   expect(await direction.evaluate(element => { const input = element as HTMLTextAreaElement; return { start: input.selectionStart, end: input.selectionEnd }; })).toEqual({ start: 0, end: 0 });
   await expect(actionBar.getByRole('button', { name: COPY.stop, exact: true })).toBeVisible();
+  // The selected attempt's identity stays in the panel for assistive technology and still describes Keep.
   const selectedIdentity = panel.locator('[id$="-selected-candidate"]');
-  await expect(selectedIdentity).toBeVisible();
-  expect(await selectedIdentity.evaluate((identity, compare) => Boolean(compare && identity.compareDocumentPosition(compare) & Node.DOCUMENT_POSITION_FOLLOWING), await comparison.elementHandle())).toBe(true);
+  await expect(selectedIdentity).toHaveCount(1);
+  await expect(selectedIdentity).toContainText(`${COPY.candidate} 1`);
   const keep = actionBar.getByRole('button', { name: COPY.keep, exact: true });
   await expect(keep).toBeEnabled();
   const identityId = await selectedIdentity.getAttribute('id');
@@ -1522,12 +1541,13 @@ test('the task takes over Ask with one task surface and restores parent navigati
   await expect(panel).toHaveCount(1);
   await expect(host.locator('[data-ask-composer-band="true"]')).toHaveCount(0);
   await expect(host.getByRole('navigation', { name: ASK_COPY.bodyNavigation, exact: true })).toHaveCount(0);
-  await expect(host.getByRole('button', { name: COPY.launch, exact: true })).toHaveCount(0);
+  await expect(host.getByRole('button', { name: SETUP_COPY.enterAddress, exact: true })).toHaveCount(0);
   await panel.getByRole('button', { name: COPY.close, exact: true }).click();
-  const launch = host.getByRole('button', { name: COPY.launch, exact: true });
+  // ASK6: with no kept connection the engine line's button is Enter Address, and focus returns to it.
+  const launch = host.getByRole('button', { name: SETUP_COPY.enterAddress, exact: true });
   await expect(launch).toBeVisible();
   await expect(launch).toBeFocused();
   await expect(host.locator('[data-ask-composer-band="true"]')).toHaveCount(1);
-  // ASK1: before a first request the switcher is restored inside the header's closed More Options disclosure.
+  // ASK1/ASK6: before a first request the switcher is restored inside Ask's one More Options disclosure below the box.
   await expect(host.locator('[data-ask-header-options="true"] nav')).toHaveCount(1);
 });

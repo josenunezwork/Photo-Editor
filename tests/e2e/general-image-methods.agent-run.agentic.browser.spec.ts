@@ -1,7 +1,8 @@
 import { expect, test, type Page } from '@playwright/test';
 import { PNG } from 'pngjs';
 import { isRecord } from '@/lib/guards';
-import { GENERAL_IMAGE_PROTOCOL, type GeneralImageExperimentRequest, type GeneralImageModelRequest, type GeneralImagePixels } from '@/lib/automation/generalImage/types';
+import { GENERAL_IMAGE_MODEL_CALL_CAPACITY_SCHEMA, GENERAL_IMAGE_PROTOCOL, type GeneralImageExperimentRequest, type GeneralImageModelRequest, type GeneralImagePixels } from '@/lib/automation/generalImage/types';
+import { GENERAL_IMAGE_DELIVERY_GATE_SCHEMA } from '@/lib/automation/generalImage/deliveryGateTypes';
 import { GENERAL_IMAGE_METHOD_SCHEMA, type GeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodTypes';
 import { ASK_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { GENERAL_IMAGE_SETUP_COPY as SETUP_COPY } from '@/ui/automation/agentRun/generalImage/generalImageSetupCopy';
@@ -11,7 +12,11 @@ import { GENERAL_IMAGE_METHODS_COPY as METHODS_COPY } from '@/ui/automation/agen
 const worker = 'http://127.0.0.1:48732';
 const pairing = `${worker}/#${'a'.repeat(64)}`;
 const policy = { policyId: 'd'.repeat(64), plannerProvider: 'openai' as const, plannerAdapterRevision: 'openai-responses-v1' as const, routine: { model: 'fixture-routine', maxCostMicrosPerCall: 21_000 }, repair: { model: 'fixture-repair', maxCostMicrosPerCall: 210_000 }, critic: { model: 'fixture-critic', maxCostMicrosPerCall: 21_000 }, 'expert-critic': { model: 'fixture-expert', maxCostMicrosPerCall: 210_000 }, maxRepairCallsPerTask: 8, maxConcurrentModelCalls: 4, maxInputTokens: 64_000, maxOutputTokens: 8192 };
-const status = { version: GENERAL_IMAGE_PROTOCOL, workerId: 'browser-fixture', runtime: 'ready', provider: 'openai', model: policy.routine.model, modelRouting: policy, providerReady: true, imageService: null };
+// Every status ask carries the model-call capacity feature and the client refuses a worker that does not answer it ready.
+const status = { version: GENERAL_IMAGE_PROTOCOL, workerId: 'browser-fixture', runtime: 'ready', provider: 'openai', model: policy.routine.model, modelRouting: policy, providerReady: true, imageService: null, modelCallCapacity: { version: GENERAL_IMAGE_MODEL_CALL_CAPACITY_SCHEMA, ready: true } };
+// Pairing also reads the identity-check status and fails closed on anything it cannot parse (the same repair 95b864840
+// made to general-image.agent-run.agentic.browser.spec.ts): a current worker without SAM answers this.
+const deliveryGateWithoutSegmentation = { version: GENERAL_IMAGE_DELIVERY_GATE_SCHEMA, ready: false, segmentation: null, gateVersion: 1 };
 const definition: GeneralImageMethodDefinition = {
   schema: GENERAL_IMAGE_METHOD_SCHEMA, name: 'Color treatment', purpose: 'Apply a controlled color treatment', appliesWhen: 'The requested treatment applies to the entire image', excludes: 'A protected region is required', guidance: 'Preserve the source alpha.',
   parameters: [{ name: 'strength', type: 'number', min: 0, max: 1, default: 0.5 }], referenceSlots: [],
@@ -30,9 +35,12 @@ async function openTask(page: Page) {
   await expect.poll(() => page.evaluate(() => window.gimpshopAutomation?.getStatus().structure.layerCount)).toBe(1);
   await page.locator('[data-agent-run-topbar-shortcut]').click();
   const host = page.locator('[data-creative-partner-host="true"]');
-  const launch = host.getByRole('button', { name: COPY.launch, exact: true });
-  if (!await launch.isVisible()) await host.getByText(ASK_COPY.advanced, { exact: true }).click();
-  await launch.click();
+  // ASK6: the engine line shows with More Options open before a first request; with no kept connection or offered
+  // link it offers Enter Address, which opens the panel with the address field showing.
+  await expect(host.locator('[data-ask-composer="true"]')).toBeVisible();
+  await host.getByText(ASK_COPY.moreOptions, { exact: true }).click();
+  await host.getByRole('button', { name: SETUP_COPY.enterAddress, exact: true }).click();
+  await expect(page.getByLabel(SETUP_COPY.pairingAddress, { exact: true })).toBeFocused();
   return page.locator('[data-general-image-task="true"]');
 }
 
@@ -66,7 +74,8 @@ test('created method is independently reviewed and reused with a fresh trial and
   await page.route(`${worker}/v1/**`, async route => {
     const path = new URL(route.request().url()).pathname;
     let response: unknown = { ok: true };
-    if (path.endsWith('/status')) response = status;
+    if (path === '/v1/status') response = status;
+    if (path === '/v1/delivery-gate/status') response = deliveryGateWithoutSegmentation;
     if (path.endsWith('/turn')) {
       const request = route.request().postDataJSON() as GeneralImageModelRequest;
       turns.push(request);
@@ -107,7 +116,9 @@ test('created method is independently reviewed and reused with a fresh trial and
   await expect(keep).toBeEnabled();
   await panel.getByRole('button', { name: METHODS_COPY.open, exact: true }).click();
   await expect(panel.getByText(METHODS_COPY.status['tested-here'], { exact: false })).toBeVisible();
-  expect(turns.slice(0, 3).map(turn => turn.routing.route)).toEqual(['repair', 'repair', 'expert-critic']);
+  // An ordinary task opens on routine planning (59325b276, which changed the methods controller's unit test the same
+  // way); method development then escalates to repair, and qualification goes to the expert critic.
+  expect(turns.slice(0, 3).map(turn => turn.routing.route)).toEqual(['routine', 'repair', 'expert-critic']);
   expect(turns.filter(turn => turn.role === 'critic')).toHaveLength(1);
   expect(turns.find(turn => turn.role === 'critic')?.routing.reason).toBe('method-qualification');
   expect(experiments).toHaveLength(1);

@@ -25,7 +25,7 @@ for (const viewport of [{ width: 1280, height: 720 }, { width: 390, height: 720 
     const ask = askHost(page);
     await expect(ask.locator('[data-ask-composer="true"]')).toBeVisible();
     const legacy = ask.getByRole('button', { name: CREATIVE_PARTNER_HOST_COPY.legacy, exact: true });
-    // ASK1: before a first request the exit is one disclosure away, inside Advanced Details, and nowhere else.
+    // ASK1/ASK6: before a first request the exit is one disclosure away, inside More Options (`data-ask-advanced`), and nowhere else.
     await expect(ask.locator('[data-ask-advanced="true"]')).not.toHaveAttribute('open', '');
     await revealAskOptions(ask);
     await expect(legacy).toHaveCount(1);

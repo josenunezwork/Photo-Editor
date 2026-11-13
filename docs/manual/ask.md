@@ -6,7 +6,7 @@ until you press **Keep** — and a Keep is one ordinary editor change that nativ
 
 This chapter is the reference for Ask itself. The older, step-by-step
 [Agent Run](agent-run.md) workspace is a separate surface reached from inside Ask through
-**End Ask & Open Agent Run** (inside **Advanced Details**); if you are looking for proposal cards, the trust
+**End Ask & Open Agent Run** (inside **More Options**); if you are looking for proposal cards, the trust
 dial, the Ledger drawer or Reviewed Procedures, that is the chapter you want.
 
 ---
@@ -87,26 +87,34 @@ first. Your typed words — and your caret position in them — survive all of t
 Ask uses the Agent workspace's own frame: a resizable column beside the canvas on a wide viewport,
 and a full-height sheet over the canvas on a narrow one. It always has the same four bands:
 
-1. **The header.** The title **Ask**; underneath it the scope — **This Photo**, **Reviewed Area**
-   or **No Photo Yet** — and the name of the photo this assignment is bound to (labelled
-   *Photo*). When the scope is an area, **Use Whole Photo** returns it to the whole
+1. **The header.** The title **Ask**, the scope — **This Photo**, **Reviewed Area** or
+   **No Photo Yet** — and the name of the photo this request is bound to (labelled *Photo*). Beside
+   the title sit the escapes: an icon button named **Show Editor Panels** and, where Ask is a sheet
+   over the canvas, **View Photo**. When the scope is an area, **Use Whole Photo** returns it to the
+   whole photo.
 
-   Below that: the view switcher (**Conversation**, **Context**, **Activity**), the escapes
-   **Show Editor Panels** and, where Ask is a sheet over the canvas, **View Photo**, and the
-   **How Ask Works With You** control.
+   Once you have sent a request, the header also holds the view switcher (**Conversation**,
+   **Context**, **Activity**) and the **How Ask Works With You** control.
 
-   Before your first request the panel is deliberately shorter. The header shows only the escapes
-   and one closed **More Options** disclosure holding the view switcher and **How Ask Works With You**. The
-   conversation offers **starting points** that match what is available: **Warmer**, **Brighter**,
-   **More Contrast**, **More Vivid** and **Sharper** for Ask's own quick edits, or **White Background**,
-   **Add a Shadow** and **Recolor…** while the image engine is connected — plus **Place in a Scene…** and
-   **Remove…** when your engine setup lets the image service edit the photo. Each writes a request into the
-   composer for you to edit and send; choosing one sends nothing. Ask's quick edits work on a single-layer
-   photo: on a layered document the panel says so and offers **Flatten Image** (Undo restores the layers).
-   If a request is one the quick edits cannot make, the panel lists what they can change and offers the
-   same starting points. One line reminds you that nothing in your document changes until
-   you choose **Keep**. With no photo open, the same space shows where to drop or choose one, and
-   **Try a Sample** opens the bundled sample document.
+   Before your first request the panel is deliberately short: the header (title and escapes only;
+   the scope and photo name are read out to assistive technology but not shown, because the photo is
+   on the canvas), a row of **starting points**, the composer and **Show Me**. The starting points
+   match what is available: **Warmer**, **Brighter**, **More Contrast**, **More Vivid** and **Sharper**
+   for Ask's own quick edits, or **White Background**, **Add a Shadow** and **Recolor…** while the
+   engine is connected — plus **Place in a Scene…** and **Remove…** when your engine setup lets the
+   image service edit the photo. Each writes a request into the composer for you to edit and send;
+   choosing one sends nothing. Everything else is in the one closed **More Options** disclosure below
+   the composer: the view switcher, **How Ask Works With You**, a short description of what Ask does
+   (nothing changes your document until you choose **Keep**), the model controls where the build has
+   them, and **End Ask & Open Agent Run**. A picture of the photo appears only where Ask covers the
+   canvas. With no photo open, the same space shows where to drop or choose one, and **Try a Sample**
+   opens the bundled sample document.
+
+   Problems answer a request rather than precede it. Ask's quick edits work on a single-layer photo:
+   after you send a request on a layered document, the panel says so and offers **Flatten Image**
+   (Undo restores the layers). The engine's status line appears the same way, after a send or while
+   **More Options** is open. If a request is one the quick edits cannot make, the panel lists what
+   they can change and offers the same starting points.
 
 2. **The status band.** One line of stage text, the review and area controls that apply right now,
    and one live status region that speaks refusals and announcements. This is also where
@@ -121,7 +129,7 @@ and a full-height sheet over the canvas on a narrow one. It always has the same 
 
 ### Getting back to the editor without losing anything
 
-**Show Editor Panels** is the header's one escape, and it only returns you to the editor panels.
+**Show Editor Panels** (the panels icon beside the title) returns you to the editor panels, and only that.
 It does not discard or
 keeps a draft, ends the assignment, or changes your document. Your draft, exchange, unsent words,
 and caret position remain available when you reopen Ask. While the editor panels are showing, a
@@ -214,7 +222,8 @@ also refuses replacement/restoration and retires an open review while preserving
 This recovery is separate
 from native document Undo and preserves the empty-composer rule for saved-context **Use as Draft**.
 
-**Clear Unsent Words** clears the composer and returns to its text field. An admitted request keeps
+**Clear Unsent Words** appears only while the composer has text; it clears the composer and returns
+to its text field. An admitted request keeps
 running. **Latest Request** takes you to the newest user message when you choose it; new messages
 and updates preserve your reading position.
 
@@ -239,7 +248,7 @@ Anything else is reported, never guessed at. In the **What I Understood** list e
 your request carries its own state — **Supported change**, **Needs a reviewed area**,
 **Needs your answer**, **Needs another editing workflow**, **Not supported here yet** or
 **Already satisfied** — and, once a draft has been checked, its outcome: **Edit verified**,
-**Visual evidence supports this**, **Confirmed by you**, **Needs your judgment**,
+**The previews of your photo support this**, **Confirmed by you**, **Needs your judgment**,
 **This requirement was not met** or **Not completed**.
 
 ### When only part of a request can be made
@@ -285,7 +294,7 @@ Every refusal names what is retained. A few of the common ones:
 | **This request includes a change this workflow cannot make yet.** | Outside the supported treatments. |
 | **Choose and review an area for this part of your request.** | The request is local but no area has been reviewed. |
 | **This photo or draft exceeds the currently supported resource limit.** | Too large for the path this request needs. |
-| **The current work allowance has been used. Review the retained result before continuing.** | The model agreement's allowance is spent. |
+| **This sharing agreement’s limits have been used. Review the retained result before continuing.** | The model agreement's limits are spent. |
 | **The selected model is unavailable. Your local request and draft are retained.** | The model route failed; local work is untouched. |
 
 ---
@@ -458,7 +467,7 @@ unavailable in this build.** Direct browser provider sources exist only in the s
 `agentic` artifact, with a key you supply. Saving a key makes that source selectable; it does not
 approve a request or share a photo.
 
-Where it does exist, open **Advanced Details** in the conversation to find **Editing Method**:
+Where it does exist, open **More Options** below the composer to find **Editing Method**:
 
 - **On This Device** — the default. No network request.
 - **Use a Model** — plus a **Model Provider** choice of **OpenAI** or **Google Gemini**, the exact
@@ -479,12 +488,12 @@ device:
 - if project context is included, the reminder that *Selected project context is included only
   through the text shown here.*
 
-The allowance is stated on the card: **Up to 6 requests, 3 model draft attempts, 1 automatic
+The limits are stated on the card: **Up to 6 requests, 3 model draft attempts, 1 automatic
 revision and 120 seconds of active work. This agreement expires 30 minutes after you send it.**
 Two more sentences say what that really means: *Failed requests and model draft attempts count
-toward the allowance. Changing involvement or keeping a draft does not renew it.* and *Request
+toward these limits. Changing involvement or keeping a draft does not renew them.* and *Request
 counts do not specify a price. Your provider may charge for these requests.* A later review of the
-same agreement does not top it up — *The remaining allowance and original expiry stay in effect.
+same agreement does not top it up — *The remaining limits and original expiry stay in effect.
 This review does not renew them.*
 
 **Send Reviewed Request** sends it; **Cancel** does not. If the agreement changes or lapses while
@@ -566,7 +575,7 @@ model requires a separate review.*
 
 Choose a project under **Project Context** and you see its saved records — a **Named Direction**, a
 **Veto**, a **Saved Choice**, the **Project Brief**. Each card says when it was saved, whether it is
-**Included in This Assignment** or **Not Included in This Assignment**, and whether it was
+**Included in This Request** or **Not Included in This Request**, and whether it was
 **Used for This Draft** or **Not Used for This Draft**, along with its state: **Available to
 Propose**, **Needs Interpretation**, **Reference Unavailable** or **Withdrawn**. Each card carries
 **Inspect**, **Include in This Ask** / **Remove From This Ask**, and **Delete** (or
@@ -580,7 +589,7 @@ stay local while you review additions, removals and the brief's contents. The ca
 what is actually included and what the current draft has used. **Apply Context Selection** installs
 the complete selection once. Cancel and an unchanged Apply leave the current context as it was.
 
-Applying changed context ends the current unkept candidate review and releases its retained drafts;
+Applying changed context ends the current unkept attempt review and releases its retained drafts;
 kept edits remain in editor History. If the list, brief or installed context changes, **Review Updated
 List** makes the current content inspectable before another Apply. Newly saved records are not
 automatically selected. An empty proposal uses the separate **Start Fresh** action. An inclusion
@@ -614,7 +623,7 @@ context nor resolves a choice, changes a candidate, saves a preference or starts
 **Edit Saved Words…** compares the original and proposed wording of a saved question or written
 veto. It preserves the record's kind, reference, origin, assignment and resolved status. Cancel or
 unchanged Save writes nothing. Changed Save withdraws included context before storage settles;
-even a refused write does not reinstall it, and the current candidate may be lost. Review Context
+even a refused write does not reinstall it, and the current attempt may be lost. Review Context
 before including it again.
 
 If the record changes or storage refuses the update, your proposal remains an inert draft.
@@ -667,8 +676,8 @@ remain.*
 
 Sending a project into Ask from elsewhere queues it rather than replacing your work. Ask shows
 *A saved project selection is ready to review. Nothing is included until you choose it.* — or, if
-an assignment or unsent draft is already open, *This project selection is queued while the current
-assignment or unsent draft is open.* **Review Queued Project Context** claims it when you are
+a request or unsent draft is already open, *This project selection is queued while the current
+request or unsent draft is open.* **Review Queued Project Context** claims it when you are
 ready, and **Include Reviewed Project Context** is the step that actually includes anything.
 
 The project's return card offers **Refresh Context** after an unreadable or outdated inventory.
@@ -700,9 +709,9 @@ Existing **Use as Draft** copies the words into an empty composer for editing an
 Ask, resolve it, send a request or change the document. A failed context read keeps old inventory
 unavailable until a successful fresh read.
 
-**Activity** lists this assignment, retained live Series reviews and saved-only Series results, grouped into
+**Activity** lists this request, retained live Series reviews and saved-only Series results, grouped into
 **Needs Attention**, **Current Work**, **Parked Work** and **Completed Results**. It is not a
-second History, and says so: *Activity records assignment and Library results. Native document Undo
+second History, and says so: *Activity records request and Library results. Native document Undo
 and History remain in the editor.*
 
 Each card carries a truthful outcome — *Kept in the editor*, *Checked draft; not saved*,
@@ -736,11 +745,12 @@ Stop, so you can go on correcting *that* draft rather than starting over.
 
 ---
 
-## Advanced Details, and the specialized workspace
+## More Options, and the specialized workspace
 
-**Advanced Details** is a collapsed section at the bottom of the conversation. It holds the
-full supported-treatment description and **Editing Method** controls described above.
-**End Ask & Open Agent Run** opens the specialized workspace with pace and review controls. It always sits inside **Advanced Details**.
+**More Options** is Ask's one collapsed section, below the composer. Before a first request it
+holds the view switcher, **How Ask Works With You** and the supported-treatment description; in
+every state it holds the **Editing Method** controls described above and
+**End Ask & Open Agent Run**, which opens the specialized workspace with pace and review controls.
 
 It ends the Ask session — its draft is not carried across — and opens the
 [Agent Run](agent-run.md) intake, where **Make It**, the pace, **Mark a region** and **Steps** sit

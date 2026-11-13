@@ -114,7 +114,7 @@ async function openProcedureV2(
   await settleRender(page);
   // IMP30 moved Agent Run out of the Pro dock into its own workspace behind a
   // top-bar entry; CP17 made that entry Ask, so the specialized legacy
-  // workspace is reached through Ask's explicit `Advanced Details` exit. Both
+  // workspace is reached through Ask's explicit `More Options` exit. Both
   // presentations are unchanged — a column beside the canvas at >=900 px, a
   // modal sheet below that — and `_options.narrow` stays inert: the caller's
   // viewport, not this helper, selects the presentation.

@@ -223,10 +223,10 @@ async function installAutopilotModel(
 async function openAutopilot(page: Page): Promise<ReturnType<Page['locator']>> {
   if (await page.locator('[data-agent-run-topbar-shortcut]').count()) await openAskFromTopBar(page);
   else await page.getByRole('button', { name: ASK_ENTRY_COPY.open, exact: true }).click();
-  // One door out of Ask, inside Advanced Details; the disclosure is closed
-  // until a person opens it.
+  // One door out of Ask, inside its one More Options disclosure below the box
+  // (ASK6 folded Advanced Details into it); closed until a person opens it.
   const host = askHost(page);
-  const advanced = host.getByText(ASK_COPY.advanced, { exact: true });
+  const advanced = host.getByText(ASK_COPY.moreOptions, { exact: true });
   await expectHitTarget(advanced);
   await advanced.click();
   const entry = host.getByRole('button', { name: CREATIVE_PARTNER_HOST_COPY.legacy, exact: true });

@@ -51,7 +51,7 @@ async function openReviewedProcedure(page: Page): Promise<MountedProcedureSessio
   await page.getByText('Mounted evidence procedure', { exact: true }).click();
   // IMP30 gave Agent Run its own workspace behind a top-bar entry; CP17 made
   // that entry Ask. The specialized legacy workspace is reached from Ask's
-  // `Advanced Details` disclosure through its explicit exit.
+  // `More Options` disclosure through its explicit exit.
   const workspace = await openLegacyAgentRunWorkspace(page);
   // OAS M4c (ADR 0088, ruling 5c): the Procedure tab is gone; a step list is
   // opened from the prompt, on the same admission shell the tab mounted.

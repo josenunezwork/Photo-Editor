@@ -65,7 +65,8 @@ test('CP17 public Ask: a failed optional chunk leaves the editor, its words and 
   const loading = page.locator('[data-agent-workspace-loading="true"]');
   const stableFrame = page.locator('[data-agent-workspace-modal-frame="open"]');
   await expect(loading).toBeVisible();
-  await expect(loading.getByRole('button', { name: 'Cancel opening Agent Run' })).toBeFocused();
+  // ASK6: the loading sheet names the surface that is opening, and that is Ask.
+  await expect(loading.getByRole('button', { name: 'Cancel opening Ask' })).toBeFocused();
   await stableFrame.evaluate((element) => {
     (window as Window & { __cpLoadingFrame?: Element }).__cpLoadingFrame = element;
   });

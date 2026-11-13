@@ -204,7 +204,8 @@ async function openAutopilot(page: Page): Promise<ReturnType<Page['locator']>> {
   if (await page.locator('[data-agent-run-topbar-shortcut]').count()) await openAskFromTopBar(page);
   else await page.getByRole('button', { name: ASK_ENTRY_COPY.open, exact: true }).click();
   const host = askHost(page);
-  const advanced = host.getByText(ASK_COPY.advanced, { exact: true });
+  // ASK6: Advanced Details folded into Ask's one More Options disclosure, below the box.
+  const advanced = host.getByText(ASK_COPY.moreOptions, { exact: true });
   await expectHitTarget(advanced);
   await advanced.click();
   const entry = host.getByRole('button', { name: CREATIVE_PARTNER_HOST_COPY.legacy, exact: true });

@@ -126,14 +126,15 @@ async function openShippedAsk(page: Page): Promise<Locator> {
 }
 
 /**
- * The legacy exit lives inside Advanced Details once a session is live, and
- * directly in the host's own loading/failure state; a closed `<details>` keeps
- * its contents out of the accessibility tree entirely.
+ * The legacy exit lives inside Ask's one More Options disclosure (ASK6 folded
+ * Advanced Details into it) once a session is live, and directly in the host's
+ * own loading/failure state; a closed `<details>` keeps its contents out of
+ * the accessibility tree entirely.
  */
 async function openLegacyFromShippedAsk(page: Page): Promise<Locator> {
   const host = await openShippedAsk(page);
   const legacy = host.getByRole('button', { name: CREATIVE_PARTNER_HOST_COPY.legacy, exact: true });
-  const advanced = host.getByText(ASK_COPY.advanced, { exact: true });
+  const advanced = host.getByText(ASK_COPY.moreOptions, { exact: true });
   await expect
     .poll(async () => (await advanced.count()) + (await legacy.count()))
     .toBeGreaterThan(0);
@@ -521,7 +522,8 @@ test('works offline after first Agent Run open and reports the honest first-open
   await askShortcut(coldPage).click();
   // Cold and uncached, the on-demand segment simply cannot arrive, so this half
   // may only demand honesty — never a composer the artifact could not load.
-  await expect(coldPage.getByText(/Loading Agent Run|Could Not Load|reload/i).first()).toBeVisible();
+  // ASK6: Ask is what is opening, so its loading sheet says "Loading Ask…".
+  await expect(coldPage.getByText(/Loading Ask|Could Not Load|reload/i).first()).toBeVisible();
   await expect(askComposer(coldPage)).toHaveCount(0);
   // The Ask-local load boundary is mounted now: `AppShell` wraps the workspace
   // Suspense in `AskWorkspaceLoadBoundary`, so the failure stops inside the

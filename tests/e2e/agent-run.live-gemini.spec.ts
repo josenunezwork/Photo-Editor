@@ -171,7 +171,7 @@ async function openLiveAgentRun(
   }, liveAgentFixtureDataUrl());
   // IMP30 moved Agent Run out of the Pro dock into a top-bar entry; CP17 made
   // that entry Ask, so the only live route into the specialized legacy
-  // workspace is Ask's explicit `Advanced Details` -> `End Ask & Open Agent
+  // workspace is Ask's explicit `More Options` -> `End Ask & Open Agent
   // Run` exit. Mirrors `openLegacyAgentRunWorkspace` in `tests/e2e/helpers.ts`,
   // written out here because this billed spec keeps its own relative imports.
   //
@@ -183,7 +183,7 @@ async function openLiveAgentRun(
   await entry.click();
   const host = page.locator('[data-creative-partner-host="true"]');
   await expect(host.locator('[data-ask-composer="true"]')).toBeVisible();
-  await host.getByText(ASK_COPY.advanced, { exact: true }).click();
+  await host.getByText(ASK_COPY.moreOptions, { exact: true }).click();
   await host.getByRole('button', { exact: true, name: CREATIVE_PARTNER_HOST_COPY.legacy }).click();
   await expect(host).toBeHidden();
   const workspace = page.getByRole('region', { exact: true, name: 'Interactive Agent Run' });

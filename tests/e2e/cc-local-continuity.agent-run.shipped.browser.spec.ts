@@ -105,7 +105,7 @@ test('CC shipped: local photo correction reaches proven Keep and exact visible U
   if (await toggle.isVisible()) await toggle.click();
   // CP17 route, proven on the SHIPPED artifact: the top bar's Agent entry is
   // Ask, and the specialized legacy workspace is behind Ask's own explicit
-  // `Advanced Details` -> `End Ask & Open Agent Run` exit. Written out here
+  // `More Options` -> `End Ask & Open Agent Run` exit. Written out here
   // rather than imported from `helpers.ts`: this file deliberately loads no
   // dev-suite helper, only runner-side copy modules.
   const entry = page.locator('[data-agent-run-topbar-shortcut]');
@@ -113,7 +113,7 @@ test('CC shipped: local photo correction reaches proven Keep and exact visible U
   await entry.click();
   const host = page.locator('[data-creative-partner-host="true"]');
   await expect(host.locator('[data-ask-composer="true"]')).toBeVisible();
-  await host.getByText(ASK_COPY.advanced, { exact: true }).click();
+  await host.getByText(ASK_COPY.moreOptions, { exact: true }).click();
   await host.getByRole('button', { name: CREATIVE_PARTNER_HOST_COPY.legacy, exact: true }).click();
   await expect(host).toBeHidden();
   const workspace = page.getByRole('region', { name: 'Interactive Agent Run', exact: true });

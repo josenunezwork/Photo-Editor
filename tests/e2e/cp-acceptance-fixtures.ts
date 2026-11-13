@@ -6,7 +6,7 @@ import { CREATIVE_PARTNER_HOST_COPY } from '@/ui/automation/agentRun/creative/pa
 import { manualChunkForPinnedSource } from '../../vite.config';
 import { isAgentExperienceOnDemandChunkName, isAgentLookOnDemandChunkName, isAgentRunOnDemandChunkName } from '../../scripts/chunk-policy';
 import { ccBytesHash, ccSourceFixture, expectCcHitTarget, readCcDocument } from './cc-fixtures';
-import { canvasArtifact, selectAgentIntakePace } from './helpers';
+import { canvasArtifact, revealAskOptions, selectAgentIntakePace } from './helpers';
 
 /** Directory names include eager contracts; the reviewed chunk registry owns family membership. */
 export function cpIsAgentFamilyRequest(path: string): boolean {
@@ -80,7 +80,8 @@ export async function returnToAskFromEditorPanels(page: Page) {
 export async function openLegacyAgentRunFromAsk(page: Page) {
   const host = page.locator('[data-creative-partner-host="true"]');
   const before = await readCcDocument(page);
-  await host.getByText(ASK_COPY.advanced, { exact: true }).click();
+  // ASK6: the exit sits in Ask's one More Options disclosure below the box; opened only if closed.
+  await revealAskOptions(host);
   const legacy = host.getByRole('button', { name: CREATIVE_PARTNER_HOST_COPY.legacy, exact: true });
   await expectCcHitTarget(legacy);
   await legacy.click();

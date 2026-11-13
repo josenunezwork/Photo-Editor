@@ -1,9 +1,8 @@
 import { expect, test } from '@playwright/test';
-import { ASK_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { CREATIVE_PARTNER_HOST_COPY } from '@/ui/automation/agentRun/creative/partner/host/creativePartnerHostCopy';
 import { importCcFixture, readCcDocument } from './cc-fixtures';
 import { attachCpEvidence, openPublicAsk, submitPublicAsk } from './cp-acceptance-fixtures';
-import { collectBrowserErrors, openFreshEditor } from './helpers';
+import { collectBrowserErrors, openFreshEditor, revealAskOptions } from './helpers';
 
 test('CP18 default artifact policy: unavailable model controls cannot authorize egress or block a local draft', async ({ page }, testInfo) => {
   const providerRequests: string[] = [];
@@ -15,7 +14,8 @@ test('CP18 default artifact policy: unavailable model controls cannot authorize 
   await openFreshEditor(page);
   const original = await importCcFixture(page, 'CP18 default model refusal');
   const host = await openPublicAsk(page);
-  await host.getByText(ASK_COPY.advanced, { exact: true }).click();
+  // ASK6: the model controls sit in Ask's one More Options disclosure below the box.
+  await revealAskOptions(host);
   await expect(host.getByRole('button', { name: CREATIVE_PARTNER_HOST_COPY.model, exact: true })).toBeDisabled();
   await expect(host.getByText(CREATIVE_PARTNER_HOST_COPY.modelUnavailable, { exact: true })).toBeVisible();
   await expect(host.getByTestId('agent-browser-provider-disclosure')).toHaveCount(0);

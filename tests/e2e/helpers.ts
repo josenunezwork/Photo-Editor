@@ -626,9 +626,10 @@ export async function selectAgentIntakePace(
 }
 
 /**
- * ASK1: before a first request the Ask header keeps its body switcher and involvement inside **More Options**, and the
- * conversation keeps the Agent Run exit inside **Advanced Details**. Opens whichever of the two is present and closed;
- * a no-op once a request exists, where both sit in the open.
+ * ASK6: Ask has one **More Options** disclosure below the box. It carries both attributes below (it is what the header's
+ * options and Advanced Details became) and holds the Agent Run exit and model controls in every state, plus the body
+ * switcher and involvement before a first request. Opens it when present and closed; the second selector then finds
+ * it open and does nothing.
  */
 export async function revealAskOptions(host: Locator): Promise<void> {
   for (const selector of ['details[data-ask-header-options="true"]', 'details[data-ask-advanced="true"]']) {

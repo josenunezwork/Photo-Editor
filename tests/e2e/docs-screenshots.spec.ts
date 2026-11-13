@@ -47,10 +47,11 @@ async function openLegacyAgentRunThroughAsk(page: Page): Promise<void> {
     name: CREATIVE_PARTNER_HOST_COPY.legacy,
     exact: true,
   });
-  // A live session keeps the exit inside Advanced Details, whose closed
-  // <details> hides it from the accessibility tree entirely; the host's own
-  // loading/failure state offers the same exit directly.
-  const advanced = host.getByText(ASK_COPY.advanced, { exact: true });
+  // A live session keeps the exit inside Ask's one More Options disclosure
+  // (ASK6 folded Advanced Details into it), whose closed <details> hides it
+  // from the accessibility tree entirely; the host's own loading/failure state
+  // offers the same exit directly.
+  const advanced = host.getByText(ASK_COPY.moreOptions, { exact: true });
   await expect
     .poll(async () => (await advanced.count()) + (await legacy.count()))
     .toBeGreaterThan(0);

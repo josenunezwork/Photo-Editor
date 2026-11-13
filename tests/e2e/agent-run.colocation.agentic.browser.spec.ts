@@ -147,7 +147,8 @@ async function openLegacy(page: Page): Promise<Locator> {
   await shortcut.click();
   const host = page.locator('[data-creative-partner-host="true"]');
   await expect(host.locator('[data-ask-composer="true"]')).toBeVisible();
-  await host.getByText('Advanced Details', { exact: true }).click();
+  // ASK6: Advanced Details folded into Ask's one More Options disclosure, below the box.
+  await host.getByText('More Options', { exact: true }).click();
   await host.getByRole('button', { name: 'End Ask & Open Agent Run', exact: true }).click();
   const workspace = page.getByRole('region', { exact: true, name: 'Interactive Agent Run' });
   await expect(workspace).toBeVisible();

@@ -264,7 +264,8 @@ async function openAgentWorkspace(page: Page): Promise<Locator> {
   await shortcut.click();
   const host = page.locator('[data-creative-partner-host="true"]');
   await expect(host.locator('[data-ask-composer="true"]')).toBeVisible();
-  await host.getByText(ASK_COPY.advanced, { exact: true }).click();
+  // ASK6: Advanced Details folded into Ask's one More Options disclosure, below the box.
+  await host.getByText(ASK_COPY.moreOptions, { exact: true }).click();
   await host.getByRole('button', { name: CREATIVE_PARTNER_HOST_COPY.legacy, exact: true }).click();
   const workspace = page.getByRole('region', { exact: true, name: 'Interactive Agent Run' });
   await expect(workspace).toBeVisible();

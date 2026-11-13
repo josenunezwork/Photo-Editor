@@ -136,7 +136,7 @@ export async function ccNativeUndo(page: Page, expectedUndo: number) {
 export async function openCcLocalWorkspace(page: Page) {
   // CP17 made Ask the editor's Agent entry; the specialized legacy workspace
   // these CC journeys exercise is reached through Ask's own explicit
-  // `Advanced Details` -> `End Ask & Open Agent Run` exit. The legacy
+  // `More Options` -> `End Ask & Open Agent Run` exit. The legacy
   // workspace's own region name is still a literal in AgentRunWorkspace.
   const workspace = await openLegacyAgentRunWorkspace(page);
   const disclosure = workspace.getByTestId('agent-run-source-disclosure');

@@ -51,14 +51,14 @@ async function open(page: Page) {
   if (await toggle.isVisible()) await toggle.click();
   // CP17 route on the built agentic artifact: Ask is the top bar's Agent entry
   // and the specialized legacy workspace sits behind Ask's own explicit
-  // `Advanced Details` -> `End Ask & Open Agent Run` exit. Spelled out here
+  // `More Options` -> `End Ask & Open Agent Run` exit. Spelled out here
   // because this file imports copy modules only, never a dev-suite helper.
   const entry = page.locator('[data-agent-run-topbar-shortcut]');
   await expect(entry).toHaveAccessibleName(ASK_ENTRY_COPY.open);
   await entry.click();
   const host = page.locator('[data-creative-partner-host="true"]');
   await expect(host.locator('[data-ask-composer="true"]')).toBeVisible();
-  await host.getByText(ASK_COPY.advanced, { exact: true }).click();
+  await host.getByText(ASK_COPY.moreOptions, { exact: true }).click();
   await host.getByRole('button', { name: CREATIVE_PARTNER_HOST_COPY.legacy, exact: true }).click();
   await expect(host).toBeHidden();
   const workspace = page.getByRole('region', { name: 'Interactive Agent Run', exact: true });

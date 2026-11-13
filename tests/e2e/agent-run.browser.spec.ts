@@ -84,14 +84,15 @@ test('keeps a cold first Agent Run open honest and focusable while its lazy chun
     await expect(loading).toBeVisible();
     await expect(frame).toHaveAttribute('data-agent-workspace-sheet', 'open');
     await expect(loading).toHaveAttribute('aria-busy', 'true');
-    await expect(loading).toContainText('Loading Agent Run…');
+    // ASK6: the opener is Ask, so the shared loading sheet names Ask (the older workspace still says Agent Run).
+    await expect(loading).toContainText('Loading Ask…');
     expect(
       await page.locator('#canvas-workspace').evaluate((element) =>
         Boolean(element.closest('[inert]')),
       ),
     ).toBe(true);
     const cancel = loading.getByRole('button', {
-      name: 'Cancel opening Agent Run',
+      name: 'Cancel opening Ask',
     });
     await expect(cancel).toBeFocused();
     await frame.evaluate((element) => {

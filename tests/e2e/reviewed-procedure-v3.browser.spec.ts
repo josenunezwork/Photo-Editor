@@ -227,7 +227,7 @@ async function openV3(
   await openV3Document(page, name, layered);
   // IMP30 moved Agent Run out of the Pro dock into its own workspace behind a
   // top-bar entry; CP17 made that entry Ask, so the specialized legacy
-  // workspace is reached through Ask's explicit `Advanced Details` exit. The
+  // workspace is reached through Ask's explicit `More Options` exit. The
   // viewport, not the route, still selects the presentation, so narrow tests
   // need no separate path.
   const workspace: Locator = await openLegacyAgentRunWorkspace(page);
