@@ -9,6 +9,7 @@ import { dialogCloseMeta } from '@/lib/shell/dialogMeta';
 import {
   DIALOG_BODY_CLASS,
   DIALOG_HEADER_CLASS,
+  DIALOG_PINNED_FOOTER_CLASS,
   DIALOG_TITLE_CLASS,
   dialogSurfaceClass,
 } from './dialogLayout';
@@ -21,6 +22,8 @@ interface DialogProps {
   description?: ReactNode;
   descriptionClassName?: string;
   dismissable?: boolean;
+  /** Actions pinned below the scrolling body, so the primary action is never scrolled out of view. */
+  footer?: ReactNode;
   initialFocusRef?: RefObject<HTMLElement>;
   /** Called after an outside interaction is blocked for a nondismissable dialog. */
   onBlockedInteractOutside?: () => void;
@@ -48,11 +51,40 @@ export function preventDialogDismissal(
   }
 }
 
+/**
+ * Radix opens a tooltip on focus, and opening a dialog can focus its close
+ * button, so "Close … (Esc)" covered the title before the person had done
+ * anything and swallowed their first Escape. Until their first pointer move or
+ * key press inside the dialog (`wake`, on the surface), the close tooltip
+ * refuses to open; after that, hovering or tabbing back shows it as elsewhere.
+ * Spread `tooltip` onto the close button's Tooltip.
+ */
+export function useQuietCloseTooltip(open: boolean) {
+  const quietRef = useRef(true);
+  const [tooltipOpen, setTooltipOpen] = useState(false);
+
+  // A layout effect, so each open is quiet before Radix's focus scope places
+  // focus (a passive effect) — even though the Escape that closed the last open
+  // reaches the surface while it animates out, after that close committed.
+  useLayoutEffect(() => {
+    quietRef.current = true;
+    setTooltipOpen(false);
+  }, [open]);
+
+  return {
+    tooltip: { onOpenChange: (next: boolean) => setTooltipOpen(next && !quietRef.current), open: tooltipOpen },
+    wake: () => {
+      quietRef.current = false;
+    },
+  };
+}
+
 export function Dialog({
   children,
   description,
   descriptionClassName,
   dismissable = true,
+  footer,
   initialFocusRef,
   onBlockedInteractOutside,
   onOpenChange,
@@ -67,24 +99,7 @@ export function Dialog({
 }: DialogProps) {
   const closeMeta = dialogCloseMeta(title);
   useDialogFocusRestore(open);
-  // Radix opens a tooltip on focus, and opening the dialog focuses its close
-  // button when nothing else claims focus, so "Close … (Esc)" covered the title
-  // before the person had done anything. Until their first pointer move or key
-  // press inside the dialog, the close tooltip refuses to open; after that,
-  // hovering or tabbing back to the button shows it as everywhere else.
-  const closeTooltipQuietRef = useRef(true);
-  const [closeTooltipOpen, setCloseTooltipOpen] = useState(false);
-  const wakeCloseTooltip = () => {
-    closeTooltipQuietRef.current = false;
-  };
-
-  // A layout effect, so each open is quiet before Radix's focus scope places
-  // focus (a passive effect) — even though the Escape that closed the last open
-  // reaches the surface while it animates out, after that close committed.
-  useLayoutEffect(() => {
-    closeTooltipQuietRef.current = true;
-    setCloseTooltipOpen(false);
-  }, [open]);
+  const closeTooltip = useQuietCloseTooltip(open);
 
   return (
     <DialogPrimitive.Root onOpenChange={onOpenChange} open={open}>
@@ -105,8 +120,8 @@ export function Dialog({
             ' data-[state=open]:animate-dialog-in data-[state=closed]:animate-dialog-out'
           }
           data-gimpshop-focus-layer="true"
-          onKeyDownCapture={wakeCloseTooltip}
-          onPointerMove={wakeCloseTooltip}
+          onKeyDownCapture={closeTooltip.wake}
+          onPointerMove={closeTooltip.wake}
           onInteractOutside={(event) => {
             preventDialogDismissal(dismissable, event);
             if (!dismissable) {
@@ -156,8 +171,7 @@ export function Dialog({
             {showCloseButton ? (
               <Tooltip
                 content={closeMeta.tooltip}
-                onOpenChange={(next) => setCloseTooltipOpen(next && !closeTooltipQuietRef.current)}
-                open={closeTooltipOpen}
+                {...closeTooltip.tooltip}
                 side="bottom"
               >
                 <DialogPrimitive.Close asChild>
@@ -183,6 +197,7 @@ export function Dialog({
             ) : null}
             {children}
           </div>
+          {footer ? <div className={DIALOG_PINNED_FOOTER_CLASS}>{footer}</div> : null}
         </DialogPrimitive.Content>
       </DialogPrimitive.Portal>
     </DialogPrimitive.Root>

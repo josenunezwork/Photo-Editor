@@ -194,6 +194,17 @@ describe('Review to Jobs exact-row handoff', () => {
     expect(source).toContain('automationJobsExactTargetHandoff(');
   });
 
+  it('pins the footer with Close outside the scrolling body', () => {
+    const source = readFileSync(join(process.cwd(), 'src/ui/automation/jobs/AutomationJobsDialog.tsx'), 'utf8');
+    const bodyStart = source.indexOf('<main className="min-h-0 flex-1 overflow-y-auto');
+    const bodyEnd = source.indexOf('</main>', bodyStart);
+    const footer = source.indexOf('<footer', bodyStart);
+    expect(bodyStart).toBeGreaterThan(0);
+    expect(footer).toBeGreaterThan(bodyEnd);
+    expect(source.slice(footer, source.indexOf('</footer>', footer))).toContain('shrink-0');
+    expect(source.slice(footer, source.indexOf('</footer>', footer))).toContain('<Dialog.Close asChild>');
+  });
+
   it('sizes the desktop surface to its content, capped at 800px, growing downward from a fixed top', () => {
     const source = readFileSync(join(process.cwd(), 'src/ui/automation/jobs/AutomationJobsDialog.tsx'), 'utf8');
     const surface = /data-automation-jobs-dialog="true"/.test(source)

@@ -713,8 +713,8 @@ test('the canvas keeps the document framed when the viewport shrinks: an untouch
  * scroll it silently. When one column does not fit, the rail becomes two
  * column-major columns (`data-tool-columns="2"`); with a fine pointer that fits
  * every tool at 1280 x 900 and 1280 x 720, so neither chevron renders. Only
- * where two columns still do not fit — a coarse pointer's 44 px targets, or a
- * phone — does the rail cue its overflow with chevrons, which is the second
+ * where the rail still does not fit — a coarse pointer's 44 px targets, or a
+ * phone, which keeps one column to spare the canvas — does the rail cue its overflow with chevrons, which is the second
  * test below. `expectWithinViewport` above compares only `box.x` against the
  * viewport width, so vertical overflow of the rail is guarded only here.
  *
@@ -908,15 +908,17 @@ test.describe('at 1280 x 720 with a coarse pointer', () => {
       page.getByRole('button', { exact: true, name: 'Hand tool, shortcut H' }),
     ).toBeInViewport();
 
-    // A 375 x 812 phone gives the rail more height than this window does, and
-    // two columns fit there, so the affordance withdraws itself again.
-    await test.step('375px fits two columns and withdraws the affordance', async () => {
+    // A 375 x 812 phone cannot spare the canvas width a second column costs
+    // (below the shell's narrow breakpoint the rail stays one column), so the
+    // column overflows and the chevrons cue it.
+    await test.step('375px keeps one column and cues its overflow', async () => {
       await page.setViewportSize({ width: 375, height: 812 });
       await dismissInspectorDrawer(page);
-      await expect(rail).toHaveAttribute('data-tool-columns', '2');
-      await expect.poll(visibleTools).toEqual({ total: 26, visible: 26 });
-      await expect(showMore).toHaveCount(0);
-      await expect(showPrevious).toHaveCount(0);
+      await expect(rail).toHaveAttribute('data-tool-columns', '1');
+      await expect
+        .poll(async () => (await visibleTools()).visible, 'some Pro tools sit below the fold at 375px')
+        .toBeLessThan(26);
+      await expect(showMore.or(showPrevious).first()).toBeVisible();
     });
 
     browserErrors.assertClean();

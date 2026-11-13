@@ -608,6 +608,22 @@ describe('ExportDialog', () => {
     expect(onSubmit).not.toHaveBeenCalled();
   });
 
+  it('keeps the close tooltip shut for programmatic focus until the person presses a key in the dialog', async () => {
+    renderExportDialog();
+    const close = screen.getByRole('button', { name: 'Close Export for Web' });
+    const tooltipShown = () => screen.queryAllByText('Close Export for Web').length > 0;
+
+    act(() => close.focus());
+    await act(async () => {});
+    expect(tooltipShown()).toBe(false);
+
+    act(() => close.blur());
+    fireEvent.keyDown(close, { key: 'Tab', shiftKey: true });
+    act(() => close.focus());
+    await act(async () => {});
+    expect(tooltipShown()).toBe(true);
+  });
+
   it('rejects a duplicate responsive scale and keeps the invalid queue from submitting', async () => {
     const user = userEvent.setup();
     const onSubmit = vi.fn(requestDownloads);

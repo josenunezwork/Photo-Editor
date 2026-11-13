@@ -70,7 +70,8 @@ describe('Pro panel dock stack floor', () => {
   // ~70% on a 792px dock, so dragging the divider did nothing and the Inspector
   // group stayed 240px at 1440x900 and 1280x720. The floor is now two layer rows
   // (270px of chrome + 2 x 53px), and it never takes the Inspector group below
-  // 40% of the dock: measured 445/323px at 1440x900 and 343/245px at 1280x720.
+  // 40% of the dock: measured 445/323px at 1440x900 and 343/245px at 1280x720 at
+  // the then-default 58/42 split (the default is now 63/37; see panelDock.ts).
   const stackTrack = () => {
     const dock = document.querySelector('[data-pro-panel-dock="split"]');
     return dock?.getAttribute('style') ?? '';

@@ -2355,9 +2355,9 @@ export function LayersPanel() {
           // its own, so whenever the dock gave it less height than the stack needed the extra rows were
           // simply CLIPPED — unreachable, with no scrollbar to say so. That is why a seven-layer
           // document showed one row in the Pro dock: not compression, clipping. The dock now also
-          // reserves a floor for this section (see PRO_DOCK_STACK_CHROME_PX in PanelDock), but the
-          // floor sets a minimum and this makes the panel correct at ANY height, including short
-          // windows where no floor can fit six rows.
+          // reserves a two-row floor for this section (PRO_DOCK_STACK_CHROME_PX in PanelDock counts the
+          // chrome above the list and the sticky footer below it), but the floor sets a minimum and this
+          // makes the panel correct at ANY height, including short windows where the floor cannot fit.
           'relative min-h-0 flex-1 overflow-y-auto overscroll-contain rounded border bg-input transition-colors duration-150 ease-pro',
           fileDragActive ? 'border-accent bg-accent-surface' : 'border-border',
         )}
@@ -2531,9 +2531,10 @@ export function LayersPanel() {
         `sticky`, because in Pro this panel renders inside PanelDock's
         ScrollArea.Viewport: the stack group scrolls and the whole footer sat
         below the fold with only a hairline scrollbar to say so. The dock's
-        PRO_DOCK_STACK_CHROME_PX enumerates every piece of chrome above the list
-        and counts this ~38px footer not at all. `bg-input` is already opaque, so
-        the rows scroll under it; the declaration is inert while the panel fits.
+        PRO_DOCK_STACK_CHROME_PX counts this ~38px footer with the chrome above
+        the list, because it covers the list's last visible row. `bg-input` is
+        already opaque, so the rows scroll under it; the declaration is inert
+        while the panel fits.
       */}
       <div className="sticky bottom-0 z-10 flex items-center justify-between rounded border border-border bg-input p-1">
         <div className="flex items-center gap-1">

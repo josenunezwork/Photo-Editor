@@ -3586,18 +3586,19 @@ export function AutomationJobsDialog({
                 </section>
               </>
             ) : null}
-            <footer className="mt-4 flex min-h-[56px] items-center justify-between gap-3 border-t border-border bg-panel-raised px-4 sm:px-5">
-              <span className="text-[11px] text-secondary">{healthFooter}</span>
-              <Dialog.Close asChild>
-                <button
-                  className="focus-ring inline-flex h-11 items-center justify-center rounded border border-border bg-input px-4 text-[12px] transition-colors hover:bg-hover"
-                  type="button"
-                >
-                  Close
-                </button>
-              </Dialog.Close>
-            </footer>
           </main>
+          {/* Outside the scrolling body, so Close and the runner status never scroll away. */}
+          <footer className="flex min-h-[56px] shrink-0 items-center justify-between gap-3 border-t border-border bg-panel-raised px-4 sm:px-5">
+            <span className="text-[11px] text-secondary">{healthFooter}</span>
+            <Dialog.Close asChild>
+              <button
+                className="focus-ring inline-flex h-11 items-center justify-center rounded border border-border bg-input px-4 text-[12px] transition-colors hover:bg-hover"
+                type="button"
+              >
+                Close
+              </button>
+            </Dialog.Close>
+          </footer>
           {open && startReview.notice ? <p className="shrink-0 border-t border-border p-3 text-[12px] text-secondary" role="status">
             {startReview.notice}
           </p> : null}

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useDialogFocusRestore } from '@/ui/primitives/useDialogFocusRestore';
+import { useQuietCloseTooltip } from '@/ui/primitives/Dialog';
 
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { AlertCircle, ChevronDown, Download, LoaderCircle, X } from 'lucide-react';
@@ -1157,6 +1158,8 @@ export function ExportDialog({
   // ── 7. Dialog Surface ────────────────────────────────────────────────────────
 
   useDialogFocusRestore(open);
+
+  const closeTooltip = useQuietCloseTooltip(open);
   // A refusal is an answer. Each sentence is written once and then reaches the
   // user twice: as the tooltip while the control is live, and inside the
   // accessible name once `disabled` has killed every route into that tooltip.
@@ -1242,6 +1245,8 @@ export function ExportDialog({
           data-export-form={simple ? 'simple' : 'full'}
           data-export-workspace="true"
           data-gimpshop-focus-layer="true"
+          onKeyDownCapture={closeTooltip.wake}
+          onPointerMove={closeTooltip.wake}
           onCloseAutoFocus={(event) => {
             // Radix's dead-trigger restore would otherwise race the frame
             // `useDialogFocusRestore` schedules. This surface builds its own Content, so it
@@ -1271,7 +1276,7 @@ export function ExportDialog({
         >
           <div className={DIALOG_HEADER_CLASS}>
             <DialogPrimitive.Title className={DIALOG_TITLE_CLASS}>Export for Web</DialogPrimitive.Title>
-            <Tooltip content="Close Export for Web" side="bottom">
+            <Tooltip content="Close Export for Web" {...closeTooltip.tooltip} side="bottom">
               <DialogPrimitive.Close asChild>
                 <IconButton disabled={exporting} label="Close Export for Web" size="lg">
                   <X aria-hidden="true" className="h-4 w-4" />

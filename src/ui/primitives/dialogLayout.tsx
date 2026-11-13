@@ -36,6 +36,10 @@ export const DIALOG_BODY_CLASS = 'min-h-0 overflow-y-auto p-4';
 export const DIALOG_FOOTER_CLASS =
   'sticky bottom-0 z-10 -mx-4 -mb-4 flex shrink-0 justify-end gap-2 border-t border-border bg-panel px-4 py-3';
 
+/** A footer outside the scrolling body (the Dialog `footer` prop): it never scrolls away. */
+export const DIALOG_PINNED_FOOTER_CLASS =
+  'flex shrink-0 items-center justify-end gap-2 border-t border-border bg-panel px-4 py-3';
+
 export const DIALOG_SPLIT_FOOTER_CLASS =
   'sticky bottom-0 z-10 -mx-4 -mb-4 flex shrink-0 justify-between gap-2 border-t border-border bg-panel px-4 py-3';
 

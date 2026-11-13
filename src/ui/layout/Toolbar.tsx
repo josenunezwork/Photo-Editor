@@ -254,8 +254,9 @@ export function Toolbar() {
   // window bounds to 516px at 1280x720 — so when one column does not fit, the
   // rail becomes two (column-major, so DOM, roving and visual order still run
   // top to bottom) and publishes its wider `--toolbar-w` on the root, which
-  // every reader of the rail's width already follows. Where two columns still
-  // do not fit, the chevrons below are the cue. Unlike the tab strip the
+  // every reader of the rail's width already follows. A phone-width window
+  // cannot spare the canvas width, so it keeps one column. Where the rail
+  // still does not fit, the chevrons below are the cue. Unlike the tab strip the
   // viewport has no single content wrapper to observe, so a changed tool list
   // is picked up through the effect's dependency instead of a second node.
   const [columns, setColumns] = useState<1 | 2>(1);
@@ -276,15 +277,20 @@ export function Toolbar() {
     const refreshColumns = () => {
       const buttonHeight = stopRefs.current.get(directTools[0]?.id ?? '')?.offsetHeight ?? 0;
 
-      setColumns(toolbarColumnCount(directTools.length, buttonHeight, toolRoom(rail, foot)));
+      setColumns(toolbarColumnCount(directTools.length, buttonHeight, toolRoom(rail, foot), window.innerWidth));
     };
 
     refreshColumns();
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(refreshColumns);
     observer?.observe(rail);
     observer?.observe(foot);
+    // The phone-width rule reads the window, which can cross the breakpoint without resizing the rail.
+    window.addEventListener('resize', refreshColumns);
 
-    return () => observer?.disconnect();
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener('resize', refreshColumns);
+    };
   }, [directTools, experienceMode]);
 
   useLayoutEffect(() => {

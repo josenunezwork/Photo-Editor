@@ -427,6 +427,10 @@ test('refresh the canonical documentation screenshots', async ({ page }, testInf
     `Pixel ${inspectionDocumentPoint.x.toString()}, ${inspectionDocumentPoint.y.toString()}`,
     { exact: true },
   )).toBeVisible();
+  // The inspector opens on its answer; each layer's table sits in a closed
+  // disclosure, so open the first one for the documentation image to show a table.
+  await expect(provenanceDialog.getByText(/moved this pixel most|No evaluated stage changed/)).toBeVisible();
+  await provenanceDialog.locator('details > summary').first().click();
   await expect(provenanceDialog.getByRole('table').first()).toBeVisible();
   await expect(provenancePrompt).toBeHidden({ timeout: 8_000 });
   await expect.poll(async () => (await getStatus(page)).document?.revision).toBe(expectedReadOnlyRevision);

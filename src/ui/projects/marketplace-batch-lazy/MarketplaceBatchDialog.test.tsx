@@ -6,7 +6,7 @@ import { COPY, RULE_LABELS, SKIP_LABELS } from './marketplaceBatchCopy';
 import { runMarketplaceBatchInBrowser, type MarketplaceRunResult } from './marketplaceRun';
 import { MarketplaceBatchDialog } from './MarketplaceBatchDialog';
 vi.mock('@/state/libraryStore', () => ({ useLibraryStore: (selector: (state: { projects: never[] }) => unknown) => selector({ projects: [] }) }));
-vi.mock('@/ui/primitives/Dialog', () => ({ Dialog: ({ children, title }: { children: React.ReactNode; title: string }) => <div role="dialog" aria-label={title}>{children}</div> }));
+vi.mock('@/ui/primitives/Dialog', () => ({ Dialog: ({ children, footer, title }: { children: React.ReactNode; footer?: React.ReactNode; title: string }) => <div role="dialog" aria-label={title}><div data-testid="dialog-body">{children}</div><div data-testid="dialog-footer">{footer}</div></div> }));
 vi.mock('./marketplaceRun', async importOriginal => ({
   ...await importOriginal<typeof import('./marketplaceRun')>(),
   runMarketplaceBatchInBrowser: vi.fn(),
@@ -18,6 +18,13 @@ describe('marketplace dialog', () => {
     expect(screen.getByText(COPY.worker)).toBeTruthy(); expect(document.querySelector('input[type=password]')).toBeNull();
     expect((screen.getByRole('button', { name: COPY.run(0) }) as HTMLButtonElement).disabled).toBe(true);
     expect(screen.getByText(COPY.noImages)).toBeTruthy();
+  });
+  it('pins the run action and its status in the footer, outside the scrolling body', () => {
+    render(<MarketplaceBatchDialog onClose={() => {}} />);
+    const footer = screen.getByTestId('dialog-footer');
+    expect(within(footer).getByRole('button', { name: COPY.run(0) })).toBeTruthy();
+    expect(within(footer).getByRole('status')).toBeTruthy();
+    expect(within(screen.getByTestId('dialog-body')).queryByRole('button', { name: COPY.run(0) })).toBeNull();
   });
   it('states the third-party guide caveat once for the profile list and keeps the shadow reason', () => {
     render(<MarketplaceBatchDialog onClose={() => {}} />);

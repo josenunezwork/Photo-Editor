@@ -1,4 +1,5 @@
 import type { ToolId } from '@/model/EditorValueTypes';
+import { isNarrowPanelDockWorkspace } from './panelDock';
 
 /** Stable key for the Essentials "More tools" menu-button stop in the roving order. */
 export const TOOLBAR_MORE_STOP_KEY = 'more-tools';
@@ -69,10 +70,18 @@ export function toolbarRovingKeyboardAction(
  * How many columns the Pro rail needs: one while the whole column fits the height it is given,
  * otherwise two. `available` is the rail's height less its padding and colour foot, which does not
  * depend on the column count, so the choice cannot oscillate. The one-column test uses that layout's
- * own `gap`; an unmeasured rail (no layout, as in jsdom) keeps one column.
+ * own `gap`; an unmeasured rail (no layout, as in jsdom) keeps one column. A phone-width window (the
+ * shell's narrow layout) cannot afford the wider rail's canvas width, so it keeps one column and
+ * its scroll cue.
  */
-export function toolbarColumnCount(count: number, buttonHeight: number, available: number, gap = 4): 1 | 2 {
-  if (count <= 0 || buttonHeight <= 0 || available <= 0) {
+export function toolbarColumnCount(
+  count: number,
+  buttonHeight: number,
+  available: number,
+  windowWidth: number,
+  gap = 4,
+): 1 | 2 {
+  if (count <= 0 || buttonHeight <= 0 || available <= 0 || isNarrowPanelDockWorkspace(windowWidth)) {
     return 1;
   }
 

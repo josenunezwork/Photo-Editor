@@ -154,9 +154,9 @@ describe('the footer stays reachable', () => {
   it('pins itself to the bottom of the group it scrolls with', () => {
     // In Pro this panel is rendered inside PanelDock's ScrollArea.Viewport, so the
     // stack group scrolls and the footer sat entirely below the fold with only a
-    // hairline scrollbar to say so. PRO_DOCK_STACK_CHROME_PX enumerates the chrome
-    // above the list and counts this ~38px footer not at all; sticky is the fix
-    // that does not reach into the dock's constant.
+    // hairline scrollbar to say so. Sticky keeps it in view; PRO_DOCK_STACK_CHROME_PX
+    // counts this ~38px footer, which covers the list's last visible row, in the
+    // dock's floor.
     expect(footerClassName()).toContain('sticky bottom-0');
   });
 
