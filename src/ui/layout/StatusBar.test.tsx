@@ -96,6 +96,19 @@ function expectStatusField(sentence: string | RegExp, visible?: string): HTMLEle
   return spoken;
 }
 
+/**
+ * UX11 B1: the view bar holds the zoom, the document tab the name, and the
+ * tool rail the tool, so the status bar states none of them -- not visibly and
+ * not as an sr-only sentence. The save-state control is what reports unsaved
+ * work, so the name's old `*` marker is not needed here either.
+ */
+function expectNoRepeatedChromeFacts(footer: HTMLElement, documentName: string) {
+  expect(footer.textContent).not.toContain(documentName);
+  expect(footer.textContent).not.toContain('Viewport zoom');
+  expect(footer.textContent).not.toContain('Tool:');
+  expect(footer.textContent).not.toContain('Active tool:');
+}
+
 /** The smallest shape sidecar a raster-family layer can carry. */
 const SQUARE = {
   shapes: [{
@@ -112,7 +125,7 @@ const SQUARE = {
 };
 
 describe('StatusBar', () => {
-  it('shows the empty-workspace guidance and current tool without document-only readouts', () => {
+  it('shows the empty-workspace guidance without document-only readouts or the tool', () => {
     useEditorStore.setState({ activeTool: 'brush', experienceMode: 'essentials' });
     render(<StatusBar />);
 
@@ -121,11 +134,13 @@ describe('StatusBar', () => {
     expect(footer.getAttribute('data-experience-mode')).toBe('essentials');
     expect(footer.textContent).toContain('No document');
     expect(footer.textContent).toContain('Open, paste, or create a document to start editing.');
-    expectStatusField('Active tool: Brush, shortcut B', 'Brush (B)');
+    // UX11 B1: the tool rail names the tool; the bar does not repeat it.
+    expect(footer.textContent).not.toContain('Tool:');
+    expect(footer.textContent).not.toContain('Brush');
     expect(footer.textContent).not.toContain('Mem:');
   });
 
-  it('composes the Essentials zoom, save, tool, hint, and selection readouts and follows store updates', () => {
+  it('composes the Essentials save, hint, and selection readouts and follows store updates', () => {
     const selection = rasterizeRectangle(
       { x: 2, y: 1, w: 10, h: 5 },
       { antialias: false, height: 10, width: 20 },
@@ -146,10 +161,9 @@ describe('StatusBar', () => {
     const footer = screen.getByRole('contentinfo', { name: 'Editor status' });
     expect(footer.getAttribute('data-document-state')).toBe('ready');
     expect(footer.getAttribute('data-experience-mode')).toBe('essentials');
-    expect(footer.textContent).toContain('Poster*');
-    expectStatusField(/^Viewport zoom 50%/);
+    expectNoRepeatedChromeFacts(footer, 'Poster');
+    expect(footer.textContent).not.toContain('50%');
     expectStatusField('Document save state: Unsaved changes. Saved to poster.gimpshop on disk', 'Unsaved changes');
-    expectStatusField('Active tool: Move, shortcut V', 'Move (V)');
     expectStatusField('Tool hint: Drag the layer, or use Arrows to nudge and Shift+Arrows for 10 px.');
     expectStatusField('Selection bounds: 10 × 5 px, bounding box covers 25% of the canvas at x 2, y 1');
 
@@ -160,8 +174,7 @@ describe('StatusBar', () => {
       });
     });
 
-    expect(footer.textContent).not.toContain('Poster*');
-    expectStatusField(/^Viewport zoom 125%/);
+    expectNoRepeatedChromeFacts(footer, 'Poster');
     expectStatusField('Document save state: Saved to disk. Saved to poster.gimpshop on disk', 'Saved to disk');
   });
 
@@ -195,6 +208,7 @@ describe('StatusBar', () => {
     render(<StatusBar />);
 
     const footer = screen.getByRole('contentinfo', { name: 'Editor status' });
+    expectNoRepeatedChromeFacts(footer, 'Color study');
     expect(footer.textContent).toContain('20 × 10 px');
     expect(footer.textContent).toContain('300 dpi');
     expect(footer.textContent).toContain('x 7, y 8');
@@ -220,7 +234,7 @@ describe('StatusBar', () => {
 
     expect(screen.queryByText(initialMemoryLabel)).toBeNull();
     expectStatusField(documentMemoryStatusMeta(document, nextHistory).ariaLabel);
-    expectStatusField(/^Viewport zoom 200%/);
+    expect(screen.queryByText(/^Viewport zoom/)).toBeNull();
     expect(footer.textContent).toContain('x -, y -');
   });
 
@@ -297,9 +311,9 @@ describe('StatusBar', () => {
 
     // And the sentences are actually present, as content.
     const spoken = Array.from(footer.querySelectorAll('.sr-only'), (node) => node.textContent);
-    expect(spoken).toContain('Active tool: Color Picker, shortcut I');
+    expect(spoken).not.toContain('Active tool: Color Picker, shortcut I');
     expect(spoken).toContain('Selection bounds: 4 × 2 px, bounding box covers 4% of the canvas at x 1, y 2');
-    expect(spoken.length).toBeGreaterThan(6);
+    expect(spoken.length).toBeGreaterThan(5);
   });
 
   it('shows Quick Mask as the live paint target ahead of the active layer target', () => {

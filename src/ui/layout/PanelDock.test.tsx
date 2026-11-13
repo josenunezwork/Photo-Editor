@@ -29,7 +29,9 @@ vi.mock('@/ui/panels/ProjectPanel', () => ({
 
 import { PanelDock } from './PanelDock';
 import { AUTOMATION_PANEL_COMMAND_EVENT, persistAutomationPanelCollapsed } from '@/lib/shell/panelDock';
+import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
+import { createHistoryState } from '@/state/history';
 import { TooltipProvider } from '@/ui/primitives';
 
 beforeEach(() => {
@@ -426,6 +428,52 @@ describe('Essentials focus dock chrome', () => {
     const hintId = tabList.getAttribute('aria-describedby') ?? '';
     expect(document.getElementById(hintId)?.textContent).toBe('Arrow keys switch panels');
     expect(screen.getByText('Arrow keys switch panels').className).toContain('sr-only');
+  });
+
+  // UX11 B4: a tab badge shows only a count above zero or a kind. "0/0" on
+  // History and Color said nothing; their accessible names keep the summary.
+  it('shows a tab badge only when it carries information, and keeps the full summary in the name', () => {
+    useEditorStore.getState().setDocument(createBlankDocument(20, 10, 'Badges'));
+    useEditorStore.setState({
+      activeEssentialPanel: 'layers',
+      experienceMode: 'essentials',
+      history: createHistoryState(),
+      recentColors: [],
+      savedColors: [],
+    });
+    const view = render(
+      <TooltipProvider>
+        <PanelDock />
+      </TooltipProvider>,
+    );
+
+    const badgeOf = (panel: string) => document
+      .querySelector('[data-essential-panel-tab="' + panel + '"]')
+      ?.querySelector('span[aria-hidden="true"].absolute')?.textContent ?? null;
+    const tab = (panel: string) => document.querySelector('[data-essential-panel-tab="' + panel + '"]');
+
+    expect(badgeOf('layers')).toBe('1');
+    expect(badgeOf('properties')).toBe('Raster');
+    expect(badgeOf('history')).toBeNull();
+    expect(badgeOf('color')).toBeNull();
+    expect(document.body.textContent).not.toContain('0/0');
+    expect(tab('history')?.getAttribute('aria-label')).toMatch(/^History panel\. 0 undo states and 0 redo states/u);
+    expect(tab('color')?.getAttribute('aria-label')).toBe('Color panel. 0 saved colors and 0 recent colors');
+
+    act(() => useEditorStore.setState({ recentColors: ['#112233'] }));
+    expect(badgeOf('color')).toBe('0/1');
+    view.unmount();
+
+    useEditorStore.getState().setDocument(null);
+    useEditorStore.setState({ recentColors: [] });
+    render(
+      <TooltipProvider>
+        <PanelDock />
+      </TooltipProvider>,
+    );
+    expect(badgeOf('layers')).toBeNull();
+    expect(badgeOf('properties')).toBeNull();
+    expect(tab('layers')?.getAttribute('aria-label')).toBe('Layers panel. No document open');
   });
 
   it('keeps the data attributes the docs screenshots and e2e specs target', () => {

@@ -998,13 +998,15 @@ export function paintToolStatusLabel(activeTool: ToolId): string | null {
 /**
  * Status-bar field density for the Pro workspace.
  *
- * The Pro bar is a single 26 px row (`--statusbar-h`) asked to carry fifteen
+ * The Pro bar is a single 26 px row (`--statusbar-h`) asked to carry fourteen
  * readouts, so visibility is data here rather than a per-field breakpoint —
  * a per-field guess has no way to check the sum against the width of the bar:
  *
  * - `rank` is the demotion order. Rank 1 survives the narrowest bar; the
- *   highest rank is the first field to go. Zoom, the document name and the
- *   save state are deliberately absent — they are never gated.
+ *   highest rank is the first field to go. The save state is deliberately
+ *   absent — it is never gated. Zoom, the document name and the tool are not
+ *   fields at all (UX11 B1): the view bar, the document tab and the tool rail
+ *   hold them.
  * - `minWidth` is the viewport width the field appears at. It must never
  *   decrease as rank rises: a more important field can never demand a wider
  *   window than a less important one.
@@ -1016,7 +1018,7 @@ export function paintToolStatusLabel(activeTool: ToolId): string | null {
  *   cannot drift.
  *
  * The widths come from a fit budget: at each step the unshrinkable fields plus
- * the Hint's minimum slot and the document name's floor must fit inside the
+ * the Hint's minimum slot must fit inside the
  * bar, leaving the shrinkable key/value fields to truncate into their tooltips.
  * 1280 is where that first fails, so the colour pipeline and the paint target —
  * both restated by the Layers panel and the Hint — wait for 1440, as do cursor
@@ -1038,8 +1040,7 @@ export type StatusBarFieldId =
   | 'picker'
   | 'selection'
   | 'structure'
-  | 'target'
-  | 'tool';
+  | 'target';
 
 export interface StatusBarFieldMeta {
   /** Literal Tailwind visibility classes; never build these at runtime. */
@@ -1051,21 +1052,20 @@ export interface StatusBarFieldMeta {
 }
 
 const STATUS_BAR_FIELD_META: Record<StatusBarFieldId, StatusBarFieldMeta> = {
-  'color-pipeline': { className: 'hidden shrink-0 min-[1440px]:inline', minWidth: 1440, rank: 6 },
-  cursor: { className: 'hidden shrink-0 min-[1920px]:inline', minWidth: 1920, rank: 15 },
-  'document-dpi': { className: 'hidden shrink-0 min-[1536px]:inline', minWidth: 1536, rank: 9 },
-  'document-size': { className: 'hidden shrink-0 min-[1536px]:inline', minWidth: 1536, rank: 8 },
-  'effect-comparison': { className: 'hidden shrink-0 min-[700px]:inline', minWidth: 700, rank: 2 },
-  geometry: { className: 'hidden min-[1920px]:flex', minWidth: 1920, rank: 14 },
-  hint: { className: 'hidden min-[1024px]:flex', minWidth: 1024, rank: 4 },
-  layer: { className: 'hidden min-[768px]:flex', minWidth: 768, rank: 3 },
-  memory: { className: 'hidden shrink-0 min-[1760px]:inline', minWidth: 1760, rank: 13 },
-  paint: { className: 'hidden min-[1536px]:flex', minWidth: 1536, rank: 11 },
-  picker: { className: 'hidden min-[1536px]:flex', minWidth: 1536, rank: 10 },
-  selection: { className: 'hidden min-[1536px]:flex', minWidth: 1536, rank: 7 },
-  structure: { className: 'hidden min-[1760px]:flex', minWidth: 1760, rank: 12 },
-  target: { className: 'hidden shrink-0 min-[1440px]:inline', minWidth: 1440, rank: 5 },
-  tool: { className: 'hidden shrink-0 min-[540px]:inline', minWidth: 540, rank: 1 },
+  'color-pipeline': { className: 'hidden shrink-0 min-[1440px]:inline', minWidth: 1440, rank: 5 },
+  cursor: { className: 'hidden shrink-0 min-[1920px]:inline', minWidth: 1920, rank: 14 },
+  'document-dpi': { className: 'hidden shrink-0 min-[1536px]:inline', minWidth: 1536, rank: 8 },
+  'document-size': { className: 'hidden shrink-0 min-[1536px]:inline', minWidth: 1536, rank: 7 },
+  'effect-comparison': { className: 'hidden shrink-0 min-[700px]:inline', minWidth: 700, rank: 1 },
+  geometry: { className: 'hidden min-[1920px]:flex', minWidth: 1920, rank: 13 },
+  hint: { className: 'hidden min-[1024px]:flex', minWidth: 1024, rank: 3 },
+  layer: { className: 'hidden min-[768px]:flex', minWidth: 768, rank: 2 },
+  memory: { className: 'hidden shrink-0 min-[1760px]:inline', minWidth: 1760, rank: 12 },
+  paint: { className: 'hidden min-[1536px]:flex', minWidth: 1536, rank: 10 },
+  picker: { className: 'hidden min-[1536px]:flex', minWidth: 1536, rank: 9 },
+  selection: { className: 'hidden min-[1536px]:flex', minWidth: 1536, rank: 6 },
+  structure: { className: 'hidden min-[1760px]:flex', minWidth: 1760, rank: 11 },
+  target: { className: 'hidden shrink-0 min-[1440px]:inline', minWidth: 1440, rank: 4 },
 };
 
 export function statusBarFieldIds(): StatusBarFieldId[] {
@@ -1347,27 +1347,42 @@ export function textToolGuideText(options: TextToolOptions): string {
 // ── 9. Layer Geometry Guides ─────────────────────────────────────────────────
 
 /**
- * The geometry pill's own text (UX9 G10).
+ * The Move / Transform readout's visible text (UX11 B3).
  *
- * The pill is `max-w-[360px] truncate`, and the layer name sits in the MIDDLE of this sentence,
- * so an unbounded 20+ character name pushes `x N, y N · W × H` — the whole reason the pill exists —
- * past the clip. Only the name segment is bounded here; the geometry stays whole, and
- * `geometryToolGuideTooltip` carries the untruncated sentence.
+ * The tool chip already names the tool and the X, Y (and Angle) fields beside
+ * this readout show the position, so for a layer those fields can edit the one
+ * fact left to say is the layer's size. For a target the fields cannot edit,
+ * the readout says why instead; a locked layer's name is bounded (UX9 G10) so a
+ * long name cannot run the reason out of the clip. `geometryToolGuideTooltip`
+ * keeps the whole sentence.
  */
 export function geometryToolGuideText(activeTool: ToolId, layer: GeometryGuideLayer | null): string | null {
-  return composeGeometryToolGuide(activeTool, layer, shortenName);
+  if (activeTool !== 'move' && activeTool !== 'transform') {
+    return null;
+  }
+
+  if (!layer) {
+    return 'No active layer';
+  }
+
+  if (layer.type !== 'raster') {
+    return layerTypeLabel(layer) + ' · numeric controls unavailable';
+  }
+
+  if (layer.locked) {
+    return 'Locked ' + layerTypeLabel(layer) + ' · ' + shortenName(layer.name);
+  }
+
+  return dimensionText(roundedInteger(layer.size.w), roundedInteger(layer.size.h));
 }
 
-/** The same sentence with the layer's full name, for the pill's tooltip. */
+/** True when the Move / Transform fields can edit this layer, so the readout is only its size. */
+export function geometryToolGuideIsSizeOnly(layer: GeometryGuideLayer | null): boolean {
+  return layer !== null && layer.type === 'raster' && !layer.locked;
+}
+
+/** The whole sentence, with the action and the layer's full name, for the readout's tooltip. */
 export function geometryToolGuideTooltip(activeTool: ToolId, layer: GeometryGuideLayer | null): string | null {
-  return composeGeometryToolGuide(activeTool, layer, (name) => name);
-}
-
-function composeGeometryToolGuide(
-  activeTool: ToolId,
-  layer: GeometryGuideLayer | null,
-  formatName: (name: string) => string,
-): string | null {
   if (activeTool !== 'move' && activeTool !== 'transform') {
     return null;
   }
@@ -1383,12 +1398,12 @@ function composeGeometryToolGuide(
   }
 
   if (layer.locked) {
-    return action + ' · Locked ' + layerTypeLabel(layer) + ' · ' + formatName(layer.name);
+    return action + ' · Locked ' + layerTypeLabel(layer) + ' · ' + layer.name;
   }
 
   return [
     action + ' · ' + layerTypeLabel(layer),
-    formatName(layer.name),
+    layer.name,
     geometryLabel(layer, activeTool === 'transform'),
   ].join(' · ');
 }

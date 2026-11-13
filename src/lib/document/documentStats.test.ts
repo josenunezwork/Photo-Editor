@@ -6,7 +6,6 @@ import {
   documentStatusCopyText,
   documentStructureStatusMeta,
   documentStructureStatusText,
-  documentTopbarStatusMeta,
   estimateDocumentMemoryBytes,
   formatBytes,
 } from './documentStats';
@@ -260,37 +259,6 @@ describe('documentSaveStatusText', () => {
 
   it('labels clean opened images without pretending they have a project file', () => {
     expect(documentSaveStatusText(makeDoc([]), false, null)).toBe('No unsaved changes');
-  });
-});
-
-describe('documentTopbarStatusMeta', () => {
-  it('gives the empty top chrome a useful startup cue', () => {
-    expect(documentTopbarStatusMeta(null, false, null, 1)).toEqual({
-      ariaLabel: 'No document open. Create, open, paste, or try the sample to start.',
-      label: 'No document',
-      tooltip: 'No document open - create, open, paste, or try the sample to start',
-    });
-  });
-
-  it('summarizes dirty saved projects with dimensions, dpi, and zoom', () => {
-    expect(documentTopbarStatusMeta(makeDoc([]), true, 'Test.gimpshop', 1.25)).toEqual({
-      ariaLabel: 'Document Test, Unsaved changes, 100 × 100 px, 72 dpi, zoom 125%',
-      label: 'Test* @ 125%',
-      tooltip: 'Test - Unsaved changes - 100 × 100 px - 72 dpi - zoom 125%',
-    });
-  });
-
-  it('summarizes clean opened images without inventing project status', () => {
-    expect(documentTopbarStatusMeta(makeDoc([]), false, null, 0.5)).toEqual({
-      ariaLabel: 'Document Test, No unsaved changes, 100 × 100 px, 72 dpi, zoom 50%',
-      label: 'Test @ 50%',
-      tooltip: 'Test - No unsaved changes - 100 × 100 px - 72 dpi - zoom 50%',
-    });
-  });
-
-  it('falls back to 100% for invalid zoom values', () => {
-    expect(documentTopbarStatusMeta(makeDoc([]), false, null, Number.NaN).label).toBe('Test @ 100%');
-    expect(documentTopbarStatusMeta(makeDoc([]), false, null, -1).tooltip).toContain('zoom 100%');
   });
 });
 

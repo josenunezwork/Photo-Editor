@@ -50,7 +50,7 @@ import {
   readableForegroundSuggestionMeta,
 } from '@/lib/color/colorContrast';
 import { colorCssTokenText, type ToolbarColorTarget } from '@/lib/shell/toolbarColors';
-import { documentStatusCopyText, documentTopbarStatusMeta } from '@/lib/document/documentStats';
+import { documentStatusCopyText } from '@/lib/document/documentStats';
 import { emptyCanvasSampleTourItems, type EmptyCanvasSampleTourItem } from '@/lib/shell/emptyCanvas';
 import { LAYER_STYLE_PRESETS } from '@/engine/layerStylePresets';
 import { OP_PRESETS } from '@/engine/ops/presets';
@@ -488,10 +488,6 @@ export function MenuBar() {
   const recentColors = useEditorStore((state) => state.recentColors);
   const savedColors = useEditorStore((state) => state.savedColors);
   const savedPaletteUndo = useEditorStore((state) => state.savedPaletteUndo);
-  // Narrowed to `.zoom` on purpose: `setViewport` allocates a fresh object per
-  // pan pointermove, so subscribing the whole viewport re-rendered the entire
-  // menu bar on every pan frame. StatusBar still needs panX/panY.
-  const zoom = useEditorStore((state) => state.viewport.zoom);
   const history = useEditorStore((state) => state.history);
   const activeEssentialPanel = useEditorStore((state) => state.activeEssentialPanel);
   const collapsedPanels = useEditorStore((state) => state.collapsedPanels);
@@ -508,7 +504,6 @@ export function MenuBar() {
   const backgroundColor = useEditorStore((state) => state.backgroundColor);
   const lastPickedColor = useEditorStore((state) => state.lastPickedColor);
   const savedProjectName = useEditorStore((state) => state.savedProjectName);
-  const savedProjectDestination = useEditorStore((state) => state.savedProjectDestination);
   const undo = useEditorStore((state) => state.undo);
   const redo = useEditorStore((state) => state.redo);
   const addLayer = useEditorStore((state) => state.addLayer);
@@ -3728,7 +3723,6 @@ export function MenuBar() {
 
   const paletteLauncher = commandPaletteLauncherMeta(hubScopedPaletteCommands.length, SHORTCUTS.commandPalette, experienceMode);
   const experienceToggle = experienceModeToggleMeta(experienceMode);
-  const topbarStatus = documentTopbarStatusMeta(document, dirty, savedProjectName, zoom, savedProjectDestination);
   const handoffLauncher = editorHandoffLauncherMeta(hasDocument);
 
   const submitNewDocument = () => {
@@ -4020,22 +4014,6 @@ export function MenuBar() {
               </kbd>
             </button>
           </Tooltip>
-          {/* Hidden in hub mode: the chip narrates the ACTIVE document ("No
-              document" / "title @ zoom"), which is editor framing — the hub's
-              Continue strip already communicates open tabs. */}
-          {hubOpen ? null : (
-            <Tooltip content={topbarStatus.tooltip} side="bottom">
-              {/* E9-1 — the aria-label on this roleless div named nothing: a
-                  generic element exposes no accessible name, and the sr-only
-                  sibling below is what actually narrates the chip. */}
-              <div
-                className="numeric relative hidden h-full max-w-[220px] items-center truncate border-l border-border px-3 text-[11px] text-muted md:flex"
-              >
-                <span aria-hidden="true" className="truncate">{topbarStatus.label}</span>
-                <span className="sr-only">{topbarStatus.ariaLabel}</span>
-              </div>
-            </Tooltip>
-          )}
         </div>
       </header>
 

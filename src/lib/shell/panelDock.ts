@@ -430,6 +430,16 @@ export interface PanelDockBadgeMeta {
   tooltip: string;
 }
 
+/**
+ * Whether a badge's visible label carries information (UX11 B4): a count above
+ * zero or a kind. Every badge that has nothing to say -- no document, no active
+ * layer, a "0/0" history or colour count -- is the `muted` tone, so the tone is
+ * the rule. A hidden label leaves the accessible name and tooltip whole.
+ */
+export function panelDockBadgeShowsLabel(badge: Pick<PanelDockBadgeMeta, 'tone'>): boolean {
+  return badge.tone !== 'muted';
+}
+
 function countLabel(count: number, singular: string, plural = singular + 's'): string {
   return count.toString() + ' ' + (count === 1 ? singular : plural);
 }

@@ -4,10 +4,8 @@ import { layerDocumentBounds } from '@/lib/layer/layerTransform';
 import { selectionBoundsFootprintPercent } from '@/lib/selection/selectionHud';
 import type { Selection } from '@/model/Selection';
 import type { Layer } from '@/model/Layer';
-import { TOOL_SHORTCUTS } from '@/lib/shell/keymap';
 import { normalizeEffectComparisonSplit } from '@/lib/effect/effectComparison';
-import type { PickedColorReadout, ToolId, ToolOptionsState } from '@/model/EditorValueTypes';
-import { toolStatusLabel } from '@/model/toolRegistry';
+import type { PickedColorReadout, ToolOptionsState } from '@/model/EditorValueTypes';
 import { colorSettingsSummary, type DocumentColorSettings } from '@/lib/image/colorProfile';
 import { dimensionText, gridText } from './copyFormat';
 
@@ -33,11 +31,6 @@ function rounded(value: number, fractionDigits = 0): string {
   const multiplier = 10 ** fractionDigits;
   const next = Math.round(value * multiplier) / multiplier;
   return Number.isInteger(next) ? next.toString() : next.toFixed(fractionDigits);
-}
-
-function zoomPercentLabel(zoom: number): string {
-  const safeZoom = Number.isFinite(zoom) && zoom > 0 ? zoom : 1;
-  return Math.round(safeZoom * 100).toString() + '%';
 }
 
 function pickerTargetShortLabel(target: PickedColorReadout['target']): string {
@@ -75,32 +68,6 @@ function pickerTargetStatusColor(target: PickedColorReadout['target'], colors?: 
   }
 
   return normalizedStatusHex(target === 'foreground' ? colors.foregroundColor : colors.backgroundColor);
-}
-
-export function statusBarToolMeta(activeTool: ToolId): StatusBarMeta {
-  // Status labels, not canonical labels: the bar is width-constrained, so `bucket` reads 'Bucket'
-  // here while menus and the palette say 'Bucket Fill'. That divergence is declared in the registry
-  // on purpose - do not "unify" it back to TOOL_LABELS.
-  const label = toolStatusLabel(activeTool);
-  const shortcut = TOOL_SHORTCUTS[activeTool];
-
-  return {
-    ariaLabel: 'Active tool: ' + label + ', shortcut ' + shortcut,
-    label: label + ' (' + shortcut + ')',
-    tooltip: label + ' tool - shortcut ' + shortcut,
-  };
-}
-
-export function statusBarZoomMeta(zoom: number, coverageLabel?: string | null): StatusBarMeta {
-  const label = zoomPercentLabel(zoom);
-  const coverage = coverageLabel && coverageLabel !== 'No coverage' ? ', ' + coverageLabel : '';
-  const coverageTooltip = coverageLabel && coverageLabel !== 'No coverage' ? ' - ' + coverageLabel : '';
-
-  return {
-    ariaLabel: 'Viewport zoom ' + label + coverage,
-    label,
-    tooltip: 'Viewport zoom ' + label + coverageTooltip,
-  };
 }
 
 export function statusBarColorPipelineMeta(

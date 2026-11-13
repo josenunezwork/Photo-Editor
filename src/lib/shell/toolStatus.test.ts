@@ -25,6 +25,7 @@ import {
   directSelectToolGuideText,
   healToolGuideText,
   geometryControlMeta,
+  geometryToolGuideIsSizeOnly,
   geometryToolGuideText,
   geometryToolGuideTooltip,
   gradientBlendSpaceToggleItems,
@@ -1228,10 +1229,11 @@ describe('textToolGuideText', () => {
 });
 
 describe('geometryToolGuideText', () => {
-  // UX9 G10. The pill is `max-w-[360px] truncate` and the layer name sits in the
-  // middle of the sentence, so a long name used to push the coordinates and the
-  // dimensions — the only reason the pill is on screen — past the clip.
-  it('bounds a long layer name so the geometry still reaches the end of the pill', () => {
+  // UX11 B3: the tool chip names the tool and the X / Y (and Angle) fields show
+  // the position, so for a layer the fields can edit, the visible readout is the
+  // one fact nothing else in the bar states -- the layer's size. The tooltip
+  // keeps the whole sentence.
+  it('shows only the size when the fields can edit the layer, and keeps the sentence in the tooltip', () => {
     const layer = {
       locked: false,
       name: 'Editable headline text for the hero band',
@@ -1241,84 +1243,73 @@ describe('geometryToolGuideText', () => {
       type: 'raster',
     } as const;
 
-    const pill = geometryToolGuideText('move', layer);
-
-    expect(pill?.endsWith('x 12, y -4 · 640 × 480 px')).toBe(true);
-    expect(pill).not.toContain(layer.name);
-    expect(pill).toContain('…');
-    expect(pill!.split(' · ')[2]!.length).toBeLessThanOrEqual(20);
-    // The tooltip still carries the whole sentence, name included.
+    expect(geometryToolGuideText('move', layer)).toBe('640 × 480 px');
+    expect(geometryToolGuideText('transform', { ...layer, rotation: Math.PI / 6 })).toBe('640 × 480 px');
+    expect(geometryToolGuideIsSizeOnly(layer)).toBe(true);
     expect(geometryToolGuideTooltip('move', layer)).toBe(
       'Move · Raster layer · ' + layer.name + ' · x 12, y -4 · 640 × 480 px',
     );
+    expect(geometryToolGuideTooltip('transform', { ...layer, name: 'Hero', rotation: Math.PI / 6 })).toBe(
+      'Transform · Raster layer · Hero · x 12, y -4 · 640 × 480 px · Angle 30 deg',
+    );
   });
 
-  it('leaves a name that already fits byte-identical, locked rows included', () => {
-    const short = {
-      locked: false,
-      name: 'Retouch',
-      offset: { x: 12, y: -4 },
-      rotation: 0,
-      size: { h: 480, w: 640 },
-      type: 'raster',
-    } as const;
-
-    expect(geometryToolGuideText('move', short)).toBe('Move · Raster layer · Retouch · x 12, y -4 · 640 × 480 px');
-    expect(geometryToolGuideText('move', short)).toBe(geometryToolGuideTooltip('move', short));
-    expect(geometryToolGuideText('transform', { ...short, locked: true })).toBe('Transform · Locked Raster layer · Retouch');
-  });
-
-  it('summarizes editable move geometry for raster layers', () => {
-    expect(geometryToolGuideText('move', {
+  it('never repeats the tool name or the position the fields show', () => {
+    const visible = geometryToolGuideText('move', {
       locked: false,
       name: 'Retouch',
       offset: { x: 12.4, y: -3.6 },
       rotation: Math.PI / 8,
       size: { h: 480, w: 640 },
       type: 'raster',
-    })).toBe('Move · Raster layer · Retouch · x 12, y -4 · 640 × 480 px');
+    });
+
+    expect(visible).not.toContain('Move');
+    expect(visible).not.toContain('x 12');
+    expect(visible).not.toContain('Retouch');
   });
 
-  it('summarizes editable transform geometry with rotation', () => {
-    expect(geometryToolGuideText('transform', {
-      locked: false,
-      name: 'Hero',
-      offset: { x: 10, y: 20 },
-      rotation: Math.PI / 6,
-      size: { h: 200, w: 300 },
-      type: 'raster',
-    })).toBe('Transform · Raster layer · Hero · x 10, y 20 · 300 × 200 px · Angle 30 deg');
-  });
-
-  it('explains disabled geometry targets', () => {
-    expect(geometryToolGuideText('move', null)).toBe('Move · No active layer');
-    expect(geometryToolGuideText('transform', {
+  it('explains disabled geometry targets, bounding a long locked name', () => {
+    expect(geometryToolGuideText('move', null)).toBe('No active layer');
+    expect(geometryToolGuideIsSizeOnly(null)).toBe(false);
+    const locked = {
       locked: true,
       name: 'Locked plate',
       offset: { x: 0, y: 0 },
       rotation: 0,
       size: { h: 100, w: 100 },
       type: 'raster',
-    })).toBe('Transform · Locked Raster layer · Locked plate');
-    expect(geometryToolGuideText('move', {
+    } as const;
+    expect(geometryToolGuideText('transform', locked)).toBe('Locked Raster layer · Locked plate');
+    expect(geometryToolGuideIsSizeOnly(locked)).toBe(false);
+    expect(geometryToolGuideTooltip('transform', locked)).toBe('Transform · Locked Raster layer · Locked plate');
+    const longName = 'Editable headline text for the hero band';
+    const longLocked = geometryToolGuideText('move', { ...locked, name: longName });
+    expect(longLocked).not.toContain(longName);
+    expect(longLocked).toContain('…');
+    expect(geometryToolGuideTooltip('move', { ...locked, name: longName })).toContain(longName);
+    const adjustment = {
       locked: false,
       name: 'Look',
       offset: { x: 0, y: 0 },
       rotation: 0,
       size: { h: 100, w: 100 },
       type: 'adjustment',
-    })).toBe('Move · Adjustment layer · numeric controls unavailable');
+    } as const;
+    expect(geometryToolGuideText('move', adjustment)).toBe('Adjustment layer · numeric controls unavailable');
+    expect(geometryToolGuideIsSizeOnly(adjustment)).toBe(false);
   });
 
   it('returns null for tools without geometry controls', () => {
     expect(geometryToolGuideText('brush', null)).toBeNull();
+    expect(geometryToolGuideTooltip('brush', null)).toBeNull();
   });
 
   // A Smart Object is `type: 'raster'` carrying the placed-source marker, so it
   // reaches every branch a plain raster does. The Layers panel one panel away
-  // has said `Smart Object layer` since round 5; this pill said `raster`. Both
-  // now read the one ladder, `layerTypeLabel`.
-  it('names a placed Smart Object in the move and transform pill', () => {
+  // has said `Smart Object layer` since round 5; this readout said `raster`.
+  // Both now read the one ladder, `layerTypeLabel`.
+  it('names a placed Smart Object in the move and transform tooltip and the locked reason', () => {
     const placed = {
       locked: false,
       name: 'Retouch',
@@ -1329,49 +1320,17 @@ describe('geometryToolGuideText', () => {
       type: 'raster',
     } as const;
 
-    expect(geometryToolGuideText('move', placed)).toBe('Move · Smart Object layer · Retouch · x 12, y -4 · 640 × 480 px');
-    expect(geometryToolGuideText('transform', placed)).toBe('Transform · Smart Object layer · Retouch · x 12, y -4 · 640 × 480 px · Angle 22.5 deg');
-  });
-
-  it('names a locked Smart Object without calling it raster', () => {
-    const locked = geometryToolGuideText('transform', {
-      locked: true,
-      name: 'Locked plate',
-      offset: { x: 0, y: 0 },
-      rotation: 0,
-      size: { h: 100, w: 100 },
-      smartObject: { version: 1, name: 'plate.psd' },
-      type: 'raster',
-    });
-
-    expect(locked).toBe('Transform · Locked Smart Object layer · Locked plate');
+    expect(geometryToolGuideTooltip('move', placed)).toBe('Move · Smart Object layer · Retouch · x 12, y -4 · 640 × 480 px');
+    expect(geometryToolGuideTooltip('transform', placed)).toBe('Transform · Smart Object layer · Retouch · x 12, y -4 · 640 × 480 px · Angle 22.5 deg');
+    const locked = geometryToolGuideText('transform', { ...placed, locked: true, name: 'Locked plate' });
+    expect(locked).toBe('Locked Smart Object layer · Locked plate');
     expect(locked).not.toContain('raster');
   });
 
-  it('still calls a plain raster layer a raster layer', () => {
-    expect(geometryToolGuideText('move', {
-      locked: false,
-      name: 'Retouch',
-      offset: { x: 12.4, y: -3.6 },
-      rotation: Math.PI / 8,
-      size: { h: 480, w: 640 },
-      type: 'raster',
-    })).toContain('Move · Raster layer');
-    expect(geometryToolGuideText('transform', {
-      locked: true,
-      name: 'Locked plate',
-      offset: { x: 0, y: 0 },
-      rotation: 0,
-      size: { h: 100, w: 100 },
-      type: 'raster',
-    })).toBe('Transform · Locked Raster layer · Locked plate');
-  });
-
   // A text layer and a vector layer are both `type: 'raster'` carrying content,
-  // so the pill used to call them "raster" while the status bar 830 px away
-  // called the same layer a "Text layer". One ladder, `layerTypeLabel`, now
-  // answers for both surfaces: assert the token against the function rather
-  // than against a literal, so a change to the ladder cannot desynchronize them.
+  // so the readout used to call them "raster" while the status bar called the
+  // same layer a "Text layer". One ladder, `layerTypeLabel`, answers for both
+  // surfaces: assert the token against the function rather than a literal.
   it('names a text layer and a vector layer through the single type ladder', () => {
     const geometry = { locked: false, offset: { x: 0, y: 0 }, rotation: 0, size: { h: 100, w: 100 } } as const;
     const shape: VectorContent = {
@@ -1388,10 +1347,11 @@ describe('geometryToolGuideText', () => {
     ] as const;
 
     for (const layer of cases) {
-      const pill = geometryToolGuideText('move', layer);
+      const sentence = geometryToolGuideTooltip('move', layer);
 
-      expect(pill?.split(' · ')[1]).toBe(layerTypeLabel(layer));
-      expect(pill).not.toContain('raster');
+      expect(sentence?.split(' · ')[1]).toBe(layerTypeLabel(layer));
+      expect(sentence).not.toContain('raster');
+      expect(geometryToolGuideText('move', { ...layer, locked: true })?.startsWith('Locked ' + layerTypeLabel(layer))).toBe(true);
     }
   });
 });
@@ -1675,7 +1635,7 @@ describe('status-bar field density', () => {
   // string truncates into its own tooltip rather than crowding a neighbour --
   // but only while this gate is where it is.
   it('keeps the selection field gated where a longer label cannot crowd a neighbour', () => {
-    expect(statusBarFieldMeta('selection')).toMatchObject({ minWidth: 1536, rank: 7 });
+    expect(statusBarFieldMeta('selection')).toMatchObject({ minWidth: 1536, rank: 6 });
   });
 
   it('never asks a more important field for a wider window', () => {
@@ -1717,11 +1677,15 @@ describe('status-bar field density', () => {
     }
   });
 
-  it('keeps the tool and layer readouts ahead of the Hint', () => {
+  it('keeps the layer readout ahead of the Hint', () => {
     const hint = statusBarFieldMeta('hint');
 
-    expect(statusBarFieldMeta('tool').minWidth).toBeLessThan(hint.minWidth);
     expect(statusBarFieldMeta('layer').minWidth).toBeLessThan(hint.minWidth);
+  });
+
+  // UX11 B1: the tool rail names the active tool, so the bar does not.
+  it('has no tool field', () => {
+    expect(ids).not.toContain('tool');
   });
 
   it('demotes the cursor and geometry readouts furthest', () => {

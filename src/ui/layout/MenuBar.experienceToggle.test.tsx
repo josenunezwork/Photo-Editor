@@ -38,8 +38,8 @@ vi.mock('@/ui/automation/shared/EditorCommandRegistry', () => ({
 }));
 
 import { MenuBar } from './MenuBar';
-import { documentTopbarStatusMeta } from '@/lib/document/documentStats';
 import { EXPERIENCE_MODE_PARITY_NOTE, experienceModeOption, experienceModeToggleMeta } from '@/lib/shell/experienceMode';
+import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 
 // jsdom's `import.meta.url` is not a file URL, so the source is resolved from
@@ -102,22 +102,35 @@ describe('MenuBar workspace toggle', () => {
   });
 });
 
-describe('MenuBar document status chip', () => {
-  it('narrates through its sr-only text rather than a dead aria-label', () => {
-    // E9-1 — an aria-label on a roleless div names nothing: a generic element
-    // exposes no accessible name, so the attribute was pure weight beside the
-    // sr-only sibling that actually narrates the chip.
-    // The chip is editor framing, hidden while the Hub owns the window.
+// UX11 B2: the top bar used to end in a "name @ zoom" chip. The document tab
+// holds the name, the view bar the zoom, the window title both name and dirty
+// marker, and the status bar the save state, so the chip said nothing of its
+// own and is gone -- visibly and as its sr-only sentence.
+describe('MenuBar top bar', () => {
+  it('does not repeat the document name, zoom or save state', () => {
     useEditorStore.setState({ hubOpen: false });
-    render(<MenuBar />);
+    const { container } = render(<MenuBar />);
+    const header = container.querySelector('header');
 
-    const status = documentTopbarStatusMeta(null, false, null, 1);
-    const narration = screen.getByText(status.ariaLabel);
+    expect(header).not.toBeNull();
+    expect(header?.textContent).not.toContain('No document');
+    expect(header?.textContent).not.toMatch(/ @ \d+%/u);
+    expect(screen.queryByText(/^No document open\. Create, open, paste/u)).toBeNull();
+    expect(screen.queryByText(/^Document .*, zoom \d+%$/u)).toBeNull();
+  });
 
-    expect(narration.className).toContain('sr-only');
+  it('does not repeat an open document\'s name or zoom either', () => {
+    useEditorStore.setState({
+      dirty: true,
+      document: createBlankDocument(20, 10, 'Poster', 72),
+      hubOpen: false,
+      viewport: { panX: 0, panY: 0, zoom: 0.62 },
+    });
+    const { container } = render(<MenuBar />);
+    const header = container.querySelector('header');
 
-    const chip = narration.parentElement;
-    expect(chip?.textContent).toContain(status.label);
-    expect(chip?.hasAttribute('aria-label')).toBe(false);
+    expect(header?.textContent).not.toContain('Poster');
+    expect(header?.textContent).not.toContain('62%');
+    useEditorStore.setState({ dirty: false, document: null });
   });
 });

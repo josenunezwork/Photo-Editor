@@ -50,6 +50,7 @@ import {
   loadAutomationPanelCollapsed,
   loadProPanelDockSplitPercent,
   panelDockBadgeMeta,
+  panelDockBadgeShowsLabel,
   persistAutomationPanelCollapsed,
   persistProPanelDockSplitPercent,
   visiblePanelDockPanelIds,
@@ -925,12 +926,14 @@ function EssentialPanelTab({
       >
         <Icon aria-hidden="true" className="h-4 w-4" />
         <span className="max-w-full truncate">{label}</span>
-        <span
-          aria-hidden="true"
-          className="numeric absolute right-0.5 top-0.5 max-w-[30px] truncate rounded bg-panel px-1 text-[8px] leading-3 text-muted group-data-[state=active]:bg-accent-muted group-data-[state=active]:text-primary"
-        >
-          {badge.label}
-        </span>
+        {panelDockBadgeShowsLabel(badge) ? (
+          <span
+            aria-hidden="true"
+            className="numeric absolute right-0.5 top-0.5 max-w-[30px] truncate rounded bg-panel px-1 text-[8px] leading-3 text-muted group-data-[state=active]:bg-accent-muted group-data-[state=active]:text-primary"
+          >
+            {badge.label}
+          </span>
+        ) : null}
       </Tabs.Trigger>
     </Tooltip>
   );

@@ -35,6 +35,7 @@ import {
   healToolGuideText,
   compactToolNumberMeta,
   directSelectToolGuideText,
+  geometryToolGuideIsSizeOnly,
   geometryToolGuideText,
   geometryToolGuideTooltip,
   gradientBlendSpaceToggleItems,
@@ -1008,10 +1009,15 @@ export function ToolOptionsBar() {
         </>
       ) : null}
 
-      {geometryGuideText ? (
+      {/* UX11 B3: when the fields can edit the layer they already show its
+          position, so only the size is left, as a quiet label; otherwise the
+          pill says why they cannot. The tooltip keeps the whole sentence. */}
+      {geometryGuideText && geometryToolGuideIsSizeOnly(activeLayer) ? (
+        <Tooltip content={geometryToolGuideTooltip(activeTool, activeLayer) ?? geometryGuideText} side="bottom">
+          <span className="numeric shrink-0 text-[11px] text-muted">{geometryGuideText}</span>
+        </Tooltip>
+      ) : geometryGuideText ? (
         <ToolGuidePill
-          // The pill clips; the tooltip is where the whole sentence — including a
-          // layer name too long for the pill — stays readable (UX9 G10).
           content={geometryToolGuideTooltip(activeTool, activeLayer) ?? geometryGuideText}
           text={geometryGuideText}
         />
