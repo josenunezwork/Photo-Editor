@@ -169,7 +169,7 @@ test('refresh the canonical documentation screenshots', async ({ page }, testInf
     exact: true,
   })).toBeVisible();
   await expect(page.getByRole('button', {
-    name: 'Open an image or GIMPshop project from disk',
+    name: 'Open File',
     exact: true,
   })).toBeVisible();
   // Folder import sits inside the closed "More starting options" disclosure; the canonical
