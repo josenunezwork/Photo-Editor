@@ -4,7 +4,7 @@ export const SAVED_CONTEXT_WORDS_COPY = Object.freeze({
   launch: 'Edit Saved Words…',
   title: 'Edit Saved Words',
   meaning: 'Save changes the words in this exact saved record on this device. Its kind, reference, written origin and question status stay the same. Drafting, resolving, including context and sending remain separate actions.',
-  withdrawal: 'Saving withdraws any included context before storage settles, even if storage refuses the change. Review current Context before including it again. The current candidate may be lost; it is not automatically restored.',
+  withdrawal: 'Saving withdraws any included context before storage settles, even if storage refuses the change. Review current Context before including it again. The current attempt may be lost; it is not automatically restored.',
   original: 'Reviewed Saved Words',
   proposed: 'Proposed Words',
   writtenOrigin: 'Written veto; its origin stays written.',

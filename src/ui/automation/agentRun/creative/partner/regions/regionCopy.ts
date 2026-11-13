@@ -11,7 +11,7 @@ export const REGION_REVIEW_COPY = Object.freeze({
   stale: 'The photo or preview changed. Mark an area on the current view.',
   unavailable: 'This area could not be prepared. Return to the photo and start a fresh review.',
   capacity: 'This draft already has every reviewed area it can hold. Nothing was removed.',
-  capacityOptions: 'You can revise one of the areas you already reviewed, remove a treatment you have not kept yet, or finish this assignment and start a new one from the photo you kept.',
+  capacityOptions: 'You can revise one of the areas you already reviewed, remove a treatment you have not kept yet, or finish this request and start a new one from the photo you kept.',
   invalidGeometry: 'Choose an area inside the photo that leaves some of the photo outside it.',
   useArea: 'Use This Area',
   mark: 'Mark Area',

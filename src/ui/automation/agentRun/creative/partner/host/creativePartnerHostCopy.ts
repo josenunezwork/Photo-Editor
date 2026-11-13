@@ -2,7 +2,7 @@ export const CREATIVE_PARTNER_HOST_COPY = Object.freeze({
   title: 'Ask',
   route: 'Editing Method',
   reviewProjectContext: 'Review Queued Project Context',
-  contextQueued: 'This project selection is queued while the current assignment or unsent draft is open.',
+  contextQueued: 'This project selection is queued while the current request or unsent draft is open.',
   contextReady: 'A saved project selection is ready to review. Nothing is included until you choose it.',
   directionUnavailable: 'Show a checked whole-photo temperature draft before saving this direction.',
   compareTaste: 'Compare Two Treatments',
@@ -36,7 +36,7 @@ export const CREATIVE_PARTNER_HOST_COPY = Object.freeze({
   savedSeriesPartial: 'Some saved project records could not be read. Refresh to try the remaining records again.',
   savedSeriesPartialWithReviews: 'Some saved project records could not be read. Shown reviews are available; refresh to try the remaining records again.',
   // Development builds only: the standalone artifact carries no engine connection (ADR 0046, ADR 0090).
-  engineAbsent: 'The image engine is not part of this build. Start the editor with “npm run dev:engine” and the engine with “npm run engine” to use it here.',
+  engineAbsent: 'The engine is not part of this build. Start the editor with “npm run dev:engine” and the engine with “npm run engine” to use it here.',
   legacyMeaning: 'For a multi-step edit with pace and review controls, use Agent Run.',
   legacyUnavailable: 'Wait for this Keep to settle before ending Ask',
   legacyUncertain: 'The current edit could not be confirmed. Recover the known outcome before opening Agent Run.',

@@ -33,7 +33,7 @@ export const SERIES_COPY = {
   adaptationScope: 'This series prepares exposure and color drafts from the kept example. Lighting groups adapt exposure locally.',
   neutralNotQualified: 'Neutral-area correction and per-photo color-mood preservation are not available for this series yet.',
   remainingChooseAnchor: 'Review this new remaining set and choose a saved example in each lighting group. The earlier series and its results remain separate.', remainingUnavailable: 'The remaining set changed or contains an uncertain outcome. Return to its review before preparing another set.', remainingNotQualified: 'Remaining photos need a fresh runtime review before another preparation can start.',
-  contextIncluded: 'The project context selected for this assignment is included in this series.', noContextSelected: 'No saved project context is included in this series.',
+  contextIncluded: 'The project context selected for this request is included in this series.', noContextSelected: 'No saved project context is included in this series.',
   subsetSettled: 'This saved selection is closed. Unselected drafts remain visible; any additional saving requires a fresh review of remaining photos.',
   otherSeriesActive: 'A different series is active. Return to its review before opening this project series.',
  prepare: 'Prepare Series Drafts', stopPreparing: 'Stop Preparing', stopRemaining: 'Stop Remaining Work',
