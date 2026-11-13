@@ -146,6 +146,13 @@ pixels are part surface and part detail and are currently kept whole.
 Rule: a pixel that is a mix of the surface and a kept detail is recoloured in proportion to how much of it is
 surface, and the detail's own colour is left alone. Found by measurement, not by widening the mask.
 
+What the live run's own program shows: the planner did not use the helper's defaults. It built a colour-threshold
+mask by hand, excluded the label region dilated by one pixel, and called the helper with `keep_details=False`,
+`grow_px=0` and `refine_edges=False`. It had to, because the helper has no way to be told "recolour this region but
+keep that one". So the lane adds one: `protect_mask=` (one mask or a list), with the mixed-pixel rule above applied at
+the protect boundary, and catalog guidance that says to pass the region and what to keep rather than thresholding
+colours or switching the edge features off.
+
 Proof, on the tote photo and at least three others with kept details (labels, piping, stitching, legs): within
 3 px of each kept-detail boundary, pixels still carrying the original surface hue fall by at least 80 %; the interior
 of each kept detail (eroded 2 px) changes by a mean ΔE below 1; outputs with no kept details are byte-identical to
