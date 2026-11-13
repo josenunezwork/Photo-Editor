@@ -486,6 +486,7 @@ Single investigations and repairs that did not belong to a numbered series.
 | [`ux9-20260916-close-the-census.md`](ux9-20260916-close-the-census.md) | UX9 — close what the census left open: the nine items SHAPE1 recorded as still open (2026-09-16) |
 | [`ux10-20261113-calm-by-default.md`](ux10-20261113-calm-by-default.md) | UX10 — calm by default: six lanes that show what the current content needs in Ask after a request, the engine panel, Layers, History, Color, and two shell seats (2026-11-13) |
 | [`ux11-20261113-say-it-once.md`](ux11-20261113-say-it-once.md) | UX11 — say it once: four lanes removing repetition from the Start screen, the top, options and status bars, the Inspector text section, and the Next strip seat (2026-11-13) |
+| [`ux12-20261113-dialogs-that-fit.md`](ux12-20261113-dialogs-that-fit.md) | UX12 — dialogs that fit: five lanes for Export for Web, the recovery review, small dialogs, oversized dialogs, and the Pro tool rail, command palette and dialog focus (2026-11-13) |
 | [`ux10-agent-experience.md`](ux10-agent-experience.md) | UX10 — clearer Agent Run intake, navigation, decisions and results (2026-09-19) |
 | [`ux11-agent-follow-through.md`](ux11-agent-follow-through.md) | UX11 — actionable prerequisites and continuity through review (2026-09-19) |
 | [`ux12-parallel-app-experience.md`](ux12-parallel-app-experience.md) | UX12 — coordinated Library, canvas, Inspector, navigation, import and agent experience improvements (2026-09-19) |
