@@ -46,9 +46,8 @@ export function AskConversation({ view, messages = [], onWithdrawClause, onUseRe
   for (const message of messages) if (message.role === 'user') latestRequestId = message.id;
   let requestOrdinal = 0;
   return <div className="grid gap-3 text-[12px] leading-5 text-primary">
-    {/* Conversation is the default body and the largest band, and before the first request it
-        rendered nothing at all: the panel explained itself only in the manual. */}
-    {messages.length === 0 && view.brief === null ? <p data-ask-empty-reassurance="true" className="text-[12px] leading-5 text-secondary">{ASK_COPY.keepReassurance}</p> : null}
+    {/* Before a first request this renders nothing: the first screen is the box, and the primer
+        (including that nothing changes until Keep) lives in Ask's More Options disclosure. */}
     {/* The line describes the per-request controls, so it has nothing to say before a request exists. */}
     {messages.length > 0 && (onReviewRequestReplacement || onUseRequestAsDraft && requestDraftDisabledReason) ? <p id={requestDraftReasonId} className="text-[12px] text-secondary">
       {requestDraftDisabledReason ?? ASK_COPY.reviewReplacementMeaning}</p> : null}

@@ -53,8 +53,9 @@ export function AskComposer({ text, continuation, submitLabel, canSubmit, disabl
     <div className="flex flex-wrap items-center justify-between gap-2">
       <span aria-hidden="true" className="numeric text-[11px] text-muted">{askCharacterCount(text.length, CREATIVE_ASSIGNMENT_LIMITS_V1.briefCharacters)}</span>
       <div className="flex flex-wrap gap-2">
-        <button className={ASK_CONTROL_CLASS} type="button" disabled={text.length === 0 || compositionActive}
-          onClick={event => { if (text.length > 0 && !composing.current) onClear(event.currentTarget); }}>{ASK_COPY.clearUnsentWords}</button>
+        {/* Offered only while there are words to clear; an empty box has nothing to undo. */}
+        {text.length > 0 ? <button className={ASK_CONTROL_CLASS} type="button" disabled={compositionActive}
+          onClick={event => { if (!composing.current) onClear(event.currentTarget); }}>{ASK_COPY.clearUnsentWords}</button> : null}
         <button className={primary ? ASK_PRIMARY_CLASS : ASK_CONTROL_CLASS} type="submit" disabled={!canSubmit}>{submitLabel}</button>
       </div>
     </div>

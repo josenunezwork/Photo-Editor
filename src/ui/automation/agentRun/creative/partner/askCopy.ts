@@ -32,9 +32,8 @@ export const ASK_COPY = Object.freeze({
   quickEditsCan: `Ask’s quick edits can change ${ASK_TREATMENT_LIST}. Try one of these, or reword your request.`,
   quickEditsNeedOneLayer: (layers: number) => `Ask’s quick edits work on a single-layer photo, and this document has ${countNoun(layers, 'layer')}.`,
   flattenImage: 'Flatten Image', flattenMeaning: 'Flattening merges the layers into one. Undo restores them.',
-  sendToEngine: 'Send to the Image Engine', engineCanMeaning: 'The image engine works on the whole document as you see it.',
+  sendToEngine: 'Send to the Engine', engineCanMeaning: 'The engine works on the whole document as you see it.',
   help: 'What Ask can do here', photoPreviewAlt: (name: string) => `Your photo: ${name}`, trySample: 'Try a Sample',
-  keepReassurance: 'Nothing in your document changes until you choose Keep.',
   markArea: 'Mark Area', markUnavailable: 'Prepare a checked draft before marking an area.',
   initialLabel: 'What would you like to change?', correctionLabel: 'What would you change next?',
   initialPlaceholder: 'Describe the change you want', correctionPlaceholder: 'Continue shaping this photo',
@@ -124,7 +123,7 @@ export const ASK_REFUSAL_COPY: Readonly<Record<CreativeAssignmentRefusalV1, stri
   cancelled: 'The action was cancelled. Your request is retained.',
   busy: 'The current step must settle before this action is available.',
   'permission-required': 'Review what will be shared before using a model.',
-  'allowance-exhausted': 'The current work allowance has been used. Review the retained result before continuing.',
+  'allowance-exhausted': 'This sharing agreement’s limits have been used. Review the retained result before continuing.',
   'provider-unavailable': 'The selected model is unavailable. Your local request and draft are retained.',
   'recovery-required': ASK_COPY.recovery,
   'publication-refused': 'This draft could not be kept. Review the current photo before continuing.',
@@ -143,7 +142,7 @@ export const ASK_SUPPORT_COPY: Readonly<Record<CreativeAssignmentSupportV1, stri
   guided: 'Needs another editing workflow', unsupported: 'Not supported here yet', 'already-satisfied': 'Already satisfied',
 };
 export const ASK_ASSESSMENT_COPY: Readonly<Record<CreativeAssignmentAssessmentV1, string>> = {
-  unattempted: 'Not checked yet', 'mechanically-verified': 'Edit verified', 'visually-supported': 'Visual evidence supports this',
+  unattempted: 'Not checked yet', 'mechanically-verified': 'Edit verified', 'visually-supported': 'The previews of your photo support this',
   'human-confirmed': 'Confirmed by you',
   'needs-human-judgment': 'Needs your judgment', contradicted: 'This requirement was not met', unserved: 'Not completed',
 };
