@@ -159,9 +159,12 @@ export function ImageSizePack({ onClose, registerClose }: ImageSizePackSurfacePr
     })();
   };
   const done = state.outcomes.filter(row => row.state !== 'pending').length;
-  return <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-hidden text-xs text-primary">
+  // The owner's surface widens to the results layout once there is something to prepare; until then the empty
+  // results column is not drawn.
+  const expanded = files.length > 0 || state.outcomes.length > 0;
+  return <div data-image-size-pack-expanded={expanded || undefined} className="flex min-h-0 flex-1 flex-col gap-3 overflow-hidden text-xs text-primary">
     <p className="shrink-0 text-secondary">{COPY.intro}</p>
-    <div ref={resultsViewport} className="grid min-h-0 flex-1 gap-4 overflow-y-auto md:overflow-hidden md:grid-cols-[290px_minmax(0,1fr)]">
+    <div ref={resultsViewport} className={`grid min-h-0 flex-1 gap-4 overflow-y-auto md:overflow-hidden ${expanded ? 'md:grid-cols-[290px_minmax(0,1fr)]' : ''}`}>
       <section className="min-w-0 space-y-3 md:overflow-y-auto md:pr-2" aria-label={COPY.targets}>
         <fieldset disabled={locked} className="min-w-0 space-y-3">
           <button className={button} type="button" onClick={() => fileInput.current?.click()}>{files.length ? COPY.replace : COPY.choose}</button>
@@ -188,7 +191,7 @@ export function ImageSizePack({ onClose, registerClose }: ImageSizePackSurfacePr
           <button type="button" className={button} disabled={targets.length >= LIMITS.targets} onClick={() => { revoke(); setTargets(list => [...list, { name: '', width: '', height: '' }]); }}>{COPY.add}</button>
         </fieldset>
       </section>
-      <section ref={results} tabIndex={-1} className="min-w-0 space-y-3 outline-none md:overflow-y-auto" aria-label={COPY.preview}>
+      <section ref={results} tabIndex={-1} hidden={!expanded} className="min-w-0 space-y-3 outline-none md:overflow-y-auto" aria-label={COPY.preview}>
         <p className="text-secondary">{busy ? COPY.delivering : settled ? COPY.selectionReadyHint : COPY.selectionHint}</p>
         {state.outcomes.length ? <ul aria-label={COPY.progress(done, state.outcomes.length)} className="max-h-60 space-y-1 overflow-y-auto rounded border border-border p-1">
           {state.outcomes.map(row => <li key={row.id} className="rounded border border-border p-2">
@@ -258,7 +261,6 @@ export function ImageSizePack({ onClose, registerClose }: ImageSizePackSurfacePr
             <button className={directorySupported ? button : primary} type="button" disabled={!selectedRows.length} onClick={() => startDelivery('zip')}>{COPY.zip}</button>
           </> : null}
         </>}
-        <button className={button} type="button" onClick={requestClose}>{COPY.close}</button>
       </div>
       {!locked && state.outcomes.length ? <p className="text-secondary">{COPY.zipFact}</p> : null}
     </footer>

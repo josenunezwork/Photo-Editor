@@ -135,7 +135,8 @@ it('preserves invalid typed values and focuses the first invalid field only on P
 });
 it('never moves focus on completion, background signals, dismissal or late replies', async () => {
   const view = mount(); start();
-  const close = screen.getByRole('button', { name: COPY.close }); close.focus();
+  const close = screen.getByRole('region', { name: COPY.preview }); close.focus();
+  expect(document.activeElement).toBe(close);
   document.dispatchEvent(new Event('visibilitychange'));
   const late = worker.onmessage;
   act(() => worker.onmessage?.({ data: { generation: request.generation, done: true } } as MessageEvent<WorkerReply>));
@@ -210,7 +211,8 @@ it('fits the measured remaining viewport on resize while preserving selection an
   });
   Element.prototype.scrollIntoView = scroll;
   mount(); start();
-  const focused = screen.getByRole('button', { name: COPY.close }); focused.focus();
+  const focused = screen.getByRole('region', { name: COPY.preview }); focused.focus();
+  expect(document.activeElement).toBe(focused);
   await ready();
   const stage = document.querySelector('div[role=region]') as HTMLDivElement;
   expect(stage.style.height).toBe('244px');
@@ -225,4 +227,17 @@ it('fits the measured remaining viewport on resize while preserving selection an
   expect(screen.getByText(COPY.delivery, { selector: 'summary' }).parentElement?.hasAttribute('open')).toBe(true);
   expect(document.activeElement).toBe(focused);
   Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
+});
+it('sizes to setup until files arrive and leaves closing to the dialog chrome', () => {
+  const view = mount();
+  const root = view.container.firstElementChild as HTMLElement;
+  expect(root.hasAttribute('data-image-size-pack-expanded')).toBe(false);
+  expect((document.querySelector('section[aria-label="' + COPY.preview + '"]') as HTMLElement).hidden).toBe(true);
+  expect(screen.queryByRole('button', { name: 'Close' })).toBeNull();
+  expect(screen.getByText(COPY.empty)).toBeTruthy();
+  fireEvent.change(document.querySelector('input[type=file]')!, { target: { files: [new File(['x'], 'same.png')] } });
+  expect(root.hasAttribute('data-image-size-pack-expanded')).toBe(true);
+  expect(screen.getByRole('region', { name: COPY.preview }).hidden).toBe(false);
+  expect(screen.getByText(COPY.selectionHint)).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Close' })).toBeNull();
 });

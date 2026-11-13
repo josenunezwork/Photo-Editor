@@ -3031,7 +3031,7 @@ export function AutomationJobsDialog({
           data-gimpshop-focus-layer="true"
           aria-busy={loading}
           aria-describedby="automation-jobs-description"
-          className="fixed inset-0 z-50 flex h-[100dvh] max-h-[100dvh] w-full max-w-[100vw] flex-col overflow-hidden border-border bg-panel text-primary shadow-2xl shadow-black/50 outline-none sm:inset-1/2 sm:h-[min(800px,calc(100dvh-48px))] sm:max-h-[calc(100dvh-16px)] sm:w-[min(760px,calc(100vw-48px))] sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded"
+          className="fixed inset-0 z-50 flex h-[100dvh] max-h-[100dvh] w-full max-w-[100vw] flex-col overflow-hidden border-border bg-panel text-primary shadow-2xl shadow-black/50 outline-none sm:bottom-auto sm:left-1/2 sm:right-auto sm:top-[max(24px,calc(50dvh-400px))] sm:h-auto sm:max-h-[min(800px,calc(100dvh-48px))] sm:w-[min(760px,calc(100vw-48px))] sm:-translate-x-1/2 sm:rounded"
           data-automation-jobs-dialog="true"
           data-automation-workspace-host="true"
           onClickCapture={controlOutcomes.retirePresentation}
@@ -3051,13 +3051,14 @@ export function AutomationJobsDialog({
             contentRef.current?.focus({ preventScroll: true });
           }}
           ref={setContent}
+          // The surface sizes to its content and grows downward from where
+          // the full 800px surface's top edge sits, so the header × and the
+          // controls above never move as jobs load. Under page zoom the cap is
+          // the measured viewport and the surface starts at its top edge.
           style={
             surfaceHeight === null
               ? undefined
-              : {
-                  height: `${surfaceHeight}px`,
-                  maxHeight: `${surfaceHeight}px`,
-                }
+              : { maxHeight: `${surfaceHeight}px`, top: 0 }
           }
         >
           <header className="flex min-h-[56px] shrink-0 items-center justify-between border-b border-border bg-panel-raised px-4 sm:px-5">
