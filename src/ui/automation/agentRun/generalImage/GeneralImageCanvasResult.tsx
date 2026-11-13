@@ -77,7 +77,7 @@ export function GeneralImageCanvasProgress({ step, deadlineAt, latest, documentI
   return createPortal(<section aria-label={COPY.progressRegion} data-general-image-canvas-progress={step} className="pointer-events-none absolute inset-0 z-[8] overflow-hidden">
     {drawn ? <div className="absolute" style={generalImageCanvasResultFrame(viewport, openDocument)}>
       <img alt={COPY.attemptAlt(latest.number)} src={url} draggable={false} className="absolute inset-0 h-full w-full select-none" />
-      <span aria-hidden="true" className="absolute left-2 top-2 rounded bg-black/70 px-2 py-1 text-[11px] font-medium text-white">{COPY.attemptLabel(latest.number)}</span>
+      <span aria-hidden="true" className="absolute bottom-2 left-2 rounded bg-black/70 px-2 py-1 text-[11px] font-medium text-white">{COPY.attemptLabel(latest.number)}</span>
     </div> : null}
     <div className="pointer-events-auto absolute inset-x-8 top-8 mx-auto flex w-fit max-w-[calc(100%-4rem)] flex-wrap items-center gap-2 rounded-full border border-border bg-panel-raised px-3 py-1 shadow-xl">
       <ol className="flex flex-wrap items-center gap-2 text-[12px]" aria-label={COPY.steps}>

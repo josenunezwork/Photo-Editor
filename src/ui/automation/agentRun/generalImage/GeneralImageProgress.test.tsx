@@ -16,7 +16,7 @@ describe('what a task reserved (GIA-ASK decision 4)', () => {
   const spend = (container: HTMLElement) => container.querySelector('[data-general-image-spend="true"]')?.textContent ?? null;
   it('names only the model limit when the image service is not allowed', () => {
     const rendered = render(<GeneralImageProgress view={view({ modelCostMicros: 21_000, imageCostMicros: 0 })} worker={null} allowanceMicros={0} onPaceChange={vi.fn()} now={() => 31_000} />);
-    expect(spend(rendered.container)).toBe('Reserved so far, as upper bounds: $0.021 of $5.00 on the model. Your provider determines the final charge.');
+    expect(spend(rendered.container)).toBe('Reserved so far, as upper bounds: $0.02 of $5.00 on the model. Your provider determines the final charge.');
     // In the open, not inside the usage details.
     expect(rendered.container.querySelector('details')!.contains(rendered.container.querySelector('[data-general-image-spend]'))).toBe(false);
     rendered.rerender(<GeneralImageProgress view={view({ modelCostMicros: 21_000 })} worker={null} allowanceMicros={null} onPaceChange={vi.fn()} now={() => 31_000} />);
@@ -31,7 +31,8 @@ describe('what a task reserved (GIA-ASK decision 4)', () => {
   it('names both amounts once both are spent, agreeing with the usage details', () => {
     const rendered = render(<GeneralImageProgress view={view({ modelCostMicros: 231_000, imageCostMicros: 400_000 })} worker={null} allowanceMicros={1_000_000} onPaceChange={vi.fn()} now={() => 31_000} />);
     expect(spend(rendered.container)).toBe(generalImageSpendCopy(231_000, 5_000_000, 400_000, 1_000_000));
-    expect(spend(rendered.container)).toContain('$0.231 of $5.00 on the model and $0.40 of $1.00 on the image service');
+    // Whole cents in the open; the exact figure stays in the usage details.
+    expect(spend(rendered.container)).toContain('$0.23 of $5.00 on the model and $0.40 of $1.00 on the image service');
     fireEvent.click(screen.getByText(COPY.details));
     expect(screen.getByText(`${COPY.modelUsage}: ${generalImageModelAllowanceCopy(231_000, 5_000_000)}`)).toBeTruthy();
     expect(screen.getByText(/\$0\.40 reserved or used · \$0\.60 remaining/)).toBeTruthy();

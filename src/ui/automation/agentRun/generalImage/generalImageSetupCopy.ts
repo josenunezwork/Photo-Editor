@@ -140,7 +140,8 @@ export function generalImageModelAllowanceCopy(reservedMicros: number, allowance
  * ceiling before it runs and returns the unused part when the provider reports usage), so the line says so.
  */
 export function generalImageSpendCopy(modelReservedMicros: number, modelLimitMicros: number, imageReservedMicros: number, imageLimitMicros: number | null): string {
-  const model = `${generalImageModelMoney(modelReservedMicros)} of ${generalImageModelMoney(modelLimitMicros)} on the model`;
+  // Whole cents here: the six-decimal figure is in Task usage and pace for anyone who wants it.
+  const model = `${formatMoney(modelReservedMicros)} of ${formatMoney(modelLimitMicros)} on the model`;
   const image = imageLimitMicros !== null && imageLimitMicros > 0 ? ` and ${formatMoney(imageReservedMicros)} of ${formatMoney(imageLimitMicros)} on the image service` : '';
   return `Reserved so far, as upper bounds: ${model}${image}. Your provider determines the final charge.`;
 }
