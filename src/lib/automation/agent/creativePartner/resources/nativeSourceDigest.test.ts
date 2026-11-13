@@ -271,3 +271,17 @@ describe('native hash, batched reads and resume-point currentness', () => {
     expect(late.tiles).toEqual([2, 3, 0, 1]);
   });
 });
+
+describe('float channel validation on bit patterns', () => {
+  it.each([[1, -Infinity], [2, NaN], [6, Infinity], [7, 0.9999999], [3, -1], [3, 0], [3, Infinity]])('refuses sample %i = %d', async (index, value) => {
+    const h = fixture('rgba16f-float32', 3, 2); h.raw[index!] = value!;
+    expect(await digestCreativePartnerNativeSourceV1(h.input)).toBeNull();
+    expect(await digestCreativePartnerNativeSourceV1({ ...fixture('rgba16f-float32', 3, 2).input })).not.toBeNull();
+  });
+  it('accepts every finite colour value, signed zero and subnormals included', async () => {
+    const h = fixture('rgba16f-float32', 3, 2);
+    h.raw.set([-0, 1e-40, -65504, 1, 65504, -1e-40, 0, 1, 3.5, -2.25, 1e30, 1]);
+    const result = await digestCreativePartnerNativeSourceV1(h.input);
+    expect(result?.sourceDigest).toBe(createHash('sha256').update(new Uint8Array(h.raw.buffer)).digest('hex'));
+  });
+});

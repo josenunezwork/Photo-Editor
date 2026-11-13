@@ -214,6 +214,9 @@ export async function digestCreativePartnerNativeSourceV1(input: Readonly<{
           const single = await Promise.race([readTileInto(reads[0]!.tile, reads[0]!.target, tileLease), cancelled]);
           reported = single === null ? null : [single];
         }
+        // Yield (when due) before the one complete recheck, so a batch costs one recheck however it
+        // ended: nothing is accepted from the read until currentness has been confirmed after both.
+        if (reported && performance.now() >= deadline) { if (await Promise.race([yieldTask(), cancelled]) === null) return null; deadline = performance.now() + 8; }
         if (!reported || !Array.isArray(reported) || reported.length !== reads.length || !resumed()) return null;
         for (let index = 0; index < reads.length; index += 1) {
           const { tile, target } = reads[index]!, written = reported[index];
@@ -223,14 +226,19 @@ export async function digestCreativePartnerNativeSourceV1(input: Readonly<{
           for (let row = 0; row < rowHeight; row += 1) strip.set(bytes.subarray(row * rowBytes, (row + 1) * rowBytes), (row * width + tile.x) * bytesPerPixel);
           tileCount += 1;
         }
-        if (performance.now() >= deadline) { await Promise.race([yieldTask(), cancelled]); if (!resumed()) return null; deadline = performance.now() + 8; }
       }
       for (let offset = 0; offset < usedBytes; offset += 128 * 1024) {
         const count = Math.min(128 * 1024, usedBytes - offset);
         if (storage === 'rgba8') { for (let i = offset + 3; i < offset + count; i += 4) if (strip[i] !== 255) return null; }
         else {
-          const values = new Float32Array(strip.buffer, strip.byteOffset + offset, count / 4);
-          for (let i = 0; i < values.length; i += 1) if (!Number.isFinite(values[i]) || i % 4 === 3 && values[i] !== 1) return null;
+          // The same test on the float32 bit patterns, a pixel at a time: a value is finite exactly
+          // when its exponent bits are not all ones, and 1.0 has exactly one encoding. Chunks start on
+          // pixel boundaries, so every fourth word is an alpha sample.
+          const words = new Uint32Array(strip.buffer, strip.byteOffset + offset, count / 4);
+          for (let i = 0; i < words.length; i += 4) {
+            if ((words[i]! & 0x7f800000) === 0x7f800000 || (words[i + 1]! & 0x7f800000) === 0x7f800000
+              || (words[i + 2]! & 0x7f800000) === 0x7f800000 || words[i + 3] !== 0x3f800000) return null;
+          }
         }
         // No await separates these chunks from the reads above or from each other, so nothing else can
         // run between them: currentness is rechecked where work can interleave (`resumed`), not here.
