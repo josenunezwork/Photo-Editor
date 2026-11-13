@@ -155,6 +155,29 @@ Proof: 214 and 282 browser tests; census baseline lowered (truncated labels fall
 straddles the scroll edge at 1280×560); bundle budget (install-precached 1459.07 of 1460 kB). Open: about a dozen
 canonical documentation screenshots show the earlier chrome; `pythonPreludes.test.ts` still fails under Node 24.20.0.
 
+**UX12 — dialogs that fit (2026-11-13, [spec](.codex/ux12-20261113-dialogs-that-fit.md)).** Five lanes, planned from a measured
+survey of 46 dialogs. Export for Web opens in Essentials as a simple form that fits without scrolling (860×634; it was
+860×876 scrolling 2.7 screens), with one remembered **More export options** for the full form; both forms send the
+same request. The recovery review is two sentences, **About recovery**, and **Not Now · Delete… · Restore**. Twelve
+small dialogs lose summaries that restate their fields and end in one primary action; Layered Export shows one step
+per phase. Prepare Image Sizes, Automation Jobs and Marketplace-Ready Images size to their content. In Pro the tool
+rail takes two columns above the phone breakpoint so all 26 tools show; the command palette says its count and Esc
+once; a dialog's close tooltip no longer opens from automatic focus (it was swallowing the first Esc). Checkpoint
+after this round: default suite 213 of 215 and Agent Run 280 of 282 before four spec repairs, each then passing alone;
+agentic and shipped builds run for the first time in three rounds; census baseline moved for the rail; bundle within
+budget (install-precached 1459.77 of 1460 kB); all 13 canonical screenshots regenerated. Not re-run in full after the
+repairs. Open: `library-offline…shipped…:371` fails before and after.
+
+**UX13 — a Pro workspace that fits (2026-11-13, [spec](.codex/ux13-20261113-pro-that-fits.md)).** Three lanes, each proving its own
+surface in a browser so integration stays small (owner direction: checks must not slow the rounds). The Pro dock's
+divider works again (a floor larger than any split had pinned the Inspector at 240 px); the default is 63/37, four
+whole layer rows and a 36 % Inspector at 1440×900. The options bar shows every Brush and Text control at 1440×900 and
+moves whole groups into one **More** popover below that, replacing paging. SAM's footer no longer covers its address
+field and names what is missing; each shortcut is listed once; Pixel Provenance opens on its answer (76 words; it was
+796). Checked: typecheck, lint, the unit folders touched, the lanes' own spec files, and one look in the browser. Not
+run this round: the full suites, the census, the build-backed suites, the bundle budget. Open for the next
+checkpoint: install-precache headroom; the Layers panel's 270 px of fixed chrome in Pro.
+
 **Retail shelf tickets (2026-11-06).** The [retail ticket workflow](docs/RETAIL_TICKETS.md)
 produces US Letter sheets with 15 cut cards per page. It preserves each product,
 price and internal SKU literally and encodes the SKU as ordinary Code 128.
