@@ -212,3 +212,41 @@ Proof, on the tote photo and at least three others with kept details (labels, pi
 of each kept detail (eroded 2 px) changes by a mean ΔE below 1; outputs with no kept details are byte-identical to
 the previous revision. One live run by the integration owner.
 
+## Lane 4 — the review loop is an edge-quality loop
+
+Question: why are most first attempts sent back, at about a minute a round? Hypothesis tested and rejected: that the
+engine hides the reviewer's reasons from the planner. It replaces the reviewer's *summary* with one generic sentence
+when preservation is marked regressed, but the *issues* still reach the planner.
+
+Evidence (one instrumented live tote run, 2026-11-12, 330 s, five attempts, delivered "minor"): the reviewer was
+specific and right every round.
+
+| Round | What the reviewer said | Whose defect |
+| --- | --- | --- |
+| 1, 2 | A thin red-orange fringe of the source colour remains along the bag's outer contour against the white background. | The helper's default output. |
+| 3, 4 | Pale-blue / white flecks were introduced along the outline. | The planner's hand-written edge patches after rounds 1–2. |
+| 5 | The label's continuous white outline became stippled / dashed. | The protect-boundary unmixing added in Lane 3. |
+
+So the loop is one defect seen three ways: pixels on a boundary are part surface and part something else, and the
+helper either keeps them whole (`keep_details` reads a desaturated edge mix as a neutral detail), or the planner
+patches them by hand, or the unmixing decides pixel by pixel and breaks a line into dashes.
+
+Decisions:
+
+1. **Unmix the outer contour as well.** The surrounding background is an implicit kept colour: in a band around the
+   edit mask's outer boundary each pixel is recoloured in proportion to its surface share and keeps the background's
+   share, by the same rule as a protect boundary. `keep_details` never holds a pixel inside that band.
+2. **Decide along the boundary, not per pixel.** The surface share is smoothed along the boundary and the fallback is
+   applied to whole runs, so a continuous outline stays continuous. A protect mask that stops short of a detail's own
+   light border is extended over adjoining pixels that look like the detail and unlike the surface, before unmixing.
+3. **Let the planner see edges as numbers before the reviewer does.** The helper returns how many band pixels still
+   carry the source hue and how many are lighter or darker than both neighbours (flecks), for the outer contour and
+   for each protect boundary. The catalog says what to do with them and says not to patch edges by hand.
+4. **Keep the reviewer's own summary.** When the reviewer wrote a revise or reject summary, the person and the receipt
+   show it; the generic sentence is only the fallback.
+
+Proof: offline on the tote, the armchair and at least three more photos — outer-contour source-hue pixels down by
+at least 90 %, zero flecks, the label outline's lightness along its ring no rougher than the source's, `unmix_edges=
+False` byte-identical to the previous revision. Live: the integration owner runs the tote and the armchair twice
+each; the target is acceptance on the first or second attempt.
+
