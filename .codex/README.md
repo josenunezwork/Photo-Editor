@@ -69,6 +69,7 @@ organize related records and do not determine implementation status.
 | [`gia-ask-image-services.md`](gia-ask-image-services.md) | Scenes and removals from Ask's box through the image service, and what a task reserved (2026-11-12) |
 | [`gia-rough-edges.md`](gia-rough-edges.md) | Two lanes after the first live app runs: a refusal cause the person can act on, a lower default allowance, helpers offered by `npm run engine`; mask cleanup, edge refinement and a visible contact shadow (2026-11-12) |
 | [`gia-harness-reduction.md`](gia-harness-reduction.md) | Three serial removal lanes: private intermediate images, Sets, and SAM 2 replaced by SAM 3.1 (2026-11-12) |
+| [`ask6-uncluttered-ask.md`](ask6-uncluttered-ask.md) | Four parallel lanes: the box as the panel, no setup page, options on the box, consent once, one name, the result on the photo only (2026-11-12) |
 | [`ask4-engine-experience.md`](ask4-engine-experience.md) | Seven bounded changes: work shown on the photo, Start drop area, Layer Tools, after-Keep repeat, sample, tab-kept connection, Agent Run in Advanced Details (2026-11-12) |
 | [`ask3-result-on-canvas.md`](ask3-result-on-canvas.md) | The engine's result as a before/after layer over the photo with Keep, Try Again and Discard (2026-11-12) |
 | [`ask2-one-box.md`](ask2-one-box.md) | Ask's text box sends to the image engine once one task has been set up by hand in the page session (2026-11-12) |
