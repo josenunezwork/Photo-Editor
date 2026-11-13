@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-11-13T14:57:36.739Z",
-  "commit": "152c8e3d76f91e884d5972803edffae23ea9fa85",
+  "generatedAt": "2026-11-13T17:56:56.401Z",
+  "commit": "cadb8958c1f6ac89766cd6eb2fdbb358f72d9e30",
   "platform": "darwin",
   "contexts": {
     "desk1440": {
@@ -83,7 +83,7 @@
         "hub.ask": {
           "status": "ok",
           "tightInputs": 0,
-          "truncated": 2,
+          "truncated": 1,
           "clipped": 0,
           "unspaced": 0,
           "lowContrast": 0,
@@ -113,7 +113,7 @@
         "editor.essentials": {
           "status": "ok",
           "tightInputs": 0,
-          "truncated": 3,
+          "truncated": 2,
           "clipped": 0,
           "unspaced": 1,
           "lowContrast": 0,
@@ -143,7 +143,7 @@
         "editor.ask": {
           "status": "ok",
           "tightInputs": 0,
-          "truncated": 2,
+          "truncated": 1,
           "clipped": 0,
           "unspaced": 0,
           "lowContrast": 0,
@@ -173,7 +173,7 @@
         "panel.layers": {
           "status": "ok",
           "tightInputs": 0,
-          "truncated": 3,
+          "truncated": 2,
           "clipped": 0,
           "unspaced": 1,
           "lowContrast": 0,
@@ -188,7 +188,7 @@
         "panel.inspector": {
           "status": "ok",
           "tightInputs": 0,
-          "truncated": 1,
+          "truncated": 0,
           "clipped": 0,
           "unspaced": 1,
           "lowContrast": 0,
@@ -203,7 +203,7 @@
         "panel.history": {
           "status": "ok",
           "tightInputs": 0,
-          "truncated": 2,
+          "truncated": 1,
           "clipped": 0,
           "unspaced": 1,
           "lowContrast": 0,
@@ -218,7 +218,7 @@
         "panel.color": {
           "status": "ok",
           "tightInputs": 0,
-          "truncated": 1,
+          "truncated": 0,
           "clipped": 0,
           "unspaced": 1,
           "lowContrast": 0,
@@ -334,7 +334,7 @@
         "hub.ask": {
           "status": "ok",
           "tightInputs": 0,
-          "truncated": 2,
+          "truncated": 1,
           "clipped": 1,
           "unspaced": 0,
           "lowContrast": 0,
@@ -364,7 +364,7 @@
         "editor.essentials": {
           "status": "ok",
           "tightInputs": 0,
-          "truncated": 3,
+          "truncated": 2,
           "clipped": 0,
           "unspaced": 1,
           "lowContrast": 0,
@@ -394,7 +394,7 @@
         "editor.ask": {
           "status": "ok",
           "tightInputs": 0,
-          "truncated": 2,
+          "truncated": 1,
           "clipped": 0,
           "unspaced": 0,
           "lowContrast": 0,
@@ -424,7 +424,7 @@
         "panel.layers": {
           "status": "ok",
           "tightInputs": 0,
-          "truncated": 3,
+          "truncated": 2,
           "clipped": 0,
           "unspaced": 1,
           "lowContrast": 0,
@@ -439,7 +439,7 @@
         "panel.inspector": {
           "status": "ok",
           "tightInputs": 0,
-          "truncated": 1,
+          "truncated": 0,
           "clipped": 0,
           "unspaced": 1,
           "lowContrast": 0,
@@ -454,7 +454,7 @@
         "panel.history": {
           "status": "ok",
           "tightInputs": 0,
-          "truncated": 2,
+          "truncated": 1,
           "clipped": 0,
           "unspaced": 1,
           "lowContrast": 0,
@@ -469,7 +469,7 @@
         "panel.color": {
           "status": "ok",
           "tightInputs": 0,
-          "truncated": 1,
+          "truncated": 0,
           "clipped": 0,
           "unspaced": 1,
           "lowContrast": 0,
@@ -585,7 +585,7 @@
         "hub.ask": {
           "status": "ok",
           "tightInputs": 0,
-          "truncated": 4,
+          "truncated": 1,
           "clipped": 1,
           "unspaced": 0,
           "lowContrast": 0,
@@ -615,7 +615,7 @@
         "editor.essentials": {
           "status": "ok",
           "tightInputs": 0,
-          "truncated": 4,
+          "truncated": 2,
           "clipped": 0,
           "unspaced": 1,
           "lowContrast": 0,
@@ -630,7 +630,7 @@
         "editor.pro": {
           "status": "ok",
           "tightInputs": 0,
-          "truncated": 5,
+          "truncated": 3,
           "clipped": 1,
           "unspaced": 0,
           "lowContrast": 0,
@@ -645,7 +645,7 @@
         "editor.ask": {
           "status": "ok",
           "tightInputs": 0,
-          "truncated": 4,
+          "truncated": 1,
           "clipped": 1,
           "unspaced": 0,
           "lowContrast": 0,
@@ -675,7 +675,7 @@
         "panel.layers": {
           "status": "ok",
           "tightInputs": 0,
-          "truncated": 4,
+          "truncated": 2,
           "clipped": 0,
           "unspaced": 1,
           "lowContrast": 0,
@@ -690,7 +690,7 @@
         "panel.inspector": {
           "status": "ok",
           "tightInputs": 0,
-          "truncated": 2,
+          "truncated": 0,
           "clipped": 0,
           "unspaced": 1,
           "lowContrast": 0,
@@ -705,7 +705,7 @@
         "panel.history": {
           "status": "ok",
           "tightInputs": 0,
-          "truncated": 3,
+          "truncated": 1,
           "clipped": 0,
           "unspaced": 1,
           "lowContrast": 0,
@@ -720,7 +720,7 @@
         "panel.color": {
           "status": "ok",
           "tightInputs": 0,
-          "truncated": 2,
+          "truncated": 0,
           "clipped": 0,
           "unspaced": 1,
           "lowContrast": 0,
@@ -836,7 +836,7 @@
         "hub.ask": {
           "status": "ok",
           "tightInputs": 0,
-          "truncated": 1,
+          "truncated": 0,
           "clipped": 0,
           "unspaced": 0,
           "lowContrast": 0,
@@ -866,7 +866,7 @@
         "editor.essentials": {
           "status": "ok",
           "tightInputs": 0,
-          "truncated": 1,
+          "truncated": 0,
           "clipped": 1,
           "unspaced": 0,
           "lowContrast": 0,
@@ -881,7 +881,7 @@
         "editor.ask": {
           "status": "ok",
           "tightInputs": 0,
-          "truncated": 1,
+          "truncated": 0,
           "clipped": 0,
           "unspaced": 0,
           "lowContrast": 0,
@@ -896,7 +896,7 @@
         "panel.layers": {
           "status": "ok",
           "tightInputs": 0,
-          "truncated": 1,
+          "truncated": 0,
           "clipped": 7,
           "unspaced": 0,
           "lowContrast": 0,
@@ -911,7 +911,7 @@
         "panel.inspector": {
           "status": "ok",
           "tightInputs": 0,
-          "truncated": 1,
+          "truncated": 0,
           "clipped": 7,
           "unspaced": 0,
           "lowContrast": 0,
@@ -926,7 +926,7 @@
         "panel.history": {
           "status": "ok",
           "tightInputs": 0,
-          "truncated": 1,
+          "truncated": 0,
           "clipped": 7,
           "unspaced": 0,
           "lowContrast": 0,
@@ -941,7 +941,7 @@
         "panel.color": {
           "status": "ok",
           "tightInputs": 0,
-          "truncated": 1,
+          "truncated": 0,
           "clipped": 7,
           "unspaced": 0,
           "lowContrast": 0,
@@ -1037,7 +1037,7 @@
         "hub.ask": {
           "status": "ok",
           "tightInputs": 0,
-          "truncated": 2,
+          "truncated": 1,
           "clipped": 0,
           "unspaced": 0,
           "lowContrast": 0,
@@ -1067,7 +1067,7 @@
         "editor.essentials": {
           "status": "ok",
           "tightInputs": 0,
-          "truncated": 2,
+          "truncated": 1,
           "clipped": 0,
           "unspaced": 1,
           "lowContrast": 0,
@@ -1097,7 +1097,7 @@
         "editor.ask": {
           "status": "ok",
           "tightInputs": 0,
-          "truncated": 2,
+          "truncated": 1,
           "clipped": 0,
           "unspaced": 0,
           "lowContrast": 0,
@@ -1127,7 +1127,7 @@
         "panel.layers": {
           "status": "ok",
           "tightInputs": 0,
-          "truncated": 2,
+          "truncated": 1,
           "clipped": 0,
           "unspaced": 1,
           "lowContrast": 0,
@@ -1142,8 +1142,8 @@
         "panel.inspector": {
           "status": "ok",
           "tightInputs": 0,
-          "truncated": 1,
-          "clipped": 0,
+          "truncated": 0,
+          "clipped": 1,
           "unspaced": 1,
           "lowContrast": 0,
           "unnamed": 0,
@@ -1157,7 +1157,7 @@
         "panel.history": {
           "status": "ok",
           "tightInputs": 0,
-          "truncated": 2,
+          "truncated": 1,
           "clipped": 0,
           "unspaced": 1,
           "lowContrast": 0,
@@ -1172,7 +1172,7 @@
         "panel.color": {
           "status": "ok",
           "tightInputs": 0,
-          "truncated": 1,
+          "truncated": 0,
           "clipped": 0,
           "unspaced": 1,
           "lowContrast": 0,
