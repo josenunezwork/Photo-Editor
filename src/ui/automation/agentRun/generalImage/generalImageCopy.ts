@@ -6,8 +6,7 @@ export const GENERAL_IMAGE_REQUEST_COPY: Readonly<Record<GeneralImageActiveReque
 
 export const GENERAL_IMAGE_COPY = Object.freeze({
   launch: 'Set Up the Engine',
-  launchMeaning: 'Set up one task with the image engine; after that, Ask’s own box sends requests to it.',
-  close: 'Close Task and Return to Ask',
+  close: 'Close Request and Return to Ask',
   backToAsk: 'Back to Ask',
   reviewNeedsUpdate: 'Needs new review',
   cancel: 'Cancel',
@@ -28,8 +27,8 @@ export const GENERAL_IMAGE_COPY = Object.freeze({
   newAssignmentConfirm: 'Start New Request',
   newAssignmentMeaning: 'Clears what this session knows about the current request. Kept layers and Undo stay in the document.',
   newTask: 'New Task',
-  title: 'Image Engine',
-  start: 'Start Task',
+  title: 'Engine',
+  start: 'Start',
   holdAtNextStep: 'Pause', cancelHold: 'Cancel Pause', resume: 'Resume', resumeWithDirection: 'Resume With Direction', sendDirection: 'Send', withdraw: 'Withdraw', pairAgain: 'Pair Again', paceUntilAccepted: 'First accepted result', paceUntilComplete: 'All requirements', paceEachCandidate: 'Each result', compareSideBySide: 'Side by Side', compareSwipe: 'Swipe', compareToggle: 'Toggle', compareChanges: 'Changes', compareProtectedArea: 'Protected Area',
   stop: 'Stop',
   keep: 'Keep This Result',

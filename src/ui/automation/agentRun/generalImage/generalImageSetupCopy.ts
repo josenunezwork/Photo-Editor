@@ -3,7 +3,7 @@ import { countNoun, dimensionText } from '@/lib/shell/copyFormat';
 import type { GeneralImageActiveRequest, GeneralImageModelReceipt, GeneralImagePace, GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 
 export const GENERAL_IMAGE_SETUP_COPY = Object.freeze({
-  setup: 'Task Setup',
+  setup: 'Request Setup',
   stepConnect: 'Connect the Engine',
   stepRequest: 'Your Request',
   stepShare: 'Sharing',

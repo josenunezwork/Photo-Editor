@@ -15,6 +15,7 @@ import { publishProjectContextHandoffV1, useProjectContextHandoffStore } from '@
 import { CREATIVE_PARTNER_HOST_COPY as HOST_COPY } from './creativePartnerHostCopy';
 import { ASK_COPY, ASK_IMAGE_STARTERS, ASK_STARTERS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { GENERAL_IMAGE_COPY } from '@/ui/automation/agentRun/generalImage/generalImageCopy';
+import { GENERAL_IMAGE_SETUP_COPY } from '@/ui/automation/agentRun/generalImage/generalImageSetupCopy';
 import type { CreativeAssignmentInputContextV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import type { DemonstrationWorkspaceControllerV1 } from '@/ui/automation/agentRun/creative/partner/demonstration/demonstrationWorkspaceController';
 import { demonstrationWorkspaceFixtureV1 } from '@/ui/automation/agentRun/creative/partner/demonstration/demonstrationWorkspaceFixtures';
@@ -534,12 +535,14 @@ describe('Ask production workspace host', () => {
       expect(visible('details').map(details => details.querySelector('summary')?.textContent)).toEqual([ASK_COPY.moreOptions]);
       expect(visible('h2').map(heading => heading.textContent)).toEqual([ASK_COPY.title]);
       expect(screen.queryByRole('button', { name: GENERAL_IMAGE_COPY.launch })).toBeNull();
+      expect(screen.queryByRole('button', { name: GENERAL_IMAGE_SETUP_COPY.enterAddress })).toBeNull();
 
-      // Sent: the request is answered with the layer notice and the engine entry, each with its one button.
+      // Sent: the request is answered with the layer notice and the engine's status line, each with its one button.
       fireEvent.change(composer, { target: { value: 'Put it on white' } });
       fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submit }));
       expect(await screen.findByRole('button', { name: ASK_COPY.flattenImage })).toBeTruthy();
-      expect(screen.getByRole('button', { name: GENERAL_IMAGE_COPY.launch })).toBeTruthy();
+      expect(screen.getByText(GENERAL_IMAGE_SETUP_COPY.engineNotRunning)).toBeTruthy();
+      expect(screen.getByRole('button', { name: GENERAL_IMAGE_SETUP_COPY.enterAddress })).toBeTruthy();
     } finally { delete (actions as { flattenImage?: unknown }).flattenImage; }
   });
 

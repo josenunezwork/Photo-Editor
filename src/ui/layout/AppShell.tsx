@@ -321,6 +321,7 @@ export function AgentWorkspaceLoadingSurface({
   const modalActive = active && presentation === 'sheet';
   // ASK6 — one shell hosts both surfaces; name the one that is opening.
   const loadingSurface = useAgentWorkspaceStore((state) => state.surface);
+  const loadingName = loadingSurface === 'ask' ? 'Ask' : 'Agent Run';
 
   return (
     <div
@@ -344,10 +345,10 @@ export function AgentWorkspaceLoadingSurface({
       role="region"
     >
       <header className="flex min-h-11 shrink-0 items-center justify-between border-b border-strong bg-app pl-4">
-        <span className="text-[12px] font-medium text-primary" id="agent-workspace-modal-title">Agent Run</span>
-        <Tooltip content="Cancel opening Agent Run" side="bottom">
+        <span className="text-[12px] font-medium text-primary" id="agent-workspace-modal-title">{loadingName}</span>
+        <Tooltip content={`Cancel opening ${loadingName}`} side="bottom">
           <IconButton
-            label="Cancel opening Agent Run"
+            label={`Cancel opening ${loadingName}`}
             onClick={onClose}
             size="lg"
           >
@@ -360,7 +361,7 @@ export function AgentWorkspaceLoadingSurface({
         role="status"
       >
         <RefreshCw aria-hidden="true" className="h-4 w-4 animate-spin" />
-        {loadingSurface === 'ask' ? 'Loading Ask…' : 'Loading Agent Run…'}
+        {`Loading ${loadingName}…`}
       </div>
     </div>
   );
