@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "e59e0d09d0f888d14e87e38d46b3c75a4217ce06",
-  "editorRevision": "e59e0d09d0f888d14e87e38d46b3c75a4217ce06",
+  "qualifiedBase": "9bb777598917aaca97059f72bee0b9c392cb40e6",
+  "editorRevision": "9bb777598917aaca97059f72bee0b9c392cb40e6",
   "files": [
     {
       "path": "index.html",
@@ -1496,8 +1496,8 @@
     },
     {
       "path": "scripts/generalImageWorker/deliveryGate.ts",
-      "sha256": "d38f38b66c11ca39662813b44f3e791607d8644e17f26dc738eed849eff1d76f",
-      "bytes": 11953
+      "sha256": "1fdf9a780775be755461e95dbf97f727d4563efdab63f599fbdaf51222307d6a",
+      "bytes": 12221
     },
     {
       "path": "scripts/generalImageWorker/diagnosticBudget.ts",
