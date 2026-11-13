@@ -83,3 +83,23 @@ are returned unchanged. Seen against the photo they are not speckled subjects bu
 mixed with fragments of the product — and even an unguarded cleanup leaves them at 26, 47 and 40. Cleanup cannot repair
 them; the next candidate or a point prompt can (their point masks clean to 7.6, 9.0 and 14.5). On abo-0104's point mask
 the removed parts include detached fragments of a thin tote strap that SAM had already broken off the subject.
+
+**Item 6, contact shadow.** Seven of the eight product photos (abo-0266's masks give no ground contact), with the
+cleaned SAM 3.1 box mask, or the candidate closest to SAM 2.1 where the guard kept a wrong mask. Peak = the largest drop
+in L* (CIE lightness) under the base, relative to the ground; mean = mean L* drop where the shadow field exceeds 0.05;
+ring = the helper's ringSharpness (soft < 9, painted outline > 25).
+
+| contact_strength | Peak L* drop, white grounds (5 photos) | Peak, grey grounds (0138 L* 80, 0500 L* 89) | Mean L* drop | meanDarkening | ring |
+|---|---|---|---|---|---|
+| 0.45 (old) | 21.7–26.0 % | 45 %, 27.5 % | 9.3–11.5 % | 0.13–0.20 | −1.8–6.2 |
+| 0.50 (new) | 24.8–30.0 % | 50 %, 30.5 % | 10.2–12.8 % | 0.14–0.23 | −0.8–7.7 |
+| 0.55 | 28.0–34.1 % | 56 %, 34.8 % | 11.1–14.2 % | 0.15–0.25 | 0.1–9.2 |
+| 0.60 | 31.5–38.1 % | 58 %, 39.3 % | 12.1–15.6 % | 0.16–0.27 | 1.8–10.7 |
+| 0.70 | 39.6–49.2 % | 70 %, 50.0 % | 14.1–18.7 % | 0.18–0.30 | 4.3–14.0 |
+
+The peak in *linear* luminance equals contact_strength (45 % at 0.45), so 12–35 % is only reachable read as lightness;
+the spec's range is applied in L*. 0.50 is the default: every white-ground peak is inside 12–35 % and every ring
+stays soft; 0.55 reaches 34.1 % and a 9.2 ring on the six-bottle photo; 0.60 leaves the range on three photos. The old
+0.45 was already inside the range at its peak, so the strength was not why the accepted shadow was barely visible —
+that run did not offer the helper (Lane 1 fact above). Mean darkening is low because the contact spreads over 3 % of
+the part's height; the softness model is unchanged, as the measurement does not show it causes banding or a hard edge.

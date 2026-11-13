@@ -98,12 +98,12 @@ describe('qualified Python helper model discovery', () => {
     expect(catalog.harmonizeSubjectToScene).toMatchObject({ revision: GENERAL_IMAGE_HARMONIZE_HELPER_REVISION });
     expect(catalog.addContactShadow).toMatchObject({ revision: GENERAL_IMAGE_CONTACT_SHADOW_HELPER_REVISION });
     expect(String(catalog.harmonizeSubjectToScene!.call)).toMatch(/^harmonize_subject_to_scene\(image_rgba, subject_mask, \*, strength=1\.0, band_px=24, edit_mask=None, match=/);
-    expect(String(catalog.addContactShadow!.call)).toMatch(/^add_contact_shadow\(image_rgba, subject_mask, \*, light_dir_deg=None, contact_strength=0\.45, cast_strength=0\.0,/);
+    expect(String(catalog.addContactShadow!.call)).toMatch(/^add_contact_shadow\(image_rgba, subject_mask, \*, light_dir_deg=None, contact_strength=0\.5, cast_strength=0\.0,/);
     expect(String(catalog.harmonizeSubjectToScene!.example)).toContain('"measurements": r["measurements"]');
     expect(String(catalog.addContactShadow!.example)).toContain('"measurements": r["measurements"]');
     expect(String(catalog.harmonizeSubjectToScene!.returns)).toContain('flat numeric dict of at most 20 keys');
     expect(String(catalog.addContactShadow!.returns)).toContain('flat numeric dict of at most 18 keys');
-    expect(GENERAL_IMAGE_CONTACT_SHADOW_HELPER_REVISION).toBe('add-contact-shadow-v2');
+    expect(GENERAL_IMAGE_CONTACT_SHADOW_HELPER_REVISION).toBe('add-contact-shadow-v3');
     expect(String(catalog.harmonizeSubjectToScene!.useWhen)).toMatch(/Prefer a bounded image-edit for relighting/);
     expect(String(catalog.addContactShadow!.useWhen)).toMatch(/Prefer a bounded image-edit for complex shadows/);
     const overview = describeGeneralImagePythonToolOverview(toolkit) as unknown as Record<string, Record<string, unknown>>;

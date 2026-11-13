@@ -51,15 +51,16 @@ def golden_cases():
     edit = np.ones(mask.shape, bool)
     edit[:, 230:] = False
     return [
-        ("pair-default", img, mask, {}),
-        ("pair-cast", img, soft, dict(cast_strength=0.3, light_dir_deg=200.0)),
+        ("pair-default", img, mask, dict(contact_strength=0.45)),
+        ("pair-cast", img, soft, dict(contact_strength=0.45, cast_strength=0.3, light_dir_deg=200.0)),
         ("pair-masks", img, mask, dict(contact_strength=0.6, cast_strength=0.4, ground_mask=ground, edit_mask=edit, softness_px=9)),
-        ("pair-auto-light-cast", img, mask, dict(cast_strength=0.25, cast_length_px=50)),
+        ("pair-auto-light-cast", img, mask, dict(contact_strength=0.45, cast_strength=0.25, cast_length_px=50)),
     ]
 
 
 # sha256(pixels bytes + float32 shadow bytes)[:24] of add-contact-shadow-v1 (largest part only) on golden_cases(),
-# taken before the per-part edit with NumPy 1.26.4 / SciPy 1.13.1, plus its 15 v1 measurements.
+# taken before the per-part edit with NumPy 1.26.4 / SciPy 1.13.1, plus its 15 v1 measurements. v1 defaulted
+# contact_strength to 0.45, so the cases that relied on the default name it.
 V1_GOLDEN = {
     "pair-default": ("cd80da4af940c69b39b6c2bb", {"shadowPixels": 639, "meanDarkening": 0.1565, "maxDarkening": 0.4362, "contactRowY": 170, "contactOffFrame": 0, "contactX0": 40, "contactX1": 90, "contactPixels": 639, "castPixels": 0, "lightDirDeg": 225.0, "castLengthPx": 0.0, "softnessPx": 4.0, "subjectHeightPx": 131, "maxChannelDelta": 41, "ringSharpness": 0.0}),
     "pair-cast": ("696157534772f80efc47df76", {"shadowPixels": 2925, "meanDarkening": 0.0659, "maxDarkening": 0.525, "contactRowY": 170, "contactOffFrame": 0, "contactX0": 40, "contactX1": 90, "contactPixels": 775, "castPixels": 2876, "lightDirDeg": 200.0, "castLengthPx": 52.4, "softnessPx": 4.0, "subjectHeightPx": 131, "maxChannelDelta": 51, "ringSharpness": -1.73}),
@@ -175,7 +176,7 @@ class ContactShadowTest(unittest.TestCase):
         self.assertTrue((out[:, 100:] != img[:, 100:]).any())
 
     def test_h_a_wide_base_gets_a_capped_monotone_soft_shadow(self):
-        # 200 px base: darkening stays at most contact_strength (0.45), luminance rises monotonically away
+        # 200 px base: darkening stays at most the default contact_strength (0.5), luminance rises monotonically away
         # from the contact row (no ring), and ringSharpness sits under the 8.9 measured on soft winners.
         img = np.zeros((400, 400, 4), np.uint8)
         img[..., :3] = (170, 165, 160)
@@ -185,15 +186,16 @@ class ContactShadowTest(unittest.TestCase):
         img[inside, :3] = (60, 90, 160)
         r = shadow(img, inside)
         m = r["measurements"]
-        self.assertLessEqual(m["maxDarkening"], 0.45)
-        self.assertLessEqual(float(r["shadow"].max()), 0.45)
+        self.assertLessEqual(m["maxDarkening"], 0.5)
+        self.assertLessEqual(float(r["shadow"].max()), 0.5)
         luma = r["pixels"][..., :3].astype(int).sum(-1)
         for x in (100, 150, 200, 250, 299):
             self.assertTrue((np.diff(luma[301:, x]) >= 0).all(), f"no local minimum below the base at x={x}")
         for row in range(285, 330):
             self.assertTrue((np.diff(luma[row, 300:]) >= 0).all() and (np.diff(luma[row, :100][::-1]) >= 0).all(), f"no ring beside the base at y={row}")
         self.assertIn("ringSharpness", m)
-        self.assertGreater(m["ringSharpness"], 0.0)
+        # Measured, not the empty-footprint 0.0; its sign swings with which pixels cross the 10 L* floor (-5.5 at 0.5).
+        self.assertNotEqual(m["ringSharpness"], 0.0)
         self.assertLess(m["ringSharpness"], 8.9)
         self.assertLessEqual(len(m), 18)
 
@@ -294,6 +296,31 @@ class ContactShadowTest(unittest.TestCase):
         self.assertLessEqual(float(both["shadow"].max()), alone + 1e-6)
         self.assertLessEqual(float(both["shadow"].max()), 0.4)
 
+
+    def test_p_the_default_contact_is_visible_on_a_white_ground(self):
+        # A white product shot: the darkest point under the base lies 12-35% below the ground in L* at the default
+        # strength, softly (no ring), and the old 0.45 default stays inside the same range.
+        img = np.full((400, 400, 4), 255, np.uint8)
+        inside = np.zeros((400, 400), bool)
+        inside[60:321, 120:280] = True
+        img[inside, :3] = (60, 90, 160)
+
+        def lightness(rgb):
+            v = rgb.astype(np.float64) / 255.0
+            lin = np.where(v <= 0.04045, v / 12.92, ((v + 0.055) / 1.055) ** 2.4) @ np.array([0.2126, 0.7152, 0.0722])
+            return 116.0 * np.cbrt(lin) - 16.0
+
+        for args in ({}, dict(contact_strength=0.45)):
+            r = shadow(img, inside, **args)
+            ground = lightness(img[~inside, :3]).min()
+            drop = 1.0 - lightness(r["pixels"][~inside, :3]).min() / ground
+            self.assertGreaterEqual(drop, 0.12, args)
+            self.assertLessEqual(drop, 0.35, args)
+            self.assertLess(r["measurements"]["ringSharpness"], 8.9, args)
+        default = shadow(img, inside)["measurements"]
+        self.assertAlmostEqual(default["maxDarkening"], 0.5, delta=0.02)
+        self.assertGreater(default["maxDarkening"], shadow(img, inside, contact_strength=0.45)["measurements"]["maxDarkening"])
+        self.assertEqual(NS["CONTACT_SHADOW_REVISION"], "add-contact-shadow-v3")
 
 if __name__ == "__main__":
     unittest.main()

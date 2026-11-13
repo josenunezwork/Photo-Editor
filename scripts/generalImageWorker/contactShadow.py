@@ -8,7 +8,7 @@ import math as _shd_math
 import numpy as _shd_np
 from scipy import ndimage as _shd_ndi
 
-CONTACT_SHADOW_REVISION = "add-contact-shadow-v2"
+CONTACT_SHADOW_REVISION = "add-contact-shadow-v3"
 _shd_FLAT = 1.5  # contact shadow is this many times wider than tall (ground perspective)
 _shd_SLAB = 0.03  # lowest fraction of each part's height that rests on the ground
 _shd_SOFT = 0.03  # default softness / part height
@@ -125,14 +125,14 @@ def _shd_cast_into(cast, body, bottom, height, length, soft, light, strength, h,
     _shd_np.maximum(cast[cy0:cy1, cx0:cx1], cast_r[:cy1 - cy0, :cx1 - cx0], out=cast[cy0:cy1, cx0:cx1])
 
 
-def add_contact_shadow(image_rgba, subject_mask, *, light_dir_deg=None, contact_strength=0.45, cast_strength=0.0,
+def add_contact_shadow(image_rgba, subject_mask, *, light_dir_deg=None, contact_strength=0.5, cast_strength=0.0,
                        cast_length_px=None, softness_px=None, ground_mask=None, edit_mask=None, components="all"):
     """Darken the scene where each subject part meets the ground (model-facing docs: pythonToolCatalog.ts).
 
     subject_mask: HxW bool or float [0,1]; >= 0.5 is subject, never changed. components "all" grounds every
       connected part with >= _shd_MIN_PART of the largest part's area on its own base row, slab, softness and
-      cast, max-combined (never summed); "largest" is v1, byte-identical. A part whose base is the bottom edge
-      gets no contact shadow (off frame). softness_px default max(4, _shd_SOFT x part height); cast_length_px
+      cast, max-combined (never summed); "largest" is v1, byte-identical given v1's contact_strength=0.45.
+      A part whose base is the bottom edge gets no contact shadow (off frame). softness_px default max(4, _shd_SOFT x part height); cast_length_px
       default 0.4 x part height. light_dir_deg None picks 225 or 315 from the brighter half of the parts.
     Returns revision, pixels, shadow (float32 HxW) and measurements (<= 18 keys; the contact geometry keys
     describe the largest part): see the catalog's returns text.
