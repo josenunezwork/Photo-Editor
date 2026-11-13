@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { GeneralImageCandidate, GeneralImageTaskView } from '@/lib/automation/generalImage/types';
 import { GeneralImageRecovery, GeneralImageRequestContext } from './GeneralImageRecovery';
 import { GENERAL_IMAGE_FAILURE_CAUSE_COPY, GENERAL_IMAGE_RECOVERY_COPY as COPY } from './generalImageRecoveryCopy';
+import { GENERAL_IMAGE_MODEL_ROUTING_COPY as MODEL_ROUTING_COPY } from '@/automationRuntime/generalImage/generalImageModelRoutingCopy';
 
 afterEach(cleanup);
 
@@ -35,6 +36,18 @@ describe('General Image recovery evidence presentation', () => {
     expect(screen.getAllByText(earlier.reviewSummary)).toHaveLength(2);
     expect(screen.getByText('Waiting for the latest direction')).toBeTruthy();
     expect(screen.queryByRole('button', { name: COPY.viewWorking })).toBeNull();
+  });
+
+  it('says a refused model turn once, as the cause, before its next step', () => {
+    const busy = MODEL_ROUTING_COPY.refusal['provider-rate-limited'];
+    const refused = { ...view, candidates: [], incumbentCandidateId: null, phase: 'partial', notice: null, modelRefusalCause: 'provider-rate-limited', summary: busy, unmet: [busy, 'Match the lighting'], modelCalls: 1, modelCostMicros: 0, modelAllowanceMicros: 100 } as unknown as GeneralImageTaskView;
+    const rendered = render(<GeneralImageRecovery view={refused} selected={null} error={null} onSelect={vi.fn()} canRetry />);
+    expect(screen.getAllByText(busy)).toHaveLength(1);
+    expect(screen.queryByText(COPY.taskSummary)).toBeNull();
+    // Other unmet items stay; only the repeated sentence goes.
+    expect(screen.getByText('Match the lighting')).toBeTruthy();
+    const paragraphs = [...rendered.container.querySelectorAll('section > p')].map(node => node.textContent);
+    expect(paragraphs.slice(0, 2)).toEqual([busy, COPY.guidance.modelRefusal['provider-rate-limited']]);
   });
 
   it('keeps current and undated critiques separate from the earlier-direction qualifier', () => {
@@ -101,11 +114,14 @@ describe('General Image recovery evidence presentation', () => {
 });
 
 describe('refused model turn presentation', () => {
-  it('shows the controller sentence as the task summary and the cause next step after it', () => {
-    const sentence = 'The model allowance for this task was used up before the next model call.';
+  it('shows the controller sentence once, as the cause, and the cause next step after it', () => {
+    const sentence = MODEL_ROUTING_COPY.refusal['allowance-exhausted'];
     render(<GeneralImageRecovery view={{ ...view, phase: 'partial', notice: null, modelCalls: 1, modelCostMicros: 0, modelAllowanceMicros: 100, canProceed: false, holdRequested: false, incumbentCandidateId: null, summary: sentence, unmet: [sentence], modelRefusalCause: 'allowance-exhausted' }} selected={null} error={null} onSelect={vi.fn()} />);
-    expect(screen.getByText(COPY.taskSummary)).toBeTruthy();
-    expect(screen.getAllByText(sentence).length).toBeGreaterThan(0);
-    expect(within(screen.getByRole('region', { name: COPY.taskStatus })).getByText(COPY.guidance.modelRefusal['allowance-exhausted'])).toBeTruthy();
+    const status = screen.getByRole('region', { name: COPY.taskStatus });
+    expect(within(status).queryByText(COPY.taskSummary)).toBeNull();
+    expect(within(status).queryByText(COPY.unmet)).toBeNull();
+    expect(within(status).getAllByText(sentence)).toHaveLength(1);
+    const next = within(status).getByText(COPY.guidance.modelRefusal['allowance-exhausted']);
+    expect(within(status).getByText(sentence).compareDocumentPosition(next) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 });

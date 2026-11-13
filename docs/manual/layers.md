@@ -267,15 +267,16 @@ trying again. Moving the pointer over a destination alone never changes the docu
 **Drag is disabled while a search, label, type or state filter is active.** Rows then show the title
 "Clear filters to reorder layers". Clear the filters first.
 
-The footer's right-hand button group moves the active layer only, and only within its own parent's
-list of siblings:
+The footer's right-hand button group starts with the **Move Layer** icon (below). Its arrow buttons
+move the active layer only, and only within its own parent's list of siblings:
 
 - **Move layer down** / **Move layer up**.
 - The same actions are **Layer ▸ Move Layer Up**, **Move Layer Down**, and
   **Layer ▸ Move to Boundary ▸ Move Layer to Top / Move Layer to Bottom**. The two boundary moves
   are on that menu only; the footer carries the one-step moves.
 
-For a keyboard route, choose **Move Layer** or **Move Selected Layers** above the footer. Search
+For a keyboard route, choose the **Move Layer** icon (named **Move Selected Layers** when more than
+one layer is selected) at the start of the footer's right-hand group. Search
 full destination paths, choose a layer and **Above** or **Below**, or choose a group and **Inside
 Group**, then press **Move**. The numbered paths distinguish repeated names, including destinations
 inside collapsed groups. Selected groups move with their children. Browsing leaves selection and
@@ -819,6 +820,12 @@ stack and changes what exports.
 Below the header strip is a **Search layers** field. The compact row beneath it combines stack
 counts with **Filters**, which opens the colour-label swatches.
 
+With fewer than eight layers and no active search or filter, the search field, the counts-and-Filters
+row and **Select Matches** / **Add Matches** wait behind one **Find Layers** control. Choosing it shows
+them and moves focus to the search field; they stay until you choose **Hide Find Layers** (the chevron
+beside the copy button), which clears any active search or filter and returns focus to **Find
+Layers**. At eight or more layers, or while a search or filter is active, they always show.
+
 **Search** matches far more than names. The indexed text for each layer includes:
 
 - the layer name and its type words (`raster pixel image paint layer`, `group folder stack
@@ -858,9 +865,10 @@ Search and label filters alone name those values in the explanation. If a type o
 active, the explanation refers to the combined criteria in general.
 
 While any filter is active, groups are force-expanded and drag-reordering is disabled. Clearing
-filters restores each group's stored expansion state and returns keyboard focus to **Filters**.
-If an eye or Shift-click mask action removes the focused row from the filtered list, focus moves
-to the next surviving row, then the previous row, or **Filters** if neither remains. This handoff
+filters restores each group's stored expansion state and returns keyboard focus to **Filters**
+(or to **Find Layers** while the find tools are hidden). If an eye or Shift-click mask action removes
+the focused row from the filtered list, focus moves to the next surviving row, then the previous row,
+or **Filters** (**Find Layers**) if neither remains. This handoff
 keeps layer selection unchanged and yields when you move focus or start another action.
 
 ### Collecting search matches
@@ -869,7 +877,9 @@ With any layer filter active, **Select Matches** replaces the selection with exa
 **Add Matches** adds them to the existing selection. Contextual ancestors and descendants are
 included only if they match too. An empty match set leaves the selection alone.
 
-**Review Selected Layers** lists every selected member with its numbered ancestry path, active
+**Review Selected Layers** appears when more than one layer is selected; once open, it stays until
+you collapse it. Collapsing it with one layer left selected removes the control and moves focus to
+**Find Layers** (or **Filters**). It lists every selected member with its numbered ancestry path, active
 state and whether it sits outside the current filter. It explains the descendants covered by
 selected groups and lets you remove individual members while keeping at least one selected.
 Changing the active member targets layer pixels and may clear effect targeting or Solo preview.

@@ -29,6 +29,15 @@ not there:
 | **Histogram** | Inspector disclosure titled **Histogram** | Same |
 | Colour pipeline chip | Not shown | Status bar (wide windows only) |
 
+**The Color panel in Essentials** shows the colour field and hue slider, the
+foreground/background pair with swap and reset, HEX, and swatches. RGB and HSV
+fields, contrast, **Compare Captured Colors…**, pinned picker readouts, saved
+colors, harmony, tints and shades, and recent colors sit in one **More**
+disclosure; this browser remembers whether it is open. Closed, **More** names a
+canvas pick and the pinned and saved counts beside it, and the entry status
+line stays outside it. Inside **More**, an empty pinned, saved or recent section
+is one line. In Pro the panel shows every section as before.
+
 **Scopes is a Pro-only panel.** In Essentials, **Window ▸ Panels ▸ Scopes** reads
 **Open Scopes Panel in Pro Workspace** and switching to Pro is what the command
 does. Nothing about the open document changes.
@@ -150,9 +159,11 @@ source immediately.
 ## Pinned picker readouts
 
 The Color panel's **Pinned picker readouts** section keeps static measurement
-points. The panel states the contract itself: *"Pinned readouts are saved
-snapshots. They do not resample when the canvas changes."* They are references,
-not live samplers.
+points (in Essentials it is inside **More**). The panel states the contract
+itself: *"Pinned readouts are saved snapshots. They do not resample when the
+canvas changes."* They are references, not live samplers. In Essentials, with
+nothing picked or pinned yet, the section is one line: *"Use the Color Picker
+on the canvas, then pin its last readout here."*
 
 - Sample with the Color Picker, then press **Pin** on the last-pick row (or the
   pin button in the section header) to store it.

@@ -4,7 +4,7 @@ import type { GeneralImageTaskPhase } from '@/lib/automation/generalImage/types'
 import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { GENERAL_IMAGE_COPY as COPY } from './generalImageCopy';
 import { GENERAL_IMAGE_ACTION_COPY as ACTION_COPY } from './generalImageActionCopy';
-import { requiresGeneralImageFreshTask } from './generalImageRecoveryContext';
+import { generalImagePresentedPhase, requiresGeneralImageFreshTask } from './generalImageRecoveryContext';
 import type { GeneralImageActionBarProps } from './generalImageWorkspaceTypes';
 
 const ACTIVE_PHASES = new Set<GeneralImageTaskPhase>(['planning', 'experimenting', 'reviewing']);
@@ -42,7 +42,7 @@ export function GeneralImageActionBar(props: GeneralImageActionBarProps) {
   const showStop = !!view?.imageVariantsPending || phase !== 'published' && phase !== 'failed' && phase !== 'expired' && phase !== 'stopped';
   const hasDecisionActions = phase !== 'idle' && (!answering || freshTaskRequired);
   // Try Again sits beside the sentence that says what it sends, as Start does, and is the primary action after a failure.
-  const retry = phase === 'failed' && props.onRetry && props.retryDisclosure ? props.retryDisclosure : null;
+  const retry = view && generalImagePresentedPhase(view) === 'failed' && props.onRetry && props.retryDisclosure ? props.retryDisclosure : null;
   const canKeep = canKeepGeneralImageSelection(props);
   const modelAccepted = props.selected?.review === 'accepted' && props.selected.reviewRevision === view?.intentRevision;
   const directionLabel = active && view?.pendingDirection ? ACTION_COPY.replaceQueuedDirection : COPY.sendDirection;

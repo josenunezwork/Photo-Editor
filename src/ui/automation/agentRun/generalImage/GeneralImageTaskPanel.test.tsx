@@ -14,6 +14,7 @@ import { GeneralImageTaskPanel } from './GeneralImageTaskPanel';
 import { GENERAL_IMAGE_LEDGER_COPY as LEDGER_COPY } from './generalImageLedgerCopy';
 import { GENERAL_IMAGE_ACTION_COPY as ACTION_COPY } from './generalImageActionCopy';
 import { GENERAL_IMAGE_COPY as COPY, GENERAL_IMAGE_STATUS_COPY } from './generalImageCopy';
+import { GENERAL_IMAGE_MODEL_ROUTING_COPY as MODEL_ROUTING_COPY } from '@/automationRuntime/generalImage/generalImageModelRoutingCopy';
 import { GENERAL_IMAGE_COMPARE_COPY as COMPARE_COPY } from './generalImageCompareCopy';
 import { GENERAL_IMAGE_METHODS_COPY as METHODS_COPY } from './generalImageMethodsCopy';
 import { GENERAL_IMAGE_FAILURE_CAUSE_COPY, GENERAL_IMAGE_FAILURE_CAUSE_UNKNOWN, GENERAL_IMAGE_RECOVERY_COPY as RECOVERY_COPY } from './generalImageRecoveryCopy';
@@ -673,6 +674,32 @@ describe('GeneralImageTaskPanel', () => {
     act(() => started.setView({ ...idle, taskId: 'task-1', phase: 'failed', source, terminalReason: 'provider-unavailable', modelRefusalCause: 'provider-rate-limited' }));
     expect(screen.getByRole('button', { name: ACTION_COPY.tryAgain })).toBeTruthy();
     expect(screen.getByText(RECOVERY_COPY.guidance.modelRefusal['provider-rate-limited'])).toBeTruthy();
+  });
+
+  it('presents a busy model service before any result as could-not-finish: the cause once, then waiting and Try Again', async () => {
+    const task = liveController(idle);
+    await pairTask(task.controller);
+    fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.useCurrentPhoto }));
+    await waitFor(() => expect(screen.getByRole('button', { name: COPY.start }).hasAttribute('disabled')).toBe(false));
+    fireEvent.click(screen.getByRole('button', { name: COPY.start }));
+    await waitFor(() => expect(task.controller.start).toHaveBeenCalledTimes(1));
+    // As the controller ends a refused planner turn: phase `partial`, the sentence as summary and as an unmet item.
+    const busy = MODEL_ROUTING_COPY.refusal['provider-rate-limited'];
+    act(() => task.setView({ ...idle, taskId: 'task-1', phase: 'partial', source, terminalReason: 'provider-unavailable', modelRefusalCause: 'provider-rate-limited', summary: busy, unmet: [busy] }));
+    const header = document.querySelector('[data-general-image-task="true"] > header')!;
+    expect(header.textContent).toContain(GENERAL_IMAGE_STATUS_COPY.failed);
+    expect(header.textContent).not.toContain(GENERAL_IMAGE_STATUS_COPY.partial);
+    // The controller's phase is unchanged; only the presentation reads it as could-not-finish.
+    expect(document.querySelector('[data-general-image-task="true"]')!.getAttribute('data-general-image-phase')).toBe('partial');
+    const status = screen.getByRole('region', { name: RECOVERY_COPY.taskStatus });
+    expect(within(status).getAllByText(busy)).toHaveLength(1);
+    expect(within(status).queryByText(RECOVERY_COPY.taskSummary)).toBeNull();
+    expect(within(status).queryByText(RECOVERY_COPY.unmet)).toBeNull();
+    const guidance = within(status).getByText(RECOVERY_COPY.guidance.modelRefusal['provider-rate-limited']);
+    expect(within(status).getByText(busy).compareDocumentPosition(guidance) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const retry = within(screen.getByRole('region', { name: ACTION_COPY.taskActions })).getByRole('button', { name: ACTION_COPY.tryAgain });
+    fireEvent.click(retry);
+    await waitFor(() => expect(task.controller.start).toHaveBeenCalledTimes(2));
   });
 
   it('starts over at once when nothing would be lost, keeping the words but not the photo', async () => {

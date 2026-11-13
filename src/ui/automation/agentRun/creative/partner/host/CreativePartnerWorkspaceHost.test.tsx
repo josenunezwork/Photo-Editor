@@ -35,7 +35,7 @@ import { CreativePartnerWorkspaceHost, creativePartnerSeriesContextSelectionV1, 
 const actions = vi.hoisted(() => ({ createCreativePartnerSession: vi.fn(), openFilePicker: vi.fn() }));
 vi.mock('@/ui/canvas/CanvasActionsContext', () => ({ useCanvasActions: () => actions }));
 vi.mock('@/ui/automation/agentRun/generalImage/GeneralImageTaskHost', () => ({
-  GeneralImageTaskHost: ({ initialGoal, express }: { initialGoal: string; express?: boolean }) => <div data-testid="engine-task" data-express={String(!!express)}>{initialGoal}</div>,
+  GeneralImageTaskHost: ({ initialGoal, express, revealAddress }: { initialGoal: string; express?: boolean; revealAddress?: boolean }) => <div data-testid="engine-task" data-express={String(!!express)} data-reveal-address={String(!!revealAddress)}>{initialGoal}</div>,
 }));
 
 const seriesHost = vi.hoisted(() => ({ runtime: { dispose: vi.fn(), stop: vi.fn(), prepare: vi.fn() }, get: vi.fn(), peek: vi.fn(() => null) }));
@@ -665,6 +665,8 @@ describe('Ask production workspace host', () => {
       fireEvent.click(await screen.findByRole('button', { name: ASK_COPY.openInEngine }));
       const task = await screen.findByTestId('engine-task');
       expect(task.dataset.express).toBe('false');
+      // The offered link or kept setup prefills pairing, so the address field is not the first step.
+      expect(task.dataset.revealAddress).toBe('false');
       expect(task.textContent).toBe(request);
       // Opening sent nothing further to the on-device route.
       expect(dispatch).toHaveBeenCalledTimes(1);

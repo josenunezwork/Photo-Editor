@@ -144,15 +144,17 @@ other operating systems and runtime configurations need their own qualification.
    transaction. Undo restores the preceding image and visibility; Redo reapplies that step.
    An unchanged candidate creates no layer. A stale source, failed resource installation, Stop,
    or uncertain publication never silently retries.
-9. After Keep, Stop, or expiry, choose **Continue Assignment** with a follow-up direction, or
+9. After Keep, Stop, or expiry, choose **Continue Request** with a follow-up direction, or
    **Continue With Remaining Requirements**. This explicitly captures the current photo and starts
    a fresh bounded task, retaining the requirements, references, admitted program and directions.
    Each kept step has its own Undo/Redo command. The sharing choices and total image-service
    allowance stay fixed. An external edit reopens current completion claims; with a retained mask,
    changed or unverified continuity requires a new task and a freshly reviewed mask.
-10. **Start New Assignment** clears the in-memory assignment and checks the retained pairing address
-    again. When candidates or kept steps exist, confirm that reset. Kept layers and Undo history
-    remain in the document. An assignment exists only in the open session; it is not saved across a reload.
+10. **New Request** clears the in-memory request and checks the retained pairing address again; your
+    words stay in the request box. It asks first (**Start New Request**) only when something would be
+    lost: a result that passed its checks and is not kept, a queued direction, or a result whose
+    publication is uncertain. After a failure, **Try Again** sends the same request with the same photo
+    and choices. Kept layers and Undo history remain in the document. An assignment exists only in the open session; it is not saved across a reload.
 
 ### Steer and inspect ongoing work
 
@@ -160,7 +162,7 @@ The task owns the Ask workspace while open, with one direction field and persist
 Setup collapses after Start; **Show Setup** reveals the fixed assets, provider and sharing choices.
 The photo stays visible while the first plan is prepared. The task status is in the header;
 activity beside the photo shows an actual request in flight and its elapsed time, plus the
-remaining task time. **Task usage and pace** reveals request, experiment, inspection and
+remaining task time. **Usage and pace** reveals request, experiment, inspection and
 candidate counts. Finished or stopped tasks retain this record without a running countdown.
 The selected result’s verdict and summary sit directly below the comparison. Earlier-direction
 and unreviewed results keep their explicit review labels. **Review basis**, after progress and
@@ -186,7 +188,7 @@ the cost field has a separate description identifying the total allowance and pe
 - A clarification question appears before image comparison. Choose an offered answer or enter
   your own in **Answer**. Keyboard focus moves to a new question when you are not typing or
   working in another dialog. Answering continues the same task within its existing limits.
-- Open **Task usage and pace** in the progress strip to adjust pace or inspect usage and attempts. During an active task, remaining time and any current request stay visible. The caption above the image names the candidate that Keep will use. Candidate cards identify the accepted working result separately from your selected alternative.
+- Open **Details**, then **Usage and pace**, to adjust pace or inspect usage and attempts. During an active task, remaining time and any current request stay visible. The caption above the image names the candidate that Keep will use. Candidate cards identify the accepted working result separately from your selected alternative.
 - **Each candidate** holds before model review so you can inspect the candidate first.
   It has not yet been reviewed by the model. Resume requests review; **Keep — I’ve Checked It**
   may publish a candidate that passes the browser's checks under your explicit review.
@@ -197,7 +199,7 @@ the cost field has a separate description identifying the total allowance and pe
   From a result, a direction can start work immediately; its announcement distinguishes this
   from queuing. Neither announcement claims that the requested image change is complete.
   A direction refused at the task deadline or after all model calls are used stays in the composer,
-  and its announcement names that reason. After expiry, **Continue Assignment** explicitly starts a
+  and its announcement names that reason. After expiry, **Continue Request** explicitly starts a
   new bounded task with that draft and clears the refusal.
 - **Side by Side**, **Swipe**, **Toggle** and **Changes** compare the source with the selected
   candidate. **Protected Area** shows the admitted mask's protected pixels. These overlays

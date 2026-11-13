@@ -197,7 +197,10 @@ Agent Run disabled, it only reveals Automation and keeps the normal menu focus r
 ### The Layers panel is a treegrid
 
 **Review Selected Layers** is a separate named member list, preserving the treegrid's keyboard
-model. Exact-match collection distinguishes search matches from contextual rows. Ask's comparison
+model; its control appears for a selection of more than one layer, and collapsing it when only one
+layer is selected moves focus to **Find Layers** (or **Filters**) rather than the page. In a short
+stack, **Find Layers** reveals search and filters and focuses the search field; **Hide Find Layers**
+returns focus to it. The toolbar **Move Layer** icon keeps its accessible name. Exact-match collection distinguishes search matches from contextual rows. Ask's comparison
 chooser dismisses on Escape from either its trigger or its choices. Plan review controls include
 their step heading and target in their accessible description.
 

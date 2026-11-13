@@ -33,6 +33,11 @@ interface Props {
   readonly clearFilters: () => void;
   /** Select/Add Matches follow the panel's find tools; the review row needs a selection of more than one layer. */
   readonly showMatches: boolean;
+  /**
+   * Collapsing an open review of a single-layer selection removes the review control itself; the panel then moves
+   * focus to a neighbour so it does not fall to the page.
+   */
+  readonly onReviewControlRemoved?: () => void;
 }
 
 interface SelectionWitness extends Omit<LayerSelectionWorkspaceContext, 'document'> {
@@ -107,6 +112,7 @@ function restoreRemovalFocus(claim: RemovalFocus, context: LayerSelectionWorkspa
 /** The selected-member list is independent of the layer treegrid and never navigates its rows. */
 export function LayerSelectionWorkspace({
   context, matchingLayerIds, displayedLayerIds, filterActive, filterKey, setLayerSelection, clearFilters, showMatches,
+  onReviewControlRemoved,
 }: Props) {
   const [expanded, setExpanded] = useState(false);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
@@ -202,7 +208,12 @@ export function LayerSelectionWorkspace({
       </div> : null}
       {showReview ? <button aria-controls={expanded ? listId : undefined} aria-expanded={expanded}
         className={'focus-ring flex min-h-7 w-full items-center gap-1 px-2 text-left text-[11px] text-primary transition-colors duration-150 ease-pro hover:bg-hover' + (showMatches ? ' border-t border-border' : '')}
-        data-selection-disclosure="true" onClick={() => { retireFocus(); setExpanded((value) => !value); }} type="button">
+        data-selection-disclosure="true" onClick={() => {
+          retireFocus();
+          const removesControl = expanded && context.selectedLayerIds.length <= 1;
+          setExpanded((value) => !value);
+          if (removesControl) onReviewControlRemoved?.();
+        }} type="button">
         <ChevronDown aria-hidden="true" className={'h-3.5 w-3.5 shrink-0 transition-transform duration-150 ease-pro' + (expanded ? ' rotate-180' : '')} />
         <span>{layerSelectionReviewLabel(context.selectedLayerIds.length)}</span>
       </button> : null}

@@ -75,4 +75,31 @@ describe('GeneralImageTaskEntry (ASK2)', () => {
     view.rerender(<GeneralImageTaskEntry {...base} onOpenChange={onOpenChange} expressRequest={{ id: 2, goal: 'Recolor to navy' }} />);
     expect((await screen.findByTestId('task-host')).querySelector('textarea')!.value).toBe('Recolor to navy');
   });
+
+  it.each(['offered', 'kept', 'none'] as const)('opens the ordinary panel with the carried words for each new open request (%s engine, ADR 0097)', async (engine) => {
+    if (engine === 'offered') {
+      window.history.replaceState(null, '', '/#engine=' + 'cd'.repeat(32));
+      act(() => { generalImageSessionSetup.consumeOfferFromLocation(); });
+    } else if (engine === 'kept') act(() => generalImageSessionSetup.set(setup));
+    const onOpenChange = vi.fn();
+    const view = render(<GeneralImageTaskEntry {...base} onOpenChange={onOpenChange} openRequest={{ id: 1, goal: 'Make the card navy' }} />);
+    const first = await screen.findByTestId('task-host');
+    // Not express: the panel prefills pairing from the kept setup or the offered link and waits for the person's Start.
+    expect(first.dataset.express).toBe('false');
+    // As the launch control: the address is revealed only when nothing is kept or offered.
+    expect(first.dataset.revealAddress).toBe(String(engine === 'none'));
+    expect(first.querySelector('textarea')!.value).toBe('Make the card navy');
+    expect(onOpenChange).toHaveBeenLastCalledWith(true);
+    fireEvent.click(screen.getByRole('button', { name: 'close' }));
+    await waitFor(() => expect(screen.queryByTestId('task-host')).toBeNull());
+    expect(onOpenChange).toHaveBeenLastCalledWith(false);
+    // A re-render with the same id never reopens; a new id does, with its own words.
+    view.rerender(<GeneralImageTaskEntry {...base} onOpenChange={onOpenChange} openRequest={{ id: 1, goal: 'Make the card navy' }} />);
+    expect(screen.queryByTestId('task-host')).toBeNull();
+    view.rerender(<GeneralImageTaskEntry {...base} onOpenChange={onOpenChange} openRequest={{ id: 2, goal: 'Warmer light' }} />);
+    const second = await screen.findByTestId('task-host');
+    expect(second.dataset.express).toBe('false');
+    expect(second.querySelector('textarea')!.value).toBe('Warmer light');
+    window.history.replaceState(null, '', '/');
+  });
 });

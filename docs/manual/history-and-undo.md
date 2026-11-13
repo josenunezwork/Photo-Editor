@@ -83,8 +83,9 @@ same commands.
 
 ### Panel buttons
 
-The top of the History panel has a four-button row: **Undo**, **Redo**, **Clear**, **Copy**. The
-Undo and Redo tooltips name the step they would act on (*Undo Brush stroke*). When there is nothing
+The top of the History panel has a row of **Undo**, **Redo**, **Clear** and **Copy**, then a **More
+history actions** menu holding **Save These Steps as a Recipe…**, then (on a short timeline) **Find
+in History**. The Undo and Redo tooltips name the step they would act on (*Undo Brush stroke*). When there is nothing
 to act on, the button becomes a disabled control that still explains itself: *No edits to undo*,
 *No edits to redo*. With no document open, every one of the four reads *Open or create a document
 to …*.
@@ -216,6 +217,12 @@ annotation**, **Move annotation**, **Edit annotation**, and **Delete annotation*
 
 ## Searching and filtering the timeline
 
+With fewer than twelve timeline entries and no active search or kind filter, the search box and
+the kind filters wait behind **Find in History** (the magnifier at the end of the button row).
+Opening it focuses the search box; closing it clears the search and the kind filter. Typing or
+choosing a kind keeps it open. At twelve or more entries, or while a search or filter is active,
+search and filters always show.
+
 ### Search
 
 The **Search history, kind or snapshot name** box filters rows by command label, kind and named
@@ -237,7 +244,7 @@ includes labels, kinds and named snapshots.
 
 Under the search box is a row of counted quick filters: **Transform**, **Layer**, **Selection**,
 **Mask**, **Brush**, **Fill**, **Adjust**, **File**. Each chip shows how many states of that kind
-exist. Click one to filter; its tooltip switches from *Filter history by transform (4 states)* to
+exist; a kind with no states has no chip (the active chip always shows). Click one to filter; its tooltip switches from *Filter history by transform (4 states)* to
 *Clear transform (4 states)* while active. Only one kind filter is active at a time, and it combines
 with the text search.
 
@@ -261,10 +268,10 @@ Replace and Delete now create ordinary document History entries. Undo/Redo resto
 document's named-selection records. Compressed buffers retained for those entries count toward
 History memory and the saved-selection session limit; permanent History retirement releases them.
 
-The **Snapshots** section sits between the statistics row and the timeline. It is a way to name a
-point in the timeline and come back to it, and the panel is direct about what that means:
+The **Snapshots** section sits above the timeline. It is a way to name a point in the timeline and
+come back to it, and the panel says what that means in one sentence:
 
-> A snapshot marks a retained undo state; it does not store a separate copy of the pixels.
+> A snapshot names a retained Undo or Redo state for this editor session, not a copy of its pixels.
 
 A snapshot is a pointer into the undo timeline. If that state is trimmed out by the depth or memory
 budget, or its branch is discarded by a divergent edit, the snapshot goes with it.
@@ -307,8 +314,8 @@ raises the toast *History snapshot limit reached.* An empty name raises *Enter a
 - **Delete**: the trash button removes it immediately. Toast: *Deleted history snapshot “Before
   regrade”.*
 
-Newest snapshots are listed first. With none created, the section reads *No named snapshots. Create
-one to return to a retained timeline state quickly.*
+Newest snapshots are listed first. With none created, the section reads *No snapshots yet.* beside
+**New**.
 
 ### Reviewing a named return
 
@@ -356,7 +363,7 @@ snapshots may allow a later write to fit. Save Project preserves document work, 
 
 ## Saving a reusable treatment
 
-Choose **Save These Steps as a Recipe…** in History. Select **From** and **Through** to review
+Choose **Save These Steps as a Recipe…** from History's **More history actions** menu. Select **From** and **Through** to review
 the intended contiguous interval of applied commands. No interval is chosen automatically.
 The review lists every unsupported command that blocks saving, along with the emitted steps'
 frozen values and replay scope. Several tuning commands may become one step with their final values.
@@ -415,10 +422,10 @@ If the clipboard write fails, the toast reads *Could not copy history summary.*
 
 ## Memory accounting
 
-The statistics row shows three tiles: **Undo**, **Redo**, and **Memory**.
+One quiet line under the timeline shows the **Undo** and **Redo** counts and **Memory**.
 
-The Memory tile shows the retained byte total, a colored usage bar, and a percentage; the limit
-itself appears only in the tile's tooltip and accessible label. The tooltip reads *History memory
+The Memory readout shows the retained byte total, a colored usage bar, and a percentage; the limit
+itself appears only in its tooltip and accessible label. The tooltip reads *History memory
 uses 41 MB of 512 MB (8%).* and the accessible label reads *History memory usage: 41 MB of 512 MB
 (8%)*. The bar changes color with pressure: accent below 70%, a brighter accent from 70%, and the
 danger color from 90%.
@@ -561,7 +568,7 @@ from a browser restart.
 
 **The oldest rows quietly disappeared while I worked.**
 The timeline is capped at 120 commands and at its memory budget; the oldest states are trimmed
-first. Watch the Memory tile — its bar turns the danger color at 90% — and use **Save version** or
+first. Watch the Memory readout — its bar turns the danger color at 90% — and use **Save version** or
 Save Project before long snapshot-heavy sessions.
 
 **Snapshot names could not be saved to browser storage.**

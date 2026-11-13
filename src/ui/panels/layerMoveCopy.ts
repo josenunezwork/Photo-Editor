@@ -3,7 +3,7 @@ import { arrowText, countNoun } from '@/lib/shell/copyFormat';
 export const LAYER_MOVE_COPY = {
   title: 'Move Layer',
   selectedTitle: 'Move Selected Layers',
-  openTooltip: 'Choose where to move the selected layers',
+  openTooltip: 'Move Layer — choose where the selected layers go',
   unavailable: 'Select a layer to choose a destination',
   description: 'Choose a destination and position. Browsing keeps your layer selection unchanged. Selected groups move with their children.',
   search: 'Search destinations',

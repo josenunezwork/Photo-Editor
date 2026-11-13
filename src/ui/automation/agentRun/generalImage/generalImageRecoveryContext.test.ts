@@ -3,7 +3,8 @@ import { GENERAL_IMAGE_FAILURE_CAUSE_COPY, GENERAL_IMAGE_FAILURE_CAUSE_UNKNOWN, 
 import { describe, expect, it } from 'vitest';
 import type { GeneralImageCandidate, GeneralImageTaskView } from '@/lib/automation/generalImage/types';
 import { GENERAL_IMAGE_MODEL_REFUSAL_CAUSES } from '@/lib/automation/generalImage/errors';
-import { currentGeneralImageWorkingResult, generalImageFailureCause, generalImageRecoveryGuidance, generalImageRetryHelps, generalImageStartOverLoses, isCurrentGeneralImageReview } from './generalImageRecoveryContext';
+import { currentGeneralImageWorkingResult, generalImageFailureCause, generalImageNothingDelivered, generalImagePresentedPhase, generalImageRecoveryGuidance, generalImageRetryHelps, generalImageStartOverLoses, isCurrentGeneralImageReview } from './generalImageRecoveryContext';
+import { GENERAL_IMAGE_MODEL_ROUTING_COPY as MODEL_ROUTING_COPY } from '@/automationRuntime/generalImage/generalImageModelRoutingCopy';
 
 // These helpers read only the candidate evidence and current intent fields below.
 const candidate = { id: 'incumbent', hardChecks: 'passed', review: 'accepted', reviewRevision: 3 } as GeneralImageCandidate;
@@ -108,6 +109,8 @@ describe('what a failed request says failed', () => {
     expect(generalImageFailureCause({ ...failed, terminalReason: null })).toBe(GENERAL_IMAGE_FAILURE_CAUSE_UNKNOWN);
     expect(generalImageFailureCause({ ...failed, terminalReason: 'accepted' })).toBe(GENERAL_IMAGE_FAILURE_CAUSE_UNKNOWN);
     expect(generalImageFailureCause({ ...failed, phase: 'partial' })).toBeNull();
+    // A refused model turn ends a request as `partial`; its closed refusal sentence is the cause.
+    expect(generalImageFailureCause({ ...failed, phase: 'partial', modelRefusalCause: 'provider-rate-limited' })).toBe(MODEL_ROUTING_COPY.refusal['provider-rate-limited']);
   });
   it('says each cause in one sentence without internal role names', () => {
     for (const text of [...Object.values(GENERAL_IMAGE_FAILURE_CAUSE_COPY), GENERAL_IMAGE_FAILURE_CAUSE_UNKNOWN]) {
@@ -129,6 +132,22 @@ describe('Try Again and starting over', () => {
     expect(generalImageRetryHelps({ ...failed, modelRefusalCause: 'provider-rate-limited' })).toBe(true);
     expect(generalImageRetryHelps({ ...failed, modelRefusalCause: 'provider-unavailable' })).toBe(true);
     for (const cause of ['request-too-large', 'call-over-limit', 'allowance-exhausted', 'provider-rejected', 'provider-auth'] as const) expect(generalImageRetryHelps({ ...failed, modelRefusalCause: cause })).toBe(false);
+  });
+  it('reads a partial request with no result as could-not-finish and offers Try Again only for a busy or unreachable service', () => {
+    const refused = { ...failed, phase: 'partial', modelRefusalCause: 'provider-rate-limited' } as GeneralImageTaskView;
+    expect(generalImageNothingDelivered(refused)).toBe(true);
+    expect(generalImagePresentedPhase(refused)).toBe('failed');
+    expect(generalImageRetryHelps(refused)).toBe(true);
+    expect(generalImageRetryHelps({ ...refused, modelRefusalCause: 'provider-unavailable' })).toBe(true);
+    expect(generalImageRetryHelps({ ...refused, modelRefusalCause: 'provider-auth' })).toBe(false);
+    expect(generalImageRetryHelps({ ...refused, modelRefusalCause: null })).toBe(false);
+    // A result in hand keeps the partial presentation, and starting again goes through New Request.
+    const withResult = { ...refused, candidates: [candidate] } as GeneralImageTaskView;
+    expect(generalImageNothingDelivered(withResult)).toBe(false);
+    expect(generalImagePresentedPhase(withResult)).toBe('partial');
+    expect(generalImageRetryHelps(withResult)).toBe(false);
+    expect(generalImagePresentedPhase({ ...refused, steps: [{ candidateId: 'kept' }] } as unknown as GeneralImageTaskView)).toBe('partial');
+    expect(generalImagePresentedPhase(failed)).toBe('failed');
   });
   it('asks before starting over only when a result not yet kept or a queued direction would be lost', () => {
     const passed = { ...candidate, id: 'candidate-1', hardChecks: 'passed' } as GeneralImageCandidate;

@@ -1,7 +1,8 @@
 import { GENERAL_IMAGE_LIMITS } from '@/lib/automation/generalImage/types';
 import { GENERAL_IMAGE_FAILURE_CAUSE_COPY, GENERAL_IMAGE_FAILURE_CAUSE_UNKNOWN, GENERAL_IMAGE_RECOVERY_COPY as COPY } from './generalImageRecoveryCopy';
-import type { GeneralImageCandidate, GeneralImageTaskView } from '@/lib/automation/generalImage/types';
+import type { GeneralImageCandidate, GeneralImageTaskPhase, GeneralImageTaskView } from '@/lib/automation/generalImage/types';
 import type { GeneralImageModelRefusalCause } from '@/lib/automation/generalImage/errors';
+import { GENERAL_IMAGE_MODEL_ROUTING_COPY as MODEL_COPY } from '@/automationRuntime/generalImage/generalImageModelRoutingCopy';
 
 export function isCurrentGeneralImageReview(candidate: GeneralImageCandidate, view: GeneralImageTaskView): boolean {
   return candidate.hardChecks === 'passed' && candidate.review === 'accepted'
@@ -25,16 +26,37 @@ export function hasUnmetGeneralImageRequirements(view: GeneralImageTaskView): bo
 const UNCURED_BY_RETRY = new Set<GeneralImageModelRefusalCause>(['request-too-large', 'call-over-limit', 'allowance-exhausted', 'provider-rejected', 'provider-auth']);
 
 /**
- * Whether Try Again is worth offering for this view: a failed request with no notice (a notice has its own action)
- * whose closed refusal cause, if any, is one a second identical Start could get past.
+ * A `partial` request that holds no result: the controller ends a refused model turn as `partial` even before any
+ * candidate or kept step exists. There is nothing partial to show, so the panel presents it as a request that could
+ * not finish; the controller's phase (and `data-general-image-phase`) is unchanged.
  */
-export function generalImageRetryHelps(view: GeneralImageTaskView | null): boolean {
-  return view !== null && view.taskId !== null && view.phase === 'failed' && view.notice === null && !view.transitionPending
-    && !(view.modelRefusalCause && UNCURED_BY_RETRY.has(view.modelRefusalCause));
+export function generalImageNothingDelivered(view: GeneralImageTaskView): boolean {
+  return view.phase === 'partial' && view.candidates.length === 0 && view.steps.length === 0;
 }
 
-/** What failed, in one sentence, from the closed terminal reason only; null when the request has not failed. */
+/** The phase the panel's status chip and announcement name: {@link generalImageNothingDelivered} reads as `failed`. */
+export function generalImagePresentedPhase(view: GeneralImageTaskView): GeneralImageTaskPhase {
+  return generalImageNothingDelivered(view) ? 'failed' : view.phase;
+}
+
+/**
+ * Whether Try Again is worth offering for this view: a failed request with no notice (a notice has its own action)
+ * whose closed refusal cause, if any, is one a second identical Start could get past. A request refused before it
+ * delivered anything is offered it too when the refusal is one a later repeat can get past (a busy or unreachable
+ * model service); with a result in hand, starting over goes through New Request instead.
+ */
+export function generalImageRetryHelps(view: GeneralImageTaskView | null): boolean {
+  if (view === null || view.taskId === null || view.notice !== null || view.transitionPending) return false;
+  if (view.phase === 'partial') return generalImageNothingDelivered(view) && !!view.modelRefusalCause && !UNCURED_BY_RETRY.has(view.modelRefusalCause);
+  return view.phase === 'failed' && !(view.modelRefusalCause && UNCURED_BY_RETRY.has(view.modelRefusalCause));
+}
+
+/**
+ * What failed, in one sentence, from closed values only: the terminal reason of a failed request, or the refusal cause
+ * of a model turn that ended a request as `partial`. Null otherwise.
+ */
 export function generalImageFailureCause(view: GeneralImageTaskView): string | null {
+  if (view.phase === 'partial') return view.modelRefusalCause ? MODEL_COPY.refusal[view.modelRefusalCause] : null;
   if (view.phase !== 'failed') return null;
   return (view.terminalReason ? GENERAL_IMAGE_FAILURE_CAUSE_COPY[view.terminalReason] : undefined) ?? GENERAL_IMAGE_FAILURE_CAUSE_UNKNOWN;
 }

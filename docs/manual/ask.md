@@ -93,8 +93,8 @@ and a full-height sheet over the canvas on a narrow one. It always has the same 
    over the canvas, **View Photo**. When the scope is an area, **Use Whole Photo** returns it to the
    whole photo.
 
-   Once you have sent a request, the header also holds the view switcher (**Conversation**,
-   **Context**, **Activity**) and the **How Ask Works With You** control.
+   The view switcher (**Conversation**, **Context**, **Activity**) and the **How Ask Works With You**
+   control stay in **More Options**, before and after a request; the header never holds them.
 
    Before your first request the panel is deliberately short: the header (title and escapes only;
    the scope and photo name are read out to assistive technology but not shown, because the photo is
@@ -116,11 +116,19 @@ and a full-height sheet over the canvas on a narrow one. It always has the same 
    **More Options** is open. If a request is one the quick edits cannot make, the panel lists what
    they can change and offers the same starting points.
 
-2. **The status band.** One line of stage text, the review and area controls that apply right now,
-   and one live status region that speaks refusals and announcements. This is also where
-   **Stop** and **Continue** appear, and where **Mark Area**, **Protected Area**,
-   **Follow This Edit…**, **Compare Two Treatments** and **Do the rest like this** live — so they
-   stay reachable whichever view you are in.
+2. **The status band.** One visible status sentence (a refusal or the engine's reply takes the
+   place of the stage line), **Protected Area**, and at most one pending decision. **Stop** shows only
+   while something is running, and **Continue** when it is the next step. **Mark Area** appears here
+   only when Ask asks you for an area. **Latest Request**, **Mark Area**, **Reviewed Areas…**,
+   **Follow This Edit…**, **Compare Two Treatments**, **Do the rest like this** and **Stop** for a
+   settled request are in **More Options**, so they stay one step away whichever view you are in. An
+   action that is not available is not shown, nor its explanation. A demonstration to review opens
+   **More Options** for you.
+
+   When a request is one Ask's quick edits cannot make and the image engine is offered or connected,
+   the reply is one sentence and one **Open in the Engine** button. It opens the engine's panel with
+   your words in its request box; it starts nothing, and the engine's first request still needs your
+   own **Start**.
 
 3. **The decision band.** The one thing being asked of you right now, or the **Keep** control, or
    the receipt for the edit you just kept. It keeps its place — the body above it is what scrolls.
@@ -224,7 +232,8 @@ from native document Undo and preserves the empty-composer rule for saved-contex
 
 **Clear Unsent Words** appears only while the composer has text; it clears the composer and returns
 to its text field. An admitted request keeps
-running. **Latest Request** takes you to the newest user message when you choose it; new messages
+running. **Latest Request** (in **More Options**) takes you to the newest user message when you
+choose it; new messages
 and updates preserve your reading position.
 
 While the first request is checking its photo, **Cancel Pending Request** withdraws that queued
@@ -301,9 +310,8 @@ Every refusal names what is retained. A few of the common ones:
 
 ## Working on one area of the photo
 
-1. Prepare a checked draft first. **Mark Area** is disabled until then, and says why:
-   *Prepare a checked draft before marking an area.*
-2. Choose **Mark Area**. The decision band becomes **Review the Area** with the **Review Area**
+1. Prepare a checked draft first. **Mark Area** is not shown until then.
+2. Choose **Mark Area** in **More Options** (or above the box, when Ask asks you for an area). The decision band becomes **Review the Area** with the **Review Area**
    panel in it, and where Ask was covering the canvas it steps back so you can draw on the photo.
 3. Draw on the photo, or type a rectangle. The panel's fields are **Left**, **Top**, **Width** and
    **Height**, with **Preview Rectangle** to stage them. The instruction reads *Mark an area on the
@@ -327,7 +335,7 @@ Once an area is accepted the header scope reads **Reviewed Area**: *The marked a
 your next correction. The rest of this view stays unchanged for that correction.* **Use Whole
 Photo** in the header goes back to whole-photo scope, and the area you reviewed is not thrown away.
 
-Choose **Reviewed Areas…** to inspect areas retained by the current assignment graph and return
+Choose **Reviewed Areas…** in **More Options** to inspect areas retained by the current assignment graph and return
 to one after using Whole Photo. Selecting an area only inspects it; **Use for Next Correction**
 changes the target explicitly for an editable area. Protection-only areas can be inspected but cannot
 be used as correction targets. Switching performs no correction, new adoption or provider request
@@ -386,8 +394,8 @@ instead.
 
 ## Comparing two treatments
 
-With one eligible property, **Compare Exposure** or **Compare Warmth** starts that comparison
-directly. With both, **Compare Two Treatments** first lets you choose the property and shows its
+In **More Options**, with one eligible property, **Compare Exposure** or **Compare Warmth** starts
+that comparison directly. With both, **Compare Two Treatments** first lets you choose the property and shows its
 current value. Opening or dismissing the chooser performs no image work. A stale choice asks you
 to reopen it against the current draft; it never substitutes a newer draft silently.
 
@@ -420,7 +428,7 @@ Comparing the other property requires a separate explicit comparison.
 If you would rather show than describe, make the change yourself in the editor and then hand it to
 Ask.
 
-1. Choose **Follow This Edit…** in the status band.
+1. Choose **Follow This Edit…** in **More Options**.
 2. The panel — **Choose Your Manual Edit** — asks you to *Choose the first manual step since your
    last kept result or accepted direction. Every newer step is included, up to eight.* Each option
    reads *Start with “…” · N steps*. Choosing it stages the complete chronological suffix under
@@ -747,9 +755,11 @@ Stop, so you can go on correcting *that* draft rather than starting over.
 
 ## More Options, and the specialized workspace
 
-**More Options** is Ask's one collapsed section, below the composer. Before a first request it
-holds the view switcher, **How Ask Works With You** and the supported-treatment description; in
-every state it holds the **Editing Method** controls described above and
+**More Options** is Ask's one collapsed section, below the composer. Before and after a first
+request it holds the view switcher and **How Ask Works With You**; before one it also holds the
+supported-treatment description, and after one the secondary actions (**Latest Request**, **Mark
+Area**, **Reviewed Areas…**, **Follow This Edit…**, **Compare Two Treatments**, **Do the rest like
+this**). In every state it holds the **Editing Method** controls described above and
 **End Ask & Open Agent Run**, which opens the specialized workspace with pace and review controls.
 
 It ends the Ask session — its draft is not carried across — and opens the

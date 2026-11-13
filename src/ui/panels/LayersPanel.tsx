@@ -2211,6 +2211,7 @@ export function LayersPanel() {
           matchingLayerIds={layerSearchResult.matchingLayerIds}
           setLayerSelection={setLayerSelection}
           showMatches={findToolsShown}
+          onReviewControlRemoved={() => setRestoreFilterDisclosureFocus(true)}
         />
       ) : null}
 

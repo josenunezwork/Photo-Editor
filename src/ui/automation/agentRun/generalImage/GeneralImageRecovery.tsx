@@ -29,14 +29,17 @@ export function GeneralImageRecovery({ view, selected, error, onSelect, canRetry
   // Closed sentences only: a failed request names its recorded terminal reason; any other blocker says an action did
   // not go through. Neither forwards error text.
   const cause = generalImageFailureCause(view) ?? (view.error || error ? COPY.safeError : null);
+  // The controller records a refused turn's sentence as the summary and as an unmet item; it is said once, as the cause.
+  const summary = view.summary && view.summary !== selected?.reviewSummary && view.summary !== cause ? view.summary : null;
+  const unmet = view.unmet.filter(text => text !== cause && text !== summary);
   const reviewStatus = generalImageRecoveryReview(selected, view);
   const rejected = view.candidates.filter(candidate => candidate.review === 'rejected' || candidate.review === 'revise');
   return <section aria-label={COPY.taskStatus} className="grid gap-2 py-2">
     {cause ? <p className="break-words text-[13px] font-medium leading-5 text-primary">{cause}</p> : null}
     {guidance ? <p className="break-words text-[12px] leading-5 text-primary">{guidance}</p> : null}
     <dl className="grid gap-1 break-words text-[12px] leading-5 text-secondary">
-      {view.summary && view.summary !== selected?.reviewSummary ? <><dt className="font-medium text-primary">{COPY.taskSummary}</dt><dd>{view.summary}</dd></> : null}
-      {view.unmet.length ? <><dt className="font-medium text-primary">{COPY.unmet}</dt><dd><ul className="list-disc pl-4">{view.unmet.map((text, index) => <li key={index}>{text}</li>)}</ul></dd></> : null}
+      {summary ? <><dt className="font-medium text-primary">{COPY.taskSummary}</dt><dd>{summary}</dd></> : null}
+      {unmet.length ? <><dt className="font-medium text-primary">{COPY.unmet}</dt><dd><ul className="list-disc pl-4">{unmet.map((text, index) => <li key={index}>{text}</li>)}</ul></dd></> : null}
       {reviewStatus ? <><dt className="font-medium text-primary">{COPY.reviewStatus}</dt><dd>{reviewStatus}</dd></> : null}
       {selected?.reviewSummary ? <><dt className="font-medium text-primary">{COPY.candidateCritique}</dt><dd>{hasEarlierGeneralImageCritique(selected, view) ? <p>{COPY.earlierDirectionReview}</p> : selected.review === 'accepted' && !isCurrentGeneralImageReview(selected, view) ? <p>{TASK_COPY.reviewOutdated}</p> : null}{selected.reviewSummary}</dd></> : null}
     </dl>

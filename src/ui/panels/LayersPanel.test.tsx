@@ -1827,6 +1827,22 @@ describe('LayersPanel calm by default (UX10)', () => {
     expect(screen.queryByRole('button', { name: /^Review Selected Layers/u })).toBeNull();
   });
 
+  it('moves focus to Find Layers when collapsing a single-layer review removes the review control', async () => {
+    const stack = stackOf(3);
+    installDocument(stack);
+    const user = userEvent.setup();
+    renderPanel();
+
+    act(() => useEditorStore.getState().setLayerSelection([stack.layers[0]!.id, stack.layers[1]!.id], stack.layers[1]!.id));
+    await user.click(screen.getByRole('button', { name: 'Review Selected Layers · 2 layers' }));
+    act(() => useEditorStore.getState().setLayerSelection([stack.layers[1]!.id], stack.layers[1]!.id));
+    // An open review stays until collapsed; collapsing it now removes the control under focus.
+    const review = screen.getByRole('button', { name: 'Review Selected Layers · 1 layer' });
+    await user.click(review);
+    expect(screen.queryByRole('button', { name: /^Review Selected Layers/u })).toBeNull();
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: FIND_COPY.reveal })));
+  });
+
   it('opens the Move Layer dialog from its toolbar launcher', async () => {
     installStandardDocument();
     const user = userEvent.setup();
