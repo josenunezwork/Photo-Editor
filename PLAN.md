@@ -99,7 +99,12 @@ first attempts are sent back as a preservation regression: that loop, not the he
 (320–330 s and never accepted before). The armchair still takes three attempts (217–258 s): its reviewer objection is
 no longer edges but fine upholstery texture softened by a pale-to-dark recolour, which is the next thing to fix.
 Lane 5 then carried a recoloured surface's fine texture across at its own lightness amplitude (`recolor-to-target-v8`, `texture=1`: the armchair's texture ratio 0.71 → 0.86 offline, 0.56 with `keep_details=False` because its deepest seams cannot be repeated in navy) and reports it as `textureRatio`; unit tests and offline measurement only, the live armchair runs are next.
-SAM 3.1 has a single size, already installed; the worker runs it at half precision, unmeasured. Still an owner decision: whether to retire Agent Run
+SAM 3.1 has a single size, already installed; the worker runs it at half precision, unmeasured. With the texture term (`recolor-to-target-v8`) the armchair was accepted in 69 s on its first attempt and in 135 s on
+its second (217–258 s and three attempts before); the tote is still accepted first try (55 s). SAM 3.1 settings were
+measured: full precision and larger working sizes do not help; asking by name as well as by box identified and
+repaired all three wrong box masks on eleven photos, provided text answers are not capped at four masks (not yet
+built). Three image-service tasks (scene, label removal, completing a cut-off product) were all accepted; the one-box
+path cannot reach image services yet and the live-task tool records no spend. Still an owner decision: whether to retire Agent Run
 and Ask's on-device route. Next: a live run of the whole path with a signed-in planner. Open: the browser suites
 have not run on any round; the task panel was not viewed with a live task; the manual still says "candidate" in prose; controller summaries still say "critic"; and the
 floating **Jobs** button was left where it is because the census records no collision for it.
