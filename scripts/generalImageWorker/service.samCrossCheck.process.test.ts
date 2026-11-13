@@ -27,6 +27,9 @@ const pot = rect(12, 12, 28, 28); const backdrop = rect(4, 4, 36, 36); const lid
 /** Isolated pixels everywhere: cleanup would remove them all (more than 5 %), so it keeps them, and they are rough. */
 const scattered = mask((x, y) => x % 2 === 0 && y % 2 === 0);
 
+/** The answer body as these tests read it. */
+type RegionJson = Record<string, unknown> & { alpha8Base64: string; unreliable?: true; detectionUnion?: unknown };
+interface RegionBody { regions: RegionJson[]; outcome: unknown; [key: string]: unknown }
 type Masks = readonly Readonly<{ alpha: Uint8Array; score: number }>[];
 function answer(request: Sam31Request, masks: Masks, detectedCount = masks.length): Sam31Response {
   return { version: SAM31_VERSION, requestId: request.requestId, sourceSha256: request.source.sha256, width: size, height: size, modelId: SAM31_MODEL_ID, checkpointSha256: SAM31_CHECKPOINT_SHA256, backend: 'mps', mode: request.mode, masks: masks.map(item => ({ alpha8Base64: b64(item.alpha), score: item.score, scoreKind: request.mode === 'text' ? 'detector-confidence' as const : 'predicted-iou' as const })), detectedCount, hasMore: detectedCount > masks.length, elapsedMs: { encode: 1, decode: 1 } };
@@ -53,13 +56,13 @@ async function fixture(options: { box?: Masks; text?: Masks | Error; textDetecte
   service = createGeneralImageWorkerService({ backend, runner, sam31: sam, port, origin, token }); await service.listen();
   const call = (path: string, body: unknown) => fetch(`http://127.0.0.1:${port}/v1/${path}`, { method: 'POST', headers: { Origin: origin, Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   expect((await call('turn', payload)).status).toBe(200);
-  const region = async (prompt: unknown) => { const response = await call('region', { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task', intentEpoch: 1, assets: [source], operation: { kind: 'segment', sourceAssetId: 'source', modelId: SAM31_MODEL_ID, prompt } }); return { status: response.status, body: await response.json() as Record<string, any> }; };
+  const region = async (prompt: unknown) => { const response = await call('region', { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task', intentEpoch: 1, assets: [source], operation: { kind: 'segment', sourceAssetId: 'source', modelId: SAM31_MODEL_ID, prompt } }); return { status: response.status, body: await response.json() as RegionBody }; };
   return { sam, region };
 }
 const labelled = { kind: 'geometric', foreground: [], background: [], box, label: 'pressure cooker' };
 const unlabelled = { kind: 'geometric', foreground: [], background: [], box };
 /** Handle ids and versions are the registry's own sequence; everything else must match. */
-const withoutIds = (body: Record<string, any>) => ({ ...body, regions: body.regions.map(({ id: _id, version: _version, ...region }: Record<string, unknown>) => region) });
+const withoutIds = (body: RegionBody) => ({ ...body, regions: body.regions.map(({ id: _id, version: _version, ...region }) => region) });
 
 describe('the name cross-check on a labelled box', () => {
   it('returns the name\'s union in the top mask\'s place when the two disagree, as one region operation', async () => {
@@ -71,8 +74,8 @@ describe('the name cross-check on a labelled box', () => {
     expect(union).toMatchObject({ alpha8Base64: b64(pot), maskSha256: createHash('sha256').update(pot).digest('hex'), score: 0.92, scoreKind: 'detector-confidence', detectionUnion: { basis: 'name-cross-check', instances: 1 }, bounds: { x: 12, y: 12, width: 16, height: 16 } });
     expect(union.unreliable).toBeUndefined();
     // The flagged top (the backdrop) is gone; the other alternatives follow in their order.
-    expect(rest.map((item: { alpha8Base64: string }) => item.alpha8Base64)).toEqual([b64(lid), b64(pot)]);
-    expect(rest.every((item: Record<string, unknown>) => item.detectionUnion === undefined && item.scoreKind === 'predicted-iou')).toBe(true);
+    expect(rest.map(item => item.alpha8Base64)).toEqual([b64(lid), b64(pot)]);
+    expect(rest.every(item => item.detectionUnion === undefined && item.scoreKind === 'predicted-iou')).toBe(true);
     expect(result.body.outcome).toEqual({ kind: 'alternatives', matchedCount: 3, returnedCount: 3, hasMore: false });
     expect(sam.segment.mock.calls.map(([request]) => request.mode === 'text' ? ['text', request.text] : ['interactive'])).toEqual([['interactive'], ['text', 'pressure cooker']]);
   });
@@ -82,14 +85,14 @@ describe('the name cross-check on a labelled box', () => {
     const named = await region(labelled); const plain = await region(unlabelled);
     expect(named.status).toBe(200);
     expect(named.body.regions[0]).toMatchObject({ alpha8Base64: b64(pot), score: 0.95, scoreKind: 'predicted-iou' });
-    expect(named.body.regions.some((item: Record<string, unknown>) => item.detectionUnion !== undefined)).toBe(false);
+    expect(named.body.regions.some(item => item.detectionUnion !== undefined)).toBe(false);
     expect(withoutIds(named.body)).toEqual(withoutIds(plain.body));
   });
   it('falls back to the box answer when the name fails, finds nothing in the box, or text is not advertised', async () => {
     const failing = await fixture({ text: new Error('sam31-timeout') });
     const failed = await failing.region(labelled);
     expect(failed.status).toBe(200);
-    expect(failed.body.regions.map((item: { alpha8Base64: string }) => item.alpha8Base64)).toEqual([b64(backdrop), b64(lid), b64(pot)]);
+    expect(failed.body.regions.map(item => item.alpha8Base64)).toEqual([b64(backdrop), b64(lid), b64(pot)]);
     await closeService();
     const outside = await fixture({ text: [{ alpha: rect(39, 0, 40, 40), score: 0.99 }, { alpha: pot, score: 0.4 }] });
     expect((await outside.region(labelled)).body.regions[0].alpha8Base64).toBe(b64(backdrop));
@@ -128,14 +131,14 @@ describe('region reliability and text answers', () => {
     expect(parseGeneralImageRegionResult(result.body)).not.toBeNull();
     const all = mask((x, y) => twelve.some(item => item.alpha[y * size + x] === 255));
     expect(result.body.regions[0]).toMatchObject({ alpha8Base64: b64(all), detectionUnion: { basis: 'all-instances', instances: 12 }, scoreKind: 'detector-confidence', score: twelve[11]!.score });
-    expect(result.body.regions.slice(1).map((item: { alpha8Base64: string }) => item.alpha8Base64)).toEqual(twelve.slice(0, 3).map(item => b64(item.alpha)));
+    expect(result.body.regions.slice(1).map(item => item.alpha8Base64)).toEqual(twelve.slice(0, 3).map(item => b64(item.alpha)));
     expect(result.body.outcome).toEqual({ kind: 'instances', matchedCount: 14, returnedCount: 4, hasMore: true });
   });
   it('keeps four or fewer detections as plain instances', async () => {
     const { region } = await fixture({ text: [{ alpha: pot, score: 0.9 }, { alpha: rect(0, 0, 6, 6), score: 0.8 }] });
     const result = await region({ kind: 'text', text: 'pot', exemplarBox: null });
     expect(result.body.regions).toHaveLength(2);
-    expect(result.body.regions.some((item: Record<string, unknown>) => item.detectionUnion !== undefined)).toBe(false);
+    expect(result.body.regions.some(item => item.detectionUnion !== undefined)).toBe(false);
     expect(result.body.outcome).toEqual({ kind: 'instances', matchedCount: 2, returnedCount: 2, hasMore: false });
   });
 });

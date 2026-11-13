@@ -111,3 +111,11 @@ Caveat: this is 11 images on one machine. A single point is ambiguous, so the tw
 pick different parts of the same object; low point agreement says the top pick differs, not which model is right.
 
 *2026-11-12, later:* the delivery identity gate's masks are cleaned at the source as well (`deliveryGate.ts`).
+
+*2026-11-12, cross-check:* text answers keep up to twelve detections (interactive prompts four), a segment box may
+carry the object's name as `label`, and the worker then also asks by that name: when the cleaned top box mask and the
+name's detections inside the box disagree (IoU below 0.85) the union of those detections replaces it, marked
+`detectionUnion` `name-cross-check`. Every model region whose cleaned boundary length per √area exceeds 30 is marked
+`unreliable`. On the eleven photos above this replaced the three wrong box masks (abo-0266, abo-0306, abo-0474) and
+changed none of the others ([gia-sam-cross-check](../../.codex/gia-sam-cross-check.md#evidence)). The label is data
+for SAM's text prompt, never an operation; the closed grammar of [0096](0096-task-bound-sam-regions.md) is unchanged.
