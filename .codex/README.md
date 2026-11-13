@@ -65,6 +65,8 @@ organize related records and do not determine implementation status.
 | [`gia-sam21-selection.md`](gia-sam21-selection.md) | Fixed SAM 2.1 inference on this Mac and reviewed ordinary selections |
 | [`gia-autonomous-regions.md`](gia-autonomous-regions.md) | Task-bound SAM regions, masked native compositions and qualified model capabilities |
 | [`gia-region-mask-experiments.md`](gia-region-mask-experiments.md) | Region masks for local experiments, and deterministic framing and swatch-recolour helpers (2026-11-11) |
+| [`gia-sam-cross-check.md`](gia-sam-cross-check.md) | SAM cross-check: label on a box, unreliable flag, twelve text masks (2026-11-12) |
+| [`gia-ask-image-services.md`](gia-ask-image-services.md) | Scenes and removals from Ask's box through the image service, and what a task reserved (2026-11-12) |
 | [`gia-rough-edges.md`](gia-rough-edges.md) | Two lanes after the first live app runs: a refusal cause the person can act on, a lower default allowance, helpers offered by `npm run engine`; mask cleanup, edge refinement and a visible contact shadow (2026-11-12) |
 | [`gia-harness-reduction.md`](gia-harness-reduction.md) | Three serial removal lanes: private intermediate images, Sets, and SAM 2 replaced by SAM 3.1 (2026-11-12) |
 | [`ask4-engine-experience.md`](ask4-engine-experience.md) | Seven bounded changes: work shown on the photo, Start drop area, Layer Tools, after-Keep repeat, sample, tab-kept connection, Agent Run in Advanced Details (2026-11-12) |

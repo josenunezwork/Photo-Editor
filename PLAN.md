@@ -104,7 +104,8 @@ its second (217–258 s and three attempts before); the tote is still accepted f
 measured: full precision and larger working sizes do not help; asking by name as well as by box identified and
 repaired all three wrong box masks on eleven photos, provided text answers are not capped at four masks (not yet
 built). Three image-service tasks (scene, label removal, completing a cut-off product) were all accepted; the one-box
-path cannot reach image services yet and the live-task tool records no spend. Still an owner decision: whether to retire Agent Run
+path cannot reach image services yet and the live-task tool records no spend. Both then landed: the SAM cross-check (label on a box, unreliable flag, twelve text masks; 3 of 11 wrong box masks
+repaired with no false alarm) and image services from Ask's box with a reserved-spend line. Still an owner decision: whether to retire Agent Run
 and Ask's on-device route. Next: a live run of the whole path with a signed-in planner. Open: the browser suites
 have not run on any round; the task panel was not viewed with a live task; the manual still says "candidate" in prose; controller summaries still say "critic"; and the
 floating **Jobs** button was left where it is because the census records no collision for it.

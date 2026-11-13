@@ -14,6 +14,20 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Added
+
+- **Ask can use the image service (2026-11-12).** Ask can now place a product in a scene or remove something through
+  the image service. Allow it once in the engine setup's **What Is Shared** (a $1.00 image limit by default), and
+  Ask's box uses it for the rest of the tab, with **Place in a Scene…** and **Remove…** starters. The task panel shows
+  what a task has reserved against its model and image limits. The live-task tool takes an image allowance and
+  records spend and step timings, and `npm run engine` says whether an image service is on. Spec:
+  [.codex/gia-ask-image-services.md](.codex/gia-ask-image-services.md).
+- **SAM regions are cross-checked by name (2026-11-12).** A box may carry the object's name; the worker also asks by
+  name and, when the box mask disagrees (IoU < 0.85), returns the named detections instead. Rough regions are marked
+  unreliable, and text answers keep up to twelve detections, returning their union first when there are more than
+  four. On eleven photos the three wrong box masks were repaired with no false alarm. Half precision and the
+  1008-pixel working size were measured and kept. Spec: [.codex/gia-sam-cross-check.md](.codex/gia-sam-cross-check.md).
+
 ### Fixed
 
 - **A recolour keeps the surface's texture.** `recolor_to_target` (v8) carries a surface's fine texture across at its
