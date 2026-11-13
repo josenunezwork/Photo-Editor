@@ -136,3 +136,18 @@ stays soft; 0.55 reaches 34.1 % and a 9.2 ring on the six-bottle photo; 0.60 lea
 0.45 was already inside the range at its peak, so the strength was not why the accepted shadow was barely visible —
 that run did not offer the helper (Lane 1 fact above). Mean darkening is low because the contact spreads over 3 % of
 the part's height; the softness model is unchanged, as the measurement does not show it causes banding or a hard edge.
+
+## Lane 3 — the old colour around kept details (after the first helper-backed live run)
+
+The live tote recolour (accepted, 78 s) left a thin fringe of the original orange around the label's border. The
+label is a detail `recolor_to_target` keeps; its soft border was blended with the bag in the source photo, so those
+pixels are part surface and part detail and are currently kept whole.
+
+Rule: a pixel that is a mix of the surface and a kept detail is recoloured in proportion to how much of it is
+surface, and the detail's own colour is left alone. Found by measurement, not by widening the mask.
+
+Proof, on the tote photo and at least three others with kept details (labels, piping, stitching, legs): within
+3 px of each kept-detail boundary, pixels still carrying the original surface hue fall by at least 80 %; the interior
+of each kept detail (eroded 2 px) changes by a mean ΔE below 1; outputs with no kept details are byte-identical to
+the previous revision. One live run by the integration owner.
+
