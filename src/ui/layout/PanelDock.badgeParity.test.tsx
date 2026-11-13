@@ -15,7 +15,12 @@ import { PanelDock } from './PanelDock';
 import { channelBadgeLabel } from '@/lib/shell/channelsMeta';
 import { historyMemoryUsageMeta } from '@/lib/history/historySummary';
 import { navigatorViewSummary } from '@/lib/shell/navigator';
-import { panelDockBadgeMeta, type PanelDockBadgeInput, type PanelDockPanelId } from '@/lib/shell/panelDock';
+import {
+  panelDockBadgeMeta,
+  panelDockBadgeShowsLabel,
+  type PanelDockBadgeInput,
+  type PanelDockPanelId,
+} from '@/lib/shell/panelDock';
 import { createAdjustmentNode } from '@/engine/ops/registry';
 import { createDocument } from '@/model/Document';
 import { createLayerStyle, createRasterLayer } from '@/model/Layer';
@@ -102,7 +107,8 @@ function expectBadgeParity() {
   for (const [panel, title] of BADGE_PANEL_TITLES) {
     const expected = panelDockBadgeMeta(panel, input);
     const actual = renderedBadge(title);
-    expect(actual.label, title + ' badge label').toBe(expected.label);
+    // A badge with nothing to say draws no label; its summary stays in the accessible name.
+    expect(actual.label, title + ' badge label').toBe(panelDockBadgeShowsLabel(expected) ? expected.label : '');
     // The badge's aria label is folded into the toggle's own accessible name.
     expect(actual.ariaLabel, title + ' badge aria label').toContain(expected.ariaLabel);
   }

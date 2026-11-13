@@ -7,7 +7,6 @@ import {
   TOOL_IDS,
   TOOL_LABELS,
   toolPaintChipLabel,
-  toolStatusLabel,
   toolDefinition,
   toolHasFamily,
   toolIdForKey,
@@ -342,14 +341,5 @@ describe('tool registry copy', () => {
       blurSharpen: 'Blur / Sharpen',
       smudge: 'Smudge',
     });
-  });
-
-  it('shortens exactly one label for the status bar', () => {
-    // The drift that started IMP53: two `TOOL_LABELS` records disagreed about `bucket` by accident.
-    // The difference is real — the status bar has a narrower width budget — so it is declared now,
-    // and any *second* divergence has to be declared too rather than appearing on its own.
-    expect(TOOL_IDS.filter((id) => toolStatusLabel(id) !== TOOL_LABELS[id])).toEqual(['bucket']);
-    expect(TOOL_LABELS.bucket).toBe('Bucket Fill');
-    expect(toolStatusLabel('bucket')).toBe('Bucket');
   });
 });

@@ -22,8 +22,9 @@ Essentials it is one of four Focus Dock tabs (**Layers**, **Inspector**, **Histo
 is the tab selected by default. Either way the panel is the same component with the same controls.
 
 The dock tab carries a badge with the total layer count. Its tooltip reads, for example,
-"12 layers in the document; 9 visible layers, 3 hidden layers". With no document open the badge
-reads `0` and the tooltip reads "No document open".
+"12 layers in the document; 9 visible layers, 3 hidden layers". With no document open, or no
+layers, the badge is not drawn; the tooltip and the tab's accessible name keep the full summary
+(for example "No document open"). Every dock badge follows the same rule: it shows only a count above zero or a kind.
 
 To reach the panel from the keyboard or the menus:
 

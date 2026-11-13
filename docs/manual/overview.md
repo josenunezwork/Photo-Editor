@@ -66,11 +66,10 @@ afterwards.
 1. **Open the app.** You land on the **Project Hub**, a full-screen home rather than an empty
    canvas. A profile with no projects yet opens on **Start**; a profile that already has projects
    opens on **Projects**.
-2. **Get an image on screen.** On **Start**, **Open File** is the highlighted first action for an
-   image or `.gimpshop` project from disk. **New Canvas** lets you choose size, DPI, and fill;
-   the adjacent folder import tile opens several images. Below them sit compact actions for **Paste
-   Image**, **Open Sample Document**, and **Quick Canvas** (a ready-to-edit 1600 × 1000 transparent
-   document). If you want to look around before committing your own photo, **Open Sample Document**
+2. **Get an image on screen.** On **Start**, drop a photo on the drop area or press its **Open
+   File** button. Below it sit **New Canvas** (choose size, DPI, and fill), **Paste Image**, and
+   **Open Sample Document**; folder import, **Quick Canvas** (a ready-to-edit 1600 × 1000
+   transparent document) and the rest are under **More starting options**. If you want to look around before committing your own photo, **Open Sample Document**
    loads a layered demo with groups, a mask, live effects, layer styles, and editable text.
 3. **Notice which workspace you are in.** Look at the top-right of the menu bar: a control reads
    **Essentials** or **Pro** (it compacts to a sparkle or sliders icon on narrower windows). A fresh
@@ -110,8 +109,9 @@ A left navigation rail (a segmented row on narrow screens) switches four section
   device-local analytics, and per-document Open / Remove / Export.
 - **Recents** — recent files as thumbnail cards with one-click reopen. The list keeps your twelve
   most-recent files.
-- **Start** — the New / Open / Import tiles, guided sample tours, quick canvas, paste, and canvas
-  presets described above.
+- **Start** — the drop area with **Open File**, then New Canvas, Paste Image and Open Sample
+  Document; folder import, quick canvas, sample tours and canvas presets under **More starting
+  options**.
 - **Review** — a read-only **Waiting on You** projection that routes parked assignments and Jobs
   needing attention back to their existing decision surfaces. With nothing waiting it says
   **Nothing is waiting on you** and names what will appear there; deferred decisions and repair
@@ -190,7 +190,8 @@ With the hub closed and a document open, the window is laid out top to bottom:
   bottom of the window. On the right: the **Ask** button (accessible name **Open Ask**), the hosted
   account button
   (hosted builds), the Essentials/Pro control, the editor-handoff button (Pro only), the command
-  center launcher, and a document status chip reading the active document title and zoom.
+  center launcher. The document's name is on its tab and its zoom in the view bar, so the top bar
+  does not repeat them.
 - **Tool options bar** — the options for the current tool. When the row does not fit, previous
   and next controls scroll through the available options. Switching tools returns the row to its
   beginning; keyboard focus can also reach every option.
@@ -221,11 +222,12 @@ With the hub closed and a document open, the window is laid out top to bottom:
   **Collapse All Panels** and **Expand All Panels**
   fold or open the whole Pro accordion; in Essentials they stay registered for command
   compatibility but explain that one focused panel always stays open.
-- **Status bar** — zoom, document name and dirty marker, save state, active tool, and the Hint line
-  in Essentials; Pro adds the color pipeline, document size and DPI, stack composition, retained
-  memory, layer and target readouts, cursor coordinates, and selection stats. It is a single row, so
-  the Pro fields arrive in priority order as the window widens rather than competing for the same
-  strip: zoom, document name and save state always; the tool at 540 px; the layer readout at 768 px;
+- **Status bar** — the save state (with the unsaved marker) and the Hint line in Essentials. It
+  does not repeat the zoom, the document name or the active tool: the view bar, the document tab
+  and the toolbar hold those. Pro adds the color pipeline, document size and DPI, stack composition,
+  retained memory, layer and target readouts, cursor coordinates, and selection stats. It is a single
+  row, so the Pro fields arrive in priority order as the window widens rather than competing for the
+  same strip: the save state always; the layer readout at 768 px;
   the **Hint** at 1024 px, where it holds a 380 px slot of its own so a whole sentence fits; target
   and color pipeline at 1440 px, so neither crowds the Hint at 1280 px — the paint target is still
   stated in the Layers panel and inside the tool hint at narrower windows; selection, document size

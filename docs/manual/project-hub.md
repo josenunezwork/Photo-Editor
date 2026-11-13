@@ -24,7 +24,8 @@ That choice is made once, when the library cache first loads, and only if you ha
 already clicked a section yourself.
 
 If the previous session left unsaved tabs, **Review Recovery Checkpoints** offers eligible stored
-checkpoints over the Hub. It warns that recovery preserves visible 8-bit pixels, masks and selection,
+checkpoints over the Hub. The button appears only when a stored checkpoint belongs to a tab that is
+not open (or the stored checkpoints cannot be read); with nothing to recover it is not shown. It warns that recovery preserves visible 8-bit pixels, masks and selection,
 but not Undo history or full float precision. Select the documents you need and use **Restore Selected**,
 or choose **Restore All**. **Delete All Offered…** reviews every offered checkpoint before
 **Delete Reviewed Checkpoints** confirms deletion; **Delete Selected…** reviews only checked rows.
@@ -85,7 +86,14 @@ and movement wraps at the ends. When the hub opens, focus lands on the active ra
 | **Open** | Opens an image or GIMPshop project from disk |
 | **Import** | Opens every supported image in a folder, each as its own tab |
 
-They are hidden on **Start**, whose large tiles are the same three actions.
+They are hidden on **Start**, which offers the same three actions.
+
+**Start.** The drop area comes first: drop a photo or a `.gimpshop`, `.ora` or `.psd` document on
+it, or press its one button, **Open File**. Below it is one row of **New Canvas**, **Paste Image** and
+**Open Sample Document**. Everything else — **Import Folder**, **Quick Canvas**, **Make
+Marketplace-Ready Images**, **Prepare Image Sizes…**, the sample tours and the canvas presets — is
+under **More starting options**, one disclosure in both workspaces. It is closed by default and
+remembers whether you left it open on this device. The projects line below is one quiet row.
 
 **Search.** A search box sits in the header and appears only once your library has content
 — at least one project or one recent file. Below 640 px it collapses to a magnifier icon

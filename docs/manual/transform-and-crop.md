@@ -188,12 +188,12 @@ button, or **Reset layer transform** in the Layers-panel row context menu. All t
 Two surfaces expose exact numbers.
 
 **Tool options bar** — with Move or Free Transform selected you get **X** and **Y** fields; Free
-Transform adds a rotation control. A guide pill next to them reports the current target, for example
-`Transform · Raster layer · Sky · x 120, y 64 · 1600 × 1000 px · Angle 12 deg`. It names the layer's
-kind from the same type ladder as the Layers panel and the status bar, so a text or Smart Object
-layer is never called a raster one. When the target cannot take numeric geometry, the pill says so
-instead: `Transform · No active layer`, `Transform · Locked Raster layer · Sky`, or
-`Move · Group layer · numeric controls unavailable`.
+Transform adds a rotation control. Beside them a quiet label shows the one fact the fields do not:
+the layer's size, for example `1600 × 1000 px`. Its tooltip keeps the whole sentence, for example
+`Transform · Raster layer · Sky · x 120, y 64 · 1600 × 1000 px · Angle 12 deg`. When the target
+cannot take numeric geometry, a pill says why instead, naming the layer's kind from the same type
+ladder as the Layers panel and the status bar: `No active layer`, `Locked Raster layer · Sky`, or
+`Group layer · numeric controls unavailable`.
 
 **Inspector ▸ Position & transform** (Focus Dock in Essentials, right dock in Pro). Its collapsed
 summary shows `x, y · w×h`. Expanded, it offers:

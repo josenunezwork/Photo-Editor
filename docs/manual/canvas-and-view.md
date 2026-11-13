@@ -117,8 +117,7 @@ Wheel-zooming, stepping the zoom, typing a zoom, using the Zoom tool, or clickin
 briefly shows a large percentage badge near the top-centre of the canvas. It disappears on its own after about
 0.7 seconds and is purely informational.
 
-The status bar also carries the live zoom permanently, with the visible-coverage percentage appended
-to its tooltip — for example *Viewport zoom 240% - 18% visible*.
+The view bar carries the live zoom permanently; the status bar does not repeat it.
 
 ---
 
@@ -210,7 +209,7 @@ The panel contains, top to bottom:
    **Coverage** (`27% visible`, or `<0.1% visible` at extreme zoom), and the visible range
    (`x 120-932, y 60-600`). It is plain text, not a live region: every line is rewritten on every
    pan and zoom frame, so announcing it would read a stream rather than a result. The same sentence
-   is available on demand as the minimap's accessible name and beside the zoom readout.
+   is available on demand as the minimap's accessible name.
 
 With no document open the panel reads *Open a document to navigate it from a minimap.*
 

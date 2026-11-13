@@ -1729,7 +1729,7 @@ and picker controls; and `src/lib/selection/` owns selection adjustment and HUD 
 `src/lib/vector/` owns vector rasterization, vector-layer helpers, and path editing. These are
 reached by tools, panels, and the canvas host rather than owning interaction state themselves.
 
-Every per-tool fact — id, label, status-bar readout, shortcut, toolbar slot, and behavioral family membership — is declared once in src/model/toolRegistry.ts. ToolId itself is derived from that array (src/model/EditorValueTypes.ts re-exports it), and the toolbar order, keymap tool bindings and shortcut-help rows, status bar, paint status chip, brush cursor, tool hints, and contextual action bar all read the registry instead of keeping their own copy.
+Every per-tool fact — id, label, shortcut, toolbar slot, and behavioral family membership — is declared once in src/model/toolRegistry.ts. ToolId itself is derived from that array (src/model/EditorValueTypes.ts re-exports it), and the toolbar order, keymap tool bindings and shortcut-help rows, paint status chip, brush cursor, tool hints, and contextual action bar all read the registry instead of keeping their own copy.
 
 Global shortcuts are defined in src/lib/shell/keymap.ts. The keymap avoids triggering commands while focus is inside an editable input, textarea, select, or contenteditable element. Tool keys are the registry's dispatch: keymap.toolForKey wraps the pure lookup for the one stateful case, re-pressing M to cycle the marquee shape.
 
@@ -1809,9 +1809,9 @@ explicit fixture imports.
 When adding a tool:
 
 1. Add one entry to `TOOL_DEFINITIONS` in `src/model/toolRegistry.ts`: `id`, `label`, optional
-   `statusLabel`/`paintChipLabel`/`shortcutHelpLabel`, `shortcut`, `toolbarGroup`, and behavioral `families`.
-   That entry alone produces the `ToolId` union member, the menu/palette/tooltip label, the status-bar
-   readout, the shortcut and its bare-key dispatch, the shortcut-help row, the toolbar slot and its
+   `paintChipLabel`/`shortcutHelpLabel`, `shortcut`, `toolbarGroup`, and behavioral `families`.
+   That entry alone produces the `ToolId` union member, the menu/palette/tooltip label, the
+   shortcut and its bare-key dispatch, the shortcut-help row, the toolbar slot and its
    Essentials/More placement, and every family lookup (brush cursor, paint status chip, hint copy,
    contextual action bar). No consumer needs a parallel edit.
 2. Add the icon to `toolIcons` in `src/ui/layout/Toolbar.tsx` — the one per-tool record that legitimately

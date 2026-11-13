@@ -173,10 +173,11 @@ Controls, in order:
 - **Content** — a text area labelled *Text layer content*. It edits a local draft; the draft
   is written on blur. **Esc** while focused abandons the draft. Selecting a different layer
   also discards an uncommitted draft rather than carrying it across.
-- **Quick actions** — five buttons: *Center text in canvas*, *Fit text to canvas*, *Fit text
-  to canvas width*, *Text to selection*, *Rasterize text layer*. All except *Text to
-  selection* are disabled on a locked layer, with the tooltip naming the reason (for example
-  *Unlock the text layer to center it*).
+- **Place text** — one row of four icon buttons, each named by its tooltip and accessible name:
+  *Center text in canvas*, *Fit text to canvas*, *Fit text to canvas width*, *Text to selection*.
+  Below it, the labelled **Rasterize text layer** button with its one-sentence warning. All except
+  *Text to selection* are disabled on a locked layer, with the tooltip naming the reason (for
+  example *Unlock the text layer to center it*).
 - **Font** — the full [font browser](#the-font-browser).
 - **X** / **Y** — integer position, clamped to `0 … source size − 1`.
 - **Size** (6–400) and **Line** (0.5–3, step 0.05).
@@ -202,7 +203,9 @@ Two behaviours are easy to trip over and are worth stating plainly:
 - **Width %** is stored for CSS/SVG handoff. The current renderer's percentage assignment does
   not change canvas pixels.
 
-The thirteen numeric fields keep local drafts. Bare **Enter** or ordinary blur settles one changed
+The thirteen numeric fields keep local drafts; under the **Layer Defaults** heading one short line
+reads *Enter applies · Esc cancels*, and each field's accessible description carries the full rule.
+Bare **Enter** or ordinary blur settles one changed
 value as an **Edit text** History step; **Escape** discards it. Enter and Escape keep focus in the
 field. Arrow stepping changes the draft until settlement. Blank, incomplete, composing and
 normalized unchanged values create no edit. Entering an unchanged effective Box dimension does
@@ -769,8 +772,7 @@ annotation; if you want words in the picture, use a text layer.
 | Command palette | **Cmd+K** / **Ctrl+K** |
 | Keyboard shortcut reference | **?** |
 
-All three tool chords appear in the shortcut reference under **Tools**, and the status bar
-names the active tool with its chord — *Pen (P)*, *Shape (Shift+P)*.
+All three tool chords appear in the shortcut reference under **Tools**.
 
 ---
 

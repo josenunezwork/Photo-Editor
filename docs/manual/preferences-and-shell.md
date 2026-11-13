@@ -144,18 +144,20 @@ project file, and nothing here is uploaded. See
 
 ## The Essentials contextual action bar
 
-A small floating strip over the canvas, just above the status bar, offering up to **three**
-suggested next commands (its accessible name is **Suggested canvas actions**). It exists
+A small floating strip over the canvas, one control row high, just above the status bar,
+offering up to **three** suggested next commands (its accessible name is **Suggested canvas actions**). It exists
 **only in the Essentials workspace** — in Pro it is not hidden but absent, and none of it applies.
 
 ### What is in the strip
 
 From left to right:
 
-- A **Next** badge on the left edge (wide windows only).
-- The **primary suggestion** — a wider chip carrying the command label and, underneath it in small
-  type, a one-sentence rationale such as *Improve light and contrast non-destructively.*
-- Up to two **secondary suggestions**, label only. These are dropped first when the window narrows.
+- The **primary suggestion** — a wider chip carrying the command label. Its one-sentence
+  rationale, such as *Improve light and contrast non-destructively.*, is its tooltip and part of
+  its accessible name.
+- Up to two **secondary suggestions**, label only. When the canvas is too narrow for every chip,
+  whole suggestions drop from the end rather than labels being cut mid-word; **More** and **Hide**
+  stay.
 - A chip may show its keyboard shortcut in a small `kbd` badge at the widest sizes.
 - **More** — opens the command center (the same surface as **Cmd/Ctrl+K**). Its tooltip counts the
   catalog it is about to open — `Search <n> commands in the command center (Cmd+K)`.
@@ -182,8 +184,9 @@ Six conditions have to hold at once. Any one of them turns the bar off:
 | Active tool | **Crop** or **Transform** is active — those tools own the canvas directly |
 | Suggestions | The current state produced none |
 
-It also keeps clear of the right dock while the dock is shown, and stops reserving that space at
-narrow widths where the dock becomes a drawer.
+It also keeps clear of the right dock while the dock is shown, and of the **Jobs** launcher in the corner,
+and stops reserving the dock's space at narrow widths where the
+dock becomes a drawer.
 
 ### How the suggestions are chosen
 

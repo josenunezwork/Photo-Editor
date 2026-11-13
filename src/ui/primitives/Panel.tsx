@@ -2,6 +2,8 @@ import { useId, type MouseEvent, type ReactNode, type Ref } from 'react';
 
 import { ChevronDown, ChevronRight } from 'lucide-react';
 
+import { panelDockBadgeShowsLabel } from '@/lib/shell/panelDock';
+
 import { Tooltip } from './Tooltip';
 
 interface PanelProps {
@@ -71,7 +73,7 @@ export function PanelHeader({ title, badge, collapsed, contentId, onToggle, head
     >
       <Chevron aria-hidden="true" className="h-3.5 w-3.5 text-muted" />
       <span className="truncate">{title}</span>
-      {badge ? (
+      {badge && panelDockBadgeShowsLabel(badge) ? (
         <span
           aria-hidden="true"
           className={panelHeaderBadgeClassName(badge.tone)}

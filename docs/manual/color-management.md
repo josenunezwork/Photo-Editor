@@ -49,7 +49,8 @@ the command palette (`Cmd/Ctrl+K`), search `focus color panel` (aliases include
 `histogram`, `waveform`, `rgb parade`, `vectorscope`).
 
 The Color dock header carries a badge in the form `saved/recent` — for example
-`6/3` means six saved colours and three recent colours. Scopes shows `3` with
+`6/3` means six saved colours and three recent colours; with neither it is not drawn, and the
+tooltip still states both counts. Scopes shows `3` with
 the tooltip "3 live scopes: waveform, RGB parade, and vectorscope".
 
 ## Foreground and background colours

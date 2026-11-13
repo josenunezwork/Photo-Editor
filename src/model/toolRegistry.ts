@@ -84,13 +84,8 @@ export type ToolShortcut =
 
 export interface ToolDefinition {
   readonly id: string;
-  /** Canonical display name: menus, command palette, tooltips, status bar, shortcut help. */
+  /** Canonical display name: menus, command palette, tooltips, shortcut help. */
   readonly label: string;
-  /**
-   * Status-bar readout when the canonical label is too long for it. Only Bucket Fill differs today,
-   * and it differs by declaration here rather than by drift between two label records.
-   */
-  readonly statusLabel?: string;
   /** Compact paint status-chip label, when the canonical one is too long for the chip. */
   readonly paintChipLabel?: string;
   /** Shortcut-help row copy, which uses sentence case where the canonical label uses title case. */
@@ -179,7 +174,6 @@ export const TOOL_DEFINITIONS = [
   {
     id: 'bucket',
     label: 'Bucket Fill',
-    statusLabel: 'Bucket',
     shortcutHelpLabel: 'Bucket fill',
     shortcut: { kind: 'key', key: 'g', shift: true },
     toolbarGroup: 'essentials',
@@ -360,17 +354,10 @@ export function toolDefinition(id: ToolId): ToolDefinition {
 }
 
 /*
- * The three labels below have one consumer each, so they are accessors rather than materialised
+ * The two labels below have one consumer each, so they are accessors rather than materialised
  * tables: this module is boot-critical (the global keymap needs it at startup) and a 26-entry record
  * costs boot bytes for every surface that never reads it.
  */
-
-/** Status-bar readout: the canonical label unless the tool declares a shorter form for the bar. */
-export function toolStatusLabel(id: ToolId): string {
-  const tool = toolDefinition(id);
-
-  return tool.statusLabel ?? tool.label;
-}
 
 /** Shortcut-help row copy: the canonical label unless the help dialog uses different case. */
 export function toolShortcutHelpLabel(id: ToolId): string {

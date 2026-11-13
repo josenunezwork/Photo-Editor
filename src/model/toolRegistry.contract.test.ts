@@ -204,7 +204,7 @@ function describeFinding(finding: Finding): string {
   const replacement =
     finding.kind === 'set'
       ? 'toolsInFamily(family) / toolHasFamily(id, family) — declare the membership in the tool\'s `families` instead'
-      : 'TOOL_LABELS, TOOL_IDS, ESSENTIAL_TOOL_IDS, MORE_TOOL_IDS, toolStatusLabel, toolShortcutHelpLabel, toolPaintChipLabel, toolShortcutDisplay';
+      : 'TOOL_LABELS, TOOL_IDS, ESSENTIAL_TOOL_IDS, MORE_TOOL_IDS, toolShortcutHelpLabel, toolPaintChipLabel, toolShortcutDisplay';
 
   return (
     `${finding.file}:${finding.line} declares \`${finding.binding}\` as a second per-tool ${finding.kind}. ` +

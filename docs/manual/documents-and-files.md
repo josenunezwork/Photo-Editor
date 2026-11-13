@@ -56,8 +56,8 @@ The preset buttons set width and height only — DPI and fill stay as you left t
 The same three presets appear in the Project Hub's Start section. **Letter Print** is
 **8.5 × 11 in at 300 DPI**, creating a **2550 × 3300 px** transparent canvas. The **New Document**
 dialog still keeps the DPI you chose there; the Hub tile is the explicit print-intent shortcut.
-In Pro the **Canvas presets** block is always visible; in Essentials it sits behind the
-**More starting options** disclosure. Each tile's tooltip spells out the full setup, for example
+In both workspaces the **Canvas presets** block sits behind the **More starting options**
+disclosure. Each tile's tooltip spells out the full setup, for example
 `Create HD canvas - 1920 × 1080 px · 72 DPI · Transparent background`.
 
 ### Quick Canvas and the new-tab button
@@ -65,29 +65,23 @@ In Pro the **Canvas presets** block is always visible; in Essentials it sits beh
 Two paths skip the dialog and create a **1600 × 1000 px, 72 DPI, transparent** document
 immediately:
 
-- **Quick Canvas** in the Project Hub's Start section (accessible name: "Create a quick 1600 by
-  1000 pixel transparent canvas").
+- **Quick Canvas** in the Project Hub's Start section, under **More starting options**
+  (accessible name: "Create a quick 1600 by 1000 pixel transparent canvas").
 - The **+** button at the right end of the document tab strip ("Create a new blank document tab",
   tooltip **New blank document tab**).
 
 ### The Project Hub Start tiles
 
-The Project Hub is the front door. Its **Start** section introduces the available paths and
-offers three tiles in both workspaces. **Open File** comes first and is the primary action:
+The Project Hub is the front door. Its **Start** section is the same in both workspaces:
 
-- **Open File** — "Image or .gimpshop project"; opens the file picker.
-- **New Canvas** — "Choose size, DPI, and fill"; opens the New Document dialog.
-- **Import Folder** — "Open supported images in a folder". On browsers without a directory picker
-  this tile becomes **Select Multiple Images**, "Open supported images with a multi-file picker".
-
-Both workspaces put **Paste Image**, **Open Sample Document**, and **Quick Canvas** in a
-compact secondary group below the tiles. These actions remain available without opening a
-disclosure. At phone widths the group adapts so action names stay readable.
-
-The three primary tiles sit in one balanced row: they stack to a single column only on the
-narrowest widths and spread to three across from small screens up, so **Import Folder** is never
-left orphaned on its own line. In Essentials, **More starting options** reveals both the canvas
-presets and the complete Sample tour strip; Pro shows the full start surface immediately.
+- The **drop area** comes first. Drop an image or a `.gimpshop`, `.ora` or `.psd` document on it, or
+  press its one button, **Open File**, to open the file picker.
+- One row of three below it: **New Canvas** (opens the New Document dialog), **Paste Image**, and
+  **Open Sample Document**.
+- **More starting options** — one disclosure, closed by default and remembered on this device —
+  holds **Import Folder**, **Quick Canvas**, **Make Marketplace-Ready Images**, **Prepare Image
+  Sizes…**, the Sample tour strip and the canvas presets. On browsers without a directory picker
+  **Import Folder** becomes **Select Multiple Images**.
 
 ### Sample documents
 
