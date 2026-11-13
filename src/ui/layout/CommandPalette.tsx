@@ -221,18 +221,21 @@ export function CommandPalette({
     body: COMMAND_PALETTE_CONTINUITY_COPY.missingGroupBody,
     actionLabel: COMMAND_PALETTE_CONTINUITY_COPY.showAll,
   } : commandPaletteEmptyState(query, experienceMode);
+  const scopedDisabledCount = scopedMatches.filter((match) => !match.command.enabled).length;
   const footerMeta = commandPaletteFooterMeta(
     displayMatches,
     commands.length,
     query,
     activeIndex,
     scopedMatches.length,
-    scopedMatches.filter((match) => !match.command.enabled).length,
+    scopedDisabledCount,
   );
   // Built from the rows the cheat sheet publishes, so a chord cannot be edited in
   // one surface and left behind in the other. Spelled at render time, not import
-  // time, so the chord is the viewer's platform rather than the bundler's.
+  // time, so the chord is the viewer's platform rather than the bundler's. Esc is
+  // left out: the header's Esc key beside Close already says it once.
   const footerKeyStrip = COMMAND_PALETTE_SHORTCUT_HINTS
+    .filter((hint) => hint.shortcut !== 'Esc')
     .map((hint) => shortcutDisplayLabel(hint.footer))
     .join(' · ');
   const queryInsight = commandPaletteQueryInsight(scopedMatches, query);
@@ -1094,8 +1097,11 @@ export function CommandPalette({
               ) : null}
               <span className="numeric text-right">
                 {showContextualHome
-                  ? 'Type to search ' + countNoun(commands.length, 'command') + ' · Esc'
-                  : footerMeta.resultSummary + ' · ' + footerKeyStrip}
+                  ? 'Type to search ' + countNoun(commands.length, 'command')
+                  // The page bar above already counts the matches, so the footer keeps only what it adds.
+                  : paginationMeta
+                    ? (scopedDisabledCount > 0 ? scopedDisabledCount.toString() + ' disabled · ' : '') + footerKeyStrip
+                    : footerMeta.resultSummary + ' · ' + footerKeyStrip}
               </span>
             </span>
           </div>

@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { commandPaletteRecentCommandItems, type PaletteCommand } from '@/lib/command/commandPalette';
 import { type ContextualCommandSuggestion } from '@/lib/shell/contextualCommands';
-import { COMMAND_PALETTE_SHORTCUT_HINTS, commandPaletteFavoriteCommandAriaLabel } from '@/lib/command/commandPaletteCopy';
+import { COMMAND_PALETTE_PAGE_COPY, COMMAND_PALETTE_SHORTCUT_HINTS, commandPaletteFavoriteCommandAriaLabel } from '@/lib/command/commandPaletteCopy';
 import { shortcutDisplayLabel } from '@/lib/shell/keymap';
 import { RECENT_COMMANDS_STORAGE_KEY } from '@/lib/recent/recentCommands';
 import { FAVORITE_COMMANDS_STORAGE_KEY } from '@/lib/shell/favoriteCommands';
@@ -312,9 +312,23 @@ describe('CommandPalette complete result corpus', () => {
     renderPalette(commandsWithTrailingDisabled);
 
     fireEvent.change(screen.getByRole('combobox'), { target: { value: 'matching layer command' } });
-    expect(screen.getByRole('dialog').textContent).toContain('62 results - 2 disabled');
+    // The page bar counts the matches; the footer adds only the disabled count,
+    // so the total is said once.
+    const footerSummary = () => screen.getByRole('dialog').querySelector('span.numeric.text-right')?.textContent ?? '';
+    expect(screen.getByText('Showing 1–60 of 62')).toBeTruthy();
+    expect(footerSummary()).toMatch(/^2 disabled · /);
+    expect(footerSummary()).not.toContain('62');
     fireEvent.click(screen.getByRole('button', { name: 'Next command result page' }));
-    expect(screen.getByRole('dialog').textContent).toContain('62 results - 2 disabled');
+    expect(screen.getByText('Showing 61–62 of 62')).toBeTruthy();
+    expect(footerSummary()).toMatch(/^2 disabled · /);
+  });
+
+  it('keeps the match count in the footer when every match fits one page', () => {
+    const { runnable } = commands();
+    renderPalette([runnable]);
+
+    expect(screen.queryByRole('navigation', { name: COMMAND_PALETTE_PAGE_COPY.navigationAriaLabel })).toBeNull();
+    expect(screen.getByRole('dialog').querySelector('span.numeric.text-right')?.textContent).toMatch(/^1 command · /);
   });
 
   it('lets keyboard users inspect a disabled result across pages without activating it', () => {
@@ -395,8 +409,14 @@ describe('CommandPalette footer key strip', () => {
     expect(strip).not.toBeNull();
 
     for (const hint of COMMAND_PALETTE_SHORTCUT_HINTS) {
-      expect(strip?.textContent).toContain(shortcutDisplayLabel(hint.footer));
+      if (hint.shortcut === 'Esc') {
+        // Said once, by the header's Esc key beside Close.
+        expect(strip?.textContent).not.toContain(shortcutDisplayLabel(hint.footer));
+      } else {
+        expect(strip?.textContent).toContain(shortcutDisplayLabel(hint.footer));
+      }
     }
+    expect(screen.getByRole('dialog').textContent?.match(/Esc/g) ?? []).toHaveLength(1);
 
     // The guard: this is what fails if someone re-hard-codes a platform glyph.
     expect(strip?.textContent).not.toContain('⌥');
